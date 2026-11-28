@@ -127,7 +127,7 @@
   },
   "source_validation": {
     "official_checks": "https://github.com/openai/codex/commit/045a11fe2c701df09dd31d55e8c3f05e79cc4a77/checks",
-    "per_pull_request": "current-review.json#records",
+    "per_pull_request": "https://github.com/acg-box/decodex/blob/6afc6c974c31d3cbaf7bd0fbbd9c85b393707920/automations/upstream/current-review.json",
     "local_upstream_tests_executed": 0,
     "scope": "Official pull request check rollups retain their reported conclusions. Decodex executed its own consumer regressions."
   },

@@ -38,6 +38,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-99e1051d423378c9417d6a88
+    resource: repo://automations/upstream/checkpoint.mts
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
@@ -238,10 +240,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-11-27T20:18:12.999Z" }
+generated: { by: "codex", at: "2026-11-28T20:15:05.929Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T20:18:12.999Z
+    at: 2026-11-28T20:15:05.929Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -269,7 +271,9 @@ Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +st
 
 ## Current fixed development qualification
 
-Read the development lock, [current source review](../../automations/upstream/current-review.json) and [current qualification](../../automations/upstream/qualification.json) for the fixed target, exact CLI/helpers/schema, executed identities and limits. Keep source review, source-test execution, exact production-artifact tests, delivery and installed acceptance separate. Current run counts and hashes belong in those records, not repeated across Wiki pages.
+Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
+
+For the exact CLI, helpers, schema, executed tests and limits, read the [component qualification](../../automations/upstream/qualification.json). Its `source_validation.per_pull_request` link opens the review used for that qualification, even after the daily review advances. Delivery and installed acceptance have separate receipts.
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
