@@ -20,9 +20,9 @@
   "source_baseline": "045a11fe2c701df09dd31d55e8c3f05e79cc4a77",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "475e13ab1ace6c63275ee66149c951befc685c96",
-    "reviewed_commits": 23,
-    "reviewed_through": "045a11fe2c701df09dd31d55e8c3f05e79cc4a77",
+    "previous_cursor": "045a11fe2c701df09dd31d55e8c3f05e79cc4a77",
+    "reviewed_commits": 13,
+    "reviewed_through": "065e18b04021008e2e7d504db8dc50275f589f73",
     "fixed_target_remaining": 0,
     "selected_source": "045a11fe2c701df09dd31d55e8c3f05e79cc4a77"
   },
