@@ -62,6 +62,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
+  - id: openwiki-source-464d033c9eccea7feb8e422f
+    resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-3a4ade0e41a5f18ea8eb1bf2
     resource: repo://crates/decodex-codex/src/app_server_client/permissions_tests.rs
   - id: openwiki-source-70cef05a60580eb56e0ed4e5
@@ -138,6 +140,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-fe4da151d2112b589ec8679c
     resource: repo://crates/decodex-runtime/src/agent_context_settings_tests.rs
+  - id: openwiki-source-e9d609e612bb7e44111ec4b1
+    resource: repo://crates/decodex-runtime/src/agent_integrations.rs
   - id: openwiki-source-8a155c93f55f20176452e149
     resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
@@ -240,10 +244,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-11-28T20:15:05.929Z" }
+generated: { by: "codex", at: "2026-11-29T20:06:38.125Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-28T20:15:05.929Z
+    at: 2026-11-29T20:06:38.125Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -274,6 +278,8 @@ Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +st
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
 
 For the exact CLI, helpers, schema, executed tests and limits, read the [component qualification](../../automations/upstream/qualification.json). Its `source_validation.per_pull_request` link opens the review used for that qualification, even after the daily review advances. Delivery and installed acceptance have separate receipts.
+
+The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
