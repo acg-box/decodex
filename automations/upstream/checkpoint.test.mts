@@ -9,6 +9,13 @@ import { digest, saveCheckpoint } from "./checkpoint.mts";
 const sha = (digit: string) => digit.repeat(40);
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
+test("portable evidence identifies the current retained contract catalog", () => {
+  const router = JSON.parse(readFileSync(new URL("./retained-evidence.json", import.meta.url), "utf8"));
+  const catalog = router.retained_contracts;
+  const bytes = readFileSync(new URL(`../../${catalog.path}`, import.meta.url));
+  assert.equal(catalog.sha256, digest(bytes), `Refresh the retained contract digest for ${catalog.path}`);
+});
+
 function fixture(run: (directory: string, save: (overrides?: Record<string, unknown>) => Record<string, unknown>) => void) {
   const directory = mkdtempSync(join(tmpdir(), "upstream-checkpoint-"));
   try {

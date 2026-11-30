@@ -4,7 +4,7 @@ title: "Codex upstream maintenance"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T05:10:44.400Z
+    at: 2026-11-30T20:13:44.651Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -32,8 +32,6 @@ sources:
     resource: repo://crates/decodex-components/src/install.rs
   - id: openwiki-source-2d990e4e2bc233a95b4894b9
     resource: repo://crates/decodex-components/src/pin.rs
-  - id: openwiki-source-e18c489d56f597683c242bb1
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-1e1e3397756e63672a9c1f2d
@@ -42,8 +40,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
-  - id: openwiki-source-052a4071b057633df77b1e21
-    resource: repo://crates/decodex-runtime/src/agent/archive.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
@@ -58,6 +54,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/pending_mail.py
   - id: openwiki-source-dd880acfb699314e78cc9985
     resource: repo://database/src/agent/archive.rs
+  - id: openwiki-source-c8b1a2a9f2113ec43d4066da
+    resource: repo://Makefile.toml
   - id: openwiki-source-87eeaebc39a3d2229938f9d2
     resource: repo://scripts/macos/build_codex_source.mts
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
@@ -68,7 +66,9 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-1295465b51f4c563c25d3f43
     resource: repo://scripts/macos/version_codex_source.py
-generated: { by: "codex", at: "2026-11-26T05:10:44.400Z" }
+  - id: openwiki-source-e201f60894c32a914dac99ee
+    resource: repo://scripts/vnext/run_native_regression.py
+generated: { by: "codex", at: "2026-11-30T20:13:44.651Z" }
 ---
 
 
@@ -243,7 +243,7 @@ The selected per-server cached MCP catalog switch shares this versioned native w
 
 This repository uses no GitHub labels. Create issues and pull requests without labels.
 
-Complete source and portable evidence edits and verify the contract-catalog digest before starting Wiki page jobs. Freeze these inputs during generation. Keep live PR, CI and merge observations in native receipts so bookkeeping does not repeatedly invalidate Wiki evidence. If source changes during generation, reconcile it through the supported lifecycle without adding unrelated runtime tests.
+Complete source and portable evidence edits before starting Wiki page jobs. Run `cargo +stable make test-automations` to verify that the SHA-256 digest in the evidence router matches the contract catalog at its declared path. If the check fails, review the catalog change and update the router to match the accepted version. Freeze these inputs during generation. Keep live PR, CI and merge observations in native receipts so bookkeeping does not repeatedly invalidate Wiki evidence. If source changes during generation, reconcile it through the supported lifecycle without adding unrelated runtime tests.
 
 Finish code, tests, portable evidence and related OpenWiki jobs locally before the first push when practical. Use small signed commits and a focused PR. Public code commit references are sufficient; keep the PR number, live CI and merge receipt native. Do not add a commit only to backfill a PR link. Wait for the final PR head's required checks, merge with an imperative commit message and verify remote main contains the delivered head and merge. Do not hold completed independent work behind an unfinished broad catch-up batch. Distinguish source implementation, local tests, native fixtures, desktop acceptance, installation and release.
 
