@@ -23,7 +23,7 @@ final class StatusPanelLifecycleTests: XCTestCase {
 		let empty = try render(loginRequired: false, hasQuota: false)
 		let available = try render(loginRequired: false, hasQuota: true)
 		XCTAssertEqual(login.size.height, loginWithQuota.size.height, "Cached usage must not add rows during login recovery")
-		XCTAssertEqual(empty.size.height, 20 + 2 * PanelSpacing.cardVertical, accuracy: 1, "An empty quota container and invisible reorder handle must not reserve rows")
+		XCTAssertEqual(empty.size.height, PanelIconAction.height + 2 * PanelSpacing.cardVertical, accuracy: 1, "An empty quota container and invisible reorder handle must not reserve rows")
 		XCTAssertEqual(login.size.height, empty.size.height, "Login recovery must stay in the header without a status row")
 		XCTAssertGreaterThan(available.size.height, empty.size.height, "Healthy accounts must retain their usage rows")
 	}

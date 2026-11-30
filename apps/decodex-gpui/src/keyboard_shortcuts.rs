@@ -71,6 +71,13 @@ pub(crate) fn initialize(cx: &mut App, refresh_menu: fn(&App)) {
 			"InterruptReply" => "Dismiss or interrupt reply".into(),
 			"AcceptSuggestion" => "Use prompt suggestion".into(),
 			"ToggleInspector" => "Toggle collaboration".into(),
+			"ToggleGraph" => "Toggle Dock".into(),
+			"GrowPanel" => "Enlarge focused panel".into(),
+			"ShrinkPanel" => "Shrink focused panel".into(),
+			"ResetPanel" => "Reset focused panel size".into(),
+			"GrowPanels" => "Enlarge all visible panels".into(),
+			"ShrinkPanels" => "Shrink all visible panels".into(),
+			"ResetPanels" => "Reset all visible panel sizes".into(),
 			_ => words(name),
 		});
 		let editable = matches!(

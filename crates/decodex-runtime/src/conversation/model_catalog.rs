@@ -32,7 +32,7 @@ pub(crate) struct StoredThread {
 }
 
 impl ConversationRuntime {
-	async fn thread_metadata<T: Send + 'static>(
+	pub(crate) async fn thread_metadata<T: Send + 'static>(
 		&self,
 		read: impl FnOnce(&mut AttestedProcessChild, &str) -> Option<T> + Send + 'static,
 	) -> Option<(EntityId, T)> {

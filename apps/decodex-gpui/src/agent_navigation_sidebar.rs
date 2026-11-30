@@ -7,7 +7,10 @@ use crate::{
 		agent_surface::{AgentSurface, Context},
 		workspace_symbols::{self},
 	},
-	ui_motion::{AgentStatusStyle, HoverHint as _, PanelReveal, SmoothControl as _},
+	ui_feedback::{self, Feedback},
+	ui_motion::{
+		AgentStatusStyle, HoverHint as _, PanelReveal, RailIdentity, RailLabel, SmoothControl as _,
+	},
 	ui_theme::{self, NAVIGATION_DETAIL_SIZE, TEXT_MUTED},
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::work::WorkState;
@@ -37,7 +40,7 @@ pub(super) struct State {
 	confirm_delete: bool,
 	confirm_started: Option<Instant>,
 	mutation: Option<Task<()>>,
-	feedback: Option<String>,
+	feedback: Option<RowFeedback>,
 	hovered: Option<String>,
 	options: Option<Section>,
 	search: Option<gpui::Entity<crate::composer_input::ComposerInput>>,
@@ -49,6 +52,18 @@ pub(super) struct State {
 	clock: Option<Task<()>>,
 	reveal: Option<(String, String, Instant)>,
 }
+struct RowFeedback {
+	key: String,
+	action: &'static str,
+	feedback: Feedback,
+}
+
+impl RowFeedback {
+	fn error(key: &str, action: &'static str, message: impl Into<String>) -> Self {
+		Self { key: key.into(), action, feedback: Feedback::error(message) }
+	}
+}
+
 impl Default for State {
 	fn default() -> Self {
 		Self {
@@ -79,9 +94,11 @@ impl AgentSurface {
 		let mut pages = self.conversation_pages();
 		if let Some(snapshot) = &self.snapshot {
 			let mut seen: HashSet<String> = pages.iter().map(|(id, _, _)| id.clone()).collect();
-			for work in
-				snapshot.work_items.iter().filter(|work| Self::can_register_relationship(work))
-			{
+			for work in snapshot.work_items.iter().filter(|work| {
+				work.kind == decodex_protocol::AgentWorkKindDto::Goal
+					&& work.parent_goal_id.is_none()
+					&& work.codex_thread_id.is_some()
+			}) {
 				if !snapshot.archived_work_ids.contains(&work.id) && seen.insert(work.id.clone()) {
 					pages.push((work.id.clone(), self.conversation_label(work), false));
 				}
@@ -260,7 +277,7 @@ impl AgentSurface {
 				|s, w, cx| s.open_global_commands(w, cx),
 				cx,
 			))
-			.child(navigation_divider());
+			.child(navigation_utility_gap());
 		content = content
 			.child(
 				gpui::div()
@@ -271,14 +288,7 @@ impl AgentSurface {
 					.overflow_y_scroll()
 					.child(directory),
 			)
-			.children(self.workspace.navigation.feedback.as_ref().map(|message| {
-				gpui::div()
-					.px_1()
-					.text_size(gpui::px(10.5))
-					.text_color(ui_theme::rgb(ui_theme::ERROR))
-					.child(message.clone())
-			}))
-			.child(navigation_divider())
+			.child(navigation_utility_gap())
 			.child(self.navigation_utility(
 				"codex-conversations",
 				"Codex conversations",
@@ -315,18 +325,20 @@ impl AgentSurface {
 	) -> gpui::Div {
 		let mut directory = gpui::div().flex().flex_col();
 		for section in Section::ALL {
-			if section == Section::Projects {
-				directory = directory.child(navigation_divider());
-			}
 			let open = !self.workspace.navigation.collapsed.contains(section.key());
-			directory = directory.child(self.navigation_heading(section, open, reveal, window, cx));
 			if section == Section::Assistant {
+				directory = directory
+					.child(self.navigation_heading(section, open, None, reveal, window, cx));
 				continue;
 			}
 			let pref = self.workspace.navigation.preferences.section(section);
 			let mut content = gpui::div().flex().flex_col();
+			let mut hint = None;
 			if section == Section::Projects {
 				content = self.navigation_projects(items, reveal, window, cx);
+				if self.snapshot.as_ref().is_none_or(|s| s.projects.is_empty()) {
+					hint = Some("No projects yet.");
+				}
 			} else {
 				let mut selected = if section == Section::Pin {
 					self.pinned_items()
@@ -337,20 +349,17 @@ impl AgentSurface {
 				if section == Section::Pin
 					&& let Some(error) = self.pin_error()
 				{
-					content = content.child(navigation_empty(reveal, error.to_owned()));
+					hint = Some(error);
 				} else if selected.is_empty() {
-					content = content.child(navigation_empty(
-						reveal,
-						if section == Section::Pin {
-							if self.workspace.navigation.pins.rows.is_some() {
-								"No pinned conversations."
-							} else {
-								"Loading pinned conversations…"
-							}
+					hint = Some(if section == Section::Pin {
+						if self.workspace.navigation.pins.rows.is_some() {
+							"No pins yet."
 						} else {
-							"No conversations yet."
-						},
-					));
+							"Loading…"
+						}
+					} else {
+						"No chats yet."
+					});
 				}
 				for item in selected {
 					content = content.child(self.navigation_item(
@@ -363,11 +372,20 @@ impl AgentSurface {
 					));
 				}
 			}
-			directory = directory.child(crate::ui_motion::disclosure(
-				SharedString::from(format!("navigation-disclosure-{}", section.key())),
-				open,
-				content,
-			));
+			directory = directory
+				.child(self.navigation_heading(
+					section,
+					open,
+					hint.filter(|_| open),
+					reveal,
+					window,
+					cx,
+				))
+				.child(crate::ui_motion::disclosure(
+					SharedString::from(format!("navigation-disclosure-{}", section.key())),
+					open,
+					content,
+				));
 		}
 		directory
 	}
@@ -399,9 +417,6 @@ impl AgentSurface {
 					.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
 			}
 		});
-		if projects.is_empty() {
-			return content.child(navigation_empty(reveal, "No projects yet."));
-		}
 		for project in projects {
 			let mut children: Vec<_> = items
 				.iter()
@@ -434,9 +449,6 @@ impl AgentSurface {
 		let open = self.workspace.navigation.projects.contains(id);
 		let key = format!("project-{id}");
 		let mut conversations = gpui::div().flex().flex_col();
-		if items.is_empty() {
-			conversations = conversations.child(navigation_empty(reveal, "No conversations yet."));
-		}
 		for item in items {
 			conversations = conversations.child(self.navigation_item(
 				item,
@@ -452,12 +464,13 @@ impl AgentSurface {
 			.debug_selector(move || debug.clone())
 			.flex()
 			.flex_col()
-			.pb(gpui::px(if open && reveal.expanded {
-				ui_theme::NAVIGATION_PROJECT_GAP
-			} else {
-				0.
-			}))
-			.child(self.navigation_project_entry(project, reveal, window, cx))
+			.child(self.navigation_project_entry(
+				project,
+				open && items.is_empty(),
+				reveal,
+				window,
+				cx,
+			))
 			.child(crate::ui_motion::disclosure(
 				SharedString::from(format!("navigation-project-disclosure-{id}")),
 				open,
@@ -546,6 +559,7 @@ impl AgentSurface {
 		&self,
 		section: Section,
 		open: bool,
+		hint: Option<&str>,
 		reveal: &PanelReveal,
 		window: &mut Window,
 		cx: &mut Context<Self>,
@@ -580,7 +594,11 @@ impl AgentSurface {
 					cx.stop_propagation();
 				}
 			}))
-			.when(!reveal.expanded, |row| row.hover_hint(section.label()))
+			.when_some(hint, |row, hint| {
+				row.aria_description(hint.to_owned()).hover_hint(hint.to_owned())
+			})
+			.when(!reveal.expanded && hint.is_none(), |row| row.hover_hint(section.label()));
+		row = row
 			.child(
 				navigation_leading_slot()
 					.debug_selector(move || format!("navigation-heading-icon-{}", section.key()))
@@ -592,8 +610,15 @@ impl AgentSurface {
 					.debug_selector(move || format!("navigation-section-label-{}", section.key()))
 					.flex_1()
 					.min_w_0()
+					.overflow_hidden()
+					.flex()
+					.items_center()
 					.map(ui_theme::navigation_category_label)
-					.child(navigation_text(reveal, section.label())),
+					.when(section != Section::Assistant, |label| {
+						label.text_color(ui_theme::rgb(TEXT_MUTED))
+					})
+					.child(navigation_text(reveal, gpui::div().flex_none().child(section.label())))
+					.when_some(hint, |label, hint| label.child(navigation_hint(hint))),
 			);
 		let shown = reveal.expanded
 			&& (self.workspace.navigation.hovered.as_ref() == Some(&key)
@@ -655,7 +680,7 @@ impl AgentSurface {
 				));
 		}
 
-		row.into_any_element()
+		self.with_navigation_feedback(&key, window, row)
 	}
 
 	fn navigation_heading_controls(
@@ -664,10 +689,8 @@ impl AgentSurface {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> gpui::Div {
-		let mut controls = gpui::div()
-			.flex()
-			.items_center()
-			.child(self.navigation_options(section, 1., window, cx));
+		let mut controls =
+			ui_theme::inline_action_group().child(self.navigation_options(section, 1., window, cx));
 		match section {
 			Section::Chats => {
 				controls = controls.child(self.navigation_create(
@@ -727,18 +750,12 @@ impl AgentSurface {
 		let action = std::rc::Rc::new(action);
 		let key = action.clone();
 		let debug = id.clone();
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id(SharedString::from(id))
 			.debug_selector(move || debug.clone())
 			.role(Role::Button)
 			.tab_index(0)
 			.aria_label(label)
-			.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(4.))
 			.cursor_pointer()
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.hover(|s| {
@@ -762,6 +779,7 @@ impl AgentSurface {
 	fn navigation_project_entry(
 		&self,
 		project: &decodex_protocol::ProjectDto,
+		empty: bool,
 		reveal: &PanelReveal,
 		window: &mut Window,
 		cx: &mut Context<Self>,
@@ -778,72 +796,67 @@ impl AgentSurface {
 		let open = self.workspace.navigation.projects.contains(id);
 		let hovered = self.workspace.navigation.hovered.as_ref() == Some(&key);
 		let keyboard_focus = window.last_input_was_keyboard() && focus.contains_focused(window, cx);
+		let show_actions = reveal.expanded
+			&& (hovered
+				|| keyboard_focus
+				|| self.workspace.navigation.menu.as_deref() == Some(&key));
 		let opacity = crate::ui_motion::value(
 			SharedString::from(format!("{key}-actions")),
-			if reveal.expanded
-				&& (hovered
-					|| keyboard_focus
-					|| self.workspace.navigation.menu.as_deref() == Some(&key))
-			{
-				1.
-			} else {
-				0.
-			},
+			if show_actions { 1. } else { 0. },
 			window,
 			cx,
 		);
 		let anchor =
 			self.navigation_anchor(&format!("project-{id}"), id, "project-header", window, cx);
-		let mut row = gpui::div()
-			.id(SharedString::from(format!("project-header-{id}")))
-			.debug_selector(move || format!("project-header-{debug}"))
-			.anchor_scroll(Some(anchor))
-			.track_focus(&focus)
-			.role(Role::Button)
-			.tab_index(0)
-			.aria_label(format!("{name} project"))
-			.aria_expanded(open)
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
-			.flex_none()
-			.w_full()
-			.flex()
-			.items_center()
-			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-			.overflow_hidden()
-			.cursor_pointer()
-			.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-			.hover_hint(hint)
-			.on_hover(
-				cx.listener(move |s, hovered: &bool, _, cx| {
+		let mut row =
+			gpui::div()
+				.id(SharedString::from(format!("project-header-{id}")))
+				.debug_selector(move || format!("project-header-{debug}"))
+				.anchor_scroll(Some(anchor))
+				.track_focus(&focus)
+				.role(Role::Button)
+				.tab_index(0)
+				.aria_label(format!("{name} project"))
+				.aria_expanded(open)
+				.h(gpui::px(ui_theme::CONTROL_SIZE))
+				.flex_none()
+				.w_full()
+				.flex()
+				.items_center()
+				.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
+				.overflow_hidden()
+				.cursor_pointer()
+				.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+				.hover_hint(hint)
+				.on_hover(cx.listener(move |s, hovered: &bool, _, cx| {
 					s.navigation_hover(&enter, *hovered, cx)
-				}),
-			)
-			.on_click(cx.listener(move |s, _, _, cx| {
-				s.toggle_navigation_project(&project, cx);
-				cx.stop_propagation();
-			}))
-			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-					s.toggle_navigation_project(&keyboard, cx);
+				}))
+				.on_click(cx.listener(move |s, _, _, cx| {
+					s.toggle_navigation_project(&project, cx);
 					cx.stop_propagation();
-				}
-			}))
-			.child(navigation_leading_slot().text_color(ui_theme::rgb(TEXT_MUTED)).child(
-				icons::ProjectIcon {
-					id: id.to_owned(),
-					label: name.to_owned(),
-					compact: !reveal.expanded,
-				},
-			))
-			.child(navigation_project_label(
-				id,
-				name,
-				reveal,
-				hovered
-					|| keyboard_focus
-					|| self.workspace.navigation.preferences.section(Section::Projects).auto_scroll,
-			));
-		row = self.navigation_cancel_on_outside(row, key, cx);
+				}))
+				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+					if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
+						s.toggle_navigation_project(&keyboard, cx);
+						cx.stop_propagation();
+					}
+				}))
+				.when(empty, |row| row.aria_description("No chats in this project yet."))
+				.child(RailLabel {
+					id: format!("project-{id}"),
+					title: name.to_owned(),
+					identity: RailIdentity::Project(style::section_color(Section::Projects)),
+					reveal: reveal.clone(),
+					scroll: self
+						.workspace
+						.navigation
+						.preferences
+						.section(Section::Projects)
+						.auto_scroll
+						&& !show_actions,
+				})
+				.when(empty && reveal.expanded, |row| row.child(navigation_hint("No chats yet.")));
+		row = self.navigation_cancel_on_outside(row, key.clone(), cx);
 		if reveal.expanded {
 			row = row
 				.child(navigation_context_actions(
@@ -858,7 +871,7 @@ impl AgentSurface {
 				));
 		}
 
-		row.into_any_element()
+		self.with_navigation_feedback(&key, window, row)
 	}
 
 	fn navigation_item(
@@ -907,50 +920,48 @@ impl AgentSurface {
 		let key_target = target.clone();
 		let enter = key.clone();
 		let timestamp = crate::ui_time::timestamp(item.updated);
-		let mut row =
-			gpui::div()
-				.id(SharedString::from(format!("navigation-row-{key}")))
-				.anchor_scroll(Some(anchor))
-				.debug_selector(move || debug.clone())
-				.track_focus(&focus)
-				.role(Role::Button)
-				.tab_index(0)
-				.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
-				.aria_selected(selected)
-				.when(expanded && status == AgentStatusStyle::Completed, |row| {
-					row.aria_description(state.to_owned())
-				})
-				.h(gpui::px(ui_theme::CONTROL_SIZE))
-				.min_w(gpui::px(ui_theme::CONTROL_SIZE))
-				.w_full()
-				.flex_none()
-				.relative()
-				.flex()
-				.items_center()
-				.overflow_hidden()
-				.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-				.cursor_pointer()
-				.map(|row| conversation_row_feedback(row, selected))
-				.on_hover(cx.listener(move |s, hovered: &bool, _, cx| {
+		let mut row = gpui::div()
+			.id(SharedString::from(format!("navigation-row-{key}")))
+			.anchor_scroll(Some(anchor))
+			.debug_selector(move || debug.clone())
+			.track_focus(&focus)
+			.role(Role::Button)
+			.tab_index(0)
+			.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
+			.aria_selected(selected)
+			.when(status != AgentStatusStyle::Quiet, |row| row.aria_description(state.to_owned()))
+			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
+			.w_full()
+			.flex_none()
+			.relative()
+			.flex()
+			.items_center()
+			.overflow_hidden()
+			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
+			.cursor_pointer()
+			.map(|row| conversation_row_feedback(row, selected))
+			.on_hover(
+				cx.listener(move |s, hovered: &bool, _, cx| {
 					s.navigation_hover(&enter, *hovered, cx)
-				}))
-				.on_click(cx.listener(move |s, _, _, cx| s.activate_navigation_item(&target, cx)))
-				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-					if e.keystroke.key == "escape" {
-						s.workspace.navigation.confirm_delete = false;
-						s.workspace.navigation.menu = None;
-						cx.notify();
-						cx.stop_propagation();
-					} else if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-						s.activate_navigation_item(&key_target, cx);
-						cx.stop_propagation();
-					}
-				}));
+				}),
+			)
+			.on_click(cx.listener(move |s, _, _, cx| s.activate_navigation_item(&target, cx)))
+			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+				if e.keystroke.key == "escape" {
+					s.workspace.navigation.confirm_delete = false;
+					s.workspace.navigation.menu = None;
+					cx.notify();
+					cx.stop_propagation();
+				} else if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
+					s.activate_navigation_item(&key_target, cx);
+					cx.stop_propagation();
+				}
+			}));
 		row = self.navigation_cancel_on_outside(row, key.clone(), cx);
 		row = navigation_item_tooltip(
 			row,
 			item,
-			expanded,
 			(status != AgentStatusStyle::Quiet).then_some(state),
 		);
 		let base = if !expanded || item.draft { 0. } else { 44. };
@@ -963,7 +974,7 @@ impl AgentSurface {
 			&key,
 			status,
 			state,
-			expanded && (auto_scroll || hovered || keyboard),
+			auto_scroll && !hovered && !keyboard && !menu_open,
 			reveal,
 		);
 		row = row.child(
@@ -985,7 +996,43 @@ impl AgentSurface {
 				row = row.child(self.navigation_row_actions(item, &key, actions, cx));
 			}
 		}
-		row.into_any_element()
+		self.with_navigation_feedback(&key, window, row)
+	}
+
+	fn with_navigation_feedback(
+		&self,
+		key: &str,
+		window: &Window,
+		row: impl gpui::IntoElement,
+	) -> AnyElement {
+		let Some(notice) =
+			self.workspace.navigation.feedback.as_ref().filter(|notice| notice.key == key)
+		else {
+			return row.into_any_element();
+		};
+		gpui::div()
+			.flex_none()
+			.min_w_0()
+			.w_full()
+			.flex()
+			.flex_col()
+			.child(row)
+			.children(
+				ui_feedback::inline_feedback(
+					format!("navigation-feedback-{key}"),
+					notice.action,
+					&notice.feedback,
+				)
+				.map(|feedback| {
+					feedback
+						.w(gpui::px(
+							self.workspace_sidebar_expanded_width(window)
+								- 2. * ui_theme::SIDEBAR_INSET,
+						))
+						.flex_none()
+				}),
+			)
+			.into_any_element()
 	}
 
 	fn activate_navigation_item(&mut self, item: &Item, cx: &mut Context<Self>) {
@@ -1073,6 +1120,7 @@ impl AgentSurface {
 		self.workspace.navigation.pins.rows = Some(
 			["chat-thread-0", "navigation-project-0-agent-0"]
 				.map(|id| decodex_protocol::NativeThreadCandidate {
+					project: None,
 					thread_id: id.into(),
 					title: id.into(),
 					preview: None,
@@ -1245,50 +1293,6 @@ pub(super) fn conversation_row_feedback(
 		})
 }
 
-#[cfg(test)]
-pub(in crate::shell::agent_surface) fn check_catalog_selection_paint(
-	visual: &mut gpui::VisualTestContext,
-	row: &'static str,
-) {
-	use ui_theme::{ColorTheme, appearance::Appearance};
-	let saved = (Appearance::current(), ColorTheme::configured());
-	for (appearance, colors) in [
-		(Appearance::Dark, ColorTheme::Decodex),
-		(Appearance::Dark, ColorTheme::TokyoNight),
-		(Appearance::Light, ColorTheme::Decodex),
-		(Appearance::Light, ColorTheme::TokyoNight),
-	] {
-		visual.update(|_, cx| {
-			appearance.apply(cx);
-			colors.apply(cx);
-		});
-		visual.update(crate::ui_frame::draw_frame);
-		let bounds = visual.debug_bounds(row).expect("visible selected conversation");
-		for (pointer, token) in [
-			(gpui::point(gpui::px(0.), gpui::px(0.)), ui_theme::SELECTED_FILL),
-			(bounds.center(), ui_theme::SELECTED_HOVER_FILL),
-		] {
-			visual.simulate_mouse_move(pointer, None, Default::default());
-			visual.update(|window, cx| {
-				crate::ui_frame::draw_frame(window, cx);
-				let expected = gpui::Background::from(ui_theme::rgba(token));
-				let center = bounds.center().scale(window.scale_factor());
-				assert!(
-					window
-						.painted_quads()
-						.iter()
-						.any(|quad| quad.background == expected && quad.bounds.contains(&center)),
-					"selected {row} in {appearance:?}/{colors:?} uses {token:#010x}"
-				);
-			});
-		}
-	}
-	visual.update(|_, cx| {
-		saved.0.apply(cx);
-		saved.1.apply(cx);
-	});
-}
-
 fn navigation_context_actions(
 	id: SharedString,
 	opacity: f32,
@@ -1320,40 +1324,18 @@ fn navigation_chevron(id: SharedString, open: bool) -> AnyElement {
 		.child(workspace_symbols::process_chevron(id, open))
 		.into_any_element()
 }
-fn navigation_divider() -> AnyElement {
-	let mut line = ui_theme::rgb(TEXT_MUTED);
-	line.a = 0.18;
-	let mut clear = line;
-	clear.a = 0.;
-	gpui::div()
-		.h(gpui::px(ui_theme::NAVIGATION_DIVIDER_HEIGHT))
-		.w_full()
-		.flex_none()
-		.px(gpui::px(ui_theme::SIDEBAR_INSET))
-		.flex()
-		.items_center()
-		.child(gpui::div().h(gpui::px(1.)).flex_1().bg(gpui::linear_gradient(
-			90.,
-			gpui::linear_color_stop(clear, 0.),
-			gpui::linear_color_stop(line, 1.),
-		)))
-		.child(gpui::div().h(gpui::px(1.)).flex_1().bg(gpui::linear_gradient(
-			90.,
-			gpui::linear_color_stop(line, 0.),
-			gpui::linear_color_stop(clear, 1.),
-		)))
-		.into_any_element()
+fn navigation_utility_gap() -> gpui::Div {
+	gpui::div().h(gpui::px(ui_theme::NAVIGATION_UTILITY_GAP)).flex_none()
 }
 
 fn navigation_item_tooltip(
 	row: gpui::Stateful<gpui::Div>,
 	item: &Item,
-	expanded: bool,
 	state: Option<&str>,
 ) -> gpui::Stateful<gpui::Div> {
 	let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
 	let measured = bounds.clone();
-	let title = (!expanded).then(|| item.title.clone());
+	let title = item.title.clone();
 	let location = item.location.clone();
 	let time = crate::ui_time::timestamp(item.updated);
 	let state = state.map(str::to_owned);
@@ -1368,7 +1350,7 @@ fn navigation_item_tooltip(
 				.flex()
 				.flex_col()
 				.gap(gpui::px(2.))
-				.children(title.clone())
+				.child(title.clone())
 				.children(state.clone())
 				.child(location.clone())
 				.child(
@@ -1455,7 +1437,8 @@ impl AgentSurface {
 		message: Option<String>,
 		cx: &mut Context<Self>,
 	) {
-		self.workspace.navigation.feedback = message;
+		self.workspace.navigation.feedback =
+			message.map(|message| RowFeedback::error("heading-projects", "Add project", message));
 		cx.notify();
 	}
 }
@@ -1538,40 +1521,11 @@ impl AgentSurface {
 
 fn navigation_leading_slot() -> gpui::Div {
 	gpui::div()
-		.w(gpui::px(ui_theme::NAVIGATION_LEADING_SIZE))
-		.h(gpui::px(ui_theme::CONTROL_SIZE))
+		.size(gpui::px(ui_theme::CONTROL_SIZE))
 		.flex_none()
 		.flex()
 		.items_center()
 		.justify_center()
-}
-
-fn navigation_project_label(
-	id: &str,
-	name: &str,
-	reveal: &PanelReveal,
-	active: bool,
-) -> AnyElement {
-	let debug = format!("navigation-project-label-{id}");
-	gpui::div()
-		.debug_selector(move || debug.clone())
-		.flex_1()
-		.min_w_0()
-		.h_full()
-		.flex()
-		.items_center()
-		.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
-		.font_weight(FontWeight::NORMAL)
-		.text_color(ui_theme::rgb(ui_theme::foreground::BODY))
-		.child(reveal.viewport.clip(
-			ui_theme::SIDEBAR_INSET,
-			crate::ui_motion::HoverOverflowLabel {
-				id: SharedString::from(format!("navigation-project-title-{id}")).into(),
-				text: name.to_owned().into(),
-				active: reveal.expanded && active,
-			},
-		))
-		.into_any_element()
 }
 
 fn navigation_item_label(
@@ -1582,59 +1536,43 @@ fn navigation_item_label(
 	scroll: bool,
 	reveal: &PanelReveal,
 ) -> AnyElement {
-	let label_debug = format!("navigation-item-label-{key}");
-	let leading_debug = format!("navigation-leading-{key}");
-	let compact = !reveal.expanded;
-	let show_mark =
-		compact || !matches!(status, AgentStatusStyle::Quiet | AgentStatusStyle::Completed);
+	let id = format!("navigation-{key}");
 	gpui::div()
 		.h_full()
 		.flex_1()
 		.min_w_0()
 		.flex()
 		.items_center()
-		.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
-		.font_weight(FontWeight::NORMAL)
-		.text_color(ui_theme::rgb(ui_theme::foreground::BODY))
-		.child(navigation_leading_slot().debug_selector(move || leading_debug.clone()).when(
-			show_mark,
-			|slot| {
-				slot.child(icons::ConversationMark {
-					id: format!("navigation-{key}"),
-					state: state.to_owned(),
-					style: status,
-					label: item.title.clone(),
-					compact,
-				})
+		.child(RailLabel {
+			id: id.clone(),
+			title: item.title.clone(),
+			identity: RailIdentity::Conversation(status),
+			reveal: reveal.clone(),
+			scroll,
+		})
+		.when(
+			reveal.progress > 0.
+				&& !matches!(status, AgentStatusStyle::Quiet | AgentStatusStyle::Completed),
+			|row| {
+				row.child(
+					gpui::div().flex_none().ml_1().opacity(reveal.progress).child(
+						icons::ConversationMark { id, state: state.to_owned(), style: status },
+					),
+				)
 			},
-		))
-		.child(gpui::div().debug_selector(move || label_debug.clone()).flex_1().min_w_0().child(
-			reveal.viewport.clip(
-				ui_theme::SIDEBAR_INSET,
-				crate::ui_motion::HoverOverflowLabel {
-					id: SharedString::from(format!("navigation-title-{key}")).into(),
-					text: item.title.clone().into(),
-					active: scroll,
-				},
-			),
-		))
+		)
 		.into_any_element()
 }
 
-fn navigation_empty(reveal: &PanelReveal, message: impl Into<SharedString>) -> AnyElement {
-	if !reveal.expanded {
-		return gpui::div().into_any_element();
-	}
+fn navigation_hint(message: &str) -> gpui::Div {
 	gpui::div()
-		.pl(gpui::px(ui_theme::NAVIGATION_LEADING_SIZE))
-		.h(gpui::px(ui_theme::CONTROL_SIZE))
-		.flex_none()
-		.flex()
-		.items_center()
-		.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
+		.ml(gpui::px(ui_theme::SIDEBAR_INSET))
+		.min_w_0()
+		.truncate()
+		.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+		.font_weight(FontWeight::NORMAL)
 		.text_color(ui_theme::rgb(TEXT_MUTED))
-		.child(navigation_text(reveal, message.into()))
-		.into_any_element()
+		.child(message.to_owned())
 }
 
 fn navigation_item_time(item: &Item, actions: f32, reveal: &PanelReveal) -> impl gpui::IntoElement {

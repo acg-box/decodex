@@ -19,11 +19,11 @@ pub(crate) use crate::ui_frame::{
 pub(crate) use disclosure::{disclosure, disclosure_lazy, settings_disclosure};
 pub(crate) use hover_intent::HoverIntent;
 pub(crate) use overflow_label::{HoverOverflowLabel, OverflowLabel};
-pub(crate) use rail_label::RailInitial;
+pub(crate) use rail_label::{RailIdentity, RailLabel};
 pub(crate) use segmented::{Choice, Segmented};
 pub(crate) use text_reveal::TextReveal;
 pub(crate) use tooltip::{HoverHint, tooltip_at};
-pub(crate) use viewport_clip::Viewport;
+pub(crate) use viewport_clip::{Viewport, center_in_reading_area};
 
 use std::{
 	f32::consts::TAU,
@@ -163,6 +163,7 @@ pub(crate) fn surface_origin(
 #[derive(Clone)]
 pub(crate) struct PanelReveal {
 	pub expanded: bool,
+	pub progress: f32,
 	pub content_width: f32,
 	pub viewport: Viewport,
 }
@@ -171,6 +172,7 @@ impl PanelReveal {
 		let expanded = target || visible > rail;
 		Self {
 			expanded,
+			progress: ((visible - rail) / (full - rail).max(1.)).clamp(0., 1.),
 			content_width: if expanded { full } else { rail },
 			viewport: Viewport::default(),
 		}
@@ -199,7 +201,15 @@ impl RenderOnce for ConfirmationNudge {
 		} else {
 			0.
 		};
-		gpui::div().relative().left(gpui::px(offset)).child(self.child)
+		gpui::div()
+			.flex_none()
+			.flex()
+			.items_center()
+			.justify_center()
+			.relative()
+			.left(gpui::px(offset))
+			.when(self.started.is_some(), |glyph| glyph.text_color(ui_theme::rgb(ERROR)))
+			.child(self.child)
 	}
 }
 
@@ -709,6 +719,7 @@ pub(crate) struct Tween {
 	to: f32,
 	started: Instant,
 	duration: Duration,
+	easing: fn(f32) -> f32,
 }
 impl Tween {
 	pub(crate) fn duration(mut self, duration: Duration) -> Self {
@@ -723,7 +734,13 @@ impl Tween {
 			to: value,
 			started: Instant::now(),
 			duration: Duration::from_millis(200),
+			easing: |t| 1. - (1. - t).powi(3),
 		}
+	}
+
+	/// Start a sidebar at rest instead of traversing several letters on its first frame.
+	pub(crate) fn panel_width(value: f32) -> Self {
+		Self { easing: gpui::ease_in_out, ..Self::new(value) }
 	}
 
 	pub(crate) fn sample(&self, now: Instant) -> f32 {
@@ -741,7 +758,7 @@ impl Tween {
 
 		let t =
 			(now.duration_since(self.started).as_secs_f32() / self.duration.as_secs_f32()).min(1.0);
-		let eased = 1.0 - (1.0 - t).powi(3);
+		let eased = (self.easing)(t);
 
 		self.from + (self.to - self.from) * eased
 	}
@@ -1248,12 +1265,15 @@ mod tests {
 			let opening = PanelReveal::new(true, 40., 40., full);
 			assert_eq!(closed.content_width, 40.);
 			assert_eq!(opening.content_width, full);
+			assert_eq!((closed.progress, opening.progress), (0., 0.));
+			assert_eq!(PanelReveal::new(true, full, 40., full).progress, 1.);
 			let final_frame = PanelReveal::new(false, 40.5, 40., full);
 			assert_eq!(final_frame.content_width, full);
 			let middle = (full + 40.) / 2.;
 			let closing = PanelReveal::new(false, middle, 40., full);
 			let reversing = PanelReveal::new(true, middle, 40., full);
 			assert_eq!(closing.content_width, reversing.content_width);
+			assert_eq!((closing.progress, reversing.progress), (0.5, 0.5));
 		}
 	}
 
@@ -1376,6 +1396,18 @@ mod tests {
 			visual.update(|window, cx| {
 				assert_eq!(window.simulate_next_frame(cx) > 0, open);
 			});
+		}
+	}
+
+	#[test]
+	fn sidebar_width_starts_gently_in_both_directions() {
+		for (from, to) in [(40., 240.), (240., 40.)] {
+			let mut tween = Tween::panel_width(from);
+			let start = Instant::now();
+			tween.target(to, start);
+			let first = tween.sample_with_motion(start + Duration::from_millis(16), false);
+			assert!((first - from).abs() > 0. && (first - from).abs() < 4.);
+			assert_eq!(tween.sample_with_motion(start + tween.duration, false), to);
 		}
 	}
 

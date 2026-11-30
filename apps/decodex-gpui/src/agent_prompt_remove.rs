@@ -123,9 +123,7 @@ impl AgentSurface {
 			removal.before.input.parts()[removal.part]["type"].as_str(),
 			Some("image" | "localImage")
 		) {
-			panel = panel.child(
-				"Remaining images will be renumbered. Check image references in your message.",
-			);
+			panel = panel.child("Image numbers will change. Check the numbers in your message.");
 		}
 
 		for (part_index, part) in removal.before.input.parts().iter().enumerate() {

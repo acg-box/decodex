@@ -23,6 +23,21 @@ When working in this repository, read the OpenWiki quickstart first, then follow
 
 ## UI copy
 
+- Apply this order to all interface text, including actions, menu items, options,
+  tooltips, placeholders, empty states, progress, errors, confirmations and
+  accessibility labels.
+  First make the meaning easy to understand, then remove ambiguity. Shorten
+  the text only while both conditions still hold.
+- Use the names people see in the interface. Name the affected item or scope
+  when it could refer to more than one thing. Read the hint beside its heading
+  and controls. Include only information they do not already provide.
+- For feedback, say what happened. Give the next available action when one is
+  needed. Distinguish a failed action from an unknown outcome, and a queued
+  request from a completed one. Keep consequences such as permanent deletion,
+  duplicate sends or quota use explicit when they affect the decision.
+- Name the action on confirmation buttons. For optional settings, explain what
+  leaving a value blank or restoring a default does when the result is unclear.
+  Give visible labels and accessibility labels the same meaning.
 - Use explicit labels for values and complete sentences for explanations.
 - Put counts, status qualifiers, and keyboard shortcuts in parentheses when they
   qualify a label. Use separate rows for independent details when needed.
@@ -38,6 +53,21 @@ When working in this repository, read the OpenWiki quickstart first, then follow
   Update, Reinstall, Uninstall.
 - Follow [Interface geometry and motion](openwiki/architecture/design-language.md)
   for desktop layout, spacing, type, color, and motion.
+- Group related icon buttons with `ui_theme::inline_action_group` and size ordinary
+  targets with `inline_action_slot` or `inline_icon_button`. Targets are 20 points
+  wide and 24 points high with no gap between them. Separate different tasks with
+  the 6-point `ACTION_GROUP_GAP` or `spaced_actions()`. Standalone copy actions
+  use 24-point square targets. Size each title-bar group to its contents.
+  Title-bar buttons use 24-point square targets. Place Back and Forward edge
+  to edge, 6 points from the sidebar toggle. The trailing controls use a
+  4-point gap, including on each side of the divider.
+  In the composer, compare the visible space between glyphs, text and the
+  edge of the primary button in both the Live and Send states.
+  Keep text controls wide enough for their labels and primary controls large enough
+  for their artwork. The SwiftUI menu-bar equivalents are `PanelIconActionGroup`
+  and `panelIconActionTarget()`.
+- Keep Copy response and Ask in side chat visible together in the reply footer
+  when both actions are available. Use the shared hover and focus styles.
 - Every activity island must use the shared sizing, allocation, transition, and
   material-surface components. Keep feature content separate from geometry.
 - Change the shared contract and its focused checks when a new requirement

@@ -321,14 +321,14 @@ impl AgentSurface {
 					&& recovered.iter().any(|(id, _)| id == &draft.question_id))
 			});
 			if self.feedback.message
-				== "Unsent question answers are saved. Make room in the message draft to restore them."
+				== "Your unsent answers are saved. Shorten the message draft to restore them."
 			{
 				self.feedback.clear();
 			}
 			self.save_draft_document(cx);
 		} else if current {
 			self.feedback = Feedback::warning(
-				"Unsent question answers are saved. Make room in the message draft to restore them.",
+				"Your unsent answers are saved. Shorten the message draft to restore them.",
 			);
 			cx.notify();
 		}

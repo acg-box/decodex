@@ -8,7 +8,6 @@ Cite source as event:<id> for the actual current user_message or confirmed user 
 
 Supported operations and their command fields
 
-- adopt_thread requires thread_id and authority_event_id. Use it when the user asks you to manage an existing conversation and names its exact native ID in a message delivered to your current turn. You can adopt an unassigned conversation. Keep its original ID and history.
 - message_thread requires thread_id and text. Use it to queue your instruction in a conversation you manage. The instruction keeps your Agent identity. For an assignment on your current Work, include work:{work_id,requirements_id}. You can cite a public item from the exact turn that received this assignment in a record_result for that revision. Use agent_list_work to list your managedConversations and agent_read_work with its id and threadId to read the reply.
 - revise: work_id, expected_requirements, requirements:{id,goal,criteria,source}. Use a new revision only for an authorized meaningful change. Keep affected Works explicit. Earlier instructions and Results remain historical evidence. A change saved locally does not prove delivery or that an in-flight action stopped.
 - add_material: material {id,work_id,title,reference,sha256}. Use exact authorized references. Use a digest for a mutable file, or null for an immutable decision reference. This does not grant chat access.

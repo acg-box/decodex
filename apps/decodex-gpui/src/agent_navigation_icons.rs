@@ -58,48 +58,24 @@ pub(super) struct ConversationMark {
 	pub id: String,
 	pub state: String,
 	pub style: AgentStatusStyle,
-	pub label: String,
-	pub compact: bool,
 }
 impl RenderOnce for ConversationMark {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let ink = if self.compact {
-			let style = if self.style == AgentStatusStyle::Completed {
-				AgentStatusStyle::Quiet
-			} else {
-				self.style
-			};
-			ui_motion::agent_state_ink(&self.id, style, window, cx)
-		} else {
-			ui_theme::rgb(self.style.color())
-		};
-		let mark = if self.compact {
-			ui_motion::RailInitial { id: format!("initial-{}", self.id), label: self.label }
-				.into_any_element()
-		} else {
-			let size = ui_theme::NAVIGATION_ACTION_SIZE;
-			let indicator = match self.style {
-				AgentStatusStyle::Running =>
-					Some(activity_dots(&self.id, ink, window, cx).into_any_element()),
-				AgentStatusStyle::Attention
-				| AgentStatusStyle::Failed
-				| AgentStatusStyle::UnreadResult => {
-					let circle = gpui::div().size(gpui::px(6.)).rounded_full();
-					Some(if self.style == AgentStatusStyle::UnreadResult {
-						circle.bg(ink).into_any_element()
-					} else {
-						circle.border_1().border_color(ink).into_any_element()
-					})
-				},
-				AgentStatusStyle::Quiet | AgentStatusStyle::Completed => None,
-			};
-			gpui::div()
-				.size(gpui::px(size))
-				.flex()
-				.items_center()
-				.justify_center()
-				.children(indicator)
-				.into_any_element()
+		let ink = ui_theme::rgb(self.style.color());
+		let indicator = match self.style {
+			AgentStatusStyle::Running =>
+				Some(activity_dots(&self.id, ink, window, cx).into_any_element()),
+			AgentStatusStyle::Attention
+			| AgentStatusStyle::Failed
+			| AgentStatusStyle::UnreadResult => {
+				let circle = gpui::div().size(gpui::px(6.)).rounded_full();
+				Some(if self.style == AgentStatusStyle::UnreadResult {
+					circle.bg(ink).into_any_element()
+				} else {
+					circle.border_1().border_color(ink).into_any_element()
+				})
+			},
+			AgentStatusStyle::Quiet | AgentStatusStyle::Completed => None,
 		};
 		let id = SharedString::from(self.id);
 		gpui::div()
@@ -107,8 +83,11 @@ impl RenderOnce for ConversationMark {
 			.debug_selector(move || format!("{id}-mark"))
 			.role(Role::Status)
 			.aria_label(self.state)
-			.text_color(ink)
-			.child(mark)
+			.size(gpui::px(ui_theme::NAVIGATION_ACTION_SIZE))
+			.flex()
+			.items_center()
+			.justify_center()
+			.children(indicator)
 	}
 }
 
@@ -129,25 +108,4 @@ fn activity_dots(id: &str, ink: Rgba, window: &mut Window, cx: &mut App) -> gpui
 		});
 		gpui::div().size(gpui::px(2.5)).rounded_full().bg(ink.opacity(opacity))
 	}))
-}
-
-#[derive(IntoElement)]
-pub(super) struct ProjectIcon {
-	pub id: String,
-	pub label: String,
-	pub compact: bool,
-}
-impl RenderOnce for ProjectIcon {
-	fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-		if self.compact {
-			crate::ui_motion::RailInitial {
-				id: format!("initial-project-{}", self.id),
-				label: self.label,
-			}
-			.into_any_element()
-		} else {
-			Icon { glyph: Glyph::Folder, size: crate::ui_theme::NAVIGATION_ICON_SIZE }
-				.into_any_element()
-		}
-	}
 }

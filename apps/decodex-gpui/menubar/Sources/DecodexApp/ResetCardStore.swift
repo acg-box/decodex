@@ -557,7 +557,7 @@ final class ResetCardStore {
 				checks += 1
 				if checks >= 6 {
 					for attempt in store.pendingAttempts {
-						store.setPendingStatus(.retrying(detail: "Reset unconfirmed. Checking saved status; no repeat redemption."), for: attempt)
+						store.setPendingStatus(.retrying(detail: "Checking the reset. Decodex won’t submit it again."), for: attempt)
 					}
 				}
 				if !retry { return }
@@ -3732,7 +3732,7 @@ final class ResetCardStore {
 
 	private static let pendingRecoveryBlockedMessage = ResetCardStoreMessage(
 		tone: .error,
-		text: "Reset recovery data unavailable or invalid. New use blocked. Keep the recovery journal for support."
+		text: "Could not read the last reset record. Further resets are blocked. Keep the recovery journal for support."
 	)
 
 	private static let pendingDispatchUnavailableDetail =
@@ -3740,7 +3740,7 @@ final class ResetCardStore {
 
 	private static let pendingTerminalRemovalFailedMessage = ResetCardStoreMessage(
 		tone: .error,
-		text: "Reset finished, but recovery data was not saved. Keep the journal and refresh before using another card."
+		text: "Reset finished. Could not save the recovery record. Keep the journal and refresh before using another card."
 	)
 }
 

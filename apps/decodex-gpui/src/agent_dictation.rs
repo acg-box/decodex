@@ -209,7 +209,7 @@ impl AgentSurface {
 					{
 						self.dictation = None;
 						self.feedback = Feedback::error(
-							"Audio delivery fell behind. Received text is in your draft.",
+							"Could not send audio fast enough. The text received so far is in your draft.",
 						);
 
 						cx.notify();
@@ -385,13 +385,9 @@ impl AgentSurface {
 		finishing: bool,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		gpui::div()
+		ui_theme::inline_action_group()
 			.id("dictation-actions")
 			.debug_selector(|| "dictation-actions".into())
-			.flex_none()
-			.flex()
-			.items_center()
-			.gap_0()
 			.p(gpui::px(1.))
 			.rounded_full()
 			.bg(ui_theme::rgba(0xffffff06))
@@ -406,7 +402,7 @@ impl AgentSurface {
 				gpui::div()
 					.id("dictation-finishing")
 					.debug_selector(|| "dictation-finishing".into())
-					.w(gpui::px(52.))
+					.w(gpui::px(52. + ui_theme::ACTION_GROUP_GAP))
 					.h(gpui::px(26.))
 					.flex_none()
 					.flex()
@@ -427,11 +423,7 @@ impl AgentSurface {
 					)
 					.into_any_element()
 			} else {
-				gpui::div()
-					.flex_none()
-					.flex()
-					.items_center()
-					.gap_0()
+				ui_theme::spaced_actions()
 					.child(self.composer_control(
 						"dictation-finish",
 						"".into(),
@@ -586,14 +578,14 @@ mod tests {
 			let actions = visual.debug_bounds("dictation-actions").unwrap();
 
 			assert!((actions.left() - wave.right() - gpui::px(8.)).abs() < gpui::px(1.));
-			assert!(actions.size.width <= gpui::px(82.));
+			assert!(actions.size.width <= gpui::px(82. + crate::ui_theme::ACTION_GROUP_GAP));
 
 			let cancel = visual.debug_bounds("composer-dictation-cancel").unwrap();
 			let done = visual.debug_bounds("composer-dictation-finish").unwrap();
 			let send = visual.debug_bounds("composer-send").unwrap();
 
 			assert!(done.origin.x - cancel.origin.x <= gpui::px(26.));
-			assert!(send.origin.x - done.origin.x <= gpui::px(26.));
+			assert_eq!(send.left() - done.right(), gpui::px(crate::ui_theme::ACTION_GROUP_GAP));
 			assert!(visual.debug_bounds("composer-attach").is_none());
 
 			if width == 800. {

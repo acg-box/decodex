@@ -103,7 +103,7 @@ impl AgentSurface {
 					}
 				}
 				row = row.child(
-					"Registered associations in this native store. Other uploads are not searched.",
+					"Shows conversations linked in this store. Other uploads are not searched.",
 				);
 				if let Some(next) = next_cursor {
 					let mut next_request = request.clone();
@@ -117,7 +117,7 @@ impl AgentSurface {
 				}
 			},
 			Some(ResourceOwnersResult::Unsupported) =>
-				row = row.child("Related conversations are not supported by this native store."),
+				row = row.child("This store does not list related conversations."),
 			Some(ResourceOwnersResult::Unavailable) =>
 				row = row.child("Related conversations unavailable. Refresh to retry."),
 			None => row = row.child(crate::ui_loading::loading("Finding related conversations")),

@@ -367,8 +367,9 @@ impl AgentSurface {
 
 				if !accepted && s.interrupting.as_ref() == Some(&target) {
 					s.interrupting = None;
-					s.feedback =
-						Feedback::warning("Stop unconfirmed. Press Stop again if still running.");
+					s.feedback = Feedback::warning(
+						"Stop not confirmed. Select Stop again if the turn is still running.",
+					);
 				}
 
 				s.load_history(cx);
@@ -2152,9 +2153,16 @@ mod tests {
 			visual.update(crate::ui_frame::draw_current_frame);
 			let model = visual.debug_bounds("composer-model").unwrap();
 			let permissions = visual.debug_bounds("composer-permissions").unwrap();
-			assert_eq!(permissions.size.width, gpui::px(super::CONTROL_SIZE));
+			assert_eq!(permissions.size.width, gpui::px(ui_theme::CHROME_CONTROL_SIZE));
 			assert!(visual.debug_bounds("composer-speed").is_none());
-			assert!(model.right() < permissions.left());
+			let attach = visual.debug_bounds("composer-attach").unwrap();
+			assert_eq!(model.left() - attach.right(), gpui::px(ui_theme::CONTROL_GAP));
+			assert_eq!(permissions.left() - model.right(), gpui::px(ui_theme::CONTROL_GAP));
+			let dictate = visual.debug_bounds("composer-dictation").unwrap();
+			assert_eq!(
+				visual.debug_bounds("composer-send").unwrap().left() - dictate.right(),
+				gpui::px(2. * ui_theme::CONTROL_GAP)
+			);
 		}
 		surface.update(visual, |s, cx| s.toggle_composer_menu("model", cx));
 		visual.update(crate::ui_frame::draw_current_frame);

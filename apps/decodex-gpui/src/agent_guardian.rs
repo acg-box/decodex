@@ -66,7 +66,7 @@ impl Panel {
 				"Approval not sent. Check the connection."
 			},
 			Ok(AgentCommandResponse::PotentiallyDispatched { .. }) =>
-				"Approval unconfirmed. No automatic retry.",
+				"Approval unconfirmed. Decodex won’t retry.",
 		}
 		.into();
 
@@ -448,7 +448,7 @@ impl AgentSurface {
 		};
 		let AgentGuardianReviewsResult::Available { reviews, next_before } = result else {
 			return gpui::div()
-				.child("Saved reviews unavailable.")
+				.child("Could not load saved reviews.")
 				.child(button("guardian-refresh".into(), "Refresh reviews".into(), cx, |s, cx| {
 					s.guardian_page(None, cx)
 				}))
@@ -637,9 +637,9 @@ impl AgentSurface {
 		}
 		if let Some(submission) = review.submission {
 			card = card.child(match submission {
-				AgentGuardianSubmission::Pending => "Approval unconfirmed. No automatic retry.",
+				AgentGuardianSubmission::Pending => "Approval unconfirmed. Decodex won’t retry.",
 				AgentGuardianSubmission::Submitted =>
-					"Approval submitted. Action completion unconfirmed.",
+					"Approval submitted. The action’s outcome is unknown.",
 				AgentGuardianSubmission::Rejected => "Approval rejected.",
 			});
 		}

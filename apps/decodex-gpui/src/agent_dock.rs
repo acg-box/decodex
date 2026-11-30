@@ -572,7 +572,7 @@ pub(super) fn progress_state(
 	} else if work.dispatch_state == crate::shell::agent_surface::AgentDispatchStateDto::Unknown {
 		(
 			"Status unavailable",
-			"Execution unconfirmed. Open the conversation to check.".into(),
+			"Open the conversation to see whether the task started.".into(),
 			TEXT_MUTED,
 			0,
 		)
@@ -580,7 +580,7 @@ pub(super) fn progress_state(
 		("Running", "Open the conversation for live activity.".into(), INFO, 1)
 	} else if work.dispatch_state == crate::shell::agent_surface::AgentDispatchStateDto::Dispatching
 	{
-		("Starting", "Submitting. Execution unconfirmed.".into(), INFO, 1)
+		("Starting", "Submitting the task. Start not yet confirmed.".into(), INFO, 1)
 	} else if work.status == AgentWorkStatusDto::UserDecision {
 		("Needs you", "Open the conversation to respond.".into(), WARNING, 0)
 	} else if work.status == AgentWorkStatusDto::Resolved {
@@ -609,7 +609,7 @@ pub(super) fn progress_state(
 			match work.status {
 				AgentWorkStatusDto::FollowUp => (
 					"Follow-up pending",
-					"Follow-up saved. No execution active.".into(),
+					"Follow-up saved. The task is idle.".into(),
 					TEXT_MUTED,
 					2,
 				),
@@ -626,11 +626,11 @@ pub(super) fn progress_state(
 				),
 				AgentWorkStatusDto::Wait => (
 					"Not running",
-					"No execution active. Reason unavailable.".into(),
+					"The task is idle. The reason is unknown.".into(),
 					TEXT_MUTED,
 					2,
 				),
-				_ => ("Not running", "Open. No execution active.".into(), TEXT_MUTED, 2),
+				_ => ("Not running", "The task is open and idle.".into(), TEXT_MUTED, 2),
 			}
 		}
 	};
@@ -1245,7 +1245,7 @@ mod tests {
 
 			assert_eq!(state.label, "Not running");
 			assert_eq!(state.color, TEXT_MUTED);
-			assert!(state.reason.contains("Reason unavailable"));
+			assert_eq!(state.reason, "The task is idle. The reason is unknown.");
 
 			unexplained_wait.next_check_at_micros = Some(1);
 

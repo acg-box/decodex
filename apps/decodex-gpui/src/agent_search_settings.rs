@@ -59,7 +59,8 @@ impl AgentSurface {
 		}
 
 		let Some(profile) = self.profile.clone() else {
-			self.search_settings.feedback = Feedback::error("No service connection is available.");
+			self.search_settings.feedback =
+				Feedback::error("Decodex is disconnected from the service.");
 
 			cx.notify();
 
@@ -249,7 +250,7 @@ fn feedback(
 			if effective.as_ref() == Some(mode) {
 				Feedback::success("Saved.")
 			} else {
-				Feedback::info("Saved. Project settings select a different search mode.")
+				Feedback::info("Saved. This project uses a different search mode.")
 			},
 		(Some(_), Some(Ok(AgentCommandResponse::Rejected { .. })), _) =>
 			Feedback::error("Change rejected. Refresh before retrying."),

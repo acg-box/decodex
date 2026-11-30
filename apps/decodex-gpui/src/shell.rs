@@ -2457,6 +2457,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 	composer_input::bind_keys(cx);
 	AgentSurface::bind_command_keys(cx);
+	agent_surface::catalog_browser::bind_keys(cx);
 
 	crate::session_settings::bind_keys(cx);
 	cx.bind_keys([
@@ -3028,15 +3029,19 @@ fn floating_window_controls(
 			})
 		})
 		.child(
-			ui_theme::floating_group()
+			ui_theme::titlebar_group()
 				.debug_selector(|| "leading-titlebar-controls".into())
+				.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
 				// Extend the backing around the fixed AppKit controls without moving either set of
 				// buttons.
 				.ml(gpui::px(-ui_theme::CONTROL_INSET))
 				.pl(gpui::px(NATIVE_WINDOW_CONTROLS_RESERVE + ui_theme::CONTROL_INSET))
 				.child(agent_panel_control(shell, 0, cx))
-				.child(shell.navigation_control(false, cx))
-				.child(shell.navigation_control(true, cx)),
+				.child(
+					ui_theme::inline_action_group()
+						.child(shell.navigation_control(false, cx))
+						.child(shell.navigation_control(true, cx)),
+				),
 		)
 		.child(topbar_controls(shell, presentation, cx))
 		.child(
@@ -3065,7 +3070,7 @@ fn topbar_controls(
 		.position(|destination| *destination == Destination::Settings)
 		.expect("Settings destination");
 
-	ui_theme::floating_group()
+	ui_theme::titlebar_group()
 		.debug_selector(|| "trailing-titlebar-controls".into())
 		.text_size(gpui::px(11.0))
 		.when(shell.selected == Destination::Agent, |controls| {
@@ -3990,7 +3995,7 @@ fn account_login_failure_message(failure: decodex_protocol::AccountLoginFailure)
 		decodex_protocol::AccountLoginFailure::AccountUnavailable =>
 			"Account unavailable. Check its status before signing in again.",
 		decodex_protocol::AccountLoginFailure::CredentialStoreUnavailable =>
-			"Sign-in storage unavailable. Open Diagnostics.",
+			"Could not access saved sign-ins. Open Diagnostics.",
 		decodex_protocol::AccountLoginFailure::ServiceUnavailable =>
 			"Sign-in service unavailable. Restart Decodex to reconnect.",
 		decodex_protocol::AccountLoginFailure::UnsupportedPlan =>
@@ -4177,71 +4182,66 @@ fn account_pool_summary(
 		.when(presentation.can_manage, |row| {
 			row.child(account_reorder_handle(account, &presentation, cx))
 		})
-		.when(!needs_login, |row| {
-			row.child(
-				gpui::div().flex().items_center().gap_2().child(
-					gpui::div()
-						.id(("account-pin", index))
-						.debug_selector(move || format!("account-pin-{index}"))
-						.role(Role::Button)
-						.aria_label(format!(
-							"Route new conversations to {}",
-							account.alias.as_str()
-						))
-						.h(gpui::px(24.0))
-						.w(gpui::px(24.0))
-						.flex_none()
-						.flex()
-						.items_center()
-						.justify_center()
-						.rounded(gpui::px(7.0))
-						.bg(if fixed {
-							ui_theme::rgba(0x8baaf738)
-						} else {
-							ui_theme::rgba(0x00000000)
-						})
-						.text_size(gpui::px(11.0))
-						.text_color(if fixed {
-							ui_theme::rgb(WB_BLUE)
-						} else {
-							ui_theme::rgb(WB_TEXT_MUTED)
-						})
-						.on_click(cx.listener(move |shell, _, _, cx| {
-							cx.stop_propagation();
+		.child(
+			ui_theme::inline_action_group()
+				.when(!needs_login, |row| {
+					row.child(
+						ui_theme::inline_action_slot()
+							.id(("account-pin", index))
+							.debug_selector(move || format!("account-pin-{index}"))
+							.role(Role::Button)
+							.aria_label(format!(
+								"Route new conversations to {}",
+								account.alias.as_str()
+							))
+							.rounded(gpui::px(7.0))
+							.bg(if fixed {
+								ui_theme::rgba(0x8baaf738)
+							} else {
+								ui_theme::rgba(0x00000000)
+							})
+							.text_size(gpui::px(11.0))
+							.text_color(if fixed {
+								ui_theme::rgb(WB_BLUE)
+							} else {
+								ui_theme::rgb(WB_TEXT_MUTED)
+							})
+							.on_click(cx.listener(move |shell, _, _, cx| {
+								cx.stop_propagation();
 
-							if pin_enabled {
-								shell.select_fixed_account(&account_id, None, cx);
-							}
-						}))
-						.when(pin_enabled, |button| {
-							button
-								.cursor_pointer()
-								.hover(|element| {
-									element
-										.bg(ui_theme::rgba(crate::ui_theme::HOVER_FILL))
-										.text_color(ui_theme::rgb(WB_TEXT))
-								})
-								.active(|element| element.bg(ui_theme::rgba(PRESSED_FILL)))
-						})
-						.child(workspace_symbols::icon(if fixed {
-							workspace_symbols::Symbol::AccountRouteActive
-						} else {
-							workspace_symbols::Symbol::AccountRoute
-						}))
-						.smooth(),
-				),
-			)
-		})
-		.when(!needs_login, |row| {
-			row.child(account_power_control(
-				account,
-				index,
-				presentation.can_manage,
-				presentation.controls_busy,
-				cx,
-			))
-		})
-		.child(account_management_actions(account, &presentation, cx))
+								if pin_enabled {
+									shell.select_fixed_account(&account_id, None, cx);
+								}
+							}))
+							.when(pin_enabled, |button| {
+								button
+									.cursor_pointer()
+									.hover(|element| {
+										element
+											.bg(ui_theme::rgba(crate::ui_theme::HOVER_FILL))
+											.text_color(ui_theme::rgb(WB_TEXT))
+									})
+									.active(|element| element.bg(ui_theme::rgba(PRESSED_FILL)))
+							})
+							.child(workspace_symbols::icon(if fixed {
+								workspace_symbols::Symbol::AccountRouteActive
+							} else {
+								workspace_symbols::Symbol::AccountRoute
+							}))
+							.smooth(),
+					)
+				})
+				.when(!needs_login, |row| {
+					row.child(account_power_control(
+						account,
+						index,
+						presentation.can_manage,
+						presentation.controls_busy,
+						cx,
+					))
+				})
+				.child(account_management_actions(account, &presentation, cx)),
+		)
 		.into_any_element()
 }
 
@@ -4349,99 +4349,80 @@ fn account_management_actions(
 	let keyboard_logout_id = logout_account_id.clone();
 	let keyboard_recovery_operation_id = login_recovery_operation_id.clone();
 
-	gpui::div()
-		.flex()
-		.justify_start()
-		.items_center()
-		.gap(gpui::px(2.))
-		.child(
-			gpui::div()
-				.flex()
-				.items_center()
-				.gap(gpui::px(2.))
-				.when(needs_login, |row| {
-					row.child(
-						account_icon_action(
-							"account-login",
-							index,
-							"Sign in again",
-							workspace_symbols::Symbol::AccountSignIn,
-							presentation.login_available,
-							Tone::Neutral,
-						)
-						.when(!presentation.login_available, |button| {
-							button.on_click(|_, _, cx| cx.stop_propagation())
-						})
-						.when(presentation.login_available, |button| {
-							button
-								.on_click(cx.listener(move |shell, _, _, cx| {
-									cx.stop_propagation();
-									shell.start_account_reauthentication(
-										login_account_id.clone(),
-										login_account_revision,
-										login_recovery_operation_id.clone(),
-										cx,
-									);
-								}))
-								.on_key_down(cx.listener(
-									move |shell, event: &KeyDownEvent, _, cx| {
-										if !event.is_held
-											&& ["enter", "space"]
-												.contains(&event.keystroke.key.as_str())
-										{
-											cx.stop_propagation();
-											shell.start_account_reauthentication(
-												keyboard_login_id.clone(),
-												login_account_revision,
-												keyboard_recovery_operation_id.clone(),
-												cx,
-											);
-										}
-									},
-								))
-						}),
-					)
+	ui_theme::spaced_actions()
+		.when(!needs_login, |row| row.ml(gpui::px(ui_theme::ACTION_GROUP_GAP)))
+		.when(needs_login, |row| {
+			row.child(
+				account_icon_action(
+					"account-login",
+					index,
+					"Sign in again",
+					workspace_symbols::Symbol::AccountSignIn,
+					presentation.login_available,
+					Tone::Neutral,
+				)
+				.when(!presentation.login_available, |button| {
+					button.on_click(|_, _, cx| cx.stop_propagation())
 				})
-				.child(
-					account_icon_action(
-						"account-logout",
-						index,
-						if presentation.logout_pending {
-							"Confirm account removal"
-						} else {
-							"Remove account from Decodex"
-						},
-						if presentation.logout_pending {
-							workspace_symbols::Symbol::Confirm
-						} else {
-							workspace_symbols::Symbol::AccountLogout
-						},
-						presentation.can_manage,
-						Tone::Error,
-					)
-					.when(presentation.logout_pending, |button| {
-						button.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.12))
-					})
-					.when(presentation.controls_busy, |button| button.opacity(1.0))
-					.when(!presentation.can_manage, |button| {
-						button.on_click(|_, _, cx| cx.stop_propagation())
-					})
-					.when(presentation.can_manage, |button| {
-						button
-							.on_click(cx.listener(move |shell, _, _, cx| {
+				.when(presentation.login_available, |button| {
+					button
+						.on_click(cx.listener(move |shell, _, _, cx| {
+							cx.stop_propagation();
+							shell.start_account_reauthentication(
+								login_account_id.clone(),
+								login_account_revision,
+								login_recovery_operation_id.clone(),
+								cx,
+							);
+						}))
+						.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+							if !event.is_held
+								&& ["enter", "space"].contains(&event.keystroke.key.as_str())
+							{
 								cx.stop_propagation();
-								shell.logout_account(&logout_account_id, cx);
-							}))
-							.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
-								if !event.is_held
-									&& ["enter", "space"].contains(&event.keystroke.key.as_str())
-								{
-									cx.stop_propagation();
-									shell.logout_account(&keyboard_logout_id, cx);
-								}
-							}))
-					}),
-				),
+								shell.start_account_reauthentication(
+									keyboard_login_id.clone(),
+									login_account_revision,
+									keyboard_recovery_operation_id.clone(),
+									cx,
+								);
+							}
+						}))
+				}),
+			)
+		})
+		.child(
+			account_icon_action(
+				"account-logout",
+				index,
+				if presentation.logout_pending {
+					"Confirm account removal"
+				} else {
+					"Remove account from Decodex"
+				},
+				workspace_symbols::Symbol::AccountLogout,
+				presentation.can_manage,
+				if presentation.logout_pending { Tone::Error } else { Tone::Neutral },
+			)
+			.when(presentation.controls_busy, |button| button.opacity(1.0))
+			.when(!presentation.can_manage, |button| {
+				button.on_click(|_, _, cx| cx.stop_propagation())
+			})
+			.when(presentation.can_manage, |button| {
+				button
+					.on_click(cx.listener(move |shell, _, _, cx| {
+						cx.stop_propagation();
+						shell.logout_account(&logout_account_id, cx);
+					}))
+					.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+						if !event.is_held
+							&& ["enter", "space"].contains(&event.keystroke.key.as_str())
+						{
+							cx.stop_propagation();
+							shell.logout_account(&keyboard_logout_id, cx);
+						}
+					}))
+			}),
 		)
 		.into_any_element()
 }
@@ -4454,10 +4435,8 @@ fn account_icon_action(
 	enabled: bool,
 	tone: Tone,
 ) -> Stateful<Div> {
-	account_row_action(id, index, label, "", enabled, tone)
+	ui_theme::inline_action_size(account_row_action(id, index, label, "", enabled, tone))
 		.debug_selector(move || format!("{id}-{index}"))
-		.w(gpui::px(24.))
-		.h(gpui::px(24.))
 		.px_0()
 		.tab_index(if enabled { 0 } else { -1 })
 		.hover_hint(label)
@@ -4563,7 +4542,7 @@ fn account_rejection_label(rejection: AccountCommandRejectionDto) -> &'static st
 		AccountCommandRejectionDto::AuthSourceAccountUnknown =>
 			"Import the current Codex sign-in before switching accounts.",
 		AccountCommandRejectionDto::AuthCredentialConflict =>
-			"The shared Codex sign-in conflicts with the saved sign-in. Reconnect the current Codex account before switching.",
+			"The current Codex sign-in differs from the saved one. Reconnect the current account before switching.",
 		AccountCommandRejectionDto::AuthFileUnreadable => "Could not read Codex sign-in.",
 		AccountCommandRejectionDto::AuthFileChanged => "Codex sign-in changed. Switch again.",
 		AccountCommandRejectionDto::AuthWriteFailed => "Could not save the Codex sign-in.",
@@ -5611,7 +5590,7 @@ fn conversation_service_tiers(shell: &Shell, cx: &mut Context<Shell>) -> AnyElem
 			gpui::div()
 				.id("conversation-defaults-pending")
 				.debug_selector(|| "conversation-defaults-pending".into())
-				.child("Account defaults unavailable. Refresh models to retry."),
+				.child("Refresh models to load account defaults."),
 		);
 	}
 	if shell.quick.selected.is_some() && !shell.quick.model_settings_ready {
@@ -5823,7 +5802,7 @@ fn conversations_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 
 fn native_process_summary(value: Option<&NativeProcessDiagnostics>) -> String {
 	match value {
-		None => "No native process sample yet.".into(),
+		None => "No process measurements yet.".into(),
 		Some(NativeProcessDiagnostics::Inactive) => "No agent running.".into(),
 		Some(NativeProcessDiagnostics::Unsupported) =>
 			"Process diagnostics unsupported by this Codex version.".into(),
@@ -8620,9 +8599,9 @@ mod tests {
 			.map(|selector| visual.debug_bounds(selector).unwrap());
 			let [sidebar, back, forward, dock, collaboration, status, settings, _] = buttons;
 
+			assert_eq!(back.left() - sidebar.right(), gpui::px(ui_theme::ACTION_GROUP_GAP));
+			assert_eq!(forward.left(), back.right());
 			for (left, right) in [
-				(sidebar, back),
-				(back, forward),
 				(dock, collaboration),
 				(collaboration, divider),
 				(divider, status),

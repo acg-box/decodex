@@ -347,7 +347,7 @@ fn permission_rows(
 									d.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
 										.line_height(gpui::px(16.5))
 								})
-								.whitespace_nowrap()
+								.whitespace_normal()
 								.text_color(ui_theme::rgb(
 									if chosen && mode == PermissionMode::FullAccess {
 										ui_theme::WARNING

@@ -295,17 +295,15 @@ impl AgentSurface {
 			body = body.child(agent_surface::muted("History preview shortened."));
 		}
 		if kind == "agentMessage" && !text.is_empty() {
+			let ask = self.side_chat_response_action(text, &identity, cx);
 			body = body.child(
-				gpui::div()
-					.flex()
-					.items_center()
-					.gap_1()
-					.child(markdown::response_copy_button(
+				ui_theme::inline_action_group()
+					.child(markdown::copy_button(
 						&format!("copy-{identity}"),
 						"Copy response",
 						text.clone(),
 					))
-					.children(self.side_chat_response_action(text, &identity, cx)),
+					.children(ask),
 			);
 		}
 		if kind == "agentMessage"
@@ -1159,7 +1157,7 @@ impl AgentSurface {
 				row = row.child(
 					gpui::div().debug_selector(|| "native-promotion-unavailable".into()).child(
 						agent_surface::muted(
-							"Referenced result unavailable. Retrying on history refresh.",
+							"Result unavailable. Decodex will check again when history refreshes.",
 						),
 					),
 				),

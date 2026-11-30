@@ -252,10 +252,10 @@ impl AgentSurface {
 					_ => {
 						if select_for_draft {
 							s.workspace.folder_error =
-								Some("Folder unavailable. Check its location and retry.".into());
+								Some("Folder unavailable. Check its path and try again.".into());
 						} else {
 							s.navigation_project_feedback(
-								Some("Folder unavailable. Check its location and retry.".into()),
+								Some("Folder unavailable. Check its path and try again.".into()),
 								cx,
 							);
 						}
@@ -375,18 +375,25 @@ impl AgentSurface {
 		gpui::div().flex().items_center().justify_center().gap_1().child(picker).when(
 			custom.is_some(),
 			|row| {
-				row.child(self.workspace_button(
-					"clear-chat-folder".into(),
-					"Use default".into(),
-					|s, cx| {
-						if let Some(id) = &s.selected {
-							s.draft_profiles.chat_folders.remove(id);
+				row.child(
+					self.workspace_button(
+						"clear-chat-folder".into(),
+						if project.is_some() {
+							"Use project folder"
+						} else {
+							"Use Codex chat folder"
 						}
-						s.save_draft_document(cx);
-						cx.notify();
-					},
-					cx,
-				))
+						.into(),
+						|s, cx| {
+							if let Some(id) = &s.selected {
+								s.draft_profiles.chat_folders.remove(id);
+							}
+							s.save_draft_document(cx);
+							cx.notify();
+						},
+						cx,
+					),
+				)
 			},
 		)
 	}
@@ -777,38 +784,15 @@ impl AgentSurface {
 		action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
 	) -> AnyElement {
 		let description = description.into();
-		let action = Rc::new(action);
-		let keyboard = action.clone();
-		gpui::div()
-			.id(SharedString::from(id.clone()))
-			.debug_selector(move || id)
-			.role(Role::Button)
-			.aria_label(description.clone())
-			.hover_hint(description)
-			.min_w_0()
-			.flex_none()
-			.tab_index(0)
-			.px_2()
-			.py_1()
-			.rounded(gpui::px(5.))
-			.text_size(gpui::px(11.))
-			.cursor_pointer()
-			.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
-			.focus_visible(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
-			.active(|s| s.bg(ui_theme::rgba(ui_theme::PRESSED_FILL)))
-			.text_color(ui_theme::rgb(ui_theme::TEXT))
-			.child(gpui::div().min_w_0().truncate().child(label.into()))
-			.on_click(cx.listener(move |s, _, window, cx| {
-				cx.stop_propagation();
-				action(s, window, cx);
-			}))
-			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, window, cx| {
-				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-					cx.stop_propagation();
-					keyboard(s, window, cx);
-				}
-			}))
-			.into_any_element()
+		super::catalog_action(
+			ui_theme::settings_button(id, label)
+				.max_w_full()
+				.min_w_0()
+				.aria_label(description.clone())
+				.hover_hint(description),
+			cx,
+			action,
+		)
 	}
 
 	fn work_browser_controls(&self, filters: AnyElement) -> Div {

@@ -1,14 +1,8 @@
 //! A stationary work signal whose space closes with its opacity after work ends.
-use std::{
-	cell::Cell,
-	rc::Rc,
-	sync::{Arc, LazyLock},
-	time::Instant,
-};
+use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
-	App, Background, Bounds, Image, ImageFormat, IntoElement, PathBuilder, Pixels, RenderOnce,
-	Role, SharedString, Window,
+	App, IntoElement, RenderOnce, Role, SharedString, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -20,15 +14,6 @@ use crate::{
 	ui_motion,
 	ui_theme::{self, TEXT_MUTED},
 };
-
-// Approved small-size artwork omits the logo cutouts that merge at 16 px.
-static CLOUD: LazyLock<[Arc<Image>; 2]> = LazyLock::new(|| {
-	[
-		include_bytes!("../../../assets/loading/cloud-light.svg").as_slice(),
-		include_bytes!("../../../assets/loading/cloud-dark.svg").as_slice(),
-	]
-	.map(|svg| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec())))
-});
 
 #[derive(IntoElement)]
 pub(crate) struct Working {
@@ -101,99 +86,14 @@ impl RenderOnce for Working {
 							edge: ui_theme::WORK_INDICATOR_SIZE,
 							reduced,
 						})
-						.child(status_text(label, elapsed, reduced)),
+						.child(crate::ui_loading::sweep_label(
+							label,
+							elapsed,
+							reduced || self.turn.is_none() || pose == State::Attention,
+						)),
 				)
 			})
 	}
-}
-
-/// Share the approved Decodex mark across work, first-load and pagination feedback.
-pub(crate) fn emblem(elapsed: f32, reduced: bool, edge: f32) -> gpui::Div {
-	let scale = edge / 24.;
-	let light = ui_theme::ColorScheme::current().is_light();
-	gpui::div()
-		.relative()
-		.w(gpui::px(edge * 4. / 3.))
-		.h(gpui::px(edge))
-		.flex_none()
-		.child(
-			gpui::img(CLOUD[usize::from(!light)].clone())
-				.absolute()
-				.top_0()
-				.left_0()
-				.size(gpui::px(edge))
-				.opacity(0.9),
-		)
-		.child(
-			gpui::canvas(
-				|_, _, _| (),
-				move |bounds, _, window, _| {
-					for index in 0..if reduced { 0 } else { 5 } {
-						let (x, y, size, alpha) =
-							particle(if reduced { 1.4 } else { elapsed }, index);
-						let bounds = Bounds::new(
-							bounds.origin + gpui::point(gpui::px(x * scale), gpui::px(y * scale)),
-							gpui::size(gpui::px(size * scale), gpui::px(size * scale)),
-						);
-						paint_particle(
-							window,
-							bounds,
-							gpui::linear_gradient(
-								155.,
-								gpui::linear_color_stop(
-									ui_theme::rgba(if light { 0x7395aaff } else { 0xe8f3f8ff })
-										.opacity(alpha),
-									0.,
-								),
-								gpui::linear_color_stop(
-									ui_theme::rgba(if light { 0x52758bff } else { 0x9ec8d9ff })
-										.opacity(alpha * 0.7),
-									1.,
-								),
-							),
-						);
-					}
-				},
-			)
-			.absolute()
-			.size_full(),
-		)
-}
-
-/// Change color only, with complete grapheme ranges and fixed text geometry.
-pub(crate) fn status_text(label: &'static str, elapsed: f32, reduced: bool) -> gpui::StyledText {
-	use unicode_segmentation::UnicodeSegmentation as _;
-	let count = label.graphemes(true).count().max(1) as f32;
-	let highlights =
-		label.grapheme_indices(true).enumerate().filter_map(|(index, (start, grapheme))| {
-			let amount = shimmer(elapsed, (index as f32 + 0.5) / count, reduced);
-			(amount > 0.).then(|| {
-				(
-					start..start + grapheme.len(),
-					gpui::HighlightStyle {
-						color: Some(
-							ui_theme::rgb(TEXT_MUTED)
-								.blend(ui_theme::rgb(ui_theme::TEXT).opacity(amount * 0.9))
-								.into(),
-						),
-						..Default::default()
-					},
-				)
-			})
-		});
-	gpui::StyledText::new(label).with_highlights(highlights)
-}
-
-fn shimmer(elapsed: f32, position: f32, reduced: bool) -> f32 {
-	if reduced || elapsed < 0.7 {
-		return 0.;
-	}
-	let sweep = (elapsed - 0.7).rem_euclid(3.2);
-	if sweep > 1.15 {
-		return 0.;
-	}
-	let center = sweep / 1.15 * 1.5 - 0.25;
-	(1. - (position - center).abs() / 0.26).clamp(0., 1.)
 }
 
 #[derive(IntoElement)]
@@ -322,36 +222,6 @@ fn smooth(value: f32) -> f32 {
 	t * t * (3. - 2. * t)
 }
 
-// Staggered births hide recycling at zero alpha. Every particle only travels outwards.
-fn particle(time: f32, index: usize) -> (f32, f32, f32, f32) {
-	let p = (time / 2.8 + index as f32 / 5.).rem_euclid(1.);
-	let lane = (index % 3) as f32;
-	let x = 11.364_375 + lane * 1.77 + p * 7.;
-	let y = 6.2475 + lane * 1.77 - p * 4.5;
-	let alpha = smooth(p / 0.14) * (1. - smooth((p - 0.38) / 0.62)) * 0.85;
-
-	(x, y, 1.77, alpha)
-}
-
-// paint_quad snaps to device pixels. Paths retain subpixel travel and antialiased edges.
-fn paint_particle(window: &mut Window, bounds: Bounds<Pixels>, color: Background) {
-	let mut path = PathBuilder::fill();
-
-	path.add_polygon(
-		&[
-			bounds.origin,
-			bounds.origin + gpui::point(bounds.size.width, gpui::px(0.)),
-			bounds.origin + gpui::point(bounds.size.width, bounds.size.height),
-			bounds.origin + gpui::point(gpui::px(0.), bounds.size.height),
-		],
-		true,
-	);
-
-	if let Ok(path) = path.build() {
-		window.paint_path(path, color);
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use std::{thread, time::Duration};
@@ -421,16 +291,6 @@ mod tests {
 				completed_turn: None,
 				footer_progress: None,
 			}
-		}
-	}
-
-	#[test]
-	fn shimmer_waits_sweeps_and_stays_static_with_reduced_motion() {
-		assert_eq!(super::shimmer(0.5, 0.5, false), 0.);
-		assert!(super::shimmer(1.275, 0.5, false) > 0.9);
-		assert_eq!(super::shimmer(2.1, 0.5, false), 0.);
-		for i in 0..50 {
-			assert_eq!(super::shimmer(i as f32 / 10., 0.5, true), 0.);
 		}
 	}
 

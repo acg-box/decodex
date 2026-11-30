@@ -28,13 +28,15 @@ use ui_theme::{
 
 #[cfg(test)] use crate::shell::agent_surface::{ClipboardItem, Context};
 use crate::{
-	shell::agent_surface::{
-		FluentBuilder, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
-		SharedString, StatefulInteractiveElement, Styled, Window, selectable_text,
-		selectable_text::SelectableText, ui_theme,
+	shell::{
+		agent_surface::{
+			FluentBuilder, FontWeight, InteractiveElement, IntoElement, ParentElement,
+			SharedString, StatefulInteractiveElement, Styled, Window, selectable_text,
+			selectable_text::SelectableText, ui_theme,
+		},
+		workspace_symbols::{self, Symbol},
 	},
-	ui_motion::{self, SmoothControl as _},
-	ui_theme::HOVER_FILL,
+	ui_motion::{self, HoverHint as _, SmoothControl as _},
 };
 use math::MathMarkdown;
 
@@ -99,7 +101,6 @@ struct CopyButton {
 	key: String,
 	label: &'static str,
 	text: String,
-	rich: bool,
 }
 impl RenderOnce for CopyButton {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -116,23 +117,11 @@ impl RenderOnce for CopyButton {
 
 		let click_state = state.clone();
 		let click_text = self.text.clone();
-		let selector = self.key.clone();
-
-		gpui::div()
-			.id(SharedString::from(self.key))
-			.debug_selector(move || selector.clone())
-			.role(Role::Button)
-			.tab_index(0)
-			.aria_label(if copied { "Copied" } else { self.label })
-			.size(gpui::px(24.))
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(6.))
-			.cursor_pointer()
-			.hover(|s| s.bg(crate::ui_theme::rgba(HOVER_FILL)))
+		let label = if copied { "Copied" } else { self.label };
+		ui_theme::inline_icon_button(self.key, label)
+			.hover_hint(label)
 			.on_click(move |_, _, cx| {
-				clipboard::copy(click_text.clone(), self.rich, cx);
+				clipboard::copy(click_text.clone(), false, cx);
 
 				click_state.update(cx, |s, cx| {
 					*s = Some(std::time::Instant::now());
@@ -142,7 +131,7 @@ impl RenderOnce for CopyButton {
 			})
 			.on_key_down(move |event: &KeyDownEvent, _, cx| {
 				if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-					clipboard::copy(self.text.clone(), self.rich, cx);
+					clipboard::copy(self.text.clone(), false, cx);
 
 					state.update(cx, |s, cx| {
 						*s = Some(std::time::Instant::now());
@@ -154,14 +143,13 @@ impl RenderOnce for CopyButton {
 				}
 			})
 			.child(
-				gpui::svg()
-					.data(if copied {
-						br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path d="M1.5 6L4.5 9L10.5 3" fill="none" stroke="white" stroke-width="1.1"/></svg>"#.as_slice()
-					} else {
-						br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path d="M3.75 3H9.75V10.5H3.75ZM7.5 .75H1.5V8.25" fill="none" stroke="white" stroke-width="1.1"/></svg>"#.as_slice()
-					})
-					.text_color(crate::ui_theme::rgb(if copied { BLUE } else { TEXT_MUTED }))
-					.size(gpui::px(12.)),
+				gpui::div()
+					.flex()
+					.when(copied, |glyph| glyph.text_color(ui_theme::rgb(BLUE)))
+					.child(workspace_symbols::icon_sized(
+						if copied { Symbol::Confirm } else { Symbol::Copy },
+						14.,
+					)),
 			)
 			.smooth()
 	}
@@ -193,11 +181,7 @@ pub(super) fn without_line_column(path: &str) -> &str {
 }
 
 pub(super) fn copy_button(key: &str, label: &'static str, text: String) -> AnyElement {
-	CopyButton { key: key.into(), label, text, rich: false }.into_any_element()
-}
-
-pub(super) fn response_copy_button(key: &str, label: &'static str, text: String) -> AnyElement {
-	CopyButton { key: key.into(), label, text, rich: false }.into_any_element()
+	CopyButton { key: key.into(), label, text }.into_any_element()
 }
 
 /// Keep the first content paragraph, skipping headings and introductory labels.
@@ -231,6 +215,26 @@ pub(super) fn first_paragraph(source: &str) -> String {
 	}
 
 	paragraph.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Omit a plain opening line already displayed as the conversation heading.
+pub(super) fn after_repeated_title<'a>(source: &'a str, title: &str) -> &'a str {
+	let mut events =
+		Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
+			.into_offset_iter();
+	if matches!(events.next(), Some((Event::Start(Tag::Paragraph | Tag::Heading { .. }), _)))
+		&& let Some((Event::Text(line), _)) = events.next()
+		&& (line.as_ref() == title || source.lines().next() == Some(title))
+		&& let Some((
+			Event::SoftBreak
+			| Event::HardBreak
+			| Event::End(TagEnd::Paragraph | TagEnd::Heading(_)),
+			end,
+		)) = events.next()
+	{
+		return source[end.end..].trim_start_matches(['\r', '\n']);
+	}
+	source
 }
 
 pub(super) fn report_excerpt(text: &str) -> String {
@@ -922,6 +926,21 @@ mod tests {
 	use crate::shell::agent_surface::markdown::{
 		self, ClipboardItem, FontWeight, HighlightStyle, Inline, Kind, Node, NodeContent,
 	};
+
+	#[test]
+	fn conversation_preview_keeps_markdown_after_its_title() {
+		for (source, title, expected) in [
+			("Review", "Review", ""),
+			("Review\r\nDetails", "Review", "Details"),
+			("# Review\n\n    code", "Review", "    code"),
+			("# Review\n\n- First", "# Review", "- First"),
+			("Review the plan", "Review…", "Review the plan"),
+			("[Review](a.md)\n\nDetails", "Review", "[Review](a.md)\n\nDetails"),
+			("```sh\nls\n```", "```sh", "```sh\nls\n```"),
+		] {
+			assert_eq!(markdown::after_repeated_title(source, title), expected);
+		}
+	}
 
 	struct CopyPreview {
 		text: String,

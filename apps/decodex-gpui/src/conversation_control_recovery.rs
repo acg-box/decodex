@@ -26,9 +26,9 @@ impl ControlObservation {
 			Self::Archived => "Conversation is archived.",
 			Self::RoutingAdvanced => "Routing updated. Earlier command delivery unconfirmed.",
 			Self::Current => "Current state loaded. Earlier refresh delivery unconfirmed.",
-			Self::TurnInactive => "Original turn ended. Cancellation unconfirmed.",
+			Self::TurnInactive => "The turn ended. It is unclear whether cancellation stopped it.",
 			Self::StillActive => "The original turn is still active.",
-			Self::Missing => "Conversation missing. Outcome unknown.",
+			Self::Missing => "Conversation not found. The request’s outcome is unknown.",
 			Self::Conflict => "Current state does not match the saved request.",
 			Self::Unavailable => "State unavailable. Try again.",
 		}

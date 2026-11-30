@@ -70,14 +70,22 @@ impl Shell {
 		cx.defer(move |cx| {
 			let _ = parent.update(cx, |_, window, cx| {
 				ui_motion::hide_material_surface(MATERIAL, window, cx);
-				window.activate_window();
-				window.focus(&focus, cx);
+				if crate::ui_frame::application_active() {
+					window.activate_window();
+					window.focus(&focus, cx);
+				}
 			});
 		});
 		cx.notify();
 	}
 
 	pub(super) fn escape_overlay(&mut self, cx: &mut Context<Self>) {
+		if self.overlay == Some(WorkspaceOverlay::Catalog(Catalog::Codex))
+			&& self.agent.update(cx, |agent, cx| {
+				agent.cancel_adoption_choice(cx) || agent.dismiss_catalog_batch(cx)
+			}) {
+			return;
+		}
 		if self.overlay == Some(WorkspaceOverlay::Catalog(Catalog::Archived))
 			&& self.agent.update(cx, |agent, cx| agent.dismiss_catalog_selection(cx))
 		{
@@ -113,9 +121,29 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
 		let overlay = self.overlay?;
+		// The native material panel and search field can take focus within the app.
+		// Only leaving the application dismisses the catalog here.
+		if matches!(overlay, WorkspaceOverlay::Catalog(_)) && !crate::ui_frame::application_active()
+		{
+			let owner = cx.weak_entity();
+			cx.defer(move |cx| {
+				let _ = owner.update(cx, |shell, cx| {
+					if shell.overlay == Some(overlay) && !crate::ui_frame::application_active() {
+						shell.close_overlay(cx);
+					}
+				});
+			});
+			return None;
+		}
 		let size = window.viewport_size();
-		let width = (size.width - px(48.)).min(px(1000.)).max(px(1.));
-		let height = (size.height - px(72.)).min(px(720.)).max(px(1.));
+		let (width, height) = match overlay {
+			WorkspaceOverlay::Catalog(_) =>
+				(1000., (f32::from(size.height) * 0.62).clamp(352., 480.)),
+			WorkspaceOverlay::Settings | WorkspaceOverlay::Report => (1000., 720.),
+		};
+		let width = (size.width - px(48.)).min(px(width)).max(px(1.));
+		let height = (size.height - px(72.)).min(px(height)).max(px(1.));
+		let content_size = gpui::size(width, height);
 		let owner = cx.weak_entity();
 		let escape = owner.clone();
 		let surface = ui_motion::material_surface(
@@ -123,7 +151,9 @@ impl Shell {
 			18.,
 			move |window, cx| {
 				owner
-					.update(cx, |shell, cx| shell.overlay_content(overlay, height, window, cx))
+					.update(cx, |shell, cx| {
+						shell.overlay_content(overlay, content_size, window, cx)
+					})
 					.unwrap_or_else(|_| div().into_any_element())
 			},
 			|_| {},
@@ -186,7 +216,7 @@ impl Shell {
 	fn overlay_content(
 		&mut self,
 		overlay: WorkspaceOverlay,
-		height: Pixels,
+		size: gpui::Size<Pixels>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
@@ -201,30 +231,32 @@ impl Shell {
 			WorkspaceOverlay::Settings => self.render_settings_content(window, cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, |agent, cx| agent.render_report(cx)),
 			WorkspaceOverlay::Catalog(catalog) =>
-				self.agent.update(cx, |agent, cx| agent.render_catalog(catalog, window, cx)),
+				self.agent.update(cx, |agent, cx| agent.render_catalog(catalog, size.width, cx)),
 		};
-		let close = ui_theme::menu_row("workspace-overlay-close", true)
-			.debug_selector(|| "workspace-overlay-close".into())
-			.aria_label("Close")
-			.tab_index(2)
-			.w(px(26.))
-			.h(px(26.))
-			.absolute()
-			.top(px(10.))
-			.right(px(10.))
-			.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-			.flex()
-			.items_center()
-			.justify_center()
-			.cursor_pointer()
-			.child(super::workspace_symbols::icon_sized(
-				super::workspace_symbols::Symbol::Close,
-				12.,
-			))
-			.on_click(cx.listener(|shell, _, _, cx| {
-				shell.close_overlay(cx);
-				cx.stop_propagation();
-			}));
+		let close = (!matches!(overlay, WorkspaceOverlay::Catalog(_))).then(|| {
+			ui_theme::menu_row("workspace-overlay-close", true)
+				.debug_selector(|| "workspace-overlay-close".into())
+				.aria_label("Close")
+				.tab_index(2)
+				.w(px(26.))
+				.h(px(26.))
+				.absolute()
+				.top(px(10.))
+				.right(px(10.))
+				.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+				.flex()
+				.items_center()
+				.justify_center()
+				.cursor_pointer()
+				.child(super::workspace_symbols::icon_sized(
+					super::workspace_symbols::Symbol::Close,
+					12.,
+				))
+				.on_click(cx.listener(|shell, _, _, cx| {
+					shell.close_overlay(cx);
+					cx.stop_propagation();
+				}))
+		});
 		div()
 			.id("workspace-overlay-panel")
 			.debug_selector(|| "workspace-overlay-panel".into())
@@ -235,7 +267,7 @@ impl Shell {
 			.tab_group()
 			.relative()
 			.w_full()
-			.h(height)
+			.h(size.height)
 			.flex()
 			.flex_col()
 			.overflow_hidden()
@@ -279,7 +311,7 @@ impl Shell {
 				cx.stop_propagation();
 			}))
 			.child(div().flex_1().min_h_0().min_w_0().flex().child(content))
-			.child(close)
+			.children(close)
 			.into_any_element()
 	}
 }

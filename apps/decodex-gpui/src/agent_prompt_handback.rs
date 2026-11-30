@@ -154,8 +154,9 @@ impl AgentSurface {
 				return;
 			}
 
-			let result =
-				completion.await.unwrap_or(Err("Restoration unconfirmed. Check edit status."));
+			let result = completion
+				.await
+				.unwrap_or(Err("Could not confirm draft restoration. Check edit status."));
 			let _ = surface.update(cx, |s, cx| {
 				if s.prompt_edit.key != panel_key || !s.prompt_editor_source_current() {
 					return;
@@ -246,10 +247,10 @@ async fn acknowledge_prompt_handback(
 	let (status, content) = client
 		.prompt_edit(original.work_id.clone(), original.thread_id.clone())
 		.await
-		.map_err(|_| "Restoration unconfirmed. Check edit status.")?;
+		.map_err(|_| "Could not confirm draft restoration. Check edit status.")?;
 
 	if status.phase != PromptEditPhase::Restored {
-		return Err("Restoration unconfirmed. Keep the draft and check edit status.");
+		return Err("Keep your draft. Check edit status to see whether it was restored.");
 	}
 
 	original.recover_receipt(

@@ -11,12 +11,13 @@ use super::{
 };
 use crate::{
 	ui_motion::HoverHint as _,
-	ui_theme::{BODY_SIZE, CHROME_CONTROL_SIZE, CONTROL_GAP, CONTROL_SIZE},
+	ui_theme::{self, BODY_SIZE, CHROME_CONTROL_SIZE, CONTROL_GAP, CONTROL_SIZE},
 };
 use gpui::prelude::{FluentBuilder, InteractiveElement, IntoElement, ParentElement, Styled};
 
+const PRIMARY_GAP: f32 = 2. * CONTROL_GAP;
+
 const MODEL_TIP: &str = "Model and reasoning for the next turn";
-const WRAPPED_COLUMN_GAP: f32 = CONTROL_GAP / 2.;
 
 pub(super) fn action_row() -> Stateful<Div> {
 	gpui::div()
@@ -76,7 +77,7 @@ pub(super) struct ToolbarWidths {
 #[derive(Clone, Copy)]
 enum Arrangement {
 	Labels { usage: bool },
-	Icons { size: f32 },
+	Icons,
 	Wrapped { rows: usize },
 }
 
@@ -84,18 +85,10 @@ impl Arrangement {
 	fn height(self) -> Pixels {
 		gpui::px(match self {
 			Self::Labels { .. } => CONTROL_SIZE,
-			Self::Icons { size } => size,
+			Self::Icons => CHROME_CONTROL_SIZE,
 			Self::Wrapped { rows } =>
 				rows as f32 * (CHROME_CONTROL_SIZE + CONTROL_GAP) - CONTROL_GAP,
 		})
-	}
-
-	fn icon_size(self) -> Option<Pixels> {
-		match self {
-			Self::Labels { .. } => None,
-			Self::Icons { size } => Some(gpui::px(size)),
-			Self::Wrapped { .. } => Some(gpui::px(CHROME_CONTROL_SIZE)),
-		}
 	}
 }
 
@@ -104,24 +97,30 @@ impl ToolbarWidths {
 		3 + usize::from(self.attach) + usize::from(self.dictate)
 	}
 
+	fn group_gaps(&self) -> f32 {
+		(1 + usize::from(self.attach)) as f32 * CONTROL_GAP
+			+ if self.dictate { PRIMARY_GAP } else { 0. }
+	}
+
 	fn arrangement(&self, width: Pixels) -> Arrangement {
 		if width >= self.labels {
 			return Arrangement::Labels {
 				usage: self.with_usage.is_some_and(|needed| width >= needed),
 			};
 		}
-		let count = self.button_count() as f32;
-		for size in [CONTROL_SIZE, CHROME_CONTROL_SIZE] {
-			if width >= gpui::px(count * size + (count - 1.) * CONTROL_GAP) {
-				return Arrangement::Icons { size };
-			}
+		let secondary = (self.button_count() - 1) as f32 * CHROME_CONTROL_SIZE;
+		if width >= gpui::px(secondary + CONTROL_GAP + self.group_gaps() + CHROME_CONTROL_SIZE) {
+			return Arrangement::Icons;
 		}
-		let columns = ((f32::from(width) + WRAPPED_COLUMN_GAP)
-			/ (CHROME_CONTROL_SIZE + WRAPPED_COLUMN_GAP)) as usize;
-		let columns = columns.max(1);
+		let columns = (((f32::from(width) + CONTROL_GAP) / (CHROME_CONTROL_SIZE + CONTROL_GAP))
+			as usize)
+			.max(1);
 		let settings = 2 + usize::from(self.dictate);
-		let primary = 1 + usize::from(self.attach);
-		Arrangement::Wrapped { rows: settings.div_ceil(columns) + primary.div_ceil(columns) }
+		let two_primary_rows = self.attach
+			&& width < gpui::px(CHROME_CONTROL_SIZE + CONTROL_GAP + CHROME_CONTROL_SIZE);
+		Arrangement::Wrapped {
+			rows: settings.div_ceil(columns) + 1 + usize::from(two_primary_rows),
+		}
 	}
 }
 
@@ -152,12 +151,16 @@ impl Element for TextToolbar {
 			attach: self.attach,
 			dictate: self.dictate,
 		};
-		widths.labels +=
-			gpui::px((widths.button_count() - 1) as f32 * (CONTROL_SIZE + CONTROL_GAP));
-		widths.with_usage = self
-			.usage
-			.as_mut()
-			.map(|usage| widths.labels + usage.layout_as_root(natural, window, cx).width);
+		// The model measurement already includes its label insets.
+		widths.labels += gpui::px(
+			(widths.button_count() - 2) as f32 * CHROME_CONTROL_SIZE
+				+ CONTROL_SIZE
+				+ CONTROL_GAP
+				+ widths.group_gaps(),
+		);
+		widths.with_usage = self.usage.as_mut().map(|usage| {
+			widths.labels + gpui::px(CONTROL_GAP) + usage.layout_as_root(natural, window, cx).width
+		});
 		let style = Style {
 			size: gpui::size(gpui::relative(1.).into(), gpui::Length::Auto),
 			flex_shrink: 0.,
@@ -213,13 +216,13 @@ impl AgentSurface {
 		show_dictate: bool,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let icon_size = arrangement.icon_size();
+		let compact = !matches!(arrangement, Arrangement::Labels { .. });
 		let attach = show_attach.then(|| {
 			self.toolbar_icon(
 				"attach",
 				"+",
 				"Conversation actions",
-				icon_size,
+				compact,
 				|s, _, cx| s.toggle_composer_menu("attachments", cx),
 				cx,
 			)
@@ -228,7 +231,7 @@ impl AgentSurface {
 			"permissions",
 			&self.permission_label(),
 			"Permissions for this Agent",
-			icon_size,
+			compact,
 			|s, _, cx| s.toggle_composer_menu("permissions", cx),
 			cx,
 		);
@@ -237,7 +240,7 @@ impl AgentSurface {
 				"dictation",
 				"",
 				"Dictate into the draft",
-				icon_size,
+				compact,
 				|s, window, cx| s.start_dictation(window, cx),
 				cx,
 			)
@@ -246,20 +249,14 @@ impl AgentSurface {
 			"send",
 			"",
 			self.toolbar_send_tip(cx),
-			icon_size,
+			compact,
 			Self::activate_toolbar_send,
 			cx,
 		);
-		let model = self.toolbar_model(icon_size, cx);
+		let model = self.toolbar_model(compact, cx);
 
 		if matches!(arrangement, Arrangement::Wrapped { .. }) {
-			let row = || {
-				gpui::div()
-					.flex()
-					.flex_wrap()
-					.gap_x(gpui::px(WRAPPED_COLUMN_GAP))
-					.gap_y(gpui::px(CONTROL_GAP))
-			};
+			let row = || ui_theme::inline_action_group().flex_wrap().gap(gpui::px(CONTROL_GAP));
 			return action_row()
 				.flex_col()
 				.items_stretch()
@@ -272,28 +269,27 @@ impl AgentSurface {
 			.then(|| self.usage_line(cx))
 			.flatten();
 		action_row()
-			.gap_0()
 			.child(
-				gpui::div()
-					.flex_none()
-					.flex()
-					.items_center()
+				ui_theme::inline_action_group()
 					.gap(gpui::px(CONTROL_GAP))
 					.children(attach)
 					.child(model)
 					.child(permissions),
 			)
 			.child(
-				gpui::div().flex().min_w_0().ml_auto().items_center().children(usage).child(
-					gpui::div()
-						.flex_none()
-						.flex()
-						.items_center()
-						.pl(gpui::px(CONTROL_GAP))
-						.gap(gpui::px(CONTROL_GAP))
-						.children(dictation)
-						.child(send),
-				),
+				gpui::div()
+					.flex()
+					.min_w_0()
+					.ml_auto()
+					.items_center()
+					.gap(gpui::px(CONTROL_GAP))
+					.children(usage)
+					.child(
+						ui_theme::inline_action_group()
+							.gap(gpui::px(PRIMARY_GAP))
+							.children(dictation)
+							.child(send),
+					),
 			)
 			.into_any_element()
 	}
@@ -303,18 +299,19 @@ impl AgentSurface {
 		id: &'static str,
 		label: &str,
 		tip: &'static str,
-		size: Option<Pixels>,
+		compact: bool,
 		action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Copy + 'static,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		self.composer_button(id, label, tip, action, cx)
-			.when_some(size, |d, size| d.size(size).px_0())
+			.when(id != "send", |button| ui_theme::inline_action_size(button).px_0())
+			.when(id == "send" && compact, |button| button.size(gpui::px(CHROME_CONTROL_SIZE)))
 			.child(self.composer_control_content(id, label.to_owned(), cx))
 			.smooth()
 			.into_any_element()
 	}
 
-	fn toolbar_model(&self, icon_size: Option<Pixels>, cx: &mut Context<Self>) -> AnyElement {
+	fn toolbar_model(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
 		let label = self.composer_model_label(cx);
 		let button = self.composer_button(
 			"model",
@@ -323,7 +320,7 @@ impl AgentSurface {
 			|s, _, cx| s.toggle_composer_menu("model", cx),
 			cx,
 		);
-		let button = if let Some(size) = icon_size {
+		let button = if compact {
 			let tip = self.composer_control_tip(
 				"model",
 				&label,
@@ -331,9 +328,7 @@ impl AgentSurface {
 				self.composer_models(cx).is_none(),
 				cx,
 			);
-			button
-				.size(size)
-				.flex_none()
+			ui_theme::inline_action_size(button)
 				.child(
 					gpui::div()
 						.debug_selector(|| "composer-model-icon".into())

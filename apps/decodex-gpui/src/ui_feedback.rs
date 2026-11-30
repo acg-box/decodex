@@ -529,6 +529,81 @@ pub(crate) fn notice_rail(content: impl IntoElement) -> Div {
 		.child(gpui::div().w_full().min_w_0().max_w(gpui::px(CONVERSATION_WIDTH)).child(content))
 }
 
+fn status_text(title: &str, detail: &str) -> String {
+	match (title.is_empty(), detail.is_empty()) {
+		(true, _) => detail.to_owned(),
+		(_, true) => title.to_owned(),
+		_ => format!("{title}. {detail}"),
+	}
+}
+
+fn status_frame(id: impl Into<ElementId>, label: String, min_height: f32) -> Stateful<Div> {
+	gpui::div()
+		.id(id)
+		.role(Role::Status)
+		.aria_label(label)
+		.w_full()
+		.min_w_0()
+		.min_h(gpui::px(min_height))
+		.flex()
+		.items_center()
+		.gap(gpui::px(10.))
+		.text_size(gpui::px(NOTICE_TEXT_SIZE))
+		.line_height(gpui::px(NOTICE_LINE_HEIGHT))
+}
+
+/// Both edges reserve the width of the action group, keeping the message on the composer's axis.
+pub(crate) fn locked_composer_row(
+	id: &'static str,
+	tone: Tone,
+	title: &str,
+	detail: &str,
+	path: Option<&str>,
+	actions: Vec<AnyElement>,
+) -> Stateful<Div> {
+	use crate::shell::workspace_symbols::{self, Symbol};
+
+	let edge = gpui::px(ui_theme::CHROME_CONTROL_SIZE * actions.len().max(1) as f32);
+	let mut label = status_text(title, detail);
+	let mut copy = state_copy(title, detail, true);
+	if let Some(path) = path {
+		label.push(' ');
+		label.push_str(path);
+		copy = copy.child(
+			gpui::div()
+				.id("composer-folder-path")
+				.debug_selector(|| "composer-folder-path".into())
+				.w_full()
+				.min_w_0()
+				.overflow_hidden()
+				.whitespace_nowrap()
+				.text_ellipsis_start()
+				.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+				.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+				.text_color(ui_theme::rgb(TEXT_MUTED))
+				.child(path.to_owned())
+				.hover_hint(path.to_owned()),
+		);
+	}
+
+	status_frame(id, label, 32.)
+		.debug_selector(move || id.into())
+		.text_center()
+		.child(
+			ui_theme::inline_action_group().w(edge).child(
+				ui_theme::inline_action_slot()
+					.debug_selector(|| "composer-input-lock".into())
+					.text_color(ui_theme::rgb(tone.color()))
+					.child(workspace_symbols::icon_sized(
+						Symbol::Lock,
+						ui_theme::NAVIGATION_ACTION_SIZE,
+					)),
+			),
+		)
+		.child(copy)
+		.child(ui_theme::inline_action_group().w(edge).justify_end().children(actions))
+}
+
 fn state_row(
 	id: impl Into<ElementId>,
 	tone: Tone,
@@ -537,22 +612,7 @@ fn state_row(
 	icon: impl IntoElement,
 	inline: bool,
 ) -> Stateful<Div> {
-	gpui::div()
-		.id(id)
-		.role(Role::Status)
-		.aria_label(match (title.is_empty(), detail.is_empty()) {
-			(true, _) => detail.to_owned(),
-			(_, true) => title.to_owned(),
-			_ => format!("{title}. {detail}"),
-		})
-		.w_full()
-		.min_w_0()
-		.min_h(gpui::px(if inline { 32. } else { 44. }))
-		.flex()
-		.items_center()
-		.gap(gpui::px(10.))
-		.text_size(gpui::px(NOTICE_TEXT_SIZE))
-		.line_height(gpui::px(NOTICE_LINE_HEIGHT))
+	status_frame(id, status_text(title, detail), if inline { 32. } else { 44. })
 		.child(
 			gpui::div()
 				.h(gpui::px(NOTICE_LINE_HEIGHT))
@@ -568,11 +628,7 @@ fn state_row(
 fn state_copy(title: &str, detail: &str, inline: bool) -> Div {
 	let copy = gpui::div().flex_1().min_w_0().flex().flex_col().gap(gpui::px(2.));
 	if inline {
-		let text = match (title.is_empty(), detail.is_empty()) {
-			(true, _) => detail.to_owned(),
-			(_, true) => title.to_owned(),
-			_ => format!("{title}. {detail}"),
-		};
+		let text = status_text(title, detail);
 		let emphasis = (!title.is_empty()).then(|| {
 			(
 				0..title.len(),

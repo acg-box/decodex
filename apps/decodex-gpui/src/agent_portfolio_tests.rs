@@ -41,7 +41,11 @@ impl Render for RegistrationView {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		self.0.update(cx, |s, cx| {
 			if s.workspace.registration.is_some() {
-				s.render_catalog(crate::shell::agent_surface::Catalog::Codex, window, cx)
+				s.render_catalog(
+					crate::shell::agent_surface::Catalog::Codex,
+					window.viewport_size().width,
+					cx,
+				)
 			} else {
 				s.workspace_sidebar(window, cx)
 			}
@@ -223,79 +227,23 @@ fn thread_registration_routes_to_its_own_work_and_preserves_other_drafts(cx: &mu
 }
 
 #[gpui::test]
-fn thread_registration_reassignment_click_sends_the_displayed_owner(cx: &mut TestAppContext) {
-	let (_home, profile, server) = wire_test_support::fixture(|listener| async move {
-		let mut socket = wire_test_support::accept(&listener).await;
-		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
-		let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
-			panic!("editing a local conversation must not fetch the external catalog")
-		};
-		let CommandPayload::Agent { action } = command.payload else { panic!("Agent command") };
-		socket.close(None).await.unwrap();
-		*action
-	});
+fn thread_registration_cannot_change_the_owner_of_an_existing_conversation(
+	cx: &mut TestAppContext,
+) {
 	let surface = cx.new(AgentSurface::new);
-	let (_, visual) = cx.add_window_view(|_, cx| {
-		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
-		RegistrationView(surface.clone())
-	});
-	surface.update(visual, |s, cx| {
+	surface.update(cx, |s, cx| {
 		let mut initial = snapshot();
-		initial.agents[1].name =
-			"The old launch prompt was a long first message rather than a short title.".repeat(10);
-		initial
-			.conversation_titles
-			.insert("thread-iris".into(), "Amber release gate review".into());
-		initial.conversation_titles.insert(
-			"thread-sage".into(),
-			"An intentionally long fallback conversation title ".repeat(12),
-		);
 		initial.work_items.push(agent("ordinary"));
 		initial.agents[0].managed_conversation_ids.push("ordinary".into());
 		s.apply_result(Ok(AgentSnapshotResult::Available(initial)));
-		s.composer.update(cx, |input, cx| input.set_content("Keep my draft", cx));
-		let target = &s.snapshot.as_ref().unwrap().agents[1];
-		assert_eq!(s.agent_conversation_label(target), "Amber release gate review");
-		assert!(
-			s.project_conversation_pages()
-				.iter()
-				.any(|(id, title, _)| id == &target.id
-					&& title == &s.agent_conversation_label(target))
-		);
-		s.profile = Some(profile);
 		s.open_thread_registration(Some("ordinary"), cx);
-	});
-	visual.update(|window, cx| {
-		window.resize(gpui::size(gpui::px(960.), gpui::px(840.)));
-		window.draw(cx).clear(cx);
-	});
-	assert!(visual.debug_bounds("registration-release").is_some());
-	assert!(visual.debug_bounds("registration-promote").is_some());
-	assert!(visual.debug_bounds("registration-register").is_none());
-	assert!(visual.debug_bounds("registration-assign-iris").is_none());
-	let choose = visual.debug_bounds("registration-assignment").unwrap();
-	visual.simulate_click(choose.center(), Default::default());
-	visual.update(crate::ui_frame::draw_frame);
-	visual.executor().advance_clock(std::time::Duration::from_millis(250));
-	visual.update(crate::ui_frame::draw_frame);
-	let target = visual.debug_bounds("registration-assign-iris").unwrap();
-	let long = visual.debug_bounds("registration-release").unwrap();
-	assert_eq!(long.size.height, target.size.height, "long names remain on one line");
-	visual.simulate_click(target.center(), Default::default());
-	visual.run_until_parked();
-	assert!(matches!(server.join().unwrap(),
-		AgentActionDto::RegisterNativeThread { thread_id, relation: decodex_protocol::work::ThreadRegistration::Assign { agent_id, expected_owner } }
-			if thread_id.as_str() == "thread-ordinary" && agent_id == "iris" && expected_owner.as_deref() == Some("sage")
-	));
-	surface.read_with(visual, |s, cx| {
-		assert_eq!(s.composer.read(cx).content(), "Keep my draft");
-		assert!(s.workspace.registration.is_some());
-		assert!(!s.uncertain, "An unconfirmed ownership edit must not lock the message composer");
+		assert!(s.workspace.registration.is_none());
 	});
 }
 
 fn native_thread_candidate(title: String) -> decodex_protocol::NativeThreadCandidate {
 	decodex_protocol::NativeThreadCandidate {
+		project: None,
 		updated_at_micros: 0,
 		thread_id: title.clone(),
 		title,
@@ -358,7 +306,14 @@ fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 	});
 	visual.simulate_resize(gpui::size(gpui::px(960.), gpui::px(450.)));
 	visual.update(crate::ui_frame::draw_frame);
-	for selector in ["codex-conversations", "choose-thread-native-b", "registration-promote"] {
+	for selector in [
+		"codex-conversations",
+		"choose-thread-native-b",
+		"adopt-thread-native-b",
+		"registration-cancel",
+		"adopt-thread-native-b",
+		"registration-confirm",
+	] {
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
 		if selector == "choose-thread-native-b" {
@@ -379,31 +334,41 @@ fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 			visual.update(crate::ui_frame::draw_frame);
 			visual.simulate_event(scroll_to_end);
 			visual.update(crate::ui_frame::draw_frame);
-			assert!(viewport.contains(&visual.debug_bounds(selector).expect("next page").center()));
+			let row = visual.debug_bounds(selector).expect("next page").center();
+			assert!(viewport.contains(&row));
+			visual.simulate_mouse_move(row, None, Default::default());
+			continue;
 		}
-		if selector == "registration-promote" {
+		if selector == "adopt-thread-native-b" {
 			visual.executor().advance_clock(crate::ui_theme::MOTION_PANEL);
-			for width in [960., 360.] {
+			for (width, has_back_button) in [(960., false), (800., false), (360., true)] {
 				visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(840.)));
 				visual.update(crate::ui_frame::draw_frame);
-				let title = visual.debug_bounds("registration-title").unwrap();
+				let dialog = visual.debug_bounds("thread-registration").unwrap();
+				let article = visual.debug_bounds("catalog-preview-article").unwrap();
+				assert!(
+					(article.center().y - dialog.center().y).abs() <= gpui::px(1.),
+					"{article:?} in {dialog:?}"
+				);
+				let title = visual.debug_bounds("catalog-preview-title").unwrap();
 				let preview = visual.debug_bounds("registration-preview").unwrap();
-				let add = visual.debug_bounds("registration-register").unwrap();
-				let promote = visual.debug_bounds("registration-promote").unwrap();
-				let assign = visual.debug_bounds("registration-assignment").unwrap();
-				assert!(visual.debug_bounds("registration-assign-iris").is_none());
-				assert!(title.bottom() <= preview.top());
-				for control in [add, promote, assign] {
-					assert!(preview.bottom() <= control.top());
-					assert!(
-						control.right() <= gpui::px(width) && control.left() >= gpui::px(0.),
-						"action fits at {width}: {control:?}"
-					);
+				let promote = visual.debug_bounds("adopt-thread-native-b").unwrap();
+				let id = visual.debug_bounds("catalog-thread-id").unwrap();
+				let copy = visual.debug_bounds("catalog-copy-id").unwrap();
+				assert!(title.bottom() <= preview.top() && preview.bottom() <= id.top());
+				assert!(copy.left() >= id.right() && copy.left() - id.right() <= gpui::px(4.));
+				assert!(copy.center().y >= id.top() && copy.center().y <= id.bottom());
+				assert!(preview.bottom() <= promote.top());
+				if !has_back_button {
+					let row = visual.debug_bounds("choose-thread-native-b").unwrap();
+					assert!(promote.left() > row.right());
 				}
-				assert_eq!(visual.debug_bounds("registration-back").is_some(), width < 850.);
+				assert!(promote.right() <= gpui::px(width));
+				assert!(visual.debug_bounds("registration-assign-iris").is_none());
+				assert_eq!(visual.debug_bounds("registration-back").is_some(), has_back_button);
 				assert!(visual.debug_bounds("registration-release").is_none());
 			}
-			let copy = visual.debug_bounds("registration-copy-id").unwrap();
+			let copy = visual.debug_bounds("catalog-copy-id").unwrap();
 			visual.simulate_click(copy.center(), Default::default());
 			visual.update(|_, cx| {
 				assert_eq!(
@@ -412,12 +377,13 @@ fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 				)
 			});
 		}
+		visual.update(crate::ui_frame::draw_current_frame);
 		let target = visual.debug_bounds(selector).expect(selector);
 		visual.simulate_click(target.center(), Default::default());
 	}
 	visual.run_until_parked();
 	assert!(matches!(server.join().unwrap(),
-		AgentActionDto::RegisterNativeThread { thread_id, relation:ThreadRegistration::Promote { expected_owner: None }}
+		AgentActionDto::RegisterNativeThread { thread_id, relation:ThreadRegistration::Promote {}}
 		if thread_id.as_str() == "native-b"
 	));
 }

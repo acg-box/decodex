@@ -410,7 +410,7 @@ impl SettingsSurface {
 				ui_theme::settings_row()
 					.child(ui_theme::settings_label(
 						"Auto-activate weekly quota",
-						"Start each weekly quota window with a small request. Uses quota; no chat is saved.",
+						"Send a small request at the start of each weekly quota window. It uses quota. No chat is saved.",
 					))
 					.child(self.quota_toggle(cx)),
 			)
@@ -433,7 +433,7 @@ impl SettingsSurface {
 							"automatic-prompt-suggestions",
 							"automatic-prompt-suggestions-knob",
 							"Next-message suggestions",
-							"Suggest after each reply. Uses quota; never sends automatically.",
+							"Suggest a follow-up after each reply. Uses quota. You choose whether to send.",
 							crate::ui_preferences::automatic_prompt_suggestions,
 							cx,
 						)
@@ -491,7 +491,7 @@ impl SettingsSurface {
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label(
 					"Permissions",
-					self.session_defaults.permissions.description(),
+					"Choose what Codex can do without asking you.",
 				))
 				.child(crate::session_settings::permission_picker(
 					self.session_defaults.permissions,
@@ -544,8 +544,8 @@ impl SettingsSurface {
 					self.preference_control(
 						"question-notice-preference",
 						"question-notice-knob",
-						"Show Agent question notices",
-						"Only for the selected conversation.",
+						"Agent questions",
+						"Show a notice when an agent asks a new question in the selected conversation.",
 						crate::shell::question_notice_preference,
 						cx,
 					)
@@ -1133,7 +1133,7 @@ const fn launch_at_login_detail(state: LaunchAtLoginState) -> &'static str {
 
 const fn settings_detail(snapshot: DesktopSettingsSnapshot) -> &'static str {
 	match snapshot.load {
-		DesktopSettingsLoadState::NeverRequested => "Settings have not loaded yet.",
+		DesktopSettingsLoadState::NeverRequested => "Settings have not loaded.",
 		DesktopSettingsLoadState::Loading => "Loading settings…",
 		DesktopSettingsLoadState::Ready => match snapshot.command {
 			DesktopSettingsCommandState::Sending | DesktopSettingsCommandState::AwaitingResult =>
@@ -1145,7 +1145,7 @@ const fn settings_detail(snapshot: DesktopSettingsSnapshot) -> &'static str {
 		},
 		DesktopSettingsLoadState::Offline => "Reconnect to load settings.",
 		DesktopSettingsLoadState::Unavailable => "Settings unavailable. Try again.",
-		DesktopSettingsLoadState::Refused => "Invalid settings response. Retry.",
+		DesktopSettingsLoadState::Refused => "Could not read the settings response. Try again.",
 	}
 }
 

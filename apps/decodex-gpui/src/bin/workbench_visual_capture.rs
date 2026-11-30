@@ -75,6 +75,7 @@ mod settings_surface;
 mod shell;
 pub(crate) use shell::workspace_symbols;
 #[path = "../ui_cloudlet.rs"] mod ui_cloudlet;
+#[path = "../ui_empty.rs"] mod ui_empty;
 #[path = "../ui_feedback.rs"] mod ui_feedback;
 #[path = "../ui_frame.rs"] mod ui_frame;
 #[path = "../ui_layout.rs"] mod ui_layout;

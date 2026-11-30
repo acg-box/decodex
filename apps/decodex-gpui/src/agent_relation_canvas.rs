@@ -40,7 +40,6 @@ use crate::{
 		agent_surface::{
 			dock, graph,
 			panel_controls::Panel,
-			thread_registration::RegistrationContext,
 			work_board::{
 				AgentSurface, AnyElement, BTreeMap, BTreeSet, Context, FluentBuilder,
 				InteractiveElement, IntoElement, ParentElement, Row, SUCCESS, Styled, TEXT_MUTED,
@@ -634,13 +633,8 @@ impl AgentSurface {
 		let picked = self.work_board.view.picked_agent.as_deref();
 		let conversation_action = match picked {
 			None => Some("Add a Codex conversation"),
-			Some(id) => self.thread_registration_context(id).map(|context| match context {
-				RegistrationContext::Agent => "Adopt a conversation for this Agent",
-				RegistrationContext::Conversation { owner: None } =>
-					"Assign this conversation or make it an Agent",
-				RegistrationContext::Conversation { owner: Some(_) } =>
-					"View this conversation’s responsible Agent",
-			}),
+			Some(id) =>
+				self.can_adopt_for_agent(id).then_some("Adopt a conversation for this Agent"),
 		};
 
 		gpui::div()
@@ -694,8 +688,12 @@ impl AgentSurface {
 						},
 						cx,
 					))
-					.child(self.relation_legend_toggle(cx))
-					.child(self.relation_usage_options(cx)),
+					.child(
+						ui_theme::inline_action_group()
+							.ml(gpui::px(ui_theme::ACTION_GROUP_GAP))
+							.child(self.relation_legend_toggle(cx))
+							.child(self.relation_usage_options(cx)),
+					),
 			)
 			.child(
 				cluster()
@@ -944,7 +942,7 @@ impl AgentSurface {
 		let tip = description.to_owned();
 		let selector = format!("relations-{id}");
 
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id(SharedString::from(selector.clone()))
 			.debug_selector(move || selector.clone())
 			.role(Role::Button)
@@ -953,14 +951,7 @@ impl AgentSurface {
 			.occlude()
 			.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 			.tab_index(0)
-			.h(gpui::px(24.))
-			.min_w(gpui::px(24.))
-			.when(id == "reset", |d| d.w(gpui::px(44.)).flex_none())
-			.px(gpui::px(4.))
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(8.))
+			.when(id == "reset", |d| d.w(gpui::px(44.)))
 			.cursor_pointer()
 			.hover(|d| d.bg(ui_theme::rgba(0xffffff10)))
 			.when(id != "usage" || !self.work_board.view.usage_menu, |d| d.hover_hint(tip.clone()))
@@ -1251,7 +1242,7 @@ impl AgentSurface {
 						agent.model.as_deref().unwrap_or("Unknown"),
 						agent.reasoning_effort.as_deref().unwrap_or("Unknown"),
 						if agent.task.is_empty() {
-							"No initial task text was returned."
+							"The initial task description is unavailable."
 						} else {
 							&agent.task
 						}
@@ -1287,7 +1278,7 @@ impl AgentSurface {
 					detail: if blocked {
 						"Waiting for this prerequisite."
 					} else {
-						"Prerequisite resolved. Downstream execution unconfirmed."
+						"The prerequisite is complete. The next task may not have started."
 					}
 					.into(),
 					source: None,
@@ -3087,6 +3078,21 @@ mod fit_tests {
 			["relations-layout-controls", "relations-zoom-controls", "relations-pane-controls"]
 				.map(|selector| visual.debug_bounds(selector).expect(selector));
 
+		for ids in [
+			&["relations-arrange", "relations-fit"][..],
+			&["graph-legend-toggle", "relations-usage"],
+			&["relations-out", "relations-reset", "relations-in"],
+			&["graph-expand", "graph-close"],
+		] {
+			for pair in ids.windows(2) {
+				let left = visual.debug_bounds(pair[0]).expect(pair[0]);
+				let right = visual.debug_bounds(pair[1]).expect(pair[1]);
+				assert_eq!(left.right(), right.left(), "{pair:?}");
+			}
+		}
+		let fit = visual.debug_bounds("relations-fit").unwrap();
+		let legend = visual.debug_bounds("graph-legend-toggle").unwrap();
+		assert_eq!(legend.left() - fit.right(), gpui::px(crate::ui_theme::ACTION_GROUP_GAP));
 		for pair in groups.windows(2) {
 			assert_eq!(pair[0].center().y, pair[1].center().y);
 			assert_eq!(pair[0].size.height, pair[1].size.height);

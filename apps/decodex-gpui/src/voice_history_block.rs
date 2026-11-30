@@ -76,7 +76,6 @@ impl RenderOnce for VoiceBlock {
 				}
 			});
 		let body = gpui::div()
-			.group(SharedString::from(format!("history-response-{}", self.key)))
 			.w_full()
 			.min_w_0()
 			.child(gpui::div().h(gpui::px(HEADER_HEIGHT)))

@@ -39,6 +39,7 @@ pub(crate) struct Segmented {
 	selected: Option<usize>,
 	change: Change,
 	choice_width: Option<f32>,
+	label_size: f32,
 	thumb: SharedString,
 }
 impl Segmented {
@@ -58,8 +59,14 @@ impl Segmented {
 			selected: selected.into(),
 			change: Rc::new(change),
 			choice_width: None,
+			label_size: ui_theme::CONTROL_LABEL_SIZE,
 			thumb,
 		}
+	}
+
+	pub(crate) fn label_size(mut self, size: f32) -> Self {
+		self.label_size = size;
+		self
 	}
 
 	pub(crate) fn fixed_choice_width(mut self, width: f32) -> Self {
@@ -91,11 +98,19 @@ impl Gesture {
 
 impl RenderOnce for Segmented {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let Self { id, label, choices, selected, change, choice_width: fixed_width, thumb } = self;
+		let Self {
+			id,
+			label,
+			choices,
+			selected,
+			change,
+			choice_width: fixed_width,
+			label_size: font_size,
+			thumb,
+		} = self;
 		let last = choices.len().saturating_sub(1);
 		let selected = selected.map(|selected| selected.min(last));
 		let height = ui_theme::CONTROL_GROUP_HEIGHT - 2.;
-		let font_size = ui_theme::CONTROL_LABEL_SIZE;
 		let width = fixed_width.unwrap_or_else(|| choice_width(&choices, font_size, window));
 		let state =
 			window.use_keyed_state(SharedString::from(format!("{id}-gesture")), cx, |_, _| {

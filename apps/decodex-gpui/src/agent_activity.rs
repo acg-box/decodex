@@ -703,12 +703,8 @@ impl AgentSurface {
 		let owner = cx.entity().downgrade();
 
 		gpui::div()
-			.absolute()
-			.left_0()
-			.right_0()
 			.flex()
 			.justify_center()
-			.bottom(gpui::px(self.workspace_composer_clearance() + 8.))
 			.when(opacity > 0.001, |d| {
 				d.child(
 					gpui::div().w(gpui::px(width)).h(gpui::px(28.)).child(
@@ -728,6 +724,10 @@ impl AgentSurface {
 					),
 				)
 			})
+			.map(super::workspace_size::conversation_column)
+			.absolute()
+			.left_0()
+			.bottom(gpui::px(self.workspace_composer_clearance() + 8.))
 			.into_any_element()
 	}
 
@@ -2420,31 +2420,38 @@ phase: None,
 
 	#[gpui::test]
 	fn conversation_and_composer_share_bounded_width(cx: &mut gpui::TestAppContext) {
-		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		use crate::ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH};
 
-		surface.update(visual, |s, cx| {
-			s.visual_workspace_fixture(cx);
-
-			s.workspace.graph_visible = false;
-			s.workspace.sidebar_visible = false;
-			s.workspace.agent_tree_visible = false;
-		});
-
-		for width in [1_600., 700.] {
-			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
-
-			{
-				visual.update(crate::ui_frame::draw_current_frame);
-
-				let footer = visual.debug_bounds("floating-composer").unwrap();
+		let inset = gpui::px(CONVERSATION_INSET);
+		for (left_open, right_open) in [(true, false), (false, true), (true, true)] {
+			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+			visual.simulate_resize(gpui::size(gpui::px(1_900.), gpui::px(800.)));
+			surface.update(visual, |s, cx| {
+				s.visual_workspace_fixture(cx);
+				s.workspace.graph_visible = false;
+				s.workspace.sidebar_visible = left_open;
+				s.workspace.agent_tree_visible = right_open;
+				s.workspace.sidebar_width = 320.;
+				s.workspace.agent_panel_width = 320.;
+				s.workspace.sidebar_motion.replace(None);
+			});
+			for width in [1_900., 1_400., 1_100., 700.] {
+				visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+				visual.update(crate::ui_frame::draw_frame);
+				let pane = visual.debug_bounds("workspace-transcript").unwrap();
+				let body = visual.debug_bounds("conversation-content").unwrap();
 				let composer = visual.debug_bounds("agent-composer").unwrap();
-
+				let expected_width =
+					(pane.size.width - 2. * inset).min(gpui::px(CONVERSATION_WIDTH));
+				let left = (gpui::px(width / 2.) - expected_width / 2.)
+					.clamp(pane.left() + inset, pane.right() - inset - expected_width);
+				assert!((composer.size.width - expected_width).abs() < gpui::px(1.));
 				assert!(
-					(composer.center().x - footer.center().x).abs() < gpui::px(1.),
-					"composer must center on the full panel, including the timeline gutter"
+					(composer.left() - left).abs() < gpui::px(1.),
+					"window {width}, pane {pane:?}, composer {composer:?}"
 				);
-				assert!(composer.size.width <= gpui::px(crate::ui_theme::CONVERSATION_WIDTH));
-				assert!(composer.left() >= gpui::px(0.) && composer.right() <= gpui::px(width));
+				assert!((body.left() + inset - composer.left()).abs() < gpui::px(1.));
+				assert!((body.right() - inset - composer.right()).abs() < gpui::px(1.));
 			}
 		}
 	}

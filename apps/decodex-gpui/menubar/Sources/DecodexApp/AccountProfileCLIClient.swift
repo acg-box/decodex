@@ -28,7 +28,7 @@ enum AccountProfileObservationError: String, Decodable, Equatable, Sendable {
 		case .credentialUnavailable:
 			return "Sign-in unavailable. Try again."
 		case .credentialBusy:
-			return "Account updating. Try shortly."
+			return "Account update in progress. Try again shortly."
 		case .refreshRejected:
 			return "Sign in again to update this account."
 		case .refreshAmbiguous:

@@ -179,10 +179,9 @@ fn goal_text(result: &AgentNativeGoalResult) -> String {
 				AgentNativeGoalStatus::BudgetLimited => "Token budget reached",
 				AgentNativeGoalStatus::Complete => "Complete",
 			};
-			let budget = goal.token_budget.map_or_else(
-				|| "No explicit token budget".into(),
-				|v| format!("Token budget: {v}"),
-			);
+			let budget = goal
+				.token_budget
+				.map_or_else(|| "No token budget set".into(), |v| format!("Token budget: {v}"));
 			let observed = OffsetDateTime::from_unix_timestamp(*observed_at_micros / 1_000_000)
 				.map(|v| format!("{:02}:{:02}:{:02} UTC", v.hour(), v.minute(), v.second()))
 				.unwrap_or_else(|_| "unknown time".into());
@@ -197,7 +196,8 @@ fn goal_text(result: &AgentNativeGoalResult) -> String {
 		},
 		AgentNativeGoalResult::Disabled => "Goals disabled for this account.".into(),
 		AgentNativeGoalResult::Unsupported => "Goals unsupported by this Codex version.".into(),
-		AgentNativeGoalResult::Unavailable => "Goal unavailable. Refresh to retry.".into(),
+		AgentNativeGoalResult::Unavailable =>
+			"Could not load the goal. Refresh to try again.".into(),
 	}
 }
 

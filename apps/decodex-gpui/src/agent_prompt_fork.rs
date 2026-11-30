@@ -89,7 +89,7 @@ impl AgentSurface {
 							None => {
 								s.prompt_edit.draft = Some(retained);
 								s.prompt_edit.feedback =
-									"Fork rejected. Original and draft kept.".into();
+									"Could not create the fork. Your conversation and draft are unchanged.".into();
 							},
 							Some((work, thread, boundary, snapshot)) => {
 								if boundary != PromptForkBoundary::BeforeInput
@@ -188,7 +188,9 @@ async fn recover_branch(client: AgentClient, original: DesktopPromptEditDraft) -
 
 	match status.phase {
 		PromptForkPhase::Uncertain =>
-			return Err("Fork unconfirmed. Keep the draft; do not create the fork again."),
+			return Err(
+				"The fork may already exist. Keep your draft and check before creating another.",
+			),
 		PromptForkPhase::Acknowledged =>
 			return Err("New conversation saved. Check status to finish restoring history."),
 		PromptForkPhase::Rejected => {

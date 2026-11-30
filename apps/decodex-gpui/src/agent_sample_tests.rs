@@ -291,7 +291,7 @@ fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppCon
 		let toolbar = visual.debug_bounds("composer-action-row").unwrap();
 		let attach = visual.debug_bounds("composer-attach").unwrap();
 		assert_eq!(editor.bottom(), toolbar.top());
-		assert_eq!(attach.left() - capsule.left(), capsule.bottom() - attach.bottom());
+		assert_eq!(attach.left() - capsule.left(), capsule.bottom() - toolbar.bottom());
 		assert!(
 			surface
 				.read_with(visual, |s, cx| s.composer.read(cx).placeholder_hint() == Some("Tab"))

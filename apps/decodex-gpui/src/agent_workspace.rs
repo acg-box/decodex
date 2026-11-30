@@ -8,8 +8,8 @@ use gpui::{
 };
 use graph::{Layout, Node};
 use ui_theme::{
-	AGENT_SIDEBAR_MATERIAL, BLUE, BODY_LINE_HEIGHT, BODY_SIZE, CHROME_CONTROL_SIZE, CONTROL_MARGIN,
-	FONT_FAMILY, HOVER_FILL, SELECTED_HOVER_FILL, TEXT, TEXT_MUTED, TREE_ROW_HEIGHT, WARNING,
+	AGENT_SIDEBAR_MATERIAL, BLUE, BODY_LINE_HEIGHT, BODY_SIZE, CONTROL_MARGIN, FONT_FAMILY,
+	HOVER_FILL, SELECTED_HOVER_FILL, TEXT, TEXT_MUTED, TREE_ROW_HEIGHT, WARNING,
 };
 
 #[cfg(test)] use crate::shell::agent_surface::ConversationWorkingDirectory;
@@ -34,6 +34,7 @@ use crate::{
 				CAPTION_SIZE, CONVERSATION_HEADER_HEIGHT, CONVERSATION_INSET, CONVERSATION_WIDTH,
 				SELECTED_FILL, WORKSPACE_RADIUS,
 			},
+			workspace_size::conversation_column,
 		},
 		workspace_symbols,
 	},
@@ -475,9 +476,7 @@ impl AgentSurface {
 			.py_1()
 			.flex()
 			.items_center()
-			.when(icon_only, |button| {
-				button.size(gpui::px(CHROME_CONTROL_SIZE)).p_0().justify_center()
-			})
+			.when(icon_only, |button| ui_theme::inline_action_size(button).p_0().justify_center())
 			.rounded(gpui::px(8.0))
 			.cursor_pointer()
 			.when(!is_tree && !is_tab, |button| {
@@ -679,7 +678,7 @@ impl AgentSurface {
 			return Some(ARCHIVED_MESSAGE);
 		}
 		if self.uncertain {
-			return Some("Delivery unconfirmed. Check history before resending.");
+			return Some(super::DELIVERY_UNCONFIRMED);
 		}
 		if matches!(self.displayed_load_state(), LoadState::Unavailable | LoadState::Stale) {
 			return Some("Service unavailable.");
@@ -814,20 +813,22 @@ impl AgentSurface {
 
 	fn missing_folder_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
 		let missing = self.missing_chat_folder()?;
+		let choose = super::catalog_browser::quick_action(
+			"restore-chat-folder".into(),
+			workspace_symbols::Symbol::NavigationFolder,
+			"Choose working folder".into(),
+			cx,
+			|s, _, cx| s.choose_chat_folder(cx),
+		);
 		Some(
-			ui_feedback::status_row(
+			ui_feedback::locked_composer_row(
 				"conversation-unavailable",
 				Tone::Warning,
-				"Working folder is unavailable.",
-				missing.cwd.as_str(),
-				Tone::Warning.icon(),
+				"Working folder unavailable",
+				"Choose a folder to reply.",
+				Some(missing.cwd.as_str()),
+				vec![choose],
 			)
-			.child(self.workspace_button(
-				"restore-chat-folder".into(),
-				"Choose folder…".into(),
-				|s, cx| s.choose_chat_folder(cx),
-				cx,
-			))
 			.into_any_element(),
 		)
 	}
@@ -1084,10 +1085,6 @@ impl AgentSurface {
 						.pt(gpui::px(16.))
 						.pb(gpui::px(self.workspace_composer_clearance()))
 						.px(gpui::px(CONVERSATION_INSET))
-						.w_full()
-						.max_w(gpui::px(CONVERSATION_WIDTH + 2. * CONVERSATION_INSET))
-						.min_w_0()
-						.mx_auto()
 						.line_height(gpui::px(BODY_LINE_HEIGHT))
 						.child(self.history_panel(work, cx))
 						.when(self.conversation_owns_requests(work), |content| {
@@ -1103,23 +1100,25 @@ impl AgentSurface {
 								.child(self.guardian_panel(work, cx))
 								.child(self.request_panel(snapshot, work, cx))
 						})
-						.into_any_element()
 				} else {
-					self.details(snapshot, work, cx).into_any_element()
+					gpui::div().child(self.details(snapshot, work, cx))
 				};
 
-				transcript = transcript.child(self.anchored_native_content(content));
+				transcript = transcript.child(
+					self.anchored_native_content(conversation_column(content).into_any_element()),
+				);
 			}
 		} else if self.snapshot.is_none() {
-			transcript = transcript.child(gpui::div().size_full().flex().items_center().child(
-				ui_loading::conversation(
+			transcript = transcript.child(
+				conversation_column(gpui::div().h_full().child(ui_loading::conversation(
 					if matches!(self.state, LoadState::Unavailable | LoadState::Stale) {
 						"Connecting to workspace"
 					} else {
 						"Loading workspace"
 					},
-				),
-			));
+				)))
+				.h_full(),
+			);
 		} else {
 			transcript = transcript.child(self.workspace_welcome(window, cx));
 		}
@@ -1191,7 +1190,6 @@ impl AgentSurface {
 		let heading = if personal { "What’s next?" } else { "What would you like to do?" };
 		gpui::div()
 			.debug_selector(|| "conversation-start".into())
-			.flex_1()
 			.h_full()
 			.flex()
 			.flex_col()
@@ -1215,6 +1213,9 @@ impl AgentSurface {
 						.child(self.workspace_choices(true, cx)),
 				)
 			})
+			.map(conversation_column)
+			.h_full()
+			.flex_1()
 			.into_any_element()
 	}
 
@@ -1381,10 +1382,7 @@ impl AgentSurface {
 
 		gpui::div()
 			.debug_selector(|| "floating-composer".into())
-			.absolute()
-			.left_0()
-			.right_0()
-			.bottom_0()
+			.relative()
 			.flex()
 			.flex_col()
 			.children(self.work_progress_bar(window, cx))
@@ -1411,6 +1409,10 @@ impl AgentSurface {
 				.absolute()
 				.inset_0(),
 			)
+			.map(conversation_column)
+			.absolute()
+			.left_0()
+			.bottom_0()
 	}
 
 	pub(super) fn workspace_focus_region(
@@ -1791,6 +1793,8 @@ impl AgentSurface {
 			.child(self.conversation_activity(cx))
 			.children(self.local_message_cards(cx))
 			.child(gpui::div().w_full().child(self.render_composer(window, cx)))
+			.map(conversation_column)
+			.h_full()
 			.into_any_element()
 	}
 
@@ -1943,10 +1947,7 @@ impl AgentSurface {
 
 		panel
 			.child(
-				gpui::div()
-					.flex()
-					.justify_start()
-					.gap_1()
+				ui_theme::inline_action_group()
 					.p(gpui::px(CONTROL_MARGIN))
 					.child(self.workspace_action(
 						"zoom-out".into(),
@@ -2701,9 +2702,7 @@ impl AgentSurface {
 		}
 
 		if self.uncertain {
-			Some(Feedback::warning(
-				"Delivery unconfirmed. Draft kept; check history before resending.",
-			))
+			Some(Feedback::warning(super::DELIVERY_UNCONFIRMED))
 		} else if let Some(notice) = self.draft_storage_notice() {
 			Some(Feedback::error(notice))
 		} else if self.selected.as_deref().is_some_and(|id| self.thread_in_use(id)) {
@@ -2932,7 +2931,7 @@ fn action_icon(id: &str) -> Option<AnyElement> {
 		"workspace-sidebar" => crate::shell::workspace_symbols::Symbol::Sidebar,
 		"workspace-graph" => crate::shell::workspace_symbols::Symbol::Graph,
 		"workspace-agents" => crate::shell::workspace_symbols::Symbol::Agents,
-		"tree-close" => crate::shell::workspace_symbols::Symbol::Close,
+		"tree-close" | "handoff-close" => crate::shell::workspace_symbols::Symbol::Close,
 		"graph-up" | "graph-home" => crate::shell::workspace_symbols::Symbol::Back,
 		"board-show-graph" => crate::shell::workspace_symbols::Symbol::Graph,
 		"board-show-list" => crate::shell::workspace_symbols::Symbol::AllWork,
@@ -3254,7 +3253,9 @@ mod tests {
 		let group = visual.debug_bounds("relations-pane-controls").unwrap();
 		let close = visual.debug_bounds("graph-close").unwrap();
 
-		assert!(dock.right() < close.left(), "pane actions have separate click targets");
+		assert_eq!(dock.right(), close.left());
+		let find = visual.debug_bounds("conversation-find-open").unwrap();
+		assert_eq!(chat.left() - find.right(), gpui::px(crate::ui_theme::ACTION_GROUP_GAP));
 		assert_eq!(group.right(), close.right(), "no extra outer frame gutter");
 
 		for control in ["graph-expand", "chat-expand"] {
@@ -3408,6 +3409,54 @@ mod tests {
 		] {
 			assert!(visual.debug_bounds(header).is_some());
 			assert!(visual.debug_bounds(body).is_none());
+		}
+	}
+
+	#[gpui::test]
+	fn missing_folder_keeps_its_path_centered_and_its_recovery_action_reachable(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.sidebar_visible = false;
+			s.workspace.agent_tree_visible = false;
+			let agent = s
+				.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|w| w.id == "agent")
+				.unwrap();
+			agent.codex_thread_id = Some("thread".into());
+			let Some((_, AgentHistoryResult::Available { missing_folder, .. })) = &mut s.history
+			else {
+				panic!("fixture history");
+			};
+			*missing_folder = Some(Box::new(decodex_protocol::MissingChatFolder {
+				thread_id: decodex_protocol::EntityId::new("thread").unwrap(),
+				cwd: ConversationWorkingDirectory::new(format!(
+					"/{}checkout",
+					"deep-directory/".repeat(24)
+				))
+				.unwrap(),
+			}));
+			cx.notify();
+		});
+
+		for width in [1180., 440.] {
+			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(850.)));
+			visual.update(ui_frame::draw_frame);
+			let bar = visual.debug_bounds("agent-composer").unwrap();
+			let path = visual.debug_bounds("composer-folder-path").unwrap();
+			let lock = visual.debug_bounds("composer-input-lock").unwrap();
+			let choose = visual.debug_bounds("restore-chat-folder").unwrap();
+			assert!((path.center().x - bar.center().x).abs() <= gpui::px(1.));
+			assert_eq!(lock.size, choose.size);
+			assert!((choose.center().y - bar.center().y).abs() <= gpui::px(1.));
+			assert!(lock.right() < path.left() && path.right() < choose.left());
+			assert_eq!(path.size.height, gpui::px(crate::ui_theme::CAPTION_LINE_HEIGHT));
 		}
 	}
 

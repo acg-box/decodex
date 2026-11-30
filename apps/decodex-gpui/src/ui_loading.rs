@@ -72,8 +72,7 @@ impl RenderOnce for ConversationLoading {
 		// The history shape is unknown until read. Do not invent bubbles or text lengths.
 		gpui::div()
 			.id(SharedString::from(format!("conversation-loading-surface-{}", self.label)))
-			.w_full()
-			.min_h(gpui::px(260.))
+			.size_full()
 			.flex()
 			.items_center()
 			.justify_center()
@@ -149,8 +148,13 @@ pub(crate) struct Content {
 	key: SharedString,
 	ready: bool,
 	child: AnyElement,
-	layout: Option<(bool, ScrollHandle)>,
+	layout: Option<HistoryLayout>,
 	arrival: Option<ContentArrival>,
+}
+struct HistoryLayout {
+	settled: bool,
+	scroll: ScrollHandle,
+	bottom_inset: Pixels,
 }
 impl Content {
 	pub(crate) fn with_arrival(mut self, arrival: ContentArrival) -> Self {
@@ -172,13 +176,8 @@ impl RenderOnce for Content {
 				.read(cx)
 				.clone()
 		});
-		let settled = self.layout.as_ref().is_none_or(|(settled, _)| *settled);
+		let settled = self.layout.as_ref().is_none_or(|layout| layout.settled);
 		let history = self.layout.is_some();
-		let feedback_top = self
-			.layout
-			.as_ref()
-			.map_or(gpui::px(0.), |(_, scroll)| -scroll.offset().y)
-			.max(gpui::px(0.));
 		let reduced = ui_motion::reduced();
 		let (opacity, feedback) = {
 			let mut s = state.0.borrow_mut();
@@ -209,7 +208,8 @@ impl RenderOnce for Content {
 		let mut body =
 			gpui::div().w_full().min_w_0().flex_none().opacity(opacity).child(self.child);
 
-		if let Some((_, scroll)) = self.layout {
+		if let Some(layout) = &self.layout {
+			let scroll = layout.scroll.clone();
 			body = body.on_children_prepainted(move |bounds, window, cx| {
 				let mut state = state.0.borrow_mut();
 
@@ -229,34 +229,32 @@ impl RenderOnce for Content {
 				}
 			});
 		}
-		if let Some(feedback) = feedback {
-			gpui::div()
-				.relative()
-				.w_full()
-				.min_w_0()
-				.flex_none()
-				.when(!self.ready, |d| d.min_h(gpui::px(260.)))
-				.child(body)
-				.when(feedback.feedback > 0., |d| {
+		if let (Some(feedback), Some(layout)) = (feedback, self.layout) {
+			gpui::div().relative().w_full().min_w_0().flex_none().child(body).when(
+				feedback.feedback > 0.,
+				|d| {
 					d.child(
 						gpui::div()
 							.absolute()
-							.top(feedback_top)
+							.top_0()
 							.left_0()
-							.w_full()
-							.h(gpui::px(260.))
+							.right_0()
 							.flex()
-							.items_center()
 							.justify_center()
-							.opacity(feedback.feedback)
-							.child(indicator(
-								"Loading conversation",
-								Presentation::Conversation,
-								feedback.elapsed,
-								reduced,
+							.child(ui_motion::center_in_reading_area(
+								layout.scroll,
+								layout.bottom_inset,
+								indicator(
+									"Loading conversation",
+									Presentation::Conversation,
+									feedback.elapsed,
+									reduced,
+								)
+								.opacity(feedback.feedback),
 							)),
 					)
-				})
+				},
+			)
 		} else {
 			body
 		}
@@ -445,15 +443,103 @@ pub(crate) fn history(
 	ready: bool,
 	settled: bool,
 	scroll: ScrollHandle,
+	bottom_inset: Pixels,
 	child: impl IntoElement,
 ) -> Content {
 	Content {
 		key: key.into(),
 		ready,
 		child: child.into_any_element(),
-		layout: Some((settled, scroll)),
+		layout: Some(HistoryLayout { settled, scroll, bottom_inset }),
 		arrival: None,
 	}
+}
+
+/// Lay the whole word out as a single font run. The moving light only supplies
+/// paint decorations, so kerning, glyph origins and the measured width stay fixed.
+#[derive(IntoElement)]
+pub(crate) struct SweepLabel {
+	label: &'static str,
+	elapsed: f32,
+	reduced: bool,
+}
+
+pub(crate) fn sweep_label(label: &'static str, elapsed: f32, reduced: bool) -> SweepLabel {
+	SweepLabel { label, elapsed, reduced }
+}
+
+impl RenderOnce for SweepLabel {
+	fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+		use unicode_segmentation::UnicodeSegmentation as _;
+		let style = window.text_style();
+		let line = window.text_system().shape_line(
+			self.label.into(),
+			style.font_size.to_pixels(window.rem_size()),
+			&[style.to_run(self.label.len())],
+			None,
+		);
+		let height = style.line_height_in_pixels(window.rem_size());
+		let width = line.width;
+		let base = ui_theme::rgb(TEXT_MUTED);
+		let lit = ui_theme::rgb(ui_theme::TEXT);
+		gpui::canvas(
+			|_, _, _| (),
+			move |bounds, _, window, cx| {
+				let Some(sweep) = sweep_center(self.elapsed, self.reduced) else {
+					let _ =
+						line.paint(bounds.origin, height, gpui::TextAlign::Left, None, window, cx);
+					return;
+				};
+				let decorations: Vec<_> = self
+					.label
+					.grapheme_indices(true)
+					.map(|(start, grapheme)| {
+						let end = start + grapheme.len();
+						let center = (line.x_for_index(start) + line.x_for_index(end)) * 0.5;
+						let light = (1. - (center / width - sweep).abs() / 0.26).clamp(0., 1.);
+						gpui::DecorationRun {
+							len: grapheme.len() as u32,
+							color: base.blend(lit.opacity(light * 0.9)).into(),
+							background_color: None,
+							underline: None,
+							strikethrough: None,
+						}
+					})
+					.collect();
+				let _ = gpui::LineLayout::paint(
+					&line,
+					bounds.origin,
+					height,
+					gpui::TextAlign::Left,
+					None,
+					&decorations,
+					window,
+					cx,
+				);
+			},
+		)
+		.w(width)
+		.h(height)
+		.flex_none()
+	}
+}
+
+fn sweep_center(elapsed: f32, reduced: bool) -> Option<f32> {
+	if reduced || elapsed < 0.7 {
+		return None;
+	}
+	let phase = (elapsed - 0.7).rem_euclid(3.2);
+	(phase <= 1.15).then(|| phase / 1.15 * 1.5 - 0.25)
+}
+
+fn progress_arc(edge: f32, elapsed: f32, reduced: bool) -> gpui::Svg {
+	let angle = if reduced { 0. } else { elapsed * std::f32::consts::TAU / 0.9 };
+	gpui::svg()
+		.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>"#)
+		.size(gpui::px(edge))
+		.flex_none()
+		.text_color(ui_theme::rgb(ui_theme::INFO))
+		.with_transformation(gpui::Transformation::rotate(gpui::radians(angle)))
 }
 
 fn indicator(
@@ -463,13 +549,12 @@ fn indicator(
 	reduced: bool,
 ) -> Stateful<Div> {
 	if presentation == Presentation::Execution {
-		return gpui::div().id("execution-progress").role(Role::Status).aria_label("Running")
+		return gpui::div()
+			.id("execution-progress")
+			.role(Role::Status)
+			.aria_label(label)
 			.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
-			.child(gpui::svg()
-				.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>"#)
-				.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
-				.text_color(ui_theme::rgb(ui_theme::INFO))
-				.with_transformation(gpui::Transformation::rotate(gpui::radians(if reduced { 0. } else { elapsed * std::f32::consts::TAU / 0.9 }))));
+			.child(progress_arc(ui_theme::PROCESS_ICON_SIZE, elapsed, reduced));
 	}
 	let edge = match presentation {
 		Presentation::Workspace => 48.,
@@ -491,13 +576,21 @@ fn indicator(
 		.text_size(gpui::px(11.))
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(if matches!(presentation, Presentation::Workspace | Presentation::Conversation) {
-			Indicator { action: State::Opening, pose: State::Opening, elapsed, edge, reduced }
+			let cloud =
+				Indicator { action: State::Opening, pose: State::Opening, elapsed, edge, reduced };
+			gpui::div()
+				.flex()
+				.when(presentation == Presentation::Conversation, |slot| {
+					// Align the painted cloud body with the text inside its 32-point canvas.
+					slot.relative().top(gpui::px(2.))
+				})
+				.child(cloud)
 				.into_any_element()
 		} else {
-			crate::ui_working::emblem(elapsed, reduced, edge).into_any_element()
+			progress_arc(edge, elapsed, reduced).into_any_element()
 		})
 		.when(presentation != Presentation::Pagination && !label.is_empty(), |row| {
-			row.child(crate::ui_working::status_text(label, elapsed, reduced))
+			row.child(sweep_label(label, elapsed, reduced))
 		})
 }
 
@@ -508,6 +601,16 @@ mod tests {
 		self, Arrival, ContentArrival, Duration, Instant, PaginationPresence, WorkspaceArrival,
 		gpui,
 	};
+
+	#[test]
+	fn shimmer_waits_sweeps_and_stays_static_with_reduced_motion() {
+		assert_eq!(super::sweep_center(0.5, false), None);
+		assert!((super::sweep_center(1.275, false).unwrap() - 0.5).abs() < 0.001);
+		assert_eq!(super::sweep_center(2.1, false), None);
+		for i in 0..50 {
+			assert_eq!(super::sweep_center(i as f32 / 10., true), None);
+		}
+	}
 
 	#[test]
 	fn fast_history_reads_never_flash_feedback_or_wait_for_an_arrival_animation() {
@@ -717,8 +820,15 @@ mod tests {
 
 		arrival.0.borrow_mut().stable_frames = 2;
 
-		let first = ui_loading::history("thread", true, true, Default::default(), gpui::div())
-			.with_arrival(arrival.clone());
+		let first = ui_loading::history(
+			"thread",
+			true,
+			true,
+			Default::default(),
+			gpui::px(0.),
+			gpui::div(),
+		)
+		.with_arrival(arrival.clone());
 
 		assert_eq!(
 			first
@@ -734,8 +844,15 @@ mod tests {
 
 		drop(first);
 
-		let reopened = ui_loading::history("thread", true, true, Default::default(), gpui::div())
-			.with_arrival(arrival);
+		let reopened = ui_loading::history(
+			"thread",
+			true,
+			true,
+			Default::default(),
+			gpui::px(0.),
+			gpui::div(),
+		)
+		.with_arrival(arrival);
 
 		assert_eq!(
 			reopened

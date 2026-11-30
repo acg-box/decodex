@@ -435,10 +435,21 @@ pub struct AgentTaskReferenceDto {
 	pub title: WireText,
 }
 
+/// The native project identity and its catalog display name.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeThreadProject {
+	pub id: String,
+	pub name: String,
+}
+
 /// A user-accessible persistent conversation in the current native catalog.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeThreadCandidate {
+	/// Project membership, when supplied by the native catalog.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub project: Option<NativeThreadProject>,
 	/// Native update time, in microseconds since the Unix epoch.
 	#[serde(default)]
 	pub updated_at_micros: i64,
@@ -486,7 +497,11 @@ pub enum AgentActionDto {
 		/// Requested membership in the built-in Pinned section.
 		pinned: bool,
 	},
-	/// Register or update responsibility for an existing native conversation.
+	/// Archive a visible, unclaimed Codex conversation.
+	ArchiveNativeThread { thread_id: EntityId },
+	/// Delete a visible, unclaimed Codex conversation after user confirmation.
+	DeleteNativeThread { thread_id: EntityId },
+	/// Adopt an external native conversation with a permanent owner.
 	RegisterNativeThread {
 		/// Exact native conversation.
 		thread_id: EntityId,

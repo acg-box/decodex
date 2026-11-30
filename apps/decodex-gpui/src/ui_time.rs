@@ -53,6 +53,9 @@ pub(crate) fn now() -> i64 {
 }
 
 pub(crate) fn local_parts(micros: i64) -> (String, String) {
+	if micros <= 0 {
+		return ("Date unavailable".into(), "—".into());
+	}
 	let seconds = (micros / 1_000_000) as libc::time_t;
 	let mut local = std::mem::MaybeUninit::<libc::tm>::zeroed();
 	// SAFETY: localtime_r writes a tm into valid storage for the supplied timestamp.

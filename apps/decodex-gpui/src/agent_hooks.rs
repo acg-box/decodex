@@ -260,7 +260,7 @@ impl AgentSurface {
 				last_edit,
 				..
 			}) => {
-				panel=panel.child(format!("Shared config: {}",config_file.as_str())).child("Trust applies to this exact content; enabling is separate. Changes affect all tasks using this file, subject to Codex policy and plugin exclusions.");
+				panel=panel.child(format!("Shared config: {}",config_file.as_str())).child("Trust covers this version of the file. Enable it separately. Changes apply to tasks using the file, subject to Codex policy and plugin exclusions.");
 
 				if let Some(edit) = last_edit {
 					panel = panel.child(format!(

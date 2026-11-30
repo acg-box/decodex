@@ -66,7 +66,8 @@ impl AgentSurface {
 		}
 
 		let Some(profile) = self.profile.clone() else {
-			self.context_settings.feedback = Feedback::error("No service connection is available.");
+			self.context_settings.feedback =
+				Feedback::error("Decodex is disconnected from the service.");
 
 			cx.notify();
 
@@ -226,10 +227,9 @@ impl AgentSurface {
 				cx,
 			)
 		});
-		let mut panel = ui_theme::settings_rows()
-			.child(ui_theme::settings_description(
-				"These defaults apply to new Codex conversations. Existing conversations keep their current settings.",
-			));
+		let mut panel = ui_theme::settings_rows().child(ui_theme::settings_description(
+			"These defaults apply only to new Codex conversations.",
+		));
 		if let Some(retry) = retry {
 			panel = panel.child(
 				ui_theme::settings_row()
@@ -450,7 +450,7 @@ fn feedback(
 	if matches!(state, AgentContextSettingsResult::Available { .. }) {
 		Feedback::default()
 	} else {
-		Feedback::warning("Could not read native defaults.")
+		Feedback::warning("Could not load Codex defaults.")
 	}
 }
 

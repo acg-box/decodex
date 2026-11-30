@@ -28,9 +28,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let project = id.to_owned();
-		gpui::div()
-			.flex()
-			.items_center()
+		ui_theme::inline_action_group()
 			.child(self.navigation_project_actions(id, name, cx))
 			.child(self.navigation_create(
 				"New chat in this project",
@@ -61,7 +59,7 @@ impl AgentSurface {
 		} else {
 			"Delete project"
 		};
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id(SharedString::from(debug.clone()))
 			.debug_selector(move || debug.clone())
 			.role(Role::Button)
@@ -70,19 +68,9 @@ impl AgentSurface {
 				"{} ({name})",
 				if confirming { "Confirm project deletion" } else { "Delete project" }
 			))
-			.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
 			.opacity(if enabled { 1. } else { 0.35 })
 			.when(enabled, |button| button.cursor_pointer())
-			.text_color(ui_theme::rgb(if confirming {
-				ui_theme::ERROR
-			} else {
-				ui_theme::TEXT_MUTED
-			}))
+			.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 			.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.focus_visible(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.hover_hint(hint)
@@ -152,9 +140,11 @@ impl AgentSurface {
 					s.detach_navigation_project(&id, cx);
 					s.refresh(cx);
 				} else {
-					s.workspace.navigation.feedback = Some(
-						"Project deletion was not confirmed. Refresh before trying again.".into(),
-					);
+					s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+						&key,
+						"Delete project",
+						"Project deletion was not confirmed. Refresh before trying again.",
+					));
 				}
 				cx.notify();
 			});

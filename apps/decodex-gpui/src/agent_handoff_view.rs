@@ -205,7 +205,7 @@ impl AgentSurface {
 
 	fn handoff_header(&self, work: &AgentWorkItemDto, cx: &mut Context<Self>) -> Div {
 		let id = work.id.clone();
-		let mut header = gpui::div().flex().items_center().gap_2().child(
+		let header = gpui::div().flex().items_center().gap_2().child(
 			gpui::div()
 				.flex_1()
 				.min_w_0()
@@ -215,23 +215,13 @@ impl AgentSurface {
 				.child(self.work_label(work)),
 		);
 
-		header = header.child(self.workspace_action(
+		let mut actions = ui_theme::inline_action_group().child(self.workspace_action(
 			"dock-open-source".into(),
 			"Open conversation".into(),
 			move |s, cx| {
 				s.workspace.graph_expanded = false;
 
 				s.open_page(&id, cx);
-			},
-			cx,
-		));
-		header = header.child(self.workspace_action(
-			"handoff-close".into(),
-			"×".into(),
-			|s, cx| {
-				s.handoffs.focus = None;
-
-				cx.notify();
 			},
 			cx,
 		));
@@ -243,7 +233,7 @@ impl AgentSurface {
 			}) {
 			let id = work.id.clone();
 
-			header = header.child(self.workspace_action(
+			actions = actions.child(self.workspace_action(
 				"dock-subtasks".into(),
 				"Show subtasks".into(),
 				move |s, cx| {
@@ -255,7 +245,16 @@ impl AgentSurface {
 			));
 		}
 
-		header
+		header.child(ui_theme::spaced_actions().child(actions).child(self.workspace_action(
+			"handoff-close".into(),
+			"×".into(),
+			|s, cx| {
+				s.handoffs.focus = None;
+
+				cx.notify();
+			},
+			cx,
+		)))
 	}
 
 	pub(super) fn handoff_details(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

@@ -7,7 +7,7 @@ use crate::{
 	shell::agent_surface::{
 		self, AgentSnapshotDto, AgentSurface, AgentWorkItemDto, Context, FluentBuilder, FontWeight,
 		InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
-		Styled, graph, markdown, thread_registration::RegistrationContext, ui_theme::TEXT,
+		Styled, graph, markdown, ui_theme::TEXT,
 	},
 	ui_loading,
 	ui_theme::{self, HOVER_FILL},
@@ -72,7 +72,20 @@ impl AgentSurface {
 					.child(gpui::div().font_weight(FontWeight::MEDIUM).child(self.work_label(work)))
 					.child(agent_surface::muted(graph::state_in(snapshot, work).0)),
 			)
-			.children(self.inspection_agent_responsibility(work, cx))
+			.when(self.native_agents.selected.is_none(), |panel| {
+				panel.children(
+					snapshot
+						.agents
+						.iter()
+						.find(|a| a.managed_conversation_ids.contains(&work.id))
+						.map(|a| {
+							agent_surface::muted(format!(
+								"Managed by {}",
+								self.agent_conversation_label(a)
+							))
+						}),
+				)
+			})
 			.child(self.native_history_controls(work, cx))
 			.when(!self.saved_prompt_editors(&work.id).is_empty(), |panel| {
 				panel.child(
@@ -110,59 +123,6 @@ impl AgentSurface {
 						)),
 				)
 			})
-	}
-
-	fn inspection_agent_responsibility(
-		&self,
-		work: &AgentWorkItemDto,
-		cx: &mut Context<Self>,
-	) -> Option<AnyElement> {
-		if self.native_agents.selected.is_some() {
-			return None;
-		}
-		let RegistrationContext::Conversation { owner } =
-			self.thread_registration_context(&work.id)?
-		else {
-			return None;
-		};
-		let id = work.id.clone();
-		let (label, description) = if owner.is_some() {
-			("Change Agent", "Change the responsible Agent")
-		} else {
-			(
-				"Assign to an Agent or make independent",
-				"Assign to an Agent or make this conversation an independent Agent",
-			)
-		};
-		let action = self.conversation_action_button(
-			"inspection-agent-options".into(),
-			label,
-			description,
-			cx,
-			move |s, _, cx| s.open_thread_registration(Some(&id), cx),
-		);
-		Some(
-			gpui::div()
-				.min_w_0()
-				.flex()
-				.items_center()
-				.gap_2()
-				.when_some(owner, |row, agent| {
-					let label = format!("Managed by {}", self.agent_conversation_label(agent));
-					row.child(
-						gpui::div()
-							.id("inspection-managed-by")
-							.role(gpui::Role::Label)
-							.aria_label(label.clone())
-							.min_w_0()
-							.flex_1()
-							.truncate()
-							.child(label),
-					)
-				})
-				.child(action)
-				.into_any_element(),
-		)
 	}
 
 	fn inspection_relations(

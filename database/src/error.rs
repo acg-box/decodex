@@ -47,6 +47,7 @@ pub enum StoreError {
 	OwnershipLost(&'static str),
 	CredentialRejected,
 	AgentThreadInUse,
+	HasManagedConversations,
 	AgentInstructionSuperseded,
 	InvalidInput(&'static str),
 	CapacityExhausted(&'static str),
@@ -69,6 +70,8 @@ impl std::fmt::Display for StoreError {
 			Self::OwnershipLost(owner) => write!(formatter, "{owner} ownership was lost"),
 			Self::CredentialRejected =>
 				formatter.write_str("credential material is forbidden in ordinary database rows"),
+			Self::HasManagedConversations =>
+				formatter.write_str("Delete the managed conversations before deleting their agent."),
 			Self::AgentThreadInUse => formatter.write_str("Agent conversation is in use elsewhere"),
 			Self::AgentInstructionSuperseded =>
 				formatter.write_str("The queued Work instruction is no longer current."),

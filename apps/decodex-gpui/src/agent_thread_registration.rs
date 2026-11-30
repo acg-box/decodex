@@ -1,19 +1,22 @@
-//! Register native conversations and edit their responsible Agent from the same view.
-use std::{collections::HashSet, rc::Rc};
+//! Preview external Codex conversations and confirm their permanent home.
+#[path = "agent_desktop_projects.rs"] mod desktop_projects;
+#[path = "agent_catalog_management.rs"] mod management;
+
+use std::collections::{HashMap, HashSet};
 
 use crate::{
 	shell::{
 		Destination,
 		workspace_symbols::{self, Symbol},
 	},
-	ui_motion::{self, HoverHint as _},
+	ui_motion::{self, Choice, HoverHint as _, Segmented},
 	ui_scroll::SmoothScrollArea as _,
 	ui_theme,
 };
 use decodex_protocol::{
 	AccountClient, AccountsResult, AgentActionDto, AgentCommandResponse, ClientFailure,
 	ClientProfile, EntityId, IdempotencyKey, NativeThreadCandidate, NativeThreadPage,
-	work::{Agent, ThreadRegistration},
+	work::ThreadRegistration,
 };
 use gpui::{
 	AnyElement, Context, Entity, Focusable as _, IntoElement as _, KeyDownEvent, Role, Task,
@@ -21,20 +24,42 @@ use gpui::{
 };
 use tokio::runtime::Builder;
 
-use super::{
-	AgentClient, AgentSurface, AgentWorkItemDto, AgentWorkKindDto, Catalog, CatalogEvent,
-	ComposerInput,
-};
+use super::{AgentClient, AgentSurface, Catalog, CatalogEvent, ComposerInput};
 
-pub(super) enum RegistrationContext<'a> {
-	Agent,
-	Conversation { owner: Option<&'a Agent> },
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub(super) enum Grouping {
+	#[default]
+	Time,
+	Project,
+}
+
+impl Grouping {
+	fn order(self, rows: &mut [NativeThreadCandidate]) {
+		rows.sort_by_key(|row| std::cmp::Reverse(row.updated_at_micros));
+		if self == Self::Project {
+			// Stable sorting keeps the newest thread first within each project.
+			let mut ranks = HashMap::new();
+			for project in rows.iter().filter_map(|row| row.project.as_ref()) {
+				let next = ranks.len();
+				ranks.entry(project.id.clone()).or_insert(next);
+			}
+			rows.sort_by_key(|row| row.project.as_ref().map_or(usize::MAX, |p| ranks[&p.id]));
+		}
+	}
 }
 
 enum Source {
 	Codex,
 	Agent(String),
-	Conversation,
+}
+
+use super::catalog_browser as browser;
+
+fn conversation_title(candidate: &NativeThreadCandidate) -> &str {
+	match candidate.title.trim() {
+		"" => "Untitled conversation",
+		title => title,
+	}
 }
 
 pub(super) struct Panel {
@@ -48,8 +73,8 @@ pub(super) struct Panel {
 	read: Option<Task<()>>,
 	read_error: Option<CatalogProblem>,
 	selected: Option<NativeThreadCandidate>,
-	choosing_agent: bool,
 	mutation: Mutation,
+	batch: management::Batch,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,7 +91,7 @@ impl CatalogProblem {
 			Self::NoAccounts =>
 				"Add a subscription account in Settings > Accounts to see its conversations.",
 			Self::Unavailable => "Codex could not load the conversation list. Try again.",
-			Self::ClientStart => "Could not start the conversation client. Try again.",
+			Self::ClientStart => "Could not connect to Codex. Try again.",
 			Self::Service(ClientFailure::ProtocolDisconnected) =>
 				"Could not reach the Decodex service. Check Diagnostics and try again.",
 			Self::Service(ClientFailure::ProtocolTimeout) =>
@@ -93,11 +118,12 @@ async fn load_catalog(
 	cursor: Option<String>,
 	search: Option<String>,
 ) -> Result<NativeThreadPage, CatalogProblem> {
-	if let Some(page) = AgentClient::new(profile.clone())
+	if let Some(mut page) = AgentClient::new(profile.clone())
 		.native_threads(cursor, search)
 		.await
 		.map_err(CatalogProblem::Service)?
 	{
+		desktop_projects::complete_memberships(&mut page.threads);
 		return Ok(page);
 	}
 	if matches!(AccountClient::new(profile).list().await, Ok(AccountsResult::Available { accounts, .. }) if accounts.is_empty())
@@ -110,6 +136,7 @@ async fn load_catalog(
 
 enum Mutation {
 	Idle,
+	Confirming(ThreadRegistration),
 	Saving(IdempotencyKey),
 	Saved(String),
 	Failed(String),
@@ -121,20 +148,14 @@ impl AgentSurface {
 		context: Option<&str>,
 		cx: &mut Context<Self>,
 	) {
-		let (source, selected) = match context {
-			None => (Source::Codex, None),
-			Some(id) => match self.thread_registration_context(id) {
-				Some(RegistrationContext::Agent) => (Source::Agent(id.to_owned()), None),
-				Some(RegistrationContext::Conversation { .. }) => {
-					let Some(work) = self.conversation_record(id) else { return };
-					(Source::Conversation, self.bound_thread_candidate(work))
-				},
-				None => return,
-			},
+		let source = match context {
+			None => Source::Codex,
+			Some(id) if self.can_adopt_for_agent(id) => Source::Agent(id.to_owned()),
+			Some(_) => return,
 		};
 		self.cancel_dictation(cx);
 		self.clear_archive_selection();
-		self.start_registration(source, selected, cx);
+		self.start_registration(source, None, cx);
 		cx.emit(CatalogEvent::Open(Catalog::Codex));
 	}
 
@@ -159,7 +180,6 @@ impl AgentSurface {
 		selected: Option<NativeThreadCandidate>,
 		cx: &mut Context<Self>,
 	) {
-		let browse = !matches!(source, Source::Conversation);
 		let search = super::resource_field("Search conversations", "Search conversations", cx);
 		cx.subscribe(&search, |s, input, event, cx| {
 			if !matches!(event, crate::composer_input::ComposerEvent::Changed) {
@@ -170,6 +190,11 @@ impl AgentSurface {
 			if panel.search != input || term == panel.term {
 				return;
 			}
+			if !matches!(panel.mutation, Mutation::Saving(_) | Mutation::Saved(_)) {
+				panel.selected = None;
+				panel.mutation = Mutation::Idle;
+			}
+			panel.batch.reset_selection();
 			panel.term = term.to_owned();
 			panel.list_scroll = Default::default();
 			panel.search_hits.clear();
@@ -182,7 +207,6 @@ impl AgentSurface {
 			source,
 			search,
 			selected,
-			choosing_agent: false,
 			threads: Vec::new(),
 			search_hits: Vec::new(),
 			term: String::new(),
@@ -190,11 +214,10 @@ impl AgentSurface {
 			cursor: None,
 			read: None,
 			read_error: None,
+			batch: Default::default(),
 			mutation: Mutation::Idle,
 		});
-		if browse {
-			self.read_registration_page(cx);
-		}
+		self.read_registration_page(cx);
 		cx.notify();
 	}
 
@@ -207,19 +230,20 @@ impl AgentSurface {
 			&& !matches!(panel.mutation, Mutation::Saving(_) | Mutation::Saved(_))
 		{
 			panel.selected = candidate;
-			panel.choosing_agent = false;
 			panel.mutation = Mutation::Idle;
 			cx.notify();
 		}
 	}
 
-	fn bound_thread_candidate(&self, work: &AgentWorkItemDto) -> Option<NativeThreadCandidate> {
-		Some(NativeThreadCandidate {
-			updated_at_micros: work.updated_at_micros,
-			thread_id: work.codex_thread_id.clone()?,
-			title: self.conversation_label(work),
-			preview: None,
-		})
+	fn hover_registration(&mut self, candidate: &NativeThreadCandidate, cx: &mut Context<Self>) {
+		let Some(panel) = self.workspace.registration.as_ref() else { return };
+		if !matches!(panel.mutation, Mutation::Idle)
+			|| panel.selected.as_ref().is_some_and(|row| row.thread_id == candidate.thread_id)
+		{
+			return;
+		}
+		ui_motion::begin_interaction();
+		self.select_registration(Some(candidate.clone()), cx);
 	}
 
 	fn read_registration_page(&mut self, cx: &mut Context<Self>) {
@@ -274,6 +298,7 @@ impl AgentSurface {
 					},
 					Err(message) => panel.read_error = Some(message),
 				}
+				s.finish_select_all_pages(cx);
 				cx.notify();
 			});
 		}));
@@ -295,7 +320,7 @@ impl AgentSurface {
 			Ok(AgentCommandResponse::Rejected { error }) =>
 				Mutation::Failed(super::command_rejection_message(error)),
 			Ok(AgentCommandResponse::PotentiallyDispatched { .. }) => Mutation::Failed(
-				"The change could not be confirmed. Check the current relationship.".into(),
+				"Could not confirm adoption. Refresh the conversation list to check.".into(),
 			),
 			Err(message) => Mutation::Failed(message.clone()),
 		};
@@ -320,17 +345,39 @@ impl AgentSurface {
 		cx.notify();
 	}
 
-	fn submit_registration(
+	pub(crate) fn cancel_adoption_choice(&mut self, cx: &mut Context<Self>) -> bool {
+		let Some(panel) = self.workspace.registration.as_mut() else { return false };
+		if !matches!(panel.mutation, Mutation::Confirming(_)) {
+			return false;
+		}
+		panel.mutation = Mutation::Idle;
+		cx.notify();
+		true
+	}
+
+	fn review_adoption(
 		&mut self,
 		thread: &str,
 		relation: ThreadRegistration,
 		cx: &mut Context<Self>,
 	) {
+		let Some(panel) = self.workspace.registration.as_mut() else { return };
+		if !panel.batch.active()
+			&& panel.selected.as_ref().is_some_and(|row| row.thread_id == thread)
+			&& matches!(
+				panel.mutation,
+				Mutation::Idle | Mutation::Failed(_) | Mutation::Confirming(_)
+			) {
+			panel.mutation = Mutation::Confirming(relation);
+			cx.notify();
+		}
+	}
+
+	fn confirm_adoption(&mut self, thread: &str, cx: &mut Context<Self>) {
 		let profile = self.profile.clone().filter(|_| self.command_connection_ready());
 		let Some(panel) = self.workspace.registration.as_mut() else { return };
-		if matches!(panel.mutation, Mutation::Saving(_) | Mutation::Saved(_))
-			|| panel.selected.as_ref().is_none_or(|c| c.thread_id != thread)
-		{
+		let Mutation::Confirming(relation) = &panel.mutation else { return };
+		if panel.selected.as_ref().is_none_or(|c| c.thread_id != thread) {
 			return;
 		}
 		let Ok(thread_id) = EntityId::new(thread) else {
@@ -343,7 +390,7 @@ impl AgentSurface {
 			cx.notify();
 			return;
 		};
-		let action = AgentActionDto::RegisterNativeThread { thread_id, relation };
+		let action = AgentActionDto::RegisterNativeThread { thread_id, relation: relation.clone() };
 		let key = IdempotencyKey::new(super::unique_command()).expect("generated command identity");
 		panel.mutation = Mutation::Saving(key.clone());
 		let request_profile = profile.clone();
@@ -377,7 +424,7 @@ impl AgentSurface {
 		id: &str,
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
-		if !matches!(self.thread_registration_context(id), Some(RegistrationContext::Agent)) {
+		if !self.can_adopt_for_agent(id) {
 			return None;
 		}
 		let work = id.to_owned();
@@ -392,33 +439,11 @@ impl AgentSurface {
 		))
 	}
 
-	pub(super) fn can_register_relationship(work: &AgentWorkItemDto) -> bool {
-		work.kind == AgentWorkKindDto::Goal
-			&& work.parent_goal_id.is_none()
-			&& work.codex_thread_id.is_some()
-	}
-
-	pub(super) fn thread_registration_context(&self, id: &str) -> Option<RegistrationContext<'_>> {
-		let work = self.snapshot.as_ref()?.work_items.iter().find(|work| work.id == id)?;
-		self.work_registration_context(work)
-	}
-
-	fn work_registration_context(
-		&self,
-		work: &AgentWorkItemDto,
-	) -> Option<RegistrationContext<'_>> {
-		let snapshot = self.snapshot.as_ref()?;
-		if self.is_assistant_conversation(&work.id) || !self.registration_id_available(&work.id) {
-			return None;
-		}
-		if snapshot.agents.iter().any(|agent| agent.id == work.id) {
-			return Some(RegistrationContext::Agent);
-		}
-		Self::can_register_relationship(work).then(|| RegistrationContext::Conversation {
-			owner: snapshot
-				.agents
-				.iter()
-				.find(|agent| agent.managed_conversation_ids.contains(&work.id)),
+	pub(super) fn can_adopt_for_agent(&self, id: &str) -> bool {
+		self.snapshot.as_ref().is_some_and(|s| {
+			!self.is_assistant_conversation(id)
+				&& !s.archived_work_ids.contains(id)
+				&& s.agents.iter().any(|a| a.id == id)
 		})
 	}
 
@@ -428,177 +453,267 @@ impl AgentSurface {
 
 	pub(super) fn render_thread_registration(
 		&mut self,
-		window: &mut gpui::Window,
+		width: gpui::Pixels,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		if self.workspace.registration.is_none() {
 			self.start_registration(Source::Codex, None, cx);
 		}
+		let wide = browser::wide(width);
 		let panel = self.workspace.registration.as_ref().expect("initialized catalog");
+		let candidates = self.registration_candidates(panel);
+		if wide
+			&& panel.selected.is_none()
+			&& let Some(first) = candidates.first()
+		{
+			self.workspace.registration.as_mut().unwrap().selected = Some(first.clone());
+		}
+		let panel = self.workspace.registration.as_ref().unwrap();
 		let selected = panel.selected.as_ref();
-		let browsing = !matches!(panel.source, Source::Conversation);
-		let wide = browsing && f32::from(window.viewport_size().width) >= 850.;
-		let list_fraction = ui_motion::revealed_value(
-			"registration-split",
-			if selected.is_some() { 0.42 } else { 1. },
-			wide,
-			window,
-			cx,
-		);
-		let mut body = gpui::div()
-			.id("thread-registration")
-			.debug_selector(|| "thread-registration".into())
-			.size_full()
-			.min_w_0()
-			.min_h_0()
-			.flex()
-			.overflow_hidden()
-			.p_3();
-		if browsing && (wide || selected.is_none()) {
-			let list = gpui::div()
-				.h_full()
-				.min_w_0()
-				.min_h_0()
-				.flex()
-				.flex_col()
-				.when(wide, |list| list.flex_none().w(gpui::relative(list_fraction)))
-				.when(!wide, |list| list.flex_1())
-				.child(self.registration_choices(selected.is_none(), cx));
-			body = body.child(list);
-		}
-		if let Some(selected) = selected {
-			let detail = gpui::div()
-				.h_full()
-				.min_w_0()
-				.min_h_0()
-				.when(wide, |detail| detail.w(gpui::relative(0.58)).flex_none().pl_3())
-				.when(!wide, |detail| detail.flex_1())
-				.flex()
-				.flex_col()
-				.gap_2()
-				.when(browsing && !wide, |detail| {
-					detail.child(gpui::div().pr(gpui::px(36.)).flex().child(
-						self.conversation_action_button(
-							"registration-back".into(),
-							"Conversations",
-							"Back to conversations",
-							cx,
-							|s, window, cx| {
-								let Some(panel) = s.workspace.registration.as_ref() else { return };
-								let focus = panel.search.read(cx).focus_handle(cx);
-								s.select_registration(None, cx);
-								window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-							},
-						),
+		let listing = wide || selected.is_none() || panel.batch.active();
+		let viewport = browser::Viewport::default();
+		let mut catalog = browser::frame("thread-registration", &viewport);
+		if listing {
+			let heading = if panel.batch.active() {
+				self.catalog_batch_heading(&candidates, cx)
+			} else {
+				gpui::div()
+					.w_full()
+					.min_w_0()
+					.flex()
+					.items_center()
+					.justify_between()
+					.gap_1()
+					.child(crate::ui_empty::catalog_heading(
+						Symbol::NavigationChats,
+						"Codex conversations",
 					))
-				})
-				.child(self.registration_preview(selected, wide, cx));
-			body = body.child(detail);
+					.child(self.conversation_grouping(cx))
+					.into_any_element()
+			};
+			catalog = catalog
+				.child(
+					gpui::div()
+						.id("registration-heading")
+						.w_full()
+						.min_w_0()
+						.flex_none()
+						.h(gpui::px(ui_theme::CONTROL_GROUP_HEIGHT))
+						.when(wide, |row| row.w(gpui::relative(browser::LIST_FRACTION)))
+						.child(
+							ui_motion::arrival(panel.batch.heading_state(), heading)
+								.starting_opacity(0.65),
+						),
+				)
+				.child(browser::search_toolbar(wide, "registration-search", Some(&panel.search)))
+				.when(panel.batch.confirm_delete, |catalog| {
+					catalog
+						.child(browser::selection_deletion_notice(panel.batch.selection.ids.len()))
+				});
+		} else {
+			catalog = catalog.child(browser::back("registration-back", cx, |s, window, cx| {
+				let Some(panel) = s.workspace.registration.as_ref() else { return };
+				let focus = panel.search.read(cx).focus_handle(cx);
+				s.select_registration(None, cx);
+				window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+			}));
 		}
-		let route = if !wide && selected.is_some() { "preview" } else { "conversations" };
-		ui_motion::arrival(route, body).starting_opacity(0.55).into_any_element()
+		catalog = catalog.child(browser::panes(
+			listing.then(|| self.registration_choices(candidates, wide, cx)),
+			selected
+				.filter(|_| wide || !listing)
+				.map(|row| self.registration_preview(row, wide, &viewport, cx)),
+		));
+		if let Some(candidate) = selected.filter(|_| wide || !listing) {
+			catalog = catalog.child(
+				browser::footer(width)
+					.when(wide, |footer| {
+						footer.min_h(gpui::px(ui_theme::SETTINGS_CONTROL_HEIGHT + 9.))
+					})
+					.child(browser::thread_identifier(&candidate.thread_id))
+					.when(!panel.batch.active(), |footer| {
+						footer.children(self.adoption_controls(candidate, panel, cx))
+					}),
+			);
+		}
+		if wide && matches!(panel.mutation, Mutation::Idle) {
+			catalog = browser::navigation(catalog, cx, |s, forward, window, cx| {
+				let Some(panel) = s.workspace.registration.as_ref() else { return };
+				let search = panel.search.read(cx);
+				if search.is_composing() {
+					return;
+				}
+				let rows = s.registration_candidates(panel);
+				let current = rows.iter().position(|r| {
+					panel.selected.as_ref().is_some_and(|v| v.thread_id == r.thread_id)
+				});
+				if let Some(i) = browser::adjacent(forward, current, rows.len()) {
+					window.focus(&search.focus_handle(cx), cx);
+					panel.list_scroll.scroll_to_item(i);
+					s.select_registration(Some(rows[i].clone()), cx);
+				}
+			});
+		}
+		ui_motion::arrival(if listing { "conversations" } else { "preview" }, catalog)
+			.starting_opacity(0.55)
+			.into_any_element()
 	}
 
-	fn registration_choices(&self, full_width: bool, cx: &mut Context<Self>) -> AnyElement {
-		let panel = self.workspace.registration.as_ref().expect("open registration");
-		let query = panel.search.read(cx).content().trim().to_lowercase();
-		let mut rows = gpui::div()
-			.id("registration-candidates")
-			.debug_selector(|| "registration-candidates".into())
-			.size_full()
-			.min_h_0()
-			.min_w_0()
-			.pr_1()
-			.flex()
-			.flex_col();
-		let mut seen = HashSet::new();
-		let mut count = 0;
-		let snapshot = self.snapshot.as_ref();
-		// Suppress every bound thread in the upstream list, including ineligible roles.
-		let local = snapshot
-			.into_iter()
+	fn conversation_grouping(&self, cx: &Context<Self>) -> Segmented {
+		Segmented::new(
+			"conversation-grouping",
+			"Group conversations",
+			[
+				Choice::new("group-by-time", "Time", "Group by update date"),
+				Choice::new("group-by-project", "Project", "Group by project, with Chats last"),
+			],
+			usize::from(self.workspace.catalog_grouping == Grouping::Project),
+			cx.listener(|s, index: &usize, _, cx| {
+				let next = if *index == 0 { Grouping::Time } else { Grouping::Project };
+				if s.workspace.catalog_grouping != next {
+					s.workspace.catalog_grouping = next;
+					if let Some(panel) = s.workspace.registration.as_mut() {
+						panel.list_scroll = Default::default();
+						if matches!(panel.mutation, Mutation::Idle) {
+							panel.selected = None;
+						}
+					}
+					cx.notify();
+				}
+			}),
+		)
+		.label_size(ui_theme::BODY_SIZE)
+	}
+
+	fn registration_candidates(&self, panel: &Panel) -> Vec<NativeThreadCandidate> {
+		let query = panel.term.to_lowercase();
+		let mut seen: HashSet<_> = self
+			.snapshot
+			.iter()
 			.flat_map(|s| &s.work_items)
-			.filter_map(|work| {
-				let thread = work.codex_thread_id.as_ref()?;
-				seen.insert(thread.clone());
-				(matches!(&panel.source, Source::Agent(_))
-					&& matches!(
-						self.work_registration_context(work),
-						Some(RegistrationContext::Conversation { owner: None })
-					))
-				.then(|| self.bound_thread_candidate(work))
-				.flatten()
-			})
-			.collect::<Vec<_>>();
+			.filter_map(|work| work.codex_thread_id.clone())
+			.collect();
 		let matches_loaded = |c: &&NativeThreadCandidate| {
 			query.is_empty()
 				|| c.title.to_lowercase().contains(&query)
 				|| c.thread_id.to_lowercase().contains(&query)
 				|| c.preview.as_ref().is_some_and(|p| p.to_lowercase().contains(&query))
 		};
-		let native = panel
+		let mut candidates: Vec<_> = panel
 			.search_hits
 			.iter()
 			.chain(panel.threads.iter().filter(matches_loaded))
-			.filter(|c| seen.insert(c.thread_id.clone()));
-		for candidate in local.iter().filter(matches_loaded).chain(native).cloned() {
-			count += 1;
-			let row_id = format!("choose-thread-{}", candidate.thread_id);
-			let title = candidate.title.clone();
+			.filter(|c| seen.insert(c.thread_id.clone()))
+			.cloned()
+			.collect();
+		self.workspace.catalog_grouping.order(&mut candidates);
+		candidates
+	}
+
+	fn registration_choices(
+		&self,
+		candidates: Vec<NativeThreadCandidate>,
+		wide: bool,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let panel = self.workspace.registration.as_ref().expect("open registration");
+
+		let count = candidates.len();
+		let mut rows = gpui::div()
+			.id("registration-candidates")
+			.debug_selector(|| "registration-candidates".into())
+			.size_full()
+			.min_h_0()
+			.min_w_0()
+			.flex()
+			.flex_col();
+		let manage = matches!(panel.source, Source::Codex)
+			&& matches!(panel.mutation, Mutation::Idle | Mutation::Failed(_));
+		let mut sections = browser::Sections::default();
+		for candidate in candidates {
+			let id = candidate.thread_id.clone();
+			let updated = candidate.updated_at_micros;
+			let project = candidate.project.clone();
+			let title = conversation_title(&candidate).to_owned();
 			let selected =
 				panel.selected.as_ref().is_some_and(|c| c.thread_id == candidate.thread_id);
 			let keyboard = candidate.clone();
-			rows = rows.child(
-				gpui::div()
-					.id(gpui::SharedString::from(row_id.clone()))
-					.debug_selector(move || row_id)
-					.role(Role::Button)
-					.tab_index(0)
-					.w_full()
-					.min_w_0()
-					.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-					.text_color(ui_theme::rgb(ui_theme::TEXT))
-					.cursor_pointer()
-					.aria_label(title.clone())
-					.aria_selected(selected)
-					.flex_none()
-					.h(gpui::px(ui_theme::CONTROL_SIZE))
-					.px_0()
-					.py_0()
-					.flex()
-					.items_center()
-					.map(|row| super::navigation_sidebar::conversation_row_feedback(row, selected))
-					.child(
-						gpui::div()
-							.w(gpui::px(ui_theme::NAVIGATION_LEADING_SIZE))
-							.flex_none()
-							.flex()
-							.items_center()
-							.justify_center()
-							.child(workspace_symbols::icon_sized(
-								Symbol::Document,
-								ui_theme::NAVIGATION_ICON_SIZE,
-							)),
-					)
-					.child(
-						gpui::div()
-							.min_w_0()
-							.flex_1()
-							.truncate()
-							.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
-							.child(title),
-					)
-					.on_click(cx.listener(move |s, _, _, cx| {
-						s.select_registration(Some(candidate.clone()), cx)
-					}))
-					.on_key_down(cx.listener(move |s, key: &KeyDownEvent, _, cx| {
-						if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str())
-						{
-							cx.stop_propagation();
-							s.select_registration(Some(keyboard.clone()), cx);
+			let row = browser::conversation_row(format!("choose-thread-{id}"), selected)
+				.role(if manage && (wide || panel.batch.active()) {
+					Role::CheckBox
+				} else {
+					Role::Button
+				})
+				.when(manage && (wide || panel.batch.active()), |r| {
+					r.aria_toggled(if panel.batch.selection.ids.contains(&id) {
+						gpui::Toggled::True
+					} else {
+						gpui::Toggled::False
+					})
+				})
+				.aria_label(title.clone())
+				.aria_selected(selected)
+				.when(wide, |row| {
+					let preview = candidate.clone();
+					row.on_hover(cx.listener(move |s, inside: &bool, _, cx| {
+						if *inside {
+							s.hover_registration(&preview, cx);
 						}
-					})),
-			);
+					}))
+				})
+				.child(
+					gpui::div()
+						.flex_1()
+						.min_w_0()
+						.flex()
+						.items_center()
+						.when(manage, |r| {
+							r.child(browser::selection::LeadingCheck {
+								id: format!("registration-check-{id}"),
+								selecting: panel.batch.active(),
+								checked: panel.batch.selection.ids.contains(&id),
+							})
+						})
+						.child(browser::row_title().truncate().child(title)),
+				)
+				.when(manage && !wide && !panel.batch.active(), |row| {
+					let key = id.clone();
+					row.child(super::catalog_action(
+						browser::selection::checkbox(
+							format!("select-thread-{id}"),
+							format!("Select {}", conversation_title(&candidate)),
+							false,
+							false,
+						),
+						cx,
+						move |s, _, cx| s.toggle_catalog_row(&key, false, cx),
+					))
+				})
+				.on_click(cx.listener(move |s, event: &gpui::ClickEvent, _, cx| {
+					s.activate_catalog_row(&candidate, manage, wide, event.modifiers().shift, cx);
+				}))
+				.on_key_down(cx.listener(move |s, key: &KeyDownEvent, _, cx| {
+					if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
+						cx.stop_propagation();
+						s.activate_catalog_row(
+							&keyboard,
+							manage,
+							wide,
+							key.keystroke.modifiers.shift,
+							cx,
+						);
+					}
+				}));
+			let date;
+			let section = match self.workspace.catalog_grouping {
+				Grouping::Time => {
+					date = crate::ui_time::local_parts(updated).0;
+					browser::Section::Date(&date)
+				},
+				Grouping::Project =>
+					project.as_ref().map_or(browser::Section::Chats, browser::Section::Project),
+			};
+			rows = rows.child(sections.row(&id, Some(section), row));
 		}
 		if let Some(cursor) =
 			panel.cursor.clone().filter(|_| panel.read.is_none() && panel.read_error.is_none())
@@ -634,43 +749,46 @@ impl AgentSurface {
 		if panel.read.is_some() {
 			rows = rows.child(crate::ui_loading::loading("Loading conversations"));
 		} else if count == 0 && panel.cursor.is_none() && panel.read_error.is_none() {
-			rows = rows.child(if query.is_empty() {
-				"No conversations available."
+			rows = rows.child(if panel.term.is_empty() {
+				crate::ui_empty::list_state(
+					Symbol::NavigationChats,
+					"No conversations available",
+					"Codex conversations you can bring into Decodex appear here.",
+				)
 			} else {
-				"No conversations match this search."
+				crate::ui_empty::list_state(
+					Symbol::ActivitySearch,
+					"No matching conversations",
+					"Try a different title or a phrase from the conversation.",
+				)
+				.child(self.clear_catalog_search(&panel.search, cx))
 			});
 		}
-		let mut view = gpui::div().size_full().min_w_0().min_h_0().flex().flex_col().gap_2().child(
-			gpui::div()
-				.h(gpui::px(ui_theme::CONTROL_SIZE))
-				.flex_none()
-				.when(full_width, |search| search.pr(gpui::px(36.)))
-				.child(panel.search.clone()),
-		);
+		let mut view = gpui::div().size_full().min_w_0().min_h_0().flex().flex_col().gap_2();
+		if let Some(message) = &panel.batch.feedback {
+			view = view.children(crate::ui_feedback::inline_feedback(
+				"catalog-management-feedback",
+				"",
+				&crate::ui_feedback::Feedback::error(message),
+			));
+		}
 		if let Source::Agent(id) = &panel.source
-			&& let Some(agent) = snapshot.and_then(|s| s.agents.iter().find(|a| &a.id == id))
+			&& let Some(agent) =
+				self.snapshot.as_ref().and_then(|s| s.agents.iter().find(|a| &a.id == id))
 		{
 			let label = self.agent_conversation_label(agent);
 			view = view
 				.child(gpui::div().truncate().child(format!("Choose a conversation for {label}.")));
 		}
-		view = view.child(
-			gpui::div().flex_1().min_h_0().w_full().overflow_hidden().child(
-				rows.smooth_scroll(format!("registration-list-{}", panel.term))
-					.with_handle(&panel.list_scroll)
-					.contain_scroll()
-					.with_scrollbar("registration-list-scrollbar", "Scroll conversations"),
-			),
-		);
 		if let Some(error) = panel.read_error {
-			view = view.child(error.message());
+			let mut actions = gpui::div().flex().flex_wrap().justify_center().gap_1();
 			if let Some(destination) = error.destination() {
 				let (id, label) = if destination == Destination::Accounts {
 					("registration-open-accounts", "Open Accounts")
 				} else {
 					("registration-open-diagnostics", "Open Diagnostics")
 				};
-				view = view.child(self.conversation_action_button(
+				actions = actions.child(self.conversation_action_button(
 					id.into(),
 					label,
 					label,
@@ -679,263 +797,304 @@ impl AgentSurface {
 				));
 			}
 
-			view = view.child(self.conversation_action_button(
+			actions = actions.child(self.conversation_action_button(
 				"registration-retry".into(),
 				"Retry",
 				"Retry",
 				cx,
 				|s, _, cx| s.read_registration_page(cx),
 			));
+			rows = if count == 0 {
+				rows.child(
+					crate::ui_empty::list_state(
+						Symbol::NavigationChats,
+						"Conversations unavailable",
+						error.message(),
+					)
+					.child(actions),
+				)
+			} else {
+				rows.child(
+					gpui::div()
+						.flex()
+						.flex_col()
+						.items_start()
+						.child(error.message())
+						.child(actions),
+				)
+			};
 		}
-		view.into_any_element()
+		let mode = match self.workspace.catalog_grouping {
+			Grouping::Time => "time",
+			Grouping::Project => "project",
+		};
+		view.child(
+			gpui::div().flex_1().min_h_0().w_full().overflow_hidden().child(ui_motion::arrival(
+				mode,
+				rows.smooth_scroll(format!("registration-list-{mode}-{}", panel.term))
+					.with_handle(&panel.list_scroll)
+					.with_overflow_hint()
+					.contain_scroll()
+					.with_scrollbar("registration-list-scrollbar", "Scroll conversations"),
+			)),
+		)
+		.into_any_element()
 	}
 
 	fn registration_preview(
 		&self,
 		candidate: &NativeThreadCandidate,
 		wide: bool,
-		cx: &mut Context<Self>,
-	) -> AnyElement {
-		let reader = gpui::div()
-			.id("registration-actions")
-			.debug_selector(|| "registration-actions".into())
-			.size_full()
-			.pr_1()
-			.child(self.registration_actions(candidate, wide, cx))
-			.smooth_scroll(format!("registration-detail-{}", candidate.thread_id))
-			.contain_scroll()
-			.with_scrollbar("registration-detail-scrollbar", "Scroll conversation details");
-		gpui::div()
-			.flex_1()
-			.min_h_0()
-			.w_full()
-			.overflow_hidden()
-			.when(wide, |pane| {
-				pane.border_l_1().border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER)).pl_3()
-			})
-			.child(ui_motion::arrival(candidate.thread_id.clone(), reader).starting_opacity(0.40))
-			.into_any_element()
-	}
-
-	fn registration_actions(
-		&self,
-		candidate: &NativeThreadCandidate,
-		wide: bool,
+		viewport: &browser::Viewport,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let panel = self.workspace.registration.as_ref().expect("open registration");
-		let title = if candidate.title.trim().is_empty() {
-			"Untitled conversation"
+		let title = conversation_title(candidate);
+		let review = if let Mutation::Confirming(destination) = &panel.mutation {
+			Some(destination)
 		} else {
-			candidate.title.trim()
+			None
 		};
-		let can_pin = matches!(panel.source, Source::Codex | Source::Agent(_));
-		let pin =
-			can_pin.then(|| self.native_pin_state(&candidate.thread_id)).flatten().map(|pinned| {
-				let thread = candidate.thread_id.clone();
-				registration_button(
-					"registration-pin".into(),
-					if pinned { "Unpin" } else { "Pin" }.into(),
-					false,
-					cx,
-					move |s, cx| s.change_native_pin(&thread, !pinned, cx),
-				)
-			});
-		let mut view = gpui::div()
-			.w_full()
-			.min_w_0()
-			.flex()
-			.flex_col()
-			.gap_3()
-			.child(
+		let preview = candidate
+			.preview
+			.as_deref()
+			.filter(|_| review.is_none())
+			.map(|text| super::markdown::after_repeated_title(text.trim(), title))
+			.filter(|text| !text.is_empty());
+		let mut article = browser::article(
+			wide,
+			title,
+			(review.is_none() && candidate.updated_at_micros > 0).then(|| {
+				format!("Updated {}", crate::ui_time::timestamp(candidate.updated_at_micros))
+			}),
+		)
+		.when_some(preview, |view, preview| {
+			view.child(
+				gpui::div()
+					.id("registration-preview")
+					.debug_selector(|| "registration-preview".into())
+					.w_full()
+					.min_w_0()
+					.flex_none()
+					.child(super::markdown::render(
+						preview,
+						&format!("registration-preview-{}", candidate.thread_id),
+					)),
+			)
+		});
+		if let Some(relation) = review {
+			article = article.child(self.adoption_destination(
+				&candidate.thread_id,
+				&panel.source,
+				relation,
+				cx,
+			));
+		}
+		if let Mutation::Failed(message) = &panel.mutation {
+			article = article.child(super::muted(message.clone()));
+		}
+		browser::reader(
+			"registration-actions",
+			format!("{}-{}", candidate.thread_id, review.is_some()),
+			article,
+			viewport,
+		)
+	}
+
+	fn adoption_target_name(&self, id: &str) -> Option<String> {
+		self.snapshot
+			.as_ref()?
+			.agents
+			.iter()
+			.find(|a| a.id == id && self.registration_id_available(id))
+			.map(|a| self.agent_conversation_label(a))
+	}
+
+	fn adoption_destination(
+		&self,
+		thread: &str,
+		source: &Source,
+		relation: &ThreadRegistration,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		match source {
+			Source::Agent(id) => match self.adoption_target_name(id) {
+				Some(name) =>
+					super::muted(format!("{name} will permanently manage this conversation."))
+						.into_any_element(),
+				None => super::muted("This agent is no longer available.").into_any_element(),
+			},
+			Source::Codex => {
+				let destinations = std::iter::once((
+					"registration-chats".to_owned(),
+					"Chats".to_owned(),
+					ThreadRegistration::Promote {},
+				))
+				.chain(
+					self.snapshot
+						.iter()
+						.flat_map(|s| s.agents.iter())
+						.filter(|a| self.registration_id_available(&a.id))
+						.map(|a| {
+							(
+								format!("registration-assign-{}", a.id),
+								self.agent_conversation_label(a),
+								ThreadRegistration::Assign { agent_id: a.id.clone() },
+							)
+						}),
+				);
+				let mut count = 0;
+				let mut list = gpui::div()
+					.id("registration-targets")
+					.role(Role::RadioGroup)
+					.aria_label("Conversation destination (permanent)")
+					.size_full()
+					.flex()
+					.flex_col();
+				for (id, name, target) in destinations {
+					count += 1;
+					let current = relation == &target;
+					let thread = thread.to_owned();
+					let selector = id.clone();
+					let row = ui_theme::menu_row(id, true)
+						.debug_selector(move || selector.clone())
+						.role(Role::RadioButton)
+						.aria_label(name.clone())
+						.aria_toggled(if current {
+							gpui::Toggled::True
+						} else {
+							gpui::Toggled::False
+						})
+						.aria_selected(current)
+						.flex()
+						.items_center()
+						.gap_2()
+						.when(current, |row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+						.child(workspace_symbols::icon_sized(
+							if matches!(target, ThreadRegistration::Promote {}) {
+								Symbol::NavigationChats
+							} else {
+								Symbol::Agents
+							},
+							14.,
+						))
+						.child(gpui::div().min_w_0().flex_1().truncate().child(name))
+						.when(current, |row| row.child("✓"));
+					list = list.child(super::catalog_action(row, cx, move |s, _, cx| {
+						s.review_adoption(&thread, target.clone(), cx)
+					}));
+				}
 				gpui::div()
 					.w_full()
 					.min_w_0()
-					.min_h(gpui::px(ui_theme::CONTROL_SIZE))
-					.flex_none()
 					.flex()
-					.items_center()
-					.gap_2()
-					.when(wide || matches!(panel.source, Source::Conversation), |header| {
-						header.pr(gpui::px(36.))
-					})
+					.flex_col()
+					.gap_1()
+					.child(super::muted("Choose a destination. This choice is permanent."))
 					.child(
 						gpui::div()
-							.id("conversation-title")
-							.debug_selector(|| "registration-title".into())
-							.role(Role::Heading)
-							.aria_label(title.to_owned())
-							.flex_1()
-							.min_w_0()
-							.line_clamp(2)
-							.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
-							.font_weight(gpui::FontWeight::SEMIBOLD)
-							.child(title.to_owned()),
+							.id("registration-picker")
+							.debug_selector(|| "registration-picker".into())
+							.h(gpui::px((count as f32 * ui_theme::CONTROL_SIZE).min(140.)))
+							.overflow_hidden()
+							.child(
+								list.smooth_scroll("registration-agent-list")
+									.contain_scroll()
+									.with_scrollbar(
+										"registration-agent-scrollbar",
+										"Scroll destinations",
+									),
+							),
 					)
-					.children(pin)
-					.child(super::markdown::copy_button(
-						"registration-copy-id",
-						"Copy thread ID",
-						candidate.thread_id.clone(),
-					)),
-			)
-			.children(candidate.preview.as_ref().filter(|text| text.trim() != title).map(
-				|preview| {
-					gpui::div()
-						.id("registration-preview")
-						.debug_selector(|| "registration-preview".into())
-						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-						.line_clamp(3)
-						.hover_hint(preview.clone())
-						.child(preview.clone())
-				},
-			));
-		if can_pin && let Some(error) = self.pin_error() {
-			view = view.child(error.to_owned());
+					.into_any_element()
+			},
 		}
-		match &panel.mutation {
-			Mutation::Idle => {},
-			Mutation::Failed(message) => view = view.child(message.clone()),
-			Mutation::Saving(_) | Mutation::Saved(_) =>
-				return view.child("Updating conversation").into_any_element(),
+	}
+
+	fn default_adoption(&self) -> Option<ThreadRegistration> {
+		match &self.workspace.registration.as_ref()?.source {
+			Source::Codex => Some(ThreadRegistration::Promote {}),
+			Source::Agent(id) if self.adoption_target_name(id).is_some() =>
+				Some(ThreadRegistration::Assign { agent_id: id.clone() }),
+			Source::Agent(_) => None,
+		}
+	}
+
+	fn adoption_controls(
+		&self,
+		candidate: &NativeThreadCandidate,
+		panel: &Panel,
+		cx: &mut Context<Self>,
+	) -> Option<AnyElement> {
+		let thread_id = candidate.thread_id.as_str();
+		match panel.mutation {
+			Mutation::Saving(_) =>
+				return Some(crate::ui_loading::loading("Adopting conversation").into_any_element()),
+			Mutation::Saved(_) =>
+				return Some(
+					crate::ui_loading::loading("Loading adopted conversation").into_any_element(),
+				),
+			_ => {},
 		}
 		let Some(snapshot) = self.snapshot.as_ref() else {
-			return view
-				.child("Connect to the service to edit this conversation.")
-				.into_any_element();
+			return Some(
+				super::muted("Connect to the service to adopt this conversation.")
+					.into_any_element(),
+			);
 		};
-		let local = snapshot
-			.work_items
-			.iter()
-			.find(|work| work.codex_thread_id.as_deref() == Some(&candidate.thread_id));
-		let owner = match (&panel.source, local) {
-			(Source::Codex, Some(_)) =>
-				return view.child("This conversation is already in Decodex.").into_any_element(),
-			(Source::Conversation, None) =>
-				return view.child("This conversation is no longer available.").into_any_element(),
-			(_, Some(work)) => match self.work_registration_context(work) {
-				Some(RegistrationContext::Conversation { owner }) => owner,
-				_ =>
-					return view
-						.child("This conversation is no longer available.")
-						.into_any_element(),
-			},
-			(_, None) => None,
-		};
-		let expected_owner = owner.map(|a| a.id.clone());
-		let action = |id: String,
-		              label: String,
-		              primary: bool,
-		              relation: ThreadRegistration,
-		              cx: &mut Context<Self>| {
-			let thread = candidate.thread_id.clone();
-			registration_button(format!("registration-{id}"), label, primary, cx, move |s, cx| {
-				s.submit_registration(&thread, relation.clone(), cx)
-			})
-		};
-		let assign = |agent: &Agent, primary: bool, cx: &mut Context<Self>| {
-			let name = self.agent_conversation_label(agent);
-			action(
-				format!("assign-{}", agent.id),
-				if owner.is_some() {
-					format!("Transfer to {name}")
-				} else {
-					format!("Assign to {name}")
-				},
-				primary,
-				ThreadRegistration::Assign {
-					agent_id: agent.id.clone(),
-					expected_owner: expected_owner.clone(),
-				},
-				cx,
-			)
-		};
-		if let Source::Agent(id) = &panel.source {
-			if owner.is_some() {
-				return view
-					.child("Another Agent has adopted this conversation.")
-					.into_any_element();
-			}
-			return match snapshot
-				.agents
-				.iter()
-				.find(|a| &a.id == id && self.registration_id_available(id))
-			{
-				Some(agent) => view.child(assign(agent, true, cx)),
-				None => view.child("This Agent is no longer available."),
-			}
-			.into_any_element();
+		if snapshot.work_items.iter().any(|w| w.codex_thread_id.as_deref() == Some(thread_id)) {
+			return Some(
+				super::muted("This conversation is already in Decodex.").into_any_element(),
+			);
 		}
-
-		let mut actions =
-			gpui::div().min_w_0().flex_none().flex().flex_wrap().items_center().gap_2();
-		if local.is_none() {
-			actions = actions.child(action(
-				"register".into(),
-				"Add and open".into(),
-				true,
-				ThreadRegistration::Register,
-				cx,
-			));
-		}
-		if let Some(owner) = owner {
-			view = view.child(format!("Managed by {}", self.agent_conversation_label(owner)));
-		}
-		let mut targets = snapshot
-			.agents
-			.iter()
-			.filter(|agent| {
-				Some(&agent.id) != expected_owner.as_ref()
-					&& self.registration_id_available(&agent.id)
-			})
-			.peekable();
-		let has_targets = targets.peek().is_some();
-		if has_targets {
-			let label = if owner.is_some() { "Transfer to Agent" } else { "Assign to Agent" };
-			actions = actions.child(registration_button(
-				"registration-assignment".into(),
-				label.into(),
+		let thread = thread_id.to_owned();
+		let primary_row = gpui::div().flex_none().flex().items_center().justify_end().gap_2();
+		if let Mutation::Confirming(relation) = &panel.mutation {
+			let cancel = registration_button(
+				"registration-cancel".into(),
+				"Cancel".into(),
 				false,
 				cx,
 				|s, cx| {
-					if let Some(panel) = s.workspace.registration.as_mut() {
-						panel.choosing_agent = !panel.choosing_agent;
-						cx.notify();
-					}
+					s.cancel_adoption_choice(cx);
 				},
-			));
-		}
-		actions = actions.child(action(
-			"promote".into(),
-			"Make an independent Agent".into(),
-			false,
-			ThreadRegistration::Promote { expected_owner: expected_owner.clone() },
-			cx,
-		));
-		if let Some(owner) = owner {
-			actions = actions.child(action(
-				"release".into(),
-				format!("Unassign from {}", self.agent_conversation_label(owner)),
-				false,
-				ThreadRegistration::Release { expected_owner: owner.id.clone() },
+			);
+			if let ThreadRegistration::Assign { agent_id } = relation
+				&& self.adoption_target_name(agent_id).is_none()
+			{
+				return Some(primary_row.child(cancel).into_any_element());
+			}
+			let confirm = registration_button(
+				"registration-confirm".into(),
+				match relation {
+					ThreadRegistration::Promote {} => "Add to Chats",
+					ThreadRegistration::Assign { .. } => "Assign to agent",
+				}
+				.into(),
+				true,
 				cx,
-			));
+				move |s, cx| s.confirm_adoption(&thread, cx),
+			);
+			return Some(primary_row.child(cancel).child(confirm).into_any_element());
 		}
-		view = view.child(actions);
-		if has_targets {
-			view = view.child(ui_motion::disclosure(
-				format!("registration-picker-{}", candidate.thread_id),
-				panel.choosing_agent,
-				gpui::div()
-					.flex_none()
-					.flex()
-					.flex_wrap()
-					.gap_2()
-					.children(targets.map(|a| assign(a, false, cx))),
-			));
+		if self.default_adoption().is_none() {
+			return Some(super::muted("This agent is no longer available.").into_any_element());
 		}
-
-		view.into_any_element()
+		Some(
+			primary_row
+				.child(registration_button(
+					format!("adopt-thread-{thread}"),
+					"Adopt".into(),
+					true,
+					cx,
+					move |s, cx| {
+						if let Some(relation) = s.default_adoption() {
+							s.review_adoption(&thread, relation, cx);
+						}
+					},
+				))
+				.into_any_element(),
+		)
 	}
 }
 
@@ -943,7 +1102,7 @@ fn registration_button(
 	id: String,
 	label: String,
 	primary: bool,
-	cx: &mut Context<AgentSurface>,
+	cx: &Context<AgentSurface>,
 	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
 ) -> AnyElement {
 	let button = if primary {
@@ -951,26 +1110,9 @@ fn registration_button(
 	} else {
 		ui_theme::settings_button(id, label.clone())
 	};
-	let action = Rc::new(action);
-	let click = action.clone();
-	button
-		.max_w_full()
-		.min_w_0()
-		.justify_start()
-		.truncate()
-		.aria_label(label.clone())
-		.hover_hint(label)
-		.on_click(cx.listener(move |s, _, _, cx| {
-			cx.stop_propagation();
-			click(s, cx);
-		}))
-		.on_key_down(cx.listener(move |s, key: &KeyDownEvent, _, cx| {
-			if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
-				cx.stop_propagation();
-				action(s, cx);
-			}
-		}))
-		.into_any_element()
+	super::catalog_action(button.max_w_full().min_w_0().hover_hint(label), cx, move |s, _, cx| {
+		action(s, cx)
+	})
 }
 
 #[cfg(test)]
@@ -981,11 +1123,76 @@ mod tests {
 
 	fn candidate(id: &str) -> super::NativeThreadCandidate {
 		super::NativeThreadCandidate {
+			project: None,
 			updated_at_micros: 0,
 			thread_id: id.into(),
 			title: id.into(),
 			preview: None,
 		}
+	}
+
+	#[gpui::test]
+	fn thread_registration_groups_projects_by_identity_and_keeps_chats_last(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (shell, visual) = crate::shell::tests::open_shell(cx);
+		visual.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(900.)));
+		shell.update(visual, |shell, cx| {
+			shell.agent.update(cx, |s, cx| {
+				s.visual_workspace_fixture(cx);
+				s.open_thread_registration(None, cx);
+				let panel = s.workspace.registration.as_mut().unwrap();
+				panel.read_error = None;
+				panel.threads = [
+					("chat", 9, None),
+					("older", 1, Some("a")),
+					("other", 4, Some("b")),
+					("recent", 6, Some("a")),
+				]
+				.map(|(id, t, project)| super::NativeThreadCandidate {
+					updated_at_micros: t,
+					project: project.map(|id| decodex_protocol::NativeThreadProject {
+						id: id.into(),
+						name: "Chats".into(),
+					}),
+					..candidate(id)
+				})
+				.to_vec();
+				cx.notify();
+			})
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		let group = visual.debug_bounds("group-by-project").unwrap();
+		let search = visual.debug_bounds("registration-search").unwrap();
+		let toggle = visual.debug_bounds("conversation-grouping").unwrap();
+		assert!(toggle.bottom() <= search.top());
+		assert!((toggle.right() - search.right()).abs() <= gpui::px(1.));
+		visual.simulate_click(group.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		let first = visual.debug_bounds("catalog-project-recent").unwrap();
+		let older = visual.debug_bounds("choose-thread-older").unwrap();
+		let other = visual.debug_bounds("catalog-project-other").unwrap();
+		let chats = visual.debug_bounds("catalog-chats-chat").unwrap();
+		assert!(
+			first.top() < older.top() && older.top() < other.top() && other.top() < chats.top()
+		);
+		assert!(visual.debug_bounds("catalog-project-older").is_none());
+		shell.read_with(visual, |shell, cx| {
+			let s = shell.agent.read(cx);
+			let panel = s.workspace.registration.as_ref().unwrap();
+			assert_eq!(
+				s.registration_candidates(panel)
+					.into_iter()
+					.map(|r| r.thread_id)
+					.collect::<Vec<_>>(),
+				["recent", "older", "other", "chat"]
+			);
+		});
+		let time = visual.debug_bounds("group-by-time").unwrap();
+		visual.simulate_click(time.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("catalog-date-chat").is_some());
+		assert!(visual.debug_bounds("catalog-project-recent").is_none());
 	}
 
 	#[tokio::test]
@@ -1126,9 +1333,8 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 		visual.executor().advance_clock(std::time::Duration::from_millis(250));
 		visual.update(crate::ui_frame::draw_frame);
-		let back = visual.debug_bounds("workspace-overlay-close").unwrap();
-		let search = visual.debug_bounds("field-input-text").expect("catalog search field");
-		assert!(!back.intersects(&search), "the close control must leave the search field usable");
+		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
+		let panel = visual.debug_bounds("workspace-overlay-panel").unwrap();
 		assert!(visual.debug_bounds("registration-candidates").is_some());
 		shell.read_with(visual, |shell, cx| {
 			assert_eq!(
@@ -1137,7 +1343,7 @@ mod tests {
 			)
 		});
 		visual.simulate_click(
-			gpui::point(back.left() + gpui::px(12.), back.center().y),
+			gpui::point(panel.left() - gpui::px(6.), panel.center().y),
 			Default::default(),
 		);
 		visual.update(crate::ui_frame::draw_frame);
@@ -1167,7 +1373,18 @@ mod tests {
 		shell.update(visual, |shell, cx| {
 			shell.agent.update(cx, |s, cx| {
 				let panel = s.workspace.registration.as_mut().unwrap();
-				panel.threads = ["already-in-decodex", "release-handoff"].map(candidate).to_vec();
+				let noon = 1_790_000_000_000_000;
+				panel.threads = [
+					("already-in-decodex", noon),
+					("release-handoff", noon - 86_400_000_000),
+					("same-day", noon - 86_400_000_001),
+					("first-visible", noon),
+				]
+				.map(|(id, updated_at_micros)| super::NativeThreadCandidate {
+					updated_at_micros,
+					..candidate(id)
+				})
+				.to_vec();
 				panel.read_error = None;
 				cx.notify();
 			})
@@ -1176,38 +1393,94 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("choose-thread-already-in-decodex").is_none());
+		let field = visual.debug_bounds("registration-search").unwrap();
+		let row = visual.debug_bounds("choose-thread-first-visible").unwrap();
+		let first_date = visual.debug_bounds("catalog-date-first-visible").unwrap();
+		let next_date = visual.debug_bounds("catalog-date-release-handoff").unwrap();
+		assert_eq!(row.left(), field.left());
+		assert!((row.right() - field.right()).abs() <= gpui::px(1.));
+		assert!(first_date.bottom() <= row.top() && row.bottom() <= next_date.top());
+		assert!(visual.debug_bounds("catalog-date-same-day").is_none());
+		assert!(visual.debug_bounds("adopt-thread-first-visible").is_some());
+		shell.read_with(visual, |shell, cx| {
+			let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+			assert_eq!(panel.selected.as_ref().unwrap().thread_id, "first-visible");
+			assert!(matches!(panel.mutation, Mutation::Idle));
+		});
+		visual.update(|window, cx| {
+			let panel = shell.read(cx).agent.read(cx).workspace.registration.as_ref().unwrap();
+			window.focus(&panel.search.focus_handle(cx), cx);
+		});
+		for (key, id) in [("down", "release-handoff"), ("up", "first-visible")] {
+			visual.simulate_keystrokes(key);
+			shell.read_with(visual, |shell, cx| {
+				let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+				assert_eq!(panel.selected.as_ref().unwrap().thread_id, id);
+				assert!(matches!(panel.mutation, Mutation::Idle));
+			});
+		}
+		let list_bounds = visual.debug_bounds("workspace-overlay-panel").unwrap();
 		let conversation = visual
 			.debug_bounds("choose-thread-release-handoff")
 			.expect("conversation in the catalog");
-		visual.simulate_click(conversation.center(), Default::default());
-		visual.run_until_parked();
+		let first = visual.debug_bounds("choose-thread-first-visible").unwrap();
+		for (row, expected) in [
+			(conversation, "release-handoff"),
+			(first, "first-visible"),
+			(conversation, "release-handoff"),
+		] {
+			visual.simulate_mouse_move(row.center(), None, Default::default());
+			shell.read_with(visual, |shell, cx| {
+				let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+				assert_eq!(panel.selected.as_ref().unwrap().thread_id, expected);
+			});
+		}
 		visual.update(crate::ui_frame::draw_frame);
 		assert!(
-			visual.debug_bounds("registration-register").is_some(),
+			visual.debug_bounds("adopt-thread-release-handoff").is_some(),
 			"expected detail at {:?}",
 			shell.read_with(visual, |shell, cx| shell.agent.read(cx).navigation_location())
 		);
 		assert!(visual.debug_bounds("choose-thread-release-handoff").is_some());
-		super::super::navigation_sidebar::check_catalog_selection_paint(
-			visual,
-			"choose-thread-release-handoff",
-		);
+		shell.read_with(visual, |shell, cx| {
+			let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+			assert_eq!(panel.selected.as_ref().unwrap().thread_id, "release-handoff");
+			assert!(matches!(panel.mutation, Mutation::Idle));
+		});
+		assert_eq!(visual.debug_bounds("workspace-overlay-panel"), Some(list_bounds));
+		let adopt = visual.debug_bounds("adopt-thread-release-handoff").unwrap();
+		assert!(adopt.left() > conversation.right());
+		visual.simulate_click(adopt.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		let other = visual.debug_bounds("choose-thread-first-visible").unwrap();
+		visual.simulate_mouse_move(other.center(), None, Default::default());
+		shell.read_with(visual, |shell, cx| {
+			let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+			assert_eq!(panel.selected.as_ref().unwrap().thread_id, "release-handoff");
+			assert!(matches!(panel.mutation, Mutation::Confirming(_)));
+		});
+		assert_eq!(visual.debug_bounds("registration-confirm").unwrap().right(), adopt.right());
+		assert!(visual.debug_bounds("adopt-thread-release-handoff").is_none());
+		let cancel = visual.debug_bounds("registration-cancel").unwrap();
+		visual.simulate_click(cancel.center(), Default::default());
 		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(820.)));
 		visual.update(crate::ui_frame::draw_frame);
 		let back = visual
 			.debug_bounds("registration-back")
 			.expect("compact detail can return to the list");
+		let narrow_bounds = visual.debug_bounds("workspace-overlay-panel").unwrap();
 		assert!(visual.debug_bounds("choose-thread-release-handoff").is_none());
-		let close = visual.debug_bounds("workspace-overlay-close").unwrap();
-		assert!(
-			!back.intersects(&close),
-			"the compact back and close controls have separate hit areas"
-		);
+		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
 		visual.simulate_click(back.center(), Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
 		assert!(visual.debug_bounds("choose-thread-release-handoff").is_some());
-		assert!(visual.debug_bounds("registration-register").is_none());
+		assert!(visual.debug_bounds("registration-confirm").is_none());
+		let row = visual.debug_bounds("choose-thread-release-handoff").unwrap();
+		visual.simulate_mouse_move(row.center(), None, Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("registration-back").is_none());
+		assert_eq!(visual.debug_bounds("workspace-overlay-panel"), Some(narrow_bounds));
 		visual.update(|window, cx| {
 			let agent = shell.read(cx).agent.read(cx);
 			let panel = agent.workspace.registration.as_ref().unwrap();
@@ -1216,6 +1489,21 @@ mod tests {
 				"return focus to search"
 			);
 		});
+		assert!(visual.debug_bounds("adopt-thread-release-handoff").is_none());
+		visual.simulate_click(row.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		let quick = visual.debug_bounds("adopt-thread-release-handoff").unwrap();
+		visual.simulate_click(quick.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("registration-confirm").is_some());
+		shell.read_with(visual, |shell, cx| {
+			let panel = shell.agent.read(cx).workspace.registration.as_ref().unwrap();
+			assert_eq!(panel.selected.as_ref().unwrap().thread_id, "release-handoff");
+			assert!(matches!(panel.mutation, Mutation::Confirming(_)));
+		});
+		let cancel = visual.debug_bounds("registration-cancel").unwrap();
+		visual.simulate_click(cancel.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
 		visual.simulate_keystrokes("escape");
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
@@ -1233,9 +1521,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn thread_registration_agent_only_adopts_unassigned_conversations(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn thread_registration_agent_only_adopts_external_conversations(cx: &mut gpui::TestAppContext) {
 		let (shell, visual) = crate::shell::tests::open_shell(cx);
 		visual.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(920.)));
 		shell.update(visual, |shell, cx| {
@@ -1250,7 +1536,7 @@ mod tests {
 					snapshot.work_items.push(work);
 				}
 				snapshot.work_items[0].codex_thread_id = Some("agent".into());
-				snapshot.agents.push(super::Agent {
+				snapshot.agents.push(decodex_protocol::work::Agent {
 					id: "agent".into(),
 					name: "Coordinator".into(),
 					native_thread_id: Some("agent".into()),
@@ -1258,7 +1544,7 @@ mod tests {
 					managed_conversation_ids: vec!["managed".into()],
 					scheduled_wakes: Default::default(),
 				});
-				snapshot.agents.push(super::Agent {
+				snapshot.agents.push(decodex_protocol::work::Agent {
 					id: "personal".into(),
 					name: "Personal Assistant".into(),
 					native_thread_id: Some("personal".into()),
@@ -1280,20 +1566,21 @@ mod tests {
 			})
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
-		for selector in ["choose-thread-managed", "choose-thread-archived", "choose-thread-agent"] {
+		for selector in [
+			"choose-thread-managed",
+			"choose-thread-archived",
+			"choose-thread-agent",
+			"choose-thread-ordinary",
+		] {
 			assert!(visual.debug_bounds(selector).is_none(), "{selector}");
 		}
-		for selector in ["choose-thread-external", "choose-thread-ordinary"] {
+		{
+			let selector = "choose-thread-external";
 			let row = visual.debug_bounds(selector).expect(selector);
 			visual.simulate_click(row.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
-			assert!(visual.debug_bounds("registration-assign-agent").is_some());
-			for hidden in [
-				"registration-register",
-				"registration-promote",
-				"registration-assignment",
-				"registration-release",
-			] {
+			assert!(visual.debug_bounds("adopt-thread-external").is_some());
+			for hidden in ["registration-chats", "registration-picker", "registration-release"] {
 				assert!(visual.debug_bounds(hidden).is_none(), "{hidden}");
 			}
 		}
@@ -1302,7 +1589,8 @@ mod tests {
 				s.workspace.graph_expanded = true;
 				s.composer.update(cx, |input, cx| input.set_content("Keep drafting", cx));
 				let location = s.navigation_location();
-				for source in [super::Source::Agent("agent".into()), super::Source::Conversation] {
+				{
+					let source = super::Source::Agent("agent".into());
 					s.start_registration(source, Some(candidate("ordinary")), cx);
 					s.workspace.registration.as_mut().unwrap().mutation =
 						Mutation::Saved("ordinary".into());
@@ -1324,7 +1612,7 @@ mod tests {
 				s.visual_workspace_fixture(cx);
 				let snapshot = s.snapshot.as_mut().unwrap();
 				for index in 0..60 {
-					snapshot.agents.push(super::Agent {
+					snapshot.agents.push(decodex_protocol::work::Agent {
 						id: format!("agent-{index}"),
 						name: format!("Work coordinator {index}"),
 						assistant: false,
@@ -1335,20 +1623,40 @@ mod tests {
 				}
 				s.open_thread_registration(None, cx);
 				let panel = s.workspace.registration.as_mut().unwrap();
-				panel.threads = ["first", "second"].map(candidate).to_vec();
+				let mut long = candidate("first");
+				long.title = "1. A paragraph from the conversation.2. A second…".into();
+				long.preview = Some(
+					"1\\. A paragraph from the conversation.\\\n2\\. A second paragraph.\n\n"
+						.repeat(50),
+				);
+				panel.threads = vec![long.clone(), candidate("second")];
 				panel.read_error = None;
-				s.select_registration(Some(candidate("first")), cx);
+				s.select_registration(Some(long), cx);
 			})
 		});
 		visual.update(crate::ui_frame::draw_frame);
 		visual.executor().advance_clock(std::time::Duration::from_millis(250));
 		visual.update(crate::ui_frame::draw_frame);
-		let expand = visual.debug_bounds("registration-assignment").unwrap();
+		let expand = visual.debug_bounds("adopt-thread-first").unwrap();
+		let pane = visual.debug_bounds("registration-actions").unwrap();
+		let text = visual.debug_bounds("registration-preview").unwrap();
+		let title = visual.debug_bounds("catalog-preview-title").expect("excerpt-based title");
+		assert!(pane.contains(&title.center()) && title.bottom() <= text.top());
+		assert!(pane.bottom() <= expand.top());
+		assert!(text.bottom() > expand.top());
+		visual.simulate_event(gpui::ScrollEvent {
+			position: pane.center(),
+			delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-600.))),
+			..Default::default()
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("registration-preview").unwrap().top() < text.top());
+		assert_eq!(visual.debug_bounds("adopt-thread-first").unwrap(), expand);
 		visual.simulate_click(expand.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
 		visual.executor().advance_clock(std::time::Duration::from_millis(250));
 		visual.update(crate::ui_frame::draw_frame);
-		let viewport = visual.debug_bounds("registration-actions").unwrap();
+		let viewport = visual.debug_bounds("registration-picker").unwrap();
 		let last = "registration-assign-agent-59";
 		assert!(visual.debug_bounds(last).is_none_or(|b| !viewport.contains(&b.center())));
 		visual.simulate_event(gpui::ScrollEvent {
@@ -1365,15 +1673,15 @@ mod tests {
 				assert!(
 					matches!(
 						s.workspace.registration.as_ref().unwrap().mutation,
-						Mutation::Failed(_)
+						Mutation::Confirming(super::ThreadRegistration::Assign { ref agent_id }) if agent_id == "agent-59"
 					),
-					"the visible Agent received the click"
+					"selecting an agent only requests confirmation"
 				);
 				s.select_registration(Some(candidate("second")), cx);
-				s.submit_registration("first", super::ThreadRegistration::Register, cx);
+				s.confirm_adoption("first", cx);
 				let panel = s.workspace.registration.as_ref().unwrap();
 				assert!(
-					!panel.choosing_agent && matches!(panel.mutation, Mutation::Idle),
+					matches!(panel.mutation, Mutation::Idle),
 					"changing conversations discards the previous picker and its actions"
 				);
 			})
@@ -1391,6 +1699,7 @@ mod tests {
 			s.start_registration(
 				super::Source::Codex,
 				Some(decodex_protocol::NativeThreadCandidate {
+					project: None,
 					updated_at_micros: 0,
 					thread_id: "native-existing".into(),
 					title: "Existing conversation".into(),

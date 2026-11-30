@@ -35,7 +35,7 @@ final class VoiceMediaHost: NSObject {
             do {
                 emit(["type":"devices", "inputs":try MicrophoneDevice.inputs().map { $0.name }])
             } catch {
-                emit(["type":"devices", "inputs":[String](), "message":"Microphones unavailable. Reopen to retry."])
+                emit(["type":"devices", "inputs":[String](), "message":"No microphones available. Reopen the picker to check again."])
             }
         case "dictate", "start":
             events.removeAll()

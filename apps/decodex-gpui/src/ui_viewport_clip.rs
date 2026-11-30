@@ -1,7 +1,7 @@
-//! Reveal a fixed layout through the actual viewport, without a text animation.
+//! Position or clip content against a measured viewport.
 use gpui::{
 	AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId,
-	IntoElement, LayoutId, Pixels, Window, prelude::*,
+	IntoElement, LayoutId, Pixels, ScrollHandle, Window, prelude::*,
 };
 use std::{cell::Cell, panic::Location, rc::Rc};
 
@@ -20,26 +20,55 @@ impl Viewport {
 	}
 
 	pub(crate) fn clip(&self, right_inset: f32, child: impl IntoElement) -> AnyElement {
-		Clip { viewport: self.0.clone(), right_inset, child: child.into_any_element() }
-			.into_any_element()
+		Placement::ClipRight(self.clone(), right_inset).child(child)
+	}
+
+	pub(crate) fn center_short_content(&self, child: impl IntoElement) -> AnyElement {
+		Placement::CenterVertically(self.clone()).child(child)
+	}
+
+	pub(crate) fn center_on_window(&self, child: impl IntoElement) -> AnyElement {
+		Placement::WindowCenterX(self.clone()).child(child)
 	}
 }
 
-struct Clip {
-	viewport: Rc<Cell<Bounds<Pixels>>>,
-	right_inset: f32,
+/// Place feedback in the visible reading area after scroll layout has settled for this frame.
+pub(crate) fn center_in_reading_area(
+	scroll: ScrollHandle,
+	bottom_inset: Pixels,
+	child: impl IntoElement,
+) -> AnyElement {
+	Placement::ReadingCenter(scroll, bottom_inset).child(child)
+}
+
+enum Placement {
+	ClipRight(Viewport, f32),
+	CenterVertically(Viewport),
+	WindowCenterX(Viewport),
+	ReadingCenter(ScrollHandle, Pixels),
+}
+
+impl Placement {
+	fn child(self, child: impl IntoElement) -> AnyElement {
+		ViewportChild { placement: self, child: child.into_any_element() }.into_any_element()
+	}
+}
+
+struct ViewportChild {
+	placement: Placement,
 	child: AnyElement,
 }
 
-impl Clip {
-	fn mask(&self) -> ContentMask<Pixels> {
-		let mut bounds = self.viewport.get();
-		bounds.size.width = (bounds.size.width - gpui::px(self.right_inset)).max(gpui::px(0.));
-		ContentMask { bounds }
+impl ViewportChild {
+	fn mask(&self) -> Option<ContentMask<Pixels>> {
+		let Placement::ClipRight(viewport, inset) = &self.placement else { return None };
+		let mut bounds = viewport.0.get();
+		bounds.size.width = (bounds.size.width - gpui::px(*inset)).max(gpui::px(0.));
+		Some(ContentMask { bounds })
 	}
 }
 
-impl IntoElement for Clip {
+impl IntoElement for ViewportChild {
 	type Element = Self;
 
 	fn into_element(self) -> Self {
@@ -47,7 +76,7 @@ impl IntoElement for Clip {
 	}
 }
 
-impl Element for Clip {
+impl Element for ViewportChild {
 	type PrepaintState = ();
 	type RequestLayoutState = ();
 
@@ -73,12 +102,38 @@ impl Element for Clip {
 		&mut self,
 		_: Option<&GlobalElementId>,
 		_: Option<&InspectorElementId>,
-		_: Bounds<Pixels>,
+		bounds: Bounds<Pixels>,
 		_: &mut (),
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		window.with_content_mask(Some(self.mask()), |window| self.child.prepaint(window, cx));
+		let visible = window.content_mask().bounds;
+		let origin = match &self.placement {
+			Placement::WindowCenterX(viewport) => {
+				let pane = viewport.0.get();
+				let ideal = (window.viewport_size().width - bounds.size.width) / 2.;
+				let left =
+					ideal.clamp(pane.left(), (pane.right() - bounds.size.width).max(pane.left()));
+				gpui::point(left, bounds.top())
+			},
+			Placement::CenterVertically(viewport) if bounds.size.height < visible.size.height => {
+				let top = (viewport.0.get().center().y - bounds.size.height / 2.)
+					.clamp(visible.top(), visible.bottom() - bounds.size.height);
+				gpui::point(bounds.left(), top)
+			},
+			Placement::ReadingCenter(scroll, inset) => {
+				let mut area = scroll.bounds();
+				area.size.height = (area.size.height - *inset).max(gpui::px(0.));
+				let y = area.intersect(&visible).center().y - bounds.size.height / 2.;
+				gpui::point(bounds.left(), y)
+			},
+			_ => {
+				window.with_content_mask(self.mask(), |window| self.child.prepaint(window, cx));
+				return;
+			},
+		};
+		window
+			.with_element_offset(origin - bounds.origin, |window| self.child.prepaint(window, cx));
 	}
 
 	fn paint(
@@ -91,7 +146,7 @@ impl Element for Clip {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		window.with_content_mask(Some(self.mask()), |window| self.child.paint(window, cx));
+		window.with_content_mask(self.mask(), |window| self.child.paint(window, cx));
 	}
 }
 

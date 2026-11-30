@@ -74,7 +74,7 @@ impl AgentSurface {
 			.id(SharedString::from(selector.clone()))
 			.debug_selector(move || selector.clone())
 			.role(Role::Group)
-			.aria_label(format!("{description} Fixed display rulers: 2 million tokens, 30 minutes of generation, and 100 tokens per second. Double end marks show values above the ruler. Empty tracks mean missing data or zero; the printed value distinguishes them. These are not limits or completion."))
+			.aria_label(format!("{description} Chart scales: 2 million tokens, 30 minutes of generation, and 100 tokens per second. A double mark means the value exceeds the scale. For an empty bar, check the label for zero or missing data. The scales show neither limits nor task progress."))
 			.flex_none()
 			.child(Readout { key: node.key.clone(), metrics, layout })
 			.into_any_element()

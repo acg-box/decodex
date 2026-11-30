@@ -38,8 +38,7 @@ impl AgentCoordinator {
 			);
 		}
 
-		if matches!(args["command"]["operation"].as_str(), Some("adopt_thread" | "message_thread"))
-		{
+		if args["command"]["operation"].as_str() == Some("message_thread") {
 			return self.thread_command(agent, args).await;
 		}
 

@@ -238,6 +238,8 @@ impl AgentSurface {
 			rows = rows.child(
 				gpui::div()
 					.h(gpui::px(52.))
+					.w_full()
+					.justify_center()
 					.flex_none()
 					.px(gpui::px(16.))
 					.flex()

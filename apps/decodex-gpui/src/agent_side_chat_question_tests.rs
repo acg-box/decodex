@@ -1,6 +1,7 @@
 //! Question entry points retain their source and use ordinary Side chat creation.
 use gpui::{
-	AppContext as _, Context, Entity, IntoElement, MouseButton, Render, TestAppContext, Window,
+	AppContext as _, Context, Entity, IntoElement, MouseButton, Render, Styled as _,
+	TestAppContext, Window,
 };
 
 use super::*;
@@ -19,7 +20,6 @@ impl Render for Preview {
 				.relative()
 				.child(
 					gpui::div()
-						.group("history-response-preview")
 						.child(markdown::render_with_selection_action(
 							"Uses **cursor pagination**.",
 							"quick-ask-text",
@@ -80,7 +80,6 @@ fn response_question_requests_a_side_chat_without_sending_or_replacing_the_main_
 	let (view, visual) = preview(cx);
 	draw(visual);
 	let button = visual.debug_bounds("ask-response-preview").expect("response question action");
-	visual.simulate_mouse_move(button.center(), MouseButton::Left, Default::default());
 	visual.simulate_click(button.center(), Default::default());
 	let owner = view.read_with(visual, |view, _| view.surface.clone());
 	owner.update(visual, |s, cx| {

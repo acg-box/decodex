@@ -32,7 +32,7 @@ impl AgentSurface {
 
 		if self.resource_mutation_task.take().is_some() {
 			self.resource_form.feedback =
-				"Change unconfirmed. Reopen resources to check before retrying.".into();
+				"Change unconfirmed. Check the resource list before retrying.".into();
 		} else if opened {
 			self.resource_form.feedback.clear();
 		}
@@ -85,7 +85,11 @@ impl AgentSurface {
 				Some(AgentResourcesResult::Unsupported) =>
 					gpui::div().child("Task resources unsupported by this provider."),
 				Some(AgentResourcesResult::Unavailable) =>
-					gpui::div().child("Resources unavailable. Retrying…"),
+					gpui::div().child(if self.resources_task.is_some() {
+						"Resources unavailable. Retrying…"
+					} else {
+						"Reconnect and reopen Task resources."
+					}),
 				Some(AgentResourcesResult::CapacityExceeded) =>
 					gpui::div().child("Too many resources to display."),
 				Some(AgentResourcesResult::Available { resources }) => {
@@ -277,10 +281,10 @@ impl AgentSurface {
 				} else {
 					match result {
 						Some(AgentCommandResponse::Accepted { .. }) =>
-							"Save accepted; current state unconfirmed. Refresh before editing again.",
+							"Change accepted. Check the resource list for the result.",
 						Some(AgentCommandResponse::Rejected { .. }) =>
 							"Change rejected. Check the link and connection.",
-						_ => "Change unconfirmed. Refresh resources before retrying.",
+						_ => "Change unconfirmed. Check the resource list before retrying.",
 					}
 				}
 				.into();

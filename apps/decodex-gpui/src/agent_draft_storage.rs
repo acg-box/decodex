@@ -106,7 +106,8 @@ impl Storage {
 
 		if result.is_err() {
 			state.error = Some(
-				"Saved drafts unavailable. Keep this window open to retain current edits.".into(),
+				"Saved drafts are unavailable. Keep this window open to preserve your edits."
+					.into(),
 			);
 		}
 
@@ -548,8 +549,7 @@ impl AgentSurface {
 		let Some(profile) = self.draft_profiles.active.as_ref() else {
 			if self.composer_manager.is_some() {
 				self.draft_profiles.storage.error = Some(
-					"Draft storage unavailable. Keep this window open to retain current edits."
-						.into(),
+					"Cannot save drafts. Keep this window open to preserve your edits.".into(),
 				);
 
 				return;
@@ -592,10 +592,8 @@ impl AgentSurface {
 				self.draft_profiles.storage.document.profiles.insert(scope, draft);
 			},
 			None =>
-				self.draft_profiles.storage.error = Some(
-					"Draft storage unavailable. Keep this window open to retain current edits."
-						.into(),
-				),
+				self.draft_profiles.storage.error =
+					Some("Cannot save drafts. Keep this window open to preserve your edits.".into()),
 		}
 	}
 
@@ -936,8 +934,7 @@ impl Drafts {
 		});
 
 		if result.uncertain {
-			result.feedback =
-				Feedback::warning("Delivery unconfirmed. Check the conversation before resending.");
+			result.feedback = Feedback::warning(crate::shell::agent_surface::DELIVERY_UNCONFIRMED);
 		}
 
 		result

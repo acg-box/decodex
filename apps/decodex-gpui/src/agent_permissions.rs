@@ -486,11 +486,12 @@ fn permission_feedback(
 				}
 			) =>
 			Feedback::default(),
-		Some(Ok(AgentCommandResponse::Accepted { .. })) => Feedback::info("Selection queued."),
+		Some(Ok(AgentCommandResponse::Accepted { .. })) =>
+			Feedback::info("Permission change queued."),
 		Some(Ok(AgentCommandResponse::Rejected { .. })) =>
 			Feedback::error("Permissions were not changed. Try again."),
-		Some(_) => Feedback::warning("Selection unconfirmed. No automatic retry."),
-		None if saving => Feedback::warning("Permission change is not confirmed."),
+		Some(_) => Feedback::warning("Permission change unconfirmed. Decodex won’t retry."),
+		None if saving => Feedback::warning("Permission change unconfirmed."),
 		None if matches!(state, AgentPermissionState::Unavailable) =>
 			Feedback::error("Couldn't load permissions."),
 		None if matches!(state, AgentPermissionState::Unsupported) =>

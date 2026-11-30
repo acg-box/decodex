@@ -75,7 +75,7 @@ impl AgentSurface {
 			panel = panel
 				.child("Objective")
 				.child(editor.objective.clone())
-				.child("Token budget (blank uses Codex policy)")
+				.child("Token budget (leave blank for no limit on this goal)")
 				.child(editor.budget.clone())
 				.child(self.workspace_action(
 					"goal-import".into(),
@@ -309,25 +309,24 @@ impl AgentSurface {
 					return;
 				}
 
-				if let Some((outcome, read)) = result {
-					let applied = matches!(outcome, Ok(AgentCommandResponse::Accepted { .. }));
-
-					s.native_goal.result = Some(read);
-
-					if applied {
-						s.native_goal.editor = None;
-					}
-
-					s.native_goal.feedback = if applied {
-						"Goal saved."
-					} else {
-						"Save rejected or unconfirmed. Refresh the goal before retrying."
-					}
-					.into();
-				} else {
-					s.native_goal.feedback =
-						"Save unconfirmed. Refresh the goal before retrying.".into();
+				s.native_goal.feedback = match result {
+					Some((outcome, read)) => {
+						s.native_goal.result = Some(read);
+						match outcome {
+							Ok(AgentCommandResponse::Accepted { .. }) => {
+								s.native_goal.editor = None;
+								"Goal saved."
+							},
+							Ok(AgentCommandResponse::Rejected { .. }) =>
+								"Goal change rejected. Refresh the goal before retrying.",
+							Ok(AgentCommandResponse::PotentiallyDispatched { .. }) =>
+								"Could not confirm the goal change. Refresh the goal before retrying.",
+							Err(_) => "Goal change not sent. Check the connection and try again.",
+						}
+					},
+					None => "Could not start saving the goal. Try again.",
 				}
+				.into();
 
 				cx.notify();
 			});

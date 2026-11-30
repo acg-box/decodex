@@ -1,5 +1,26 @@
 import SwiftUI
 
+/// Matches the desktop inline action group. Targets meet edge to edge.
+struct PanelIconActionGroup<Content: View>: View {
+	@ViewBuilder let content: Content
+
+	var body: some View {
+		HStack(spacing: 0) { content }
+	}
+}
+
+enum PanelIconAction {
+	static let width: CGFloat = 20
+	static let height: CGFloat = 24
+}
+
+extension View {
+	func panelIconActionTarget() -> some View {
+		frame(width: PanelIconAction.width, height: PanelIconAction.height)
+			.contentShape(Rectangle())
+	}
+}
+
 struct PanelIconButtonView: View {
 	let symbol: String
 	let tint: Color
@@ -7,7 +28,6 @@ struct PanelIconButtonView: View {
 	let isDisabled: Bool
 	let isSubtle: Bool
 	let isPrimary: Bool
-	let size: CGFloat
 	let action: () -> Void
 	let help: String
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +40,6 @@ struct PanelIconButtonView: View {
 		isDisabled: Bool = false,
 		isSubtle: Bool = false,
 		isPrimary: Bool = false,
-		size: CGFloat = 24,
 		action: @escaping () -> Void,
 		help: String
 	) {
@@ -30,7 +49,6 @@ struct PanelIconButtonView: View {
 		self.isDisabled = isDisabled
 		self.isSubtle = isSubtle
 		self.isPrimary = isPrimary
-		self.size = size
 		self.action = action
 		self.help = help
 	}
@@ -58,8 +76,7 @@ struct PanelIconButtonView: View {
 			.symbolRenderingMode(.monochrome)
 			.contentTransition(.symbolEffect(.replace))
 			.foregroundStyle(foregroundColor)
-			.frame(width: size, height: size)
-			.contentShape(RoundedRectangle(cornerRadius: iconCornerRadius, style: .continuous))
+			.panelIconActionTarget()
 	}
 
 	private var controlStateAnimation: Animation? {
@@ -82,9 +99,6 @@ struct PanelIconButtonView: View {
 		return PanelPalette.actionBlue(colorScheme).opacity(colorScheme == .dark ? 0.88 : 0.86)
 	}
 
-	private var iconCornerRadius: CGFloat {
-		size * 0.5
-	}
 }
 
 struct PanelPressButtonStyle: ButtonStyle {

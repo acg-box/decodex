@@ -105,7 +105,7 @@ struct AccountReauthenticationView: View {
 					if presentation.showsProgress
 						&& presentation.canRequestCancellation
 					{
-						BrandLoading(size: 14)
+						ProgressArc(size: 14)
 							.transition(.opacity)
 							.accessibilityHidden(true)
 					}
@@ -159,7 +159,7 @@ struct AccountReauthenticationView: View {
 				)
 			)
 		} else {
-			BrandLoading(size: 14)
+			ProgressArc(size: 14)
 				.frame(width: 28, height: 28)
 				.accessibilityLabel(presentation.mode.installingLabel)
 				.transition(

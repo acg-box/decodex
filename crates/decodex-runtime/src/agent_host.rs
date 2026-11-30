@@ -324,7 +324,86 @@ impl AgentHost {
 		search: Option<&str>,
 	) -> Option<decodex_protocol::NativeThreadPage> {
 		let params = crate::agent::registration::list_params(cursor, search, 25);
-		crate::agent::registration::page(&self.native_catalog_request("thread/list", params).await?)
+		let mut page = crate::agent::registration::page(
+			&self.native_catalog_request("thread/list", params).await?,
+		)?;
+		crate::agent::registration::name_projects(&mut page, |cursor| {
+			self.native_catalog_request(
+				"project/list",
+				serde_json::json!({"cursor":cursor, "limit":100}),
+			)
+		})
+		.await;
+		Some(page)
+	}
+
+	/// The actor serializes adoption with management. Check visibility and mutate on one native
+	/// connection.
+	async fn manage_catalog_thread(
+		&self,
+		thread: &str,
+		method: &'static str,
+	) -> Result<String, AgentHostError> {
+		if self
+			.store
+			.agent_work_item_for_thread(thread.into())
+			.await
+			.map_err(|_| "Could not verify the conversation owner.")?
+			.is_some()
+		{
+			return Err(
+				"This conversation is now managed in Decodex. Open it there to manage it.".into()
+			);
+		}
+		let mut filter = crate::agent::registration::list_params(None, None, 1);
+		filter["includedThreadIds"] = serde_json::json!([thread]);
+		let target = serde_json::json!({"threadId":thread});
+		let eligible = |raw: &Value, thread: &str| {
+			raw["data"].as_array().and_then(|rows| rows.first()).is_some_and(|r| {
+				crate::agent::registration::candidate(r).is_some_and(|c| c.thread_id == thread)
+					&& r["status"]["type"] != "active"
+			})
+		};
+		let unavailable = AgentHostError::Rejected(
+			"The conversation is running or is no longer available in this list.",
+		);
+		let uncertain = AgentHostError::Unknown(
+			"Codex did not confirm the change. Refresh the conversation list before retrying.",
+		);
+		if let Some((_, client)) = self.runtime.agent_catalog_client() {
+			let raw = client
+				.request("thread/list", filter)
+				.await
+				.map_err(|_| "Could not verify the current conversation.")?;
+			if !eligible(&raw, thread) {
+				return Err(unavailable);
+			}
+			client.request(method, target).await.map_err(|e| {
+				if matches!(
+					crate::agent::thread_mutation_error(e, thread),
+					AgentError::ThreadOwnedElsewhere { .. }
+				) {
+					lifecycle_writer_conflict()
+				} else {
+					uncertain
+				}
+			})?;
+		} else {
+			let id = thread.to_owned();
+			self.runtime
+				.thread_metadata(move |child, _| {
+					let raw = child.catalog_request("thread/list", filter)?;
+					Some(if eligible(&raw, &id) {
+						child.catalog_request(method, target).map(|_| ()).ok_or(uncertain)
+					} else {
+						Err(unavailable)
+					})
+				})
+				.await
+				.ok_or("Could not verify the current conversation.")?
+				.1?;
+		}
+		Ok(thread.into())
 	}
 
 	pub(crate) async fn pinned_threads(
@@ -1374,7 +1453,7 @@ impl AgentHost {
 					},
 					request = requests.recv() => {
 						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::CreateAssistant{..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+						let defer_dispatch = matches!(&request.action,AgentActionDto::CreateAssistant{..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
 						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_exhausted(&mut active).await; }
 
@@ -2256,6 +2335,9 @@ impl AgentHost {
 			agent.delete_archived_thread(work, thread).await
 		};
 		result.map_err(|error| match error {
+			AgentError::HasManagedConversations => AgentHostError::Rejected(
+				"Delete the managed conversations before deleting their agent.",
+			),
 			AgentError::ThreadOwnedElsewhere { .. } => lifecycle_writer_conflict(),
 			AgentError::Rejected(_) => AgentHostError::Rejected(
 				"This conversation is no longer available for deletion. Refresh the archive.",
@@ -2342,11 +2424,15 @@ impl AgentHost {
 					"sectionId":pinned.then_some(crate::agent::registration::PINNED_SECTION)});
 				self.native_catalog_request("thread/section/move", params).await.ok_or(
 					AgentHostError::Unknown(
-						"Could not confirm the change to the pinned conversation.",
+						"Could not confirm the change. Check Pinned before retrying.",
 					),
 				)?;
 				Ok(thread_id.as_str().into())
 			},
+			AgentActionDto::ArchiveNativeThread { thread_id } =>
+				self.manage_catalog_thread(thread_id.as_str(), "thread/archive").await,
+			AgentActionDto::DeleteNativeThread { thread_id } =>
+				self.manage_catalog_thread(thread_id.as_str(), "thread/delete").await,
 			AgentActionDto::RegisterNativeThread { thread_id, relation } => {
 				let result = if let Some((_, agent, _)) = active {
 					agent.register_native_thread(thread_id.as_str(), relation).await.map(|_| ())
@@ -2354,9 +2440,12 @@ impl AgentHost {
 					self.register_offline_thread(thread_id.as_str(), relation, active).await
 				};
 				result.map_err(|e| match e {
-                    AgentError::Rejected(reason) | AgentError::Store(reason) => AgentHostError::Registration(reason),
-                    _ => AgentHostError::Rejected("Check the current account and conversation owner. Finish any active turn before changing responsibility."),
-                })?;
+					AgentError::Rejected(reason) | AgentError::Store(reason) =>
+						AgentHostError::Registration(reason),
+					_ => AgentHostError::Rejected(
+						"Could not adopt the conversation. Refresh the Codex conversation list and try again.",
+					),
+				})?;
 				Ok(thread_id.as_str().into())
 			},
 			AgentActionDto::PrepareNativeAgent { work_id, thread_id } =>

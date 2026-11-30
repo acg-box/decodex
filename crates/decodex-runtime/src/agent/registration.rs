@@ -18,7 +18,7 @@ pub(crate) fn pinned_params(cursor: Option<&str>) -> Value {
 pub(crate) fn list_params(cursor: Option<&str>, search: Option<&str>, limit: u32) -> Value {
 	let mut params = json!({"cursor":cursor,"limit":limit,"currentAccountOnly":true,"archived":false,
         "sourceKinds":["cli","vscode","appServer","exec"],"modelProviders":[],
-        "sortKey":"recency_at","sortDirection":"desc","useStateDbOnly":true});
+        "sortKey":"updated_at","sortDirection":"desc","useStateDbOnly":true});
 	if let Some(term) = search.filter(|s| !s.is_empty()) {
 		params["searchTerm"] = json!(term);
 	}
@@ -47,10 +47,18 @@ pub(crate) fn thread_summary(row: &Value) -> Option<NativeThreadCandidate> {
 		return None;
 	}
 	let preview = catalog_text(&row["preview"]);
-	let title = catalog_text(&row["name"])
-		.or_else(|| preview.clone())
-		.unwrap_or_else(|| thread_id.to_owned());
+	let name = catalog_text(&row["name"]);
+	let title = name
+		.as_deref()
+		.or(preview.as_deref())
+		.and_then(|text| text.lines().next())
+		.unwrap_or(thread_id)
+		.replace('\t', " ");
 	Some(NativeThreadCandidate {
+		project: row["projectId"]
+			.as_str()
+			.filter(|id| !id.is_empty())
+			.map(|id| decodex_protocol::NativeThreadProject { id: id.into(), name: id.into() }),
 		thread_id: thread_id.into(),
 		updated_at_micros: row["updatedAt"].as_i64().unwrap_or_default().saturating_mul(1_000_000),
 		preview: preview.filter(|text| text != &title),
@@ -65,7 +73,7 @@ fn catalog_text(field: &Value) -> Option<String> {
 	}
 	let bounded = text
 		.chars()
-		.filter(|c| !c.is_control())
+		.filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
 		.scan(0, |len, c| {
 			*len += c.len_utf8();
 			(*len <= 1024).then_some(c)
@@ -76,6 +84,42 @@ fn catalog_text(field: &Value) -> Option<String> {
 
 pub(crate) fn page(raw: &Value) -> Option<NativeThreadPage> {
 	catalog_page(raw, candidate)
+}
+
+/// Resolve names for just the projects referenced on this thread page.
+pub(crate) async fn name_projects<F, Fut>(page: &mut NativeThreadPage, fetch: F)
+where
+	F: Fn(Option<String>) -> Fut,
+	Fut: Future<Output = Option<Value>>,
+{
+	let mut pending: HashSet<_> =
+		page.threads.iter().filter_map(|t| t.project.as_ref().map(|p| p.id.clone())).collect();
+	let mut seen = HashSet::new();
+	let mut cursor = None;
+	while !pending.is_empty() {
+		let Some(raw) = fetch(cursor).await else { break };
+		let Some(projects) = raw["data"].as_array() else { break };
+		for project in projects {
+			let Some(id) = project["id"].as_str() else { continue };
+			if pending.remove(id)
+				&& let Some(name) = catalog_text(&project["name"])
+			{
+				for entry in page
+					.threads
+					.iter_mut()
+					.filter_map(|t| t.project.as_mut())
+					.filter(|p| p.id == id)
+				{
+					entry.name.clone_from(&name);
+				}
+			}
+		}
+		let Some(next) = raw["nextCursor"].as_str().filter(|s| !s.is_empty()) else { break };
+		if !seen.insert(next.to_owned()) {
+			break;
+		}
+		cursor = Some(next.to_owned());
+	}
 }
 
 pub(crate) fn catalog_page(
@@ -147,19 +191,7 @@ impl AgentCoordinator {
 		relation: ThreadRegistration,
 	) -> Result<AgentWorkItem, AgentError> {
 		let selected = self.admit_native_thread(thread, &relation).await?;
-		let (record, promoted) = self
-			.store
-			.register_native_thread_with_role_change(
-				selected.thread_id,
-				selected.title,
-				relation,
-				None,
-			)
-			.await?;
-		if promoted {
-			self.release_promoted_thread(thread).await;
-		}
-		Ok(record)
+		Ok(self.store.register_native_thread(selected.thread_id, selected.title, relation).await?)
 	}
 }
 
@@ -171,15 +203,9 @@ fn validate(
 	if row["id"] != selected.thread_id || candidate(row).is_none() {
 		return Err(AgentError::Rejected("This conversation cannot accept direct input.".into()));
 	}
-	let changes_role = matches!(
-		relation,
-		ThreadRegistration::Promote { .. }
-			| ThreadRegistration::Release { .. }
-			| ThreadRegistration::Assign { expected_owner: Some(_), .. }
-	);
-	if changes_role && row["status"]["type"] == "active" {
+	if matches!(relation, ThreadRegistration::Promote {}) && row["status"]["type"] == "active" {
 		return Err(AgentError::Rejected(
-			"Finish the current turn before changing responsibility.".into(),
+			"Finish the current turn before adopting this conversation into Chats.".into(),
 		));
 	}
 	Ok(())
@@ -194,14 +220,13 @@ pub(crate) async fn bind(
 ) -> Result<AgentWorkItem, AgentError> {
 	validate(row, &selected, &relation)?;
 	Ok(store
-		.register_native_thread_with_role_change(
+		.register_native_thread_with_settings(
 			selected.thread_id,
 			selected.title,
 			relation,
 			root_settings,
 		)
-		.await?
-		.0)
+		.await?)
 }
 
 #[cfg(test)]
@@ -212,6 +237,7 @@ mod tests {
 	fn discovery_uses_account_visibility_and_only_lists_interactive_persisted_threads() {
 		let query = list_params(Some("next"), Some("release"), 25);
 		assert_eq!(query["currentAccountOnly"], true);
+		assert_eq!(query["sortKey"], "updated_at");
 		assert_eq!(query["archived"], false);
 		assert_eq!(query["cursor"], "next");
 		assert_eq!(query["searchTerm"], "release");
@@ -241,6 +267,7 @@ mod tests {
 		assert_eq!(
 			page.threads,
 			[NativeThreadCandidate {
+				project: None,
 				updated_at_micros: 0,
 				thread_id: "top".into(),
 				title: "Review the design".into(),
@@ -257,5 +284,40 @@ mod tests {
 		assert_eq!(candidate(&named).unwrap().preview, None);
 		named["name"] = Value::Null;
 		assert_eq!(candidate(&named).unwrap().title, "top");
+	}
+
+	#[tokio::test]
+	async fn native_catalog_names_only_visible_projects_across_pages() {
+		let mut page = NativeThreadPage {
+			threads: [("a", Some("p")), ("b", Some("p")), ("c", None)]
+				.map(|(id, project)| {
+					thread_summary(&json!({"id":id, "projectId":project})).unwrap()
+				})
+				.to_vec(),
+			next_cursor: None,
+		};
+		name_projects(&mut page, |cursor| async move {
+			Some(if cursor.is_none() {
+				json!({"data":[{"id":"other","name":"Other project"}],"nextCursor":"more"})
+			} else {
+				json!({"data":[{"id":"p","name":"Workshop"}],"nextCursor":null})
+			})
+		})
+		.await;
+		assert_eq!(
+			page.threads
+				.iter()
+				.map(|r| r.project.as_ref().map(|p| p.name.as_str()))
+				.collect::<Vec<_>>(),
+			[Some("Workshop"), Some("Workshop"), None]
+		);
+	}
+
+	#[test]
+	fn native_catalog_preserves_markdown_blocks_in_the_preview() {
+		let text = "# Review\n\n- First\n- Second\n\n```rust\n\tlet n = 1;\n```";
+		let summary = thread_summary(&json!({"id":"chat", "preview": text})).unwrap();
+		assert_eq!(summary.title, "# Review");
+		assert_eq!(summary.preview.as_deref(), Some(text));
 	}
 }

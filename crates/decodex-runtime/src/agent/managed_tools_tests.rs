@@ -66,11 +66,7 @@ async fn work_mutations_require_the_observed_thread_current_turn_and_ready_gener
 	let store = &host.store;
 	let generation = &host.key.generation;
 	store
-		.register_native_thread(
-			THREAD.into(),
-			"Registered".into(),
-			ThreadRegistration::Promote { expected_owner: None },
-		)
+		.register_native_thread(THREAD.into(), "Registered".into(), ThreadRegistration::Promote {})
 		.await
 		.unwrap();
 	assert!(

@@ -181,7 +181,8 @@ impl AgentSurface {
 		}
 
 		let Some(profile) = self.profile.clone() else {
-			self.voice_settings.feedback = Feedback::error("No service connection is available.");
+			self.voice_settings.feedback =
+				Feedback::error("Decodex is disconnected from the service.");
 
 			cx.notify();
 
@@ -292,7 +293,7 @@ impl AgentSurface {
 		}
 
 		panel = panel
-			.child("Your next voice conversation uses the voice selected for this ChatGPT account.")
+			.child("Your next voice conversation uses this account’s ChatGPT voice.")
 			.children(ui_feedback::inline_feedback(
 				"voice-settings-feedback",
 				"",

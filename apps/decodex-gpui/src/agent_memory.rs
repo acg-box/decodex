@@ -68,7 +68,7 @@ impl AgentSurface {
 			let runtime = Builder::new_current_thread()
 				.enable_all()
 				.build()
-				.map_err(|_| "Memory read is unavailable.")?;
+				.map_err(|_| "Could not load the memory summary.")?;
 
 			runtime.block_on(read(&AgentClient::new(profile), &owner, &thread))
 		});
@@ -92,7 +92,7 @@ impl AgentSurface {
 					},
 					Ok(None) =>
 						s.memory_summary.feedback =
-							"No memory summary. Memory may be off, missing or empty.".into(),
+							"No memory summary found. Memory may be off or empty.".into(),
 					Err(error) => s.memory_summary.feedback = error.into(),
 				}
 
@@ -174,8 +174,9 @@ async fn read(
 	work: &str,
 	thread: &str,
 ) -> Result<Option<String>, &'static str> {
-	let work = EntityId::new(work).map_err(|_| "Memory source is unavailable.")?;
-	let thread = WireText::new(thread).map_err(|_| "Memory source is unavailable.")?;
+	let work = EntityId::new(work).map_err(|_| "Could not identify the source conversation.")?;
+	let thread =
+		WireText::new(thread).map_err(|_| "Could not identify the source conversation.")?;
 	let mut complete = String::new();
 	let mut digest: Option<WireText> = None;
 	let mut total = None;
@@ -206,8 +207,9 @@ async fn read(
 					return Err("Memory changed. Refresh the summary.");
 				}
 
-				digest =
-					Some(WireText::new(actual).map_err(|_| "Memory identity is unavailable.")?);
+				digest = Some(
+					WireText::new(actual).map_err(|_| "Could not verify the memory summary.")?,
+				);
 				total = Some(total_bytes);
 
 				complete.push_str(&text);

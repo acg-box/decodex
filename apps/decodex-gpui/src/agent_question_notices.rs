@@ -78,7 +78,7 @@ impl QuestionNotices {
 			let text = self.pending.values().next()?.trim();
 
 			if text.is_empty() {
-				"Question requested".to_owned()
+				"New agent question".to_owned()
 			} else {
 				let mut title = text.graphemes(true).take(30).collect::<String>();
 
@@ -89,7 +89,7 @@ impl QuestionNotices {
 				title
 			}
 		} else {
-			format!("{} questions requested", self.pending.len())
+			format!("{} new agent questions", self.pending.len())
 		};
 
 		Some((self.identity.clone()?, title))
@@ -280,7 +280,7 @@ mod tests {
 
 		notices.observe(&history(vec![question("a", true), question("b", true)]), true);
 
-		assert_eq!(notices.notice().unwrap().1, "2 questions requested");
+		assert_eq!(notices.notice().unwrap().1, "2 new agent questions");
 	}
 	#[test]
 	fn incomplete_history_and_replaced_questions_cannot_keep_old_notices() {

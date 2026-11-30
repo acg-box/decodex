@@ -295,7 +295,7 @@ impl AgentSurface {
 		}
 		if self.profile.as_ref().is_none_or(|p| p.kind() != ProfileKind::Local) {
 			self.assistant_settings.error =
-				"Manage this component in the App on the service host.".into();
+				"Manage this component in Decodex on the computer running the service.".into();
 			cx.notify();
 			return;
 		}
@@ -349,7 +349,7 @@ impl AgentSurface {
 				));
 			}
 			body = body.child(ui_theme::settings_description(
-				"Extraction saves facts. Embedding makes memories searchable.",
+				"The extraction model saves facts. The embedding model makes them searchable.",
 			));
 		} else if let Some(models) =
 			self.assistant_settings.installation.as_ref().and_then(|i| i.models.as_ref())
@@ -393,16 +393,16 @@ impl AgentSurface {
 					),
 			);
 		} else if self.assistant_settings.installation.as_ref().is_none_or(|i| !i.installed) {
-			body = body.child(ui_theme::settings_description("RAGFlow nightly with Infinity stores Assistant memory. A running Docker-compatible container environment is required."));
+			body = body.child(ui_theme::settings_description("Assistant memory uses RAGFlow nightly with Infinity and requires a running Docker-compatible engine."));
 		}
 		body.when(
 			self.assistant_settings.installation.as_ref().is_some_and(|i| i.installed),
 			|body| {
 				body.child(ui_theme::settings_description(
 					if self.ragflow_component_state().memory_ready {
-						"Enabling Assistant Memory turns off Codex memory for this Assistant."
+						"Enabling Assistant Memory turns off Codex memory for your Assistant."
 					} else {
-						"Assistant Memory automatically learns from completed Assistant conversations and recalls relevant personal memories. Codex memory is disabled only for this Assistant."
+						"Assistant Memory saves facts from completed conversations and recalls them when relevant. Turning it on disables Codex memory only for your Assistant."
 					},
 				))
 			},

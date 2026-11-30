@@ -128,10 +128,8 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 		let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("state")).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
 		let mut agent = coordinator(&store, &session, home.path());
-		let adopted = agent
-			.register_native_thread(imported, ThreadRegistration::Promote { expected_owner: None })
-			.await
-			.unwrap();
+		let adopted =
+			agent.register_native_thread(imported, ThreadRegistration::Promote {}).await.unwrap();
 		assert_eq!(adopted.codex_thread_id.as_deref(), Some(imported));
 		assert!(adopted.active_turn_id.is_none());
 		assert!(store.read_agent_work_events(adopted.id.clone(), 10).await.unwrap().is_empty());
@@ -392,8 +390,8 @@ fn assert_mcp_call(items: &[Value], id: &str) {
 }
 
 #[tokio::test]
-#[ignore = "requires DECODEX_TEST_CODEX_BINARY; native in-process promotion"]
-async fn promoting_a_loaded_ordinary_thread_enables_work_without_a_new_process() {
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; native managed thread adoption"]
+async fn loaded_managed_thread_keeps_its_original_agent() {
 	let (home, mut original, next, requests, backend) = setup().await;
 	tokio::time::timeout(Duration::from_secs(90), async {
 		let (thread, _) = external_conversation(&mut original, home.path()).await;
@@ -404,34 +402,34 @@ async fn promoting_a_loaded_ordinary_thread_enables_work_without_a_new_process()
 		let store = &authority.store;
 		let mut agent = coordinator(store, &session, home.path());
 		agent.bind_native_generation(authority.key.generation.clone());
-		let ordinary =
-			agent.register_native_thread(&thread, ThreadRegistration::Register).await.unwrap();
+		let owner = store
+			.register_native_thread(
+				"manager".into(),
+				"Manager".into(),
+				ThreadRegistration::Promote {},
+			)
+			.await
+			.unwrap();
+		let ordinary = agent
+			.register_native_thread(
+				&thread,
+				ThreadRegistration::Assign { agent_id: owner.id.clone() },
+			)
+			.await
+			.unwrap();
 		let actor = &ordinary.id;
 		let decision = user_decision(&mut agent, store, actor, "ordinary").await;
 		next.lock().unwrap().push_back(create_call("before-promotion", actor, decision, MCP));
 		let ordinary_turn = deliver(&mut agent, &mut session, store, actor, &thread).await;
 		assert_model_contract(&requests, &ordinary_turn, None, true);
 		assert!(store.work_portfolio(None).await.unwrap().works.is_empty());
-		let promoted = agent
-			.register_native_thread(&thread, ThreadRegistration::Promote { expected_owner: None })
-			.await
-			.unwrap();
-		assert_eq!(&promoted.id, actor);
-		let decision = user_decision(&mut agent, store, actor, "hot-work").await;
-		next.lock()
-			.unwrap()
-			.extend([read_work(actor), create_call("hot-work", actor, decision, MCP)]);
-		let history = deliver(&mut agent, &mut session, store, actor, &thread).await;
-		assert_model_contract(&requests, &history, Some(actor), true);
-		assert_mcp_call(history["items"].as_array().unwrap(), "hot-work");
-		let result = store.work_portfolio(None).await.unwrap();
-		assert_eq!(result.works.len(), 1);
-		assert_eq!(result.works[0].id, "hot-work");
-		assert_eq!(&result.works[0].owner_agent_id, actor);
-		assert_eq!(result.works[0].requirements.source, format!("event:{decision}"));
+		assert!(
+			agent.register_native_thread(&thread, ThreadRegistration::Promote {}).await.is_err()
+		);
+		assert_eq!(store.managed_conversation_ids(owner.id).await.unwrap(), [actor.to_owned()]);
 	})
 	.await
-	.expect("bounded native promotion");
+	.expect("bounded native adoption");
 	backend.abort();
 }
 
@@ -532,10 +530,8 @@ async fn promoted_exec_discovers_and_uses_work_in_code_mode() {
 			OwnedReviewer::new(home.path(), &session.client, "fixture-host", "host-turn").await;
 		let mut agent = coordinator(&authority.store, &session, home.path());
 		agent.bind_native_generation(authority.key.generation.clone());
-		let adopted = agent
-			.register_native_thread(&thread, ThreadRegistration::Promote { expected_owner: None })
-			.await
-			.unwrap();
+		let adopted =
+			agent.register_native_thread(&thread, ThreadRegistration::Promote {}).await.unwrap();
 
 		// Opening chat history can trigger a prompt suggestion before the first user input.
 		let history = session.client.thread_history_page(&thread, None, 2).await.unwrap();

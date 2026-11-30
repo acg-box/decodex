@@ -7,6 +7,7 @@ try FileManager.default.createDirectory(at: output, withIntermediateDirectories:
 let light = CommandLine.arguments.contains("--light")
 let symbols = [
     "keyboard": "keyboard",
+    "ask-side-chat": "questionmark.bubble",
     "navigation-pin": "pin",
     "navigation-assistant": "sparkles",
     "navigation-folder": "folder",
@@ -24,6 +25,7 @@ let symbols = [
     "team-members": "person.2.fill",
     "team-parent": "arrow.turn.up.left",
     "document": "doc.text",
+    "copy": "rectangle.portrait.on.rectangle.portrait",
     "link": "link",
     "account-route-active": "point.topleft.down.to.point.bottomright.curvepath",
     "power-on": "power",

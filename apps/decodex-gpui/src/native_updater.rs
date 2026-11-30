@@ -56,7 +56,10 @@ mod platform {
 			let host = unsafe { create() };
 
 			if host.is_null() {
-				return Err("App updates unavailable in this build. Codex component controls remain available.".into());
+				return Err(
+					"This build cannot update the app. You can still update Codex in Components."
+						.into(),
+				);
 			}
 
 			Ok(Self { _image: image, host, check, destroy })

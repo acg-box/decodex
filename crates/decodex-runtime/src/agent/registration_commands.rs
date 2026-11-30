@@ -1,5 +1,5 @@
 //! Agent-initiated actions on an existing native conversation.
-use decodex_core::work::{AgentThreadCommand, ThreadRegistration};
+use decodex_core::work::AgentThreadCommand;
 use serde_json::{Value, json};
 
 use super::{AgentCoordinator, AgentError, AgentWorkItem, exact};
@@ -19,29 +19,7 @@ impl AgentCoordinator {
 			.clone()
 			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
 		let command_id = exact(args, "/commandId")?;
-		let title = match &command {
-			AgentThreadCommand::AdoptThread { thread_id, .. } => {
-				if self
-					.store
-					.agent_thread_command_applied(
-						agent.id.clone(),
-						turn.clone(),
-						command_id.clone(),
-						command.clone(),
-					)
-					.await?
-				{
-					return Ok(json!({"recorded":true}));
-				}
-				let relation =
-					ThreadRegistration::Assign { agent_id: agent.id.clone(), expected_owner: None };
-				Some(self.admit_native_thread(thread_id, &relation).await?.title)
-			},
-			AgentThreadCommand::MessageThread { .. } => None,
-		};
-		self.store
-			.apply_agent_thread_command(agent.id.clone(), turn, command_id, command, title)
-			.await?;
+		self.store.apply_agent_thread_command(agent.id.clone(), turn, command_id, command).await?;
 		Ok(json!({"recorded":true}))
 	}
 }
@@ -54,7 +32,7 @@ mod tests {
 	use serde_json::json;
 
 	#[tokio::test]
-	async fn chat_adopts_only_the_selected_thread_and_queues_one_agent_instruction() {
+	async fn agent_can_message_only_its_adopted_thread_and_record_its_result() {
 		let thread = json!({"id":"conversation-1","ephemeral":false,"source":"cli","status":{"type":"idle"},"turns":[
 			{"id":"target-turn","status":"completed","items":[{"type":"agentMessage","id":"report","text":"The test passed."},{"type":"reasoning","id":"private"}]},
 			{"id":"other-turn","status":"completed","items":[{"type":"agentMessage","id":"other","text":"Independent work"}]}
@@ -65,11 +43,7 @@ mod tests {
 		.await;
 		let store = coordinator.store.clone();
 		store
-			.register_native_thread(
-				"actor".into(),
-				"Owner".into(),
-				ThreadRegistration::Promote { expected_owner: None },
-			)
+			.register_native_thread("actor".into(), "Owner".into(), ThreadRegistration::Promote {})
 			.await
 			.unwrap();
 		let decision = store
@@ -88,7 +62,16 @@ mod tests {
 		assert!(
 			coordinator.work_tool(&agent, "work_manage", &command("conversation")).await.is_err()
 		);
-		coordinator.work_tool(&agent, "work_manage", &command("conversation-1")).await.unwrap();
+		assert!(
+			coordinator.work_tool(&agent, "work_manage", &command("conversation-1")).await.is_err()
+		);
+		coordinator
+			.register_native_thread(
+				"conversation-1",
+				ThreadRegistration::Assign { agent_id: agent.id.clone() },
+			)
+			.await
+			.unwrap();
 		assert_eq!(
 			coordinator.list_work(&agent).await.unwrap()["managedConversations"][0]["threadId"],
 			"conversation-1"
@@ -148,28 +131,6 @@ mod tests {
 					.unwrap()
 			);
 		}
-		store
-			.register_native_thread(
-				"conversation-1".into(),
-				"Existing".into(),
-				ThreadRegistration::Release { expected_owner: "actor".into() },
-			)
-			.await
-			.unwrap();
-		coordinator.work_tool(&agent, "work_manage", &command("conversation-1")).await.unwrap();
-		assert!(store.managed_conversation_ids("actor".into()).await.unwrap().is_empty());
-		assert!(coordinator.read_work_history(&agent, &args).await.is_err());
-		let mut second = message;
-		second["commandId"] = json!("later");
-		assert!(coordinator.work_tool(&agent, "work_manage", &second).await.is_err());
-		store
-			.register_native_thread(
-				"conversation-1".into(),
-				"Independent Agent".into(),
-				ThreadRegistration::Promote { expected_owner: None },
-			)
-			.await
-			.unwrap();
 		assert!(
 			coordinator
 				.work_tool(&agent, "work_manage", &result("other-turn", "other"))

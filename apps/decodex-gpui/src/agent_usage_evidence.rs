@@ -146,7 +146,7 @@ impl AgentSurface {
 		{
 			panel = panel.child(totals_text(&scope, totals));
 
-			panel=panel.child("Retained receipts only. Linked turns may include other work; missing history and unseen child usage are unknown. Durations can overlap. These totals are not elapsed time or a bill.");
+			panel=panel.child("Totals use saved records. Linked turns can include other tasks. Missing history and unreported subagent usage are excluded. Durations may overlap. Token totals are not billing records.");
 
 			let mut preview = gpui::div()
 				.id("usage-source-preview")
@@ -178,8 +178,8 @@ impl AgentSurface {
 			panel = panel.child(preview);
 
 			if *sources_truncated {
-				panel = panel
-					.child("Preview shortened. Totals include all retained matching receipts.");
+				panel =
+					panel.child("Preview shortened. Totals include all matching saved records.");
 			}
 
 			if let Ok(text) = serde_json::to_string_pretty(
