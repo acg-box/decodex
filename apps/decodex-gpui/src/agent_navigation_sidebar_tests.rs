@@ -381,7 +381,11 @@ fn opening_an_empty_chat_editor_does_not_publish_or_create_a_conversation(cx: &m
 fn chats_add_opens_a_folder_picker_and_fits_long_paths_within_the_chat(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(760.)));
-	surface.update(visual, |s, cx| s.visual_navigation_hierarchy(false, cx));
+	surface.update(visual, |s, cx| {
+		s.visual_navigation_hierarchy(false, cx);
+		// Keep the picker in place when switching from the fixture's project to a fresh chat.
+		s.workspace.agent_tree_visible = false;
+	});
 	show_actions(visual, "navigation-section-chats");
 	let add = visual.debug_bounds("navigation-create-chat").unwrap();
 	visual.simulate_click(add.center(), Default::default());
