@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:2b2bd1377d5db35c739541d821817006c8e99f1bb897ba93bf95cfbf2d5c42f4",
+  "pageVersion": "sha256:02f301284f7edff696ea5e9d35e2d8d82e7c14cf97aafa4a3bdef5fddd406461",
   "claims": [
     {
       "id": "claim_b6c6b65984924f69970e7f0410d50903",
@@ -107,12 +107,16 @@
       "statement": "Recorded application instructions keep tool evidence separate from user input: work_instruction can request native retention while scheduled wakes, capacity retries and other external results remain unselected.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:35cd8f6d0f4c7f87e96c575a1823aad5c5e94f59bbdb9d60255fda7e3f6c5906"
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L1514-L1549",
+          "version": "repo-lines-v1:sha256:aeb10086114412f949f4c100c5b60f7e32f99830e0933e93001292f70ecc5435:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NWMwMzUyYWMwYjQwZTA3ZWJiNDBlZWU5YmFlYWU3YmRlOWZkOTZhYzZhYjhiODVhM2Y0Yzk0MjE2ODlhMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyZTE5ZWZiYmIxNWQ2OTE0NWYxYzcyNjAyYmI5ODFlYmMwZWU1NWM0N2JjYWIzOGJhNGUxMDAxNmQyMmJmOTkifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/tests/external_context.rs",
-          "version": "repo-file-v1:sha256:8df134bfceb6a56e86e3760859326597662657d0c9c599910a7794bfe6aacb81"
+          "resource": "repo://crates/decodex-runtime/src/agent/tests/external_context.rs#L137-L145",
+          "version": "repo-lines-v1:sha256:c3196e7734e46fdcda7fcbcd600798e474f497763e6aa135d4a44947188e3634:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjA5Y2VhYWQ0MTQ1YjQ4OWQ4Mjc4MzE0YjY1YTI0NDBkZTMyZDYxZmQ5MzY4ZTE5NjhiMjcyMmZjOGMxOWY1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjRkOTliOTQxMTQ4MDdmMGMwZjFhNWMzM2ExNzljMjA2NWU4MzdlMDZmNmZiODc4ODVkYzU4MzgyODA2Y2JmMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGI2ZWUzM2U2MjA1NjNiNTRmNmVmM2E5MDA5NTZjZGJlOTdlZjJhNjQ0NjBjYzU4ZDU3MDU1NTM4ZTU0NmZhMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTQ4NGFjZTFmMGMzNWJhMjRlMTcwMTM5NjgyZTE3YWE1N2U2OGVjZjZlMGZkYWY1Mzc0M2FhNTBmOGE0ODZmNSJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/tests/external_context.rs#L180-L193",
+          "version": "repo-lines-v1:sha256:ef6a8f798f78be3df20a6bdfc3a20477f15f1275e7bb49693528e1bb4a64b034:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjMzM4Y2YwOTljMmI4ZDA2Y2IwNDVmN2ViZGFiODM5ODlkZjNlMGYxODUyYTZkMDY0ZGU4YzZiYzliOGU3MjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMzc0Y2RkOWQwZDMwNTdjYjYyNDBiODBmYjdmOTU3MTUxYTJlZjBlNWVjMDM0Y2I1N2NmMDA1ZDllOTE0YjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkNjNkNDAxMDNiNmQ1NjYzODI0YmFlMmIzNzM0YjkzY2U0ZjdlMmY1OTJiZDk0YWJmM2M0OTgxYzFlMzZjODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjMDdmMThlNWE0OWQ2Njg2OTk0MjFiMzZlNGQ1M2E3ODA4Nzc4NmEzNzIwYzllZGNjZjM2MGFlYTE5ZTYyMzgifQ"
         }
       ]
     },
@@ -153,12 +157,20 @@
       "statement": "Context defaults and manual config edits share native user configuration. Omitted features use native defaultEnabled; explicit effective values win. Versioned boolean writes preserve async threshold tables, expose project overrides and do not restart loaded conversations.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_context_settings.rs",
-          "version": "repo-file-v1:sha256:9bcac9515779c29a6bce7e255fe21bd9af66b85578dd6be98d0b3eedab123cdf"
+          "resource": "repo://apps/decodex-gpui/src/agent_context_settings.rs#L419-L432",
+          "version": "repo-lines-v1:sha256:b44f1aecd7357160de40dd94fbe3044cf35b8f5ce11ceb6c46e74471554b7666:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3ZjgzYzBjOWYzNjA1NjRiZGNjMjQ3Nzk0NTI4Y2QyNmFkZWMwZjE3NWI3ZjE1OGNhNWQwMDVlZDI5MDllMmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwNGM4MTlhMTM4M2E5ZjgxYWYxNTUwYjM0ODI2YTBkZjE1OGRhMWY5NTk3MWZjMGE5YjMyNTg2YTlkOWJiNjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4YzBhN2EyZjcxNTdkMjVjNWRkZjljZjlmZTMxZjZmNDc4ZDdhNTA4Y2RlMWFiMTBmY2YzMWNhNzdjMGY0MTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAzNWUxZWNkZWZhOGM5MzNhMGU4ZmQyZDJlNGZmYzc4ODRmYWQ3YTk2NGUxMGQ2NTE0NDRjMWY5ZTAzMjExYzIifQ"
         },
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client/context_preferences.rs#L52-L118",
-          "version": "repo-lines-v1:sha256:0c5864ad4e6a7b0b8818af3560a66d27470125324d60b007891f20b95af6687b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjOWZjZjIxZWE5ZmFmYzBiZGU2OTk5YzBjNjU2NmU3Yjg0MzczNzI5ODk0ZWM2MTMyNTQ4NzUwZWYwNzNlMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlZGM5YmQzOTdiOWU4NTM5ODQ0M2VlNzYxOGI4ZGJiN2U1ZDA2YmQ1NWRjMzhjZDY5MzQ3OTQ3NzI5NTA4MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiNjMxZDlmNDJkMzkxOWQ5YTczZDhlZjM4ZmYyMmNjNTRiY2M4MWNlMDMwOGMyYzZiZmZhMjFhMjkzOGFlM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzY2IyOGRiMzlhNDNmZDM0NjM2YTkzZDYzMTNiNjE4OGU1MDU5ODFlOGRhZTc3YmI3OWU2ZTJjMjAyY2NiMzkifQ"
+          "resource": "repo://crates/decodex-codex/src/app_server_client/context_preferences.rs#L128-L146",
+          "version": "repo-lines-v1:sha256:2ac41e9f7c2c2068d59d6f217f028de927b386e56dc3f4257484ad0fd8f04158:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0ZDFkMjFiNWQwNWY0MDE3OWQ1ODI3NWFjMzY5ZmFkMjQ2NWY0ZGY0OTk2ODJiMzU0MmE0N2M2NTNiNjBiNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlZGY0ZTg0NzUyYjBkY2M5OTQ2ODMyMzQwY2U1MDZlMGFjZDBkNGE2MWNiZDg0ZTBlYzk3YzJkNDAzMzUwMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjYmE3NzhjZDBiMWY4YTZlN2NlNGYxMGY0OWEyYTlkMjUxZTgzOTg5NzU2NDcxYTQzNGIxYmRhN2EwODcxMTAifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client/context_preferences.rs#L166-L186",
+          "version": "repo-lines-v1:sha256:175be14a651680896b693c9124c46d81b62de36462f895014545103e4caad5bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmNDQxZTM3ZmM0NWZkYjM2NTRiOTg4NDUzZjhlNWRlZjRjNGMwOWMyZmI1YWY5OTdlMTVkNTc4Y2QxN2UwYjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYzk2OTM2OGRlYzhlOGVjMmE4ZGUwMDgyZDhmY2U4ZTlmZDJkZWVlMjU1ZGNmZmNkNDA5MzJjNmZhNTVjOTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkM2UxNTU2NmQ1MDkzMjA4YzU4MmI5ZTFjNDA0YTYzNzM0MjM4YzcwZjhkZjg1ZTRlOGRjNDk0OTk3NWVlOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMWE1MWFiZGE2MWI4MTI4YThjODA5MDgyY2ZmMzhiNmNhNzE0NzE2NGM0ZjIzNDEwYzdmZjUyNWE4NzMzMzIifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-codex/src/app_server_client/context_preferences.rs#L80-L115",
+          "version": "repo-lines-v1:sha256:9ac6b545f70dd58d260a4686a40bb1d627782de9646b4adfa575eb929b396d7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjMjk4MjdkZDYxMmNjODhjMWYzOGRhZTZhZmY2Y2E2ZmE5MTc4NDlkYzVmZWU5MjZmNzI0ZTliYWI3Zjg1MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwY2ZlODJkMzdjMjk3MTMxM2FkYWRmNWQ5ZDliMTJlMTZjZTBiOTdkZTFjY2FjMzE5ODQxMTg5M2JmYTg4ZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0YTdlNjNkM2VlMmE5NzQ1ZDJhNTU3N2YwMzg2YTY1NDFlYzZmMWJkMDE0MzY0YTQyZTIxN2I5NWY2NzJkOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkNjlhMjljYjNiMGQ3ZTA5NjczOTRjNzNiMDYzOWUwYmE4NzgyMmJiMmZmNWNlMjY2ZWJmMWRhZDc1ZDk2MzkifQ"
         }
       ]
     },
@@ -201,15 +213,15 @@
       "statement": "Project Agent Work retains original source and artifact qualification and a separate authorized installed development acceptance with its own application identity and limits; neither advances native source-review state nor authorizes release, schedule activation or a runtime-baseline change.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2861-L2870",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2878-L2887",
           "version": "repo-lines-v1:sha256:7f14c5ad4f321158846d721c6235461e2feef276015e5b74f2ee9ede3a2fbaf7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkNTVhZDRlYTkwOWZkYzIwYmZlM2Q3ZDY4OTNkZTkxOTM5OGUyY2M4ZjIyZjIyMWFjZDBhYTRkYjIxOTUxMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3NTg0MWJhMjY5MTA2Y2I2ZTg0YmVmOTU1OTRiNjk1OGJhOTk4ODE2NjcxYTAyYjRjNmRiYWMzNDY3YTZiNTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwMjExYTliMWU3MzM3ODljZDQxYTZmOWI3NmM3MTVkOTU3ZjcxYmZiYWViNjdhZWRkN2ViYjZjMjBmMGFmNzEifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3918-L3931",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3935-L3948",
           "version": "repo-lines-v1:sha256:0a7557a1b0f028149a6a65ddc7eae961ff736df5f57c7a346bd811519484fac9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWJmMzg1YjEyOWQ1ODJhNzZlNjhiYWFlMDZiYzg3ZmZiZjk0NmZlZmM2ZTQyMmU3ODc4Zjg1ZmJiMmYwNDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3MGMyMmY3ZDM0ZjNjOWVlZTc1ZDk2NTUyODZmMjczYWU4OTJkMTVkZmM5YjkwYWVjODY3ZjNkZTZlMzQ1YmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2ZTZjYTZiZTFlY2ZiZTU5OTYwYjI4ZGEwYmIzMDMxOGRlYzk3YTUyMGEzOGY0NWI4ZGJkMTBmNDZhMjIyYmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlMjJjNWViNWE1ZmRjOWJiZThlYTcwYzY4YjBmNDUxY2ZkZGNiODQ3Mzk0ZjI5Nzk5NGNhNjliNWNkMzcwYmIifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L4062-L4072",
+          "resource": "repo://automations/upstream/retained-contracts.json#L4079-L4089",
           "version": "repo-lines-v1:sha256:72a7c546f5bd87420d12fbda06b7a707681b5cb9e002442f57a54fc7a5d38fb3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzYWY1NDg1MzhkODE2YWRjY2NjN2YxYTE2YmJiZTkzN2RiMTU0OTljYzRmOTU2ODVlZGZmMTJjNWIwZTRjNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxMjUzYmQ2YjMxMzgxNDQzZDFhMzEyZTE5OGFkODYyYzliYmRmYjQ1ZDJhNzJlOTA4ODRlNDQ4NzRiZmU3YTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxN2Q4MmM1YmY2ZTg4OWJjMjBiODMzMmQwN2QxZmYyNTE0NmFiNDg5MDc0YWNiODk1MWI1ZTY1OTI1NGVkZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyMjU3ODRlYTMzYmYwNmIwNjczYTMxNGZlZWExMzliNzFjZWE4NmRiM2NjNDFjNGI0NTA2YzAzNzYwNjQwODcifQ"
         }
       ]
@@ -219,12 +231,20 @@
       "statement": "The earlier six-item review delivered items 1–3 and selected persistent attached branches as item 4; item 5 waits for maturity and item 6 remains deferred. These decisions and the later desktop refinement selection do not advance source review, select a runtime, certify an installed app or change the native schedule.",
       "evidence": [
         {
-          "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:c8a5222b1e615f19ede1b46897ad50e7d897ecfd0022f3322ed908e26f05d4c4"
+          "resource": "repo://automations/upstream/README.md#L4-L15",
+          "version": "repo-lines-v1:sha256:8138cbf8fe98704580dd8832f2f333fc6ad2800fcf7f91a622309106ff7b3ec7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3M2MyNWRhYzBlMDhkMDEzNmVmZTczNjkxN2ViZjkyZjg4YTAxYThjMTAxYjQ3ODJiMGQ2MDBhOTU5MTZlZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0YmE5NDNhYTM3MWI2ZWVhMzE3M2FkODVmMjQ3MGFmOWVlNWY0Yzk5ZDJiNjRmZjA5MzUxMzM2NDY1NWI3MDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0YzBkYWFmOGVlMzZjMGJjY2VlYzYzYWNkZTdiZWE4YTEyY2IwNDQ2MWRiZjlmNzQ5MTVmMWE4YjMxNTU5MGIifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:ee4e18904b70ac40f9cc47dbccf770329f1fab7797c9daa79ea3f5d2ad2a800e"
+          "resource": "repo://automations/upstream/retained-contracts.json#L178-L204",
+          "version": "repo-lines-v1:sha256:5e039841490762b32b6a7bc242b5c036e4cdd2642d55b68bd7d062ff6b11aa26:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0YTBlOTJmNWNlOTQzNWFiNWRmZDQwMjhjNDFlNmI3NjQxMjcwMjQ3ZmU5MmY1NjE2NzY0MGRjZGIxYTIzNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiZjQ2MDI3OGZlOTQxODBlNzYzOWFiYWIwN2ZkMjhmY2E0MDVkYThmMzczNDk0NzMzZWFmYTIxYjM0M2EzNzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0OGUwNGJlZGY4M2MwYzQ0ODJhZmYyOGFhMWU2NWY1M2EyODQ1ZjNmYmIwMTBiOWRkNGRjNmRkNTQwZWU5Y2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI3NDk5YzZjM2ExNzk4OTYwM2UwZTI2NzA3YWE5NWVmNGI0MTU2M2VhM2M1ZDU2MThmZTUyY2Q4NWViOGZhYTMifQ"
+        },
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L4421-L4464",
+          "version": "repo-lines-v1:sha256:d1af35bdfbbc8547c0132fb742b9f86d95848c8c955ed9cc723a3dfaa52c3b34:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzZDhlOGI4MzRhMmM0ZDgwYjU1MzljYTE5NGFmMzJlMGE3YWU5MTczZjA1NDllNmQzZWU0M2Q2MDMxODQ0MDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmMjQ1ODYzYzgwN2YwNGFmNzk2Y2VhOGZkODM0NzUyNGExNDAzMjYzZDU2YzMyZTE0MjEzYTlmZmNhOTZhNmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1YzYxMGRhNGYxNTUwYjU2YjdmZTgzNzA1YjEyNjRkNDZjMDdlY2Q2NjY4MTA1NDgxNWY3ZjhiZjg4N2QyZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyZDUwYmE2YTgyMDBmMzdlOWQ5ODQ0OGQ2NzQwMWM0ZDZlOTU1YmFhYjRiMjc3M2U2ODA4MGQyNmZmY2ZkZjQifQ"
+        },
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L4510-L4517",
+          "version": "repo-lines-v1:sha256:4deff2a8c75940af52ff0db624ddd3fcc757cd2282041e63ee5580f085c2af9a:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTVmYWMwNGM4MTM3ZmRjM2MyM2ZlZDRlMzFjNjAxMjA0M2RkOTg4ZDMxNzcyZWMxZGNiZThhNjMwYzA0ODM5MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYwY2RiOTcyYTdiZmI3ZWQyNDZmOWZmNjcyMzg1ZTU1ZjQ5NjhmYzExMDQzZGM1YjY4NGQ1MWRmYTMxZGJjYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjliOTc2NDAyMGYzNmM1NWUxMzhjYWQ0ZTIyZGYwNDNiMzhmMmExMDU5OGUyZDQzNTgxZWFhNzkyYjlkNTNjYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmM5NTFjOTljNTc1YTRhOTgxODcwMGFiZGIwYzY0ZmQwMDBmNjQ2OWUxZGJiMTY0YTYxOTRiNzcxNTcxN2Y2ZSJ9"
         }
       ]
     },
@@ -251,7 +271,7 @@
           "version": "repo-lines-v1:sha256:c09a6a9ddb75ab5d124be39399c96650ae68180e7b969cc1387648f8feb9c3e0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4OTdmYWYyNTlhODI1OTQzMWQ1MzczYTI2MmVlY2YxM2EyYTg2NWZlNjEyZmExNWRhYzI1NDliOTBlYmNlNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0NDZmYjJmNWUwYjZkMTQ1OTI4OTgyYzBlYTI2MTk1ZjFiMzRkZjg0YjFkNmViZDY3MjY1ZTFkNTQ4ZTFjYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDQwZTA5NWE5NGUyYWRhNzRlNDIxZjM3MTg3NTFhOTFhODEwYmZkNjZmNDhmNGU5MzljN2I3NDgwZWI2NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhlMGRiZjg3NjllMWU1YTljMDIxNjgzMDQ3NDk5MmU2OTVkNzIwNjU2OGU0YzRkYTY0MmNkOTk5NzM3MTBiYTgifQ"
         },
         {
-          "resource": "repo://automations/upstream/checkpoint.test.mts#L45-L106",
+          "resource": "repo://automations/upstream/checkpoint.test.mts#L52-L113",
           "version": "repo-lines-v1:sha256:8a6ae0c47638e04ab646589f49786fa16ca8ecc481e90752a15fee56c7132062:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3MmQ4ZDg1YWNhMjM4MWE1ODE3MDZhOTFmMzJiMzZiMmRhNzJlMTU4MGY2YTdmNjE5MTM3NjA4MGIyZTFhMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1ZGNhZTU5N2EyMDMwMjJiNzFhYTI2YzBkM2IxNGIyYjdlMmRlNDZiMjgwNzNhOGMyYzJkYjFjZjUzM2I3NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmYzI1ZjkzYmM5MDIwOTllZWNiMDg1YzVkNWIzODBhNmQ3NTIzN2E4NzhjMjFlYTljOTQ5YTQ3NjNhM2Y3NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2NmUyMzcyNGZhYjA0ZTkzMjRjMWVjYmE3NzIwZjMxMWY5MDg4MDVlYzc4ODk0Njc0M2E4NmY5ZDcxZGY3OTUifQ"
         }
       ]
@@ -296,15 +316,19 @@
     },
     {
       "id": "claim_5d20ba8abf104ced9ba02b604032db47",
-      "statement": "Maintenance finishes source and portable evidence edits and verifies the retained contract digest before freezing inputs for Wiki page jobs. Live delivery bookkeeping remains native; source drift is reconciled through the Wiki lifecycle without expanding runtime tests.",
+      "statement": "Before Wiki page jobs, the automation gate verifies the evidence router’s SHA-256 digest against the declared retained contract catalog. Maintenance freezes source and portable evidence during generation. It keeps delivery observations in native receipts and reconciles source drift through the Wiki lifecycle.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/README.md",
-          "version": "repo-file-v1:sha256:597be3b61ffc092770bafa7088eb8813d79b04f9c45bd80afd0e6a891b04b207"
+          "resource": "repo://Makefile.toml#L367-L382",
+          "version": "repo-lines-v1:sha256:3882d6b2a4a3e2ee2fdcaeb16f5c0af12d8963c276814c8da70cc887bb22a266:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMGMyNThkM2I2NTI3ZWUwYmRhYzAxOGY4M2Y5OTk1NjZhNzYzY2ExOGE4MDNmMzc3MjNmMDc0N2Y3MWMwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5NDE2ZTA5Zjc4YmEzMTZjMDMyNTY4MjEzYjg1NWVlNzU2ZTQxNTY1ZDkxOGYwOTUxOWM4MWZkNjIwZjQwNjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiNTE4MjU3YmE1NGIyZGQ1MGMwMTYzNTUzNDAzODQxYjBjMWIyNmU5MDcyNzU3YzhkM2FhOWU2ODE4Y2FhZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ODNkMmMwNWMwZTYzZDYxNzhlNmNlN2I2NjFhMDRiODM0MGRmODUxYzgxNDgwOWZlMjcwNTE3Yjc1ZjNhMGUifQ"
         },
         {
-          "resource": "repo://automations/upstream/prompts/maintainer.md",
-          "version": "repo-file-v1:sha256:99faf190e2a197fe641e36875a74230b769bc51f902a9150888103c0548d9c38"
+          "resource": "repo://automations/upstream/checkpoint.test.mts#L12-L17",
+          "version": "repo-lines-v1:sha256:c581196acab9abd305db5d94399bf749be7f8cdfd1dae1f010b7ed8f95a37c2e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjkzMWEyMzczMjJmZGU3NjgxMjRiODNmYjczYWM1MTVmZTBmMTM4NzhiMDY3YTlhMDViYjhlNjJhZmU0ZGJiYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTlmOWExMmQ2MGNhYjMzODc0M2VjYzkxZmZlMGI4ODRhN2I5ZGUxODc1YmQ5MTU0OGY2NDdjNjUwMGVhYjE3MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTEyMDExZGU5N2VmMTVhYWY0ODA1MDdmMzgwMGI0YzczMjMyM2FkMmE5ZTc5MTQ2MjZjMDljZjNmZTkwNWIzNCJ9"
+        },
+        {
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L69-L73",
+          "version": "repo-lines-v1:sha256:49fcb0223a4c2bc8851c02235bb17001517962eb7ce609097baa384e2aaedb29:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzczOTkyOWIwNTJhY2ExYjIwZjg2YWI0NTBhM2VjN2M3MDBlZTY0ZjEyYThkMWQ5ODY2MmM5NWIyN2U0MWE2NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmJiMzU1NmQ3ZTcwMDFjZjU0ODA3ZTU0ZjBiZGJlYjA5NTVlYjRiMWIwM2FiMTNlMjVkNWY2YTczNmZiNmU5ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGQ1OGNiMzk4MTI1MzIzNjQzZWRlMGUyOTc5M2ZkYTRkNDE1MTQxZWYyM2Q1NDFkZjE2NDRiNmQ5Mzk2ZWU2OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDg5NmFjNmZiNzUyMTU5OGRhODFmOWY3NzA5NjFlMTAwMDJhZGU5MjMyMDVkZTBkZDg3OTFjZjY4N2U5NjUwZCJ9"
         }
       ]
     },
@@ -355,16 +379,16 @@
       "statement": "Native account and cache fixtures keep HOME in system-temporary storage while reusing the owned checkout for the OS-account working-directory boundary.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs",
-          "version": "repo-file-v1:sha256:ed43ce05b2c8ebc2565ddb57e919ef4ef879f5db32fd2061cf6969d0ddfb2b80"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#L127-L132",
+          "version": "repo-lines-v1:sha256:3187e2ee657cf262ccb7c4d1c1a4ce4b189a86483a4eefa560b2b5ef3b57f384:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWUyNTg4MGVmOTJiOTA4MTcyNTdjNjhlZjhjNDU2ZjRlOTcyNmEyMmNkM2RmMmJkYzRmMGExYjc4MzA0OGFiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTNjOGM4N2U1Nzg0ZjdiYzZkNGE1MmQ1NDlhN2RmNDcwZjkyYTE0Y2JhN2Q3OTE1YjllYWNlYzkzZjY2NTE3MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzk1YWJkMWU3OTQ0NGY1MDc2ZTFmN2NhYzJmMzA0MmI5MDQxMWQxNjkwYmU3NjNkYTY2NjAxM2IyNmY4ZWRlYyJ9"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
-          "version": "repo-file-v1:sha256:3a13a8284b4694a8f74581741cda46a2260e118fb676c25bb50751b373259d3f"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs#L49-L54",
+          "version": "repo-lines-v1:sha256:b86503e808b80aab3aaf3703f8b5748e08e963778aae3088df05ccd081360409:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjg5YjFhMGU0OTgyNWE5MWZmZDQ1MDdkYjI2YTNlMTU5OWNmM2QxMzlkMDRjNGY5YTA0ZWYyN2IwOTU1YjYyMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FlNzE3Y2JmYmM1Y2VjZGUwZDIzYzkyZjRjNTU1YTQyNmNhYmEyZDU5ODVhZTgxMjgyMmUyM2I5NDI3OTIyMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWM0NDJkMmE3NjEwNzRlNzBiMzc0ZDI1ODI2MDA5MzYxZGVlYWQ4ZjU0YTJjY2E4MTkyYWE1Y2QzNmU0NTdiNCJ9"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs",
-          "version": "repo-file-v1:sha256:dc5e1fdf28c3ac6b53c6097389ecb676d2c3cc7eebe58864660190acf841a9cb"
+          "resource": "repo://scripts/vnext/run_native_regression.py#L43-L53",
+          "version": "repo-lines-v1:sha256:77cbdc7d244a4b5e31d4c439e8e5a76d74d18d886218f224a7afbf8c78e15812:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3NTY2MGUyNGQ5MzA2YWE0OThmZmJjOGNmZTVjYjI2MTY0OTMyOTJlNWU3NWUwMDFlZjE1MDE3NzQxNjA2MjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMzcwNWYxMTM3NDMyN2U5MDZkMTg5MWI0NDYzMDc5MGJhYjMwY2MzZDZhMTk1ZTMzN2NlODI1N2NmNjhkNWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyOGU4N2VkZGE0OWM2MjM4ZjY4NDk2OGJlMTIxMGFhNjI2YWQ2N2ZkYzExMGE5NWVmOTBmOWE2NmViOGQ1MTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyMTQ5NTIxNGUxYWVlNWI1YWI5ZDJkODUyMjRmOWI3MzQ0NTI3ZTNlZGJmYTg3NjMyNzU1NTNiYzdmMTNjNGMifQ"
         }
       ]
     },
@@ -405,20 +429,16 @@
       "statement": "The former internal Agent duty reused an existing bound native conversation and cancelled that Agent's wakes on archive. Its acceptance is historical and does not establish fresh-chat cron execution. Scheduler migration cancels and reads back the old wake before activating and reading back the selected app automation, preserving maintenance state and one writer.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/README.md",
-          "version": "repo-file-v1:sha256:597be3b61ffc092770bafa7088eb8813d79b04f9c45bd80afd0e6a891b04b207"
+          "resource": "repo://automations/upstream/README.md#L3-L16",
+          "version": "repo-lines-v1:sha256:734f76c2af59b28f1f9ff283d2d3e72fc34c2db379c75c5950268d49b6a23180:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjNjViNjRmNzFhMDk0OGFlOGJjNzFlMDA1ZmExYjU1NDAxZWZiMmFjMGVhYjJkMTJiM2MyZmMyZGE3MzU3ZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlMmUxMjY3NTVjY2EwZWUxYzlhMjNhNDJhNDg1ZDQwZGQyNTI1MWQ2MDEzYzBlNmIzMmNmN2IzZThlYTk5NGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllZGZiNmFlNTRhMmE0ZjgxNmZiMDQyY2E2YjVlODA1MjA3ZGZhMGJkYmQ3YjQyMzNhYzI4OTRmNDM4MmE3OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiZGMwOWUxMTc4ZDcxMzdiOWNjMmNhNzJkZjJjMDU1NWQ4NjAyODQxNWJhOWI2NjQzM2E5YWY5ODc1ODQyYmIifQ"
         },
         {
-          "resource": "repo://automations/upstream/prompts/maintainer.md",
-          "version": "repo-file-v1:sha256:99faf190e2a197fe641e36875a74230b769bc51f902a9150888103c0548d9c38"
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L3-L7",
+          "version": "repo-lines-v1:sha256:95d01e072fca9d6246b99a1c95b45dfd1e33be801dae0e3c1787c4b33fb69d4a:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmY1ZTcxZDZiYmVmNWUzY2ViNjBhMzczNWNiYjMwNTQxYmI0ZGIzODcxM2Y3ZDI4ZjBhOTQzZjJiZWU1MGYwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTFjZGVhZmIwZGQyZjdhN2E1ZWExOTMzZTY5YzYwMWVlMTA1MTA4OTE0ODU5NTJjNjEzMjI1NDc1NjMwNjgwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjJjZmU1NTUyM2Q0NzUwNDEwYmE4NWNjZDE0OTIxYjJiODMyMTkzYWE2YmMxNTBhNjIwY2FkZDFkMDFjZDhlZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODI2YWMyODJmNmExOTA1Nzg0MWU0MzYyOWE5NDlmZjM0NGMwYjdhZjE1Y2FjNWQwY2Y2OWFjY2YyOTQzMDNhMCJ9"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/archive.rs",
-          "version": "repo-file-v1:sha256:1352c1d6357f7828ad63194ce0e2c443fd42c702c3dc36e32d35e8677b50f575"
-        },
-        {
-          "resource": "repo://database/src/agent/archive.rs",
-          "version": "repo-file-v1:sha256:db810b32cf53643239439089120ec0ac39c6bb32e2fc8de145c6c2bb8e51d729"
+          "resource": "repo://database/src/agent/archive.rs#L22-L39",
+          "version": "repo-lines-v1:sha256:3c4220a36990034f349faa0d383cc936119995c771cf908055950b46fbbdaae8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkMDI5ZTZkMjkyMmIwMTEzMDBhNzFlNGExYTU5ZGVjNWVjZGNiN2RhY2FlMzdhN2M0MjZlOTFlMWNiMzc3NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxNDc1ZTIxMzNhZTE5MGJhOTgzZjIxNWViOTkyMzJlYjZhMzJkYWQzMWU4MjgyMTMyMzIwZmRhODNlZjQxMmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmNThlMGQzZjUxMDI5ZjcwNzAyZDVkMjc0YjA5NGE3N2I1ZjEyMWFjOTdhMDY0MjY1ZWZmYmJhMTQ1ZGUwYzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZDA4NjUwMzQ2NWMzMjU3OGJiZmY2YmJhZTNkM2Y3MjI3ODEyNTM2MDQ2M2YwNTYxNmE3MmMyNWNiNTIwODAifQ"
         }
       ]
     },
@@ -427,12 +447,12 @@
       "statement": "This repository uses no GitHub labels. Issues and pull requests must be created without labels.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md",
-          "version": "repo-file-v1:sha256:d800ab4ab31bc6bf65547a4a8db8b6bfd9ac97ba6bf77e70e32e2dc01d610a91"
+          "resource": "repo://AGENTS.md#L20-L22",
+          "version": "repo-lines-v1:sha256:51bf8c0911c29b6b3ce4866bbf6ccf54889a8ccea4f41f50a4043e96d3937b8c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIwYjI5ODg3MzkwNzQ3M2ZkZWVkZWU5N2EwM2Q1ZThhOGQxYmQxZjlmMDdkMmZiNzc1NDVhMDIwZjBlMTE2MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTcyMjExY2IzOWUyNzQ4MWJkMzZmNDcxMWEzNDVlNDNiMDMyMWE2YWRhY2M0ZTgwZTU2ZTkxNmY5ODk5NDhjMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2UyYTk3ZWI1NmZhMWFlNDg4MDQ1ZDAwMTVjZTRiNWVkOTgzN2MxNzQ2OTVlMjVhMTQ3NWMwNTdiMmI1Nzc2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjk2MDUwN2U1NDBlNmZjZGUzZDFhY2UzYTc2NDk0ZGVmNTdkOTE2YWEwM2FjYWIzZTg3NmE1NzUxY2QyNjhhYiJ9"
         },
         {
-          "resource": "repo://automations/upstream/prompts/maintainer.md",
-          "version": "repo-file-v1:sha256:99faf190e2a197fe641e36875a74230b769bc51f902a9150888103c0548d9c38"
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L69-L69",
+          "version": "repo-lines-v1:sha256:c739929b052aca1b20f86ab450a3ec7c700ee64f12a8d1d98662c95b27e41a67:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzczOTkyOWIwNTJhY2ExYjIwZjg2YWI0NTBhM2VjN2M3MDBlZTY0ZjEyYThkMWQ5ODY2MmM5NWIyN2U0MWE2NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzczOTkyOWIwNTJhY2ExYjIwZjg2YWI0NTBhM2VjN2M3MDBlZTY0ZjEyYThkMWQ5ODY2MmM5NWIyN2U0MWE2NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGQ1OGNiMzk4MTI1MzIzNjQzZWRlMGUyOTc5M2ZkYTRkNDE1MTQxZWYyM2Q1NDFkZjE2NDRiNmQ5Mzk2ZWU2OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTEyODU4ZWEzZTY4YjJmZTlmYzk5ZTZjOTQ4YjAwZWZkODhkYTE3OTg0YTk3YzhiMGExNjE0YWI0ZTVlMmZmZiJ9"
         }
       ]
     },
@@ -441,20 +461,20 @@
       "statement": "Retained native answer display qualification separates completion and cold-history flags from the local text projection regressions.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:ee4e18904b70ac40f9cc47dbccf770329f1fab7797c9daa79ea3f5d2ad2a800e"
+          "resource": "repo://automations/upstream/retained-contracts.json#L5411-L5430",
+          "version": "repo-lines-v1:sha256:90719943edc9d390a52a478a43488716f782d4c3dda86828216da1c199261d27:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYzg3ZjgxMzQ0MTY1OWY5ZDlmN2U3NTZjNGExMmUwZmIzZTkyMGNkZjJiMGE4YmQzOGQyMmQ1ODM0MGJjYzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljNmVkNzMzOGE5Mjk1ZjZkNzYzOTcyMDAzYTk0MTg0NmM4ZTczM2ZiZDhhM2MwZDlkYTY0YTZlY2ZiMTU1YjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAxNTc4NGJiMmNlOWFlMTU2N2I1YWRhNWM1NmNkMTk4ZmFkYTQxNmQxMGNiZjUxMTMzZTlkNDJiNzk4ZWQ2MDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNhYTA4YWRlYTkyM2VhZTM3NjM1YTM0MTk2NjAyMjRmZWNhZTNlYTQzM2Q2NzM4MjY1NGIzNDYxMmI3OWZkZDgifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/tests/result_integrity.rs",
-          "version": "repo-file-v1:sha256:61813b96e52c9a7416b030701c3a1f1ef96faf783e7aad42d19049c9f2f2f1f9"
+          "resource": "repo://crates/decodex-runtime/src/agent/tests/result_integrity.rs#L4-L39",
+          "version": "repo-lines-v1:sha256:3a7095fbfe9d0eda7be865e0cc72d6a9392c8e2a2ffc889cc27f987996cdd207:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YWZmNWQxNzY3OTVkYTQ4NmMwNGY1NzQzZmUzNGQ0YWMxYWUwZTQ1NTc5NDJkZjQxNTQzYmRhM2NhMWM1ZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NzdkMWFkYTA3N2ZlNjJjYjcyOTcyMzkxZTU2YzM3YjhjNWI2OTIzYmU3ZDViOTZjNzczYzZkZDU4MWVkMDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzODY1MmNlYzQ4NTMzMmYwMDY0MGIxMTM2MmYwM2FhNWNhOTc2MjE3YmVjYWIwNmIzZjgwZDY3NDE3NDhiZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_message_history/tests.rs",
-          "version": "repo-file-v1:sha256:2d525df109adc5cfe9d1bc9fdd17e899f4ea29cf82be4767dfc759a279f9e229"
+          "resource": "repo://crates/decodex-runtime/src/agent_message_history/tests.rs#L13-L38",
+          "version": "repo-lines-v1:sha256:ded629f7dac489784f4c76074cb4997bd395f5ef2ea1a1bfcff47f374c186db7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjYjdiODViY2RlNjk2NDRiZGI0ZGNmMDM0YTRlYjFlMjQzYTdlZWQ1NzJjYzYxZTZkOTA3NjQ5YzI2YzUxM2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxOTYyNDliNmIzMDdhOTAzNzMzYzIzY2I5YjIyNzk3MTIzMjEzZTgwYTZiZDFhZWFkZGMyYzMwZmJlMGFhMjYifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/tests/native_qualification/answer_display.py",
-          "version": "repo-file-v1:sha256:d9d811b992653301af17bb8d26b9bf2ca758edd48acbc384c13fd883785b2fc9"
+          "resource": "repo://crates/decodex-runtime/tests/native_qualification/answer_display.py#L71-L91",
+          "version": "repo-lines-v1:sha256:4304942b2205a4d4ef913c69670a7e7fb5c8e63fe9f5a64dce865cebb81230d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5YjhjMjNkY2Y3MDU2ZDIwZWI1N2U2NDVmNTFkZjAyZTAwNDhmNDZkMDYxM2RlNDUwYjcxNjg4OWE0YWM2YzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjYzE4NzYxYzg5OGFiZmI3MmFjMDczNGNmZWQ0OTAxMjRiNGUwYmIzNjM4N2M3NTM0ZGRjZWEzYTZjNzlkYjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkMDNmM2I5MWZjM2YwYmFhZmVlNDIzOWY0MjJmNGNiNWM2MDJiYzAxM2IwY2U0ZjQxOGYxNjNkNDY4MTdjNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNTJmYzg1YzQyYTg2YjA0YzVkZWJjYTYxZTQ3N2RkNjRiY2FmNDI0MGUwZjhjMDQ0YjMzMTNjZWMwM2M4ZTcifQ"
         }
       ]
     },
@@ -471,6 +491,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T05:10:44.400Z"
+    "at": "2026-11-30T20:13:44.651Z"
   }
 }
