@@ -390,7 +390,7 @@ mod tests {
 					);
 				};
 				assert_gap("model to permissions", permissions.left() - model.right(), CONTROL_GAP);
-				assert_gap("dictation to send", send.left() - dictation.right(), CONTROL_GAP);
+				assert_gap("dictation to send", send.left() - dictation.right(), 2. * CONTROL_GAP);
 				assert_gap("send to row edge", row.right() - send.right(), 0.);
 				assert!(permissions.right() <= usage.left());
 				assert!(usage.right() <= dictation.left());

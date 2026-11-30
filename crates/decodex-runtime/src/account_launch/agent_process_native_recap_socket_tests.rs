@@ -171,11 +171,20 @@ async fn first_offline_registration_attaches_without_starting_a_turn() {
 		.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires isolated HOME and the pinned Codex runtime"]
+async fn manage_unclaimed_catalog_threads_through_the_public_service() {
+	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::CatalogManagement))
+		.await
+		.unwrap();
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Scenario {
 	Recap,
 	Rotation,
 	Registration,
+	CatalogManagement,
 }
 
 async fn observe_fixture_quota(accounts: &AccountService, account: &AccountId) {
@@ -266,7 +275,7 @@ async fn qualify(home: &Path, mode: Scenario) {
 	}
 
 	let profile = task::spawn_blocking(move || {
-		if interactive || mode == Scenario::Registration {
+		if interactive || matches!(mode, Scenario::Registration | Scenario::CatalogManagement) {
 			let binary = env::var_os("DECODEX_TEST_CODEX_BINARY")
 				.expect("explicit desktop rehearsal executable");
 			Ok(crate::account_launch::process::native_control_tests::attested_profile(
@@ -307,6 +316,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 			async {
 				if mode == Scenario::Registration {
 					return Some(check_first_registration(&client, home, &requests).await);
+				} else if mode == Scenario::CatalogManagement {
+					check_catalog_management(&client, home).await;
 				} else if rotation {
 					account_rotation::Scenario {
 						client: &client,
@@ -385,6 +396,67 @@ async fn qualify(home: &Path, mode: Scenario) {
 	outcome.expect("fixture assertions").expect("bounded command checks");
 }
 
+async fn check_catalog_management(client: &AgentClient, home: &Path) {
+	use crate::account_launch::agent_process::native_tests::NativeSession;
+	use decodex_codex::app_server_client::ThreadArchiveState;
+	let native_home = home.join(".codex");
+	let config = native_home.join("config.toml");
+	let original = fs::read_to_string(&config).unwrap();
+	fs::write(&config, original.replace("requires_openai_auth=true", "requires_openai_auth=false"))
+		.unwrap();
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
+	let directory = fixture_working_directory();
+	let archive = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
+	let delete = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
+	fs::write(config, original).unwrap();
+	let observer = NativeSession::start(&binary, &native_home);
+	let archive_id = EntityId::new(&archive).unwrap();
+	let delete_id = EntityId::new(&delete).unwrap();
+	accepted(
+		client,
+		AgentActionDto::ArchiveNativeThread { thread_id: archive_id.clone() },
+		"catalog-archive",
+	)
+	.await;
+	assert_eq!(
+		observer.client.thread_archive_state(&archive).await.unwrap(),
+		ThreadArchiveState::Archived
+	);
+	accepted(client, AgentActionDto::DeleteNativeThread { thread_id: delete_id }, "catalog-delete")
+		.await;
+	assert!(observer.client.archived_thread_absent(&delete).await.unwrap());
+	let page = client.native_threads(None, None).await.unwrap().unwrap();
+	assert!(page.threads.iter().all(|t| t.thread_id != archive && t.thread_id != delete));
+	let AgentSnapshotResult::Available(s) = client.query().await.unwrap() else {
+		panic!("snapshot unavailable")
+	};
+	assert!(s.work_items.is_empty(), "management must not adopt any conversation");
+	observer.client.thread_unarchive(&archive).await.unwrap();
+	accepted(
+		client,
+		AgentActionDto::RegisterNativeThread {
+			thread_id: archive_id.clone(),
+			relation: decodex_core::work::ThreadRegistration::Promote {},
+		},
+		"catalog-adopt",
+	)
+	.await;
+	assert!(matches!(
+		client
+			.execute(
+				AgentActionDto::DeleteNativeThread { thread_id: archive_id },
+				IdempotencyKey::new("catalog-stale-delete").unwrap()
+			)
+			.await
+			.unwrap(),
+		AgentCommandResponse::Rejected { .. }
+	));
+	assert_eq!(
+		observer.client.thread_archive_state(&archive).await.unwrap(),
+		ThreadArchiveState::Active
+	);
+}
+
 async fn check_first_registration(
 	client: &AgentClient,
 	home: &Path,
@@ -441,7 +513,6 @@ async fn check_first_registration(
 		thread_id: EntityId::new(&thread).unwrap(),
 		relation: decodex_core::work::ThreadRegistration::Assign {
 			agent_id: "idle-assistant".into(),
-			expected_owner: None,
 		},
 	};
 	fs::rename(&directory, &moved_directory).unwrap();

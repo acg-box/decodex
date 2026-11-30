@@ -16,6 +16,9 @@ impl AgentCoordinator {
 		if !self.store.agent_thread_is_deleted(work.into(), thread.into()).await?
 			&& self.store.agent_thread_deletion_plan(work.into(), thread.into()).await?.is_none()
 		{
+			if !self.store.managed_conversation_ids(work.into()).await?.is_empty() {
+				return Err(AgentError::HasManagedConversations);
+			}
 			self.archive_conversation(work, thread).await?;
 		}
 		self.delete_archived_thread(work, thread).await

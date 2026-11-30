@@ -112,7 +112,7 @@ impl AgentSurface {
 	}
 }
 
-/// A stable stop glyph with a soft confirmation halo; its footprint never changes.
+/// Confirmation changes the ink of the existing stop glyph.
 #[derive(gpui::IntoElement)]
 pub(super) struct StopMark {
 	pub armed: bool,
@@ -125,26 +125,13 @@ impl RenderOnce for StopMark {
 		let pending =
 			ui_motion::value("stop-pending", if self.pending { 1. } else { 0. }, window, cx);
 
-		gpui::div()
-			.size(gpui::px(16.))
-			.relative()
-			.flex()
-			.items_center()
-			.justify_center()
-			.child(
-				gpui::div()
-					.absolute()
-					.size(gpui::px(24.))
-					.rounded_full()
-					.bg(crate::ui_theme::rgb(WARNING).opacity(strength * 48. / 255.)),
-			)
-			.child(
-				gpui::div()
-					.size(gpui::px(9.))
-					.rounded(gpui::px(2.))
-					.bg(crate::ui_theme::rgb(ON_PRIMARY))
-					.opacity(0.9 - pending * 0.35),
-			)
+		gpui::div().size(gpui::px(16.)).relative().flex().items_center().justify_center().child(
+			gpui::div()
+				.size(gpui::px(9.))
+				.rounded(gpui::px(2.))
+				.bg(ui_theme::rgb(ON_PRIMARY).blend(ui_theme::rgb(WARNING).opacity(strength)))
+				.opacity(0.9 - pending * 0.35),
+		)
 	}
 }
 

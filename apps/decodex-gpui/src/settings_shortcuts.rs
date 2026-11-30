@@ -311,18 +311,12 @@ fn search_accessory(
 	size: f32,
 	active: bool,
 ) -> gpui::Stateful<gpui::Div> {
-	div()
+	ui_theme::inline_action_slot()
 		.id(id)
 		.role(Role::Button)
 		.aria_label(label)
 		.tab_index(0)
-		.size(px(25.))
-		.flex_none()
-		.flex()
-		.items_center()
-		.justify_center()
 		.cursor_pointer()
-		.rounded(px(4.))
 		.text_color(ui_theme::rgb(if active { ui_theme::ACCENT } else { ui_theme::TEXT_MUTED }))
 		.hover(|s| s.text_color(ui_theme::rgb(ui_theme::TEXT)))
 		.focus_visible(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -336,7 +330,7 @@ impl ShortcutEditor {
 		query: &str,
 		cx: &mut Context<Self>,
 	) -> gpui::Stateful<gpui::Div> {
-		let mut bar = div()
+		let bar = div()
 			.id("shortcuts-search-bar")
 			.w_full()
 			.h(px(34.))
@@ -360,8 +354,9 @@ impl ShortcutEditor {
 			} else {
 				self.search.clone().into_any_element()
 			}));
+		let mut actions = ui_theme::inline_action_group();
 		if !query.is_empty() && !lookup {
-			bar = bar.child(
+			actions = actions.child(
 				search_accessory("shortcut-clear", "Clear search", Symbol::Close, 10., false)
 					.on_click(cx.listener(|s, _, w, cx| {
 						s.recorded = None;
@@ -370,7 +365,7 @@ impl ShortcutEditor {
 					})),
 			);
 		}
-		bar = bar.child(
+		actions = actions.child(
 			search_accessory(
 				"shortcut-lookup",
 				if lookup { "Stop recording" } else { "Record keys to find commands" },
@@ -387,7 +382,7 @@ impl ShortcutEditor {
 				}
 			})),
 		);
-		bar
+		bar.child(actions)
 	}
 }
 impl Render for ShortcutEditor {
@@ -410,47 +405,64 @@ impl Render for ShortcutEditor {
 		visible.sort_by(|a, b| map.commands[*a].label.cmp(&map.commands[*b].label));
 		let (custom, system): (Vec<_>, Vec<_>) =
 			visible.into_iter().partition(|i| map.commands[*i].editable);
-		let mut list = div().flex().flex_col().w_full().pb(px(ui_theme::SETTINGS_INSET));
-		if custom.is_empty() && system.is_empty() {
-			list = list.child(ui_theme::settings_description("No matching shortcuts."));
-		}
-		if !custom.is_empty() {
-			list = list
-				.child(ui_theme::settings_section_title("App shortcuts"))
-				.children(custom.into_iter().map(|i| self.row(i, cx)).collect::<Vec<_>>());
-		}
-		if !system.is_empty() {
-			let system_title = match cx.platform_info().os {
-				OperatingSystem::Mac => "macOS shortcuts (read-only)",
-				OperatingSystem::Windows => "Windows shortcuts (read-only)",
-				_ => "System shortcuts (read-only)",
+		let results = if custom.is_empty() && system.is_empty() {
+			let (title, detail) = if self.recorded.is_some() {
+				("Unassigned shortcut", "No command uses this shortcut.")
+			} else {
+				("No matching shortcuts", "Search by command name or record a shortcut.")
 			};
-			let expanded = self.show_system || !query.trim().is_empty();
-			list = list.child(
-				div()
-					.id("system-shortcuts-disclosure")
-					.role(Role::Button)
-					.aria_label(system_title)
-					.aria_expanded(expanded)
-					.cursor_pointer()
-					.mt(px(10.))
-					.h(px(30.))
-					.flex()
-					.items_center()
-					.gap_2()
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-					.child(workspace_symbols::process_chevron("system-shortcuts-chevron", expanded))
-					.child(system_title)
-					.on_click(cx.listener(|s, _, _, cx| {
-						s.show_system = !s.show_system;
-						cx.notify();
-					})),
-			);
-			if expanded {
-				list =
-					list.children(system.into_iter().map(|i| self.row(i, cx)).collect::<Vec<_>>());
+			crate::ui_empty::list_state(Symbol::Keyboard, title, detail).into_any_element()
+		} else {
+			let mut list = div().flex().flex_col().w_full().pb(px(ui_theme::SETTINGS_INSET));
+			if !custom.is_empty() {
+				list = list
+					.child(ui_theme::settings_section_title("App shortcuts"))
+					.children(custom.into_iter().map(|i| self.row(i, cx)).collect::<Vec<_>>());
 			}
-		}
+			if !system.is_empty() {
+				let system_title = match cx.platform_info().os {
+					OperatingSystem::Mac => "macOS shortcuts (read-only)",
+					OperatingSystem::Windows => "Windows shortcuts (read-only)",
+					_ => "System shortcuts (read-only)",
+				};
+				let expanded = self.show_system || !query.trim().is_empty();
+				list = list.child(
+					div()
+						.id("system-shortcuts-disclosure")
+						.role(Role::Button)
+						.aria_label(system_title)
+						.aria_expanded(expanded)
+						.cursor_pointer()
+						.mt(px(10.))
+						.h(px(30.))
+						.flex()
+						.items_center()
+						.gap_2()
+						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+						.child(workspace_symbols::process_chevron(
+							"system-shortcuts-chevron",
+							expanded,
+						))
+						.child(system_title)
+						.on_click(cx.listener(|s, _, _, cx| {
+							s.show_system = !s.show_system;
+							cx.notify();
+						})),
+				);
+				if expanded {
+					list = list
+						.children(system.into_iter().map(|i| self.row(i, cx)).collect::<Vec<_>>());
+				}
+			}
+			div()
+				.id("shortcut-results")
+				.size_full()
+				.overflow_y_scroll()
+				.child(list)
+				.smooth_scroll("shortcut-results-scroll")
+				.with_scrollbar("shortcut-results-bar", "Scroll shortcuts")
+				.into_any_element()
+		};
 		div()
 			.id("shortcut-editor")
 			.key_context("ShortcutRecorder")
@@ -472,16 +484,29 @@ impl Render for ShortcutEditor {
 					.gap(px(12.))
 					.child(ui_theme::settings_title("Shortcuts"))
 					.child(bar)
-					.child(
-						div()
-							.id("shortcut-results")
-							.flex_1()
-							.min_h_0()
-							.overflow_y_scroll()
-							.child(list)
-							.smooth_scroll("shortcut-results-scroll")
-							.with_scrollbar("shortcut-results-bar", "Scroll shortcuts"),
-					),
+					.child(results),
 			)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[gpui::test]
+	fn shortcut_empty_state_follows_the_center_of_the_results(cx: &mut gpui::TestAppContext) {
+		let (_, visual) = cx.add_window_view(|_, cx| {
+			let editor = ShortcutEditor::new(cx);
+			editor.search.update(cx, |input, cx| input.set_content("no-such-shortcut", cx));
+			editor
+		});
+		let centers = [360., 680.].map(|height| {
+			visual.simulate_resize(gpui::size(px(640.), px(height)));
+			visual.update(crate::ui_frame::draw_current_frame);
+			visual.debug_bounds("empty-list-title").unwrap().center()
+		});
+		assert_eq!(centers[0].x, px(320.));
+		assert_eq!(centers[0].x, centers[1].x);
+		assert_eq!(centers[1].y - centers[0].y, px(160.));
 	}
 }

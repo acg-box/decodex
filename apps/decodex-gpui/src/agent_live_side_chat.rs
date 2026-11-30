@@ -125,11 +125,15 @@ impl AgentSurface {
 					_ => None,
 				};
 				use decodex_protocol::PromptForkPhase;
-				if confirmed != Some(PromptForkPhase::Forked) {
-					return Err((
-						"Retry to check whether the side chat opened.".to_owned(),
-						confirmed == Some(PromptForkPhase::Rejected),
-					));
+				match confirmed {
+					Some(PromptForkPhase::Forked) => {},
+					Some(PromptForkPhase::Rejected) =>
+						return Err(("Codex declined to open the side chat.".to_owned(), true)),
+					_ =>
+						return Err((
+							"The side chat may be open. Retry to check.".to_owned(),
+							false,
+						)),
 				}
 				let snapshot = client
 					.query()

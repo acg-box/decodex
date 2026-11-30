@@ -25,7 +25,7 @@ macro_rules! symbol_sources {
 	]};
 }
 
-static TEMPLATES: LazyLock<[String; 63]> = LazyLock::new(|| {
+static TEMPLATES: LazyLock<[String; 65]> = LazyLock::new(|| {
 	let sources = symbol_sources![
 		"sidebar",
 		"graph",
@@ -90,6 +90,8 @@ static TEMPLATES: LazyLock<[String; 63]> = LazyLock::new(|| {
 		"navigation-projects",
 		"navigation-chats",
 		"keyboard",
+		"ask-side-chat",
+		"copy",
 	];
 	sources.map(|bytes| {
 		format!(
@@ -164,6 +166,8 @@ pub(crate) enum Symbol {
 	NavigationProjects,
 	NavigationChats,
 	Keyboard,
+	AskSideChat,
+	Copy,
 }
 
 /// Both panel controls use their layout state and the same interruptible transition.

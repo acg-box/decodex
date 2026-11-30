@@ -72,7 +72,7 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String
 
 	match account.lifecycle_readiness {
 		AccountLifecycleReadinessDto::StoreUnavailable =>
-			Some(("Sign-in storage unavailable. Open Diagnostics.".into(), WARNING)),
+			Some(("Could not access saved sign-ins. Open Diagnostics.".into(), WARNING)),
 		AccountLifecycleReadinessDto::StoreMismatch =>
 			Some(("Saved sign-in changed. Sign in again.".into(), ERROR)),
 		AccountLifecycleReadinessDto::ProviderMismatch =>

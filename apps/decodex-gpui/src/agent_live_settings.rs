@@ -171,7 +171,7 @@ impl AgentSurface {
 				s.live_reviewer.reviewed = !saving;
 				s.live_reviewer.feedback = match outcome {
 					Some(Ok(AgentCommandResponse::Accepted { .. })) => Feedback::info(
-						"Selection published for upcoming steps. Its use is not yet confirmed.",
+						"Settings sent for the next steps. Codex has not confirmed using them.",
 					),
 					Some(Ok(AgentCommandResponse::Rejected { .. })) =>
 						Feedback::error("Change rejected. Refresh this turn."),
@@ -179,7 +179,7 @@ impl AgentSurface {
 					None if saving =>
 						Feedback::warning("Change unconfirmed. Refresh before editing again."),
 					None if matches!(state, AgentLiveReviewerState::Unavailable) =>
-						Feedback::warning("No editable active turn. Refresh the conversation."),
+						Feedback::warning("No active turn can be edited. Refresh the conversation."),
 					None => Feedback::neutral(
 						"Applies to upcoming steps in this turn. Conversation defaults stay unchanged.",
 					),

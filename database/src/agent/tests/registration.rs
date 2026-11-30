@@ -1,4 +1,4 @@
-use decodex_core::work::ThreadRegistration::{self, Assign, Promote, Register, Release};
+use decodex_core::work::ThreadRegistration::{self, Assign, Promote};
 
 use crate::{
 	AgentDispatchState, DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError,
@@ -12,8 +12,8 @@ async fn change(
 	store.register_native_thread("thread".into(), "Shared history".into(), relation).await
 }
 
-fn assign(agent: &str, expected_owner: Option<&str>) -> ThreadRegistration {
-	Assign { agent_id: agent.into(), expected_owner: expected_owner.map(str::to_owned) }
+fn assign(agent: &str) -> ThreadRegistration {
+	Assign { agent_id: agent.into() }
 }
 
 #[tokio::test]
@@ -23,13 +23,13 @@ async fn permanently_deleted_assistant_managed_threads_cannot_be_registered_agai
 	let mut assistant = item("assistant", None);
 	assistant.status = crate::AgentWorkStatus::Wait;
 	store.create_assistant(assistant).await.unwrap();
-	let registered = change(&store, assign("assistant", None)).await.unwrap();
+	let registered = change(&store, assign("assistant")).await.unwrap();
 	assert!(store.assistant_settings(registered.id.clone()).await.unwrap().is_none());
 	store.request_agent_thread_deletion(registered.id.clone(), "thread".into()).await.unwrap();
-	assert!(change(&store, Register).await.is_err());
+	assert!(change(&store, Promote {}).await.is_err());
 	store.confirm_agent_thread_deletion("thread".into()).await.unwrap();
 	assert!(store.managed_conversation_ids("assistant".into()).await.unwrap().is_empty());
-	assert!(change(&store, Register).await.is_err());
+	assert!(change(&store, Promote {}).await.is_err());
 }
 
 #[tokio::test]
@@ -37,23 +37,22 @@ async fn first_registration_saves_its_connection_configuration_in_the_same_trans
 	let dir = tempfile::tempdir().unwrap();
 	let store = SqliteStore::open_test(&dir.path().join("registration.sqlite3")).unwrap();
 	let apply = |settings: &str| {
-		store.register_native_thread_with_role_change(
+		store.register_native_thread_with_settings(
 			"first".into(),
 			"First".into(),
-			Promote { expected_owner: None },
+			Promote {},
 			Some(settings.to_owned()),
 		)
 	};
 	assert!(apply("invalid").await.is_err());
 	assert!(store.agent_work_item_for_thread("first".into()).await.unwrap().is_none());
-	let (work, promoted) = apply(r#"{"model":"fixture"}"#).await.unwrap();
-	assert!(promoted);
+	let work = apply(r#"{"model":"fixture"}"#).await.unwrap();
 	assert_eq!(store.agent_connection_root().await.unwrap().unwrap().id, work.id);
 	assert_eq!(
 		store.read_agent_root_settings(&work.id).await.unwrap().as_deref(),
 		Some(r#"{"model":"fixture"}"#)
 	);
-	assert!(!apply(r#"{"model":"fixture"}"#).await.unwrap().1);
+	assert_eq!(apply(r#"{"model":"fixture"}"#).await.unwrap(), work);
 	assert!(apply(r#"{"model":"different"}"#).await.is_err());
 }
 
@@ -68,7 +67,7 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 			store.create_agent_manager(item(id, None)).await.unwrap();
 			store.bind_agent_thread(id.into(), format!("native-{id}")).await.unwrap();
 		}
-		change(&store, assign("actor", None)).await.unwrap();
+		change(&store, assign("actor")).await.unwrap();
 		store.begin_agent_dispatch("actor".into()).await.unwrap();
 		store.acknowledge_agent_dispatch("actor".into(), "actor-turn".into()).await.unwrap();
 		let requirements = |id| json!({"id":id,"goal":"Check the result","criteria":"Record the outcome","source":"user"});
@@ -87,7 +86,6 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 						requirements_id: "r1".into(),
 					}),
 				},
-				None,
 			)
 		};
 		send("sent", true).await.unwrap();
@@ -144,119 +142,37 @@ async fn superseded_scoped_instructions_stay_unsent_and_release_the_conversation
 		store.begin_agent_dispatch_with_events("thread".into(), vec![ordinary]).await.unwrap();
 		store.acknowledge_agent_dispatch("thread".into(), "ordinary-turn".into()).await.unwrap();
 		store.complete_agent_turn("thread".into(), "ordinary-turn".into()).await.unwrap();
-		change(&store, Release { expected_owner: "actor".into() }).await.unwrap();
 	}
 }
 
 #[tokio::test]
-async fn chat_adoption_requires_live_user_authority_and_preserves_a_racing_owner() {
-	use decodex_core::work::AgentThreadCommand::AdoptThread;
+async fn competing_adoptions_commit_one_permanent_owner() {
 	let dir = tempfile::tempdir().unwrap();
-	let store = SqliteStore::open_test(&dir.path().join("authority.sqlite3")).unwrap();
-	for id in ["actor", "another"] {
-		store.create_agent_manager(item(id, None)).await.unwrap();
-		store.bind_agent_thread(id.into(), format!("native-{id}")).await.unwrap();
-	}
-	let decision = store
-		.enqueue_agent_event(EnqueueAgentEvent {
-			work_item_id: "actor".into(),
-			source_event_id: "decision".into(),
-			event_kind: "user_message".into(),
-			payload: serde_json::json!({"text":"Adopt thread.","source":"user"}).to_string(),
-		})
-		.await
-		.unwrap();
-	let command = AdoptThread { thread_id: "thread".into(), authority_event_id: decision.id };
-	let apply = |turn: &str| {
-		store.apply_agent_thread_command(
-			"actor".into(),
-			turn.into(),
-			"adopt".into(),
-			command.clone(),
-			Some("Existing".into()),
-		)
-	};
-	assert!(apply("inactive").await.is_err());
-	store.begin_agent_dispatch_with_events("actor".into(), vec![decision.id]).await.unwrap();
-	store.acknowledge_agent_dispatch("actor".into(), "active".into()).await.unwrap();
-	assert!(apply("stale").await.is_err());
-	assert!(
-		store
-			.agent_thread_command_applied(
-				"actor".into(),
-				"active".into(),
-				"adopt".into(),
-				command.clone()
-			)
-			.await
-			.is_ok()
-	);
-	change(&store, assign("another", None)).await.unwrap();
-	assert!(apply("active").await.is_err());
-	assert_eq!(store.managed_conversation_ids("another".into()).await.unwrap(), ["thread"]);
-	store.complete_agent_turn("actor".into(), "active".into()).await.unwrap();
-	store.begin_agent_dispatch_with_events("actor".into(), vec![]).await.unwrap();
-	store.acknowledge_agent_dispatch("actor".into(), "later".into()).await.unwrap();
-	assert!(
-		store
-			.agent_thread_command_applied(
-				"actor".into(),
-				"later".into(),
-				"adopt".into(),
-				command.clone()
-			)
-			.await
-			.is_err()
-	);
-}
-
-#[tokio::test]
-async fn registration_preserves_one_conversation_through_adoption_and_promotion() {
-	let dir = tempfile::tempdir().unwrap();
-	let path = dir.path().join("registration.sqlite3");
+	let path = dir.path().join("adoption.sqlite3");
 	let store = SqliteStore::open_test(&path).unwrap();
-	let work = change(&store, Register).await.unwrap();
-	assert_eq!(work.id, "thread");
-	assert_eq!(work.codex_thread_id.as_deref(), Some("thread"));
-	assert!(store.agents().await.unwrap().is_empty());
-	assert!(store.agent_manager_ids().await.unwrap().is_empty());
-	assert!(store.list_agent_wake_events(work.id.clone(), 10).await.unwrap().is_empty());
 	for agent in ["one", "two"] {
 		store.create_agent_manager(item(agent, None)).await.unwrap();
 		store.bind_agent_thread(agent.into(), format!("primary-{agent}")).await.unwrap();
 	}
-	let (first, duplicate) =
-		tokio::join!(change(&store, assign("one", None)), change(&store, assign("one", None)));
-	assert_eq!(first.unwrap(), work);
-	assert_eq!(duplicate.unwrap(), work);
-	assert!(matches!(
-		change(&store, assign("two", None)).await,
-		Err(StoreError::Database(DatabaseError::Conflict))
-	));
-	assert!(change(&store, Release { expected_owner: "two".into() }).await.is_err());
-	assert!(change(&store, Promote { expected_owner: None }).await.is_err());
-	assert_eq!(store.agents().await.unwrap()[0].managed_conversation_ids, ["thread"]);
-	assert_eq!(store.agents().await.unwrap()[0].native_thread_id.as_deref(), Some("primary-one"));
-	assert_eq!(store.agent_tool_version("one".into()).await.unwrap(), 5);
-	for _ in 0..2 {
-		change(&store, Release { expected_owner: "one".into() }).await.unwrap();
-	}
-	change(&store, assign("one", None)).await.unwrap();
-	change(&store, assign("two", Some("one"))).await.unwrap();
-	assert!(store.managed_conversation_ids("one".into()).await.unwrap().is_empty());
-	for _ in 0..2 {
-		assert_eq!(
-			change(&store, Promote { expected_owner: Some("two".into()) }).await.unwrap(),
-			work
-		);
-	}
-	assert!(change(&store, assign("one", None)).await.is_err());
+	let (one, two) = tokio::join!(change(&store, assign("one")), change(&store, assign("two")));
+	assert_ne!(one.is_ok(), two.is_ok());
+	let owner = if one.is_ok() { "one" } else { "two" };
+	let registered = one.or(two).unwrap();
 	drop(store);
 	let store = SqliteStore::open_test(&path).unwrap();
-	assert_eq!(store.agent_manager_ids().await.unwrap(), ["one", "thread", "two"]);
-	assert_eq!(store.agent_tool_version("thread".into()).await.unwrap(), 5);
-	assert!(store.managed_conversation_ids("two".into()).await.unwrap().is_empty());
-	assert_eq!(change(&store, Register).await.unwrap(), work);
+	assert_eq!(change(&store, assign(owner)).await.unwrap(), registered);
+	assert!(change(&store, Promote {}).await.is_err());
+	assert!(
+		store
+			.request_agent_thread_deletion(owner.into(), format!("primary-{owner}"))
+			.await
+			.is_err()
+	);
+	assert_eq!(store.managed_conversation_ids(owner.into()).await.unwrap(), ["thread"]);
+	store.request_agent_thread_deletion("thread".into(), "thread".into()).await.unwrap();
+	store.confirm_agent_thread_deletion("thread".into()).await.unwrap();
+	store.request_agent_thread_deletion(owner.into(), format!("primary-{owner}")).await.unwrap();
+	assert!(store.register_native_thread("new".into(), "New".into(), assign(owner)).await.is_err());
 }
 
 #[tokio::test]
@@ -265,17 +181,19 @@ async fn registration_protects_existing_bindings_and_refuses_busy_changes() {
 	let store = SqliteStore::open_test(&dir.path().join("bindings.sqlite3")).unwrap();
 	store.create_agent_manager(item("existing", None)).await.unwrap();
 	store.bind_agent_thread("existing".into(), "primary".into()).await.unwrap();
-	let existing =
-		store.register_native_thread("primary".into(), "New title".into(), Register).await.unwrap();
+	let existing = store
+		.register_native_thread("primary".into(), "New title".into(), Promote {})
+		.await
+		.unwrap();
 	assert_eq!(existing.id, "existing");
 	assert_eq!(existing.title, "existing");
 	assert!(
 		store
-			.register_native_thread("existing".into(), "Collision".into(), Register)
+			.register_native_thread("existing".into(), "Collision".into(), Promote {})
 			.await
 			.is_err()
 	);
-	assert!(change(&store, assign("missing", None)).await.is_err());
+	assert!(change(&store, assign("missing")).await.is_err());
 	assert!(store.get_agent_work_item("thread".into()).await.is_err());
 	store.with_connection(|c| {
 		c.execute("INSERT INTO agent_thread_revisions(work_id,old_thread_id,new_thread_id,created_at_micros) VALUES('existing','retired','primary',1)", []).unwrap();
@@ -283,11 +201,12 @@ async fn registration_protects_existing_bindings_and_refuses_busy_changes() {
 	}).unwrap();
 	assert!(
 		store
-			.register_native_thread("retired".into(), "Old assistant".into(), Register)
+			.register_native_thread("retired".into(), "Old assistant".into(), Promote {})
 			.await
 			.is_err()
 	);
-	change(&store, Register).await.unwrap();
+	store.create_agent_manager(item("other", None)).await.unwrap();
+	change(&store, assign("other")).await.unwrap();
 	let event = store
 		.enqueue_agent_event(EnqueueAgentEvent {
 			source_event_id: "user-input".into(),
@@ -298,15 +217,15 @@ async fn registration_protects_existing_bindings_and_refuses_busy_changes() {
 		.await
 		.unwrap();
 	assert!(matches!(
-		change(&store, Promote { expected_owner: None }).await,
-		Err(StoreError::AgentThreadInUse)
+		change(&store, Promote {}).await,
+		Err(StoreError::Database(DatabaseError::Conflict))
 	));
 	let claim =
 		store.begin_agent_dispatch_with_events("thread".into(), vec![event.id]).await.unwrap();
 	assert_eq!(claim.dispatch_state, AgentDispatchState::Dispatching);
 	assert!(matches!(
-		change(&store, assign("existing", None)).await,
-		Err(StoreError::AgentThreadInUse)
+		change(&store, assign("existing")).await,
+		Err(StoreError::Database(DatabaseError::Conflict))
 	));
-	assert_eq!(change(&store, Register).await.unwrap(), claim);
+	assert_eq!(change(&store, assign("other")).await.unwrap(), claim);
 }

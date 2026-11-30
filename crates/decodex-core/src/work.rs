@@ -22,42 +22,20 @@ pub struct Agent {
 	pub scheduled_wakes: Vec<crate::agent_schedule::AgentWake>,
 }
 
-/// Register an existing native conversation or change its responsibility.
+/// Choose a permanent home for a native conversation at adoption.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ThreadRegistration {
-	/// Keep the existing responsibility, including an unassigned conversation.
-	Register,
-	/// Give the selected Agent responsibility for this conversation.
-	Assign {
-		/// Agent that will manage the conversation.
-		agent_id: String,
-		/// Owner observed before the change.
-		expected_owner: Option<String>,
-	},
-	/// Remove the observed Agent's responsibility.
-	Release {
-		/// Current managing Agent.
-		expected_owner: String,
-	},
-	/// Make this conversation the primary conversation of an independent Agent.
-	Promote {
-		/// Owner observed before the change.
-		expected_owner: Option<String>,
-	},
+	/// Adopt under this existing Agent.
+	Assign { agent_id: String },
+	/// Adopt as an independent Agent in Chats.
+	Promote {},
 }
 
 /// Conversation operations available to an Agent through work_manage.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentThreadCommand {
-	/// Adopt the exact conversation selected by the user during this turn.
-	AdoptThread {
-		/// Native conversation ID.
-		thread_id: String,
-		/// Delivered user message that identifies this thread.
-		authority_event_id: i64,
-	},
 	/// Queue an Agent-authored instruction for its managed conversation.
 	MessageThread {
 		/// Native conversation ID.

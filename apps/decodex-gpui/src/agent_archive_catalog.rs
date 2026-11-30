@@ -1,11 +1,12 @@
 //! On-demand archive browser. Native identities and retained relations stay authoritative.
-use super::super::navigation_sidebar::model::Item;
+use super::super::{catalog_browser as browser, navigation_sidebar::model::Item};
 use crate::ui_motion::HoverHint as _;
 use gpui::{
-	AnyElement, AppContext as _, Entity, IntoElement as _, KeyDownEvent, Role, Task, prelude::*,
+	AnyElement, AppContext as _, Entity, Focusable as _, IntoElement as _, KeyDownEvent, Role,
+	Task, prelude::*,
 };
 use std::{
-	collections::BTreeSet,
+	collections::{BTreeSet, HashMap},
 	rc::Rc,
 	time::{Duration, Instant},
 };
@@ -25,32 +26,35 @@ use crate::{
 };
 use decodex_protocol::{
 	AgentActionDto, AgentArchiveResult, AgentClient, AgentSnapshotDto, AgentSnapshotResult,
-	AgentWorkItemDto, EntityId, IdempotencyKey, WireText,
+	AgentTimelineContent, AgentTimelineResult, AgentWorkItemDto, EntityId, IdempotencyKey,
+	WireText,
 };
 
-const BATCH_BAR_HEIGHT: f32 = 38.;
-const BATCH_BAR_INSET: f32 = 8.;
-const ROW_TEXT_INSET: f32 = 8.;
+use super::super::catalog_browser::selection::{self, LeadingCheck, Selection};
 
 #[derive(Default)]
 pub(in crate::shell::agent_surface) struct Catalog {
 	pub viewed: Option<String>,
 	open_after_read: Option<String>,
+	preview: Option<String>,
+	compact_reader: bool,
+	preview_read: Option<Task<()>>,
+	excerpts: HashMap<String, Result<Option<String>, ()>>,
+	list_scroll: gpui::ScrollHandle,
 	data: Option<AgentSnapshotDto>,
 	search: Option<Entity<ComposerInput>>,
 	read: Option<Task<()>>,
 	mutation: Option<Task<()>>,
-	busy: Option<String>,
+	pub(super) busy: Option<String>,
 	feedback: Option<String>,
 	sort: Sort,
 	rows: Rc<[Row]>,
 	prepared: Option<(String, Sort, u64)>,
 	revision: u64,
-	confirmation: Option<(Vec<String>, Instant)>,
+	confirmation: Option<(Vec<(EntityId, WireText)>, Instant)>,
 	confirmation_task: Option<Task<()>>,
-	deleting: bool,
-	selecting: bool,
-	selected: BTreeSet<String>,
+	pub(super) deleting: bool,
+	selection: Selection,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -72,7 +76,29 @@ struct Row {
 	updated: i64,
 }
 
+fn message_excerpt(items: impl DoubleEndedIterator<Item = AgentTimelineContent>) -> Option<String> {
+	let text = items.rev().find_map(|item| match item {
+		AgentTimelineContent::Item { kind, text, phase, .. }
+			if matches!(kind.as_str(), "userMessage" | "agentMessage")
+				&& phase.as_deref() != Some("commentary")
+				&& !text.trim().is_empty() =>
+			Some(text),
+		AgentTimelineContent::Speech { text, .. } if !text.trim().is_empty() => Some(text),
+		_ => None,
+	})?;
+	let mut chars = text.trim().chars();
+	let mut excerpt: String = chars.by_ref().take(1600).collect();
+	if chars.next().is_some() {
+		excerpt.push('…')
+	}
+	Some(excerpt)
+}
+
 impl Catalog {
+	pub(in crate::shell::agent_surface) fn count(&self) -> Option<usize> {
+		self.data.as_ref().map(|data| data.archived_work_ids.len())
+	}
+
 	fn prepare_rows(&mut self, query: &str) {
 		let key = (query.to_owned(), self.sort, self.revision);
 		if self.prepared.as_ref() == Some(&key) {
@@ -94,14 +120,18 @@ impl Catalog {
 					format!("{} {}", title, project.as_deref().unwrap_or_default()).to_lowercase();
 				query.split_whitespace().all(|word| text.contains(word)).then(|| {
 					let (day, clock) = crate::ui_time::local_parts(item.updated_at_micros);
-					let date = format!("{day} {clock}");
+					let updated = if item.updated_at_micros > 0 {
+						format!("Updated {day} {clock}")
+					} else {
+						"Update time unavailable".to_owned()
+					};
 					Row {
 						id: item.id.clone(),
 						title,
-						metadata: project.as_ref().map_or_else(
-							|| date.clone(),
-							|name| format!("Project: {name}\nArchived: {date}"),
-						),
+						metadata: match &project {
+							Some(name) => format!("Project: {name}\n{updated}"),
+							None => updated,
+						},
 						project,
 						day,
 						clock,
@@ -116,21 +146,29 @@ impl Catalog {
 			Sort::Name => a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)),
 		});
 		self.rows = rows.into();
-		self.selected.retain(|id| self.rows.iter().any(|row| &row.id == id));
+		if !self.rows.iter().any(|row| Some(&row.id) == self.preview.as_ref()) {
+			self.preview = self.rows.first().map(|row| row.id.clone());
+			self.compact_reader = false;
+		}
+		self.selection.ids.retain(|id| self.rows.iter().any(|row| &row.id == id));
 		self.prepared = Some(key);
 	}
 
-	fn confirming(&self, id: &str) -> bool {
+	pub(super) fn confirming(&self, id: &str) -> bool {
 		self.confirmation.as_ref().is_some_and(|(owners, at)| {
-			owners.len() == 1 && owners[0] == id && at.elapsed() < Duration::from_secs(5)
+			owners.len() == 1 && owners[0].0.as_str() == id && at.elapsed() < Duration::from_secs(5)
 		})
+	}
+
+	fn groups_by_date(&self) -> bool {
+		self.sort != Sort::Name
 	}
 
 	fn confirming_selection(&self) -> bool {
 		self.confirmation.as_ref().is_some_and(|(owners, at)| {
 			!owners.is_empty()
-				&& owners.len() == self.selected.len()
-				&& owners.iter().all(|id| self.selected.contains(id))
+				&& owners.len() == self.selection.ids.len()
+				&& owners.iter().all(|(id, _)| self.selection.ids.contains(id.as_str()))
 				&& at.elapsed() < Duration::from_secs(5)
 		})
 	}
@@ -140,12 +178,13 @@ impl Catalog {
 		self.confirmation_task = None;
 	}
 
-	fn toggle_selected(&mut self, id: &str) {
-		self.selecting = true;
+	fn clear_selection(&mut self) {
+		self.selection = Selection::default();
+	}
+
+	fn toggle_selected(&mut self, id: &str, extend: bool) {
 		self.cancel_confirmation();
-		if !self.selected.remove(id) {
-			self.selected.insert(id.into());
-		}
+		self.selection.toggle(self.rows.iter().map(|r| r.id.as_str()), id, extend);
 	}
 
 	fn parent_depth(&self, id: &str) -> usize {
@@ -194,19 +233,23 @@ impl AgentSurface {
 	pub(crate) fn dismiss_catalog_selection(&mut self, cx: &mut Context<Self>) -> bool {
 		if self.workspace.archives.mutation.is_some()
 			|| (self.workspace.archives.confirmation.is_none()
-				&& !self.workspace.archives.selecting)
+				&& !self.workspace.archives.selection.editing)
 		{
 			return false;
 		}
-		self.exit_archive_selection(cx);
+		self.workspace.archives.cancel_confirmation();
+		self.workspace.archives.clear_selection();
+		cx.notify();
 		true
 	}
 
 	pub(in crate::shell::agent_surface) fn clear_archive_selection(&mut self) {
+		self.workspace.archives.preview_read = None;
+		self.workspace.archives.excerpts.clear();
+		self.workspace.archives.compact_reader = false;
 		self.workspace.archives.open_after_read = None;
 		self.workspace.archives.cancel_confirmation();
-		self.workspace.archives.selected.clear();
-		self.workspace.archives.selecting = false;
+		self.workspace.archives.clear_selection();
 	}
 
 	pub(in crate::shell::agent_surface) fn open_archived_conversation(
@@ -237,14 +280,18 @@ impl AgentSurface {
 			let search = cx.new(|cx| {
 				ComposerInput::with_placeholder(
 					48,
-					"Search archived conversations…",
-					"Search archived conversations by agent or project",
+					"Search by title or project",
+					"Search archived conversations by title or project",
 					cx,
 				)
 			});
-			cx.observe(&search, |s, _, cx| {
+			cx.subscribe(&search, |s, _, event, cx| {
+				if !matches!(event, crate::composer_input::ComposerEvent::Changed) {
+					return;
+				}
+				s.workspace.archives.list_scroll.set_offset(Default::default());
 				s.workspace.archives.cancel_confirmation();
-				s.workspace.archives.selected.clear();
+				s.workspace.archives.clear_selection();
 				cx.notify();
 			})
 			.detach();
@@ -289,7 +336,7 @@ impl AgentSurface {
 					_ => {
 						s.workspace.archives.open_after_read = None;
 						s.workspace.archives.feedback =
-							Some("Could not load the archive. Reopen Archive to retry.".into());
+							Some("Could not load archived conversations.".into());
 					},
 				}
 				cx.notify();
@@ -297,31 +344,118 @@ impl AgentSurface {
 		}));
 	}
 
-	fn unarchive_catalog_item(&mut self, id: &str, cx: &mut Context<Self>) {
-		if self.workspace.archives.mutation.is_some() {
+	fn read_archive_excerpt(&mut self, cx: &mut Context<Self>) {
+		let catalog = &self.workspace.archives;
+		let Some(work) = catalog.preview.as_deref().and_then(|id| catalog.archived_work(id)) else {
+			return;
+		};
+		let Some(thread) = work.codex_thread_id.as_deref() else { return };
+		if catalog.preview_read.is_some() || catalog.excerpts.contains_key(thread) {
 			return;
 		}
-		let Some(data) = &self.workspace.archives.data else { return };
-		let Some(item) = data
-			.work_items
-			.iter()
-			.find(|item| item.id == id && data.archived_work_ids.contains(id))
-		else {
+		let (Some(profile), Ok(work_id), Ok(thread_id)) = (
+			self.profile.clone(),
+			EntityId::new(work.id.clone()),
+			EntityId::new(thread.to_owned()),
+		) else {
 			return;
 		};
-		let (Some(profile), Some(thread), Ok(work_id)) =
-			(self.profile.clone(), item.codex_thread_id.clone(), EntityId::new(id.to_owned()))
-		else {
+		let thread = thread.to_owned();
+		let read = cx.background_executor().spawn(async move {
+			let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
+			let result = runtime
+				.block_on(AgentClient::new(profile).timeline(work_id, thread_id, None))
+				.map_err(|_| ())?;
+			match result {
+				AgentTimelineResult::Available { page, .. } =>
+					Ok(message_excerpt(page.entries.into_iter().map(|entry| entry.content))),
+				AgentTimelineResult::Saved { items, .. }
+				| AgentTimelineResult::Summary { items, .. } => Ok(message_excerpt(items.into_iter())),
+				_ => Err(()),
+			}
+		});
+		self.workspace.archives.preview_read = Some(cx.spawn(async move |surface, cx| {
+			let excerpt = read.await;
+			let _ = surface.update(cx, |s, cx| {
+				s.workspace.archives.excerpts.insert(thread, excerpt);
+				s.workspace.archives.preview_read = None;
+				cx.notify();
+			});
+		}));
+	}
+
+	fn preview_archive_row(&mut self, id: &str, compact: bool, cx: &mut Context<Self>) {
+		let catalog = &mut self.workspace.archives;
+		if catalog.confirmation.is_some() || catalog.mutation.is_some() {
 			return;
-		};
-		let Ok(thread_id) = WireText::new(thread.clone()) else { return };
+		}
+		if catalog.preview.as_deref() != Some(id) || compact != catalog.compact_reader {
+			catalog.preview = Some(id.into());
+			catalog.compact_reader = compact;
+			cx.notify();
+		}
+	}
+
+	pub(super) fn archived_thread(&self, id: &str) -> Option<&str> {
+		if self.selected.as_deref() == Some(id)
+			&& self.archive.owner.as_deref() == Some(id)
+			&& let Some(AgentArchiveResult::Archived { thread_id }) = &self.archive.result
+		{
+			return Some(thread_id);
+		}
+		self.workspace
+			.archives
+			.archived_work(id)
+			.or_else(|| {
+				self.snapshot
+					.as_ref()
+					.filter(|s| s.archived_work_ids.contains(id))?
+					.work_items
+					.iter()
+					.find(|w| w.id == id)
+			})
+			.and_then(|w| w.codex_thread_id.as_deref())
+	}
+
+	fn archive_action_error(&mut self, ids: &[String], message: String) {
+		if let Some(id) = self.selected.as_ref().filter(|id| ids.contains(id)) {
+			self.archive.select(id);
+			self.archive.feedback = message.clone();
+		}
+		self.workspace.archives.feedback = Some(message);
+	}
+
+	pub(super) fn restore_archive(&mut self, id: &str, thread: &str, cx: &mut Context<Self>) {
+		if self.workspace.archives.mutation.is_some() || self.archived_thread(id) != Some(thread) {
+			return;
+		}
 		let id = id.to_owned();
-		self.workspace.archives.busy = Some(id.clone());
-		self.workspace.archives.deleting = false;
-		self.workspace.archives.confirmation = None;
-		self.workspace.archives.feedback = None;
-		// Supersede an older catalog read so it cannot put a restored row back.
-		self.workspace.archives.read = None;
+		let Some(profile) = self.profile.clone() else {
+			self.archive_action_error(std::slice::from_ref(&id), "Service not configured.".into());
+			cx.notify();
+			return;
+		};
+		let (Ok(work_id), Ok(thread_id)) =
+			(EntityId::new(id.clone()), WireText::new(thread.to_owned()))
+		else {
+			return;
+		};
+		let thread = thread.to_owned();
+		let catalog = &mut self.workspace.archives;
+		catalog.busy = Some(id.clone());
+		catalog.deleting = false;
+		catalog.cancel_confirmation();
+		catalog.feedback = None;
+		catalog.read = None;
+		// A read started before the user's action must not restore the old state.
+		if self.selected.as_ref() == Some(&id) {
+			self.archive.owner = Some(id.clone());
+			self.archive.epoch = self.archive.epoch.wrapping_add(1);
+			self.archive.request = None;
+			self.archive.result = None;
+			self.archive.feedback.clear();
+		}
+		let epoch = self.archive.epoch;
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
 			let client = AgentClient::new(profile);
@@ -331,35 +465,58 @@ impl AgentSurface {
 				AgentActionDto::RestoreArchivedThread { work_id: work_id.clone(), thread_id },
 				key,
 			));
-			let state = runtime.block_on(client.archive_state(work_id)).ok();
-			if matches!(state, Some(AgentArchiveResult::Active { thread_id }) if thread_id == thread)
-			{
-				Some(Ok(runtime.block_on(client.query()).ok()))
-			} else if let Ok(decodex_protocol::AgentCommandResponse::Rejected { error }) = response
-			{
-				Some(Err(super::super::command_rejection_message(&error)))
+			let state = super::bind_readback(
+				runtime
+					.block_on(client.archive_state(work_id))
+					.unwrap_or(AgentArchiveResult::Unavailable),
+				&thread,
+			);
+			let active = if matches!(state, AgentArchiveResult::Active { .. }) {
+				runtime.block_on(client.query()).ok()
 			} else {
 				None
-			}
+			};
+			let error = match response {
+				Ok(decodex_protocol::AgentCommandResponse::Rejected { error }) =>
+					Some(super::super::command_rejection_message(&error)),
+				_ => None,
+			};
+			Some((state, active, error))
 		});
 		self.workspace.archives.mutation = Some(cx.spawn(async move |surface, cx| {
-			let result = request.await;
+			let (state, active, error) =
+				request.await.unwrap_or((AgentArchiveResult::Unavailable, None, None));
 			let _ = surface.update(cx, |s, cx| {
+				let restored = matches!(state, AgentArchiveResult::Active { .. });
 				s.workspace.archives.mutation = None;
 				s.workspace.archives.busy = None;
-				if let Some(Ok(snapshot)) = result {
+				if s.selected.as_ref() == Some(&id)
+					&& s.archive.owner.as_ref() == Some(&id)
+					&& s.archive.epoch == epoch
+				{
+					s.archive.result = Some(state);
+					s.archive.last_read = Some(Instant::now());
+				}
+				if restored {
 					if let Some(data) = &mut s.workspace.archives.data {
 						data.archived_work_ids.remove(&id);
 					}
 					s.workspace.archives.revision += 1;
-					if let Some(snapshot) = snapshot {
-						s.apply_refreshed_snapshot(Ok(snapshot), cx);
+					if let Some(AgentSnapshotResult::Available(snapshot)) = active {
+						s.apply_refreshed_snapshot(
+							Ok(AgentSnapshotResult::Available(snapshot)),
+							cx,
+						);
+					} else {
+						s.refresh(cx);
 					}
 				} else {
-					s.workspace.archives.feedback =
-						Some(result.and_then(Result::err).unwrap_or_else(|| {
-							"Unarchive not confirmed. Reopen Archive to check.".into()
-						}));
+					s.archive_action_error(
+						std::slice::from_ref(&id),
+						error.unwrap_or_else(|| {
+							"Could not confirm that the conversation was restored.".into()
+						}),
+					);
 				}
 				cx.notify();
 			});
@@ -372,28 +529,37 @@ impl AgentSurface {
 	}
 
 	fn delete_archive_items(&mut self, mut ids: Vec<String>, cx: &mut Context<Self>) {
-		if self.workspace.archives.mutation.is_some()
-			|| ids.is_empty()
-			|| ids.iter().any(|id| self.workspace.archives.archived_work(id).is_none())
-		{
+		if self.workspace.archives.mutation.is_some() || ids.is_empty() {
 			return;
 		}
 		// Native deletion includes descendants. Delete selected children first so
 		// their individual receipts do not race an earlier parent deletion.
 		ids.sort_by_cached_key(|id| std::cmp::Reverse(self.workspace.archives.parent_depth(id)));
+		let Some(targets) = ids
+			.iter()
+			.map(|id| {
+				Some((
+					EntityId::new(id.clone()).ok()?,
+					WireText::new(self.archived_thread(id)?).ok()?,
+				))
+			})
+			.collect::<Option<Vec<_>>>()
+		else {
+			return;
+		};
 		if !self
 			.workspace
 			.archives
 			.confirmation
 			.as_ref()
-			.is_some_and(|(owners, at)| owners == &ids && at.elapsed() < Duration::from_secs(5))
+			.is_some_and(|(owners, at)| owners == &targets && at.elapsed() < Duration::from_secs(5))
 		{
 			let now = Instant::now();
-			self.workspace.archives.confirmation = Some((ids.clone(), now));
+			self.workspace.archives.confirmation = Some((targets.clone(), now));
 			self.workspace.archives.confirmation_task = Some(cx.spawn(async move |surface, cx| {
 				cx.background_executor().timer(Duration::from_secs(5)).await;
 				let _ = surface.update(cx, |s, cx| {
-					if s.workspace.archives.confirmation.as_ref() == Some(&(ids, now)) {
+					if s.workspace.archives.confirmation.as_ref() == Some(&(targets, now)) {
 						s.workspace.archives.confirmation = None;
 						cx.notify();
 					}
@@ -403,18 +569,11 @@ impl AgentSurface {
 			return;
 		}
 		let Some(profile) = self.profile.clone() else {
+			self.workspace.archives.cancel_confirmation();
+			self.archive_action_error(&ids, "Service not configured.".into());
+			cx.notify();
 			return;
 		};
-		let targets: Vec<_> = ids
-			.iter()
-			.filter_map(|id| {
-				let thread = self.workspace.archives.archived_work(id)?.codex_thread_id.clone()?;
-				Some((id.clone(), EntityId::new(id.clone()).ok()?, WireText::new(thread).ok()?))
-			})
-			.collect();
-		if targets.len() != ids.len() {
-			return;
-		}
 		self.workspace.archives.cancel_confirmation();
 		self.workspace.archives.busy = ids.first().cloned();
 		self.workspace.archives.deleting = true;
@@ -425,7 +584,8 @@ impl AgentSurface {
 			let client = AgentClient::new(profile);
 			let mut deleted = Vec::new();
 			let mut refusal = None;
-			for (id, work_id, thread_id) in targets {
+			for (work_id, thread_id) in targets {
+				let id = work_id.as_str().to_owned();
 				let key = IdempotencyKey::new(super::super::unique_command()).ok()?;
 				let response = runtime.block_on(
 					client
@@ -464,23 +624,46 @@ impl AgentSurface {
 						data.archived_work_ids.retain(|id| !deleted.contains(id));
 					}
 					s.workspace.archives.revision += 1;
-					s.workspace.archives.selected.retain(|id| !deleted.contains(id));
+					s.workspace.archives.selection.ids.retain(|id| !deleted.contains(id));
+					if s.workspace.archives.selection.ids.is_empty() {
+						s.workspace.archives.clear_selection();
+					}
 					if s.workspace.archives.viewed.as_ref().is_some_and(|id| deleted.contains(id)) {
 						s.workspace.archives.viewed = None;
 					}
 					let remaining = ids.len() - deleted.len();
 					if remaining > 0 {
-						s.workspace.archives.feedback = Some(format!(
-							"{remaining} not deleted. {}",
-							refusal.as_deref().unwrap_or("Check the selection before retrying.")
-						));
+						s.archive_action_error(
+							&ids.iter()
+								.filter(|id| !deleted.contains(id))
+								.cloned()
+								.collect::<Vec<_>>(),
+							format!(
+								"{remaining} not deleted. {}",
+								refusal
+									.as_deref()
+									.unwrap_or("Check the selection before retrying.")
+							),
+						);
 					}
-					if let Some(active) = active {
-						s.apply_refreshed_snapshot(Ok(active), cx);
+					if let Some(AgentSnapshotResult::Available(active)) = active {
+						s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(active)), cx);
+					} else if !deleted.is_empty() {
+						if let Some(mut known) = s.snapshot.clone() {
+							known.work_items.retain(|w| !deleted.contains(&w.id));
+							known.archived_work_ids.retain(|id| !deleted.contains(id));
+							s.apply_refreshed_snapshot(
+								Ok(AgentSnapshotResult::Available(known)),
+								cx,
+							);
+						}
+						s.refresh(cx);
 					}
 				} else {
-					s.workspace.archives.feedback =
-						Some("Deletion not confirmed. Reopen Archive to check.".into());
+					s.archive_action_error(
+						&ids,
+						"Check the archive before retrying. Deletion is unconfirmed.".into(),
+					);
 				}
 				cx.notify();
 			});
@@ -488,275 +671,194 @@ impl AgentSurface {
 		cx.notify();
 	}
 
-	fn archive_row_checkbox(&self, item: &Row, cx: &mut Context<Self>) -> AnyElement {
-		let id = &item.id;
-		let selected = self.workspace.archives.selected.contains(id);
-		let check_id = id.clone();
-		let check_key = id.clone();
-		archive_checkbox(
-			format!("select-archive-{id}"),
-			format!("Select {}", item.title),
-			selected,
-			false,
-		)
-		.on_click(cx.listener(move |s, _, _, cx| {
-			cx.stop_propagation();
-			if s.workspace.archives.mutation.is_none() {
-				s.workspace.archives.toggle_selected(&check_id);
-				cx.notify();
-			}
-		}))
-		.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-			if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-				cx.stop_propagation();
-				if s.workspace.archives.mutation.is_none() {
-					s.workspace.archives.toggle_selected(&check_key);
-					cx.notify();
-				}
-			}
-		}))
-		.smooth()
-		.enabled(self.workspace.archives.mutation.is_none())
-		.into_any_element()
-	}
-
-	fn archive_restore_action(&self, item: &Row, cx: &mut Context<Self>) -> AnyElement {
+	pub(super) fn archive_maintenance_actions(
+		&self,
+		id: &str,
+		title: &str,
+		focus: Option<&gpui::FocusHandle>,
+		cx: &Context<Self>,
+	) -> [AnyElement; 2] {
 		let catalog = &self.workspace.archives;
-		let id = &item.id;
-		let restore_id = id.clone();
-		let restore_key = id.clone();
-		let busy = catalog.busy.as_ref() == Some(id);
-		let unavailable = catalog.mutation.is_some();
-		archive_action(
+		let busy = catalog.busy.as_deref() == Some(id);
+		let thread = self.archived_thread(id).map(str::to_owned);
+		let enabled = thread.is_some() && catalog.mutation.is_none();
+		let confirming = catalog.confirming(id);
+		let restore_id = id.to_owned();
+		let restore = archive_action(
 			format!("unarchive-{id}"),
 			Symbol::Unarchive,
-			if busy && !catalog.deleting { "Restoring…" } else { "Unarchive" },
+			if busy && !catalog.deleting { "Unarchiving…" } else { "Unarchive" },
 			None,
 		)
-		.aria_label(format!("Unarchive {}", item.title))
-		.when(unavailable, |d| d.opacity(0.45))
-		.on_click(cx.listener(move |s, _, _, cx| {
-			cx.stop_propagation();
-			s.unarchive_catalog_item(&restore_id, cx);
-		}))
-		.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-			if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-				cx.stop_propagation();
-				s.unarchive_catalog_item(&restore_key, cx);
-			}
-		}))
-		.smooth()
-		.enabled(catalog.mutation.is_none())
-		.into_any_element()
-	}
-
-	fn archive_delete_action(&self, item: &Row, cx: &mut Context<Self>) -> AnyElement {
-		let catalog = &self.workspace.archives;
-		let id = &item.id;
-		let delete_id = id.clone();
-		let delete_key = id.clone();
-		let busy = catalog.busy.as_ref() == Some(id);
-		let unavailable = catalog.mutation.is_some();
-		let confirming = catalog.confirming(id);
-		archive_action(
+		.aria_label(format!("Unarchive {title}"))
+		.when_some(focus, |button, focus| button.track_focus(focus));
+		let delete_id = id.to_owned();
+		let delete = archive_action(
 			format!("delete-archive-{id}"),
 			Symbol::Trash,
 			if busy && catalog.deleting {
 				"Deleting…"
-			} else if confirming {
-				"Delete permanently"
 			} else {
-				"Delete"
+				"Delete (click twice to confirm)"
 			},
-			catalog
-				.confirmation
-				.as_ref()
-				.filter(|(owners, _)| owners.as_slice() == [item.id.as_str()])
-				.map(|(_, at)| *at),
+			catalog.confirmation.as_ref().filter(|_| confirming).map(|(_, at)| *at),
 		)
 		.aria_label(format!(
-			"{} {}",
-			if confirming { "Confirm permanent deletion of" } else { "Delete" },
-			item.title
-		))
-		.when(unavailable, |d| d.opacity(0.45))
-		.when(confirming, |d| {
-			d.text_color(ui_theme::rgb(ui_theme::ERROR))
-				.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.12))
-				.border_color(ui_theme::rgb(ui_theme::ERROR).opacity(0.35))
-		})
-		.on_click(cx.listener(move |s, _, _, cx| {
-			cx.stop_propagation();
-			s.delete_archive_item(&delete_id, cx);
-		}))
-		.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-			if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-				cx.stop_propagation();
-				s.delete_archive_item(&delete_key, cx);
-			}
-		}))
-		.smooth()
-		.enabled(!unavailable)
-		.into_any_element()
+			"{} {title} and any subagents",
+			if confirming { "Permanently delete" } else { "Delete" }
+		));
+		[
+			super::super::catalog_action(
+				restore.when(!enabled, |b| b.opacity(0.45)),
+				cx,
+				move |s, _, cx| {
+					if let Some(thread) = &thread {
+						s.restore_archive(&restore_id, thread, cx);
+					}
+				},
+			),
+			super::super::catalog_action(
+				delete.when(!enabled, |b| b.opacity(0.45)),
+				cx,
+				move |s, _, cx| s.delete_archive_item(&delete_id, cx),
+			),
+		]
 	}
 
-	fn archive_open_action(&self, item: &Row, cx: &mut Context<Self>) -> AnyElement {
-		let id = &item.id;
-		let open_id = id.clone();
-		let open_key = id.clone();
-		archive_action(format!("open-archive-{id}"), Symbol::Forward, "Open conversation", None)
-			.aria_label(format!("Open archived {}", item.title))
-			.on_click(cx.listener(move |s, _, _, cx| {
-				cx.stop_propagation();
-				s.open_archived_conversation(&open_id, cx);
-			}))
-			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-					cx.stop_propagation();
-					s.open_archived_conversation(&open_key, cx);
-				}
-			}))
-			.smooth()
-			.enabled(self.workspace.archives.mutation.is_none())
-			.into_any_element()
-	}
-
-	fn archive_row_content(&self, item: &Row) -> AnyElement {
-		let catalog = &self.workspace.archives;
-		let detail = item.metadata.clone();
+	fn archive_row_metadata(&self, item: &Row) -> gpui::Div {
+		let project_id = item.id.clone();
+		let time_id = item.id.clone();
 		gpui::div()
 			.min_w_0()
-			.flex_1()
 			.flex()
 			.items_center()
-			.gap(gpui::px(8.))
-			.child(ArchiveRowTitle {
-				id: item.id.clone(),
-				title: item.title.clone(),
-				project: item.project.clone(),
-			})
+			.gap_2()
+			.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+			.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+			.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+			.children(item.project.as_ref().map(|project| {
+				gpui::div()
+					.debug_selector(move || format!("archive-project-{project_id}"))
+					.min_w_0()
+					.truncate()
+					.child(project.clone())
+			}))
 			.child(
 				gpui::div()
-					.id(gpui::SharedString::from(format!("archive-time-{}", item.id)))
-					.debug_selector({
-						let id = item.id.clone();
-						move || format!("archive-time-{id}")
-					})
+					.id(gpui::SharedString::from(format!("archive-time-{time_id}")))
+					.hover_hint(item.metadata.clone())
+					.debug_selector(move || format!("archive-time-{time_id}"))
 					.flex_none()
-					.min_w(gpui::px(if catalog.sort == Sort::Name { 78. } else { 36. }))
-					.text_right()
 					.font_features(ui_theme::tabular_figures())
-					.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-					.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-					.hover_hint(detail.clone())
-					.child(if catalog.sort == Sort::Name {
+					.child(if !self.workspace.archives.groups_by_date() {
 						item.day.clone()
 					} else {
 						item.clock.clone()
 					}),
 			)
-			.into_any_element()
 	}
 
-	fn archive_row(&self, item: &Row, index: usize, cx: &mut Context<Self>) -> ArchiveRow {
+	fn archive_row(
+		&self,
+		item: &Row,
+		wide: bool,
+		cx: &mut Context<Self>,
+	) -> gpui::Stateful<gpui::Div> {
 		let catalog = &self.workspace.archives;
 		let id = item.id.clone();
+		let check_id = format!("archive-check-{id}");
 		let row_id = id.clone();
 		let row_key = id.clone();
-		let selecting = catalog.selecting;
-		let selected = catalog.selected.contains(&id);
-		ArchiveRow {
-			id: id.clone(),
-			active: selecting,
-			checkbox: self.archive_row_checkbox(item, cx),
-			actions: [
-				(!selecting).then(|| self.archive_restore_action(item, cx)),
-				(!selecting).then(|| self.archive_delete_action(item, cx)),
-				Some(self.archive_open_action(item, cx)),
-			],
-			row: gpui::div()
-				.id(gpui::SharedString::from(format!("archived-{id}")))
-				.debug_selector(move || format!("archived-{id}"))
-				.role(Role::CheckBox)
-				.aria_label(format!("Select {}", item.title))
-				.aria_toggled(if selected { gpui::Toggled::True } else { gpui::Toggled::False })
-				.aria_description(item.metadata.clone())
-				.tab_index(0)
-				.flex_none()
-				.min_w_0()
-				.min_h(gpui::px(40.))
-				.px(gpui::px(ROW_TEXT_INSET))
-				.py(gpui::px(7.))
-				.flex()
-				.items_center()
-				.gap(gpui::px(8.))
-				.rounded(gpui::px(4.))
-				.bg(ui_theme::rgb(ui_theme::TEXT).opacity(if index.is_multiple_of(2) {
-					0.018
-				} else {
-					0.
-				}))
-				.relative()
-				.cursor_pointer()
-				.map(|row| {
-					super::super::navigation_sidebar::conversation_row_feedback(row, selected)
-				})
-				.on_click(cx.listener(move |s, _, _, cx| {
-					s.select_archive_row(&row_id, cx);
-				}))
-				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-					if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-						cx.stop_propagation();
-						s.select_archive_row(&row_key, cx);
+
+		let selected = catalog.selection.ids.contains(&id);
+		let selecting = catalog.selection.editing;
+		let actions = format!("archive-actions-{id}");
+		let focus = wide && catalog.preview.as_deref() == Some(&item.id);
+		browser::conversation_row(format!("archived-{id}"), focus)
+			.role(Role::CheckBox)
+			.aria_label(format!("Select {}", item.title))
+			.aria_toggled(if selected { gpui::Toggled::True } else { gpui::Toggled::False })
+			.aria_description(item.metadata.clone())
+			.when(!wide, |row| row.h_auto().min_h(gpui::px(40.)).py(gpui::px(4.)))
+			.when(wide, |row| {
+				let id = item.id.clone();
+				row.on_hover(cx.listener(move |s, over: &bool, _, cx| {
+					if *over {
+						s.preview_archive_row(&id, false, cx);
 					}
 				}))
-				.child(self.archive_row_content(item)),
-		}
-	}
-
-	fn archive_section(&self, group: &[Row], cx: &mut Context<Self>) -> gpui::Div {
-		let catalog = &self.workspace.archives;
-		let first = &group[0];
-		let column = gpui::div()
-			.id(gpui::SharedString::from(format!("archive-section-{}", first.id)))
-			.w_full()
-			.flex_none()
-			.min_w_0()
-			.flex()
-			.flex_col()
-			.gap(gpui::px(0.))
-			.children(
-				group.iter().enumerate().map(|(index, item)| self.archive_row(item, index, cx)),
-			);
-		let heading_id = first.id.clone();
-		gpui::div()
-			.w_full()
-			.flex_none()
-			.flex()
-			.flex_col()
-			.gap(gpui::px(6.))
-			.when(catalog.sort != Sort::Name, |section| {
-				section.child(
-					gpui::div()
-						.id(gpui::SharedString::from(format!("archive-date-{}", first.id)))
-						.debug_selector(move || format!("archive-date-{heading_id}"))
-						.role(Role::Heading)
-						.aria_label(first.day.clone())
-						.flex_none()
-						.ml(gpui::px(ROW_TEXT_INSET))
-						.pt(gpui::px(6.))
-						.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
-						.font_weight(gpui::FontWeight::NORMAL)
-						.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-						.text_color(ui_theme::rgb(ui_theme::TEXT).opacity(0.78))
-						.child(first.day.clone()),
-				)
 			})
-			.child(column)
+			.on_click(cx.listener(move |s, event: &gpui::ClickEvent, _, cx| {
+				s.toggle_archived_conversation(&row_id, event.modifiers().shift, cx);
+			}))
+			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
+					cx.stop_propagation();
+					s.toggle_archived_conversation(&row_key, e.keystroke.modifiers.shift, cx);
+				}
+			}))
+			.child(
+				gpui::div()
+					.min_w_0()
+					.flex_1()
+					.flex()
+					.items_center()
+					.child(LeadingCheck { id: check_id, selecting, checked: selected })
+					.child(
+						gpui::div()
+							.flex_1()
+							.min_w_0()
+							.flex()
+							.flex_col()
+							.child(
+								browser::row_title()
+									.flex_none()
+									.debug_selector({
+										let id = item.id.clone();
+										move || format!("archive-title-{id}")
+									})
+									.when(wide, |title| title.truncate())
+									.when(!wide, |title| title.line_clamp(2).text_ellipsis())
+									.child(item.title.clone()),
+							)
+							.when(!wide, |column| column.child(self.archive_row_metadata(item))),
+					),
+			)
+			.child(
+				ui_theme::inline_action_group()
+					.debug_selector(move || actions.clone())
+					.when(!wide, |actions| {
+						let id = item.id.clone();
+						actions.child(browser::quick_action(
+							format!("preview-archive-{id}"),
+							Symbol::Eye,
+							format!("Preview {}", item.title),
+							cx,
+							move |s, _, cx| s.preview_archive_row(&id, true, cx),
+						))
+					})
+					.child(self.archive_open_action(item, cx))
+					.children(self.archive_maintenance_actions(&item.id, &item.title, None, cx)),
+			)
 	}
 
-	fn archive_list(&self, query: &str, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+	fn archive_open_action(&self, item: &Row, cx: &Context<Self>) -> AnyElement {
+		let id = item.id.clone();
+		browser::quick_action(
+			format!("open-archive-{id}"),
+			Symbol::NavigationChats,
+			format!("Open {}", item.title),
+			cx,
+			move |s, _, cx| s.open_archived_conversation(&id, cx),
+		)
+	}
+
+	fn archive_list(
+		&self,
+		query: &str,
+		wide: bool,
+		cx: &mut Context<Self>,
+	) -> gpui::Stateful<gpui::Div> {
 		let catalog = &self.workspace.archives;
 		let rows = &catalog.rows;
 		let mut list = gpui::div()
@@ -766,31 +868,36 @@ impl AgentSurface {
 			.min_h_0()
 			.overflow_y_scroll()
 			.flex()
-			.flex_col()
-			.gap(gpui::px(16.))
-			.pr(gpui::px(10.))
-			// End clearance keeps the last row above the floating actions without resizing the
-			// list.
-			.pb(gpui::px(BATCH_BAR_HEIGHT + BATCH_BAR_INSET * 2.));
-		for group in rows.chunk_by(|a, b| catalog.sort == Sort::Name || a.day == b.day) {
-			list = list.child(self.archive_section(group, cx));
+			.flex_col();
+		let mut sections = browser::Sections::default();
+		for item in rows.iter() {
+			let day = catalog.groups_by_date().then_some(browser::Section::Date(&item.day));
+			list = list.child(sections.row(&item.id, day, self.archive_row(item, wide, cx)));
 		}
 		if rows.is_empty() && catalog.read.is_none() && catalog.feedback.is_none() {
-			list = list.child(
-				gpui::div().p_4().text_color(ui_theme::rgb(ui_theme::TEXT_MUTED)).child(
-					if query.is_empty() {
-						"No archived agents."
-					} else {
-						"No matching archived agents."
-					},
-				),
-			);
+			list = list.child(if query.is_empty() {
+				crate::ui_empty::list_state(
+					Symbol::Archive,
+					"No archived conversations yet",
+					"Restore archived conversations here.",
+				)
+			} else {
+				crate::ui_empty::list_state(
+					Symbol::ActivitySearch,
+					"No matching conversations",
+					"Try another conversation title or project name.",
+				)
+				.children(
+					catalog.search.as_ref().map(|search| self.clear_catalog_search(search, cx)),
+				)
+			});
 		}
 		list
 	}
 
 	pub(in crate::shell::agent_surface) fn render_archive_catalog(
 		&mut self,
+		width: gpui::Pixels,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let query = self
@@ -801,111 +908,205 @@ impl AgentSurface {
 			.map(|s| s.read(cx).content().trim().to_lowercase())
 			.unwrap_or_default();
 		self.workspace.archives.prepare_rows(&query);
+		let wide = browser::wide(width);
 		let catalog = &self.workspace.archives;
-		let list = self.archive_list(&query, cx);
+		let detail = (wide || catalog.compact_reader) && catalog.preview.is_some();
+		let listing = wide || !detail;
+		if detail {
+			self.read_archive_excerpt(cx)
+		}
+		let catalog = &self.workspace.archives;
 		let feedback = catalog.feedback.clone();
 		let initial_read = catalog.read.is_some() && catalog.data.is_none();
-		let body = gpui::div()
-			.id("archive-browser-content")
-			.debug_selector(|| "archive-browser-content".into())
-			.flex_1()
-			.w_full()
-			.max_w(gpui::px(960.))
-			.min_w_0()
-			.min_h_0()
-			.flex()
-			.flex_col()
-			.p_3()
-			.gap_2()
+		let viewport = browser::Viewport::default();
+		let body = browser::frame("archive-browser-content", &viewport)
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
 				if !e.is_held && e.keystroke.key == "escape" && s.dismiss_catalog_selection(cx) {
 					cx.stop_propagation();
 				}
 			}))
-			.child(self.archive_catalog_toolbar(cx))
-			.children(feedback.as_ref().and_then(|message| {
-				ui_feedback::inline_feedback("archive-feedback", "", &Feedback::error(message))
-			}))
-			.children(initial_read.then(|| ui_loading::loading("Reading archive…")))
-			.child(
-				gpui::div()
-					.id("archive-viewport")
-					.debug_selector(|| "archive-viewport".into())
-					.flex_1()
-					.min_h_0()
-					.w_full()
-					.relative()
-					.overflow_hidden()
-					.child(
-						list.smooth_scroll("archive-list-motion")
-							.contain_scroll()
-							.with_scrollbar("archive-scrollbar", "Scroll archive"),
-					)
-					.child(self.archive_selection_bar(cx)),
-			);
-		gpui::div()
-			.size_full()
-			.min_w_0()
-			.min_h_0()
-			.flex()
-			.flex_col()
-			.items_center()
-			.child(body)
+			.when(listing, |body| body.child(self.archive_heading(wide, cx)))
+			.when(!listing, |body| {
+				body.child(browser::back("archive-preview-back", cx, |s, window, cx| {
+					s.workspace.archives.compact_reader = false;
+					if let Some(search) = &s.workspace.archives.search {
+						let focus = search.read(cx).focus_handle(cx);
+						window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+					}
+					cx.notify();
+				}))
+			})
+			.when(listing && (catalog.count() != Some(0) || !query.is_empty()), |body| {
+				body.child(self.archive_catalog_toolbar(wide, cx))
+			})
+			.when(listing && catalog.selection.editing && catalog.confirming_selection(), |body| {
+				body.child(browser::selection_deletion_notice(catalog.selection.ids.len()))
+			})
+			.when_some(feedback, |body, message| {
+				let status = ui_feedback::inline_feedback(
+					"archive-feedback",
+					"",
+					&Feedback::error(&message),
+				);
+				body.child(
+					gpui::div()
+						.flex()
+						.items_center()
+						.gap_1()
+						.child(gpui::div().flex_1().min_w_0().children(status))
+						.when(self.profile.is_some(), |row| {
+							row.child(self.conversation_action_button(
+								"archive-reload".into(),
+								"Reload",
+								"Reload archive",
+								cx,
+								|s, _, cx| {
+									s.load_archive_catalog(cx);
+									cx.notify();
+								},
+							))
+						}),
+				)
+			})
+			.children(initial_read.then(|| ui_loading::loading("Reading archive…")));
+		let list = listing.then(|| {
+			gpui::div()
+				.id("archive-viewport")
+				.debug_selector(|| "archive-viewport".into())
+				.size_full()
+				.min_h_0()
+				.relative()
+				.overflow_hidden()
+				.child(
+					self.archive_list(&query, wide, cx)
+						.smooth_scroll("archive-list-motion")
+						.with_handle(&catalog.list_scroll)
+						.with_overflow_hint()
+						.contain_scroll()
+						.with_scrollbar("archive-scrollbar", "Scroll archive"),
+				)
+				.into_any_element()
+		});
+		let row = catalog
+			.preview
+			.as_deref()
+			.and_then(|id| catalog.rows.iter().find(|r| r.id == id))
+			.filter(|_| detail);
+		let mut body = body
+			.child(browser::panes(list, row.map(|row| self.archive_preview(row, wide, &viewport))));
+		if let Some(row) = row {
+			let thread = catalog.archived_work(&row.id).and_then(|w| w.codex_thread_id.as_deref());
+			if thread.is_some() || !listing {
+				body = body.child(
+					browser::footer(width)
+						.children(thread.map(browser::thread_identifier))
+						.when(!listing, |bar| bar.child(self.archive_open_action(row, cx))),
+				);
+			}
+		}
+		if wide && catalog.confirmation.is_none() {
+			body = browser::navigation(body, cx, |s, forward, window, cx| {
+				let c = &s.workspace.archives;
+				if let Some(input) = c.search.as_ref() {
+					if input.read(cx).is_composing() {
+						return;
+					}
+					window.focus(&input.focus_handle(cx), cx);
+				}
+				let index = c.rows.iter().position(|r| Some(&r.id) == c.preview.as_ref());
+				if let Some(i) = browser::adjacent(forward, index, c.rows.len()) {
+					c.list_scroll.scroll_to_item(i);
+					let id = c.rows[i].id.clone();
+					s.preview_archive_row(&id, false, cx);
+				}
+			});
+		}
+		ui_motion::arrival(if listing { "archive-list" } else { "archive-detail" }, body)
+			.starting_opacity(0.55)
 			.into_any_element()
+	}
+
+	fn archive_preview(&self, row: &Row, wide: bool, viewport: &browser::Viewport) -> AnyElement {
+		let catalog = &self.workspace.archives;
+		let mut article = browser::article(wide, &row.title, Some(row.metadata.clone()));
+		let thread = catalog.archived_work(&row.id).and_then(|w| w.codex_thread_id.as_deref());
+		article = match thread.and_then(|id| catalog.excerpts.get(id)) {
+			Some(Ok(Some(text))) => article.child(super::super::markdown::render(
+				text,
+				&format!("archive-preview-{}", row.id),
+			)),
+			Some(Ok(None)) => article.child(super::super::muted("No recent message to preview.")),
+			None if thread.is_some() && self.profile.is_some() =>
+				article.child(ui_loading::loading("Loading preview")),
+			_ => article.child(super::super::muted("Preview unavailable.")),
+		};
+		browser::reader("archive-preview", format!("archive-{}", row.id), article, viewport)
 	}
 
 	fn select_all_archived(&mut self, cx: &mut Context<Self>) {
 		let catalog = &mut self.workspace.archives;
 		if catalog.mutation.is_none() {
-			catalog.selecting = true;
 			catalog.cancel_confirmation();
-			if catalog.selected.len() == catalog.rows.len() {
-				catalog.selected.clear();
+			if catalog.selection.ids.len() == catalog.rows.len() {
+				catalog.selection.set(Default::default());
 			} else {
-				catalog.selected = catalog.rows.iter().map(|row| row.id.clone()).collect();
+				catalog.selection.set(catalog.rows.iter().map(|row| row.id.clone()).collect());
 			}
 			cx.notify();
 		}
 	}
 
 	fn delete_selected_archives(&mut self, cx: &mut Context<Self>) {
-		self.delete_archive_items(self.workspace.archives.selected.iter().cloned().collect(), cx);
+		self.delete_archive_items(
+			self.workspace.archives.selection.ids.iter().cloned().collect(),
+			cx,
+		);
 	}
 
-	fn select_archive_row(&mut self, id: &str, cx: &mut Context<Self>) {
-		if self.workspace.archives.mutation.is_none() {
-			self.workspace.archives.toggle_selected(id);
-			cx.notify();
+	fn toggle_archived_conversation(&mut self, id: &str, extend: bool, cx: &mut Context<Self>) {
+		if self.workspace.archives.mutation.is_some() {
+			return;
 		}
+		self.workspace.archives.toggle_selected(id, extend);
+		cx.notify();
 	}
 
-	fn exit_archive_selection(&mut self, cx: &mut Context<Self>) {
-		if self.workspace.archives.mutation.is_none() {
-			self.workspace.archives.cancel_confirmation();
-			self.workspace.archives.selected.clear();
-			self.workspace.archives.selecting = false;
-			cx.notify();
-		}
-	}
-
-	fn archive_selection_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		ArchiveSelectionOverlay {
-			visible: self.workspace.archives.selecting,
-			child: self.archive_selection_content(cx),
-		}
+	fn archive_heading(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement {
+		let catalog = &self.workspace.archives;
+		let selecting = catalog.selection.editing;
+		let content = if selecting {
+			self.archive_selection_content(cx)
+		} else {
+			crate::ui_empty::catalog_heading(
+				Symbol::Archive,
+				catalog.count().map_or_else(|| "Archived".into(), |n| format!("Archived ({n})")),
+			)
+			.into_any_element()
+		};
+		gpui::div()
+			.id("archive-heading")
+			.flex_none()
+			.h(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
+			.when(wide, |row| row.w(gpui::relative(browser::LIST_FRACTION)))
+			.child(
+				ui_motion::arrival(
+					if selecting { "archive-selected" } else { "archive-browsing" },
+					content,
+				)
+				.starting_opacity(0.35),
+			)
 	}
 
 	fn archive_selection_content(&self, cx: &mut Context<Self>) -> AnyElement {
 		let catalog = &self.workspace.archives;
 		let confirming = catalog.confirming_selection();
 		let unavailable = catalog.mutation.is_some();
-		let delete_enabled = !unavailable && !catalog.selected.is_empty();
-		let all = !catalog.rows.is_empty() && catalog.selected.len() == catalog.rows.len();
-		let check = archive_checkbox(
-			"select-all-archives".into(),
-			"Select all matching agents".into(),
+
+		let all = !catalog.rows.is_empty() && catalog.selection.ids.len() == catalog.rows.len();
+		let check = selection::select_all_button(
+			"select-all-archives",
 			all,
-			!all && !catalog.selected.is_empty(),
+			!all && !catalog.selection.ids.is_empty(),
 		)
 		.on_click(cx.listener(|s, _, _, cx| s.select_all_archived(cx)))
 		.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
@@ -917,20 +1118,15 @@ impl AgentSurface {
 		let delete = archive_action(
 			"delete-archive-selection",
 			Symbol::Trash,
-			"Delete selected agents and their subagents",
+			"Delete selected conversations and their subagents",
 			catalog.confirmation.as_ref().filter(|_| confirming).map(|(_, at)| *at),
 		)
 		.aria_label(if confirming {
-			"Confirm deletion of selected agents"
+			"Permanently delete selected conversations and any subagents"
 		} else {
-			"Delete selected agents"
+			"Delete selected conversations and any subagents"
 		})
-		.when(confirming, |d| {
-			d.text_color(ui_theme::rgb(ui_theme::ERROR))
-				.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.12))
-				.border_color(ui_theme::rgb(ui_theme::ERROR).opacity(0.35))
-		})
-		.when(!delete_enabled, |d| d.opacity(0.4).cursor_default())
+		.when(unavailable, |d| d.opacity(0.4).cursor_default())
 		.on_click(cx.listener(|s, _, _, cx| s.delete_selected_archives(cx)))
 		.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
 			if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
@@ -938,243 +1134,62 @@ impl AgentSurface {
 				s.delete_selected_archives(cx);
 			}
 		}));
-		let selected_count = catalog.selected.len();
-		let clear =
-			archive_action("exit-archive-selection", Symbol::Close, "Exit selection mode", None)
-				.aria_label("Exit selection mode")
-				.on_click(cx.listener(|s, _, _, cx| s.exit_archive_selection(cx)))
-				.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-					if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-						cx.stop_propagation();
-						s.exit_archive_selection(cx);
-					}
-				}));
-		ui_theme::canvas_control_group()
+		let selected_count = catalog.selection.ids.len();
+		gpui::div()
 			.id("archive-batch-bar")
 			.debug_selector(|| "archive-batch-bar".into())
-			.h(gpui::px(BATCH_BAR_HEIGHT))
-			.px(gpui::px(10.))
-			.gap(gpui::px(10.))
-			.occlude()
-			.text_color(ui_theme::rgb(ui_theme::TEXT))
+			.w_full()
+			.min_w_0()
+			.h_full()
+			.flex()
+			.items_center()
+			.justify_between()
+			.child(selection::heading(
+				"archive-exit-selection",
+				format!("{selected_count} {}", if unavailable { "deleting…" } else { "selected" }),
+				cx,
+				|s, _, cx| {
+					s.dismiss_catalog_selection(cx);
+				},
+			))
 			.child(
-				check
-					.w_auto()
-					.gap(gpui::px(6.))
-					.px(gpui::px(4.))
-					.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-					.active(|d| d.bg(ui_theme::rgba(ui_theme::PRESSED_FILL)))
-					.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
-					.child(if all { "Clear all" } else { "Select all" })
-					.when(catalog.rows.is_empty(), |d| d.opacity(0.4).cursor_default())
-					.smooth()
-					.enabled(!unavailable && !catalog.rows.is_empty()),
+				ui_theme::spaced_actions()
+					.child(check.smooth().enabled(!unavailable))
+					.child(delete.smooth().enabled(!unavailable && selected_count > 0)),
 			)
-			.child(
-				gpui::div()
-					.min_w(gpui::px(66.))
-					.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
-					.text_color(ui_theme::rgb(ui_theme::TEXT))
-					.font_features(ui_theme::tabular_figures())
-					.child(format!(
-						"{selected_count} {}",
-						if unavailable { "deleting…" } else { "selected" }
-					)),
-			)
-			.child(delete.smooth().enabled(delete_enabled))
-			.child(clear.smooth().enabled(!unavailable))
 			.into_any_element()
 	}
 
-	fn archive_catalog_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+	fn archive_catalog_toolbar(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement {
 		let catalog = &self.workspace.archives;
-		gpui::div()
+		browser::search_toolbar(wide, "archive-search", catalog.search.as_ref())
 			.id("archive-toolbar")
 			.debug_selector(|| "archive-toolbar".into())
-			.pr(gpui::px(36.))
-			.flex()
-			.flex_wrap()
-			.items_center()
-			.gap(gpui::px(8.))
-			.child(
-				gpui::div()
-					.id("archive-search")
-					.debug_selector(|| "archive-search".into())
-					.flex_1()
-					.flex_basis(gpui::px(200.))
-					.min_w_0()
-					.h(gpui::px(ui_theme::CONTROL_SIZE))
-					.children(catalog.search.clone()),
-			)
-			.child(Segmented::new(
-				"archive-sort",
-				"Sort archive",
-				[
-					("Recent", "Newest updates first"),
-					("Oldest", "Oldest updates first"),
-					("Name", "Sort by name"),
-				]
-				.map(|(label, description)| {
-					Choice::new(format!("archive-sort-{label}"), label, description)
-				}),
-				match catalog.sort {
-					Sort::Recent => 0,
-					Sort::Oldest => 1,
-					Sort::Name => 2,
-				},
-				cx.listener(|s, index: &usize, _, cx| {
-					s.workspace.archives.sort = [Sort::Recent, Sort::Oldest, Sort::Name][*index];
-					s.workspace.archives.cancel_confirmation();
-					cx.notify();
-				}),
-			))
-	}
-}
-
-#[derive(gpui::IntoElement)]
-struct ArchiveSelectionOverlay {
-	visible: bool,
-	child: AnyElement,
-}
-impl gpui::RenderOnce for ArchiveSelectionOverlay {
-	fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
-		let progress =
-			ui_motion::value("archive-selection-actions", f32::from(self.visible), window, cx);
-		gpui::div()
-			.id("archive-batch-overlay")
-			.debug_selector(|| "archive-batch-overlay".into())
-			.absolute()
-			.left_0()
-			.right_0()
-			.bottom(gpui::px(BATCH_BAR_INSET - 12. * (1. - progress)))
-			.flex()
-			.items_center()
-			.justify_center()
-			.overflow_hidden()
-			.opacity(progress)
-			.children(self.visible.then_some(self.child))
-	}
-}
-
-#[derive(gpui::IntoElement)]
-struct ArchiveRow {
-	id: String,
-	active: bool,
-	row: gpui::Stateful<gpui::Div>,
-	checkbox: AnyElement,
-	actions: [Option<AnyElement>; 3],
-}
-impl gpui::RenderOnce for ArchiveRow {
-	fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
-		let reveal: gpui::SharedString = format!("archive-select-{}", self.id).into();
-		let state = window.use_keyed_state(reveal.clone(), cx, |_, cx| (false, cx.focus_handle()));
-		let (hovered, focus) = {
-			let (hovered, focus) = state.read(cx);
-			(*hovered, focus.clone())
-		};
-		let visible = self.active || hovered || focus.contains_focused(window, cx);
-		let selector = format!("{reveal}-{}", if visible { "visible" } else { "hidden" });
-		let actions = format!("archive-actions-{}", self.id);
-		let progress = ui_motion::value(
-			gpui::SharedString::from(format!("{reveal}-reveal")),
-			f32::from(visible),
-			window,
-			cx,
-		);
-		self.row
-			.track_focus(&focus)
-			.on_hover(move |hovered, _, cx| {
-				state.update(cx, |s, cx| {
-					s.0 = *hovered;
-					cx.notify();
-				});
+			.when(catalog.count().is_some_and(|n| n > 1), |bar| {
+				bar.child(Segmented::new(
+					"archive-sort",
+					"Sort archive",
+					[
+						("Recent", "Newest updates first"),
+						("Oldest", "Oldest updates first"),
+						("Name", "Sort by name"),
+					]
+					.map(|(label, description)| {
+						Choice::new(format!("archive-sort-{label}"), label, description)
+					}),
+					match catalog.sort {
+						Sort::Recent => 0,
+						Sort::Oldest => 1,
+						Sort::Name => 2,
+					},
+					cx.listener(|s, index: &usize, _, cx| {
+						s.workspace.archives.sort =
+							[Sort::Recent, Sort::Oldest, Sort::Name][*index];
+						s.workspace.archives.cancel_confirmation();
+						cx.notify();
+					}),
+				))
 			})
-			.child(
-				gpui::div()
-					.debug_selector(move || actions.clone())
-					.flex_none()
-					.flex()
-					.items_center()
-					.gap(gpui::px(4.))
-					.child(
-						gpui::div()
-							.id(reveal)
-							.debug_selector(move || selector.clone())
-							.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-							.flex_none()
-							.opacity(progress)
-							.child(self.checkbox),
-					)
-					.children(self.actions.into_iter().flatten()),
-			)
-	}
-}
-
-fn archive_checkbox(
-	id: String,
-	label: String,
-	checked: bool,
-	mixed: bool,
-) -> gpui::Stateful<gpui::Div> {
-	gpui::div()
-		.id(gpui::SharedString::from(id.clone()))
-		.debug_selector({
-			let id = id.clone();
-			move || id.clone()
-		})
-		.role(Role::CheckBox)
-		.aria_label(label)
-		.tab_index(0)
-		.aria_toggled(if mixed {
-			gpui::Toggled::Mixed
-		} else if checked {
-			gpui::Toggled::True
-		} else {
-			gpui::Toggled::False
-		})
-		.flex_none()
-		.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-		.flex()
-		.items_center()
-		.justify_center()
-		.cursor_pointer()
-		.rounded(gpui::px(4.))
-		.focus_visible(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-		.child(ArchiveCheck { id, checked, mixed })
-}
-
-#[derive(gpui::IntoElement)]
-struct ArchiveCheck {
-	id: String,
-	checked: bool,
-	mixed: bool,
-}
-impl gpui::RenderOnce for ArchiveCheck {
-	fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
-		let progress = ui_motion::value(
-			gpui::SharedString::from(format!("{}-check", self.id)),
-			f32::from(self.checked || self.mixed),
-			window,
-			cx,
-		);
-		gpui::div()
-			.size(gpui::px(14.))
-			.rounded(gpui::px(3.))
-			.border_1()
-			.border_color(
-				ui_theme::rgb(ui_theme::TEXT_MUTED)
-					.blend(ui_theme::rgb(ui_theme::ACCENT).opacity(progress)),
-			)
-			.bg(ui_theme::rgb(ui_theme::ACCENT).opacity(0.18 * progress))
-			.flex()
-			.items_center()
-			.justify_center()
-			.child(gpui::div().opacity(progress).text_color(ui_theme::rgb(ui_theme::TEXT)).child(
-				workspace_symbols::icon_sized(
-					if self.mixed { Symbol::Minus } else { Symbol::Confirm },
-					11.,
-				),
-			))
 	}
 }
 
@@ -1184,77 +1199,15 @@ fn archive_action(
 	label: &'static str,
 	confirmation_started: Option<Instant>,
 ) -> gpui::Stateful<gpui::Div> {
-	let id = id.into();
-	gpui::div()
-		.id(id.clone())
-		.debug_selector(move || id.to_string())
-		.role(Role::Button)
-		.tab_index(0)
-		.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-		.flex_none()
-		.flex()
-		.items_center()
-		.justify_center()
-		.rounded(gpui::px(4.))
-		.border(gpui::px(0.5))
-		.border_color(gpui::transparent_black())
-		.bg(gpui::transparent_black())
-		.text_color(ui_theme::rgb(ui_theme::TEXT))
-		.cursor_pointer()
-		.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-		.active(|d| d.bg(ui_theme::rgba(ui_theme::PRESSED_FILL)))
-		.focus_visible(|d| {
-			d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)).border_color(ui_theme::rgb(ui_theme::ACCENT))
-		})
-		.hover_hint(label)
-		.child(ConfirmationNudge {
-			started: confirmation_started,
-			child: workspace_symbols::icon_sized(symbol, 16.),
-		})
-}
-
-#[derive(gpui::IntoElement)]
-struct ArchiveRowTitle {
-	id: String,
-	title: String,
-	project: Option<String>,
-}
-
-impl gpui::RenderOnce for ArchiveRowTitle {
-	fn render(self, window: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
-		let stacked = window.viewport_size().width < gpui::px(600.);
-		let title_id = self.id.clone();
-		gpui::div()
-			.min_w_0()
-			.flex_1()
-			.flex()
-			.items_center()
-			.when(stacked, |row| row.flex_col().items_start())
-			.gap_x(gpui::px(8.))
-			.child(
-				gpui::div()
-					.debug_selector(move || format!("archive-title-{title_id}"))
-					.min_w_0()
-					.text_size(gpui::px(ui_theme::BODY_SIZE))
-					.line_height(gpui::px(ui_theme::BODY_LINE_HEIGHT))
-					.font_weight(gpui::FontWeight::NORMAL)
-					.text_color(ui_theme::rgb(ui_theme::TEXT))
-					.when(stacked, |label| label.w_full().line_clamp(2).text_ellipsis())
-					.when(!stacked, |label| label.flex_1().truncate())
-					.child(self.title),
-			)
-			.children(self.project.map(|project| {
-				gpui::div()
-					.debug_selector(move || format!("archive-project-{}", self.id))
-					.flex_none()
-					.when(stacked, |label| label.w_full().line_clamp(2).text_ellipsis())
-					.when(!stacked, |label| label.w(gpui::px(100.)).truncate())
-					.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-					.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-					.child(project)
-			}))
-	}
+	let hint = if confirmation_started.is_some() {
+		"Deletion is permanent and includes any subagents."
+	} else {
+		label
+	};
+	ui_theme::inline_icon_button(id, label).hover_hint(hint).child(ConfirmationNudge {
+		started: confirmation_started,
+		child: workspace_symbols::icon_sized(symbol, ui_theme::NAVIGATION_ACTION_SIZE),
+	})
 }
 
 impl AgentSurface {
@@ -1318,7 +1271,7 @@ mod tests {
 				if self.1 {
 					s.render_navigation_sidebar(window, cx)
 				} else {
-					s.render_archive_catalog(cx)
+					s.render_archive_catalog(window.viewport_size().width, cx)
 				}
 			})
 		}
@@ -1422,6 +1375,42 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn shift_click_selects_the_visible_range_in_current_order(cx: &mut gpui::TestAppContext) {
+		let (view, visual) = cx.add_window_view(|_, cx| {
+			let surface = cx.new(bulk_archive_surface);
+			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+			ArchiveView(surface, false)
+		});
+		let surface = view.read_with(visual, |view, _| view.0.clone());
+		visual.update(crate::ui_frame::draw_current_frame);
+		let click = |visual: &mut gpui::VisualTestContext, selector, shift| {
+			let target = visual.debug_bounds(selector).unwrap();
+			visual.simulate_click(target.center(), gpui::Modifiers { shift, ..Default::default() });
+			visual.update(crate::ui_frame::draw_current_frame);
+		};
+		click(visual, "archive-sort-Name", false);
+		click(visual, "archive-title-parent", false);
+		click(visual, "archive-title-keep", true);
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.workspace.archives.selection.ids,
+				BTreeSet::from(["child".into(), "keep".into(), "parent".into()])
+			)
+		});
+		let search = surface.read_with(visual, |s, _| s.workspace.archives.search.clone().unwrap());
+		search.update(visual, |input, cx| input.set_content("Remove", cx));
+		visual.update(crate::ui_frame::draw_current_frame);
+		click(visual, "archive-title-child", true);
+		click(visual, "archive-title-parent", true);
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.workspace.archives.selection.ids,
+				BTreeSet::from(["child".into(), "parent".into()])
+			)
+		});
+	}
+
+	#[gpui::test]
 	fn archive_bulk_delete_confirms_exact_filtered_selection_and_keeps_failures_selected(
 		cx: &mut gpui::TestAppContext,
 	) {
@@ -1431,6 +1420,7 @@ mod tests {
 			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
 			ArchiveView(surface, false)
 		});
+		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(600.)));
 		let surface = view.read_with(visual, |v, _| v.0.clone());
 		let active = surface.read_with(visual, |s, _| s.snapshot.clone().unwrap());
 		let expected = active.clone();
@@ -1450,40 +1440,30 @@ mod tests {
 		search.update(visual, |input, cx| input.set_content("Remove", cx));
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("select-all-archives").is_none());
-		let first = visual.debug_bounds("select-archive-parent").unwrap();
+		let first = visual.debug_bounds("archive-title-parent").unwrap();
 		visual.simulate_click(first.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("select-all-archives").is_some());
+		assert!(visual.debug_bounds("delete-archive-selection").is_some());
 		let child_row = visual.debug_bounds("archive-title-child").unwrap();
 		visual.simulate_click(child_row.center(), Default::default());
 		surface.read_with(visual, |s, _| {
 			assert!(s.workspace.archives.viewed.is_none(), "selection must not open a chat");
-			assert_eq!(s.workspace.archives.selected.len(), 2);
+			assert_eq!(s.workspace.archives.selection.ids.len(), 2);
 		});
 		thread::sleep(Duration::from_millis(240));
 		visual.update(crate::ui_frame::draw_current_frame);
 		let all = visual.debug_bounds("select-all-archives").unwrap();
 		visual.simulate_click(all.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("select-all-archives").is_some());
-		surface.read_with(visual, |s, _| {
-			assert!(s.workspace.archives.selecting);
-			assert!(s.workspace.archives.selected.is_empty());
-		});
-		let disabled_delete = visual.debug_bounds("delete-archive-selection").unwrap();
-		visual.simulate_click(disabled_delete.center(), Default::default());
-		surface.read_with(visual, |s, _| assert!(s.workspace.archives.mutation.is_none()));
+		assert_eq!(visual.debug_bounds("select-all-archives"), Some(all));
+		surface.read_with(visual, |s, _| assert!(s.workspace.archives.selection.ids.is_empty()));
 		search.update(visual, |input, cx| input.set_content("no-match", cx));
 		visual.update(crate::ui_frame::draw_current_frame);
-		surface.read_with(visual, |s, _| assert!(s.workspace.archives.selecting));
-		assert!(visual.debug_bounds("exit-archive-selection").is_some());
+		assert!(visual.debug_bounds("delete-archive-selection").is_none());
 		search.update(visual, |input, cx| input.set_content("Remove", cx));
 		visual.update(crate::ui_frame::draw_current_frame);
-		let exit = visual.debug_bounds("exit-archive-selection").unwrap();
-		visual.simulate_click(exit.center(), Default::default());
-		visual.update(crate::ui_frame::draw_current_frame);
-		surface.read_with(visual, |s, _| assert!(!s.workspace.archives.selecting));
-		assert!(visual.debug_bounds("select-all-archives").is_none());
-		let first = visual.debug_bounds("select-archive-parent").unwrap();
+		let first = visual.debug_bounds("archive-title-parent").unwrap();
 		visual.simulate_click(first.center(), Default::default());
 		thread::sleep(Duration::from_millis(240));
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -1491,7 +1471,7 @@ mod tests {
 		visual.simulate_click(all.center(), Default::default());
 		surface.read_with(visual, |s, _| {
 			assert_eq!(
-				s.workspace.archives.selected,
+				s.workspace.archives.selection.ids,
 				BTreeSet::from(["child".into(), "parent".into()])
 			)
 		});
@@ -1505,8 +1485,7 @@ mod tests {
 		let bar = visual.debug_bounds("archive-batch-bar").unwrap();
 		let viewport = visual.debug_bounds("archive-viewport").unwrap();
 		assert_eq!(viewport, viewport_before, "selection must not shrink the viewport");
-		assert!(bar.bottom() <= viewport.bottom());
-		assert!(bar.size.width < viewport.size.width, "only the compact bar covers the list");
+		assert!(bar.bottom() <= search_before.top(), "selection controls are in the header");
 		let delete = visual.debug_bounds("delete-archive-selection").unwrap();
 		visual.simulate_click(delete.center(), Default::default());
 		surface.read_with(visual, |s, _| {
@@ -1514,13 +1493,19 @@ mod tests {
 			assert!(s.workspace.archives.mutation.is_none());
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
-		let child = visual.debug_bounds("select-archive-child").unwrap();
+		let notice = visual.debug_bounds("selection-deletion-notice").unwrap();
+		assert!(notice.top() >= search_before.bottom());
+		assert!(notice.bottom() <= visual.debug_bounds("archive-viewport").unwrap().top());
+		assert_eq!(visual.debug_bounds("archive-search"), Some(search_before));
+		assert_eq!(visual.debug_bounds("delete-archive-selection"), Some(delete));
+		let child = visual.debug_bounds("archive-title-child").unwrap();
 		visual.simulate_click(child.center(), Default::default());
 		surface.read_with(visual, |s, _| {
 			assert!(s.workspace.archives.confirmation.is_none());
 			assert!(s.workspace.archives.viewed.is_none(), "checking a row must not open it");
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+		let child = visual.debug_bounds("archive-title-child").unwrap();
 		visual.simulate_click(child.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_click(delete.center(), Default::default());
@@ -1535,13 +1520,92 @@ mod tests {
 		server.join().unwrap();
 		visual.update(crate::ui_frame::draw_current_frame);
 		surface.read_with(visual, |s, cx| {
-			assert_eq!(s.workspace.archives.selected, BTreeSet::from(["child".into()]));
+			assert_eq!(s.workspace.archives.selection.ids, BTreeSet::from(["child".into()]));
 			assert!(s.workspace.archives.feedback.as_ref().unwrap().starts_with("1 not deleted"));
 			assert_eq!(s.snapshot.as_ref(), Some(&expected));
 			assert_eq!(s.composer.read(cx).content(), "Keep Main draft");
 			assert!(s.workspace.archives.archived_work("keep").is_some());
 		});
 		assert!(visual.debug_bounds("archived-parent").is_none());
+	}
+
+	#[gpui::test]
+	fn archive_search_keeps_its_size_and_clear_restores_list_and_focus(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use gpui::Focusable as _;
+		let (shell, visual) = crate::shell::tests::open_shell(cx);
+		visual.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(900.)));
+		let input = shell.update(visual, |shell, cx| {
+			shell.agent.update(cx, |s, cx| {
+				s.visual_workspace_fixture(cx);
+				s.open_archive_catalog(cx);
+				let mut data = s.snapshot.clone().unwrap();
+				let mut archived = data.work_items[0].clone();
+				archived.id = "single-result".into();
+				*data.archived_work_ids = BTreeSet::from([archived.id.clone()]);
+				data.work_items.push(archived);
+				s.workspace.archives.data = Some(data);
+				s.workspace.archives.feedback = None;
+				s.workspace.archives.search.clone().unwrap()
+			})
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let panel = visual.debug_bounds("workspace-overlay-panel").unwrap();
+		assert_eq!(panel.size, gpui::size(gpui::px(1000.), gpui::px(480.)));
+		assert!(visual.debug_bounds("archive-sort").is_none());
+		let field = visual.debug_bounds("archive-search").unwrap();
+		let row = visual.debug_bounds("archived-single-result").unwrap();
+		let title = visual.debug_bounds("archive-title-single-result").unwrap();
+		let date = visual.debug_bounds("catalog-date-single-result").unwrap();
+		assert!(visual.debug_bounds("archive-time-single-result").is_none());
+		assert_eq!(row.left(), field.left());
+		assert!((row.right() - field.right()).abs() <= gpui::px(1.));
+		assert_eq!(date.top() - field.bottom(), gpui::px(8.));
+		assert_eq!(title.left(), date.left());
+		assert!(date.bottom() <= row.top());
+		input.update(visual, |i, cx| i.set_content("qzx-no-match", cx));
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert_eq!(visual.debug_bounds("workspace-overlay-panel"), Some(panel));
+		let clear = visual.debug_bounds("catalog-clear-search").expect("recovery action");
+		assert!(panel.contains(&clear.center()));
+		visual.simulate_click(clear.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("empty-list-title").is_none());
+		visual.update(|window, cx| {
+			assert!(input.read(cx).content().is_empty());
+			assert!(input.focus_handle(cx).is_focused(window));
+		});
+		shell.update(visual, |shell, cx| {
+			shell.agent.update(cx, |s, cx| {
+				let catalog = &mut s.workspace.archives;
+				catalog.data.as_mut().unwrap().archived_work_ids.clear();
+				catalog.revision += 1;
+				cx.notify();
+			})
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("empty-list-title").is_some());
+		assert!(visual.debug_bounds("archive-search").is_none());
+		assert!(visual.debug_bounds("catalog-clear-search").is_none());
+		assert_eq!(visual.debug_bounds("workspace-overlay-panel"), Some(panel));
+		shell.update(visual, |shell, cx| {
+			shell.agent.update(cx, |s, cx| {
+				let catalog = &mut s.workspace.archives;
+				let data = catalog.data.as_mut().unwrap();
+				for index in 0..16 {
+					let mut item = data.work_items[0].clone();
+					item.id = format!("archived-{index}");
+					data.archived_work_ids.insert(item.id.clone());
+					data.work_items.push(item);
+				}
+				catalog.revision += 1;
+				cx.notify();
+			})
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("archive-sort").is_some());
+		assert_eq!(visual.debug_bounds("workspace-overlay-panel"), Some(panel));
 	}
 
 	#[gpui::test]
@@ -1556,6 +1620,10 @@ mod tests {
 					"Review the release plan and check the remaining acceptance work".into();
 				for id in ["layout", "short-project", "no-project"] {
 					item.id = id.into();
+					if id == "no-project" {
+						item.title = "Lunch".into();
+						item.codex_thread_id = None;
+					}
 					data.work_items.push(item.clone());
 					data.archived_work_ids.insert(id.into());
 					item.updated_at_micros -= 1;
@@ -1586,46 +1654,56 @@ mod tests {
 				assert_eq!(search.center().y, sort.center().y, "aligned search and sorting");
 			}
 			let row = visual.debug_bounds("archived-layout").unwrap();
-			let heading = visual.debug_bounds("archive-date-layout").unwrap();
+			let heading = visual.debug_bounds("catalog-date-layout").unwrap();
 			let title = visual.debug_bounds("archive-title-layout").unwrap();
-			let project = visual.debug_bounds("archive-project-layout").unwrap();
-			let time = visual.debug_bounds("archive-time-layout").unwrap();
 			let actions = visual.debug_bounds("archive-actions-layout").unwrap();
 			let restore = visual.debug_bounds("unarchive-layout").unwrap();
 			let delete = visual.debug_bounds("delete-archive-layout").unwrap();
-			assert!(body.size.width <= gpui::px(960.), "bounded reading column at {width}");
+			let short_title = visual.debug_bounds("archive-title-no-project").unwrap();
+			let short_actions = visual.debug_bounds("archive-actions-no-project").unwrap();
+			let selection_space = gpui::px(browser::ROW_GAP);
+			assert_eq!(short_actions.left() - short_title.right(), selection_space);
+			assert_eq!(short_actions.right(), actions.right());
+			assert_eq!(actions.right(), row.right() - gpui::px(browser::ROW_INSET));
+
 			assert!(row.left() >= body.left() && row.right() <= body.right());
 			assert!(title.right() < actions.left(), "text does not cross actions at {width}");
-			assert!(project.bottom() <= row.bottom(), "metadata remains inside the row at {width}");
+
 			assert!(restore.left() >= actions.left() && delete.right() <= actions.right());
-			assert!(delete.left() - restore.right() <= gpui::px(4.));
+			assert_eq!(delete.left(), restore.right());
+			assert_eq!(delete.size.width, gpui::px(ui_theme::CHROME_CONTROL_SIZE));
 			assert!(heading.bottom() <= row.top(), "date labels stay above their group");
-			assert_eq!(title.left(), search.left() + gpui::px(8.), "one text column");
+			assert_eq!(
+				title.left(),
+				search.left() + gpui::px(browser::ROW_INSET),
+				"title starts at the list inset"
+			);
 			assert_eq!(heading.left(), title.left());
-			assert_eq!(time.left(), visual.debug_bounds("archive-time-no-project").unwrap().left());
-			assert_eq!(
-				actions.left(),
-				visual.debug_bounds("archive-actions-short-project").unwrap().left()
-			);
-			assert_eq!(
-				project.left(),
-				visual.debug_bounds("archive-project-short-project").unwrap().left()
-			);
-			if width >= 900. {
-				assert_eq!(project.center().y, time.center().y, "metadata shares a centerline");
-				assert_eq!(actions.center().y, time.center().y);
-			}
-			if width == 1600. {
-				assert!((body.left() - gpui::px((width - 960.) / 2.)).abs() < gpui::px(1.));
-			}
-			if width <= 500. {
-				assert!(project.top() >= title.bottom(), "narrow rows wrap project metadata");
-				assert_eq!(
-					project.size.width, title.size.width,
-					"the subtitle uses the text column"
+			if width >= 760. {
+				assert_eq!(actions.left() - title.right(), selection_space);
+				let detail = visual.debug_bounds("archive-preview").unwrap();
+				let article = visual.debug_bounds("catalog-preview-article").unwrap();
+				assert!(
+					(article.center().y - body.center().y).abs() <= gpui::px(1.),
+					"{article:?} in {body:?}"
 				);
-				assert!(title.size.height >= gpui::px(2. * ui_theme::BODY_LINE_HEIGHT));
+				assert_eq!(row.size.height, gpui::px(ui_theme::CONTROL_SIZE));
+				assert!(restore.size.height >= gpui::px(ui_theme::CHROME_CONTROL_SIZE));
+				assert!(row.right() < detail.left() && detail.right() <= body.right());
+				assert!(
+					visual.debug_bounds("archive-project-layout").is_none(),
+					"project is in the preview"
+				);
+				assert!(visual.debug_bounds("preview-archive-layout").is_none());
+				continue;
 			}
+			let project = visual.debug_bounds("archive-project-layout").unwrap();
+			let time = visual.debug_bounds("archive-time-layout").unwrap();
+			assert!(project.top() >= title.bottom());
+			assert_eq!(project.center().y, time.center().y);
+			assert!(time.bottom() <= row.bottom());
+			assert_eq!(actions.left() - title.right(), selection_space);
+			assert!(visual.debug_bounds("preview-archive-layout").is_some());
 		}
 	}
 
@@ -1700,7 +1778,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn archive_rows_select_and_open_only_from_the_explicit_button(cx: &mut gpui::TestAppContext) {
+	fn archive_hover_previews_click_selects_and_open_is_explicit(cx: &mut gpui::TestAppContext) {
 		let (view, visual) = cx.add_window_view(|_, cx| {
 			let surface = cx.new(AgentSurface::new);
 			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
@@ -1713,6 +1791,7 @@ mod tests {
 				{
 					let mut item = data.work_items[0].clone();
 					item.id = id.into();
+					item.codex_thread_id = Some(format!("native-{id}"));
 					item.title = title.into();
 					item.updated_at_micros = time;
 					data.work_items.push(item);
@@ -1724,10 +1803,10 @@ mod tests {
 		});
 		let surface = view.read_with(visual, |v, _| v.0.clone());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("open-archive-z").is_some());
-		assert!(visual.debug_bounds("archive-date-z").is_some());
-		assert!(visual.debug_bounds("archive-date-a").is_none());
-		assert!(visual.debug_bounds("archive-date-b").is_some());
+		assert!(visual.debug_bounds("archived-z").is_some());
+		assert!(visual.debug_bounds("catalog-date-z").is_some());
+		assert!(visual.debug_bounds("catalog-date-a").is_none());
+		assert!(visual.debug_bounds("catalog-date-b").is_some());
 		let button = visual.debug_bounds("delete-archive-z").unwrap();
 		visual.simulate_click(button.center(), Default::default());
 		surface.read_with(visual, |s, cx| {
@@ -1740,8 +1819,8 @@ mod tests {
 		let name = visual.debug_bounds("archive-sort-Name").unwrap();
 		visual.simulate_click(name.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("archive-date-z").is_none());
-		assert!(visual.debug_bounds("archive-date-b").is_none());
+		assert!(visual.debug_bounds("catalog-date-z").is_none());
+		assert!(visual.debug_bounds("catalog-date-b").is_none());
 		surface.read_with(visual, |s, _| {
 			assert!(s.workspace.archives.confirmation.is_none());
 			assert_eq!(
@@ -1749,31 +1828,40 @@ mod tests {
 				vec!["a", "b", "z"]
 			);
 		});
-		let title = visual.debug_bounds("archive-title-a").unwrap();
-		visual.simulate_mouse_move(title.center(), None, Default::default());
+		let row = visual.debug_bounds("archive-title-a").unwrap();
+		visual.simulate_click(row.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(
-			visual.debug_bounds("archive-select-a-visible").is_some(),
-			"hovering the title reveals its row checkbox"
-		);
-		visual.simulate_click(title.center(), Default::default());
 		surface.read_with(visual, |s, _| {
-			assert!(s.workspace.archives.selected.contains("a"));
-			assert!(s.workspace.archives.viewed.is_none(), "row activation only selects");
+			assert!(s.workspace.archives.selection.ids.contains("a"));
+			assert!(s.workspace.archives.viewed.is_none());
 		});
+		let other = visual.debug_bounds("archive-title-b").unwrap();
+		visual.simulate_mouse_move(other.center(), None, Default::default());
+		surface.read_with(visual, |s, _| {
+			assert_eq!(s.workspace.archives.preview.as_deref(), Some("b"));
+			assert!(s.workspace.archives.selection.ids.contains("a"));
+			assert!(s.workspace.archives.viewed.is_none());
+		});
+		visual.simulate_resize(gpui::size(gpui::px(600.), gpui::px(600.)));
 		visual.update(crate::ui_frame::draw_current_frame);
-		super::super::super::navigation_sidebar::check_catalog_selection_paint(
-			visual,
-			"archived-a",
-		);
-		let open = visual.debug_bounds("open-archive-a").unwrap();
+		let preview = visual.debug_bounds("preview-archive-a").unwrap();
+		visual.simulate_click(preview.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("archive-preview").is_some());
+		assert!(visual.debug_bounds("archive-list").is_none());
+		surface.read_with(visual, |s, _| {
+			assert_eq!(s.workspace.archives.preview.as_deref(), Some("a"));
+			assert!(s.workspace.archives.viewed.is_none());
+		});
+		let back = visual.debug_bounds("archive-preview-back").unwrap();
+		visual.simulate_click(back.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("archive-list").is_some());
+		let open = visual.debug_bounds("open-archive-b").unwrap();
 		visual.simulate_click(open.center(), Default::default());
 		surface.read_with(visual, |s, _| {
-			assert_eq!(s.workspace.archives.viewed.as_deref(), Some("a"));
-			assert!(
-				s.workspace.archives.selected.contains("a"),
-				"opening does not toggle selection"
-			);
+			assert_eq!(s.workspace.archives.viewed.as_deref(), Some("b"));
+			assert!(!s.workspace.archives.selection.ids.contains("b"));
 		});
 	}
 
@@ -1829,6 +1917,7 @@ mod tests {
 			.detach();
 			ArchiveView(surface, sidebar)
 		});
+		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(600.)));
 		let surface = view.read_with(visual, |v, _| v.0.clone());
 		let active = surface.read_with(visual, |s, _| s.snapshot.clone().unwrap());
 		let expected = active.clone();
@@ -1851,10 +1940,7 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		let confirmed = visual.debug_bounds(delete).unwrap();
-		assert!(
-			(confirmed.center().x - button.center().x).abs() < gpui::px(4.),
-			"confirmation must keep its click target"
-		);
+		assert_eq!(confirmed, button, "confirmation must keep its click target");
 		surface.read_with(visual, |s, _| {
 			assert!(
 				s.workspace.archives.confirming("discard"),
@@ -1885,6 +1971,72 @@ mod tests {
 			assert_eq!(s.composer.read(cx).content(), "Preserve Main draft");
 			assert!(s.workspace.archives.viewed.is_none());
 			assert!(s.workspace.archives.feedback.is_none());
+		});
+	}
+
+	#[gpui::test]
+	fn archive_footer_deletes_the_bound_thread_without_opening_the_catalog(
+		cx: &mut gpui::TestAppContext,
+	) {
+		cx.background_executor.allow_parking();
+		struct Footer(Entity<AgentSurface>);
+		impl gpui::Render for Footer {
+			fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+				self.0.update(cx, |s, cx| {
+					gpui::div()
+						.children(s.conversation_work().map(|work| s.archive_notice(&work, cx)))
+				})
+			}
+		}
+		let (view, visual) = cx.add_window_view(|_, cx| {
+			let surface = cx.new(|cx| {
+				let mut s = single_archive_surface(cx);
+				s.selected = Some("discard".into());
+				s.snapshot = s.workspace.archives.data.take();
+				s
+			});
+			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+			Footer(surface)
+		});
+		let surface = view.read_with(visual, |v, _| v.0.clone());
+		let active = surface.read_with(visual, |s, _| {
+			let mut active = s.snapshot.clone().unwrap();
+			active.archived_work_ids.clear();
+			active.work_items.retain(|w| w.id != "discard");
+			active
+		});
+		let (_root, profile, server) = archive_delete_server(active);
+		visual.update(crate::ui_frame::draw_frame);
+		let restore = visual.debug_bounds("unarchive-discard").expect("footer restore");
+		let delete = visual.debug_bounds("delete-archive-discard").expect("footer delete");
+		let bar = visual.debug_bounds("archive-banner").unwrap();
+		let lock = visual.debug_bounds("composer-input-lock").unwrap();
+		let label = visual.debug_bounds("status-row-detail").unwrap();
+		assert_eq!(lock.size.width, delete.size.width);
+		assert_eq!(lock.center().x - bar.left(), bar.right() - delete.center().x);
+		assert_eq!(delete.right(), bar.right());
+		assert_eq!(label.center().x, bar.center().x);
+		assert_eq!(restore.right(), delete.left());
+		visual.simulate_click(delete.center(), Default::default());
+		surface.update(visual, |s, _| {
+			assert!(s.workspace.archives.confirming("discard"));
+			assert!(s.workspace.archives.mutation.is_none());
+			assert!(s.workspace.archives.data.is_none());
+			s.profile = Some(profile);
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert_eq!(visual.debug_bounds("delete-archive-discard"), Some(delete));
+		visual.simulate_click(delete.center(), Default::default());
+		let deadline = Instant::now() + Duration::from_secs(5);
+		while surface.read_with(visual, |s, _| s.workspace.archives.mutation.is_some()) {
+			visual.run_until_parked();
+			assert!(Instant::now() < deadline);
+			thread::sleep(Duration::from_millis(5));
+		}
+		server.join().unwrap();
+		surface.read_with(visual, |s, _| {
+			assert_ne!(s.selected.as_deref(), Some("discard"));
+			assert!(s.workspace.archives.archived_work("discard").is_none());
 		});
 	}
 
@@ -2007,14 +2159,16 @@ mod tests {
 			last.bottom() <= body.bottom(),
 			"last row must be fully visible at the end: {last:?} {body:?}"
 		);
-		visual.simulate_click(last.center(), Default::default());
+		let title = visual.debug_bounds("archive-title-scroll-99").unwrap();
+		visual.simulate_click(title.center(), Default::default());
 		thread::sleep(Duration::from_millis(240));
 		visual.update(crate::ui_frame::draw_current_frame);
 		let viewport = visual.debug_bounds("archive-viewport").unwrap();
 		let actions = visual.debug_bounds("archive-batch-bar").unwrap();
-		assert_eq!(viewport, viewport_before, "the floating bar does not reserve a row");
-		assert!(actions.bottom() < viewport.bottom());
-		assert!(last.bottom() <= actions.top(), "the last row has overlay clearance");
+		assert_eq!(viewport.origin, viewport_before.origin);
+		assert_eq!(viewport, viewport_before, "selection preserves the preview and list");
+		assert!(actions.bottom() <= viewport.top(), "batch actions stay above the list");
+
 		let bar = visual.debug_bounds("archive-scrollbar").unwrap();
 		visual.simulate_click(
 			gpui::point(bar.center().x, bar.bottom() - gpui::px(1.)),
@@ -2022,19 +2176,17 @@ mod tests {
 		);
 		visual.update(crate::ui_frame::draw_current_frame);
 		let last = visual.debug_bounds("archived-scroll-99").unwrap();
-		assert!(last.bottom() <= actions.top(), "batch actions must not cover the last row");
-		visual.simulate_click(bar.center(), Default::default());
+		assert!(viewport.contains(&last.center()) && last.bottom() <= viewport.bottom());
+		visual.simulate_click(
+			gpui::point(bar.center().x, bar.top() + gpui::px(1.)),
+			Default::default(),
+		);
 		visual.update(crate::ui_frame::draw_current_frame);
-		let point = gpui::point(viewport.left() + gpui::px(20.), actions.center().y);
-		assert!(point.x < actions.left(), "click beside the bar");
-		let selected_before =
-			surface.read_with(visual, |s, _| s.workspace.archives.selected.clone());
-		visual.simulate_click(point, Default::default());
+		let first = visual.debug_bounds("archive-title-scroll-00").unwrap();
+		visual
+			.simulate_click(first.center(), gpui::Modifiers { shift: true, ..Default::default() });
 		surface.read_with(visual, |s, _| {
-			assert_ne!(
-				s.workspace.archives.selected, selected_before,
-				"the transparent area beside the bar passes clicks to the row"
-			);
+			assert_eq!(s.workspace.archives.selection.ids.len(), 100, "range crosses the viewport");
 		});
 	}
 
@@ -2268,13 +2420,13 @@ mod tests {
 		});
 		let expected = active.clone();
 		let (_root, profile, server) = wire_test_support::fixture(move |listener| async move {
-			for index in 0..4 {
+			for index in 0..5 {
 				let mut socket = wire_test_support::accept(&listener).await;
 				let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
 					panic!("request")
 				};
 				let request: ClientMessage = serde_json::from_str(&text).unwrap();
-				if index == 1 {
+				if index == 2 {
 					let ClientMessage::Command(command) = request else {
 						panic!("unarchive command")
 					};
@@ -2293,12 +2445,29 @@ mod tests {
 					(QueryPayload::GetAgentArchiveCatalog, 0) => QueryResultPayload::AgentSnapshot(
 						AgentSnapshotResult::Available(catalog.clone()),
 					),
-					(QueryPayload::GetAgentArchiveState { work_id }, 2)
+					(QueryPayload::GetAgentTimeline { work_id, thread_id, cursor: None }, 1)
+						if work_id.as_str() == "archived-test"
+							&& thread_id.as_str() == "native-archived-test" =>
+						QueryResultPayload::AgentTimeline(AgentTimelineResult::Saved {
+							work_id: work_id.clone(),
+							account_id: EntityId::new("account").unwrap(),
+							thread_id: thread_id.as_str().into(),
+							items: vec![AgentTimelineContent::Speech {
+								session_id: "session".into(),
+								item_id: "item".into(),
+								role: "user".into(),
+								text: "Notes for the **design review**".into(),
+								truncated: false,
+							}],
+							observed_activities: vec![],
+							next_cursor: None,
+						}),
+					(QueryPayload::GetAgentArchiveState { work_id }, 3)
 						if work_id.as_str() == "archived-test" =>
 						QueryResultPayload::AgentArchiveState(AgentArchiveResult::Active {
 							thread_id: "native-archived-test".into(),
 						}),
-					(QueryPayload::GetAgentSnapshot, 3) => QueryResultPayload::AgentSnapshot(
+					(QueryPayload::GetAgentSnapshot, 4) => QueryResultPayload::AgentSnapshot(
 						AgentSnapshotResult::Available(active.clone()),
 					),
 					_ => panic!("unexpected archive request: {:?}", query.payload),
@@ -2331,6 +2500,7 @@ mod tests {
 						s.workspace.archives.mutation.is_some()
 					} else {
 						s.workspace.archives.read.is_some()
+							|| s.workspace.archives.preview_read.is_some()
 					}
 				});
 				if !pending {
@@ -2342,6 +2512,13 @@ mod tests {
 		};
 		wait(visual, false);
 		visual.update(crate::ui_frame::draw_frame);
+		wait(visual, false);
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.workspace.archives.excerpts["native-archived-test"],
+				Ok(Some("Notes for the **design review**".into()))
+			)
+		});
 		let restore = visual.debug_bounds("unarchive-archived-test").unwrap();
 		visual.simulate_click(restore.center(), Default::default());
 		wait(visual, true);

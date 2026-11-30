@@ -30,7 +30,7 @@ impl AgentSurface {
 		opacity: f32,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let mut row = gpui::div()
+		let mut row = ui_theme::inline_action_group()
 			.debug_selector({
 				let key = key.to_owned();
 				move || format!("navigation-actions-{key}")
@@ -39,8 +39,6 @@ impl AgentSurface {
 			.right(gpui::px(1.))
 			.top(gpui::px(2.))
 			.h(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-			.flex()
-			.items_center()
 			.opacity(opacity)
 			.when(opacity == 0., |row| row.invisible());
 		let thread = self.item_thread(item);
@@ -70,7 +68,9 @@ impl AgentSurface {
 					&& (action != "archive" || !item.draft)
 			};
 			let tip = if !enabled {
-				if action == "archive" && item.draft {
+				if action == "pin" {
+					self.pin_error().unwrap_or("Waiting for pinned conversations.")
+				} else if action == "archive" && item.draft {
 					"This conversation has no messages to archive."
 				} else if !idle {
 					"Wait for the current turn to finish."
@@ -78,29 +78,30 @@ impl AgentSurface {
 					"Wait for the current change to finish."
 				}
 				.to_owned()
+			} else if confirming && thread.is_some() {
+				crate::shell::agent_surface::catalog_browser::DELETE_CONVERSATION_QUESTION
+					.to_owned()
 			} else if confirming {
-				"Click again to delete permanently.".to_owned()
+				"Permanently delete this draft?".to_owned()
 			} else {
 				label.to_owned()
 			};
 			row = row.child(
-				gpui::div()
+				ui_theme::inline_action_slot()
 					.id(SharedString::from(debug.clone()))
 					.debug_selector(move || debug.clone())
 					.role(Role::Button)
 					.tab_index(if enabled { 0 } else { -1 })
-					.aria_label(format!("{label} {}", item.title))
-					.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-					.flex_none()
-					.flex()
-					.items_center()
-					.justify_center()
-					.rounded(gpui::px(4.))
+					.aria_label(if confirming && thread.is_some() {
+						format!("Permanently delete {} and any subagents", item.title)
+					} else if confirming {
+						format!("Permanently delete draft {}", item.title)
+					} else {
+						format!("{label} {}", item.title)
+					})
 					.opacity(if enabled { 1. } else { 0.35 })
 					.when(enabled, |button| button.cursor_pointer())
-					.text_color(if confirming {
-						ui_theme::rgb(ui_theme::ERROR)
-					} else if action == "pin" && pinned {
+					.text_color(if action == "pin" && pinned {
 						super::style::section_color(super::Section::Pin)
 					} else {
 						ui_theme::rgb(ui_theme::TEXT_MUTED)
@@ -143,11 +144,10 @@ impl AgentSurface {
 		pinned: bool,
 	) -> impl Iterator<Item = (&'static str, &'static str, super::Glyph)> {
 		let has_thread = self.item_thread(item).is_some();
-		let external = item.external.is_some();
 		let assistant = item.assistant;
 		row_commands(pinned).into_iter().filter(move |(action, _, _)| match *action {
 			"pin" => has_thread,
-			_ => !external && !assistant,
+			_ => !assistant,
 		})
 	}
 
@@ -180,7 +180,7 @@ impl AgentSurface {
 				}
 			},
 			"archive" | "delete" =>
-				self.mutate_navigation_conversation(&item.id, action == "delete", cx),
+				self.mutate_navigation_conversation(item, key, action == "delete", cx),
 			_ => {},
 		}
 		cx.notify();
@@ -198,10 +198,8 @@ impl AgentSurface {
 		let measured = bounds.clone();
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.relative()
-			.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-			.flex_none()
 			.child(
 				gpui::div()
 					.id(SharedString::from(format!("navigation-options-{}", section.key())))
@@ -282,7 +280,7 @@ impl AgentSurface {
 		for (index, label, checked) in [
 			(0, "Last updated", pref.sort == super::Sort::Updated),
 			(1, "Alphabetical", pref.sort == super::Sort::Alphabetical),
-			(2, "Always scroll titles", pref.auto_scroll),
+			(2, "Scroll titles when idle", pref.auto_scroll),
 		] {
 			if index == 2 {
 				menu = menu.child(
@@ -353,40 +351,35 @@ impl AgentSurface {
 		cx.notify();
 	}
 
-	fn mutate_navigation_conversation(&mut self, id: &str, delete: bool, cx: &mut Context<Self>) {
-		if self.workspace.navigation.mutation.is_some() {
-			return;
+	fn local_navigation_mutation(
+		&mut self,
+		id: &str,
+		key: &str,
+		label: &'static str,
+		delete: bool,
+		cx: &mut Context<Self>,
+	) -> Option<AgentActionDto> {
+		if self.assistant_id().as_deref() == Some(id) {
+			return None;
 		}
-		let Some(work) =
-			self.snapshot.as_ref().and_then(|s| s.work_items.iter().find(|w| w.id == id)).cloned()
-		else {
-			return;
-		};
-		let canonical = self.assistant_id().as_deref() == Some(id);
+		let work = self.snapshot.as_ref()?.work_items.iter().find(|work| work.id == id)?;
 		if work.codex_thread_id.is_none()
 			&& (work.status != decodex_protocol::AgentWorkStatusDto::Wait
 				|| work.dispatch_state != decodex_protocol::AgentDispatchStateDto::Idle
 				|| !self.send_previews(id).is_empty())
 		{
-			self.workspace.navigation.feedback = Some(
-				"This conversation is starting. Wait for it to finish before deleting it.".into(),
-			);
+			self.workspace.navigation.feedback = Some(super::RowFeedback::error(
+				key,
+				label,
+				"Wait for this conversation to finish starting.",
+			));
 			cx.notify();
-			return;
-		}
-		if delete && canonical && work.codex_thread_id.is_none() {
-			self.forget_deleted_conversation(id, cx);
-			if self.selected.as_deref() == Some(id) {
-				self.composer.update(cx, |input, cx| input.clear(cx));
-			}
-			self.workspace.navigation.menu = None;
-			cx.notify();
-			return;
+			return None;
 		}
 		let owner = EntityId::new(id).expect("saved conversation identity");
-		let action = match work.codex_thread_id {
+		Some(match &work.codex_thread_id {
 			Some(thread) => {
-				let thread_id = WireText::new(thread).expect("saved native identity");
+				let thread_id = WireText::new(thread.as_str()).expect("saved native identity");
 				if delete {
 					AgentActionDto::DeleteConversation { work_id: owner, thread_id }
 				} else {
@@ -394,12 +387,41 @@ impl AgentSurface {
 				}
 			},
 			None if delete => AgentActionDto::DiscardEmptyWork { work_id: owner },
-			None => return,
+			None => return None,
+		})
+	}
+
+	fn mutate_navigation_conversation(
+		&mut self,
+		item: &super::Item,
+		key: &str,
+		delete: bool,
+		cx: &mut Context<Self>,
+	) {
+		if self.workspace.navigation.mutation.is_some() || item.assistant {
+			return;
+		}
+		let id = &item.id;
+		let label = if delete { "Delete conversation" } else { "Archive conversation" };
+		let external = item.external.is_some();
+		let action = if let Some(candidate) = &item.external {
+			let Ok(thread_id) = EntityId::new(candidate.thread_id.clone()) else { return };
+			if delete {
+				AgentActionDto::DeleteNativeThread { thread_id }
+			} else {
+				AgentActionDto::ArchiveNativeThread { thread_id }
+			}
+		} else {
+			let Some(action) = self.local_navigation_mutation(id, key, label, delete, cx) else {
+				return;
+			};
+			action
 		};
 		let Some(profile) = self.profile.clone() else { return };
 		let connection = profile.clone();
 		let epoch = self.command_epoch;
 		let id = id.to_owned();
+		let key = key.to_owned();
 		self.workspace.navigation.menu = None;
 		self.workspace.navigation.feedback = None;
 		let request = cx.background_executor().spawn(async move {
@@ -425,39 +447,49 @@ impl AgentSurface {
 				}
 				s.workspace.navigation.mutation = None;
 				if matches!(result, Ok(AgentCommandResponse::Accepted { .. })) {
-					if delete {
-						s.forget_deleted_conversation(&id, cx);
-					}
-					s.workspace.pages.retain(|page| page != &id);
-					if s.selected.as_deref() == Some(&id) {
-						s.close_native_agent(cx);
-						s.history = None;
-						s.selected = None;
-						s.composer_manager = None;
-						s.composer.update(cx, |input, cx| input.clear(cx));
-						if let Some(other) = s
-							.snapshot
-							.as_ref()
-							.and_then(|snapshot| {
-								snapshot.work_items.iter().find(|w| {
-									w.id != id && !snapshot.archived_work_ids.contains(&w.id)
+					if external {
+						if let Some(rows) = &mut s.workspace.navigation.pins.rows {
+							rows.retain(|row| row.thread_id != id);
+						}
+					} else {
+						if delete {
+							s.forget_deleted_conversation(&id, cx);
+						}
+						s.workspace.pages.retain(|page| page != &id);
+						if s.selected.as_deref() == Some(&id) {
+							s.close_native_agent(cx);
+							s.history = None;
+							s.selected = None;
+							s.composer_manager = None;
+							s.composer.update(cx, |input, cx| input.clear(cx));
+							if let Some(other) = s
+								.snapshot
+								.as_ref()
+								.and_then(|snapshot| {
+									snapshot.work_items.iter().find(|w| {
+										w.id != id && !snapshot.archived_work_ids.contains(&w.id)
+									})
 								})
-							})
-							.map(|w| w.id.clone())
-						{
-							s.open_navigation_conversation(&other, cx);
+								.map(|w| w.id.clone())
+							{
+								s.open_navigation_conversation(&other, cx);
+							}
 						}
 					}
 					s.refresh_navigation_pins(cx);
 					s.refresh(cx);
 				} else if let Ok(AgentCommandResponse::Rejected { error }) = result {
-					s.workspace.navigation.feedback =
-						Some(super::super::command_rejection_message(&error));
+					s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+						&key,
+						label,
+						super::super::command_rejection_message(&error),
+					));
 				} else {
-					s.workspace.navigation.feedback = Some(
-						"The change was not confirmed. Refresh the conversation before retrying."
-							.into(),
-					);
+					s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+						&key,
+						label,
+						"The change was not confirmed. Refresh the conversation before retrying.",
+					));
 				}
 				cx.notify();
 			});

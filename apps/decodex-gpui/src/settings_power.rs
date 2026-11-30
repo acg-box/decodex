@@ -183,7 +183,7 @@ fn set(enabled: bool) -> Result<bool, String> {
 	let actual = read()?;
 
 	if actual != enabled {
-		return Err("Sleep setting unconfirmed.".into());
+		return Err("Could not confirm the macOS sleep setting.".into());
 	}
 
 	Ok(actual)

@@ -1,27 +1,11 @@
-//! The native thread binding identifies the conversation. Responsibility is a separate relation.
+//! Adopt a native conversation and retain its original Agent for its lifetime.
 use decodex_core::work::{AgentThreadCommand, ThreadRegistration};
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
-use super::{
-	AgentDispatchState, AgentWorkItem, AgentWorkKind, bounded, is_agent, read_work, work_exists,
-};
+use super::{AgentWorkItem, bounded, is_agent, read_work, work_exists};
 use crate::{DatabaseError, SqliteStore, StoreError, error::sqlite_error};
 
 impl SqliteStore {
-	/// Check user authority before touching the provider and recognize exact committed retries.
-	pub async fn agent_thread_command_applied(
-		&self,
-		agent: String,
-		turn: String,
-		command_id: String,
-		command: AgentThreadCommand,
-	) -> Result<bool, StoreError> {
-		let json = serde_json::to_string(&command)
-			.map_err(|_| StoreError::InvalidInput("invalid conversation command"))?;
-		self.run(move |c| checked_command_applied(c, &agent, &turn, &command_id, &command, &json))
-			.await
-	}
-
 	/// Commit a conversation command and its receipt under the caller's current Agent turn.
 	pub async fn apply_agent_thread_command(
 		&self,
@@ -29,41 +13,34 @@ impl SqliteStore {
 		turn: String,
 		command_id: String,
 		command: AgentThreadCommand,
-		admitted_title: Option<String>,
 	) -> Result<(), StoreError> {
 		bounded(&command_id, 512)?;
 		let json = serde_json::to_string(&command)
 			.map_err(|_| StoreError::InvalidInput("invalid conversation command"))?;
 		self.run(move |c| {
 			let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
-			if checked_command_applied(&tx,&agent,&turn,&command_id,&command,&json)? {return Ok(());}
-			match command {
-				AgentThreadCommand::AdoptThread { thread_id, .. } => {
-					register(&tx,&thread_id,admitted_title.as_deref().ok_or(StoreError::InvalidInput("missing admitted conversation"))?,
-						ThreadRegistration::Assign {agent_id:agent.clone(),expected_owner:None})?;
-				}
-				AgentThreadCommand::MessageThread { thread_id, text, work } => {
-					bounded(&text,65_536)?;
-					if let Some(scope) = &work {
-						let work = crate::works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
-						crate::works::active(&work)?;
-						if work.user_hold { return Err(DatabaseError::Conflict.into()); }
-					}
-					let target: String = tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",params![agent,thread_id],|r|r.get(0)).optional().map_err(sqlite_error)?.ok_or(DatabaseError::Conflict)?;
-					super::insert_event(&tx, crate::EnqueueAgentEvent{
-						work_item_id:target, source_event_id:serde_json::json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),
-						payload:serde_json::json!({"source":"agent","agentId":agent,"turnId":turn,"threadId":thread_id,"commandId":command_id,"work":work,"text":text}).to_string()
-					},false)?;
-				}
+			if crate::works::command_applied(&tx, &agent, &command_id, &json)? { return Ok(()); }
+			let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_work_items w ON w.id=a.id WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2)",params![agent,turn],|r|r.get(0)).map_err(sqlite_error)?;
+			if !live { return Err(DatabaseError::Conflict.into()); }
+			let AgentThreadCommand::MessageThread { thread_id, text, work } = command;
+			bounded(&text,65_536)?;
+			if let Some(scope) = &work {
+				let work = crate::works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
+				crate::works::active(&work)?;
+				if work.user_hold { return Err(DatabaseError::Conflict.into()); }
 			}
+			let target: String = tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",params![agent,thread_id],|r|r.get(0)).optional().map_err(sqlite_error)?.ok_or(DatabaseError::Conflict)?;
+			super::insert_event(&tx, crate::EnqueueAgentEvent{
+				work_item_id:target, source_event_id:serde_json::json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),
+				payload:serde_json::json!({"source":"agent","agentId":agent,"turnId":turn,"threadId":thread_id,"commandId":command_id,"work":work,"text":text}).to_string()
+			},false)?;
 			tx.execute("INSERT INTO work_commands(id,agent_id,command_json) VALUES(?1,?2,?3)",params![command_id,agent,json]).map_err(sqlite_error)?;
 			tx.commit().map_err(sqlite_error)?;
 			Ok(())
 		}).await
 	}
 
-	/// Match a retained assignment and its acknowledged receiving turn, across later ownership
-	/// changes.
+	/// Match a recorded instruction and its acknowledged receiving turn.
 	pub async fn managed_work_turn(
 		&self,
 		agent: String,
@@ -94,26 +71,24 @@ impl SqliteStore {
 		title: String,
 		relation: ThreadRegistration,
 	) -> Result<AgentWorkItem, StoreError> {
-		self.register_native_thread_with_role_change(thread, title, relation, None)
-			.await
-			.map(|(item, _)| item)
+		self.register_native_thread_with_settings(thread, title, relation, None).await
 	}
 
-	/// Return whether this transaction granted a new primary Agent role.
-	pub async fn register_native_thread_with_role_change(
+	/// Commit the first connection settings in the same transaction as adoption.
+	pub async fn register_native_thread_with_settings(
 		&self,
 		thread: String,
 		title: String,
 		relation: ThreadRegistration,
 		root_settings: Option<String>,
-	) -> Result<(AgentWorkItem, bool), StoreError> {
+	) -> Result<AgentWorkItem, StoreError> {
 		self.run(move |connection| {
 			let tx = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(sqlite_error)?;
 			let result = register(&tx, &thread, &title, relation)?;
 			if let Some(settings) = root_settings {
-				crate::agent_process::save_root_settings(&tx, &result.0.id, &settings)?;
+				crate::agent_process::save_root_settings(&tx, &result.id, &settings)?;
 			}
 			tx.commit().map_err(sqlite_error)?;
 			Ok(result)
@@ -180,54 +155,12 @@ pub(super) fn batch_contains_stale_instruction(
 	tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND disposition_note=?3 AND delivered_turn_id IS NULL)", params![ids,conversation,STALE_INSTRUCTION], |r| r.get(0)).map_err(|e|sqlite_error(e).into())
 }
 
-fn checked_command_applied(
-	db: &rusqlite::Connection,
-	agent: &str,
-	turn: &str,
-	id: &str,
-	command: &AgentThreadCommand,
-	json: &str,
-) -> Result<bool, StoreError> {
-	bounded(id, 512)?;
-	if crate::works::command_applied(db, agent, id, json)? {
-		return Ok(true);
-	}
-	let live: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_work_items w ON w.id=a.id WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2)",params![agent,turn],|r|r.get(0)).map_err(sqlite_error)?;
-	if !live {
-		return Err(DatabaseError::Conflict.into());
-	}
-	if let AgentThreadCommand::AdoptThread { thread_id, authority_event_id } = command {
-		let delivered: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id=?1 AND work_item_id=?2 AND delivery_work_item_id=?2 AND delivered_turn_id=?3 AND event_kind='user_message' AND disposition IS NULL)",params![authority_event_id,agent,turn],|r|r.get(0)).map_err(sqlite_error)?;
-		let event = super::read_event(db, *authority_event_id)?;
-		let payload: serde_json::Value = serde_json::from_str(&event.payload)
-			.map_err(|_| StoreError::InvalidInput("invalid user input"))?;
-		if !delivered || payload["source"] != "user" || !references_thread(&payload, thread_id) {
-			return Err(StoreError::InvalidInput(
-				"adoption requires the exact thread in a user message delivered to this turn",
-			));
-		}
-	}
-	Ok(false)
-}
-
-fn references_thread(payload: &serde_json::Value, thread: &str) -> bool {
-	if thread.is_empty() {
-		return false;
-	}
-	let text = payload["text"].as_str().unwrap_or_default();
-	let id_char = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-	text.match_indices(thread).any(|(start, id)| {
-		!text[..start].chars().next_back().is_some_and(id_char)
-			&& !text[start + id.len()..].chars().next().is_some_and(id_char)
-	})
-}
-
 fn register(
 	tx: &Transaction<'_>,
 	thread: &str,
 	title: &str,
 	relation: ThreadRegistration,
-) -> Result<(AgentWorkItem, bool), StoreError> {
+) -> Result<AgentWorkItem, StoreError> {
 	bounded(thread, 512)?;
 	bounded(title, 1024)?;
 	if super::deletion::pending(tx, thread)? || super::deletion::deleted(tx, thread)? {
@@ -241,110 +174,53 @@ fn register(
 		})
 		.optional()
 		.map_err(sqlite_error)?;
-	let id = match existing {
-		Some(id) => id,
-		None => {
-			if matches!(relation, ThreadRegistration::Release { .. }) {
-				return Err(DatabaseError::NotFound.into());
-			}
-			let reserved: bool = tx.query_row(
-						"SELECT EXISTS(SELECT 1 FROM agent_thread_revisions WHERE old_thread_id=?1
-						 UNION ALL SELECT 1 FROM runtime_sessions WHERE codex_thread_id=?1
-						 UNION ALL SELECT 1 FROM agent_slots WHERE thread_id=?1 AND agent_key<>work_id
-						 UNION ALL SELECT 1 FROM agent_closed_native_threads WHERE thread_id=?1
-						 UNION ALL SELECT 1 FROM native_work_contributions WHERE child_thread_id=?1)",
-						[&thread], |row| row.get(0),
-					).map_err(sqlite_error)?;
-			if reserved || work_exists(tx, thread)? {
-				return Err(DatabaseError::Conflict.into());
-			}
-			tx.execute(
-						"INSERT INTO agent_work_items(id,codex_thread_id,kind,title,instructions,status,created_at_micros,updated_at_micros)
-						 VALUES(?1,?1,'goal',?2,'Continue this conversation.','open',?3,?3)",
-						params![thread, title, crate::unix_micros()?],
-					).map_err(sqlite_error)?;
-			thread.to_owned()
-		},
-	};
-	let item = read_work(tx, &id)?;
-	let promoted = matches!(relation, ThreadRegistration::Promote { .. }) && !is_agent(tx, &id)?;
-	if !matches!(relation, ThreadRegistration::Register) {
-		update_responsibility(tx, &item, relation)?;
-	}
-	Ok((item, promoted))
-}
-
-fn update_responsibility(
-	tx: &Transaction<'_>,
-	item: &AgentWorkItem,
-	relation: ThreadRegistration,
-) -> Result<(), StoreError> {
-	if is_agent(tx, &item.id)? {
-		return if matches!(relation, ThreadRegistration::Promote { .. }) {
-			Ok(())
-		} else {
-			Err(DatabaseError::Conflict.into())
+	if let Some(id) = existing {
+		let same = match &relation {
+			ThreadRegistration::Promote {} => is_agent(tx, &id)?,
+			ThreadRegistration::Assign { agent_id } => tx.query_row(
+				"SELECT EXISTS(SELECT 1 FROM agent_managed_conversations WHERE conversation_id=?1 AND agent_id=?2)",
+				params![id, agent_id], |row| row.get(0),
+			).map_err(sqlite_error)?,
 		};
+		return if same { read_work(tx, &id) } else { Err(DatabaseError::Conflict.into()) };
 	}
-	if item.parent_goal_id.is_some() || item.kind != AgentWorkKind::Goal {
-		return Err(StoreError::InvalidInput("the conversation belongs to an execution tree"));
-	}
-	let owner: Option<String> = tx
+	let reserved: bool = tx
 		.query_row(
-			"SELECT agent_id FROM agent_managed_conversations WHERE conversation_id=?1",
-			[&item.id],
+			"SELECT EXISTS(SELECT 1 FROM agent_thread_revisions WHERE old_thread_id=?1
+		 UNION ALL SELECT 1 FROM runtime_sessions WHERE codex_thread_id=?1
+		 UNION ALL SELECT 1 FROM agent_slots WHERE thread_id=?1 AND agent_key<>work_id
+		 UNION ALL SELECT 1 FROM agent_closed_native_threads WHERE thread_id=?1
+		 UNION ALL SELECT 1 FROM native_work_contributions WHERE child_thread_id=?1)",
+			[&thread],
 			|row| row.get(0),
 		)
-		.optional()
 		.map_err(sqlite_error)?;
-	let expected_owner = match &relation {
-		ThreadRegistration::Register => return Ok(()),
-		ThreadRegistration::Assign { agent_id, expected_owner } => {
-			if owner.as_ref() == Some(agent_id) {
-				return Ok(());
-			}
-			if !is_agent(tx, agent_id)? {
-				return Err(DatabaseError::NotFound.into());
-			}
-			expected_owner.as_ref()
-		},
-		ThreadRegistration::Release { expected_owner } => {
-			if owner.is_none() {
-				return Ok(());
-			}
-			Some(expected_owner)
-		},
-		ThreadRegistration::Promote { expected_owner } => expected_owner.as_ref(),
-	};
-	if owner.as_ref() != expected_owner {
+	if reserved || work_exists(tx, thread)? {
 		return Err(DatabaseError::Conflict.into());
 	}
-	if item.dispatch_state != AgentDispatchState::Idle {
-		return Err(StoreError::AgentThreadInUse);
-	}
-	retire_stale_instructions(tx, None, Some(&item.id))?;
-	let pending: bool = tx.query_row(
-		"SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 AND disposition IS NULL
-		 AND ((event_kind IN ('user_message','async_question_answer','work_instruction','steer_pending') AND coalesce(delivered_turn_id,'')='')
-		   OR event_kind IN ('user_input_pending','permission_pending','server_request_pending','thread_in_use_needs_attention')))",
-		[&item.id], |row| row.get(0),
+	tx.execute(
+		"INSERT INTO agent_work_items(id,codex_thread_id,kind,title,instructions,status,created_at_micros,updated_at_micros)
+		 VALUES(?1,?1,'goal',?2,'Continue this conversation.','open',?3,?3)",
+		params![thread, title, crate::unix_micros()?],
 	).map_err(sqlite_error)?;
-	if pending {
-		return Err(StoreError::AgentThreadInUse);
-	}
-	if let ThreadRegistration::Assign { agent_id, .. } = relation {
-		tx.execute(
-			"INSERT INTO agent_managed_conversations(conversation_id,agent_id) VALUES(?1,?2)
-			 ON CONFLICT(conversation_id) DO UPDATE SET agent_id=excluded.agent_id",
-			params![item.id, agent_id],
-		)
-		.map_err(sqlite_error)?;
-	} else {
-		tx.execute("DELETE FROM agent_managed_conversations WHERE conversation_id=?1", [&item.id])
+	match relation {
+		ThreadRegistration::Assign { agent_id } => {
+			let available: bool = tx.query_row(
+				"SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_work_items w ON w.id=a.id
+				 WHERE a.id=?1 AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=a.id AND e.event_kind='thread_delete_requested')
+				 AND NOT EXISTS(SELECT 1 FROM runtime_command_receipts r WHERE r.operation='native_thread_deleted' AND json_extract(r.response_json,'$.threadId')=w.codex_thread_id))",
+				[&agent_id], |row| row.get(0),
+			).map_err(sqlite_error)?;
+			if !available {
+				return Err(DatabaseError::NotFound.into());
+			}
+			tx.execute(
+				"INSERT INTO agent_managed_conversations(conversation_id,agent_id) VALUES(?1,?2)",
+				params![thread, agent_id],
+			)
 			.map_err(sqlite_error)?;
-		if matches!(relation, ThreadRegistration::Promote { .. }) {
-			super::insert_new_agent(tx, &item.id, true, false)?;
-		}
+		},
+		ThreadRegistration::Promote {} => super::insert_new_agent(tx, thread, true, false)?,
 	}
-	Ok(())
+	read_work(tx, thread)
 }

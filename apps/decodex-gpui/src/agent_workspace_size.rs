@@ -34,6 +34,19 @@ pub(super) enum Panel {
 
 pub(super) const MAIN_MIN_WIDTH: f32 = 360.;
 
+/// Use the laid-out pane edges. A floating sidebar only changes the paint mask.
+pub(super) fn conversation_column(content: Div) -> Div {
+	let pane = ui_motion::Viewport::default();
+	gpui::div().relative().w_full().min_w_0().child(pane.anchor()).child(
+		pane.center_on_window(
+			content
+				.w_full()
+				.min_w_0()
+				.max_w(gpui::px(ui_theme::CONVERSATION_WIDTH + 2. * ui_theme::CONVERSATION_INSET)),
+		),
+	)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct PanelFrame {
 	pub left_slot: f32,
@@ -344,17 +357,7 @@ impl AgentSurface {
 			return frame.left_slot;
 		}
 		let target = self.sidebar_target_width(window);
-		let now = Instant::now();
-		let mut motion = self.workspace.sidebar_motion.borrow_mut();
-		let tween = motion.get_or_insert_with(|| Tween::new(target));
-
-		if self.workspace.panel_drag.is_some_and(|(panel, _, _)| panel == Panel::Left) {
-			*tween = Tween::new(target);
-		} else {
-			tween.target(target, now);
-		}
-
-		tween.sample(now)
+		self.panel_motion_width(&self.workspace.sidebar_motion, target, Panel::Left, Instant::now())
 	}
 
 	pub(super) fn workspace_sidebar_display_width(&self, window: &Window) -> f32 {
@@ -420,9 +423,9 @@ impl AgentSurface {
 		now: Instant,
 	) -> f32 {
 		let mut motion = motion.borrow_mut();
-		let tween = motion.get_or_insert_with(|| Tween::new(target));
+		let tween = motion.get_or_insert_with(|| Tween::panel_width(target));
 		if self.workspace.panel_drag.is_some_and(|(dragged, _, _)| dragged == panel) {
-			*tween = Tween::new(target);
+			*tween = Tween::panel_width(target);
 		} else {
 			tween.target(target, now);
 		}
@@ -957,7 +960,7 @@ mod tests {
 
 	use crate::{
 		shell::agent_surface::workspace_size::{self, AgentSurface, MouseButton, Panel},
-		ui_theme::WORKSPACE_GUTTER,
+		ui_theme::{self, WORKSPACE_GUTTER},
 	};
 
 	#[gpui::test]
@@ -1249,8 +1252,10 @@ mod tests {
 				assert_eq!(composer.is_some(), has_composer);
 
 				if let Some(composer) = composer {
-					assert_eq!(composer.origin.x, frame.origin.x);
-					assert_eq!(composer.size.width, frame.size.width);
+					let column_width =
+						gpui::px(ui_theme::CONVERSATION_WIDTH + 2. * ui_theme::CONVERSATION_INSET);
+					assert_eq!(composer.size.width, frame.size.width.min(column_width));
+					assert!(composer.left() >= frame.left() && composer.right() <= frame.right());
 					assert_eq!(composer.bottom(), frame.bottom());
 				}
 
@@ -1422,7 +1427,8 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 		let reopening = visual.debug_bounds("left-panel-slot").unwrap();
 		assert!(
-			reopening.size.width > reversal.size.width && reopening.size.width < open.size.width
+			reopening.size.width > reversal.size.width && reopening.size.width < open.size.width,
+			"expected an intermediate opening frame: {reversal:?} -> {reopening:?}, target {open:?}"
 		);
 		assert_eq!(visual.debug_bounds("navigation-command-entry").unwrap(), command);
 		thread::sleep(std::time::Duration::from_millis(220));
@@ -1845,7 +1851,13 @@ mod tests {
 						let region = s.workspace_composer_visible_region(composer, window);
 						assert_eq!(region.size.height, composer.size.height);
 						assert_eq!(region.right(), composer.size.width);
-						assert_eq!(region.left() > gpui::px(0.), preview);
+						let covered = if preview {
+							(navigation.right() - composer.left())
+								.clamp(gpui::px(0.), composer.size.width)
+						} else {
+							gpui::px(0.)
+						};
+						assert_eq!(region.left(), covered);
 						assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 					})
 				});
@@ -1885,6 +1897,7 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_frame);
 		let composer = visual.debug_bounds("agent-composer").unwrap();
+		let body = visual.debug_bounds("conversation-content").unwrap();
 		let rail_edge = visual.debug_bounds("workspace-navigation-pane").unwrap().right();
 		for open in [true, false, true, false] {
 			surface.update(visual, |s, cx| {
@@ -1941,6 +1954,7 @@ mod tests {
 					});
 				});
 				assert_eq!(visual.debug_bounds("agent-composer").unwrap(), composer);
+				assert_eq!(visual.debug_bounds("conversation-content").unwrap(), body);
 			}
 		}
 	}

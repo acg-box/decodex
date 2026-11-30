@@ -20,7 +20,6 @@ impl AgentCoordinator {
 		thread: &str,
 		turn: &Value,
 	) -> Result<(), AgentError> {
-		self.ensure_role_released(thread).await?;
 		if !self.loaded_threads.contains(thread) {
 			let mut params = self.resume_observer_params(thread, true).await?;
 			for field in ["permissions", "approvalPolicy", "approvalsReviewer"] {

@@ -2679,15 +2679,6 @@ impl AgentCoordinator {
 						)
 						.await?;
 				},
-				Err(AgentError::RoleInUse) => {
-					self.store
-						.hold_agent_unsent_input_with_reason(
-							agent.id.clone(),
-							"Not sent. Close the other open view of this conversation, then retry."
-								.into(),
-						)
-						.await?;
-				},
 				Err(AgentError::ProviderMismatch { .. }) => {
 					self.store.hold_agent_unsent_input_with_reason(agent.id.clone(), "Not sent: this conversation uses a different provider. Switch back to that provider or Fork before sending again.".into()).await?;
 				},
@@ -2762,8 +2753,8 @@ pub(crate) struct AgentInputExtras<'a> {
 /// A coordination failure, including uncertain external execution.
 #[derive(Debug)]
 pub enum AgentError {
-	/// The previous role still has a live native subscription.
-	RoleInUse,
+	/// Deleting this agent would leave its adopted conversations without an owner.
+	HasManagedConversations,
 	/// Native refused the retained provider before this chat could resume.
 	ProviderMismatch {
 		/// Exact native chat; other conversations can continue independently.
@@ -2826,6 +2817,7 @@ impl From<ClientError> for AgentError {
 impl From<StoreError> for AgentError {
 	fn from(error: StoreError) -> Self {
 		match error {
+			StoreError::HasManagedConversations => Self::HasManagedConversations,
 			StoreError::AgentInstructionSuperseded => Self::InstructionSuperseded,
 			error => Self::Store(error.to_string()),
 		}
@@ -2936,7 +2928,7 @@ fn resume_error(error: ClientError, thread: &str) -> AgentError {
 	thread_mutation_error(error, thread)
 }
 
-fn thread_mutation_error(error: ClientError, thread: &str) -> AgentError {
+pub(crate) fn thread_mutation_error(error: ClientError, thread: &str) -> AgentError {
 	if let ClientError::Remote(remote) = &error
 		&& remote.code == -32_600
 		&& remote.message.contains("already has an active writer")

@@ -76,6 +76,9 @@ pub(crate) const RESPONSE_FOOTER_EXTENT: f32 = METADATA_GAP + RESPONSE_FOOTER_HE
 pub(crate) const METRIC_GROUP_GAP: f32 = 8.0;
 pub(crate) const CONTROL_SIZE: f32 = 28.0;
 pub(crate) const CHROME_CONTROL_SIZE: f32 = 24.0;
+
+/// Space between controls that perform different tasks in the same toolbar.
+pub(crate) const ACTION_GROUP_GAP: f32 = 6.;
 pub(crate) const CONTROL_GROUP_HEIGHT: f32 = CONTROL_SIZE;
 pub(crate) const CONTROL_MARGIN: f32 = 8.0;
 pub(crate) const CONTROL_INSET: f32 = 4.0;
@@ -127,12 +130,9 @@ pub(crate) const NAVIGATION_ROW_RADIUS: f32 = 8.0;
 pub(crate) const NAVIGATION_TITLE_SIZE: f32 = BODY_SIZE;
 pub(crate) const NAVIGATION_DETAIL_SIZE: f32 = 10.5;
 pub(crate) const NAVIGATION_SECTION_SIZE: f32 = BODY_SIZE;
-pub(crate) const NAVIGATION_PROJECT_GAP: f32 = 8.0;
-/// Fill the compact rail between its equal outer insets.
-pub(crate) const NAVIGATION_LEADING_SIZE: f32 = CONTROL_SIZE;
 pub(crate) const NAVIGATION_ICON_SIZE: f32 = 16.0;
 pub(crate) const NAVIGATION_ACTION_SIZE: f32 = 14.0;
-pub(crate) const NAVIGATION_DIVIDER_HEIGHT: f32 = 12.0;
+pub(crate) const NAVIGATION_UTILITY_GAP: f32 = 12.0;
 pub(crate) fn navigation_category_label(label: gpui::Div) -> gpui::Div {
 	label
 		.text_size(gpui::px(NAVIGATION_SECTION_SIZE))
@@ -342,28 +342,64 @@ pub(crate) fn workspace_palette() -> WorkspacePalette {
 	ColorScheme::current().workspace(Surface::Window.material())
 }
 
-pub(crate) fn floating_group() -> Div {
-	gpui::div()
+pub(crate) fn titlebar_button() -> Div {
+	inline_action_slot()
+}
+
+pub(crate) fn titlebar_group() -> Div {
+	floating_group().gap(gpui::px(CONTROL_GAP))
+}
+
+fn floating_group() -> Div {
+	inline_action_group()
 		.h(gpui::px(CONTROL_GROUP_HEIGHT))
-		.flex_none()
 		.px(gpui::px(CONTROL_INSET))
-		.flex()
-		.items_center()
-		.gap(gpui::px(CONTROL_GAP))
 		.rounded(gpui::px(CONTROL_RADIUS))
 		.bg(rgb(TOPBAR_MATERIAL >> 8))
 		.border_1()
 		.border_color(rgba(0xffffff12))
 }
 
-pub(crate) fn titlebar_button() -> Div {
-	gpui::div()
-		.size(gpui::px(CHROME_CONTROL_SIZE))
-		.flex_none()
+/// Related icon actions have touching, nonoverlapping targets. Put spacing outside the
+/// group, between distinct functions. Primary actions and text controls can size to fit.
+pub(crate) fn inline_action_group() -> Div {
+	gpui::div().flex_none().flex().items_center().gap_0()
+}
+
+pub(crate) fn spaced_actions() -> Div {
+	inline_action_group().gap(gpui::px(ACTION_GROUP_GAP))
+}
+
+pub(crate) fn inline_action_size<T: gpui::Styled>(target: T) -> T {
+	target.size(gpui::px(CHROME_CONTROL_SIZE)).flex_none()
+}
+
+pub(crate) fn inline_action_slot() -> Div {
+	inline_action_size(gpui::div())
 		.flex()
 		.items_center()
 		.justify_center()
 		.rounded(gpui::px(SMALL_CONTROL_RADIUS))
+}
+
+pub(crate) fn inline_icon_button(
+	id: impl Into<gpui::SharedString>,
+	label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+	let id = id.into();
+	inline_action_slot()
+		.id(id.clone())
+		.debug_selector(move || id.to_string())
+		.role(Role::Button)
+		.aria_label(label)
+		.tab_index(0)
+		.cursor_pointer()
+		.text_color(rgb(TEXT_MUTED))
+		.border(gpui::px(0.5))
+		.border_color(gpui::transparent_black())
+		.hover(|s| s.bg(rgba(HOVER_FILL)).text_color(rgb(TEXT)))
+		.active(|s| s.bg(rgba(PRESSED_FILL)))
+		.focus_visible(|s| s.bg(rgba(HOVER_FILL)).border_color(rgb(ACCENT)))
 }
 
 /// Graph controls share shell geometry, with a clear surface of their own.
@@ -557,7 +593,7 @@ pub(crate) fn settings_button(
 ) -> Stateful<Div> {
 	settings_button_base(id, label)
 		.cursor_pointer()
-		.hover(|s| s.bg(rgba(0xffffff0e)))
+		.hover(|s| s.bg(rgba(HOVER_FILL)))
 		.active(|s| s.bg(rgba(PRESSED_FILL)))
 		.focus_visible(|s| s.border_color(rgb(ACCENT)))
 }
@@ -600,11 +636,11 @@ pub(crate) fn settings_button_base(
 		.rounded(gpui::px(SETTINGS_CONTROL_RADIUS))
 		.border(gpui::px(0.5))
 		.border_color(rgba(PANEL_DIVIDER))
-		.bg(rgba(0xffffff04))
+		.bg(rgb(TEXT).opacity(0.025))
 		.text_size(gpui::px(CONTROL_LABEL_SIZE))
 		.line_height(gpui::px(16.0))
 		.text_color(rgb(TEXT))
-		.child(label)
+		.child(gpui::div().min_w_0().truncate().child(label))
 }
 
 pub(crate) fn settings_button_group(label: &'static str) -> Stateful<Div> {

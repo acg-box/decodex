@@ -355,7 +355,7 @@ final class ResetCardStoreRecoveryTests: XCTestCase {
 			store.message,
 			ResetCardStoreMessage(
 				tone: .error,
-				text: "Reset recovery data unavailable or invalid. New use blocked. Keep the recovery journal for support."
+				text: "Could not read the last reset record. Further resets are blocked. Keep the recovery journal for support."
 			)
 		)
 	}

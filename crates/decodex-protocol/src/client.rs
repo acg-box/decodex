@@ -2525,7 +2525,9 @@ impl AgentClient {
 			| AgentActionDto::SetVoicePreference { .. }
 			| AgentActionDto::SetSearchPreference { .. }
 			| AgentActionDto::SetContextPreference { .. } => Some(Duration::from_secs(65)),
-			AgentActionDto::RestoreArchivedThread { .. }
+			AgentActionDto::ArchiveNativeThread { .. }
+			| AgentActionDto::DeleteNativeThread { .. }
+			| AgentActionDto::RestoreArchivedThread { .. }
 			| AgentActionDto::DeleteArchivedThread { .. } => Some(RESET_CARD_CLIENT_TIMEOUT),
 			_ => None,
 		};
@@ -4003,7 +4005,9 @@ fn agent_action_work_id(action: &AgentActionDto) -> &EntityId {
 		AgentActionDto::SetProjectLead { project_id, .. } => project_id,
 		AgentActionDto::AddProject { project_id, .. }
 		| AgentActionDto::DeleteProject { project_id } => project_id,
-		AgentActionDto::RegisterNativeThread { thread_id, .. }
+		AgentActionDto::ArchiveNativeThread { thread_id }
+		| AgentActionDto::DeleteNativeThread { thread_id }
+		| AgentActionDto::RegisterNativeThread { thread_id, .. }
 		| AgentActionDto::SetThreadPinned { thread_id, .. } => thread_id,
 		AgentActionDto::NewConversation { work_id, .. }
 		| AgentActionDto::RestoreChatFolder { work_id, .. }

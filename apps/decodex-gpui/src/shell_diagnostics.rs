@@ -131,7 +131,7 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 		DoctorIssue::Authentication =>
 			("Account access needs attention", "Check sign-in and availability in Accounts."),
 		DoctorIssue::ConfigurationMissing | DoctorIssue::ConfigurationMalformed => (
-			"App settings could not be read",
+			"Could not read app settings",
 			"Restart and check again. Copy the report if the problem continues.",
 		),
 		DoctorIssue::ConfigurationVersion | DoctorIssue::ProtocolVersionMismatch =>
@@ -142,7 +142,7 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 		| DoctorIssue::DatabaseIncompatible
 		| DoctorIssue::UnsafeDatabaseAuthority
 		| DoctorIssue::Integrity =>
-			("Saved data could not be checked", "Copy the report for storage troubleshooting."),
+			("Could not check saved data", "Copy the report for storage troubleshooting."),
 		DoctorIssue::ProtocolDisconnected
 		| DoctorIssue::ServerIdentityMismatch
 		| DoctorIssue::ServerIdentityUnavailable =>

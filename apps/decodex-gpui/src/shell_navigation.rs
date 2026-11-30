@@ -427,15 +427,17 @@ mod tests {
 		let archive = visual.debug_bounds("archive-browser").expect("sidebar archive entry");
 		visual.simulate_click(archive.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		let close = visual.debug_bounds("workspace-overlay-close").expect("archive overlay");
-		let sort = visual.debug_bounds("archive-sort-Name").expect("archive sort controls");
-		assert!(!close.intersects(&sort), "the close control must leave the toolbar usable");
+		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
+		let panel = visual.debug_bounds("workspace-overlay-panel").unwrap();
 		assert!(visual.debug_bounds("archive-browser-content").is_some());
 		shell.read_with(visual, |s, cx| {
 			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Root);
 			assert_eq!(s.navigation.entries.len(), count);
 		});
-		visual.simulate_click(close.center(), Default::default());
+		visual.simulate_click(
+			gpui::point(panel.left() - gpui::px(5.), panel.center().y),
+			Default::default(),
+		);
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("archive-browser-content").is_none());
 		shell.read_with(visual, |s, cx| {

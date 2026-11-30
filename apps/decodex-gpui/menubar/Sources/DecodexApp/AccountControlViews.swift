@@ -40,26 +40,24 @@ struct AccountPrimaryActionsView: View {
 	let store: ResetCardStore
 
 	var body: some View {
-		HStack(alignment: .center, spacing: PanelSpacing.compact) {
-			CompactAccountActionButton(
-				title: presentation.title(isSwitching: isSwitching),
-				symbol: "point.topleft.down.to.point.bottomright.curvepath",
-				isActive: presentation.isCurrent,
-				isDisabled: presentation.isDisabled,
-				isVisuallyDisabled: presentation.isVisuallyDisabled,
-				usesDisabledEnvironment: presentation.usesDisabledEnvironment,
-				isBusy: store.isControllingAccount(
-					state.account.accountID,
-					activity: .route
-				),
-				help: presentation.isCurrent
-					? "Pinned account (click to use automatic routing)"
-					: "Route through this account"
-			) {
-				Task {
-					if presentation.isCurrent { await store.selectBalancedAccounts() }
-					else { await store.routeAccount(state.account.accountID) }
-				}
+		CompactAccountActionButton(
+			title: presentation.title(isSwitching: isSwitching),
+			symbol: "point.topleft.down.to.point.bottomright.curvepath",
+			isActive: presentation.isCurrent,
+			isDisabled: presentation.isDisabled,
+			isVisuallyDisabled: presentation.isVisuallyDisabled,
+			usesDisabledEnvironment: presentation.usesDisabledEnvironment,
+			isBusy: store.isControllingAccount(
+				state.account.accountID,
+				activity: .route
+			),
+			help: presentation.isCurrent
+				? "Pinned account (click to use automatic routing)"
+				: "Route through this account"
+		) {
+			Task {
+				if presentation.isCurrent { await store.selectBalancedAccounts() }
+				else { await store.routeAccount(state.account.accountID) }
 			}
 		}
 		.fixedSize(horizontal: true, vertical: false)
@@ -203,9 +201,8 @@ private struct CompactAccountActionButton: View {
 				.symbolVariant(isActive ? .fill : .none)
 				.symbolRenderingMode(.hierarchical)
 				.foregroundStyle(isConfirming ? PanelPalette.destructive(colorScheme) : (isActive ? PanelPalette.routeAccent(colorScheme) : PanelPalette.secondaryText(colorScheme)))
-				.frame(width: 20, height: 20)
+				.panelIconActionTarget()
 				.opacity(hovered ? 1 : 0.85)
-				.contentShape(RoundedRectangle(cornerRadius: 7))
 				.symbolEffect(.pulse, options: .repeating, isActive: isBusy && !reduceMotion)
 				.keyframeAnimator(initialValue: CGFloat.zero, trigger: confirmationTrigger) { [reduceMotion] content, offset in
 					content.offset(x: reduceMotion ? 0 : offset)
@@ -218,7 +215,6 @@ private struct CompactAccountActionButton: View {
 				}
 		}
 		.buttonStyle(PanelPressButtonStyle(pressedScale: 0.94))
-		.frame(width: 20, height: 20)
 		.disabled(usesDisabledEnvironment)
 		.allowsHitTesting(!isDisabled)
 		.opacity(isVisuallyDisabled && !isActive ? 0.44 : 1)

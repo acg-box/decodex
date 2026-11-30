@@ -11,6 +11,7 @@ pub(crate) use assistant_settings::{
 #[path = "agent_async_questions.rs"] mod async_questions;
 #[path = "agent_attached_branches.rs"] mod attached_branches;
 #[path = "agent_capabilities.rs"] mod capabilities;
+#[path = "agent_catalog_browser.rs"] pub(super) mod catalog_browser;
 #[path = "agent_composer.rs"] mod composer;
 #[path = "agent_context_settings.rs"] mod context_settings;
 #[path = "conversation_divider.rs"] mod conversation_divider;
@@ -157,6 +158,9 @@ use voice::{
 	history::{self, ReadingSpace, VoiceBlock},
 };
 use workspace::PageView;
+
+const DELIVERY_UNCONFIRMED: &str =
+	"Delivery unconfirmed. Check the original conversation before resending.";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum LoadState {
@@ -1100,8 +1104,9 @@ impl AgentSurface {
 		};
 
 		if !self.command_connection_ready() {
-			self.feedback =
-				Feedback::error("Connection unavailable. Draft kept; refresh before sending.");
+			self.feedback = Feedback::error(
+				"Connection unavailable. Your draft is in this window. Refresh before sending.",
+			);
 
 			cx.notify();
 
@@ -1388,9 +1393,7 @@ impl AgentSurface {
 				surface.feedback = Feedback::error(command_rejection_message(&error)),
 			Ok(AgentCommandResponse::PotentiallyDispatched { .. }) => {
 				surface.uncertain = true;
-				surface.feedback = Feedback::warning(
-					"Delivery unconfirmed. Draft kept; check history before resending.",
-				);
+				surface.feedback = Feedback::warning(DELIVERY_UNCONFIRMED);
 			},
 			Err(message) => surface.feedback = Feedback::error(message),
 		}
@@ -1467,9 +1470,7 @@ impl AgentSurface {
 		if self.sending {
 			self.uncertain = true;
 			self.sending = false;
-			self.feedback = Feedback::warning(
-				"Delivery unconfirmed. Draft kept; check the previous connection before resending.",
-			);
+			self.feedback = Feedback::warning(DELIVERY_UNCONFIRMED);
 		}
 
 		self.question_notices = Default::default();
@@ -2348,6 +2349,7 @@ impl AgentSurface {
 				&& self.timeline.older_scroll_anchor.is_none()
 				&& !self.history_viewport_fill_ready(),
 			self.timeline.scroll.get(&work.id).cloned().unwrap_or_default(),
+			gpui::px(self.workspace_composer_clearance()),
 			self.history_activity(panel, work, cx),
 		))
 	}
@@ -2797,16 +2799,56 @@ struct OpenReport {
 pub(super) struct ReportOpened;
 impl gpui::EventEmitter<ReportOpened> for AgentSurface {}
 
+fn catalog_action(
+	button: gpui::Stateful<gpui::Div>,
+	cx: &Context<AgentSurface>,
+	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
+) -> AnyElement {
+	let action = std::rc::Rc::new(action);
+	let click = action.clone();
+	button
+		.on_click(cx.listener(move |s, event: &gpui::ClickEvent, window, cx| {
+			cx.stop_propagation();
+			// A double-click must not activate a new action in the same slot.
+			if event.click_count() <= 1 {
+				click(s, window, cx);
+			}
+		}))
+		.on_key_down(cx.listener(move |s, key: &gpui::KeyDownEvent, window, cx| {
+			if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
+				cx.stop_propagation();
+				action(s, window, cx);
+			}
+		}))
+		.into_any_element()
+}
+
 impl AgentSurface {
+	fn clear_catalog_search(
+		&self,
+		input: &Entity<ComposerInput>,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let input = input.clone();
+		catalog_action(
+			ui_theme::settings_button("catalog-clear-search", "Clear search"),
+			cx,
+			move |_, window, cx| {
+				input.update(cx, |input, cx| input.clear(cx));
+				window.focus(&input.focus_handle(cx), cx);
+			},
+		)
+	}
+
 	pub(crate) fn render_catalog(
 		&mut self,
 		catalog: Catalog,
-		window: &mut Window,
+		width: Pixels,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		match catalog {
-			Catalog::Archived => self.render_archive_catalog(cx),
-			Catalog::Codex => self.render_thread_registration(window, cx),
+			Catalog::Archived => self.render_archive_catalog(width, cx),
+			Catalog::Codex => self.render_thread_registration(width, cx),
 		}
 	}
 
@@ -2822,6 +2864,7 @@ struct WorkspaceView {
 	attached: attached_branches::Panel,
 	archives: archive::Catalog,
 	registration: Option<thread_registration::Panel>,
+	catalog_grouping: thread_registration::Grouping,
 	portfolio_mode: bool,
 	focused_work: bool,
 	work_detail: Option<String>,
@@ -2897,6 +2940,7 @@ impl Default for WorkspaceView {
 			portfolio_mode: false,
 			focused_work: false,
 			registration: None,
+			catalog_grouping: Default::default(),
 			work_detail: None,
 			work_evidence: None,
 			work_read_error: None,
@@ -3301,7 +3345,6 @@ fn history_entry_presented(
 		.min_w_0()
 		.flex_none()
 		.flex()
-		.when(!user, |row| row.group(SharedString::from(format!("history-response-{identity}"))))
 		.when(user, |row| {
 			row.group(SharedString::from(format!("history-input-{identity}"))).child(
 				gpui::div().flex_1().min_w_0().relative().children(input_action.map(|action| {

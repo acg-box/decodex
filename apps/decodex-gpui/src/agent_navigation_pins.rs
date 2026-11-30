@@ -93,8 +93,9 @@ impl AgentSurface {
 						Ok(AgentCommandResponse::Accepted { .. }) => None,
 						Ok(AgentCommandResponse::Rejected { error }) =>
 							Some(super::super::command_rejection_message(&error)),
-						_ =>
-							Some("Could not confirm the change to the pinned conversation.".into()),
+						_ => Some(
+							"Could not confirm the change. Check Pinned before retrying.".into(),
+						),
 					}
 				} else {
 					None

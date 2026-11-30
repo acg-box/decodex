@@ -29,6 +29,23 @@ impl Render for WireView {
 }
 
 #[gpui::test]
+fn empty_collaboration_centers_the_whole_group_below_the_header(cx: &mut TestAppContext) {
+	let (_, visual) = cx.add_window_view(|_, cx| WireView(cx.new(AgentSurface::new)));
+	for height in [360., 720.] {
+		visual.simulate_resize(gpui::size(gpui::px(244.), gpui::px(height)));
+		visual.update(crate::ui_frame::draw_current_frame);
+		let pane = visual.debug_bounds("workbench-body").unwrap();
+		let icon = visual.debug_bounds("collaboration-empty-icon").unwrap();
+		let detail = visual.debug_bounds("collaboration-empty-description").unwrap();
+		assert!((icon.center().x - pane.center().x).abs() <= gpui::px(1.));
+		assert!(
+			((icon.top() + detail.bottom()) / 2. - pane.center().y).abs() <= gpui::px(1.),
+			"{pane:?}, {icon:?}, {detail:?}"
+		);
+	}
+}
+
+#[gpui::test]
 fn reference_sidebar_starts_closed_and_peeking_leaves_the_active_chat_alone(
 	cx: &mut TestAppContext,
 ) {
@@ -477,7 +494,7 @@ fn managed_receipts_keep_busy_delivery_and_assessment_separate(cx: &mut TestAppC
 
 		assert_eq!(
 			cases.iter().find(|case| case.state == "Not sent").unwrap().summary,
-			"Busy. Instruction was not sent or queued."
+			"Agent busy. Instruction not sent or queued."
 		);
 		assert_eq!(
 			cases.iter().find(|case| case.id == "managed:sage:11").unwrap().state,

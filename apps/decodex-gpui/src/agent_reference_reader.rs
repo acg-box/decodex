@@ -235,7 +235,7 @@ impl AgentSurface {
 					Some(member) => self.participant_reader(turn, agent, member, source),
 					None => (
 						"Agent activity",
-						reading_body().child(note("This contribution is unavailable.")),
+						empty_collaboration("This contribution is unavailable.", None),
 					),
 				};
 				(title, (body, "detail"))
@@ -249,7 +249,7 @@ impl AgentSurface {
 				let body = match posts {
 					Some(posts) => reading_body()
 						.children(posts.iter().map(|p| self.board_post(p, &posts[0], &rows, cx))),
-					None => reading_body().child(note("This topic is no longer available.")),
+					None => empty_collaboration("This topic is no longer available.", None),
 				};
 				("Board topic", (body, "detail"))
 			},
@@ -261,7 +261,7 @@ impl AgentSurface {
 					.find(|case| &case.id == id)
 					.map(|case| self.exchange_reader(case, cx))
 					.unwrap_or_else(|| {
-						reading_body().child(note("This exchange is no longer available."))
+						empty_collaboration("This exchange is no longer available.", None)
 					});
 				("Discussion", (detail, "detail"))
 			},
@@ -276,7 +276,7 @@ impl AgentSurface {
 							None => self.agent_context(r, &rows, cx),
 						})
 						.unwrap_or_else(|| {
-							reading_body().child(note("This conversation is no longer available."))
+							empty_collaboration("This conversation is no longer available.", None)
 						}),
 						"detail",
 					),
@@ -284,10 +284,11 @@ impl AgentSurface {
 			},
 			ReferencePage::Discussion { turn, thread, title } => {
 				let (body, state) = self.reference_index(Some((thread, turn)), cx);
-				(
-					"Earlier discussion",
-					(reading_body().child(reader_title(title)).child(body), state),
-				)
+				let page = reading_body()
+					.when(state != "content", |page| page.min_h_full())
+					.child(reader_title(title))
+					.child(body.when(state != "content", |body| body.min_h_0().flex_1()));
+				("Earlier discussion", (page, state))
 			},
 		};
 		let overview = matches!(page, ReferencePage::Overview);
@@ -380,7 +381,7 @@ impl AgentSurface {
 							.min_h_0()
 							.overflow_y_scroll()
 							.px(gpui::px(ui_theme::CONVERSATION_INSET))
-							.pb(gpui::px(10.))
+							.py(gpui::px(5.))
 							.child(
 								body.flex_none()
 									.debug_selector(|| "reference-reading-content".into()),
@@ -578,7 +579,13 @@ impl AgentSurface {
 			}
 		}
 		if self.work_board.collaboration.failed {
-			body = body.child(note("Could not refresh project exchanges."));
+			if !populated {
+				return (
+					empty_collaboration("Could not refresh project discussions.", None),
+					"error",
+				);
+			}
+			body = body.child(note("Could not refresh project discussions."));
 		} else if !populated {
 			if !bound
 				&& thread.is_some()
@@ -588,8 +595,8 @@ impl AgentSurface {
 			}
 			return (
 				empty_collaboration(
-					"No shared context yet",
-					Some("Files cited by collaborators and Board discussions appear here."),
+					"No collaboration yet",
+					Some("Agent discussions and cited files appear here."),
 				),
 				"empty",
 			);
@@ -976,16 +983,15 @@ fn participant_name(row: &Row) -> &str {
 }
 
 fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div {
-	reading_body()
-		.items_center()
-		.h_full()
-		.min_h(gpui::px(140.))
-		.text_center()
+	crate::ui_empty::centered()
+		.min_h_full()
+		.gap(gpui::px(4.))
+		.text_size(gpui::px(ui_theme::BODY_SIZE))
 		.px(gpui::px(12.))
 		.py(gpui::px(ui_theme::WORKSPACE_GUTTER))
-		.child(gpui::div().flex_grow(1.))
 		.child(
 			gpui::div()
+				.debug_selector(|| "collaboration-empty-icon".into())
 				.mb(gpui::px(4.))
 				.text_color(ui_theme::ColorScheme::current().navigation_heading())
 				.child(workspace_symbols::icon_sized(Symbol::TeamMembers, 28.)),
@@ -993,6 +999,7 @@ fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div
 		.child(
 			gpui::div()
 				.id("collaboration-empty-heading")
+				.debug_selector(|| "collaboration-empty-heading".into())
 				.role(Role::Heading)
 				.aria_level(3)
 				.aria_label(title)
@@ -1004,6 +1011,7 @@ fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div
 			body.child(
 				gpui::div()
 					.id("collaboration-empty-description")
+					.debug_selector(|| "collaboration-empty-description".into())
 					.role(Role::Label)
 					.aria_label(detail)
 					.max_w(gpui::px(176.))
@@ -1013,7 +1021,6 @@ fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div
 					.child(detail),
 			)
 		})
-		.child(gpui::div().flex_grow(2.))
 }
 
 fn reading_body() -> Div {

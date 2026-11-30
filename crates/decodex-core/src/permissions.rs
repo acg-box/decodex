@@ -33,10 +33,11 @@ impl PermissionMode {
 	/// Short description of the preset's boundary.
 	pub const fn description(self) -> &'static str {
 		match self {
-			Self::AskForApproval => "External edits and restricted network.",
-			Self::ApproveForMe => "Codex reviews restricted actions.",
-			Self::FullAccess => "Unrestricted file and network access.",
-			Self::ReadOnly => "Read files; ask before changes.",
+			Self::AskForApproval =>
+				"Codex asks before editing outside the workspace or using restricted networks.",
+			Self::ApproveForMe => "Codex reviews requests to go beyond workspace permissions.",
+			Self::FullAccess => "Codex can edit files and use the network without asking.",
+			Self::ReadOnly => "Edits need approval.",
 		}
 	}
 

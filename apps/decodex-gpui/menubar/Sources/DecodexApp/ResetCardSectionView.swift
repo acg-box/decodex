@@ -92,13 +92,15 @@ struct ResetCardAccountRow: View {
 						if let feedback = accountFeedback {
 							InlineAccountFeedback(text: feedback.text, isDestructive: feedback.isDestructive)
 						}
-						if state.requiresLoginRefresh {
-							AccountRefreshLoginButton(state: state, store: store)
-						} else {
-							AccountPrimaryActionsView(state: state, store: store)
-							AccountPowerButton(state: state, store: store)
+						PanelIconActionGroup {
+							if state.requiresLoginRefresh {
+								AccountRefreshLoginButton(state: state, store: store)
+							} else {
+								AccountPrimaryActionsView(state: state, store: store)
+								AccountPowerButton(state: state, store: store)
+							}
+							AccountUtilityActionsView(state: state, store: store)
 						}
-						AccountUtilityActionsView(state: state, store: store)
 					}
 					.fixedSize(horizontal: true, vertical: false)
 					.onTapGesture { } // Disabled controls and the reorder handle do not toggle details.
@@ -348,7 +350,7 @@ struct ResetCardAccountRow: View {
 		case .credentialAbsent:
 			return "Sign in to use this account."
 		case .storeUnavailable:
-			return "Sign-in storage unavailable. Open Diagnostics."
+			return "Could not access saved sign-ins. Open Diagnostics."
 		case .storeMismatch:
 			return "Sign-in changed. Sign in again."
 		case .providerMismatch:
@@ -498,7 +500,7 @@ struct ResetCardAccountRow: View {
 			Text(normalCardChipTitle(target))
 				.hidden()
 
-			Text("Confirm (\(ResetCardUseConfirmation.windowSeconds)s)")
+			Text("Use card (\(ResetCardUseConfirmation.windowSeconds)s)")
 				.hidden()
 
 			HStack(spacing: PanelSpacing.micro) {
@@ -536,7 +538,7 @@ struct ResetCardAccountRow: View {
 				confirmationSecondsRemaining > 0
 				? confirmationSecondsRemaining
 				: ResetCardUseConfirmation.windowSeconds
-			return "Confirm (\(seconds)s)"
+			return "Use card (\(seconds)s)"
 		}
 
 		return normalCardChipTitle(target)

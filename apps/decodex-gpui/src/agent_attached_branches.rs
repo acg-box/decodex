@@ -157,7 +157,7 @@ impl AgentSurface {
 				}
 			},
 			Some(AttachedBranchesResult::Unavailable) =>
-				panel = panel.child("Side chats could not be read. Refresh to try again."),
+				panel = panel.child("Could not load side chats. Refresh the list."),
 			None => panel = panel.child("Reading side chats…"),
 		}
 
@@ -219,13 +219,13 @@ impl AgentSurface {
 		} else {
 			row = row.child(match branch.phase {
 				PromptForkPhase::Uncertain =>
-					"Creation is unconfirmed. Keep the saved choice; do not create it again.",
+					"This side chat may already exist. Keep this entry to avoid a duplicate.",
 				PromptForkPhase::Acknowledged =>
-					"Native identity is saved. Recover the saved Side chat choice to finish loading history.",
+					"Use the saved side chat entry to recover its history.",
 				PromptForkPhase::Rejected =>
-					"Creation was rejected. The original conversation is retained.",
+					"Could not create the side chat. Your original conversation is unchanged.",
 				PromptForkPhase::Forked =>
-					"Not in the active view. If archived, restore it in Codex, then refresh.",
+					"Side chat unavailable. If it was archived, restore it in Codex and refresh.",
 			});
 		}
 

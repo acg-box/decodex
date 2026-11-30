@@ -3,12 +3,15 @@ use crate::ui_motion::HoverHint as _;
 use std::rc::Rc;
 
 use gpui::{
-	AnyElement, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, Role,
-	SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+	AnyElement, InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
+	StatefulInteractiveElement as _, Window,
 };
 
 use crate::{
-	shell::agent_surface::{AgentSurface, Context, selectable_text::AskSelection},
+	shell::{
+		agent_surface::{AgentSurface, Context, selectable_text::AskSelection},
+		workspace_symbols::{self, Symbol},
+	},
 	ui_theme,
 };
 
@@ -48,12 +51,8 @@ impl AgentSurface {
 		let ask = self.side_chat_selection_action(cx)?;
 		let text = text.to_owned();
 		let key = format!("ask-response-{identity}");
-		let group = format!("history-response-{identity}");
 		Some(
 			question_button(&key, move |window, cx| ask(text.clone(), window, cx))
-				.opacity(0.)
-				.group_hover(SharedString::from(group), |style| style.opacity(1.))
-				.focus_visible(|style| style.opacity(1.))
 				.into_any_element(),
 		)
 	}
@@ -105,21 +104,19 @@ fn question_button(
 ) -> gpui::Stateful<gpui::Div> {
 	let action = Rc::new(action);
 	let keyboard = action.clone();
-	let selector = key.to_owned();
-	gpui::div().id(SharedString::from(key.to_owned())).debug_selector(move || selector.clone())
-		.role(Role::Button).aria_label("Ask in side chat").tab_index(0)
-		.size(gpui::px(24.)).flex().items_center().justify_center().rounded_md()
-		.cursor_pointer().text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-		.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)).text_color(ui_theme::rgb(ui_theme::TEXT)))
+	ui_theme::inline_icon_button(key.to_owned(), "Ask in side chat")
 		.hover_hint("Ask in side chat")
-		.on_click(move |_, window, cx| { action(window, cx); cx.stop_propagation(); })
+		.on_click(move |_, window, cx| {
+			action(window, cx);
+			cx.stop_propagation();
+		})
 		.on_key_down(move |event: &KeyDownEvent, window, cx| {
 			if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
 				keyboard(window, cx);
 				cx.stop_propagation();
 			}
 		})
-		.child(gpui::svg().data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M13.5 7.3a5.5 5.5 0 0 1-5.5 5.3H6l-3.5 2v-4A5.1 5.1 0 0 1 2.5 7.3a5.5 5.5 0 0 1 11 0Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6.4 5.8a1.6 1.6 0 1 1 2.4 1.4c-.6.3-.8.6-.8 1.2M8 10h.01" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>"#.as_slice()).size(gpui::px(16.)))
+		.child(workspace_symbols::icon(Symbol::AskSideChat))
 }
 
 #[cfg(test)]

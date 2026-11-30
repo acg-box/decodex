@@ -58,7 +58,11 @@ impl Render for Gallery {
 					.child(ui_loading::workspace()),
 			)
 			.child("Conversation")
-			.child(ui_loading::conversation("Loading conversation"))
+			.child(
+				gpui::div()
+					.h(gpui::px(104.))
+					.child(ui_loading::conversation("Loading conversation")),
+			)
 			.child(
 				gpui::div()
 					.flex()

@@ -196,62 +196,61 @@ struct AccountPanelView: View {
 				InlineAccountFeedback(text: feedback)
 			}
 
-			PanelIconButtonView(
-				symbol: accountPrivacy == AccountPrivacy.visible ? "eye" : "eye.slash",
-				tint: PanelPalette.actionBlue(colorScheme),
-				isActive: accountPrivacy == AccountPrivacy.visible,
-				isSubtle: true,
-				size: 24,
-				action: {
-					accountPrivacy =
-						accountPrivacy == AccountPrivacy.hidden
-						? AccountPrivacy.visible
-						: AccountPrivacy.hidden
-				},
-				help: accountPrivacy == AccountPrivacy.hidden
-					? "Show email addresses"
-					: "Hide email addresses"
-			)
+			PanelIconActionGroup {
+				PanelIconButtonView(
+					symbol: accountPrivacy == AccountPrivacy.visible ? "eye" : "eye.slash",
+					tint: PanelPalette.actionBlue(colorScheme),
+					isActive: accountPrivacy == AccountPrivacy.visible,
+					isSubtle: true,
+					action: {
+						accountPrivacy =
+							accountPrivacy == AccountPrivacy.hidden
+							? AccountPrivacy.visible
+							: AccountPrivacy.hidden
+					},
+					help: accountPrivacy == AccountPrivacy.hidden
+						? "Show email addresses"
+						: "Hide email addresses"
+				)
 
-			PanelIconButtonView(
-				symbol: "plus",
-				tint: PanelPalette.actionBlue(colorScheme),
-				isActive: false,
-				isDisabled: store.canBeginEnrollment == false,
-				isSubtle: true,
-				isPrimary: true,
-				size: 24,
-				action: {
-					store.beginAccountEnrollment()
-				},
-				help: "Add account"
-			)
+				PanelIconButtonView(
+					symbol: "plus",
+					tint: PanelPalette.actionBlue(colorScheme),
+					isActive: false,
+					isDisabled: store.canBeginEnrollment == false,
+					isSubtle: true,
+					isPrimary: true,
+					action: {
+						store.beginAccountEnrollment()
+					},
+					help: "Add account"
+				)
 
-			Menu {
-				Picker("Card material", selection: panelCardMaterialSelection) {
-					ForEach(PanelCardMaterial.allCases) { material in
-						Text(material.title)
-							.tag(material)
+				Menu {
+					Picker("Card material", selection: panelCardMaterialSelection) {
+						ForEach(PanelCardMaterial.allCases) { material in
+							Text(material.title)
+								.tag(material)
+						}
 					}
-				}
 
-				Divider()
+					Divider()
 
-				Button("Quit Decodex") {
-					NSApplication.shared.terminate(nil)
+					Button("Quit Decodex") {
+						NSApplication.shared.terminate(nil)
+					}
+				} label: {
+					Image(systemName: "ellipsis")
+						.font(PanelFont.iconButton)
+						.foregroundStyle(PanelPalette.secondaryText(colorScheme))
+						.panelIconActionTarget()
 				}
-			} label: {
-				Image(systemName: "ellipsis")
-					.font(PanelFont.iconButton)
-					.foregroundStyle(PanelPalette.secondaryText(colorScheme))
-					.frame(width: 26, height: 26)
-					.contentShape(Rectangle())
+				.menuStyle(.button)
+				.buttonStyle(.plain)
+				.menuIndicator(.hidden)
+				.hoverHint("Decodex menu")
+				.accessibilityLabel("Decodex menu")
 			}
-			.menuStyle(.borderlessButton)
-			.menuIndicator(.hidden)
-			.fixedSize()
-			.hoverHint("Decodex menu")
-			.accessibilityLabel("Decodex menu")
 		}
 	}
 
@@ -537,7 +536,7 @@ struct AccountPanelView: View {
 	private var emptyOrLoadingState: some View {
 		HStack(alignment: .center, spacing: PanelSpacing.section) {
 			if store.isInitialLoading {
-				BrandLoading()
+				ProgressArc()
 			} else {
 				Image(systemName: store.accountListUnavailable ? "bolt.horizontal.circle" : "person.2.slash")
 					.font(PanelFont.emptyIcon)

@@ -209,9 +209,7 @@ impl AgentSurface {
 		if let Some(target) = self.native_agents.pending.take() {
 			self.native_agents.uncertain.insert(target);
 
-			self.native_agents.feedback = Feedback::warning(
-				"Delivery unconfirmed. Check the previous conversation before resending.",
-			);
+			self.native_agents.feedback = Feedback::warning(agent_surface::DELIVERY_UNCONFIRMED);
 		}
 	}
 
@@ -569,7 +567,7 @@ impl AgentSurface {
 
 		self.native_agents.detail = None;
 		self.native_agents.feedback = if self.native_agents.uncertain.contains(&target) {
-			Feedback::warning("Earlier delivery unconfirmed. Check history before continuing.")
+			Feedback::warning("Check the conversation to see whether the earlier message arrived.")
 		} else {
 			Feedback::default()
 		};
@@ -657,7 +655,7 @@ impl AgentSurface {
                     },
                     NativeAgentsResult::Conversation { can_input: None, .. } => {
                         if matches!(s.native_agents.connection, NativeConnection::Checking { resumed: true, .. }) {
-                            s.native_agents.connection = NativeConnection::Failed("Conversation readiness unconfirmed.".into());
+                            s.native_agents.connection = NativeConnection::Failed("Could not confirm the conversation is ready.".into());
                         } else {
                             s.prepare_native_connection(target, cx);
                         }
@@ -897,7 +895,7 @@ impl AgentSurface {
 			_ => {
 				self.native_agents.uncertain.insert(target.clone());
 
-				Feedback::warning("Delivery unconfirmed. Check the conversation before resending.")
+				Feedback::warning(agent_surface::DELIVERY_UNCONFIRMED)
 			},
 		};
 

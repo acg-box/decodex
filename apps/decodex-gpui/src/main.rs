@@ -35,6 +35,7 @@ mod settings_surface;
 mod shell;
 pub(crate) use shell::workspace_symbols;
 mod ui_cloudlet;
+mod ui_empty;
 mod ui_feedback;
 mod ui_frame;
 mod ui_layout;

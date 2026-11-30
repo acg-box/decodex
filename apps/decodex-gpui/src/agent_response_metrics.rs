@@ -272,10 +272,15 @@ pub(super) fn actions_footer(
 		.items_center()
 		.gap(gpui::px(2.))
 		.child(metrics)
-		.children(copy.map(|(label, text)| {
-			markdown::response_copy_button(&format!("copy-response-{identity}"), label, text)
-		}))
-		.children(action)
+		.when(copy.is_some() || action.is_some(), |row| {
+			row.child(
+				ui_theme::inline_action_group()
+					.children(copy.map(|(label, text)| {
+						markdown::copy_button(&format!("copy-response-{identity}"), label, text)
+					}))
+					.children(action),
+			)
+		})
 		.into_any_element()
 }
 
@@ -417,7 +422,7 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 			panel.child(
 				gpui::div()
 					.text_color(ui_theme::rgb(TEXT_MUTED))
-					.child("The provider has not reported token usage for this record."),
+					.child("Token usage has not been reported for this record."),
 			)
 		})
 		.children(details.spend.as_ref().map(|spend| {
@@ -429,9 +434,11 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 			))
 		})
 		.when(details.spend.is_none(), |panel| {
-			panel.child(gpui::div().text_color(ui_theme::rgb(TEXT_MUTED)).child(
-				"Spend is unavailable because this record has no priceable model or usage data.",
-			))
+			panel.child(
+				gpui::div()
+					.text_color(ui_theme::rgb(TEXT_MUTED))
+					.child("Cost unavailable. This record lacks model pricing or usage data."),
+			)
 		})
 		.when(!details.tokens.is_empty(), |panel| {
 			panel.child(details_section("Last model call", &details.tokens))

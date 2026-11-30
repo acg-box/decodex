@@ -573,7 +573,7 @@ impl SettingsSurface {
 				} else if self.components.shown.action.is_none() {
 					"The required runtime is unavailable for this build. Install a complete build of Decodex."
 				} else {
-					"The operation did not complete. Expand Codex for details."
+					"Operation incomplete. Expand Codex for details."
 				};
 
 				component = component.children(ui_feedback::inline_feedback(
@@ -958,6 +958,7 @@ impl SettingsSurface {
 			body = body.child(self.ragflow_model_actions(cx));
 		}
 		if let Some(state) = state.as_ref().filter(|s| s.memory_ready) {
+			let label = "Learn from Assistant conversations";
 			let description = match state.import_status {
 				Some(MemoryImportStatus::Queued) =>
 					"RAGFlow received the last exchange. New memories may take time to appear in search.",
@@ -965,17 +966,17 @@ impl SettingsSurface {
 					"Decodex couldn’t confirm the last import. Check your RAGFlow connection and API key.",
 				Some(MemoryImportStatus::Unknown) =>
 					"Decodex couldn’t read the last memory import status.",
-				None => "Save memories from completed Assistant conversations.",
+				None => "Save memories after each completed exchange.",
 			};
 			body = body.child(
 				ui_theme::settings_row()
 					.min_h(gpui::px(32.))
-					.child(ui_theme::settings_label("Automatic learning", description))
+					.child(ui_theme::settings_label(label, description))
 					.child(
 						switch::settings_switch(
 							"components-ragflow-import",
 							"components-ragflow-import-knob",
-							"Learn from Assistant conversations",
+							label,
 							state.import,
 							!state.busy,
 						)
@@ -1105,14 +1106,14 @@ impl SettingsSurface {
 				))
 				.child(self.component_button(
 					"components-ragflow-reset-confirm",
-					"Reset",
+					"Delete memories",
 					Action::Ragflow(RagflowComponentAction::ResetMemory),
 					cx,
 				));
 		} else {
 			actions = actions.child(self.component_button(
 				"components-ragflow-reset-request",
-				"Reset",
+				"Delete memories",
 				Action::Ragflow(RagflowComponentAction::RequestReset),
 				cx,
 			));
@@ -1122,11 +1123,15 @@ impl SettingsSurface {
 			.border_t_1()
 			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 			.child(ui_theme::settings_label(
-				if confirming { "Reset this Memory?" } else { "Reset Memory" },
 				if confirming {
-					"This deletes the saved Memory and cannot be undone. Chat history and model settings stay available. Automatic memory keeps its current setting."
+					"Delete all saved memories for this Assistant?"
 				} else {
-					"Chat history and model settings stay available."
+					"Saved Assistant memories"
+				},
+				if confirming {
+					"Deletion is permanent. Chat history and memory settings are kept."
+				} else {
+					"Delete memories saved in RAGFlow for this Assistant."
 				},
 			))
 			.child(actions)
@@ -1267,7 +1272,7 @@ impl SettingsSurface {
 	fn research_explanation(&self) -> &'static str {
 		let state = &self.components.research_shown;
 		if state.installed.is_none() {
-			"Use your ChatGPT Pro subscription. Installs a local helper and Chrome extension files; no API key."
+			"Uses your ChatGPT Pro subscription. Setup installs a local helper and Chrome extension files. No API key is needed."
 		} else if let Some(connection) = state
 			.connection
 			.as_ref()
@@ -1283,9 +1288,9 @@ impl SettingsSurface {
 		} else if state.connection.is_none() {
 			"Connect to Chrome. If the extension is not loaded, enable Developer mode, choose Load unpacked, and select the extension folder."
 		} else if !state.tools.as_ref().is_some_and(|p| p.enabled) {
-			"Chrome is connected. Enable native research tools for Agents. Installation sends no messages."
+			"Chrome is connected. Enable research tools for your agents. Setup sends no messages."
 		} else {
-			"Research tools are enabled. Conversations stay in their ChatGPT Project. Every answer verifies its actual Pro model."
+			"Research tools are ready. Chats stay in their ChatGPT project. Decodex checks the Pro model for each answer."
 		}
 	}
 
@@ -1452,7 +1457,10 @@ mod tests {
 		let reset = visual.debug_bounds("components-ragflow-reset-request").unwrap();
 		visual.simulate_click(reset.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("components-ragflow-reset-confirm").is_some());
+		assert_eq!(
+			visual.debug_bounds("components-ragflow-reset-confirm").unwrap().size,
+			reset.size
+		);
 		assert!(agent.read_with(visual, |s, _| s.ragflow_component_state().reset_confirming));
 		let cancel = visual.debug_bounds("components-ragflow-reset-cancel").unwrap();
 		visual.simulate_click(cancel.center(), Default::default());

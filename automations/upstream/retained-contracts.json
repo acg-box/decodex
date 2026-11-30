@@ -5005,13 +5005,12 @@
         39,
         42
       ],
-      "contract": "Use the approved Decodex cloud mark for shared GPUI working/loading feedback and the welcome entrance. SwiftUI account/profile/sign-in loading reuses AppAssets.statusBarIcon. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps a static mark and text. Reuse existing loading delays, content retention, frame scheduling and disclosure owners.",
+      "contract": "Use the pixel character for workspace and conversation entry, work activity and the welcome entrance. Use the rotating progress arc for compact loading, pagination, execution and SwiftUI account, profile and sign-in loading. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps the indicators and text static. Reuse existing loading delays, content retention, frame scheduling and disclosure owners.",
       "source_symbols": [
-        "apps/decodex-gpui/src/ui_working.rs#emblem,#status_text,#Welcome",
-        "apps/decodex-gpui/src/ui_loading.rs#indicator",
+        "apps/decodex-gpui/src/ui_working.rs#Working,#status_text,#Welcome",
+        "apps/decodex-gpui/src/ui_loading.rs#indicator,#progress_arc",
         "apps/decodex-gpui/src/agent_workspace.rs#workspace_welcome",
-        "apps/decodex-gpui/menubar/Sources/DecodexApp/BrandLoading.swift#BrandLoading",
-        "apps/decodex-gpui/menubar/Sources/DecodexApp/DecodexApp.swift#AppAssets.statusBarIcon"
+        "apps/decodex-gpui/menubar/Sources/DecodexApp/ProgressArc.swift#ProgressArc"
       ]
     },
     "unsent_reconnect": {

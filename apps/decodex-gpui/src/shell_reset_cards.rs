@@ -504,14 +504,19 @@ pub(super) fn row(
 			.filter(|c| c.matches(&account_id, descriptor, revision));
 		let used = state.used.is_some_and(|(card, _)| card == descriptor);
 		let pending = state.consuming == Some(descriptor) && state.pending_key.is_some();
+		let expiry =
+			descriptor.expires_at_unix_seconds().map(date).unwrap_or_else(|| "No expiry".into());
 		let title = if used {
 			"✓ Used".into()
 		} else if pending {
 			"Using…".into()
 		} else if let Some(c) = armed {
-			format!("Confirm ({}s)", 5_u64.saturating_sub(c.started.elapsed().as_secs()))
+			format!(
+				"Use card ({}s)",
+				CONFIRMATION_WINDOW.as_secs().saturating_sub(c.started.elapsed().as_secs())
+			)
 		} else {
-			descriptor.expires_at_unix_seconds().map(date).unwrap_or_else(|| "No expiry".into())
+			expiry.clone()
 		};
 		let enabled = shell.accounts.can_manage
 			&& !shell::account_needs_login(account)
@@ -523,8 +528,16 @@ pub(super) fn row(
 			&& descriptor
 				.expires_at_unix_seconds()
 				.is_none_or(|expiry| expiry > OffsetDateTime::now_utc().unix_timestamp());
-		let tip = if state.blocked {
+		let tip = if used {
+			"Card used.".to_owned()
+		} else if pending {
+			"Using reset card…".to_owned()
+		} else if state.blocked {
 			state.message.clone()
+		} else if !enabled {
+			"This reset card is unavailable.".to_owned()
+		} else if armed.is_some() {
+			"Click again to use this reset card.".to_owned()
 		} else {
 			"Click twice within five seconds to use this reset card.".to_owned()
 		};
@@ -533,7 +546,13 @@ pub(super) fn row(
 			shell::account_row_action(
 				"reset-card",
 				index,
-				"Use reset card",
+				if used {
+					"Reset card used"
+				} else if pending {
+					"Using reset card"
+				} else {
+					"Use reset card"
+				},
 				"",
 				enabled,
 				Tone::Warning,
@@ -547,8 +566,23 @@ pub(super) fn row(
 				move || format!("reset-card-{}-{index}", id.as_str())
 			})
 			.bg(ui_theme::rgb(WB_WARNING).opacity(if armed.is_some() { 0.12 } else { 0. }))
-			.hover_hint(tip.clone())
-			.child(title)
+			.hover_hint(tip)
+			.child({
+				// Reserve both labels in one cell, as in the menu bar reset card.
+				let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
+				gpui::div()
+					.grid()
+					.grid_cols_max_content(1)
+					.text_center()
+					.font_features(ui_theme::tabular_figures())
+					.child(label().invisible().child(expiry))
+					.child(
+						label()
+							.invisible()
+							.child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())),
+					)
+					.child(label().child(title))
+			})
 			.on_click(cx.listener(move |shell, _, _, cx| {
 				cx.stop_propagation();
 
@@ -590,8 +624,8 @@ fn operation_presentation(
 			(false, "Stopped before redemption. Checking availability…"),
 		Some(ResetCardOperationResult::Prepared) => (true, "Request queued. Checking result…"),
 		Some(ResetCardOperationResult::EffectAmbiguous) =>
-			(true, "Reset unconfirmed. Checking status; no repeat redemption."),
-		_ => (true, "Previous reset unconfirmed. Checking status; new use blocked."),
+			(true, "Checking the reset. Decodex won’t submit it again."),
+		_ => (true, "Checking the previous reset before another card can be used."),
 	}
 }
 
@@ -1012,6 +1046,12 @@ mod render_tests {
 				"Card clicks must not collapse the account"
 			);
 		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert_eq!(
+			visual.debug_bounds("reset-card-70000000-0000-4000-8000-000000000001-0"),
+			Some(chip)
+		);
+
 		shell.update(visual, |s, cx| s.toggle_account_activity(first.clone(), cx));
 		visual.update(crate::ui_frame::draw_frame);
 

@@ -79,6 +79,7 @@ pub(crate) struct ScrollArea {
 	handle: Option<ScrollHandle>,
 	scrollbar: Option<(&'static str, &'static str)>,
 	contain: bool,
+	overflow_hint: bool,
 }
 impl ScrollArea {
 	/// Retain the reading position when the viewport temporarily leaves the layout.
@@ -90,6 +91,11 @@ impl ScrollArea {
 	/// Keep wheel gestures inside an overflowing nested reader, including at its ends.
 	pub(crate) fn contain_scroll(mut self) -> Self {
 		self.contain = true;
+		self
+	}
+
+	pub(crate) fn with_overflow_hint(mut self) -> Self {
+		self.overflow_hint = true;
 		self
 	}
 
@@ -180,6 +186,7 @@ impl RenderOnce for ScrollArea {
 				.relative()
 				.size_full()
 				.child(content)
+				.children(self.overflow_hint.then(|| overflow_hint(scroll.clone())))
 				.child(Scrollbar::new(id, label, scroll))
 				.into_any_element()
 		} else {
@@ -198,6 +205,34 @@ impl Scrollbar {
 	pub(crate) fn new(id: &'static str, label: &'static str, scroll: ScrollHandle) -> Self {
 		Self { id, label, scroll }
 	}
+}
+
+fn overflow_hint(scroll: ScrollHandle) -> impl IntoElement {
+	gpui::canvas(
+		|_, _, _| (),
+		move |bounds, _, window, _| {
+			let remaining = f32::from(scroll.max_offset().y + scroll.offset().y);
+			if remaining > 0.5 {
+				let surface = ui_theme::popover_surface();
+				window.paint_quad(gpui::fill(
+					bounds,
+					gpui::linear_gradient(
+						180.,
+						gpui::linear_color_stop(surface.opacity(0.), 0.),
+						gpui::linear_color_stop(
+							surface.opacity(0.65 * (remaining / 8.).min(1.)),
+							1.,
+						),
+					),
+				));
+			}
+		},
+	)
+	.absolute()
+	.bottom_0()
+	.left_0()
+	.right_0()
+	.h(gpui::px(8.))
 }
 
 struct ScrollbarState {
@@ -388,7 +423,14 @@ struct AreaState {
 
 impl SmoothScrollArea for Stateful<Div> {
 	fn smooth_scroll(self, id: impl Into<ElementId>) -> ScrollArea {
-		ScrollArea { id: id.into(), content: self, handle: None, scrollbar: None, contain: false }
+		ScrollArea {
+			id: id.into(),
+			content: self,
+			handle: None,
+			scrollbar: None,
+			contain: false,
+			overflow_hint: false,
+		}
 	}
 }
 

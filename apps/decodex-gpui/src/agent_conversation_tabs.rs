@@ -308,27 +308,24 @@ impl AgentSurface {
 			.items_center()
 			.gap(gpui::px(5.))
 			.child(strip)
-			.child(self.new_side_chat_button(cx))
-			.when(more_tabs, |bar| bar.child(self.tab_menu(cx)))
+			.child(
+				ui_theme::inline_action_group()
+					.child(self.new_side_chat_button(cx))
+					.when(more_tabs, |group| group.child(self.tab_menu(cx))),
+			)
 			.child(gpui::div().flex_grow(1.))
 			.into_any_element()
 	}
 
 	fn tab_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id("all-conversation-tabs")
 			.debug_selector(|| "all-conversation-tabs".into())
 			.role(Role::Button)
 			.aria_label("All conversation tabs")
 			.hover_hint("All conversation tabs")
 			.tab_index(0)
-			.size(gpui::px(24.))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
 			.cursor_pointer()
-			.rounded(gpui::px(5.))
 			.hover(|b| b.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.on_click(cx.listener(|s, _, w, cx| s.show_tab_menu(w, cx)))
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
@@ -364,7 +361,8 @@ impl AgentSurface {
 		if !ready && !opening {
 			return gpui::div().into_any_element();
 		}
-		let add = gpui::div()
+		let labeled = opening || self.conversation_tabs().len() <= 1;
+		let add = ui_theme::inline_action_slot()
 			.id("new-side-chat")
 			.debug_selector(|| "new-side-chat".into())
 			.role(Role::Button)
@@ -375,15 +373,9 @@ impl AgentSurface {
 				cx,
 			))
 			.tab_index(if ready { 0 } else { -1 })
-			.h(gpui::px(25.))
-			.px(gpui::px(6.))
+			.when(labeled, |button| button.w_auto().px(gpui::px(6.)))
 			.gap(gpui::px(3.))
 			.text_size(gpui::px(11.5))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(6.))
 			.opacity(if ready { 1. } else { 0.35 })
 			.cursor_pointer()
 			.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -402,9 +394,7 @@ impl AgentSurface {
 				}
 			}))
 			.child(workspace_symbols::icon_sized(workspace_symbols::Symbol::Plus, 12.))
-			.when(opening || self.conversation_tabs().len() <= 1, |b| {
-				b.child(if opening { "Opening…" } else { "Side chat" })
-			});
+			.when(labeled, |b| b.child(if opening { "Opening…" } else { "Side chat" }));
 		add.into_any_element()
 	}
 

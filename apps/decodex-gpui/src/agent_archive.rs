@@ -1,9 +1,9 @@
 //! Explicit restoration of a native archived task, using fresh desired-state readback.
 #[path = "agent_archive_catalog.rs"] mod catalog;
 pub(super) use catalog::Catalog;
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, time::Duration};
 
-use gpui::{AnyElement, FocusHandle, KeyDownEvent};
+use gpui::{AnyElement, FocusHandle};
 use tokio::runtime::Builder;
 
 #[cfg(test)] use crate::shell::agent_surface::AgentDispatchStateDto;
@@ -11,17 +11,10 @@ use tokio::runtime::Builder;
 #[cfg(test)] use crate::shell::agent_surface::AgentSnapshotResult;
 #[cfg(test)] use crate::shell::agent_surface::AgentWorkStatusDto;
 use crate::{
-	shell::{
-		agent_surface::{
-			self, AgentActionDto, AgentClient, AgentCommandResponse, AgentSurface,
-			AgentWorkItemDto, Context, EntityId, FluentBuilder, IdempotencyKey, InteractiveElement,
-			IntoElement, ParentElement, StatefulInteractiveElement, Styled, Task, WireText,
-		},
-		workspace_symbols::{self, Symbol},
+	shell::agent_surface::{
+		AgentClient, AgentSurface, AgentWorkItemDto, Context, EntityId, IntoElement, Task,
 	},
 	ui_feedback::{self, Tone},
-	ui_motion::SmoothControl as _,
-	ui_theme::{self, BLUE},
 };
 use decodex_protocol::AgentArchiveResult;
 
@@ -32,12 +25,20 @@ pub(super) struct Panel {
 	epoch: u64,
 	last_read: Option<std::time::Instant>,
 	request: Option<Task<()>>,
-	mutation: Option<Task<()>>,
-	mutation_key: Option<String>,
 	recovery_focus: RefCell<Option<FocusHandle>>,
 	pub(super) feedback: String,
 }
 impl Panel {
+	fn select(&mut self, work: &str) {
+		if self.owner.as_deref() != Some(work) {
+			*self = Self {
+				owner: Some(work.into()),
+				epoch: self.epoch.wrapping_add(1),
+				..Default::default()
+			};
+		}
+	}
+
 	fn apply_read(&mut self, result: AgentArchiveResult, explicit: bool) -> bool {
 		let previous = self.result.clone();
 		let feedback = self.feedback.clone();
@@ -76,8 +77,6 @@ impl AgentSurface {
 		self.archive.epoch = self.archive.epoch.wrapping_add(1);
 		self.archive.result = None;
 		self.archive.request = None;
-		self.archive.mutation = None;
-		self.archive.mutation_key = None;
 		self.archive.last_read = None;
 
 		self.archive.feedback.clear();
@@ -92,14 +91,8 @@ impl AgentSurface {
 			return;
 		};
 
-		if self.archive.owner.as_ref() != Some(&work) {
-			self.archive = Panel {
-				owner: Some(work.clone()),
-				epoch: self.archive.epoch.wrapping_add(1),
-				..Default::default()
-			};
-		}
-		if self.archive.request.is_some() || self.archive.mutation.is_some() {
+		self.archive.select(&work);
+		if self.archive.request.is_some() || self.workspace.archives.busy.as_ref() == Some(&work) {
 			return;
 		}
 		if !force && self.archive.last_read.is_some_and(|at| at.elapsed() < Duration::from_secs(15))
@@ -159,117 +152,6 @@ impl AgentSurface {
 		self.archive.apply_read(result, explicit)
 	}
 
-	fn restore_archive(&mut self, work: &str, thread: &str, cx: &mut Context<Self>) {
-		let confirmed = self.archive.owner.as_deref() == Some(work)
-			&& matches!(&self.archive.result,Some(AgentArchiveResult::Archived {thread_id}) if thread_id==thread);
-		// The service rechecks this snapshot binding and native archive state before restoring.
-		let bound = self.work_is_archived(work)
-			&& self.conversation_work().is_some_and(|item| {
-				item.id == work && item.codex_thread_id.as_deref() == Some(thread)
-			});
-
-		if self.selected.as_deref() != Some(work)
-			|| !self.selected_is_archived()
-			|| self.archive.mutation.is_some()
-			|| !(confirmed || bound)
-		{
-			return;
-		}
-		if self.archive.owner.as_deref() != Some(work) {
-			self.archive = Panel {
-				owner: Some(work.to_owned()),
-				epoch: self.archive.epoch.wrapping_add(1),
-				..Default::default()
-			};
-		}
-		if self.profile.is_none() {
-			self.archive.feedback = "Service not configured.".into();
-
-			cx.notify();
-
-			return;
-		}
-
-		let (Some(profile), Ok(work_id), Ok(thread_id)) = (
-			self.profile.clone(),
-			EntityId::new(work.to_owned()),
-			WireText::new(thread.to_owned()),
-		) else {
-			return;
-		};
-
-		// An explicit restore supersedes a background check. Cancel its UI task
-		// and reject any late reply before starting the desired-state readback.
-		self.archive.epoch = self.archive.epoch.wrapping_add(1);
-		self.archive.request = None;
-
-		let epoch = self.archive.epoch;
-		let work = work.to_owned();
-		let key = agent_surface::unique_command();
-		let command_key = IdempotencyKey::new(key.clone()).expect("bounded identity");
-
-		self.archive.mutation_key = Some(key.clone());
-		self.archive.result = None;
-		self.archive.feedback = "Unarchiving…".into();
-
-		let request = cx.background_executor().spawn(async move {
-			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
-			let client = AgentClient::new(profile);
-			let expected_thread = thread_id.as_str().to_owned();
-			let result = runtime.block_on(client.execute(
-				AgentActionDto::RestoreArchivedThread { work_id: work_id.clone(), thread_id },
-				command_key,
-			));
-			let state = runtime
-				.block_on(client.archive_state(work_id))
-				.unwrap_or(AgentArchiveResult::Unavailable);
-
-			Some((result, bind_readback(state, &expected_thread)))
-		});
-
-		self.archive.mutation = Some(cx.spawn(async move |surface, cx| {
-			let completed = request.await;
-			let _ = surface.update(cx, |s, cx| {
-				if s.selected.as_ref() != Some(&work)
-					|| s.archive.epoch != epoch
-					|| s.archive.mutation_key.as_ref() != Some(&key)
-				{
-					return;
-				}
-
-				s.archive.mutation = None;
-				s.archive.mutation_key = None;
-
-				let (feedback, state) = match completed {
-					Some((_, AgentArchiveResult::Active { thread_id })) =>
-						("Unarchived.".into(), AgentArchiveResult::Active { thread_id }),
-					Some((Err(_), state)) =>
-						("Not sent. Check the service connection.".into(), state),
-					Some((Ok(AgentCommandResponse::Rejected { error }), state)) =>
-						(agent_surface::command_rejection_message(&error), state),
-					Some((_, state)) =>
-						("Unarchive not confirmed. Reconnect before retrying.".into(), state),
-					None => (
-						"Unarchive not confirmed. Reconnect before retrying.".into(),
-						AgentArchiveResult::Unavailable,
-					),
-				};
-
-				s.archive.feedback = feedback;
-				let restored = matches!(state, AgentArchiveResult::Active { .. });
-				s.archive.result = Some(state);
-				if restored {
-					s.refresh(cx);
-				}
-				s.archive.last_read = Some(std::time::Instant::now());
-
-				cx.notify();
-			});
-		}));
-
-		cx.notify();
-	}
-
 	pub(super) fn work_is_archived(&self, id: &str) -> bool {
 		self.snapshot.as_ref().is_some_and(|s| s.archived_work_ids.contains(id))
 			|| self.workspace.archives.viewed_work().is_some_and(|work| work.id == id)
@@ -281,7 +163,12 @@ impl AgentSurface {
 			&& (self.selected.as_ref().is_some_and(|id| self.work_is_archived(id))
 				|| self.archive.owner == self.selected
 					&& (matches!(self.archive.result, Some(AgentArchiveResult::Archived { .. }))
-						|| self.archive.mutation.is_some()))
+						|| self
+							.workspace
+							.archives
+							.busy
+							.as_ref()
+							.is_some_and(|id| Some(id) == self.selected.as_ref())))
 	}
 
 	pub(super) fn archive_notice(
@@ -289,47 +176,44 @@ impl AgentSurface {
 		work: &AgentWorkItemDto,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let current = self.archive.owner.as_deref() == Some(&work.id);
-		let restoring = current && self.archive.mutation.is_some();
-		let feedback = if current { self.archive.feedback.as_str() } else { "" };
-		let thread = if restoring || !self.selected_is_archived() {
-			None
+		let catalog = &self.workspace.archives;
+		let busy = catalog.busy.as_ref() == Some(&work.id);
+		let confirming = catalog.confirming(&work.id);
+		let status = if busy && catalog.deleting {
+			"Deleting…"
+		} else if busy {
+			"Unarchiving…"
 		} else {
-			match &self.archive.result {
-				Some(AgentArchiveResult::Archived { thread_id }) if current =>
-					Some(thread_id.clone()),
-				_ => work.codex_thread_id.clone(),
-			}
+			"Archived"
 		};
-		let work = work.id.clone();
-		let focus = self.archive_recovery_focus(cx);
-		let tone = if !restoring && !feedback.is_empty() { Tone::Warning } else { Tone::Neutral };
-		let detail = if restoring {
+		let feedback = if self.archive.owner.as_ref() == Some(&work.id) {
+			self.archive.feedback.as_str()
+		} else {
 			""
-		} else if feedback.is_empty() {
-			"Unarchive to send messages."
-		} else {
-			feedback
 		};
-		let icon = workspace_symbols::icon_sized(Symbol::Lock, 16.);
-		let row = if !restoring && feedback.is_empty() {
-			ui_feedback::read_only_row("archive-status", "Archived", detail, icon)
+		let (tone, detail) = if busy {
+			(Tone::Neutral, "")
+		} else if confirming {
+			(Tone::Neutral, super::catalog_browser::DELETE_CONVERSATION_QUESTION)
+		} else if !feedback.is_empty() {
+			(Tone::Warning, feedback)
 		} else {
-			ui_feedback::status_row(
-				"archive-status",
-				tone,
-				if restoring { "Unarchiving…" } else { "Archived" },
-				detail,
-				icon,
+			(Tone::Neutral, "Unarchive to reply.")
+		};
+		let actions = if busy || self.archived_thread(&work.id).is_some() {
+			let focus = self.archive_recovery_focus(cx);
+			self.archive_maintenance_actions(
+				&work.id,
+				&self.conversation_label(work),
+				Some(&focus),
+				cx,
 			)
-		}
-		.when_some(thread.clone(), |row, thread| {
-			row.child(button("archive-restore", "Unarchive", focus.clone(), cx, move |s, cx| {
-				s.restore_archive(&work, &thread, cx)
-			}))
-		});
-
-		row.debug_selector(|| "archive-banner".into()).into_any_element()
+			.into()
+		} else {
+			Vec::new()
+		};
+		ui_feedback::locked_composer_row("archive-banner", tone, status, detail, None, actions)
+			.into_any_element()
 	}
 }
 
@@ -340,31 +224,6 @@ fn bind_readback(state: AgentArchiveResult, expected: &str) -> AgentArchiveResul
 			AgentArchiveResult::Unconfirmed,
 		_ => state,
 	}
-}
-
-fn button(
-	id: &'static str,
-	label: &'static str,
-	focus: FocusHandle,
-	cx: &mut Context<AgentSurface>,
-	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
-) -> AnyElement {
-	let action = Rc::new(action);
-	let click = action.clone();
-
-	ui_theme::settings_button(id, label)
-		.track_focus(&focus)
-		.text_color(ui_theme::rgb(BLUE))
-		.on_click(cx.listener(move |s, _, _, cx| click(s, cx)))
-		.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
-			if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-				cx.stop_propagation();
-
-				action(s, cx);
-			}
-		}))
-		.smooth()
-		.into_any_element()
 }
 
 #[cfg(test)]
@@ -420,11 +279,14 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_frame);
 
-		let bounds = visual.debug_bounds("archive-restore").expect("restore action");
+		let bounds = visual.debug_bounds("unarchive-agent").expect("restore action");
 		let status = visual.debug_bounds("archive-banner").expect("read-only footer");
 		let frame = visual.debug_bounds("workspace-center-frame").expect("conversation frame");
 		let composer = visual.debug_bounds("agent-composer").expect("standard input bar");
 
+		let copy = visual.debug_bounds("status-row-detail").unwrap();
+		assert!((copy.center().x - composer.center().x).abs() <= gpui::px(1.));
+		assert!(bounds.left() > copy.right());
 		assert!(status.top() >= composer.top() && status.bottom() <= composer.bottom());
 		assert!(
 			(bounds.center().y - composer.center().y).abs() <= gpui::px(0.5),
@@ -455,7 +317,7 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_frame);
 
-		assert_eq!(visual.debug_bounds("archive-restore"), Some(bounds));
+		assert_eq!(visual.debug_bounds("unarchive-agent"), Some(bounds));
 
 		let focus = surface.update(visual, |s, cx| s.archive_recovery_focus(cx));
 
@@ -472,7 +334,7 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_frame);
 
-		assert_eq!(visual.debug_bounds("archive-restore"), Some(bounds));
+		assert_eq!(visual.debug_bounds("unarchive-agent"), Some(bounds));
 	}
 
 	#[gpui::test]
@@ -516,7 +378,7 @@ mod tests {
 
 			assert!(visual.debug_bounds("archive-check").is_none());
 
-			let action = visual.debug_bounds("archive-restore").expect("direct unarchive action");
+			let action = visual.debug_bounds("unarchive-agent").expect("direct unarchive action");
 
 			visual.simulate_click(action.center(), Default::default());
 			surface.read_with(visual, |s, _| {
@@ -545,11 +407,9 @@ mod tests {
 			s.restore_archive("agent", "thread", cx);
 
 			assert!(s.archive.request.is_none());
-			assert!(s.archive.mutation.is_some());
+			assert_eq!(s.workspace.archives.busy.as_deref(), Some("agent"));
 
-			let key = s.archive.mutation_key.clone();
-
-			assert!(key.is_some());
+			let epoch = s.archive.epoch;
 			assert!(!s.complete_archive_read(
 				"agent",
 				old_epoch,
@@ -560,7 +420,7 @@ mod tests {
 
 			s.restore_archive("agent", "thread", cx);
 
-			assert_eq!(s.archive.mutation_key, key, "one explicit restoration at a time");
+			assert_eq!(s.archive.epoch, epoch, "one explicit restoration at a time");
 		});
 	}
 
@@ -705,7 +565,7 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		let bounds = visual.debug_bounds("archive-restore").expect("explicit restore control");
+		let bounds = visual.debug_bounds("unarchive-root").expect("explicit restore control");
 		let fullscreen = visual.debug_bounds("chat-expand").expect("conversation fullscreen");
 
 		assert!(
@@ -720,7 +580,7 @@ mod tests {
 		);
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert_eq!(visual.debug_bounds("archive-restore"), Some(bounds));
+		assert_eq!(visual.debug_bounds("unarchive-root"), Some(bounds));
 
 		visual.simulate_mouse_up(
 			bounds.center(),
@@ -751,7 +611,7 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(visual.debug_bounds("archive-restore").is_none());
+		assert!(visual.debug_bounds("unarchive-root").is_none());
 	}
 }
 #[cfg(test)]

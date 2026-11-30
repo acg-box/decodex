@@ -9,7 +9,7 @@ fn settle(visual: &mut gpui::VisualTestContext) {
 }
 
 #[gpui::test]
-fn projects_expand_independently_and_all_labels_share_one_origin(cx: &mut TestAppContext) {
+fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1000.)));
 	surface.update(visual, |s, cx| {
@@ -33,47 +33,47 @@ fn projects_expand_independently_and_all_labels_share_one_origin(cx: &mut TestAp
 		s.composer.update(cx, |input, cx| input.set_content("Keep this project draft", cx));
 	});
 	settle(visual);
-	let label = visual
-		.debug_bounds(
-			"navigation-item-label-project-navigation-project-0-navigation-project-0-agent-0",
-		)
-		.unwrap();
-	let heading = visual.debug_bounds("navigation-project-label-navigation-project-0").unwrap();
-	let category = visual.debug_bounds("navigation-section-label-projects").unwrap();
-	assert_eq!(label.left(), category.left());
-	assert_eq!(heading.left(), label.left());
-	for (title, slot, icon, visible) in [
+	let entries = [
+		"navigation-command-entry",
+		"navigation-section-assistant",
+		"navigation-section-pin",
+		"navigation-section-projects",
+		"navigation-section-chats",
+		"codex-conversations",
+		"archive-browser",
+	]
+	.map(|id| visual.debug_bounds(id).unwrap());
+	for [above, below] in entries.array_windows() {
+		assert!(above.bottom() <= below.top(), "{above:?} must be above {below:?}");
+	}
+	let [_, assistant, pinned, ..] = entries;
+	assert_eq!(assistant.bottom(), pinned.top());
+	let rail_center = pinned.left() + gpui::px(crate::ui_theme::CONTROL_SIZE / 2.);
+	let project = visual.debug_bounds("initial-project-navigation-project-0").unwrap();
+	assert!((project.center().x - rail_center).abs() <= gpui::px(0.5));
+	for (label, mark, visible) in [
+		("label-navigation-chats-research-chat", "navigation-chats-research-chat-mark", false),
 		(
-			"navigation-item-label-chats-research-chat",
-			"navigation-leading-chats-research-chat",
-			"navigation-chats-research-chat-mark",
-			false,
-		),
-		(
-			"navigation-item-label-project-navigation-project-0-navigation-project-0-agent-0",
-			"navigation-leading-project-navigation-project-0-navigation-project-0-agent-0",
+			"label-navigation-project-navigation-project-0-navigation-project-0-agent-0",
 			"navigation-project-navigation-project-0-navigation-project-0-agent-0-mark",
 			false,
 		),
 		(
-			"navigation-item-label-project-navigation-project-0-navigation-project-0-agent-1",
-			"navigation-leading-project-navigation-project-0-navigation-project-0-agent-1",
+			"label-navigation-project-navigation-project-0-navigation-project-0-agent-1",
 			"navigation-project-navigation-project-0-navigation-project-0-agent-1-mark",
 			true,
 		),
 	] {
-		let title = visual.debug_bounds(title).unwrap();
-		let slot = visual.debug_bounds(slot).unwrap();
-		let icon = visual.debug_bounds(icon);
-		assert_eq!(title.left(), category.left());
-		assert_eq!(slot.right(), title.left());
+		let title = visual.debug_bounds(label).unwrap();
+		assert!(title.left() >= pinned.left() && title.left() < rail_center);
+		let mark = visual.debug_bounds(mark);
 		if visible {
-			let icon = icon.unwrap();
+			let icon = mark.unwrap();
+			assert!(icon.left() >= title.right());
 			let edge = gpui::px(crate::ui_theme::NAVIGATION_ACTION_SIZE);
-			assert_eq!(icon.center(), slot.center());
 			assert_eq!(icon.size, gpui::size(edge, edge));
 		} else {
-			assert!(icon.is_none());
+			assert!(mark.is_none());
 		}
 	}
 	let row = visual
@@ -135,7 +135,7 @@ fn sidebar_result_dot_clears_after_opening_and_loading_the_conversation(cx: &mut
 	});
 	settle(visual);
 	let mark = "navigation-chats-research-chat-mark";
-	let title = "navigation-item-label-chats-research-chat";
+	let title = "label-navigation-chats-research-chat";
 	let origin = visual.debug_bounds(title).unwrap().left();
 	assert!(visual.debug_bounds(mark).is_some());
 
@@ -313,6 +313,7 @@ fn native_pins_route_registered_and_external_threads_without_changing_scope(
 		s.workspace.navigation.pins.rows = Some(
 			["fixture-research-chat", "external"]
 				.map(|id| decodex_protocol::NativeThreadCandidate {
+					project: None,
 					thread_id: id.into(),
 					title: id.into(),
 					preview: None,
@@ -328,6 +329,19 @@ fn native_pins_route_registered_and_external_threads_without_changing_scope(
 	settle(visual);
 	assert!(visual.debug_bounds("navigation-chats-research-chat").is_some());
 	let external = visual.debug_bounds("navigation-pin-external").unwrap();
+	let origin = visual.debug_bounds("label-navigation-chats-research-chat").unwrap().left();
+	assert_eq!(visual.debug_bounds("label-navigation-pin-external").unwrap().left(), origin);
+	visual.simulate_mouse_move(external.center(), None, Default::default());
+	settle(visual);
+	assert_eq!(visual.debug_bounds("label-navigation-pin-external").unwrap().left(), origin);
+	for id in [
+		"navigation-pin-pin-external",
+		"navigation-archive-pin-external",
+		"navigation-delete-pin-external",
+	] {
+		let button = visual.debug_bounds(id).expect("pinned row action");
+		assert_eq!(button.size.width, button.size.height);
+	}
 	let count = surface.read_with(visual, |s, _| s.snapshot.as_ref().unwrap().work_items.len());
 	visual.simulate_click(external.center(), Default::default());
 	surface.read_with(visual, |s, cx| {
@@ -367,7 +381,11 @@ fn opening_an_empty_chat_editor_does_not_publish_or_create_a_conversation(cx: &m
 fn chats_add_opens_a_folder_picker_and_fits_long_paths_within_the_chat(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(760.)));
-	surface.update(visual, |s, cx| s.visual_navigation_hierarchy(false, cx));
+	surface.update(visual, |s, cx| {
+		s.visual_navigation_hierarchy(false, cx);
+		// Keep the picker in place when switching from the fixture's project to a fresh chat.
+		s.workspace.agent_tree_visible = false;
+	});
 	show_actions(visual, "navigation-section-chats");
 	let add = visual.debug_bounds("navigation-create-chat").unwrap();
 	visual.simulate_click(add.center(), Default::default());
@@ -461,6 +479,7 @@ fn delete_requires_confirmation_and_outside_click_keeps_the_original_draft(
 	visual.simulate_click(before.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
 	assert_eq!(visual.debug_bounds("navigation-chats-research-chat").unwrap(), row);
+	assert_eq!(visual.debug_bounds("navigation-delete-chats-research-chat"), Some(before));
 	surface.read_with(visual, |s, cx| {
 		assert!(s.workspace.navigation.confirm_delete);
 		assert_eq!(s.workspace.navigation.menu.as_deref(), Some("chats-research-chat"));
@@ -473,6 +492,39 @@ fn delete_requires_confirmation_and_outside_click_keeps_the_original_draft(
 		assert!(!s.workspace.navigation.confirm_delete);
 		assert_eq!(s.composer.read(cx).content(), "Keep my draft");
 	});
+}
+
+#[gpui::test]
+fn archive_error_stays_with_the_conversation_that_requested_it(cx: &mut TestAppContext) {
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1000.)));
+	surface.update(visual, |s, cx| s.visual_navigation_overview(false, cx));
+	settle(visual);
+	let footer = visual.debug_bounds("archive-browser").unwrap();
+	surface.update(visual, |s, cx| {
+		s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+			"chats-chat-0",
+			"Archive conversation",
+			"Another Codex client has this conversation open. Close it there and try again.",
+		));
+		cx.notify();
+	});
+	settle(visual);
+	let owner = visual.debug_bounds("navigation-chats-chat-0").unwrap();
+	let notice = visual.debug_bounds("navigation-feedback-chats-chat-0").unwrap();
+	let next = visual.debug_bounds("navigation-chats-chat-1").unwrap();
+	assert_eq!(notice.top(), owner.bottom());
+	assert!(next.top() >= notice.bottom());
+	assert_eq!(visual.debug_bounds("archive-browser"), Some(footer));
+	visual.update(|window, cx| surface.update(cx, |s, cx| s.toggle_workspace_sidebar(window, cx)));
+	visual.update(crate::ui_frame::draw_current_frame);
+	std::thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+	visual.update(crate::ui_frame::draw_frame);
+	assert_eq!(
+		visual.debug_bounds("navigation-feedback-chats-chat-0").unwrap().size.height,
+		notice.size.height
+	);
+	assert_eq!(visual.debug_bounds("navigation-chats-chat-1").unwrap().top(), next.top());
 }
 
 #[gpui::test]
@@ -494,7 +546,7 @@ fn long_sections_scroll_together_while_search_and_archived_stay_fixed(cx: &mut T
 	let archived = visual.debug_bounds("archive-browser").unwrap();
 	let assistant = visual.debug_bounds("navigation-section-assistant").unwrap();
 	visual.simulate_event(gpui::ScrollEvent {
-		position: latest.center(),
+		position: assistant.center(),
 		delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-350.))),
 		..Default::default()
 	});
@@ -514,25 +566,23 @@ fn creation_actions_share_hover_footprints_and_footer_alignment(cx: &mut TestApp
 	let category = visual.debug_bounds("navigation-section-label-projects").unwrap();
 	let footer = visual.debug_bounds("archive-browser-label").unwrap();
 	assert_eq!(category.left(), footer.left());
-	assert_eq!(category.size.height, footer.size.height);
-	for (row_id, actions_id, label_id, width) in [
+
+	let width = 2. * crate::ui_theme::CHROME_CONTROL_SIZE;
+	for (row_id, actions_id, label_id) in [
 		(
 			"navigation-section-chats",
 			"navigation-heading-actions-chats",
 			"navigation-section-label-chats",
-			48.,
 		),
 		(
 			"navigation-section-projects",
 			"navigation-heading-actions-projects",
 			"navigation-section-label-projects",
-			48.,
 		),
 		(
 			"project-header-navigation-project-0",
 			"navigation-project-actions-navigation-project-0",
-			"navigation-project-label-navigation-project-0",
-			48.,
+			"label-project-navigation-project-0",
 		),
 	] {
 		let before = visual.debug_bounds(label_id).unwrap();
@@ -620,6 +670,58 @@ fn deleted_project_moves_chats_and_current_draft_without_changing_the_editor(
 }
 
 #[gpui::test]
+fn the_same_initial_anchors_the_revealed_suffix_through_reversal(cx: &mut TestAppContext) {
+	use gpui::{IntoElement, ParentElement as _, Styled as _, div, px};
+
+	struct Probe(bool, f32);
+	impl gpui::Render for Probe {
+		fn render(
+			&mut self,
+			_: &mut gpui::Window,
+			_: &mut gpui::Context<Self>,
+		) -> impl IntoElement {
+			let reveal = super::PanelReveal::new(self.0, self.1, 40., 240.);
+			div()
+				.relative()
+				.w(px(self.1))
+				.h(px(28.))
+				.overflow_hidden()
+				.child(reveal.viewport.anchor())
+				.child(
+					div()
+						.flex()
+						.w(px(reveal.content_width))
+						.h_full()
+						.px(px(crate::ui_theme::SIDEBAR_INSET))
+						.child(super::RailLabel {
+							id: "test".into(),
+							title: "Workshop".into(),
+							reveal,
+							scroll: false,
+							identity: super::RailIdentity::Conversation(
+								super::AgentStatusStyle::Quiet,
+							),
+						}),
+				)
+		}
+	}
+	let (view, visual) = cx.add_window_view(|_, _| Probe(false, 40.));
+	visual.update(crate::ui_frame::draw_current_frame);
+	let compact = visual.debug_bounds("initial-test").unwrap();
+	for (opening, width) in [(true, 52.), (true, 155.), (false, 85.), (true, 240.), (false, 41.)] {
+		view.update(visual, |v, cx| {
+			*v = Probe(opening, width);
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let mark = visual.debug_bounds("initial-test").unwrap();
+		let suffix = visual.debug_bounds("suffix-test").unwrap();
+		assert_eq!(mark, compact);
+		assert_eq!(suffix.left(), mark.right());
+	}
+}
+
+#[gpui::test]
 fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1000.)));
@@ -632,25 +734,37 @@ fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &m
 	settle(visual);
 	let rail = visual.debug_bounds("workspace-navigation-pane").unwrap();
 	let right = rail.right() - gpui::px(crate::ui_theme::SIDEBAR_INSET);
-	for name in [
-		"navigation-section-label-pin",
-		"navigation-section-label-assistant",
-		"navigation-section-label-chats",
-		"navigation-section-label-projects",
-		"navigation-project-label-navigation-project-0",
-		"navigation-item-label-chats-research-chat",
+	for (label, icon) in [
+		("navigation-section-label-pin", "navigation-heading-icon-pin"),
+		("navigation-section-label-projects", "navigation-heading-icon-projects"),
+		("navigation-section-label-chats", "navigation-heading-icon-chats"),
 	] {
-		let label = visual.debug_bounds(name).unwrap();
-		assert!(label.left() >= right, "{name} leaks into the compact rail: {label:?}, {rail:?}");
+		assert!(visual.debug_bounds(label).unwrap().left() >= right);
+		assert_eq!(visual.debug_bounds(icon).unwrap().center().x, rail.center().x);
+	}
+	let ids = [
+		"navigation-section-pin",
+		"navigation-section-projects",
+		"project-header-navigation-project-0",
+		"navigation-project-navigation-project-0-navigation-project-0-agent-0",
+		"navigation-section-chats",
+		"navigation-chats-research-chat",
+	];
+	let positions =
+		|v: &mut gpui::VisualTestContext| ids.map(|id| v.debug_bounds(id).unwrap().center().y);
+	let compact_positions = positions(visual);
+	assert!(visual.debug_bounds("navigation-section-label-assistant").unwrap().left() >= right);
+	for name in ["suffix-project-navigation-project-0", "suffix-navigation-chats-research-chat"] {
+		assert!(visual.debug_bounds(name).is_none(), "{name} leaks into the compact rail");
 	}
 	let command = visual.debug_bounds("navigation-command-entry").unwrap();
 	assert_eq!(command.center().x, rail.center().x);
-	assert_eq!(command.size.width, gpui::px(crate::ui_theme::NAVIGATION_LEADING_SIZE));
+	assert_eq!(command.size.width, gpui::px(crate::ui_theme::CONTROL_SIZE));
 	for initial in
 		["initial-project-navigation-project-0", "initial-navigation-chats-research-chat"]
 	{
 		let mark = visual.debug_bounds(initial).unwrap();
-		assert_eq!(mark.center().x, rail.center().x);
+		assert!((mark.center().x - rail.center().x).abs() <= gpui::px(0.5));
 		assert!(mark.right() <= right);
 	}
 	surface.update(visual, |s, cx| {
@@ -658,8 +772,20 @@ fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &m
 		cx.notify();
 	});
 	settle(visual);
-	assert!(visual.debug_bounds("initial-project-navigation-project-0").is_none());
-	assert!(visual.debug_bounds("initial-navigation-chats-research-chat").is_none());
+	std::thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+	visual.update(crate::ui_frame::draw_frame);
+	assert_eq!(positions(visual), compact_positions);
+	for (id, row) in [
+		("navigation-heading-icon-pin", "navigation-section-pin"),
+		("navigation-heading-icon-projects", "navigation-section-projects"),
+		("navigation-heading-icon-chats", "navigation-section-chats"),
+	] {
+		let icon = visual.debug_bounds(id).unwrap();
+		assert_eq!(icon.center().x, rail.center().x);
+		assert_eq!(icon.center().y, visual.debug_bounds(row).unwrap().center().y);
+	}
+	assert!(visual.debug_bounds("initial-project-navigation-project-0").is_some());
+	assert!(visual.debug_bounds("initial-navigation-chats-research-chat").is_some());
 }
 
 #[gpui::test]
@@ -684,7 +810,7 @@ fn empty_project_does_not_leave_a_blank_row_in_the_compact_rail(cx: &mut TestApp
 		cx.notify();
 	});
 	settle(visual);
-	assert!(visual.debug_bounds(selector).unwrap().size.height > gpui::px(28.));
+	assert_eq!(visual.debug_bounds(selector).unwrap().size.height, gpui::px(28.));
 	surface.read_with(visual, |s, _| {
 		assert!(s.workspace.navigation.projects.contains("navigation-empty"));
 	});

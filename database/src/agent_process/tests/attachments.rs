@@ -40,11 +40,14 @@ async fn independent_native_attachment_requires_exact_thread_and_live_unconteste
 		.unwrap();
 	store.mark_process_generation_ready(&tests::generation_id(1), 2).await.unwrap();
 
+	use decodex_core::work::ThreadRegistration::{Assign, Promote};
+	let owner =
+		store.register_native_thread("manager".into(), "Manager".into(), Promote {}).await.unwrap();
 	let ordinary = store
 		.register_native_thread(
 			"ordinary".into(),
 			"Existing conversation".into(),
-			decodex_core::work::ThreadRegistration::Register,
+			Assign { agent_id: owner.id },
 		)
 		.await
 		.unwrap();

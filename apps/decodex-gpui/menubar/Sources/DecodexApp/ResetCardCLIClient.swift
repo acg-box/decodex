@@ -198,7 +198,7 @@ struct ResetCardQuotaWindow: Equatable, Sendable {
 		case .notApplicable:
 			return "Not applicable, no 5-hour limit reported"
 		case .unknown:
-			return "Unknown, no observation"
+			return "Unknown. No usage data was reported."
 		case .current(let usedPercent, _):
 			return "Current, \(usedPercent) percent used, resets \(resetDate?.formatted() ?? "unknown")"
 		case .error(let error):

@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Section {
-	Pin,
 	Assistant,
-	Chats,
+	Pin,
 	Projects,
+	Chats,
 }
 impl Section {
-	pub const ALL: [Self; 4] = [Self::Pin, Self::Assistant, Self::Chats, Self::Projects];
+	pub const ALL: [Self; 4] = [Self::Assistant, Self::Pin, Self::Projects, Self::Chats];
 
 	pub fn key(self) -> &'static str {
 		match self {
@@ -24,7 +24,7 @@ impl Section {
 
 	pub fn label(self) -> &'static str {
 		match self {
-			Self::Pin => "Pin",
+			Self::Pin => "Pinned",
 			Self::Assistant => "Assistant",
 			Self::Chats => "Chats",
 			Self::Projects => "Projects",

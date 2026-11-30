@@ -293,7 +293,7 @@ fn bundled_helper() -> Result<PathBuf, String> {
 }
 
 fn registration_directory() -> Result<PathBuf, String> {
-	let home = env::var_os("HOME").ok_or("Home is unavailable")?;
+	let home = env::var_os("HOME").ok_or("Home folder unavailable")?;
 
 	Ok(PathBuf::from(home).join("Library/Application Support/Google/Chrome/NativeMessagingHosts"))
 }
@@ -308,7 +308,7 @@ fn open(target: &str, chrome: bool) -> Result<(), String> {
 	let status = command.arg(target).status().map_err(|e| e.to_string())?;
 
 	if !status.success() {
-		return Err("The setup location could not be opened.".into());
+		return Err("Could not open the setup folder.".into());
 	}
 
 	Ok(())

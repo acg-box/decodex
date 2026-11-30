@@ -65,7 +65,7 @@ final class DictationStream: @unchecked Sendable {
 
     private func enqueue(_ message: String) {
         guard outgoing.count < 32 else {
-            fail("Audio delivery fell behind. Received text is in your draft.")
+            fail("Could not send audio fast enough. The text received so far is in your draft.")
             return
         }
         outgoing.append(message)

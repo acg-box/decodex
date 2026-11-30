@@ -226,11 +226,11 @@ impl AgentSurface {
 		let decodex_protocol::AgentTimelineResult::Available { work_id, account_id, page } =
 			timeline
 		else {
-			return Err("Native history is unavailable");
+			return Err("Could not load Codex history");
 		};
 
 		if work_id.as_str() != work || page.thread_id != thread {
-			return Err("Native history source changed");
+			return Err("Codex history source changed");
 		}
 
 		let mut restored =
@@ -708,6 +708,7 @@ impl AgentSurface {
 					&& !self.native_pagination_settling()
 					&& !self.history_viewport_fill_ready(),
 				self.timeline.scroll.get(&work.id).cloned().unwrap_or_default(),
+				gpui::px(self.workspace_composer_clearance()),
 				panel,
 			)
 			.with_arrival(self.timeline.native.arrival.clone())
@@ -2268,7 +2269,19 @@ mod tests {
 		// Deliver the requested animation frame, as the native window does.
 		visual.update(crate::ui_frame::draw_frame);
 
-		assert!(visual.debug_bounds("loading-feedback-Loading conversation").is_some());
+		for (width, height) in [(1_400., 1_400.), (760., 500.)] {
+			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+			visual.update(crate::ui_frame::draw_frame);
+			let viewport = visual.debug_bounds("workspace-transcript").unwrap();
+			let composer = visual.debug_bounds("floating-composer").unwrap();
+			let loader = visual.debug_bounds("loading-feedback-Loading conversation").unwrap();
+			let expected = gpui::point(composer.center().x, (viewport.top() + composer.top()) / 2.);
+			assert!(
+				(loader.center().x - expected.x).abs() < gpui::px(1.)
+					&& (loader.center().y - expected.y).abs() < gpui::px(1.),
+				"loader {loader:?}, expected {expected:?}"
+			);
+		}
 		assert!(visual.debug_bounds("saved-local-history").is_none());
 
 		// Workspace connection feedback takes precedence over history loading.

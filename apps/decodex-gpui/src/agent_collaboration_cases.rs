@@ -141,20 +141,20 @@ fn managed_state(case: &mut Exchange, record: &AgentExchangeDto, work: &Row, oth
 			case.title = "Continue the same worker".into();
 			case.request = Some(record.excerpt.clone());
 			case.summary = match record.target_dispatch_state {
-				Some(AgentDispatchStateDto::Idle) => "Worker idle; instruction still not sent",
-				_ => "Busy. Instruction was not sent or queued.",
+				Some(AgentDispatchStateDto::Idle) => "Agent idle. The instruction was not sent.",
+				_ => "Agent busy. Instruction not sent or queued.",
 			}
 			.into();
 
-			case.steps.push(("Attempt", "Busy refused this continuation.".into()));
+			case.steps.push(("Attempt", "The agent was busy at the time.".into()));
 			case.steps.push((
 				"Next",
 				match record.target_dispatch_state {
 					Some(AgentDispatchStateDto::Idle) =>
-						"The worker is idle. Retry through its owner on the same work item.",
+						"The agent is idle. Ask its owner to retry on the same task.",
 					Some(AgentDispatchStateDto::Running | AgentDispatchStateDto::Dispatching) =>
 						"Wait for the current turn, then ask the owner to retry.",
-					_ => "Check the same worker before retrying. This attempt remains unsent.",
+					_ => "Instruction not sent. Check the agent before retrying.",
 				}
 				.into(),
 			));
@@ -166,7 +166,7 @@ fn managed_state(case: &mut Exchange, record: &AgentExchangeDto, work: &Row, oth
 			}
 
 			if record.delivered_turn_id.is_some() {
-				case.summary = "Instruction delivered; result not yet linked".into();
+				case.summary = "Instruction delivered. No result is linked yet.".into();
 
 				case.steps
 					.push(("Delivered", "The provider acknowledged this instruction.".into()));
@@ -175,14 +175,16 @@ fn managed_state(case: &mut Exchange, record: &AgentExchangeDto, work: &Row, oth
 				if record.thread_id.is_none() {
 					case.state = "Delivered";
 					case.earlier = true;
-					case.summary = "Earlier instruction; result linkage unavailable".into();
+					case.summary = "No result is linked to this earlier instruction.".into();
 				}
 			} else {
 				case.state = "Unconfirmed";
 				case.summary = "Delivery has not been confirmed".into();
 
-				case.steps
-					.push(("Check", "Check the original worker before another attempt.".into()));
+				case.steps.push((
+					"Check",
+					"Check the original agent’s conversation before retrying.".into(),
+				));
 			}
 		},
 		AgentExchangeKind::Result => managed_result(case, record),
@@ -195,7 +197,7 @@ fn managed_result(case: &mut Exchange, record: &AgentExchangeDto) {
 
 	case.state = if completed { "To review" } else { "Check result" };
 	case.summary = if completed {
-		"Result received; assessment not recorded"
+		"Result received. No assessment recorded."
 	} else {
 		"The worker did not report successful completion"
 	}
@@ -204,7 +206,7 @@ fn managed_result(case: &mut Exchange, record: &AgentExchangeDto) {
 	case.steps.push((
 		"Result",
 		if record.excerpt.is_empty() {
-			"No result body is available.".into()
+			"Result text unavailable.".into()
 		} else {
 			short(&record.excerpt)
 		},
@@ -223,11 +225,11 @@ fn managed_result(case: &mut Exchange, record: &AgentExchangeDto) {
 		Some(AgentExchangeAssessment::Accepted) => {
 			case.state = "Accepted";
 			case.earlier = true;
-			case.summary = "The manager accepted this exact result".into();
+			case.summary = "The manager accepted this result.".into();
 		},
 		Some(AgentExchangeAssessment::FollowUp) => {
 			case.state = "Changes asked";
-			case.summary = "Follow-up requested; new result pending".into();
+			case.summary = "Follow-up requested. Waiting for the next result.".into();
 		},
 		Some(AgentExchangeAssessment::Wait) => {
 			case.state = "Waiting";
@@ -307,10 +309,7 @@ fn managed(records: &[AgentExchangeDto], rows: &[Row]) -> Vec<Exchange> {
 			case.summary = "Earlier conversation binding; source retained".into();
 		}
 		if record.truncated {
-			case.steps.push((
-				"Source",
-				"Excerpt shortened. Read the original for the full content.".into(),
-			));
+			case.steps.push(("Source", "Open the original message to read the full text.".into()));
 		}
 
 		cases.insert(id, case);
@@ -377,13 +376,10 @@ fn append_questions(
 			}
 
 			if answer.truncated {
-				steps.push((
-					"Source",
-					"Reply excerpt shortened. Read the original for full content.".into(),
-				));
+				steps.push(("Source", "Open the original reply to read the full text.".into()));
 			}
 		} else if !question.pending {
-			steps.push(("History","Reply body or disposition is unavailable. A continuation or dismissal can also remove a question from pending.".into()));
+			steps.push(("History","No reply is available. The agent may have continued, or the question may have been dismissed.".into()));
 		}
 
 		let answered =
@@ -401,7 +397,7 @@ fn append_questions(
 			} else if question.answer.is_some() {
 				"Reply retained; delivery is unconfirmed"
 			} else {
-				"No longer pending; original source retained"
+				"Question no longer pending. The original message is available."
 			}
 			.into(),
 			state: if question.pending {
@@ -432,7 +428,7 @@ fn append_questions(
 
 fn peer_state(peer: &AgentPeerExchangeDto) -> (&'static str, &'static str) {
 	if !peer.current {
-		("Earlier", "Earlier instruction; no current assessment borrowed")
+		("Earlier", "Earlier instruction. Its assessment is unknown.")
 	} else if let Some(outcome) = &peer.outcome {
 		match outcome.as_str() {
 			"used" => ("Used", "The Work owner used this contribution"),
@@ -443,9 +439,9 @@ fn peer_state(peer: &AgentPeerExchangeDto) -> (&'static str, &'static str) {
 		}
 	} else {
 		match peer.state.as_deref() {
-			Some("returned") => ("To review", "Contribution returned; owner assessment pending"),
-			Some("accepted") => ("Accepted", "Recipient accepted; result pending"),
-			_ => ("Requested", "Independent contribution; acceptance unconfirmed"),
+			Some("returned") => ("To review", "The owner has yet to review the contribution."),
+			Some("accepted") => ("Accepted", "The recipient accepted. Waiting for a result."),
+			_ => ("Requested", "No acceptance recorded from the recipient."),
 		}
 	}
 }
@@ -497,7 +493,7 @@ fn peers(records: &[AgentExchangeDto], rows: &[Row]) -> Vec<Exchange> {
 		}
 
 		if record.truncated {
-			steps.push(("Source", "Excerpt shortened. Read the original for full content.".into()));
+			steps.push(("Source", "Open the original message to read the full text.".into()));
 		}
 
 		let (state, summary) = peer_state(peer);
@@ -535,14 +531,14 @@ fn peers(records: &[AgentExchangeDto], rows: &[Row]) -> Vec<Exchange> {
 fn native_state(edge: &Edge) -> (&'static str, &'static str) {
 	match edge.kind {
 		Kind::Dependency if edge.label == "Prerequisite met" =>
-			("Ready", "Prerequisite resolved; downstream execution not confirmed"),
-		Kind::Dependency => ("Waiting", "An explicit work dependency is outstanding"),
+			("Ready", "The prerequisite is complete. The next task may not have started."),
+		Kind::Dependency => ("Waiting", "Waiting for a prerequisite task."),
 		Kind::Wait if edge.in_progress => ("Waiting", "Waiting for the named agent"),
-		Kind::Returned => ("Reported", "A native event was recorded; acceptance unknown"),
-		Kind::Context => ("Shared", "Context made available; reading is not confirmed"),
+		Kind::Returned => ("Reported", "Codex recorded a return. Acceptance is unknown."),
+		Kind::Context => ("Shared", "Context was shared. It is unknown whether the agent read it."),
 		_ if edge.label.contains("failed") || edge.label.contains("interrupted") =>
 			("Unconfirmed", "Check the source before continuing"),
-		_ if edge.in_progress => ("Working", "The native call is in progress"),
-		_ => ("Recorded", "Native route recorded; outcome not confirmed"),
+		_ if edge.in_progress => ("Working", "The tool call is running."),
+		_ => ("Recorded", "The call was recorded. Its outcome is unknown."),
 	}
 }

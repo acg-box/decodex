@@ -65,18 +65,12 @@ impl AgentSurface {
 		let hidden = !self.work_board.view.legend_visible;
 		let label = if hidden { "Show legend" } else { "Hide legend" };
 
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id("graph-legend-toggle")
 			.debug_selector(|| "graph-legend-toggle".into())
 			.role(Role::Button)
 			.aria_label(label)
 			.tab_index(0)
-			.size(gpui::px(24.))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(5.))
 			.cursor_pointer()
 			.occlude()
 			.hover(|d| d.bg(ui_theme::rgba(0xffffff10)))

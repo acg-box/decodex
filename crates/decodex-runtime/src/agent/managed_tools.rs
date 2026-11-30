@@ -1,9 +1,6 @@
 //! The native MCP tools shared by newly created and registered Agents.
 //! Native item/started binds the MCP call ID to the actual turn and arguments.
-use std::{
-	collections::{HashMap, HashSet},
-	time::Duration,
-};
+use std::{collections::HashMap, time::Duration};
 
 use rmcp::{
 	ErrorData, RoleServer, ServerHandler,
@@ -131,7 +128,6 @@ impl Drop for Endpoint {
 }
 
 pub(super) struct ManagedTools {
-	releasing: HashSet<String>,
 	endpoint: OnceCell<Endpoint>,
 	catalog: Catalog,
 	observed: watch::Sender<HashMap<CallKey, NativeCall>>,
@@ -143,7 +139,6 @@ impl Default for ManagedTools {
 		let (observed, rx_observed) = watch::channel(HashMap::new());
 		let (tx, rx) = mpsc::channel(32);
 		Self {
-			releasing: Default::default(),
 			endpoint: OnceCell::new(),
 			catalog: Catalog { tx, observed: rx_observed },
 			observed,
@@ -233,47 +228,6 @@ pub(crate) enum Input {
 	Tool(Call),
 }
 impl AgentCoordinator {
-	pub(super) async fn release_promoted_thread(&mut self, thread: &str) {
-		if self.loaded_threads.remove(thread)
-			|| self
-				.client
-				.configured_task_permissions(thread)
-				.is_some_and(|(_, guard)| guard.is_live())
-		{
-			// Native ignores resume overrides for a loaded thread. Relinquish our
-			// previous role's subscription. The next send waits for its release.
-			self.managed_tools.releasing.insert(thread.into());
-			self.release_previous_role(thread).await;
-		}
-	}
-
-	async fn release_previous_role(&mut self, thread: &str) {
-		let released = timeout(Duration::from_secs(2), async {
-			self.client.request("thread/unsubscribe", json!({"threadId":thread})).await.ok()?;
-			loop {
-				let row = self.client.thread_read(json!({"threadId":thread})).await.ok()?;
-				if row["thread"]["id"] == thread && row["thread"]["status"]["type"] == "notLoaded" {
-					return Some(());
-				}
-				tokio::time::sleep(Duration::from_millis(30)).await;
-			}
-		})
-		.await;
-		if matches!(released, Ok(Some(()))) {
-			self.managed_tools.releasing.remove(thread);
-		}
-	}
-
-	pub(super) async fn ensure_role_released(&mut self, thread: &str) -> Result<(), AgentError> {
-		if self.managed_tools.releasing.contains(thread) {
-			self.release_previous_role(thread).await;
-			if self.managed_tools.releasing.contains(thread) {
-				return Err(AgentError::RoleInUse);
-			}
-		}
-		Ok(())
-	}
-
 	pub(crate) async fn next_input(&mut self, events: &mut mpsc::Receiver<ServerEvent>) -> Input {
 		tokio::select! {
 			event = events.recv() => Input::Native(event.unwrap_or(ServerEvent::Closed(super::ClientError::Closed))),

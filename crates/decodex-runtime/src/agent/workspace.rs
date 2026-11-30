@@ -80,7 +80,6 @@ impl AgentCoordinator {
 		}
 		match row.pointer("/status/type").and_then(|s| s.as_str()) {
 			Some("notLoaded") => {
-				self.ensure_role_released(thread).await?;
 				let mut params = self.resume_observer_params(thread, true).await?;
 				params["cwd"] = json!(goal);
 				self.resume_dispatch_thread(thread, params).await?;

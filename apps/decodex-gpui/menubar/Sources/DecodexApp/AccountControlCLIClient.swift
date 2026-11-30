@@ -107,7 +107,7 @@ enum AccountControlRejection: String, Decodable, Equatable, Sendable {
 		case .staleAccount:
 			return "Account changed. Refresh and retry."
 		case .staleRoutingControl:
-			return "Routing changed. Refresh and retry."
+			return "Account routing changed. Refresh and try again."
 		case .accountInUse:
 			return "This account is in use. Finish its work before removing it."
 		case .operationUnsettled:
@@ -115,7 +115,7 @@ enum AccountControlRejection: String, Decodable, Equatable, Sendable {
 		case .operationNotFound:
 			return "Account operation no longer available."
 		case .credentialAbsent:
-			return "The account has no credentials."
+			return "This account has no saved sign-in."
 		case .credentialStoreUnavailable:
 			return "The credential store is unavailable."
 		case .providerAlreadyEnrolled:
@@ -123,7 +123,7 @@ enum AccountControlRejection: String, Decodable, Equatable, Sendable {
 		case .providerMismatch:
 			return "The provider account does not match."
 		case .lifecycleUnready:
-			return "Account not ready for this action."
+			return "This account is not ready for this action."
 		case .codexIsRunning:
 			return "Quit ChatGPT or Codex, then switch again."
 		case .accountDisabled:
@@ -139,7 +139,7 @@ enum AccountControlRejection: String, Decodable, Equatable, Sendable {
 		case .authSourceAccountUnknown:
 			return "Import the current Codex sign-in before switching accounts."
 		case .authCredentialConflict:
-			return "The shared Codex sign-in conflicts with the saved sign-in. Reconnect the current Codex account before switching."
+			return "The current Codex sign-in differs from the saved one. Reconnect the current account before switching."
 		case .authFileUnreadable:
 			return "Could not read Codex sign-in."
 		case .authFileChanged:

@@ -14,7 +14,7 @@ use crate::{
 		workspace_symbols::{self, Symbol},
 	},
 	ui_motion::SmoothControl as _,
-	ui_theme::{self, BLUE, CHROME_CONTROL_SIZE, CONTROL_GROUP_HEIGHT, HOVER_FILL},
+	ui_theme::{self, BLUE, CONTROL_GROUP_HEIGHT, HOVER_FILL},
 };
 
 #[derive(Clone, Copy)]
@@ -36,16 +36,14 @@ impl AgentSurface {
 			Panel::Conversation => "conversation-pane-controls",
 			Panel::Dock => "relations-pane-controls",
 		};
-		let mut group = gpui::div()
+		let mut group = ui_theme::inline_action_group()
 			.id(id)
 			.debug_selector(move || id.into())
 			.h(gpui::px(CONTROL_GROUP_HEIGHT))
-			.flex_none()
-			.flex()
-			.items_center()
-			.gap_1()
 			.when(matches!(panel, Panel::Conversation), |group| {
-				group.child(self.panel_action(Action::Find, cx))
+				group
+					.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+					.child(self.panel_action(Action::Find, cx))
 			})
 			.child(self.panel_action(Action::Toggle(panel), cx));
 
@@ -97,7 +95,7 @@ impl AgentSurface {
 			_ => label.to_owned(),
 		};
 
-		gpui::div()
+		ui_theme::inline_action_slot()
 			.id(id)
 			.debug_selector(move || id.into())
 			.role(Role::Button)
@@ -105,12 +103,6 @@ impl AgentSurface {
 			.aria_label(label.clone())
 			.when_some(expanded, |button, value| button.aria_expanded(value))
 			.hover_hint(label)
-			.size(gpui::px(CHROME_CONTROL_SIZE))
-			.flex_none()
-			.flex()
-			.items_center()
-			.justify_center()
-			.rounded(gpui::px(5.))
 			.border_1()
 			.border_color(gpui::transparent_black())
 			.cursor_pointer()

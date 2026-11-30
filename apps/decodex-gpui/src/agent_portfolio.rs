@@ -861,7 +861,7 @@ impl AgentSurface {
 		let row = ui_theme::settings_row()
 			.child(ui_theme::settings_label(
 				"Save Guardian review details",
-				"Permissions stay unchanged.",
+				"Keep a local record of Codex’s automatic approval reviews.",
 			))
 			.child(
 				crate::settings_surface::settings_switch(

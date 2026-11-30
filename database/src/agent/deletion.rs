@@ -51,11 +51,8 @@ fn purge_owner(
 		.map_err(error::sqlite_error)?;
 	let settings = if assistant { Some(crate::assistant::settings(tx, owner)?) } else { None };
 
-	tx.execute(
-		"DELETE FROM agent_managed_conversations WHERE conversation_id=?1 OR agent_id=?1",
-		[owner],
-	)
-	.map_err(error::sqlite_error)?;
+	tx.execute("DELETE FROM agent_managed_conversations WHERE conversation_id=?1", [owner])
+		.map_err(error::sqlite_error)?;
 	for (table, column) in [
 		("agent_async_answers", "work_id"),
 		("agent_async_questions", "work_id"),
@@ -103,7 +100,7 @@ fn purge_owner(
 		crate::assistant::restore_configuration_after_deletion(tx, owner, thread, &settings)?;
 		return Ok(());
 	}
-	let referenced = tx.query_row("SELECT EXISTS(SELECT 1 FROM works WHERE owner_agent_id=?1 UNION ALL SELECT 1 FROM work_results WHERE agent_id=?1 UNION ALL SELECT 1 FROM work_commands WHERE agent_id=?1 UNION ALL SELECT 1 FROM collaboration_requests WHERE recipient_agent_id=?1 UNION ALL SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 OR delivery_work_item_id=?1 UNION ALL SELECT 1 FROM agent_work_items WHERE parent_goal_id=?1)",[owner],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
+	let referenced = tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_managed_conversations WHERE agent_id=?1 UNION ALL SELECT 1 FROM works WHERE owner_agent_id=?1 UNION ALL SELECT 1 FROM work_results WHERE agent_id=?1 UNION ALL SELECT 1 FROM work_commands WHERE agent_id=?1 UNION ALL SELECT 1 FROM collaboration_requests WHERE recipient_agent_id=?1 UNION ALL SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 OR delivery_work_item_id=?1 UNION ALL SELECT 1 FROM agent_work_items WHERE parent_goal_id=?1)",[owner],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
 	if !referenced {
 		tx.execute("DELETE FROM agent_managers WHERE work_id=?1", [owner])
 			.map_err(error::sqlite_error)?;
@@ -177,6 +174,8 @@ impl SqliteStore {
 			if !tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items WHERE id=?1 AND codex_thread_id=?2)", [&work,&thread], |r| r.get::<_,bool>(0)).map_err(error::sqlite_error)? {
 				return Err(StoreError::InvalidInput("conversation binding changed"));
 			}
+			let manages_chats: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_managed_conversations WHERE agent_id=?1)", [&work], |row| row.get(0)).map_err(error::sqlite_error)?;
+			if manages_chats { return Err(StoreError::HasManagedConversations); }
 			let mut threads = vec![thread.clone()];
 			let revisions = tx.prepare("SELECT new_thread_id,old_thread_id FROM agent_thread_revisions WHERE work_id=?1 ORDER BY created_at_micros DESC,rowid DESC").map_err(error::sqlite_error)?.query_map([&work], |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
 			for (new,old) in revisions { for id in [new,old] { if !threads.contains(&id) { threads.push(id); } } }

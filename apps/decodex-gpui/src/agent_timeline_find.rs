@@ -177,7 +177,9 @@ impl AgentSurface {
 		} else if matches.is_empty() && find.search.task.is_some() {
 			"Searching…".into()
 		} else if matches.is_empty() && find.search.failed {
-			"No loaded matches".into()
+			"No matches in loaded messages".into()
+		} else if matches.is_empty() {
+			if find.search.cursor.is_some() { "No matches yet" } else { "No matches" }.into()
 		} else {
 			format!(
 				"{} / {}{}",

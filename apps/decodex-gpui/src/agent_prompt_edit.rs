@@ -332,7 +332,7 @@ impl AgentSurface {
 										PromptEditPhase::Applied =>
 											"History updated. Restoring your draft…",
 										_ =>
-											"Edit unconfirmed. Keep this draft and check status; do not confirm again.",
+											"Keep this draft and check edit status. Do not submit the edit again.",
 									}
 									.into();
 									s.history_requested_for = None;
@@ -944,7 +944,7 @@ impl AgentSurface {
 		let row = ui_feedback::status_row(
 			"prompt-fork-progress",
 			if busy { ui_feedback::Tone::Neutral } else { ui_feedback::Tone::Warning },
-			if side_chat && !busy { "Could not open side chat" } else { "" },
+			"",
 			if busy && side_chat {
 				"Opening side chat…"
 			} else if busy {
@@ -1113,7 +1113,7 @@ impl AgentSurface {
 		panel = panel.child(if self.prompt_editor_saved(draft) {
 			"Edited draft saved locally."
 		} else {
-			"Edited draft save unconfirmed."
+			"Could not confirm that the edited draft was saved."
 		});
 
 		let expected = draft.clone();
