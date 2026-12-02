@@ -55,7 +55,7 @@ use crate::{
 	ui_theme::{self, COMPOSER_MATERIAL, FONT_FAMILY, INFO, LINE_STRONG, TEXT},
 };
 use card::{Card, INSET_X, INSET_Y, MAX_ZOOM, MIN_ZOOM, OVERVIEW_HEIGHT, SELECTED};
-use decodex_protocol::{AgentSnapshotDto, AgentWorkKindDto};
+use decodex_protocol::{AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto};
 use header::Header;
 use hover::Hover;
 use layers::Layers;
@@ -2372,8 +2372,15 @@ impl AgentSurface {
 			.map_or_else(|| "—".into(), |slot| format!("A{slot}"))
 	}
 
-	/// Agent identity follows explicit project and role metadata, never prompt prose.
 	pub(in super::super) fn relation_agent_name(&self, row: &Row) -> String {
+		self.relation_agent_label(row, |work| self.conversation_label(work))
+	}
+
+	pub(super) fn relation_agent_label(
+		&self,
+		row: &Row,
+		conversation_label: impl FnOnce(&AgentWorkItemDto) -> String,
+	) -> String {
 		if row.native && !row.owner.trim().is_empty() {
 			return row.owner.clone();
 		}
@@ -2387,7 +2394,7 @@ impl AgentSurface {
 		}
 
 		if let Some(work) = work.filter(|work| work.parent_goal_id.is_none()) {
-			return self.conversation_label(work);
+			return conversation_label(work);
 		}
 		if work.is_some_and(|work| work.kind == AgentWorkKindDto::Manager) {
 			"Agent".into()
