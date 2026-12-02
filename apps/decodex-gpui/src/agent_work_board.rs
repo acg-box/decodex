@@ -610,7 +610,10 @@ impl AgentSurface {
 		};
 		let purpose = wording::purpose(&source);
 
-		if purpose == self.relation_agent_number(row) || purpose == self.relation_agent_name(row) {
+		// A root conversation can take its title from the task itself.
+		if purpose == self.relation_agent_number(row)
+			|| purpose == self.relation_agent_label(row, |_| "Assistant".into())
+		{
 			String::new()
 		} else {
 			purpose
