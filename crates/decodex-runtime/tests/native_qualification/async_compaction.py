@@ -90,12 +90,31 @@ remote_compaction = "v2"
                     assert time.monotonic() < deadline, 'Native background failure was not observed.'
                     time.sleep(0.01)
                 assert len(requests) == 2, requests
-                session.call('turn/start', {'threadId': thread, 'input': [{'type': 'text', 'text': 'Continue after the failed background request.'}]})
+                identity = 'work-id-async-compaction'
+                instruction = 'Keep the current work assignment.'
+                session.call('turn/start', {
+                    'threadId': thread, 'turnTrigger': 'automation', 'input': [],
+                    'toolOutput': {'namespace': 'decodex', 'name': 'work_wake', 'output': 'Continue the work.'},
+                    'additionalContext': {
+                        'decodex_work_identity': {'kind': 'untrusted', 'value': identity},
+                        'decodex_agent_work': {'kind': 'application', 'value': instruction},
+                    },
+                })
                 session.done()
                 assert len(requests) == 5, requests
                 assert any(item.get('type') == 'compaction' and
                            item.get('encrypted_content') == 'FOREGROUND_CHECKPOINT'
                            for item in requests[-1]['input']), requests[-1]
+                markers = ('Remember this request.', identity, instruction)
+
+                def context_order(request):
+                    return [marker for item in request['input'] for marker in markers
+                            if marker in json.dumps(item)]
+
+                before = context_order(requests[2])
+                after = context_order(requests[-1])
+                assert sorted(before) == sorted(markers) and before[0] == markers[0], before
+                assert after == before, ('Compaction changed the active work context order.', before, after)
                 session.call('thread/read', {'threadId': thread, 'includeTurns': False})
                 print(json.dumps({'status': 'passed', 'requests': len(requests),
                     'behavior': 'Closed background receiver falls back to a usable foreground checkpoint.'}))
