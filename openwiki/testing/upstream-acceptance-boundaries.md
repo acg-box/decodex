@@ -190,6 +190,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/fixtures/project_work_acceptance.json
   - id: openwiki-source-e09ec698c2e4d73878b3aa45
     resource: repo://crates/decodex-runtime/tests/native_qualification/answer_display.py
+  - id: openwiki-source-b884ec6f244f732e47d7a5af
+    resource: repo://crates/decodex-runtime/tests/native_qualification/async_compaction.py
   - id: openwiki-source-30f880169ba4c3067a852d8f
     resource: repo://crates/decodex-runtime/tests/native_qualification/command_hooks.py
   - id: openwiki-source-b1a8e98eb39febad19f64bda
@@ -244,10 +246,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-02T07:25:45.289Z" }
+generated: { by: "codex", at: "2026-12-02T20:32:33.163Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T07:25:45.289Z
+    at: 2026-12-02T20:32:33.163Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -546,6 +548,8 @@ DECODEX_TEST_CODEX_BINARY="$QUALIFIED_CODEX_BINARY" cargo +stable nextest run \
 The fixture is ignored by default. It checks the named CLI with synthetic input and a system-temporary home. The separate compaction fixtures check successful checkpoint continuation and preservation of the incoming prompt after a failure. These checks do not establish all provider paths, installed-app acceptance or a release. Keep dated execution and artifact receipts in the native automation directory.
 
 After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
+
+The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [previous and selected CLI results](../../automations/upstream/qualification.json#baseline_execution).
 
 ### Pending native completion messages
 
