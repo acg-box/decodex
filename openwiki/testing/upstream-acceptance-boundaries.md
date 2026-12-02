@@ -40,8 +40,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_components.rs
   - id: openwiki-source-99e1051d423378c9417d6a88
     resource: repo://automations/upstream/checkpoint.mts
-  - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
-    resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
@@ -164,6 +162,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-24139c353e393a9759b0267a
     resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-a971234e5ca5a4b35baa852d
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_subagent_live.rs
   - id: openwiki-source-4580224fd9e0f9155a53b60f
     resource: repo://crates/decodex-runtime/src/agent/tests/native_subagent_mcp.rs
   - id: openwiki-source-0bdc548eba96b09c39e22383
@@ -244,10 +244,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-11-29T20:06:38.125Z" }
+generated: { by: "codex", at: "2026-12-02T07:25:45.289Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T20:06:38.125Z
+    at: 2026-12-02T07:25:45.289Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -299,7 +299,7 @@ Use the [Seatbelt launch fixture](../../crates/decodex-runtime/tests/native_qual
 
 The `installed_hook_settings_read_inherited_hooks_in_linked_worktree` fixture uses the retained Hook settings client with an exact signed CLI and a temporary Codex home. It creates a linked Git worktree and a regular `.codex` file at the primary checkout root. The native readback must include the inherited nested declaration with its exact source path and untrusted status. See [current qualification](../../automations/upstream/qualification.json#linked_worktree_hook_inventory).
 
-The prompt-edit socket test selects an approvals reviewer, reverts the last turn of a paginated conversation, and checks the reviewer and restored draft. It resolves relative media paths from the conversation’s working directory. The signed CLI runs with a fixed policy. The linked historical source test changed the reviewer allowlist during runtime replacement. Consult its recorded source revision when using that result. See the [prompt-revert qualification](../../automations/upstream/qualification.json#prompt_revert).
+The prompt-edit socket test selects an approvals reviewer, reverts the last turn of a paginated conversation, and checks the reviewer and restored draft. It resolves relative media paths from the conversation’s working directory. The signed CLI runs with a fixed policy. The [historical source test](https://github.com/acg-box/decodex/blob/7203631df0565accfadb7df01a333245dc920888/automations/upstream/qualification.json#prompt_revert) changed the reviewer allowlist during runtime replacement. See the [prompt-revert qualification](../../automations/upstream/qualification.json#prompt_revert).
 
 The provider-refusal follow-up resolves [the former compatibility blocker](https://github.com/acg-box/decodex/issues/2575) through the supported native fork. The original cohort remains historical evidence; it is not a freshly rerun matrix. The runtime lock selects the candidate only after the affected native consumer and component checks pass. When a required check fails, the lock keeps the previously qualified runtime and source review can advance independently. Earlier cohort results remain historical and are not counted as passes on a newer artifact. The current source-review record covers every commit through its fixed target. HumanCommand support is [user-deferred](https://github.com/acg-box/decodex/issues/2585), unsupported and unadvertised. Earlier worker-permission reload source tests retain their original source and helper limits. Read the current qualification for actual executions. Source tests are separate from signed production-artifact tests; no broad upstream suite is a daily gate.
 
@@ -545,6 +545,8 @@ DECODEX_TEST_CODEX_BINARY="$QUALIFIED_CODEX_BINARY" cargo +stable nextest run \
 
 The fixture is ignored by default. It checks the named CLI with synthetic input and a system-temporary home. The separate compaction fixtures check successful checkpoint continuation and preservation of the incoming prompt after a failure. These checks do not establish all provider paths, installed-app acceptance or a release. Keep dated execution and artifact receipts in the native automation directory.
 
+After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
+
 ### Pending native completion messages
 
 Native Codex preserves an unsampled worker `FINAL_ANSWER` message across bounded compaction and cold continuation. The summary precedes pending mail and later caller input. Compactor output does not acknowledge that mail; an ordinary inference request supplies the sampling boundary. Decodex reuses this native ownership and adds no mailbox or retention policy.
@@ -608,7 +610,7 @@ The native launch fixture checks admitted production arguments and the resulting
 
 ## Question routing, completion and cancellation
 
-The [retained coordination evidence](../../automations/upstream/retained-contracts.json) links the bounded historical real-model evaluations for self-resolution, peer coordination, parent escalation, user decisions and persistent Agent completion. Those evaluations cover the legacy managed-worker contract for exact inbox receipts, separate child-goal resolution and an idle-only Busy refusal. In that legacy continuation path, Busy means the instruction was not sent or queued, so the caller waits for the same worker. The new default uses native Subagents; independent Collaboration Requests have their own durable busy queue and acceptance contract. Do not apply the legacy Busy refusal as the current peer-queue behavior. The historical evaluations used one model and effort with controlled scenarios and predefined user choices. Current synthetic child-approval and local library regressions are separate requalification; they do not repeat real-model judgment or establish every model, permission configuration, race or installed interaction.
+The [retained coordination evidence](../../automations/upstream/retained-contracts.json) links the bounded historical real-model evaluations for self-resolution, peer coordination, parent escalation, user decisions and persistent Agent completion. Those evaluations cover the legacy managed-worker contract for exact inbox receipts, separate child-goal resolution and an idle-only Busy refusal. In that legacy continuation path, Busy means the instruction was not sent or queued, so the caller waits for the same worker. The new default uses native Subagents; independent Collaboration Requests have their own durable busy queue and acceptance contract. Do not apply the legacy Busy refusal as the current peer-queue behavior. The historical evaluations used one model and effort with controlled scenarios and predefined user choices. The [earlier signed child-approval fixture](https://github.com/acg-box/decodex/blob/7203631df0565accfadb7df01a333245dc920888/automations/upstream/qualification.json#retained_consumers) checks a synthetic approval round trip. Consult the current qualification for the fixtures run against the selected CLI.
 
 The [original retained evidence](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) preserves historical cancellation receipts for the former Ask separately panel. In that UI, closing the panel hid presentation, while Cancel answer targeted the exact native sampling request. The manual panel is removed; next-message suggestions retain native sampling and exact-request cancellation. A cancellation request, native acknowledgement and a result that wins a race are different outcomes. Preserve exact request ownership and uncertain-state readback. This is not cancellation of the parent conversation or a general scheduler. These receipts do not establish installed-app acceptance.
 
