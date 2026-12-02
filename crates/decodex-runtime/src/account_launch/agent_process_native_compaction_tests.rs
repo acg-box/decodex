@@ -102,7 +102,19 @@ async fn installed_native_streams_auto_compaction_and_resumes_its_checkpoint() {
 
 			let mut reopened = NativeSession::start(&binary, home.path());
 
-			reopened.client.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await.unwrap();
+			let resumed = reopened.client.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await.unwrap();
+			assert_eq!(resumed["thread"]["turns"], serde_json::json!([]));
+			let usage = time::timeout(Duration::from_secs(10), async {
+				loop {
+					if let ServerEvent::Notification { method, params } = reopened.events.recv().await.expect("native events")
+						&& method == "thread/tokenUsage/updated" && params["threadId"] == thread
+					{
+						break params;
+					}
+				}
+			}).await.expect("cold resume must replay usage from the compacted turn");
+			assert_eq!(usage["turnId"], events[0].1[0]);
+			assert_eq!(usage["tokenUsage"]["last"]["totalTokens"], 100);
 
 			start_turn(&reopened.client, &thread, "Continue after restart.").await;
 
