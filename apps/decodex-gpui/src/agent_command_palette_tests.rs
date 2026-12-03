@@ -125,6 +125,32 @@ fn search_reveals_standalone_and_project_chats_independently(cx: &mut gpui::Test
 	}
 }
 
+#[gpui::test]
+fn project_command_opens_navigation_from_a_narrow_focused_chat(cx: &mut gpui::TestAppContext) {
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+	surface.update_in(visual, |s, window, cx| {
+		s.visual_navigation_hierarchy(false, cx);
+		s.toggle_chat_fullscreen(cx);
+		let chat = s.selected.clone();
+		s.open_global_commands(window, cx);
+		s.workspace.navigation.search.as_ref().unwrap().update(cx, |input, cx| {
+			input.set_content("Decodex", cx);
+		});
+		let index = s
+			.global_commands(cx)
+			.iter()
+			.position(
+				|row| matches!(&row.action, Action::Project(id) if id == "navigation-project-0"),
+			)
+			.unwrap();
+		s.run_global_command(index, window, cx);
+		assert!(s.workspace_panel_layout(window).left_floating);
+		assert!(s.workspace_panels(window)[0].0);
+		assert_eq!(s.selected, chat);
+	});
+}
+
 #[test]
 fn exact_project_names_outrank_incidental_path_matches() {
 	let project = |label: &str, path: &str| Command {

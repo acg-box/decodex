@@ -61,7 +61,7 @@ pub(super) fn run_composer() {
 				cx.background_executor().timer(Duration::from_secs(1)).await;
 				root.update(cx, |probe, window, cx| {
 					window.resize(gpui::size(gpui::px(width), gpui::px(720.)));
-					probe.0.update(cx, |surface, cx| surface.toggle_agent_tree(cx));
+					probe.0.update(cx, |surface, cx| surface.toggle_agent_tree(window, cx));
 					cx.notify();
 				})
 				.expect("resize native composer fixture");
@@ -110,8 +110,8 @@ pub(super) fn run() {
 					cx.new(|cx| {
 						let mut surface = AgentSurface::new(cx);
 						surface.visual_workspace_fixture(cx);
-						if !surface.workspace_panels()[2].0 {
-							surface.toggle_agent_tree(cx);
+						if !surface.workspace_panels(window)[2].0 {
+							surface.toggle_agent_tree(window, cx);
 						}
 						surface
 					})
@@ -127,7 +127,7 @@ pub(super) fn run() {
 						surface.toggle_workspace_sidebar(window, cx);
 					}
 					if step >= 4 {
-						surface.toggle_agent_tree(cx);
+						surface.toggle_agent_tree(window, cx);
 					}
 					frame_trace::surface_render(if step % 2 == 0 {
 						"workspace-closing"
