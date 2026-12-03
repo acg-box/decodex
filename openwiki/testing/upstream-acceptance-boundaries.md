@@ -206,6 +206,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-6cd65761e9a87b1e53c53373
     resource: repo://crates/decodex-runtime/tests/native_qualification/pending_mail.py
+  - id: openwiki-source-a8200d606be548ed58cdf15f
+    resource: repo://crates/decodex-runtime/tests/native_qualification/prediction_compaction.py
   - id: openwiki-source-8e6f29de9ed0d4825985ec62
     resource: repo://crates/decodex-runtime/tests/native_qualification/project_guardian.py
   - id: openwiki-source-c6bea677adcde563202b65b9
@@ -246,10 +248,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-02T20:32:33.163Z" }
+generated: { by: "codex", at: "2026-12-03T20:27:25.027Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T20:32:33.163Z
+    at: 2026-12-03T20:27:25.027Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -608,7 +610,7 @@ The ignored read-state fixture checks explicit read/unread marks, stale-revision
 
 The ignored prediction fixture checks parent context and tool-catalog inheritance, cancellation before inference, cleanup, absence from durable history and unchanged parent metadata. Prediction inherits tools and permissions; it is not the isolated recap path. This capability does not add automatic suggestions or a new product entrypoint.
 
-For a runtime change to prediction compaction, also test a fork above the compaction threshold. Check pre-turn, tool-continuation and post-turn boundaries in both native history modes. The prediction must preserve its inherited context while the parent retains normal compaction. Check context-limit failures and model-requested context resets separately. The local inheritance fixture alone does not cover these cases.
+Run the prediction compaction fixture against the selected CLI when the native compaction policy changes. Its local provider reports token use above the background threshold for a sample, a prediction fork and the ordinary source thread. The prediction continues after a tool call and starts another turn with its inherited context. In legacy and paginated history, only the source must send a background compaction request. Provider context-limit errors and explicit model-requested resets need separate checks. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/prediction_compaction.py) and the [current qualification](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
 The native launch fixture checks admitted production arguments and the resulting child-context, Agent-message wake and fork-prefix configuration values while retaining boolean and table forms of the user's multi-agent selection. A configuration readback alone does not prove every feature's behavior. Semantic prefix preservation does not prove provider cache savings. Synthetic context-limit and compaction probes do not prove real-provider latency or cost improvements. The pinned CLI uses gRPC over standard input and output for the packaged Code Mode host. Check the [native Code Mode qualification](../../automations/upstream/qualification.json#code_mode_host) for the exact helper and exercised paths.
 
