@@ -11,6 +11,33 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from native_session import Session
 
 
+def configure_provider(home, port):
+    Path(home, 'config.toml').write_text(f'''
+model = "gpt-6-astra"
+model_provider = "fixture"
+model_context_window = 100000
+model_auto_compact_token_limit = 90000
+cli_auth_credentials_store = "file"
+[features]
+async_compaction = true
+token_budget = false
+enable_request_compression = false
+code_mode = false
+multi_agent = true
+multi_agent_v2 = true
+[model_providers.fixture]
+name = "OpenAI"
+base_url = "http://127.0.0.1:{port}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+stream_max_retries = 0
+request_max_retries = 0
+[model_providers.fixture.capabilities]
+remote_compaction = "v2"
+''')
+
+
 def main():
     requests = []
     request_lock = threading.Lock()
@@ -52,30 +79,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with tempfile.TemporaryDirectory(prefix='dx-async-compaction-', dir='/tmp') as home:
-            Path(home, 'config.toml').write_text(f'''
-model = "gpt-6-astra"
-model_provider = "fixture"
-model_context_window = 100000
-model_auto_compact_token_limit = 90000
-cli_auth_credentials_store = "file"
-[features]
-async_compaction = true
-token_budget = false
-enable_request_compression = false
-code_mode = false
-multi_agent = true
-multi_agent_v2 = true
-[model_providers.fixture]
-name = "OpenAI"
-base_url = "http://127.0.0.1:{server.server_port}/v1"
-wire_api = "responses"
-requires_openai_auth = false
-supports_websockets = false
-stream_max_retries = 0
-request_max_retries = 0
-[model_providers.fixture.capabilities]
-remote_compaction = "v2"
-''')
+            configure_provider(home, server.server_port)
             session = Session(home, environment={'RUST_LOG': 'codex_core::session::async_compaction=debug'})
             try:
                 thread = session.call('thread/start', {'cwd': home, 'historyMode': 'paginated',
