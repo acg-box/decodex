@@ -32,10 +32,6 @@ impl AgentSurface {
 		page: ReferencePage,
 		cx: &mut Context<Self>,
 	) {
-		// Opening a second source explicitly restores the split from conversation-only mode.
-		if self.workspace.chat_expanded {
-			self.toggle_chat_fullscreen(cx);
-		}
 		if self.work_board.reference != page {
 			if page == ReferencePage::Overview {
 				self.reset_reference();
@@ -48,7 +44,7 @@ impl AgentSurface {
 				self.clear_reference_source();
 			}
 		}
-		self.workspace.agent_tree_visible = true;
+		self.open_collaboration_sidebar();
 		ui_motion::begin_interaction();
 		cx.notify();
 	}

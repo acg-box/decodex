@@ -471,12 +471,12 @@ mod tests {
 	fn participant_replies_belong_to_the_original_turn(cx: &mut TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 		visual.simulate_resize(gpui::size(gpui::px(1536.), gpui::px(1024.)));
-		surface.update(visual, |s, cx| {
+		surface.update_in(visual, |s, window, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_workbench_page("workbench", cx);
 			s.workspace.graph_expanded = false;
 			s.open_work_conversation("sage", None, cx);
-			s.toggle_agent_tree(cx);
+			s.toggle_agent_tree(window, cx);
 			s.timeline.native.binding = Some(Binding {
 				work: "sage".into(),
 				thread: "ref-sage".into(),
@@ -800,12 +800,12 @@ mod tests {
 	fn unread_parent_groups_sibling_posts_by_native_topic(cx: &mut TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 		visual.simulate_resize(gpui::size(gpui::px(1536.), gpui::px(1024.)));
-		surface.update(visual, |s, cx| {
+		surface.update_in(visual, |s, window, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_workbench_page("workbench", cx);
 			s.workspace.graph_expanded = false;
 			s.open_work_conversation("sage", None, cx);
-			s.toggle_agent_tree(cx);
+			s.toggle_agent_tree(window, cx);
 			let second = s.native_agents.lists["mira"]
 				.iter()
 				.find(|a| a.thread_id == "ref-lin")

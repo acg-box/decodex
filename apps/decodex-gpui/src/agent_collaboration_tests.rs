@@ -68,6 +68,39 @@ fn reference_sidebar_starts_closed_and_peeking_leaves_the_active_chat_alone(
 	});
 }
 
+#[gpui::test]
+fn opening_a_reference_replaces_floating_navigation_without_switching_chats(
+	cx: &mut TestAppContext,
+) {
+	let (surface, visual) = cx.add_window_view(|_, cx| {
+		let mut s = AgentSurface::new(cx);
+		s.visual_workspace_fixture(cx);
+		s.visual_workbench_page("workbench", cx);
+		s
+	});
+	visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+	surface.update_in(visual, |s, window, cx| {
+		s.toggle_workspace_sidebar(window, cx);
+		let layout = s.workspace_panel_layout(window);
+		assert!(layout.left_floating);
+		assert_eq!(layout.right_width, 0.);
+
+		let chat = s.selected.clone();
+		s.peek_conversation("sage", cx);
+		assert_eq!(s.selected, chat);
+		assert!(s.workspace.graph_expanded);
+		assert!(matches!(&s.work_board.reference, ReferencePage::Conversation { thread, .. }
+			if thread == "ref-sage"));
+		assert!(s.workspace_panel_layout(window).right_floating);
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	thread::sleep(crate::ui_theme::MOTION_PANEL);
+	visual.update(crate::ui_frame::draw_frame);
+	let pane = visual.debug_bounds("workspace-activity-pane").unwrap();
+	let back = visual.debug_bounds("reference-back").expect("the selected reference is visible");
+	assert!(pane.contains(&back.center()));
+}
+
 fn review_capture(completed: bool) -> crate::shell::agent_surface::work_board::review::Capture {
 	use serde_json::json;
 	let item = |turn: &str, id: &str, kind: &str, text: &str, review| {
@@ -170,10 +203,10 @@ fn collaboration_lists_only_current_participants_and_preserves_the_draft(cx: &mu
 	});
 
 	visual.simulate_resize(gpui::size(gpui::px(1_536.), gpui::px(1_024.)));
-	surface.update(visual, |s, cx| {
+	surface.update_in(visual, |s, window, cx| {
 		s.open_work_conversation("sage", None, cx);
 		assert!(!s.workspace.agent_tree_visible);
-		s.toggle_agent_tree(cx);
+		s.toggle_agent_tree(window, cx);
 		s.new_work_conversation(cx);
 		assert!(!s.workspace.agent_tree_visible);
 		s.open_work_conversation("ravi", None, cx);

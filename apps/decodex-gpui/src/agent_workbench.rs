@@ -187,7 +187,7 @@ impl AgentSurface {
 
 		// Inspection alone is not a read receipt. Open conversation owns that transition.
 		self.handoffs.read_on_open = None;
-		self.workspace.agent_tree_visible = true;
+		self.open_collaboration_sidebar();
 		// A new graph selection replaces the previous inspection. Back returns to the chat scope.
 		if !matches!(self.work_board.reference, ReferencePage::Overview) {
 			let board = &mut self.work_board;

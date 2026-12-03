@@ -405,8 +405,8 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_keystrokes("escape");
-		shell.read_with(visual, |s, cx| {
-			let panels = s.agent.read(cx).workspace_panels();
+		visual.update(|window, cx| {
+			let panels = shell.read(cx).agent.read(cx).workspace_panels(window);
 			assert!(panels[0].0, "keep the docked navigation");
 			assert!(panels[1].0, "keep Graph");
 			assert!(!panels[2].0, "dismiss the floating collaboration panel");

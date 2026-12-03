@@ -1768,7 +1768,7 @@ impl AgentSurface {
 							s.work_board.view.camera_fixed = true;
 							s.work_board.view.edge = Some(pressed_edge.clone());
 							s.work_board.view.picked_project = None;
-							s.workspace.agent_tree_visible = true;
+							s.open_collaboration_sidebar();
 
 							cx.stop_propagation();
 							cx.notify();
@@ -1781,7 +1781,7 @@ impl AgentSurface {
 							s.work_board.view.camera_fixed = true;
 							s.work_board.view.edge = Some(keyboard_edge.clone());
 							s.work_board.view.picked_project = None;
-							s.workspace.agent_tree_visible = true;
+							s.open_collaboration_sidebar();
 
 							cx.stop_propagation();
 							cx.notify();
@@ -1794,7 +1794,7 @@ impl AgentSurface {
 						s.work_board.view.picked_agent = None;
 						s.work_board.view.picked_project = None;
 						s.work_board.view.edge = Some(picked.clone());
-						s.workspace.agent_tree_visible = true;
+						s.open_collaboration_sidebar();
 
 						cx.notify();
 					})),
@@ -1916,7 +1916,7 @@ impl AgentSurface {
 					s.work_board.view.picked_agent = None;
 					s.work_board.view.picked_project = None;
 					s.work_board.view.edge = target.clone();
-					s.workspace.agent_tree_visible = true;
+					s.open_collaboration_sidebar();
 
 					cx.notify();
 				}

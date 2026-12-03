@@ -1425,7 +1425,7 @@ impl AgentSurface {
 
 impl AgentSurface {
 	pub(super) fn reveal_navigation_project(&mut self, id: &str, cx: &mut Context<Self>) {
-		self.workspace.sidebar_visible = true;
+		self.set_navigation_sidebar_open(true);
 		self.workspace.navigation.collapsed.remove(Section::Projects.key());
 		self.workspace.navigation.projects.insert(id.into());
 		self.prepare_navigation_reveal(id, "project-header");

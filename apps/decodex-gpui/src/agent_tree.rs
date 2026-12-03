@@ -27,15 +27,30 @@ impl AgentSurface {
 			.is_some_and(|page| self.workspace.collaboration_open_pages.contains(&page));
 	}
 
-	pub(crate) fn toggle_agent_tree(&mut self, cx: &mut Context<Self>) {
-		if self.workspace_connecting() {
+	pub(crate) fn toggle_agent_tree(&mut self, window: &Window, cx: &mut Context<Self>) {
+		let (expanded, enabled) = self.workspace_panels(window)[2];
+		if !enabled {
 			return;
 		}
 
 		crate::ui_motion::begin_interaction();
-		self.workspace.agent_tree_visible = !self.workspace.agent_tree_visible;
+		if expanded {
+			self.workspace.agent_tree_visible = false;
+		} else {
+			self.open_collaboration_sidebar();
+		}
 
 		cx.notify();
+	}
+
+	/// Explicit inspection reveals Collaboration. Switching chats only restores its preference.
+	pub(super) fn open_collaboration_sidebar(&mut self) {
+		self.workspace.chat_expanded = false;
+		self.workspace.agent_tree_visible = true;
+		// Release temporary navigation while keeping its pinned width and visibility.
+		self.workspace.sidebar_forced_open.set(false);
+		self.workspace.sidebar_peek = false;
+		self.workspace.sidebar_hover_intent.cancel();
 	}
 
 	pub(super) fn agent_tree_width(&self, window: &Window) -> f32 {

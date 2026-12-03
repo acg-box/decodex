@@ -73,38 +73,39 @@ impl AgentSurface {
 			.expect("known panel glyph")
 	}
 
-	pub(crate) fn workspace_panels(&self) -> [(bool, bool); 3] {
+	pub(crate) fn workspace_panels(&self, window: &Window) -> [(bool, bool); 3] {
 		if self.workspace_connecting() {
 			return [(false, false); 3];
 		}
 
+		let layout = self.workspace_panel_layout(window);
+		let available = self.reserve_workspace_panels();
 		[
-			(self.workspace.sidebar_visible, true),
-			(
-				self.workspace.graph_visible && self.reserve_workspace_panels(),
-				self.reserve_workspace_panels(),
-			),
-			(self.workspace.agent_tree_visible, self.reserve_workspace_panels()),
+			(layout.navigation_expanded() && !self.workspace.sidebar_peek, true),
+			(self.workspace.graph_visible && available, available),
+			(layout.collaboration_exposed(window.viewport_size().width.into()), available),
 		]
 	}
 
 	pub(crate) fn toggle_workspace_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
-		if self.workspace_connecting() {
+		let (expanded, enabled) = self.workspace_panels(window)[0];
+		if !enabled {
 			return;
 		}
 
 		ui_motion::begin_interaction();
-		if self.workspace.sidebar_peek || !self.workspace_sidebar_expanded(window) {
-			self.workspace.sidebar_visible = true;
-			self.workspace.sidebar_forced_open.set(self.sidebar_must_preview(window));
-		} else {
-			self.workspace.sidebar_visible = false;
-			self.workspace.sidebar_forced_open.set(false);
+		self.set_navigation_sidebar_open(!expanded);
+		cx.notify();
+	}
+
+	pub(super) fn set_navigation_sidebar_open(&mut self, open: bool) {
+		if open {
+			self.workspace.chat_expanded = false;
 		}
+		self.workspace.sidebar_visible = open;
+		self.workspace.sidebar_forced_open.set(open);
 		self.workspace.sidebar_peek = false;
 		self.workspace.sidebar_hover_intent.cancel();
-
-		cx.notify();
 	}
 
 	pub(crate) fn toggle_focused_content(&mut self, cx: &mut Context<Self>) {
@@ -3562,7 +3563,7 @@ mod tests {
 
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| {
-				assert_eq!(s.workspace_panels(), [(false, false); 3]);
+				assert_eq!(s.workspace_panels(window), [(false, false); 3]);
 
 				let panels = (
 					s.workspace.sidebar_visible,
@@ -3572,7 +3573,7 @@ mod tests {
 
 				s.toggle_workspace_sidebar(window, cx);
 				s.toggle_workspace_graph(cx);
-				s.toggle_agent_tree(cx);
+				s.toggle_agent_tree(window, cx);
 
 				assert_eq!(
 					panels,

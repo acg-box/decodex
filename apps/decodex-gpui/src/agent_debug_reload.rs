@@ -124,7 +124,7 @@ mod tests {
 
 			let graph = s.workspace.graph_visible;
 			let snapshot = s.snapshot.clone();
-			let panels = s.workspace_panels();
+			let sidebars = (s.workspace.sidebar_visible, s.workspace.agent_tree_visible);
 			let history = s.history.clone();
 			let selected_id = selected.clone().unwrap();
 			let scroll = gpui::ScrollHandle::new();
@@ -135,7 +135,7 @@ mod tests {
 
 			assert!(s.debug_reload(cx));
 			assert_eq!(s.snapshot, snapshot, "reload must retain the workspace frame");
-			assert_eq!(s.workspace_panels(), panels);
+			assert_eq!((s.workspace.sidebar_visible, s.workspace.agent_tree_visible), sidebars);
 			assert!(!s.workspace_connecting());
 			assert_eq!(s.history, history);
 			assert_eq!(s.timeline.scroll[&selected_id].offset(), scroll.offset());

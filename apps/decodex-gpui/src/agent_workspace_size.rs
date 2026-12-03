@@ -66,6 +66,17 @@ pub(super) struct PanelLayout {
 }
 
 impl PanelLayout {
+	pub(super) fn navigation_expanded(self) -> bool {
+		self.left_width > CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET
+	}
+
+	pub(super) fn collaboration_exposed(self, viewport_width: f32) -> bool {
+		// Both panes share the outer gutters. A full-width navigation preview covers
+		// even the trailing edge of Collaboration without changing its allocated width.
+		self.right_width > 0.
+			&& (!self.left_floating || self.left_width < viewport_width - 2. * WORKSPACE_GUTTER)
+	}
+
 	fn allocate(width: f32, left: Option<f32>, right: Option<f32>) -> Self {
 		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
 		let mut layout = Self { left_slot: rail, left_width: rail, ..Self::default() };
@@ -99,6 +110,9 @@ impl AgentSurface {
 	/// the positions painted in this frame, not advance the clocks independently.
 	pub(super) fn begin_panel_frame(&self, window: &Window, cx: &mut Context<Self>) {
 		let layout = self.workspace_panel_layout(window);
+		if layout.left_slot > CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET {
+			self.workspace.sidebar_forced_open.set(false);
+		}
 		let now = Instant::now();
 		let mut frame = PanelFrame {
 			left_slot: self.panel_motion_width(
@@ -149,31 +163,21 @@ impl AgentSurface {
 		}
 	}
 
-	fn panel_allocation(&self, sidebar_requested: bool, window: &Window) -> PanelLayout {
-		let width = f32::from(window.viewport_size().width);
-		PanelLayout::allocate(
-			width,
-			sidebar_requested.then(|| self.workspace_sidebar_expanded_width(window)),
-			(self.workspace.agent_tree_visible && self.reserve_workspace_panels())
-				.then(|| sidebar_width(self.workspace.agent_panel_width, width)),
-		)
-	}
-
-	pub(super) fn sidebar_must_preview(&self, window: &Window) -> bool {
-		self.panel_allocation(true, window).left_width <= CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET
-	}
-
 	pub(super) fn workspace_panel_layout(&self, window: &Window) -> PanelLayout {
 		if self.workspace.chat_expanded {
 			return PanelLayout::default();
 		}
-		let mut layout = self.panel_allocation(self.workspace.sidebar_visible, window);
-		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
-		if layout.left_slot > rail {
-			self.workspace.sidebar_forced_open.set(false);
-		}
+		let width = f32::from(window.viewport_size().width);
+		let mut layout = PanelLayout::allocate(
+			width,
+			self.workspace.sidebar_visible.then(|| self.workspace_sidebar_expanded_width(window)),
+			(self.workspace.agent_tree_visible && self.reserve_workspace_panels())
+				.then(|| sidebar_width(self.workspace.agent_panel_width, width)),
+		);
 		if self.workspace.sidebar_peek
-			|| (self.workspace.sidebar_visible && self.workspace.sidebar_forced_open.get())
+			|| (self.workspace.sidebar_visible
+				&& self.workspace.sidebar_forced_open.get()
+				&& !layout.navigation_expanded())
 		{
 			layout.left_width = self.workspace_sidebar_expanded_width(window);
 			layout.left_floating = true;
@@ -345,7 +349,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn workspace_sidebar_expanded(&self, window: &Window) -> bool {
-		self.workspace_panel_layout(window).left_width > CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET
+		self.workspace_panel_layout(window).navigation_expanded()
 	}
 
 	pub(super) fn workspace_sidebar_expanded_width(&self, window: &Window) -> f32 {
@@ -713,16 +717,15 @@ impl AgentSurface {
 		let layout = self.workspace_panel_layout(window);
 		let left =
 			self.workspace.sidebar_peek || (self.workspace.sidebar_visible && layout.left_floating);
-		let right = self.workspace.agent_tree_visible
-			&& self.reserve_workspace_panels()
-			&& layout.right_slot == 0.;
+		let right = layout.right_floating
+			&& layout.collaboration_exposed(window.viewport_size().width.into());
 		if left {
-			if !self.workspace.sidebar_peek {
-				self.workspace.sidebar_visible = false;
-				self.workspace.sidebar_forced_open.set(false);
+			if self.workspace.sidebar_peek {
+				self.workspace.sidebar_peek = false;
+				self.workspace.sidebar_hover_intent.cancel();
+			} else {
+				self.set_navigation_sidebar_open(false);
 			}
-			self.workspace.sidebar_peek = false;
-			self.workspace.sidebar_hover_intent.cancel();
 		}
 		if right {
 			self.workspace.agent_tree_visible = false;
@@ -1740,7 +1743,7 @@ mod tests {
 						if left {
 							s.toggle_workspace_sidebar(window, cx);
 						} else {
-							s.toggle_agent_tree(cx);
+							s.toggle_agent_tree(window, cx);
 						}
 					}
 					let layout = s.workspace_panel_layout(window);
@@ -1748,6 +1751,7 @@ mod tests {
 					assert!(layout.right_floating && !layout.left_floating);
 				})
 			});
+			visual.update(crate::ui_frame::draw_current_frame);
 			visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
 			visual.update(|window, cx| {
 				surface.update(cx, |s, cx| {
@@ -1984,6 +1988,51 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn collaboration_toggle_reveals_a_fully_covered_panel(cx: &mut gpui::TestAppContext) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+		surface.update_in(visual, |s, window, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.sidebar_visible = false;
+			s.workspace.agent_tree_visible = true;
+			s.workspace.sidebar_peek = true;
+			s.workspace.sidebar_width = 240.;
+			assert!(s.workspace_panels(window)[2].0, "partial overlap leaves Collaboration open");
+
+			s.workspace.sidebar_width = 480.;
+			assert!(s.workspace_panel_layout(window).right_width > 0.);
+			assert!(!s.workspace_panels(window)[2].0, "the preview covers the entire panel");
+
+			s.toggle_agent_tree(window, cx);
+			assert!(!s.workspace.sidebar_peek);
+			assert!(s.workspace.agent_tree_visible && s.workspace_panels(window)[2].0);
+		});
+	}
+
+	#[gpui::test]
+	fn dismissing_floating_navigation_preserves_hidden_collaboration(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+		surface.update_in(visual, |s, window, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.sidebar_width = 480.;
+			s.workspace.agent_tree_visible = true;
+			for preview in [true, false] {
+				s.workspace.sidebar_visible = false;
+				s.workspace.sidebar_peek = preview;
+				if !preview {
+					s.toggle_workspace_sidebar(window, cx);
+				}
+				assert!(!s.workspace_panels(window)[2].0);
+				assert!(s.dismiss_workspace_overlays(window, cx));
+				assert!(s.workspace.agent_tree_visible && s.workspace_panels(window)[2].0);
+			}
+		});
+	}
+
+	#[gpui::test]
 	fn narrow_window_dismisses_temporary_panels_without_changing_graph(
 		cx: &mut gpui::TestAppContext,
 	) {
@@ -2024,7 +2073,7 @@ mod tests {
 			visual.update(|window, cx| {
 				surface.update(cx, |s, cx| match panel {
 					Panel::Left => s.toggle_workspace_sidebar(window, cx),
-					Panel::Right => s.toggle_agent_tree(cx),
+					Panel::Right => s.toggle_agent_tree(window, cx),
 					Panel::Bottom => unreachable!(),
 				})
 			});
@@ -2137,7 +2186,7 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		let before = visual.debug_bounds("workspace-center-frame").unwrap();
-		surface.update(visual, |s, cx| s.toggle_agent_tree(cx));
+		surface.update_in(visual, |s, window, cx| s.toggle_agent_tree(window, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert_eq!(visual.debug_bounds("workspace-center-frame").unwrap(), before);
 		thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));

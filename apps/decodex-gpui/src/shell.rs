@@ -1063,9 +1063,14 @@ impl Shell {
 		cx.stop_propagation();
 	}
 
-	fn toggle_inspector(&mut self, _: &ToggleInspector, _: &mut Window, cx: &mut Context<Self>) {
+	fn toggle_inspector(
+		&mut self,
+		_: &ToggleInspector,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
 		if self.selected == Destination::Agent {
-			self.agent.update(cx, AgentSurface::toggle_agent_tree);
+			self.agent.update(cx, |agent, cx| agent.toggle_agent_tree(window, cx));
 		}
 		if self.selected == Destination::Conversations {
 			self.set_inspector_visible(!self.inspector_visible, cx);
@@ -3036,14 +3041,14 @@ fn floating_window_controls(
 				// buttons.
 				.ml(gpui::px(-ui_theme::CONTROL_INSET))
 				.pl(gpui::px(NATIVE_WINDOW_CONTROLS_RESERVE + ui_theme::CONTROL_INSET))
-				.child(agent_panel_control(shell, 0, cx))
+				.child(agent_panel_control(shell, 0, window, cx))
 				.child(
 					ui_theme::inline_action_group()
 						.child(shell.navigation_control(false, cx))
 						.child(shell.navigation_control(true, cx)),
 				),
 		)
-		.child(topbar_controls(shell, presentation, cx))
+		.child(topbar_controls(shell, presentation, window, cx))
 		.child(
 			gpui::div()
 				.absolute()
@@ -3061,6 +3066,7 @@ fn floating_window_controls(
 fn topbar_controls(
 	shell: &Shell,
 	presentation: &ConnectionPresentation,
+	window: &Window,
 	cx: &mut Context<Shell>,
 ) -> AnyElement {
 	let left_sidebar_visible = shell.left_sidebar_visible;
@@ -3076,8 +3082,8 @@ fn topbar_controls(
 		.when(shell.selected == Destination::Agent, |controls| {
 			// Keep global controls in place while their data is loading.
 			controls
-				.child(agent_panel_control(shell, 1, cx))
-				.child(agent_panel_control(shell, 2, cx))
+				.child(agent_panel_control(shell, 1, window, cx))
+				.child(agent_panel_control(shell, 2, window, cx))
 		})
 		.when(shell.selected == Destination::Conversations, |controls| {
 			controls.child(topbar_sessions_toggle(shell, left_sidebar_visible, cx))
@@ -3157,11 +3163,16 @@ fn topbar_controls(
 		.into_any_element()
 }
 
-fn agent_panel_control(shell: &Shell, index: usize, cx: &Context<Shell>) -> AnyElement {
+fn agent_panel_control(
+	shell: &Shell,
+	index: usize,
+	window: &Window,
+	cx: &Context<Shell>,
+) -> AnyElement {
 	let (active, enabled) = if index == 0 && shell.selected != Destination::Agent {
 		(shell.left_sidebar_visible, true)
 	} else {
-		shell.agent.read(cx).workspace_panels()[index]
+		shell.agent.read(cx).workspace_panels(window)[index]
 	};
 	let label = match (index, enabled) {
 		(0, _) => shortcuts::hint("Toggle sidebar", &ToggleSidebar, cx),
@@ -3169,6 +3180,12 @@ fn agent_panel_control(shell: &Shell, index: usize, cx: &Context<Shell>) -> AnyE
 		(2, _) => shortcuts::hint("Toggle collaboration", &ToggleInspector, cx),
 		(1, false) => "Dock unavailable".into(),
 		_ => "Panel unavailable".into(),
+	};
+
+	let activate = move |s: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| match index {
+		0 => s.toggle_sidebar(&ToggleSidebar, window, cx),
+		1 => s.agent.update(cx, AgentSurface::toggle_workspace_graph),
+		_ => s.toggle_inspector(&ToggleInspector, window, cx),
 	};
 
 	ui_theme::titlebar_button()
@@ -3190,14 +3207,8 @@ fn agent_panel_control(shell: &Shell, index: usize, cx: &Context<Shell>) -> AnyE
 			cx.stop_propagation();
 		})
 		.on_click(cx.listener(move |s, _, window, cx| {
-			if enabled && index == 0 && s.selected != Destination::Agent {
-				s.set_left_sidebar_visible(!s.left_sidebar_visible, cx);
-			} else if enabled {
-				s.agent.update(cx, |agent, cx| match index {
-					0 => agent.toggle_workspace_sidebar(window, cx),
-					1 => agent.toggle_workspace_graph(cx),
-					_ => agent.toggle_agent_tree(cx),
-				});
+			if enabled {
+				activate(s, window, cx);
 			}
 		}))
 		.on_key_down(cx.listener(move |s, event: &KeyDownEvent, window, cx| {
@@ -3205,18 +3216,7 @@ fn agent_panel_control(shell: &Shell, index: usize, cx: &Context<Shell>) -> AnyE
 				&& !event.is_held
 				&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 			{
-				if index == 0 && s.selected != Destination::Agent {
-					s.set_left_sidebar_visible(!s.left_sidebar_visible, cx);
-					cx.stop_propagation();
-
-					return;
-				}
-
-				s.agent.update(cx, |agent, cx| match index {
-					0 => agent.toggle_workspace_sidebar(window, cx),
-					1 => agent.toggle_workspace_graph(cx),
-					_ => agent.toggle_agent_tree(cx),
-				});
+				activate(s, window, cx);
 				cx.stop_propagation();
 			}
 		}))
@@ -6864,8 +6864,8 @@ mod tests {
 
 	struct PanelControlView(Entity<Shell>);
 	impl Render for PanelControlView {
-		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-			self.0.update(cx, |shell, cx| shell::agent_panel_control(shell, 0, cx))
+		fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+			self.0.update(cx, |shell, cx| shell::agent_panel_control(shell, 0, window, cx))
 		}
 	}
 
@@ -8326,17 +8326,18 @@ mod tests {
 			cx.bind_keys([gpui::KeyBinding::new("cmd-w", shell::CloseWindow, None)])
 		});
 
-		let before = shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels());
+		let before = panel_states(&shell, visual);
 
 		visual.simulate_keystrokes("cmd-,");
 
 		visual.update(|_, cx| assert_eq!(cx.windows().len(), 1));
 		shell.update(visual, |s, cx| s.open_settings(Destination::Accounts, cx));
-		shell.read_with(visual, |s, cx| {
+		visual.update(|window, cx| {
+			let s = shell.read(cx);
 			assert_eq!(s.selected, Destination::Agent);
 			assert_eq!(s.settings_selected, Destination::Accounts);
 			assert!(s.settings_open());
-			assert_eq!(s.agent.read(cx).workspace_panels(), before);
+			assert_eq!(s.agent.read(cx).workspace_panels(window), before);
 		});
 
 		let settings = &mut *visual;
@@ -8395,7 +8396,7 @@ mod tests {
 	fn workspace_overlay_keeps_keyboard_navigation_and_commands_inside(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
 		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
-		let panels = shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels());
+		let panels = panel_states(&shell, visual);
 		visual.simulate_keystrokes("cmd-,");
 		visual.update(crate::ui_frame::draw_frame);
 		for key in ["tab", "shift-tab"] {
@@ -8412,9 +8413,10 @@ mod tests {
 		for key in ["cmd-j", "cmd-e", "cmd-b", "cmd-f", "cmd-k", "cmd-,"] {
 			visual.simulate_keystrokes(key);
 			visual.run_until_parked();
-			shell.read_with(visual, |s, cx| {
+			visual.update(|window, cx| {
+				let s = shell.read(cx);
 				assert!(s.settings_open(), "{key} dismissed settings");
-				assert_eq!(s.agent.read(cx).workspace_panels(), panels);
+				assert_eq!(s.agent.read(cx).workspace_panels(window), panels);
 			});
 		}
 		visual.simulate_keystrokes("escape");
@@ -8483,17 +8485,118 @@ mod tests {
 		shell.read_with(visual, |s, _| assert!(!s.settings_open()));
 	}
 
+	fn settle_sidebar_motion(visual: &mut VisualTestContext) {
+		visual.update(crate::ui_frame::draw_frame);
+		std::thread::sleep(ui_theme::MOTION_PANEL);
+		visual.update(crate::ui_frame::draw_frame);
+	}
+
+	fn panel_states(shell: &Entity<Shell>, visual: &mut VisualTestContext) -> [(bool, bool); 3] {
+		visual.update(|window, cx| shell.read(cx).agent.read(cx).workspace_panels(window))
+	}
+
+	#[gpui::test]
+	fn sidebar_controls_reopen_the_panel_from_focused_chat(cx: &mut TestAppContext) {
+		let (shell, visual) = open_shell(cx);
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
+		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
+
+		settle_sidebar_motion(visual);
+
+		for (slot, control, shortcut, index) in [
+			("workspace-activity-pane", "agent-panel-control-2", "cmd-b", 2),
+			("workspace-navigation-pane", "agent-panel-control-0", "cmd-e", 0),
+		] {
+			let width = visual.debug_bounds(slot).unwrap().size.width;
+
+			// First open from a saved open preference, then from a saved closed preference.
+			for click_to_open in [true, false] {
+				let expand = visual.debug_bounds("chat-expand").unwrap();
+
+				visual.simulate_click(expand.center(), Default::default());
+				settle_sidebar_motion(visual);
+
+				assert_eq!(visual.debug_bounds(slot).unwrap().size.width, gpui::px(0.));
+				assert!(!panel_states(&shell, visual)[index].0);
+
+				if click_to_open {
+					let toggle = visual.debug_bounds(control).unwrap();
+
+					visual.simulate_click(toggle.center(), Default::default());
+				} else {
+					visual.simulate_keystrokes(shortcut);
+				}
+				settle_sidebar_motion(visual);
+
+				assert_eq!(visual.debug_bounds(slot).unwrap().size.width, width);
+				assert!(panel_states(&shell, visual)[index].0);
+
+				if click_to_open {
+					visual.simulate_keystrokes(shortcut);
+					settle_sidebar_motion(visual);
+
+					assert!(visual.debug_bounds(slot).unwrap().size.width < width);
+				}
+			}
+		}
+	}
+
+	#[gpui::test]
+	fn right_sidebar_can_replace_floating_navigation(cx: &mut TestAppContext) {
+		let (shell, visual) = open_shell(cx);
+		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
+		settle_sidebar_motion(visual);
+		let right = "workspace-activity-pane";
+		let left = "workspace-navigation-pane";
+		let rail = visual.debug_bounds(left).unwrap().size.width;
+		let open = visual.debug_bounds(right).unwrap().size.width;
+		assert!(open > rail);
+		for click_to_open in [true, false] {
+			visual.simulate_keystrokes("cmd-e");
+			settle_sidebar_motion(visual);
+			assert!(visual.debug_bounds(left).unwrap().size.width > rail);
+			assert!(!panel_states(&shell, visual)[2].0);
+			assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
+			if click_to_open {
+				let toggle = visual.debug_bounds("agent-panel-control-2").unwrap();
+				visual.simulate_click(toggle.center(), Default::default());
+			} else {
+				visual.simulate_keystrokes("cmd-b");
+			}
+			settle_sidebar_motion(visual);
+			assert_eq!(visual.debug_bounds(right).unwrap().size.width, open);
+			assert_eq!(visual.debug_bounds(left).unwrap().size.width, rail);
+			assert!(!panel_states(&shell, visual)[0].0);
+			assert!(panel_states(&shell, visual)[2].0);
+			visual.simulate_keystrokes("cmd-b");
+			settle_sidebar_motion(visual);
+			assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
+		}
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(620.)));
+		settle_sidebar_motion(visual);
+		assert!(visual.debug_bounds(left).unwrap().size.width > rail);
+		assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
+	}
+
 	#[gpui::test]
 	fn agent_panel_shortcuts_control_the_current_work_page(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 
 		shell.update(visual, |s, cx| {
 			s.agent.update(cx, |agent, cx| agent.visual_workspace_fixture(cx))
 		});
 
-		let panels = |visual: &mut VisualTestContext| {
-			shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels())
+		settle_sidebar_motion(visual);
+		let widths = |visual: &mut VisualTestContext| {
+			["workspace-navigation-pane", "workspace-activity-pane"]
+				.map(|id| visual.debug_bounds(id).unwrap().size.width)
 		};
+		let initial = widths(visual);
+		let panels = |visual: &mut VisualTestContext| panel_states(&shell, visual);
 
 		assert_eq!(panels(visual), [(true, true), (true, true), (true, true)]);
 
@@ -8509,7 +8612,15 @@ mod tests {
 
 		assert_eq!(panels(visual), [(false, true), (false, true), (false, true)]);
 
+		// Reverse both sidebar animations before they finish closing.
+		visual.update(crate::ui_frame::draw_frame);
+		std::thread::sleep(Duration::from_millis(40));
+		visual.update(crate::ui_frame::draw_frame);
+		let closing = widths(visual);
+		assert!(closing[0] < initial[0] && closing[1] < initial[1]);
 		visual.simulate_keystrokes("cmd-e cmd-j cmd-b");
+		settle_sidebar_motion(visual);
+		assert_eq!(widths(visual), initial);
 
 		assert_eq!(panels(visual), [(true, true), (true, true), (true, true)]);
 	}
@@ -8634,15 +8745,12 @@ mod tests {
 		}
 
 		let sidebar = visual.debug_bounds("agent-panel-control-0").unwrap();
-		let before = shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels()[0].0);
+		let before = panel_states(&shell, visual)[0].0;
 
 		visual.simulate_mouse_down(sidebar.center(), gpui::MouseButton::Left, Default::default());
 		visual.simulate_mouse_up(sidebar.center(), gpui::MouseButton::Left, Default::default());
 
-		assert_ne!(
-			shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels()[0].0),
-			before
-		);
+		assert_ne!(panel_states(&shell, visual)[0].0, before);
 	}
 
 	#[gpui::test]
@@ -8662,16 +8770,16 @@ mod tests {
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(!shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels()[1].0));
+		assert!(!panel_states(&shell, visual)[1].0);
 
 		visual.simulate_keystrokes("cmd-j");
 
-		assert!(shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels()[1].0));
+		assert!(panel_states(&shell, visual)[1].0);
 
 		visual.simulate_keystrokes("cmd-j");
 		visual.simulate_keystrokes("cmd-j");
 
-		assert!(shell.read_with(visual, |s, cx| s.agent.read(cx).workspace_panels()[1].0));
+		assert!(panel_states(&shell, visual)[1].0);
 	}
 
 	#[gpui::test]
