@@ -24,7 +24,10 @@ fn assert_record(path: &Path, action: &str) {
 	let recorded: Value =
 		serde_json::from_slice(&fs::read(path).expect("fixture record")).expect("record JSON");
 
-	assert_eq!(recorded["capabilities"]["extensions"], serde_json::json!({"openai/form":{}}));
+	let extensions = recorded["capabilities"]["extensions"].as_object().expect("MCP extensions");
+
+	assert_eq!(extensions.get("openai/form"), Some(&serde_json::json!({})));
+	assert!(extensions.keys().all(|key| !key.starts_with("openai/") || key == "openai/form"));
 
 	let replies = recorded["replies"].as_array().expect("MCP replies");
 
@@ -247,7 +250,13 @@ async fn native_user_review_preserves_standard_form_and_url_requests() {
 
 							if mode == "url" { assert_eq!(params["url"], "https://example.test/approval"); }
 
-							else { assert_eq!(params["requestedSchema"]["required"], serde_json::json!(["answer"])); }
+							else {
+								let schema = &params["requestedSchema"];
+								assert_eq!(schema["required"], serde_json::json!(["answer"]));
+								for key in ["minimum", "maximum", "default"] {
+									assert_eq!(schema["properties"]["reference"][key], 9_007_199_254_740_993_u64, "{key}");
+								}
+							}
 
 							Some(id.clone())
 						},

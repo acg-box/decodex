@@ -54,8 +54,12 @@ for line in sys.stdin:
                 params.update({"mode": "url", "url": "https://example.test/approval",
                                "elicitationId": "fixture-url"})
             else:
+                reference = 9_007_199_254_740_993
                 params["requestedSchema"] = {"type": "object", "properties": {
-                    "answer": {"type": "string"}}, "required": ["answer"]}
+                    "answer": {"type": "string"},
+                    "reference": {"type": "integer", "minimum": reference,
+                                  "maximum": reference, "default": reference},
+                }, "required": ["answer"]}
         send({"id": "form-request", "method": method, "params": params})
     elif method is None and request.get("id") == "form-request":
         state["replies"].append(request)
