@@ -1,0 +1,1195 @@
+//! The status item and this panel share the desktop application's GPUI event loop.
+use std::{
+	cell::{Cell, RefCell},
+	rc::Rc,
+	sync::LazyLock,
+	time::Instant,
+};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use decodex_protocol::{AccountDto, AccountLoginMethod};
+use gpui::{
+	AnyElement, App, Bounds, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Pixels, Render,
+	Role, ScrollHandle, SharedString, Size, Stateful, Subscription, WeakEntity, Window, div,
+	prelude::*, px,
+};
+
+use super::{
+	Shell,
+	workspace_symbols::{self, Symbol},
+};
+use crate::{
+	accounts::AccountsLoadState,
+	ui_motion::HoverHint as _,
+	ui_theme::{
+		self,
+		material::{GlassScope, GlassStyle, Material, Surface},
+	},
+};
+
+#[path = "menubar_panel/account.rs"] mod account;
+#[path = "menubar_panel/controls.rs"] mod controls;
+#[path = "menubar_panel/metrics.rs"] mod metrics;
+#[path = "menubar_panel/modal.rs"] mod modal;
+#[path = "menubar_panel/notice.rs"] mod notice;
+#[path = "menubar_panel/overview.rs"] mod overview;
+#[path = "menubar_panel/rows.rs"] mod rows;
+#[path = "menubar_panel/rows_disclosure.rs"] mod rows_disclosure;
+#[path = "menubar_panel/usage_chart.rs"] mod usage_chart;
+pub(super) use rows::menu_value;
+
+const WIDTH: f32 = 288.;
+const SCREEN_MARGIN: f32 = 44.;
+type LayoutCallback = Rc<dyn Fn(&Window, &MenuLayout)>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MenuCard {
+	pub(crate) bounds: Bounds<Pixels>,
+	pub(crate) clip: Bounds<Pixels>,
+	pub(crate) radius: f32,
+	pub(crate) modal: bool,
+	pub(crate) opacity: f32,
+}
+
+/// Additional space required by the unfinished disclosures in this frame.
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct DisclosureExtent {
+	pub(super) active: bool,
+	pub(super) remaining: f32,
+}
+
+/// Native menu cards and the Metal foreground advance together on a presentation tick.
+#[derive(Default)]
+pub(super) struct DisclosureFrame {
+	extent: Cell<DisclosureExtent>,
+	presentation: Option<MenuPresentation>,
+}
+
+#[derive(Clone)]
+pub(crate) struct MenuPresentation {
+	pub(crate) time: Rc<Cell<Option<Instant>>>,
+	pub(crate) request: Rc<dyn Fn()>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MenuLayout {
+	pub(crate) size: Size<Pixels>,
+	pub(crate) disclosure_height: Option<Pixels>,
+	pub(crate) cards: Vec<MenuCard>,
+	pub(crate) material: Material,
+	pub(crate) glass_style: GlassStyle,
+}
+
+impl MenuLayout {
+	/// Accommodate both ends of a disclosure in one native window and Metal drawable.
+	pub(crate) fn window_size(&self, previous: Option<Size<Pixels>>) -> Size<Pixels> {
+		let mut size = self.size;
+		if let Some(target) = self.disclosure_height {
+			size.height = size.height.max(target).max(previous.unwrap_or(size).height);
+		}
+		size
+	}
+}
+
+#[derive(Clone, PartialEq)]
+enum Login {
+	Choose(Option<AccountDto>),
+	Active,
+}
+
+pub(crate) struct MenuBarPanel {
+	shell: WeakEntity<Shell>,
+	_observer: Option<Subscription>,
+	layout: Option<LayoutCallback>,
+	presentation: Option<MenuPresentation>,
+	available_height: f32,
+	colors: MenuColors,
+	quota_dates: account::QuotaDates,
+	overview: overview::Cache,
+	appearance: Option<Subscription>,
+	scroll: ScrollHandle,
+	rows: rows::Rows,
+	estimates_open: bool,
+	header_sections: (bool, bool),
+	login: Option<Login>,
+	dialog_motion: modal::Presentation,
+	notice_motion: notice::Presentation,
+	notice: Option<notice::Notice>,
+	root_focus: Option<FocusHandle>,
+	login_focus: [FocusHandle; 3],
+}
+
+impl MenuBarPanel {
+	pub(crate) fn new(shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
+		let observer = shell.upgrade().map(|shell| {
+			cx.observe(&shell, |panel: &mut Self, shell, cx| {
+				if shell.read(cx).menu_accounts.visible {
+					panel.rows.invalidate();
+					cx.notify();
+				}
+			})
+		});
+		Self {
+			shell,
+			_observer: observer,
+			layout: None,
+			presentation: None,
+			available_height: 720.,
+			colors: MenuColors::fallback(),
+			quota_dates: Default::default(),
+			overview: Default::default(),
+			appearance: None,
+			scroll: ScrollHandle::new(),
+			rows: Default::default(),
+			estimates_open: false,
+			header_sections: (false, false),
+			login: None,
+			dialog_motion: Default::default(),
+			notice_motion: Default::default(),
+			notice: None,
+			root_focus: None,
+			login_focus: std::array::from_fn(|_| cx.focus_handle()),
+		}
+	}
+
+	pub(crate) fn with_layout(mut self, callback: LayoutCallback) -> Self {
+		self.layout = Some(callback);
+		self
+	}
+
+	pub(crate) fn with_presentation(mut self, presentation: MenuPresentation) -> Self {
+		self.presentation = Some(presentation);
+		self
+	}
+
+	fn disclosure_changed(&self, cx: &mut Context<Self>) {
+		if let Some(presentation) = &self.presentation {
+			(presentation.request)();
+		} else {
+			cx.notify();
+		}
+	}
+
+	pub(crate) fn did_close(&mut self) {
+		self.rows.reset();
+		self.reset_modal();
+		self.root_focus = None;
+	}
+
+	pub(crate) fn set_available_height(&mut self, height: f32, cx: &mut Context<Self>) {
+		self.quota_dates = Default::default();
+		self.appearance = None;
+		self.rows.invalidate();
+		let height = (height - SCREEN_MARGIN).max(0.);
+		if self.available_height != height {
+			self.available_height = height;
+			cx.notify();
+		}
+	}
+
+	fn reset_modal(&mut self) {
+		self.login = None;
+		self.dialog_motion = Default::default();
+		self.notice = None;
+		self.notice_motion = Default::default();
+	}
+
+	fn choose_login(&mut self, account: Option<AccountDto>, cx: &mut Context<Self>) {
+		self.notice = None;
+		self.login = Some(Login::Choose(account));
+		cx.notify();
+	}
+
+	fn dismiss_dialog(&mut self, cx: &mut Context<Self>) {
+		let busy = self.shell.upgrade().is_some_and(|s| s.read(cx).account_login_task.is_some());
+		if busy {
+			let _ = self.shell.update(cx, |s, sx| s.cancel_account_login(sx));
+		} else {
+			self.login = None;
+		}
+		cx.notify();
+	}
+
+	fn header(
+		&mut self,
+		shell: &Shell,
+		panel_entity: WeakEntity<Self>,
+		extent: &Rc<DisclosureFrame>,
+		cache: bool,
+	) -> Div {
+		let visible = shell.menu_email_visible();
+		let privacy = if visible { "Hide email addresses" } else { "Show email addresses" };
+		let shell_ref = self.shell.clone();
+		let privacy_button = action(
+			"menu-email",
+			privacy,
+			true,
+			icon(if visible { Symbol::Eye } else { Symbol::EyeSlash }, 19.),
+			move |_, cx| {
+				let _ = shell_ref.update(cx, |s, sx| s.toggle_menu_email(sx));
+			},
+		);
+		let panel = panel_entity.clone();
+		let add = action(
+			"menu-add",
+			"Add account",
+			shell.account_login.is_some() && shell.account_login_task.is_none(),
+			icon(Symbol::Plus, 14.5),
+			move |_, cx| {
+				let _ = panel.update(cx, |panel, cx| panel.choose_login(None, cx));
+			},
+		);
+		let feedback = shell
+			.account_status_target
+			.as_ref()
+			.is_none_or(|id| !shell.accounts.accounts.iter().any(|a| &a.account_id == id))
+			.then(|| super::account_operation_feedback(shell))
+			.flatten()
+			.filter(|f| f.tone != crate::ui_feedback::Tone::Success);
+		let header = column().px(px(10.)).py(px(8.)).child(
+			div()
+				.flex()
+				.items_center()
+				.gap(px(6.))
+				.child(
+					gpui::svg()
+						.data(logo().as_bytes())
+						.size(px(17.))
+						.text_color(self.colors.accent),
+				)
+				.child(
+					div()
+						.flex_1()
+						.font_weight(FontWeight::SEMIBOLD)
+						.text_size(px(14.2))
+						.child("Decodex"),
+				)
+				.children(feedback.map(|feedback| {
+					notice::button(
+						"menu-global-notice".into(),
+						feedback.message,
+						self.colors.warning,
+						panel_entity.clone(),
+					)
+				}))
+				.child(
+					ui_theme::inline_action_group()
+						.text_color(self.colors.accent)
+						.child(privacy_button)
+						.child(add),
+				),
+		);
+		let estimates = (!shell.menu_estimates().is_empty()).then(|| {
+			let panel = panel_entity.clone();
+			let toggle = click_target(
+				div()
+					.id("menu-estimates")
+					.debug_selector(|| "menu-estimates".into())
+					.flex()
+					.items_center()
+					.gap(px(4.))
+					.child(label("Conversation estimates", 10.6).flex_1())
+					.child(workspace_symbols::process_chevron(
+						"menu-estimates-chevron",
+						self.estimates_open,
+					))
+					.aria_expanded(self.estimates_open),
+				"Conversation estimates",
+				true,
+				move |_, cx| {
+					let _ = panel.update(cx, |p, cx| {
+						p.estimates_open = !p.estimates_open;
+						p.disclosure_changed(cx);
+					});
+				},
+			);
+			let panel_rows = column()
+				.pt(px(6.))
+				.gap(px(6.))
+				.children(shell.menu_estimates().iter().enumerate().map(|(index, row)| {
+					column()
+						.id(("menu-estimate-row", index))
+						.when_some(row.api_estimate_hint, |r, h| r.hover_hint(h))
+						.child(
+							div()
+								.flex()
+								.items_start()
+								.gap(px(6.))
+								.child(label(row.title.clone(), 10.4).flex_1().min_w_0())
+								.child(label(row.amount.clone(), 10.4).flex_none()),
+						)
+						.children(row.account.as_ref().map(|id| {
+							self.colors.muted(shell.menu_estimate_account_label(id), 9.5)
+						}))
+				}))
+				.child(self.colors.muted(
+					if shell.menu_more_estimates() {
+						"Latest 8 conversations (estimates may lag)"
+					} else {
+						"Conversation estimates may lag"
+					},
+					9.5,
+				));
+			column().pt(px(6.)).child(toggle).child(rows_disclosure::disclosure(
+				"menu-estimates-disclosure",
+				self.estimates_open,
+				Some(extent.clone()),
+				move |_| panel_rows.into_any_element(),
+			))
+		});
+		let summary = self.overview.summary(shell, self.colors, cache);
+		let sections = (estimates.is_some(), summary.is_some());
+		if self.header_sections != sections && shell.menu_accounts.visible {
+			crate::ui_motion::begin_interaction();
+		}
+		self.header_sections = sections;
+		header
+			.child(crate::ui_motion::disclosure(
+				"menu-estimates-section",
+				sections.0,
+				column().children(estimates),
+			))
+			.child(crate::ui_motion::disclosure(
+				"menu-overview-disclosure",
+				sections.1,
+				column().pt(px(6.)).children(summary),
+			))
+	}
+
+	fn login_dialog(&self, view: modal::View, live: bool, panel_entity: WeakEntity<Self>) -> Div {
+		let title = if view.identity.is_some() { "Sign in again" } else { "Add account" };
+		let stop = panel_entity.clone();
+		let close = action(
+			"menu-dismiss-login",
+			if view.busy { "Cancel sign-in" } else { "Close sign-in" },
+			live,
+			icon(Symbol::Close, 11.),
+			move |_, cx| {
+				let _ = stop.update(cx, |p, cx| p.dismiss_dialog(cx));
+			},
+		)
+		.when(live, |b| b.track_focus(&self.login_focus[0]))
+		.when(!live, |b| b.opacity(1.));
+		let mut body = column().p(px(12.)).gap(px(8.)).child(
+			div()
+				.flex()
+				.items_center()
+				.gap(px(4.))
+				.child(label(title, 12.5).font_weight(FontWeight::SEMIBOLD))
+				.children(
+					view.identity.map(|name| self.colors.muted(name, 9.5).min_w_0().truncate()),
+				)
+				.child(div().flex_1())
+				.child(if view.installing || view.cancelling {
+					crate::ui_loading::progress(if view.installing {
+						"Installing account"
+					} else {
+						"Cancelling sign-in"
+					})
+					.into_any_element()
+				} else {
+					close.into_any_element()
+				}),
+		);
+		if let Login::Choose(account) = view.stage {
+			let mut buttons = div().flex().gap(px(6.));
+			for (id, title, method) in [
+				("menu-login-browser", "Browser", AccountLoginMethod::BrowserRedirect),
+				("menu-login-code", "Device code", AccountLoginMethod::DeviceCode),
+			] {
+				let panel = panel_entity.clone();
+				let target = account.clone();
+				let button = div()
+					.id(id)
+					.when(live, |b| {
+						b.track_focus(
+							&self.login_focus
+								[if method == AccountLoginMethod::BrowserRedirect { 1 } else { 2 }],
+						)
+					})
+					.flex_1()
+					.rounded(px(5.))
+					.py(px(4.))
+					.text_center()
+					.text_size(px(11.))
+					.when(method == AccountLoginMethod::BrowserRedirect, |b| {
+						b.bg(self.colors.accent).text_color(gpui::white())
+					})
+					.when(method == AccountLoginMethod::DeviceCode, |b| {
+						b.bg(self.colors.secondary.opacity(0.16))
+					})
+					.child(title);
+				buttons = buttons.child(
+					accessible(button, title, live, move |_, cx| {
+						let _ = panel.update(cx, |p, cx| {
+							let _ = p.shell.update(cx, |s, sx| {
+								if let Some(a) = &target {
+									if s.account_login_task.is_none() {
+										s.account_login_target = Some(a.account_id.clone());
+									}
+									s.start_account_login(
+										super::account_login_start(
+											method,
+											Some((
+												a.account_id.clone(),
+												a.account_revision,
+												super::account_login_recovery_operation_id(a),
+											)),
+										),
+										sx,
+									);
+								} else {
+									s.start_account_enrollment(method, sx);
+								}
+							});
+							p.login = Some(Login::Active);
+							cx.notify();
+						});
+					})
+					.when(!live, |b| b.opacity(1.)),
+				);
+			}
+			return body.child(buttons);
+		}
+		if let Some(f) = view.feedback {
+			body = body.child(label(f.message, 11.).text_color(ui_theme::rgb(f.tone.color())));
+		}
+		if view.cancelling || view.installing {
+			return body;
+		}
+		if let Some(code) = view.code {
+			let shell = self.shell.clone();
+			let hint = "Copy the code and open the sign-in page";
+			let color = self.colors.accent;
+			return body.child(
+				accessible(
+					div()
+						.id("menu-device-code")
+						.when(live, |b| b.track_focus(&self.login_focus[1]))
+						.w_full()
+						.min_h(px(56.))
+						.flex()
+						.items_center()
+						.justify_center()
+						.rounded(px(9.))
+						.bg(color.opacity(0.12))
+						.border_1()
+						.border_color(color.opacity(0.42))
+						.child(
+							label(code.clone(), 20.)
+								.font_weight(FontWeight::SEMIBOLD)
+								.font_family("SF Mono"),
+						),
+					format!("One-time sign-in code {code}"),
+					live,
+					move |_, cx| {
+						let _ = shell.update(cx, |s, sx| {
+							s.copy_account_login_value(sx);
+							s.open_account_login_url(sx);
+						});
+					},
+				)
+				.when(!live, |b| b.opacity(1.))
+				.aria_description(hint)
+				.hover_hint(hint),
+			);
+		}
+		if view.link {
+			let mut buttons = ui_theme::inline_action_group().w_full();
+			for (id, title, copy) in [
+				("menu-copy-login", "Copy link", true),
+				("menu-open-login", "Open sign-in page", false),
+			] {
+				let target = self.shell.clone();
+				buttons = buttons.child(
+					accessible(
+						div()
+							.id(id)
+							.when(live, |b| {
+								b.track_focus(&self.login_focus[if copy { 1 } else { 2 }])
+							})
+							.flex_1()
+							.py(px(3.))
+							.text_center()
+							.text_size(px(11.))
+							.text_color(self.colors.accent)
+							.child(title),
+						title,
+						live,
+						move |_, cx| {
+							let _ = target.update(cx, |s, sx| {
+								if copy {
+									s.copy_account_login_value(sx)
+								} else {
+									s.open_account_login_url(sx)
+								}
+							});
+						},
+					)
+					.when(!live, |b| b.opacity(1.))
+					.link(self.colors.accent),
+				);
+			}
+			body = body.child(buttons);
+		}
+
+		body
+	}
+}
+
+impl Render for MenuBarPanel {
+	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let Some(entity) = self.shell.upgrade() else { return div() };
+		// Key events with no focused GPUI element stop at the window dispatch
+		// root. Give each opening a starting point outside the tab order.
+		let root_focus = self
+			.root_focus
+			.get_or_insert_with(|| {
+				let focus = cx.focus_handle().tab_stop(false);
+				window.focus(&focus, cx);
+				focus
+			})
+			.clone();
+		if window.focused(cx).is_none() {
+			window.focus(&root_focus, cx);
+		}
+		if self.appearance.is_none() {
+			self.colors = MenuColors::current(window);
+			self.appearance = Some(cx.observe_window_appearance(window, |panel, window, cx| {
+				panel.colors = MenuColors::current(window);
+				panel.rows.invalidate();
+				cx.notify();
+			}));
+		}
+		let cards = Rc::new(RefCell::new(Vec::new()));
+		let extent = Rc::new(DisclosureFrame {
+			extent: Cell::default(),
+			presentation: self.presentation.clone(),
+		});
+		let shell = entity.read(cx);
+		if shell.account_login_task.is_some() {
+			self.login = Some(Login::Active);
+		} else if matches!(self.login, Some(Login::Active))
+			&& shell.account_login_error.is_none()
+			&& shell.account_login_status.as_ref().is_some_and(|s| {
+				matches!(
+					s.state,
+					decodex_protocol::AccountLoginState::Completed
+						| decodex_protocol::AccountLoginState::Cancelled
+				)
+			}) {
+			self.login = None;
+		}
+		let login = self.login.clone().filter(|_| shell.menu_accounts.visible);
+		let requested = login.map(|stage| modal::View::read(stage, entity.read(cx)));
+		let actions = requested.as_ref().map_or(0, |view| view.actions().0);
+		let frame = self.dialog_motion.frame(requested, &self.login_focus, window, cx);
+		let shell = entity.read(cx);
+		let panel = cx.weak_entity();
+		let header =
+			card(&cards, 18., false, self.header(shell, panel.clone(), &extent, frame.is_none()));
+		let mut body = column()
+			.w(px(WIDTH))
+			.p(px(6.))
+			.gap(px(8.))
+			.max_h(px(self.available_height))
+			.font_family(ui_theme::FONT_FAMILY)
+			.text_color(self.colors.primary)
+			.child(header);
+		self.quota_dates.measure(entity.read(cx), window);
+		let rows = entity.update(cx, |s, sx| {
+			if s.accounts.accounts.is_empty() {
+				if s.accounts.load == AccountsLoadState::Ready {
+					self.rows.clear();
+				} else {
+					self.rows.reset();
+				}
+				return card(&cards, 16., false, empty(s, self.colors, sx)).into_any_element();
+			}
+			self.rows.list(
+				s,
+				panel.clone(),
+				self.colors,
+				&self.quota_dates,
+				&self.scroll,
+				&cards,
+				&extent,
+				frame.is_none(),
+				sx,
+			)
+		});
+		body = body.child(rows);
+		let dim = frame.as_ref().map_or(1., |(visible, _)| 1. - 0.52 * visible);
+		let blocked = frame.is_some();
+		// Keep the underlying controls at the same element paths while the dialog
+		// is open so the opening control can receive keyboard focus again.
+		body = div()
+			.grid()
+			.grid_cols(1)
+			.w(px(WIDTH))
+			.max_h(px(self.available_height))
+			.font_family(ui_theme::FONT_FAMILY)
+			.text_color(self.colors.primary)
+			.child(modal::Layer::underlay(
+				"menu-underlay",
+				blocked,
+				body.col_start(1).row_start(1).opacity(dim),
+			));
+		if let Some((visible, layers)) = frame {
+			let focus = self.login_focus[..actions].to_vec();
+			let keyboard = panel.clone();
+			let width = px(244. * (0.98 + 0.02 * visible));
+			let stages = modal::Stages {
+				width,
+				layers: layers
+					.into_iter()
+					.enumerate()
+					.map(|(i, (view, opacity, live))| {
+						let content = self
+							.login_dialog(view, live, panel.clone())
+							.w_full()
+							.relative()
+							.left(px((1. - opacity) * 1.65))
+							.opacity(opacity)
+							.when(!live, |d| d.child(div().absolute().inset_0().occlude()));
+						let layer = modal::Layer::underlay(
+							if live {
+								"menu-dialog-actions".into()
+							} else {
+								gpui::ElementId::from(("menu-outgoing-stage", i))
+							},
+							!live,
+							content,
+						);
+						(opacity, layer.into_any_element())
+					})
+					.collect(),
+			};
+			let mut overlay = div()
+				.id("menu-sign-in-dialog")
+				.on_key_down(move |e: &KeyDownEvent, w, cx| match e.keystroke.key.as_str() {
+					"escape" => {
+						cx.stop_propagation();
+						if !e.is_held && !focus.is_empty() {
+							let _ = keyboard.update(cx, |p, cx| p.dismiss_dialog(cx));
+						}
+					},
+					"tab" => {
+						cx.stop_propagation();
+						if !focus.is_empty() {
+							let index = focus.iter().position(|f| f.is_focused(w)).unwrap_or(0);
+							let next = if e.keystroke.modifiers.shift {
+								(index + focus.len() - 1) % focus.len()
+							} else {
+								(index + 1) % focus.len()
+							};
+							w.focus(&focus[next], cx);
+						}
+					},
+					_ => {},
+				})
+				.col_start(1)
+				.row_start(1)
+				.p(px(6.))
+				.flex()
+				.items_center()
+				.justify_center()
+				.occlude()
+				.child(div().w(width).opacity(visible).child(card_with_opacity(
+					&cards,
+					16.,
+					true,
+					visible,
+					div().rounded(px(16.)).bg(self.colors.dialog).child(stages),
+				)));
+			if let Some(trap) = &self.dialog_motion.trap {
+				overlay = overlay.track_focus(trap).tab_stop(false);
+			}
+			body = body.child(modal::Layer::dialog(overlay));
+		}
+		let details = self.notice_motion.frame(self.notice.as_ref(), panel, window, cx);
+		let callback = self.layout.clone();
+		let material = Surface::MenuBar.material();
+		let glass_style = GlassScope::MenuBar.configured();
+		let max_height = px(self.available_height);
+		div()
+			.track_focus(&root_focus)
+			.when(!blocked, |root| {
+				root.on_action(|_: &super::FocusNext, w, cx| w.focus_next(cx))
+					.on_action(|_: &super::FocusPrevious, w, cx| w.focus_prev(cx))
+			})
+			.capture_any_mouse_down(|_, _, _| crate::ui_motion::begin_interaction())
+			.capture_key_down(|_, _, _| crate::ui_motion::begin_interaction())
+			.on_children_prepainted(move |children, window, _| {
+				if let Some(bounds) = children.first() {
+					let cards = cards.take();
+					if let Some(callback) = &callback {
+						let motion = extent.extent.get();
+						let disclosure_height = motion.active.then(|| {
+							(bounds.size.height + px(motion.remaining)).ceil().min(max_height)
+						});
+						callback(
+							window,
+							&MenuLayout {
+								size: bounds.size,
+								disclosure_height,
+								cards,
+								material,
+								glass_style,
+							},
+						);
+					}
+				}
+			})
+			.child(body)
+			.children(details)
+	}
+}
+
+fn card(
+	cards: &Rc<RefCell<Vec<MenuCard>>>,
+	radius: f32,
+	modal: bool,
+	content: impl IntoElement,
+) -> Div {
+	card_with_opacity(cards, radius, modal, 1., content)
+}
+
+fn card_with_opacity(
+	cards: &Rc<RefCell<Vec<MenuCard>>>,
+	radius: f32,
+	modal: bool,
+	opacity: f32,
+	content: impl IntoElement,
+) -> Div {
+	let cards = cards.clone();
+	div()
+		.relative()
+		.w_full()
+		.flex_none()
+		.child(
+			gpui::canvas(
+				move |bounds, window, _| {
+					cards.borrow_mut().push(MenuCard {
+						bounds,
+						clip: window.content_mask().bounds,
+						radius,
+						modal,
+						opacity,
+					});
+				},
+				|_, _, _, _| {},
+			)
+			.absolute()
+			.inset_0(),
+		)
+		.child(content)
+}
+
+fn empty(shell: &Shell, colors: MenuColors, cx: &mut Context<Shell>) -> Div {
+	let (text, artwork) = match shell.accounts.load {
+		AccountsLoadState::NeverRequested | AccountsLoadState::Loading =>
+			("Loading accounts", crate::ui_loading::progress("Loading accounts").into_any_element()),
+		AccountsLoadState::Ready => ("No accounts", status_symbol(false, colors.secondary)),
+		_ => ("Accounts unavailable", status_symbol(true, colors.secondary)),
+	};
+	let row = div()
+		.min_h(px(41.))
+		.px(px(10.))
+		.py(px(8.))
+		.flex()
+		.items_center()
+		.gap(px(8.))
+		.child(
+			div()
+				.w(px(28.))
+				.h(px(24.))
+				.flex_none()
+				.flex()
+				.items_center()
+				.justify_center()
+				.text_color(colors.secondary)
+				.child(artwork),
+		)
+		.child(label(text, 12.5).flex_1().font_weight(FontWeight::SEMIBOLD));
+	if text == "Accounts unavailable" {
+		let shell = cx.weak_entity();
+		row.child(action(
+			"menu-retry",
+			"Refresh accounts",
+			true,
+			icon(Symbol::Restore, 12.),
+			move |_, cx| {
+				let _ = shell.update(cx, |s, sx| {
+					s.accounts_controller.refresh();
+					s.synchronize_accounts();
+					sx.notify();
+				});
+			},
+		))
+	} else {
+		row
+	}
+}
+
+fn column() -> Div {
+	div().flex().flex_col()
+}
+fn label(text: impl Into<SharedString>, size: f32) -> Div {
+	div().text_size(px(size)).line_height(px((size * 1.24).ceil())).child(text.into())
+}
+fn icon(symbol: Symbol, size: f32) -> controls::Artwork {
+	controls::Artwork::Symbol(symbol, size, None)
+}
+
+#[derive(Clone, Copy)]
+struct MenuColors {
+	accent: gpui::Rgba,
+	primary: gpui::Rgba,
+	secondary: gpui::Rgba,
+	dialog: gpui::Rgba,
+	warning: gpui::Rgba,
+	critical: gpui::Rgba,
+}
+impl MenuColors {
+	fn detail_colors(self) -> ui_theme::ColorScheme {
+		use ui_theme::appearance::Theme;
+		let appearance = if self.primary.r > 0.5 { Theme::Dark } else { Theme::Light };
+		ui_theme::ColorScheme::new(appearance, ui_theme::ColorTheme::Decodex)
+	}
+
+	fn reset_cards(self) -> super::reset_cards::MenuPalette {
+		super::reset_cards::MenuPalette {
+			primary: self.primary,
+			secondary: self.secondary,
+			date: self.detail_colors().rgb(ui_theme::WARNING),
+			accent: self.accent,
+			warning: self.warning,
+		}
+	}
+
+	fn muted(self, text: impl Into<SharedString>, size: f32) -> Div {
+		label(text, size).text_color(self.secondary)
+	}
+
+	fn current(window: &Window) -> Self {
+		#[cfg(all(target_os = "macos", not(test)))]
+		{
+			use objc2_app_kit::{NSAppearanceCustomization as _, NSView};
+			use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+			let Ok(handle) = HasWindowHandle::window_handle(window) else {
+				return Self::fallback();
+			};
+			let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return Self::fallback() };
+			let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+			let colors = std::cell::Cell::new(Self::fallback());
+			view.effectiveAppearance().performAsCurrentDrawingAppearance(&block2::StackBlock::new(
+				|| colors.set(Self::drawing_colors()),
+			));
+			colors.get()
+		}
+		#[cfg(not(all(target_os = "macos", not(test))))]
+		{
+			let _ = window;
+			Self::fallback()
+		}
+	}
+
+	#[cfg(all(target_os = "macos", not(test)))]
+	fn drawing_colors() -> Self {
+		use objc2_app_kit::{NSColor, NSColorSpace};
+		let space = NSColorSpace::sRGBColorSpace();
+		let resolved = |color: &NSColor, fallback: gpui::Rgba| {
+			color
+				.colorUsingColorSpace(&space)
+				.map(|c| gpui::Rgba {
+					r: c.redComponent() as f32,
+					g: c.greenComponent() as f32,
+					b: c.blueComponent() as f32,
+					a: c.alphaComponent() as f32,
+				})
+				.unwrap_or(fallback)
+		};
+		// SwiftUI's hierarchical label styles use the card's vibrant material.
+		// GPUI composites foreground text into the transparent Metal surface.
+		let primary =
+			gpui::Rgba { a: 1., ..resolved(&NSColor::labelColor(), ui_theme::rgb(ui_theme::TEXT)) };
+		let secondary = primary.opacity(if primary.r > 0.5 { 0.34 } else { 0.96 });
+		Self {
+			accent: resolved(&NSColor::controlAccentColor(), ui_theme::rgb(ui_theme::BLUE)),
+			primary,
+			secondary,
+			dialog: resolved(&NSColor::windowBackgroundColor(), ui_theme::popover_surface()),
+			warning: resolved(&NSColor::systemOrangeColor(), ui_theme::rgb(ui_theme::WARNING)),
+			critical: resolved(&NSColor::systemRedColor(), ui_theme::rgb(ui_theme::ERROR)),
+		}
+	}
+
+	fn fallback() -> Self {
+		Self {
+			accent: ui_theme::rgb(ui_theme::BLUE),
+			primary: ui_theme::rgb(ui_theme::TEXT),
+			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
+			dialog: ui_theme::popover_surface(),
+			warning: ui_theme::rgb(ui_theme::WARNING),
+			critical: ui_theme::rgb(ui_theme::ERROR),
+		}
+	}
+}
+
+fn click_target(
+	button: Stateful<Div>,
+	name: impl Into<SharedString>,
+	enabled: bool,
+	callback: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+	button
+		.role(Role::Button)
+		.aria_label(name)
+		.when(enabled, |b| b.tab_index(0))
+		.when(!enabled, |b| b.opacity(0.45).on_click(|_, _, cx| cx.stop_propagation()))
+		.when(enabled, |b| {
+			b.cursor_pointer()
+				.focus_visible(|s| {
+					s.opacity(1.).shadow(vec![
+						gpui::BoxShadow::new(
+							px(0.),
+							px(0.),
+							ui_theme::rgb(ui_theme::ACCENT).into(),
+						)
+						.spread_radius(px(1.5))
+						.inset(),
+					])
+				})
+				.on_click(move |_, w, cx| {
+					cx.stop_propagation();
+					callback(w, cx);
+				})
+		})
+}
+
+fn accessible(
+	button: Stateful<Div>,
+	name: impl Into<SharedString>,
+	enabled: bool,
+	callback: impl Fn(&mut Window, &mut App) + 'static,
+) -> controls::Button {
+	controls::Button::new(click_target(button, name, enabled, callback), enabled)
+}
+
+fn action(
+	id: impl Into<gpui::ElementId>,
+	name: &'static str,
+	enabled: bool,
+	artwork: controls::Artwork,
+	callback: impl Fn(&mut Window, &mut App) + 'static,
+) -> controls::Button {
+	let mut button = accessible(
+		ui_theme::inline_action_slot().id(id).w(px(20.)).h(px(24.)).rounded(px(5.)),
+		name,
+		enabled,
+		callback,
+	)
+	.hover_hint(name);
+	button.artwork = Some(artwork);
+	button
+}
+
+// GPUI tints an SVG's alpha mask, including the original status artwork packaged with this build.
+fn template(png: &[u8], width: u32, height: u32) -> String {
+	format!(
+		r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{width}" height="{height}"><image width="{width}" height="{height}" xlink:href="data:image/png;base64,{}"/></svg>"#,
+		STANDARD.encode(png)
+	)
+}
+
+fn logo() -> &'static str {
+	static LOGO: LazyLock<String> = LazyLock::new(|| {
+		let resource = std::env::current_exe()
+			.ok()
+			.and_then(|exe| {
+				let macos = exe.parent()?;
+				(macos.file_name()? == "MacOS")
+					.then(|| macos.join("../Resources/StatusBarIcon-22@2x.png"))
+			})
+			.and_then(|path| std::fs::read(path).ok());
+		let default = include_bytes!(
+			"../../../assets/app-icon/liquid-glass/01-mercury-cloud/StatusBarIcon-22@2x.png"
+		);
+		template(resource.as_deref().unwrap_or(default), 44, 44)
+	});
+	&LOGO
+}
+
+fn status_symbol(unavailable: bool, color: gpui::Rgba) -> AnyElement {
+	// The native 17-point medium-weight SF Symbols from the original menu, rasterized at 3x.
+	static EMPTY: LazyLock<String> =
+		LazyLock::new(|| template(include_bytes!("menubar_panel/no-accounts.png"), 84, 75));
+	static UNAVAILABLE: LazyLock<String> = LazyLock::new(|| {
+		template(include_bytes!("menubar_panel/accounts-unavailable.png"), 63, 63)
+	});
+	let (data, width) = if unavailable { (&*UNAVAILABLE, 21.) } else { (&*EMPTY, 28.) };
+	gpui::svg().data(data.as_bytes()).text_color(color).w(px(width)).h(px(25.)).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::{client_lifecycle::ConnectionView, ui_frame::draw_current_frame};
+	use gpui::TestAppContext;
+
+	#[test]
+	fn menu_detail_inks_follow_the_panel_appearance() {
+		for (primary, date, label, value) in
+			[(0xffffff, 0xd6b99a, 0x9faaba, 0xdee2ea), (0x000000, 0x94611d, 0x59687e, 0x252c39)]
+		{
+			let colors = MenuColors { primary: gpui::rgb(primary), ..MenuColors::fallback() };
+			assert_eq!(colors.reset_cards().date, gpui::rgb(date));
+			assert_eq!(colors.detail_colors().rgb(ui_theme::TEXT_MUTED), gpui::rgb(label));
+			assert_eq!(colors.detail_colors().rgb(ui_theme::TEXT), gpui::rgb(value));
+		}
+	}
+
+	#[gpui::test]
+	fn material_frames_follow_the_account_viewport_and_the_login_dialog(cx: &mut TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+		let (shell, _) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+		let layout = Rc::new(RefCell::new(None));
+		let capture = layout.clone();
+		let (panel, window) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx).with_layout(Rc::new(move |_, layout| {
+				capture.replace(Some(layout.clone()));
+			}))
+		});
+		window.update(draw_current_frame);
+		{
+			let captured = layout.borrow();
+			let empty = captured.as_ref().expect("the empty state reports its size");
+			assert_eq!(empty.size, gpui::size(px(WIDTH), px(101.)));
+			assert_eq!(empty.cards.len(), 2);
+			assert_eq!(empty.cards[0].bounds.origin, gpui::point(px(6.), px(6.)));
+			assert_eq!(empty.cards[1].bounds.top(), empty.cards[0].bounds.bottom() + px(8.));
+		}
+		shell.update(window, |s, cx| {
+			s.menu_accounts.visible = true;
+			s.visual_accounts_and_health();
+			cx.notify();
+		});
+		panel.update(window, |p, cx| p.set_available_height(165. + SCREEN_MARGIN, cx));
+		window.update(draw_current_frame);
+		{
+			let captured = layout.borrow();
+			let menu = captured.as_ref().unwrap();
+			assert_eq!(menu.size.height, px(165.));
+			assert!(menu.cards.len() > 2);
+			assert!(
+				menu.cards.last().unwrap().bounds.bottom()
+					> menu.cards.last().unwrap().clip.bottom()
+			);
+			assert!(menu.cards[1].clip.top() >= menu.cards[0].bounds.bottom());
+		}
+		use crate::ui_frame::draw_frame;
+		use std::time::Duration;
+		window.simulate_keystrokes("tab");
+		let opener = window.update(|w, cx| w.focused(cx).expect("Tab enters the menu"));
+		window.simulate_keystrokes("tab");
+		assert!(!window.update(|w, _| opener.is_focused(w)), "Tab moves to the next control");
+		window.simulate_keystrokes("shift-tab");
+		assert!(window.update(|w, _| opener.is_focused(w)), "Shift-Tab returns to the opener");
+		let opacity =
+			|| layout.borrow().as_ref().unwrap().cards.iter().find(|c| c.modal).map(|c| c.opacity);
+		panel.update(window, |p, cx| p.choose_login(None, cx));
+		window.update(draw_current_frame);
+		assert_eq!(opacity(), Some(0.));
+		window.executor().advance_clock(Duration::from_millis(80));
+		window.update(draw_frame);
+		let opening = opacity().unwrap();
+		assert!(opening > 0. && opening < 1.);
+		window.simulate_keystrokes("tab");
+		let focus = panel.read_with(window, |p, _| p.login_focus[2].clone());
+		assert!(window.update(|w, _| focus.is_focused(w)));
+		window.simulate_keystrokes("tab");
+		let first = panel.read_with(window, |p, _| p.login_focus[0].clone());
+		assert!(window.update(|w, _| first.is_focused(w)), "Tab wraps inside the dialog");
+		window.simulate_keystrokes("shift-tab");
+		assert!(window.update(|w, _| focus.is_focused(w)));
+		window.simulate_keystrokes("escape");
+		window.update(draw_current_frame);
+		assert_eq!(opacity(), Some(opening));
+		window.executor().advance_clock(Duration::from_millis(60));
+		window.update(draw_frame);
+		let closing = opacity().unwrap();
+		assert!(closing > 0. && closing < opening);
+		panel.update(window, |p, cx| p.choose_login(None, cx));
+		window.update(draw_current_frame);
+		assert_eq!(opacity(), Some(closing));
+		window.executor().advance_clock(Duration::from_millis(310));
+		window.update(draw_frame);
+		assert_eq!(opacity(), Some(1.));
+		assert_eq!(
+			layout.borrow().as_ref().unwrap().cards.last().unwrap().bounds.size.width,
+			px(244.)
+		);
+		let height = || layout.borrow().as_ref().unwrap().cards.last().unwrap().bounds.size.height;
+		let methods_height = height();
+		shell.update(window, |s, _| s.account_login_error = Some("Offline.".into()));
+		panel.update(window, |p, cx| {
+			p.login = Some(Login::Active);
+			cx.notify();
+		});
+		window.update(draw_current_frame);
+		assert_eq!(height(), methods_height);
+		window.executor().advance_clock(Duration::from_millis(80));
+		window.update(draw_frame);
+		let during = height();
+		window.executor().advance_clock(Duration::from_millis(90));
+		window.update(draw_frame);
+		let end = height();
+		assert!(
+			during > methods_height.min(end) && during < methods_height.max(end),
+			"phase heights {methods_height:?}, {during:?}, {end:?}"
+		);
+		let close = panel.read_with(window, |p, _| p.login_focus[0].clone());
+		assert!(window.update(|w, _| close.is_focused(w)));
+		window.simulate_keystrokes("escape");
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(310));
+		window.update(draw_frame);
+		assert_eq!(opacity(), None);
+		assert!(window.update(|w, _| opener.is_focused(w)));
+	}
+	#[gpui::test]
+	fn wheel_scroll_exposes_the_last_account_and_its_material(cx: &mut TestAppContext) {
+		let (shell, _) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+		let layout = Rc::new(RefCell::new(None));
+		let capture = layout.clone();
+		let (panel, window) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx).with_layout(Rc::new(move |_, layout| {
+				capture.replace(Some(layout.clone()));
+			}))
+		});
+		shell.update(window, |s, cx| {
+			s.menu_accounts.visible = true;
+			s.visual_accounts_and_health();
+			cx.notify();
+		});
+		panel.update(window, |p, cx| p.set_available_height(SCREEN_MARGIN + 165., cx));
+		window.update(draw_current_frame);
+		let scroll = panel.read_with(window, |p, _| p.scroll.clone());
+		let before = layout.borrow().as_ref().unwrap().cards.last().unwrap().clone();
+		assert!(before.bounds.bottom() > before.clip.bottom());
+		let position = scroll.bounds().center();
+		window.simulate_event(gpui::ScrollEvent {
+			position,
+			delta: gpui::ScrollDelta::Lines(gpui::point(0., -80.)),
+			..Default::default()
+		});
+		window.update(draw_current_frame);
+		let after = layout.borrow().as_ref().unwrap().cards.last().unwrap().clone();
+		assert!(scroll.offset().y < px(0.), "the account list consumed the wheel event");
+		assert!(after.bounds.bottom() <= after.clip.bottom() + px(1.), "last row {after:?}");
+		assert_eq!(after.clip, before.clip);
+	}
+}

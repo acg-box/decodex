@@ -373,6 +373,8 @@ impl AgentSurface {
 		let Some(mark) = self.timeline.marks.get(key) else {
 			return row;
 		};
+		#[cfg(test)]
+		let samples = self.saved_row_probe(key);
 		let position = mark.position.clone();
 		let scroll = self
 			.timeline
@@ -381,11 +383,16 @@ impl AgentSurface {
 			.cloned()
 			.unwrap_or_default();
 
-		gpui::div()
+		let row = gpui::div()
 			.w_full()
 			.flex_none()
 			.on_children_prepainted(move |bounds, window, cx| {
 				if let Some(bounds) = bounds.first() {
+					#[cfg(test)]
+					if let Some(samples) = &samples {
+						samples.borrow_mut().push(bounds.origin.y);
+					}
+
 					let measured =
 						f32::from(bounds.origin.y - scroll.bounds().origin.y - scroll.offset().y);
 
@@ -396,9 +403,22 @@ impl AgentSurface {
 					}
 				}
 			})
+			.debug_selector(|| format!("history-anchor-{key}"))
 			.id(SharedString::from(format!("history-anchor-{key}")))
 			.child(row)
-			.into_any_element()
+			.into_any_element();
+
+		if self
+			.timeline
+			.older_scroll_anchor
+			.as_ref()
+			.and_then(|anchor| anchor.message.as_ref())
+			.is_some_and(|(saved, _)| saved == key)
+		{
+			self.saved_pagination_row(row)
+		} else {
+			row
+		}
 	}
 
 	fn jump_to_history(&mut self, id: HistoryKey, cx: &mut Context<Self>) {
@@ -2585,7 +2605,15 @@ phase: None,
 			s.workspace.graph_visible = false;
 
 			if let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history {
-				entries[1].text = "Existing conversation paragraph. ".repeat(80);
+				let message = entries[0].clone();
+				*entries = (1..=32)
+					.map(|id| {
+						let mut entry = message.clone();
+						entry.id = id;
+						entry.text = format!("Saved message {id}");
+						entry
+					})
+					.collect();
 			}
 		});
 
@@ -2596,11 +2624,16 @@ phase: None,
 			visual.run_until_parked();
 		}
 
+		surface.update(visual, |s, cx| {
+			s.timeline.scroll["agent"].set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+			s.timeline.follow_paused.insert("agent".into());
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let painted_before = visual.debug_bounds("history-anchor-1").unwrap().top();
+		let frames = surface.read_with(visual, |s, _| s.track_saved_row(HistoryKey::Local(1)));
 		let before = surface.update(visual, |s, cx| {
 			let scroll = s.timeline.scroll["agent"].clone();
-
-			scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-50.)));
-			s.timeline.follow_paused.insert("agent".into());
 
 			let before = s.timeline.marks[&HistoryKey::Local(1)].position.get()
 				+ f32::from(scroll.offset().y);
@@ -2618,12 +2651,15 @@ phase: None,
 			let Some((_, AgentHistoryResult::Available { entries, .. })) = &s.history else {
 				panic!("fixture")
 			};
-			let mut older = entries[0].clone();
-
-			older.id = -10;
-			older.text = "Earlier conversation paragraph. ".repeat(50);
-
-			s.timeline.older_history.insert("agent".into(), (vec![older], None));
+			let older = (-31..=0)
+				.map(|id| {
+					let mut entry = entries[0].clone();
+					entry.id = id;
+					entry.text = format!("Saved message {id}");
+					entry
+				})
+				.collect();
+			s.timeline.older_history.insert("agent".into(), (older, None));
 			cx.notify();
 
 			before
@@ -2631,6 +2667,13 @@ phase: None,
 
 		for _ in 0..4 {
 			visual.update(crate::ui_frame::draw_current_frame);
+			let positions = frames.borrow();
+			assert!(!positions.is_empty());
+			assert!(
+				positions.iter().all(|top| (*top - painted_before).abs() < gpui::px(1.)),
+				"prepend moved the painted message from {painted_before:?} to {positions:?}"
+			);
+			drop(positions);
 			visual.run_until_parked();
 		}
 

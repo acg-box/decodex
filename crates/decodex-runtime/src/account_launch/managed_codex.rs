@@ -9,29 +9,13 @@ use decodex_components::{ComponentStore, RuntimeLock};
 
 pub(super) fn evidence(
 	command: &AppServerCommand,
-) -> Result<Option<(BuildId, GeneratedSchemaEvidence)>, ProbeError> {
+) -> Result<(BuildId, GeneratedSchemaEvidence), ProbeError> {
 	let lock = RuntimeLock::embedded().map_err(|_| SupervisionError::PreflightFailed)?;
 	let store = ComponentStore::for_user().map_err(|_| SupervisionError::ExecutableUnavailable)?;
-	let Ok(paths) = store.paths(&lock) else {
-		return Ok(None);
-	};
-
-	// Explicit native acceptance fixtures retain their own executable and schema probes.
-	if paths.executable.canonicalize().ok().as_ref() != Some(&command.program) {
-		return Ok(None);
-	}
-
-	let phase = Phase::new("managed_component_validation");
-	let runtime = store
-		.installed(&lock)
-		.map_err(|_| SupervisionError::ExecutableChanged)?
-		.ok_or(SupervisionError::ExecutableUnavailable)?;
-
-	drop(phase);
-
-	let _phase = Phase::new("managed_schema_load");
-	let generated = GeneratedSchemaEvidence::load(&runtime.schemas)
-		.map_err(|markers| ProbeError::SchemaMissing { markers })?;
+	let _phase = Phase::new("managed_component_validation");
+	let generated = store
+		.installed_snapshot_schema(&lock, &super::hex_digest(&command.executable_digest))
+		.map_err(|_| SupervisionError::ExecutableChanged)?;
 
 	if generated.fingerprint
 		!= lock.target().map_err(|_| SupervisionError::PreflightFailed)?.1.schema_sha256
@@ -45,5 +29,5 @@ pub(super) fn evidence(
 	)
 	.map_err(|_| SupervisionError::PreflightFailed)?;
 
-	Ok(Some((build, generated)))
+	Ok((build, generated))
 }

@@ -10,6 +10,7 @@ version.workspace    = true
 
 [dependencies]
 decodex-codex = { workspace = true }
+memchr        = { workspace = true }
 reqwest       = { workspace = true }
 semver        = { workspace = true }
 serde         = { workspace = true }

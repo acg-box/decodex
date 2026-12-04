@@ -4,30 +4,16 @@ title: "Reset Card operation"
 description: "Account details disclosure, explicit card confirmation, and durable service-owned redemption and recovery."
 tags: [decodex, accounts, operations, reset-cards]
 sources:
-  - id: openwiki-source-a21355e56f76651beb4dffc4
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardCLIClient.swift
-  - id: openwiki-source-8c181bb99ef43f180f70a6b8
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardPendingAttemptStore.swift
-  - id: openwiki-source-51c6a903a86b67bbf46fe288
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardSectionView.swift
-  - id: openwiki-source-08a47b3cdc5d2b1cdae95c23
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardStore.swift
-  - id: openwiki-source-ec2ac1cc0fd71a4228e71e95
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardUse.swift
-  - id: openwiki-source-6bb61549bdedebfcb6463cb5
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/ResetCardPendingAttemptStoreTests.swift
-  - id: openwiki-source-2fab31262c7d705356b67f7b
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/ResetCardStoreRecoveryTests.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
+  - id: openwiki-source-80ec6f0056f9ccae9d3c912e
+    resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
+  - id: openwiki-source-494b57dc3d8d67907c8bc8c2
+    resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
   - id: openwiki-source-9d711254570d577c97c88bbf
     resource: repo://apps/decodex-gpui/src/quota_meter.rs
   - id: openwiki-source-4b6e253ef76717138b4dd66e
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-bee528a70eef19ac76275c5e
-    resource: repo://crates/decodex-app-client-ffi/src/lib.rs
   - id: openwiki-source-be5e68990eacc4bf6ca42685
     resource: repo://crates/decodex-app-client-ffi/src/reset_card_journal.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
@@ -36,12 +22,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/api_reset_card.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-  - id: openwiki-source-e0e48fb115095577a43dbc91
-    resource: repo://scripts/macos/test_native_app.sh
-generated: { by: "codex", at: "2026-11-05T03:01:40.807Z" }
+generated: { by: "codex", at: "2026-12-03T14:57:17.201Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-05T14:56:49.835Z
+  - by: openwiki/0.9.0
+    at: 2026-12-03T14:57:17.201Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -53,13 +37,13 @@ Managed Repository or GitHub effect layers.
 
 ## Find and use a card
 
-In Accounts or the native menu, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. In GPUI, expanded reading areas keep the normal cursor and do not toggle the disclosure. GPUI places the Reset cards inventory in a labelled area below the metrics and chart, with one divider and no extra disclosure. Multiple accounts can stay open at the same time. A separate drag handle changes account order; account actions and card clicks do not toggle the disclosure.
+In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. In GPUI, expanded reading areas keep the normal cursor and do not toggle the disclosure. GPUI places the Reset cards inventory in a labelled area below the metrics and chart, with one divider and no extra disclosure. Multiple accounts can stay open at the same time. A separate drag handle changes account order; account actions and card clicks do not toggle the disclosure.
 
-Each card shows its expiry. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns; the native expiry instant is unchanged. Click the selected card once to arm `Confirm (5s)`, then click the same card again within five seconds to use it. Confirmation expires without dispatch. The UI checks the exact account, revision, descriptor and current eligibility again before use. A confirmed result can animate the quota fill; the animation itself has no redemption authority.
+Each card shows its expiry. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns; the native expiry instant is unchanged. Click a card once to show the confirmation countdown, then click the same card again within five seconds to use it. Confirmation expires without dispatch. The UI checks the exact account, revision, descriptor and current eligibility again before use. A confirmed result can animate the quota fill; the animation itself has no redemption authority.
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`; `use` requires an explicit account revision, descriptor, and request key.
 
-In GPUI, account feedback appears inline beside its account, with readable text and a severity icon. The native menu uses a compact warning popover; click its icon to read it and click outside to close it. Closing presentation does not clear an unresolved operation. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
+In Settings, account feedback appears inline beside its account, with readable text and a severity icon. Menu Bar uses a compact warning popover; click its icon to read it and click outside to close it. Closing presentation does not clear an unresolved operation. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
 
 ## Ownership and safety
 
@@ -86,13 +70,13 @@ ledger or choose another request key to force a retry. This conservative behavio
 can require provider-side confirmation before a future recovery feature resolves
 it. No automatic recovery spends a card.
 
-The UI restores account-scoped operation status through the service. The Rust native-client library also keeps a bounded owner-private pending-attempt journal so an unconfirmed request can be reconciled after restart. Swift selects the application-support path and calls the versioned native journal API. That journal does not own provider completion or authorize another redemption. Private credit IDs stay inside the service and are removed from terminal ledger rows.
+Settings and Menu Bar use the same Rust controls and reset client. Before dispatch, the client saves the authority, account, revision, card descriptor and request key. It holds the private journal lock until the service returns an acknowledgement, a rejection, or a transport result. The protocol distinguishes a request that never reached the send step from one that may already have been dispatched.
 
-The Rust protocol client validates the selected account, descriptor, revision, request key and receipt before it reports consumption. The native `consume_reset_card` operation returns the validated operation state or an explicit rejection/possible-dispatch failure. Swift presents that result; it does not decode service command receipts a second time. A possible dispatch preserves the original pending request for status reads. The old `use_reset_card` native operation is not accepted, so a mixed native library cannot interpret the changed response contract.
+The existing journal is `~/Library/Application Support/Decodex/reset-card-pending-v1.json`. Its schema is `decodex/reset-card-pending/2`, and it can hold up to 64 saved attempts. The Rust journal validates identities and ownership, detects duplicate targets, and replaces the file atomically. Unknown schemas, inconsistent records and unsafe file permissions block writes. Valid records in a damaged document can still identify the requests to check.
 
-The journal preserves `reset-card-pending-v1.json` and schema `decodex/reset-card-pending/2`. Rust owns validation, duplicate detection, recovery of valid entries, the 64-attempt limit, process and file locks, and synchronized atomic replacement. Unknown schemas or conflicting records block mutation without deleting the file. A native dispatch lease holds the same file lock across the async request. The `decodex_reset_card_journal_v2` API accepts an observed state, not a removal flag. Rust permits retirement only for completed, failed-before-effect or rejected observations; prepared, ambiguous, missing, unavailable and unconfirmed results retain the exact saved attempt. Swift receives the native retained, removed or removal-failed result. A retained or failed result does not create a new key or send another request. Service recovery cannot replace this journal because a request can lose acknowledgment before the service has a readable operation.
+After a restart, Rust reads pending records for the selected profile and server in the background. It checks the original request key. The same check continues while the menu is closed. A confirmed terminal result retires its exact record. An ambiguous, missing or unavailable result keeps the record for another status read. A definitive pre-send failure or explicit rejection releases a newly recorded intent. Recovery never generates a replacement key or sends the redemption again.
 
-Run `scripts/macos/test_native_app.sh --filter 'ResetCardPendingAttemptStoreTests|ResetCardStoreRecoveryTests'` to exercise the actual Rust journal through Swift. Rust tests also check the current journal document and exclusion of another process while a dispatch lease is held.
+Run `cargo +stable test --locked -p decodex-app-client-ffi reset_card_journal` for the journal format, locking, damage handling and legacy record fixtures. Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for the shared confirmation, readback and account disclosure checks.
 
 The current schema owns pending operations and redemption evidence. Preserve that evidence; never clear it to force another attempt. A retired upgrade chain is not needed for current operation recovery.
 

@@ -17,6 +17,29 @@ use crate::ui_frame;
 
 static ROWS: OnceLock<(Instant, Mutex<Vec<Value>>)> = OnceLock::new();
 
+macro_rules! startup_once {
+	($name:literal) => {{
+		static FIRST: std::sync::Once = std::sync::Once::new();
+		FIRST.call_once(|| $crate::frame_trace::startup_milestone($name));
+	}};
+}
+pub(crate) use startup_once;
+
+/// Record value-free launch milestones only when a diagnostic output path is set.
+pub(crate) fn startup_milestone(name: &'static str) {
+	use std::{fs::OpenOptions, io::Write as _, path::PathBuf, sync::LazyLock};
+
+	static PATH: LazyLock<Option<PathBuf>> =
+		LazyLock::new(|| env::var_os("DECODEX_DESKTOP_STARTUP_TRACE").map(PathBuf::from));
+
+	if let Some(path) = PATH.as_deref()
+		&& let Ok(mut output) = OpenOptions::new().create(true).append(true).open(path)
+		&& let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH)
+	{
+		let _ = output.write_all(format!("{name} {}\n", now.as_micros()).as_bytes());
+	}
+}
+
 /// Count region rebuilds without recording conversation content or identifiers.
 pub(crate) fn surface_render(surface: &'static str) {
 	record(

@@ -226,6 +226,20 @@ async fn agent_scope_precedes_work_and_material_page_limits() {
 	)
 	.await;
 
+	let overview = store.work_overview().await.unwrap();
+
+	assert!(overview.summary_only && overview.has_more);
+	assert_eq!(overview.works.len(), 100);
+	assert_eq!(overview.works[0].id, "other-000");
+	assert_eq!(overview.works[99].id, "other-099");
+	assert!(overview.works.iter().all(|work| work.owner_agent_id == "sage"
+		&& work.state == WorkState::Open
+		&& work.requirements.id == "r1"
+		&& work.requirements.goal.is_empty()
+		&& work.requirements.criteria.is_empty()
+		&& work.requirements.source.is_empty()
+		&& work.assessment.is_none()));
+
 	let visible = store.agent_work_portfolio("iris".into(), None).await.unwrap();
 
 	assert!(

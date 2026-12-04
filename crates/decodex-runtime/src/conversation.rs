@@ -6719,7 +6719,7 @@ impl ConversationCapability {
 			Self::Ready(runtime) => match runtime.inner.launch_profile.state() {
 				PreparationState::Pending => ConversationReadiness::Preparing,
 				PreparationState::Ready(_) => ConversationReadiness::Ready,
-				PreparationState::Unavailable => ConversationReadiness::Unavailable(
+				PreparationState::Unavailable(_) => ConversationReadiness::Unavailable(
 					ConversationUnavailableReason::AppServerProfile,
 				),
 			},

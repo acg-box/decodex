@@ -13,8 +13,8 @@ mod native_popover;
 #[path = "ui_viewport_clip.rs"] mod viewport_clip;
 
 pub(crate) use crate::ui_frame::{
-	animations_active, application_active, begin_interaction, observe_activation, reduced,
-	request_frame, window_options,
+	animations_active, application_active, begin_interaction, begin_interaction_for,
+	observe_activation, reduced, request_frame, window_options,
 };
 pub(crate) use disclosure::{disclosure, disclosure_lazy, settings_disclosure};
 pub(crate) use hover_intent::HoverIntent;

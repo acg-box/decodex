@@ -101,14 +101,6 @@ pub(super) struct Group {
 	pub open: bool,
 	pub position: Position,
 }
-impl IntoElement for Group {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for Group {
 	type PrepaintState = bool;
 	type RequestLayoutState = ();

@@ -1,9 +1,7 @@
 //! One application-owned runtime preparation shared by startup and Settings.
 
-use std::{
-	sync::{Arc, Mutex},
-	thread,
-};
+use std::thread;
+use tokio::sync::watch;
 
 use decodex_components::{ComponentStore, InstallProgress, RuntimeLock};
 use gpui::{App, Global};
@@ -27,27 +25,34 @@ pub(crate) enum Action {
 pub(crate) struct Snapshot {
 	pub(crate) state: PreparationState,
 	pub(crate) action: Option<Action>,
+	/// Lets the bundled service open local history while both processes verify the runtime.
+	/// Only the verifier can set Ready or authorize a native action.
+	pub(crate) managed_directory_present: bool,
 }
 
 #[derive(Clone)]
 pub(crate) struct RuntimePreparation {
-	state: Arc<Mutex<Snapshot>>,
+	state: watch::Sender<Snapshot>,
 	requirement: Result<(ComponentStore, RuntimeLock), String>,
 }
 
 impl Default for RuntimePreparation {
 	fn default() -> Self {
-		Self {
-			state: Arc::default(),
-			requirement: RuntimeLock::embedded()
-				.and_then(|lock| Ok((ComponentStore::for_user()?, lock))),
-		}
+		Self::new(RuntimeLock::embedded().and_then(|lock| Ok((ComponentStore::for_user()?, lock))))
 	}
 }
 
 impl RuntimePreparation {
+	pub(crate) fn new(requirement: Result<(ComponentStore, RuntimeLock), String>) -> Self {
+		Self { state: watch::Sender::new(Default::default()), requirement }
+	}
+
 	pub(crate) fn snapshot(&self) -> Snapshot {
-		self.state.lock().expect("runtime preparation").clone()
+		self.state.borrow().clone()
+	}
+
+	pub(crate) fn subscribe(&self) -> watch::Receiver<Snapshot> {
+		self.state.subscribe()
 	}
 
 	pub(crate) fn prepare(&self) {
@@ -71,18 +76,21 @@ impl RuntimePreparation {
 			let (store, lock, paths) = match prepared {
 				Ok(prepared) => prepared,
 				Err(error) => {
-					shared.lock().expect("runtime preparation").action = None;
+					shared.send_modify(|snap| snap.action = None);
 
 					return Err(error);
 				},
 			};
 
-			shared.lock().expect("runtime preparation").action =
-				Some(if action == Action::Reinstall || paths.root.symlink_metadata().is_ok() {
+			let root_metadata = paths.root.symlink_metadata().ok();
+			shared.send_modify(|snap| {
+				snap.managed_directory_present = root_metadata.as_ref().is_some_and(|m| m.is_dir());
+				snap.action = Some(if action == Action::Reinstall || root_metadata.is_some() {
 					Action::Reinstall
 				} else {
 					Action::Install
-				});
+				})
+			});
 
 			match action {
 				Action::Install => store.ensure(&lock, progress),
@@ -97,83 +105,88 @@ impl RuntimePreparation {
 		action: Action,
 		prepare: impl FnOnce(&mut dyn FnMut(InstallProgress)) -> Result<(), String> + Send + 'static,
 	) {
-		let mut state = self.state.lock().expect("runtime preparation");
-
-		if matches!(state.state, PreparationState::Preparing(_)) {
+		if !self.state.send_if_modified(|snapshot| {
+			if matches!(snapshot.state, PreparationState::Preparing(_)) {
+				return false;
+			}
+			snapshot.state = PreparationState::Preparing(InstallProgress::Waiting);
+			snapshot.action = Some(action);
+			snapshot.managed_directory_present = false;
+			true
+		}) {
 			return;
 		}
 
-		state.state = PreparationState::Preparing(InstallProgress::Waiting);
-		state.action = Some(action);
-
-		drop(state);
-
-		let shared = Arc::clone(&self.state);
+		let shared = self.clone();
 		let spawned =
 			thread::Builder::new().name("decodex-runtime-setup".into()).spawn(move || {
 				let result = prepare(&mut |progress| {
-					shared.lock().expect("runtime preparation").state =
-						PreparationState::Preparing(progress);
+					shared.state.send_modify(|snapshot| {
+						snapshot.state = PreparationState::Preparing(progress)
+					});
 				});
-				let mut state = shared.lock().expect("runtime preparation");
-
-				state.state = match result {
-					Ok(()) => {
-						state.action = Some(Action::Reinstall);
-
-						PreparationState::Ready
-					},
-					Err(error) => PreparationState::Failed(error),
-				};
+				shared.finish(result);
 			});
-
 		if let Err(error) = spawned {
-			self.state.lock().expect("runtime preparation").state =
-				PreparationState::Failed(error.to_string());
+			self.finish(Err(error.to_string()));
 		}
 	}
 
 	#[cfg(any(test, feature = "visual-capture"))]
 	pub(crate) fn fixture(state: PreparationState) -> Self {
 		let value = Self {
-			state: Arc::default(),
+			state: tokio::sync::watch::Sender::new(Default::default()),
 			requirement: Err("No runtime is available in this UI fixture.".into()),
 		};
 
-		*value.state.lock().expect("fixture preparation") = Snapshot {
+		value.state.send_replace(Snapshot {
 			action: match state {
 				PreparationState::Ready => Some(Action::Reinstall),
 				PreparationState::Preparing(_) | PreparationState::Failed(_) =>
 					Some(Action::Install),
 				PreparationState::Unchecked => None,
 			},
+			managed_directory_present: false,
 			state,
-		};
+		});
 
 		value
 	}
 
 	#[cfg(test)]
 	pub(crate) fn finish_fixture(&self, result: Result<(), String>) {
-		let mut state = self.state.lock().expect("fixture preparation");
+		self.finish(result);
+	}
 
-		state.state = match result {
-			Ok(()) => {
-				state.action = Some(Action::Reinstall);
+	fn finish(&self, result: Result<(), String>) {
+		crate::frame_trace::startup_milestone(if result.is_ok() {
+			"runtime-preparation-ready"
+		} else {
+			"runtime-preparation-failed"
+		});
+		self.state.send_modify(|state| {
+			state.state = match result {
+				Ok(()) => {
+					state.action = Some(Action::Reinstall);
 
-				PreparationState::Ready
-			},
-			Err(error) => PreparationState::Failed(error),
-		};
+					PreparationState::Ready
+				},
+				Err(error) => PreparationState::Failed(error),
+			};
+		});
 	}
 }
 
 struct PreparationGlobal(RuntimePreparation);
 impl Global for PreparationGlobal {}
 
+pub(crate) fn initialize(cx: &mut App, preparation: RuntimePreparation) {
+	cx.set_global(PreparationGlobal(preparation));
+}
+
 pub(crate) fn shared(cx: &mut App) -> RuntimePreparation {
 	if !cx.has_global::<PreparationGlobal>() {
-		cx.set_global(PreparationGlobal(RuntimePreparation::default()));
+		initialize(cx, RuntimePreparation::default());
 	}
 
 	cx.global::<PreparationGlobal>().0.clone()
@@ -225,7 +238,7 @@ mod tests {
 		.expect("qualified archive");
 		assert!(store.installed(&lock).expect("empty store").is_none());
 		let preparation = RuntimePreparation {
-			state: Arc::default(),
+			state: tokio::sync::watch::Sender::new(Default::default()),
 			requirement: Ok((store.clone(), lock.clone())),
 		};
 

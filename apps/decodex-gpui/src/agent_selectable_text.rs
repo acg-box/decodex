@@ -186,14 +186,6 @@ struct TextLayer {
 	scope: Rc<OnceCell<Scope>>,
 	hover_links: Rc<Vec<(Range<usize>, String)>>,
 }
-impl IntoElement for TextLayer {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for TextLayer {
 	type PrepaintState = Option<Hitbox>;
 	type RequestLayoutState = ();
@@ -266,7 +258,7 @@ impl Element for TextLayer {
 		}
 		if self.batch {
 			self.styled.layout().paint_background(window, cx).expect("text background");
-			window.paint_layer(bounds, |window| {
+			window.paint_layer(|window| {
 				self.styled.layout().paint_foreground(window, cx).expect("text foreground");
 			});
 		} else {

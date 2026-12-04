@@ -6,7 +6,6 @@ members = [
 	"apps/decodex-publisher",
 	"apps/radar",
 	"crates/decodex-account-login",
-	"crates/decodex-app-client-ffi",
 	"crates/decodex-codex",
 	"crates/decodex-components",
 	"crates/decodex-core",
@@ -49,11 +48,13 @@ core-foundation        = { version = "~0.10" }
 fs2                    = { version = "~0.4" }
 futures-util           = { version = "~0.3" }
 getrandom              = { version = "~0.4" }
-gpui                   = { git = "https://github.com/zed-industries/zed.git", rev = "d4014230735e4265d98066420b9271df2324ccab", default-features = false, features = ["profiler"] }
-gpui_platform          = { git = "https://github.com/zed-industries/zed.git", rev = "d4014230735e4265d98066420b9271df2324ccab", default-features = false, features = ["font-kit"] }
+gpui                   = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false, features = ["profiler"] }
+gpui_apple             = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false }
+gpui_platform          = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false, features = ["font-kit"] }
 httparse               = { version = "~1.10" }
 libc                   = { version = "~0.2" }
 libwebrtc              = { version = "~0.3" }
+memchr                 = { version = "~2.8" }
 objc2-audio-toolbox    = { version = "~0.3", default-features = false, features = ["AUComponent", "AudioComponent", "AudioUnitProperties", "objc2-core-audio-types", "std"] }
 objc2-avf-audio        = { version = "~0.3", default-features = false, features = ["AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioMixing", "AVAudioNode", "AVAudioSinkNode", "AVAudioSourceNode", "AVAudioTypes", "block2", "objc2-audio-toolbox", "objc2-core-audio-types", "std"] }
 objc2-core-audio-types = { version = "~0.3", default-features = false, features = ["CoreAudioBaseTypes", "std"] }
@@ -87,6 +88,7 @@ zip                    = { version = "~9.1", default-features = false, features 
 objc2                = { version = "~0.6" }
 objc2-app-kit        = { version = "~0.3", default-features = false, features = ["NSApplication", "NSButton", "NSControl", "NSImage", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSTrackingArea", "NSView", "NSVisualEffectView", "NSWindow", "block2", "objc2-core-foundation"] }
 objc2-foundation     = { version = "~0.3", default-features = false, features = ["NSDate", "NSRunLoop", "NSString"] }
+objc2-service-management = { version = "~0.3", default-features = false, features = ["SMAppService", "objc2", "objc2-foundation", "std"] }
 raw-window-handle    = { version = "~0.6" }
 unicode-segmentation = { version = "~1.13" }
 

@@ -8,16 +8,28 @@ sources:
     resource: repo://apps/decodex-cli/src/account.rs
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
-  - id: openwiki-source-98e7b23c4cc276d20fcb4649
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/AccountControlViews.swift
-  - id: openwiki-source-51c6a903a86b67bbf46fe288
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardSectionView.swift
+  - id: openwiki-source-ea5c495b3334e74cf07d3c18
+    resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/MenuCardMaterialView.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
+  - id: openwiki-source-f250864583b1a67d7955dbad
+    resource: repo://apps/decodex-gpui/src/menubar_controller.rs
+  - id: openwiki-source-80ec6f0056f9ccae9d3c912e
+    resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
+  - id: openwiki-source-494b57dc3d8d67907c8bc8c2
+    resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
+  - id: openwiki-source-e2dbe9d7ac8f3e9f641dacbd
+    resource: repo://apps/decodex-gpui/src/menubar_panel/overview.rs
+  - id: openwiki-source-e562da3de3c1f2b6b787d166
+    resource: repo://apps/decodex-gpui/src/menubar_panel/rows.rs
+  - id: openwiki-source-d2fc486088ddfaa75d0aaece
+    resource: repo://apps/decodex-gpui/src/menubar_panel/usage_chart.rs
   - id: openwiki-source-9d711254570d577c97c88bbf
     resource: repo://apps/decodex-gpui/src/quota_meter.rs
   - id: openwiki-source-2dfc8cb7dbdb75c07469c4c3
     resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
+  - id: openwiki-source-6d95774294f027cf4ca31b69
+    resource: repo://apps/decodex-gpui/src/shell_menubar_accounts.rs
   - id: openwiki-source-4b6e253ef76717138b4dd66e
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
@@ -46,10 +58,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-11-23T03:02:45.946Z" }
+generated: { by: "codex", at: "2026-12-03T17:30:40.847Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T03:02:45.946Z
+    at: 2026-12-03T17:30:40.847Z
 ---
 
 # Account routing and recovery
@@ -94,27 +106,33 @@ Account recovery notices and explicit recovery actions remain supported. A missi
 
 ## Account rows and details
 
-Swift and GPUI show route, power and removal actions on normal accounts. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In GPUI, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
+The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its estimate and account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
-Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. GPUI uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row. Native menu focus and synchronized expansion belong to the [desktop presentation boundary](../architecture/desktop-workspace.md).
+Settings and Menu Bar show route, power and removal actions on normal accounts. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, short `5h` and `7d` quota meters and management actions on one row. The quota column has a fixed width, and one or two windows keep the same summary height. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both clients show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
+
+GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, short `5h` and `7d` quota meters and management actions on one row. The quota column has a fixed width, and one or two windows keep the same summary height. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
 
 In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The route action uses a curved connection between two endpoints in Settings and Menu Bar. GPUI highlights the fixed target and lets you select it again to restore its shared sign-in. The branching-arrow icon is reserved for conversation Fork actions.
+The route action uses a curved connection between two endpoints in Settings and Menu Bar. Settings highlights the fixed target. Menu Bar marks it as pinned only when the daemon also reports the same shared Codex account and revision. Select that pinned account to restore automatic routing. If the shared sign-in changed, select the route action to restore it. The branching-arrow icon is reserved for conversation Fork actions.
 
-Expanded activity uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels and values share the quota text size and muted color. Values use tabular figures without extra size or weight. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
+Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
+
+The Menu Bar overview adds the daily token counts for all accounts with a saved profile at the current revision. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
+
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It checks separate peaks, days without records and removal of both charts when the saved history becomes empty.
 
 ## Saved activity status
 
-Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. The native menu-bar keeps a compact feedback icon and a click-open explanation. Clicking outside closes that native popover without clearing the underlying warning.
+Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. Menu Bar shows a compact feedback icon. Select it to read the explanation. Clicking outside closes the explanation without clearing the underlying warning.
 
 This pattern also covers account availability and lifecycle warnings, plus the orange warning to quit ChatGPT or Codex before switching accounts. GPUI places the explanation with its owner; the native menu-bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while activity is being fetched. Actual login, logout and route actions retain their own controls.
 
 The explanation does not change authentication authority. A rejected or ambiguous refresh, unauthorized access, or rejection after refresh requires another login. A busy or temporarily unavailable credential does not by itself establish that the user must log in again. The native row's existing login-recovery state also controls its warning and action group.
 
-For presentation validation, run the native account presentation and lifecycle tests and the GPUI account disclosure render tests. Check a normal account, an unavailable quota window, a cached provider failure, and a rejected refresh. Inspect the signed app to verify account layout, GPUI inline explanations, native popover closure, first-click focus and independent expanded accounts.
+For presentation validation, run the GPUI menu, account controller and account disclosure tests. Check a normal account, an unavailable quota window, a cached provider failure, and a rejected refresh. Inspect the signed app to verify account layout, GPUI inline explanations, menu feedback dismissal, first-click focus and independent expanded accounts.
 
 ## Retired provider recovery recording
 

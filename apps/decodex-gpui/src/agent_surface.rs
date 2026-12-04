@@ -78,7 +78,7 @@ mod native_menu;
 #[path = "agent_text_reveal.rs"] mod text_reveal;
 #[path = "agent_thread_registration.rs"] mod thread_registration;
 #[path = "agent_transcript.rs"] mod transcript;
-#[path = "agent_usage_estimates.rs"] mod usage_estimates;
+#[path = "agent_usage_estimates.rs"] pub(super) mod usage_estimates;
 #[path = "agent_usage_evidence.rs"] mod usage_evidence;
 #[path = "agent_voice.rs"] mod voice;
 #[path = "agent_voice_settings.rs"] mod voice_settings;
@@ -96,6 +96,7 @@ use std::{
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use futures_util::FutureExt as _;
 use gpui::{
 	AnyElement, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity, FocusHandle,
 	Focusable, FontWeight, KeyDownEvent, Pixels, Point, Render, Role, ScrollHandle, SharedString,
@@ -172,6 +173,112 @@ enum LoadState {
 	Capacity { work: u64, edges: u64, events: u64 },
 }
 
+type SnapshotRead = Task<Result<(AgentSnapshotResult, Option<HistoryRequest>), ()>>;
+
+struct HistoryRequest {
+	owner: EntityId,
+	result: tokio::sync::oneshot::Receiver<AgentHistoryResult>,
+	worker: Task<()>,
+}
+
+struct LocalHistoryRead {
+	owner: String,
+	question_scope: Option<String>,
+	result: tokio::sync::oneshot::Receiver<AgentHistoryResult>,
+	_wake: Task<()>,
+}
+
+pub(super) struct StartupSnapshot {
+	profile: ClientProfile,
+	receiver: tokio::sync::oneshot::Receiver<(u64, SnapshotRead)>,
+}
+
+impl StartupSnapshot {
+	pub(super) fn prepare(
+		lifecycle: &mut crate::client_lifecycle::ClientLifecycle,
+		profile: ClientProfile,
+		executor: gpui::BackgroundExecutor,
+	) -> Self {
+		let (sender, receiver) = tokio::sync::oneshot::channel();
+		let read_profile = profile.clone();
+		lifecycle.on_first_online(move |generation| {
+			if !sender.is_closed() {
+				let _ = sender.send((generation, request_snapshot(read_profile, &executor, true)));
+			}
+		});
+		Self { profile, receiver }
+	}
+
+	fn take(mut self, generation: u64, profile: Option<&ClientProfile>) -> Option<SnapshotRead> {
+		if profile != Some(&self.profile) {
+			return None;
+		}
+		// The worker sends the read before it publishes this generation's Online view.
+		let (started, read) = self.receiver.try_recv().ok()?;
+		(started == generation).then_some(read)
+	}
+}
+
+fn request_snapshot(
+	profile: ClientProfile,
+	executor: &gpui::BackgroundExecutor,
+	startup: bool,
+) -> SnapshotRead {
+	crate::frame_trace::startup_once!("workspace-snapshot-request");
+	let background = executor.clone();
+	executor.spawn(async move {
+		let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
+		let result = runtime.block_on(AgentClient::new(profile.clone()).query()).map_err(|_| ());
+		crate::frame_trace::startup_once!("workspace-snapshot-response");
+		let result = result?;
+		let history = if startup && let AgentSnapshotResult::Available(snapshot) = &result {
+			initial_local_history_owner(snapshot)
+				.map(|owner| request_local_history(profile, owner, &background))
+		} else {
+			None
+		};
+		Ok((result, history))
+	})
+}
+
+fn first_active_root(snapshot: &AgentSnapshotDto) -> Option<&AgentWorkItemDto> {
+	snapshot.work_items.iter().find(|work| {
+		work.parent_goal_id.is_none() && !snapshot.archived_work_ids.contains(&work.id)
+	})
+}
+
+fn initial_local_history_owner(snapshot: &AgentSnapshotDto) -> Option<EntityId> {
+	if snapshot.connection_initializing {
+		return None;
+	}
+	let root = first_active_root(snapshot)?;
+	if root.kind == AgentWorkKindDto::Task && root.codex_thread_id.is_some() {
+		return None;
+	}
+	EntityId::new(root.id.clone()).ok()
+}
+
+fn request_local_history(
+	profile: ClientProfile,
+	owner: EntityId,
+	executor: &gpui::BackgroundExecutor,
+) -> HistoryRequest {
+	crate::frame_trace::startup_once!("local-history-request");
+	let work = owner.clone();
+	let (reply, result) = tokio::sync::oneshot::channel();
+	let worker = executor.spawn(async move {
+		let history = match Builder::new_current_thread().enable_all().build() {
+			Ok(runtime) => runtime
+				.block_on(AgentClient::new(profile).history(work))
+				.unwrap_or(AgentHistoryResult::Unavailable),
+			Err(_) => AgentHistoryResult::Unavailable,
+		};
+		crate::frame_trace::startup_once!("local-history-response");
+		let _ = reply.send(history);
+	});
+	HistoryRequest { owner, result, worker }
+}
+
 pub(crate) struct AgentSurface {
 	#[cfg(all(target_os = "macos", not(test)))]
 	native_controls: NativeControls,
@@ -221,6 +328,8 @@ pub(crate) struct AgentSurface {
 	workspace: WorkspaceView,
 	presentations: SurfacePresentations,
 	profile: Option<ClientProfile>,
+	pub(super) startup_snapshot: Option<StartupSnapshot>,
+	startup_history: Option<HistoryRequest>,
 	snapshot: Option<AgentSnapshotDto>,
 	assistant_settings: assistant_settings::Panel,
 	state: LoadState,
@@ -273,7 +382,7 @@ pub(crate) struct AgentSurface {
 	uncertain: bool,
 	feedback: Feedback,
 	history: Option<(String, AgentHistoryResult)>,
-	history_task: Option<Task<()>>,
+	history_task: Option<LocalHistoryRead>,
 	history_requested_for: Option<String>,
 	older_task: Option<Task<()>>,
 	poll_task: Option<Task<()>>,
@@ -500,6 +609,8 @@ impl AgentSurface {
 			question_notices: Default::default(),
 			restored_question_drafts: Vec::new(),
 			profile: None,
+			startup_snapshot: None,
+			startup_history: None,
 			snapshot: None,
 			assistant_settings: Default::default(),
 			state: LoadState::Idle,
@@ -580,9 +691,12 @@ impl AgentSurface {
 		}
 
 		self.refresh_open_native_history(cx);
+		self.load_local_history(cx);
 		self.load_guardian_reviews(cx);
 		self.load_archive_state(false, cx);
+	}
 
+	fn load_local_history(&mut self, cx: &mut Context<Self>) {
 		if self.history.as_ref().is_some_and(|(id, _)| self.selected.as_ref() != Some(id)) {
 			self.history = None;
 		}
@@ -605,76 +719,80 @@ impl AgentSurface {
 		let Ok(work_id) = EntityId::new(id.clone()) else {
 			return;
 		};
-		let request = cx.background_executor().spawn(async move {
-			let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
-				return AgentHistoryResult::Unavailable;
-			};
-
-			runtime
-				.block_on(AgentClient::new(profile).history(work_id))
-				.unwrap_or(AgentHistoryResult::Unavailable)
+		let HistoryRequest { result, worker, .. } =
+			self.startup_history.take().filter(|request| request.owner == work_id).unwrap_or_else(
+				|| request_local_history(profile, work_id, cx.background_executor()),
+			);
+		let wake = cx.spawn(async move |surface, cx| {
+			worker.await;
+			let _ = surface.update(cx, Self::receive_local_history);
 		});
+		self.history_task =
+			Some(LocalHistoryRead { owner: id, question_scope, result, _wake: wake });
+	}
 
-		self.history_task = Some(cx.spawn(async move |surface, cx| {
-			let history = request.await;
-			let _ = surface.update(cx, |surface, cx| {
-				surface.history_task = None;
+	fn receive_local_history(&mut self, cx: &mut Context<Self>) {
+		let Some(history) = self.history_task.as_mut().and_then(|read| read.result.try_recv().ok())
+		else {
+			return;
+		};
+		let LocalHistoryRead { owner: id, question_scope, .. } =
+			self.history_task.take().expect("ready local history");
+		crate::frame_trace::startup_once!("local-history-received");
+		if self.question_notice_scope(&id) != question_scope {
+			return;
+		}
+		if self.selected.as_ref() == Some(&id) {
+			self.observe_question_notices(&history);
 
-				if surface.question_notice_scope(&id) != question_scope {
-					return;
-				}
-				if surface.selected.as_ref() == Some(&id) {
-					surface.observe_question_notices(&history);
-
-					if matches!(history, AgentHistoryResult::Available { .. })
-						&& surface.acknowledge_open_handoff(&id)
-					{
-						cx.notify();
+			if matches!(history, AgentHistoryResult::Available { .. })
+				&& self.acknowledge_open_handoff(&id)
+			{
+				cx.notify();
+			}
+			if self
+				.history
+				.as_ref()
+				.is_some_and(|(owner, previous)| owner == &id && previous == &history)
+			{
+				self.recover_expired_question_drafts(&id, &history, cx);
+				return;
+			}
+			if matches!(history, AgentHistoryResult::Available { .. })
+				|| !self.history.as_ref().is_some_and(|(current, saved)| {
+					current == &id && matches!(saved, AgentHistoryResult::Available { .. })
+				}) {
+				if !self.voice_on_current_conversation()
+					&& !self.timeline.follow_paused.contains(&id)
+				{
+					let scroll = self.timeline.scroll.entry(id.clone()).or_default();
+					if (scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(24.) {
+						self.timeline.latest_follow_work = Some(id.clone());
 					}
-					if surface
+				}
+
+				if self.feedback.message == "Message saved. Waiting for agent…" {
+					let previous = self
 						.history
 						.as_ref()
-						.is_some_and(|(owner, previous)| owner == &id && previous == &history)
-					{
-						surface.recover_expired_question_drafts(&id, &history, cx);
-						return;
+						.filter(|(owner, _)| owner == &id)
+						.and_then(|(_, old)| Self::last_assistant_reply(old));
+
+					if Self::last_assistant_reply(&history) > previous {
+						self.feedback.clear();
 					}
-					if matches!(history, AgentHistoryResult::Available { .. })
-						|| !surface.history.as_ref().is_some_and(|(current, saved)| {
-							current == &id && matches!(saved, AgentHistoryResult::Available { .. })
-						}) {
-						if let Some(scroll) = surface.timeline.scroll.get(&id)
-							&& !surface.voice_on_current_conversation()
-							&& !surface.timeline.follow_paused.contains(&id)
-							&& (scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(24.0)
-						{
-							surface.timeline.latest_follow_work = Some(id.clone());
-						}
-
-						if surface.feedback.message == "Message saved. Waiting for agent…" {
-							let previous = surface
-								.history
-								.as_ref()
-								.filter(|(owner, _)| owner == &id)
-								.and_then(|(_, old)| Self::last_assistant_reply(old));
-
-							if Self::last_assistant_reply(&history) > previous {
-								surface.feedback.clear();
-							}
-						}
-
-						surface.reconcile_voice_captions(&id, &history);
-						surface.recover_expired_question_drafts(&id, &history, cx);
-						surface.prune_async_question_drafts(&id, &history);
-						surface.timeline.cache.insert(id.clone(), history.clone());
-
-						surface.history = Some((id, history));
-					}
-
-					cx.notify();
 				}
-			});
-		}));
+
+				self.reconcile_voice_captions(&id, &history);
+				self.recover_expired_question_drafts(&id, &history, cx);
+				self.prune_async_question_drafts(&id, &history);
+				self.timeline.cache.insert(id.clone(), history.clone());
+
+				self.history = Some((id, history));
+			}
+
+			cx.notify();
+		}
 	}
 
 	fn last_assistant_reply(history: &AgentHistoryResult) -> Option<i64> {
@@ -1458,6 +1576,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn bind_profile(&mut self, profile: Option<ClientProfile>, cx: &mut Context<Self>) {
+		self.startup_snapshot = None;
 		self.reset_automatic_recap();
 		self.close_native_agent(cx);
 		self.reset_native_agents();
@@ -1607,6 +1726,8 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn mark_stale(&mut self, cx: &mut Context<Self>) {
+		self.startup_snapshot = None;
+		self.history_task = None;
 		self.disconnect_panels();
 		self.reset_capabilities();
 
@@ -1623,6 +1744,18 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+		self.refresh_with(None, cx);
+	}
+
+	pub(super) fn refresh_online(&mut self, generation: u64, cx: &mut Context<Self>) {
+		let request = self
+			.startup_snapshot
+			.take()
+			.and_then(|read| read.take(generation, self.profile.as_ref()));
+		self.refresh_with(request, cx);
+	}
+
+	fn refresh_with(&mut self, request: Option<SnapshotRead>, cx: &mut Context<Self>) {
 		self.refresh_steer_receipt(cx);
 
 		if self.state == LoadState::Loading {
@@ -1645,11 +1778,15 @@ impl AgentSurface {
 		self.generation += 1;
 
 		let generation = self.generation;
-		let request = cx.background_executor().spawn(async move {
-			let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
-
-			runtime.block_on(AgentClient::new(profile).query()).map_err(|_| ())
-		});
+		let request = if let Some(mut request) = request {
+			if let Some(result) = (&mut request).now_or_never() {
+				self.finish_snapshot_read(result, cx);
+				return;
+			}
+			request
+		} else {
+			request_snapshot(profile, cx.background_executor(), false)
+		};
 
 		self.task = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
@@ -1658,7 +1795,7 @@ impl AgentSurface {
 					return;
 				}
 
-				surface.finish_snapshot_refresh(result, cx);
+				surface.finish_snapshot_read(result, cx);
 			});
 		}));
 
@@ -1667,11 +1804,26 @@ impl AgentSurface {
 		}
 	}
 
+	fn finish_snapshot_read(
+		&mut self,
+		result: Result<(AgentSnapshotResult, Option<HistoryRequest>), ()>,
+		cx: &mut Context<Self>,
+	) {
+		// Normal navigation adopts the read only if it restores the same local conversation.
+		let workspace = result.map(|(workspace, history)| {
+			self.startup_history = history;
+			workspace
+		});
+		self.finish_snapshot_refresh(workspace, cx);
+		self.startup_history = None;
+	}
+
 	fn finish_snapshot_refresh(
 		&mut self,
 		result: Result<AgentSnapshotResult, ()>,
 		cx: &mut Context<Self>,
 	) {
+		crate::frame_trace::startup_once!("workspace-snapshot-received");
 		let previous = self.displayed_load_state().clone();
 		let changed = match &result {
 			Ok(AgentSnapshotResult::Available(snapshot)) =>
@@ -1820,16 +1972,7 @@ impl AgentSurface {
 			.filter(|root| active(root))
 			.cloned()
 			.or_else(|| self.composer_manager.as_ref().filter(|owner| active(owner)).cloned())
-			.or_else(|| {
-				snapshot
-					.work_items
-					.iter()
-					.find(|work| {
-						work.parent_goal_id.is_none()
-							&& !snapshot.archived_work_ids.contains(&work.id)
-					})
-					.map(|work| work.id.clone())
-			});
+			.or_else(|| first_active_root(snapshot).map(|work| work.id.clone()));
 		self.restore_collaboration_sidebar(previous_page);
 	}
 
@@ -1845,12 +1988,18 @@ impl AgentSurface {
 
 				if self.snapshot.as_ref().is_some_and(|old| {
 					old.runtime_source != snapshot.runtime_source
-						|| old.work_items.iter().any(|work| {
-							snapshot
+						|| old.work_items.iter().enumerate().any(|(index, work)| {
+							// The service normally retains row order between snapshots.
+							let current = snapshot
 								.work_items
-								.iter()
-								.find(|new| new.id == work.id)
-								.is_none_or(|new| new.codex_thread_id != work.codex_thread_id)
+								.get(index)
+								.filter(|current| current.id == work.id)
+								.or_else(|| {
+									snapshot.work_items.iter().find(|current| current.id == work.id)
+								});
+							current.is_none_or(|current| {
+								current.codex_thread_id != work.codex_thread_id
+							})
 						})
 				}) {
 					self.clear_activity_detail();
@@ -2269,12 +2418,14 @@ impl AgentSurface {
 			return self.history_activity(panel, work, cx);
 		}
 		let mut panel = panel.debug_selector(|| "saved-local-history".into());
+		let mut may_prepend = false;
 
 		match self.history.as_ref().filter(|(id, _)| id == &work.id).map(|(_, history)| history) {
 			Some(AgentHistoryResult::Available {
 				entries, has_more, next_before, live, ..
 			}) => {
 				let older = self.timeline.older_history.get(&work.id);
+				may_prepend = older.map_or(*next_before, |(_, cursor)| *cursor).is_some();
 
 				if *has_more && next_before.is_none() {
 					panel = panel.child(muted("Some saved message text is shortened."));
@@ -2348,6 +2499,7 @@ impl AgentSurface {
 				&& !self.timeline.loading_older
 				&& self.timeline.older_scroll_anchor.is_none()
 				&& !self.history_viewport_fill_ready(),
+			may_prepend,
 			self.timeline.scroll.get(&work.id).cloned().unwrap_or_default(),
 			gpui::px(self.workspace_composer_clearance()),
 			self.history_activity(panel, work, cx),
@@ -2659,6 +2811,7 @@ impl AgentSurface {
 impl AgentSurface {
 	fn render_workspace_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
 		frame_trace::surface_render("workspace");
+		self.receive_local_history(cx);
 
 		let old_focus = self.conversation_composer().focus_handle(cx);
 
@@ -3073,6 +3226,18 @@ struct RequestReadSource {
 	event: AgentPendingEventDto,
 }
 
+pub(crate) fn grouped_count(value: u64) -> String {
+	let digits = value.to_string();
+	let mut label = String::with_capacity(digits.len() + digits.len() / 3);
+	for (index, digit) in digits.chars().enumerate() {
+		if index > 0 && (digits.len() - index).is_multiple_of(3) {
+			label.push(',');
+		}
+		label.push(digit);
+	}
+	label
+}
+
 pub(crate) fn compact_tokens(value: u64) -> String {
 	let (divisor, suffix) = if value >= 999_950_000 {
 		(1_000_000_000.0, "B")
@@ -3325,6 +3490,9 @@ fn history_entry_presented(
 	} else {
 		entry.text.clone()
 	};
+	if (user || entry.kind == "assistant") && !visible_text.is_empty() {
+		crate::frame_trace::startup_once!("message-body-built");
+	}
 
 	if matches!(entry.kind.as_str(), "execution_notice" | "capacity_retry_pending" | "stopped") {
 		return gpui::div()
@@ -3424,7 +3592,6 @@ mod tests {
 		fs,
 		os::unix::fs::{MetadataExt as _, PermissionsExt as _},
 		rc::Rc,
-		sync::mpsc,
 	};
 
 	use gpui::{AppContext as _, Focusable};
@@ -3471,6 +3638,26 @@ mod tests {
 			})
 			.on_children_prepainted(move |value, _, _| *bounds.borrow_mut() = value)
 		}
+	}
+
+	#[gpui::test]
+	fn snapshot_reordering_preserves_activity_until_a_native_thread_changes(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			let mut snapshot = s.snapshot.clone().unwrap();
+			assert!(snapshot.work_items.len() > 1);
+			let revision = s.activity_detail.revision;
+			snapshot.work_items.reverse();
+			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot.clone())));
+			assert_eq!(s.activity_detail.revision, revision);
+			snapshot.work_items.reverse();
+			snapshot.work_items[0].codex_thread_id = Some("replacement-thread".into());
+			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot)));
+			assert_eq!(s.activity_detail.revision, revision + 1);
+		});
 	}
 
 	#[gpui::test]
@@ -3702,6 +3889,156 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn startup_frame_paints_ready_local_history_and_rejects_a_retired_read(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		let pending = |owner: &str, question_scope, result| super::LocalHistoryRead {
+			owner: owner.into(),
+			question_scope,
+			result,
+			_wake: gpui::Task::ready(()),
+		};
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			let (owner, history) = s.history.take().unwrap();
+			s.timeline.cache.clear();
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			sender.send(history).unwrap();
+			s.history_task = Some(pending(&owner, s.question_notice_scope(&owner), receiver));
+		});
+		// The fixture has no foreground wake. This draw must consume the worker result.
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("history-anchor-1").is_some());
+		surface.update(visual, |s, cx| {
+			assert!(matches!(&s.history, Some((id, AgentHistoryResult::Available { entries, .. })) if id == "agent" && !entries.is_empty()));
+			assert!(s.history_task.is_none());
+			s.history = None;
+			for (id, scope) in [("retired", None), ("agent", Some("retired scope".into()))] {
+				let (sender, receiver) = tokio::sync::oneshot::channel();
+				sender.send(AgentHistoryResult::Unavailable).unwrap();
+				s.history_task = Some(pending(id, scope, receiver));
+				s.receive_local_history(cx);
+				assert!(s.history.is_none());
+				assert!(s.history_task.is_none());
+			}
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			s.history_task = Some(pending("agent", None, receiver));
+			s.mark_stale(cx);
+			assert!(sender.send(AgentHistoryResult::Unavailable).is_err());
+		});
+	}
+
+	#[gpui::test]
+	fn startup_history_is_adopted_only_for_the_restored_local_page(cx: &mut gpui::TestAppContext) {
+		let (_root, profile, _) = tests::profiles();
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.profile = Some(profile);
+			let mut snapshot = s.snapshot.take().unwrap();
+			let (id, history) = s.history.take().unwrap();
+			let owner = super::initial_local_history_owner(&snapshot).unwrap();
+			assert_eq!(owner.as_str(), id);
+			let (reply, result) = tokio::sync::oneshot::channel();
+			reply.send(history.clone()).unwrap();
+			let read = super::HistoryRequest {
+				owner: owner.clone(),
+				result,
+				worker: gpui::Task::ready(()),
+			};
+			s.finish_snapshot_read(
+				Ok((AgentSnapshotResult::Available(snapshot.clone()), Some(read))),
+				cx,
+			);
+			s.receive_local_history(cx);
+			assert_eq!(s.history.as_ref(), Some(&(id.clone(), history)));
+			assert!(s.startup_history.is_none());
+
+			s.selected = Some("flow".into());
+			s.timeline.read_at = None;
+			let (reply, result) = tokio::sync::oneshot::channel();
+			let read = super::HistoryRequest { owner, result, worker: gpui::Task::ready(()) };
+			s.finish_snapshot_read(
+				Ok((AgentSnapshotResult::Available(snapshot.clone()), Some(read))),
+				cx,
+			);
+			assert!(reply.send(AgentHistoryResult::Unavailable).is_err());
+			assert_eq!(s.history_requested_for.as_deref(), Some("flow"));
+
+			snapshot.connection_initializing = true;
+			assert!(super::initial_local_history_owner(&snapshot).is_none());
+			snapshot.connection_initializing = false;
+			snapshot.archived_work_ids.insert(id);
+			assert!(super::initial_local_history_owner(&snapshot).is_none());
+			snapshot.archived_work_ids.clear();
+			let root =
+				snapshot.work_items.iter_mut().find(|work| work.parent_goal_id.is_none()).unwrap();
+			root.kind = AgentWorkKindDto::Task;
+			root.codex_thread_id = Some("native-thread".into());
+			assert!(super::initial_local_history_owner(&snapshot).is_none());
+		});
+	}
+
+	#[gpui::test]
+	fn startup_snapshot_uses_only_the_matching_read_and_applies_a_ready_result_inline(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (_root, profile, other) = tests::profiles();
+		let prepared = |read| {
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			assert!(sender.send((2, read)).is_ok());
+			super::StartupSnapshot { profile: profile.clone(), receiver }
+		};
+		let ready = || gpui::Task::ready(Ok((AgentSnapshotResult::Unavailable, None)));
+		assert!(prepared(ready()).take(1, Some(&profile)).is_none());
+		assert!(prepared(ready()).take(2, Some(&other)).is_none());
+
+		let (shell, visual) = cx.add_window_view(|window, cx| {
+			Shell::new(window, cx, ConnectionView::Connecting { attempt: 1 })
+				.with_agent_profile(Some(profile.clone()), cx)
+		});
+		let surface = shell.read_with(visual, |shell, _| shell.agent.clone());
+		surface.update(visual, |s, _| {
+			s.startup_snapshot = Some(prepared(ready()));
+		});
+		shell.update(visual, |shell, cx| {
+			shell.apply_connection_views(
+				[
+					ConnectionView::Online { generation: 2, applied: None },
+					ConnectionView::Online {
+						generation: 2,
+						applied: Some(decodex_protocol::Cursor(1)),
+					},
+				],
+				cx,
+			);
+		});
+		surface.update(visual, |s, cx| {
+			assert_eq!(s.state, LoadState::Unavailable);
+			assert!(s.startup_snapshot.is_none());
+			assert!(s.task.is_none());
+
+			let (reply, result) = tokio::sync::oneshot::channel();
+			let pending = cx.background_executor().spawn(async move { result.await.unwrap() });
+			s.startup_snapshot = Some(prepared(pending));
+			s.refresh_online(2, cx);
+			assert_eq!(s.state, LoadState::Loading);
+			s.mark_stale(cx);
+			let _ = reply.send(Ok((
+				AgentSnapshotResult::CapacityExceeded {
+					work_items: 4,
+					dependencies: 1,
+					pending_events: 0,
+				},
+				None,
+			)));
+		});
+		visual.run_until_parked();
+		surface.read_with(visual, |s, _| assert_eq!(s.state, LoadState::Unavailable));
+	}
+
+	#[gpui::test]
 	fn startup_waits_for_transport_before_reading_and_keeps_one_loading_surface(
 		cx: &mut gpui::TestAppContext,
 	) {
@@ -3716,8 +4053,7 @@ mod tests {
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 		});
 
-		let (sender, views) = mpsc::channel();
-		let mut app = visual.update(|_, cx| cx.to_async());
+		let (sender, mut views) = tokio::sync::mpsc::unbounded_channel();
 
 		for view in [
 			initial,
@@ -3729,7 +4065,7 @@ mod tests {
 		] {
 			sender.send(view).unwrap();
 
-			shell::publish_views(&shell.downgrade(), &views, &mut app);
+			visual.update(|_, cx| shell::publish_views(&shell.downgrade(), None, &mut views, cx));
 
 			visual.executor().advance_clock(std::time::Duration::from_millis(750));
 			visual.run_until_parked();
@@ -3747,7 +4083,7 @@ mod tests {
 
 		sender.send(ConnectionView::Online { generation: 1, applied: None }).unwrap();
 
-		shell::publish_views(&shell.downgrade(), &views, &mut app);
+		visual.update(|_, cx| shell::publish_views(&shell.downgrade(), None, &mut views, cx));
 
 		agent.update(visual, |s, cx| {
 			assert_eq!(s.state, LoadState::Loading);

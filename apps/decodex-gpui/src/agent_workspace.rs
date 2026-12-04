@@ -25,9 +25,7 @@ use crate::{
 			AgentDispatchStateDto, AgentHistoryResult, AgentSnapshotDto, AgentSurface,
 			AgentWorkItemDto, Context, FluentBuilder, InteractiveElement, IntoElement, LoadState,
 			ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, SubmitComposer,
-			Window,
-			activity::HistoryScrollAnchor,
-			dock, graph,
+			Window, dock, graph,
 			native_agents::NativeConnection,
 			prompts, ui_theme,
 			ui_theme::{
@@ -1232,8 +1230,12 @@ impl AgentSurface {
 		}
 
 		self.workspace.arrival.observe(!connecting);
+		if !connecting && self.snapshot.is_some() {
+			static FIRST_READY: std::sync::Once = std::sync::Once::new();
+			FIRST_READY.call_once(|| crate::frame_trace::startup_milestone("workspace-ready"));
+		}
 
-		if self.workspace.arrival.progress(0.12) < 1. && !connecting {
+		if self.workspace.arrival.progress(0.04) < 1. && !connecting {
 			ui_motion::request_frame(window, cx);
 		}
 		if connecting {
@@ -1320,7 +1322,6 @@ impl AgentSurface {
 			.id("conversation-panel-focus")
 			.relative()
 			.child(self.workspace_focus_region(None, cx))
-			.opacity(self.workspace.arrival.progress(0.12))
 			.flex_1()
 			.min_w_0()
 			.min_h_0()
@@ -1330,6 +1331,7 @@ impl AgentSurface {
 			.child(
 				gpui::div()
 					.debug_selector(|| "conversation-header".into())
+					.opacity(self.workspace.arrival.progress(0.04))
 					.border_b_1()
 					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 					.gap_2()
@@ -1481,7 +1483,7 @@ impl AgentSurface {
 					.bg(palette.graph)
 					.rounded_tl(gpui::px(WORKSPACE_RADIUS))
 					.rounded_tr(gpui::px(WORKSPACE_RADIUS))
-					.opacity(self.workspace.arrival.progress(0.06))
+					.opacity(self.workspace.arrival.progress(0.02))
 					.when(height > 0.1, |panel| {
 						panel
 							.child(self.workspace_focus_region(
@@ -1631,20 +1633,6 @@ impl AgentSurface {
 			.text_color(crate::ui_theme::rgb(TEXT))
 			.on_action(cx.listener(|_, _: &SubmitComposer, _, cx| cx.stop_propagation()))
 			.child(main)
-			.when(self.workspace.arrival.progress(0.) < 1., |root| {
-				root.child(
-					gpui::div()
-						.absolute()
-						.inset_0()
-						.debug_selector(|| "workspace-arrival-overlay".into())
-						.opacity(1. - self.workspace.arrival.progress(0.))
-						.pt(gpui::px(WINDOW_CONTROLS_CLEARANCE))
-						.flex()
-						.items_center()
-						.justify_center()
-						.child(ui_loading::loading("")),
-				)
-			})
 			.into_any_element()
 	}
 
@@ -1718,9 +1706,10 @@ impl AgentSurface {
 		}
 		if self.timeline.older_scroll_anchor.is_none() {
 			self.prefetch_older_history(cx);
+		} else {
+			self.timeline.wheel_scroll = None;
 		}
 
-		self.restore_history_anchor(window, cx);
 		self.prepare_history_layout(window);
 		self.animate_history_scroll(window, cx);
 		self.follow_voice_scroll(window, cx);
@@ -1733,49 +1722,6 @@ impl AgentSurface {
 			// Chasing last frame's maximum makes each streamed line fall and rebound.
 			// Explicit navigation keeps its own animation in animate_history_scroll.
 			scroll.scroll_to_bottom();
-		}
-	}
-
-	fn restore_history_anchor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-		let Some(HistoryScrollAnchor { work: id, offset, maximum, message: anchor }) =
-			self.timeline.older_scroll_anchor.clone()
-		else {
-			return;
-		};
-
-		if self.selected.as_ref() != Some(&id) {
-			self.timeline.older_scroll_anchor = None;
-
-			return;
-		}
-
-		self.timeline.wheel_scroll = None;
-
-		if let Some(scroll) = self.timeline.scroll.get(&id).cloned() {
-			let entity = cx.entity();
-
-			cx.defer(move |cx| {
-				entity.update(cx, |s, cx| {
-					if s.selected.as_ref() != Some(&id) {
-						return;
-					}
-
-					let delta = anchor
-						.and_then(|(id, position)| {
-							s.timeline.marks.get(&id).map(|mark| mark.position.get() - position)
-						})
-						.unwrap_or_else(|| f32::from(scroll.max_offset().y) - maximum);
-					let target = (offset - delta).clamp(-f32::from(scroll.max_offset().y), 0.);
-
-					if (f32::from(scroll.offset().y) - target).abs() < 0.5 {
-						s.timeline.older_scroll_anchor = None;
-					} else {
-						scroll.set_offset(gpui::point(scroll.offset().x, gpui::px(target)));
-					}
-
-					cx.notify();
-				})
-			});
 		}
 	}
 

@@ -734,7 +734,9 @@ struct Attachment {
 
 pub(crate) fn material_class(material: Material) -> Option<&'static AnyClass> {
 	match material {
-		Material::Thin => AnyClass::get(c"DecodexThinMaterialView"),
+		Material::Thin if super::native_bridge::material_available() =>
+			AnyClass::get(c"DecodexThinMaterialView"),
+		Material::Thin => None,
 		Material::LiquidGlass
 			if env::var_os("DECODEX_DISABLE_LIQUID_GLASS").is_none() && !reduced_transparency() =>
 			AnyClass::get(c"NSGlassEffectView"),
@@ -925,6 +927,7 @@ pub(crate) fn apply_glass_style(glass: &NSView, surface: Surface, key: bool) -> 
 		Surface::Window => GlassScope::Window.configured() == GlassStyle::Clear,
 		Surface::InputBar => key,
 		Surface::Popover => GlassScope::Popover.configured() == GlassStyle::Clear,
+		Surface::MenuBar => GlassScope::MenuBar.configured() == GlassStyle::Clear,
 	};
 
 	set_glass_style(glass, clear, surface == Surface::InputBar)

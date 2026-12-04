@@ -21,9 +21,9 @@ test -x "$contents/Helpers/decodex"
 test -x "$contents/Helpers/decodex-pro-bridge"
 test ! -e "$contents/Helpers/decodexd"
 test -x "$contents/Frameworks/libDecodexMenuBar.dylib"
+otool -D "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx "@rpath/libDecodexMenuBar.dylib" >/dev/null
 test -s "$contents/Resources/ThirdPartyNotices/libwebrtc.txt"
 test -s "$contents/Resources/ThirdPartyNotices/ondine.txt"
-test -x "$contents/Frameworks/libdecodex_app_client_ffi.dylib"
 test -f "$contents/Resources/AppIcon.icns"
 test -s "$contents/Resources/Assets.car"
 test -f "$contents/Resources/StatusBarIcon.png"
@@ -53,14 +53,13 @@ test "$(plutil -extract SUFeedURL raw "$info")" = 'https://github.com/acg-box/de
 codesign --verify --deep --strict "$contents/Frameworks/Sparkle.framework"
 test "$(find "$contents/MacOS" -type f | wc -l | tr -d ' ')" = 1
 test "$(find "$contents/Helpers" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2
-test "$(find "$contents/Frameworks" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 2
+test "$(find "$contents/Frameworks" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 1
 
 test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$info")"
 codesign -d --entitlements :- "$app_path" 2>/dev/null | python3 -c 'import plistlib, sys; assert plistlib.loads(sys.stdin.buffer.read())["com.apple.security.device.audio-input"] is True'
 codesign --verify --deep --strict "$app_path"
 codesign --verify --strict "$contents/Helpers/decodex"
 codesign --verify --strict "$contents/Frameworks/libDecodexMenuBar.dylib"
-codesign --verify --strict "$contents/Frameworks/libdecodex_app_client_ffi.dylib"
 app_signing="$(codesign -dvvv "$app_path" 2>&1)"
 app_team="$(printf '%s\n' "$app_signing" | sed -n 's/^TeamIdentifier=//p')"
 test -n "$app_team"
@@ -68,8 +67,7 @@ printf '%s\n' "$app_signing" | grep '^Authority=' >/dev/null
 for nested_code in \
   "$contents/Helpers/decodex" \
   "$contents/Helpers/decodex-pro-bridge" \
-  "$contents/Frameworks/libDecodexMenuBar.dylib" \
-  "$contents/Frameworks/libdecodex_app_client_ffi.dylib"
+  "$contents/Frameworks/libDecodexMenuBar.dylib"
 do
   nested_team="$(codesign -dvvv "$nested_code" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
   test "$nested_team" = "$app_team"
@@ -95,31 +93,25 @@ test "$(plutil -extract DecodexBuildDirty raw "$info")" = \
 python3 scripts/macos/verify_decodex_bundle_contracts.py \
   --service "$contents/Helpers/decodex" \
   --app-info "$info" \
-  --native-client "$contents/Frameworks/libdecodex_app_client_ffi.dylib" \
-  --menu-bar "$contents/Frameworks/libDecodexMenuBar.dylib"
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_create' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_set_visible' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_launch_at_login_status' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_set_launch_at_login' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_open_login_items_settings' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_app_was_launched_as_login_item' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_menu_bar_destroy' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_update_create' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_update_check' >/dev/null
-nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib" | grep -Fx '_decodex_update_destroy' >/dev/null
-nm -gj "$contents/Frameworks/libdecodex_app_client_ffi.dylib" | grep -Fx '_decodex_app_native_client_create' >/dev/null
-nm -gj "$contents/Frameworks/libdecodex_app_client_ffi.dylib" | grep -Fx '_decodex_reset_card_journal_v2' >/dev/null
+  --native-library "$contents/Frameworks/libDecodexMenuBar.dylib"
+native_symbols=$(nm -gj "$contents/Frameworks/libDecodexMenuBar.dylib")
+for symbol in \
+  decodex_update_create decodex_update_check decodex_update_destroy \
+  decodex_dictation_create_v2 decodex_dictation_command decodex_dictation_poll decodex_dictation_destroy \
+  decodex_voice_media_create decodex_voice_media_command decodex_voice_media_poll decodex_voice_media_destroy
+do
+  grep -Fx "_$symbol" <<<"$native_symbols" >/dev/null
+done
 
-mismatch_library="$stage_root/libmismatched_native_client.dylib"
+mismatch_library="$stage_root/libmismatched_native_material.dylib"
 rustc +stable --edition=2024 --crate-type cdylib \
-  scripts/macos/fixtures/mismatched_native_client.rs -o "$mismatch_library"
+  scripts/macos/fixtures/mismatched_native_material.rs -o "$mismatch_library"
 if python3 scripts/macos/verify_decodex_bundle_contracts.py \
   --service "$contents/Helpers/decodex" \
   --app-info "$info" \
-  --native-client "$mismatch_library" \
-  --menu-bar "$contents/Frameworks/libDecodexMenuBar.dylib"
+  --native-library "$mismatch_library"
 then
-  echo "The staged bundle contract check accepted a mismatched native client fixture." >&2
+  echo "The staged bundle contract check accepted a mismatched material ABI." >&2
   exit 1
 fi
 if plutil -extract LSUIElement raw "$info" >/dev/null 2>&1; then

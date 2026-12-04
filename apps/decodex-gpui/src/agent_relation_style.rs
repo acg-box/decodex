@@ -1,6 +1,6 @@
 //! One visual grammar for graph edges. Line patterns denote relation types, not certainty.
 use crate::ui_motion::HoverHint as _;
-use gpui::{KeyDownEvent, Path, PathStyle, Pixels, Point, StrokeOptions, Window};
+use gpui::{KeyDownEvent, Pixels, Point, Window};
 
 use crate::{
 	shell::{
@@ -34,29 +34,6 @@ impl ConnectionLabel {
 		let (x, y) = (self.width / 2., Self::HEIGHT / 2.);
 
 		[anchor.0 - x, anchor.1 - y, anchor.0 + x, anchor.1 + y]
-	}
-}
-
-/// Keep adjacent solid strokes together without changing their triangle order.
-/// Separate paths let unrelated node backgrounds split the edge rendering into
-/// repeated full-window intermediate passes.
-#[derive(Default)]
-pub(super) struct StrokeBatch(Vec<(u32, Path<Pixels>)>);
-impl StrokeBatch {
-	pub(super) fn push(&mut self, path: Path<Pixels>, color: u32) {
-		if let Some((_, previous)) = self.0.last_mut().filter(|(previous, _)| *previous == color) {
-			previous.bounds = previous.bounds.union(&path.bounds);
-
-			previous.vertices.extend(path.vertices);
-		} else {
-			self.0.push((color, path));
-		}
-	}
-
-	pub(super) fn paint(&mut self, window: &mut Window) {
-		for (color, path) in self.0.drain(..) {
-			window.paint_path(path, ui_theme::rgba(color));
-		}
 	}
 }
 
@@ -286,11 +263,9 @@ impl Route {
 }
 
 /// Stroke weight stays in display points. Zoom changes the route, not its
-/// legibility. Native curve tessellation and MSAA cover the final pixel edges.
+/// legibility. GPUI rasterizes the curves at the display scale.
 fn stroke_builder(width: f32) -> PathBuilder {
-	PathBuilder::default().with_style(PathStyle::Stroke(
-		StrokeOptions::default().with_line_width(width.max(1.5)).with_tolerance(0.015),
-	))
+	PathBuilder::stroke(gpui::px(width.max(1.5)))
 }
 
 /// Fade at both ends of the cycle; a clipped pulse must not flash at its destination.
@@ -320,8 +295,8 @@ mod tests {
 		let route = Route::curve((0., 0.), (40., 0.), (80., 0.), (120., 0.));
 
 		for kind in [Kind::Assigned, Kind::Message, Kind::Resource] {
-			let path = |scale| {
-				route
+			let size = |scale| {
+				let path = route
 					.stroke(
 						kind,
 						gpui::point(gpui::px(0.), gpui::px(0.)),
@@ -331,9 +306,22 @@ mod tests {
 						false,
 					)
 					.build()
-					.unwrap()
+					.unwrap();
+				let mask = gpui::ContentMask {
+					bounds: gpui::Bounds::from_corners(
+						gpui::point(gpui::px(-32.), gpui::px(-32.)),
+						gpui::point(gpui::px(160.), gpui::px(32.)),
+					),
+				};
+				let mut paints = Vec::new();
+				gpui::PaintedPath::new(path, 1., mask, gpui::white().into()).append_to(
+					&mut paints,
+					&mut Vec::new(),
+					&mut Vec::new(),
+				);
+				paints[0].bounds.size.map(|dimension| gpui::px(dimension.0))
 			};
-			let normal = path(1.).bounds.size;
+			let normal = size(1.);
 
 			if kind == Kind::Resource {
 				assert!(normal.height < gpui::px(2.), "references remain undirected");
@@ -345,7 +333,7 @@ mod tests {
 			}
 
 			for scale in [0.7, 0.8, 0.9] {
-				let distant = path(scale).bounds.size;
+				let distant = size(scale);
 
 				assert!(
 					distant.height >= normal.height * scale

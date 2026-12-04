@@ -1,7 +1,7 @@
 //! On-demand launcher for the independent local service in Decodex.app.
-use std::{path::Path, process::Stdio};
+use std::{path::Path, process::Stdio, sync::Arc};
 
-use tokio::{process::Command, task::JoinHandle};
+use tokio::{io::AsyncReadExt as _, process::Command, sync::Notify, task::JoinHandle};
 
 use crate::{
 	client_lifecycle::{LocalServiceLauncher, ServiceStartup},
@@ -12,7 +12,7 @@ use decodex_protocol::{ClientProfile, ProfileKind};
 pub(crate) struct BundledService {
 	command: Command,
 	preparation: RuntimePreparation,
-	waiter: Option<JoinHandle<()>>,
+	waiter: Option<(JoinHandle<()>, Arc<Notify>)>,
 }
 
 impl BundledService {
@@ -42,7 +42,7 @@ impl BundledService {
 			}
 		}
 		let mut command = Command::new(executable);
-		command.arg("serve").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+		command.arg("serve").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
 		#[cfg(unix)]
 		command.process_group(0);
 		Some(Self { command, preparation, waiter: None })
@@ -51,28 +51,44 @@ impl BundledService {
 
 impl LocalServiceLauncher for BundledService {
 	fn start(&mut self) -> ServiceStartup {
-		if self.waiter.as_ref().is_some_and(|waiter| !waiter.is_finished()) {
+		if self.waiter.as_ref().is_some_and(|(waiter, _)| !waiter.is_finished()) {
 			return ServiceStartup::Connecting;
 		}
 
-		match self.preparation.snapshot().state {
-			PreparationState::Unchecked => {
+		let mut updates = self.preparation.subscribe();
+		let snapshot = updates.borrow_and_update().clone();
+		if !snapshot.managed_directory_present && snapshot.state != PreparationState::Ready {
+			if snapshot.state == PreparationState::Unchecked {
 				self.preparation.prepare();
-				return ServiceStartup::Preparing { failed: false };
-			},
-			PreparationState::Preparing(_) => return ServiceStartup::Preparing { failed: false },
-			PreparationState::Failed(_) => return ServiceStartup::Preparing { failed: true },
-			PreparationState::Ready => {},
+			}
+			return ServiceStartup::Preparing {
+				failed: matches!(snapshot.state, PreparationState::Failed(_)),
+				updates,
+			};
 		}
 
 		// The service arbitrates concurrent starts with its existing endpoint lock.
 		// The task reaps our child. Disconnecting or dropping it never signals the service.
-		if let Ok(mut child) = self.command.spawn() {
-			self.waiter = Some(tokio::spawn(async move {
+		self.waiter = self.command.spawn().ok().map(|mut child| {
+			crate::frame_trace::startup_milestone("bundled-service-spawned");
+			let bound = Arc::new(Notify::new());
+			let notify = bound.clone();
+			let waiter = tokio::spawn(async move {
+				if let Some(mut status) = child.stdout.take()
+					&& status.read_exact(&mut [0]).await.is_ok()
+				{
+					// This only wakes the next authenticated connection attempt.
+					notify.notify_one();
+				}
 				let _ = child.wait().await;
-			}));
-		}
+			});
+			(waiter, bound)
+		});
 		ServiceStartup::Connecting
+	}
+
+	fn listening(&self) -> Option<&Notify> {
+		self.waiter.as_ref().map(|(_, bound)| bound.as_ref())
 	}
 }
 
@@ -161,6 +177,44 @@ max_entry_bytes = 65536
 		}
 	}
 
+	#[cfg(target_arch = "aarch64")]
+	#[tokio::test]
+	async fn published_component_opens_the_service_while_verification_still_owns_readiness() {
+		use decodex_components::{ComponentStore, RuntimeLock};
+
+		let temporary = TempDir::new().unwrap();
+		let store = ComponentStore::new(temporary.path().to_owned());
+		let lock = RuntimeLock::parse(include_bytes!(
+			"../../../crates/decodex-components/tests/fixtures/official-release.json"
+		))
+		.unwrap();
+		let root = store.paths(&lock).unwrap().root;
+		fs::create_dir_all(&root).unwrap();
+		// Hold the installation lease before starting the worker. An empty published directory
+		// is sufficient to start local reads, but cannot pass the full package verification.
+		let lease = fs::File::create(root.parent().unwrap().join("install.lock")).unwrap();
+		lease.lock().unwrap();
+		let preparation = RuntimePreparation::new(Ok((store, lock)));
+		let mut updates = preparation.subscribe();
+		let mut launcher =
+			BundledService::new(std::path::Path::new("/bin/echo"), preparation.clone()).unwrap();
+		assert!(matches!(launcher.start(), ServiceStartup::Preparing { failed: false, .. }));
+		tokio::time::timeout(Duration::from_secs(5), async {
+			updates.wait_for(|s| s.managed_directory_present).await.unwrap();
+			assert!(matches!(preparation.snapshot().state, PreparationState::Preparing(_)));
+			assert!(matches!(launcher.start(), ServiceStartup::Connecting));
+			launcher.listening().unwrap().notified().await;
+			drop(lease);
+			updates.wait_for(|s| matches!(s.state, PreparationState::Failed(_))).await.unwrap();
+			assert_eq!(
+				preparation.snapshot().action,
+				Some(crate::component_runtime::Action::Reinstall)
+			);
+		})
+		.await
+		.unwrap();
+	}
+
 	#[tokio::test]
 	#[ignore = "run through scripts/test_gpui_bundled_daemon_supervision.sh with a freshly built decodex"]
 	async fn process_keeps_the_same_service_after_client_exit_and_concurrent_starts() {
@@ -169,15 +223,24 @@ max_entry_bytes = 65536
 			decodex_components::InstallProgress::Waiting,
 		));
 		let mut first = fixture.launcher(preparation.clone());
-		assert!(matches!(first.start(), ServiceStartup::Preparing { failed: false }));
+		assert!(matches!(first.start(), ServiceStartup::Preparing { failed: false, .. }));
 		preparation.finish_fixture(Err("Setup failed".into()));
-		assert!(matches!(first.start(), ServiceStartup::Preparing { failed: true }));
+		assert!(matches!(first.start(), ServiceStartup::Preparing { failed: true, .. }));
 		assert!(first.waiter.is_none());
 
 		preparation.finish_fixture(Ok(()));
 		let mut second = fixture.launcher(preparation);
 		first.start();
 		second.start();
+		tokio::time::timeout(Duration::from_secs(20), async {
+			tokio::select! {
+				() = first.listening().unwrap().notified() => {},
+				() = second.listening().unwrap().notified() => {},
+			}
+		})
+		.await
+		.expect("the child that acquired the endpoint reports its bind");
+
 		let pid = wait_for_service(&fixture).await;
 		let inode = fixture.socket.metadata().unwrap().ino();
 

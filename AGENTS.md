@@ -64,8 +64,7 @@ When working in this repository, read the OpenWiki quickstart first, then follow
   In the composer, compare the visible space between glyphs, text and the
   edge of the primary button in both the Live and Send states.
   Keep text controls wide enough for their labels and primary controls large enough
-  for their artwork. The SwiftUI menu-bar equivalents are `PanelIconActionGroup`
-  and `panelIconActionTarget()`.
+  for their artwork.
 - Keep Copy response and Ask in side chat visible together in the reply footer
   when both actions are available. Use the shared hover and focus styles.
 - Every activity island must use the shared sizing, allocation, transition, and

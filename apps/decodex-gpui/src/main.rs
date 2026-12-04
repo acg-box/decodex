@@ -25,6 +25,8 @@ mod frame_trace;
 mod health_query;
 mod history_pager;
 mod keyboard_shortcuts;
+#[cfg(all(target_os = "macos", not(test)))] mod menubar_controller;
+#[cfg(all(target_os = "macos", not(test)))] mod menubar_surface;
 mod native_menu_bar;
 #[cfg(target_os = "macos")] mod native_quit;
 #[cfg(target_os = "macos")] mod native_reopen;
@@ -33,6 +35,7 @@ mod panel_preferences;
 mod session_settings;
 mod settings_surface;
 mod shell;
+#[cfg(target_os = "macos")] mod status_item_host;
 pub(crate) use shell::workspace_symbols;
 mod ui_cloudlet;
 mod ui_empty;
@@ -53,9 +56,11 @@ mod ui_working;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+use futures_util::FutureExt as _;
 use gpui::{
-	self, App, AppContext as _, Bounds, Global, KeyBinding, Menu, MenuItem, Pixels, SystemMenuType,
-	TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions,
+	self, App, AppContext as _, Bounds, Entity, Global, KeyBinding, Menu, MenuItem, Pixels,
+	SystemMenuType, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+	WindowOptions,
 };
 #[cfg(target_os = "macos")] use objc2 as _;
 #[cfg(target_os = "macos")] use objc2::AnyThread;
@@ -76,7 +81,7 @@ use crate::{
 	shell::Shell,
 };
 use composer_input::{Copy, Cut, Paste, PastePlainText, Redo, SelectAll, Undo};
-use decodex_protocol::{ClientFailure, ClientProfile};
+use decodex_protocol::ClientProfile;
 use shell::{CloseWindow, ReloadWorkspace};
 use ui_theme::{appearance, window_material};
 
@@ -99,6 +104,31 @@ struct QuitPreflight(bool);
 impl Global for QuitPreflight {}
 
 fn main() {
+	frame_trace::startup_milestone("main");
+	#[cfg(not(target_os = "macos"))]
+	let application = gpui_platform::application();
+	let profile = ClientProfile::load_default(None);
+	let initial_connection = profile.as_ref().map_or_else(
+		|&failure| ConnectionView::Incompatible(CompatibilityReason::Startup(failure)),
+		|_| ConnectionView::Connecting { attempt: 1 },
+	);
+	let agent_profile = profile.ok();
+	let preparation = component_runtime::RuntimePreparation::default();
+	let mut startup = agent_profile.clone().map(|profile| {
+		let preparation = preparation.clone();
+		// Start the authenticated connection on GCD while AppKit and the text system initialize.
+		#[cfg(target_os = "macos")]
+		let executor = gpui::BackgroundExecutor::new(Arc::new(gpui_apple::AppleDispatcher::new()));
+		#[cfg(not(target_os = "macos"))]
+		let executor = application.background_executor();
+		executor.clone().spawn(async move {
+			let lifecycle = compose_lifecycle(&profile, preparation)?;
+			let login = Arc::new(AccountLoginController::new(profile.clone()));
+			frame_trace::startup_milestone("lifecycle-created");
+			Ok::<_, ConnectionView>(shell::start_lifecycle(lifecycle, login, executor, profile))
+		})
+	});
+	#[cfg(target_os = "macos")]
 	let application = gpui_platform::application();
 	let main_window: Rc<RefCell<Option<WindowHandle<Shell>>>> = Rc::new(RefCell::new(None));
 
@@ -112,6 +142,7 @@ fn main() {
 		}
 	});
 	application.run(move |cx: &mut App| {
+		frame_trace::startup_milestone("app-callback");
 		frame_trace::start(cx);
 		appearance::initialize(cx);
 		shell::bind_keys(cx);
@@ -123,31 +154,30 @@ fn main() {
 		#[cfg(target_os = "macos")]
 		assert!(native_reopen::install(), "Cannot attach workspace reopen to GPUI");
 
-		let profile = ClientProfile::load_default(None);
-		let agent_profile = profile.as_ref().ok().cloned();
-		let preparation = component_runtime::shared(cx);
-		let launcher = profile.as_ref().ok().and_then(|profile| {
-			bundled_daemon::BundledService::for_profile(profile, preparation.clone())
-		});
-
-		let (initial_connection, lifecycle, account_login) = compose_lifecycle(profile, launcher);
+		frame_trace::startup_milestone("menu-ready");
+		component_runtime::initialize(cx, preparation);
 		let bounds = Bounds::centered(None, gpui::size(gpui::px(1_248.0), gpui::px(840.0)), cx);
 		let window = cx
-			.open_window(main_window_options(bounds), move |window, cx| {
+			.open_window(main_window_options(bounds), |window, cx| {
+				frame_trace::startup_milestone("window-created");
 				ui_theme::window_chrome::configure(window);
-				let account_login = account_login.clone();
 
-				cx.new(|cx| {
+				let shell = cx.new(|cx| {
 					ui_motion::observe_activation(window, cx);
 					crate::ui_theme::appearance::observe(window, cx);
 
-					Shell::new(window, cx, initial_connection)
-						.with_account_login(account_login)
-						.with_agent_profile(agent_profile, cx)
-				})
+					Shell::new(window, cx, initial_connection).with_agent_profile(agent_profile, cx)
+				});
+				// Bind any ready session before GPUI draws the window's first frame.
+				if let Some(result) = startup.as_mut().and_then(|task| task.now_or_never()) {
+					startup = None;
+					attach_startup(result, shell.clone(), cx);
+				}
+				shell
 			})
 			.expect("open the Decodex production window");
 
+		frame_trace::startup_milestone("shell-ready");
 		window
 			.update(cx, |_, window, _| {
 				window_material::configure(window);
@@ -159,10 +189,6 @@ fn main() {
 				configure_pointer_tracking(window);
 			})
 			.expect("configure native window material");
-
-		if let Some(lifecycle) = lifecycle {
-			shell::retain_lifecycle(window, lifecycle, cx);
-		}
 
 		window
 			.update(cx, |_, window, cx| {
@@ -187,8 +213,31 @@ fn main() {
 			cx.hide();
 		} else {
 			activate_main_window(&window, cx);
+			frame_trace::startup_milestone("window-activated");
+		}
+		if let Some(startup) = startup {
+			cx.spawn(async move |cx| {
+				let result = startup.await;
+				cx.update(|cx| {
+					if let Ok(shell) = window.entity(cx) {
+						attach_startup(result, shell, cx);
+					}
+				});
+			})
+			.detach();
 		}
 	});
+}
+
+fn attach_startup(
+	result: Result<impl FnOnce(Entity<Shell>, &mut App), ConnectionView>,
+	shell: Entity<Shell>,
+	cx: &mut App,
+) {
+	match result {
+		Ok(attach) => attach(shell, cx),
+		Err(view) => shell.update(cx, |shell, cx| shell.apply_connection_view(view, cx)),
+	}
 }
 
 fn main_window_options(bounds: Bounds<Pixels>) -> WindowOptions {
@@ -296,48 +345,21 @@ fn order_out_native_windows(background_only: bool) {
 }
 
 fn compose_lifecycle(
-	profile: Result<ClientProfile, ClientFailure>,
-	launcher: Option<bundled_daemon::BundledService>,
-) -> (ConnectionView, Option<ClientLifecycle>, Option<Arc<AccountLoginController>>) {
-	let profile = match profile {
-		Ok(profile) => profile,
-		Err(failure) => {
-			return (
-				ConnectionView::Incompatible(CompatibilityReason::Startup(failure)),
-				None,
-				None,
-			);
-		},
-	};
-	let account_login = Arc::new(AccountLoginController::new(profile.clone()));
-	let config = match profile.retained_session_config() {
-		Ok(config) => config,
-		Err(_) => {
-			return (
-				ConnectionView::Incompatible(CompatibilityReason::InvalidEndpoint),
-				None,
-				None,
-			);
-		},
-	};
-
-	match ClientLifecycle::production(config) {
-		Ok(mut lifecycle) => {
-			if let Some(launcher) = launcher {
-				lifecycle.set_service_launcher(launcher);
-			}
-
-			(lifecycle.view(), Some(lifecycle), Some(account_login))
-		},
-		Err(_) => (
-			ConnectionView::Quarantined {
-				reason: QuarantineReason::CacheRootUnsafe,
-				recovery: QuarantineRecovery::OperatorRequired,
-			},
-			None,
-			None,
-		),
+	profile: &ClientProfile,
+	preparation: component_runtime::RuntimePreparation,
+) -> Result<ClientLifecycle, ConnectionView> {
+	let config = profile
+		.retained_session_config()
+		.map_err(|_| ConnectionView::Incompatible(CompatibilityReason::InvalidEndpoint))?;
+	let mut lifecycle =
+		ClientLifecycle::production(config).map_err(|_| ConnectionView::Quarantined {
+			reason: QuarantineReason::CacheRootUnsafe,
+			recovery: QuarantineRecovery::OperatorRequired,
+		})?;
+	if let Some(launcher) = bundled_daemon::BundledService::for_profile(profile, preparation) {
+		lifecycle.set_service_launcher(launcher);
 	}
+	Ok(lifecycle)
 }
 
 fn hide_main_window(cx: &mut App) {

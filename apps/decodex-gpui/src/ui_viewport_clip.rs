@@ -68,14 +68,6 @@ impl ViewportChild {
 	}
 }
 
-impl IntoElement for ViewportChild {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for ViewportChild {
 	type PrepaintState = ();
 	type RequestLayoutState = ();

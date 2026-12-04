@@ -74,24 +74,43 @@ impl SqliteStore {
 	/// Read bounded Work headers without loading Materials, Results or private conversation text.
 	pub async fn work_overview(&self) -> Result<WorkPortfolio, StoreError> {
 		self.run(move |c| {
-			let mut works =
-				ids(c, "SELECT id FROM works WHERE ?1 IS NULL ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,id LIMIT 101", [None::<&str>])?
-					.into_iter()
-					.map(|id| read_work(c, &id))
-					.collect::<Result<Vec<_>, _>>()?;
-			let has_more = works.len() > PAGE_SIZE;
+			let mut statement = c
+				.prepare(
+					"SELECT id,project_id,owner_agent_id,title,requirements_id,state,user_hold
+				 FROM works ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,id
+				 LIMIT ?1",
+				)
+				.map_err(error::sqlite_error)?;
+			let mut rows =
+				statement.query([(PAGE_SIZE + 1) as i64]).map_err(error::sqlite_error)?;
+			let mut works = Vec::new();
 
-			works.truncate(PAGE_SIZE);
+			while works.len() < PAGE_SIZE {
+				let Some(row) = rows.next().map_err(error::sqlite_error)? else { break };
 
-			for work in &mut works {
-				work.requirements.goal.clear();
-				work.requirements.criteria.clear();
-				work.requirements.source.clear();
-
-				work.assessment = None;
-				work.reason = None;
-				work.resume_condition = None;
+				works.push(Work {
+					id: row.get(0).map_err(error::sqlite_error)?,
+					project_id: row.get(1).map_err(error::sqlite_error)?,
+					owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
+					title: row.get(3).map_err(error::sqlite_error)?,
+					requirements: WorkRequirements {
+						id: row.get(4).map_err(error::sqlite_error)?,
+						goal: String::new(),
+						criteria: String::new(),
+						source: String::new(),
+					},
+					state: parse_work_state(
+						&row.get::<_, String>(5).map_err(error::sqlite_error)?,
+					)?,
+					user_hold: row.get(6).map_err(error::sqlite_error)?,
+					assessment: None,
+					reason: None,
+					resume_condition: None,
+				});
 			}
+
+			let has_more =
+				works.len() == PAGE_SIZE && rows.next().map_err(error::sqlite_error)?.is_some();
 
 			Ok(WorkPortfolio {
 				awaiting_assessment: assessment_pending(c, None)?,
@@ -403,6 +422,16 @@ fn state_name(state: WorkState) -> &'static str {
 	}
 }
 
+fn parse_work_state(value: &str) -> Result<WorkState, StoreError> {
+	match value {
+		"open" => Ok(WorkState::Open),
+		"blocked" => Ok(WorkState::Blocked),
+		"completed" => Ok(WorkState::Completed),
+		"cancelled" => Ok(WorkState::Cancelled),
+		_ => Err(conflict()),
+	}
+}
+
 fn read_work(c: &Connection, id: &str) -> Result<Work, StoreError> {
 	let row=c.query_row("SELECT w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.reason,w.resume_condition,w.user_hold,w.assessment_json,r.goal,r.criteria,r.source FROM works w JOIN work_requirements r ON r.work_id=w.id AND r.id=w.requirements_id WHERE w.id=?1",[id],|r| Ok((r.get::<_,Option<String>>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,bool>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,String>(9)?,r.get::<_,String>(10)?,r.get::<_,String>(11)?))).map_err(crate::error::sqlite_error)?;
 
@@ -412,13 +441,7 @@ fn read_work(c: &Connection, id: &str) -> Result<Work, StoreError> {
 		owner_agent_id: row.1,
 		title: row.2,
 		requirements: WorkRequirements { id: row.3, goal: row.9, criteria: row.10, source: row.11 },
-		state: match row.4.as_str() {
-			"open" => WorkState::Open,
-			"blocked" => WorkState::Blocked,
-			"completed" => WorkState::Completed,
-			"cancelled" => WorkState::Cancelled,
-			_ => return Err(conflict()),
-		},
+		state: parse_work_state(&row.4)?,
 		reason: row.5,
 		resume_condition: row.6,
 		user_hold: row.7,

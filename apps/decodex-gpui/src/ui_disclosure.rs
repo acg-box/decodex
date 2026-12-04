@@ -61,14 +61,6 @@ struct Reveal {
 	child: Option<AnyElement>,
 }
 
-impl IntoElement for Reveal {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for Reveal {
 	type PrepaintState = ();
 	type RequestLayoutState = ();

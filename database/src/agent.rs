@@ -218,8 +218,8 @@ impl SqliteStore {
 		self.run(move |connection| {
 			read_work(connection, &work_id)?;
 
-			connection.prepare("SELECT * FROM (SELECT * FROM agent_inbox_events WHERE work_item_id = ?1 AND event_kind NOT LIKE 'assistant_internal_%' AND event_kind NOT IN ('collaboration_delivery','reasoning_voice_handoff','turn_execution','native_task_settings','model_recovery','model_recovery_result','model_recovery_observation','model_selection_reconciled','token_usage','response_usage','live_reviewer_attempt','live_reviewer_result','native_task_permissions','permission_selection','permission_selection_result','permission_selection_observation','native_task_models','model_selection','model_selection_result','model_selection_observation','native_task_plugins','plugin_selection','plugin_selection_result','plugin_selection_observation','hook_setting_attempt','hook_setting_result','hook_setting_observation','app_setting_attempt','app_setting_result','app_setting_observation','prompt_edit_attempt','prompt_edit_observation','prompt_edit_release','conversation_title','voice_conversation_draft','native_conversation_content','research_requested') AND (?3 IS NULL OR id < ?3) ORDER BY id DESC LIMIT ?2) ORDER BY id")
-				.map_err(error::sqlite_error)?.query_map(rusqlite::params![work_id, limit, before], event_row)
+			connection.prepare("SELECT * FROM (SELECT * FROM agent_inbox_events WHERE work_item_id = ?1 AND event_kind NOT LIKE 'assistant_internal_%' AND event_kind NOT IN ('collaboration_delivery','reasoning_voice_handoff','turn_execution','native_task_settings','model_recovery','model_recovery_result','model_recovery_observation','model_selection_reconciled','token_usage','response_usage','live_reviewer_attempt','live_reviewer_result','native_task_permissions','permission_selection','permission_selection_result','permission_selection_observation','native_task_models','model_selection','model_selection_result','model_selection_observation','native_task_plugins','plugin_selection','plugin_selection_result','plugin_selection_observation','hook_setting_attempt','hook_setting_result','hook_setting_observation','app_setting_attempt','app_setting_result','app_setting_observation','prompt_edit_attempt','prompt_edit_observation','prompt_edit_release','conversation_title','voice_conversation_draft','native_conversation_content','research_requested') AND id <= ?3 ORDER BY id DESC LIMIT ?2) ORDER BY id")
+				.map_err(error::sqlite_error)?.query_map(rusqlite::params![work_id, limit, history_page_upper_bound(before)], event_row)
 				.map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
@@ -260,7 +260,7 @@ impl SqliteStore {
 
             read_work(&tx,&id)?;
 
-            let mut events=tx.prepare("SELECT * FROM (SELECT e.* FROM agent_inbox_events e WHERE work_item_id=?1 AND event_kind NOT LIKE 'assistant_internal_%' AND event_kind NOT IN ('collaboration_delivery','reasoning_voice_handoff','turn_execution','native_task_settings','model_recovery','model_recovery_result','model_recovery_observation','model_selection_reconciled','token_usage','response_usage','live_reviewer_attempt','live_reviewer_result','native_task_permissions','permission_selection','permission_selection_result','permission_selection_observation','native_task_models','model_selection','model_selection_result','model_selection_observation','native_task_plugins','plugin_selection','plugin_selection_result','plugin_selection_observation','hook_setting_attempt','hook_setting_result','hook_setting_observation','app_setting_attempt','app_setting_result','app_setting_observation','prompt_edit_attempt','prompt_edit_observation','prompt_edit_release','conversation_title','voice_conversation_draft','native_conversation_content','voice_overview','voice_turn') AND (event_kind<>'activity_started' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events c WHERE c.source_event_id=json_array('activity',e.work_item_id,json_extract(e.payload,'$.turn_id'),json_extract(e.payload,'$.item_id'),'completed'))) AND (event_kind<>'plan_updated' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events p WHERE p.work_item_id=e.work_item_id AND p.event_kind='plan_updated' AND p.delivered_turn_id=e.delivered_turn_id AND json_extract(p.payload,'$.threadId')=json_extract(e.payload,'$.threadId') AND p.id>e.id)) AND (event_kind<>'steer_pending' OR disposition IS NULL) AND NOT (e.event_kind='user_message' AND e.disposition='user_decision' AND e.delivered_turn_id IS NULL AND EXISTS(SELECT 1 FROM agent_inbox_events retry WHERE retry.source_event_id=json_array('user_message_retry',e.work_item_id,e.id))) AND (?3 IS NULL OR id<?3) ORDER BY id DESC LIMIT ?2) ORDER BY id").map_err(error::sqlite_error)?.query_map(rusqlite::params![id,limit,before],event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
+            let mut events=tx.prepare("SELECT * FROM (SELECT e.* FROM agent_inbox_events e WHERE work_item_id=?1 AND event_kind NOT LIKE 'assistant_internal_%' AND event_kind NOT IN ('collaboration_delivery','reasoning_voice_handoff','turn_execution','native_task_settings','model_recovery','model_recovery_result','model_recovery_observation','model_selection_reconciled','token_usage','response_usage','live_reviewer_attempt','live_reviewer_result','native_task_permissions','permission_selection','permission_selection_result','permission_selection_observation','native_task_models','model_selection','model_selection_result','model_selection_observation','native_task_plugins','plugin_selection','plugin_selection_result','plugin_selection_observation','hook_setting_attempt','hook_setting_result','hook_setting_observation','app_setting_attempt','app_setting_result','app_setting_observation','prompt_edit_attempt','prompt_edit_observation','prompt_edit_release','conversation_title','voice_conversation_draft','native_conversation_content','voice_overview','voice_turn') AND (event_kind<>'activity_started' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events c WHERE c.source_event_id=json_array('activity',e.work_item_id,json_extract(e.payload,'$.turn_id'),json_extract(e.payload,'$.item_id'),'completed'))) AND (event_kind<>'plan_updated' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events p WHERE p.work_item_id=e.work_item_id AND p.event_kind='plan_updated' AND p.delivered_turn_id=e.delivered_turn_id AND json_extract(p.payload,'$.threadId')=json_extract(e.payload,'$.threadId') AND p.id>e.id)) AND (event_kind<>'steer_pending' OR disposition IS NULL) AND NOT (e.event_kind='user_message' AND e.disposition='user_decision' AND e.delivered_turn_id IS NULL AND EXISTS(SELECT 1 FROM agent_inbox_events retry WHERE retry.source_event_id=json_array('user_message_retry',e.work_item_id,e.id))) AND id <= ?3 ORDER BY id DESC LIMIT ?2) ORDER BY id").map_err(error::sqlite_error)?.query_map(rusqlite::params![id,limit,history_page_upper_bound(before)],event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
             agent_output::project_transcript_durations(&tx, &mut events)?;
             let live=if before.is_none() {agent_output::read_live(&tx,&id)?} else {vec![]};
 
@@ -1859,6 +1859,15 @@ fn bounded(value: &str, max: usize) -> Result<(), StoreError> {
 	}
 }
 
+// A single inclusive bound lets SQLite seek on (work_item_id, id) for every page.
+// NULL matches no row when the exclusive cursor is already the minimum integer.
+fn history_page_upper_bound(before: Option<i64>) -> Option<i64> {
+	match before {
+		Some(cursor) => cursor.checked_sub(1),
+		None => Some(i64::MAX),
+	}
+}
+
 fn page_limit(limit: usize) -> Result<i64, StoreError> {
 	if (1..=1_000).contains(&limit) {
 		Ok(limit as i64)
@@ -2169,6 +2178,33 @@ mod tests {
 			)
 			.await
 			.unwrap();
+	}
+
+	#[tokio::test]
+	async fn both_history_readers_preserve_exclusive_cursors_at_the_last_event_id() {
+		let directory = tempfile::tempdir().unwrap();
+		let store = SqliteStore::open_test(&directory.path().join("history.sqlite3")).unwrap();
+		store.create_agent_work_item(item("chat", None)).await.unwrap();
+		store.run(|connection| {
+			for id in [i64::MAX - 1, i64::MAX] {
+				connection.execute("INSERT INTO agent_inbox_events(id,source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,'chat','user_message','{}',1)",rusqlite::params![id,id.to_string()]).map_err(crate::error::sqlite_error)?;
+			}
+			Ok(())
+		}).await.unwrap();
+
+		for (cursor, expected) in [
+			(None, vec![i64::MAX - 1, i64::MAX]),
+			(Some(i64::MAX), vec![i64::MAX - 1]),
+			(Some(i64::MIN), vec![]),
+		] {
+			let (transcript, _) =
+				store.read_agent_transcript("chat".into(), cursor, 2).await.unwrap();
+			let events =
+				store.read_agent_work_events_before("chat".into(), cursor, 2).await.unwrap();
+			for page in [transcript, events] {
+				assert_eq!(page.iter().map(|event| event.id).collect::<Vec<_>>(), expected);
+			}
+		}
 	}
 
 	#[tokio::test]

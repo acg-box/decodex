@@ -10,12 +10,14 @@ use std::{
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
-		mpsc::{self, Receiver, Sender},
 	},
 	time::Duration,
 };
 
-use tokio::{sync::Notify, time};
+use tokio::{
+	sync::{Notify, mpsc},
+	time,
+};
 
 use crate::{
 	account_profile::{AccountProfileController, AccountProfileRouteOutcome},
@@ -55,11 +57,17 @@ const HISTORY_PAGE_CACHE_SCHEMA_GENERATION: u32 = 1;
 
 pub(crate) enum ServiceStartup {
 	Connecting,
-	Preparing { failed: bool },
+	Preparing {
+		failed: bool,
+		updates: tokio::sync::watch::Receiver<crate::component_runtime::Snapshot>,
+	},
 }
 
 pub(crate) trait LocalServiceLauncher: Send + Sync {
 	fn start(&mut self) -> ServiceStartup;
+	fn listening(&self) -> Option<&Notify> {
+		None
+	}
 }
 
 /// The single private seam around retained-session operations and retry time.
@@ -246,7 +254,8 @@ pub(crate) struct ClientLifecycle {
 	quarantine: Option<Quarantine>,
 	connection_generation: u64,
 	view: ConnectionView,
-	view_observer: Option<Sender<ConnectionView>>,
+	view_observer: Option<mpsc::UnboundedSender<ConnectionView>>,
+	first_online: Option<Box<dyn FnOnce(u64) + Send>>,
 	cancellation: LifecycleCancellation,
 	service_launcher: Option<Box<dyn LocalServiceLauncher>>,
 }
@@ -318,6 +327,7 @@ impl ClientLifecycle {
 			connection_generation: 0,
 			view,
 			view_observer: None,
+			first_online: None,
 			cancellation: LifecycleCancellation::new(),
 			service_launcher: None,
 		})
@@ -327,15 +337,19 @@ impl ClientLifecycle {
 		self.service_launcher = Some(Box::new(launcher));
 	}
 
+	pub(crate) fn on_first_online(&mut self, callback: impl FnOnce(u64) + Send + 'static) {
+		self.first_online = Some(Box::new(callback));
+	}
+
 	/// Current narrow shell-facing state.
 	pub(crate) const fn view(&self) -> ConnectionView {
 		self.view
 	}
 
 	/// Observe every subsequent shell-facing state transition from one bounded run.
-	pub(crate) fn observe_views(&mut self) -> Receiver<ConnectionView> {
-		let (sender, receiver) = mpsc::channel();
-		let _ = sender.send(self.view);
+	pub(crate) fn observe_views(&mut self) -> mpsc::UnboundedReceiver<ConnectionView> {
+		let (sender, receiver) = mpsc::unbounded_channel();
+		let _ = sender.send(self.view());
 
 		self.view_observer = Some(sender);
 
@@ -382,13 +396,17 @@ impl ClientLifecycle {
 		self.run_with_io(&mut TokioIo { session: None }).await
 	}
 
-	async fn start_local_service<I: LifecycleIo>(&mut self, io: &mut I) -> bool {
-		while let Some(ServiceStartup::Preparing { failed }) =
+	async fn start_local_service(&mut self) -> bool {
+		while let Some(ServiceStartup::Preparing { failed, mut updates }) =
 			self.service_launcher.as_mut().map(|launcher| launcher.start())
 		{
-			self.set_view(ConnectionView::PreparingComponents { failed });
-			if io.backoff(Duration::from_millis(250), &self.cancellation).await.is_err() {
-				return false;
+			let view = ConnectionView::PreparingComponents { failed };
+			if self.view != view {
+				self.set_view(view);
+			}
+			tokio::select! {
+				() = self.cancellation.cancelled() => return false,
+				change = updates.changed() => if change.is_err() { return false; },
 			}
 		}
 		true
@@ -426,13 +444,13 @@ impl ClientLifecycle {
 						return result;
 					}
 
-					if failure == RetainedSessionFailure::LocalEndpointUnavailable
-						&& !self.start_local_service(io).await
-					{
+					let local_endpoint =
+						failure == RetainedSessionFailure::LocalEndpointUnavailable;
+					if local_endpoint && !self.start_local_service().await {
 						return self.finish_shutdown().await;
 					}
 
-					if !self.retry(io, attempt, generation).await {
+					if !self.retry(io, attempt, generation, local_endpoint).await {
 						return self.retry_terminal(attempt);
 					}
 
@@ -476,7 +494,7 @@ impl ClientLifecycle {
 				return result;
 			}
 
-			if !self.retry(io, attempt, generation).await {
+			if !self.retry(io, attempt, generation, false).await {
 				return self.retry_terminal(attempt);
 			}
 		}
@@ -1130,7 +1148,13 @@ impl ClientLifecycle {
 		}
 	}
 
-	async fn retry<I>(&mut self, io: &mut I, attempt: u8, generation: u64) -> bool
+	async fn retry<I>(
+		&mut self,
+		io: &mut I,
+		attempt: u8,
+		generation: u64,
+		local_endpoint: bool,
+	) -> bool
 	where
 		I: LifecycleIo,
 	{
@@ -1144,8 +1168,17 @@ impl ClientLifecycle {
 			self.set_view(ConnectionView::OfflineRetrying { next_attempt: attempt + 1, delay });
 		}
 
-		io.backoff(delay, &self.cancellation).await.is_ok()
-			&& self.ensure_generation(generation).is_ok()
+		let backoff = io.backoff(delay, &self.cancellation);
+		let proceed = match self.service_launcher.as_ref().and_then(|launcher| launcher.listening())
+		{
+			Some(bound) if local_endpoint => tokio::select! {
+				biased;
+				() = bound.notified() => !self.cancellation.is_cancelled(),
+				result = backoff => result.is_ok(),
+			},
+			_ => backoff.await.is_ok(),
+		};
+		proceed && self.ensure_generation(generation).is_ok()
 	}
 
 	fn retry_terminal(&mut self, attempt: u8) -> RunResult {
@@ -1180,6 +1213,12 @@ impl ClientLifecycle {
 	}
 
 	fn set_view(&mut self, view: ConnectionView) {
+		if let ConnectionView::Online { generation, .. } = view {
+			crate::frame_trace::startup_once!("service-online");
+			if let Some(callback) = self.first_online.take() {
+				callback(generation);
+			}
+		}
 		self.view = view;
 
 		if let Some(observer) = &self.view_observer {

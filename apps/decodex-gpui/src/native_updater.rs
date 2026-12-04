@@ -19,15 +19,10 @@ mod platform {
 	impl Bridge {
 		pub(super) fn load() -> Result<Self, String> {
 			let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-			let contents = executable
-				.parent()
-				.and_then(std::path::Path::parent)
-				.filter(|p| p.file_name().is_some_and(|n| n == "Contents"))
+			let path = crate::ui_theme::native_bridge::bundled_library_path(&executable)
 				.ok_or("App installation requires Decodex.app.")?;
-			let path = CString::new(
-				contents.join("Frameworks/libDecodexMenuBar.dylib").to_string_lossy().as_bytes(),
-			)
-			.map_err(|e| e.to_string())?;
+			let path =
+				CString::new(path.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
 			// SAFETY: the library belongs to the running signed app. It remains loaded.
 			let image = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
 
@@ -98,7 +93,16 @@ impl NativeUpdater {
 	pub(crate) fn new() -> Self {
 		Self {
 			#[cfg(all(target_os = "macos", not(test)))]
-			bridge: platform::Bridge::load().ok(),
+			bridge: None,
+		}
+	}
+
+	/// Start the automatic update cycle after window setup. An explicit check can
+	/// initialize the same bridge if it arrives first.
+	pub(crate) fn start(&mut self) {
+		#[cfg(all(target_os = "macos", not(test)))]
+		if self.bridge.is_none() {
+			self.bridge = platform::Bridge::load().ok();
 		}
 	}
 

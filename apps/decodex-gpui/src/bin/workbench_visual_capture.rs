@@ -51,6 +51,12 @@ mod health_query;
 mod history_pager;
 #[path = "../keyboard_shortcuts.rs"] mod keyboard_shortcuts;
 #[cfg(target_os = "macos")]
+#[path = "../menubar_controller.rs"]
+mod menubar_controller;
+#[cfg(target_os = "macos")]
+#[path = "../menubar_surface.rs"]
+mod menubar_surface;
+#[cfg(target_os = "macos")]
 #[path = "probes/native_island.rs"]
 mod native_island;
 #[allow(dead_code)]
@@ -73,6 +79,9 @@ mod settings_surface;
 #[allow(dead_code)]
 #[path = "../shell.rs"]
 mod shell;
+#[cfg(target_os = "macos")]
+#[path = "../status_item_host.rs"]
+mod status_item_host;
 pub(crate) use shell::workspace_symbols;
 #[path = "../ui_cloudlet.rs"] mod ui_cloudlet;
 #[path = "../ui_empty.rs"] mod ui_empty;

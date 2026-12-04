@@ -402,26 +402,28 @@ impl AttestedAppServerProfile {
 
 		validated_working_directory(&command)?;
 
-		let phase = Phase::new("schema_version_attestation");
+		let _phase = Phase::new("schema_version_attestation");
 		let capability = ExactBuildLaunchCapability::attest_profile(&command)?;
 
+		// On macOS AppServerCommand::new selects only this build's managed component.
 		#[cfg(target_os = "macos")]
-		if let Some((build, generated)) = managed_codex::evidence(&command)? {
-			return Ok(Self { command, build, generated, capability });
-		}
-
-		let home = env::var_os("HOME")
-			.filter(|home| !home.is_empty())
-			.ok_or(SupervisionError::InvalidBinding)?;
-		let expected_codex_home = PathBuf::from(home).join(".codex");
-		let (build, generated, guard) =
-			attest_executable_for_home(&command, &expected_codex_home, timeout, None)?;
-
-		if guard.is_some() {
-			return Err(SupervisionError::CleanupUnavailable.into());
-		}
-
-		drop(phase);
+		let (build, generated) = {
+			let _ = timeout;
+			managed_codex::evidence(&command)?
+		};
+		#[cfg(not(target_os = "macos"))]
+		let (build, generated) = {
+			let home = env::var_os("HOME")
+				.filter(|home| !home.is_empty())
+				.ok_or(SupervisionError::InvalidBinding)?;
+			let expected_codex_home = PathBuf::from(home).join(".codex");
+			let (build, generated, guard) =
+				attest_executable_for_home(&command, &expected_codex_home, timeout, None)?;
+			if guard.is_some() {
+				return Err(SupervisionError::CleanupUnavailable.into());
+			}
+			(build, generated)
+		};
 
 		Ok(Self { command, build, generated, capability })
 	}

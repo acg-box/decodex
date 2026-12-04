@@ -296,9 +296,8 @@ impl Scene {
 					reduced,
 				);
 
-				// This sibling layer has a fixed paint order. One layer bound avoids
-				// inserting every artwork rectangle into GPUI's overlap tree.
-				window.paint_layer(mask.bounds, |window| {
+				// Pixel artwork shares one paint layer in a fixed order.
+				window.paint_layer(|window| {
 					for pixel in &pixels {
 						pixel.paint(window);
 					}

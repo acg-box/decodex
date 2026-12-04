@@ -1,6 +1,7 @@
 //! Opt-in qualification against an existing fixed-commit native artifact, without installation.
 use std::{env, fs, path::PathBuf};
 
+use memchr as _;
 use reqwest as _;
 use semver as _;
 use serde as _;

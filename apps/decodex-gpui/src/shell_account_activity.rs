@@ -14,9 +14,11 @@ use crate::{
 	ui_feedback::{self, Feedback},
 	ui_theme,
 };
-use decodex_protocol::{AccountDto, AccountProfileDto, AccountProfileResult};
+use decodex_protocol::{
+	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileResult,
+};
 #[cfg(any(test, feature = "visual-capture"))]
-use decodex_protocol::{AccountProfileDailyUsageDto, AccountProfileEmailDto, WireText};
+use decodex_protocol::{AccountProfileEmailDto, WireText};
 
 #[cfg(any(test, feature = "visual-capture"))]
 impl Shell {
@@ -56,13 +58,22 @@ impl Shell {
 }
 
 pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
+	panel_with_metrics(shell, account, |profile| settings_metrics(account, profile), chart)
+}
+
+pub(super) fn panel_with_metrics(
+	shell: &Shell,
+	account: &AccountDto,
+	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
+	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
+) -> AnyElement {
 	let snapshot = shell
 		.account_activity
 		.get(&account.account_id)
 		.map(|(snapshot, _)| snapshot)
 		.filter(|snapshot| snapshot.selected_revision == Some(account.account_revision));
 	let account = &account.account_id;
-	let mut content = gpui::div()
+	let content = gpui::div()
 		.id(SharedString::from(format!("account-activity-{}", account.as_str())))
 		.debug_selector({
 			let account = account.clone();
@@ -95,72 +106,78 @@ pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
 		},
 	};
 
-	content = content.child(
-		gpui::div().w_full().grid().grid_cols(2).gap_x(gpui::px(32.)).gap_y(gpui::px(4.)).children(
-			metrics(profile).into_iter().enumerate().map(|(index, (label, value))| {
-				gpui::div()
-					.id(("account-activity-metric", index))
-					.debug_selector({
-						let account = account.clone();
-						move || format!("account-activity-metric-{}-{index}", account.as_str())
-					})
-					.role(gpui::Role::Label)
-					.aria_label(format!("{label}: {value}"))
-					.flex()
-					.min_w_0()
-					.items_center()
-					.justify_between()
-					.gap_3()
-					.whitespace_nowrap()
-					.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_MUTED)).child(label))
-					.child(
-						gpui::div()
-							.flex_none()
-							.text_color(ui_theme::rgb(ui_theme::TEXT))
-							.font_features(ui_theme::tabular_figures())
-							.child(value),
-					)
-			}),
-		),
-	);
-
-	if !profile.daily_usage.is_empty() {
-		let peak = profile.daily_usage.iter().map(|day| day.tokens).max().unwrap_or(1).max(1);
-
-		content = content.child(
-			gpui::div()
-				.id("account-activity-chart")
-				.debug_selector(|| "account-activity-chart".into())
-				.h(gpui::px(18.))
-				.w_full()
-				.flex()
-				.items_end()
-				.gap(gpui::px(1.5))
-				.border_b_1()
-				.border_color(ui_theme::rgba(0xffffff16))
-				.children(profile.daily_usage.iter().enumerate().map(|(index, day)| {
-					let tip = format!("{}: {} tokens", day.start_date.as_str(), day.tokens);
-
-					gpui::div()
-						.id(("account-activity-day", index))
-						.flex_1()
-						.h(gpui::px(if day.tokens == 0 {
-							1.
-						} else {
-							(18. * (day.tokens as f32 / peak as f32).sqrt()).max(2.)
-						}))
-						.rounded(gpui::px(1.5))
-						.bg(ui_theme::rgb(if day.tokens == 0 { WB_TEXT_FAINT } else { WB_BLUE })
-							.opacity(0.65))
-						.hover_hint(tip.clone())
-				})),
-		);
-	}
-
-	content.into_any_element()
+	content.child(grid(profile)).children(daily_chart(&profile.daily_usage)).into_any_element()
 }
 
-fn metrics(profile: &AccountProfileDto) -> Vec<(&'static str, String)> {
+fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyElement {
+	let account = &account.account_id;
+	gpui::div()
+		.w_full()
+		.grid()
+		.grid_cols(2)
+		.gap_x(gpui::px(32.))
+		.gap_y(gpui::px(4.))
+		.children(metrics(profile).into_iter().enumerate().map(|(index, (label, value))| {
+			gpui::div()
+				.id(("account-activity-metric", index))
+				.debug_selector({
+					let account = account.clone();
+					move || format!("account-activity-metric-{}-{index}", account.as_str())
+				})
+				.role(gpui::Role::Label)
+				.aria_label(format!("{label}: {value}"))
+				.flex()
+				.min_w_0()
+				.items_center()
+				.justify_between()
+				.gap_3()
+				.whitespace_nowrap()
+				.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_MUTED)).child(label))
+				.child(
+					gpui::div()
+						.flex_none()
+						.text_color(ui_theme::rgb(ui_theme::TEXT))
+						.font_features(ui_theme::tabular_figures())
+						.child(value),
+				)
+		}))
+		.into_any_element()
+}
+
+pub(super) fn chart(records: &[AccountProfileDailyUsageDto]) -> Option<AnyElement> {
+	let peak = records.iter().map(|day| day.tokens).max()?.max(1);
+	Some(
+		gpui::div()
+			.id("account-activity-chart")
+			.debug_selector(|| "account-activity-chart".into())
+			.h(gpui::px(18.))
+			.w_full()
+			.flex()
+			.items_end()
+			.gap(gpui::px(1.5))
+			.border_b_1()
+			.border_color(ui_theme::rgba(0xffffff16))
+			.children(records.iter().enumerate().map(|(index, day)| {
+				let tip = format!("{}: {} tokens", day.start_date.as_str(), day.tokens);
+
+				gpui::div()
+					.id(("account-activity-day", index))
+					.flex_1()
+					.h(gpui::px(if day.tokens == 0 {
+						1.
+					} else {
+						(18. * (day.tokens as f32 / peak as f32).sqrt()).max(2.)
+					}))
+					.rounded(gpui::px(1.5))
+					.bg(ui_theme::rgb(if day.tokens == 0 { WB_TEXT_FAINT } else { WB_BLUE })
+						.opacity(0.65))
+					.hover_hint(tip.clone())
+			}))
+			.into_any_element(),
+	)
+}
+
+pub(super) fn metrics(profile: &AccountProfileDto) -> Vec<(&'static str, String)> {
 	let mut metrics = Vec::new();
 
 	if let Some(value) = profile.lifetime_tokens {

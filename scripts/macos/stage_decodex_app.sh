@@ -9,9 +9,9 @@ MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 FRAMEWORKS="$CONTENTS/Frameworks"
 HELPERS="$CONTENTS/Helpers"
-MENU_BAR_PACKAGE="$ROOT/apps/decodex-gpui/menubar"
-MENU_BAR_LIBRARY="libDecodexMenuBar.dylib"
-NATIVE_CLIENT_LIBRARY="libdecodex_app_client_ffi.dylib"
+NATIVE_PACKAGE="$ROOT/apps/decodex-gpui/native"
+# Running services can start dictation after the app is updated. Keep their library path.
+NATIVE_LIBRARY="libDecodexMenuBar.dylib"
 DEFAULT_SIGN_IDENTITY="4EBCADF6B4D513E45CE33EC6934C08DBB0F03D7F"
 DEFAULT_SIGN_TEAM_IDENTIFIER="4N949UKQ55"
 SIGN_IDENTITY=${DECODEX_APP_SIGN_IDENTITY:-$DEFAULT_SIGN_IDENTITY}
@@ -62,17 +62,16 @@ cp "$RUNTIME_LOCK" "$RESOURCES/codex-runtime.lock.json"
 cargo +stable build --locked --release --bin decodex-gpui
 cargo +stable build --locked --release --bin decodex
 cargo +stable build --locked --release -p decodex-pro-bridge --bin decodex-pro-bridge
-cargo +stable build --locked --release -p decodex-app-client-ffi --lib
-SWIFT_BIN=$(swift build --package-path "$MENU_BAR_PACKAGE" --force-resolved-versions -c release --product DecodexMenuBar --show-bin-path)
-swift build --package-path "$MENU_BAR_PACKAGE" --force-resolved-versions -c release --product DecodexMenuBar
+SWIFT_BIN=$(swift build --package-path "$NATIVE_PACKAGE" --force-resolved-versions -c release --product DecodexNative --show-bin-path)
+swift build --package-path "$NATIVE_PACKAGE" --force-resolved-versions -c release --product DecodexNative
 
 cp "$ROOT/apps/decodex-gpui/packaging/Info.plist" "$CONTENTS/Info.plist"
 cp "$BUILD_ROOT/release/decodex-gpui" "$MACOS/decodex-gpui"
 cp "$BUILD_ROOT/release/decodex" "$HELPERS/decodex"
 cp "$BUILD_ROOT/release/decodex-pro-bridge" "$HELPERS/decodex-pro-bridge"
-cp "$BUILD_ROOT/release/$NATIVE_CLIENT_LIBRARY" "$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY"
-cp "$SWIFT_BIN/$MENU_BAR_LIBRARY" "$FRAMEWORKS/$MENU_BAR_LIBRARY"
-SPARKLE_FRAMEWORK=$(find "$MENU_BAR_PACKAGE/.build/artifacts" -type d -path '*/macos-arm64_x86_64/Sparkle.framework' -print -quit)
+cp "$SWIFT_BIN/libDecodexNative.dylib" "$FRAMEWORKS/$NATIVE_LIBRARY"
+install_name_tool -id "@rpath/$NATIVE_LIBRARY" "$FRAMEWORKS/$NATIVE_LIBRARY"
+SPARKLE_FRAMEWORK=$(find "$NATIVE_PACKAGE/.build/artifacts" -type d -path '*/macos-arm64_x86_64/Sparkle.framework' -print -quit)
 test -n "$SPARKLE_FRAMEWORK"
 ditto "$SPARKLE_FRAMEWORK" "$FRAMEWORKS/Sparkle.framework"
 # Re-sign nested Sparkle code before its enclosing framework for library validation.
@@ -91,7 +90,7 @@ if [ -n "${DECODEX_SPARKLE_PUBLIC_KEY:-}" ]; then
 	plutil -insert SUAutomaticallyUpdate -bool true "$CONTENTS/Info.plist"
 fi
 mkdir -p "$RESOURCES/ThirdPartyNotices"
-cp "$MENU_BAR_PACKAGE/.build/checkouts/Sparkle/LICENSE" "$RESOURCES/ThirdPartyNotices/Sparkle-LICENSE.txt"
+cp "$NATIVE_PACKAGE/.build/checkouts/Sparkle/LICENSE" "$RESOURCES/ThirdPartyNotices/Sparkle-LICENSE.txt"
 cp "$ROOT/assets/licenses/libwebrtc.txt" "$RESOURCES/ThirdPartyNotices/libwebrtc.txt"
 cp "$ROOT/assets/licenses/ondine.txt" "$RESOURCES/ThirdPartyNotices/ondine.txt"
 cp "$ROOT/assets/licenses/codex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/codex-LICENSE.txt"
@@ -108,31 +107,26 @@ chmod 755 \
 	"$MACOS/decodex-gpui" \
 	"$HELPERS/decodex" \
 	"$HELPERS/decodex-pro-bridge" \
-	"$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY" \
-	"$FRAMEWORKS/$MENU_BAR_LIBRARY"
-
-python3 "$ROOT/scripts/macos/verify_decodex_bundle_contracts.py" \
-	--service "$HELPERS/decodex" \
-	--app-info "$CONTENTS/Info.plist" \
-	--native-client "$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY" \
-	--menu-bar "$FRAMEWORKS/$MENU_BAR_LIBRARY" \
-	--stamp-app-info
+	"$FRAMEWORKS/$NATIVE_LIBRARY"
 
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.cli "$HELPERS/decodex"
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
 	--identifier box.acg.decodex.research "$HELPERS/decodex-pro-bridge"
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
-	--identifier box.acg.decodex.native-client "$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY"
-codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
-	--identifier box.acg.decodex.menu-bar "$FRAMEWORKS/$MENU_BAR_LIBRARY"
+	--identifier box.acg.decodex.native "$FRAMEWORKS/$NATIVE_LIBRARY"
+python3 "$ROOT/scripts/macos/verify_decodex_bundle_contracts.py" \
+	--service "$HELPERS/decodex" \
+	--app-info "$CONTENTS/Info.plist" \
+	--native-library "$FRAMEWORKS/$NATIVE_LIBRARY" \
+	--stamp-app-info
+
 codesign --force --options runtime --timestamp=none --sign "$SIGN_IDENTITY" \
     --entitlements "$ROOT/apps/decodex-gpui/packaging/Decodex.entitlements" "$APP"
 for signed_path in \
 	"$HELPERS/decodex" \
 	"$HELPERS/decodex-pro-bridge" \
-	"$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY" \
-	"$FRAMEWORKS/$MENU_BAR_LIBRARY"
+	"$FRAMEWORKS/$NATIVE_LIBRARY"
 do
 	codesign --verify --strict --verbose=2 "$signed_path"
 	verify_signing_team "$signed_path"
@@ -150,7 +144,6 @@ test -f "$RESOURCES/StatusBarIcon.png"
 test ! -e "$CONTENTS/Library/LoginItems"
 test -x "$HELPERS/decodex"
 test -x "$HELPERS/decodex-pro-bridge"
-test -x "$FRAMEWORKS/$NATIVE_CLIENT_LIBRARY"
-test -x "$FRAMEWORKS/$MENU_BAR_LIBRARY"
+test -x "$FRAMEWORKS/$NATIVE_LIBRARY"
 
 printf '%s\n' "$APP"
