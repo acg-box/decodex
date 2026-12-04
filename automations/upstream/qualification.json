@@ -1,18 +1,18 @@
 {
   "version": 3,
   "status": "qualified_development_source",
-  "source_commit": "587c15118849b176cc99ae25c6d0dd1733045ac4",
-  "development_version": "0.171.0+decodex.587c151188",
-  "upstream_source_reference": "https://github.com/openai/codex/commit/587c15118849b176cc99ae25c6d0dd1733045ac4",
-  "decodex_main_baseline": "f0c7d6e9f774a4c4a270c2f2f35b058ff411c2e4",
-  "decodex_source_revision": "ab7cf2a3104a8b818d7289714a6adc85491f1dfe",
-  "delivery_reference": "https://github.com/acg-box/decodex/commit/ab7cf2a3104a8b818d7289714a6adc85491f1dfe",
-  "runtime_pin_sha256": "c92c7adba7da7b0df8bf24de2440fab94b60f0c11d349dd18b0e25491dc56c96",
+  "source_commit": "202bb2e64f5c8f468cd9118c67b34ccd6f172843",
+  "development_version": "0.171.0+decodex.202bb2e64f",
+  "upstream_source_reference": "https://github.com/openai/codex/commit/202bb2e64f5c8f468cd9118c67b34ccd6f172843",
+  "decodex_main_baseline": "0b452db44e821fbae1959820b687f96004f67e34",
+  "decodex_source_revision": "826e5dfa583ecf992199b377e4736dd4f4912634",
+  "delivery_reference": "https://github.com/acg-box/decodex/commit/826e5dfa583ecf992199b377e4736dd4f4912634",
+  "runtime_pin_sha256": "e197fb7ae6ea8184f0ed001715b9720ea31c79c05d90da152a01eb68f0b7411a",
   "source_integrity": {
-    "commit": "587c15118849b176cc99ae25c6d0dd1733045ac4",
-    "tree": "4cc2af69556eac0ee4c265411cbde075011623a8",
-    "archive_sha256": "2a982d6773c90fa2bc7f5bd3191a8c7ec7b455c468a854ce2cba0f73fbabe6f2",
-    "entries": 10687,
+    "commit": "202bb2e64f5c8f468cd9118c67b34ccd6f172843",
+    "tree": "c929a61ea81601c8a1b361358bb27d2706ac8a49",
+    "archive_sha256": "72350c2e936ec4c6ae6482c1ab911bd0c6bedd4b3246977f518250286fefe55d",
+    "entries": 10716,
     "differences": 0
   },
   "development_preparation": {
@@ -20,25 +20,25 @@
     "result": "Ready",
     "prepared_source": {
       "codex-rs/Cargo.lock": {
-        "archive_sha256": "702da3df523e6e7d7e1fb7e0a6db5656a828388ac014cda0e15b3ed3ec785888",
-        "prepared_sha256": "e024eace4f6cf067d76453505d4a4cf09ae28a1f0d7d022c43b350d808b13d08"
+        "archive_sha256": "f81ea81ef073525c758f3c55a70e7bc07cb9af395ac6a70740f6a460bbb4bdbc",
+        "prepared_sha256": "0b40e4e49c7b41ce0353442756fe58647afad4edd19d6978595c3695fd37f2f8"
       },
       "codex-rs/Cargo.toml": {
         "archive_sha256": "34cf85526425d7f0ef1307e8adcd0bfda993ff1b2334cc747407d4fe4baf3d75",
-        "prepared_sha256": "65ee47b883be8a58483a393416ebd2efe164b55751b519c592f75f31865bd4c4"
+        "prepared_sha256": "bbf9c36be54c302e10c8e0aad75ed749c46786bd5cf055af531c449d7d8da660"
       },
       "codex-rs/rust-toolchain.toml": {
         "archive_sha256": "913d7e9d7adcd7abfeb0c4554c39a5a57c3cf84a694bc6a6aeae038a1f6ae33b",
         "prepared_sha256": "cb358b5f3f066eb6d2c15d537c362ca217d7b963739360b04057c685bd469086"
       }
     },
-    "scope": "The repository builder compiled the verified archive with stable Rust and the checked dependency graph. The configured host signing identity signed the staged components. Isolated prepare-codex imported the verified package. Each imported component and the launcher matched the staged bytes."
+    "scope": "The repository builder used stable Rust and the verified source archive. Signing used the configured host identity. Isolated prepare-codex imported the package. All four signed components and the launcher matched the staged bytes."
   },
   "schema_identity": {
     "source": "exact signed CLI",
     "experimental_files": 488,
-    "fingerprint": "966174e0c20c1a3b76359ee8901a7110a51ba65cb59b81e84d10faacb167bc5c",
-    "cli_version": "codex-cli 0.171.0+decodex.587c151188",
+    "fingerprint": "74fed62bc03951768b003d7e18e35993e9b2b95ce13aeafab1a9dd8a04df8da6",
+    "cli_version": "codex-cli 0.171.0+decodex.202bb2e64f",
     "schema_document_paths": [
       "ClientRequest.json",
       "ServerRequest.json",
@@ -53,43 +53,43 @@
     ]
   },
   "artifact": {
-    "source_commit": "587c15118849b176cc99ae25c6d0dd1733045ac4",
-    "source_archive_sha256": "2a982d6773c90fa2bc7f5bd3191a8c7ec7b455c468a854ce2cba0f73fbabe6f2",
-    "schema_sha256": "966174e0c20c1a3b76359ee8901a7110a51ba65cb59b81e84d10faacb167bc5c",
+    "source_commit": "202bb2e64f5c8f468cd9118c67b34ccd6f172843",
+    "source_archive_sha256": "72350c2e936ec4c6ae6482c1ab911bd0c6bedd4b3246977f518250286fefe55d",
+    "schema_sha256": "74fed62bc03951768b003d7e18e35993e9b2b95ce13aeafab1a9dd8a04df8da6",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "5aaf01289ae1fc81970e01bd532098d07fe7af3d4d68884dc6904f8b7c345994",
-        "bytes": 278007472,
+        "sha256": "e311039f798591002be7b72c2b6bd6a6a787e4f259f9fa235436e47879e84bd5",
+        "bytes": 279049472,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "2f694e9db82d4225261099c87440ef92fcd037d0",
+        "cdhash": "41dc86d125494f44f1fc3cc980362f06b4ceacb8",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "cc1b7b8ca399de3f9b54034623fad7419a417f9ad35107aae45a9ca68ebceb13",
-        "bytes": 59330688,
+        "sha256": "425f97ccdc53f25eda85f1b4270a4e05de117826d2aad4aee003ade18c854f28",
+        "bytes": 59347328,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "d2cf49d077bd93d0ac36d94325f31c2b52c3c387",
+        "cdhash": "81d4938f0f642807180d5cf5ff21e8811384d7d3",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "76c549d8af5c7cc73fc22fc4a1895e0b9bde961adb5dc585d062e8d70c7df38f",
-        "bytes": 66282576,
+        "sha256": "6cd0a27d98ba7390287fe339135ed3b94af24e669e8a83be3c2685292fcf7584",
+        "bytes": 66266624,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "1a0c1f73ac0a6dd2eb9d6cb5ee7b6759c1a88dbe",
+        "cdhash": "534e1f4eaf67b3534b454e2e159643a4ba5b83bd",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "b51f705195e1681ed68062db674976604775ae8fbca3c9b5f9d82026a465abb3",
+        "sha256": "16e7d89e52daacbb71b676b6a7be1fe2265893a43300c41de88c4fd2097dcee4",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": null,
@@ -101,9 +101,9 @@
     "launcher_sha256": "50ab38ba21d0d9f8346f32f41848382f15b556190f3c7a07e885a4fb73e379c8"
   },
   "retained_source_inclusion": {
-    "previous_selected_source": "84b853b217c6d43cef0b79391bd7d80f26680de3",
+    "previous_selected_source": "587c15118849b176cc99ae25c6d0dd1733045ac4",
     "previous_source_is_ancestor": true,
-    "previous_qualification": "https://github.com/acg-box/decodex/blob/f0c7d6e9f774a4c4a270c2f2f35b058ff411c2e4/automations/upstream/qualification.json",
+    "previous_qualification": "https://github.com/acg-box/decodex/blob/0b452db44e821fbae1959820b687f96004f67e34/automations/upstream/qualification.json",
     "decodex_integration": [
       {
         "reference": "https://github.com/acg-box/decodex/commit/a9f57bd540705399d10e66c3fedb8badb760d0b0",
@@ -124,6 +124,11 @@
         "reference": "https://github.com/acg-box/decodex/commit/82b0814a542944858f895b0c645645141abff77e",
         "contract": "Restore compacted-turn usage during native cold resume and retain hook-mediated review behavior.",
         "check": "installed_native_usage_restores_agent_baseline_after_cold_resume"
+      },
+      {
+        "reference": "https://github.com/acg-box/decodex/commit/ab7cf2a3104a8b818d7289714a6adc85491f1dfe",
+        "contract": "Keep the active Work identity and application instructions after the answered user input when background compaction falls back.",
+        "check": "crates/decodex-runtime/tests/native_qualification/async_compaction.py#main"
       }
     ],
     "scope": "The official source includes the previous runtime. The merged application fixes remain in the tested Decodex source. The selected native regressions cover their retained consumers."
@@ -145,24 +150,15 @@
       "DECODEX_CODEX_DEVELOPMENT_RUNTIME": "<signed package>",
       "DECODEX_REVIEW_SCHEMA": "<fresh experimental schema directory>",
       "recap": "Use the isolated account home, marker files and component import from scripts/vnext/run_native_regression.py. Set DECODEX_TEST_PROMPT_REVERT=1. Execute from the owned worktree.",
-      "DECODEX_TEST_PREVIOUS_CODEX_BINARY": "Prior qualified CLI for the cross-version upgrade case."
+      "DECODEX_TEST_PREVIOUS_CODEX_BINARY": "Prior qualified CLI for the cross-version upgrade case.",
+      "attached_fork": "The separate native_attached_fork scenario enables DECODEX_TEST_NATIVE_FORK=1 in place of prompt revert."
     },
-    "registered": 22,
-    "executed": 22,
-    "passed": 22,
+    "registered": 20,
+    "executed": 20,
+    "passed": 20,
     "failed": 0,
     "unmatched_selectors": [],
     "cases": [
-      {
-        "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::compaction::installed_native_streams_auto_compaction_and_resumes_its_checkpoint",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs",
-        "source_sha256": "72b75c0a5d3c71d440ea55a3254fd09cfc80e46e994dceda55e7240ec753701b",
-        "executed": 1,
-        "passed": 1,
-        "exit_code": 0,
-        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
-      },
       {
         "crate": "decodex_runtime",
         "selector": "account_launch::agent_process::native_tests::usage::installed_native_usage_restores_agent_baseline_after_cold_resume",
@@ -175,9 +171,19 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::permissions::installed_permission_selection_publishes_and_survives_native_restart",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs",
-        "source_sha256": "bdc7b2bcbc94f5258c5390cbb2ec4d5839f1e90000d89db635dd4a743e2e9b60",
+        "selector": "account_launch::agent_process::native_tests::project_work::installed_board_reply_uses_original_topic_after_restart",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
+        "source_sha256": "075ad18cb65ffc2d655babe1bed7032bb79fb76e396bd1fc206307def16e35c2",
+        "executed": 1,
+        "passed": 1,
+        "exit_code": 0,
+        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
+      },
+      {
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::cold_settings::recap_socket::manage_unclaimed_catalog_threads_through_the_public_service",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
+        "source_sha256": "cb270aa20749716412f2558f6bb4af9629a7423ea149a94017298e43072934f6",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -195,16 +201,6 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::file_approval::installed_native_file_approval_saves_live_diff_before_history_and_declines_once",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_file_approval_tests.rs",
-        "source_sha256": "82e164ef1f001147cfddda18bc4c98a0873bb73f04439f5da355eb650edd21ed",
-        "executed": 1,
-        "passed": 1,
-        "exit_code": 0,
-        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
-      },
-      {
-        "crate": "decodex_runtime",
         "selector": "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_answer_after_compaction_and_restart",
         "source": "crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs",
         "source_sha256": "81b238444dbc248a22dd6ade2f7eed0d5a415c0bfbf98225d3a0f538562e136a",
@@ -215,29 +211,9 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::hook_settings::installed_hook_settings_read_inherited_hooks_in_linked_worktree",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs",
-        "source_sha256": "60fdcb5169f577c54052a828e186727bb35cefcfdc7f6dc5e611173badd46789",
-        "executed": 1,
-        "passed": 1,
-        "exit_code": 0,
-        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
-      },
-      {
-        "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::code_mode::installed_native_parallel_dynamic_tools_preserve_ids_and_result_order",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs",
-        "source_sha256": "9ee4e9dd6b4867a2c57c4f775549f397352303f478a118d98d55841ba8afd539",
-        "executed": 1,
-        "passed": 1,
-        "exit_code": 0,
-        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
-      },
-      {
-        "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs",
-        "source_sha256": "10fe6f91c6e27f5fcb39fc1bd008ff722d990ac4dcb47be991a6a89f58140fa0",
+        "selector": "account_launch::agent_process::native_tests::compaction::installed_native_streams_auto_compaction_and_resumes_its_checkpoint",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs",
+        "source_sha256": "72b75c0a5d3c71d440ea55a3254fd09cfc80e46e994dceda55e7240ec753701b",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -265,9 +241,9 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::realtime::installed_native_realtime_history_survives_agent_and_cold_bridge",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_realtime_tests.rs",
-        "source_sha256": "d164163cbdfd2e280635000db69c55e3ad88b191a6737a8d4abfbc960cbfe6a2",
+        "selector": "account_launch::agent_process::native_tests::cold_settings::recap_socket::installed_recap_public_socket_preserves_parent_and_exact_request_identity",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
+        "source_sha256": "cb270aa20749716412f2558f6bb4af9629a7423ea149a94017298e43072934f6",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -285,9 +261,9 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::project_work::installed_board_reply_uses_original_topic_after_restart",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs",
-        "source_sha256": "075ad18cb65ffc2d655babe1bed7032bb79fb76e396bd1fc206307def16e35c2",
+        "selector": "account_launch::agent_process::native_tests::discovery::installed_native_mcp_capabilities_survive_tool_discovery_failure",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs",
+        "source_sha256": "e90c8c6714b30209979f81fafd8d9263f8ff163bf9b9554625810bfa2b5149f3",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -295,9 +271,9 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::reviewer::store::live_model::child_model::installed_native_child_inherits_updated_step_model",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs",
-        "source_sha256": "f6e20a8e09dc9c4163d29bc89232ea3ef5cfc7300684eeae30fa036de8c8e6d6",
+        "selector": "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs",
+        "source_sha256": "e90c8c6714b30209979f81fafd8d9263f8ff163bf9b9554625810bfa2b5149f3",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -305,7 +281,27 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::registration::registered_and_created_agents_create_work_after_cold_resume",
+        "selector": "account_launch::agent_process::native_tests::discovery::installed_native_enterprise_mcp_requires_thread_and_rejects_project_downgrade",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs",
+        "source_sha256": "e90c8c6714b30209979f81fafd8d9263f8ff163bf9b9554625810bfa2b5149f3",
+        "executed": 1,
+        "passed": 1,
+        "exit_code": 0,
+        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
+      },
+      {
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::code_mode::installed_native_parallel_dynamic_tools_preserve_ids_and_result_order",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs",
+        "source_sha256": "9ee4e9dd6b4867a2c57c4f775549f397352303f478a118d98d55841ba8afd539",
+        "executed": 1,
+        "passed": 1,
+        "exit_code": 0,
+        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
+      },
+      {
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode",
         "source": "crates/decodex-runtime/src/account_launch/agent_process_native_registration_tests.rs",
         "source_sha256": "10fe6f91c6e27f5fcb39fc1bd008ff722d990ac4dcb47be991a6a89f58140fa0",
         "executed": 1,
@@ -315,9 +311,9 @@
       },
       {
         "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::cold_settings::recap_socket::manage_unclaimed_catalog_threads_through_the_public_service",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
-        "source_sha256": "cb270aa20749716412f2558f6bb4af9629a7423ea149a94017298e43072934f6",
+        "selector": "account_launch::agent_process::native_tests::realtime::installed_native_realtime_history_survives_agent_and_cold_bridge",
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_realtime_tests.rs",
+        "source_sha256": "d164163cbdfd2e280635000db69c55e3ad88b191a6737a8d4abfbc960cbfe6a2",
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
@@ -358,57 +354,90 @@
         "selector": "account_launch::agent_process::native_tests::cold_settings::recap_socket::installed_recap_public_socket_preserves_parent_and_exact_request_identity",
         "source": "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs",
         "source_sha256": "cb270aa20749716412f2558f6bb4af9629a7423ea149a94017298e43072934f6",
-        "executed": 1,
-        "passed": 1,
-        "exit_code": 0,
-        "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
-      },
-      {
-        "crate": "decodex_runtime",
-        "selector": "account_launch::agent_process::native_tests::hook_settings::installed_hook_trust_enablement_and_modified_content_are_independent",
-        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs",
-        "source_sha256": "60fdcb5169f577c54052a828e186727bb35cefcfdc7f6dc5e611173badd46789",
+        "scenario": "native_attached_fork",
+        "environment": {
+          "DECODEX_TEST_NATIVE_FORK": "1"
+        },
         "executed": 1,
         "passed": 1,
         "exit_code": 0,
         "entrypoint": "compiled libtest --ignored --exact <selector> --test-threads=1 --nocapture"
       }
-    ]
+    ],
+    "unique_selectors": 19
   },
   "direct_protocol_regressions": [
     {
       "source": "crates/decodex-runtime/tests/native_qualification/async_compaction.py",
+      "source_sha256": "b0aa289ace7f6a20b89e764c6d1b770ab215207e823cc41f4442a2bb95ea6106",
       "symbol": "main",
-      "source_sha256": "d8731e23c44176eb2119068e1d37f2350084f861072314ff2401ec665de187b3",
       "registered": 1,
+      "executed": 1,
       "passed": true,
       "exit_code": 0,
-      "executed": 1,
-      "command": "python3 crates/decodex-runtime/tests/native_qualification/async_compaction.py"
+      "command": "python3 crates/decodex-runtime/tests/native_qualification/async_compaction.py",
+      "result": {
+        "status": "passed",
+        "requests": 5,
+        "behavior": "Closed background receiver falls back to a usable foreground checkpoint."
+      }
     },
     {
       "source": "crates/decodex-runtime/tests/native_qualification/command_hooks.py",
-      "symbol": "main",
       "source_sha256": "369a93ff63a36048bddf87ad60c04aa376f2907cf51b5115b13a07b88a63973a",
+      "symbol": "main",
       "registered": 1,
+      "executed": 1,
       "passed": true,
       "exit_code": 0,
+      "command": "python3 crates/decodex-runtime/tests/native_qualification/command_hooks.py",
+      "result": {
+        "status": "passed",
+        "hook_count": 3,
+        "model_requests": 2,
+        "source_commit": "202bb2e64f5c8f468cd9118c67b34ccd6f172843",
+        "limits": "Isolated local command, hook stdin and hook process cwd; no remote executor."
+      }
+    },
+    {
+      "source": "crates/decodex-runtime/tests/native_qualification/prediction_compaction.py",
+      "source_sha256": "b78e89812c6ebe72517a2266f51e40ae5caf630dff57b8e623cd6f7e5070783f",
+      "symbol": "main",
+      "registered": 1,
       "executed": 1,
-      "command": "python3 crates/decodex-runtime/tests/native_qualification/command_hooks.py"
+      "passed": true,
+      "exit_code": 0,
+      "command": "python3 crates/decodex-runtime/tests/native_qualification/prediction_compaction.py",
+      "result": {
+        "status": "passed",
+        "cases": [
+          {
+            "history_mode": "legacy",
+            "requests": 7,
+            "sample_compactions": 0,
+            "prediction_compactions": 0,
+            "source_compactions": 1
+          },
+          {
+            "history_mode": "paginated",
+            "requests": 7,
+            "sample_compactions": 0,
+            "prediction_compactions": 0,
+            "source_compactions": 1
+          }
+        ]
+      }
     }
   ],
   "fixture_source_sha256": {
     "crates/decodex-codex/src/schema.rs": "8ca8865cf9afc453da637f02c2dae03ce40bdf399272de72edce6b8e6bda1035",
     "crates/decodex-components/tests/development.rs": "0ccbd7b95fb091a8b686f9bb51851a94effa6c3fb66b8d838eb49284723156b5",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs": "f6e20a8e09dc9c4163d29bc89232ea3ef5cfc7300684eeae30fa036de8c8e6d6",
     "crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs": "9ee4e9dd6b4867a2c57c4f775549f397352303f478a118d98d55841ba8afd539",
     "crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs": "72b75c0a5d3c71d440ea55a3254fd09cfc80e46e994dceda55e7240ec753701b",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_file_approval_tests.rs": "82e164ef1f001147cfddda18bc4c98a0873bb73f04439f5da355eb650edd21ed",
+    "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs": "e90c8c6714b30209979f81fafd8d9263f8ff163bf9b9554625810bfa2b5149f3",
     "crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs": "896ee1dc29e494ea12c99ebccd8efba6b572c2689dbea036395e1f90c9f8fbd4",
     "crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs": "81b238444dbc248a22dd6ade2f7eed0d5a415c0bfbf98225d3a0f538562e136a",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs": "60fdcb5169f577c54052a828e186727bb35cefcfdc7f6dc5e611173badd46789",
     "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs": "afb9f3033336af7b6b0ef291bb8ec0c9392caec1f4bafe034cc4ebf1c4bebdc1",
-    "crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs": "bdc7b2bcbc94f5258c5390cbb2ec4d5839f1e90000d89db635dd4a743e2e9b60",
     "crates/decodex-runtime/src/account_launch/agent_process_native_prediction_tests.rs": "83a94ea0b31c243ffbfe9337325a3b6e82c73f4a9957f0f6ef2b4246f10e103e",
     "crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs": "075ad18cb65ffc2d655babe1bed7032bb79fb76e396bd1fc206307def16e35c2",
     "crates/decodex-runtime/src/account_launch/agent_process_native_realtime_tests.rs": "d164163cbdfd2e280635000db69c55e3ad88b191a6737a8d4abfbc960cbfe6a2",
@@ -417,9 +446,10 @@
     "crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs": "92ca3f45f7a5b9ee9df7b4e9d306e07638526a965a72a88644aa78466055f6f1",
     "crates/decodex-runtime/src/account_launch/agent_process_native_sample_tests.rs": "fd9b303666903a80a7d45c8806c0d435dcdb48a3e6a6b313209e9d0672cac5e3",
     "crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs": "0f9c8f812b2ecb3460729d939958e8b277db666cb28bce10e95f948ea4f1261a",
-    "crates/decodex-runtime/tests/native_qualification/async_compaction.py": "d8731e23c44176eb2119068e1d37f2350084f861072314ff2401ec665de187b3",
+    "crates/decodex-runtime/tests/native_qualification/async_compaction.py": "b0aa289ace7f6a20b89e764c6d1b770ab215207e823cc41f4442a2bb95ea6106",
     "crates/decodex-runtime/tests/native_qualification/command_hooks.py": "369a93ff63a36048bddf87ad60c04aa376f2907cf51b5115b13a07b88a63973a",
     "crates/decodex-runtime/tests/native_qualification/native_session.py": "ae24e58b6ed7404fce007e174fce23aa5ff49038b8b1e77818f59313fdc4aa1f",
+    "crates/decodex-runtime/tests/native_qualification/prediction_compaction.py": "b78e89812c6ebe72517a2266f51e40ae5caf630dff57b8e623cd6f7e5070783f",
     "scripts/macos/build_codex_source.mts": "44225ba7067b143f2613cc02f0482c7875982919edf4af3720fb273db1d4459c",
     "scripts/macos/prepare_codex.mts": "4d85b6503324c5e81366b10eeaa7f6e41e2c92a9864bb7d61bb90fe34afc4f4b",
     "scripts/macos/version_codex_source.py": "4b140d89c39cd1021c19033cd30e944486acdb19f5ffd40bc27bcf720aa4964d",
@@ -447,25 +477,28 @@
     "scope": "The isolated public-socket fixture enables prompt revert and checks retained conversation identity."
   },
   "linked_worktree_hook_inventory": {
-    "selector": "account_launch::agent_process::native_tests::hook_settings::installed_hook_settings_read_inherited_hooks_in_linked_worktree",
-    "scope": "The linked worktree retains the inherited hook inventory."
+    "historical_qualification": "https://github.com/acg-box/decodex/blob/0b452db44e821fbae1959820b687f96004f67e34/automations/upstream/qualification.json#linked_worktree_hook_inventory",
+    "scope": "The loader test moved upstream. Prior linked-worktree inventory execution retains its original artifact and limits."
   },
   "math_presentation": {
-    "historical_qualification": "https://github.com/acg-box/decodex/blob/f0c7d6e9f774a4c4a270c2f2f35b058ff411c2e4/automations/upstream/qualification.json#math_presentation",
+    "historical_qualification": "https://github.com/acg-box/decodex/blob/0b452db44e821fbae1959820b687f96004f67e34/automations/upstream/qualification.json#math_presentation",
     "scope": "Prior desktop rendering results retain their original source and limits."
   },
   "baseline_execution": {
-    "source": "84b853b217c6d43cef0b79391bd7d80f26680de3",
-    "cli_sha256": "74dbf7edb2c675c1cca134d1fda87cc276000c6abc39cc2655e3f1c17dcb8b7b",
+    "source": "587c15118849b176cc99ae25c6d0dd1733045ac4",
+    "cli_sha256": "5aaf01289ae1fc81970e01bd532098d07fe7af3d4d68884dc6904f8b7c345994",
     "cases": [
       {
-        "command": "python3 crates/decodex-runtime/tests/native_qualification/async_compaction.py",
-        "source_sha256": "d8731e23c44176eb2119068e1d37f2350084f861072314ff2401ec665de187b3",
+        "source": "crates/decodex-runtime/tests/native_qualification/prediction_compaction.py",
+        "source_sha256": "b78e89812c6ebe72517a2266f51e40ae5caf630dff57b8e623cd6f7e5070783f",
+        "symbol": "main",
         "registered": 1,
         "executed": 1,
         "passed": false,
         "exit_code": 1,
-        "observed": "After compaction both active work context entries preceded the answered user request. The provider received five requests."
+        "command": "python3 crates/decodex-runtime/tests/native_qualification/prediction_compaction.py",
+        "result": null,
+        "observed": "With legacy history the previous CLI sent an extra background compaction request in a prediction fork. The positive source control also compacted. The same fixture passed in legacy and paginated history on the candidate."
       }
     ]
   },
@@ -475,10 +508,10 @@
     "scope": "The upstream PR check observations and inspected tests are recorded per revision."
   },
   "limits": [
-    "Isolated native processes, loopback services and temporary homes. No installed desktop, live account or release qualification.",
-    "The automation work-wake regression checks user and additional-context order after fallback to foreground compaction. The case does not require transient wake output to survive compaction.",
-    "Native hook and approval fixtures cover the configured hook inventory, approval delivery and reviewer state. Intercepted patch authorization, V1 session isolation and HTTP signaling log redaction were reviewed in upstream source.",
-    "Realtime qualification covers loopback history. It does not exercise Cloud signaling, hardware audio or live WebRTC."
+    "Isolated signed CLI and helpers with loopback providers. Desktop installation, external providers, audio hardware and release acceptance were outside execution.",
+    "The prediction fixture checks source, sample, tool continuation and a second prediction turn under background compaction in both history modes. Provider context-exhaustion and explicit model-requested resets were outside this fixture.",
+    "Host-injected watches, MCP approval stores, Guardian V3, and nonempty model-ID alias copying were reviewed in source. The public branch fixture exercises supported fork behavior.",
+    "Upstream PR check rollups are observations. No upstream test was run or counted as a pass."
   ],
   "decodex_validation": {
     "checks": [
