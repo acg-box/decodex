@@ -82,6 +82,8 @@ sources:
     resource: repo://crates/decodex-components/tests/development.rs
   - id: openwiki-source-08dbb31668b58707418687d2
     resource: repo://crates/decodex-components/tests/official_release.rs
+  - id: openwiki-source-2c430be4c0b9757cb1299437
+    resource: repo://crates/decodex-protocol/src/mcp_elicitation.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
@@ -160,6 +162,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-68c0cea9607a3a9d21f616f0
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_form_server.py
+  - id: openwiki-source-50ac7fac56ec27bd7e8f03db
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs
   - id: openwiki-source-24139c353e393a9759b0267a
     resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
   - id: openwiki-source-a971234e5ca5a4b35baa852d
@@ -248,10 +254,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-03T20:27:25.027Z" }
+generated: { by: "codex", at: "2026-12-04T20:30:51.088Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T20:27:25.027Z
+    at: 2026-12-04T20:30:51.088Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -286,6 +292,8 @@ For the exact CLI, helpers, schema, executed tests and limits, read the [compone
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
+
+The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
 
 The command approval fixture keeps the item ID from the original request. After the user declines the command and the native process restarts, the Decodex history reader must return that item with the status `declined`. This check uses the saved thread and turn IDs. [Reviewer fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs)
 
