@@ -8,9 +8,8 @@ use ui_theme::{BODY_LINE_HEIGHT, BODY_SIZE, COMPOSER_SUGGESTION_GAP};
 use crate::{
 	composer_input::{
 		self, App, Bounds, ComposerInput, Element, ElementId, ElementInputHandler, Entity,
-		GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString,
-		Style, TextRun, UnderlineStyle, Window, WrappedLine, cursor, hint::SuggestionActions,
-		ui_theme,
+		GlobalElementId, InspectorElementId, LayoutId, Pixels, Point, SharedString, Style, TextRun,
+		UnderlineStyle, Window, WrappedLine, cursor, hint::SuggestionActions, ui_theme,
 	},
 	ui_motion,
 };
@@ -18,14 +17,6 @@ use crate::{
 pub(super) struct ComposerTextElement {
 	pub(super) input: Entity<ComposerInput>,
 }
-impl IntoElement for ComposerTextElement {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for ComposerTextElement {
 	type PrepaintState = TextPaint;
 	type RequestLayoutState = Option<SuggestionActions>;

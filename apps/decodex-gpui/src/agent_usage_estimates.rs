@@ -201,7 +201,7 @@ fn amount_label(estimate: &decodex_protocol::ThreadUsageEstimate) -> Option<Stri
 	Some(if estimate.native_usage_usd_micros.is_some() { amount } else { format!("≈ {amount}") })
 }
 
-pub(super) fn currency(value: u64) -> String {
+pub(crate) fn currency(value: u64) -> String {
 	if value > 0 && value < 10_000 {
 		return "< $0.01".into();
 	}

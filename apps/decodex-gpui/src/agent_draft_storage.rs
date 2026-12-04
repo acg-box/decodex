@@ -167,49 +167,29 @@ impl AgentSurface {
 		snapshot: &AgentSnapshotDto,
 		cx: &mut Context<Self>,
 	) {
-		let mut closed: BTreeMap<_, _> = snapshot
-			.work_items
-			.iter()
-			.filter(|work| snapshot.archived_work_ids.contains(&work.id))
-			.filter_map(|work| {
-				work.codex_thread_id.as_ref().map(|thread| (work.id.clone(), thread.clone()))
-			})
-			.collect();
-
-		if !snapshot.connection_initializing
-			&& let Some(previous) =
-				self.snapshot.as_ref().filter(|old| old.runtime_source == snapshot.runtime_source)
-		{
-			closed.extend(
-				previous
-					.work_items
-					.iter()
-					.filter(|work| !snapshot.work_items.iter().any(|current| current.id == work.id))
-					.filter_map(|work| {
-						work.codex_thread_id
-							.as_ref()
-							.map(|thread| (work.id.clone(), thread.clone()))
-					}),
-			);
-		}
-
 		let Some(profile) = self.profile.as_ref().and_then(|profile| {
 			self.draft_profiles.storage.document.profiles.get_mut(&profile.draft_scope_key())
 		}) else {
 			return;
 		};
+		let previous = self.snapshot.as_ref().filter(|old| {
+			!snapshot.connection_initializing && old.runtime_source == snapshot.runtime_source
+		});
 		let before = profile.messages.len();
-
 		profile.messages.retain(|_, message| {
-			message.state != DesktopMessageState::Failed
-				|| !message.owner.as_ref().is_some_and(|owner| {
-					closed.get(owner.as_str()).is_some_and(|thread| {
-						message
-							.thread_id
-							.as_ref()
-							.is_some_and(|original| original.as_str() == thread)
-					})
-				})
+			let (DesktopMessageState::Failed, Some(owner), Some(thread)) =
+				(message.state, message.owner.as_ref(), message.thread_id.as_ref())
+			else {
+				return true;
+			};
+			let owner = owner.as_str();
+			let closed = match snapshot.work_items.iter().find(|work| work.id == owner) {
+				Some(work) if snapshot.archived_work_ids.contains(owner) => Some(work),
+				Some(_) => None,
+				None =>
+					previous.and_then(|old| old.work_items.iter().find(|work| work.id == owner)),
+			};
+			!closed.is_some_and(|work| work.codex_thread_id.as_deref() == Some(thread.as_str()))
 		});
 
 		if before != profile.messages.len() {
@@ -2212,10 +2192,11 @@ mod message_tests {
 				.unwrap()
 				.codex_thread_id = Some("native-thread".into());
 
-			for (key, owner, state) in [
-				("failed", "agent", DesktopMessageState::Failed),
-				("unknown", "agent", DesktopMessageState::Unconfirmed),
-				("other", "release", DesktopMessageState::Failed),
+			for (key, owner, thread, state) in [
+				("failed", "agent", "native-thread", DesktopMessageState::Failed),
+				("prior-thread", "agent", "prior-thread", DesktopMessageState::Failed),
+				("unknown", "agent", "native-thread", DesktopMessageState::Unconfirmed),
+				("other", "release", "native-thread", DesktopMessageState::Failed),
 			] {
 				let message = DesktopMessage {
 					action: AgentActionDto::Send {
@@ -2223,7 +2204,7 @@ mod message_tests {
 						text: HistoryText::new("Original input").unwrap(),
 					},
 					owner: Some(EntityId::new(owner).unwrap()),
-					thread_id: Some(decodex_protocol::WireText::new("native-thread").unwrap()),
+					thread_id: Some(decodex_protocol::WireText::new(thread).unwrap()),
 					text: "Original input".into(),
 					state,
 					error: None,
@@ -2234,7 +2215,18 @@ mod message_tests {
 
 			s.composer.update(cx, |input, cx| input.set_content("Keep the current editor", cx));
 
-			let mut archived = s.snapshot.clone().unwrap();
+			let snapshot = s.snapshot.clone().unwrap();
+			let mut missing = snapshot.clone();
+			missing.work_items.retain(|work| work.id != "agent");
+			missing.connection_initializing = true;
+			s.retire_archived_messages(&missing, cx);
+			assert_eq!(s.retained_messages().len(), 4);
+			missing.connection_initializing = false;
+			missing.runtime_source = Some(EntityId::new("another-runtime").unwrap());
+			s.retire_archived_messages(&missing, cx);
+			assert_eq!(s.retained_messages().len(), 4);
+
+			let mut archived = snapshot;
 
 			archived.archived_work_ids.insert("agent".into());
 			s.retire_archived_messages(&archived, cx);
@@ -2245,7 +2237,20 @@ mod message_tests {
 				.map(|(key, _)| key.as_str().to_owned())
 				.collect::<Vec<_>>();
 
-			assert_eq!(keys, vec!["other", "unknown"]);
+			assert_eq!(keys, vec!["other", "prior-thread", "unknown"]);
+
+			// A row that disappears from a ready snapshot also retires its own thread.
+			s.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|work| work.id == "agent")
+				.unwrap()
+				.codex_thread_id = Some("prior-thread".into());
+			missing.runtime_source = archived.runtime_source;
+			s.retire_archived_messages(&missing, cx);
+			assert_eq!(s.retained_messages().len(), 2);
 			assert_eq!(s.composer.read(cx).content(), "Keep the current editor");
 		});
 	}

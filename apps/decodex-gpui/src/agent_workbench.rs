@@ -5,7 +5,7 @@
 mod reference_fixture;
 
 pub(super) use collaboration::State as Collaboration;
-#[cfg(any(test, feature = "visual-capture"))] use gpui::IntoElement;
+#[cfg(test)] use gpui::IntoElement;
 
 use crate::shell::agent_surface::work_board::{AgentSurface, Context, ReferencePage, Row};
 use gpui::AnyElement;

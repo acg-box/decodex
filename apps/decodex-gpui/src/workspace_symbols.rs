@@ -291,12 +291,20 @@ impl RenderOnce for SymbolIcon {
 			_ => window.text_style().color,
 		};
 
-		gpui::svg()
-			.data(TEMPLATES[self.symbol as usize].as_bytes())
-			.text_color(color)
-			.size(gpui::px(self.size))
-			.flex_none()
+		icon_with_color(self.symbol, self.size, color)
 	}
+}
+
+pub(super) fn icon_with_color(
+	symbol: Symbol,
+	size: f32,
+	color: impl Into<gpui::Hsla>,
+) -> gpui::Svg {
+	gpui::svg()
+		.data(TEMPLATES[symbol as usize].as_bytes())
+		.text_color(color)
+		.size(gpui::px(size))
+		.flex_none()
 }
 
 pub(super) fn icon(symbol: Symbol) -> AnyElement {

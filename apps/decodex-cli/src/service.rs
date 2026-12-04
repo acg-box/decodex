@@ -2,7 +2,11 @@
 
 #[cfg(unix)] mod parent_lifetime;
 
-use std::{error::Error, io, path::Path};
+use std::{
+	error::Error,
+	io::{self, Write as _},
+	path::Path,
+};
 
 #[cfg(unix)] use tokio::signal::unix::{self, Signal, SignalKind};
 
@@ -121,7 +125,12 @@ async fn serve_inner(parent_fd: Option<i32>, root: Option<&Path>) -> Result<(), 
 	};
 	let mut bound = bootstrap.bind(ServerConfig::default()).await?;
 
-	println!("decodex serving WebSocket /v1/ws over same-UID local transport");
+	// The desktop launcher uses the first stdout write as its bind notification.
+	// A launcher that exits before the bind must not terminate the independent service.
+	let _ = writeln!(
+		io::stdout().lock(),
+		"decodex serving WebSocket /v1/ws over same-UID local transport"
+	);
 
 	#[cfg(unix)]
 	if let Some(parent_lifetime) = parent_lifetime.as_mut() {

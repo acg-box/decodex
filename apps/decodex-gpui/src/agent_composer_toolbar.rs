@@ -58,14 +58,6 @@ impl TextToolbar {
 	}
 }
 
-impl IntoElement for TextToolbar {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct ToolbarWidths {
 	labels: Pixels,

@@ -1,4 +1,4 @@
-//! Independent window, input-bar and popover appearance preferences.
+//! Appearance preferences for desktop and menu bar surfaces.
 use std::{
 	env,
 	sync::atomic::{AtomicU8, Ordering},
@@ -8,9 +8,8 @@ use gpui::App;
 
 use crate::{ui_preferences, ui_theme::window_material};
 
-static MATERIALS: [AtomicU8; 3] =
-	[AtomicU8::new(u8::MAX), AtomicU8::new(u8::MAX), AtomicU8::new(u8::MAX)];
-static GLASS_STYLES: [AtomicU8; 2] = [AtomicU8::new(u8::MAX), AtomicU8::new(u8::MAX)];
+static MATERIALS: [AtomicU8; 4] = [const { AtomicU8::new(u8::MAX) }; 4];
+static GLASS_STYLES: [AtomicU8; 3] = [const { AtomicU8::new(u8::MAX) }; 3];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -48,6 +47,7 @@ pub(crate) enum Surface {
 	Window,
 	InputBar,
 	Popover,
+	MenuBar,
 }
 
 impl Surface {
@@ -56,6 +56,7 @@ impl Surface {
 			Self::Window => "Window material",
 			Self::InputBar => "Input bar material",
 			Self::Popover => "Overlay material",
+			Self::MenuBar => "Menu bar card material",
 		}
 	}
 
@@ -64,6 +65,7 @@ impl Surface {
 			Self::Window => "windowMaterial",
 			Self::InputBar => "inputBarMaterial",
 			Self::Popover => "popoverMaterial",
+			Self::MenuBar => "decodex.operator.panelCardMaterial",
 		}
 	}
 
@@ -79,11 +81,18 @@ impl Surface {
 		if self == Self::Popover && saved.is_none() {
 			return Self::Window.material();
 		}
-		let material = initial_material(saved.as_deref());
+		let material = self.initial_material(saved.as_deref());
 
 		MATERIALS[self as usize].store(material as u8, Ordering::Relaxed);
 
 		material
+	}
+
+	fn initial_material(self, saved: Option<&str>) -> Material {
+		saved.and_then(Material::from_preference).unwrap_or(match self {
+			Self::MenuBar => Material::Thin,
+			_ => Material::LiquidGlass,
+		})
 	}
 
 	pub(crate) fn select(self, material: Material, cx: &mut App) {
@@ -106,12 +115,14 @@ pub(crate) enum GlassStyle {
 pub(crate) enum GlassScope {
 	Window,
 	Popover,
+	MenuBar,
 }
 impl GlassScope {
 	pub(crate) const fn id(self) -> &'static str {
 		match self {
 			Self::Window => "window-glass",
 			Self::Popover => "popover-glass",
+			Self::MenuBar => "menu-bar-glass",
 		}
 	}
 
@@ -119,6 +130,7 @@ impl GlassScope {
 		match self {
 			Self::Window => "Window glass style",
 			Self::Popover => "Overlay glass style",
+			Self::MenuBar => "Menu bar glass style",
 		}
 	}
 
@@ -126,6 +138,7 @@ impl GlassScope {
 		match self {
 			Self::Window => "DecodexGlassClear",
 			Self::Popover => "DecodexPopoverGlassClear",
+			Self::MenuBar => "DecodexMenuBarGlassClear",
 		}
 	}
 
@@ -162,12 +175,14 @@ impl GlassScope {
 			false,
 		);
 
-		refresh(Surface::Window, cx);
+		refresh(
+			match self {
+				Self::Window | Self::Popover => Surface::Window,
+				Self::MenuBar => Surface::MenuBar,
+			},
+			cx,
+		);
 	}
-}
-
-fn initial_material(saved: Option<&str>) -> Material {
-	saved.and_then(Material::from_preference).unwrap_or(Material::LiquidGlass)
 }
 
 fn refresh(surface: Surface, cx: &mut App) {
@@ -195,6 +210,14 @@ mod tests {
 		}
 
 		assert_eq!(Material::from_preference("plain"), None);
+	}
+
+	#[test]
+	fn menu_bar_reuses_the_native_card_choice_and_defaults_to_thin() {
+		assert_eq!(Surface::MenuBar.key(), "decodex.operator.panelCardMaterial");
+		assert_eq!(Surface::MenuBar.initial_material(None), Material::Thin);
+		assert_eq!(Surface::MenuBar.initial_material(Some("unknown")), Material::Thin);
+		assert_eq!(Surface::MenuBar.initial_material(Some("liquid-glass")), Material::LiquidGlass);
 	}
 
 	#[gpui::test]

@@ -216,9 +216,9 @@ Generated pages can lag this refactor; current source, tests and
   their existing RuntimeSession account and thread bindings.
 - GPUI and ordinary CLI commands are same-UID Unix WebSocket clients. They do not open SQLite, credential
   files, or Codex authentication files.
-- The GPUI product is the sole macOS GUI and is packaged as `Decodex.app`. The bundle
-  contains a signed `Contents/Helpers/decodex` for local profiles and the native Swift menu-bar
-  presentation as an in-process dynamic library. It contains no second app or UI process.
+- The Rust desktop app owns the workspace and the menu bar in one GPUI process.
+  `Decodex.app` includes the signed `Contents/Helpers/decodex` service for local profiles.
+  The desktop loads its native library for macOS materials, media, and software updates.
 - The desktop client connects to the local service first. When the endpoint is unavailable,
   it starts `Contents/Helpers/decodex serve` as an independent process. It reuses a
   compatible service and reports

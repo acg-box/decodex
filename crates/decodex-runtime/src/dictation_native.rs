@@ -79,6 +79,7 @@ mod macos {
 	fn load() -> Result<Bindings, ()> {
 		let exe = std::env::current_exe().map_err(|_| ())?;
 		let contents = exe.parent().and_then(std::path::Path::parent).ok_or(())?;
+		// This filename is stable for services that survive an app upgrade.
 		let path = contents.join("Frameworks/libDecodexMenuBar.dylib");
 
 		if !std::fs::symlink_metadata(&path).map_err(|_| ())?.file_type().is_file() {

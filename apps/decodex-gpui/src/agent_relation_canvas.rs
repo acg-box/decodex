@@ -63,7 +63,6 @@ use layers::Layers;
 use routing::{Ink, Route};
 use scopes::Scope;
 use stream::{Frame, LINE};
-use style::StrokeBatch;
 use usage::Metric;
 use visibility::Link;
 
@@ -2024,7 +2023,7 @@ impl AgentSurface {
 							scale,
 							pan,
 							(f32::from(bounds.size.width), f32::from(bounds.size.height)),
-							s.workspace.arrival.progress(0.06),
+							s.workspace.arrival.progress(0.02),
 						);
 
 						s.sync_relation_density(window.scale_factor(), cx);
@@ -2034,8 +2033,7 @@ impl AgentSurface {
 				},
 				move |bounds, _, window, cx| {
 					let mut animate = moving || hover_pending || graph_moving;
-					let mut base = StrokeBatch::default();
-					let mut detail = StrokeBatch::default();
+					let mut detail = Vec::new();
 					let mut flows = Vec::new();
 					let mut highlights = BTreeMap::<u32, Ink>::new();
 
@@ -2049,7 +2047,7 @@ impl AgentSurface {
 							pan,
 							wire_presence,
 							&selected_path,
-							&mut base,
+							window,
 						);
 
 						if link.detail <= 0.001 {
@@ -2083,10 +2081,10 @@ impl AgentSurface {
 							.stroke(link.fact.kind, bounds.origin, scale, pan, 1.6, false)
 							.build()
 						{
-							detail.push(
+							detail.push((
 								path,
 								(color << 8) | (0xdd as f32 * link.detail * wire_presence) as u32,
-							);
+							));
 						}
 
 						if flowing {
@@ -2095,8 +2093,9 @@ impl AgentSurface {
 					}
 
 					// Keep one clean stroke; selection and flow add no outer halo.
-					base.paint(window);
-					detail.paint(window);
+					for (path, color) in detail {
+						window.paint_path(path, ui_theme::rgba(color));
+					}
 
 					let phase = (flow_started.elapsed().as_secs_f32() / 2.8).fract();
 
@@ -2157,20 +2156,14 @@ impl AgentSurface {
 		pan: (f32, f32),
 		wire_presence: f32,
 		selected_path: &BTreeMap<String, f32>,
-		base: &mut StrokeBatch,
+		window: &mut Window,
 	) {
 		let opacity = (1. - link.dim * 0.4 * (1. - link.detail)) * wire_presence;
 
 		if let Ok(path) = link.path.stroke(link.base.kind, origin, scale, pan, 1.1, false).build() {
-			base.push(
-				path,
-				((if selected_path.contains_key(&link.base.id) {
-					SELECTED
-				} else {
-					link.base.color
-				}) << 8)
-					| (0xd0 as f32 * opacity) as u32,
-			);
+			let color =
+				if selected_path.contains_key(&link.base.id) { SELECTED } else { link.base.color };
+			window.paint_path(path, ui_theme::rgba((color << 8) | (0xd0 as f32 * opacity) as u32));
 		}
 	}
 
@@ -2735,7 +2728,7 @@ fn paint_relation_grid(
 
 	// GPUI snaps these square dots to physical pixels. Rounding a one-point
 	// dot softens all four pixels on a Retina display.
-	window.paint_layer(bounds, |window| {
+	window.paint_layer(|window| {
 		let mut x = pan.0.rem_euclid(spacing);
 
 		while x < f32::from(bounds.size.width) {

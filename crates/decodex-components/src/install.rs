@@ -10,6 +10,7 @@ use std::{
 	time::Duration,
 };
 
+use memchr::memmem::Finder;
 use reqwest::blocking::Response;
 use sha2::{Digest as _, Sha256};
 use tempfile::Builder;
@@ -89,6 +90,19 @@ impl ComponentStore {
 		self.resolved_paths(&lock)
 	}
 
+	/// Published entries that change when the installed package is replaced or a
+	/// new development build is selected. A change requires fresh verification.
+	pub fn publication_paths(&self, lock: &RuntimeLock) -> Vec<PathBuf> {
+		let mut paths: Vec<_> =
+			self.paths(lock).ok().map(|installed| installed.root).into_iter().collect();
+		if lock.source.is_some()
+			&& let Ok(directory) = self.development_directory(lock)
+		{
+			paths.push(directory.join("artifact.json"));
+		}
+		paths
+	}
+
 	fn resolved_paths(&self, lock: &RuntimeLock) -> Result<InstalledRuntime> {
 		let root = lock.directory(&self.root)?;
 
@@ -101,16 +115,52 @@ impl ComponentStore {
 
 	/// Check this platform's receipt, signed executables, and protocol against the pin.
 	pub fn installed(&self, lock: &RuntimeLock) -> Result<Option<InstalledRuntime>> {
-		lock.validate()?;
+		Ok(self.installed_with_schema(lock)?.map(|(paths, _)| paths))
+	}
 
+	/// Return the schema evidence from this verification for native startup.
+	pub fn installed_with_schema(
+		&self,
+		lock: &RuntimeLock,
+	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		let Some(lock) = self.resolve(lock)? else {
 			return Ok(None);
 		};
 
-		self.installed_resolved(&lock)
+		self.installed_resolved(&lock, None)
 	}
 
-	fn installed_resolved(&self, lock: &RuntimeLock) -> Result<Option<InstalledRuntime>> {
+	/// Verify the package and its generated schema for the exact immutable image held by the
+	/// daemon.
+	pub fn installed_snapshot_schema(
+		&self,
+		requirement: &RuntimeLock,
+		snapshot_sha256: &str,
+	) -> Result<GeneratedSchemaEvidence> {
+		let lock = self.resolve(requirement)?.ok_or(PREPARE_REQUIRED)?;
+		if lock.target()?.1.executable_sha256 != snapshot_sha256 {
+			return Err("The Codex executable changed during verification.".into());
+		}
+		let paths = self.resolved_paths(&lock)?;
+		let parent = paths.root.parent().ok_or("Invalid component directory.")?;
+		let lease = OpenOptions::new()
+			.read(true)
+			.write(true)
+			.create(true)
+			.truncate(false)
+			.open(parent.join("install.lock"))
+			.map_err(|e| e.to_string())?;
+		lease.lock_shared().map_err(|e| e.to_string())?;
+		self.installed_resolved(&lock, Some(&lease))?
+			.map(|(_, schema)| schema)
+			.ok_or_else(|| "The installed Codex component is unavailable.".into())
+	}
+
+	fn installed_resolved(
+		&self,
+		lock: &RuntimeLock,
+		lease: Option<&File>,
+	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		let paths = self.resolved_paths(lock)?;
 
 		match fs::symlink_metadata(&paths.root) {
@@ -130,11 +180,28 @@ impl ComponentStore {
 			return Err("The installed Codex component needs repair.".into());
 		}
 
-		// Reject a changed cached executable before invoking even its version command.
-		check_evidence(lock, package_evidence(&paths.root)?)?;
-		verify_signed_package(lock, &paths.root)?;
+		let pinned_evidence = || {
+			let (digest, schemas) = package_evidence(&paths.root)?;
+			check_evidence(lock, &digest, &schemas.fingerprint)?;
+			Ok::<_, String>(schemas)
+		};
+		let (schemas, native) = if lease.is_some() {
+			// The install lease keeps this published directory stable for both readers.
+			thread::scope(|scope| {
+				let members = scope.spawn(|| verify_package_members(lock, &paths.root));
+				let schemas = pinned_evidence();
+				let checked = members.join();
+				let schemas = schemas?;
+				let native = checked
+					.map_err(|_| "The component verification did not complete.".to_owned())??;
+				Ok::<_, String>((schemas, native))
+			})?
+		} else {
+			(pinned_evidence()?, verify_package_members(lock, &paths.root)?)
+		};
+		verify_version(lock, &native)?;
 
-		Ok(Some(paths))
+		Ok(Some((paths, schemas)))
 	}
 
 	/// Acquire the exact component. Existing versions and running processes are untouched.
@@ -196,7 +263,7 @@ impl ComponentStore {
 
 		lease.lock().map_err(|e| e.to_string())?;
 
-		if !replace && let Some(installed) = self.installed_resolved(lock)? {
+		if !replace && let Some((installed, _)) = self.installed_resolved(lock, Some(&lease))? {
 			progress(InstallProgress::Ready);
 
 			return Ok(installed);
@@ -215,7 +282,7 @@ impl ComponentStore {
 		};
 		let evidence = prepare_package(lock, &input, &target.sha256, stage.path(), &mut progress)?;
 
-		check_evidence(lock, evidence)?;
+		check_evidence(lock, &evidence.0, &evidence.1)?;
 
 		fs::write(
 			package.join("decodex-runtime-lock.json"),
@@ -276,7 +343,7 @@ pub(crate) fn prepare_package(
 		.args(["app-server", "generate-json-schema", "--experimental", "--out"])
 		.arg(package.join("decodex-schemas")))?;
 
-	package_evidence(&package)
+	package_evidence(&package).map(|(digest, schemas)| (digest, schemas.fingerprint))
 }
 
 pub(crate) fn download(
@@ -298,11 +365,11 @@ pub(crate) fn download(
 	download_once(&client, url, sha256, output, progress)
 }
 
-pub(crate) fn package_evidence(root: &Path) -> Result<(String, String)> {
+fn package_evidence(root: &Path) -> Result<(String, GeneratedSchemaEvidence)> {
 	let schemas = GeneratedSchemaEvidence::load(&root.join("decodex-schemas"))
 		.map_err(|missing| format!("The Codex protocol is incompatible: {}", missing.join(", ")))?;
 
-	Ok((digest(&root.join("CodexCLI.app/Contents/MacOS/codex"))?, schemas.fingerprint))
+	Ok((digest(&root.join("CodexCLI.app/Contents/MacOS/codex"))?, schemas))
 }
 
 pub(crate) fn digest(path: &Path) -> Result<String> {
@@ -442,6 +509,11 @@ fn packaged_executor(root: &Path) -> Result<PathBuf> {
 }
 
 fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
+	let native = verify_package_members(lock, root)?;
+	verify_version(lock, &native)
+}
+
+fn verify_package_members(lock: &RuntimeLock, root: &Path) -> Result<PathBuf> {
 	let native = root.join("CodexCLI.app/Contents/MacOS/codex");
 	let executor = packaged_executor(root)?;
 
@@ -484,14 +556,13 @@ fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
 	})?;
 
 	if lock.source.is_some() {
-		let commit = lock.upstream_commit.as_bytes();
-
+		let commit = Finder::new(lock.upstream_commit.as_bytes());
 		let code_mode_host = root.join("bin/codex-code-mode-host");
 
 		for binary in [&native, &code_mode_host, &executor] {
-			let bytes = fs::read(binary).map_err(|e| e.to_string())?;
+			let file = File::open(binary).map_err(|e| e.to_string())?;
 
-			if !bytes.windows(commit.len()).any(|part| part[0] == commit[0] && part == commit) {
+			if !contains_commit(file, &commit).map_err(|e| e.to_string())? {
 				return Err(
 					"The development executable was not built from the pinned commit.".into()
 				);
@@ -499,7 +570,11 @@ fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
 		}
 	}
 
-	let reported = run(Command::new(&native).arg("--version"))?;
+	Ok(native)
+}
+
+fn verify_version(lock: &RuntimeLock, native: &Path) -> Result<()> {
+	let reported = run(Command::new(native).arg("--version"))?;
 
 	if reported.trim() != format!("codex-cli {}", lock.version) {
 		return Err("The downloaded Codex reports another version.".into());
@@ -508,10 +583,35 @@ fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
 	Ok(())
 }
 
-fn check_evidence(lock: &RuntimeLock, evidence: (String, String)) -> Result<()> {
+fn contains_commit(mut reader: impl Read, commit: &Finder<'_>) -> std::io::Result<bool> {
+	// Keep the suffix that can start a match in the next read.
+	let overlap = commit.needle().len() - 1;
+	let mut buffer = vec![0; 128 * 1024 + overlap];
+	let mut retained = 0;
+
+	loop {
+		let read = reader.read(&mut buffer[retained..])?;
+
+		if read == 0 {
+			return Ok(false);
+		}
+
+		let end = retained + read;
+
+		if commit.find(&buffer[..end]).is_some() {
+			return Ok(true);
+		}
+
+		retained = overlap.min(end);
+
+		buffer.copy_within(end - retained..end, 0);
+	}
+}
+
+fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> Result<()> {
 	let target = lock.target()?.1;
 
-	if evidence != (target.executable_sha256.clone(), target.schema_sha256.clone()) {
+	if executable != target.executable_sha256 || schema != target.schema_sha256 {
 		return Err("The Codex executable or protocol schema does not match its pin.".into());
 	}
 
@@ -528,6 +628,37 @@ mod tests {
 		install::{self, ComponentStore, Duration, Read as _, Sha256, Write as _, fs},
 		tests,
 	};
+
+	#[test]
+	fn commit_search_handles_a_split_marker_and_a_partial_suffix() {
+		let commit = super::Finder::new(b"0123456789abcdef");
+		let mut bytes = vec![0; 128 * 1024];
+
+		bytes.extend_from_slice(commit.needle());
+		assert!(super::contains_commit(bytes.as_slice(), &commit).unwrap());
+		bytes.pop();
+		assert!(!super::contains_commit(bytes.as_slice(), &commit).unwrap());
+	}
+
+	#[test]
+	fn snapshot_evidence_requires_the_exact_image_and_an_installed_package() {
+		let temporary = tempfile::tempdir().unwrap();
+		let store = ComponentStore::new(temporary.path().into());
+		let lock = tests::release();
+		let digest = &lock.target().unwrap().1.executable_sha256;
+		assert!(
+			store
+				.installed_snapshot_schema(&lock, "another executable")
+				.unwrap_err()
+				.contains("changed")
+		);
+		let directory = store.paths(&lock).unwrap().root;
+		fs::create_dir_all(directory.parent().unwrap()).unwrap();
+		assert!(
+			store.installed_snapshot_schema(&lock, digest).unwrap_err().contains("unavailable")
+		);
+		assert_eq!(store.publication_paths(&lock), vec![directory]);
+	}
 
 	#[test]
 	fn executor_metadata_requires_the_current_helper() {

@@ -128,8 +128,11 @@ impl Viewport {
 #[derive(Default)]
 struct Geometry {
 	#[cfg(test)]
+	saved_row_probe: Option<(HistoryKey, Rc<RefCell<Vec<Pixels>>>)>,
+	#[cfg(test)]
 	painted_rows: BTreeMap<RowKey, Vec<f32>>,
 	pending_layout: Option<LayoutId>,
+	saved_row_layout: Option<LayoutId>,
 	content_layout: Option<LayoutId>,
 	rows: BTreeMap<RowKey, (f32, f32)>,
 	folded: BTreeSet<RowKey>,
@@ -193,7 +196,8 @@ struct Anchor {
 }
 
 enum LayoutRole {
-	Viewport { bottom_gap: Option<f32> },
+	Viewport { bottom_gap: Option<f32>, saved_row_top: Option<f32> },
+	SavedRow,
 	Content,
 	Row(RowKey),
 }
@@ -204,13 +208,6 @@ struct PaginationLayout {
 	geometry: Rc<RefCell<Geometry>>,
 	scroll: ScrollHandle,
 	role: LayoutRole,
-}
-impl IntoElement for PaginationLayout {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
 }
 impl Element for PaginationLayout {
 	type PrepaintState = ();
@@ -235,6 +232,7 @@ impl Element for PaginationLayout {
 			let mut geometry = self.geometry.borrow_mut();
 
 			geometry.pending_layout = None;
+			geometry.saved_row_layout = None;
 			geometry.content_layout = None;
 		}
 
@@ -243,6 +241,7 @@ impl Element for PaginationLayout {
 
 		match &self.role {
 			LayoutRole::Content => geometry.content_layout = Some(layout),
+			LayoutRole::SavedRow => geometry.saved_row_layout = Some(layout),
 			LayoutRole::Row(key)
 				if geometry.pending.as_ref().is_some_and(|anchor| &anchor.key == key) =>
 				geometry.pending_layout = Some(layout),
@@ -261,7 +260,7 @@ impl Element for PaginationLayout {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		if let LayoutRole::Viewport { bottom_gap } = self.role {
+		if let LayoutRole::Viewport { bottom_gap, saved_row_top } = self.role {
 			let mut geometry = self.geometry.borrow_mut();
 
 			if geometry.process_motion_until.is_none()
@@ -277,7 +276,13 @@ impl Element for PaginationLayout {
 				));
 			}
 
-			if let Some(gap) = bottom_gap
+			if let Some(top) = saved_row_top
+				&& let Some(layout) = geometry.saved_row_layout
+			{
+				let row_top = window.layout_bounds(layout).origin.y - bounds.origin.y;
+				self.scroll
+					.set_offset(gpui::point(self.scroll.offset().x, gpui::px(top) - row_top));
+			} else if let Some(gap) = bottom_gap
 				&& let Some(layout) = geometry.content_layout
 			{
 				let height = window.layout_bounds(layout).size.height;
@@ -317,16 +322,64 @@ impl Element for PaginationLayout {
 }
 
 impl AgentSurface {
-	pub(in super::super) fn anchored_native_viewport(
+	#[cfg(test)]
+	pub(in super::super) fn track_saved_row(&self, key: HistoryKey) -> Rc<RefCell<Vec<Pixels>>> {
+		let samples = Rc::new(RefCell::new(Vec::new()));
+		self.timeline.native.viewport.0.borrow_mut().saved_row_probe = Some((key, samples.clone()));
+		samples
+	}
+
+	#[cfg(test)]
+	pub(in super::super) fn saved_row_probe(
 		&self,
+		key: &HistoryKey,
+	) -> Option<Rc<RefCell<Vec<Pixels>>>> {
+		self.timeline
+			.native
+			.viewport
+			.0
+			.borrow()
+			.saved_row_probe
+			.as_ref()
+			.filter(|(active, _)| active == key)
+			.map(|(_, samples)| samples.clone())
+	}
+
+	pub(in super::super) fn anchored_native_viewport(
+		&mut self,
 		child: AnyElement,
 		scroll: ScrollHandle,
 	) -> AnyElement {
+		let navigation_gap = self.history_navigation_bottom_gap();
+		let saved = self.timeline.older_scroll_anchor.take().filter(|anchor| {
+			self.selected.as_ref() == Some(&anchor.work) && self.timeline.navigation.is_none()
+		});
+		// Preserve the saved row before painting. If it was removed, restore the
+		// distance from the bottom against the new content height instead.
+		let saved_row_top = saved.as_ref().and_then(|anchor| {
+			anchor
+				.message
+				.as_ref()
+				.map(|(_, position)| position + anchor.offset)
+				.filter(|top| top.is_finite())
+		});
+		let bottom_gap =
+			navigation_gap.or_else(|| saved.map(|anchor| anchor.maximum + anchor.offset));
 		PaginationLayout {
 			child,
 			geometry: self.timeline.native.viewport.0.clone(),
 			scroll,
-			role: LayoutRole::Viewport { bottom_gap: self.history_navigation_bottom_gap() },
+			role: LayoutRole::Viewport { bottom_gap, saved_row_top },
+		}
+		.into_any_element()
+	}
+
+	pub(in super::super) fn saved_pagination_row(&self, child: AnyElement) -> AnyElement {
+		PaginationLayout {
+			child,
+			geometry: self.timeline.native.viewport.0.clone(),
+			scroll: self.timeline.scroll_for(self.selected.as_deref()),
+			role: LayoutRole::SavedRow,
 		}
 		.into_any_element()
 	}

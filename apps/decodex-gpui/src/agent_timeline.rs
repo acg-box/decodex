@@ -345,24 +345,18 @@ impl AgentSurface {
 			return;
 		};
 
-		let located = self.item_history_location_active();
-		if !located {
+		if !self.item_history_location_active() {
 			self.activate_native_timeline(&work, &thread);
+			let selected = self.conversation_work();
+			let turn = selected.as_ref().and_then(|work| work.active_turn_id.as_deref());
+			self.timeline.native.retry_after_turn_change(turn);
+
+			if self.timeline.native.can_retry(std::time::Instant::now()) {
+				self.load_native_timeline(&work, &thread, false, cx);
+			}
 		}
-		// Local delivery evidence does not depend on native history or its account binding.
+		// Local delivery evidence remains available when native history is unavailable.
 		self.refresh_native_input_receipts(cx);
-		if located {
-			return;
-		}
-
-		let selected = self.conversation_work();
-		let turn = selected.as_ref().and_then(|work| work.active_turn_id.as_deref());
-
-		self.timeline.native.retry_after_turn_change(turn);
-
-		if self.timeline.native.can_retry(std::time::Instant::now()) {
-			self.load_native_timeline(&work, &thread, false, cx);
-		}
 	}
 
 	fn activate_native_timeline(&mut self, work: &str, thread: &str) {
@@ -707,6 +701,7 @@ impl AgentSurface {
 				self.timeline.native.task.is_none()
 					&& !self.native_pagination_settling()
 					&& !self.history_viewport_fill_ready(),
+				self.timeline.native.older_cursor.is_some(),
 				self.timeline.scroll.get(&work.id).cloned().unwrap_or_default(),
 				gpui::px(self.workspace_composer_clearance()),
 				panel,
@@ -1392,20 +1387,30 @@ impl AgentSurface {
 		}
 
 		let sent_cursor = cursor.clone();
+		if !older {
+			crate::frame_trace::startup_once!("native-history-request");
+		}
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
 
-			runtime
+			let result = runtime
 				.block_on(AgentClient::new(profile).timeline(
 					work_id,
 					thread_id,
 					cursor.map(WireText::new).transpose().ok()?,
 				))
-				.ok()
+				.ok();
+			if !older {
+				crate::frame_trace::startup_once!("native-history-response");
+			}
+			result
 		});
 
 		self.timeline.native.task = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
+			if !older {
+				crate::frame_trace::startup_once!("native-history-received");
+			}
 			let _ = surface.update(cx, |s, cx| {
 				if s.timeline.native.epoch != epoch {
 					return;
@@ -2005,6 +2010,7 @@ impl Timeline {
 
 			return false;
 		}
+		let mut budget = TimelineBudget::default();
 		if self.binding.as_ref() != Some(binding)
 			|| page.thread_id != binding.thread
 			|| self.older_cursor.as_deref() != Some(cursor)
@@ -2012,7 +2018,7 @@ impl Timeline {
 			|| page.next_cursor.as_deref() == Some(cursor)
 			|| page.next_cursor.as_ref().is_some_and(|next| self.seen_cursors.contains(next))
 			|| !valid_entries(&page.entries)
-			|| !bounded(&page.entries)
+			|| !page.entries.iter().all(|entry| budget.admit(entry))
 			|| (page.entries.is_empty() && page.next_cursor.is_some())
 			|| page
 				.entries
@@ -2032,15 +2038,13 @@ impl Timeline {
 		self.weather.extend(page.weather);
 		self.source_threads.extend(page.source_threads);
 		self.merge_observed(page.observed_activities, &page.entries);
-		self.entries.splice(0..0, page.entries);
-
-		self.revision = self.revision.wrapping_add(1);
-
-		while !bounded(&self.entries) {
-			self.entries.pop();
-
+		let retained = self.entries.iter().take_while(|entry| budget.admit(entry)).count();
+		if retained < self.entries.len() {
+			self.entries.truncate(retained);
 			self.browsing_window = true;
 		}
+		self.entries.splice(0..0, page.entries);
+		self.revision = self.revision.wrapping_add(1);
 
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
@@ -2102,25 +2106,30 @@ fn same_content_identity(a: &AgentTimelineContent, b: &AgentTimelineContent) -> 
 	}
 }
 
-fn bounded<'a>(entries: impl IntoIterator<Item = &'a AgentTimelineEntry>) -> bool {
-	let mut bytes = 0;
-	let mut count = 0;
+#[derive(Default)]
+struct TimelineBudget {
+	entries: usize,
+	bytes: usize,
+}
 
-	for entry in entries {
-		count += 1;
-
-		let Ok(encoded) = serde_json::to_vec(entry) else {
-			return false;
-		};
-
-		bytes += encoded.len();
-
-		if count > 1_000 || bytes > 2 * 1_024 * 1_024 {
+impl TimelineBudget {
+	fn admit(&mut self, entry: &AgentTimelineEntry) -> bool {
+		if self.entries == 1_000 {
 			return false;
 		}
+		let Ok(encoded) = serde_json::to_vec(entry) else { return false };
+		if self.bytes + encoded.len() > 2 * 1_024 * 1_024 {
+			return false;
+		}
+		self.entries += 1;
+		self.bytes += encoded.len();
+		true
 	}
+}
 
-	true
+fn bounded<'a>(entries: impl IntoIterator<Item = &'a AgentTimelineEntry>) -> bool {
+	let mut budget = TimelineBudget::default();
+	entries.into_iter().all(|entry| budget.admit(entry))
 }
 
 fn valid_entries(entries: &[AgentTimelineEntry]) -> bool {
@@ -3330,6 +3339,39 @@ mod tests {
 		state.reset();
 
 		assert!(state.can_retry(std::time::Instant::now()));
+	}
+
+	#[test]
+	fn older_messages_keep_the_longest_prefix_within_the_encoded_byte_limit() {
+		let message = |position| AgentTimelineEntry {
+			position,
+			content: AgentTimelineContent::Item {
+				turn_id: format!("turn-{position}"),
+				item_id: format!("message-{position}"),
+				kind: "agentMessage".into(),
+				phase: None,
+				text: "\\".repeat(16_384),
+				truncated: false,
+				activity: None,
+				collaboration: None,
+				attachments: vec![],
+			},
+		};
+		let mut state = Timeline::default();
+
+		assert!(state.replace(binding(), page((8..70).map(message).collect(), Some("old"), None)));
+		assert!(state.prepend(
+			&binding(),
+			"old",
+			page((0..8).map(message).collect(), Some("earlier"), None)
+		));
+		// Each escaped message occupies just over 32 KiB on the wire. Only 63 fit.
+		assert_eq!(
+			state.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
+			(0..63).collect::<Vec<_>>()
+		);
+		assert!(state.browsing_window);
+		assert_eq!(state.older_cursor.as_deref(), Some("earlier"));
 	}
 
 	#[test]

@@ -156,10 +156,7 @@ impl AgentSurface {
 			ui_motion::disclosure_lazy(
 				format!("work-progress-presence-{conversation}"),
 				visible,
-				move |cx| {
-					let rows = cached.read(cx).clone();
-					owner.update(cx, |s, cx| s.work_progress_content(rows, max_height, cx))
-				},
+				move |cx| owner.update(cx, |s, cx| s.work_progress_content(cached, max_height, cx)),
 			)
 			.into_any_element(),
 		)
@@ -167,13 +164,13 @@ impl AgentSurface {
 
 	fn work_progress_content(
 		&self,
-		rows: Vec<super::Row>,
+		rows: gpui::Entity<Vec<super::Row>>,
 		max_height: f32,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let expanded = self.workspace.work_progress_expanded;
-		let count = rows.len();
-		let details = self.work_progress_details(rows, max_height, cx);
+		let count = rows.read(cx).len();
+		let owner = cx.entity();
 		let toggle = |s: &mut Self, cx: &mut Context<Self>| {
 			ui_motion::begin_interaction();
 			s.workspace.work_progress_expanded = !s.workspace.work_progress_expanded;
@@ -226,7 +223,10 @@ impl AgentSurface {
 						}
 					})),
 			)
-			.child(ui_motion::disclosure("work-progress-details", expanded, details))
+			.child(ui_motion::disclosure_lazy("work-progress-details", expanded, move |cx| {
+				let rows = rows.read(cx).clone();
+				owner.update(cx, |s, cx| s.work_progress_details(rows, max_height, cx))
+			}))
 			.into_any_element()
 	}
 }

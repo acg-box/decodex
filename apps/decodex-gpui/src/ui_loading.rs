@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui::{
-	self, AnyElement, App, Bounds, Div, IntoElement, Pixels, Point, RenderOnce, Role, ScrollHandle,
-	SharedString, Stateful, Window,
+	self, AnyElement, App, Div, IntoElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
+	Stateful, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -20,6 +20,7 @@ use crate::{
 	ui_theme::{self, TEXT_MUTED},
 };
 
+const LOADING_FADE_DELAY: Duration = Duration::from_millis(120);
 const HISTORY_FEEDBACK_DELAY: Duration = Duration::from_millis(250);
 const HISTORY_FEEDBACK_FADE: f32 = 0.12;
 const HISTORY_HANDOFF: f32 = 0.16;
@@ -56,7 +57,7 @@ impl RenderOnce for Loading {
 			if reduced || self.presentation == Presentation::Execution {
 				1.
 			} else {
-				((elapsed - 0.12) / 0.12).clamp(0., 1.)
+				((elapsed - LOADING_FADE_DELAY.as_secs_f32()) / 0.12).clamp(0., 1.)
 			},
 		)
 	}
@@ -110,15 +111,25 @@ impl RenderOnce for PaginationLoading {
 
 /// One clock for the first workspace reveal, including the native composer window.
 #[derive(Default)]
-pub(crate) struct WorkspaceArrival {
-	started: Option<Instant>,
+pub(crate) enum WorkspaceArrival {
+	#[default]
+	Initial,
+	Waiting(Instant),
+	Revealing(Instant),
+	Ready,
 }
 impl WorkspaceArrival {
 	pub(crate) fn observe(&mut self, ready: bool) {
-		if ready {
-			self.started.get_or_insert_with(Instant::now);
-		} else {
-			self.started = None;
+		self.observe_at(ready, Instant::now());
+	}
+
+	fn observe_at(&mut self, ready: bool, now: Instant) {
+		match (&*self, ready) {
+			(Self::Waiting(_), false) | (Self::Revealing(_) | Self::Ready, true) => {},
+			(_, false) => *self = Self::Waiting(now),
+			(Self::Waiting(since), true) if now.duration_since(*since) >= LOADING_FADE_DELAY =>
+				*self = Self::Revealing(now),
+			(_, true) => *self = Self::Ready,
 		}
 	}
 
@@ -127,18 +138,17 @@ impl WorkspaceArrival {
 	}
 
 	fn progress_at(&self, now: Instant, delay: f32, reduced: bool) -> f32 {
-		let Some(started) = self.started else {
-			return 0.;
-		};
-
-		if reduced {
-			return 1.;
+		match self {
+			Self::Initial | Self::Waiting(_) => 0.,
+			Self::Ready => 1.,
+			Self::Revealing(_) if reduced => 1.,
+			Self::Revealing(started) => {
+				let t = ((now.saturating_duration_since(*started).as_secs_f32() - delay)
+					/ HISTORY_HANDOFF)
+					.clamp(0., 1.);
+				t * t * (3. - 2. * t)
+			},
 		}
-
-		let t =
-			((now.saturating_duration_since(started).as_secs_f32() - delay) / 0.48).clamp(0., 1.);
-
-		t * t * (3. - 2. * t)
 	}
 }
 
@@ -153,6 +163,7 @@ pub(crate) struct Content {
 }
 struct HistoryLayout {
 	settled: bool,
+	may_prepend: bool,
 	scroll: ScrollHandle,
 	bottom_inset: Pixels,
 }
@@ -182,14 +193,14 @@ impl RenderOnce for Content {
 		let (opacity, feedback) = {
 			let mut s = state.0.borrow_mut();
 
-			if self.ready && !s.loaded && s.started.is_none() {
-				s.geometry = None;
-				s.stable_frames = 0;
+			if !self.ready {
+				s.viewport_measured = false;
 			}
 
-			s.loaded = self.ready;
-
-			if history {
+			if let Some(layout) = &self.layout {
+				// GPUI resolves the scroll anchor before paint. An older cursor needs one
+				// layout to determine whether another page is necessary to fill the viewport.
+				let settled = settled && (!layout.may_prepend || s.viewport_measured);
 				let frame = s.history_frame(self.ready, settled, Instant::now(), reduced);
 
 				(frame.content, Some(frame))
@@ -198,6 +209,9 @@ impl RenderOnce for Content {
 			}
 		};
 
+		if history && self.ready && opacity >= 0.5 {
+			crate::frame_trace::startup_once!("history-revealed");
+		}
 		if feedback.as_ref().is_some_and(|f| {
 			(f.pending && (!reduced || f.feedback == 0.)) || (!f.pending && f.content < 1.)
 		}) || (!history && opacity < 1. && settled)
@@ -208,25 +222,14 @@ impl RenderOnce for Content {
 		let mut body =
 			gpui::div().w_full().min_w_0().flex_none().opacity(opacity).child(self.child);
 
-		if let Some(layout) = &self.layout {
-			let scroll = layout.scroll.clone();
-			body = body.on_children_prepainted(move |bounds, window, cx| {
-				let mut state = state.0.borrow_mut();
-
-				if state.started.is_some() {
-					return;
-				}
-
-				let Some(bounds) = bounds.first().copied() else {
-					return;
-				};
-				let geometry = (bounds, scroll.offset(), scroll.max_offset());
-
-				if state.geometry != Some(geometry) || state.stable_frames < 2 {
-					state.observe_layout(geometry);
-
-					ui_motion::request_frame(window, cx);
-				}
+		if self.ready
+			&& self.layout.as_ref().is_some_and(|layout| layout.may_prepend)
+			&& !state.0.borrow().viewport_measured
+		{
+			body = body.on_children_prepainted(move |_, window, _| {
+				state.0.borrow_mut().viewport_measured = true;
+				// This one layout notification also reveals background windows with motion paused.
+				window.request_animation_frame();
 			});
 		}
 		if let (Some(feedback), Some(layout)) = (feedback, self.layout) {
@@ -294,23 +297,12 @@ impl Default for PaginationPresence {
 
 #[derive(Default)]
 struct Arrival {
-	loaded: bool,
+	viewport_measured: bool,
 	started: Option<Instant>,
-	geometry: Option<(Bounds<Pixels>, Point<Pixels>, Point<Pixels>)>,
-	stable_frames: u8,
 	pending_since: Option<Instant>,
 	loader_at_reveal: f32,
 }
 impl Arrival {
-	fn observe_layout(&mut self, geometry: (Bounds<Pixels>, Point<Pixels>, Point<Pixels>)) {
-		if self.geometry == Some(geometry) {
-			self.stable_frames = (self.stable_frames + 1).min(2);
-		} else {
-			self.geometry = Some(geometry);
-			self.stable_frames = 0;
-		}
-	}
-
 	fn progress(&mut self, ready: bool, now: Instant, reduced: bool) -> f32 {
 		if !ready {
 			// Retained refreshes stay ready; a cleared surface starts a new arrival.
@@ -360,8 +352,7 @@ impl Arrival {
 			self.loader_at_reveal = 0.;
 		}
 
-		let pending = !ready
-			|| (self.started.is_none() && (!settled || (!reduced && self.stable_frames < 2)));
+		let pending = !ready || (self.started.is_none() && !settled);
 
 		if pending {
 			let since = *self.pending_since.get_or_insert(now);
@@ -442,6 +433,7 @@ pub(crate) fn history(
 	key: impl Into<SharedString>,
 	ready: bool,
 	settled: bool,
+	may_prepend: bool,
 	scroll: ScrollHandle,
 	bottom_inset: Pixels,
 	child: impl IntoElement,
@@ -450,7 +442,7 @@ pub(crate) fn history(
 		key: key.into(),
 		ready,
 		child: child.into_any_element(),
-		layout: Some(HistoryLayout { settled, scroll, bottom_inset }),
+		layout: Some(HistoryLayout { settled, may_prepend, scroll, bottom_inset }),
 		arrival: None,
 	}
 }
@@ -620,8 +612,6 @@ mod tests {
 
 		assert_eq!((waiting.content, waiting.feedback), (0., 0.));
 
-		state.stable_frames = 2;
-
 		let ready = state.history_frame(true, true, start + Duration::from_millis(180), false);
 
 		assert_eq!((ready.content, ready.feedback), (1., 0.));
@@ -637,8 +627,6 @@ mod tests {
 		let mut delayed_frame = Arrival::default();
 
 		delayed_frame.history_frame(false, false, start, false);
-
-		delayed_frame.stable_frames = 2;
 
 		let ready = delayed_frame.history_frame(true, true, start + Duration::from_secs(1), false);
 
@@ -659,8 +647,6 @@ mod tests {
 
 		assert_eq!(state.history_frame(false, false, at(249), false).feedback, 0.);
 		assert_eq!(state.history_frame(false, false, at(370), false).feedback, 1.);
-
-		state.stable_frames = 2;
 
 		let ready = state.history_frame(true, true, at(400), false);
 
@@ -689,8 +675,6 @@ mod tests {
 		state.history_frame(false, false, start, false);
 
 		let opening = state.history_frame(false, false, at(280), false).feedback;
-
-		state.stable_frames = 2;
 
 		let ready = state.history_frame(true, true, at(280), false);
 
@@ -736,58 +720,105 @@ mod tests {
 	#[test]
 	fn workspace_regions_reveal_in_place_and_refresh_does_not_restart_them() {
 		let mut arrival = WorkspaceArrival::default();
-
-		assert_eq!(arrival.progress(0.), 0.);
-
-		arrival.observe(true);
-
-		let start = arrival.started.unwrap();
+		let start = Instant::now();
+		let at = |ms| start + Duration::from_millis(ms);
 
 		assert_eq!(arrival.progress_at(start, 0., false), 0.);
+		arrival.observe_at(true, start);
+		assert_eq!(arrival.progress_at(start, 0.04, false), 1., "already available");
 
-		let middle = start + std::time::Duration::from_millis(240);
-		let sidebar = arrival.progress_at(middle, 0., false);
-		let chat = arrival.progress_at(middle, 0.12, false);
+		arrival.observe_at(false, at(10));
+		arrival.observe_at(true, at(100));
+		assert_eq!(arrival.progress_at(at(100), 0.04, false), 1., "loader was still hidden");
 
+		arrival.observe_at(false, at(200));
+		arrival.observe_at(false, at(400));
+		arrival.observe_at(true, at(500));
+		let sidebar = arrival.progress_at(at(590), 0., false);
+		let chat = arrival.progress_at(at(590), 0.04, false);
 		assert!(chat > 0. && chat < sidebar && sidebar < 1.);
+		assert_eq!(arrival.progress_at(at(500), 0.04, true), 1.);
 
-		arrival.observe(true);
-
-		assert_eq!(arrival.started, Some(start));
-		assert_eq!(arrival.progress_at(start + std::time::Duration::from_secs(1), 0.12, false), 1.);
-		assert_eq!(arrival.progress_at(start, 0.12, true), 1.);
-
-		arrival.observe(false);
-
-		assert_eq!(arrival.progress(0.), 0.);
+		arrival.observe_at(true, at(680));
+		assert_eq!(arrival.progress_at(at(701), 0.04, false), 1., "refresh keeps the reveal clock");
+		arrival.observe_at(false, at(710));
+		assert_eq!(arrival.progress_at(at(710), 0., false), 0.);
 	}
 	#[test]
-	fn initial_history_waits_for_scroll_and_layout_to_stop_changing() {
+	fn initial_history_waits_for_pagination_or_an_unresolved_anchor() {
+		let now = Instant::now();
 		let mut state = Arrival::default();
-		let mut geometry =
-			(gpui::Bounds::default(), gpui::Point::default(), gpui::Point::default());
+		assert_eq!(state.history_frame(true, false, now, false).content, 0.);
+		assert_eq!(state.history_frame(true, true, now, false).content, 1.);
+		assert_eq!(state.history_frame(true, false, now, false).content, 1.);
+	}
 
-		state.observe_layout(geometry);
-		state.observe_layout(geometry);
+	#[gpui::test]
+	fn first_history_paint_resolves_the_bottom_before_revealing_complete_pages(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use gpui::{IntoElement, Render, prelude::*};
 
-		assert_eq!(state.stable_frames, 1);
-
-		geometry.1.y = gpui::px(-400.);
-
-		state.observe_layout(geometry);
-
-		assert_eq!(state.stable_frames, 0, "restored scroll must settle before reveal");
-
-		state.observe_layout(geometry);
-		state.observe_layout(geometry);
-
-		assert_eq!(state.stable_frames, 2);
-
-		geometry.0.size.height = gpui::px(900.);
-
-		state.observe_layout(geometry);
-
-		assert_eq!(state.stable_frames, 0, "a layout change invalidates readiness");
+		struct Page {
+			height: f32,
+			ready: bool,
+			may_prepend: bool,
+			scroll: gpui::ScrollHandle,
+			arrival: ContentArrival,
+		}
+		impl Render for Page {
+			fn render(
+				&mut self,
+				_: &mut gpui::Window,
+				_: &mut gpui::Context<Self>,
+			) -> impl IntoElement {
+				gpui::div()
+					.id("viewport")
+					.h(gpui::px(240.))
+					.overflow_y_scroll()
+					.track_scroll(&self.scroll)
+					.child(
+						ui_loading::history(
+							"history",
+							self.ready,
+							true,
+							self.may_prepend,
+							self.scroll.clone(),
+							gpui::px(0.),
+							gpui::div().h(gpui::px(if self.ready { self.height } else { 0. })),
+						)
+						.with_arrival(self.arrival.clone()),
+					)
+			}
+		}
+		for (height, may_prepend) in [(60., false), (900., false), (900., true)] {
+			let scroll = gpui::ScrollHandle::new();
+			let arrival = ContentArrival::default();
+			let (page, visual) = cx.add_window_view(|_, _| Page {
+				height,
+				ready: false,
+				may_prepend,
+				scroll: scroll.clone(),
+				arrival: arrival.clone(),
+			});
+			visual.update(|window, cx| {
+				page.update(cx, |page, cx| {
+					page.ready = true;
+					page.scroll.scroll_to_bottom();
+					cx.notify();
+				});
+				window.refresh();
+				crate::ui_frame::draw_current_frame(window, cx);
+				assert_eq!(scroll.offset().y, -scroll.max_offset().y);
+				assert_eq!(scroll.max_offset().y > gpui::px(0.), height > 240.);
+				assert_eq!(arrival.0.borrow().started.is_some(), !may_prepend);
+			});
+			if may_prepend {
+				assert!(arrival.0.borrow().viewport_measured);
+				visual.update(crate::ui_frame::draw_frame);
+				assert!(arrival.0.borrow().started.is_some());
+			}
+		}
 	}
 	#[test]
 	fn retained_content_stays_visible_but_an_explicit_reload_replays_arrival() {
@@ -818,12 +849,11 @@ mod tests {
 		let arrival = ContentArrival::default();
 		let now = Instant::now();
 
-		arrival.0.borrow_mut().stable_frames = 2;
-
 		let first = ui_loading::history(
 			"thread",
 			true,
 			true,
+			false,
 			Default::default(),
 			gpui::px(0.),
 			gpui::div(),
@@ -848,6 +878,7 @@ mod tests {
 			"thread",
 			true,
 			true,
+			false,
 			Default::default(),
 			gpui::px(0.),
 			gpui::div(),

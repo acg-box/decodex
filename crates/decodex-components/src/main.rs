@@ -1,6 +1,7 @@
 //! Explicit developer preparation uses the same component store as the desktop.
 use std::{env, path::Path};
 
+use memchr as _;
 use reqwest as _;
 use semver as _;
 use serde as _;

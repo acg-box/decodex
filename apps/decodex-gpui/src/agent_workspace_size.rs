@@ -1839,18 +1839,30 @@ mod tests {
 				visual.update(|window, cx| {
 					let scale = window.scale_factor();
 					let painted = activity.scale(scale);
-					let fill = window
+					// The renderer can split a rounded fill into an interior and four edge strips.
+					// Check the continuous painted span across the middle of the collaboration
+					// pane.
+					let y = painted.center().y;
+					let mut spans = window
 						.painted_quads()
 						.into_iter()
-						.find(|quad| quad.bounds == painted)
-						.expect("Collaboration surface still paints");
-					let visible = painted.intersect(&fill.content_mask.bounds);
+						.filter(|quad| quad.bounds == painted && !quad.background.is_transparent())
+						.map(|quad| painted.intersect(&quad.content_mask.bounds))
+						.filter(|b| !b.is_empty() && b.top() <= y && y < b.bottom())
+						.collect::<Vec<_>>();
+					spans.sort_by(|a, b| f64::from(a.left()).total_cmp(&f64::from(b.left())));
+					let first = spans.first().expect("Collaboration surface still paints");
 					let expected_left = painted.left().max(navigation.scale(scale).right());
 					assert!(
-						(f64::from(visible.left()) - f64::from(expected_left)).abs()
+						(f64::from(first.left()) - f64::from(expected_left)).abs()
 							<= f64::from(scale) * 0.5
 					);
-					assert_eq!(visible.right(), painted.right());
+					let mut right = first.right();
+					for span in &spans[1..] {
+						assert!(span.left() <= right, "gap in the visible collaboration surface");
+						right = right.max(span.right());
+					}
+					assert_eq!(right, painted.right());
 					surface.read_with(cx, |s, cx| {
 						let region = s.workspace_composer_visible_region(composer, window);
 						assert_eq!(region.size.height, composer.size.height);

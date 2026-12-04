@@ -343,16 +343,19 @@ impl AgentSurface {
 		self.native_controls.composer.creating = true;
 
 		let owner = cx.entity();
-		let parent = window.window_handle();
 
-		// Opening draws the new root immediately. Do this after releasing Agent's borrow.
-		cx.defer(move |cx| {
-			let result = parent
-				.update(cx, |_, parent_window, cx| create_panel(owner.clone(), parent_window, cx));
+		// Opening a native window draws its own root synchronously. Submit the
+		// main window's reading surface before creating the attached editor.
+		window.on_next_frame(move |parent_window, cx| {
+			if !owner.read(cx).native_controls.composer.enabled {
+				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
+				return;
+			}
+			let child = create_panel(owner.clone(), parent_window, cx);
 
 			owner.update(cx, |s, cx| {
 				s.native_controls.composer.creating = false;
-				s.native_controls.composer.child = result.ok().flatten();
+				s.native_controls.composer.child = child;
 				s.native_controls.composer.enabled &= s.native_controls.composer.child.is_some();
 				s.native_controls.composer.failed = s.native_controls.composer.child.is_none();
 
@@ -374,7 +377,7 @@ impl AgentSurface {
 
 		cx.defer(move |cx| {
 			if let Ok(Some(placement)) = owner.read_with(cx, |s, _| {
-				s.native_controls.composer.placement(s.workspace.arrival.progress(0.12))
+				s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
 			}) {
 				placement.apply(cx);
 			}
@@ -392,7 +395,7 @@ impl AgentSurface {
 					s.native_controls.composer.bounds = Some(bounds);
 					s.native_controls.composer.visible_region =
 						Some(s.workspace_composer_visible_region(bounds, window));
-					s.native_controls.composer.placement(s.workspace.arrival.progress(0.12))
+					s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
 				});
 				// Apply this frame's mask before its paint. A deferred application
 				// can expose an entire native control for one frame at the moving edge.
@@ -547,7 +550,7 @@ fn create_panel(
 		return None;
 	}
 
-	Media::prepare_input(parent_window, "");
+	parent_window.on_next_frame(|window, _| Media::prepare_input(window, ""));
 
 	cx.on_window_closed(move |cx, id| {
 		if id == parent.window_id() {

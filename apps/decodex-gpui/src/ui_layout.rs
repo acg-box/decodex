@@ -17,13 +17,6 @@ struct Intrinsic {
 	measured: Box<Measured>,
 	clip: bool,
 }
-impl IntoElement for Intrinsic {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
 impl Element for Intrinsic {
 	type PrepaintState = ();
 	type RequestLayoutState = ();
@@ -150,14 +143,6 @@ struct Visible {
 	child: AnyElement,
 	keep_alive: Box<VisibilityGuard>,
 }
-impl IntoElement for Visible {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for Visible {
 	type PrepaintState = bool;
 	type RequestLayoutState = ();
@@ -221,14 +206,6 @@ struct Panel {
 	slot: AnyElement,
 	child: AnyElement,
 }
-impl IntoElement for Panel {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
-
 impl Element for Panel {
 	type PrepaintState = ();
 	type RequestLayoutState = ();

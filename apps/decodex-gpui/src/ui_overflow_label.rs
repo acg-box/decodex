@@ -152,7 +152,7 @@ impl OverflowLine {
 		self.start.update(cx, |state, _| state.offset = x);
 
 		window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
-			window.paint_layer(visible, |window| {
+			window.paint_layer(|window| {
 				let _ = self.line.paint(
 					bounds.origin - gpui::point(gpui::px(x), gpui::px(0.)),
 					self.height,

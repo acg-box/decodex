@@ -517,13 +517,6 @@ struct HintAnchor {
 	measure: AnyElement,
 	content: Rc<PopoverContent>,
 }
-impl IntoElement for HintAnchor {
-	type Element = Self;
-
-	fn into_element(self) -> Self {
-		self
-	}
-}
 impl gpui::Element for HintAnchor {
 	type PrepaintState = ();
 	type RequestLayoutState = ();

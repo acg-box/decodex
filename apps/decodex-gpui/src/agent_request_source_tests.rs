@@ -7,6 +7,49 @@ use crate::shell::agent_surface::{
 use decodex_protocol::{AgentPendingEventDto, AgentRequestText};
 
 #[gpui::test]
+fn local_history_received_before_first_layout_follows_the_latest_message(cx: &mut TestAppContext) {
+	use super::{AgentHistoryResult, wire_test_support};
+	use decodex_protocol::{ClientMessage, QueryPayload, QueryResultPayload};
+	use futures_util::StreamExt as _;
+
+	let surface = cx.new(AgentSurface::new);
+	let history = surface.update(cx, |s, cx| {
+		s.visual_workspace_fixture(cx);
+		s.timeline.scroll.clear();
+		s.timeline.latest_follow_work = None;
+		s.history.take().unwrap().1
+	});
+	let (_dir, profile, server) = wire_test_support::fixture(|listener| async move {
+		let mut socket = wire_test_support::accept(&listener).await;
+		let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+		let ClientMessage::Query(query) = serde_json::from_str(&message).unwrap() else {
+			panic!("expected history query");
+		};
+		assert!(matches!(query.payload, QueryPayload::GetAgentHistory {work_id, before: None}
+			if work_id.as_str() == "agent"));
+		wire_test_support::answer_query(
+			&mut socket,
+			query.query_id,
+			QueryResultPayload::AgentHistory(history),
+		)
+		.await;
+	});
+	surface.update(cx, |s, cx| {
+		s.profile = Some(profile);
+		s.load_local_history(cx);
+	});
+	cx.run_until_parked();
+	server.join().unwrap();
+	surface.read_with(cx, |s, _| {
+		assert!(
+			matches!(&s.history, Some((id, AgentHistoryResult::Available { .. })) if id == "agent")
+		);
+		assert_eq!(s.timeline.latest_follow_work.as_deref(), Some("agent"));
+		assert!(s.timeline.scroll.contains_key("agent"));
+	});
+}
+
+#[gpui::test]
 fn delayed_request_reply_requires_current_pending_source(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
 

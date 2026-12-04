@@ -3,6 +3,7 @@
 #[path = "history_pager/page_cache.rs"] mod page_cache;
 
 use std::{
+	cell::OnceCell,
 	collections::VecDeque,
 	mem,
 	path::{Path, PathBuf},
@@ -37,7 +38,7 @@ pub(crate) struct HistorySnapshot {
 	pub(crate) conversation_id: Option<EntityId>,
 	pub(crate) view_generation: u64,
 	pub(crate) load: HistoryLoadState,
-	pub(crate) visible: Option<ConversationHistoryPage>,
+	pub(crate) visible: Option<Arc<ConversationHistoryPage>>,
 	pub(crate) visible_source: Option<HistoryPageSource>,
 	pub(crate) next_cursor: Option<HistoryCursorToken>,
 	pub(crate) cursor: HistoryCursorObservation,
@@ -191,6 +192,7 @@ impl HistoryPager {
 		active.cache_publication_fence = None;
 
 		if let Some(next_index) = retained_next {
+			active.merged.take();
 			active.visible_index = Some(next_index);
 			active.pending = None;
 
@@ -240,6 +242,7 @@ impl HistoryPager {
 		let active = state.active.as_mut().expect("active view was just observed");
 
 		active.generation = generation;
+		active.merged.take();
 		active.visible_index = Some(previous_index);
 		active.pending = None;
 		active.unavailable = None;
@@ -1073,7 +1076,6 @@ impl PagerState {
 				last_stale_cancellation: self.last_stale_cancellation,
 			};
 		};
-		let fresh_visible = active.merged_visible_page();
 		let provisional = active
 			.provisional
 			.as_ref()
@@ -1084,16 +1086,14 @@ impl PagerState {
 				Some(HistoryPageSource::CachedUnverified),
 				HistoryCursorObservation::Unknown,
 			)
-		} else if let Some(page) = fresh_visible {
-			(
-				Some(page.clone()),
-				Some(HistoryPageSource::FreshServer),
-				if page.next_cursor.is_some() {
-					HistoryCursorObservation::ContinuationAvailable
-				} else {
-					HistoryCursorObservation::NoContinuationObserved
-				},
-			)
+		} else if let Some(page) = active.merged_visible_page() {
+			let cursor = if page.next_cursor.is_some() {
+				HistoryCursorObservation::ContinuationAvailable
+			} else {
+				HistoryCursorObservation::NoContinuationObserved
+			};
+
+			(Some(page), Some(HistoryPageSource::FreshServer), cursor)
 		} else {
 			(None, None, HistoryCursorObservation::Unknown)
 		};
@@ -1157,6 +1157,7 @@ struct ActiveView {
 	conversation_id: EntityId,
 	generation: u64,
 	pages: VecDeque<RetainedPage>,
+	merged: OnceCell<Arc<ConversationHistoryPage>>,
 	visible_index: Option<usize>,
 	pending: Option<PageRequest>,
 	in_flight: Option<InFlightRequest>,
@@ -1180,6 +1181,7 @@ impl ActiveView {
 			conversation_id,
 			generation,
 			pages: VecDeque::new(),
+			merged: OnceCell::new(),
 			visible_index: None,
 			pending: Some(initial.clone()),
 			in_flight: None,
@@ -1213,6 +1215,7 @@ impl ActiveView {
 
 	fn invalidate_session_authority(&mut self, unavailable: Option<HistoryAvailability>) {
 		self.clear_cache_presentation();
+		self.merged.take();
 		self.pages.clear();
 
 		self.visible_index = None;
@@ -1251,7 +1254,8 @@ impl ActiveView {
 					self.provisional = None;
 					self.cache_diagnostic = Some(HistoryCacheDiagnostic::Unavailable);
 				} else {
-					self.provisional = Some(ProvisionalPage { request, page, byte_length });
+					self.provisional =
+						Some(ProvisionalPage { request, page: Arc::new(page), byte_length });
 					self.cache_diagnostic = None;
 				}
 			},
@@ -1295,6 +1299,9 @@ impl ActiveView {
 		self.deduplicate_page(&request.key, &mut page, !replaces_window)?;
 
 		let byte_length = validated_page_byte_length(&page, limits)?;
+		let page = Arc::new(page);
+
+		self.merged.take();
 
 		if replaces_window {
 			// A successful fresh head supersedes the old paged topology. Keep that topology
@@ -1365,22 +1372,27 @@ impl ActiveView {
 		Ok(())
 	}
 
-	fn merged_visible_page(&self) -> Option<ConversationHistoryPage> {
-		let visible_index = self.visible_index?;
-		let visible = self.pages.get(visible_index)?;
-		let mut items = Vec::new();
+	fn merged_visible_page(&self) -> Option<Arc<ConversationHistoryPage>> {
+		let index = self.visible_index?;
+		let visible = self.pages.get(index)?;
 
-		for retained in self.pages.iter().take(visible_index.saturating_add(1)) {
-			for item in &retained.page.items {
-				if !items.iter().any(|existing: &HistoryItemDto| {
-					existing.history_item_id == item.history_item_id
-				}) {
-					items.push(item.clone());
-				}
-			}
+		if index == 0 {
+			return Some(Arc::clone(&visible.page));
 		}
 
-		Some(ConversationHistoryPage { items, next_cursor: visible.page.next_cursor.clone() })
+		// Admission already deduplicates item IDs. Share the visible prefix until a
+		// page is admitted, navigation changes the prefix, or the session ends.
+		Some(Arc::clone(self.merged.get_or_init(|| {
+			Arc::new(ConversationHistoryPage {
+				items: self
+					.pages
+					.iter()
+					.take(index + 1)
+					.flat_map(|retained| retained.page.items.iter().cloned())
+					.collect(),
+				next_cursor: visible.page.next_cursor.clone(),
+			})
+		})))
 	}
 
 	fn enqueue_adjacent_prefetch(&mut self) {
@@ -1437,13 +1449,13 @@ impl ActiveView {
 
 struct RetainedPage {
 	key: PageKey,
-	page: ConversationHistoryPage,
+	page: Arc<ConversationHistoryPage>,
 	byte_length: usize,
 }
 
 struct ProvisionalPage {
 	request: PageRequest,
-	page: ConversationHistoryPage,
+	page: Arc<ConversationHistoryPage>,
 	byte_length: usize,
 }
 
@@ -2044,7 +2056,7 @@ mod tests {
 
 		let provisional = pager.snapshot();
 
-		assert_eq!(provisional.visible, Some(cached_page.clone()));
+		assert_eq!(provisional.visible.as_deref(), Some(&cached_page));
 		assert_eq!(provisional.visible_source, Some(HistoryPageSource::CachedUnverified));
 		assert_eq!(provisional.cursor, HistoryCursorObservation::Unknown);
 		assert_eq!(provisional.retained_pages, 1);
@@ -2074,7 +2086,7 @@ mod tests {
 
 		let fresh = pager.snapshot();
 
-		assert_eq!(fresh.visible, Some(fresh_page));
+		assert_eq!(fresh.visible.as_deref(), Some(&fresh_page));
 		assert_eq!(fresh.visible_source, Some(HistoryPageSource::FreshServer));
 		assert_eq!(fresh.cursor, HistoryCursorObservation::ContinuationAvailable);
 		assert_eq!(fresh.retained_pages, 1);
@@ -2183,7 +2195,7 @@ mod tests {
 
 		let fresh = pager.snapshot();
 
-		assert_eq!(fresh.visible, Some(fresh_page));
+		assert_eq!(fresh.visible.as_deref(), Some(&fresh_page));
 		assert_eq!(fresh.visible_source, Some(HistoryPageSource::FreshServer));
 		assert_eq!(fresh.cursor, HistoryCursorObservation::ContinuationAvailable);
 	}
@@ -2357,6 +2369,13 @@ mod tests {
 		);
 
 		assert_eq!(pager.snapshot().retained_pages, 2);
+		let first = pager.snapshot().visible.unwrap();
+		assert_eq!(pager.show_next(), HistoryNavigationResult::Moved);
+		let merged = pager.snapshot().visible.unwrap();
+		assert_eq!(merged.next_cursor, Some(cursor("cursor-2")));
+		assert!(std::sync::Arc::ptr_eq(&merged, &pager.snapshot().visible.unwrap()));
+		assert_eq!(pager.show_previous(), HistoryNavigationResult::Moved);
+		assert!(std::sync::Arc::ptr_eq(&first, &pager.snapshot().visible.unwrap()));
 		assert!(
 			pager
 				.reload_if_open(&entity("conversation-a"))

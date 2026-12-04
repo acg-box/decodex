@@ -116,6 +116,17 @@ use gpui::{Window, WindowBackgroundAppearance};
 use crate::ui_theme::material::{Material, Surface};
 
 #[cfg(all(target_os = "macos", not(test)))]
+thread_local! {
+	// The status window owns a separate backdrop and may be hidden during a theme change.
+	static MENU_WINDOW: std::cell::Cell<Option<gpui::AnyWindowHandle>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn set_menu_window(window: Option<gpui::AnyWindowHandle>) {
+	MENU_WINDOW.set(window);
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn remove_backdrop(window: &Window) {
 	macos::remove_backdrop(window);
 }
@@ -127,7 +138,9 @@ pub(crate) fn configure(window: &mut Window) {
 /// Prefer the selected system material; use platform blur if it is unavailable.
 pub(crate) fn apply(window: &mut Window, material: Material) {
 	#[cfg(all(target_os = "macos", not(test)))]
-	if super::native_material_panel::owns_material(window) {
+	if MENU_WINDOW.get() == Some(window.window_handle())
+		|| super::native_material_panel::owns_material(window)
+	{
 		return;
 	}
 	#[cfg(all(target_os = "macos", not(test)))]

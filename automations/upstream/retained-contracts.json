@@ -227,11 +227,10 @@
           "behavior": "Quota reset and reset-card expiry labels use Foundation localized date templates so the host hour cycle and time zone apply.",
           "source_symbols": [
             "apps/decodex-gpui/src/quota_meter.rs#format_local_date_time",
-            "apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardSectionView.swift#localizedResetDateTime"
+            "apps/decodex-gpui/src/shell_reset_cards.rs#date"
           ],
           "test_identities_or_selectors": [
-            "reset_dates_respect_twelve_and_twenty_four_hour_locales",
-            "testCardExpiryRespectsHourCycleAndTimeZone"
+            "reset_dates_respect_twelve_and_twenty_four_hour_locales"
           ],
           "limits": "macOS tests inject 12-hour/24-hour locales and UTC/offset zones. A user changing system settings during an installed session was not measured."
         },
@@ -372,8 +371,8 @@
           "Symbol",
           "TEMPLATES"
         ],
-        "apps/decodex-gpui/menubar/Sources/DecodexApp/AccountControlViews.swift": [
-          "AccountPrimaryActionsView"
+        "apps/decodex-gpui/src/menubar_panel/account.rs": [
+          "summary"
         ],
         "database/src/agent_fork.rs": [
           "SqliteStore::reserve_agent_fork"
@@ -2485,7 +2484,7 @@
       "crates/decodex-protocol/src/account_login.rs#AccountLoginFailure",
       "crates/decodex-protocol/src/lib.rs#CURRENT_VERSION",
       "apps/decodex-gpui/src/shell.rs#account_rejection_label",
-      "apps/decodex-gpui/menubar/Sources/DecodexApp/AccountControlCLIClient.swift#AccountControlRejection,#AccountReauthenticationFailure",
+      "apps/decodex-gpui/src/shell.rs#account_login_failure_message",
       "crates/decodex-runtime/src/agent_capabilities.rs#read_scoped,#project_model"
     ],
     "source_sha256": {
@@ -5005,12 +5004,12 @@
         39,
         42
       ],
-      "contract": "Use the pixel character for workspace and conversation entry, work activity and the welcome entrance. Use the rotating progress arc for compact loading, pagination, execution and SwiftUI account, profile and sign-in loading. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps the indicators and text static. Reuse existing loading delays, content retention, frame scheduling and disclosure owners.",
+      "contract": "Use the pixel character for workspace and conversation entry, work activity and the welcome entrance. Use the rotating progress arc for compact loading, pagination, execution and menu account, profile and sign-in loading. Working text uses a color-only sweep without changing text geometry. Reduced motion keeps the indicators and text static. Reuse existing loading delays, content retention, frame scheduling and disclosure owners.",
       "source_symbols": [
         "apps/decodex-gpui/src/ui_working.rs#Working,#status_text,#Welcome",
         "apps/decodex-gpui/src/ui_loading.rs#indicator,#progress_arc",
         "apps/decodex-gpui/src/agent_workspace.rs#workspace_welcome",
-        "apps/decodex-gpui/menubar/Sources/DecodexApp/ProgressArc.swift#ProgressArc"
+        "apps/decodex-gpui/src/menubar_panel.rs#MenuBarPanel::login_dialog"
       ]
     },
     "unsent_reconnect": {
@@ -5094,8 +5093,8 @@
       "source_symbols": [
         "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_control",
         "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_details",
-        "crates/decodex-app-client-ffi/src/conversation_estimates.rs#read",
-        "apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift#ConversationEstimatesView"
+        "apps/decodex-gpui/src/conversation_estimates.rs#read",
+        "apps/decodex-gpui/src/menubar_panel.rs#MenuBarPanel::header"
       ],
       "limits": "Estimates can lag provider activity; they are neither a final bill nor an account total or remaining quota. Reads require an available admitted conversation source; inactive sources can remain unknown. No local price table or cross-account sum."
     },

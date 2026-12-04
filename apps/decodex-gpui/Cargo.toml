@@ -17,6 +17,7 @@ base64               = { workspace = true }
 decodex-components   = { workspace = true }
 decodex-pro-bridge   = { workspace = true }
 decodex-protocol     = { workspace = true }
+futures-util         = { workspace = true }
 gpui                 = { workspace = true }
 gpui_platform        = { workspace = true }
 libc                 = { workspace = true }
@@ -30,25 +31,25 @@ serde                = { workspace = true }
 serde_json           = { workspace = true }
 sha2                 = { workspace = true }
 time                 = { workspace = true, features = ["parsing"] }
-tokio                = { workspace = true, features = ["process"] }
+tokio                = { workspace = true, features = ["io-util", "process"] }
 unicode-segmentation = { workspace = true }
 unicode-width        = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2                 = { workspace = true }
-futures-util           = { workspace = true }
+gpui_apple             = { workspace = true }
 libwebrtc              = { workspace = true }
 objc2                  = { workspace = true }
-objc2-app-kit          = { workspace = true, features = ["NSAttributedString", "NSColor", "NSEvent", "NSToolbar", "objc2-core-graphics"] }
+objc2-app-kit          = { workspace = true, features = ["NSAccessibilityProtocols", "NSAttributedString", "NSCell", "NSColor", "NSColorSpace", "NSEvent", "NSScreen", "NSToolbar", "objc2-core-graphics"] }
 objc2-audio-toolbox    = { workspace = true, features = ["AUAudioUnit"] }
 objc2-avf-audio        = { workspace = true }
 objc2-core-audio-types = { workspace = true }
 objc2-core-foundation  = { workspace = true }
-objc2-foundation       = { workspace = true, features = ["NSDateFormatter", "NSNotification", "NSOperation", "NSTimeZone", "block2"] }
+objc2-foundation       = { workspace = true, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSDateFormatter", "NSNotification", "NSOperation", "NSProcessInfo", "NSTimeZone", "block2", "objc2-core-services"] }
+objc2-service-management = { workspace = true }
 rtrb                   = { workspace = true }
 
 [dev-dependencies]
-futures-util      = { workspace = true }
 gpui              = { workspace = true, features = ["leak-detection", "test-support"] }
 tempfile          = { workspace = true }
 tokio-tungstenite = { workspace = true }

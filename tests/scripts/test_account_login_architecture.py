@@ -39,17 +39,11 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 					"decodex-account-login", toml(manifest)["dependencies"]
 				)
 
-	def test_native_menu_bridge_is_protocol_only_and_gpui_has_no_provider_engine(self) -> None:
-		ffi = toml("crates/decodex-app-client-ffi/Cargo.toml")
-		self.assertIn("crates/decodex-app-client-ffi", toml("Cargo.toml")["workspace"]["members"])
-		self.assertIn("decodex-protocol", ffi["dependencies"])
-		for forbidden_dependency in (
-			"decodex-account-login",
-			"decodex-database",
-			"decodex-runtime",
-			"reqwest",
-		):
-			self.assertNotIn(forbidden_dependency, ffi["dependencies"])
+	def test_gpui_uses_the_protocol_and_has_no_provider_engine(self) -> None:
+		dependencies = toml("apps/decodex-gpui/Cargo.toml")["dependencies"]
+		self.assertIn("decodex-protocol", dependencies)
+		for owner in ("decodex-account-login", "decodex-database", "decodex-runtime"):
+			self.assertNotIn(owner, dependencies)
 		bridge = read("apps/decodex-gpui/src/account_login.rs")
 		for forbidden in (
 			"source_login_adapter",
@@ -66,7 +60,6 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 		):
 			with self.subTest(marker=forbidden):
 				self.assertNotIn(forbidden, bridge)
-		dependencies = toml("apps/decodex-gpui/Cargo.toml")["dependencies"]
 		# Prompt fetching, dictation encoding and timestamps do not own account login.
 		for provider_dependency in (
 			"getrandom",

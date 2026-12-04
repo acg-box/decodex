@@ -13,6 +13,10 @@ mod native_status;
 #[path = "shell_navigation.rs"] mod navigation;
 #[path = "shell_overlay.rs"] mod overlay;
 use overlay::WorkspaceOverlay;
+#[path = "shell_menubar_accounts.rs"] mod menubar_accounts;
+#[cfg(any(test, target_os = "macos"))]
+#[path = "menubar_panel.rs"]
+pub(crate) mod menubar_panel;
 #[path = "ordinary_drafts.rs"] mod ordinary_drafts;
 #[path = "quota_meter.rs"] mod quota_meter;
 #[path = "shell_reset_cards.rs"] mod reset_cards;
@@ -42,7 +46,7 @@ use gpui::{
 	Animation, AnimationExt, AnyElement, App, AppContext as _, AsyncApp, BoxShadow, ClipboardItem,
 	Context, CursorStyle, Div, Entity, FocusHandle, Focusable, FontWeight, Global, Hsla,
 	KeyBinding, KeyDownEvent, MouseButton, Render, Role, SharedString, Stateful, Subscription,
-	Task, WeakEntity, Window, WindowControlArea, WindowHandle,
+	Task, WeakEntity, Window, WindowControlArea,
 	accesskit::Toggled,
 	ease_in_out,
 	prelude::{
@@ -50,7 +54,7 @@ use gpui::{
 		Styled,
 	},
 };
-use tokio::{runtime::Builder, time};
+use tokio::{runtime::Builder, sync::mpsc::UnboundedReceiver, time};
 
 #[cfg(test)]
 use crate::client_lifecycle::{CompatibilityReason, QuarantineReason, QuarantineRecovery};
@@ -240,6 +244,7 @@ pub(crate) struct Shell {
 	ordinary_owner: Option<EntityId>,
 	ordinary_syncing: bool,
 	reset_cards: reset_cards::ResetCardsPanel,
+	menu_accounts: menubar_accounts::MenuAccounts,
 	settings_navigation: navigation::NavigationHistory,
 	settings_selected: Destination,
 	selected: Destination,
@@ -266,7 +271,7 @@ pub(crate) struct Shell {
 	account_login_task: Option<Task<()>>,
 	account_login_cancellation: Option<Arc<AtomicBool>>,
 	opened_account_login_url: Option<String>,
-	pending_account_logout: Option<EntityId>,
+	pending_account_logout: Option<(EntityId, EntityRevision, std::time::Instant)>,
 	account_profile_controller: AccountProfileController,
 	account_profile: AccountProfileSnapshot,
 	expanded_accounts: HashSet<EntityId>,
@@ -464,6 +469,7 @@ impl Shell {
 			opened_account_login_url: None,
 			pending_account_logout: None,
 			reset_cards: reset_cards::ResetCardsPanel::default(),
+			menu_accounts: Default::default(),
 			overlay: None,
 			overlay_parent: window.window_handle(),
 			overlay_focus: cx.focus_handle(),
@@ -503,15 +509,6 @@ impl Shell {
 			#[cfg(all(target_os = "macos", not(test)))]
 			native_status: Default::default(),
 		}
-	}
-
-	pub(crate) fn with_account_login(
-		mut self,
-		account_login: Option<Arc<AccountLoginController>>,
-	) -> Self {
-		self.account_login = account_login;
-
-		self
 	}
 
 	pub(crate) fn was_launched_as_login_item(&self, cx: &App) -> bool {
@@ -792,7 +789,7 @@ impl Shell {
 			conversation_id: Some(conversation_id.clone()),
 			view_generation: 1,
 			load: HistoryLoadState::Visible,
-			visible: Some(page),
+			visible: Some(page.into()),
 			visible_source: Some(HistoryPageSource::FreshServer),
 			next_cursor: None,
 			cursor: HistoryCursorObservation::NoContinuationObserved,
@@ -1219,7 +1216,9 @@ impl Shell {
 		self.account_status = None;
 		self.account_status_target = None;
 
-		if self.settings_open() && self.settings_selected == Destination::Accounts {
+		if self.menu_accounts.visible
+			|| (self.settings_open() && self.settings_selected == Destination::Accounts)
+		{
 			self.accounts_controller.activate();
 		}
 
@@ -1281,11 +1280,28 @@ impl Shell {
 		cx.notify();
 	}
 
+	fn account_logout_armed(&self, account: &AccountDto) -> bool {
+		self.pending_account_logout.as_ref().is_some_and(|(id, revision, deadline)| {
+			*id == account.account_id
+				&& *revision == account.account_revision
+				&& *deadline > std::time::Instant::now()
+		})
+	}
+
 	fn logout_account(&mut self, account_id: &EntityId, cx: &mut Context<Self>) {
 		self.account_status_target = Some(account_id.clone());
 
-		if self.pending_account_logout.as_ref() != Some(account_id) {
-			self.pending_account_logout = Some(account_id.clone());
+		let Some(account) =
+			self.accounts.accounts.iter().find(|account| &account.account_id == account_id)
+		else {
+			return;
+		};
+		if !self.account_logout_armed(account) {
+			self.pending_account_logout = Some((
+				account_id.clone(),
+				account.account_revision,
+				std::time::Instant::now() + Duration::from_secs(5),
+			));
 			self.account_status = Some(
 				"Remove this account and its saved sign-in from Decodex? Click again to confirm."
 					.into(),
@@ -1343,8 +1359,11 @@ impl Shell {
 			return;
 		}
 
+		let account_settings =
+			self.settings_open() && self.settings_selected == Destination::Accounts;
 		let next = self.accounts.accounts.iter().find(|account| {
-			self.expanded_accounts.contains(&account.account_id)
+			(self.menu_accounts.visible
+				|| (account_settings && self.expanded_accounts.contains(&account.account_id)))
 				&& self.account_activity.get(&account.account_id).is_none_or(|(snapshot, at)| {
 					snapshot.selected_revision != Some(account.account_revision)
 						|| at.elapsed() >= Duration::from_secs(30)
@@ -1372,7 +1391,9 @@ impl Shell {
 					(self.account_profile.clone(), std::time::Instant::now()),
 				);
 			}
-		} else if self.expanded_accounts.is_empty() {
+		} else if !self.menu_accounts.visible
+			&& (!account_settings || self.expanded_accounts.is_empty())
+		{
 			self.account_profile_controller.close();
 
 			self.account_profile = self.account_profile_controller.snapshot();
@@ -1982,7 +2003,8 @@ impl Shell {
 	fn leave_settings_section(&self) {
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
-			Destination::Accounts => self.accounts_controller.deactivate(),
+			Destination::Accounts if !self.menu_accounts.visible =>
+				self.accounts_controller.deactivate(),
 			_ => {},
 		}
 	}
@@ -2196,16 +2218,23 @@ impl Render for Shell {
 	}
 }
 
+pub(crate) struct StopLifecycleOnDrop(pub(crate) LifecycleCancellation);
+impl Drop for StopLifecycleOnDrop {
+	fn drop(&mut self) {
+		self.0.cancel();
+	}
+}
+
 pub(crate) struct LifecycleOwner {
-	cancellation: LifecycleCancellation,
+	cancellation: StopLifecycleOnDrop,
 	task: Option<Task<()>>,
 	running: bool,
 	_subscriptions: Vec<Subscription>,
 }
 impl LifecycleOwner {
 	fn new<R>(
-		cancellation: LifecycleCancellation,
-		views: Receiver<ConnectionView>,
+		cancellation: StopLifecycleOnDrop,
+		mut views: UnboundedReceiver<ConnectionView>,
 		background: Task<R>,
 		shell: WeakEntity<Shell>,
 		cx: &mut Context<Self>,
@@ -2213,23 +2242,27 @@ impl LifecycleOwner {
 	where
 		R: 'static,
 	{
+		publish_views(&shell, None, &mut views, cx);
 		let task = cx.spawn(async move |owner, cx| {
-			let background = background;
-
+			let mut background = std::pin::pin!(background);
+			poll_controllers(&shell, cx);
+			let mut tick = cx.background_executor().timer(LIFECYCLE_POLL);
 			loop {
-				publish_views(&shell, &views, cx);
-
-				if background.is_ready() {
-					let _ = background.await;
-
-					publish_views(&shell, &views, cx);
-
-					let _ = owner.update(cx, |owner, _| owner.running = false);
-
-					return;
+				tokio::select! {
+					_ = &mut background => {
+						cx.update(|cx| publish_views(&shell, None, &mut views, cx));
+						poll_controllers(&shell, cx);
+						let _ = owner.update(cx, |owner, _| owner.running = false);
+						return;
+					}
+					Some(view) = views.recv() => {
+						cx.update(|cx| publish_views(&shell, Some(view), &mut views, cx));
+					}
+					_ = &mut tick => {
+						poll_controllers(&shell, cx);
+						tick = cx.background_executor().timer(LIFECYCLE_POLL);
+					}
 				}
-
-				cx.background_executor().timer(LIFECYCLE_POLL).await;
 			}
 		});
 
@@ -2244,7 +2277,7 @@ impl LifecycleOwner {
 	fn shutdown(&mut self) -> Pin<Box<dyn Future<Output = ()> + 'static>> {
 		self.running = false;
 
-		self.cancellation.cancel();
+		self.cancellation.0.cancel();
 
 		let task = self.task.take();
 
@@ -2510,14 +2543,18 @@ pub(crate) fn bind_keys(cx: &mut App) {
 	]);
 }
 
-pub(crate) fn retain_lifecycle(
-	window: WindowHandle<Shell>,
+/// Start service I/O independently of AppKit window construction. State changes queue
+/// until the shell has bound the same controllers and installed its quit observer.
+pub(crate) fn start_lifecycle(
 	mut lifecycle: ClientLifecycle,
-	cx: &mut App,
-) {
-	let cancellation = lifecycle.cancellation();
-	let views = lifecycle.observe_views();
-	let shell = window.entity(cx).expect("the production shell window remains open");
+	account_login: Arc<AccountLoginController>,
+	executor: gpui::BackgroundExecutor,
+	profile: ClientProfile,
+) -> impl FnOnce(Entity<Shell>, &mut App) + Send + 'static {
+	let cancellation = StopLifecycleOnDrop(lifecycle.cancellation());
+	let startup_snapshot =
+		agent_surface::StartupSnapshot::prepare(&mut lifecycle, profile, executor.clone());
+	let mut views = lifecycle.observe_views();
 	let accounts = lifecycle.accounts();
 	let account_profile = lifecycle.account_profile();
 	let desktop_settings = lifecycle.desktop_settings();
@@ -2525,16 +2562,7 @@ pub(crate) fn retain_lifecycle(
 	let conversations = lifecycle.conversations();
 	let history_pager = lifecycle.history_pager();
 
-	shell.update(cx, |shell, cx| {
-		shell.bind_accounts(accounts, cx);
-		shell.bind_account_profile(account_profile, cx);
-		shell.bind_desktop_settings(desktop_settings, cx);
-		shell.bind_health_query(health_query, cx);
-		shell.bind_conversations(conversations, history_pager, cx);
-	});
-
-	let shell = shell.downgrade();
-	let background = cx.background_executor().spawn(async move {
+	let background = executor.spawn(async move {
 		let runtime = Builder::new_current_thread()
 			.enable_all()
 			.build()
@@ -2543,13 +2571,32 @@ pub(crate) fn retain_lifecycle(
 		runtime.block_on(lifecycle.run())
 	});
 
-	retain_lifecycle_task(shell, cancellation, views, background, cx);
+	move |shell, cx| {
+		shell.update(cx, |shell, cx| {
+			crate::frame_trace::startup_milestone("controllers-attaching");
+			shell.account_login = Some(account_login);
+			shell.bind_accounts(accounts, cx);
+			shell.bind_account_profile(account_profile, cx);
+			shell.bind_desktop_settings(desktop_settings, cx);
+			shell.bind_health_query(health_query, cx);
+			shell.bind_conversations(conversations, history_pager, cx);
+			shell.agent.update(cx, |surface, _| surface.startup_snapshot = Some(startup_snapshot));
+		});
+
+		let shell = shell.downgrade();
+		publish_views(&shell, None, &mut views, cx);
+		// A cold service can connect during GPUI's first draw. Drain those updates
+		// as soon as that window update finishes, before AppKit resumes its run loop.
+		cx.defer(move |cx| {
+			retain_lifecycle_task(shell, cancellation, views, background, cx);
+		});
+	}
 }
 
 pub(crate) fn retain_lifecycle_task<R>(
 	shell: WeakEntity<Shell>,
-	cancellation: LifecycleCancellation,
-	views: Receiver<ConnectionView>,
+	cancellation: StopLifecycleOnDrop,
+	views: UnboundedReceiver<ConnectionView>,
 	background: Task<R>,
 	cx: &mut App,
 ) -> Entity<LifecycleOwner>
@@ -2882,23 +2929,47 @@ fn connection_progress_is_not_a_disconnect_and_terminal_startup_failures_are_act
 	}
 }
 
-fn publish_views(shell: &WeakEntity<Shell>, views: &Receiver<ConnectionView>, cx: &mut AsyncApp) {
-	while let Ok(view) = views.try_recv() {
-		let _ = shell.update(cx, |shell, cx| {
-			if connection_requires_recovery(shell.connection, view) {
-				shell.account_activity.clear();
-				shell.agent.update(cx, AgentSurface::mark_stale);
-			}
-			if shell.connection != view && matches!(view, ConnectionView::Online { .. }) {
-				shell.agent.update(cx, |s, cx| s.refresh(cx));
-			}
-
-			shell.connection = view;
-
-			cx.notify();
-		});
+impl Shell {
+	pub(crate) fn apply_connection_view(&mut self, view: ConnectionView, cx: &mut Context<Self>) {
+		self.apply_connection_views([view], cx);
 	}
 
+	fn apply_connection_views(
+		&mut self,
+		views: impl IntoIterator<Item = ConnectionView>,
+		cx: &mut Context<Self>,
+	) {
+		let mut changed = false;
+		for view in views {
+			if connection_requires_recovery(self.connection, view) {
+				self.account_activity.clear();
+				self.agent.update(cx, AgentSurface::mark_stale);
+			}
+			changed |= self.connection != view;
+			self.connection = view;
+		}
+		if changed {
+			// All queued transitions participate in recovery. Read once for the final live state.
+			if let ConnectionView::Online { generation, .. } = self.connection {
+				crate::frame_trace::startup_once!("shell-online");
+				self.agent.update(cx, |s, cx| s.refresh_online(generation, cx));
+			}
+			cx.notify();
+		}
+	}
+}
+
+fn publish_views(
+	shell: &WeakEntity<Shell>,
+	first: Option<ConnectionView>,
+	views: &mut UnboundedReceiver<ConnectionView>,
+	cx: &mut App,
+) {
+	let batch = first.into_iter().chain(std::iter::from_fn(|| views.try_recv().ok()));
+	let _ = shell.update(cx, |shell, cx| shell.apply_connection_views(batch, cx));
+}
+
+fn poll_controllers(shell: &WeakEntity<Shell>, cx: &mut AsyncApp) {
 	let _ = shell.update(cx, |shell, cx| {
 		shell.poll_account_login(cx);
 		shell.poll_reset_cards(cx);
@@ -2942,6 +3013,15 @@ fn publish_views(shell: &WeakEntity<Shell>, views: &Receiver<ConnectionView>, cx
 
 			cx.notify();
 		}
+		if let Some((id, _, _)) = &shell.pending_account_logout
+			&& !shell.accounts.accounts.iter().any(|account| shell.account_logout_armed(account))
+		{
+			if shell.account_status_target.as_ref() == Some(id) {
+				shell.account_status = None;
+			}
+			shell.pending_account_logout = None;
+			cx.notify();
+		}
 		if account_profile != shell.account_profile {
 			if account_profile.load != AccountProfileLoadState::Loading
 				&& let Some(id) = &account_profile.selected
@@ -2956,6 +3036,7 @@ fn publish_views(shell: &WeakEntity<Shell>, views: &Receiver<ConnectionView>, cx
 			cx.notify();
 		}
 
+		shell.poll_menu_accounts(cx);
 		shell.refresh_expanded_activity();
 
 		if desktop_settings != shell.desktop_settings_snapshot {
@@ -3555,8 +3636,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 					can_route: snapshot.can_route,
 					login_available: shell.account_login.is_some()
 						&& shell.account_login_task.is_none(),
-					logout_pending: shell.pending_account_logout.as_ref()
-						== Some(&account.account_id),
+					logout_pending: shell.account_logout_armed(account),
 				},
 				cx,
 			);
@@ -6922,6 +7002,31 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn menu_bar_account_removal_confirmation_expires_and_tracks_the_account_revision(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+		shell.update(visual, |shell, cx| {
+			shell.visual_accounts_and_health();
+			let id = shell.accounts.accounts[0].account_id.clone();
+			shell.logout_account(&id, cx);
+			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
+			assert!(!shell.account_logout_armed(&shell.accounts.accounts[1]));
+
+			shell.accounts.accounts[0].account_revision.0 += 1;
+			assert!(!shell.account_logout_armed(&shell.accounts.accounts[0]));
+			shell.logout_account(&id, cx);
+			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
+
+			shell.pending_account_logout.as_mut().unwrap().2 = std::time::Instant::now();
+			assert!(!shell.account_logout_armed(&shell.accounts.accounts[0]));
+			shell.logout_account(&id, cx);
+			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
+		});
+	}
+
+	#[gpui::test]
 	fn account_first_read_does_not_claim_an_empty_pool(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
 
@@ -7267,8 +7372,9 @@ mod tests {
 			conversation_id: Some(conversation_id.clone()),
 			view_generation: 1,
 			load,
-			visible: source
-				.map(|_| decodex_protocol::ConversationHistoryPage { items, next_cursor: None }),
+			visible: source.map(|_| {
+				decodex_protocol::ConversationHistoryPage { items, next_cursor: None }.into()
+			}),
 			visible_source: source,
 			next_cursor: None,
 			cursor: crate::history_pager::HistoryCursorObservation::NoContinuationObserved,

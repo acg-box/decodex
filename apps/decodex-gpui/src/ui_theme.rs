@@ -10,6 +10,9 @@
 #[path = "ui_appearance.rs"] pub(crate) mod appearance;
 #[path = "ui_material.rs"] pub(crate) mod material;
 #[cfg(all(target_os = "macos", not(test)))]
+#[path = "native_bridge.rs"]
+pub(crate) mod native_bridge;
+#[cfg(all(target_os = "macos", not(test)))]
 #[path = "native_material_panel.rs"]
 pub(crate) mod native_material_panel;
 #[path = "window_chrome.rs"] pub(crate) mod window_chrome;

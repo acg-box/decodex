@@ -304,16 +304,7 @@ fn row(label: &'static str, value: impl Into<SharedString>) -> Div {
 }
 
 fn exact_tokens(value: u64) -> String {
-	let digits = value.to_string();
-	let mut label = String::with_capacity(digits.len() + digits.len() / 3 + 4);
-	for (index, digit) in digits.chars().enumerate() {
-		if index > 0 && (digits.len() - index).is_multiple_of(3) {
-			label.push(',');
-		}
-		label.push(digit);
-	}
-	label.push_str(" tok");
-	label
+	format!("{} tok", super::grouped_count(value))
 }
 
 fn details_section(title: &'static str, rows: &[(&'static str, String)]) -> Div {

@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 
-NATIVE_CLIENT_ABI_VERSION = 1
-MENU_BAR_ABI_VERSION = 1
+NATIVE_MATERIAL_ABI_VERSION = 2
+VOICE_MEDIA_ABI_VERSION = 4
 
 
 class ContractError(RuntimeError):
@@ -91,8 +91,7 @@ def stamp_app_identity(info_path: Path, identity: dict[str, object]) -> None:
 def verify(
 	service_path: Path,
 	app_info_path: Path,
-	native_client_path: Path,
-	menu_bar_path: Path,
+	native_library_path: Path,
 ) -> None:
 	identity = executable_identity(service_path)
 	app_info = read_app_info(app_info_path)
@@ -102,28 +101,24 @@ def verify(
 		or app_info.get("DecodexBuildDirty") != identity["dirty"]
 	):
 		raise ContractError("application and service build identities differ")
-	native_abi = exported_u32(
-		native_client_path, "decodex_app_native_client_abi_version"
-	)
-	if native_abi != NATIVE_CLIENT_ABI_VERSION:
-		raise ContractError("native client ABI does not match the app")
-	menu_bar_abi = exported_u32(menu_bar_path, "decodex_menu_bar_abi_version")
-	if menu_bar_abi != MENU_BAR_ABI_VERSION:
-		raise ContractError("menu-bar ABI does not match the app")
+	material_abi = exported_u32(native_library_path, "decodex_native_material_abi_version")
+	if material_abi != NATIVE_MATERIAL_ABI_VERSION:
+		raise ContractError("material ABI does not match the app")
+	if exported_u32(native_library_path, "decodex_voice_media_abi_version") != VOICE_MEDIA_ABI_VERSION:
+		raise ContractError("voice media ABI does not match the app")
 
 
 def main() -> int:
 	parser = argparse.ArgumentParser()
 	parser.add_argument("--service", required=True, type=Path)
 	parser.add_argument("--app-info", required=True, type=Path)
-	parser.add_argument("--native-client", required=True, type=Path)
-	parser.add_argument("--menu-bar", required=True, type=Path)
+	parser.add_argument("--native-library", required=True, type=Path)
 	parser.add_argument("--stamp-app-info", action="store_true")
 	args = parser.parse_args()
 	try:
 		if args.stamp_app_info:
 			stamp_app_identity(args.app_info, executable_identity(args.service))
-		verify(args.service, args.app_info, args.native_client, args.menu_bar)
+		verify(args.service, args.app_info, args.native_library)
 	except ContractError as error:
 		print(f"Decodex bundle contract check failed: {error}", file=sys.stderr)
 		return 1

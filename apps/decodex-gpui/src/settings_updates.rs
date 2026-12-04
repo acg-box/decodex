@@ -20,6 +20,10 @@ pub(super) struct Updates {
 	feedback: Option<Feedback>,
 }
 impl Updates {
+	pub(super) fn start(&mut self) {
+		self.native.start();
+	}
+
 	pub(super) fn new() -> Self {
 		Self { native: NativeUpdater::new(), feedback: None }
 	}

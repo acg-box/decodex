@@ -30,7 +30,12 @@ pub(super) struct ResetFill {
 	pub(super) confirmed_at_micros: i64,
 }
 impl ResetFill {
-	fn remaining(&self, quota: AccountQuotaWindowDto, now: Instant, reduced: bool) -> Option<f32> {
+	pub(super) fn remaining(
+		&self,
+		quota: AccountQuotaWindowDto,
+		now: Instant,
+		reduced: bool,
+	) -> Option<f32> {
 		if quota.result == AccountQuotaStateDto::NotApplicable {
 			return None;
 		}
@@ -50,8 +55,20 @@ impl ResetFill {
 	}
 }
 
+#[derive(Clone)]
+pub(super) struct MenuMeterStyle {
+	pub(super) reset_date: Option<gpui::SharedString>,
+	pub(super) reset_width: gpui::Pixels,
+	pub(super) secondary: gpui::Rgba,
+	pub(super) track: gpui::Rgba,
+	pub(super) healthy: gpui::Rgba,
+	pub(super) warning: gpui::Rgba,
+	pub(super) critical: gpui::Rgba,
+}
+
 #[derive(IntoElement)]
 pub(super) struct QuotaMeter {
+	menu: Option<MenuMeterStyle>,
 	pub(super) label: &'static str,
 	pub(super) quota: AccountQuotaWindowDto,
 	pub(super) fill: Option<ResetFill>,
@@ -59,6 +76,14 @@ pub(super) struct QuotaMeter {
 impl RenderOnce for QuotaMeter {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let now = Instant::now();
+		#[cfg(any(test, target_os = "macos"))]
+		if self.menu.is_some()
+			&& let Some(fill) = &self.fill
+			&& let Some(left) =
+				FILL_DURATION.checked_sub(now.saturating_duration_since(fill.started))
+		{
+			ui_motion::begin_interaction_for(left);
+		}
 		let reduced = ui_motion::reduced();
 		let animated = self.fill.as_ref().and_then(|fill| fill.remaining(self.quota, now, reduced));
 		let observed = animated.or_else(|| remaining(self.quota));
@@ -74,6 +99,21 @@ impl RenderOnce for QuotaMeter {
 			ui_motion::request_frame(window, cx);
 		}
 
+		#[cfg(any(test, target_os = "macos"))]
+		if let Some(menu) = self.menu {
+			let visible = observed.map(|remaining| {
+				// Reset fills already have their own confirmed time course.
+				super::menubar_panel::menu_value(
+					self.label,
+					remaining,
+					Duration::from_millis(460),
+					animated.is_some(),
+					window,
+					cx,
+				)
+			});
+			return menu_row(self.label, visible, menu).into_any_element();
+		}
 		let color = if observed.is_some() { quota_color(value) } else { WB_TEXT_FAINT };
 
 		gpui::div()
@@ -126,6 +166,7 @@ impl RenderOnce for QuotaMeter {
 						_ => "—".into(),
 					}),
 			)
+			.into_any_element()
 	}
 }
 
@@ -134,7 +175,65 @@ pub(super) fn meter(
 	quota: AccountQuotaWindowDto,
 	fill: Option<ResetFill>,
 ) -> AnyElement {
-	QuotaMeter { label, quota, fill }.into_any_element()
+	QuotaMeter { label, quota, fill, menu: None }.into_any_element()
+}
+
+pub(super) fn menu_meter(
+	label: &'static str,
+	quota: AccountQuotaWindowDto,
+	fill: Option<ResetFill>,
+	style: MenuMeterStyle,
+) -> AnyElement {
+	QuotaMeter { label, quota, fill, menu: Some(style) }.into_any_element()
+}
+
+fn menu_row(label: &'static str, observed: Option<f32>, style: MenuMeterStyle) -> gpui::Div {
+	let value = observed.unwrap_or_default().clamp(0., 100.);
+	let color = match observed.map(quota_tone) {
+		Some("healthy") => style.healthy,
+		Some("warning") => style.warning,
+		Some("critical") => style.critical,
+		_ => style.secondary,
+	};
+	gpui::div()
+		.w_full()
+		.h(gpui::px(15.))
+		.flex()
+		.items_center()
+		.gap(gpui::px(4.))
+		.font_family(FONT_FAMILY)
+		.text_size(gpui::px(10.4))
+		.line_height(gpui::px(13.))
+		.text_color(style.secondary)
+		.font_features(ui_theme::tabular_figures())
+		.child(gpui::div().w(gpui::px(17.)).flex_none().child(label))
+		.child(
+			gpui::div().h(gpui::px(5.)).flex_1().min_w_0().rounded_full().bg(style.track).child(
+				gpui::div()
+					.debug_selector(move || format!("menu-quota-{label}-fill"))
+					.w(gpui::relative(value / 100.))
+					.h_full()
+					.rounded_full()
+					.bg(color.opacity(0.84)),
+			),
+		)
+		.child(
+			gpui::div()
+				.w(gpui::px(31.))
+				.flex_none()
+				.text_right()
+				.font_weight(gpui::FontWeight::MEDIUM)
+				.text_color(color)
+				.child(if observed.is_some() { format!("{value:.0}%") } else { "—".into() }),
+		)
+		.children(style.reset_date.map(|date| {
+			gpui::div()
+				.w(style.reset_width)
+				.flex_none()
+				.whitespace_nowrap()
+				.text_right()
+				.child(date)
+		}))
 }
 
 #[cfg(target_os = "macos")]
@@ -285,6 +384,64 @@ mod tests {
 			assert_eq!(quota_meter::fill_value(start, FILL_DURATION), 100.);
 		}
 	}
+	#[gpui::test]
+	fn menu_usage_changes_start_at_the_visible_percentage_and_take_460ms(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use crate::ui_frame::{draw_current_frame, draw_frame};
+		use gpui::{prelude::*, px};
+		struct Usage(u8);
+		impl gpui::Render for Usage {
+			fn render(
+				&mut self,
+				_: &mut gpui::Window,
+				_: &mut gpui::Context<Self>,
+			) -> impl IntoElement {
+				let ink = crate::ui_theme::rgb(0xffffff);
+				gpui::div().w(px(185.)).child(quota_meter::menu_meter(
+					"5h",
+					quota(self.0, 1),
+					None,
+					quota_meter::MenuMeterStyle {
+						reset_date: None,
+						reset_width: px(0.),
+						secondary: ink,
+						track: ink.opacity(0.2),
+						healthy: ink,
+						critical: ink,
+						warning: ink,
+					},
+				))
+			}
+		}
+		let (meter, w) = cx.add_window_view(|_, _| Usage(0));
+		w.update(draw_current_frame);
+		let width = |w: &mut gpui::VisualTestContext| {
+			w.debug_bounds("menu-quota-5h-fill").unwrap().size.width
+		};
+		let full = width(w);
+		meter.update(w, |m, cx| {
+			m.0 = 80;
+			cx.notify();
+		});
+		w.update(draw_current_frame);
+		assert_eq!(width(w), full);
+		w.executor().advance_clock(Duration::from_millis(230));
+		w.update(draw_frame);
+		let half = width(w);
+		let final_width = full * 0.2;
+		assert!(half > final_width && half < full);
+		meter.update(w, |m, cx| {
+			m.0 = 0;
+			cx.notify();
+		});
+		w.update(draw_current_frame);
+		assert_eq!(width(w), half);
+		w.executor().advance_clock(Duration::from_millis(470));
+		w.update(draw_frame);
+		assert_eq!(width(w), full);
+	}
+
 	#[test]
 	fn stale_observations_do_not_snap_back_and_fresh_usage_takes_over_after_animation() {
 		let started = Instant::now();

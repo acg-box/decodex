@@ -18,6 +18,7 @@ use std::{
 use gpui::TestAppContext;
 use tempfile::TempDir;
 use tokio::{
+	sync::Notify,
 	task,
 	time::{self, Instant},
 };
@@ -53,15 +54,22 @@ const INSTANCE: &str = "publication-a";
 
 struct StartupProbe {
 	polls: Arc<AtomicUsize>,
-	preparing: usize,
+	preparation: Option<crate::component_runtime::RuntimePreparation>,
 }
 impl LocalServiceLauncher for StartupProbe {
 	fn start(&mut self) -> ServiceStartup {
-		if self.polls.fetch_add(1, Ordering::SeqCst) < self.preparing {
-			ServiceStartup::Preparing { failed: false }
-		} else {
-			ServiceStartup::Connecting
+		self.polls.fetch_add(1, Ordering::SeqCst);
+		if let Some(preparation) = &self.preparation {
+			let mut updates = preparation.subscribe();
+			let state = updates.borrow_and_update().state.clone();
+			if state != crate::component_runtime::PreparationState::Ready {
+				return ServiceStartup::Preparing {
+					failed: matches!(state, crate::component_runtime::PreparationState::Failed(_)),
+					updates,
+				};
+			}
 		}
+		ServiceStartup::Connecting
 	}
 }
 
@@ -580,7 +588,13 @@ fn production_owner_keeps_the_session_after_window_close_and_stops_only_on_app_q
 		lifecycle.run_with_io(&mut io).await
 	});
 	let owner = visual.update(|_, cx| {
-		shell::retain_lifecycle_task(shell.downgrade(), cancellation, views, background, cx)
+		shell::retain_lifecycle_task(
+			shell.downgrade(),
+			shell::StopLifecycleOnDrop(cancellation),
+			views,
+			background,
+			cx,
+		)
 	});
 
 	visual.run_until_parked();
@@ -984,7 +998,7 @@ fn configured_live_lifecycle() -> ClientLifecycle {
 fn verify_unavailable_history_cache_keeps_fresh_page(pager: &HistoryPager, name: &str) {
 	let fresh = pager.snapshot();
 
-	assert_eq!(fresh.visible, Some(history_page(None)), "{name}");
+	assert_eq!(fresh.visible.as_deref(), Some(&history_page(None)), "{name}");
 	assert_eq!(fresh.visible_source, Some(HistoryPageSource::FreshServer), "{name}",);
 	assert_eq!(fresh.cursor, HistoryCursorObservation::NoContinuationObserved, "{name}",);
 	assert_eq!(fresh.load, HistoryLoadState::Visible, "{name}");
@@ -1035,7 +1049,10 @@ fn inject_history_cache_failure(
 async fn component_preparation_keeps_all_connection_attempts_available() {
 	let temporary = TempDir::new().expect("temporary directory");
 	let root = cache_parent(&temporary);
-	let launcher = StartupProbe { polls: Arc::default(), preparing: 7 };
+	let preparation = crate::component_runtime::RuntimePreparation::fixture(
+		crate::component_runtime::PreparationState::Failed("fixture".into()),
+	);
+	let launcher = StartupProbe { polls: Arc::default(), preparation: Some(preparation.clone()) };
 	let mut lifecycle = lifecycle(&root);
 
 	lifecycle.set_service_launcher(launcher);
@@ -1045,9 +1062,14 @@ async fn component_preparation_keeps_all_connection_attempts_available() {
 		.collect();
 	let mut io = FakeIo::new(root, failures);
 
-	assert_eq!(lifecycle.run_with_io(&mut io).await, RunResult::RetryExhausted);
+	let mut views = lifecycle.observe_views();
+	let (result, ()) = tokio::join!(biased; lifecycle.run_with_io(&mut io), async {
+		assert!(std::iter::from_fn(|| views.try_recv().ok()).any(|view| view == ConnectionView::PreparingComponents { failed: true }));
+		preparation.finish_fixture(Ok(()));
+	});
+	assert_eq!(result, RunResult::RetryExhausted);
 	assert_eq!(io.attempts, 5);
-	assert_eq!(io.delays.len(), 7 + 4);
+	assert_eq!(io.delays.len(), 4);
 }
 
 #[tokio::test]
@@ -1056,16 +1078,22 @@ async fn component_preparation_after_the_first_connect_is_cancellable() {
 	let root = cache_parent(&temporary);
 	let mut lifecycle = lifecycle(&root);
 
-	lifecycle.set_service_launcher(StartupProbe { polls: Arc::default(), preparing: 8 });
+	lifecycle.set_service_launcher(StartupProbe {
+		polls: Arc::default(),
+		preparation: Some(crate::component_runtime::RuntimePreparation::fixture(
+			crate::component_runtime::PreparationState::Unchecked,
+		)),
+	});
 
 	let mut io = FakeIo::new(
 		root,
 		vec![ConnectAction::Fail(RetainedSessionFailure::LocalEndpointUnavailable)],
 	);
 
-	io.cancel_backoff = true;
-
-	assert_eq!(lifecycle.run_with_io(&mut io).await, RunResult::Stopped);
+	let cancellation = lifecycle.cancellation();
+	let (result, ()) =
+		tokio::join!(biased; lifecycle.run_with_io(&mut io), async { cancellation.cancel() });
+	assert_eq!(result, RunResult::Stopped);
 	assert_eq!(io.attempts, 1);
 }
 
@@ -1331,7 +1359,7 @@ async fn history_cache_io_begins_only_after_send_and_fresh_admission() {
 
 	let fresh = pager.snapshot();
 
-	assert_eq!(fresh.visible, Some(history_page(None)));
+	assert_eq!(fresh.visible.as_deref(), Some(&history_page(None)));
 	assert_eq!(fresh.visible_source, Some(HistoryPageSource::FreshServer));
 
 	cancellation.cancel();
@@ -1904,14 +1932,15 @@ async fn observer_receives_the_complete_bounded_retry_progression() {
 	let temporary = TempDir::new().expect("temporary directory is available");
 	let root = cache_parent(&temporary);
 	let mut lifecycle = lifecycle(&root);
-	let views = lifecycle.observe_views();
+	lifecycle.on_first_online(|_| panic!("a failed connection cannot start the workspace read"));
+	let mut views = lifecycle.observe_views();
 	let failures =
 		(0..5).map(|_| ConnectAction::Fail(RetainedSessionFailure::Disconnected)).collect();
 	let mut io = FakeIo::new(root, failures);
 
 	assert_eq!(lifecycle.run_with_io(&mut io).await, RunResult::RetryExhausted);
 	assert_eq!(
-		views.try_iter().collect::<Vec<_>>(),
+		std::iter::from_fn(|| views.try_recv().ok()).collect::<Vec<_>>(),
 		vec![
 			ConnectionView::Connecting { attempt: 1 },
 			ConnectionView::Connecting { attempt: 1 },
@@ -1929,6 +1958,41 @@ async fn observer_receives_the_complete_bounded_retry_progression() {
 }
 
 #[tokio::test]
+async fn a_bundled_service_bind_wakes_one_local_retry() {
+	struct Listening(Notify);
+	impl LocalServiceLauncher for Listening {
+		fn start(&mut self) -> ServiceStartup {
+			ServiceStartup::Connecting
+		}
+
+		fn listening(&self) -> Option<&Notify> {
+			Some(&self.0)
+		}
+	}
+	let temporary = TempDir::new().unwrap();
+	let root = cache_parent(&temporary);
+	let mut lifecycle = lifecycle(&root);
+	let bound = Notify::new();
+	bound.notify_one();
+	lifecycle.set_service_launcher(Listening(bound));
+
+	let mut failures = [RetainedSessionFailure::LocalEndpointUnavailable; 5];
+	failures[0] = RetainedSessionFailure::OperationTimeout;
+	let failures = failures.map(ConnectAction::Fail);
+	let mut io = FakeIo::new(root, failures.into());
+	assert_eq!(lifecycle.run_with_io(&mut io).await, RunResult::RetryExhausted);
+	assert_eq!(io.attempts, 5);
+	assert_eq!(
+		io.delays,
+		[
+			client_lifecycle::RETRY_DELAYS[0],
+			client_lifecycle::RETRY_DELAYS[2],
+			client_lifecycle::RETRY_DELAYS[3]
+		]
+	);
+}
+
+#[tokio::test]
 async fn only_an_unavailable_endpoint_starts_a_local_service() {
 	for (failure, expected) in [
 		(RetainedSessionFailure::LocalEndpointUnavailable, 1),
@@ -1940,7 +2004,7 @@ async fn only_an_unavailable_endpoint_starts_a_local_service() {
 		let root = cache_parent(&temporary);
 		let polls = Arc::new(AtomicUsize::new(0));
 		let mut lifecycle = lifecycle(&root);
-		lifecycle.set_service_launcher(StartupProbe { polls: polls.clone(), preparing: 0 });
+		lifecycle.set_service_launcher(StartupProbe { polls: polls.clone(), preparation: None });
 		let mut io = FakeIo::new(root, vec![ConnectAction::Fail(failure)]);
 		io.cancel_backoff = true;
 		lifecycle.run_with_io(&mut io).await;

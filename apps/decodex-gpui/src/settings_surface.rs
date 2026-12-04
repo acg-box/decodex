@@ -320,10 +320,11 @@ impl SettingsSurface {
 			Surface::Window => "window-material",
 			Surface::InputBar => "input-bar-material",
 			Surface::Popover => "popover-material",
+			Surface::MenuBar => "menu-bar-material",
 		};
 		let description = match surface {
 			Surface::Window => "Thin uses a flat tint; Liquid Glass uses macOS glass.",
-			Surface::InputBar => "",
+			Surface::InputBar | Surface::MenuBar => "",
 			Surface::Popover =>
 				"Sets the material for workspace dialogs, menus, and hover previews.",
 		};
@@ -587,6 +588,7 @@ impl SettingsSurface {
 					(Surface::Window, Some(GlassScope::Window)),
 					(Surface::InputBar, None),
 					(Surface::Popover, Some(GlassScope::Popover)),
+					(Surface::MenuBar, Some(GlassScope::MenuBar)),
 				] {
 					controls.push(self.material_controls(surface, cx).into_any_element());
 					if surface.material() == Material::LiquidGlass
@@ -655,10 +657,9 @@ impl SettingsSurface {
 			ui_preferences::string(MENU_BAR_PREFERENCE, None).as_deref() != Some("hidden");
 		let recap_choice =
 			ui_preferences::string(RECAP_PREFERENCE, None).as_deref() == Some("enabled");
-		let mut menu_bar = NativeMenuBarHost::new();
-		let launch_at_login =
-			menu_bar.launch_at_login_state().unwrap_or(LaunchAtLoginState::OperationFailed);
-		let mut surface = Self {
+		// General settings reads this on entry. The macOS query can block window creation.
+		let launch_at_login = LaunchAtLoginState::Unchecked;
+		let surface = Self {
 			keyboard: cx.new(keyboard::ShortcutEditor::new),
 			updates: updates::Updates::new(),
 			components: components::Components::new(crate::component_runtime::shared(cx)),
@@ -672,7 +673,7 @@ impl SettingsSurface {
 			recap_choice,
 			preference_error: None,
 			controller,
-			menu_bar,
+			menu_bar: NativeMenuBarHost::new(),
 			launch_at_login,
 			launch_at_login_detail: launch_at_login_detail(launch_at_login).into(),
 			session_defaults: crate::session_settings::Defaults::load(),
@@ -680,14 +681,18 @@ impl SettingsSurface {
 			guardian: None,
 		};
 
-		surface.apply_menu_bar(menu_bar_choice);
-		// Read the real system policy before Settings opens, never from a render pass.
-		#[cfg(not(test))]
-		surface.refresh_power(cx);
-
-		#[cfg(test)]
-		let _ = cx;
-
+		// Keep automatic updates and the menu bar active for login-item launches too.
+		// Neither needs to delay construction of the workspace window.
+		let settings = cx.entity();
+		cx.defer(move |cx| {
+			settings.update(cx, |surface, cx| {
+				surface.apply_menu_bar(surface.menu_bar_choice, cx);
+				surface.updates.start();
+				#[cfg(not(test))]
+				surface.refresh_power(cx);
+				cx.notify();
+			})
+		});
 		surface
 	}
 
@@ -708,7 +713,6 @@ impl SettingsSurface {
 		self.controller = controller;
 
 		self.synchronize(cx);
-		self.refresh_launch_at_login();
 		cx.notify();
 	}
 
@@ -790,7 +794,7 @@ impl SettingsSurface {
 		self.recap_choice = enabled;
 	}
 
-	fn apply_menu_bar(&mut self, enabled: bool) {
+	fn apply_menu_bar(&mut self, enabled: bool, cx: &mut Context<Self>) {
 		let target =
 			if enabled { MenuBarRuntimeState::Visible } else { MenuBarRuntimeState::Hidden };
 
@@ -798,7 +802,7 @@ impl SettingsSurface {
 			return;
 		}
 
-		match self.menu_bar.apply(enabled) {
+		match self.menu_bar.apply(enabled, cx) {
 			Ok(visible) => {
 				self.runtime = if visible {
 					MenuBarRuntimeState::Visible
@@ -865,7 +869,7 @@ impl SettingsSurface {
 			true,
 		)
 		.on_change(cx.listener(|s, enabled: &bool, _, cx| {
-			s.apply_menu_bar(*enabled);
+			s.apply_menu_bar(*enabled, cx);
 
 			if matches!(s.runtime, MenuBarRuntimeState::Visible | MenuBarRuntimeState::Hidden) {
 				s.save_menu_bar_choice(*enabled);
@@ -967,7 +971,9 @@ impl SettingsSurface {
 	fn launch_at_login_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let interactive = !matches!(
 			self.launch_at_login,
-			LaunchAtLoginState::NotFound | LaunchAtLoginState::OperationFailed
+			LaunchAtLoginState::Unchecked
+				| LaunchAtLoginState::NotFound
+				| LaunchAtLoginState::OperationFailed
 		);
 
 		switch::settings_switch(
@@ -983,7 +989,9 @@ impl SettingsSurface {
 	fn launch_at_login_feedback(&self) -> Option<Feedback> {
 		(!matches!(
 			self.launch_at_login,
-			LaunchAtLoginState::NotRegistered | LaunchAtLoginState::Enabled
+			LaunchAtLoginState::Unchecked
+				| LaunchAtLoginState::NotRegistered
+				| LaunchAtLoginState::Enabled
 		) || self.launch_at_login_detail.as_ref() != launch_at_login_detail(self.launch_at_login))
 		.then(|| match self.launch_at_login {
 			LaunchAtLoginState::RequiresApproval =>
@@ -1123,6 +1131,7 @@ fn setting_notice(id: &'static str, feedback: Option<Feedback>) -> Option<Statef
 
 const fn launch_at_login_detail(state: LaunchAtLoginState) -> &'static str {
 	match state {
+		LaunchAtLoginState::Unchecked => "Login item status has not been checked.",
 		LaunchAtLoginState::NotRegistered => "Off",
 		LaunchAtLoginState::Enabled => "On (opens in the background)",
 		LaunchAtLoginState::RequiresApproval => "Allow in System Settings > General > Login Items.",
@@ -1561,6 +1570,9 @@ mod tests {
 		});
 
 		surface.update(visual, |s, cx| {
+			assert_eq!(s.launch_at_login, LaunchAtLoginState::Unchecked);
+			assert!(s.launch_at_login_feedback().is_none());
+
 			// Keep this test on the simulated login bridge, with no host power query.
 			s.power.pending = true;
 
@@ -1922,6 +1934,39 @@ mod tests {
 		assert_eq!(Surface::Window.material(), Material::Thin);
 		assert_eq!(Surface::InputBar.material(), Material::Thin);
 		assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
+	}
+
+	#[gpui::test]
+	fn menu_bar_glass_controls_follow_the_card_material_and_retain_the_style(
+		cx: &mut TestAppContext,
+	) {
+		let (_, visual) = cx.add_window_view(|_, cx| {
+			Surface::MenuBar.select(Material::Thin, cx);
+			GlassScope::MenuBar.select(GlassStyle::Regular, cx);
+			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+			settings.category = SettingsCategory::Appearance;
+			settings
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("menu-bar-glass-Clear").is_none());
+		for id in [
+			"menu-bar-material-Liquid Glass",
+			"menu-bar-glass-Clear",
+			"menu-bar-material-Thin",
+			"menu-bar-material-Liquid Glass",
+		] {
+			scroll_to_control(visual, id);
+			let bounds = visual.debug_bounds(id).expect("menu bar appearance control");
+			visual.simulate_click(bounds.center(), Default::default());
+			visual.update(crate::ui_frame::draw_current_frame);
+			if id == "menu-bar-material-Thin" {
+				assert!(visual.debug_bounds("menu-bar-glass-Clear").is_none());
+			} else {
+				assert!(visual.debug_bounds("menu-bar-glass-Clear").is_some());
+			}
+		}
+		assert_eq!(Surface::MenuBar.material(), Material::LiquidGlass);
+		assert_eq!(GlassScope::MenuBar.configured(), GlassStyle::Clear);
 	}
 
 	#[gpui::test]

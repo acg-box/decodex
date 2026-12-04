@@ -23,7 +23,12 @@ thread_local! {
 
 /// Finish a finite user transition even when its visible window is not foreground.
 pub(crate) fn begin_interaction() {
-	INTERACTION_UNTIL.set(Some(Instant::now() + Duration::from_millis(400)));
+	begin_interaction_for(Duration::from_millis(400));
+}
+
+pub(crate) fn begin_interaction_for(duration: Duration) {
+	let until = Instant::now() + duration;
+	INTERACTION_UNTIL.update(|current| Some(current.map_or(until, |old| old.max(until))));
 }
 
 pub(crate) fn interaction_active() -> bool {
