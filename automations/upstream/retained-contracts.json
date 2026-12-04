@@ -2443,6 +2443,20 @@
       ],
       "behavior_limits": "Legacy project and local preferences are ignored. The backend owns account-wide persistence. Playback quality requires separate evidence.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/8d538a0b366c9b9c08727b66ed030286b67e0ff6"
+    },
+    {
+      "id": "native-mcp-form-integers",
+      "contract": "Preserve the exact integer minimum, maximum and default when an MCP form reaches the Agent. Compare integer answers with the original bounds.",
+      "source_symbols": [
+        "crates/decodex-runtime/src/agent.rs#respond_pending_event",
+        "crates/decodex-protocol/src/mcp_elicitation.rs#compare_numbers"
+      ],
+      "qualification_checks": [
+        "crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs#native_user_review_preserves_standard_form_and_url_requests",
+        "crates/decodex-protocol/src/mcp_elicitation.rs#integer_bounds_preserve_precision_above_the_float_integer_range"
+      ],
+      "behavior_limits": "The native fixture receives and declines the form. The protocol test checks integer bounds locally.",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/459afc2799307d4d9347fbbd5aec30ac54835207"
     }
   ],
   "retained_account_scope": {
