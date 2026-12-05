@@ -254,10 +254,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-04T20:30:51.088Z" }
+generated: { by: "codex", at: "2026-12-05T20:26:28.744Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-04T20:30:51.088Z
+    at: 2026-12-05T20:26:28.744Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -300,6 +300,8 @@ The command approval fixture keeps the item ID from the original request. After 
 The Board fixture opens a topic, restarts the native process with the production arguments, and posts a reply from the same agent. The Decodex Board reader must return the reply after the saved cursor with the original topic ID and author thread ID. The fixture uses a loopback provider. The earlier two-agent desktop check has its own delivery record. [Board fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs) and [two-agent delivery](https://github.com/acg-box/decodex/commit/fef60f2e92bf4fc2c091e3307f4413f3edb75d62).
 
 The desktop sends only the root thread ID when it requests native deletion. The [fork fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks that Codex refuses to delete a parent with a retained attachment. The [deletion fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs) checks that deleting an eligible conversation removes its local history and preserves an independent conversation after restart. Both fixtures use disposable native homes.
+
+The compressed archive fixture lets native startup maintenance compress saved conversations. It compares the transcript before and after restoration and verifies deletion in both legacy and paginated history modes. [Compressed archive fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
 
 The compaction failure fixture checks that the accepted prompt appears once after a cold read and that the read sends no new inference request. The Goal fixture reopens the native session, reads the persisted Goal and checks that the provider received no inference request.
 
