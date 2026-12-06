@@ -98,6 +98,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-88639e00ad23210f516d9c07
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_goal_tests.rs
+  - id: openwiki-source-429e17e9729dc548af51595e
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-8d32d49a0bc31600300d9335
@@ -126,6 +128,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-2a6e477ef92f657376cbf051
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
+  - id: openwiki-source-3a1759d9e35679143260ea0f
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
   - id: openwiki-source-3d7045bfa872a564d938d3e2
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
   - id: openwiki-source-ea794ca791dfc854f2ec0a89
@@ -202,6 +206,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/command_hooks.py
   - id: openwiki-source-b1a8e98eb39febad19f64bda
     resource: repo://crates/decodex-runtime/tests/native_qualification/dotenv_startup.py
+  - id: openwiki-source-c7ceb3687a29610444f41d8d
+    resource: repo://crates/decodex-runtime/tests/native_qualification/goal_hooks.py
   - id: openwiki-source-ab5a496884cadd74846b3ae1
     resource: repo://crates/decodex-runtime/tests/native_qualification/interrupted_mail.py
   - id: openwiki-source-07c9cc033899826079f8efb5
@@ -254,10 +260,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-05T20:26:28.744Z" }
+generated: { by: "codex", at: "2026-12-06T20:22:51.668Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T20:26:28.744Z
+    at: 2026-12-06T20:22:51.668Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -304,6 +310,12 @@ The desktop sends only the root thread ID when it requests native deletion. The 
 The compressed archive fixture lets native startup maintenance compress saved conversations. It compares the transcript before and after restoration and verifies deletion in both legacy and paginated history modes. [Compressed archive fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
 
 The compaction failure fixture checks that the accepted prompt appears once after a cold read and that the read sends no new inference request. The Goal fixture reopens the native session, reads the persisted Goal and checks that the provider received no inference request.
+
+Codex keeps `get_goal` as the hook name for a model call in the `goals` namespace. The isolated Goal hook fixture checks that trusted exact-match `PreToolUse` and `PostToolUse` hooks each receive `get_goal`. It also checks that the model receives the result for the saved Goal. [Goal hook fixture](../../crates/decodex-runtime/tests/native_qualification/goal_hooks.py)
+
+Native deferred questions discovered through Code Mode use the same app-server callback as legacy questions. The Guardian fixture checks that the reply returns to the originating call and remains available to Guardian after compaction and a cold restart. [Guardian fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs)
+
+The temporary-session fixture checks the native rejection when no execution environment is selected. It also checks that the tool catalog stays limited, no file is written, and native configuration remains the same. [Temporary-session fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs)
 
 Check the signed CLI schema for both account voice methods and the current realtime start shape. The isolated account fixture reads the native catalog, saves an advertised ID once, and checks that another native home connected to that account sees the change. A signed-out fixture with a legacy local voice must report settings as unavailable. The picker test exercises a lost save reply. These checks cover preference routing and confirmation. Audible output requires separate evidence. See the [voice preference contract](../integrations/subscription-voice.md#retained-voice-preferences-and-limitations).
 

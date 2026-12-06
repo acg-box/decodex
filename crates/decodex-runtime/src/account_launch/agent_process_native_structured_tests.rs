@@ -49,7 +49,7 @@ fn assert_isolated_tool_catalog(body: &Value) {
 		.collect();
 
 	// The model-required patch tool and native resource helpers remain registered.
-	// Empty environments must reject the patch before filesystem access, as tested above.
+	// An empty selection must reject the patch before filesystem access.
 	// No shell, app, dynamic, or MCP server tool may enter the catalog.
 	assert_eq!(
 		nested,
@@ -70,11 +70,13 @@ fn assert_isolated_responses(bodies: &[Value]) {
 				.iter()
 				.find(|item| item["type"] == "custom_tool_call_output")
 				.expect("native patch rejection");
+			let blocks = output["output"].as_array().expect("native Code Mode output blocks");
 
 			assert!(
-				output["output"]
-					.to_string()
-					.contains("No usable execution environment is available"),
+				blocks.iter().any(|block| {
+					block["text"]
+						== "Script error:\nNo execution environment is selected for this turn."
+				}),
 				"native environment isolation must reject the patch: {output}"
 			);
 		}

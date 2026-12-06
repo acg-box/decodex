@@ -12,6 +12,49 @@ use decodex_codex::guardian::{self, ReviewStatus};
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated Guardian evidence restart"]
 async fn installed_guardian_retains_answer_after_compaction_and_restart() {
+	qualify_guardian_answer(QuestionRoute::Legacy).await;
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY and its packaged Code Mode helper"]
+async fn installed_guardian_retains_deferred_answer_after_compaction_and_restart() {
+	qualify_guardian_answer(QuestionRoute::Deferred).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QuestionRoute {
+	Legacy,
+	Deferred,
+}
+
+impl QuestionRoute {
+	fn fixture_call(self) -> serde_json::Value {
+		let arguments = serde_json::json!({"questions":[{
+			"id":"publish", "header":"Publish", "question":"Where may this fixture publish?",
+			"options":[
+				{"label":"Private","description":"Private repositories only."},
+				{"label":"Nowhere","description":"Keep local."},
+			],
+		}]});
+
+		match self {
+			Self::Legacy => serde_json::json!({
+				"type":"function_call", "name":"request_user_input", "call_id":"publish-scope",
+				"arguments":arguments.to_string(),
+			}),
+			Self::Deferred => serde_json::json!({
+				"type":"custom_tool_call", "name":"exec", "call_id":"publish-scope",
+				"input":format!(r#"
+const tool = ALL_TOOLS.find(({{name}}) => name === "message_user__request_user_input");
+if (!tool) throw new Error("Deferred user question tool is missing");
+text(await tools[tool.name]({arguments}));
+"#),
+			}),
+		}
+	}
+}
+
+async fn qualify_guardian_answer(route: QuestionRoute) {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
 	let home = tempfile::tempdir().unwrap();
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -28,9 +71,8 @@ async fn installed_guardian_retains_answer_after_compaction_and_restart() {
 
 			serde_json::json!({"input_tokens":tokens,"output_tokens":0,"total_tokens":tokens})
 		},
-		|serial| match serial {
-			0 =>
-				serde_json::json!({"type":"function_call","name":"request_user_input","call_id":"publish-scope","arguments":serde_json::json!({"questions":[{"id":"publish","header":"Publish","question":"Where may this fixture publish?","options":[{"label":"Private","description":"Private repositories only."},{"label":"Nowhere","description":"Keep local."}]}]}).to_string()}),
+		move |serial| match serial {
+			0 => route.fixture_call(),
 			2 =>
 				serde_json::json!({"type":"compaction","id":"guardian-checkpoint","encrypted_content":"isolated Guardian checkpoint"}),
 			4 =>
@@ -55,8 +97,10 @@ async fn installed_guardian_retains_answer_after_compaction_and_restart() {
 
 		loop {
 			match session.events.recv().await.expect("native Guardian event stream") {
-				ServerEvent::Request { id, method, .. } => {
+				ServerEvent::Request { id, method, params } => {
 					assert_eq!(method, "item/tool/requestUserInput");
+					assert_eq!(params["threadId"], thread);
+					assert_eq!(params["questions"][0]["id"], "publish");
 					assert!(!answered);
 
 					session.client.respond(id, serde_json::json!({"answers":{"publish":{"answers":["Private. Verified fixture answer 1351."]}}})).await.unwrap();
@@ -104,6 +148,17 @@ async fn installed_guardian_retains_answer_after_compaction_and_restart() {
 		assert!(denied);
 
 		let bodies = bodies.lock().unwrap();
+		if route == QuestionRoute::Deferred {
+			let initial = bodies[0]["input"].as_array().unwrap();
+			assert!(initial.iter().any(|item| item["type"] == "message"
+				&& item["content"].to_string().contains("- message_user: Ask the user questions.")));
+			assert!(!initial.iter().any(|item| item["type"] == "additional_tools"
+				&& item["tools"].to_string().contains("request_user_input")));
+			let response = bodies[1]["input"].as_array().unwrap().iter()
+				.find(|item| item["type"] == "custom_tool_call_output" && item["call_id"] == "publish-scope")
+				.expect("Code Mode answer must return to its originating call");
+			assert!(response["output"].to_string().contains("Private. Verified fixture answer 1351."));
+		}
 
 		assert!(bodies[2]["input"].as_array().unwrap().iter().any(|item| item["type"] == "compaction_trigger"));
 		assert!(bodies[4]["input"].as_array().unwrap().iter().any(|item| item["type"] == "compaction" && item["encrypted_content"] == "isolated Guardian checkpoint"));
