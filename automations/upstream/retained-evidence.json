@@ -17,54 +17,54 @@
     "optional_decisions": "automations/upstream/retained-contracts.json#optional_decisions",
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display"
   },
-  "source_baseline": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
+  "source_baseline": "57a86aa4a619b4df16421777106c529f88d16776",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "6cc7213bfe77e9f5082eb0293992b523285c6512",
-    "reviewed_commits": 39,
-    "reviewed_through": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
+    "previous_cursor": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
+    "reviewed_commits": 10,
+    "reviewed_through": "57a86aa4a619b4df16421777106c529f88d16776",
     "fixed_target_remaining": 0,
-    "selected_source": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38"
+    "selected_source": "57a86aa4a619b4df16421777106c529f88d16776"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": {
-    "source_commit": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
-    "source_archive_sha256": "464ff7b7d57ab416adb9609f422d4075d175e90807c62cb7b66a3470f49a97aa",
+    "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
+    "source_archive_sha256": "3ec45c5a65ff89ec43cd0ab5fd4f005107ba5ae236bb4aff12f276001be779d6",
     "schema_sha256": "18e6dcbad71559de5400488e9304fabd6a674587ec15e51b09c45ff2740d1c4f",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "aad9f58e92778c72b44d12cf953e77f65975ff941f0e31a67351a4bd35ffd298",
-        "bytes": 280014320,
+        "sha256": "66d54b9e0a426f781d4eec3006b208e31565f2d49fc500f74bcc74be3edf1406",
+        "bytes": 280485216,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "a320f1ec6748e7d864a85f9d455fea08bb595ed4",
+        "cdhash": "aaaafbd67005758b42946f7b670bf812b91665eb",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "646df1f04d97e0add39d01b9a45b624ad9b32fc85def649cd2044c80e542d6bb",
-        "bytes": 59328736,
+        "sha256": "732bd5725118c938ff9d0fd8ff8f74ebccc3983df0353422ce439608a648ead1",
+        "bytes": 59312672,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "c4e5ea757e260d13ca558113eb54e0dc140f9fe4",
+        "cdhash": "e7ea5abf502a0dd712c1f560fd80df30156c43da",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "ca70271a8db45d1ab61fee4347a20a0fc96e302ed575b74c33f7423aadf01acd",
-        "bytes": 66211888,
+        "sha256": "b19bd218c7a2176fb7184600d882f8e41ce3df9aaca927cc3ea5a0218a3ea5af",
+        "bytes": 66247760,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "5da134d1906f7aeb4dd80970e963c1cd5e375a7a",
+        "cdhash": "0044d1b4cbf326346482394cfd7433c79f2dff9e",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "f7cad502d3bbcbd49631d25b5d72d86cf4ffbcc7f7cc0c6967ce7e98c91e9c8a",
+        "sha256": "3fdad856d275b48cfb5be86825e6bd0e31d5777e764b8802f2cfff672ef08de2",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": false,
@@ -80,18 +80,19 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/016f50101e5c7c4534ded8e5309d20eb7a57d5e3"
+      "https://github.com/acg-box/decodex/commit/ed8ec55590d0abcb51f37bdfcf4eb8fea5ce9bb8"
     ],
-    "status": "The native delivery receipt records the final PR head, CI and merge."
+    "status": "The native delivery receipt records final PR head, CI and merge."
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/ac0bc17482f8ac177b7361b649b46598794b48c4/automations/upstream/retained-evidence.json",
-    "limits": "Git retains the earlier qualification and its original limits."
+    "reference": "https://github.com/acg-box/decodex/blob/605cffa34284531958dbc5fd5b38700ca91cbfdc/automations/upstream/retained-evidence.json",
+    "limits": "Git retains the previous artifact results and original scope."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
   "mcp_sharing": "automations/upstream/qualification.json#local_mcp_sharing",
   "math_presentation": "automations/upstream/qualification.json#math_presentation",
   "linked_worktree_hook_inventory": "automations/upstream/qualification.json#linked_worktree_hook_inventory",
   "direct_protocol_regressions": "automations/upstream/qualification.json#direct_protocol_regressions",
-  "code_mode_host": "automations/upstream/qualification.json#code_mode_host"
+  "code_mode_host": "automations/upstream/qualification.json#code_mode_host",
+  "goal_hooks": "automations/upstream/qualification.json#goal_hooks"
 }
