@@ -1087,7 +1087,7 @@ mod tests {
 		assert!(window.update(|w, _| opener.is_focused(w)));
 	}
 	#[gpui::test]
-	fn collapsed_account_shows_positive_credit_and_usd_equivalent(cx: &mut TestAppContext) {
+	fn collapsed_account_shows_positive_credit_and_usd_on_one_line(cx: &mut TestAppContext) {
 		let (shell, _) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
 		let (_, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
@@ -1115,8 +1115,13 @@ mod tests {
 				cx.notify();
 			});
 			window.update(draw_current_frame);
-			for selector in ["account-credit-balance", "account-credit-equivalent"] {
-				assert_eq!(window.debug_bounds(selector).is_some(), visible, "{selector}");
+			let row = window.debug_bounds("account-credit-balance");
+			let amount = window.debug_bounds("account-credit-amount");
+			assert_eq!(row.is_some(), visible);
+			assert_eq!(amount.is_some(), visible);
+			if let (Some(row), Some(amount)) = (row, amount) {
+				assert_eq!(amount.center().y, row.center().y);
+				assert!(row.size.height < px(24.));
 			}
 			assert!(window.debug_bounds("menu-account-usage").is_none());
 		}
