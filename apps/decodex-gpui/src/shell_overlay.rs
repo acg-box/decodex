@@ -45,7 +45,7 @@ impl Shell {
 			self.agent.update(cx, AgentSurface::close_report);
 		}
 		if self.overlay == Some(WorkspaceOverlay::Settings) {
-			self.leave_settings_section();
+			self.leave_settings_section(cx);
 		}
 		if self.overlay.is_none() {
 			self.overlay_capture_focus = true;
@@ -60,7 +60,7 @@ impl Shell {
 	pub(super) fn close_overlay(&mut self, cx: &mut Context<Self>) {
 		let Some(previous) = self.overlay.take() else { return };
 		match previous {
-			WorkspaceOverlay::Settings => self.leave_settings_section(),
+			WorkspaceOverlay::Settings => self.leave_settings_section(cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, AgentSurface::close_report),
 			WorkspaceOverlay::Catalog(_) => self.agent.update(cx, AgentSurface::close_catalog),
 		}

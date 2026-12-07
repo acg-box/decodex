@@ -158,6 +158,7 @@ use voice::{
 	CaptionHistory, VoiceUi,
 	history::{self, ReadingSpace, VoiceBlock},
 };
+pub(crate) use voice::{MicrophoneTest, MicrophoneTestUpdate, capture_inputs};
 use workspace::PageView;
 
 const DELIVERY_UNCONFIRMED: &str =
@@ -295,8 +296,6 @@ pub(crate) struct AgentSurface {
 	sample: sample::Panel,
 	prompt_edit: prompt_edit::Panel,
 	automatic_recap: Automatic,
-	audio_inputs: Vec<String>,
-	audio_input: String,
 	dictation: Option<DictationUi>,
 	dictation_task: Option<Task<()>>,
 	activity_detail: ActivityDetailState,
@@ -511,8 +510,6 @@ impl AgentSurface {
 			sample: Default::default(),
 			prompt_edit: Default::default(),
 			automatic_recap: Default::default(),
-			audio_inputs: Vec::new(),
-			audio_input: String::new(),
 			dictation: None,
 			dictation_task: None,
 			activity_detail: Default::default(),

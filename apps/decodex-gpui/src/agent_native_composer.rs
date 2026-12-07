@@ -17,7 +17,7 @@ use crate::{
 		FocusNext, FocusPrevious, GrowPanel, GrowPanels, NavigateBack, NavigateForward,
 		OpenGlobalCommands, ResetPanel, ResetPanels, ShrinkPanel, ShrinkPanels,
 		ToggleContentFullscreen, ToggleGraph, ToggleInspector, ToggleSidebar,
-		agent_surface::{AgentSurface, composer, voice::Media, workspace::ARCHIVED_MESSAGE},
+		agent_surface::{AgentSurface, composer, workspace::ARCHIVED_MESSAGE},
 		forward_shell_action as forward,
 	},
 	ui_motion,
@@ -620,8 +620,6 @@ fn create_panel(
 
 		return None;
 	}
-
-	parent_window.on_next_frame(|window, _| Media::prepare_input(window, ""));
 
 	cx.on_window_closed(move |cx, id| {
 		if id == parent.window_id() {

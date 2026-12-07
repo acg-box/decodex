@@ -5,6 +5,7 @@
 
 #[path = "settings_components.rs"] mod components;
 #[path = "settings_shortcuts.rs"] mod keyboard;
+#[path = "settings_microphone.rs"] mod microphone;
 #[path = "settings_native.rs"] mod native;
 #[path = "settings_power.rs"] mod power;
 #[path = "ui_switch.rs"] mod switch;
@@ -96,6 +97,8 @@ pub(crate) struct SettingsSurface {
 	preference_error: Option<SharedString>,
 	controller: DesktopSettingsController,
 	menu_bar: NativeMenuBarHost,
+	microphone_picker: microphone::Picker,
+	microphone_test: microphone::TestState,
 	launch_at_login: LaunchAtLoginState,
 	launch_at_login_detail: SharedString,
 	session_defaults: crate::session_settings::Defaults,
@@ -604,6 +607,7 @@ impl SettingsSurface {
 					.into_any_element(),
 				],
 			))
+			.child(self.microphone_controls(cx))
 			.child(ui_theme::settings_group(
 				"Background",
 				vec![
@@ -728,6 +732,8 @@ impl SettingsSurface {
 			preference_error: None,
 			controller,
 			menu_bar: NativeMenuBarHost::new(),
+			microphone_picker: microphone::Picker::new(cx),
+			microphone_test: Default::default(),
 			launch_at_login,
 			launch_at_login_detail: launch_at_login_detail(launch_at_login).into(),
 			session_defaults: crate::session_settings::Defaults::load(),
@@ -803,6 +809,8 @@ impl SettingsSurface {
 	}
 
 	pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+		self.close_microphone_settings(cx);
+
 		if self.category == SettingsCategory::Agents {
 			self.default_speed = crate::session_settings::default_speed().ok();
 			self.session_defaults = crate::session_settings::Defaults::load();
@@ -1154,6 +1162,11 @@ impl Render for SettingsSurface {
 							.child(self.category_content(cx)),
 					)
 					.smooth_scroll(("settings-smooth-scroll", self.category as usize))
+					.when(self.category == SettingsCategory::General, |page| {
+						page.with_scroll_observer(
+							cx.listener(Self::dismiss_microphone_picker_on_scroll),
+						)
+					})
 					.with_scrollbar("settings-scrollbar", "Scroll settings"),
 			)
 			.into_any_element()

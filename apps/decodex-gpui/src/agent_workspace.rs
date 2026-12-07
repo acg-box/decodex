@@ -2173,13 +2173,10 @@ impl AgentSurface {
 
 			return;
 		}
-		if matches!(page, "attachments" | "microphone") {
+		if page == "attachments" {
 			self.visual_workspace_page("markdown", cx);
 
-			self.composer_menu =
-				Some(if page == "microphone" { "microphone" } else { "attachments" });
-			self.audio_inputs =
-				vec!["MacBook Pro Microphone".into(), "Studio Display Microphone".into()];
+			self.composer_menu = Some("attachments");
 
 			return;
 		}

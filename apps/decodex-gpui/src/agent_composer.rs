@@ -58,15 +58,7 @@ const MODEL_CONTROL_MAX_WIDTH: f32 = 220.0;
 pub(super) fn selection_menu(menu: Option<&str>) -> bool {
 	matches!(
 		menu,
-		Some(
-			"model"
-				| "permissions"
-				| "attachments"
-				| "microphone"
-				| "tasks"
-				| "skills"
-				| "agent-settings"
-		)
+		Some("model" | "permissions" | "attachments" | "tasks" | "skills" | "agent-settings")
 	)
 }
 
@@ -689,9 +681,6 @@ impl AgentSurface {
 	}
 
 	fn attachment_options(&self, cx: &mut Context<Self>) -> AnyElement {
-		let device =
-			if self.audio_input.is_empty() { "System default" } else { self.audio_input.as_str() };
-
 		gpui::div()
 			.flex()
 			.flex_col()
@@ -723,24 +712,6 @@ impl AgentSurface {
 				},
 				cx,
 			))
-			.child(ui_theme::menu_separator())
-			.child(
-				gpui::div()
-					.flex()
-					.flex_col()
-					.child(self.composer_control_with_window(
-						"audio-item",
-						device.to_owned(),
-						"Choose microphone",
-						|s, window, cx| s.open_audio_menu(window, cx),
-						cx,
-					))
-					.child(ui_motion::disclosure(
-						"microphone-devices-disclosure",
-						self.composer_menu == Some("microphone"),
-						gpui::div().pl(gpui::px(26.)).child(self.audio_palette(cx)),
-					)),
-			)
 			.child(ui_theme::menu_separator())
 			.child(self.composer_control(
 				"delivery",
@@ -850,11 +821,7 @@ impl AgentSurface {
 	) -> AnyElement {
 		if matches!(
 			id,
-			"attachment-item"
-				| "audio-item"
-				| "delivery"
-				| "task-sample-item"
-				| "conversation-details-item"
+			"attachment-item" | "delivery" | "task-sample-item" | "conversation-details-item"
 		) {
 			return ui_theme::menu_row(format!("composer-{id}"), true)
 				.debug_selector(move || format!("composer-{id}"))
@@ -862,9 +829,6 @@ impl AgentSurface {
 				.flex()
 				.items_center()
 				.gap(gpui::px(10.))
-				.when(id == "audio-item", |d| {
-					d.aria_expanded(self.composer_menu == Some("microphone"))
-				})
 				.child(self.composer_control_content(id, label, cx))
 				.on_click(cx.listener(move |s, _, window, cx| action(s, window, cx)))
 				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, window, cx| {
@@ -1039,26 +1003,6 @@ impl AgentSurface {
 				.child(workspace_symbols::icon(Symbol::Plus))
 				.child("Add attachments…")
 				.into_any_element(),
-			"audio-item" => gpui::div()
-				.w_full()
-				.flex()
-				.items_center()
-				.gap(gpui::px(10.))
-				.child(workspace_symbols::icon(Symbol::Microphone))
-				.child("Microphone")
-				.child(gpui::div().flex_1())
-				.child(
-					gpui::div()
-						.max_w(gpui::px(110.))
-						.text_ellipsis()
-						.text_color(crate::ui_theme::rgb(TEXT_MUTED))
-						.child(label),
-				)
-				.child(workspace_symbols::disclosure_chevron(
-					"microphone-chevron",
-					self.composer_menu == Some("microphone"),
-				))
-				.into_any_element(),
 			"dictation" => workspace_symbols::icon_sized(Symbol::Microphone, 18.),
 			"dictation-cancel" => workspace_symbols::icon_sized(Symbol::Close, 14.),
 			"dictation-finish" => workspace_symbols::icon_sized(Symbol::Confirm, 14.),
@@ -1157,8 +1101,7 @@ impl AgentSurface {
 		}
 		self.escape_stop = None;
 
-		let same_menu = self.composer_menu == Some(name)
-			|| (name == "attachments" && self.composer_menu == Some("microphone"));
+		let same_menu = self.composer_menu == Some(name);
 
 		self.composer_menu = if same_menu { None } else { Some(name) };
 		crate::frame_trace::popup_event(
@@ -1261,7 +1204,7 @@ impl AgentSurface {
 						.overflow_y_scroll()
 						.child(self.render_preferences(cx))
 						.into_any_element()
-				} else if matches!(menu, "attachments" | "microphone") {
+				} else if menu == "attachments" {
 					self.attachment_options(cx)
 				} else {
 					self.model_options(self.composer_models(cx)?, cx)
@@ -1790,12 +1733,9 @@ mod tests {
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
 		let mut previous: Option<gpui::Bounds<gpui::Pixels>> = None;
-		for id in [
-			"composer-attachment-item",
-			"composer-conversation-details-item",
-			"composer-audio-item",
-			"composer-delivery",
-		] {
+		for id in
+			["composer-attachment-item", "composer-conversation-details-item", "composer-delivery"]
+		{
 			let row = visual.debug_bounds(id).unwrap();
 			assert!(f32::from(row.size.width) >= 200., "{id} cannot inherit an icon button width");
 			assert_eq!(row.size.height, gpui::px(crate::ui_theme::CONTROL_SIZE));
@@ -1807,6 +1747,7 @@ mod tests {
 			previous = Some(row);
 		}
 		for removed in [
+			"composer-audio-item",
 			"composer-skill-item",
 			"composer-task-reference-item",
 			"composer-task-sample-item",

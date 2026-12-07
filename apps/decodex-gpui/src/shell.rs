@@ -2007,7 +2007,7 @@ impl Shell {
 	fn select_settings_section(&mut self, destination: Destination, cx: &mut Context<Self>) {
 		ui_motion::begin_interaction();
 		if self.settings_selected != destination {
-			self.leave_settings_section();
+			self.leave_settings_section(cx);
 		}
 		self.settings_selected = destination;
 
@@ -2024,7 +2024,9 @@ impl Shell {
 		cx.notify();
 	}
 
-	fn leave_settings_section(&self) {
+	fn leave_settings_section(&self, cx: &mut Context<Self>) {
+		self.settings.update(cx, SettingsSurface::close_microphone_settings);
+
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
 			Destination::Accounts if !self.menu_accounts.visible =>
