@@ -3099,7 +3099,7 @@ mod tests {
 				vec![item("answer"), terminal.clone()],
 				Some("saved:older".into()),
 				vec![],
-				BTreeSet::new(),
+				Default::default(),
 			)
 			.unwrap();
 		assert!(timeline.replace(binding.clone(), page));
@@ -3122,7 +3122,7 @@ mod tests {
 		assert!(super::valid_entries(&timeline.entries));
 		assert!(
 			timeline
-				.saved_page(&binding, Some("wrong"), vec![], None, vec![], BTreeSet::new())
+				.saved_page(&binding, Some("wrong"), vec![], None, vec![], Default::default())
 				.is_none()
 		);
 	}
