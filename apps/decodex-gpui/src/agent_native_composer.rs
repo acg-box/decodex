@@ -562,9 +562,6 @@ fn create_renderer(
 					cx.observe_window_activation(
 						window,
 						|panel: &mut ComposerRenderer, window, cx| {
-							if let Some(surface) = &panel.surface {
-								surface.apply_focus_appearance();
-							}
 							if !window.is_window_active() && !ui_motion::application_active() {
 								panel.owner.update(cx, |s, cx| {
 									if composer::selection_menu(s.composer_menu) {

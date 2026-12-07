@@ -7,13 +7,14 @@ use objc2::{
 	AnyThread as _, DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 	rc::{Retained, Weak},
 	runtime::{AnyClass, AnyObject, Bool},
+	sel,
 };
 use objc2_app_kit::{
 	NSAutoresizingMaskOptions, NSColor, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
 	NSVisualEffectBlendingMode, NSVisualEffectView, NSWindow, NSWindowOrderingMode,
 	NSWindowTabbingMode,
 };
-use objc2_foundation::{NSPoint, NSRect};
+use objc2_foundation::{NSObjectProtocol as _, NSPoint, NSRect};
 
 use super::{
 	MaterialRegistration, OwnedMaterial, PanelAppearance, apply_classic_blur, create_surface,
@@ -298,7 +299,6 @@ impl InlineMaterial {
 		if let Some(host) = self.foreground.window() {
 			host.makeKeyWindow();
 			host.makeFirstResponder(Some(&self.foreground));
-			self.apply_focus_appearance();
 		}
 	}
 
@@ -338,17 +338,11 @@ impl InlineMaterial {
 
 	fn refresh_appearance(&self) {
 		match (self.surface, self.material) {
-			(Surface::InputBar, Material::LiquidGlass) => self.apply_focus_appearance(),
 			(Surface::InputBar, Material::ClassicGlass) =>
 				apply_classic_blur(&self.material_view, self.surface),
-			(Surface::InputBar, Material::Thin) => {},
+			// Let AppKit provide regular, adaptive glass for the editor.
+			(Surface::InputBar, _) => {},
 			_ => self.apply_appearance(PanelAppearance::resolve(self.material, true)),
-		}
-	}
-
-	pub(crate) fn apply_focus_appearance(&self) {
-		if self.surface == Surface::InputBar && self.material == Material::LiquidGlass {
-			self.apply_appearance(PanelAppearance::input(has_focus(&self.foreground)));
 		}
 	}
 
@@ -370,12 +364,18 @@ fn material_for(surface: Surface) -> Material {
 }
 
 fn inline_material(surface: Surface, material: Material, radius: f64) -> Option<Retained<NSView>> {
-	let surface = create_surface(surface, material, radius)?;
-	surface.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
-	if let Some(effect) = surface.downcast_ref::<NSVisualEffectView>() {
+	let view = create_surface(surface, material, radius)?;
+	view.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+	if let Some(effect) = view.downcast_ref::<NSVisualEffectView>() {
 		effect.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
 	}
-	Some(surface)
+	if surface == Surface::InputBar
+		&& material == Material::LiquidGlass
+		&& view.respondsToSelector(sel!(setEffectIsInteractive:))
+	{
+		let _: () = unsafe { msg_send![&*view, setEffectIsInteractive: Bool::YES] };
+	}
+	Some(view)
 }
 
 fn make_mask(host: &NSView) -> Option<Retained<AnyObject>> {

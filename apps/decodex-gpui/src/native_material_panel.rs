@@ -130,16 +130,6 @@ impl PanelAppearance {
 		}
 	}
 
-	fn input(focused: bool) -> Self {
-		// Preserve the refraction and edge treatment in both states.
-		let tint = ui_theme::rgb(ui_theme::COMPOSER_MATERIAL >> 8).opacity(if focused {
-			0.18
-		} else {
-			0.07
-		});
-		Self::Liquid { style: GlassStyle::Clear, tint: Some(tint) }
-	}
-
 	fn apply(self, view: &NSView) {
 		match self {
 			Self::Thin(tint) => set_surface_tint(view, tint),

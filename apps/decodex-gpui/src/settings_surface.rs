@@ -377,8 +377,7 @@ impl SettingsSurface {
 		};
 		let choice = choice.map_or_else(
 			|| {
-				let value =
-					if material == Material::Thin { "Matte" } else { "Follows input focus" };
+				let value = if material == Material::Thin { "Matte" } else { "Regular" };
 				gpui::div()
 					.w(gpui::px(2. * FINISH_CHOICE_WIDTH + 6.))
 					.h(gpui::px(ui_theme::CONTROL_GROUP_HEIGHT))
