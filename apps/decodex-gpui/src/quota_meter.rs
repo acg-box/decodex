@@ -27,54 +27,48 @@ pub(super) const FILL_DURATION: Duration = Duration::from_millis(850);
 pub(super) fn credit_summary(
 	credits: Option<AccountCreditsDto>,
 	color: gpui::Rgba,
-) -> impl IntoElement {
-	let (balance, equivalent) = credit_labels(credits);
+) -> Option<impl IntoElement> {
+	let (balance, equivalent) = credit_labels(credits)?;
 	let row = |label, value| {
 		gpui::div().flex().justify_between().gap(gpui::px(4.)).child(label).child(value)
 	};
 
-	gpui::div()
-		.debug_selector(|| "account-credit-balance".into())
-		.flex()
-		.flex_col()
-		.text_size(gpui::px(11.))
-		.line_height(gpui::px(14.))
-		.text_color(color)
-		.child(row("Credits", balance))
-		.children(equivalent.map(|usd| row("GPT-6.2 Sol Standard equivalent", usd)))
+	Some(
+		gpui::div()
+			.debug_selector(|| "account-credit-balance".into())
+			.flex()
+			.flex_col()
+			.text_size(gpui::px(11.))
+			.line_height(gpui::px(14.))
+			.text_color(color)
+			.child(row("Credits", balance))
+			.child(
+				row("GPT-6.2 Sol Standard equivalent", equivalent)
+					.debug_selector(|| "account-credit-equivalent".into()),
+			),
+	)
 }
 
-fn credit_labels(credits: Option<AccountCreditsDto>) -> (String, Option<String>) {
-	let Some(credits) = credits else { return ("Unavailable".into(), None) };
-
-	if credits.unlimited {
-		return ("Unlimited".into(), None);
-	}
-	let Some(balance_micros) = credits.balance_micros else {
-		let balance = if credits.has_credits { "Available" } else { "None available" };
-
-		return (balance.into(), None);
-	};
-	let magnitude = balance_micros.unsigned_abs();
-	let sign = if balance_micros < 0 { "-" } else { "" };
+fn credit_labels(credits: Option<AccountCreditsDto>) -> Option<(String, String)> {
+	let magnitude = u64::try_from(credits?.balance_micros?).ok().filter(|amount| *amount > 0)?;
 	let whole = magnitude / 1_000_000;
 	let fractional = magnitude % 1_000_000;
 	let amount = if fractional == 0 {
-		format!("{sign}{whole}")
+		whole.to_string()
 	} else {
 		let fractional = format!("{fractional:06}");
 
-		format!("{sign}{whole}.{}", fractional.trim_end_matches('0'))
+		format!("{whole}.{}", fractional.trim_end_matches('0'))
 	};
 
 	// OpenAI's published Standard Codex rates for GPT-6.2 Sol pair 50 credits
 	// with $2 per million input tokens. Cached input and output use the same
 	// $0.04 per credit ratio. Use it as a usage equivalent, like model cost.
 	// https://learn.chatgpt.com/docs/pricing#token-rates
-	let equivalent =
-		(balance_micros > 0).then(|| format!("≈ {}", currency(magnitude.div_ceil(25))));
+	let usd = currency(magnitude.div_ceil(25));
+	let equivalent = if usd.starts_with('<') { usd } else { format!("≈ {usd}") };
 
-	(amount, equivalent)
+	Some((amount, equivalent))
 }
 
 #[derive(Clone)]
@@ -405,30 +399,33 @@ mod tests {
 
 	#[test]
 	fn credit_labels_preserve_amount_and_estimate_only_positive_finite_balances() {
-		let credits = |balance_micros| AccountCreditsDto {
+		let credits = |balance_micros, unlimited| AccountCreditsDto {
 			has_credits: true,
-			unlimited: false,
+			unlimited,
 			balance_micros,
 		};
 
-		assert_eq!(
-			quota_meter::credit_labels(Some(credits(Some(12_500_000)))),
-			("12.5".into(), Some("≈ $0.50".into()))
-		);
-		assert_eq!(quota_meter::credit_labels(Some(credits(Some(0)))), ("0".into(), None));
-		assert_eq!(
-			quota_meter::credit_labels(Some(credits(Some(-1_250_000)))),
-			("-1.25".into(), None)
-		);
-		assert_eq!(quota_meter::credit_labels(Some(credits(None))), ("Available".into(), None));
-		assert_eq!(quota_meter::credit_labels(None), ("Unavailable".into(), None));
+		for input in [
+			None,
+			Some(credits(None, false)),
+			Some(credits(None, true)),
+			Some(credits(Some(0), false)),
+			Some(credits(Some(-1_250_000), false)),
+		] {
+			assert_eq!(quota_meter::credit_labels(input), None);
+		}
 
 		assert_eq!(
-			quota_meter::credit_labels(Some(AccountCreditsDto {
-				unlimited: true,
-				..credits(None)
-			})),
-			("Unlimited".into(), None)
+			quota_meter::credit_labels(Some(credits(Some(12_500_000), false))),
+			Some(("12.5".into(), "≈ $0.50".into()))
+		);
+		assert_eq!(
+			quota_meter::credit_labels(Some(credits(Some(50_123_456), true))),
+			Some(("50.123456".into(), "≈ $2.00".into()))
+		);
+		assert_eq!(
+			quota_meter::credit_labels(Some(credits(Some(1), false))),
+			Some(("0.000001".into(), "< $0.01".into()))
 		);
 	}
 
