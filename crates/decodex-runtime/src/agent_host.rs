@@ -1115,6 +1115,7 @@ impl AgentHost {
 				thread_id: thread.into(),
 				items: page.items,
 				observed_activities: vec![],
+				scheduled_followup_turns: Default::default(),
 				next_cursor: page.next,
 			}
 		} else {
@@ -1221,6 +1222,7 @@ impl AgentHost {
 				page.weather.append(&mut newer.weather);
 				page.source_threads.append(&mut newer.source_threads);
 				page.terminal_turns.append(&mut newer.terminal_turns);
+				page.scheduled_followup_turns.append(&mut newer.scheduled_followup_turns);
 				page.safety_buffering_turn_id = newer.safety_buffering_turn_id.take();
 				page.thread_token_total = newer.thread_token_total;
 				page.thread_token_breakdown = newer.thread_token_breakdown;
@@ -1228,10 +1230,11 @@ impl AgentHost {
 			}
 			// Preserve the existing bounded wire-page contract after joining contexts.
 			if !timeline::timeline_page_fits(&page) {
-				if page.terminal_turns.is_empty() {
+				if page.terminal_turns.is_empty() && page.scheduled_followup_turns.is_empty() {
 					return AgentTimelineResult::CapacityExceeded;
 				}
 				page.terminal_turns.clear();
+				page.scheduled_followup_turns.clear();
 				if !timeline::timeline_page_fits(&page) {
 					return AgentTimelineResult::CapacityExceeded;
 				}

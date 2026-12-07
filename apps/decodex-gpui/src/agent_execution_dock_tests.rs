@@ -161,6 +161,7 @@ fn page(items: Vec<AgentTimelineContent>) -> AgentTimelineResult {
 		work_id: EntityId::new("website").expect("valid execution fixture"),
 		account_id: EntityId::new("account").expect("valid execution fixture"),
 		page: AgentTimelinePage {
+			scheduled_followup_turns: Default::default(),
 			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),

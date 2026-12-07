@@ -1821,6 +1821,7 @@ mod tests {
 			assert!(s.timeline.native.replace(
 				binding.clone(),
 				AgentTimelinePage {
+					scheduled_followup_turns: Default::default(),
 					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
@@ -1867,6 +1868,7 @@ mod tests {
 				&binding,
 				"older",
 				AgentTimelinePage {
+					scheduled_followup_turns: Default::default(),
 					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
@@ -1989,6 +1991,7 @@ mod tests {
 					account: "account".into(),
 				},
 				AgentTimelinePage {
+					scheduled_followup_turns: Default::default(),
 					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
@@ -2081,6 +2084,7 @@ phase: None,
 			assert!(s.timeline.native.replace(super::super::native_timeline::Binding {
 				work: "agent".into(), thread: "benchmark-thread".into(), account: "benchmark".into(),
 			}, decodex_protocol::AgentTimelinePage {
+				scheduled_followup_turns: Default::default(),
 				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "benchmark-thread".into(), entries, next_cursor: None,

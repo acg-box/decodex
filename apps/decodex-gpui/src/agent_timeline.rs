@@ -61,17 +61,40 @@ enum ProcessContent<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum TurnNotice<'a> {
-	Reason(&'a AgentTimelineError),
-	Status(&'static str),
+enum TurnNoticeKind {
+	Failed,
+	Interrupted,
+}
+
+impl TurnNoticeKind {
+	fn from_status(status: Option<&str>) -> Option<Self> {
+		match status {
+			Some("failed") => Some(Self::Failed),
+			Some("interrupted") => Some(Self::Interrupted),
+			_ => None,
+		}
+	}
+
+	pub(super) fn label(self) -> &'static str {
+		match self {
+			Self::Failed => "Response failed",
+			Self::Interrupted => "Response interrupted",
+		}
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TurnNotice<'a> {
+	pub(super) kind: TurnNoticeKind,
+	pub(super) reason: Option<&'a AgentTimelineError>,
 }
 
 impl<'a> TurnNotice<'a> {
 	fn new(status: Option<&str>, error: Option<&'a AgentTimelineError>) -> Option<Self> {
-		error
-			.filter(|error| !error.message.trim().is_empty())
-			.map(Self::Reason)
-			.or_else(|| status.and_then(groups::failure_label).map(Self::Status))
+		let reason = error.filter(|error| !error.message.trim().is_empty());
+		let kind = TurnNoticeKind::from_status(status)
+			.or_else(|| reason.map(|_| TurnNoticeKind::Failed))?;
+		Some(Self { kind, reason })
 	}
 }
 
@@ -100,7 +123,7 @@ impl<'a> TurnFooter<'a> {
 		else {
 			return None;
 		};
-		let outcome = status.as_deref().and_then(groups::failure_label);
+		let outcome = TurnNoticeKind::from_status(status.as_deref());
 		let metrics = !replied_turns.contains(turn_id)
 			&& (!voice_tail_turns.contains(turn_id.as_str())
 				|| outcome.is_some()
@@ -156,11 +179,12 @@ impl<'a> DeferredTurnNotices<'a> {
 				.filter(|_| active_turn != Some(turn.as_str()))
 				.and_then(|outcome| TurnNotice::new(Some(&outcome.status), outcome.error.as_ref()));
 			if let Some(&(boundary, native)) = boundaries.get(turn) {
-				let notice = match (native, supplemental) {
-					(Some(TurnNotice::Reason(_)), _) => native,
-					(_, Some(TurnNotice::Reason(_))) => supplemental,
-					_ => native.or(supplemental),
-				};
+				let notice = native
+					.map(|notice| TurnNotice {
+						reason: notice.reason.or(supplemental.and_then(|notice| notice.reason)),
+						..notice
+					})
+					.or(supplemental);
 				if let Some(notice) = notice
 					&& (boundary < last || native != Some(notice))
 				{
@@ -238,6 +262,7 @@ impl AgentSurface {
 			entries: native.entries.clone(),
 			observed_activities: native.observed_activities.clone(),
 			terminal_turns: native.terminal_turns.clone(),
+			scheduled_followup_turns: native.scheduled_followup_turns.clone(),
 			weather: native.weather.clone(),
 			source_threads: native.source_threads.clone(),
 			older_cursor: native.older_cursor.clone(),
@@ -259,6 +284,7 @@ impl AgentSurface {
 					thread_id,
 					items,
 					observed_activities,
+					scheduled_followup_turns,
 					next_cursor,
 				} if work_id.as_str() == binding.work
 					&& account_id.as_str() == binding.account
@@ -269,6 +295,7 @@ impl AgentSurface {
 						items,
 						next_cursor,
 						observed_activities,
+						scheduled_followup_turns,
 					),
 				_ => None,
 			};
@@ -282,6 +309,7 @@ impl AgentSurface {
 		native.entries = staged.entries;
 		native.observed_activities = staged.observed_activities;
 		native.terminal_turns = staged.terminal_turns;
+		native.scheduled_followup_turns = staged.scheduled_followup_turns;
 		native.weather = staged.weather;
 		native.source_threads = staged.source_threads;
 		native.older_cursor = staged.older_cursor;
@@ -1444,6 +1472,16 @@ impl AgentSurface {
 				}
 
 				let body = self.process_history_body(&process_work, &plan, group, cx);
+				let body = if group.scheduled_followup {
+					gpui::div()
+						.flex()
+						.flex_col()
+						.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+						.child(render::scheduled_followup_source(&group.turn))
+						.child(body)
+				} else {
+					body
+				};
 
 				let body = if group.indices.contains(&index) || empty_boundary {
 					if self.timeline.native.completions.get(group).is_none()
@@ -1555,6 +1593,7 @@ impl AgentSurface {
 			&native.expanded_turns,
 			&native.observed_activities,
 			&terminal_turns,
+			&native.scheduled_followup_turns,
 		);
 		if located {
 			for group in &mut groups {
@@ -1854,6 +1893,7 @@ impl AgentSurface {
 				thread_id,
 				items,
 				observed_activities,
+				scheduled_followup_turns,
 				next_cursor,
 			}) if work_id.as_str() == work && thread_id == thread => {
 				let binding = Binding {
@@ -1869,6 +1909,7 @@ impl AgentSurface {
 						items,
 						next_cursor,
 						observed_activities,
+						scheduled_followup_turns,
 					)
 					.map(|page| decodex_protocol::AgentTimelineResult::Available {
 						work_id,
@@ -2025,6 +2066,7 @@ pub(super) struct Timeline {
 	pub entries: Vec<AgentTimelineEntry>,
 	pub observed_activities: Vec<AgentActivityDto>,
 	terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
+	scheduled_followup_turns: BTreeSet<String>,
 	/// Stored-item pages use view-local layout keys, never native timeline ordinals.
 	saved_positions: bool,
 	pub safety_buffering_turn_id: Option<String>,
@@ -2105,6 +2147,7 @@ impl Timeline {
 			&BTreeSet::new(),
 			&self.observed_activities,
 			&self.terminal_turns,
+			&self.scheduled_followup_turns,
 		)
 		.into_iter()
 		.filter_map(|group| {
@@ -2132,6 +2175,7 @@ impl Timeline {
 			&self.expanded_turns,
 			&[],
 			&self.terminal_turns,
+			&self.scheduled_followup_turns,
 		)
 		.into_iter()
 		.find(|group| group.indices.contains(&index))
@@ -2166,6 +2210,7 @@ impl Timeline {
 		mut items: Vec<AgentTimelineContent>,
 		next_cursor: Option<String>,
 		observed_activities: Vec<AgentActivityDto>,
+		scheduled_followup_turns: BTreeSet<String>,
 	) -> Option<AgentTimelinePage> {
 		let same = self.saved_positions && self.binding.as_ref() == Some(binding);
 		if cursor.is_some() {
@@ -2208,6 +2253,7 @@ impl Timeline {
 			safety_buffering_turn_id: None,
 			observed_activities,
 			terminal_turns: Default::default(),
+			scheduled_followup_turns,
 			active_realtime_session_at_page_start: None,
 		})
 	}
@@ -2217,6 +2263,7 @@ impl Timeline {
 			&& page.thread_id == binding.thread
 			&& self.entries == page.entries
 			&& self.observed_activities == page.observed_activities
+			&& page.scheduled_followup_turns.is_subset(&self.scheduled_followup_turns)
 			&& page
 				.terminal_turns
 				.iter()
@@ -2367,6 +2414,7 @@ impl Timeline {
 		self.entries.clear();
 		self.observed_activities.clear();
 		self.terminal_turns.clear();
+		self.scheduled_followup_turns.clear();
 		self.weather.clear();
 		self.source_threads.clear();
 
@@ -2412,6 +2460,7 @@ impl Timeline {
 				&& (self.entries[start..] != page.entries
 					|| !self.observed_activities.is_empty()
 					|| !page.observed_activities.is_empty()
+					|| !page.scheduled_followup_turns.is_subset(&self.scheduled_followup_turns)
 					|| page
 						.terminal_turns
 						.iter()
@@ -2422,7 +2471,7 @@ impl Timeline {
 			self.merge_observed(page.observed_activities, &page.entries);
 			self.find.invalidate_targets();
 			self.entries.splice(start.., page.entries);
-			self.merge_terminal_turns(page.terminal_turns);
+			self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
 			*self.response_render_plan.get_mut() = None;
 			*self.history_groups.get_mut() = None;
 
@@ -2445,6 +2494,7 @@ impl Timeline {
 		let changed = self.binding.as_ref() != Some(&binding)
 			|| self.entries != page.entries
 			|| self.observed_activities != page.observed_activities
+			|| !page.scheduled_followup_turns.is_subset(&self.scheduled_followup_turns)
 			|| page
 				.terminal_turns
 				.iter()
@@ -2462,6 +2512,7 @@ impl Timeline {
 			self.expanded_turns.clear();
 			self.preview.clear();
 			self.terminal_turns.clear();
+			self.scheduled_followup_turns.clear();
 		}
 
 		// An explicit read or a gap replaces the viewport, not an appended live row.
@@ -2477,7 +2528,7 @@ impl Timeline {
 		self.entries = page.entries;
 		self.find.invalidate_targets();
 		self.observed_activities = page.observed_activities;
-		self.merge_terminal_turns(page.terminal_turns);
+		self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
 		self.opening_session = page.active_realtime_session_at_page_start;
@@ -2538,7 +2589,7 @@ impl Timeline {
 			self.browsing_window = true;
 		}
 		self.entries.splice(0..0, page.entries);
-		self.merge_terminal_turns(page.terminal_turns);
+		self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
 		self.find.invalidate_targets();
 		self.revision = self.revision.wrapping_add(1);
 
@@ -2550,9 +2601,14 @@ impl Timeline {
 		true
 	}
 
-	fn merge_terminal_turns(&mut self, incoming: BTreeMap<String, AgentTimelineTurnOutcome>) {
-		self.terminal_turns.extend(incoming);
-		if self.terminal_turns.is_empty() {
+	fn merge_turn_metadata(
+		&mut self,
+		terminal: BTreeMap<String, AgentTimelineTurnOutcome>,
+		scheduled: BTreeSet<String>,
+	) {
+		self.terminal_turns.extend(terminal);
+		self.scheduled_followup_turns.extend(scheduled);
+		if self.terminal_turns.is_empty() && self.scheduled_followup_turns.is_empty() {
 			return;
 		}
 		let retained: BTreeSet<_> = self
@@ -2565,6 +2621,7 @@ impl Timeline {
 			})
 			.collect();
 		self.terminal_turns.retain(|turn, _| retained.contains(turn.as_str()));
+		self.scheduled_followup_turns.retain(|turn| retained.contains(turn.as_str()));
 	}
 
 	fn merge_observed(&mut self, incoming: Vec<AgentActivityDto>, page: &[AgentTimelineEntry]) {
@@ -3221,6 +3278,7 @@ mod tests {
 			binding,
 			AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries: vec![AgentTimelineEntry { position: 77, content: item }],
@@ -3463,19 +3521,32 @@ mod tests {
 				vec![item("answer"), terminal.clone()],
 				Some("saved:older".into()),
 				vec![],
+				Default::default(),
 			)
 			.unwrap();
 		assert!(timeline.replace(binding.clone(), page));
 		timeline.saved_positions = true;
 		let anchor = timeline.entries[0].position;
 		let older = timeline
-			.saved_page(&binding, Some("saved:older"), vec![item("before"), terminal], None, vec![])
+			.saved_page(
+				&binding,
+				Some("saved:older"),
+				vec![item("before"), terminal],
+				None,
+				vec![],
+				["turn".into()].into(),
+			)
 			.unwrap();
 		assert_eq!(older.entries.len(), 1, "the same native completion is shown once");
 		assert!(timeline.prepend(&binding, "saved:older", older));
+		assert!(timeline.scheduled_followup_turns.contains("turn"));
 		assert_eq!(timeline.entries[1].position, anchor, "prepending keeps existing view anchors");
 		assert!(super::valid_entries(&timeline.entries));
-		assert!(timeline.saved_page(&binding, Some("wrong"), vec![], None, vec![]).is_none());
+		assert!(
+			timeline
+				.saved_page(&binding, Some("wrong"), vec![], None, vec![], Default::default())
+				.is_none()
+		);
 	}
 
 	#[gpui::test]
@@ -3639,6 +3710,7 @@ mod tests {
 	) -> AgentTimelinePage {
 		AgentTimelinePage {
 			terminal_turns: Default::default(),
+			scheduled_followup_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,

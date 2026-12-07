@@ -1,9 +1,97 @@
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use crate::{
 	SqliteStore,
 	agent::{AgentDispatchState, AgentWorkStatus, EnqueueAgentEvent, tests},
 };
+
+#[tokio::test]
+async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
+	let directory = tempfile::tempdir().unwrap();
+	let path = directory.path().join("followup.sqlite3");
+	let store = SqliteStore::open_test(&path).unwrap();
+	store.create_agent_work_item(tests::item("agent", None)).await.unwrap();
+	store.create_agent_work_item(tests::item("child", Some("agent"))).await.unwrap();
+	store.create_agent_work_item(tests::item("foreign", None)).await.unwrap();
+	store.bind_agent_thread("agent".into(), "thread".into()).await.unwrap();
+
+	store.with_connection(|connection| {
+		for (kind, origin, delivery, turn, resolved) in [
+			("followup_due", "agent", "agent", "own", true),
+			("followup_due", "child", "agent", "routed", false),
+			("followup_due", "agent", "agent", "older", false),
+			("followup_due", "agent", "agent", "off-page", false),
+			("followup_due", "foreign", "foreign", "foreign", false),
+			("followup_due", "agent", "agent", "with-user", false),
+			("user_message", "agent", "agent", "with-user", true),
+			("followup_due", "agent", "agent", "with-answer", false),
+			("async_question_answer", "agent", "agent", "with-answer", true),
+			("followup_due", "agent", "agent", "retry", false),
+			("automation_result", "agent", "agent", "different-automation", false),
+		] {
+			let source = format!("{kind}:{turn}");
+			connection.execute(
+				"INSERT INTO agent_inbox_events(
+					source_event_id, work_item_id, event_kind, payload, created_at_micros,
+					disposition, disposition_note, disposed_at_micros, delivery_work_item_id, delivered_turn_id
+				) VALUES(?1,?2,?3,'{}',1,?4,?5,?6,?7,?8)",
+				rusqlite::params![
+					source, origin, kind, resolved.then_some("resolved"),
+					resolved.then_some("Handled"), resolved.then_some(2), delivery, turn
+				],
+			).map_err(crate::error::sqlite_error)?;
+		}
+		connection.execute(
+			"INSERT INTO agent_capacity_retries(event_id,work_item_id,failed_turn_id,attempt,due_at_micros,state,retry_turn_id)
+			 VALUES((SELECT id FROM agent_inbox_events WHERE source_event_id='followup_due:retry'),
+				'agent','failed',1,1,'submitted','retry')",
+			[],
+		).map_err(crate::error::sqlite_error)?;
+		connection.execute(
+			"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
+			 VALUES(json_array('turn/completed','retired','older'),'agent','agent_turn_completed','{}',1)",
+			[],
+		).map_err(crate::error::sqlite_error)?;
+		Ok(())
+	}).unwrap();
+
+	let requested: BTreeSet<_> =
+		["own", "routed", "foreign", "with-user", "with-answer", "retry", "different-automation"]
+			.into_iter()
+			.map(str::to_owned)
+			.collect();
+	assert_eq!(
+		store
+			.read_agent_scheduled_followup_turns("agent".into(), "thread".into(), requested)
+			.await
+			.unwrap(),
+		["own".into(), "routed".into()].into(),
+	);
+	assert_eq!(
+		store
+			.read_agent_scheduled_followup_turns(
+				"agent".into(),
+				"retired".into(),
+				["older".into(), "own".into()].into()
+			)
+			.await
+			.unwrap(),
+		["older".into()].into(),
+	);
+	assert!(
+		store
+			.read_agent_scheduled_followup_turns(
+				"agent".into(),
+				"other".into(),
+				["own".into()].into()
+			)
+			.await
+			.unwrap()
+			.is_empty()
+	);
+}
 
 #[tokio::test]
 async fn activity_is_idempotent_turn_bound_and_never_wakes_work() {

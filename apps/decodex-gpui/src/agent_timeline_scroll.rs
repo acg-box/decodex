@@ -1123,6 +1123,7 @@ mod tests {
 				first_index: 1,
 				final_index: 1,
 				count: 1,
+				scheduled_followup: false,
 				observations: vec![],
 			};
 
@@ -1239,6 +1240,7 @@ mod tests {
 			binding.clone(),
 			AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries: vec![row(10)],
@@ -1781,6 +1783,7 @@ mod tests {
 						binding.clone(),
 						AgentTimelinePage {
 							terminal_turns: Default::default(),
+							scheduled_followup_turns: Default::default(),
 							source_threads: Default::default(),
 							thread_id: "thread".into(),
 							entries: (100..105).map(row).collect(),
@@ -1841,6 +1844,7 @@ mod tests {
 				Binding { work: work.clone(), thread: "thread".into(), account: "account".into() },
 				AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: (0..4).map(row).collect(),
@@ -2297,6 +2301,7 @@ mod tests {
 	) -> AgentTimelinePage {
 		AgentTimelinePage {
 			terminal_turns: Default::default(),
+			scheduled_followup_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,

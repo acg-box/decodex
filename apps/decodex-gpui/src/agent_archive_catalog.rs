@@ -2215,6 +2215,7 @@ mod tests {
 					account: "account".into(),
 				},
 				AgentTimelinePage {
+					scheduled_followup_turns: Default::default(),
 					terminal_turns: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![AgentTimelineEntry {
@@ -2461,6 +2462,7 @@ mod tests {
 								truncated: false,
 							}],
 							observed_activities: vec![],
+							scheduled_followup_turns: Default::default(),
 							next_cursor: None,
 						}),
 					(QueryPayload::GetAgentArchiveState { work_id }, 3)

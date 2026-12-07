@@ -59,6 +59,7 @@ pub(super) struct Group {
 	/// The final answer, physical terminal boundary, or last item of a partial turn.
 	pub final_index: usize,
 	pub count: usize,
+	pub scheduled_followup: bool,
 	pub observations: Vec<decodex_protocol::AgentActivityDto>,
 }
 
@@ -94,11 +95,18 @@ pub(super) fn with_observations(
 	expanded: &BTreeSet<String>,
 	observations: &[decodex_protocol::AgentActivityDto],
 	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
+	scheduled_followup_turns: &BTreeSet<String>,
 ) -> Vec<Group> {
-	responses_with_observations(entries, expanded, observations, terminal_turns)
-		.into_iter()
-		.filter(|group| group.count > 0)
-		.collect()
+	responses_with_observations(
+		entries,
+		expanded,
+		observations,
+		terminal_turns,
+		scheduled_followup_turns,
+	)
+	.into_iter()
+	.filter(|group| group.count > 0)
+	.collect()
 }
 
 pub(super) fn responses_with_observations(
@@ -106,8 +114,9 @@ pub(super) fn responses_with_observations(
 	expanded: &BTreeSet<String>,
 	observations: &[decodex_protocol::AgentActivityDto],
 	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
+	scheduled_followup_turns: &BTreeSet<String>,
 ) -> Vec<Group> {
-	let mut result = responses(entries, expanded, terminal_turns);
+	let mut result = responses(entries, expanded, terminal_turns, scheduled_followup_turns);
 	for activity in observations {
 		if entries.iter().any(|entry| {
 			matches!(&entry.content,
@@ -132,10 +141,11 @@ pub(super) fn responses_with_observations(
 				AgentTimelineContent::Item { turn_id, kind, phase, .. }
 				if turn_id == &activity.turn_id && kind == "agentMessage" && phase.as_deref() != Some("commentary")))
 				.unwrap_or(terminal);
-			result.push(Group {
-				input_index: opening_inputs(entries).into_iter().find(|&index| matches!(
+			let input_index = opening_inputs(entries).into_iter().find(|&index| matches!(
 					&entries[index].content, AgentTimelineContent::Item { turn_id, .. } if turn_id == &activity.turn_id
-				)),
+					));
+			result.push(Group {
+				input_index,
 				turn: activity.turn_id.clone(),
 				turns: BTreeSet::from([activity.turn_id.clone()]),
 				indices: vec![],
@@ -143,6 +153,8 @@ pub(super) fn responses_with_observations(
 				first_index: final_index,
 				final_index,
 				count: 0,
+				scheduled_followup: input_index.is_none()
+					&& scheduled_followup_turns.contains(&activity.turn_id),
 				observations: vec![],
 			});
 			result.len() - 1
@@ -339,7 +351,7 @@ pub(super) fn hidden_items(entries: &[AgentTimelineEntry]) -> BTreeSet<usize> {
 /// Keep its last completed answer and fold the preceding execution records together.
 #[cfg(test)]
 pub(super) fn groups(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec<Group> {
-	responses(entries, expanded, &BTreeMap::new())
+	responses(entries, expanded, &BTreeMap::new(), &BTreeSet::new())
 		.into_iter()
 		.filter(|group| group.count > 0)
 		.collect()
@@ -375,6 +387,7 @@ fn responses(
 	entries: &[AgentTimelineEntry],
 	expanded: &BTreeSet<String>,
 	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
+	scheduled_followup_turns: &BTreeSet<String>,
 ) -> Vec<Group> {
 	let empty = hidden_items(entries);
 	let inputs = opening_inputs(entries);
@@ -395,9 +408,8 @@ fn responses(
 				return None;
 			};
 			match status.as_deref() {
-				Some("completed") if error.is_none() => Some((turn_id.as_str(), (index, None))),
-				Some(status @ ("failed" | "interrupted")) =>
-					Some((turn_id.as_str(), (index, failure_label(status)))),
+				Some("completed") if error.is_none() => Some((turn_id.as_str(), (index, false))),
+				Some("failed" | "interrupted") => Some((turn_id.as_str(), (index, true))),
 				_ => None,
 			}
 		})
@@ -407,7 +419,9 @@ fn responses(
 		if let AgentTimelineContent::Item { turn_id, .. } = &entry.content
 			&& let Some(outcome) = terminal_turns.get(turn_id)
 		{
-			terminal.entry(turn_id.as_str()).or_insert((index, failure_label(&outcome.status)));
+			terminal
+				.entry(turn_id.as_str())
+				.or_insert((index, matches!(outcome.status.as_str(), "failed" | "interrupted")));
 		}
 	}
 	let mut responses = BTreeMap::new();
@@ -418,13 +432,17 @@ fn responses(
 				if inputs.contains(&index) {
 					range = index;
 				}
-				if let Some(&(end, outcome)) = terminal.get(turn_id.as_str()) {
+				if let Some(&(end, failed)) = terminal.get(turn_id.as_str()) {
 					// Late items follow their native turn. An input-free worker wake
 					// continues the response in which its work began.
 					let owner = owners.entry(turn_id.as_str()).or_insert(range);
 					let (terminal, items) = responses
-						.entry((*owner, outcome.map(|_| turn_id.as_str())))
-						.or_insert(((end, outcome), Vec::new()));
+						.entry((
+							*owner,
+							(failed || scheduled_followup_turns.contains(turn_id))
+								.then_some(turn_id.as_str()),
+						))
+						.or_insert(((end, failed), Vec::new()));
 					terminal.0 = terminal.0.max(end);
 					items.push(index);
 				}
@@ -437,8 +455,13 @@ fn responses(
 	}
 	let mut result: Vec<_> = responses
 		.into_iter()
-		.map(|((range, _), (terminal, items))| {
-			response_group(entries, inputs.get(&range).copied(), &items, terminal, &empty, expanded)
+		.map(|((range, turn), (terminal, items))| {
+			let scheduled = turn.is_some_and(|turn| scheduled_followup_turns.contains(turn));
+			let input =
+				inputs.get(&range).copied().filter(|index| !scheduled || items.contains(index));
+			let mut group = response_group(entries, input, &items, terminal, &empty, expanded);
+			group.scheduled_followup = scheduled && input.is_none();
+			group
 		})
 		.collect();
 	result.sort_by_key(|group| group.first_index);
@@ -449,7 +472,7 @@ fn response_group(
 	entries: &[AgentTimelineEntry],
 	input: Option<usize>,
 	items: &[usize],
-	(end, outcome): (usize, Option<&'static str>),
+	(end, failed): (usize, bool),
 	empty: &BTreeSet<usize>,
 	expanded: &BTreeSet<String>,
 ) -> Group {
@@ -459,7 +482,7 @@ fn response_group(
 		} if kind == "agentMessage" && matches!(phase.as_deref(), None | Some("final_answer"))
 			&& (!text.trim().is_empty() || !attachments.is_empty() || *truncated))
 	});
-	let final_index = if outcome.is_some() { end } else { answer.unwrap_or(end) };
+	let final_index = if failed { end } else { answer.unwrap_or(end) };
 	let indices: Vec<_> = items
 		.iter()
 		.copied()
@@ -489,6 +512,7 @@ fn response_group(
 		first_index: first_index.min(final_index),
 		final_index,
 		count: indices.len(),
+		scheduled_followup: false,
 		observations: Vec::new(),
 		indices,
 	}
@@ -496,14 +520,6 @@ fn response_group(
 impl Group {
 	fn label(&self) -> String {
 		crate::shell::agent_surface::conversation_metric::steps_label(self.count)
-	}
-}
-
-pub(super) fn failure_label(status: &str) -> Option<&'static str> {
-	match status {
-		"interrupted" => Some("Response interrupted"),
-		"failed" => Some("Response failed"),
-		_ => None,
 	}
 }
 
@@ -533,6 +549,7 @@ impl AgentSurface {
 			},
 			AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				thread_id: "process-preview".into(),
 				entries,
 				next_cursor: None,
@@ -688,6 +705,7 @@ mod tests {
 			&BTreeSet::new(),
 			&[observed],
 			&BTreeMap::new(),
+			&BTreeSet::new(),
 		);
 		assert_eq!(result.len(), 1);
 		assert_eq!(result[0].input_index, Some(0));
@@ -710,6 +728,7 @@ mod tests {
 			&BTreeSet::new(),
 			std::slice::from_ref(&command),
 			&BTreeMap::new(),
+			&BTreeSet::new(),
 		);
 		assert_eq!(groups.len(), 1);
 		assert_eq!(groups[0].count, 1);
@@ -725,6 +744,7 @@ mod tests {
 			&BTreeSet::new(),
 			&[command],
 			&BTreeMap::new(),
+			&BTreeSet::new(),
 		);
 		assert!(recovered.iter().all(|group| group.observations.is_empty()));
 	}
@@ -891,17 +911,23 @@ mod tests {
 	}
 	#[test]
 	fn terminal_footer_prefers_the_provider_reason_to_a_generic_status() {
-		use super::super::{TurnFooter, TurnNotice};
+		use super::super::{TurnFooter, TurnNotice, TurnNoticeKind};
 
 		let mut boundary = completed("interrupted");
 		let replies = BTreeSet::from([String::from("turn")]);
 		let voice = BTreeSet::new();
 
 		let standalone = TurnFooter::for_boundary(&boundary.content, &replies, &voice).unwrap();
-		assert!(matches!(standalone.notice, Some(TurnNotice::Status("Response interrupted"))));
+		assert!(matches!(
+			standalone.notice,
+			Some(TurnNotice { kind: TurnNoticeKind::Interrupted, reason: None })
+		));
 		assert!(!standalone.metrics);
 		let timed = TurnFooter::for_boundary(&boundary.content, &BTreeSet::new(), &voice).unwrap();
-		assert!(matches!(timed.notice, Some(TurnNotice::Status("Response interrupted"))));
+		assert!(matches!(
+			timed.notice,
+			Some(TurnNotice { kind: TurnNoticeKind::Interrupted, reason: None })
+		));
 		assert!(timed.metrics);
 
 		let AgentTimelineContent::TurnBoundary { error, .. } = &mut boundary.content else {
@@ -913,7 +939,7 @@ mod tests {
 		});
 		let details = TurnFooter::for_boundary(&boundary.content, &replies, &voice).unwrap();
 		assert!(
-			matches!(details.notice, Some(TurnNotice::Reason(error)) if error.message == "Connection closed.")
+			matches!(details.notice, Some(TurnNotice { kind: TurnNoticeKind::Interrupted, reason: Some(error) }) if error.message == "Connection closed.")
 		);
 		assert!(!details.metrics);
 	}
@@ -990,6 +1016,7 @@ mod tests {
 				},
 				decodex_protocol::AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries,
@@ -1182,6 +1209,36 @@ mod tests {
 	}
 
 	#[test]
+	fn scheduled_steps_keep_their_own_source_and_require_no_opening_prompt() {
+		let mut entries = vec![
+			message(0, "userMessage", None),
+			message(1, "reasoning", None),
+			message(2, "agentMessage", Some("final_answer")),
+			completed("completed"),
+			in_turn(message(6, "reasoning", None), "follow-up"),
+			in_turn(AgentTimelineEntry { position: 7, ..completed("completed") }, "follow-up"),
+		];
+		let scheduled = BTreeSet::from(["follow-up".into()]);
+		let grouped = |entries: &[AgentTimelineEntry], scheduled: &BTreeSet<String>| {
+			groups::with_observations(entries, &BTreeSet::new(), &[], &BTreeMap::new(), scheduled)
+		};
+		let normal = grouped(&entries, &BTreeSet::new());
+		assert_eq!(normal.len(), 1, "an unclassified wake belongs to the preceding response");
+		assert!(!normal[0].scheduled_followup);
+		let separate = grouped(&entries, &scheduled);
+		assert_eq!(separate.len(), 2);
+		assert_eq!(separate[0].input_index, Some(0));
+		assert!(!separate[0].scheduled_followup);
+		assert_eq!(separate[1].turn, "follow-up");
+		assert!(separate[1].scheduled_followup && separate[1].input_index.is_none());
+		entries.insert(4, in_turn(message(5, "userMessage", None), "follow-up"));
+		let with_prompt = grouped(&entries, &scheduled);
+		assert_eq!(with_prompt[1].input_index, Some(4));
+		assert!(!with_prompt[1].scheduled_followup);
+		assert!(grouped(&entries[6..], &scheduled).is_empty(), "a boundary alone has no Steps");
+	}
+
+	#[test]
 	fn active_wakes_and_failed_turns_are_not_folded_into_a_completed_reply() {
 		let entries = vec![
 			message(0, "userMessage", None),
@@ -1217,6 +1274,7 @@ mod tests {
 			*text = "continue".into();
 		}
 		let page = AgentTimelinePage {
+			scheduled_followup_turns: Default::default(),
 			terminal_turns: [(
 				"turn".into(),
 				AgentTimelineTurnOutcome { status: "failed".into(), error: Some(error.clone()) },
@@ -1279,6 +1337,7 @@ mod tests {
 			assert!(visual.debug_bounds("native-physical-turn-status").is_none());
 			assert!(visual.debug_bounds("native-reasoning-summary").is_none());
 			assert!(visual.debug_bounds("turn-process-finishing").is_none());
+			assert!(visual.debug_bounds("native-scheduled-followup-source").is_none());
 		};
 
 		assert_folded(visual, false);
@@ -1300,6 +1359,7 @@ mod tests {
 		assert_folded(visual, true);
 
 		let no_reason = AgentTimelinePage {
+			scheduled_followup_turns: ["turn".into()].into(),
 			terminal_turns: [(
 				"turn".into(),
 				AgentTimelineTurnOutcome { status: "failed".into(), error: None },
@@ -1313,11 +1373,15 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		let steps = visual.debug_bounds("turn-process-toggle").expect("failed steps");
+		let source =
+			visual.debug_bounds("native-scheduled-followup-source").expect("schedule source");
 		let status = visual.debug_bounds("native-deferred-turn-status").expect("failure status");
 		let continuation = visual
 			.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
 			.expect("continue prompt");
+		assert!(source.bottom() <= steps.top());
 		assert!(steps.bottom() <= status.top() && status.bottom() <= continuation.top());
+		assert!(visual.debug_bounds("native-turn-failure-indicator").is_some());
 		assert!(visual.debug_bounds("native-deferred-turn-error").is_none());
 	}
 
@@ -1472,6 +1536,7 @@ mod tests {
 			};
 			let page = decodex_protocol::AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				thread_id: binding.thread.clone(),
 				entries: vec![message(0, "userMessage", None)],
 				next_cursor: None,
@@ -1595,6 +1660,7 @@ mod tests {
 			};
 			let page = decodex_protocol::AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries,
@@ -1740,6 +1806,7 @@ mod tests {
 				},
 				decodex_protocol::AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: vec![
