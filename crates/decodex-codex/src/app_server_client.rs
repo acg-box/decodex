@@ -939,6 +939,9 @@ fn dispatch(
 		ServerEvent::UnmatchedResponse { id, result }
 	};
 
+	if !server_requests.admit(&event)? {
+		return Ok(());
+	}
 	let Some(event) = router.temporary.route(event, server_requests)? else {
 		return Ok(());
 	};
@@ -1060,7 +1063,13 @@ async fn run_frames(
 					},
 					Outbound::Message { value, reply, .. } => {
 						let response_id = value.get("method").is_none().then(|| serde_json::from_value::<RequestId>(value["id"].clone()).ok()).flatten();
-						if let Some(id) = &response_id { server_requests.remove(id); }
+						if let Some(id) = &response_id
+							&& let Err(error) = server_requests.admit_reply(id)
+						{
+							let _ = reply.send(Err(error));
+
+							continue;
+						}
 
 						let result = writer.write(value).await;
 						if result.is_ok() && let Some(id) = &response_id { server_requests.timing_response_written(id); }
@@ -1202,6 +1211,27 @@ mod tests {
 		let (read, write) = io::split(server);
 
 		(client, events, BufReader::new(read), write)
+	}
+
+	#[tokio::test]
+	async fn conflicting_replay_cannot_replace_a_live_server_request() {
+		let (_client, mut events, _reader, mut writer) = connection();
+		let request = serde_json::json!({
+			"id":7,"method":"item/tool/requestUserInput","params":{"threadId":"thread","turnId":"turn"}
+		});
+
+		app_server_client::write_frame(&mut writer, request.clone()).await.unwrap();
+		assert!(matches!(events.recv().await, Some(ServerEvent::Request { .. })));
+
+		app_server_client::write_frame(&mut writer, request).await.unwrap();
+		let conflict = serde_json::json!({
+			"id":7,"method":"item/tool/requestUserInput","params":{"threadId":"thread","turnId":"other"}
+		});
+		app_server_client::write_frame(&mut writer, conflict).await.unwrap();
+		assert!(matches!(
+			time::timeout(Duration::from_secs(2), events.recv()).await.unwrap(),
+			Some(ServerEvent::Closed(ClientError::InvalidFrame))
+		));
 	}
 
 	#[tokio::test]
@@ -1545,6 +1575,11 @@ mod tests {
 	async fn approval_requests_are_preserved_and_only_explicitly_answered() {
 		let (client, mut events, mut reader, mut writer) = connection();
 
+		assert!(matches!(
+			client.respond(RequestId::Number(17), serde_json::json!({})).await,
+			Err(ClientError::StaleRequest)
+		));
+
 		app_server_client::write_frame(&mut writer, serde_json::json!({"id":"approval-1","method":"item/commandExecution/requestApproval","params":{"threadId":"peer","command":"echo test"}})).await.unwrap();
 
 		let event = events.recv().await.unwrap();
@@ -1560,12 +1595,16 @@ mod tests {
 
 		assert!(time::timeout(Duration::from_millis(20), reader.read(&mut byte)).await.is_err());
 
-		client.respond(id, serde_json::json!({"decision":"decline"})).await.unwrap();
+		client.respond(id.clone(), serde_json::json!({"decision":"decline"})).await.unwrap();
 
 		assert_eq!(
 			read(&mut reader).await,
 			serde_json::json!({"id":"approval-1","result":{"decision":"decline"}})
 		);
+		assert!(matches!(
+			client.respond(id, serde_json::json!({"decision":"decline"})).await,
+			Err(ClientError::StaleRequest)
+		));
 
 		client.shutdown().await.unwrap();
 	}

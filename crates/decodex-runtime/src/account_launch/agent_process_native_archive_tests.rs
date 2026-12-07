@@ -460,6 +460,12 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 			original,
 			"compressed {mode} history"
 		);
+		if mode == "paginated" {
+			let page = actor.client.thread_saved_history_page(&id, None, 1).await.unwrap();
+			let turn = page["data"][0]["turnId"].as_str().expect("archived item turn");
+
+			assert_eq!(page["turns"][turn]["status"], "completed");
+		}
 		if restore {
 			actor.client.thread_unarchive(&id).await.unwrap();
 			actor.client.thread_resume(serde_json::json!({"threadId":id})).await.unwrap();

@@ -23,6 +23,8 @@ use crate::{
 	},
 };
 
+const MAX_LIVE_REQUESTS: usize = 64;
+
 #[derive(Clone, Default)]
 pub(super) struct ServerRequests(
 	Arc<Mutex<HashMap<RequestId, Entry>>>,
@@ -278,10 +280,19 @@ impl ServerRequests {
 		guard.is_live().then_some(guard)
 	}
 
-	pub(super) fn remove(&self, id: &RequestId) {
-		if let Ok(mut rows) = self.0.lock() {
-			rows.remove(id);
+	pub(super) fn admit_reply(&self, id: &RequestId) -> Result<(), ClientError> {
+		let mut rows = self.0.lock().map_err(|_| ClientError::Closed)?;
+		let request = rows.get_mut(id).ok_or(ClientError::StaleRequest)?;
+
+		match request.reply {
+			ReplyState::Pending => {
+				rows.remove(id);
+			},
+			ReplyState::AwaitResolution => request.reply = ReplyState::Sent,
+			ReplyState::Sent => return Err(ClientError::StaleRequest),
 		}
+
+		Ok(())
 	}
 
 	pub(super) fn clear(&self) {
@@ -365,14 +376,76 @@ impl ServerRequests {
 		}
 	}
 
+	/// Admit native callbacks once, before routing them to any owner.
+	pub(super) fn admit(&self, event: &ServerEvent) -> Result<bool, ClientError> {
+		let mut rows = self.0.lock().map_err(|_| ClientError::Closed)?;
+
+		match event {
+			ServerEvent::Request { id, method, params } => {
+				let digest = digest(method, params);
+
+				if let Some(live) = rows.get(id) {
+					return if live.digest == digest {
+						Ok(false)
+					} else {
+						Err(ClientError::InvalidFrame)
+					};
+				}
+				if rows.len() >= MAX_LIVE_REQUESTS {
+					return Err(ClientError::CapacityExceeded);
+				}
+
+				let reply = match method.as_str() {
+					"item/tool/requestUserInput" | "item/permissions/requestApproval" =>
+						ReplyState::AwaitResolution,
+					_ => ReplyState::Pending,
+				};
+
+				rows.insert(
+					id.clone(),
+					Entry {
+						thread: params["threadId"].as_str().map(str::to_owned),
+						turn: params["turnId"].as_str().map(str::to_owned),
+						digest,
+						reply,
+					},
+				);
+			},
+			ServerEvent::Notification { method, params } if method == "serverRequest/resolved" =>
+				if let (Some(thread), Ok(id)) = (
+					params["threadId"].as_str(),
+					serde_json::from_value::<RequestId>(params["requestId"].clone()),
+				) && rows.get(&id).is_some_and(|e| e.thread.as_deref() == Some(thread))
+				{
+					rows.remove(&id);
+				},
+			ServerEvent::Notification { method, params }
+				if ["thread/closed", "thread/archived", "thread/deleted", "thread/reverted"]
+					.contains(&method.as_str()) =>
+				if let Some(thread) = params["threadId"].as_str() {
+					rows.retain(|_, e| e.thread.as_deref() != Some(thread));
+				},
+			ServerEvent::Notification { method, params } if method == "turn/completed" => {
+				if let (Some(thread), Some(turn)) =
+					(params["threadId"].as_str(), params["turn"]["id"].as_str())
+				{
+					rows.retain(|_, e| {
+						e.thread.as_deref() != Some(thread) || e.turn.as_deref() != Some(turn)
+					});
+				}
+			},
+			_ => {},
+		}
+
+		Ok(true)
+	}
+
 	pub(super) fn observe(&self, event: &ServerEvent) -> Result<(), ClientError> {
 		self.9.timing.observe(event);
 		self.9.output.observe(event);
 		self.7.observe(event)?;
 		self.8.observe(event);
 		self.observe_thread_state(event);
-
-		let mut rows = self.0.lock().map_err(|_| ClientError::Closed)?;
 
 		if let ServerEvent::Notification { method, params } = event
 			&& invalidates_question_state(method, params)
@@ -384,50 +457,6 @@ impl ServerRequests {
 			&& params["threadId"].as_str().is_some_and(|id| !id.is_empty())
 		{
 			self.1.fetch_add(1, Ordering::AcqRel);
-		}
-
-		match event {
-			ServerEvent::Request { id, method, params } => {
-				if let Some(thread) = params["threadId"].as_str() {
-					if rows.len() >= 256 {
-						return Err(ClientError::CapacityExceeded);
-					}
-					if rows.contains_key(id) {
-						return Err(ClientError::InvalidFrame);
-					}
-
-					rows.insert(
-						id.clone(),
-						Entry {
-							thread: thread.into(),
-							turn: params["turnId"].as_str().map(str::to_owned),
-							digest: digest(method, params),
-						},
-					);
-				}
-			},
-			ServerEvent::Notification { method, params } if method == "serverRequest/resolved" =>
-				if let (Some(thread), Ok(id)) = (
-					params["threadId"].as_str(),
-					serde_json::from_value::<RequestId>(params["requestId"].clone()),
-				) && rows.get(&id).is_some_and(|e| e.thread == thread)
-				{
-					rows.remove(&id);
-				},
-			ServerEvent::Notification { method, params }
-				if ["thread/closed", "thread/archived", "thread/deleted", "thread/reverted"]
-					.contains(&method.as_str()) =>
-				if let Some(thread) = params["threadId"].as_str() {
-					rows.retain(|_, e| e.thread != thread);
-				},
-			ServerEvent::Notification { method, params } if method == "turn/completed" => {
-				if let (Some(thread), Some(turn)) =
-					(params["threadId"].as_str(), params["turn"]["id"].as_str())
-				{
-					rows.retain(|_, e| e.thread != thread || e.turn.as_deref() != Some(turn));
-				}
-			},
-			_ => {},
 		}
 
 		Ok(())
@@ -499,17 +528,25 @@ impl ServerRequestGuard {
 
 	/// Whether the transport still observes this exact request as unresolved.
 	pub fn is_live(&self) -> bool {
-		self.requests
-			.0
-			.lock()
-			.is_ok_and(|rows| rows.get(&self.id).is_some_and(|e| e.digest == self.digest))
+		self.requests.0.lock().is_ok_and(|rows| {
+			rows.get(&self.id)
+				.is_some_and(|e| e.digest == self.digest && !matches!(e.reply, ReplyState::Sent))
+		})
 	}
 }
 
 struct Entry {
-	thread: String,
+	thread: Option<String>,
 	turn: Option<String>,
 	digest: [u8; 32],
+	reply: ReplyState,
+}
+
+enum ReplyState {
+	Pending,
+	AwaitResolution,
+	// Resume can replay a prompt already answered locally before native resolution.
+	Sent,
 }
 
 /// Whether a committed native input or revert can invalidate a pending question.

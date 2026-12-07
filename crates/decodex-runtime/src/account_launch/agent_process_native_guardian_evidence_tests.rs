@@ -103,6 +103,14 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 					assert_eq!(params["questions"][0]["id"], "publish");
 					assert!(!answered);
 
+					if route == QuestionRoute::Deferred {
+						let approval = session.client.server_request_guard(&id, &method, &params).unwrap();
+
+						session.client.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await.expect("rejoin the thread with the same live question");
+						session.client.thread_read(serde_json::json!({"threadId":thread})).await.expect("native replay must preserve the connection");
+						assert!(approval.is_live(), "native replay must preserve the exact live question");
+					}
+
 					session.client.respond(id, serde_json::json!({"answers":{"publish":{"answers":["Private. Verified fixture answer 1351."]}}})).await.unwrap();
 
 					answered = true;

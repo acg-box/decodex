@@ -7,7 +7,6 @@
 pub(crate) mod native_tests;
 
 use std::{
-	collections::HashSet,
 	io::{self, ErrorKind, Write},
 	sync::{
 		Arc,
@@ -175,8 +174,6 @@ fn pump(
 	native_home: Option<&std::path::Path>,
 	mut refresh: impl FnMut(&mut Box<dyn Write + Send>, u64, &[u8]) -> Result<(), ClientError>,
 ) -> Result<(), ClientError> {
-	let mut requests = HashSet::new();
-
 	loop {
 		if cancelled.load(Ordering::Acquire) {
 			return Err(ClientError::Closed);
@@ -189,7 +186,7 @@ fn pump(
 				Err(TryRecvError::Disconnected) => return Err(ClientError::Closed),
 			};
 
-			if let Err(error) = validate_outbound(&value, &mut requests)
+			if let Err(error) = validate_outbound(&value)
 				.and_then(|_| validate_goal_attachment_owner(&value, native_home))
 			{
 				if value.get("method").and_then(Value::as_str).is_some()
@@ -247,13 +244,6 @@ fn pump(
 
 			continue;
 		}
-		if header.method.is_some()
-			&& let Some(id) = header.id
-			&& (requests.len() >= BRIDGE_CAPACITY || !requests.insert(id))
-		{
-			return Err(ClientError::CapacityExceeded);
-		}
-
 		let value = serde_json::from_slice(&frame).map_err(|_| ClientError::InvalidFrame)?;
 
 		events.try_send(Ok(value)).map_err(|error| match error {
@@ -289,18 +279,12 @@ fn validate_goal_attachment_owner(
 	Ok(())
 }
 
-fn validate_outbound(value: &Value, requests: &mut HashSet<RequestId>) -> Result<(), ClientError> {
+fn validate_outbound(value: &Value) -> Result<(), ClientError> {
 	if let Some(method) = value.get("method") {
 		return validate_outbound_method(method, &value["params"]);
 	}
 
-	let id = serde_json::from_value(value.get("id").cloned().ok_or(ClientError::InvalidFrame)?)
-		.map_err(|_| ClientError::InvalidFrame)?;
-
-	if !requests.remove(&id) {
-		return Err(ClientError::InvalidFrame);
-	}
-
+	// The AppServerClient admits each reply before it enters this private queue.
 	Ok(())
 }
 
@@ -563,7 +547,7 @@ mod tests {
 	use tokio::{sync::oneshot, time};
 
 	use crate::account_launch::agent_process::{
-		self, AccountBinding, AgentProcessBridge, Arc, AtomicBool, ClientError, Duration, HashSet,
+		self, AccountBinding, AgentProcessBridge, Arc, AtomicBool, ClientError, Duration,
 		InboundFrame, Ordering, RequestId, RevocableWriter, Value, Write, mpsc,
 	};
 
@@ -666,11 +650,8 @@ mod tests {
 			(serde_json::json!({}), false),
 		] {
 			assert_eq!(
-				agent_process::validate_outbound(
-					&serde_json::json!({"id":2,
-				"method":"account/sendAddCreditsNudgeEmail","params":params}),
-					&mut HashSet::new()
-				)
+				agent_process::validate_outbound(&serde_json::json!({"id":2,
+				"method":"account/sendAddCreditsNudgeEmail","params":params}))
 				.is_ok(),
 				valid
 			);
@@ -682,9 +663,8 @@ mod tests {
 	fn live_model_bridge_preserves_exact_turn_and_separate_edit_scope() {
 		let frame = serde_json::json!({"id":42,"method":"turn/settings/update","params":{
             "threadId":"thread","turnId":"turn","model":"selected-model","effort":"high"}});
-		let mut requests = HashSet::new();
 
-		assert!(agent_process::validate_outbound(&frame, &mut requests).is_ok());
+		assert!(agent_process::validate_outbound(&frame).is_ok());
 
 		for (field, value) in [
 			("approvalPolicy", serde_json::json!("never")),
@@ -695,39 +675,38 @@ mod tests {
 
 			mixed["params"][field] = value;
 
-			assert!(agent_process::validate_outbound(&mixed, &mut requests).is_err());
+			assert!(agent_process::validate_outbound(&mixed).is_err());
 		}
 
 		let mut saved = frame;
 
 		saved["method"] = serde_json::json!("thread/settings/update");
 
-		assert!(agent_process::validate_outbound(&saved, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&saved).is_err());
 	}
 
 	#[cfg(unix)]
 	#[test]
 	fn live_reviewer_bridge_preserves_the_narrow_edit_scope() {
-		let mut requests = HashSet::new();
 		let mut frame = serde_json::json!({"id":42,"method":"turn/settings/update","params":{
 			"threadId":"thread","turnId":"turn","approvalsReviewer":"user"}});
 
-		assert!(agent_process::validate_outbound(&frame, &mut requests).is_ok());
+		assert!(agent_process::validate_outbound(&frame).is_ok());
 
 		frame["params"]["approvalPolicy"] = serde_json::json!("never");
 
-		assert!(agent_process::validate_outbound(&frame, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&frame).is_err());
 
 		frame["method"] = serde_json::json!("thread/settings/update");
 
-		assert!(agent_process::validate_outbound(&frame, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&frame).is_err());
 	}
 
 	#[test]
 	fn permission_bridge_rejects_unrelated_setting_changes() {
 		let mut request = serde_json::json!({"id":42,"method":"thread/settings/update","params":{"threadId":"thread","permissions":"scoped"}});
 
-		assert!(agent_process::validate_outbound(&request, &mut HashSet::new()).is_ok());
+		assert!(agent_process::validate_outbound(&request).is_ok());
 
 		for field in [
 			"model",
@@ -740,7 +719,7 @@ mod tests {
 		] {
 			request["params"][field] = serde_json::json!("unrelated");
 
-			assert!(agent_process::validate_outbound(&request, &mut HashSet::new()).is_err());
+			assert!(agent_process::validate_outbound(&request).is_err());
 
 			request["params"].as_object_mut().unwrap().remove(field);
 		}
@@ -751,7 +730,7 @@ mod tests {
 		let home = std::path::Path::new("/fixture/.codex");
 		let request = serde_json::json!({"method":"fs/writeFile","params":{"path":"/fixture/.codex/attachments/20000000-0000-4000-8000-000000000002/goal-objective.md","dataBase64":"b2JqZWN0aXZl"}});
 
-		assert!(agent_process::validate_outbound(&request, &mut HashSet::new()).is_ok());
+		assert!(agent_process::validate_outbound(&request).is_ok());
 		assert!(agent_process::validate_goal_attachment_owner(&request, Some(home)).is_ok());
 		assert!(
 			agent_process::validate_goal_attachment_owner(
@@ -771,7 +750,7 @@ mod tests {
 
 			invalid["params"]["path"] = serde_json::json!(path);
 
-			assert!(agent_process::validate_outbound(&invalid, &mut HashSet::new()).is_err());
+			assert!(agent_process::validate_outbound(&invalid).is_err());
 		}
 	}
 
@@ -782,8 +761,7 @@ mod tests {
 		{
 			assert_eq!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":1,"method":method,"params":{"threadId":"thread"}}),
-					&mut HashSet::new()
+					&serde_json::json!({"id":1,"method":method,"params":{"threadId":"thread"}})
 				)
 				.is_ok(),
 				allowed
@@ -802,8 +780,7 @@ mod tests {
 
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":2,"method":"thread/goal/set","params":params}),
-					&mut HashSet::new()
+					&serde_json::json!({"id":2,"method":"thread/goal/set","params":params})
 				)
 				.is_ok()
 			);
@@ -822,8 +799,7 @@ mod tests {
 
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":3,"method":"thread/goal/set","params":params}),
-					&mut HashSet::new()
+					&serde_json::json!({"id":3,"method":"thread/goal/set","params":params})
 				)
 				.is_err()
 			);
@@ -871,8 +847,7 @@ mod tests {
 	fn conversation_metadata_reads_use_the_native_bridge() {
 		for disabled in [serde_json::json!([]), serde_json::json!(["sample@test"])] {
 			assert!(agent_process::validate_outbound(
-				&serde_json::json!({"id":1,"method":"thread/settings/update","params":{"threadId":"thread","disabledPluginIds":disabled}}),
-				&mut HashSet::new()
+				&serde_json::json!({"id":1,"method":"thread/settings/update","params":{"threadId":"thread","disabledPluginIds":disabled}})
 			).is_err(), "Retired local plugin selection");
 		}
 		for method in [
@@ -886,8 +861,7 @@ mod tests {
 		] {
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":1,"method":method,"params":{}}),
-					&mut HashSet::new()
+					&serde_json::json!({"id":1,"method":method,"params":{}})
 				)
 				.is_err(),
 				"Retired client operation: {method}"
@@ -903,8 +877,7 @@ mod tests {
 		] {
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":1,"method":method,"params":{}}),
-					&mut HashSet::new()
+					&serde_json::json!({"id":1,"method":method,"params":{}})
 				)
 				.is_ok(),
 				"{method}"
@@ -914,19 +887,15 @@ mod tests {
 
 	#[test]
 	fn native_context_injection_is_admitted_without_opening_account_methods() {
-		let mut requests = HashSet::new();
-
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":1,"method":"thread/inject_items","params":{"threadId":"fixture","items":[]}}),
-				&mut requests
+				&serde_json::json!({"id":1,"method":"thread/inject_items","params":{"threadId":"fixture","items":[]}})
 			)
 			.is_ok()
 		);
 		assert!(matches!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":2,"method":"account/login/start","params":{}}),
-				&mut requests
+				&serde_json::json!({"id":2,"method":"account/login/start","params":{}})
 			),
 			Err(ClientError::InvalidFrame)
 		));
@@ -1027,27 +996,16 @@ mod tests {
 	}
 
 	#[test]
-	fn retained_capability_rejects_reauthentication_and_unowned_responses() {
-		let mut requests = HashSet::new();
-
+	fn retained_capability_rejects_reauthentication() {
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":41,"method":"initialize","params":{}}),
-				&mut requests
+				&serde_json::json!({"id":41,"method":"initialize","params":{}})
 			)
 			.is_err()
 		);
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":41,"method":"account/login/start","params":{}}),
-				&mut requests
-			)
-			.is_err()
-		);
-		assert!(
-			agent_process::validate_outbound(
-				&serde_json::json!({"id":17,"result":{}}),
-				&mut requests
+				&serde_json::json!({"id":41,"method":"account/login/start","params":{}})
 			)
 			.is_err()
 		);
@@ -1055,33 +1013,15 @@ mod tests {
 		for method in ["thread/turns/list", "thread/items/list", "thread/items/read"] {
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":43,"method":method,"params":{}}),
-					&mut requests
+					&serde_json::json!({"id":43,"method":method,"params":{}})
 				)
 				.is_ok()
 			);
 		}
 
-		requests.insert(RequestId::String("approval".into()));
-
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":"approval","result":{"decision":"decline"}}),
-				&mut requests
-			)
-			.is_ok()
-		);
-		assert!(
-			agent_process::validate_outbound(
-				&serde_json::json!({"id":"approval","result":{}}),
-				&mut requests
-			)
-			.is_err()
-		);
-		assert!(
-			agent_process::validate_outbound(
-				&serde_json::json!({"id":42,"method":"turn/steer","params":{}}),
-				&mut requests
+				&serde_json::json!({"id":42,"method":"turn/steer","params":{}})
 			)
 			.is_ok()
 		);
@@ -1090,20 +1030,19 @@ mod tests {
 	#[test]
 	fn hook_config_writes_do_not_admit_other_config_or_file_targets() {
 		let params = serde_json::json!({"edits":[{"keyPath":"hooks.state.\"plugin.key\".enabled","value":false,"mergeStrategy":"replace"}],"expectedVersion":"reviewed-version","reloadUserConfig":true});
-		let mut requests = HashSet::new();
 		let mut request = serde_json::json!({"id":45,"method":"config/batchWrite","params":params});
 
-		assert!(agent_process::validate_outbound(&request, &mut requests).is_ok());
+		assert!(agent_process::validate_outbound(&request).is_ok());
 
 		request["params"]["filePath"] = serde_json::json!("/other/config.toml");
 
-		assert!(agent_process::validate_outbound(&request, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&request).is_err());
 
 		request["params"].as_object_mut().unwrap().remove("filePath");
 
 		request["params"]["edits"][0]["keyPath"] = serde_json::json!("bypass_hook_trust");
 
-		assert!(agent_process::validate_outbound(&request, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&request).is_err());
 	}
 
 	#[test]
@@ -1115,7 +1054,7 @@ mod tests {
 					"edits":[{"keyPath":format!("apps.\"calendar\".links.\"work\".{field}"),
 						"mergeStrategy":"replace","value":value}]}});
 
-				assert!(agent_process::validate_outbound(&request, &mut HashSet::new()).is_err());
+				assert!(agent_process::validate_outbound(&request).is_err());
 			}
 		}
 	}
@@ -1125,9 +1064,8 @@ mod tests {
 		let frame = serde_json::json!({"id":48,"method":"config/batchWrite","params":{
 			"filePath":"/fixture/config.toml","expectedVersion":"v1","reloadUserConfig":true,
 			"edits":[{"keyPath":"apps.\"connector.with.dot\".omit_tools_from","value":["deferred"],"mergeStrategy":"replace"}]}});
-		let mut requests = HashSet::new();
 
-		assert!(agent_process::validate_outbound(&frame, &mut requests).is_ok());
+		assert!(agent_process::validate_outbound(&frame).is_ok());
 
 		for path in [
 			"apps.\"_default\".omit_tools_from",
@@ -1138,7 +1076,7 @@ mod tests {
 
 			changed["params"]["edits"][0]["keyPath"] = serde_json::json!(path);
 
-			assert!(agent_process::validate_outbound(&changed, &mut requests).is_err());
+			assert!(agent_process::validate_outbound(&changed).is_err());
 		}
 
 		let mut changed = frame;
@@ -1148,17 +1086,14 @@ mod tests {
 			.unwrap()
 			.push(serde_json::json!({"keyPath":"model","value":"other","mergeStrategy":"replace"}));
 
-		assert!(agent_process::validate_outbound(&changed, &mut requests).is_err());
+		assert!(agent_process::validate_outbound(&changed).is_err());
 	}
 
 	#[test]
 	fn metadata_reads_are_allowed_but_feature_changes_remain_private() {
-		let mut requests = HashSet::new();
-
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":42,"method":"experimentalFeature/list","params":{"limit":100}}),
-				&mut requests
+				&serde_json::json!({"id":42,"method":"experimentalFeature/list","params":{"limit":100}})
 			)
 			.is_ok()
 		);
@@ -1171,19 +1106,17 @@ mod tests {
 		] {
 			assert!(
 				agent_process::validate_outbound(
-					&serde_json::json!({"id":43,"method":method,"params":{}}),
-					&mut requests
+					&serde_json::json!({"id":43,"method":method,"params":{}})
 				)
 				.is_err()
 			);
 		}
-		assert!(agent_process::validate_outbound(&serde_json::json!({"id":45,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"disabled"}}),&mut requests).is_ok());
-		assert!(agent_process::validate_outbound(&serde_json::json!({"id":46,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"enabled"}}),&mut requests).is_err());
+		assert!(agent_process::validate_outbound(&serde_json::json!({"id":45,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"disabled"}})).is_ok());
+		assert!(agent_process::validate_outbound(&serde_json::json!({"id":46,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"enabled"}})).is_err());
 
 		assert!(
 			agent_process::validate_outbound(
-				&serde_json::json!({"id":44,"method":"turn/start","params":{}}),
-				&mut requests
+				&serde_json::json!({"id":44,"method":"turn/start","params":{}})
 			)
 			.is_ok()
 		);
