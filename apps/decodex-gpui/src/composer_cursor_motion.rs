@@ -65,20 +65,28 @@ impl Motion {
 		if state.logical != logical && state.target != target {
 			let delta = target.origin - state.target.origin;
 			let jump = gpui::point(delta.x / target.size.width, delta.y / target.size.height);
-			let base = if jump.x.abs() <= 8. && jump.y.abs() < 0.001 { 0.05 } else { 0.125 };
-			let mut order: [(usize, f32); 4] =
-				array::from_fn(|i| (i, alignment(destinations[i] - state.corners[i].position, i)));
+			let short = jump.x.abs() <= 8. && jump.y.abs() < 0.001;
+			if viewport.shape == Shape::Bar {
+				// Move the thin caret as one shape. Trailing corners would make it
+				// several characters wide between keystrokes.
+				for corner in &mut state.corners {
+					corner.seconds = if short { 0.03 } else { 0.125 };
+				}
+			} else {
+				let base = if short { 0.05 } else { 0.125 };
+				let mut order: [(usize, f32); 4] = array::from_fn(|i| {
+					(i, alignment(destinations[i] - state.corners[i].position, i))
+				});
+				order.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-			order.sort_by(|a, b| a.1.total_cmp(&b.1));
+				for (rank, (i, _)) in order.into_iter().enumerate() {
+					let corner = &mut state.corners[i];
+					corner.seconds =
+						if alignment(jump, i) > 0.5 { 0.02 } else { base * TRAIL_FACTORS[rank] };
 
-			for (rank, (i, _)) in order.into_iter().enumerate() {
-				let corner = &mut state.corners[i];
-
-				corner.seconds =
-					if alignment(jump, i) > 0.5 { 0.02 } else { base * TRAIL_FACTORS[rank] };
-
-				if corner.seconds > 0.075 {
-					corner.velocity = Point::default();
+					if corner.seconds > 0.075 {
+						corner.velocity = Point::default();
+					}
 				}
 			}
 
@@ -186,17 +194,18 @@ mod tests {
 	}
 
 	#[test]
-	fn leading_edge_arrives_first_and_motion_settles_at_both_refresh_rates() {
+	fn block_leading_edge_arrives_first_and_motion_settles_at_both_refresh_rates() {
 		for hz in [60., 165.] {
 			let start = Instant::now();
 			let mut motion = Motion::default();
+			let viewport = Viewport { shape: Shape::Block, ..viewport() };
 
-			assert!(motion.sample(0, bounds(0., 0.), viewport(), start).is_none());
+			assert!(motion.sample(0, bounds(0., 0.), viewport, start).is_none());
 
-			motion.sample(40, bounds(400., 0.), viewport(), start);
+			motion.sample(40, bounds(400., 0.), viewport, start);
 
 			let first = motion
-				.sample(40, bounds(400., 0.), viewport(), start + Duration::from_secs_f32(1. / hz))
+				.sample(40, bounds(400., 0.), viewport, start + Duration::from_secs_f32(1. / hz))
 				.unwrap();
 
 			assert!(
@@ -208,7 +217,7 @@ mod tests {
 				motion.sample(
 					40,
 					bounds(400., 0.),
-					viewport(),
+					viewport,
 					start + Duration::from_secs_f32(frame as f32 / hz),
 				);
 			}
@@ -217,6 +226,40 @@ mod tests {
 
 			assert!(!state.moving);
 			assert_eq!(state.corners.map(|c| c.position), motion::corners(bounds(400., 0.)));
+		}
+	}
+
+	#[test]
+	fn bar_keeps_its_shape_while_gliding_on_the_same_line_and_across_rows() {
+		let mut motion = Motion::default();
+		let start = Instant::now();
+		let first = bounds(0., 0.);
+		motion.sample(0, first, viewport(), start);
+
+		for (logical, from, target) in
+			[(1, first, bounds(6., 0.)), (2, bounds(6., 0.), bounds(3., 20.))]
+		{
+			let at = start + Duration::from_millis(160 * (logical as u64 - 1));
+			motion.sample(logical, target, viewport(), at);
+			let first_frame =
+				motion.sample(logical, target, viewport(), at + Duration::from_millis(6)).unwrap();
+			assert_ne!(first_frame[0], from.origin);
+			assert_ne!(first_frame[0], target.origin);
+
+			for frame in 1..24 {
+				let sample = motion.sample(
+					logical,
+					target,
+					viewport(),
+					at + Duration::from_millis(6 * frame),
+				);
+				if let Some(points) = sample {
+					assert!(points[0].x == points[3].x && points[0].y == points[1].y);
+					assert!(
+						(points[1].x - points[0].x - target.size.width).abs() < gpui::px(0.001)
+					);
+				}
+			}
 		}
 	}
 

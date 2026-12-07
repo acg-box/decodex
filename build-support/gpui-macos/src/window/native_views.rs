@@ -1402,6 +1402,9 @@ extern "C" fn become_first_responder(this: &AnyObject, _: Sel) -> Bool {
         let Some(window_state) = window_state_if_set(this) else {
             return accepted;
         };
+        if accepted.as_bool() {
+            super::rehosted::schedule(this, &window_state);
+        }
         // The state is locked while the window is still being set up.
         let Some(lock) = window_state.try_lock() else {
             return accepted;
@@ -1451,6 +1454,9 @@ extern "C" fn resign_first_responder(this: &AnyObject, _: Sel) -> Bool {
         let Some(window_state) = window_state_if_set(this) else {
             return accepted;
         };
+        if accepted.as_bool() {
+            super::rehosted::schedule(this, &window_state);
+        }
         let has_native_views = window_state
             .try_lock()
             .is_some_and(|lock| !lock.native_views.views.is_empty());

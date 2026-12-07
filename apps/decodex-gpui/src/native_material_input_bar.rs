@@ -45,7 +45,6 @@ impl InlineInputBar {
 		carrier.setTabbingMode(NSWindowTabbingMode::Disallowed);
 
 		let clip = NSView::new(main);
-		clip.setClipsToBounds(true);
 		clip.setHidden(true);
 
 		let editor_host = NSView::new(main);
@@ -72,7 +71,10 @@ impl InlineInputBar {
 			material,
 			_registration: MaterialRegistration::new(renderer, OwnedMaterial::InlineInput),
 		};
-		input.apply_appearance();
+		input.apply_focus_appearance();
+		if material == Material::ClassicGlass {
+			apply_classic_blur(&input.material_view, Surface::InputBar);
+		}
 		Some(input)
 	}
 
@@ -94,6 +96,11 @@ impl InlineInputBar {
 
 		// Clip the material and editor together. The material contour, hit
 		// coordinates and Metal viewport retain their original local size.
+		// Leave the normal capsule unclipped so glass can sample around its edge.
+		let clipped = cropped != NSRect::new(NSPoint::ZERO, full.size);
+		if self.clip.clipsToBounds() != clipped {
+			self.clip.setClipsToBounds(clipped);
+		}
 		let frame = NSRect::new(
 			NSPoint::new(full.origin.x + cropped.origin.x, full.origin.y + cropped.origin.y),
 			cropped.size,
@@ -128,12 +135,8 @@ impl InlineInputBar {
 		if self.clip.alphaValue() != opacity {
 			self.clip.setAlphaValue(opacity);
 		}
-		let reveal = self.clip.isHidden();
-		if reveal {
+		if self.clip.isHidden() {
 			self.clip.setHidden(false);
-		}
-		if reveal || resize {
-			self.request_frame();
 		}
 		resize
 	}
@@ -153,8 +156,7 @@ impl InlineInputBar {
 		if let Some(host) = self.foreground.window() {
 			host.makeKeyWindow();
 			host.makeFirstResponder(Some(&self.foreground));
-			self.apply_appearance();
-			self.request_frame();
+			self.apply_focus_appearance();
 		}
 	}
 
@@ -174,27 +176,17 @@ impl InlineInputBar {
 			if focused && let Some(host) = self.foreground.window() {
 				host.makeFirstResponder(Some(&self.foreground));
 			}
-			self.request_frame();
+			self.apply_focus_appearance();
 		}
-		self.apply_appearance();
-	}
-
-	fn apply_appearance(&self) {
-		match self.material {
-			Material::ClassicGlass => apply_classic_blur(&self.material_view, Surface::InputBar),
-			Material::LiquidGlass => {
-				apply_glass_style(
-					&self.material_view,
-					Surface::InputBar,
-					has_focus(&self.foreground),
-				);
-			},
-			Material::Thin => {},
+		if self.material == Material::ClassicGlass {
+			apply_classic_blur(&self.material_view, Surface::InputBar);
 		}
 	}
 
-	pub(crate) fn request_frame(&self) {
-		request_frame(&self.foreground);
+	pub(crate) fn apply_focus_appearance(&self) {
+		if self.material == Material::LiquidGlass {
+			apply_glass_style(&self.material_view, Surface::InputBar, has_focus(&self.foreground));
+		}
 	}
 }
 
@@ -225,21 +217,4 @@ fn has_focus(view: &NSView) -> bool {
 pub(crate) fn inline_input_has_focus(window: &Window) -> bool {
 	has_material_owner(window, OwnedMaterial::InlineInput)
 		&& view(window).as_deref().is_some_and(has_focus)
-}
-
-pub(crate) fn request_inline_input_frame(window: &Window) {
-	if has_material_owner(window, OwnedMaterial::InlineInput)
-		&& let Some(view) = view(window).filter(|view| has_focus(view))
-	{
-		request_frame(&view);
-	}
-}
-
-fn request_frame(view: &NSView) {
-	unsafe {
-		let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
-		if let Some(layer) = layer {
-			let _: () = msg_send![&*layer, setNeedsDisplay];
-		}
-	}
 }

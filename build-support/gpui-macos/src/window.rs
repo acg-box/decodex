@@ -75,6 +75,7 @@ use std::{
 };
 
 mod native_views;
+mod rehosted;
 
 const WINDOW_STATE_IVAR: &CStr = c"windowState";
 
@@ -277,6 +278,7 @@ unsafe fn build_classes() {
                 character_index_for_point as extern "C" fn(_, Sel, NSPoint) -> NSUInteger,
             );
             native_views::add_view_methods(&mut decl);
+            rehosted::add_view_methods(&mut decl);
             crate::quick_look::add_view_methods(&mut decl);
             decl.register()
         };
@@ -720,6 +722,7 @@ struct MacWindowState {
     // The parent window if this window is a sheet (Dialog kind)
     sheet_parent: Option<*mut AnyObject>,
     native_views: native_views::NativeViews,
+    rehosted: rehosted::Presentation,
 }
 
 impl MacWindowState {
@@ -895,21 +898,21 @@ impl MacWindowState {
     }
 
     fn start_display_link(&mut self) {
-        if !self
-            .native_window()
-            .occlusionState()
-            .contains(NSWindowOcclusionState::Visible)
-        {
+        if visibility(self) == WindowVisibility::Hidden {
             self.stop_display_link();
             return;
         }
+        let host = self.rehosted_view().map(|(_, host)| host);
         match &mut self.frame_source {
             FrameSource::View(frames) => frames.resume(),
             FrameSource::DisplayLink(frame_source) => {
                 if let Some(existing) = frame_source.as_mut() {
                     existing.stop();
                 }
-                let screen: *mut AnyObject = unsafe { msg_send![self.native_window, screen] };
+                let window = host.as_deref().map_or(self.native_window, |host| {
+                    ptr::from_ref(host).cast_mut().cast()
+                });
+                let screen: *mut AnyObject = unsafe { msg_send![window, screen] };
                 let Some(display_id) = display_id_for_screen(screen) else {
                     // AppKit can temporarily report no screen while displays are being reconfigured.
                     return;
@@ -1246,6 +1249,7 @@ impl MacWindow {
                     accesskit_adapter: None,
                     sheet_parent: None,
                     native_views: native_views::NativeViews::default(),
+                    rehosted: rehosted::Presentation::default(),
                 })
             });
             let mut window = Self(state, marker, view_link);
@@ -1505,6 +1509,7 @@ impl Drop for MacWindow {
         // A delivery task queued by `report_visibility` may still run after the
         // GPUI window is gone; without a callback it has nothing to notify.
         this.visibility_callback.take();
+        this.activate_callback.take();
         this.foreground_executor
             .spawn(async move {
                 unsafe {
@@ -1959,10 +1964,7 @@ impl PlatformWindow for MacWindow {
     fn is_active(&self) -> bool {
         let state = self.0.lock();
         if let Some((view, host)) = state.rehosted_view() {
-            return host.isKeyWindow()
-                && host
-                    .firstResponder()
-                    .is_some_and(|responder| ptr::eq(Retained::as_ptr(&responder).cast(), view));
+            return rehosted::focused(view, &host);
         }
         state.native_window().isKeyWindow()
     }
@@ -3413,6 +3415,9 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
 }
 
 fn visibility(state: &MacWindowState) -> WindowVisibility {
+    if let Some((view, host)) = state.rehosted_view() {
+        return rehosted::visibility(view, &host);
+    }
     let is_visible = state
         .native_window()
         .occlusionState()
@@ -3459,11 +3464,7 @@ fn report_visibility(window_state: &Rc<Mutex<MacWindowState>>) {
 extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
-    if lock
-        .native_window()
-        .occlusionState()
-        .contains(NSWindowOcclusionState::Visible)
-    {
+    if visibility(&lock) == WindowVisibility::Visible {
         lock.move_traffic_light();
         lock.start_display_link();
     } else {

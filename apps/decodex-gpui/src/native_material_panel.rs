@@ -20,7 +20,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
 #[path = "native_material_input_bar.rs"] mod input_bar;
-pub(crate) use input_bar::{InlineInputBar, inline_input_has_focus, request_inline_input_frame};
+pub(crate) use input_bar::{InlineInputBar, inline_input_has_focus};
 
 use crate::ui_theme::{
 	self,

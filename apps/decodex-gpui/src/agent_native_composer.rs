@@ -536,6 +536,9 @@ fn create_renderer(
 					cx.observe_window_activation(
 						window,
 						|panel: &mut ComposerRenderer, window, cx| {
+							if let Some(surface) = &panel.surface {
+								surface.apply_focus_appearance();
+							}
 							if !window.is_window_active() && !ui_motion::application_active() {
 								panel.owner.update(cx, |s, cx| {
 									if composer::selection_menu(s.composer_menu) {
@@ -547,13 +550,7 @@ fn create_renderer(
 					)
 					.detach();
 
-					let observation =
-						cx.observe(&owner, |renderer: &mut ComposerRenderer, _, cx| {
-							cx.notify();
-							if let Some(surface) = &renderer.surface {
-								surface.request_frame();
-							}
-						});
+					let observation = cx.observe(&owner, |_, _, cx| cx.notify());
 
 					ComposerRenderer {
 						owner,
