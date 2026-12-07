@@ -102,6 +102,26 @@ pub(super) fn scheduled_followup_source() -> Div {
 }
 
 impl AgentSurface {
+	pub(super) fn deferred_turn_footer(
+		&self,
+		work: &AgentWorkItemDto,
+		notice: super::TurnNotice<'_>,
+		metrics: Option<&AgentTimelineEntry>,
+	) -> Div {
+		gpui::div()
+			.debug_selector(|| "native-deferred-turn-footer".into())
+			.min_w_0()
+			.flex()
+			.flex_col()
+			.gap(gpui::px(METADATA_GAP))
+			.child(terminal_notice(notice, true))
+			.children(metrics.map(|entry| {
+				let identity =
+					serde_json::json!([work.id, work.codex_thread_id, native_timeline::key(entry)]);
+				self.native_turn_metrics(&entry.content, &identity.to_string())
+			}))
+	}
+
 	pub(in super::super) fn native_live_rows<'a>(
 		&'a self,
 		work: &AgentWorkItemDto,
@@ -606,7 +626,7 @@ impl AgentSurface {
 					footer.and_then(|f| f.notice).map(|notice| terminal_notice(notice, false)),
 				)
 				.when(footer.is_some_and(|f| f.metrics), |row| {
-					row.child(self.native_turn_metrics(&entry.content, identity, cx))
+					row.child(self.native_turn_metrics(&entry.content, identity))
 				})
 				.into_any_element(),
 			content @ AgentTimelineContent::Promotion { .. } =>
@@ -618,12 +638,7 @@ impl AgentSurface {
 		)
 	}
 
-	fn native_turn_metrics(
-		&self,
-		boundary: &AgentTimelineContent,
-		identity: &str,
-		_cx: &mut Context<Self>,
-	) -> AnyElement {
+	fn native_turn_metrics(&self, boundary: &AgentTimelineContent, identity: &str) -> AnyElement {
 		let AgentTimelineContent::TurnBoundary { duration_ms, status, usage, timing, .. } =
 			boundary
 		else {
@@ -643,13 +658,7 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
-	fn native_reply_metrics(
-		&self,
-		turn: &str,
-		item: &str,
-		identity: &str,
-		cx: &mut Context<Self>,
-	) -> Option<AnyElement> {
+	fn native_reply_metrics(&self, turn: &str, item: &str, identity: &str) -> Option<AnyElement> {
 		let last_reply =
 			self.timeline.native.entries.iter().rev().find_map(|entry| match &entry.content {
 				AgentTimelineContent::Item { turn_id, item_id, kind, .. }
@@ -665,7 +674,7 @@ impl AgentSurface {
 		let boundary = self.timeline.native.entries.iter().find(|entry|
 			matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } if turn_id == turn))?;
 
-		Some(self.native_turn_metrics(&boundary.content, identity, cx))
+		Some(self.native_turn_metrics(&boundary.content, identity))
 	}
 
 	pub(in super::super) fn native_item_content(
@@ -754,7 +763,7 @@ impl AgentSurface {
 
 			let metrics =
 				(!archived && kind == "agentMessage" && phase.as_deref() != Some("commentary"))
-					.then(|| self.native_reply_metrics(turn_id, item_id, identity, cx))
+					.then(|| self.native_reply_metrics(turn_id, item_id, identity))
 					.flatten();
 			let complete = metrics.is_some();
 			let streamed = (kind == "agentMessage").then(|| {

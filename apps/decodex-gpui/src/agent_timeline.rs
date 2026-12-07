@@ -125,14 +125,16 @@ impl<'a> TurnFooter<'a> {
 		let notice = TurnNotice::new(status.as_deref(), error.as_ref());
 		(metrics || notice.is_some()).then_some(Self { metrics, notice })
 	}
+}
 
-	fn without_notice(self) -> Option<Self> {
-		self.metrics.then_some(Self { notice: None, ..self })
-	}
+struct DeferredTurnNotice<'a> {
+	turn: &'a str,
+	notice: TurnNotice<'a>,
+	boundary: Option<usize>,
 }
 
 struct DeferredTurnNotices<'a> {
-	before: BTreeMap<usize, (&'a str, TurnNotice<'a>)>,
+	before: BTreeMap<usize, DeferredTurnNotice<'a>>,
 	physical: BTreeSet<usize>,
 }
 
@@ -180,10 +182,13 @@ impl<'a> DeferredTurnNotices<'a> {
 					&& (boundary < last || native != Some(notice))
 				{
 					physical.insert(boundary);
-					before.insert(last.max(boundary) + 1, (turn.as_str(), notice));
+					before.insert(
+						last.max(boundary) + 1,
+						DeferredTurnNotice { turn, notice, boundary: Some(boundary) },
+					);
 				}
 			} else if let Some(notice) = supplemental {
-				before.insert(last + 1, (turn.as_str(), notice));
+				before.insert(last + 1, DeferredTurnNotice { turn, notice, boundary: None });
 			}
 		}
 		Self { before, physical }
@@ -1141,9 +1146,15 @@ impl AgentSurface {
 			)
 		};
 		let deferred_notice = |index, previous: Option<usize>| {
-			let &(turn, notice) = notices.before.get(&index)?;
+			let &DeferredTurnNotice { turn, notice, boundary } = notices.before.get(&index)?;
+			let metrics = boundary.and_then(|index| {
+				let entry = &self.timeline.native.entries[index];
+				TurnFooter::for_boundary(&entry.content, &replied_turns, &voice_tail_turns)
+					.filter(|footer| footer.metrics)
+					.map(|_| entry)
+			});
 			Some(
-				render::terminal_notice(notice, true)
+				self.deferred_turn_footer(work, notice, metrics)
 					.when(previous.is_some_and(|prior| follows_output(prior, turn)), |row| {
 						row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP))
 					}),
@@ -1205,12 +1216,10 @@ impl AgentSurface {
 				continue;
 			}
 			let header = headers.get(&index);
-			let footer =
-				TurnFooter::for_boundary(&entry.content, &replied_turns, &voice_tail_turns);
 			let footer = if notices.physical.contains(&index) {
-				footer.and_then(TurnFooter::without_notice)
+				None
 			} else {
-				footer
+				TurnFooter::for_boundary(&entry.content, &replied_turns, &voice_tail_turns)
 			};
 			let empty_boundary = matches!(entry.content, AgentTimelineContent::TurnBoundary { .. })
 				&& footer.is_none();
