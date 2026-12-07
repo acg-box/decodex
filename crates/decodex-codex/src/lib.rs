@@ -39,12 +39,13 @@ mod usage;
 
 pub use self::{
 	account_api::{
-		AccountApiConsumeOutcome, AccountApiDailyUsage, AccountApiProfile, AccountApiProtocolError,
-		AccountApiQuotaWindow, AccountApiRecoveryContext, AccountApiResetCredit,
-		AccountApiResetCredits, AccountApiUsage, ExactResetCreditId, MAX_ACCOUNT_API_BODY_BYTES,
-		MAX_EXACT_RESET_CREDIT_ID_BYTES, MAX_RESET_CARD_IDEMPOTENCY_KEY_BYTES,
-		MAX_RESET_CARDS_PER_INVENTORY, ResetCardIdempotencyKey, decode_account_api_consume,
-		decode_account_api_profile, decode_account_api_reset_credits, decode_account_api_usage,
+		AccountApiConsumeOutcome, AccountApiCreditBalance, AccountApiDailyUsage, AccountApiProfile,
+		AccountApiProtocolError, AccountApiQuotaWindow, AccountApiRecoveryContext,
+		AccountApiResetCredit, AccountApiResetCredits, AccountApiUsage, ExactResetCreditId,
+		MAX_ACCOUNT_API_BODY_BYTES, MAX_EXACT_RESET_CREDIT_ID_BYTES,
+		MAX_RESET_CARD_IDEMPOTENCY_KEY_BYTES, MAX_RESET_CARDS_PER_INVENTORY,
+		ResetCardIdempotencyKey, decode_account_api_consume, decode_account_api_profile,
+		decode_account_api_reset_credits, decode_account_api_usage,
 	},
 	capability::{
 		Capability, CapabilityCache, CapabilityContradiction, CapabilityProfile, CapabilityState,

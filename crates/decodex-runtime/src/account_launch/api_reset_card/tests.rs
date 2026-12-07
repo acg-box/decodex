@@ -87,6 +87,7 @@ fn fixture() -> (
 			account_revision: 1,
 			ordinary_usage_allowed: None,
 			conditions: Default::default(),
+			credit_balance: None,
 			quota_windows: usage.quota_windows,
 			reported_available_count: Some(1),
 			details_complete: true,

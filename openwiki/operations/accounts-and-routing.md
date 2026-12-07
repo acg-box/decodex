@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "Account routing and recovery"
-description: "Service-owned account routing and recovery, compact account rows, quota alignment, and cached activity status."
+description: "Service-owned account routing, usage credits, quota recovery, and account display in Settings and Menu Bar."
 tags: [decodex, accounts, operations, presentation]
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
@@ -12,6 +12,16 @@ sources:
     resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/MenuCardMaterialView.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
+  - id: openwiki-source-908a5db3d10ae203eae98753
+    resource: repo://apps/decodex-gpui/src/account_profile/observation.rs
+  - id: openwiki-source-acf49c93c3e80379f0023c71
+    resource: repo://apps/decodex-gpui/src/accounts.rs
+  - id: openwiki-source-5da2f5dd568514f1f464d177
+    resource: repo://apps/decodex-gpui/src/agent_surface.rs
+  - id: openwiki-source-5d032c6be684964aa2c401fa
+    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
+  - id: openwiki-source-c1d5f763b821a11957a8c33b
+    resource: repo://apps/decodex-gpui/src/client_lifecycle.rs
   - id: openwiki-source-f250864583b1a67d7955dbad
     resource: repo://apps/decodex-gpui/src/menubar_controller.rs
   - id: openwiki-source-80ec6f0056f9ccae9d3c912e
@@ -36,32 +46,44 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-fe671b38d0336d4630edcd46
     resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
+  - id: openwiki-source-07160a5020b6489730edb024
+    resource: repo://crates/decodex-codex/src/account_api.rs
+  - id: openwiki-source-73b0f94b6800ed56c9882231
+    resource: repo://crates/decodex-core/src/account.rs
   - id: openwiki-source-b52eea0658a5f27f944ae338
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
   - id: openwiki-source-7415e92f61bcf0ca4195142c
     resource: repo://crates/decodex-runtime/src/account_import.rs
+  - id: openwiki-source-68238f7343c9fc1bd11783f3
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-e349a925beef4eced1a93943
     resource: repo://crates/decodex-runtime/src/account_launch/macos_attested_spawn.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
+    resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-e2f4e298ab0a4c683b92158d
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e32adebfd6d3bf27dc186bad
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-63bea5f3704fcd7e4b161192
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-9b561c5dd3054cdff0599fb9
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-07T12:04:24.147Z" }
+generated: { by: "codex", at: "2026-12-07T14:12:40.509Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T12:04:24.147Z
+    at: 2026-12-07T14:12:40.509Z
 ---
 
 # Account routing and recovery
@@ -104,6 +126,20 @@ Ordinary model requests and quota activation respect the reviewed native account
 
 Account recovery notices and explicit recovery actions remain supported. A missing peak statistic stays unknown rather than becoming zero. Routing failures should expose useful credential-free reasons; debug output must not include secrets.
 
+## Usage credits and startup recovery
+
+An account can use existing credits after the provider confirms that the included allowance is exhausted. The service uses the credit availability flags from the same identity-checked observation. Workspace credit depletion, workspace usage limits and spending controls still block new requests. Decodex displays usage credits separately from the five-hour and weekly allowances and from Reset Cards.
+
+Settings and Menu Bar show the provider’s reported **Credits** balance, including zero or a negative balance. If the provider reports that credits are available without giving a balance, the row shows **Available**. The row shows **Unlimited** or **None available** when the provider reports those states. It shows **Unavailable** when Decodex has no current observation for that account revision.
+
+While Accounts is open in Settings or Menu Bar, the desktop waits for the service’s account observations. It refreshes visible balances without requiring you to expand an account. Ready account controls stay available during this refresh. Starting an account command discards any pending background list read and ignores later results from that read.
+
+A positive balance also shows a **GPT-6.2 Sol Standard equivalent** in US dollars. The estimate uses $0.04 per credit, based on the paired Codex Standard token rates for that model. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
+
+If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Select **Open Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
+
+The public local socket regression checks that a cold workspace with unverified quota returns the account recovery response without an Agent client or a process binding.
+
 ## Account rows and details
 
 The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its estimate and account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
@@ -112,7 +148,7 @@ Settings and Menu Bar show route, power and removal actions on normal accounts. 
 
 Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, short `5h` and `7d` quota meters and management actions on one row. The quota column has a fixed width, and one or two windows keep the same summary height. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, a fixed-width usage column and management actions on one row. The usage column contains the short `5h` and `7d` quota meters and the account’s **Credits** details. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
 
 In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 

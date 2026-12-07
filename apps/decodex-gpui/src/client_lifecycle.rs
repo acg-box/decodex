@@ -609,12 +609,14 @@ impl ClientLifecycle {
 				SessionStep::AccountObservation((query, result)) => {
 					observation = None;
 
-					self.account_profile.finish_observation(
+					if self.account_profile.finish_observation(
 						generation,
 						&self.server_id,
 						query,
 						result,
-					);
+					) {
+						self.accounts.refresh_observed_accounts();
+					}
 				},
 				SessionStep::AccountProfile(query) => {
 					if matches!(query.payload, QueryPayload::WaitForAccountObservation { .. }) {

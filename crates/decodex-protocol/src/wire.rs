@@ -1662,6 +1662,18 @@ impl<'de> Deserialize<'de> for AccountQuotaWindowDto {
 	}
 }
 
+/// The provider's last confirmed usage-credit balance for this account.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountCreditsDto {
+	/// Whether the provider reports available usage credits.
+	pub has_credits: bool,
+	/// Whether the provider reports unlimited usage credits.
+	pub unlimited: bool,
+	/// Reported balance in millionths of a credit. A missing amount is unknown.
+	pub balance_micros: Option<i64>,
+}
+
 /// Credential-negative daemon-owned account projection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountDto {
@@ -1685,6 +1697,8 @@ pub struct AccountDto {
 	pub five_hour_quota: AccountQuotaWindowDto,
 	/// Required 10,080-minute quota observation.
 	pub seven_day_quota: AccountQuotaWindowDto,
+	/// Usage credits from the same credential revision, when observed.
+	pub credits: Option<AccountCreditsDto>,
 }
 impl From<RawAccountDto> for AccountDto {
 	fn from(account: RawAccountDto) -> Self {
@@ -1699,6 +1713,7 @@ impl From<RawAccountDto> for AccountDto {
 			unsettled_operation: account.unsettled_operation,
 			five_hour_quota: account.five_hour_quota,
 			seven_day_quota: account.seven_day_quota,
+			credits: account.credits,
 		}
 	}
 }
@@ -3677,6 +3692,8 @@ struct RawAccountDto {
 	unsettled_operation: Option<AccountUnsettledOperationDto>,
 	five_hour_quota: AccountQuotaWindowDto,
 	seven_day_quota: AccountQuotaWindowDto,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	credits: Option<AccountCreditsDto>,
 }
 impl From<&AccountDto> for RawAccountDto {
 	fn from(account: &AccountDto) -> Self {
@@ -3691,6 +3708,7 @@ impl From<&AccountDto> for RawAccountDto {
 			unsettled_operation: account.unsettled_operation.clone(),
 			five_hour_quota: account.five_hour_quota,
 			seven_day_quota: account.seven_day_quota,
+			credits: account.credits,
 		}
 	}
 }
@@ -4459,6 +4477,7 @@ mod tests {
 				lifecycle_readiness: AccountLifecycleReadinessDto::CredentialAbsent,
 				credential_binding: None,
 				unsettled_operation: None,
+				credits: None,
 				five_hour_quota: unknown_quota(300),
 				seven_day_quota: unknown_quota(10_080),
 			}],
@@ -4470,10 +4489,16 @@ mod tests {
 		assert_eq!(serde_json::from_value::<AccountsResult>(encoded).unwrap(), result);
 
 		let AccountsResult::Available { accounts, .. } = result else { unreachable!() };
-		let account = accounts[0].clone();
+		let mut account = accounts[0].clone();
+		account.credits = Some(super::AccountCreditsDto {
+			has_credits: false,
+			unlimited: false,
+			balance_micros: Some(-1_250_000),
+		});
 		let inspect = super::AccountInspectResult::Available(Box::new(account.clone()));
 		let mut encoded = serde_json::to_value(&inspect).unwrap();
 
+		assert_eq!(encoded["data"]["credits"]["balance_micros"], -1_250_000);
 		assert_eq!(
 			serde_json::from_value::<super::AccountInspectResult>(encoded.clone()).unwrap(),
 			inspect

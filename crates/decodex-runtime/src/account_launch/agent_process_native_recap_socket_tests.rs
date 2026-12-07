@@ -130,6 +130,81 @@ pub(super) fn fixture_working_directory() -> PathBuf {
 	env::current_dir().expect("owned test checkout")
 }
 
+#[tokio::test]
+async fn public_workspace_reports_unverified_quota_without_launching_agent() {
+	use crate::{AgentConfig, AgentCoordinator, account_launch::process::tests};
+	use decodex_protocol::AgentAccountQuotaRecovery;
+
+	let temp = tempfile::tempdir().expect("temporary workspace");
+	let home = temp.path().canonicalize().expect("fixture home");
+	let root = DecodexRoot::new(home.join("product")).expect("fixture product root");
+	root.paths().ensure_layout().expect("private layout");
+	let store = SqliteStore::open(&root.paths()).expect("workspace store");
+	let accounts = Arc::new(AccountService::new(
+		store.clone(),
+		Arc::new(SqliteCredentialStore::new(store.clone())),
+		Arc::new(NoRefresh),
+	));
+	let account = cold_settings::enroll(&store, &accounts, &home).await;
+	let config = AgentConfig::new(
+		"fixture-model".into(),
+		"medium".into(),
+		home.to_str().expect("fixture directory").into(),
+	);
+	let mut settings = serde_json::to_value(config).expect("saved Agent settings");
+	settings["account_id"] = serde_json::json!(account.as_str());
+
+	AgentCoordinator::reserve_root(&store, "agent", "Saved Agent").await.expect("reserve Agent");
+	store.bind_agent_root_settings("agent", &settings.to_string()).await.expect("persist settings");
+	store
+		.bind_agent_thread("agent".into(), "unconfirmed-thread".into())
+		.await
+		.expect("bind thread");
+
+	let profile = tests::ordinary_runtime_fixture_profile(&home);
+	accounts
+		.attest_callback_capability(profile.account_callback_attestation())
+		.await
+		.expect("fixture callback");
+	let runtime = cold_settings::runtime(&root, &store, accounts, profile).await;
+	let authority = LocalTransportAuthority::new(
+		root.paths(),
+		LocalTrustPolicy::SameUid,
+		Some(unsafe { libc::geteuid() }),
+	)
+	.expect("same-UID authority");
+	let client = prepare_service_client(&root);
+	let app = submit::application(&runtime, &store, &home);
+	let mut server = ProtocolServer::new(
+		ServerId::new("20000000-0000-4000-8000-000000000001").expect("fixture server ID"),
+		app,
+		ServerConfig::default(),
+	)
+	.bind(authority)
+	.await
+	.expect("public local server");
+
+	let result = time::timeout(Duration::from_secs(3), async {
+		loop {
+			let result = client.query().await.expect("public workspace query");
+			if !matches!(&result, AgentSnapshotResult::Available(snapshot) if snapshot.connection_initializing) {
+				break result;
+			}
+			time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("bounded workspace startup");
+
+	assert_eq!(
+		result,
+		AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable)
+	);
+	assert!(runtime.agent_catalog_client().is_none());
+	assert!(store.read_agent_process_binding("agent").await.expect("binding").is_none());
+	assert!(server.shutdown().await.expect("service shutdown").is_success());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run alone with isolated HOME, DECODEX_TEST_ACCOUNT_HOME and DECODEX_TEST_CODEX_BINARY"]
 async fn installed_recap_public_socket_preserves_parent_and_exact_request_identity() {

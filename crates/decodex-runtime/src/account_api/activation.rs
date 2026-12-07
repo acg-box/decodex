@@ -267,6 +267,7 @@ mod tests {
 			account_revision: 1,
 			ordinary_usage_allowed: Some(false),
 			conditions: Default::default(),
+			credit_balance: None,
 			quota_windows: usage.quota_windows,
 			reported_available_count: None,
 			details_complete: false,
