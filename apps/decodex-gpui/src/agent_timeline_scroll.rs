@@ -793,7 +793,6 @@ mod tests {
 				expanded: false,
 				first_index: 1,
 				final_index: 1,
-				outcome: None,
 				count: 1,
 				observations: vec![],
 			};
