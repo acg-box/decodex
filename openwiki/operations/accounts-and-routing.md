@@ -12,6 +12,8 @@ sources:
     resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/MenuCardMaterialView.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
+  - id: openwiki-source-acf49c93c3e80379f0023c71
+    resource: repo://apps/decodex-gpui/src/accounts.rs
   - id: openwiki-source-f250864583b1a67d7955dbad
     resource: repo://apps/decodex-gpui/src/menubar_controller.rs
   - id: openwiki-source-80ec6f0056f9ccae9d3c912e
@@ -58,10 +60,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-03T17:30:40.847Z" }
+generated: { by: "codex", at: "2026-12-05T15:59:42.737Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T17:30:40.847Z
+    at: 2026-12-05T15:59:42.737Z
 ---
 
 # Account routing and recovery
@@ -108,11 +110,13 @@ Account recovery notices and explicit recovery actions remain supported. A missi
 
 The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its estimate and account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
-Settings and Menu Bar show route, power and removal actions on normal accounts. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
+Settings and Menu Bar show route, power and removal actions on normal accounts. If an account requires a new login, its summary shows a warning and actions to sign in or remove the account. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
-Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
+Each account has independent expanded state. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. Already open details use their full height on first entry.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, short `5h` and `7d` quota meters and management actions on one row. The quota column has a fixed width, and one or two windows keep the same summary height. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+Settings and Menu Bar use a card for each account. The account identity and actions share the top row, with `5h` and `7d` quota meters beneath it. Settings uses wider cards and scrolls the list to reach expanded details. Quota labels, percentages and local reset timestamps align across rows. A quota window that does not apply has no row. In Settings, unknown usage has a placeholder. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal.
+
+While Settings reads the account list, it shows loading progress. When sign-in is available, **Add account** appears in the list toolbar or in the empty state after the service confirms there are no accounts. Previously loaded cards stay visible during refresh and after a failed read. Select **Retry** when the service is connected but the list could not be read. If the service is offline, select **Open Diagnostics**.
 
 In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 

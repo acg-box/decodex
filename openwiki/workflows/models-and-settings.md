@@ -5,10 +5,8 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-14T16:13:41.978Z
+    at: 2026-12-06T12:51:30.307Z
 sources:
-  - id: openwiki-source-4e2d2760a1fe5d904918afb7
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
   - id: openwiki-source-84fd1e57414f48af7e0f0f5e
@@ -61,22 +59,32 @@ sources:
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-7a7e7b3407a8222085c2d27e
     resource: repo://apps/decodex-gpui/src/composer_input.rs
+  - id: openwiki-source-b182f3e38d255f7095486f93
+    resource: repo://apps/decodex-gpui/src/conversation_estimates.rs
   - id: openwiki-source-682f90c6d08ed3207257f1d5
     resource: repo://apps/decodex-gpui/src/conversations.rs
   - id: openwiki-source-0e4cbbd4351dea10ac5960fc
     resource: repo://apps/decodex-gpui/src/creation_defaults.rs
   - id: openwiki-source-ade4d2e52af67f3b8534ec9f
     resource: repo://apps/decodex-gpui/src/desktop_settings.rs
+  - id: openwiki-source-e35edd5b1333ca6cac9d3365
+    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
+  - id: openwiki-source-637c7bca2d6081d13843487a
+    resource: repo://apps/decodex-gpui/src/native_microphone_test.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
     resource: repo://apps/decodex-gpui/src/session_settings.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-30ae6d657b720dfc3d7ff69a
+    resource: repo://apps/decodex-gpui/src/settings_microphone.rs
   - id: openwiki-source-37be5bb3dc64279420e57b31
     resource: repo://apps/decodex-gpui/src/settings_native.rs
   - id: openwiki-source-de666753614ba03227181179
     resource: repo://apps/decodex-gpui/src/settings_power.rs
+  - id: openwiki-source-01fe9d0cb6097104e6008e6d
+    resource: repo://apps/decodex-gpui/src/settings_shortcuts.rs
   - id: openwiki-source-a16804a567889414868e5d67
     resource: repo://apps/decodex-gpui/src/settings_surface.rs
   - id: openwiki-source-175eb5a6c5aac2391d3a3716
@@ -87,16 +95,28 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
   - id: openwiki-source-5afd606185b0f01d8fc4f429
     resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
+  - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
+    resource: repo://apps/decodex-gpui/src/shell_overlay.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-bc705b27a7d46516b92a1b51
+    resource: repo://apps/decodex-gpui/src/ui_appearance.rs
+  - id: openwiki-source-578689d05ded4a42f85b1fee
+    resource: repo://apps/decodex-gpui/src/ui_color_theme.rs
   - id: openwiki-source-fe671b38d0336d4630edcd46
     resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
   - id: openwiki-source-2f256c95c226c1326d164ad3
     resource: repo://apps/decodex-gpui/src/ui_feedback.rs
+  - id: openwiki-source-2316e3cffd10487b54cd63f4
+    resource: repo://apps/decodex-gpui/src/ui_material.rs
+  - id: openwiki-source-1b1f8653954117c3fd5fc77c
+    resource: repo://apps/decodex-gpui/src/ui_palette.rs
   - id: openwiki-source-546812ff3637690f4a184b89
     resource: repo://apps/decodex-gpui/src/ui_preferences.rs
   - id: openwiki-source-570564020f98df7a4d6d0b61
     resource: repo://apps/decodex-gpui/src/ui_theme.rs
+  - id: openwiki-source-978bd5b5574e406a4396ff36
+    resource: repo://apps/decodex-gpui/src/window_material.rs
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
     resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -197,7 +217,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-11-14T16:13:41.978Z" }
+generated: { by: "codex", at: "2026-12-06T12:18:28.739Z" }
 ---
 
 # Model selection and settings ownership
@@ -221,15 +241,21 @@ Codex owns the effective model catalog, task configuration, provider admission a
 
 ## Find the retained switches
 
-The six Settings sections use the same 620-point content column and compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts keeps one compact divided list in the same surface, with aligned identity, short quota meters and actions. Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use one inset region with distinct headings, normal control text and secondary guidance. Diagnostics uses one normal-size status flow and three group summaries, then exposes all checks in Technical details. An unchecked Codex status does not repeat the visible Run checks action in a second caption. Connection changes and recovery information remain explicit. Uniform groups share a status at the heading; mixed results keep each item's status and explanation. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
+From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agents**, **Appearance**, **Shortcuts**, **Components** and **Diagnostics**. The content column is up to 620 points wide and uses compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts uses one card per account, with identity and actions above the quota meters. See [Accounts and routing](../operations/accounts-and-routing.md#account-rows-and-details). Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use inset content with distinct headings, normal control text and secondary guidance. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
+
+When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
 Codex prepares automatically in the background at local App startup and shares that status with Components. There is no permanent Verify button or generic Retry action. An interrupted first download returns to **Install**. An installed private runtime offers **Reinstall** through the existing preparation flow. Expanded Codex help explains automatic preparation and version updates through Decodex. EGM help tells the user to ask an Agent to draft or review a design and to start a new conversation after installation or update.
 
-In **Settings > Agents > New conversations**, **Permissions** shows the selected mode's meaning beside its control. Its menu displays all four explanations and the native Subagent inheritance rule directly. **Speed** uses the shared Standard, Fast and Ultrafast segmented control, with relative included usage and credits for the selected speed visible in its row. Codex uses this same speed default. These remain two compact setting rows with visible explanations.
+In **Settings > Agents > New conversations**, **Permissions** shows the selected mode. Open the menu for the four explanations and the Subagent inheritance rule. **Speed** uses the shared Standard, Fast and Ultrafast segmented control, with relative included usage and credits for the selected speed visible in its row. Codex uses this same speed default. These remain two compact setting rows with visible explanations.
 
-Appearance uses one page scroll area for all theme previews. Theme names can wrap instead of truncating. Color scheme help appears when System is selected.
+Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width. Each theme has a light and dark palette and follows the chosen **Color scheme**. Selecting a theme keeps that scheme. **System** follows your Mac’s appearance.
 
-Arrow keys cycle through permission options. Escape closes the menu and returns focus to Permissions. Tab and Shift-Tab close the menu and continue navigation. Command-W closes Settings.
+In **Appearance > Materials**, you can choose **Thin**, **Classic Glass** or **Liquid Glass** for the window, input bar and overlays. The Thin window uses an opaque matte from the selected color theme. Classic Glass uses the macOS blur to show what is behind each surface. Its **Frosted** setting applies the full effect. **Soft** lets more of the background show through and keeps text and controls at full opacity. Overlays follow the window material and frost until you set the applicable overlay choice. The **Regular** and **Clear** controls are available for Liquid Glass.
+
+Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace.
+
+In the **Permissions** menu, arrow keys cycle through the options. Escape closes the menu and returns focus to **Permissions**. Tab and Shift-Tab close the menu and continue navigation.
 
 | Control | Location |
 | --- | --- |
@@ -238,10 +264,13 @@ Arrow keys cycle through permission options. Escape closes the menu and returns 
 | Cached MCP catalog, one switch per configured server | Settings > Agents > Context defaults |
 | Next-message suggestions | Settings > Agents > Assistance |
 | Automatic task recaps | Settings > General > Background |
+| Choose or test the microphone | Settings > General > Audio |
 | App version and application updates | Settings > General > Updates |
 | Permissions and speed for new Agents | Settings > Agents |
 | Model, reasoning, search, voice and Goal for the selected Agent | Composer and Agent preferences |
 | Optional EGM component | Settings > Components |
+
+**Test microphone** shows the selected input’s level on your Mac. See [Subscription voice](../integrations/subscription-voice.md#ui-and-verification) for device selection, permission and test controls.
 
 Open Settings > Agents after selecting a connected Agent. The native section reads through that Agent's account and project. It uses the same controls and native configuration as Agent preferences > Context defaults. Saved user values and effective project values remain separate; project or managed policy can override a saved choice. Saving does not restart loaded conversations. Decodex keeps no second copy of these native preferences.
 
@@ -275,7 +304,7 @@ An exact native provider mismatch is shown with the source and current provider 
 
 Plugin installation and selection are configured in Codex. Maintenance of the current model controls does not authorize a new editor for every upstream setting.
 
-Settings names and values use 11.5-point text, help uses 10.5-point text, section headings use 12-point text and page titles use 16-point text. Expanded account metrics use muted keys and primary-color values. Fast uses one lightning bolt; Ultrafast uses two overlapping bolts in the composer and shared speed controls.
+Settings labels and control text use 11.5-point text, help uses 10.5-point text, section headings use 12-point text and page titles use 14-point text. Expanded account metrics use muted keys and primary-color values. Fast uses one lightning bolt; Ultrafast uses two overlapping bolts in the composer and shared speed controls.
 
 Accounts separates account selection from list actions. The New conversations row explains automatic selection or names the selected account. Choose automatically returns to automatic selection. Show emails is a text action beside the account-list controls.
 
@@ -321,7 +350,7 @@ The Goal panel reads and edits the Goal attached to the exact owned native threa
 
 The reviewed source, thread and Goal identity must still match before a write. Long objectives use a native objective attachment instead of silently truncating the submitted objective. Display truncation is marked separately. An uncertain save requires a fresh native read; it is not permission to repeat the mutation.
 
-**Side chat** keeps the source provider even when the configured default changes. It starts without a copied native Goal and leaves the source Goal unchanged. Creating or opening the branch sends no input. Continue it with a separate explicit message, or use its normal Goal controls after selecting that branch. The original branch qualification checks ordinary forks in both history modes, attached creation in paginated history and explicit native rejection of legacy attachment. It checks restart separately and does not certify the installed desktop. The current runtime qualification lists the saved-provider and both-history-mode fork regressions executed on its exact artifact; earlier branch checks retain their original limits. Native cold resume and input keep the saved configured provider after the default changes. New conversations use the new default. The separate explicit current-provider recovery action still requires an actual structured native refusal. The current development lock selects the reviewed target after its affected native consumer and component checks. HumanCommand support is user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), remains unsupported, and is not daily implementation debt. See [conversation branches](conversations-and-recovery.md#edit-or-branch-at-an-earlier-input).
+**Side chat** keeps the source provider even when the configured default changes. It starts without a copied native Goal and leaves the source Goal unchanged. Creating or opening the branch sends no input. Continue it with a separate explicit message, or use its normal Goal controls after selecting that branch. The original branch qualification checks ordinary forks in both history modes, attached creation in paginated history and explicit native rejection of legacy attachment. It checks restart separately and does not certify the installed desktop. The retained saved-provider and both-history-mode fork regressions keep their original artifact limits. Native cold resume and input keep the saved configured provider after the default changes. New conversations use the new default. The separate explicit current-provider recovery action still requires an actual structured native refusal. The current development lock selects the reviewed target after its affected native consumer and component checks. HumanCommand support is user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), remains unsupported, and is not daily implementation debt. See [conversation branches](conversations-and-recovery.md#edit-or-branch-at-an-earlier-input).
 
 ## Search defaults and memory observation
 
