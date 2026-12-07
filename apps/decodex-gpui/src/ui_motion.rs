@@ -491,6 +491,7 @@ type ScrollDismiss = dyn Fn(&App) -> bool;
 #[derive(IntoElement)]
 pub(crate) struct MaterialSurface {
 	id: ElementId,
+	inline: bool,
 	radius: f64,
 	opacity: f32,
 	clip: Option<Bounds<Pixels>>,
@@ -501,6 +502,12 @@ pub(crate) struct MaterialSurface {
 	escape: std::rc::Rc<dyn Fn(&mut App)>,
 }
 impl MaterialSurface {
+	/// Draw a workspace control in its main window's native view hierarchy.
+	pub(crate) fn inline(mut self) -> Self {
+		self.inline = true;
+		self
+	}
+
 	/// Reuse unchanged foreground at the same geometry when the control is idle.
 	pub(crate) fn reuse_content_when(mut self, idle: bool) -> Self {
 		self.reuse_content = idle.then(gpui::SharedString::default);
@@ -554,12 +561,12 @@ impl RenderOnce for MaterialSurface {
 			if native_popover::available() {
 				return native_popover::render_surface(self, window, cx);
 			}
-			if self.modal_focus.is_some() {
-				// A material preference can change while the modal is open.
+			if self.inline || self.modal_focus.is_some() {
+				// A material preference can change while this surface is visible.
 				hide_material_surface(self.id.clone(), window, cx);
 			}
 		}
-		let _ = (&self.id, &self.dismiss, &self.escape);
+		let _ = (&self.id, self.inline, &self.dismiss, &self.escape);
 		let fill = if self.modal_focus.is_some() {
 			modal_backdrop(ColorScheme::current(), None)
 		} else {
@@ -593,6 +600,7 @@ pub(crate) fn material_surface(
 	let dismiss = std::rc::Rc::new(dismiss);
 	MaterialSurface {
 		id: id.into(),
+		inline: false,
 		radius,
 		opacity: 1.,
 		clip: None,
@@ -602,6 +610,14 @@ pub(crate) fn material_surface(
 		escape: dismiss.clone(),
 		dismiss,
 	}
+}
+
+/// The main window supplies the semantics for controls with a native foreground.
+pub(crate) fn inline_material_available() -> bool {
+	#[cfg(all(target_os = "macos", not(test)))]
+	return native_popover::available();
+	#[cfg(not(all(target_os = "macos", not(test))))]
+	false
 }
 
 #[derive(Clone, Copy, PartialEq)]

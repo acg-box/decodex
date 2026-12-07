@@ -1110,6 +1110,11 @@ impl Shell {
 		}
 	}
 
+	fn dismiss_open_activity(&mut self, cx: &mut Context<Self>) -> bool {
+		self.overlay.is_none()
+			&& self.performance.update(cx, crate::ui_performance::PerformanceIsland::dismiss_open)
+	}
+
 	fn toggle_content_fullscreen(
 		&mut self,
 		_: &ToggleContentFullscreen,
@@ -2100,6 +2105,14 @@ impl Render for Shell {
 			})
 			.on_action(cx.listener(Self::dismiss_workspace_status))
 			.on_key_down(cx.listener(Self::interrupt_reply))
+			.capture_key_down(cx.listener(|shell, event: &KeyDownEvent, _, cx| {
+				if !event.is_held
+					&& shortcuts::matches(&InterruptReply, &event.keystroke, cx)
+					&& shell.dismiss_open_activity(cx)
+				{
+					cx.stop_propagation();
+				}
+			}))
 			.on_action(
 				cx.listener(|s, _: &NavigateBack, window, cx| {
 					s.navigate_history(false, window, cx)

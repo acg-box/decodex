@@ -1,4 +1,4 @@
-//! One transient material host per parent window. Content and actions retain their owners.
+//! Material presentation for transient windows and inline workspace controls.
 use std::{collections::HashMap, rc::Rc};
 
 use gpui::{
@@ -14,7 +14,7 @@ use crate::{
 	ui_theme::{
 		self,
 		material::Surface,
-		native_material_panel::{self, MaterialPanel},
+		native_material_panel::{self, InlineMaterial, MaterialPanel},
 	},
 };
 
@@ -35,6 +35,7 @@ struct ActivePopup {
 
 struct Content {
 	id: ElementId,
+	inline: bool,
 	dismiss_on_anchor_scroll: Option<Rc<super::ScrollDismiss>>,
 	render: Rc<PopoverContent>,
 	dismiss: Rc<dyn Fn(&mut App)>,
@@ -71,9 +72,14 @@ impl Content {
 	}
 }
 
+enum PanelSurface {
+	Window(MaterialPanel),
+	Inline(InlineMaterial),
+}
+
 struct Panel {
 	parent: AnyWindowHandle,
-	surface: Option<MaterialPanel>,
+	surface: Option<PanelSurface>,
 	content: Option<Content>,
 	focus: FocusHandle,
 	focus_pending: bool,
@@ -97,28 +103,39 @@ impl Panel {
 		if let Some(content) = self.content.take() {
 			(content.dismiss)(cx);
 		}
-		if let Some(surface) = &mut self.surface {
-			surface.set_open(false);
+		match &mut self.surface {
+			Some(PanelSurface::Window(surface)) => surface.set_open(false),
+			Some(PanelSurface::Inline(surface)) => surface.hide(),
+			None => {},
 		}
 	}
 
 	fn place(&mut self, window: &mut Window, cx: &mut App) {
 		let Some(content) = &self.content else { return };
 		let bounds = content.bounds(self.height);
-		if let Some(surface) = &mut self.surface {
-			surface.set_radius(content.geometry.radius);
-			if surface.place(bounds) {
-				window.bounds_changed(cx);
-			}
-			if let Some(clip) = content.geometry.clip {
-				surface.clip_content(clip);
-			}
-			if content.attached {
-				let contour = content.geometry.clip.unwrap_or_else(|| {
-					Bounds::new(gpui::point(gpui::px(0.), gpui::px(0.)), bounds.size)
-				});
-				surface.occlude_attached_content(contour, content.viewport_clip);
-			}
+		match &mut self.surface {
+			Some(PanelSurface::Inline(surface)) => {
+				surface.set_radius(content.geometry.radius);
+				if surface.place(
+					bounds,
+					content.geometry.clip,
+					content.viewport_clip,
+					content.geometry.opacity,
+				) {
+					window.bounds_changed(cx);
+				}
+			},
+			Some(PanelSurface::Window(surface)) => {
+				surface.set_radius(content.geometry.radius);
+				if surface.place(bounds) {
+					window.bounds_changed(cx);
+				}
+				if content.attached {
+					let contour = Bounds::new(Point::default(), bounds.size);
+					surface.occlude_attached_content(contour, content.viewport_clip);
+				}
+			},
+			None => {},
 		}
 	}
 }
@@ -132,6 +149,7 @@ impl Render for Panel {
 		}
 		let Some(content) = &self.content else { return gpui::div().into_any_element() };
 		let width = content.width;
+		let inline = content.inline;
 		let opacity = content.geometry.opacity;
 		let focus = content.focus.clone().unwrap_or_else(|| self.focus.clone());
 		let foreground = (content.render)(window, cx);
@@ -202,6 +220,10 @@ impl Render for Panel {
 				.absolute()
 				.inset_0(),
 			);
+		if inline {
+			// The workspace gives these renderers their complete canvas and clip.
+			return root.into_any_element();
+		}
 		crate::ui_layout::intrinsic(width, root, move |size, window, cx| {
 			let _ = measured.update(cx, |panel, cx| {
 				if let Some(content) = panel.content.as_ref().filter(|content| !content.attached) {
@@ -214,7 +236,7 @@ impl Render for Panel {
 					panel.place(window, cx);
 				}
 				let modal = panel.content.as_ref().is_some_and(Content::is_modal);
-				if let Some(surface) = &mut panel.surface {
+				if let Some(PanelSurface::Window(surface)) = &mut panel.surface {
 					surface.refresh_material_with_menu_tint(!modal);
 				}
 				let focus = focus.clone();
@@ -222,7 +244,7 @@ impl Render for Panel {
 					if panel.content.is_none() {
 						return;
 					}
-					if let Some(surface) = &mut panel.surface {
+					if let Some(PanelSurface::Window(surface)) = &mut panel.surface {
 						surface.set_open_at_opacity(true, opacity);
 						if panel.focus_pending {
 							panel.focus_pending = false;
@@ -268,6 +290,7 @@ pub(super) fn render(mut popover: Popover, window: &mut Window, cx: &mut App) ->
 			let inset = if popover.preview { 0. } else { ui_theme::POPOVER_PADDING };
 			let request = Content {
 				id: popover.id,
+				inline: false,
 				dismiss_on_anchor_scroll: popover.dismiss_on_anchor_scroll,
 				render: content,
 				escape: popover.dismiss.clone(),
@@ -379,8 +402,14 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 	} else {
 		cx.global::<Hosts>().children.get(&parent.window_id()).copied()
 	};
-	let child = existing
-		.or_else(|| parent.update(cx, |_, window, cx| create(parent, window, cx)).ok().flatten());
+	let child = existing.or_else(|| {
+		parent
+			.update(cx, |_, window, cx| {
+				create(parent, window, request.inline, request.geometry.radius, cx)
+			})
+			.ok()
+			.flatten()
+	});
 	let Some(child) = child else { return };
 	if request.is_modal() {
 		enter_modal(owner, &request.id, cx);
@@ -401,6 +430,9 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		);
 	}
 	let _ = child.update(cx, |panel, window, cx| {
+		if let Some(PanelSurface::Inline(surface)) = &mut panel.surface {
+			surface.refresh_material();
+		}
 		if request.reuse_content.is_some()
 			&& window.is_visible()
 			&& panel.content.as_ref().is_some_and(|current| {
@@ -432,7 +464,7 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		if panel.content.as_ref().is_some_and(|content| content.attached) {
 			panel.place(window, cx);
 		}
-		if let Some(surface) = &mut panel.surface {
+		if let Some(PanelSurface::Window(surface)) = &mut panel.surface {
 			surface.set_passive(panel.content.as_ref().is_some_and(|content| content.passive));
 			surface.prepare_open();
 		}
@@ -451,13 +483,14 @@ pub(super) fn render_surface(
 	let outside_id = surface.id.clone();
 	gpui::canvas(
 		move |bounds, window, cx| {
-			// Attached native windows bypass GPUI's paint mask. Carry the
+			// Native views bypass GPUI's paint mask. Carry the
 			// current viewport into their material and hit region as well.
 			let visible = bounds.intersect(&window.content_mask().bounds);
 			let viewport_clip = (visible != bounds)
 				.then(|| Bounds::new(visible.origin - bounds.origin, visible.size));
 			let request = Content {
 				id: surface.id,
+				inline: surface.inline,
 				dismiss_on_anchor_scroll: None,
 				render: surface.content,
 				dismiss: surface.dismiss,
@@ -509,7 +542,7 @@ pub(super) fn hide_surface(parent: AnyWindowHandle, id: ElementId, cx: &mut App)
 	if let Some(child) = cx.global::<Hosts>().accessories.get(&key).copied() {
 		let modal = child.update(cx, |panel, window, cx| {
 			let modal = panel.content.as_ref().is_some_and(Content::is_modal);
-			if modal && let Some(surface) = &panel.surface {
+			if modal && let Some(PanelSurface::Window(surface)) = &panel.surface {
 				surface.restore_modal_parent_focus();
 			}
 			panel.close(cx);
@@ -579,6 +612,7 @@ impl gpui::Element for HintAnchor {
 		let parent = window.window_handle();
 		let request = Content {
 			id: self.id.clone(),
+			inline: false,
 			dismiss_on_anchor_scroll: None,
 			render: self.content.clone(),
 			dismiss: Rc::new(|_| {}),
@@ -672,6 +706,8 @@ fn initialize(cx: &mut App) {
 fn create(
 	parent: AnyWindowHandle,
 	window: &mut Window,
+	inline: bool,
+	radius: f64,
 	cx: &mut App,
 ) -> Option<WindowHandle<Panel>> {
 	let child = cx
@@ -717,7 +753,12 @@ fn create(
 		.ok()?;
 	let installed = child
 		.update(cx, |panel, child_window, _| {
-			panel.surface = MaterialPanel::install_popover(window, child_window);
+			panel.surface = if inline {
+				InlineMaterial::install(window, child_window, Surface::Popover, radius)
+					.map(PanelSurface::Inline)
+			} else {
+				MaterialPanel::install_popover(window, child_window).map(PanelSurface::Window)
+			};
 			panel.surface.is_some()
 		})
 		.unwrap_or(false);

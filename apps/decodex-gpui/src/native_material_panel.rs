@@ -1,4 +1,4 @@
-//! Native materials for the inline input bar and transient popovers.
+//! Native materials for inline controls and transient popovers.
 //! GPUI owns UI state and navigation; AppKit composes surfaces and relays side buttons.
 use std::{cell::Cell, env, ptr, rc::Rc, time::Instant};
 
@@ -19,8 +19,8 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
-#[path = "native_material_input_bar.rs"] mod input_bar;
-pub(crate) use input_bar::{InlineInputBar, inline_input_has_focus};
+#[path = "native_material_inline.rs"] mod inline;
+pub(crate) use inline::{InlineMaterial, inline_input_has_focus};
 
 use crate::ui_theme::{
 	self,
@@ -162,7 +162,6 @@ pub(crate) struct MaterialPanel {
 	_registration: MaterialRegistration,
 	side_buttons: Retained<AnyObject>,
 	hit_region: Rc<PointerRegion>,
-	clip_mask: Option<Retained<AnyObject>>,
 	occlusion_mask: Option<Retained<AnyObject>>,
 	occlusion_frame: Option<NSRect>,
 }
@@ -179,11 +178,6 @@ impl MaterialPanel {
 		}
 		self.radius = radius;
 		set_surface_radius(&self.material_view, self.material, radius);
-		unsafe {
-			if let Some(mask) = &self.clip_mask {
-				let _: () = objc2::msg_send![&**mask, setCornerRadius: radius];
-			}
-		}
 		if let Some(content) = self.native.contentView() {
 			clip_rounded_view(&content, radius);
 		}
@@ -285,7 +279,6 @@ impl MaterialPanel {
 				_registration: MaterialRegistration::new(window, OwnedMaterial::Popover),
 				side_buttons,
 				hit_region,
-				clip_mask: None,
 				occlusion_mask: None,
 				occlusion_frame: None,
 			})
@@ -326,16 +319,9 @@ impl MaterialPanel {
 			)
 		});
 
-		if self.clip_mask.is_none() {
-			set_surface_content(&self.material_view, self.material, &self.host, false);
-			set_surface_content(&replacement, material, &self.host, true);
-		}
-
+		set_surface_content(&self.material_view, self.material, &self.host, false);
+		set_surface_content(&replacement, material, &self.host, true);
 		content.addSubview(&replacement);
-		if self.clip_mask.is_some() {
-			self.host.removeFromSuperview();
-			content.addSubview(&self.host);
-		}
 		self.material_view.removeFromSuperview();
 
 		self.material_view = replacement;
@@ -405,65 +391,6 @@ impl MaterialPanel {
 			}
 			key = window.parentWindow();
 		}
-	}
-
-	/// Keep the Metal drawable fixed while the material's visible contour changes.
-	pub(crate) fn clip_content(&mut self, bounds: Bounds<Pixels>) {
-		let Some(content) = self.native.contentView() else { return };
-		let initialize = self.clip_mask.is_none();
-		if self.clip_mask.is_none() {
-			// Glass resizes its content holder to its contour. Keep the GPUI view
-			// at the window origin and clip a sibling foreground instead: moving
-			// Metal outside that holder can leave it blank and break hit testing.
-			set_surface_content(&self.material_view, self.material, &self.host, false);
-			unsafe {
-				content.addSubview(&self.host);
-				self.host.setFrame(content.bounds());
-				self.host.setWantsLayer(true);
-				self.foreground.setFrameOrigin(NSPoint::new(0., 0.));
-				let mask: Retained<AnyObject> =
-					objc2::msg_send![AnyClass::get(c"CALayer").expect("QuartzCore"), layer];
-				let color = NSColor::whiteColor().CGColor();
-				let _: () = objc2::msg_send![&*mask, setBackgroundColor: &*color];
-				let layer: Retained<AnyObject> = objc2::msg_send![&*self.host, layer];
-				let _: () = objc2::msg_send![&*layer, setMask: &*mask];
-				self.clip_mask = Some(mask);
-			}
-		}
-		let frame = NSRect::new(
-			NSPoint::new(
-				f64::from(f32::from(bounds.origin.x)),
-				content.bounds().size.height - f64::from(f32::from(bounds.bottom())),
-			),
-			NSSize::new(
-				f64::from(f32::from(bounds.size.width)),
-				f64::from(f32::from(bounds.size.height)),
-			),
-		);
-		if initialize || self.material_view.frame() != frame {
-			unsafe {
-				let transaction = AnyClass::get(c"CATransaction").expect("QuartzCore");
-				let _: () = objc2::msg_send![transaction, begin];
-				let _: () = objc2::msg_send![transaction, setDisableActions: true];
-				// Glass and foreground must expose the same edge in one transaction.
-				self.material_view.setFrame(frame);
-				if let Some(mask) = &self.clip_mask {
-					let _: () = objc2::msg_send![&**mask, setFrame: frame];
-					let _: () = objc2::msg_send![&**mask, setCornerRadius: self.radius];
-				}
-				let _: () = objc2::msg_send![transaction, commit];
-			}
-			self.shadow_dirty = true;
-		}
-		let window_frame = self.native.frame();
-		let region = NSRect::new(
-			NSPoint::new(
-				window_frame.origin.x + frame.origin.x,
-				window_frame.origin.y + frame.origin.y,
-			),
-			frame.size,
-		);
-		self.hit_region.move_to(Some(region), &self.native);
 	}
 
 	/// Clip the composite behind another surface. This does not resize the glass
@@ -846,16 +773,20 @@ fn set_classic_blur(view: &NSView, blur: ClassicBlur) {
 
 fn classic_effect(view: &NSView) -> Option<&NSVisualEffectView> {
 	let effect = view.downcast_ref::<NSVisualEffectView>()?;
-	(effect.blendingMode() == NSVisualEffectBlendingMode::BehindWindow
-		&& matches!(
-			effect.material(),
-			NSVisualEffectMaterial::UnderWindowBackground | NSVisualEffectMaterial::Popover
-		))
+	matches!(
+		effect.material(),
+		NSVisualEffectMaterial::UnderWindowBackground | NSVisualEffectMaterial::Popover
+	)
 	.then_some(effect)
 }
 
+fn material_container(window: &Window) -> Option<Retained<NSView>> {
+	let foreground = view(window)?;
+	inline::material_container(&foreground).or_else(|| foreground.window()?.contentView())
+}
+
 pub(crate) fn observed_material(window: &Window) -> Option<&'static str> {
-	let content = native(window)?.contentView()?;
+	let content = material_container(window)?;
 
 	for view in content.subviews().iter() {
 		if classic_effect(&view).is_some() {
@@ -879,7 +810,7 @@ pub(crate) fn observed_material(window: &Window) -> Option<&'static str> {
 
 /// Read the native material for opt-in frame diagnostics.
 pub(crate) fn observed_style(window: &Window) -> Option<isize> {
-	let content = native(window)?.contentView()?;
+	let content = material_container(window)?;
 	let class = AnyClass::get(c"NSGlassEffectView")?;
 
 	content.subviews().iter().find_map(|view| unsafe {
@@ -891,7 +822,7 @@ pub(crate) fn observed_style(window: &Window) -> Option<isize> {
 
 /// Read the applied tint for opt-in material qualification.
 pub(crate) fn observed_tint(window: &Window) -> Option<bool> {
-	let content = native(window)?.contentView()?;
+	let content = material_container(window)?;
 	let class = AnyClass::get(c"NSGlassEffectView")?;
 	content.subviews().iter().find_map(|view| unsafe {
 		let glass: bool = objc2::msg_send![&*view, isKindOfClass: class];
@@ -906,7 +837,7 @@ pub(crate) fn observed_tint(window: &Window) -> Option<bool> {
 pub(crate) fn observed_rendering(window: &Window) -> Option<Value> {
 	let gpu = view(window)?;
 	let native = gpu.window()?;
-	let classic_blur = native.contentView()?.subviews().iter().find_map(|view| {
+	let classic_blur = material_container(window)?.subviews().iter().find_map(|view| {
 		classic_effect(&view).map(|effect| {
 			if effect.maskImage().is_some() { ClassicBlur::Soft } else { ClassicBlur::Frosted }
 				.label()
@@ -1000,6 +931,7 @@ pub(crate) fn observed_rendering(window: &Window) -> Option<Value> {
 		});
 
 		Some(serde_json::json!({
+			"window_number": native.windowNumber(),
 			"classic_blur": classic_blur,
 			"window_shadow": native.hasShadow(),
 			"window_alpha": native.alphaValue(),

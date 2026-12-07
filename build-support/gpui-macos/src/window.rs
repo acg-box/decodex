@@ -153,6 +153,10 @@ unsafe fn build_classes() {
                 handle_view_event as extern "C" fn(_, Sel, *mut AnyObject),
             );
             decl.add_method(
+                sel!(mouseEntered:),
+                handle_view_mouse_entered as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+            decl.add_method(
                 sel!(resetCursorRects),
                 reset_cursor_rects as extern "C" fn(_, Sel),
             );
@@ -264,8 +268,16 @@ unsafe fn build_classes() {
                 accepts_first_responder as extern "C" fn(_, Sel) -> Bool,
             );
             decl.add_method(
+                sel!(gpuiSetFocusOnClick:),
+                set_hosted_focus_on_click as extern "C" fn(_, Sel, Bool),
+            );
+            decl.add_method(
                 sel!(acceptsFirstMouse:),
                 accepts_first_mouse as extern "C" fn(_, Sel, *mut AnyObject) -> Bool,
+            );
+            decl.add_method(
+                sel!(mouseDownCanMoveWindow),
+                mouse_down_can_move_window as extern "C" fn(_, Sel) -> Bool,
             );
 
             decl.add_method(
@@ -723,6 +735,7 @@ struct MacWindowState {
     sheet_parent: Option<*mut AnyObject>,
     native_views: native_views::NativeViews,
     rehosted: rehosted::Presentation,
+    hosted_focus_on_click: bool,
 }
 
 impl MacWindowState {
@@ -1250,6 +1263,7 @@ impl MacWindow {
                     sheet_parent: None,
                     native_views: native_views::NativeViews::default(),
                     rehosted: rehosted::Presentation::default(),
+                    hosted_focus_on_click: true,
                 })
             });
             let mut window = Self(state, marker, view_link);
@@ -3229,6 +3243,18 @@ extern "C" fn handle_key_event(
     }
 }
 
+extern "C" fn handle_view_mouse_entered(this: &AnyObject, selector: Sel, event: *mut AnyObject) {
+    let hosted = unsafe { window_state_if_set(this) }
+        .is_some_and(|state| state.lock().rehosted_view().is_some());
+    if hosted {
+        handle_view_event(this, selector, event);
+    } else {
+        unsafe {
+            let _: () = msg_send![super(this, class!(NSView)), mouseEntered: event];
+        }
+    }
+}
+
 extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let weak_window_state = Rc::downgrade(&window_state);
@@ -3342,7 +3368,7 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
         };
 
         match &event {
-            PlatformInput::MouseDown(_) => {
+            PlatformInput::MouseDown(_) if lock.hosted_focus_on_click => {
                 let host = lock.rehosted_view().map(|(_, host)| host);
                 drop(lock);
                 if let Some(host) = host {
@@ -4106,10 +4132,19 @@ extern "C" fn view_did_change_effective_appearance(this: &AnyObject, _: Sel) {
 
 extern "C" fn accepts_first_responder(this: &AnyObject, _: Sel) -> Bool {
     let state = unsafe { get_window_state(this) };
-    if state.lock().rehosted_view().is_some() {
-        return Bool::YES;
+    let state = state.lock();
+    if state.rehosted_view().is_some() {
+        // Pointer-only embedded content leaves the workspace responder and its
+        // input method in place. Keyboard controls can live in the workspace.
+        return state.hosted_focus_on_click.to_objc();
     }
+    drop(state);
     unsafe { msg_send![super(this, class!(NSView)), acceptsFirstResponder] }
+}
+
+extern "C" fn set_hosted_focus_on_click(this: &AnyObject, _: Sel, enabled: Bool) {
+    let state = unsafe { get_window_state(this) };
+    state.lock().hosted_focus_on_click = enabled.as_bool();
 }
 
 extern "C" fn accepts_first_mouse(this: &AnyObject, _: Sel, _: *mut AnyObject) -> Bool {
@@ -4117,6 +4152,15 @@ extern "C" fn accepts_first_mouse(this: &AnyObject, _: Sel, _: *mut AnyObject) -
     let mut lock = window_state.as_ref().lock();
     lock.first_mouse = true;
     Bool::YES
+}
+
+extern "C" fn mouse_down_can_move_window(this: &AnyObject, _: Sel) -> Bool {
+    if let Some(state) = unsafe { window_state_if_set(this) }
+        && state.lock().rehosted_view().is_some()
+    {
+        return Bool::NO;
+    }
+    unsafe { msg_send![super(this, class!(NSView)), mouseDownCanMoveWindow] }
 }
 
 // Reports which region of the view AppKit should treat as app-owned titlebar content

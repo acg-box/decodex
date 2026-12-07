@@ -14,17 +14,17 @@ use crate::{
 	shell::{
 		ActivateAgent, ActivateHealth, ActivateSettings, DismissStatus, FindConversation,
 		FocusNext, FocusPrevious, GrowPanel, GrowPanels, NavigateBack, NavigateForward,
-		OpenGlobalCommands, ResetPanel, ResetPanels, ShrinkPanel, ShrinkPanels,
+		OpenGlobalCommands, ResetPanel, ResetPanels, Shell, ShrinkPanel, ShrinkPanels,
 		ToggleContentFullscreen, ToggleGraph, ToggleInspector, ToggleSidebar,
 		agent_surface::{AgentSurface, composer, workspace::ARCHIVED_MESSAGE},
 		forward_shell_action as forward,
 	},
 	ui_motion,
 	ui_theme::{
-		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_TOP_GAP,
-		CONVERSATION_INSET, CONVERSATION_WIDTH, FONT_FAMILY, TEXT, appearance,
+		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
+		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, FONT_FAMILY, TEXT, appearance,
 		material::Surface,
-		native_material_panel::{self, InlineInputBar},
+		native_material_panel::{self, InlineMaterial},
 	},
 };
 
@@ -74,14 +74,14 @@ impl NativeComposer {
 impl ComposerPlacement {
 	fn apply(self, cx: &mut App) {
 		let _ = self.renderer.update(cx, |panel, window, cx| {
-			if let Some(surface) = &panel.surface {
+			if let Some(surface) = &mut panel.surface {
 				let Some((bounds, uncovered)) =
 					self.bounds.zip(self.visible_region).filter(|_| self.enabled)
 				else {
 					surface.hide();
 					return;
 				};
-				if surface.place(bounds, uncovered, self.opacity) {
+				if surface.place(bounds, None, Some(uncovered), self.opacity) {
 					window.bounds_changed(cx);
 				}
 			}
@@ -100,7 +100,7 @@ fn apply_latest_placement(owner: WeakEntity<AgentSurface>, cx: &mut App) {
 struct ComposerRenderer {
 	owner: Entity<AgentSurface>,
 	parent: AnyWindowHandle,
-	surface: Option<InlineInputBar>,
+	surface: Option<InlineMaterial>,
 	_observation: Subscription,
 	input_focus: Option<FocusHandle>,
 }
@@ -142,6 +142,21 @@ impl Render for ComposerRenderer {
 		let root = gpui::div()
 			.w_full()
 			.font_family(FONT_FAMILY)
+			.capture_key_down(move |event: &KeyDownEvent, _, cx| {
+				if !event.is_held
+					&& crate::shell::shortcuts::matches(
+						&crate::shell::InterruptReply,
+						&event.keystroke,
+						cx,
+					)
+					&& parent.downcast::<Shell>().is_some_and(|parent| {
+						parent
+							.update(cx, |shell, _, cx| shell.dismiss_open_activity(cx))
+							.unwrap_or(false)
+					}) {
+					cx.stop_propagation();
+				}
+			})
 			.on_mouse_down(MouseButton::Left, move |_, _, cx| {
 				forward(parent, &DismissStatus, cx);
 			})
@@ -565,7 +580,12 @@ fn create_renderer(
 		.ok()?;
 	let installed = renderer
 		.update(cx, |s, window, _| {
-			let Some(surface) = InlineInputBar::install(parent_window, window) else {
+			let Some(surface) = InlineMaterial::install(
+				parent_window,
+				window,
+				Surface::InputBar,
+				f64::from(COMPOSER_RADIUS),
+			) else {
 				return false;
 			};
 			s.surface = Some(surface);
