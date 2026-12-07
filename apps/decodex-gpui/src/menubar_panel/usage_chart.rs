@@ -9,6 +9,7 @@ const HEIGHT: f32 = 16.;
 const MONTHS: [&str; 12] =
 	["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+#[derive(PartialEq)]
 pub(super) struct Series {
 	first: Date,
 	buckets: [u64; DAYS],
@@ -97,7 +98,10 @@ mod tests {
 		client_lifecycle::ConnectionView,
 		ui_frame::{draw_current_frame, draw_frame},
 	};
-	use decodex_protocol::{AccountProfileResult, WireText};
+	use decodex_protocol::{
+		AccountProfileEmailDto, AccountProfileErrorDto, AccountProfileResult,
+		AccountSelectionModeDto, WireText,
+	};
 	use std::time::Duration;
 
 	#[gpui::test]
@@ -106,15 +110,16 @@ mod tests {
 	) {
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
 		let (panel, w) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
-		let first = shell.update(w, |s, cx| {
+		let (first, second, second_activity) = shell.update(w, |s, cx| {
 			s.visual_accounts_and_health();
 			s.accounts.accounts.truncate(2);
 			s.menu_accounts.visible = true;
 			for (account, totals) in
 				s.accounts.accounts.iter().zip([[1_000, 4_000], [6_000, 2_000]])
 			{
-				let (snapshot, _) = s.account_activity.get_mut(&account.account_id).unwrap();
-				let Some(AccountProfileResult::Current(profile)) = &mut snapshot.result else {
+				let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+				let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result
+				else {
 					panic!("current fixture")
 				};
 				profile.daily_usage = ["2026-11-29", "2026-12-03"]
@@ -127,7 +132,29 @@ mod tests {
 					.collect();
 			}
 			cx.notify();
-			s.accounts.accounts[0].account_id.clone()
+			let first = s.accounts.accounts[0].account_id.clone();
+			let second = s.accounts.accounts[1].account_id.clone();
+			let activity = s.account_activity.remove(&second).unwrap();
+			(first, second, activity)
+		});
+		w.update(draw_current_frame);
+		assert!(w.debug_bounds("menu-overview-usage").is_none());
+		let account_changed = || AccountProfileResult::Unavailable {
+			error: AccountProfileErrorDto::AccountChanged,
+			email: AccountProfileEmailDto::Redacted,
+			plan_type: None,
+		};
+		shell.update(w, |s, cx| {
+			let mut snapshot = second_activity.snapshot.clone();
+			snapshot.result = Some(account_changed());
+			s.record_account_activity(snapshot);
+			cx.notify();
+		});
+		w.update(draw_current_frame);
+		assert!(w.debug_bounds("menu-overview-usage").is_none());
+		shell.update(w, |s, cx| {
+			s.account_activity.insert(second.clone(), second_activity);
+			cx.notify();
 		});
 		panel.update(w, |p, cx| {
 			p.rows.toggle(&first, cx.background_executor().now());
@@ -192,11 +219,46 @@ mod tests {
 			(account[31].2 - (low + high) / 2.).abs() < 0.001
 				&& (account[35].2 - high).abs() < 0.001
 		);
+
+		let refreshed = shell.update(w, |s, cx| {
+			s.accounts.routing.as_mut().unwrap().mode = AccountSelectionModeDto::Fixed(second);
+			let mut refreshed = Vec::new();
+			for row in &mut s.accounts.accounts {
+				row.account_revision.0 += 1;
+				let mut snapshot = s.account_activity[&row.account_id].snapshot.clone();
+				snapshot.selected_revision = Some(row.account_revision);
+				let Some(AccountProfileResult::Current(profile)) = &mut snapshot.result else {
+					panic!("current fixture");
+				};
+				profile.account_revision = row.account_revision;
+				refreshed.push(snapshot);
+			}
+			s.refresh_expanded_activity();
+			cx.notify();
+			refreshed
+		});
+		w.update(draw_current_frame);
+		assert_eq!(bars(w, "menu-overview-usage"), overview);
+		assert_eq!(bars(w, "menu-account-usage"), account);
+
+		let mut unavailable = refreshed[1].clone();
+		unavailable.result = Some(account_changed());
 		shell.update(w, |s, cx| {
-			for (snapshot, at) in s.account_activity.values_mut() {
-				if let Some(AccountProfileResult::Current(profile)) = &mut snapshot.result {
+			s.record_account_activity(unavailable);
+			s.record_account_activity(refreshed[0].clone());
+			cx.notify();
+		});
+		w.update(draw_current_frame);
+		assert_eq!(bars(w, "menu-overview-usage"), overview);
+		assert_eq!(bars(w, "menu-account-usage"), account);
+
+		shell.update(w, |s, cx| {
+			s.record_account_activity(refreshed[1].clone());
+			for activity in s.account_activity.values_mut() {
+				if let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result
+				{
 					profile.daily_usage.clear();
-					*at += Duration::from_secs(1);
+					activity.captured_at += Duration::from_secs(1);
 				}
 			}
 			cx.notify();
