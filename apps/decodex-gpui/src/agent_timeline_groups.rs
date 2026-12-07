@@ -1,6 +1,7 @@
 //! Present completed native turns without discarding their process records.
 use std::collections::{BTreeMap, BTreeSet};
 
+use decodex_protocol::AgentTimelineTurnOutcome;
 use gpui::{
 	AnyElement, Context, KeyDownEvent, SharedString,
 	prelude::{
@@ -55,8 +56,9 @@ pub(super) struct Group {
 	pub indices: Vec<usize>,
 	pub expanded: bool,
 	pub first_index: usize,
-	/// The preserved final answer or terminal boundary.
+	/// The final answer, physical terminal boundary, or last item of a partial turn.
 	pub final_index: usize,
+	pub outcome: Option<&'static str>,
 	pub count: usize,
 	pub observations: Vec<decodex_protocol::AgentActivityDto>,
 }
@@ -95,8 +97,9 @@ pub(super) fn with_observations(
 	entries: &[AgentTimelineEntry],
 	expanded: &BTreeSet<String>,
 	observations: &[decodex_protocol::AgentActivityDto],
+	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
 ) -> Vec<Group> {
-	responses_with_observations(entries, expanded, observations)
+	responses_with_observations(entries, expanded, observations, terminal_turns)
 		.into_iter()
 		.filter(|group| group.count > 0)
 		.collect()
@@ -106,8 +109,9 @@ pub(super) fn responses_with_observations(
 	entries: &[AgentTimelineEntry],
 	expanded: &BTreeSet<String>,
 	observations: &[decodex_protocol::AgentActivityDto],
+	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
 ) -> Vec<Group> {
-	let mut result = responses(entries, expanded);
+	let mut result = responses(entries, expanded, terminal_turns);
 	for activity in observations {
 		if entries.iter().any(|entry| {
 			matches!(&entry.content,
@@ -116,18 +120,18 @@ pub(super) fn responses_with_observations(
 		}) {
 			continue;
 		}
-		let Some(terminal) = entries.iter().position(|entry| {
-			matches!(&entry.content,
-			AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. }
-			if turn_id == &activity.turn_id)
-		}) else {
-			continue;
-		};
 		let index = if let Some(index) =
 			result.iter().position(|group| group.turns.contains(&activity.turn_id))
 		{
 			index
 		} else {
+			let Some(terminal) = entries.iter().position(|entry| {
+				matches!(&entry.content,
+				AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. }
+				if turn_id == &activity.turn_id)
+			}) else {
+				continue;
+			};
 			let final_index = entries[..terminal].iter().rposition(|entry| matches!(&entry.content,
 				AgentTimelineContent::Item { turn_id, kind, phase, .. }
 				if turn_id == &activity.turn_id && kind == "agentMessage" && phase.as_deref() != Some("commentary")))
@@ -142,6 +146,7 @@ pub(super) fn responses_with_observations(
 				expanded: expanded.contains(&activity.turn_id),
 				first_index: final_index,
 				final_index,
+				outcome: outcome_label(&entries[final_index].content),
 				count: 0,
 				observations: vec![],
 			});
@@ -168,7 +173,7 @@ impl AgentSurface {
 		self.process_header(
 			work,
 			entry,
-			group.label(&self.timeline.native.entries),
+			group.label(),
 			expanded,
 			move |s| {
 				s.timeline.native.expanded_turns.retain(|id| !turns.contains(id));
@@ -339,7 +344,10 @@ pub(super) fn hidden_items(entries: &[AgentTimelineEntry]) -> BTreeSet<usize> {
 /// Keep its last completed answer and fold the preceding execution records together.
 #[cfg(test)]
 pub(super) fn groups(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec<Group> {
-	responses(entries, expanded).into_iter().filter(|group| group.count > 0).collect()
+	responses(entries, expanded, &BTreeMap::new())
+		.into_iter()
+		.filter(|group| group.count > 0)
+		.collect()
 }
 
 /// Only the opening input of a native turn starts a response. A page can start
@@ -368,7 +376,11 @@ fn opening_inputs(entries: &[AgentTimelineEntry]) -> BTreeSet<usize> {
 	inputs
 }
 
-fn responses(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec<Group> {
+fn responses(
+	entries: &[AgentTimelineEntry],
+	expanded: &BTreeSet<String>,
+	terminal_turns: &BTreeMap<String, AgentTimelineTurnOutcome>,
+) -> Vec<Group> {
 	let empty = hidden_items(entries);
 	let inputs = opening_inputs(entries);
 	let mut owners = BTreeMap::new();
@@ -377,7 +389,7 @@ fn responses(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec
 			owners.insert(turn_id.as_str(), index);
 		}
 	}
-	let terminal: BTreeMap<_, _> = entries
+	let mut terminal: BTreeMap<_, _> = entries
 		.iter()
 		.enumerate()
 		.filter_map(|(index, entry)| {
@@ -388,13 +400,22 @@ fn responses(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec
 				return None;
 			};
 			match status.as_deref() {
-				Some("completed") if error.is_none() => Some((turn_id.as_str(), (index, false))),
-				Some("failed" | "interrupted") => Some((turn_id.as_str(), (index, true))),
+				Some("completed") if error.is_none() => Some((turn_id.as_str(), (index, None))),
+				Some("failed" | "interrupted") =>
+					Some((turn_id.as_str(), (index, outcome_label(&entry.content)))),
 				_ => None,
 			}
 		})
 		.collect();
-	let mut responses = BTreeMap::<(usize, Option<usize>), (usize, Vec<usize>)>::new();
+	// A page can contain tools recorded after their turn's physical terminal boundary.
+	for (index, entry) in entries.iter().enumerate().rev() {
+		if let AgentTimelineContent::Item { turn_id, .. } = &entry.content
+			&& let Some(outcome) = terminal_turns.get(turn_id)
+		{
+			terminal.entry(turn_id.as_str()).or_insert((index, failure_label(&outcome.status)));
+		}
+	}
+	let mut responses = BTreeMap::new();
 	let mut range = 0;
 	for (index, entry) in entries.iter().enumerate() {
 		match &entry.content {
@@ -402,13 +423,14 @@ fn responses(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec
 				if inputs.contains(&index) {
 					range = index;
 				}
-				if let Some(&(end, failed)) = terminal.get(turn_id.as_str()) {
+				if let Some(&(end, outcome)) = terminal.get(turn_id.as_str()) {
 					// Late items follow their native turn. An input-free worker wake
 					// continues the response in which its work began.
 					let owner = owners.entry(turn_id.as_str()).or_insert(range);
-					let (terminal, items) =
-						responses.entry((*owner, failed.then_some(end))).or_default();
-					*terminal = (*terminal).max(end);
+					let (terminal, items) = responses
+						.entry((*owner, outcome.map(|_| turn_id.as_str())))
+						.or_insert(((end, outcome), Vec::new()));
+					terminal.0 = terminal.0.max(end);
 					items.push(index);
 				}
 			},
@@ -420,15 +442,8 @@ fn responses(entries: &[AgentTimelineEntry], expanded: &BTreeSet<String>) -> Vec
 	}
 	let mut result: Vec<_> = responses
 		.into_iter()
-		.map(|((range, failure), (end, items))| {
-			response_group(
-				entries,
-				inputs.get(&range).copied(),
-				&items,
-				(end, failure.is_some()),
-				&empty,
-				expanded,
-			)
+		.map(|((range, _), (terminal, items))| {
+			response_group(entries, inputs.get(&range).copied(), &items, terminal, &empty, expanded)
 		})
 		.collect();
 	result.sort_by_key(|group| group.first_index);
@@ -439,7 +454,7 @@ fn response_group(
 	entries: &[AgentTimelineEntry],
 	input: Option<usize>,
 	items: &[usize],
-	(end, failed): (usize, bool),
+	(end, outcome): (usize, Option<&'static str>),
 	empty: &BTreeSet<usize>,
 	expanded: &BTreeSet<String>,
 ) -> Group {
@@ -449,7 +464,7 @@ fn response_group(
 		} if kind == "agentMessage" && matches!(phase.as_deref(), None | Some("final_answer"))
 			&& (!text.trim().is_empty() || !attachments.is_empty() || *truncated))
 	});
-	let final_index = if failed { end } else { answer.unwrap_or(end) };
+	let final_index = if outcome.is_some() { end } else { answer.unwrap_or(end) };
 	let indices: Vec<_> = items
 		.iter()
 		.copied()
@@ -478,15 +493,16 @@ fn response_group(
 		turns,
 		first_index: first_index.min(final_index),
 		final_index,
+		outcome,
 		count: indices.len(),
 		observations: Vec::new(),
 		indices,
 	}
 }
 impl Group {
-	fn label(&self, entries: &[AgentTimelineEntry]) -> String {
+	fn label(&self) -> String {
 		let steps = crate::shell::agent_surface::conversation_metric::steps_label(self.count);
-		match outcome_label(&entries[self.final_index].content) {
+		match self.outcome {
 			Some(outcome) => format!("{outcome} ({steps})"),
 			None => steps,
 		}
@@ -497,9 +513,13 @@ pub(super) fn outcome_label(content: &AgentTimelineContent) -> Option<&'static s
 	let AgentTimelineContent::TurnBoundary { completed: true, status, .. } = content else {
 		return None;
 	};
-	match status.as_deref() {
-		Some("interrupted") => Some("Response interrupted"),
-		Some("failed") => Some("Response failed"),
+	failure_label(status.as_deref()?)
+}
+
+fn failure_label(status: &str) -> Option<&'static str> {
+	match status {
+		"interrupted" => Some("Response interrupted"),
+		"failed" => Some("Response failed"),
 		_ => None,
 	}
 }
@@ -529,6 +549,7 @@ impl AgentSurface {
 				account: "preview".into(),
 			},
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				thread_id: "process-preview".into(),
 				entries,
 				next_cursor: None,
@@ -660,7 +681,9 @@ mod tests {
 
 	use crate::shell::agent_surface::native_timeline::{
 		Binding, Timeline,
-		groups::{self, AgentSurface, AgentTimelineContent, AgentTimelineEntry, BTreeSet},
+		groups::{
+			self, AgentSurface, AgentTimelineContent, AgentTimelineEntry, BTreeMap, BTreeSet,
+		},
 		motion::ToolBatch,
 	};
 
@@ -677,7 +700,12 @@ mod tests {
 			"status":"unreported", "label":"Read source", "detail":"", "duration_ms":null
 		}))
 		.unwrap();
-		let result = groups::responses_with_observations(&entries, &BTreeSet::new(), &[observed]);
+		let result = groups::responses_with_observations(
+			&entries,
+			&BTreeSet::new(),
+			&[observed],
+			&BTreeMap::new(),
+		);
 		assert_eq!(result.len(), 1);
 		assert_eq!(result[0].input_index, Some(0));
 		assert_eq!(result[0].final_index, 2);
@@ -694,8 +722,12 @@ mod tests {
 				"label":"Reading files","detail":"Result not reported","duration_ms":null
 			}))
 			.unwrap();
-		let groups =
-			groups::with_observations(&entries, &BTreeSet::new(), std::slice::from_ref(&command));
+		let groups = groups::with_observations(
+			&entries,
+			&BTreeSet::new(),
+			std::slice::from_ref(&command),
+			&BTreeMap::new(),
+		);
 		assert_eq!(groups.len(), 1);
 		assert_eq!(groups[0].count, 1);
 		assert_eq!(groups[0].first_index, 0);
@@ -709,6 +741,7 @@ mod tests {
 			&[vec![native], entries].concat(),
 			&BTreeSet::new(),
 			&[command],
+			&BTreeMap::new(),
 		);
 		assert!(recovered.iter().all(|group| group.observations.is_empty()));
 	}
@@ -854,7 +887,7 @@ mod tests {
 		let result = groups::groups(&entries, &BTreeSet::new());
 
 		assert_eq!(result[0].indices, vec![1, 2]);
-		assert_eq!(result[0].label(&entries), "2 steps");
+		assert_eq!(result[0].label(), "2 steps");
 		assert!(!result[0].expanded);
 		assert!(groups::groups(&entries, &BTreeSet::from(["turn".into()]))[0].expanded);
 
@@ -863,7 +896,7 @@ mod tests {
 		let failed = groups::groups(&entries, &BTreeSet::new());
 		assert_eq!(failed[0].indices, [1, 2]);
 		assert_eq!(failed[0].final_index, 4);
-		assert_eq!(failed[0].label(&entries), "Response failed (2 steps)");
+		assert_eq!(failed[0].label(), "Response failed (2 steps)");
 		assert!(!failed[0].indices.contains(&3), "keep the final answer visible");
 		assert!(!failed[0].indices.contains(&4), "keep the failure visible");
 
@@ -871,7 +904,7 @@ mod tests {
 
 		let interrupted = groups::groups(&entries, &BTreeSet::new());
 		assert_eq!(interrupted[0].indices, [1, 2]);
-		assert_eq!(interrupted[0].label(&entries), "Response interrupted (2 steps)");
+		assert_eq!(interrupted[0].label(), "Response interrupted (2 steps)");
 	}
 	#[test]
 	fn interrupted_response_uses_one_heading_and_retains_terminal_details() {
@@ -972,6 +1005,7 @@ mod tests {
 					account: "account".into(),
 				},
 				decodex_protocol::AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries,
@@ -1186,6 +1220,124 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn late_failed_tools_keep_the_quota_error_before_the_next_prompt(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use decodex_protocol::{AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome};
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
+		let error = AgentTimelineError { message: "Usage limit reached.".into(), truncated: false };
+		let mut continuation = in_turn(message(8, "userMessage", None), "continue-turn");
+		if let AgentTimelineContent::Item { text, .. } = &mut continuation.content {
+			*text = "continue".into();
+		}
+		let page = AgentTimelinePage {
+			terminal_turns: [(
+				"turn".into(),
+				AgentTimelineTurnOutcome { status: "failed".into(), error: Some(error.clone()) },
+			)]
+			.into(),
+			thread_id: "thread".into(),
+			entries: vec![
+				message(6, "reasoning", None),
+				message(7, "reasoning", None),
+				continuation,
+			],
+			next_cursor: Some("older".into()),
+			source_threads: Default::default(),
+			weather: Default::default(),
+			thread_token_total: None,
+			thread_token_breakdown: None,
+			thread_metrics: None,
+			safety_buffering_turn_id: None,
+			observed_activities: Vec::new(),
+			active_realtime_session_at_page_start: None,
+		};
+		let binding = surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.graph_visible = false;
+			let work = s
+				.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|work| Some(&work.id) == s.selected.as_ref())
+				.unwrap();
+			work.codex_thread_id = Some("thread".into());
+			work.active_turn_id = Some("continue-turn".into());
+			let binding = Binding {
+				work: work.id.clone(),
+				thread: "thread".into(),
+				account: "account".into(),
+			};
+			assert!(s.timeline.native.replace(binding.clone(), page.clone()));
+			cx.notify();
+			binding
+		});
+		let assert_folded = |visual: &mut gpui::VisualTestContext| {
+			visual.update(crate::ui_frame::draw_current_frame);
+			let steps =
+				visual.debug_bounds("turn-process-toggle").expect("failed steps are folded");
+			let error = visual.debug_bounds("native-deferred-turn-error").expect("quota notice");
+			let continuation = visual
+				.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
+				.expect("continue prompt");
+			assert!(steps.bottom() <= error.top() && error.bottom() <= continuation.top());
+			assert!(visual.debug_bounds("native-physical-turn-error").is_none());
+			assert!(visual.debug_bounds("native-reasoning-summary").is_none());
+			assert!(visual.debug_bounds("turn-process-finishing").is_none());
+		};
+
+		assert_folded(visual);
+		let mut boundary = AgentTimelineEntry { position: 5, ..completed("failed") };
+		if let AgentTimelineContent::TurnBoundary { error: known_error, .. } = &mut boundary.content
+		{
+			*known_error = Some(error);
+		}
+		let older = AgentTimelinePage {
+			entries: vec![message(4, "userMessage", None), boundary],
+			next_cursor: None,
+			terminal_turns: BTreeMap::new(),
+			..page
+		};
+		surface.update(visual, |s, cx| {
+			assert!(s.timeline.native.prepend(&binding, "older", older));
+			cx.notify();
+		});
+		assert_folded(visual);
+	}
+
+	#[gpui::test]
+	fn older_failed_history_stays_folded_when_its_continuation_is_regrouped(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, _| {
+			let state = &s.timeline.native.completions;
+			let mut continuation = message(2, "userMessage", None);
+			if let AgentTimelineContent::Item { text, .. } = &mut continuation.content {
+				*text = "continue".into();
+			}
+			let recent = [continuation, message(3, "reasoning", None), completed("failed")];
+			let recent_groups = groups::groups(&recent, &BTreeSet::new());
+			assert_eq!(recent_groups[0].input_index, Some(0));
+			state.prepare(&recent, &recent_groups, &Default::default(), None, |_| None);
+
+			// The archive window can lose its end boundary when older entries fill the budget.
+			state.prepare(&recent[..2], &[], &Default::default(), None, |_| None);
+			let mut joined = vec![message(0, "userMessage", None), message(1, "reasoning", None)];
+			joined.extend(recent);
+			let joined_groups = groups::groups(&joined, &BTreeSet::new());
+			assert_eq!(joined_groups[0].input_index, Some(0));
+			assert_eq!(joined_groups[0].indices, [1, 2, 3]);
+			state.prepare(&joined, &joined_groups, &Default::default(), None, |_| None);
+			assert!(state.get(&joined_groups[0]).is_none());
+		});
+	}
+
+	#[gpui::test]
 	fn a_new_turn_with_reused_item_ids_keeps_old_processes_folded(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
 		surface.update(cx, |s, _| {
@@ -1196,11 +1348,13 @@ mod tests {
 			];
 			let groups = groups::groups(&entries, &BTreeSet::new());
 			let state = &s.timeline.native.completions;
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 			state.output("turn", "2").set(true);
 			state.present_live("next-turn", "1");
 			assert!(!state.output("next-turn", "2").get());
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			let next = [in_turn(message(1, "reasoning", None), "next-turn")];
+			state.prepare(&next, &[], &Default::default(), Some("next-turn"), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 			assert!(state.get(&groups[0]).is_none(), "old steps must not start closing again");
 			assert!(state.output("turn", "2").get(), "old answer completion stays independent");
 		});
@@ -1223,26 +1377,27 @@ mod tests {
 
 			state.present_live("turn", "1");
 			state.replace_history(true);
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 
 			let motion = state.get(&groups[0]).unwrap();
 
 			assert!(motion.outgoing.keys().copied().eq([1]));
 
 			state.replace_history(true);
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 
 			assert!(std::rc::Rc::ptr_eq(&motion, &state.get(&groups[0]).unwrap()));
 
 			state.present_live("turn", "1");
 			state.replace_history(false);
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 
 			assert!(state.get(&groups[0]).is_none(), "a different source is static history");
 
-			state.prepare(&entries[..2], &[], &Default::default(), |_| None);
+			state.prepare(&entries[..2], &[], &Default::default(), Some("turn"), |_| None);
+			state.prepare(&entries[..2], &[], &Default::default(), None, |_| None);
 			state.replace_history(true);
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 
 			assert!(
 				state.get(&groups[0]).is_some(),
@@ -1264,8 +1419,8 @@ mod tests {
 			for expanded in [false, true] {
 				let batches = [(1, ToolBatch { count: 4, expanded })].into();
 				state.replace_history(false);
-				state.prepare(&entries[..5], &[], &batches, |_| None);
-				state.prepare(&entries, &groups, &Default::default(), |_| Some(88.));
+				state.prepare(&entries[..5], &[], &batches, Some("turn"), |_| None);
+				state.prepare(&entries, &groups, &Default::default(), None, |_| Some(88.));
 				let motion = state.get(&groups[0]);
 				if expanded {
 					let motion = motion.expect("expanded details close with the process");
@@ -1297,12 +1452,14 @@ mod tests {
 				.find(|w| Some(&w.id) == s.selected.as_ref())
 				.unwrap();
 			work.codex_thread_id = Some("thread".into());
+			work.active_turn_id = Some("turn".into());
 			let binding = Binding {
 				work: work.id.clone(),
 				thread: "thread".into(),
 				account: "account".into(),
 			};
 			let page = decodex_protocol::AgentTimelinePage {
+				terminal_turns: Default::default(),
 				thread_id: binding.thread.clone(),
 				entries: vec![message(0, "userMessage", None)],
 				next_cursor: None,
@@ -1417,6 +1574,7 @@ mod tests {
 				.unwrap();
 
 			work.codex_thread_id = Some("thread".into());
+			work.active_turn_id = Some("turn".into());
 
 			let binding = Binding {
 				work: work.id.clone(),
@@ -1424,6 +1582,7 @@ mod tests {
 				account: "account".into(),
 			};
 			let page = decodex_protocol::AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries,
@@ -1568,6 +1727,7 @@ mod tests {
 					account: "account".into()
 				},
 				decodex_protocol::AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: vec![

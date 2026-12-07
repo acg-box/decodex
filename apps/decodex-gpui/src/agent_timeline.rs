@@ -14,6 +14,7 @@ pub(super) use find::{ContextReveal, context_expand_control};
 pub(super) use render::activity_label;
 
 use std::{
+	borrow::Cow,
 	cell::RefCell,
 	collections::{BTreeMap, BTreeSet},
 	mem,
@@ -43,7 +44,7 @@ use crate::{
 use completion::{Closing, Completion, Completions};
 use decodex_protocol::{
 	AgentActivityDto, AgentSnapshotDto, AgentTimelineContent, AgentTimelineEntry,
-	AgentTimelinePage, WeatherForecast,
+	AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome, WeatherForecast,
 };
 use inputs::InputReceipts;
 use media::Preview;
@@ -63,6 +64,7 @@ enum ProcessContent<'a> {
 struct TurnFooter {
 	outcome: Option<&'static str>,
 	metrics: bool,
+	error: bool,
 }
 
 impl TurnFooter {
@@ -91,7 +93,57 @@ impl TurnFooter {
 				|| error.is_some())
 			&& (outcome.is_none() || duration_ms.is_some() || usage.is_some() || timing.is_some());
 		let outcome = outcome.filter(|_| !has_steps);
-		(outcome.is_some() || metrics || error.is_some()).then_some(Self { outcome, metrics })
+		let error = error.is_some();
+		(outcome.is_some() || metrics || error).then_some(Self { outcome, metrics, error })
+	}
+
+	fn without_error(self) -> Option<Self> {
+		(self.outcome.is_some() || self.metrics).then_some(Self { error: false, ..self })
+	}
+}
+
+struct DeferredTurnErrors<'a> {
+	before: BTreeMap<usize, &'a AgentTimelineError>,
+	physical: BTreeSet<usize>,
+}
+
+impl<'a> DeferredTurnErrors<'a> {
+	fn new(
+		entries: &'a [AgentTimelineEntry],
+		outcomes: &'a BTreeMap<String, AgentTimelineTurnOutcome>,
+		active_turn: Option<&str>,
+	) -> Self {
+		let mut last_items = BTreeMap::new();
+		let mut boundaries = BTreeMap::new();
+		for (index, entry) in entries.iter().enumerate() {
+			match &entry.content {
+				AgentTimelineContent::Item { turn_id, .. } => {
+					last_items.insert(turn_id, index);
+				},
+				AgentTimelineContent::TurnBoundary { turn_id, completed: true, error, .. } => {
+					boundaries.insert(turn_id, (index, error.as_ref()));
+				},
+				_ => {},
+			}
+		}
+		let mut before = BTreeMap::new();
+		let mut physical = BTreeSet::new();
+		for (turn, last) in last_items {
+			let supplemental = outcomes
+				.get(turn)
+				.filter(|_| active_turn != Some(turn.as_str()))
+				.and_then(|outcome| outcome.error.as_ref());
+			if let Some(&(boundary, Some(error))) = boundaries.get(turn) {
+				if boundary < last {
+					physical.insert(boundary);
+					before.insert(last + 1, error);
+				}
+			} else if let Some(error) = supplemental {
+				let end = boundaries.get(turn).map_or(last, |(boundary, _)| last.max(*boundary));
+				before.insert(end + 1, error);
+			}
+		}
+		Self { before, physical }
 	}
 }
 
@@ -157,6 +209,7 @@ impl AgentSurface {
 			binding: Some(binding.clone()),
 			entries: native.entries.clone(),
 			observed_activities: native.observed_activities.clone(),
+			terminal_turns: native.terminal_turns.clone(),
 			weather: native.weather.clone(),
 			source_threads: native.source_threads.clone(),
 			older_cursor: native.older_cursor.clone(),
@@ -200,6 +253,7 @@ impl AgentSurface {
 		}
 		native.entries = staged.entries;
 		native.observed_activities = staged.observed_activities;
+		native.terminal_turns = staged.terminal_turns;
 		native.weather = staged.weather;
 		native.source_threads = staged.source_threads;
 		native.older_cursor = staged.older_cursor;
@@ -1196,7 +1250,12 @@ impl AgentSurface {
 		groups: &HistoryGroups,
 		cx: &mut Context<Self>,
 	) -> (Div, Option<&str>) {
-		let plan = self.response_render_plan();
+		let plan = self.response_render_plan(work.active_turn_id.as_deref());
+		let errors = DeferredTurnErrors::new(
+			&self.timeline.native.entries,
+			&self.timeline.native.terminal_turns,
+			work.active_turn_id.as_deref(),
+		);
 		let waits: BTreeMap<_, _> = groups
 			.waits
 			.iter()
@@ -1229,7 +1288,9 @@ impl AgentSurface {
 				.archived_thread(&work.id)
 				.is_some_and(|thread| work.codex_thread_id.as_deref() == Some(thread)))
 		.then_some(&plan);
-		self.prepare_process_folds(&plan.groups, folds, &batches, archived_plan);
+		let active_turn =
+			work.active_turn_id.as_deref().filter(|_| !self.timeline.native.browsing_window);
+		self.prepare_process_folds(&plan.groups, folds, &batches, archived_plan, active_turn);
 
 		let mut voice_headers = BTreeMap::new();
 		let mut voice_hidden = BTreeSet::new();
@@ -1247,6 +1308,20 @@ impl AgentSurface {
 		let process_work = Rc::new(work.clone());
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
+			if let Some(error) = errors.before.get(&index) {
+				if !hidden.is_empty() {
+					panel = panel.child(self.native_history_spacer(
+						work,
+						mem::take(&mut hidden),
+						HistoryRows::Transcript,
+					));
+				}
+				panel = panel.child(
+					render::terminal_error(error)
+						.debug_selector(|| "native-deferred-turn-error".into()),
+				);
+				previous = None;
+			}
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
 				if !hidden.is_empty() {
 					panel = panel.child(self.native_history_spacer(
@@ -1308,6 +1383,11 @@ impl AgentSurface {
 				&groups.replied_turns,
 				&groups.voice_tail_turns,
 			);
+			let footer = if errors.physical.contains(&index) {
+				footer.and_then(TurnFooter::without_error)
+			} else {
+				footer
+			};
 			let empty_boundary = matches!(entry.content, AgentTimelineContent::TurnBoundary { .. })
 				&& footer.is_none();
 			if empty_boundary && header.is_none() {
@@ -1412,15 +1492,22 @@ impl AgentSurface {
 			.filter(|&i| plan.header(i).is_none())
 			.and_then(|i| groups::process_turn(&self.timeline.native.entries[i]));
 		(
-			panel.when(!hidden.is_empty(), |panel| {
-				panel.child(self.native_history_spacer(work, hidden, HistoryRows::Transcript))
-			}),
+			panel
+				.when(!hidden.is_empty(), |panel| {
+					panel.child(self.native_history_spacer(work, hidden, HistoryRows::Transcript))
+				})
+				.children(errors.before.get(&self.timeline.native.entries.len()).map(|error| {
+					render::terminal_error(error)
+						.debug_selector(|| "native-deferred-turn-error".into())
+				})),
 			last_process,
 		)
 	}
 
-	fn response_render_plan(&self) -> Rc<groups::RenderPlan> {
+	fn response_render_plan(&self, active_turn: Option<&str>) -> Rc<groups::RenderPlan> {
 		let native = &self.timeline.native;
+		let suppressed_terminal_turn =
+			active_turn.filter(|turn| native.terminal_turns.contains_key(*turn));
 		let find_key = native.find.current.as_ref().filter(|_| native.find.open);
 		let located = self.item_context_matches_source();
 		let cacheable = native.saved_positions && !located;
@@ -1429,13 +1516,19 @@ impl AgentSurface {
 			&& cached.revision == native.revision
 			&& cached.expanded_turns == native.expanded_turns
 			&& cached.find_key.as_ref() == find_key
+			&& cached.suppressed_terminal_turn.as_deref() == suppressed_terminal_turn
 		{
 			return Rc::clone(&cached.plan);
+		}
+		let mut terminal_turns = Cow::Borrowed(&native.terminal_turns);
+		if let Some(turn) = suppressed_terminal_turn {
+			terminal_turns.to_mut().remove(turn);
 		}
 		let mut groups = groups::with_observations(
 			&native.entries,
 			&native.expanded_turns,
 			&native.observed_activities,
+			&terminal_turns,
 		);
 		if located {
 			for group in &mut groups {
@@ -1457,18 +1550,17 @@ impl AgentSurface {
 		});
 		let plan = Rc::new(groups::RenderPlan::new(groups, preview));
 		if cacheable {
-			if native
-				.response_render_plan
-				.borrow()
-				.as_ref()
-				.is_some_and(|cached| cached.find_key.as_ref() != find_key)
-			{
+			if native.response_render_plan.borrow().as_ref().is_some_and(|cached| {
+				cached.find_key.as_ref() != find_key
+					|| cached.suppressed_terminal_turn.as_deref() != suppressed_terminal_turn
+			}) {
 				native.viewport.clear_process_rows();
 			}
 			native.response_render_plan.replace(Some(CachedResponseRenderPlan {
 				revision: native.revision,
 				expanded_turns: native.expanded_turns.clone(),
 				find_key: find_key.cloned(),
+				suppressed_terminal_turn: suppressed_terminal_turn.map(str::to_owned),
 				plan: Rc::clone(&plan),
 			}));
 		}
@@ -1881,6 +1973,7 @@ struct CachedResponseRenderPlan {
 	revision: u64,
 	expanded_turns: BTreeSet<String>,
 	find_key: Option<find::Key>,
+	suppressed_terminal_turn: Option<String>,
 	plan: Rc<groups::RenderPlan>,
 }
 
@@ -1905,6 +1998,7 @@ pub(super) struct Timeline {
 	pub binding: Option<Binding>,
 	pub entries: Vec<AgentTimelineEntry>,
 	pub observed_activities: Vec<AgentActivityDto>,
+	terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
 	/// Stored-item pages use view-local layout keys, never native timeline ordinals.
 	saved_positions: bool,
 	pub safety_buffering_turn_id: Option<String>,
@@ -1984,6 +2078,7 @@ impl Timeline {
 			&self.entries,
 			&BTreeSet::new(),
 			&self.observed_activities,
+			&self.terminal_turns,
 		)
 		.into_iter()
 		.filter_map(|group| {
@@ -2006,9 +2101,14 @@ impl Timeline {
 		else {
 			return;
 		};
-		if let Some(group) = groups::with_observations(&self.entries, &self.expanded_turns, &[])
-			.into_iter()
-			.find(|group| group.indices.contains(&index))
+		if let Some(group) = groups::with_observations(
+			&self.entries,
+			&self.expanded_turns,
+			&[],
+			&self.terminal_turns,
+		)
+		.into_iter()
+		.find(|group| group.indices.contains(&index))
 		{
 			self.expanded_turns.insert(group.turn);
 		}
@@ -2081,6 +2181,7 @@ impl Timeline {
 			thread_metrics: None,
 			safety_buffering_turn_id: None,
 			observed_activities,
+			terminal_turns: Default::default(),
 			active_realtime_session_at_page_start: None,
 		})
 	}
@@ -2090,6 +2191,10 @@ impl Timeline {
 			&& page.thread_id == binding.thread
 			&& self.entries == page.entries
 			&& self.observed_activities == page.observed_activities
+			&& page
+				.terminal_turns
+				.iter()
+				.all(|(turn, outcome)| self.terminal_turns.get(turn) == Some(outcome))
 			&& self.summary.is_empty()
 			&& self.weather == page.weather
 			&& self.safety_buffering_turn_id == page.safety_buffering_turn_id
@@ -2235,6 +2340,7 @@ impl Timeline {
 
 		self.entries.clear();
 		self.observed_activities.clear();
+		self.terminal_turns.clear();
 		self.weather.clear();
 		self.source_threads.clear();
 
@@ -2279,13 +2385,18 @@ impl Timeline {
 			if self.saved_positions
 				&& (self.entries[start..] != page.entries
 					|| !self.observed_activities.is_empty()
-					|| !page.observed_activities.is_empty())
+					|| !page.observed_activities.is_empty()
+					|| page
+						.terminal_turns
+						.iter()
+						.any(|(turn, outcome)| self.terminal_turns.get(turn) != Some(outcome)))
 			{
 				self.viewport.clear_process_rows();
 			}
 			self.merge_observed(page.observed_activities, &page.entries);
 			self.find.invalidate_targets();
 			self.entries.splice(start.., page.entries);
+			self.merge_terminal_turns(page.terminal_turns);
 			*self.response_render_plan.get_mut() = None;
 			*self.history_groups.get_mut() = None;
 
@@ -2308,6 +2419,10 @@ impl Timeline {
 		let changed = self.binding.as_ref() != Some(&binding)
 			|| self.entries != page.entries
 			|| self.observed_activities != page.observed_activities
+			|| page
+				.terminal_turns
+				.iter()
+				.any(|(turn, outcome)| self.terminal_turns.get(turn) != Some(outcome))
 			|| self.weather != page.weather
 			|| !self.summary.is_empty();
 
@@ -2320,6 +2435,7 @@ impl Timeline {
 		if self.binding.as_ref() != Some(&binding) {
 			self.expanded_turns.clear();
 			self.preview.clear();
+			self.terminal_turns.clear();
 		}
 
 		// An explicit read or a gap replaces the viewport, not an appended live row.
@@ -2335,6 +2451,7 @@ impl Timeline {
 		self.entries = page.entries;
 		self.find.invalidate_targets();
 		self.observed_activities = page.observed_activities;
+		self.merge_terminal_turns(page.terminal_turns);
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
 		self.opening_session = page.active_realtime_session_at_page_start;
@@ -2395,6 +2512,7 @@ impl Timeline {
 			self.browsing_window = true;
 		}
 		self.entries.splice(0..0, page.entries);
+		self.merge_terminal_turns(page.terminal_turns);
 		self.find.invalidate_targets();
 		self.revision = self.revision.wrapping_add(1);
 
@@ -2404,6 +2522,23 @@ impl Timeline {
 		self.viewport.retain(&self.entries);
 
 		true
+	}
+
+	fn merge_terminal_turns(&mut self, incoming: BTreeMap<String, AgentTimelineTurnOutcome>) {
+		self.terminal_turns.extend(incoming);
+		if self.terminal_turns.is_empty() {
+			return;
+		}
+		let retained: BTreeSet<_> = self
+			.entries
+			.iter()
+			.filter_map(|entry| match &entry.content {
+				AgentTimelineContent::Item { turn_id, .. }
+				| AgentTimelineContent::TurnBoundary { turn_id, .. } => Some(turn_id.as_str()),
+				_ => None,
+			})
+			.collect();
+		self.terminal_turns.retain(|turn, _| retained.contains(turn.as_str()));
 	}
 
 	fn merge_observed(&mut self, incoming: Vec<AgentActivityDto>, page: &[AgentTimelineEntry]) {
@@ -3059,6 +3194,7 @@ mod tests {
 		assert!(state.refresh(
 			binding,
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries: vec![AgentTimelineEntry { position: 77, content: item }],
@@ -3476,6 +3612,7 @@ mod tests {
 		session: Option<&str>,
 	) -> AgentTimelinePage {
 		AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,
@@ -3548,7 +3685,7 @@ mod tests {
 
 		let closed = surface.update(visual, |s, _| {
 			assert!(s.timeline.native.response_render_plan.borrow().is_some());
-			let plan = s.response_render_plan();
+			let plan = s.response_render_plan(None);
 			assert_eq!(plan.groups.len(), 10);
 			assert!(!plan.groups[0].expanded);
 			plan
@@ -3558,7 +3695,7 @@ mod tests {
 			let plan = surface.update(visual, |s, cx| {
 				s.timeline.native.find.open = find_open;
 				s.timeline.native.find.current = find_open.then(|| (1, 1, "item-1".into()));
-				let plan = s.response_render_plan();
+				let plan = s.response_render_plan(None);
 				assert!(!plan.groups[0].expanded);
 				assert_eq!(plan.find_preview(1), find_open.then_some(1));
 				assert_eq!(Rc::ptr_eq(&closed, &plan), !find_open);
@@ -3578,12 +3715,12 @@ mod tests {
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
 			surface.update(visual, |s, _| {
-				assert!(Rc::ptr_eq(&plan, &s.response_render_plan()));
+				assert!(Rc::ptr_eq(&plan, &s.response_render_plan(None)));
 				assert!(Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
 			});
 		}
 		surface.update(visual, |s, _| {
-			let plan = s.response_render_plan();
+			let plan = s.response_render_plan(None);
 			let revision = s.timeline.native.revision;
 			if let AgentTimelineContent::TurnBoundary { status, .. } = &mut entries[3].content {
 				*status = Some("failed".into());
@@ -3591,7 +3728,7 @@ mod tests {
 			assert!(s.timeline.native.refresh(binding, page(entries, None, None)));
 			assert_eq!(s.timeline.native.revision, revision);
 			assert!(!Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
-			let refreshed = s.response_render_plan();
+			let refreshed = s.response_render_plan(None);
 			assert!(!Rc::ptr_eq(&plan, &refreshed));
 			assert_eq!(refreshed.groups[0].final_index, 3);
 		});

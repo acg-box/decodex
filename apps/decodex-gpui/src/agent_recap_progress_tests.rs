@@ -268,6 +268,7 @@ async fn serve(listener: &tokio::net::UnixListener, changed_account: bool) {
 				})
 				.unwrap(),
 				page: AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries,

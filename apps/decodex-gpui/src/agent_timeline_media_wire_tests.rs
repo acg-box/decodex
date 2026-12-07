@@ -55,6 +55,7 @@ fn prepare(
 			account: "account".into()
 		},
 		AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "native-thread".into(),
 			entries: vec![AgentTimelineEntry {

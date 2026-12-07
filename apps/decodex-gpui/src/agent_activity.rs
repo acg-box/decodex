@@ -1821,6 +1821,7 @@ mod tests {
 			assert!(s.timeline.native.replace(
 				binding.clone(),
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: vec![
@@ -1866,6 +1867,7 @@ mod tests {
 				&binding,
 				"older",
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: vec![navigation_row(1, false)],
@@ -1987,6 +1989,7 @@ mod tests {
 					account: "account".into(),
 				},
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries,
@@ -2078,6 +2081,7 @@ phase: None,
 			assert!(s.timeline.native.replace(super::super::native_timeline::Binding {
 				work: "agent".into(), thread: "benchmark-thread".into(), account: "benchmark".into(),
 			}, decodex_protocol::AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "benchmark-thread".into(), entries, next_cursor: None,
 				weather: Default::default(), thread_token_total: None, thread_token_breakdown: None,

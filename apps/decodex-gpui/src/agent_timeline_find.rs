@@ -1722,6 +1722,7 @@ mod tests {
 
 	fn page(entries: Vec<AgentTimelineEntry>, next: Option<&str>) -> AgentTimelinePage {
 		AgentTimelinePage {
+			terminal_turns: Default::default(),
 			thread_token_total: None,
 			thread_token_breakdown: None,
 			thread_metrics: None,

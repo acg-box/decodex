@@ -448,6 +448,7 @@ fn show_in_conversation_seeks_the_exact_unloaded_item_in_ordinary_pages(
 					assert_eq!(cursor.as_ref().map(WireText::as_str), expected);
 					let position = if step == 1 { 90 } else { 80 };
 					let page = decodex_protocol::AgentTimelinePage {
+						terminal_turns: Default::default(),
 						thread_id: "thread".into(),
 						entries: vec![decodex_protocol::AgentTimelineEntry {
 							position,

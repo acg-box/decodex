@@ -631,6 +631,7 @@ impl AgentSurface {
 		hidden: impl Iterator<Item = usize>,
 		batches: &BTreeMap<usize, ToolBatch>,
 		archived_plan: Option<&Rc<RenderPlan>>,
+		active_turn: Option<&str>,
 	) {
 		let mut state = self.timeline.native.viewport.0.borrow_mut();
 		let archived_plan = archived_plan.map(Rc::downgrade);
@@ -652,6 +653,7 @@ impl AgentSurface {
 			&self.timeline.native.entries,
 			groups,
 			batches,
+			active_turn,
 			|entry| state.rows.get(&row_key(entry)).map(|(_, height)| *height),
 		);
 		let folded = hidden
@@ -1120,6 +1122,7 @@ mod tests {
 				expanded: false,
 				first_index: 1,
 				final_index: 1,
+				outcome: None,
 				count: 1,
 				observations: vec![],
 			};
@@ -1134,7 +1137,7 @@ mod tests {
 				);
 			}
 
-			s.prepare_process_folds(&[group], [2].into_iter(), &Default::default(), None);
+			s.prepare_process_folds(&[group], [2].into_iter(), &Default::default(), None, None);
 
 			let viewport = &s.timeline.native.viewport;
 
@@ -1153,7 +1156,7 @@ mod tests {
 				viewport.0.borrow_mut().measure(scroll::row_key(entry), 5_000., 700.);
 			}
 
-			s.prepare_process_folds(&[], std::iter::empty(), &Default::default(), None);
+			s.prepare_process_folds(&[], std::iter::empty(), &Default::default(), None, None);
 
 			assert_eq!(
 				s.timeline.native.viewport.offscreen_height(
@@ -1236,6 +1239,7 @@ mod tests {
 		assert!(s.timeline.native.replace(
 			binding.clone(),
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries: vec![row(10)],
@@ -1777,6 +1781,7 @@ mod tests {
 					assert!(s.refresh_native_history(
 						binding.clone(),
 						AgentTimelinePage {
+							terminal_turns: Default::default(),
 							source_threads: Default::default(),
 							thread_id: "thread".into(),
 							entries: (100..105).map(row).collect(),
@@ -1836,6 +1841,7 @@ mod tests {
 			assert!(s.timeline.native.replace(
 				Binding { work: work.clone(), thread: "thread".into(), account: "account".into() },
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: (0..4).map(row).collect(),
@@ -2291,6 +2297,7 @@ mod tests {
 		next_cursor: Option<&str>,
 	) -> AgentTimelinePage {
 		AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,

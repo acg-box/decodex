@@ -12,7 +12,11 @@ pub(crate) mod side_chat;
 mod statistics;
 mod summary;
 
-use std::{collections::BTreeSet, future::Future, time::Duration};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	future::Future,
+	time::Duration,
+};
 
 use serde_json::Value;
 use tokio::time;
@@ -25,8 +29,10 @@ use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use decodex_database::SqliteStore;
 use decodex_protocol::{
 	AgentCollaborationResultDto, AgentTimelineContent, AgentTimelineEntry, AgentTimelineError,
-	AgentTimelinePage, AgentTimelineResult, EntityId,
+	AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId,
 };
+
+const MAX_TIMELINE_BYTES: usize = 60 * 1_024;
 
 #[derive(Debug)]
 pub(crate) enum ProjectionError {
@@ -62,6 +68,7 @@ where
 			AgentTimelineResult::Unavailable
 		};
 	}
+	let deadline = time::Instant::now() + Duration::from_secs(25);
 	let operation = async {
 		let limits: &[u32] = if cursor.is_some() { &[15, 7, 3, 1] } else { &[30, 15, 7, 3, 1] };
 
@@ -133,13 +140,27 @@ where
 							.await
 							.map(Box::new);
 						}
+						let enrichment_deadline = (time::Instant::now() + Duration::from_secs(1))
+							.min(deadline - Duration::from_millis(200));
+						if time::Instant::now() < enrichment_deadline {
+							page.terminal_turns = time::timeout_at(
+								enrichment_deadline,
+								terminal_turns(&before.client, &page),
+							)
+							.await
+							.unwrap_or_default();
+						}
 						if source().await.is_none_or(|after| after.key != before.key) {
 							return AgentTimelineResult::Unavailable;
 						}
-						if serde_json::to_vec(&page)
-							.map_or(true, |encoded| encoded.len() > 60 * 1_024)
-						{
-							continue;
+						if !timeline_page_fits(&page) {
+							if limit > 1 || page.terminal_turns.is_empty() {
+								continue;
+							}
+							page.terminal_turns.clear();
+							if !timeline_page_fits(&page) {
+								continue;
+							}
 						}
 
 						let (Ok(work_id), Ok(account_id)) = (
@@ -163,9 +184,8 @@ where
 
 		AgentTimelineResult::CapacityExceeded
 	};
-	let result = time::timeout(Duration::from_secs(25), operation)
-		.await
-		.unwrap_or(AgentTimelineResult::Unavailable);
+	let result =
+		time::timeout_at(deadline, operation).await.unwrap_or(AgentTimelineResult::Unavailable);
 
 	if cursor.is_some() || matches!(result, AgentTimelineResult::Available { .. }) {
 		return result;
@@ -183,6 +203,42 @@ where
 	recovered.unwrap_or(result)
 }
 
+pub(crate) fn timeline_page_fits(page: &AgentTimelinePage) -> bool {
+	serde_json::to_vec(page).is_ok_and(|encoded| encoded.len() <= MAX_TIMELINE_BYTES)
+}
+
+async fn terminal_turns(
+	client: &AppServerClient,
+	page: &AgentTimelinePage,
+) -> BTreeMap<String, AgentTimelineTurnOutcome> {
+	let mut needed = BTreeSet::new();
+	let mut completed = BTreeSet::new();
+	for entry in &page.entries {
+		match &entry.content {
+			AgentTimelineContent::Item { turn_id, .. } => {
+				needed.insert(turn_id.clone());
+			},
+			AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } => {
+				completed.insert(turn_id);
+			},
+			_ => {},
+		}
+	}
+	for turn_id in completed {
+		needed.remove(turn_id);
+	}
+
+	client
+		.thread_turn_headers(&page.thread_id, needed)
+		.await
+		.unwrap_or_default()
+		.into_iter()
+		.filter_map(|(turn_id, header)| {
+			Some((turn_id, terminal_outcome(&header["status"], &header["error"])?))
+		})
+		.collect()
+}
+
 fn project_with_origins(
 	thread: &str,
 	value: &Value,
@@ -190,7 +246,8 @@ fn project_with_origins(
 ) -> Result<AgentTimelinePage, ProjectionError> {
 	let page = project_fields(thread, value, origins).ok_or(ProjectionError::Malformed)?;
 
-	if serde_json::to_vec(&page).map_err(|_| ProjectionError::Malformed)?.len() > 60 * 1_024 {
+	if serde_json::to_vec(&page).map_err(|_| ProjectionError::Malformed)?.len() > MAX_TIMELINE_BYTES
+	{
 		return Err(ProjectionError::Capacity);
 	}
 
@@ -232,6 +289,7 @@ fn project_fields(
 		})
 	};
 	let page = AgentTimelinePage {
+		terminal_turns: Default::default(),
 		source_threads: Default::default(),
 		thread_id: id(&Value::String(thread.into()))?,
 		entries: rows
@@ -294,16 +352,11 @@ fn entry(row: &Value) -> Option<AgentTimelineEntry> {
 
 fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 	let completed = row["type"] == "turnCompleted";
-	let status = if completed {
-		let status = row["status"].as_str()?;
-
-		if !["completed", "interrupted", "failed"].contains(&status) {
-			return None;
-		}
-
-		Some(status.into())
+	let (status, error) = if completed {
+		let outcome = terminal_outcome(&row["status"], &row["error"])?;
+		(Some(outcome.status), outcome.error)
 	} else {
-		None
+		(None, None)
 	};
 
 	Some(AgentTimelineContent::TurnBoundary {
@@ -318,14 +371,22 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 		usage: None,
 		timing: None,
 		usage_summary: None,
-		error: if completed && !row["error"].is_null() {
-			let (message, truncated) = visible_text(row["error"]["message"].as_str()?);
-
-			Some(AgentTimelineError { message, truncated })
-		} else {
-			None
-		},
+		error,
 	})
+}
+
+fn terminal_outcome(status: &Value, error: &Value) -> Option<AgentTimelineTurnOutcome> {
+	let status = status.as_str()?;
+	if !matches!(status, "completed" | "interrupted" | "failed") {
+		return None;
+	}
+	let error = if error.is_null() {
+		None
+	} else {
+		let (message, truncated) = visible_text(error["message"].as_str()?);
+		Some(AgentTimelineError { message, truncated })
+	};
+	Some(AgentTimelineTurnOutcome { status: status.into(), error })
 }
 
 pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
@@ -1038,6 +1099,111 @@ mod tests {
 		);
 
 		server.await.unwrap();
+	}
+
+	#[tokio::test]
+	async fn mixed_pages_read_missing_terminal_outcomes_without_moving_items_or_cursors() {
+		for case in ["supported", "unsupported", "changed"] {
+			let (local, remote) = io::duplex(65_536);
+			let (reader, writer) = io::split(local);
+			let (client, _events) = AppServerClient::from_io(reader, writer);
+			let server = tokio::spawn(async move {
+				let (reader, mut writer) = io::split(remote);
+				let mut lines = BufReader::new(reader).lines();
+				let item = |position, turn| {
+					serde_json::json!({
+						"type":"item","position":position,"turnId":turn,
+						"item":{"type":"plan","id":format!("plan-{position}"),"text":"Late steps"}
+					})
+				};
+				let mixed_page = serde_json::json!({"data":[
+					item(815, "resolved"),
+					{"type":"turnCompleted","position":817,"turnId":"resolved","status":"completed"},
+					item(871, "failed"),
+					item(872, "running")
+				],"nextCursor":"older","activeRealtimeSessionAtPageStart":null});
+				let header_page = serde_json::json!({"data":[
+					{"id":"unrelated","status":"interrupted"},
+					{"id":"resolved","status":"failed"},
+					{"id":"running","status":"inProgress"},
+					{"id":"failed","status":"failed","error":{"message":"Quota reached"}}
+				],"nextCursor":null});
+
+				for (method, result) in [
+					("thread/read", serde_json::json!({"thread":{"id":"thread"}})),
+					("thread/timeline/list", mixed_page),
+					("thread/turns/list", header_page),
+				] {
+					let request: Value =
+						serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+					assert_eq!(request["method"], method);
+					assert_eq!(request["params"]["threadId"], "thread");
+					if method == "thread/timeline/list" {
+						assert_eq!(request["params"]["cursor"], "same-cursor");
+					}
+					let mut response = serde_json::json!({"id":request["id"],"result":result});
+					if method == "thread/turns/list" {
+						assert_eq!(request["params"]["itemsView"], "notLoaded");
+						if case == "unsupported" {
+							response = serde_json::json!({
+								"id":request["id"],"error":{"code":-32601,"message":"Unsupported"}
+							});
+						}
+					}
+					writer.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+				}
+			});
+			let calls = AtomicUsize::new(0);
+			let result = timeline::read(
+				None,
+				|| {
+					let observation = calls.fetch_add(1, Ordering::SeqCst);
+					let client = client.clone();
+					async move {
+						Some(Source {
+							client,
+							key: SourceKey {
+								generation: decodex_core::ProcessGenerationId::new(
+									"10000000-0000-4000-8000-000000000001",
+								)
+								.unwrap(),
+								account: decodex_core::AccountId::new(
+									"30000000-0000-4000-8000-000000000003",
+								)
+								.unwrap(),
+								revision: 1,
+								history_revision: u64::from(case == "changed" && observation >= 3),
+								thread: "thread".into(),
+								work: "work".into(),
+							},
+						})
+					}
+				},
+				Some("same-cursor"),
+			)
+			.await;
+			server.await.unwrap();
+			if case == "changed" {
+				assert!(matches!(result, AgentTimelineResult::Unavailable));
+				continue;
+			}
+			let AgentTimelineResult::Available { page, .. } = result else {
+				panic!("missing mixed timeline page");
+			};
+			assert_eq!(page.next_cursor.as_deref(), Some("older"));
+			assert_eq!(
+				page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
+				[815, 817, 871, 872]
+			);
+			if case == "supported" {
+				assert_eq!(page.terminal_turns.len(), 1);
+				let outcome = &page.terminal_turns["failed"];
+				assert_eq!(outcome.status, "failed");
+				assert_eq!(outcome.error.as_ref().unwrap().message, "Quota reached");
+			} else {
+				assert!(page.terminal_turns.is_empty());
+			}
+		}
 	}
 
 	#[tokio::test]

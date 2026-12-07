@@ -30,8 +30,12 @@ use crate::{
 };
 use decodex_protocol::{
 	AgentActivityDto, AgentCollaborationDto, AgentLiveMessageDto, AgentLiveMessageKind,
-	AgentTimelineAttachment, NativeAgentDto,
+	AgentTimelineAttachment, AgentTimelineError, NativeAgentDto,
 };
+
+pub(super) fn terminal_error(error: &AgentTimelineError) -> Div {
+	gpui::div().child(error.message.clone())
+}
 
 impl AgentSurface {
 	pub(in super::super) fn native_live_rows<'a>(
@@ -546,7 +550,9 @@ impl AgentSurface {
 				.when(footer.is_some_and(|f| f.metrics), |row| {
 					row.child(self.native_turn_metrics(&entry.content, identity, cx))
 				})
-				.children(error.as_ref().map(|error| gpui::div().child(error.message.clone())))
+				.children(error.as_ref().filter(|_| footer.is_none_or(|f| f.error)).map(|error| {
+					terminal_error(error).debug_selector(|| "native-physical-turn-error".into())
+				}))
 				.into_any_element(),
 			content @ AgentTimelineContent::Promotion { .. } =>
 				self.native_promotion(work, content, identity, cx),
@@ -1574,6 +1580,7 @@ mod tests {
 					account: "account".into(),
 				},
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
@@ -1788,6 +1795,7 @@ mod tests {
 				account: "account".into(),
 			},
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries: vec![entry],
@@ -1964,6 +1972,7 @@ phase: None,
 					account: "account".into()
 				},
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
@@ -2098,6 +2107,7 @@ phase: None,
 				account: "account".into()
 			},
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries,
@@ -2337,6 +2347,7 @@ phase: None,
 					account: "account".into()
 				},
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
