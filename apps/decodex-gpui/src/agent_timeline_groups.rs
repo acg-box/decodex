@@ -58,7 +58,6 @@ pub(super) struct Group {
 	pub first_index: usize,
 	/// The final answer, physical terminal boundary, or last item of a partial turn.
 	pub final_index: usize,
-	pub outcome: Option<&'static str>,
 	pub count: usize,
 	pub observations: Vec<decodex_protocol::AgentActivityDto>,
 }
@@ -116,7 +115,6 @@ pub(super) fn responses_with_observations(
 				expanded: expanded.contains(&activity.turn_id),
 				first_index: final_index,
 				final_index,
-				outcome: outcome_label(&entries[final_index].content),
 				count: 0,
 				observations: vec![],
 			});
@@ -364,8 +362,8 @@ fn responses(
 			};
 			match status.as_deref() {
 				Some("completed") if error.is_none() => Some((turn_id.as_str(), (index, None))),
-				Some("failed" | "interrupted") =>
-					Some((turn_id.as_str(), (index, outcome_label(&entry.content)))),
+				Some(status @ ("failed" | "interrupted")) =>
+					Some((turn_id.as_str(), (index, failure_label(status)))),
 				_ => None,
 			}
 		})
@@ -456,7 +454,6 @@ fn response_group(
 		turns,
 		first_index: first_index.min(final_index),
 		final_index,
-		outcome,
 		count: indices.len(),
 		observations: Vec::new(),
 		indices,
@@ -464,22 +461,11 @@ fn response_group(
 }
 impl Group {
 	fn label(&self) -> String {
-		let steps = crate::shell::agent_surface::conversation_metric::steps_label(self.count);
-		match self.outcome {
-			Some(outcome) => format!("{outcome} ({steps})"),
-			None => steps,
-		}
+		crate::shell::agent_surface::conversation_metric::steps_label(self.count)
 	}
 }
 
-pub(super) fn outcome_label(content: &AgentTimelineContent) -> Option<&'static str> {
-	let AgentTimelineContent::TurnBoundary { completed: true, status, .. } = content else {
-		return None;
-	};
-	failure_label(status.as_deref()?)
-}
-
-fn failure_label(status: &str) -> Option<&'static str> {
+pub(super) fn failure_label(status: &str) -> Option<&'static str> {
 	match status {
 		"interrupted" => Some("Response interrupted"),
 		"failed" => Some("Response failed"),
@@ -859,7 +845,7 @@ mod tests {
 		let failed = groups::groups(&entries, &BTreeSet::new());
 		assert_eq!(failed[0].indices, [1, 2]);
 		assert_eq!(failed[0].final_index, 4);
-		assert_eq!(failed[0].label(), "Response failed (2 steps)");
+		assert_eq!(failed[0].label(), "2 steps");
 		assert!(!failed[0].indices.contains(&3), "keep the final answer visible");
 		assert!(!failed[0].indices.contains(&4), "keep the failure visible");
 
@@ -867,25 +853,23 @@ mod tests {
 
 		let interrupted = groups::groups(&entries, &BTreeSet::new());
 		assert_eq!(interrupted[0].indices, [1, 2]);
-		assert_eq!(interrupted[0].label(), "Response interrupted (2 steps)");
+		assert_eq!(interrupted[0].label(), "2 steps");
 	}
 	#[test]
-	fn interrupted_response_uses_one_heading_and_retains_terminal_details() {
-		use super::super::TurnFooter;
+	fn terminal_footer_prefers_the_provider_reason_to_a_generic_status() {
+		use super::super::{TurnFooter, TurnNotice};
 
 		let mut boundary = completed("interrupted");
 		let turn = String::from("turn");
 		let replies = BTreeSet::from([&turn]);
 		let voice = BTreeSet::new();
 
-		assert!(TurnFooter::for_boundary(&boundary.content, true, &replies, &voice).is_none());
-		let standalone =
-			TurnFooter::for_boundary(&boundary.content, false, &replies, &voice).unwrap();
-		assert_eq!(standalone.outcome, Some("Response interrupted"));
+		let standalone = TurnFooter::for_boundary(&boundary.content, &replies, &voice).unwrap();
+		assert!(matches!(standalone.notice, Some(TurnNotice::Status("Response interrupted"))));
 		assert!(!standalone.metrics);
-		let timed =
-			TurnFooter::for_boundary(&boundary.content, true, &BTreeSet::new(), &voice).unwrap();
-		assert!(timed.outcome.is_none() && timed.metrics);
+		let timed = TurnFooter::for_boundary(&boundary.content, &BTreeSet::new(), &voice).unwrap();
+		assert!(matches!(timed.notice, Some(TurnNotice::Status("Response interrupted"))));
+		assert!(timed.metrics);
 
 		let AgentTimelineContent::TurnBoundary { error, .. } = &mut boundary.content else {
 			unreachable!()
@@ -894,8 +878,11 @@ mod tests {
 			message: "Connection closed.".into(),
 			truncated: false,
 		});
-		let details = TurnFooter::for_boundary(&boundary.content, true, &replies, &voice).unwrap();
-		assert!(details.outcome.is_none() && !details.metrics);
+		let details = TurnFooter::for_boundary(&boundary.content, &replies, &voice).unwrap();
+		assert!(
+			matches!(details.notice, Some(TurnNotice::Reason(error)) if error.message == "Connection closed.")
+		);
+		assert!(!details.metrics);
 	}
 
 	#[test]
@@ -1240,7 +1227,7 @@ mod tests {
 			cx.notify();
 			binding
 		});
-		let assert_folded = |visual: &mut gpui::VisualTestContext| {
+		let assert_folded = |visual: &mut gpui::VisualTestContext, prompt_loaded: bool| {
 			visual.update(crate::ui_frame::draw_current_frame);
 			let steps =
 				visual.debug_bounds("turn-process-toggle").expect("failed steps are folded");
@@ -1249,12 +1236,19 @@ mod tests {
 				.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
 				.expect("continue prompt");
 			assert!(steps.bottom() <= error.top() && error.bottom() <= continuation.top());
+			let opening = visual.debug_bounds(r#"message-["agent","thread",[4,1,"4"]]-0"#);
+			assert_eq!(opening.is_some(), prompt_loaded);
+			if let Some(opening) = opening {
+				assert!(opening.bottom() <= steps.top());
+			}
 			assert!(visual.debug_bounds("native-physical-turn-error").is_none());
+			assert!(visual.debug_bounds("native-deferred-turn-status").is_none());
+			assert!(visual.debug_bounds("native-physical-turn-status").is_none());
 			assert!(visual.debug_bounds("native-reasoning-summary").is_none());
 			assert!(visual.debug_bounds("turn-process-finishing").is_none());
 		};
 
-		assert_folded(visual);
+		assert_folded(visual, false);
 		let mut boundary = AgentTimelineEntry { position: 5, ..completed("failed") };
 		if let AgentTimelineContent::TurnBoundary { error: known_error, .. } = &mut boundary.content
 		{
@@ -1264,13 +1258,34 @@ mod tests {
 			entries: vec![message(4, "userMessage", None), boundary],
 			next_cursor: None,
 			terminal_turns: BTreeMap::new(),
-			..page
+			..page.clone()
 		};
 		surface.update(visual, |s, cx| {
 			assert!(s.timeline.native.prepend(&binding, "older", older));
 			cx.notify();
 		});
-		assert_folded(visual);
+		assert_folded(visual, true);
+
+		let no_reason = AgentTimelinePage {
+			terminal_turns: [(
+				"turn".into(),
+				AgentTimelineTurnOutcome { status: "failed".into(), error: None },
+			)]
+			.into(),
+			..page
+		};
+		surface.update(visual, |s, cx| {
+			assert!(s.timeline.native.replace(binding, no_reason));
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let steps = visual.debug_bounds("turn-process-toggle").expect("failed steps");
+		let status = visual.debug_bounds("native-deferred-turn-status").expect("failure status");
+		let continuation = visual
+			.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
+			.expect("continue prompt");
+		assert!(steps.bottom() <= status.top() && status.bottom() <= continuation.top());
+		assert!(visual.debug_bounds("native-deferred-turn-error").is_none());
 	}
 
 	#[gpui::test]

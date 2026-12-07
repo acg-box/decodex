@@ -30,11 +30,23 @@ use crate::{
 };
 use decodex_protocol::{
 	AgentActivityDto, AgentCollaborationDto, AgentLiveMessageDto, AgentLiveMessageKind,
-	AgentTimelineAttachment, AgentTimelineError, NativeAgentDto,
+	AgentTimelineAttachment, NativeAgentDto,
 };
 
-pub(super) fn terminal_error(error: &AgentTimelineError) -> Div {
-	gpui::div().child(error.message.clone())
+pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> Div {
+	use super::TurnNotice;
+
+	let selector = match (notice, deferred) {
+		(TurnNotice::Reason(_), true) => "native-deferred-turn-error",
+		(TurnNotice::Reason(_), false) => "native-physical-turn-error",
+		(TurnNotice::Status(_), true) => "native-deferred-turn-status",
+		(TurnNotice::Status(_), false) => "native-physical-turn-status",
+	};
+	let row = gpui::div().debug_selector(move || selector.into());
+	match notice {
+		TurnNotice::Reason(error) => row.child(error.message.clone()),
+		TurnNotice::Status(status) => row.child(agent_surface::muted(status)),
+	}
 }
 
 impl AgentSurface {
@@ -506,7 +518,7 @@ impl AgentSurface {
 		work: &AgentWorkItemDto,
 		entry: &AgentTimelineEntry,
 		archived: bool,
-		footer: Option<super::TurnFooter>,
+		footer: Option<super::TurnFooter<'_>>,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let identity =
@@ -537,14 +549,13 @@ impl AgentSurface {
 					"Voice conversation ended"
 				}))
 				.into_any_element(),
-			AgentTimelineContent::TurnBoundary { error, .. } => row
-				.children(footer.and_then(|f| f.outcome).map(agent_surface::muted))
+			AgentTimelineContent::TurnBoundary { .. } => row
+				.children(
+					footer.and_then(|f| f.notice).map(|notice| terminal_notice(notice, false)),
+				)
 				.when(footer.is_some_and(|f| f.metrics), |row| {
 					row.child(self.native_turn_metrics(&entry.content, identity, cx))
 				})
-				.children(error.as_ref().filter(|_| footer.is_none_or(|f| f.error)).map(|error| {
-					terminal_error(error).debug_selector(|| "native-physical-turn-error".into())
-				}))
 				.into_any_element(),
 			content @ AgentTimelineContent::Promotion { .. } =>
 				self.native_promotion(work, content, identity, cx),
