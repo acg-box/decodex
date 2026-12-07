@@ -49,6 +49,7 @@ pub(crate) use switch::settings_switch;
 
 const MENU_BAR_PREFERENCE: &str = "DecodexMenuBarVisible";
 const RECAP_PREFERENCE: &str = "DecodexAutomaticTaskRecaps";
+const FINISH_CHOICE_WIDTH: f32 = 64.;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SettingsCategory {
@@ -296,11 +297,7 @@ impl SettingsSurface {
 		ui_theme::settings_row()
 			.child(ui_theme::settings_label(
 				"Color scheme",
-				if selected == Appearance::System {
-					"Follows your Mac’s appearance."
-				} else {
-					""
-				},
+				"System follows your Mac’s appearance.",
 			))
 			.child(Segmented::new(
 				"settings-segments-Appearance",
@@ -318,8 +315,12 @@ impl SettingsSurface {
 			))
 	}
 
-	fn material_controls(&self, surface: Surface, cx: &mut Context<Self>) -> impl IntoElement {
-		let selected = surface.material();
+	fn material_controls(
+		&self,
+		surface: Surface,
+		selected: Material,
+		cx: &mut Context<Self>,
+	) -> impl IntoElement {
 		let id = match surface {
 			Surface::Window => "window-material",
 			Surface::InputBar => "input-bar-material",
@@ -327,10 +328,10 @@ impl SettingsSurface {
 			Surface::MenuBar => "menu-bar-material",
 		};
 		let description = match surface {
-			Surface::Window => "Thin uses a matte background. Classic Glass blurs the background.",
-			Surface::InputBar | Surface::MenuBar => "",
-			Surface::Popover =>
-				"Sets the material for workspace dialogs, menus, and hover previews.",
+			Surface::Window => "Background behind the main workspace.",
+			Surface::InputBar => "Background behind the conversation input.",
+			Surface::Popover => "For workspace dialogs, menus, previews, and activity islands.",
+			Surface::MenuBar => "For the card that opens from the menu bar.",
 		};
 		let materials: &[Material] = match surface {
 			Surface::Window | Surface::InputBar | Surface::Popover =>
@@ -340,6 +341,7 @@ impl SettingsSurface {
 
 		ui_theme::settings_row()
 			.id(id)
+			.debug_selector(move || format!("{id}-row"))
 			.child(ui_theme::settings_label(surface.label(), description))
 			.child(Segmented::new(
 				format!("settings-segments-{}", surface.label()),
@@ -356,42 +358,67 @@ impl SettingsSurface {
 			))
 	}
 
-	fn glass_controls(&self, scope: GlassScope, cx: &mut Context<Self>) -> impl IntoElement {
-		let style = scope.configured();
-
-		ui_theme::settings_row()
-			.child(ui_theme::settings_label(
-				scope.label(),
-				if scope == GlassScope::Window
-					|| Surface::Window.material() != Material::LiquidGlass
-				{
-					"Regular softens the background; Clear shows more through."
-				} else {
-					""
-				},
-			))
-			.child(Segmented::new(
-				format!("settings-segments-{}", scope.label()),
-				scope.label(),
-				["Regular", "Clear"].map(|label| {
-					Choice::new(
-						format!("{}-{label}", scope.id()),
-						label,
-						format!("{}: {label}", scope.label()),
-					)
-				}),
-				usize::from(style == GlassStyle::Clear),
-				cx.listener(move |_, index: &usize, _, cx| {
-					scope.select([GlassStyle::Regular, GlassStyle::Clear][*index], cx)
-				}),
-			))
-	}
-
-	fn classic_blur_controls(
+	fn material_finish(
 		&self,
 		surface: Surface,
+		material: Material,
 		cx: &mut Context<Self>,
-	) -> Option<AnyElement> {
+	) -> impl IntoElement {
+		let (id, label, scope) = match surface {
+			Surface::Window => ("window-finish", "Window finish", Some(GlassScope::Window)),
+			Surface::InputBar => ("input-bar-finish", "Input bar finish", None),
+			Surface::Popover => ("popover-finish", "Overlay finish", Some(GlassScope::Popover)),
+			Surface::MenuBar => ("menu-bar-finish", "Menu bar finish", Some(GlassScope::MenuBar)),
+		};
+		let choice = match material {
+			Material::Thin => None,
+			Material::ClassicGlass => self.classic_blur_control(surface, cx),
+			Material::LiquidGlass => scope.map(|scope| self.glass_control(scope, cx)),
+		};
+		let choice = choice.map_or_else(
+			|| {
+				let value =
+					if material == Material::Thin { "Matte" } else { "Follows input focus" };
+				gpui::div()
+					.w(gpui::px(2. * FINISH_CHOICE_WIDTH + 6.))
+					.h(gpui::px(ui_theme::CONTROL_GROUP_HEIGHT))
+					.flex_none()
+					.flex()
+					.items_center()
+					.justify_end()
+					.child(ui_theme::settings_description(value))
+					.into_any_element()
+			},
+			IntoElement::into_any_element,
+		);
+		ui_theme::settings_row()
+			.id(id)
+			.debug_selector(move || id.into())
+			.child(ui_theme::settings_label(label, ""))
+			.child(choice)
+	}
+
+	fn glass_control(&self, scope: GlassScope, cx: &mut Context<Self>) -> Segmented {
+		let style = scope.configured();
+		Segmented::new(
+			format!("settings-segments-{}", scope.label()),
+			scope.label(),
+			["Regular", "Clear"].map(|label| {
+				Choice::new(
+					format!("{}-{label}", scope.id()),
+					label,
+					format!("{}: {label}", scope.label()),
+				)
+			}),
+			usize::from(style == GlassStyle::Clear),
+			cx.listener(move |_, index: &usize, _, cx| {
+				scope.select([GlassStyle::Regular, GlassStyle::Clear][*index], cx)
+			}),
+		)
+		.fixed_choice_width(FINISH_CHOICE_WIDTH)
+	}
+
+	fn classic_blur_control(&self, surface: Surface, cx: &mut Context<Self>) -> Option<Segmented> {
 		let (id, label) = match surface {
 			Surface::Window => ("window-frost", "Window frost"),
 			Surface::InputBar => ("input-bar-frost", "Input bar frost"),
@@ -401,31 +428,22 @@ impl SettingsSurface {
 		let selected = surface.classic_blur();
 
 		Some(
-			ui_theme::settings_row()
-				.child(ui_theme::settings_label(
-					label,
-					if surface == Surface::Window {
-						"Soft lets more of the background show through."
-					} else {
-						""
-					},
-				))
-				.child(Segmented::new(
-					format!("settings-segments-{label}"),
-					label,
-					ClassicBlur::ALL.map(|blur| {
-						Choice::new(
-							format!("{id}-{}", blur.label()),
-							blur.label(),
-							format!("{label}: {}", blur.label()),
-						)
-					}),
-					ClassicBlur::ALL.iter().position(|blur| *blur == selected),
-					cx.listener(move |_, index: &usize, _, cx| {
-						surface.select_classic_blur(ClassicBlur::ALL[*index], cx)
-					}),
-				))
-				.into_any_element(),
+			Segmented::new(
+				format!("settings-segments-{label}"),
+				label,
+				ClassicBlur::ALL.map(|blur| {
+					Choice::new(
+						format!("{id}-{}", blur.label()),
+						blur.label(),
+						format!("{label}: {}", blur.label()),
+					)
+				}),
+				ClassicBlur::ALL.iter().position(|blur| *blur == selected),
+				cx.listener(move |_, index: &usize, _, cx| {
+					surface.select_classic_blur(ClassicBlur::ALL[*index], cx)
+				}),
+			)
+			.fixed_choice_width(FINISH_CHOICE_WIDTH),
 		)
 	}
 }
@@ -638,22 +656,19 @@ impl SettingsSurface {
 				],
 			))
 			.child(ui_theme::settings_group("Materials", {
-				let mut controls = Vec::new();
-				for (surface, scope) in [
-					(Surface::Window, Some(GlassScope::Window)),
-					(Surface::InputBar, None),
-					(Surface::Popover, Some(GlassScope::Popover)),
-					(Surface::MenuBar, Some(GlassScope::MenuBar)),
-				] {
-					controls.push(self.material_controls(surface, cx).into_any_element());
-					match surface.material() {
-						Material::Thin => {},
-						Material::ClassicGlass =>
-							controls.extend(self.classic_blur_controls(surface, cx)),
-						Material::LiquidGlass => controls.extend(
-							scope.map(|scope| self.glass_controls(scope, cx).into_any_element()),
-						),
-					}
+				let mut controls = vec![
+					ui_theme::settings_row()
+						.child(ui_theme::settings_description(
+							"Clear shows more of the background. Soft uses less blur.",
+						))
+						.into_any_element(),
+				];
+				for surface in
+					[Surface::Window, Surface::InputBar, Surface::Popover, Surface::MenuBar]
+				{
+					let material = surface.material();
+					controls.push(self.material_controls(surface, material, cx).into_any_element());
+					controls.push(self.material_finish(surface, material, cx).into_any_element());
 				}
 
 				controls
@@ -1931,10 +1946,12 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn window_and_input_material_controls_stay_independent(cx: &mut TestAppContext) {
+	fn material_controls_keep_their_geometry_and_change_one_choice(cx: &mut TestAppContext) {
+		let surfaces = [Surface::Window, Surface::InputBar, Surface::Popover, Surface::MenuBar];
 		let (_, visual) = cx.add_window_view(|_, cx| {
-			Surface::Window.select(Material::LiquidGlass, cx);
-			Surface::InputBar.select(Material::LiquidGlass, cx);
+			for surface in surfaces {
+				surface.select(Material::LiquidGlass, cx);
+			}
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
 			settings.category = SettingsCategory::Appearance;
@@ -1947,30 +1964,54 @@ mod tests {
 			window.draw(cx).clear(cx);
 		});
 
-		for (id, window, input) in [
-			("input-bar-material-Classic Glass", Material::LiquidGlass, Material::ClassicGlass),
-			("window-material-Classic Glass", Material::ClassicGlass, Material::ClassicGlass),
-			("window-material-Thin", Material::Thin, Material::ClassicGlass),
-			("input-bar-material-Thin", Material::Thin, Material::Thin),
-			("window-material-Liquid Glass", Material::LiquidGlass, Material::Thin),
-			("input-bar-material-Liquid Glass", Material::LiquidGlass, Material::LiquidGlass),
+		let rows = [
+			"window-material-row",
+			"window-finish",
+			"input-bar-material-row",
+			"input-bar-finish",
+			"popover-material-row",
+			"popover-finish",
+			"menu-bar-material-row",
+			"menu-bar-finish",
+		];
+		use Material::{ClassicGlass, LiquidGlass, Thin};
+		let mut expected = [LiquidGlass; 4];
+		for (id, target, material) in [
+			("input-bar-material-Classic Glass", Surface::InputBar, ClassicGlass),
+			("window-material-Classic Glass", Surface::Window, ClassicGlass),
+			("window-material-Thin", Surface::Window, Thin),
+			("input-bar-material-Thin", Surface::InputBar, Thin),
+			("window-material-Liquid Glass", Surface::Window, LiquidGlass),
+			("input-bar-material-Liquid Glass", Surface::InputBar, LiquidGlass),
+			("popover-material-Thin", Surface::Popover, Thin),
+			("popover-material-Classic Glass", Surface::Popover, ClassicGlass),
+			("popover-material-Liquid Glass", Surface::Popover, LiquidGlass),
+			("menu-bar-material-Thin", Surface::MenuBar, Thin),
+			("menu-bar-material-Liquid Glass", Surface::MenuBar, LiquidGlass),
 		] {
+			scroll_to_control(visual, id);
+			let previous = rows.map(|id| visual.debug_bounds(id).expect("material row"));
 			let bounds = visual.debug_bounds(id).expect("material control");
 			visual.simulate_click(bounds.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
-			assert_eq!(Surface::Window.material(), window);
-			assert_eq!(Surface::InputBar.material(), input);
+			expected[target as usize] = material;
+			assert_eq!(surfaces.map(Surface::material), expected, "{id}");
+			assert_eq!(
+				rows.map(|id| visual.debug_bounds(id).expect("material row")),
+				previous,
+				"{id} moved the Materials rows",
+			);
 			assert_eq!(
 				visual.debug_bounds("window-glass-Regular").is_some(),
-				window == Material::LiquidGlass,
+				expected[0] == LiquidGlass,
 			);
 			assert_eq!(
 				visual.debug_bounds("window-frost-Soft").is_some(),
-				window == Material::ClassicGlass,
+				expected[0] == ClassicGlass,
 			);
 			assert_eq!(
 				visual.debug_bounds("input-bar-frost-Soft").is_some(),
-				input == Material::ClassicGlass,
+				expected[1] == ClassicGlass,
 			);
 		}
 	}

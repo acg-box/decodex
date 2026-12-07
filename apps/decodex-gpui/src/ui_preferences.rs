@@ -57,10 +57,6 @@ pub(crate) fn boolean(key: &str, cache: &AtomicU8, value: Option<bool>, default:
 	value
 }
 
-pub(crate) fn optional_boolean(key: &str) -> Option<bool> {
-	stored_boolean(key, None)
-}
-
 // Small host-local presentation receipts, separate from service dispositions.
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn string(key: &str, value: Option<&str>) -> Option<String> {

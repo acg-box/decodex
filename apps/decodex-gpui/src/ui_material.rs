@@ -9,9 +9,8 @@ use gpui::App;
 use crate::{ui_preferences, ui_theme::window_material};
 
 static MATERIALS: [AtomicU8; 4] = [const { AtomicU8::new(u8::MAX) }; 4];
-static CLASSIC_BLURS: [AtomicU8; 4] = [const { AtomicU8::new(u8::MAX) }; 4];
+static CLASSIC_BLURS: [AtomicU8; 3] = [const { AtomicU8::new(u8::MAX) }; 3];
 static GLASS_STYLES: [AtomicU8; 3] = [const { AtomicU8::new(u8::MAX) }; 3];
-const FOLLOW_WINDOW_MATERIAL: u8 = Material::ALL.len() as u8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -86,19 +85,10 @@ impl Surface {
 		let mut saved = cache.load(Ordering::Relaxed);
 		if saved == u8::MAX {
 			let preference = ui_preferences::string(self.key(), None);
-			// Remember the unset overlay without freezing the current window material.
-			saved = if self == Self::Popover && preference.is_none() {
-				FOLLOW_WINDOW_MATERIAL
-			} else {
-				self.initial_material(preference.as_deref()) as u8
-			};
+			saved = self.initial_material(preference.as_deref()) as u8;
 			cache.store(saved, Ordering::Relaxed);
 		}
-		if saved == FOLLOW_WINDOW_MATERIAL {
-			Self::Window.material()
-		} else {
-			Material::ALL[usize::from(saved)]
-		}
+		Material::ALL[usize::from(saved)]
 	}
 
 	fn initial_material(self, saved: Option<&str>) -> Material {
@@ -136,17 +126,10 @@ impl Surface {
 
 	pub(crate) fn classic_blur(self) -> ClassicBlur {
 		let Some(key) = self.classic_blur_key() else { return ClassicBlur::default() };
-		let cache = &CLASSIC_BLURS[self as usize];
-		let mut saved = cache.load(Ordering::Relaxed);
-		if saved == u8::MAX {
-			// An unset overlay follows the window. Either saved choice is independent.
-			saved = ui_preferences::optional_boolean(key).map_or(2, u8::from);
-			cache.store(saved, Ordering::Relaxed);
-		}
-		match saved {
-			1 => ClassicBlur::Soft,
-			2 if self == Self::Popover => Self::Window.classic_blur(),
-			_ => ClassicBlur::default(),
+		if ui_preferences::boolean(key, &CLASSIC_BLURS[self as usize], None, false) {
+			ClassicBlur::Soft
+		} else {
+			ClassicBlur::default()
 		}
 	}
 
@@ -227,20 +210,11 @@ impl GlassScope {
 		{
 			cache.store(u8::from(value == "clear"), Ordering::Relaxed);
 		}
-		if cache.load(Ordering::Relaxed) == u8::MAX {
-			// Keep absence distinct from an explicit Regular choice. An unset
-			// overlay follows later window-style changes without saving an override.
-			cache.store(
-				ui_preferences::optional_boolean(self.key()).map_or(2, u8::from),
-				Ordering::Relaxed,
-			);
+		if ui_preferences::boolean(self.key(), cache, None, false) {
+			GlassStyle::Clear
+		} else {
+			GlassStyle::Regular
 		}
-		let clear = match cache.load(Ordering::Relaxed) {
-			0 => false,
-			1 => true,
-			_ => self == Self::Popover && Self::Window.configured() == GlassStyle::Clear,
-		};
-		if clear { GlassStyle::Clear } else { GlassStyle::Regular }
 	}
 
 	pub(crate) fn select(self, style: GlassStyle, cx: &mut App) {
@@ -253,7 +227,8 @@ impl GlassScope {
 
 		refresh(
 			match self {
-				Self::Window | Self::Popover => Surface::Window,
+				Self::Window => Surface::Window,
+				Self::Popover => Surface::Popover,
 				Self::MenuBar => Surface::MenuBar,
 			},
 			cx,
@@ -304,7 +279,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn classic_blur_follows_the_window_until_the_overlay_is_set(cx: &mut gpui::TestAppContext) {
+	fn the_overlay_and_input_keep_their_own_default_frost(cx: &mut gpui::TestAppContext) {
 		cx.update(|cx| {
 			for cache in &super::CLASSIC_BLURS {
 				cache.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
@@ -314,7 +289,7 @@ mod tests {
 			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Frosted);
 
 			Surface::Window.select_classic_blur(ClassicBlur::Soft, cx);
-			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Soft);
+			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Frosted);
 			assert_eq!(Surface::InputBar.classic_blur(), ClassicBlur::Frosted);
 
 			Surface::Popover.select_classic_blur(ClassicBlur::Frosted, cx);
@@ -333,14 +308,12 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn unset_overlay_style_follows_window_and_retains_explicit_choices(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn the_overlay_keeps_its_default_style_when_the_window_changes(cx: &mut gpui::TestAppContext) {
 		cx.update(|cx| {
 			super::GLASS_STYLES[GlassScope::Popover as usize]
 				.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
 			GlassScope::Window.select(GlassStyle::Clear, cx);
-			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Clear);
+			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
 			GlassScope::Window.select(GlassStyle::Regular, cx);
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
 			GlassScope::Popover.select(GlassStyle::Clear, cx);
@@ -357,13 +330,9 @@ mod tests {
 			let overlay = &super::MATERIALS[Surface::Popover as usize];
 			overlay.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
 			Surface::Window.select(Material::ClassicGlass, cx);
-			assert_eq!(Surface::Popover.material(), Material::ClassicGlass);
-			assert_eq!(
-				overlay.load(std::sync::atomic::Ordering::Relaxed),
-				super::FOLLOW_WINDOW_MATERIAL
-			);
+			assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
 			Surface::Window.select(Material::Thin, cx);
-			assert_eq!(Surface::Popover.material(), Material::Thin);
+			assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
 
 			Surface::InputBar.select(Material::ClassicGlass, cx);
 			Surface::Popover.select(Material::LiquidGlass, cx);
