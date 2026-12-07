@@ -1,5 +1,5 @@
 //! Account activity uses the menu-bar label/value hierarchy within the Settings card.
-#[cfg(any(test, feature = "visual-capture"))] use std::time::Instant;
+use std::time::Instant;
 
 use crate::ui_motion::HoverHint as _;
 use gpui::{
@@ -7,17 +7,78 @@ use gpui::{
 	StatefulInteractiveElement as _, Styled as _,
 };
 
-#[cfg(any(test, feature = "visual-capture"))]
-use crate::account_profile::AccountProfileLoadState;
 use crate::{
-	shell::{Shell, WB_BLUE, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
+	account_profile::AccountProfileLoadState,
+	shell::{AccountProfileSnapshot, Shell, WB_BLUE, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
 	ui_feedback::{self, Feedback},
 	ui_theme,
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountProfileEmailDto;
 use decodex_protocol::{
-	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileResult, WireText,
+	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileErrorDto,
+	AccountProfileResult, WireText,
 };
+
+pub(super) struct AccountActivity {
+	pub(super) snapshot: AccountProfileSnapshot,
+	pub(super) captured_at: Instant,
+	previous_usage: Option<(Box<AccountProfileDto>, Instant)>,
+}
+
+impl AccountActivity {
+	pub(super) fn new(snapshot: AccountProfileSnapshot) -> Self {
+		Self { snapshot, captured_at: Instant::now(), previous_usage: None }
+	}
+
+	pub(super) fn update(&mut self, snapshot: AccountProfileSnapshot) {
+		let previous = std::mem::replace(&mut self.snapshot, snapshot);
+		let captured_at = std::mem::replace(&mut self.captured_at, Instant::now());
+		if Self::profile(&self.snapshot).is_some() {
+			self.previous_usage = None;
+		} else if previous.load == AccountProfileLoadState::Ready
+			&& let Some(
+				AccountProfileResult::Current(profile)
+				| AccountProfileResult::Cached { profile, .. },
+			) = previous.result
+		{
+			self.previous_usage = Some((profile, captured_at));
+		}
+	}
+
+	pub(super) fn current(&self, account: &AccountDto) -> Option<&AccountProfileSnapshot> {
+		(self.snapshot.selected_revision == Some(account.account_revision))
+			.then_some(&self.snapshot)
+	}
+
+	pub(super) fn usage(&self) -> Option<(&AccountProfileDto, Instant)> {
+		Self::profile(&self.snapshot)
+			.map(|profile| (profile, self.captured_at))
+			.or_else(|| self.previous_usage.as_ref().map(|(profile, at)| (&**profile, *at)))
+	}
+
+	pub(super) fn usage_loaded(&self, account: &AccountDto) -> bool {
+		self.usage().is_some()
+			|| self.current(account).is_some_and(|snapshot| {
+				snapshot.load == AccountProfileLoadState::Ready
+					&& matches!(
+						snapshot.result,
+						Some(AccountProfileResult::Unavailable { error, .. })
+							if error != AccountProfileErrorDto::AccountChanged
+					)
+			})
+	}
+
+	fn profile(snapshot: &AccountProfileSnapshot) -> Option<&AccountProfileDto> {
+		if snapshot.load != AccountProfileLoadState::Ready {
+			return None;
+		}
+		match snapshot.result.as_ref()? {
+			AccountProfileResult::Current(profile)
+			| AccountProfileResult::Cached { profile, .. } => Some(profile),
+			AccountProfileResult::Unavailable { .. } => None,
+		}
+	}
+}
 
 #[cfg(any(test, feature = "visual-capture"))]
 impl Shell {
@@ -51,13 +112,21 @@ impl Shell {
 			snapshot.load = AccountProfileLoadState::Ready;
 			snapshot.result = Some(AccountProfileResult::Current(Box::new(profile)));
 
-			self.account_activity.insert(account.account_id.clone(), (snapshot, Instant::now()));
+			self.account_activity
+				.insert(account.account_id.clone(), AccountActivity::new(snapshot));
 		}
 	}
 }
 
 pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
-	panel_with_metrics(shell, account, |profile| settings_metrics(account, profile), chart)
+	let snapshot = shell.account_activity.get(&account.account_id).and_then(|a| a.current(account));
+	render_panel(
+		account,
+		snapshot.and_then(AccountActivity::profile),
+		snapshot.is_none(),
+		|profile| settings_metrics(account, profile),
+		chart,
+	)
 }
 
 pub(super) fn current_result<'a>(
@@ -67,8 +136,8 @@ pub(super) fn current_result<'a>(
 	shell
 		.account_activity
 		.get(&account.account_id)
-		.filter(|(snapshot, _)| snapshot.selected_revision == Some(account.account_revision))
-		.and_then(|(snapshot, _)| snapshot.result.as_ref())
+		.and_then(|activity| activity.current(account))
+		.and_then(|snapshot| snapshot.result.as_ref())
 }
 
 pub(super) fn plan(result: &AccountProfileResult) -> Option<&WireText> {
@@ -85,11 +154,23 @@ pub(super) fn panel_with_metrics(
 	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
 	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
 ) -> AnyElement {
-	let snapshot = shell
-		.account_activity
-		.get(&account.account_id)
-		.map(|(snapshot, _)| snapshot)
-		.filter(|snapshot| snapshot.selected_revision == Some(account.account_revision));
+	let activity = shell.account_activity.get(&account.account_id);
+	render_panel(
+		account,
+		activity.and_then(AccountActivity::usage).map(|(profile, _)| profile),
+		activity.and_then(|a| a.current(account)).is_none(),
+		grid,
+		daily_chart,
+	)
+}
+
+fn render_panel(
+	account: &AccountDto,
+	profile: Option<&AccountProfileDto>,
+	loading: bool,
+	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
+	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
+) -> AnyElement {
 	let account = &account.account_id;
 	let content = gpui::div()
 		.id(SharedString::from(format!("account-activity-{}", account.as_str())))
@@ -105,23 +186,18 @@ pub(super) fn panel_with_metrics(
 		.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
 		.line_height(gpui::px(16.))
 		.text_color(ui_theme::rgb(WB_TEXT_MUTED));
-	let profile = match snapshot.and_then(|s| s.result.as_ref()) {
-		Some(
-			AccountProfileResult::Current(profile) | AccountProfileResult::Cached { profile, .. },
-		) => profile,
-		_ => {
-			return if snapshot.is_none() {
-				content
-					.children(ui_feedback::inline_feedback(
-						format!("account-activity-loading-{}", account.as_str()),
-						"",
-						&Feedback::info("Loading activity…"),
-					))
-					.into_any_element()
-			} else {
-				gpui::div().into_any_element()
-			};
-		},
+	let Some(profile) = profile else {
+		return if loading {
+			content
+				.children(ui_feedback::inline_feedback(
+					format!("account-activity-loading-{}", account.as_str()),
+					"",
+					&Feedback::info("Loading activity…"),
+				))
+				.into_any_element()
+		} else {
+			gpui::div().into_any_element()
+		};
 	};
 
 	content.child(grid(profile)).children(daily_chart(&profile.daily_usage)).into_any_element()

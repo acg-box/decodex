@@ -12,7 +12,7 @@ use crate::{
 };
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
-	AccountProfileResult,
+	AccountProfileErrorDto, AccountProfileResult,
 };
 
 #[derive(IntoElement)]
@@ -52,8 +52,8 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String
 	if let Some(result) = shell
 		.account_activity
 		.get(&account.account_id)
-		.filter(|(snapshot, _)| snapshot.selected_revision == Some(account.account_revision))
-		.and_then(|(snapshot, _)| snapshot.result.as_ref())
+		.and_then(|activity| activity.current(account))
+		.and_then(|snapshot| snapshot.result.as_ref())
 	{
 		let error = match result {
 			AccountProfileResult::Cached { refresh_error, .. } => Some(*refresh_error),
@@ -61,7 +61,8 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String
 			_ => None,
 		};
 
-		if let Some(error) = error {
+		if let Some(error) = error.filter(|error| *error != AccountProfileErrorDto::AccountChanged)
+		{
 			return Some(if account_profile::requires_login(error) {
 				("Sign in again to update activity.".into(), ERROR)
 			} else {
@@ -150,9 +151,9 @@ mod tests {
 			s.visual_accounts_and_health();
 
 			let mut account = s.accounts.accounts[0].clone();
-			let (snapshot, _) = s.account_activity.get_mut(&account.account_id).unwrap();
+			let activity = s.account_activity.get_mut(&account.account_id).unwrap();
 
-			snapshot.result = Some(AccountProfileResult::Unavailable {
+			activity.snapshot.result = Some(AccountProfileResult::Unavailable {
 				error: AccountProfileErrorDto::Unauthorized,
 				email: AccountProfileEmailDto::Redacted,
 				plan_type: None,

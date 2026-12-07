@@ -23,16 +23,16 @@ pub(super) fn summary(
 	let busy = shell.accounts.controls_busy();
 	let fixed = shell.menu_account_pinned(account);
 	let can_manage = shell.accounts.can_manage && !busy;
-	let can_route = shell.accounts.can_route
-		&& !busy
-		&& (fixed
-			|| (account.enabled
-				&& account.unsettled_operation.is_none()
-				&& matches!(
-					account.lifecycle_readiness,
-					AccountLifecycleReadinessDto::Ready
-						| AccountLifecycleReadinessDto::CallbackCapabilityUnready
-				)));
+	let route_available = fixed
+		|| (account.enabled
+			&& account.unsettled_operation.is_none()
+			&& matches!(
+				account.lifecycle_readiness,
+				AccountLifecycleReadinessDto::Ready
+					| AccountLifecycleReadinessDto::CallbackCapabilityUnready
+			));
+	let checking = !fixed && shell.menu_account_projection_pending(account);
+	let can_route = shell.accounts.can_route && route_available && !busy && !checking;
 	let choose = id.clone();
 	let state = shell::account_activity::current_result(shell, account);
 	// Readable historical usage survives a missing or removed credential. Only a failed provider
@@ -104,7 +104,13 @@ pub(super) fn summary(
 			.child(
 				action(
 					"menu-route",
-					if fixed { "Use automatic routing" } else { "Route through this account" },
+					if fixed {
+						"Use automatic routing"
+					} else if checking {
+						"Checking Codex sign-in…"
+					} else {
+						"Route through this account"
+					},
 					can_route,
 					icon(
 						if fixed { Symbol::AccountRouteActive } else { Symbol::AccountRoute },
@@ -117,6 +123,7 @@ pub(super) fn summary(
 						});
 					},
 				)
+				.when(route_available && (busy || checking), |button| button.opacity(1.))
 				.text_color(if fixed { colors.accent } else { colors.secondary }),
 			)
 			.child(power);

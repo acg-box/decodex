@@ -91,6 +91,7 @@ use crate::{
 		SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
 	},
 };
+use account_activity::AccountActivity;
 use account_feedback::AccountFeedback;
 use account_identity::Emails;
 use agent_surface::AgentSurface;
@@ -271,7 +272,7 @@ pub(crate) struct Shell {
 	account_profile_controller: AccountProfileController,
 	account_profile: AccountProfileSnapshot,
 	expanded_accounts: HashSet<EntityId>,
-	account_activity: HashMap<EntityId, (AccountProfileSnapshot, std::time::Instant)>,
+	account_activity: HashMap<EntityId, AccountActivity>,
 	account_emails: Emails,
 	desktop_settings: DesktopSettingsController,
 	desktop_settings_snapshot: DesktopSettingsSnapshot,
@@ -1364,11 +1365,10 @@ impl Shell {
 	fn refresh_expanded_activity(&mut self) {
 		self.expanded_accounts
 			.retain(|id| self.accounts.accounts.iter().any(|a| &a.account_id == id));
-		self.account_activity.retain(|id, (cached, _)| {
-			self.accounts.accounts.iter().any(|a| {
-				&a.account_id == id && cached.selected_revision == Some(a.account_revision)
-			})
-		});
+		// Account revisions also change when routing refreshes credentials. Keep saved
+		// usage by account ID while the new revision's observation is in flight.
+		self.account_activity
+			.retain(|id, _| self.accounts.accounts.iter().any(|a| &a.account_id == id));
 
 		if self.account_profile.load == AccountProfileLoadState::Loading {
 			return;
@@ -1379,15 +1379,16 @@ impl Shell {
 		let next = self.accounts.accounts.iter().find(|account| {
 			(self.menu_accounts.visible
 				|| (account_settings && self.expanded_accounts.contains(&account.account_id)))
-				&& self.account_activity.get(&account.account_id).is_none_or(|(snapshot, at)| {
-					snapshot.selected_revision != Some(account.account_revision)
-						|| at.elapsed() >= Duration::from_secs(30)
+				&& self.account_activity.get(&account.account_id).is_none_or(|activity| {
+					activity.current(account).is_none()
+						|| activity.captured_at.elapsed() >= Duration::from_secs(30)
 				})
 		});
 
 		if let Some(account) = next {
-			if self.account_profile_controller.snapshot().selected.as_ref()
-				== Some(&account.account_id)
+			let selected = self.account_profile_controller.snapshot();
+			if selected.selected.as_ref() == Some(&account.account_id)
+				&& selected.selected_revision == Some(account.account_revision)
 			{
 				self.account_profile_controller.refresh();
 			} else {
@@ -1401,10 +1402,7 @@ impl Shell {
 				self.account_profile.load,
 				AccountProfileLoadState::Offline | AccountProfileLoadState::Refused
 			) {
-				self.account_activity.insert(
-					account.account_id.clone(),
-					(self.account_profile.clone(), std::time::Instant::now()),
-				);
+				self.record_account_activity(self.account_profile.clone());
 			}
 		} else if !self.menu_accounts.visible
 			&& (!account_settings || self.expanded_accounts.is_empty())
@@ -1412,6 +1410,23 @@ impl Shell {
 			self.account_profile_controller.close();
 
 			self.account_profile = self.account_profile_controller.snapshot();
+		}
+	}
+
+	fn record_account_activity(&mut self, snapshot: AccountProfileSnapshot) {
+		let Some(id) = snapshot.selected.as_ref() else { return };
+		if !self.accounts.accounts.iter().any(|account| {
+			&account.account_id == id
+				&& Some(account.account_revision) == snapshot.selected_revision
+		}) {
+			return;
+		}
+		match self.account_activity.entry(id.clone()) {
+			std::collections::hash_map::Entry::Occupied(mut entry) =>
+				entry.get_mut().update(snapshot),
+			std::collections::hash_map::Entry::Vacant(entry) => {
+				entry.insert(AccountActivity::new(snapshot));
+			},
 		}
 	}
 
@@ -3085,12 +3100,8 @@ fn poll_controllers(shell: &WeakEntity<Shell>, cx: &mut AsyncApp) {
 			cx.notify();
 		}
 		if account_profile != shell.account_profile {
-			if account_profile.load != AccountProfileLoadState::Loading
-				&& let Some(id) = &account_profile.selected
-			{
-				shell
-					.account_activity
-					.insert(id.clone(), (account_profile.clone(), std::time::Instant::now()));
+			if account_profile.load != AccountProfileLoadState::Loading {
+				shell.record_account_activity(account_profile.clone());
 			}
 
 			shell.account_profile = account_profile;
