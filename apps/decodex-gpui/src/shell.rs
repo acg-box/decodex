@@ -94,7 +94,6 @@ use crate::{
 use account_feedback::AccountFeedback;
 use account_identity::Emails;
 use agent_surface::AgentSurface;
-#[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountQuotaWindowDto;
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountRoutingControlDto;
 #[cfg(feature = "visual-capture")] use decodex_protocol::ConversationHistoryPage;
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::Cursor;
@@ -102,11 +101,11 @@ use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountLoginInstallMode,
 	AccountLoginMethod, AccountLoginStart, AccountLoginState, AccountLoginStatus,
 	AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto,
-	AccountProfileResult, AccountQuotaStateDto, AccountSelectionModeDto, AppServerCapability,
-	ClientFailure, ClientProfile, ConversationNativeSettings, ConversationRecoveryAction,
-	ConversationState, ConversationSummary, DesktopOrdinaryDraft, DoctorComponent, DoctorIssue,
-	DoctorStatus, EntityId, EntityRevision, HistoryItemDto, HistoryItemKindDto,
-	HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
+	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto, AccountSelectionModeDto,
+	AppServerCapability, ClientFailure, ClientProfile, ConversationNativeSettings,
+	ConversationRecoveryAction, ConversationState, ConversationSummary, DesktopOrdinaryDraft,
+	DoctorComponent, DoctorIssue, DoctorStatus, EntityId, EntityRevision, HistoryItemDto,
+	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
 	NativeProcessDiagnostics, WireText,
 };
 #[cfg(feature = "visual-capture")] use decodex_protocol::{ConversationTitle, ProviderThreadId};
@@ -1297,6 +1296,14 @@ impl Shell {
 		cx.notify();
 	}
 
+	fn toggle_account_route(&mut self, account: &EntityId, fixed: bool, cx: &mut Context<Self>) {
+		if fixed {
+			self.select_balanced_accounts(cx);
+		} else {
+			self.select_fixed_account(account, None, cx);
+		}
+	}
+
 	fn account_logout_armed(&self, account: &AccountDto) -> bool {
 		self.pending_account_logout.as_ref().is_some_and(|(id, revision, deadline)| {
 			*id == account.account_id
@@ -2394,12 +2401,15 @@ struct AccountRowPresentation {
 	feedback: Option<(String, u32)>,
 	controls_busy: bool,
 	email: Option<String>,
+	plan: Option<WireText>,
+	quotas: [(&'static str, AccountQuotaWindowDto); 2],
 	reset_fill: Option<ResetFill>,
 	index: usize,
 	expanded: bool,
 	routing_revision: Option<EntityRevision>,
 	fixed: bool,
 	can_manage: bool,
+	can_reorder: bool,
 	can_route: bool,
 	login_available: bool,
 	logout_pending: bool,
@@ -3655,6 +3665,9 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 		.enumerate()
 		.map(|(index, account)| {
 			let account_state = account_feedback::for_account(shell, account);
+			let plan = account_activity::current_result(shell, account)
+				.and_then(account_activity::plan)
+				.cloned();
 			let row = account_pool_row(
 				account,
 				AccountRowPresentation {
@@ -3675,13 +3688,19 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 						.map(|feedback| (feedback.message, feedback.tone.color()))
 						.or(account_state),
 					email: shell.account_emails.get(account),
+					plan,
+					quotas: shell.account_quota_windows(account),
 					controls_busy: snapshot.controls_busy(),
 					index,
 					expanded: shell.expanded_accounts.contains(&account.account_id),
 					routing_revision: snapshot.routing.as_ref().map(|routing| routing.revision),
 					fixed: fixed == Some(&account.account_id),
-					can_manage: snapshot.can_manage,
-					can_route: snapshot.can_route,
+					can_manage: snapshot.can_manage && !snapshot.controls_busy(),
+					can_reorder: snapshot.can_manage
+						&& !snapshot.controls_busy()
+						&& snapshot.routing.is_some()
+						&& snapshot.accounts.len() > 1,
+					can_route: snapshot.can_route && !snapshot.controls_busy(),
 					login_available: shell.account_login.is_some()
 						&& shell.account_login_task.is_none(),
 					logout_pending: shell.account_logout_armed(account),
@@ -3690,12 +3709,14 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 			);
 			let target = account.account_id.clone();
 
-			gpui::div()
+			ui_theme::settings_panel(row)
 				.id(("account-card", index))
 				.flex_none()
 				.group(SharedString::from(format!("account-card-{index}")))
 				.debug_selector(move || format!("account-card-{index}"))
 				.w_full()
+				.px_0()
+				.rounded(gpui::px(12.))
 				.overflow_hidden()
 				.when(snapshot.can_manage, |row| {
 					row.drag_over::<AccountDrag>(|style, _, _, _| {
@@ -3707,7 +3728,6 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 				})
 				.flex()
 				.flex_col()
-				.child(row)
 				.children(account_login_replacement(shell, account, cx))
 				.child(crate::ui_motion::settings_disclosure(
 					SharedString::from(format!(
@@ -3718,10 +3738,8 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 					|| {
 						gpui::div()
 							.w_full()
-							.border_t_1()
-							.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 							.px(gpui::px(12.))
-							.py(gpui::px(8.))
+							.pb(gpui::px(10.))
 							.flex()
 							.flex_col()
 							.gap(gpui::px(8.))
@@ -3806,13 +3824,15 @@ fn account_operation_feedback(shell: &Shell) -> Option<Feedback> {
 fn account_list_feedback(snapshot: &AccountsSnapshot) -> Option<Feedback> {
 	match snapshot.load {
 		AccountsLoadState::Ready => None,
-		AccountsLoadState::NeverRequested | AccountsLoadState::Loading
-			if !snapshot.accounts.is_empty() =>
-			None,
 		AccountsLoadState::NeverRequested | AccountsLoadState::Loading =>
-			Some(Feedback::info("Loading accounts…")),
-		AccountsLoadState::Refused => Some(Feedback::error(accounts_load_label(snapshot.load))),
-		_ => Some(Feedback::warning(accounts_load_label(snapshot.load))),
+			snapshot.accounts.is_empty().then(|| Feedback::info("Loading accounts…")),
+		AccountsLoadState::Offline => Some(Feedback::warning("Account service offline.")),
+		AccountsLoadState::Stale =>
+			Some(Feedback::warning("Account data may be out of date. Reopen Accounts to refresh.")),
+		AccountsLoadState::Unavailable =>
+			Some(Feedback::warning("Accounts unavailable. Reopen Accounts to retry.")),
+		AccountsLoadState::Refused =>
+			Some(Feedback::error("Invalid account response. Reopen Accounts to retry.")),
 	}
 }
 
@@ -3842,25 +3862,16 @@ fn account_login_feedback(shell: &Shell) -> Option<Feedback> {
 
 fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 	let snapshot = &shell.accounts;
-	let rows = account_pool_rows(shell, cx);
-	let count = snapshot.accounts.len();
-	let header = ui_theme::settings_rows()
-		.child(account_pool_header(shell, cx))
-		.children(
-			account_operation_feedback(shell)
-				.filter(|_| {
-					shell.account_status_target.as_ref().is_none_or(|target| {
-						!snapshot.accounts.iter().any(|account| &account.account_id == target)
-					})
-				})
-				.and_then(|feedback| {
-					ui_feedback::inline_feedback("account-global-warning", "", &feedback)
-				}),
-		)
-		.children(account_list_feedback(snapshot).and_then(|feedback| {
-			ui_feedback::inline_feedback("account-list-feedback", "", &feedback)
-		}))
-		.children(account_login_progress(shell));
+	let has_accounts = !snapshot.accounts.is_empty();
+	let show_management = has_accounts
+		&& matches!(snapshot.load, AccountsLoadState::Ready | AccountsLoadState::Loading);
+	let operation_feedback = account_operation_feedback(shell)
+		.filter(|_| {
+			shell.account_status_target.as_ref().is_none_or(|target| {
+				!snapshot.accounts.iter().any(|account| &account.account_id == target)
+			})
+		})
+		.and_then(|feedback| ui_feedback::inline_feedback("account-global-warning", "", &feedback));
 
 	gpui::div()
 		.flex_1()
@@ -3874,51 +3885,128 @@ fn accounts_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 			ui_theme::settings_sections()
 				.max_w(gpui::px(SETTINGS_WIDTH))
 				.min_h_0()
-				.child(header)
-				.child(
-					gpui::div()
-						.id("account-list")
-						.debug_selector(|| "account-list".into())
-						.flex_initial()
-						.min_h_0()
-						.overflow_y_scroll()
-						.flex()
-						.flex_col()
-						.when(count == 0 && snapshot.load == AccountsLoadState::Ready, |list| {
-							list.child(empty_accounts())
-						})
-						.child(
-							ui_theme::settings_panel(ui_theme::settings_divided_rows(rows))
-								.px_0()
-								.flex_none(),
-						),
-				)
-				.child(
-					ui_theme::settings_panel(
-						shell.settings.update(cx, |settings, cx| settings.quota_control(cx)),
+				.children(account_list_state(shell, cx))
+				.when(show_management, |content| content.child(account_pool_header(shell, cx)))
+				.when(!show_management && shell.account_login_task.is_some(), |content| {
+					content.child(
+						gpui::div().flex().justify_end().child(account_login_controls(shell, cx)),
 					)
-					.flex_none(),
-				),
+				})
+				.children(operation_feedback)
+				.children(account_login_progress(shell))
+				.when(has_accounts, |content| {
+					content.child(
+						gpui::div()
+							.id("account-list")
+							.debug_selector(|| "account-list".into())
+							.flex_initial()
+							.min_h_0()
+							.overflow_y_scroll()
+							.flex()
+							.flex_col()
+							.gap(gpui::px(8.))
+							.children(account_pool_rows(shell, cx)),
+					)
+				})
+				.when(show_management, |content| {
+					content.child(
+						ui_theme::settings_panel(
+							shell.settings.update(cx, |settings, cx| settings.quota_control(cx)),
+						)
+						.flex_none(),
+					)
+				}),
 		)
 		.into_any_element()
 }
 
-fn empty_accounts() -> impl IntoElement {
-	gpui::div()
-		.h(gpui::px(100.0))
-		.flex()
-		.flex_col()
-		.items_center()
-		.justify_center()
-		.gap_2()
-		.rounded(gpui::px(12.0))
-		.border_1()
-		.border_color(ui_theme::rgba(0xffffff0d))
-		.bg(ui_theme::rgba(0xffffff04))
-		.text_size(gpui::px(11.0))
-		.text_color(ui_theme::rgb(WB_TEXT_MUTED))
-		.debug_selector(|| "accounts-empty".into())
-		.child("No accounts added")
+fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+	let has_accounts = !shell.accounts.accounts.is_empty();
+	let panel = |row| Some(ui_theme::settings_panel(row).flex_none().into_any_element());
+	let (title, detail, tone) = match shell.accounts.load {
+		AccountsLoadState::Ready if has_accounts => return None,
+		AccountsLoadState::Ready =>
+			return panel(
+				ui_theme::settings_row()
+					.debug_selector(|| "accounts-empty".into())
+					.gap_2()
+					.child(workspace_symbols::icon_sized(
+						workspace_symbols::Symbol::TeamMembers,
+						14.,
+					))
+					.child(ui_theme::settings_label("No accounts added", ""))
+					.when(
+						shell.account_login.is_some() && shell.account_login_task.is_none(),
+						|row| row.child(account_login_controls(shell, cx)),
+					),
+			),
+		AccountsLoadState::NeverRequested | AccountsLoadState::Loading => {
+			let title = if has_accounts { "Refreshing accounts…" } else { "Loading accounts…" };
+
+			return panel(
+				ui_theme::settings_row()
+					.debug_selector(|| "accounts-loading".into())
+					.gap_2()
+					.child(crate::ui_loading::progress(title))
+					.child(ui_theme::settings_label(title, "")),
+			);
+		},
+		AccountsLoadState::Offline => (
+			"Account service offline",
+			"Decodex could not reach the account service.",
+			Tone::Warning,
+		),
+		AccountsLoadState::Stale => (
+			"Account list needs a refresh",
+			"Reload accounts to see their current status.",
+			Tone::Warning,
+		),
+		AccountsLoadState::Unavailable => (
+			"Accounts unavailable",
+			"The account service could not load your accounts.",
+			Tone::Warning,
+		),
+		AccountsLoadState::Refused => (
+			"Could not load accounts",
+			"The account service returned an invalid response.",
+			Tone::Error,
+		),
+	};
+	let offline = shell.accounts.load == AccountsLoadState::Offline;
+	let (id, label) = if offline {
+		("accounts-open-diagnostics", "Open Diagnostics")
+	} else {
+		("accounts-retry", "Retry")
+	};
+	let recover = move |shell: &mut Shell, cx: &mut Context<Shell>| {
+		if offline {
+			shell.open_settings(Destination::Health, cx);
+		} else {
+			shell.accounts_controller.refresh();
+			shell.synchronize_accounts();
+			cx.notify();
+		}
+	};
+
+	panel(
+		ui_theme::settings_row()
+			.debug_selector(|| "accounts-unavailable".into())
+			.gap_2()
+			.child(tone.icon())
+			.child(ui_theme::settings_label(title, detail))
+			.child(
+				ui_theme::settings_button(id, label)
+					.on_click(cx.listener(move |shell, _, _, cx| recover(shell, cx)))
+					.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+						if !event.is_held
+							&& ["enter", "space"].contains(&event.keystroke.key.as_str())
+						{
+							recover(shell, cx);
+							cx.stop_propagation();
+						}
+					})),
+			),
+	)
 }
 
 fn account_mode_button(selected: bool, can_manage: bool, cx: &mut Context<Shell>) -> AnyElement {
@@ -4240,7 +4328,6 @@ fn account_pool_row(
 		.on_click(cx.listener(move |shell, _, _, cx| {
 			shell.toggle_account_activity(activity_id.clone(), cx);
 		}))
-		.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 		.child(summary)
 		.children(presentation.feedback.as_ref().map(|(text, color)| AccountFeedback {
 			id: format!("account-feedback-{}", account.account_id.as_str()).into(),
@@ -4263,114 +4350,108 @@ fn account_pool_summary(
 	presentation: AccountRowPresentation,
 	cx: &mut Context<Shell>,
 ) -> AnyElement {
-	let AccountRowPresentation { index, fixed, can_route, .. } = presentation;
-	let account_id = account.account_id.clone();
+	let index = presentation.index;
 	let enabled = account.enabled;
 	let needs_login = account_needs_login(account);
-	let unsupported_plan =
-		account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
-	let quota_windows = [("5h", account.five_hour_quota), ("7d", account.seven_day_quota)];
-	let show_quota = !needs_login
-		&& !unsupported_plan
-		&& quota_windows
-			.iter()
-			.any(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable);
-	let pin_enabled = can_route && enabled && !unsupported_plan;
-
-	gpui::div()
+	let unsupported = account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
+	let quota_windows = presentation
+		.quotas
+		.into_iter()
+		.filter(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable)
+		.map(|(label, quota)| quota_meter::meter(label, quota, presentation.reset_fill.clone()))
+		.collect::<Vec<_>>();
+	let header = gpui::div()
 		.id(("account-summary", index))
-		.min_h(gpui::px(32.))
+		.min_h(gpui::px(28.))
 		.flex()
 		.min_w_0()
 		.items_center()
-		.gap(gpui::px(8.0))
+		.gap_2()
 		.child(account_row_identity(account, &presentation, cx))
-		.when(show_quota, |row| {
-			row.child(
-				gpui::div()
-					.debug_selector(move || format!("account-quota-{index}"))
-					.w(gpui::px(280.))
-					.flex_none()
-					.flex()
-					.flex_col()
-					.gap(gpui::px(2.))
-					.opacity(if enabled { 1. } else { 0.45 })
-					.children(
-						quota_windows
-							.into_iter()
-							.filter(|(_, quota)| {
-								quota.result != AccountQuotaStateDto::NotApplicable
-							})
-							.map(|(label, quota)| {
-								quota_meter::meter(label, quota, presentation.reset_fill.clone())
-							}),
-					),
-			)
-		})
-		.when(presentation.can_manage, |row| {
+		.when(presentation.can_reorder, |row| {
 			row.child(account_reorder_handle(account, &presentation, cx))
 		})
 		.child(
 			ui_theme::inline_action_group()
-				.when(!needs_login, |row| {
-					row.child(
-						ui_theme::inline_action_slot()
-							.id(("account-pin", index))
-							.debug_selector(move || format!("account-pin-{index}"))
-							.role(Role::Button)
-							.aria_label(format!(
-								"Route new conversations to {}",
-								account.alias.as_str()
-							))
-							.rounded(gpui::px(7.0))
-							.bg(if fixed {
-								ui_theme::rgba(0x8baaf738)
-							} else {
-								ui_theme::rgba(0x00000000)
-							})
-							.text_size(gpui::px(11.0))
-							.text_color(if fixed {
-								ui_theme::rgb(WB_BLUE)
-							} else {
-								ui_theme::rgb(WB_TEXT_MUTED)
-							})
-							.on_click(cx.listener(move |shell, _, _, cx| {
-								cx.stop_propagation();
-
-								if pin_enabled {
-									shell.select_fixed_account(&account_id, None, cx);
-								}
-							}))
-							.when(pin_enabled, |button| {
-								button
-									.cursor_pointer()
-									.hover(|element| {
-										element
-											.bg(ui_theme::rgba(crate::ui_theme::HOVER_FILL))
-											.text_color(ui_theme::rgb(WB_TEXT))
-									})
-									.active(|element| element.bg(ui_theme::rgba(PRESSED_FILL)))
-							})
-							.child(workspace_symbols::icon(if fixed {
-								workspace_symbols::Symbol::AccountRouteActive
-							} else {
-								workspace_symbols::Symbol::AccountRoute
-							}))
-							.smooth(),
+				.when(!needs_login && !unsupported, |row| {
+					row.child(account_route_control(account, &presentation, cx)).child(
+						account_power_control(
+							account,
+							index,
+							presentation.can_manage,
+							presentation.controls_busy,
+							cx,
+						),
 					)
 				})
-				.when(!needs_login, |row| {
-					row.child(account_power_control(
-						account,
-						index,
-						presentation.can_manage,
-						presentation.controls_busy,
-						cx,
-					))
-				})
 				.child(account_management_actions(account, &presentation, cx)),
-		)
+		);
+
+	gpui::div()
+		.w_full()
+		.flex()
+		.flex_col()
+		.gap_1()
+		.child(header)
+		.when(!needs_login && !unsupported && !quota_windows.is_empty(), |row| {
+			row.child(
+				gpui::div()
+					.debug_selector(move || format!("account-quota-{index}"))
+					.w_full()
+					.min_w_0()
+					.flex()
+					.flex_col()
+					.gap(gpui::px(2.))
+					.opacity(if enabled { 1. } else { 0.45 })
+					.children(quota_windows),
+			)
+		})
 		.into_any_element()
+}
+
+fn account_route_control(
+	account: &AccountDto,
+	presentation: &AccountRowPresentation,
+	cx: &mut Context<Shell>,
+) -> AnyElement {
+	use workspace_symbols::Symbol;
+	let fixed = presentation.fixed;
+	let can_route = presentation.can_route
+		&& (fixed
+			|| (account.enabled
+				&& account.unsettled_operation.is_none()
+				&& matches!(
+					account.lifecycle_readiness,
+					AccountLifecycleReadinessDto::Ready
+						| AccountLifecycleReadinessDto::CallbackCapabilityUnready
+				)));
+	let id = account.account_id.clone();
+	let key_id = id.clone();
+
+	account_icon_action(
+		"account-pin",
+		presentation.index,
+		if fixed { "Use automatic routing" } else { "Route through this account" },
+		if fixed { Symbol::AccountRouteActive } else { Symbol::AccountRoute },
+		can_route,
+		Tone::Neutral,
+	)
+	.when(fixed, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
+	.on_click(cx.listener(move |shell, _, _, cx| {
+		cx.stop_propagation();
+		if can_route {
+			shell.toggle_account_route(&id, fixed, cx);
+		}
+	}))
+	.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
+		if can_route && !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str())
+		{
+			cx.stop_propagation();
+			shell.toggle_account_route(&key_id, fixed, cx);
+		}
+	}))
+	.smooth()
+	.into_any_element()
 }
 
 // A separate handle keeps disclosure, actions, and card-strip scrolling independent.
@@ -4437,6 +4518,7 @@ fn account_power_control(
 		Tone::Neutral,
 	)
 	.when(busy, |button| button.opacity(1.0))
+	.when(enabled, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
 	.role(Role::Switch)
 	.aria_label(format!("Account {} enabled", account.alias.as_str()))
 	.aria_toggled(if enabled { Toggled::True } else { Toggled::False })
@@ -4478,7 +4560,6 @@ fn account_management_actions(
 	let keyboard_recovery_operation_id = login_recovery_operation_id.clone();
 
 	ui_theme::spaced_actions()
-		.when(!needs_login, |row| row.ml(gpui::px(ui_theme::ACTION_GROUP_GAP)))
 		.when(needs_login, |row| {
 			row.child(
 				account_icon_action(
@@ -4528,7 +4609,11 @@ fn account_management_actions(
 				} else {
 					"Remove account from Decodex"
 				},
-				workspace_symbols::Symbol::AccountLogout,
+				if presentation.logout_pending {
+					workspace_symbols::Symbol::Confirm
+				} else {
+					workspace_symbols::Symbol::AccountLogout
+				},
 				presentation.can_manage,
 				if presentation.logout_pending { Tone::Error } else { Tone::Neutral },
 			)
@@ -4628,18 +4713,6 @@ fn account_readiness_label(readiness: AccountLifecycleReadinessDto) -> &'static 
 		AccountLifecycleReadinessDto::CallbackCapabilityUnready =>
 			"Conversation routing unavailable",
 		AccountLifecycleReadinessDto::Tombstoned => "Removed from Decodex",
-	}
-}
-
-fn accounts_load_label(load: AccountsLoadState) -> &'static str {
-	match load {
-		AccountsLoadState::NeverRequested => "Accounts not loaded.",
-		AccountsLoadState::Loading => "Loading accounts…",
-		AccountsLoadState::Ready => "Accounts up to date.",
-		AccountsLoadState::Offline => "Account service offline.",
-		AccountsLoadState::Stale => "Account data may be out of date. Reopen Accounts to refresh.",
-		AccountsLoadState::Unavailable => "Accounts unavailable. Reopen Accounts to retry.",
-		AccountsLoadState::Refused => "Invalid account response. Reopen Accounts to retry.",
 	}
 }
 
@@ -6584,7 +6657,12 @@ fn account_pool_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 					})
 					.on_click(cx.listener(|shell, _, _, cx| shell.toggle_account_emails(cx))),
 				)
-				.child(account_login_controls(shell, cx)),
+				.when(
+					shell.account_login_task.is_some()
+						|| (shell.accounts.load == AccountsLoadState::Ready
+							&& shell.account_login.is_some()),
+					|row| row.child(account_login_controls(shell, cx)),
+				),
 		)
 		.into_any_element()
 }
@@ -6660,6 +6738,13 @@ fn account_row_identity(
 					},
 				),
 		)
+		.children(presentation.plan.as_ref().map(|plan| {
+			gpui::div()
+				.flex_none()
+				.text_size(gpui::px(SETTINGS_HELP_SIZE))
+				.text_color(ui_theme::rgb(WB_TEXT_MUTED))
+				.child(plan.as_str().to_owned())
+		}))
 		.child(workspace_symbols::process_chevron(
 			SharedString::from(format!("account-details-chevron-{index}")),
 			presentation.expanded,
@@ -7075,12 +7160,18 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn account_first_read_does_not_claim_an_empty_pool(cx: &mut TestAppContext) {
+	fn accounts_distinguish_loading_empty_and_unavailable(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
 
-		for load in
-			[AccountsLoadState::Loading, AccountsLoadState::Ready, AccountsLoadState::Offline]
-		{
+		for (load, state, recovery) in [
+			(AccountsLoadState::NeverRequested, "accounts-loading", None),
+			(AccountsLoadState::Loading, "accounts-loading", None),
+			(AccountsLoadState::Ready, "accounts-empty", None),
+			(AccountsLoadState::Stale, "accounts-unavailable", Some("accounts-retry")),
+			(AccountsLoadState::Unavailable, "accounts-unavailable", Some("accounts-retry")),
+			(AccountsLoadState::Refused, "accounts-unavailable", Some("accounts-retry")),
+			(AccountsLoadState::Offline, "accounts-unavailable", Some("accounts-open-diagnostics")),
+		] {
 			shell.update(visual, |s, cx| {
 				s.visual_accounts_and_health();
 				s.accounts.accounts.clear();
@@ -7094,26 +7185,23 @@ mod tests {
 
 			visual.update(crate::ui_frame::draw_current_frame);
 
-			assert_eq!(
-				visual.debug_bounds("accounts-empty").is_some(),
-				load == AccountsLoadState::Ready
-			);
-			assert_eq!(
-				visual.debug_bounds("account-list-feedback").is_some(),
-				load != AccountsLoadState::Ready
-			);
-
-			shell.read_with(visual, |s, _| {
+			for selector in ["accounts-loading", "accounts-empty", "accounts-unavailable"] {
+				assert_eq!(visual.debug_bounds(selector).is_some(), selector == state, "{load:?}");
+			}
+			for selector in ["accounts-retry", "accounts-open-diagnostics"] {
 				assert_eq!(
-					shell::account_list_feedback(&s.accounts).map(|feedback| feedback.tone),
-					match load {
-						AccountsLoadState::Loading => Some(crate::ui_feedback::Tone::Info),
-						AccountsLoadState::Offline => Some(crate::ui_feedback::Tone::Warning),
-						_ => None,
-					}
+					visual.debug_bounds(selector).is_some(),
+					recovery == Some(selector),
+					"{load:?}"
 				);
-			});
+			}
+			assert!(visual.debug_bounds("account-toolbar").is_none());
+			assert!(visual.debug_bounds("account-email-visibility").is_none());
 		}
+
+		let diagnostics = visual.debug_bounds("accounts-open-diagnostics").unwrap();
+		visual.simulate_click(diagnostics.center(), Default::default());
+		assert_eq!(shell.read_with(visual, |s, _| s.settings_selected), Destination::Health);
 	}
 
 	#[gpui::test]
@@ -7191,6 +7279,7 @@ mod tests {
 			let toolbar = visual.debug_bounds("account-toolbar").unwrap();
 			let routing = visual.debug_bounds("account-routing-controls").unwrap();
 			let actions = visual.debug_bounds("account-login-controls").unwrap();
+			let feedback = visual.debug_bounds("account-login-feedback").unwrap();
 			assert!(visual.debug_bounds("account-login-browser").is_none());
 			assert!(visual.debug_bounds("account-login-device").is_none());
 			assert!(
@@ -7201,6 +7290,7 @@ mod tests {
 				actions.right() <= toolbar.right(),
 				"all login actions must fit the minimum window"
 			);
+			assert!(feedback.top() - toolbar.bottom() >= gpui::px(ui_theme::SETTINGS_GROUP_GAP));
 			let bounds = visual.debug_bounds("account-login-copy").expect("sign-in copy button");
 
 			visual.simulate_click(bounds.center(), gpui::Modifiers::default());

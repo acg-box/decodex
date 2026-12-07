@@ -34,11 +34,7 @@ pub(super) fn summary(
 						| AccountLifecycleReadinessDto::CallbackCapabilityUnready
 				)));
 	let choose = id.clone();
-	let state = shell
-		.account_activity
-		.get(id)
-		.filter(|(snapshot, _)| snapshot.selected_revision == Some(account.account_revision))
-		.and_then(|(snapshot, _)| snapshot.result.as_ref());
+	let state = shell::account_activity::current_result(shell, account);
 	// Readable historical usage survives a missing or removed credential. Only a failed provider
 	// authentication or a recoverable refresh replaces the usage controls with sign-in.
 	let profile_requires_login = match state {
@@ -52,13 +48,7 @@ pub(super) fn summary(
 		|| account.observed_state == decodex_protocol::AccountObservedStateDto::AuthFailed
 		|| profile_requires_login
 		|| shell::account_login_recovery_operation_id(account).is_some();
-	let plan = match state {
-		Some(
-			AccountProfileResult::Current(p) | AccountProfileResult::Cached { profile: p, .. },
-		) => p.plan_type.as_ref(),
-		Some(AccountProfileResult::Unavailable { plan_type, .. }) => plan_type.as_ref(),
-		_ => None,
-	};
+	let plan = state.and_then(shell::account_activity::plan);
 	let identity = div()
 		.flex_1()
 		.min_w_0()
@@ -123,11 +113,7 @@ pub(super) fn summary(
 					.tint(if fixed { colors.accent } else { colors.secondary }),
 					move |_, cx| {
 						let _ = shell_ref.update(cx, |s, sx| {
-							if fixed {
-								s.select_balanced_accounts(sx)
-							} else {
-								s.select_fixed_account(&route, None, sx)
-							}
+							s.toggle_account_route(&route, fixed, sx);
 						});
 					},
 				)

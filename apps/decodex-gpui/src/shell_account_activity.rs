@@ -14,11 +14,10 @@ use crate::{
 	ui_feedback::{self, Feedback},
 	ui_theme,
 };
+#[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountProfileEmailDto;
 use decodex_protocol::{
-	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileResult,
+	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileResult, WireText,
 };
-#[cfg(any(test, feature = "visual-capture"))]
-use decodex_protocol::{AccountProfileEmailDto, WireText};
 
 #[cfg(any(test, feature = "visual-capture"))]
 impl Shell {
@@ -59,6 +58,25 @@ impl Shell {
 
 pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
 	panel_with_metrics(shell, account, |profile| settings_metrics(account, profile), chart)
+}
+
+pub(super) fn current_result<'a>(
+	shell: &'a Shell,
+	account: &AccountDto,
+) -> Option<&'a AccountProfileResult> {
+	shell
+		.account_activity
+		.get(&account.account_id)
+		.filter(|(snapshot, _)| snapshot.selected_revision == Some(account.account_revision))
+		.and_then(|(snapshot, _)| snapshot.result.as_ref())
+}
+
+pub(super) fn plan(result: &AccountProfileResult) -> Option<&WireText> {
+	match result {
+		AccountProfileResult::Current(profile) | AccountProfileResult::Cached { profile, .. } =>
+			profile.plan_type.as_ref(),
+		AccountProfileResult::Unavailable { plan_type, .. } => plan_type.as_ref(),
+	}
 }
 
 pub(super) fn panel_with_metrics(
