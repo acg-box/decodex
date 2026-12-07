@@ -4509,7 +4509,7 @@ mod tests {
 			inspect
 		);
 
-		let mut ordinary = account;
+		let mut ordinary = account.clone();
 		ordinary.credits = Some(super::AccountCreditsDto {
 			has_credits: false,
 			unlimited: false,
