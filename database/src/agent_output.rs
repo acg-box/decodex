@@ -25,6 +25,66 @@ pub struct AgentLiveOutput {
 	pub kind: String,
 }
 
+pub struct AgentScheduledFollowupReceipt {
+	pub occurrence_id: i64,
+	pub task_id: Option<String>,
+	pub due_at_micros: i64,
+	pub interval_seconds: Option<u32>,
+	pub instruction: Option<String>,
+}
+
+// The inbox kind also serves untimed work assignments. Match source keys and
+// payload facts before projecting a schedule, including old non-JSON receipts.
+const SCHEDULED_FOLLOWUP_OCCURRENCES: &str = "
+	WITH deliveries AS (
+		SELECT e.id,e.source_event_id,e.work_item_id,e.delivered_turn_id AS turn_id,e.event_kind,
+			CASE WHEN e.event_kind='followup_due' AND json_valid(e.source_event_id)
+				THEN e.source_event_id ELSE '[]' END AS source,
+			CASE WHEN e.event_kind='followup_due' AND json_valid(e.payload)
+				THEN e.payload ELSE '{}' END AS payload
+		FROM agent_work_items origin
+		CROSS JOIN agent_inbox_events e ON e.work_item_id=origin.id
+		JOIN json_each(?3) requested ON requested.value=e.delivered_turn_id
+		WHERE e.delivery_work_item_id=?1
+			AND e.event_kind IN ('followup_due','user_message','async_question_answer')
+	), eligible AS (
+		SELECT turn_id FROM deliveries GROUP BY turn_id
+		HAVING max(event_kind='followup_due')
+			AND NOT max(event_kind IN ('user_message','async_question_answer'))
+	), due AS (
+		SELECT d.id,d.source_event_id,d.work_item_id,d.turn_id,d.source,
+			json_extract(d.source,'$[0]') AS kind,
+			json_extract(d.payload,'$.wakeId') AS task_id,
+			json_extract(d.payload,'$.dueAtMicros') AS due_at_micros,
+			CASE WHEN json_type(d.payload,'$.instruction')='text'
+				THEN json_extract(d.payload,'$.instruction') END AS instruction
+		FROM deliveries d JOIN eligible USING(turn_id)
+		WHERE d.event_kind='followup_due'
+			AND json_extract(d.source,'$[1]')=d.work_item_id
+			AND NOT EXISTS(SELECT 1 FROM agent_capacity_retries retry
+				WHERE retry.work_item_id=?1 AND retry.retry_turn_id=d.turn_id)
+			AND (
+				EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2
+					AND (?4 OR w.active_turn_id=d.turn_id))
+				OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1
+					AND terminal.event_kind IN ('agent_turn_completed','worker_turn_completed')
+					AND terminal.source_event_id=json_array('turn/completed',?2,d.turn_id))
+				OR EXISTS(SELECT 1 FROM agent_inbox_events execution WHERE execution.work_item_id=?1
+					AND execution.event_kind='turn_execution'
+					AND execution.source_event_id=json_array('turn_execution',?1,?2,d.turn_id))
+			)
+	), occurrences AS (
+		SELECT * FROM due
+		WHERE typeof(due_at_micros)='integer' AND due_at_micros>0
+			AND (
+				(kind IN ('agent_wake_due','assistant_wake_due') AND json_array_length(source)=4
+					AND typeof(task_id)='text' AND length(CAST(task_id AS BLOB)) BETWEEN 1 AND 128
+					AND json_extract(source,'$[2]')=task_id AND json_extract(source,'$[3]')=due_at_micros)
+				OR (kind='followup_due' AND json_array_length(source)=3 AND task_id IS NULL
+					AND json_extract(source,'$[2]')=due_at_micros)
+			)
+	)";
+
 impl SqliteStore {
 	/// Retire display-only output after the native source invalidates its history.
 	/// Submission receipts and durable conversation facts are not changed.
@@ -475,44 +535,78 @@ impl SqliteStore {
 		thread: String,
 		turns: BTreeSet<String>,
 	) -> Result<BTreeSet<String>, StoreError> {
-		if work.is_empty()
-			|| work.len() > 512
-			|| thread.is_empty()
-			|| thread.len() > 512
-			|| turns.len() > 100
-			|| turns.iter().any(|turn| turn.is_empty() || turn.len() > 512)
-		{
-			return Err(StoreError::InvalidInput("invalid follow-up turns"));
-		}
+		validate_followup_turns(&work, &thread, &turns)?;
 		if turns.is_empty() {
 			return Ok(turns);
 		}
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
 		self.run(move |connection| {
 			connection
-				.prepare(
-					"WITH deliveries(turn_id) AS (
-					SELECT e.delivered_turn_id
-					FROM agent_work_items origin
-					CROSS JOIN agent_inbox_events e ON e.work_item_id=origin.id
-					JOIN json_each(?3) requested ON requested.value=e.delivered_turn_id
-					WHERE e.delivery_work_item_id=?1
-						AND e.event_kind IN ('followup_due','user_message','async_question_answer')
-					GROUP BY e.delivered_turn_id
-					HAVING max(e.event_kind='followup_due')
-						AND NOT max(e.event_kind IN ('user_message','async_question_answer'))
-				)
-				SELECT turn_id FROM deliveries
-				WHERE (EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2)
-					OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1
-						AND terminal.source_event_id=json_array('turn/completed',?2,deliveries.turn_id)))
-					AND NOT EXISTS(SELECT 1 FROM agent_capacity_retries retry WHERE retry.work_item_id=?1
-						AND retry.retry_turn_id=deliveries.turn_id)",
-				)
+				.prepare(&format!(
+					"{SCHEDULED_FOLLOWUP_OCCURRENCES} SELECT DISTINCT turn_id FROM occurrences"
+				))
 				.map_err(error::sqlite_error)?
-				.query_map(rusqlite::params![work, thread, turns], |row| row.get(0))
+				.query_map(rusqlite::params![work, thread, turns, true], |row| row.get(0))
 				.map_err(error::sqlite_error)?
 				.collect::<Result<BTreeSet<_>, _>>()
+				.map_err(|error| error::sqlite_error(error).into())
+		})
+		.await
+	}
+
+	/// Read exact occurrence receipts in ascending order, independent of current schedules.
+	pub async fn read_agent_scheduled_followup_occurrences(
+		&self,
+		work: String,
+		thread: String,
+		turn: String,
+		after: Option<i64>,
+		limit: usize,
+	) -> Result<Vec<AgentScheduledFollowupReceipt>, StoreError> {
+		let turns = [turn].into();
+		validate_followup_turns(&work, &thread, &turns)?;
+		if after.is_some_and(|id| id <= 0) || !(1..=100).contains(&limit) {
+			return Err(StoreError::InvalidInput("invalid follow-up page"));
+		}
+		let turns = serde_json::to_string(&turns).expect("serializable identities");
+		let after = after.unwrap_or(0);
+		self.run(move |connection| {
+			connection
+				.prepare(&format!(
+					"{SCHEDULED_FOLLOWUP_OCCURRENCES}
+				SELECT o.id,o.task_id,o.due_at_micros,o.instruction,
+					CASE WHEN json_valid(advance.payload) THEN
+						CASE WHEN json_extract(advance.payload,'$.id')=o.task_id
+							AND json_extract(advance.payload,'$.value.id')=o.task_id
+							THEN json_extract(advance.payload,'$.value.interval_seconds') END
+					END AS interval_seconds
+				FROM occurrences o LEFT JOIN agent_inbox_events advance
+					ON advance.source_event_id=o.source_event_id || ':advance'
+					AND advance.work_item_id=o.work_item_id
+					AND advance.event_kind=CASE o.kind WHEN 'agent_wake_due' THEN 'agent_internal_wake'
+						WHEN 'assistant_wake_due' THEN 'assistant_internal_wake' END
+				WHERE o.id>?5 ORDER BY o.id LIMIT ?6",
+				))
+				.map_err(error::sqlite_error)?
+				.query_map(
+					rusqlite::params![work, thread, turns, false, after, limit as u16],
+					|row| {
+						let interval_seconds = match row.get_ref(4)? {
+							rusqlite::types::ValueRef::Integer(value) =>
+								u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
+							_ => None,
+						};
+						Ok(AgentScheduledFollowupReceipt {
+							occurrence_id: row.get(0)?,
+							task_id: row.get(1)?,
+							due_at_micros: row.get(2)?,
+							instruction: row.get(3)?,
+							interval_seconds,
+						})
+					},
+				)
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
 				.map_err(|error| error::sqlite_error(error).into())
 		})
 		.await
@@ -701,6 +795,20 @@ pub(crate) fn retain_partial_output(
 		tx.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,?2,'partial_output',?3,?4,'resolved','Display-only unfinished output',?4,?2,?5) ON CONFLICT(source_event_id) DO NOTHING",rusqlite::params![source,work,value.to_string(),now,turn]).map_err(error::sqlite_error)?;
 	}
 
+	Ok(())
+}
+
+fn validate_followup_turns(
+	work: &str,
+	thread: &str,
+	turns: &BTreeSet<String>,
+) -> Result<(), StoreError> {
+	if [work, thread].into_iter().any(|id| id.is_empty() || id.len() > 512)
+		|| turns.len() > 100
+		|| turns.iter().any(|turn| turn.is_empty() || turn.len() > 512)
+	{
+		return Err(StoreError::InvalidInput("invalid follow-up turns"));
+	}
 	Ok(())
 }
 

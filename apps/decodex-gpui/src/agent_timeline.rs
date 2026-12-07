@@ -7,6 +7,7 @@
 #[path = "agent_timeline_motion.rs"] mod motion;
 #[path = "agent_timeline_receipts.rs"] mod receipts;
 #[path = "agent_timeline_render.rs"] mod render;
+#[path = "agent_timeline_schedule.rs"] mod schedule;
 #[path = "agent_timeline_scroll.rs"] mod scroll;
 #[path = "agent_timeline_waits.rs"] mod waits;
 
@@ -1214,7 +1215,7 @@ impl AgentSurface {
 						.flex()
 						.flex_col()
 						.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
-						.child(render::scheduled_followup_source(&group.turn))
+						.child(self.scheduled_followup_marker(work, &group.turn, entry, cx))
 						.child(body)
 				} else {
 					body
@@ -1740,6 +1741,7 @@ pub(super) struct Timeline {
 	find: find::Panel,
 	arrival: ContentArrival,
 	preview: Preview,
+	schedule_inspection: Option<schedule::Inspection>,
 	input_receipts: InputReceipts,
 	pub task: Option<Task<()>>,
 	pub epoch: u64,
@@ -1919,6 +1921,7 @@ impl Timeline {
 
 	pub(super) fn cancel_read(&mut self) {
 		self.task = None;
+		self.schedule_inspection = None;
 
 		self.input_receipts.cancel_read();
 
@@ -2042,6 +2045,7 @@ impl Timeline {
 		self.revision = self.revision.wrapping_add(1);
 
 		self.preview.clear();
+		self.schedule_inspection = None;
 
 		self.viewport = Default::default();
 		self.arrivals = Default::default();
@@ -2133,6 +2137,7 @@ impl Timeline {
 		if self.binding.as_ref() != Some(&binding) {
 			self.expanded_turns.clear();
 			self.preview.clear();
+			self.schedule_inspection = None;
 			self.terminal_turns.clear();
 			self.scheduled_followup_turns.clear();
 		}

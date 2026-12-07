@@ -35,22 +35,23 @@ use crate::{
 	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentModelSelectionState,
 	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
 	AgentPermissionState, AgentReadStateResult, AgentRequestResult, AgentResourcesResult,
-	AgentSampleStatus, AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget,
-	AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult,
-	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello,
-	ClientMessage, CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome,
-	CommandPayload, CommandResultEnvelope, CorrelationId, DictationRequest, DictationStatus,
-	DoctorReport, EntityId, EntityRevision, IdempotencyKey, InitialModelCatalogRequest,
-	InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
-	MAX_AGENT_MEDIA_BYTES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
-	NativeAgentsResult, PrivateReviewDetailsResult, PromptDraft, PromptEditStatus,
-	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
-	PromptInputUploadStatus, ProtocolVersion, QueryEnvelope, QueryId, QueryPayload,
-	QueryResultPayload, ReceiptDisposition, Refusal, RefusalEnvelope, ResetCardDescriptorDto,
-	ResetCardInventoryResult, ResetCardOperationResult, ResultPayload, RetainedSessionConfig,
-	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
-	TaskRecapStatus, WireText, WorkDetailResult,
+	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
+	AgentSkillsTarget, AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult,
+	AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult,
+	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, CURRENT_VERSION,
+	ClientCommandId, ClientHello, ClientMessage, CodexAuthProjectionResult, CommandEnvelope,
+	CommandError, CommandOutcome, CommandPayload, CommandResultEnvelope, CorrelationId,
+	DictationRequest, DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
+	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
+	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+	MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus, NativeAgentsResult,
+	PrivateReviewDetailsResult, PromptDraft, PromptEditStatus, PromptForkResult,
+	PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus,
+	ProtocolVersion, QueryEnvelope, QueryId, QueryPayload, QueryResultPayload, ReceiptDisposition,
+	Refusal, RefusalEnvelope, ResetCardDescriptorDto, ResetCardInventoryResult,
+	ResetCardOperationResult, ResultPayload, RetainedSessionConfig, RetainedSessionFailure,
+	ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES, TaskRecapStatus, WireText,
+	WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
 	work::WorkPortfolio,
 };
@@ -2386,6 +2387,69 @@ impl AgentClient {
 			},
 			_ => Err(ClientFailure::ProtocolMalformed),
 		}
+	}
+
+	/// Read the recorded scheduled deliveries that triggered one native turn.
+	pub async fn scheduled_followup(
+		&self,
+		work_id: EntityId,
+		thread_id: EntityId,
+		turn_id: EntityId,
+		after: Option<i64>,
+	) -> Result<AgentScheduledFollowupResult, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if after.is_some_and(|id| id <= 0) {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner(
+				"scheduled-followup-details",
+				QueryPayload::GetAgentScheduledFollowup {
+					work_id: work_id.clone(),
+					thread_id: thread_id.clone(),
+					turn_id: turn_id.clone(),
+					after,
+				},
+			),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+
+		let QueryResultPayload::AgentScheduledFollowup(result) = completed.value else {
+			return Err(ClientFailure::ProtocolMalformed);
+		};
+		if let AgentScheduledFollowupResult::Available {
+			work_id: actual_work,
+			thread_id: actual_thread,
+			turn_id: actual_turn,
+			occurrences,
+			next_after,
+		} = &result
+		{
+			if actual_work != &work_id
+				|| actual_thread != &thread_id
+				|| actual_turn != &turn_id
+				|| occurrences.len() > MAX_SCHEDULED_FOLLOWUP_OCCURRENCES
+				|| next_after.is_some_and(|id| {
+					occurrences.last().is_none_or(|last| id != last.occurrence_id)
+				}) {
+				return Err(ClientFailure::ProtocolMalformed);
+			}
+			let mut previous = after.unwrap_or(0);
+			for occurrence in occurrences {
+				if occurrence.occurrence_id <= previous
+					|| occurrence.due_at_micros <= 0
+					|| occurrence.interval_seconds == Some(0)
+				{
+					return Err(ClientFailure::ProtocolMalformed);
+				}
+				previous = occurrence.occurrence_id;
+			}
+		}
+
+		Ok(result)
 	}
 
 	/// Read source-bound native integration observations without running the thread.

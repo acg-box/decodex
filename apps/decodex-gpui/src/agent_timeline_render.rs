@@ -87,9 +87,8 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 		)
 }
 
-pub(super) fn scheduled_followup_source(turn: &str) -> impl IntoElement {
+pub(super) fn scheduled_followup_source() -> Div {
 	ui_theme::metric_text()
-		.id(SharedString::from(format!("scheduled-followup-{turn}")))
 		.debug_selector(|| "native-scheduled-followup-source".into())
 		.flex()
 		.flex_none()

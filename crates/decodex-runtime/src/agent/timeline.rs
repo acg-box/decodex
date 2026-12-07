@@ -32,7 +32,7 @@ use decodex_protocol::{
 	AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId,
 };
 
-const MAX_TIMELINE_BYTES: usize = 60 * 1_024;
+pub(crate) const MAX_TIMELINE_BYTES: usize = 60 * 1_024;
 
 #[derive(Debug)]
 pub(crate) enum ProjectionError {
@@ -560,7 +560,7 @@ fn nullable_text(value: &Value, bound: usize) -> Option<Option<String>> {
 	(!text.is_empty() && text.len() <= bound).then(|| Some(text.into()))
 }
 
-fn visible_text(text: &str) -> (String, bool) {
+pub(crate) fn visible_text(text: &str) -> (String, bool) {
 	if decodex_core::contains_credential_material(text) {
 		return ("Sensitive details omitted".into(), true);
 	}

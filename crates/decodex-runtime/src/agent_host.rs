@@ -67,11 +67,13 @@ use decodex_protocol::{
 	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
 	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
 	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
-	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
-	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
-	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
-	AgentVoiceStatus, DictationRequest, DictationStatus, HistoryText, McpLoginPhase,
-	McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics,
+	AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentSearchSettingsResult,
+	AgentSkillsResult, AgentSnapshotDto, AgentStartDto, AgentToolExposureSurface,
+	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoicePhase,
+	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, DictationRequest,
+	DictationStatus, EntityId, HistoryText, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+	MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics,
+	WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -1104,6 +1106,95 @@ impl AgentHost {
 		}
 		self.enrich_timeline_spend(work, &mut result).await;
 
+		result
+	}
+
+	pub(crate) async fn scheduled_followup(
+		&self,
+		work_id: &EntityId,
+		thread_id: &EntityId,
+		turn_id: &EntityId,
+		after: Option<i64>,
+	) -> AgentScheduledFollowupResult {
+		let (work, thread) = (work_id.as_str(), thread_id.as_str());
+		let Some(before) = self.timeline_source(work, thread).await else {
+			return AgentScheduledFollowupResult::Unavailable;
+		};
+		let metadata = time::timeout(
+			Duration::from_secs(5),
+			before.client.thread_read(serde_json::json!({"threadId":thread})),
+		)
+		.await;
+		if !matches!(metadata, Ok(Ok(value)) if value["thread"]["id"] == thread) {
+			return AgentScheduledFollowupResult::Unavailable;
+		}
+		let rows = self
+			.store
+			.read_agent_scheduled_followup_occurrences(
+				work.into(),
+				thread.into(),
+				turn_id.as_str().into(),
+				after,
+				MAX_SCHEDULED_FOLLOWUP_OCCURRENCES + 1,
+			)
+			.await;
+		if self.timeline_source(work, thread).await.is_none_or(|after| after.key != before.key) {
+			return AgentScheduledFollowupResult::Unavailable;
+		}
+		let Ok(rows) = rows else {
+			return AgentScheduledFollowupResult::Unavailable;
+		};
+		if rows.is_empty() && after.is_none() {
+			return AgentScheduledFollowupResult::Unavailable;
+		}
+		let next_after = (rows.len() > MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
+			.then(|| rows[MAX_SCHEDULED_FOLLOWUP_OCCURRENCES - 1].occurrence_id);
+		let occurrences = rows
+			.into_iter()
+			.take(MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
+			.map(|row| {
+				let (instruction, instruction_truncated) =
+					row.instruction.map_or((None, false), |text| {
+						let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
+						let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
+						let truncated = redacted_or_truncated || end < safe.len();
+						safe.truncate(end);
+						(WireText::new(safe).ok(), truncated)
+					});
+				AgentScheduledFollowupOccurrence {
+					occurrence_id: row.occurrence_id,
+					task_id: row
+						.task_id
+						.filter(|task| !decodex_core::contains_credential_material(task))
+						.and_then(|task| WireText::new(task).ok()),
+					due_at_micros: row.due_at_micros,
+					interval_seconds: row.interval_seconds,
+					instruction,
+					instruction_truncated,
+				}
+			})
+			.collect();
+		let mut result = AgentScheduledFollowupResult::Available {
+			work_id: work_id.clone(),
+			thread_id: thread_id.clone(),
+			turn_id: turn_id.clone(),
+			occurrences,
+			next_after,
+		};
+		while !serde_json::to_vec(&result)
+			.is_ok_and(|bytes| bytes.len() <= timeline::MAX_TIMELINE_BYTES)
+		{
+			let AgentScheduledFollowupResult::Available { occurrences, next_after, .. } =
+				&mut result
+			else {
+				return AgentScheduledFollowupResult::Unavailable;
+			};
+			occurrences.pop();
+			let Some(last) = occurrences.last() else {
+				return AgentScheduledFollowupResult::Unavailable;
+			};
+			*next_after = Some(last.occurrence_id);
+		}
 		result
 	}
 
