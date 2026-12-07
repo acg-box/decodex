@@ -11,7 +11,7 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 #[cfg(not(target_os = "macos"))] use std::{ffi::CStr, mem::MaybeUninit};
 
 use crate::{
-	shell::agent_surface::usage_estimates::currency,
+	shell::agent_surface::{grouped_count, usage_estimates::currency},
 	ui_motion,
 	ui_theme::{self, ERROR, FONT_FAMILY, WARNING},
 };
@@ -25,63 +25,45 @@ pub(super) fn credit_summary(
 	credits: Option<&AccountCreditsDto>,
 	color: gpui::Rgba,
 ) -> Option<impl IntoElement> {
-	let (balance, equivalent) = credit_labels(credits)?;
-	let row = |label, value| {
-		gpui::div().flex().justify_between().gap(gpui::px(4.)).child(label).child(value)
-	};
+	let amount = credit_label(credits)?;
 
 	Some(
 		gpui::div()
 			.debug_selector(|| "account-credit-balance".into())
 			.flex()
-			.flex_col()
+			.justify_between()
+			.gap(gpui::px(4.))
 			.text_size(gpui::px(11.))
 			.line_height(gpui::px(14.))
 			.text_color(color)
-			.child(row("Credits", balance))
+			.child("Credits")
 			.child(
-				row("GPT-6.2 Sol Standard equivalent", equivalent)
-					.debug_selector(|| "account-credit-equivalent".into()),
+				gpui::div()
+					.debug_selector(|| "account-credit-amount".into())
+					.whitespace_nowrap()
+					.child(amount),
 			),
 	)
 }
 
-fn credit_labels(credits: Option<&AccountCreditsDto>) -> Option<(String, String)> {
+fn credit_label(credits: Option<&AccountCreditsDto>) -> Option<String> {
 	let credits = credits?;
 	let magnitude = u64::try_from(credits.balance_micros?).ok()?;
-	let (amount, usd_micros) = if let Some(decimal) = credits.balance_decimal.as_deref() {
-		if decimal.starts_with('-') {
-			return None;
-		}
+	let decimal = credits.balance_decimal.as_deref();
+	if decimal.is_some_and(|value| value.starts_with('-')) || (magnitude == 0 && decimal.is_none())
+	{
+		return None;
+	}
+	let count = (magnitude + 500_000) / 1_000_000;
+	let amount = if count == 0 { "< 1".into() } else { grouped_count(count) };
 
-		// The precise amount is between this many credit micros and the next whole micro.
-		(decimal.to_owned(), (magnitude + 1).div_ceil(25))
-	} else {
-		if magnitude == 0 {
-			return None;
-		}
-
-		let whole = magnitude / 1_000_000;
-		let fractional = magnitude % 1_000_000;
-		let amount = if fractional == 0 {
-			whole.to_string()
-		} else {
-			let fractional = format!("{fractional:06}");
-
-			format!("{whole}.{}", fractional.trim_end_matches('0'))
-		};
-
-		(amount, magnitude.div_ceil(25))
-	};
-
-	// OpenAI's published Standard Codex rates for GPT-6.2 Sol pair 50 credits
-	// with $2 per million input tokens. Cached input and output use the same
-	// $0.04 per credit ratio. Use it as a usage equivalent, like model cost.
+	// Published Standard Codex rates imply an approximate usage value of $0.04 per credit.
+	// A positive sub-micro remainder takes the USD value up to the next USD micro when needed.
 	// https://learn.chatgpt.com/docs/pricing#token-rates
-	let usd = currency(usd_micros);
+	let usd = currency((magnitude + u64::from(decimal.is_some())).div_ceil(25));
 	let equivalent = if usd.starts_with('<') { usd } else { format!("≈ {usd}") };
 
-	Some((amount, equivalent))
+	Some(format!("{amount} ({equivalent})"))
 }
 
 #[derive(Clone)]
@@ -383,7 +365,7 @@ mod tests {
 	};
 
 	#[test]
-	fn credit_labels_preserve_amount_and_estimate_only_positive_finite_balances() {
+	fn credit_label_rounds_the_count_and_estimates_usd_from_the_full_positive_balance() {
 		let credits =
 			|balance_micros, balance_decimal: Option<&str>, unlimited| AccountCreditsDto {
 				has_credits: true,
@@ -401,21 +383,18 @@ mod tests {
 			Some(credits(Some(-42_123_456), Some("-42.12345678"), false)),
 			Some(credits(Some(0), Some("-0.00000001"), false)),
 		] {
-			assert_eq!(quota_meter::credit_labels(input.as_ref()), None);
+			assert_eq!(quota_meter::credit_label(input.as_ref()), None);
 		}
 
-		for (credits, amount, equivalent) in [
-			(credits(Some(12_500_000), None, false), "12.5", "≈ $0.50"),
-			(credits(Some(50_123_456), None, true), "50.123456", "≈ $2.00"),
-			(credits(Some(1), None, false), "0.000001", "< $0.01"),
-			(credits(Some(42_123_456), Some("42.12345678"), false), "42.12345678", "≈ $1.68"),
-			(credits(Some(0), Some("0.00000001"), false), "0.00000001", "< $0.01"),
-			(credits(Some(249_975), Some("0.24997501"), false), "0.24997501", "≈ $0.01"),
+		for (credits, label) in [
+			(credits(Some(12_500_000), None, false), "13 (≈ $0.50)"),
+			(credits(Some(50_123_456), None, true), "50 (≈ $2.00)"),
+			(credits(Some(1), None, false), "< 1 (< $0.01)"),
+			(credits(Some(1_234_123_456), Some("1234.12345678"), false), "1,234 (≈ $49.36)"),
+			(credits(Some(0), Some("0.00000001"), false), "< 1 (< $0.01)"),
+			(credits(Some(249_975), Some("0.24997501"), false), "< 1 (≈ $0.01)"),
 		] {
-			assert_eq!(
-				quota_meter::credit_labels(Some(&credits)),
-				Some((amount.into(), equivalent.into()))
-			);
+			assert_eq!(quota_meter::credit_label(Some(&credits)).as_deref(), Some(label));
 		}
 	}
 

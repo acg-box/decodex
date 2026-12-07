@@ -24,6 +24,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/client_lifecycle.rs
   - id: openwiki-source-f250864583b1a67d7955dbad
     resource: repo://apps/decodex-gpui/src/menubar_controller.rs
+  - id: openwiki-source-e35edd5b1333ca6cac9d3365
+    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
   - id: openwiki-source-80ec6f0056f9ccae9d3c912e
     resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
   - id: openwiki-source-494b57dc3d8d67907c8bc8c2
@@ -83,7 +85,7 @@ sources:
 generated: { by: "codex", at: "2026-12-07T14:39:19.054Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T14:39:19.054Z
+    at: 2026-12-07T14:55:40.044Z
 ---
 
 # Account routing and recovery

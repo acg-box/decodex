@@ -7262,9 +7262,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn account_settings_show_credit_balance_and_equivalent_only_for_a_positive_amount(
-		cx: &mut TestAppContext,
-	) {
+	fn account_settings_show_positive_credit_and_usd_on_one_line(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
 		shell.update(visual, |s, cx| {
 			s.visual_accounts_and_health();
@@ -7294,10 +7292,14 @@ mod tests {
 				cx.notify();
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
-			for selector in
-				["account-quota-0", "account-credit-balance", "account-credit-equivalent"]
-			{
-				assert_eq!(visual.debug_bounds(selector).is_some(), show_credits, "{selector}");
+			let row = visual.debug_bounds("account-credit-balance");
+			let amount = visual.debug_bounds("account-credit-amount");
+			assert_eq!(visual.debug_bounds("account-quota-0").is_some(), show_credits);
+			assert_eq!(row.is_some(), show_credits);
+			assert_eq!(amount.is_some(), show_credits);
+			if let (Some(row), Some(amount)) = (row, amount) {
+				assert_eq!(amount.center().y, row.center().y);
+				assert!(row.size.height < gpui::px(24.));
 			}
 		}
 	}
