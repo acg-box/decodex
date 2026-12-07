@@ -1323,14 +1323,24 @@ mod tests {
 			let steps =
 				visual.debug_bounds("turn-process-toggle").expect("failed steps are folded");
 			let error = visual.debug_bounds("native-deferred-turn-error").expect("quota notice");
+			let footer =
+				visual.debug_bounds("native-deferred-turn-footer").expect("failure footer");
 			let continuation = visual
-				.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
-				.expect("continue prompt");
+				.debug_bounds(r#"native-history-["agent","thread",[8,1,"8"]]"#)
+				.expect("continue prompt row");
 			assert!(steps.bottom() <= error.top() && error.bottom() <= continuation.top());
+			let output_gap = gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP);
+			let message_gap = gpui::px(crate::ui_theme::MESSAGE_GAP);
+			let steps_gap = error.top() - steps.bottom();
+			let next_prompt_gap = continuation.top() - footer.bottom();
+			assert!((steps_gap - output_gap).abs() <= gpui::px(1.), "{steps_gap:?}");
+			assert!(next_prompt_gap >= message_gap - gpui::px(1.), "{next_prompt_gap:?}");
 			let opening = visual.debug_bounds(r#"message-["agent","thread",[4,1,"4"]]-0"#);
 			assert_eq!(opening.is_some(), prompt_loaded);
 			if let Some(opening) = opening {
 				assert!(opening.bottom() <= steps.top());
+				let metrics = visual.debug_bounds("native-turn-metrics").expect("failure metrics");
+				assert!(error.bottom() <= metrics.top() && metrics.bottom() <= footer.bottom());
 			}
 			assert!(visual.debug_bounds("native-physical-turn-error").is_none());
 			assert!(visual.debug_bounds("native-deferred-turn-status").is_none());
