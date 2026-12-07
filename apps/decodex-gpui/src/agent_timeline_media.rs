@@ -335,6 +335,7 @@ mod tests {
 				account: "same-account".into(),
 			};
 			let page = AgentTimelinePage {
+				scheduled_followup_turns: Default::default(),
 				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: binding.thread.clone(),
@@ -417,6 +418,7 @@ mod tests {
 				account: "first-account".into(),
 			};
 			let page = AgentTimelinePage {
+				scheduled_followup_turns: Default::default(),
 				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
@@ -514,6 +516,7 @@ mod tests {
 				account: "account".into(),
 			};
 			let page = AgentTimelinePage {
+				scheduled_followup_turns: Default::default(),
 				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),

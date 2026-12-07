@@ -1,5 +1,5 @@
 //! Public native timeline projection. History does not authorize new agent work.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,9 @@ pub struct AgentTimelinePage {
 	/// Native terminal outcomes for turns on the page whose boundary is outside the page.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
+	/// Native turns on the page with a confirmed scheduled follow-up delivery.
+	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+	pub scheduled_followup_turns: BTreeSet<String>,
 	/// Opaque cursor for the next older page, bound to this thread.
 	pub next_cursor: Option<String>,
 	/// Weather cards keyed by the exact native turn.
@@ -348,6 +351,9 @@ pub enum AgentTimelineResult {
 		/// Observed tool lifecycles missing from the stored item page.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
 		observed_activities: Vec<AgentActivityDto>,
+		/// Native turns on the page with a confirmed scheduled follow-up delivery.
+		#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+		scheduled_followup_turns: BTreeSet<String>,
 		/// Opaque continuation owned by the service, bound to this exact thread.
 		next_cursor: Option<String>,
 	},
@@ -386,6 +392,7 @@ mod tests {
 		.unwrap();
 		page.source_threads.insert(2, "previous".into());
 		page.source_threads.insert(24, "current".into());
+		page.scheduled_followup_turns.insert("earlier-turn".into());
 		page.terminal_turns.insert(
 			"earlier-turn".into(),
 			AgentTimelineTurnOutcome {
@@ -409,5 +416,21 @@ mod tests {
 				.unwrap(),
 			result
 		);
+	}
+
+	#[test]
+	fn scheduled_followup_source_survives_saved_timeline_wire_encoding() {
+		let result = AgentTimelineResult::Saved {
+			work_id: EntityId::new("assistant").unwrap(),
+			account_id: EntityId::new("account").unwrap(),
+			thread_id: "current".into(),
+			items: vec![],
+			observed_activities: vec![],
+			scheduled_followup_turns: ["earlier-turn".into()].into(),
+			next_cursor: None,
+		};
+		let wire = serde_json::to_value(&result).unwrap();
+		assert_eq!(wire["scheduled_followup_turns"], serde_json::json!(["earlier-turn"]));
+		assert_eq!(serde_json::from_value::<AgentTimelineResult>(wire).unwrap(), result);
 	}
 }

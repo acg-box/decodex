@@ -1399,6 +1399,7 @@ mod tests {
 				account: "account".into(),
 			},
 			AgentTimelinePage {
+				scheduled_followup_turns: Default::default(),
 				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
@@ -1587,6 +1588,7 @@ mod tests {
 			assert!(surface.timeline.native.replace(
 				Binding { work: id.clone(), thread: "thread".into(), account: "account".into() },
 				AgentTimelinePage {
+					scheduled_followup_turns: Default::default(),
 					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),

@@ -1,5 +1,5 @@
 //! Bounded partial provider output. These records never authorize execution.
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde_json::Value;
@@ -466,6 +466,56 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?.query_map(rusqlite::params![work,thread,turns], |row| row.get(0))
 				.map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
+	}
+
+	/// Read scheduled follow-ups delivered to the verified native turns on this page.
+	pub async fn read_agent_scheduled_followup_turns(
+		&self,
+		work: String,
+		thread: String,
+		turns: BTreeSet<String>,
+	) -> Result<BTreeSet<String>, StoreError> {
+		if work.is_empty()
+			|| work.len() > 512
+			|| thread.is_empty()
+			|| thread.len() > 512
+			|| turns.len() > 100
+			|| turns.iter().any(|turn| turn.is_empty() || turn.len() > 512)
+		{
+			return Err(StoreError::InvalidInput("invalid follow-up turns"));
+		}
+		if turns.is_empty() {
+			return Ok(turns);
+		}
+		let turns = serde_json::to_string(&turns).expect("serializable identities");
+		self.run(move |connection| {
+			connection
+				.prepare(
+					"WITH deliveries(turn_id) AS (
+					SELECT e.delivered_turn_id
+					FROM agent_work_items origin
+					CROSS JOIN agent_inbox_events e ON e.work_item_id=origin.id
+					JOIN json_each(?3) requested ON requested.value=e.delivered_turn_id
+					WHERE e.delivery_work_item_id=?1
+						AND e.event_kind IN ('followup_due','user_message','async_question_answer')
+					GROUP BY e.delivered_turn_id
+					HAVING max(e.event_kind='followup_due')
+						AND NOT max(e.event_kind IN ('user_message','async_question_answer'))
+				)
+				SELECT turn_id FROM deliveries
+				WHERE (EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2)
+					OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1
+						AND terminal.source_event_id=json_array('turn/completed',?2,deliveries.turn_id)))
+					AND NOT EXISTS(SELECT 1 FROM agent_capacity_retries retry WHERE retry.work_item_id=?1
+						AND retry.retry_turn_id=deliveries.turn_id)",
+				)
+				.map_err(error::sqlite_error)?
+				.query_map(rusqlite::params![work, thread, turns], |row| row.get(0))
+				.map_err(error::sqlite_error)?
+				.collect::<Result<BTreeSet<_>, _>>()
+				.map_err(|error| error::sqlite_error(error).into())
+		})
+		.await
 	}
 
 	/// Read saved activity durations for the exact bound native thread and item identities.

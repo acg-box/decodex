@@ -135,6 +135,7 @@ impl AgentSurface {
 
 fn review_page(entries: Vec<AgentTimelineEntry>) -> AgentTimelinePage {
 	AgentTimelinePage {
+		scheduled_followup_turns: Default::default(),
 		terminal_turns: Default::default(),
 		source_threads: Default::default(),
 		thread_id: "review-thread".into(),

@@ -55,6 +55,7 @@ fn prepare(
 			account: "account".into()
 		},
 		AgentTimelinePage {
+			scheduled_followup_turns: Default::default(),
 			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "native-thread".into(),

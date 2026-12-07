@@ -126,6 +126,12 @@ where
 								Err(ProjectionError::Malformed) =>
 									return AgentTimelineResult::Unavailable,
 							};
+							page.scheduled_followup_turns = scheduled_followup_turns(
+								store,
+								&before,
+								page.entries.iter().map(|entry| &entry.content),
+							)
+							.await;
 						}
 
 						if cursor.is_none()
@@ -154,10 +160,14 @@ where
 							return AgentTimelineResult::Unavailable;
 						}
 						if !timeline_page_fits(&page) {
-							if limit > 1 || page.terminal_turns.is_empty() {
+							if limit > 1
+								|| page.terminal_turns.is_empty()
+									&& page.scheduled_followup_turns.is_empty()
+							{
 								continue;
 							}
 							page.terminal_turns.clear();
+							page.scheduled_followup_turns.clear();
 							if !timeline_page_fits(&page) {
 								continue;
 							}
@@ -205,6 +215,28 @@ where
 
 pub(crate) fn timeline_page_fits(page: &AgentTimelinePage) -> bool {
 	serde_json::to_vec(page).is_ok_and(|encoded| encoded.len() <= MAX_TIMELINE_BYTES)
+}
+
+async fn scheduled_followup_turns<'a>(
+	store: &SqliteStore,
+	source: &Source,
+	contents: impl Iterator<Item = &'a AgentTimelineContent>,
+) -> BTreeSet<String> {
+	let turns = contents
+		.filter_map(|content| match content {
+			AgentTimelineContent::Item { turn_id, .. }
+			| AgentTimelineContent::TurnBoundary { turn_id, .. } => Some(turn_id.clone()),
+			_ => None,
+		})
+		.collect();
+	store
+		.read_agent_scheduled_followup_turns(
+			source.key.work.clone(),
+			source.key.thread.clone(),
+			turns,
+		)
+		.await
+		.unwrap_or_default()
 }
 
 async fn terminal_turns(
@@ -289,6 +321,7 @@ fn project_fields(
 		})
 	};
 	let page = AgentTimelinePage {
+		scheduled_followup_turns: Default::default(),
 		terminal_turns: Default::default(),
 		source_threads: Default::default(),
 		thread_id: id(&Value::String(thread.into()))?,

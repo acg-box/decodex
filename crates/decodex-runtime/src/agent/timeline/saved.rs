@@ -58,16 +58,31 @@ pub(super) async fn read(
 		let next_cursor = value["nextCursor"]
 			.as_str()
 			.map(|cursor| format!("{PREFIX}{}", json!([source.key.thread, cursor])));
-		let result = AgentTimelineResult::Saved {
+		let scheduled_followup_turns = if let Some(store) = store {
+			super::scheduled_followup_turns(store, source, items.iter()).await
+		} else {
+			Default::default()
+		};
+		let mut result = AgentTimelineResult::Saved {
 			work_id: EntityId::new(&source.key.work).ok()?,
 			account_id: EntityId::new(source.key.account.as_str()).ok()?,
 			thread_id: source.key.thread.clone(),
 			items,
 			observed_activities,
+			scheduled_followup_turns,
 			next_cursor,
 		};
-		if serde_json::to_vec(&result).ok()?.len() <= 60 * 1024 {
+		if serde_json::to_vec(&result).ok()?.len() <= super::MAX_TIMELINE_BYTES {
 			return Some(result);
+		}
+		if limit == 1
+			&& let AgentTimelineResult::Saved { scheduled_followup_turns, .. } = &mut result
+			&& !scheduled_followup_turns.is_empty()
+		{
+			scheduled_followup_turns.clear();
+			if serde_json::to_vec(&result).ok()?.len() <= super::MAX_TIMELINE_BYTES {
+				return Some(result);
+			}
 		}
 	}
 	None
