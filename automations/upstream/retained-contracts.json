@@ -5103,12 +5103,10 @@
     },
     "cost_estimates": {
       "manual_item": 72,
-      "behavior": "Show the existing native provider estimate in the conversation header, with details and explicit refresh. Menu Bar shows estimates for up to eight recent locally managed native conversations on request, with source account labels. Prefer reported USD, otherwise reported credits; keep missing data distinct from zero.",
+      "behavior": "Show the existing native provider estimate in the conversation header, with details and explicit refresh. Prefer reported USD, otherwise reported credits; keep missing data distinct from zero.",
       "source_symbols": [
         "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_control",
-        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_details",
-        "apps/decodex-gpui/src/conversation_estimates.rs#read",
-        "apps/decodex-gpui/src/menubar_panel.rs#MenuBarPanel::header"
+        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_details"
       ],
       "limits": "Estimates can lag provider activity; they are neither a final bill nor an account total or remaining quota. Reads require an available admitted conversation source; inactive sources can remain unknown. No local price table or cross-account sum."
     },
