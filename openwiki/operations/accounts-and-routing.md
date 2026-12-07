@@ -80,10 +80,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-07T14:12:40.509Z" }
+generated: { by: "codex", at: "2026-12-07T14:29:32.986Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T14:12:40.509Z
+    at: 2026-12-07T14:29:32.986Z
 ---
 
 # Account routing and recovery
@@ -130,11 +130,11 @@ Account recovery notices and explicit recovery actions remain supported. A missi
 
 An account can use existing credits after the provider confirms that the included allowance is exhausted. The service uses the credit availability flags from the same identity-checked observation. Workspace credit depletion, workspace usage limits and spending controls still block new requests. Decodex displays usage credits separately from the five-hour and weekly allowances and from Reset Cards.
 
-Settings and Menu Bar show the provider’s reported **Credits** balance, including zero or a negative balance. If the provider reports that credits are available without giving a balance, the row shows **Available**. The row shows **Unlimited** or **None available** when the provider reports those states. It shows **Unavailable** when Decodex has no current observation for that account revision.
+Settings and Menu Bar show **Credits** only when the provider reports a positive numeric balance. The row is absent when the balance is zero, negative, or unavailable.
 
 While Accounts is open in Settings or Menu Bar, the desktop waits for the service’s account observations. It refreshes visible balances without requiring you to expand an account. Ready account controls stay available during this refresh. Starting an account command discards any pending background list read and ignores later results from that read.
 
-A positive balance also shows a **GPT-6.2 Sol Standard equivalent** in US dollars. The estimate uses $0.04 per credit, based on the paired Codex Standard token rates for that model. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
+Each displayed balance includes a **GPT-6.2 Sol Standard equivalent** in US dollars. The estimate uses $0.04 per credit, based on the paired Codex Standard token rates for that model. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
 
 If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Select **Open Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
 
@@ -148,7 +148,7 @@ Settings and Menu Bar show route, power and removal actions on normal accounts. 
 
 Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, a fixed-width usage column and management actions on one row. The usage column contains the short `5h` and `7d` quota meters and the account’s **Credits** details. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, a fixed-width usage column and management actions on one row. The usage column contains the short `5h` and `7d` quota meters and includes **Credits** details when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
 
 In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 

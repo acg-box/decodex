@@ -4246,8 +4246,13 @@ fn account_pool_summary(
 	let needs_login = account_needs_login(account);
 	let unsupported_plan =
 		account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
-	let quota_windows = [("5h", account.five_hour_quota), ("7d", account.seven_day_quota)];
-	let show_usage = !needs_login && !unsupported_plan;
+	let quota_windows = [("5h", account.five_hour_quota), ("7d", account.seven_day_quota)]
+		.into_iter()
+		.filter(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable)
+		.collect::<Vec<_>>();
+	let credits = quota_meter::credit_summary(account.credits, ui_theme::rgb(ui_theme::TEXT_MUTED));
+	let show_usage =
+		!needs_login && !unsupported_plan && (!quota_windows.is_empty() || credits.is_some());
 	let pin_enabled = can_route && enabled && !unsupported_plan;
 
 	gpui::div()
@@ -4268,20 +4273,10 @@ fn account_pool_summary(
 					.flex_col()
 					.gap(gpui::px(2.))
 					.opacity(if enabled { 1. } else { 0.45 })
-					.children(
-						quota_windows
-							.into_iter()
-							.filter(|(_, quota)| {
-								quota.result != AccountQuotaStateDto::NotApplicable
-							})
-							.map(|(label, quota)| {
-								quota_meter::meter(label, quota, presentation.reset_fill.clone())
-							}),
-					)
-					.child(quota_meter::credit_summary(
-						account.credits,
-						ui_theme::rgb(ui_theme::TEXT_MUTED),
-					)),
+					.children(quota_windows.into_iter().map(|(label, quota)| {
+						quota_meter::meter(label, quota, presentation.reset_fill.clone())
+					}))
+					.children(credits),
 			)
 		})
 		.when(presentation.can_manage, |row| {
@@ -7121,6 +7116,42 @@ mod tests {
 			}
 
 			assert!(visual.debug_bounds("account-logout-0").is_some());
+		}
+	}
+
+	#[gpui::test]
+	fn account_settings_show_credit_balance_and_equivalent_only_for_a_positive_amount(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) = open_shell(cx);
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+			let account = &mut s.accounts.accounts[0];
+			account.five_hour_quota.result = AccountQuotaStateDto::NotApplicable;
+			account.seven_day_quota.result = AccountQuotaStateDto::NotApplicable;
+			s.settings_selected = Destination::Accounts;
+			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
+		});
+		visual.update(|window, _| window.resize(gpui::size(gpui::px(1_440.), gpui::px(1_000.))));
+
+		for (balance_micros, show_credits) in
+			[(Some(0), false), (Some(12_500_000), true), (None, false)]
+		{
+			shell.update(visual, |s, cx| {
+				s.accounts.accounts[0].credits = Some(decodex_protocol::AccountCreditsDto {
+					has_credits: true,
+					unlimited: false,
+					balance_micros,
+				});
+				cx.notify();
+			});
+			visual.update(crate::ui_frame::draw_current_frame);
+			for selector in
+				["account-quota-0", "account-credit-balance", "account-credit-equivalent"]
+			{
+				assert_eq!(visual.debug_bounds(selector).is_some(), show_credits, "{selector}");
+			}
 		}
 	}
 
