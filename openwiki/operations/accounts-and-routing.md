@@ -82,10 +82,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-07T14:39:19.054Z" }
+generated: { by: "codex", at: "2026-12-07T15:02:46.080Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T14:55:40.044Z
+    at: 2026-12-07T15:02:46.080Z
 ---
 
 # Account routing and recovery
@@ -132,11 +132,11 @@ Account recovery notices and explicit recovery actions remain supported. A missi
 
 An account can use existing credits after the provider confirms that the included allowance is exhausted. The service uses the credit availability flags from the same identity-checked observation. Workspace credit depletion, workspace usage limits and spending controls still block new requests. Decodex displays usage credits separately from the five-hour and weekly allowances and from Reset Cards.
 
-Settings and Menu Bar show **Credits** only when the provider reports a positive numeric balance. The row is absent when the balance is zero, negative, or unavailable.
+Settings and Menu Bar show one **Credits** row only when the provider reports a positive numeric balance. Decodex rounds the displayed count to the nearest whole credit. A positive balance that rounds to zero appears as `< 1`. The row is absent when the balance is zero, negative, or unavailable.
 
 While Accounts is open in Settings or Menu Bar, the desktop waits for the service’s account observations. It refreshes visible balances without requiring you to expand an account. Ready account controls stay available during this refresh. Starting an account command discards any pending background list read and ignores later results from that read.
 
-Each displayed balance includes a **GPT-6.2 Sol Standard equivalent** in US dollars. The estimate uses $0.04 per credit, based on the paired Codex Standard token rates for that model. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
+The same row includes the approximate US dollar usage value in parentheses. A row can read `Credits 123 (≈ $4.93)`. The estimate uses the full reported balance at $0.04 per credit, based on the paired Codex Standard token rates. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
 
 If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Select **Open Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
 
