@@ -47,7 +47,7 @@ use crate::{
 	agent_transcript::Transcripts,
 	agent_usage_estimate::{self, SourceKey},
 	agent_voice, agent_voice_settings,
-	conversation::{ConversationRuntime, StartAgentProcess},
+	conversation::{AgentLaunchError, ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
 	native_agents, native_config_warning,
@@ -56,19 +56,20 @@ use crate::{
 use decodex_codex::app_server_client::{
 	AppServerClient, ClientError, ServerEvent, ThreadArchiveState,
 };
-use decodex_core::{AccountId, work::WorkCommand};
+use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
 use decodex_database::{
 	AgentDispatchState, AgentMisalignment, AgentRecoveryKind, AgentWorkStatus, EnqueueAgentEvent,
 	SqliteStore, StoreError,
 };
 use decodex_protocol::{
-	AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult, AgentArchiveResult,
-	AgentAttachmentDto, AgentCapabilitiesResult, AgentContextFeature, AgentContextSettingsResult,
-	AgentHookSettingsState, AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest,
-	AgentMediaResult, AgentMemoryResult, AgentModelSelectionState, AgentModelSettingsResult,
-	AgentNativeGoalResult, AgentPermissionState, AgentReadStateResult, AgentRequestedDecision,
-	AgentResourcesResult, AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto,
-	AgentStartDto, AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
+	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
+	AgentArchiveResult, AgentAttachmentDto, AgentCapabilitiesResult, AgentContextFeature,
+	AgentContextSettingsResult, AgentHookSettingsState, AgentIntegrationsResult,
+	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
+	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
+	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
+	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
 	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
 	AgentVoiceStatus, ConversationSearchMatcher, ConversationSearchOptions, DictationRequest,
 	DictationStatus, HistoryText, McpLoginPhase, McpLoginRequest, McpLoginStatus,
@@ -108,9 +109,39 @@ impl From<&'static str> for AgentHostError {
 	}
 }
 
+#[derive(Clone, Copy)]
+enum AgentStartup {
+	Initializing,
+	Finished(Option<AgentAccountQuotaRecovery>),
+}
+
+struct ConnectError {
+	message: &'static str,
+	quota_recovery: Option<AgentAccountQuotaRecovery>,
+}
+impl From<&'static str> for ConnectError {
+	fn from(message: &'static str) -> Self {
+		Self { message, quota_recovery: None }
+	}
+}
+impl From<&AgentLaunchError> for ConnectError {
+	fn from(error: &AgentLaunchError) -> Self {
+		let quota_recovery = match error {
+			AgentLaunchError::AccountSelection(AccountSelectionRecovery::RefreshQuota) =>
+				Some(AgentAccountQuotaRecovery::Unavailable),
+			AgentLaunchError::QuotaDepleted => Some(AgentAccountQuotaRecovery::Exhausted),
+			_ => None,
+		};
+		Self {
+			message: "Agent account process is unavailable; inspect account and process readiness",
+			quota_recovery,
+		}
+	}
+}
+
 #[derive(Clone)]
 pub(crate) struct AgentHost {
-	initializing: watch::Sender<bool>,
+	startup: watch::Sender<AgentStartup>,
 	skill_roots: Result<crate::agent_skill_roots::RuntimeSkillRoots, &'static str>,
 	observations: Option<AccountObservationService>,
 	recovery_cursor: Arc<Mutex<Option<String>>>,
@@ -143,7 +174,7 @@ impl AgentHost {
 			api_prices: crate::agent_api_pricing::Prices::new(
 				store.path().with_file_name("api-pricing-cache.json"),
 			),
-			initializing: watch::channel(true).0,
+			startup: watch::channel(AgentStartup::Initializing).0,
 			observations: None,
 			skill_roots: crate::agent_skill_roots::RuntimeSkillRoots::from_environment(),
 			recovery_cursor: Default::default(),
@@ -655,7 +686,14 @@ impl AgentHost {
 	}
 
 	pub(crate) fn connection_initializing(&self) -> bool {
-		*self.initializing.borrow()
+		matches!(*self.startup.borrow(), AgentStartup::Initializing)
+	}
+
+	pub(crate) fn account_quota_recovery(&self) -> Option<AgentAccountQuotaRecovery> {
+		match *self.startup.borrow() {
+			AgentStartup::Initializing => None,
+			AgentStartup::Finished(recovery) => recovery,
+		}
 	}
 
 	pub(crate) async fn runtime_source(&self) -> Option<decodex_protocol::EntityId> {
@@ -1450,7 +1488,6 @@ impl AgentHost {
 			active = self.restore().await;
 
 			self.research_update(research_directory.as_deref(), None, true, &mut active).await;
-			self.initializing.send_replace(false);
 
 			let mut recovery = RecoverySchedule::new();
 			let mut tick = time::interval(Duration::from_secs(15));
@@ -1706,7 +1743,7 @@ impl AgentHost {
 				*active = Some(
 					self.connect(&root.id, format!("voice-{id}"), config, account, None)
 						.await
-						.map_err(|message| AgentError::Invalid(message.into()))?,
+						.map_err(|error| AgentError::Invalid(error.message.into()))?,
 				);
 			}
 			let (_, agent, _) = active.as_mut().expect("voice connection prepared");
@@ -2950,7 +2987,7 @@ impl AgentHost {
 		config: AgentConfig,
 		account_id: Option<AccountId>,
 		process_directory: Option<String>,
-	) -> Result<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>), &'static str> {
+	) -> Result<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>), ConnectError> {
 		let skill_roots = self.skill_roots.as_ref().map_err(|error| *error)?;
 		let phase = Phase::new("agent_process_connect");
 		let connection = match self
@@ -2974,9 +3011,7 @@ impl AgentHost {
 					.record_agent_connection_failure(root.into(), error.to_string())
 					.await;
 
-				return Err(
-					"Agent account process is unavailable; inspect account and process readiness",
-				);
+				return Err(ConnectError::from(&error));
 			},
 		};
 
@@ -2987,7 +3022,7 @@ impl AgentHost {
 			Err(_) => {
 				let _ = self.runtime.close_agent_connection(root).await;
 
-				return Err("Agent process binding is unavailable");
+				return Err("Agent process binding is unavailable".into());
 			},
 		};
 
@@ -2997,14 +3032,14 @@ impl AgentHost {
 		}) {
 			let _ = self.runtime.close_agent_connection(root).await;
 
-			return Err("Agent process binding did not match the admitted account");
+			return Err("Agent process binding did not match the admitted account".into());
 		}
 
 		if let Err(message) = skill_roots.apply(&connection.client).await {
 			let _ = self.runtime.close_agent_connection(root).await;
 			let _ = self.store.record_agent_connection_failure(root.into(), message.into()).await;
 
-			return Err(message);
+			return Err(message.into());
 		}
 
 		let mut coordinator =
@@ -3013,7 +3048,7 @@ impl AgentHost {
 				Err(_) => {
 					let _ = self.runtime.close_agent_connection(root).await;
 
-					return Err("invalid Agent configuration");
+					return Err("invalid Agent configuration".into());
 				},
 			};
 
@@ -3024,7 +3059,7 @@ impl AgentHost {
 			.is_err()
 		{
 			let _ = self.runtime.close_agent_connection(root).await;
-			return Err("Could not retire expired side chats");
+			return Err("Could not retire expired side chats".into());
 		}
 		self.side_chats.clear();
 		coordinator.side_chats = self.side_chats.clone();
@@ -3037,15 +3072,29 @@ impl AgentHost {
 		if self.store.resolve_agent_connection_failure(root.into()).await.is_err() {
 			let _ = self.runtime.close_agent_connection(root).await;
 
-			return Err("Agent connection recovery receipt could not be saved");
+			return Err("Agent connection recovery receipt could not be saved".into());
 		}
 
 		Ok((root.into(), coordinator, connection.events))
 	}
 
 	async fn restore(&self) -> Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)> {
+		match self.try_restore().await {
+			Ok(active) => Some(active),
+			Err(error) => {
+				self.startup.send_replace(AgentStartup::Finished(error.quota_recovery));
+				None
+			},
+		}
+	}
+
+	async fn try_restore(
+		&self,
+	) -> Result<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>), ConnectError> {
 		let _phase = Phase::new("agent_restore");
-		let (root, saved) = initial_settings::restore_candidate(&self.store).await?;
+		let (root, saved) = initial_settings::restore_candidate(&self.store)
+			.await
+			.ok_or("No saved Agent connection is available")?;
 		let settings = match saved {
 			Some(encoded) => decode_settings(&encoded),
 			None => self.initial_agent_settings(&root).await,
@@ -3053,12 +3102,15 @@ impl AgentHost {
 		let Some((config, account)) = settings else {
 			let _ = self.store.record_agent_configuration_failure(root.id.clone()).await;
 
-			return None;
+			return Err("Could not restore saved Agent settings".into());
 		};
 
 		// Seed the durable question fence before publishing any native client. A
 		// readable workspace must not expose stale questions during later recovery.
-		self.store.queue_agent_async_reconnection().await.ok()?;
+		self.store
+			.queue_agent_async_reconnection()
+			.await
+			.map_err(|_| "Could not prepare saved Agent questions")?;
 
 		let reused_observation = if let Some(observations) = &self.observations {
 			let _phase = Phase::new("initial_account_observations");
@@ -3066,7 +3118,7 @@ impl AgentHost {
 				.store
 				.read_agent_process_binding(&root.id)
 				.await
-				.ok()?
+				.map_err(|_| "Could not read the saved Agent process binding")?
 				.map(|binding| binding.account_id);
 			let selected = bound_account.as_ref().or(account.as_ref());
 
@@ -3093,42 +3145,38 @@ impl AgentHost {
 			observations.request_refresh();
 		}
 
-		match connected {
-			Ok(mut active) => {
-				let phase = Phase::new("recover_persisted");
-				let recovery = active.1.recover_persisted().await;
-				if active.1.quota_refresh_after().is_some()
-					&& let Some(observations) = &self.observations
-				{
-					observations.request_refresh();
-				}
-				let _ = self
-					.store
-					.record_agent_recovery(
-						root.id.clone(),
-						AgentRecoveryKind::PersistedState,
-						recovery.as_ref().err().map(diagnostic),
-					)
-					.await;
-
-				if recovery.is_ok() {
-					let _ = self.store.resolve_agent_event_failure(root.id.clone()).await;
-				}
-
-				drop(phase);
-
-				// Native identity and persisted recovery are ready. Routine wake dispatch may
-				// still inspect external writers; it must not hold the workspace reveal.
-				self.initializing.send_replace(false);
-
-				let _phase = Phase::new("wake_pending");
-
-				self.record_delivery(&root.id, active.1.wake_pending().await).await;
-
-				Some(active)
-			},
-			Err(_) => None,
+		let mut active = connected?;
+		let phase = Phase::new("recover_persisted");
+		let recovery = active.1.recover_persisted().await;
+		if active.1.quota_refresh_after().is_some()
+			&& let Some(observations) = &self.observations
+		{
+			observations.request_refresh();
 		}
+		let _ = self
+			.store
+			.record_agent_recovery(
+				root.id.clone(),
+				AgentRecoveryKind::PersistedState,
+				recovery.as_ref().err().map(diagnostic),
+			)
+			.await;
+
+		if recovery.is_ok() {
+			let _ = self.store.resolve_agent_event_failure(root.id.clone()).await;
+		}
+
+		drop(phase);
+
+		// Native identity and persisted recovery are ready. Routine wake dispatch may
+		// still inspect external writers; it must not hold the workspace reveal.
+		self.startup.send_replace(AgentStartup::Finished(None));
+
+		let _phase = Phase::new("wake_pending");
+
+		self.record_delivery(&root.id, active.1.wake_pending().await).await;
+
+		Ok(active)
 	}
 }
 

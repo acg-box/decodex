@@ -33,7 +33,7 @@ use crate::{
 	},
 	account_service::{self, AccountService},
 };
-use decodex_codex::AccountApiQuotaWindow;
+use decodex_codex::{AccountApiCreditBalance, AccountApiQuotaWindow};
 use decodex_core::{
 	AccountId, AccountQuotaDisposition, AccountQuotaObservationError, AccountQuotaWindow,
 	AccountQuotaWindowObservation, AccountRecord, AccountUsageObservation,
@@ -209,6 +209,15 @@ impl AccountObservationService {
 		let status = self.state.read().await.profiles.get(account_id).cloned();
 
 		Some(profiles.read_cached(account_id, include_email, status).await)
+	}
+
+	/// Read the provider's current credit balance for an exact account revision.
+	pub(crate) async fn credit_balance(
+		&self,
+		account: &AccountId,
+		revision: i64,
+	) -> Option<AccountApiCreditBalance> {
+		self.state.read().await.credit_balance(account, revision)
 	}
 
 	/// Run requested startup checks and later coalesced daemon refreshes.
@@ -388,6 +397,12 @@ impl AccountObservationService {
 						context: inventory.recovery_context.clone(),
 					})
 				});
+			let credit_balance = api_observation
+				.as_ref()
+				.and_then(|observation| observation.inventory.as_ref().ok())
+				.and_then(|inventory| {
+					Some((inventory.account_revision, inventory.credit_balance?))
+				});
 			let (reset_cards, profile) = match api_observation {
 				Some(observation) => {
 					let reset_cards = Some(
@@ -455,6 +470,7 @@ impl AccountObservationService {
 
 			AccountObservationOutcome {
 				banner,
+				credit_balance,
 				account_id: task_account_id,
 				requested_revision: account_revision,
 				cache_generation,
@@ -535,6 +551,7 @@ struct CachedResetCardInventory {
 #[derive(Default)]
 struct AccountObservationState {
 	banners: HashMap<AccountId, CachedAccountBanner>,
+	credit_balances: HashMap<AccountId, (i64, AccountApiCreditBalance)>,
 	reset_cards: HashMap<AccountId, CachedResetCardInventory>,
 	profiles: HashMap<AccountId, AccountProfileRefreshStatus>,
 	cache_generations: HashMap<AccountId, Arc<()>>,
@@ -542,8 +559,10 @@ struct AccountObservationState {
 impl AccountObservationState {
 	fn retain_current(&mut self, current: &HashMap<AccountId, i64>) -> bool {
 		let prior_banners = self.banners.len();
+		let prior_credit_balances = self.credit_balances.len();
 
 		self.banners.retain(|id, banner| current.get(id) == Some(&banner.account_revision));
+		self.credit_balances.retain(|id, (revision, _)| current.get(id) == Some(revision));
 
 		let prior_reset_cards = self.reset_cards.len();
 		let prior_profiles = self.profiles.len();
@@ -558,6 +577,7 @@ impl AccountObservationState {
 		self.cache_generations.retain(|account_id, _| current.contains_key(account_id));
 
 		prior_banners != self.banners.len()
+			|| prior_credit_balances != self.credit_balances.len()
 			|| prior_reset_cards != self.reset_cards.len()
 			|| prior_profiles != self.profiles.len()
 			|| prior_generations != self.cache_generations.len()
@@ -566,6 +586,7 @@ impl AccountObservationState {
 	fn invalidate_account(&mut self, account_id: &AccountId) {
 		self.cache_generations.insert(account_id.clone(), Arc::new(()));
 		self.banners.remove(account_id);
+		self.credit_balances.remove(account_id);
 		self.reset_cards.remove(account_id);
 		self.profiles.remove(account_id);
 	}
@@ -578,6 +599,15 @@ impl AccountObservationState {
 		self.cache_generations
 			.get(account_id)
 			.is_some_and(|current| Arc::ptr_eq(current, generation))
+	}
+
+	fn credit_balance(
+		&self,
+		account: &AccountId,
+		revision: i64,
+	) -> Option<AccountApiCreditBalance> {
+		let (cached_revision, balance) = self.credit_balances.get(account)?;
+		(*cached_revision == revision).then_some(*balance)
 	}
 
 	fn reset_card_inventory(
@@ -612,6 +642,12 @@ impl AccountObservationState {
 		} else {
 			false
 		};
+		let previous_balance = if let Some(balance) = observation.credit_balance {
+			self.credit_balances.insert(observation.account_id.clone(), balance)
+		} else {
+			self.credit_balances.remove(&observation.account_id)
+		};
+		let credit_balance_changed = previous_balance != observation.credit_balance;
 		let mut observation = observation;
 
 		if let Some(next) = observation.reset_cards.take() {
@@ -660,12 +696,13 @@ impl AccountObservationState {
 			self.profiles.insert(account_id, profile);
 		}
 
-		banner_changed || reset_cards_changed || profile_changed
+		banner_changed || credit_balance_changed || reset_cards_changed || profile_changed
 	}
 }
 
 struct AccountObservationOutcome {
 	banner: Option<CachedAccountBanner>,
+	credit_balance: Option<(i64, AccountApiCreditBalance)>,
 	account_id: AccountId,
 	requested_revision: i64,
 	cache_generation: Arc<()>,
@@ -1317,6 +1354,7 @@ mod tests {
 
 		state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 7,
 			cache_generation,
@@ -1346,6 +1384,7 @@ mod tests {
 		state.invalidate_account(&account_id);
 		state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 9,
 			cache_generation: stale_generation,
@@ -1368,6 +1407,7 @@ mod tests {
 
 		state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 9,
 			cache_generation,
@@ -1388,6 +1428,45 @@ mod tests {
 	}
 
 	#[test]
+	fn credit_balance_is_fenced_by_revision_and_invalidation() {
+		let account_id = account(2);
+		let mut state = AccountObservationState::default();
+		let balance = decodex_codex::AccountApiCreditBalance {
+			has_credits: true,
+			unlimited: false,
+			balance_micros: Some(12_000_000),
+		};
+		let observation = |generation, balance: Option<decodex_codex::AccountApiCreditBalance>| {
+			AccountObservationOutcome {
+				banner: None,
+				credit_balance: balance.map(|balance| (9, balance)),
+				account_id: account_id.clone(),
+				requested_revision: 9,
+				cache_generation: generation,
+				reset_cards: None,
+				profile: None,
+			}
+		};
+		let generation = state.cache_generation(&account_id);
+		assert!(state.insert(observation(Arc::clone(&generation), Some(balance))));
+		assert!(!state.insert(observation(Arc::clone(&generation), Some(balance))));
+		assert_eq!(state.credit_balance(&account_id, 9), Some(balance));
+		assert_eq!(state.credit_balance(&account_id, 10), None);
+		assert!(state.insert(observation(Arc::clone(&generation), None)));
+		assert_eq!(state.credit_balance(&account_id, 9), None);
+
+		assert!(state.insert(observation(Arc::clone(&generation), Some(balance))));
+		state.invalidate_account(&account_id);
+		assert!(!state.insert(observation(generation, Some(balance))));
+		assert_eq!(state.credit_balance(&account_id, 9), None);
+
+		let generation = state.cache_generation(&account_id);
+		assert!(state.insert(observation(generation, Some(balance))));
+		assert!(state.retain_current(&HashMap::from([(account_id.clone(), 10)])));
+		assert_eq!(state.credit_balance(&account_id, 9), None);
+	}
+
+	#[test]
 	fn profile_observation_does_not_require_reset_card_capability() {
 		let account_id = account(2);
 		let mut state = AccountObservationState::default();
@@ -1395,6 +1474,7 @@ mod tests {
 
 		state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 9,
 			cache_generation,
@@ -1425,6 +1505,7 @@ mod tests {
 
 		assert!(state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation: Arc::clone(&cache_generation),
@@ -1433,6 +1514,7 @@ mod tests {
 		}));
 		assert!(!state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation,
@@ -1457,6 +1539,7 @@ mod tests {
 
 		assert!(state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 12,
 			cache_generation: Arc::clone(&cache_generation),
@@ -1465,6 +1548,7 @@ mod tests {
 		}));
 		assert!(!state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 12,
 			cache_generation,
@@ -1489,6 +1573,7 @@ mod tests {
 
 		assert!(state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation: Arc::clone(&cache_generation),
@@ -1497,6 +1582,7 @@ mod tests {
 		}));
 		assert!(!state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation,
@@ -1520,6 +1606,7 @@ mod tests {
 
 		assert!(state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation: Arc::clone(&cache_generation),
@@ -1539,6 +1626,7 @@ mod tests {
 
 		assert!(state.insert(AccountObservationOutcome {
 			banner: None,
+			credit_balance: None,
 			account_id: account_id.clone(),
 			requested_revision: 11,
 			cache_generation,
@@ -1783,6 +1871,7 @@ mod recovery_cache_tests {
 			requested_revision: 1,
 			cache_generation: generation,
 			banner,
+			credit_balance: None,
 			reset_cards: None,
 			profile: None,
 		};

@@ -1305,6 +1305,16 @@ impl AgentSnapshotDto {
 	}
 }
 
+/// Account quota blocked connection to the shared Agent runtime.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentAccountQuotaRecovery {
+	/// The current account quota could not be verified.
+	Unavailable,
+	/// The current account reached its usage limit.
+	Exhausted,
+}
+
 /// A complete snapshot or explicit failure; partial graphs are never presented as complete.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "outcome", content = "data", rename_all = "snake_case", deny_unknown_fields)]
@@ -1313,6 +1323,8 @@ pub enum AgentSnapshotResult {
 	Available(AgentSnapshotDto),
 	/// The owner store or current native visibility cannot be verified.
 	Unavailable,
+	/// Review the account before the workspace can connect to Codex.
+	AccountQuotaRecovery(AgentAccountQuotaRecovery),
 	/// Count or encoded-size bounds prevent a complete response. No records were omitted silently.
 	CapacityExceeded {
 		/// Total work records in the store.
@@ -1496,7 +1508,10 @@ pub enum AgentOutputResult {
 
 #[cfg(test)]
 mod tests {
-	use crate::{AgentActionDto, AgentHistoryReceiptDto, AgentSnapshotDto, AgentSnapshotResult};
+	use crate::{
+		AgentAccountQuotaRecovery, AgentActionDto, AgentHistoryReceiptDto, AgentSnapshotDto,
+		AgentSnapshotResult,
+	};
 
 	#[test]
 	fn voice_receipt_identity_preserves_legacy_wire_and_roundtrips() {
@@ -1572,6 +1587,8 @@ mod tests {
 				pending_events: vec![],
 			}),
 			AgentSnapshotResult::Unavailable,
+			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable),
+			AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted),
 			AgentSnapshotResult::CapacityExceeded {
 				work_items: 101,
 				dependencies: 0,

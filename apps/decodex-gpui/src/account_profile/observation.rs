@@ -10,7 +10,9 @@ use decodex_protocol::{AccountObservationSignal, ClientFailure};
 
 impl State {
 	pub(super) fn start_observation(&mut self, binding: SessionBinding) -> Option<QueryEnvelope> {
-		if self.observation.is_some() || self.selected.is_none() || self.selected_revision.is_none()
+		if self.observation.is_some()
+			|| (!self.account_rows_active
+				&& (self.selected.is_none() || self.selected_revision.is_none()))
 		{
 			return None;
 		}
@@ -76,9 +78,9 @@ impl AccountProfileController {
 		server_id: &ServerId,
 		query: QueryEnvelope,
 		result: Result<AccountObservationSignal, ClientFailure>,
-	) {
+	) -> bool {
 		match result {
-			Ok(signal) => {
+			Ok(signal) =>
 				self.route_result(
 					generation,
 					server_id,
@@ -88,8 +90,7 @@ impl AccountProfileController {
 						query_id: query.query_id,
 						payload: QueryResultPayload::AccountObservation(signal),
 					},
-				);
-			},
+				) == AccountProfileRouteOutcome::Fresh,
 			Err(_) => {
 				let mut state = self.lock();
 
@@ -104,6 +105,7 @@ impl AccountProfileController {
 				drop(state);
 
 				self.inner.notify.notify_one();
+				false
 			},
 		}
 	}

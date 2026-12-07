@@ -41,7 +41,7 @@ use crate::{
 	ui_motion::{self, OverflowLabel, SmoothControl},
 	ui_theme::WORKSPACE_GUTTER,
 };
-use decodex_protocol::AgentWorkKindDto;
+use decodex_protocol::{AgentAccountQuotaRecovery, AgentWorkKindDto};
 #[cfg(any(test, feature = "visual-capture"))]
 use decodex_protocol::{
 	AgentDependencyDto,
@@ -658,7 +658,10 @@ impl AgentSurface {
 		(self.snapshot.is_none()
 			&& matches!(
 				self.displayed_load_state(),
-				LoadState::Idle | LoadState::Loading | LoadState::Unavailable
+				LoadState::Idle
+					| LoadState::Loading
+					| LoadState::Unavailable
+					| LoadState::AccountQuotaRecovery(_)
 			))
 			|| (self.connection_initializing()
 				&& self.snapshot.as_ref().is_none_or(|snapshot| snapshot.runtime_source.is_none()))
@@ -683,6 +686,9 @@ impl AgentSurface {
 	}
 
 	pub(super) fn composer_unavailable_reason(&self) -> Option<&'static str> {
+		if let LoadState::AccountQuotaRecovery(recovery) = self.displayed_load_state() {
+			return Some(quota_recovery_message(*recovery));
+		}
 		if self.native_agents.selected.is_some() {
 			return match self.native_agents.connection {
 				NativeConnection::ParentManaged => Some(PARENT_MANAGED_MESSAGE),
@@ -874,6 +880,12 @@ impl AgentSurface {
 	) -> AnyElement {
 		if self.waiting_for_reconnect() {
 			return self.waiting_connection_notice(cx);
+		}
+		if let LoadState::AccountQuotaRecovery(recovery) = self.displayed_load_state() {
+			return connection_recovery_notice(
+				quota_recovery_message(*recovery),
+				crate::shell::Destination::Accounts,
+			);
 		}
 		if let Some(notice) = self.native_connection_notice(cx) {
 			return notice;
@@ -1259,8 +1271,14 @@ impl AgentSurface {
 			ui_motion::request_frame(window, cx);
 		}
 		if connecting {
-			let unavailable =
-				matches!(self.displayed_load_state(), LoadState::Unavailable | LoadState::Stale);
+			use crate::shell::Destination;
+			let recovery = match self.displayed_load_state() {
+				LoadState::Unavailable | LoadState::Stale =>
+					Some(("Could not connect to Codex.", Destination::Health)),
+				LoadState::AccountQuotaRecovery(recovery) =>
+					Some((quota_recovery_message(*recovery), Destination::Accounts)),
+				_ => None,
+			};
 
 			return gpui::div()
 				.debug_selector(|| "workspace-connecting".into())
@@ -1270,16 +1288,13 @@ impl AgentSurface {
 				.flex()
 				.items_center()
 				.justify_center()
-				.child(if unavailable {
+				.child(if let Some((message, destination)) = recovery {
 					gpui::div()
 						.w_full()
 						.min_w_0()
 						.max_w(gpui::px(440.))
 						.px(gpui::px(CONVERSATION_INSET))
-						.child(connection_recovery_notice(
-							"Could not connect to Codex.",
-							crate::shell::Destination::Health,
-						))
+						.child(connection_recovery_notice(message, destination))
 						.into_any_element()
 				} else {
 					ui_loading::workspace().into_any_element()
@@ -2847,6 +2862,13 @@ pub(super) fn connection_settings_action(destination: crate::shell::Destination)
 			}
 		})
 		.into_any_element()
+}
+
+pub(super) fn quota_recovery_message(recovery: AgentAccountQuotaRecovery) -> &'static str {
+	match recovery {
+		AgentAccountQuotaRecovery::Unavailable => "Could not verify the account’s usage limits.",
+		AgentAccountQuotaRecovery::Exhausted => "The account has reached its usage limit.",
+	}
 }
 
 fn account_connection_message(detail: &str) -> Option<&'static str> {

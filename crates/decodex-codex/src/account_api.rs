@@ -127,6 +127,17 @@ pub struct AccountApiQuotaWindow {
 	pub result: Result<Option<AccountQuotaWindow>, AccountQuotaObservationError>,
 }
 
+/// Provider-reported flexible-use credits for an exact account and user.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AccountApiCreditBalance {
+	/// Whether the provider reports usable credits.
+	pub has_credits: bool,
+	/// Whether the provider reports unlimited credits.
+	pub unlimited: bool,
+	/// The signed remaining balance in millionths of one credit, when reported.
+	pub balance_micros: Option<i64>,
+}
+
 /// A rate-limit response with its optional reset-credit summary.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountApiUsage {
@@ -136,6 +147,7 @@ pub struct AccountApiUsage {
 	pub reported_available_count: Option<u64>,
 	ordinary_usage_allowed: Option<bool>,
 	conditions: AccountUsageConditions,
+	credit_balance: Option<AccountApiCreditBalance>,
 	banner: crate::AccountApiBannerState,
 	plan_type: Option<String>,
 	account_id: Option<String>,
@@ -175,6 +187,18 @@ impl AccountApiUsage {
 		} else {
 			AccountUsageConditions::default()
 		}
+	}
+
+	/// Return the balance only when both outer identities match the authenticated source.
+	pub fn credit_balance_for(
+		&self,
+		account_id: &str,
+		user_id: &str,
+	) -> Option<AccountApiCreditBalance> {
+		self.credit_balance.filter(|_| {
+			self.account_id.as_deref() == Some(account_id)
+				&& self.user_id.as_deref() == Some(user_id)
+		})
 	}
 
 	/// Return the backend permission only for the exact authenticated account and user.
@@ -359,12 +383,26 @@ pub fn decode_account_api_usage(bytes: &[u8]) -> Result<AccountApiUsage, Account
 			.filter(|value| is_bounded_scalar(value, 512))
 			.map(str::to_owned)
 	};
+	let conditions = decode_usage_conditions(object, ordinary_usage_allowed)?;
+	let credit_balance = match (conditions.has_credits, conditions.unlimited_credits) {
+		(Some(has_credits), Some(unlimited)) => Some(AccountApiCreditBalance {
+			has_credits,
+			unlimited,
+			balance_micros: object
+				.get("credits")
+				.and_then(|credits| credits.get("balance"))
+				.and_then(Value::as_str)
+				.and_then(credit_balance_micros),
+		}),
+		_ => None,
+	};
 
 	Ok(AccountApiUsage {
 		quota_windows,
 		reported_available_count,
 		ordinary_usage_allowed,
-		conditions: decode_usage_conditions(object)?,
+		conditions,
+		credit_balance,
 		banner: account_api_banner::decode_banner(object.get("rate_limit_upsell")),
 		plan_type: identity("plan_type").filter(|plan| plan.len() <= 256),
 		account_id: identity("account_id"),
@@ -497,6 +535,7 @@ pub fn decode_account_api_consume(
 
 fn decode_usage_conditions(
 	object: &Map<String, Value>,
+	included_usage_allowed: Option<bool>,
 ) -> Result<AccountUsageConditions, AccountApiProtocolError> {
 	let boolean = |parent: &str, key: &str| {
 		let value = match object.get(parent) {
@@ -518,17 +557,18 @@ fn decode_usage_conditions(
 				.get("type")
 				.and_then(Value::as_str)
 				.is_some_and(|kind| is_bounded_scalar(kind, 512)) =>
-			matches!(
-				value["type"].as_str(),
+			match value["type"].as_str() {
 				Some(
-					"rate_limit_reached"
-						| "workspace_owner_credits_depleted"
-						| "workspace_member_credits_depleted"
-						| "workspace_owner_usage_limit_reached"
-						| "workspace_member_usage_limit_reached"
-				)
-			)
-			.then_some(true),
+					"workspace_owner_credits_depleted"
+					| "workspace_member_credits_depleted"
+					| "workspace_owner_usage_limit_reached"
+					| "workspace_member_usage_limit_reached",
+				) => Some(true),
+				// A generic included limit can use paid credits. Without an explicit included
+				// denial, keep the observed limit blocking rather than infer credit permission.
+				Some("rate_limit_reached") => Some(included_usage_allowed != Some(false)),
+				_ => None,
+			},
 		Some(_) => return Err(AccountApiProtocolError::MalformedResponse),
 	};
 
@@ -538,6 +578,33 @@ fn decode_usage_conditions(
 		spend_control_reached: boolean("spend_control", "reached")?,
 		rate_limit_reached,
 	})
+}
+
+fn credit_balance_micros(value: &str) -> Option<i64> {
+	let value = value.trim();
+	let (unsigned, sign) = value.strip_prefix('-').map_or((value, 1), |value| (value, -1));
+	let (whole, fractional) = unsigned
+		.split_once('.')
+		.map_or((unsigned, None), |(whole, fraction)| (whole, Some(fraction)));
+	if whole.is_empty() || !whole.bytes().all(|digit| digit.is_ascii_digit()) {
+		return None;
+	}
+	let whole = i128::from(whole.parse::<u64>().ok()?);
+	let fraction = match fractional {
+		None => 0,
+		Some(fraction)
+			if !fraction.is_empty() && fraction.bytes().all(|digit| digit.is_ascii_digit()) =>
+		{
+			let exact = fraction.trim_end_matches('0');
+			if exact.len() > 6 {
+				return None;
+			}
+			let digits = if exact.is_empty() { 0 } else { exact.parse::<i128>().ok()? };
+			digits * 10_i128.pow(6 - exact.len() as u32)
+		},
+		Some(_) => return None,
+	};
+	i64::try_from(sign * (whole * 1_000_000 + fraction)).ok()
 }
 
 fn is_codex_reset_type(value: &str) -> bool {
@@ -1123,6 +1190,24 @@ mod tests {
 		assert_eq!(conditions.ordinary_requests_allowed(None), None);
 		assert_eq!(usage.conditions_for("a", "other"), AccountUsageConditions::default());
 
+		body["rate_limit_reached_type"] = serde_json::json!({"type":"rate_limit_reached"});
+		assert_eq!(
+			read(&body).conditions_for("a", "u").ordinary_requests_allowed(Some(false)),
+			Some(true)
+		);
+		body["credits"]["has_credits"] = Value::Bool(false);
+		assert_eq!(
+			read(&body).conditions_for("a", "u").ordinary_requests_allowed(Some(false)),
+			Some(false)
+		);
+		body["credits"]["has_credits"] = Value::Bool(true);
+		body["rate_limit"]["allowed"] = Value::Null;
+		assert_eq!(
+			read(&body).conditions_for("a", "u").ordinary_requests_allowed(None),
+			Some(false)
+		);
+		body["rate_limit"]["allowed"] = Value::Bool(false);
+
 		body["spend_control"]["reached"] = serde_json::json!(true);
 
 		assert_eq!(
@@ -1150,6 +1235,41 @@ mod tests {
 		body["credits"] = serde_json::json!({"has_credits":"true"});
 
 		assert!(account_api::decode_account_api_usage(body.to_string().as_bytes()).is_err());
+	}
+
+	#[test]
+	fn flexible_credit_balance_is_signed_optional_and_identity_bound() {
+		let mut body = serde_json::json!({"account_id":"a","user_id":"u","rate_limit":{"allowed":false},
+			"credits":{"has_credits":true,"unlimited":false}});
+		let decode = |body: &Value| {
+			account_api::decode_account_api_usage(body.to_string().as_bytes()).unwrap()
+		};
+		assert_eq!(decode(&body).credit_balance_for("a", "u").unwrap().balance_micros, None);
+		for (value, expected) in [
+			(serde_json::json!("12.3456"), Some(12_345_600)),
+			(serde_json::json!("-0.00000100"), Some(-1)),
+			(serde_json::json!("-9223372036854.775808"), Some(i64::MIN)),
+			(serde_json::json!("9223372036854.775808"), None),
+			(serde_json::json!("0.0000001"), None),
+			(serde_json::json!("nan"), None),
+			(serde_json::json!("1e6"), None),
+			(serde_json::json!(12), None),
+			(Value::Null, None),
+		] {
+			body["credits"]["balance"] = value;
+			let usage = decode(&body);
+			assert_eq!(usage.credit_balance_for("a", "u").unwrap().balance_micros, expected);
+			assert_eq!(usage.credit_balance_for("a", "other"), None);
+			assert_eq!(usage.credit_balance_for("other", "u"), None);
+			assert_eq!(usage.ordinary_usage_allowed_for("a", "u"), Some(false));
+		}
+		body["credits"] = serde_json::json!({"has_credits":false,"unlimited":false,"balance":"0"});
+		let balance = decode(&body).credit_balance_for("a", "u").unwrap();
+		assert_eq!(balance.balance_micros, Some(0));
+		assert!(!balance.has_credits);
+		assert!(!balance.unlimited);
+		body["credits"] = serde_json::json!({"has_credits":false,"balance":"0"});
+		assert_eq!(decode(&body).credit_balance_for("a", "u"), None);
 	}
 
 	#[test]

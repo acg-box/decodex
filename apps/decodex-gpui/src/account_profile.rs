@@ -42,6 +42,15 @@ impl AccountProfileController {
 		self.lock().snapshot()
 	}
 
+	pub(crate) fn observe_account_rows(&self, active: bool) {
+		let mut state = self.lock();
+
+		if state.account_rows_active != active {
+			state.account_rows_active = active;
+			self.inner.notify.notify_one();
+		}
+	}
+
 	#[cfg(test)]
 	pub(crate) fn select(&self, account_id: EntityId) {
 		self.select_source(account_id, None);
@@ -301,6 +310,7 @@ struct State {
 	in_flight: Option<InFlightQuery>,
 	observation: Option<(QueryId, SessionBinding)>,
 	observation_generation: u64,
+	account_rows_active: bool,
 	refresh_due: bool,
 	request_observation_refresh: bool,
 	load: AccountProfileLoadState,
@@ -317,6 +327,7 @@ impl State {
 			in_flight: None,
 			observation: None,
 			observation_generation: 0,
+			account_rows_active: false,
 			refresh_due: false,
 			request_observation_refresh: false,
 			load: AccountProfileLoadState::Closed,
@@ -428,6 +439,28 @@ mod tests {
 		CURRENT_VERSION, EntityId, EntityRevision, QueryPayload, QueryResultEnvelope,
 		QueryResultPayload, ServerId,
 	};
+
+	#[tokio::test]
+	async fn visible_account_rows_observe_credits_without_a_selected_profile() {
+		let controller = AccountProfileController::production();
+		let server = ServerId::new("10000000-0000-4000-8000-000000000001").unwrap();
+
+		controller.bind_session(3, server.clone());
+		assert!(controller.try_take_dispatch(3, &server).is_none());
+
+		controller.observe_account_rows(true);
+		let query = controller.try_take_dispatch(3, &server).expect("account observation");
+		assert!(matches!(query.payload, QueryPayload::WaitForAccountObservation { .. }));
+
+		controller.observe_account_rows(false);
+		assert!(controller.finish_observation(
+			3,
+			&server,
+			query,
+			Ok(decodex_protocol::AccountObservationSignal { generation: 1 }),
+		));
+		assert!(controller.try_take_dispatch(3, &server).is_none());
+	}
 
 	#[tokio::test]
 	async fn activity_reads_reject_old_revisions_and_then_wait_for_observation() {

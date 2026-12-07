@@ -1223,6 +1223,7 @@ mod tests {
 			lifecycle_readiness: AccountLifecycleReadinessDto::CredentialAbsent,
 			credential_binding: None,
 			unsettled_operation: None,
+			credits: None,
 			five_hour_quota: quota(300),
 			seven_day_quota: quota(10_080),
 		};

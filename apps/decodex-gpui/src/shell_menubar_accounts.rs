@@ -51,7 +51,7 @@ impl Shell {
 		self.menu_accounts.visible = visible;
 		self.update_controller_poll_visibility();
 		if visible {
-			self.accounts_controller.activate();
+			self.set_account_views_active(true);
 			self.menu_accounts.emails.visible =
 				crate::ui_preferences::string(PRIVACY_KEY, None).as_deref() == Some("visible");
 		} else {
@@ -65,7 +65,7 @@ impl Shell {
 			}
 			self.reset_cards.cancel_confirmation();
 			if !self.settings_open() || self.settings_selected != Destination::Accounts {
-				self.accounts_controller.deactivate();
+				self.set_account_views_active(false);
 			}
 		}
 		self.synchronize_accounts();

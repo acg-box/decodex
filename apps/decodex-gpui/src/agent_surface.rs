@@ -126,16 +126,16 @@ use activity::{HistoryKey, HistoryMark, HistoryNavigation, WheelScroll};
 use async_questions::{Editor, Submission};
 use capabilities::CatalogContext;
 use decodex_protocol::{
-	AgentActionDto, AgentAttachmentDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto,
-	AgentExecutionOverrides, AgentHistoryEntryDto, AgentHistoryResult, AgentIntegrationsResult,
-	AgentLiveMessageKind, AgentPendingEventDto, AgentRequestResult, AgentRequestedDecision,
-	AgentResourcesResult, AgentSnapshotDto, AgentSnapshotResult, AgentStartDto,
-	AgentTaskReferenceDto, AgentUsageEstimateResult, AgentWorkItemDto, AgentWorkKindDto,
-	AgentWorkStatusDto, ClientProfile, CommandError, ConversationModel,
-	ConversationReasoningEffort, ConversationWorkingDirectory, DesktopCreationIntent,
-	DesktopMessage, DesktopMessageState, DesktopQuestionDraft, EntityId, HistoryText,
-	IdempotencyKey, InitialModelCatalogResult, MAX_HISTORY_INLINE_BYTES, PermissionMode,
-	ServiceTier, WireText, work::WorkPortfolio,
+	AgentAccountQuotaRecovery, AgentActionDto, AgentAttachmentDto, AgentClient,
+	AgentCommandResponse, AgentDispatchStateDto, AgentExecutionOverrides, AgentHistoryEntryDto,
+	AgentHistoryResult, AgentIntegrationsResult, AgentLiveMessageKind, AgentPendingEventDto,
+	AgentRequestResult, AgentRequestedDecision, AgentResourcesResult, AgentSnapshotDto,
+	AgentSnapshotResult, AgentStartDto, AgentTaskReferenceDto, AgentUsageEstimateResult,
+	AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, ClientProfile, CommandError,
+	ConversationModel, ConversationReasoningEffort, ConversationWorkingDirectory,
+	DesktopCreationIntent, DesktopMessage, DesktopMessageState, DesktopQuestionDraft, EntityId,
+	HistoryText, IdempotencyKey, InitialModelCatalogResult, MAX_HISTORY_INLINE_BYTES,
+	PermissionMode, ServiceTier, WireText, work::WorkPortfolio,
 };
 use deliveries::OpenDelivery;
 use detail::ActivityDetailState;
@@ -171,6 +171,7 @@ enum LoadState {
 	Ready,
 	Unavailable,
 	Stale,
+	AccountQuotaRecovery(AgentAccountQuotaRecovery),
 	Capacity { work: u64, edges: u64, events: u64 },
 }
 
@@ -1825,6 +1826,8 @@ impl AgentSurface {
 		let changed = match &result {
 			Ok(AgentSnapshotResult::Available(snapshot)) =>
 				self.snapshot.as_ref() != Some(snapshot),
+			Ok(AgentSnapshotResult::AccountQuotaRecovery(recovery)) =>
+				previous != LoadState::AccountQuotaRecovery(*recovery),
 			_ => true,
 		};
 
@@ -2063,6 +2066,9 @@ impl AgentSurface {
 					events: pending_events,
 				};
 			},
+			Ok(AgentSnapshotResult::AccountQuotaRecovery(recovery)) => {
+				self.state = LoadState::AccountQuotaRecovery(recovery);
+			},
 			Ok(AgentSnapshotResult::Unavailable) => {
 				self.state =
 					if self.snapshot.is_some() { LoadState::Stale } else { LoadState::Unavailable };
@@ -2070,9 +2076,12 @@ impl AgentSurface {
 			Err(()) => {
 				self.refresh_failures = self.refresh_failures.saturating_add(1);
 
-				let confirmed = *self.displayed_load_state() == LoadState::Ready;
+				let previous = self.displayed_load_state().clone();
+				let confirmed = previous == LoadState::Ready;
 
-				self.state = if self.snapshot.is_some() && confirmed && self.refresh_failures < 3 {
+				self.state = if matches!(previous, LoadState::AccountQuotaRecovery(_)) {
+					previous
+				} else if self.snapshot.is_some() && confirmed && self.refresh_failures < 3 {
 					LoadState::Ready
 				} else if self.snapshot.is_some() {
 					LoadState::Stale
@@ -2192,6 +2201,7 @@ impl AgentSurface {
 		let title = match self.displayed_load_state() {
 			LoadState::Stale => "Updates paused",
 			LoadState::Unavailable => "Connection unavailable",
+			LoadState::AccountQuotaRecovery(_) => "Account needs attention",
 			LoadState::Capacity { .. } => "Work view unavailable",
 			_ => {
 				let pending = self.snapshot.as_ref()?.pending_events.iter().find(|event| {
@@ -2228,6 +2238,8 @@ impl AgentSurface {
 			}
 			.into(),
 			LoadState::Stale => "Updates paused. Retrying…".into(),
+			LoadState::AccountQuotaRecovery(recovery) =>
+				workspace::quota_recovery_message(*recovery).into(),
 			LoadState::Capacity { work, edges, events } => format!(
 				"Display limit reached: {work} tasks, {edges} dependencies, {events} pending events."
 			),
@@ -4134,6 +4146,84 @@ mod tests {
 
 		assert!(visual.debug_bounds("workspace-connecting").is_none());
 		assert!(visual.debug_bounds("connection-open-diagnostics").is_none());
+	}
+
+	#[gpui::test]
+	fn startup_quota_recovery_opens_accounts_without_revealing_unconfirmed_history(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use decodex_protocol::AgentAccountQuotaRecovery;
+
+		let (shell, visual) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+		let surface = shell.read_with(visual, |s, _| s.agent.clone());
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.snapshot.as_mut().unwrap().connection_initializing = true;
+			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+			s.apply_refreshed_snapshot(
+				Ok(AgentSnapshotResult::AccountQuotaRecovery(
+					AgentAccountQuotaRecovery::Unavailable,
+				)),
+				cx,
+			);
+			assert!(!s.command_connection_ready());
+			assert!(agent_surface::should_poll_snapshot(true, &s.state));
+
+			s.status_before_refresh = Some(s.state.clone());
+			s.state = LoadState::Loading;
+			s.apply_refreshed_snapshot(Err(()), cx);
+			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+			cx.notify();
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("loading-feedback-Opening workspace").is_none());
+		assert!(visual.debug_bounds("connection-open-diagnostics").is_none());
+		assert!(visual.debug_bounds("workspace-transcript").is_none());
+		assert!(visual.debug_bounds("work-dock").is_none());
+		let accounts = visual.debug_bounds("connection-open-accounts").expect("Accounts action");
+
+		visual.simulate_click(accounts.center(), Default::default());
+		visual.run_until_parked();
+		shell.read_with(visual, |s, _| {
+			assert!(s.settings_open());
+			assert_eq!(s.settings_selected, shell::Destination::Accounts);
+		});
+	}
+
+	#[gpui::test]
+	fn quota_recovery_preserves_verified_history_and_keeps_the_draft_read_only(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use decodex_protocol::AgentAccountQuotaRecovery;
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+			let confirmed = s.snapshot.clone().unwrap();
+			s.apply_refreshed_snapshot(
+				Ok(AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted)),
+				cx,
+			);
+			assert!(!s.workspace_connecting());
+			assert!(!s.command_connection_ready());
+			assert_eq!(s.snapshot.as_ref(), Some(&confirmed));
+			cx.notify();
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("workspace-transcript").is_some());
+		assert!(visual.debug_bounds("connection-open-accounts").is_some());
+		assert!(visual.debug_bounds("composer-editor-area").is_none());
+
+		surface.update(visual, |s, cx| {
+			let confirmed = s.snapshot.clone().unwrap();
+			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(confirmed)), cx);
+			assert!(s.command_connection_ready());
+			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+		});
 	}
 
 	#[gpui::test]

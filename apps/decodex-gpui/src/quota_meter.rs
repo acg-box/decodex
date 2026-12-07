@@ -11,12 +11,68 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 #[cfg(not(target_os = "macos"))] use std::{ffi::CStr, mem::MaybeUninit};
 
 use crate::{
+	shell::agent_surface::usage_estimates::currency,
 	ui_motion,
 	ui_theme::{self, ERROR, FONT_FAMILY, WARNING},
 };
-use decodex_protocol::{AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision};
+use decodex_protocol::{
+	AccountCreditsDto, AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision,
+};
 
 pub(super) const FILL_DURATION: Duration = Duration::from_millis(850);
+
+pub(super) fn credit_summary(
+	credits: Option<AccountCreditsDto>,
+	color: gpui::Rgba,
+) -> impl IntoElement {
+	let (balance, equivalent) = credit_labels(credits);
+	let row = |label, value| {
+		gpui::div().flex().justify_between().gap(gpui::px(4.)).child(label).child(value)
+	};
+
+	gpui::div()
+		.debug_selector(|| "account-credit-balance".into())
+		.flex()
+		.flex_col()
+		.text_size(gpui::px(11.))
+		.line_height(gpui::px(14.))
+		.text_color(color)
+		.child(row("Credits", balance))
+		.children(equivalent.map(|usd| row("GPT-6.2 Sol Standard equivalent", usd)))
+}
+
+fn credit_labels(credits: Option<AccountCreditsDto>) -> (String, Option<String>) {
+	let Some(credits) = credits else { return ("Unavailable".into(), None) };
+
+	if credits.unlimited {
+		return ("Unlimited".into(), None);
+	}
+	let Some(balance_micros) = credits.balance_micros else {
+		let balance = if credits.has_credits { "Available" } else { "None available" };
+
+		return (balance.into(), None);
+	};
+	let magnitude = balance_micros.unsigned_abs();
+	let sign = if balance_micros < 0 { "-" } else { "" };
+	let whole = magnitude / 1_000_000;
+	let fractional = magnitude % 1_000_000;
+	let amount = if fractional == 0 {
+		format!("{sign}{whole}")
+	} else {
+		let fractional = format!("{fractional:06}");
+
+		format!("{sign}{whole}.{}", fractional.trim_end_matches('0'))
+	};
+
+	// OpenAI's published Standard Codex rates for GPT-6.2 Sol pair 50 credits
+	// with $2 per million input tokens. Cached input and output use the same
+	// $0.04 per credit ratio. Use it as a usage equivalent, like model cost.
+	// https://learn.chatgpt.com/docs/pricing#token-rates
+	let equivalent =
+		(balance_micros > 0).then(|| format!("≈ {}", currency(magnitude.div_ceil(25))));
+
+	(amount, equivalent)
+}
 
 #[derive(Clone)]
 pub(super) struct ResetFill {
@@ -312,7 +368,39 @@ mod tests {
 	use std::time::{Duration, Instant};
 
 	use crate::shell::quota_meter::{self, FILL_DURATION, ResetFill};
-	use decodex_protocol::{AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision};
+	use decodex_protocol::{
+		AccountCreditsDto, AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision,
+	};
+
+	#[test]
+	fn credit_labels_preserve_amount_and_estimate_only_positive_finite_balances() {
+		let credits = |balance_micros| AccountCreditsDto {
+			has_credits: true,
+			unlimited: false,
+			balance_micros,
+		};
+
+		assert_eq!(
+			quota_meter::credit_labels(Some(credits(Some(12_500_000)))),
+			("12.5".into(), Some("≈ $0.50".into()))
+		);
+		assert_eq!(quota_meter::credit_labels(Some(credits(Some(0)))), ("0".into(), None));
+		assert_eq!(
+			quota_meter::credit_labels(Some(credits(Some(-1_250_000)))),
+			("-1.25".into(), None)
+		);
+		assert_eq!(quota_meter::credit_labels(Some(credits(None))), ("Available".into(), None));
+		assert_eq!(quota_meter::credit_labels(None), ("Unavailable".into(), None));
+
+		assert_eq!(
+			quota_meter::credit_labels(Some(AccountCreditsDto {
+				unlimited: true,
+				..credits(None)
+			})),
+			("Unlimited".into(), None)
+		);
+	}
+
 	#[test]
 	fn quota_bands_match_the_menu_bar_contract() {
 		let cases: serde_json::Value = serde_json::from_str(include_str!(
