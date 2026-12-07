@@ -60,23 +60,37 @@ enum ProcessContent<'a> {
 	Batch,
 }
 
-#[derive(Clone, Copy)]
-struct TurnFooter {
-	outcome: Option<&'static str>,
-	metrics: bool,
-	error: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TurnNotice<'a> {
+	Reason(&'a AgentTimelineError),
+	Status(&'static str),
 }
 
-impl TurnFooter {
+impl<'a> TurnNotice<'a> {
+	fn new(status: Option<&str>, error: Option<&'a AgentTimelineError>) -> Option<Self> {
+		error
+			.filter(|error| !error.message.trim().is_empty())
+			.map(Self::Reason)
+			.or_else(|| status.and_then(groups::failure_label).map(Self::Status))
+	}
+}
+
+#[derive(Clone, Copy)]
+struct TurnFooter<'a> {
+	metrics: bool,
+	notice: Option<TurnNotice<'a>>,
+}
+
+impl<'a> TurnFooter<'a> {
 	fn for_boundary(
-		content: &AgentTimelineContent,
-		has_steps: bool,
+		content: &'a AgentTimelineContent,
 		replied_turns: &BTreeSet<String>,
 		voice_tail_turns: &BTreeSet<String>,
 	) -> Option<Self> {
 		let AgentTimelineContent::TurnBoundary {
 			completed: true,
 			turn_id,
+			status,
 			error,
 			duration_ms,
 			timing,
@@ -86,28 +100,27 @@ impl TurnFooter {
 		else {
 			return None;
 		};
-		let outcome = groups::outcome_label(content);
+		let outcome = status.as_deref().and_then(groups::failure_label);
 		let metrics = !replied_turns.contains(turn_id)
 			&& (!voice_tail_turns.contains(turn_id.as_str())
 				|| outcome.is_some()
 				|| error.is_some())
 			&& (outcome.is_none() || duration_ms.is_some() || usage.is_some() || timing.is_some());
-		let outcome = outcome.filter(|_| !has_steps);
-		let error = error.is_some();
-		(outcome.is_some() || metrics || error).then_some(Self { outcome, metrics, error })
+		let notice = TurnNotice::new(status.as_deref(), error.as_ref());
+		(metrics || notice.is_some()).then_some(Self { metrics, notice })
 	}
 
-	fn without_error(self) -> Option<Self> {
-		(self.outcome.is_some() || self.metrics).then_some(Self { error: false, ..self })
+	fn without_notice(self) -> Option<Self> {
+		self.metrics.then_some(Self { notice: None, ..self })
 	}
 }
 
-struct DeferredTurnErrors<'a> {
-	before: BTreeMap<usize, &'a AgentTimelineError>,
+struct DeferredTurnNotices<'a> {
+	before: BTreeMap<usize, TurnNotice<'a>>,
 	physical: BTreeSet<usize>,
 }
 
-impl<'a> DeferredTurnErrors<'a> {
+impl<'a> DeferredTurnNotices<'a> {
 	fn new(
 		entries: &'a [AgentTimelineEntry],
 		outcomes: &'a BTreeMap<String, AgentTimelineTurnOutcome>,
@@ -120,8 +133,17 @@ impl<'a> DeferredTurnErrors<'a> {
 				AgentTimelineContent::Item { turn_id, .. } => {
 					last_items.insert(turn_id, index);
 				},
-				AgentTimelineContent::TurnBoundary { turn_id, completed: true, error, .. } => {
-					boundaries.insert(turn_id, (index, error.as_ref()));
+				AgentTimelineContent::TurnBoundary {
+					turn_id,
+					completed: true,
+					status,
+					error,
+					..
+				} => {
+					boundaries.insert(
+						turn_id,
+						(index, TurnNotice::new(status.as_deref(), error.as_ref())),
+					);
 				},
 				_ => {},
 			}
@@ -132,15 +154,21 @@ impl<'a> DeferredTurnErrors<'a> {
 			let supplemental = outcomes
 				.get(turn)
 				.filter(|_| active_turn != Some(turn.as_str()))
-				.and_then(|outcome| outcome.error.as_ref());
-			if let Some(&(boundary, Some(error))) = boundaries.get(turn) {
-				if boundary < last {
+				.and_then(|outcome| TurnNotice::new(Some(&outcome.status), outcome.error.as_ref()));
+			if let Some(&(boundary, native)) = boundaries.get(turn) {
+				let notice = match (native, supplemental) {
+					(Some(TurnNotice::Reason(_)), _) => native,
+					(_, Some(TurnNotice::Reason(_))) => supplemental,
+					_ => native.or(supplemental),
+				};
+				if let Some(notice) = notice
+					&& (boundary < last || native != Some(notice))
+				{
 					physical.insert(boundary);
-					before.insert(last + 1, error);
+					before.insert(last.max(boundary) + 1, notice);
 				}
-			} else if let Some(error) = supplemental {
-				let end = boundaries.get(turn).map_or(last, |(boundary, _)| last.max(*boundary));
-				before.insert(end + 1, error);
+			} else if let Some(notice) = supplemental {
+				before.insert(last + 1, notice);
 			}
 		}
 		Self { before, physical }
@@ -1251,7 +1279,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> (Div, Option<&str>) {
 		let plan = self.response_render_plan(work.active_turn_id.as_deref());
-		let errors = DeferredTurnErrors::new(
+		let notices = DeferredTurnNotices::new(
 			&self.timeline.native.entries,
 			&self.timeline.native.terminal_turns,
 			work.active_turn_id.as_deref(),
@@ -1308,7 +1336,7 @@ impl AgentSurface {
 		let process_work = Rc::new(work.clone());
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
-			if let Some(error) = errors.before.get(&index) {
+			if let Some(&notice) = notices.before.get(&index) {
 				if !hidden.is_empty() {
 					panel = panel.child(self.native_history_spacer(
 						work,
@@ -1316,10 +1344,7 @@ impl AgentSurface {
 						HistoryRows::Transcript,
 					));
 				}
-				panel = panel.child(
-					render::terminal_error(error)
-						.debug_selector(|| "native-deferred-turn-error".into()),
-				);
+				panel = panel.child(render::terminal_notice(notice, true));
 				previous = None;
 			}
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
@@ -1379,12 +1404,11 @@ impl AgentSurface {
 			let header = plan.header(index);
 			let footer = TurnFooter::for_boundary(
 				&entry.content,
-				plan.grouped_finals.contains(&index),
 				&groups.replied_turns,
 				&groups.voice_tail_turns,
 			);
-			let footer = if errors.physical.contains(&index) {
-				footer.and_then(TurnFooter::without_error)
+			let footer = if notices.physical.contains(&index) {
+				footer.and_then(TurnFooter::without_notice)
 			} else {
 				footer
 			};
@@ -1496,10 +1520,12 @@ impl AgentSurface {
 				.when(!hidden.is_empty(), |panel| {
 					panel.child(self.native_history_spacer(work, hidden, HistoryRows::Transcript))
 				})
-				.children(errors.before.get(&self.timeline.native.entries.len()).map(|error| {
-					render::terminal_error(error)
-						.debug_selector(|| "native-deferred-turn-error".into())
-				})),
+				.children(
+					notices
+						.before
+						.get(&self.timeline.native.entries.len())
+						.map(|&notice| render::terminal_notice(notice, true)),
+				),
 			last_process,
 		)
 	}
