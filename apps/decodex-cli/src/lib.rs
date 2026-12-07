@@ -24,8 +24,8 @@ use crate::{
 #[cfg(test)] use decodex_core as _;
 #[cfg(test)] use decodex_database as _;
 use decodex_protocol::{
-	AppServerCapability, ClientFailure, ClientProfile, DoctorClient, DoctorComponent, DoctorIssue,
-	DoctorReport, DoctorStatus, ProfileKind, ServerId,
+	AppServerCapability, ClientFailure, ClientProfile, DoctorCheck, DoctorClient, DoctorComponent,
+	DoctorIssue, DoctorReport, DoctorStatus, ProfileKind, ServerId,
 };
 
 const OUTPUT_SCHEMA: &str = "decodex/cli-diagnostics/1";
@@ -378,7 +378,7 @@ fn render_human(
 				output.push_str(&format!(
 					"\n{}: {}",
 					component_name(check.component),
-					status_name(check.status),
+					status_name(check),
 				));
 			},
 		DiagnosticCommand::Status => {
@@ -388,7 +388,7 @@ fn render_human(
 				output.push_str(&format!(
 					" {}={};",
 					component_name(check.component),
-					status_name(check.status),
+					status_name(check),
 				));
 			}
 		},
@@ -470,11 +470,14 @@ const fn capability_name(capability: AppServerCapability) -> &'static str {
 	}
 }
 
-fn status_name(status: DoctorStatus) -> String {
-	match status {
+fn status_name(check: &DoctorCheck) -> String {
+	let reason =
+		|issue| check.codex_issue.map_or_else(|| issue_name(issue), |detail| detail.as_str());
+
+	match check.status {
 		DoctorStatus::Ready => "ready".into(),
-		DoctorStatus::Unavailable(issue) => format!("unavailable({})", issue_name(issue)),
-		DoctorStatus::Unknown(issue) => format!("unknown({})", issue_name(issue)),
+		DoctorStatus::Unavailable(issue) => format!("unavailable({})", reason(issue)),
+		DoctorStatus::Unknown(issue) => format!("unknown({})", reason(issue)),
 	}
 }
 
@@ -642,7 +645,7 @@ mod tests {
 						== format!(
 							"{}: {}",
 							crate::component_name(component),
-							crate::status_name(status)
+							crate::status_name(&DoctorCheck::new(component, status))
 						)));
 				}
 

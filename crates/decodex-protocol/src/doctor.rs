@@ -135,11 +135,74 @@ pub struct DoctorCheck {
 	pub component: DoctorComponent,
 	/// Typed readiness and failure class with no free-form external text.
 	pub status: DoctorStatus,
+	/// Optional redacted detail for one Codex capability. Older services may omit it.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub codex_issue: Option<CodexDiagnosticIssue>,
 }
 impl DoctorCheck {
 	/// Construct one typed check.
 	pub const fn new(component: DoctorComponent, status: DoctorStatus) -> Self {
-		Self { component, status }
+		Self { component, status, codex_issue: None }
+	}
+
+	/// Attach a redacted Codex reason while retaining the existing readiness state.
+	pub const fn with_codex_issue(mut self, issue: Option<CodexDiagnosticIssue>) -> Self {
+		self.codex_issue = issue;
+
+		self
+	}
+}
+
+/// Additional detail from a bounded native Codex capability check.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodexDiagnosticIssue {
+	/// The native runtime is still preparing.
+	RuntimePreparing,
+	/// No attested native runtime is available.
+	RuntimeUnavailable,
+	/// The generated schema or native process does not support the method.
+	MethodUnsupported,
+	/// The installed schema includes the capability and live execution was not tested.
+	SchemaOnly,
+	/// No Agent process is active.
+	NoActiveProcess,
+	/// The running process has no signed-in account.
+	SignInRequired,
+	/// The bounded lookup found no suitable thread or turn.
+	NoHistory,
+	/// A prerequisite history lookup failed.
+	HistoryLookupFailed,
+	/// The native request exceeded the check deadline.
+	CheckTimedOut,
+	/// The native process rejected the read-only request.
+	CheckRejected,
+	/// The native response did not match the expected bounded data.
+	ResponseInvalid,
+	/// The native process changed before the result could be accepted.
+	ProcessChanged,
+	/// The retained native connection could not carry the check.
+	ConnectionUnavailable,
+}
+
+impl CodexDiagnosticIssue {
+	/// Stable machine-readable name used in a diagnostic report.
+	pub const fn as_str(self) -> &'static str {
+		match self {
+			Self::RuntimePreparing => "runtime_preparing",
+			Self::RuntimeUnavailable => "runtime_unavailable",
+			Self::MethodUnsupported => "method_unsupported",
+			Self::SchemaOnly => "schema_only",
+			Self::NoActiveProcess => "no_active_process",
+			Self::SignInRequired => "sign_in_required",
+			Self::NoHistory => "no_history",
+			Self::HistoryLookupFailed => "history_lookup_failed",
+			Self::CheckTimedOut => "check_timed_out",
+			Self::CheckRejected => "check_rejected",
+			Self::ResponseInvalid => "response_invalid",
+			Self::ProcessChanged => "process_changed",
+			Self::ConnectionUnavailable => "connection_unavailable",
+		}
 	}
 }
 
@@ -331,6 +394,34 @@ mod tests {
 		CURRENT_VERSION, DoctorCheck, DoctorComponent, DoctorContractError, DoctorIssue,
 		DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS, ServerId,
 	};
+
+	#[test]
+	fn codex_issue_is_additive_to_the_current_doctor_check() {
+		#[derive(serde::Deserialize)]
+		struct LegacyDoctorCheck {
+			component: DoctorComponent,
+			status: DoctorStatus,
+		}
+
+		let component =
+			DoctorComponent::AppServerCapability(super::AppServerCapability::ThreadArchive);
+		let status = DoctorStatus::Unknown(DoctorIssue::NotProbed);
+		let without_reason = DoctorCheck::new(component, status);
+		let old = serde_json::to_value(without_reason).unwrap();
+
+		assert!(old.get("codex_issue").is_none());
+		assert_eq!(serde_json::from_value::<DoctorCheck>(old).unwrap(), without_reason);
+
+		let issue = super::CodexDiagnosticIssue::SchemaOnly;
+		let with_reason = without_reason.with_codex_issue(Some(issue));
+		let new = serde_json::to_value(with_reason).unwrap();
+
+		assert_eq!(new["codex_issue"], issue.as_str());
+		assert_eq!(serde_json::from_value::<DoctorCheck>(new.clone()).unwrap(), with_reason);
+		let old_reader = serde_json::from_value::<LegacyDoctorCheck>(new).unwrap();
+		assert_eq!(old_reader.component, component);
+		assert_eq!(old_reader.status, status);
+	}
 
 	#[test]
 	fn report_roundtrips_and_rejects_duplicate_components() {

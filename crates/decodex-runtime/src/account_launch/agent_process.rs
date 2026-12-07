@@ -397,6 +397,14 @@ fn disabled_memory_mode(params: &Value) -> Result<(), ClientError> {
 }
 
 fn validate_outbound_method(method: &Value, params: &Value) -> Result<(), ClientError> {
+	if method == "account/read" {
+		// Diagnostics do not request credential refresh or return.
+		return if params == &serde_json::json!({"refreshToken":false}) {
+			Ok(())
+		} else {
+			Err(ClientError::InvalidFrame)
+		};
+	}
 	if let Some(result) = validate_inherited_request(method, params) {
 		return result;
 	}
@@ -601,6 +609,26 @@ mod tests {
 
 	fn test_runtime() -> tokio::runtime::Runtime {
 		tokio::runtime::Builder::new_current_thread().build().unwrap()
+	}
+
+	#[test]
+	fn diagnostic_account_read_does_not_admit_refresh_or_token_parameters() {
+		let method = serde_json::json!("account/read");
+
+		assert!(
+			agent_process::validate_outbound_method(
+				&method,
+				&serde_json::json!({"refreshToken":false})
+			)
+			.is_ok()
+		);
+		for params in [
+			serde_json::json!({}),
+			serde_json::json!({"refreshToken":true}),
+			serde_json::json!({"refreshToken":false,"includeToken":true}),
+		] {
+			assert!(agent_process::validate_outbound_method(&method, &params).is_err());
+		}
 	}
 
 	#[test]

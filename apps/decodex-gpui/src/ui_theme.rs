@@ -547,18 +547,6 @@ pub(crate) fn settings_group(title: &'static str, rows: Vec<AnyElement>) -> Div 
 		.child(settings_panel(settings_divided_rows(rows)))
 }
 
-pub(crate) fn settings_detail_group(title: &'static str, rows: Vec<AnyElement>) -> Div {
-	settings_rows()
-		.gap(gpui::px(8.))
-		.child(
-			settings_section_title(title)
-				.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-				.font_weight(FontWeight::MEDIUM)
-				.text_color(rgb(TEXT)),
-		)
-		.child(settings_rows().gap(gpui::px(6.)).children(rows))
-}
-
 /// One quiet surface groups related controls without framing each row.
 pub(crate) fn settings_panel(content: impl IntoElement) -> Div {
 	settings_rows()

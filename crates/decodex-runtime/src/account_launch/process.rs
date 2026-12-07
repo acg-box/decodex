@@ -389,6 +389,11 @@ pub(crate) struct AttestedAppServerProfile {
 	capability: ExactBuildLaunchCapability,
 }
 impl AttestedAppServerProfile {
+	/// The generated schema bound to this daemon's attested executable.
+	pub(crate) fn diagnostic_schema(&self) -> &decodex_codex::SchemaContract {
+		self.generated.contract()
+	}
+
 	/// Existing attested control directory for account-only native operations.
 	pub(crate) fn control_working_directory(&self) -> PathBuf {
 		self.command.working_directory.clone()

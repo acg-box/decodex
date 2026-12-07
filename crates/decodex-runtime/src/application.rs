@@ -51,7 +51,7 @@ use crate::{
 		ConversationProjection, ConversationReadback, ConversationRuntime,
 		ConversationTerminalState, CreateConversation, RecoverConversation, SubmitConversationTurn,
 	},
-	dictation, mcp_login,
+	dictation, mcp_login, native_diagnostics,
 	native_preparation::NativePreparation,
 	routing_orchestration::{ExecutionCoordinator, RoutingSuccessorExecutionCommand},
 	work_portfolio,
@@ -114,12 +114,12 @@ use decodex_protocol::{
 	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_DEPENDENCIES,
 	MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
 	MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, NativeProcessDiagnostics,
-	PrivateReviewDetailsResult, ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult,
-	PromptInputSendStatus, PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload,
-	QueryResultPayload, ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult,
-	ResetCardObservationDto, ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome,
-	ResultPayload, Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
+	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult,
+	ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult, PromptInputSendStatus,
+	PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload, QueryResultPayload,
+	ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult, ResetCardObservationDto,
+	ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome, ResultPayload,
+	Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
 };
 
 const ACCOUNT_COMMAND_RECEIPT_SCHEMA: &str = "decodex/account-command-result/1";
@@ -814,32 +814,32 @@ impl ServiceApplication {
 			.check(DoctorComponent::ProductStore)
 			.expect("the closed doctor report includes the product store")
 			.status;
-		let database = self.store.database_status(previous_database).await;
+		let preparation = self.native_preparation.as_ref().map(NativePreparation::state);
+		let (database, native) = tokio::join!(
+			self.store.database_status(previous_database),
+			native_diagnostics::read(
+				|| self.conversations.runtime().and_then(ConversationRuntime::agent_catalog_client),
+				preparation.as_ref(),
+			),
+		);
 		let checks = self
 			.doctor
 			.checks()
 			.iter()
-			.map(|check| {
-				if check.component == DoctorComponent::ProductStore {
-					DoctorCheck::new(DoctorComponent::ProductStore, database)
-				} else if check.component == DoctorComponent::Conversation {
-					DoctorCheck::new(
-						DoctorComponent::Conversation,
-						bootstrap::conversation_doctor(&self.conversations),
-					)
-				} else {
-					*check
-				}
+			.map(|check| match check.component {
+				DoctorComponent::ProductStore => DoctorCheck::new(check.component, database),
+				DoctorComponent::Conversation => DoctorCheck::new(
+					check.component,
+					bootstrap::conversation_doctor(&self.conversations),
+				),
+				DoctorComponent::AppServerCapability(capability) => native.capability(capability),
+				_ => *check,
 			})
 			.collect();
-		let native = match &self.agent {
-			Some(agent) => agent.process_diagnostics().await,
-			None => NativeProcessDiagnostics::Inactive,
-		};
 
 		DoctorReport::new(self.doctor.server_id().clone(), self.doctor.version(), checks)
 			.expect("refresh preserves the bounded closed doctor shape")
-			.with_native_process(native)
+			.with_native_process(native.process)
 	}
 }
 

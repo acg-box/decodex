@@ -212,8 +212,9 @@ pub use self::{
 		MAX_DICTATION_PCM_BYTES,
 	},
 	doctor::{
-		AppServerCapability, DoctorCheck, DoctorComponent, DoctorContractError, DoctorIssue,
-		DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS, NativeProcessDiagnostics,
+		AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+		DoctorContractError, DoctorIssue, DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS,
+		NativeProcessDiagnostics,
 	},
 	local_transport::{
 		LocalTransportAuthority, LocalTransportListener, LocalTransportRefusal,

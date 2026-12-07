@@ -18,13 +18,22 @@ use decodex_protocol::{
 	QueryResultPayload, ServerId,
 };
 
-pub(super) fn application(
+fn application(
 	runtime: &ConversationRuntime,
 	store: &SqliteStore,
 	home: &Path,
 ) -> ServiceApplication {
+	application_for_server(runtime, store, home, ServerId::new("native-fixture").expect("server"))
+}
+
+pub(super) fn application_for_server(
+	runtime: &ConversationRuntime,
+	store: &SqliteStore,
+	home: &Path,
+	server_id: ServerId,
+) -> ServiceApplication {
 	let doctor = DoctorReport::new(
-		ServerId::new("native-fixture").expect("server"),
+		server_id,
 		CURRENT_VERSION,
 		DoctorComponent::ALL
 			.into_iter()

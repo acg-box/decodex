@@ -148,6 +148,14 @@ async fn installed_recap_public_socket_preserves_parent_and_exact_request_identi
 		.expect("bounded real service fixture");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires isolated HOME and the pinned Codex runtime"]
+async fn installed_diagnostics_with_saved_history_checks_read_only_capabilities() {
+	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::Diagnostics))
+		.await
+		.expect("bounded live diagnostics fixture");
+}
+
 fn isolated_home() -> PathBuf {
 	let home = PathBuf::from(env::var_os("DECODEX_TEST_ACCOUNT_HOME").expect("isolated home"))
 		.canonicalize()
@@ -181,6 +189,7 @@ async fn manage_unclaimed_catalog_threads_through_the_public_service() {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scenario {
+	Diagnostics,
 	Recap,
 	Rotation,
 	Registration,
@@ -219,6 +228,7 @@ fn prepare_native_configuration(native_home: &Path, address: std::net::SocketAdd
 async fn qualify(home: &Path, mode: Scenario) {
 	let rotation = mode == Scenario::Rotation;
 	let interactive = env::var_os("DECODEX_TEST_DESKTOP_APP").is_some();
+	let diagnostics = mode == Scenario::Diagnostics;
 	let native_home = home.join(".codex");
 
 	fs::create_dir(&native_home).expect("fixture native home");
@@ -232,7 +242,7 @@ async fn qualify(home: &Path, mode: Scenario) {
 		listener,
 		requests.clone(),
 		metadata,
-		(!rotation).then_some(if interactive {
+		(!rotation).then_some(if interactive || diagnostics {
 			"Isolated desktop acceptance. Reply briefly."
 		} else {
 			"Spoken fixture correction"
@@ -305,7 +315,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 		.expect("same-UID authority")
 	};
 	let client = prepare_service_client(&root);
-	let app = submit::application(&runtime, &store, home);
+	let app = submit::application_for_server(&runtime, &store, home, server_id.clone())
+		.with_native_preparation(Some(profile.clone().into()));
 	let (mut server, outcome) = (
 		ProtocolServer::new(server_id.clone(), app, ServerConfig::default())
 			.bind(authority())
@@ -331,6 +342,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 					}
 					.check()
 					.await;
+				} else if diagnostics {
+					check_diagnostics(&client, &root, &account, &requests).await;
 				} else if interactive {
 					desktop::check(&client, &runtime, home, &account, &requests).await;
 				} else if env::var("DECODEX_TEST_MEDIA").as_deref() == Ok("1") {
@@ -376,7 +389,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 			.unwrap();
 		let restarted =
 			cold_settings::runtime(&root, &restarted_store, restarted_accounts, profile).await;
-		let app = submit::application(&restarted, &restarted_store, home);
+		let app =
+			submit::application_for_server(&restarted, &restarted_store, home, server_id.clone());
 		let mut server = ProtocolServer::new(server_id, app, ServerConfig::default())
 			.bind(authority())
 			.await
@@ -385,7 +399,9 @@ async fn qualify(home: &Path, mode: Scenario) {
 		assert_eq!(requests.load(Ordering::Acquire), 1, "restart cannot dispatch a new turn");
 		assert!(server.shutdown().await.unwrap().is_success());
 	}
-	active_shutdown::verify(home, &requests).await;
+	if !diagnostics {
+		active_shutdown::verify(home, &requests).await;
+	}
 
 	backend.abort();
 
@@ -394,6 +410,50 @@ async fn qualify(home: &Path, mode: Scenario) {
 	}
 
 	outcome.expect("fixture assertions").expect("bounded command checks");
+}
+
+async fn check_diagnostics(
+	client: &AgentClient,
+	root: &DecodexRoot,
+	account: &AccountId,
+	requests: &std::sync::atomic::AtomicUsize,
+) {
+	use decodex_protocol::{
+		AppServerCapability, CodexDiagnosticIssue, DoctorClient, DoctorComponent, DoctorStatus,
+		NativeProcessDiagnostics,
+	};
+
+	let profile = ClientProfile::load(root.as_path(), None).expect("isolated diagnostics profile");
+	let doctor = DoctorClient::new(profile);
+	let idle = doctor.query().await.expect("idle real service report");
+
+	assert_eq!(idle.native_process(), Some(&NativeProcessDiagnostics::Inactive));
+	assert_eq!(requests.load(Ordering::Acquire), 0);
+
+	desktop::seed_history(client, account).await;
+	assert_eq!(requests.load(Ordering::Acquire), 1);
+
+	let report = doctor.query().await.expect("active real service report");
+	assert!(matches!(report.native_process(), Some(NativeProcessDiagnostics::Available { .. })));
+	for capability in AppServerCapability::ALL {
+		let check = report
+			.check(DoctorComponent::AppServerCapability(capability))
+			.expect("real service returns each capability");
+		let schema_only = matches!(
+			capability,
+			AppServerCapability::ThreadArchive | AppServerCapability::NativeCollaboration
+		);
+
+		if schema_only {
+			assert_eq!(check.codex_issue, Some(CodexDiagnosticIssue::SchemaOnly), "{check:?}");
+		} else {
+			assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
+			assert_eq!(check.codex_issue, None, "{check:?}");
+		}
+		println!("{}", serde_json::to_string(check).expect("typed redacted diagnostic outcome"));
+	}
+
+	assert_eq!(requests.load(Ordering::Acquire), 1, "diagnostics must not start a model turn");
 }
 
 async fn check_catalog_management(client: &AgentClient, home: &Path) {

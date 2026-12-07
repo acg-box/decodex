@@ -206,16 +206,6 @@ const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 	DoctorComponent::SharedCodexHome,
 	DoctorComponent::CredentialVault,
 ];
-const HEALTH_APP_SERVER_COMPONENTS: [DoctorComponent; 8] = [
-	DoctorComponent::AppServerCapability(AppServerCapability::Initialize),
-	DoctorComponent::AppServerCapability(AppServerCapability::AccountRead),
-	DoctorComponent::AppServerCapability(AppServerCapability::ThreadList),
-	DoctorComponent::AppServerCapability(AppServerCapability::ThreadRead),
-	DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
-	DoctorComponent::AppServerCapability(AppServerCapability::PaginatedHistory),
-	DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
-	DoctorComponent::AppServerCapability(AppServerCapability::ThreadSearch),
-];
 const HEALTH_OPTIONAL_COMPONENTS: [DoctorComponent; 2] =
 	[DoctorComponent::BlobIntegrity, DoctorComponent::PluginReadiness];
 const WB_CANVAS: u32 = CANVAS;
@@ -887,10 +877,6 @@ impl Shell {
 			shell
 				.expanded_accounts
 				.extend(shell.accounts.accounts.iter().take(2).map(|a| a.account_id.clone()));
-		}
-		if destination == Destination::Health {
-			shell.diagnostics.expanded =
-				std::env::var_os("DECODEX_VISUAL_HEALTH_EXPANDED").is_some();
 		}
 		if destination == Destination::Agent {
 			shell.connection = ConnectionView::Stopped;
@@ -3381,15 +3367,8 @@ fn health_presentation(snapshot: &HealthSnapshot) -> HealthPresentation {
 			detail: "Run a check to inspect local services.",
 			tone: Tone::Neutral,
 		},
-		HealthLoadState::Loading => HealthPresentation {
-			label: "Checking local services…",
-			detail: if snapshot.report.is_some() {
-				"Previous results are in Technical details."
-			} else {
-				""
-			},
-			tone: Tone::Info,
-		},
+		HealthLoadState::Loading =>
+			HealthPresentation { label: "Running checks…", detail: "", tone: Tone::Info },
 		HealthLoadState::Ready => {
 			let core_statuses = HEALTH_CORE_COMPONENTS.map(|component| {
 				snapshot
@@ -3413,10 +3392,10 @@ fn health_presentation(snapshot: &HealthSnapshot) -> HealthPresentation {
 					detail: "",
 					tone: Tone::Success,
 				}
-			} else if core_statuses
-				.iter()
-				.any(|status| matches!(status, Some(DoctorStatus::Unavailable(_))))
-			{
+			} else if core_statuses.iter().any(|status| {
+				matches!(status, Some(DoctorStatus::Unavailable(issue))
+					if !matches!(issue, DoctorIssue::NotProbed | DoctorIssue::Disabled))
+			}) {
 				HealthPresentation {
 					label: "A local service needs attention",
 					detail: "Review the issue below.",
@@ -3458,14 +3437,14 @@ fn component_label(component: DoctorComponent) -> &'static str {
 		DoctorComponent::ServerIdentity => "Server identity",
 		DoctorComponent::SharedCodexHome => "Shared Codex home",
 		DoctorComponent::AppServerCapability(capability) => match capability {
-			AppServerCapability::Initialize => "Initialize",
-			AppServerCapability::AccountRead => "Account read",
-			AppServerCapability::ThreadList => "Thread list",
-			AppServerCapability::ThreadRead => "Thread read",
-			AppServerCapability::ThreadArchive => "Thread archive",
-			AppServerCapability::PaginatedHistory => "Paginated history",
-			AppServerCapability::NativeCollaboration => "Native collaboration",
-			AppServerCapability::ThreadSearch => "Thread search",
+			AppServerCapability::Initialize => "App-server connection",
+			AppServerCapability::AccountRead => "Account status",
+			AppServerCapability::ThreadList => "Conversation list",
+			AppServerCapability::ThreadRead => "Conversation metadata",
+			AppServerCapability::ThreadArchive => "Conversation archiving",
+			AppServerCapability::PaginatedHistory => "Saved history pages",
+			AppServerCapability::NativeCollaboration => "Multi-agent collaboration",
+			AppServerCapability::ThreadSearch => "Conversation search",
 		},
 		DoctorComponent::BlobIntegrity => "Blob integrity",
 		DoctorComponent::CredentialVault => "Credential vault",
@@ -6263,7 +6242,7 @@ fn settings_workspace_content(
 						.child(if selected == Destination::Accounts {
 							ui_theme::settings_title("Accounts").into_any_element()
 						} else {
-							ui_theme::settings_title("Diagnostics").into_any_element()
+							diagnostics::title().into_any_element()
 						})
 						.when(selected == Destination::Health, |d| {
 							d.child(diagnostics::controls(shell, refresh_focus, window, cx))
@@ -6273,7 +6252,7 @@ fn settings_workspace_content(
 			.child(if selected == Destination::Accounts {
 				accounts_content(shell, cx)
 			} else {
-				diagnostics::content(shell, cx)
+				diagnostics::content(shell)
 			})
 			.into_any_element()
 	};
@@ -7075,7 +7054,7 @@ mod tests {
 		},
 		ui_performance,
 	};
-	use decodex_protocol::Cursor;
+	use decodex_protocol::{AppServerCapability, Cursor};
 
 	struct PanelControlView(Entity<Shell>);
 	impl Render for PanelControlView {
@@ -7934,6 +7913,28 @@ mod tests {
 			crate::ui_feedback::Tone::Warning,
 			"a completed query does not make missing checks successful"
 		);
+		let report = snapshot.report.as_ref().unwrap();
+		let mut checks = report.checks().to_vec();
+		checks
+			.iter_mut()
+			.find(|check| check.component == DoctorComponent::Configuration)
+			.unwrap()
+			.status = DoctorStatus::Unavailable(DoctorIssue::NotProbed);
+		let unchecked = HealthSnapshot {
+			report: Some(
+				decodex_protocol::DoctorReport::new(
+					report.server_id().clone(),
+					report.version(),
+					checks,
+				)
+				.unwrap(),
+			),
+			..snapshot.clone()
+		};
+		assert_eq!(
+			shell::health_presentation(&unchecked).label,
+			"Some local checks are incomplete"
+		);
 		assert_eq!(
 			shell::component_presentation(Some(DoctorStatus::Unknown(DoctorIssue::NotProbed)))
 				.label,
@@ -7992,14 +7993,41 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn diagnostics_details_scroll_within_a_small_settings_window_and_copy_the_report(
-		cx: &mut TestAppContext,
-	) {
+	fn diagnostics_results_align_and_scroll_in_a_small_settings_window(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
 
 		shell.update(visual, |s, cx| {
 			s.open_settings(Destination::Health, cx);
 			s.visual_accounts_and_health();
+			s.health.report = s.health.report.take().map(|report| {
+				let checks = report
+					.checks()
+					.iter()
+					.cloned()
+					.map(|mut check| {
+						if check.component
+							== DoctorComponent::AppServerCapability(AppServerCapability::Initialize)
+						{
+							check.status = DoctorStatus::Ready;
+						}
+						check
+					})
+					.collect();
+				decodex_protocol::DoctorReport::new(
+					report.server_id().clone(),
+					report.version(),
+					checks,
+				)
+				.unwrap()
+				.with_native_process(
+					decodex_protocol::NativeProcessDiagnostics::Available {
+						process_id: 42,
+						resident_memory_bytes: Some(1_048_576),
+						physical_footprint_bytes: None,
+					},
+				)
+			});
+			s.connection = super::ConnectionView::Online { generation: 1, applied: None };
 			cx.notify();
 		});
 
@@ -8012,31 +8040,31 @@ mod tests {
 		let viewport = scroll.bounds();
 
 		assert!(viewport.size.height > gpui::px(200.) && viewport.bottom() <= gpui::px(480.));
-		assert!(settings.debug_bounds("health-components").is_none());
-		assert!(settings.debug_bounds("health-accounts").is_none());
-		assert!(viewport.contains(&settings.debug_bounds("health-summary-core").unwrap().center()));
-		assert!(
-			settings.debug_bounds("health-query-status").unwrap().size.height <= gpui::px(32.),
-			"diagnostic status must remain a compact text line"
-		);
-		assert!(
-			settings.debug_bounds("health-core-components").is_none(),
-			"individual checks belong in details"
-		);
-		assert_eq!(scroll.max_offset().y, gpui::px(0.));
-
-		let toggle = settings.debug_bounds("health-details-toggle").unwrap();
-
-		assert!(viewport.contains(&toggle.center()));
-
-		settings.simulate_click(toggle.center(), Default::default());
-		settings.update(crate::ui_frame::draw_current_frame);
-		settings.executor().advance_clock(std::time::Duration::from_millis(200));
-		settings.update(crate::ui_frame::draw_frame);
-
-		assert!(shell.read_with(settings, |s, _| s.diagnostics.expanded));
-		assert_eq!(scroll.bounds(), viewport, "details must not enlarge the viewport");
+		assert!(settings.debug_bounds("health-query-status").is_none());
 		assert!(scroll.max_offset().y > gpui::px(0.));
+		let connection_panel = settings.debug_bounds("health-connection-panel").unwrap();
+		let page_title = settings.debug_bounds("health-page-title").unwrap();
+		let connection_row = settings.debug_bounds("health-connection").unwrap();
+		let online_state = settings.debug_bounds("health-connection-state").unwrap();
+		let codex_group = settings.debug_bounds("health-codex-components").unwrap();
+		let codex_heading = settings.debug_bounds("health-codex-components-heading").unwrap();
+		let codex_row = settings.debug_bounds("health-component-0").unwrap();
+		let codex_state = settings.debug_bounds("health-component-state-0").unwrap();
+
+		assert!(viewport.contains(&codex_row.center()), "checks are immediately available");
+		assert_eq!(page_title.left(), connection_panel.left());
+		assert_eq!(codex_heading.left(), connection_panel.left());
+		assert_eq!(
+			(codex_group.left(), codex_group.right()),
+			(connection_panel.left(), connection_panel.right()),
+		);
+		assert_eq!(
+			(codex_row.left(), codex_row.right()),
+			(connection_row.left(), connection_row.right()),
+		);
+		assert_eq!(online_state.right(), codex_state.right());
+		assert!(codex_row.size.height > codex_state.size.height + gpui::px(12.));
+		assert_eq!(codex_state.top(), codex_row.top() + gpui::px(6.));
 
 		let distance = gpui::px(180.).min(scroll.max_offset().y);
 
@@ -8049,7 +8077,7 @@ mod tests {
 
 		assert_eq!(scroll.offset().y, -distance);
 
-		// Clicking the bottom of the track reaches the last technical section.
+		// Clicking the bottom of the track reaches the version metadata.
 		let track = settings.debug_bounds("health-scrollbar").unwrap();
 
 		settings.simulate_click(
@@ -8063,9 +8091,17 @@ mod tests {
 			"the scrollbar reaches the bottom within layout pixel rounding"
 		);
 
-		let optional = settings.debug_bounds("health-optional-components").unwrap();
+		let metadata = settings.debug_bounds("health-report-metadata").unwrap();
+		let memory = settings.debug_bounds("health-detail-Resident memory").unwrap();
+		let version = settings.debug_bounds("health-value-App version").unwrap();
 
-		assert!(optional.bottom() <= viewport.bottom());
+		assert!(metadata.bottom() <= viewport.bottom());
+		assert_eq!(
+			(metadata.left(), metadata.right()),
+			(connection_panel.left(), connection_panel.right()),
+		);
+		assert_eq!((memory.left(), memory.right()), (codex_row.left(), codex_row.right()));
+		assert_eq!(version.right(), online_state.right());
 
 		scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
 		shell.update(settings, |_, cx| cx.notify());
@@ -8086,40 +8122,20 @@ mod tests {
 			assert_eq!(Some(&report), shell.read(cx).health.report.as_ref());
 		});
 
-		let toggle = settings.debug_bounds("health-details-toggle").unwrap();
-
-		settings.simulate_click(toggle.center(), Default::default());
-		settings.update(crate::ui_frame::draw_current_frame);
-		settings.executor().advance_clock(std::time::Duration::from_millis(200));
-		settings.update(crate::ui_frame::draw_frame);
-
-		assert!(settings.debug_bounds("health-components").is_none());
-		assert_eq!(scroll.offset().y, gpui::px(0.));
-
-		// Retained results stay available without appearing to verify a new connection.
-		let summary = settings.debug_bounds("health-summary-core").unwrap();
+		// Mark retained results immediately when the connection changes.
 		shell.update(settings, |s, cx| {
 			s.health.load = HealthLoadState::Stale;
 			cx.notify();
 		});
 		settings.update(crate::ui_frame::draw_current_frame);
 
-		assert!(settings.debug_bounds("health-core-components").is_none());
-		assert_eq!(
-			settings.debug_bounds("health-summary-core").unwrap().size,
-			summary.size,
-			"a stale report updates the summary without removing its rows"
-		);
+		let previous_report = settings.debug_bounds("health-previous-report").unwrap();
+		let codex = settings.debug_bounds("health-codex-components").unwrap();
 
-		let toggle = settings.debug_bounds("health-details-toggle").unwrap();
-
-		settings.simulate_click(toggle.center(), Default::default());
-		settings.update(crate::ui_frame::draw_current_frame);
-		settings.executor().advance_clock(std::time::Duration::from_millis(200));
-		settings.update(crate::ui_frame::draw_frame);
-
+		assert!(settings.debug_bounds("health-query-status").is_some());
+		assert!(previous_report.bottom() <= codex.top());
+		assert_eq!(codex.size, codex_group.size);
 		assert!(settings.debug_bounds("health-core-components").is_some());
-		assert!(settings.debug_bounds("health-previous-report").is_some());
 
 		let accounts = settings.debug_bounds("settings-section-Accounts").unwrap();
 
@@ -8483,7 +8499,7 @@ mod tests {
 				"components-codex-details",
 			),
 			(Destination::Accounts, None, "account-card-0"),
-			(Destination::Health, None, "health-details-toggle"),
+			(Destination::Health, None, "health-codex-components"),
 		] {
 			shell.update(settings, |s, cx| {
 				if let Some(category) = category {

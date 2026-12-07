@@ -49,7 +49,7 @@ use crate::{
 	conversation::{ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
-	native_agents, native_config_warning, native_diagnostics,
+	native_agents, native_config_warning,
 	startup_trace::Phase,
 };
 use decodex_codex::app_server_client::{
@@ -70,7 +70,7 @@ use decodex_protocol::{
 	AgentStartDto, AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
 	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
 	AgentVoiceStatus, DictationRequest, DictationStatus, HistoryText, McpLoginPhase,
-	McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics,
+	McpLoginRequest, McpLoginStatus,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -625,10 +625,6 @@ impl AgentHost {
 
 	pub(crate) fn guardian_generation(&self) -> Option<String> {
 		self.runtime.agent_catalog_client().map(|(generation, _)| generation.as_str().to_owned())
-	}
-
-	pub(crate) async fn process_diagnostics(&self) -> NativeProcessDiagnostics {
-		native_diagnostics::read(|| self.runtime.agent_catalog_client()).await
 	}
 
 	pub(crate) fn connection_initializing(&self) -> bool {

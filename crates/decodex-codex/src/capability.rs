@@ -30,6 +30,17 @@ impl CapabilityExt for Capability {
 	}
 }
 
+impl SchemaContract {
+	/// Report the installed schema's capability marker without claiming live support.
+	pub fn advertises_capability(&self, capability: Capability) -> bool {
+		match capability {
+			Capability::NativeCollaboration => self.advertises_collaboration(),
+			Capability::PaginatedHistory => self.advertises_paginated_history(),
+			_ => capability.schema_method().is_some_and(|method| self.advertises_request(method)),
+		}
+	}
+}
+
 /// Why a capability is unsupported.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UnsupportedReason {
@@ -153,13 +164,7 @@ impl CapabilityProfile {
 		let mut contradictions = Vec::new();
 
 		for capability in Capability::all() {
-			let advertised = match capability {
-				Capability::NativeCollaboration => schema.advertises_collaboration(),
-				Capability::PaginatedHistory => schema.advertises_paginated_history(),
-				_ => capability
-					.schema_method()
-					.is_some_and(|method| schema.advertises_request(method)),
-			};
+			let advertised = schema.advertises_capability(*capability);
 			let outcome = observations.get(capability);
 			let state = if !advertised {
 				CapabilityState::Unsupported { reason: UnsupportedReason::SchemaMissing }
