@@ -121,11 +121,11 @@
       "completedRunId": "51cce0dd-3160-4a59-9159-f4e19b5efacf"
     },
     "/openwiki/operations/accounts-and-routing.md": {
-      "pageVersion": "sha256:897d7c734c388bee765ba687c366641d0cc28b81154ba598936c8bf850296245",
+      "pageVersion": "sha256:161a4867035f4bf8650a7b5a6ee6dd4d56c9f7c55ceb3c1c01402e379c5bed23",
       "completedBy": "codex",
-      "completedRunId": "7face9d5-b7fd-429a-9ef4-b9f134c688e5",
-      "gitHead": "067553e5784213cf79bfcfb234b1265a0119dae2",
-      "sourceFingerprint": "sha256:23fa9b1c3830fdb0949f908746698e7b9c0168c8f12ee6545593ccc289cfb177"
+      "completedRunId": "b301f9e4-01a5-48bd-9ef9-207a297018c0",
+      "gitHead": "9957cedc8d335f26fac5e70c1de610208e17be25",
+      "sourceFingerprint": "sha256:31fb8d70079f966157af445c51ad08166cd1a47f16f831a67bfcd672c44fd79b"
     },
     "/openwiki/operations/codex-upstream-autopilot.md": {
       "gitHead": "62fbd91211de996899da0bc89cbce3852435da0c",

@@ -803,7 +803,7 @@ impl State {
 				if account.account_revision == existing.account_revision
 					&& account.credits.is_none()
 				{
-					account.credits = existing.credits;
+					account.credits = existing.credits.take();
 				}
 				*existing = account;
 			}

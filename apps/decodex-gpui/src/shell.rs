@@ -4382,7 +4382,8 @@ fn account_pool_summary(
 		.filter(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable)
 		.map(|(label, quota)| quota_meter::meter(label, quota, presentation.reset_fill.clone()))
 		.collect::<Vec<_>>();
-	let credits = quota_meter::credit_summary(account.credits, ui_theme::rgb(ui_theme::TEXT_MUTED));
+	let credits =
+		quota_meter::credit_summary(account.credits.as_ref(), ui_theme::rgb(ui_theme::TEXT_MUTED));
 	let show_usage = !needs_login && !unsupported && (!quota_windows.is_empty() || credits.is_some());
 	let header = gpui::div()
 		.id(("account-summary", index))
@@ -7276,14 +7277,19 @@ mod tests {
 		});
 		visual.update(|window, _| window.resize(gpui::size(gpui::px(1_440.), gpui::px(1_000.))));
 
-		for (balance_micros, show_credits) in
-			[(Some(0), false), (Some(12_500_000), true), (None, false)]
-		{
+		for (balance_micros, balance_decimal, show_credits) in [
+			(Some(0), None, false),
+			(Some(12_500_000), None, true),
+			(Some(0), Some("0.00000001"), true),
+			(Some(0), Some("-0.00000001"), false),
+			(None, None, false),
+		] {
 			shell.update(visual, |s, cx| {
 				s.accounts.accounts[0].credits = Some(decodex_protocol::AccountCreditsDto {
 					has_credits: true,
 					unlimited: false,
 					balance_micros,
+					balance_decimal: balance_decimal.map(str::to_owned),
 				});
 				cx.notify();
 			});

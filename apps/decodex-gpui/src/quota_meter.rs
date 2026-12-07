@@ -22,7 +22,7 @@ use decodex_protocol::{
 pub(super) const FILL_DURATION: Duration = Duration::from_millis(850);
 
 pub(super) fn credit_summary(
-	credits: Option<AccountCreditsDto>,
+	credits: Option<&AccountCreditsDto>,
 	color: gpui::Rgba,
 ) -> Option<impl IntoElement> {
 	let (balance, equivalent) = credit_labels(credits)?;
@@ -46,23 +46,39 @@ pub(super) fn credit_summary(
 	)
 }
 
-fn credit_labels(credits: Option<AccountCreditsDto>) -> Option<(String, String)> {
-	let magnitude = u64::try_from(credits?.balance_micros?).ok().filter(|amount| *amount > 0)?;
-	let whole = magnitude / 1_000_000;
-	let fractional = magnitude % 1_000_000;
-	let amount = if fractional == 0 {
-		whole.to_string()
-	} else {
-		let fractional = format!("{fractional:06}");
+fn credit_labels(credits: Option<&AccountCreditsDto>) -> Option<(String, String)> {
+	let credits = credits?;
+	let magnitude = u64::try_from(credits.balance_micros?).ok()?;
+	let (amount, usd_micros) = if let Some(decimal) = credits.balance_decimal.as_deref() {
+		if decimal.starts_with('-') {
+			return None;
+		}
 
-		format!("{whole}.{}", fractional.trim_end_matches('0'))
+		// The precise amount is between this many credit micros and the next whole micro.
+		(decimal.to_owned(), (magnitude + 1).div_ceil(25))
+	} else {
+		if magnitude == 0 {
+			return None;
+		}
+
+		let whole = magnitude / 1_000_000;
+		let fractional = magnitude % 1_000_000;
+		let amount = if fractional == 0 {
+			whole.to_string()
+		} else {
+			let fractional = format!("{fractional:06}");
+
+			format!("{whole}.{}", fractional.trim_end_matches('0'))
+		};
+
+		(amount, magnitude.div_ceil(25))
 	};
 
 	// OpenAI's published Standard Codex rates for GPT-6.2 Sol pair 50 credits
 	// with $2 per million input tokens. Cached input and output use the same
 	// $0.04 per credit ratio. Use it as a usage equivalent, like model cost.
 	// https://learn.chatgpt.com/docs/pricing#token-rates
-	let usd = currency(magnitude.div_ceil(25));
+	let usd = currency(usd_micros);
 	let equivalent = if usd.starts_with('<') { usd } else { format!("≈ {usd}") };
 
 	Some((amount, equivalent))
@@ -368,34 +384,39 @@ mod tests {
 
 	#[test]
 	fn credit_labels_preserve_amount_and_estimate_only_positive_finite_balances() {
-		let credits = |balance_micros, unlimited| AccountCreditsDto {
-			has_credits: true,
-			unlimited,
-			balance_micros,
-		};
+		let credits =
+			|balance_micros, balance_decimal: Option<&str>, unlimited| AccountCreditsDto {
+				has_credits: true,
+				unlimited,
+				balance_micros,
+				balance_decimal: balance_decimal.map(str::to_owned),
+			};
 
 		for input in [
 			None,
-			Some(credits(None, false)),
-			Some(credits(None, true)),
-			Some(credits(Some(0), false)),
-			Some(credits(Some(-1_250_000), false)),
+			Some(credits(None, None, false)),
+			Some(credits(None, None, true)),
+			Some(credits(Some(0), None, false)),
+			Some(credits(Some(-1_250_000), None, false)),
+			Some(credits(Some(-42_123_456), Some("-42.12345678"), false)),
+			Some(credits(Some(0), Some("-0.00000001"), false)),
 		] {
-			assert_eq!(quota_meter::credit_labels(input), None);
+			assert_eq!(quota_meter::credit_labels(input.as_ref()), None);
 		}
 
-		assert_eq!(
-			quota_meter::credit_labels(Some(credits(Some(12_500_000), false))),
-			Some(("12.5".into(), "≈ $0.50".into()))
-		);
-		assert_eq!(
-			quota_meter::credit_labels(Some(credits(Some(50_123_456), true))),
-			Some(("50.123456".into(), "≈ $2.00".into()))
-		);
-		assert_eq!(
-			quota_meter::credit_labels(Some(credits(Some(1), false))),
-			Some(("0.000001".into(), "< $0.01".into()))
-		);
+		for (credits, amount, equivalent) in [
+			(credits(Some(12_500_000), None, false), "12.5", "≈ $0.50"),
+			(credits(Some(50_123_456), None, true), "50.123456", "≈ $2.00"),
+			(credits(Some(1), None, false), "0.000001", "< $0.01"),
+			(credits(Some(42_123_456), Some("42.12345678"), false), "42.12345678", "≈ $1.68"),
+			(credits(Some(0), Some("0.00000001"), false), "0.00000001", "< $0.01"),
+			(credits(Some(249_975), Some("0.24997501"), false), "0.24997501", "≈ $0.01"),
+		] {
+			assert_eq!(
+				quota_meter::credit_labels(Some(&credits)),
+				Some((amount.into(), equivalent.into()))
+			);
+		}
 	}
 
 	#[test]

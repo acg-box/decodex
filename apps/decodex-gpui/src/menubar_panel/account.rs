@@ -225,7 +225,7 @@ pub(super) fn summary(
 			shell::quota_meter::menu_meter(label, q, fill.clone(), dates.style(q, colors))
 		})
 		.collect::<Vec<_>>();
-	let credits = shell::quota_meter::credit_summary(account.credits, colors.secondary);
+	let credits = shell::quota_meter::credit_summary(account.credits.as_ref(), colors.secondary);
 	let show_usage = !needs_login && !unsupported && (!meters.is_empty() || credits.is_some());
 	let body = column().gap(px(4.)).child(summary).when(show_usage, |b| {
 		b.child(
