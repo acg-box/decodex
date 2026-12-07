@@ -1087,6 +1087,42 @@ mod tests {
 		assert!(window.update(|w, _| opener.is_focused(w)));
 	}
 	#[gpui::test]
+	fn collapsed_account_shows_positive_credit_and_usd_equivalent(cx: &mut TestAppContext) {
+		let (shell, _) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+		let (_, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		shell.update(window, |s, cx| {
+			s.visual_accounts_and_health();
+			s.menu_accounts.visible = true;
+			let account = &mut s.accounts.accounts[0];
+			account.five_hour_quota.result = decodex_protocol::AccountQuotaStateDto::NotApplicable;
+			account.seven_day_quota.result = decodex_protocol::AccountQuotaStateDto::NotApplicable;
+			cx.notify();
+		});
+
+		for (balance_micros, balance_decimal, visible) in [
+			(Some(0), Some("0.00000001".to_owned()), true),
+			(Some(0), None, false),
+			(None, None, false),
+		] {
+			shell.update(window, |s, cx| {
+				s.accounts.accounts[0].credits = Some(decodex_protocol::AccountCreditsDto {
+					has_credits: true,
+					unlimited: false,
+					balance_micros,
+					balance_decimal,
+				});
+				cx.notify();
+			});
+			window.update(draw_current_frame);
+			for selector in ["account-credit-balance", "account-credit-equivalent"] {
+				assert_eq!(window.debug_bounds(selector).is_some(), visible, "{selector}");
+			}
+			assert!(window.debug_bounds("menu-account-usage").is_none());
+		}
+	}
+
+	#[gpui::test]
 	fn wheel_scroll_exposes_the_last_account_and_its_material(cx: &mut TestAppContext) {
 		let (shell, _) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));

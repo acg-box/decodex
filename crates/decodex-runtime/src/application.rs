@@ -934,6 +934,7 @@ impl ServiceApplication {
 			has_credits: balance.has_credits,
 			unlimited: balance.unlimited,
 			balance_micros: balance.balance_micros,
+			balance_decimal: balance.balance_decimal,
 		});
 		Ok(row)
 	}

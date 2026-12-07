@@ -1663,15 +1663,18 @@ impl<'de> Deserialize<'de> for AccountQuotaWindowDto {
 }
 
 /// The provider's last confirmed usage-credit balance for this account.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccountCreditsDto {
 	/// Whether the provider reports available usage credits.
 	pub has_credits: bool,
 	/// Whether the provider reports unlimited usage credits.
 	pub unlimited: bool,
-	/// Reported balance in millionths of a credit. A missing amount is unknown.
+	/// Reported balance in millionths of a credit, truncated toward zero when more precise.
 	pub balance_micros: Option<i64>,
+	/// Exact signed decimal balance when it has precision below one millionth of a credit.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub balance_decimal: Option<String>,
 }
 
 /// Credential-negative daemon-owned account projection.
@@ -3708,7 +3711,7 @@ impl From<&AccountDto> for RawAccountDto {
 			unsettled_operation: account.unsettled_operation.clone(),
 			five_hour_quota: account.five_hour_quota,
 			seven_day_quota: account.seven_day_quota,
-			credits: account.credits,
+			credits: account.credits.clone(),
 		}
 	}
 }
@@ -4491,17 +4494,35 @@ mod tests {
 		let AccountsResult::Available { accounts, .. } = result else { unreachable!() };
 		let mut account = accounts[0].clone();
 		account.credits = Some(super::AccountCreditsDto {
-			has_credits: false,
+			has_credits: true,
 			unlimited: false,
-			balance_micros: Some(-1_250_000),
+			balance_micros: Some(1_250_000),
+			balance_decimal: Some("1.25000001".into()),
 		});
 		let inspect = super::AccountInspectResult::Available(Box::new(account.clone()));
 		let mut encoded = serde_json::to_value(&inspect).unwrap();
 
-		assert_eq!(encoded["data"]["credits"]["balance_micros"], -1_250_000);
+		assert_eq!(encoded["data"]["credits"]["balance_micros"], 1_250_000);
+		assert_eq!(encoded["data"]["credits"]["balance_decimal"], "1.25000001");
 		assert_eq!(
 			serde_json::from_value::<super::AccountInspectResult>(encoded.clone()).unwrap(),
 			inspect
+		);
+
+		let mut ordinary = account.clone();
+		ordinary.credits = Some(super::AccountCreditsDto {
+			has_credits: false,
+			unlimited: false,
+			balance_micros: Some(-1_250_000),
+			balance_decimal: None,
+		});
+		let ordinary = super::AccountInspectResult::Available(Box::new(ordinary));
+		let ordinary_wire = serde_json::to_value(&ordinary).unwrap();
+		assert_eq!(ordinary_wire["data"]["credits"]["balance_micros"], -1_250_000);
+		assert!(ordinary_wire["data"]["credits"].get("balance_decimal").is_none());
+		assert_eq!(
+			serde_json::from_value::<super::AccountInspectResult>(ordinary_wire).unwrap(),
+			ordinary
 		);
 
 		encoded["data"]["account_revision"] = 0.into();
