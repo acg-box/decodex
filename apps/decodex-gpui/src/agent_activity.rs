@@ -466,34 +466,28 @@ impl AgentSurface {
 
 		self.timeline.latest_follow_work = None;
 
-		self.cancel_native_scroll_anchor();
-
 		self.timeline.navigation = None;
 		self.timeline.selected = None;
 
-		if let Some(scroll) = self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)) {
+		if let Some(scroll) =
+			self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).cloned()
+		{
 			let smooth = ui_scroll::smooth(event.delta);
-
-			if smooth {
-				let now = std::time::Instant::now();
-				let current = f32::from(scroll.offset().y);
-				let wheel = self.timeline.wheel_scroll.get_or_insert_with(|| WheelScroll {
-					work: self.selected.clone().unwrap_or_default(),
-					motion: crate::ui_scroll::Motion::new(current, now),
-				});
-
-				wheel.motion.retarget(current, delta.y.into(), scroll.max_offset().y.into(), now);
-			} else {
-				self.timeline.wheel_scroll = None;
-
-				let offset =
-					(scroll.offset().y + delta.y).clamp(-scroll.max_offset().y, gpui::px(0.));
-
-				scroll.set_offset(gpui::point(gpui::px(0.), offset));
+			let applied = self.prepare_native_history_wheel(delta.y, smooth);
+			if let Some(applied) = applied {
+				if smooth {
+					self.retarget_history_wheel(&scroll, applied);
+				} else {
+					self.timeline.wheel_scroll = None;
+					let offset =
+						(scroll.offset().y + applied).clamp(-scroll.max_offset().y, gpui::px(0.));
+					scroll.set_offset(gpui::point(gpui::px(0.), offset));
+				}
 			}
 
 			let following = !self.item_context_window_active()
 				&& !smooth
+				&& applied.is_some()
 				&& delta.y < gpui::px(0.)
 				&& (scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(1.);
 
@@ -519,12 +513,30 @@ impl AgentSurface {
 			// surrounding layout still paints its rail and Latest button, while
 			// the retained sidebar and other panes keep their cached content.
 			self.presentations.transcript.update(cx, |_, cx| cx.notify());
+		} else {
+			self.cancel_native_scroll_anchor();
 		}
 	}
 
+	fn retarget_history_wheel(&mut self, scroll: &gpui::ScrollHandle, delta: Pixels) {
+		let now = std::time::Instant::now();
+		let current = f32::from(scroll.offset().y);
+		let wheel = self.timeline.wheel_scroll.get_or_insert_with(|| WheelScroll {
+			work: self.selected.clone().unwrap_or_default(),
+			motion: crate::ui_scroll::Motion::new(current, now),
+		});
+		wheel.motion.retarget(current, delta.into(), scroll.max_offset().y.into(), now);
+	}
+
 	pub(super) fn animate_history_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let laid_out_wheel = self.take_laid_out_wheel_delta();
 		if self.timeline.navigation.is_some() || self.timeline.latest_follow_work.is_some() {
 			self.timeline.wheel_scroll = None;
+		} else if let Some(delta) = laid_out_wheel
+			&& let Some(scroll) =
+				self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).cloned()
+		{
+			self.retarget_history_wheel(&scroll, delta);
 		}
 
 		if let Some(wheel) = &self.timeline.wheel_scroll {

@@ -101,6 +101,7 @@ impl Viewport {
 		state.process_motion_until = None;
 		state.latest_requested = false;
 		state.retained_rows.clear();
+		state.prepend_wheel = None;
 		state.pinned = Some(key.clone());
 		state.pending = Some(Anchor {
 			key,
@@ -185,6 +186,7 @@ impl Viewport {
 		state.revision = state.revision.wrapping_add(1);
 		state.pending = None;
 		state.process_motion_until = None;
+		state.prepend_wheel = None;
 		// A previous page can change which item owns a folded process header.
 		// Keep the other visible rows eligible until the new layout is known.
 		state.capture_visible(offset, height, |_, top| Some((false, top)));
@@ -212,11 +214,20 @@ struct Geometry {
 	pinned: Option<RowKey>,
 	pending: Option<Anchor>,
 	retained_rows: BTreeMap<RowKey, RetainedRow>,
+	prepend_wheel: Option<PrependWheel>,
 	process_motion_until: Option<std::time::Instant>,
 	revision: u64,
 	latest_requested: bool,
 }
 impl Geometry {
+	fn cancel_scroll_anchor(&mut self) {
+		self.pending = None;
+		self.retained_rows.clear();
+		self.prepend_wheel = None;
+		self.process_motion_until = None;
+		self.latest_requested = false;
+	}
+
 	fn is_settling(&self) -> bool {
 		self.pending.is_some() || !self.retained_rows.is_empty()
 	}
@@ -312,6 +323,12 @@ struct RetainedRow {
 	priority: (bool, f32),
 }
 
+#[derive(Clone, Copy)]
+enum PrependWheel {
+	AwaitingLayout { direct: Pixels, smooth: Pixels },
+	LaidOut { smooth: Pixels },
+}
+
 enum LayoutRole {
 	Viewport { bottom_gap: Option<f32>, saved_row_top: Option<f32> },
 	SavedRow,
@@ -380,6 +397,18 @@ impl Element for PaginationLayout {
 			let mut geometry = self.geometry.borrow_mut();
 
 			geometry.retained_rows.clear();
+			let direct = if let Some(PrependWheel::AwaitingLayout { direct, smooth }) =
+				geometry.prepend_wheel
+			{
+				geometry.prepend_wheel =
+					(smooth != gpui::px(0.)).then_some(PrependWheel::LaidOut { smooth });
+				if geometry.prepend_wheel.is_some() {
+					window.request_animation_frame();
+				}
+				direct
+			} else {
+				gpui::px(0.)
+			};
 			let anchor = geometry
 				.retained_layout
 				.take()
@@ -403,8 +432,13 @@ impl Element for PaginationLayout {
 				let top = f32::from(window.layout_bounds(layout).origin.y - bounds.origin.y);
 
 				// The scroll container clamps against its new content size in its own prepaint.
-				self.scroll
-					.set_offset(gpui::point(self.scroll.offset().x, gpui::px(viewport_top - top)));
+				self.scroll.set_offset(gpui::point(
+					self.scroll.offset().x,
+					gpui::px(viewport_top - top) + direct,
+				));
+			} else if direct != gpui::px(0.) {
+				let offset = self.scroll.offset();
+				self.scroll.set_offset(gpui::point(offset.x, offset.y + direct));
 			}
 
 			if let Some(top) = saved_row_top
@@ -564,6 +598,7 @@ impl AgentSurface {
 		let mut state = self.timeline.native.viewport.0.borrow_mut();
 
 		state.retained_rows.clear();
+		state.prepend_wheel = None;
 		state.process_motion_until = Some(std::time::Instant::now() + Duration::from_millis(240));
 
 		if let (Some((top, _)), Some(scroll)) =
@@ -639,12 +674,42 @@ impl AgentSurface {
 	}
 
 	pub(in super::super) fn cancel_native_scroll_anchor(&self) {
-		let mut state = self.timeline.native.viewport.0.borrow_mut();
+		self.timeline.native.viewport.0.borrow_mut().cancel_scroll_anchor();
+	}
 
-		state.pending = None;
-		state.retained_rows.clear();
-		state.process_motion_until = None;
+	/// A wheel event can arrive after a page is inserted but before layout can
+	/// place the old rows. Keep that anchor and apply the gesture in the new space.
+	pub(in super::super) fn prepare_native_history_wheel(
+		&self,
+		delta: Pixels,
+		smooth: bool,
+	) -> Option<Pixels> {
+		let mut state = self.timeline.native.viewport.0.borrow_mut();
 		state.latest_requested = false;
+		if let Some(PrependWheel::AwaitingLayout { direct, smooth: pending }) =
+			&mut state.prepend_wheel
+		{
+			if smooth {
+				*pending += delta;
+			} else {
+				*direct += delta;
+				*pending = gpui::px(0.);
+			}
+			return None;
+		}
+		let applied = match state.prepend_wheel.take() {
+			Some(PrependWheel::LaidOut { smooth: pending }) if smooth => delta + pending,
+			_ => delta,
+		};
+		state.cancel_scroll_anchor();
+		Some(applied)
+	}
+
+	pub(in super::super) fn take_laid_out_wheel_delta(&self) -> Option<Pixels> {
+		let mut state = self.timeline.native.viewport.0.borrow_mut();
+		let Some(PrependWheel::LaidOut { smooth }) = state.prepend_wheel else { return None };
+		state.prepend_wheel = None;
+		Some(smooth)
 	}
 
 	pub(in super::super) fn prepend_native_history(
@@ -670,6 +735,13 @@ impl AgentSurface {
 		if accepted {
 			// The saved viewport anchor now owns the offset in the new layout.
 			self.timeline.wheel_scroll = None;
+			let mut state = self.timeline.native.viewport.0.borrow_mut();
+			if !state.retained_rows.is_empty() {
+				state.prepend_wheel = Some(PrependWheel::AwaitingLayout {
+					direct: gpui::px(0.),
+					smooth: gpui::px(0.),
+				});
+			}
 		}
 		if !accepted {
 			self.cancel_native_scroll_anchor();
@@ -2081,6 +2153,17 @@ mod tests {
 	fn older_page_preserves_visible_assistant_row_without_user_rail_marks(
 		cx: &mut gpui::TestAppContext,
 	) {
+		check_assistant_anchor_at_prepend(cx, 0.);
+	}
+
+	#[gpui::test]
+	fn wheel_before_the_prepend_frame_keeps_the_anchor_and_applies_its_delta(
+		cx: &mut gpui::TestAppContext,
+	) {
+		check_assistant_anchor_at_prepend(cx, 12.);
+	}
+
+	fn check_assistant_anchor_at_prepend(cx: &mut gpui::TestAppContext, wheel_delta: f32) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(500.)));
@@ -2146,9 +2229,24 @@ mod tests {
 				scroll_page((1..4).map(row).collect(), None)
 			));
 
+			if wheel_delta != 0. {
+				let position = s.timeline.scroll[&binding.work].bounds().center();
+				s.scroll_history(
+					&gpui::ScrollEvent {
+						position,
+						delta: gpui::ScrollDelta::Pixels(gpui::point(
+							gpui::px(0.),
+							gpui::px(wheel_delta),
+						)),
+						..Default::default()
+					},
+					None,
+					cx,
+				);
+			}
 			cx.notify();
 
-			before
+			before + wheel_delta
 		});
 
 		for frame in 0..3 {
