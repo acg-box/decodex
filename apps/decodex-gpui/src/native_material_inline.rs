@@ -16,8 +16,8 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect};
 
 use super::{
-	MaterialRegistration, OwnedMaterial, PanelAppearance, apply_classic_blur, apply_glass_style,
-	create_surface, has_material_owner, native, panel_rect, popover_material, set_surface_content,
+	MaterialRegistration, OwnedMaterial, PanelAppearance, apply_classic_blur, create_surface,
+	has_material_owner, native, panel_rect, popover_material, set_surface_content,
 	set_surface_radius, view,
 };
 use crate::ui_theme::material::{Material, Surface};
@@ -92,7 +92,7 @@ pub(crate) struct InlineMaterial {
 	foreground_mask: Option<Retained<AnyObject>>,
 	surface: Surface,
 	material: Material,
-	appearance: Option<PanelAppearance>,
+	appearance: Cell<Option<PanelAppearance>>,
 	radius: f64,
 	_registration: MaterialRegistration,
 }
@@ -154,7 +154,7 @@ impl InlineMaterial {
 		} else {
 			OwnedMaterial::Popover
 		};
-		let mut inline = Self {
+		let inline = Self {
 			carrier,
 			parent,
 			clip,
@@ -164,11 +164,10 @@ impl InlineMaterial {
 			foreground_mask,
 			surface,
 			material,
-			appearance: None,
+			appearance: Cell::new(None),
 			radius,
 			_registration: MaterialRegistration::new(renderer, owner),
 		};
-		inline.apply_focus_appearance();
 		inline.refresh_appearance();
 		Some(inline)
 	}
@@ -285,13 +284,14 @@ impl InlineMaterial {
 
 	pub(crate) fn hide(&self) {
 		if !self.clip.isHidden() {
-			if has_focus(&self.foreground)
-				&& let Some(host) = self.parent.window()
-			{
-				host.makeFirstResponder(Some(&self.parent));
-			}
+			self.return_focus_to_parent();
 			self.clip.setHidden(true);
 		}
+	}
+
+	pub(crate) fn return_focus_to_parent(&self) -> bool {
+		has_focus(&self.foreground)
+			&& self.parent.window().is_some_and(|host| host.makeFirstResponder(Some(&self.parent)))
 	}
 
 	pub(crate) fn focus_text(&self) {
@@ -328,32 +328,33 @@ impl InlineMaterial {
 			self.material_view.removeFromSuperview();
 			self.material = material;
 			self.material_view = replacement;
-			self.appearance = None;
+			self.appearance.set(None);
 			if focused && let Some(host) = self.foreground.window() {
 				host.makeFirstResponder(Some(&self.foreground));
 			}
-			self.apply_focus_appearance();
 		}
 		self.refresh_appearance();
 	}
 
-	fn refresh_appearance(&mut self) {
-		if self.surface == Surface::InputBar {
-			if self.material == Material::ClassicGlass {
-				apply_classic_blur(&self.material_view, self.surface);
-			}
-		} else {
-			let appearance = PanelAppearance::resolve(self.material, true);
-			if self.appearance != Some(appearance) {
-				appearance.apply(&self.material_view);
-				self.appearance = Some(appearance);
-			}
+	fn refresh_appearance(&self) {
+		match (self.surface, self.material) {
+			(Surface::InputBar, Material::LiquidGlass) => self.apply_focus_appearance(),
+			(Surface::InputBar, Material::ClassicGlass) =>
+				apply_classic_blur(&self.material_view, self.surface),
+			(Surface::InputBar, Material::Thin) => {},
+			_ => self.apply_appearance(PanelAppearance::resolve(self.material, true)),
 		}
 	}
 
 	pub(crate) fn apply_focus_appearance(&self) {
 		if self.surface == Surface::InputBar && self.material == Material::LiquidGlass {
-			apply_glass_style(&self.material_view, self.surface, has_focus(&self.foreground));
+			self.apply_appearance(PanelAppearance::input(has_focus(&self.foreground)));
+		}
+	}
+
+	fn apply_appearance(&self, appearance: PanelAppearance) {
+		if self.appearance.replace(Some(appearance)) != Some(appearance) {
+			appearance.apply(&self.material_view);
 		}
 	}
 }

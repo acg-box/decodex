@@ -70,11 +70,7 @@ mod macos {
 		}
 
 		if material == Material::LiquidGlass {
-			super::super::native_material_panel::apply_glass_style(
-				&surface,
-				Surface::Window,
-				false,
-			);
+			super::super::native_material_panel::apply_window_glass_style(&surface);
 		}
 		if material == Material::ClassicGlass {
 			super::super::native_material_panel::apply_classic_blur(&surface, Surface::Window);

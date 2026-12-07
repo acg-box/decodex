@@ -130,12 +130,22 @@ impl PanelAppearance {
 		}
 	}
 
+	fn input(focused: bool) -> Self {
+		// Preserve the refraction and edge treatment in both states.
+		let tint = ui_theme::rgb(ui_theme::COMPOSER_MATERIAL >> 8).opacity(if focused {
+			0.18
+		} else {
+			0.07
+		});
+		Self::Liquid { style: GlassStyle::Clear, tint: Some(tint) }
+	}
+
 	fn apply(self, view: &NSView) {
 		match self {
 			Self::Thin(tint) => set_surface_tint(view, tint),
 			Self::Classic(blur) => set_classic_blur(view, blur),
 			Self::Liquid { style, tint } => {
-				set_glass_style(view, style == GlassStyle::Clear, false);
+				set_glass_style(view, style);
 				set_surface_tint(view, tint);
 			},
 		}
@@ -962,31 +972,17 @@ pub(crate) fn available(surface: Surface) -> bool {
 	material_class(surface.material()).is_some()
 }
 
-pub(crate) fn apply_glass_style(glass: &NSView, surface: Surface, key: bool) -> bool {
-	let clear = match surface {
-		Surface::Window => GlassScope::Window.configured() == GlassStyle::Clear,
-		Surface::InputBar => key,
-		Surface::Popover => GlassScope::Popover.configured() == GlassStyle::Clear,
-		Surface::MenuBar => GlassScope::MenuBar.configured() == GlassStyle::Clear,
-	};
-
-	set_glass_style(glass, clear, surface == Surface::InputBar)
+pub(crate) fn apply_window_glass_style(glass: &NSView) {
+	set_glass_style(glass, GlassScope::Window.configured());
 }
 
-fn set_glass_style(glass: &NSView, clear: bool, input_bar: bool) -> bool {
+fn set_glass_style(glass: &NSView, style: GlassStyle) {
+	let requested = isize::from(style == GlassStyle::Clear);
 	unsafe {
 		let style: isize = objc2::msg_send![glass, style];
-
-		if style == isize::from(clear) {
-			return false;
+		if style != requested {
+			let _: () = objc2::msg_send![glass, setStyle: requested];
 		}
-
-		let _: () = objc2::msg_send![glass, setStyle: isize::from(clear)];
-		let tint: Option<Retained<AnyObject>> = (clear && input_bar).then(|| {
-			objc2::msg_send![AnyClass::get(c"NSColor").expect("AppKit"), colorWithSRGBRed: 0.10_f64, green: 0.11_f64, blue: 0.13_f64, alpha: 0.18_f64]
-		});
-		let _: () = objc2::msg_send![glass, setTintColor: tint.as_deref()];
-		true
 	}
 }
 

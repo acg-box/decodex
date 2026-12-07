@@ -293,6 +293,17 @@ impl AgentSurface {
 		true
 	}
 
+	pub(crate) fn release_native_message_focus(&self, cx: &mut Context<Self>) {
+		let composer = &self.native_controls.composer;
+		if let Some(renderer) = composer.renderer.filter(|_| composer.enabled) {
+			let _ = renderer.update(cx, |panel, window, cx| {
+				if panel.surface.as_ref().is_some_and(InlineMaterial::return_focus_to_parent) {
+					window.blur(cx);
+				}
+			});
+		}
+	}
+
 	/// The embedded renderer owns its GPUI focus handle.
 	pub(crate) fn native_composer_focus_origin(
 		&self,

@@ -2204,7 +2204,10 @@ impl Render for Shell {
 
 		#[cfg(all(target_os = "macos", not(test)))]
 		let root = root.capture_any_mouse_down(cx.listener(|s, _, _, cx| {
-			s.agent.update(cx, |agent, cx| agent.dismiss_native_menu(cx));
+			s.agent.update(cx, |agent, cx| {
+				agent.release_native_message_focus(cx);
+				agent.dismiss_native_menu(cx);
+			});
 		}));
 
 		#[cfg(all(target_os = "macos", not(test)))]
