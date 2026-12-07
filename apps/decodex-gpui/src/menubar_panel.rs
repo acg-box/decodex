@@ -109,8 +109,7 @@ pub(crate) struct MenuBarPanel {
 	appearance: Option<Subscription>,
 	scroll: ScrollHandle,
 	rows: rows::Rows,
-	estimates_open: bool,
-	header_sections: (bool, bool),
+	overview_visible: bool,
 	login: Option<Login>,
 	dialog_motion: modal::Presentation,
 	notice_motion: notice::Presentation,
@@ -141,8 +140,7 @@ impl MenuBarPanel {
 			appearance: None,
 			scroll: ScrollHandle::new(),
 			rows: Default::default(),
-			estimates_open: false,
-			header_sections: (false, false),
+			overview_visible: false,
 			login: None,
 			dialog_motion: Default::default(),
 			notice_motion: Default::default(),
@@ -210,13 +208,7 @@ impl MenuBarPanel {
 		cx.notify();
 	}
 
-	fn header(
-		&mut self,
-		shell: &Shell,
-		panel_entity: WeakEntity<Self>,
-		extent: &Rc<DisclosureFrame>,
-		cache: bool,
-	) -> Div {
+	fn header(&mut self, shell: &Shell, panel_entity: WeakEntity<Self>, cache: bool) -> Div {
 		let visible = shell.menu_email_visible();
 		let privacy = if visible { "Hide email addresses" } else { "Show email addresses" };
 		let shell_ref = self.shell.clone();
@@ -279,81 +271,17 @@ impl MenuBarPanel {
 						.child(add),
 				),
 		);
-		let estimates = (!shell.menu_estimates().is_empty()).then(|| {
-			let panel = panel_entity.clone();
-			let toggle = click_target(
-				div()
-					.id("menu-estimates")
-					.debug_selector(|| "menu-estimates".into())
-					.flex()
-					.items_center()
-					.gap(px(4.))
-					.child(label("Conversation estimates", 10.6).flex_1())
-					.child(workspace_symbols::process_chevron(
-						"menu-estimates-chevron",
-						self.estimates_open,
-					))
-					.aria_expanded(self.estimates_open),
-				"Conversation estimates",
-				true,
-				move |_, cx| {
-					let _ = panel.update(cx, |p, cx| {
-						p.estimates_open = !p.estimates_open;
-						p.disclosure_changed(cx);
-					});
-				},
-			);
-			let panel_rows = column()
-				.pt(px(6.))
-				.gap(px(6.))
-				.children(shell.menu_estimates().iter().enumerate().map(|(index, row)| {
-					column()
-						.id(("menu-estimate-row", index))
-						.when_some(row.api_estimate_hint, |r, h| r.hover_hint(h))
-						.child(
-							div()
-								.flex()
-								.items_start()
-								.gap(px(6.))
-								.child(label(row.title.clone(), 10.4).flex_1().min_w_0())
-								.child(label(row.amount.clone(), 10.4).flex_none()),
-						)
-						.children(row.account.as_ref().map(|id| {
-							self.colors.muted(shell.menu_estimate_account_label(id), 9.5)
-						}))
-				}))
-				.child(self.colors.muted(
-					if shell.menu_more_estimates() {
-						"Latest 8 conversations (estimates may lag)"
-					} else {
-						"Conversation estimates may lag"
-					},
-					9.5,
-				));
-			column().pt(px(6.)).child(toggle).child(rows_disclosure::disclosure(
-				"menu-estimates-disclosure",
-				self.estimates_open,
-				Some(extent.clone()),
-				move |_| panel_rows.into_any_element(),
-			))
-		});
 		let summary = self.overview.summary(shell, self.colors, cache);
-		let sections = (estimates.is_some(), summary.is_some());
-		if self.header_sections != sections && shell.menu_accounts.visible {
+		let overview_visible = summary.is_some();
+		if self.overview_visible != overview_visible && shell.menu_accounts.visible {
 			crate::ui_motion::begin_interaction();
 		}
-		self.header_sections = sections;
-		header
-			.child(crate::ui_motion::disclosure(
-				"menu-estimates-section",
-				sections.0,
-				column().children(estimates),
-			))
-			.child(crate::ui_motion::disclosure(
-				"menu-overview-disclosure",
-				sections.1,
-				column().pt(px(6.)).children(summary),
-			))
+		self.overview_visible = overview_visible;
+		header.child(crate::ui_motion::disclosure(
+			"menu-overview-disclosure",
+			overview_visible,
+			column().pt(px(6.)).children(summary),
+		))
 	}
 
 	fn login_dialog(&self, view: modal::View, live: bool, panel_entity: WeakEntity<Self>) -> Div {
@@ -586,8 +514,7 @@ impl Render for MenuBarPanel {
 		let frame = self.dialog_motion.frame(requested, &self.login_focus, window, cx);
 		let shell = entity.read(cx);
 		let panel = cx.weak_entity();
-		let header =
-			card(&cards, 18., false, self.header(shell, panel.clone(), &extent, frame.is_none()));
+		let header = card(&cards, 18., false, self.header(shell, panel.clone(), frame.is_none()));
 		let mut body = column()
 			.w(px(WIDTH))
 			.p(px(6.))
