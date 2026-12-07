@@ -452,7 +452,7 @@ mod tests {
 	use decodex_protocol::{
 		AgentTimelinePage, ClientMessage, QueryPayload, QueryResultPayload, WireText,
 	};
-	use futures_util::{SinkExt as _, StreamExt as _};
+	use futures_util::StreamExt as _;
 	use gpui::TestAppContext;
 	use tokio::net::UnixListener;
 	use tokio_tungstenite::tungstenite::Message;
