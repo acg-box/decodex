@@ -2215,6 +2215,7 @@ mod tests {
 					account: "account".into(),
 				},
 				AgentTimelinePage {
+					terminal_turns: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![AgentTimelineEntry {
 						position: 0,

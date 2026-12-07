@@ -2182,6 +2182,7 @@ mod tests {
 			assert!(timeline.replace(
 				Binding { work: id.clone(), thread: "thread".into(), account: "account".into() },
 				decodex_protocol::AgentTimelinePage {
+					terminal_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "thread".into(),
 					entries: vec![],

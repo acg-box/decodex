@@ -35,12 +35,25 @@ pub struct AgentTimelinePage {
 	pub thread_id: String,
 	/// Stable native entries in canonical order, including equal-position boundaries.
 	pub entries: Vec<AgentTimelineEntry>,
+	/// Native terminal outcomes for turns on the page whose boundary is outside the page.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
 	/// Opaque cursor for the next older page, bound to this thread.
 	pub next_cursor: Option<String>,
 	/// Weather cards keyed by the exact native turn.
 	pub weather: BTreeMap<String, Vec<WeatherForecast>>,
 	/// Voice session active immediately before the first entry, if any.
 	pub active_realtime_session_at_page_start: Option<String>,
+}
+
+/// A native turn outcome without an invented timeline position.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTimelineTurnOutcome {
+	/// The native completed, interrupted, or failed status.
+	pub status: String,
+	/// The provider's display-safe failure, when recorded.
+	pub error: Option<AgentTimelineError>,
 }
 
 fn deserialize_source_threads<'de, D>(deserializer: D) -> Result<BTreeMap<u64, String>, D::Error>
@@ -359,7 +372,10 @@ pub enum AgentTimelineResult {
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentTimelinePage, AgentTimelineResult, EntityId};
+	use super::{
+		AgentTimelineError, AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome,
+		EntityId,
+	};
 
 	#[test]
 	fn assistant_source_threads_survive_the_tagged_timeline_wire_result() {
@@ -370,6 +386,16 @@ mod tests {
 		.unwrap();
 		page.source_threads.insert(2, "previous".into());
 		page.source_threads.insert(24, "current".into());
+		page.terminal_turns.insert(
+			"earlier-turn".into(),
+			AgentTimelineTurnOutcome {
+				status: "failed".into(),
+				error: Some(AgentTimelineError {
+					message: "Usage limit reached".into(),
+					truncated: false,
+				}),
+			},
+		);
 		let result = AgentTimelineResult::Available {
 			work_id: EntityId::new("assistant").unwrap(),
 			account_id: EntityId::new("account").unwrap(),

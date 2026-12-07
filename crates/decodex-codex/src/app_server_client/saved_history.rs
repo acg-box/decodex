@@ -61,6 +61,28 @@ impl AppServerClient {
 			}
 			needed.insert(turn.to_owned());
 		}
+		let needed_count = needed.len();
+		let headers = self.thread_turn_headers(thread, needed).await?;
+		if headers.len() != needed_count {
+			return Err(ClientError::InvalidFrame);
+		}
+		Ok(json!({"threadId":thread,"data":data.iter().rev().collect::<Vec<_>>(),
+			"turns":headers,"nextCursor":page["nextCursor"]}))
+	}
+
+	/// Read matching native turn headers without loading their items.
+	pub async fn thread_turn_headers(
+		&self,
+		thread: &str,
+		mut needed: BTreeSet<String>,
+	) -> Result<BTreeMap<String, Value>, ClientError> {
+		if thread.is_empty()
+			|| thread.len() > 512
+			|| needed.len() > 100
+			|| needed.iter().any(|id| id.is_empty() || id.len() > 512)
+		{
+			return Err(ClientError::InvalidFrame);
+		}
 		let mut headers = BTreeMap::new();
 		let mut after: Option<String> = None;
 		let mut seen = BTreeSet::new();
@@ -77,7 +99,11 @@ impl AppServerClient {
 					}),
 				)
 				.await?;
-			for turn in turns["data"].as_array().ok_or(ClientError::InvalidFrame)? {
+			let entries = turns["data"].as_array().ok_or(ClientError::InvalidFrame)?;
+			if entries.len() > 100 {
+				return Err(ClientError::CapacityExceeded);
+			}
+			for turn in entries {
 				let id = turn["id"].as_str().ok_or(ClientError::InvalidFrame)?;
 				if needed.remove(id) {
 					headers.insert(id.to_owned(), turn.clone());
@@ -91,11 +117,7 @@ impl AppServerClient {
 				_ => return Err(ClientError::InvalidFrame),
 			}
 		}
-		if !needed.is_empty() {
-			return Err(ClientError::InvalidFrame);
-		}
-		Ok(json!({"threadId":thread,"data":data.iter().rev().collect::<Vec<_>>(),
-			"turns":headers,"nextCursor":page["nextCursor"]}))
+		Ok(headers)
 	}
 }
 

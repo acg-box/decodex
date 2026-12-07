@@ -334,6 +334,7 @@ mod tests {
 		}
 
 		let page = |entries, cursor| decodex_protocol::AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,

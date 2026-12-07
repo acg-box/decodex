@@ -13,6 +13,7 @@
 pub(super) use render::activity_label;
 
 use std::{
+	borrow::Cow,
 	cell::RefCell,
 	collections::{BTreeMap, BTreeSet},
 	mem,
@@ -41,7 +42,7 @@ use crate::{
 use completion::{Closing, Completion, Completions};
 use decodex_protocol::{
 	AgentActivityDto, AgentSnapshotDto, AgentTimelineContent, AgentTimelineEntry,
-	AgentTimelinePage, WeatherForecast,
+	AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome, WeatherForecast,
 };
 use inputs::InputReceipts;
 use media::Preview;
@@ -55,6 +56,7 @@ const SUMMARY_NOTICE: &str =
 struct TurnFooter {
 	outcome: Option<&'static str>,
 	metrics: bool,
+	error: bool,
 }
 
 impl TurnFooter {
@@ -83,7 +85,53 @@ impl TurnFooter {
 				|| error.is_some())
 			&& (outcome.is_none() || duration_ms.is_some() || usage.is_some() || timing.is_some());
 		let outcome = outcome.filter(|_| !has_steps);
-		(outcome.is_some() || metrics || error.is_some()).then_some(Self { outcome, metrics })
+		let error = error.is_some();
+		(outcome.is_some() || metrics || error).then_some(Self { outcome, metrics, error })
+	}
+
+	fn without_error(self) -> Option<Self> {
+		(self.outcome.is_some() || self.metrics).then_some(Self { error: false, ..self })
+	}
+}
+
+struct DeferredTurnErrors<'a> {
+	before: BTreeMap<usize, &'a AgentTimelineError>,
+	physical: BTreeSet<usize>,
+}
+
+impl<'a> DeferredTurnErrors<'a> {
+	fn new(
+		entries: &'a [AgentTimelineEntry],
+		outcomes: &'a BTreeMap<String, AgentTimelineTurnOutcome>,
+	) -> Self {
+		let mut last_items = BTreeMap::new();
+		let mut boundaries = BTreeMap::new();
+		for (index, entry) in entries.iter().enumerate() {
+			match &entry.content {
+				AgentTimelineContent::Item { turn_id, .. } => {
+					last_items.insert(turn_id, index);
+				},
+				AgentTimelineContent::TurnBoundary { turn_id, completed: true, error, .. } => {
+					boundaries.insert(turn_id, (index, error.as_ref()));
+				},
+				_ => {},
+			}
+		}
+		let mut before = BTreeMap::new();
+		let mut physical = BTreeSet::new();
+		for (turn, last) in last_items {
+			let supplemental = outcomes.get(turn).and_then(|outcome| outcome.error.as_ref());
+			if let Some(&(boundary, Some(error))) = boundaries.get(turn) {
+				if boundary < last {
+					physical.insert(boundary);
+					before.insert(last + 1, error);
+				}
+			} else if let Some(error) = supplemental {
+				let end = boundaries.get(turn).map_or(last, |(boundary, _)| last.max(*boundary));
+				before.insert(end + 1, error);
+			}
+		}
+		Self { before, physical }
 	}
 }
 
@@ -953,10 +1001,18 @@ impl AgentSurface {
 		mut voice_groups: Vec<Conversation>,
 		cx: &mut Context<Self>,
 	) -> (Div, Option<&str>) {
+		let mut terminal_turns = Cow::Borrowed(&self.timeline.native.terminal_turns);
+		if let Some(active) = work.active_turn_id.as_deref()
+			&& terminal_turns.contains_key(active)
+		{
+			terminal_turns.to_mut().remove(active);
+		}
+		let errors = DeferredTurnErrors::new(&self.timeline.native.entries, &terminal_turns);
 		let mut groups = groups::with_observations(
 			&self.timeline.native.entries,
 			&self.timeline.native.expanded_turns,
 			&self.timeline.native.observed_activities,
+			&terminal_turns,
 		);
 		for group in &mut groups {
 			group.expanded |= group
@@ -995,7 +1051,9 @@ impl AgentSurface {
 			.chain(batches.keys())
 			.copied()
 			.collect();
-		self.prepare_process_folds(&groups, &folds, &batches);
+		let active_turn =
+			work.active_turn_id.as_deref().filter(|_| !self.timeline.native.browsing_window);
+		self.prepare_process_folds(&groups, &folds, &batches, active_turn);
 
 		voice_groups.retain(|group| {
 			group.hidden()
@@ -1010,6 +1068,16 @@ impl AgentSurface {
 		let mut previous = None;
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
+			if let Some(error) = errors.before.get(&index) {
+				if !hidden.is_empty() {
+					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
+				}
+				panel = panel.child(
+					render::terminal_error(error)
+						.debug_selector(|| "native-deferred-turn-error".into()),
+				);
+				previous = None;
+			}
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
 				if !hidden.is_empty() {
 					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
@@ -1063,6 +1131,11 @@ impl AgentSurface {
 				&replied_turns,
 				&voice_tail_turns,
 			);
+			let footer = if errors.physical.contains(&index) {
+				footer.and_then(TurnFooter::without_error)
+			} else {
+				footer
+			};
 			let empty_boundary = matches!(entry.content, AgentTimelineContent::TurnBoundary { .. })
 				&& footer.is_none();
 			if empty_boundary && header.is_none() {
@@ -1176,9 +1249,14 @@ impl AgentSurface {
 			.filter(|i| !headers.contains_key(i))
 			.and_then(|i| groups::process_turn(&self.timeline.native.entries[i]));
 		(
-			panel.when(!hidden.is_empty(), |panel| {
-				panel.child(self.native_history_spacer(work, hidden))
-			}),
+			panel
+				.when(!hidden.is_empty(), |panel| {
+					panel.child(self.native_history_spacer(work, hidden))
+				})
+				.children(errors.before.get(&self.timeline.native.entries.len()).map(|error| {
+					render::terminal_error(error)
+						.debug_selector(|| "native-deferred-turn-error".into())
+				})),
 			last_process,
 		)
 	}
@@ -1610,6 +1688,7 @@ pub(super) struct Timeline {
 	pub binding: Option<Binding>,
 	pub entries: Vec<AgentTimelineEntry>,
 	pub observed_activities: Vec<AgentActivityDto>,
+	terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
 	/// Stored-item pages use view-local layout keys, never native timeline ordinals.
 	saved_positions: bool,
 	pub safety_buffering_turn_id: Option<String>,
@@ -1646,6 +1725,7 @@ impl Timeline {
 			&self.entries,
 			&BTreeSet::new(),
 			&self.observed_activities,
+			&self.terminal_turns,
 		)
 		.into_iter()
 		.filter_map(|group| {
@@ -1668,9 +1748,14 @@ impl Timeline {
 		else {
 			return;
 		};
-		if let Some(group) = groups::with_observations(&self.entries, &self.expanded_turns, &[])
-			.into_iter()
-			.find(|group| group.indices.contains(&index))
+		if let Some(group) = groups::with_observations(
+			&self.entries,
+			&self.expanded_turns,
+			&[],
+			&self.terminal_turns,
+		)
+		.into_iter()
+		.find(|group| group.indices.contains(&index))
 		{
 			self.expanded_turns.insert(group.turn);
 		}
@@ -1743,6 +1828,7 @@ impl Timeline {
 			thread_metrics: None,
 			safety_buffering_turn_id: None,
 			observed_activities,
+			terminal_turns: Default::default(),
 			active_realtime_session_at_page_start: None,
 		})
 	}
@@ -1752,6 +1838,10 @@ impl Timeline {
 			&& page.thread_id == binding.thread
 			&& self.entries == page.entries
 			&& self.observed_activities == page.observed_activities
+			&& page
+				.terminal_turns
+				.iter()
+				.all(|(turn, outcome)| self.terminal_turns.get(turn) == Some(outcome))
 			&& self.summary.is_empty()
 			&& self.weather == page.weather
 			&& self.safety_buffering_turn_id == page.safety_buffering_turn_id
@@ -1895,6 +1985,7 @@ impl Timeline {
 
 		self.entries.clear();
 		self.observed_activities.clear();
+		self.terminal_turns.clear();
 		self.weather.clear();
 		self.source_threads.clear();
 
@@ -1938,6 +2029,7 @@ impl Timeline {
 			self.source_threads.extend(page.source_threads);
 			self.merge_observed(page.observed_activities, &page.entries);
 			self.entries.splice(start.., page.entries);
+			self.merge_terminal_turns(page.terminal_turns);
 
 			return true;
 		}
@@ -1958,6 +2050,10 @@ impl Timeline {
 		let changed = self.binding.as_ref() != Some(&binding)
 			|| self.entries != page.entries
 			|| self.observed_activities != page.observed_activities
+			|| page
+				.terminal_turns
+				.iter()
+				.any(|(turn, outcome)| self.terminal_turns.get(turn) != Some(outcome))
 			|| self.weather != page.weather
 			|| !self.summary.is_empty();
 
@@ -1970,6 +2066,7 @@ impl Timeline {
 		if self.binding.as_ref() != Some(&binding) {
 			self.expanded_turns.clear();
 			self.preview.clear();
+			self.terminal_turns.clear();
 		}
 
 		// An explicit read or a gap replaces the viewport, not an appended live row.
@@ -1984,6 +2081,7 @@ impl Timeline {
 		self.source_threads = page.source_threads;
 		self.entries = page.entries;
 		self.observed_activities = page.observed_activities;
+		self.merge_terminal_turns(page.terminal_turns);
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
 		self.opening_session = page.active_realtime_session_at_page_start;
@@ -2044,6 +2142,7 @@ impl Timeline {
 			self.browsing_window = true;
 		}
 		self.entries.splice(0..0, page.entries);
+		self.merge_terminal_turns(page.terminal_turns);
 		self.revision = self.revision.wrapping_add(1);
 
 		self.older_cursor = page.next_cursor;
@@ -2052,6 +2151,23 @@ impl Timeline {
 		self.viewport.retain(&self.entries);
 
 		true
+	}
+
+	fn merge_terminal_turns(&mut self, incoming: BTreeMap<String, AgentTimelineTurnOutcome>) {
+		self.terminal_turns.extend(incoming);
+		if self.terminal_turns.is_empty() {
+			return;
+		}
+		let retained: BTreeSet<_> = self
+			.entries
+			.iter()
+			.filter_map(|entry| match &entry.content {
+				AgentTimelineContent::Item { turn_id, .. }
+				| AgentTimelineContent::TurnBoundary { turn_id, .. } => Some(turn_id.as_str()),
+				_ => None,
+			})
+			.collect();
+		self.terminal_turns.retain(|turn, _| retained.contains(turn.as_str()));
 	}
 
 	fn merge_observed(&mut self, incoming: Vec<AgentActivityDto>, page: &[AgentTimelineEntry]) {
@@ -2665,6 +2781,7 @@ mod tests {
 		assert!(state.refresh(
 			binding,
 			AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "thread".into(),
 				entries: vec![AgentTimelineEntry { position: 77, content: item }],
@@ -3082,6 +3199,7 @@ mod tests {
 		session: Option<&str>,
 	) -> AgentTimelinePage {
 		AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread".into(),
 			entries,
