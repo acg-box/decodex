@@ -401,7 +401,7 @@ impl AccountObservationService {
 				.as_ref()
 				.and_then(|observation| observation.inventory.as_ref().ok())
 				.and_then(|inventory| {
-					Some((inventory.account_revision, inventory.credit_balance?))
+					Some((inventory.account_revision, inventory.credit_balance.clone()?))
 				});
 			let (reset_cards, profile) = match api_observation {
 				Some(observation) => {
@@ -607,7 +607,7 @@ impl AccountObservationState {
 		revision: i64,
 	) -> Option<AccountApiCreditBalance> {
 		let (cached_revision, balance) = self.credit_balances.get(account)?;
-		(*cached_revision == revision).then_some(*balance)
+		(*cached_revision == revision).then(|| balance.clone())
 	}
 
 	fn reset_card_inventory(
@@ -621,7 +621,7 @@ impl AccountObservationState {
 			.result
 	}
 
-	fn insert(&mut self, observation: AccountObservationOutcome) -> bool {
+	fn insert(&mut self, mut observation: AccountObservationOutcome) -> bool {
 		if !self.generation_matches(&observation.account_id, &observation.cache_generation) {
 			return false;
 		}
@@ -642,13 +642,13 @@ impl AccountObservationState {
 		} else {
 			false
 		};
-		let previous_balance = if let Some(balance) = observation.credit_balance {
-			self.credit_balances.insert(observation.account_id.clone(), balance)
+		let credit_balance_changed = self.credit_balances.get(&observation.account_id)
+			!= observation.credit_balance.as_ref();
+		if let Some(balance) = observation.credit_balance.take() {
+			self.credit_balances.insert(observation.account_id.clone(), balance);
 		} else {
-			self.credit_balances.remove(&observation.account_id)
-		};
-		let credit_balance_changed = previous_balance != observation.credit_balance;
-		let mut observation = observation;
+			self.credit_balances.remove(&observation.account_id);
+		}
 
 		if let Some(next) = observation.reset_cards.take() {
 			observation.reset_cards = Some(
@@ -1435,6 +1435,7 @@ mod tests {
 			has_credits: true,
 			unlimited: false,
 			balance_micros: Some(12_000_000),
+			balance_decimal: Some("12.00000001".into()),
 		};
 		let observation = |generation, balance: Option<decodex_codex::AccountApiCreditBalance>| {
 			AccountObservationOutcome {
@@ -1448,16 +1449,22 @@ mod tests {
 			}
 		};
 		let generation = state.cache_generation(&account_id);
-		assert!(state.insert(observation(Arc::clone(&generation), Some(balance))));
-		assert!(!state.insert(observation(Arc::clone(&generation), Some(balance))));
-		assert_eq!(state.credit_balance(&account_id, 9), Some(balance));
+		assert!(state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
+		assert!(!state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
+		assert_eq!(state.credit_balance(&account_id, 9), Some(balance.clone()));
+		let changed = decodex_codex::AccountApiCreditBalance {
+			balance_decimal: Some("12.00000002".into()),
+			..balance.clone()
+		};
+		assert!(state.insert(observation(Arc::clone(&generation), Some(changed.clone()))));
+		assert_eq!(state.credit_balance(&account_id, 9), Some(changed));
 		assert_eq!(state.credit_balance(&account_id, 10), None);
 		assert!(state.insert(observation(Arc::clone(&generation), None)));
 		assert_eq!(state.credit_balance(&account_id, 9), None);
 
-		assert!(state.insert(observation(Arc::clone(&generation), Some(balance))));
+		assert!(state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
 		state.invalidate_account(&account_id);
-		assert!(!state.insert(observation(generation, Some(balance))));
+		assert!(!state.insert(observation(generation, Some(balance.clone()))));
 		assert_eq!(state.credit_balance(&account_id, 9), None);
 
 		let generation = state.cache_generation(&account_id);

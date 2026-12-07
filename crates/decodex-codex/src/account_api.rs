@@ -128,14 +128,16 @@ pub struct AccountApiQuotaWindow {
 }
 
 /// Provider-reported flexible-use credits for an exact account and user.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountApiCreditBalance {
 	/// Whether the provider reports usable credits.
 	pub has_credits: bool,
 	/// Whether the provider reports unlimited credits.
 	pub unlimited: bool,
-	/// The signed remaining balance in millionths of one credit, when reported.
+	/// The signed remaining balance in millionths of one credit, truncated toward zero.
 	pub balance_micros: Option<i64>,
+	/// Exact signed decimal balance when more than six fractional digits are significant.
+	pub balance_decimal: Option<String>,
 }
 
 /// A rate-limit response with its optional reset-credit summary.
@@ -195,10 +197,13 @@ impl AccountApiUsage {
 		account_id: &str,
 		user_id: &str,
 	) -> Option<AccountApiCreditBalance> {
-		self.credit_balance.filter(|_| {
-			self.account_id.as_deref() == Some(account_id)
-				&& self.user_id.as_deref() == Some(user_id)
-		})
+		self.credit_balance
+			.as_ref()
+			.filter(|_| {
+				self.account_id.as_deref() == Some(account_id)
+					&& self.user_id.as_deref() == Some(user_id)
+			})
+			.cloned()
 	}
 
 	/// Return the backend permission only for the exact authenticated account and user.
@@ -385,15 +390,21 @@ pub fn decode_account_api_usage(bytes: &[u8]) -> Result<AccountApiUsage, Account
 	};
 	let conditions = decode_usage_conditions(object, ordinary_usage_allowed)?;
 	let credit_balance = match (conditions.has_credits, conditions.unlimited_credits) {
-		(Some(has_credits), Some(unlimited)) => Some(AccountApiCreditBalance {
-			has_credits,
-			unlimited,
-			balance_micros: object
+		(Some(has_credits), Some(unlimited)) => {
+			let (balance_micros, balance_decimal) = object
 				.get("credits")
 				.and_then(|credits| credits.get("balance"))
 				.and_then(Value::as_str)
-				.and_then(credit_balance_micros),
-		}),
+				.and_then(decode_credit_balance)
+				.map(|(micros, decimal)| (Some(micros), decimal))
+				.unwrap_or_default();
+			Some(AccountApiCreditBalance {
+				has_credits,
+				unlimited,
+				balance_micros,
+				balance_decimal,
+			})
+		},
 		_ => None,
 	};
 
@@ -580,8 +591,11 @@ fn decode_usage_conditions(
 	})
 }
 
-fn credit_balance_micros(value: &str) -> Option<i64> {
+fn decode_credit_balance(value: &str) -> Option<(i64, Option<String>)> {
 	let value = value.trim();
+	if value.len() > 64 {
+		return None;
+	}
 	let (unsigned, sign) = value.strip_prefix('-').map_or((value, 1), |value| (value, -1));
 	let (whole, fractional) = unsigned
 		.split_once('.')
@@ -590,21 +604,30 @@ fn credit_balance_micros(value: &str) -> Option<i64> {
 		return None;
 	}
 	let whole = i128::from(whole.parse::<u64>().ok()?);
-	let fraction = match fractional {
-		None => 0,
+	let exact = match fractional {
+		None => "",
 		Some(fraction)
 			if !fraction.is_empty() && fraction.bytes().all(|digit| digit.is_ascii_digit()) =>
-		{
-			let exact = fraction.trim_end_matches('0');
-			if exact.len() > 6 {
-				return None;
-			}
-			let digits = if exact.is_empty() { 0 } else { exact.parse::<i128>().ok()? };
-			digits * 10_i128.pow(6 - exact.len() as u32)
-		},
+			fraction.trim_end_matches('0'),
 		Some(_) => return None,
 	};
-	i64::try_from(sign * (whole * 1_000_000 + fraction)).ok()
+	let first_six = &exact[..exact.len().min(6)];
+	let fraction = if first_six.is_empty() {
+		0
+	} else {
+		first_six.parse::<i128>().ok()? * 10_i128.pow(6 - first_six.len() as u32)
+	};
+	let micros = i64::try_from(sign * (whole * 1_000_000 + fraction)).ok()?;
+	if exact.len() <= 6 {
+		return Some((micros, None));
+	}
+	// Extra nonzero digits at either boundary place the exact value outside the valid range.
+	if matches!(micros, i64::MIN | i64::MAX) {
+		return None;
+	}
+	let prefix = if sign < 0 { "-" } else { "" };
+
+	Some((micros, Some(format!("{prefix}{whole}.{exact}"))))
 }
 
 fn is_codex_reset_type(value: &str) -> bool {
@@ -1244,21 +1267,36 @@ mod tests {
 		let decode = |body: &Value| {
 			account_api::decode_account_api_usage(body.to_string().as_bytes()).unwrap()
 		};
-		assert_eq!(decode(&body).credit_balance_for("a", "u").unwrap().balance_micros, None);
-		for (value, expected) in [
-			(serde_json::json!("12.3456"), Some(12_345_600)),
-			(serde_json::json!("-0.00000100"), Some(-1)),
-			(serde_json::json!("-9223372036854.775808"), Some(i64::MIN)),
-			(serde_json::json!("9223372036854.775808"), None),
-			(serde_json::json!("0.0000001"), None),
-			(serde_json::json!("nan"), None),
-			(serde_json::json!("1e6"), None),
-			(serde_json::json!(12), None),
-			(Value::Null, None),
+		let unknown = decode(&body).credit_balance_for("a", "u").unwrap();
+		assert_eq!((unknown.balance_micros, unknown.balance_decimal), (None, None));
+		for (value, micros, decimal) in [
+			(serde_json::json!("12.3456"), Some(12_345_600), None),
+			(serde_json::json!("-0.00000100"), Some(-1), None),
+			(serde_json::json!("-9223372036854.775808"), Some(i64::MIN), None),
+			(serde_json::json!("9223372036854.775808"), None, None),
+			(serde_json::json!("9223372036854.7758071"), None, None),
+			(serde_json::json!("-9223372036854.7758081"), None, None),
+			(serde_json::json!("1234.1234567800"), Some(1_234_123_456), Some("1234.12345678")),
+			(
+				serde_json::json!("-0001234.1234567800"),
+				Some(-1_234_123_456),
+				Some("-1234.12345678"),
+			),
+			(serde_json::json!("0.0000001"), Some(0), Some("0.0000001")),
+			(serde_json::json!("-0.0000001"), Some(0), Some("-0.0000001")),
+			(serde_json::json!(format!("0.{}1", "0".repeat(64))), None, None),
+			(serde_json::json!("nan"), None, None),
+			(serde_json::json!("1e6"), None, None),
+			(serde_json::json!(12), None, None),
+			(Value::Null, None, None),
 		] {
 			body["credits"]["balance"] = value;
 			let usage = decode(&body);
-			assert_eq!(usage.credit_balance_for("a", "u").unwrap().balance_micros, expected);
+			let balance = usage.credit_balance_for("a", "u").unwrap();
+			assert_eq!(
+				(balance.balance_micros, balance.balance_decimal.as_deref()),
+				(micros, decimal)
+			);
 			assert_eq!(usage.credit_balance_for("a", "other"), None);
 			assert_eq!(usage.credit_balance_for("other", "u"), None);
 			assert_eq!(usage.ordinary_usage_allowed_for("a", "u"), Some(false));
