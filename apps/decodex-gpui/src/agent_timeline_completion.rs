@@ -33,6 +33,7 @@ impl Completions {
 		entries: &[AgentTimelineEntry],
 		groups: &[Group],
 		batches: &BTreeMap<usize, ToolBatch>,
+		active_turn: Option<&str>,
 		row_height: impl Fn(&AgentTimelineEntry) -> Option<f32>,
 	) {
 		let mut state = self.0.borrow_mut();
@@ -41,9 +42,14 @@ impl Completions {
 			!motion.finished.get() && groups.iter().any(|g| &g.turn == turn && !g.expanded)
 		});
 
-		let folded: BTreeSet<_> = groups
+		let ended_turns: BTreeSet<_> = entries
 			.iter()
-			.flat_map(|group| group.indices.iter().map(|i| entries[*i].position))
+			.filter_map(|entry| match &entry.content {
+				AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } =>
+					Some(turn_id.as_str()),
+				_ => None,
+			})
+			.chain(groups.iter().flat_map(|group| group.turns.iter().map(String::as_str)))
 			.collect();
 		let reduced = ui_motion::reduced();
 
@@ -51,26 +57,28 @@ impl Completions {
 			if group.expanded || reduced {
 				continue;
 			}
-			let anchor = entries[group.first_index].position;
-			let replaces_batch = state.rows.get(&anchor).copied().flatten();
+			let anchor = &entries[group.first_index];
+			let replaces_batch =
+				ItemKey::for_entry(anchor).and_then(|key| state.rows.get(&key).copied().flatten());
 			let header_present = state.headers.contains(&group.turn) || replaces_batch.is_some();
 			let outgoing = group
 				.indices
 				.iter()
 				.filter_map(|i| {
 					let entry = &entries[*i];
-					if entry.position == anchor
+					if *i == group.first_index
 						&& replaces_batch.is_some_and(|batch| !batch.expanded)
 					{
 						// The completed process takes over the visible batch caption in place.
 						return None;
 					}
 
-					let batch = state.rows.get(&entry.position).copied().or_else(|| {
-						ItemKey::for_entry(entry)
-							.is_some_and(|key| state.live.contains(&key))
-							.then_some(None)
-					})?;
+					let key = ItemKey::for_entry(entry)?;
+					let batch = state
+						.rows
+						.get(&key)
+						.copied()
+						.or_else(|| state.live.contains(&key).then_some(None))?;
 					Some((entry.position, batch))
 				})
 				.collect::<BTreeMap<_, _>>();
@@ -93,7 +101,8 @@ impl Completions {
 					.enumerate()
 					.try_fold(0., |height, (i, entry)| {
 						let extent = row_height(entry)?;
-						let keeps_header = entry.position == anchor && replaces_batch.is_some();
+						let keeps_header =
+							entry.position == anchor.position && replaces_batch.is_some();
 						let extra = if keeps_header {
 							-HEADER_HEIGHT
 						} else if i > 0 || header_present {
@@ -111,16 +120,30 @@ impl Completions {
 			}
 		}
 
+		// History can omit a terminal boundary. Stage only rows known to be live,
+		// and retain their identity if the execution state updates before the page.
 		state.rows = entries
 			.iter()
 			.enumerate()
 			.filter_map(|(i, entry)| {
+				let AgentTimelineContent::Item { turn_id, .. } = &entry.content else {
+					return None;
+				};
+				if ended_turns.contains(turn_id.as_str()) {
+					return None;
+				}
+				let key = ItemKey::for_entry(entry)?;
+				if active_turn != Some(turn_id.as_str())
+					&& !state.rows.contains_key(&key)
+					&& !state.live.contains(&key)
+				{
+					return None;
+				}
 				let inside_batch = batches
 					.range(..i)
 					.next_back()
 					.is_some_and(|(start, batch)| i < start + batch.count);
-				(!inside_batch && !folded.contains(&entry.position))
-					.then(|| (entry.position, batches.get(&i).copied()))
+				(!inside_batch).then(|| (key, batches.get(&i).copied()))
 			})
 			.collect();
 		state.headers = groups.iter().map(|g| g.turn.clone()).collect();
@@ -130,6 +153,7 @@ impl Completions {
 				state.live.remove(&key);
 			}
 		}
+		state.live.retain(|ItemKey(turn, _)| !ended_turns.contains(turn.as_str()));
 	}
 
 	pub(super) fn present_live(&self, turn: &str, item: &str) {
@@ -278,7 +302,7 @@ impl RenderOnce for Closing {
 
 #[derive(Default)]
 struct Presented {
-	rows: BTreeMap<u64, Option<ToolBatch>>,
+	rows: BTreeMap<ItemKey, Option<ToolBatch>>,
 	live: BTreeSet<ItemKey>,
 	headers: BTreeSet<String>,
 	closing: BTreeMap<String, Rc<Completion>>,
@@ -329,7 +353,7 @@ mod tests {
 			let groups = groups::groups(&entries, &BTreeSet::new());
 			let state = Completions::default();
 			state.present_live("turn", "reasoning");
-			state.prepare(&entries, &groups, &Default::default(), |_| None);
+			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
 			let motion = state.get(&groups[0]).expect("displayed process closes");
 			motion.height.set(Some(120.));
 			let now = Instant::now();

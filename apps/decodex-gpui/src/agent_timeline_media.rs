@@ -335,6 +335,7 @@ mod tests {
 				account: "same-account".into(),
 			};
 			let page = AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: binding.thread.clone(),
 				entries: vec![],
@@ -416,6 +417,7 @@ mod tests {
 				account: "first-account".into(),
 			};
 			let page = AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries: vec![AgentTimelineEntry {
@@ -512,6 +514,7 @@ mod tests {
 				account: "account".into(),
 			};
 			let page = AgentTimelinePage {
+				terminal_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries: vec![],

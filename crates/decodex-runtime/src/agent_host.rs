@@ -1197,14 +1197,21 @@ impl AgentHost {
 				page.observed_activities.append(&mut newer.observed_activities);
 				page.weather.append(&mut newer.weather);
 				page.source_threads.append(&mut newer.source_threads);
+				page.terminal_turns.append(&mut newer.terminal_turns);
 				page.safety_buffering_turn_id = newer.safety_buffering_turn_id.take();
 				page.thread_token_total = newer.thread_token_total;
 				page.thread_token_breakdown = newer.thread_token_breakdown;
 				page.thread_metrics = newer.thread_metrics.take();
 			}
 			// Preserve the existing bounded wire-page contract after joining contexts.
-			if serde_json::to_vec(&page).map_or(true, |bytes| bytes.len() > 60 * 1024) {
-				return AgentTimelineResult::CapacityExceeded;
+			if !timeline::timeline_page_fits(&page) {
+				if page.terminal_turns.is_empty() {
+					return AgentTimelineResult::CapacityExceeded;
+				}
+				page.terminal_turns.clear();
+				if !timeline::timeline_page_fits(&page) {
+					return AgentTimelineResult::CapacityExceeded;
+				}
 			}
 			let fill = page.entries.len() < 30
 				&& native_cursor.is_none()

@@ -212,6 +212,7 @@ mod tests {
 		};
 		let mut summary = Summary::default();
 		let page = AgentTimelinePage {
+			terminal_turns: Default::default(),
 			source_threads: Default::default(),
 			thread_id: "thread-1".into(),
 			thread_token_total: Some(130),

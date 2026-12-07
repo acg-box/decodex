@@ -874,6 +874,7 @@ mod tests {
 				work_id: EntityId::new("work").unwrap(),
 				account_id: EntityId::new("account").unwrap(),
 				page: AgentTimelinePage {
+					terminal_turns: Default::default(),
 					thread_token_total: None,
 					thread_token_breakdown: None,
 					thread_metrics: None,

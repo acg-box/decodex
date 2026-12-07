@@ -135,6 +135,7 @@ impl AgentSurface {
 
 fn review_page(entries: Vec<AgentTimelineEntry>) -> AgentTimelinePage {
 	AgentTimelinePage {
+		terminal_turns: Default::default(),
 		source_threads: Default::default(),
 		thread_id: "review-thread".into(),
 		entries,
