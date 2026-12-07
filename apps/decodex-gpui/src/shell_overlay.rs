@@ -66,15 +66,18 @@ impl Shell {
 		}
 		self.overlay_capture_focus = false;
 		let parent = self.overlay_parent;
-		let focus = self.overlay_return_focus.take().unwrap_or_else(|| self.root_focus.clone());
+		let (origin, focus) =
+			self.overlay_return_focus.take().unwrap_or_else(|| (parent, self.root_focus.clone()));
 		cx.defer(move |cx| {
 			let _ = parent.update(cx, |_, window, cx| {
 				ui_motion::hide_material_surface(MATERIAL, window, cx);
-				if crate::ui_frame::application_active() {
-					window.activate_window();
-					window.focus(&focus, cx);
-				}
 			});
+			if crate::ui_frame::application_active() {
+				let _ = origin.update(cx, |_, window, cx| {
+					window.focus(&focus, cx);
+					window.activate_window();
+				});
+			}
 		});
 		cx.notify();
 	}
@@ -98,13 +101,13 @@ impl Shell {
 		if !std::mem::take(&mut self.overlay_capture_focus) {
 			return;
 		}
+		let origin = window.focused(cx).map(|focus| (window.window_handle(), focus));
 		#[cfg(all(target_os = "macos", not(test)))]
 		let origin = self
 			.agent
-			.update(cx, |agent, cx| agent.active_native_composer_focus(cx))
-			.or_else(|| window.focused(cx));
-		#[cfg(not(all(target_os = "macos", not(test))))]
-		let origin = window.focused(cx);
+			.update(cx, |agent, cx| agent.native_composer_focus_origin(cx))
+			.and_then(|(window, focus)| focus.map(|focus| (window, focus)))
+			.or(origin);
 		self.overlay_return_focus = origin;
 		#[cfg(all(target_os = "macos", not(test)))]
 		if crate::ui_theme::native_material_panel::available(

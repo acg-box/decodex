@@ -1036,7 +1036,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
 // GPUI focus and AppKit's first responder are separate. A pointer click into
 // the editor must reclaim the native text client after another native view used it.
 #[cfg(target_os = "macos")]
-fn claim_native_text_focus(window: &Window) {
+pub(crate) fn claim_native_text_focus(window: &Window) {
 	let Ok(handle) = HasWindowHandle::window_handle(window) else {
 		return;
 	};

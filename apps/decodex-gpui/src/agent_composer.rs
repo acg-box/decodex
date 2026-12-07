@@ -1150,8 +1150,7 @@ impl AgentSurface {
 		} else {
 			anchor
 		};
-		// The native composer is a child window. Its parent-space anchor, rather than
-		// the child control bounds, gives the space available above the popover.
+		// The workspace anchor gives the space available above the inline composer.
 		let settings_height =
 			anchor.map_or(320., |bounds| (f32::from(bounds.origin.y) - 32.).clamp(1., 480.));
 

@@ -233,7 +233,7 @@ pub(crate) struct Shell {
 	overlay_focus: FocusHandle,
 	overlay_parent: gpui::AnyWindowHandle,
 	overlay_capture_focus: bool,
-	overlay_return_focus: Option<FocusHandle>,
+	overlay_return_focus: Option<(gpui::AnyWindowHandle, FocusHandle)>,
 	ordinary_last: Option<DesktopOrdinaryDraft>,
 	ordinary_owner: Option<EntityId>,
 	ordinary_syncing: bool,

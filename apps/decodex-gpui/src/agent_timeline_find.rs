@@ -379,6 +379,8 @@ impl AgentSurface {
 		if let Some(input) = &self.timeline.native.find.input {
 			self.timeline.native.find.options_open = false;
 			window.activate_window();
+			#[cfg(all(target_os = "macos", not(test)))]
+			crate::composer_input::claim_native_text_focus(window);
 			window.focus(&input.focus_handle(cx), cx);
 		}
 		cx.notify();
@@ -447,10 +449,6 @@ impl AgentSurface {
 					} else {
 						window.blur(cx);
 					}
-					#[cfg(all(target_os = "macos", not(test)))]
-					crate::shell::agent_surface::native_composer::restore_composer_responder(
-						window, cx,
-					);
 					window.activate_window();
 				});
 			});
@@ -1512,7 +1510,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn find_returns_focus_to_an_originating_child_window(cx: &mut gpui::TestAppContext) {
+	fn find_returns_focus_to_the_originating_renderer(cx: &mut gpui::TestAppContext) {
 		let mut child_cx = cx.clone();
 		let (fixture, child) = child_cx.add_window_view(|_, cx| FocusFixture {
 			surface: cx.new(AgentSurface::new),
@@ -1530,7 +1528,7 @@ mod tests {
 		main.update(|window, cx| {
 			surface.update(cx, |s, cx| {
 				s.open_conversation_find(window, cx);
-				// The real macOS composer captures this origin from its key child window.
+				// The embedded editor holds its GPUI focus in a separate renderer.
 				s.timeline.native.find.return_focus = Some(super::ReturnFocus {
 					window: origin,
 					handle: Some(focus.clone()),

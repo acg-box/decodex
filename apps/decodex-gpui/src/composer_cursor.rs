@@ -207,7 +207,7 @@ impl ComposerInput {
 
 		let active = eligible(
 			self.focus_handle.is_focused(window),
-			window.is_window_active() && ui_motion::application_active(),
+			window_accepts_caret(window),
 			self.selected_range.is_empty(),
 		);
 		let preference = Preference::configured();
@@ -244,17 +244,26 @@ impl ComposerInput {
 			self.cursor.timer = Some(cx.spawn_in(window, async |input, cx| {
 				cx.background_executor().timer(Duration::from_millis(530)).await;
 
-				let _ = input.update_in(cx, |s, _, cx| {
+				let _ = input.update_in(cx, |s, _window, cx| {
 					s.cursor.timer = None;
 					s.cursor.visible = !s.cursor.visible;
 					s.cursor.fade_at = Some(Instant::now());
 
 					// A blink changes pixels, not the draft or its observers.
 					s.presentation.update(cx, |_, cx| cx.notify());
+					#[cfg(all(target_os = "macos", not(test)))]
+					ui_theme::native_material_panel::request_inline_input_frame(_window);
 				});
 			}));
 		}
 	}
+}
+
+pub(super) fn window_accepts_caret(window: &Window) -> bool {
+	let active = window.is_window_active();
+	#[cfg(all(target_os = "macos", not(test)))]
+	let active = active || ui_theme::native_material_panel::inline_input_has_focus(window);
+	active && ui_motion::application_active()
 }
 
 pub(super) fn eligible(focused: bool, window_active: bool, selection_empty: bool) -> bool {

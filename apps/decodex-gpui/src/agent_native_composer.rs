@@ -1,5 +1,4 @@
-//! Native composition boundary for the existing Agent composer.
-use std::{cell::Cell, rc::Rc};
+//! Inline composition boundary for the Agent editor.
 
 use gpui::{
 	self, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
@@ -22,17 +21,17 @@ use crate::{
 	},
 	ui_motion,
 	ui_theme::{
-		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
-		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, FONT_FAMILY, TEXT, appearance,
+		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_TOP_GAP,
+		CONVERSATION_INSET, CONVERSATION_WIDTH, FONT_FAMILY, TEXT, appearance,
 		material::Surface,
-		native_material_panel::{self, MaterialPanel},
+		native_material_panel::{self, InlineInputBar},
 	},
 };
 
 pub(super) struct NativeComposer {
 	pub(super) enabled: bool,
 	requested: bool,
-	child: Option<WindowHandle<ComposerPanel>>,
+	renderer: Option<WindowHandle<ComposerRenderer>>,
 	pub(super) bounds: Option<Bounds<Pixels>>,
 	visible_region: Option<Bounds<Pixels>>,
 	height: f32,
@@ -44,7 +43,7 @@ impl Default for NativeComposer {
 		Self {
 			enabled: false,
 			requested: false,
-			child: None,
+			renderer: None,
 			bounds: None,
 			visible_region: None,
 			height: COMPOSER_MIN_HEIGHT,
@@ -55,7 +54,7 @@ impl Default for NativeComposer {
 }
 
 struct ComposerPlacement {
-	child: WindowHandle<ComposerPanel>,
+	renderer: WindowHandle<ComposerRenderer>,
 	bounds: Option<Bounds<Pixels>>,
 	visible_region: Option<Bounds<Pixels>>,
 	enabled: bool,
@@ -64,7 +63,7 @@ struct ComposerPlacement {
 impl NativeComposer {
 	fn placement(&self, opacity: f32) -> Option<ComposerPlacement> {
 		Some(ComposerPlacement {
-			child: self.child?,
+			renderer: self.renderer?,
 			bounds: self.bounds,
 			visible_region: self.visible_region,
 			enabled: self.enabled,
@@ -74,27 +73,17 @@ impl NativeComposer {
 }
 impl ComposerPlacement {
 	fn apply(self, cx: &mut App) {
-		let _ = self.child.update(cx, |panel, window, cx| {
-			if let Some(surface) = &mut panel.surface {
-				let Some(bounds) =
-					self.bounds.filter(|_| self.enabled && surface.parent_has_screen_area())
+		let _ = self.renderer.update(cx, |panel, window, cx| {
+			if let Some(surface) = &panel.surface {
+				let Some((bounds, uncovered)) =
+					self.bounds.zip(self.visible_region).filter(|_| self.enabled)
 				else {
-					surface.set_opacity(0.);
-					surface.set_visible(false);
+					surface.hide();
 					return;
 				};
-				if surface.place(bounds) {
+				if surface.place(bounds, uncovered, self.opacity) {
 					window.bounds_changed(cx);
 				}
-				if let Some(region) =
-					self.visible_region.filter(|region| region.left() > gpui::px(0.))
-				{
-					surface.occlude_content(region);
-				} else {
-					surface.clear_content_occlusion();
-				}
-				surface.set_opacity(self.opacity);
-				surface.set_visible(self.opacity > 0.001);
 			}
 		});
 	}
@@ -108,14 +97,14 @@ fn apply_latest_placement(owner: WeakEntity<AgentSurface>, cx: &mut App) {
 	}
 }
 
-struct ComposerPanel {
+struct ComposerRenderer {
 	owner: Entity<AgentSurface>,
 	parent: AnyWindowHandle,
-	surface: Option<MaterialPanel>,
+	surface: Option<InlineInputBar>,
 	_observation: Subscription,
 	input_focus: Option<FocusHandle>,
 }
-impl Render for ComposerPanel {
+impl Render for ComposerRenderer {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		if let Some(surface) = self.surface.as_mut() {
 			surface.refresh_material();
@@ -209,7 +198,7 @@ impl Render for ComposerPanel {
 			.child(capsule);
 
 		// Use the parent's current anchor as the layout authority, just as native
-		// menus do. AppKit can resize before the child's next viewport callback.
+		// menus do. AppKit can resize before the renderer's next viewport callback.
 		crate::ui_layout::intrinsic(width, root, move |size, _, cx| {
 			let height = f32::from(size.height).max(COMPOSER_MIN_HEIGHT);
 			let _ = owner.update(cx, |s, cx| {
@@ -232,8 +221,8 @@ impl Render for ComposerPanel {
 
 impl AgentSurface {
 	pub(super) fn notify_native_composer_controls(&self, cx: &mut Context<Self>) -> bool {
-		let Some(child) =
-			self.native_controls.composer.child.filter(|_| {
+		let Some(renderer) =
+			self.native_controls.composer.renderer.filter(|_| {
 				self.native_controls.composer.enabled && !self.native_controls.menu.failed
 			})
 		else {
@@ -241,7 +230,7 @@ impl AgentSurface {
 		};
 		self.native_controls.menu.notify(cx);
 		cx.defer(move |cx| {
-			let _ = child.update(cx, |panel, _, cx| {
+			let _ = renderer.update(cx, |panel, _, cx| {
 				cx.notify();
 				let owner = panel.owner.clone();
 				let _ = panel.parent.update(cx, |_, window, cx| {
@@ -263,16 +252,17 @@ impl AgentSurface {
 			return false;
 		}
 
-		let Some(child) =
-			self.native_controls.composer.child.filter(|_| self.native_controls.composer.enabled)
+		let Some(renderer) = self
+			.native_controls
+			.composer
+			.renderer
+			.filter(|_| self.native_controls.composer.enabled)
 		else {
 			return false;
 		};
 
 		cx.defer(move |cx| {
-			let _ = child.update(cx, |panel, window, cx| {
-				// This is an explicit focus action. Making a child key alone does
-				// not activate a hidden or background application on macOS.
+			let _ = renderer.update(cx, |panel, window, cx| {
 				cx.activate(true);
 
 				let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
@@ -282,32 +272,24 @@ impl AgentSurface {
 				if let Some(surface) = &panel.surface {
 					surface.focus_text();
 				}
-
-				window.activate_window();
 			});
 		});
 
 		true
 	}
 
-	pub(crate) fn active_native_composer_focus(
-		&self,
-		cx: &mut Context<Self>,
-	) -> Option<FocusHandle> {
-		self.native_composer_focus_origin(cx).and_then(|(_, focus)| focus)
-	}
-
-	/// A focus handle inside the native composer belongs to its child window.
-	pub(super) fn native_composer_focus_origin(
+	/// The embedded renderer owns its GPUI focus handle.
+	pub(crate) fn native_composer_focus_origin(
 		&self,
 		cx: &mut Context<Self>,
 	) -> Option<(AnyWindowHandle, Option<FocusHandle>)> {
 		self.native_controls
 			.composer
-			.child
+			.renderer
 			.filter(|_| self.native_controls.composer.enabled)?
 			.update(cx, |_, window, cx| {
-				window.is_window_active().then(|| (window.window_handle(), window.focused(cx)))
+				native_material_panel::inline_input_has_focus(window)
+					.then(|| (window.window_handle(), window.focused(cx)))
 			})
 			.ok()
 			.flatten()
@@ -328,15 +310,15 @@ impl AgentSurface {
 		) && !self.native_controls.composer.failed;
 		let native = &mut self.native_controls.composer;
 		native.requested = requested;
-		let enabled = requested && native.child.is_some();
+		let enabled = requested && native.renderer.is_some();
 
 		if enabled
 			&& !self.native_controls.composer.enabled
 			&& self.composer_unavailable_reason().is_none()
 			&& self.conversation_composer().focus_handle(cx).is_focused(window)
-			&& let Some(child) = self.native_controls.composer.child
+			&& let Some(renderer) = self.native_controls.composer.renderer
 		{
-			focus_after_installation(child, cx);
+			focus_after_installation(renderer, cx);
 		}
 		if self.native_controls.composer.enabled != enabled {
 			self.native_controls.composer.enabled = enabled;
@@ -350,7 +332,9 @@ impl AgentSurface {
 		if !requested {
 			return;
 		}
-		if self.native_controls.composer.child.is_some() || self.native_controls.composer.creating {
+		if self.native_controls.composer.renderer.is_some()
+			|| self.native_controls.composer.creating
+		{
 			return;
 		}
 
@@ -359,18 +343,18 @@ impl AgentSurface {
 		let owner = cx.entity();
 		let parent = window.window_handle();
 
-		// Opening the panel draws its root immediately. Wait for this layout to
+		// Creating the renderer draws its root immediately. Wait for this layout to
 		// release Agent's borrow; the inline composer remains until installation.
 		cx.defer(move |cx| {
 			if !owner.read(cx).native_controls.composer.requested {
 				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
 				return;
 			}
-			let Ok((child, transfer_focus)) = parent.update(cx, |_, window, cx| {
+			let Ok((renderer, transfer_focus)) = parent.update(cx, |_, window, cx| {
 				let agent = owner.read(cx);
 				let transfer_focus = agent.composer_unavailable_reason().is_none()
 					&& agent.conversation_composer().focus_handle(cx).is_focused(window);
-				(create_panel(owner.clone(), window, cx), transfer_focus)
+				(create_renderer(owner.clone(), window, cx), transfer_focus)
 			}) else {
 				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
 				return;
@@ -378,14 +362,14 @@ impl AgentSurface {
 
 			owner.update(cx, |s, cx| {
 				s.native_controls.composer.creating = false;
-				s.native_controls.composer.child = child;
+				s.native_controls.composer.renderer = renderer;
 				s.native_controls.composer.enabled =
-					s.native_controls.composer.requested && child.is_some();
-				s.native_controls.composer.failed = s.native_controls.composer.child.is_none();
+					s.native_controls.composer.requested && renderer.is_some();
+				s.native_controls.composer.failed = s.native_controls.composer.renderer.is_none();
 
 				if s.native_controls.composer.failed {
 					eprintln!(
-						"Decodex composer: native input bar material could not be created; Reload Workspace will retry."
+						"Decodex composer: inline material could not be created; Reload Workspace will retry."
 					);
 				}
 
@@ -393,9 +377,9 @@ impl AgentSurface {
 			});
 			if transfer_focus
 				&& owner.read(cx).native_controls.composer.enabled
-				&& let Some(child) = child
+				&& let Some(renderer) = renderer
 			{
-				focus_after_installation(child, cx);
+				focus_after_installation(renderer, cx);
 			}
 		});
 	}
@@ -485,56 +469,52 @@ impl AgentSurface {
 	}
 
 	fn focus_native_archive_action(&self, cx: &mut Context<Self>) {
-		let Some(child) =
-			self.native_controls.composer.child.filter(|_| self.native_controls.composer.enabled)
+		let Some(renderer) = self
+			.native_controls
+			.composer
+			.renderer
+			.filter(|_| self.native_controls.composer.enabled)
 		else {
 			return;
 		};
 
 		cx.defer(move |cx| {
-			let _ = child.update(cx, |panel, window, cx| {
+			let _ = renderer.update(cx, |panel, window, cx| {
 				let focus = panel.owner.update(cx, |s, cx| s.archive_recovery_focus(cx));
 
 				cx.activate(true);
-				window.activate_window();
 				window.focus(&focus, cx);
+				if let Some(surface) = &panel.surface {
+					surface.focus_text();
+				}
 			});
 		});
 	}
 }
 
-fn focus_after_installation(child: WindowHandle<ComposerPanel>, cx: &mut App) {
+fn focus_after_installation(renderer: WindowHandle<ComposerRenderer>, cx: &mut App) {
 	cx.defer(move |cx| {
-		let _ = child.update(cx, |panel, window, cx| {
+		let _ = renderer.update(cx, |panel, window, cx| {
 			let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
 			window.focus(&focus, cx);
 			if let Some(surface) = &panel.surface {
 				surface.focus_text();
 			}
-			window.activate_window();
 		});
 	});
 }
 
 pub(super) fn parent_window(window: &Window, cx: &App) -> Option<AnyWindowHandle> {
-	window.root::<ComposerPanel>().flatten().map(|panel| panel.read(cx).parent)
+	window.root::<ComposerRenderer>().flatten().map(|panel| panel.read(cx).parent)
 }
 
-pub(super) fn restore_composer_responder(window: &Window, cx: &App) {
-	if let Some(panel) = window.root::<ComposerPanel>().flatten()
-		&& let Some(surface) = &panel.read(cx).surface
-	{
-		surface.focus_text();
-	}
-}
-
-fn create_panel(
+fn create_renderer(
 	owner: Entity<AgentSurface>,
 	parent_window: &mut Window,
 	cx: &mut App,
-) -> Option<WindowHandle<ComposerPanel>> {
+) -> Option<WindowHandle<ComposerRenderer>> {
 	let parent = parent_window.window_handle();
-	let child = cx
+	let renderer = cx
 		.open_window(
 			WindowOptions {
 				kind: WindowKind::Normal,
@@ -555,7 +535,7 @@ fn create_panel(
 
 					cx.observe_window_activation(
 						window,
-						|panel: &mut ComposerPanel, window, cx| {
+						|panel: &mut ComposerRenderer, window, cx| {
 							if !window.is_window_active() && !ui_motion::application_active() {
 								panel.owner.update(cx, |s, cx| {
 									if composer::selection_menu(s.composer_menu) {
@@ -567,9 +547,15 @@ fn create_panel(
 					)
 					.detach();
 
-					let observation = cx.observe(&owner, |_, _, cx| cx.notify());
+					let observation =
+						cx.observe(&owner, |renderer: &mut ComposerRenderer, _, cx| {
+							cx.notify();
+							if let Some(surface) = &renderer.surface {
+								surface.request_frame();
+							}
+						});
 
-					ComposerPanel {
+					ComposerRenderer {
 						owner,
 						parent,
 						surface: None,
@@ -580,53 +566,28 @@ fn create_panel(
 			},
 		)
 		.ok()?;
-	let installed = child
-		.update(cx, |s, window, cx| {
-			let Some(mut surface) =
-				MaterialPanel::install_input_bar(parent_window, window, f64::from(COMPOSER_RADIUS))
-			else {
+	let installed = renderer
+		.update(cx, |s, window, _| {
+			let Some(surface) = InlineInputBar::install(parent_window, window) else {
 				return false;
 			};
-			let app = cx.to_async();
-			let owner = s.owner.downgrade();
-			let pending = Rc::new(Cell::new(false));
-
-			surface.observe_geometry(move || {
-				if pending.replace(true) {
-					return;
-				}
-				let pending = pending.clone();
-				let owner = owner.clone();
-				let mut app_for_update = app.clone();
-
-				// AppKit can report a move during the frame update that caused it.
-				// Reconcile once after that update releases the GPUI app borrow.
-				app.foreground_executor()
-					.spawn(async move {
-						pending.set(false);
-						let _ = parent.update(&mut app_for_update, |_, _, cx| {
-							apply_latest_placement(owner, cx);
-						});
-					})
-					.detach();
-			});
 			s.surface = Some(surface);
 			true
 		})
 		.unwrap_or(false);
 
 	if !installed {
-		let _ = child.update(cx, |_, window, _| window.remove_window());
+		let _ = renderer.update(cx, |_, window, _| window.remove_window());
 
 		return None;
 	}
 
 	cx.on_window_closed(move |cx, id| {
 		if id == parent.window_id() {
-			let _ = child.update(cx, |_, window, _| window.remove_window());
+			let _ = renderer.update(cx, |_, window, _| window.remove_window());
 		}
 	})
 	.detach();
 
-	Some(child)
+	Some(renderer)
 }
