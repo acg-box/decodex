@@ -48,9 +48,13 @@ impl Completions {
 				.any(|group| &group.turn == turn && (!motion.finished.get() || group.expanded))
 		});
 
-		let folded: BTreeSet<_> = groups
+		let ended_turns: BTreeSet<_> = entries
 			.iter()
-			.flat_map(|group| group.indices.iter().map(|i| entries[*i].position))
+			.filter_map(|entry| match &entry.content {
+				AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } =>
+					Some(turn_id.as_str()),
+				_ => None,
+			})
 			.collect();
 		let reduced = ui_motion::reduced();
 
@@ -118,16 +122,23 @@ impl Completions {
 			}
 		}
 
+		// An older page can move saved rows into a finished process. Only
+		// rows from turns that were still running can start a completion.
 		state.rows = entries
 			.iter()
 			.enumerate()
 			.filter_map(|(i, entry)| {
+				let AgentTimelineContent::Item { turn_id, .. } = &entry.content else {
+					return None;
+				};
+				if ended_turns.contains(turn_id.as_str()) {
+					return None;
+				}
 				let inside_batch = batches
 					.range(..i)
 					.next_back()
 					.is_some_and(|(start, batch)| i < start + batch.count);
-				(!inside_batch && !folded.contains(&entry.position))
-					.then(|| (entry.position, batches.get(&i).copied()))
+				(!inside_batch).then(|| (entry.position, batches.get(&i).copied()))
 			})
 			.collect();
 		state.headers = groups.iter().map(|g| g.turn.clone()).collect();
@@ -314,6 +325,60 @@ mod tests {
 		completion::{BTreeSet, Cell, Completion, Completions, DURATION, Duration, Instant, Rc},
 		groups,
 	};
+
+	#[test]
+	fn older_history_does_not_restart_a_failed_turns_completion() {
+		let item = |position: u64, turn: &str, kind: &str| AgentTimelineEntry {
+			position,
+			content: AgentTimelineContent::Item {
+				turn_id: turn.into(),
+				item_id: position.to_string(),
+				kind: kind.into(),
+				phase: None,
+				text: "Activity".into(),
+				truncated: false,
+				attachments: Vec::new(),
+				activity: None,
+				collaboration: None,
+			},
+		};
+		let end = |position, turn: &str, status: &str| AgentTimelineEntry {
+			position,
+			content: AgentTimelineContent::TurnBoundary {
+				started_at_micros: None,
+				turn_id: turn.into(),
+				completed: true,
+				status: Some(status.into()),
+				duration_ms: None,
+				timing: None,
+				usage_summary: None,
+				usage: None,
+				error: None,
+			},
+		};
+
+		let recent = [
+			item(3, "failed", "userMessage"),
+			item(4, "failed", "reasoning"),
+			end(5, "failed", "failed"),
+			item(6, "live", "reasoning"),
+		];
+		let state = Completions::default();
+		let before = groups::groups(&recent, &BTreeSet::new());
+		assert_eq!(before[0].input_index, Some(0));
+		state.prepare(&recent, &before, &Default::default(), |_| None);
+
+		let mut joined = vec![item(1, "failed", "userMessage"), item(2, "failed", "reasoning")];
+		joined.extend(recent);
+		joined.push(end(7, "live", "completed"));
+		let after = groups::groups(&joined, &BTreeSet::new());
+		assert!(after[0].indices.iter().any(|&i| joined[i].position == 3));
+		state.prepare(&joined, &after, &Default::default(), |_| None);
+
+		assert!(state.get(&after[0]).is_none(), "regrouped failed history must stay folded");
+		let live = state.get(&after[1]).expect("a live turn still closes when it completes");
+		assert!(live.outgoing.keys().copied().eq([6]));
+	}
 
 	#[test]
 	fn terminal_process_closes_without_waiting_for_a_missing_final_answer() {
