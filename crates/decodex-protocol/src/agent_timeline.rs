@@ -3,7 +3,49 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast};
+use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast, WireText};
+
+/// Maximum occurrences returned in one scheduled follow-up detail page.
+pub const MAX_SCHEDULED_FOLLOWUP_OCCURRENCES: usize = 12;
+
+/// A recorded delivery from a scheduled task or a single scheduled Work check.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentScheduledFollowupOccurrence {
+	/// Stable delivery receipt identity, also used to order detail pages.
+	pub occurrence_id: i64,
+	/// The scheduled task ID, when the occurrence came from a named record.
+	pub task_id: Option<WireText>,
+	/// The original scheduled time in Unix microseconds.
+	pub due_at_micros: i64,
+	/// Cadence recorded with this occurrence, when available.
+	pub interval_seconds: Option<u32>,
+	/// Display-safe instructions saved with the occurrence.
+	pub instruction: Option<WireText>,
+	/// Whether the display bound omitted part of the original instructions.
+	pub instruction_truncated: bool,
+}
+
+/// Historical scheduled deliveries for one exact native turn.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentScheduledFollowupResult {
+	/// One bounded page of the matched turn's deliveries.
+	Available {
+		/// Work that received the scheduled delivery.
+		work_id: EntityId,
+		/// Native thread that owns the turn, including retired history contexts.
+		thread_id: EntityId,
+		/// Exact native turn associated with the delivery.
+		turn_id: EntityId,
+		/// Occurrences in receipt order.
+		occurrences: Vec<AgentScheduledFollowupOccurrence>,
+		/// Last receipt to pass back when more occurrences exist.
+		next_after: Option<i64>,
+	},
+	/// The exact source cannot be read.
+	Unavailable,
+}
 
 /// One exact native page, oldest entry first. The continuation reads older entries.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -379,9 +421,10 @@ pub enum AgentTimelineResult {
 #[cfg(test)]
 mod tests {
 	use super::{
-		AgentTimelineError, AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome,
-		EntityId,
+		AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentTimelineError,
+		AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId, WireText,
 	};
+	use crate::{QueryPayload, QueryResultPayload};
 
 	#[test]
 	fn assistant_source_threads_survive_the_tagged_timeline_wire_result() {
@@ -432,5 +475,43 @@ mod tests {
 		let wire = serde_json::to_value(&result).unwrap();
 		assert_eq!(wire["scheduled_followup_turns"], serde_json::json!(["earlier-turn"]));
 		assert_eq!(serde_json::from_value::<AgentTimelineResult>(wire).unwrap(), result);
+	}
+
+	#[test]
+	fn scheduled_followup_detail_preserves_source_and_occurrence_cursor() {
+		let work_id = EntityId::new("maintainer").unwrap();
+		let thread_id = EntityId::new("history").unwrap();
+		let turn_id = EntityId::new("turn").unwrap();
+		let request = QueryPayload::GetAgentScheduledFollowup {
+			work_id: work_id.clone(),
+			thread_id: thread_id.clone(),
+			turn_id: turn_id.clone(),
+			after: Some(20),
+		};
+		let wire = serde_json::to_value(&request).unwrap();
+		assert_eq!(wire["name"], "get_agent_scheduled_followup");
+		assert_eq!(wire["arguments"]["after"], 20);
+		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
+
+		let result =
+			QueryResultPayload::AgentScheduledFollowup(AgentScheduledFollowupResult::Available {
+				work_id,
+				thread_id,
+				turn_id,
+				occurrences: vec![AgentScheduledFollowupOccurrence {
+					occurrence_id: 21,
+					task_id: Some(WireText::new("daily-review").unwrap()),
+					due_at_micros: 1_800_000_000_000_000,
+					interval_seconds: Some(86_400),
+					instruction: Some(WireText::new("Review pending releases.").unwrap()),
+					instruction_truncated: false,
+				}],
+				next_after: Some(21),
+			});
+		assert_eq!(
+			serde_json::from_value::<QueryResultPayload>(serde_json::to_value(&result).unwrap())
+				.unwrap(),
+			result
+		);
 	}
 }

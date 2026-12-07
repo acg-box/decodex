@@ -167,11 +167,12 @@ pub use self::{
 	agent_skills::{AgentSkillDto, AgentSkillsPage, AgentSkillsResult, AgentSkillsTarget},
 	agent_steer::{AgentSteerIdentity, AgentSteerReceiptResult},
 	agent_timeline::{
-		AgentCollaborationDto, AgentCollaborationResultDto, AgentOutputRate, AgentThreadMetrics,
+		AgentCollaborationDto, AgentCollaborationResultDto, AgentOutputRate,
+		AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentThreadMetrics,
 		AgentThreadTokenBreakdown, AgentTimelineAttachment, AgentTimelineAttachmentSource,
 		AgentTimelineContent, AgentTimelineEntry, AgentTimelineError, AgentTimelinePage,
 		AgentTimelinePromotedContent, AgentTimelineResult, AgentTimelineTurnOutcome,
-		AgentTurnTimingDto,
+		AgentTurnTimingDto, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
 	},
 	agent_transcript::{
 		AgentTranscriptRequest, AgentTranscriptResult, MAX_TRANSCRIPT_BYTES, TRANSCRIPT_CHUNK_BYTES,
@@ -299,7 +300,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 20 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 21 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

@@ -31,43 +31,81 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			("followup_due", "agent", "agent", "retry", false),
 			("automation_result", "agent", "agent", "different-automation", false),
 		] {
-			let source = format!("{kind}:{turn}");
+			let task = format!("task-{turn}");
+			let (source, payload) = if kind == "followup_due" {
+				(
+					serde_json::json!(["agent_wake_due", origin, task, 1]).to_string(),
+					serde_json::json!({"wakeId":task,"dueAtMicros":1,"instruction":"Check progress"}).to_string(),
+				)
+			} else {
+				(format!("{kind}:{turn}"), "{}".to_owned())
+			};
 			connection.execute(
 				"INSERT INTO agent_inbox_events(
 					source_event_id, work_item_id, event_kind, payload, created_at_micros,
 					disposition, disposition_note, disposed_at_micros, delivery_work_item_id, delivered_turn_id
-				) VALUES(?1,?2,?3,'{}',1,?4,?5,?6,?7,?8)",
+				) VALUES(?1,?2,?3,?4,1,?5,?6,?7,?8,?9)",
 				rusqlite::params![
-					source, origin, kind, resolved.then_some("resolved"),
+					source, origin, kind, payload, resolved.then_some("resolved"),
 					resolved.then_some("Handled"), resolved.then_some(2), delivery, turn
 				],
 			).map_err(crate::error::sqlite_error)?;
 		}
+		for (source, payload, turn) in [
+			(r#"["assistant_wake_due","agent","another",2]"#, r#"{"wakeId":"another","dueAtMicros":2,"instruction":"Inspect the result"}"#, "own"),
+			(r#"["followup_due","agent",3]"#, r#"{"dueAtMicros":3}"#, "work-wait"),
+			(r#"["work_assigned","assigned-work"]"#, r#"{"instruction":"Act now"}"#, "assignment"),
+			("[", "{", "malformed"),
+			(r#"["agent_wake_due","agent","task",4]"#, r#"{"wakeId":"task","dueAtMicros":5}"#, "wrong-due"),
+		] {
+			connection.execute(
+				"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id)
+				VALUES(?1,'agent','followup_due',?2,1,'agent',?3)",
+				rusqlite::params![source,payload,turn],
+			).map_err(crate::error::sqlite_error)?;
+		}
 		connection.execute(
 			"INSERT INTO agent_capacity_retries(event_id,work_item_id,failed_turn_id,attempt,due_at_micros,state,retry_turn_id)
-			 VALUES((SELECT id FROM agent_inbox_events WHERE source_event_id='followup_due:retry'),
+			 VALUES((SELECT id FROM agent_inbox_events WHERE event_kind='followup_due' AND delivered_turn_id='retry'),
 				'agent','failed',1,1,'submitted','retry')",
 			[],
 		).map_err(crate::error::sqlite_error)?;
 		connection.execute(
 			"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
-			 VALUES(json_array('turn/completed','retired','older'),'agent','agent_turn_completed','{}',1)",
+			 VALUES
+				(json_array('turn/completed','retired','older'),'agent','agent_turn_completed','{}',1),
+				(json_array('turn/completed','thread','own'),'agent','agent_turn_completed','{}',1),
+				(json_array('turn_execution','agent','thread','work-wait'),'agent','turn_execution','{}',1),
+				(json_array('agent_wake_due','agent','task-own',1) || ':advance','agent','agent_internal_wake',
+				 json_object('id','task-own','value',json_object('id','task-own','interval_seconds',86400)),2),
+				('cancelled-duty','agent','agent_internal_wake',json_object('id','task-own','value',NULL),3)",
 			[],
 		).map_err(crate::error::sqlite_error)?;
 		Ok(())
 	}).unwrap();
 
-	let requested: BTreeSet<_> =
-		["own", "routed", "foreign", "with-user", "with-answer", "retry", "different-automation"]
-			.into_iter()
-			.map(str::to_owned)
-			.collect();
+	let requested: BTreeSet<_> = [
+		"own",
+		"routed",
+		"foreign",
+		"with-user",
+		"with-answer",
+		"retry",
+		"different-automation",
+		"work-wait",
+		"assignment",
+		"malformed",
+		"wrong-due",
+	]
+	.into_iter()
+	.map(str::to_owned)
+	.collect();
 	assert_eq!(
 		store
 			.read_agent_scheduled_followup_turns("agent".into(), "thread".into(), requested)
 			.await
 			.unwrap(),
-		["own".into(), "routed".into()].into(),
+		["own".into(), "routed".into(), "work-wait".into()].into(),
 	);
 	assert_eq!(
 		store
@@ -90,6 +128,65 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			.await
 			.unwrap()
 			.is_empty()
+	);
+
+	let first = store
+		.read_agent_scheduled_followup_occurrences(
+			"agent".into(),
+			"thread".into(),
+			"own".into(),
+			None,
+			1,
+		)
+		.await
+		.unwrap()
+		.pop()
+		.unwrap();
+	assert_eq!(first.task_id.as_deref(), Some("task-own"));
+	assert_eq!(first.due_at_micros, 1);
+	assert_eq!(first.interval_seconds, Some(86400));
+	assert_eq!(first.instruction.as_deref(), Some("Check progress"));
+	let next = store
+		.read_agent_scheduled_followup_occurrences(
+			"agent".into(),
+			"thread".into(),
+			"own".into(),
+			Some(first.occurrence_id),
+			2,
+		)
+		.await
+		.unwrap();
+	assert_eq!(next.len(), 1);
+	assert_eq!(next[0].task_id.as_deref(), Some("another"));
+	assert!(next[0].interval_seconds.is_none());
+	assert!(next[0].occurrence_id > first.occurrence_id);
+	let timed_check = store
+		.read_agent_scheduled_followup_occurrences(
+			"agent".into(),
+			"thread".into(),
+			"work-wait".into(),
+			None,
+			1,
+		)
+		.await
+		.unwrap()
+		.pop()
+		.unwrap();
+	assert_eq!(timed_check.due_at_micros, 3);
+	assert!(timed_check.task_id.is_none() && timed_check.instruction.is_none());
+	let wrong_thread = store
+		.read_agent_scheduled_followup_occurrences(
+			"agent".into(),
+			"thread".into(),
+			"older".into(),
+			None,
+			1,
+		)
+		.await
+		.unwrap();
+	assert!(
+		wrong_thread.is_empty(),
+		"a current work binding cannot disclose an earlier thread's turn"
 	);
 }
 
