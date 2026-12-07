@@ -140,6 +140,8 @@ impl NativeSession {
 		let mut stdin = child.0.stdin.take().expect("native session setup");
 		let stdout = child.0.stdout.take().expect("native session setup");
 		let (send, receive) = std::sync::mpsc::sync_channel(64);
+		let ready = Arc::new(tokio::sync::Notify::new());
+		let reader_ready = Arc::clone(&ready);
 		let reader = thread::spawn(move || {
 			for line in std::io::BufReader::new(stdout).lines() {
 				let Ok(line) = line else { break };
@@ -147,7 +149,10 @@ impl NativeSession {
 				if send.send(InboundFrame::fixture(line.as_bytes())).is_err() {
 					break;
 				}
+				reader_ready.notify_one();
 			}
+			drop(send);
+			reader_ready.notify_one();
 		});
 
 		writeln!(stdin, "{}", serde_json::json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"decodex_native_history_test","version":"0.1"},"capabilities":capabilities}})).expect("native session setup");
@@ -178,6 +183,7 @@ impl NativeSession {
 		let (bridge, client, events) = AgentProcessBridge::start(
 			Box::new(stdin),
 			receive,
+			ready,
 			binding,
 			Arc::new(AtomicBool::new(false)),
 			2,

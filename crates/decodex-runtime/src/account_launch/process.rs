@@ -58,7 +58,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
-use libc::{EPERM, ESRCH, F_GETFL, F_SETFL, O_NONBLOCK, POLLIN, SIGKILL, SIGTERM};
+use libc::{EPERM, ESRCH, F_GETFL, F_SETFL, O_NONBLOCK, SIGKILL, SIGTERM};
 #[cfg(target_os = "linux")]
 use libc::{
 	F_ADD_SEALS, F_GET_SEALS, F_SEAL_EXEC, F_SEAL_GROW, F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_WRITE,
@@ -71,6 +71,7 @@ use serde::{
 use serde_json::{self};
 use sha2::{Digest as _, Sha256};
 use tempfile::{NamedTempFile, TempDir};
+use tokio::sync::Notify;
 use zeroize::{Zeroize as _, Zeroizing};
 #[cfg(target_os = "macos")]
 use {
@@ -691,6 +692,8 @@ impl AttestedProcessChild {
 
 		let sequence = i64::try_from(self.process.next_request_id)
 			.map_err(|_| ConversationProcessError::Incompatible)?;
+		let ready =
+			self.process.owner.pump.as_ref().ok_or(ConversationProcessError::Unavailable)?.ready();
 
 		self.process.agent_retained = true;
 
@@ -700,6 +703,7 @@ impl AttestedProcessChild {
 		let (bridge, client, events) = super::agent_process::AgentProcessBridge::start(
 			stdin,
 			stdout,
+			ready,
 			self.process.binding.clone(),
 			Arc::clone(&self.process.protocol_limit_exceeded),
 			sequence,
@@ -1699,6 +1703,8 @@ impl CredentialVault for UnavailableCredentialVault {
 
 pub(super) struct StdoutPump {
 	cancelled: Arc<AtomicBool>,
+	cancel_wakeup: Option<io::PipeWriter>,
+	ready: Arc<Notify>,
 	done: mpsc::Receiver<()>,
 	thread: Option<JoinHandle<()>>,
 }
@@ -1740,36 +1746,55 @@ impl StdoutPump {
 
 		set_nonblocking(descriptor)?;
 
+		let (cancel_reader, cancel_writer) =
+			io::pipe().map_err(|_| SupervisionError::SpawnFailed)?;
 		let cancelled = Arc::new(AtomicBool::new(false));
 		let pump_cancelled = Arc::clone(&cancelled);
+		let ready = Arc::new(Notify::new());
+		let pump_ready = Arc::clone(&ready);
 		let (done_sender, done) = mpsc::sync_channel(1);
 		let thread = Builder::new()
 			.name("decodex-runtime-app-server-stdout".into())
 			.spawn(move || {
+				let wait_for_data = stdout_readiness(descriptor, cancel_reader.as_raw_fd());
 				pump_stdout(
 					reader,
 					sender,
 					protocol_limit_exceeded,
 					&pump_cancelled,
 					buffered.as_deref(),
-					|| wait_for_stdout(descriptor),
+					Some(pump_ready.as_ref()),
+					wait_for_data,
 				);
+				drop(cancel_reader);
 
+				// The queue sender has dropped, so the bridge can observe EOF.
+				pump_ready.notify_one();
 				let _ = done_sender.try_send(());
 			})
 			.map_err(|_| SupervisionError::SpawnFailed)?;
 
-		Ok(Self { cancelled, done, thread: Some(thread) })
+		Ok(Self {
+			cancelled,
+			cancel_wakeup: Some(cancel_writer),
+			ready,
+			done,
+			thread: Some(thread),
+		})
+	}
+
+	fn ready(&self) -> Arc<Notify> {
+		Arc::clone(&self.ready)
+	}
+
+	fn cancel(&mut self) {
+		self.cancelled.store(true, Ordering::Release);
+		drop(self.cancel_wakeup.take());
 	}
 
 	fn stop(&mut self, timeout: Duration) -> bool {
 		let deadline = Instant::now() + timeout;
-
-		self.cancelled.store(true, Ordering::Release);
-
-		if let Some(thread) = &self.thread {
-			thread.thread().unpark();
-		}
+		self.cancel();
 
 		let stopped = if timeout.is_zero() {
 			matches!(self.done.try_recv(), Ok(()) | Err(TryRecvError::Disconnected))
@@ -1794,6 +1819,12 @@ impl StdoutPump {
 		}
 
 		self.thread.take().is_some_and(|thread| thread.join().is_ok())
+	}
+}
+
+impl Drop for StdoutPump {
+	fn drop(&mut self) {
+		self.cancel();
 	}
 }
 
@@ -3530,8 +3561,7 @@ impl ProcessQuarantine {
 		let coordinator_state = Arc::clone(&state);
 
 		if matches!(failure, QuarantineStartFailure::Coordinator) {
-			state.shutdown.store(true, Ordering::Release);
-			state.ready.notify_all();
+			state.stop_worker();
 
 			let _ = worker.join();
 
@@ -3548,8 +3578,7 @@ impl ProcessQuarantine {
 				};
 				let _ = shutdown_request.recv();
 
-				coordinator_state.shutdown.store(true, Ordering::Release);
-				coordinator_state.ready.notify_all();
+				coordinator_state.stop_worker();
 
 				let _ = worker.join();
 
@@ -3560,8 +3589,7 @@ impl ProcessQuarantine {
 		let coordinator = match coordinator {
 			Ok(coordinator) => coordinator,
 			Err(_) => {
-				state.shutdown.store(true, Ordering::Release);
-				state.ready.notify_all();
+				state.stop_worker();
 
 				let _ = worker.join();
 
@@ -3572,8 +3600,7 @@ impl ProcessQuarantine {
 		};
 
 		if let Err(error) = worker_handle.send(worker) {
-			state.shutdown.store(true, Ordering::Release);
-			state.ready.notify_all();
+			state.stop_worker();
 
 			let _ = error.0.join();
 
@@ -3626,6 +3653,10 @@ impl ProcessQuarantine {
 
 		// SAFETY: the reservation owns RESERVED exclusively and workers only read READY.
 		unsafe { (*slot.job.get()).write(job) };
+
+		// The worker holds this mutex from its last queue scan until the wait starts.
+		let _wake = self.state.wake.lock().unwrap_or_else(PoisonError::into_inner);
+
 		slot.state.store(QUARANTINE_SLOT_READY, Ordering::Release);
 		self.state.ready.notify_one();
 	}
@@ -3750,6 +3781,13 @@ struct ProcessQuarantineState {
 	lifecycle: Arc<QuarantineLifecycleProbe>,
 }
 impl ProcessQuarantineState {
+	fn stop_worker(&self) {
+		let _wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
+
+		self.shutdown.store(true, Ordering::Release);
+		self.ready.notify_one();
+	}
+
 	fn worker_loop(self: Arc<Self>) {
 		while !self.shutdown.load(Ordering::Acquire) {
 			let _ = panic::catch_unwind(AssertUnwindSafe(|| self.worker_iteration()));
@@ -3759,12 +3797,19 @@ impl ProcessQuarantineState {
 	}
 
 	fn worker_iteration(self: &Arc<Self>) {
-		let Some((index, job)) = self.take_ready() else {
-			let wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
-			let _ = self.ready.wait_timeout(wake, Duration::from_millis(25));
-
-			return;
+		let mut wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
+		let (index, job) = loop {
+			if self.shutdown.load(Ordering::Acquire) {
+				return;
+			}
+			if let Some(ready) = self.take_ready() {
+				break ready;
+			}
+			wake = self.ready.wait(wake).unwrap_or_else(PoisonError::into_inner);
 		};
+
+		drop(wake);
+
 		let mut in_flight = InFlightReapJob::new(Arc::clone(self), index, job);
 
 		#[cfg(test)]
@@ -3844,7 +3889,6 @@ impl InFlightReapJob {
 		// SAFETY: this worker exclusively owns WORKING for this slot.
 		unsafe { (*slot.job.get()).write(job) };
 		slot.state.store(QUARANTINE_SLOT_READY, Ordering::Release);
-		self.state.ready.notify_one();
 	}
 }
 
@@ -3856,7 +3900,6 @@ impl Drop for InFlightReapJob {
 			// SAFETY: unwind retains exclusive WORKING ownership.
 			unsafe { (*slot.job.get()).write(job) };
 			slot.state.store(QUARANTINE_SLOT_READY, Ordering::Release);
-			self.state.ready.notify_one();
 		}
 	}
 }
@@ -5640,9 +5683,15 @@ fn send_inbound_frame(
 	sender: &SyncSender<InboundFrame>,
 	frame: InboundFrame,
 	protocol_limit_exceeded: &AtomicBool,
+	ready: Option<&Notify>,
 ) -> bool {
 	match sender.try_send(frame) {
-		Ok(()) => true,
+		Ok(()) => {
+			if let Some(ready) = ready {
+				ready.notify_one();
+			}
+			true
+		},
 		Err(TrySendError::Full(_)) => {
 			protocol_limit_exceeded.store(true, Ordering::Release);
 
@@ -5662,12 +5711,63 @@ fn set_nonblocking(descriptor: i32) -> Result<(), SupervisionError> {
 	Ok(())
 }
 
-fn wait_for_stdout(descriptor: i32) {
-	let mut readiness = libc::pollfd { fd: descriptor, events: POLLIN, revents: 0 };
+#[cfg(not(target_os = "macos"))]
+fn stdout_readiness(descriptor: i32, cancel_descriptor: i32) -> impl FnMut() -> bool {
+	move || {
+		let mut readiness = [
+			libc::pollfd { fd: descriptor, events: libc::POLLIN, revents: 0 },
+			libc::pollfd { fd: cancel_descriptor, events: libc::POLLIN, revents: 0 },
+		];
+		// SAFETY: the pump owns both descriptors during this call.
+		let ready = unsafe { libc::poll(readiness.as_mut_ptr(), readiness.len() as _, -1) };
+		if ready < 0 {
+			return io::Error::last_os_error().kind() == ErrorKind::Interrupted;
+		}
+		ready > 0 && readiness[1].revents == 0
+	}
+}
 
-	// SAFETY: the pump retains the reader that owns this descriptor. Poll only borrows it.
-	// Readable data and EOF wake immediately; the timeout bounds cancellation of an idle pipe.
-	unsafe { libc::poll(&mut readiness, 1, 10) };
+#[cfg(target_os = "macos")]
+fn stdout_readiness(descriptor: i32, cancel_descriptor: i32) -> impl FnMut() -> bool {
+	unsafe extern "C" {
+		// The SDK's _DARWIN_UNLIMITED_SELECT entry point accepts a variable-size fd_set.
+		#[link_name = "select$DARWIN_EXTSN"]
+		fn select_unlimited(
+			nfds: libc::c_int,
+			read: *mut libc::fd_set,
+			write: *mut libc::fd_set,
+			except: *mut libc::fd_set,
+			timeout: *mut libc::timeval,
+		) -> libc::c_int;
+	}
+
+	// Darwin's kqueue-backed poll can miss readable FIFO data during a large,
+	// blocked writer call. select observes the FIFO's underlying socket instead.
+	let nfds = descriptor.max(cancel_descriptor) + 1;
+	let bits = u32::BITS as usize;
+	let mut readable = vec![0_u32; (nfds as usize).div_ceil(bits)];
+	let (data, cancel) = (descriptor as usize, cancel_descriptor as usize);
+	let cancel_bit = 1 << (cancel % bits);
+	move || {
+		readable.fill(0);
+		readable[data / bits] |= 1 << (data % bits);
+		readable[cancel / bits] |= cancel_bit;
+		// SAFETY: the Darwin mask uses 32-bit words. It covers every descriptor
+		// below nfds, and the pump owns both descriptors during the call.
+		let ready = unsafe {
+			select_unlimited(
+				nfds,
+				readable.as_mut_ptr().cast(),
+				std::ptr::null_mut(),
+				std::ptr::null_mut(),
+				std::ptr::null_mut(),
+			)
+		};
+		if ready < 0 {
+			return io::Error::last_os_error().kind() == ErrorKind::Interrupted;
+		}
+		ready > 0 && readable[cancel / bits] & cancel_bit == 0
+	}
 }
 
 fn pump_stdout(
@@ -5676,7 +5776,8 @@ fn pump_stdout(
 	protocol_limit_exceeded: Arc<AtomicBool>,
 	cancelled: &AtomicBool,
 	buffered: Option<&AtomicBool>,
-	mut wait_for_data: impl FnMut(),
+	ready: Option<&Notify>,
+	mut wait_for_data: impl FnMut() -> bool,
 ) {
 	let mut read_buffer = ZeroizingInboundBlock::new();
 	let mut frame = InboundFrame::new();
@@ -5691,17 +5792,13 @@ fn pump_stdout(
 		let count = match reader.read(&mut read_buffer.bytes) {
 			Ok(0) => {
 				if !frame.is_empty() {
-					let _ = send_inbound_frame(&sender, frame, &protocol_limit_exceeded);
+					let _ = send_inbound_frame(&sender, frame, &protocol_limit_exceeded, ready);
 				}
 
 				break;
 			},
 			Ok(count) => count,
-			Err(error) if error.kind() == ErrorKind::WouldBlock => {
-				wait_for_data();
-
-				continue;
-			},
+			Err(error) if error.kind() == ErrorKind::WouldBlock && wait_for_data() => continue,
 			Err(_) => break,
 		};
 		let mut unread = &read_buffer.bytes[..count];
@@ -5728,7 +5825,7 @@ fn pump_stdout(
 				}) {
 				let complete = mem::replace(&mut frame, InboundFrame::new());
 
-				if !send_inbound_frame(&sender, complete, &protocol_limit_exceeded) {
+				if !send_inbound_frame(&sender, complete, &protocol_limit_exceeded, ready) {
 					return;
 				}
 			}
@@ -7363,7 +7460,8 @@ pub(crate) mod tests {
 
 	#[test]
 	fn stdout_readiness_preserves_split_frames_and_stops_with_the_writer_open() {
-		let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+		let (reader, mut writer) = std::io::pipe().unwrap();
+		let reader = fs::File::from(std::os::fd::OwnedFd::from(reader));
 		let (sender, receiver) = mpsc::sync_channel(2);
 		let exceeded = Arc::new(AtomicBool::new(false));
 		let mut pump = process::StdoutPump::start(reader, sender, Arc::clone(&exceeded)).unwrap();
@@ -7384,6 +7482,77 @@ pub(crate) mod tests {
 		assert!(!exceeded.load(Ordering::Acquire));
 	}
 
+	#[cfg(target_os = "macos")]
+	#[test]
+	fn stdout_readiness_drains_a_large_write_to_an_unlinked_fifo() {
+		use std::{
+			ffi::CString,
+			os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
+		};
+
+		let directory = TempDir::new().unwrap();
+		let path = directory.path().join("stdout");
+		let fifo = CString::new(path.as_os_str().as_bytes()).unwrap();
+		// SAFETY: fifo is a NUL-terminated path inside an owned temporary directory.
+		assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+		let reader =
+			fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).unwrap();
+		let mut writer = fs::OpenOptions::new().write(true).open(&path).unwrap();
+		fs::remove_file(&path).unwrap();
+
+		let (sender, receiver) = mpsc::sync_channel(2);
+		let limit = Arc::new(AtomicBool::new(false));
+		let mut pump = process::StdoutPump::start(reader, sender, Arc::clone(&limit)).unwrap();
+		writer.write_all(b"connected\n").unwrap();
+		assert_eq!(
+			&*receiver.recv_timeout(Duration::from_secs(2)).unwrap().into_contiguous(),
+			b"connected\n"
+		);
+
+		let (release, linger) = mpsc::sync_channel::<()>(1);
+		let writer = thread::spawn(move || {
+			// Reach the idle wait before a single write fills the Darwin FIFO buffer.
+			thread::sleep(Duration::from_millis(25));
+			let mut payload = vec![b'x'; 1024 * 1024];
+			payload.push(b'\n');
+			let written = writer.write_all(&payload);
+			let _ = linger.recv();
+			written
+		});
+		let received = receiver.recv_timeout(Duration::from_secs(2));
+		let stopped = pump.stop(Duration::from_secs(1));
+		drop(release);
+		assert!(stopped, "stop must wake before the writer closes");
+		let written = writer.join().unwrap();
+
+		let frame = received
+			.expect("readiness must wake while the FIFO writer is blocked")
+			.into_contiguous();
+		assert_eq!(frame.len(), 1024 * 1024 + 1);
+		assert_eq!(frame.last(), Some(&b'\n'));
+		assert!(written.is_ok());
+		assert!(!limit.load(Ordering::Acquire));
+	}
+
+	#[tokio::test]
+	async fn stdout_pump_wakes_bridge_for_frame_and_disconnect_with_writer_open() {
+		let (reader, mut writer) = std::io::pipe().unwrap();
+		let (sender, receiver) = mpsc::sync_channel(1);
+		let pump =
+			process::StdoutPump::start(reader, sender, Arc::new(AtomicBool::new(false))).unwrap();
+		let ready = pump.ready();
+
+		writer.write_all(b"ready\n").unwrap();
+		tokio::time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
+		let frame = receiver.try_recv().unwrap().into_contiguous();
+		assert_eq!(&*frame, b"ready\n");
+
+		drop(pump);
+
+		tokio::time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
+		assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+	}
+
 	#[test]
 	fn stdout_pump_preserves_large_native_media_and_the_following_peer_frame() {
 		let value = serde_json::json!({"id":17,"result":{"data":[{"turnId":"turn","item":{"id":"image","type":"dynamicToolCall","contentItems":[{"type":"inputImage","imageUrl":format!("data:image/png;base64,{}", "A".repeat(2*1_024*1_024))}]}}],"nextCursor":null}});
@@ -7401,7 +7570,8 @@ pub(crate) mod tests {
 			Arc::clone(&exceeded),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		assert!(
@@ -7453,7 +7623,8 @@ pub(crate) mod tests {
 			Arc::clone(&exceeded),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		drop(receiver);
@@ -7537,7 +7708,8 @@ pub(crate) mod tests {
 			Arc::new(AtomicBool::new(false)),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		let after_disconnect = process::ZEROIZED_INBOUND_BLOCKS.load(Ordering::Acquire);
@@ -7552,7 +7724,8 @@ pub(crate) mod tests {
 			Arc::new(AtomicBool::new(false)),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		drop(receiver);
@@ -7594,7 +7767,8 @@ pub(crate) mod tests {
 			Arc::new(AtomicBool::new(false)),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		let frame = receiver.recv().unwrap();
@@ -7617,7 +7791,8 @@ pub(crate) mod tests {
 			Arc::new(AtomicBool::new(false)),
 			&AtomicBool::new(false),
 			None,
-			|| {},
+			None,
+			|| false,
 		);
 
 		drop(receiver);

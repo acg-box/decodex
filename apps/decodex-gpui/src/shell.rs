@@ -54,7 +54,11 @@ use gpui::{
 		Styled,
 	},
 };
-use tokio::{runtime::Builder, sync::mpsc::UnboundedReceiver, time};
+use tokio::{
+	runtime::Builder,
+	sync::{mpsc::UnboundedReceiver, watch},
+	time,
+};
 
 #[cfg(test)]
 use crate::client_lifecycle::{CompatibilityReason, QuarantineReason, QuarantineRecovery};
@@ -192,6 +196,7 @@ const NATIVE_WINDOW_CONTROLS_RESERVE: f32 = 74.;
 const WORKBENCH_SESSION_SIDEBAR_WIDTH: f32 = 248.0;
 const WORKBENCH_INSPECTOR_WIDTH: f32 = 344.0;
 const LIFECYCLE_POLL: Duration = Duration::from_millis(40);
+const HIDDEN_LIFECYCLE_POLL: Duration = Duration::from_millis(500);
 const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 	DoctorComponent::Configuration,
 	DoctorComponent::ProductStore,
@@ -245,6 +250,8 @@ pub(crate) struct Shell {
 	ordinary_syncing: bool,
 	reset_cards: reset_cards::ResetCardsPanel,
 	menu_accounts: menubar_accounts::MenuAccounts,
+	workspace_visible: bool,
+	controller_poll_visible: watch::Sender<bool>,
 	settings_navigation: navigation::NavigationHistory,
 	settings_selected: Destination,
 	selected: Destination,
@@ -361,6 +368,14 @@ impl Shell {
 		cx: &mut Context<Self>,
 		connection: ConnectionView,
 	) -> Self {
+		let workspace_visible = window.is_visible();
+		let (controller_poll_visible, _) = watch::channel(workspace_visible);
+		cx.observe_window_visibility(window, |shell, visibility, _, _| {
+			shell.workspace_visible = visibility.is_visible();
+			shell.update_controller_poll_visibility();
+		})
+		.detach();
+
 		let destination_focus = Destination::ALL
 			.iter()
 			.enumerate()
@@ -439,6 +454,8 @@ impl Shell {
 		window.focus(&root_focus, cx);
 		Self {
 			performance,
+			workspace_visible,
+			controller_poll_visible,
 			settings_navigation: navigation::NavigationHistory::new(),
 			settings_selected: Destination::Settings,
 			selected: Destination::Agent,
@@ -2231,6 +2248,24 @@ pub(crate) struct LifecycleOwner {
 	running: bool,
 	_subscriptions: Vec<Subscription>,
 }
+
+impl Shell {
+	fn update_controller_poll_visibility(&self) {
+		let visible = self.workspace_visible || self.menu_accounts.visible;
+		self.controller_poll_visible.send_if_modified(|current| {
+			if *current == visible {
+				return false;
+			}
+			*current = visible;
+			true
+		});
+	}
+}
+
+fn controller_poll_interval(visible: bool) -> Duration {
+	if visible { LIFECYCLE_POLL } else { HIDDEN_LIFECYCLE_POLL }
+}
+
 impl LifecycleOwner {
 	fn new<R>(
 		cancellation: StopLifecycleOnDrop,
@@ -2244,9 +2279,12 @@ impl LifecycleOwner {
 	{
 		publish_views(&shell, None, &mut views, cx);
 		let task = cx.spawn(async move |owner, cx| {
+			let Ok(mut visible) = shell.update(cx, |shell, _| shell.controller_poll_visible.subscribe()) else {
+				return;
+			};
 			let mut background = std::pin::pin!(background);
 			poll_controllers(&shell, cx);
-			let mut tick = cx.background_executor().timer(LIFECYCLE_POLL);
+			let mut tick = cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
 			loop {
 				tokio::select! {
 					_ = &mut background => {
@@ -2258,9 +2296,19 @@ impl LifecycleOwner {
 					Some(view) = views.recv() => {
 						cx.update(|cx| publish_views(&shell, Some(view), &mut views, cx));
 					}
+					changed = visible.changed() => {
+						if changed.is_err() {
+							return;
+						}
+						let visible = *visible.borrow_and_update();
+						if visible {
+							poll_controllers(&shell, cx);
+						}
+						tick = cx.background_executor().timer(controller_poll_interval(visible));
+					}
 					_ = &mut tick => {
 						poll_controllers(&shell, cx);
-						tick = cx.background_executor().timer(LIFECYCLE_POLL);
+						tick = cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
 					}
 				}
 			}
