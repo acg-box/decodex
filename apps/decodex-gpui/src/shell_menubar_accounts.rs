@@ -32,6 +32,7 @@ struct ProjectionRead {
 	revision: EntityRevision,
 	routing: EntityRevision,
 	started: Instant,
+	pending: bool,
 	_task: Task<()>,
 }
 
@@ -115,11 +116,31 @@ impl Shell {
 			matches!(&routing.mode,AccountSelectionModeDto::Fixed(id) if id==&account.account_id);
 		fixed
 			&& self.menu_accounts.projection.as_ref().is_some_and(|(id, revision)| {
-				id == &account.account_id && *revision == account.account_revision
+				// Keep the last confirmed indicator while controls are disabled. The
+				// route may renew this account's credentials before it commits.
+				id == &account.account_id
+					&& (*revision == account.account_revision || self.accounts.controls_busy())
 			})
 	}
 
+	pub(super) fn menu_account_projection_pending(&self, account: &AccountDto) -> bool {
+		self.menu_accounts.projection_read.as_ref().is_some_and(|read| {
+			read.pending
+				&& read.account == account.account_id
+				&& read.revision == account.account_revision
+				&& self.accounts.routing.as_ref().is_some_and(|routing| {
+					routing.revision == read.routing
+						&& matches!(&routing.mode, AccountSelectionModeDto::Fixed(id) if id == &read.account)
+				})
+		})
+	}
+
 	fn refresh_menu_projection(&mut self, cx: &mut Context<Self>) {
+		if self.accounts.controls_busy() {
+			// A read during a route change can observe the shared sign-in mid-update.
+			self.menu_accounts.projection_read = None;
+			return;
+		}
 		let fixed = self.accounts.routing.as_ref().and_then(|routing| {
 			let AccountSelectionModeDto::Fixed(id) = &routing.mode else {
 				return None;
@@ -127,9 +148,8 @@ impl Shell {
 			let row = self.accounts.accounts.iter().find(|a| &a.account_id == id)?;
 			Some((id, row.account_revision, routing.revision))
 		});
-		let Some(((account, revision, routing), (profile, _))) = fixed
-			.zip(self.menu_accounts.source.as_ref())
-			.filter(|_| !self.accounts.controls_busy())
+		let Some(((account, revision, routing), (profile, generation))) =
+			fixed.zip(self.menu_accounts.source.as_ref())
 		else {
 			self.menu_accounts.projection_read = None;
 			self.menu_accounts.projection = None;
@@ -145,6 +165,7 @@ impl Shell {
 		}
 		let account = account.clone();
 		let profile = profile.clone();
+		let generation = *generation;
 		let read = cx.spawn(async move |shell, cx| {
 			let result = cx
 				.background_executor()
@@ -154,6 +175,18 @@ impl Shell {
 				})
 				.await;
 			let _ = shell.update(cx, |shell, cx| {
+				if !matches!(shell.connection, ConnectionView::Online { generation: current, .. } if current == generation)
+				{
+					shell.menu_accounts.projection_read = None;
+					return;
+				}
+				if shell.accounts.controls_busy() {
+					shell.menu_accounts.projection_read = None;
+					return;
+				}
+				if let Some(read) = &mut shell.menu_accounts.projection_read {
+					read.pending = false;
+				}
 				shell.menu_accounts.projection = match result {
 					Some(CodexAuthProjectionResult::Current {
 						account_id,
@@ -170,6 +203,7 @@ impl Shell {
 			revision,
 			routing,
 			started: Instant::now(),
+			pending: true,
 			_task: read,
 		});
 	}
@@ -324,15 +358,43 @@ mod tests {
 			s.set_menu_accounts_visible(true, cx);
 			s.visual_accounts_and_health();
 			let first = s.accounts.accounts[0].clone();
+			let second = s.accounts.accounts[1].clone();
 			s.accounts.routing.as_mut().unwrap().mode =
 				AccountSelectionModeDto::Fixed(first.account_id.clone());
 			assert!(!s.menu_account_pinned(&first));
 			s.menu_accounts.projection = Some((first.account_id.clone(), first.account_revision));
 			assert!(s.menu_account_pinned(&first));
-			assert!(!s.menu_account_pinned(&s.accounts.accounts[1]));
-			s.menu_accounts.projection =
-				Some((first.account_id.clone(), EntityRevision(first.account_revision.0 + 1)));
+			assert!(!s.menu_account_pinned(&second));
+			s.accounts.command = crate::accounts::AccountCommandState::AwaitingResult;
+			s.refresh_menu_projection(cx);
+			assert!(s.menu_account_pinned(&first), "routing preserves the confirmed pin");
+			let mut renewed = first.clone();
+			renewed.account_revision.0 += 1;
+			assert!(s.menu_account_pinned(&renewed), "renewal during routing keeps the indicator");
+			s.accounts.command = crate::accounts::AccountCommandState::Idle;
+			assert!(!s.menu_account_pinned(&renewed), "once enabled, the pin requires exact proof");
+			let routing = s.accounts.routing.as_mut().unwrap();
+			routing.mode = AccountSelectionModeDto::Fixed(second.account_id.clone());
+			routing.revision.0 += 1;
+			s.menu_accounts.projection_read = Some(ProjectionRead {
+				account: second.account_id.clone(),
+				revision: second.account_revision,
+				routing: routing.revision,
+				started: Instant::now(),
+				pending: true,
+				_task: Task::ready(()),
+			});
 			assert!(!s.menu_account_pinned(&first));
+			assert!(!s.menu_account_projection_pending(&first));
+			assert!(!s.menu_account_pinned(&second));
+			assert!(s.menu_account_projection_pending(&second));
+			s.menu_accounts.projection_read.as_mut().unwrap().pending = false;
+			s.menu_accounts.projection = Some((second.account_id.clone(), second.account_revision));
+			assert!(s.menu_account_pinned(&second));
+			assert!(!s.menu_account_projection_pending(&second));
+			let mut revised = second;
+			revised.account_revision.0 += 1;
+			assert!(!s.menu_account_pinned(&revised));
 
 			assert_eq!(s.menu_estimate_account_label(&first.account_id), "Account 1");
 			assert_eq!(s.menu_account_identity(&first), first.alias.as_str());

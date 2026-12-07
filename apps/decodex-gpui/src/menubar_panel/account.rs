@@ -23,22 +23,22 @@ pub(super) fn summary(
 	let busy = shell.accounts.controls_busy();
 	let fixed = shell.menu_account_pinned(account);
 	let can_manage = shell.accounts.can_manage && !busy;
-	let can_route = shell.accounts.can_route
-		&& !busy
-		&& (fixed
-			|| (account.enabled
-				&& account.unsettled_operation.is_none()
-				&& matches!(
-					account.lifecycle_readiness,
-					AccountLifecycleReadinessDto::Ready
-						| AccountLifecycleReadinessDto::CallbackCapabilityUnready
-				)));
+	let route_available = fixed
+		|| (account.enabled
+			&& account.unsettled_operation.is_none()
+			&& matches!(
+				account.lifecycle_readiness,
+				AccountLifecycleReadinessDto::Ready
+					| AccountLifecycleReadinessDto::CallbackCapabilityUnready
+			));
+	let checking = !fixed && shell.menu_account_projection_pending(account);
+	let can_route = shell.accounts.can_route && route_available && !busy && !checking;
 	let choose = id.clone();
 	let state = shell
 		.account_activity
 		.get(id)
-		.filter(|(snapshot, _)| snapshot.selected_revision == Some(account.account_revision))
-		.and_then(|(snapshot, _)| snapshot.result.as_ref());
+		.and_then(|activity| activity.current(account))
+		.and_then(|snapshot| snapshot.result.as_ref());
 	// Readable historical usage survives a missing or removed credential. Only a failed provider
 	// authentication or a recoverable refresh replaces the usage controls with sign-in.
 	let profile_requires_login = match state {
@@ -114,7 +114,13 @@ pub(super) fn summary(
 			.child(
 				action(
 					"menu-route",
-					if fixed { "Use automatic routing" } else { "Route through this account" },
+					if fixed {
+						"Use automatic routing"
+					} else if checking {
+						"Checking Codex sign-in…"
+					} else {
+						"Route through this account"
+					},
 					can_route,
 					icon(
 						if fixed { Symbol::AccountRouteActive } else { Symbol::AccountRoute },
@@ -131,6 +137,7 @@ pub(super) fn summary(
 						});
 					},
 				)
+				.when(route_available && (busy || checking), |button| button.opacity(1.))
 				.text_color(if fixed { colors.accent } else { colors.secondary }),
 			)
 			.child(power);

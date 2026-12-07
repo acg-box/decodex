@@ -58,10 +58,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-03T17:30:40.847Z" }
+generated: { by: "codex", at: "2026-12-07T12:04:24.147Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T17:30:40.847Z
+    at: 2026-12-07T12:04:24.147Z
 ---
 
 # Account routing and recovery
@@ -116,13 +116,13 @@ GPUI places the compact divided list in one shared Settings panel. The header us
 
 In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The route action uses a curved connection between two endpoints in Settings and Menu Bar. Settings highlights the fixed target. Menu Bar marks it as pinned only when the daemon also reports the same shared Codex account and revision. Select that pinned account to restore automatic routing. If the shared sign-in changed, select the route action to restore it. The branching-arrow icon is reserved for conversation Fork actions.
+The route action uses a curved connection between two endpoints in Settings and Menu Bar. Settings highlights the fixed target. Menu Bar requires a matching shared Codex account and revision to enable the pinned action. It keeps the last confirmed indicator for the fixed account while routing controls are disabled. After a switch, the new target waits for the shared sign-in check before its route action is enabled. Select a pinned account to restore automatic routing. If the shared sign-in changed, select the route action to restore it. The branching-arrow icon is reserved for conversation Fork actions.
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
-The Menu Bar overview adds the daily token counts for all accounts with a saved profile at the current revision. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
+The Menu Bar overview adds the daily token counts from the latest readable profile of each enrolled account. It waits for the initial profile reads before it shows the total. During an account switch, it keeps using each account's saved usage until new usage is available. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It checks separate peaks, days without records and removal of both charts when the saved history becomes empty.
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It checks the total during initial reads and an account switch, separate peaks, days without records and removal of both charts when the saved history becomes empty.
 
 ## Saved activity status
 

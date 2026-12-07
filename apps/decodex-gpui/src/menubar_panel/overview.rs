@@ -1,4 +1,4 @@
-use decodex_protocol::{AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileResult};
+use decodex_protocol::{AccountProfileDailyUsageDto, AccountProfileDto};
 use gpui::{RenderOnce, StyleRefinement};
 use std::{collections::BTreeMap, time::Instant};
 
@@ -46,23 +46,18 @@ pub(super) struct Cache {
 	data: Option<Rc<Summary>>,
 }
 
+#[derive(PartialEq)]
 struct Summary {
 	metrics: Vec<(&'static str, String)>,
 	chart: Option<usage_chart::Series>,
 }
 
 fn profiles(shell: &Shell) -> impl Iterator<Item = (&AccountProfileDto, Instant)> {
-	shell.accounts.accounts.iter().filter_map(|account| {
-		let (snapshot, at) = shell.account_activity.get(&account.account_id)?;
-		if snapshot.selected_revision != Some(account.account_revision) {
-			return None;
-		}
-		match snapshot.result.as_ref()? {
-			AccountProfileResult::Current(p) | AccountProfileResult::Cached { profile: p, .. } =>
-				Some((&**p, *at)),
-			_ => None,
-		}
-	})
+	shell
+		.accounts
+		.accounts
+		.iter()
+		.filter_map(|account| shell.account_activity.get(&account.account_id)?.usage())
 }
 
 impl Cache {
@@ -72,17 +67,29 @@ impl Cache {
 		colors: MenuColors,
 		cache: bool,
 	) -> Option<AnyElement> {
+		// Wait for the roster's first saved-profile reads. A route change can
+		// race those reads before every account has contributed to the total.
+		if shell.accounts.accounts.iter().any(|account| {
+			!shell
+				.account_activity
+				.get(&account.account_id)
+				.is_some_and(|a| a.usage_loaded(account))
+		}) {
+			return None;
+		}
 		let current = profiles(shell).map(|(p, at)| (&p.account_id, p.account_revision, at));
 		if !self.sources.iter().map(|(id, rev, at)| (id, *rev, *at)).eq(current) {
 			self.sources = profiles(shell)
 				.map(|(p, at)| (p.account_id.clone(), p.account_revision, at))
 				.collect();
-			self.data = aggregate(profiles(shell).map(|(p, _)| p)).and_then(|combined| {
+			let data = aggregate(profiles(shell).map(|(p, _)| p)).and_then(|combined| {
 				let metrics = account_activity::metrics(&combined);
 				let chart = usage_chart::Series::new(&combined.daily_usage);
-				(!metrics.is_empty() || chart.is_some())
-					.then(|| Rc::new(Summary { metrics, chart }))
+				(!metrics.is_empty() || chart.is_some()).then_some(Summary { metrics, chart })
 			});
+			if self.data.as_deref() != data.as_ref() {
+				self.data = data.map(Rc::new);
+			}
 		}
 		self.data.as_ref().map(|data| Slot { data: data.clone(), colors, cache }.into_any_element())
 	}
@@ -159,6 +166,7 @@ impl Render for Overview {
 mod tests {
 	use super::*;
 	use crate::{client_lifecycle::ConnectionView, ui_frame::draw_current_frame};
+	use decodex_protocol::AccountProfileResult;
 	use std::time::Duration;
 
 	#[gpui::test]
@@ -197,12 +205,12 @@ mod tests {
 
 		shell.update(window, |s, cx| {
 			let id = s.accounts.accounts[0].account_id.clone();
-			let (snapshot, captured) = s.account_activity.get_mut(&id).unwrap();
-			let Some(AccountProfileResult::Current(profile)) = &mut snapshot.result else {
+			let activity = s.account_activity.get_mut(&id).unwrap();
+			let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result else {
 				panic!("current fixture")
 			};
 			profile.lifetime_tokens = Some(2_000_000_000);
-			*captured += Duration::from_secs(1);
+			activity.captured_at += Duration::from_secs(1);
 			cx.notify();
 		});
 		window.update(draw_current_frame);
