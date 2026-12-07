@@ -34,19 +34,76 @@ use decodex_protocol::{
 };
 
 pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> Div {
-	use super::TurnNotice;
+	use super::TurnNoticeKind;
 
-	let selector = match (notice, deferred) {
-		(TurnNotice::Reason(_), true) => "native-deferred-turn-error",
-		(TurnNotice::Reason(_), false) => "native-physical-turn-error",
-		(TurnNotice::Status(_), true) => "native-deferred-turn-status",
-		(TurnNotice::Status(_), false) => "native-physical-turn-status",
+	let selector = match (notice.reason.is_some(), deferred) {
+		(true, true) => "native-deferred-turn-error",
+		(true, false) => "native-physical-turn-error",
+		(false, true) => "native-deferred-turn-status",
+		(false, false) => "native-physical-turn-status",
 	};
-	let row = gpui::div().debug_selector(move || selector.into());
-	match notice {
-		TurnNotice::Reason(error) => row.child(error.message.clone()),
-		TurnNotice::Status(status) => row.child(agent_surface::muted(status)),
+	let row = gpui::div()
+		.debug_selector(move || selector.into())
+		.min_w_0()
+		.text_size(gpui::px(12.))
+		.line_height(gpui::px(18.));
+	let reason = notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone()));
+	let label = notice.kind.label();
+	if notice.kind == TurnNoticeKind::Interrupted {
+		return row.text_color(ui_theme::rgb(TEXT_MUTED)).child(label).children(reason);
 	}
+
+	let tone = ui_feedback::Tone::Error;
+	row.flex()
+		.items_start()
+		.gap(gpui::px(8.))
+		.px(gpui::px(8.))
+		.py(gpui::px(5.))
+		.rounded(gpui::px(4.))
+		.bg(ui_theme::rgb(tone.color()).opacity(0.05))
+		.child(
+			gpui::div()
+				.debug_selector(|| "native-turn-failure-indicator".into())
+				.flex()
+				.flex_none()
+				.h(gpui::px(18.))
+				.items_center()
+				.child(tone.icon()),
+		)
+		.child(
+			gpui::div()
+				.flex_1()
+				.min_w_0()
+				.flex()
+				.flex_col()
+				.text_color(ui_theme::rgb(ui_theme::TEXT))
+				.child(
+					gpui::div()
+						.font_weight(FontWeight::MEDIUM)
+						.text_color(ui_theme::rgb(tone.color()))
+						.child(label),
+				)
+				.children(reason),
+		)
+}
+
+pub(super) fn scheduled_followup_source(turn: &str) -> impl IntoElement {
+	ui_theme::metric_text()
+		.id(SharedString::from(format!("scheduled-followup-{turn}")))
+		.debug_selector(|| "native-scheduled-followup-source".into())
+		.flex()
+		.flex_none()
+		.items_center()
+		.gap(gpui::px(4.))
+		.text_color(ui_theme::rgb(TEXT_MUTED))
+		.child(
+			gpui::svg()
+				.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11"><g fill="none" stroke="white" stroke-width="1"><circle cx="5.5" cy="5.5" r="4.25"/><path d="M5.5 2.5V5.5L7.5 6.5"/></g></svg>"#)
+				.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
+				.flex_none()
+				.text_color(ui_theme::rgb(TEXT_MUTED)),
+		)
+		.child("Scheduled follow-up")
 }
 
 impl AgentSurface {
@@ -1584,6 +1641,7 @@ mod tests {
 				},
 				AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
@@ -1799,6 +1857,7 @@ mod tests {
 			},
 			AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries: vec![entry],
@@ -1976,6 +2035,7 @@ phase: None,
 				},
 				AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
@@ -2111,6 +2171,7 @@ phase: None,
 			},
 			AgentTimelinePage {
 				terminal_turns: Default::default(),
+				scheduled_followup_turns: Default::default(),
 				source_threads: Default::default(),
 				thread_id: "native-thread".into(),
 				entries,
@@ -2351,6 +2412,7 @@ phase: None,
 				},
 				AgentTimelinePage {
 					terminal_turns: Default::default(),
+					scheduled_followup_turns: Default::default(),
 					source_threads: Default::default(),
 					thread_id: "native-thread".into(),
 					entries: vec![],
