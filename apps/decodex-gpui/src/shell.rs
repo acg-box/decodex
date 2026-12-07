@@ -4382,6 +4382,8 @@ fn account_pool_summary(
 		.filter(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable)
 		.map(|(label, quota)| quota_meter::meter(label, quota, presentation.reset_fill.clone()))
 		.collect::<Vec<_>>();
+	let credits = quota_meter::credit_summary(account.credits, ui_theme::rgb(ui_theme::TEXT_MUTED));
+	let show_usage = !needs_login && !unsupported && (!quota_windows.is_empty() || credits.is_some());
 	let header = gpui::div()
 		.id(("account-summary", index))
 		.min_h(gpui::px(28.))
@@ -4415,7 +4417,7 @@ fn account_pool_summary(
 		.flex_col()
 		.gap_1()
 		.child(header)
-		.when(!needs_login && !unsupported, |row| {
+		.when(show_usage, |row| {
 			row.child(
 				gpui::div()
 					.debug_selector(move || format!("account-quota-{index}"))
@@ -4426,10 +4428,7 @@ fn account_pool_summary(
 					.gap(gpui::px(2.))
 					.opacity(if enabled { 1. } else { 0.45 })
 					.children(quota_windows)
-					.child(quota_meter::credit_summary(
-						account.credits,
-						ui_theme::rgb(ui_theme::TEXT_MUTED),
-					)),
+					.children(credits),
 			)
 		})
 		.into_any_element()
@@ -7258,6 +7257,42 @@ mod tests {
 			}
 
 			assert!(visual.debug_bounds("account-logout-0").is_some());
+		}
+	}
+
+	#[gpui::test]
+	fn account_settings_show_credit_balance_and_equivalent_only_for_a_positive_amount(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) = open_shell(cx);
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+			let account = &mut s.accounts.accounts[0];
+			account.five_hour_quota.result = AccountQuotaStateDto::NotApplicable;
+			account.seven_day_quota.result = AccountQuotaStateDto::NotApplicable;
+			s.settings_selected = Destination::Accounts;
+			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
+		});
+		visual.update(|window, _| window.resize(gpui::size(gpui::px(1_440.), gpui::px(1_000.))));
+
+		for (balance_micros, show_credits) in
+			[(Some(0), false), (Some(12_500_000), true), (None, false)]
+		{
+			shell.update(visual, |s, cx| {
+				s.accounts.accounts[0].credits = Some(decodex_protocol::AccountCreditsDto {
+					has_credits: true,
+					unlimited: false,
+					balance_micros,
+				});
+				cx.notify();
+			});
+			visual.update(crate::ui_frame::draw_current_frame);
+			for selector in
+				["account-quota-0", "account-credit-balance", "account-credit-equivalent"]
+			{
+				assert_eq!(visual.debug_bounds(selector).is_some(), show_credits, "{selector}");
+			}
 		}
 	}
 

@@ -225,13 +225,15 @@ pub(super) fn summary(
 			shell::quota_meter::menu_meter(label, q, fill.clone(), dates.style(q, colors))
 		})
 		.collect::<Vec<_>>();
-	let body = column().gap(px(4.)).child(summary).when(!needs_login && !unsupported, |b| {
+	let credits = shell::quota_meter::credit_summary(account.credits, colors.secondary);
+	let show_usage = !needs_login && !unsupported && (!meters.is_empty() || credits.is_some());
+	let body = column().gap(px(4.)).child(summary).when(show_usage, |b| {
 		b.child(
 			column()
 				.gap(px(2.))
 				.opacity(if account.enabled { 1. } else { 0.45 })
 				.children(meters)
-				.child(shell::quota_meter::credit_summary(account.credits, colors.secondary)),
+				.children(credits),
 		)
 	});
 	let interactive = click_target(
