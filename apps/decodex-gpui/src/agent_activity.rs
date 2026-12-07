@@ -445,13 +445,21 @@ impl AgentSurface {
 		}
 	}
 
-	pub(super) fn scroll_history(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+	pub(super) fn scroll_history(
+		&mut self,
+		event: &ScrollEvent,
+		parent: Option<gpui::AnyWindowHandle>,
+		cx: &mut Context<Self>,
+	) {
 		let delta = event.delta.pixel_delta(gpui::px(BODY_LINE_HEIGHT));
 
 		// macOS also sends phase-only and horizontal gesture events. They do
 		// not move the transcript and must not cancel its current scroll state.
 		if delta.y == gpui::px(0.) {
 			return;
+		}
+		if let Some(parent) = parent {
+			ui_motion::dismiss_anchored_hover_previews(parent, cx);
 		}
 
 		self.clear_voice_reading_space();
@@ -493,7 +501,7 @@ impl AgentSurface {
 				if following {
 					self.timeline.follow_paused.remove(id);
 					self.timeline.latest_follow_work = Some(id.clone());
-				} else {
+				} else if !self.timeline.follow_paused.contains(id) {
 					self.timeline.follow_paused.insert(id.clone());
 				}
 			}
@@ -507,7 +515,10 @@ impl AgentSurface {
 			}
 
 			cx.stop_propagation();
-			cx.notify();
+			// Offset, navigation and follow state belong to the conversation. The
+			// surrounding layout still paints its rail and Latest button, while
+			// the retained sidebar and other panes keep their cached content.
+			self.presentations.transcript.update(cx, |_, cx| cx.notify());
 		}
 	}
 
@@ -740,6 +751,7 @@ impl AgentSurface {
 							},
 							|_| {},
 						)
+						.reuse_content_when(!working)
 						.opacity(opacity),
 					),
 				)
@@ -782,7 +794,9 @@ impl AgentSurface {
 			.justify_center()
 			.gap(gpui::px(5.))
 			.cursor_pointer()
-			.on_scroll(cx.listener(|s, event, _, cx| s.scroll_history(event, cx)))
+			.on_scroll(cx.listener(|s, event, window, cx| {
+				s.scroll_history(event, Some(window.window_handle()), cx)
+			}))
 			.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.focus_visible(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.on_click(cx.listener(|s, _, _, cx| s.jump_to_latest(cx)))
@@ -1045,7 +1059,9 @@ impl AgentSurface {
 		gpui::div()
 			.id("conversation-history-rail")
 			.debug_selector(|| "conversation-history-rail".into())
-			.on_scroll(cx.listener(|s, event, _, cx| s.scroll_history(event, cx)))
+			.on_scroll(cx.listener(|s, event, window, cx| {
+				s.scroll_history(event, Some(window.window_handle()), cx)
+			}))
 			.w_full()
 			.flex_none()
 			.h_full()
@@ -1577,6 +1593,7 @@ mod tests {
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-1.))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2320,13 +2337,13 @@ phase: None,
 				..Default::default()
 			};
 
-			s.scroll_history(&event, cx);
+			s.scroll_history(&event, None, cx);
 
 			assert_eq!(scroll.offset().y, gpui::px(-50.), "notches must not jump immediately");
 
 			let first = s.timeline.wheel_scroll.as_ref().unwrap().motion.to;
 
-			s.scroll_history(&event, cx);
+			s.scroll_history(&event, None, cx);
 
 			let wheel = s.timeline.wheel_scroll.as_ref().unwrap();
 
@@ -2343,6 +2360,7 @@ phase: None,
 					delta: gpui::ScrollDelta::Lines(gpui::point(0., 1.)),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2356,6 +2374,7 @@ phase: None,
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(0.25))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2412,6 +2431,7 @@ phase: None,
 						touch_phase: phase,
 						..Default::default()
 					},
+					None,
 					cx,
 				);
 
@@ -2425,6 +2445,7 @@ phase: None,
 						delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(0.25))),
 						..Default::default()
 					},
+					None,
 					cx,
 				);
 			}
@@ -2756,7 +2777,7 @@ phase: None,
 				scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
 				s.timeline.latest_follow_work = None;
 				s.timeline.follow_paused.insert("agent".into());
-				s.scroll_history(&gpui::ScrollEvent { delta, ..Default::default() }, cx);
+				s.scroll_history(&gpui::ScrollEvent { delta, ..Default::default() }, None, cx);
 				if let Some(wheel) = &mut s.timeline.wheel_scroll {
 					wheel.motion.started -= std::time::Duration::from_secs(1);
 				}

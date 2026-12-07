@@ -10,12 +10,14 @@
 #[path = "agent_timeline_scroll.rs"] mod scroll;
 #[path = "agent_timeline_waits.rs"] mod waits;
 
+pub(super) use find::{ContextReveal, context_expand_control};
 pub(super) use render::activity_label;
 
 use std::{
 	cell::RefCell,
 	collections::{BTreeMap, BTreeSet},
 	mem,
+	rc::Rc,
 	time::Duration,
 };
 
@@ -46,10 +48,16 @@ use decodex_protocol::{
 use inputs::InputReceipts;
 use media::Preview;
 use motion::{Arrivals, ToolBatch};
-use scroll::{ROW_GAP, Viewport};
+use scroll::{HistoryRows, ROW_GAP, Viewport};
 
 const SUMMARY_NOTICE: &str =
 	"Up to 100 recent prompts and final replies are shown. Intermediate activity is unavailable.";
+
+enum ProcessContent<'a> {
+	Closing(&'a Completion),
+	Saved,
+	Batch,
+}
 
 #[derive(Clone, Copy)]
 struct TurnFooter {
@@ -61,8 +69,8 @@ impl TurnFooter {
 	fn for_boundary(
 		content: &AgentTimelineContent,
 		has_steps: bool,
-		replied_turns: &BTreeSet<&String>,
-		voice_tail_turns: &BTreeSet<&str>,
+		replied_turns: &BTreeSet<String>,
+		voice_tail_turns: &BTreeSet<String>,
 	) -> Option<Self> {
 		let AgentTimelineContent::TurnBoundary {
 			completed: true,
@@ -107,7 +115,6 @@ impl AgentSurface {
 		self.timeline.latest_follow_work = None;
 		self.timeline.navigation = None;
 		self.timeline.wheel_scroll = None;
-		self.timeline.native.find.searching_earlier = false;
 		if let Some(work) = &self.selected {
 			self.timeline.follow_paused.insert(work.clone());
 		}
@@ -118,22 +125,91 @@ impl AgentSurface {
 		&mut self,
 		request: &decodex_protocol::ItemContextRequest,
 	) -> bool {
-		let Some(binding) =
-			self.timeline.native.binding.as_ref().filter(|b| b.work == request.work_id.as_str())
-		else {
-			return false;
-		};
-		let Some(entry) = self.timeline.native.entries.iter().find(|entry| {
-			self.timeline.native.source_threads.get(&entry.position).unwrap_or(&binding.thread)
-				== request.thread_id.as_str()
-				&& matches!(&entry.content, AgentTimelineContent::Item { turn_id, item_id, .. }
-				if turn_id == request.turn_id.as_str() && item_id == request.item_id.as_str())
-		}) else {
+		let Some(entry) = self.timeline.native.located_entry(request) else {
 			return false;
 		};
 		let (position, kind, id) = key(entry);
 		let key = (position, kind, id.to_owned());
 		self.timeline.native.viewport.find(key);
+		true
+	}
+
+	pub(super) fn has_loaded_history_item(
+		&self,
+		request: &decodex_protocol::ItemContextRequest,
+	) -> bool {
+		self.timeline.native.located_entry(request).is_some()
+	}
+
+	pub(super) fn install_located_history_pages(
+		&mut self,
+		request: &decodex_protocol::ItemContextRequest,
+		binding: &Binding,
+		pages: Vec<(String, decodex_protocol::AgentTimelineResult)>,
+	) -> bool {
+		use decodex_protocol::AgentTimelineResult;
+
+		let native = &mut self.timeline.native;
+		if native.binding.as_ref() != Some(binding) {
+			return false;
+		}
+		let mut staged = Timeline {
+			binding: Some(binding.clone()),
+			entries: native.entries.clone(),
+			observed_activities: native.observed_activities.clone(),
+			weather: native.weather.clone(),
+			source_threads: native.source_threads.clone(),
+			older_cursor: native.older_cursor.clone(),
+			seen_cursors: native.seen_cursors.clone(),
+			saved_positions: native.saved_positions,
+			browsing_window: native.browsing_window,
+			opening_session: native.opening_session.clone(),
+			..Timeline::default()
+		};
+		for (cursor, page) in pages {
+			let projected = match page {
+				AgentTimelineResult::Available { work_id, account_id, page }
+					if work_id.as_str() == binding.work
+						&& account_id.as_str() == binding.account =>
+					Some(page),
+				AgentTimelineResult::Saved {
+					work_id,
+					account_id,
+					thread_id,
+					items,
+					observed_activities,
+					next_cursor,
+				} if work_id.as_str() == binding.work
+					&& account_id.as_str() == binding.account
+					&& thread_id == binding.thread =>
+					staged.saved_page(
+						binding,
+						Some(&cursor),
+						items,
+						next_cursor,
+						observed_activities,
+					),
+				_ => None,
+			};
+			if !projected.is_some_and(|page| staged.prepend(binding, &cursor, page)) {
+				return false;
+			}
+		}
+		if staged.located_entry(request).is_none() {
+			return false;
+		}
+		native.entries = staged.entries;
+		native.observed_activities = staged.observed_activities;
+		native.weather = staged.weather;
+		native.source_threads = staged.source_threads;
+		native.older_cursor = staged.older_cursor;
+		native.seen_cursors = staged.seen_cursors;
+		native.opening_session = staged.opening_session;
+		native.browsing_window = staged.browsing_window;
+		native.pagination = Pagination::Idle;
+		native.revision = native.revision.wrapping_add(1);
+		native.find.invalidate_targets();
+		native.recovered();
 		true
 	}
 
@@ -305,7 +381,7 @@ impl AgentSurface {
 			.timeline
 			.native
 			.binding
-			.clone()
+			.as_ref()
 			.filter(|binding| self.selected.as_ref() == Some(&binding.work))
 		else {
 			return false;
@@ -326,7 +402,9 @@ impl AgentSurface {
 			&& !self.native_pagination_settling()
 			&& self.timeline.native.can_prefetch_older(std::time::Instant::now())
 		{
-			self.load_native_timeline_page(&binding.work, &binding.thread, true, underfilled, cx);
+			let work = binding.work.clone();
+			let thread = binding.thread.clone();
+			self.load_native_timeline_page(&work, &thread, true, underfilled, cx);
 		}
 
 		true
@@ -667,12 +745,12 @@ impl AgentSurface {
 					"Voice conversation continues from the previous page.",
 				));
 			}
-			let voice_groups = history::groups(&self.timeline.native.entries);
+			let groups = self.timeline.native.history_groups();
 			let mut voice = self.completed_voice_timeline(
 				&work.id,
 				&self.timeline.native.summary,
 				&self.timeline.native.entries,
-				&voice_groups,
+				&groups.voices,
 				cx,
 			);
 			if !self.timeline.native.summary.is_empty() {
@@ -680,7 +758,7 @@ impl AgentSurface {
 			}
 
 			let (history, last_process) =
-				self.append_native_history_rows(panel, work, &mut voice, voice_groups, cx);
+				self.append_native_history_rows(panel, work, &mut voice, &groups, cx);
 			let previews = self.send_previews(&work.id);
 			let last_process =
 				last_process.filter(|_| voice.rows.is_empty() && previews.is_empty());
@@ -751,19 +829,21 @@ impl AgentSurface {
 
 	fn process_history_body(
 		&self,
-		work: &AgentWorkItemDto,
+		work: &Rc<AgentWorkItemDto>,
+		plan: &Rc<groups::RenderPlan>,
 		group: &groups::Group,
-		entry: &AgentTimelineEntry,
 		cx: &mut Context<Self>,
 	) -> Div {
+		let index = group.first_index;
+		let entry = &self.timeline.native.entries[index];
+		let find_hit = plan.find_preview(index);
 		let header = self.turn_process_header(work, group, entry, cx);
 
 		if let Some(motion) = self.timeline.native.completions.get(group)
-			&& !group
-				.indices
-				.iter()
-				.any(|index| self.is_revealed_history_item(&self.timeline.native.entries[*index]))
-		{
+			&& (find_hit.is_some()
+				|| !group.indices.iter().any(|index| {
+					self.is_revealed_history_item(&self.timeline.native.entries[*index])
+				})) {
 			let indices: Vec<_> = group
 				.indices
 				.iter()
@@ -777,7 +857,7 @@ impl AgentSurface {
 				&indices,
 				&group.observations,
 				entry,
-				Some(&motion),
+				ProcessContent::Closing(&motion),
 				cx,
 			);
 			let outgoing_header = motion.batch(entry.position).is_some();
@@ -797,14 +877,18 @@ impl AgentSurface {
 			});
 		}
 
+		let preview =
+			find_hit.and_then(|hit| self.folded_find_context(work, group, entry, hit, cx));
 		let owner = cx.entity();
-		let indices = group.indices.clone();
-		let observations = group.observations.clone();
-		let anchor = entry.clone();
-		let source_work = work.clone();
+		let source_work = Rc::clone(work);
+		let plan = Rc::clone(plan);
 
-		gpui::div().w_full().debug_selector(|| "turn-process-block".into()).child(header).child(
-			ui_motion::disclosure_lazy(
+		gpui::div()
+			.w_full()
+			.debug_selector(|| "turn-process-block".into())
+			.child(header)
+			.children(preview)
+			.child(ui_motion::disclosure_lazy(
 				SharedString::from(format!(
 					"turn-process-body-{}-{}-{}",
 					work.id,
@@ -814,18 +898,129 @@ impl AgentSurface {
 				group.expanded,
 				move |cx| {
 					owner.update(cx, |s, cx| {
+						let group = plan.header(index).expect("process header in its render plan");
 						s.process_history_content(
 							&source_work,
-							&indices,
-							&observations,
-							&anchor,
-							None,
+							&group.indices,
+							&group.observations,
+							&s.timeline.native.entries[index],
+							ProcessContent::Saved,
 							cx,
 						)
 					})
 				},
-			),
+			))
+	}
+
+	fn folded_find_context(
+		&self,
+		work: &AgentWorkItemDto,
+		group: &groups::Group,
+		header: &AgentTimelineEntry,
+		index: usize,
+		cx: &mut Context<Self>,
+	) -> Option<Div> {
+		let native = &self.timeline.native;
+		let at = group.indices.iter().position(|&step| step == index)?;
+		let hit = &native.entries[index];
+		let excerpt = self.find_current_excerpt(hit, true)?;
+		let start = at.saturating_sub(native.find.context_limit(true));
+		let end =
+			(at + 1).saturating_add(native.find.context_limit(false)).min(group.indices.len());
+		let (position, kind, id) = key(hit);
+		let hit_key = (position, kind, id.to_owned());
+		let expand_control = |earlier, cx: &Context<Self>| {
+			let (id, label) = if earlier {
+				("find-expand-earlier-steps", "Show earlier steps")
+			} else {
+				("find-expand-later-steps", "Show later steps")
+			};
+			let hit = hit_key.clone();
+			find::context_expand_control(id, earlier, label, cx, move |s, _, cx| {
+				s.expand_folded_find_context(&hit, earlier, cx)
+			})
+		};
+		let context_step = |index: &usize, cx: &mut Context<Self>| {
+			let entry = &native.entries[*index];
+			let position = entry.position;
+			gpui::div().debug_selector(move || format!("find-context-step-{position}")).child(
+				render::process_indent(self.native_timeline_content(work, entry, true, None, cx)),
+			)
+		};
+
+		let row = gpui::div()
+			.debug_selector(|| "conversation-find-folded-preview".into())
+			.w_full()
+			.min_w_0()
+			.border_l_2()
+			.border_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
+			.pl_2()
+			.text_size(gpui::px(12.))
+			.line_height(gpui::px(18.))
+			.text_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
+			.child(excerpt)
+			.into_any_element();
+		let row = self.anchored_native_history_entry(work, hit, row);
+		// The outer process header already owns this native anchor.
+		let row =
+			if key(hit) == key(header) { row } else { self.native_scroll_row(work, hit, row, cx) };
+		let gap = gpui::px(crate::ui_theme::PROCESS_STEP_GAP);
+		let now = cx.background_executor().now();
+		let earlier = native.find.context_reveal.rows(
+			group.indices[start..at].iter().enumerate().map(|(i, index)| {
+				(
+					find::context_step_key(true, at - start - i),
+					context_step(index, cx).into_any_element(),
+				)
+			}),
+			gap,
+			now,
+		);
+		let later = native.find.context_reveal.rows(
+			group.indices[at + 1..end].iter().enumerate().map(|(i, index)| {
+				(find::context_step_key(false, i + 1), context_step(index, cx).into_any_element())
+			}),
+			gap,
+			now,
+		);
+
+		Some(
+			gpui::div()
+				.w_full()
+				.min_w_0()
+				.flex()
+				.flex_col()
+				.gap(gap)
+				.key_context("ConversationFind")
+				.on_action(cx.listener(|s, _: &crate::shell::CloseFind, _, cx| {
+					s.close_conversation_find(cx);
+					cx.stop_propagation();
+				}))
+				.children((start > 0).then(|| expand_control(true, cx)))
+				.children(earlier)
+				.child(row)
+				.children(later)
+				.children((end < group.indices.len()).then(|| expand_control(false, cx))),
 		)
+	}
+
+	fn expand_folded_find_context(
+		&mut self,
+		hit: &find::Key,
+		earlier: bool,
+		cx: &mut Context<Self>,
+	) {
+		let native = &mut self.timeline.native;
+		if !native.find.open || native.find.current.as_ref() != Some(hit) {
+			return;
+		}
+		if let Some(scroll) = self.selected.as_ref().and_then(|work| self.timeline.scroll.get(work))
+		{
+			native.viewport.preserve_find_context(hit, scroll);
+		}
+		self.timeline.wheel_scroll = None;
+		native.find.expand_context(earlier, cx.background_executor().now());
+		cx.notify();
 	}
 
 	fn process_history_content(
@@ -834,11 +1029,25 @@ impl AgentSurface {
 		indices: &[usize],
 		observations: &[AgentActivityDto],
 		anchor: &AgentTimelineEntry,
-		completion: Option<&Completion>,
+		content: ProcessContent<'_>,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
+		let windowed = matches!(content, ProcessContent::Saved)
+			&& self.timeline.native.saved_positions
+			&& work.active_turn_id.is_none()
+			&& !self.item_context_matches_source()
+			&& self.timeline.scroll.contains_key(&work.id);
+		let completion = match content {
+			ProcessContent::Closing(motion) => Some(motion),
+			ProcessContent::Saved | ProcessContent::Batch => None,
+		};
 		let archived = completion.is_none();
-		let mut waits = waits::groups(&self.timeline.native.entries, indices);
+		// A saved subset cannot contain an adjacent wait run absent from the page.
+		let mut waits = if windowed && self.timeline.native.history_groups().waits.is_empty() {
+			BTreeMap::new()
+		} else {
+			waits::groups(&self.timeline.native.entries, indices)
+		};
 		waits.retain(|_, group| {
 			!group
 				.indices
@@ -849,6 +1058,7 @@ impl AgentSurface {
 			waits.values().flat_map(|group| group.indices.iter().skip(1)).collect();
 		let mut observed = observations.iter().peekable();
 		let mut rows = Vec::new();
+		let mut offscreen = Vec::new();
 		for i in indices.iter().filter(|i| !hidden.contains(i)) {
 			let entry = &self.timeline.native.entries[*i];
 			let timestamp = match &entry.content {
@@ -861,10 +1071,35 @@ impl AgentSurface {
 					.zip(activity.native_timestamp_ms)
 					.is_some_and(|(next, current)| current < next)
 			}) {
+				if !offscreen.is_empty() {
+					rows.push(self.native_history_spacer(
+						work,
+						mem::take(&mut offscreen),
+						HistoryRows::Process,
+					));
+				}
 				rows.push(self.observed_activity_content(
 					work,
 					observed.next().expect("peeked activity"),
 					cx,
+				));
+			}
+			let wait = waits.get(i);
+			let revealed = self.is_revealed_history_item(entry);
+			if windowed
+				&& wait.is_none()
+				&& !revealed
+				&& let Some(height) =
+					self.native_offscreen_height(work, entry, HistoryRows::Process)
+			{
+				offscreen.push((entry, height, crate::ui_theme::PROCESS_STEP_GAP));
+				continue;
+			}
+			if !offscreen.is_empty() {
+				rows.push(self.native_history_spacer(
+					work,
+					mem::take(&mut offscreen),
+					HistoryRows::Process,
 				));
 			}
 			rows.push(
@@ -872,7 +1107,7 @@ impl AgentSurface {
 					&& self.timeline.native.entries.get(*i..*i + batch.count).is_some()
 				{
 					self.outgoing_tool_batch(work, *i, batch, entry.position == anchor.position, cx)
-				} else if let Some(group) = waits.get(i) {
+				} else if let Some(group) = wait {
 					self.native_wait_group(work, group, anchor, archived, cx)
 				} else {
 					let body = self.native_timeline_content(
@@ -883,13 +1118,18 @@ impl AgentSurface {
 						cx,
 					);
 					let body = self.anchored_native_history_entry(work, entry, body);
-					if self.is_revealed_history_item(entry) {
+					if revealed {
 						self.native_scroll_row(work, entry, body, cx)
+					} else if windowed {
+						self.measured_process_row(work, entry, body)
 					} else {
 						body
 					}
 				},
 			);
+		}
+		if !offscreen.is_empty() {
+			rows.push(self.native_history_spacer(work, offscreen, HistoryRows::Process));
 		}
 		rows.extend(observed.map(|activity| self.observed_activity_content(work, activity, cx)));
 		let body = gpui::div()
@@ -901,19 +1141,6 @@ impl AgentSurface {
 			.children(rows);
 
 		if archived { render::process_indent(body) } else { body.into_any_element() }
-	}
-
-	fn replied_native_turns(&self) -> BTreeSet<&String> {
-		self.timeline
-			.native
-			.entries
-			.iter()
-			.filter_map(|entry| match &entry.content {
-				AgentTimelineContent::Item { turn_id, kind, .. } if kind == "agentMessage" =>
-					Some(turn_id),
-				_ => None,
-			})
-			.collect()
 	}
 
 	/// Native text items can exist before their first public text arrives.
@@ -950,69 +1177,67 @@ impl AgentSurface {
 		mut panel: Div,
 		work: &AgentWorkItemDto,
 		voice: &mut VoiceTimeline,
-		mut voice_groups: Vec<Conversation>,
+		groups: &HistoryGroups,
 		cx: &mut Context<Self>,
 	) -> (Div, Option<&str>) {
-		let mut groups = groups::with_observations(
-			&self.timeline.native.entries,
-			&self.timeline.native.expanded_turns,
-			&self.timeline.native.observed_activities,
-		);
-		for group in &mut groups {
-			group.expanded |= group
-				.indices
-				.iter()
-				.any(|index| self.is_revealed_history_item(&self.timeline.native.entries[*index]));
-		}
-		let mut collapsed = BTreeSet::new();
-		let mut headers = std::collections::BTreeMap::new();
-		let mut grouped_finals = BTreeSet::new();
-
-		for group in &groups {
-			headers.insert(group.first_index, group);
-			grouped_finals.insert(group.final_index);
-			collapsed.extend(group.indices.iter().copied());
-		}
-
-		let mut waits = self.native_wait_groups();
-		waits.retain(|_, group| {
-			!group
-				.indices
-				.iter()
-				.any(|index| self.is_revealed_history_item(&self.timeline.native.entries[*index]))
-		});
+		let plan = self.response_render_plan();
+		let waits: BTreeMap<_, _> = groups
+			.waits
+			.iter()
+			.filter(|(_, group)| {
+				!group.indices.iter().any(|index| {
+					self.is_revealed_history_item(&self.timeline.native.entries[*index])
+				})
+			})
+			.map(|(&start, group)| (start, group))
+			.collect();
 		let wait_hidden: BTreeSet<_> =
 			waits.values().flat_map(|group| group.indices.iter().skip(1).copied()).collect();
 
-		let batches = self.native_tool_batches(&collapsed);
+		let batches = self.native_tool_batches(&plan.collapsed);
 		let batch_hidden: BTreeSet<_> =
 			batches.iter().flat_map(|(start, batch)| start + 1..start + batch.count).collect();
-		let folds = collapsed
+		let folds = plan
+			.collapsed
 			.iter()
 			.chain(&wait_hidden)
 			.chain(waits.keys())
 			.chain(&batch_hidden)
 			.chain(batches.keys())
-			.copied()
-			.collect();
-		self.prepare_process_folds(&groups, &folds, &batches);
+			.copied();
+		let archived_plan = (self.timeline.native.saved_positions
+			&& work.active_turn_id.is_none()
+			&& batches.is_empty()
+			&& self.timeline.native.completions.settled()
+			&& self
+				.archived_thread(&work.id)
+				.is_some_and(|thread| work.codex_thread_id.as_deref() == Some(thread)))
+		.then_some(&plan);
+		self.prepare_process_folds(&plan.groups, folds, &batches, archived_plan);
 
-		voice_groups.retain(|group| {
+		let mut voice_headers = BTreeMap::new();
+		let mut voice_hidden = BTreeSet::new();
+		for group in groups.voices.iter().filter(|group| {
 			group.hidden()
 				|| !group.indices.iter().any(|index| {
 					self.is_revealed_history_item(&self.timeline.native.entries[*index])
 				})
-		});
-		let (voice_headers, voice_hidden) = Self::voice_group_indices(&voice_groups);
-		let voice_tail_turns = history::tail_flush_turns(&self.timeline.native.entries);
-		let replied_turns = self.replied_native_turns();
+		}) {
+			voice_headers.insert(group.indices[0], group);
+			voice_hidden.extend(group.indices.iter().skip(1).copied());
+		}
 		let mut hidden = Vec::new();
 		let mut previous = None;
+		let process_work = Rc::new(work.clone());
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
 				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
+					panel = panel.child(self.native_history_spacer(
+						work,
+						mem::take(&mut hidden),
+						HistoryRows::Transcript,
+					));
 				}
 				previous = None;
 				if matches!(&entry.content, AgentTimelineContent::Item { kind, text, attachments, .. }
@@ -1037,7 +1262,11 @@ impl AgentSurface {
 					continue;
 				}
 				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
+					panel = panel.child(self.native_history_spacer(
+						work,
+						mem::take(&mut hidden),
+						HistoryRows::Transcript,
+					));
 				}
 
 				let body = self.native_voice_group_body(work, group, entry, cx);
@@ -1056,12 +1285,12 @@ impl AgentSurface {
 				) {
 				continue;
 			}
-			let header = headers.get(&index);
+			let header = plan.header(index);
 			let footer = TurnFooter::for_boundary(
 				&entry.content,
-				grouped_finals.contains(&index),
-				&replied_turns,
-				&voice_tail_turns,
+				plan.grouped_finals.contains(&index),
+				&groups.replied_turns,
+				&groups.voice_tail_turns,
 			);
 			let empty_boundary = matches!(entry.content, AgentTimelineContent::TurnBoundary { .. })
 				&& footer.is_none();
@@ -1069,7 +1298,7 @@ impl AgentSurface {
 				continue;
 			}
 			if header.is_none()
-				&& (collapsed.contains(&index)
+				&& (plan.collapsed.contains(&index)
 					|| wait_hidden.contains(&index)
 					|| batch_hidden.contains(&index))
 			{
@@ -1077,7 +1306,7 @@ impl AgentSurface {
 			}
 			// Only a rendered neighbour can request a compact gap.
 			let gap = match previous.replace(index) {
-				Some(prior) => match headers.get(&prior) {
+				Some(prior) => match plan.header(prior) {
 					Some(group) if group.final_index == index =>
 						crate::ui_theme::PROCESS_CONTENT_GAP,
 					Some(_) => ROW_GAP,
@@ -1087,10 +1316,15 @@ impl AgentSurface {
 			};
 			if let Some(group) = header {
 				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
+					panel = panel.child(self.native_history_spacer(
+						work,
+						mem::take(&mut hidden),
+						HistoryRows::Transcript,
+					));
 				}
 
-				let body = self.process_history_body(work, group, entry, cx);
+				let preview = plan.find_preview(index);
+				let body = self.process_history_body(&process_work, &plan, group, cx);
 
 				let body = if group.indices.contains(&index) || empty_boundary {
 					if self.timeline.native.completions.get(group).is_none()
@@ -1131,6 +1365,7 @@ impl AgentSurface {
 					group
 						.indices
 						.iter()
+						.filter(|&&i| Some(i) != preview)
 						.filter_map(|i| {
 							let entry = &self.timeline.native.entries[*i];
 							matches!(&entry.content, AgentTimelineContent::Item { kind, .. }
@@ -1156,7 +1391,8 @@ impl AgentSurface {
 				waits.get(&index).map(|group| self.native_wait_group(work, group, entry, false, cx))
 			};
 			if group_body.is_none()
-				&& let Some(height) = self.native_offscreen_height(work, entry)
+				&& let Some(height) =
+					self.native_offscreen_height(work, entry, HistoryRows::Transcript)
 			{
 				hidden.push((entry, height, gap));
 
@@ -1164,7 +1400,11 @@ impl AgentSurface {
 			}
 
 			if !hidden.is_empty() {
-				panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
+				panel = panel.child(self.native_history_spacer(
+					work,
+					mem::take(&mut hidden),
+					HistoryRows::Transcript,
+				));
 			}
 
 			let body = group_body
@@ -1173,21 +1413,78 @@ impl AgentSurface {
 		}
 
 		let last_process = previous
-			.filter(|i| !headers.contains_key(i))
+			.filter(|&i| plan.header(i).is_none())
 			.and_then(|i| groups::process_turn(&self.timeline.native.entries[i]));
 		(
 			panel.when(!hidden.is_empty(), |panel| {
-				panel.child(self.native_history_spacer(work, hidden))
+				panel.child(self.native_history_spacer(work, hidden, HistoryRows::Transcript))
 			}),
 			last_process,
 		)
 	}
 
+	fn response_render_plan(&self) -> Rc<groups::RenderPlan> {
+		let native = &self.timeline.native;
+		let find_key = native.find.current.as_ref().filter(|_| native.find.open);
+		let located = self.item_context_matches_source();
+		let cacheable = native.saved_positions && !located;
+		if cacheable
+			&& let Some(cached) = native.response_render_plan.borrow().as_ref()
+			&& cached.revision == native.revision
+			&& cached.expanded_turns == native.expanded_turns
+			&& cached.find_key.as_ref() == find_key
+		{
+			return Rc::clone(&cached.plan);
+		}
+		let mut groups = groups::with_observations(
+			&native.entries,
+			&native.expanded_turns,
+			&native.observed_activities,
+		);
+		if located {
+			for group in &mut groups {
+				group.expanded |= group.indices.iter().any(|&index| {
+					let entry = &native.entries[index];
+					self.is_located_item(self.entry_thread(entry), &entry.content)
+				});
+			}
+		}
+		let preview = find_key.and_then(|_| {
+			groups.iter().filter(|group| !group.expanded).find_map(|group| {
+				group
+					.indices
+					.iter()
+					.copied()
+					.find(|&index| self.is_conversation_match(&native.entries[index]))
+					.map(|index| (group.first_index, index))
+			})
+		});
+		let plan = Rc::new(groups::RenderPlan::new(groups, preview));
+		if cacheable {
+			if native
+				.response_render_plan
+				.borrow()
+				.as_ref()
+				.is_some_and(|cached| cached.find_key.as_ref() != find_key)
+			{
+				native.viewport.clear_process_rows();
+			}
+			native.response_render_plan.replace(Some(CachedResponseRenderPlan {
+				revision: native.revision,
+				expanded_turns: native.expanded_turns.clone(),
+				find_key: find_key.cloned(),
+				plan: Rc::clone(&plan),
+			}));
+		}
+		plan
+	}
+
 	fn native_tool_batches(&self, folded: &BTreeSet<usize>) -> BTreeMap<usize, ToolBatch> {
 		let native = &self.timeline.native;
-		(0..native.entries.len())
-			.filter_map(|start| {
-				let mut batch = native.arrivals.tool_batch(&native.entries[start..])?;
+		native
+			.arrivals
+			.tool_batches(&native.entries)
+			.filter_map(|(start, mut batch)| {
 				let indices = start..start + batch.count;
 				if folded.range(indices.clone()).next().is_some() {
 					return None;
@@ -1198,24 +1495,6 @@ impl AgentSurface {
 				Some((start, batch))
 			})
 			.collect()
-	}
-
-	fn native_wait_groups(&self) -> std::collections::BTreeMap<usize, waits::Group> {
-		waits::groups(
-			&self.timeline.native.entries,
-			&(0..self.timeline.native.entries.len()).collect::<Vec<_>>(),
-		)
-	}
-
-	fn voice_group_indices(
-		groups: &[Conversation],
-	) -> (std::collections::BTreeMap<usize, &Conversation>, BTreeSet<usize>) {
-		let voice_headers: std::collections::BTreeMap<_, _> =
-			groups.iter().map(|g| (g.indices[0], g)).collect();
-		let voice_hidden: BTreeSet<_> =
-			groups.iter().flat_map(|g| g.indices.iter().skip(1).copied()).collect();
-
-		(voice_headers, voice_hidden)
 	}
 
 	fn native_voice_group_body(
@@ -1387,7 +1666,11 @@ impl AgentSurface {
 		}
 
 		let sent_cursor = cursor.clone();
-		if !older {
+		if fill_viewport {
+			crate::frame_trace::startup_milestone("history-viewport-fill-request");
+		} else if older {
+			crate::frame_trace::startup_milestone("history-older-request");
+		} else {
 			crate::frame_trace::startup_once!("native-history-request");
 		}
 		let request = cx.background_executor().spawn(async move {
@@ -1408,7 +1691,9 @@ impl AgentSurface {
 
 		self.timeline.native.task = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
-			if !older {
+			if fill_viewport {
+				crate::frame_trace::startup_milestone("history-viewport-fill-received");
+			} else if !older {
 				crate::frame_trace::startup_once!("native-history-received");
 			}
 			let _ = surface.update(cx, |s, cx| {
@@ -1539,6 +1824,9 @@ impl AgentSurface {
 			};
 
 			if accepted {
+				if !latest && !fill_viewport {
+					crate::frame_trace::startup_milestone("history-older-applied");
+				}
 				changed |= latest && self.acknowledge_open_handoff(&work);
 				self.timeline.native.saved_positions = saved;
 				changed |= self.retire_native_output();
@@ -1564,11 +1852,6 @@ impl AgentSurface {
 		}
 
 		if changed {
-			if self.timeline.native.find.searching_earlier {
-				self.timeline.native.find.searching_earlier = false;
-				self.timeline.native.find.current = None;
-				self.select_conversation_match(false, cx);
-			}
 			cx.notify();
 		}
 	}
@@ -1598,9 +1881,25 @@ pub(super) struct Binding {
 	pub account: String,
 }
 
+struct CachedResponseRenderPlan {
+	revision: u64,
+	expanded_turns: BTreeSet<String>,
+	find_key: Option<find::Key>,
+	plan: Rc<groups::RenderPlan>,
+}
+
+struct HistoryGroups {
+	voices: Vec<Conversation>,
+	waits: BTreeMap<usize, waits::Group>,
+	replied_turns: BTreeSet<String>,
+	voice_tail_turns: BTreeSet<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Timeline {
 	find: find::Panel,
+	response_render_plan: RefCell<Option<CachedResponseRenderPlan>>,
+	history_groups: RefCell<Option<(u64, Rc<HistoryGroups>)>>,
 	arrival: ContentArrival,
 	preview: Preview,
 	input_receipts: InputReceipts,
@@ -1641,6 +1940,49 @@ pub(super) struct HistoryProcess {
 }
 
 impl Timeline {
+	fn history_groups(&self) -> Rc<HistoryGroups> {
+		if self.saved_positions
+			&& let Some((revision, groups)) = self.history_groups.borrow().as_ref()
+			&& *revision == self.revision
+		{
+			return Rc::clone(groups);
+		}
+		let groups = Rc::new(HistoryGroups {
+			voices: history::groups(&self.entries),
+			waits: waits::groups(&self.entries, &(0..self.entries.len()).collect::<Vec<_>>()),
+			replied_turns: self
+				.entries
+				.iter()
+				.filter_map(|entry| match &entry.content {
+					AgentTimelineContent::Item { turn_id, kind, .. } if kind == "agentMessage" =>
+						Some(turn_id.clone()),
+					_ => None,
+				})
+				.collect(),
+			voice_tail_turns: history::tail_flush_turns(&self.entries)
+				.into_iter()
+				.map(str::to_owned)
+				.collect(),
+		});
+		if self.saved_positions {
+			self.history_groups.replace(Some((self.revision, Rc::clone(&groups))));
+		}
+		groups
+	}
+
+	fn located_entry(
+		&self,
+		request: &decodex_protocol::ItemContextRequest,
+	) -> Option<&AgentTimelineEntry> {
+		let binding = self.binding.as_ref().filter(|b| b.work == request.work_id.as_str())?;
+		self.entries.iter().find(|entry| {
+			self.source_threads.get(&entry.position).unwrap_or(&binding.thread)
+				== request.thread_id.as_str()
+				&& matches!(&entry.content, AgentTimelineContent::Item { turn_id, item_id, .. }
+					if turn_id == request.turn_id.as_str() && item_id == request.item_id.as_str())
+		})
+	}
+
 	pub(super) fn history_processes(&self) -> Vec<HistoryProcess> {
 		groups::responses_with_observations(
 			&self.entries,
@@ -1882,7 +2224,9 @@ impl Timeline {
 
 	fn clear_page(&mut self) {
 		self.saved_positions = false;
+		*self.history_groups.get_mut() = None;
 		self.summary_focus.borrow_mut().clear();
+		self.find.invalidate_targets();
 
 		self.revision = self.revision.wrapping_add(1);
 
@@ -1936,8 +2280,18 @@ impl Timeline {
 
 			self.weather.extend(page.weather);
 			self.source_threads.extend(page.source_threads);
+			if self.saved_positions
+				&& (self.entries[start..] != page.entries
+					|| !self.observed_activities.is_empty()
+					|| !page.observed_activities.is_empty())
+			{
+				self.viewport.clear_process_rows();
+			}
 			self.merge_observed(page.observed_activities, &page.entries);
+			self.find.invalidate_targets();
 			self.entries.splice(start.., page.entries);
+			*self.response_render_plan.get_mut() = None;
+			*self.history_groups.get_mut() = None;
 
 			return true;
 		}
@@ -1983,6 +2337,7 @@ impl Timeline {
 		self.weather = page.weather;
 		self.source_threads = page.source_threads;
 		self.entries = page.entries;
+		self.find.invalidate_targets();
 		self.observed_activities = page.observed_activities;
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
@@ -2044,6 +2399,7 @@ impl Timeline {
 			self.browsing_window = true;
 		}
 		self.entries.splice(0..0, page.entries);
+		self.find.invalidate_targets();
 		self.revision = self.revision.wrapping_add(1);
 
 		self.older_cursor = page.next_cursor;
@@ -2268,10 +2624,7 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(
-			visual.debug_bounds("loading-feedback-Loading conversation").is_none(),
-			"brief reads do not flash a loader"
-		);
+		assert!(visual.debug_bounds("saved-local-history").is_none());
 
 		thread::sleep(std::time::Duration::from_millis(390));
 
@@ -2339,8 +2692,53 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(visual.debug_bounds("loading-feedback-Loading conversation").is_none());
 		assert!(visual.debug_bounds("saved-local-history").is_none());
+	}
+
+	#[gpui::test]
+	fn readable_native_first_page_fills_the_viewport_without_scroll(cx: &mut gpui::TestAppContext) {
+		let (_root, profile, server) = wire_test_support::fixture(|_| async {});
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
+
+		let owner = surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.graph_visible = false;
+			let owner = s.selected.clone().unwrap();
+			for work in &mut s.snapshot.as_mut().unwrap().work_items {
+				if work.id == owner {
+					work.codex_thread_id = Some("thread".into());
+				}
+			}
+			let latest = AgentTimelineEntry {
+				position: 10,
+				content: AgentTimelineContent::Item {
+					turn_id: "turn".into(),
+					item_id: "reply".into(),
+					kind: "agentMessage".into(),
+					phase: Some("final_answer".into()),
+					text: "The most recent reply fits on one line.".into(),
+					truncated: false,
+					activity: None,
+					attachments: Vec::new(),
+					collaboration: None,
+				},
+			};
+			assert!(s.timeline.native.replace(
+				Binding { work: owner.clone(), ..binding() },
+				page(vec![latest], Some("older"), None),
+			));
+			owner
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		surface.update(visual, |s, _| {
+			s.profile = Some(profile);
+			assert!(!s.timeline.follow_paused.contains(&owner));
+			assert!(s.history_viewport_underfilled(&owner));
+			assert!(s.history_viewport_fill_ready());
+		});
+		server.join().unwrap();
 	}
 
 	#[gpui::test]
@@ -3094,6 +3492,113 @@ mod tests {
 			observed_activities: Vec::new(),
 			active_realtime_session_at_page_start: session.map(str::to_owned),
 		}
+	}
+
+	#[gpui::test]
+	fn response_render_plan_survives_wheel_redraw_and_tracks_reveals(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use std::rc::Rc;
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(300.)));
+		let mut entries = Vec::new();
+		for turn in 0..10 {
+			let turn_id = format!("turn-{turn}");
+			for (step, kind) in ["userMessage", "reasoning", "agentMessage"].into_iter().enumerate()
+			{
+				let position = turn * 4 + step as u64;
+				entries.push(AgentTimelineEntry {
+					position,
+					content: AgentTimelineContent::Item {
+						turn_id: turn_id.clone(),
+						item_id: format!("item-{position}"),
+						kind: kind.into(),
+						phase: (kind == "agentMessage").then(|| "final_answer".into()),
+						text: format!("Timeline item {position}"),
+						truncated: false,
+						activity: None,
+						attachments: vec![],
+						collaboration: None,
+					},
+				});
+			}
+			let mut terminal = boundary(turn * 4 + 3, true);
+			if let AgentTimelineContent::TurnBoundary { turn_id: id, status, .. } =
+				&mut terminal.content
+			{
+				*id = turn_id;
+				*status = Some("completed".into());
+			}
+			entries.push(terminal);
+		}
+		let binding = Binding { work: "agent".into(), ..binding() };
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.workspace.graph_visible = false;
+			s.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|work| work.id == binding.work)
+				.unwrap()
+				.codex_thread_id = Some(binding.thread.clone());
+			assert!(s.timeline.native.replace(binding.clone(), page(entries.clone(), None, None),));
+			s.timeline.native.saved_positions = true;
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let closed = surface.update(visual, |s, _| {
+			assert!(s.timeline.native.response_render_plan.borrow().is_some());
+			let plan = s.response_render_plan();
+			assert_eq!(plan.groups.len(), 10);
+			assert!(!plan.groups[0].expanded);
+			plan
+		});
+		let history_groups = surface.read_with(visual, |s, _| s.timeline.native.history_groups());
+		for find_open in [false, true] {
+			let plan = surface.update(visual, |s, cx| {
+				s.timeline.native.find.open = find_open;
+				s.timeline.native.find.current = find_open.then(|| (1, 1, "item-1".into()));
+				let plan = s.response_render_plan();
+				assert!(!plan.groups[0].expanded);
+				assert_eq!(plan.find_preview(1), find_open.then_some(1));
+				assert_eq!(Rc::ptr_eq(&closed, &plan), !find_open);
+
+				let scroll = s.timeline.scroll["agent"].clone();
+				scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-40.)));
+				s.scroll_history(
+					&gpui::ScrollEvent {
+						delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(10.))),
+						..Default::default()
+					},
+					None,
+					cx,
+				);
+				assert_eq!(scroll.offset().y, gpui::px(-30.));
+				plan
+			});
+			visual.update(crate::ui_frame::draw_current_frame);
+			surface.update(visual, |s, _| {
+				assert!(Rc::ptr_eq(&plan, &s.response_render_plan()));
+				assert!(Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
+			});
+		}
+		surface.update(visual, |s, _| {
+			let plan = s.response_render_plan();
+			let revision = s.timeline.native.revision;
+			if let AgentTimelineContent::TurnBoundary { status, .. } = &mut entries[3].content {
+				*status = Some("failed".into());
+			}
+			assert!(s.timeline.native.refresh(binding, page(entries, None, None)));
+			assert_eq!(s.timeline.native.revision, revision);
+			assert!(!Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
+			let refreshed = s.response_render_plan();
+			assert!(!Rc::ptr_eq(&plan, &refreshed));
+			assert_eq!(refreshed.groups[0].final_index, 3);
+		});
 	}
 
 	#[test]

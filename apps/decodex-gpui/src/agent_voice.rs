@@ -1949,6 +1949,7 @@ mod tests {
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(100.))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 

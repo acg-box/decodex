@@ -462,7 +462,7 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub(crate) fn smooth(delta: ScrollDelta) -> bool {
-	should_smooth(delta, enabled())
+	should_smooth(delta, enabled)
 }
 
 fn scrollbar_thumb_layout(
@@ -491,8 +491,8 @@ fn scrollbar_thumb_layout(
 	Some((scroll, thumb, travel, window.insert_hitbox(bounds, HitboxBehavior::Normal)))
 }
 
-fn should_smooth(delta: ScrollDelta, enabled: bool) -> bool {
-	enabled && matches!(delta, ScrollDelta::Lines(_))
+fn should_smooth(delta: ScrollDelta, enabled: impl FnOnce() -> bool) -> bool {
+	matches!(delta, ScrollDelta::Lines(_)) && enabled()
 }
 
 fn set_scroll(scroll: &ScrollHandle, position: Pixels, travel: Pixels) {
@@ -513,11 +513,11 @@ mod tests {
 
 	#[test]
 	fn disabling_motion_is_immediate_and_precise_gestures_are_never_resmoothed() {
-		assert!(ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), true));
-		assert!(!ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), false));
+		assert!(ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), || true));
+		assert!(!ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), || false));
 		assert!(!ui_scroll::should_smooth(
 			ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-0.25))),
-			true
+			|| panic!("pixel scrolling does not consult smoothing preferences")
 		));
 	}
 

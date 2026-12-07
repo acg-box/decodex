@@ -100,7 +100,6 @@ impl AgentSurface {
 	pub(super) fn native_composer_requested(&self, allowed: bool, supported: bool) -> bool {
 		allowed
 			&& supported
-			&& !self.conversation_find_open()
 			&& !self.workspace_connecting()
 			&& !self.workspace.browsing
 			&& self.snapshot.is_some()

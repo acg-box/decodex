@@ -2572,7 +2572,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
 		KeyBinding::new("tab", AcceptSuggestion, Some("PromptSuggestion > ComposerInput")),
 		KeyBinding::new("enter", NextMatch, Some("ConversationFind > ComposerInput")),
 		KeyBinding::new("shift-enter", PreviousMatch, Some("ConversationFind > ComposerInput")),
-		KeyBinding::new("escape", CloseFind, Some("ConversationFind > ComposerInput")),
+		KeyBinding::new("escape", CloseFind, Some("ConversationFind")),
 		KeyBinding::new("alt-up", MoveAccountUp, Some("AccountOrder")),
 		KeyBinding::new("alt-down", MoveAccountDown, Some("AccountOrder")),
 		KeyBinding::new("cmd-f", FindConversation, None),

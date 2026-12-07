@@ -36,7 +36,7 @@ struct HistoryView(gpui::Entity<AgentSurface>);
 impl gpui::Render for HistoryView {
 	fn render(
 		&mut self,
-		_: &mut gpui::Window,
+		window: &mut gpui::Window,
 		cx: &mut gpui::Context<Self>,
 	) -> impl gpui::IntoElement {
 		self.0.update(cx, |s, cx| {
@@ -57,6 +57,7 @@ impl gpui::Render for HistoryView {
 				.flex()
 				.flex_col()
 				.children(s.item_context_navigation(cx))
+				.child(s.conversation_find_region(window, cx))
 				.child(s.anchored_native_viewport(transcript.into_any_element(), scroll))
 				.into_any_element()
 		})
@@ -87,6 +88,42 @@ fn request(item: &str) -> ItemContextRequest {
 		cursor: None,
 		before: false,
 	}
+}
+
+#[gpui::test]
+fn cancelling_a_find_match_keeps_other_reads_and_displayed_history(cx: &mut gpui::TestAppContext) {
+	let surface = cx.new(AgentSurface::new);
+	surface.update(cx, |s, cx| {
+		let target = request("match");
+		let other = request("other");
+		let hit = super::ConversationMatch {
+			thread_id: target.thread_id.clone(),
+			turn_id: target.turn_id.clone(),
+			item_id: target.item_id.clone(),
+			snippet: "A match".into(),
+		};
+		let panel = &mut s.nearby_history;
+		panel.request = Some(other);
+		panel.task = Some(cx.spawn(async |_, _| std::future::pending().await));
+		assert!(!panel.cancel_pending_find_match("agent", &hit));
+		assert!(panel.task.is_some());
+		assert_eq!(panel.epoch, 0);
+
+		panel.request = Some(target.clone());
+		assert!(panel.cancel_pending_find_match("agent", &hit));
+		assert!(panel.task.is_none() && panel.request.is_none());
+		assert_eq!(panel.epoch, 1);
+
+		panel.request = Some(target.clone());
+		panel.task = Some(cx.spawn(async |_, _| std::future::pending().await));
+		panel.result = Some(answer(target, &["match"], None));
+		let offset = gpui::point(gpui::px(0.), gpui::px(-60.));
+		panel.return_offset = Some(offset);
+		assert!(panel.cancel_pending_find_match("agent", &hit));
+		assert!(panel.task.is_none() && panel.result.is_some());
+		assert_eq!(panel.return_offset, Some(offset));
+		assert_eq!(panel.epoch, 2);
+	});
 }
 
 fn prepare(s: &mut AgentSurface, cx: &mut gpui::Context<AgentSurface>) {
@@ -243,11 +280,60 @@ fn unloaded_item_opens_in_the_main_transcript_and_returns_to_the_saved_position(
 }
 
 #[gpui::test]
+fn reopening_find_refocuses_without_leaving_displayed_item_history(cx: &mut gpui::TestAppContext) {
+	let (view, visual) = cx.add_window_view(|_, cx| {
+		let surface = cx.new(AgentSurface::new);
+		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+		surface.update(cx, prepare);
+		HistoryView(surface)
+	});
+	let surface = view.read_with(visual, |view, _| view.0.clone());
+	surface.update(visual, |s, cx| {
+		s.timeline.native.older_cursor = Some("older".into());
+		cx.notify();
+	});
+	visual.update(|window, cx| surface.update(cx, |s, cx| s.open_conversation_find(window, cx)));
+	visual.update(crate::ui_frame::draw_frame);
+	visual.executor().advance_clock(std::time::Duration::from_millis(220));
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("find-earlier").is_some());
+	surface.update(visual, |s, cx| {
+		let located = request("item");
+		s.nearby_history.source = Some(EntityId::new("source").unwrap());
+		s.nearby_history.request = Some(located.clone());
+		s.nearby_history.result = Some(answer(located, &["before", "item", "after"], None));
+		s.nearby_history.return_offset = Some(gpui::point(gpui::px(0.), gpui::px(-30.)));
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("conversation-located-item").is_some());
+	assert!(visual.debug_bounds("find-earlier").is_none());
+	let reading = gpui::point(gpui::px(0.), gpui::px(-90.));
+	surface.update(visual, |s, _| s.timeline.scroll["agent"].set_offset(reading));
+
+	visual.update(|window, cx| surface.update(cx, |s, cx| s.open_conversation_find(window, cx)));
+
+	surface.read_with(visual, |s, _| {
+		assert!(s.conversation_find_open() && s.item_context_window_active());
+		assert_eq!(s.timeline.scroll["agent"].offset(), reading);
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("conversation-located-item").is_some());
+	assert!(visual.debug_bounds("find-earlier").is_none());
+	surface.update(visual, |s, cx| {
+		s.reset_item_context();
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("find-earlier").is_some());
+}
+
+#[gpui::test]
 fn item_history_pages_use_native_cursors_and_keep_the_visible_page_on_failure(
 	cx: &mut gpui::TestAppContext,
 ) {
 	let (_home, profile, server) = wire_test_support::fixture(|listener| async move {
-		for page in 0..3 {
+		for page in 0..4 {
 			let mut socket = wire_test_support::accept(&listener).await;
 			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
 				panic!("query");
@@ -258,14 +344,22 @@ fn item_history_pages_use_native_cursors_and_keep_the_visible_page_on_failure(
 			let QueryPayload::GetItemContext { request } = query.payload else {
 				panic!("context");
 			};
-			assert!(!request.before);
+			assert_eq!(request.before, page == 1);
 			assert_eq!(
 				request.cursor.as_ref().map(WireText::as_str),
-				[None, Some("later"), Some("later-2")][page]
+				[None, Some("earlier"), Some("later"), Some("later-2")][page]
 			);
 			let result = match page {
-				0 => answer(request, &["item", "after"], Some("later")),
-				1 => answer(request, &["next-1", "next-2"], Some("later-2")),
+				0 => answer(request, &["start", "item", "after"], Some("later")),
+				1 => {
+					let mut older =
+						answer(request, &["prior-1", "prior-2", "start"], Some("opposite"));
+					if let ItemContextResult::Available { previous_cursor, .. } = &mut older {
+						*previous_cursor = None;
+					}
+					older
+				},
+				2 => answer(request, &["after", "next-1", "next-2"], Some("later-2")),
 				_ => ItemContextResult::Unavailable,
 			};
 			wire_test_support::answer_query(
@@ -287,21 +381,149 @@ fn item_history_pages_use_native_cursors_and_keep_the_visible_page_on_failure(
 		HistoryView(surface)
 	});
 	visual.run_until_parked();
-	for _ in 0..2 {
+	visual.update(crate::ui_frame::draw_frame);
+	let surface = view.read_with(visual, |view, _| view.0.clone());
+	surface.update(visual, |s, cx| {
+		s.timeline.scroll["agent"].set_offset(gpui::Point::default());
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	let location_y = visual.debug_bounds("conversation-located-item").unwrap().top();
+	for selector in ["item-context-page-true", "item-context-page-false", "item-context-page-false"]
+	{
 		visual.update(crate::ui_frame::draw_frame);
-		let next = visual.debug_bounds("item-context-page-false").unwrap();
-		visual.simulate_click(next.center(), Default::default());
+		let next = visual.debug_bounds(selector).unwrap();
+		let x = if selector == "item-context-page-true" {
+			next.left() + gpui::px(12.)
+		} else {
+			next.right() - gpui::px(12.)
+		};
+		visual.simulate_click(gpui::point(x, next.center().y), Default::default());
 		visual.run_until_parked();
+		visual.update(crate::ui_frame::draw_frame);
+		let actual = visual.debug_bounds("conversation-located-item").unwrap().top();
+		assert!((actual - location_y).abs() < gpui::px(1.), "{location_y:?} -> {actual:?}");
 	}
 	server.join().unwrap();
 	view.read_with(visual, |v, cx| {
 		v.0.read_with(cx, |s, _| {
-			assert!(
-				matches!(&s.nearby_history.result, Some(ItemContextResult::Available { items, .. })
-			if items == &vec![message("turn", "next-1"), message("turn", "next-2")])
+			let Some(ItemContextResult::Available { items, previous_cursor, next_cursor, .. }) =
+				&s.nearby_history.result
+			else {
+				panic!("retained context")
+			};
+			assert_eq!(
+				items.iter().map(|item| super::item_id(item, "turn").unwrap()).collect::<Vec<_>>(),
+				["prior-1", "prior-2", "start", "item", "after", "next-1", "next-2"],
 			);
-			assert!(s.feedback.message.contains("unchanged"));
+			assert!(previous_cursor.is_none());
+			assert_eq!(next_cursor.as_ref().map(WireText::as_str), Some("later-2"));
+			assert_eq!(s.feedback.message, "Could not load more messages.");
 			assert_eq!(s.timeline.native.entries.len(), 1);
+		})
+	});
+}
+
+#[gpui::test]
+fn show_in_conversation_seeks_the_exact_unloaded_item_in_ordinary_pages(
+	cx: &mut gpui::TestAppContext,
+) {
+	let (_home, profile, server) = wire_test_support::fixture(|listener| async move {
+		for (step, expected) in [None, Some("older"), Some("older-2")].into_iter().enumerate() {
+			let mut socket = wire_test_support::accept(&listener).await;
+			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+				panic!("query");
+			};
+			let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
+				panic!("query");
+			};
+			let result = match query.payload {
+				QueryPayload::GetItemContext { request } if step == 0 => {
+					assert_eq!(request.thread_id.as_str(), "previous");
+					QueryResultPayload::ItemContext(answer(request, &["before", "item"], None))
+				},
+				QueryPayload::GetAgentTimeline { work_id, thread_id, cursor } if step != 0 => {
+					assert_eq!(work_id.as_str(), "agent");
+					assert_eq!(thread_id.as_str(), "thread");
+					assert_eq!(cursor.as_ref().map(WireText::as_str), expected);
+					let position = if step == 1 { 90 } else { 80 };
+					let page = decodex_protocol::AgentTimelinePage {
+						thread_id: "thread".into(),
+						entries: vec![decodex_protocol::AgentTimelineEntry {
+							position,
+							content: message("turn", "item"),
+						}],
+						next_cursor: (step == 1).then(|| "older-2".into()),
+						weather: Default::default(),
+						thread_token_total: None,
+						thread_token_breakdown: None,
+						thread_metrics: None,
+						safety_buffering_turn_id: None,
+						observed_activities: vec![],
+						active_realtime_session_at_page_start: None,
+						source_threads: if step == 1 {
+							Default::default()
+						} else {
+							[(position, "previous".into())].into()
+						},
+					};
+					QueryResultPayload::AgentTimeline(
+						decodex_protocol::AgentTimelineResult::Available {
+							work_id,
+							account_id: EntityId::new("account").unwrap(),
+							page,
+						},
+					)
+				},
+				_ => panic!("expected hit context followed by ordinary pages"),
+			};
+			wire_test_support::answer_query(&mut socket, query.query_id, result).await;
+		}
+	});
+	let (view, visual) = cx.add_window_view(|_, cx| {
+		let surface = cx.new(AgentSurface::new);
+		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+		surface.update(cx, |s, cx| {
+			prepare(s, cx);
+			let snapshot = s.snapshot.as_mut().unwrap();
+			snapshot.assistant.agent_id = Some("agent".into());
+			snapshot.assistant.previous_thread_ids = vec!["previous".into()];
+			s.timeline.native.older_cursor = Some("older".into());
+			s.profile = Some(profile);
+			s.locate_find_match(
+				ItemContextRequest {
+					thread_id: EntityId::new("previous").unwrap(),
+					..request("item")
+				},
+				cx,
+			);
+		});
+		HistoryView(surface)
+	});
+	visual.run_until_parked();
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("conversation-item-history").is_some());
+	let show = visual.debug_bounds("item-history-show-original").unwrap();
+	visual.simulate_click(show.center(), Default::default());
+	visual.run_until_parked();
+	server.join().unwrap();
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(visual.debug_bounds("conversation-item-history").is_none());
+	assert!(visual.debug_bounds("conversation-located-item").is_some());
+	view.read_with(visual, |v, cx| {
+		v.0.read_with(cx, |s, cx| {
+			let native = &s.timeline.native;
+			assert_eq!(
+				native.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
+				[80, 90, 100]
+			);
+			assert!(
+				s.is_located_item(s.entry_thread(&native.entries[0]), &native.entries[0].content)
+			);
+			assert!(
+				!s.is_located_item(s.entry_thread(&native.entries[1]), &native.entries[1].content)
+			);
+			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 		})
 	});
 }

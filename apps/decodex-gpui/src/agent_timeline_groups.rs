@@ -61,6 +61,36 @@ pub(super) struct Group {
 	pub observations: Vec<decodex_protocol::AgentActivityDto>,
 }
 
+pub(super) struct RenderPlan {
+	pub groups: Vec<Group>,
+	pub collapsed: BTreeSet<usize>,
+	pub grouped_finals: BTreeSet<usize>,
+	headers: BTreeMap<usize, usize>,
+	find_preview: Option<(usize, usize)>,
+}
+
+impl RenderPlan {
+	pub(super) fn new(groups: Vec<Group>, find_preview: Option<(usize, usize)>) -> Self {
+		let mut collapsed = BTreeSet::new();
+		let mut grouped_finals = BTreeSet::new();
+		let mut headers = BTreeMap::new();
+		for (index, group) in groups.iter().enumerate() {
+			collapsed.extend(group.indices.iter().copied());
+			grouped_finals.insert(group.final_index);
+			headers.insert(group.first_index, index);
+		}
+		Self { groups, collapsed, grouped_finals, headers, find_preview }
+	}
+
+	pub(super) fn header(&self, index: usize) -> Option<&Group> {
+		self.headers.get(&index).map(|&group| &self.groups[group])
+	}
+
+	pub(super) fn find_preview(&self, header: usize) -> Option<usize> {
+		self.find_preview.filter(|(owner, _)| *owner == header).map(|(_, hit)| hit)
+	}
+}
+
 pub(super) fn with_observations(
 	entries: &[AgentTimelineEntry],
 	expanded: &BTreeSet<String>,
@@ -219,7 +249,14 @@ impl AgentSurface {
 		let entry = &self.timeline.native.entries[start];
 		gpui::div()
 			.pt(gpui::px(ui_theme::PROCESS_STEP_GAP))
-			.child(self.process_history_content(work, &indices, &[], entry, None, cx))
+			.child(self.process_history_content(
+				work,
+				&indices,
+				&[],
+				entry,
+				super::ProcessContent::Batch,
+				cx,
+			))
 			.into_any_element()
 	}
 
@@ -841,8 +878,7 @@ mod tests {
 		use super::super::TurnFooter;
 
 		let mut boundary = completed("interrupted");
-		let turn = String::from("turn");
-		let replies = BTreeSet::from([&turn]);
+		let replies = BTreeSet::from([String::from("turn")]);
 		let voice = BTreeSet::new();
 
 		assert!(TurnFooter::for_boundary(&boundary.content, true, &replies, &voice).is_none());

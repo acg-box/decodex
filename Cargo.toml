@@ -42,6 +42,7 @@ unicode-width         = { version = "~0.2" }
 anyhow                 = { version = "~1.0" }
 base64                 = { version = "~0.23" }
 block2                 = { version = "~0.6" }
+caseless                = { version = "~0.2" }
 clap                   = { version = "~4.6", features = ["derive"] }
 color-eyre             = { version = "~0.6" }
 core-foundation        = { version = "~0.10" }
@@ -91,6 +92,7 @@ objc2-foundation     = { version = "~0.3", default-features = false, features = 
 objc2-service-management = { version = "~0.3", default-features = false, features = ["SMAppService", "objc2", "objc2-foundation", "std"] }
 raw-window-handle    = { version = "~0.6" }
 unicode-segmentation = { version = "~1.13" }
+unicode-properties   = { version = "~0.1", default-features = false, features = ["general-category"] }
 
 [profile.release]
 lto = "thin"

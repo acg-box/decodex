@@ -23,7 +23,7 @@ pub(crate) use rail_label::{RailIdentity, RailLabel};
 pub(crate) use segmented::{Choice, Segmented};
 pub(crate) use text_reveal::TextReveal;
 pub(crate) use tooltip::{HoverHint, tooltip_at};
-pub(crate) use viewport_clip::{Viewport, center_in_reading_area};
+pub(crate) use viewport_clip::{Viewport, center_in_reading_area, reveal_vertically};
 
 use std::{
 	collections::HashMap,

@@ -1,4 +1,9 @@
 //! Locate native items in the conversation, reading an anchor only when needed.
+use std::{
+	collections::BTreeSet,
+	time::{Duration, Instant},
+};
+
 use gpui::{AnyElement, Div, InteractiveElement as _, Pixels, Point};
 use tokio::runtime::Builder;
 
@@ -6,7 +11,14 @@ use crate::shell::agent_surface::{
 	AgentClient, AgentSurface, AgentWorkItemDto, Context, EntityId, IntoElement, ParentElement,
 	Styled, Task, WireText,
 };
-use decodex_protocol::{AgentTimelineContent, ItemContextRequest, ItemContextResult};
+use decodex_protocol::{
+	AgentTimelineContent, AgentTimelineResult, ConversationMatch, ItemContextRequest,
+	ItemContextResult,
+};
+
+use super::native_timeline::{Binding, ContextReveal};
+
+const MAX_LOCATE_PAGES: usize = 40;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -16,6 +28,120 @@ pub(super) struct Panel {
 	return_offset: Option<Point<Pixels>>,
 	task: Option<Task<()>>,
 	epoch: u64,
+	seen_cursors: [BTreeSet<String>; 2],
+	page_reveal: ContextReveal,
+	locating_original: bool,
+}
+
+impl Panel {
+	fn merge_page(
+		&mut self,
+		page: ItemContextResult,
+		request: &ItemContextRequest,
+		now: Instant,
+	) -> bool {
+		let Some(cursor) = request.cursor.as_ref() else { return false };
+		let Some(ItemContextResult::Available { items, previous_cursor, next_cursor, .. }) =
+			&mut self.result
+		else {
+			return false;
+		};
+		let ItemContextResult::Available {
+			request: echoed,
+			items: mut incoming,
+			previous_cursor: previous,
+			next_cursor: next,
+		} = page
+		else {
+			return false;
+		};
+		let (edge, continuation) =
+			if request.before { (previous_cursor, previous) } else { (next_cursor, next) };
+		let seen = &mut self.seen_cursors[usize::from(request.before)];
+		if &echoed != request
+			|| edge.as_ref() != Some(cursor)
+			|| continuation
+				.as_ref()
+				.is_some_and(|next| next == cursor || seen.contains(next.as_str()))
+			|| incoming.iter().any(|item| item_id(item, request.turn_id.as_str()).is_none())
+		{
+			return false;
+		}
+
+		let mut ids: BTreeSet<_> = items
+			.iter()
+			.filter_map(|item| item_id(item, request.turn_id.as_str()).map(str::to_owned))
+			.collect();
+		incoming.retain(|item| {
+			item_id(item, request.turn_id.as_str()).is_some_and(|id| ids.insert(id.to_owned()))
+		});
+		// Match the transcript's retention limits without evicting the selected message.
+		if (incoming.is_empty() && continuation.is_some())
+			|| items.len() + incoming.len() > 1_000
+			|| items
+				.iter()
+				.chain(&incoming)
+				.try_fold(0, |bytes, item| {
+					let size = bytes + serde_json::to_vec(item).ok()?.len();
+					(size <= 2 * 1_024 * 1_024).then_some(size)
+				})
+				.is_none()
+		{
+			return false;
+		}
+
+		if !incoming.is_empty() {
+			self.page_reveal.reveal(
+				request.before,
+				incoming
+					.iter()
+					.filter_map(|item| item_id(item, request.turn_id.as_str()))
+					.map(str::to_owned),
+				now,
+			);
+		}
+		if request.before {
+			incoming.append(items);
+			*items = incoming;
+		} else {
+			items.extend(incoming);
+		}
+		seen.insert(cursor.as_str().to_owned());
+		*edge = continuation;
+		true
+	}
+
+	pub(super) fn cancel_pending_find_match(
+		&mut self,
+		work: &str,
+		hit: &ConversationMatch,
+	) -> bool {
+		let matching = self.request.as_ref().is_some_and(|request| {
+			request.cursor.is_none()
+				&& request.work_id.as_str() == work
+				&& request.thread_id == hit.thread_id
+				&& request.turn_id == hit.turn_id
+				&& request.item_id == hit.item_id
+		});
+		if !matching || self.task.take().is_none() {
+			return false;
+		}
+
+		self.epoch = self.epoch.wrapping_add(1);
+		self.locating_original = false;
+		if !matches!(self.result, Some(ItemContextResult::Available { .. })) {
+			*self = Self { epoch: self.epoch, ..Self::default() };
+		}
+		true
+	}
+}
+
+fn item_id<'a>(content: &'a AgentTimelineContent, turn: &str) -> Option<&'a str> {
+	match content {
+		AgentTimelineContent::Item { turn_id, item_id, .. } if turn_id == turn =>
+			Some(item_id.as_str()),
+		_ => None,
+	}
 }
 
 impl AgentSurface {
@@ -60,7 +186,7 @@ impl AgentSurface {
 		)
 	}
 
-	fn item_context_matches_source(&self) -> bool {
+	pub(super) fn item_context_matches_source(&self) -> bool {
 		self.nearby_history.source.is_some()
 			&& self.snapshot.as_ref().and_then(|s| s.runtime_source.as_ref())
 				== self.nearby_history.source.as_ref()
@@ -113,14 +239,23 @@ impl AgentSurface {
 		if !self.is_located_item(thread, content) {
 			return body;
 		}
+		let (find_match, excerpt) = self.located_find_excerpt(content);
+		let color = crate::ui_theme::rgb(if find_match {
+			crate::ui_theme::ACCENT
+		} else {
+			crate::ui_theme::BLUE
+		});
 		gpui::div()
 			.debug_selector(|| "conversation-located-item".into())
 			.w_full()
 			.min_w_0()
 			.border_l_2()
 			.pl_2()
-			.border_color(crate::ui_theme::rgb(crate::ui_theme::BLUE))
-			.children(self.located_match_excerpt().map(crate::shell::agent_surface::muted))
+			.border_color(color)
+			.children(
+				excerpt
+					.map(|line| gpui::div().text_size(gpui::px(12.)).text_color(color).child(line)),
+			)
 			.child(body)
 			.into_any_element()
 	}
@@ -138,31 +273,32 @@ impl AgentSurface {
 		else {
 			return None;
 		};
+		let gap = gpui::rems(1.);
+		let now = cx.background_executor().now();
 		let mut body = gpui::div()
 			.debug_selector(|| "conversation-item-history".into())
 			.w_full()
 			.min_w_0()
 			.flex()
 			.flex_col()
-			.gap_4();
+			.gap(gap);
 		body = body.children(self.item_history_page_action(true, previous_cursor.as_ref(), cx));
 		let source = self.nearby_history.request.as_ref()?.thread_id.as_str();
 		let archived = work.codex_thread_id.as_deref() != Some(source);
 		let mut origin = work.clone();
 		origin.codex_thread_id = Some(source.into());
-		for content in items {
+		let rows = items.iter().filter_map(|content| {
 			let AgentTimelineContent::Item { turn_id, item_id, .. } = content else {
-				continue;
+				return None;
 			};
 			let identity = serde_json::json!([work.id, source, turn_id, item_id]).to_string();
 			let row = self.native_item_content(&origin, content, &identity, archived, cx);
 			let row = self.located_item_row(Some(source), content, row);
-			body = body.child(self.item_history_scroll_row(work, turn_id, item_id, row, cx));
-		}
+			let row = self.item_history_scroll_row(work, turn_id, item_id, row, cx);
+			Some((item_id.as_str(), row))
+		});
+		body = body.children(self.nearby_history.page_reveal.rows(rows, gap, now));
 		body = body.children(self.item_history_page_action(false, next_cursor.as_ref(), cx));
-		if self.nearby_history.task.is_some() {
-			body = body.child(crate::ui_loading::loading("Loading conversation history"));
-		}
 		Some(body)
 	}
 
@@ -176,17 +312,130 @@ impl AgentSurface {
 				.items_center()
 				.justify_between()
 				.child(crate::shell::agent_surface::muted("Conversation history (this turn)"))
-				.child(self.workspace_action(
-					"item-history-return".into(),
-					"Return to conversation".into(),
-					|s, cx| {
-						s.reset_item_context();
-						cx.notify();
-					},
-					cx,
-				))
+				.child(
+					gpui::div()
+						.flex()
+						.items_center()
+						.child(if self.nearby_history.locating_original {
+							self.workspace_action(
+								"item-history-cancel-locate".into(),
+								"Cancel locating".into(),
+								|s, cx| s.cancel_original_location(cx),
+								cx,
+							)
+						} else {
+							self.workspace_action(
+								"item-history-show-original".into(),
+								"Show in conversation".into(),
+								Self::show_in_original_conversation,
+								cx,
+							)
+						})
+						.child(self.workspace_action(
+							"item-history-return".into(),
+							"Return to conversation".into(),
+							|s, cx| {
+								s.cancel_original_location(cx);
+								s.reset_item_context();
+								cx.notify();
+							},
+							cx,
+						)),
+				)
 				.into_any_element()
 		})
+	}
+
+	fn show_in_original_conversation(&mut self, cx: &mut Context<Self>) {
+		if !self.item_context_window_active() || self.nearby_history.task.is_some() {
+			return;
+		}
+		let Some(request) = self.nearby_history.request.clone() else { return };
+		if self.has_loaded_history_item(&request) {
+			self.show_loaded_item(request, cx);
+			return;
+		}
+		let (Some(profile), Some(binding), Some(cursor)) = (
+			self.profile.clone(),
+			self.timeline.native.binding.clone(),
+			self.timeline.native.older_cursor.clone(),
+		) else {
+			self.feedback = crate::ui_feedback::Feedback::neutral(
+				"Could not locate that message in the conversation.",
+			);
+			cx.notify();
+			return;
+		};
+		self.nearby_history.locating_original = true;
+		self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
+		let epoch = self.nearby_history.epoch;
+		let read_binding = binding.clone();
+		let read_request = request.clone();
+		let future = cx.background_executor().spawn(async move {
+			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+			runtime.block_on(async move {
+				tokio::time::timeout(
+					Duration::from_secs(15),
+					read_through_item(
+						&AgentClient::new(profile),
+						&read_binding,
+						&read_request,
+						cursor,
+					),
+				)
+				.await
+				.ok()
+				.flatten()
+			})
+		});
+		self.nearby_history.task = Some(cx.spawn(async move |s, cx| {
+			let pages = future.await;
+			let _ = s.update(cx, |s, cx| {
+				if s.nearby_history.epoch != epoch || !s.nearby_history.locating_original {
+					return;
+				}
+				s.nearby_history.task = None;
+				s.nearby_history.locating_original = false;
+				if !s.item_context_window_active()
+					|| s.nearby_history.request.as_ref() != Some(&request)
+				{
+					return;
+				}
+				if pages
+					.is_some_and(|pages| s.install_located_history_pages(&request, &binding, pages))
+				{
+					s.show_loaded_item(request, cx);
+				} else {
+					s.feedback = crate::ui_feedback::Feedback::neutral(
+						"Could not locate that message in the conversation. This context is still open.",
+					);
+					cx.notify();
+				}
+			});
+		}));
+		self.feedback = crate::ui_feedback::Feedback::neutral("Locating message…");
+		cx.notify();
+	}
+
+	fn show_loaded_item(&mut self, request: ItemContextRequest, cx: &mut Context<Self>) {
+		self.reset_item_context();
+		self.nearby_history.source = self.snapshot.as_ref().and_then(|s| s.runtime_source.clone());
+		self.nearby_history.request = Some(request.clone());
+		if self.locate_loaded_history_item(&request) {
+			self.pause_item_history_navigation();
+		}
+		self.feedback = Default::default();
+		cx.notify();
+	}
+
+	fn cancel_original_location(&mut self, cx: &mut Context<Self>) {
+		if self.nearby_history.locating_original {
+			self.nearby_history.task = None;
+			self.nearby_history.locating_original = false;
+			self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
+			self.feedback = Default::default();
+			cx.notify();
+		}
 	}
 
 	fn item_history_page_action(
@@ -198,11 +447,17 @@ impl AgentSurface {
 		let mut request = self.nearby_history.request.clone()?;
 		request.cursor = Some(cursor?.clone());
 		request.before = before;
-		Some(self.workspace_action(
-			format!("item-context-page-{before}"),
-			if before { "Earlier messages" } else { "Later messages" }.into(),
-			move |s, cx| s.load_item_context(request.clone(), cx),
+		let (id, label) = if before {
+			("item-context-page-true", "Show earlier messages")
+		} else {
+			("item-context-page-false", "Show later messages")
+		};
+		Some(super::native_timeline::context_expand_control(
+			id,
+			before,
+			label,
 			cx,
+			move |s, _, cx| s.load_item_context(request.clone(), cx),
 		))
 	}
 
@@ -284,30 +539,36 @@ impl AgentSurface {
 					return;
 				}
 				s.nearby_history.task = None;
-				s.accept_item_history(result, &expected);
+				s.accept_item_history(result, &expected, cx.background_executor().now());
 				cx.notify();
 			});
 		}));
 		cx.notify();
 	}
 
-	fn accept_item_history(&mut self, result: ItemContextResult, request: &ItemContextRequest) {
-		if let ItemContextResult::Available { items, .. } = &result
-			&& let Some(AgentTimelineContent::Item { turn_id, item_id, .. }) =
-				if request.cursor.is_none() {
-					items.iter().find(|item| {
-						matches!(item,
-						AgentTimelineContent::Item { turn_id, item_id, .. }
-						if turn_id == request.turn_id.as_str() && item_id == request.item_id.as_str())
-					})
-				} else if request.before {
-					items.last()
-				} else {
-					items.first()
-				} {
-			let (turn, item) = (turn_id.clone(), item_id.clone());
+	fn accept_item_history(
+		&mut self,
+		result: ItemContextResult,
+		request: &ItemContextRequest,
+		now: Instant,
+	) {
+		if request.cursor.is_some() {
+			self.nearby_history.request =
+				Some(ItemContextRequest { cursor: None, before: false, ..request.clone() });
+			if self.nearby_history.merge_page(result, request, now) {
+				self.preserve_item_history_viewport(request.work_id.as_str());
+				return;
+			}
+			self.feedback = crate::ui_feedback::Feedback::neutral("Could not load more messages.");
+			return;
+		}
+		if let ItemContextResult::Available { request: echoed, items, .. } = &result
+			&& echoed == request
+			&& items.iter().any(|item| {
+				item_id(item, request.turn_id.as_str()) == Some(request.item_id.as_str())
+			}) {
 			self.nearby_history.result = Some(result);
-			self.focus_item_history(&turn, &item);
+			self.focus_item_history(request.turn_id.as_str(), request.item_id.as_str());
 			self.feedback = crate::ui_feedback::Feedback::neutral("History loaded.");
 			return;
 		}
@@ -319,6 +580,63 @@ impl AgentSurface {
 			self.nearby_history.result = Some(ItemContextResult::Unavailable);
 		}
 	}
+}
+
+async fn read_through_item(
+	client: &AgentClient,
+	binding: &Binding,
+	request: &ItemContextRequest,
+	mut cursor: String,
+) -> Option<Vec<(String, AgentTimelineResult)>> {
+	let thread = EntityId::new(&binding.thread).ok()?;
+	let mut pages = Vec::new();
+	let mut seen = BTreeSet::new();
+	for _ in 0..MAX_LOCATE_PAGES {
+		if !seen.insert(cursor.clone()) {
+			return None;
+		}
+		let result = client
+			.timeline(request.work_id.clone(), thread.clone(), Some(WireText::new(&cursor).ok()?))
+			.await
+			.ok()?;
+		let is_target =
+			|content| item_id(content, request.turn_id.as_str()) == Some(request.item_id.as_str());
+		let (found, next) = match &result {
+			AgentTimelineResult::Available { work_id, account_id, page }
+				if work_id.as_str() == binding.work
+					&& account_id.as_str() == binding.account
+					&& page.thread_id == binding.thread =>
+			{
+				let found = page.entries.iter().any(|entry| {
+					page.source_threads.get(&entry.position).unwrap_or(&page.thread_id)
+						== request.thread_id.as_str()
+						&& is_target(&entry.content)
+				});
+				(found, page.next_cursor.clone())
+			},
+			AgentTimelineResult::Saved {
+				work_id,
+				account_id,
+				thread_id,
+				items,
+				next_cursor,
+				..
+			} if work_id.as_str() == binding.work
+				&& account_id.as_str() == binding.account
+				&& thread_id == &binding.thread =>
+				(
+					thread_id == request.thread_id.as_str() && items.iter().any(is_target),
+					next_cursor.clone(),
+				),
+			_ => return None,
+		};
+		pages.push((cursor, result));
+		if found {
+			return Some(pages);
+		}
+		cursor = next?;
+	}
+	None
 }
 
 #[cfg(test)]

@@ -350,6 +350,9 @@ impl PerformanceIsland {
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
 		let content = content.clone();
+		// The collapsed readout's label covers its visible values. Expanded
+		// charts and detail rows have their own refresh and animation cadence.
+		let content_key = (!expanded && fraction == 0.).then(|| content.label().to_owned().into());
 		gpui::div()
 			.debug_selector(move || control.into())
 			.relative()
@@ -394,6 +397,7 @@ impl PerformanceIsland {
 									});
 								},
 							)
+							.reuse_content_with_key(content_key)
 							.clip(gpui::Bounds::new(
 								gpui::point(gpui::px(clip_x), gpui::px(0.)),
 								gpui::size(gpui::px(width), gpui::px(height)),

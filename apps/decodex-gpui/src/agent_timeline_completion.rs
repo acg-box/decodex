@@ -28,6 +28,11 @@ const DURATION: Duration = Duration::from_millis(280);
 #[derive(Default)]
 pub(super) struct Completions(RefCell<Presented>);
 impl Completions {
+	pub(super) fn settled(&self) -> bool {
+		let state = self.0.borrow();
+		state.live.is_empty() && state.closing.is_empty()
+	}
+
 	pub(super) fn prepare(
 		&self,
 		entries: &[AgentTimelineEntry],

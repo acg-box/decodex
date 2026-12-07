@@ -2326,13 +2326,14 @@ impl ServiceApplication {
 
 	async fn query_native_lookup(&self, query: &QueryPayload) -> QueryResultPayload {
 		match query {
-			QueryPayload::SearchConversation { work_id, thread_id, term, cursor } =>
+			QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor } =>
 				QueryResultPayload::ConversationMatches(match &self.agent {
 					Some(host) =>
 						host.search_conversation(
 							work_id.as_str(),
 							thread_id.as_str(),
 							term.as_str(),
+							*options,
 							cursor.as_ref().map(|c| c.as_str()),
 						)
 						.await,

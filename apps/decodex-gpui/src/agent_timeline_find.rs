@@ -1,20 +1,158 @@
 //! Search native messages and retained local activity in the current conversation.
+use std::{
+	cell::{Cell, RefCell},
+	collections::BTreeSet,
+	ops::Range,
+	rc::Rc,
+	time::{Duration, Instant},
+};
+
+use futures_util::future::{Either, select};
 use gpui::{
-	AnyElement, AnyWindowHandle, AppContext as _, Entity, FocusHandle, Focusable as _, SharedString,
+	AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, DefiniteLength, Entity, FocusHandle,
+	Focusable as _, HighlightStyle, Pixels, RenderOnce, SharedString,
+	StatefulInteractiveElement as _, StyledText, Window,
 };
 
 use crate::{
 	composer_input::{ComposerEvent, ComposerInput},
-	shell::agent_surface::native_timeline::{
-		self, AgentSurface, AgentTimelineContent, AgentTimelineEntry, Context, FluentBuilder,
-		InteractiveElement, IntoElement, ParentElement, Styled,
+	shell::{
+		agent_surface::{
+			markdown,
+			native_timeline::{
+				self, AgentSurface, AgentTimelineContent, AgentTimelineEntry, Context,
+				FluentBuilder, InteractiveElement, IntoElement, ParentElement, Styled,
+			},
+		},
+		workspace_symbols::{self, Symbol},
 	},
+	ui_motion::{self, HoverHint as _},
 	ui_theme,
 };
 
-use decodex_protocol::{AgentClient, ConversationMatch, EntityId, ItemContextRequest, WireText};
+use decodex_protocol::{
+	AgentClient, ConversationMatch, ConversationMatches, ConversationSearchMatcher,
+	ConversationSearchOptions, EntityId, ItemContextRequest, WireText,
+};
 
-type Key = (u64, u8, String);
+pub(super) type Key = (u64, u8, String);
+type MatchIdentity<'a> = (&'a str, &'a str, &'a str);
+const CONTEXT_STEP_COUNT: usize = 3;
+const CONTEXT_REVEAL_DURATION: Duration = Duration::from_millis(150);
+
+/// Animate only batches added by the context arrows. Layout uses their full height from the start.
+#[derive(Default)]
+pub(in crate::shell::agent_surface) struct ContextReveal {
+	batches: Vec<ContextBatch>,
+}
+
+struct ContextBatch {
+	keys: BTreeSet<String>,
+	earlier: bool,
+	motion: ui_motion::Tween,
+}
+
+impl ContextReveal {
+	pub(in crate::shell::agent_surface) fn reveal(
+		&mut self,
+		earlier: bool,
+		keys: impl IntoIterator<Item = String>,
+		now: Instant,
+	) {
+		self.batches.retain(|batch| batch.motion.moving(now));
+		let mut motion = ui_motion::Tween::new(0.).duration(CONTEXT_REVEAL_DURATION);
+		motion.target(1., now);
+		if motion.moving(now) {
+			self.batches.push(ContextBatch { keys: keys.into_iter().collect(), earlier, motion });
+		}
+	}
+
+	pub(in crate::shell::agent_surface) fn rows<K: AsRef<str>>(
+		&self,
+		rows: impl IntoIterator<Item = (K, AnyElement)>,
+		gap: impl Into<DefiniteLength>,
+		now: Instant,
+	) -> Vec<AnyElement> {
+		let moving: Vec<_> = self
+			.batches
+			.iter()
+			.filter_map(|batch| {
+				let progress = batch.motion.sample(now);
+				(progress < 1.).then_some((batch, progress))
+			})
+			.collect();
+		let mut rows = rows.into_iter().peekable();
+		let gap = gap.into();
+
+		std::iter::from_fn(|| {
+			let (key, row) = rows.next()?;
+			let Some(&(batch, progress)) =
+				moving.iter().find(|(batch, _)| batch.keys.contains(key.as_ref()))
+			else {
+				return Some(row);
+			};
+			let mut block =
+				gpui::div().w_full().min_w_0().flex_none().flex().flex_col().gap(gap).child(row);
+			while let Some((_, row)) = rows.next_if(|(key, _)| batch.keys.contains(key.as_ref())) {
+				block = block.child(row);
+			}
+			Some(
+				ContextRevealBlock {
+					earlier: batch.earlier,
+					progress,
+					child: block.opacity(progress).into_any_element(),
+				}
+				.into_any_element(),
+			)
+		})
+		.collect()
+	}
+}
+
+#[derive(gpui::IntoElement)]
+struct ContextRevealBlock {
+	earlier: bool,
+	progress: f32,
+	child: AnyElement,
+}
+
+impl RenderOnce for ContextRevealBlock {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		ui_motion::request_frame(window, cx);
+		ui_motion::reveal_vertically(self.earlier, self.progress, self.child)
+	}
+}
+
+pub(in crate::shell::agent_surface) fn context_expand_control(
+	id: &'static str,
+	earlier: bool,
+	label: &'static str,
+	cx: &Context<AgentSurface>,
+	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
+) -> AnyElement {
+	let color = ui_theme::rgb(ui_theme::TEXT_MUTED);
+	let icon = workspace_symbols::icon_with_color(Symbol::ChevronDown, 12., color)
+		.with_transformation(gpui::Transformation::rotate(gpui::radians(if earlier {
+			std::f32::consts::PI
+		} else {
+			0.
+		})));
+	let rule = || gpui::div().w(gpui::px(24.)).h(gpui::px(1.)).bg(color.opacity(0.18));
+	crate::shell::agent_surface::catalog_action(
+		ui_theme::inline_icon_button(id, label)
+			.w_full()
+			.min_w_0()
+			.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+			.hover_hint(label)
+			.child(rule())
+			.child(
+				gpui::div().flex_none().debug_selector(move || format!("{id}-arrow")).child(icon),
+			)
+			.child(rule()),
+		cx,
+		action,
+	)
+}
 
 #[derive(Clone, Eq, PartialEq)]
 enum Target {
@@ -27,8 +165,28 @@ struct Search {
 	hits: Vec<ConversationMatch>,
 	cursor: Option<WireText>,
 	selected: Option<usize>,
-	task: Option<gpui::Task<()>>,
+	task: Option<SearchTask>,
 	failed: bool,
+}
+
+struct SearchTask {
+	id: Rc<()>,
+	show_pending: bool,
+	_task: gpui::Task<()>,
+}
+
+impl Search {
+	fn request_mut(&mut self, id: &Rc<()>) -> Option<&mut SearchTask> {
+		self.task.as_mut().filter(|request| Rc::ptr_eq(&request.id, id))
+	}
+
+	fn finish(&mut self, id: &Rc<()>) -> bool {
+		if self.request_mut(id).is_none() {
+			return false;
+		}
+		self.task = None;
+		true
+	}
 }
 
 #[derive(Default)]
@@ -36,11 +194,54 @@ pub(super) struct Panel {
 	pub open: bool,
 	input: Option<Entity<ComposerInput>>,
 	query: String,
+	options: ConversationSearchOptions,
+	options_open: bool,
+	option_focus: Option<[FocusHandle; 2]>,
+	options_parent: Option<AnyWindowHandle>,
+	options_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 	search: Search,
+	targets: RefCell<Option<Rc<[Target]>>>,
 	pub current: Option<Key>,
-	pub searching_earlier: bool,
+	context_steps: [usize; 2],
+	pub(super) context_reveal: ContextReveal,
 	retained: Option<Retained>,
 	return_focus: Option<ReturnFocus>,
+}
+
+impl Panel {
+	pub(super) fn context_limit(&self, earlier: bool) -> usize {
+		self.context_steps[usize::from(!earlier)]
+	}
+
+	pub(super) fn expand_context(&mut self, earlier: bool, now: Instant) {
+		let limit = &mut self.context_steps[usize::from(!earlier)];
+		let previous = *limit;
+		*limit += CONTEXT_STEP_COUNT;
+		self.context_reveal.reveal(
+			earlier,
+			(previous + 1..=*limit).map(|distance| context_step_key(earlier, distance)),
+			now,
+		);
+	}
+
+	pub(super) fn invalidate_targets(&mut self) {
+		*self.targets.get_mut() = None;
+	}
+
+	fn apply_search_page(&mut self, page: Option<ConversationMatches>) {
+		if let Some(page) = page {
+			self.search.failed = false;
+			self.search.hits.extend(page.data);
+			self.search.cursor = page.next_cursor;
+			self.invalidate_targets();
+		} else {
+			self.search.failed = true;
+		}
+	}
+}
+
+pub(super) fn context_step_key(earlier: bool, distance: usize) -> String {
+	if earlier { format!("-{distance}") } else { distance.to_string() }
 }
 
 struct ReturnFocus {
@@ -51,9 +252,68 @@ struct ReturnFocus {
 
 struct Retained {
 	key: Key,
+	thread: Option<String>,
 	turn: String,
 	text: String,
 	truncated: bool,
+	excerpt: Option<Excerpt>,
+}
+
+struct Excerpt {
+	text: SharedString,
+	highlights: Vec<(Range<usize>, HighlightStyle)>,
+	visible_at_row_start: bool,
+}
+
+impl Excerpt {
+	fn from_source(
+		content: &AgentTimelineContent,
+		text: &str,
+		matcher: &ConversationSearchMatcher,
+	) -> Option<Self> {
+		let matched = matcher.find(text)?;
+		let prose = match content {
+			AgentTimelineContent::Item { kind, activity, .. } =>
+				matches!(kind.as_str(), "agentMessage" | "userMessage" | "agentInput")
+					|| (activity.is_none() && matches!(kind.as_str(), "plan" | "reasoning")),
+			AgentTimelineContent::Speech { .. } => true,
+			_ => false,
+		};
+		if prose
+			&& let Some((visible, highlights)) = markdown::match_prose(text, &matched)
+			&& let Some(visible_match) = matcher.find(&visible)
+		{
+			let (start, end, before, after) = excerpt_bounds(&visible, visible_match);
+			let prefix = if before { "…" } else { "" };
+			let suffix = if after { "…" } else { "" };
+			return Some(Self {
+				text: format!("{prefix}{}{suffix}", &visible[start..end]).into(),
+				highlights: highlights
+					.into_iter()
+					.filter_map(|(range, mut style)| {
+						let left = range.start.max(start);
+						let right = range.end.min(end);
+						// Excerpts are passive, including text from Markdown links.
+						style.color = None;
+						(left < right).then(|| {
+							(left - start + prefix.len()..right - start + prefix.len(), style)
+						})
+					})
+					.collect(),
+				visible_at_row_start: matched.end <= 180
+					&& text[..matched.end].lines().count() <= 3,
+			});
+		}
+		Some(Self::literal(match_excerpt(text, matched)))
+	}
+
+	fn literal(text: String) -> Self {
+		Self { text: text.into(), highlights: Vec::new(), visible_at_row_start: false }
+	}
+
+	fn render(&self) -> StyledText {
+		StyledText::new(self.text.clone()).with_highlights(self.highlights.iter().cloned())
+	}
 }
 
 impl AgentSurface {
@@ -62,10 +322,7 @@ impl AgentSurface {
 		window: &mut gpui::Window,
 		cx: &mut Context<Self>,
 	) {
-		self.reset_item_context();
-		if !self.conversation_work().is_some_and(|work| self.native_history_active(&work))
-			|| self.timeline.native.summary_only()
-		{
+		if !self.conversation_find_available() {
 			self.feedback = crate::ui_feedback::Feedback::neutral(
 				"Wait for conversation history before searching.",
 			);
@@ -74,12 +331,7 @@ impl AgentSurface {
 		}
 		if self.timeline.native.find.input.is_none() {
 			let input = cx.new(|cx| {
-				ComposerInput::with_placeholder(
-					0,
-					"Find in conversation",
-					"Find in conversation",
-					cx,
-				)
+				ComposerInput::search("Find in conversation", "Find in conversation", cx)
 			});
 			cx.subscribe(&input, |s, source, event, cx| {
 				if s.timeline
@@ -100,35 +352,32 @@ impl AgentSurface {
 						.as_ref()
 						.map(|input| input.read(cx).content().to_owned())
 						.unwrap_or_default();
-					s.reset_item_context();
-					s.timeline.native.find.current = None;
-					s.timeline.native.find.retained = None;
-					s.timeline.native.find.search = Search::default();
-					s.select_conversation_match(false, cx);
-					s.read_conversation_matches(cx);
+					s.refresh_conversation_find(cx);
 				}
 			})
 			.detach();
 			self.timeline.native.find.input = Some(input);
 		}
 		if !self.timeline.native.find.open {
+			self.reset_item_context();
+			crate::ui_motion::begin_interaction();
+			let origin = (window.window_handle(), window.focused(cx));
 			#[cfg(all(target_os = "macos", not(test)))]
-			let handle = self.active_native_composer_focus(cx).or_else(|| window.focused(cx));
-			#[cfg(not(all(target_os = "macos", not(test))))]
-			let handle = window.focused(cx);
+			let origin = self.native_composer_focus_origin(cx).unwrap_or(origin);
 			self.timeline.native.find.return_focus = Some(ReturnFocus {
-				window: window.window_handle(),
-				handle,
+				window: origin.0,
+				handle: origin.1,
 				panel: self.workspace.focused_panel,
 			});
-		}
-		self.timeline.native.find.open = true;
-		if self.timeline.native.find.search.hits.is_empty()
-			&& self.timeline.native.find.search.task.is_none()
-		{
-			self.read_conversation_matches(cx);
+			self.timeline.native.find.open = true;
+			if self.timeline.native.find.search.hits.is_empty()
+				&& self.timeline.native.find.search.task.is_none()
+			{
+				self.read_conversation_matches(cx);
+			}
 		}
 		if let Some(input) = &self.timeline.native.find.input {
+			self.timeline.native.find.options_open = false;
 			window.activate_window();
 			window.focus(&input.focus_handle(cx), cx);
 		}
@@ -136,16 +385,59 @@ impl AgentSurface {
 	}
 
 	pub(in super::super) fn dismiss_conversation_search(&mut self) {
+		self.clear_find_selection(false);
 		self.timeline.native.find = Panel::default();
 	}
 
-	fn close_conversation_find(&mut self, cx: &mut Context<Self>) {
+	fn refresh_conversation_find(&mut self, cx: &mut Context<Self>) {
+		self.clear_find_selection(true);
+		self.timeline.native.find.search = Search::default();
+		self.read_conversation_matches(cx);
+		cx.notify();
+	}
+
+	fn clear_find_selection(&mut self, preserve_position: bool) {
+		let scroll = self
+			.timeline
+			.native
+			.binding
+			.as_ref()
+			.filter(|binding| {
+				preserve_position
+					&& self.selected.as_ref() == Some(&binding.work)
+					&& self.timeline.navigation.is_none()
+					&& self.timeline.wheel_scroll.is_none()
+					&& !self.item_context_matches_source()
+			})
+			.and_then(|binding| self.timeline.scroll.get(&binding.work));
+		let native = &mut self.timeline.native;
+		if let Some(key) = native.find.current.take() {
+			native.viewport.clear_find(&key, scroll);
+		}
+		native.find.retained = None;
+		native.find.context_steps = [0; 2];
+		native.find.context_reveal = ContextReveal::default();
+		if let Some(index) = native.find.search.selected.take()
+			&& let Some(hit) = native.find.search.hits.get(index)
+			&& let Some(binding) = &native.binding
+			&& self.nearby_history.cancel_pending_find_match(&binding.work, hit)
+			&& self.feedback.message == "Locating message…"
+		{
+			self.feedback = Default::default();
+		}
+		native.find.invalidate_targets();
+	}
+
+	pub(super) fn close_conversation_find(&mut self, cx: &mut Context<Self>) {
+		if !self.timeline.native.find.open {
+			return;
+		}
+		crate::ui_motion::begin_interaction();
+		self.clear_find_selection(true);
 		let find = &mut self.timeline.native.find;
 		find.open = false;
+		find.options_open = false;
 		find.search = Search::default();
-		find.current = None;
-		find.retained = None;
-		find.searching_earlier = false;
 		if let Some(origin) = find.return_focus.take() {
 			self.workspace.focused_panel = origin.panel;
 			cx.defer(move |cx| {
@@ -155,6 +447,11 @@ impl AgentSurface {
 					} else {
 						window.blur(cx);
 					}
+					#[cfg(all(target_os = "macos", not(test)))]
+					crate::shell::agent_surface::native_composer::restore_composer_responder(
+						window, cx,
+					);
+					window.activate_window();
 				});
 			});
 		}
@@ -162,129 +459,226 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn conversation_find_open(&self) -> bool {
-		self.timeline.native.find.open
-			&& !self.timeline.native.summary_only()
-			&& self.conversation_work().is_some_and(|work| self.native_history_active(&work))
+		self.timeline.native.find.open && self.conversation_find_available()
 	}
 
-	fn find_match_count(&self) -> String {
+	fn conversation_find_available(&self) -> bool {
+		let native = &self.timeline.native;
+		let Some(binding) = native.binding.as_ref().filter(|binding| {
+			!native.summary_only() && self.selected.as_ref() == Some(&binding.work)
+		}) else {
+			return false;
+		};
+		self.conversation_record(&binding.work).is_some_and(|work| {
+			match &self.native_agents.selected {
+				Some((owner, thread)) => owner == &work.id && thread == &binding.thread,
+				None => work.codex_thread_id.as_ref() == Some(&binding.thread),
+			}
+		})
+	}
+
+	fn find_match_status(&self, matches: &[Target]) -> (String, bool) {
 		let find = &self.timeline.native.find;
-		let matches = self.conversation_targets();
-		let selected = self.selected_find_target();
-		let index = matches.iter().position(|value| Some(value) == selected.as_ref());
 		if find.query.trim().is_empty() {
-			String::new()
-		} else if matches.is_empty() && find.search.task.is_some() {
-			"Searching…".into()
-		} else if matches.is_empty() && find.search.failed {
-			"No matches in loaded messages".into()
+			return (String::new(), false);
+		}
+		let index = if matches.is_empty() { None } else { self.selected_find_index(matches) };
+		let count = if matches.is_empty() && find.search.failed {
+			"No loaded matches".into()
+		} else if let Some(task) = find.search.task.as_ref().filter(|_| matches.is_empty()) {
+			if task.show_pending { "Searching…" } else { "" }.into()
 		} else if matches.is_empty() {
 			if find.search.cursor.is_some() { "No matches yet" } else { "No matches" }.into()
-		} else {
+		} else if let Some(index) = index {
 			format!(
 				"{} / {}{}",
-				index.map_or(0, |i| i + 1),
+				index + 1,
 				matches.len(),
 				if find.search.cursor.is_some() { "+" } else { "" }
 			)
-		}
+		} else if matches.len() == 1 {
+			"1 match".into()
+		} else {
+			format!("{} matches", matches.len())
+		};
+		(count, index.is_some())
 	}
 
-	pub(in super::super) fn conversation_find_bar(
+	pub(in super::super) fn conversation_find_region(
 		&self,
+		window: &Window,
+		cx: &mut Context<Self>,
+	) -> impl IntoElement {
+		let owner = cx.entity();
+		let find = &self.timeline.native.find;
+		let visible = self.conversation_find_open();
+		let input_focused = window.is_window_active()
+			&& find.input.as_ref().is_some_and(|input| input.focus_handle(cx).is_focused(window));
+
+		gpui::div()
+			.relative()
+			.flex_none()
+			.child(crate::ui_motion::disclosure_lazy(
+				"conversation-find-region",
+				visible,
+				move |cx| {
+					owner.update(cx, |s, cx| {
+						if (visible || s.conversation_find_available())
+							&& let Some(bar) = s.conversation_find_bar(input_focused, cx)
+						{
+							return bar;
+						}
+						gpui::div().into_any_element()
+					})
+				},
+			))
+			.child(self.find_options_popover(visible, cx))
+	}
+
+	fn conversation_find_bar(
+		&self,
+		input_focused: bool,
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
-		if !self.conversation_find_open() {
-			return None;
-		}
 		let find = &self.timeline.native.find;
-		let input = find.input.as_ref().filter(|_| find.open)?;
-		let count = self.find_match_count();
-		Some(
-			gpui::div()
-				.debug_selector(|| "conversation-find".into())
-				.flex_none()
-				.px(gpui::px(16.))
-				.pb(gpui::px(8.))
-				.flex()
-				.flex_col()
-				.gap_1()
-				.key_context("ConversationFind")
-				.on_action(cx.listener(|s, _: &crate::shell::NextMatch, _, cx| {
-					s.select_conversation_match(false, cx)
-				}))
-				.on_action(cx.listener(|s, _: &crate::shell::PreviousMatch, _, cx| {
-					s.select_conversation_match(true, cx)
-				}))
-				.on_action(cx.listener(|s, _: &crate::shell::CloseFind, _, cx| {
-					s.close_conversation_find(cx)
-				}))
-				.child(
+		let input = find.input.as_ref()?;
+		let can_search_more = find.search.cursor.is_some() && !find.search.failed;
+		let has_older =
+			self.timeline.native.older_cursor.is_some() && !self.item_context_window_active();
+		let earlier_available = find.open && self.timeline.native.task.is_none();
+		let matches = (!find.query.trim().is_empty()).then(|| self.conversation_targets());
+		let matches = matches.as_deref().unwrap_or_default();
+		let can_navigate = find.open && !matches.is_empty();
+		let (count, has_selection) = self.find_match_status(matches);
+		let muted = ui_theme::rgb(ui_theme::TEXT_MUTED);
+		let accent = ui_theme::rgb(ui_theme::ACCENT);
+		let previous = workspace_symbols::icon_with_color(Symbol::ChevronDown, 12., muted)
+			.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)));
+		let navigation = ui_theme::inline_action_group()
+			.child(Self::find_icon_button(
+				"find-previous",
+				"Previous match",
+				previous,
+				can_navigate,
+				cx,
+				|s, cx| s.select_conversation_match(true, cx),
+			))
+			.child(Self::find_icon_button(
+				"find-next",
+				"Next match",
+				workspace_symbols::icon(Symbol::ChevronDown),
+				can_navigate,
+				cx,
+				|s, cx| s.select_conversation_match(false, cx),
+			));
+		// Reserve the count even while a search is pending so the editor never resizes.
+		let status = gpui::div()
+			.id("conversation-find-status")
+			.debug_selector(|| "conversation-find-status".into())
+			.w(gpui::px(104.))
+			.h(gpui::px(20.))
+			.flex_none()
+			.flex()
+			.items_center()
+			.justify_end()
+			.when(!count.is_empty(), |slot| {
+				slot.role(gpui::Role::Status).aria_label(count.clone()).child(
 					gpui::div()
-						.flex()
-						.items_center()
-						.gap_2()
-						.child(gpui::div().flex_1().min_w_0().child(input.clone()))
-						.child(crate::shell::agent_surface::muted(count))
-						.child(self.workspace_action(
-							"find-previous".into(),
-							"Previous".into(),
-							|s, cx| s.select_conversation_match(true, cx),
-							cx,
-						))
-						.child(self.workspace_action(
-							"find-next".into(),
-							"Next".into(),
-							|s, cx| s.select_conversation_match(false, cx),
-							cx,
-						))
-						.child(self.workspace_action(
-							"find-close".into(),
-							"Close".into(),
-							Self::close_conversation_find,
-							cx,
-						)),
-				)
-				.child(
-					gpui::div()
-						.flex()
-						.items_center()
-						.gap_2()
-						.when(find.search.failed, |row| {
-							row.child(crate::shell::agent_surface::muted(
-								"Message search unavailable.",
-							))
-							.child(self.workspace_action(
-								"find-retry".into(),
-								"Retry".into(),
-								Self::read_conversation_matches,
-								cx,
-							))
+						.max_w_full()
+						.px_1()
+						.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
+						.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
+						.truncate()
+						.when(has_selection, |label| {
+							label
+								.bg(ui_theme::rgba(ui_theme::SELECTED_FILL))
+								.text_color(ui_theme::rgb(ui_theme::TEXT))
+								.font_weight(gpui::FontWeight::MEDIUM)
 						})
-						.when(
-							find.search.cursor.is_some()
-								&& find.search.task.is_none()
-								&& !find.search.failed,
-							|row| {
-								row.child(self.workspace_action(
-									"find-more".into(),
-									"More matches".into(),
-									Self::read_conversation_matches,
-									cx,
-								))
-							},
-						)
-						.when(self.timeline.native.older_cursor.is_some(), |row| {
-							row.child(if self.timeline.native.task.is_some() {
-								crate::ui_loading::loading("Loading earlier history")
-									.into_any_element()
-							} else {
-								self.workspace_action(
+						.child(count),
+				)
+			});
+		let field = gpui::div()
+			.flex_1()
+			.min_w_0()
+			.h(gpui::px(32.))
+			.flex()
+			.items_center()
+			.pl(gpui::px(9.))
+			.pr(gpui::px(ui_theme::CONTROL_INSET))
+			.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+			.rounded(gpui::px(ui_theme::CONTROL_RADIUS))
+			.border_1()
+			.border_color(if input_focused { accent.opacity(0.62) } else { muted.opacity(0.26) })
+			.bg(ui_theme::rgba(ui_theme::FIELD_MATERIAL))
+			.text_color(muted)
+			.child(workspace_symbols::icon_sized(Symbol::ActivitySearch, 14.))
+			.child(
+				gpui::div()
+					.debug_selector(|| "conversation-find-input-slot".into())
+					.flex_1()
+					.min_w_0()
+					.h_full()
+					.child(input.clone()),
+			)
+			.child(status)
+			.child(gpui::div().flex_none().w(gpui::px(1.)).h(gpui::px(14.)).bg(muted.opacity(0.26)))
+			.child(navigation);
+		let header = gpui::div()
+			.debug_selector(|| "conversation-find-header".into())
+			.w_full()
+			.flex()
+			.items_center()
+			.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+			.child(field)
+			.child(self.find_options_button(cx))
+			.child(Self::find_icon_button(
+				"find-close",
+				"Close find",
+				workspace_symbols::icon_sized(Symbol::Close, 12.),
+				true,
+				cx,
+				Self::close_conversation_find,
+			));
+
+		Some(
+			super::super::workspace_size::conversation_column(
+				gpui::div()
+					.debug_selector(|| "conversation-find".into())
+					.flex_none()
+					.px(gpui::px(ui_theme::CONVERSATION_INSET))
+					.pt(gpui::px(6.))
+					.pb(gpui::px(8.))
+					.flex()
+					.flex_col()
+					.gap_1()
+					.key_context("ConversationFind")
+					.on_action(cx.listener(|s, _: &crate::shell::NextMatch, _, cx| {
+						s.select_conversation_match(false, cx)
+					}))
+					.on_action(cx.listener(|s, _: &crate::shell::PreviousMatch, _, cx| {
+						s.select_conversation_match(true, cx)
+					}))
+					.on_action(cx.listener(|s, _: &crate::shell::CloseFind, _, cx| {
+						s.close_conversation_find(cx)
+					}))
+					.child(header)
+					.child(
+						gpui::div()
+							.h(gpui::px(28.))
+							.flex_none()
+							.flex()
+							.items_center()
+							.gap_2()
+							.when(has_older, |row| {
+								row.child(self.workspace_action_with_availability(
 									"find-earlier".into(),
 									"Search earlier activity".into(),
+									earlier_available,
 									|s, cx| {
-										if let Some(binding) = s.timeline.native.binding.clone() {
-											s.timeline.native.find.searching_earlier = true;
+										if s.conversation_find_open()
+											&& let Some(binding) = s.timeline.native.binding.clone()
+										{
 											s.load_native_timeline(
 												&binding.work,
 												&binding.thread,
@@ -294,90 +688,376 @@ impl AgentSurface {
 										}
 									},
 									cx,
-								)
+								))
 							})
-						}),
-				)
-				.into_any_element(),
+							.when(can_search_more, |row| {
+								row.child(self.workspace_action(
+									"find-more".into(),
+									"More matches".into(),
+									Self::read_conversation_matches,
+									cx,
+								))
+							})
+							.when(find.search.failed, |row| {
+								row.child(crate::shell::agent_surface::muted(
+									"Message search unavailable.",
+								))
+								.child(self.workspace_action(
+									"find-retry".into(),
+									"Retry".into(),
+									Self::read_conversation_matches,
+									cx,
+								))
+							}),
+					),
+			)
+			.into_any_element(),
 		)
 	}
 
+	fn find_options_button(&self, cx: &Context<Self>) -> AnyElement {
+		let find = &self.timeline.native.find;
+		let open = find.options_open;
+		let active = find.options != ConversationSearchOptions::default();
+		let bounds = find.options_bounds.clone();
+		ui_theme::inline_icon_button("find-options", "Find options")
+			.relative()
+			.w(gpui::px(20.))
+			.aria_expanded(open)
+			.hover_hint("Find options")
+			.when(active, |button| {
+				button
+					.bg(ui_theme::rgba(ui_theme::SELECTED_FILL))
+					.text_color(ui_theme::rgb(ui_theme::ACCENT))
+			})
+			.child(workspace_symbols::icon_sized(Symbol::Settings, 14.))
+			.child(
+				gpui::canvas(move |rect, _, _| bounds.set(Some(rect)), |_, _, _, _| {})
+					.absolute()
+					.inset_0(),
+			)
+			.on_click(cx.listener(|s, _, window, cx| {
+				s.toggle_find_options(window, cx);
+				cx.stop_propagation();
+			}))
+			.on_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, window, cx| {
+				if !event.is_held
+					&& ["enter", "space", "down"].contains(&event.keystroke.key.as_str())
+				{
+					s.toggle_find_options(window, cx);
+					cx.stop_propagation();
+				}
+			}))
+			.into_any_element()
+	}
+
+	fn toggle_find_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let find = &mut self.timeline.native.find;
+		if find.options_open {
+			self.dismiss_find_options(cx);
+			return;
+		}
+		find.options_open = true;
+		find.options_parent = Some(window.window_handle());
+		let focus = find.option_focus.get_or_insert_with(|| [cx.focus_handle(), cx.focus_handle()]);
+		window.focus(&focus[0], cx);
+		cx.notify();
+	}
+
+	fn find_options_popover(&self, visible: bool, cx: &Context<Self>) -> impl IntoElement {
+		let find = &self.timeline.native.find;
+		let bounds = find.options_bounds.clone();
+		let trigger = bounds.get().unwrap_or_default();
+		let owner = cx.entity().downgrade();
+		let dismiss = owner.clone();
+		let popup = crate::ui_motion::popover_lazy(
+			"find-options-popover",
+			visible && find.options_open,
+			move |_, cx| {
+				owner
+					.update(cx, |s, cx| s.find_options_menu(cx))
+					.unwrap_or_else(|_| gpui::div().into_any_element())
+			},
+		)
+		.trigger(bounds)
+		.focus(find.option_focus.as_ref().map(|focus| focus[0].clone()))
+		.on_dismiss(move |cx| {
+			let _ = dismiss.update(cx, |s, cx| {
+				s.timeline.native.find.options_open = false;
+				cx.notify();
+			});
+		});
+		gpui::deferred(
+			gpui::anchored()
+				.anchor(gpui::Anchor::TopRight)
+				.position(gpui::point(
+					trigger.right() + gpui::px(ui_theme::POPOVER_PADDING),
+					trigger.bottom(),
+				))
+				.snap_to_window_with_margin(gpui::px(ui_theme::CONTROL_MARGIN))
+				.child(gpui::div().w(gpui::px(184.)).child(popup)),
+		)
+		.priority(3)
+	}
+
+	fn find_options_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+		let find = &self.timeline.native.find;
+		let Some(focus) = &find.option_focus else { return gpui::div().into_any_element() };
+		let navigation = focus.clone();
+		let options = find.options;
+		let mut menu = gpui::div()
+			.id("find-options-menu")
+			.role(gpui::Role::Menu)
+			.aria_label("Find options")
+			.tab_group()
+			.occlude()
+			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.on_action(cx.listener(|s, _: &crate::shell::CloseFind, _, cx| {
+				s.dismiss_find_options(cx);
+				cx.stop_propagation();
+			}))
+			.on_key_down(cx.listener(move |s, event: &gpui::KeyDownEvent, window, cx| {
+				match event.keystroke.key.as_str() {
+					"up" | "down" => {
+						let next = usize::from(navigation[0].is_focused(window));
+						window.focus(&navigation[next], cx);
+					},
+					"escape" => s.dismiss_find_options(cx),
+					_ => return,
+				}
+				cx.stop_propagation();
+			}))
+			.on_mouse_down_out(cx.listener(|s, event: &gpui::MouseDownEvent, _, cx| {
+				let find = &mut s.timeline.native.find;
+				if !find.options_bounds.get().is_some_and(|bounds| bounds.contains(&event.position))
+				{
+					find.options_open = false;
+					cx.notify();
+				}
+			}));
+		for (index, (id, label, checked)) in [
+			("find-match-case", "Match case", options.case_sensitive),
+			("find-whole-word", "Whole word", options.whole_word),
+		]
+		.into_iter()
+		.enumerate()
+		{
+			let row = ui_theme::menu_row(id, true)
+				.debug_selector(move || id.into())
+				.role(gpui::Role::MenuItemCheckBox)
+				.aria_label(label)
+				.aria_toggled(if checked { gpui::Toggled::True } else { gpui::Toggled::False })
+				.track_focus(&focus[index])
+				.flex()
+				.items_center()
+				.gap_2()
+				.child(gpui::div().flex_1().child(label))
+				.child(workspace_symbols::menu_check(checked));
+			menu = menu.child(crate::shell::agent_surface::catalog_action(
+				row,
+				cx,
+				move |s, _, cx| {
+					let options = &mut s.timeline.native.find.options;
+					let option = if index == 0 {
+						&mut options.case_sensitive
+					} else {
+						&mut options.whole_word
+					};
+					*option = !*option;
+					s.refresh_conversation_find(cx);
+				},
+			));
+		}
+		menu.into_any_element()
+	}
+
+	fn dismiss_find_options(&mut self, cx: &mut Context<Self>) {
+		let find = &mut self.timeline.native.find;
+		find.options_open = false;
+		if let (Some(parent), Some(input)) = (find.options_parent.take(), &find.input) {
+			let focus = input.focus_handle(cx);
+			cx.defer(move |cx| {
+				let _ = parent.update(cx, |_, window, cx| {
+					window.activate_window();
+					window.focus(&focus, cx);
+				});
+			});
+		}
+		cx.notify();
+	}
+
+	fn find_icon_button(
+		id: &'static str,
+		label: &'static str,
+		icon: impl IntoElement,
+		enabled: bool,
+		cx: &Context<Self>,
+		action: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+	) -> AnyElement {
+		if enabled {
+			crate::shell::agent_surface::catalog_action(
+				ui_theme::inline_icon_button(id, label)
+					.w(gpui::px(20.))
+					.hover_hint(label)
+					.child(icon),
+				cx,
+				move |s, _, cx| action(s, cx),
+			)
+		} else {
+			ui_theme::inline_action_slot()
+				.w(gpui::px(20.))
+				.id(id)
+				.debug_selector(move || id.into())
+				.role(gpui::Role::Label)
+				.aria_label(format!("{label} (unavailable)"))
+				.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+				.opacity(0.42)
+				.child(icon)
+				.into_any_element()
+		}
+	}
+
 	fn read_conversation_matches(&mut self, cx: &mut Context<Self>) {
+		let find = &self.timeline.native.find;
+		let query = find.query.trim();
+		if query.is_empty() || find.search.task.is_some() || !self.conversation_find_open() {
+			return;
+		}
 		let Some(binding) = self.timeline.native.binding.clone() else { return };
 		let Some(profile) = self.profile.clone() else { return };
 		let source = self.snapshot.as_ref().and_then(|s| s.runtime_source.clone());
-		let find = &mut self.timeline.native.find;
-		let query = find.query.trim().to_owned();
-		if query.is_empty() || find.search.task.is_some() {
-			return;
-		}
+		let query = query.to_owned();
 		let cursor = find.search.cursor.clone();
-		find.search.failed = false;
-		find.search.task = Some(cx.spawn(async move |surface, cx| {
+		let options = find.options;
+		let id = Rc::new(());
+		let request_id = id.clone();
+		let task = cx.spawn(async move |surface, cx| {
 			let executor = cx.background_executor().clone();
 			if cursor.is_none() {
-				executor.timer(std::time::Duration::from_millis(180)).await;
+				executor.timer(Duration::from_millis(180)).await;
 			}
 			let expected = binding.clone();
 			let term = query.clone();
-			let page = executor
-				.spawn(async move {
-					let runtime =
-						tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-					runtime
-						.block_on(AgentClient::new(profile).search_conversation(
-							EntityId::new(binding.work).ok()?,
-							EntityId::new(binding.thread).ok()?,
-							WireText::new(term).ok()?,
-							cursor,
-						))
-						.ok()
-						.flatten()
-				})
-				.await;
+			let read = executor.spawn(async move {
+				let runtime =
+					tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+				runtime
+					.block_on(AgentClient::new(profile).search_conversation_with_options(
+						EntityId::new(binding.work).ok()?,
+						EntityId::new(binding.thread).ok()?,
+						WireText::new(term).ok()?,
+						options,
+						cursor,
+					))
+					.ok()
+					.flatten()
+			});
+			let page = match select(read, executor.timer(Duration::from_millis(250))).await {
+				Either::Left((page, _)) => page,
+				Either::Right(((), read)) => {
+					let _ = surface.update(cx, |s, cx| {
+						if s.find_search_scope_matches(&expected, source.as_ref(), &query, options)
+							&& let Some(request) =
+								s.timeline.native.find.search.request_mut(&request_id)
+						{
+							request.show_pending = true;
+							cx.notify();
+						}
+					});
+					read.await
+				},
+			};
 			let _ = surface.update(cx, |s, cx| {
-				s.timeline.native.find.search.task = None;
-				if !s.conversation_find_open()
-					|| s.timeline.native.binding.as_ref() != Some(&expected)
-					|| s.snapshot.as_ref().and_then(|s| s.runtime_source.as_ref())
-						!= source.as_ref()
-					|| s.timeline.native.find.query.trim() != query
-				{
+				if !s.timeline.native.find.search.finish(&request_id) {
 					return;
 				}
-				let search = &mut s.timeline.native.find.search;
-				if let Some(page) = page {
-					search.hits.extend(page.data);
-					search.cursor = page.next_cursor;
-					if s.selected_find_target().is_none() {
-						s.select_conversation_match(false, cx);
-					}
-				} else {
-					search.failed = true;
+				if s.find_search_scope_matches(&expected, source.as_ref(), &query, options) {
+					s.timeline.native.find.apply_search_page(page);
 				}
 				cx.notify();
 			});
-		}));
+		});
+		self.timeline.native.find.search.task =
+			Some(SearchTask { id, show_pending: false, _task: task });
 	}
 
-	fn selected_find_target(&self) -> Option<Target> {
+	fn find_search_scope_matches(
+		&self,
+		binding: &native_timeline::Binding,
+		source: Option<&EntityId>,
+		query: &str,
+		options: ConversationSearchOptions,
+	) -> bool {
+		self.conversation_find_open()
+			&& self.timeline.native.binding.as_ref() == Some(binding)
+			&& self.snapshot.as_ref().and_then(|s| s.runtime_source.as_ref()) == source
+			&& self.timeline.native.find.query.trim() == query
+			&& self.timeline.native.find.options == options
+	}
+
+	fn selected_find_index(&self, targets: &[Target]) -> Option<usize> {
+		let native = &self.timeline.native;
+		let find = &native.find;
+		if let Some(index) = find.search.selected {
+			let identity = indexed_match_identity(find.search.hits.get(index)?);
+			return targets.iter().position(|target| match target {
+				Target::Message(candidate) => *candidate == index,
+				Target::Loaded((position, kind, id)) if id == identity.2 => {
+					let key = (*position, *kind, id.as_str());
+					native
+						.entries
+						.binary_search_by(|entry| native_timeline::key(entry).cmp(&key))
+						.ok()
+						.and_then(|i| self.loaded_match_identity(&native.entries[i]))
+						== Some(identity)
+				},
+				_ => false,
+			});
+		}
+
+		let current = find.current.as_ref()?;
+		let identity = find.retained.as_ref().filter(|retained| &retained.key == current).and_then(
+			|retained| {
+				Some((retained.thread.as_deref()?, retained.turn.as_str(), current.2.as_str()))
+			},
+		);
+		targets.iter().position(|target| match target {
+			Target::Loaded(key) => key == current,
+			Target::Message(index) => identity.is_some_and(|identity| {
+				find.search
+					.hits
+					.get(*index)
+					.is_some_and(|hit| indexed_match_identity(hit) == identity)
+			}),
+		})
+	}
+
+	fn loaded_match_identity<'a>(
+		&'a self,
+		entry: &'a AgentTimelineEntry,
+	) -> Option<MatchIdentity<'a>> {
+		match &entry.content {
+			AgentTimelineContent::Item { turn_id, item_id, .. } =>
+				Some((self.entry_thread(entry)?, turn_id.as_str(), item_id.as_str())),
+			_ => None,
+		}
+	}
+
+	fn conversation_targets(&self) -> Rc<[Target]> {
 		let find = &self.timeline.native.find;
-		find.search
-			.selected
-			.map(Target::Message)
-			.or_else(|| find.current.clone().map(Target::Loaded))
-	}
+		// Streamed drafts can change without a timeline page update.
+		let saved_text_only = self
+			.conversation_work()
+			.as_ref()
+			.and_then(|work| self.native_live_messages(work))
+			.is_none_or(|messages| messages.is_empty());
+		if saved_text_only && let Some(targets) = find.targets.borrow().as_ref() {
+			return targets.clone();
+		}
 
-	fn conversation_targets(&self) -> Vec<Target> {
 		let loaded = self.matching_entries();
-		let mut seen: std::collections::HashSet<_> = loaded
-			.iter()
-			.filter_map(|entry| match &entry.content {
-				AgentTimelineContent::Item { turn_id, item_id, .. } =>
-					Some((self.entry_thread(entry)?, turn_id.as_str(), item_id.as_str())),
-				_ => None,
-			})
-			.collect();
+		let mut seen: std::collections::HashSet<_> =
+			loaded.iter().filter_map(|entry| self.loaded_match_identity(entry)).collect();
 		let mut targets: Vec<_> =
 			loaded.into_iter().map(|entry| Target::Loaded(entry_key(entry))).collect();
 		targets.extend(
@@ -388,19 +1068,24 @@ impl AgentSurface {
 				.hits
 				.iter()
 				.enumerate()
-				.filter(|(_, h)| {
-					seen.insert((h.thread_id.as_str(), h.turn_id.as_str(), h.item_id.as_str()))
-				})
+				.filter(|(_, hit)| seen.insert(indexed_match_identity(hit)))
 				.map(|(i, _)| Target::Message(i)),
 		);
+		let targets: Rc<[Target]> = targets.into();
+		if saved_text_only {
+			*find.targets.borrow_mut() = Some(targets.clone());
+		}
+
 		targets
 	}
 
 	fn matching_entries(&self) -> Vec<&AgentTimelineEntry> {
-		let query = self.timeline.native.find.query.trim().to_lowercase();
+		let find = &self.timeline.native.find;
+		let query = find.query.trim();
 		if query.is_empty() {
 			return Vec::new();
 		}
+		let matcher = ConversationSearchMatcher::new(query, find.options);
 		let work = self.conversation_work();
 		let hidden: std::collections::BTreeSet<_> =
 			crate::shell::agent_surface::voice::history::groups(&self.timeline.native.entries)
@@ -418,7 +1103,7 @@ impl AgentSurface {
 					return false;
 				}
 				let text = self.find_entry_text(entry, work.as_ref());
-				text.to_lowercase().contains(&query)
+				matcher.is_match(text)
 			})
 			.map(|(_, entry)| entry)
 			.collect()
@@ -444,9 +1129,11 @@ impl AgentSurface {
 	}
 
 	pub(super) fn select_conversation_match(&mut self, previous: bool, cx: &mut Context<Self>) {
+		if !self.conversation_find_open() {
+			return;
+		}
 		let matches = self.conversation_targets();
-		let selected = self.selected_find_target();
-		let index = matches.iter().position(|target| Some(target) == selected.as_ref());
+		let index = self.selected_find_index(&matches);
 		let next = match (index, previous, matches.len()) {
 			(_, _, 0) => None,
 			(Some(index), true, count) => Some((index + count - 1) % count),
@@ -454,9 +1141,7 @@ impl AgentSurface {
 			(None, true, count) => Some(count - 1),
 			(None, false, _) => Some(0),
 		};
-		self.timeline.native.find.retained = None;
-		self.timeline.native.find.current = None;
-		self.timeline.native.find.search.selected = None;
+		self.clear_find_selection(false);
 		match next.map(|index| &matches[index]) {
 			Some(Target::Message(index)) => {
 				let Some(binding) = self.timeline.native.binding.as_ref() else { return };
@@ -490,11 +1175,16 @@ impl AgentSurface {
 			let work = self.conversation_work();
 			let live =
 				work.as_ref().and_then(|work| self.native_item_draft(work, kind, turn_id, item_id));
+			let text = live.map_or(text, |message| &message.text);
+			let find = &self.timeline.native.find;
+			let matcher = ConversationSearchMatcher::new(find.query.trim(), find.options);
 			self.timeline.native.find.retained = Some(Retained {
 				key: entry_key(entry),
+				thread: self.entry_thread(entry).map(str::to_owned),
 				turn: turn_id.clone(),
-				text: live.map_or(text, |message| &message.text).clone(),
+				text: text.clone(),
 				truncated: live.map_or(*truncated, |message| message.truncated),
+				excerpt: Excerpt::from_source(&entry.content, text, &matcher),
 			});
 		}
 		if let Some(key) = &self.timeline.native.find.current {
@@ -508,14 +1198,33 @@ impl AgentSurface {
 		cx.notify();
 	}
 
-	pub(in super::super) fn located_match_excerpt(&self) -> Option<String> {
+	fn located_match(&self) -> Option<&ConversationMatch> {
 		let find = &self.timeline.native.find;
-		find.search.hits.get(find.search.selected?).map(|hit| hit.snippet.clone())
+		find.search.hits.get(find.search.selected?)
+	}
+
+	pub(in super::super) fn located_find_excerpt(
+		&self,
+		content: &AgentTimelineContent,
+	) -> (bool, Option<StyledText>) {
+		let Some(hit) = self.located_match() else { return (false, None) };
+		let find = &self.timeline.native.find;
+		let matcher = ConversationSearchMatcher::new(find.query.trim(), find.options);
+		let excerpt = match content {
+			AgentTimelineContent::Item { text, .. } =>
+				Excerpt::from_source(content, text, &matcher),
+			_ => None,
+		}
+		.unwrap_or_else(|| Excerpt::literal(hit.snippet.clone()));
+		(true, (!excerpt.visible_at_row_start).then(|| excerpt.render()))
 	}
 
 	pub(super) fn is_conversation_match(&self, entry: &AgentTimelineEntry) -> bool {
-		self.timeline.native.find.open
-			&& self.timeline.native.find.current.as_ref() == Some(&entry_key(entry))
+		let find = &self.timeline.native.find;
+		find.open
+			&& find.current.as_ref().is_some_and(|(position, kind, id)| {
+				native_timeline::key(entry) == (*position, *kind, id.as_str())
+			})
 	}
 
 	pub(super) fn find_retained_text(&self, turn: &str, item: &str) -> Option<(&str, bool)> {
@@ -525,12 +1234,33 @@ impl AgentSurface {
 			.retained
 			.as_ref()
 			.filter(|retained| {
-				self.conversation_find_open()
-					&& self.timeline.native.find.current.as_ref() == Some(&retained.key)
-					&& retained.turn == turn
+				retained.turn == turn
 					&& retained.key.2 == item
+					&& self.timeline.native.find.current.as_ref() == Some(&retained.key)
+					&& self.conversation_find_open()
 			})
 			.map(|retained| (retained.text.as_str(), retained.truncated))
+	}
+
+	pub(super) fn find_current_excerpt(
+		&self,
+		entry: &AgentTimelineEntry,
+		folded: bool,
+	) -> Option<StyledText> {
+		if !self.is_conversation_match(entry) {
+			return None;
+		}
+		let find = &self.timeline.native.find;
+		if let Some(excerpt) = find.retained.as_ref().and_then(|retained| retained.excerpt.as_ref())
+		{
+			return (folded || !excerpt.visible_at_row_start).then(|| excerpt.render());
+		}
+		let work = self.conversation_work();
+		let text = self.find_entry_text(entry, work.as_ref());
+		let matcher = ConversationSearchMatcher::new(find.query.trim(), find.options);
+		let excerpt = Excerpt::from_source(&entry.content, text, &matcher)
+			.unwrap_or_else(|| Excerpt::literal(match_excerpt(text, 0..0)));
+		(folded || !excerpt.visible_at_row_start).then(|| excerpt.render())
 	}
 
 	pub(super) fn find_result_row(
@@ -541,23 +1271,19 @@ impl AgentSurface {
 		if !self.is_conversation_match(entry) {
 			return body;
 		}
-		let work = self.conversation_work();
-		let text = self.find_entry_text(entry, work.as_ref());
-		let query = self.timeline.native.find.query.trim().to_lowercase();
-		let line = match_excerpt(text, &query);
 		gpui::div()
 			.debug_selector(|| "conversation-find-current".into())
 			.w_full()
 			.min_w_0()
 			.border_l_2()
-			.border_color(ui_theme::rgb(ui_theme::BLUE))
+			.border_color(ui_theme::rgb(ui_theme::ACCENT))
 			.pl_2()
-			.child(
+			.children(self.find_current_excerpt(entry, false).map(|line| {
 				gpui::div()
-					.text_color(ui_theme::rgb(ui_theme::BLUE))
+					.text_color(ui_theme::rgb(ui_theme::ACCENT))
 					.text_size(gpui::px(12.))
-					.child(SharedString::from(line)),
-			)
+					.child(line)
+			}))
 			.child(body)
 			.into_any_element()
 	}
@@ -568,29 +1294,34 @@ fn entry_key(entry: &AgentTimelineEntry) -> Key {
 	(position, kind, id.into())
 }
 
-/// Keep the matching term visible even in one long output line. Map folded text
-/// back to original UTF-8 boundaries because one character can lowercase to two.
-fn match_excerpt(text: &str, query: &str) -> String {
-	let line = text.lines().find(|line| line.to_lowercase().contains(query)).unwrap_or(text);
-	let offset = line.to_lowercase().find(query).unwrap_or(0);
-	let mut folded_bytes = 0;
-	let characters: Vec<_> = line.chars().collect();
-	let start = characters
-		.iter()
-		.position(|ch| {
-			let here = folded_bytes;
-			folded_bytes += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
-			here >= offset
-		})
-		.unwrap_or(0)
-		.saturating_sub(80);
-	let count = query.chars().count().max(180) + 80;
+fn indexed_match_identity(hit: &ConversationMatch) -> MatchIdentity<'_> {
+	(hit.thread_id.as_str(), hit.turn_id.as_str(), hit.item_id.as_str())
+}
+
+/// Retain the complete match even on one long output line.
+fn match_excerpt(text: &str, matched: Range<usize>) -> String {
+	let (start, end, before, after) = excerpt_bounds(text, matched);
 	format!(
 		"{}{}{}",
-		if start > 0 { "…" } else { "" },
-		characters.iter().skip(start).take(count).collect::<String>(),
-		if characters.len() > start + count { "…" } else { "" }
+		if before { "…" } else { "" },
+		&text[start..end],
+		if after { "…" } else { "" }
 	)
+}
+
+fn excerpt_bounds(text: &str, matched: Range<usize>) -> (usize, usize, bool, bool) {
+	let line_start = text[..matched.start].rfind('\n').map_or(0, |offset| offset + 1);
+	let line_end = text[matched.end..].find('\n').map_or(text.len(), |offset| matched.end + offset);
+	let start = text[line_start..matched.start]
+		.char_indices()
+		.rev()
+		.nth(79)
+		.map_or(line_start, |(offset, _)| line_start + offset);
+	let end = text[matched.end..line_end]
+		.char_indices()
+		.nth(180)
+		.map_or(line_end, |(offset, _)| matched.end + offset);
+	(start, end, start > line_start, end < line_end)
 }
 
 #[cfg(test)]
@@ -602,6 +1333,74 @@ mod tests {
 		AppContext as _, Focusable as _, InteractiveElement as _, ParentElement as _, Styled as _,
 	};
 
+	#[gpui::test]
+	fn context_reveal_clips_both_directions_at_the_final_row_positions(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use gpui::IntoElement as _;
+		use std::{cell::RefCell, rc::Rc, time::Duration};
+
+		const ROWS: [&str; 5] = ["earlier-1", "earlier-2", "hit", "later-1", "later-2"];
+		type Sample = (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>);
+
+		struct Probe {
+			reveal: super::ContextReveal,
+			samples: Rc<RefCell<[Option<Sample>; ROWS.len()]>>,
+		}
+		impl gpui::Render for Probe {
+			fn render(
+				&mut self,
+				_: &mut gpui::Window,
+				cx: &mut gpui::Context<Self>,
+			) -> impl gpui::IntoElement {
+				let rows = ROWS.into_iter().enumerate().map(|(i, key)| {
+					let samples = self.samples.clone();
+					let row = gpui::canvas(
+						|_, _, _| (),
+						move |bounds, (), window, _| {
+							samples.borrow_mut()[i] = Some((bounds, window.content_mask().bounds));
+						},
+					)
+					.h(gpui::px(20.))
+					.w_full();
+					(key, row.into_any_element())
+				});
+				let gap = gpui::px(4.);
+				gpui::div().w_full().flex().flex_col().gap(gap).children(self.reveal.rows(
+					rows,
+					gap,
+					cx.background_executor().now(),
+				))
+			}
+		}
+
+		let samples = Rc::new(RefCell::new([None; ROWS.len()]));
+		let (_, visual) = cx.add_window_view(|_, cx| {
+			let now = cx.background_executor().now();
+			let mut reveal = super::ContextReveal::default();
+			reveal.reveal(true, ROWS[..2].iter().map(|key| key.to_string()), now);
+			reveal.reveal(false, ROWS[3..].iter().map(|key| key.to_string()), now);
+			Probe { reveal, samples: samples.clone() }
+		});
+		visual.executor().advance_clock(Duration::from_millis(45));
+		visual.update(crate::ui_frame::draw_frame);
+		let moving = samples.borrow().map(Option::unwrap);
+		let (above_first, above_mask) = moving[0];
+		let (below_first, below_mask) = moving[3];
+		assert!(above_mask.top() > above_first.top());
+		assert_eq!(above_mask.bottom(), moving[1].0.bottom());
+		assert_eq!(below_mask.top(), below_first.top());
+		assert!(below_mask.bottom() < moving[4].0.bottom());
+		assert!(moving[2].1.contains(&moving[2].0.center()));
+
+		visual.executor().advance_clock(Duration::from_millis(150));
+		visual.update(crate::ui_frame::draw_frame);
+		let settled = samples.borrow().map(Option::unwrap);
+		assert_eq!(moving.map(|(row, _)| row), settled.map(|(row, _)| row));
+		assert_eq!(settled[0].1, settled[2].1);
+		assert_eq!(settled[4].1, settled[2].1);
+	}
+
 	struct FocusFixture {
 		surface: gpui::Entity<AgentSurface>,
 		pane: gpui::FocusHandle,
@@ -612,7 +1411,14 @@ mod tests {
 			_: &mut gpui::Window,
 			_: &mut gpui::Context<Self>,
 		) -> impl gpui::IntoElement {
-			gpui::div().size_full().track_focus(&self.pane).child(self.surface.clone())
+			gpui::div()
+				.size_full()
+				.track_focus(&self.pane)
+				.on_action(|_: &crate::shell::FocusNext, window, cx| {
+					window.focus_next(cx);
+					cx.stop_propagation();
+				})
+				.child(self.surface.clone())
 		}
 	}
 
@@ -623,13 +1429,19 @@ mod tests {
 		Composer,
 	}
 
+	enum FindClose {
+		InputEscape,
+		ToolbarEscape,
+		Button,
+	}
+
 	#[gpui::test]
 	fn find_escape_and_close_restore_the_original_focus_even_after_reopening(
 		cx: &mut gpui::TestAppContext,
 	) {
 		cx.update(crate::shell::bind_keys);
 		for source in [FocusSource::Unfocused, FocusSource::Pane, FocusSource::Composer] {
-			for close_button in [false, true] {
+			for close in [FindClose::InputEscape, FindClose::ToolbarEscape, FindClose::Button] {
 				let (fixture, visual) = cx.add_window_view(|_, cx| {
 					let surface = cx.new(AgentSurface::new);
 					surface.update(cx, prepare);
@@ -658,11 +1470,32 @@ mod tests {
 				});
 				visual.run_until_parked();
 				visual.update(crate::ui_frame::draw_current_frame);
-				if close_button {
-					let close = visual.debug_bounds("find-close").expect("find close button");
-					visual.simulate_click(close.center(), Default::default());
-				} else {
-					visual.simulate_keystrokes("escape");
+				match close {
+					FindClose::InputEscape => visual.simulate_keystrokes("escape"),
+					FindClose::ToolbarEscape => {
+						surface.update(visual, |s, cx| {
+							s.timeline.native.find.input.as_ref().unwrap().update(
+								cx,
+								|input, cx| {
+									input.set_content("needle", cx);
+								},
+							);
+						});
+						visual.run_until_parked();
+						visual.executor().advance_clock(std::time::Duration::from_millis(220));
+						visual.update(crate::ui_frame::draw_frame);
+						let input_focus = visual.update(|window, cx| window.focused(cx));
+						visual.simulate_keystrokes("tab");
+						let toolbar_focus = visual.update(|window, cx| window.focused(cx));
+						assert!(toolbar_focus.is_some() && toolbar_focus != input_focus);
+						visual.simulate_keystrokes("escape");
+					},
+					FindClose::Button => {
+						visual.executor().advance_clock(std::time::Duration::from_millis(220));
+						visual.update(crate::ui_frame::draw_frame);
+						let close = visual.debug_bounds("find-close").expect("find close button");
+						visual.simulate_click(close.center(), Default::default());
+					},
 				}
 				visual.run_until_parked();
 				assert_eq!(visual.update(|window, cx| window.focused(cx)), original);
@@ -676,6 +1509,199 @@ mod tests {
 				});
 			}
 		}
+	}
+
+	#[gpui::test]
+	fn find_returns_focus_to_an_originating_child_window(cx: &mut gpui::TestAppContext) {
+		let mut child_cx = cx.clone();
+		let (fixture, child) = child_cx.add_window_view(|_, cx| FocusFixture {
+			surface: cx.new(AgentSurface::new),
+			pane: cx.focus_handle(),
+		});
+		let focus = fixture.read_with(child, |fixture, _| fixture.pane.clone());
+		let origin = child.update(|window, cx| {
+			window.activate_window();
+			window.focus(&focus, cx);
+			window.window_handle()
+		});
+
+		let (surface, main) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		surface.update(main, prepare);
+		main.update(|window, cx| {
+			surface.update(cx, |s, cx| {
+				s.open_conversation_find(window, cx);
+				// The real macOS composer captures this origin from its key child window.
+				s.timeline.native.find.return_focus = Some(super::ReturnFocus {
+					window: origin,
+					handle: Some(focus.clone()),
+					panel: None,
+				});
+			})
+		});
+		main.run_until_parked();
+		main.update(|window, cx| assert_eq!(cx.active_window(), Some(window.window_handle())));
+
+		child.update(|window, cx| window.blur(cx));
+		surface.update(main, |s, cx| s.close_conversation_find(cx));
+		main.run_until_parked();
+		child.update(|window, cx| {
+			assert_eq!(cx.active_window(), Some(origin));
+			assert_eq!(window.focused(cx), Some(focus));
+		});
+	}
+
+	#[gpui::test]
+	fn find_toolbar_moves_the_transcript_continuously_in_both_directions(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use std::time::Duration;
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_300.), gpui::px(840.)));
+		surface.update(visual, prepare);
+		surface.read_with(visual, |s, _| assert!(s.native_composer_requested(true, true)));
+		let top = |visual: &mut gpui::VisualTestContext| {
+			visual.update(crate::ui_frame::draw_frame);
+			visual.debug_bounds("workspace-transcript").unwrap().top()
+		};
+		let closed = top(visual);
+		visual
+			.update(|window, cx| surface.update(cx, |s, cx| s.open_conversation_find(window, cx)));
+		surface.read_with(visual, |s, cx| {
+			assert!(s.conversation_find_open());
+			assert!(s.native_composer_requested(true, true));
+			assert_eq!(s.conversation_composer().read(cx).content(), "Keep this draft");
+		});
+		assert_eq!(top(visual), closed);
+		visual.executor().advance_clock(Duration::from_millis(80));
+		let opening = top(visual);
+		visual.executor().advance_clock(Duration::from_millis(160));
+		let open = top(visual);
+		assert!(closed < opening && opening < open);
+
+		surface.update(visual, |s, cx| s.close_conversation_find(cx));
+		assert_eq!(top(visual), open);
+		visual.executor().advance_clock(Duration::from_millis(80));
+		let closing = top(visual);
+		visual.executor().advance_clock(Duration::from_millis(160));
+		assert!(closed < closing && closing < open);
+		assert_eq!(top(visual), closed);
+	}
+
+	#[gpui::test]
+	fn find_results_and_background_reads_leave_the_toolbar_and_transcript_in_place(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(854.), gpui::px(840.)));
+		surface.update(visual, |s, cx| {
+			prepare(s, cx);
+			s.timeline.native.older_cursor = None;
+		});
+		visual
+			.update(|window, cx| surface.update(cx, |s, cx| s.open_conversation_find(window, cx)));
+		visual.update(crate::ui_frame::draw_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(220));
+		let bounds = |visual: &mut gpui::VisualTestContext| {
+			visual.update(crate::ui_frame::draw_frame);
+			[
+				"conversation-find-header",
+				"conversation-find-input-slot",
+				"conversation-find-status",
+				"find-previous",
+				"find-next",
+				"find-close",
+				"conversation-find",
+				"workspace-transcript",
+			]
+			.map(|id| visual.debug_bounds(id).unwrap())
+		};
+		let initial = bounds(visual);
+		surface
+			.read_with(visual, |s, _| assert!(s.timeline.native.find.targets.borrow().is_none()));
+		let transcript = visual.debug_bounds("conversation-content").unwrap();
+		let gutter = gpui::px(crate::ui_theme::CONVERSATION_INSET);
+		assert_eq!(initial[0].left(), transcript.left() + gutter);
+		assert_eq!(initial[0].right(), transcript.right() - gutter);
+
+		for (query, more, failed) in [
+			("needle", false, false),
+			("missing", false, false),
+			("missing", true, false),
+			("missing", false, true),
+		] {
+			surface.update(visual, |s, cx| {
+				let find = &mut s.timeline.native.find;
+				find.query = query.into();
+				find.invalidate_targets();
+				find.search.cursor = more.then(|| decodex_protocol::WireText::new("more").unwrap());
+				find.search.failed = failed;
+				cx.notify();
+			});
+			assert_eq!(bounds(visual), initial);
+		}
+
+		surface.update(visual, |s, cx| {
+			s.timeline.native.older_cursor = Some("older".into());
+			cx.notify();
+		});
+		assert_eq!(bounds(visual), initial);
+		let earlier = visual.debug_bounds("find-earlier").unwrap();
+		surface.update(visual, |s, cx| {
+			s.timeline.native.task =
+				Some(cx.spawn(async |_, _| std::future::pending::<()>().await));
+			cx.notify();
+		});
+		assert_eq!(bounds(visual), initial);
+		assert_eq!(visual.debug_bounds("find-earlier"), Some(earlier));
+	}
+
+	#[gpui::test]
+	fn find_menu_applies_both_options_in_place(cx: &mut gpui::TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(854.), gpui::px(840.)));
+		surface.update(visual, |s, cx| {
+			prepare(s, cx);
+			s.workspace.agent_tree_visible = false;
+		});
+		visual.update(|window, cx| {
+			surface.update(cx, |s, cx| {
+				s.open_conversation_find(window, cx);
+				let input = s.timeline.native.find.input.as_ref().unwrap().clone();
+				input.update(cx, |input, cx| input.set_content("NEEDLE", cx));
+			});
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(220));
+		let click = |visual: &mut gpui::VisualTestContext, name: &'static str| {
+			visual.update(crate::ui_frame::draw_frame);
+			let bounds = visual.debug_bounds(name).expect(name);
+			visual.simulate_click(bounds.center(), Default::default());
+			visual.run_until_parked();
+		};
+		surface.read_with(visual, |s, _| assert_eq!(s.conversation_targets().len(), 2));
+		click(visual, "find-options");
+		surface.read_with(visual, |s, _| assert!(s.timeline.native.find.options_open));
+		visual.executor().advance_clock(std::time::Duration::from_millis(180));
+		click(visual, "find-match-case");
+		surface.read_with(visual, |s, _| {
+			assert!(s.timeline.native.find.options.case_sensitive);
+			assert!(s.timeline.native.find.options_open);
+			assert!(s.conversation_targets().is_empty());
+		});
+		click(visual, "find-whole-word");
+		click(visual, "find-match-case");
+		visual.simulate_keystrokes("escape");
+		surface.update(visual, |s, cx| {
+			assert!(s.conversation_find_open());
+			let find = &s.timeline.native.find;
+			assert!(!find.options_open);
+			assert!(find.options.whole_word);
+			let input = find.input.as_ref().unwrap().clone();
+			input.update(cx, |input, cx| input.set_content("need", cx));
+		});
+		surface.read_with(visual, |s, _| assert!(s.conversation_targets().is_empty()));
 	}
 
 	fn item(position: u64, kind: &str, text: &str) -> AgentTimelineEntry {
@@ -766,7 +1792,7 @@ mod tests {
 			let find = &mut s.timeline.native.find;
 			find.open = true;
 			find.query = "needle".into();
-			find.search.hits = ["thread", "previous"]
+			let data = ["thread", "previous"]
 				.map(|thread| super::ConversationMatch {
 					thread_id: super::EntityId::new(thread).unwrap(),
 					turn_id: super::WireText::new("turn").unwrap(),
@@ -774,21 +1800,166 @@ mod tests {
 					snippet: "Earlier needle".into(),
 				})
 				.to_vec();
+			find.apply_search_page(Some(super::ConversationMatches { data, next_cursor: None }));
 			assert_eq!(s.conversation_targets().len(), 3);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "3 matches");
+			assert!(s.selected_find_index(&s.conversation_targets()).is_none());
+			assert!(!s.item_context_matches_source());
 			s.select_conversation_match(true, cx);
-			assert_eq!(s.located_match_excerpt().as_deref(), Some("Earlier needle"));
+			assert_eq!(s.located_match().map(|hit| hit.snippet.as_str()), Some("Earlier needle"));
 			assert!(s.is_located_item(Some("previous"), &s.timeline.native.entries[2].content));
 			assert!(!s.is_located_item(Some("thread"), &s.timeline.native.entries[2].content));
+		});
+	}
+
+	#[gpui::test]
+	fn find_keeps_the_selected_occurrence_when_saved_pages_change_its_representation(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			prepare(s, cx);
+			s.snapshot.as_mut().unwrap().runtime_source =
+				Some(super::EntityId::new("runtime").unwrap());
+			let binding = s.timeline.native.binding.clone().unwrap();
+			let find = &mut s.timeline.native.find;
+			find.open = true;
+			find.query = "needle".into();
+			let data = ["previous", "thread"].map(|thread| super::ConversationMatch {
+				thread_id: super::EntityId::new(thread).unwrap(),
+				turn_id: super::WireText::new("turn").unwrap(),
+				item_id: super::WireText::new("item-5").unwrap(),
+				snippet: "Indexed needle".into(),
+			});
+			find.apply_search_page(Some(super::ConversationMatches {
+				data: data.to_vec(),
+				next_cursor: None,
+			}));
+			s.select_conversation_match(true, cx);
+			assert_eq!(s.selected_find_index(&s.conversation_targets()), Some(3));
+			assert_eq!(s.timeline.native.find.search.selected, Some(1));
+
+			s.reset_item_context();
+			let older = page(
+				vec![
+					item(4, "agentMessage", "Previous loaded needle"),
+					item(5, "agentMessage", "Indexed needle"),
+				],
+				None,
+			);
+			assert!(s.timeline.native.prepend(&binding, "older", older));
+			let saved = s.conversation_targets();
+			assert_eq!(saved.len(), 5, "the other thread's occurrence remains distinct");
+			assert_eq!(s.selected_find_index(&saved), Some(1));
+			assert!(matches!(&saved[4], super::Target::Message(0)));
+
+			s.select_conversation_match(false, cx);
+			assert_eq!(s.timeline.native.find.current.as_ref().unwrap().0, 11);
+			s.select_conversation_match(true, cx);
+			assert_eq!(s.timeline.native.find.current.as_ref().unwrap().0, 5);
+
+			let new_window = page(vec![item(20, "agentMessage", "A recent needle")], None);
+			assert!(s.timeline.native.replace(binding, new_window));
+			let indexed = s.conversation_targets();
+			assert_eq!(s.selected_find_index(&indexed), Some(2));
+			assert!(matches!(&indexed[2], super::Target::Message(1)));
 		});
 	}
 
 	#[test]
 	fn find_excerpt_keeps_a_late_unicode_match_on_original_boundaries() {
 		let text = format!("İ{}目标 ABC{}", "长".repeat(500), "尾".repeat(500));
-		let excerpt = match_excerpt(&text, "目标 abc");
+		let matcher = super::ConversationSearchMatcher::new("目标 abc", Default::default());
+		let excerpt = match_excerpt(&text, matcher.find(&text).unwrap());
 		assert!(excerpt.contains("目标 ABC"));
 		assert!(excerpt.starts_with('…') && excerpt.ends_with('…'));
 		assert!(excerpt.chars().count() < 300);
+	}
+
+	#[test]
+	fn find_excerpt_formats_prose_and_preserves_literal_output() {
+		let text = "# **Needle** in `code` and \\*literal\\*";
+		let matcher = super::ConversationSearchMatcher::new("needle", Default::default());
+		let message = item(1, "agentMessage", text);
+		let excerpt = super::Excerpt::from_source(&message.content, text, &matcher).unwrap();
+		assert_eq!(excerpt.text.as_ref(), "Needle in code and *literal*");
+		assert_eq!(excerpt.highlights[0].0, 0..6);
+		assert!(excerpt.highlights[0].1.font_weight.is_some());
+		assert!(excerpt.visible_at_row_start);
+
+		let text = "Paragraph\n\n```sh\n**Needle** \\*literal\\*\n```";
+		let message = item(1, "agentMessage", text);
+		let excerpt = super::Excerpt::from_source(&message.content, text, &matcher).unwrap();
+		assert_eq!(excerpt.text.as_ref(), "**Needle** \\*literal\\*");
+		assert!(excerpt.highlights.is_empty());
+
+		let text = "**Needle** in output";
+		let command = item(2, "commandExecution", text);
+		let excerpt = super::Excerpt::from_source(&command.content, text, &matcher).unwrap();
+		assert_eq!(excerpt.text.as_ref(), text);
+		assert!(excerpt.highlights.is_empty());
+
+		let text = "[link label](/path/to/Needle)";
+		let message = item(3, "agentMessage", text);
+		let excerpt = super::Excerpt::from_source(&message.content, text, &matcher).unwrap();
+		assert_eq!(excerpt.text.as_ref(), text);
+		assert!(!excerpt.visible_at_row_start);
+	}
+
+	#[gpui::test]
+	fn find_keeps_fast_reads_quiet_and_ignores_a_superseded_search(cx: &mut gpui::TestAppContext) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			prepare(s, cx);
+			let id = super::Rc::new(());
+			let stale = super::Rc::new(());
+			let request =
+				|id| super::SearchTask { id, show_pending: false, _task: gpui::Task::ready(()) };
+			s.timeline.native.find.query = "not present".into();
+			s.timeline.native.find.search.task = Some(request(id.clone()));
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "");
+			assert!(!s.timeline.native.find.search.finish(&stale));
+			s.timeline.native.find.search.request_mut(&id).unwrap().show_pending = true;
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "Searching…");
+			assert!(s.timeline.native.find.search.finish(&id));
+			s.timeline.native.find.apply_search_page(None);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "No loaded matches");
+
+			s.timeline.native.find.search.task = Some(request(id.clone()));
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "No loaded matches");
+			assert!(s.timeline.native.find.search.finish(&id));
+			s.timeline.native.find.apply_search_page(Some(super::ConversationMatches {
+				data: vec![],
+				next_cursor: None,
+			}));
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "No matches");
+		});
+	}
+
+	#[gpui::test]
+	fn find_reuses_targets_until_saved_rows_change(cx: &mut gpui::TestAppContext) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			prepare(s, cx);
+			s.timeline.native.find.query = "needle".into();
+			let initial = s.conversation_targets();
+			assert_eq!(initial.len(), 2);
+			assert!(super::Rc::ptr_eq(&initial, &s.conversation_targets()));
+
+			let binding = s.timeline.native.binding.clone().unwrap();
+			let mut updated = s.timeline.native.entries.clone();
+			updated[2] = item(12, "agentMessage", "Replaced with no match");
+			assert!(s.timeline.native.refresh(binding.clone(), page(updated, Some("older"))));
+			let refreshed = s.conversation_targets();
+			assert_eq!(refreshed.len(), 1);
+			assert!(!super::Rc::ptr_eq(&initial, &refreshed));
+
+			let older = page(vec![item(8, "agentMessage", "Older needle")], None);
+			assert!(s.timeline.native.prepend(&binding, "older", older));
+			let expanded = s.conversation_targets();
+			assert_eq!(expanded.len(), 2);
+			assert!(!super::Rc::ptr_eq(&refreshed, &expanded));
+		});
 	}
 
 	#[gpui::test]
@@ -798,6 +1969,7 @@ mod tests {
 		cx.update(crate::shell::bind_keys);
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 		surface.update(visual, prepare);
+		visual.update(crate::ui_frame::draw_current_frame);
 		visual
 			.update(|window, cx| surface.update(cx, |s, cx| s.open_conversation_find(window, cx)));
 		surface.update(visual, |s, cx| {
@@ -811,25 +1983,62 @@ mod tests {
 		});
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(200));
+		visual.update(crate::ui_frame::draw_current_frame);
 		surface.read_with(visual, |s, _| {
 			assert_eq!(s.matching_entries().len(), 2);
-			assert_eq!(
-				s.timeline.native.find.current,
-				Some(entry_key(&s.timeline.native.entries[1]))
-			);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "2 matches");
+			assert!(s.selected_find_index(&s.conversation_targets()).is_none());
 			assert_eq!(
 				s.timeline.native.expanded_turns.iter().map(String::as_str).collect::<Vec<_>>(),
 				["manual-other-turn"]
 			);
 		});
 		assert!(visual.debug_bounds("conversation-find").is_some());
-		visual.simulate_keystrokes("enter enter enter");
+		assert!(visual.debug_bounds("conversation-find-current").is_none());
+		visual.simulate_keystrokes("enter");
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.timeline.native.find.current,
+				Some(entry_key(&s.timeline.native.entries[1]))
+			);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "1 / 2");
+		});
+		visual.simulate_keystrokes("enter");
 		visual.simulate_resize(gpui::size(gpui::px(1_300.), gpui::px(840.)));
 		visual.update(crate::ui_frame::draw_current_frame);
 		surface.read_with(visual, |s, cx| {
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 			assert!(!s.sending && s.submission.command.is_none());
-			assert!(s.timeline.native.find.current.is_some());
+			assert_eq!(
+				s.timeline.native.find.current,
+				Some(entry_key(&s.timeline.native.entries[2]))
+			);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "2 / 2");
+		});
+		visual.simulate_keystrokes("shift-enter");
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.timeline.native.find.current,
+				Some(entry_key(&s.timeline.native.entries[1]))
+			);
+		});
+		surface.update(visual, |s, cx| {
+			s.timeline.native.find.input.as_ref().unwrap().update(cx, |input, cx| {
+				input.set_content("NEEDLE", cx);
+			});
+		});
+		visual.run_until_parked();
+		surface.read_with(visual, |s, _| {
+			assert!(s.selected_find_index(&s.conversation_targets()).is_none());
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "2 matches");
+		});
+		visual.simulate_keystrokes("shift-enter");
+		surface.read_with(visual, |s, _| {
+			assert_eq!(
+				s.timeline.native.find.current,
+				Some(entry_key(&s.timeline.native.entries[2]))
+			);
 		});
 		visual.simulate_keystrokes("escape");
 		surface.read_with(visual, |s, _| {
@@ -900,7 +2109,6 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			s.timeline.native.find.query = "earlier needle".into();
 			assert!(s.matching_entries().is_empty());
-			s.timeline.native.find.searching_earlier = true;
 			s.finish_native_timeline_read(
 				Some(decodex_protocol::AgentTimelineResult::Available {
 					work_id: decodex_protocol::EntityId::new("agent").unwrap(),
@@ -913,11 +2121,14 @@ mod tests {
 				cx,
 			);
 			assert_eq!(s.matching_entries().len(), 1);
+			assert_eq!(s.find_match_status(&s.conversation_targets()).0, "1 match");
+			assert!(s.selected_find_index(&s.conversation_targets()).is_none());
+			assert!(s.timeline.native.older_cursor.is_none());
+			s.select_conversation_match(false, cx);
 			assert_eq!(
 				s.timeline.native.find.current,
 				Some(entry_key(&s.timeline.native.entries[0]))
 			);
-			assert!(s.timeline.native.older_cursor.is_none());
 			s.snapshot
 				.as_mut()
 				.unwrap()
@@ -927,7 +2138,6 @@ mod tests {
 				.unwrap()
 				.codex_thread_id = Some("different-thread".into());
 			assert!(!s.conversation_find_open());
-			assert!(s.conversation_find_bar(cx).is_none());
 		});
 	}
 }

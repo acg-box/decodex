@@ -41,8 +41,18 @@ pub(crate) fn center_in_reading_area(
 	Placement::ReadingCenter(scroll, bottom_inset).child(child)
 }
 
+/// Reveal a child's settled layout from either vertical edge.
+pub(crate) fn reveal_vertically(
+	from_bottom: bool,
+	progress: f32,
+	child: impl IntoElement,
+) -> AnyElement {
+	Placement::RevealVertical { from_bottom, progress }.child(child)
+}
+
 enum Placement {
 	ClipRight(Viewport, f32),
+	RevealVertical { from_bottom: bool, progress: f32 },
 	CenterVertically(Viewport),
 	WindowCenterX(Viewport),
 	ReadingCenter(ScrollHandle, Pixels),
@@ -60,10 +70,21 @@ struct ViewportChild {
 }
 
 impl ViewportChild {
-	fn mask(&self) -> Option<ContentMask<Pixels>> {
-		let Placement::ClipRight(viewport, inset) = &self.placement else { return None };
-		let mut bounds = viewport.0.get();
-		bounds.size.width = (bounds.size.width - gpui::px(*inset)).max(gpui::px(0.));
+	fn mask(&self, mut bounds: Bounds<Pixels>) -> Option<ContentMask<Pixels>> {
+		match &self.placement {
+			Placement::ClipRight(viewport, inset) => {
+				bounds = viewport.0.get();
+				bounds.size.width = (bounds.size.width - gpui::px(*inset)).max(gpui::px(0.));
+			},
+			Placement::RevealVertical { from_bottom, progress } => {
+				let height = bounds.size.height * *progress;
+				if *from_bottom {
+					bounds.origin.y += bounds.size.height - height;
+				}
+				bounds.size.height = height;
+			},
+			_ => return None,
+		}
 		Some(ContentMask { bounds })
 	}
 }
@@ -120,7 +141,8 @@ impl Element for ViewportChild {
 				gpui::point(bounds.left(), y)
 			},
 			_ => {
-				window.with_content_mask(self.mask(), |window| self.child.prepaint(window, cx));
+				window
+					.with_content_mask(self.mask(bounds), |window| self.child.prepaint(window, cx));
 				return;
 			},
 		};
@@ -132,13 +154,13 @@ impl Element for ViewportChild {
 		&mut self,
 		_: Option<&GlobalElementId>,
 		_: Option<&InspectorElementId>,
-		_: Bounds<Pixels>,
+		bounds: Bounds<Pixels>,
 		_: &mut (),
 		_: &mut (),
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		window.with_content_mask(self.mask(), |window| self.child.paint(window, cx));
+		window.with_content_mask(self.mask(bounds), |window| self.child.paint(window, cx));
 	}
 }
 
