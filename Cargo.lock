@@ -2519,7 +2519,6 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/zed-industries/zed.git?rev=0df3247a974614936f54feb8eab682ba61ced894#0df3247a974614936f54feb8eab682ba61ced894"
 dependencies = [
  "accesskit",
  "accesskit_macos",
