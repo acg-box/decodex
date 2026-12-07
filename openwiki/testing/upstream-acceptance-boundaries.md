@@ -56,6 +56,8 @@ sources:
     resource: repo://codex-runtime.lock.json
   - id: openwiki-source-091210eb4586f0ba4c9d751d
     resource: repo://crates/decodex-account-login/src/system_proxy.rs
+  - id: openwiki-source-b1948e1beb6e361503aa2db1
+    resource: repo://crates/decodex-codex/src/app_server_client.rs
   - id: openwiki-source-d0b9aaf952250307abc4342e
     resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
@@ -64,6 +66,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-3a4ade0e41a5f18ea8eb1bf2
     resource: repo://crates/decodex-codex/src/app_server_client/permissions_tests.rs
+  - id: openwiki-source-f13eb50e9ef32ef30a001558
+    resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
   - id: openwiki-source-70cef05a60580eb56e0ed4e5
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_events.rs
   - id: openwiki-source-3532fc064ea22bda5b58a8c3
@@ -222,6 +226,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/prediction_compaction.py
   - id: openwiki-source-8e6f29de9ed0d4825985ec62
     resource: repo://crates/decodex-runtime/tests/native_qualification/project_guardian.py
+  - id: openwiki-source-11148f11e28a92ac38386bc1
+    resource: repo://crates/decodex-runtime/tests/native_qualification/prompt_routing.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
   - id: openwiki-source-12467dcbd472f383d8918add
@@ -260,10 +266,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-06T20:22:51.668Z" }
+generated: { by: "codex", at: "2026-12-07T20:29:01.330Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T20:22:51.668Z
+    at: 2026-12-07T20:29:01.330Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -307,13 +313,15 @@ The Board fixture opens a topic, restarts the native process with the production
 
 The desktop sends only the root thread ID when it requests native deletion. The [fork fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks that Codex refuses to delete a parent with a retained attachment. The [deletion fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs) checks that deleting an eligible conversation removes its local history and preserves an independent conversation after restart. Both fixtures use disposable native homes.
 
-The compressed archive fixture lets native startup maintenance compress saved conversations. It compares the transcript before and after restoration and verifies deletion in both legacy and paginated history modes. [Compressed archive fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
+The compressed archive fixture lets native startup maintenance compress saved conversations. It compares transcripts before and after restoration and verifies deletion in both legacy and paginated history modes. The paginated check also reads the saved item's turn header and verifies its completed status while the conversation is still archived. [Compressed archive fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs)
 
 The compaction failure fixture checks that the accepted prompt appears once after a cold read and that the read sends no new inference request. The Goal fixture reopens the native session, reads the persisted Goal and checks that the provider received no inference request.
 
 Codex keeps `get_goal` as the hook name for a model call in the `goals` namespace. The isolated Goal hook fixture checks that trusted exact-match `PreToolUse` and `PostToolUse` hooks each receive `get_goal`. It also checks that the model receives the result for the saved Goal. [Goal hook fixture](../../crates/decodex-runtime/tests/native_qualification/goal_hooks.py)
 
-Native deferred questions discovered through Code Mode use the same app-server callback as legacy questions. The Guardian fixture checks that the reply returns to the originating call and remains available to Guardian after compaction and a cold restart. [Guardian fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs)
+Native deferred questions discovered through Code Mode use the same app-server callback as legacy questions. The Guardian fixture rejoins the native thread while a deferred question is pending. It checks that the original request stays live, that its answer returns to the originating call and that Guardian can recover the answer after compaction and a cold restart. [Guardian fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs)
+
+The app-server client admits replies for observed native requests on the same connection. Rejoining a thread can replay an identical pending request. The client delivers it once and rejects changed content under a live request ID. The loopback prompt fixture answers two tool approvals in reverse order. It also checks an empty turn-scoped grant after a decline, exact resolution after interruption, and continuation in the next turn. [Request admission](../../crates/decodex-codex/src/app_server_client/server_requests.rs) and [prompt routing fixture](../../crates/decodex-runtime/tests/native_qualification/prompt_routing.py).
 
 The temporary-session fixture checks the native rejection when no execution environment is selected. It also checks that the tool catalog stays limited, no file is written, and native configuration remains the same. [Temporary-session fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs)
 
