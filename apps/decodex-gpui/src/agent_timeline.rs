@@ -132,7 +132,7 @@ impl<'a> TurnFooter<'a> {
 }
 
 struct DeferredTurnNotices<'a> {
-	before: BTreeMap<usize, TurnNotice<'a>>,
+	before: BTreeMap<usize, (&'a str, TurnNotice<'a>)>,
 	physical: BTreeSet<usize>,
 }
 
@@ -180,14 +180,28 @@ impl<'a> DeferredTurnNotices<'a> {
 					&& (boundary < last || native != Some(notice))
 				{
 					physical.insert(boundary);
-					before.insert(last.max(boundary) + 1, notice);
+					before.insert(last.max(boundary) + 1, (turn.as_str(), notice));
 				}
 			} else if let Some(notice) = supplemental {
-				before.insert(last + 1, notice);
+				before.insert(last + 1, (turn.as_str(), notice));
 			}
 		}
 		Self { before, physical }
 	}
+}
+
+fn follows_turn_output(
+	entry: &AgentTimelineEntry,
+	group: Option<&groups::Group>,
+	turn: &str,
+) -> bool {
+	group.is_some_and(|group| group.turns.contains(turn))
+		|| match &entry.content {
+			AgentTimelineContent::Item { turn_id, kind, .. } =>
+				turn_id == turn && !matches!(kind.as_str(), "userMessage" | "agentInput"),
+			AgentTimelineContent::TurnBoundary { turn_id, .. } => turn_id == turn,
+			_ => false,
+		}
 }
 
 impl AgentSurface {
@@ -1119,13 +1133,29 @@ impl AgentSurface {
 		let replied_turns = self.replied_native_turns();
 		let mut hidden = Vec::new();
 		let mut previous = None;
+		let follows_output = |prior, turn| {
+			follows_turn_output(
+				&self.timeline.native.entries[prior],
+				headers.get(&prior).copied(),
+				turn,
+			)
+		};
+		let deferred_notice = |index, previous: Option<usize>| {
+			let &(turn, notice) = notices.before.get(&index)?;
+			Some(
+				render::terminal_notice(notice, true)
+					.when(previous.is_some_and(|prior| follows_output(prior, turn)), |row| {
+						row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP))
+					}),
+			)
+		};
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
-			if let Some(&notice) = notices.before.get(&index) {
+			if let Some(notice) = deferred_notice(index, previous) {
 				if !hidden.is_empty() {
 					panel = panel.child(self.native_history_spacer(work, mem::take(&mut hidden)));
 				}
-				panel = panel.child(render::terminal_notice(notice, true));
+				panel = panel.child(notice);
 				previous = None;
 			}
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
@@ -1196,6 +1226,11 @@ impl AgentSurface {
 			}
 			// Only a rendered neighbour can request a compact gap.
 			let gap = match previous.replace(index) {
+				Some(prior)
+					if footer.is_some_and(|footer| footer.notice.is_some())
+						&& matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, .. }
+						if follows_output(prior, turn_id)) =>
+					crate::ui_theme::PROCESS_CONTENT_GAP,
 				Some(prior) => match headers.get(&prior) {
 					Some(group) if group.final_index == index =>
 						crate::ui_theme::PROCESS_CONTENT_GAP,
@@ -1309,12 +1344,7 @@ impl AgentSurface {
 				.when(!hidden.is_empty(), |panel| {
 					panel.child(self.native_history_spacer(work, hidden))
 				})
-				.children(
-					notices
-						.before
-						.get(&self.timeline.native.entries.len())
-						.map(|&notice| render::terminal_notice(notice, true)),
-				),
+				.children(deferred_notice(self.timeline.native.entries.len(), previous)),
 			last_process,
 		)
 	}

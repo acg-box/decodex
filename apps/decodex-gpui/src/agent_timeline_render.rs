@@ -45,8 +45,8 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 	let row = gpui::div()
 		.debug_selector(move || selector.into())
 		.min_w_0()
-		.text_size(gpui::px(12.))
-		.line_height(gpui::px(18.));
+		.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
+		.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT));
 	let reason = notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone()));
 	let label = notice.kind.label();
 	if notice.kind == TurnNoticeKind::Interrupted {
@@ -56,17 +56,13 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 	let tone = ui_feedback::Tone::Error;
 	row.flex()
 		.items_start()
-		.gap(gpui::px(8.))
-		.px(gpui::px(8.))
-		.py(gpui::px(5.))
-		.rounded(gpui::px(4.))
-		.bg(ui_theme::rgb(tone.color()).opacity(0.05))
+		.gap(gpui::px(METADATA_GAP))
 		.child(
 			gpui::div()
 				.debug_selector(|| "native-turn-failure-indicator".into())
 				.flex()
 				.flex_none()
-				.h(gpui::px(18.))
+				.h(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 				.items_center()
 				.child(tone.icon()),
 		)

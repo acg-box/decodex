@@ -1294,6 +1294,10 @@ mod tests {
 				.debug_bounds(r#"message-["agent","thread",[8,1,"8"]]-0"#)
 				.expect("continue prompt");
 			assert!(steps.bottom() <= error.top() && error.bottom() <= continuation.top());
+			let output_gap = gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP);
+			let message_gap = gpui::px(crate::ui_theme::MESSAGE_GAP);
+			assert!((error.top() - steps.bottom() - output_gap).abs() <= gpui::px(1.));
+			assert!((continuation.top() - error.bottom() - message_gap).abs() <= gpui::px(1.));
 			let opening = visual.debug_bounds(r#"message-["agent","thread",[4,1,"4"]]-0"#);
 			assert_eq!(opening.is_some(), prompt_loaded);
 			if let Some(opening) = opening {
