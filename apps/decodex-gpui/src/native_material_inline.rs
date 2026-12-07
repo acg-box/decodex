@@ -7,14 +7,13 @@ use objc2::{
 	AnyThread as _, DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 	rc::{Retained, Weak},
 	runtime::{AnyClass, AnyObject, Bool},
-	sel,
 };
 use objc2_app_kit::{
 	NSAutoresizingMaskOptions, NSColor, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
 	NSVisualEffectBlendingMode, NSVisualEffectView, NSWindow, NSWindowOrderingMode,
 	NSWindowTabbingMode,
 };
-use objc2_foundation::{NSObjectProtocol as _, NSPoint, NSRect};
+use objc2_foundation::{NSPoint, NSRect};
 
 use super::{
 	MaterialRegistration, OwnedMaterial, PanelAppearance, apply_classic_blur, create_surface,
@@ -368,12 +367,6 @@ fn inline_material(surface: Surface, material: Material, radius: f64) -> Option<
 	view.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
 	if let Some(effect) = view.downcast_ref::<NSVisualEffectView>() {
 		effect.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
-	}
-	if surface == Surface::InputBar
-		&& material == Material::LiquidGlass
-		&& view.respondsToSelector(sel!(setEffectIsInteractive:))
-	{
-		let _: () = unsafe { msg_send![&*view, setEffectIsInteractive: Bool::YES] };
 	}
 	Some(view)
 }
