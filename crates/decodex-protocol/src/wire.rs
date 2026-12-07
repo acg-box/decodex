@@ -26,11 +26,11 @@ use crate::{
 	AgentMediaRequest, AgentMediaResult, AgentMemoryResult, AgentModelSelectionState,
 	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
 	AgentPermissionState, AgentReadStateResult, AgentRequestResult, AgentResourcesResult,
-	AgentSampleStatus, AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget,
-	AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult,
-	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentVoiceStatus, AttachedBranchesResult, CURRENT_VERSION,
-	ConversationCreationReceiptRequest, ConversationCreationReceiptResult,
+	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
+	AgentSkillsTarget, AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult,
+	AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult,
+	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, AttachedBranchesResult,
+	CURRENT_VERSION, ConversationCreationReceiptRequest, ConversationCreationReceiptResult,
 	ConversationExecutionOverrides, ConversationExecutionSettings, ConversationListCursor,
 	ConversationListResult, ConversationListSize, ConversationModelReviewResult,
 	ConversationModelSettingsResult, ConversationRecoveryAction, ConversationResult,
@@ -2429,6 +2429,17 @@ pub enum QueryPayload {
 		/// Opaque cursor for older entries in this same thread.
 		cursor: Option<WireText>,
 	},
+	/// Inspect scheduled deliveries for an exact historical turn.
+	GetAgentScheduledFollowup {
+		/// Work that received the scheduled delivery.
+		work_id: EntityId,
+		/// Exact native thread or retained history context.
+		thread_id: EntityId,
+		/// Exact turn whose source marker the user opened.
+		turn_id: EntityId,
+		/// Continue after this previously returned occurrence.
+		after: Option<i64>,
+	},
 	/// Inspect native archive membership for the exact bound task.
 	GetAgentArchiveState {
 		/// Current local work identity.
@@ -3292,6 +3303,8 @@ pub enum QueryResultPayload {
 	AgentIntegrations(AgentIntegrationsResult),
 	/// Bounded native mixed voice and task history.
 	AgentTimeline(AgentTimelineResult),
+	/// Exact historical scheduled deliveries for a native turn.
+	AgentScheduledFollowup(AgentScheduledFollowupResult),
 	/// Exact native attachment content.
 	AgentMedia(AgentMediaResult),
 	/// Markdown export document chunk.

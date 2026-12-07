@@ -99,7 +99,7 @@ pub use self::{
 		AgentManualModelSource, AgentModelAttempt, AgentModelHistory, AgentModelReceipt,
 		AgentModelRecoveryContext,
 	},
-	agent_output::{AgentLiveOutput, AgentOutputUpdate},
+	agent_output::{AgentLiveOutput, AgentOutputUpdate, AgentScheduledFollowupReceipt},
 	agent_permissions::{AgentPermissionAttempt, AgentPermissionReceipt},
 	agent_process::AgentProcessBinding,
 	agent_prompt_edit::{AgentPromptEditAttempt, AgentPromptEditReceipt},
