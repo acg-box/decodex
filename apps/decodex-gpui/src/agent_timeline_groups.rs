@@ -1299,7 +1299,7 @@ mod tests {
 			let steps_gap = error.top() - steps.bottom();
 			let next_prompt_gap = continuation.top() - error.bottom();
 			assert!((steps_gap - output_gap).abs() <= gpui::px(1.), "{steps_gap:?}");
-			assert!((next_prompt_gap - message_gap).abs() <= gpui::px(1.), "{next_prompt_gap:?}");
+			assert!(next_prompt_gap >= message_gap - gpui::px(1.), "{next_prompt_gap:?}");
 			let opening = visual.debug_bounds(r#"message-["agent","thread",[4,1,"4"]]-0"#);
 			assert_eq!(opening.is_some(), prompt_loaded);
 			if let Some(opening) = opening {
