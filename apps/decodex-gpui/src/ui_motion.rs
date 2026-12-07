@@ -26,6 +26,7 @@ pub(crate) use tooltip::{HoverHint, tooltip_at};
 pub(crate) use viewport_clip::{Viewport, center_in_reading_area};
 
 use std::{
+	collections::HashMap,
 	f32::consts::TAU,
 	time::{Duration, Instant},
 };
@@ -42,6 +43,32 @@ use gpui::{
 use crate::ui_theme::{self, ColorScheme, ERROR, INFO, SUCCESS, TEXT, WARNING};
 
 pub(crate) const HOVER_OPEN_DELAY: Duration = Duration::from_millis(80);
+
+#[derive(Default)]
+struct AnchorScrollRevisions(HashMap<gpui::WindowId, u64>);
+impl gpui::Global for AnchorScrollRevisions {}
+
+pub(crate) fn anchor_scroll_revision(parent: gpui::AnyWindowHandle, cx: &App) -> u64 {
+	cx.try_global::<AnchorScrollRevisions>()
+		.and_then(|windows| windows.0.get(&parent.window_id()).copied())
+		.unwrap_or_default()
+}
+
+/// Invalidate pending hover work and dismiss temporary previews of moving anchors.
+pub(crate) fn dismiss_anchored_hover_previews(parent: gpui::AnyWindowHandle, cx: &mut App) {
+	if !cx.has_global::<AnchorScrollRevisions>() {
+		cx.set_global(AnchorScrollRevisions::default());
+		cx.on_window_closed(|cx, id| {
+			cx.global_mut::<AnchorScrollRevisions>().0.remove(&id);
+		})
+		.detach();
+	}
+	let revision =
+		cx.global_mut::<AnchorScrollRevisions>().0.entry(parent.window_id()).or_default();
+	*revision = revision.wrapping_add(1);
+	#[cfg(all(target_os = "macos", not(test)))]
+	native_popover::dismiss_anchored_hover_previews(parent, cx);
+}
 
 /// Place every hover surface outside its complete trigger, with one shared gap.
 pub(crate) fn hover_origin(
@@ -156,6 +183,14 @@ pub(crate) fn surface_origin(
 				.clamp(margin, (f32::from(viewport.height - extent.height) - margin).max(margin)),
 		),
 	)
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn centered_surface_origin(
+	extent: gpui::Size<Pixels>,
+	viewport: gpui::Size<Pixels>,
+) -> gpui::Point<Pixels> {
+	gpui::point((viewport.width - extent.width) / 2., (viewport.height - extent.height) / 2.)
 }
 
 /// Keep a panel's leading rail fixed while its details follow the visible width.
@@ -413,6 +448,7 @@ impl RenderOnce for Arrival {
 enum PopoverPlacement {
 	#[default]
 	Below,
+	Centered,
 	Hover {
 		width: Pixels,
 		dismiss_on_exit: bool,
@@ -437,6 +473,7 @@ fn popover_height(
 #[derive(IntoElement)]
 pub(crate) struct Popover {
 	id: ElementId,
+	dismiss_on_anchor_scroll: Option<std::rc::Rc<ScrollDismiss>>,
 	visible: bool,
 	child: Option<AnyElement>,
 	content: Option<std::rc::Rc<PopoverContent>>,
@@ -448,6 +485,7 @@ pub(crate) struct Popover {
 }
 
 type PopoverContent = dyn Fn(&mut Window, &mut App) -> AnyElement;
+type ScrollDismiss = dyn Fn(&App) -> bool;
 
 /// A persistent floating control reuses the same native material as transient menus.
 #[derive(IntoElement)]
@@ -457,11 +495,24 @@ pub(crate) struct MaterialSurface {
 	opacity: f32,
 	clip: Option<Bounds<Pixels>>,
 	modal_focus: Option<gpui::FocusHandle>,
+	reuse_content: Option<gpui::SharedString>,
 	content: std::rc::Rc<PopoverContent>,
 	dismiss: std::rc::Rc<dyn Fn(&mut App)>,
 	escape: std::rc::Rc<dyn Fn(&mut App)>,
 }
 impl MaterialSurface {
+	/// Reuse unchanged foreground at the same geometry when the control is idle.
+	pub(crate) fn reuse_content_when(mut self, idle: bool) -> Self {
+		self.reuse_content = idle.then(gpui::SharedString::default);
+		self
+	}
+
+	/// Reuse the foreground while the owner reports the same displayed content.
+	pub(crate) fn reuse_content_with_key(mut self, key: Option<gpui::SharedString>) -> Self {
+		self.reuse_content = key;
+		self
+	}
+
 	/// Give the attached modal's content keyboard focus on its first presentation.
 	pub(crate) fn with_modal_focus(mut self, focus: gpui::FocusHandle) -> Self {
 		self.modal_focus = Some(focus);
@@ -490,8 +541,8 @@ impl MaterialSurface {
 fn modal_backdrop(colors: ColorScheme, material: Option<ui_theme::material::Material>) -> Rgba {
 	use ui_theme::material::Material;
 	match material {
-		Some(Material::LiquidGlass) =>
-			colors.material(ui_theme::SURFACE_OVERLAY_MATERIAL, Material::LiquidGlass),
+		Some(material @ (Material::LiquidGlass | Material::ClassicGlass)) =>
+			colors.material(ui_theme::SURFACE_OVERLAY_MATERIAL, material),
 		Some(Material::Thin) | None => colors.rgb(ui_theme::SURFACE_OVERLAY_MATERIAL >> 8),
 	}
 }
@@ -546,13 +597,14 @@ pub(crate) fn material_surface(
 		opacity: 1.,
 		clip: None,
 		modal_focus: None,
+		reuse_content: None,
 		content: std::rc::Rc::new(content),
 		escape: dismiss.clone(),
 		dismiss,
 	}
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) struct MaterialGeometry {
 	pub radius: f64,
@@ -593,6 +645,20 @@ pub(crate) fn dismiss_popover(parent: gpui::AnyWindowHandle, id: ElementId, cx: 
 }
 
 impl Popover {
+	/// Recheck the owner before dismissing in case a click just pinned the preview.
+	pub(crate) fn dismiss_on_anchor_scroll(
+		mut self,
+		dismiss: impl Fn(&App) -> bool + 'static,
+	) -> Self {
+		self.dismiss_on_anchor_scroll = Some(std::rc::Rc::new(dismiss));
+		self
+	}
+
+	pub(crate) fn center_in_window(mut self) -> Self {
+		self.placement = PopoverPlacement::Centered;
+		self
+	}
+
 	pub(crate) fn on_dismiss(mut self, dismiss: impl Fn(&mut App) + 'static) -> Self {
 		self.dismiss = std::rc::Rc::new(dismiss);
 		self
@@ -1027,6 +1093,7 @@ pub(crate) fn arrival(route: impl Into<SharedString>, child: impl IntoElement) -
 pub(crate) fn popover(id: impl Into<ElementId>, visible: bool, child: impl IntoElement) -> Popover {
 	Popover {
 		id: id.into(),
+		dismiss_on_anchor_scroll: None,
 		visible,
 		child: Some(child.into_any_element()),
 		content: None,
@@ -1046,6 +1113,7 @@ pub(crate) fn popover_lazy(
 ) -> Popover {
 	Popover {
 		id: id.into(),
+		dismiss_on_anchor_scroll: None,
 		visible,
 		child: None,
 		content: Some(std::rc::Rc::new(content)),
@@ -1064,15 +1132,32 @@ mod tests {
 	use crate::ui_motion::Tween;
 
 	#[test]
+	fn centered_popover_uses_measured_content_and_window_size() {
+		use gpui::{point, px, size};
+
+		let viewport = size(px(854.), px(1050.));
+		assert_eq!(
+			super::centered_surface_origin(size(px(544.), px(300.)), viewport),
+			point(px(155.), px(375.)),
+		);
+		assert_eq!(
+			super::centered_surface_origin(size(px(432.), px(110.)), size(px(480.), px(360.))),
+			point(px(24.), px(125.)),
+		);
+	}
+
+	#[test]
 	fn modal_backdrop_uses_the_same_palette_on_glass_thin_and_inline_surfaces() {
 		use crate::ui_theme::{ColorScheme, ColorTheme, appearance::Theme, material::Material};
 		for theme in ColorTheme::ALL {
 			for appearance in [Theme::Light, Theme::Dark] {
 				let colors = ColorScheme::new(appearance, theme);
 				let expected = gpui::rgb(theme.palette(appearance).surface_overlay_material >> 8);
-				let glass = super::modal_backdrop(colors, Some(Material::LiquidGlass));
-				assert_eq!(glass.alpha(1.), expected);
-				assert!(glass.a > 0. && glass.a < 1.);
+				for material in [Material::LiquidGlass, Material::ClassicGlass] {
+					let glass = super::modal_backdrop(colors, Some(material));
+					assert_eq!(glass.alpha(1.), expected);
+					assert!(glass.a > 0. && glass.a < 1.);
+				}
 				assert_eq!(super::modal_backdrop(colors, Some(Material::Thin)), expected);
 				assert_eq!(super::modal_backdrop(colors, None), expected);
 			}

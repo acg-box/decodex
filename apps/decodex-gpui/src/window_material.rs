@@ -6,7 +6,11 @@ mod macos {
 		window_material::{Window, WindowBackgroundAppearance},
 	};
 
-	use objc2::{msg_send, rc::Retained};
+	use objc2::{
+		msg_send,
+		rc::Retained,
+		runtime::{AnyClass, AnyObject},
+	};
 
 	use objc2_app_kit::{
 		NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
@@ -45,7 +49,8 @@ mod macos {
 				}
 			}
 
-			let Some(surface) = super::super::native_material_panel::create_surface(material, 0.)
+			let Some(surface) =
+				super::super::native_material_panel::create_surface(Surface::Window, material, 0.)
 			else {
 				return false;
 			};
@@ -70,6 +75,9 @@ mod macos {
 				Surface::Window,
 				false,
 			);
+		}
+		if material == Material::ClassicGlass {
+			super::super::native_material_panel::apply_classic_blur(&surface, Surface::Window);
 		}
 
 		window.set_background_appearance(WindowBackgroundAppearance::Transparent);
@@ -101,13 +109,35 @@ mod macos {
 		}
 	}
 
-	fn content(window: &Window) -> Option<Retained<NSView>> {
+	pub(super) fn configure_drawables(window: &Window, liquid_glass: bool) {
+		let Some(view) = foreground(window) else { return };
+		let Some(metal) = AnyClass::get(c"CAMetalLayer") else { return };
+		unsafe {
+			let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
+			let Some(layer) = layer else { return };
+			let is_metal: bool = msg_send![&*layer, isKindOfClass: metal];
+			if !is_metal {
+				return;
+			}
+			// Two drawables bound the work queued for the translucent main
+			// window's compositor. Other materials keep GPUI's normal pool.
+			let count = if liquid_glass { 2_usize } else { 3_usize };
+			let current: usize = msg_send![&*layer, maximumDrawableCount];
+			if current != count {
+				let _: () = msg_send![&*layer, setMaximumDrawableCount: count];
+			}
+		}
+	}
+
+	fn foreground(window: &Window) -> Option<&NSView> {
 		let handle = HasWindowHandle::window_handle(window).ok()?;
 		let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
 		// The live GPUI window owns this view; all calls run on the main thread.
-		let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+		Some(unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() })
+	}
 
-		view.window()?.contentView()
+	fn content(window: &Window) -> Option<Retained<NSView>> {
+		foreground(window)?.window()?.contentView()
 	}
 }
 
@@ -143,15 +173,28 @@ pub(crate) fn apply(window: &mut Window, material: Material) {
 	{
 		return;
 	}
-	#[cfg(all(target_os = "macos", not(test)))]
-	if macos::apply(window, material) {
+	if material == Material::Thin {
+		// Thin has a matte base. The shell paints it in the same drawable as
+		// the content, so the window and Metal layer can both be opaque.
+		#[cfg(all(target_os = "macos", not(test)))]
+		{
+			macos::remove_backdrop(window);
+			macos::configure_drawables(window, false);
+		}
+		window.set_background_appearance(WindowBackgroundAppearance::Opaque);
 		return;
 	}
-
-	let _ = material;
+	#[cfg(all(target_os = "macos", not(test)))]
+	if macos::apply(window, material) {
+		macos::configure_drawables(window, material == Material::LiquidGlass);
+		return;
+	}
 
 	window.set_background_appearance(WindowBackgroundAppearance::Blurred);
 
 	#[cfg(all(target_os = "macos", not(test)))]
-	macos::configure_vibrancy(window);
+	{
+		macos::configure_drawables(window, false);
+		macos::configure_vibrancy(window);
+	}
 }

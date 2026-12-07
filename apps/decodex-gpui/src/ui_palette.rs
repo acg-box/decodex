@@ -140,7 +140,7 @@ impl ColorScheme {
 	pub(crate) fn material(self, token: u32, material: Material) -> Rgba {
 		let color = self.rgba(token);
 
-		if material != Material::LiquidGlass {
+		if !material.is_glass() {
 			return color;
 		}
 
@@ -164,8 +164,13 @@ impl ColorScheme {
 		self.rgb(CANVAS).blend(self.rgb(TEXT).opacity(0.02)).opacity(0.96)
 	}
 
+	pub(crate) fn window_background(self, material: Material) -> Rgba {
+		let tint = self.material(SHELL_MATERIAL, material);
+		if material == Material::Thin { self.rgb(CANVAS).blend(tint) } else { tint }
+	}
+
 	pub(crate) fn workspace(self, material: Material) -> WorkspacePalette {
-		if material == Material::LiquidGlass {
+		if material.is_glass() {
 			return WorkspacePalette {
 				graph: gpui::rgba(0),
 				conversation: self.material(AGENT_CHAT_OVERLAY, material),
@@ -222,8 +227,15 @@ mod tests {
 					let regular =
 						ui_theme::popover_tint(Material::LiquidGlass, GlassStyle::Regular).unwrap();
 					let clear = ui_theme::popover_tint(Material::LiquidGlass, GlassStyle::Clear);
+					let classic =
+						ui_theme::popover_tint(Material::ClassicGlass, GlassStyle::Regular);
 					assert_eq!(thin, ui_theme::popover_surface());
 					assert_eq!(clear, None);
+					assert_eq!(classic, None);
+					assert_eq!(
+						classic,
+						ui_theme::popover_tint(Material::ClassicGlass, GlassStyle::Clear)
+					);
 					assert_eq!((thin.r, thin.g, thin.b), (regular.r, regular.g, regular.b));
 					assert_eq!(thin.a, 1.);
 					assert!(regular.a < thin.a);
@@ -516,6 +528,7 @@ mod tests {
 
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
+				assert_eq!(colors.window_background(Material::Thin).a, 1.);
 
 				for token in [
 					SHELL_MATERIAL,
@@ -527,17 +540,23 @@ mod tests {
 					COMPOSER_MATERIAL,
 					SURFACE_OVERLAY_MATERIAL,
 				] {
-					let glass = colors.material(token, Material::LiquidGlass);
-
-					assert_eq!(glass.a, reference.rgba(token).a, "{theme:?} {token:08x}");
-					assert_eq!(glass.alpha(1.), colors.rgba(token).alpha(1.));
+					for material in [Material::LiquidGlass, Material::ClassicGlass] {
+						let glass = colors.material(token, material);
+						assert_eq!(glass.a, reference.rgba(token).a, "{theme:?} {token:08x}");
+						assert_eq!(glass.alpha(1.), colors.rgba(token).alpha(1.));
+					}
 					assert_eq!(colors.material(token, Material::Thin), colors.rgba(token));
 				}
 
-				let glass = colors.workspace(Material::LiquidGlass);
-
-				assert_eq!(glass.graph.a, 0., "{theme:?} must not cover native glass");
-				assert_eq!(glass.conversation.a, reference.rgba(AGENT_CHAT_OVERLAY).a);
+				for material in [Material::LiquidGlass, Material::ClassicGlass] {
+					assert_eq!(
+						colors.window_background(material),
+						colors.material(SHELL_MATERIAL, material)
+					);
+					let glass = colors.workspace(material);
+					assert_eq!(glass.graph.a, 0., "{theme:?} must not cover native glass");
+					assert_eq!(glass.conversation.a, reference.rgba(AGENT_CHAT_OVERLAY).a);
+				}
 			}
 		}
 	}

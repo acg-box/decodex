@@ -120,7 +120,7 @@ impl CardSurfaces {
 				2_isize
 			} else {
 				match (layout.material, layout.glass_style) {
-					(Material::Thin, _) => 0,
+					(Material::Thin | Material::ClassicGlass, _) => 0,
 					(Material::LiquidGlass, GlassStyle::Regular) => 1,
 					(Material::LiquidGlass, GlassStyle::Clear) => 3,
 				}

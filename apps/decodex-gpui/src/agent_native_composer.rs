@@ -1,9 +1,11 @@
 //! Native composition boundary for the existing Agent composer.
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
 	self, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
 	Focusable, KeyDownEvent, MouseButton, Pixels, Render, Role, StatefulInteractiveElement as _,
-	Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-	WindowOptions,
+	Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+	WindowKind, WindowOptions,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 	},
@@ -29,6 +31,7 @@ use crate::{
 
 pub(super) struct NativeComposer {
 	pub(super) enabled: bool,
+	requested: bool,
 	child: Option<WindowHandle<ComposerPanel>>,
 	pub(super) bounds: Option<Bounds<Pixels>>,
 	visible_region: Option<Bounds<Pixels>>,
@@ -40,6 +43,7 @@ impl Default for NativeComposer {
 	fn default() -> Self {
 		Self {
 			enabled: false,
+			requested: false,
 			child: None,
 			bounds: None,
 			visible_region: None,
@@ -72,10 +76,14 @@ impl ComposerPlacement {
 	fn apply(self, cx: &mut App) {
 		let _ = self.child.update(cx, |panel, window, cx| {
 			if let Some(surface) = &mut panel.surface {
-				if self.enabled
-					&& let Some(bounds) = self.bounds
-					&& surface.place(bounds)
-				{
+				let Some(bounds) =
+					self.bounds.filter(|_| self.enabled && surface.parent_has_screen_area())
+				else {
+					surface.set_opacity(0.);
+					surface.set_visible(false);
+					return;
+				};
+				if surface.place(bounds) {
 					window.bounds_changed(cx);
 				}
 				if let Some(region) =
@@ -86,9 +94,17 @@ impl ComposerPlacement {
 					surface.clear_content_occlusion();
 				}
 				surface.set_opacity(self.opacity);
-				surface.set_visible(self.enabled && self.bounds.is_some() && self.opacity > 0.001);
+				surface.set_visible(self.opacity > 0.001);
 			}
 		});
+	}
+}
+
+fn apply_latest_placement(owner: WeakEntity<AgentSurface>, cx: &mut App) {
+	if let Ok(Some(placement)) = owner.read_with(cx, |s, _| {
+		s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
+	}) {
+		placement.apply(cx);
 	}
 }
 
@@ -274,17 +290,24 @@ impl AgentSurface {
 		true
 	}
 
-	/// Find temporarily renders the composer in the main window; retain its real focus first.
 	pub(crate) fn active_native_composer_focus(
 		&self,
 		cx: &mut Context<Self>,
 	) -> Option<FocusHandle> {
+		self.native_composer_focus_origin(cx).and_then(|(_, focus)| focus)
+	}
+
+	/// A focus handle inside the native composer belongs to its child window.
+	pub(super) fn native_composer_focus_origin(
+		&self,
+		cx: &mut Context<Self>,
+	) -> Option<(AnyWindowHandle, Option<FocusHandle>)> {
 		self.native_controls
 			.composer
 			.child
 			.filter(|_| self.native_controls.composer.enabled)?
 			.update(cx, |_, window, cx| {
-				window.is_window_active().then(|| window.focused(cx)).flatten()
+				window.is_window_active().then(|| (window.window_handle(), window.focused(cx)))
 			})
 			.ok()
 			.flatten()
@@ -299,10 +322,13 @@ impl AgentSurface {
 	) {
 		// Inspector inventories are cached data, not modal surfaces. They must
 		// never replace the composer's material, even after Details closes.
-		let enabled = self.native_composer_requested(
+		let requested = self.native_composer_requested(
 			allowed,
 			native_material_panel::available(Surface::InputBar),
 		) && !self.native_controls.composer.failed;
+		let native = &mut self.native_controls.composer;
+		native.requested = requested;
+		let enabled = requested && native.child.is_some();
 
 		if enabled
 			&& !self.native_controls.composer.enabled
@@ -310,19 +336,7 @@ impl AgentSurface {
 			&& self.conversation_composer().focus_handle(cx).is_focused(window)
 			&& let Some(child) = self.native_controls.composer.child
 		{
-			cx.defer(move |cx| {
-				let _ = child.update(cx, |panel, window, cx| {
-					let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
-
-					window.focus(&focus, cx);
-
-					if let Some(surface) = &panel.surface {
-						surface.focus_text();
-					}
-
-					window.activate_window();
-				});
-			});
+			focus_after_installation(child, cx);
 		}
 		if self.native_controls.composer.enabled != enabled {
 			self.native_controls.composer.enabled = enabled;
@@ -333,7 +347,7 @@ impl AgentSurface {
 
 		self.sync_native_composer(cx);
 
-		if !enabled {
+		if !requested {
 			return;
 		}
 		if self.native_controls.composer.child.is_some() || self.native_controls.composer.creating {
@@ -343,20 +357,30 @@ impl AgentSurface {
 		self.native_controls.composer.creating = true;
 
 		let owner = cx.entity();
+		let parent = window.window_handle();
 
-		// Opening a native window draws its own root synchronously. Submit the
-		// main window's reading surface before creating the attached editor.
-		window.on_next_frame(move |parent_window, cx| {
-			if !owner.read(cx).native_controls.composer.enabled {
+		// Opening the panel draws its root immediately. Wait for this layout to
+		// release Agent's borrow; the inline composer remains until installation.
+		cx.defer(move |cx| {
+			if !owner.read(cx).native_controls.composer.requested {
 				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
 				return;
 			}
-			let child = create_panel(owner.clone(), parent_window, cx);
+			let Ok((child, transfer_focus)) = parent.update(cx, |_, window, cx| {
+				let agent = owner.read(cx);
+				let transfer_focus = agent.composer_unavailable_reason().is_none()
+					&& agent.conversation_composer().focus_handle(cx).is_focused(window);
+				(create_panel(owner.clone(), window, cx), transfer_focus)
+			}) else {
+				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
+				return;
+			};
 
 			owner.update(cx, |s, cx| {
 				s.native_controls.composer.creating = false;
 				s.native_controls.composer.child = child;
-				s.native_controls.composer.enabled &= s.native_controls.composer.child.is_some();
+				s.native_controls.composer.enabled =
+					s.native_controls.composer.requested && child.is_some();
 				s.native_controls.composer.failed = s.native_controls.composer.child.is_none();
 
 				if s.native_controls.composer.failed {
@@ -367,6 +391,12 @@ impl AgentSurface {
 
 				cx.notify();
 			});
+			if transfer_focus
+				&& owner.read(cx).native_controls.composer.enabled
+				&& let Some(child) = child
+			{
+				focus_after_installation(child, cx);
+			}
 		});
 	}
 
@@ -375,13 +405,7 @@ impl AgentSurface {
 	fn sync_native_composer(&self, cx: &mut Context<Self>) {
 		let owner = cx.entity().downgrade();
 
-		cx.defer(move |cx| {
-			if let Ok(Some(placement)) = owner.read_with(cx, |s, _| {
-				s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
-			}) {
-				placement.apply(cx);
-			}
-		});
+		cx.defer(move |cx| apply_latest_placement(owner, cx));
 	}
 
 	pub(super) fn render_native_composer_anchor(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -479,8 +503,29 @@ impl AgentSurface {
 	}
 }
 
+fn focus_after_installation(child: WindowHandle<ComposerPanel>, cx: &mut App) {
+	cx.defer(move |cx| {
+		let _ = child.update(cx, |panel, window, cx| {
+			let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
+			window.focus(&focus, cx);
+			if let Some(surface) = &panel.surface {
+				surface.focus_text();
+			}
+			window.activate_window();
+		});
+	});
+}
+
 pub(super) fn parent_window(window: &Window, cx: &App) -> Option<AnyWindowHandle> {
 	window.root::<ComposerPanel>().flatten().map(|panel| panel.read(cx).parent)
+}
+
+pub(super) fn restore_composer_responder(window: &Window, cx: &App) {
+	if let Some(panel) = window.root::<ComposerPanel>().flatten()
+		&& let Some(surface) = &panel.read(cx).surface
+	{
+		surface.focus_text();
+	}
 }
 
 fn create_panel(
@@ -536,11 +581,37 @@ fn create_panel(
 		)
 		.ok()?;
 	let installed = child
-		.update(cx, |s, window, _| {
-			s.surface =
-				MaterialPanel::install_input_bar(parent_window, window, f64::from(COMPOSER_RADIUS));
+		.update(cx, |s, window, cx| {
+			let Some(mut surface) =
+				MaterialPanel::install_input_bar(parent_window, window, f64::from(COMPOSER_RADIUS))
+			else {
+				return false;
+			};
+			let app = cx.to_async();
+			let owner = s.owner.downgrade();
+			let pending = Rc::new(Cell::new(false));
 
-			s.surface.is_some()
+			surface.observe_geometry(move || {
+				if pending.replace(true) {
+					return;
+				}
+				let pending = pending.clone();
+				let owner = owner.clone();
+				let mut app_for_update = app.clone();
+
+				// AppKit can report a move during the frame update that caused it.
+				// Reconcile once after that update releases the GPUI app borrow.
+				app.foreground_executor()
+					.spawn(async move {
+						pending.set(false);
+						let _ = parent.update(&mut app_for_update, |_, _, cx| {
+							apply_latest_placement(owner, cx);
+						});
+					})
+					.detach();
+			});
+			s.surface = Some(surface);
+			true
 		})
 		.unwrap_or(false);
 

@@ -35,13 +35,14 @@ struct ActivePopup {
 
 struct Content {
 	id: ElementId,
+	dismiss_on_anchor_scroll: Option<Rc<super::ScrollDismiss>>,
 	render: Rc<PopoverContent>,
 	dismiss: Rc<dyn Fn(&mut App)>,
 	escape: Rc<dyn Fn(&mut App)>,
 	trigger: Option<Bounds<Pixels>>,
 	origin: Point<Pixels>,
 	viewport: Size<Pixels>,
-	hover_viewport: Bounds<Pixels>,
+	hover_viewport: Option<Bounds<Pixels>>,
 	width: Pixels,
 	viewport_clip: Option<Bounds<Pixels>>,
 	placement: PopoverPlacement,
@@ -50,14 +51,15 @@ struct Content {
 	passive: bool,
 	geometry: MaterialGeometry,
 	focus: Option<FocusHandle>,
+	reuse_content: Option<gpui::SharedString>,
 }
 impl Content {
 	fn bounds(&self, height: Pixels) -> Bounds<Pixels> {
 		let size = gpui::size(self.width, height);
-		let origin = if self.preview && !self.attached {
-			self.trigger.map_or(self.origin, |trigger| {
-				super::hover_origin(trigger, size, self.hover_viewport)
-			})
+		let origin = if matches!(self.placement, PopoverPlacement::Centered) {
+			super::centered_surface_origin(size, self.viewport)
+		} else if let Some(viewport) = self.hover_viewport {
+			self.trigger.map_or(self.origin, |trigger| super::hover_origin(trigger, size, viewport))
 		} else {
 			super::surface_origin(self.origin, size, self.viewport, self.attached)
 		};
@@ -253,14 +255,20 @@ pub(super) fn render(mut popover: Popover, window: &mut Window, cx: &mut App) ->
 		return gpui::div().into_any_element();
 	}
 	let viewport = window.viewport_size();
-	let hover_viewport = super::hover_viewport(window);
 	let placement = popover.placement;
+	let hover_viewport = (popover.preview && !matches!(placement, PopoverPlacement::Centered))
+		.then(|| super::hover_viewport(window));
+	let anchor_scroll = popover
+		.dismiss_on_anchor_scroll
+		.as_ref()
+		.map(|_| super::anchor_scroll_revision(parent, cx));
 	let content = popover.content.take().expect("native popover content");
 	gpui::canvas(
 		move |bounds, _, cx| {
 			let inset = if popover.preview { 0. } else { ui_theme::POPOVER_PADDING };
 			let request = Content {
 				id: popover.id,
+				dismiss_on_anchor_scroll: popover.dismiss_on_anchor_scroll,
 				render: content,
 				escape: popover.dismiss.clone(),
 				dismiss: popover.dismiss,
@@ -291,8 +299,15 @@ pub(super) fn render(mut popover: Popover, window: &mut Window, cx: &mut App) ->
 					opacity: 1.,
 				},
 				focus: popover.focus,
+				reuse_content: None,
 			};
-			cx.defer(move |cx| present(parent, request, cx));
+			cx.defer(move |cx| {
+				if anchor_scroll
+					.is_none_or(|revision| revision == super::anchor_scroll_revision(parent, cx))
+				{
+					present(parent, request, cx);
+				}
+			});
 		},
 		move |_, _, window, _| {
 			super::observe_pointer_departure(window);
@@ -386,6 +401,18 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		);
 	}
 	let _ = child.update(cx, |panel, window, cx| {
+		if request.reuse_content.is_some()
+			&& window.is_visible()
+			&& panel.content.as_ref().is_some_and(|current| {
+				current.id == request.id
+					&& current.reuse_content == request.reuse_content
+					&& current.trigger == request.trigger
+					&& current.viewport == request.viewport
+					&& current.viewport_clip == request.viewport_clip
+					&& current.geometry == request.geometry
+			}) {
+			return;
+		}
 		let changed = panel.content.as_ref().is_none_or(|old| old.id != request.id);
 		if changed {
 			panel.close(cx);
@@ -421,7 +448,6 @@ pub(super) fn render_surface(
 	initialize(cx);
 	let parent = window.window_handle();
 	let viewport = window.viewport_size();
-	let hover_viewport = super::hover_viewport(window);
 	let outside_id = surface.id.clone();
 	gpui::canvas(
 		move |bounds, window, cx| {
@@ -432,13 +458,14 @@ pub(super) fn render_surface(
 				.then(|| Bounds::new(visible.origin - bounds.origin, visible.size));
 			let request = Content {
 				id: surface.id,
+				dismiss_on_anchor_scroll: None,
 				render: surface.content,
 				dismiss: surface.dismiss,
 				escape: surface.escape,
 				trigger: Some(bounds),
 				origin: bounds.origin,
 				viewport,
-				hover_viewport,
+				hover_viewport: None,
 				width: bounds.size.width,
 				viewport_clip,
 				placement: PopoverPlacement::Below,
@@ -451,6 +478,7 @@ pub(super) fn render_surface(
 					opacity: surface.opacity,
 				},
 				focus: surface.modal_focus,
+				reuse_content: surface.reuse_content,
 			};
 			cx.defer(move |cx| present(parent, request, cx));
 		},
@@ -551,13 +579,14 @@ impl gpui::Element for HintAnchor {
 		let parent = window.window_handle();
 		let request = Content {
 			id: self.id.clone(),
+			dismiss_on_anchor_scroll: None,
 			render: self.content.clone(),
 			dismiss: Rc::new(|_| {}),
 			escape: Rc::new(|_| {}),
 			trigger: Some(bounds),
 			origin: bounds.origin,
 			viewport: window.viewport_size(),
-			hover_viewport: super::hover_viewport(window),
+			hover_viewport: None,
 			width: bounds.size.width,
 			viewport_clip: None,
 			placement: PopoverPlacement::Below,
@@ -570,6 +599,7 @@ impl gpui::Element for HintAnchor {
 				opacity: 1.,
 			},
 			focus: None,
+			reuse_content: None,
 		};
 		cx.defer(move |cx| present(parent, request, cx));
 	}
@@ -734,15 +764,32 @@ pub(super) fn dismiss_host(parent: AnyWindowHandle, cx: &mut App) {
 	}
 }
 
-pub(super) fn dismiss(parent: AnyWindowHandle, id: ElementId, cx: &mut App) {
-	if !cx.has_global::<Hosts>() {
+pub(super) fn dismiss_anchored_hover_previews(parent: AnyWindowHandle, cx: &mut App) {
+	let Some(child) =
+		cx.try_global::<Hosts>().and_then(|hosts| hosts.children.get(&parent.window_id())).copied()
+	else {
 		return;
+	};
+	// Wheel events usually arrive with no preview open. Keep a retained host
+	// out of the window update path until its current content needs dismissal.
+	if child.read(cx).is_ok_and(|panel| {
+		panel
+			.content
+			.as_ref()
+			.and_then(|content| content.dismiss_on_anchor_scroll.as_ref())
+			.is_some_and(|dismiss| dismiss(cx))
+	}) {
+		let _ = child.update(cx, |panel, _, cx| panel.close(cx));
 	}
-	if let Some(child) = cx.global::<Hosts>().children.get(&parent.window_id()).copied() {
-		let _ = child.update(cx, |panel, _, cx| {
-			if panel.content.as_ref().is_some_and(|content| content.id == id) {
-				panel.close(cx);
-			}
-		});
+}
+
+pub(super) fn dismiss(parent: AnyWindowHandle, id: ElementId, cx: &mut App) {
+	if let Some(child) =
+		cx.try_global::<Hosts>().and_then(|hosts| hosts.children.get(&parent.window_id())).copied()
+		&& child
+			.read(cx)
+			.is_ok_and(|panel| panel.content.as_ref().is_some_and(|content| content.id == id))
+	{
+		let _ = child.update(cx, |panel, _, cx| panel.close(cx));
 	}
 }

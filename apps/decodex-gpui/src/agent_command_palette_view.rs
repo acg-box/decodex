@@ -13,6 +13,7 @@ use gpui::{AnyElement, Focusable as _, FontWeight, Role, SharedString, Window, p
 const ROW_HEIGHT: f32 = ui_theme::CONTROL_SIZE + ui_theme::CONTROL_INSET;
 const HEADER_HEIGHT: f32 = ui_theme::CONTROL_SIZE + ui_theme::CONTROL_MARGIN * 2.;
 const GROUP_HEIGHT: f32 = ui_theme::CHROME_CONTROL_SIZE;
+const WINDOW_INSET: f32 = 16.;
 
 impl AgentSurface {
 	#[cfg(feature = "visual-capture")]
@@ -39,17 +40,16 @@ impl AgentSurface {
 		let dismiss = owner.clone();
 		let focus = self.workspace.navigation.search.as_ref().map(|input| input.focus_handle(cx));
 		let list_limit = (f32::from(window.viewport_size().height)
-			- 64.
 			- HEADER_HEIGHT
 			- ui_theme::CONTROL_SIZE
-			- ui_theme::POPOVER_GAP * 2.)
+			- 2. * (WINDOW_INSET + ui_theme::POPOVER_GAP))
 			.clamp(88., 360.);
 		gpui::div()
 			.absolute()
-			.top(gpui::px(64.))
-			.left_0()
-			.w_full()
+			.inset_0()
+			.px(gpui::px(WINDOW_INSET))
 			.flex()
+			.items_center()
 			.justify_center()
 			.child(
 				gpui::div().w(gpui::px(560.)).max_w_full().child(
@@ -64,6 +64,7 @@ impl AgentSurface {
 								.unwrap_or_else(|_| gpui::div().into_any_element())
 						},
 					)
+					.center_in_window()
 					.focus(focus)
 					.on_dismiss(move |cx| {
 						let _ = dismiss.update(cx, |s, cx| {

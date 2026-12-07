@@ -233,35 +233,12 @@ impl Shell {
 			WorkspaceOverlay::Catalog(catalog) =>
 				self.agent.update(cx, |agent, cx| agent.render_catalog(catalog, size.width, cx)),
 		};
-		let close = (!matches!(overlay, WorkspaceOverlay::Catalog(_))).then(|| {
-			ui_theme::menu_row("workspace-overlay-close", true)
-				.debug_selector(|| "workspace-overlay-close".into())
-				.aria_label("Close")
-				.tab_index(2)
-				.w(px(26.))
-				.h(px(26.))
-				.absolute()
-				.top(px(10.))
-				.right(px(10.))
-				.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-				.flex()
-				.items_center()
-				.justify_center()
-				.cursor_pointer()
-				.child(super::workspace_symbols::icon_sized(
-					super::workspace_symbols::Symbol::Close,
-					12.,
-				))
-				.on_click(cx.listener(|shell, _, _, cx| {
-					shell.close_overlay(cx);
-					cx.stop_propagation();
-				}))
-		});
 		div()
 			.id("workspace-overlay-panel")
 			.debug_selector(|| "workspace-overlay-panel".into())
 			.role(Role::Dialog)
 			.aria_label(overlay.title())
+			.aria_description("Press Escape to dismiss.")
 			.key_context("WorkspaceOverlay")
 			.track_focus(&self.overlay_focus)
 			.tab_group()
@@ -311,7 +288,6 @@ impl Shell {
 				cx.stop_propagation();
 			}))
 			.child(div().flex_1().min_h_0().min_w_0().flex().child(content))
-			.children(close)
 			.into_any_element()
 	}
 }

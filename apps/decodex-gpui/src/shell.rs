@@ -88,7 +88,7 @@ use crate::{
 		CONTROL_ACTIVE_FILL, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, CONTROL_SELECTED_FILL,
 		CONTROL_SELECTED_HOVER, FONT_FAMILY, HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL,
 		SELECTED_BORDER, SELECTED_FILL, SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET,
-		SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, SHELL_MATERIAL, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
+		SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
 	},
 };
 use account_feedback::AccountFeedback;
@@ -230,11 +230,11 @@ const SETTINGS_NAV_ROW_HEIGHT: f32 = 30.;
 const SETTINGS_NAV_ROW_GAP: f32 = 3.;
 const SETTINGS_SECTIONS: [(Destination, Option<SettingsCategory>, &str); 7] = [
 	(Destination::Settings, Some(SettingsCategory::General), "General"),
+	(Destination::Accounts, None, "Accounts"),
 	(Destination::Settings, Some(SettingsCategory::Agents), "Agents"),
 	(Destination::Settings, Some(SettingsCategory::Appearance), "Appearance"),
 	(Destination::Settings, Some(SettingsCategory::Shortcuts), "Shortcuts"),
 	(Destination::Settings, Some(SettingsCategory::Components), "Components"),
-	(Destination::Accounts, None, "Accounts"),
 	(Destination::Health, None, "Diagnostics"),
 ];
 
@@ -2191,7 +2191,7 @@ impl Render for Shell {
 			.min_h(gpui::px(ui_theme::MAIN_WINDOW_MIN_HEIGHT))
 			.flex()
 			.flex_col()
-			.bg(ui_theme::rgba(SHELL_MATERIAL))
+			.bg(ui_theme::window_background())
 			.text_color(ui_theme::rgb(WB_TEXT));
 
 		#[cfg(all(target_os = "macos", not(test)))]
@@ -6057,7 +6057,7 @@ fn settings_navigation(
 			Some(SettingsCategory::Appearance) => workspace_symbols::Symbol::Eye,
 			Some(SettingsCategory::Shortcuts) => workspace_symbols::Symbol::Keyboard,
 			Some(SettingsCategory::Components) => workspace_symbols::Symbol::Graph,
-			None if destination == Destination::Accounts => workspace_symbols::Symbol::Agents,
+			None if destination == Destination::Accounts => workspace_symbols::Symbol::TeamMembers,
 			None => workspace_symbols::Symbol::Waveform,
 		};
 
@@ -8302,15 +8302,16 @@ mod tests {
 
 		let rows = [
 			"settings-section-General",
+			"settings-section-Accounts",
 			"settings-section-Agents",
 			"settings-section-Appearance",
 			"settings-section-Shortcuts",
 			"settings-section-Components",
-			"settings-section-Accounts",
 			"settings-section-Diagnostics",
 		]
 		.map(|selector| settings.debug_bounds(selector).unwrap());
 		let gap = rows[1].top() - rows[0].bottom();
+		assert!(gap > gpui::px(0.), "General appears before Accounts");
 
 		for pair in rows.windows(2) {
 			assert_eq!(pair[1].top() - pair[0].bottom(), gap, "settings entries are peers");
@@ -8320,11 +8321,11 @@ mod tests {
 
 		for (index, (destination, category)) in [
 			(Destination::Settings, Some(crate::settings_surface::SettingsCategory::General)),
+			(Destination::Accounts, None),
 			(Destination::Settings, Some(crate::settings_surface::SettingsCategory::Agents)),
 			(Destination::Settings, Some(crate::settings_surface::SettingsCategory::Appearance)),
 			(Destination::Settings, Some(crate::settings_surface::SettingsCategory::Shortcuts)),
 			(Destination::Settings, Some(crate::settings_surface::SettingsCategory::Components)),
-			(Destination::Accounts, None),
 			(Destination::Health, None),
 		]
 		.into_iter()
@@ -8356,7 +8357,10 @@ mod tests {
 		assert_eq!(settings.debug_bounds("settings-navigation-selection").unwrap(), rows[6]);
 
 		settings.simulate_keystrokes("shift-tab enter");
-		shell.read_with(settings, |s, _| assert_eq!(s.settings_selected, Destination::Accounts));
+		shell.read_with(settings, |s, cx| {
+			assert_eq!(s.settings_selected, Destination::Settings);
+			assert_eq!(s.settings.read(cx).category, super::SettingsCategory::Components);
+		});
 		settings.update(crate::ui_frame::draw_frame);
 
 		let moving = settings.debug_bounds("settings-navigation-selection").unwrap();
@@ -8575,6 +8579,19 @@ mod tests {
 		}
 		visual.simulate_keystrokes("escape");
 		shell.read_with(visual, |s, _| assert!(!s.settings_open()));
+		visual.simulate_keystrokes("cmd-,");
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
+		let bounds = visual.debug_bounds("workspace-overlay-panel").unwrap();
+		visual.simulate_click(
+			gpui::point(bounds.left() - gpui::px(8.), bounds.center().y),
+			Default::default(),
+		);
+		visual.update(|window, cx| {
+			let s = shell.read(cx);
+			assert!(!s.settings_open());
+			assert_eq!(s.agent.read(cx).workspace_panels(window), panels);
+		});
 	}
 
 	#[gpui::test]

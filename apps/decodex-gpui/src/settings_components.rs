@@ -641,8 +641,7 @@ impl SettingsSurface {
 		let expanded = self.components.details[index];
 		let metadata = version.map(|version| SharedString::from(format!("Version {version}")));
 		let (tone, status) = self.component_status(index, cx);
-		let disclosure = gpui::div()
-			.id(id)
+		let disclosure = ui_theme::settings_disclosure_trigger(gpui::div().id(id))
 			.debug_selector(move || id.into())
 			.role(Role::Button)
 			.tab_index(0)
@@ -657,13 +656,9 @@ impl SettingsSurface {
 			.flex()
 			.items_center()
 			.gap(gpui::px(DISCLOSURE_GAP))
-			.rounded(gpui::px(4.))
-			.cursor_pointer()
 			.text_size(gpui::px(SETTINGS_LABEL_SIZE))
 			.line_height(gpui::px(18.))
 			.text_color(ui_theme::rgb(TEXT))
-			.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-			.active(|s| s.opacity(0.75))
 			.on_click(cx.listener(move |this, _, _, cx| {
 				this.toggle_component_details(index, cx);
 			}))
