@@ -1,57 +1,750 @@
 {
-  "start_exclusive": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
-  "end_inclusive": "57a86aa4a619b4df16421777106c529f88d16776",
-  "count": 10,
-  "fixed_target_observed_at": "2026-12-06T20:07:14Z",
-  "screened_count": 10,
-  "reviewed_count": 10,
+  "start_exclusive": "57a86aa4a619b4df16421777106c529f88d16776",
+  "end_inclusive": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+  "count": 40,
+  "fixed_target_observed_at": "2026-12-07T20:06:35Z",
+  "screened_count": 40,
+  "reviewed_count": 40,
   "fixed_target_remaining": 0,
   "source_review_complete": true,
   "scope": "Consecutive first-parent commits on official main. Upstream test reading, official CI and Decodex qualification have separate evidence.",
-  "decodex_consumer_baseline": "605cffa34284531958dbc5fd5b38700ca91cbfdc",
-  "previous_source_review": "https://github.com/acg-box/decodex/blob/605cffa34284531958dbc5fd5b38700ca91cbfdc/automations/upstream/current-review.json",
+  "decodex_consumer_baseline": "cc58676ef656428b43b8f077441e175c73af5af0",
+  "previous_source_review": "https://github.com/acg-box/decodex/blob/cc58676ef656428b43b8f077441e175c73af5af0/automations/upstream/current-review.json",
   "classification_counts": {
     "already_covered": 1,
-    "native_owned": 4,
-    "necessary_repair": 1,
-    "not_applicable": 4
+    "deferred": 3,
+    "native_owned": 9,
+    "necessary_repair": 2,
+    "not_applicable": 25
   },
   "upstream_tests_executed": 0,
-  "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
-  "qualification_decision": "Select the exact signed upstream package. Restore Goal hook matcher names and preserve the native question and Guardian answer boundary through deferred discovery.",
+  "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+  "qualification_decision": "Select the signed candidate for per-prompt native responses and live permission identity. Preserve identical native replays through the Decodex transport.",
   "selected_runtime_qualification": "automations/upstream/qualification.json",
   "records": [
     {
       "index": 1,
-      "commit": "90a95a566e863d014d9357fcc3a3ca4b4d41ff67",
+      "commit": "41d73c61e13f2397a2bd3f9af5533ca3c943e435",
       "source_review_complete": true,
-      "behavior": "Use unqualified get_goal, create_goal and update_goal for exact pre-tool and post-tool hooks while retaining the goals namespace for model-facing tools. The prior selected source flattens goals.get_goal into goalsget_goal at the hook boundary.",
-      "decodex_consumer": "AppServerClient::hook_settings in crates/decodex-codex/src/app_server_client/hooks.rs lists native hooks for the exact cwd. HookSettingsReview::change sets native trust and enablement for one exact config key. Native registry dispatch owns the effect of those user-configured matchers. The Decodex goal service separately uses thread/goal methods and adds no hook name map.",
-      "classification": "necessary_repair",
+      "classification": "not_applicable",
+      "behavior": "Avoid pre-rendering a PatchHistoryCell just to check whether it is visible, and bound syntax parsing to the prefix required for a preview. Full-input highlight limits still apply. Hunk context preserves multiline parser state without consuming preview rows.",
+      "decodex_consumer": "Decodex presents native fileChange records in apps/decodex-gpui/src/agent_timeline_render.rs and renders approval patch details in apps/decodex-gpui/src/agent_requests.rs. Native stdio emits the same records. The changed Ratatui PatchHistoryCell and terminal syntax spans do not enter GPUI.",
       "implementation_symbols": [
-        "codex-rs/core/src/tools/mod.rs#is_goal_tool,#flat_tool_name",
-        "codex-rs/core/src/tools/registry.rs#CoreToolRuntime::pre_tool_use_payload,#function_post_tool_use_payload,#function_hook_tool_name",
-        "codex-rs/core/src/tools/handlers/extension_tools.rs#ExtensionToolAdapter::is_builtin_control_tool",
-        "codex-rs/ext/goal/src/tool.rs#GoalToolExecutor::tool_name,#GoalToolExecutor::spec,#GoalToolExecutor::handle_get",
-        "codex-rs/tools/src/goal_spec.rs#goal_tool,#create_get_goal_tool,#create_create_goal_tool,#create_update_goal_tool"
+        "codex-rs/tui/src/chatwidget.rs#ChatWidget::take_history_insertion_prefix",
+        "codex-rs/tui/src/diff_render.rs#render_change_with_preview",
+        "codex-rs/tui/src/render/highlight.rs#highlight_code_prefix,#highlight_to_line_spans_with_theme"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/core/src/tools/registry_tests.rs",
-          "symbol": "function_tools_expose_default_hook_payloads_and_rewrites (four cases, initially qualified functions.echo and three unqualified goal tool names)",
-          "revision": "90a95a566e863d014d9357fcc3a3ca4b4d41ff67",
+          "source": "codex-rs/tui/src/diff_render.rs",
+          "symbol": "update_diff_preserves_multiline_highlight_state_within_hunk",
+          "revision": "41d73c61e13f2397a2bd3f9af5533ca3c943e435",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/render/highlight.rs",
+          "symbol": "highlight_code_prefix_preserves_multiline_styles",
+          "revision": "41d73c61e13f2397a2bd3f9af5533ca3c943e435",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/render/highlight.rs",
+          "symbol": "highlight_many_lines_falls_back",
+          "revision": "41d73c61e13f2397a2bd3f9af5533ca3c943e435",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Source assertions compare preview rows with full styled rows, compare CRLF multiline style state and preserve the full-input line limit.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66060",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "41d73c61e13f2397a2bd3f9af5533ca3c943e435",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 2,
+      "commit": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Use Tokio's clock for frame scheduling and draining. A draw consumes the backlog observed just before dispatch while a draw-triggered request stays eligible for a later notification. Existing rate limits still apply.",
+      "decodex_consumer": "The Decodex desktop owns GPUI view update and motion in apps/decodex-gpui/src, including agent_timeline_motion.rs. Its process boundary is AppServerCommand's local app-server --stdio. The interactive terminal frame actor is not the selected front end.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/tui/frame_requester.rs#frame_now,#FrameRequester::schedule_frame_in,#FrameScheduler::run"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_schedule_frame_in_triggers_at_delay",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_coalesces_multiple_requests_into_single_draw",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_coalesces_mixed_immediate_and_delayed_requests",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_late_draw_still_limits_the_next_frame",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_rate_limit_does_not_delay_future_draws",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/frame_requester.rs",
+          "symbol": "test_multiple_delayed_requests_coalesce_to_earliest",
+          "revision": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "The test bodies cover a 1,000-request burst, a request triggered after emission, delayed deadlines and rate-limited late draws. No terminal performance measurements were taken.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66061",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "ca488c0f0bf7217d80781f39b3b39242bcf1fd29",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 3,
+      "commit": "0e02d02001f336d53cc018d1cf10644e579b641b",
+      "source_review_complete": true,
+      "classification": "native_owned",
+      "behavior": "Add default-off model_catalog_lookup. The native model can call list_agent_models to read the current cached catalog, bounded to picker-visible models supported by the collaboration backend. Service tiers appear only when exposed and enabled. V2 additionally requires model overrides. A refreshed catalog is visible on the next lookup.",
+      "decodex_consumer": "Native child execution is retained in crates/decodex-runtime/src/agent/tests/native_subagents.rs and the runtime renders child lifecycle and effective settings. APP_SERVER_ARGS in crates/decodex-runtime/src/account_launch/process.rs preserves native collaboration configuration but does not turn on model_catalog_lookup. This is a model-facing catalog owned by native Codex, with no new Decodex RPC, selector, or policy.",
+      "implementation_symbols": [
+        "codex-rs/core/src/tools/handlers/list_agent_models.rs#ListAgentModelsHandler::handle",
+        "codex-rs/core/src/tools/handlers/multi_agents_spec.rs#spawn_agent_models_description",
+        "codex-rs/core/src/tools/spec_plan.rs#add_collaboration_tools",
+        "codex-rs/features/src/lib.rs#Feature::ModelCatalogLookup"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
+          "symbol": "v1_multi_agent_tools_defer_when_tool_search_available",
+          "revision": "0e02d02001f336d53cc018d1cf10644e579b641b",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
+          "symbol": "model_lookup_requires_spawn_overrides",
+          "revision": "0e02d02001f336d53cc018d1cf10644e579b641b",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios.rs",
+          "symbol": "list_agent_models_returns_spawn_choices (default and selectable-tiers cases; changed ETag mid-turn)",
+          "revision": "0e02d02001f336d53cc018d1cf10644e579b641b",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Optional flag and policy conditions are source-reviewed. The integration case covers replacement of an exposed tier by a disabled one. This review provides no runtime proof for opting into the flag.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66068",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "0e02d02001f336d53cc018d1cf10644e579b641b",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 4,
+      "commit": "ba6b1388d76499e7b6e45fd86ac5e6904bdc27a9",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Migrate TypeScript SDK packaging from tsup to tsdown while retaining the ESM Node 18 build target and declarations. Replace ESLint with oxlint and the Jest transform with SWC, run native TypeScript checking before Jest, and narrow pnpm package-age exceptions to named versions.",
+      "decodex_consumer": "There is no @openai/codex-sdk dependency in the repository's site/package.json or Rust workspace. scripts/macos/build_codex_source.mts uses the Rust app build and the service's AppServerCommand launches the verified CLI directly. No SDK artifact is imported.",
+      "implementation_symbols": [
+        "sdk/typescript/package.json#scripts,#devDependencies",
+        "sdk/typescript/tsdown.config.ts#defineConfig",
+        "sdk/typescript/jest.config.cjs#transform",
+        "sdk/typescript/tsconfig.json#compilerOptions",
+        "pnpm-workspace.yaml#minimumReleaseAgeExclude"
+      ],
+      "tests_read": [
+        {
+          "source": "sdk/typescript/tests/exec.test.ts",
+          "symbol": "rejects when exit happens before stdout closes",
+          "revision": "ba6b1388d76499e7b6e45fd86ac5e6904bdc27a9",
+          "body_read": true
+        },
+        {
+          "source": "sdk/typescript/tests/exec.test.ts",
+          "symbol": "resolves the package-layout binary and PATH directory",
+          "revision": "ba6b1388d76499e7b6e45fd86ac5e6904bdc27a9",
+          "body_read": true
+        },
+        {
+          "source": "sdk/typescript/tests/exec.test.ts",
+          "symbol": "falls back to the legacy binary layout",
+          "revision": "ba6b1388d76499e7b6e45fd86ac5e6904bdc27a9",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "The test-runner configuration changes existing SDK test execution. The representative mock-spawn and package-layout bodies were read. No SDK build or SDK test formed part of Decodex qualification.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66071",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "ba6b1388d76499e7b6e45fd86ac5e6904bdc27a9",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 5,
+      "commit": "560dc36937138b27e8c1b262ec18206ff453a288",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Keep the thread key when detaching a TUI event channel so display ownership survives independently of an active receiver. A replacement widget binds its destination explicitly. Parked realtime speech, start, stop and errors resolve to the parked voice widget for its own thread.",
+      "decodex_consumer": "Decodex uses its own GPUI selection in apps/decodex-gpui/src/agent_conversation_tabs.rs and multiplexed native requests in crates/decodex-codex/src/app_server_client.rs. TUI Selection and the parked ChatWidget cannot change the Decodex event or voice owner.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/thread_views.rs#Selection,#ThreadViews::detach,#App::active_thread_id,#App::current_displayed_thread_id",
+        "codex-rs/tui/src/app/session_lifecycle.rs#App::replace_chat_widget_for_provider",
+        "codex-rs/tui/src/app/thread_routing.rs#App::clear_active_thread,#App::submit_thread_op",
+        "codex-rs/tui/src/app/voice_owner.rs#App::submission_widget",
+        "codex-rs/tui/src/app_command.rs#AppCommand::realtime_thread_id"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/tests/agents_navigation_tests.rs",
+          "symbol": "clearing_focus_keeps_unread_events_on_the_original_thread",
+          "revision": "560dc36937138b27e8c1b262ec18206ff453a288",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/tests/startup.rs",
+          "symbol": "ignore_same_thread_resume_allows_reattaching_displayed_inactive_thread",
+          "revision": "560dc36937138b27e8c1b262ec18206ff453a288",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/tests/new_session_tests.rs",
+          "symbol": "check_retained_draft_handoff (fixture helper)",
+          "revision": "560dc36937138b27e8c1b262ec18206ff453a288",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Selected source tests cover detached display identity, buffered events, reactivation and backend-attributed history and draft handoff. No voice hardware or desktop test was executed for the TUI change.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66086",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "560dc36937138b27e8c1b262ec18206ff453a288",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 6,
+      "commit": "06aeb39f193b75ac2d8ab94dcdb5b373d0afed0e",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Expose the default-off local and Cloud tasks option in the TUI experimental menu. Connect supplemental TUI Cloud through the managed-config-aware CLI path. On explicit Cloud starts use the codex_cloud service name for Cloud discovery; the default Cloud prewarm wrapper still sends no service name.",
+      "decodex_consumer": "Current Decodex uses AppServerCommand::new and APP_SERVER_ARGS for private local stdio in crates/decodex-runtime/src/account_launch/process.rs. Its scheduled Steps and chats do not use upstream TUI /agents, Cloud prewarm attribution, or the TUI multi-backend view, even with a remote model provider.",
+      "implementation_symbols": [
+        "codex-rs/features/src/lib.rs#Feature::TuiMultiBackend",
+        "codex-rs/tui/src/lib.rs#run_ratatui_app",
+        "codex-rs/tui/src/app_server_session.rs#thread_start_params_with_reviewer",
+        "codex-rs/app-server-client/src/cloud_backend/auth.rs#connect_cli",
+        "codex-rs/app-server-client/src/cloud_backend/requests.rs#Requests",
+        "codex-rs/cloud-client/src/prewarm.rs#Client::prewarm_thread_with_service_name"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/bottom_pane/experimental_features_view_tests.rs",
+          "symbol": "experimental_features_display_metadata",
+          "revision": "06aeb39f193b75ac2d8ab94dcdb5b373d0afed0e",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/cloud-client/src/client_tests.rs",
+          "symbol": "prewarm_defers_readiness_for_explicit_environments",
+          "revision": "06aeb39f193b75ac2d8ab94dcdb5b373d0afed0e",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "The source test asserts the feature-menu metadata and Cloud prewarm wire attribution for default, project, and saved environments. This does not add or qualify a Decodex Cloud task surface.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66091",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "06aeb39f193b75ac2d8ab94dcdb5b373d0afed0e",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 7,
+      "commit": "aea60fb80a6236f7c214239622ab127bf1089018",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Apply an older native history page to its owning displayed or parked TUI pane. Retain the active overlay only for the displayed owner. Splice completion, image and hidden-review cells, and selection history against that pane while rejecting obsolete cursors and allowing failed current requests to retry.",
+      "decodex_consumer": "Decodex owns its page and exact-thread checks in AppServerClient::thread_history_page in crates/decodex-codex/src/app_server_client/history.rs and retained task-history reads in crates/decodex-runtime/src/agent/task_history.rs. It uses native thread/turns/list directly, with its own GPUI timeline. The changed TUI PassivePane and TranscriptView do not alter that server endpoint.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/history_page_view.rs#App::history_page_target,#PassivePane::insert_older_page,#PassivePane::remove_hidden_prompts,#PassivePane::prepend_older_transcript_cells",
+        "codex-rs/tui/src/app/history_pagination.rs#App::handle_older_history_page,#App::finish_owned_history_page,#App::fail_older_history_page",
+        "codex-rs/tui/src/transcript_view/select_mode.rs#TranscriptView::finish_jump_to_beginning"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/tests/pagination_completion_tests.rs",
+          "symbol": "older_page_updates_the_parked_parent_without_moving_focus",
+          "revision": "aea60fb80a6236f7c214239622ab127bf1089018",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/tests/pagination_completion_tests.rs",
+          "symbol": "stale_history_completions_preserve_the_current_request_and_failure_can_retry",
+          "revision": "aea60fb80a6236f7c214239622ab127bf1089018",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/transcript_view/select_mode_tests.rs",
+          "symbol": "beginning_motion_finishes_at_the_first_grapheme_after_paging",
+          "revision": "aea60fb80a6236f7c214239622ab127bf1089018",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "TUI source tests cover parked parent page completion across child focus, stale cursor/late failures, retry and first-grapheme selection after loading. No test of the changed TUI view was run locally.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66092",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "aea60fb80a6236f7c214239622ab127bf1089018",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 8,
+      "commit": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Allow Tab to complete a unique visible but unselected /exit, /quit, or /logout prefix. Enter still requires an exact or deliberate selection; draft suffix text is preserved, and busy/restricted composer modes retain their existing submission constraints.",
+      "decodex_consumer": "Decodex uses GPUI composer actions and native app-server message submission. apps/decodex-gpui/src/agent_composer.rs does not run the upstream terminal CommandPopup or translate the TUI shutdown commands.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/bottom_pane/command_popup.rs#CommandPopup::unselected_tab_completion,#CommandItem::requires_explicit_selection",
+        "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs#ChatComposer::handle_key_event_with_slash_popup",
+        "codex-rs/tui/src/bottom_pane/chat_composer/reconnect.rs#ChatComposer::handle_restricted_key"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "shutdown_prefix_requires_completion_before_submission",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "second_tab_queues_completed_shutdown_command_while_running",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "shutdown_completion_consumes_existing_trailing_space",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "tab_queues_exact_shutdown_before_trailing_space",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "shutdown_tab_completes_explicit_selection",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/slash_input.rs",
+          "symbol": "shutdown_tab_preserves_text_after_the_cursor",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/reconnect_tests.rs",
+          "symbol": "disconnected_shutdown_prefix_requires_completion_before_submit",
+          "revision": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Source assertions cover two-step completion, busy queuing, disconnection and preservation of a mid-token or multiline draft suffix.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66111",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "f4ec0880ed3218546ebd9e4d18c14fd62a77cc8a",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 9,
+      "commit": "59cdbadb9006fb5c9efe5606811cbe59ff5718d7",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "For an owned terminal screen with a previous Sixel sprite, clear the full visible screen before a resize or editor-return redraw and discard stale sprite bounds, so late clearing cannot overwrite newly drawn text.",
+      "decodex_consumer": "The Decodex desktop constructs a GPUI window and uses no Ratatui alternate screen or terminal pet renderer. Its private app-server process cannot emit this Sixel display path.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/tui.rs#Tui::enter_alt_screen,#Tui::draw",
+        "codex-rs/tui/src/pets/mod.rs#PetImageRenderState::has_sixel_area,#PetImageRenderState::forget_sixel_area"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/tui/owned_screen_tests.rs",
+          "symbol": "owned_screen_resize_preserves_text_under_the_previous_sixel_pet",
+          "revision": "59cdbadb9006fb5c9efe5606811cbe59ff5718d7",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/owned_screen_tests.rs",
+          "symbol": "owned_screen_editor_return_after_resize_preserves_text_under_the_previous_sixel_pet",
+          "revision": "59cdbadb9006fb5c9efe5606811cbe59ff5718d7",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/tui/owned_screen_tests.rs",
+          "symbol": "owned_screen_sixel_resize_child (ignored child; source fixture)",
+          "revision": "59cdbadb9006fb5c9efe5606811cbe59ff5718d7",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "The upstream tests parse captured VT100 output after both direct resize and editor handoff and inspect erase-before-prompt order. No terminal or graphics-hardware execution was performed.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66114",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "59cdbadb9006fb5c9efe5606811cbe59ff5718d7",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 10,
+      "commit": "837831438b6a20f8ac25bdc0d490d9b2d7fc6766",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Carry the restored turn ID with a Cloud reply-stream replacement. A terminal header can trigger ordered recovery of saved items after the caller matches it under the same attachment and login; replaced refresh tokens are invalid. TUI replay reconciles text and input receipts, keeps queue ownership through interruption, and holds ambiguous steers for evidence.",
+      "decodex_consumer": "The Decodex local app-server client owns its exact native request and unknown-outcome handling. crates/decodex-runtime/src/account_launch/process.rs and crates/decodex-codex/src/app_server_client.rs bind local stdio, with no upstream CloudRequestHandle, parked Cloud reply stream, or TUI optimistic prompt path. An inference provider reached through Responses is a different boundary from the Cloud TUI task backend.",
+      "implementation_symbols": [
+        "codex-rs/app-server-client/src/cloud.rs#CloudRecoveryRelease::install,#CloudRequestHandle::probe_restored_turn",
+        "codex-rs/app-server-client/src/cloud_backend/mod.rs#Replies,#read_recovery_history",
+        "codex-rs/app-server-client/src/cloud_backend/parked.rs#Replies",
+        "codex-rs/tui/src/app/reconnect.rs#App::finish_reconnect",
+        "codex-rs/tui/src/chatwidget/replay.rs#ChatWidget::replay_cloud_recovery",
+        "codex-rs/tui/src/chatwidget/input_restore.rs#ChatWidget::restore_interrupted_cloud_queue",
+        "codex-rs/tui/src/chatwidget/reconnect.rs#ChatWidget::reconcile_cloud_input"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/app-server-client/src/cloud_backend/connection_tests.rs",
+          "symbol": "failed_archive_loaded_list_tracks_attachment_not_cached_metadata (restored-turn probe and same-attachment tests)",
+          "revision": "837831438b6a20f8ac25bdc0d490d9b2d7fc6766",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/chatwidget/tests/composer_submission.rs",
+          "symbol": "cloud_recovery_settles_an_admitted_turn_before_its_stream_start",
+          "revision": "837831438b6a20f8ac25bdc0d490d9b2d7fc6766",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app_server_session/history_tests.rs",
+          "symbol": "owned_initial_history_stops_after_viewport_or_scan_budget",
+          "revision": "837831438b6a20f8ac25bdc0d490d9b2d7fc6766",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Source tests show probe cancellation and error classification, exact terminal-turn notification, queue release after admission and a bounded recovery history scan. Cloud backend runtime excluded from the Decodex batch.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66115",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "837831438b6a20f8ac25bdc0d490d9b2d7fc6766",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 11,
+      "commit": "01bc072f45c6283e3af55b9d4ab32f88c9818a91",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "Read all decodable copied image files in clipboard order and use the clipboard bitmap only if no file decodes. Stage PNGs under one size limit and attach the batch at the original edit anchor only after the paste succeeds. Drop staged files on timeout, cancellation or stale completion.",
+      "decodex_consumer": "AgentSurface::attach_clipboard in apps/decodex-gpui/src/agent_composer.rs already forwards the entire GPUI ExternalPaths list to attach_paths; native turns receive ordinary localImage inputs. TUI arboard, image staging and text anchor changes do not participate.",
+      "implementation_symbols": [
+        "codex-rs/tui/src/clipboard_paste.rs#read_clipboard_images,#clipboard_images,#stage_images,#PastedImages::register_clipboard",
+        "codex-rs/tui/src/clipboard_paste/image_job.rs#ImageJob,#ImageWorker,#Progress",
+        "codex-rs/tui/src/bottom_pane/chat_composer/image_paste.rs#ChatComposer::finish_image_paste",
+        "codex-rs/tui/src/bottom_pane/chat_composer.rs#ChatComposer::attach_images_at"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/clipboard_paste_tests.rs",
+          "symbol": "clipboard_images_prefer_all_decodable_files_in_clipboard_order",
+          "revision": "01bc072f45c6283e3af55b9d4ab32f88c9818a91",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/chatwidget/clipboard_tests.rs",
+          "symbol": "image_job_typing_submission_timeout_and_stale_completion",
+          "revision": "01bc072f45c6283e3af55b9d4ab32f88c9818a91",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Source tests show clipboard order, invalid-file omission, bitmap fallback, two staged files becoming visible together and cleanup on focus loss, timeout and stale completion. No desktop clipboard hardware check was run.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66122",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "01bc072f45c6283e3af55b9d4ab32f88c9818a91",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 12,
+      "commit": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+      "source_review_complete": true,
+      "classification": "deferred",
+      "behavior": "The native experimental codex_settings update prompt now requires explicit values for the fields proposed plus an approval scope. It presents supported effort choices and an integer subagent limit with suggested defaults. Accepting now or save validates the returned field set and values and applies the user's edits. Decline, cancel, invalid fields and stale confirmation do not apply those changes.",
+      "decodex_consumer": "Current main leaves config_tools default-off in APP_SERVER_ARGS. Existing generic AgentSurface::mcp_form_panel and submit_mcp_form_with_scope and decodex_protocol::mcp_request_fields/mcp_form_content render and validate enum, integer and oneOf fields as explicit answers. The independent unfinished session-only settings proposal work was implemented against a scope-only upstream prompt and still needs to account for the new required values when its owner migrates; no approval to widen that product policy is implied.",
+      "implementation_symbols": [
+        "codex-rs/features/src/lib.rs#Feature::ConfigTools",
+        "codex-rs/core/src/tools/handlers/config.rs#ProposedSettings::validate,#ProposedSettings::confirmation,#ConfigTool::handle"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
+          "symbol": "live_settings_from_code_mode",
+          "revision": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
+          "symbol": "editing_only_the_subagent_limit_leaves_effort_unchanged",
+          "revision": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
+          "symbol": "invalid_and_declined_changes_leave_settings_untouched",
+          "revision": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
+          "symbol": "failed_save_reports_the_live_change_and_preserves_the_file",
+          "revision": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
+          "symbol": "confirmation_cannot_overwrite_a_newer_client_setting",
+          "revision": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "Source tests cover session-only changes without a config write, a user-edited limit, invalid/declined/extra fields, active-session update on failed save and concurrent edits. Current desktop generic primitive forms support this schema by source inspection; the inactive proposal path has no new runtime acceptance. Existing independent work owns its migration; native Save remains a distinct product policy.",
+        "No upstream source test was executed.",
+        "Decodex exercised the generic standard form and URL boundary including exact integer bounds. The experimental editable settings feature remains off in current main. The independent session-only settings work needs a new contract readback before its own delivery."
+      ],
+      "tests_executed": [
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "agent::tests::native_mcp_forms::native_user_review_preserves_standard_form_and_url_requests",
+          "source_sha256": "290870e5ce8573a43ed6387ca389de553063a0dfe57faa051e7510c5798d4ba1",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": true
+        }
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66127",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "cf8dc497b7ccf4fa6c78287ec471bebd935e51e6",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 13,
+      "commit": "e4bc8b4e9e921aabee4835f9afd51917b4286ed9",
+      "source_review_complete": true,
+      "classification": "not_applicable",
+      "behavior": "The upstream Linux pre-sandbox executable lookup evaluates host modification and filesystem-policy conditions lazily and resolves the policy at most once during a lookup. A failed resolution that is reached still invalidates the lookup.",
+      "decodex_consumer": "scripts/macos/build_codex_source.mts prepares aarch64-apple-darwin. Upstream codex-rs/sandboxing/src/lib.rs compiles bwrap only on Linux; its non-Linux startup warning is a stub. Decodex keeps native macOS sandbox enforcement and has no Bubblewrap helper.",
+      "implementation_symbols": [
+        "codex-rs/sandboxing/src/bwrap.rs#find_executable_in_search_paths,#find_system_bwrap_in_path,#find_pre_sandbox_executable_in_path",
+        "codex-rs/sandboxing/src/lib.rs#system_bwrap_warning",
+        "codex-rs/linux-sandbox/src/launcher.rs#find_system_bwrap_in_path (caller)"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/sandboxing/src/bwrap_tests.rs",
+          "symbol": "finds_first_executable_bwrap_in_joined_search_path",
+          "revision": "e4bc8b4e9e921aabee4835f9afd51917b4286ed9",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/sandboxing/src/bwrap_tests.rs",
+          "symbol": "root_cwd_does_not_hide_system_bwrap_candidates",
+          "revision": "e4bc8b4e9e921aabee4835f9afd51917b4286ed9",
+          "body_read": true
+        }
+      ],
+      "validation_limits": [
+        "This change adds no new tests. Existing source tests cover retained executable selection for read-only and disabled policies. Linux-specific paths are outside this macOS qualification.",
+        "No upstream source test was executed."
+      ],
+      "tests_executed": [],
+      "upstream_pr": "https://github.com/openai/codex/pull/66132",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "e4bc8b4e9e921aabee4835f9afd51917b4286ed9",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 14,
+      "commit": "2984948552791947ad95be4db7bd98a747d73fee",
+      "source_review_complete": true,
+      "behavior": "Moves the model-facing permission request to permissions.request_permissions and makes its listing honor Code Mode, native search, client-owned search and direct-only exposure. The router admits an older default-namespace request through the trusted native registration if there is no competing default registration. Native hooks retain the bare request_permissions name, and Guardian recognizes both the old and new tool identities.",
+      "decodex_consumer": "The Decodex desktop and service consume item/permissions/requestApproval. AgentRequestedDecision::matching_response and requested_decision_response in crates/decodex-protocol/src/agent_requested_decision.rs reconstruct the exact native grant with its original permission object, and apps/decodex-gpui/src/agent_requests.rs renders it. The native app-server event handler builds that request from EventMsg::RequestPermissions and does not use the model-facing namespace. Guardian direct review carries a typed action in crates/decodex-codex/src/guardian/approval.rs.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/core/src/tools/handlers/request_permissions.rs#RequestPermissionsHandler::tool_name,#RequestPermissionsHandler::handle",
+        "codex-rs/core/src/tools/handlers/mod.rs#request_tool_namespace",
+        "codex-rs/core/src/tools/spec_plan.rs#CoreToolPlanContext::request_tool_exposure,#finalize_tool_router,#add_core_utility_tools",
+        "codex-rs/core/src/tools/router.rs#ToolRouter::build_tool_call",
+        "codex-rs/core/src/tools/registry.rs#function_hook_tool_name",
+        "codex-rs/core/src/guardian/recorded_tool_call.rs#is_permission_request,#review_tool_call",
+        "codex-rs/protocol/src/openai_models/guardian.rs#GuardianScope::for_tool",
+        "codex-rs/app-server/src/bespoke_event_handling.rs#EventMsg::RequestPermissions"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
+          "symbol": "request_permissions_preserves_mcp_search_namespace (Direct and Code Mode)",
+          "revision": "2984948552791947ad95be4db7bd98a747d73fee",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
+          "symbol": "request_permissions_stays_visible_without_native_search (policy block and client-owned search)",
+          "revision": "2984948552791947ad95be4db7bd98a747d73fee",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/protocol/src/openai_models/guardian_tests.rs",
+          "symbol": "permission_scope_recognizes_current_and_legacy_tool_names",
+          "revision": "2984948552791947ad95be4db7bd98a747d73fee",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/app-server/tests/suite/v2/request_permissions.rs",
+          "symbol": "code_mode_uses_permissions_approved_in_the_same_cell (turn, session and strict review)",
+          "revision": "2984948552791947ad95be4db7bd98a747d73fee",
           "body_read": true
         }
       ],
       "tests_executed": [
         {
-          "entrypoint": "Direct Decodex protocol fixture",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "fixture": "crates/decodex-runtime/tests/native_qualification/goal_hooks.py",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "fixture": "crates/decodex-runtime/tests/native_qualification/prompt_routing.py",
+          "source_sha256": "881b8beec6a6a49ed7907fbfc485850766c1ccc293f36be183c2a2d90a2cae11",
+          "entrypoint": "python3 -B <fixture>",
           "exit_code": 0,
           "result": {
             "status": "passed",
-            "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
+            "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+            "model_requests": 6,
+            "independent_questions": 2,
+            "reverse_replies": true,
+            "permission_decline": true,
+            "permission_withdrawal": true
+          }
+        },
+        {
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "fixture": "crates/decodex-runtime/tests/native_qualification/goal_hooks.py",
+          "source_sha256": "1640111b3fbb3a3e4a01b1ece4b5b90d99bd9f00dcbcefd41e653639b6583aec",
+          "entrypoint": "python3 -B <fixture>",
+          "exit_code": 0,
+          "result": {
+            "status": "passed",
+            "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
             "model_requests": 2,
             "hooks": [
               [
@@ -64,596 +757,1206 @@
               ]
             ]
           }
-        },
-        {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::goals::installed_native_goal_reads_preserve_native_state_after_restart",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "passed": true,
-          "executed": 1
-        },
-        {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::hook_settings::installed_hook_trust_enablement_and_modified_content_are_independent",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "passed": true,
-          "executed": 1
         }
       ],
       "validation_limits": [
-        "All three goal tool names and a non-goal qualified name have upstream source-test coverage. The test asserts exact pre/post payload names, anchored post matching, input rewrite and unmatched output suppression.",
-        "The signed baseline exact-artifact fixture makes two loopback provider requests, verifies one real Goal-bearing tool continuation and observes goalsget_goal for both trusted exact hooks. Both legacy get_goal events are missing.",
-        "The Decodex direct fixture exercises get_goal only. create_goal and update_goal use the same changed helper and retain upstream source-test coverage.",
-        "Upstream test bodies were read. No upstream source test was executed.",
-        "The signed candidate emits get_goal in both hook events and sends one Goal-bearing continuation, using the same loopback fixture."
+        "The upstream app-server fixture asserts request thread and turn identity and passes approved scope through the same cell. The feature remains off by default. Namespace transition and permission enforcement are native policy.",
+        "No upstream source tests were executed.",
+        "The public permission request remains usable and the fixture declines it. Namespaced Code Mode permission grants and managed enforcement have upstream source coverage."
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65938",
-      "baseline_runtime_source": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
-      "baseline_decodex_execution": {
-        "identity": "goal_hooks.py",
-        "source_sha256": "1640111b3fbb3a3e4a01b1ece4b5b90d99bd9f00dcbcefd41e653639b6583aec",
-        "artifact_sha256": "aad9f58e92778c72b44d12cf953e77f65975ff941f0e31a67351a4bd35ffd298",
-        "launcher_sha256": "50ab38ba21d0d9f8346f32f41848382f15b556190f3c7a07e885a4fb73e379c8",
-        "result": "retained_defect_reproduced",
-        "requests": 2,
-        "goal_result_confirmed": true,
-        "observed": [
-          [
-            "PreToolUse",
-            "goalsget_goal"
-          ],
-          [
-            "PostToolUse",
-            "goalsget_goal"
-          ]
-        ]
-      },
+      "upstream_pr": "https://github.com/openai/codex/pull/66134",
       "upstream_ci": {
-        "head": "90a95a566e863d014d9357fcc3a3ca4b4d41ff67",
+        "head": "2984948552791947ad95be4db7bd98a747d73fee",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 2,
-      "commit": "74553c19a3d28ef28237cf63fb956b5677aa548b",
+      "index": 15,
+      "commit": "66f3af35d5e18e41631233ac3ba71e31c6907561",
       "source_review_complete": true,
-      "behavior": "A TUI goal pause/resume failure that could represent absence or concurrent replacement reads the current Goal. Confirmed absence gives creation guidance; a replacement or unavailable read gives inspect-and-retry guidance. The app-server contract is unchanged.",
-      "decodex_consumer": "apps/decodex-gpui/src/agent_goal_editor.rs#change_goal_status,#submit_goal_edit admits only the current reviewed source and reads actual Goal state after a command. crates/decodex-runtime/src/agent_native_goal.rs#write rereads the native Goal, checks its review token, requires an objective and explicit status for creation and distinguishes rejected edits from uncertain delivery. Its existing native_goal_edits_reject_stale_reviews_and_changed_accounts_before_writing test checks that rejected stale edits issue no update.",
-      "classification": "already_covered",
-      "implementation_symbols": [
-        "codex-rs/tui/src/app/thread_goal_actions.rs#App::set_thread_goal_status,#thread_goal_error_message,#is_missing_goal_error",
-        "codex-rs/ext/goal/src/api.rs#GoalService::set_thread_goal"
-      ],
-      "tests_read": [
-        {
-          "source": "codex-rs/tui/src/app/tests.rs",
-          "symbol": "thread_goal_pause_and_resume_without_a_goal_explain_how_to_create_one",
-          "revision": "74553c19a3d28ef28237cf63fb956b5677aa548b",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/tui/src/app/thread_goal_actions.rs",
-          "symbol": "thread_goal_pause_after_replacement_suggests_retry",
-          "revision": "74553c19a3d28ef28237cf63fb956b5677aa548b",
-          "body_read": true
-        }
-      ],
-      "tests_executed": [],
-      "validation_limits": [
-        "Embedded upstream test verifies both missing pause and missing resume. Cloud-channel test verifies failed set followed by get returning a replacement, then exact retry guidance. Decodex does not consume the terminal UI copy.",
-        "Upstream test bodies were read. No upstream source test was executed."
-      ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65941",
-      "baseline_runtime_source": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
-      "upstream_ci": {
-        "head": "74553c19a3d28ef28237cf63fb956b5677aa548b",
-        "rollup": "FAILURE"
-      },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
-      "selected_source_contains_commit": true
-    },
-    {
-      "index": 3,
-      "commit": "dba4920b862478979ea97a4cc77b9e0a4fd8b0af",
-      "source_review_complete": true,
-      "behavior": "A normal TUI disconnect reports whether a live daemon view establishes that the turn is idle. It retains the reconnect command, only prints stop instructions when work may still be running and distinguishes final token totals. Offline, read-only, missing-view, pending, running and queued-followup cases remain conservative.",
-      "decodex_consumer": "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS launches supervised app-server stdio. It does not execute the downstream TUI summary. apps/decodex-gpui/src/agent_surface.rs#status_text derives the reconnect message from Decodex connection state.",
+      "behavior": "A fatal Git-target error before entry to exec review synthesizes the failed completion that the CLI would otherwise wait for. The in-process client gives the entry and fatal-error notifications guaranteed delivery specifically to codex_exec.",
+      "decodex_consumer": "Decodex AppServerCommand::production_from_resolved in crates/decodex-runtime/src/account_launch/process.rs launches the packaged binary with app-server arguments and AgentProcessBridge consumes stdio events. Decodex has no exec review or review/start call site. The in-process notification change is scoped to client identity codex_exec.",
       "classification": "not_applicable",
       "implementation_symbols": [
-        "codex-rs/tui/src/app/exit_summary.rs#App::exit_info,#AppExitInfo::format_exit_messages,#DisconnectInfo::stop_hint",
-        "codex-rs/tui/src/chatwidget.rs#ChatWidget::read_only_history"
+        "codex-rs/exec/src/lib.rs#run_exec_session,#ExecTurn,#finish_turn",
+        "codex-rs/app-server/src/in_process.rs#server_notification_requires_delivery,#start_uninitialized",
+        "codex-rs/exec/src/remote.rs#run_turn"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/tui/src/app/tests/background_exit_tests.rs",
-          "symbol": "daemon_disconnect_exit_summary_before_and_after_turn_completion",
-          "revision": "dba4920b862478979ea97a4cc77b9e0a4fd8b0af",
+          "source": "codex-rs/exec/tests/suite/completion_backfill_tests.rs",
+          "symbol": "failed_review_target_ends_turn_with_git_error",
+          "revision": "66f3af35d5e18e41631233ac3ba71e31c6907561",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__background_exit_tests__daemon_disconnect_exit.snap",
-          "symbol": "running daemon exit snapshot",
-          "revision": "dba4920b862478979ea97a4cc77b9e0a4fd8b0af",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/cli/src/main.rs",
-          "symbol": "format_exit_messages_preserves_auth_env_through_tui_runner",
-          "revision": "dba4920b862478979ea97a4cc77b9e0a4fd8b0af",
+          "source": "codex-rs/app-server/src/in_process.rs",
+          "symbol": "guaranteed_delivery_helpers_cover_required_server_notifications",
+          "revision": "66f3af35d5e18e41631233ac3ba71e31c6907561",
           "body_read": true
         }
       ],
       "tests_executed": [],
       "validation_limits": [
-        "The upstream daemon test covers pending and active turns, idle completion and a queued server follow-up. The CLI fixture retains the remote authentication environment selector in reconnect and stop commands; supervised Decodex app-server stdio consumes no exit text.",
-        "Upstream test bodies were read. No upstream source test was executed."
+        "The exec fixture checks exit 1 and matching terminal Error and TurnFailed reports. Other app-server clients retain their delivery policy.",
+        "No upstream source tests were executed."
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65945",
-      "baseline_runtime_source": "dac6ca8ac33ffd40be31617eaaf991f7ff105a38",
+      "upstream_pr": "https://github.com/openai/codex/pull/66137",
       "upstream_ci": {
-        "head": "dba4920b862478979ea97a4cc77b9e0a4fd8b0af",
+        "head": "66f3af35d5e18e41631233ac3ba71e31c6907561",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 4,
-      "commit": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
+      "index": 16,
+      "commit": "e018ede9dd524aa3d5417cfb0182809760dce30d",
       "source_review_complete": true,
-      "classification": "native_owned",
-      "behavior": "Introduces the default-off defer_environment_context feature. An enabled native turn emits the selected environment roster without inline details and adds environment_info to allowed tool paths. The lookup projects status, cwd, shell, and available permission details for the selected environment. Pending executors can be queried before readiness. Switching back to inline mode or reading the roster checkpoint on an older reader regenerates inline facts.",
-      "decodex_consumer": "The managed app-server arguments in crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS do not enable the experiment. crates/decodex-codex/src/app_server_client/temporary_structured.rs#start_temporary_structured sends empty environments and disables interactive questions on isolated recap threads. Native permission and executor environment selection remain app-server operations. No current Decodex feature parses model prompt environment rosters, wait guidance, or the environment_info result.",
+      "behavior": "Queues active-pane events in their local thread order and drains the view queue within the frame budget. Separately keeps replay history and pins an asynchronous interrupt failure to the original store, with one display even when replay wins.",
+      "decodex_consumer": "Decodex reads app-server notifications and renders its own GPUI timeline via AgentSurface::native_live_rows in apps/decodex-gpui/src/agent_timeline_render.rs. It does not instantiate the Ratatui ThreadEventStore, reconnect machinery or view queue. The change touches no app-server request or notification payload.",
+      "classification": "not_applicable",
       "implementation_symbols": [
-        "codex-rs/features/src/lib.rs#Feature::DeferEnvironmentContext",
-        "codex-rs/core/src/session/world_state.rs#EnvironmentContextMode selection",
-        "codex-rs/core/src/context/world_state/environment.rs#EnvironmentsState::render_fragment_diff,EnvironmentState::for_lookup",
-        "codex-rs/core/src/context/world_state/environment/info.rs#EnvironmentState::into_info",
-        "codex-rs/core/src/tools/handlers/environment_info.rs#EnvironmentInfoHandler,selected_environment",
-        "codex-rs/core/src/tools/handlers/wait_for_environment.rs#WaitForEnvironmentHandler::new",
-        "codex-rs/core/src/tools/spec_plan.rs#add_core_tool_sources,add_core_utility_tools",
-        "codex-rs/ext/guardian-reviewer/src/settings.rs#reviewer_tool_policy",
-        "codex-rs/ext/guardian-v3/src/conversation.rs#Conversation"
+        "codex-rs/tui/src/app/thread_routing.rs#App::enqueue_thread_request,#App::enqueue_thread_notification,#App::drain_active_thread_events_until",
+        "codex-rs/tui/src/app/view_routing.rs#App::deliver_view_event",
+        "codex-rs/tui/src/app/thread_events.rs#ThreadEventStore,#ThreadInterruptFailure::display,#ThreadEventChannel"
       ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/tests/active_reconnect_tests.rs",
+          "symbol": "interrupt_failure_reaches_its_original_store_while_another_backend_is_offline",
+          "revision": "e018ede9dd524aa3d5417cfb0182809760dce30d",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/tests/active_reconnect_tests.rs",
+          "symbol": "interrupt_failure_displays_once_when_replay_beats_live_delivery (disconnect, live and replay)",
+          "revision": "e018ede9dd524aa3d5417cfb0182809760dce30d",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
       "validation_limits": [
-        "Default-off native prompt behavior. Upstream tests cover Code Mode on and off, permission refresh, starting remote executor lookup and roster resume/downgrade. Guardian V3 remains separately scoped.",
-        "Decodex narrow qualification uses the existing temporary structured request fixture to keep environment and question isolation. It does not exercise opt-in roster behavior or a live remote executor.",
-        "Both signed CLIs returned the native NoSelection result. The retained test expected an older message. The updated assertion checks the exact error output block and still requires zero file writes, the bounded tool catalog and unchanged config."
+        "The new cases isolate a surviving backend from a replacement store and check one failure row across live and replay routing. No shared desktop protocol or runtime change is required.",
+        "No upstream source tests were executed."
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65950",
+      "upstream_pr": "https://github.com/openai/codex/pull/66145",
+      "upstream_ci": {
+        "head": "e018ede9dd524aa3d5417cfb0182809760dce30d",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 17,
+      "commit": "5fc8256bcb7594d8210a7c717a706f3187aadba8",
+      "source_review_complete": true,
+      "behavior": "Hashes a large regular managed executable on macOS arm64 with a bounded temporary pool and the same BLAKE3 identity. Small files, other platforms and unavailable worker pools retain sequential hashing.",
+      "decodex_consumer": "The selected package and its own signing verifier are owned by verify_package_members in crates/decodex-components/src/install.rs. AppServerCommand in crates/decodex-runtime/src/account_launch/process.rs directly spawns the attested app-server and has its own snapshot identity. Neither entrypoint invokes the official app-server daemon managed-install routine.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/app-server-daemon/src/managed_install.rs#executable_identity,#executable_identity_from_file,#executable_identity_from_reader"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/app-server-daemon/src/managed_install_tests.rs",
+          "symbol": "executable_identity_uses_path_and_binary_contents (large arm64 case and small and empty cases)",
+          "revision": "5fc8256bcb7594d8210a7c717a706f3187aadba8",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The test compares one-shot BLAKE3 and canonical path identity, including partial reads and mutated contents. No Decodex package or launch timing result is inferred.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66148",
+      "upstream_ci": {
+        "head": "5fc8256bcb7594d8210a7c717a706f3187aadba8",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 18,
+      "commit": "085bf378e92642abe9b3794cafbc5e3204c45004",
+      "source_review_complete": true,
+      "behavior": "For a model catalog opting into deferred_message_user_tools, places asynchronous messages and questions in message_user and uses discovery when policy and native search permit it. Preserves eager/default-namespace handling for older catalogs and direct exposure where discovery is unavailable. The root question admission and async item payload remain native.",
+      "decodex_consumer": "Projection::observe in crates/decodex-runtime/src/agent/async_projection.rs projects agentMessage items with delivery async using their native item ID and questions. apps/decodex-gpui/src/agent_async_questions.rs question_source decodes the existing synthetic stable question-source kind, not a model-facing namespace. The separate synchronous item/tool/requestUserInput remains a server request. Decodex does not expose or force the remote catalog bit.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/protocol/src/openai_models.rs#ModelInfo::deferred_message_user_tools",
+        "codex-rs/features/src/lib.rs#Feature::DeferAsyncUserMessaging",
+        "codex-rs/core/src/tools/spec_plan.rs#finalize_tool_router,#add_core_utility_tools",
+        "codex-rs/core/src/tools/handlers/request_user_input_spec.rs#AsyncUserToolNamespace::tool_name,#AsyncUserToolNamespace::spec",
+        "codex-rs/core/src/tools/handlers/request_user_input_async.rs#RequestUserInputAsyncHandler::handle",
+        "codex-rs/core/src/tools/handlers/send_message_to_user_async.rs#SendMessageToUserAsyncHandler::new",
+        "codex-rs/core/src/tools/router.rs#ToolRouter",
+        "codex-rs/core/src/context/world_state/persistent_mode.rs#PersistentModeState"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/tests/suite/request_user_input_async.rs",
+          "symbol": "async_question_registration_respects_user_input_setting (legacy and current catalog key, root/child/host-restricted)",
+          "revision": "085bf378e92642abe9b3794cafbc5e3204c45004",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/request_user_input_async.rs",
+          "symbol": "freeform_async_message_follows_tool_mode (12 cases covering discovery, direct-only, Code Mode, override and older catalog)",
+          "revision": "085bf378e92642abe9b3794cafbc5e3204c45004",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/request_user_input_async.rs",
+          "symbol": "request_user_input_async_emits_item_and_does_not_end_the_turn (typed questions, catalog schema and accepted continuation)",
+          "revision": "085bf378e92642abe9b3794cafbc5e3204c45004",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Source tests exercise mocked catalogs. They establish protocol shapes and discovery policy, without establishing whether a particular live provider advertises the opt-in.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66151",
+      "upstream_ci": {
+        "head": "085bf378e92642abe9b3794cafbc5e3204c45004",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 19,
+      "commit": "7abbad450424bcafeb70af1a0f4664dda42b90c6",
+      "source_review_complete": true,
+      "behavior": "Sets NORMAL synchronization before writing headers when creating a zero-page local SQLite database that will use WAL, avoiding extra rollback-journal syncs. Established and partial databases retain their initialization branch and required DELETE policy keeps EXTRA.",
+      "decodex_consumer": "Decodex AppServerCommand starts the packaged app-server in the selected account context, where the native Codex state crates own their database startup. The Decodex application database has independent ownership and no caller of codex-state SQLite connection setup.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/state/src/sqlite/connection.rs#connect_once,#JournalModePolicy",
+        "crates/decodex-runtime/src/account_launch/process.rs#AppServerCommand::production_from_resolved"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/state/src/sqlite_tests.rs",
+          "symbol": "open_read_write_pool_initializes_fresh_database_settings (local/NFS, partially initialized and lazily opened connections)",
+          "revision": "7abbad450424bcafeb70af1a0f4664dda42b90c6",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/state/src/sqlite_tests.rs",
+          "symbol": "open_read_write_pool_preserves_delete_under_write_lock",
+          "revision": "7abbad450424bcafeb70af1a0f4664dda42b90c6",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The changed commit adds no new upstream test. The existing tests assert resulting settings and preservation over reopen; startup time and number of sync calls were not measured.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66156",
+      "upstream_ci": {
+        "head": "7abbad450424bcafeb70af1a0f4664dda42b90c6",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 20,
+      "commit": "702e20e7f41fbea80d9619ebb2144e6a95b709b8",
+      "source_review_complete": true,
+      "behavior": "When list_agent_models is exposed by trusted native code, records a hash of the full filtered model listing. A mid-turn listing change appends one developer notice and asks the model to re-query. Change detection uses the in-memory catalog; explicit lookup can read the offline cache.",
+      "decodex_consumer": "Decodex retains native child execution and consumes child activities in crates/decodex-runtime/src/agent/native_subagents.rs. Its own model controls use model/list and local catalog projections, including apps/decodex-gpui/src/agent_capabilities.rs, without introducing a spawn-model tool or setting model_catalog_lookup. This under-development flag stays off by default.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/core/src/context/world_state/model_catalog.rs#ModelCatalogChange::new,#ModelCatalogChange::render_diff,#ModelCatalogChange::body",
+        "codex-rs/core/src/session/world_state.rs#ModelCatalogChange",
+        "codex-rs/core/src/tools/handlers/list_agent_models.rs#ListAgentModelsHandler::handle,#agent_model_listing",
+        "codex-rs/core/src/tools/router.rs#ToolRouter::exposes_agent_model_lookup"
+      ],
       "tests_read": [
         {
           "source": "codex-rs/core/tests/suite/scenarios.rs",
-          "symbol": "environment_info_tool_defers_facts_until_lookup",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/tests/suite/code_mode.rs",
-          "symbol": "code_mode_environment_info_tracks_turn_permissions",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/tests/suite/remote_env.rs",
-          "symbol": "deferred_executor_stays_pending_after_materialization",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
-          "symbol": "environment_info_precedes_other_core_tools",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
-          "symbol": "reviewer_tool_policy_require_managed_secondary_environments",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/context/world_state/environment_tests.rs",
-          "symbol": "environment_info_preserves_the_configured_permission_layout",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/context/world_state/environment_tests.rs",
-          "symbol": "environment_info_roster_after_resume",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/context/world_state/environment_tests.rs",
-          "symbol": "roster_checkpoint_restores_inline_facts_after_downgrade",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/context/world_state/environment_tests.rs",
-          "symbol": "environment_info_keeps_registered_ids_distinct",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/core/src/context/world_state/environment_render_tests.rs",
-          "symbol": "filesystem_info_without_entry_rules",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/ext/guardian-v3/tests/housekeeping.rs",
-          "symbol": "reviewer_environment_context",
-          "revision": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
+          "symbol": "list_agent_models_returns_spawn_choices (default and selectable tiers, with both request-history snapshots)",
+          "revision": "702e20e7f41fbea80d9619ebb2144e6a95b709b8",
           "body_read": true
         }
       ],
-      "tests_executed": [
-        {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::structured::installed_temporary_requests_isolate_environment_and_preserve_custom_permissions",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "passed": true,
-          "executed": 1
-        }
+      "tests_executed": [],
+      "validation_limits": [
+        "The selectable-tier snapshot observes a new notice once when priority is replaced by a disabled tier. The default snapshot has no stale notice because the exposed listing stays the same. No refresh API change for Decodex model/list.",
+        "No upstream source tests were executed."
       ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66163",
       "upstream_ci": {
-        "head": "645597510c0bb1b8190dcc04c8b1913ee3a3544d",
+        "head": "702e20e7f41fbea80d9619ebb2144e6a95b709b8",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 5,
-      "commit": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+      "index": 21,
+      "commit": "6e6d77f4e3aee1b84e2e8e461d0b754740f4fffe",
       "source_review_complete": true,
-      "classification": "native_owned",
-      "behavior": "Moves the existing synchronous user question tool into message_user. Native discovery defers it through Code Mode exec or native tool_search when supported. It remains directly exposed if the native route is unavailable, direct-only policy applies, or a client owns tool_search. Legacy unqualified calls still reach the trusted built-in when no explicit legacy tool is registered. The root and collaboration-mode checks, structured question response, and hook name are preserved. Rollout extraction recognizes the new and legacy names.",
-      "decodex_consumer": "The retained Decodex request UI and reply bridge use item/tool/requestUserInput at apps/decodex-gpui/src/agent_requests.rs and crates/decodex-runtime/src/application.rs; apps/decodex-gpui/src/agent_async_questions.rs observes separately named async questions. Recaps explicitly turn the synchronous tool off in crates/decodex-codex/src/app_server_client/temporary_structured.rs. The app-server codec remains unchanged in codex-rs/app-server/src/bespoke_event_handling.rs#EventMsg::RequestUserInput,on_request_user_input_response.",
+      "behavior": "Defines AnswerPrompt for test CodexThread handles. Question answers keep the request turn ID and permission answers keep the request call ID. Migrated fixtures take IDs from the live observed test event.",
+      "decodex_consumer": "Decodex AppServerClient::server_request_guard in crates/decodex-codex/src/app_server_client.rs owns the request through stdio. The upstream helper only exists in core/tests/common and changes neither the app-server protocol nor the production thread APIs.",
+      "classification": "not_applicable",
       "implementation_symbols": [
-        "codex-rs/core/src/tools/spec_plan.rs#add_core_utility_tools,exec_enabled,tool_search_enabled,tool_exposure_with_namespace_override",
-        "codex-rs/core/src/tools/handlers/request_user_input_spec.rs#create_request_user_input_tool",
-        "codex-rs/core/src/tools/handlers/request_user_input.rs#RequestUserInputHandler::tool_name,RequestUserInputHandler::handle_call",
-        "codex-rs/core/src/tools/registry.rs#function_hook_tool_name",
-        "codex-rs/core/src/tools/router.rs#ToolRouter::build_tool_call",
-        "codex-rs/memories/write/src/rollout_input.rs#serialize_tiered_input"
+        "codex-rs/core/tests/common/lib.rs#AnswerPrompt,#AnswerPrompt::answer_question,#AnswerPrompt::answer_permissions",
+        "codex-rs/core/tests/suite/request_permissions.rs#expect_request_permissions_event"
       ],
-      "validation_limits": [
-        "The previous signed Decodex artifact made two loopback requests and exposed eager functions/request_user_input; the packaged Code Mode helper did not find message_user__request_user_input.",
-        "The affected exact Decodex checks keep the legacy question and qualify the replacement through Code Mode and Guardian answer retention. Native direct tool_search, client-owned search, and rollout-write decisions are supported by upstream source and read test bodies.",
-        "No policy, user control, or integration with personal Memory is selected."
-      ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65952",
       "tests_read": [
         {
           "source": "codex-rs/core/tests/suite/request_user_input.rs",
-          "symbol": "request_user_input_round_trip_resolves_pending; request_user_input_round_trip_for_mode",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "symbol": "request_user_input_round_trip_resolves_pending via request_user_input_round_trip_for_mode",
+          "revision": "6e6d77f4e3aee1b84e2e8e461d0b754740f4fffe",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/tests/suite/request_user_input.rs",
-          "symbol": "request_user_input_round_trip_in_default_mode_with_feature",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/core/tests/suite/code_mode_elicitation.rs",
+          "symbol": "code_mode_holds_yielded_result_during_permission_request",
+          "revision": "6e6d77f4e3aee1b84e2e8e461d0b754740f4fffe",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Read the new shared helper and representative complete callers covering both ID paths and their existing delivery assertions. No application change.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66166",
+      "upstream_ci": {
+        "head": "6e6d77f4e3aee1b84e2e8e461d0b754740f4fffe",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 22,
+      "commit": "ccb6f95ebe53faf249a778b4f93302331774b1ea",
+      "source_review_complete": true,
+      "behavior": "Shares the grant plus explicit-denial read matcher across native TUI sandboxed preview and Windows elevated sandbox root checks. The TUI still checks both requested and canonical path plus workspace containment, and Windows retains effective root read validation.",
+      "decodex_consumer": "Decodex does not use native TUI preview or the Windows elevated sandbox entrypoint. The desktop connects to the native macOS app-server, and the retained Grant decision acts through item/permissions/requestApproval. Neither changed call site owns that decision or modifies app-server permission payloads.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/protocol/src/permissions.rs#FileSystemSandboxPolicy::local_read_path_matcher",
+        "codex-rs/tui/src/app/sidebar_document/model_read.rs#read",
+        "codex-rs/windows-sandbox-rs/src/resolved_permissions.rs#ResolvedWindowsSandboxPermissions::validate_elevated_filesystem_policy"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/windows-sandbox-rs/src/resolved_permissions.rs",
+          "symbol": "elevated_filesystem_policy_requires_effective_root_read_access",
+          "revision": "ccb6f95ebe53faf249a778b4f93302331774b1ea",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "This refactor adds no new tests. The existing source case covers absent root grants, a denied carve-out, an explicit absolute root and a denying root glob. No Windows or terminal preview was exercised.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66168",
+      "upstream_ci": {
+        "head": "ccb6f95ebe53faf249a778b4f93302331774b1ea",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 23,
+      "commit": "474d0572d3bd0ae6f75a88d350a17180ca628e74",
+      "source_review_complete": true,
+      "behavior": "Adds default-off hide_model_catalog_in_context. It suppresses the inline developer listing and its spawn-description guidance when model_catalog_in_context is active. A schema-based listing and the bounded unknown-model diagnostic still follow native settings.",
+      "decodex_consumer": "Decodex retains native collab but does not set any of model_catalog_in_context, model_catalog_lookup or the new hide flag. Its model catalog controls in apps/decodex-gpui/src/agent_capabilities.rs do not read the prompt fragment. Consider the experiment again if evidence shows inline spawn-catalog cost with reliable model lookup.",
+      "classification": "deferred",
+      "implementation_symbols": [
+        "codex-rs/features/src/lib.rs#Feature::HideModelCatalogInContext",
+        "codex-rs/core/src/session/world_state.rs#ModelCatalogState",
+        "codex-rs/core/src/tools/spec_plan.rs#add_collaboration_tools",
+        "codex-rs/core/src/tools/handlers/multi_agents_spec.rs#SpawnAgentToolOptions,#create_spawn_agent_tool_v1,#create_spawn_agent_tool_v2,#spawn_agent_tool_description"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/tests/suite/spawn_agent_description.rs",
+          "symbol": "expanded_spawn_model_catalog_and_error_preserve_the_visible_limit (schema, context and hidden)",
+          "revision": "474d0572d3bd0ae6f75a88d350a17180ca628e74",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Experimental prompt behavior, with a separate native configuration dependency and no current Decodex requirement or measured savings. No default policy change or product control is proposed.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66170",
+      "upstream_ci": {
+        "head": "474d0572d3bd0ae6f75a88d350a17180ca628e74",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 24,
+      "commit": "58c1525923e36223534fd56fb8e9256e30ac93b1",
+      "source_review_complete": true,
+      "behavior": "TUI Agent Center relevance ranks case-insensitive exact title, prefix, contained title, then other index matches, with updated-time ordering inside a tier. Subsequent pages may reorder loaded results without changing the selected thread. Cached and pinned results do not require duplicate paging.",
+      "decodex_consumer": "Decodex has its own Search conversations UI and registration result grouping at AgentSurface::registration_candidates and conversation_grouping in apps/decodex-gpui/src/agent_thread_registration.rs. It matches titles, IDs and previews and groups by Time or Project. The upstream app-server listing is unchanged, and Decodex does not use the terminal Agent Center.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/agents_overview_discovery.rs#HistorySort::order_key,#App::apply_agents_overview_search_page",
+        "codex-rs/tui/src/app/agent_center/rows.rs#AgentsOverviewView",
+        "codex-rs/tui/src/app/agents_overview_view.rs#AgentsOverviewView"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/agents_overview_discovery_tests.rs",
+          "symbol": "relevance_reranks_on_show_more_without_paging_again_for_a_visible_pin",
+          "revision": "58c1525923e36223534fd56fb8e9256e30ac93b1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The complete two-page case checks case folding, exact and prefix ordering, live rename, visible pin deduplication and Enter keeping selection. Desktop relevance would be a separate product behavior with no shared implementation available.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66184",
+      "upstream_ci": {
+        "head": "58c1525923e36223534fd56fb8e9256e30ac93b1",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 25,
+      "commit": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
+      "source_review_complete": true,
+      "behavior": "Updates rtc and webrtc to 0.21.2 in the upstream voice host and migrates sample timing, packet interception, and negotiation bindings. Bounded handling of unexpected remote data channels closes the peer when exceeded and makes the lifecycle observe closure. Added installed-helper DTLS negotiation coverage.",
+      "decodex_consumer": "The signed members in crates/decodex-components/src/install.rs#verify_package_members include the CLI, Code Mode host, exec-server and rg, with an optional bundled shell. They do not include codex-voice-host. Native GPUI uses libwebrtc::PeerConnectionFactory in apps/decodex-gpui/src/native_voice_transport.rs and the service forwards SDP to thread/realtime/start in crates/decodex-runtime/src/agent/voice.rs. These use independent transport and archive ownership.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/voice-host/Cargo.toml",
+        "codex-rs/voice-host/src/transport.rs#Events::on_data_channel,#Transport::with_runtime,#Transport::offer",
+        "codex-rs/voice-host/src/incoming.rs#rtp_registry,#Ingress::into_registry",
+        "codex-rs/voice-host/src/audio_track.rs#AudioTrack"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/voice-host/src/transport_tests.rs",
+          "symbol": "negotiates_real_ordered_channel_over_udp_and_tcp via check_negotiation",
+          "revision": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/tests/suite/request_user_input.rs",
-          "symbol": "request_user_input_is_discoverable_and_callable_from_exec",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/voice-host/src/transport_tests.rs",
+          "symbol": "negotiates_after_early_packet_loss_and_slow_tcp_connect via check_negotiation",
+          "revision": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
-          "symbol": "request_user_input_tool_respects_experimental_config_gate",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/voice-host/tests/installed_client.rs",
+          "symbol": "installed_client_negotiates_with_passive_p384_server_signing_with_sha256 via check_negotiation",
+          "revision": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
-          "symbol": "request_user_input_respects_direct_only_namespace_with_search",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/voice-host/tests/installed_client.rs",
+          "symbol": "installed_client_negotiates_and_closes_over_udp_and_tcp via check_negotiation",
+          "revision": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The upstream tests exercise that separate helper, SDP, packet delivery and closure. They cannot qualify the Decodex WebRTC library, physical audio or live provider.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66188",
+      "upstream_ci": {
+        "head": "8a654a287deed62aedc7ba49ddd1ea33829969a1",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 26,
+      "commit": "7d6f0470dd7213444ea1ce5340c6c2ed62827793",
+      "source_review_complete": true,
+      "behavior": "Forwards the TUI transcript pager view image placements to the terminal frame, centralizes frame geometry refresh, and accounts for embedded regions in layout retention and placement. The added embedded_images collection has no population call at this revision beyond initialization.",
+      "decodex_consumer": "Decodex presents and exports native history through its own GPUI timeline and transcript panel, including AgentSurface::native_timeline_content and transcript_panel in apps/decodex-gpui/src/agent_timeline_render.rs and agent_transcript.rs. Neither depends on terminal cells, Kitty placements or the upstream pager.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/tui/src/pager_overlay/transcript.rs#TranscriptOverlay::draw,#TranscriptOverlay::replace_cells",
+        "codex-rs/tui/src/transcript_view.rs#TranscriptView::begin_frame,#TranscriptView::paint_rows,#TranscriptView::image_placements",
+        "codex-rs/tui/src/transcript_view/layout.rs#TranscriptView::rich_image_protocol,#LayoutCache",
+        "codex-rs/tui/src/transcript_view/text_images.rs#regions"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
+          "symbol": "local_markdown_images_appear_at_their_labels_in_compact_replies",
+          "revision": "7d6f0470dd7213444ea1ce5340c6c2ed62827793",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The existing layout fixture checks image positions and copy/search text invariants with a Kitty protocol. This commit introduces no dedicated pager draw test.",
+        "No upstream source tests were executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66189",
+      "upstream_ci": {
+        "head": "7d6f0470dd7213444ea1ce5340c6c2ed62827793",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 27,
+      "commit": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
+      "source_review_complete": true,
+      "behavior": "Synchronous Guardian can derive its verdict from an integer denial percentage using auto_review.deny_threshold_basis_points in the reviewer model catalog. The inclusive threshold changes the request schema and review-session key. Existing verdict-based reviews remain available without a configured threshold. For managed policy an explicitly configured local catalog must be organization-pinned, and policy refresh can revoke trust.",
+      "decodex_consumer": "The Decodex Global Guardian and per-Agent controls apply native reviewer selection (crates/decodex-runtime/src/agent/global_guardian.rs) and decode public review outcomes (crates/decodex-codex/src/guardian.rs). Existing restart and compaction fixtures use the verdict-based loopback. Decodex has no writer for reviewer-catalog denial thresholds. Threshold administration and enforcement belong to native Codex.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/config/src/loader/managed_requirements.rs#load_guardian_policy_snapshot",
+        "codex-rs/core/src/config/guardian_policy.rs#Config::allows_guardian_threshold",
+        "codex-rs/core/src/guardian/review.rs#guardian_review_session_config",
+        "codex-rs/ext/guardian-reviewer/src/settings.rs#ReviewerTurn",
+        "codex-rs/ext/guardian-reviewer/src/assessment.rs#parse_guardian_assessment,#guardian_output_schema,#guardian_output_contract_prompt"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/core/src/config/runtime_refresh_tests.rs",
+          "symbol": "guardian_threshold_respects_catalog_origin (unmanaged, managed tenant and managed extra)",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/src/tools/spec_plan_tests.rs",
-          "symbol": "request_user_input_is_deferred_in_code_mode_only",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/core/src/config/runtime_refresh_tests.rs",
+          "symbol": "runtime_refresh_keeps_the_active_guardian_policy_and_catalog_pin",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
           "body_read": true
         },
         {
-          "source": "codex-rs/app-server/tests/suite/v2/dynamic_tools.rs",
-          "symbol": "goal_deferral_preserves_client_tool_search",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/ext/guardian-reviewer/src/assessment_tests.rs",
+          "symbol": "score_only_defaults_to_low_risk_even_at_a_zero_threshold",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
           "body_read": true
         },
         {
-          "source": "codex-rs/app-server/tests/prompt_prefix.rs",
-          "symbol": "accept_deferred_question_rollout",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/ext/guardian-reviewer/src/assessment_tests.rs",
+          "symbol": "denial_threshold_is_independent_of_the_rationale_cutoff (equality denies, next basis point allows)",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
           "body_read": true
         },
         {
-          "source": "codex-rs/memories/write/src/startup_tests.rs",
-          "symbol": "memories_startup_phase1_v2_preserves_human_evidence_and_redacts_storage",
-          "revision": "ae5fc446f809fca463a3dad1eb4981f42117474f",
+          "source": "codex-rs/ext/guardian-reviewer/src/assessment_tests.rs",
+          "symbol": "configured_reviews_require_an_integer_percentage (missing, fractional and out-of-range cases)",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/tests/suite/scenarios_guardian_reconsideration.rs",
+          "symbol": "guardian_denial_reconsideration (scored denial, retry and retained assessment)",
+          "revision": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
           "body_read": true
         }
       ],
       "tests_executed": [
         {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_answer_after_compaction_and_restart",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn",
+          "source_sha256": "92ca3f45f7a5b9ee9df7b4e9d306e07638526a965a72a88644aa78466055f6f1",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
           "passed": true,
-          "executed": 1
+          "ignored": true
+        }
+      ],
+      "validation_limits": [
+        "The provider-selected score contract and organization-managed settings are native source-test evidence. No new Decodex policy, writer, model-response format or catalog is selected.",
+        "These source tests were read, with no upstream source tests executed.",
+        "The exact candidate preserves the selected reviewer and pending approval through the existing configuration. Managed score thresholds were source reviewed only."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66194",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "d9fd54530c3302f6aa466d8d0d8191b23b0fee61",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 28,
+      "commit": "d4b236c37e48c5b1e990c3a794aee6d572b5c748",
+      "source_review_complete": true,
+      "behavior": "The terminal client keys permission and user-input dialogs by owning thread and exact RPC ID on the original connection. It discards already resolved replies, posts result history after successful connection delivery and drops queued typeahead at the next approval.",
+      "decodex_consumer": "Decodex owns a separate GPUI event action path in apps/decodex-gpui/src/agent_requests.rs. Agent::handle_request uses connection, thread, turn, method and exact typed RPC ID to persist input and approval requests. Agent::resolve_provider_request and AppServerClient::respond_guarded reject mismatched or resolved identities. No terminal modal or terminal typeahead handling is in the desktop path.",
+      "classification": "already_covered",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/app_server_requests.rs#PendingAppServerRequests::note_server_request,#PendingAppServerRequests::take_resolution,#PendingAppServerRequests::resolve_notification",
+        "codex-rs/tui/src/app/thread_routing.rs#App::try_resolve_app_server_request",
+        "codex-rs/tui/src/bottom_pane/mod.rs#BottomPane::push_user_input_request"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/retained_reply_tests.rs",
+          "symbol": "only_the_live_question_gets_a_reply_and_history",
+          "revision": "d4b236c37e48c5b1e990c3a794aee6d572b5c748",
+          "body_read": true
         },
         {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_deferred_answer_after_compaction_and_restart",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "passed": true,
-          "executed": 1
+          "source": "codex-rs/tui/src/app/tests/startup.rs",
+          "symbol": "unattended_modals_survive_unfinished_terminal_input (queued permission and command handoff)",
+          "revision": "d4b236c37e48c5b1e990c3a794aee6d572b5c748",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Terminal focus, startup buffering and scrollback are excluded. Core prompt ownership changes separately in #66206 and #66231.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66197",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "d4b236c37e48c5b1e990c3a794aee6d572b5c748",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 29,
+      "commit": "0deacb508368cda939eb57713c8fc55efec7ff6a",
+      "source_review_complete": true,
+      "behavior": "The native Rust workspace locks serde_json 1.0.157 and updates its Bazel metadata. The checksum-matching crate uses standard randomized hashing for std ordered maps, changes invalid JSON diagnostics, tightens borrowed raw-value handling and adjusts some numeric parser cases. Existing signed-integer JSON remains represented by integer variants.",
+      "decodex_consumer": "The candidate codex app-server serializes protocol frames and MCP forms using its own dependency. Decodex reads native frames using its separate locked 1.0.154 in Cargo.lock and retains its exact integer form decoder and validation (crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs). No change to the Decodex lock is entailed by the upstream package change.",
+      "classification": "native_owned",
+      "implementation_symbols": [
+        "codex-rs/Cargo.toml#workspace.dependencies.serde_json",
+        "codex-rs/Cargo.lock#serde_json",
+        "serde_json 1.0.157 src/map.rs#BuildHasherImpl,#Map::with_capacity",
+        "serde_json 1.0.157 src/de.rs#Deserializer::parse_any_number,#Deserializer::ignore_raw_value,#MapAccess::next_key_seed",
+        "serde_json 1.0.157 src/number.rs#Number::as_f32"
+      ],
+      "tests_read": [
+        {
+          "source": "serde_json 1.0.157 tests/regression/issue1083.rs",
+          "symbol": "invalid_utf8_raw_value_matches_value",
+          "revision": "serde_json-1.0.157:debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "body_read": true
         },
         {
-          "entrypoint": "compiled Decodex libtest with exact package",
-          "selector": "account_launch::agent_process::native_tests::registration::promoted_exec_discovers_and_uses_work_in_code_mode",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
-          "passed": true,
-          "executed": 1
+          "source": "serde_json 1.0.157 tests/regression/issue1364.rs",
+          "symbol": "map_key_deserialize_bool_keeps_full_key, map_key_deserialize_bool_multibyte_key_is_valid_utf8, map_key_deserialize_bool_true_still_works",
+          "revision": "serde_json-1.0.157:debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "body_read": true
         },
         {
-          "entrypoint": "Direct Decodex protocol fixture",
-          "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "serde_json 1.0.157 tests/regression/issue979.rs",
+          "symbol": "test (enum visitor rejects non-string key)",
+          "revision": "serde_json-1.0.157:debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "agent::tests::native_mcp_forms::native_user_review_preserves_standard_form_and_url_requests",
+          "source_sha256": "290870e5ce8573a43ed6387ca389de553063a0dfe57faa051e7510c5798d4ba1",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": true
+        }
+      ],
+      "validation_limits": [
+        "The registry archive hash matches the Codex Rust lock. The Codex commit changes dependency metadata without an app-server implementation or test edit. The exact signed candidate passed the retained MCP form bounds and defaults round trip.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66198",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "0deacb508368cda939eb57713c8fc55efec7ff6a",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 30,
+      "commit": "6056f5980426da1a38a57067a34f2115b4ac249a",
+      "source_review_complete": true,
+      "behavior": "A TUI image paste uses the literal trimmed path when shell tokenization fails, preserving apostrophes and quotes in filenames. It still decodes a single valid shell argument and leaves valid multiple words or unusable image paths as text.",
+      "decodex_consumer": "The GPUI composer uses ClipboardEntry::Image and save_clipboard_image in apps/decodex-gpui/src/agent_composer.rs for clipboard image input. App-server receives structured image input and does not process terminal clipboard text for Decodex.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/tui/src/clipboard_paste.rs#normalize_pasted_path"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/paste_tests.rs",
+          "symbol": "pasting_relative_image_paths_preserves_shell_escaping",
+          "revision": "6056f5980426da1a38a57067a34f2115b4ac249a",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/bottom_pane/chat_composer/paste_tests.rs",
+          "symbol": "pasting_invalid_image_paths_keeps_the_exact_text",
+          "revision": "6056f5980426da1a38a57067a34f2115b4ac249a",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Cases include literal, quoted and escaped filenames and negative controls for missing, corrupt and multiple paths. The changed parser is terminal-client owned.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66203",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "6056f5980426da1a38a57067a34f2115b4ac249a",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 31,
+      "commit": "2110f857a8740b89fa53af791cbbd840f80b1093",
+      "source_review_complete": true,
+      "behavior": "Core replaces turn-keyed user input waiters with a unique, once-bound handle per live prompt. Reply acceptance runs in the core submission queue. Withdrawal closes its own waiter, retires its app-server replay callback and signals only the exact public RPC request. Parallel MCP approvals in one turn no longer replace each other.",
+      "decodex_consumer": "Decodex Agent observes item/tool/requestUserInput and serverRequest/resolved in crates/decodex-runtime/src/agent.rs (handle_request, resolve_provider_request). crates/decodex-codex/src/app_server_client/server_requests.rs already tracks exact reply identity and thread. The native app server owns callback replays and routing behind that retained boundary. This repairs that backend rather than adding a second client route.",
+      "classification": "necessary_repair",
+      "implementation_symbols": [
+        "codex-rs/app-server/src/bespoke_event_handling.rs#apply_bespoke_event_handling,#on_request_user_input_response",
+        "codex-rs/app-server/src/thread_state.rs#finish_prompt,#resolve_server_request_on_thread_listener",
+        "codex-rs/app-server/src/outgoing_message.rs#ThreadScopedOutgoingMessageSender::withdraw_prompt",
+        "codex-rs/core/src/session/prompts.rs#CodexThread::question_reply,#ReplyTo::send,#QueuedAnswer::dispatch",
+        "codex-rs/core/src/session/prompts/pending.rs#Pending::register,#Pending::bind,#Pending::take,#Wait::recv",
+        "codex-rs/core/src/session/mod.rs#Session::request_user_input,#Session::answer_question"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/app-server/tests/suite/v2/mcp_tool.rs",
+          "symbol": "parallel_mcp_approvals_reach_both_tools",
+          "revision": "2110f857a8740b89fa53af791cbbd840f80b1093",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/app-server/src/thread_state.rs",
+          "symbol": "withdrawn_prompt_leaves_replay_before_listener_acknowledges",
+          "revision": "2110f857a8740b89fa53af791cbbd840f80b1093",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/core/src/session/elicitation_holders_tests.rs",
+          "symbol": "withdrawing_a_question_closes_only_its_callback",
+          "revision": "2110f857a8740b89fa53af791cbbd840f80b1093",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/protocol/src/request_user_input_tests.rs",
+          "symbol": "request_user_input_event_defaults_legacy_missing_is_blocking_to_true",
+          "revision": "2110f857a8740b89fa53af791cbbd840f80b1093",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [
+        {
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "fixture": "crates/decodex-runtime/tests/native_qualification/prompt_routing.py",
+          "source_sha256": "881b8beec6a6a49ed7907fbfc485850766c1ccc293f36be183c2a2d90a2cae11",
+          "entrypoint": "python3 -B <fixture>",
+          "exit_code": 0,
+          "result": {
+            "status": "passed",
+            "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+            "model_requests": 6,
+            "independent_questions": 2,
+            "reverse_replies": true,
+            "permission_decline": true,
+            "permission_withdrawal": true
+          }
+        },
+        {
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "fixture": "crates/decodex-runtime/tests/native_qualification/async_compaction.py",
+          "source_sha256": "b0aa289ace7f6a20b89e764c6d1b770ab215207e823cc41f4442a2bb95ea6106",
+          "entrypoint": "python3 -B <fixture>",
           "exit_code": 0,
           "result": {
             "status": "passed",
             "requests": 5,
             "behavior": "Closed background receiver falls back to a usable foreground checkpoint."
           }
-        }
-      ],
-      "upstream_ci": {
-        "head": "ae5fc446f809fca463a3dad1eb4981f42117474f",
-        "rollup": "FAILURE"
-      },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
-      "selected_source_contains_commit": true
-    },
-    {
-      "index": 6,
-      "commit": "edb73c89da92a18ba45b0245cfb6bcda345533f1",
-      "source_review_complete": true,
-      "classification": "not_applicable",
-      "behavior": "Updates the remote Zsh model-history snapshot and both Code Mode variants of the environment-info snapshot to expect the already-changed message_user deferred namespace in the captured prompt. No production source changes.",
-      "decodex_consumer": "Decodex does not import either upstream snapshot. The actual namespaced synchronous question is separately reviewed and qualified under #65952.",
-      "implementation_symbols": [
-        "codex-rs/core/tests/suite/snapshots/all__suite__scenarios__credential_masking__remote_credential_masking_zsh.snap",
-        "codex-rs/core/tests/suite/snapshots/all__suite__scenarios__environment_info_tool_defers_facts_until_lookup.snap"
-      ],
-      "validation_limits": [
-        "Upstream fixture expectations only. No standalone runtime proof or policy change."
-      ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65970",
-      "tests_read": [
-        {
-          "source": "codex-rs/core/tests/suite/scenarios_credential_masking.rs",
-          "symbol": "remote_credential_masking_request_history",
-          "revision": "edb73c89da92a18ba45b0245cfb6bcda345533f1",
-          "body_read": true
         },
         {
-          "source": "codex-rs/core/tests/suite/scenarios.rs",
-          "symbol": "environment_info_tool_defers_facts_until_lookup",
-          "revision": "edb73c89da92a18ba45b0245cfb6bcda345533f1",
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_deferred_answer_after_compaction_and_restart",
+          "source_sha256": "2813122cc9454693d97a4f23eb9bd82d6a5400d3472c4a26d999709bda8815fe",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": true
+        },
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "agent::tests::native_request_resolution_requires_exact_thread_and_request_identity",
+          "source_sha256": "2bdb99f0c0f9460cff091ee7d218f190726f91e0842c5a69cf982cb3fad6bfec",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": false
+        },
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "app_server_client::tests::conflicting_replay_cannot_replace_a_live_server_request",
+          "source_sha256": "008a184e25b3211defdc6566f3ca2cb7a3353a52091b1432f587b83f19ffb024",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": false
+        }
+      ],
+      "validation_limits": [
+        "The upstream loopback scenario replays two identical RPC records on resume and answers in reverse order, then checks both exact tool outputs. Internal reply IDs, cancellation races and replay callback ordering have separate source-test coverage.",
+        "These source tests were read, with no upstream source tests executed.",
+        "The signed candidate completes both MCP tools and returns exact labels after reverse replies. Decodex keeps an existing request live across native resume and declines to deliver its identical replay twice. Changed content under one pending ID still closes the connection.",
+        "The sampled official macOS aggregate status did not provide a verdict on the prompt-specific test. Local proof uses the named Decodex package and fixtures."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66206",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "2110f857a8740b89fa53af791cbbd840f80b1093",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true,
+      "baseline_decodex_execution": {
+        "source_commit": "57a86aa4a619b4df16421777106c529f88d16776",
+        "results": [
+          "The previous signed CLI accepted two reverse-ordered positive replies, but canceled one pending MCP tool before approval.",
+          "The previous Decodex transport returned CapacityExceeded on the next read after a same-connection resume replayed a live request."
+        ]
+      }
+    },
+    {
+      "index": 32,
+      "commit": "40c960357a6341cb91be76644c0794827584f007",
+      "source_review_complete": true,
+      "behavior": "Finishing a streaming table appends only the held suffix when already printed logical rows match the final rows, styles, links and bidi levels. Mismatches and resize reflow keep the existing repaint path. It avoids replaying unrelated native terminal scrollback.",
+      "decodex_consumer": "Decodex uses GPUI StreamingText and Markdown renderers in apps/decodex-gpui/src/agent_timeline_render.rs. Its app-server delivery includes message deltas and final text, without terminal scrollback consolidation.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/tui/src/app/agent_message_consolidation.rs#ThreadView::consolidate_agent_message,#ThreadView::replace_agent_message",
+        "codex-rs/tui/src/streaming/controller.rs#StreamController::needs_scrollback_reflow"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/tests/stream_animation_tests.rs",
+          "symbol": "inline_streamed_table_stays_visible_until_history_is_painted",
+          "revision": "40c960357a6341cb91be76644c0794827584f007",
           "body_read": true
         }
       ],
       "tests_executed": [],
+      "validation_limits": [
+        "Test covers retained draft typing, unchanged scrollback prefix, held table append, wider terminal layout and visibility while the next response is streaming. No desktop rendering behavior is implied.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66210",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
       "upstream_ci": {
-        "head": "edb73c89da92a18ba45b0245cfb6bcda345533f1",
+        "head": "40c960357a6341cb91be76644c0794827584f007",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 7,
-      "commit": "719e50622e5f0c7d32180eb0a13cf05d2b7c11be",
+      "index": 33,
+      "commit": "5d62ee3f3025880bfbcc0fd509ef8418ea84c72b",
       "source_review_complete": true,
-      "behavior": "Bundled V2 role guidance describes how to request more concurrency when native config tools are enabled. The existing effective slot count still includes the root. Custom role text keeps priority. Child spawn and inherited history receive the same feature state.",
-      "decodex_consumer": "crates/decodex-runtime/src/account_launch/process.rs preserves the native multi-agent selection and fork-prefix behavior. Current main does not opt into experimental config_tools. The separate authorized session-settings implementation owns that product path.",
+      "behavior": "Rollout compression keeps its per-store maintenance guard alive through all blocking publishers. It records cooldown atomically only after a completed pass, measured from pass start. An interrupted run can retry once the lock clears. A later lock holder can remove interrupted output for new workers, preserving the legacy temporary-file age limit.",
+      "decodex_consumer": "Decodex uses native archive storage and public history/restore/delete RPCs. crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs::installed_native_compressed_archives_preserve_history_restore_and_delete uses native startup compression and reads both legacy and paginated compressed archives. Decodex does not implement or call global compression maintenance.",
       "classification": "native_owned",
       "implementation_symbols": [
-        "codex-rs/core/src/session/multi_agents.rs#usage_hint_text",
-        "codex-rs/core/src/session/multi_agents.rs#resolve_usage_hints",
-        "codex-rs/core/src/agent/history.rs#prepare_forked_history",
-        "codex-rs/core/src/thread_spawn.rs#prepare",
-        "codex-rs/prompts/src/multi_agent_instructions.rs#concurrency_guidance",
-        "codex-rs/features/src/lib.rs#Feature::ConfigTools"
+        "codex-rs/rollout/src/compression.rs#worker::run,#worker::CompressionPass,#worker::compress_rollouts_in_root,#worker::compress_rollout_if_cold_blocking,#worker::cleanup_stale_temps_in_root"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
-          "symbol": "concurrency_hint_follows_config_tools_even_when_skill_is_disabled",
-          "revision": "719e50622e5f0c7d32180eb0a13cf05d2b7c11be",
+          "source": "codex-rs/rollout/src/compression_tests.rs",
+          "symbol": "worker_skips_when_fresh_run_marker_exists",
+          "revision": "5d62ee3f3025880bfbcc0fd509ef8418ea84c72b",
           "body_read": true
         },
         {
-          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
-          "symbol": "live_settings_from_code_mode",
-          "revision": "719e50622e5f0c7d32180eb0a13cf05d2b7c11be",
+          "source": "codex-rs/rollout/src/compression_tests.rs",
+          "symbol": "worker_interrupted_before_completion_allows_immediate_retry",
+          "revision": "5d62ee3f3025880bfbcc0fd509ef8418ea84c72b",
           "body_read": true
         }
       ],
-      "tests_executed": [],
-      "validation_limits": [
-        "Scenario bodies check disabled/enabled guidance and the previously supported live confirmation. Session settings product work is outside this maintenance batch."
+      "tests_executed": [
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "account_launch::agent_process::native_tests::archive::installed_native_compressed_archives_preserve_history_restore_and_delete",
+          "source_sha256": "d1f84b0df74cf823acb18f543b9a6b3c0a815ac35c184ae59969eab4c6a1b564",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": true
+        }
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65972",
+      "validation_limits": [
+        "Native tests cover both cooldown sides, truncated pending marker cleanup, retained lock during cancellation, immediate next pass and preservation of young legacy temporary output. Decodex public archive fixture can prove archive compatibility without claiming a simulated mid-compression exit.",
+        "These source tests were read, with no upstream source tests executed.",
+        "The signed candidate compresses stored threads through native startup and preserves archived transcripts, paginated terminal headers, restoration and deletion. The local fixture does not interrupt compression."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66215",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
       "upstream_ci": {
-        "head": "719e50622e5f0c7d32180eb0a13cf05d2b7c11be",
+        "head": "5d62ee3f3025880bfbcc0fd509ef8418ea84c72b",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 8,
-      "commit": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
+      "index": 34,
+      "commit": "42252e2da9d7184eac130c6e60f4f46a06be343e",
       "source_review_complete": true,
-      "behavior": "The terminal UI uses model-aware access status, rejects incompatible Side chat submissions, and preserves rejected model prompts as text. The retry surface rechecks eligibility and a saved preference before reuse.",
-      "decodex_consumer": "Decodex runs supervised app-server over stdio via crates/decodex-runtime/src/account_launch/process.rs. crates/decodex-runtime/src/agent_capabilities.rs decodes catalog metadata. The desktop uses its own normal conversation submission and draft recovery, with no consumer of the TUI command, retry or terminal title.",
+      "behavior": "Exec JSONL keeps its stable exec item ID in id and publishes the originating Web Search call ID in call_id, eliminating duplicate JSON keys while preserving event pairing. TypeScript marks call_id optional for older CLI output.",
+      "decodex_consumer": "Decodex AppServerClient launches the app-server transport and consumes native webSearch items in crates/decodex-codex/src/event.rs. No production codex exec JSONL or @openai/codex-sdk reader was found in the retained Rust launch and transcript path.",
       "classification": "not_applicable",
       "implementation_symbols": [
-        "codex-rs/tui/src/app/daybreak.rs#App::daybreak_program_for_turn",
-        "codex-rs/tui/src/chatwidget/settings.rs#ChatWidget::daybreak_enabled_for_model",
-        "codex-rs/tui/src/chatwidget/input_receipts.rs#ChatWidget::restore_rejected_user_message",
-        "codex-rs/tui/src/chatwidget/safety_buffering.rs#ChatWidget::can_retry_with_model",
-        "codex-rs/tui/src/app/user_turn_submission.rs#try_submit_user_turn"
+        "codex-rs/exec/src/event_processor_with_jsonl_output.rs#EventProcessorWithJsonOutput::map_completed_item_mut",
+        "codex-rs/exec/src/exec_events.rs#WebSearchItem",
+        "sdk/typescript/src/items.ts#WebSearchItem"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/tui/src/app/tests/session_lifecycle_requests.rs",
-          "symbol": "daybreak_command_persists_and_confirms_each_selection",
-          "revision": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/tui/src/chatwidget/tests/terminal_title.rs",
-          "symbol": "daybreak_status_surfaces_follow_the_model_and_thread_preference",
-          "revision": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/tui/src/chatwidget/tests/side.rs",
-          "symbol": "submit_user_message_as_plain_user_turn_does_not_run_shell_commands",
-          "revision": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/tui/src/chatwidget/tests/app_server.rs",
-          "symbol": "safety_buffering_retry_does_not_enable_daybreak",
-          "revision": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
+          "source": "codex-rs/exec/tests/event_processor_with_json_output.rs",
+          "symbol": "web_search_start_and_completion_reuse_item_id",
+          "revision": "42252e2da9d7184eac130c6e60f4f46a06be343e",
           "body_read": true
         }
       ],
       "tests_executed": [],
       "validation_limits": [
-        "Terminal-only diff. No app-server contract or Decodex access policy changed."
+        "Upstream test round-trips actual JSON strings and checks matching exec and call IDs on both events.",
+        "These source tests were read, with no upstream source tests executed."
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65973",
+      "upstream_pr": "https://github.com/openai/codex/pull/66216",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
       "upstream_ci": {
-        "head": "2fd2a392ed1b78ed4e812b60ae1179c865b8a9f0",
+        "head": "42252e2da9d7184eac130c6e60f4f46a06be343e",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 9,
-      "commit": "4a7cc49a2350e06aed1fcda8125a043bc18ed36b",
+      "index": 35,
+      "commit": "5771018022bea56d50ba58ca514c206c0a21bf25",
       "source_review_complete": true,
-      "behavior": "The bundled settings skill now illustrates submitting only the changes relevant to the task instead of suggesting a fixed example concurrency value.",
-      "decodex_consumer": "crates/decodex-runtime/src/agent_skills.rs projects the native skill inventory. Native Codex owns the skill text and config-tool execution. Decodex main has no opt-in to config_tools. The approved session-only controls already have a separate owner.",
+      "behavior": "On Unix an exec output writer preserves inherited file status flags and waits on full pipes, advancing after partial writes. Remote exec installs the interruptible writer so Ctrl+C can release the turn loop while a write waits.",
+      "decodex_consumer": "crates/decodex-runtime/src/account_launch/process.rs starts the Codex app-server, and crates/decodex-codex/src/app_server_client.rs handles its protocol transport directly. The changed writer exists in the separate human/JSONL exec subcommand.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/exec/src/event_processor.rs#ExecOutput::enable_interrupts,#write_line",
+        "codex-rs/exec/src/remote.rs#run_turn"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/exec/tests/suite/server_error_exit.rs",
+          "symbol": "nonblocking_output_delivers_the_whole_message_once",
+          "revision": "5771018022bea56d50ba58ca514c206c0a21bf25",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The source test verifies that a message beyond pipe capacity appears once in JSON stdout and human stderr. Separate remote cancellation behavior was established from implementation, with no Decodex execution claim.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66219",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "5771018022bea56d50ba58ca514c206c0a21bf25",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 36,
+      "commit": "c464db61054a954581ccdfb9540ce8d00f1a287e",
+      "source_review_complete": true,
+      "behavior": "Exec emits paired JSONL lifecycle events when a v2 start already names an existing child. It recovers missed notifications from completion items and suppresses repeated children within the turn.",
+      "decodex_consumer": "Native subagent activity reaches Decodex via item/started and item/completed on app-server, normalized in crates/decodex-codex/src/event.rs and projected in crates/decodex-runtime/src/agent.rs. There is no exec adapter in the selected app-server path.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/exec/src/event_processor_with_jsonl_output.rs#EventProcessorWithJsonOutput::collect_spawn,#EventProcessorWithJsonOutput::collect_thread_events"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/exec/tests/event_processor_with_json_output.rs",
+          "symbol": "collab_spawn_begin_and_end_emit_item_events",
+          "revision": "c464db61054a954581ccdfb9540ce8d00f1a287e",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/exec/tests/suite/completion_backfill_tests.rs",
+          "symbol": "ignores_unrelated_turn_completion_before_backfilling_primary_turn",
+          "revision": "c464db61054a954581ccdfb9540ce8d00f1a287e",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Tests preserve legacy collab events, emit an immediate pair, recover only a missing child and verify parent/child IDs and shared item ID in CLI output.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66223",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "c464db61054a954581ccdfb9540ce8d00f1a287e",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 37,
+      "commit": "7253366774987c63ce92849e7467c71e3ed09360",
+      "source_review_complete": true,
+      "behavior": "A shared read-check closure combines an effective grant with prepared denies. Codex doctor uses the executor-path version to select only reportable literal grants. The native helper keeps its existing prepared-deny semantics for current TUI and Windows sandbox callers.",
+      "decodex_consumer": "Decodex launches native Codex on macOS, sends public config/approval requests and renders their results. It does not run codex doctor or link codex_protocol into its launch path. The changed native helper call sites at this commit belong to a terminal sidebar document and Windows sandbox.",
+      "classification": "not_applicable",
+      "implementation_symbols": [
+        "codex-rs/protocol/src/permissions.rs#read_check,#FileSystemSandboxPolicy::local_read_path_matcher,#FileSystemSandboxPolicy::read_path_matcher",
+        "codex-rs/cli/src/doctor/filesystem_paths.rs#literal_paths"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/cli/src/doctor/filesystem_paths_tests.rs",
+          "symbol": "deduplicates_literal_paths_without_expanding_globs_or_special_paths",
+          "revision": "7253366774987c63ce92849e7467c71e3ed09360",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/protocol/src/permissions_tests.rs",
+          "symbol": "native_read_deny_matching_uses_uri_matcher_semantics",
+          "revision": "7253366774987c63ce92849e7467c71e3ed09360",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "The existing tests cover overriding denies, exact reported paths and native versus URI matching. No independent change to Decodex permission evaluation or macOS execution is indicated.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66227",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "7253366774987c63ce92849e7467c71e3ed09360",
+        "rollup": "FAILURE"
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 38,
+      "commit": "2233acc357b9f60c7076f6873042c5c41d3846ff",
+      "source_review_complete": true,
+      "behavior": "A default-off under-development TUI flag permits supported local ChatGPT logins to open personal and shared Dot rooms in the terminal workspace. It adds room history, search, replies, reactions, image attachments and recovery of unsent drafts. It isolates in-memory room state and writes by login, generation and send identity.",
+      "decodex_consumer": "There is no Dot app-server method, Decodex account route or GPUI consumer. The TUI authenticates a distinct messaging client and uses the app server for native account identity. Presenting Dots in Decodex would add a separate messaging product surface and connection lifecycle.",
+      "classification": "deferred",
+      "implementation_symbols": [
+        "codex-rs/features/src/lib.rs#Feature::TuiDots",
+        "codex-rs/tui/src/app/agent_center/dot_rows.rs#AgentsOverviewView::activate_dot",
+        "codex-rs/tui/src/dot/transport.rs#Client::connect",
+        "codex-rs/tui/src/app/dots/account.rs#App::sync_dot_availability,#App::forget_dot_login",
+        "codex-rs/tui/src/app/dots/sending.rs#App::send_dot_message,#App::finish_dot_send"
+      ],
+      "tests_read": [
+        {
+          "source": "codex-rs/tui/src/app/dots/directory_tests.rs",
+          "symbol": "changing_login_after_a_cached_open_cannot_restore_the_previous_draft",
+          "revision": "2233acc357b9f60c7076f6873042c5c41d3846ff",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/dots/reader_tests.rs",
+          "symbol": "dot_reader_searches_and_jumps_to_a_reply_outside_room_history",
+          "revision": "2233acc357b9f60c7076f6873042c5c41d3846ff",
+          "body_read": true
+        },
+        {
+          "source": "codex-rs/tui/src/app/dots/reader_tests.rs",
+          "symbol": "identical_failed_dot_sends_restore_one_draft_and_request_id_at_a_time",
+          "revision": "2233acc357b9f60c7076f6873042c5c41d3846ff",
+          "body_read": true
+        }
+      ],
+      "tests_executed": [],
+      "validation_limits": [
+        "Observe for a supported native desktop/app-server consumer boundary before proposing a desktop messaging workflow. This source adds a terminal product surface without an adoption requirement or current implementation authorization. No account or room was contacted.",
+        "These source tests were read, with no upstream source tests executed."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66228",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "upstream_ci": {
+        "head": "2233acc357b9f60c7076f6873042c5c41d3846ff",
+        "rollup": null
+      },
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+      "selected_source_contains_commit": true
+    },
+    {
+      "index": 39,
+      "commit": "1ba8eb849168dbb76f6c0ca001c19c14dd9b14e1",
+      "source_review_complete": true,
+      "behavior": "The model-facing command-session fragment groups running and exited IDs on one line and preserves in-use flags, omitted count and polling availability. Marker, structured stored state and bounded session count remain the same.",
+      "decodex_consumer": "Decodex displays structured app-server commandExecution items (crates/decodex-codex/src/event.rs, apps/decodex-gpui/src/agent_timeline_render.rs). Native Codex owns Code Mode execution, command retention and model context. The GPUI command activity does not parse the command_sessions developer fragment.",
       "classification": "native_owned",
       "implementation_symbols": [
-        "codex-rs/skills/src/assets/samples/match-settings-to-the-task/SKILL.md#For a requested change or clear mismatch"
+        "codex-rs/core/src/context/world_state/command_sessions.rs#CommandSessionsState::body,#CommandSessionsState::render_diff"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/core/tests/suite/scenarios_config_tools_tests.rs",
-          "symbol": "live_settings_from_code_mode",
-          "revision": "4a7cc49a2350e06aed1fcda8125a043bc18ed36b",
+          "source": "codex-rs/core/tests/suite/scenarios_command_sessions_tests.rs",
+          "symbol": "command_sessions_world_state_tracks_retained_processes",
+          "revision": "1ba8eb849168dbb76f6c0ca001c19c14dd9b14e1",
           "body_read": true
         }
       ],
       "tests_executed": [],
       "validation_limits": [
-        "The asset-only diff adds no tests. The adjacent scenario checks settings execution and approval, with no assertion on the example snippet."
+        "Upstream scenario exercises retained running, unavailable polling, compaction, exited result drain and restart cleanup. Exact snapshot text is a native context detail, not a Decodex contract.",
+        "These source tests were read, with no upstream source tests executed."
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/65982",
+      "upstream_pr": "https://github.com/openai/codex/pull/66229",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
       "upstream_ci": {
-        "head": "4a7cc49a2350e06aed1fcda8125a043bc18ed36b",
+        "head": "1ba8eb849168dbb76f6c0ca001c19c14dd9b14e1",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     },
     {
-      "index": 10,
-      "commit": "57a86aa4a619b4df16421777106c529f88d16776",
+      "index": 40,
+      "commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "source_review_complete": true,
-      "behavior": "The terminal samples measured cell pixels once per frame, validates their raster budget, and refits image previews after measurement, zoom, width or file changes. Held Find and selection layouts retain their text and offsets.",
-      "decodex_consumer": "apps/decodex-gpui/src/agent_timeline_media.rs owns graphical previews through native media reads. The supervised app-server consumer does not paint TUI terminal cells, emit terminal raster protocols, or read terminal pixel sizes.",
-      "classification": "not_applicable",
+      "behavior": "Permission requests now use the once-bound live reply mechanism. Only an accepted live reply can commit a grant. The app server retires a withdrawn reply by exact RPC identity. A path-localization diagnostic can interrupt the currently serving turn only if the original request remains live; when finishing, the original turn receives a warning.",
+      "decodex_consumer": "Decodex GPUI renders item/permissions/requestApproval with the actual payload and sends a turn-scoped reply from apps/decodex-gpui/src/agent_requests.rs. Agent::handle_request owns the exact mapped request, and Agent::resolve_provider_request plus AppServerClient::respond_guarded retire it only on matching evidence. Native permission ownership stays behind that public app-server contract.",
+      "classification": "necessary_repair",
       "implementation_symbols": [
-        "codex-rs/tui/src/app.rs#App::prepare_frame_images",
-        "codex-rs/tui/src/tui/image_cells.rs#terminal_cell_size",
-        "codex-rs/tui/src/transcript_view/layout.rs#TranscriptView::refit_tool_image",
-        "codex-rs/tui/src/transcript_view/image_requests.rs#TranscriptImages::fitted",
-        "codex-rs/tui/src/sidebar_image.rs#SidebarImage::paint",
-        "codex-rs/tui/src/transcript_image/composer.rs#ComposerImages::for_terminal"
+        "codex-rs/app-server/src/bespoke_event_handling.rs#apply_bespoke_event_handling,#on_request_permissions_response,#request_permissions_response_from_client_result",
+        "codex-rs/app-server/src/thread_state.rs#finish_prompt",
+        "codex-rs/core/src/session/prompts.rs#CodexThread::permissions_reply,#ReplyTo::invalid_paths,#QueuedAnswer::dispatch,#Session::reject_permission_paths",
+        "codex-rs/core/src/session/mod.rs#Session::request_permissions_for_environment,#Session::answer_permissions",
+        "codex-rs/protocol/src/request_permissions.rs#RequestPermissionsEvent"
       ],
       "tests_read": [
         {
-          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
-          "symbol": "layouts_refresh_for_width_animation_geometry_and_mutable_frames",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/app-server/tests/suite/v2/request_permissions.rs",
+          "symbol": "request_permissions_round_trip",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
-          "symbol": "retained_sixel_layouts_follow_cell_size_during_selection_and_find",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/app-server/tests/suite/v2/request_permissions.rs",
+          "symbol": "invalid_permission_reply_marks_the_interrupted_turn_unread",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
-          "symbol": "closed_find_keeps_expanded_tool_text_when_sixel_geometry_changes",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/app-server/tests/suite/v2/request_permissions.rs",
+          "symbol": "background_cell_uses_permissions_requested_after_next_turn_starts (request origin, serving turn, valid write or strict review, invalid path)",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
-          "symbol": "retained_kitty_images_follow_cell_size_during_and_after_selection",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/core/src/session/elicitation_holders_tests.rs",
+          "symbol": "permission_grant_commits_when_core_accepts_the_reply (drop, cancellation and accepted-first orderings)",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/transcript_view/layout_tests.rs",
-          "symbol": "check_retained_tool_image_refresh",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/core/src/session/elicitation_holders_tests.rs",
+          "symbol": "invalid_permission_paths_preserve_the_turn_reservation (withdrawn and finishing cases)",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         },
         {
-          "source": "codex-rs/tui/src/tui/image_cells_tests.rs",
-          "symbol": "cell_dimensions_bound_preview_work",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
-          "body_read": true
-        },
-        {
-          "source": "codex-rs/tui/tests/suite/sixel_geometry_tests.rs",
-          "symbol": "os_cell_size_repaints_sixel_and_preserves_the_draft",
-          "revision": "57a86aa4a619b4df16421777106c529f88d16776",
+          "source": "codex-rs/protocol/src/request_user_input_tests.rs",
+          "symbol": "live_reply_ids_do_not_cross_the_wire",
+          "revision": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
           "body_read": true
         }
       ],
-      "tests_executed": [],
-      "validation_limits": [
-        "Terminal unit and PTY test bodies establish the affected scope. Desktop graphics qualification is separate."
+      "tests_executed": [
+        {
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "fixture": "crates/decodex-runtime/tests/native_qualification/prompt_routing.py",
+          "source_sha256": "881b8beec6a6a49ed7907fbfc485850766c1ccc293f36be183c2a2d90a2cae11",
+          "entrypoint": "python3 -B <fixture>",
+          "exit_code": 0,
+          "result": {
+            "status": "passed",
+            "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+            "model_requests": 6,
+            "independent_questions": 2,
+            "reverse_replies": true,
+            "permission_decline": true,
+            "permission_withdrawal": true
+          }
+        },
+        {
+          "entrypoint": "compiled Decodex libtest --exact <selector>",
+          "selector": "agent::tests::native_request_resolution_requires_exact_thread_and_request_identity",
+          "source_sha256": "2bdb99f0c0f9460cff091ee7d218f190726f91e0842c5a69cf982cb3fad6bfec",
+          "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+          "executed": 1,
+          "passed": true,
+          "ignored": false
+        }
       ],
-      "upstream_pr": "https://github.com/openai/codex/pull/66037",
+      "validation_limits": [
+        "The native tests cover withdrawal, core queue ordering, real grant eligibility and diagnostic ordering. The exact candidate returned an empty turn-scoped grant after a decline. Interrupting a second pending prompt withdrew that exact request and left the conversation ready for the next turn. Lower-level race behavior and session scope are distinct from public consumer qualification.",
+        "These source tests were read, with no upstream source tests executed.",
+        "The sampled official macOS aggregate status did not provide a verdict on the prompt-specific test. Local proof uses the named Decodex package and fixtures."
+      ],
+      "upstream_pr": "https://github.com/openai/codex/pull/66231",
+      "baseline_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
       "upstream_ci": {
-        "head": "57a86aa4a619b4df16421777106c529f88d16776",
+        "head": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
         "rollup": "FAILURE"
       },
-      "selected_runtime_source": "57a86aa4a619b4df16421777106c529f88d16776",
+      "selected_runtime_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
       "selected_source_contains_commit": true
     }
   ]

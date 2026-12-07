@@ -5103,10 +5103,11 @@
     },
     "cost_estimates": {
       "manual_item": 72,
-      "behavior": "Show the existing native provider estimate in the conversation header, with details and explicit refresh. Prefer reported USD, otherwise reported credits; keep missing data distinct from zero.",
+      "behavior": "Show the active conversation's cost beside Context in the composer and give details in its tooltip. Refresh when the conversation source changes or records a completed turn. Show native reported USD or the available API-equivalent estimate. Keep missing data distinct from zero.",
       "source_symbols": [
-        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_control",
-        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost_details"
+        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::conversation_cost",
+        "apps/decodex-gpui/src/agent_usage_estimates.rs#AgentSurface::refresh_conversation_cost",
+        "apps/decodex-gpui/src/agent_composer.rs#AgentSurface::usage_line"
       ],
       "limits": "Estimates can lag provider activity; they are neither a final bill nor an account total or remaining quota. Reads require an available admitted conversation source; inactive sources can remain unknown. No local price table or cross-account sum."
     },
