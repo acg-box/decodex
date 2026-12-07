@@ -88,19 +88,20 @@ pub use self::{
 		AccountRecoveryState,
 	},
 	agent::{
-		AgentActionDto, AgentActivityDetailCursor, AgentActivityDetailResult, AgentActivityDto,
-		AgentAttachmentDto, AgentCapabilitiesResult, AgentContextReferenceDto, AgentDependencyDto,
-		AgentDispatchStateDto, AgentHistoryEntryDto, AgentHistoryReceiptDto, AgentHistoryResult,
-		AgentHistorySourceDto, AgentInputReceiptsResult, AgentLiveMessageDto, AgentLiveMessageKind,
-		AgentMisalignmentDto, AgentModelDto, AgentModelUpgradeDto, AgentOutputResult,
-		AgentPendingEventDto, AgentRequestResult, AgentRequestText, AgentResourceDto,
-		AgentResourcesResult, AgentReviewActivity, AgentServiceTierDto, AgentSnapshotDto,
-		AgentSnapshotResult, AgentSpendDto, AgentStartDto, AgentTaskReferenceDto,
-		AgentTurnUsageDto, AgentUsageDetailsDto, AgentUsageDto, AgentVoicePresentation,
-		AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, MAX_AGENT_DEPENDENCIES,
-		MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
-		MissingChatFolder, NATIVE_PARENT_RECONNECT_MESSAGE, NativeThreadCandidate,
-		NativeThreadPage, NativeThreadProject, ProjectDto,
+		AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor,
+		AgentActivityDetailResult, AgentActivityDto, AgentAttachmentDto, AgentCapabilitiesResult,
+		AgentContextReferenceDto, AgentDependencyDto, AgentDispatchStateDto, AgentHistoryEntryDto,
+		AgentHistoryReceiptDto, AgentHistoryResult, AgentHistorySourceDto,
+		AgentInputReceiptsResult, AgentLiveMessageDto, AgentLiveMessageKind, AgentMisalignmentDto,
+		AgentModelDto, AgentModelUpgradeDto, AgentOutputResult, AgentPendingEventDto,
+		AgentRequestResult, AgentRequestText, AgentResourceDto, AgentResourcesResult,
+		AgentReviewActivity, AgentServiceTierDto, AgentSnapshotDto, AgentSnapshotResult,
+		AgentSpendDto, AgentStartDto, AgentTaskReferenceDto, AgentTurnUsageDto,
+		AgentUsageDetailsDto, AgentUsageDto, AgentVoicePresentation, AgentWorkItemDto,
+		AgentWorkKindDto, AgentWorkStatusDto, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS,
+		MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS, MissingChatFolder,
+		NATIVE_PARENT_RECONNECT_MESSAGE, NativeThreadCandidate, NativeThreadPage,
+		NativeThreadProject, ProjectDto,
 	},
 	agent_app_exposure::{AgentAppExposureResult, AgentToolExposureSurface},
 	agent_app_ui::{
@@ -242,7 +243,7 @@ pub use self::{
 	},
 	weather::WeatherForecast,
 	wire::{
-		AccountCommandRejectionDto, AccountCredentialBindingDto, AccountDto,
+		AccountCommandRejectionDto, AccountCredentialBindingDto, AccountCreditsDto, AccountDto,
 		AccountInitialSelectionResult, AccountInspectResult, AccountLifecycleReadinessDto,
 		AccountManualRecoveryActionDto, AccountManualRecoveryOutcomeDto, AccountObservationSignal,
 		AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto,
@@ -297,7 +298,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 16 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 17 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

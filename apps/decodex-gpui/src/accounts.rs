@@ -111,6 +111,24 @@ impl AccountsController {
 		queued
 	}
 
+	pub(crate) fn refresh_observed_accounts(&self) {
+		let mut state = self.lock();
+		let was_ready = state.load == AccountsLoadState::Ready;
+
+		if state.active
+			&& state.pending_command.is_none()
+			&& state.in_flight_command.is_none()
+			&& state.command != AccountCommandState::OutcomeUnknown
+			&& state.queue_list()
+		{
+			if was_ready {
+				state.load = AccountsLoadState::Ready;
+			}
+
+			self.inner.notify.notify_one();
+		}
+	}
+
 	pub(crate) fn snapshot(&self) -> AccountsSnapshot {
 		self.lock().snapshot()
 	}
@@ -742,6 +760,11 @@ impl State {
 
 		let identity = command_identity()?;
 
+		if self.load == AccountsLoadState::Ready {
+			// A background read started before the command can contain the old route.
+			self.reset_query();
+		}
+
 		self.pending_command = Some(CommandEnvelope {
 			version: CURRENT_VERSION,
 			client_command_id: identity.client_command_id,
@@ -770,11 +793,18 @@ impl State {
 		}
 	}
 
-	fn upsert_account(&mut self, account: AccountDto) {
+	fn upsert_account(&mut self, mut account: AccountDto) {
 		if let Some(existing) =
 			self.accounts.iter_mut().find(|existing| existing.account_id == account.account_id)
 		{
 			if account.account_revision >= existing.account_revision {
+				// Command results omit usage observations. Only a list read can replace
+				// the balance for a credential revision with an unknown balance.
+				if account.account_revision == existing.account_revision
+					&& account.credits.is_none()
+				{
+					account.credits = existing.credits;
+				}
 				*existing = account;
 			}
 		} else {
@@ -1021,9 +1051,50 @@ mod tests {
 			lifecycle_readiness: AccountLifecycleReadinessDto::Ready,
 			credential_binding: None,
 			unsettled_operation: None,
+			credits: None,
 			five_hour_quota: quota(300),
 			seven_day_quota: quota(10_080),
 		}
+	}
+
+	#[test]
+	fn observed_credit_refresh_keeps_ready_account_controls_enabled() {
+		let controller = AccountsController::production();
+		let server = server();
+		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
+		controller.bind_session(2, server.clone());
+		{
+			let mut state = controller.lock();
+			state.active = true;
+			state.load = AccountsLoadState::Ready;
+			state.accounts = vec![first.clone()];
+		}
+
+		controller.refresh_observed_accounts();
+
+		assert!(controller.snapshot().can_manage);
+		let dispatch = controller.try_take_dispatch(2, &server).expect("account list refresh");
+		let query = dispatch.query().expect("account list query");
+		assert!(matches!(query.payload, QueryPayload::ListAccounts));
+
+		controller.set_enabled(&first.account_id, false).unwrap();
+
+		assert_eq!(
+			controller.route_query_result(
+				2,
+				&server,
+				&QueryResultEnvelope {
+					version: CURRENT_VERSION,
+					server_id: server.clone(),
+					query_id: query.query_id.clone(),
+					payload: QueryResultPayload::Accounts(AccountsResult::Available {
+						accounts: vec![first],
+						routing: None,
+					}),
+				},
+			),
+			AccountRouteOutcome::Unmatched
+		);
 	}
 
 	#[test]

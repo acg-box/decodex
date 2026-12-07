@@ -625,6 +625,7 @@ impl Shell {
 					lifecycle_readiness: AccountLifecycleReadinessDto::Ready,
 					credential_binding: None,
 					unsettled_operation: None,
+					credits: None,
 					five_hour_quota: AccountQuotaWindowDto {
 						duration_minutes: 300,
 						observed_at_unix_micros: Some(1_786_000_000_000_000),
@@ -1180,6 +1181,10 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) {
 		self.account_profile_controller = account_profile;
+		self.account_profile_controller.observe_account_rows(
+			self.menu_accounts.visible
+				|| (self.settings_open() && self.settings_selected == Destination::Accounts),
+		);
 		self.account_profile = self.account_profile_controller.snapshot();
 
 		cx.notify();
@@ -1217,11 +1222,10 @@ impl Shell {
 		self.account_status = None;
 		self.account_status_target = None;
 
-		if self.menu_accounts.visible
-			|| (self.settings_open() && self.settings_selected == Destination::Accounts)
-		{
-			self.accounts_controller.activate();
-		}
+		self.set_account_views_active(
+			self.menu_accounts.visible
+				|| (self.settings_open() && self.settings_selected == Destination::Accounts),
+		);
 
 		self.synchronize_accounts();
 		cx.notify();
@@ -1229,6 +1233,16 @@ impl Shell {
 
 	fn synchronize_accounts(&mut self) {
 		self.accounts = self.accounts_controller.snapshot();
+	}
+
+	fn set_account_views_active(&self, active: bool) {
+		if active {
+			self.accounts_controller.activate();
+		} else {
+			self.accounts_controller.deactivate();
+		}
+
+		self.account_profile_controller.observe_account_rows(active);
 	}
 
 	fn set_account_enabled(
@@ -2004,7 +2018,7 @@ impl Shell {
 
 		match destination {
 			Destination::Accounts => {
-				self.accounts_controller.activate();
+				self.set_account_views_active(true);
 				self.synchronize_accounts();
 			},
 			Destination::Health => self.health_query.activate(),
@@ -2019,7 +2033,7 @@ impl Shell {
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
 			Destination::Accounts if !self.menu_accounts.visible =>
-				self.accounts_controller.deactivate(),
+				self.set_account_views_active(false),
 			_ => {},
 		}
 	}
@@ -4233,11 +4247,7 @@ fn account_pool_summary(
 	let unsupported_plan =
 		account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
 	let quota_windows = [("5h", account.five_hour_quota), ("7d", account.seven_day_quota)];
-	let show_quota = !needs_login
-		&& !unsupported_plan
-		&& quota_windows
-			.iter()
-			.any(|(_, quota)| quota.result != AccountQuotaStateDto::NotApplicable);
+	let show_usage = !needs_login && !unsupported_plan;
 	let pin_enabled = can_route && enabled && !unsupported_plan;
 
 	gpui::div()
@@ -4248,7 +4258,7 @@ fn account_pool_summary(
 		.items_center()
 		.gap(gpui::px(8.0))
 		.child(account_row_identity(account, &presentation, cx))
-		.when(show_quota, |row| {
+		.when(show_usage, |row| {
 			row.child(
 				gpui::div()
 					.debug_selector(move || format!("account-quota-{index}"))
@@ -4267,7 +4277,11 @@ fn account_pool_summary(
 							.map(|(label, quota)| {
 								quota_meter::meter(label, quota, presentation.reset_fill.clone())
 							}),
-					),
+					)
+					.child(quota_meter::credit_summary(
+						account.credits,
+						ui_theme::rgb(ui_theme::TEXT_MUTED),
+					)),
 			)
 		})
 		.when(presentation.can_manage, |row| {
@@ -7250,6 +7264,7 @@ mod tests {
 			lifecycle_readiness: AccountLifecycleReadinessDto::OperationUnsettled,
 			credential_binding: None,
 			unsettled_operation: None,
+			credits: None,
 			five_hour_quota: quota(300),
 			seven_day_quota: quota(10_080),
 		};

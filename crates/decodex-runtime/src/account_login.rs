@@ -878,6 +878,7 @@ mod tests {
 				lifecycle_readiness: decodex_protocol::AccountLifecycleReadinessDto::Ready,
 				credential_binding: None,
 				unsettled_operation: None,
+				credits: None,
 				five_hour_quota: decodex_protocol::AccountQuotaWindowDto {
 					duration_minutes: 300,
 					observed_at_unix_micros: None,

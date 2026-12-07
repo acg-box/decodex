@@ -6,7 +6,7 @@ use std::{
 
 use crate::agent_host::{
 	AccountId, AgentConfig, AgentCoordinator, AgentDispatchState, AgentError, AgentHost,
-	ServerEvent, Value, mpsc,
+	AgentStartup, ServerEvent, Value, mpsc,
 };
 use decodex_core::work::ThreadRegistration;
 use decodex_database::{AgentWorkItem, SqliteStore};
@@ -58,7 +58,7 @@ impl AgentHost {
 			.map_err(|reason| AgentError::Rejected(reason.into()))?;
 		// Snapshot reads can run while the actor is attaching the first connection.
 		if bootstrap {
-			self.initializing.send_replace(true);
+			self.startup.send_replace(AgentStartup::Initializing);
 		}
 		let result = async {
 			let (connection, settings) = if let Some(config) = admitted.config {
@@ -94,7 +94,7 @@ impl AgentHost {
 		}
 		.await;
 		if bootstrap {
-			self.initializing.send_replace(false);
+			self.startup.send_replace(AgentStartup::Finished(None));
 		}
 		result
 	}

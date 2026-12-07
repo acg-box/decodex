@@ -20,8 +20,8 @@ use crate::{
 	startup_trace::Phase,
 };
 use decodex_codex::{
-	self, AccountApiBannerState, AccountApiConsumeOutcome, AccountApiProfile,
-	AccountApiProtocolError, AccountApiQuotaWindow, AccountApiRecoveryContext,
+	self, AccountApiBannerState, AccountApiConsumeOutcome, AccountApiCreditBalance,
+	AccountApiProfile, AccountApiProtocolError, AccountApiQuotaWindow, AccountApiRecoveryContext,
 	AccountApiResetCredit, AccountApiResetCredits, AccountApiUsage, ExactResetCreditId,
 	MAX_ACCOUNT_API_BODY_BYTES, ResetCardIdempotencyKey,
 };
@@ -132,6 +132,7 @@ pub(crate) struct AccountApiInventory {
 	pub(crate) account_revision: i64,
 	pub(crate) ordinary_usage_allowed: Option<bool>,
 	pub(crate) conditions: AccountUsageConditions,
+	pub(crate) credit_balance: Option<AccountApiCreditBalance>,
 	pub(crate) banner: AccountApiBannerState,
 	pub(crate) recovery_context: Option<AccountApiRecoveryContext>,
 	pub(crate) quota_windows: [AccountApiQuotaWindow; 2],
@@ -360,21 +361,24 @@ impl AccountApiRuntime {
 			.or_else(|| {
 				bundle.id_token().and_then(|token| account_import::usage_user_id(token, account_id))
 			});
-		let (ordinary_usage_allowed, conditions, banner, recovery_context) = user_id
-			.map(|user_id| {
-				(
-					usage.ordinary_usage_allowed_for(account_id, &user_id),
-					usage.conditions_for(account_id, &user_id),
-					usage.banner_for(account_id, &user_id),
-					usage.recovery_context_for(account_id, &user_id),
-				)
-			})
-			.unwrap_or_default();
+		let (ordinary_usage_allowed, conditions, credit_balance, banner, recovery_context) =
+			user_id
+				.map(|user_id| {
+					(
+						usage.ordinary_usage_allowed_for(account_id, &user_id),
+						usage.conditions_for(account_id, &user_id),
+						usage.credit_balance_for(account_id, &user_id),
+						usage.banner_for(account_id, &user_id),
+						usage.recovery_context_for(account_id, &user_id),
+					)
+				})
+				.unwrap_or_default();
 		let Some(reported_available_count) = usage.reported_available_count else {
 			return Ok(AccountApiInventory {
 				account_revision: credential.account_revision,
 				ordinary_usage_allowed,
 				conditions,
+				credit_balance,
 				banner: banner.clone(),
 				recovery_context: recovery_context.clone(),
 				quota_windows: usage.quota_windows,
@@ -389,6 +393,7 @@ impl AccountApiRuntime {
 				account_revision: credential.account_revision,
 				ordinary_usage_allowed,
 				conditions,
+				credit_balance,
 				banner: banner.clone(),
 				recovery_context: recovery_context.clone(),
 				quota_windows: usage.quota_windows,
@@ -416,6 +421,7 @@ impl AccountApiRuntime {
 					account_revision: credential.account_revision,
 					ordinary_usage_allowed,
 					conditions,
+					credit_balance,
 					banner: banner.clone(),
 					recovery_context: recovery_context.clone(),
 					quota_windows: usage.quota_windows,
@@ -432,6 +438,7 @@ impl AccountApiRuntime {
 				account_revision: credential.account_revision,
 				ordinary_usage_allowed,
 				conditions,
+				credit_balance,
 				banner: banner.clone(),
 				recovery_context: recovery_context.clone(),
 				quota_windows: usage.quota_windows,

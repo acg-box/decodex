@@ -12,11 +12,11 @@ use serde_json::Value;
 
 use crate::{CommandOutput, OutputFormat};
 use decodex_protocol::{
-	AgentActionDto, AgentClient, AgentCommandResponse, AgentRequestResult, AgentSnapshotResult,
-	AgentStartDto, ConversationModel, ConversationReasoningEffort, ConversationWorkingDirectory,
-	EntityId, HistoryText, IdempotencyKey, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS,
-	MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, PermissionMode,
-	WireText,
+	AgentAccountQuotaRecovery, AgentActionDto, AgentClient, AgentCommandResponse,
+	AgentRequestResult, AgentSnapshotResult, AgentStartDto, ConversationModel,
+	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, HistoryText,
+	IdempotencyKey, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
+	MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, PermissionMode, WireText,
 };
 
 /// Explicit Agent operations. Execution stays inside the service.
@@ -227,6 +227,16 @@ pub async fn execute(
 				},
 				AgentSnapshotResult::Unavailable => {
 					text.push_str("Agent work store is unavailable.");
+
+					1
+				},
+				AgentSnapshotResult::AccountQuotaRecovery(recovery) => {
+					text.push_str(match recovery {
+						AgentAccountQuotaRecovery::Unavailable =>
+							"Could not verify the Agent account's usage limits. Check Accounts in Decodex.",
+						AgentAccountQuotaRecovery::Exhausted =>
+							"The Agent account has reached its usage limit. Check Accounts in Decodex.",
+					});
 
 					1
 				},

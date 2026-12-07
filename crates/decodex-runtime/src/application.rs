@@ -551,13 +551,17 @@ impl ServiceApplication {
 			if let Some(agent) = &self.agent {
 				// A failed restore cannot confirm which retained threads are active.
 				// Report failure instead of presenting the archive gate as endless startup.
-				if !agent.connection_initializing()
-					&& agent.guardian_generation().is_none()
-					&& snapshot.work_items.iter().any(|work| work.codex_thread_id.is_some())
-				{
-					return QueryResultPayload::AgentSnapshot(
-						decodex_protocol::AgentSnapshotResult::Unavailable,
-					);
+				if !agent.connection_initializing() && agent.guardian_generation().is_none() {
+					if let Some(recovery) = agent.account_quota_recovery() {
+						return QueryResultPayload::AgentSnapshot(
+							decodex_protocol::AgentSnapshotResult::AccountQuotaRecovery(recovery),
+						);
+					}
+					if snapshot.work_items.iter().any(|work| work.codex_thread_id.is_some()) {
+						return QueryResultPayload::AgentSnapshot(
+							decodex_protocol::AgentSnapshotResult::Unavailable,
+						);
+					}
 				}
 
 				agent.project_work(snapshot, archived).await;
@@ -903,17 +907,35 @@ impl ServiceApplication {
 		let Ok(accounts) = service.list().await else {
 			return AccountsResult::Unavailable;
 		};
-		let accounts = accounts
-			.into_iter()
-			.map(|inspection| account_dto(inspection.account))
-			.collect::<Result<Vec<_>, _>>();
+		let mut rows = Vec::with_capacity(accounts.len());
+
+		for inspection in accounts {
+			let Ok(account) = self.observed_account_dto(inspection.account).await else {
+				return AccountsResult::Unavailable;
+			};
+
+			rows.push(account);
+		}
 		let routing =
 			service.routing_control().await.ok().and_then(|routing| routing_dto(routing).ok());
 
-		match accounts {
-			Ok(accounts) => AccountsResult::Available { accounts, routing },
-			Err(_) => AccountsResult::Unavailable,
-		}
+		AccountsResult::Available { accounts: rows, routing }
+	}
+
+	async fn observed_account_dto(&self, account: AccountRecord) -> Result<AccountDto, ()> {
+		let credits = match &self.account_observations {
+			Some(observations) =>
+				observations.credit_balance(&account.account_id, account.revision).await,
+			None => None,
+		};
+		let mut row = account_dto(account)?;
+
+		row.credits = credits.map(|balance| decodex_protocol::AccountCreditsDto {
+			has_credits: balance.has_credits,
+			unlimited: balance.unlimited,
+			balance_micros: balance.balance_micros,
+		});
+		Ok(row)
 	}
 
 	async fn account_inspect(
@@ -929,7 +951,9 @@ impl ServiceApplication {
 
 		match service.inspect(&account_id).await {
 			Ok(inspection) if inspection.account.tombstoned => AccountInspectResult::NotFound,
-			Ok(inspection) => account_dto(inspection.account)
+			Ok(inspection) => self
+				.observed_account_dto(inspection.account)
+				.await
 				.map(Box::new)
 				.map(AccountInspectResult::Available)
 				.unwrap_or(AccountInspectResult::Unavailable),
@@ -3861,6 +3885,7 @@ fn account_dto(account: AccountRecord) -> Result<AccountDto, ()> {
 		unsettled_operation,
 		five_hour_quota: quota_dto(account.five_hour_quota)?,
 		seven_day_quota: quota_dto(account.seven_day_quota)?,
+		credits: None,
 	})
 }
 

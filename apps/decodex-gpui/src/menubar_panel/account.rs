@@ -239,9 +239,13 @@ pub(super) fn summary(
 			shell::quota_meter::menu_meter(label, q, fill.clone(), dates.style(q, colors))
 		})
 		.collect::<Vec<_>>();
-	let body = column().gap(px(4.)).child(summary).when(!needs_login && !meters.is_empty(), |b| {
+	let body = column().gap(px(4.)).child(summary).when(!needs_login && !unsupported, |b| {
 		b.child(
-			column().gap(px(2.)).opacity(if account.enabled { 1. } else { 0.45 }).children(meters),
+			column()
+				.gap(px(2.))
+				.opacity(if account.enabled { 1. } else { 0.45 })
+				.children(meters)
+				.child(shell::quota_meter::credit_summary(account.credits, colors.secondary)),
 		)
 	});
 	let interactive = click_target(
