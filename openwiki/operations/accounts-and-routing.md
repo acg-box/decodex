@@ -80,10 +80,10 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-07T14:29:32.986Z" }
+generated: { by: "codex", at: "2026-12-07T14:39:19.054Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T14:29:32.986Z
+    at: 2026-12-07T14:39:19.054Z
 ---
 
 # Account routing and recovery
@@ -142,7 +142,7 @@ The public local socket regression checks that a cold workspace with unverified 
 
 ## Account rows and details
 
-The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its estimate and account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
+The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
 Settings and Menu Bar show route, power and removal actions on normal accounts. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
