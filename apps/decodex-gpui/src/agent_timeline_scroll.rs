@@ -102,8 +102,13 @@ impl Viewport {
 		state.latest_requested = false;
 		state.retained_rows.clear();
 		state.pinned = Some(key.clone());
-		state.pending =
-			Some(Anchor { key, viewport_top: 56., revision: state.revision, scheduled: false });
+		state.pending = Some(Anchor {
+			key,
+			viewport_top: 56.,
+			composer_clearance: None,
+			revision: state.revision,
+			scheduled: false,
+		});
 	}
 
 	fn prepare_layout(&self, layout: Layout) {
@@ -267,7 +272,10 @@ impl Geometry {
 
 		let pending = self.pending.take()?;
 		let (top, _) = self.rows.get(&pending.key)?;
-		let offset = (pending.viewport_top - *top).clamp(-maximum.max(0.0), 0.0);
+		let offset = pending
+			.composer_clearance
+			.is_none()
+			.then(|| (pending.viewport_top - *top).clamp(-maximum.max(0.0), 0.0));
 
 		if self.process_motion_until.is_some_and(|until| std::time::Instant::now() < until) {
 			self.pending = Some(Anchor { scheduled: false, ..pending });
@@ -275,7 +283,7 @@ impl Geometry {
 			self.process_motion_until = None;
 		}
 
-		Some(offset)
+		offset
 	}
 }
 
@@ -293,6 +301,7 @@ struct Layout {
 struct Anchor {
 	key: RowKey,
 	viewport_top: f32,
+	composer_clearance: Option<f32>,
 	revision: u64,
 	scheduled: bool,
 }
@@ -371,18 +380,25 @@ impl Element for PaginationLayout {
 			let mut geometry = self.geometry.borrow_mut();
 
 			geometry.retained_rows.clear();
-			let anchor =
-				geometry.retained_layout.take().map(|(row, layout)| (row.top, layout)).or_else(
-					|| {
-						if geometry.process_motion_until.is_none() {
-							let layout = geometry.pending_layout.take()?;
-							let anchor = geometry.pending.take()?;
-							Some((anchor.viewport_top, layout))
-						} else {
-							None
-						}
-					},
-				);
+			let anchor = geometry
+				.retained_layout
+				.take()
+				.map(|(row, layout)| (row.top, layout))
+				.or_else(|| {
+					let layout = geometry.pending_layout.take()?;
+					let anchor = geometry.pending.as_ref()?;
+					if let Some(clearance) = anchor.composer_clearance {
+						// Reveal the growing row above the composer, but keep its
+						// header in view when the full disclosure is too tall.
+						let height = f32::from(window.layout_bounds(layout).size.height);
+						let limit = (f32::from(bounds.size.height) - clearance - height).max(0.);
+						Some((anchor.viewport_top.min(limit), layout))
+					} else if geometry.process_motion_until.is_none() {
+						Some((geometry.pending.take()?.viewport_top, layout))
+					} else {
+						None
+					}
+				});
 			if let Some((viewport_top, layout)) = anchor {
 				let top = f32::from(window.layout_bounds(layout).origin.y - bounds.origin.y);
 
@@ -536,6 +552,7 @@ impl AgentSurface {
 		work: &str,
 		entry: &AgentTimelineEntry,
 	) {
+		crate::ui_motion::begin_interaction();
 		self.timeline.latest_follow_work = None;
 
 		self.timeline.follow_paused.insert(work.into());
@@ -543,6 +560,7 @@ impl AgentSurface {
 		self.timeline.navigation = None;
 
 		let key = row_key(entry);
+		let clearance = self.workspace_composer_clearance();
 		let mut state = self.timeline.native.viewport.0.borrow_mut();
 
 		state.retained_rows.clear();
@@ -552,10 +570,18 @@ impl AgentSurface {
 			(state.rows.get(&key), self.timeline.scroll.get(work))
 		{
 			let viewport_top = *top + f32::from(scroll.offset().y);
+			let composer_clearance = (clearance > 0.
+				&& (scroll.max_offset().y + scroll.offset().y).abs() < gpui::px(1.))
+			.then_some(clearance);
 
 			state.revision += 1;
-			state.pending =
-				Some(Anchor { key, viewport_top, revision: state.revision, scheduled: false });
+			state.pending = Some(Anchor {
+				key,
+				viewport_top,
+				composer_clearance,
+				revision: state.revision,
+				scheduled: false,
+			});
 		}
 
 		state.rows.clear();
@@ -900,7 +926,7 @@ fn row_key(entry: &AgentTimelineEntry) -> RowKey {
 
 #[cfg(test)]
 mod tests {
-	use std::{future, thread};
+	use std::{future, thread, time::Duration};
 
 	use crate::{
 		shell::agent_surface::native_timeline::{
@@ -920,6 +946,7 @@ mod tests {
 			pending: Some(Anchor {
 				key: key.clone(),
 				viewport_top: 100.,
+				composer_clearance: None,
 				revision: 1,
 				scheduled: false,
 			}),
@@ -1154,6 +1181,103 @@ mod tests {
 		cx.notify();
 
 		binding
+	}
+
+	#[gpui::test]
+	fn latest_short_step_opens_above_the_composer(cx: &mut gpui::TestAppContext) {
+		for initially_scrollable in [true, false] {
+			assert_latest_short_step_opens_above_the_composer(cx, initially_scrollable);
+		}
+	}
+
+	fn assert_latest_short_step_opens_above_the_composer(
+		cx: &mut gpui::TestAppContext,
+		initially_scrollable: bool,
+	) {
+		use decodex_protocol::AgentTimelineContent;
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(500.)));
+		let binding = surface.update(visual, |s, cx| {
+			let binding = initialize_latest_history(s, cx);
+			let mut prompt = row(0);
+			if let AgentTimelineContent::Item { kind, .. } = &mut prompt.content {
+				*kind = "userMessage".into();
+			}
+			let mut step = row(1);
+			if let AgentTimelineContent::Item { kind, text, .. } = &mut step.content {
+				*kind = "reasoning".into();
+				*text = "Checked the result.\n\nReviewed the files.\n\nRead the logs.\n\nFinished."
+					.into();
+			}
+			let interrupted = AgentTimelineEntry {
+				position: 2,
+				content: AgentTimelineContent::TurnBoundary {
+					turn_id: "turn".into(),
+					completed: true,
+					status: Some("interrupted".into()),
+					started_at_micros: None,
+					duration_ms: None,
+					timing: None,
+					usage: None,
+					usage_summary: None,
+					error: None,
+				},
+			};
+			assert!(
+				s.timeline
+					.native
+					.replace(binding.clone(), scroll_page(vec![prompt, step, interrupted], None),)
+			);
+			s.timeline.follow_paused.insert(binding.work.clone());
+			binding
+		});
+		visual.update(ui_frame::draw_frame);
+		visual.executor().advance_clock(Duration::from_millis(300));
+		visual.update(ui_frame::draw_frame);
+		let scroll = surface.read_with(visual, |s, _| s.timeline.scroll[&binding.work].clone());
+		assert!(scroll.max_offset().y > gpui::px(100.));
+		if !initially_scrollable {
+			// Fit the collapsed history before the user reveals additional content.
+			visual.simulate_resize(gpui::size(
+				gpui::px(1_400.),
+				gpui::px(501.) + scroll.max_offset().y,
+			));
+			visual.update(ui_frame::draw_frame);
+			assert_eq!(scroll.max_offset().y, gpui::px(0.));
+		}
+		scroll.scroll_to_bottom();
+		visual.update(ui_frame::draw_frame);
+		assert!((scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(1.));
+		let composer = visual.debug_bounds("floating-composer").unwrap();
+		let header = visual.debug_bounds("turn-process-toggle").unwrap();
+		let block = visual.debug_bounds("turn-process-block").unwrap();
+		assert!(
+			header.bottom() <= composer.top() + gpui::px(1.),
+			"collapsed header {:?} should be above composer {:?}",
+			header,
+			composer,
+		);
+		assert!(visual.debug_bounds("archived-process-content").is_none());
+		visual.simulate_click(header.center(), Default::default());
+		visual.update(ui_frame::draw_current_frame);
+		assert_eq!(
+			visual.debug_bounds("turn-process-block").unwrap(),
+			block,
+			"opening must not move the process before its first animated frame",
+		);
+		for delay in [65, 180] {
+			visual.executor().advance_clock(Duration::from_millis(delay));
+			visual.update(ui_frame::draw_frame);
+			let visible = visual.debug_bounds("turn-process-block").unwrap();
+			assert!(visible.size.height > block.size.height, "{delay}: {block:?} -> {visible:?}");
+			assert!(
+				visible.bottom() <= composer.top() + gpui::px(1.),
+				"{delay}: expanded Step ends at {:?} behind composer starting at {:?}",
+				visible.bottom(),
+				composer.top(),
+			);
+		}
 	}
 
 	#[gpui::test]

@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{
-	AnyElement, App, IntoElement, RenderOnce, Window,
+	AnyElement, App, IntoElement, Pixels, RenderOnce, Size, Window,
 	prelude::{FluentBuilder as _, InteractiveElement as _, ParentElement as _, Styled as _},
 };
 
@@ -43,7 +43,9 @@ impl Completions {
 		let mut state = self.0.borrow_mut();
 
 		state.closing.retain(|turn, motion| {
-			!motion.finished.get() && groups.iter().any(|g| &g.turn == turn && !g.expanded)
+			groups
+				.iter()
+				.any(|group| &group.turn == turn && (!motion.finished.get() || group.expanded))
 		});
 
 		let folded: BTreeSet<_> = groups
@@ -153,6 +155,10 @@ impl Completions {
 		self.0.borrow().closing.get(&group.turn).cloned()
 	}
 
+	pub(super) fn take_opening_extent(&self, group: &Group) -> Option<Size<Pixels>> {
+		self.0.borrow_mut().closing.remove(&group.turn)?.opening_extent.get()
+	}
+
 	pub(super) fn output(&self, turn: &str, item: &str) -> Rc<Cell<bool>> {
 		self.footer(turn, item).ready
 	}
@@ -171,6 +177,7 @@ pub(super) struct Completion {
 	height: Cell<Option<f32>>,
 	height_limit: Option<f32>,
 	finished: Cell<bool>,
+	opening_extent: Cell<Option<Size<Pixels>>>,
 }
 impl Completion {
 	fn new(
@@ -187,6 +194,7 @@ impl Completion {
 			height: Cell::new(None),
 			height_limit,
 			finished: Cell::new(false),
+			opening_extent: Cell::new(None),
 		}
 	}
 
@@ -230,12 +238,21 @@ impl RenderOnce for Closing {
 		ui_motion::request_frame(window, cx);
 
 		let header_progress = if self.motion.header_present { 1. } else { progress };
+		let closing = Rc::clone(&self.motion);
 
 		gpui::div()
 			.w_full()
 			.min_w_0()
 			.flex()
 			.flex_col()
+			.on_children_prepainted(move |bounds, _, _| {
+				if let (Some(first), Some(last)) = (bounds.first(), bounds.last()) {
+					let height = last.bottom() - first.top() - gpui::px(HEADER_HEIGHT);
+					closing
+						.opening_extent
+						.set(Some(gpui::size(first.size.width, height.max(gpui::px(0.)))));
+				}
+			})
 			.child(
 				gpui::div()
 					.w_full()

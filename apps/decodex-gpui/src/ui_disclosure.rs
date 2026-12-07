@@ -1,9 +1,9 @@
 //! Reveal intrinsic content without feeding last frame's height back into layout.
-use std::{cell::Cell, panic::Location, rc::Rc};
+use std::{cell::Cell, panic::Location, rc::Rc, time::Instant};
 
 use gpui::{
-	AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId,
-	IntoElement, LayoutId, Pixels, RenderOnce, Window,
+	AnyElement, App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId,
+	InspectorElementId, IntoElement, LayoutId, Pixels, RenderOnce, Size, Window,
 	prelude::{ParentElement as _, Styled as _},
 };
 
@@ -13,7 +13,16 @@ use super::{Tween, request_frame};
 pub(crate) struct Disclosure {
 	id: ElementId,
 	visible: bool,
+	opening_extent: Option<Size<Pixels>>,
 	child: Box<dyn FnOnce(&mut App) -> AnyElement>,
+}
+
+impl Disclosure {
+	/// Continue from the viewport occupied by the outgoing presentation.
+	pub(crate) fn open_from(mut self, extent: Option<Size<Pixels>>) -> Self {
+		self.opening_extent = extent;
+		self
+	}
 }
 
 impl RenderOnce for Disclosure {
@@ -23,16 +32,18 @@ impl RenderOnce for Disclosure {
 			progress: Tween::new(if self.visible { 1. } else { 0. }),
 		});
 		let now = cx.background_executor().now();
+		let opening = self.opening_extent.filter(|_| self.visible && !super::reduced());
 		let (progress, moving, width) = state.update(cx, |s, _| {
 			s.progress.target(if self.visible { 1. } else { 0. }, now);
 			(s.progress.sample(now), s.progress.moving(now), s.width.clone())
 		});
-		if moving {
+		if moving || opening.is_some() {
 			request_frame(window, cx);
 		}
 		Reveal {
 			width,
 			progress,
+			opening: opening.map(|extent| Opening { extent, state, now }),
 			collapsed: !self.visible && !moving,
 			child: (self.visible || moving).then(|| {
 				// One flow box includes child margins in both measured and settled layout.
@@ -57,8 +68,15 @@ struct State {
 struct Reveal {
 	width: Rc<Cell<Pixels>>,
 	progress: f32,
+	opening: Option<Opening>,
 	collapsed: bool,
 	child: Option<AnyElement>,
+}
+
+struct Opening {
+	extent: Size<Pixels>,
+	state: Entity<State>,
+	now: Instant,
 }
 
 impl Element for Reveal {
@@ -88,18 +106,33 @@ impl Element for Reveal {
 		};
 		let mut child_layout = None;
 		if let Some(child) = &mut self.child {
-			if self.progress == 1. {
+			if self.opening.is_none() && self.progress == 1. {
 				// First entry and settled details participate in normal layout.
 				child_layout = Some(child.request_layout(window, cx));
-			} else if self.progress > 0. {
-				// The opening frame resolves the slot's width at zero height. Measure
-				// fresh content before laying out siblings, outside a constrained height.
+			} else if self.opening.is_some() || self.progress > 0. {
+				// The measured slot width stays fixed as content is clipped. A
+				// handoff can use the width from the outgoing presentation.
+				let width =
+					self.opening.as_ref().map_or(self.width.get(), |opening| opening.extent.width);
 				let size = child.layout_as_root(
-					gpui::size(self.width.get().into(), gpui::AvailableSpace::MinContent),
+					gpui::size(width.into(), gpui::AvailableSpace::MinContent),
 					window,
 					cx,
 				);
-				style.size.height = (size.height * self.progress).into();
+				let height = match &self.opening {
+					Some(opening) if size.height > gpui::px(0.) => {
+						opening.state.update(cx, |state, _| {
+							state.progress = Tween::new(
+								f32::from(opening.extent.height) / f32::from(size.height),
+							);
+							state.progress.target(1., opening.now);
+						});
+						opening.extent.height
+					},
+					Some(_) => gpui::px(0.),
+					None => size.height * self.progress,
+				};
+				style.size.height = height.into();
 			} else {
 				style.size.height = gpui::px(0.).into();
 			}
@@ -123,10 +156,10 @@ impl Element for Reveal {
 		}
 		if let Some(child) = &mut self.child {
 			window.with_content_mask(Some(ContentMask { bounds }), |window| {
-				if self.progress == 1. {
+				if self.opening.is_none() && self.progress == 1. {
 					child.prepaint(window, cx);
 				} else {
-					if self.progress == 0. {
+					if self.opening.is_none() && self.progress == 0. {
 						child.layout_as_root(
 							gpui::size(bounds.size.width.into(), gpui::AvailableSpace::MinContent),
 							window,
@@ -171,7 +204,7 @@ pub(crate) fn disclosure_lazy(
 	visible: bool,
 	child: impl FnOnce(&mut App) -> AnyElement + 'static,
 ) -> Disclosure {
-	Disclosure { id: id.into(), visible, child: Box::new(child) }
+	Disclosure { id: id.into(), visible, opening_extent: None, child: Box::new(child) }
 }
 
 /// Settings share intrinsic disclosure motion and keep their existing row layout.

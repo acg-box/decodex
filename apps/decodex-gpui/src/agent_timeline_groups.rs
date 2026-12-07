@@ -1381,6 +1381,17 @@ mod tests {
 	fn live_messages_keep_their_style_until_the_completed_process_finishes_closing(
 		cx: &mut gpui::TestAppContext,
 	) {
+		check_live_process_completion(cx, false);
+	}
+
+	#[gpui::test]
+	fn opening_a_finishing_process_continues_from_the_last_visible_height(
+		cx: &mut gpui::TestAppContext,
+	) {
+		check_live_process_completion(cx, true);
+	}
+
+	fn check_live_process_completion(cx: &mut gpui::TestAppContext, reopen_while_closing: bool) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_400.)));
@@ -1468,6 +1479,34 @@ mod tests {
 
 		assert!(middle > gpui::px(0.) && middle < initial, "{initial:?} -> {middle:?}");
 		assert!(visual.debug_bounds("archived-process-content").is_none());
+
+		if reopen_while_closing {
+			let before = visual.debug_bounds("turn-process-block").unwrap().size.height;
+			let toggle = visual.debug_bounds("turn-process-toggle").unwrap();
+			visual.simulate_click(
+				gpui::point(toggle.center().x, toggle.top() + gpui::px(2.)),
+				Default::default(),
+			);
+			visual.update(crate::ui_frame::draw_frame);
+			assert!(
+				surface.read_with(visual, |s, _| s.timeline.native.expanded_turns.contains("turn"))
+			);
+			assert!(visual.debug_bounds("turn-process-finishing").is_none());
+			let resumed = visual.debug_bounds("turn-process-block").unwrap().size.height;
+			assert!((resumed - before).abs() <= gpui::px(1.), "{before:?} -> {resumed:?}");
+
+			visual.executor().advance_clock(std::time::Duration::from_millis(50));
+			visual.update(crate::ui_frame::draw_frame);
+			let middle = visual.debug_bounds("turn-process-block").unwrap().size.height;
+			visual.executor().advance_clock(std::time::Duration::from_millis(200));
+			visual.update(crate::ui_frame::draw_frame);
+			let open = visual.debug_bounds("turn-process-block").unwrap().size.height;
+			assert!(
+				resumed < middle.min(open) && middle < open,
+				"{resumed:?} -> {middle:?} -> {open:?}"
+			);
+			return;
+		}
 
 		visual.executor().advance_clock(std::time::Duration::from_millis(300));
 
@@ -1570,12 +1609,19 @@ mod tests {
 		assert!(visual.debug_bounds("native-media-action").is_none());
 
 		let toggle = visual.debug_bounds("turn-process-toggle").unwrap();
+		let collapsed = visual.debug_bounds("turn-process-block").unwrap().size.height;
 
 		visual.simulate_click(toggle.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("native-reasoning-summary").is_some());
 		assert!(visual.debug_bounds("native-promotion-content").is_some());
+		let opening = visual.debug_bounds("turn-process-block").unwrap().size.height;
+		assert_eq!(opening, collapsed, "opening must start from the collapsed height");
+		visual.executor().advance_clock(std::time::Duration::from_millis(50));
+		visual.update(crate::ui_frame::draw_frame);
+		let middle = visual.debug_bounds("turn-process-block").unwrap().size.height;
+		assert!(middle > opening, "opening must draw an intermediate height");
 
 		surface.update(visual, |_, cx| cx.notify());
 		visual.update(crate::ui_frame::draw_frame);
@@ -1585,9 +1631,9 @@ mod tests {
 			"refresh preserves an explicit expansion"
 		);
 
-		thread::sleep(std::time::Duration::from_millis(240));
-
+		visual.executor().advance_clock(std::time::Duration::from_millis(200));
 		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("turn-process-block").unwrap().size.height > middle);
 
 		let original = visual.debug_bounds(prompt).unwrap();
 		let intermediate = visual
@@ -1623,8 +1669,7 @@ mod tests {
 		visual.simulate_click(toggle.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
 
-		thread::sleep(std::time::Duration::from_millis(240));
-
+		visual.executor().advance_clock(std::time::Duration::from_millis(240));
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("native-reasoning-summary").is_none());

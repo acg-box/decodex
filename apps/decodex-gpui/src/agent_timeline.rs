@@ -838,8 +838,31 @@ impl AgentSurface {
 		let entry = &self.timeline.native.entries[index];
 		let find_hit = plan.find_preview(index);
 		let header = self.turn_process_header(work, group, entry, cx);
+		// Folded steers share the header's position on the history rail. Keep
+		// their element IDs outside the animated control and body.
+		let aliases = group
+			.indices
+			.iter()
+			.filter(|&&i| !group.expanded && Some(i) != find_hit)
+			.map(|&i| &self.timeline.native.entries[i])
+			.filter(|entry| {
+				matches!(&entry.content, AgentTimelineContent::Item { kind, .. }
+					if matches!(kind.as_str(), "userMessage" | "agentInput"))
+			})
+			.fold(None, |aliases, entry| {
+				let marker = aliases.unwrap_or_else(|| gpui::div().h_0().into_any_element());
+				Some(self.anchored_native_history_entry(work, entry, marker))
+			});
+		let block =
+			gpui::div().w_full().debug_selector(|| "turn-process-block".into()).children(aliases);
+		let opening_extent = if group.expanded {
+			self.timeline.native.completions.take_opening_extent(group)
+		} else {
+			None
+		};
 
-		if let Some(motion) = self.timeline.native.completions.get(group)
+		if !group.expanded
+			&& let Some(motion) = self.timeline.native.completions.get(group)
 			&& (find_hit.is_some()
 				|| !group.indices.iter().any(|index| {
 					self.is_revealed_history_item(&self.timeline.native.entries[*index])
@@ -869,12 +892,7 @@ impl AgentSurface {
 				.child(body)
 				.into_any_element();
 
-			return gpui::div().w_full().child(Closing {
-				motion,
-				position: entry.position,
-				header,
-				body,
-			});
+			return block.child(Closing { motion, position: entry.position, header, body });
 		}
 
 		let preview =
@@ -883,12 +901,8 @@ impl AgentSurface {
 		let source_work = Rc::clone(work);
 		let plan = Rc::clone(plan);
 
-		gpui::div()
-			.w_full()
-			.debug_selector(|| "turn-process-block".into())
-			.child(header)
-			.children(preview)
-			.child(ui_motion::disclosure_lazy(
+		block.child(header).children(preview).child(
+			ui_motion::disclosure_lazy(
 				SharedString::from(format!(
 					"turn-process-body-{}-{}-{}",
 					work.id,
@@ -909,7 +923,9 @@ impl AgentSurface {
 						)
 					})
 				},
-			))
+			)
+			.open_from(opening_extent),
+		)
 	}
 
 	fn folded_find_context(
@@ -1323,7 +1339,6 @@ impl AgentSurface {
 					));
 				}
 
-				let preview = plan.find_preview(index);
 				let body = self.process_history_body(&process_work, &plan, group, cx);
 
 				let body = if group.indices.contains(&index) || empty_boundary {
@@ -1357,25 +1372,6 @@ impl AgentSurface {
 						.into_any_element()
 				};
 
-				// A collapsed steer shares the header's scroll position until its
-				// original user bubble is mounted again.
-				let body = if group.expanded {
-					body
-				} else {
-					group
-						.indices
-						.iter()
-						.filter(|&&i| Some(i) != preview)
-						.filter_map(|i| {
-							let entry = &self.timeline.native.entries[*i];
-							matches!(&entry.content, AgentTimelineContent::Item { kind, .. }
-							if matches!(kind.as_str(), "userMessage" | "agentInput"))
-							.then_some(entry)
-						})
-						.fold(body, |body, entry| {
-							self.anchored_native_history_entry(work, entry, body)
-						})
-				};
 				panel = panel.child(
 					gpui::div()
 						.mt(gpui::px(gap - ROW_GAP))
