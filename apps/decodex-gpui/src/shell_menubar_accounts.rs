@@ -238,7 +238,7 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
 		let source = ClientProfile::load(&root, None).unwrap();
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
-		let (_panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		let (panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
 
 		let (first, second) = shell.update(window, |s, cx| {
 			s.visual_accounts_and_health();
@@ -307,6 +307,11 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 			[(Appearance::Light, Theme::Light), (Appearance::Dark, Theme::Dark)]
 		{
 			window.update(|_, cx| appearance.apply(cx));
+			// Test windows do not receive the native appearance-change callback.
+			panel.update(window, |panel, cx| {
+				panel.set_available_height(1000., cx);
+				cx.notify();
+			});
 			window.update(draw_current_frame);
 			assert_eq!(Theme::current(), theme);
 			assert!(!highlighted(window, first_selector));
