@@ -12,6 +12,8 @@ sources:
     resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/MenuCardMaterialView.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
+  - id: openwiki-source-3731a3f9aaef59e0a19b9956
+    resource: repo://apps/decodex-gpui/src/account_profile.rs
   - id: openwiki-source-908a5db3d10ae203eae98753
     resource: repo://apps/decodex-gpui/src/account_profile/observation.rs
   - id: openwiki-source-acf49c93c3e80379f0023c71
@@ -38,6 +40,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/menubar_panel/usage_chart.rs
   - id: openwiki-source-9d711254570d577c97c88bbf
     resource: repo://apps/decodex-gpui/src/quota_meter.rs
+  - id: openwiki-source-a16804a567889414868e5d67
+    resource: repo://apps/decodex-gpui/src/settings_surface.rs
   - id: openwiki-source-2dfc8cb7dbdb75c07469c4c3
     resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
   - id: openwiki-source-6d95774294f027cf4ca31b69
@@ -86,10 +90,10 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T15:49:22.271Z" }
+generated: { by: "codex", at: "2026-12-08T16:31:08.480Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T15:54:05.635Z
+    at: 2026-12-08T16:31:08.480Z
 ---
 
 # Account routing and recovery
@@ -150,7 +154,7 @@ The public local socket regression checks that a cold workspace with unverified 
 
 ## Account rows and details
 
-The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
+The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu refreshes account details as needed. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
 Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
@@ -164,9 +168,11 @@ The account-switch control shows a person and a checkmark for the current Codex 
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
-The Menu Bar overview adds the daily token counts from the latest readable profile of each enrolled account. It waits for the initial profile reads before it shows the total. Once the total appears, the overview keeps it visible while usage reloads for the same profile and account pool. A different profile or account pool requires a new total. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
+When Menu Bar is enabled, Decodex starts preparing the overview in the background after the service connects and the account list is ready. It reads saved account profiles with email addresses hidden.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. The menu tests check that the overview stays in place while the same pool reloads, clears when the pool changes, and keeps the individual chart scales and sparse days.
+The overview adds the daily token counts from the latest readable profiles in the account pool. A ready total appears on the first frame of the menu. If the initial reads are still in progress, the total can appear the next time the menu opens, so the account rows stay in place as those reads finish. Once the total appears, the overview keeps it visible while usage reloads for the same profile and account pool. A different profile or account pool requires a new total. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
+
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It also checks the header geometry when data arrives after the menu opens and on the first frame after reopening. The menu tests check that the overview stays in place while the same pool reloads, clears when the pool changes, and keeps the individual chart scales and sparse days.
 
 ## Saved activity status
 

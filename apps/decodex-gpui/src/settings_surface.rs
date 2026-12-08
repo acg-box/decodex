@@ -861,6 +861,11 @@ impl SettingsSurface {
 		self.menu_bar_choice = enabled;
 	}
 
+	pub(crate) fn prepares_menu_bar_accounts(&self) -> bool {
+		matches!(self.runtime, MenuBarRuntimeState::Visible)
+			|| (self.runtime == MenuBarRuntimeState::Waiting && self.menu_bar_choice)
+	}
+
 	pub(crate) fn automatic_recaps_enabled(&self) -> bool {
 		self.recap_choice
 	}

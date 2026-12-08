@@ -372,6 +372,65 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn startup_warms_the_hidden_menu_overview_once(cx: &mut TestAppContext) {
+		use crate::account_profile::AccountProfileLoadState;
+		use decodex_protocol::{
+			CURRENT_VERSION, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId,
+		};
+		use futures_util::FutureExt as _;
+
+		let server = ServerId::new("10000000-0000-4000-8000-000000000001").unwrap();
+		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		shell.update(w, |s, _| {
+			s.visual_accounts_and_health();
+			let mut fixtures = std::mem::take(&mut s.account_activity);
+			let roster = s.accounts.accounts.clone();
+			s.connection = ConnectionView::Online { generation: 1, applied: None };
+			let profiles = s.account_profile_controller.clone();
+			profiles.bind_session(1, server.clone());
+			assert!(!s.account_views_visible());
+			s.refresh_expanded_activity(false);
+			assert!(profiles.next_dispatch(1, &server).now_or_never().is_none());
+
+			for account in roster {
+				s.refresh_expanded_activity(true);
+				let query = profiles.next_dispatch(1, &server).now_or_never().unwrap();
+				assert_eq!(
+					query.payload,
+					QueryPayload::GetAccountProfile {
+						account_id: account.account_id.clone(),
+						include_email: false,
+					}
+				);
+				let profile =
+					fixtures.remove(&account.account_id).unwrap().snapshot.result.unwrap();
+				profiles.route_result(
+					1,
+					&server,
+					&QueryResultEnvelope {
+						version: CURRENT_VERSION,
+						server_id: server.clone(),
+						query_id: query.query_id,
+						payload: QueryResultPayload::AccountProfile(profile),
+					},
+				);
+				s.account_profile = profiles.snapshot();
+				s.record_account_activity(s.account_profile.clone());
+			}
+
+			s.refresh_expanded_activity(true);
+			assert_eq!(s.menu_accounts.overview_prepared_for, Some(1));
+			assert_eq!(s.account_activity.len(), s.accounts.accounts.len());
+			assert_eq!(profiles.snapshot().load, AccountProfileLoadState::Closed);
+			for activity in s.account_activity.values_mut() {
+				activity.captured_at -= std::time::Duration::from_secs(60);
+			}
+			s.refresh_expanded_activity(true);
+			assert!(profiles.next_dispatch(1, &server).now_or_never().is_none());
+		});
+	}
+
+	#[gpui::test]
 	fn activity_chart_waits_for_the_current_account_revision(cx: &mut TestAppContext) {
 		let (shell, visual) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
