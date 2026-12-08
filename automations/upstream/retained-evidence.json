@@ -3,7 +3,7 @@
   "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "7718b9a5e4899d9a851362b651b3b3548166f6295cbcb66850e81fc9eb278c2f"
+    "sha256": "c50d89bf6881b841a2904072cd64bb70d195032052abe44627654c2f17ba9f55"
   },
   "retained_contract_routes": {
     "behavior": "automations/upstream/retained-contracts.json#retained_behavior_contracts",
@@ -17,54 +17,54 @@
     "optional_decisions": "automations/upstream/retained-contracts.json#optional_decisions",
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display"
   },
-  "source_baseline": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+  "source_baseline": "591e3f87ae1e21d31106d0dea45d307948554943",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "57a86aa4a619b4df16421777106c529f88d16776",
-    "reviewed_commits": 40,
-    "reviewed_through": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+    "previous_cursor": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
+    "reviewed_commits": 78,
+    "reviewed_through": "591e3f87ae1e21d31106d0dea45d307948554943",
     "fixed_target_remaining": 0,
-    "selected_source": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68"
+    "selected_source": "591e3f87ae1e21d31106d0dea45d307948554943"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": {
-    "source_commit": "a4acc23fb48a9fb75dd4e4321933a6fe0cb78f68",
-    "source_archive_sha256": "35090c5bcb3b782aacfc3ed0bd5d81b701ff447f3009bdde8711c97476e89264",
-    "schema_sha256": "18e6dcbad71559de5400488e9304fabd6a674587ec15e51b09c45ff2740d1c4f",
+    "source_commit": "591e3f87ae1e21d31106d0dea45d307948554943",
+    "source_archive_sha256": "ed4f6fcf66d00be19f767d347640f4fe59cdab97c45a305eeb6d5d2b678263d8",
+    "schema_sha256": "f8515efa10bdd9d1f533870d63460bb278d79ca7d768f9f4b4a84d31e62c1f23",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "3eec3c2baa6e41606ad9755578d5d288eede679d2d039dbf2676ed90676efd55",
-        "bytes": 282580944,
+        "sha256": "d66f57b21f1ad82f1408de16367a4aa3dc34f0ff6d589f9771ec956dcbfb0ea2",
+        "bytes": 284430480,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "a756555860045fb02037f45a4fe8642a74703fb1",
+        "cdhash": "e498ebd01a4e25403ebcdc5ef9d760363c78036a",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "76577dff68626226a4d67a3cd0115e9936dde356126d0df5c3ccad6cf8ffa5ab",
-        "bytes": 59328992,
+        "sha256": "b06801e2c09f3dc97615d351e2dc6b50afbe5740cc2836edc582a6a83fc66094",
+        "bytes": 59396560,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "8498be9ca705db65fe20063312bd0831e1debc6f",
+        "cdhash": "edbbf6d562daf928966bf6922493be19a543c182",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "68d344379d29e5ba3b1c40515fb9f40976c0ec586823c08b91f3b164e9c6016f",
-        "bytes": 66246128,
+        "sha256": "4605ce219475b2da68f846cd357754e33be3ec9ae86a97111fd709bb25689865",
+        "bytes": 66314672,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "bb54eb4cc6097608c2d54afdcc3beac9fa01b38b",
+        "cdhash": "3b38ffa4a31c960d85f00bccfe997fc21a76d0b0",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "dd4b7282993fb4c030cd18f13ce722e2e8fe6d2635e2fc2854a76858fd61508d",
+        "sha256": "9e382009c7ce4ca9b4409a3f2dc7beae6dcfbf2a2aa72593b711f21c34a74cd2",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": false,
@@ -80,13 +80,15 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/49165ec6c5587a41c6b0f7291cf86511edafd3ab"
+      "https://github.com/acg-box/decodex/commit/2c9e9255263910a1e91697f52c61d21d6b67d1f9",
+      "https://github.com/acg-box/decodex/commit/4edfa16c1cd1de5d4304f56e29935feef972f2f3",
+      "https://github.com/acg-box/decodex/commit/d123ffab84583d2d5ab0e66305840314e8033934"
     ],
     "status": "The native delivery receipt records exact PR head, CI and merge."
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/cc58676ef656428b43b8f077441e175c73af5af0/automations/upstream/retained-evidence.json",
-    "limits": "Git retains previous artifact results and their scope."
+    "reference": "https://github.com/acg-box/decodex/blob/db581d0fa4c30328dd422dd11521a52aaf0457da/automations/upstream/retained-evidence.json",
+    "limits": "Git retains the previous artifact and original proof scope."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
   "mcp_sharing": "automations/upstream/qualification.json#local_mcp_sharing",
@@ -95,5 +97,6 @@
   "direct_protocol_regressions": "automations/upstream/qualification.json#direct_protocol_regressions",
   "code_mode_host": "automations/upstream/qualification.json#code_mode_host",
   "goal_hooks": "automations/upstream/qualification.json#goal_hooks",
-  "prompt_routing": "automations/upstream/qualification.json#prompt_routing"
+  "prompt_routing": "automations/upstream/qualification.json#prompt_routing",
+  "adapter_regressions": "automations/upstream/qualification.json#adapter_regressions"
 }
