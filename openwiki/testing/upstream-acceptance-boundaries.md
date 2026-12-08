@@ -74,6 +74,10 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-7a438b090d3a7042aebaf269
+    resource: repo://crates/decodex-codex/src/conversation.rs
+  - id: openwiki-source-11d9718a60bfd0f74ea7de22
+    resource: repo://crates/decodex-codex/src/guardian/approval.rs
   - id: openwiki-source-23e81f90701c27957ebceff2
     resource: repo://crates/decodex-codex/src/schema.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
@@ -132,6 +136,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-2a6e477ef92f657376cbf051
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
+  - id: openwiki-source-1e1e3397756e63672a9c1f2d
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
   - id: openwiki-source-3d7045bfa872a564d938d3e2
@@ -266,10 +272,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-07T20:29:01.330Z" }
+generated: { by: "codex", at: "2026-12-08T20:30:58.059Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T20:29:01.330Z
+    at: 2026-12-08T20:30:58.059Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -306,6 +312,10 @@ The Agent integrations view requests full MCP status for the loaded thread. It f
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
 The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
+
+The ordinary conversation decoder accepts the optional metadata returned by native thread start and resume. It checks the thread's identity and rejects an attached thread at this boundary. The turn start response uses the native turn ID even when Codex returns a caller correlation ID. The cold runtime fixture creates an ordinary conversation, submits a turn and reads the result through the signed component. [Conversation decoder](../../crates/decodex-codex/src/conversation.rs) and [cold runtime fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs).
+
+The Guardian adapter converts the native terminal-input approval's working directory to a file URI. It preserves literal tab and line-break characters so the native review keeps the same path. [Guardian approval adapter and tests](../../crates/decodex-codex/src/guardian/approval.rs).
 
 The command approval fixture keeps the item ID from the original request. After the user declines the command and the native process restarts, the Decodex history reader must return that item with the status `declined`. This check uses the saved thread and turn IDs. [Reviewer fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs)
 

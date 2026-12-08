@@ -84,10 +84,12 @@ const THREAD_RESPONSE_FIELDS: &[&str] = &[
 	"reasoningEffort",
 	"originator",
 	"daybreakEnabled",
+	"daybreakProgramPropagationEnrolled",
 	"environments",
 	"extra",
 	"sessionId",
 	"forkedFromId",
+	"attachedToThreadId",
 	"parentThreadId",
 	"preview",
 	"ephemeral",
@@ -129,6 +131,7 @@ const TURN_START_RESPONSE_FIELDS: &[&str] = &["turn"];
 const TURN_START_RESPONSE_REQUIRED_FIELDS: &[&str] = &["turn"];
 const TURN_RESPONSE_FIELDS: &[&str] = &[
 	"id",
+	"clientTurnId",
 	"rootTurnId",
 	"items",
 	"itemsView",
@@ -233,6 +236,8 @@ pub enum ConversationContractError {
 	MissingResponseField,
 	/// App-server response facts described an ephemeral thread.
 	EphemeralThreadRejected,
+	/// The native thread is attached to another thread.
+	AttachedThreadRejected,
 	/// The native thread is owned by a parent agent and forbids direct input.
 	DirectInputRejected,
 	/// An app-server response did not identify the exact requested thread.
@@ -1528,11 +1533,13 @@ struct ConversationThreadResponseWire {
 	reasoning_effort: Option<ConversationReasoningEffortWire>,
 	originator: Option<String>,
 	daybreak_enabled: Option<bool>,
+	daybreak_program_propagation_enrolled: Option<bool>,
 	environments: Option<Vec<ConversationThreadEnvironmentWire>>,
 	#[serde(default)]
 	extra: Option<ConversationThreadExtraWire>,
 	session_id: String,
 	forked_from_id: Option<String>,
+	attached_to_thread_id: Option<String>,
 	parent_thread_id: Option<String>,
 	preview: String,
 	ephemeral: bool,
@@ -1683,6 +1690,7 @@ struct ConversationTurnStartResponseWire {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConversationTurnResponseWire {
 	id: String,
+	client_turn_id: Option<String>,
 	root_turn_id: Option<String>,
 	items: Vec<ConversationForbiddenValueWire>,
 	#[serde(default)]
@@ -1825,6 +1833,9 @@ fn validate_thread_response_facts(
 ) -> Result<ValidatedThreadResponseFacts, ConversationContractError> {
 	if thread.ephemeral {
 		return Err(ConversationContractError::EphemeralThreadRejected);
+	}
+	if thread.attached_to_thread_id.is_some() {
+		return Err(ConversationContractError::AttachedThreadRejected);
 	}
 	if thread.can_accept_direct_input == Some(false) {
 		return Err(ConversationContractError::DirectInputRejected);
@@ -2196,6 +2207,57 @@ mod tests {
 				assert!(start.is_ok(), "{start:?}");
 				assert!(resume.is_ok(), "{resume:?}");
 			}
+		}
+	}
+
+	#[test]
+	fn ordinary_thread_binding_accepts_native_metadata_and_rejects_attachments() {
+		let start_request = start_request();
+		let resume_request = resume_request();
+		for (metadata, expected) in [
+			(serde_json::json!({}), Ok(())),
+			(
+				serde_json::json!({"attachedToThreadId":null,"daybreakProgramPropagationEnrolled":null}),
+				Ok(()),
+			),
+			(
+				serde_json::json!({"attachedToThreadId":null,"daybreakProgramPropagationEnrolled":false}),
+				Ok(()),
+			),
+			(
+				serde_json::json!({"attachedToThreadId":null,"daybreakProgramPropagationEnrolled":true}),
+				Ok(()),
+			),
+			(
+				serde_json::json!({"attachedToThreadId":"owner","canAcceptDirectInput":true}),
+				Err(ConversationContractError::AttachedThreadRejected),
+			),
+			(
+				serde_json::json!({"attachedToThreadId":false}),
+				Err(ConversationContractError::MalformedResponse),
+			),
+			(
+				serde_json::json!({"daybreakProgramPropagationEnrolled":"false"}),
+				Err(ConversationContractError::MalformedResponse),
+			),
+			(
+				serde_json::json!({"unexpectedAuthority":true}),
+				Err(ConversationContractError::UnknownResponseField),
+			),
+		] {
+			let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+			response["thread"]
+				.as_object_mut()
+				.unwrap()
+				.extend(metadata.as_object().unwrap().clone());
+			let bytes = serde_json::to_vec(&response).unwrap();
+			let start =
+				conversation::decode_conversation_thread_start_response(&start_request, &bytes);
+			let resume =
+				conversation::decode_conversation_thread_resume_response(&resume_request, &bytes);
+
+			assert_eq!(start.map(|_| ()), expected, "thread/start with {metadata}");
+			assert_eq!(resume.map(|_| ()), expected, "thread/resume with {metadata}");
 		}
 	}
 
@@ -2690,16 +2752,26 @@ mod tests {
 	}
 
 	#[test]
-	fn turn_start_accepts_native_root_without_relaxing_response_shape() {
+	fn turn_start_accepts_native_ids_without_relaxing_response_shape() {
 		let base = serde_json::json!({"turn": {
 			"id":"turn-1", "items":[], "itemsView":"notLoaded", "status":"inProgress"
 		}});
 
-		for root in [None, Some(Value::Null), Some(serde_json::json!("causal-root"))] {
+		for (root, client) in [
+			(None, None),
+			(Some(Value::Null), Some(Value::Null)),
+			(
+				Some(serde_json::json!("causal-root")),
+				Some(serde_json::json!("caller:thread/turn-1")),
+			),
+		] {
 			let mut response = base.clone();
 
 			if let Some(root) = root {
 				response["turn"]["rootTurnId"] = root;
+			}
+			if let Some(client) = client {
+				response["turn"]["clientTurnId"] = client;
 			}
 
 			let decoded = conversation::decode_conversation_turn_start_response(
@@ -2712,6 +2784,7 @@ mod tests {
 		}
 		for (field, value) in [
 			("rootTurnId", serde_json::json!(42)),
+			("clientTurnId", serde_json::json!(42)),
 			("unexpectedAuthority", serde_json::json!("causal-root")),
 		] {
 			let mut response = base.clone();

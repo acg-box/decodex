@@ -121,11 +121,11 @@
       "completedRunId": "51cce0dd-3160-4a59-9159-f4e19b5efacf"
     },
     "/openwiki/operations/accounts-and-routing.md": {
+      "gitHead": "6660134848043226183f1bbbe6bc7ed40a772597",
+      "sourceFingerprint": "sha256:a5b0e3e6ddc9efe3dba790583cf52caedbf8c49199fc70969ea573f38261ddfd",
       "pageVersion": "sha256:4e72fc68cae8a9c7d76b0f083984aa429d9b9fac23661bfa74536cd60ee654c5",
       "completedBy": "codex",
-      "completedRunId": "ad18f33e-fd3f-4f3e-9762-6df77d4bda88",
-      "gitHead": "6660134848043226183f1bbbe6bc7ed40a772597",
-      "sourceFingerprint": "sha256:a5b0e3e6ddc9efe3dba790583cf52caedbf8c49199fc70969ea573f38261ddfd"
+      "completedRunId": "ad18f33e-fd3f-4f3e-9762-6df77d4bda88"
     },
     "/openwiki/operations/codex-upstream-autopilot.md": {
       "gitHead": "62fbd91211de996899da0bc89cbce3852435da0c",
@@ -219,11 +219,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/testing/upstream-acceptance-boundaries.md": {
-      "gitHead": "e5b85a6b25c19a91114745f47e987b79bc0b06cf",
-      "sourceFingerprint": "sha256:a95c70cd5bc58da19134ed69176246fc87af2149bfe804a979d649842668f462",
-      "pageVersion": "sha256:053c79412cf30ffc897f64107917bcfc70e5de57e5c27aa4f715abd71fd558e0",
+      "pageVersion": "sha256:8c9d34d5198f0b8a8b6c897be8d7bc8138bb87cf4a5353018a9cd75afd36da76",
       "completedBy": "codex",
-      "completedRunId": "ef5bc140-cc87-4ebb-88fb-63635d35eb26"
+      "completedRunId": "9b3c8792-2b8a-4eb4-9b4d-29cd58b89930",
+      "gitHead": "6df7e2be7c533144e48c7c1759c4f88ff8e8f7ae",
+      "sourceFingerprint": "sha256:b3e1984f641921f2a216b077464a292928e7bb7df6a999fbbb13880f834e29a9"
     },
     "/openwiki/workflows/approvals-and-native-ownership.md": {
       "gitHead": "fac5349d14a3f0219d6e1817c3d4737539be5f5e",
