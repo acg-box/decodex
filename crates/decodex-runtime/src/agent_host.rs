@@ -1,5 +1,6 @@
 //! Single service-owned Agent actor. The existing Conversation runtime owns its account process.
 
+#[path = "agent_conversation_search.rs"] mod conversation_search;
 #[path = "agent_initial_settings.rs"] mod initial_settings;
 #[path = "agent_prompt_edit_host.rs"] mod prompt_edit;
 #[path = "agent_prompt_upload_host.rs"] mod prompt_upload;
@@ -49,7 +50,7 @@ use crate::{
 	conversation::{AgentLaunchError, ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
-	native_agents, native_config_warning, native_diagnostics,
+	native_agents, native_config_warning,
 	startup_trace::Phase,
 };
 use decodex_codex::app_server_client::{
@@ -73,9 +74,10 @@ use decodex_protocol::{
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
 	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
 	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
-	AgentVoiceStatus, DictationRequest, DictationStatus, EntityId, HistoryText,
-	MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES,
-	McpLoginPhase, McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics, WireText,
+	AgentVoiceStatus, ConversationSearchMatcher, ConversationSearchOptions, DictationRequest,
+	DictationStatus, EntityId, HistoryText, MAX_AUTOMATION_HISTORY_RUNS,
+	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
+	McpLoginStatus, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -487,13 +489,35 @@ impl AgentHost {
 		work: &str,
 		thread: &str,
 		term: &str,
+		options: ConversationSearchOptions,
 		cursor: Option<&str>,
 	) -> Option<decodex_protocol::ConversationMatches> {
+		let matcher =
+			(!options.is_default()).then(|| ConversationSearchMatcher::new(term, options));
+		time::timeout(
+			Duration::from_secs(25),
+			self.search_conversation_pages(work, thread, term, matcher.as_ref(), cursor),
+		)
+		.await
+		.ok()?
+	}
+
+	async fn search_conversation_pages(
+		&self,
+		work: &str,
+		thread: &str,
+		term: &str,
+		matcher: Option<&ConversationSearchMatcher>,
+		cursor: Option<&str>,
+	) -> Option<decodex_protocol::ConversationMatches> {
+		// A selective match can discard every occurrence in a native page. Carry a continuation
+		// instead of scanning arbitrary history in a single request.
+		const MAX_NATIVE_PAGES: usize = 3;
 		let (mut native, mut native_cursor) = self.history_context(work, thread, cursor).await?;
-		loop {
+		for page_number in 1..=MAX_NATIVE_PAGES {
 			let source = self.timeline_source(work, &native).await?;
 			let args = serde_json::json!({"searchTerm":term, "cursor":native_cursor});
-			let value = crate::agent::task_history::native_history_search(
+			let mut value = crate::agent::task_history::native_history_search(
 				&source.client,
 				&args,
 				Some(&native),
@@ -503,6 +527,9 @@ impl AgentHost {
 			let after = self.timeline_source(work, &native).await?;
 			if !crate::agent_usage_estimate::same_owner(&source, &after) {
 				return None;
+			}
+			if let Some(matcher) = matcher {
+				conversation_search::retain_matching(&mut value, matcher)?;
 			}
 			let mut page: decodex_protocol::ConversationMatches =
 				serde_json::from_value(value).ok()?;
@@ -515,7 +542,7 @@ impl AgentHost {
 					.ok()?
 					.map(|id| (id, None)),
 			};
-			if !page.data.is_empty() || next.is_none() {
+			if !page.data.is_empty() || next.is_none() || page_number == MAX_NATIVE_PAGES {
 				page.next_cursor = next
 					.map(|(n, c)| {
 						decodex_protocol::WireText::new(context_cursor(thread, &n, c.as_deref()))
@@ -526,6 +553,7 @@ impl AgentHost {
 			}
 			(native, native_cursor) = next?;
 		}
+		None
 	}
 
 	pub(crate) async fn item_context(
@@ -692,10 +720,6 @@ impl AgentHost {
 
 	pub(crate) fn guardian_generation(&self) -> Option<String> {
 		self.runtime.agent_catalog_client().map(|(generation, _)| generation.as_str().to_owned())
-	}
-
-	pub(crate) async fn process_diagnostics(&self) -> NativeProcessDiagnostics {
-		native_diagnostics::read(|| self.runtime.agent_catalog_client()).await
 	}
 
 	pub(crate) fn connection_initializing(&self) -> bool {

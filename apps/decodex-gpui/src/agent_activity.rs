@@ -445,7 +445,12 @@ impl AgentSurface {
 		}
 	}
 
-	pub(super) fn scroll_history(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+	pub(super) fn scroll_history(
+		&mut self,
+		event: &ScrollEvent,
+		parent: Option<gpui::AnyWindowHandle>,
+		cx: &mut Context<Self>,
+	) {
 		let delta = event.delta.pixel_delta(gpui::px(BODY_LINE_HEIGHT));
 
 		// macOS also sends phase-only and horizontal gesture events. They do
@@ -453,39 +458,36 @@ impl AgentSurface {
 		if delta.y == gpui::px(0.) {
 			return;
 		}
+		if let Some(parent) = parent {
+			ui_motion::dismiss_anchored_hover_previews(parent, cx);
+		}
 
 		self.clear_voice_reading_space();
 
 		self.timeline.latest_follow_work = None;
 
-		self.cancel_native_scroll_anchor();
-
 		self.timeline.navigation = None;
 		self.timeline.selected = None;
 
-		if let Some(scroll) = self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)) {
+		if let Some(scroll) =
+			self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).cloned()
+		{
 			let smooth = ui_scroll::smooth(event.delta);
-
-			if smooth {
-				let now = std::time::Instant::now();
-				let current = f32::from(scroll.offset().y);
-				let wheel = self.timeline.wheel_scroll.get_or_insert_with(|| WheelScroll {
-					work: self.selected.clone().unwrap_or_default(),
-					motion: crate::ui_scroll::Motion::new(current, now),
-				});
-
-				wheel.motion.retarget(current, delta.y.into(), scroll.max_offset().y.into(), now);
-			} else {
-				self.timeline.wheel_scroll = None;
-
-				let offset =
-					(scroll.offset().y + delta.y).clamp(-scroll.max_offset().y, gpui::px(0.));
-
-				scroll.set_offset(gpui::point(gpui::px(0.), offset));
+			let applied = self.prepare_native_history_wheel(delta.y, smooth);
+			if let Some(applied) = applied {
+				if smooth {
+					self.retarget_history_wheel(&scroll, applied);
+				} else {
+					self.timeline.wheel_scroll = None;
+					let offset =
+						(scroll.offset().y + applied).clamp(-scroll.max_offset().y, gpui::px(0.));
+					scroll.set_offset(gpui::point(gpui::px(0.), offset));
+				}
 			}
 
 			let following = !self.item_context_window_active()
 				&& !smooth
+				&& applied.is_some()
 				&& delta.y < gpui::px(0.)
 				&& (scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(1.);
 
@@ -493,7 +495,7 @@ impl AgentSurface {
 				if following {
 					self.timeline.follow_paused.remove(id);
 					self.timeline.latest_follow_work = Some(id.clone());
-				} else {
+				} else if !self.timeline.follow_paused.contains(id) {
 					self.timeline.follow_paused.insert(id.clone());
 				}
 			}
@@ -507,13 +509,34 @@ impl AgentSurface {
 			}
 
 			cx.stop_propagation();
-			cx.notify();
+			// Offset, navigation and follow state belong to the conversation. The
+			// surrounding layout still paints its rail and Latest button, while
+			// the retained sidebar and other panes keep their cached content.
+			self.presentations.transcript.update(cx, |_, cx| cx.notify());
+		} else {
+			self.cancel_native_scroll_anchor();
 		}
 	}
 
+	fn retarget_history_wheel(&mut self, scroll: &gpui::ScrollHandle, delta: Pixels) {
+		let now = std::time::Instant::now();
+		let current = f32::from(scroll.offset().y);
+		let wheel = self.timeline.wheel_scroll.get_or_insert_with(|| WheelScroll {
+			work: self.selected.clone().unwrap_or_default(),
+			motion: crate::ui_scroll::Motion::new(current, now),
+		});
+		wheel.motion.retarget(current, delta.into(), scroll.max_offset().y.into(), now);
+	}
+
 	pub(super) fn animate_history_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let laid_out_wheel = self.take_laid_out_wheel_delta();
 		if self.timeline.navigation.is_some() || self.timeline.latest_follow_work.is_some() {
 			self.timeline.wheel_scroll = None;
+		} else if let Some(delta) = laid_out_wheel
+			&& let Some(scroll) =
+				self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).cloned()
+		{
+			self.retarget_history_wheel(&scroll, delta);
 		}
 
 		if let Some(wheel) = &self.timeline.wheel_scroll {
@@ -740,6 +763,7 @@ impl AgentSurface {
 							},
 							|_| {},
 						)
+						.reuse_content_when(!working)
 						.opacity(opacity),
 					),
 				)
@@ -782,7 +806,9 @@ impl AgentSurface {
 			.justify_center()
 			.gap(gpui::px(5.))
 			.cursor_pointer()
-			.on_scroll(cx.listener(|s, event, _, cx| s.scroll_history(event, cx)))
+			.on_scroll(cx.listener(|s, event, window, cx| {
+				s.scroll_history(event, Some(window.window_handle()), cx)
+			}))
 			.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.focus_visible(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.on_click(cx.listener(|s, _, _, cx| s.jump_to_latest(cx)))
@@ -1045,7 +1071,9 @@ impl AgentSurface {
 		gpui::div()
 			.id("conversation-history-rail")
 			.debug_selector(|| "conversation-history-rail".into())
-			.on_scroll(cx.listener(|s, event, _, cx| s.scroll_history(event, cx)))
+			.on_scroll(cx.listener(|s, event, window, cx| {
+				s.scroll_history(event, Some(window.window_handle()), cx)
+			}))
 			.w_full()
 			.flex_none()
 			.h_full()
@@ -1577,6 +1605,7 @@ mod tests {
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-1.))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2328,13 +2357,13 @@ phase: None,
 				..Default::default()
 			};
 
-			s.scroll_history(&event, cx);
+			s.scroll_history(&event, None, cx);
 
 			assert_eq!(scroll.offset().y, gpui::px(-50.), "notches must not jump immediately");
 
 			let first = s.timeline.wheel_scroll.as_ref().unwrap().motion.to;
 
-			s.scroll_history(&event, cx);
+			s.scroll_history(&event, None, cx);
 
 			let wheel = s.timeline.wheel_scroll.as_ref().unwrap();
 
@@ -2351,6 +2380,7 @@ phase: None,
 					delta: gpui::ScrollDelta::Lines(gpui::point(0., 1.)),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2364,6 +2394,7 @@ phase: None,
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(0.25))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 
@@ -2420,6 +2451,7 @@ phase: None,
 						touch_phase: phase,
 						..Default::default()
 					},
+					None,
 					cx,
 				);
 
@@ -2433,6 +2465,7 @@ phase: None,
 						delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(0.25))),
 						..Default::default()
 					},
+					None,
 					cx,
 				);
 			}
@@ -2764,7 +2797,7 @@ phase: None,
 				scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
 				s.timeline.latest_follow_work = None;
 				s.timeline.follow_paused.insert("agent".into());
-				s.scroll_history(&gpui::ScrollEvent { delta, ..Default::default() }, cx);
+				s.scroll_history(&gpui::ScrollEvent { delta, ..Default::default() }, None, cx);
 				if let Some(wheel) = &mut s.timeline.wheel_scroll {
 					wheel.motion.started -= std::time::Duration::from_secs(1);
 				}

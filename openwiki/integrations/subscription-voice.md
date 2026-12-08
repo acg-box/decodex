@@ -8,10 +8,16 @@ sources:
     resource: repo://.config/nextest.toml
   - id: openwiki-source-759ed0025679548e066b427b
     resource: repo://apps/decodex-gpui/build.rs
-  - id: openwiki-source-2e244c19d3ad0a0d54117218
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexTransport/DictationStream.swift
+  - id: openwiki-source-35781de2a81d1bac447bff57
+    resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/VoiceMediaHost.swift
+  - id: openwiki-source-8d90fb83c6dde69ecff8083a
+    resource: repo://apps/decodex-gpui/native/Sources/DecodexTransport/DictationStream.swift
+  - id: openwiki-source-ab5c50abdda4d13b6e12291c
+    resource: repo://apps/decodex-gpui/native/Tests/DecodexNativeTests/VoiceMediaHostTests.swift
   - id: openwiki-source-7a380101e79db24d163b9af6
     resource: repo://apps/decodex-gpui/src/agent_dictation.rs
+  - id: openwiki-source-ae2ce5cda718ede63f50be9b
+    resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
     resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
@@ -34,12 +40,24 @@ sources:
     resource: repo://apps/decodex-gpui/src/native_dictation_capture.rs
   - id: openwiki-source-95412047c2ed776dd7116977
     resource: repo://apps/decodex-gpui/src/native_live_audio.rs
+  - id: openwiki-source-637c7bca2d6081d13843487a
+    resource: repo://apps/decodex-gpui/src/native_microphone_test.rs
   - id: openwiki-source-7647aba6b390035d3777c2b5
     resource: repo://apps/decodex-gpui/src/native_voice_audio.rs
   - id: openwiki-source-ca95ba5564216bb4898c8392
     resource: repo://apps/decodex-gpui/src/native_voice_online_tests.rs
   - id: openwiki-source-d1f06f7b22d0c2eec328d95f
     resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
+  - id: openwiki-source-30ae6d657b720dfc3d7ff69a
+    resource: repo://apps/decodex-gpui/src/settings_microphone.rs
+  - id: openwiki-source-a16804a567889414868e5d67
+    resource: repo://apps/decodex-gpui/src/settings_surface.rs
+  - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
+    resource: repo://apps/decodex-gpui/src/shell_overlay.rs
+  - id: openwiki-source-1291f5243fa6c9cb52149bda
+    resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-546812ff3637690f4a184b89
+    resource: repo://apps/decodex-gpui/src/ui_preferences.rs
   - id: openwiki-source-5a4dfc4ce84de6c05c56d3fb
     resource: repo://apps/decodex-gpui/src/voice_history_block.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -98,10 +116,10 @@ sources:
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-11-26T05:10:44.400Z" }
+generated: { by: "codex", at: "2026-12-05T15:59:42.737Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T05:10:44.400Z
+    at: 2026-12-05T15:59:42.737Z
 ---
 
 # Subscription dictation and live voice
@@ -125,7 +143,7 @@ Dictation and Live share the resource owner in `native_voice_audio.rs` but use s
 
 The waveform is a display meter, not a speech detector. Dictation supplies levels from Apple's processed input; Live supplies levels from its native media path. Neither applies an extra display gain before the shared meter. It maps -42 to -12 dBFS to the visible range and keeps lower levels flat. The shared UI motion smooths the bars. This display floor does not remove, gate or change captured PCM. Dictation does not add a separate software noise gate.
 
-The shared `native_audio_owner.rs` thread caches a stopped resource for each mode but leases only one session at a time. Preparation does not start recording. Dictation pauses the engine to stop audio hardware while retaining prepared resources for the next start. It returns its PCM queues for reuse; a released Live factory is replaced and the next one is prepared. Start resets the dictation nodes and clears old capture and playback buffers before enabling I/O. Finish stops hardware and drains the remaining dictation samples. Cancellation stops hardware independently of network teardown, and identity checks discard late releases from an old session. The owner rebuilds dictation after input, output or engine configuration changes while retaining session queues. Explicit input selection occurs before Voice Processing is enabled; the system-default input keeps Apple's aggregate route. The first received dictation PCM sample emits the capture-ready event and the `dictation_sink_first_pcm_ms` diagnostic. This measures capture startup, not subscription connection time or time to recognized text. Preparation and buffering do not establish a latency guarantee. First-word completeness, microphone quality, device switching and playback effects require installed acceptance.
+The shared `native_audio_owner.rs` thread leases audio hardware for one session at a time. Start dictation, live voice, or a microphone test to request audio preparation. Opening the microphone picker reads the CoreAudio device list. Changing the setting saves the device for the next session. Dictation pauses the engine to stop the audio hardware and keeps the prepared resources and PCM queues for the next start. Start resets the dictation nodes and clears old capture and playback buffers before enabling I/O. Finish stops hardware and drains the remaining dictation samples. Cancellation stops hardware independently of network teardown, and identity checks discard late releases from an old session. The owner rebuilds dictation after input, output or engine configuration changes while retaining session queues. Explicit input selection occurs before Voice Processing is enabled; the system-default input keeps Apple's aggregate route. The first received dictation PCM sample emits the capture-ready event and the `dictation_sink_first_pcm_ms` diagnostic. This measures capture startup, not subscription connection time or time to recognized text. Preparation and buffering do not establish a latency guarantee. First-word completeness, microphone quality, device switching and playback effects require installed acceptance.
 
 The versioned `decodex_dictation_create_v2` symbol binds the Rust session to the matching native message contract. This adapter remains in the existing signed application library.
 
@@ -147,7 +165,7 @@ The Rust media owner creates a native libwebrtc peer connection for each live ca
 
 The Live factory selects the requested input and default output without starting I/O during preparation. Recording and playback start only after the peer connection and ordered caption channel are ready. The production call uses WebRTC's platform audio device. A separate test PCM path uses 48 kHz mono frames and a 10 ms transport loop; that path is not the production microphone implementation. Mute disables the outgoing track, including when requested before negotiation.
 
-Closing the Rust media owner cancels its capture and peer connection worker. The shared owner stops hardware independently of peer teardown and prepares a new Live factory after release. Provider findings can retire local microphone authority even if stop acknowledgment is lost. Unknown native stop outcomes must not be treated as a guaranteed remote stop.
+Closing the Rust media owner cancels its capture and peer connection worker. The shared owner stops the hardware independently of peer teardown. It retires the Live factory when the session releases it. The next call requests a new factory. Provider findings can retire local microphone authority even if stop acknowledgment is lost. Unknown native stop outcomes must not be treated as a guaranteed remote stop.
 
 The native media ABI is version 4. The static libwebrtc archive needs the Objective-C linker flag in the GPUI build script. Bundles include its license notices under `Resources/ThirdPartyNotices`. Subscription voice does not switch to API-key billing.
 
@@ -185,7 +203,11 @@ Ending the call retires its media owner. Confirmed removal or archive of the cal
 
 ## UI and verification
 
-The normal composer receives dictation text. The conversation that owns a Live call shows its waveform in that area. The selected input device applies to capture, not to a model-selector control.
+Open **Settings > General > Audio > Microphone** to choose an input. The menu refreshes each time you open it. Select **System default** to follow your Mac’s input, or select a microphone by name. Long device lists scroll inside the menu while the Audio rows stay in place. Use the arrow keys to move, Return to select, or Escape to close the menu. Decodex saves this choice on your Mac and uses it when you start dictation or live voice.
+
+Select **Test microphone** under **Input level** and speak while you watch the meter. Allow microphone access if macOS asks. Decodex measures the level on your Mac and discards the audio samples. Select **Stop test** to stop early. The test also stops after 30 seconds of capture, when you change microphones, when you leave Audio, or when Settings loses focus during capture. If the microphone is busy or unavailable, Audio shows a message.
+
+The normal composer receives dictation text. The conversation that owns a Live call shows its waveform in that area. Settings tests exercise device selection without moving the Audio rows, simulated input levels, meter reset on stop, and recovery after failure.
 
 Focused tests live in the Rust dictation/voice modules and Swift `VoiceMediaHostTests`. Rust capture tests cover PCM conversion and terminal delivery, while composer tests cover early audio buffering, continued capture feedback during a pending network request, and draining audio before Finish. Rust `dictation_transcript.rs` tests cover segment order, stale revisions, final corrections and transcript limits. The native transport loopback test covers offer/answer, bidirectional audio, captions, mute before negotiation, subsequent mute changes and buffer release. Opt-in tests in `native_audio_owner_tests.rs` exercise hardware capture, playback, mode changes, preparation and route changes. Dictation hardware checks read back the 24 kHz mono format, enabled and non-bypassed Voice Processing, and enabled automatic gain. They also check repeated startup, valid PCM and no further samples after the final buffer is drained. These test definitions do not establish speech-recognition accuracy, audible quality, echo cancellation quality or provider entitlement. Live acceptance separately requires microphone permission, selected-device capture, partial text, final correction, and both live transcript roles. Unit tests do not establish provider entitlement or network latency.
 

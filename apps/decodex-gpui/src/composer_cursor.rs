@@ -162,7 +162,7 @@ impl Cursor {
 
 		color.a = opacity * if shape == Shape::Block { 0.32 } else { 1. };
 
-		if let Some(corners) = corners {
+		if let (Shape::Block, Some(corners)) = (shape, corners) {
 			let mut path = PathBuilder::fill();
 
 			path.add_polygon(&corners, true);
@@ -171,7 +171,8 @@ impl Cursor {
 				window.paint_path(path, color);
 			}
 		} else {
-			let mut quad = gpui::fill(target, color);
+			let bounds = corners.map_or(target, |corners| Bounds::new(corners[0], target.size));
+			let mut quad = gpui::fill(bounds, color);
 
 			if shape == Shape::Bar {
 				quad.corner_radii = Corners::all(gpui::px(1.));
@@ -207,7 +208,7 @@ impl ComposerInput {
 
 		let active = eligible(
 			self.focus_handle.is_focused(window),
-			window.is_window_active() && ui_motion::application_active(),
+			window_accepts_caret(window),
 			self.selected_range.is_empty(),
 		);
 		let preference = Preference::configured();
@@ -255,6 +256,10 @@ impl ComposerInput {
 			}));
 		}
 	}
+}
+
+pub(super) fn window_accepts_caret(window: &Window) -> bool {
+	window.is_window_active() && ui_motion::application_active()
 }
 
 pub(super) fn eligible(focused: bool, window_active: bool, selection_empty: bool) -> bool {

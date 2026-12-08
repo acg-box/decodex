@@ -36,13 +36,6 @@ impl NativeMenu {
 	}
 }
 
-fn content_surface(menu: Option<&str>) -> Option<&str> {
-	match menu {
-		Some("microphone") => Some("attachments"),
-		other => other,
-	}
-}
-
 #[derive(Clone, Copy, PartialEq)]
 struct Placement {
 	anchor: Bounds<Pixels>,
@@ -243,12 +236,10 @@ impl AgentSurface {
 				let _ = child.update(cx, |panel, window, cx| {
 					let selection = if open { menu } else { None };
 					if panel.open_menu != selection {
-						let changed_surface =
-							content_surface(panel.open_menu) != content_surface(selection);
-						if changed_surface && let Some(surface) = &mut panel.surface {
+						if let Some(surface) = &mut panel.surface {
 							surface.set_open(false);
 						}
-						panel.focus_pending = changed_surface && selection.is_some();
+						panel.focus_pending = selection.is_some();
 						cx.notify();
 					}
 					panel.open_menu = selection;

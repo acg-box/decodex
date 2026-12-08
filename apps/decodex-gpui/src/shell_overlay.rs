@@ -51,7 +51,7 @@ impl Shell {
 			self.agent.update(cx, AgentSurface::close_report);
 		}
 		if self.overlay == Some(WorkspaceOverlay::Settings) {
-			self.leave_settings_section();
+			self.leave_settings_section(cx);
 		}
 		if self.overlay.is_none() {
 			self.overlay_capture_focus = true;
@@ -66,7 +66,7 @@ impl Shell {
 	pub(super) fn close_overlay(&mut self, cx: &mut Context<Self>) {
 		let Some(previous) = self.overlay.take() else { return };
 		match previous {
-			WorkspaceOverlay::Settings => self.leave_settings_section(),
+			WorkspaceOverlay::Settings => self.leave_settings_section(cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, AgentSurface::close_report),
 			WorkspaceOverlay::Catalog(Catalog::Automations) =>
 				self.agent.update(cx, AgentSurface::close_automation_catalog),
@@ -74,14 +74,29 @@ impl Shell {
 		}
 		self.overlay_capture_focus = false;
 		let parent = self.overlay_parent;
-		let focus = self.overlay_return_focus.take().unwrap_or_else(|| self.root_focus.clone());
+		let return_to = self.overlay_return_focus.take();
+		let root_focus = self.root_focus.clone();
+		let shell = cx.weak_entity();
 		cx.defer(move |cx| {
+			if !shell.read_with(cx, |shell, _| shell.overlay.is_none()).unwrap_or(false) {
+				return;
+			}
+			ui_motion::close_material_surface(MATERIAL, parent, cx);
+			if !crate::ui_frame::application_active() {
+				return;
+			}
+			#[cfg(all(target_os = "macos", not(test)))]
+			if let Some((origin, focus)) = &return_to
+				&& AgentSurface::restore_native_composer_focus(*origin, focus, cx)
+			{
+				return;
+			}
+			let focus = return_to
+				.filter(|(origin, _)| *origin == parent)
+				.map_or(root_focus, |(_, focus)| focus);
 			let _ = parent.update(cx, |_, window, cx| {
-				ui_motion::hide_material_surface(MATERIAL, window, cx);
-				if crate::ui_frame::application_active() {
-					window.activate_window();
-					window.focus(&focus, cx);
-				}
+				window.focus(&focus, cx);
+				window.activate_window();
 			});
 		});
 		cx.notify();
@@ -106,13 +121,13 @@ impl Shell {
 		if !std::mem::take(&mut self.overlay_capture_focus) {
 			return;
 		}
+		let origin = window.focused(cx).map(|focus| (window.window_handle(), focus));
 		#[cfg(all(target_os = "macos", not(test)))]
 		let origin = self
 			.agent
-			.update(cx, |agent, cx| agent.active_native_composer_focus(cx))
-			.or_else(|| window.focused(cx));
-		#[cfg(not(all(target_os = "macos", not(test))))]
-		let origin = window.focused(cx);
+			.update(cx, |agent, cx| agent.native_composer_focus_origin(cx))
+			.and_then(|(window, focus)| focus.map(|focus| (window, focus)))
+			.or(origin);
 		self.overlay_return_focus = origin;
 		#[cfg(all(target_os = "macos", not(test)))]
 		if crate::ui_theme::native_material_panel::available(
@@ -241,35 +256,12 @@ impl Shell {
 			WorkspaceOverlay::Catalog(catalog) =>
 				self.agent.update(cx, |agent, cx| agent.render_catalog(catalog, size.width, cx)),
 		};
-		let close = (!matches!(overlay, WorkspaceOverlay::Catalog(_))).then(|| {
-			ui_theme::menu_row("workspace-overlay-close", true)
-				.debug_selector(|| "workspace-overlay-close".into())
-				.aria_label("Close")
-				.tab_index(2)
-				.w(px(26.))
-				.h(px(26.))
-				.absolute()
-				.top(px(10.))
-				.right(px(10.))
-				.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-				.flex()
-				.items_center()
-				.justify_center()
-				.cursor_pointer()
-				.child(super::workspace_symbols::icon_sized(
-					super::workspace_symbols::Symbol::Close,
-					12.,
-				))
-				.on_click(cx.listener(|shell, _, _, cx| {
-					shell.close_overlay(cx);
-					cx.stop_propagation();
-				}))
-		});
 		div()
 			.id("workspace-overlay-panel")
 			.debug_selector(|| "workspace-overlay-panel".into())
 			.role(Role::Dialog)
 			.aria_label(overlay.title())
+			.aria_description("Press Escape to dismiss.")
 			.key_context("WorkspaceOverlay")
 			.track_focus(&self.overlay_focus)
 			.tab_group()
@@ -319,7 +311,6 @@ impl Shell {
 				cx.stop_propagation();
 			}))
 			.child(div().flex_1().min_h_0().min_w_0().flex().child(content))
-			.children(close)
 			.into_any_element()
 	}
 }

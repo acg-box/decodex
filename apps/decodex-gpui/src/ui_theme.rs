@@ -121,6 +121,7 @@ pub(crate) const SETTINGS_WIDTH: f32 = 620.0;
 pub(crate) const SETTINGS_INSET: f32 = 24.0;
 pub(crate) const SETTINGS_TOP: f32 = 16.0;
 pub(crate) const SETTINGS_GROUP_GAP: f32 = 16.0;
+pub(crate) const SETTINGS_CARD_INSET: f32 = 12.0;
 pub(crate) const SETTINGS_LABEL_SIZE: f32 = 11.5;
 pub(crate) const SETTINGS_HELP_SIZE: f32 = 10.5;
 pub(crate) const SETTINGS_SECTION_SIZE: f32 = 12.0;
@@ -260,15 +261,17 @@ pub(crate) fn popover_surface() -> Rgba {
 	rgb(SURFACE_OVERLAY_MATERIAL >> 8)
 }
 
-/// Thin and Regular follow the theme; Clear keeps the native glass unmodified.
+/// Thin and Regular use the theme tint. Classic and Clear use the system appearance.
 pub(crate) fn popover_tint(
 	material: material::Material,
 	style: material::GlassStyle,
 ) -> Option<Rgba> {
 	match (material, style) {
 		(material::Material::Thin, _) => Some(popover_surface()),
-		(_, material::GlassStyle::Regular) => Some(popover_surface().opacity(0.12)),
-		(_, material::GlassStyle::Clear) => None,
+		(material::Material::LiquidGlass, material::GlassStyle::Regular) =>
+			Some(popover_surface().opacity(0.12)),
+		(material::Material::ClassicGlass, _)
+		| (material::Material::LiquidGlass, material::GlassStyle::Clear) => None,
 	}
 }
 
@@ -343,6 +346,10 @@ pub(crate) fn rgba(token: u32) -> Rgba {
 
 pub(crate) fn workspace_palette() -> WorkspacePalette {
 	ColorScheme::current().workspace(Surface::Window.material())
+}
+
+pub(crate) fn window_background() -> Rgba {
+	ColorScheme::current().window_background(Surface::Window.material())
 }
 
 pub(crate) fn titlebar_button() -> Div {
@@ -453,6 +460,15 @@ pub(crate) fn settings_rows() -> Div {
 	gpui::div().w_full().min_w_0().flex().flex_col()
 }
 
+pub(crate) fn settings_disclosure_trigger(row: Stateful<Div>) -> Stateful<Div> {
+	row.rounded(gpui::px(4.))
+		.border(gpui::px(1.))
+		.border_color(rgba(0))
+		.cursor_pointer()
+		.active(|row| row.opacity(0.8))
+		.focus_visible(|row| row.border_color(rgb(ACCENT)))
+}
+
 pub(crate) fn settings_sections() -> Div {
 	settings_rows().gap(gpui::px(SETTINGS_GROUP_GAP))
 }
@@ -491,7 +507,7 @@ pub(crate) fn settings_field(label: &'static str, input: impl IntoElement) -> Di
 		.child(input)
 }
 
-pub(crate) fn settings_title(title: &'static str) -> impl IntoElement {
+pub(crate) fn settings_title(title: &'static str) -> Stateful<Div> {
 	gpui::div()
 		.id(title)
 		.role(Role::Heading)
@@ -527,20 +543,8 @@ pub(crate) fn settings_label(
 pub(crate) fn settings_group(title: &'static str, rows: Vec<AnyElement>) -> Div {
 	settings_rows()
 		.gap(gpui::px(8.))
-		.child(settings_section_title(title).px(gpui::px(12.)))
+		.child(settings_section_title(title).px(gpui::px(SETTINGS_CARD_INSET)))
 		.child(settings_panel(settings_divided_rows(rows)))
-}
-
-pub(crate) fn settings_detail_group(title: &'static str, rows: Vec<AnyElement>) -> Div {
-	settings_rows()
-		.gap(gpui::px(8.))
-		.child(
-			settings_section_title(title)
-				.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-				.font_weight(FontWeight::MEDIUM)
-				.text_color(rgb(TEXT)),
-		)
-		.child(settings_rows().gap(gpui::px(6.)).children(rows))
 }
 
 /// One quiet surface groups related controls without framing each row.
@@ -550,7 +554,7 @@ pub(crate) fn settings_panel(content: impl IntoElement) -> Div {
 		.border(gpui::px(0.5))
 		.border_color(rgba(PANEL_DIVIDER))
 		.bg(rgba(FIELD_MATERIAL))
-		.px(gpui::px(12.))
+		.px(gpui::px(SETTINGS_CARD_INSET))
 		.child(content)
 }
 
@@ -568,7 +572,6 @@ pub(crate) fn settings_detail(content: impl IntoElement) -> Div {
 	settings_rows()
 		.border_t_1()
 		.border_color(rgba(PANEL_DIVIDER))
-		.bg(rgba(0x0000000a))
 		.p(gpui::px(14.))
 		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
 		.line_height(gpui::px(18.))

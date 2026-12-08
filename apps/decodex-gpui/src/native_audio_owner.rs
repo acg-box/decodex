@@ -1,9 +1,9 @@
 //! Sole owner of native audio I/O. Network work never runs here.
 //!
-//! Sessions reserve a dictation engine or one prewarmed WebRTC factory. Cancellation stops
-//! capture independently of transport teardown. Dictation returns its stopped engine;
-//! Live prepares the next factory after release because WebRTC retires its native device
-//! with the last peer. Identity checks discard late releases from an old session.
+//! Sessions reserve a dictation engine or a WebRTC factory on request. Cancellation stops
+//! capture independently of transport teardown. Dictation returns its stopped engine. Live
+//! retires the factory when the session releases it. Identity checks discard late releases
+//! from an old session.
 use std::{
 	sync::{
 		Arc, OnceLock,
@@ -68,6 +68,7 @@ enum Command {
 	CheckPrepared(Mode, SyncSender<bool>),
 	#[cfg(test)]
 	CheckDictationInput(SyncSender<Option<DictationInput>>),
+	#[cfg(test)]
 	Prepare(u32),
 	Start {
 		key: Key,
@@ -331,6 +332,7 @@ impl Drop for Prepared {
 	}
 }
 
+#[cfg(test)]
 pub(in crate::shell::agent_surface::voice) fn warm(device: u32) {
 	if let Ok(owner) = owner() {
 		let _ = owner.commands.send(Command::Prepare(device));
@@ -444,6 +446,7 @@ fn worker(inbox: Receiver<Command>) {
 					.is_some_and(|graph| !graph.engine().running() && graph.pcm.is_some());
 				let _ = reply.send(quiet);
 			},
+			#[cfg(test)]
 			Ok(Command::Prepare(device)) =>
 				if !cached.iter().flatten().any(|graph| graph.state.is_some()) {
 					for mode in [Mode::Dictation, Mode::Live] {
@@ -495,13 +498,9 @@ fn worker(inbox: Receiver<Command>) {
 					graph.pause();
 
 					if graph.key.mode == Mode::Live {
-						// WebRTC's last peer terminates its platform ADM. Consume each
-						// prepared factory once; prime the next while transport closes.
-						let key = graph.key;
-
+						// WebRTC's last peer terminates its platform ADM. Reserve a fresh
+						// factory only when the next call needs it.
 						*slot = None;
-
-						let _ = prepare(slot, key);
 					} else {
 						graph.pcm = Some(pcm);
 						graph.state = None;

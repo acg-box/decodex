@@ -13,12 +13,11 @@ use crate::{
 	ui_feedback::{self, Feedback},
 	ui_theme,
 };
+#[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountProfileEmailDto;
 use decodex_protocol::{
 	AccountDto, AccountProfileDailyUsageDto, AccountProfileDto, AccountProfileErrorDto,
-	AccountProfileResult,
+	AccountProfileResult, WireText,
 };
-#[cfg(any(test, feature = "visual-capture"))]
-use decodex_protocol::{AccountProfileEmailDto, WireText};
 
 pub(super) struct AccountActivity {
 	pub(super) snapshot: AccountProfileSnapshot,
@@ -128,6 +127,25 @@ pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
 		|profile| settings_metrics(account, profile),
 		chart,
 	)
+}
+
+pub(super) fn current_result<'a>(
+	shell: &'a Shell,
+	account: &AccountDto,
+) -> Option<&'a AccountProfileResult> {
+	shell
+		.account_activity
+		.get(&account.account_id)
+		.and_then(|activity| activity.current(account))
+		.and_then(|snapshot| snapshot.result.as_ref())
+}
+
+pub(super) fn plan(result: &AccountProfileResult) -> Option<&WireText> {
+	match result {
+		AccountProfileResult::Current(profile) | AccountProfileResult::Cached { profile, .. } =>
+			profile.plan_type.as_ref(),
+		AccountProfileResult::Unavailable { plan_type, .. } => plan_type.as_ref(),
+	}
 }
 
 pub(super) fn panel_with_metrics(

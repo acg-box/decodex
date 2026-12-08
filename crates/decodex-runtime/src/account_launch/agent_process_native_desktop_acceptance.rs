@@ -30,31 +30,7 @@ pub(super) async fn check(
 	assert!(std::path::Path::new(&binary).is_absolute());
 
 	let provider_recovery = env::var_os("DECODEX_TEST_PROVIDER_RECOVERY").is_some();
-	// Native directory admission follows the OS account, not the temporary HOME.
-	// Keep account data isolated and reuse this test's already-owned checkout.
-	let workspace = recap_socket::fixture_working_directory();
-	recap_socket::accepted(
-		client,
-		AgentActionDto::Start(AgentStartDto {
-			root_id: EntityId::new("recap-root").expect("valid fixture root"),
-			prompt: HistoryText::new("Isolated desktop acceptance. Reply briefly.")
-				.expect("valid fixture prompt"),
-			model: ConversationModel::new("cold-native-model").expect("valid fixture model"),
-			effort: Some(
-				ConversationReasoningEffort::new("provider-effort").expect("valid fixture effort"),
-			),
-			cwd: ConversationWorkingDirectory::new(
-				workspace.to_str().expect("fixture workspace uses UTF-8"),
-			)
-			.expect("valid fixture directory"),
-			account_id: Some(EntityId::new(account.as_str()).expect("valid fixture account")),
-			permission_mode: PermissionMode::ReadOnly,
-		}),
-		"desktop-start",
-	)
-	.await;
-
-	let thread = recap_socket::settled(client).await;
+	let thread = seed_history(client, account).await;
 	let mut external_writer = if env::var_os("DECODEX_TEST_DESKTOP_LOCK").is_some() {
 		Some(prepare_external_writer(runtime, home, &thread).await)
 	} else {
@@ -154,6 +130,34 @@ pub(super) async fn check(
 
 		time::sleep(Duration::from_millis(100)).await;
 	}
+}
+
+pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> String {
+	// Native directory admission follows the OS account, not the temporary HOME.
+	// Keep account data isolated and reuse this test's already-owned checkout.
+	let workspace = recap_socket::fixture_working_directory();
+	recap_socket::accepted(
+		client,
+		AgentActionDto::Start(AgentStartDto {
+			root_id: EntityId::new("recap-root").expect("valid fixture root"),
+			prompt: HistoryText::new("Isolated desktop acceptance. Reply briefly.")
+				.expect("valid fixture prompt"),
+			model: ConversationModel::new("cold-native-model").expect("valid fixture model"),
+			effort: Some(
+				ConversationReasoningEffort::new("provider-effort").expect("valid fixture effort"),
+			),
+			cwd: ConversationWorkingDirectory::new(
+				workspace.to_str().expect("fixture workspace uses UTF-8"),
+			)
+			.expect("valid fixture directory"),
+			account_id: Some(EntityId::new(account.as_str()).expect("valid fixture account")),
+			permission_mode: PermissionMode::ReadOnly,
+		}),
+		"desktop-start",
+	)
+	.await;
+
+	recap_socket::settled(client).await
 }
 
 async fn prepare_external_writer(

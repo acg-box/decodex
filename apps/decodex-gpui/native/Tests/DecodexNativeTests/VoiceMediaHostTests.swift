@@ -11,6 +11,16 @@ final class VoiceMediaHostTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(String(cString: pointer).utf8)) as? [String: Any])
     }
 
+    func testPassivePreparationCannotAuthorizeAnInputDevice() {
+        let host = VoiceMediaHost(
+            authorizationRequestForTesting: { _ in XCTFail("Preparation must not request permission") },
+            deviceForTesting: { XCTFail("Preparation must not resolve an input device"); return 42 }
+        )
+        defer { host.close() }
+        XCTAssertFalse(host.command(#"{"operation":"prepare","input":"Built-in"}"#))
+        XCTAssertNil(host.poll())
+    }
+
     func testPermissionSelectsNativeCaptureWithoutStartingAudioInTheHost() throws {
         for operation in ["dictate", "start"] {
             let host = VoiceMediaHost(authorizationRequestForTesting: { $0(true) }, deviceForTesting: { 42 })

@@ -27,6 +27,7 @@ mod history_pager;
 mod keyboard_shortcuts;
 #[cfg(all(target_os = "macos", not(test)))] mod menubar_controller;
 #[cfg(all(target_os = "macos", not(test)))] mod menubar_surface;
+#[cfg(target_os = "macos")] mod native_content_cursor;
 mod native_menu_bar;
 #[cfg(target_os = "macos")] mod native_quit;
 #[cfg(target_os = "macos")] mod native_reopen;
@@ -189,8 +190,9 @@ fn main() {
 		window
 			.update(cx, |_, window, _| {
 				configure_pointer_tracking(window);
+				native_content_cursor::configure(window);
 			})
-			.expect("configure native window material");
+			.expect("configure native pointer tracking");
 
 		window
 			.update(cx, |_, window, cx| {
@@ -201,7 +203,6 @@ fn main() {
 				});
 			})
 			.expect("install the Decodex close-to-background behavior");
-
 		let launched_as_login_item =
 			window.entity(cx).is_ok_and(|shell| shell.read(cx).was_launched_as_login_item(cx));
 
@@ -419,22 +420,11 @@ fn request_saved_quit(cx: &mut App) {
 			}
 
 			#[cfg(target_os = "macos")]
-			let native = native_quit::awaiting_reply();
-			#[cfg(not(target_os = "macos"))]
-			let native = false;
+			native_quit::reply(saved);
 
-			#[cfg(target_os = "macos")]
-			if native {
-				native_quit::reply(saved);
-			}
 			if saved {
-				if !native {
-					#[cfg(target_os = "macos")]
-					native_quit::request();
-
-					#[cfg(not(target_os = "macos"))]
-					cx.quit();
-				}
+				#[cfg(not(target_os = "macos"))]
+				cx.quit();
 			} else {
 				cx.activate(true);
 
@@ -457,6 +447,9 @@ fn install_application_menu(cx: &mut App) {
 		KeyBinding::new("cmd-h", Hide, None),
 		KeyBinding::new("alt-cmd-h", HideOthers, None),
 	]);
+	#[cfg(target_os = "macos")]
+	cx.on_action(|_: &Quit, _| native_quit::request());
+	#[cfg(not(target_os = "macos"))]
 	cx.on_action(|_: &Quit, cx| request_saved_quit(cx));
 	cx.on_action(|_: &CloseWindow, cx| hide_main_window(cx));
 	cx.on_action(|_: &Hide, cx| cx.hide());

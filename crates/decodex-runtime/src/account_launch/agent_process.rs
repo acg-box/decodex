@@ -11,17 +11,22 @@ use std::{
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
-		mpsc::RecvTimeoutError,
+		mpsc::TryRecvError as StdoutTryRecvError,
 	},
 	thread::{Builder, JoinHandle},
-	time::Duration,
 };
 
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::mpsc::{
-	self, Sender,
-	error::{TryRecvError, TrySendError},
+use tokio::{
+	runtime::Handle,
+	sync::{
+		Notify,
+		mpsc::{
+			self, Sender,
+			error::{TryRecvError, TrySendError},
+		},
+	},
 };
 
 use crate::account_launch::process::{AccountBinding, InboundFrame, SupervisedProcess};
@@ -34,6 +39,7 @@ const BRIDGE_CAPACITY: usize = 64;
 
 pub(super) struct AgentProcessBridge {
 	cancelled: Arc<AtomicBool>,
+	ready: Arc<Notify>,
 	client: AppServerClient,
 	thread: Option<JoinHandle<()>>,
 }
@@ -41,11 +47,13 @@ impl AgentProcessBridge {
 	pub(super) fn start(
 		stdin: Box<dyn Write + Send>,
 		stdout: std::sync::mpsc::Receiver<InboundFrame>,
+		ready: Arc<Notify>,
 		binding: AccountBinding,
 		protocol_limit_exceeded: Arc<AtomicBool>,
 		next_request_id: i64,
 		config_warnings: Vec<Value>,
 	) -> Result<(Self, AppServerClient, mpsc::Receiver<ServerEvent>), ClientError> {
+		let runtime = Handle::try_current().map_err(|_| ClientError::Io)?;
 		let (incoming, frames) = mpsc::channel(BRIDGE_CAPACITY);
 		let (outgoing, commands) = mpsc::channel(BRIDGE_CAPACITY);
 		let (client, events) = AppServerClient::from_framed(next_request_id, frames, outgoing)?;
@@ -54,6 +62,7 @@ impl AgentProcessBridge {
 
 		let cancelled = Arc::new(AtomicBool::new(false));
 		let worker_cancelled = Arc::clone(&cancelled);
+		let worker_ready = Arc::clone(&ready);
 		let worker = Builder::new()
 			.name("decodex-agent-account-bridge".into())
 			.spawn(move || {
@@ -74,6 +83,8 @@ impl AgentProcessBridge {
 					stdout,
 					commands,
 					incoming,
+					&worker_ready,
+					&runtime,
 					&worker_cancelled,
 					&protocol_limit_exceeded,
 					Some(binding.codex_home()),
@@ -97,11 +108,16 @@ impl AgentProcessBridge {
 				ClientError::Io
 			})?;
 
-		Ok((Self { cancelled, client: client.clone(), thread: Some(worker) }, client, events))
+		Ok((
+			Self { cancelled, ready, client: client.clone(), thread: Some(worker) },
+			client,
+			events,
+		))
 	}
 
 	pub(super) fn close(&self) {
 		self.cancelled.store(true, Ordering::Release);
+		self.ready.notify_one();
 		self.client.close();
 	}
 }
@@ -169,18 +185,23 @@ fn pump(
 	stdout: std::sync::mpsc::Receiver<InboundFrame>,
 	mut commands: mpsc::Receiver<Value>,
 	events: Sender<Result<Value, ClientError>>,
+	ready: &Notify,
+	runtime: &Handle,
 	cancelled: &AtomicBool,
 	protocol_limit_exceeded: &AtomicBool,
 	native_home: Option<&std::path::Path>,
 	mut refresh: impl FnMut(&mut Box<dyn Write + Send>, u64, &[u8]) -> Result<(), ClientError>,
 ) -> Result<(), ClientError> {
+	let mut pending_command = None;
+
 	loop {
 		if cancelled.load(Ordering::Acquire) {
 			return Err(ClientError::Closed);
 		}
 
 		for _ in 0..BRIDGE_CAPACITY {
-			let value = match commands.try_recv() {
+			let value = match pending_command.take().map(Ok).unwrap_or_else(|| commands.try_recv())
+			{
 				Ok(value) => value,
 				Err(TryRecvError::Empty) => break,
 				Err(TryRecvError::Disconnected) => return Err(ClientError::Closed),
@@ -209,10 +230,21 @@ fn pump(
 			SupervisedProcess::write_bound_json(writer, &value).map_err(|_| ClientError::Io)?;
 		}
 
-		let frame = match stdout.recv_timeout(Duration::from_millis(5)) {
+		let frame = match stdout.try_recv() {
 			Ok(frame) => frame.into_contiguous(),
-			Err(RecvTimeoutError::Timeout) => continue,
-			Err(RecvTimeoutError::Disconnected) => {
+			Err(StdoutTryRecvError::Empty) => {
+				// The stdout pump sends a permit after enqueueing a frame or closing the queue.
+				// Only channel waits run under Tokio. Writes and credential I/O stay on this
+				// thread.
+				pending_command = runtime.block_on(async {
+					tokio::select! {
+						_ = ready.notified() => Ok(None),
+						command = commands.recv() => command.map(Some).ok_or(ClientError::Closed),
+					}
+				})?;
+				continue;
+			},
+			Err(StdoutTryRecvError::Disconnected) => {
 				return Err(if protocol_limit_exceeded.load(Ordering::Acquire) {
 					ClientError::FrameTooLarge
 				} else {
@@ -349,6 +381,14 @@ fn disabled_memory_mode(params: &Value) -> Result<(), ClientError> {
 }
 
 fn validate_outbound_method(method: &Value, params: &Value) -> Result<(), ClientError> {
+	if method == "account/read" {
+		// Diagnostics do not request credential refresh or return.
+		return if params == &serde_json::json!({"refreshToken":false}) {
+			Ok(())
+		} else {
+			Err(ClientError::InvalidFrame)
+		};
+	}
 	if let Some(result) = validate_inherited_request(method, params) {
 		return result;
 	}
@@ -542,14 +582,38 @@ mod tests {
 	#[cfg(unix)]
 	#[cfg(test)]
 	use std::io::{BufRead as _, BufReader};
-	use std::{io, mem, thread};
+	use std::{io, mem, thread, time::Duration};
 
 	use tokio::{sync::oneshot, time};
 
 	use crate::account_launch::agent_process::{
-		self, AccountBinding, AgentProcessBridge, Arc, AtomicBool, ClientError, Duration,
-		InboundFrame, Ordering, RequestId, RevocableWriter, Value, Write, mpsc,
+		self, AccountBinding, AgentProcessBridge, Arc, AtomicBool, ClientError, InboundFrame,
+		Notify, Ordering, RevocableWriter, Value, Write, mpsc,
 	};
+
+	fn test_runtime() -> tokio::runtime::Runtime {
+		tokio::runtime::Builder::new_current_thread().build().unwrap()
+	}
+
+	#[test]
+	fn diagnostic_account_read_does_not_admit_refresh_or_token_parameters() {
+		let method = serde_json::json!("account/read");
+
+		assert!(
+			agent_process::validate_outbound_method(
+				&method,
+				&serde_json::json!({"refreshToken":false})
+			)
+			.is_ok()
+		);
+		for params in [
+			serde_json::json!({}),
+			serde_json::json!({"refreshToken":true}),
+			serde_json::json!({"refreshToken":false,"includeToken":true}),
+		] {
+			assert!(agent_process::validate_outbound_method(&method, &params).is_err());
+		}
+	}
 
 	#[test]
 	fn project_assignment_does_not_admit_other_metadata_edits_or_membership_clear() {
@@ -828,6 +892,8 @@ mod tests {
 			stdout,
 			commands,
 			events,
+			&Notify::new(),
+			test_runtime().handle(),
 			&AtomicBool::new(false),
 			&AtomicBool::new(false),
 			None,
@@ -948,6 +1014,8 @@ mod tests {
 			stdout,
 			commands,
 			events,
+			&Notify::new(),
+			test_runtime().handle(),
 			&AtomicBool::new(false),
 			&AtomicBool::new(false),
 			None,
@@ -983,6 +1051,8 @@ mod tests {
 			stdout,
 			commands,
 			events,
+			&Notify::new(),
+			test_runtime().handle(),
 			&AtomicBool::new(false),
 			&AtomicBool::new(false),
 			None,
@@ -1140,6 +1210,14 @@ mod tests {
 		struct RequestWriter {
 			bytes: Vec<u8>,
 			flushed: Option<tokio::sync::oneshot::Sender<Vec<u8>>>,
+			closed: Option<oneshot::Sender<()>>,
+		}
+		impl Drop for RequestWriter {
+			fn drop(&mut self) {
+				if let Some(closed) = self.closed.take() {
+					let _ = closed.send(());
+				}
+			}
 		}
 
 		impl Write for RequestWriter {
@@ -1159,14 +1237,20 @@ mod tests {
 		}
 
 		let (flushed, request) = oneshot::channel();
+		let (closed, writer_closed) = oneshot::channel();
 		let (_sender, stdout) = std::sync::mpsc::sync_channel(4);
 		let binding = AccountBinding::fixture(
 			decodex_core::AccountId::new("10000000-0000-4000-8000-000000000001").unwrap(),
 			"/tmp/.codex".into(),
 		);
 		let (bridge, client, _events) = AgentProcessBridge::start(
-			Box::new(RequestWriter { bytes: Vec::new(), flushed: Some(flushed) }),
+			Box::new(RequestWriter {
+				bytes: Vec::new(),
+				flushed: Some(flushed),
+				closed: Some(closed),
+			}),
 			stdout,
+			Arc::new(Notify::new()),
 			binding,
 			Arc::new(AtomicBool::new(false)),
 			41,
@@ -1185,6 +1269,7 @@ mod tests {
 		assert!(!pending.is_finished(), "request must await a response before bridge shutdown");
 
 		drop(bridge);
+		time::timeout(Duration::from_secs(2), writer_closed).await.unwrap().unwrap();
 
 		assert!(matches!(
 			time::timeout(Duration::from_secs(2), pending).await.unwrap().unwrap(),
@@ -1203,6 +1288,7 @@ mod tests {
 		reader.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
 
 		let (sender, stdout) = std::sync::mpsc::sync_channel(4);
+		let ready = Arc::new(Notify::new());
 		let binding = AccountBinding::fixture(
 			decodex_core::AccountId::new("10000000-0000-4000-8000-000000000001").unwrap(),
 			"/tmp/.codex".into(),
@@ -1210,6 +1296,7 @@ mod tests {
 		let (bridge, client, _events) = AgentProcessBridge::start(
 			Box::new(writer),
 			stdout,
+			Arc::clone(&ready),
 			binding,
 			Arc::new(AtomicBool::new(false)),
 			41,
@@ -1245,6 +1332,7 @@ mod tests {
 						.unwrap();
 
 				sender.send(InboundFrame::fixture(&response)).unwrap();
+				ready.notify_one();
 			}
 		});
 		let page = tokio::time::timeout(
@@ -1279,6 +1367,7 @@ mod tests {
 		reader.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
 
 		let (sender, stdout) = std::sync::mpsc::sync_channel(4);
+		let ready = Arc::new(Notify::new());
 		let binding = AccountBinding::fixture(
 			decodex_core::AccountId::new("10000000-0000-4000-8000-000000000001").unwrap(),
 			"/tmp/.codex".into(),
@@ -1286,6 +1375,7 @@ mod tests {
 		let (bridge, client, _events) = AgentProcessBridge::start(
 			Box::new(writer),
 			stdout,
+			Arc::clone(&ready),
 			binding,
 			Arc::new(AtomicBool::new(false)),
 			41,
@@ -1319,6 +1409,7 @@ mod tests {
 						.unwrap();
 
 				sender.send(InboundFrame::fixture(&response)).unwrap();
+				ready.notify_one();
 			}
 		});
 

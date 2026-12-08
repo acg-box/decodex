@@ -25,12 +25,6 @@ final class VoiceMediaHost: NSObject {
               let value = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
               let operation = value["operation"] as? String else { return false }
         switch operation {
-        case "prepare":
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
-                if let device = try? MicrophoneDevice.device(named: value["input"] as? String ?? "") {
-                    emit(["type":"dictation_prepare_authorized", "device":device])
-                }
-            }
         case "devices":
             do {
                 emit(["type":"devices", "inputs":try MicrophoneDevice.inputs().map { $0.name }])

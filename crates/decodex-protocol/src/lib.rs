@@ -47,6 +47,7 @@ mod client;
 mod conversation;
 mod conversation_native_settings;
 mod conversation_receipts;
+mod conversation_search;
 mod conversation_turn_outcomes;
 mod desktop_drafts;
 mod desktop_ordinary_drafts;
@@ -68,6 +69,7 @@ mod weather;
 mod wire;
 mod work_portfolio;
 
+pub use conversation_search::{ConversationSearchMatcher, ConversationSearchOptions};
 pub use decodex_core::PermissionMode;
 pub use item_context::{
 	ConversationMatch, ConversationMatches, ItemContextRequest, ItemContextResult,
@@ -217,8 +219,9 @@ pub use self::{
 		MAX_DICTATION_PCM_BYTES,
 	},
 	doctor::{
-		AppServerCapability, DoctorCheck, DoctorComponent, DoctorContractError, DoctorIssue,
-		DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS, NativeProcessDiagnostics,
+		AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+		DoctorContractError, DoctorIssue, DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS,
+		NativeProcessDiagnostics,
 	},
 	local_transport::{
 		LocalTransportAuthority, LocalTransportListener, LocalTransportRefusal,

@@ -395,7 +395,7 @@ impl AgentSurface {
 		}
 	}
 
-	pub(super) fn archived_thread(&self, id: &str) -> Option<&str> {
+	pub(in crate::shell::agent_surface) fn archived_thread(&self, id: &str) -> Option<&str> {
 		if self.selected.as_deref() == Some(id)
 			&& self.archive.owner.as_deref() == Some(id)
 			&& let Some(AgentArchiveResult::Archived { thread_id }) = &self.archive.result

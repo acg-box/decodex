@@ -34,14 +34,14 @@ use crate::{
 	ConversationCreationReceiptResult, ConversationExecutionOverrides,
 	ConversationExecutionSettings, ConversationListCursor, ConversationListResult,
 	ConversationListSize, ConversationModelReviewResult, ConversationModelSettingsResult,
-	ConversationRecoveryAction, ConversationResult, ConversationSummary, ConversationTurnOutcome,
-	ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult, ConversationUnavailableReason,
-	ConversationWorkingDirectory, DictationRequest, DictationStatus, DoctorReport,
-	InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource, McpLoginRequest,
-	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult,
-	PromptEditStatus, PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus,
-	PromptInputUpload, PromptInputUploadStatus, ProtocolVersion, TaskRecapStatus,
-	UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
+	ConversationRecoveryAction, ConversationResult, ConversationSearchOptions, ConversationSummary,
+	ConversationTurnOutcome, ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult,
+	ConversationUnavailableReason, ConversationWorkingDirectory, DictationRequest, DictationStatus,
+	DoctorReport, InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource,
+	McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
+	PrivateReviewDetailsResult, PromptEditStatus, PromptForkResult, PromptInputSendIdentity,
+	PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus, ProtocolVersion,
+	TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
 };
 
 /// Maximum UTF-8 size of any human-readable text carried by the wire protocol.
@@ -2414,6 +2414,9 @@ pub enum QueryPayload {
 		thread_id: EntityId,
 		/// Literal message text.
 		term: WireText,
+		/// Literal matching options. Omission retains the default substring search.
+		#[serde(default, skip_serializing_if = "ConversationSearchOptions::is_default")]
+		options: ConversationSearchOptions,
 		/// Native continuation for this search.
 		cursor: Option<WireText>,
 	},

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use gpui::{
 	App, Bounds, DispatchPhase, Div, ElementId, Hitbox, HitboxBehavior, IntoElement, KeyDownEvent,
 	MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce,
-	Role, ScrollDelta, ScrollHandle, SharedString, Stateful, Window,
+	Role, ScrollDelta, ScrollEvent, ScrollHandle, SharedString, Stateful, Window,
 	prelude::{InteractiveElement as _, StatefulInteractiveElement as _, Styled as _},
 };
 
@@ -70,6 +70,8 @@ impl Motion {
 	}
 }
 
+type ScrollObserver = dyn Fn(&ScrollEvent, &mut Window, &mut App);
+
 /// A regular vertical scroll area shares the transcript's motion policy without
 /// owning transcript-specific pagination, follow mode, or navigation anchors.
 #[derive(IntoElement)]
@@ -80,6 +82,7 @@ pub(crate) struct ScrollArea {
 	scrollbar: Option<(&'static str, &'static str)>,
 	contain: bool,
 	overflow_hint: bool,
+	scroll_observer: Option<Box<ScrollObserver>>,
 }
 impl ScrollArea {
 	/// Retain the reading position when the viewport temporarily leaves the layout.
@@ -91,6 +94,15 @@ impl ScrollArea {
 	/// Keep wheel gestures inside an overflowing nested reader, including at its ends.
 	pub(crate) fn contain_scroll(mut self) -> Self {
 		self.contain = true;
+		self
+	}
+
+	/// Observe vertical wheel input before the viewport consumes it.
+	pub(crate) fn with_scroll_observer(
+		mut self,
+		observer: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
+	) -> Self {
+		self.scroll_observer = Some(Box::new(observer));
 		self
 	}
 
@@ -134,11 +146,15 @@ impl RenderOnce for ScrollArea {
 		});
 		let wheel_state = state.clone();
 		let content = self.content.overflow_hidden().track_scroll(&scroll).on_scroll(
-			move |event, _window, cx| {
+			move |event, window, cx| {
 				let delta = event.delta.pixel_delta(gpui::px(BODY_LINE_HEIGHT)).y;
 
 				if delta == gpui::px(0.) {
 					return;
+				}
+
+				if let Some(observer) = &self.scroll_observer {
+					observer(event, window, cx);
 				}
 
 				let current = wheel_state.read(cx).scroll.offset().y;
@@ -430,6 +446,7 @@ impl SmoothScrollArea for Stateful<Div> {
 			scrollbar: None,
 			contain: false,
 			overflow_hint: false,
+			scroll_observer: None,
 		}
 	}
 }
@@ -445,7 +462,7 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub(crate) fn smooth(delta: ScrollDelta) -> bool {
-	should_smooth(delta, enabled())
+	should_smooth(delta, enabled)
 }
 
 fn scrollbar_thumb_layout(
@@ -474,8 +491,8 @@ fn scrollbar_thumb_layout(
 	Some((scroll, thumb, travel, window.insert_hitbox(bounds, HitboxBehavior::Normal)))
 }
 
-fn should_smooth(delta: ScrollDelta, enabled: bool) -> bool {
-	enabled && matches!(delta, ScrollDelta::Lines(_))
+fn should_smooth(delta: ScrollDelta, enabled: impl FnOnce() -> bool) -> bool {
+	matches!(delta, ScrollDelta::Lines(_)) && enabled()
 }
 
 fn set_scroll(scroll: &ScrollHandle, position: Pixels, travel: Pixels) {
@@ -496,11 +513,11 @@ mod tests {
 
 	#[test]
 	fn disabling_motion_is_immediate_and_precise_gestures_are_never_resmoothed() {
-		assert!(ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), true));
-		assert!(!ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), false));
+		assert!(ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), || true));
+		assert!(!ui_scroll::should_smooth(ScrollDelta::Lines(gpui::point(0., -1.)), || false));
 		assert!(!ui_scroll::should_smooth(
 			ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-0.25))),
-			true
+			|| panic!("pixel scrolling does not consult smoothing preferences")
 		));
 	}
 

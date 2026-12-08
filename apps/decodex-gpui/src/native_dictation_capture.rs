@@ -15,7 +15,7 @@ use std::{
 use rtrb::Consumer;
 use serde_json::Value;
 
-use crate::shell::agent_surface::voice::audio::owner::{self, AudioError, Mode, Session};
+use crate::shell::agent_surface::voice::audio::owner::{AudioError, Mode, Session};
 use decodex_protocol::{DictationAudio, MAX_DICTATION_PCM_BYTES};
 
 pub(super) struct Capture {
@@ -25,10 +25,6 @@ pub(super) struct Capture {
 	finished: Arc<AtomicBool>,
 }
 impl Capture {
-	pub(super) fn prepare(device: u32) {
-		owner::warm(device);
-	}
-
 	pub(super) fn start(device: u32) -> Result<Self, AudioError> {
 		let (tx, events) = mpsc::sync_channel(128);
 		let stopped = Arc::new(AtomicBool::new(false));

@@ -14,10 +14,11 @@ use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 
 use decodex_core::{Availability, DecodexRoot, LocalTrustPolicy};
 use decodex_protocol::{
-	AppServerCapability, CURRENT_VERSION, ClientHello, ClientMessage, ConversationHistoryResult,
-	DoctorComponent, DoctorIssue, DoctorStatus, EntityId, HistoryQueryError,
-	LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream, ProtocolVersion,
-	QueryEnvelope, QueryId, QueryPayload, QueryResultPayload, Refusal, ServerId, ServerMessage,
+	AppServerCapability, CURRENT_VERSION, ClientHello, ClientMessage, CodexDiagnosticIssue,
+	ConversationHistoryResult, DoctorComponent, DoctorIssue, DoctorStatus, EntityId,
+	HistoryQueryError, LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream,
+	ProtocolVersion, QueryEnvelope, QueryId, QueryPayload, QueryResultPayload, Refusal, ServerId,
+	ServerMessage,
 };
 use decodex_runtime::{ServerConfig, ServiceBootstrap, ServiceComposition};
 
@@ -320,6 +321,21 @@ async fn doctor_crosses_the_daemon_protocol_and_wrong_server_is_refused() {
 
 	assert_eq!(report.server_id(), &server_id);
 	assert_eq!(report.version(), CURRENT_VERSION);
+
+	for capability in AppServerCapability::ALL {
+		let result = report.check(DoctorComponent::AppServerCapability(capability)).unwrap();
+
+		assert!(matches!(
+			result.codex_issue,
+			Some(
+				CodexDiagnosticIssue::RuntimePreparing
+					| CodexDiagnosticIssue::RuntimeUnavailable
+					| CodexDiagnosticIssue::NoActiveProcess
+					| CodexDiagnosticIssue::SchemaOnly
+					| CodexDiagnosticIssue::MethodUnsupported
+			)
+		));
+	}
 
 	send(
 		&mut client,

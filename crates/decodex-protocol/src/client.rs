@@ -1769,12 +1769,25 @@ impl AgentClient {
 		term: WireText,
 		cursor: Option<WireText>,
 	) -> Result<Option<crate::ConversationMatches>, ClientFailure> {
+		self.search_conversation_with_options(work_id, thread_id, term, Default::default(), cursor)
+			.await
+	}
+
+	/// Search visible native messages with the selected literal matching options.
+	pub async fn search_conversation_with_options(
+		&self,
+		work_id: EntityId,
+		thread_id: EntityId,
+		term: WireText,
+		options: crate::ConversationSearchOptions,
+		cursor: Option<WireText>,
+	) -> Result<Option<crate::ConversationMatches>, ClientFailure> {
 		self.transport.require_local_profile()?;
 		let completed = time::timeout(
 			Duration::from_secs(30),
 			self.transport.query_inner(
 				"conversation-search",
-				QueryPayload::SearchConversation { work_id, thread_id, term, cursor },
+				QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor },
 			),
 		)
 		.await

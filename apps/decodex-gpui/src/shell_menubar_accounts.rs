@@ -37,6 +37,7 @@ impl Shell {
 			return;
 		}
 		self.menu_accounts.visible = visible;
+		self.update_controller_poll_visibility();
 		if visible {
 			self.set_account_views_active(true);
 			self.menu_accounts.emails.visible =

@@ -89,20 +89,25 @@ pub(super) struct ResponseMetrics {
 }
 impl RenderOnce for ResponseMetrics {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let details = Rc::new(MetricsDetails::new(&self));
-		let summary = if self.duration_ms.is_some() {
-			Metric::Duration(self.duration_ms)
-		} else {
-			self.status.map_or(Metric::Duration(None), Metric::Status)
-		};
+		let parent = window.window_handle();
+		let revision = ui_motion::anchor_scroll_revision(parent, cx);
 		let state = window.use_keyed_state(
 			SharedString::from(format!("turn-details-{}", self.key)),
 			cx,
 			|_, _| MetricsPopover::default(),
 		);
-		let (open, pinned, anchor) =
-			state.read_with(cx, |state, _| (state.open, state.pinned, state.anchor));
+		let (open, pinned, anchor) = state.update(cx, |state, _| {
+			state.observe_scroll(revision);
+			(state.open, state.pinned, state.anchor)
+		});
+		let details = open.then(|| MetricsDetails::new(&self));
+		let summary = if self.duration_ms.is_some() {
+			Metric::Duration(self.duration_ms)
+		} else {
+			self.status.map_or(Metric::Duration(None), Metric::Status)
+		};
 		let hover = state.clone();
+		let leave = state.clone();
 		let click = state.clone();
 		let measure = state.clone();
 		let outside = state.clone();
@@ -130,7 +135,14 @@ impl RenderOnce for ResponseMetrics {
 			.child(Metric::Spend(self.spend.clone()).element())
 			.hover(|d| d.text_color(ui_theme::rgb(TEXT)))
 			.active(|d| d.text_color(ui_theme::rgb(TEXT).opacity(0.8)))
-			.on_hover(move |inside, _, cx| hover.update(cx, |state, cx| state.hover(*inside, cx)))
+			// Only deliberate pointer movement starts a dwell. A scroll can move this
+			// trigger under a stationary pointer without requesting a preview.
+			.on_mouse_move(move |_, _, cx| hover.update(cx, |state, cx| state.hover(parent, cx)))
+			.on_hover(move |inside, _, cx| {
+				if !inside {
+					leave.update(cx, |state, _| state.hover_intent.cancel());
+				}
+			})
 			.on_click(move |_, _, cx| {
 				cx.stop_propagation();
 				click.update(cx, |state, cx| {
@@ -140,7 +152,9 @@ impl RenderOnce for ResponseMetrics {
 			})
 			.child(
 				gpui::canvas(
-					move |bounds, _, cx| measure.update(cx, |state, _| state.anchor = bounds),
+					move |bounds, _, cx| {
+						measure.update(cx, |state, _| state.measure_anchor(bounds))
+					},
 					|_, _, _, _| {},
 				)
 				.absolute()
@@ -156,8 +170,11 @@ impl RenderOnce for ResponseMetrics {
 						.child(
 							gpui::div().w(gpui::px(260.)).child(
 								ui_motion::popover_lazy(key, open, move |_, _| {
+									let Some(details) = &details else {
+										return gpui::div().into_any_element();
+									};
 									let outside = outside.clone();
-									details_panel(&details)
+									details_panel(details)
 										.on_mouse_down_out(move |event, _, cx| {
 											outside.update(cx, |state, cx| {
 												if !state.anchor.contains(&event.position) {
@@ -168,6 +185,14 @@ impl RenderOnce for ResponseMetrics {
 										.into_any_element()
 								})
 								.hover_preview(260., !pinned)
+								.when(open && !pinned, |popover| {
+									let scroll_dismiss = state.downgrade();
+									popover.dismiss_on_anchor_scroll(move |cx| {
+										scroll_dismiss
+											.upgrade()
+											.is_none_or(|state| !state.read(cx).pinned)
+									})
+								})
 								.trigger(Rc::new(Cell::new(Some(anchor))))
 								.on_dismiss(move |cx| {
 									dismiss
@@ -216,8 +241,28 @@ struct MetricsPopover {
 	pinned: bool,
 	hover_intent: ui_motion::HoverIntent<()>,
 	anchor: Bounds<Pixels>,
+	scroll_revision: u64,
 }
 impl MetricsPopover {
+	fn observe_scroll(&mut self, revision: u64) {
+		if self.scroll_revision != revision {
+			self.scroll_revision = revision;
+			if !self.pinned {
+				self.hover_intent.cancel();
+				self.open = false;
+			}
+		}
+	}
+
+	fn measure_anchor(&mut self, bounds: Bounds<Pixels>) {
+		if self.anchor != bounds {
+			self.anchor = bounds;
+			if !self.open {
+				self.hover_intent.cancel();
+			}
+		}
+	}
+
 	fn set_open(&mut self, open: bool, pinned: bool, cx: &mut Context<Self>) {
 		if self.open != open || self.pinned != pinned {
 			ui_motion::begin_interaction();
@@ -228,11 +273,17 @@ impl MetricsPopover {
 		cx.notify();
 	}
 
-	fn hover(&mut self, inside: bool, cx: &mut Context<Self>) {
+	fn hover(&mut self, parent: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
 		if self.open {
 			return;
 		}
-		self.hover_intent.update((), inside, None, cx, |state, next, cx| {
+		let anchor = self.anchor;
+		let revision = ui_motion::anchor_scroll_revision(parent, cx);
+		self.hover_intent.update((), true, None, cx, move |state, next, cx| {
+			if state.anchor != anchor || ui_motion::anchor_scroll_revision(parent, cx) != revision {
+				state.hover_intent.cancel();
+				return;
+			}
 			state.hover_intent.settled();
 			state.open = next.is_some();
 			cx.notify();
@@ -440,13 +491,6 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 				"Some requests could not be priced. The plus sign marks a partial estimate.",
 			))
 		})
-		.when(details.spend.is_none(), |panel| {
-			panel.child(
-				gpui::div()
-					.text_color(ui_theme::rgb(TEXT_MUTED))
-					.child("Cost unavailable. This record lacks model pricing or usage data."),
-			)
-		})
 		.when(!details.tokens.is_empty(), |panel| {
 			panel.child(details_section("Last model call", &details.tokens))
 		})
@@ -461,6 +505,89 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 #[cfg(test)]
 mod tests {
 	use super::{AgentTurnTimingDto, AgentTurnUsageDto, timing_rows, usage_rows};
+	use gpui::{ParentElement as _, Styled as _};
+
+	struct HoverFixture {
+		top: gpui::Pixels,
+	}
+
+	impl gpui::Render for HoverFixture {
+		fn render(
+			&mut self,
+			_: &mut gpui::Window,
+			_: &mut gpui::Context<Self>,
+		) -> impl gpui::IntoElement {
+			gpui::div().size_full().relative().child(
+				gpui::div().absolute().left(gpui::px(50.)).top(self.top).child(
+					super::ResponseMetrics {
+						key: "scroll-hover".into(),
+						spend: None,
+						duration_ms: Some(100),
+						status: None,
+						usage: None,
+						timing: None,
+					},
+				),
+			)
+		}
+	}
+
+	#[gpui::test]
+	fn metrics_scroll_dismisses_hover_and_preserves_a_pinned_preview(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (view, visual) = cx.add_window_view(|_, _| HoverFixture { top: gpui::px(100.) });
+		let hover = |visual: &mut gpui::VisualTestContext| {
+			visual.update(crate::ui_frame::draw_frame);
+			let trigger = visual.debug_bounds("turn-metrics-hover").unwrap();
+			visual.simulate_mouse_move(trigger.center(), None, Default::default());
+			visual.run_until_parked();
+		};
+		let settle = |visual: &mut gpui::VisualTestContext| {
+			visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
+			visual.run_until_parked();
+			visual.update(crate::ui_frame::draw_frame);
+		};
+		let wheel = |visual: &mut gpui::VisualTestContext| {
+			visual.update(|window, cx| {
+				crate::ui_motion::dismiss_anchored_hover_previews(window.window_handle(), cx);
+			});
+			visual.update(crate::ui_frame::draw_frame);
+		};
+
+		hover(visual);
+		view.update(visual, |view, cx| {
+			view.top += gpui::px(5.);
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		settle(visual);
+		assert!(visual.debug_bounds("native-turn-usage").is_none(), "moving anchor cancels dwell");
+
+		hover(visual);
+		wheel(visual);
+		settle(visual);
+		assert!(visual.debug_bounds("native-turn-usage").is_none(), "wheel cancels pending dwell");
+
+		hover(visual);
+		settle(visual);
+		assert!(
+			visual.debug_bounds("native-turn-usage").is_some(),
+			"hover works again after scroll"
+		);
+		wheel(visual);
+		assert!(
+			visual.debug_bounds("native-turn-usage").is_none(),
+			"wheel dismisses transient hover"
+		);
+
+		let trigger = visual.debug_bounds("turn-metrics-hover").unwrap();
+		visual.simulate_click(trigger.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+		wheel(visual);
+		assert!(visual.debug_bounds("native-turn-usage").is_some(), "click pin survives the wheel");
+	}
+
 	#[test]
 	fn details_omit_unobserved_and_zero_duration_activity() {
 		let rows = timing_rows(&AgentTurnTimingDto {

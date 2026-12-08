@@ -16,7 +16,7 @@ use crate::{
 		voice::Media,
 	},
 	ui_feedback::Feedback,
-	ui_loading, ui_theme,
+	ui_loading, ui_preferences, ui_theme,
 };
 #[cfg(test)] use decodex_protocol::DictationBuffer;
 use decodex_protocol::{
@@ -57,7 +57,9 @@ impl AgentSurface {
 			return;
 		};
 
-		if !media.command(serde_json::json!({"operation":"dictate","input":self.audio_input})) {
+		let input = ui_preferences::microphone_input(cx);
+
+		if !media.command(serde_json::json!({"operation":"dictate","input":input})) {
 			self.feedback = Feedback::error("Could not start microphone.");
 
 			cx.notify();

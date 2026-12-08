@@ -486,6 +486,7 @@ impl AgentSurface {
 		&self,
 		work: &AgentWorkItemDto,
 		entry: &AgentTimelineEntry,
+		region: super::scroll::HistoryRows,
 	) -> Option<f32> {
 		let can_window = match &entry.content {
 			AgentTimelineContent::Item {
@@ -510,6 +511,7 @@ impl AgentSurface {
 						entry,
 						scroll.offset().y.into(),
 						scroll.bounds().size.height.into(),
+						region,
 					)
 				})
 			})
@@ -522,14 +524,8 @@ impl AgentSurface {
 		turn: &str,
 		item: &str,
 	) -> Option<&AgentLiveMessageDto> {
-		let (_, AgentHistoryResult::Available { live, .. }) =
-			self.history.as_ref().filter(|(id, _)| id == &work.id)?
-		else {
-			return None;
-		};
 		let message = self
-			.streamed_output(work)
-			.unwrap_or(live.as_slice())
+			.native_live_messages(work)?
 			.iter()
 			.find(|message| message.turn_id == turn && message.item_id == item)?;
 
@@ -543,6 +539,18 @@ impl AgentSurface {
 		}
 
 		Some(message)
+	}
+
+	pub(super) fn native_live_messages(
+		&self,
+		work: &AgentWorkItemDto,
+	) -> Option<&[AgentLiveMessageDto]> {
+		let (_, AgentHistoryResult::Available { live, .. }) =
+			self.history.as_ref().filter(|(id, _)| id == &work.id)?
+		else {
+			return None;
+		};
+		Some(self.streamed_output(work).unwrap_or(live.as_slice()))
 	}
 
 	fn native_message_entry(

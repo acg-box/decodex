@@ -84,6 +84,16 @@ impl Arrivals {
 		}
 	}
 
+	pub(super) fn tool_batches<'a>(
+		&'a self,
+		entries: &'a [AgentTimelineEntry],
+	) -> impl Iterator<Item = (usize, ToolBatch)> + 'a {
+		// An archived timeline can contain many tool rows without any live batches.
+		let end = if self.batches.is_empty() { 0 } else { entries.len() };
+		(0..end)
+			.filter_map(move |index| self.tool_batch(&entries[index..]).map(|batch| (index, batch)))
+	}
+
 	pub(super) fn tool_batch(&self, entries: &[AgentTimelineEntry]) -> Option<ToolBatch> {
 		if self.batches.is_empty() {
 			return None;
