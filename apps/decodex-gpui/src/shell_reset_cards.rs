@@ -54,7 +54,7 @@ pub(super) struct ResetCardsPanel {
 	fills: HashMap<EntityId, ResetFill>,
 }
 enum ResetWork {
-	Read(EntityId),
+	Read { account: EntityId, obsolete_warning: bool },
 	Consume,
 }
 
@@ -62,7 +62,7 @@ impl ResetCardsPanel {
 	fn permits_confirmation(&self, account: &EntityId) -> bool {
 		match &self.working {
 			Some(ResetWork::Consume) => false,
-			Some(ResetWork::Read(reading)) => reading != account,
+			Some(ResetWork::Read { account: reading, .. }) => reading != account,
 			None => true,
 		}
 	}
@@ -73,9 +73,15 @@ impl ResetCardsPanel {
 
 	pub(super) fn recheck_menu_warnings(&mut self) {
 		// Keep the card and quota snapshot while its warning waits for a fresh reply.
-		for row in self.rows.values_mut() {
+		for (account, row) in &mut self.rows {
 			if !row.operation_warning && row.availability_warning().is_some() {
 				row.checked = None;
+				if let Some(ResetWork::Read { account: reading, obsolete_warning }) =
+					&mut self.working
+					&& reading == account
+				{
+					*obsolete_warning = true;
+				}
 			}
 		}
 	}
@@ -487,11 +493,11 @@ impl Shell {
 
 		let failure_pending = match &operation {
 			ResetWork::Consume => PendingKeyUpdate::Clear,
-			ResetWork::Read(_) => PendingKeyUpdate::Preserve,
+			ResetWork::Read { .. } => PendingKeyUpdate::Preserve,
 		};
 		let operation_warning = match &operation {
 			ResetWork::Consume => true,
-			ResetWork::Read(account) => self
+			ResetWork::Read { account, .. } => self
 				.reset_cards
 				.rows
 				.get(account)
@@ -574,7 +580,10 @@ impl Shell {
 			self.reset_cards.updates.as_ref().and_then(|rx| rx.try_recv().ok())
 		{
 			self.reset_cards.updates = None;
-			self.reset_cards.working = None;
+			let obsolete_warning = matches!(
+				self.reset_cards.working.take(),
+				Some(ResetWork::Read { obsolete_warning: true, .. })
+			);
 
 			if let Some(row) = self.reset_cards.rows.get_mut(&account) {
 				if let Some((_, key)) = &update.completed_reset
@@ -608,7 +617,10 @@ impl Shell {
 				update.pending_key.apply(&mut row.pending_key);
 
 				row.message = update.message;
-				row.checked = Some(now);
+				row.checked = (!obsolete_warning
+					|| row.operation_warning
+					|| row.availability_warning().is_none())
+				.then_some(now);
 			}
 
 			cx.notify();
@@ -687,7 +699,7 @@ impl Shell {
 			self.start_reset_card_work(
 				account.clone(),
 				cx,
-				ResetWork::Read(account.clone()),
+				ResetWork::Read { account: account.clone(), obsolete_warning: false },
 				async move { load(profile, account, key).await },
 			);
 		}
@@ -1234,6 +1246,12 @@ mod tests {
 				},
 			);
 
+			s.reset_cards.working = Some(super::ResetWork::Read {
+				account: second.account_id.clone(),
+				obsolete_warning: false,
+			});
+			let (sender, receiver) = mpsc::channel();
+			s.reset_cards.updates = Some(receiver);
 			s.set_menu_accounts_visible(true, cx);
 			s.accounts = accounts.clone();
 			for account in [first, second] {
@@ -1247,6 +1265,19 @@ mod tests {
 			assert!(super::menu_row(s, third, palette, cx).is_some());
 			assert_eq!(s.reset_cards.rows[&third.account_id].pending_key.as_ref(), Some(&key));
 			assert!(s.reset_cards.rows[&third.account_id].blocked);
+			sender
+				.send((
+					second.account_id.clone(),
+					Update::observed(
+						second.account_id.clone(),
+						Some(failure.clone()),
+						Some(ResetCardOperationResult::NotFound),
+						None,
+					),
+				))
+				.unwrap();
+			s.poll_reset_cards(cx);
+			assert!(super::menu_row(s, second, palette, cx).is_none());
 
 			for (account, inventory) in [(first, available), (second, Some(failure))] {
 				let (sender, receiver) = mpsc::channel();
@@ -1341,7 +1372,10 @@ mod tests {
 		let first = EntityId::new("first").unwrap();
 		let second = EntityId::new("second").unwrap();
 		let mut cards = reset_cards::ResetCardsPanel {
-			working: Some(reset_cards::ResetWork::Read(first.clone())),
+			working: Some(reset_cards::ResetWork::Read {
+				account: first.clone(),
+				obsolete_warning: false,
+			}),
 			..Default::default()
 		};
 		assert!(!cards.permits_confirmation(&first));
