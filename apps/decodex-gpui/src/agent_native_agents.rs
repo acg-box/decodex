@@ -521,7 +521,7 @@ impl AgentSurface {
 			return;
 		}
 
-		self.workspace.browsing = false;
+		self.show_conversation_view();
 		self.open_work_conversation(owner, Some(thread), cx);
 	}
 

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::{
-	SqliteStore,
+	AgentScheduledFollowupKind, SqliteStore,
 	agent::{AgentDispatchState, AgentWorkStatus, EnqueueAgentEvent, tests},
 };
 
@@ -31,7 +31,7 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			("followup_due", "agent", "agent", "retry", false),
 			("automation_result", "agent", "agent", "different-automation", false),
 		] {
-			let task = format!("task-{turn}");
+			let task = if turn == "routed" { "task-own".into() } else { format!("task-{turn}") };
 			let (source, payload) = if kind == "followup_due" {
 				(
 					serde_json::json!(["agent_wake_due", origin, task, 1]).to_string(),
@@ -52,7 +52,7 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			).map_err(crate::error::sqlite_error)?;
 		}
 		for (source, payload, turn) in [
-			(r#"["assistant_wake_due","agent","another",2]"#, r#"{"wakeId":"another","dueAtMicros":2,"instruction":"Inspect the result"}"#, "own"),
+			(r#"["assistant_wake_due","agent","task-own",1]"#, r#"{"wakeId":"task-own","dueAtMicros":1,"instruction":"Inspect the result"}"#, "own"),
 			(r#"["followup_due","agent",3]"#, r#"{"dueAtMicros":3}"#, "work-wait"),
 			(r#"["work_assigned","assigned-work"]"#, r#"{"instruction":"Act now"}"#, "assignment"),
 			("[", "{", "malformed"),
@@ -75,6 +75,7 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			 VALUES
 				(json_array('turn/completed','retired','older'),'agent','agent_turn_completed','{}',1),
 				(json_array('turn/completed','thread','own'),'agent','agent_turn_completed','{}',1),
+				(json_array('turn/completed','thread','routed'),'agent','agent_turn_completed','{}',1),
 				(json_array('turn_execution','agent','thread','work-wait'),'agent','turn_execution','{}',1),
 				(json_array('agent_wake_due','agent','task-own',1) || ':advance','agent','agent_internal_wake',
 				 json_object('id','task-own','value',json_object('id','task-own','interval_seconds',86400)),2),
@@ -143,6 +144,8 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		.pop()
 		.unwrap();
 	assert_eq!(first.task_id.as_deref(), Some("task-own"));
+	assert_eq!(first.owner_id, "agent");
+	assert_eq!(first.kind, AgentScheduledFollowupKind::Agent);
 	assert_eq!(first.due_at_micros, 1);
 	assert_eq!(first.interval_seconds, Some(86400));
 	assert_eq!(first.instruction.as_deref(), Some("Check progress"));
@@ -157,9 +160,26 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		.await
 		.unwrap();
 	assert_eq!(next.len(), 1);
-	assert_eq!(next[0].task_id.as_deref(), Some("another"));
+	assert_eq!(next[0].task_id.as_deref(), Some("task-own"));
+	assert_eq!(next[0].owner_id, "agent");
+	assert_eq!(next[0].kind, AgentScheduledFollowupKind::Assistant);
 	assert!(next[0].interval_seconds.is_none());
 	assert!(next[0].occurrence_id > first.occurrence_id);
+	let routed = store
+		.read_agent_scheduled_followup_occurrences(
+			"agent".into(),
+			"thread".into(),
+			"routed".into(),
+			None,
+			1,
+		)
+		.await
+		.unwrap()
+		.pop()
+		.unwrap();
+	assert_eq!(routed.task_id.as_deref(), Some("task-own"));
+	assert_eq!(routed.owner_id, "child");
+	assert_eq!(routed.kind, AgentScheduledFollowupKind::Agent);
 	let timed_check = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -173,6 +193,8 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		.pop()
 		.unwrap();
 	assert_eq!(timed_check.due_at_micros, 3);
+	assert_eq!(timed_check.owner_id, "agent");
+	assert_eq!(timed_check.kind, AgentScheduledFollowupKind::WorkCheck);
 	assert!(timed_check.task_id.is_none() && timed_check.instruction.is_none());
 	let wrong_thread = store
 		.read_agent_scheduled_followup_occurrences(
