@@ -156,22 +156,6 @@ impl StatusItem {
 		self.target.ivars().panel.borrow().as_ref().is_some_and(|panel| panel.window.isVisible())
 	}
 
-	pub(super) fn present(&self, invalidate: impl FnOnce()) {
-		let panel = self.target.ivars().panel.borrow().clone();
-		let Some(panel) = panel else { return };
-		let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*panel.foreground, layer] };
-		let Some(layer) = layer else { return };
-		let transaction = AnyClass::get(c"CATransaction").expect("QuartzCore");
-		unsafe {
-			let _: () = msg_send![transaction, begin];
-			let _: () = msg_send![transaction, setDisableActions: true];
-			invalidate();
-			let _: () = msg_send![&*layer, setNeedsDisplay];
-			let _: () = msg_send![&*layer, displayIfNeeded];
-			let _: () = msg_send![transaction, commit];
-		}
-	}
-
 	/// Keep the GPUI foreground as the only owner of its Metal drawable's size.
 	pub(crate) fn attach(&self, window: &Window) -> bool {
 		let Ok(handle) = HasWindowHandle::window_handle(window) else { return false };

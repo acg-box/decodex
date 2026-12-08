@@ -234,7 +234,7 @@ pub(super) fn summary(
 		move |_, cx| {
 			let _ = press.update(cx, |p, px| {
 				p.rows.toggle(&choose, px.background_executor().now());
-				p.disclosure_changed(px);
+				px.notify();
 			});
 		},
 	);
