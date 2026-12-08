@@ -35,7 +35,7 @@ const DECODEX_DARK: Palette = Palette {
 	sidebar_material: 0x151c27f8,
 	surface_raised_material: 0x272f3ea0,
 	composer_material: 0x2a3342f8,
-	message_material: 0x303a49ff,
+	message_material: 0x3a4452ff,
 	surface_overlay_material: 0x2b3443fa,
 	surface_hover: 0x333c4d,
 	selection_fill: 0x2e4568e8,
@@ -47,19 +47,19 @@ const DECODEX_DARK: Palette = Palette {
 	line_strong: 0x47556c,
 	text: 0xdee2ea,
 	text_body: 0xc7ceda,
-	text_muted: 0x9faaba,
-	accent: 0x85aff7,
+	text_muted: 0xa7b1c0,
+	accent: 0x89b2f7,
 	primary_fill: 0x426fbf,
 	control_active_fill: 0x54698e,
 	on_primary: 0xffffff,
-	blue: 0x85aff7,
+	blue: 0x89b2f7,
 	green: 0xa0baa9,
 	amber: 0xd4b58a,
-	error: 0xdf969c,
+	error: 0xe19fa4,
 	status_info: 0x9eb8df,
 	status_success: 0x9bc7ab,
 	status_warning: 0xd6b99a,
-	status_error: 0xdf969c,
+	status_error: 0xe19fa4,
 	navigation_bases: [
 		0x91afd4, 0x83b8b1, 0xadb994, 0xc3ac7e, 0xc19683, 0xbf9aa9, 0xac9ac8, 0x9fabbc,
 	],
@@ -79,7 +79,7 @@ const DECODEX_LIGHT: Palette = Palette {
 	sidebar_material: tint(0xeef1f6, SIDEBAR_MATERIAL),
 	surface_raised_material: tint(0xf0f2f6, SURFACE_RAISED_MATERIAL),
 	composer_material: tint(0xffffff, COMPOSER_MATERIAL),
-	message_material: 0xebeff6ff,
+	message_material: 0xdbdfe6ff,
 	surface_overlay_material: tint(0xffffff, SURFACE_OVERLAY_MATERIAL),
 	surface_hover: 0xe0e6f0,
 	selection_fill: tint(0x2e63c2, SELECTED_FILL),
@@ -91,19 +91,19 @@ const DECODEX_LIGHT: Palette = Palette {
 	line_strong: 0xb7c2d2,
 	text: 0x252c39,
 	text_body: 0x45536a,
-	text_muted: 0x59687e,
-	accent: 0x2e63c2,
+	text_muted: 0x556378,
+	accent: 0x2b5eb8,
 	primary_fill: 0x4766b8,
 	control_active_fill: 0x526ca6,
 	on_primary: 0xffffff,
-	blue: 0x2e63c2,
-	green: 0x42765a,
-	amber: 0x956024,
-	error: 0xb43a46,
-	status_info: 0x2e63a8,
-	status_success: 0x2c7050,
-	status_warning: 0x94611d,
-	status_error: 0xb43a46,
+	blue: 0x2b5eb8,
+	green: 0x3c6b51,
+	amber: 0x875720,
+	error: 0xae3843,
+	status_info: 0x2d62a6,
+	status_success: 0x2b6e4f,
+	status_warning: 0x86581a,
+	status_error: 0xae3843,
 	navigation_bases: [
 		0x4a6c92, 0x4f7c78, 0x64764b, 0x8c7243, 0x956b57, 0x946b80, 0x776294, 0x626f85,
 	],
@@ -115,82 +115,89 @@ const DECODEX_LIGHT: Palette = Palette {
 // Palette sources; material alpha and semantic role assignment are Decodex-specific.
 // https://github.com/folke/tokyonight.nvim/blob/main/extras/lua/tokyonight_night.lua
 const TOKYO_NIGHT: Palette = Palette::from_colors(
-	[0x1a1b26, 0x16161e, 0x292e42],
+	[0x1a1b26, 0x16161e, 0x292e42, 0x292e42],
 	[0xc0caf5, 0xa9b1d6, 0x414868],
 	[0xbb9af7, 0x7aa2f7, 0x9ece6a, 0xe0af68, 0xf7768e],
 );
 // https://github.com/EdenEast/nightfox.nvim/blob/main/lua/nightfox/palette/nightfox.lua
 const NIGHTFOX: Palette = Palette::from_colors(
-	[0x192330, 0x131a24, 0x212e3f],
+	[0x192330, 0x131a24, 0x212e3f, 0x263243],
 	[0xcdcecf, 0xaeafb0, 0x39506d],
 	[0x719cd6, 0x719cd6, 0x81b29a, 0xdbc074, 0xc94f6d],
 );
 // https://github.com/catppuccin/palette/blob/main/palette.json (Mocha)
 const CATPPUCCIN_MOCHA: Palette = Palette::from_colors(
-	[0x1e1e2e, 0x181825, 0x313244],
+	[0x1e1e2e, 0x181825, 0x313244, 0x313244],
 	[0xcdd6f4, 0xa6adc8, 0x45475a],
 	[0xcba6f7, 0x89b4fa, 0xa6e3a1, 0xf9e2af, 0xf38ba8],
 );
 // https://github.com/dracula/dracula-theme#color-palette-oss
 const DRACULA: Palette = Palette::from_colors(
-	[0x282a36, 0x21222c, 0x44475a],
+	[0x282a36, 0x21222c, 0x44475a, 0x44475a],
 	[0xf8f8f2, 0xbfc1d6, 0x6272a4],
 	[0xbd93f9, 0x8be9fd, 0x50fa7b, 0xf1fa8c, 0xff5555],
 );
 // https://github.com/nordtheme/nord/blob/develop/src/nord.css
 const NORD: Palette = Palette::from_colors(
-	[0x2e3440, 0x2e3440, 0x3b4252],
+	[0x2e3440, 0x2e3440, 0x3b4252, 0x3e4555],
 	[0xeceff4, 0xd8dee9, 0x4c566a],
-	[0x88c0d0, mix(0x81a1c1, 0xeceff4, 15), 0xa3be8c, 0xebcb8b, 0xbf616a],
+	[0x88c0d0, 0x9eb5ce, 0xa3be8c, 0xebcb8b, 0xbf616a],
 );
 // https://github.com/morhetz/gruvbox/blob/master/colors/gruvbox.vim
 const GRUVBOX_DARK: Palette = Palette::from_colors(
-	[0x282828, 0x1d2021, 0x3c3836],
+	[0x282828, 0x1d2021, 0x3c3836, 0x3c3836],
 	[0xebdbb2, 0xbdae93, 0x665c54],
-	[0xfe8019, 0x83a598, 0xb8bb26, 0xfabd2f, 0xfb4934],
+	[0xfe8019, 0x8aaa9e, 0xb8bb26, 0xfabd2f, 0xfb4934],
 );
 // https://github.com/atom/one-dark-syntax/blob/master/styles/colors.less
-const ONE_DARK: Palette = Palette::from_colors(
-	[0x282c34, 0x21252b, 0x323842],
-	[0xabb2bf, 0x9da5b4, 0x4b5263],
-	[0xc678dd, 0x61afef, 0x98c379, 0xe5c07b, 0xe06c75],
-);
+const ONE_DARK: Palette = Palette {
+	status_error: 0xc199a3,
+	..Palette::from_colors(
+		[0x282c34, 0x21252b, 0x323842, 0x343a44],
+		[0xabb2bf, 0x9da5b4, 0x4b5263],
+		[0xc678dd, 0x61afef, 0x98c379, 0xe5c07b, 0xe06c75],
+	)
+};
 // https://github.com/ayu-theme/ayu-colors/blob/master/themes/dark.yaml
 // Secondary text is brighter than the original comments to preserve UI readability.
 const AYU_DARK: Palette = Palette::from_colors(
-	[0x10141c, 0x0d1017, 0x141821],
+	[0x10141c, 0x0d1017, 0x141821, 0x25282f],
 	[0xbfbdb6, 0x8a9199, 0x3e4b59],
 	[0xe6b450, 0x59c2ff, 0xaad94c, 0xffb454, 0xf07178],
 );
 // https://github.com/rose-pine/neovim/blob/main/lua/rose-pine/palette.lua
 const ROSE_PINE: Palette = Palette::from_colors(
-	[0x191724, 0x1f1d2e, 0x26233a],
-	[0xe0def4, 0x908caa, 0x524f67],
+	[0x191724, 0x1f1d2e, 0x26233a, 0x312e45],
+	[0xe0def4, 0x9996b1, 0x524f67],
 	[0xc4a7e7, 0x9ccfd8, 0x95b1ac, 0xf6c177, 0xeb6f92],
 );
 // https://github.com/rebelot/kanagawa.nvim/blob/master/lua/kanagawa/colors.lua (Wave)
 const KANAGAWA: Palette = Palette::from_colors(
-	[0x1f1f28, 0x16161d, 0x2a2a37],
+	[0x1f1f28, 0x16161d, 0x2a2a37, 0x2e2e3a],
 	[0xdcd7ba, 0xc8c093, 0x54546d],
 	[0x957fb8, 0x7e9cd8, 0x98bb6c, 0xe6c384, 0xff5d62],
 );
 // https://github.com/sainnhe/everforest/blob/master/autoload/everforest.vim (Dark hard)
 const EVERFOREST: Palette = Palette::from_colors(
-	[0x272e33, 0x1e2326, 0x2e383c],
+	[0x272e33, 0x1e2326, 0x2e383c, 0x323c3f],
 	[0xd3c6aa, 0x9da9a0, 0x4f5b58],
 	[0xa7c080, 0x7fbbb3, 0xa7c080, 0xdbbc7f, 0xe67e80],
 );
 // https://ethanschoonover.com/solarized/#the-values
 // Use the lighter neutral tones for UI text on raised surfaces.
-const SOLARIZED_DARK: Palette = Palette::from_colors(
-	[0x002b36, 0x002b36, 0x073642],
-	[0xeee8d5, 0x93a1a1, 0x586e75],
-	[0x2aa198, mix(0x268bd2, 0xeee8d5, 20), 0x859900, 0xb58900, 0xdc322f],
-);
+const SOLARIZED_DARK: Palette = Palette {
+	status_success: 0x9cab30,
+	status_warning: 0xc29f30,
+	..Palette::from_colors(
+		[0x002b36, 0x002b36, 0x073642, 0x123e49],
+		[0xeee8d5, 0x98a5a5, 0x586e75],
+		[0x2aa198, 0x66aad8, 0x859900, 0xb58900, 0xdc322f],
+	)
+};
 // https://github.com/primer/github-vscode-theme/blob/main/src/colors.js
 // Uses @primer/primitives 7.10.0, with the theme's foreground override.
 const GITHUB_DARK: Palette = Palette::from_colors(
-	[0x0d1117, 0x010409, 0x161b22],
+	[0x0d1117, 0x010409, 0x161b22, 0x20252c],
 	[0xe6edf3, 0x8b949e, 0x30363d],
 	[0xa371f7, 0x58a6ff, 0x3fb950, 0xd29922, 0xf85149],
 );
@@ -566,9 +573,16 @@ impl Palette {
 	// Each entry supplies the light family's own surfaces and inks. Adjust the
 	// semantic colors toward dark ink for readable controls, links and statuses.
 	const fn light(backgrounds: [u32; 3], foregrounds: [u32; 3], accents: [u32; 5]) -> Self {
-		let mut palette = Self::from_colors(backgrounds, foregrounds, accents);
-		palette.message_material = (backgrounds[2] << 8) | 0xff;
+		let [canvas, sidebar, raised] = backgrounds;
+		let message = mix(raised, foregrounds[0], 15);
+		let mut palette =
+			Self::from_colors([canvas, sidebar, raised, message], foregrounds, accents);
 		palette.text_body = mix(palette.text, palette.text_muted, 25);
+		palette.text_muted = shade(palette.text_muted, 14);
+		palette.blue = shade(palette.blue, 15);
+		palette.green = shade(palette.green, 15);
+		palette.amber = shade(palette.amber, 15);
+		palette.error = shade(palette.error, 15);
 		palette.on_primary = 0xffffff;
 		palette.control_active_fill = mix(palette.accent, palette.text, 18);
 		palette.status_info = palette.blue;
@@ -578,10 +592,10 @@ impl Palette {
 		palette
 	}
 
-	// Backgrounds: canvas, sidebar, raised. Foregrounds: text, muted, border.
+	// Backgrounds: canvas, sidebar, raised, message. Foregrounds: text, muted, border.
 	// Accents: primary, link, success, warning, error. Keep native glass translucent.
-	const fn from_colors(backgrounds: [u32; 3], foregrounds: [u32; 3], accents: [u32; 5]) -> Self {
-		let [canvas, sidebar, raised] = backgrounds;
+	const fn from_colors(backgrounds: [u32; 4], foregrounds: [u32; 3], accents: [u32; 5]) -> Self {
+		let [canvas, sidebar, raised, message] = backgrounds;
 		let [text, muted, border] = foregrounds;
 		let [accent, blue, green, amber, error] = accents;
 
@@ -595,7 +609,7 @@ impl Palette {
 			sidebar_material: (sidebar << 8) | 0x84,
 			surface_raised_material: (raised << 8) | 0x46,
 			composer_material: (raised << 8) | 0x88,
-			message_material: (mix(canvas, raised, 65) << 8) | 0xff,
+			message_material: (message << 8) | 0xff,
 			surface_overlay_material: (raised << 8) | 0xd8,
 			surface_hover: raised,
 			selection_fill: (accent << 8) | 0x1c,
