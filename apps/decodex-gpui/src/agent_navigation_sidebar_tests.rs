@@ -36,6 +36,7 @@ fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestA
 	let entries = [
 		"navigation-command-entry",
 		"navigation-section-assistant",
+		"navigation-automations",
 		"navigation-section-pin",
 		"navigation-section-projects",
 		"navigation-section-chats",
@@ -46,8 +47,9 @@ fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestA
 	for [above, below] in entries.array_windows() {
 		assert!(above.bottom() <= below.top(), "{above:?} must be above {below:?}");
 	}
-	let [_, assistant, pinned, ..] = entries;
-	assert_eq!(assistant.bottom(), pinned.top());
+	let [_, assistant, automations, pinned, ..] = entries;
+	assert_eq!(assistant.bottom(), automations.top());
+	assert_eq!(automations.bottom(), pinned.top());
 	let rail_center = pinned.left() + gpui::px(crate::ui_theme::CONTROL_SIZE / 2.);
 	let project = visual.debug_bounds("initial-project-navigation-project-0").unwrap();
 	assert!((project.center().x - rail_center).abs() <= gpui::px(0.5));
