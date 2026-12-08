@@ -52,24 +52,17 @@ The database persists account lifecycle and routing state, credentials, quota fa
 Conversation and Turn history, runtime-session binding, process-generation fences,
 provider attempts, positive evidence, and command receipts.
 
-Missing or stale quota evidence means unknown capacity, not exhaustion. A current known
-depleted observation still blocks that account. Fixed routing keeps the selected account;
-balanced routing prefers known available capacity and then follows configured order
-through unknown accounts.
+Decodex selects an account automatically for new conversations. It prefers known
+available capacity, then uses the configured account order among eligible accounts with
+unknown capacity. An account with a current depleted quota is ineligible.
 
-Account Route is one synchronous, fail-fast operation under one service-local mutex. It
-returns `codex_is_running` immediately, without changing authentication or routing, when
-ChatGPT or Codex is open. Otherwise it validates the target credential, safely persists any
-required refresh successor, rechecks process and source state, atomically replaces
-`~/.codex/auth.json`, verifies exact readback, and only then commits the fixed account in
-SQLite. It never creates Pending state, waits for an app to exit, or hot-switches a running
-Codex process. Refresh ambiguity becomes `credential_needs_login`; it is never blind retry
-authority. Startup can reconcile only the narrow case in which the auth write completed but
-the SQLite active-account commit did not.
+Switch Codex account updates the shared Codex sign-in. The service validates the
+credential, checks that Codex and ChatGPT are closed before replacing the sign-in,
+and verifies the result. Decodex continues to select accounts automatically.
 
 Account affinity is conversation-scoped. The first route binds one account to the
-RuntimeSession and Codex thread. Later turns keep that account even if the global routing
-default changes. A different conversation can select a different account. If the bound
+RuntimeSession and Codex thread. Later turns keep that account when the pool changes.
+A different conversation can select a different account. If the bound
 account is depleted, this milestone stops for explicit recovery; it does not silently
 replace the account and discard provider cache affinity.
 

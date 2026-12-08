@@ -1,6 +1,11 @@
-use decodex_protocol::{AccountProfileDailyUsageDto, AccountProfileDto};
+use decodex_protocol::{
+	AccountProfileDailyUsageDto, AccountProfileDto, ClientProfile, EntityId, EntityRevision,
+};
 use gpui::{RenderOnce, StyleRefinement};
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+	collections::{BTreeMap, HashSet},
+	time::Instant,
+};
 
 use super::*;
 use crate::shell::account_activity;
@@ -42,7 +47,9 @@ fn aggregate<'a>(
 
 #[derive(Default)]
 pub(super) struct Cache {
-	sources: Vec<(decodex_protocol::EntityId, decodex_protocol::EntityRevision, Instant)>,
+	profile: Option<ClientProfile>,
+	roster: HashSet<EntityId>,
+	sources: Vec<(EntityId, EntityRevision, Instant)>,
 	data: Option<Rc<Summary>>,
 }
 
@@ -67,28 +74,35 @@ impl Cache {
 		colors: MenuColors,
 		cache: bool,
 	) -> Option<AnyElement> {
-		// Wait for the roster's first saved-profile reads. A route change can
-		// race those reads before every account has contributed to the total.
-		if shell.accounts.accounts.iter().any(|account| {
-			!shell
-				.account_activity
-				.get(&account.account_id)
-				.is_some_and(|a| a.usage_loaded(account))
-		}) {
-			return None;
+		let accounts = &shell.accounts.accounts;
+		if self.profile != shell.reset_cards.profile
+			|| self.roster.len() != accounts.len()
+			|| accounts.iter().any(|account| !self.roster.contains(&account.account_id))
+		{
+			self.profile = shell.reset_cards.profile.clone();
+			self.roster = accounts.iter().map(|account| account.account_id.clone()).collect();
+			self.sources.clear();
+			self.data = None;
 		}
-		let current = profiles(shell).map(|(p, at)| (&p.account_id, p.account_revision, at));
-		if !self.sources.iter().map(|(id, rev, at)| (id, *rev, *at)).eq(current) {
-			self.sources = profiles(shell)
-				.map(|(p, at)| (p.account_id.clone(), p.account_revision, at))
-				.collect();
-			let data = aggregate(profiles(shell).map(|(p, _)| p)).and_then(|combined| {
-				let metrics = account_activity::metrics(&combined);
-				let chart = usage_chart::Series::new(&combined.daily_usage);
-				(!metrics.is_empty() || chart.is_some()).then_some(Summary { metrics, chart })
-			});
-			if self.data.as_deref() != data.as_ref() {
-				self.data = data.map(Rc::new);
+
+		// Keep the full aggregate while refreshing the same pool. Publishing
+		// partial totals would also shrink the menu while account activity reloads.
+		if accounts.iter().all(|account| {
+			shell.account_activity.get(&account.account_id).is_some_and(|a| a.usage_loaded(account))
+		}) {
+			let current = profiles(shell).map(|(p, at)| (&p.account_id, p.account_revision, at));
+			if !self.sources.iter().map(|(id, rev, at)| (id, *rev, *at)).eq(current) {
+				self.sources = profiles(shell)
+					.map(|(p, at)| (p.account_id.clone(), p.account_revision, at))
+					.collect();
+				let data = aggregate(profiles(shell).map(|(p, _)| p)).and_then(|combined| {
+					let metrics = account_activity::metrics(&combined);
+					let chart = usage_chart::Series::new(&combined.daily_usage);
+					(!metrics.is_empty() || chart.is_some()).then_some(Summary { metrics, chart })
+				});
+				if self.data.as_deref() != data.as_ref() {
+					self.data = data.map(Rc::new);
+				}
 			}
 		}
 		self.data.as_ref().map(|data| Slot { data: data.clone(), colors, cache }.into_any_element())
@@ -220,6 +234,42 @@ mod tests {
 			assert_ne!(data.metrics, current.metrics);
 		});
 		assert!(RENDERS.get() > builds);
+	}
+
+	#[gpui::test]
+	fn overview_stays_in_place_while_the_same_pool_reloads(cx: &mut gpui::TestAppContext) {
+		let (shell, main) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		shell.update(main, |s, _| {
+			s.menu_accounts.visible = true;
+			s.visual_accounts_and_health();
+		});
+		let (panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		window.update(draw_current_frame);
+		let before = window.debug_bounds("menu-overview-usage").expect("complete usage chart");
+		let complete = panel.read_with(window, |p, _| p.overview.data.clone().unwrap());
+		shell.update(window, |s, cx| {
+			let row = &mut s.accounts.accounts[1];
+			row.account_revision.0 += 1;
+			s.account_activity.remove(&row.account_id);
+			cx.notify();
+		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(300));
+		window.update(draw_current_frame);
+		assert_eq!(window.debug_bounds("menu-overview-usage"), Some(before));
+		panel.read_with(window, |p, _| {
+			assert!(Rc::ptr_eq(&complete, p.overview.data.as_ref().unwrap()));
+		});
+
+		shell.update(window, |s, cx| {
+			s.accounts.accounts.remove(0);
+			cx.notify();
+		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(300));
+		window.update(draw_current_frame);
+		assert!(window.debug_bounds("menu-overview-usage").is_none());
+		panel.read_with(window, |p, _| assert!(p.overview.data.is_none()));
 	}
 }
 

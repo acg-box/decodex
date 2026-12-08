@@ -967,13 +967,16 @@ mod tests {
 
 	#[test]
 	fn menu_detail_inks_follow_the_panel_appearance() {
-		for (primary, date, label, value) in
-			[(0xffffff, 0xd6b99a, 0x9faaba, 0xdee2ea), (0x000000, 0x94611d, 0x59687e, 0x252c39)]
-		{
+		use ui_theme::{ColorScheme, ColorTheme, appearance::Theme};
+		for (primary, appearance) in [(0xffffff, Theme::Dark), (0x000000, Theme::Light)] {
 			let colors = MenuColors { primary: gpui::rgb(primary), ..MenuColors::fallback() };
-			assert_eq!(colors.reset_cards().date, gpui::rgb(date));
-			assert_eq!(colors.detail_colors().rgb(ui_theme::TEXT_MUTED), gpui::rgb(label));
-			assert_eq!(colors.detail_colors().rgb(ui_theme::TEXT), gpui::rgb(value));
+			let expected = ColorScheme::new(appearance, ColorTheme::Decodex);
+			assert_eq!(colors.reset_cards().date, expected.rgb(ui_theme::WARNING));
+			assert_eq!(
+				colors.detail_colors().rgb(ui_theme::TEXT_MUTED),
+				expected.rgb(ui_theme::TEXT_MUTED)
+			);
+			assert_eq!(colors.detail_colors().rgb(ui_theme::TEXT), expected.rgb(ui_theme::TEXT));
 		}
 	}
 

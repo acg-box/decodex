@@ -33,9 +33,9 @@ use decodex_core::{
 	AccountId, AccountLifecycleReadiness, AccountOperation, AccountOperationId,
 	AccountOperationKind, AccountOperationPhase, AccountProvider, AccountQuotaDisposition,
 	AccountQuotaObservationError, AccountQuotaWindow, AccountQuotaWindowObservation, AccountRecord,
-	AccountRoutingControl, AccountSelectionMode, AccountSelectionRecovery, AccountUsageObservation,
-	CredentialBinding, CredentialStoreSchemaVersion, CredentialVersion,
-	ProcessGenerationAccountBinding, ProcessGenerationId, ProcessGenerationState, ProviderIdentity,
+	AccountRoutingControl, AccountSelectionRecovery, AccountUsageObservation, CredentialBinding,
+	CredentialStoreSchemaVersion, CredentialVersion, ProcessGenerationAccountBinding,
+	ProcessGenerationId, ProcessGenerationState, ProviderIdentity,
 };
 use decodex_database::{
 	AccountAdministrationOutcome, AccountCommandReceiptLease, AccountEnrollmentResolution,
@@ -56,7 +56,7 @@ pub(crate) const PROCESS_TEST_REFRESH_ENDPOINT_ENV: &str = "DECODEX_PROCESS_TEST
 
 const MAX_ACCOUNT_READ: u16 = 512;
 const MAX_UNSETTLED_ACCOUNT_OPERATION_READ: u16 = 1_024;
-const ROUTE_MINIMUM_ACCESS_TOKEN_VALIDITY: Duration = Duration::from_secs(20);
+const SWITCH_MINIMUM_ACCESS_TOKEN_VALIDITY: Duration = Duration::from_secs(20);
 const MAX_USAGE_OBSERVATION_AGE_MICROS: i64 = 300_000_000;
 const PROVIDER_REFRESH_OUTCOME_UNKNOWN: &str = "provider_refresh_outcome_unknown";
 const CODEX_AUTH_PROJECTION_DOMAIN: &[u8] = b"decodex/codex-auth-projection/v1\0";
@@ -76,11 +76,10 @@ pub(crate) struct CredentialRefreshResult {
 	bundle: CredentialSecretBundle,
 }
 
-/// Complete credential-negative result of one service-owned Route command.
+/// Confirmed shared Codex sign-in, with no effect on Decodex account selection.
 #[derive(Clone)]
-pub(crate) struct AccountRouteCommit {
+pub(crate) struct CodexAccountSwitchResult {
 	pub(crate) account: AccountRecord,
-	pub(crate) routing: AccountRoutingControl,
 	pub(crate) projection_digest: String,
 }
 
@@ -226,6 +225,7 @@ pub struct AccountService {
 	refresher: Arc<dyn CredentialRefreshPort>,
 	shared_auth: Arc<SharedAuthCoordinator>,
 	routing_lock: tokio::sync::Mutex<()>,
+	codex_switch_lock: tokio::sync::Mutex<()>,
 	account_locks: std::sync::Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
 	callback_ready: AtomicBool,
 	callback_profile_sha256: std::sync::Mutex<Option<String>>,
@@ -244,6 +244,7 @@ impl AccountService {
 			refresher,
 			shared_auth: Arc::new(SharedAuthCoordinator::production()),
 			routing_lock: tokio::sync::Mutex::new(()),
+			codex_switch_lock: tokio::sync::Mutex::new(()),
 			account_locks: std::sync::Mutex::new(HashMap::new()),
 			callback_ready: AtomicBool::new(false),
 			callback_profile_sha256: std::sync::Mutex::new(None),
@@ -420,46 +421,53 @@ impl AccountService {
 		}
 	}
 
-	async fn shared_auth_route_source(
+	async fn codex_switch_source(
 		&self,
 		target_account_id: &AccountId,
 		target_binding: &CredentialBinding,
 		snapshot: SharedCodexAuthSnapshot,
-	) -> Result<RouteSource, AccountLifecycleError> {
+	) -> Result<CodexSwitchSource, AccountLifecycleError> {
 		let credential = match self.resolve_shared_pat(snapshot).await? {
 			SharedCodexAuthSnapshot::Managed { credential, .. } => credential,
-			SharedCodexAuthSnapshot::PersonalAccessToken { .. } =>
-				return Err(AccountLifecycleError::AuthSourceAccountUnknown),
-			SharedCodexAuthSnapshot::Unmanaged { .. } => return Ok(RouteSource::NoChatgptLogin),
+			SharedCodexAuthSnapshot::PersonalAccessToken { .. } => {
+				return Err(AccountLifecycleError::AuthSourceAccountUnknown);
+			},
+			SharedCodexAuthSnapshot::Unmanaged { .. } => {
+				return Ok(CodexSwitchSource::NoChatgptLogin);
+			},
 		};
 		let account_id = if target_binding.provider == credential.provider {
 			target_account_id.clone()
 		} else {
 			match self.store.account_by_provider(&credential.provider).await? {
-				Some(account) if account.tombstoned =>
-					return Ok(RouteSource::External(account.label)),
+				Some(account) if account.tombstoned => {
+					return Ok(CodexSwitchSource::External(account.label));
+				},
 				Some(account) => account.account_id,
-				None =>
-					return Ok(RouteSource::External(stable_account_alias(&credential.provider))),
+				None => {
+					return Ok(CodexSwitchSource::External(stable_account_alias(
+						&credential.provider,
+					)));
+				},
 			}
 		};
 
-		Ok(RouteSource::Enrolled(RouteSharedAuthSource { account_id, credential }))
+		Ok(CodexSwitchSource::Enrolled(CodexSwitchSourceAccount { account_id, credential }))
 	}
 
-	async fn reconcile_shared_auth_route_source(
+	async fn reconcile_codex_switch_source(
 		&self,
-		source: RouteSharedAuthSource,
+		source: CodexSwitchSourceAccount,
 	) -> Result<(), AccountLifecycleError> {
 		let lock = self.lock_for(&source.account_id)?;
 		let _guard = lock.lock().await;
 
-		self.reconcile_shared_auth_route_source_while_locked(source).await
+		self.reconcile_codex_switch_source_while_locked(source).await
 	}
 
-	async fn reconcile_shared_auth_route_source_while_locked(
+	async fn reconcile_codex_switch_source_while_locked(
 		&self,
-		source: RouteSharedAuthSource,
+		source: CodexSwitchSourceAccount,
 	) -> Result<(), AccountLifecycleError> {
 		let source_account_id = &source.account_id;
 		let account = self.load_account(source_account_id).await?;
@@ -539,8 +547,8 @@ impl AccountService {
 		self.commit_store_applied(&operation_id).await
 	}
 
-	/// Refresh, project, and select one account under one daemon-owned command receipt.
-	pub(crate) async fn route_account_command_sync<F>(
+	/// Refresh and project one shared Codex sign-in under a durable command receipt.
+	pub(crate) async fn switch_codex_account_command<F>(
 		&self,
 		lease: AccountCommandReceiptLease,
 		account_id: &AccountId,
@@ -548,33 +556,22 @@ impl AccountService {
 		build_response: F,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		let _routing_guard = self.routing_lock.lock().await;
-		let routing = match self.store.read_account_routing_control().await {
-			Ok(routing) => routing,
-			Err(error) => {
-				return self
-					.complete_route_command_failure(
-						lease,
-						AccountRouteFailure::Lifecycle(error.into()),
-						build_response,
-					)
-					.await;
-			},
-		};
-		let expected_routing_revision = routing.revision;
+		let _switch_guard = self.codex_switch_lock.lock().await;
 		let lock = self.lock_for(account_id)?;
 		let _guard = lock.lock().await;
 		let target_account = match self.load_account(account_id).await {
 			Ok(account) => account,
 			Err(error) => {
 				return self
-					.complete_route_command_failure(
+					.complete_codex_account_switch_failure(
 						lease,
-						AccountRouteFailure::Lifecycle(error),
+						CodexAccountSwitchFailure::Lifecycle(error),
 						build_response,
 					)
 					.await;
@@ -582,80 +579,57 @@ impl AccountService {
 		};
 		let expected_account_revision = target_account.revision;
 
-		if !target_account.enabled {
-			return self
-				.finish_route_error(lease, AccountLifecycleError::AccountDisabled, build_response)
-				.await;
-		}
-
-		let command = AccountRouteCommand {
+		let command = CodexAccountSwitch {
 			lease,
 			account_id,
 			replace_shared_login,
-			expected_routing_revision,
 			expected_account_revision,
 			build_response,
 		};
 
-		self.confirm_account_route(command, routing, target_account).await
+		self.confirm_codex_account_switch(command, target_account).await
 	}
 
-	async fn confirm_account_route<F>(
+	async fn confirm_codex_account_switch<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
-		routing: AccountRoutingControl,
+		command: CodexAccountSwitch<'_, F>,
 		target_account: AccountRecord,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		let supported = target_account
-			.credential
-			.as_ref()
-			.ok_or(AccountLifecycleError::CredentialAbsent)
-			.and_then(|binding| self.read_supported_credential(command.account_id, binding));
-
-		if let Err(error) = supported {
-			return self.finish_route_error(command.lease, error, command.build_response).await;
-		}
-
-		let initial_auth = self.shared_auth.read_current_exact();
-		let projected_current = if let Ok(snapshot) = initial_auth.as_ref() {
-			self.confirm_shared_auth_target_locked(
-				command.account_id,
-				command.expected_account_revision,
-				snapshot,
-			)
-			.await
-			.ok()
-			.flatten()
-		} else {
-			None
+		let target = projection_binding(&target_account, command.expected_account_revision)
+			.and_then(|binding| {
+				let stored = self.read_supported_credential(command.account_id, binding)?;
+				Ok((binding, stored))
+			});
+		let (target_binding, target_credential) = match target {
+			Ok(target) => target,
+			Err(error) =>
+				return self
+					.finish_codex_switch_error(command.lease, error, command.build_response)
+					.await,
 		};
+		let initial_auth = self.shared_auth.read_current_exact();
+		let already_current = initial_auth.as_ref().is_ok_and(|snapshot| {
+			shared_auth_matches(target_binding, &target_credential, snapshot)
+		});
+		drop(target_credential);
 
-		if command.replace_shared_login.is_none()
-			&& matches!(&routing.mode, AccountSelectionMode::Fixed(current) if current == command.account_id)
-			&& let Some((revision, projection_digest)) = projected_current.as_ref()
-		{
-			let response = (command.build_response)(Ok(AccountRouteResult::Committed(Box::new(
-				AccountRouteCommit {
-					account: target_account,
-					routing,
-					projection_digest: projection_digest.clone(),
-				},
-			))))?;
-
-			self.store.complete_account_command(command.lease, &response).await?;
-
-			debug_assert_eq!(*revision, command.expected_account_revision);
-
-			return Ok(response);
-		}
-		if projected_current.is_none() && self.shared_auth.liveness() != CodexLiveness::Quiescent {
+		if command.replace_shared_login.is_none() && already_current {
+			let digest = codex_auth_projection_digest(&target_account, target_binding);
+			let revision = target_account.revision;
 			return self
-				.finish_route_error(
+				.complete_codex_account_switch(command, target_account, revision, digest)
+				.await;
+		}
+		if !already_current && self.shared_auth.liveness() != CodexLiveness::Quiescent {
+			return self
+				.finish_codex_switch_error(
 					command.lease,
 					AccountLifecycleError::CodexIsRunning,
 					command.build_response,
@@ -663,31 +637,19 @@ impl AccountService {
 				.await;
 		}
 
-		let target_binding =
-			match projection_binding(&target_account, command.expected_account_revision) {
-				Ok(binding) => binding.clone(),
-				Err(error) => {
-					return self
-						.complete_route_command_failure(
-							command.lease,
-							AccountRouteFailure::Lifecycle(error),
-							command.build_response,
-						)
-						.await;
-				},
-			};
-
-		self.resolve_account_route_source(command, &target_binding, initial_auth).await
+		self.resolve_codex_account_switch_source(command, target_binding, initial_auth).await
 	}
 
-	async fn resolve_account_route_source<F>(
+	async fn resolve_codex_account_switch_source<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
+		command: CodexAccountSwitch<'_, F>,
 		target_binding: &CredentialBinding,
 		initial_auth: Result<Box<SharedCodexAuthSnapshot>, CodexAuthProjectionError>,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
@@ -695,7 +657,7 @@ impl AccountService {
 			Ok(snapshot) => *snapshot,
 			Err(error) => {
 				return self
-					.finish_route_auth_error(
+					.finish_codex_switch_auth_error(
 						command.lease,
 						"initial_read",
 						projection_error(error),
@@ -707,15 +669,19 @@ impl AccountService {
 		};
 		let version = stable.version().clone();
 		let source = self
-			.shared_auth_route_source(command.account_id, target_binding, stable)
+			.codex_switch_source(command.account_id, target_binding, stable)
 			.await
-			.map_err(AccountRouteFailure::Lifecycle)
+			.map_err(CodexAccountSwitchFailure::Lifecycle)
 			.and_then(|source| command.confirm_source(&version, source));
 		let source = match source {
 			Ok(source) => source,
 			Err(failure) => {
 				return self
-					.complete_route_command_failure(command.lease, failure, command.build_response)
+					.complete_codex_account_switch_failure(
+						command.lease,
+						failure,
+						command.build_response,
+					)
 					.await;
 			},
 		};
@@ -725,7 +691,7 @@ impl AccountService {
 
 		if !source_is_target && liveness.state() != CodexLiveness::Quiescent {
 			return self
-				.finish_route_error(
+				.finish_codex_switch_error(
 					command.lease,
 					AccountLifecycleError::CodexIsRunning,
 					command.build_response,
@@ -735,14 +701,14 @@ impl AccountService {
 
 		if let Some(source) = source {
 			let result = if source_is_target {
-				self.reconcile_shared_auth_route_source_while_locked(source).await
+				self.reconcile_codex_switch_source_while_locked(source).await
 			} else {
-				self.reconcile_shared_auth_route_source(source).await
+				self.reconcile_codex_switch_source(source).await
 			};
 
 			if let Err(error) = result {
 				return self
-					.finish_route_auth_error(
+					.finish_codex_switch_auth_error(
 						command.lease,
 						"source_credential_reconcile",
 						AccountLifecycleError::AuthCredentialConflict,
@@ -753,18 +719,26 @@ impl AccountService {
 			}
 		}
 
-		self.refresh_account_route_target(command, target_binding, &version, source_is_target).await
+		self.refresh_codex_account_switch_target(
+			command,
+			target_binding,
+			&version,
+			source_is_target,
+		)
+		.await
 	}
 
-	async fn refresh_account_route_target<F>(
+	async fn refresh_codex_account_switch_target<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
+		command: CodexAccountSwitch<'_, F>,
 		target_binding: &CredentialBinding,
 		source_version: &SharedCodexAuthVersion,
 		source_is_target: bool,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
@@ -775,9 +749,9 @@ impl AccountService {
 				Ok(stored) => stored,
 				Err(error) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error.into()),
+							CodexAccountSwitchFailure::Lifecycle(error.into()),
 							command.build_response,
 						)
 						.await;
@@ -787,9 +761,9 @@ impl AccountService {
 				Ok(now) => now,
 				Err(error) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error),
+							CodexAccountSwitchFailure::Lifecycle(error),
 							command.build_response,
 						)
 						.await;
@@ -799,14 +773,14 @@ impl AccountService {
 			match access_token_needs_refresh(
 				stored.bundle().access_token_expires_at_unix_micros(),
 				now,
-				ROUTE_MINIMUM_ACCESS_TOKEN_VALIDITY,
+				SWITCH_MINIMUM_ACCESS_TOKEN_VALIDITY,
 			) {
 				Ok(needs_refresh) => needs_refresh,
 				Err(error) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error),
+							CodexAccountSwitchFailure::Lifecycle(error),
 							command.build_response,
 						)
 						.await;
@@ -819,9 +793,9 @@ impl AccountService {
 				Ok(operation_id) => operation_id,
 				Err(error) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error),
+							CodexAccountSwitchFailure::Lifecycle(error),
 							command.build_response,
 						)
 						.await;
@@ -835,41 +809,43 @@ impl AccountService {
 					Some(command.expected_account_revision),
 					None,
 					None,
-					RefreshPlan::ROUTE_TARGET,
+					RefreshPlan::CODEX_SIGN_IN,
 				)
 				.await
 			{
 				return self
-					.complete_route_command_failure(
+					.complete_codex_account_switch_failure(
 						command.lease,
-						AccountRouteFailure::Lifecycle(error),
+						CodexAccountSwitchFailure::Lifecycle(error),
 						command.build_response,
 					)
 					.await;
 			}
 		}
 
-		self.verify_account_route_source(command, source_version, source_is_target).await
+		self.verify_codex_account_switch_source(command, source_version, source_is_target).await
 	}
 
-	async fn verify_account_route_source<F>(
+	async fn verify_codex_account_switch_source<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
+		command: CodexAccountSwitch<'_, F>,
 		source_version: &SharedCodexAuthVersion,
 		source_is_target: bool,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		let routed_account = match self.load_account(command.account_id).await {
+		let target_account = match self.load_account(command.account_id).await {
 			Ok(account) => account,
 			Err(error) => {
 				return self
-					.complete_route_command_failure(
+					.complete_codex_account_switch_failure(
 						command.lease,
-						AccountRouteFailure::Lifecycle(error),
+						CodexAccountSwitchFailure::Lifecycle(error),
 						command.build_response,
 					)
 					.await;
@@ -879,7 +855,7 @@ impl AccountService {
 
 		if !source_is_target && liveness.state() != CodexLiveness::Quiescent {
 			return self
-				.finish_route_error(
+				.finish_codex_switch_error(
 					command.lease,
 					AccountLifecycleError::CodexIsRunning,
 					command.build_response,
@@ -891,7 +867,7 @@ impl AccountService {
 			Ok(snapshot) if snapshot.version() == source_version => *snapshot,
 			Ok(_) => {
 				return self
-					.finish_route_error(
+					.finish_codex_switch_error(
 						command.lease,
 						AccountLifecycleError::AuthFileChanged,
 						command.build_response,
@@ -900,7 +876,7 @@ impl AccountService {
 			},
 			Err(error) => {
 				return self
-					.finish_route_auth_error(
+					.finish_codex_switch_auth_error(
 						command.lease,
 						"final_read",
 						projection_error(error),
@@ -911,18 +887,21 @@ impl AccountService {
 			},
 		};
 
-		self.project_account_route(command, source_is_target, &routed_account, &final_source).await
+		self.project_codex_account_switch(command, source_is_target, target_account, &final_source)
+			.await
 	}
 
-	async fn project_account_route<F>(
+	async fn project_codex_account_switch<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
+		command: CodexAccountSwitch<'_, F>,
 		source_is_target: bool,
-		routed_account: &AccountRecord,
+		target_account: AccountRecord,
 		final_source: &SharedCodexAuthSnapshot,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
@@ -930,7 +909,7 @@ impl AccountService {
 			match self
 				.confirm_shared_auth_target_locked(
 					command.account_id,
-					routed_account.revision,
+					target_account.revision,
 					final_source,
 				)
 				.await
@@ -938,7 +917,7 @@ impl AccountService {
 				Ok(Some(projection)) => projection,
 				Ok(None) => {
 					return self
-						.finish_route_error(
+						.finish_codex_switch_error(
 							command.lease,
 							AccountLifecycleError::AuthFileChanged,
 							command.build_response,
@@ -947,7 +926,7 @@ impl AccountService {
 				},
 				Err(AccountLifecycleError::CoordinatorUnavailable) => {
 					return self
-						.finish_route_auth_error(
+						.finish_codex_switch_auth_error(
 							command.lease,
 							"target_confirmation",
 							AccountLifecycleError::AuthCredentialConflict,
@@ -958,9 +937,9 @@ impl AccountService {
 				},
 				Err(error) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error),
+							CodexAccountSwitchFailure::Lifecycle(error),
 							command.build_response,
 						)
 						.await;
@@ -970,7 +949,7 @@ impl AccountService {
 			match self
 				.project_shared_auth_locked(
 					command.account_id,
-					routed_account.revision,
+					target_account.revision,
 					final_source.version(),
 				)
 				.await
@@ -978,7 +957,7 @@ impl AccountService {
 				Ok(projection) => projection,
 				Err(SharedAuthProjectionError::OutcomeUnknown) => {
 					return self
-						.finish_route_error(
+						.finish_codex_switch_error(
 							command.lease,
 							AccountLifecycleError::AuthReadbackMismatch,
 							command.build_response,
@@ -989,7 +968,7 @@ impl AccountService {
 					AccountLifecycleError::CoordinatorUnavailable,
 				)) => {
 					return self
-						.finish_route_auth_error(
+						.finish_codex_switch_auth_error(
 							command.lease,
 							"projection_readback",
 							AccountLifecycleError::AuthCredentialConflict,
@@ -1000,9 +979,9 @@ impl AccountService {
 				},
 				Err(SharedAuthProjectionError::Rejected(error)) => {
 					return self
-						.complete_route_command_failure(
+						.complete_codex_account_switch_failure(
 							command.lease,
-							AccountRouteFailure::Lifecycle(error),
+							CodexAccountSwitchFailure::Lifecycle(error),
 							command.build_response,
 						)
 						.await;
@@ -1010,61 +989,44 @@ impl AccountService {
 			}
 		};
 
-		self.commit_account_route(command, routed_account, projected_revision, projection_digest)
-			.await
+		self.complete_codex_account_switch(
+			command,
+			target_account,
+			projected_revision,
+			projection_digest,
+		)
+		.await
 	}
 
-	async fn commit_account_route<F>(
+	async fn complete_codex_account_switch<F>(
 		&self,
-		command: AccountRouteCommand<'_, F>,
-		routed_account: &AccountRecord,
+		command: CodexAccountSwitch<'_, F>,
+		target_account: AccountRecord,
 		projected_revision: i64,
 		projection_digest: String,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		if projected_revision != routed_account.revision {
+		if projected_revision != target_account.revision {
 			return self
-				.complete_route_command_failure(
+				.complete_codex_account_switch_failure(
 					command.lease,
-					AccountRouteFailure::Lifecycle(AccountLifecycleError::StaleAccount),
+					CodexAccountSwitchFailure::Lifecycle(AccountLifecycleError::StaleAccount),
 					command.build_response,
 				)
 				.await;
 		}
 
-		let response = self
-			.store
-			.route_account_command(
-				command.lease,
-				command.expected_routing_revision,
-				command.account_id,
-				projected_revision,
-				move |outcome, account| {
-					let result = match outcome {
-						RoutingControlOutcome::Updated { routing } => account
-							.cloned()
-							.map(|account| {
-								AccountRouteResult::Committed(Box::new(AccountRouteCommit {
-									account,
-									routing: routing.clone(),
-									projection_digest,
-								}))
-							})
-							.ok_or(AccountRouteFailure::Lifecycle(
-								AccountLifecycleError::AccountMissing,
-							)),
-						outcome => Err(AccountRouteFailure::Routing(outcome.clone())),
-					};
-
-					(command.build_response)(result)
-				},
-			)
-			.await?;
-
+		let response = (command.build_response)(Ok(CodexAccountSwitchResult {
+			account: target_account,
+			projection_digest,
+		}))?;
+		self.store.complete_account_command(command.lease, &response).await?;
 		Ok(response)
 	}
 
@@ -1077,17 +1039,7 @@ impl AccountService {
 		let account = self.load_account(account_id).await?;
 		let binding = projection_binding(&account, expected_revision)?;
 		let stored = self.read_supported_credential(account_id, binding)?;
-		let matches = match snapshot {
-			SharedCodexAuthSnapshot::Managed { credential, .. } =>
-				binding.provider == credential.provider
-					&& same_refresh_bundle(stored.bundle(), &credential.bundle),
-			SharedCodexAuthSnapshot::PersonalAccessToken { token, .. } =>
-				stored.bundle().is_personal_access_token()
-					&& stored.bundle().access_token() == token.as_str(),
-			SharedCodexAuthSnapshot::Unmanaged { .. } => false,
-		};
-
-		if !matches {
+		if !shared_auth_matches(binding, &stored, snapshot) {
 			return Ok(None);
 		}
 
@@ -3413,14 +3365,16 @@ impl AccountService {
 		Ok(response)
 	}
 
-	async fn complete_route_command_failure<F>(
+	async fn complete_codex_account_switch_failure<F>(
 		&self,
 		lease: AccountCommandReceiptLease,
-		failure: AccountRouteFailure,
+		failure: CodexAccountSwitchFailure,
 		build_response: F,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
@@ -3431,7 +3385,7 @@ impl AccountService {
 		Ok(response)
 	}
 
-	async fn finish_route_auth_error<F>(
+	async fn finish_codex_switch_auth_error<F>(
 		&self,
 		lease: AccountCommandReceiptLease,
 		stage: &'static str,
@@ -3440,11 +3394,13 @@ impl AccountService {
 		build_response: F,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		let response = build_response(Err(AccountRouteFailure::Lifecycle(error)))?;
+		let response = build_response(Err(CodexAccountSwitchFailure::Lifecycle(error)))?;
 
 		self.store
 			.complete_account_command_with_diagnostic(lease, &response, Some((stage, cause)))
@@ -3453,18 +3409,20 @@ impl AccountService {
 		Ok(response)
 	}
 
-	async fn finish_route_error<F>(
+	async fn finish_codex_switch_error<F>(
 		&self,
 		lease: AccountCommandReceiptLease,
 		error: AccountLifecycleError,
 		build_response: F,
 	) -> Result<Value, AccountLifecycleError>
 	where
-		F: FnOnce(Result<AccountRouteResult, AccountRouteFailure>) -> Result<Value, StoreError>
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
 			+ Send
 			+ 'static,
 	{
-		let response = build_response(Err(AccountRouteFailure::Lifecycle(error)))?;
+		let response = build_response(Err(CodexAccountSwitchFailure::Lifecycle(error)))?;
 
 		self.store.complete_account_command(lease, &response).await?;
 
@@ -3716,7 +3674,7 @@ impl AccountService {
 			})
 			.unwrap_or(AccountSelectionFailure {
 				account_id: preferred.cloned(),
-				recovery: AccountSelectionRecovery::ConfigureFixedAccount,
+				recovery: AccountSelectionRecovery::EnrollCredentials,
 			});
 		let mut available = accounts;
 
@@ -3794,50 +3752,34 @@ impl AccountService {
 			.map(|account| (account.account_id.clone(), account))
 			.collect::<HashMap<_, _>>();
 
-		match &control.mode {
-			AccountSelectionMode::Fixed(account_id) => {
-				let account = by_id.get(account_id).ok_or(AccountSelectionFailure {
-					account_id: Some(account_id.clone()),
-					recovery: AccountSelectionRecovery::ConfigureFixedAccount,
-				})?;
+		let mut first_failure = None;
 
-				self.selection_candidate(account, now_unix_micros).map_err(|recovery| {
-					AccountSelectionFailure { account_id: Some(account_id.clone()), recovery }
-				})?;
+		for account_id in &control.order {
+			let account = by_id.get(account_id).ok_or(AccountSelectionFailure {
+				account_id: Some(account_id.clone()),
+				recovery: AccountSelectionRecovery::ResolveCredentialOperation,
+			})?;
 
-				Ok(AccountSelectionResult { account: account.clone(), callback_profile_sha256 })
-			},
-			AccountSelectionMode::Balanced => {
-				let mut first_failure = None;
-
-				for account_id in &control.order {
-					let account = by_id.get(account_id).ok_or(AccountSelectionFailure {
-						account_id: Some(account_id.clone()),
-						recovery: AccountSelectionRecovery::ResolveCredentialOperation,
-					})?;
-
-					match self.selection_candidate(account, now_unix_micros) {
-						Ok(_) => {
-							return Ok(AccountSelectionResult {
-								account: account.clone(),
-								callback_profile_sha256,
-							});
-						},
-						Err(recovery) if first_failure.is_none() => {
-							first_failure = Some((account.account_id.clone(), recovery));
-						},
-						Err(_) => {},
-					}
-				}
-
-				let (account_id, recovery) = first_failure.map_or(
-					(None, AccountSelectionRecovery::EnrollCredentials),
-					|(account_id, recovery)| (Some(account_id), recovery),
-				);
-
-				Err(AccountSelectionFailure { account_id, recovery })
-			},
+			match self.selection_candidate(account, now_unix_micros) {
+				Ok(_) => {
+					return Ok(AccountSelectionResult {
+						account: account.clone(),
+						callback_profile_sha256,
+					});
+				},
+				Err(recovery) if first_failure.is_none() => {
+					first_failure = Some((account.account_id.clone(), recovery));
+				},
+				Err(_) => {},
+			}
 		}
+
+		let (account_id, recovery) = first_failure.map_or(
+			(None, AccountSelectionRecovery::EnrollCredentials),
+			|(account_id, recovery)| (Some(account_id), recovery),
+		);
+
+		Err(AccountSelectionFailure { account_id, recovery })
 	}
 
 	/// Reconcile every admission-blocking operation before serving account work.
@@ -3882,80 +3824,7 @@ impl AccountService {
 			}
 		}
 
-		self.reconcile_projected_fixed_route_on_startup().await?;
-
 		Ok(summary)
-	}
-
-	/// Repair only the post-auth/pre-routing crash window from exact local evidence.
-	async fn reconcile_projected_fixed_route_on_startup(
-		&self,
-	) -> Result<(), AccountLifecycleError> {
-		let _routing_guard = self.routing_lock.lock().await;
-		let routing = self.store.read_account_routing_control().await?;
-		let AccountSelectionMode::Fixed(current_account_id) = &routing.mode else {
-			return Ok(());
-		};
-		let snapshot = match self.shared_auth.read_current_exact() {
-			Ok(snapshot) => *snapshot,
-			Err(_) => return Ok(()),
-		};
-		let snapshot = self.resolve_shared_pat(snapshot).await?;
-		let SharedCodexAuthSnapshot::Managed { credential, .. } = snapshot else {
-			return Ok(());
-		};
-		let accounts = self.store.read_account_registry(None, MAX_ACCOUNT_READ).await?;
-		let mut matching = accounts.into_iter().filter(|account| {
-			account
-				.credential
-				.as_ref()
-				.is_some_and(|binding| binding.provider == credential.provider)
-		});
-		let Some(candidate) = matching.next() else {
-			return Ok(());
-		};
-
-		if matching.next().is_some() {
-			return Ok(());
-		}
-
-		let account_id = candidate.account_id;
-		let lock = self.lock_for(&account_id)?;
-		let _account_guard = lock.lock().await;
-		let account = self.load_account(&account_id).await?;
-
-		if account.tombstoned
-			|| !account.enabled
-			|| account.lifecycle_readiness != AccountLifecycleReadiness::Ready
-			|| account.unsettled_operation.is_some()
-		{
-			return Ok(());
-		}
-
-		let Some(binding) = account.credential.as_ref() else {
-			return Ok(());
-		};
-
-		if binding.provider != credential.provider {
-			return Ok(());
-		}
-
-		let Ok(stored) = self.credentials.read_exact(&account_id, binding) else {
-			return Ok(());
-		};
-
-		if !same_refresh_bundle(stored.bundle(), &credential.bundle)
-			|| current_account_id == &account_id
-		{
-			return Ok(());
-		}
-
-		let _ = self
-			.store
-			.set_fixed_account_selection(routing.revision, &account_id, account.revision)
-			.await?;
-
-		Ok(())
 	}
 
 	/// Apply one typed manual recovery action after re-reading the exact host-store state.
@@ -5194,15 +5063,15 @@ impl RefreshPlan {
 		supplied_refresh: None,
 		consumer_credential: None,
 	};
-	const OBSERVATION: Self = Self {
+	const CODEX_SIGN_IN: Self = Self {
 		allow_disabled: true,
-		shared_family: SharedFamilyRefreshPolicy::Observation,
+		shared_family: SharedFamilyRefreshPolicy::ProvedInactive,
 		supplied_refresh: None,
 		consumer_credential: None,
 	};
-	const ROUTE_TARGET: Self = Self {
-		allow_disabled: false,
-		shared_family: SharedFamilyRefreshPolicy::ProvedInactive,
+	const OBSERVATION: Self = Self {
+		allow_disabled: true,
+		shared_family: SharedFamilyRefreshPolicy::Observation,
 		supplied_refresh: None,
 		consumer_credential: None,
 	};
@@ -5217,58 +5086,59 @@ impl RefreshPlan {
 	}
 }
 
-struct AccountRouteCommand<'a, F> {
+struct CodexAccountSwitch<'a, F> {
 	lease: AccountCommandReceiptLease,
 	account_id: &'a AccountId,
 	replace_shared_login: Option<&'a str>,
-	expected_routing_revision: i64,
 	expected_account_revision: i64,
 	build_response: F,
 }
 
-impl<F> AccountRouteCommand<'_, F> {
+impl<F> CodexAccountSwitch<'_, F> {
 	fn confirm_source(
 		&self,
 		version: &SharedCodexAuthVersion,
-		source: RouteSource,
-	) -> Result<Option<RouteSharedAuthSource>, AccountRouteFailure> {
+		source: CodexSwitchSource,
+	) -> Result<Option<CodexSwitchSourceAccount>, CodexAccountSwitchFailure> {
 		match source {
-			RouteSource::External(source_label) => {
+			CodexSwitchSource::External(source_label) => {
 				let evidence = (
-					"decodex/replace-shared-login/1",
+					"decodex/replace-shared-login/2",
 					self.account_id.as_str(),
 					self.expected_account_revision,
-					self.expected_routing_revision,
 					version,
 				);
 				let confirmation = decodex_core::BlobHash::digest(
 					&serde_json::to_vec(&evidence)
-						.expect("route confirmation evidence is serializable"),
+						.expect("sign-in confirmation evidence is serializable"),
 				)
 				.to_hex();
 				match self.replace_shared_login {
-					None =>
-						Err(AccountRouteFailure::ReplaceSharedLogin { source_label, confirmation }),
+					None => Err(CodexAccountSwitchFailure::ReplaceSharedLogin {
+						source_label,
+						confirmation,
+					}),
 					Some(expected) if expected == confirmation => Ok(None),
-					Some(_) =>
-						Err(AccountRouteFailure::Lifecycle(AccountLifecycleError::AuthFileChanged)),
+					Some(_) => Err(CodexAccountSwitchFailure::Lifecycle(
+						AccountLifecycleError::AuthFileChanged,
+					)),
 				}
 			},
 			_ if self.replace_shared_login.is_some() =>
-				Err(AccountRouteFailure::Lifecycle(AccountLifecycleError::AuthFileChanged)),
-			RouteSource::NoChatgptLogin => Ok(None),
-			RouteSource::Enrolled(source) => Ok(Some(source)),
+				Err(CodexAccountSwitchFailure::Lifecycle(AccountLifecycleError::AuthFileChanged)),
+			CodexSwitchSource::NoChatgptLogin => Ok(None),
+			CodexSwitchSource::Enrolled(source) => Ok(Some(source)),
 		}
 	}
 }
 
-enum RouteSource {
+enum CodexSwitchSource {
 	NoChatgptLogin,
-	Enrolled(RouteSharedAuthSource),
+	Enrolled(CodexSwitchSourceAccount),
 	External(String),
 }
 
-struct RouteSharedAuthSource {
+struct CodexSwitchSourceAccount {
 	account_id: AccountId,
 	credential: Box<ImportedCredential>,
 }
@@ -5289,15 +5159,10 @@ pub(crate) enum CodexAuthProjectionInspection {
 	Unavailable,
 }
 
-pub(crate) enum AccountRouteResult {
-	Committed(Box<AccountRouteCommit>),
-}
-
-/// Closed failure passed to the Route publication builder before its receipt commits.
-pub(crate) enum AccountRouteFailure {
+/// Closed failure passed to the switch publication builder before its receipt commits.
+pub(crate) enum CodexAccountSwitchFailure {
 	ReplaceSharedLogin { source_label: String, confirmation: String },
 	Lifecycle(AccountLifecycleError),
-	Routing(RoutingControlOutcome),
 }
 
 /// Provider refresh result classification without response bodies or tokens.
@@ -6032,6 +5897,22 @@ where
 	}
 }
 
+fn shared_auth_matches(
+	binding: &CredentialBinding,
+	stored: &StoredCredential,
+	snapshot: &SharedCodexAuthSnapshot,
+) -> bool {
+	match snapshot {
+		SharedCodexAuthSnapshot::Managed { credential, .. } =>
+			binding.provider == credential.provider
+				&& same_refresh_bundle(stored.bundle(), &credential.bundle),
+		SharedCodexAuthSnapshot::PersonalAccessToken { token, .. } =>
+			stored.bundle().is_personal_access_token()
+				&& stored.bundle().access_token() == token.as_str(),
+		SharedCodexAuthSnapshot::Unmanaged { .. } => false,
+	}
+}
+
 fn projection_binding(
 	account: &AccountRecord,
 	expected_revision: i64,
@@ -6042,13 +5923,13 @@ fn projection_binding(
 	if account.tombstoned {
 		return Err(AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned));
 	}
-	if !account.enabled {
-		return Err(AccountLifecycleError::AccountDisabled);
-	}
 	if account.unsettled_operation.is_some() {
 		return Err(AccountLifecycleError::NotReady(AccountLifecycleReadiness::OperationUnsettled));
 	}
-	if account.lifecycle_readiness != AccountLifecycleReadiness::Ready {
+	if !matches!(
+		account.lifecycle_readiness,
+		AccountLifecycleReadiness::Ready | AccountLifecycleReadiness::CallbackCapabilityUnready
+	) {
 		return Err(AccountLifecycleError::NotReady(account.lifecycle_readiness));
 	}
 
@@ -7274,10 +7155,7 @@ mod tests {
 
 		disabled.enabled = false;
 
-		assert!(matches!(
-			account_service::projection_binding(&disabled, 9),
-			Err(AccountLifecycleError::AccountDisabled)
-		));
+		assert!(account_service::projection_binding(&disabled, 9).is_ok());
 
 		let mut tombstoned = exact;
 
@@ -7646,7 +7524,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn pat_accounts_route_only_after_quiescence_and_keep_exact_readback() {
+	async fn codex_switch_requires_quiescence_and_does_not_change_routing() {
 		for liveness in [CodexLiveness::MayBeRunning, CodexLiveness::Quiescent] {
 			let directory = tempfile::tempdir().unwrap();
 			let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
@@ -7681,9 +7559,15 @@ mod tests {
 			}
 
 			let target = &accounts[1];
+			let routing = store.read_account_routing_control().await.unwrap();
 			let command = CommandIdentity::new("pat-route", b"second PAT account").unwrap();
 			let AccountCommandReceiptClaim::Owned(lease) = store
-				.reserve_account_command(&command, AccountCommandKind::Route, target.as_str(), None)
+				.reserve_account_command(
+					&command,
+					AccountCommandKind::SwitchCodexAccount,
+					target.as_str(),
+					None,
+				)
 				.await
 				.unwrap()
 			else {
@@ -7691,13 +7575,13 @@ mod tests {
 			};
 
 			service
-				.route_account_command_sync(lease, target, None, move |result| {
+				.switch_codex_account_command(lease, target, None, move |result| {
 					if liveness == CodexLiveness::Quiescent {
 						assert!(result.is_ok());
 					} else {
 						assert!(matches!(
 							result,
-							Err(super::AccountRouteFailure::Lifecycle(
+							Err(super::CodexAccountSwitchFailure::Lifecycle(
 								AccountLifecycleError::CodexIsRunning
 							))
 						));
@@ -7721,6 +7605,7 @@ mod tests {
 				);
 			}
 
+			assert_eq!(store.read_account_routing_control().await.unwrap(), routing);
 			if liveness == CodexLiveness::Quiescent {
 				assert_pat_route_readback(&service, target).await;
 			}
@@ -7797,7 +7682,7 @@ mod tests {
 
 		assert!(matches!(
 			service
-				.shared_auth_route_source(target, account.credential.as_ref().unwrap(), unknown)
+				.codex_switch_source(target, account.credential.as_ref().unwrap(), unknown)
 				.await,
 			Err(AccountLifecycleError::AuthSourceAccountUnknown)
 		));
@@ -7840,7 +7725,7 @@ mod tests {
 			let AccountCommandReceiptClaim::Owned(lease) = store
 				.reserve_account_command(
 					&command,
-					AccountCommandKind::Route,
+					AccountCommandKind::SwitchCodexAccount,
 					account_id.as_str(),
 					None,
 				)
@@ -7851,18 +7736,18 @@ mod tests {
 			};
 
 			service
-				.route_account_command_sync(lease, &account_id, None, move |result| {
+				.switch_codex_account_command(lease, &account_id, None, move |result| {
 					if conflict {
 						assert!(matches!(
 							result,
-							Err(super::AccountRouteFailure::Lifecycle(
+							Err(super::CodexAccountSwitchFailure::Lifecycle(
 								AccountLifecycleError::AuthCredentialConflict
 							))
 						));
 					} else {
 						assert!(matches!(
 							result,
-							Err(super::AccountRouteFailure::ReplaceSharedLogin { .. })
+							Err(super::CodexAccountSwitchFailure::ReplaceSharedLogin { .. })
 						));
 					}
 

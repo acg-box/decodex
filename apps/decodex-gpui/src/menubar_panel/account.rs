@@ -21,18 +21,8 @@ pub(super) fn summary(
 	let unsupported = account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
 
 	let busy = shell.accounts.controls_busy();
-	let fixed = shell.menu_account_pinned(account);
+	let switch = shell.codex_switch_control(account);
 	let can_manage = shell.accounts.can_manage && !busy;
-	let route_available = fixed
-		|| (account.enabled
-			&& account.unsettled_operation.is_none()
-			&& matches!(
-				account.lifecycle_readiness,
-				AccountLifecycleReadinessDto::Ready
-					| AccountLifecycleReadinessDto::CallbackCapabilityUnready
-			));
-	let checking = !fixed && shell.menu_account_projection_pending(account);
-	let can_route = shell.accounts.can_route && route_available && !busy && !checking;
 	let choose = id.clone();
 	let state = shell::account_activity::current_result(shell, account);
 	// Readable historical usage survives a missing or removed credential. Only a failed provider
@@ -59,6 +49,29 @@ pub(super) fn summary(
 		.child(controls::identity(name.clone(), shell.menu_email_visible()))
 		.children(plan.map(|p| colors.muted(p.as_str().to_owned(), 9.5).flex_none()));
 	let mut controls = ui_theme::inline_action_group().text_color(colors.secondary);
+	if !needs_login || switch.current {
+		let target = id.clone();
+		let shell_ref = cx.weak_entity();
+		let ink = if switch.current { colors.accent } else { colors.secondary };
+		controls = controls.child(
+			action(
+				"menu-codex-switch",
+				switch.label(),
+				switch.enabled && !needs_login,
+				icon(switch.symbol(), 13.).tint(ink),
+				move |_, cx| {
+					let _ = shell_ref.update(cx, |s, sx| s.switch_codex_account(&target, None, sx));
+				},
+			)
+			.debug_selector({
+				let id = id.clone();
+				move || format!("menu-codex-switch-{}", id.as_str())
+			})
+			.when(switch.current || switch.pending || busy, |button| button.opacity(1.))
+			.text_color(ink),
+		);
+	}
+
 	if needs_login {
 		let account = account.clone();
 		let panel = panel.clone();
@@ -81,7 +94,7 @@ pub(super) fn summary(
 		let power =
 			action(
 				"menu-power",
-				if enabled { "Disable account" } else { "Enable account" },
+				if enabled { "Disable for Decodex" } else { "Enable for Decodex" },
 				can_manage,
 				icon(if enabled { Symbol::PowerOn } else { Symbol::PowerOff }, 16.)
 					.tint(if enabled { colors.accent } else { colors.secondary }),
@@ -91,43 +104,16 @@ pub(super) fn summary(
 				},
 			)
 			.role(Role::Switch)
-			.aria_label(format!("Account {name} enabled"))
+			.aria_label(format!("Account {name} enabled for Decodex"))
 			.aria_toggled(if enabled {
 				gpui::accesskit::Toggled::True
 			} else {
 				gpui::accesskit::Toggled::False
 			})
 			.text_color(if enabled { colors.accent } else { colors.secondary });
-		let shell_ref = cx.weak_entity();
-		let route = id.clone();
-		controls = controls
-			.child(
-				action(
-					"menu-route",
-					if fixed {
-						"Use automatic routing"
-					} else if checking {
-						"Checking Codex sign-in…"
-					} else {
-						"Route through this account"
-					},
-					can_route,
-					icon(
-						if fixed { Symbol::AccountRouteActive } else { Symbol::AccountRoute },
-						13.,
-					)
-					.tint(if fixed { colors.accent } else { colors.secondary }),
-					move |_, cx| {
-						let _ = shell_ref.update(cx, |s, sx| {
-							s.toggle_account_route(&route, fixed, sx);
-						});
-					},
-				)
-				.when(route_available && (busy || checking), |button| button.opacity(1.))
-				.text_color(if fixed { colors.accent } else { colors.secondary }),
-			)
-			.child(power);
+		controls = controls.child(power);
 	}
+
 	let pending = shell.account_logout_armed(account);
 	let target = id.clone();
 	let s = cx.weak_entity();

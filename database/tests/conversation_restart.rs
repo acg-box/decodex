@@ -1,7 +1,6 @@
 //! Public-API proof of one exact Conversation continuation after reopening SQLite.
 
 use getrandom as _;
-use rusqlite as _;
 use serde as _;
 use serde_json as _;
 use sha2 as _;
@@ -978,18 +977,19 @@ async fn verify_changed_default_after_restart(
 		.await
 		.expect("read account routing before changing the default");
 	let changed_routing = match reopened
-		.set_fixed_account_selection(routing.revision, &initial.alternate_account_id, 1)
+		.set_account_order(
+			routing.revision,
+			&[initial.alternate_account_id.clone(), initial.account_id.clone()],
+		)
 		.await
-		.expect("change the default account for new conversations")
+		.expect("change the automatic preference order for new conversations")
 	{
 		RoutingControlOutcome::Updated { routing } => routing,
 		other => panic!("account routing did not update: {other:?}"),
 	};
 
-	assert_eq!(
-		changed_routing.mode,
-		AccountSelectionMode::Fixed(initial.alternate_account_id.clone())
-	);
+	assert_eq!(changed_routing.mode, AccountSelectionMode::Balanced);
+	assert_eq!(changed_routing.order.first(), Some(&initial.alternate_account_id));
 
 	let projection = reopened
 		.read_ordinary_task_conversations(Some(&initial.conversation_id), None, 1)
@@ -1045,7 +1045,7 @@ async fn verify_changed_default_after_restart(
 	assert_eq!(
 		alternate_route.decision.selected_account_id.as_ref(),
 		Some(&initial.alternate_account_id),
-		"a new conversation may use the newly selected account",
+		"a new conversation follows the automatic preference order",
 	);
 }
 
@@ -1272,15 +1272,6 @@ async fn import_ready_accounts(store: &SqliteStore) -> (AccountId, CredentialBin
 		b"opaque-alternate-fixture-credential",
 	)
 	.await;
-	let routing = store.read_account_routing_control().await.expect("current fixture routing");
-
-	assert!(matches!(
-		store
-			.set_fixed_account_selection(routing.revision, &account_id, 1)
-			.await
-			.expect("fixture account selection"),
-		RoutingControlOutcome::Updated { .. }
-	));
 	assert!(
 		store
 			.attest_codex_account_capability(&CodexAccountCapabilityAttestation {
@@ -1296,6 +1287,84 @@ async fn import_ready_accounts(store: &SqliteStore) -> (AccountId, CredentialBin
 	);
 
 	(account_id, credential, alternate_account_id)
+}
+
+#[tokio::test]
+async fn retired_fixed_selection_restores_automatic_routing_once_after_reopen() {
+	let temporary = tempfile::tempdir().unwrap();
+	let root = DecodexRoot::new(temporary.path().canonicalize().unwrap()).unwrap();
+	let paths = root.paths();
+	let original = SqliteStore::open(&paths).unwrap();
+	let (primary, _, alternate) = import_ready_accounts(&original).await;
+	let before = original.read_account_routing_control().await.unwrap();
+	assert_eq!(before.order, vec![primary.clone(), alternate.clone()]);
+	let database_path = original.path().to_owned();
+	drop(original);
+
+	// Model a pin saved by the previous desktop release without restoring its command.
+	let legacy = rusqlite::Connection::open(database_path).unwrap();
+	assert_eq!(
+		legacy
+			.execute(
+				"UPDATE account_routing_control SET mode = 'fixed', fixed_account_id = ?1
+				 WHERE singleton = 1",
+				[alternate.as_str()],
+			)
+			.unwrap(),
+		1
+	);
+	drop(legacy);
+
+	let first = SqliteStore::open(&paths).unwrap();
+	let second = SqliteStore::open(&paths).unwrap();
+	assert_eq!(
+		first.read_account_routing_control().await.unwrap().mode,
+		AccountSelectionMode::Fixed(alternate)
+	);
+	let (first_start, second_start) = tokio::join!(
+		first.restore_automatic_account_selection(),
+		second.restore_automatic_account_selection()
+	);
+	first_start.unwrap();
+	second_start.unwrap();
+	drop(first);
+	drop(second);
+
+	let reopened = SqliteStore::open(&paths).unwrap();
+	reopened.restore_automatic_account_selection().await.unwrap();
+	let restored = reopened.read_account_routing_control().await.unwrap();
+	assert_eq!(restored.mode, AccountSelectionMode::Balanced);
+	assert_eq!(restored.revision, before.revision + 1);
+	assert_eq!(restored.order, before.order);
+
+	let conversation_id = ConversationId::new(CONVERSATION_ID).unwrap();
+	reopened
+		.create_conversation(
+			&CommandIdentity::new("automatic-create", b"new conversation").unwrap(),
+			&CreateConversationRecord {
+				conversation_id: conversation_id.clone(),
+				title: "Automatic account selection".into(),
+				message: "Start this conversation.".into(),
+				working_directory: temporary.path().display().to_string(),
+				model: "gpt-5.6-sol".into(),
+				reasoning_effort: None,
+				service_tier: ServiceTier::standard(),
+				initial_model_source: None,
+			},
+		)
+		.await
+		.unwrap();
+	assert!(matches!(
+		reopened
+			.route_conversation_initial(
+				"automatic-route",
+				&RouteConversationInitial { conversation_id, expected_conversation_revision: 1 },
+			)
+			.await
+			.unwrap(),
+		ConversationInitialRouteOutcome::Fresh(route)
+			if route.decision.selected_account_id == Some(primary)
+	));
 }
 
 #[tokio::test]
@@ -1726,7 +1795,7 @@ async fn initial_model_source_survives_reopen_and_rejects_changed_routing() {
 					assert_eq!(rejection.code, "initial_model_source_changed");
 
 					if !replay && source_id == ACCOUNT_ID {
-						let id = AccountId::new(ACCOUNT_ID).expect("fixed account");
+						let id = AccountId::new(ACCOUNT_ID).expect("primary account");
 
 						assert!(matches!(
 							store
@@ -1777,9 +1846,11 @@ async fn routing_successor_retains_initial_model_source_after_reopen() {
 		.expect("typed root");
 	let paths = root.paths();
 	let store = SqliteStore::open(&paths).expect("open successor source store");
-	let (account_id, _, _) = import_ready_accounts(&store).await;
+	let (account_id, _, alternate_id) = import_ready_accounts(&store).await;
 
-	store.set_account_enabled(&account_id, 1, false).await.expect("disable fixed account");
+	for id in [&account_id, &alternate_id] {
+		store.set_account_enabled(id, 1, false).await.expect("disable account");
+	}
 
 	let source = InitialModelSource { account_id, account_revision: 1 };
 	let conversation_id = ConversationId::new(CONVERSATION_ID).expect("source conversation");

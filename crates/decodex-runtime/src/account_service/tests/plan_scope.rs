@@ -264,18 +264,33 @@ async fn old_excluded_accounts_remain_readable_but_cannot_supply_work() {
 			"excluded observation {plan:?}"
 		);
 
-		let command = CommandIdentity::new("unsupported-route", b"route old account").unwrap();
+		let command =
+			CommandIdentity::new("unsupported-switch", b"switch to legacy account").unwrap();
 		let AccountCommandReceiptClaim::Owned(lease) = store
-			.reserve_account_command(&command, AccountCommandKind::Route, excluded.as_str(), None)
+			.reserve_account_command(
+				&command,
+				AccountCommandKind::SwitchCodexAccount,
+				excluded.as_str(),
+				None,
+			)
 			.await
 			.unwrap()
 		else {
-			panic!("fresh route command")
+			panic!("fresh switch command")
 		};
 		let routing_before = service.routing_control().await.unwrap();
-		let response = service.route_account_command_sync(lease, &excluded, None, |result| {
-			Ok(serde_json::json!({"unsupported":matches!(result, Err(account_service::AccountRouteFailure::Lifecycle(AccountLifecycleError::UnsupportedPlan)))}))
-		}).await.unwrap();
+		let response = service
+			.switch_codex_account_command(lease, &excluded, None, |result| {
+				let unsupported = matches!(
+					result,
+					Err(account_service::CodexAccountSwitchFailure::Lifecycle(
+						AccountLifecycleError::UnsupportedPlan
+					))
+				);
+				Ok(serde_json::json!({"unsupported": unsupported}))
+			})
+			.await
+			.unwrap();
 
 		assert_eq!(response["unsupported"], true);
 		assert_eq!(service.routing_control().await.unwrap(), routing_before);

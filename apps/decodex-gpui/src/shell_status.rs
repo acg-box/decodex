@@ -243,9 +243,9 @@ impl Shell {
 	fn account_notifications(&self, notices: &mut Vec<Notice>) {
 		let snapshot = &self.accounts;
 
-		if let Some(alias) = &snapshot.route_success_alias {
+		if let Some(alias) = &snapshot.codex_switch_success_alias {
 			notices.push(
-				Notice::new(format!("New conversations will use {alias}."), "", Recovery::Accounts)
+				Notice::new(format!("Codex is signed in as {alias}."), "", Recovery::Accounts)
 					.success(),
 			);
 		}
@@ -649,7 +649,7 @@ mod tests {
 			let shell = cx.new(|cx| Shell::new(window, cx, ConnectionView::Stopped));
 
 			shell.update(cx, |s, _| {
-				s.accounts.route_success_alias = Some("Build reserve".into());
+				s.accounts.codex_switch_success_alias = Some("Build reserve".into());
 				s.account_status = Some("Fixture account warning".into());
 			});
 

@@ -25,10 +25,10 @@ use crate::{
 	AccountLoginRequestEnvelope, AccountLoginStart, AccountLoginStatus, AccountObservationSignal,
 	AccountProfileEmailDto, AccountProfileResult, AccountRecoveryAction,
 	AccountRecoveryNudgeResult, AccountRecoveryPreparation, AccountRecoveryResult,
-	AccountResetCardOperationResult, AccountSelectionModeDto, AccountsResult, AgentActionDto,
-	AgentActivityDetailCursor, AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall,
-	AgentAppUiCallReview, AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest,
-	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
+	AccountResetCardOperationResult, AccountsResult, AgentActionDto, AgentActivityDetailCursor,
+	AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall, AgentAppUiCallReview,
+	AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult,
+	AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
 	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
 	AgentExecutionOverrides, AgentGuardianDetailResult, AgentGuardianReviewsResult,
 	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
@@ -3843,39 +3843,25 @@ impl AccountClient {
 		}
 	}
 
-	/// Refresh, project, and select one account through one daemon-owned Route command.
-	pub async fn route_account(
+	/// Switch the shared Codex sign-in through the Account Service.
+	pub async fn switch_codex_account(
 		&self,
 		account_id: EntityId,
 		idempotency_key: IdempotencyKey,
 	) -> Result<AccountCommandResponse, ClientFailure> {
-		self.route_account_with_confirmation(account_id, None, idempotency_key).await
+		self.switch_codex_account_with_confirmation(account_id, None, idempotency_key).await
 	}
 
-	/// Route with the confirmation from a previous refusal for this target and sign-in.
-	pub async fn route_account_with_confirmation(
+	/// Switch with the confirmation from a previous refusal for this target and sign-in.
+	pub async fn switch_codex_account_with_confirmation(
 		&self,
 		account_id: EntityId,
 		replace_shared_login: Option<Sha256Digest>,
 		idempotency_key: IdempotencyKey,
 	) -> Result<AccountCommandResponse, ClientFailure> {
 		self.execute(
-			CommandPayload::RouteAccount { account_id, replace_shared_login },
+			CommandPayload::SwitchCodexAccount { account_id, replace_shared_login },
 			None,
-			idempotency_key,
-		)
-		.await
-	}
-
-	/// Select balanced initial routing under one routing-control revision.
-	pub async fn set_balanced_account_selection(
-		&self,
-		expected_routing_revision: EntityRevision,
-		idempotency_key: IdempotencyKey,
-	) -> Result<AccountCommandResponse, ClientFailure> {
-		self.execute(
-			CommandPayload::SetBalancedAccountSelection,
-			Some(expected_routing_revision),
 			idempotency_key,
 		)
 		.await
@@ -3912,8 +3898,7 @@ impl AccountClient {
 				| CommandPayload::ImportAccountCredentialFile { .. }
 				| CommandPayload::SetAccountEnabled { .. }
 				| CommandPayload::LogoutAccount { .. }
-				| CommandPayload::RouteAccount { .. }
-				| CommandPayload::SetBalancedAccountSelection
+				| CommandPayload::SwitchCodexAccount { .. }
 				| CommandPayload::SetAccountOrder { .. }
 				| CommandPayload::RefreshAccount { .. }
 				| CommandPayload::RecoverAccountOperation { .. }
@@ -4252,18 +4237,9 @@ fn account_result_matches(
 			ResultPayload::AccountLoggedOut { account_id: result_id, tombstone_revision },
 		) => account_id == result_id && *tombstone_revision == entity_revision,
 		(
-			CommandPayload::RouteAccount { account_id, .. },
-			ResultPayload::AccountRouted { account, routing, projection_digest: _ },
-		) =>
-			account.account_id == *account_id
-				&& account.account_revision.0 > 0
-				&& routing.revision == entity_revision
-				&& routing.mode == AccountSelectionModeDto::Fixed(account_id.clone()),
-		(
-			CommandPayload::SetBalancedAccountSelection,
-			ResultPayload::AccountRoutingChanged { routing },
-		) =>
-			routing.revision == entity_revision && routing.mode == AccountSelectionModeDto::Balanced,
+			CommandPayload::SwitchCodexAccount { account_id, .. },
+			ResultPayload::CodexAccountSwitched { account, .. },
+		) => account.account_id == *account_id && account.account_revision == entity_revision,
 		(
 			CommandPayload::SetAccountOrder { order },
 			ResultPayload::AccountRoutingChanged { routing },

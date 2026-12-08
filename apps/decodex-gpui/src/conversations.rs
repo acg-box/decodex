@@ -913,6 +913,7 @@ impl Conversations {
 					| EventPayload::AccountLoggedOut { .. }
 					| EventPayload::AccountRoutingChanged { .. }
 					| EventPayload::AccountRouted { .. }
+					| EventPayload::CodexAccountSwitched { .. }
 					| EventPayload::DesktopSettingsChanged { .. }
 			) {
 			state.clear_catalog();

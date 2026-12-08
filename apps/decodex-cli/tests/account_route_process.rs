@@ -1,4 +1,4 @@
-//! Process-level account Route acceptance over the production service composition root.
+//! Process-level Codex account switching over the production service composition root.
 
 #![cfg(all(target_os = "macos", feature = "process-acceptance-fixture", debug_assertions))]
 #![allow(unused_crate_dependencies)]
@@ -27,8 +27,8 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::time;
 
-use decodex_core::{AccountId, AccountSelectionMode, DecodexRoot};
-use decodex_database::{RoutingControlOutcome, SqliteStore};
+use decodex_core::{AccountId, AccountRoutingControl, AccountSelectionMode, DecodexRoot};
+use decodex_database::SqliteStore;
 use decodex_protocol::{
 	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, ClientProfile,
 	CodexAuthProjectionResult, CommandError, CommandPayload, EntityId, EntityRevision,
@@ -185,10 +185,10 @@ max_entry_bytes = 65536
 
 		assert!(
 			row.revision == i64::try_from(expected_account_revision.0).expect("revision fits i64"),
-			"SQLite account revision must match the terminal Route result"
+			"SQLite account revision must match the terminal switch result"
 		);
 
-		let binding = row.credential.as_ref().expect("routed account must retain a binding");
+		let binding = row.credential.as_ref().expect("account must retain a binding");
 
 		assert!(
 			binding.provider.account_id() == provider,
@@ -215,10 +215,7 @@ max_entry_bytes = 65536
 		let routing =
 			store.read_account_routing_control().await.expect("read exact SQLite routing control");
 
-		assert!(
-			matches!(routing.mode, AccountSelectionMode::Fixed(ref selected) if selected == &account_id),
-			"SQLite routing control must select the exact account"
-		);
+		assert_eq!(routing.mode, AccountSelectionMode::Balanced);
 
 		let auth: Value = serde_json::from_slice(
 			&fs::read(self.home.join(".codex/auth.json")).expect("read isolated shared auth"),
@@ -246,30 +243,32 @@ max_entry_bytes = 65536
 		);
 	}
 
-	async fn auth_and_routing_snapshot(&self) -> (Vec<u8>, AccountSelectionMode) {
+	async fn auth_and_routing_snapshot(&self) -> (Vec<u8>, AccountRoutingControl) {
 		let auth = self.auth_bytes();
-		let routing = self.routing_mode().await;
+		let routing = self.routing_control().await;
 
 		(auth, routing)
 	}
 
-	async fn routing_mode(&self) -> AccountSelectionMode {
+	async fn routing_control(&self) -> AccountRoutingControl {
 		let store = SqliteStore::open(&self.root.paths()).expect("open routing snapshot store");
 
-		store.read_account_routing_control().await.expect("read routing snapshot").mode
+		store.read_account_routing_control().await.expect("read routing snapshot")
 	}
 
-	async fn set_balanced_routing(&self) {
-		let store = SqliteStore::open(&self.root.paths()).expect("open routing mutation store");
-		let routing = store.read_account_routing_control().await.expect("read routing revision");
-
-		assert!(matches!(
-			store
-				.set_balanced_account_selection(routing.revision)
-				.await
-				.expect("set isolated balanced routing"),
-			RoutingControlOutcome::Updated { .. }
-		));
+	fn seed_legacy_fixed_account(&self, account: &str) {
+		let db = Connection::open(self.root.paths().product_database_file())
+			.expect("open isolated routing database");
+		assert_eq!(
+			db.execute(
+				"UPDATE account_routing_control
+				 SET mode = 'fixed', fixed_account_id = ?1, revision = revision + 1
+				 WHERE singleton = 1",
+				[account],
+			)
+			.unwrap(),
+			1,
+		);
 	}
 
 	fn credential_bytes(&self, account: &str) -> Vec<u8> {
@@ -577,7 +576,7 @@ fn assert_outputs_have_no_credentials(outputs: [&[u8]; 3], tokens: [TokenFixture
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn actual_service_routes_a_b_a_restarts_and_routes_again_with_exact_readback() {
+async fn actual_service_switches_codex_sign_in_without_changing_automatic_routing() {
 	let fixture = Fixture::new();
 	let initial_a = fixture.tokens(PROVIDER_A, "a-initial");
 	let mut initial_b = fixture.tokens(PROVIDER_B, "b-initial");
@@ -616,10 +615,30 @@ async fn actual_service_routes_a_b_a_restarts_and_routes_again_with_exact_readba
 	)
 	.await;
 	wait_for_projection(&client, ACCOUNT_A).await;
+	let decodex_protocol::AccountInspectResult::Available(second_account) =
+		client.inspect(entity(ACCOUNT_B)).await.unwrap()
+	else {
+		panic!("second account is enrolled");
+	};
+	let disabled = client
+		.execute(
+			CommandPayload::SetAccountEnabled { account_id: entity(ACCOUNT_B), enabled: false },
+			Some(second_account.account_revision),
+			idempotency("disable-b-for-decodex"),
+		)
+		.await
+		.unwrap();
+	assert!(matches!(
+		disabled,
+		AccountCommandResponse::Applied { result, .. }
+			if matches!(result.as_ref(), ResultPayload::AccountChanged { account } if !account.enabled)
+	));
+	let routing = fixture.routing_control().await;
+	assert_eq!(routing.mode, AccountSelectionMode::Balanced);
 
 	let routed = route_account(&client, ACCOUNT_A, "process-route-initial-a")
 		.await
-		.expect("already projected account routes idempotently");
+		.expect("already selected login is idempotent");
 
 	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &initial_a, routed).await;
 
@@ -632,12 +651,19 @@ async fn actual_service_routes_a_b_a_restarts_and_routes_again_with_exact_readba
 		.expect("one retry succeeds after Codex exits");
 
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &routed_b, routed).await;
+	assert_eq!(fixture.routing_control().await, routing);
+	let after_switch = fixture.auth_bytes();
+	route_account(&client, ACCOUNT_A, "process-route-initial-a")
+		.await
+		.expect("a retry can still read the original receipt");
+	assert_eq!(fixture.auth_bytes(), after_switch, "replaying a receipt does not switch back");
 
 	let routed = route_account(&client, ACCOUNT_A, "process-route-a")
 		.await
-		.expect("RouteAccount A succeeds without a running Codex process");
+		.expect("switching back succeeds without a running Codex process");
 
 	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &initial_a, routed).await;
+	assert_eq!(fixture.routing_control().await, routing, "switching does not change routing");
 
 	let first_output = first.stop();
 
@@ -648,10 +674,7 @@ async fn actual_service_routes_a_b_a_restarts_and_routes_again_with_exact_readba
 	let restarted =
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 
-	assert!(
-		matches!(fixture.routing_mode().await, AccountSelectionMode::Fixed(ref account_id) if account_id.as_str() == ACCOUNT_B),
-		"startup must repair the post-auth/pre-routing crash window"
-	);
+	assert_eq!(fixture.routing_control().await, routing, "startup preserves automatic routing");
 	assert_eq!(fixture.auth_bytes(), interrupted_auth, "startup must not rewrite exact auth bytes");
 	assert!(
 		fixture.credential_bytes(ACCOUNT_B) == interrupted_credential,
@@ -661,23 +684,22 @@ async fn actual_service_routes_a_b_a_restarts_and_routes_again_with_exact_readba
 	let restarted_client = fixture.client();
 	let routed = route_account(&restarted_client, ACCOUNT_B, "process-route-b-after-restart")
 		.await
-		.expect("RouteAccount B is idempotent after startup reconciliation");
+		.expect("selecting the same Codex sign-in after restart succeeds");
 
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &routed_b, routed).await;
 
 	let restarted_output = restarted.stop();
 
-	fixture.set_balanced_routing().await;
-
+	fixture.seed_legacy_fixed_account(ACCOUNT_A);
 	let balanced_auth = fixture.auth_bytes();
 	let balanced_credential = fixture.credential_bytes(ACCOUNT_B);
 	let balanced =
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 
 	assert_eq!(
-		fixture.routing_mode().await,
-		AccountSelectionMode::Balanced,
-		"startup must not infer a fixed target while routing is balanced"
+		fixture.routing_control().await,
+		AccountRoutingControl { revision: routing.revision + 2, ..routing },
+		"startup restores automatic selection and keeps the account order",
 	);
 	assert_eq!(fixture.auth_bytes(), balanced_auth, "balanced startup must not rewrite auth");
 	assert!(
@@ -775,9 +797,13 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	assert!(matches!(logout, AccountCommandResponse::Applied { .. }));
 	let stored_target = fixture.credential_bytes(ACCOUNT_B);
 	let before = fixture.auth_and_routing_snapshot().await;
-	let request = |key| client.route_account(entity(ACCOUNT_B), idempotency(key));
+	let request = |key| client.switch_codex_account(entity(ACCOUNT_B), idempotency(key));
 	let confirm = |digest, key| {
-		client.route_account_with_confirmation(entity(ACCOUNT_B), Some(digest), idempotency(key))
+		client.switch_codex_account_with_confirmation(
+			entity(ACCOUNT_B),
+			Some(digest),
+			idempotency(key),
+		)
 	};
 	let prompt = |response| match response {
 		AccountCommandResponse::Rejected {
@@ -797,7 +823,7 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	);
 	assert!(fixture.auth_and_routing_snapshot().await == before);
 	let different_target = client
-		.route_account_with_confirmation(
+		.switch_codex_account_with_confirmation(
 			entity(other_id),
 			Some(first.clone()),
 			idempotency("different-target"),
@@ -887,34 +913,26 @@ async fn route_account(
 	key: &str,
 ) -> Result<EntityRevision, AccountCommandRejectionDto> {
 	let response = client
-		.route_account(entity(account), idempotency(key))
+		.switch_codex_account(entity(account), idempotency(key))
 		.await
-		.expect("dispatch synchronous RouteAccount");
+		.expect("dispatch Codex account switch");
 
 	match response {
 		AccountCommandResponse::Applied { result, .. } => match *result {
-			ResultPayload::AccountRouted { account: routed, routing, .. } => {
-				assert_eq!(
-					routed.account_id.as_str(),
-					account,
-					"Route result account must be exact"
-				);
-				assert!(
-					matches!(routing.mode, decodex_protocol::AccountSelectionModeDto::Fixed(ref selected) if selected.as_str() == account),
-					"Route result routing mode must be exact"
-				);
+			ResultPayload::CodexAccountSwitched { account: routed, .. } => {
+				assert_eq!(routed.account_id.as_str(), account, "switch result account must match");
 
 				Ok(routed.account_revision)
 			},
-			_ => panic!("RouteAccount returned an unrelated credential-negative result"),
+			_ => panic!("Codex switch returned an unrelated result"),
 		},
 		AccountCommandResponse::Rejected {
 			error: CommandError::AccountCommandRejected { rejection, .. },
 		} => Err(rejection),
 		AccountCommandResponse::Rejected { error } =>
-			panic!("RouteAccount was rejected: {error:?}"),
+			panic!("Codex switch was rejected: {error:?}"),
 		AccountCommandResponse::PotentiallyDispatched { failure } => {
-			panic!("RouteAccount acceptance was uncertain: {failure:?}")
+			panic!("Codex switch outcome was uncertain: {failure:?}")
 		},
 	}
 }

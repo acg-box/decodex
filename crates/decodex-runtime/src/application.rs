@@ -38,7 +38,7 @@ use crate::{
 	},
 	account_service::{
 		AccountLifecycleError, AccountManualRecoveryAction, AccountManualRecoveryOutcome,
-		AccountRouteCommit, AccountRouteFailure, AccountRouteResult, AccountService,
+		AccountService, CodexAccountSwitchFailure, CodexAccountSwitchResult,
 		CodexAuthProjectionInspection,
 	},
 	agent, agent_app_ui_receipt, agent_detail, agent_guardian,
@@ -1213,17 +1213,33 @@ impl ServiceApplication {
 					})
 					.await
 			},
-			CommandPayload::RouteAccount { account_id, replace_shared_login } => {
+			CommandPayload::SwitchCodexAccount { account_id, replace_shared_login } => {
 				let account_id = account_id_from_wire(account_id)?;
 
 				service
-					.route_account_command_sync(
+					.switch_codex_account_command(
 						lease,
 						&account_id,
 						replace_shared_login.as_ref().map(Sha256Digest::as_str),
-						|result| encode_account_command_receipt(&account_route_result(result)),
+						|result| {
+							encode_account_command_receipt(&codex_account_switch_result(result))
+						},
 					)
 					.await
+			},
+
+			CommandPayload::RouteAccount { .. } => {
+				let rejection = account_rejection(AccountCommandRejectionDto::InvalidRequest, None);
+				let ProductStore::Available(store) = &self.store else {
+					return Err(CommandError::AcceptanceUnknown);
+				};
+				let response = encode_account_command_receipt(&Err(rejection))
+					.map_err(map_account_store_command_error)?;
+				store
+					.complete_account_command(lease, &response)
+					.await
+					.map_err(map_account_store_command_error)?;
+				return decode_completed_account_command(Ok(response));
 			},
 			CommandPayload::RecoverAccountOperation { operation_id, action } => {
 				let operation_id = operation_id_from_wire(operation_id)?;
@@ -2740,6 +2756,7 @@ impl Application for ServiceApplication {
 			| CommandPayload::SetAccountEnabled { .. }
 			| CommandPayload::LogoutAccount { .. }
 			| CommandPayload::RouteAccount { .. }
+			| CommandPayload::SwitchCodexAccount { .. }
 			| CommandPayload::SetBalancedAccountSelection
 			| CommandPayload::SetAccountOrder { .. }
 			| CommandPayload::RefreshAccount { .. }
@@ -3946,8 +3963,6 @@ const fn lifecycle_readiness_dto(
 
 const fn selection_recovery_dto(recovery: AccountSelectionRecovery) -> AccountSelectionRecoveryDto {
 	match recovery {
-		AccountSelectionRecovery::ConfigureFixedAccount =>
-			AccountSelectionRecoveryDto::ConfigureFixedAccount,
 		AccountSelectionRecovery::EnableAccount => AccountSelectionRecoveryDto::EnableAccount,
 		AccountSelectionRecovery::EnrollCredentials =>
 			AccountSelectionRecoveryDto::EnrollCredentials,
@@ -3990,6 +4005,8 @@ fn account_command_descriptor(
 		CommandPayload::LogoutAccount { account_id, .. } =>
 			(AccountCommandKind::Logout, account_id.as_str()),
 		CommandPayload::RouteAccount { .. } => (AccountCommandKind::Route, "account-routing"),
+		CommandPayload::SwitchCodexAccount { account_id, .. } =>
+			(AccountCommandKind::SwitchCodexAccount, account_id.as_str()),
 		CommandPayload::SetBalancedAccountSelection =>
 			(AccountCommandKind::SetBalancedSelection, "account-routing"),
 		CommandPayload::SetAccountOrder { .. } =>
@@ -4034,7 +4051,8 @@ fn validate_account_command_envelope(command: &CommandEnvelope) -> Result<(), Co
 			let _ = account_id_from_wire(account_id)?;
 			let _ = required_expected_revision(command)?;
 		},
-		CommandPayload::RouteAccount { account_id, .. } => {
+		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::RouteAccount { account_id, .. } => {
 			let _ = account_id_from_wire(account_id)?;
 
 			if command.expected_revision.is_some() {
@@ -4124,61 +4142,44 @@ fn account_routing_publication(
 	})
 }
 
-fn account_routed_publication(
-	commit: AccountRouteCommit,
+fn codex_account_switched_publication(
+	switch: CodexAccountSwitchResult,
 ) -> Result<ApplicationPublication, CommandError> {
-	let account = account_dto(commit.account)
-		.map_err(|_| application_unavailable("account Route result is incompatible"))?;
-	let routing = routing_dto(commit.routing)
-		.map_err(|_| application_unavailable("account Route result is incompatible"))?;
-
-	if routing.mode != AccountSelectionModeDto::Fixed(account.account_id.clone()) {
-		return Err(application_unavailable("account Route result is incompatible"));
-	}
-
-	let projection_digest = Sha256Digest::new(commit.projection_digest)
-		.map_err(|_| application_unavailable("account Route result is incompatible"))?;
-	let entity_id = decodex_protocol::EntityId::new("account-routing")
-		.expect("account routing entity is bounded");
+	let account = account_dto(switch.account)
+		.map_err(|_| application_unavailable("Codex sign-in result is incompatible"))?;
+	let projection_digest = Sha256Digest::new(switch.projection_digest)
+		.map_err(|_| application_unavailable("Codex sign-in result is incompatible"))?;
 
 	Ok(ApplicationPublication {
 		channel: Channel::AccountsHealth,
-		entity_id,
-		entity_revision: routing.revision,
-		result: ResultPayload::AccountRouted {
+		entity_id: account.account_id.clone(),
+		entity_revision: account.account_revision,
+		result: ResultPayload::CodexAccountSwitched {
 			account: Box::new(account.clone()),
-			routing: routing.clone(),
 			projection_digest: projection_digest.clone(),
 		},
-		event: EventPayload::AccountRouted {
-			account: Box::new(account),
-			routing,
-			projection_digest,
-		},
+		event: EventPayload::CodexAccountSwitched { account: Box::new(account), projection_digest },
 	})
 }
 
-fn account_route_result(
-	result: Result<AccountRouteResult, AccountRouteFailure>,
+fn codex_account_switch_result(
+	result: Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
 ) -> Result<ApplicationPublication, CommandError> {
 	match result {
-		Ok(AccountRouteResult::Committed(commit)) => account_routed_publication(*commit),
-		Err(AccountRouteFailure::Lifecycle(error)) => Err(account_route_command_error(error)),
-		Err(AccountRouteFailure::ReplaceSharedLogin { source_label, confirmation }) =>
+		Ok(switch) => codex_account_switched_publication(switch),
+		Err(CodexAccountSwitchFailure::Lifecycle(error)) =>
+			Err(codex_account_switch_command_error(error)),
+		Err(CodexAccountSwitchFailure::ReplaceSharedLogin { source_label, confirmation }) =>
 			Err(CommandError::SharedLoginReplacementRequired {
 				source_label: WireText::new(source_label)
 					.map_err(|_| application_unavailable("invalid shared sign-in label"))?,
 				confirmation: Sha256Digest::new(confirmation)
-					.expect("route confirmation is a SHA-256 digest"),
+					.expect("sign-in confirmation is a SHA-256 digest"),
 			}),
-		Err(AccountRouteFailure::Routing(outcome)) => match routing_command_result(&outcome) {
-			Err(error) => Err(error),
-			Ok(_) => Err(application_unavailable("account Route result is incompatible")),
-		},
 	}
 }
 
-fn account_route_command_error(error: AccountLifecycleError) -> CommandError {
+fn codex_account_switch_command_error(error: AccountLifecycleError) -> CommandError {
 	match error {
 		AccountLifecycleError::NotReady(AccountLifecycleReadiness::CredentialAbsent)
 		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned)
