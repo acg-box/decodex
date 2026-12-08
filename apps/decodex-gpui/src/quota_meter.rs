@@ -155,7 +155,7 @@ impl RenderOnce for QuotaMeter {
 			reset_width: gpui::px(132.),
 			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
 			track: ui_theme::rgb(ui_theme::TEXT_MUTED).opacity(0.18),
-			healthy: ui_theme::rgb(ui_theme::BLUE),
+			healthy: ui_theme::ColorScheme::current().usage_chart_ink(),
 			warning: ui_theme::rgb(WARNING),
 			critical: ui_theme::rgb(ERROR),
 		});

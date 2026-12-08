@@ -52,11 +52,7 @@ pub(super) fn summary(
 	if !needs_login || switch.current {
 		let target = id.clone();
 		let shell_ref = cx.weak_entity();
-		let ink = if switch.current {
-			colors.detail_colors().usage_chart_ink()
-		} else {
-			colors.secondary
-		};
+		let ink = if switch.current { colors.accent() } else { colors.secondary };
 		controls = controls.child(
 			action(
 				"menu-codex-switch",
@@ -102,7 +98,7 @@ pub(super) fn summary(
 				if enabled { "Disable for Decodex" } else { "Enable for Decodex" },
 				can_manage,
 				icon(if enabled { Symbol::PowerOn } else { Symbol::PowerOff }, 16.)
-					.tint(if enabled { colors.accent } else { colors.secondary }),
+					.tint(if enabled { colors.accent() } else { colors.secondary }),
 				move |_, cx| {
 					let _ =
 						owner.update(cx, |s, sx| s.set_account_enabled(&power_id, !enabled, sx));
@@ -115,7 +111,7 @@ pub(super) fn summary(
 			} else {
 				gpui::accesskit::Toggled::False
 			})
-			.text_color(if enabled { colors.accent } else { colors.secondary });
+			.text_color(if enabled { colors.accent() } else { colors.secondary });
 		controls = controls.child(power);
 	}
 
@@ -157,7 +153,7 @@ pub(super) fn summary(
 			.hover_hint("Drag to reorder accounts")
 			.opacity(f32::from(grabbed))
 			.group_hover(group.clone(), |style| style.opacity(1.))
-			.hover(move |s| s.text_color(colors.accent))
+			.hover(move |s| s.text_color(colors.accent()))
 			.cursor(if grabbed { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
 			.on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
 				cx.stop_propagation();
@@ -356,7 +352,7 @@ impl QuotaDates {
 			reset_width: self.width,
 			secondary: colors.secondary,
 			track: colors.secondary.opacity(if colors.primary.r > 0.5 { 0.20 } else { 0.16 }),
-			healthy: colors.accent,
+			healthy: colors.accent(),
 			warning: colors.warning,
 			critical: colors.critical,
 		}

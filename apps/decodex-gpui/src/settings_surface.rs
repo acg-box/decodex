@@ -1041,6 +1041,7 @@ impl SettingsSurface {
 		}
 
 		let enabled = self.snapshot.settings.is_some_and(|s| s.auto_activate_quota);
+		let colors = ui_theme::ColorScheme::current();
 
 		switch::settings_switch(
 			"quota-activation-toggle",
@@ -1049,6 +1050,7 @@ impl SettingsSurface {
 			enabled,
 			self.snapshot.can_toggle,
 		)
+		.accent(colors.usage_chart_ink(), colors.on_usage_chart_ink())
 		.on_change(cx.listener(|s, _, _, cx| s.toggle_quota(cx)))
 		.into_any_element()
 	}

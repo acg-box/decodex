@@ -86,10 +86,10 @@ use crate::{
 	ui_motion::{self, SmoothControl},
 	ui_theme::{
 		self, ACCENT, BLUE, CANVAS, CHROME_CONTROL_SIZE, COMPOSER_MATERIAL, CONTENT_MATERIAL,
-		CONTROL_ACTIVE_FILL, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, CONTROL_SELECTED_FILL,
-		CONTROL_SELECTED_HOVER, FONT_FAMILY, HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL,
-		SELECTED_BORDER, SELECTED_FILL, SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET,
-		SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
+		CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, CONTROL_SELECTED_FILL, CONTROL_SELECTED_HOVER,
+		FONT_FAMILY, HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL, SELECTED_BORDER,
+		SELECTED_FILL, SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET, SETTINGS_LABEL_SIZE,
+		SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
 	},
 };
 use account_activity::AccountActivity;
@@ -3845,7 +3845,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 				.overflow_hidden()
 				.when(snapshot.can_manage, |row| {
 					row.drag_over::<AccountDrag>(|style, _, _, _| {
-						style.bg(ui_theme::rgba(0x8baaf72a))
+						style.bg(ui_theme::ColorScheme::current().usage_chart_ink().opacity(0.16))
 					})
 					.on_drop(cx.listener(
 						move |s, drag: &AccountDrag, _, cx| s.drop_account(drag, &target, cx),
@@ -3889,19 +3889,19 @@ fn account_login_replacement(
 	let confirmation = prompt.confirmation.clone();
 	let can_replace = shell.accounts.can_switch_codex && codex_switch_available(account);
 	let replace =
-		account_login_button("replace-shared-login", "Replace sign-in and switch", can_replace)
+		account_settings_button("replace-shared-login", "Replace sign-in and switch", can_replace)
 			.when(can_replace, |button| {
 				button.on_click(cx.listener(move |shell, _, _, cx| {
 					shell.switch_codex_account(&target, Some(confirmation.clone()), cx);
 				}))
 			});
-	let cancel = ui_theme::settings_button("cancel-shared-login", "Cancel").on_click(cx.listener(
-		|shell, _, _, cx| {
+	let cancel = account_settings_button("cancel-shared-login", "Cancel", true).on_click(
+		cx.listener(|shell, _, _, cx| {
 			shell.accounts_controller.cancel_shared_login_replacement();
 			shell.synchronize_accounts();
 			cx.notify();
-		},
-	));
+		}),
+	);
 	Some(
 		gpui::div()
 			.px_3()
@@ -4118,7 +4118,7 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 			.child(tone.icon())
 			.child(ui_theme::settings_label(title, detail))
 			.child(
-				ui_theme::settings_button(id, label)
+				account_settings_button(id, label, true)
 					.on_click(cx.listener(move |shell, _, _, cx| recover(shell, cx)))
 					.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
 						if !event.is_held
@@ -4153,7 +4153,7 @@ fn account_login_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement 
 			("account-login-browser", "Add account", AccountLoginMethod::BrowserRedirect),
 			("account-login-device", "Device code", AccountLoginMethod::DeviceCode),
 		] {
-			actions = actions.child(account_login_button(id, label, can_start).when(
+			actions = actions.child(account_settings_button(id, label, can_start).when(
 				can_start,
 				|button| {
 					button.on_click(cx.listener(move |shell, _, _, cx| {
@@ -4172,17 +4172,17 @@ fn account_login_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement 
 	{
 		actions = actions
 			.child(
-				account_login_button("account-login-copy", copy_label, true)
+				account_settings_button("account-login-copy", copy_label, true)
 					.on_click(cx.listener(|shell, _, _, cx| shell.copy_account_login_value(cx))),
 			)
 			.child(
-				account_login_button("account-login-open", "Open sign-in page", true)
+				account_settings_button("account-login-open", "Open sign-in page", true)
 					.on_click(cx.listener(|shell, _, _, cx| shell.open_account_login_url(cx))),
 			);
 	}
 	if busy {
 		actions = actions.child(
-			account_login_button("account-login-cancel", "Cancel", true)
+			account_settings_button("account-login-cancel", "Cancel", true)
 				.on_click(cx.listener(|shell, _, _, cx| shell.cancel_account_login(cx))),
 		);
 	}
@@ -4256,15 +4256,27 @@ fn account_login_prompt(code: String, url: String) -> AnyElement {
 		.into_any_element()
 }
 
-fn account_login_button(id: &'static str, label: &'static str, enabled: bool) -> Stateful<Div> {
-	let button = if !enabled {
-		ui_theme::settings_button_base(id, label).cursor_default().opacity(0.55)
-	} else if matches!(id, "account-login-browser" | "replace-shared-login") {
-		ui_theme::settings_primary_button(id, label)
+fn account_settings_button(id: &'static str, label: &'static str, enabled: bool) -> Stateful<Div> {
+	let button = ui_theme::settings_button_base(id, label);
+	if !enabled {
+		return button.cursor_default().opacity(0.55).tab_index(-1);
+	}
+
+	let palette = ui_theme::ColorScheme::current();
+	let ink = palette.usage_chart_ink();
+	let button = button.cursor_pointer().focus_visible(move |style| style.border_color(ink));
+	if matches!(id, "account-login-browser" | "replace-shared-login") {
+		button
+			.bg(ink)
+			.border_color(ui_theme::rgba(0))
+			.text_color(palette.on_usage_chart_ink())
+			.hover(|style| style.opacity(0.9))
+			.active(|style| style.opacity(0.8))
 	} else {
-		ui_theme::settings_button(id, label)
-	};
-	button.tab_index(if enabled { 0 } else { -1 })
+		button
+			.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+			.active(|style| style.bg(ui_theme::rgba(PRESSED_FILL)))
+	}
 }
 
 fn account_login_status_label(status: &AccountLoginStatus) -> String {
@@ -4658,7 +4670,7 @@ fn account_power_control(
 		Tone::Neutral,
 	)
 	.when(busy, |button| button.opacity(1.0))
-	.when(enabled, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
+	.when(enabled, |button| button.text_color(ui_theme::ColorScheme::current().usage_chart_ink()))
 	.role(Role::Switch)
 	.aria_label(format!("Account {} enabled for Decodex", account.alias.as_str()))
 	.aria_toggled(if enabled { Toggled::True } else { Toggled::False })
@@ -4812,8 +4824,12 @@ fn account_row_action(
 	} else {
 		ui_theme::rgba(crate::ui_theme::HOVER_FILL)
 	};
-	let focus_fill =
-		ui_theme::rgb(if emphasized { ink } else { CONTROL_ACTIVE_FILL }).opacity(0.15);
+	let focus_fill = if emphasized {
+		ui_theme::rgb(ink)
+	} else {
+		ui_theme::ColorScheme::current().usage_chart_ink()
+	}
+	.opacity(0.15);
 
 	gpui::div()
 		.id((id, index))
@@ -6264,6 +6280,11 @@ fn settings_navigation(
 	let mut rows = Vec::with_capacity(SETTINGS_SECTIONS.len());
 	let position =
 		ui_motion::value("settings-selection-position", selected_index as f32, window, cx);
+	let selection = if shell.settings_selected == Destination::Accounts {
+		ui_theme::ColorScheme::current().usage_chart_ink().opacity(0.15)
+	} else {
+		ui_theme::rgba(SELECTED_FILL)
+	};
 
 	for (section_index, (destination, category, label)) in SETTINGS_SECTIONS.into_iter().enumerate()
 	{
@@ -6344,7 +6365,7 @@ fn settings_navigation(
 						.w_full()
 						.h(gpui::px(SETTINGS_NAV_ROW_HEIGHT))
 						.rounded(gpui::px(6.))
-						.bg(ui_theme::rgba(SELECTED_FILL)),
+						.bg(selection),
 				)
 				.children(rows),
 		)
@@ -7206,6 +7227,23 @@ mod tests {
 	impl Render for AccountPowerView {
 		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 			self.0.update(cx, |_, cx| shell::account_power_control(&self.1, 0, true, false, cx))
+		}
+	}
+
+	#[test]
+	fn account_settings_primary_action_uses_the_usage_chart_palette() {
+		use gpui::Styled as _;
+		use ui_theme::{ColorScheme, appearance::Theme};
+
+		for appearance in [Theme::Light, Theme::Dark] {
+			ui_theme::appearance::with_theme(appearance, || {
+				let palette = ColorScheme::current();
+				let mut button =
+					shell::account_settings_button("account-login-browser", "Add account", true);
+				let style = button.style();
+				assert_eq!(style.background, Some(palette.usage_chart_ink().into()));
+				assert_eq!(style.text.color, Some(palette.on_usage_chart_ink().into()));
+			});
 		}
 	}
 
