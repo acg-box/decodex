@@ -38,7 +38,7 @@ let symbols = [
     "shield-lock": "lock.shield",
     "eye": "eye",
     "eye-slash": "eye.slash",
-    "account-switch": "person.crop.circle",
+    "account-switch": "arrow.left.arrow.right",
     "fork": "arrow.triangle.branch",
     "account-sign-in": "person.crop.circle.badge.plus",
     "reset-cards": "arrow.clockwise",

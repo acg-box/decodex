@@ -121,11 +121,11 @@
       "completedRunId": "51cce0dd-3160-4a59-9159-f4e19b5efacf"
     },
     "/openwiki/operations/accounts-and-routing.md": {
-      "gitHead": "5db59310a152715172d0c000af334bb912946c5e",
-      "sourceFingerprint": "sha256:13692f710b330a91d57ffc20acae88e06cc0ffe25c57c5cf3aad8f6c776fea60",
-      "pageVersion": "sha256:ed26292a84c23213ff55f65fc58f265104c9becc5964dbd6ef6686253608fc26",
+      "pageVersion": "sha256:4e72fc68cae8a9c7d76b0f083984aa429d9b9fac23661bfa74536cd60ee654c5",
       "completedBy": "codex",
-      "completedRunId": "a1e6f9a2-3989-46d8-abf2-07b3c5974324"
+      "completedRunId": "ad18f33e-fd3f-4f3e-9762-6df77d4bda88",
+      "gitHead": "6660134848043226183f1bbbe6bc7ed40a772597",
+      "sourceFingerprint": "sha256:a5b0e3e6ddc9efe3dba790583cf52caedbf8c49199fc70969ea573f38261ddfd"
     },
     "/openwiki/operations/codex-upstream-autopilot.md": {
       "gitHead": "62fbd91211de996899da0bc89cbce3852435da0c",
@@ -156,11 +156,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/operations/reset-cards.md": {
+      "gitHead": "4c48537100e663179d14e09aac058d67d2c33d93",
+      "sourceFingerprint": "sha256:98e515ce803f4e9b5c04a2cabc6b43aa0789b14436f505aadb957b1abbbf3d9e",
       "pageVersion": "sha256:66528dcd4204033d09689bb67a07993793b9f709aff4ffdd40dde1c27c41c975",
       "completedBy": "codex",
-      "completedRunId": "0669430a-6c4e-401d-b7fa-10ebe2e73616",
-      "gitHead": "4c48537100e663179d14e09aac058d67d2c33d93",
-      "sourceFingerprint": "sha256:98e515ce803f4e9b5c04a2cabc6b43aa0789b14436f505aadb957b1abbbf3d9e"
+      "completedRunId": "0669430a-6c4e-401d-b7fa-10ebe2e73616"
     },
     "/openwiki/operations/wiki-maintenance.md": {
       "gitHead": "6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0",
