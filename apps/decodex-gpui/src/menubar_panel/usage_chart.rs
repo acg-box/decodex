@@ -46,7 +46,7 @@ impl Series {
 		let total = self.buckets.iter().copied().fold(0u64, u64::saturating_add);
 		let last = self.first + Duration::days((DAYS - 1) as i64);
 		let palette = colors.detail_colors();
-		let ink = palette.usage_chart_ink();
+		let ink = colors.accent();
 		let (low, high) = if palette.is_light() { (0.36, 0.86) } else { (0.30, 0.65) };
 		let separator = colors.primary.opacity(if palette.is_light() { 0.11 } else { 0.085 });
 		div()

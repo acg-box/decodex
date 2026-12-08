@@ -50,8 +50,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-09b3beef4edae7dd8ae45261
+    resource: repo://apps/decodex-gpui/src/status_item_host.rs
   - id: openwiki-source-fe671b38d0336d4630edcd46
     resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
+  - id: openwiki-source-1b1f8653954117c3fd5fc77c
+    resource: repo://apps/decodex-gpui/src/ui_palette.rs
   - id: openwiki-source-07160a5020b6489730edb024
     resource: repo://crates/decodex-codex/src/account_api.rs
   - id: openwiki-source-73b0f94b6800ed56c9882231
@@ -90,10 +94,10 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T16:31:08.480Z" }
+generated: { by: "codex", at: "2026-12-08T17:07:09.089Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T16:31:08.480Z
+    at: 2026-12-08T17:07:09.089Z
 ---
 
 # Account routing and recovery
@@ -156,11 +160,15 @@ The public local socket regression checks that a cold workspace with unverified 
 
 The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu refreshes account details as needed. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
+Before the native menu opens, Decodex measures the cards, positions the hidden panel and redraws GPUI with the actual viewport. Cards that fit are visible on the first frame. If the list is taller than the available space, scroll the account list to reach the remaining cards.
+
 Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
 Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
 
 GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+
+Settings and Menu Bar share the usage chart’s blue-gray for affirmative account controls and healthy quota meters. Both views use the same color for their usage charts. Warning and critical quota states retain their own colors.
 
 During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 

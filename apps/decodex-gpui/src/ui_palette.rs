@@ -120,8 +120,18 @@ impl ColorScheme {
 		gpui::rgb(self.palette().resolve(token))
 	}
 
+	/// Account controls and usage charts share the menu palette in either appearance.
 	pub(crate) fn usage_chart_ink(self) -> Rgba {
-		self.rgb(if self.is_light() { super::INFO } else { super::BLUE })
+		let palette = ColorTheme::Decodex.palette(self.appearance);
+		gpui::rgb(if self.is_light() { palette.status_info } else { palette.blue })
+	}
+
+	pub(crate) fn on_usage_chart_ink(self) -> Rgba {
+		if self.is_light() {
+			gpui::rgb(0xffffff)
+		} else {
+			gpui::rgb(ColorTheme::Decodex.palette(self.appearance).canvas)
+		}
 	}
 
 	pub(crate) fn hex(self, token: u32) -> u32 {

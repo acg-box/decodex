@@ -9,7 +9,7 @@ use gpui::{
 
 use crate::{
 	account_profile::AccountProfileLoadState,
-	shell::{AccountProfileSnapshot, Shell, WB_BLUE, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
+	shell::{AccountProfileSnapshot, Shell, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
 	ui_feedback::{self, Feedback},
 	ui_theme,
 };
@@ -240,6 +240,7 @@ fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyEle
 
 pub(super) fn chart(records: &[AccountProfileDailyUsageDto]) -> Option<AnyElement> {
 	let peak = records.iter().map(|day| day.tokens).max()?.max(1);
+	let usage_ink = ui_theme::ColorScheme::current().usage_chart_ink();
 	Some(
 		gpui::div()
 			.id("account-activity-chart")
@@ -263,7 +264,7 @@ pub(super) fn chart(records: &[AccountProfileDailyUsageDto]) -> Option<AnyElemen
 						(18. * (day.tokens as f32 / peak as f32).sqrt()).max(2.)
 					}))
 					.rounded(gpui::px(1.5))
-					.bg(ui_theme::rgb(if day.tokens == 0 { WB_TEXT_FAINT } else { WB_BLUE })
+					.bg(if day.tokens == 0 { ui_theme::rgb(WB_TEXT_FAINT) } else { usage_ink }
 						.opacity(0.65))
 					.hover_hint(tip.clone())
 			}))

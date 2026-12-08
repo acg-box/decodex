@@ -31,6 +31,7 @@ pub(crate) struct Switch {
 	label: SharedString,
 	enabled: bool,
 	interactive: bool,
+	accent: Option<(Rgba, Rgba)>,
 	description: Option<&'static str>,
 	change: Option<Change>,
 }
@@ -49,11 +50,16 @@ impl Switch {
 
 		self
 	}
+
+	pub(crate) fn accent(mut self, track: Rgba, thumb: Rgba) -> Self {
+		self.accent = Some((track, thumb));
+		self
+	}
 }
 
 impl RenderOnce for Switch {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let Self { id, knob, label, enabled, interactive, description, change } = self;
+		let Self { id, knob, label, enabled, interactive, accent, description, change } = self;
 		let state =
 			window.use_keyed_state(SharedString::from(format!("{id}-gesture")), cx, |_, _| {
 				State::default()
@@ -71,7 +77,12 @@ impl RenderOnce for Switch {
 			.filter(|g| g.dragging)
 			.map_or(f32::from(enabled), |g| g.position);
 		let position = ui_motion::direct_value(knob.clone(), target, dragging, window, cx);
-		let thumb = if Theme::current() == Theme::Dark {
+		let focus = accent.map_or_else(|| ui_theme::rgb(ACCENT), |(track, _)| track);
+		let active_track =
+			accent.map_or_else(|| ui_theme::rgb(CONTROL_ACTIVE_FILL), |(track, _)| track);
+		let thumb = if let Some((_, ink)) = accent {
+			gpui::rgb(0xffffff).blend(ink.opacity(position))
+		} else if Theme::current() == Theme::Dark {
 			ui_theme::rgb(TEXT).blend(ui_theme::rgb(ON_PRIMARY).opacity(position))
 		} else {
 			gpui::rgb(0xffffff)
@@ -101,7 +112,7 @@ impl RenderOnce for Switch {
 			.border_color(ui_theme::rgba(0))
 			.opacity(if interactive { 1. } else { 0.45 })
 			.when(interactive, |d| d.cursor_pointer().hover(|d| d.opacity(0.86)))
-			.focus_visible(|d| d.border_color(ui_theme::rgb(ACCENT)))
+			.focus_visible(move |d| d.border_color(focus))
 			.when(interactive, |d| {
 				d.on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
 					down.update(cx, |s, cx| {
@@ -148,7 +159,7 @@ impl RenderOnce for Switch {
 					}
 				})
 			})
-			.child(switch_track(track, knob, position, thumb))
+			.child(switch_track(track, knob, position, thumb, active_track))
 			.child(pointer_events(state, enabled, interactive, change))
 	}
 }
@@ -197,6 +208,7 @@ pub(crate) fn settings_switch(
 		label: label.into(),
 		enabled,
 		interactive,
+		accent: None,
 		description: None,
 		change: None,
 	}
@@ -207,6 +219,7 @@ fn switch_track(
 	knob: SharedString,
 	position: f32,
 	thumb: Rgba,
+	active_track: Rgba,
 ) -> Stateful<Div> {
 	gpui::div()
 		.id(track.clone())
@@ -218,7 +231,7 @@ fn switch_track(
 		.flex()
 		.items_center()
 		.rounded_full()
-		.bg(ui_theme::rgb(LINE_STRONG).blend(ui_theme::rgb(CONTROL_ACTIVE_FILL).opacity(position)))
+		.bg(ui_theme::rgb(LINE_STRONG).blend(active_track.opacity(position)))
 		.child(
 			gpui::div()
 				.ml(gpui::px(position * TRAVEL))

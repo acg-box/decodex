@@ -128,10 +128,7 @@ impl MenuController {
 				if item.visible()
 					&& owner.upgrade().is_some_and(|owner| owner.content_size.get() == Some(size))
 				{
-					item.resize(
-						f64::from(f32::from(size.width)),
-						f64::from(f32::from(size.height)),
-					);
+					item.resize(size);
 				}
 			})
 			.detach();
@@ -214,21 +211,39 @@ impl MenuController {
 			.spawn(async move {
 				let Some(owner) = owner.upgrade() else { return };
 				if owner.window.get() == Some(window) && owner.opening.replace(false) {
-					if existing.is_some() {
-						// The hidden window can still contain the last dialog or account layout.
-						app.update(|cx| {
-							let _ =
-								gpui::AnyWindowHandle::from(window).update(cx, |_, window, cx| {
-									window.refresh();
-									window.draw(cx).clear(cx);
-								});
+					let window = gpui::AnyWindowHandle::from(window);
+					// Measure the current cards while the menu is hidden, including on its first
+					// open.
+					app.update(|cx| {
+						let _ = window.update(cx, |_, window, cx| {
+							window.refresh();
+							window.draw(cx).clear(cx);
 						});
-					}
-					let size = owner.content_size.get().unwrap_or(initial);
-					if !item
-						.show(f64::from(f32::from(size.width)), f64::from(f32::from(size.height)))
-					{
+					});
+					let measured = owner.content_size.get().unwrap_or(initial);
+					let Some(viewport) = item.prepare(measured) else {
 						app.update(|cx| owner.close(cx));
+						return;
+					};
+					// The Metal backing can stay the same size as the native viewport grows.
+					// Reconcile the GPUI clip before displaying the hidden window.
+					app.update(|cx| {
+						let _ = window.update(cx, |_, window, cx| {
+							if window.viewport_size() != viewport {
+								window.bounds_changed(cx);
+							} else {
+								window.refresh();
+							}
+							window.draw(cx).clear(cx);
+						});
+					});
+					if !item.show() {
+						app.update(|cx| owner.close(cx));
+					} else if let Some(size) =
+						owner.content_size.get().filter(|size| *size != measured)
+					{
+						// A change measured while hidden did not have a visible resize to queue.
+						item.resize(size);
 					}
 				}
 			})

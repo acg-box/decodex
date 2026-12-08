@@ -226,7 +226,7 @@ impl MenuBarPanel {
 					gpui::svg()
 						.data(logo().as_bytes())
 						.size(px(17.))
-						.text_color(self.colors.accent),
+						.text_color(self.colors.accent()),
 				)
 				.child(
 					div()
@@ -245,7 +245,7 @@ impl MenuBarPanel {
 				}))
 				.child(
 					ui_theme::inline_action_group()
-						.text_color(self.colors.accent)
+						.text_color(self.colors.accent())
 						.child(privacy_button)
 						.child(add),
 				),
@@ -316,7 +316,8 @@ impl MenuBarPanel {
 					.text_center()
 					.text_size(px(11.))
 					.when(method == AccountLoginMethod::BrowserRedirect, |b| {
-						b.bg(self.colors.accent).text_color(gpui::white())
+						b.bg(self.colors.accent())
+							.text_color(self.colors.detail_colors().on_usage_chart_ink())
 					})
 					.when(method == AccountLoginMethod::DeviceCode, |b| {
 						b.bg(self.colors.secondary.opacity(0.16))
@@ -363,7 +364,7 @@ impl MenuBarPanel {
 		if let Some(code) = view.code {
 			let shell = self.shell.clone();
 			let hint = "Copy the code and open the sign-in page";
-			let color = self.colors.accent;
+			let color = self.colors.accent();
 			return body.child(
 				accessible(
 					div()
@@ -415,7 +416,7 @@ impl MenuBarPanel {
 							.py(px(3.))
 							.text_center()
 							.text_size(px(11.))
-							.text_color(self.colors.accent)
+							.text_color(self.colors.accent())
 							.child(title),
 						title,
 						live,
@@ -430,7 +431,7 @@ impl MenuBarPanel {
 						},
 					)
 					.when(!live, |b| b.opacity(1.))
-					.link(self.colors.accent),
+					.link(self.colors.accent()),
 				);
 			}
 			body = body.child(buttons);
@@ -743,7 +744,6 @@ fn icon(symbol: Symbol, size: f32) -> controls::Artwork {
 
 #[derive(Clone, Copy)]
 struct MenuColors {
-	accent: gpui::Rgba,
 	primary: gpui::Rgba,
 	secondary: gpui::Rgba,
 	dialog: gpui::Rgba,
@@ -757,12 +757,16 @@ impl MenuColors {
 		ui_theme::ColorScheme::new(appearance, ui_theme::ColorTheme::Decodex)
 	}
 
+	fn accent(self) -> gpui::Rgba {
+		self.detail_colors().usage_chart_ink()
+	}
+
 	fn reset_cards(self) -> super::reset_cards::MenuPalette {
 		super::reset_cards::MenuPalette {
 			primary: self.primary,
 			secondary: self.secondary,
 			date: self.detail_colors().rgb(ui_theme::WARNING),
-			accent: self.accent,
+			accent: self.accent(),
 			warning: self.warning,
 		}
 	}
@@ -815,7 +819,6 @@ impl MenuColors {
 			gpui::Rgba { a: 1., ..resolved(&NSColor::labelColor(), ui_theme::rgb(ui_theme::TEXT)) };
 		let secondary = primary.opacity(if primary.r > 0.5 { 0.34 } else { 0.96 });
 		Self {
-			accent: resolved(&NSColor::controlAccentColor(), ui_theme::rgb(ui_theme::BLUE)),
 			primary,
 			secondary,
 			dialog: resolved(&NSColor::windowBackgroundColor(), ui_theme::popover_surface()),
@@ -826,7 +829,6 @@ impl MenuColors {
 
 	fn fallback() -> Self {
 		Self {
-			accent: ui_theme::rgb(ui_theme::BLUE),
 			primary: ui_theme::rgb(ui_theme::TEXT),
 			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
 			dialog: ui_theme::popover_surface(),
@@ -854,7 +856,7 @@ fn click_target(
 						gpui::BoxShadow::new(
 							px(0.),
 							px(0.),
-							ui_theme::rgb(ui_theme::ACCENT).into(),
+							ui_theme::ColorScheme::current().usage_chart_ink().into(),
 						)
 						.spread_radius(px(1.5))
 						.inset(),
@@ -943,6 +945,8 @@ mod tests {
 		for (primary, appearance) in [(0xffffff, Theme::Dark), (0x000000, Theme::Light)] {
 			let colors = MenuColors { primary: gpui::rgb(primary), ..MenuColors::fallback() };
 			let expected = ColorScheme::new(appearance, ColorTheme::Decodex);
+			assert_eq!(colors.accent(), expected.usage_chart_ink());
+			assert_eq!(colors.reset_cards().accent, expected.usage_chart_ink());
 			assert_eq!(colors.reset_cards().date, expected.rgb(ui_theme::WARNING));
 			assert_eq!(
 				colors.detail_colors().rgb(ui_theme::TEXT_MUTED),
@@ -1100,6 +1104,36 @@ mod tests {
 			}
 			assert!(window.debug_bounds("menu-account-usage").is_none());
 		}
+	}
+
+	#[gpui::test]
+	fn first_menu_viewport_fits_the_last_card_without_a_disclosure(cx: &mut TestAppContext) {
+		let (shell, main) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		shell.update(main, |s, _| {
+			s.visual_accounts_and_health();
+			s.menu_accounts.visible = true;
+		});
+		let layout = Rc::new(RefCell::new(None));
+		let capture = layout.clone();
+		let (_, window) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx).with_layout(Rc::new(move |_, layout| {
+				capture.replace(Some(layout.clone()));
+			}))
+		});
+		window.simulate_resize(gpui::size(px(WIDTH), px(101.)));
+		window.update(draw_current_frame);
+		let measured = layout.borrow().clone().unwrap();
+		let last = measured.cards.last().unwrap();
+		assert!(last.bounds.bottom() > last.clip.bottom());
+		assert!(last.bounds.bottom() <= measured.size.height);
+
+		window.simulate_resize(measured.size);
+		window.update(draw_current_frame);
+		let layout = layout.borrow();
+		let ready = layout.as_ref().unwrap();
+		let last = ready.cards.last().unwrap();
+		assert_eq!(ready.size, measured.size);
+		assert!(last.bounds.bottom() <= last.clip.bottom());
 	}
 
 	#[gpui::test]

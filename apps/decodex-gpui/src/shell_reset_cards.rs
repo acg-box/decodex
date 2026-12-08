@@ -821,7 +821,7 @@ fn render_row(
 			primary: ui_theme::rgb(ui_theme::TEXT),
 			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
 			date: ui_theme::rgb(ui_theme::WARNING),
-			accent: ui_theme::rgb(ui_theme::ACCENT),
+			accent: ui_theme::ColorScheme::current().usage_chart_ink(),
 			warning: ui_theme::rgb(ui_theme::WARNING),
 		});
 		let key_account = account_id.clone();

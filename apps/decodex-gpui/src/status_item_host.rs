@@ -7,7 +7,7 @@ use std::{
 };
 
 use block2::RcBlock;
-use gpui::Window;
+use gpui::{Pixels, Size, Window, px, size};
 use objc2::{
 	DefinedClass, MainThreadOnly, Message, define_class, msg_send,
 	rc::Retained,
@@ -73,7 +73,7 @@ define_class!(
 				{
 					return;
 				}
-				state.position(&panel, state.requested_size.get(), self.mtm());
+				let _ = state.position(&panel, state.requested_size.get(), self.mtm());
 			}
 		}
 	}
@@ -177,12 +177,25 @@ impl StatusItem {
 		true
 	}
 
-	/// Resize outside GPUI's window update, then give only this nonactivating panel focus.
-	pub(crate) fn show(&self, width: f64, height: f64) -> bool {
+	/// Position the hidden window before GPUI paints within its actual viewport.
+	pub(crate) fn prepare(&self, requested: Size<Pixels>) -> Option<Size<Pixels>> {
+		let state = self.target.ivars();
+		let panel = state.panel.borrow().clone()?;
+		let frame = state.position(&panel, native_size(requested), self.target.mtm())?;
+		let viewport = panel.window.contentView().map_or(frame, |content| content.bounds().size);
+		Some(size(px(viewport.width as f32), px(viewport.height as f32)))
+	}
+
+	/// Present the laid-out foreground, then give only this nonactivating panel focus.
+	pub(crate) fn show(&self) -> bool {
 		let state = self.target.ivars();
 		let Some(panel) = state.panel.borrow().clone() else { return false };
-		if !state.position(&panel, NSSize::new(width, height), self.target.mtm()) {
-			return false;
+		let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*panel.foreground, layer] };
+		if let Some(layer) = layer {
+			unsafe {
+				let _: () = msg_send![&*layer, setNeedsDisplay];
+				let _: () = msg_send![&*layer, displayIfNeeded];
+			}
 		}
 		panel.window.orderFrontRegardless();
 		panel.window.makeKeyWindow();
@@ -190,13 +203,13 @@ impl StatusItem {
 		true
 	}
 
-	pub(crate) fn resize(&self, width: f64, height: f64) {
+	pub(crate) fn resize(&self, size: Size<Pixels>) {
 		let state = self.target.ivars();
 		let panel = state.panel.borrow().clone();
 		if let Some(panel) = panel
 			&& panel.window.isVisible()
 		{
-			state.position(&panel, NSSize::new(width, height), self.target.mtm());
+			let _ = state.position(&panel, native_size(size), self.target.mtm());
 		}
 	}
 
@@ -244,8 +257,8 @@ impl State {
 		Some((rect, screen.visibleFrame()))
 	}
 
-	fn position(&self, panel: &HostedPanel, size: NSSize, mtm: MainThreadMarker) -> bool {
-		let Some((anchor, screen)) = self.anchor(mtm) else { return false };
+	fn position(&self, panel: &HostedPanel, size: NSSize, mtm: MainThreadMarker) -> Option<NSSize> {
+		let (anchor, screen) = self.anchor(mtm)?;
 		self.requested_size.set(size);
 		let changed_screen = self
 			.screen_height
@@ -273,23 +286,13 @@ impl State {
 				panel.foreground.setFrameOrigin(origin);
 			}
 		}
-		if (changed_screen || previous.size != frame.size)
+		if panel.window.isVisible()
+			&& (changed_screen || previous.size != frame.size)
 			&& let Some(action) = self.geometry_changed.get()
 		{
 			action(changed_screen.then_some(screen.size.height), frame.size);
 		}
-		if !panel.window.isVisible() {
-			// A hidden window needs its current contents presented before ordering it front.
-			let layer: Option<Retained<AnyObject>> =
-				unsafe { msg_send![&*panel.foreground, layer] };
-			if let Some(layer) = layer {
-				unsafe {
-					let _: () = msg_send![&*layer, setNeedsDisplay];
-					let _: () = msg_send![&*layer, displayIfNeeded];
-				}
-			}
-		}
-		true
+		Some(frame.size)
 	}
 
 	fn observe_clicks(self: &Rc<Self>, mtm: MainThreadMarker) {
@@ -333,6 +336,10 @@ impl State {
 			unsafe { NSEvent::removeMonitor(&monitor) }
 		}
 	}
+}
+
+fn native_size(size: Size<Pixels>) -> NSSize {
+	NSSize::new(f64::from(f32::from(size.width)), f64::from(f32::from(size.height)))
 }
 
 fn contains(rect: NSRect, point: NSPoint) -> bool {
