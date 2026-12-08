@@ -366,7 +366,7 @@ impl SettingsSurface {
 	) -> impl IntoElement {
 		let (id, label, scope) = match surface {
 			Surface::Window => ("window-finish", "Window finish", Some(GlassScope::Window)),
-			Surface::InputBar => ("input-bar-finish", "Input bar finish", None),
+			Surface::InputBar => ("input-bar-blur", "Input bar blur", None),
 			Surface::Popover => ("popover-finish", "Overlay finish", Some(GlassScope::Popover)),
 			Surface::MenuBar => ("menu-bar-finish", "Menu bar finish", Some(GlassScope::MenuBar)),
 		};
@@ -667,7 +667,10 @@ impl SettingsSurface {
 				{
 					let material = surface.material();
 					controls.push(self.material_controls(surface, material, cx).into_any_element());
-					controls.push(self.material_finish(surface, material, cx).into_any_element());
+					if surface != Surface::InputBar || material == Material::ClassicGlass {
+						controls
+							.push(self.material_finish(surface, material, cx).into_any_element());
+					}
 				}
 
 				controls
@@ -1967,7 +1970,6 @@ mod tests {
 			"window-material-row",
 			"window-finish",
 			"input-bar-material-row",
-			"input-bar-finish",
 			"popover-material-row",
 			"popover-finish",
 			"menu-bar-material-row",
@@ -1975,6 +1977,7 @@ mod tests {
 		];
 		use Material::{ClassicGlass, LiquidGlass, Thin};
 		let mut expected = [LiquidGlass; 4];
+		assert!(visual.debug_bounds("input-bar-blur").is_none());
 		for (id, target, material) in [
 			("input-bar-material-Classic Glass", Surface::InputBar, ClassicGlass),
 			("window-material-Classic Glass", Surface::Window, ClassicGlass),
@@ -1990,16 +1993,21 @@ mod tests {
 		] {
 			scroll_to_control(visual, id);
 			let previous = rows.map(|id| visual.debug_bounds(id).expect("material row"));
+			let had_input_blur = expected[1] == ClassicGlass;
 			let bounds = visual.debug_bounds(id).expect("material control");
 			visual.simulate_click(bounds.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
 			expected[target as usize] = material;
 			assert_eq!(surfaces.map(Surface::material), expected, "{id}");
-			assert_eq!(
-				rows.map(|id| visual.debug_bounds(id).expect("material row")),
-				previous,
-				"{id} moved the Materials rows",
-			);
+			let has_input_blur = expected[1] == ClassicGlass;
+			assert_eq!(visual.debug_bounds("input-bar-blur").is_some(), has_input_blur);
+			if had_input_blur == has_input_blur {
+				assert_eq!(
+					rows.map(|id| visual.debug_bounds(id).expect("material row")),
+					previous,
+					"{id} moved the Materials rows",
+				);
+			}
 			assert_eq!(
 				visual.debug_bounds("window-glass-Regular").is_some(),
 				expected[0] == LiquidGlass,
@@ -2008,10 +2016,7 @@ mod tests {
 				visual.debug_bounds("window-frost-Soft").is_some(),
 				expected[0] == ClassicGlass,
 			);
-			assert_eq!(
-				visual.debug_bounds("input-bar-frost-Soft").is_some(),
-				expected[1] == ClassicGlass,
-			);
+			assert_eq!(visual.debug_bounds("input-bar-frost-Soft").is_some(), has_input_blur,);
 		}
 	}
 
