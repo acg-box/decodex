@@ -6777,7 +6777,7 @@ fn account_pool_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.gap(gpui::px(16.))
 		.child(ui_theme::settings_panel(ui_theme::settings_row().child(ui_theme::settings_label(
 			"Codex sign-in",
-			"Use the account icon to switch Codex. Decodex chooses an enabled account automatically.",
+			"Use the arrows beside an account to switch Codex. Decodex chooses an enabled account automatically.",
 		))))
 		.child(
 			gpui::div()
