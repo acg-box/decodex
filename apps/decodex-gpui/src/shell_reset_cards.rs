@@ -34,6 +34,8 @@ use decodex_protocol::{
 #[path = "menu_reset_card_strip.rs"] mod menu_strip;
 
 const CONFIRMATION_WINDOW: Duration = Duration::from_secs(5);
+const INVENTORY_WARMUP: Duration = Duration::from_secs(20);
+const INVENTORY_WARMUP_RETRY: Duration = Duration::from_secs(2);
 
 #[cfg(target_os = "macos")]
 #[path = "reset_card_journal.rs"]
@@ -109,6 +111,8 @@ struct CardRow {
 	inventory: Option<ResetCardInventoryResult>,
 	source_revision: Option<EntityRevision>,
 	checked: Option<Instant>,
+	inventory_pending_since: Option<Instant>,
+	observation_generation: u64,
 	blocked: bool,
 	pending_key: Option<IdempotencyKey>,
 	pending_fill: Option<ResetFill>,
@@ -116,6 +120,48 @@ struct CardRow {
 	used_visible: bool,
 	consuming: Option<ResetCardDescriptorDto>,
 	message: String,
+}
+
+impl CardRow {
+	fn accept_inventory(&mut self, inventory: ResetCardInventoryResult, now: Instant) {
+		// A cold observation cache has no account-scoped failure to report yet.
+		if matches!(
+			inventory,
+			ResetCardInventoryResult::Unavailable { error: ResetCardError::ProviderUnavailable }
+		) {
+			self.inventory_pending_since.get_or_insert(now);
+		} else {
+			self.inventory_pending_since = None;
+		}
+		self.inventory = Some(inventory);
+	}
+
+	fn inventory_warming(&self, now: Instant) -> bool {
+		self.inventory_pending_since.is_some_and(|since| now - since < INVENTORY_WARMUP)
+	}
+
+	fn read_due(&self, revision: EntityRevision, generation: u64, now: Instant) -> bool {
+		if self.source_revision != Some(revision)
+			|| (!self.blocked
+				&& self.observation_generation != generation
+				&& matches!(
+					self.inventory,
+					Some(
+						ResetCardInventoryResult::ObservationFailed { .. }
+							| ResetCardInventoryResult::Unavailable { .. }
+					)
+				)) {
+			return true;
+		}
+		let interval = if self.blocked {
+			Duration::from_secs(5)
+		} else if self.inventory_warming(now) {
+			INVENTORY_WARMUP_RETRY
+		} else {
+			Duration::from_secs(30)
+		};
+		self.checked.is_none_or(|at| now - at >= interval)
+	}
 }
 
 struct Confirmation {
@@ -472,8 +518,9 @@ impl Shell {
 					row.pending_fill = None;
 					row.consuming = None;
 				}
-				if update.inventory.is_some() {
-					row.inventory = update.inventory;
+				let now = Instant::now();
+				if let Some(inventory) = update.inventory {
+					row.accept_inventory(inventory, now);
 				}
 
 				row.blocked = update.blocked;
@@ -481,7 +528,7 @@ impl Shell {
 				update.pending_key.apply(&mut row.pending_key);
 
 				row.message = update.message;
-				row.checked = Some(Instant::now());
+				row.checked = Some(now);
 			}
 
 			cx.notify();
@@ -524,6 +571,8 @@ impl Shell {
 		}
 
 		let visible = self.settings_open() && self.settings_selected == Destination::Accounts;
+		let generation = self.account_profile_controller.observation_generation();
+		let now = Instant::now();
 		let next = self
 			.accounts
 			.accounts
@@ -538,11 +587,7 @@ impl Shell {
 						&& !shell::account_needs_login(account)
 						&& account.lifecycle_readiness
 							!= AccountLifecycleReadinessDto::UnsupportedPlan))
-					&& row.is_none_or(|row| {
-						row.checked.is_none_or(|at| {
-							at.elapsed() >= Duration::from_secs(if row.blocked { 5 } else { 30 })
-						}) || row.source_revision != Some(account.account_revision)
-					})
+					&& row.is_none_or(|row| row.read_due(account.account_revision, generation, now))
 			})
 			.map(|a| (a.account_id.clone(), a.account_revision));
 
@@ -551,7 +596,11 @@ impl Shell {
 		{
 			let row = self.reset_cards.rows.entry(account.clone()).or_default();
 
+			if row.source_revision != Some(revision) {
+				row.inventory_pending_since = None;
+			}
 			row.source_revision = Some(revision);
+			row.observation_generation = generation;
 
 			let key = row.pending_key.clone();
 
@@ -655,6 +704,8 @@ fn render_row(
 	let notice = || {
 		let feedback = if state.blocked {
 			Feedback::warning(state.message.clone())
+		} else if state.inventory_warming(Instant::now()) {
+			return None;
 		} else {
 			match &state.inventory {
 				Some(ResetCardInventoryResult::Available { details_complete: false, .. })
@@ -982,8 +1033,8 @@ mod tests {
 		},
 	};
 	use decodex_protocol::{
-		EntityId, EntityRevision, IdempotencyKey, ResetCardDescriptorDto, ResetCardOperationResult,
-		ResetCardOutcome,
+		EntityId, EntityRevision, IdempotencyKey, ResetCardDescriptorDto, ResetCardError,
+		ResetCardInventoryResult, ResetCardOperationResult, ResetCardOutcome,
 	};
 	#[test]
 	fn menu_reset_chip_uses_distinct_date_confirmation_and_receipt_colors() {
@@ -1036,6 +1087,52 @@ mod tests {
 				assert_eq!(style.opacity, Some(opacity));
 			}
 		}
+	}
+
+	#[gpui::test]
+	fn missing_inventory_rechecks_without_showing_a_provider_failure(cx: &mut TestAppContext) {
+		let (shell, visual) =
+			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		shell.update(visual, |s, cx| {
+			s.visual_accounts_and_health();
+			let account = s.accounts.accounts[0].clone();
+			let now = Instant::now();
+			let mut row = s.reset_cards.rows.remove(&account.account_id).unwrap();
+			let available = row.inventory.take().unwrap();
+			let missing = ResetCardInventoryResult::Unavailable {
+				error: ResetCardError::ProviderUnavailable,
+			};
+			row.checked = Some(now);
+			row.observation_generation = 7;
+			row.accept_inventory(missing.clone(), now);
+			assert!(!row.read_due(account.account_revision, 7, now));
+			assert!(row.read_due(account.account_revision, 8, now));
+			assert!(row.read_due(account.account_revision, 7, now + super::INVENTORY_WARMUP_RETRY));
+			s.reset_cards.rows.insert(account.account_id.clone(), row);
+			assert!(super::row(s, &account, cx).is_none(), "the cache has not loaded yet");
+
+			let row = s.reset_cards.rows.get_mut(&account.account_id).unwrap();
+			row.accept_inventory(missing, now + super::INVENTORY_WARMUP_RETRY);
+			assert!(!row.inventory_warming(now + super::INVENTORY_WARMUP));
+			row.accept_inventory(
+				ResetCardInventoryResult::ObservationFailed {
+					account_id: account.account_id.clone(),
+					account_revision: account.account_revision,
+					five_hour_quota: account.five_hour_quota,
+					seven_day_quota: account.seven_day_quota,
+					error: ResetCardError::ProviderUnavailable,
+				},
+				now,
+			);
+			assert!(!row.read_due(account.account_revision, 7, now));
+			assert!(row.read_due(account.account_revision, 8, now));
+			assert!(super::row(s, &account, cx).is_some(), "a real provider failure is visible");
+
+			let row = s.reset_cards.rows.get_mut(&account.account_id).unwrap();
+			row.accept_inventory(available, now);
+			assert!(row.inventory_pending_since.is_none());
+			assert!(super::row(s, &account, cx).is_some(), "the available cards are visible");
+		});
 	}
 
 	#[gpui::test]

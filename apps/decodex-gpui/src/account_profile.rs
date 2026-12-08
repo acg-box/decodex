@@ -42,6 +42,10 @@ impl AccountProfileController {
 		self.lock().snapshot()
 	}
 
+	pub(crate) fn observation_generation(&self) -> u64 {
+		self.lock().observation_generation
+	}
+
 	pub(crate) fn observe_account_rows(&self, active: bool) {
 		let mut state = self.lock();
 

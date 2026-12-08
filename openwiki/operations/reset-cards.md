@@ -12,20 +12,24 @@ sources:
     resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
   - id: openwiki-source-9d711254570d577c97c88bbf
     resource: repo://apps/decodex-gpui/src/quota_meter.rs
+  - id: openwiki-source-90ad1ff2b8e0557b9e183dea
+    resource: repo://apps/decodex-gpui/src/reset_card_journal.rs
   - id: openwiki-source-4b6e253ef76717138b4dd66e
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
-  - id: openwiki-source-be5e68990eacc4bf6ca42685
-    resource: repo://crates/decodex-app-client-ffi/src/reset_card_journal.rs
+  - id: openwiki-source-1291f5243fa6c9cb52149bda
+    resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-d99870a603f95fac1e865fb2
     resource: repo://crates/decodex-runtime/src/account_launch/api_reset_card.rs
+  - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
+    resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-03T14:57:17.201Z" }
+generated: { by: "codex", at: "2026-12-08T16:46:41.001Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T14:57:17.201Z
+    at: 2026-12-08T16:46:41.001Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -37,11 +41,13 @@ Managed Repository or GitHub effect layers.
 
 ## Find and use a card
 
-In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. In GPUI, expanded reading areas keep the normal cursor and do not toggle the disclosure. GPUI places the Reset cards inventory in a labelled area below the metrics and chart, with one divider and no extra disclosure. Multiple accounts can stay open at the same time. A separate drag handle changes account order; account actions and card clicks do not toggle the disclosure.
+In Accounts or Menu Bar, click the account summary to open its details. The activity graph and Reset Cards share this disclosure. Expanded reading areas keep the normal cursor. Settings labels the Reset Cards below the chart, and Menu Bar puts them in a compact strip. Multiple accounts can stay open at the same time. Drag the separate handle to change account order. Only the account summary toggles its details.
 
 Each card shows its expiry. On macOS, expiry and quota-reset labels use the system locale, hour-cycle preference and time zone. Single-digit calendar days use a digit-width space so dates keep their columns; the native expiry instant is unchanged. Click a card once to show the confirmation countdown, then click the same card again within five seconds to use it. Confirmation expires without dispatch. The UI checks the exact account, revision, descriptor and current eligibility again before use. A confirmed result can animate the quota fill; the animation itself has no redemption authority.
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`; `use` requires an explicit account revision, descriptor, and request key.
+
+Inventory requests read the daemon cache. If the cache is empty before the first observation starts, the read wakes the existing background observer. During the first 20 seconds of a cache miss, the account details wait quietly. The desktop reads the cache again when the observation advances or after a two-second interval during warmup. A provider observation failure or a cache that stays empty after warmup shows a warning beside the Reset Cards. When the observation advances, the desktop rechecks failed reads too. Card use still requires explicit confirmation.
 
 In Settings, account feedback appears inline beside its account, with readable text and a severity icon. Menu Bar uses a compact warning popover; click its icon to read it and click outside to close it. Closing presentation does not clear an unresolved operation. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
 
@@ -76,7 +82,7 @@ The existing journal is `~/Library/Application Support/Decodex/reset-card-pendin
 
 After a restart, Rust reads pending records for the selected profile and server in the background. It checks the original request key. The same check continues while the menu is closed. A confirmed terminal result retires its exact record. An ambiguous, missing or unavailable result keeps the record for another status read. A definitive pre-send failure or explicit rejection releases a newly recorded intent. Recovery never generates a replacement key or sends the redemption again.
 
-Run `cargo +stable test --locked -p decodex-app-client-ffi reset_card_journal` for the journal format, locking, damage handling and legacy record fixtures. Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for the shared confirmation, readback and account disclosure checks.
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for cache warmup, confirmation, account disclosure and journal checks. The journal tests cover locking across processes, damaged records and legacy intents.
 
 The current schema owns pending operations and redemption evidence. Preserve that evidence; never clear it to force another attempt. A retired upgrade chain is not needed for current operation recovery.
 

@@ -191,12 +191,19 @@ impl AccountObservationService {
 		recovery::project(account_id.clone(), revision, cached, now)
 	}
 
-	/// Read one last daemon-owned Reset Card value without contacting the provider.
+	/// Read the daemon-owned inventory and wake the initial background observation if necessary.
 	pub(crate) async fn reset_card_inventory(
 		&self,
 		account_id: &AccountId,
 	) -> Result<ResetCardInventoryObservation, ResetCardServiceError> {
-		self.state.read().await.reset_card_inventory(account_id)
+		let inventory = self.state.read().await.reset_card_inventory(account_id);
+		if matches!(inventory, Err(ResetCardServiceError::ProviderUnavailable))
+			&& self.api.is_some()
+			&& self.initial_observation_pending.borrow().is_none()
+		{
+			self.request_refresh();
+		}
+		inventory
 	}
 
 	/// Read one persisted profile projection using only daemon-owned refresh status.
