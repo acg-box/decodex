@@ -50,6 +50,7 @@ impl Shell {
 		self.menu_accounts.visible = visible;
 		self.update_controller_poll_visibility();
 		if visible {
+			self.reset_cards.recheck_menu_warnings();
 			self.set_account_views_active(true, cx);
 			self.menu_accounts.emails.visible =
 				crate::ui_preferences::string(PRIVACY_KEY, None).as_deref() == Some("visible");
