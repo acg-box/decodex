@@ -142,7 +142,9 @@ fn preview(theme: ColorTheme) -> impl IntoElement {
 			);
 			window.paint_quad(
 				gpui::fill(rect(98., 20., 51., 13.), colors.rgba(MESSAGE_MATERIAL))
-					.corner_radii(gpui::px(3.)),
+					.corner_radii(gpui::px(3.))
+					.border_widths(gpui::px(1.))
+					.border_color(colors.message_outline()),
 			);
 			window.paint_quad(
 				gpui::fill(rect(43., 60., 107., 15.), colors.rgba(COMPOSER_MATERIAL))

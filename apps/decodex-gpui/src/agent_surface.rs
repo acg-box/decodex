@@ -3540,13 +3540,16 @@ fn history_entry_presented(
 			gpui::div()
 				.min_w_0()
 				.when(user, |bubble| {
+					let colors = ui_theme::ColorScheme::current();
 					bubble
 						.flex_none()
 						.max_w(gpui::relative(0.78))
-						.px(gpui::px(USER_MESSAGE_INSET))
-						.py(gpui::px(7.))
+						.px(gpui::px(USER_MESSAGE_INSET - 1.))
+						.py(gpui::px(6.))
 						.rounded(gpui::px(10.))
-						.bg(ui_theme::rgba(MESSAGE_MATERIAL))
+						.bg(colors.rgba(MESSAGE_MATERIAL))
+						.border_1()
+						.border_color(colors.message_outline())
 				})
 				.when(!user, |body| body.w_full().pt(gpui::px(2.)))
 				.when(entry.kind == "instruction", |body| body.child(muted("Task input")))

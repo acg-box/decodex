@@ -5,8 +5,8 @@ use gpui::Rgba;
 
 use crate::ui_theme::{
 	AGENT_CHAT_OVERLAY, AGENT_SIDEBAR_MATERIAL, CANVAS, COMPOSER_MATERIAL, CONTENT_MATERIAL,
-	ColorTheme, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT, TOPBAR_MATERIAL,
-	WorkspacePalette, appearance::Theme, color_themes, material::Material,
+	ColorTheme, MESSAGE_MATERIAL, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT,
+	TOPBAR_MATERIAL, WorkspacePalette, appearance::Theme, color_themes, material::Material,
 };
 
 pub(crate) const MASCOT_FAMILIES: [&str; 12] = [
@@ -164,6 +164,11 @@ impl ColorScheme {
 		self.rgb(CANVAS).blend(self.rgb(TEXT).opacity(0.02)).opacity(0.96)
 	}
 
+	pub(crate) fn message_outline(self) -> Rgba {
+		let strength = if self.is_light() { 0.28 } else { 0.24 };
+		self.rgba(MESSAGE_MATERIAL).blend(self.rgb(TEXT).opacity(strength))
+	}
+
 	pub(crate) fn window_background(self, material: Material) -> Rgba {
 		let tint = self.material(SHELL_MATERIAL, material);
 		if material == Material::Thin { self.rgb(CANVAS).blend(tint) } else { tint }
@@ -208,8 +213,8 @@ impl From<Theme> for ColorScheme {
 mod tests {
 	use crate::ui_theme::{
 		self, AGENT_CHAT_OVERLAY, AGENT_SIDEBAR_MATERIAL, BLUE, CANVAS, COMPOSER_MATERIAL,
-		CONTENT_MATERIAL, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT,
-		TEXT_MUTED, TOPBAR_MATERIAL, appearance,
+		CONTENT_MATERIAL, MESSAGE_MATERIAL, SHELL_MATERIAL, SIDEBAR_MATERIAL,
+		SURFACE_OVERLAY_MATERIAL, TEXT, TEXT_MUTED, TOPBAR_MATERIAL, appearance,
 		material::Material,
 		palette::{ColorScheme, ColorTheme, Theme},
 	};
@@ -300,6 +305,37 @@ mod tests {
 		let (a, b) = (luminance(a), luminance(b));
 
 		(a.max(b) + 0.05) / (a.min(b) + 0.05)
+	}
+
+	#[test]
+	fn message_bubbles_have_a_visible_edge_and_readable_text_in_every_theme() {
+		for appearance in [Theme::Light, Theme::Dark] {
+			for theme in ColorTheme::ALL {
+				let colors = ColorScheme::new(appearance, theme);
+				let fill = colors.rgba(MESSAGE_MATERIAL);
+				let edge = colors.message_outline();
+
+				assert_eq!(fill.a, 1., "{theme:?}/{appearance:?}");
+				for material in [Material::Thin, Material::ClassicGlass, Material::LiquidGlass] {
+					let chat = colors
+						.rgb(CANVAS)
+						.blend(colors.window_background(material))
+						.blend(colors.material(AGENT_SIDEBAR_MATERIAL, material))
+						.blend(colors.workspace(material).conversation);
+					let separation = contrast(chat, edge);
+					assert!(
+						separation >= 1.4,
+						"{theme:?}/{appearance:?}/{material:?}: {separation}"
+					);
+				}
+				for token in [TEXT, ui_theme::foreground::BODY, TEXT_MUTED, BLUE] {
+					assert!(
+						contrast(colors.rgb(token), fill) >= 4.5,
+						"{theme:?}/{appearance:?}: message text {token:06x}"
+					);
+				}
+			}
+		}
 	}
 
 	#[test]
