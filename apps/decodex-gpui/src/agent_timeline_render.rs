@@ -54,16 +54,12 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 	}
 
 	let tone = ui_feedback::Tone::Error;
-	let error_color = ui_theme::rgb(tone.color());
 	row.flex()
 		.items_start()
 		.gap(gpui::px(METADATA_GAP))
-		.pl(gpui::px(6.))
-		.pr(gpui::px(8.))
+		.px(gpui::px(8.))
 		.rounded(gpui::px(4.))
-		.border_l_2()
-		.border_color(error_color.opacity(0.9))
-		.bg(error_color.opacity(0.18))
+		.bg(ui_theme::rgb(tone.color()).opacity(0.18))
 		.child(
 			gpui::div()
 				.debug_selector(|| "native-turn-failure-indicator".into())
