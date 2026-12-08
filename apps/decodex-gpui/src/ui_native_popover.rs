@@ -432,6 +432,7 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 	}
 	let behind_modal = request.retain_behind_modal && modal.is_some();
 	let modal_number = modal.and_then(|modal| modal.number);
+	let modal_entered = modal.is_some_and(|modal| modal.id == request.id);
 	let key = (owner, request.id.clone());
 	let existing = if request.passive {
 		cx.global::<Hosts>().hints.get(&parent.window_id()).copied()
@@ -441,9 +442,10 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		cx.global::<Hosts>().children.get(&parent.window_id()).copied()
 	};
 	let child = existing.or_else(|| {
+		let modal_size = request.trigger.filter(|_| request.is_modal()).map(|bounds| bounds.size);
 		parent
 			.update(cx, |_, window, cx| {
-				create(parent, window, request.inline, request.geometry.radius, cx)
+				create(parent, window, request.inline, request.geometry.radius, modal_size, cx)
 			})
 			.ok()
 			.flatten()
@@ -476,7 +478,7 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		if let Some(surface) = &mut panel.surface {
 			surface.set_modal_background(behind_modal, modal_number);
 		}
-		if modal_id.is_none()
+		if (modal_id.is_none() || modal_entered)
 			&& request.reuse_content.is_some()
 			&& visible
 			&& panel.content.as_ref().is_some_and(|current| {
@@ -523,9 +525,9 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 			None
 		};
 		cx.notify();
-		number
+		Some(number)
 	});
-	if let (Some(id), Ok(number)) = (modal_id, prepared) {
+	if let (Some(id), Ok(Some(number))) = (modal_id, prepared) {
 		enter_modal(owner, Modal { id, number }, cx);
 	}
 }
@@ -783,8 +785,11 @@ fn create(
 	window: &mut Window,
 	inline: bool,
 	radius: f64,
+	modal_size: Option<gpui::Size<Pixels>>,
 	cx: &mut App,
 ) -> Option<WindowHandle<Panel>> {
+	let size = modal_size.unwrap_or_else(|| gpui::size(gpui::px(260.), gpui::px(120.)));
+	let display_id = modal_size.and_then(|_| window.display(cx).map(|display| display.id()));
 	let child = cx
 		.open_window(
 			WindowOptions {
@@ -793,8 +798,9 @@ fn create(
 				focus: false,
 				window_bounds: Some(WindowBounds::Windowed(Bounds::new(
 					gpui::point(gpui::px(0.), gpui::px(0.)),
-					gpui::size(gpui::px(260.), gpui::px(120.)),
+					size,
 				))),
+				display_id,
 				window_background: WindowBackgroundAppearance::Transparent,
 				..ui_frame::window_options()
 			},
@@ -824,7 +830,7 @@ fn create(
 						content: None,
 						focus: cx.focus_handle(),
 						focus_pending: false,
-						height: gpui::px(120.),
+						height: size.height,
 						resize: None,
 					}
 				})
@@ -840,7 +846,12 @@ fn create(
 				})
 				.flatten()
 				.or_else(|| {
-					MaterialPanel::install_popover(window, child_window).map(PanelSurface::Window)
+					if modal_size.is_some() {
+						MaterialPanel::install_modal(window, child_window, radius)
+					} else {
+						MaterialPanel::install_popover(window, child_window)
+					}
+					.map(PanelSurface::Window)
 				});
 			panel.surface.is_some()
 		})

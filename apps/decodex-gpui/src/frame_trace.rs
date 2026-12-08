@@ -1,5 +1,6 @@
 //! Opt-in, bounded GPUI frame measurements. No conversation content is recorded.
 //! Set DECODEX_FRAME_TRACE to an output path before launching a release build.
+//! Set DECODEX_FRAME_TRACE_SCROLL=1 to exercise the restored transcript after launch.
 use std::{
 	env, fs,
 	sync::{Arc, Mutex, OnceLock},
@@ -8,14 +9,22 @@ use std::{
 };
 
 use gpui::{
-	App,
+	AnyWindowHandle, App, PlatformInput, ScrollDelta, ScrollEvent, Window, point,
 	profiler::{self, FrameEvent, FrameTimingCollector},
+	px,
 };
 use serde_json::Value;
 
 use crate::ui_frame;
 
-static ROWS: OnceLock<(Instant, Mutex<Vec<Value>>)> = OnceLock::new();
+static ROWS: OnceLock<(Instant, Mutex<TraceRows>)> = OnceLock::new();
+
+#[derive(Clone, Default)]
+struct TraceRows {
+	details: Vec<Value>,
+	viewport: Vec<Value>,
+	interactions: Vec<Value>,
+}
 
 macro_rules! startup_once {
 	($name:literal) => {{
@@ -72,7 +81,8 @@ pub(crate) fn titlebar_hit(control: usize, hit: bool) {
 
 /// Link a menu's pointer, selection and presentation without recording user input.
 pub(crate) fn popup_event(event: &'static str, menu: Option<&'static str>, visible: bool) {
-	record(
+	record_into(
+		|rows| &mut rows.interactions,
 		|at_ms| serde_json::json!({"at_ms":at_ms,"phase":"popup","event":event,"menu":menu,"visible":visible}),
 	);
 }
@@ -101,7 +111,10 @@ pub(crate) fn row_layout(position: u64, height: f32, scroll_offset: f32) {
 }
 
 pub(crate) fn transcript_layout(maximum: f32, offset: f32) {
-	record_row(None, "viewport", None, maximum, Some(offset));
+	record_into(
+		|rows| &mut rows.viewport,
+		|at_ms| serde_json::json!({"at_ms": at_ms, "phase": "viewport", "position": null, "progress": null, "height": maximum, "scroll_offset": offset}),
+	);
 }
 
 /// Record only Graph geometry and reveal state, with no task identifiers or text.
@@ -115,11 +128,61 @@ pub(crate) fn start(cx: &mut App) {
 	start_for(cx, Duration::from_secs(60));
 }
 
+/// Drive the production wheel handler once per display callback. The trace's
+/// viewport samples distinguish actual scrolling from time at either endpoint.
+pub(crate) fn scroll_restored_transcript(window: AnyWindowHandle, cx: &mut App) {
+	if !profiler::trace_enabled() || env::var("DECODEX_FRAME_TRACE_SCROLL").as_deref() != Ok("1") {
+		return;
+	}
+	cx.spawn(async move |cx| {
+		cx.background_executor().timer(Duration::from_secs(12)).await;
+		let _ = window.update(cx, |_, window, _| {
+			if window.is_window_active() {
+				let start = Instant::now();
+				scroll_probe_marker("scroll_probe_started");
+				window.on_next_frame(move |window, cx| scroll_frame(start, start, window, cx));
+			}
+		});
+	})
+	.detach();
+}
+
+fn scroll_frame(start: Instant, previous: Instant, window: &mut Window, cx: &mut App) {
+	let now = Instant::now();
+	let elapsed = now.duration_since(start);
+	if elapsed >= Duration::from_secs(16) || !window.is_window_active() {
+		scroll_probe_marker("scroll_probe_stopped");
+		return;
+	}
+	let direction = if (elapsed.as_secs() / 2).is_multiple_of(2) { 1. } else { -1. };
+	let seconds = now.duration_since(previous).min(Duration::from_millis(50)).as_secs_f32();
+	scroll_at_viewport_center(direction * 180. * seconds, window, cx);
+	window.on_next_frame(move |window, cx| scroll_frame(start, now, window, cx));
+}
+
+fn scroll_probe_marker(phase: &'static str) {
+	record_into(
+		|rows| &mut rows.interactions,
+		|at_ms| serde_json::json!({"at_ms": at_ms, "phase": phase}),
+	);
+}
+
+pub(crate) fn scroll_at_viewport_center(delta: f32, window: &mut Window, cx: &mut App) {
+	window.dispatch_event(
+		PlatformInput::Scroll(ScrollEvent {
+			position: window.viewport_size().map(|value| value / 2.).into(),
+			delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+			..Default::default()
+		}),
+		cx,
+	);
+}
+
 /// Isolated display fixtures use the same trace with a bounded capture duration.
 pub(crate) fn start_for(cx: &mut App, duration: Duration) {
 	let Some(path) = env::var_os("DECODEX_FRAME_TRACE") else { return };
 	let start = Instant::now();
-	let _ = ROWS.set((start, Mutex::new(Vec::new())));
+	let _ = ROWS.set((start, Mutex::new(TraceRows::default())));
 	let started_at_ms = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis());
 
 	profiler::set_trace_enabled(true);
@@ -196,18 +259,23 @@ pub(crate) fn start_for(cx: &mut App, duration: Duration) {
 				}))
 			})
 			.collect();
-		let (surfaces, recorded_rows): (Vec<_>, Vec<_>) = ROWS
+		let TraceRows { mut details, viewport, interactions } = ROWS
 			.get()
 			.map(|(_, rows)| rows.lock().expect("row frame measurements").clone())
-			.unwrap_or_default()
-			.into_iter()
-			.partition(|row| row["phase"] == "surface_render");
+			.unwrap_or_default();
+		details.extend(interactions);
+		details.sort_by(|left, right| {
+			left["at_ms"]
+				.as_f64()
+				.unwrap_or_default()
+				.total_cmp(&right["at_ms"].as_f64().unwrap_or_default())
+		});
+		let (surfaces, recorded_rows): (Vec<_>, Vec<_>) =
+			details.into_iter().partition(|row| row["phase"] == "surface_render");
 		let (graph, recorded_rows): (Vec<_>, Vec<_>) =
 			recorded_rows.into_iter().partition(|row| row["phase"] == "graph");
-		let (viewport, arrivals): (Vec<_>, Vec<_>) =
-			recorded_rows.into_iter().partition(|row| row["phase"] == "viewport");
 		let (popups, arrivals): (Vec<_>, Vec<_>) =
-			arrivals.into_iter().partition(|row| row["phase"] == "popup");
+			recorded_rows.into_iter().partition(|row| row["phase"] == "popup");
 		let (native_panels, arrivals): (Vec<_>, Vec<_>) =
 			arrivals.into_iter().partition(|row| row["phase"] == "native_panel_place");
 		let report = serde_json::json!({"schema": 7, "started_at_ms": started_at_ms, "note": "CPU draw and platform submission timing; excludes GPU completion and screen scanout. Activity samples distinguish foreground from hidden or inactive windows. Native glass styles: 0 regular, 1 clear. Row arrivals record presentation progress without message content. Viewport height is the scroll maximum after layout. Graph frames record only camera geometry and reveal opacity. Surface renders count region rebuilds without identifiers or content. Popup events link pointer, selection and native presentation without user text. Native panel events measure geometry updates outside GPUI draw timing.", "frames": rows, "presentations": presentations, "activity": *activity.lock().expect("frame activity"), "row_arrivals": arrivals, "viewport": viewport, "graph_frames": graph, "surface_renders": surfaces, "popup_events": popups, "native_panels":native_panels});
@@ -221,7 +289,8 @@ pub(crate) fn start_for(cx: &mut App, duration: Duration) {
 /// Measure native geometry work separately from GPUI frame construction.
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn native_panel_place(started: Instant, resized: bool) {
-	record(
+	record_into(
+		|rows| &mut rows.interactions,
 		|at_ms| serde_json::json!({"at_ms":at_ms,"phase":"native_panel_place","resized":resized,"duration_ms":started.elapsed().as_secs_f64()*1_000.}),
 	);
 }
@@ -239,12 +308,17 @@ fn record_row(
 }
 
 fn record(row: impl FnOnce(f64) -> Value) {
+	record_into(|rows| &mut rows.details, row);
+}
+
+fn record_into(channel: fn(&mut TraceRows) -> &mut Vec<Value>, row: impl FnOnce(f64) -> Value) {
 	if !profiler::trace_enabled() {
 		return;
 	}
 
 	let Some((start, rows)) = ROWS.get() else { return };
 	let mut rows = rows.lock().expect("row frame measurements");
+	let rows = channel(&mut rows);
 
 	if rows.len() < 16_384 {
 		rows.push(row(start.elapsed().as_secs_f64() * 1_000.));

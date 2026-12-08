@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use crate::{
-	ui_performance::{self, Activity, Expansion, Metrics, PerformanceIsland},
+	ui_performance::{self, Activity, Expansion, Metrics, PerformanceIsland, host::HostSample},
 	ui_work_metrics::{Live, Sample, Summary},
 };
 use decodex_protocol::{AgentOutputRate, AgentThreadMetrics, AgentThreadTokenBreakdown};
@@ -803,6 +803,26 @@ fn metrics_use_only_the_new_histogram_samples(cx: &mut TestAppContext) {
 		assert_eq!(metrics.fps, 4.);
 		assert!((4. ..4.01).contains(&metrics.draw_ms));
 		assert!((9. ..9.01).contains(&metrics.submit_ms));
+	});
+}
+
+#[gpui::test]
+fn collapsed_debug_updates_only_for_changed_readouts(cx: &mut TestAppContext) {
+	cx.update(|cx| {
+		let island = cx.new(PerformanceIsland::new);
+		island.update(cx, |island, _| {
+			let host = |gpu_percent| HostSample { gpu_percent, ..Default::default() };
+			let frames = |fps| Metrics { fps, ..Default::default() };
+			assert!(island.record_sample(frames(60.1), host(Some(40.1)), Some(120.), 0.5));
+			assert!(!island.record_sample(frames(60.4), host(Some(40.4)), Some(60.), 0.5));
+			assert_eq!(island.metrics.fps, 60.4);
+			assert_eq!(island.display_hz, Some(60.));
+			assert!(island.record_sample(frames(60.4), host(None), Some(60.), 0.5));
+			assert!(island.record_sample(frames(0.), host(None), Some(60.), 0.5));
+			island.activity = Activity::Debug;
+			island.expansion = Expansion::Clicked;
+			assert!(island.record_sample(frames(0.), host(None), Some(60.), 0.5));
+		});
 	});
 }
 

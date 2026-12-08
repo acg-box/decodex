@@ -148,7 +148,9 @@ struct Schedule<'a> {
 
 impl AgentSurface {
 	pub(super) fn open_automations(&mut self, cx: &mut Context<Self>) {
+		crate::frame_trace::popup_event("open_requested", Some("automations"), true);
 		self.automations = Panel::default();
+		self.prepare_automation_history(cx);
 		cx.emit(CatalogEvent::Open(Catalog::Automations));
 		cx.notify();
 	}
@@ -170,6 +172,7 @@ impl AgentSurface {
 		self.automations.run =
 			Some(Run { source, request: None, receipts, next_after, failed: false });
 		self.automations.compact_reader = true;
+		self.prepare_automation_history(cx);
 		cx.emit(CatalogEvent::Open(Catalog::Automations));
 		cx.notify();
 	}

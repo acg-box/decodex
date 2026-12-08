@@ -182,6 +182,11 @@ impl Shell {
 			|_| {},
 		)
 		.with_modal_focus(self.overlay_focus.clone())
+		// The dialog observes Shell and AgentSurface changes through its content closure.
+		.reuse_content_with_key(
+			(overlay == WorkspaceOverlay::Catalog(Catalog::Automations))
+				.then(|| "automations-catalog".into()),
+		)
 		.on_escape(move |cx| {
 			let _ = escape.update(cx, |shell, cx| shell.escape_overlay(cx));
 		});

@@ -6,11 +6,7 @@ mod macos {
 		window_material::{Window, WindowBackgroundAppearance},
 	};
 
-	use objc2::{
-		msg_send,
-		rc::Retained,
-		runtime::{AnyClass, AnyObject},
-	};
+	use objc2::{msg_send, rc::Retained};
 
 	use objc2_app_kit::{
 		NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
@@ -105,26 +101,6 @@ mod macos {
 		}
 	}
 
-	pub(super) fn configure_drawables(window: &Window, liquid_glass: bool) {
-		let Some(view) = foreground(window) else { return };
-		let Some(metal) = AnyClass::get(c"CAMetalLayer") else { return };
-		unsafe {
-			let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
-			let Some(layer) = layer else { return };
-			let is_metal: bool = msg_send![&*layer, isKindOfClass: metal];
-			if !is_metal {
-				return;
-			}
-			// Two drawables bound the work queued for the translucent main
-			// window's compositor. Other materials keep GPUI's normal pool.
-			let count = if liquid_glass { 2_usize } else { 3_usize };
-			let current: usize = msg_send![&*layer, maximumDrawableCount];
-			if current != count {
-				let _: () = msg_send![&*layer, setMaximumDrawableCount: count];
-			}
-		}
-	}
-
 	fn foreground(window: &Window) -> Option<&NSView> {
 		let handle = HasWindowHandle::window_handle(window).ok()?;
 		let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
@@ -173,24 +149,17 @@ pub(crate) fn apply(window: &mut Window, material: Material) {
 		// Thin has a matte base. The shell paints it in the same drawable as
 		// the content, so the window and Metal layer can both be opaque.
 		#[cfg(all(target_os = "macos", not(test)))]
-		{
-			macos::remove_backdrop(window);
-			macos::configure_drawables(window, false);
-		}
+		macos::remove_backdrop(window);
 		window.set_background_appearance(WindowBackgroundAppearance::Opaque);
 		return;
 	}
 	#[cfg(all(target_os = "macos", not(test)))]
 	if macos::apply(window, material) {
-		macos::configure_drawables(window, material == Material::LiquidGlass);
 		return;
 	}
 
 	window.set_background_appearance(WindowBackgroundAppearance::Blurred);
 
 	#[cfg(all(target_os = "macos", not(test)))]
-	{
-		macos::configure_drawables(window, false);
-		macos::configure_vibrancy(window);
-	}
+	macos::configure_vibrancy(window);
 }
