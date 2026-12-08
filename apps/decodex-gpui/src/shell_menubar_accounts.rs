@@ -196,6 +196,10 @@ mod tests {
 		accounts::{AccountCommandState, ConfirmedCodexAccount},
 		shell::menubar_panel::MenuBarPanel,
 		ui_frame::{draw_current_frame, draw_frame},
+		ui_theme::{
+			ColorScheme, ColorTheme,
+			appearance::{Appearance, Theme},
+		},
 	};
 	use gpui::TestAppContext;
 	use std::{fs, os::unix::fs::PermissionsExt as _};
@@ -234,7 +238,7 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
 		let source = ClientProfile::load(&root, None).unwrap();
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
-		let (_panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		let (panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
 
 		let (first, second) = shell.update(window, |s, cx| {
 			s.visual_accounts_and_health();
@@ -250,8 +254,22 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		window.update(draw_current_frame);
 		window.executor().advance_clock(Duration::from_millis(300));
 		window.update(draw_frame);
-		let selector = "menu-codex-switch-70000000-0000-4000-8000-000000000002";
-		let action = window.debug_bounds(selector).expect("route action");
+		let first_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000001";
+		let second_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000002";
+		let action = window.debug_bounds(second_selector).expect("Codex account action");
+		let highlighted = |window: &mut gpui::VisualTestContext, selector: &'static str| {
+			let bounds = window.debug_bounds(selector).expect("Codex account action");
+			let ink = ColorScheme::new(Theme::current(), ColorTheme::Decodex).usage_chart_ink();
+			let fill = gpui::Hsla::from(ink.opacity(0.12));
+			window.update(|window, _| {
+				let center = bounds.scale(window.scale_factor()).center();
+				window.painted_quads().into_iter().any(|quad| {
+					quad.bounds.contains(&center) && quad.background.as_solid() == Some(fill)
+				})
+			})
+		};
+		assert!(highlighted(window, first_selector));
+		assert!(!highlighted(window, second_selector));
 
 		shell.update(window, |s, cx| {
 			s.accounts.command = AccountCommandState::AwaitingResult;
@@ -264,7 +282,9 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		window.update(draw_current_frame);
 		window.executor().advance_clock(Duration::from_millis(200));
 		window.update(draw_frame);
-		assert_eq!(window.debug_bounds(selector), Some(action));
+		assert_eq!(window.debug_bounds(second_selector), Some(action));
+		assert!(highlighted(window, first_selector));
+		assert!(!highlighted(window, second_selector));
 
 		shell.update(window, |s, cx| {
 			s.accounts.command = AccountCommandState::Accepted;
@@ -282,6 +302,20 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		window.update(draw_current_frame);
 		window.executor().advance_clock(Duration::from_millis(200));
 		window.update(draw_frame);
-		assert_eq!(window.debug_bounds(selector), Some(action));
+		assert_eq!(window.debug_bounds(second_selector), Some(action));
+		for (appearance, theme) in
+			[(Appearance::Light, Theme::Light), (Appearance::Dark, Theme::Dark)]
+		{
+			window.update(|_, cx| appearance.apply(cx));
+			// Test windows do not receive the native appearance-change callback.
+			panel.update(window, |panel, cx| {
+				panel.set_available_height(1000., cx);
+				cx.notify();
+			});
+			window.update(draw_current_frame);
+			assert_eq!(Theme::current(), theme);
+			assert!(!highlighted(window, first_selector));
+			assert!(highlighted(window, second_selector));
+		}
 	}
 }
