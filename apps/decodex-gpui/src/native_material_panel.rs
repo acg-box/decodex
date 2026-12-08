@@ -229,8 +229,15 @@ impl MaterialPanel {
 	}
 
 	pub(crate) fn install_popover(parent: &Window, window: &mut Window) -> Option<Self> {
+		Self::install(parent, window, f64::from(ui_theme::POPOVER_RADIUS), true)
+	}
+
+	pub(crate) fn install_modal(parent: &Window, window: &mut Window, radius: f64) -> Option<Self> {
+		Self::install(parent, window, radius, false)
+	}
+
+	fn install(parent: &Window, window: &mut Window, radius: f64, menu_tint: bool) -> Option<Self> {
 		let material = popover_material();
-		let radius = f64::from(ui_theme::POPOVER_RADIUS);
 		let parent_view = view(parent)?;
 		let parent = parent_view.window()?;
 		let native = native(window)?;
@@ -301,7 +308,7 @@ impl MaterialPanel {
 			let hit_region = Rc::new(PointerRegion::default());
 			let side_buttons = route_side_buttons(&native, &gpu, hit_region.clone())?;
 
-			let appearance = PanelAppearance::resolve(material, true);
+			let appearance = PanelAppearance::resolve(material, menu_tint);
 			appearance.apply(&material_view);
 
 			Some(Self {

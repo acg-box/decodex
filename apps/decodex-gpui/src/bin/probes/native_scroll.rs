@@ -5,8 +5,8 @@ use std::{
 };
 
 use gpui::{
-	ActivationPolicy, AnyWindowHandle, App, AppContext as _, Bounds, PlatformInput, ScrollDelta,
-	ScrollEvent, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+	ActivationPolicy, AnyWindowHandle, App, AppContext as _, Bounds, TitlebarOptions, Window,
+	WindowBackgroundAppearance, WindowBounds, WindowOptions,
 };
 
 use crate::{
@@ -107,15 +107,9 @@ fn scroll_frame(start: Instant, previous: Instant, window: &mut Window, cx: &mut
 		let speed = if phase < 2 { 600. } else { 1_800. };
 		let direction = if phase.is_multiple_of(2) { -1. } else { 1. };
 
-		window.dispatch_event(
-			PlatformInput::Scroll(ScrollEvent {
-				position: window.viewport_size().map(|value| value / 2.).into(),
-				delta: ScrollDelta::Pixels(gpui::point(
-					gpui::px(0.),
-					gpui::px(direction * speed * now.duration_since(previous).as_secs_f32()),
-				)),
-				..Default::default()
-			}),
+		frame_trace::scroll_at_viewport_center(
+			direction * speed * now.duration_since(previous).as_secs_f32(),
+			window,
 			cx,
 		);
 	}

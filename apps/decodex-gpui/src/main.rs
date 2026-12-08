@@ -217,6 +217,7 @@ fn main() {
 		} else {
 			activate_main_window(&window, cx);
 			frame_trace::startup_milestone("window-activated");
+			frame_trace::scroll_restored_transcript(window.into(), cx);
 		}
 		if let Some(startup) = startup {
 			cx.spawn(async move |cx| {

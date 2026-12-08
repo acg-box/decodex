@@ -176,12 +176,11 @@ impl PerformanceIsland {
 			return;
 		}
 
-		self.display_hz = host::display_hz(window);
-
 		if self.task.is_some() {
 			return;
 		}
 
+		self.display_hz = host::display_hz(window);
 		let target = window.window_handle();
 		// Per-window histograms already exist in GPUI. Do not enable global
 		// task traces or retain raw frame events for a long-running HUD.
@@ -199,24 +198,19 @@ impl PerformanceIsland {
 
 				previous = now;
 
-				let Ok(frames) = target.update(cx, |_, window, _| window.frame_duration_snapshot())
-				else {
+				let Ok((frames, display_hz)) = target.update(cx, |_, window, _| {
+					(window.frame_duration_snapshot(), host::display_hz(window))
+				}) else {
 					break;
 				};
 
+				let metrics =
+					Metrics::collect(frames.clone(), &previous_frames, seconds).unwrap_or_default();
 				if island
 					.update(cx, |s, cx| {
-						s.cpu_percent = host
-							.cpu_seconds
-							.zip(s.host.cpu_seconds)
-							.map(|(next, last)| ((next - last) / seconds * 100.).max(0.));
-						s.host = host;
-
-						let metrics = Metrics::collect(frames.clone(), &previous_frames, seconds)
-							.unwrap_or_default();
-
-						s.record(metrics);
-						cx.notify();
+						if s.record_sample(metrics, host, display_hz, seconds) {
+							cx.notify();
+						}
 					})
 					.is_err()
 				{
@@ -226,6 +220,29 @@ impl PerformanceIsland {
 				previous_frames = frames;
 			}
 		}));
+	}
+
+	fn record_sample(
+		&mut self,
+		metrics: Metrics,
+		host: host::HostSample,
+		display_hz: Option<f64>,
+		seconds: f64,
+	) -> bool {
+		// The collapsed readout displays whole FPS and GPU percentages.
+		let changed = self.expanded(Activity::Debug)
+			|| self.metrics.fps.round_ties_even() != metrics.fps.round_ties_even()
+			|| self.host.gpu_percent.map(f64::round_ties_even)
+				!= host.gpu_percent.map(f64::round_ties_even);
+		self.cpu_percent = host
+			.cpu_seconds
+			.zip(self.host.cpu_seconds)
+			.map(|(next, last)| ((next - last) / seconds * 100.).max(0.));
+		self.host = host;
+		self.display_hz = display_hz;
+		self.record(metrics);
+
+		changed
 	}
 
 	fn record(&mut self, metrics: Metrics) {
