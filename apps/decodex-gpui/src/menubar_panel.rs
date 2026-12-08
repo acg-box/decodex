@@ -97,10 +97,10 @@ pub(crate) struct MenuBarPanel {
 	colors: MenuColors,
 	quota_dates: account::QuotaDates,
 	overview: overview::Cache,
+	overview_at_open: Option<bool>,
 	appearance: Option<Subscription>,
 	scroll: ScrollHandle,
 	rows: rows::Rows,
-	overview_visible: bool,
 	login: Option<Login>,
 	dialog_motion: modal::Presentation,
 	notice_motion: notice::Presentation,
@@ -127,10 +127,10 @@ impl MenuBarPanel {
 			colors: MenuColors::fallback(),
 			quota_dates: Default::default(),
 			overview: Default::default(),
+			overview_at_open: None,
 			appearance: None,
 			scroll: ScrollHandle::new(),
 			rows: Default::default(),
-			overview_visible: false,
 			login: None,
 			dialog_motion: Default::default(),
 			notice_motion: Default::default(),
@@ -146,6 +146,7 @@ impl MenuBarPanel {
 	}
 
 	pub(crate) fn did_close(&mut self) {
+		self.overview_at_open = None;
 		self.rows.reset();
 		self.reset_modal();
 		self.root_focus = None;
@@ -215,7 +216,8 @@ impl MenuBarPanel {
 			.then(|| super::account_operation_feedback(shell))
 			.flatten()
 			.filter(|f| f.tone != crate::ui_feedback::Tone::Success);
-		let header = column().px(px(10.)).py(px(8.)).child(
+		let header = column().debug_selector(|| "menu-overview-header".into());
+		let header = header.px(px(10.)).py(px(8.)).child(
 			div()
 				.flex()
 				.items_center()
@@ -249,16 +251,12 @@ impl MenuBarPanel {
 				),
 		);
 		let summary = self.overview.summary(shell, self.colors, cache);
-		let overview_visible = summary.is_some();
-		if self.overview_visible != overview_visible && shell.menu_accounts.visible {
-			crate::ui_motion::begin_interaction();
+		// If startup data is late, show it on the next opening without moving the
+		// account rows under the pointer in an already open menu.
+		if shell.menu_accounts.visible && !*self.overview_at_open.get_or_insert(summary.is_some()) {
+			return header;
 		}
-		self.overview_visible = overview_visible;
-		header.child(crate::ui_motion::disclosure(
-			"menu-overview-disclosure",
-			overview_visible,
-			column().pt(px(6.)).children(summary),
-		))
+		header.children(summary.map(|summary| column().pt(px(6.)).child(summary)))
 	}
 
 	fn login_dialog(&self, view: modal::View, live: bool, panel_entity: WeakEntity<Self>) -> Div {

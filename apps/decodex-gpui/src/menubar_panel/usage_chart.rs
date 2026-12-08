@@ -134,6 +134,7 @@ mod tests {
 		});
 		w.update(draw_current_frame);
 		assert!(w.debug_bounds("menu-overview-usage").is_none());
+		let compact_header = w.debug_bounds("menu-overview-header").expect("menu header");
 		let account_changed = || AccountProfileResult::Unavailable {
 			error: AccountProfileErrorDto::AccountChanged,
 			email: AccountProfileEmailDto::Redacted,
@@ -151,13 +152,21 @@ mod tests {
 			s.account_activity.insert(second.clone(), second_activity);
 			cx.notify();
 		});
+		w.update(draw_current_frame);
+		assert_eq!(w.debug_bounds("menu-overview-header"), Some(compact_header));
+		assert!(w.debug_bounds("menu-overview-usage").is_none());
 		panel.update(w, |p, cx| {
+			p.did_close();
 			p.rows.toggle(&first, cx.background_executor().now());
 			p.set_available_height(1000., cx);
 		});
 		w.update(draw_current_frame);
+		let ready_header = w.debug_bounds("menu-overview-header").expect("menu header");
+		assert!(ready_header.size.height > compact_header.size.height);
+		assert!(w.debug_bounds("menu-overview-usage").is_some());
 		w.executor().advance_clock(Duration::from_millis(400));
 		w.update(draw_frame);
+		assert_eq!(w.debug_bounds("menu-overview-header"), Some(ready_header));
 		let bars = |w: &mut gpui::VisualTestContext, selector| {
 			let bounds = w.debug_bounds(selector).expect("usage chart");
 			w.update(|w, _| {
