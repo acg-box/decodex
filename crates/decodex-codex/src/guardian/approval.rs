@@ -300,9 +300,23 @@ fn native_path_uri(path: &str) -> Option<String> {
 		parts.push("");
 	}
 
+	// URL parsing removes literal tabs and line breaks before escaping path segments.
+	let mut encoded = String::new();
+	for part in parts {
+		encoded.push('/');
+		for character in part.chars() {
+			match character {
+				'\t' => encoded.push_str("%09"),
+				'\n' => encoded.push_str("%0A"),
+				'\r' => encoded.push_str("%0D"),
+				'%' => encoded.push_str("%25"),
+				'\\' => encoded.push_str("%5C"),
+				_ => encoded.push(character),
+			}
+		}
+	}
 	let mut uri = Url::parse("file:///").ok()?;
-
-	uri.path_segments_mut().ok()?.clear().extend(parts);
+	uri.set_path(&encoded);
 
 	Some(uri.to_string())
 }
@@ -333,6 +347,19 @@ mod tests {
 			"item/autoApprovalReview/completed",
 			&event,
 		)?)
+	}
+	#[test]
+	fn write_stdin_preserves_literal_path_characters_in_guardian_approval() {
+		let event = convert(serde_json::json!({
+			"type": "writeStdin",
+			"approvalId": "child",
+			"processId": "terminal",
+			"stdin": "yes\n",
+			"cwd": "/tmp/.\t./repo\r\n%09\\name/",
+		}))
+		.unwrap();
+
+		assert_eq!(event["action"]["cwd"], "file:///tmp/.%09./repo%0D%0A%2509%5Cname/");
 	}
 	#[test]
 	fn maps_all_native_actions_without_rewriting_arbitrary_strings() {

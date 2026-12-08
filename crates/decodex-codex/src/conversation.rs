@@ -129,6 +129,7 @@ const TURN_START_RESPONSE_FIELDS: &[&str] = &["turn"];
 const TURN_START_RESPONSE_REQUIRED_FIELDS: &[&str] = &["turn"];
 const TURN_RESPONSE_FIELDS: &[&str] = &[
 	"id",
+	"clientTurnId",
 	"rootTurnId",
 	"items",
 	"itemsView",
@@ -1683,6 +1684,7 @@ struct ConversationTurnStartResponseWire {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConversationTurnResponseWire {
 	id: String,
+	client_turn_id: Option<String>,
 	root_turn_id: Option<String>,
 	items: Vec<ConversationForbiddenValueWire>,
 	#[serde(default)]
@@ -2690,16 +2692,26 @@ mod tests {
 	}
 
 	#[test]
-	fn turn_start_accepts_native_root_without_relaxing_response_shape() {
+	fn turn_start_accepts_native_ids_without_relaxing_response_shape() {
 		let base = serde_json::json!({"turn": {
 			"id":"turn-1", "items":[], "itemsView":"notLoaded", "status":"inProgress"
 		}});
 
-		for root in [None, Some(Value::Null), Some(serde_json::json!("causal-root"))] {
+		for (root, client) in [
+			(None, None),
+			(Some(Value::Null), Some(Value::Null)),
+			(
+				Some(serde_json::json!("causal-root")),
+				Some(serde_json::json!("caller:thread/turn-1")),
+			),
+		] {
 			let mut response = base.clone();
 
 			if let Some(root) = root {
 				response["turn"]["rootTurnId"] = root;
+			}
+			if let Some(client) = client {
+				response["turn"]["clientTurnId"] = client;
 			}
 
 			let decoded = conversation::decode_conversation_turn_start_response(
@@ -2712,6 +2724,7 @@ mod tests {
 		}
 		for (field, value) in [
 			("rootTurnId", serde_json::json!(42)),
+			("clientTurnId", serde_json::json!(42)),
 			("unexpectedAuthority", serde_json::json!("causal-root")),
 		] {
 			let mut response = base.clone();
