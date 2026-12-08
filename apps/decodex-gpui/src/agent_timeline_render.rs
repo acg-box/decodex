@@ -57,6 +57,9 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 	row.flex()
 		.items_start()
 		.gap(gpui::px(METADATA_GAP))
+		.px(gpui::px(8.))
+		.rounded(gpui::px(4.))
+		.bg(ui_theme::rgb(tone.color()).opacity(0.05))
 		.child(
 			gpui::div()
 				.debug_selector(|| "native-turn-failure-indicator".into())
