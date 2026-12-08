@@ -46,12 +46,8 @@ impl Series {
 		let total = self.buckets.iter().copied().fold(0u64, u64::saturating_add);
 		let last = self.first + Duration::days((DAYS - 1) as i64);
 		let palette = colors.detail_colors();
-		let (ink, low, high) = if palette.is_light() {
-			(palette.rgb(ui_theme::INFO), 0.36, 0.86)
-		} else {
-			// Match the original menu chart's theme blue at its 65% peak opacity.
-			(palette.rgb(ui_theme::BLUE), 0.30, 0.65)
-		};
+		let ink = palette.usage_chart_ink();
+		let (low, high) = if palette.is_light() { (0.36, 0.86) } else { (0.30, 0.65) };
 		let separator = colors.primary.opacity(if palette.is_light() { 0.11 } else { 0.085 });
 		div()
 			.id(id)

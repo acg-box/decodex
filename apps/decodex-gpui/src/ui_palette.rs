@@ -120,6 +120,10 @@ impl ColorScheme {
 		gpui::rgb(self.palette().resolve(token))
 	}
 
+	pub(crate) fn usage_chart_ink(self) -> Rgba {
+		self.rgb(if self.is_light() { super::INFO } else { super::BLUE })
+	}
+
 	pub(crate) fn hex(self, token: u32) -> u32 {
 		u32::from(self.rgb(token)) >> 8
 	}

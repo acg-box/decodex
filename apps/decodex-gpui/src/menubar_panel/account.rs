@@ -52,7 +52,11 @@ pub(super) fn summary(
 	if !needs_login || switch.current {
 		let target = id.clone();
 		let shell_ref = cx.weak_entity();
-		let ink = if switch.current { colors.accent } else { colors.secondary };
+		let ink = if switch.current {
+			colors.detail_colors().usage_chart_ink()
+		} else {
+			colors.secondary
+		};
 		controls = controls.child(
 			action(
 				"menu-codex-switch",
@@ -68,6 +72,7 @@ pub(super) fn summary(
 				move || format!("menu-codex-switch-{}", id.as_str())
 			})
 			.when(switch.current || switch.pending || busy, |button| button.opacity(1.))
+			.when(switch.current, |button| button.bg(ink.opacity(0.12)))
 			.text_color(ink),
 		);
 	}

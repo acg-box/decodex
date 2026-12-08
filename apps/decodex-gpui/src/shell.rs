@@ -4533,7 +4533,10 @@ fn account_codex_switch_control(
 		Tone::Neutral,
 	)
 	.when(control.current || control.pending, |button| button.opacity(1.))
-	.when(control.current, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
+	.when(control.current, |button| {
+		let ink = ui_theme::ColorScheme::current().usage_chart_ink();
+		button.text_color(ink).bg(ink.opacity(0.12))
+	})
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
 		if control.enabled {
