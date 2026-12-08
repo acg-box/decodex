@@ -143,9 +143,14 @@ impl CardRow {
 	fn read_due(&self, revision: EntityRevision, generation: u64, now: Instant) -> bool {
 		if self.source_revision != Some(revision)
 			|| (!self.blocked
-				&& self.inventory_pending_since.is_some()
-				&& self.observation_generation != generation)
-		{
+				&& self.observation_generation != generation
+				&& matches!(
+					self.inventory,
+					Some(
+						ResetCardInventoryResult::ObservationFailed { .. }
+							| ResetCardInventoryResult::Unavailable { .. }
+					)
+				)) {
 			return true;
 		}
 		let interval = if self.blocked {
@@ -1119,6 +1124,8 @@ mod tests {
 				},
 				now,
 			);
+			assert!(!row.read_due(account.account_revision, 7, now));
+			assert!(row.read_due(account.account_revision, 8, now));
 			assert!(super::row(s, &account, cx).is_some(), "a real provider failure is visible");
 
 			let row = s.reset_cards.rows.get_mut(&account.account_id).unwrap();
