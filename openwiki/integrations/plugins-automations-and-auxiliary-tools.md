@@ -30,10 +30,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-generated: { by: "codex", at: "2026-12-08T02:53:44.584Z" }
+generated: { by: "codex", at: "2026-12-08T04:34:34.116Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T02:53:44.584Z
+    at: 2026-12-08T04:34:34.116Z
 ---
 
 
@@ -59,7 +59,7 @@ Do not assume an OpenWiki scheduled workflow exists from an old setup comment. S
 
 ### Desktop Automations
 
-Open **Automations** in the Decodex sidebar to see scheduled Assistant duties, Agent duties, and Work checks with a next check time. Select a task to see its next time, repeat interval, and saved instruction when available.
+Select **Automations** below **Assistant** in the sidebar. The page shows scheduled Decodex Assistant duties, Agent duties, and Work checks. Select a task to see its next time, repeat interval, and saved instruction when available. Open Codex to view tasks that you scheduled there.
 
 In a chat, select **Scheduled follow-up** above **Steps** to open the recorded run in **Automations**. The page shows the original scheduled time and the saved run details. It selects the current task when the owner, task type, and task ID match. You can still open the recorded run after its task is cancelled. Instructions appear in the details pane.
 
