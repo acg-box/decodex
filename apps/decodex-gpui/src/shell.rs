@@ -2385,12 +2385,15 @@ impl LifecycleOwner {
 	{
 		publish_views(&shell, None, &mut views, cx);
 		let task = cx.spawn(async move |owner, cx| {
-			let Ok(mut visible) = shell.update(cx, |shell, _| shell.controller_poll_visible.subscribe()) else {
+			let Ok(mut visible) =
+				shell.update(cx, |shell, _| shell.controller_poll_visible.subscribe())
+			else {
 				return;
 			};
 			let mut background = std::pin::pin!(background);
 			poll_controllers(&shell, cx);
-			let mut tick = cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
+			let mut tick =
+				cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
 			loop {
 				tokio::select! {
 					_ = &mut background => {
@@ -4469,7 +4472,8 @@ fn account_pool_summary(
 		.collect::<Vec<_>>();
 	let credits =
 		quota_meter::credit_summary(account.credits.as_ref(), ui_theme::rgb(ui_theme::TEXT_MUTED));
-	let show_usage = !needs_login && !unsupported && (!quota_windows.is_empty() || credits.is_some());
+	let show_usage =
+		!needs_login && !unsupported && (!quota_windows.is_empty() || credits.is_some());
 	let header = gpui::div()
 		.id(("account-summary", index))
 		.min_h(gpui::px(28.))

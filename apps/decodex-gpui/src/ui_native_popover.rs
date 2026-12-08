@@ -835,8 +835,8 @@ fn create(
 		.update(cx, |panel, child_window, _| {
 			panel.surface = inline
 				.then(|| {
-				InlineMaterial::install(window, child_window, Surface::Popover, radius)
-					.map(PanelSurface::Inline)
+					InlineMaterial::install(window, child_window, Surface::Popover, radius)
+						.map(PanelSurface::Inline)
 				})
 				.flatten()
 				.or_else(|| {

@@ -94,6 +94,7 @@ pub(crate) struct InlineMaterial {
 	foreground_host: Retained<NSView>,
 	foreground: Retained<NSView>,
 	foreground_mask: Option<Retained<AnyObject>>,
+	canvas_tracking: Option<Retained<NSTrackingArea>>,
 	surface: Surface,
 	material: Material,
 	appearance: Cell<Option<PanelAppearance>>,
@@ -131,9 +132,7 @@ impl InlineMaterial {
 		let foreground_host = NSView::new(main);
 		let foreground_mask =
 			if surface == Surface::InputBar { None } else { Some(make_mask(&foreground_host)?) };
-		if foreground_mask.is_some() {
-			track_canvas(&clip, &foreground);
-		}
+		let canvas_tracking = foreground_mask.as_ref().map(|_| track_canvas(&clip, &foreground));
 		foreground.removeFromSuperview();
 		foreground.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
 		foreground_host.addSubview(&foreground);
@@ -170,6 +169,7 @@ impl InlineMaterial {
 			foreground_host,
 			foreground,
 			foreground_mask,
+			canvas_tracking,
 			surface,
 			material,
 			appearance: Cell::new(None),
@@ -281,6 +281,14 @@ impl InlineMaterial {
 	/// here and let pointer hits reach the scrim while the child dialog is open.
 	pub(crate) fn set_modal_background(&self, blocked: bool) {
 		if self.clip.ivars().modal_background.replace(blocked) != blocked {
+			// ActiveAlways tracking can deliver hover even when hitTest returns nil.
+			if let Some(tracking) = &self.canvas_tracking {
+				if blocked {
+					self.clip.removeTrackingArea(tracking);
+				} else {
+					self.clip.addTrackingArea(tracking);
+				}
+			}
 			if blocked {
 				self.return_focus_to_parent();
 			}
@@ -419,7 +427,7 @@ fn make_mask(host: &NSView) -> Option<Retained<AnyObject>> {
 	}
 }
 
-fn track_canvas(clip: &NSView, foreground: &NSView) {
+fn track_canvas(clip: &NSView, foreground: &NSView) -> Retained<NSTrackingArea> {
 	let pointer_events =
 		NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved;
 	let owner: &AnyObject = foreground.as_ref();
@@ -443,6 +451,7 @@ fn track_canvas(clip: &NSView, foreground: &NSView) {
 		)
 	};
 	clip.addTrackingArea(&tracker);
+	tracker
 }
 
 fn without_implicit_animations(action: impl FnOnce()) {

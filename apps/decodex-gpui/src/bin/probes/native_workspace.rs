@@ -16,7 +16,7 @@ use crate::{frame_trace, shell::agent_surface::AgentSurface, ui_frame, ui_theme}
 struct ComposerWorkspace(Entity<AgentSurface>);
 impl Render for ComposerWorkspace {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		self.0.update(cx, |surface, cx| surface.prepare_native_composer(true, window, cx));
+		self.0.update(cx, |surface, cx| surface.prepare_native_composer(true, false, window, cx));
 		crate::ui_layout::panel(self.0.clone())
 	}
 }
