@@ -181,7 +181,10 @@ impl AgentSurface {
 			.flex_col()
 			.gap_2()
 			.child(ui_theme::settings_section_title("Scheduled tasks"))
-			.when(tasks.is_empty(), |list| list.child(muted("No tasks are scheduled.")))
+			.when(tasks.is_empty(), |list| {
+				list.child(muted("No Decodex tasks are scheduled."))
+					.child(muted("Open Codex to view tasks scheduled there."))
+			})
 			.children(
 				tasks
 					.iter()

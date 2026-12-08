@@ -277,14 +277,6 @@ impl AgentSurface {
 				|s, w, cx| s.open_global_commands(w, cx),
 				cx,
 			))
-			.child(self.navigation_utility(
-				"navigation-automations",
-				"Automations",
-				Glyph::Automations,
-				&reveal,
-				|s, _, cx| s.open_automations(cx),
-				cx,
-			))
 			.child(navigation_utility_gap());
 		content = content
 			.child(
@@ -336,7 +328,15 @@ impl AgentSurface {
 			let open = !self.workspace.navigation.collapsed.contains(section.key());
 			if section == Section::Assistant {
 				directory = directory
-					.child(self.navigation_heading(section, open, None, reveal, window, cx));
+					.child(self.navigation_heading(section, open, None, reveal, window, cx))
+					.child(self.navigation_utility(
+						"navigation-automations",
+						"Automations",
+						Glyph::Automations,
+						reveal,
+						|s, _, cx| s.open_automations(cx),
+						cx,
+					));
 				continue;
 			}
 			let pref = self.workspace.navigation.preferences.section(section);
