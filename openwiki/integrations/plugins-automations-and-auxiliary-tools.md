@@ -4,6 +4,12 @@ title: "Native integrations, automations and auxiliary tools"
 description: "Native integrations, automations and auxiliary tools"
 tags: ["decodex", "architecture"]
 sources:
+  - id: openwiki-source-12de06ef5e69a738f5bae2bf
+    resource: repo://apps/decodex-gpui/src/agent_automations.rs
+  - id: openwiki-source-541c96314da57ad5afa1835e
+    resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
+  - id: openwiki-source-12485bfdcdddb6dc17477b93
+    resource: repo://apps/decodex-gpui/src/agent_timeline_schedule.rs
   - id: openwiki-source-f5d4f5acdb41fe7c4e985337
     resource: repo://automations/decodex/README.md
   - id: openwiki-source-14193a66abfb7d3230f476bf
@@ -14,6 +20,8 @@ sources:
     resource: repo://crates/decodex-pro-bridge/src/events.rs
   - id: openwiki-source-e3c81936641ddff1a8714ac6
     resource: repo://crates/decodex-pro-bridge/src/lib.rs
+  - id: openwiki-source-c75093d19a3bc72db5836102
+    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e9d609e612bb7e44111ec4b1
     resource: repo://crates/decodex-runtime/src/agent_integrations.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -22,10 +30,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-generated: { by: "codex", at: "2026-11-03T16:31:59.854Z" }
+generated: { by: "codex", at: "2026-12-08T02:53:44.584Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-05T14:56:49.835Z
+  - by: openwiki/0.9.0
+    at: 2026-12-08T02:53:44.584Z
 ---
 
 
@@ -48,6 +56,12 @@ cargo +stable make test-automations
 ```
 
 Do not assume an OpenWiki scheduled workflow exists from an old setup comment. See [Wiki maintenance](../operations/wiki-maintenance.md).
+
+### Desktop Automations
+
+Open **Automations** in the Decodex sidebar to see scheduled Assistant duties, Agent duties, and Work checks with a next check time. Select a task to see its next time, repeat interval, and saved instruction when available.
+
+In a chat, select **Scheduled follow-up** above **Steps** to open the recorded run in **Automations**. The page shows the original scheduled time and the saved run details. It selects the current task when the owner, task type, and task ID match. You can still open the recorded run after its task is cancelled. Instructions appear in the details pane.
 
 ## Pro research component
 

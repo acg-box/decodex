@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e611c7391f6b8b43cf6a1611d788f0884fa725897bd0541e650d9d57f9f4dc3e",
+  "pageVersion": "sha256:be5ce1bb3c165f4d34df87e89249427df36b6b11a5f322e86f4663118cb0cdb0",
   "claims": [
     {
       "id": "claim_ebacb67e562646d8af9fccd8e644cb32",
@@ -22,11 +22,11 @@
         },
         {
           "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:a56486557134cf6e720d5ec4bd3183a7b52e34a97d185f55016cbd7a32a7e462"
+          "version": "repo-file-v1:sha256:c8a5222b1e615f19ede1b46897ad50e7d897ecfd0022f3322ed908e26f05d4c4"
         },
         {
           "resource": "repo://automations/upstream/prompts/maintainer.md",
-          "version": "repo-file-v1:sha256:01bebe4274c10a0d25c17ca9181cb005c26d18abaccde7e780505064f5189b3f"
+          "version": "repo-file-v1:sha256:99faf190e2a197fe641e36875a74230b769bc51f902a9150888103c0548d9c38"
         }
       ]
     },
@@ -50,21 +50,61 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:723981fe7564aa4725c719a427a9f60fe6f58e805c83c79d374d6759d979fc7a"
+          "version": "repo-file-v1:sha256:142ce5f9f21332693c225f478af14cc037a3cad587474dd55ef2860c3a3bd721"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:6671e0d10094fbca56a40c13fbbe476edabd6b027b7104a087ef2388f35456c9"
+          "version": "repo-file-v1:sha256:ff3f59291a83c7ae7963ebf75056a2ffc8db2a165ac6490505e2ce401fdb02ed"
         },
         {
           "resource": "repo://database/src/assistant.rs",
-          "version": "repo-file-v1:sha256:3f0e073fdfa3a57e60afecd9c80d421d913224f041fd7df91aa629adabe0d8d0"
+          "version": "repo-file-v1:sha256:887267489a0e77a9e71e32bded7483aa70dfbc23caacfed84e6f3af4167f08fb"
+        }
+      ]
+    },
+    {
+      "id": "claim_e955e14f8af04e1aab6a4779208386d0",
+      "statement": "The desktop Automations entry opens a view that lists the scheduled Assistant duties, Agent duties, and Work checks available in the local Agent snapshot. Selecting a task shows its next scheduled time and any saved repeat interval and instruction.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs#L247-L306",
+          "version": "repo-lines-v1:sha256:7c3d8d7a95f83542e31f3734320880cd5fb3249ce70e1f4c28078ebea998d2eb:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyZTc5MTY1M2VhMDg2NTk4ZGQ4ZDFmODQ1MmUzZjRiM2MyYjBmNGZmYjJlZTE1YjUxYTk2ZjVkZDc1Mzk1ZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhOGYxZDVhYjNiZmI1N2JiNmVhNmQ0MzIwMTk5MThiYzc0MTEyOGZlZWIyMmIzY2MyN2JjNDYzZjVkMmI0YmMifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs#L349-L371",
+          "version": "repo-lines-v1:sha256:73afb882c516fab3c192e65e76e6745f73a5bda640b0e5fe7e941946174f41f6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhNmIyZjhhMWI3MWM4OGQxNDhmYWJhNTg0ZmZjZmY5MmUyZTEzODJiMWFlNjJjYmQ4NTFhM2FkZjQ1OTkzMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmODM0ZWQ3MjI0ZmZlY2NkMTU2Yzk2MWFjMDgyY2U2MjU0ODlhYTVhMjFkN2UyOTNiODJhN2E1NzE1YzdlOTIifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs#L269-L293",
+          "version": "repo-lines-v1:sha256:432ccb1b6e7bc5d3e506a0545abe1d61dcd2f564ba35031f71aacf7559388167:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NDkyMTg3OWExOTdkZGQxY2JiMDdmZjhhMmZkYzMyNGQ3Mzg4Mzg5MzRhOGJiN2FlYzlmZTBkOTU0MmZlZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmOTM5NTUwODYzYzk4YWE2NTg4Mjk2ZDBjNmI2OWZmZTU2OTI1YTU5ODRlYzY0ZTJlM2NlYjJkM2EzNWExMzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNmOWRlODljZTRlM2Y3MzkzOWI5N2Y4YTZhOGIwZTViNDRlYjQ4ZmJjN2ZlZDBiYjcxZjRiNjg0OTNkMTBlOTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI0NWFkM2ZmM2ZjNzE0ZGJiNmVhY2EyZWQ4NmQ5M2MxNzk4M2Q2NDU1YTdmZTliNjYxYzY0Yjg1MGI2NzBlM2QifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_40ca18d80692454096c340ac8d4c8ba4",
+      "statement": "Selecting Scheduled follow-up above Steps opens Automations for the exact native turn and reads its recorded delivery. It selects a matching current task by original owner, task type, and task ID. The run details remain available if the task is cancelled, and the marker's hover only supplies a navigation hint.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs#L373-L436",
+          "version": "repo-lines-v1:sha256:a6cef5ac143ea497aa6a89cc4a943afe401048dab1297abd567594ebe5bf34a0:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ZmFjNGMwMmYyMTMwNGJjMDM1NTAyYjg2MGRmMjE2YzQ4YjY0ODVjMWUzNGJiYTFkYjIzMjlmZTY1ZGIzNDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkMjE1OWNlYzgwMTQwNjMxODliYjQ3NGNiYTk3NWQ2MGVlNmRlZmE4OTk3ZjE2NmU2OWJlM2ZlZDU2YzI2ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhMDMwYTVkNmQ3NGMyZjYxMjIwNDY5MTc0ZTZhYjJiNzQ3MjI0YjI5N2Y2ZTdhMGUyMjk0ZDg5ZWNkMmQ5ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3MDYzMmY2OTEyNTFjZDIzZjg1NzIyMDZmOWQyYzk4ZWViYWM1NWUxZGU1YjczN2RlMDhlNTY0NDNmYmQ2ZDAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs#L75-L175",
+          "version": "repo-lines-v1:sha256:e58d08c42ed23fcbd54426c68bd9f28f824a1c7bf813accc8a627657643618fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyNDhlZjIwNzBhMmJhOTlhYTIyMjZlYmI2OWNkYTkyOGQyMWExOWMwODMwYzc4YWM5ZjM2NzlkOTNiMDExMzFhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOGI3OWU5ZjYyNmZhNzlkZDIzYzVmNmYzNzdhOTRjMmI2ZjFkYTNlNWE1OWRjMGU1ODk4YzRhY2NiNjYzMWIwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJkYzk3ZDNmNmIyZWFhYTY0OWIxNzQxZDBiODY1NTM1NDBhY2U1NjY5MTAxODQ2Y2UwNzZiYTZmNjc2NmYxNDQ2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlYzA1MWE2NThmNDk2MjQyZmUxZjU4MWVhYWM0M2IyOTQ3YmVjNmU3NTA0OGY3M2VmZmNiMjEzY2MxMDEzOGY5In0"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_timeline_schedule.rs#L15-L109",
+          "version": "repo-lines-v1:sha256:8864d17ff753fe2dfdc10d25d37c402adf2fb43dfad9b6d2cb35d94c6ab6dc67:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyMGUzM2MxNjNlOTE2MWEzNmViODBjYjQ1ZTNkNzQzM2Q0YjBmY2I0Y2FiYjRhYmMwYTVjODE0NTQ0NWEzNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5ZDM4YzYzMjM4NmY3YjJhNjBiNGI4ZThjYTk4NTQzYmUwODE3Mzg4NTBkZTYxYzZjY2U1OWVjNmUxNGJhOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1ZjkzNmY3NzZmMjFjNzE3YjJiNjcwMWQ2Y2NiMjQwZmVhNmUyMWM5NDg3ZTIwY2JlNzY2YzMyODBmMWNiYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmNmMxYzZkNzg2ZDgzMjJhM2RjNzdjMTcxNmU2NTBhZWQyMDgzNmZmYWZkODUwMTNiZTRkNzgzNDVjYmUxNDkifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L1112-L1203",
+          "version": "repo-lines-v1:sha256:e665bd675526cba256fe965c2a74dd638cba542b2751d40e23e0dde0ff550cbf:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2YTc0YmM3Nzg2MjY4OTM0MDEwMGE0ZTlhZWM2ZGQ0Y2MyNTc3NzU0YjEzMmZjZDA1OTM4OWRiNDgzOTIxNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlZWQ2YzhmZjU0OWU3MzBlYWM1NzMwN2M5NTQzNjVhMDZiZTAwYmUyMjdiYWFkMjcyYWIyMTBlMzJmNGI3NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiYjNmNmIwZDQ1OTY4MjU1MmFhODg2OTU3NmU1Yzg5YTZjM2QzNDhlMjYwNjE3NTlhYjYyY2JkNjIwNWQ5N2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhOTFkMDVlZDk0MTEyNTU5MDZiYzQ4ZDczMjI5MDgzMjg5ZGI2MTQ3ZmI4NTA1YzFmNTQ0ZDlkNDgxNGNmNmYifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-05T14:56:49.835Z"
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-08T02:53:44.584Z"
   }
 }

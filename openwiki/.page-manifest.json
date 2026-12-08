@@ -86,11 +86,11 @@
       "completedRunId": "7184189a-9e9e-47e8-bcfe-af119a8e3ea9"
     },
     "/openwiki/integrations/plugins-automations-and-auxiliary-tools.md": {
-      "gitHead": "fac5349d14a3f0219d6e1817c3d4737539be5f5e",
-      "sourceFingerprint": "sha256:9ca0db6b6f39e28ec0d7a60aeaaa8da07c72a67a9b41f7766d893b16cc59ab08",
-      "pageVersion": "sha256:e611c7391f6b8b43cf6a1611d788f0884fa725897bd0541e650d9d57f9f4dc3e",
+      "pageVersion": "sha256:be5ce1bb3c165f4d34df87e89249427df36b6b11a5f322e86f4663118cb0cdb0",
       "completedBy": "codex",
-      "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
+      "completedRunId": "1fb65ab2-73fe-4d44-b2ba-173b6a90178d",
+      "gitHead": "c2ca0ebecf6dd84ade7b17985f1b15ff5dc938b1",
+      "sourceFingerprint": "sha256:c29f2889b9bc34e1255073c25f59e30f1fd7909dc0c8389d8dabbe4dde32fd67"
     },
     "/openwiki/integrations/radar-publisher-contracts.md": {
       "gitHead": "6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0",
@@ -219,11 +219,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/testing/upstream-acceptance-boundaries.md": {
+      "gitHead": "e5b85a6b25c19a91114745f47e987b79bc0b06cf",
+      "sourceFingerprint": "sha256:a95c70cd5bc58da19134ed69176246fc87af2149bfe804a979d649842668f462",
       "pageVersion": "sha256:053c79412cf30ffc897f64107917bcfc70e5de57e5c27aa4f715abd71fd558e0",
       "completedBy": "codex",
-      "completedRunId": "ef5bc140-cc87-4ebb-88fb-63635d35eb26",
-      "gitHead": "e5b85a6b25c19a91114745f47e987b79bc0b06cf",
-      "sourceFingerprint": "sha256:a95c70cd5bc58da19134ed69176246fc87af2149bfe804a979d649842668f462"
+      "completedRunId": "ef5bc140-cc87-4ebb-88fb-63635d35eb26"
     },
     "/openwiki/workflows/approvals-and-native-ownership.md": {
       "gitHead": "fac5349d14a3f0219d6e1817c3d4737539be5f5e",
