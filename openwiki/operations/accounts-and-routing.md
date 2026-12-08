@@ -76,16 +76,20 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-bcf46230aacf1bf02db52366
+    resource: repo://crates/decodex-runtime/src/bootstrap.rs
   - id: openwiki-source-63bea5f3704fcd7e4b161192
     resource: repo://database/src/account_lifecycle.rs
   - id: openwiki-source-9b561c5dd3054cdff0599fb9
     resource: repo://database/src/quota_activation.rs
+  - id: openwiki-source-c149198a5b43c9fffa1c7640
+    resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-07T15:02:46.080Z" }
+generated: { by: "codex", at: "2026-12-08T15:49:22.271Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T15:02:46.080Z
+    at: 2026-12-08T15:54:05.635Z
 ---
 
 # Account routing and recovery
@@ -94,17 +98,19 @@ verified:
 
 Account admission is limited to the native plans `plus`, `pro`, `prolite`, `promax` and `team`, with case-insensitive names. Missing, unknown and other plans are rejected. The same admission rule applies to OAuth and PAT credentials. Team is the workspace plan within this scope; the four individual plans share the existing account flow. Admission does not grant a model entitlement or a fixed quota. Native identity, usage and workspace policy remain authoritative.
 
-`AccountService` owns account credentials, route selection and refresh coordination. Clients submit typed commands and receive credential-free results. Current Route is a synchronous service transaction: it holds route/account locks, checks revisions and native liveness, refreshes when needed, compares the exact shared-auth source, reads back and records authoritative completion or refusal.
+`AccountService` owns account credentials, automatic selection, and refresh coordination. Decodex selects accounts automatically for new work. It uses available quota and the account order to choose among eligible accounts. At startup, the service clears a manual account selection saved by an earlier release and keeps the configured order.
 
-Same-account refresh converges on one token lineage. If native Codex rotates first, Decodex can adopt the valid non-older same-account winner instead of writing back a losing token or making another provider refresh. A live unrelated credential owner or changed source can reject a route. Stored observations are not authorization to redirect unrelated account APIs.
+The Codex account switch changes the shared Codex sign-in. It holds a switch lock and a target account lock. Before writing the sign-in, the service checks the saved credential and live native processes, and verifies that the source has not changed. The command records the result after an exact readback. Clients receive the new account identity without credential values. The switch leaves Decodex's automatic account order and selection policy in place.
+
+Same-account refresh converges on one token lineage. If native Codex rotates first, Decodex can adopt the valid non-older same-account winner instead of writing back a losing token or making another provider refresh. A running native app or a changed source can prevent a sign-in switch. Stored observations are not authorization to redirect unrelated account APIs.
 
 ## Switch away from a downgraded or removed account
 
-Select the account you want to use. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
+Select **Switch Codex to this account** beside the account you want to use in Settings or Menu Bar. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
 
-If the shared Codex OAuth sign-in belongs to an account outside Decodex, the desktop and menu bar show the current sign-in and the selected target. Select **Replace sign-in and switch** to replace that local sign-in. Select **Cancel** to keep it. You can select a target that is already fixed if the shared login has changed. If a native app is using the sign-in, quit it and try again. If the sign-in changes before you confirm, select the target again and review the new sign-in.
+If the shared Codex OAuth sign-in belongs to an account outside Decodex, the desktop and menu bar show the current sign-in and the selected target. Select **Replace sign-in and switch** to replace that local sign-in. Select **Cancel** to keep it. If a native app is using the sign-in, quit it and try again. If the sign-in changes before you confirm, select the target again and review the new sign-in.
 
-In the CLI, run `decodex account route --account-id <TARGET> --idempotency-key <KEY>`. If the result is `shared_login_replacement_required`, review `source_label`. Run the same command for the same target with a new idempotency key and `--replace-shared-login <CONFIRMATION>`. Use the `confirmation` value from the result. Other enrolled accounts keep their saved credentials.
+In the CLI, run `decodex account switch-codex-account --account-id <TARGET> --idempotency-key <KEY>`. If the result is `shared_login_replacement_required`, review `source_label`. Run the same command for the same target with a new idempotency key and `--replace-shared-login <CONFIRMATION>`. Use the `confirmation` value from the result. Other enrolled accounts keep their saved credentials.
 
 ## Remove an account after a rejected refresh
 
@@ -120,7 +126,7 @@ The account service obtains the account ID, user ID and plan from the fixed nati
 
 For a retained account process, the exact selected credential is supplied through its private `CODEX_ACCESS_TOKEN` environment. Native `getAuthStatus` must confirm `personalAccessToken` with token output disabled. PAT startup does not use the OAuth JWT login or refresh callback. An explicit account refresh rechecks PAT identity; it does not rotate an OAuth refresh token.
 
-Route retains the same native-process quiescence, exact shared-auth comparison and readback rules. It can recognize a previously imported PAT from the local exact credential binding without a network lookup on every observation. An unknown PAT in shared native auth must be imported explicitly before routing. If a token is replaced outside Decodex, import the replacement rather than assuming that an old stored account binding has changed.
+Switching Codex to a PAT account uses the same checks for live native processes, source identity, and readback. It can recognize a previously imported PAT from the local exact credential binding without a network lookup on every observation. Import an unknown PAT in the shared native sign-in before using it to switch accounts. If a token is replaced outside Decodex, import the replacement rather than assuming that an old stored account binding has changed.
 
 ## Existing policies
 
@@ -146,27 +152,27 @@ The public local socket regression checks that a cold workspace with unverified 
 
 The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu starts its account-detail reads. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
-Settings and Menu Bar show route, power and removal actions on normal accounts. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
+Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
 Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns identity, a fixed-width usage column and management actions on one row. The usage column contains the short `5h` and `7d` quota meters and includes **Credits** details when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
 
-In GPUI, select **Choose automatically** to use automatic account selection for new conversations. **Automatic** shows the active mode. Select an account's route action to use a fixed account. The service applies the route. During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
+During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The route action uses a curved connection between two endpoints in Settings and Menu Bar. Settings highlights the fixed target. Menu Bar requires a matching shared Codex account and revision to enable the pinned action. It keeps the last confirmed indicator for the fixed account while routing controls are disabled. After a switch, the new target waits for the shared sign-in check before its route action is enabled. Select a pinned account to restore automatic routing. If the shared sign-in changed, select the route action to restore it. The branching-arrow icon is reserved for conversation Fork actions.
+The account-switch control shows a person and a checkmark for the current Codex account. The target shows an in-progress symbol while the previous account keeps its checkmark. The checkmark moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
-The Menu Bar overview adds the daily token counts from the latest readable profile of each enrolled account. It waits for the initial profile reads before it shows the total. During an account switch, it keeps using each account's saved usage until new usage is available. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
+The Menu Bar overview adds the daily token counts from the latest readable profile of each enrolled account. It waits for the initial profile reads before it shows the total. Once the total appears, the overview keeps it visible while usage reloads for the same profile and account pool. A different profile or account pool requires a new total. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It checks the total during initial reads and an account switch, separate peaks, days without records and removal of both charts when the saved history becomes empty.
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. The menu tests check that the overview stays in place while the same pool reloads, clears when the pool changes, and keeps the individual chart scales and sparse days.
 
 ## Saved activity status
 
 Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. Menu Bar shows a compact feedback icon. Select it to read the explanation. Clicking outside closes the explanation without clearing the underlying warning.
 
-This pattern also covers account availability and lifecycle warnings, plus the orange warning to quit ChatGPT or Codex before switching accounts. GPUI places the explanation with its owner; the native menu-bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while activity is being fetched. Actual login, logout and route actions retain their own controls.
+This pattern also covers account availability and lifecycle warnings, plus the orange warning to quit ChatGPT or Codex before switching accounts. GPUI places the explanation with its owner; the native menu-bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while activity is being fetched. Sign-in, removal and the shared Codex switch each have their own controls.
 
 The explanation does not change authentication authority. A rejected or ambiguous refresh, unauthorized access, or rejection after refresh requires another login. A busy or temporarily unavailable credential does not by itself establish that the user must log in again. The native row's existing login-recovery state also controls its warning and action group.
 
