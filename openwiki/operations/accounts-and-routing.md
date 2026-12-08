@@ -94,10 +94,10 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T17:07:09.089Z" }
+generated: { by: "codex", at: "2026-12-08T17:47:04.410Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T17:07:09.089Z
+    at: 2026-12-08T17:47:04.410Z
 ---
 
 # Account routing and recovery
@@ -114,7 +114,7 @@ Same-account refresh converges on one token lineage. If native Codex rotates fir
 
 ## Switch away from a downgraded or removed account
 
-Select **Switch Codex to this account** beside the account you want to use in Settings or Menu Bar. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
+In Settings or Menu Bar, select the opposing arrows beside the account you want to use. The control is labeled **Switch Codex to this account**. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
 
 If the shared Codex OAuth sign-in belongs to an account outside Decodex, the desktop and menu bar show the current sign-in and the selected target. Select **Replace sign-in and switch** to replace that local sign-in. Select **Cancel** to keep it. If a native app is using the sign-in, quit it and try again. If the sign-in changes before you confirm, select the target again and review the new sign-in.
 
@@ -172,7 +172,7 @@ Settings and Menu Bar share the usage chart’s blue-gray for affirmative accoun
 
 During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The account-switch control shows a person and a checkmark for the current Codex account. The target shows an in-progress symbol while the previous account keeps its checkmark. The checkmark moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
+The **Sign in again** control shows a person with a plus sign. The account-switch control shows a person with a checkmark for the current Codex account. The target shows an in-progress symbol while the previous account keeps its checkmark. The checkmark moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
