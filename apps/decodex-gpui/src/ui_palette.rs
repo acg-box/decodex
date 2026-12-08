@@ -5,8 +5,8 @@ use gpui::Rgba;
 
 use crate::ui_theme::{
 	AGENT_CHAT_OVERLAY, AGENT_SIDEBAR_MATERIAL, CANVAS, COMPOSER_MATERIAL, CONTENT_MATERIAL,
-	ColorTheme, MESSAGE_MATERIAL, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT,
-	TOPBAR_MATERIAL, WorkspacePalette, appearance::Theme, color_themes, material::Material,
+	ColorTheme, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT, TOPBAR_MATERIAL,
+	WorkspacePalette, appearance::Theme, color_themes, material::Material,
 };
 
 pub(crate) const MASCOT_FAMILIES: [&str; 12] = [
@@ -164,11 +164,6 @@ impl ColorScheme {
 		self.rgb(CANVAS).blend(self.rgb(TEXT).opacity(0.02)).opacity(0.96)
 	}
 
-	pub(crate) fn message_outline(self) -> Rgba {
-		let strength = if self.is_light() { 0.28 } else { 0.24 };
-		self.rgba(MESSAGE_MATERIAL).blend(self.rgb(TEXT).opacity(strength))
-	}
-
 	pub(crate) fn window_background(self, material: Material) -> Rgba {
 		let tint = self.material(SHELL_MATERIAL, material);
 		if material == Material::Thin { self.rgb(CANVAS).blend(tint) } else { tint }
@@ -308,23 +303,25 @@ mod tests {
 	}
 
 	#[test]
-	fn message_bubbles_have_a_visible_edge_and_readable_text_in_every_theme() {
+	fn message_bubbles_have_a_distinct_fill_and_readable_text_in_every_theme() {
 		for appearance in [Theme::Light, Theme::Dark] {
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
 				let fill = colors.rgba(MESSAGE_MATERIAL);
-				let edge = colors.message_outline();
+				let canvas = colors.rgb(CANVAS);
 
 				assert_eq!(fill.a, 1., "{theme:?}/{appearance:?}");
+				let preview = canvas.blend(colors.rgba(CONTENT_MATERIAL));
+				let separation = contrast(preview, fill);
+				assert!(separation >= 1.2, "{theme:?}/{appearance:?}/Preview: {separation}");
 				for material in [Material::Thin, Material::ClassicGlass, Material::LiquidGlass] {
-					let chat = colors
-						.rgb(CANVAS)
+					let chat = canvas
 						.blend(colors.window_background(material))
 						.blend(colors.material(AGENT_SIDEBAR_MATERIAL, material))
 						.blend(colors.workspace(material).conversation);
-					let separation = contrast(chat, edge);
+					let separation = contrast(chat, fill);
 					assert!(
-						separation >= 1.4,
+						separation >= 1.2,
 						"{theme:?}/{appearance:?}/{material:?}: {separation}"
 					);
 				}
