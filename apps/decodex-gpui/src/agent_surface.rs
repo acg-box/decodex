@@ -3472,6 +3472,8 @@ fn history_entry_presented(
 	metadata: Option<FooterPresentation>,
 	message_action: Option<AnyElement>,
 ) -> Div {
+	const USER_MESSAGE_MAX_WIDTH: f32 = 520.;
+
 	if matches!(entry.kind.as_str(), "partial_plan" | "partial_answer") {
 		return gpui::div()
 			.w_full()
@@ -3541,11 +3543,10 @@ fn history_entry_presented(
 				.min_w_0()
 				.when(user, |bubble| {
 					bubble
-						.flex_none()
-						.max_w(gpui::relative(0.78))
+						.max_w(gpui::px(USER_MESSAGE_MAX_WIDTH))
 						.px(gpui::px(USER_MESSAGE_INSET))
 						.py(gpui::px(7.))
-						.rounded(gpui::px(10.))
+						.rounded(gpui::px(14.))
 						.bg(ui_theme::rgba(MESSAGE_MATERIAL))
 				})
 				.when(!user, |body| body.w_full().pt(gpui::px(2.)))
@@ -3570,6 +3571,14 @@ fn history_entry_presented(
 							response_metrics::footer(entry, identity, metrics, footer_action)
 						}),
 					})
+				})
+				.when(user, |bubble| {
+					gpui::div()
+						.min_w_0()
+						.flex_none()
+						.max_w(gpui::relative(0.78))
+						.flex()
+						.child(bubble)
 				}),
 		)
 }
@@ -3719,9 +3728,11 @@ mod tests {
 
 	#[gpui::test]
 	fn user_bubbles_stay_right_aligned_at_multiple_widths(cx: &mut gpui::TestAppContext) {
-		for width in [640.0, 1_248.0] {
-			for text in ["1".to_string(), "请检查布局，保持消息上下衔接。".repeat(60)]
-			{
+		for width in [360.0_f32, 640.0, 1_248.0] {
+			for (text, limit) in [
+				("1".to_string(), 48.0),
+				("请检查布局，保持消息上下衔接。".repeat(60), (width * 0.78).min(520.0)),
+			] {
 				let bounds = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
 				let measured = bounds.clone();
 				let (_, visual) = cx.add_window_view(|_, _| BubbleGeometry { text, bounds });
@@ -3733,7 +3744,7 @@ mod tests {
 				let bubble = measured.last().unwrap();
 
 				assert!((f32::from(bubble.right()) - width).abs() < 2.0, "{bubble:?}");
-				assert!(f32::from(bubble.size.width) <= width * 0.78 + 2.0);
+				assert!(f32::from(bubble.size.width) <= limit + 2.0, "{bubble:?}");
 			}
 		}
 	}
