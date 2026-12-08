@@ -14,6 +14,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/quota_meter.rs
   - id: openwiki-source-90ad1ff2b8e0557b9e183dea
     resource: repo://apps/decodex-gpui/src/reset_card_journal.rs
+  - id: openwiki-source-6d95774294f027cf4ca31b69
+    resource: repo://apps/decodex-gpui/src/shell_menubar_accounts.rs
   - id: openwiki-source-4b6e253ef76717138b4dd66e
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
@@ -26,10 +28,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-08T16:46:41.001Z" }
+generated: { by: "codex", at: "2026-12-08T17:22:34.926Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T16:46:41.001Z
+    at: 2026-12-08T17:22:34.926Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -47,9 +49,11 @@ Each card shows its expiry. On macOS, expiry and quota-reset labels use the syst
 
 There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`; `use` requires an explicit account revision, descriptor, and request key.
 
-Inventory requests read the daemon cache. If the cache is empty before the first observation starts, the read wakes the existing background observer. During the first 20 seconds of a cache miss, the account details wait quietly. The desktop reads the cache again when the observation advances or after a two-second interval during warmup. A provider observation failure or a cache that stays empty after warmup shows a warning beside the Reset Cards. When the observation advances, the desktop rechecks failed reads too. Card use still requires explicit confirmation.
+Inventory requests read the daemon cache. If the cache is empty before the first observation starts, the read wakes the existing background observer. The desktop waits up to 20 seconds before warning about an empty cache or a failed status lookup with no known unresolved reset. It retries every two seconds during this period. Changes to the account observation also trigger another read of missing or failed inventory. A confirmed provider observation failure shows a warning beside the Reset Cards. Use of a card stays blocked if its status cannot be verified.
 
-In Settings, account feedback appears inline beside its account, with readable text and a severity icon. Menu Bar uses a compact warning popover; click its icon to read it and click outside to close it. Closing presentation does not clear an unresolved operation. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
+When the Menu Bar opens, it waits for a fresh read before it shows any cached Reset Card availability warning. If a read already in progress returns an availability warning for one of these accounts, the desktop reads that account again before showing the warning. The desktop keeps any cached card and quota information while the read is pending. Warnings about a known unresolved reset or a recovery journal problem are visible immediately.
+
+In Settings, general account feedback appears inline beside its account, with readable text and a severity icon. Menu Bar uses a compact warning popover; click its icon to read it and click outside to close it. Closing presentation does not clear an unresolved operation. See [account presentation](accounts-and-routing.md#account-rows-and-details) and [menu focus and motion](../architecture/desktop-workspace.md#menu-focus-and-account-motion).
 
 ## Ownership and safety
 
@@ -82,7 +86,7 @@ The existing journal is `~/Library/Application Support/Decodex/reset-card-pendin
 
 After a restart, Rust reads pending records for the selected profile and server in the background. It checks the original request key. The same check continues while the menu is closed. A confirmed terminal result retires its exact record. An ambiguous, missing or unavailable result keeps the record for another status read. A definitive pre-send failure or explicit rejection releases a newly recorded intent. Recovery never generates a replacement key or sends the redemption again.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for cache warmup, confirmation, account disclosure and journal checks. The journal tests cover locking across processes, damaged records and legacy intents.
+Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::reset_cards` for cache warmup, confirmation, account disclosure and journal checks. The test `opening_the_menu_rechecks_cached_warnings_before_showing_them` checks that both cached warnings stay hidden when the menu opens, a late warning from an older read stays hidden, and only a fresh failure shows an availability warning. The test also checks that an unresolved reset stays visible when the menu opens. The journal tests cover locking across processes, damaged records and legacy intents.
 
 The current schema owns pending operations and redemption evidence. Preserve that evidence; never clear it to force another attempt. A retired upgrade chain is not needed for current operation recovery.
 
