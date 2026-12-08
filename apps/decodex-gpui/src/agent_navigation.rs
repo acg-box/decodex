@@ -19,14 +19,10 @@ pub(crate) enum AgentLocation {
 	},
 	WorkDetail(String),
 	Guardian,
-	Automations,
 }
 
 impl AgentSurface {
 	pub(crate) fn navigation_location(&self) -> AgentLocation {
-		if self.automations_open() {
-			return AgentLocation::Automations;
-		}
 		if self.workspace.browsing {
 			return if self.workspace.guardian_open {
 				AgentLocation::Guardian
@@ -150,10 +146,6 @@ impl AgentSurface {
 				self.show_work_browser();
 				self.workspace.guardian_open = true;
 			},
-			AgentLocation::Automations => {
-				self.show_automations(cx);
-				return true;
-			},
 		}
 
 		cx.notify();
@@ -161,32 +153,14 @@ impl AgentSurface {
 		true
 	}
 
-	pub(super) fn automations_open(&self) -> bool {
-		self.workspace.browsing && self.workspace.automations_open
-	}
-
-	pub(super) fn show_automations(&mut self, cx: &mut Context<Self>) {
-		self.cancel_dictation(cx);
-		self.workspace.browsing = true;
-		self.workspace.automations_open = true;
-		cx.notify();
-	}
-
-	pub(super) fn close_automations(&mut self, cx: &mut Context<Self>) {
-		if self.automations_open() {
-			self.show_conversation_view();
-			cx.notify();
-		}
-	}
-
 	pub(super) fn show_conversation_view(&mut self) {
+		self.cancel_automation_jump();
 		self.workspace.browsing = false;
-		self.workspace.automations_open = false;
 	}
 
 	fn show_work_browser(&mut self) {
+		self.cancel_automation_jump();
 		self.workspace.browsing = true;
-		self.workspace.automations_open = false;
 	}
 }
 
@@ -195,53 +169,57 @@ mod tests {
 	use gpui::{AppContext as _, Focusable as _, TestAppContext};
 
 	use super::{AgentLocation, AgentSurface};
+	use crate::shell::{WorkspaceOverlay, agent_surface::Catalog};
 
 	#[gpui::test]
-	fn sidebar_automations_preserves_the_chat_and_participates_in_history(cx: &mut TestAppContext) {
+	fn sidebar_automations_preserves_the_chat_and_draft_outside_history(cx: &mut TestAppContext) {
 		let (shell, visual) = crate::shell::tests::open_shell(cx);
 		let before = shell.update(visual, |s, cx| {
-			s.agent.update(cx, |a, cx| {
+			let before = s.agent.update(cx, |a, cx| {
 				a.visual_workspace_fixture(cx);
 				a.open_navigation_conversation("verify", cx);
+				a.composer.update(cx, |input, cx| input.set_content("Unsent chat draft", cx));
 				a.workspace.graph_visible = true;
 				a.workspace.graph_expanded = true;
 				a.navigation_location()
-			})
+			});
+			s.record_navigation(cx);
+			before
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		let entry = visual.debug_bounds("navigation-automations").expect("Automations in sidebar");
 		visual.simulate_click(entry.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-page").is_some());
+		visual.simulate_keystrokes("cmd-[");
 		shell.read_with(visual, |s, cx| {
+			assert_eq!(s.overlay, Some(WorkspaceOverlay::Catalog(Catalog::Automations)));
 			let agent = s.agent.read(cx);
-			assert_eq!(agent.navigation_location(), AgentLocation::Automations);
+			assert_eq!(agent.navigation_location(), before);
+			assert_eq!(agent.composer.read(cx).content(), "Unsent chat draft");
 			assert!(agent.workspace.graph_expanded);
 		});
-		assert!(visual.debug_bounds("navigation-automations").is_some());
-		assert!(visual.debug_bounds("automations-page").is_some());
 		visual.simulate_keystrokes("escape");
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-page").is_none());
 		shell.read_with(visual, |s, cx| {
-			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Automations);
+			assert!(s.overlay.is_none());
+			let agent = s.agent.read(cx);
+			assert_eq!(agent.navigation_location(), before);
+			assert_eq!(agent.composer.read(cx).content(), "Unsent chat draft");
+			assert!(agent.workspace.graph_expanded);
+			assert!(!agent.workspace.browsing);
 		});
 		visual.simulate_keystrokes("cmd-[");
 		shell.read_with(visual, |s, cx| {
-			let agent = s.agent.read(cx);
-			assert_eq!(agent.navigation_location(), before);
-			assert!(agent.workspace.graph_expanded);
+			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Root);
 		});
 		visual.simulate_keystrokes("cmd-]");
 		shell.read_with(visual, |s, cx| {
-			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Automations);
-		});
-		shell.update(visual, |s, cx| {
-			s.agent.update(cx, |a, cx| {
-				a.open_navigation_conversation("verify", cx);
-				assert_eq!(a.navigation_location(), before);
-				assert!(!a.workspace.browsing);
-				let work = AgentLocation::Work { project: None, detail: None };
-				assert!(a.restore_location(&work, cx));
-				assert_eq!(a.navigation_location(), work);
-			});
+			assert!(s.overlay.is_none());
+			let agent = s.agent.read(cx);
+			assert_eq!(agent.navigation_location(), before);
+			assert_eq!(agent.composer.read(cx).content(), "Unsent chat draft");
 		});
 	}
 

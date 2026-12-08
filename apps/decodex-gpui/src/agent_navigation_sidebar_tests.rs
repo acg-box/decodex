@@ -36,20 +36,21 @@ fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestA
 	let entries = [
 		"navigation-command-entry",
 		"navigation-section-assistant",
-		"navigation-automations",
 		"navigation-section-pin",
 		"navigation-section-projects",
 		"navigation-section-chats",
 		"codex-conversations",
+		"navigation-automations",
 		"archive-browser",
 	]
 	.map(|id| visual.debug_bounds(id).unwrap());
 	for [above, below] in entries.array_windows() {
 		assert!(above.bottom() <= below.top(), "{above:?} must be above {below:?}");
 	}
-	let [_, assistant, automations, pinned, ..] = entries;
-	assert_eq!(assistant.bottom(), automations.top());
-	assert_eq!(automations.bottom(), pinned.top());
+	let [_, assistant, pinned, _, _, codex, automations, archived] = entries;
+	assert_eq!(assistant.bottom(), pinned.top());
+	assert_eq!(codex.bottom(), automations.top());
+	assert_eq!(automations.bottom(), archived.top());
 	let rail_center = pinned.left() + gpui::px(crate::ui_theme::CONTROL_SIZE / 2.);
 	let project = visual.debug_bounds("initial-project-navigation-project-0").unwrap();
 	assert!((project.center().x - rail_center).abs() <= gpui::px(0.5));
@@ -751,10 +752,15 @@ fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &m
 		"navigation-project-navigation-project-0-navigation-project-0-agent-0",
 		"navigation-section-chats",
 		"navigation-chats-research-chat",
+		"codex-conversations",
+		"navigation-automations",
+		"archive-browser",
 	];
 	let positions =
 		|v: &mut gpui::VisualTestContext| ids.map(|id| v.debug_bounds(id).unwrap().center().y);
 	let compact_positions = positions(visual);
+	let [.., codex, automations, archived] = compact_positions;
+	assert!(codex < automations && automations < archived);
 	assert!(visual.debug_bounds("navigation-section-label-assistant").unwrap().left() >= right);
 	for name in ["suffix-project-navigation-project-0", "suffix-navigation-chats-research-chat"] {
 		assert!(visual.debug_bounds(name).is_none(), "{name} leaks into the compact rail");

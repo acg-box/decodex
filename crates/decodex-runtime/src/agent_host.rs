@@ -57,12 +57,14 @@ use decodex_codex::app_server_client::{
 };
 use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
 use decodex_database::{
-	AgentDispatchState, AgentMisalignment, AgentRecoveryKind, AgentScheduledFollowupKind,
-	AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
+	AgentAutomationOutcome, AgentDispatchState, AgentMisalignment, AgentRecoveryKind,
+	AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus, EnqueueAgentEvent,
+	SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
-	AgentArchiveResult, AgentAttachmentDto, AgentCapabilitiesResult, AgentContextFeature,
+	AgentArchiveResult, AgentAttachmentDto, AgentAutomationHistoryResult, AgentAutomationRun,
+	AgentAutomationRunStatus, AgentCapabilitiesResult, AgentContextFeature,
 	AgentContextSettingsResult, AgentHookSettingsState, AgentIntegrationsResult,
 	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
 	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
@@ -72,8 +74,8 @@ use decodex_protocol::{
 	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
 	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
 	AgentVoiceStatus, DictationRequest, DictationStatus, EntityId, HistoryText,
-	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, NativeProcessDiagnostics, WireText,
+	MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES,
+	McpLoginPhase, McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -163,6 +165,38 @@ pub(crate) struct AgentHost {
 	sender: mpsc::Sender<Request>,
 	receiver: Arc<Mutex<Option<mpsc::Receiver<Request>>>>,
 }
+fn scheduled_occurrence(
+	row: AgentScheduledFollowupReceipt,
+) -> Option<AgentScheduledFollowupOccurrence> {
+	let owner_id = EntityId::new(row.owner_id).ok()?;
+	let origin = match row.kind {
+		AgentScheduledFollowupKind::Agent => AgentScheduledFollowupOrigin::Agent { owner_id },
+		AgentScheduledFollowupKind::Assistant =>
+			AgentScheduledFollowupOrigin::Assistant { owner_id },
+		AgentScheduledFollowupKind::WorkCheck =>
+			AgentScheduledFollowupOrigin::WorkCheck { owner_id },
+	};
+	let (instruction, instruction_truncated) = row.instruction.map_or((None, false), |text| {
+		let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
+		let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
+		let truncated = redacted_or_truncated || end < safe.len();
+		safe.truncate(end);
+		(WireText::new(safe).ok(), truncated)
+	});
+	Some(AgentScheduledFollowupOccurrence {
+		occurrence_id: row.occurrence_id,
+		origin,
+		task_id: row
+			.task_id
+			.filter(|task| !decodex_core::contains_credential_material(task))
+			.and_then(|task| WireText::new(task).ok()),
+		due_at_micros: row.due_at_micros,
+		interval_seconds: row.interval_seconds,
+		instruction,
+		instruction_truncated,
+	})
+}
+
 fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
 	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
 }
@@ -1152,37 +1186,7 @@ impl AgentHost {
 		let Some(occurrences) = rows
 			.into_iter()
 			.take(MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
-			.map(|row| {
-				let owner_id = EntityId::new(row.owner_id).ok()?;
-				let origin = match row.kind {
-					AgentScheduledFollowupKind::Agent =>
-						AgentScheduledFollowupOrigin::Agent { owner_id },
-					AgentScheduledFollowupKind::Assistant =>
-						AgentScheduledFollowupOrigin::Assistant { owner_id },
-					AgentScheduledFollowupKind::WorkCheck =>
-						AgentScheduledFollowupOrigin::WorkCheck { owner_id },
-				};
-				let (instruction, instruction_truncated) =
-					row.instruction.map_or((None, false), |text| {
-						let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
-						let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
-						let truncated = redacted_or_truncated || end < safe.len();
-						safe.truncate(end);
-						(WireText::new(safe).ok(), truncated)
-					});
-				Some(AgentScheduledFollowupOccurrence {
-					occurrence_id: row.occurrence_id,
-					origin,
-					task_id: row
-						.task_id
-						.filter(|task| !decodex_core::contains_credential_material(task))
-						.and_then(|task| WireText::new(task).ok()),
-					due_at_micros: row.due_at_micros,
-					interval_seconds: row.interval_seconds,
-					instruction,
-					instruction_truncated,
-				})
-			})
+			.map(scheduled_occurrence)
 			.collect()
 		else {
 			return AgentScheduledFollowupResult::Unavailable;
@@ -1207,6 +1211,53 @@ impl AgentHost {
 				return AgentScheduledFollowupResult::Unavailable;
 			};
 			*next_after = Some(last.occurrence_id);
+		}
+		result
+	}
+
+	pub(crate) async fn automation_history(
+		store: &SqliteStore,
+		before: Option<i64>,
+	) -> AgentAutomationHistoryResult {
+		let Ok(rows) =
+			store.read_agent_automation_history(before, MAX_AUTOMATION_HISTORY_RUNS + 1).await
+		else {
+			return AgentAutomationHistoryResult::Unavailable;
+		};
+		let next_before = (rows.len() > MAX_AUTOMATION_HISTORY_RUNS)
+			.then(|| rows[MAX_AUTOMATION_HISTORY_RUNS - 1].occurrence.occurrence_id);
+		let Some(runs) = rows
+			.into_iter()
+			.take(MAX_AUTOMATION_HISTORY_RUNS)
+			.map(|row| {
+				let status = match row.status {
+					AgentAutomationOutcome::Delivered => AgentAutomationRunStatus::Delivered,
+					AgentAutomationOutcome::Completed => AgentAutomationRunStatus::Completed,
+					AgentAutomationOutcome::Failed => AgentAutomationRunStatus::Failed,
+					AgentAutomationOutcome::Interrupted => AgentAutomationRunStatus::Interrupted,
+				};
+				Some(AgentAutomationRun {
+					work_id: EntityId::new(row.work_id).ok()?,
+					thread_id: EntityId::new(row.thread_id).ok()?,
+					turn_id: EntityId::new(row.turn_id).ok()?,
+					occurrence: scheduled_occurrence(row.occurrence)?,
+					status,
+				})
+			})
+			.collect()
+		else {
+			return AgentAutomationHistoryResult::Unavailable;
+		};
+		let mut result = AgentAutomationHistoryResult::Available { runs, next_before };
+		while !serde_json::to_vec(&result)
+			.is_ok_and(|bytes| bytes.len() <= timeline::MAX_TIMELINE_BYTES)
+		{
+			let AgentAutomationHistoryResult::Available { runs, next_before } = &mut result else {
+				return AgentAutomationHistoryResult::Unavailable;
+			};
+			runs.pop();
+			let Some(last) = runs.last() else { return AgentAutomationHistoryResult::Unavailable };
+			*next_before = Some(last.occurrence.occurrence_id);
 		}
 		result
 	}

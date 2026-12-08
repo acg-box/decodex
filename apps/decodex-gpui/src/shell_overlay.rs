@@ -26,6 +26,7 @@ impl WorkspaceOverlay {
 			Self::Settings => "Settings",
 			Self::Report => "Document",
 			Self::Catalog(Catalog::Archived) => "Archived",
+			Self::Catalog(Catalog::Automations) => "Automations",
 			Self::Catalog(Catalog::Codex) => "Codex conversations",
 		}
 	}
@@ -36,10 +37,15 @@ impl Shell {
 		if self.overlay == Some(overlay) {
 			return;
 		}
-		if matches!(self.overlay, Some(WorkspaceOverlay::Catalog(_)))
-			&& !matches!(overlay, WorkspaceOverlay::Catalog(_))
-		{
-			self.agent.update(cx, AgentSurface::close_catalog);
+		self.agent.update(cx, |agent, _| agent.cancel_automation_jump());
+		if let Some(WorkspaceOverlay::Catalog(previous)) = self.overlay {
+			if previous == Catalog::Automations {
+				self.agent.update(cx, AgentSurface::close_automation_catalog);
+			} else if !matches!(overlay, WorkspaceOverlay::Catalog(_))
+				|| overlay == WorkspaceOverlay::Catalog(Catalog::Automations)
+			{
+				self.agent.update(cx, AgentSurface::close_catalog);
+			}
 		}
 		if self.overlay == Some(WorkspaceOverlay::Report) {
 			self.agent.update(cx, AgentSurface::close_report);
@@ -62,6 +68,8 @@ impl Shell {
 		match previous {
 			WorkspaceOverlay::Settings => self.leave_settings_section(),
 			WorkspaceOverlay::Report => self.agent.update(cx, AgentSurface::close_report),
+			WorkspaceOverlay::Catalog(Catalog::Automations) =>
+				self.agent.update(cx, AgentSurface::close_automation_catalog),
 			WorkspaceOverlay::Catalog(_) => self.agent.update(cx, AgentSurface::close_catalog),
 		}
 		self.overlay_capture_focus = false;

@@ -5,10 +5,8 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-14T16:13:41.978Z
+    at: 2026-12-08T12:09:08.597Z
 sources:
-  - id: openwiki-source-4e2d2760a1fe5d904918afb7
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
   - id: openwiki-source-84fd1e57414f48af7e0f0f5e
@@ -197,7 +195,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-11-14T16:13:41.978Z" }
+generated: { by: "codex", at: "2026-12-08T12:09:08.597Z" }
 ---
 
 # Model selection and settings ownership
@@ -223,11 +221,11 @@ Codex owns the effective model catalog, task configuration, provider admission a
 
 The six Settings sections use the same 620-point content column and compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts keeps one compact divided list in the same surface, with aligned identity, short quota meters and actions. Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use one inset region with distinct headings, normal control text and secondary guidance. Diagnostics uses one normal-size status flow and three group summaries, then exposes all checks in Technical details. An unchecked Codex status does not repeat the visible Run checks action in a second caption. Connection changes and recovery information remain explicit. Uniform groups share a status at the heading; mixed results keep each item's status and explanation. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
 
-Codex prepares automatically in the background at local App startup and shares that status with Components. There is no permanent Verify button or generic Retry action. An interrupted first download returns to **Install**. An installed private runtime offers **Reinstall** through the existing preparation flow. Expanded Codex help explains automatic preparation and version updates through Decodex. EGM help tells the user to ask an Agent to draft or review a design and to start a new conversation after installation or update.
+On startup, Decodex checks its required components. If Codex App Server, EGM, or Archify needs setup, select **Install required components** to continue. Components shows installation progress and the available actions. An interrupted first download returns to **Install**. An installed private runtime offers **Reinstall**. EGM help explains how to start a new chat to draft or review a design.
 
 In **Settings > Agents > New conversations**, **Permissions** shows the selected mode's meaning beside its control. Its menu displays all four explanations and the native Subagent inheritance rule directly. **Speed** uses the shared Standard, Fast and Ultrafast segmented control, with relative included usage and credits for the selected speed visible in its row. Codex uses this same speed default. These remain two compact setting rows with visible explanations.
 
-Appearance uses one page scroll area for all theme previews. Theme names can wrap instead of truncating. Color scheme help appears when System is selected.
+Appearance uses one page scroll area for all theme previews. Long names can be truncated on their cards. Color scheme help appears when System is selected.
 
 Arrow keys cycle through permission options. Escape closes the menu and returns focus to Permissions. Tab and Shift-Tab close the menu and continue navigation. Command-W closes Settings.
 
@@ -349,15 +347,13 @@ The composer shows conversation cost beside **Context**. A native dollar amount 
 
 The API calculation uses each recorded request's model selection, service tier, input tokens, cached input tokens, cache-write tokens and output tokens. The estimator retains the speed recorded at turn admission, so a later settings change does not reprice that turn. It uses the long-context rate when the request crosses the published threshold. Repeated cumulative counters do not add a second charge. Missing history, unknown model prices and gaps in the counters mark coverage incomplete. Cache writes use the published 30-minute rate and mark the unspecified retention cost as incomplete. Tool charges and subscription fees are outside this text-token estimate. It does not measure consumed subscription allowance.
 
-Completed ordinary replies and Live records share one Time, Input, Output and Spend footer. Ordinary reply Spend uses the same API calculation grouped by exact native turn. The runtime reads only cost metadata for the current native context or a recorded prior context belonging to that conversation. Each native timeline entry retains its source thread when contexts are combined. Optional spend enrichment leaves native content and existing token counters intact. Missing model, speed, rates or receipts leave Spend unknown rather than using the currently selected model. The shared details explain unavailable inputs, the API-equivalent basis and partial coverage.
+Completed ordinary replies and Live records share one Time, Input, Output and Spend footer. Ordinary reply Spend uses the same API calculation grouped by exact native turn. The runtime reads only cost metadata for the current native context or a recorded prior context belonging to that conversation. Each native timeline entry retains its source thread when contexts are combined. Optional spend enrichment leaves native content and existing token counters intact. Missing model, speed, rates or receipts leave Spend unknown rather than using the currently selected model. Reply details show the amount and explain missing inputs or partial coverage when applicable.
 
 Live Spend estimates the local call interval at the published desktop Voice minute rate. It remains separate from backend task model work. The installed call projection has no independent input/output token receipts, so those shared fields remain unknown. See [call previews and metrics](../integrations/subscription-voice.md#call-previews) for the rate and elapsed-time basis. These response estimates use the existing money formatting and do not create a second billing service.
 
 The price catalog is a versioned data file included with the application. The service reads a local cache beside its database and uses that data immediately. A background request checks the official Markdown price table when the cache is more than one day old. A failed request or invalid table retains the last valid prices and permits another attempt after one hour. Price refresh does not block chat startup or require another model request. The catalog date remains available in the estimate explanation.
 
 A source-bound background read refreshes the amount after an idle conversation update. An unchanged idle conversation does not poll billing. A changed conversation or runtime source discards the old observation. Native dollar reporting remains connected, so it takes priority when the provider supports it. [Issue #2578](https://github.com/acg-box/decodex/issues/2578) tracks native conversation cost for personal Pro plans.
-
-The Menu Bar account surface has **Conversation estimates** and **Refresh estimates**. It reads up to eight recent locally managed native conversations with available sources. Amounts retain their source-account label and their API-equivalent or native basis. Rows without any estimate stay hidden. Email visibility follows the existing privacy preference. The list does not calculate an account total or a final bill.
 
 ## Native launch defaults
 

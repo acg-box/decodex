@@ -1,5 +1,6 @@
 //! Verified Codex components for development builds and official releases.
 
+mod archify;
 mod development;
 mod install;
 mod pin;
@@ -7,6 +8,7 @@ mod plugins;
 pub mod ragflow;
 
 pub use self::{
+	archify::{archify_installation, install_archify},
 	development::prepare_source,
 	install::{ComponentStore, InstallProgress, InstalledRuntime},
 	pin::pin_release,

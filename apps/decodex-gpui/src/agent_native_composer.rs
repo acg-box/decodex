@@ -29,6 +29,7 @@ use crate::{
 
 pub(super) struct NativeComposer {
 	pub(super) enabled: bool,
+	pub(super) modal_background: bool,
 	child: Option<WindowHandle<ComposerPanel>>,
 	pub(super) bounds: Option<Bounds<Pixels>>,
 	visible_region: Option<Bounds<Pixels>>,
@@ -40,6 +41,7 @@ impl Default for NativeComposer {
 	fn default() -> Self {
 		Self {
 			enabled: false,
+			modal_background: false,
 			child: None,
 			bounds: None,
 			visible_region: None,
@@ -55,6 +57,7 @@ struct ComposerPlacement {
 	bounds: Option<Bounds<Pixels>>,
 	visible_region: Option<Bounds<Pixels>>,
 	enabled: bool,
+	modal_background: bool,
 	opacity: f32,
 }
 impl NativeComposer {
@@ -64,6 +67,7 @@ impl NativeComposer {
 			bounds: self.bounds,
 			visible_region: self.visible_region,
 			enabled: self.enabled,
+			modal_background: self.modal_background,
 			opacity,
 		})
 	}
@@ -85,6 +89,10 @@ impl ComposerPlacement {
 				} else {
 					surface.clear_content_occlusion();
 				}
+				surface.set_modal_background(
+					self.modal_background,
+					ui_motion::native_modal_window_number(panel.parent, cx),
+				);
 				surface.set_opacity(self.opacity);
 				surface.set_visible(self.enabled && self.bounds.is_some() && self.opacity > 0.001);
 			}
@@ -243,6 +251,9 @@ impl AgentSurface {
 	}
 
 	pub(super) fn focus_native_message(&self, cx: &mut Context<Self>) -> bool {
+		if self.native_controls.composer.modal_background {
+			return true;
+		}
 		if self.composer_unavailable_reason().is_some() {
 			return false;
 		}
@@ -255,6 +266,9 @@ impl AgentSurface {
 
 		cx.defer(move |cx| {
 			let _ = child.update(cx, |panel, window, cx| {
+				if panel.owner.read(cx).native_controls.composer.modal_background {
+					return;
+				}
 				// This is an explicit focus action. Making a child key alone does
 				// not activate a hidden or background application on macOS.
 				cx.activate(true);
@@ -294,24 +308,30 @@ impl AgentSurface {
 	pub(crate) fn prepare_native_composer(
 		&mut self,
 		allowed: bool,
+		modal_background: bool,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
 		// Inspector inventories are cached data, not modal surfaces. They must
 		// never replace the composer's material, even after Details closes.
 		let enabled = self.native_composer_requested(
-			allowed,
+			allowed || modal_background,
 			native_material_panel::available(Surface::InputBar),
 		) && !self.native_controls.composer.failed;
 
 		if enabled
-			&& !self.native_controls.composer.enabled
+			&& !modal_background
+			&& (!self.native_controls.composer.enabled
+				|| self.native_controls.composer.modal_background)
 			&& self.composer_unavailable_reason().is_none()
 			&& self.conversation_composer().focus_handle(cx).is_focused(window)
 			&& let Some(child) = self.native_controls.composer.child
 		{
 			cx.defer(move |cx| {
 				let _ = child.update(cx, |panel, window, cx| {
+					if panel.owner.read(cx).native_controls.composer.modal_background {
+						return;
+					}
 					let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
 
 					window.focus(&focus, cx);
@@ -324,8 +344,12 @@ impl AgentSurface {
 				});
 			});
 		}
-		if self.native_controls.composer.enabled != enabled {
+		let modal_background = enabled && modal_background;
+		if self.native_controls.composer.enabled != enabled
+			|| self.native_controls.composer.modal_background != modal_background
+		{
 			self.native_controls.composer.enabled = enabled;
+			self.native_controls.composer.modal_background = modal_background;
 
 			// Shell owns the decision, but Agent owns the cached composer layout.
 			cx.notify();
@@ -388,6 +412,7 @@ impl AgentSurface {
 		let blocked = self.composer_unavailable_reason();
 		let archived = blocked == Some(ARCHIVED_MESSAGE);
 		let read_only = blocked.is_some() && !archived;
+		let focusable = !read_only && !self.native_controls.composer.modal_background;
 		let owner = cx.entity().downgrade();
 		let anchor = gpui::canvas(
 			move |bounds, window, cx| {
@@ -417,7 +442,7 @@ impl AgentSurface {
 			.child(
 				gpui::div()
 					.id("native-composer-accessibility-entry")
-					.role(if read_only { Role::Status } else { Role::Button })
+					.role(if focusable { Role::Button } else { Role::Status })
 					.aria_label(if archived {
 						"Archived conversation options"
 					} else if read_only {
@@ -426,8 +451,8 @@ impl AgentSurface {
 						"Focus message editor"
 					})
 					.aria_description(blocked.unwrap_or_default())
-					.tab_index(if read_only { -1 } else { 0 })
-					.when(!read_only, |entry| {
+					.tab_index(if focusable { 0 } else { -1 })
+					.when(focusable, |entry| {
 						entry
 							.on_click(cx.listener(move |s, _, window, cx| {
 								if archived {
@@ -461,6 +486,9 @@ impl AgentSurface {
 	}
 
 	fn focus_native_archive_action(&self, cx: &mut Context<Self>) {
+		if self.native_controls.composer.modal_background {
+			return;
+		}
 		let Some(child) =
 			self.native_controls.composer.child.filter(|_| self.native_controls.composer.enabled)
 		else {

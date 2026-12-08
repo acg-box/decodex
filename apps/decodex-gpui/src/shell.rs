@@ -67,6 +67,7 @@ use crate::{
 		AccountsSnapshot,
 	},
 	client_lifecycle::{ClientLifecycle, ConnectionView, LifecycleCancellation},
+	component_runtime::{self, StartupSetup},
 	composer_input::{self, ComposerEvent, ComposerInput, MAX_COMPOSER_BYTES, SubmitComposer},
 	conversations::{
 		ConversationCommandState, ConversationInputError, ConversationRefreshState, Conversations,
@@ -326,11 +327,18 @@ impl Shell {
 		self.agent.update(cx, |surface, cx| surface.flush_drafts_for_quit(cx))
 	}
 
+	#[cfg(test)]
 	pub(crate) fn with_agent_profile(
 		mut self,
 		profile: Option<ClientProfile>,
 		cx: &mut Context<Self>,
 	) -> Self {
+		self.bind_agent_profile(profile, cx);
+
+		self
+	}
+
+	fn bind_agent_profile(&mut self, profile: Option<ClientProfile>, cx: &mut Context<Self>) {
 		self.account_emails = Default::default();
 
 		self.expanded_accounts.clear();
@@ -353,8 +361,6 @@ impl Shell {
 			}
 		});
 		self.reset_ordinary_draft_binding(cx);
-
-		self
 	}
 
 	pub(crate) fn new(
@@ -417,6 +423,19 @@ impl Shell {
 		let account_profile = account_profile_controller.snapshot();
 		let settings_controller = desktop_settings.clone();
 		let settings = cx.new(|cx| SettingsSurface::new(settings_controller, cx));
+		let preparation = component_runtime::shared(cx);
+		let mut updates = preparation.subscribe();
+		if !matches!(preparation.startup_setup(), StartupSetup::Ready) {
+			cx.spawn(async move |shell, cx| {
+				while updates.changed().await.is_ok() {
+					let ready = updates.borrow_and_update().workspace_ready();
+					if shell.update(cx, |_, cx| cx.notify()).is_err() || ready {
+						break;
+					}
+				}
+			})
+			.detach();
+		}
 		cx.subscribe(&settings, |shell, _, review: &crate::settings_surface::OpenReview, cx| {
 			shell.close_overlay(cx);
 			shell.select_destination(Destination::Agent, cx);
@@ -942,7 +961,10 @@ impl Shell {
 			self.conversations.deactivate();
 		}
 		if self.selected == Destination::Agent {
-			self.agent.update(cx, AgentSurface::stop_voice);
+			self.agent.update(cx, |surface, cx| {
+				surface.cancel_automation_jump();
+				surface.stop_voice(cx);
+			});
 		}
 
 		self.selected = destination;
@@ -2095,10 +2117,32 @@ impl Shell {
 
 impl Render for Shell {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let startup = component_runtime::shared(cx).startup_setup();
+		if let StartupSetup::Install(required) = startup {
+			self.navigation.repair_focus(&self.root_focus, window);
+			let content = self
+				.settings
+				.update(cx, |settings, cx| settings.required_components_view(&required, cx));
+			return gpui::div()
+				.id("decodex-required-setup")
+				.debug_selector(|| "decodex-required-setup".into())
+				.role(Role::Application)
+				.aria_label("Decodex Components")
+				.track_focus(&self.root_focus)
+				.on_action(cx.listener(Self::focus_next))
+				.on_action(cx.listener(Self::focus_previous))
+				.font_family(FONT_FAMILY)
+				.text_size(gpui::px(13.))
+				.size_full()
+				.overflow_y_scroll()
+				.bg(ui_theme::rgba(SHELL_MATERIAL))
+				.text_color(ui_theme::rgb(WB_TEXT))
+				.child(gpui::div().mx_auto().w_full().max_w(gpui::px(680.)).p_8().child(content))
+				.into_any_element();
+		}
 		if self.overlay.is_none() {
 			self.navigation.repair_focus(&self.root_focus, window);
 		}
-		self.capture_overlay_focus(window, cx);
 		let presentation = connection_presentation(self.connection);
 		let root = gpui::div()
 			.id("decodex-shell")
@@ -2109,6 +2153,33 @@ impl Render for Shell {
 			.track_focus(&self.root_focus)
 			.on_action(cx.listener(Self::focus_next))
 			.on_action(cx.listener(Self::focus_previous))
+			.size_full()
+			.min_w(gpui::px(ui_theme::MAIN_WINDOW_MIN_WIDTH))
+			.min_h(gpui::px(ui_theme::MAIN_WINDOW_MIN_HEIGHT))
+			.flex()
+			.flex_col()
+			.bg(ui_theme::rgba(SHELL_MATERIAL))
+			.text_color(ui_theme::rgb(WB_TEXT));
+
+		if matches!(startup, StartupSetup::Checking) {
+			let content = gpui::div()
+				.debug_selector(|| "startup-workspace-loading".into())
+				.size_full()
+				.bg(ui_theme::rgba(ui_theme::AGENT_SIDEBAR_MATERIAL))
+				.flex()
+				.items_center()
+				.justify_center()
+				.child(crate::ui_loading::workspace());
+
+			return root
+				.relative()
+				.child(ui_layout::panel(content))
+				.child(floating_window_controls(self, &presentation, false, window, cx))
+				.into_any_element();
+		}
+
+		self.capture_overlay_focus(window, cx);
+		let root = root
 			.when(self.overlay.is_some(), |root| {
 				root.on_action(cx.listener(|shell, _: &CloseWindow, _, cx| {
 					shell.close_overlay(cx);
@@ -2197,14 +2268,7 @@ impl Render for Shell {
 								.update(cx, |agent, cx| agent.open_conversation_find(window, cx));
 						}
 					}))
-			})
-			.size_full()
-			.min_w(gpui::px(ui_theme::MAIN_WINDOW_MIN_WIDTH))
-			.min_h(gpui::px(ui_theme::MAIN_WINDOW_MIN_HEIGHT))
-			.flex()
-			.flex_col()
-			.bg(ui_theme::rgba(SHELL_MATERIAL))
-			.text_color(ui_theme::rgb(WB_TEXT));
+			});
 
 		#[cfg(all(target_os = "macos", not(test)))]
 		let root = root.capture_any_mouse_down(cx.listener(|s, _, _, cx| {
@@ -2218,13 +2282,18 @@ impl Render for Shell {
 			}
 			agent.prepare_native_composer(
 				self.selected == Destination::Agent && self.overlay.is_none(),
+				self.selected == Destination::Agent
+					&& self.overlay.is_some()
+					&& ui_theme::native_material_panel::available(
+						ui_theme::material::Surface::Popover,
+					),
 				window,
 				cx,
 			);
 			agent.prepare_native_menu(window, cx);
 		});
 
-		let controls = floating_window_controls(self, &presentation, window, cx);
+		let controls = floating_window_controls(self, &presentation, true, window, cx);
 
 		#[cfg(all(target_os = "macos", not(test)))]
 		self.prepare_native_status(window, cx);
@@ -2243,6 +2312,7 @@ impl Render for Shell {
 			.child(controls)
 			.child(gpui::deferred(status).priority(3))
 			.children(overlay.map(|overlay| gpui::deferred(overlay).priority(7)))
+			.into_any_element()
 		// Keep global notifications above deferred composer menus throughout dismissal.
 	}
 }
@@ -2474,6 +2544,9 @@ enum InspectorTab {
 /// Bind the shell's complete keyboard path once at application startup.
 pub(crate) fn bind_keys(cx: &mut App) {
 	cx.on_action(|_: &OpenGlobalCommands, cx| {
+		if !component_runtime::shared(cx).workspace_enabled() {
+			return;
+		}
 		cx.defer(|cx| {
 			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
 				let _ = main.update(cx, |shell, window, cx| {
@@ -2489,6 +2562,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 	});
 
 	cx.on_action(|_: &ActivateSettings, cx| {
+		if !component_runtime::shared(cx).workspace_enabled() {
+			return;
+		}
 		cx.defer(|cx| {
 			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
 				let _ = main.update(cx, |shell, window, cx| {
@@ -2502,6 +2578,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 	});
 
 	cx.on_action(|command: &ConversationCommand, cx| {
+		if !component_runtime::shared(cx).workspace_enabled() {
+			return;
+		}
 		let command = *command;
 		cx.defer(move |cx| {
 			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
@@ -2514,6 +2593,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 		});
 	});
 	cx.on_action(|_: &ReloadWorkspace, cx| {
+		if !component_runtime::shared(cx).workspace_enabled() {
+			return;
+		}
 		// Global keyboard actions run while the dispatching window is borrowed.
 		cx.defer(|cx| {
 			for window in cx.windows().into_iter().filter_map(|window| window.downcast::<Shell>()) {
@@ -2582,7 +2664,7 @@ pub(crate) fn start_lifecycle(
 ) -> impl FnOnce(Entity<Shell>, &mut App) + Send + 'static {
 	let cancellation = StopLifecycleOnDrop(lifecycle.cancellation());
 	let startup_snapshot =
-		agent_surface::StartupSnapshot::prepare(&mut lifecycle, profile, executor.clone());
+		agent_surface::StartupSnapshot::prepare(&mut lifecycle, profile.clone(), executor.clone());
 	let mut views = lifecycle.observe_views();
 	let accounts = lifecycle.accounts();
 	let account_profile = lifecycle.account_profile();
@@ -2603,6 +2685,7 @@ pub(crate) fn start_lifecycle(
 	move |shell, cx| {
 		shell.update(cx, |shell, cx| {
 			crate::frame_trace::startup_milestone("controllers-attaching");
+			shell.bind_agent_profile(Some(profile), cx);
 			shell.account_login = Some(account_login);
 			shell.bind_accounts(accounts, cx);
 			shell.bind_account_profile(account_profile, cx);
@@ -3098,24 +3181,28 @@ fn adjacent_conversation_index(current: Option<usize>, len: usize, delta: isize)
 fn floating_window_controls(
 	shell: &Shell,
 	presentation: &ConnectionPresentation,
+	workspace_ready: bool,
 	window: &Window,
 	cx: &mut Context<Shell>,
 ) -> AnyElement {
 	shell.titlebar.begin_frame();
 
-	let performance = shell.performance.clone();
 	let top = ui_theme::window_chrome::controls_top(window);
 
 	gpui::div()
-		.on_children_prepainted(move |bounds, window, cx| {
-			if let [leading, trailing, ..] = bounds.as_slice() {
-				let center = f32::from(window.viewport_size().width) / 2.;
-				let half = (center - f32::from(leading.right()) - 12.)
-					.min(f32::from(trailing.left()) - center - 12.)
-					.max(0.);
+		.when(workspace_ready, |header| {
+			let performance = shell.performance.clone();
 
-				performance.update(cx, |island, cx| island.set_available_width(half * 2., cx));
-			}
+			header.on_children_prepainted(move |bounds, window, cx| {
+				if let [leading, trailing, ..] = bounds.as_slice() {
+					let center = f32::from(window.viewport_size().width) / 2.;
+					let half = (center - f32::from(leading.right()) - 12.)
+						.min(f32::from(trailing.left()) - center - 12.)
+						.max(0.);
+
+					performance.update(cx, |island, cx| island.set_available_width(half * 2., cx));
+				}
+			})
 		})
 		.id("floating-window-controls")
 		.debug_selector(|| "window-drag-region".into())
@@ -3147,24 +3234,26 @@ fn floating_window_controls(
 				// buttons.
 				.ml(gpui::px(-ui_theme::CONTROL_INSET))
 				.pl(gpui::px(NATIVE_WINDOW_CONTROLS_RESERVE + ui_theme::CONTROL_INSET))
-				.child(agent_panel_control(shell, 0, window, cx))
-				.child(
-					ui_theme::inline_action_group()
-						.child(shell.navigation_control(false, cx))
-						.child(shell.navigation_control(true, cx)),
-				),
+				.when(workspace_ready, |leading| {
+					leading.child(agent_panel_control(shell, 0, window, cx)).child(
+						ui_theme::inline_action_group()
+							.child(shell.navigation_control(false, cx))
+							.child(shell.navigation_control(true, cx)),
+					)
+				}),
 		)
-		.child(topbar_controls(shell, presentation, window, cx))
-		.child(
-			gpui::div()
-				.absolute()
-				.top(gpui::px(top))
-				.left_0()
-				.right_0()
-				.flex()
-				.justify_center()
-				.child(shell.performance.clone()),
-		)
+		.when(workspace_ready, |header| {
+			header.child(topbar_controls(shell, presentation, window, cx)).child(
+				gpui::div()
+					.absolute()
+					.top(gpui::px(top))
+					.left_0()
+					.right_0()
+					.flex()
+					.justify_center()
+					.child(shell.performance.clone()),
+			)
+		})
 		.child(shell.titlebar.sync())
 		.into_any_element()
 }
@@ -6983,6 +7072,80 @@ mod tests {
 		cx.update(bind_keys);
 
 		cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped))
+	}
+
+	#[gpui::test]
+	fn required_setup_gates_workspace_until_all_three_components_are_ready(
+		cx: &mut TestAppContext,
+	) {
+		use crate::component_runtime::{self, RequiredComponents, RuntimePreparation};
+
+		let required = RequiredComponents {
+			codex: Some("runtime".into()),
+			egm: Some("0.2.0".into()),
+			..Default::default()
+		};
+		let preparation = RuntimePreparation::fixture_checking_required();
+		cx.update(|cx| component_runtime::initialize(cx, preparation.clone()));
+		let (shell, visual) = open_shell(cx);
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("window-drag-region").is_some());
+		assert!(visual.debug_bounds("startup-workspace-loading").is_some());
+		assert!(visual.debug_bounds("loading-feedback-Opening workspace").is_some());
+		assert!(visual.debug_bounds("decodex-required-setup").is_none());
+		assert!(visual.debug_bounds("open-settings").is_none());
+		visual.simulate_keystrokes("cmd-,");
+		assert!(shell.read_with(visual, |shell, _| shell.overlay.is_none()));
+
+		preparation.finish_required_fixture(required.clone());
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("decodex-required-setup").is_some());
+		assert!(visual.debug_bounds("required-components-install").is_some());
+		assert!(visual.debug_bounds("startup-workspace-loading").is_none());
+		visual.simulate_keystrokes("cmd-,");
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("decodex-required-setup").is_some());
+
+		preparation.finish_required_fixture(RequiredComponents {
+			error: Some("Could not check Archify".into()),
+			..required.clone()
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("required-components-error").is_some());
+		assert!(visual.debug_bounds("open-settings").is_none());
+
+		preparation.finish_required_fixture(RequiredComponents {
+			archify: Some("3.3.5".into()),
+			..required
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("decodex-required-setup").is_none());
+		assert!(visual.debug_bounds("open-settings").is_some());
+	}
+
+	#[gpui::test]
+	fn required_setup_opens_workspace_directly_when_all_components_are_installed(
+		cx: &mut TestAppContext,
+	) {
+		use crate::component_runtime::{self, RequiredComponents, RuntimePreparation};
+
+		let preparation = RuntimePreparation::fixture_checking_required();
+		cx.update(|cx| component_runtime::initialize(cx, preparation.clone()));
+		let (_, visual) = open_shell(cx);
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("startup-workspace-loading").is_some());
+		assert!(visual.debug_bounds("required-components-install").is_none());
+
+		preparation.finish_required_fixture(RequiredComponents {
+			codex: Some("runtime".into()),
+			egm: Some("0.2.0".into()),
+			archify: Some("3.3.5".into()),
+			..Default::default()
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("startup-workspace-loading").is_none());
+		assert!(visual.debug_bounds("decodex-required-setup").is_none());
+		assert!(visual.debug_bounds("open-settings").is_some());
 	}
 
 	#[test]

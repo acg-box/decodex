@@ -100,8 +100,8 @@ pub use self::{
 		AgentModelRecoveryContext,
 	},
 	agent_output::{
-		AgentLiveOutput, AgentOutputUpdate, AgentScheduledFollowupKind,
-		AgentScheduledFollowupReceipt,
+		AgentAutomationOutcome, AgentAutomationRunReceipt, AgentLiveOutput, AgentOutputUpdate,
+		AgentScheduledFollowupKind, AgentScheduledFollowupReceipt,
 	},
 	agent_permissions::{AgentPermissionAttempt, AgentPermissionReceipt},
 	agent_process::AgentProcessBinding,

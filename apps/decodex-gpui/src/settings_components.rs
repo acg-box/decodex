@@ -1,4 +1,4 @@
-//! Optional components use their native lifecycle, separate from application updates.
+//! Startup consent and Settings for Decodex components.
 use gpui::{
 	AnyElement, Context, Div, KeyDownEvent, Role, SharedString,
 	prelude::{
@@ -10,7 +10,7 @@ use gpui::{
 use crate::{
 	component_plugins::{self, PluginOperations},
 	component_research::{self, ResearchOperations},
-	component_runtime::{self, PreparationState, RuntimePreparation},
+	component_runtime::{self, PreparationState, RequiredComponents, RuntimePreparation},
 	component_updates::{self, Schedule},
 	settings_surface::{SettingsSurface, switch},
 	shell::{
@@ -28,7 +28,7 @@ use decodex_protocol::MemoryImportStatus;
 
 #[derive(Clone, Copy)]
 enum Action {
-	Prepare,
+	InstallRequired { enabled: bool },
 	ReinstallRuntime,
 	CheckStack,
 	CheckNightly,
@@ -41,6 +41,54 @@ enum Action {
 // Details and the component name share this leading disclosure column.
 const DISCLOSURE_WIDTH: f32 = 12.;
 const DISCLOSURE_GAP: f32 = 8.;
+const ARCHIFY_DETAILS: usize = 4;
+const CODEX: ComponentSource = ComponentSource {
+	id: "component-source-codex",
+	title: "Codex App Server",
+	publisher: "OpenAI",
+	url: "https://github.com/openai/codex",
+};
+const EGM: ComponentSource = ComponentSource {
+	id: "component-source-egm",
+	title: "Elephant–Goldfish (EGM)",
+	publisher: "Google",
+	url: "https://github.com/google/elephant-goldfish-model",
+};
+const ARCHIFY: ComponentSource = ComponentSource {
+	id: "component-source-archify",
+	title: "Archify",
+	publisher: "tt-a1i",
+	url: "https://github.com/tt-a1i/archify",
+};
+
+struct ComponentSource {
+	id: &'static str,
+	title: &'static str,
+	publisher: &'static str,
+	url: &'static str,
+}
+
+impl ComponentSource {
+	fn link(&self) -> gpui::Stateful<Div> {
+		let Self { id, title, publisher, url } = *self;
+
+		ui_theme::settings_description(format!("From {publisher} ↗"))
+			.id(id)
+			.debug_selector(move || id.into())
+			.role(Role::Link)
+			.aria_label(format!("Open the {title} repository on GitHub"))
+			.tab_index(0)
+			.self_start()
+			.text_color(ui_theme::rgb(BLUE))
+			.cursor_pointer()
+			.hover(|style| style.underline())
+			.focus_visible(|style| style.underline())
+			.on_click(move |_, _, cx| {
+				cx.open_url(url);
+				cx.stop_propagation();
+			})
+	}
+}
 
 type ComponentCommand = (&'static str, Action);
 
@@ -95,7 +143,7 @@ pub(super) struct Components {
 	review_check: Option<gpui::Task<()>>,
 	review: Option<Result<Option<Update>, String>>,
 	stack_error: Option<String>,
-	details: [bool; 4],
+	details: [bool; 5],
 	preparation: RuntimePreparation,
 	shown: component_runtime::Snapshot,
 	optional: PluginOperations,
@@ -108,7 +156,7 @@ impl Components {
 		let shown = preparation.snapshot();
 
 		Self {
-			details: [false; 4],
+			details: [false; 5],
 			egm_updates: Schedule::new("DecodexAutomaticEgmUpdates"),
 			research_updates: Schedule::new("DecodexAutomaticResearchUpdates"),
 			stack_updates: Schedule::new("DecodexAutomaticRagflowStackUpdates"),
@@ -130,10 +178,6 @@ impl Components {
 		self.review.as_ref()?.as_ref().ok()?.as_ref()
 	}
 
-	fn prepare_runtime(&self) {
-		self.preparation.prepare();
-	}
-
 	pub(super) fn poll(&mut self) -> bool {
 		let next = self.preparation.snapshot();
 		let plugin = self.optional.snapshot();
@@ -150,13 +194,9 @@ impl Components {
 
 	#[cfg(not(test))]
 	pub(super) fn refresh_optional(&mut self) {
-		let state = self.preparation.snapshot().state;
-		if state == PreparationState::Unchecked {
-			self.preparation.prepare();
-		}
 		self.research.inspect();
 
-		if matches!(state, PreparationState::Unchecked | PreparationState::Ready) {
+		if self.preparation.snapshot().workspace_ready() {
 			// Keep the last readback visible during the next entry check.
 			if self.optional.snapshot().inspected {
 				self.optional.start(PluginAction::Refresh);
@@ -229,15 +269,12 @@ impl SettingsSurface {
 	}
 
 	fn check_component_updates(&mut self, cx: &mut Context<Self>) {
-		if self.components.egm_updates.due() && self.components.optional.snapshot().busy.is_none() {
-			match self.components.preparation.snapshot().state {
-				PreparationState::Unchecked => self.components.prepare_runtime(),
-				PreparationState::Ready => {
-					self.components.egm_updates.checked();
-					self.components.optional.start(PluginAction::UpdateIfAvailable);
-				},
-				PreparationState::Preparing(_) | PreparationState::Failed(_) => {},
-			}
+		if self.components.egm_updates.due()
+			&& self.components.optional.snapshot().busy.is_none()
+			&& self.components.preparation.snapshot().workspace_ready()
+		{
+			self.components.egm_updates.checked();
+			self.components.optional.start(PluginAction::UpdateIfAvailable);
 		}
 		if self.components.research_updates.due()
 			&& self.components.research.snapshot().busy.is_none()
@@ -366,7 +403,7 @@ impl SettingsSurface {
 
 	fn component_action(&mut self, action: Action, cx: &mut Context<Self>) {
 		match action {
-			Action::Prepare => self.components.prepare_runtime(),
+			Action::InstallRequired { .. } => self.components.preparation.install_required(),
 			Action::ReinstallRuntime => self.components.preparation.reinstall(),
 			Action::CheckStack => {
 				self.components.stack_updates.check_now();
@@ -435,8 +472,9 @@ impl SettingsSurface {
 		};
 		let mut disabled_reason = "Operation in progress";
 		let enabled = match action {
-			Action::Prepare | Action::ReinstallRuntime =>
+			Action::ReinstallRuntime =>
 				!matches!(self.components.shown.state, PreparationState::Preparing(_)),
+			Action::InstallRequired { enabled } => enabled,
 			Action::CheckStack => {
 				disabled_reason = "Available when the workspace is idle.";
 				self.components.stack_updates.enabled
@@ -486,8 +524,7 @@ impl SettingsSurface {
 		let button = if enabled {
 			if matches!(
 				action,
-				Action::Prepare
-					| Action::Plugin(PluginAction::Install)
+				Action::InstallRequired { .. }
 					| Action::Research(
 						component_research::Action::Install
 							| component_research::Action::EnableTools
@@ -501,8 +538,7 @@ impl SettingsSurface {
 				ui_theme::settings_primary_button(id, label)
 			} else if matches!(
 				action,
-				Action::Plugin(PluginAction::Remove)
-					| Action::Research(component_research::Action::Remove)
+				Action::Research(component_research::Action::Remove)
 					| Action::Ragflow(RagflowComponentAction::Uninstall)
 					| Action::Ragflow(
 						RagflowComponentAction::RequestReset | RagflowComponentAction::ResetMemory
@@ -540,10 +576,6 @@ impl SettingsSurface {
 		let lock = RuntimeLock::embedded().ok();
 		let version = lock.as_ref().map(|lock| lock.version.as_str());
 		let controls = match self.components.shown.action {
-			Some(component_runtime::Action::Install) => ComponentActions {
-				entry: Some(("components-install-runtime", "Install", Action::Prepare)),
-				..Default::default()
-			},
 			Some(component_runtime::Action::Reinstall) => ComponentActions {
 				installation: InstallationActions {
 					reinstall: Some(("components-reinstall-runtime", Action::ReinstallRuntime)),
@@ -551,14 +583,14 @@ impl SettingsSurface {
 				},
 				..Default::default()
 			},
-			None => ComponentActions::default(),
+			_ => ComponentActions::default(),
 		};
 		let mut component = ui_theme::settings_rows()
 			.debug_selector(|| "components-codex".into())
 			.child(self.component_header(
 				0,
 				"components-codex-details",
-				"Codex",
+				CODEX.title,
 				version,
 				controls.entry,
 				cx,
@@ -611,9 +643,10 @@ impl SettingsSurface {
 			},
 		}
 
-		let details = gpui::div().flex().flex_col().gap_2().child(ui_theme::settings_description(
-			"Codex is prepared at startup and updates with Decodex.",
-		));
+		let details = ui_theme::settings_rows()
+			.gap_2()
+			.child(ui_theme::settings_description("Codex App Server updates with Decodex."))
+			.child(CODEX.link());
 		component.child(self.component_body(
 			0,
 			"components-codex-body",
@@ -733,7 +766,9 @@ impl SettingsSurface {
 				} else if state.error.is_some() {
 					(Tone::Error, "Check failed")
 				} else if !state.inspected {
-					(Tone::Neutral, "Not checked")
+					required_component_status(self.components.shown.required.as_ref(), |r| {
+						r.egm.as_deref()
+					})
 				} else {
 					match &state.installed {
 						Some(plugin) if plugin.enabled => (Tone::Success, "Enabled"),
@@ -763,6 +798,10 @@ impl SettingsSurface {
 					(Tone::Warning, "Setup required")
 				}
 			},
+			ARCHIFY_DETAILS =>
+				required_component_status(self.components.shown.required.as_ref(), |r| {
+					r.archify.as_deref()
+				}),
 			_ => {
 				let Some(agent) = &self.native_agent else {
 					return (Tone::Neutral, "Open the workspace to check this component");
@@ -858,10 +897,79 @@ impl SettingsSurface {
 		.into_any_element()
 	}
 
+	pub(crate) fn required_components_view(
+		&self,
+		required: &RequiredComponents,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let rows = [
+			("required-component-codex", CODEX, required.codex.as_deref()),
+			("required-component-egm", EGM, required.egm.as_deref()),
+			("required-component-archify", ARCHIFY, required.archify.as_deref()),
+		]
+		.into_iter()
+		.map(|(id, source, version)| {
+			let status = version.map_or_else(
+				|| "Installation required".to_owned(),
+				|version| format!("Version {version} (Installed)"),
+			);
+			ui_theme::settings_row()
+				.debug_selector(move || id.into())
+				.child(ui_theme::settings_label(source.title, "").child(source.link()))
+				.child(ui_theme::settings_description(status))
+				.into_any_element()
+		})
+		.collect();
+		let button_label = if required.installing {
+			"Installing…"
+		} else if required.error.is_some() {
+			"Retry installation"
+		} else {
+			"Install required components"
+		};
+		ui_theme::settings_rows()
+			.debug_selector(|| "required-components".into())
+			.gap_3()
+			.child(ui_theme::settings_title("Required components"))
+			.child(ui_theme::settings_description("Install these components to use Decodex."))
+			.child(ui_theme::settings_panel(ui_theme::settings_divided_rows(rows)))
+			.children(required.error.as_ref().and_then(|error| {
+				ui_feedback::inline_feedback(
+					"required-components-error",
+					"Installation failed",
+					&Feedback::error(error),
+				)
+			}))
+			.when(!required.ready(), |view| {
+				view.child(
+					gpui::div()
+						.flex()
+						.items_center()
+						.justify_end()
+						.gap_2()
+						.when(required.installing, |row| {
+							row.child(
+								gpui::div()
+									.debug_selector(|| "required-components-progress".into())
+									.child(crate::ui_loading::loading("")),
+							)
+						})
+						.child(self.component_button(
+							"required-components-install",
+							button_label,
+							Action::InstallRequired { enabled: !required.installing },
+							cx,
+						)),
+				)
+			})
+			.into_any_element()
+	}
+
 	pub(super) fn components_content(&self, cx: &mut Context<Self>) -> AnyElement {
 		ui_theme::settings_panel(ui_theme::settings_divided_rows(vec![
 			self.component_settings(cx).into_any_element(),
 			self.egm_settings(cx).into_any_element(),
+			self.archify_settings(cx).into_any_element(),
 			self.research_settings(cx).into_any_element(),
 			self.ragflow_settings(cx),
 		]))
@@ -872,6 +980,13 @@ impl SettingsSurface {
 	pub(crate) fn visual_managed_components(&mut self) {
 		self.components.preparation = RuntimePreparation::fixture(PreparationState::Ready);
 		self.components.shown = self.components.preparation.snapshot();
+		self.components.shown.required = Some(RequiredComponents {
+			codex: Some("0.1.0".into()),
+			egm: Some("0.1.0".into()),
+			archify: Some("0.1.0".into()),
+			installing: false,
+			error: None,
+		});
 		self.components.plugin = component_plugins::Snapshot {
 			inspected: true,
 			installed: Some(decodex_components::PluginInstallation {
@@ -1296,23 +1411,20 @@ impl SettingsSurface {
 
 	fn egm_settings(&self, cx: &mut Context<Self>) -> Div {
 		let state = &self.components.plugin;
-		let controls = if state.inspected {
-			ComponentActions::for_installation(
-				state.installed.as_ref().map(|p| p.enabled),
-				("components-install-egm", Action::Plugin(PluginAction::Install)),
-				InstallationActions {
+		let installed = state.installed.as_ref().filter(|plugin| plugin.enabled);
+		let controls = if installed.is_some() {
+			ComponentActions {
+				installation: InstallationActions {
 					update: Some(("components-update-egm", Action::Plugin(PluginAction::Update))),
 					reinstall: Some((
 						"components-reinstall-egm",
 						Action::Plugin(PluginAction::Reinstall),
 					)),
-					uninstall: Some((
-						"components-remove-egm",
-						Action::Plugin(PluginAction::Remove),
-					)),
+					..Default::default()
 				},
-			)
-		} else {
+				..Default::default()
+			}
+		} else if !state.inspected {
 			ComponentActions {
 				entry: Some((
 					"components-refresh-egm",
@@ -1321,6 +1433,13 @@ impl SettingsSurface {
 				)),
 				..Default::default()
 			}
+		} else {
+			ComponentActions::default()
+		};
+		let version = if state.inspected {
+			state.installed.as_ref().map(|p| p.version.as_str())
+		} else {
+			self.components.shown.required.as_ref().and_then(|r| r.egm.as_deref())
 		};
 
 		let feedback =
@@ -1337,16 +1456,19 @@ impl SettingsSurface {
 				})
 			});
 
-		let details = ui_theme::settings_rows().gap_2().child(ui_theme::settings_description(
-			"Start a new conversation after installing or updating EGM to draft or review designs.",
-		));
+		let details = ui_theme::settings_rows()
+			.gap_2()
+			.child(ui_theme::settings_description(
+				"Start a new conversation after updating EGM to use the latest design and review skills.",
+			))
+			.child(EGM.link());
 		ui_theme::settings_rows()
 			.debug_selector(|| "components-egm".into())
 			.child(self.component_header(
 				1,
 				"components-egm-details",
-				"Elephant–Goldfish (EGM)",
-				state.installed.as_ref().map(|p| p.version.as_str()),
+				EGM.title,
+				version,
 				controls.entry,
 				cx,
 			))
@@ -1355,9 +1477,7 @@ impl SettingsSurface {
 				1,
 				"components-egm-body",
 				details,
-				if state.installed.as_ref().is_some_and(|p| p.enabled)
-					|| self.components.egm_updates.enabled
-				{
+				if installed.is_some() || self.components.egm_updates.enabled {
 					&[Policy::Egm]
 				} else {
 					&[]
@@ -1365,6 +1485,47 @@ impl SettingsSurface {
 				controls.installation,
 				cx,
 			))
+	}
+
+	fn archify_settings(&self, cx: &mut Context<Self>) -> Div {
+		let version = self.components.shown.required.as_ref().and_then(|r| r.archify.as_deref());
+		ui_theme::settings_rows()
+			.debug_selector(|| "components-archify".into())
+			.child(self.component_header(
+				ARCHIFY_DETAILS,
+				"components-archify-details",
+				ARCHIFY.title,
+				version,
+				None,
+				cx,
+			))
+			.child(
+				self.component_body(
+					ARCHIFY_DETAILS,
+					"components-archify-body",
+					ui_theme::settings_rows()
+						.gap_2()
+						.child(ui_theme::settings_description(
+							"Decodex selects the Archify version for this build.",
+						))
+						.child(ARCHIFY.link()),
+					&[],
+					InstallationActions::default(),
+					cx,
+				),
+			)
+	}
+}
+
+fn required_component_status(
+	required: Option<&RequiredComponents>,
+	version: impl FnOnce(&RequiredComponents) -> Option<&str>,
+) -> (Tone, &'static str) {
+	match required {
+		None => (Tone::Neutral, "Not checked"),
+		Some(required) if version(required).is_some() => (Tone::Success, "Installed"),
+		Some(required) if required.installing => (Tone::Info, "Installing"),
+		Some(_) => (Tone::Warning, "Installation required"),
 	}
 }
 
@@ -1387,10 +1548,83 @@ mod tests {
 	use crate::{
 		component_runtime::PreparationState,
 		desktop_settings::DesktopSettingsController,
-		settings_surface::components::{RuntimePreparation, SettingsSurface},
+		settings_surface::components::{
+			ARCHIFY_DETAILS, RequiredComponents, RuntimePreparation, SettingsSurface,
+		},
 		ui_feedback::Tone,
 	};
 	use decodex_components::{InstallProgress, PluginAction, PluginInstallation};
+
+	struct RequiredGate {
+		settings: gpui::Entity<SettingsSurface>,
+		required: RequiredComponents,
+	}
+
+	impl gpui::Render for RequiredGate {
+		fn render(
+			&mut self,
+			_: &mut gpui::Window,
+			cx: &mut gpui::Context<Self>,
+		) -> impl gpui::IntoElement {
+			self.settings.update(cx, |s, cx| s.required_components_view(&self.required, cx))
+		}
+	}
+
+	#[gpui::test]
+	fn required_gate_renders_combined_consent_progress_and_retry(cx: &mut gpui::TestAppContext) {
+		let (gate, visual) = cx.add_window_view(|_, cx| RequiredGate {
+			settings: cx
+				.new(|cx| SettingsSurface::new(DesktopSettingsController::production(), cx)),
+			required: RequiredComponents { codex: Some("fixture".into()), ..Default::default() },
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let initial = visual.debug_bounds("required-components-install").unwrap();
+		let codex = visual.debug_bounds("required-component-codex").unwrap();
+		let egm = visual.debug_bounds("required-component-egm").unwrap();
+		let archify = visual.debug_bounds("required-component-archify").unwrap();
+		assert!(codex.bottom() < egm.top() && egm.bottom() < archify.top());
+		assert!(archify.bottom() < initial.top());
+		assert!(visual.debug_bounds("required-components-error").is_none());
+		assert!(visual.debug_bounds("required-components-progress").is_none());
+		assert_eq!(visual.opened_url(), None);
+		for (id, expected_url) in [
+			("component-source-codex", "https://github.com/openai/codex"),
+			("component-source-egm", "https://github.com/google/elephant-goldfish-model"),
+			("component-source-archify", "https://github.com/tt-a1i/archify"),
+		] {
+			let source = visual.debug_bounds(id).unwrap();
+			visual.simulate_click(source.center(), Default::default());
+			assert_eq!(visual.opened_url().as_deref(), Some(expected_url));
+		}
+
+		gate.update(visual, |gate, cx| {
+			gate.required.installing = true;
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("required-components-progress").is_some());
+		assert!(visual.debug_bounds("required-components-install").is_some());
+
+		gate.update(visual, |gate, cx| {
+			gate.required.installing = false;
+			gate.required.error = Some("Fixture installation failure".into());
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let error = visual.debug_bounds("required-components-error").unwrap();
+		let retry = visual.debug_bounds("required-components-install").unwrap();
+		assert!(error.bottom() < retry.top());
+		assert!(visual.debug_bounds("required-components-progress").is_none());
+
+		gate.update(visual, |gate, cx| {
+			gate.required.egm = Some("fixture".into());
+			gate.required.archify = Some("fixture".into());
+			gate.required.error = None;
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("required-components-install").is_none());
+	}
 
 	#[gpui::test]
 	fn ragflow_groups_connection_and_models_with_aligned_actions(cx: &mut gpui::TestAppContext) {
@@ -1474,6 +1708,33 @@ mod tests {
 		cx.new(|cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Neutral, "Not checked"));
+			assert_eq!(
+				settings.component_status(ARCHIFY_DETAILS, cx),
+				(Tone::Neutral, "Not checked")
+			);
+			let mut required = RequiredComponents {
+				codex: Some("fixture".into()),
+				egm: Some("fixture".into()),
+				archify: None,
+				installing: false,
+				error: None,
+			};
+			settings.components.shown.required = Some(required.clone());
+			assert_eq!(settings.component_status(1, cx), (Tone::Success, "Installed"));
+			assert_eq!(
+				settings.component_status(ARCHIFY_DETAILS, cx),
+				(Tone::Warning, "Installation required")
+			);
+			required.installing = true;
+			settings.components.shown.required = Some(required.clone());
+			assert_eq!(settings.component_status(ARCHIFY_DETAILS, cx), (Tone::Info, "Installing"));
+			required.archify = Some("fixture".into());
+			required.installing = false;
+			settings.components.shown.required = Some(required);
+			assert_eq!(
+				settings.component_status(ARCHIFY_DETAILS, cx),
+				(Tone::Success, "Installed")
+			);
 			settings.components.plugin.inspected = true;
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Neutral, "Not installed"));
 			settings.components.plugin.installed =
@@ -1521,9 +1782,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn optional_component_controls_follow_native_readback_and_busy_state(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn egm_maintenance_follows_native_readback_and_busy_state(cx: &mut gpui::TestAppContext) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
@@ -1557,9 +1816,10 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(visual.debug_bounds("components-install-egm").is_some());
+		assert!(visual.debug_bounds("components-install-egm").is_none());
 		assert!(visual.debug_bounds("components-install-research").is_some());
 		assert!(visual.debug_bounds("components-remove-egm").is_none());
+		assert!(visual.debug_bounds("components-reinstall-egm").is_none());
 
 		settings.update(visual, |settings, cx| {
 			settings.components.plugin.installed =
@@ -1589,7 +1849,8 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 		assert!(visual.debug_bounds("components-reinstall-egm").is_some());
 		let update = visual.debug_bounds("components-update-egm").unwrap();
-		let remove = visual.debug_bounds("components-remove-egm").unwrap();
+		let reinstall = visual.debug_bounds("components-reinstall-egm").unwrap();
+		assert!(visual.debug_bounds("components-remove-egm").is_none());
 
 		settings.update(visual, |settings, cx| {
 			settings.components.plugin.busy = Some(PluginAction::Refresh);
@@ -1600,7 +1861,7 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
-		assert_eq!(visual.debug_bounds("components-remove-egm").unwrap(), remove);
+		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
 		assert_eq!(
 			visual.debug_bounds("conversation-feedback-slot").unwrap().size.height,
 			gpui::px(0.)
@@ -1638,7 +1899,7 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
-		assert_eq!(visual.debug_bounds("components-remove-egm").unwrap(), remove);
+		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
 
 		visual.simulate_click(update.center(), Default::default());
 
@@ -1677,7 +1938,6 @@ mod tests {
 			let mut s = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
 			s.category = crate::settings_surface::SettingsCategory::Components;
-			s.components.plugin.inspected = true;
 
 			s
 		});
@@ -1685,17 +1945,19 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("settings-group-This Mac").is_none());
-		assert_eq!(settings.read_with(visual, |s, _| s.components.details), [false; 4]);
+		assert_eq!(settings.read_with(visual, |s, _| s.components.details), [false; 5]);
 
 		let codex = visual.debug_bounds("components-codex").unwrap();
 		let egm = visual.debug_bounds("components-egm").unwrap();
+		let archify = visual.debug_bounds("components-archify").unwrap();
 		let research = visual.debug_bounds("components-pro-research").unwrap();
 
 		assert_eq!(codex.bottom() + gpui::px(1.), egm.top(), "one divider separates rows");
-		assert_eq!(egm.bottom() + gpui::px(1.), research.top(), "list dividers stay uniform");
+		assert_eq!(egm.bottom() + gpui::px(1.), archify.top(), "list dividers stay uniform");
+		assert_eq!(archify.bottom() + gpui::px(1.), research.top(), "list dividers stay uniform");
 
 		let toggle = visual.debug_bounds("components-egm-details").unwrap();
-		let action = visual.debug_bounds("components-install-egm").unwrap();
+		let action = visual.debug_bounds("components-refresh-egm").unwrap();
 
 		assert!(
 			toggle.top() <= action.center().y && toggle.bottom() >= action.center().y,
@@ -1707,7 +1969,7 @@ mod tests {
 
 		assert_eq!(
 			settings.read_with(visual, |s, _| s.components.details),
-			[false, true, false, false]
+			[false, true, false, false, false]
 		);
 
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -1734,7 +1996,7 @@ mod tests {
 
 		visual.simulate_click(toggle.center(), Default::default());
 
-		assert_eq!(settings.read_with(visual, |s, _| s.components.details), [false; 4]);
+		assert_eq!(settings.read_with(visual, |s, _| s.components.details), [false; 5]);
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert_eq!(visual.debug_bounds("components-egm").unwrap(), expanded);
 		visual.executor().advance_clock(std::time::Duration::from_millis(200));
@@ -1758,7 +2020,7 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 		let footers: [&[&str]; 4] = [
 			&["components-reinstall-runtime"],
-			&["components-update-egm", "components-reinstall-egm", "components-remove-egm"],
+			&["components-update-egm", "components-reinstall-egm"],
 			&[
 				"components-update-research",
 				"components-reinstall-research",
@@ -1774,7 +2036,7 @@ mod tests {
 		assert!(disclosure.right() < connect.left());
 		for (index, ids) in footers.iter().enumerate() {
 			settings.update(visual, |s, cx| {
-				s.components.details = [false; 4];
+				s.components.details = [false; 5];
 				s.toggle_component_details(index, cx);
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
@@ -1846,7 +2108,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn scheduled_egm_update_prepares_codex_with_settings_closed(cx: &mut gpui::TestAppContext) {
+	fn scheduled_egm_update_waits_for_required_setup(cx: &mut gpui::TestAppContext) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			SettingsSurface::new(DesktopSettingsController::production(), cx)
 		});
@@ -1854,8 +2116,9 @@ mod tests {
 			s.components.preparation = RuntimePreparation::fixture(PreparationState::Unchecked);
 			s.components.egm_updates.enabled = true;
 			s.poll_components(cx);
-			assert_ne!(s.components.preparation.snapshot().state, PreparationState::Unchecked);
+			assert_eq!(s.components.preparation.snapshot().state, PreparationState::Unchecked);
 			assert!(s.components.egm_updates.due());
+			assert_eq!(s.components.optional.snapshot(), Default::default());
 		});
 	}
 
@@ -1881,9 +2144,7 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn interrupted_component_install_restores_install_and_shares_startup_readback(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn interrupted_runtime_setup_has_no_separate_install_button(cx: &mut gpui::TestAppContext) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
@@ -1911,7 +2172,7 @@ mod tests {
 
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		assert!(visual.debug_bounds("components-install-runtime").is_some());
+		assert!(visual.debug_bounds("components-install-runtime").is_none());
 		assert!(visual.debug_bounds("components-retry-runtime").is_none());
 		assert!(visual.debug_bounds("components-component-error").is_some());
 

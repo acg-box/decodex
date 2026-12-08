@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d114deca9f5f5fde45a1c5d182f2e3fd9d089ba24a2ef28b7b0f548867ee785e",
+  "pageVersion": "sha256:d00bd216d4b701dbb17e3bb794759ee07c578990057bb5f10d036be90726ac98",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -56,7 +56,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs",
-          "version": "repo-file-v1:sha256:bc1e6230e991b4a960795b24d19c3b75f35829de7c77350b7a3ff2b4546ff512"
+          "version": "repo-file-v1:sha256:4099d6d94c912df7472362e3e048988111bf973df07b66539cd67a1769b642d1"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs",
@@ -88,11 +88,11 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:61d8678ad835c7b68500200d3de5fa08fd45a1950705b9cfcf42a8ff9f51a1ee"
+          "version": "repo-file-v1:sha256:0c5114ea005357ed0e5cdf9e1f25d97a3b3b29dfa34b2fd6c1e53dc15a38a320"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:931dee0e3f97691f67f093dc921885c20ccef45aa5b7ae1ad461491d4f670c08"
+          "version": "repo-file-v1:sha256:7718b9a5e4899d9a851362b651b3b3548166f6295cbcb66850e81fc9eb278c2f"
         },
         {
           "resource": "repo://crates/decodex-runtime/tests/native_qualification/large_catalog.py",
@@ -110,11 +110,11 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_permissions.rs",
-          "version": "repo-file-v1:sha256:c82c88c0329fdfd6b67ec456de5925f27f125c5dfa929bd61d560ef276ae1b4e"
+          "version": "repo-file-v1:sha256:d5529688c1ff7a0033a8b6b26824838558cd373614b4af88309c9f2df99e924c"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/session_settings.rs",
-          "version": "repo-file-v1:sha256:727862ba3f0793fc72c6cfa1105dd0af9638d710f02629b7ec6a89b43211153a"
+          "version": "repo-file-v1:sha256:36250a3230802699420e91fc479f36e83b75a19a3c8dc7c6a4baf361615a810d"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_permissions.rs",
@@ -127,7 +127,7 @@
       "statement": "Native model metadata and configuration determine the helper backend; the qualified synthetic matrix uses V1 and V2 at Medium without Ultra and leaves model judgment unmeasured.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L2854-L2861",
+          "resource": "repo://automations/upstream/retained-contracts.json#L2911-L2918",
           "version": "repo-lines-v1:sha256:8e6e3bdd228d54f00f8683d30913924cbf52ba99ba0384b2584ed81b2906292e:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVlMGNmNTA1M2U5YmRiZTc5ZmVlY2E5NWUzZjk4YTJjOGY2ZDZhYWRlZjhjNGIwZWU1ODk0ZTBjY2ExYTBiNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzVlZWJkNGIwMjc1ZTcxYmRjNDUwNGIwZDc1MzM2NmQ3ZDhlZGUwNzYyOGMwMDViZTg2Njc2NTNhY2UxYjcwMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTM5NGU3YTZlMWU4MGJjNGQ4Y2YzNTVjYjI1ZWU4ZDg0ZGM0NDZhNDkwMThlMjgyNGY1ZTNiZWY1M2ZmM2U0NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzYzOTQyY2VjMGEwMGQ0YzE3NDRiOTU5YzA4NTQ3M2Q5ZjlhN2NkY2NhODY0ZTJiYTQ4MjE2ZmJmNTBhMWQyOCJ9"
         },
         {
@@ -142,7 +142,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_memory.rs",
-          "version": "repo-file-v1:sha256:6aeb5d1a807da5088b574d4f555da8aca688774aab8669fede7bc81503b9655a"
+          "version": "repo-file-v1:sha256:8f97d8cfd695e5fbc67b0b6dc77809e9a350ab52b15f5949582e107df9a258ec"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/memory.rs",
@@ -164,7 +164,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_usage_evidence.rs",
-          "version": "repo-file-v1:sha256:905be7d95f94f3fb6b9b1c15e0bc7f32600ad58e912af3973c5d14a1a2240215"
+          "version": "repo-file-v1:sha256:8a29fdb9ed708f54eca95211ef245c8228c74c63090d150503d153fcb026f5bd"
         },
         {
           "resource": "repo://database/src/usage_evidence.rs",
@@ -178,11 +178,11 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:61d8678ad835c7b68500200d3de5fa08fd45a1950705b9cfcf42a8ff9f51a1ee"
+          "version": "repo-file-v1:sha256:0c5114ea005357ed0e5cdf9e1f25d97a3b3b29dfa34b2fd6c1e53dc15a38a320"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:931dee0e3f97691f67f093dc921885c20ccef45aa5b7ae1ad461491d4f670c08"
+          "version": "repo-file-v1:sha256:7718b9a5e4899d9a851362b651b3b3548166f6295cbcb66850e81fc9eb278c2f"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
@@ -200,7 +200,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5d0de452a9e029f95e309d3636dca508bd88282284ae5643811b9bbb42139875"
+          "version": "repo-file-v1:sha256:fe0277cb64c0fbb0697d5b7c2ee58b244032eb9a8d881e8e1f95d5fd2621aab5"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/conversations.rs",
@@ -217,7 +217,7 @@
       "statement": "An elapsed native retirement deadline or absence from a complete native catalog selects that catalog's current default for new Agent settings, new Agents in a shared process and loaded idle recovery, preserving shared configuration and the existing settings journal/readback. Upgrade suggestions, failed or empty catalog reads and quota responses alone do not establish removal. Original retirement qualification keeps its historical limits.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L4704-L4784",
+          "resource": "repo://automations/upstream/retained-contracts.json#L4776-L4856",
           "version": "repo-lines-v1:sha256:95cb47444f8f524c90030549b3b90dd0de7d2cce90d8ce5edc52f42316bc00c7:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmZmU5Nzc4MWUzZmNmODc5MjI3OTc4ZjVmMjE5NzJmMzEyYzJjZGE4OTI3OWYxNjFkMjVhYzFhZTU5ODUxNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiYmE2NWQwYjFlNDkzZDY1Y2Y1ZGFlZTM3ZjIxYzNkY2ViM2I0YmJkMjQyZWNjNWZmMWVjZjllZGI0OWI4OWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiMzNlNmEyZjdmZDEwZjE0NTgwMTJlOTYyYmM2YTRiZjllZDM1YWZlMjQzMmZmOGI5NjA4Zjc0NzFhOWEwMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2ZTVlN2EzMjdjZWE4NDVjZTE2YzdjZTdjODFjYmM0OTkzNzcxZjA2NTQwNTljOTMxMTEwOWRlYWQxYjBiZjEifQ"
         },
         {
@@ -226,11 +226,11 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d9643645d91201ee11de7a52f42ca26fa2106173bfdaa3c453e9272d88b6008"
+          "version": "repo-file-v1:sha256:38066d59265174973679616085d2b1812ec16fd6f829f103a264481d73e564e7"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_initial_settings.rs",
-          "version": "repo-file-v1:sha256:2594daac21de13e689a057dc0cca17e6d77941c5207bd3a1d25c6dd8e99cfc59"
+          "version": "repo-file-v1:sha256:0b215ab16f162ab4630d8dde98da0d779b5e2c433d17d41d1b78867fa282bb48"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_model_recovery.rs",
@@ -244,7 +244,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_context_settings.rs",
-          "version": "repo-file-v1:sha256:9bcac9515779c29a6bce7e255fe21bd9af66b85578dd6be98d0b3eedab123cdf"
+          "version": "repo-file-v1:sha256:202d4249492e983db2f1b48c4e8b86bc7ce7257dfc30dc1d205f1e5bf2a885b2"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_native.rs",
@@ -266,29 +266,25 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_sample_tests.rs",
-          "version": "repo-file-v1:sha256:ccefac392c8d3de792bb16a40ecc501124c5dd53c717d2f8ab2643a95e0c69d9"
+          "version": "repo-file-v1:sha256:c73889d066058af18108ebf9921b5b7881f963eedf6985256daafd931aabb73e"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
-          "version": "repo-file-v1:sha256:c95911cf8db5baa1a2a3c56a524d8f63ebd9cf3748fabd3e8d72f0a2e21282af"
+          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
         }
       ]
     },
     {
       "id": "claim_7817c7b72e854491af3db423ce49d596",
-      "statement": "The composer and Menu Bar prefer native conversation dollars and can display an API-equivalent text-token estimate when those amounts are absent. Amounts retain source-account identity, mark incomplete coverage, and do not establish an account total or subscription charge.",
+      "statement": "The composer uses native conversation dollars when available and displays an API-equivalent text-token estimate when necessary. It marks incomplete estimates and preserves the distinction between missing and reported zero.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift",
-          "version": "repo-file-v1:sha256:04d7c295bc771d10f2ed38953ebdb90e7b5121ed416fa289bd7150746e27f113"
-        },
-        {
           "resource": "repo://apps/decodex-gpui/src/agent_usage_estimates.rs",
-          "version": "repo-file-v1:sha256:27b7ee7824ed887b4701ae4ff3b15f041ac7a73d1f6eb7159fc0ad92b0986b35"
+          "version": "repo-file-v1:sha256:33222be5afb17c45725afdc5fbc04daa84d5b31715b18b56ceaa61cf1201a420"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:32256ac2997c300af7189095f4ce77f1d03e7e295a9806feff4286bf7dd8dbbf"
+          "version": "repo-file-v1:sha256:bb9810dd6f948063a8ad891eb0eb749414a424742f452399e7bc0d1b0fd55aaf"
         }
       ]
     },
@@ -302,7 +298,7 @@
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs",
-          "version": "repo-file-v1:sha256:b51f00fd7955dcb28d49659f58b7afbf18098335b44d0a7850035c0b76d8ff85"
+          "version": "repo-file-v1:sha256:fd7137c25ddb11d306fffe69e5854ff1eddd1287274b09ea16fa3266c050e733"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_model_settings.rs",
@@ -315,12 +311,12 @@
       "statement": "Ordinary forks and Side chats forward current reported native model, reasoning effort and service tier, including an explicit default tier, through the bounded fork bridge; explicit provider recovery uses target defaults without source model or effort overrides.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs#L59-L99",
-          "version": "repo-lines-v1:sha256:a4abc355d67dc272d86a350163aaa33cd4d51fc9a5ea246b8c17ec668ac2cc3b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5ZmZmZjdmMzQ4NTE5NDY1ZWM4MmMyNGRkYmYzN2I4OWVlMmNjZmEwZDViZjJjMDhjMmY5NWNmZDE1OGQyZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4YTY2NmIzNzE0NDgwZDFmMmVhNTAwNzZiMjRjNWQ1ZmEzYjc4MjdiNzY1NGYwN2E5Nzg5NzI2YTIzMTdiZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhNzkyNDQ2NmJhNzQ0MThmZmJjMTQ3ZjZhOWRiYjNmZjgxYzUwYWEwZTZmYWE5MDkzN2E3NzgyNTgwYTNiNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFmMThhNzJiOWYzN2Q2OGQ1YmI0MDU4MTNmOWI1YmM4NzljOTYxNzgzYmI2NDBhNmY3OGFlYTlkNTUwMDQ4NWQifQ"
+          "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs",
+          "version": "repo-file-v1:sha256:fd7137c25ddb11d306fffe69e5854ff1eddd1287274b09ea16fa3266c050e733"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L485-L538",
-          "version": "repo-lines-v1:sha256:48433c5a6f5ae56deefcf362f12192a5f5dfbcc91a529169790eceaeead51f77:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmMTIyNGQzOTRmMDEzNjNjYzA1YmIyN2YwMTRmNmVkZTE3Y2NiZDNiMGZiMDdmNWVmY2M3YWUwMDFjNWU0Y2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjYzQwZWFmOTg0NWQ4OWU4NzE4MWM0MWMyZjM3MjQ5ZTFkYTNlMjIwMTBmZmE0Njk1MjBmMmRhN2MwODE5NTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
+          "version": "repo-file-v1:sha256:85ad465a77b08f6ee293c7c1013351f45bc18a2977ee119bd3b996ab17887b48"
         }
       ]
     },
@@ -330,31 +326,31 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/assistant_settings.rs",
-          "version": "repo-file-v1:sha256:e6f0edc30751e8db488a29b4bad02bda2885089340ca384872cadfa9889ff8b0"
+          "version": "repo-file-v1:sha256:3e5c378d040998bedacae3da8ebb9978c23dedfa20521457392d9ccb9f624b80"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:eeeb8cfce35fa85da809e0064b80d80a0f3a6ca4c189482e48e70801b22bb051"
+          "version": "repo-file-v1:sha256:19a27a5b20d3505af7d5490b5c2f7c0b7a439860b439a836517b8b00880ef848"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow_service.rs",
-          "version": "repo-file-v1:sha256:73b08678945947cc367153b9257d8c8e8a3e32d51e6fc67fdb5b9073831ff8d3"
+          "version": "repo-file-v1:sha256:90343539fa76ca32dda609f01815e1305d7ac66b8e51e3494eeca1eb87fd3ea2"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d9643645d91201ee11de7a52f42ca26fa2106173bfdaa3c453e9272d88b6008"
+          "version": "repo-file-v1:sha256:38066d59265174973679616085d2b1812ec16fd6f829f103a264481d73e564e7"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:0f4f43a8d2a1d74df69973f71ee8af10ef5098c33a37a1585bbf8bee9280df06"
+          "version": "repo-file-v1:sha256:2ea17bc510f78338e0998020bdba85f082131d5cf8de9227c27612747619ab0c"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
-          "version": "repo-file-v1:sha256:036d2ad8834d187967440ba4a757cfdaff8929624684609b02d1364852f70cf4"
+          "version": "repo-file-v1:sha256:183070473a3cfb34e5abbaea7f066e999c6a6a2a28f8f20603918ecd8cc5085b"
         }
       ]
     },
@@ -364,15 +360,15 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/assistant_settings.rs",
-          "version": "repo-file-v1:sha256:e6f0edc30751e8db488a29b4bad02bda2885089340ca384872cadfa9889ff8b0"
+          "version": "repo-file-v1:sha256:3e5c378d040998bedacae3da8ebb9978c23dedfa20521457392d9ccb9f624b80"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/composer_input.rs",
-          "version": "repo-file-v1:sha256:61672cdb6826708227510d0947b8c1c945b59dc4299e51bce4524048f9c648cc"
+          "version": "repo-file-v1:sha256:4c782e8ad9b59a305e67b44c4a750eb1b73ad0a4c7c9df6a422429209595a325"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
         }
       ]
     },
@@ -382,31 +378,31 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_power.rs",
-          "version": "repo-file-v1:sha256:a177102387851f3050b9cbca4c51b4e648f0156b7db7c4f27e8f299b832710cd"
+          "version": "repo-file-v1:sha256:5c3d620e8c0dc3bf349c5842ab17f8a0da361b96c3f8aa20b1ff624a12c71025"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
-          "version": "repo-file-v1:sha256:c95911cf8db5baa1a2a3c56a524d8f63ebd9cf3748fabd3e8d72f0a2e21282af"
+          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:514ce2fb5ff07b7139c3ed7d73ce4517e757780209faee40c648063ef57424bf"
+          "version": "repo-file-v1:sha256:f424848cde4f46322c35f7ca2710797a871670ae763fcca1307b905a90a131da"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell_diagnostics.rs",
-          "version": "repo-file-v1:sha256:37e4be14f1ea5c3f16498a2933b34f2baf4a48ad175c9ba0de12cba21971fa90"
+          "version": "repo-file-v1:sha256:4afeaf6a068ae3882a92732ef320b9d6cacdbf234a4c0a854117a41561920309"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_feedback.rs",
-          "version": "repo-file-v1:sha256:e3c48c86bd11486b5182511f53e2de50c55a677b8acd54e42e99cb7bd5b4e0b0"
+          "version": "repo-file-v1:sha256:b15245ec801696d32e60f65d7a8887a5a3a1cb766c6d9ab3b180388f3fc51e91"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
-          "version": "repo-file-v1:sha256:e7e60b2a14f0ec1f2646abd2d4b8807f0a6a6f243792d117fb9363c9e1f61aeb"
+          "version": "repo-file-v1:sha256:6922002e3a16182d4ab447bb466aedc95ff9a59957ef590bac9d6c9075829d69"
         }
       ]
     },
@@ -416,19 +412,19 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/session_settings.rs",
-          "version": "repo-file-v1:sha256:727862ba3f0793fc72c6cfa1105dd0af9638d710f02629b7ec6a89b43211153a"
+          "version": "repo-file-v1:sha256:36250a3230802699420e91fc479f36e83b75a19a3c8dc7c6a4baf361615a810d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
-          "version": "repo-file-v1:sha256:c95911cf8db5baa1a2a3c56a524d8f63ebd9cf3748fabd3e8d72f0a2e21282af"
+          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:514ce2fb5ff07b7139c3ed7d73ce4517e757780209faee40c648063ef57424bf"
+          "version": "repo-file-v1:sha256:f424848cde4f46322c35f7ca2710797a871670ae763fcca1307b905a90a131da"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
-          "version": "repo-file-v1:sha256:e7e60b2a14f0ec1f2646abd2d4b8807f0a6a6f243792d117fb9363c9e1f61aeb"
+          "version": "repo-file-v1:sha256:6922002e3a16182d4ab447bb466aedc95ff9a59957ef590bac9d6c9075829d69"
         }
       ]
     },
@@ -437,20 +433,16 @@
       "statement": "The app version and Check for updates action are in Settings > General > Updates. There is no separate Updates page, and Sparkle retains application update ownership; component lifecycle actions remain in Components.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/settings_surface.rs#L500-L560",
-          "version": "repo-lines-v1:sha256:1d64f0e0728945f50a9ecb06de95815037fc53bd576e959d831906009518dde2:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwMjQ4NWFkZWFiYTkyMmFkMWMzYmEzZGU0MWY1YmE2NmZiMTZhMjZiN2ViZTVhNjhkOGJiNDVlZmU0NDU4OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MTRkMjA4Njg4NGY4MTdiMmFjYTFlYTkwOTE3Yjg4YTkxMzhmNzlkMmE5MmYwYzIxNTlkNDE5ZWJhOGZlZWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliMTE0Y2MyYjhkODYxMjk3ZmY2MGUwN2Q0NjQ2NjcwZmVjMGQ1ZjU5YWY4NDFjMTM3MmQ1NDFiOWVhYzk2YzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwZTgzMGUzNTQ5NjMxODViMzg3MGRhY2Q0NWExMzhkZWJhOGZlYzMyMmZjODBlZjFhOTZjMWNjNWVkZTYxMjcifQ"
-        },
-        {
-          "resource": "repo://apps/decodex-gpui/src/settings_surface.rs#L51-L67",
-          "version": "repo-lines-v1:sha256:181da1e04e26b95783825d89d0bac4bb46fab3a15ae354cf56b4e9f62e5b1453:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NGM2ZTgwZjQyMDNlNDMyMjk3MWU2MDI0OGYwN2M5OThiNGM2OGQxN2U2YTVhMGJkYjM1OTNhM2ViODVkOTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhNzRjMTE5ZWQwYjk0MzEzMTkwNGVmODZlMTJhNGUxNzEyNGM2MTM4OTI5NjNlYjE3NjE0NzM2MmU3MTE3N2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0OGMwNDQzZDNjYzZjMjJhZGMyMjM1NzViMWNmYjVmYzUyMmVmOGNmNTI2MzMxYTMyZGQyNzg5M2RhYTBiMDAifQ"
+          "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
+          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_updates.rs",
-          "version": "repo-file-v1:sha256:bb648a0d9f0a8363809909cb2838996f3592caa86a33f5c7a9e8b8afd89b958f"
+          "version": "repo-file-v1:sha256:944561519a906905865a66dcbd0ea18a6ff19176d876837b966e42466f917daf"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L210-L220",
-          "version": "repo-lines-v1:sha256:29bee6618a0e23e816e645126eb377c923b2b38f284ca297d0deb1c6dd0adf99:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3NWUzZTg1YmI2YTk4Y2M2MDNjYjU2MWUyYTA1NWU0ZGUzNWM3ZTBmOTYzOTZkYzgxZGFkN2ZlY2I5Mjc2NDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1ZmNlZGY2YTBiM2NkNmQyZjNhOGNjODljNjk2OTliYmUyN2I4MWUzMDU2OTEwYWMxZWJjZGRiNDg0NmFjOWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViOTFkZDA3MjEwZDg5Mjg2MTg1YThlYjAzYTY5NjE4YjkyMzAwYzcwOTI4M2ZjMDU1ZTQzOGJhNjMwZGUzMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyNjRhMzY1MTQ3NjVmNGU0MDk4NDgzZmU0ZDk4NWZkZmViNjI4ZDkyZjAyMTdjNmM0NzA1ZmMzZWM3OWJmZjIifQ"
+          "resource": "repo://apps/decodex-gpui/src/shell.rs",
+          "version": "repo-file-v1:sha256:f424848cde4f46322c35f7ca2710797a871670ae763fcca1307b905a90a131da"
         }
       ]
     },
@@ -467,22 +459,22 @@
           "version": "repo-lines-v1:sha256:b1ed0f93e07b7968bda180dc11e57bb216a38eb9f2b1923cd698af143b3e1fcd:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxOTRlOWZiNmU2NzA3Mjc3NTkyNTE1NzAxNmI0NzViNmFiM2QxMzU0NTU5MjJmODgwNGMyNjUwMDU3NzU1ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmNDE3MmIyODhjZWExMWEzOWIxZDJlMTcyOTc0NDRhNTQ0MDBlOTRkYmIzYmFlODQxMDI2ZWRiYTc0MTJiNTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2NmMyNTZhMThkNzFkY2NlYzhhNDNjYzY2MzIzNTgwYTQ3YWU2MjcyNTI5ZDIxYTVkMDc2ZDhhMjE4NTk2ODMifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_disclosure.rs#L19-L192",
-          "version": "repo-lines-v1:sha256:900b76d1248f000421f9b6b9c31e1dc78c4314a84ff883779d4f7a2dd2f72807:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5M2EwY2ZlMGUwNzk5MjcwZTNjMWVlMjA4YTY2N2FiYjFmMTRkNjE4ZmM0NmYzYTU4ZmMzNDE5Y2Q3ZTBlYTczIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmZTkxYmRjYTI4NzRlMGI0Y2JiN2JlZDhhNmYwNWIzMzlkMTJiNDRhNGI0YWQ1MjM5M2MyYjFkODViMTNiMzMyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3YmM5OGQ2YjBkYzQ5MmM1MDE2ZGYxMDgwNWEzYTU0ZWI5YzE4NGE1YTYxMzdlN2Y0YmVjZmEwYzIyMDU1MGQwIn0"
+          "resource": "repo://apps/decodex-gpui/src/ui_disclosure.rs#L19-L184",
+          "version": "repo-lines-v1:sha256:a94f00064b2577579c8b9f89d36cf2a11419473a18c3ad3d4a9f70f6e2791f5b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTY2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5M2EwY2ZlMGUwNzk5MjcwZTNjMWVlMjA4YTY2N2FiYjFmMTRkNjE4ZmM0NmYzYTU4ZmMzNDE5Y2Q3ZTBlYTczIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmZTkxYmRjYTI4NzRlMGI0Y2JiN2JlZDhhNmYwNWIzMzlkMTJiNDRhNGI0YWQ1MjM5M2MyYjFkODViMTNiMzMyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3YmM5OGQ2YjBkYzQ5MmM1MDE2ZGYxMDgwNWEzYTU0ZWI5YzE4NGE1YTYxMzdlN2Y0YmVjZmEwYzIyMDU1MGQwIn0"
         }
       ]
     },
     {
       "id": "claim_12919432d94d45d791db808c1fad56cc",
-      "statement": "Appearance shows all theme previews in the Settings page's single scroll area. Names wrap rather than truncate, and Color scheme help is shown when System is selected.",
+      "statement": "Appearance lists theme previews in the Settings page scroll area, truncates long names on cards, and shows Color scheme help when System is selected.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/settings_surface.rs#L282-L310",
-          "version": "repo-lines-v1:sha256:7b206cc90a5779b42d5c50c0d93c6fd03c17a7be906f6cfa57293bfee912cddd:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0YTVlNDY3MTgwOTgyZGZlYjRlM2UxNmUzNWY5NDNjMGY0NjZiMTNkZmQ0MWMwMTc0ZTI1YmJkNzk1NmE3OTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1NWZhYjA3OTBiNjhhYTQxNGVmMTM5NDRkODI0OTIxNzgwYTQyOGQ2YzMzNjBiODdiMzVmYzNmMDA3ZDA4ODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllZGQxZmVkM2ViZTgyMTQ4MmRhODY5MTYxYWY3YzUxOTBiZmM4MjAzNzNmZGFiZGZlMTBlZDVmOWQyNTA4ZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkNDM3N2VhYzFlMjRjOWY5MjQ3ZGI0NDhmZWQ4NGY5ZGM3NDY2ZWZhNzJlODhkN2QxOWMxODgzNzY5YzJhZDIifQ"
+          "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
+          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/settings_themes.rs#L34-L137",
-          "version": "repo-lines-v1:sha256:5af650227a5dbffd9ab6fc686cfa3a8e497264874060670af3a54d9383d382bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjNTVjZmIzZDkwZGRjNjQ3Y2Y0MWI1ZTFmMzdlYWE5NWRmZTE1ODljYjM4MDI0MjZkMDllOTJlNjg5NDk2MjhkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhZTFiNTRkNWI5YTIxMzcxOWI3MzJjYmU4ZmQ1YTJhOTI1MTQ0ZjcxZWNmM2Y0M2JkMDY1NGNlNTllN2Q1YTgzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMmYyZmY1ZmVlYzYwZjU4N2M4ZmFlNGU4N2Y4MDlhNjYxY2ZmZWQ2YjQ3YWFlNWY2ZDZhMjY1M2FhODk1MmVmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIwMThjOWFjZmUxMmNjMjVhYTRhYThiOTExMGE5ZDk4NmQ3ZTY3ZmE0MmMxMDYwNzMwZWYwN2NmM2E4Njk5ODgyIn0"
+          "resource": "repo://apps/decodex-gpui/src/settings_themes.rs",
+          "version": "repo-file-v1:sha256:30b60c0958e91608ceea3ab7e27508a4c1181a04d930121cf14a1ed8c27235ea"
         }
       ]
     },
@@ -496,11 +488,11 @@
         },
         {
           "resource": "repo://crates/decodex-protocol/src/desktop_drafts.rs",
-          "version": "repo-file-v1:sha256:0a2a6359ddd916cb04dba1b965888f1531d0c22155a1f97fd9f281c6a507207e"
+          "version": "repo-file-v1:sha256:03b94de4b996c5c8fa9f5ec35f17b669df4da01e61c2e84035f5433f63f1a621"
         },
         {
           "resource": "repo://crates/decodex-protocol/src/lib.rs",
-          "version": "repo-file-v1:sha256:00ae8540b5a013e2eff952c99fc8047175bb8c674d960a7bcf4d0ee2eed61a71"
+          "version": "repo-file-v1:sha256:0ec7a975f76ffae717088899a73f0810e7f79f7def4011139f1d6b527ae7652f"
         }
       ]
     },
@@ -518,7 +510,7 @@
         },
         {
           "resource": "repo://database/schema.sql",
-          "version": "repo-file-v1:sha256:28c90d266d603c1c224b7a50d33ab7edef68af48208ae665b01c2f59a23a253a"
+          "version": "repo-file-v1:sha256:927274701973950d5c01ad9e9c78a6047f014f695ec37ee469d5a5bd3bedb6df"
         }
       ]
     },
@@ -528,29 +520,29 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-core/src/assistant.rs",
-          "version": "repo-file-v1:sha256:6b231cf395c23ff711c5b019526355c0cc84383fbbbb1f1cd6ad069db3dced94"
+          "version": "repo-file-v1:sha256:77f4c1dc05674b0e02cf359e38c30746b5c805f8b1215e16f88c069e35af82ea"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:9a1d2f19c43367b2ba6c15ab534812bd591510f65f874bb56fb639121a906248"
+          "version": "repo-file-v1:sha256:ff3f59291a83c7ae7963ebf75056a2ffc8db2a165ac6490505e2ce401fdb02ed"
         }
       ]
     },
     {
       "id": "claim_fce725dba41e46a784a8fe09aa9ccf14",
-      "statement": "Codex prepares automatically in the background at local bundled App startup. Components shares that state without a permanent Verify control or generic Retry action. An interrupted first download returns to Install, and an installed private runtime offers Reinstall through the existing preparation flow. Expanded help explains startup preparation and version updates through Decodex. EGM help explains using it in an Agent chat to draft or review a design and starting a new conversation after installation or update.",
+      "statement": "The local app checks Codex App Server, EGM and Archify at startup and presents an Install required components action when a requirement is missing. Components shares installation progress and the applicable installation or recovery actions.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/bundled_daemon.rs",
-          "version": "repo-file-v1:sha256:b13c5cc75f2fdd79a83d1dadeece1e6b07fb205e151a4cad30366acd6f5f7879"
+          "version": "repo-file-v1:sha256:6583719e9ce1f023bb22dcc295e5553198eef4a3a76638d4a8839170c99c6f6f"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/component_runtime.rs",
-          "version": "repo-file-v1:sha256:7fbc161acf94c8a65f9f0af0e308d076acff5f06fcba50208781d9f80de64051"
+          "version": "repo-file-v1:sha256:b71efe7cbde14d41d307511eb2fc066d6a60909d44b4195f25bf32ba676a5cfd"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
         }
       ]
     },
@@ -560,15 +552,15 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d9643645d91201ee11de7a52f42ca26fa2106173bfdaa3c453e9272d88b6008"
+          "version": "repo-file-v1:sha256:38066d59265174973679616085d2b1812ec16fd6f829f103a264481d73e564e7"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:0f4f43a8d2a1d74df69973f71ee8af10ef5098c33a37a1585bbf8bee9280df06"
+          "version": "repo-file-v1:sha256:2ea17bc510f78338e0998020bdba85f082131d5cf8de9227c27612747619ab0c"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:9a1d2f19c43367b2ba6c15ab534812bd591510f65f874bb56fb639121a906248"
+          "version": "repo-file-v1:sha256:ff3f59291a83c7ae7963ebf75056a2ffc8db2a165ac6490505e2ce401fdb02ed"
         }
       ]
     },
@@ -578,11 +570,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/shell_account_activity.rs",
-          "version": "repo-file-v1:sha256:aab2b0de857be9a9eb275c2d0913055ae1ccb5d35732e8cf66a60ab081296d2f"
+          "version": "repo-file-v1:sha256:0bcba6ef38a4d99cba7b2664a95296aa035fd33e02821266d54f49ae16240d53"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
-          "version": "repo-file-v1:sha256:e7e60b2a14f0ec1f2646abd2d4b8807f0a6a6f243792d117fb9363c9e1f61aeb"
+          "version": "repo-file-v1:sha256:6922002e3a16182d4ab447bb466aedc95ff9a59957ef590bac9d6c9075829d69"
         }
       ]
     },
@@ -604,7 +596,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_work_browser.rs",
-          "version": "repo-file-v1:sha256:6de6c0657e1af6e7ef88db22d0fcbc80403f8e9ff24709c39b98115914697279"
+          "version": "repo-file-v1:sha256:ea36fbfcdb27a36b73f26ca0ee1271a81c0d43df9d40b7c54833c5848f2e3282"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/creation_defaults.rs",
@@ -612,11 +604,11 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/session_settings.rs",
-          "version": "repo-file-v1:sha256:727862ba3f0793fc72c6cfa1105dd0af9638d710f02629b7ec6a89b43211153a"
+          "version": "repo-file-v1:sha256:36250a3230802699420e91fc479f36e83b75a19a3c8dc7c6a4baf361615a810d"
         },
         {
           "resource": "repo://scripts/macos/generate_workspace_symbols.swift",
-          "version": "repo-file-v1:sha256:ae68161ded88a64132ef0a5529055c8883e20207810d2b26d0abece137c4ba04"
+          "version": "repo-file-v1:sha256:578002039c8a3a4b4a9bbd48d41b7d35a189903bdbfd7e38f3f47906f6dfe39a"
         }
       ]
     },
@@ -626,11 +618,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_context_settings.rs",
-          "version": "repo-file-v1:sha256:9bcac9515779c29a6bce7e255fe21bd9af66b85578dd6be98d0b3eedab123cdf"
+          "version": "repo-file-v1:sha256:202d4249492e983db2f1b48c4e8b86bc7ce7257dfc30dc1d205f1e5bf2a885b2"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:514ce2fb5ff07b7139c3ed7d73ce4517e757780209faee40c648063ef57424bf"
+          "version": "repo-file-v1:sha256:f424848cde4f46322c35f7ca2710797a871670ae763fcca1307b905a90a131da"
         }
       ]
     },
@@ -640,11 +632,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_native_menu.rs",
-          "version": "repo-file-v1:sha256:e94c802646eb6bc8bb5b790d5acb8649603aa38b1341b6b4a0180b236677a0d1"
+          "version": "repo-file-v1:sha256:d6c18cf191c66f15c75df6256459cfe006a31155a9cc89a5f1adad151b23677e"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/native_material_panel.rs",
-          "version": "repo-file-v1:sha256:c043f3f520a180c63782abccac2056161555191fab0d78274582591af2bc67a9"
+          "version": "repo-file-v1:sha256:cdbdb82faab0cd09d101402218e1bebb54671506326c8f7b19c83cc07e1852cb"
         }
       ]
     },
@@ -654,11 +646,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent_sample_host.rs",
-          "version": "repo-file-v1:sha256:92c6c2fdbe84a676e8a9975e633dc67cfa508871c987f2d33ed38b0257b4e0cd"
+          "version": "repo-file-v1:sha256:044d29e33af287311977b0e38675611ef9f665627d2fefdfcd37875ee74d89bd"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_sample_loading_tests.rs",
-          "version": "repo-file-v1:sha256:f9b3ce1b645bc4b6af3b0a06ee1510c502903f18ef394ddcf0b765d782403c02"
+          "version": "repo-file-v1:sha256:4fd9529e66f5fbf982a52097647d9c03cc444cec175832e7b2ce6b599fb8ba3d"
         }
       ]
     },
@@ -700,15 +692,15 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_composer.rs",
-          "version": "repo-file-v1:sha256:2dc2703cfef42704ac60c1dc2e70ff09122408a953fec202ec635349936de7f6"
+          "version": "repo-file-v1:sha256:55ae2b27a9d2a3343e2ea9b5be4138cef259e78059385589eba6678f45d0de8d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_composer_controls.rs",
-          "version": "repo-file-v1:sha256:e18282b481abfa3fbbafe6fdf2151b04e681d65e9a8fcfdcadc8d18433630031"
+          "version": "repo-file-v1:sha256:55791b0c8b80c45e86ad2131143a6d5ff7ba636e11d1b73c6844dc69dbfcf66b"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_native_menu.rs",
-          "version": "repo-file-v1:sha256:e94c802646eb6bc8bb5b790d5acb8649603aa38b1341b6b4a0180b236677a0d1"
+          "version": "repo-file-v1:sha256:d6c18cf191c66f15c75df6256459cfe006a31155a9cc89a5f1adad151b23677e"
         }
       ]
     },
@@ -726,7 +718,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5d0de452a9e029f95e309d3636dca508bd88282284ae5643811b9bbb42139875"
+          "version": "repo-file-v1:sha256:fe0277cb64c0fbb0697d5b7c2ee58b244032eb9a8d881e8e1f95d5fd2621aab5"
         }
       ]
     },
@@ -740,7 +732,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_composer.rs",
-          "version": "repo-file-v1:sha256:2dc2703cfef42704ac60c1dc2e70ff09122408a953fec202ec635349936de7f6"
+          "version": "repo-file-v1:sha256:55ae2b27a9d2a3343e2ea9b5be4138cef259e78059385589eba6678f45d0de8d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_execution_intent.rs",
@@ -752,7 +744,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_model_settings_wire_tests.rs",
-          "version": "repo-file-v1:sha256:e3a403f2d26000206c2a436a5af5fbcc951759d00e965e511f0dafc898a62fb2"
+          "version": "repo-file-v1:sha256:a26ee717f05bba81aa41ea1fc2308c2fd2bae7ec7be24e555b8bf05ffe4a54af"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_speed.rs",
@@ -760,7 +752,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5d0de452a9e029f95e309d3636dca508bd88282284ae5643811b9bbb42139875"
+          "version": "repo-file-v1:sha256:fe0277cb64c0fbb0697d5b7c2ee58b244032eb9a8d881e8e1f95d5fd2621aab5"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/conversations.rs",
@@ -768,7 +760,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/session_settings.rs",
-          "version": "repo-file-v1:sha256:727862ba3f0793fc72c6cfa1105dd0af9638d710f02629b7ec6a89b43211153a"
+          "version": "repo-file-v1:sha256:36250a3230802699420e91fc479f36e83b75a19a3c8dc7c6a4baf361615a810d"
         }
       ]
     },
@@ -790,7 +782,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_model_settings_wire_tests.rs",
-          "version": "repo-file-v1:sha256:e3a403f2d26000206c2a436a5af5fbcc951759d00e965e511f0dafc898a62fb2"
+          "version": "repo-file-v1:sha256:a26ee717f05bba81aa41ea1fc2308c2fd2bae7ec7be24e555b8bf05ffe4a54af"
         }
       ]
     },
@@ -804,7 +796,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_speed_tests.rs",
-          "version": "repo-file-v1:sha256:b68a94e788441a38564446a50d9320e862d2d4f2b09d7f62b259e7c0655e42e6"
+          "version": "repo-file-v1:sha256:9ff2f764e827408ce658f94189badb08dc870b344efa27921fa94ff942cd7294"
         },
         {
           "resource": "repo://crates/decodex-protocol/src/model_catalog.rs",
@@ -844,15 +836,15 @@
     },
     {
       "id": "claim_11112cfd9ed04463b5c07bf12afe6ce1",
-      "statement": "Ordinary replies and Live share a Time, Input, Output and Spend footer. Ordinary reply Spend enriches the exact source turn using the existing API estimate calculation and known current or recorded prior contexts. Optional pricing preserves native content and usage counters; unavailable pricing inputs leave the value unknown. Live uses its separate elapsed-minute estimate and retains unknown token fields when receipts are absent.",
+      "statement": "Ordinary replies and Live share Time, Input, Output and Spend. Ordinary reply Spend uses recorded pricing inputs for the exact native turn. Details show the amount and relevant missing or partial coverage without the repeated pricing paragraph. Live uses its own elapsed-minute estimate.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_response_metrics.rs",
-          "version": "repo-file-v1:sha256:912a0904aa0e41afa4d283f126b18434eef6b8d2038be64a196dba5e95677053"
+          "version": "repo-file-v1:sha256:61b13e6f52b3689edb6aa2e277ef9ccd413219b872efc05bcbaf3ea688183a23"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_spend.rs",
-          "version": "repo-file-v1:sha256:9ead88956eef7d205024da93727ff41dac215c7e6439403f1762dd3a06e50d2f"
+          "version": "repo-file-v1:sha256:568202259d38bc6d3ab916385f48d475b6d02dabf30c5124ac98a0361461337d"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_voice_presentation.rs",
@@ -867,6 +859,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-14T16:13:41.978Z"
+    "at": "2026-12-08T12:09:08.597Z"
   }
 }

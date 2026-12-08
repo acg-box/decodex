@@ -457,6 +457,7 @@ pub(crate) struct MaterialSurface {
 	opacity: f32,
 	clip: Option<Bounds<Pixels>>,
 	modal_focus: Option<gpui::FocusHandle>,
+	retain_behind_modal: bool,
 	content: std::rc::Rc<PopoverContent>,
 	dismiss: std::rc::Rc<dyn Fn(&mut App)>,
 	escape: std::rc::Rc<dyn Fn(&mut App)>,
@@ -465,6 +466,12 @@ impl MaterialSurface {
 	/// Give the attached modal's content keyboard focus on its first presentation.
 	pub(crate) fn with_modal_focus(mut self, focus: gpui::FocusHandle) -> Self {
 		self.modal_focus = Some(focus);
+		self
+	}
+
+	/// Keep persistent workspace chrome visible while a native modal owns input.
+	pub(crate) fn retain_behind_modal(mut self) -> Self {
+		self.retain_behind_modal = true;
 		self
 	}
 
@@ -508,7 +515,7 @@ impl RenderOnce for MaterialSurface {
 				hide_material_surface(self.id.clone(), window, cx);
 			}
 		}
-		let _ = (&self.id, &self.dismiss, &self.escape);
+		let _ = (&self.id, &self.dismiss, &self.escape, self.retain_behind_modal);
 		let fill = if self.modal_focus.is_some() {
 			modal_backdrop(ColorScheme::current(), None)
 		} else {
@@ -546,6 +553,7 @@ pub(crate) fn material_surface(
 		opacity: 1.,
 		clip: None,
 		modal_focus: None,
+		retain_behind_modal: false,
 		content: std::rc::Rc::new(content),
 		escape: dismiss.clone(),
 		dismiss,
@@ -567,6 +575,11 @@ pub(crate) fn hide_material_surface(id: impl Into<ElementId>, window: &Window, c
 	cx.defer(move |cx| native_popover::hide_surface(parent, id, cx));
 	#[cfg(not(all(target_os = "macos", not(test))))]
 	let _ = (parent, id, cx);
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn native_modal_window_number(parent: gpui::AnyWindowHandle, cx: &App) -> Option<isize> {
+	native_popover::modal_window_number(parent, cx)
 }
 
 #[cfg(all(target_os = "macos", not(test)))]

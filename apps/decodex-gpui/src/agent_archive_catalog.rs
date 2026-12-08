@@ -21,7 +21,6 @@ use crate::{
 	ui_feedback::{self, Feedback},
 	ui_loading,
 	ui_motion::{self, Choice, ConfirmationNudge, Segmented, SmoothControl as _},
-	ui_scroll::SmoothScrollArea as _,
 	ui_theme,
 };
 use decodex_protocol::{
@@ -927,14 +926,19 @@ impl AgentSurface {
 			}))
 			.when(listing, |body| body.child(self.archive_heading(wide, cx)))
 			.when(!listing, |body| {
-				body.child(browser::back("archive-preview-back", cx, |s, window, cx| {
-					s.workspace.archives.compact_reader = false;
-					if let Some(search) = &s.workspace.archives.search {
-						let focus = search.read(cx).focus_handle(cx);
-						window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-					}
-					cx.notify();
-				}))
+				body.child(browser::back(
+					"archive-preview-back",
+					"Back to conversations",
+					cx,
+					|s, window, cx| {
+						s.workspace.archives.compact_reader = false;
+						if let Some(search) = &s.workspace.archives.search {
+							let focus = search.read(cx).focus_handle(cx);
+							window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+						}
+						cx.notify();
+					},
+				))
 			})
 			.when(listing && (catalog.count() != Some(0) || !query.is_empty()), |body| {
 				body.child(self.archive_catalog_toolbar(wide, cx))
@@ -970,22 +974,13 @@ impl AgentSurface {
 			})
 			.children(initial_read.then(|| ui_loading::loading("Reading archive…")));
 		let list = listing.then(|| {
-			gpui::div()
-				.id("archive-viewport")
-				.debug_selector(|| "archive-viewport".into())
-				.size_full()
-				.min_h_0()
-				.relative()
-				.overflow_hidden()
-				.child(
-					self.archive_list(&query, wide, cx)
-						.smooth_scroll("archive-list-motion")
-						.with_handle(&catalog.list_scroll)
-						.with_overflow_hint()
-						.contain_scroll()
-						.with_scrollbar("archive-scrollbar", "Scroll archive"),
-				)
-				.into_any_element()
+			browser::scrollable_list(
+				"archive-viewport",
+				"archive-scrollbar",
+				"Scroll archive",
+				self.archive_list(&query, wide, cx),
+				&catalog.list_scroll,
+			)
 		});
 		let row = catalog
 			.preview
@@ -1040,7 +1035,13 @@ impl AgentSurface {
 				article.child(ui_loading::loading("Loading preview")),
 			_ => article.child(super::super::muted("Preview unavailable.")),
 		};
-		browser::reader("archive-preview", format!("archive-{}", row.id), article, viewport)
+		browser::reader(
+			"archive-preview",
+			"Scroll conversation details",
+			format!("archive-{}", row.id),
+			article,
+			viewport,
+		)
 	}
 
 	fn select_all_archived(&mut self, cx: &mut Context<Self>) {

@@ -394,6 +394,7 @@ impl PerformanceIsland {
 									});
 								},
 							)
+							.retain_behind_modal()
 							.clip(gpui::Bounds::new(
 								gpui::point(gpui::px(clip_x), gpui::px(0.)),
 								gpui::size(gpui::px(width), gpui::px(height)),

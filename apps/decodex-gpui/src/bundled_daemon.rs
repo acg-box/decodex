@@ -7,7 +7,7 @@ use crate::{
 	client_lifecycle::{LocalServiceLauncher, ServiceStartup},
 	component_runtime::{PreparationState, RuntimePreparation},
 };
-use decodex_protocol::{ClientProfile, ProfileKind};
+use decodex_protocol::{ClientFailure, ClientProfile, ProfileKind};
 
 pub(crate) struct BundledService {
 	command: Command,
@@ -16,6 +16,14 @@ pub(crate) struct BundledService {
 }
 
 impl BundledService {
+	pub(crate) fn load_profile() -> Result<ClientProfile, ClientFailure> {
+		#[cfg(target_os = "macos")]
+		if Self::bundled_executable().is_some_and(|path| is_executable(&path)) {
+			return ClientProfile::load_bundled_default();
+		}
+		ClientProfile::load_default(None)
+	}
+
 	pub(crate) fn for_profile(
 		profile: &ClientProfile,
 		preparation: RuntimePreparation,
@@ -23,23 +31,19 @@ impl BundledService {
 		if !cfg!(target_os = "macos") || profile.kind() != ProfileKind::Local {
 			return None;
 		}
+		Self::new(&Self::bundled_executable()?, preparation)
+	}
+
+	fn bundled_executable() -> Option<std::path::PathBuf> {
 		let executable = std::env::current_exe().ok()?;
 		let macos = executable.parent().filter(|dir| dir.ends_with("MacOS"))?;
 		let contents = macos.parent().filter(|dir| dir.ends_with("Contents"))?;
-		Self::new(&contents.join("Helpers/decodex"), preparation)
+		Some(contents.join("Helpers/decodex"))
 	}
 
 	fn new(executable: &Path, preparation: RuntimePreparation) -> Option<Self> {
-		let metadata = executable.symlink_metadata().ok()?;
-		if !metadata.is_file() {
+		if !is_executable(executable) {
 			return None;
-		}
-		#[cfg(unix)]
-		{
-			use std::os::unix::fs::PermissionsExt as _;
-			if metadata.permissions().mode() & 0o111 == 0 {
-				return None;
-			}
 		}
 		let mut command = Command::new(executable);
 		command.arg("serve").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -47,6 +51,19 @@ impl BundledService {
 		command.process_group(0);
 		Some(Self { command, preparation, waiter: None })
 	}
+}
+
+fn is_executable(path: &Path) -> bool {
+	path.symlink_metadata().is_ok_and(|metadata| {
+		#[cfg(unix)]
+		{
+			use std::os::unix::fs::PermissionsExt as _;
+			if metadata.permissions().mode() & 0o111 == 0 {
+				return false;
+			}
+		}
+		metadata.is_file()
+	})
 }
 
 impl LocalServiceLauncher for BundledService {

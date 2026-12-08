@@ -1154,7 +1154,7 @@ impl AgentSurface {
 					.map(|_| entry)
 			});
 			Some(
-				self.deferred_turn_footer(work, notice, metrics)
+				self.deferred_turn_footer(work, turn, notice, metrics)
 					.when(previous.is_some_and(|prior| follows_output(prior, turn)), |row| {
 						row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP))
 					}),
@@ -1789,6 +1789,7 @@ pub(super) struct Timeline {
 	pub observed_activities: Vec<AgentActivityDto>,
 	terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
 	scheduled_followup_turns: BTreeSet<String>,
+	schedule_markers: schedule::Markers,
 	/// Stored-item pages use view-local layout keys, never native timeline ordinals.
 	saved_positions: bool,
 	pub safety_buffering_turn_id: Option<String>,
@@ -2092,6 +2093,7 @@ impl Timeline {
 		self.observed_activities.clear();
 		self.terminal_turns.clear();
 		self.scheduled_followup_turns.clear();
+		self.schedule_markers = Default::default();
 		self.weather.clear();
 		self.source_threads.clear();
 
@@ -2175,6 +2177,7 @@ impl Timeline {
 			self.preview.clear();
 			self.terminal_turns.clear();
 			self.scheduled_followup_turns.clear();
+			self.schedule_markers = Default::default();
 		}
 
 		// An explicit read or a gap replaces the viewport, not an appended live row.

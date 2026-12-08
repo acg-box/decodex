@@ -22,6 +22,11 @@ use crate::{
 };
 use decodex_protocol::{AgentHistoryEntryDto, AgentTurnTimingDto, AgentTurnUsageDto};
 
+const LEGACY_API_PRICE_EXPLANATION: &str = concat!(
+	"API price equivalent from recorded model, speed and token usage, including cached input. ",
+	"This is an estimate of model usage value, not a subscription invoice.",
+);
+
 #[derive(Clone, Default)]
 pub(super) struct FooterPresentation {
 	pub ready: Rc<Cell<bool>>,
@@ -416,9 +421,20 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 					.child("Token usage has not been reported for this record."),
 			)
 		})
-		.children(details.spend.as_ref().map(|spend| {
-			gpui::div().text_color(ui_theme::rgb(TEXT_MUTED)).child(spend.explanation.clone())
-		}))
+		.children(
+			details
+				.spend
+				.as_ref()
+				.filter(|spend| {
+					let explanation = spend.explanation.trim();
+					!explanation.is_empty() && explanation != LEGACY_API_PRICE_EXPLANATION
+				})
+				.map(|spend| {
+					gpui::div()
+						.text_color(ui_theme::rgb(TEXT_MUTED))
+						.child(spend.explanation.clone())
+				}),
+		)
 		.when(details.spend.as_ref().is_some_and(|spend| spend.partial), |panel| {
 			panel.child(gpui::div().text_color(ui_theme::rgb(TEXT_MUTED)).child(
 				"Some requests could not be priced. The plus sign marks a partial estimate.",

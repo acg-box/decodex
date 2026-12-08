@@ -21,12 +21,18 @@ use crate::{
 #[derive(Default)]
 struct Hosts {
 	children: HashMap<WindowId, WindowHandle<Panel>>,
-	modals: HashMap<WindowId, ElementId>,
+	modals: HashMap<WindowId, Modal>,
 	hints: HashMap<WindowId, WindowHandle<Panel>>,
 	accessories: HashMap<(WindowId, ElementId), WindowHandle<Panel>>,
 	active: HashMap<WindowId, ActivePopup>,
 }
 impl Global for Hosts {}
+
+#[derive(PartialEq, Eq)]
+struct Modal {
+	id: ElementId,
+	number: Option<isize>,
+}
 
 struct ActivePopup {
 	id: WindowId,
@@ -48,6 +54,7 @@ struct Content {
 	preview: bool,
 	attached: bool,
 	passive: bool,
+	retain_behind_modal: bool,
 	geometry: MaterialGeometry,
 	focus: Option<FocusHandle>,
 }
@@ -153,6 +160,11 @@ impl Render for Panel {
 			.text_color(ui_theme::rgb(ui_theme::TEXT))
 			.track_focus(&self.focus)
 			.on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, window, cx| {
+				if panel.content.as_ref().is_some_and(|content| content.retain_behind_modal)
+					&& cx.global::<Hosts>().modals.contains_key(&panel.parent.window_id())
+				{
+					return;
+				}
 				let modal = panel.content.as_ref().is_some_and(Content::is_modal);
 				match event.keystroke.key.as_str() {
 					"escape" => {
@@ -285,6 +297,7 @@ pub(super) fn render(mut popover: Popover, window: &mut Window, cx: &mut App) ->
 				preview: popover.preview,
 				attached: false,
 				passive: false,
+				retain_behind_modal: false,
 				geometry: MaterialGeometry {
 					radius: f64::from(ui_theme::POPOVER_RADIUS),
 					clip: None,
@@ -329,33 +342,56 @@ pub(super) fn render(mut popover: Popover, window: &mut Window, cx: &mut App) ->
 
 /// A native dialog owns its parent's overlay plane until dismissal. Its own child
 /// menus and hints have a different parent, so they keep their usual behavior.
-fn enter_modal(parent: WindowId, id: &ElementId, cx: &mut App) {
+fn enter_modal(parent: WindowId, modal: Modal, cx: &mut App) {
 	let hosts = cx.global_mut::<Hosts>();
-	if hosts.modals.get(&parent) == Some(id) {
+	if hosts.modals.get(&parent) == Some(&modal) {
 		return;
 	}
-	hosts.modals.insert(parent, id.clone());
 	let popup = hosts.active.remove(&parent);
 	let siblings: Vec<_> = hosts
 		.accessories
 		.iter()
-		.filter(|((owner, key), _)| *owner == parent && key != id)
+		.filter(|((owner, key), _)| *owner == parent && key != &modal.id)
 		.map(|(_, child)| *child)
 		.chain(hosts.hints.get(&parent).copied())
 		.collect();
+	let number = modal.number;
+	hosts.modals.insert(parent, modal);
 	if let Some(popup) = popup {
 		(popup.dismiss)(cx);
 	}
 	for child in siblings {
-		let _ = child.update(cx, |panel, _, cx| panel.close(cx));
+		let _ = child.update(cx, |panel, _, cx| {
+			if let Some(content) =
+				panel.content.as_ref().filter(|content| content.retain_behind_modal)
+			{
+				if let Some(surface) = &mut panel.surface {
+					surface.set_modal_background(true, number);
+				}
+				// Collapse the accessory's transient detail while keeping its material visible.
+				(content.dismiss)(cx);
+			} else {
+				panel.close(cx);
+			}
+		});
 	}
+}
+
+pub(super) fn modal_window_number(parent: AnyWindowHandle, cx: &App) -> Option<isize> {
+	cx.has_global::<Hosts>()
+		.then(|| cx.global::<Hosts>().modals.get(&parent.window_id()))
+		.flatten()?
+		.number
 }
 
 fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 	let owner = parent.window_id();
-	if !request.is_modal() && cx.global::<Hosts>().modals.contains_key(&owner) {
+	let modal = cx.global::<Hosts>().modals.get(&owner);
+	if !request.is_modal() && !request.retain_behind_modal && modal.is_some() {
 		return;
 	}
+	let behind_modal = request.retain_behind_modal && modal.is_some();
+	let modal_number = modal.and_then(|modal| modal.number);
 	let key = (owner, request.id.clone());
 	let existing = if request.passive {
 		cx.global::<Hosts>().hints.get(&parent.window_id()).copied()
@@ -367,9 +403,7 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 	let child = existing
 		.or_else(|| parent.update(cx, |_, window, cx| create(parent, window, cx)).ok().flatten());
 	let Some(child) = child else { return };
-	if request.is_modal() {
-		enter_modal(owner, &request.id, cx);
-	}
+	let modal_id = request.is_modal().then(|| request.id.clone());
 	if request.passive {
 		cx.global_mut::<Hosts>().hints.insert(parent.window_id(), child);
 	} else if request.attached {
@@ -385,7 +419,7 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 			cx,
 		);
 	}
-	let _ = child.update(cx, |panel, window, cx| {
+	let prepared = child.update(cx, |panel, window, cx| {
 		let changed = panel.content.as_ref().is_none_or(|old| old.id != request.id);
 		if changed {
 			panel.close(cx);
@@ -405,12 +439,22 @@ fn present(parent: AnyWindowHandle, request: Content, cx: &mut App) {
 		if panel.content.as_ref().is_some_and(|content| content.attached) {
 			panel.place(window, cx);
 		}
-		if let Some(surface) = &mut panel.surface {
+		let number = panel.surface.as_mut().and_then(|surface| {
 			surface.set_passive(panel.content.as_ref().is_some_and(|content| content.passive));
-			surface.prepare_open();
-		}
+			surface.set_modal_background(behind_modal, modal_number);
+			if modal_id.is_some() {
+				surface.prepare_modal_open()
+			} else {
+				surface.prepare_open();
+				None
+			}
+		});
 		cx.notify();
+		number
 	});
+	if let (Some(id), Ok(number)) = (modal_id, prepared) {
+		enter_modal(owner, Modal { id, number }, cx);
+	}
 }
 
 pub(super) fn render_surface(
@@ -445,6 +489,7 @@ pub(super) fn render_surface(
 				preview: true,
 				attached: true,
 				passive: false,
+				retain_behind_modal: surface.retain_behind_modal,
 				geometry: MaterialGeometry {
 					radius: surface.radius,
 					clip: surface.clip,
@@ -494,8 +539,23 @@ pub(super) fn hide_surface(parent: AnyWindowHandle, id: ElementId, cx: &mut App)
 		if modal.unwrap_or(false) {
 			let hosts = cx.global_mut::<Hosts>();
 			hosts.accessories.remove(&key);
-			if hosts.modals.get(&key.0) == Some(&key.1) {
+			if hosts.modals.get(&key.0).is_some_and(|modal| modal.id == key.1) {
 				hosts.modals.remove(&key.0);
+				let siblings: Vec<_> = hosts
+					.accessories
+					.iter()
+					.filter(|((owner, _), _)| *owner == key.0)
+					.map(|(_, child)| *child)
+					.collect();
+				for child in siblings {
+					let _ = child.update(cx, |panel, _, _| {
+						if panel.content.as_ref().is_some_and(|content| content.retain_behind_modal)
+							&& let Some(surface) = &mut panel.surface
+						{
+							surface.set_modal_background(false, None);
+						}
+					});
+				}
 			}
 		}
 	}
@@ -564,6 +624,7 @@ impl gpui::Element for HintAnchor {
 			preview: true,
 			attached: true,
 			passive: true,
+			retain_behind_modal: false,
 			geometry: MaterialGeometry {
 				radius: f64::from(ui_theme::POPOVER_RADIUS),
 				clip: None,
@@ -661,7 +722,12 @@ fn create(
 				cx.new(|cx| {
 					ui_frame::observe_activation(window, cx);
 					cx.observe_window_activation(window, |panel: &mut Panel, window, cx| {
-						if !window.is_window_active()
+						if window.is_window_active()
+							&& panel.content.as_ref().is_some_and(Content::is_modal)
+							&& let Some(surface) = &panel.surface
+						{
+							surface.order_modal_above_siblings();
+						} else if !window.is_window_active()
 							&& !ui_frame::application_active()
 							&& panel
 								.content

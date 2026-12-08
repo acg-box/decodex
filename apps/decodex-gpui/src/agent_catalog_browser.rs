@@ -1,4 +1,4 @@
-//! The shared list and preview used by the two conversation catalogs.
+//! Shared catalog list, selection, and preview layout.
 #[path = "agent_catalog_selection.rs"] pub(super) mod selection;
 
 use super::{AgentSurface, markdown};
@@ -8,7 +8,9 @@ use crate::{
 	ui_scroll::SmoothScrollArea as _,
 	ui_theme,
 };
-use gpui::{AnyElement, Context, Div, Pixels, Role, SharedString, Stateful, prelude::*};
+use gpui::{
+	AnyElement, Context, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, prelude::*,
+};
 
 pub(super) const ROW_INSET: f32 = 8.;
 pub(super) const ROW_GAP: f32 = 4.;
@@ -55,14 +57,16 @@ pub(super) fn conversation_row(id: String, previewed: bool) -> Stateful<Div> {
 		.when(previewed, |row| row.font_weight(gpui::FontWeight::MEDIUM))
 }
 
-/// Keep each heading with its first row so scrolling indexes always count conversations.
+/// Keep each heading with its first row so scrolling indexes always count entries.
 #[derive(Default)]
 pub(super) struct Sections {
 	previous: Option<String>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Section<'a> {
 	Date(&'a str),
+	Named(&'a str),
 	Project(&'a decodex_protocol::NativeThreadProject),
 	Chats,
 }
@@ -76,9 +80,10 @@ impl Sections {
 	) -> Div {
 		let mut item = gpui::div().w_full().min_w_0().flex_none().flex().flex_col();
 		let Some(section) = section else { return item.child(row) };
-		let is_project_group = !matches!(section, Section::Date(_));
+		let is_project_group = matches!(section, Section::Project(_) | Section::Chats);
 		let (key, label, kind) = match section {
 			Section::Date(day) => (day, day, "date"),
+			Section::Named(label) => (label, label, "section"),
 			Section::Project(p) => (
 				p.id.as_str(),
 				if p.name == "Chats" { "Chats (project)" } else { p.name.as_str() },
@@ -120,6 +125,32 @@ pub(super) fn row_title() -> Div {
 	gpui::div().flex_1().min_w_0().text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
 }
 
+pub(super) fn scrollable_list(
+	id: &'static str,
+	scrollbar: &'static str,
+	label: &'static str,
+	content: Stateful<Div>,
+	handle: &ScrollHandle,
+) -> AnyElement {
+	gpui::div()
+		.id(id)
+		.debug_selector(move || id.into())
+		.size_full()
+		.min_h_0()
+		.min_w_0()
+		.relative()
+		.overflow_hidden()
+		.child(
+			content
+				.smooth_scroll(id)
+				.with_handle(handle)
+				.with_overflow_hint()
+				.contain_scroll()
+				.with_scrollbar(scrollbar, label),
+		)
+		.into_any_element()
+}
+
 pub(super) fn search_toolbar(
 	wide: bool,
 	id: &'static str,
@@ -140,11 +171,12 @@ pub(super) fn search_toolbar(
 
 pub(super) fn back(
 	id: &'static str,
+	label: &'static str,
 	cx: &mut Context<AgentSurface>,
 	action: impl Fn(&mut AgentSurface, &mut gpui::Window, &mut Context<AgentSurface>) + 'static,
 ) -> Div {
 	gpui::div().flex().child(super::catalog_action(
-		ui_theme::settings_button(id, "‹ Back to list").aria_label("Back to conversations"),
+		ui_theme::settings_button(id, "‹ Back to list").aria_label(label),
 		cx,
 		action,
 	))
@@ -222,6 +254,7 @@ pub(super) fn article(wide: bool, title: &str, metadata: Option<String>) -> Div 
 
 pub(super) fn reader(
 	id: &'static str,
+	scroll_label: &'static str,
 	key: String,
 	article: Div,
 	viewport: &Viewport,
@@ -236,7 +269,7 @@ pub(super) fn reader(
 		.child(viewport.center_short_content(article))
 		.smooth_scroll(format!("catalog-detail-{key}"))
 		.contain_scroll()
-		.with_scrollbar("catalog-detail-scrollbar", "Scroll conversation details");
+		.with_scrollbar("catalog-detail-scrollbar", scroll_label);
 	gpui::div()
 		.id(id)
 		.debug_selector(move || id.into())

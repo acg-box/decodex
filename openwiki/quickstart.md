@@ -5,14 +5,12 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T14:29:01.704Z
+    at: 2026-12-08T06:55:17.032Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
-  - id: openwiki-source-4e2d2760a1fe5d904918afb7
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
   - id: openwiki-source-3708e6cf9324a8ff1f6c39ae
@@ -39,6 +37,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
     resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
+  - id: openwiki-source-0256efe1f712b5d90c7205a8
+    resource: repo://apps/decodex-gpui/src/agent_resources.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
@@ -51,6 +51,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-ae991159453be2ee0c611ac1
+    resource: repo://apps/decodex-gpui/src/bundled_daemon.rs
+  - id: openwiki-source-37f9a508a2aebf9382d3b23f
+    resource: repo://apps/decodex-gpui/src/main.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
     resource: repo://apps/decodex-gpui/src/session_settings.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
@@ -79,6 +83,8 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
+  - id: openwiki-source-24182b11ff4140201a4ec1d9
+    resource: repo://crates/decodex-core/src/config.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
@@ -89,8 +95,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
-  - id: openwiki-source-f4a9f4bcee102e076f5c5398
-    resource: repo://crates/decodex-runtime/src/agent_api_pricing.rs
   - id: openwiki-source-7111b71a47931c3e55d3ff6f
     resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -117,12 +121,14 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-11-24T14:29:01.704Z" }
+generated: { by: "codex", at: "2026-12-08T06:55:17.032Z" }
 ---
 
 # OpenWiki quickstart
 
 Decodex is a local workspace above Codex app-server. The primary Agent can discuss work, act directly, or coordinate other agents. Codex owns native conversation execution. Decodex owns local work relationships, account policy, recovery and presentation. “Chief” in older filenames and records is the former Agent name.
+
+On startup, Decodex checks **Codex App Server**, **Elephant–Goldfish (EGM)** and **Archify**. If the **Required components** page opens, select **Install required components** to prepare the missing items from their upstream sources. When all three are ready, Decodex prepares the local profile on a fresh installation and opens the workspace. Use **Settings > Accounts** to connect a Codex account. See [component setup](integrations/elephant-goldfish.md).
 
 ## Project, Agent and Work
 
@@ -164,7 +170,7 @@ Use **Cmd-F** or the conversation header's search control to find loaded convers
 
 Choose **Show in conversation** in a tool detail to locate a loaded message or read its unloaded native history in the main transcript. The history window has native earlier/later pages and a fixed **Return to conversation** action. **Related conversations** in Resources uses registered resource identities, archive filtering and native paging. It opens existing local conversations or copies an unmanaged native reference. It does not scan historical uploads. See [history and resource lookup](workflows/conversations-and-recovery.md#read-items-near-a-known-message).
 
-Conversation cost appears beside **Context**. Native dollars have priority; when they are unavailable, `≈ $` can show an API-equivalent text-token estimate from recorded requests and official prices. Hover shows its basis and price age; `+` marks incomplete coverage, and `$—` means no estimate is available. Prices use a bundled snapshot and a daily background cache refresh. **Conversation estimates** in Menu Bar retains source-account labels and covers up to eight recent locally managed conversations. These estimates are not account-wide spending or subscription charges. See [estimate scope](workflows/models-and-settings.md#conversation-cost-estimates).
+Conversation cost appears beside **Context**. Native dollars have priority; when they are unavailable, `≈ $` can show an API-equivalent text-token estimate from recorded requests and official prices. Hover shows its basis and price age; `+` marks incomplete coverage, and `$—` means no estimate is available. Prices use a bundled snapshot and a daily background cache refresh. See [estimate scope](workflows/models-and-settings.md#conversation-cost-estimates).
 
 ## Branch from a list row
 
@@ -191,7 +197,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 | Change input, branches, drafts, read state, export or recap | [Conversations and recovery](workflows/conversations-and-recovery.md) |
 | Change model, effort, Goal, search or native launch defaults | [Models and settings](workflows/models-and-settings.md) |
 | Handle an approval or provider question | [Approvals and ownership](workflows/approvals-and-native-ownership.md) |
-| Install, update or remove original EGM | [Elephant and Goldfish component](integrations/elephant-goldfish.md) |
+| Install the required components or use the EGM and Archify skills | [Component setup](integrations/elephant-goldfish.md) |
 | Use native skills or understand plugin and connection ownership | [Tools and integrations](integrations/tools-plugins-and-apps.md) |
 | Change dictation, live voice or voice preferences | [Subscription voice](integrations/subscription-voice.md) |
 | Import OAuth/PAT accounts or diagnose routing and activation | [Accounts and routing](operations/accounts-and-routing.md) |
@@ -206,12 +212,12 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 ## Current boundaries
 
 - `decodex serve` is the service and SQLite product-state owner. GPUI and CLI use typed local clients. The bundled helper is `decodex`, not `decodexd`.
-- The current local formats are protocol 4.13, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The current local formats are protocol 4.22, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
 - The Agent graph presents work relationships; the right Collaboration panel keeps recorded exchanges and pending response requests visible across chats. Expanding an exchange preserves the active chat and draft. Historical Factory diagrams do not define the current desktop.
 - Account admission accepts native `plus`, `pro`, `prolite`, `promax` and `team` plans. OAuth and PAT use the same plan scope; native identity, quota and entitlement remain authoritative. See [Accounts](operations/accounts-and-routing.md).
 - Account Route is synchronous and service-owned. Shared-auth liveness, exact source identity and readback govern completion. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.
-- Generic plugin management and embedded MCP HTML widgets are retired. The explicit EGM component uses the native Codex plugin lifecycle through Settings > Components. Codex owns configuration and execution; Decodex retains tool observations, native forms and readable history.
+- Codex owns skill selection and execution. The required setup uses its native plugin lifecycle for EGM and installs the verified official Archify skill. Decodex retains tool observations, native forms and readable history.
 - Codex upstream maintenance uses the Codex app's standalone daily cron. Each occurrence starts a new chat and assigned managed worktree; completed run chats can be archived independently of the schedule. The former Decodex wake remains cancelled. Manual catch-up and resumption require explicit ownership and user authorization. Declarations do not prove registration or execution. See [upstream maintenance](operations/codex-upstream-autopilot.md) for configuration, execution evidence and the shared checkpoint. The two content schedules remain retired.
 
 ## Build and evidence

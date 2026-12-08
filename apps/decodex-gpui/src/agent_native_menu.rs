@@ -217,6 +217,7 @@ impl AgentSurface {
 		let open = active
 			&& available
 			&& self.native_controls.composer.enabled
+			&& !self.native_controls.composer.modal_background
 			&& composer::selection_menu(self.composer_menu)
 			&& anchor.is_some();
 		if let Some(child) = self.native_controls.menu.child {

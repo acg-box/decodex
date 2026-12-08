@@ -511,12 +511,17 @@ impl AgentSurface {
 						.child(browser::selection_deletion_notice(panel.batch.selection.ids.len()))
 				});
 		} else {
-			catalog = catalog.child(browser::back("registration-back", cx, |s, window, cx| {
-				let Some(panel) = s.workspace.registration.as_ref() else { return };
-				let focus = panel.search.read(cx).focus_handle(cx);
-				s.select_registration(None, cx);
-				window.on_next_frame(move |window, cx| window.focus(&focus, cx));
-			}));
+			catalog = catalog.child(browser::back(
+				"registration-back",
+				"Back to conversations",
+				cx,
+				|s, window, cx| {
+					let Some(panel) = s.workspace.registration.as_ref() else { return };
+					let focus = panel.search.read(cx).focus_handle(cx);
+					s.select_registration(None, cx);
+					window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+				},
+			));
 		}
 		catalog = catalog.child(browser::panes(
 			listing.then(|| self.registration_choices(candidates, wide, cx)),
@@ -895,6 +900,7 @@ impl AgentSurface {
 		}
 		browser::reader(
 			"registration-actions",
+			"Scroll conversation details",
 			format!("{}-{}", candidate.thread_id, review.is_some()),
 			article,
 			viewport,

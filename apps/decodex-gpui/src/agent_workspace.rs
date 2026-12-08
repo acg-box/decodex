@@ -78,10 +78,9 @@ impl AgentSurface {
 
 		let layout = self.workspace_panel_layout(window);
 		let available = self.reserve_workspace_panels();
-		let dock_available = available && !self.automations_open();
 		[
 			(layout.navigation_expanded() && !self.workspace.sidebar_peek, true),
-			(self.workspace.graph_visible && dock_available, dock_available),
+			(self.workspace.graph_visible && available, available),
 			(layout.collaboration_exposed(window.viewport_size().width.into()), available),
 		]
 	}
@@ -98,7 +97,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn set_navigation_sidebar_open(&mut self, open: bool) {
-		if open && !self.automations_open() {
+		if open {
 			self.workspace.chat_expanded = false;
 		}
 		self.workspace.sidebar_visible = open;
@@ -108,7 +107,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn toggle_focused_content(&mut self, cx: &mut Context<Self>) {
-		if self.workspace_connecting() || self.automations_open() {
+		if self.workspace_connecting() {
 			return;
 		}
 		if self.workspace.graph_expanded {
@@ -146,7 +145,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn toggle_workspace_graph(&mut self, cx: &mut Context<Self>) {
-		if self.workspace_connecting() || self.automations_open() {
+		if self.workspace_connecting() {
 			return;
 		}
 		if self.workspace.graph_expanded {
@@ -1294,10 +1293,6 @@ impl AgentSurface {
 		let selected = self.conversation_work();
 		let wide = f32::from(window.viewport_size().width) > 1_000.0;
 
-		if self.automations_open() {
-			let automations = self.render_automations(window, cx);
-			return self.workspace_frame(automations, wide, window, cx);
-		}
 		if self.workspace.browsing {
 			let browser = self.render_work_browser(cx);
 
@@ -1476,7 +1471,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Div {
 		let palette = ui_theme::workspace_palette();
-		let graph_expanded = self.workspace.graph_expanded && !self.automations_open();
+		let graph_expanded = self.workspace.graph_expanded;
 
 		if height <= 0.1 {
 			self.stop_graph_actors();
@@ -1561,7 +1556,6 @@ impl AgentSurface {
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let automations_open = self.automations_open();
 		let (graph_width, graph_height) = self.workspace_graph_size(window, wide);
 		let has_composer = self.graph_has_composer() && !self.workspace.browsing;
 		let graph_height = if self.workspace.graph_expanded && has_composer {
@@ -1570,18 +1564,14 @@ impl AgentSurface {
 			graph_height
 		};
 
-		if !automations_open {
-			self.update_graph_inset(graph_width - 24., (graph_height - 54.).max(0.));
-		}
+		self.update_graph_inset(graph_width - 24., (graph_height - 54.).max(0.));
 
 		let displayed_height = ui_motion::direct_value(
 			"execution-surface-height",
 			graph_height,
-			automations_open
-				|| self
-					.workspace
-					.panel_drag
-					.is_some_and(|(panel, _, _)| panel == super::workspace_size::Panel::Bottom),
+			self.workspace
+				.panel_drag
+				.is_some_and(|(panel, _, _)| panel == super::workspace_size::Panel::Bottom),
 			window,
 			cx,
 		);

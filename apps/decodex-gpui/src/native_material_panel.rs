@@ -58,6 +58,7 @@ thread_local! {
 struct PointerRegion {
 	bounds: Cell<Option<NSRect>>,
 	passive: Cell<bool>,
+	modal_background: Cell<bool>,
 }
 impl PointerRegion {
 	fn apply(&self, window: &NSWindow) {
@@ -71,7 +72,7 @@ impl PointerRegion {
 				|| cursor.y < region.origin.y
 				|| cursor.y >= region.origin.y + region.size.height
 		});
-		window.setIgnoresMouseEvents(self.passive.get() || outside);
+		window.setIgnoresMouseEvents(self.passive.get() || self.modal_background.get() || outside);
 	}
 
 	fn move_to(&self, bounds: Option<NSRect>, window: &NSWindow) {
@@ -94,6 +95,9 @@ pub(crate) struct MaterialPanel {
 	presented: bool,
 	shadow_dirty: bool,
 	opacity: Cell<f32>,
+	applied_opacity: Cell<f32>,
+	modal_window: Option<isize>,
+	modal_foreground: bool,
 	window_observer: Retained<AnyObject>,
 	side_buttons: Retained<AnyObject>,
 	hit_region: Rc<PointerRegion>,
@@ -106,6 +110,46 @@ impl MaterialPanel {
 	pub(crate) fn set_passive(&mut self, passive: bool) {
 		self.hit_region.passive.set(passive);
 		self.hit_region.apply(&self.native);
+	}
+
+	/// Keep an attached workspace surface visible and inert behind its native modal.
+	pub(crate) fn set_modal_background(&mut self, blocked: bool, modal: Option<isize>) {
+		let modal = modal.filter(|number| blocked && Some(*number) != self.window_number());
+		let previous = std::mem::replace(&mut self.modal_window, modal);
+		if self.hit_region.modal_background.replace(blocked) != blocked {
+			self.hit_region.apply(&self.native);
+		}
+		self.apply_opacity();
+		if previous != modal
+			&& let Some(number) = modal
+			&& self.native.isVisible()
+		{
+			order_below(&self.native, number);
+		}
+	}
+
+	pub(crate) fn prepare_modal_open(&mut self) -> Option<isize> {
+		self.modal_foreground = true;
+		self.prepare_open();
+		self.window_number()
+	}
+
+	fn window_number(&self) -> Option<isize> {
+		let number = self.native.windowNumber();
+		(number > 0).then_some(number)
+	}
+
+	pub(crate) fn order_modal_above_siblings(&self) {
+		let Some(number) = self.window_number().filter(|_| self.native.isVisible()) else {
+			return;
+		};
+		if let Some(siblings) = self.parent.childWindows() {
+			for sibling in siblings.iter() {
+				if sibling.windowNumber() != number && sibling.isVisible() {
+					order_below(&sibling, number);
+				}
+			}
+		}
 	}
 
 	pub(crate) fn install_input_bar(
@@ -249,6 +293,9 @@ impl MaterialPanel {
 				presented: false,
 				shadow_dirty: true,
 				opacity: Cell::new(0.),
+				applied_opacity: Cell::new(0.),
+				modal_window: None,
+				modal_foreground: false,
 				window_observer,
 				side_buttons,
 				hit_region,
@@ -517,9 +564,20 @@ impl MaterialPanel {
 	}
 
 	pub(crate) fn set_opacity(&self, opacity: f32) {
+		self.opacity.set(opacity);
+		self.apply_opacity();
+	}
+
+	fn apply_opacity(&self) {
+		let opacity = self.opacity.get()
+			* if self.hit_region.modal_background.get() {
+				1. - ui_theme::workspace_overlay_scrim().a
+			} else {
+				1.
+			};
 		// Only a changed alpha needs an AppKit write. Transcript frames must not
 		// repeatedly update the native window's composition state.
-		if self.opacity.replace(opacity) == opacity {
+		if self.applied_opacity.replace(opacity) == opacity {
 			return;
 		}
 
@@ -644,12 +702,26 @@ impl MaterialPanel {
 					let _: () = objc2::msg_send![&*self.parent, addChildWindow: &*self.native, ordered: 1_isize];
 				}
 
-				let _: () = objc2::msg_send![&*self.native, orderWindow: 1_isize, relativeTo: self.parent.windowNumber()];
+				if let Some(modal) = self.modal_window {
+					order_below(&self.native, modal);
+				} else {
+					let _: () = objc2::msg_send![&*self.native, orderWindow: 1_isize, relativeTo: self.parent.windowNumber()];
+				}
+				if self.modal_foreground {
+					self.order_modal_above_siblings();
+				}
 			} else if self.visible || self.native.isVisible() {
 				let _: () = objc2::msg_send![&*self.native, orderOut: ptr::null::<NSWindow>()];
 			}
 		}
 		self.visible = visible;
+	}
+}
+
+fn order_below(window: &NSWindow, sibling: isize) {
+	// NSWindowBelow. Relative ordering leaves the window level unchanged.
+	unsafe {
+		let _: () = objc2::msg_send![window, orderWindow: -1_isize, relativeTo: sibling];
 	}
 }
 
@@ -693,7 +765,7 @@ fn route_side_buttons(
 			}
 			let target: isize = objc2::msg_send![event, windowNumber];
 			let button: isize = objc2::msg_send![event, buttonNumber];
-			if target != number || ![3, 4].contains(&button) {
+			if target != number || hit_region.modal_background.get() || ![3, 4].contains(&button) {
 				return event;
 			}
 			let kind: NSEventType = objc2::msg_send![event, type];

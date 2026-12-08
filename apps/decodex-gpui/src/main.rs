@@ -107,14 +107,8 @@ fn main() {
 	frame_trace::startup_milestone("main");
 	#[cfg(not(target_os = "macos"))]
 	let application = gpui_platform::application();
-	let profile = ClientProfile::load_default(None);
-	let initial_connection = profile.as_ref().map_or_else(
-		|&failure| ConnectionView::Incompatible(CompatibilityReason::Startup(failure)),
-		|_| ConnectionView::Connecting { attempt: 1 },
-	);
-	let agent_profile = profile.ok();
-	let preparation = component_runtime::RuntimePreparation::default();
-	let mut startup = agent_profile.clone().map(|profile| {
+	let preparation = component_runtime::RuntimePreparation::for_startup();
+	let mut startup = Some({
 		let preparation = preparation.clone();
 		// Start the authenticated connection on GCD while AppKit and the text system initialize.
 		#[cfg(target_os = "macos")]
@@ -122,6 +116,14 @@ fn main() {
 		#[cfg(not(target_os = "macos"))]
 		let executor = application.background_executor();
 		executor.clone().spawn(async move {
+			let mut setup = preparation.subscribe();
+			setup
+				.wait_for(component_runtime::Snapshot::workspace_ready)
+				.await
+				.expect("startup owns the component setup sender");
+			let profile = bundled_daemon::BundledService::load_profile().map_err(|failure| {
+				ConnectionView::Incompatible(CompatibilityReason::Startup(failure))
+			})?;
 			let lifecycle = compose_lifecycle(&profile, preparation)?;
 			let login = Arc::new(AccountLoginController::new(profile.clone()));
 			frame_trace::startup_milestone("lifecycle-created");
@@ -166,7 +168,7 @@ fn main() {
 					ui_motion::observe_activation(window, cx);
 					crate::ui_theme::appearance::observe(window, cx);
 
-					Shell::new(window, cx, initial_connection).with_agent_profile(agent_profile, cx)
+					Shell::new(window, cx, ConnectionView::Connecting { attempt: 1 })
 				});
 				// Bind any ready session before GPUI draws the window's first frame.
 				if let Some(result) = startup.as_mut().and_then(|task| task.now_or_never()) {

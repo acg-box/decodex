@@ -164,7 +164,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn workspace_panel_layout(&self, window: &Window) -> PanelLayout {
-		if self.workspace.chat_expanded && !self.automations_open() {
+		if self.workspace.chat_expanded {
 			return PanelLayout::default();
 		}
 		let width = f32::from(window.viewport_size().width);
@@ -214,7 +214,6 @@ impl AgentSurface {
 			layout.right_width > 0.,
 			self.workspace.graph_visible
 				&& self.reserve_workspace_panels()
-				&& !self.automations_open()
 				&& !self.workspace.graph_expanded,
 		];
 
@@ -521,8 +520,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn workspace_graph_size(&self, window: &Window, _wide: bool) -> (f32, f32) {
-		if self.automations_open()
-			|| !self.workspace.graph_visible
+		if !self.workspace.graph_visible
 			|| self.workspace.chat_expanded
 			|| !self.reserve_workspace_panels()
 		{
@@ -559,7 +557,7 @@ impl AgentSurface {
 	pub(crate) fn sidebar_hover(&mut self, hovered: bool, window: &Window, cx: &mut Context<Self>) {
 		let layout = self.workspace_panel_layout(window);
 		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
-		if (self.workspace.chat_expanded && !self.automations_open())
+		if self.workspace.chat_expanded
 			|| (self.workspace.sidebar_visible
 				&& !self.workspace.sidebar_peek
 				&& layout.left_width > rail)
@@ -713,7 +711,7 @@ impl AgentSurface {
 		window: &Window,
 		cx: &mut Context<Self>,
 	) -> bool {
-		if self.workspace.chat_expanded && !self.automations_open() {
+		if self.workspace.chat_expanded {
 			return false;
 		}
 		let layout = self.workspace_panel_layout(window);

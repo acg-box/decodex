@@ -28,22 +28,23 @@ use crate::{
 	AccountResetCardOperationResult, AccountSelectionModeDto, AccountsResult, AgentActionDto,
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall,
 	AgentAppUiCallReview, AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest,
-	AgentAppUiResult, AgentArchiveResult, AgentCapabilitiesResult, AgentContextSettingsResult,
-	AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult, AgentExecutionOverrides,
-	AgentGuardianDetailResult, AgentGuardianReviewsResult, AgentHistoryResult,
-	AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult,
-	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentModelSelectionState,
-	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
-	AgentPermissionState, AgentReadStateResult, AgentRequestResult, AgentResourcesResult,
-	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
-	AgentSkillsTarget, AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult,
-	AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult,
-	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, CURRENT_VERSION,
-	ClientCommandId, ClientHello, ClientMessage, CodexAuthProjectionResult, CommandEnvelope,
-	CommandError, CommandOutcome, CommandPayload, CommandResultEnvelope, CorrelationId,
-	DictationRequest, DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
-	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
-	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
+	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
+	AgentExecutionOverrides, AgentGuardianDetailResult, AgentGuardianReviewsResult,
+	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
+	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
+	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult,
+	AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult, AgentRequestResult,
+	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotResult,
+	AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult, AgentTranscriptRequest,
+	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
+	AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello, ClientMessage,
+	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
+	CommandResultEnvelope, CorrelationId, DictationRequest, DictationStatus, DoctorReport,
+	EntityId, EntityRevision, IdempotencyKey, InitialModelCatalogRequest,
+	InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
+	MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
 	MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus, NativeAgentsResult,
 	PrivateReviewDetailsResult, PromptDraft, PromptEditStatus, PromptForkResult,
 	PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus,
@@ -56,8 +57,8 @@ use crate::{
 	work::WorkPortfolio,
 };
 use decodex_core::{
-	BlobHash, ConfigError, DecodexClientConfig, DecodexRoot, MAX_NATIVE_MESSAGE_BYTES, PathError,
-	ServerIdentity, ServerProfile,
+	BlobHash, ConfigError, DecodexClientConfig, DecodexPaths, DecodexRoot,
+	MAX_NATIVE_MESSAGE_BYTES, PathError, ServerIdentity, ServerProfile,
 };
 
 type OneShotSocket = WebSocketStream<LocalTransportStream>;
@@ -121,9 +122,26 @@ impl ClientProfile {
 
 	/// Load the active or explicitly named profile from one typed Decodex root.
 	pub fn load(root: &std::path::Path, selected: Option<&str>) -> Result<Self, ClientFailure> {
-		let root = DecodexRoot::new(root).map_err(map_root_error)?;
-		let paths = root.paths();
+		let paths = DecodexRoot::new(root).map_err(map_root_error)?.paths();
 		let config = DecodexClientConfig::load(&paths).map_err(map_config_error)?;
+		Self::from_config(paths, &config, selected)
+	}
+
+	/// Load the bundled desktop profile or provision a new local installation.
+	#[cfg(target_os = "macos")]
+	pub fn load_bundled_default() -> Result<Self, ClientFailure> {
+		let root = DecodexRoot::platform_default().map_err(map_root_error)?;
+		let paths = root.paths();
+		let config =
+			DecodexClientConfig::load_or_initialize_local(&paths).map_err(map_config_error)?;
+		Self::from_config(paths, &config, None)
+	}
+
+	fn from_config(
+		paths: DecodexPaths,
+		config: &DecodexClientConfig,
+		selected: Option<&str>,
+	) -> Result<Self, ClientFailure> {
 		let (profile_name, profile) =
 			config.selected_profile(selected).map_err(map_config_error)?;
 		let profile_name = profile_name.as_str().to_owned();
@@ -2447,6 +2465,53 @@ impl AgentClient {
 					return Err(ClientFailure::ProtocolMalformed);
 				}
 				previous = occurrence.occurrence_id;
+			}
+		}
+
+		Ok(result)
+	}
+
+	/// Read a page of recorded Decodex automation deliveries, newest first.
+	pub async fn automation_history(
+		&self,
+		before: Option<i64>,
+	) -> Result<AgentAutomationHistoryResult, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if before.is_some_and(|id| id <= 0) {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner(
+				"automation-history",
+				QueryPayload::GetAgentAutomationHistory { before },
+			),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+
+		let QueryResultPayload::AgentAutomationHistory(result) = completed.value else {
+			return Err(ClientFailure::ProtocolMalformed);
+		};
+		if let AgentAutomationHistoryResult::Available { runs, next_before } = &result {
+			if runs.len() > MAX_AUTOMATION_HISTORY_RUNS
+				|| next_before.is_some_and(|id| {
+					runs.last().is_none_or(|last| id != last.occurrence.occurrence_id)
+				}) {
+				return Err(ClientFailure::ProtocolMalformed);
+			}
+			let mut upper = before;
+			for run in runs {
+				let occurrence = &run.occurrence;
+				if occurrence.occurrence_id <= 0
+					|| upper.is_some_and(|id| occurrence.occurrence_id >= id)
+					|| occurrence.due_at_micros <= 0
+					|| occurrence.interval_seconds.is_some_and(|seconds| seconds < 60)
+				{
+					return Err(ClientFailure::ProtocolMalformed);
+				}
+				upper = Some(occurrence.occurrence_id);
 			}
 		}
 

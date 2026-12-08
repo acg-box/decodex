@@ -7,6 +7,8 @@ use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast, Wire
 
 /// Maximum occurrences returned in one scheduled follow-up detail page.
 pub const MAX_SCHEDULED_FOLLOWUP_OCCURRENCES: usize = 12;
+/// Maximum recorded runs returned in one automation history page.
+pub const MAX_AUTOMATION_HISTORY_RUNS: usize = 12;
 
 /// The owner and journal that scheduled this exact occurrence.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
@@ -78,6 +80,51 @@ pub enum AgentScheduledFollowupResult {
 		next_after: Option<i64>,
 	},
 	/// The exact source cannot be read.
+	Unavailable,
+}
+
+/// The observed native outcome of an automation delivery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentAutomationRunStatus {
+	/// A native turn accepted the delivery. No terminal outcome was confirmed.
+	Delivered,
+	/// The native turn completed.
+	Completed,
+	/// The native turn failed.
+	Failed,
+	/// The native turn was interrupted.
+	Interrupted,
+}
+
+/// A scheduled occurrence associated with one exact native turn.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAutomationRun {
+	/// Work that received the delivery.
+	pub work_id: EntityId,
+	/// Exact native source, including a retained history context.
+	pub thread_id: EntityId,
+	/// Exact turn that received the occurrence.
+	pub turn_id: EntityId,
+	/// The original schedule and delivery information.
+	pub occurrence: AgentScheduledFollowupOccurrence,
+	/// The observed status of the receiving turn.
+	pub status: AgentAutomationRunStatus,
+}
+
+/// A page of Decodex's recorded automation deliveries.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentAutomationHistoryResult {
+	/// Recorded runs from newest receipt to oldest.
+	Available {
+		/// Deliveries with an exact native association.
+		runs: Vec<AgentAutomationRun>,
+		/// Last receipt in this page, when more records exist.
+		next_before: Option<i64>,
+	},
+	/// The local delivery history could not be read.
 	Unavailable,
 }
 
@@ -455,6 +502,7 @@ pub enum AgentTimelineResult {
 #[cfg(test)]
 mod tests {
 	use super::{
+		AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
 		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
 		AgentScheduledFollowupResult, AgentTimelineError, AgentTimelinePage, AgentTimelineResult,
 		AgentTimelineTurnOutcome, EntityId, WireText,
@@ -565,5 +613,41 @@ mod tests {
 				origin
 			);
 		}
+	}
+
+	#[test]
+	fn automation_history_preserves_retired_thread_status_and_cursor() {
+		let request = QueryPayload::GetAgentAutomationHistory { before: Some(25) };
+		let wire = serde_json::to_value(&request).unwrap();
+		assert_eq!(wire["name"], "get_agent_automation_history");
+		assert_eq!(wire["arguments"]["before"], 25);
+		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
+
+		let result =
+			QueryResultPayload::AgentAutomationHistory(AgentAutomationHistoryResult::Available {
+				runs: vec![AgentAutomationRun {
+					work_id: EntityId::new("receiver").unwrap(),
+					thread_id: EntityId::new("retired").unwrap(),
+					turn_id: EntityId::new("turn").unwrap(),
+					occurrence: AgentScheduledFollowupOccurrence {
+						occurrence_id: 24,
+						origin: AgentScheduledFollowupOrigin::WorkCheck {
+							owner_id: EntityId::new("original-work").unwrap(),
+						},
+						task_id: None,
+						due_at_micros: 1_800_000_000_000_000,
+						interval_seconds: None,
+						instruction: None,
+						instruction_truncated: false,
+					},
+					status: AgentAutomationRunStatus::Failed,
+				}],
+				next_before: Some(24),
+			});
+		assert_eq!(
+			serde_json::from_value::<QueryResultPayload>(serde_json::to_value(&result).unwrap())
+				.unwrap(),
+			result
+		);
 	}
 }
