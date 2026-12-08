@@ -62,7 +62,7 @@ impl AgentSurface {
 			self.workspace.new_conversation_workspace = self.workspace.workspace_filter.clone();
 		}
 
-		self.workspace.browsing = false;
+		self.show_conversation_view();
 
 		let defaults =
 			self.workspace.new_conversation.is_none().then(crate::session_settings::Defaults::load);

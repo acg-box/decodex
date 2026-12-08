@@ -8,12 +8,46 @@ use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast, Wire
 /// Maximum occurrences returned in one scheduled follow-up detail page.
 pub const MAX_SCHEDULED_FOLLOWUP_OCCURRENCES: usize = 12;
 
+/// The owner and journal that scheduled this exact occurrence.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentScheduledFollowupOrigin {
+	/// A continuing duty scheduled directly for an Agent.
+	Agent {
+		/// Original Agent that owned the duty.
+		owner_id: EntityId,
+	},
+	/// A continuing duty scheduled by the personal Assistant.
+	Assistant {
+		/// Original Assistant that owned the duty.
+		owner_id: EntityId,
+	},
+	/// A one-time check requested for Work.
+	WorkCheck {
+		/// Work that requested the check.
+		owner_id: EntityId,
+	},
+}
+
+impl AgentScheduledFollowupOrigin {
+	/// The original owner, which can differ from the Work that received the delivery.
+	pub fn owner_id(&self) -> &EntityId {
+		match self {
+			Self::Agent { owner_id }
+			| Self::Assistant { owner_id }
+			| Self::WorkCheck { owner_id } => owner_id,
+		}
+	}
+}
+
 /// A recorded delivery from a scheduled task or a single scheduled Work check.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentScheduledFollowupOccurrence {
 	/// Stable delivery receipt identity, also used to order detail pages.
 	pub occurrence_id: i64,
+	/// Original schedule scope, independent of its receiving turn.
+	pub origin: AgentScheduledFollowupOrigin,
 	/// The scheduled task ID, when the occurrence came from a named record.
 	pub task_id: Option<WireText>,
 	/// The original scheduled time in Unix microseconds.
@@ -421,8 +455,9 @@ pub enum AgentTimelineResult {
 #[cfg(test)]
 mod tests {
 	use super::{
-		AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentTimelineError,
-		AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId, WireText,
+		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+		AgentScheduledFollowupResult, AgentTimelineError, AgentTimelinePage, AgentTimelineResult,
+		AgentTimelineTurnOutcome, EntityId, WireText,
 	};
 	use crate::{QueryPayload, QueryResultPayload};
 
@@ -500,6 +535,9 @@ mod tests {
 				turn_id,
 				occurrences: vec![AgentScheduledFollowupOccurrence {
 					occurrence_id: 21,
+					origin: AgentScheduledFollowupOrigin::Agent {
+						owner_id: EntityId::new("original-agent").unwrap(),
+					},
 					task_id: Some(WireText::new("daily-review").unwrap()),
 					due_at_micros: 1_800_000_000_000_000,
 					interval_seconds: Some(86_400),
@@ -513,5 +551,19 @@ mod tests {
 				.unwrap(),
 			result
 		);
+
+		let owner_id = EntityId::new("same-owner").unwrap();
+		for (kind, origin) in [
+			("agent", AgentScheduledFollowupOrigin::Agent { owner_id: owner_id.clone() }),
+			("assistant", AgentScheduledFollowupOrigin::Assistant { owner_id: owner_id.clone() }),
+			("work_check", AgentScheduledFollowupOrigin::WorkCheck { owner_id: owner_id.clone() }),
+		] {
+			let wire = serde_json::json!({"kind":kind,"owner_id":owner_id});
+			assert_eq!(serde_json::to_value(&origin).unwrap(), wire);
+			assert_eq!(
+				serde_json::from_value::<AgentScheduledFollowupOrigin>(wire).unwrap(),
+				origin
+			);
+		}
 	}
 }

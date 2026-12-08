@@ -57,8 +57,8 @@ use decodex_codex::app_server_client::{
 };
 use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
 use decodex_database::{
-	AgentDispatchState, AgentMisalignment, AgentRecoveryKind, AgentWorkStatus, EnqueueAgentEvent,
-	SqliteStore, StoreError,
+	AgentDispatchState, AgentMisalignment, AgentRecoveryKind, AgentScheduledFollowupKind,
+	AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
@@ -67,13 +67,13 @@ use decodex_protocol::{
 	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
 	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
 	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
-	AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentSearchSettingsResult,
-	AgentSkillsResult, AgentSnapshotDto, AgentStartDto, AgentToolExposureSurface,
-	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoicePhase,
-	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, DictationRequest,
-	DictationStatus, EntityId, HistoryText, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
-	MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest, McpLoginStatus, NativeProcessDiagnostics,
-	WireText,
+	AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
+	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
+	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
+	AgentVoiceStatus, DictationRequest, DictationStatus, EntityId, HistoryText,
+	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
+	McpLoginStatus, NativeProcessDiagnostics, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -1149,10 +1149,19 @@ impl AgentHost {
 		}
 		let next_after = (rows.len() > MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
 			.then(|| rows[MAX_SCHEDULED_FOLLOWUP_OCCURRENCES - 1].occurrence_id);
-		let occurrences = rows
+		let Some(occurrences) = rows
 			.into_iter()
 			.take(MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
 			.map(|row| {
+				let owner_id = EntityId::new(row.owner_id).ok()?;
+				let origin = match row.kind {
+					AgentScheduledFollowupKind::Agent =>
+						AgentScheduledFollowupOrigin::Agent { owner_id },
+					AgentScheduledFollowupKind::Assistant =>
+						AgentScheduledFollowupOrigin::Assistant { owner_id },
+					AgentScheduledFollowupKind::WorkCheck =>
+						AgentScheduledFollowupOrigin::WorkCheck { owner_id },
+				};
 				let (instruction, instruction_truncated) =
 					row.instruction.map_or((None, false), |text| {
 						let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
@@ -1161,8 +1170,9 @@ impl AgentHost {
 						safe.truncate(end);
 						(WireText::new(safe).ok(), truncated)
 					});
-				AgentScheduledFollowupOccurrence {
+				Some(AgentScheduledFollowupOccurrence {
 					occurrence_id: row.occurrence_id,
+					origin,
 					task_id: row
 						.task_id
 						.filter(|task| !decodex_core::contains_credential_material(task))
@@ -1171,9 +1181,12 @@ impl AgentHost {
 					interval_seconds: row.interval_seconds,
 					instruction,
 					instruction_truncated,
-				}
+				})
 			})
-			.collect();
+			.collect()
+		else {
+			return AgentScheduledFollowupResult::Unavailable;
+		};
 		let mut result = AgentScheduledFollowupResult::Available {
 			work_id: work_id.clone(),
 			thread_id: thread_id.clone(),

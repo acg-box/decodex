@@ -27,10 +27,19 @@ pub struct AgentLiveOutput {
 
 pub struct AgentScheduledFollowupReceipt {
 	pub occurrence_id: i64,
+	pub owner_id: String,
+	pub kind: AgentScheduledFollowupKind,
 	pub task_id: Option<String>,
 	pub due_at_micros: i64,
 	pub interval_seconds: Option<u32>,
 	pub instruction: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentScheduledFollowupKind {
+	Agent,
+	Assistant,
+	WorkCheck,
 }
 
 // The inbox kind also serves untimed work assignments. Match source keys and
@@ -579,7 +588,7 @@ impl SqliteStore {
 						CASE WHEN json_extract(advance.payload,'$.id')=o.task_id
 							AND json_extract(advance.payload,'$.value.id')=o.task_id
 							THEN json_extract(advance.payload,'$.value.interval_seconds') END
-					END AS interval_seconds
+					END AS interval_seconds,o.work_item_id,o.kind
 				FROM occurrences o LEFT JOIN agent_inbox_events advance
 					ON advance.source_event_id=o.source_event_id || ':advance'
 					AND advance.work_item_id=o.work_item_id
@@ -596,8 +605,19 @@ impl SqliteStore {
 								u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
 							_ => None,
 						};
+						let kind = match row.get_ref(6)? {
+							rusqlite::types::ValueRef::Text(b"agent_wake_due") =>
+								AgentScheduledFollowupKind::Agent,
+							rusqlite::types::ValueRef::Text(b"assistant_wake_due") =>
+								AgentScheduledFollowupKind::Assistant,
+							rusqlite::types::ValueRef::Text(b"followup_due") =>
+								AgentScheduledFollowupKind::WorkCheck,
+							_ => return Err(rusqlite::Error::InvalidQuery),
+						};
 						Ok(AgentScheduledFollowupReceipt {
 							occurrence_id: row.get(0)?,
+							owner_id: row.get(5)?,
+							kind,
 							task_id: row.get(1)?,
 							due_at_micros: row.get(2)?,
 							instruction: row.get(3)?,

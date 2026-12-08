@@ -171,7 +171,7 @@ impl AgentSurface {
 			false,
 			cx,
 			move |s, cx| {
-				s.workspace.browsing = false;
+				s.show_conversation_view();
 				s.workspace.portfolio_mode = false;
 
 				s.open_page(&owner, cx);

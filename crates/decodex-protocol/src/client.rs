@@ -2442,6 +2442,7 @@ impl AgentClient {
 				if occurrence.occurrence_id <= previous
 					|| occurrence.due_at_micros <= 0
 					|| occurrence.interval_seconds == Some(0)
+					|| occurrence.origin.owner_id().as_str().is_empty()
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
