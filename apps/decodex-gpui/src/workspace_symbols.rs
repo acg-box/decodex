@@ -25,7 +25,7 @@ macro_rules! symbol_sources {
 	]};
 }
 
-static TEMPLATES: LazyLock<[String; 66]> = LazyLock::new(|| {
+static TEMPLATES: LazyLock<[String; 67]> = LazyLock::new(|| {
 	let sources = symbol_sources![
 		"sidebar",
 		"graph",
@@ -45,10 +45,11 @@ static TEMPLATES: LazyLock<[String; 66]> = LazyLock::new(|| {
 		"bell-info",
 		"bell-error",
 		"arrow-down",
-		"account-route",
+		"account-switch",
 		"account-logout",
 		"confirm",
-		"account-route-active",
+		"account-switch-current",
+		"account-switch-pending",
 		"power-on",
 		"power-off",
 		"eye",
@@ -122,10 +123,11 @@ pub(crate) enum Symbol {
 	BellInfo,
 	BellError,
 	ArrowDown,
-	AccountRoute,
+	AccountSwitch,
 	AccountLogout,
 	Confirm,
-	AccountRouteActive,
+	AccountSwitchCurrent,
+	AccountSwitchPending,
 	PowerOn,
 	PowerOff,
 	Eye,
@@ -289,7 +291,7 @@ impl RenderOnce for SymbolIcon {
 			Symbol::BellAttention | Symbol::ShieldSlash => ui_theme::rgb(WARNING).into(),
 			Symbol::BellError => ui_theme::rgb(ERROR).into(),
 			Symbol::BellInfo | Symbol::ShieldCheck => ui_theme::rgb(INFO).into(),
-			Symbol::AccountRouteActive | Symbol::PowerOn => ui_theme::rgb(SUCCESS).into(),
+			Symbol::PowerOn => ui_theme::rgb(SUCCESS).into(),
 			_ => window.text_style().color,
 		};
 

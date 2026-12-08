@@ -103,11 +103,11 @@ use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountLoginInstallMode,
 	AccountLoginMethod, AccountLoginStart, AccountLoginState, AccountLoginStatus,
 	AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto,
-	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto, AccountSelectionModeDto,
-	AppServerCapability, ClientFailure, ClientProfile, ConversationNativeSettings,
-	ConversationRecoveryAction, ConversationState, ConversationSummary, DesktopOrdinaryDraft,
-	DoctorComponent, DoctorIssue, DoctorStatus, EntityId, EntityRevision, HistoryItemDto,
-	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
+	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto, AppServerCapability,
+	ClientFailure, ClientProfile, ConversationNativeSettings, ConversationRecoveryAction,
+	ConversationState, ConversationSummary, DesktopOrdinaryDraft, DoctorComponent, DoctorIssue,
+	DoctorStatus, EntityId, EntityRevision, HistoryItemDto, HistoryItemKindDto,
+	HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
 	NativeProcessDiagnostics, WireText,
 };
 #[cfg(feature = "visual-capture")] use decodex_protocol::{ConversationTitle, ProviderThreadId};
@@ -685,14 +685,17 @@ impl Shell {
 			accounts: vec![primary.clone(), reserve.clone(), research.clone()],
 			routing: Some(AccountRoutingControlDto {
 				revision: EntityRevision(6),
-				mode: AccountSelectionModeDto::Fixed(primary.account_id.clone()),
+				mode: decodex_protocol::AccountSelectionModeDto::Balanced,
 				order: vec![primary.account_id, reserve.account_id, research.account_id],
 			}),
 			rejection: None,
 			replacement: None,
 			can_manage: true,
-			can_route: true,
-			route_success_alias: None,
+			can_switch_codex: true,
+			codex_switch_success_alias: None,
+			confirmed_codex_account: None,
+			pending_codex_switch: None,
+			codex_switch_event: None,
 		};
 
 		self.seed_account_activity();
@@ -1292,7 +1295,7 @@ impl Shell {
 		cx.notify();
 	}
 
-	fn select_fixed_account(
+	fn switch_codex_account(
 		&mut self,
 		account_id: &EntityId,
 		replace_shared_login: Option<decodex_protocol::Sha256Digest>,
@@ -1300,36 +1303,16 @@ impl Shell {
 	) {
 		self.pending_account_logout = None;
 		self.account_status_target = Some(account_id.clone());
-		self.account_status = self
-			.accounts_controller
-			.select_fixed(account_id, replace_shared_login)
-			.err()
-			.map(account_input_error_label)
-			.map(Into::into);
-
-		self.synchronize_accounts();
-		cx.notify();
-	}
-
-	fn select_balanced_accounts(&mut self, cx: &mut Context<Self>) {
-		self.account_status_target = None;
-		self.account_status = self
-			.accounts_controller
-			.select_balanced()
-			.err()
-			.map(account_input_error_label)
-			.map(Into::into);
-
-		self.synchronize_accounts();
-		cx.notify();
-	}
-
-	fn toggle_account_route(&mut self, account: &EntityId, fixed: bool, cx: &mut Context<Self>) {
-		if fixed {
-			self.select_balanced_accounts(cx);
-		} else {
-			self.select_fixed_account(account, None, cx);
+		let result =
+			self.accounts_controller.switch_codex_account(account_id, replace_shared_login);
+		if result.is_ok() {
+			self.invalidate_codex_projection();
 		}
+		self.account_status = result.err().map(account_input_error_label).map(Into::into);
+
+		self.synchronize_accounts();
+		self.poll_menu_accounts(cx);
+		cx.notify();
 	}
 
 	fn account_logout_armed(&self, account: &AccountDto) -> bool {
@@ -2509,10 +2492,9 @@ struct AccountRowPresentation {
 	index: usize,
 	expanded: bool,
 	routing_revision: Option<EntityRevision>,
-	fixed: bool,
+	codex_switch: CodexSwitchControl,
 	can_manage: bool,
 	can_reorder: bool,
-	can_route: bool,
 	login_available: bool,
 	logout_pending: bool,
 }
@@ -3764,10 +3746,6 @@ fn placeholder_content(selected: Destination) -> AnyElement {
 
 fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> {
 	let snapshot = &shell.accounts;
-	let fixed = snapshot.routing.as_ref().and_then(|routing| match &routing.mode {
-		AccountSelectionModeDto::Fixed(account_id) => Some(account_id),
-		AccountSelectionModeDto::Balanced => None,
-	});
 
 	snapshot
 		.accounts
@@ -3804,13 +3782,12 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 					index,
 					expanded: shell.expanded_accounts.contains(&account.account_id),
 					routing_revision: snapshot.routing.as_ref().map(|routing| routing.revision),
-					fixed: fixed == Some(&account.account_id),
+					codex_switch: shell.codex_switch_control(account),
 					can_manage: snapshot.can_manage && !snapshot.controls_busy(),
 					can_reorder: snapshot.can_manage
 						&& !snapshot.controls_busy()
 						&& snapshot.routing.is_some()
 						&& snapshot.accounts.len() > 1,
-					can_route: snapshot.can_route && !snapshot.controls_busy(),
 					login_available: shell.account_login.is_some()
 						&& shell.account_login_task.is_none(),
 					logout_pending: shell.account_logout_armed(account),
@@ -3872,15 +3849,12 @@ fn account_login_replacement(
 		shell.accounts.replacement.as_ref().filter(|prompt| prompt.target == account.account_id)?;
 	let target = prompt.target.clone();
 	let confirmation = prompt.confirmation.clone();
-	let can_replace = shell.accounts.can_route
-		&& account.enabled
-		&& !account_needs_login(account)
-		&& account.lifecycle_readiness != AccountLifecycleReadinessDto::UnsupportedPlan;
+	let can_replace = shell.accounts.can_switch_codex && codex_switch_available(account);
 	let replace =
 		account_login_button("replace-shared-login", "Replace sign-in and switch", can_replace)
 			.when(can_replace, |button| {
 				button.on_click(cx.listener(move |shell, _, _, cx| {
-					shell.select_fixed_account(&target, Some(confirmation.clone()), cx);
+					shell.switch_codex_account(&target, Some(confirmation.clone()), cx);
 				}))
 			});
 	let cancel = ui_theme::settings_button("cancel-shared-login", "Cancel").on_click(cx.listener(
@@ -3923,7 +3897,7 @@ fn account_operation_feedback(shell: &Shell) -> Option<Feedback> {
 	}
 
 	match shell.accounts.command {
-		AccountCommandState::OutcomeUnknown =>
+		AccountCommandState::OutcomeUnknown | AccountCommandState::CodexSwitchUnconfirmed =>
 			account_command_label(shell.accounts.command).map(Feedback::warning),
 		AccountCommandState::Refused =>
 			account_command_label(shell.accounts.command).map(Feedback::error),
@@ -4035,7 +4009,7 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 	let panel = |row| Some(ui_theme::settings_panel(row).flex_none().into_any_element());
 	let (title, detail, tone) = match shell.accounts.load {
 		AccountsLoadState::Ready if has_accounts => return None,
-		AccountsLoadState::Ready =>
+		AccountsLoadState::Ready => {
 			return panel(
 				ui_theme::settings_row()
 					.debug_selector(|| "accounts-empty".into())
@@ -4049,7 +4023,8 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 						shell.account_login.is_some() && shell.account_login_task.is_none(),
 						|row| row.child(account_login_controls(shell, cx)),
 					),
-			),
+			);
+		},
 		AccountsLoadState::NeverRequested | AccountsLoadState::Loading => {
 			let title = if has_accounts { "Refreshing accounts…" } else { "Loading accounts…" };
 
@@ -4117,42 +4092,6 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 					})),
 			),
 	)
-}
-
-fn account_mode_button(selected: bool, can_manage: bool, cx: &mut Context<Shell>) -> AnyElement {
-	let label = if selected { "Automatic" } else { "Choose automatically" };
-	ui_theme::settings_button_base("accounts-balanced", label)
-		.debug_selector(|| "accounts-balanced".into())
-		.role(if selected { Role::Status } else { Role::Button })
-		.tab_index(if can_manage && !selected { 0 } else { -1 })
-		.aria_label(if selected {
-			"New conversations choose an available account automatically"
-		} else {
-			"Choose an available account automatically for new conversations"
-		})
-		.aria_description("Select an account below to use it for new conversations.")
-		.cursor_default()
-		.when(selected, |status| status.border_color(gpui::transparent_black()))
-		.when(can_manage && !selected, |button| {
-			button
-				.cursor_pointer()
-				.hover(|element| {
-					element
-						.bg(ui_theme::rgba(crate::ui_theme::HOVER_FILL))
-						.text_color(ui_theme::rgb(WB_TEXT))
-				})
-				.active(|element| element.bg(ui_theme::rgba(PRESSED_FILL)))
-				.on_click(cx.listener(|shell, _, _, cx| shell.select_balanced_accounts(cx)))
-				.on_key_down(cx.listener(|shell, event: &KeyDownEvent, _, cx| {
-					if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str())
-					{
-						shell.select_balanced_accounts(cx);
-						cx.stop_propagation();
-					}
-				}))
-		})
-		.smooth()
-		.into_any_element()
 }
 
 fn account_login_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
@@ -4487,16 +4426,17 @@ fn account_pool_summary(
 		})
 		.child(
 			ui_theme::inline_action_group()
+				.when(!needs_login && !unsupported || presentation.codex_switch.current, |row| {
+					row.child(account_codex_switch_control(account, &presentation, cx))
+				})
 				.when(!needs_login && !unsupported, |row| {
-					row.child(account_route_control(account, &presentation, cx)).child(
-						account_power_control(
-							account,
-							index,
-							presentation.can_manage,
-							presentation.controls_busy,
-							cx,
-						),
-					)
+					row.child(account_power_control(
+						account,
+						index,
+						presentation.can_manage,
+						presentation.controls_busy,
+						cx,
+					))
 				})
 				.child(account_management_actions(account, &presentation, cx)),
 		);
@@ -4524,45 +4464,89 @@ fn account_pool_summary(
 		.into_any_element()
 }
 
-fn account_route_control(
+#[derive(Clone, Copy)]
+struct CodexSwitchControl {
+	current: bool,
+	pending: bool,
+	enabled: bool,
+}
+
+impl Shell {
+	fn codex_switch_control(&self, account: &AccountDto) -> CodexSwitchControl {
+		let current = self.is_current_codex_account(account);
+		let pending = self.accounts.codex_switch_pending(&account.account_id);
+		CodexSwitchControl {
+			current,
+			pending,
+			enabled: self.accounts.can_switch_codex && !current && codex_switch_available(account),
+		}
+	}
+}
+
+fn codex_switch_available(account: &AccountDto) -> bool {
+	!account_needs_login(account)
+		&& account.unsettled_operation.is_none()
+		&& matches!(
+			account.lifecycle_readiness,
+			AccountLifecycleReadinessDto::Ready
+				| AccountLifecycleReadinessDto::CallbackCapabilityUnready
+		)
+}
+
+impl CodexSwitchControl {
+	fn label(self) -> &'static str {
+		if self.pending {
+			"Switching Codex account…"
+		} else if self.current {
+			"Current Codex account"
+		} else {
+			"Switch Codex to this account"
+		}
+	}
+
+	fn symbol(self) -> workspace_symbols::Symbol {
+		use workspace_symbols::Symbol;
+		if self.pending {
+			Symbol::AccountSwitchPending
+		} else if self.current {
+			Symbol::AccountSwitchCurrent
+		} else {
+			Symbol::AccountSwitch
+		}
+	}
+}
+
+fn account_codex_switch_control(
 	account: &AccountDto,
 	presentation: &AccountRowPresentation,
 	cx: &mut Context<Shell>,
 ) -> AnyElement {
-	use workspace_symbols::Symbol;
-	let fixed = presentation.fixed;
-	let can_route = presentation.can_route
-		&& (fixed
-			|| (account.enabled
-				&& account.unsettled_operation.is_none()
-				&& matches!(
-					account.lifecycle_readiness,
-					AccountLifecycleReadinessDto::Ready
-						| AccountLifecycleReadinessDto::CallbackCapabilityUnready
-				)));
+	let control = presentation.codex_switch;
 	let id = account.account_id.clone();
 	let key_id = id.clone();
-
 	account_icon_action(
-		"account-pin",
+		"account-codex-switch",
 		presentation.index,
-		if fixed { "Use automatic routing" } else { "Route through this account" },
-		if fixed { Symbol::AccountRouteActive } else { Symbol::AccountRoute },
-		can_route,
+		control.label(),
+		control.symbol(),
+		control.enabled,
 		Tone::Neutral,
 	)
-	.when(fixed, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
+	.when(control.current || control.pending, |button| button.opacity(1.))
+	.when(control.current, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
-		if can_route {
-			shell.toggle_account_route(&id, fixed, cx);
+		if control.enabled {
+			shell.switch_codex_account(&id, None, cx);
 		}
 	}))
 	.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
-		if can_route && !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str())
+		if control.enabled
+			&& !event.is_held
+			&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 		{
 			cx.stop_propagation();
-			shell.toggle_account_route(&key_id, fixed, cx);
+			shell.switch_codex_account(&key_id, None, cx);
 		}
 	}))
 	.smooth()
@@ -4623,7 +4607,7 @@ fn account_power_control(
 	account_icon_action(
 		"account-enabled",
 		index,
-		if enabled { "Disable account" } else { "Enable account" },
+		if enabled { "Disable for Decodex" } else { "Enable for Decodex" },
 		if enabled {
 			workspace_symbols::Symbol::PowerOn
 		} else {
@@ -4635,7 +4619,7 @@ fn account_power_control(
 	.when(busy, |button| button.opacity(1.0))
 	.when(enabled, |button| button.text_color(ui_theme::rgb(WB_BLUE)))
 	.role(Role::Switch)
-	.aria_label(format!("Account {} enabled", account.alias.as_str()))
+	.aria_label(format!("Account {} enabled for Decodex", account.alias.as_str()))
 	.aria_toggled(if enabled { Toggled::True } else { Toggled::False })
 	.flex_none()
 	.on_click(cx.listener(move |s, _, _, cx| {
@@ -4838,6 +4822,8 @@ fn account_command_label(command: AccountCommandState) -> Option<&'static str> {
 			Some("Updating account…"),
 		AccountCommandState::Accepted => Some("Ready"),
 		AccountCommandState::OutcomeUnknown => Some("Account change unconfirmed. Restart Decodex."),
+		AccountCommandState::CodexSwitchUnconfirmed =>
+			Some("Could not confirm the Codex switch. Try again."),
 		AccountCommandState::Refused =>
 			Some("Account change rejected. Reopen Accounts before retrying."),
 	}
@@ -4873,7 +4859,8 @@ fn account_input_error_label(error: AccountInputError) -> &'static str {
 		AccountInputError::Offline => "Account service offline.",
 		AccountInputError::Busy => "Account change in progress.",
 		AccountInputError::AccountMissing => "Account no longer available.",
-		AccountInputError::RoutingUnavailable => "Routing unavailable. Reopen Accounts to retry.",
+		AccountInputError::RoutingUnavailable =>
+			"Account order unavailable. Reopen Accounts to retry.",
 		AccountInputError::IdentityUnavailable =>
 			"Could not prepare the account request. Try again.",
 	}
@@ -6717,28 +6704,7 @@ fn topbar_inspector_toggle(
 }
 
 fn account_pool_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-	let balanced = shell
-		.accounts
-		.routing
-		.as_ref()
-		.is_some_and(|routing| routing.mode == AccountSelectionModeDto::Balanced);
 	let emails_visible = shell.account_emails.visible;
-	let account_name = shell
-		.accounts
-		.routing
-		.as_ref()
-		.and_then(|routing| {
-			let AccountSelectionModeDto::Fixed(id) = &routing.mode else { return None };
-			shell.accounts.accounts.iter().find(|account| &account.account_id == id)
-		})
-		.map(|account| account.alias.as_str());
-	let description = if balanced {
-		"Choose an available account automatically for each new conversation.".to_owned()
-	} else if let Some(name) = account_name {
-		format!("Use {name} for new conversations. Select another account below to change it.")
-	} else {
-		"Choose an account below, or let Decodex select an available account.".to_owned()
-	};
 
 	gpui::div()
 		.id("account-toolbar")
@@ -6747,12 +6713,10 @@ fn account_pool_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.flex()
 		.flex_col()
 		.gap(gpui::px(16.))
-		.child(ui_theme::settings_panel(
-			ui_theme::settings_row()
-				.debug_selector(|| "account-routing-controls".into())
-				.child(ui_theme::settings_label("New conversations", description))
-				.child(account_mode_button(balanced, shell.accounts.can_manage, cx)),
-		))
+		.child(ui_theme::settings_panel(ui_theme::settings_row().child(ui_theme::settings_label(
+			"Codex sign-in",
+			"Use the account icon to switch Codex. Decodex chooses an enabled account automatically.",
+		))))
 		.child(
 			gpui::div()
 				.flex()
@@ -7416,7 +7380,7 @@ mod tests {
 			for id in ["account-login-0", "account-login-warning-0"] {
 				assert_eq!(visual.debug_bounds(id).is_some(), needs_login, "{id}");
 			}
-			for id in ["account-quota-0", "account-pin-0", "account-enabled-0"] {
+			for id in ["account-quota-0", "account-codex-switch-0", "account-enabled-0"] {
 				assert_eq!(visual.debug_bounds(id).is_some(), !needs_login, "{id}");
 			}
 

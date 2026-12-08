@@ -497,8 +497,6 @@ pub struct AccountRecord {
 /// Typed manual action when deterministic initial selection cannot proceed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AccountSelectionRecovery {
-	/// Select an existing account in fixed mode.
-	ConfigureFixedAccount,
 	/// Enable the selected account.
 	EnableAccount,
 	/// Install credentials for an account.

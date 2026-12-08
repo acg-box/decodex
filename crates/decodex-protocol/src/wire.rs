@@ -2831,7 +2831,7 @@ pub enum CommandPayload {
 		/// Canonical account identity.
 		account_id: EntityId,
 	},
-	/// Refresh, project, and select one account as one daemon-owned Route command.
+	/// Legacy combined command retained for wire compatibility.
 	RouteAccount {
 		/// Canonical routed account identity.
 		account_id: EntityId,
@@ -2839,7 +2839,15 @@ pub enum CommandPayload {
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		replace_shared_login: Option<Sha256Digest>,
 	},
-	/// Select balanced initial account routing under the routing-control revision guard.
+	/// Change the shared Codex sign-in without changing Decodex account selection.
+	SwitchCodexAccount {
+		/// Canonical account to use in Codex.
+		account_id: EntityId,
+		/// Confirmation returned for replacing the observed external Codex sign-in.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		replace_shared_login: Option<Sha256Digest>,
+	},
+	/// Legacy command for restoring automatic account selection.
 	SetBalancedAccountSelection,
 	/// Replace the complete deterministic user-owned account order.
 	SetAccountOrder {
@@ -3048,6 +3056,13 @@ pub enum EventPayload {
 		/// Credential-negative digest of the projected account binding.
 		projection_digest: Sha256Digest,
 	},
+	/// The service verified a change to the shared Codex sign-in.
+	CodexAccountSwitched {
+		/// Complete credential-negative account projection.
+		account: Box<AccountDto>,
+		/// Credential-negative digest of the projected account binding.
+		projection_digest: Sha256Digest,
+	},
 	/// One explicit account-operation recovery action completed.
 	AccountOperationRecovered {
 		/// Stable recovered operation identity.
@@ -3191,6 +3206,13 @@ pub enum ResultPayload {
 		account: Box<AccountDto>,
 		/// Complete updated routing controls.
 		routing: AccountRoutingControlDto,
+		/// Credential-negative digest of the projected account binding.
+		projection_digest: Sha256Digest,
+	},
+	/// The service verified the selected account in the shared Codex sign-in.
+	CodexAccountSwitched {
+		/// Complete credential-negative account projection.
+		account: Box<AccountDto>,
 		/// Credential-negative digest of the projected account binding.
 		projection_digest: Sha256Digest,
 	},
@@ -3914,14 +3936,15 @@ fn validate_account_command(command: &CommandEnvelope) -> Result<(), &'static st
 
 			positive_expected.then_some(()).ok_or("account revision is required")
 		},
-		CommandPayload::RouteAccount { account_id, .. } => {
+		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::RouteAccount { account_id, .. } => {
 			validate_canonical_account(account_id)?;
 
 			command
 				.expected_revision
 				.is_none()
 				.then_some(())
-				.ok_or("account Route has no revision fence")
+				.ok_or("Codex account selection has no revision fence")
 		},
 		CommandPayload::SetBalancedAccountSelection =>
 			positive_expected.then_some(()).ok_or("account routing revision is required"),
@@ -4979,7 +5002,7 @@ mod tests {
 	}
 
 	#[test]
-	fn account_routing_commands_have_one_route_and_two_policy_wire_shapes() {
+	fn codex_sign_in_and_account_order_have_independent_command_shapes() {
 		let account_id =
 			EntityId::new("01234567-89ab-4def-8123-456789abcdef").expect("canonical account ID");
 		let other_id =
@@ -4988,10 +5011,21 @@ mod tests {
 			account_id: account_id.clone(),
 			replace_shared_login: None,
 		};
+		let switch = CommandPayload::SwitchCodexAccount {
+			account_id: account_id.clone(),
+			replace_shared_login: None,
+		};
 		let balanced = CommandPayload::SetBalancedAccountSelection;
 		let order =
 			CommandPayload::SetAccountOrder { order: vec![other_id.clone(), account_id.clone()] };
 
+		assert_eq!(
+			serde_json::to_value(&switch).unwrap(),
+			serde_json::json!({
+				"name": "switch_codex_account",
+				"arguments": { "account_id": account_id.as_str() },
+			}),
+		);
 		assert_eq!(
 			serde_json::to_value(&route).unwrap(),
 			serde_json::json!({
@@ -5041,6 +5075,9 @@ mod tests {
 			wire::decode_client_message(&encoded).is_err()
 		};
 
+		let encoded = serde_json::to_string(&command(switch.clone(), None)).unwrap();
+		assert_eq!(wire::decode_client_message(&encoded).unwrap(), command(switch.clone(), None),);
+		assert!(is_rejected(switch, Some(EntityRevision(1)),));
 		assert!(is_rejected(
 			CommandPayload::RouteAccount {
 				account_id: account_id.clone(),

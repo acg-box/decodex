@@ -1,34 +1,44 @@
-//! Account information requested by the status panel while it is visible.
+//! Account information shared by the status panel and Accounts settings.
 use super::{
 	ConnectionView, Destination, Shell,
 	account_identity::{EmailScope, Emails},
 };
 use decodex_protocol::{
-	AccountClient, AccountDto, AccountSelectionModeDto, ClientProfile, CodexAuthProjectionResult,
-	EntityId, EntityRevision,
+	AccountClient, AccountDto, ClientProfile, CodexAuthProjectionResult, EntityId,
 };
 use gpui::{Context, Task};
 use std::time::{Duration, Instant};
 use tokio::runtime::Builder;
 
 const PRIVACY_KEY: &str = "decodex.operator.accountPrivacy";
+const PROJECTION_REFRESH: Duration = Duration::from_secs(30);
+const PROJECTION_SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub(super) struct MenuAccounts {
 	pub(super) visible: bool,
 	pub(super) emails: Emails,
 	source: Option<(ClientProfile, u64)>,
-	projection: Option<(EntityId, EntityRevision)>,
-	projection_read: Option<ProjectionRead>,
+	projection: CodexProjection,
 }
 
-struct ProjectionRead {
-	account: EntityId,
-	revision: EntityRevision,
-	routing: EntityRevision,
-	started: Instant,
-	pending: bool,
-	_task: Task<()>,
+#[derive(Default)]
+struct CodexProjection {
+	account: Option<EntityId>,
+	checked: Option<Instant>,
+	read: Option<Task<()>>,
+	last_switch_event: Option<decodex_protocol::Cursor>,
+}
+
+impl CodexProjection {
+	fn apply(&mut self, result: CodexAuthProjectionResult) {
+		match result {
+			CodexAuthProjectionResult::Current { account_id, .. } =>
+				self.account = Some(account_id),
+			CodexAuthProjectionResult::Unmanaged => self.account = None,
+			CodexAuthProjectionResult::Unavailable => {},
+		}
+	}
 }
 
 impl Shell {
@@ -44,8 +54,6 @@ impl Shell {
 				crate::ui_preferences::string(PRIVACY_KEY, None).as_deref() == Some("visible");
 		} else {
 			self.menu_accounts.emails = Emails::default();
-			self.menu_accounts.projection_read = None;
-			self.menu_accounts.projection = None;
 			if self.pending_account_logout.take().is_some() {
 				self.account_status_target = None;
 				self.account_status = None;
@@ -79,108 +87,83 @@ impl Shell {
 		cx.notify();
 	}
 
-	pub(super) fn menu_account_pinned(&self, account: &AccountDto) -> bool {
-		let Some(routing) = self.accounts.routing.as_ref() else {
-			return false;
-		};
-		let fixed =
-			matches!(&routing.mode,AccountSelectionModeDto::Fixed(id) if id==&account.account_id);
-		fixed
-			&& self.menu_accounts.projection.as_ref().is_some_and(|(id, revision)| {
-				// Keep the last confirmed indicator while controls are disabled. The
-				// route may renew this account's credentials before it commits.
-				id == &account.account_id
-					&& (*revision == account.account_revision || self.accounts.controls_busy())
-			})
+	pub(super) fn is_current_codex_account(&self, account: &AccountDto) -> bool {
+		self.menu_accounts.projection.account.as_ref() == Some(&account.account_id)
 	}
 
-	pub(super) fn menu_account_projection_pending(&self, account: &AccountDto) -> bool {
-		self.menu_accounts.projection_read.as_ref().is_some_and(|read| {
-			read.pending
-				&& read.account == account.account_id
-				&& read.revision == account.account_revision
-				&& self.accounts.routing.as_ref().is_some_and(|routing| {
-					routing.revision == read.routing
-						&& matches!(&routing.mode, AccountSelectionModeDto::Fixed(id) if id == &read.account)
-				})
-		})
+	pub(super) fn invalidate_codex_projection(&mut self) {
+		self.menu_accounts.projection.read = None;
+		self.menu_accounts.projection.checked = None;
 	}
 
-	fn refresh_menu_projection(&mut self, cx: &mut Context<Self>) {
-		if self.accounts.controls_busy() {
-			// A read during a route change can observe the shared sign-in mid-update.
-			self.menu_accounts.projection_read = None;
+	fn refresh_codex_projection(&mut self, cx: &mut Context<Self>) {
+		if self.accounts.pending_codex_switch.is_some() {
+			// Keep the last confirmed marker in place while the service switches.
+			self.invalidate_codex_projection();
 			return;
 		}
-		let fixed = self.accounts.routing.as_ref().and_then(|routing| {
-			let AccountSelectionModeDto::Fixed(id) = &routing.mode else {
-				return None;
-			};
-			let row = self.accounts.accounts.iter().find(|a| &a.account_id == id)?;
-			Some((id, row.account_revision, routing.revision))
-		});
-		let Some(((account, revision, routing), (profile, generation))) =
-			fixed.zip(self.menu_accounts.source.as_ref())
-		else {
-			self.menu_accounts.projection_read = None;
-			self.menu_accounts.projection = None;
-			return;
-		};
-		if self.menu_accounts.projection_read.as_ref().is_some_and(|r| {
-			&r.account == account
-				&& r.revision == revision
-				&& r.routing == routing
-				&& r.started.elapsed() < Duration::from_secs(30)
-		}) {
+		let projection = &mut self.menu_accounts.projection;
+		let Some((profile, generation)) = self.menu_accounts.source.clone() else { return };
+		let observed_switch = self.accounts.codex_switch_event;
+		let switch_event_changed = projection.last_switch_event != observed_switch;
+		projection.last_switch_event = observed_switch;
+		if let Some(proof) = self.accounts.confirmed_codex_account.as_ref()
+			&& proof.confirmed_at.elapsed() < PROJECTION_REFRESH
+			&& projection.checked.is_none_or(|checked| checked < proof.confirmed_at)
+		{
+			projection.read = None;
+			projection.checked = Some(proof.confirmed_at);
+			projection.account = Some(proof.account_id.clone());
+			cx.notify();
 			return;
 		}
-		let account = account.clone();
-		let profile = profile.clone();
-		let generation = *generation;
-		let read = cx.spawn(async move |shell, cx| {
-			let result = cx
-				.background_executor()
-				.spawn(async move {
-					let runtime = Builder::new_current_thread().enable_all().build().ok()?;
-					runtime.block_on(AccountClient::new(profile).codex_auth_projection()).ok()
+		if switch_event_changed && self.accounts.confirmed_codex_account.is_none() {
+			projection.read = None;
+			projection.checked = None;
+		}
+		if projection.read.is_some()
+			|| projection.checked.is_some_and(|checked| checked.elapsed() < PROJECTION_REFRESH)
+		{
+			return;
+		}
+		let started = Instant::now();
+		projection.checked = Some(started);
+		projection.read = Some(cx.spawn(async move |shell, cx| {
+			let result = cx.background_executor().spawn(async move {
+				let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+				runtime.block_on(async {
+					let client = AccountClient::new(profile);
+					let result = client.codex_auth_projection().await.ok()?;
+					if result == CodexAuthProjectionResult::Unavailable {
+						// The passive reader verifies stability across two observations.
+						tokio::time::sleep(PROJECTION_SETTLE).await;
+						client.codex_auth_projection().await.ok()
+					} else {
+						Some(result)
+					}
 				})
-				.await;
+			}).await;
 			let _ = shell.update(cx, |shell, cx| {
-				if !matches!(shell.connection, ConnectionView::Online { generation: current, .. } if current == generation)
+				let projection = &mut shell.menu_accounts.projection;
+				if projection.checked != Some(started)
+					|| !matches!(shell.connection, ConnectionView::Online { generation: current, .. } if current == generation)
 				{
-					shell.menu_accounts.projection_read = None;
 					return;
 				}
-				if shell.accounts.controls_busy() {
-					shell.menu_accounts.projection_read = None;
-					return;
+				projection.read = None;
+				if let Some(result) = result {
+					projection.apply(result);
 				}
-				if let Some(read) = &mut shell.menu_accounts.projection_read {
-					read.pending = false;
-				}
-				shell.menu_accounts.projection = match result {
-					Some(CodexAuthProjectionResult::Current {
-						account_id,
-						account_revision,
-						..
-					}) => Some((account_id, account_revision)),
-					_ => None,
-				};
 				cx.notify();
 			});
-		});
-		self.menu_accounts.projection_read = Some(ProjectionRead {
-			account,
-			revision,
-			routing,
-			started: Instant::now(),
-			pending: true,
-			_task: read,
-		});
+		}));
 	}
 
 	pub(super) fn poll_menu_accounts(&mut self, cx: &mut Context<Self>) {
-		if !self.menu_accounts.visible {
+		let accounts_visible = self.menu_accounts.visible
+			|| (self.settings_open() && self.settings_selected == Destination::Accounts);
+		if !accounts_visible {
+			self.invalidate_codex_projection();
 			return;
 		}
 		let generation = match self.connection {
@@ -196,76 +179,109 @@ impl Shell {
 			self.menu_accounts.emails = Emails::default();
 			self.menu_accounts.emails.visible = visible;
 			self.menu_accounts.source = self.reset_cards.profile.clone().zip(generation);
-			self.menu_accounts.projection = None;
-			self.menu_accounts.projection_read = None;
+			self.menu_accounts.projection = CodexProjection::default();
 			cx.notify();
 		}
-		if generation.is_some() {
+		if self.menu_accounts.visible && generation.is_some() {
 			self.refresh_visible_emails(EmailScope::Menu, cx);
 		}
-		self.refresh_menu_projection(cx);
+		self.refresh_codex_projection(cx);
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::{
+		accounts::{AccountCommandState, ConfirmedCodexAccount},
+		shell::menubar_panel::MenuBarPanel,
+		ui_frame::{draw_current_frame, draw_frame},
+	};
 	use gpui::TestAppContext;
+	use std::{fs, os::unix::fs::PermissionsExt as _};
+
+	#[test]
+	fn unavailable_projection_keeps_the_last_confirmed_account() {
+		let account = EntityId::new("70000000-0000-4000-8000-000000000001").unwrap();
+		let mut projection =
+			CodexProjection { account: Some(account.clone()), ..Default::default() };
+		projection.apply(CodexAuthProjectionResult::Unavailable);
+		assert_eq!(projection.account.as_ref(), Some(&account));
+		projection.apply(CodexAuthProjectionResult::Unmanaged);
+		assert!(projection.account.is_none());
+	}
 
 	#[gpui::test]
-	fn pin_requires_the_shared_sign_in_at_the_routed_revision(cx: &mut TestAppContext) {
-		let (shell, window) =
-			cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
-		shell.update(window, |s, cx| {
-			s.set_menu_accounts_visible(true, cx);
+	fn menu_keeps_the_current_codex_account_until_a_switch_is_confirmed(cx: &mut TestAppContext) {
+		let temporary = tempfile::tempdir().unwrap();
+		let root = temporary.path().canonicalize().unwrap().join(".decodex");
+		fs::create_dir(&root).unwrap();
+		fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+		let config = root.join("config.toml");
+		fs::write(
+			&config,
+			r#"version = 1
+active_profile = "fixture"
+cache = {}
+[profiles.fixture]
+kind = "remote"
+host = "fixture.example.test"
+port = 49152
+expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
+"#,
+		)
+		.unwrap();
+		fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+		let source = ClientProfile::load(&root, None).unwrap();
+		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let (_panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+
+		let (first, second) = shell.update(window, |s, cx| {
 			s.visual_accounts_and_health();
+			s.menu_accounts.visible = true;
+			s.menu_accounts.source = Some((source, 1));
+			s.connection = ConnectionView::Online { generation: 1, applied: None };
 			let first = s.accounts.accounts[0].clone();
 			let second = s.accounts.accounts[1].clone();
-			s.accounts.routing.as_mut().unwrap().mode =
-				AccountSelectionModeDto::Fixed(first.account_id.clone());
-			assert!(!s.menu_account_pinned(&first));
-			s.menu_accounts.projection = Some((first.account_id.clone(), first.account_revision));
-			assert!(s.menu_account_pinned(&first));
-			assert!(!s.menu_account_pinned(&second));
-			s.accounts.command = crate::accounts::AccountCommandState::AwaitingResult;
-			s.refresh_menu_projection(cx);
-			assert!(s.menu_account_pinned(&first), "routing preserves the confirmed pin");
-			let mut renewed = first.clone();
-			renewed.account_revision.0 += 1;
-			assert!(s.menu_account_pinned(&renewed), "renewal during routing keeps the indicator");
-			s.accounts.command = crate::accounts::AccountCommandState::Idle;
-			assert!(!s.menu_account_pinned(&renewed), "once enabled, the pin requires exact proof");
-			let routing = s.accounts.routing.as_mut().unwrap();
-			routing.mode = AccountSelectionModeDto::Fixed(second.account_id.clone());
-			routing.revision.0 += 1;
-			s.menu_accounts.projection_read = Some(ProjectionRead {
-				account: second.account_id.clone(),
-				revision: second.account_revision,
-				routing: routing.revision,
-				started: Instant::now(),
-				pending: true,
-				_task: Task::ready(()),
-			});
-			assert!(!s.menu_account_pinned(&first));
-			assert!(!s.menu_account_projection_pending(&first));
-			assert!(!s.menu_account_pinned(&second));
-			assert!(s.menu_account_projection_pending(&second));
-			s.menu_accounts.projection_read.as_mut().unwrap().pending = false;
-			s.menu_accounts.projection = Some((second.account_id.clone(), second.account_revision));
-			assert!(s.menu_account_pinned(&second));
-			assert!(!s.menu_account_projection_pending(&second));
-			let mut revised = second;
-			revised.account_revision.0 += 1;
-			assert!(!s.menu_account_pinned(&revised));
-
-			assert_eq!(s.menu_account_identity(&first), first.alias.as_str());
-			s.toggle_menu_email(cx);
-			assert!(s.menu_email_visible());
-			assert!(!s.account_emails.visible);
-			s.set_menu_accounts_visible(false, cx);
-			assert!(!s.menu_email_visible());
-			assert!(s.menu_accounts.projection.is_none());
-			assert!(s.menu_accounts.projection_read.is_none());
+			s.menu_accounts.projection.account = Some(first.account_id.clone());
+			cx.notify();
+			(first, second)
 		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(300));
+		window.update(draw_frame);
+		let selector = "menu-codex-switch-70000000-0000-4000-8000-000000000002";
+		let action = window.debug_bounds(selector).expect("route action");
+
+		shell.update(window, |s, cx| {
+			s.accounts.command = AccountCommandState::AwaitingResult;
+			s.accounts.pending_codex_switch = Some(second.account_id.clone());
+			assert!(s.is_current_codex_account(&first));
+			assert!(!s.is_current_codex_account(&second));
+			assert!(s.codex_switch_control(&second).pending);
+			cx.notify();
+		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(200));
+		window.update(draw_frame);
+		assert_eq!(window.debug_bounds(selector), Some(action));
+
+		shell.update(window, |s, cx| {
+			s.accounts.command = AccountCommandState::Accepted;
+			s.accounts.pending_codex_switch = None;
+			s.accounts.confirmed_codex_account = Some(ConfirmedCodexAccount {
+				account_id: second.account_id.clone(),
+				account_revision: second.account_revision,
+				confirmed_at: Instant::now(),
+			});
+			s.refresh_codex_projection(cx);
+			assert!(!s.is_current_codex_account(&first));
+			assert!(s.is_current_codex_account(&second));
+			assert!(s.menu_accounts.projection.read.is_none());
+		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(200));
+		window.update(draw_frame);
+		assert_eq!(window.debug_bounds(selector), Some(action));
 	}
 }

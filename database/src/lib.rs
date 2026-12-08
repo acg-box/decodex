@@ -408,8 +408,7 @@ mod tests {
 		AccountCommandKind, AccountCommandReceiptClaim, AccountLifecycleMutationOutcome,
 		AccountOperationPreparation, AgentDispatchState, AgentWorkItem, AgentWorkKind,
 		AgentWorkStatus, CodexAccountCapabilityAttestation, CommandIdentity, CredentialKey,
-		CredentialRecord, DatabaseError, RoutingControlOutcome, SqliteStore, StoreError, error,
-		schema,
+		CredentialRecord, DatabaseError, SqliteStore, StoreError, error, schema,
 	};
 	use decodex_core::{
 		AccountId, AccountLifecycleReadiness, AccountOperationId, AccountOperationKind,
@@ -712,21 +711,6 @@ mod tests {
 		assert_eq!(routing.order, vec![account_id.clone()]);
 		assert_eq!(routing.mode, AccountSelectionMode::Balanced);
 
-		let routed = store
-			.set_fixed_account_selection(routing.revision, &account_id, accounts[0].revision)
-			.await
-			.expect("set fixed account");
-		let fixed_revision = match routed {
-			RoutingControlOutcome::Updated { routing } => {
-				assert_eq!(routing.mode, AccountSelectionMode::Fixed(account_id.clone()));
-
-				routing.revision
-			},
-			_ => panic!("fixed routing was rejected"),
-		};
-
-		assert!(fixed_revision > routing.revision);
-
 		let observed = crate::unix_micros().expect("current time");
 
 		store
@@ -812,7 +796,8 @@ mod tests {
 			accounts[0].seven_day_quota.disposition,
 			AccountQuotaDisposition::Current(fact) if fact.used_percent == 25
 		));
-		assert_eq!(routing.mode, AccountSelectionMode::Fixed(account_id));
+		assert_eq!(routing.mode, AccountSelectionMode::Balanced);
+		assert_eq!(routing.order, vec![account_id]);
 	}
 
 	#[tokio::test]

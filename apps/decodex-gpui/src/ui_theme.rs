@@ -70,7 +70,7 @@ pub(crate) const PROCESS_ROW_HEIGHT: f32 = 24.;
 pub(crate) const PROCESS_ICON_SIZE: f32 = 12.;
 pub(crate) const PROCESS_ICON_SLOT: f32 = 16.;
 pub(crate) const WORK_INDICATOR_SIZE: f32 = 18.;
-pub(crate) const USER_MESSAGE_INSET: f32 = 12.0;
+pub(crate) const USER_MESSAGE_INSET: f32 = 14.0;
 pub(crate) const USER_MESSAGE_ACTION_SIZE: f32 = 24.0;
 pub(crate) const METADATA_GAP: f32 = 4.0;
 /// Running status and finished turn metrics share this row below the response.

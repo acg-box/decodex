@@ -2877,7 +2877,7 @@ fn account_connection_message(detail: &str) -> Option<&'static str> {
 
 	Some(match recovery {
 		Some("RefreshQuota") => "Account status unknown. Check Accounts.",
-		Some("ConfigureFixedAccount") => "Select an account.",
+		Some("ConfigureFixedAccount") => "Review accounts in Settings.",
 		Some("EnableAccount") => "Enable the selected account.",
 		Some("EnrollCredentials" | "RestoreProviderAgreement") => "Sign in again in Accounts.",
 		Some("ResolveCredentialOperation" | "RepairCredentialStore") =>

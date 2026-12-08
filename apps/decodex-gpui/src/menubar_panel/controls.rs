@@ -19,8 +19,8 @@ impl Artwork {
 		use Symbol::*;
 		let (opacity, scale) = match self {
 			Self::Symbol(
-				AccountRoute | AccountRouteActive | PowerOn | PowerOff | AccountSignIn
-				| AccountLogout | Confirm,
+				AccountSwitch | AccountSwitchPending | AccountSwitchCurrent | PowerOn | PowerOff
+				| AccountSignIn | AccountLogout | Confirm,
 				..,
 			) => (0.85 + 0.15 * hover, 0.94),
 			Self::Notice(_) => (1., 0.94),

@@ -151,8 +151,7 @@ expected_server_identity = "018f0f9e-7b6e-4a31-8f4c-1d2e3f405162"
 	let cases = [
 		vec!["inspect", "--account-id", "invalid"],
 		vec!["profile", "--account-id", "invalid"],
-		vec!["route", "--account-id", id, "--idempotency-key", ""],
-		vec!["set-balanced-selection", "--expected-revision", "0", "--idempotency-key", "valid"],
+		vec!["switch-codex-account", "--account-id", id, "--idempotency-key", ""],
 		vec![
 			"set-account-order",
 			"--order",

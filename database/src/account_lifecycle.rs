@@ -155,6 +155,7 @@ pub enum AccountCommandKind {
 	Enroll,
 	Import,
 	SetEnabled,
+	SwitchCodexAccount,
 	Route,
 	Logout,
 	SetBalancedSelection,
@@ -170,6 +171,7 @@ impl AccountCommandKind {
 			Self::Enroll => "enroll_account",
 			Self::Import => "import_account_credential_file",
 			Self::SetEnabled => "set_account_enabled",
+			Self::SwitchCodexAccount => "switch_codex_account",
 			Self::Route => "route_account",
 			Self::Logout => "logout_account",
 			Self::SetBalancedSelection => "set_balanced_account_selection",
@@ -601,79 +603,19 @@ impl SqliteStore {
 		self.run(|connection| read_routing_control_sync(connection)).await
 	}
 
-	pub async fn set_fixed_account_selection(
-		&self,
-		expected_routing_revision: i64,
-		account_id: &AccountId,
-		expected_account_revision: i64,
-	) -> Result<RoutingControlOutcome, StoreError> {
-		validate_routing_revision(expected_routing_revision)?;
-		validate_account_revision(expected_account_revision)?;
-
-		let account_id = account_id.clone();
-
-		self.run(move |connection| {
-			let transaction = connection
-				.transaction_with_behavior(TransactionBehavior::Immediate)
+	/// Clear the retired manual pin once and preserve the account order.
+	pub async fn restore_automatic_account_selection(&self) -> Result<(), StoreError> {
+		self.run(|connection| {
+			connection
+				.execute(
+					"UPDATE account_routing_control
+					 SET mode = 'balanced', fixed_account_id = NULL, revision = revision + 1,
+					     updated_at_micros = ?1
+					 WHERE singleton = 1 AND mode = 'fixed'",
+					[crate::unix_micros().map_err(StoreError::from)?],
+				)
 				.map_err(sql_error)?;
-			let outcome = set_fixed_routing_sync(
-				&transaction,
-				expected_routing_revision,
-				&account_id,
-				expected_account_revision,
-			)?;
-
-			transaction.commit().map_err(sql_error)?;
-
-			Ok(outcome)
-		})
-		.await
-	}
-
-	/// Commit one fixed Route and its complete public result in one transaction.
-	pub async fn route_account_command<F>(
-		&self,
-		lease: AccountCommandReceiptLease,
-		expected_routing_revision: i64,
-		account_id: &AccountId,
-		expected_account_revision: i64,
-		build_response: F,
-	) -> Result<Value, StoreError>
-	where
-		F: FnOnce(&RoutingControlOutcome, Option<&AccountRecord>) -> Result<Value, StoreError>
-			+ Send
-			+ 'static,
-	{
-		validate_routing_revision(expected_routing_revision)?;
-		validate_account_revision(expected_account_revision)?;
-
-		let account_id = account_id.clone();
-
-		self.run(move |connection| {
-			let transaction = connection
-				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
-			let outcome = route_fixed_routing_sync(
-				&transaction,
-				expected_routing_revision,
-				&account_id,
-				expected_account_revision,
-			)?;
-			let account = if matches!(outcome, RoutingControlOutcome::Updated { .. }) {
-				read_account_registry_sync(&transaction, Some(account_id.as_str()), 1)?
-					.into_iter()
-					.next()
-			} else {
-				None
-			};
-			let response = build_response(&outcome, account.as_ref())?;
-
-			validate_account_command_response(&response)?;
-			finish_command_sync(&transaction, &lease.0, &response)?;
-
-			transaction.commit().map_err(sql_error)?;
-
-			Ok(response)
+			Ok(())
 		})
 		.await
 	}
@@ -2412,82 +2354,6 @@ fn set_account_enabled_sync(
 	Ok(AccountAdministrationOutcome::Updated { revision })
 }
 
-fn set_fixed_routing_sync(
-	connection: &Connection,
-	expected_routing_revision: i64,
-	account_id: &AccountId,
-	expected_account_revision: i64,
-) -> Result<RoutingControlOutcome, StoreError> {
-	let routing = read_routing_control_sync(connection)?;
-
-	if routing.revision != expected_routing_revision {
-		return Ok(RoutingControlOutcome::StaleRoutingControl { revision: routing.revision });
-	}
-
-	let Some(account) = account_base_sync(connection, account_id)? else {
-		return Ok(RoutingControlOutcome::AccountMissing);
-	};
-
-	if account.tombstoned {
-		return Ok(RoutingControlOutcome::AccountMissing);
-	}
-	if account.revision != expected_account_revision {
-		return Ok(RoutingControlOutcome::StaleAccount { revision: account.revision });
-	}
-
-	let revision =
-		routing.revision.checked_add(1).ok_or(StoreError::CapacityExhausted("routing revision"))?;
-
-	connection
-		.execute(
-			"UPDATE account_routing_control SET mode = 'fixed', fixed_account_id = ?1,
-			 revision = ?2, updated_at_micros = ?3 WHERE singleton = 1 AND revision = ?4",
-			rusqlite::params![
-				account_id.as_str(),
-				revision,
-				crate::unix_micros().map_err(StoreError::from)?,
-				expected_routing_revision,
-			],
-		)
-		.map_err(sql_error)?;
-
-	Ok(RoutingControlOutcome::Updated { routing: read_routing_control_sync(connection)? })
-}
-
-fn route_fixed_routing_sync(
-	connection: &Connection,
-	expected_routing_revision: i64,
-	account_id: &AccountId,
-	expected_account_revision: i64,
-) -> Result<RoutingControlOutcome, StoreError> {
-	let routing = read_routing_control_sync(connection)?;
-
-	if routing.revision != expected_routing_revision {
-		return Ok(RoutingControlOutcome::StaleRoutingControl { revision: routing.revision });
-	}
-
-	let Some(account) = account_base_sync(connection, account_id)? else {
-		return Ok(RoutingControlOutcome::AccountMissing);
-	};
-
-	if account.tombstoned {
-		return Ok(RoutingControlOutcome::AccountMissing);
-	}
-	if account.revision != expected_account_revision {
-		return Ok(RoutingControlOutcome::StaleAccount { revision: account.revision });
-	}
-	if routing.mode == AccountSelectionMode::Fixed(account_id.clone()) {
-		return Ok(RoutingControlOutcome::Updated { routing });
-	}
-
-	set_fixed_routing_sync(
-		connection,
-		expected_routing_revision,
-		account_id,
-		expected_account_revision,
-	)
-}
-
 fn set_balanced_routing_sync(
 	connection: &Connection,
 	expected_routing_revision: i64,
@@ -2496,6 +2362,9 @@ fn set_balanced_routing_sync(
 
 	if routing.revision != expected_routing_revision {
 		return Ok(RoutingControlOutcome::StaleRoutingControl { revision: routing.revision });
+	}
+	if routing.mode == AccountSelectionMode::Balanced {
+		return Ok(RoutingControlOutcome::Updated { routing });
 	}
 
 	let revision =

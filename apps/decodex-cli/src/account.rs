@@ -38,10 +38,8 @@ pub enum AccountCommand {
 	Disable(AdministrationArgs),
 	/// Remove an account and its saved sign-in from Decodex.
 	Logout(OperationAccountArgs),
-	/// Refresh, project, and select one account through one synchronous service command.
-	Route(RouteArgs),
-	/// Select balanced initial account routing.
-	SetBalancedSelection(RoutingRevisionArgs),
+	/// Switch the account signed in to Codex.
+	SwitchCodexAccount(SwitchCodexAccountArgs),
 	/// Replace the complete deterministic account order.
 	SetAccountOrder(AccountOrderArgs),
 	/// Refresh one account through the serialized service path.
@@ -114,10 +112,9 @@ pub struct OperationAccountArgs {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
-pub struct RouteArgs {
-	/// Replace the shared sign-in using the confirmation returned by the previous route. Use a new
-	/// idempotency key.
-	#[arg(long, value_name = "CONFIRMATION", value_parser = parse_route_confirmation)]
+pub struct SwitchCodexAccountArgs {
+	/// Replace the current Codex sign-in using its confirmation. Use a new idempotency key.
+	#[arg(long, value_name = "CONFIRMATION", value_parser = parse_sign_in_confirmation)]
 	replace_shared_login: Option<decodex_protocol::Sha256Digest>,
 	#[arg(long)]
 	account_id: String,
@@ -125,17 +122,9 @@ pub struct RouteArgs {
 	idempotency_key: String,
 }
 
-fn parse_route_confirmation(value: &str) -> Result<decodex_protocol::Sha256Digest, &'static str> {
+fn parse_sign_in_confirmation(value: &str) -> Result<decodex_protocol::Sha256Digest, &'static str> {
 	decodex_protocol::Sha256Digest::new(value)
-		.map_err(|_| "expected the confirmation from the previous route")
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Args)]
-pub struct RoutingRevisionArgs {
-	#[arg(long)]
-	expected_revision: u64,
-	#[arg(long)]
-	idempotency_key: String,
+		.map_err(|_| "expected the confirmation from the previous switch attempt")
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
@@ -225,7 +214,7 @@ pub async fn execute(
 		AccountCommand::CodexProjection => {
 			return render("codex_projection", format, client.codex_auth_projection().await);
 		},
-		AccountCommand::Route(args) => {
+		AccountCommand::SwitchCodexAccount(args) => {
 			let input = (entity(&args.account_id), idempotency_key(args.idempotency_key));
 			let (Ok(account_id), Ok(key)) = input else {
 				return InvalidInput.render(format);
@@ -234,19 +223,12 @@ pub async fn execute(
 			return render_command(
 				format,
 				client
-					.route_account_with_confirmation(account_id, args.replace_shared_login, key)
+					.switch_codex_account_with_confirmation(
+						account_id,
+						args.replace_shared_login,
+						key,
+					)
 					.await,
-			);
-		},
-		AccountCommand::SetBalancedSelection(args) => {
-			let input = (revision(args.expected_revision), idempotency_key(args.idempotency_key));
-			let (Ok(routing_revision), Ok(key)) = input else {
-				return InvalidInput.render(format);
-			};
-
-			return render_command(
-				format,
-				client.set_balanced_account_selection(routing_revision, key).await,
 			);
 		},
 		AccountCommand::SetAccountOrder(args) => {
@@ -345,8 +327,7 @@ fn prepare_command(command: AccountCommand) -> Result<PreparedCommand, InvalidIn
 		| AccountCommand::Inspect(_)
 		| AccountCommand::Profile(_)
 		| AccountCommand::CodexProjection
-		| AccountCommand::Route(_)
-		| AccountCommand::SetBalancedSelection(_)
+		| AccountCommand::SwitchCodexAccount(_)
 		| AccountCommand::SetAccountOrder(_) => Err(InvalidInput),
 	}
 }
@@ -605,25 +586,25 @@ mod tests {
 	}
 
 	#[test]
-	fn projection_status_remains_read_only_while_route_is_one_command() {
+	fn projection_status_and_switch_are_separate_cli_commands() {
 		let status = Cli::try_parse_from(["decodex", "account", "codex-projection"])
 			.expect("projection status must parse");
-		let route = Cli::try_parse_from([
+		let switch = Cli::try_parse_from([
 			"decodex",
 			"account",
-			"route",
+			"switch-codex-account",
 			"--account-id",
 			ACCOUNT_ID,
 			"--idempotency-key",
-			"route-account",
+			"switch-account",
 		])
-		.expect("service-owned Route must parse");
+		.expect("shared Codex account switch must parse");
 
 		assert!(matches!(status.command, Command::Account(AccountCommand::CodexProjection)));
 		assert!(matches!(
-			route.command,
-			Command::Account(AccountCommand::Route(args))
-				if args.account_id == ACCOUNT_ID && args.idempotency_key == "route-account"
+			switch.command,
+			Command::Account(AccountCommand::SwitchCodexAccount(args))
+				if args.account_id == ACCOUNT_ID && args.idempotency_key == "switch-account"
 		));
 		assert!(
 			Cli::try_parse_from(["decodex", "account", "rename", "--account-id", ACCOUNT_ID,])
@@ -632,17 +613,7 @@ mod tests {
 	}
 
 	#[test]
-	fn routing_uses_route_balanced_and_order_without_split_fixed_projection_commands() {
-		let balanced = Cli::try_parse_from([
-			"decodex",
-			"account",
-			"set-balanced-selection",
-			"--expected-revision",
-			"2",
-			"--idempotency-key",
-			"balanced-selection",
-		])
-		.expect("balanced selection must parse");
+	fn account_order_remains_available_after_removing_manual_routing() {
 		let order = Cli::try_parse_from([
 			"decodex",
 			"account",
@@ -657,16 +628,16 @@ mod tests {
 		.expect("account order must parse");
 
 		assert!(matches!(
-			balanced.command,
-			Command::Account(AccountCommand::SetBalancedSelection(args))
-				if args.expected_revision == 2
-		));
-		assert!(matches!(
 			order.command,
 			Command::Account(AccountCommand::SetAccountOrder(args))
 				if args.order == vec![ACCOUNT_ID.to_owned()]
 		));
-		assert!(Cli::try_parse_from(["decodex", "account", "use-in-codex"]).is_err());
+		for removed in ["route", "set-balanced-selection"] {
+			assert_eq!(
+				Cli::try_parse_from(["decodex", "account", removed]).unwrap_err().kind(),
+				clap::error::ErrorKind::InvalidSubcommand,
+			);
+		}
 		assert!(Cli::try_parse_from(["decodex", "account", "set-fixed-selection"]).is_err());
 	}
 

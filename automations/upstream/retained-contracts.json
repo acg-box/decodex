@@ -2705,7 +2705,7 @@
       "https://github.com/acg-box/decodex/pull/2473"
     ],
     "source_account_exit": {
-      "contract": "An eligible target can replace a downgraded source login. Replacing a shared login outside the local account catalog requires confirmation of the observed source. The existing account route owns the switch.",
+      "contract": "An eligible target can replace a downgraded source login. Replacing a shared login outside the local account catalog requires confirmation of the observed source. The Account Service switches the shared Codex sign-in independently of automatic Decodex account selection.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/fdaf8a51173ed7493d4a2cf2b18808dc58eff349",
       "evidence": "apps/decodex-cli/tests/account_route_process.rs#route_away_from_a_downgraded_then_removed_shared_login",
       "scope": "The original process fixture exercised the Decodex account transaction with synthetic accounts. Native token refresh remains a separate boundary."

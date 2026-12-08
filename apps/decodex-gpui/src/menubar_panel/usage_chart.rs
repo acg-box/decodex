@@ -99,8 +99,7 @@ mod tests {
 		ui_frame::{draw_current_frame, draw_frame},
 	};
 	use decodex_protocol::{
-		AccountProfileEmailDto, AccountProfileErrorDto, AccountProfileResult,
-		AccountSelectionModeDto, WireText,
+		AccountProfileEmailDto, AccountProfileErrorDto, AccountProfileResult, WireText,
 	};
 	use std::time::Duration;
 
@@ -221,7 +220,6 @@ mod tests {
 		);
 
 		let refreshed = shell.update(w, |s, cx| {
-			s.accounts.routing.as_mut().unwrap().mode = AccountSelectionModeDto::Fixed(second);
 			let mut refreshed = Vec::new();
 			for row in &mut s.accounts.accounts {
 				row.account_revision.0 += 1;

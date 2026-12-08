@@ -29,8 +29,7 @@ use crate::{
 	conversation::RecoverConversation,
 };
 use decodex_database::{
-	CreateConversationRecord, InitialModelSource, OrdinaryTaskConversationProjection,
-	RoutingControlOutcome, SqliteStore,
+	CreateConversationRecord, InitialModelSource, OrdinaryTaskConversationProjection, SqliteStore,
 };
 use decodex_protocol::{
 	ConversationHistoryResult, ConversationModelReviewResult, InitialModelCatalogResult,
@@ -332,16 +331,6 @@ async fn seed_review(
 			.await
 			.expect("synthetic usage permission")
 	);
-
-	let control = store.read_account_routing_control().await.expect("routing control");
-
-	assert!(matches!(
-		store
-			.set_fixed_account_selection(control.revision, account, revision)
-			.await
-			.expect("fixed fixture account"),
-		RoutingControlOutcome::Updated { .. }
-	));
 
 	let id = decodex_core::ConversationId::new("50000000-0000-4000-8000-000000000001")
 		.expect("conversation");
