@@ -8634,9 +8634,15 @@ mod tests {
 	) {
 		let (shell, visual) = open_shell(cx);
 
-		for (index, expected) in
-			[(0, Destination::Settings), (5, Destination::Accounts), (6, Destination::Health)]
-		{
+		for (label, expected) in [
+			("General", Destination::Settings),
+			("Accounts", Destination::Accounts),
+			("Diagnostics", Destination::Health),
+		] {
+			let index = super::SETTINGS_SECTIONS
+				.iter()
+				.position(|(_, _, title)| *title == label)
+				.expect("rendered settings section");
 			let focused = shell.read_with(visual, |shell, _| shell.settings_focus[index].clone());
 
 			shell.update(visual, |shell, cx| shell.select_destination(Destination::Settings, cx));
@@ -8781,7 +8787,9 @@ mod tests {
 		let settings = &mut *visual;
 
 		settings.simulate_resize(gpui::size(gpui::px(920.), gpui::px(480.)));
-		settings.simulate_keystrokes("tab tab tab enter");
+		settings.update(crate::ui_frame::draw_current_frame);
+		let appearance = settings.debug_bounds("settings-section-Appearance").expect("Appearance");
+		settings.simulate_click(appearance.center(), gpui::Modifiers::default());
 		settings.update(crate::ui_frame::draw_current_frame);
 
 		let navigation = settings.debug_bounds("settings-navigation-pane").expect("navigation");

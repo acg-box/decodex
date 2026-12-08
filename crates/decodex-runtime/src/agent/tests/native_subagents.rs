@@ -164,18 +164,29 @@ async fn unowned_fork_mismatched_readback_and_cyclic_children_do_not_gain_author
 
 #[tokio::test]
 async fn native_children_do_not_inherit_agent_management_tools() {
-	let (mut agent, mut sent, _directory) =
-		tests::fixture_with_history(serde_json::json!({"child":child("child","opaque thread/1")}))
-			.await;
+	let history = serde_json::json!({"child":child("child","opaque thread/1")});
+	let (mut agent, _sent, _directory) = tests::fixture_with_history(history.clone()).await;
 
 	agent.start_agent("agent", "Coordinate").await.unwrap();
 
-	while sent.try_recv().is_ok() {}
-
-	agent.handle_event(ServerEvent::Request {id:RequestId::Number(71),method:"item/tool/call".into(),params:serde_json::json!({"threadId":"child","turnId":"opaque turn/1","tool":"agent_create_work","arguments":{"id":"forbidden","prompt":"execute"}})}).await.unwrap();
+	let mut sent = tests::attach_request_transport(
+		&mut agent,
+		history,
+		serde_json::json!({
+			"id": 71,
+			"method": "item/tool/call",
+			"params": {
+				"threadId": "child",
+				"turnId": "opaque turn/1",
+				"tool": "agent_list_work",
+				"arguments": {}
+			}
+		}),
+	)
+	.await;
 
 	assert!(agent.pending_requests.is_empty());
-	assert!(agent.store.get_agent_work_item("forbidden".into()).await.is_err());
+	assert_eq!(agent.store.list_agent_work_items().await.unwrap().len(), 1);
 
 	let mut refused = false;
 
@@ -183,6 +194,10 @@ async fn native_children_do_not_inherit_agent_management_tools() {
 		if request.get("method").is_none() {
 			assert_eq!(request["id"], 71);
 			assert_eq!(request["result"]["success"], false);
+			assert_eq!(
+				request["result"]["contentItems"][0]["text"],
+				"Agent management tools are available only to the owning manager thread."
+			);
 
 			refused = true;
 		} else {
