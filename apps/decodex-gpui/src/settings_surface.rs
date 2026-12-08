@@ -324,13 +324,15 @@ impl SettingsSurface {
 		};
 		let description = match surface {
 			Surface::Window => "Thin uses a flat tint; Liquid Glass uses macOS glass.",
-			Surface::InputBar | Surface::MenuBar => "",
+			Surface::InputBar => "Thin uses a flat tint. Liquid Glass adjusts with input focus.",
 			Surface::Popover =>
 				"Sets the material for workspace dialogs, menus, and hover previews.",
+			Surface::MenuBar => "",
 		};
 
 		ui_theme::settings_row()
 			.id(id)
+			.debug_selector(move || format!("{id}-row"))
 			.child(ui_theme::settings_label(surface.label(), description))
 			.child(Segmented::new(
 				format!("settings-segments-{}", surface.label()),
@@ -1869,6 +1871,16 @@ mod tests {
 			window.resize(gpui::size(gpui::px(800.), gpui::px(900.)));
 			window.draw(cx).clear(cx);
 		});
+		let assert_no_fixed_finish = |visual: &mut gpui::VisualTestContext| {
+			let input = visual.debug_bounds("input-bar-material-row").expect("input bar material");
+			let overlay = visual.debug_bounds("popover-material-row").expect("overlay material");
+			let gap = overlay.top() - input.bottom();
+			assert!(
+				gap.abs() <= gpui::px(2.),
+				"input material must be followed by the overlay row"
+			);
+		};
+		assert_no_fixed_finish(visual);
 
 		for target in [Surface::InputBar, Surface::Window] {
 			let id = if target == Surface::Window {
@@ -1893,6 +1905,7 @@ mod tests {
 			visual.debug_bounds("window-glass-Regular").is_none(),
 			"glass style has no effect on Thin"
 		);
+		assert_no_fixed_finish(visual);
 
 		for target in [Surface::Window, Surface::InputBar] {
 			let id = if target == Surface::Window {
