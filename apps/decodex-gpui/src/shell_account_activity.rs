@@ -373,6 +373,7 @@ mod tests {
 
 	#[gpui::test]
 	fn startup_warms_the_hidden_menu_overview_once(cx: &mut TestAppContext) {
+		use crate::account_profile::AccountProfileLoadState;
 		use decodex_protocol::{
 			CURRENT_VERSION, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId,
 		};
