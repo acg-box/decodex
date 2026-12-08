@@ -10,6 +10,7 @@ pub(crate) use assistant_settings::{
 };
 #[path = "agent_async_questions.rs"] mod async_questions;
 #[path = "agent_attached_branches.rs"] mod attached_branches;
+#[path = "agent_automations.rs"] mod automations;
 #[path = "agent_capabilities.rs"] mod capabilities;
 #[path = "agent_catalog_browser.rs"] pub(super) mod catalog_browser;
 #[path = "agent_composer.rs"] mod composer;
@@ -331,6 +332,7 @@ pub(crate) struct AgentSurface {
 	pub(super) startup_snapshot: Option<StartupSnapshot>,
 	startup_history: Option<HistoryRequest>,
 	snapshot: Option<AgentSnapshotDto>,
+	automations: automations::Panel,
 	assistant_settings: assistant_settings::Panel,
 	state: LoadState,
 	status_before_refresh: Option<LoadState>,
@@ -610,6 +612,7 @@ impl AgentSurface {
 			startup_snapshot: None,
 			startup_history: None,
 			snapshot: None,
+			automations: Default::default(),
 			assistant_settings: Default::default(),
 			state: LoadState::Idle,
 			status_before_refresh: None,
@@ -3041,6 +3044,7 @@ struct WorkspaceView {
 	arrival: WorkspaceArrival,
 	new_conversation: Option<String>,
 	browsing: bool,
+	automations_open: bool,
 	workspace_filter: Option<String>,
 	list_status: list_status::Filters,
 	new_conversation_workspace: Option<String>,
@@ -3114,6 +3118,7 @@ impl Default for WorkspaceView {
 			project_lead_picker: None,
 			new_conversation: None,
 			browsing: false,
+			automations_open: false,
 			workspace_filter: None,
 			list_status: Default::default(),
 			new_conversation_workspace: None,

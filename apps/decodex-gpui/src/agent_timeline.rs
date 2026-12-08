@@ -2099,7 +2099,6 @@ pub(super) struct Timeline {
 	history_groups: RefCell<Option<(u64, Rc<HistoryGroups>)>>,
 	arrival: ContentArrival,
 	preview: Preview,
-	schedule_inspection: Option<schedule::Inspection>,
 	input_receipts: InputReceipts,
 	pub task: Option<Task<()>>,
 	pub epoch: u64,
@@ -2322,7 +2321,6 @@ impl Timeline {
 
 	pub(super) fn cancel_read(&mut self) {
 		self.task = None;
-		self.schedule_inspection = None;
 
 		self.input_receipts.cancel_read();
 
@@ -2448,7 +2446,6 @@ impl Timeline {
 		self.revision = self.revision.wrapping_add(1);
 
 		self.preview.clear();
-		self.schedule_inspection = None;
 
 		self.viewport = Default::default();
 		self.arrivals = Default::default();
@@ -2555,7 +2552,6 @@ impl Timeline {
 		if self.binding.as_ref() != Some(&binding) {
 			self.expanded_turns.clear();
 			self.preview.clear();
-			self.schedule_inspection = None;
 			self.terminal_turns.clear();
 			self.scheduled_followup_turns.clear();
 		}

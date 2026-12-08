@@ -170,11 +170,12 @@ pub use self::{
 	agent_steer::{AgentSteerIdentity, AgentSteerReceiptResult},
 	agent_timeline::{
 		AgentCollaborationDto, AgentCollaborationResultDto, AgentOutputRate,
-		AgentScheduledFollowupOccurrence, AgentScheduledFollowupResult, AgentThreadMetrics,
-		AgentThreadTokenBreakdown, AgentTimelineAttachment, AgentTimelineAttachmentSource,
-		AgentTimelineContent, AgentTimelineEntry, AgentTimelineError, AgentTimelinePage,
-		AgentTimelinePromotedContent, AgentTimelineResult, AgentTimelineTurnOutcome,
-		AgentTurnTimingDto, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+		AgentScheduledFollowupResult, AgentThreadMetrics, AgentThreadTokenBreakdown,
+		AgentTimelineAttachment, AgentTimelineAttachmentSource, AgentTimelineContent,
+		AgentTimelineEntry, AgentTimelineError, AgentTimelinePage, AgentTimelinePromotedContent,
+		AgentTimelineResult, AgentTimelineTurnOutcome, AgentTurnTimingDto,
+		MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
 	},
 	agent_transcript::{
 		AgentTranscriptRequest, AgentTranscriptResult, MAX_TRANSCRIPT_BYTES, TRANSCRIPT_CHUNK_BYTES,
@@ -288,7 +289,8 @@ pub use agent_deliveries::{
 /// Exact service-tier identity shared with the provider and persistence boundaries.
 pub use decodex_core::ServiceTier;
 pub use decodex_core::{
-	ClientDraftError, ClientDraftSnapshot, ClientDraftStore, MAX_CLIENT_DRAFT_BYTES, guardian, work,
+	ClientDraftError, ClientDraftSnapshot, ClientDraftStore, MAX_CLIENT_DRAFT_BYTES,
+	contains_credential_material, guardian, work,
 };
 /// Shared global client settings; these do not change thread execution settings.
 pub use decodex_core::{
@@ -303,7 +305,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 21 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 22 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

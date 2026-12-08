@@ -19,10 +19,14 @@ pub(crate) enum AgentLocation {
 	},
 	WorkDetail(String),
 	Guardian,
+	Automations,
 }
 
 impl AgentSurface {
 	pub(crate) fn navigation_location(&self) -> AgentLocation {
+		if self.automations_open() {
+			return AgentLocation::Automations;
+		}
 		if self.workspace.browsing {
 			return if self.workspace.guardian_open {
 				AgentLocation::Guardian
@@ -88,7 +92,6 @@ impl AgentSurface {
 		if !self.can_restore_location(location) {
 			return false;
 		}
-
 		self.workspace.focused_work = false;
 		match location {
 			AgentLocation::Root | AgentLocation::Conversation { .. } => {
@@ -98,7 +101,7 @@ impl AgentSurface {
 					_ => (None, None),
 				};
 				let Some(work) = work.or_else(|| self.root_id()) else {
-					self.workspace.browsing = false;
+					self.show_conversation_view();
 					cx.notify();
 
 					return true;
@@ -121,7 +124,7 @@ impl AgentSurface {
 			},
 			AgentLocation::Agents { project } | AgentLocation::Work { project, .. } => {
 				self.cancel_dictation(cx);
-				self.workspace.browsing = true;
+				self.show_work_browser();
 				self.workspace.guardian_open = false;
 				self.workspace.portfolio_mode = matches!(location, AgentLocation::Work { .. });
 				self.workspace.workspace_filter = project.clone();
@@ -136,7 +139,7 @@ impl AgentSurface {
 			},
 			AgentLocation::WorkDetail(id) => {
 				self.cancel_dictation(cx);
-				self.workspace.browsing = true;
+				self.show_work_browser();
 				self.workspace.guardian_open = false;
 				self.workspace.portfolio_mode = true;
 				self.workspace.focused_work = true;
@@ -144,14 +147,46 @@ impl AgentSurface {
 				self.load_work_detail(id.clone(), cx);
 			},
 			AgentLocation::Guardian => {
-				self.workspace.browsing = true;
+				self.show_work_browser();
 				self.workspace.guardian_open = true;
+			},
+			AgentLocation::Automations => {
+				self.show_automations(cx);
+				return true;
 			},
 		}
 
 		cx.notify();
 
 		true
+	}
+
+	pub(super) fn automations_open(&self) -> bool {
+		self.workspace.browsing && self.workspace.automations_open
+	}
+
+	pub(super) fn show_automations(&mut self, cx: &mut Context<Self>) {
+		self.cancel_dictation(cx);
+		self.workspace.browsing = true;
+		self.workspace.automations_open = true;
+		cx.notify();
+	}
+
+	pub(super) fn close_automations(&mut self, cx: &mut Context<Self>) {
+		if self.automations_open() {
+			self.show_conversation_view();
+			cx.notify();
+		}
+	}
+
+	pub(super) fn show_conversation_view(&mut self) {
+		self.workspace.browsing = false;
+		self.workspace.automations_open = false;
+	}
+
+	fn show_work_browser(&mut self) {
+		self.workspace.browsing = true;
+		self.workspace.automations_open = false;
 	}
 }
 
@@ -160,6 +195,55 @@ mod tests {
 	use gpui::{AppContext as _, Focusable as _, TestAppContext};
 
 	use super::{AgentLocation, AgentSurface};
+
+	#[gpui::test]
+	fn sidebar_automations_preserves_the_chat_and_participates_in_history(cx: &mut TestAppContext) {
+		let (shell, visual) = crate::shell::tests::open_shell(cx);
+		let before = shell.update(visual, |s, cx| {
+			s.agent.update(cx, |a, cx| {
+				a.visual_workspace_fixture(cx);
+				a.open_navigation_conversation("verify", cx);
+				a.workspace.graph_visible = true;
+				a.workspace.graph_expanded = true;
+				a.navigation_location()
+			})
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let entry = visual.debug_bounds("navigation-automations").expect("Automations in sidebar");
+		visual.simulate_click(entry.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		shell.read_with(visual, |s, cx| {
+			let agent = s.agent.read(cx);
+			assert_eq!(agent.navigation_location(), AgentLocation::Automations);
+			assert!(agent.workspace.graph_expanded);
+		});
+		assert!(visual.debug_bounds("navigation-automations").is_some());
+		assert!(visual.debug_bounds("automations-page").is_some());
+		visual.simulate_keystrokes("escape");
+		shell.read_with(visual, |s, cx| {
+			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Automations);
+		});
+		visual.simulate_keystrokes("cmd-[");
+		shell.read_with(visual, |s, cx| {
+			let agent = s.agent.read(cx);
+			assert_eq!(agent.navigation_location(), before);
+			assert!(agent.workspace.graph_expanded);
+		});
+		visual.simulate_keystrokes("cmd-]");
+		shell.read_with(visual, |s, cx| {
+			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Automations);
+		});
+		shell.update(visual, |s, cx| {
+			s.agent.update(cx, |a, cx| {
+				a.open_navigation_conversation("verify", cx);
+				assert_eq!(a.navigation_location(), before);
+				assert!(!a.workspace.browsing);
+				let work = AgentLocation::Work { project: None, detail: None };
+				assert!(a.restore_location(&work, cx));
+				assert_eq!(a.navigation_location(), work);
+			});
+		});
+	}
 
 	#[gpui::test]
 	fn opening_a_conversation_releases_detached_list_focus_for_navigation(cx: &mut TestAppContext) {

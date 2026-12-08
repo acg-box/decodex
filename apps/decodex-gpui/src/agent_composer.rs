@@ -213,7 +213,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn escape_interrupt(&mut self, cx: &mut Context<Self>) {
-		if self.composer.read(cx).is_composing() {
+		if self.automations_open() || self.composer.read(cx).is_composing() {
 			return;
 		}
 		if self.dismiss_relation_usage_options(cx) {

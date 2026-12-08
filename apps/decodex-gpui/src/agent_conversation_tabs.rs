@@ -492,7 +492,7 @@ impl AgentSurface {
 		self.visual_workspace_fixture(cx);
 		self.work_board.graph = false;
 		self.workspace.graph_expanded = false;
-		self.workspace.browsing = false;
+		self.show_conversation_view();
 		let snapshot = self.snapshot.as_mut().expect("fixture snapshot");
 		let source =
 			snapshot.work_items.iter_mut().find(|work| work.id == root).expect("fixture root");
