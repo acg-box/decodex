@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T12:09:08.597Z
+    at: 2026-12-08T12:36:49.291Z
 sources:
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
@@ -53,26 +53,18 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-ae991159453be2ee0c611ac1
-    resource: repo://apps/decodex-gpui/src/bundled_daemon.rs
   - id: openwiki-source-e8596cc5aac62aa16bde932b
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-7a7e7b3407a8222085c2d27e
     resource: repo://apps/decodex-gpui/src/composer_input.rs
-  - id: openwiki-source-b182f3e38d255f7095486f93
-    resource: repo://apps/decodex-gpui/src/conversation_estimates.rs
   - id: openwiki-source-682f90c6d08ed3207257f1d5
     resource: repo://apps/decodex-gpui/src/conversations.rs
   - id: openwiki-source-0e4cbbd4351dea10ac5960fc
     resource: repo://apps/decodex-gpui/src/creation_defaults.rs
   - id: openwiki-source-ade4d2e52af67f3b8534ec9f
     resource: repo://apps/decodex-gpui/src/desktop_settings.rs
-  - id: openwiki-source-e35edd5b1333ca6cac9d3365
-    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
-  - id: openwiki-source-637c7bca2d6081d13843487a
-    resource: repo://apps/decodex-gpui/src/native_microphone_test.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
     resource: repo://apps/decodex-gpui/src/session_settings.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
@@ -81,10 +73,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_microphone.rs
   - id: openwiki-source-37be5bb3dc64279420e57b31
     resource: repo://apps/decodex-gpui/src/settings_native.rs
-  - id: openwiki-source-de666753614ba03227181179
-    resource: repo://apps/decodex-gpui/src/settings_power.rs
-  - id: openwiki-source-01fe9d0cb6097104e6008e6d
-    resource: repo://apps/decodex-gpui/src/settings_shortcuts.rs
   - id: openwiki-source-a16804a567889414868e5d67
     resource: repo://apps/decodex-gpui/src/settings_surface.rs
   - id: openwiki-source-175eb5a6c5aac2391d3a3716
@@ -99,24 +87,14 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_overlay.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-bc705b27a7d46516b92a1b51
-    resource: repo://apps/decodex-gpui/src/ui_appearance.rs
-  - id: openwiki-source-578689d05ded4a42f85b1fee
-    resource: repo://apps/decodex-gpui/src/ui_color_theme.rs
   - id: openwiki-source-fe671b38d0336d4630edcd46
     resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
-  - id: openwiki-source-2f256c95c226c1326d164ad3
-    resource: repo://apps/decodex-gpui/src/ui_feedback.rs
   - id: openwiki-source-2316e3cffd10487b54cd63f4
     resource: repo://apps/decodex-gpui/src/ui_material.rs
-  - id: openwiki-source-1b1f8653954117c3fd5fc77c
-    resource: repo://apps/decodex-gpui/src/ui_palette.rs
   - id: openwiki-source-546812ff3637690f4a184b89
     resource: repo://apps/decodex-gpui/src/ui_preferences.rs
   - id: openwiki-source-570564020f98df7a4d6d0b61
     resource: repo://apps/decodex-gpui/src/ui_theme.rs
-  - id: openwiki-source-978bd5b5574e406a4396ff36
-    resource: repo://apps/decodex-gpui/src/window_material.rs
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
     resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -217,7 +195,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T12:09:08.597Z" }
+generated: { by: "codex", at: "2026-12-08T12:30:51.948Z" }
 ---
 
 # Model selection and settings ownership
@@ -245,13 +223,13 @@ From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agen
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
-On startup, Decodex checks its required components. If Codex App Server, EGM, or Archify needs setup, select **Install required components** to continue. Components shows installation progress and the available actions. An interrupted first download returns to **Install**. An installed private runtime offers **Reinstall**. EGM help explains how to start a new chat to draft or review a design.
+Decodex checks Codex App Server, EGM and Archify at startup. The workspace opens when all three checks pass. If setup is required, select **Install required components** to authorize installation. The setup page shows progress and any installation error. Select **Retry installation** after a failure. **Settings > Components** shows the required components and the available maintenance actions. An installed private Codex runtime offers **Reinstall**.
 
 In **Settings > Agents > New conversations**, **Permissions** shows the selected mode. Open the menu for the four explanations and the Subagent inheritance rule. **Speed** uses the shared Standard, Fast and Ultrafast segmented control, with relative included usage and credits for the selected speed visible in its row. Codex uses this same speed default. These remain two compact setting rows with visible explanations.
 
-Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width. Each theme has a light and dark palette and follows the chosen **Color scheme**. Selecting a theme keeps that scheme. **System** follows your Mac’s appearance.
+Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width and can truncate long names. Each theme has a light and dark palette. Selecting a theme keeps the selected **Color scheme**. **System** follows your Mac’s appearance.
 
-In **Appearance > Materials**, you can choose **Thin**, **Classic Glass** or **Liquid Glass** for the window, input bar and overlays. The Thin window uses an opaque matte from the selected color theme. Classic Glass uses the macOS blur to show what is behind each surface. Its **Frosted** setting applies the full effect. **Soft** lets more of the background show through and keeps text and controls at full opacity. Overlays follow the window material and frost until you set the applicable overlay choice. The **Regular** and **Clear** controls are available for Liquid Glass.
+In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Glass** independently for the window, input bar and overlays. Menu bar cards offer **Thin** and **Liquid Glass**. The Thin window uses an opaque matte from the selected theme. Classic Glass uses macOS blur. **Frosted** applies the full effect. **Soft** lets more of the background show through while keeping text and controls at full opacity. The input bar shows its blur control when Classic Glass is selected. Window, overlay and menu bar Liquid Glass finishes offer **Regular** and **Clear**.
 
 Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace.
 
@@ -268,7 +246,7 @@ In the **Permissions** menu, arrow keys cycle through the options. Escape closes
 | App version and application updates | Settings > General > Updates |
 | Permissions and speed for new Agents | Settings > Agents |
 | Model, reasoning, search, voice and Goal for the selected Agent | Composer and Agent preferences |
-| Optional EGM component | Settings > Components |
+| Required Codex App Server, EGM and Archify components | Settings > Components |
 
 **Test microphone** shows the selected input’s level on your Mac. See [Subscription voice](../integrations/subscription-voice.md#ui-and-verification) for device selection, permission and test controls.
 
@@ -284,7 +262,7 @@ Menu-bar visibility and automatic task recaps are App-local preferences. The ser
 
 Automatic suggestions are enabled by default. Turning the switch off prevents future automatic requests. Turning it back on can restore a suggestion for the latest completed answer in the current empty composer. Tab acceptance still creates an undoable draft and never sends it. This setting does not turn on content export or the deferred messaging experiments.
 
-After an application restart, reading history does not mean that the native source is loaded for sampling. The service checks that exact source before `thread/sample`. It can load a dormant source with `thread/resume`, without adding input or changing its settings, then binds the sample to the new native revision. It does not load an unloaded active native goal because resume could continue that goal. The source requirement in `codex-runtime.lock.json` is upstream commit `392ced7d3a9160fd35d40c606359869215f50522`; that native sampling interface requires a loaded persistent root. The desktop still waits for a successful completed answer and an empty editor, and rejects stale results after a source change.
+After an application restart, reading history does not mean that the native source is loaded for sampling. The service checks that exact source before `thread/sample`. It can load a dormant source with `thread/resume`, without adding input or changing its settings, then binds the sample to the new native revision. It does not load an unloaded active native goal because resume could continue that goal. The native sampling interface requires a loaded persistent root. The repository records the reviewed development requirement in [the Codex runtime lock](../../codex-runtime.lock.json). The desktop still waits for a successful completed answer and an empty editor, and rejects stale results after a source change.
 
 See [interface geometry and motion](../architecture/design-language.md) for shared suggestion wrapping, unknown-model display and activity-surface rules.
 
