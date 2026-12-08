@@ -236,7 +236,7 @@ mod tests {
 				profile.account_revision = row.account_revision;
 				refreshed.push(snapshot);
 			}
-			s.refresh_expanded_activity();
+			s.refresh_expanded_activity(false);
 			cx.notify();
 			refreshed
 		});

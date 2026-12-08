@@ -17,6 +17,7 @@ const PROJECTION_SETTLE: Duration = Duration::from_millis(250);
 #[derive(Default)]
 pub(super) struct MenuAccounts {
 	pub(super) visible: bool,
+	pub(super) overview_prepared_for: Option<u64>,
 	pub(super) emails: Emails,
 	source: Option<(ClientProfile, u64)>,
 	projection: CodexProjection,
@@ -49,7 +50,7 @@ impl Shell {
 		self.menu_accounts.visible = visible;
 		self.update_controller_poll_visibility();
 		if visible {
-			self.set_account_views_active(true);
+			self.set_account_views_active(true, cx);
 			self.menu_accounts.emails.visible =
 				crate::ui_preferences::string(PRIVACY_KEY, None).as_deref() == Some("visible");
 		} else {
@@ -60,7 +61,7 @@ impl Shell {
 			}
 			self.reset_cards.cancel_confirmation();
 			if !self.settings_open() || self.settings_selected != Destination::Accounts {
-				self.set_account_views_active(false);
+				self.set_account_views_active(false, cx);
 			}
 		}
 		self.synchronize_accounts();

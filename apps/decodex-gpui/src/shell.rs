@@ -446,6 +446,10 @@ impl Shell {
 			shell.agent.update(cx, |agent, cx| agent.open_portfolio_work(review.0.clone(), cx));
 		})
 		.detach();
+		cx.observe(&settings, |shell, _, cx| {
+			shell.set_account_views_active(shell.account_views_visible(), cx);
+		})
+		.detach();
 		settings.update(cx, |settings, cx| {
 			settings.bind_native_agent(agent.clone(), cx);
 			settings.bind_agent(&agent, cx);
@@ -1213,10 +1217,7 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) {
 		self.account_profile_controller = account_profile;
-		self.account_profile_controller.observe_account_rows(
-			self.menu_accounts.visible
-				|| (self.settings_open() && self.settings_selected == Destination::Accounts),
-		);
+		self.account_profile_controller.observe_account_rows(self.account_views_visible());
 		self.account_profile = self.account_profile_controller.snapshot();
 
 		cx.notify();
@@ -1253,11 +1254,9 @@ impl Shell {
 		self.accounts_controller = accounts;
 		self.account_status = None;
 		self.account_status_target = None;
+		self.menu_accounts.overview_prepared_for = None;
 
-		self.set_account_views_active(
-			self.menu_accounts.visible
-				|| (self.settings_open() && self.settings_selected == Destination::Accounts),
-		);
+		self.set_account_views_active(self.account_views_visible(), cx);
 
 		self.synchronize_accounts();
 		cx.notify();
@@ -1267,8 +1266,13 @@ impl Shell {
 		self.accounts = self.accounts_controller.snapshot();
 	}
 
-	fn set_account_views_active(&self, active: bool) {
-		if active {
+	fn account_views_visible(&self) -> bool {
+		self.menu_accounts.visible
+			|| (self.settings_open() && self.settings_selected == Destination::Accounts)
+	}
+
+	fn set_account_views_active(&self, active: bool, cx: &App) {
+		if active || self.settings.read(cx).prepares_menu_bar_accounts() {
 			self.accounts_controller.activate();
 		} else {
 			self.accounts_controller.deactivate();
@@ -1377,11 +1381,11 @@ impl Shell {
 			self.expanded_accounts.insert(account);
 		}
 
-		self.refresh_expanded_activity();
+		self.refresh_expanded_activity(self.settings.read(cx).prepares_menu_bar_accounts());
 		cx.notify();
 	}
 
-	fn refresh_expanded_activity(&mut self) {
+	fn refresh_expanded_activity(&mut self, menu_bar_enabled: bool) {
 		self.expanded_accounts
 			.retain(|id| self.accounts.accounts.iter().any(|a| &a.account_id == id));
 		// Account revisions also change when routing refreshes credentials. Keep saved
@@ -1395,13 +1399,43 @@ impl Shell {
 
 		let account_settings =
 			self.settings_open() && self.settings_selected == Destination::Accounts;
+		let prefetch_generation = match self.connection {
+			ConnectionView::Online { generation, .. }
+				if menu_bar_enabled
+					&& self.accounts.load == AccountsLoadState::Ready
+					&& self.menu_accounts.overview_prepared_for != Some(generation) =>
+				Some(generation),
+			_ => None,
+		};
+		let needs_initial_read = |account: &AccountDto| {
+			self.account_activity
+				.get(&account.account_id)
+				.is_none_or(|activity| activity.current(account).is_none())
+		};
+		if let Some(generation) = prefetch_generation
+			&& !self.accounts.accounts.is_empty()
+			&& !self.accounts.accounts.iter().any(needs_initial_read)
+		{
+			self.menu_accounts.overview_prepared_for = Some(generation);
+			if self.account_activity.values().any(|activity| activity.usage().is_some())
+				&& self
+					.accounts
+					.accounts
+					.iter()
+					.all(|account| self.account_activity[&account.account_id].usage_loaded(account))
+			{
+				crate::frame_trace::startup_once!("menu-overview-ready");
+			}
+		}
 		let next = self.accounts.accounts.iter().find(|account| {
-			(self.menu_accounts.visible
-				|| (account_settings && self.expanded_accounts.contains(&account.account_id)))
-				&& self.account_activity.get(&account.account_id).is_none_or(|activity| {
-					activity.current(account).is_none()
-						|| activity.captured_at.elapsed() >= Duration::from_secs(30)
-				})
+			let visible = self.menu_accounts.visible
+				|| (account_settings && self.expanded_accounts.contains(&account.account_id));
+			let stale = self
+				.account_activity
+				.get(&account.account_id)
+				.is_some_and(|activity| activity.captured_at.elapsed() >= Duration::from_secs(30));
+			((visible || prefetch_generation.is_some()) && needs_initial_read(account))
+				|| (visible && stale)
 		});
 
 		if let Some(account) = next {
@@ -1430,6 +1464,7 @@ impl Shell {
 
 			self.account_profile = self.account_profile_controller.snapshot();
 		}
+		self.update_controller_poll_visibility();
 	}
 
 	fn record_account_activity(&mut self, snapshot: AccountProfileSnapshot) {
@@ -2038,7 +2073,7 @@ impl Shell {
 
 		match destination {
 			Destination::Accounts => {
-				self.set_account_views_active(true);
+				self.set_account_views_active(true, cx);
 				self.synchronize_accounts();
 			},
 			Destination::Health => self.health_query.activate(),
@@ -2055,7 +2090,7 @@ impl Shell {
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
 			Destination::Accounts if !self.menu_accounts.visible =>
-				self.set_account_views_active(false),
+				self.set_account_views_active(false, cx),
 			_ => {},
 		}
 	}
@@ -2340,7 +2375,10 @@ pub(crate) struct LifecycleOwner {
 
 impl Shell {
 	fn update_controller_poll_visibility(&self) {
-		let visible = self.workspace_visible || self.menu_accounts.visible;
+		let preparing_overview = self.account_profile.load == AccountProfileLoadState::Loading
+			&& matches!(self.connection, ConnectionView::Online { generation, .. }
+				if self.menu_accounts.overview_prepared_for != Some(generation));
+		let visible = self.workspace_visible || self.menu_accounts.visible || preparing_overview;
 		self.controller_poll_visible.send_if_modified(|current| {
 			if *current == visible {
 				return false;
@@ -3188,7 +3226,7 @@ fn poll_controllers(shell: &WeakEntity<Shell>, cx: &mut AsyncApp) {
 		}
 
 		shell.poll_menu_accounts(cx);
-		shell.refresh_expanded_activity();
+		shell.refresh_expanded_activity(shell.settings.read(cx).prepares_menu_bar_accounts());
 
 		if desktop_settings != shell.desktop_settings_snapshot {
 			shell.desktop_settings_snapshot = desktop_settings;
