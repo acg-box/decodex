@@ -1,0 +1,7 @@
+Source: https://github.com/zed-industries/zed/tree/0df3247a974614936f54feb8eab682ba61ced894/crates/gpui_macos
+License: Apache-2.0. See LICENSE-APACHE.
+
+The standalone manifest keeps the other GPUI packages at the same upstream
+revision. The local changes under src/window route input and frame scheduling
+for a GPUIView hosted by a different NSWindow. Review them when updating the
+GPUI pin.

@@ -15,7 +15,43 @@ use toml as _;
 use toml_edit as _;
 
 use decodex_core::{ConfigError, DecodexConfig, DecodexRoot, PathError};
+#[cfg(target_os = "macos")]
+use decodex_core::{DecodexClientConfig, ProcessExecutionAuthorization, ServerIdentity};
 use support::TestRoot;
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bundled_desktop_initializes_a_new_profile_once() {
+	let fixture = TestRoot::new();
+	let paths = &fixture.paths;
+	assert!(DecodexClientConfig::load(paths).is_err());
+	let original_authority = ProcessExecutionAuthorization::load_or_create(paths).unwrap();
+	let original_identity = ServerIdentity::load_or_create(paths).unwrap();
+
+	for _ in 0..2 {
+		let config = DecodexClientConfig::load_or_initialize_local(paths).unwrap();
+		assert_eq!(config.active_profile_name().as_str(), "local");
+		assert!(DecodexConfig::load(paths).is_ok());
+		assert_eq!(ServerIdentity::load(paths).unwrap(), original_identity);
+		assert_eq!(ProcessExecutionAuthorization::load(paths).unwrap(), original_authority);
+	}
+	assert!(!paths.product_database_file().exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bundled_desktop_does_not_create_execution_authority_for_existing_state() {
+	let fixture = TestRoot::new();
+	let paths = &fixture.paths;
+	paths.ensure_local_transport_layout().unwrap();
+	let mut journal = paths.product_database_file().into_os_string();
+	journal.push("-wal");
+	fs::write(&journal, "restored state").unwrap();
+
+	DecodexClientConfig::load_or_initialize_local(paths).unwrap();
+	assert!(!paths.process_execution_authorization_file().exists());
+	assert_eq!(fs::read_to_string(journal).unwrap(), "restored state");
+}
 
 #[test]
 fn every_owned_path_is_derived_below_the_decodex_root() {

@@ -7,6 +7,7 @@ mod audio;
 #[cfg(target_os = "macos")]
 #[path = "native_dictation_capture.rs"]
 mod dictation_capture;
+#[path = "native_microphone_test.rs"] mod microphone_test;
 #[cfg(target_os = "macos")]
 #[path = "native_voice_transport.rs"]
 mod transport;
@@ -18,7 +19,7 @@ use std::{
 	time::Duration,
 };
 
-use gpui::{AnyElement, Bounds, KeyDownEvent, prelude::FluentBuilder as _};
+use gpui::{AnyElement, Bounds, prelude::FluentBuilder as _};
 use raw_window_handle as _;
 use serde_json::Value;
 use tokio::runtime::Builder;
@@ -31,19 +32,21 @@ use crate::{
 		agent_surface,
 		agent_surface::{
 			AgentClient, AgentHistoryResult, AgentSurface, Context, EntityId, InteractiveElement,
-			IntoElement, ParentElement, Role, SmoothControl, StatefulInteractiveElement, Styled,
-			Window, text_reveal::StreamingText, ui_theme, voice::history::VoiceBlock,
+			IntoElement, ParentElement, Role, StatefulInteractiveElement, Styled, Window,
+			text_reveal::StreamingText, ui_theme, voice::history::VoiceBlock,
 		},
 	},
 	ui_feedback::Feedback,
-	ui_loading, ui_motion,
-	ui_theme::{BODY_LINE_HEIGHT, HOVER_FILL, MESSAGE_GAP},
+	ui_loading, ui_motion, ui_preferences,
+	ui_theme::{BODY_LINE_HEIGHT, MESSAGE_GAP},
 };
 use decodex_protocol::{
 	AgentHistoryEntryDto, AgentTimelineContent, AgentTimelineEntry, AgentVoiceOptions,
 	AgentVoicePhase, AgentVoicePresentation, AgentVoiceRequest, AgentVoiceStatus, HistoryText,
 	VoiceSdp,
 };
+
+pub(crate) use microphone_test::{MicrophoneTest, MicrophoneTestUpdate};
 
 pub(super) struct VoiceUi {
 	options: AgentVoiceOptions,
@@ -176,9 +179,9 @@ impl Media {
 		unsafe { (self.command_fn)(self.host, text.as_ptr()) }
 	}
 
-	pub(super) fn poll(&mut self) -> Option<Value> {
+	fn poll_platform(&mut self) -> Option<Value> {
 		// SAFETY: native event data lives until the next poll/destroy; copy it immediately.
-		let platform: Option<Value> = unsafe {
+		unsafe {
 			let event = (self.poll_fn)(self.host);
 
 			if event.is_null() {
@@ -186,16 +189,11 @@ impl Media {
 			} else {
 				serde_json::from_slice(std::ffi::CStr::from_ptr(event).to_bytes()).ok()
 			}
-		};
+		}
+	}
 
-		if let Some(event) = platform {
-			if event["type"] == "dictation_prepare_authorized" {
-				if let Some(device) = event["device"].as_u64().and_then(|v| u32::try_from(v).ok()) {
-					dictation_capture::Capture::prepare(device);
-				}
-
-				return None;
-			}
+	pub(super) fn poll(&mut self) -> Option<Value> {
+		if let Some(event) = self.poll_platform() {
 			if event["type"] == "dictation_authorized" {
 				let started = event["device"]
 					.as_u64()
@@ -271,14 +269,24 @@ impl Media {
 	}
 }
 
-impl Media {
-	pub(super) fn prepare_input(window: &Window, input: &str) {
-		if let Ok(mut media) = Self::new(window) {
-			media.command(serde_json::json!({"operation":"prepare","input":input}));
+pub(crate) fn capture_inputs(window: &Window) -> Result<Vec<String>, String> {
+	const UNAVAILABLE: &str = "Could not list microphones. Reopen to try again.";
+	let unavailable = || UNAVAILABLE.to_owned();
+	let mut media = Media::new(window).map_err(|()| unavailable())?;
 
-			let _ = media.poll();
-		}
+	if !media.command(serde_json::json!({"operation":"devices"})) {
+		return Err(unavailable());
 	}
+
+	let event = media.poll().filter(|event| event["type"] == "devices").ok_or_else(unavailable)?;
+
+	if let Some(message) = event["message"].as_str() {
+		return Err(message.to_owned());
+	}
+
+	let inputs = event["inputs"].as_array().ok_or_else(unavailable)?;
+
+	Ok(inputs.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect())
 }
 
 #[cfg(all(target_os = "macos", not(test)))]
@@ -525,7 +533,9 @@ impl AgentSurface {
 			},
 		};
 
-		if !media.command(serde_json::json!({"operation":"start","input":self.audio_input})) {
+		let input = ui_preferences::microphone_input(cx);
+
+		if !media.command(serde_json::json!({"operation":"start","input":input})) {
 			crate::frame_trace::voice_event("host_start_failed");
 			self.feedback = Feedback::error("The audio host could not start.");
 
@@ -723,101 +733,6 @@ impl AgentSurface {
 		}
 
 		cx.notify();
-	}
-
-	pub(super) fn open_audio_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-		if self.composer_menu == Some("microphone") {
-			self.composer_menu = Some("attachments");
-			self.composer_menu_content = self.composer_menu;
-
-			cx.notify();
-
-			return;
-		}
-
-		if let Ok(mut media) = Media::new(window) {
-			media.command(serde_json::json!({"operation":"devices"}));
-
-			while let Some(event) = media.poll() {
-				if event["type"] == "devices" {
-					if let Some(message) = event["message"].as_str() {
-						self.feedback = Feedback::warning(message);
-					}
-
-					self.audio_inputs = event["inputs"]
-						.as_array()
-						.map(|values| {
-							values.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
-						})
-						.unwrap_or_default();
-				}
-			}
-		}
-
-		self.composer_menu = Some("microphone");
-		self.composer_menu_content = self.composer_menu;
-
-		cx.notify();
-	}
-
-	pub(super) fn audio_palette(&self, cx: &mut Context<Self>) -> AnyElement {
-		let mut inputs = vec![String::new()];
-
-		inputs.extend(self.audio_inputs.clone());
-
-		gpui::div()
-			.id("microphone-device-list")
-			.max_h(gpui::px(168.))
-			.overflow_y_scroll()
-			.flex()
-			.flex_col()
-			.gap(gpui::px(2.))
-			.children(inputs.into_iter().enumerate().map(|(i, input)| {
-				let selected = input == self.audio_input;
-				let keyboard_input = input.clone();
-				let label =
-					if input.is_empty() { "System default".to_owned() } else { input.clone() };
-
-				gpui::div()
-					.id(("microphone-input", i))
-					.role(Role::Button)
-					.tab_index(0)
-					.aria_label(format!("Use {label}"))
-					.h(gpui::px(28.))
-					.px(gpui::px(6.))
-					.rounded(gpui::px(6.))
-					.flex()
-					.items_center()
-					.gap(gpui::px(8.))
-					.cursor_pointer()
-					.text_size(gpui::px(12.))
-					.child(gpui::div().flex_1().min_w_0().text_ellipsis().child(label))
-					.child(gpui::div().w(gpui::px(12.)).child(if selected { "✓" } else { "" }))
-					.hover(|d| d.bg(crate::ui_theme::rgba(HOVER_FILL)))
-					.on_key_down(cx.listener(move |s, e: &KeyDownEvent, window, cx| {
-						if ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-							s.audio_input = keyboard_input.clone();
-
-							if s.voice.is_none() && s.dictation.is_none() {
-								Media::prepare_input(window, &s.audio_input);
-							}
-
-							cx.stop_propagation();
-							cx.notify();
-						}
-					}))
-					.on_click(cx.listener(move |s, _, window, cx| {
-						s.audio_input = input.clone();
-
-						if s.voice.is_none() && s.dictation.is_none() {
-							Media::prepare_input(window, &s.audio_input);
-						}
-
-						cx.notify();
-					}))
-					.smooth()
-			}))
-			.into_any_element()
 	}
 
 	pub(super) fn voice_owner(&self) -> Option<&str> {
@@ -2034,6 +1949,7 @@ mod tests {
 					delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(100.))),
 					..Default::default()
 				},
+				None,
 				cx,
 			);
 

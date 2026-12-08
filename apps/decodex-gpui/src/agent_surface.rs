@@ -159,6 +159,7 @@ use voice::{
 	CaptionHistory, VoiceUi,
 	history::{self, ReadingSpace, VoiceBlock},
 };
+pub(crate) use voice::{MicrophoneTest, MicrophoneTestUpdate, capture_inputs};
 use workspace::PageView;
 
 const DELIVERY_UNCONFIRMED: &str =
@@ -297,8 +298,6 @@ pub(crate) struct AgentSurface {
 	sample: sample::Panel,
 	prompt_edit: prompt_edit::Panel,
 	automatic_recap: Automatic,
-	audio_inputs: Vec<String>,
-	audio_input: String,
 	dictation: Option<DictationUi>,
 	dictation_task: Option<Task<()>>,
 	activity_detail: ActivityDetailState,
@@ -514,8 +513,6 @@ impl AgentSurface {
 			sample: Default::default(),
 			prompt_edit: Default::default(),
 			automatic_recap: Default::default(),
-			audio_inputs: Vec::new(),
-			audio_input: String::new(),
 			dictation: None,
 			dictation_task: None,
 			activity_detail: Default::default(),
@@ -2946,6 +2943,7 @@ impl SurfacePresentations {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Catalog {
 	Archived,
+	Automations,
 	Codex,
 }
 
@@ -3016,6 +3014,7 @@ impl AgentSurface {
 	) -> AnyElement {
 		match catalog {
 			Catalog::Archived => self.render_archive_catalog(width, cx),
+			Catalog::Automations => self.render_automations(width, cx),
 			Catalog::Codex => self.render_thread_registration(width, cx),
 		}
 	}
@@ -3047,7 +3046,6 @@ struct WorkspaceView {
 	arrival: WorkspaceArrival,
 	new_conversation: Option<String>,
 	browsing: bool,
-	automations_open: bool,
 	workspace_filter: Option<String>,
 	list_status: list_status::Filters,
 	new_conversation_workspace: Option<String>,
@@ -3121,7 +3119,6 @@ impl Default for WorkspaceView {
 			project_lead_picker: None,
 			new_conversation: None,
 			browsing: false,
-			automations_open: false,
 			workspace_filter: None,
 			list_status: Default::default(),
 			new_conversation_workspace: None,

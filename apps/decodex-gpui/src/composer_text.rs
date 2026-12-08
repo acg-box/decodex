@@ -5,13 +5,10 @@ use std::{mem, ops::Range};
 use gpui::{AvailableSpace, DispatchPhase, MouseMoveEvent, Size, TextAlign, TextStyle};
 use ui_theme::{BODY_LINE_HEIGHT, BODY_SIZE, COMPOSER_SUGGESTION_GAP};
 
-use crate::{
-	composer_input::{
-		self, App, Bounds, ComposerInput, Element, ElementId, ElementInputHandler, Entity,
-		GlobalElementId, InspectorElementId, LayoutId, Pixels, Point, SharedString, Style, TextRun,
-		UnderlineStyle, Window, WrappedLine, cursor, hint::SuggestionActions, ui_theme,
-	},
-	ui_motion,
+use crate::composer_input::{
+	self, App, Bounds, ComposerInput, Element, ElementId, ElementInputHandler, Entity,
+	GlobalElementId, InspectorElementId, LayoutId, Pixels, Point, SharedString, Style, TextRun,
+	UnderlineStyle, Window, WrappedLine, cursor, hint::SuggestionActions, ui_theme,
 };
 
 pub(super) struct ComposerTextElement {
@@ -113,7 +110,7 @@ impl Element for ComposerTextElement {
 		let caret_after_wrap = input.caret_after_wrap;
 		let draw_cursor = cursor::eligible(
 			focus.is_focused(window),
-			window.is_window_active() && ui_motion::application_active(),
+			cursor::window_accepts_caret(window),
 			selection.is_empty(),
 		);
 		let next = composer_input::next_boundary(&input.content, input.cursor_offset());

@@ -10,8 +10,8 @@ use std::{
 };
 
 use gpui::{
-	AnyElement, Context, FontWeight, IntoElement, KeyDownEvent, MouseMoveEvent, Render, Role, Task,
-	Window,
+	AccessibleAction, AnyElement, App, Context, FontWeight, IntoElement, KeyDownEvent,
+	MouseMoveEvent, Render, Role, Task, WeakEntity, Window,
 	prelude::{
 		FluentBuilder, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
 	},
@@ -81,6 +81,14 @@ struct PillFrame {
 	details_opacity: f32,
 	canvas: Extent,
 	clip_x: f32,
+	inline: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToggleTarget {
+	InTree,
+	NativePointer,
+	WorkspaceKeyboard,
 }
 
 pub(crate) struct PerformanceIsland {
@@ -286,6 +294,15 @@ impl PerformanceIsland {
 		self.expansion = Expansion::Closed;
 	}
 
+	pub(crate) fn dismiss_open(&mut self, cx: &mut Context<Self>) -> bool {
+		if !self.expansion.is_open() {
+			return false;
+		}
+		self.close();
+		cx.notify();
+		true
+	}
+
 	fn hover_pill(
 		&mut self,
 		activity: Activity,
@@ -325,6 +342,7 @@ impl PerformanceIsland {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let (control, surface, _, _, _) = activity.ids();
+		let inline = ui_motion::inline_material_available();
 		let expanded = content.expandable()
 			&& self.expanded(activity)
 			&& allocation.presentation == Presentation::Expanded;
@@ -346,16 +364,34 @@ impl PerformanceIsland {
 			details_opacity,
 			canvas,
 			clip_x,
+			inline,
 		};
+		// The native foreground belongs to a parked GPUI renderer. Keep one
+		// accessible and keyboard-operable toggle in the workspace's own tree.
 		let owner = cx.entity().downgrade();
+		let keyboard_toggle = inline.then(|| {
+			Self::toggle_control(
+				&owner,
+				activity,
+				content,
+				expanded,
+				ToggleTarget::WorkspaceKeyboard,
+			)
+			.absolute()
+			.inset_0()
+		});
 		let dismiss = owner.clone();
 		let content = content.clone();
+		// The collapsed readout's label covers its visible values. Expanded
+		// charts and detail rows have their own refresh and animation cadence.
+		let content_key = (!expanded && fraction == 0.).then(|| content.label().to_owned().into());
 		gpui::div()
 			.debug_selector(move || control.into())
 			.relative()
 			.w(gpui::px(width))
 			.h(gpui::px(CAPSULE_HEIGHT))
 			.flex_none()
+			.when_some(keyboard_toggle, |d, toggle| d.child(toggle))
 			.child(
 				gpui::deferred(
 					gpui::div()
@@ -375,11 +411,7 @@ impl PerformanceIsland {
 												- CAPSULE_HEIGHT / 2.),
 								),
 								move |window, cx| {
-									owner
-										.update(cx, |island, cx| {
-											island.pill_surface(frame, &content, window, cx)
-										})
-										.unwrap_or_else(|_| gpui::div().into_any_element())
+									Self::pill_surface(&owner, frame, &content, window, cx)
 								},
 								move |cx| {
 									let _ = dismiss.update(cx, |island, cx| {
@@ -394,6 +426,9 @@ impl PerformanceIsland {
 									});
 								},
 							)
+							.inline()
+							.retain_behind_modal()
+							.reuse_content_with_key(content_key)
 							.clip(gpui::Bounds::new(
 								gpui::point(gpui::px(clip_x), gpui::px(0.)),
 								gpui::size(gpui::px(width), gpui::px(height)),
@@ -402,16 +437,72 @@ impl PerformanceIsland {
 				)
 				.with_priority(2),
 			)
-			.when_some(self.titlebar.as_ref(), |d, titlebar| d.child(titlebar.control()))
+			.when_some(self.titlebar.as_ref().filter(|_| !inline), |d, titlebar| {
+				d.child(titlebar.control())
+			})
 			.into_any_element()
 	}
 
+	fn toggle_control(
+		owner: &WeakEntity<Self>,
+		activity: Activity,
+		content: &readout::Content,
+		expanded: bool,
+		target: ToggleTarget,
+	) -> gpui::Stateful<gpui::Div> {
+		let (_, _, toggle, _, _) = activity.ids();
+		let expandable = content.expandable();
+		let semantic = target != ToggleTarget::NativePointer;
+		let toggle_activity = {
+			let owner = owner.clone();
+			move |cx: &mut App| {
+				let _ = owner.update(cx, |s, cx| {
+					s.toggle(activity);
+					cx.notify();
+				});
+			}
+		};
+		gpui::div()
+			.id(toggle)
+			.debug_selector(move || toggle.into())
+			.when(semantic, |d| {
+				d.role(if expandable { Role::Button } else { Role::Group })
+					.aria_label(content.label().to_owned())
+					.aria_expanded(expanded)
+			})
+			.when(expandable && target != ToggleTarget::WorkspaceKeyboard, |d| {
+				let toggle = toggle_activity.clone();
+				d.cursor_pointer().on_click(move |_, _, cx| toggle(cx))
+			})
+			.when(expandable && target == ToggleTarget::WorkspaceKeyboard, |d| {
+				let toggle = toggle_activity.clone();
+				d.capture_any_mouse_down(|_, window, _| window.prevent_default())
+					.on_a11y_action(AccessibleAction::Click, move |_, _, cx| toggle(cx))
+			})
+			.when(expandable && semantic, |d| {
+				let owner = owner.clone();
+				d.tab_index(0).on_key_down(move |event: &KeyDownEvent, _, cx| {
+					match event.keystroke.key.as_str() {
+						"enter" | "space" => toggle_activity(cx),
+						"escape" => {
+							let _ = owner.update(cx, |s, cx| {
+								s.close();
+								cx.notify();
+							});
+						},
+						_ => return,
+					}
+					cx.stop_propagation();
+				})
+			})
+	}
+
 	fn pill_surface(
-		&self,
+		owner: &WeakEntity<Self>,
 		frame: PillFrame,
 		content: &readout::Content,
 		window: &mut Window,
-		cx: &mut Context<Self>,
+		cx: &mut App,
 	) -> AnyElement {
 		let PillFrame {
 			activity,
@@ -422,8 +513,9 @@ impl PerformanceIsland {
 			details_opacity,
 			canvas,
 			clip_x,
+			inline,
 		} = frame;
-		let (_, surface, toggle, _, _) = activity.ids();
+		let (_, surface, _, _, _) = activity.ids();
 		let expandable = content.expandable();
 		let header = content.header(
 			((width - content.sizing().minimal)
@@ -432,7 +524,9 @@ impl PerformanceIsland {
 			width - 2.,
 		);
 		let body =
-			(expandable && details_opacity > 0.001).then(|| content.details(self, window, cx));
+			(expandable && details_opacity > 0.001).then(|| content.details(owner, window, cx));
+		let move_owner = owner.clone();
+		let hover_owner = owner.clone();
 		let surface = gpui::div()
 			.id(surface)
 			.debug_selector(move || surface.into())
@@ -457,59 +551,48 @@ impl PerformanceIsland {
 			.whitespace_nowrap()
 			.text_color(ui_theme::rgb(TEXT))
 			.font_features(ui_theme::tabular_figures())
-			.on_mouse_move(cx.listener(move |s, event: &MouseMoveEvent, _, cx| {
+			.on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
 				if event.pressed_button.is_none() && !cx.has_active_drag() {
-					s.hover_pill(activity, expandable, true, cx);
+					let _ = move_owner.update(cx, |s, cx| {
+						s.hover_pill(activity, expandable, true, cx);
+					});
 				}
-			}))
-			.on_hover(cx.listener(move |s, hovered, _, cx| {
+			})
+			.on_hover(move |hovered, _, cx| {
 				// Native MouseExited does not clear GPUI's last in-window position.
 				// Only a real movement can reopen; layout-derived hover can only close.
 				if !hovered {
-					s.hover_pill(activity, expandable, false, cx);
+					let _ = hover_owner.update(cx, |s, cx| {
+						s.hover_pill(activity, expandable, false, cx);
+					});
 				}
-			}))
+			})
 			.when(expanded, |d| {
-				d.on_mouse_down_out(cx.listener(move |s, _, _, cx| {
-					if s.activity == activity {
-						s.close();
-						cx.notify();
-					}
-				}))
+				let owner = owner.clone();
+				d.on_mouse_down_out(move |_, _, cx| {
+					let _ = owner.update(cx, |s, cx| {
+						if s.activity == activity {
+							s.close();
+							cx.notify();
+						}
+					});
+				})
 			})
 			.child(
-				gpui::div()
-					.id(toggle)
-					.debug_selector(move || toggle.into())
-					.role(if expandable { Role::Button } else { Role::Group })
-					.aria_label(content.label().to_owned())
-					.aria_expanded(expanded)
-					.h(gpui::px(CAPSULE_HEIGHT - 2.))
-					.w_full()
-					.flex_none()
-					.flex()
-					.items_center()
-					.justify_center()
-					.when(expandable, |d| {
-						d.tab_index(0)
-							.cursor_pointer()
-							.on_click(cx.listener(move |s, _, _, cx| {
-								s.toggle(activity);
-								cx.notify();
-							}))
-							.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-								if ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-									s.toggle(activity);
-								} else if e.keystroke.key == "escape" {
-									s.close();
-								} else {
-									return;
-								}
-								cx.notify();
-								cx.stop_propagation();
-							}))
-					})
-					.child(header),
+				Self::toggle_control(
+					owner,
+					activity,
+					content,
+					expanded,
+					if inline { ToggleTarget::NativePointer } else { ToggleTarget::InTree },
+				)
+				.h(gpui::px(CAPSULE_HEIGHT - 2.))
+				.w_full()
+				.flex_none()
+				.flex()
+				.items_center()
+				.justify_center()
+				.child(header),
 			)
 			.when_some(body, |d, body| {
 				d.child(

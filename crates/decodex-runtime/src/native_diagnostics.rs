@@ -1,29 +1,56 @@
 //! Refresh-only native diagnostics from the existing supervised process.
+#[path = "native_capability_diagnostics.rs"] mod capabilities;
+
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::time;
+use tokio::time::{self, Instant};
 
+use crate::native_preparation::PreparationState;
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use decodex_core::ProcessGenerationId;
-use decodex_protocol::NativeProcessDiagnostics;
+use decodex_protocol::{AppServerCapability, DoctorCheck, NativeProcessDiagnostics};
+
+const CHECK_BUDGET: Duration = Duration::from_secs(2);
+
+pub(crate) struct NativeDiagnostics {
+	pub(crate) process: NativeProcessDiagnostics,
+	capabilities: capabilities::Capabilities,
+}
+
+impl NativeDiagnostics {
+	pub(crate) fn capability(&self, capability: AppServerCapability) -> DoctorCheck {
+		self.capabilities.observation(capability)
+	}
+}
 
 pub(crate) async fn read(
 	source: impl Fn() -> Option<(ProcessGenerationId, AppServerClient)>,
-) -> NativeProcessDiagnostics {
+	preparation: Option<&PreparationState>,
+) -> NativeDiagnostics {
+	let mut capabilities = capabilities::Capabilities::installed(preparation);
 	let Some((generation, client)) = source() else {
-		return NativeProcessDiagnostics::Inactive;
+		return NativeDiagnostics { process: NativeProcessDiagnostics::Inactive, capabilities };
 	};
-	let response = time::timeout(
-		Duration::from_secs(2),
-		client.request("server/diagnostics", serde_json::json!({})),
-	)
-	.await;
+	let deadline = Instant::now() + CHECK_BUDGET;
+	let (process, ()) =
+		tokio::join!(sample(&client, deadline), capabilities.check(&client, deadline));
 
 	if source().is_none_or(|(current, _)| current != generation) {
-		return NativeProcessDiagnostics::Unavailable;
+		capabilities = capabilities::Capabilities::installed(preparation);
+		capabilities.process_changed();
+
+		return NativeDiagnostics { process: NativeProcessDiagnostics::Unavailable, capabilities };
 	}
+
+	NativeDiagnostics { process, capabilities }
+}
+
+async fn sample(client: &AppServerClient, deadline: Instant) -> NativeProcessDiagnostics {
+	let response =
+		time::timeout_at(deadline, client.request("server/diagnostics", serde_json::json!({})))
+			.await;
 
 	match response {
 		Ok(Ok(value)) => project(&value).unwrap_or(NativeProcessDiagnostics::Unavailable),
@@ -53,13 +80,17 @@ fn project(value: &Value) -> Option<NativeProcessDiagnostics> {
 
 #[cfg(test)]
 mod tests {
-	use std::sync::atomic::{AtomicBool, Ordering};
+	use std::{
+		collections::HashSet,
+		sync::atomic::{AtomicBool, Ordering},
+	};
 
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::native_diagnostics::{
 		self, AppServerClient, NativeProcessDiagnostics, ProcessGenerationId, Value,
 	};
+	use decodex_protocol::{AppServerCapability, CodexDiagnosticIssue, DoctorStatus};
 
 	#[test]
 	fn resource_samples_keep_unknown_memory_and_ignore_unselected_gauges() {
@@ -85,64 +116,216 @@ mod tests {
 
 	#[tokio::test]
 	async fn diagnostic_read_does_not_start_a_process_and_rejects_changed_generation() {
-		assert_eq!(native_diagnostics::read(|| None).await, NativeProcessDiagnostics::Inactive);
+		let idle = native_diagnostics::read(|| None, None).await;
+
+		assert_eq!(idle.process, NativeProcessDiagnostics::Inactive);
+		assert_eq!(
+			idle.capability(AppServerCapability::Initialize).codex_issue,
+			Some(CodexDiagnosticIssue::RuntimeUnavailable)
+		);
 
 		for state in ["same", "stopped", "replaced"] {
-			let (local, remote) = io::duplex(4_096);
-			let (reader, writer) = io::split(local);
-			let (client, _events) = AppServerClient::from_io(reader, writer);
-			let server = tokio::spawn(async move {
-				let (reader, mut writer) = io::split(remote);
-				let line = BufReader::new(reader).lines().next_line().await.unwrap().unwrap();
-				let request: Value = serde_json::from_str(&line).unwrap();
-
-				assert_eq!(request["method"], "server/diagnostics");
-
-				writer
-					.write_all(
-						format!(
-							"{}\n",
-							serde_json::json!({"id":request["id"],"result":{"process":{"id":17},"gauges":[]}})
-						)
-						.as_bytes(),
-					)
-					.await
-					.unwrap();
-			});
+			let (client, server) = mock_native(History::MissingThread);
 			let called = AtomicBool::new(false);
-			let result = native_diagnostics::read(|| {
-				let after_response = called.swap(true, Ordering::SeqCst);
+			let result = native_diagnostics::read(
+				|| {
+					let after_response = called.swap(true, Ordering::SeqCst);
 
-				if after_response && state == "stopped" {
-					None
-				} else {
-					Some((
-						ProcessGenerationId::new(if after_response && state == "replaced" {
-							"10000000-0000-4000-8000-000000000002"
-						} else {
-							"10000000-0000-4000-8000-000000000001"
-						})
-						.unwrap(),
-						client.clone(),
-					))
-				}
-			})
+					if after_response && state == "stopped" {
+						return None;
+					}
+
+					let id = if after_response && state == "replaced" {
+						"10000000-0000-4000-8000-000000000002"
+					} else {
+						"10000000-0000-4000-8000-000000000001"
+					};
+
+					Some((ProcessGenerationId::new(id).unwrap(), client.clone()))
+				},
+				None,
+			)
 			.await;
 
 			server.await.unwrap();
 
-			assert_eq!(
-				result,
-				if state != "same" {
-					NativeProcessDiagnostics::Unavailable
-				} else {
+			if state == "same" {
+				assert_eq!(
+					result.process,
 					NativeProcessDiagnostics::Available {
 						process_id: 17,
 						resident_memory_bytes: None,
 						physical_footprint_bytes: None,
 					}
+				);
+				assert_eq!(
+					result.capability(AppServerCapability::ThreadList).status,
+					DoctorStatus::Ready
+				);
+				assert_eq!(
+					result.capability(AppServerCapability::PaginatedHistory).codex_issue,
+					Some(CodexDiagnosticIssue::NoHistory)
+				);
+			} else {
+				assert_eq!(result.process, NativeProcessDiagnostics::Unavailable);
+				assert_eq!(
+					result.capability(AppServerCapability::ThreadList).codex_issue,
+					Some(CodexDiagnosticIssue::ProcessChanged)
+				);
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn native_diagnostics_checks_one_saved_turn_and_reports_method_rejection() {
+		for history in [History::MissingTurn, History::SavedTurn] {
+			let (client, server) = mock_native(history);
+			let generation =
+				ProcessGenerationId::new("10000000-0000-4000-8000-000000000001").unwrap();
+			let result =
+				native_diagnostics::read(|| Some((generation.clone(), client.clone())), None).await;
+
+			server.await.unwrap();
+
+			for capability in [
+				AppServerCapability::Initialize,
+				AppServerCapability::AccountRead,
+				AppServerCapability::ThreadList,
+				AppServerCapability::ThreadRead,
+			] {
+				assert_eq!(
+					result.capability(capability).status,
+					DoctorStatus::Ready,
+					"{capability:?}"
+				);
+			}
+			assert_eq!(
+				result.capability(AppServerCapability::PaginatedHistory).codex_issue,
+				if history == History::SavedTurn {
+					None
+				} else {
+					Some(CodexDiagnosticIssue::NoHistory)
 				}
 			);
+			assert_eq!(
+				result.capability(AppServerCapability::ThreadSearch).codex_issue,
+				if history == History::SavedTurn {
+					None
+				} else {
+					Some(CodexDiagnosticIssue::MethodUnsupported)
+				}
+			);
+			assert_eq!(
+				result.capability(AppServerCapability::ThreadArchive).codex_issue,
+				Some(CodexDiagnosticIssue::RuntimeUnavailable)
+			);
 		}
+	}
+
+	#[derive(Copy, Clone, PartialEq, Eq)]
+	enum History {
+		MissingThread,
+		MissingTurn,
+		SavedTurn,
+	}
+
+	fn mock_native(history: History) -> (AppServerClient, tokio::task::JoinHandle<()>) {
+		let (local, remote) = io::duplex(4_096);
+		let (reader, writer) = io::split(local);
+		let (client, events) = AppServerClient::from_io(reader, writer);
+		let server = tokio::spawn(async move {
+			let _events = events;
+			let (reader, mut writer) = io::split(remote);
+			let mut lines = BufReader::new(reader).lines();
+			let mut methods = HashSet::new();
+			let request_count = match history {
+				History::MissingThread => 4,
+				History::MissingTurn => 6,
+				History::SavedTurn => 7,
+			};
+
+			for _ in 0..request_count {
+				let line = lines.next_line().await.unwrap().unwrap();
+				let request: Value = serde_json::from_str(&line).unwrap();
+				let method = request["method"].as_str().unwrap();
+
+				assert!(methods.insert(method.to_owned()));
+
+				let mut reply = mock_reply(history, method, &request["params"]);
+
+				reply["id"] = request["id"].clone();
+				writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+			}
+		});
+
+		(client, server)
+	}
+
+	fn mock_reply(history: History, method: &str, params: &Value) -> Value {
+		use serde_json::json;
+
+		let result = match method {
+			"server/diagnostics" => json!({"process":{"id":17},"gauges":[]}),
+			"account/read" => {
+				assert_eq!(params, &json!({"refreshToken":false}));
+
+				json!({"account":{"type":"chatgpt"},"requiresOpenaiAuth":true})
+			},
+			"thread/list" => {
+				assert_eq!(
+					params,
+					&json!({"limit":1,"archived":false,"currentAccountOnly":true,"useStateDbOnly":true})
+				);
+
+				if history == History::MissingThread {
+					json!({"data":[],"nextCursor":null})
+				} else {
+					json!({"data":[{"id":"selected"}],"nextCursor":null})
+				}
+			},
+			"thread/search" => {
+				assert_eq!(params["limit"], 1);
+				assert_eq!(params["currentAccountOnly"], true);
+				assert!(
+					params["searchTerm"]
+						.as_str()
+						.is_some_and(|term| term.starts_with("decodex-diagnostics-"))
+				);
+
+				if history != History::SavedTurn {
+					return json!({"error":{"code":-32601,"message":"Method not found"}});
+				}
+
+				json!({"data":[],"nextCursor":null})
+			},
+			"thread/read" if history != History::MissingThread => {
+				assert_eq!(params, &json!({"threadId":"selected","includeTurns":false}));
+
+				json!({"thread":{"id":"selected"}})
+			},
+			"thread/turns/list" if history != History::MissingThread => {
+				assert_eq!(
+					params,
+					&json!({"threadId":"selected","limit":1,"sortDirection":"desc","itemsView":"notLoaded"})
+				);
+
+				if history == History::MissingTurn {
+					json!({"data":[],"nextCursor":null})
+				} else {
+					json!({"data":[{"id":"saved-turn"}],"nextCursor":null})
+				}
+			},
+			"thread/items/list" if history == History::SavedTurn => {
+				assert_eq!(
+					params,
+					&json!({"threadId":"selected","turnId":"saved-turn","limit":1,"deferOutput":{"commandExecution":true}})
+				);
+
+				json!({"data":[],"nextCursor":null})
+			},
+			_ => panic!("unexpected native diagnostic method: {method}"),
+		};
+
+		json!({"result":result})
 	}
 }

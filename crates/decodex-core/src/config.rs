@@ -146,6 +146,45 @@ impl DecodexClientConfig {
 		Self::parse(&bytes)
 	}
 
+	/// Provision a bundled desktop's private default profile before it can launch the service.
+	#[cfg(target_os = "macos")]
+	pub fn load_or_initialize_local(paths: &DecodexPaths) -> Result<Self, ConfigError> {
+		use std::{fs, io::ErrorKind};
+
+		match Self::load(paths) {
+			Err(ConfigError::Path(PathError::Io { kind: ErrorKind::NotFound, .. })) => {},
+			result => return result,
+		}
+		paths.ensure_local_transport_layout()?;
+
+		// Publish the profile last. Until it exists, the service cannot open its database.
+		// Existing database files belong to the restore workflow and keep their authority.
+		let database = paths.product_database_file().into_os_string();
+		if ["", "-wal", "-shm", "-journal"].into_iter().all(|suffix| {
+			let mut path = database.clone();
+			path.push(suffix);
+			fs::symlink_metadata(path).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+		}) {
+			crate::ProcessExecutionAuthorization::load_or_create(paths)?;
+		}
+		ServerIdentity::load_or_create(paths)?;
+		let uid = crate::path_unix::effective_user_id();
+		let default = format!(
+			"version = {CONFIG_VERSION}\nactive_profile = \"local\"\n\n\
+			[profiles.local]\nkind = \"local\"\npolicy = \"same_uid\"\nservice_owner_uid = {uid}\n\n\
+			[cache]\nmax_entries = 2048\nmax_bytes = 134217728\nmax_entry_bytes = 4194304\n",
+		);
+		match paths::atomic_write_new(
+			paths,
+			&paths.config_file(),
+			default.as_bytes(),
+			MAX_CONFIG_BYTES,
+		) {
+			Ok(()) | Err(PathError::AlreadyExists) => Self::load(paths),
+			Err(error) => Err(error.into()),
+		}
+	}
+
 	/// Schema version accepted by this build.
 	pub const fn version(&self) -> u32 {
 		self.version

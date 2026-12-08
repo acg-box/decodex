@@ -16,19 +16,19 @@ use tokio::runtime::Builder;
 
 use crate::{
 	shell::{
-		self, Destination, Shell, WB_TEXT_MUTED, WB_WARNING,
+		self, Destination, Shell, WB_TEXT_MUTED,
 		quota_meter::{self, ResetFill},
 		workspace_symbols::{self, Symbol},
 	},
-	ui_feedback::{self, Feedback, Tone},
+	ui_feedback::{self, Feedback},
 	ui_theme,
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::ResetCardObservationDto;
 use decodex_protocol::{
 	AccountDto, AccountLifecycleReadinessDto, AccountQuotaStateDto, AccountQuotaWindowDto,
 	AccountResetCardOperationResult, ClientProfile, EntityId, EntityRevision, IdempotencyKey,
-	ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardInventoryResult,
-	ResetCardOperationResult, ResetCardOutcome,
+	ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardError,
+	ResetCardInventoryResult, ResetCardOperationResult, ResetCardOutcome,
 };
 
 #[path = "menu_reset_card_strip.rs"] mod menu_strip;
@@ -222,7 +222,7 @@ impl Shell {
 			};
 			if !current(account)
 				|| (current(inventory)
-					&& inventory.observed_at_unix_micros >= account.observed_at_unix_micros)
+					&& inventory.observed_at_unix_micros > account.observed_at_unix_micros)
 			{
 				inventory
 			} else {
@@ -653,14 +653,29 @@ fn render_row(
 
 	let state = shell.reset_cards.rows.get(&account.account_id)?;
 	let notice = || {
+		let feedback = if state.blocked {
+			Feedback::warning(state.message.clone())
+		} else {
+			match &state.inventory {
+				Some(ResetCardInventoryResult::Available { details_complete: false, .. })
+				| Some(ResetCardInventoryResult::ObservationFailed {
+					error: ResetCardError::InventoryIncomplete,
+					..
+				})
+				| Some(ResetCardInventoryResult::Unavailable {
+					error: ResetCardError::InventoryIncomplete,
+				}) => Feedback::warning("The provider returned incomplete card details."),
+				Some(
+					ResetCardInventoryResult::ObservationFailed { .. }
+					| ResetCardInventoryResult::Unavailable { .. },
+				) => Feedback::warning("Could not load reset cards for this account."),
+				_ => return None,
+			}
+		};
 		ui_feedback::inline_feedback(
 			format!("reset-card-feedback-{}", account.account_id.as_str()),
 			"Reset cards",
-			&if state.blocked {
-				Feedback::warning(state.message.clone())
-			} else {
-				Feedback::default()
-			},
+			&feedback,
 		)
 		.map(|notice| notice.into_any_element())
 	};
@@ -742,70 +757,69 @@ fn render_row(
 		} else {
 			"Reset card, no expiry".into()
 		};
-		let button = if let Some(palette) = menu {
-			let phase = if used {
-				ChipPhase::Used
-			} else if pending {
-				ChipPhase::Using
-			} else if armed.is_some() {
-				ChipPhase::Armed
-			} else {
-				ChipPhase::Available
-			};
-			palette.chip(index, phase, enabled).aria_label(accessible).aria_description(tip.clone())
+		let phase = if used {
+			ChipPhase::Used
+		} else if pending {
+			ChipPhase::Using
+		} else if armed.is_some() {
+			ChipPhase::Armed
 		} else {
-			shell::account_row_action(
-				"reset-card",
-				index,
-				if used {
-					"Reset card used"
-				} else if pending {
-					"Using reset card"
-				} else {
-					"Use reset card"
-				},
-				"",
-				enabled,
-				Tone::Warning,
-			)
-			.border_1()
-			.border_color(ui_theme::rgba(0xffffff26))
-			.bg(ui_theme::rgb(WB_WARNING).opacity(if armed.is_some() {
-				0.12
-			} else {
-				0.
+			ChipPhase::Available
+		};
+		let palette = menu.unwrap_or_else(|| MenuPalette {
+			primary: ui_theme::rgb(ui_theme::TEXT),
+			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
+			date: ui_theme::rgb(ui_theme::WARNING),
+			accent: ui_theme::rgb(ui_theme::ACCENT),
+			warning: ui_theme::rgb(ui_theme::WARNING),
+		});
+		let key_account = account_id.clone();
+		let button = palette
+			.chip(index, phase, enabled)
+			.aria_label(accessible)
+			.aria_description(tip.clone())
+			.when(menu.is_none(), |button| {
+				button.h(gpui::px(24.)).px_2().tab_index(0).tab_stop(enabled)
+			})
+			.id(SharedString::from(format!("reset-card-{}-{index}", account_id.as_str())))
+			.debug_selector({
+				let id = account_id.clone();
+
+				move || format!("reset-card-{}-{index}", id.as_str())
+			})
+			.hover_hint(tip)
+			.child({
+				// Reserve both labels in one cell, as in the menu bar reset card.
+				let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
+				gpui::div()
+					.grid()
+					.grid_cols_max_content(1)
+					.text_center()
+					.font_features(ui_theme::tabular_figures())
+					.child(label().invisible().child(expiry))
+					.child(
+						label()
+							.invisible()
+							.child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())),
+					)
+					.child(label().child(title))
+			})
+			.on_click(cx.listener(move |shell, _, _, cx| {
+				cx.stop_propagation();
+
+				if enabled {
+					shell.tap_reset_card(account_id.clone(), descriptor, revision, cx);
+				}
 			}))
-		}
-		.id(SharedString::from(format!("reset-card-{}-{index}", account_id.as_str())))
-		.debug_selector({
-			let id = account_id.clone();
-
-			move || format!("reset-card-{}-{index}", id.as_str())
-		})
-		.hover_hint(tip)
-		.child({
-			// Reserve both labels in one cell, as in the menu bar reset card.
-			let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
-			gpui::div()
-				.grid()
-				.grid_cols_max_content(1)
-				.text_center()
-				.font_features(ui_theme::tabular_figures())
-				.child(label().invisible().child(expiry))
-				.child(
-					label()
-						.invisible()
-						.child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())),
-				)
-				.child(label().child(title))
-		})
-		.on_click(cx.listener(move |shell, _, _, cx| {
-			cx.stop_propagation();
-
-			if enabled {
-				shell.tap_reset_card(account_id.clone(), descriptor, revision, cx);
-			}
-		}));
+			.on_key_down(cx.listener(move |shell, event: &gpui::KeyDownEvent, _, cx| {
+				if enabled
+					&& !event.is_held
+					&& ["enter", "space"].contains(&event.keystroke.key.as_str())
+				{
+					cx.stop_propagation();
+					shell.tap_reset_card(key_account.clone(), descriptor, revision, cx);
+				}
+			}));
 		chips.push((descriptor, enabled, button));
 	}
 	let strip = if let Some(palette) = menu {
@@ -819,9 +833,6 @@ fn render_row(
 			.flex_wrap()
 			.items_center()
 			.gap_2()
-			.border_t_1()
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
-			.pt(gpui::px(6.))
 			.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
 			.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 			.child(
@@ -1236,7 +1247,7 @@ mod render_tests {
 			assert_eq!(next_seven.size, seven.size);
 			if unavailable == AccountQuotaStateDto::NotApplicable {
 				assert!(visual.debug_bounds("quota-reset-5h").is_none());
-				assert_eq!(next_seven.center().y, (five.center().y + seven.center().y) / 2.);
+				assert_eq!(next_seven.top(), five.top());
 			} else {
 				let next_five = visual.debug_bounds("quota-reset-5h").unwrap();
 				assert_eq!(next_five, five, "unknown usage retains its row and value alignment");
@@ -1270,7 +1281,7 @@ mod render_tests {
 		let first = visual.debug_bounds("account-card-0").unwrap();
 		let identity = visual.debug_bounds("account-identity-0").unwrap();
 		let quota = visual.debug_bounds("account-quota-0").unwrap();
-		assert!(identity.right() < quota.left(), "identity and usage have separate columns");
+		assert!(identity.bottom() < quota.top(), "quota sits below the account header");
 		assert!(first.bottom() > quota.bottom(), "the account surface contains its usage");
 
 		// Click the outside padding of the last row repeatedly, including after its height changes.

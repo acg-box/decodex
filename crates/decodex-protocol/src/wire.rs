@@ -19,29 +19,29 @@ use crate::{
 	AccountRecoveryResult, AccountRecoveryState, AccountResetCardOperationResult, AgentActionDto,
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall,
 	AgentAppUiCallReview, AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest,
-	AgentAppUiResult, AgentArchiveResult, AgentCapabilitiesResult, AgentContextSettingsResult,
-	AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult, AgentGuardianDetailResult,
-	AgentGuardianReviewsResult, AgentHistoryResult, AgentHookSettingsState,
-	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveReviewerState,
-	AgentMediaRequest, AgentMediaResult, AgentMemoryResult, AgentModelSelectionState,
-	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
-	AgentPermissionState, AgentReadStateResult, AgentRequestResult, AgentResourcesResult,
-	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
-	AgentSkillsTarget, AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult,
-	AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult,
-	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, AttachedBranchesResult,
-	CURRENT_VERSION, ConversationCreationReceiptRequest, ConversationCreationReceiptResult,
-	ConversationExecutionOverrides, ConversationExecutionSettings, ConversationListCursor,
-	ConversationListResult, ConversationListSize, ConversationModelReviewResult,
-	ConversationModelSettingsResult, ConversationRecoveryAction, ConversationResult,
-	ConversationSummary, ConversationTurnOutcome, ConversationTurnOutcomeRequest,
-	ConversationTurnOutcomeResult, ConversationUnavailableReason, ConversationWorkingDirectory,
-	DictationRequest, DictationStatus, DoctorReport, InitialModelCatalogRequest,
-	InitialModelCatalogResult, InitialModelSource, McpLoginRequest, McpLoginStatus,
-	ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult, PromptEditStatus,
-	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
-	PromptInputUploadStatus, ProtocolVersion, TaskRecapStatus, UsageEvidenceResult,
-	UsageEvidenceScope, WorkDetailResult,
+	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
+	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
+	AgentGuardianDetailResult, AgentGuardianReviewsResult, AgentHistoryResult,
+	AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult,
+	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
+	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult,
+	AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult, AgentRequestResult,
+	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotResult,
+	AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult, AgentTranscriptRequest,
+	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
+	AgentVoiceStatus, AttachedBranchesResult, CURRENT_VERSION, ConversationCreationReceiptRequest,
+	ConversationCreationReceiptResult, ConversationExecutionOverrides,
+	ConversationExecutionSettings, ConversationListCursor, ConversationListResult,
+	ConversationListSize, ConversationModelReviewResult, ConversationModelSettingsResult,
+	ConversationRecoveryAction, ConversationResult, ConversationSearchOptions, ConversationSummary,
+	ConversationTurnOutcome, ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult,
+	ConversationUnavailableReason, ConversationWorkingDirectory, DictationRequest, DictationStatus,
+	DoctorReport, InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource,
+	McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
+	PrivateReviewDetailsResult, PromptEditStatus, PromptForkResult, PromptInputSendIdentity,
+	PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus, ProtocolVersion,
+	TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
 };
 
 /// Maximum UTF-8 size of any human-readable text carried by the wire protocol.
@@ -2414,6 +2414,9 @@ pub enum QueryPayload {
 		thread_id: EntityId,
 		/// Literal message text.
 		term: WireText,
+		/// Literal matching options. Omission retains the default substring search.
+		#[serde(default, skip_serializing_if = "ConversationSearchOptions::is_default")]
+		options: ConversationSearchOptions,
 		/// Native continuation for this search.
 		cursor: Option<WireText>,
 	},
@@ -2436,6 +2439,11 @@ pub enum QueryPayload {
 		turn_id: EntityId,
 		/// Continue after this previously returned occurrence.
 		after: Option<i64>,
+	},
+	/// Read recorded Decodex automation deliveries.
+	GetAgentAutomationHistory {
+		/// Continue with receipts older than this identity.
+		before: Option<i64>,
 	},
 	/// Inspect native archive membership for the exact bound task.
 	GetAgentArchiveState {
@@ -3302,6 +3310,8 @@ pub enum QueryResultPayload {
 	AgentTimeline(AgentTimelineResult),
 	/// Exact historical scheduled deliveries for a native turn.
 	AgentScheduledFollowup(AgentScheduledFollowupResult),
+	/// One page of Decodex automation delivery history.
+	AgentAutomationHistory(AgentAutomationHistoryResult),
 	/// Exact native attachment content.
 	AgentMedia(AgentMediaResult),
 	/// Markdown export document chunk.

@@ -2884,6 +2884,8 @@ impl AgentCoordinator {
 		if self.is_manager(&item.id).await? {
 			context["decodex_agent_work"] = serde_json::json!({"kind":"application",
 				"value":"You are the accountable Decodex Agent for this turn. Use work_read for your Agent identity, current Works and delivered decisions. Read its commandContract for the exact work_manage operations and fields. A Work is complete after its owner assesses recorded evidence."});
+			context["decodex_agent_skills"] = serde_json::json!({"kind":"application",
+				"value":include_str!("agent/skill_usage.md").trim()});
 		}
 		Ok(context)
 	}

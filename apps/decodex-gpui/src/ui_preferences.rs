@@ -1,6 +1,28 @@
 //! Cached host-local presentation preferences.
 use std::sync::atomic::{AtomicU8, Ordering};
 
+const MICROPHONE_INPUT_KEY: &str = "DecodexMicrophoneInput";
+
+struct MicrophoneInput(String);
+
+impl gpui::Global for MicrophoneInput {}
+
+pub(crate) fn microphone_input(cx: &mut gpui::App) -> &str {
+	if !cx.has_global::<MicrophoneInput>() {
+		let input = string(MICROPHONE_INPUT_KEY, None).unwrap_or_default();
+
+		cx.set_global(MicrophoneInput(input));
+	}
+
+	&cx.global::<MicrophoneInput>().0
+}
+
+pub(crate) fn select_microphone_input(input: &str, cx: &mut gpui::App) {
+	string(MICROPHONE_INPUT_KEY, Some(input));
+
+	cx.set_global(MicrophoneInput(input.to_owned()));
+}
+
 pub(crate) fn automatic_prompt_suggestions(value: Option<bool>) -> bool {
 	static CACHE: AtomicU8 = AtomicU8::new(u8::MAX);
 
@@ -33,10 +55,6 @@ pub(crate) fn boolean(key: &str, cache: &AtomicU8, value: Option<bool>, default:
 	cache.store(u8::from(value), Ordering::Relaxed);
 
 	value
-}
-
-pub(crate) fn optional_boolean(key: &str) -> Option<bool> {
-	stored_boolean(key, None)
 }
 
 // Small host-local presentation receipts, separate from service dispositions.

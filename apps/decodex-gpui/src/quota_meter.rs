@@ -1,11 +1,8 @@
 //! One value drives the quota percentage and bar during a confirmed reset.
-use std::{
-	sync::Arc,
-	time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use gpui::{
-	AnyElement, App, FontFeatures, IntoElement, RenderOnce, Window,
+	AnyElement, App, IntoElement, RenderOnce, Window,
 	prelude::{InteractiveElement as _, ParentElement as _, Styled as _},
 };
 #[cfg(not(target_os = "macos"))] use libc::{c_char, time_t, tm};
@@ -14,12 +11,9 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 #[cfg(not(target_os = "macos"))] use std::{ffi::CStr, mem::MaybeUninit};
 
 use crate::{
-	shell::{
-		WB_TEXT_FAINT,
-		agent_surface::{grouped_count, usage_estimates::currency},
-	},
+	shell::agent_surface::{grouped_count, usage_estimates::currency},
 	ui_motion,
-	ui_theme::{self, ERROR, FONT_FAMILY, SUCCESS, WARNING},
+	ui_theme::{self, ERROR, FONT_FAMILY, WARNING},
 };
 use decodex_protocol::{
 	AccountCreditsDto, AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision,
@@ -137,7 +131,6 @@ impl RenderOnce for QuotaMeter {
 		let reduced = ui_motion::reduced();
 		let animated = self.fill.as_ref().and_then(|fill| fill.remaining(self.quota, now, reduced));
 		let observed = animated.or_else(|| remaining(self.quota));
-		let value = observed.unwrap_or(0.0).clamp(0.0, 100.0);
 
 		if !reduced
 			&& animated.is_some()
@@ -149,9 +142,27 @@ impl RenderOnce for QuotaMeter {
 			ui_motion::request_frame(window, cx);
 		}
 
+		let style = self.menu.clone().unwrap_or_else(|| MenuMeterStyle {
+			reset_date: Some(
+				match self.quota.result {
+					AccountQuotaStateDto::Current { resets_at_unix_micros, .. } =>
+						local_date_time(resets_at_unix_micros / 1_000_000),
+					_ => None,
+				}
+				.unwrap_or_else(|| "—".into())
+				.into(),
+			),
+			reset_width: gpui::px(132.),
+			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
+			track: ui_theme::rgb(ui_theme::TEXT_MUTED).opacity(0.18),
+			healthy: ui_theme::rgb(ui_theme::BLUE),
+			warning: ui_theme::rgb(WARNING),
+			critical: ui_theme::rgb(ERROR),
+		});
+		let compact = self.menu.is_some();
 		#[cfg(any(test, target_os = "macos"))]
-		if let Some(menu) = self.menu {
-			let visible = observed.map(|remaining| {
+		let observed = if compact {
+			observed.map(|remaining| {
 				// Reset fills already have their own confirmed time course.
 				super::menubar_panel::menu_value(
 					self.label,
@@ -161,62 +172,12 @@ impl RenderOnce for QuotaMeter {
 					window,
 					cx,
 				)
-			});
-			return menu_row(self.label, visible, menu).into_any_element();
-		}
-		let color = if observed.is_some() { quota_color(value) } else { WB_TEXT_FAINT };
+			})
+		} else {
+			observed
+		};
 
-		gpui::div()
-			.w_full()
-			.min_w_0()
-			.flex()
-			.items_center()
-			.gap(gpui::px(8.))
-			.font_family(FONT_FAMILY)
-			.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
-			.line_height(gpui::px(14.))
-			.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-			.child(gpui::div().w(gpui::px(18.)).flex_none().child(self.label))
-			.child(
-				gpui::div()
-					.h(gpui::px(3.))
-					.flex_1()
-					.min_w_0()
-					.rounded_full()
-					.bg(ui_theme::rgba(0xffffff0c))
-					.opacity(if observed.is_some() { 1. } else { 0. })
-					.child(
-						gpui::div()
-							.h_full()
-							.w(gpui::relative(value / 100.))
-							.rounded_full()
-							.bg(ui_theme::rgb(color)),
-					),
-			)
-			.child(
-				gpui::div()
-					.w(gpui::px(34.))
-					.flex_none()
-					.text_right()
-					.text_color(ui_theme::rgb(color))
-					.child(observed.map(|_| format!("{value:.0}%")).unwrap_or_else(|| "—".into())),
-			)
-			.child(
-				gpui::div()
-					.w(gpui::px(132.))
-					.flex_none()
-					.text_right()
-					.text_ellipsis()
-					.debug_selector(move || format!("quota-reset-{}", self.label))
-					.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
-					.child(match self.quota.result {
-						AccountQuotaStateDto::Current { resets_at_unix_micros, .. } =>
-							reset_time(resets_at_unix_micros).unwrap_or_else(|| "—".into()),
-						AccountQuotaStateDto::NotApplicable => "N/A".into(),
-						_ => "—".into(),
-					}),
-			)
-			.into_any_element()
+		quota_row(self.label, observed, style, compact)
 	}
 }
 
@@ -237,7 +198,12 @@ pub(super) fn menu_meter(
 	QuotaMeter { label, quota, fill, menu: Some(style) }.into_any_element()
 }
 
-fn menu_row(label: &'static str, observed: Option<f32>, style: MenuMeterStyle) -> gpui::Div {
+fn quota_row(
+	label: &'static str,
+	observed: Option<f32>,
+	style: MenuMeterStyle,
+	compact: bool,
+) -> gpui::Div {
 	let value = observed.unwrap_or_default().clamp(0., 100.);
 	let color = match observed.map(quota_tone) {
 		Some("healthy") => style.healthy,
@@ -247,12 +213,12 @@ fn menu_row(label: &'static str, observed: Option<f32>, style: MenuMeterStyle) -
 	};
 	gpui::div()
 		.w_full()
-		.h(gpui::px(15.))
+		.h(gpui::px(if compact { 15. } else { 18. }))
 		.flex()
 		.items_center()
-		.gap(gpui::px(4.))
+		.gap(gpui::px(if compact { 4. } else { 8. }))
 		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(10.4))
+		.text_size(gpui::px(if compact { 10.4 } else { ui_theme::SETTINGS_HELP_SIZE }))
 		.line_height(gpui::px(13.))
 		.text_color(style.secondary)
 		.font_features(ui_theme::tabular_figures())
@@ -260,7 +226,13 @@ fn menu_row(label: &'static str, observed: Option<f32>, style: MenuMeterStyle) -
 		.child(
 			gpui::div().h(gpui::px(5.)).flex_1().min_w_0().rounded_full().bg(style.track).child(
 				gpui::div()
-					.debug_selector(move || format!("menu-quota-{label}-fill"))
+					.debug_selector(move || {
+						if compact {
+							format!("menu-quota-{label}-fill")
+						} else {
+							format!("quota-{label}-fill")
+						}
+					})
 					.w(gpui::relative(value / 100.))
 					.h_full()
 					.rounded_full()
@@ -281,7 +253,15 @@ fn menu_row(label: &'static str, observed: Option<f32>, style: MenuMeterStyle) -
 				.w(style.reset_width)
 				.flex_none()
 				.whitespace_nowrap()
+				.text_ellipsis()
 				.text_right()
+				.debug_selector(move || {
+					if compact {
+						format!("menu-quota-reset-{label}")
+					} else {
+						format!("quota-reset-{label}")
+					}
+				})
 				.child(date)
 		}))
 }
@@ -365,15 +345,6 @@ fn remaining(quota: AccountQuotaWindowDto) -> Option<f32> {
 	}
 }
 
-// Keep the framework-specific colors here; the shared fixture checks the quota bands.
-fn quota_color(remaining: f32) -> u32 {
-	match quota_tone(remaining) {
-		"critical" => ERROR,
-		"warning" => WARNING,
-		_ => SUCCESS,
-	}
-}
-
 fn quota_tone(remaining: f32) -> &'static str {
 	if remaining > 50. {
 		"healthy"
@@ -382,11 +353,6 @@ fn quota_tone(remaining: f32) -> &'static str {
 	} else {
 		"critical"
 	}
-}
-
-/// Match the native menu's local calendar date and 24-hour reset time.
-fn reset_time(micros: i64) -> Option<String> {
-	local_date_time(micros / 1_000_000)
 }
 
 #[cfg(test)]

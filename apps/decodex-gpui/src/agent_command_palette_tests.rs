@@ -9,6 +9,36 @@ fn bind_commands(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn command_palette_stays_centered_as_the_window_and_results_resize(cx: &mut gpui::TestAppContext) {
+	use gpui::{px, size};
+
+	bind_commands(cx);
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	surface.update(visual, |agent, cx| agent.visual_navigation_hierarchy(false, cx));
+	visual.update(|window, cx| {
+		surface.update(cx, |agent, cx| agent.open_global_commands(window, cx))
+	});
+
+	for (width, height, query) in
+		[(1220., 840., ""), (480., 360., ""), (480., 360., "unmatched-view")]
+	{
+		visual.simulate_resize(size(px(width), px(height)));
+		surface.update(visual, |agent, cx| {
+			agent.workspace.navigation.search.as_ref().unwrap().update(cx, |input, cx| {
+				input.set_content(query, cx);
+			});
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(400));
+		visual.update(crate::ui_frame::draw_frame);
+
+		let center = visual.debug_bounds("global-command-dialog").unwrap().center();
+		assert!((center.x - px(width / 2.)).abs() <= px(1.));
+		assert!((center.y - px(height / 2.)).abs() <= px(1.));
+	}
+}
+
+#[gpui::test]
 fn command_search_reaches_work_and_keeps_the_original_input(cx: &mut gpui::TestAppContext) {
 	bind_commands(cx);
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));

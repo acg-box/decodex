@@ -1,9 +1,16 @@
 //! One application-owned runtime preparation shared by startup and Settings.
 
-use std::thread;
+use std::{
+	env,
+	path::{Path, PathBuf},
+	thread,
+};
 use tokio::sync::watch;
 
-use decodex_components::{ComponentStore, InstallProgress, RuntimeLock};
+use decodex_components::{
+	ComponentStore, InstallProgress, InstalledRuntime, NativePlugins, PluginAction, RuntimeLock,
+	archify_installation, egm_component, install_archify,
+};
 use gpui::{App, Global};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -28,12 +35,45 @@ pub(crate) struct Snapshot {
 	/// Lets the bundled service open local history while both processes verify the runtime.
 	/// Only the verifier can set Ready or authorize a native action.
 	pub(crate) managed_directory_present: bool,
+	pub(crate) required: Option<RequiredComponents>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RequiredComponents {
+	pub(crate) codex: Option<String>,
+	pub(crate) egm: Option<String>,
+	pub(crate) archify: Option<String>,
+	pub(crate) installing: bool,
+	pub(crate) error: Option<String>,
+}
+
+impl RequiredComponents {
+	pub(crate) fn ready(&self) -> bool {
+		self.codex.is_some()
+			&& self.egm.is_some()
+			&& self.archify.is_some()
+			&& !self.installing
+			&& self.error.is_none()
+	}
+}
+
+impl Snapshot {
+	pub(crate) fn workspace_ready(&self) -> bool {
+		self.required.as_ref().is_some_and(RequiredComponents::ready)
+	}
+}
+
+pub(crate) enum StartupSetup {
+	Checking,
+	Install(RequiredComponents),
+	Ready,
 }
 
 #[derive(Clone)]
 pub(crate) struct RuntimePreparation {
 	state: watch::Sender<Snapshot>,
 	requirement: Result<(ComponentStore, RuntimeLock), String>,
+	startup_gate: bool,
 }
 
 impl Default for RuntimePreparation {
@@ -44,7 +84,30 @@ impl Default for RuntimePreparation {
 
 impl RuntimePreparation {
 	pub(crate) fn new(requirement: Result<(ComponentStore, RuntimeLock), String>) -> Self {
-		Self { state: watch::Sender::new(Default::default()), requirement }
+		Self { state: watch::Sender::new(Default::default()), requirement, startup_gate: false }
+	}
+
+	/// Inspect the three required components without authorizing any acquisition.
+	pub(crate) fn for_startup() -> Self {
+		let preparation = Self { startup_gate: true, ..Self::default() };
+		preparation.run_required(false);
+		preparation
+	}
+
+	pub(crate) fn startup_setup(&self) -> StartupSetup {
+		if !self.startup_gate {
+			return StartupSetup::Ready;
+		}
+
+		match self.state.borrow().required.as_ref() {
+			None => StartupSetup::Checking,
+			Some(required) if required.ready() => StartupSetup::Ready,
+			Some(required) => StartupSetup::Install(required.clone()),
+		}
+	}
+
+	pub(crate) fn workspace_enabled(&self) -> bool {
+		!self.startup_gate || self.state.borrow().workspace_ready()
 	}
 
 	pub(crate) fn snapshot(&self) -> Snapshot {
@@ -61,6 +124,55 @@ impl RuntimePreparation {
 
 	pub(crate) fn reinstall(&self) {
 		self.run(Action::Reinstall);
+	}
+
+	/// This is the only startup entry point that authorizes downloading components.
+	pub(crate) fn install_required(&self) {
+		if !self.state.send_if_modified(|snapshot| {
+			let Some(required) = snapshot.required.as_mut() else { return false };
+			if required.installing || required.ready() {
+				return false;
+			}
+			required.installing = true;
+			required.error = None;
+			true
+		}) {
+			return;
+		}
+		self.run_required(true);
+	}
+
+	fn run_required(&self, install: bool) {
+		let shared = self.clone();
+		let spawned =
+			thread::Builder::new().name("decodex-required-setup".into()).spawn(move || {
+				let required = match (&shared.requirement, native_codex_home()) {
+					(Ok((store, lock)), Ok(home)) => setup_required(store, lock, &home, install),
+					(Err(error), _) =>
+						RequiredComponents { error: Some(error.clone()), ..Default::default() },
+					(_, Err(error)) =>
+						RequiredComponents { error: Some(error), ..Default::default() },
+				};
+				shared.finish_required(required);
+			});
+		if let Err(error) = spawned {
+			self.state.send_modify(|snapshot| {
+				let required = snapshot.required.get_or_insert_with(RequiredComponents::default);
+				required.installing = false;
+				required.error = Some(error.to_string());
+			});
+		}
+	}
+
+	fn finish_required(&self, required: RequiredComponents) {
+		self.state.send_modify(|snapshot| {
+			if required.codex.is_some() {
+				snapshot.state = PreparationState::Ready;
+				snapshot.action = Some(Action::Reinstall);
+				snapshot.managed_directory_present = true;
+			}
+			snapshot.required = Some(required);
+		});
 	}
 
 	fn run(&self, action: Action) {
@@ -137,6 +249,7 @@ impl RuntimePreparation {
 		let value = Self {
 			state: tokio::sync::watch::Sender::new(Default::default()),
 			requirement: Err("No runtime is available in this UI fixture.".into()),
+			startup_gate: false,
 		};
 
 		value.state.send_replace(Snapshot {
@@ -147,10 +260,21 @@ impl RuntimePreparation {
 				PreparationState::Unchecked => None,
 			},
 			managed_directory_present: false,
+			required: None,
 			state,
 		});
 
 		value
+	}
+
+	#[cfg(test)]
+	pub(crate) fn fixture_checking_required() -> Self {
+		Self { startup_gate: true, ..Self::fixture(PreparationState::Unchecked) }
+	}
+
+	#[cfg(test)]
+	pub(crate) fn finish_required_fixture(&self, required: RequiredComponents) {
+		self.finish_required(required);
 	}
 
 	#[cfg(test)]
@@ -175,6 +299,71 @@ impl RuntimePreparation {
 			};
 		});
 	}
+}
+
+fn native_codex_home() -> Result<PathBuf, String> {
+	env::var_os("HOME")
+		.filter(|home| !home.is_empty())
+		.map(|home| PathBuf::from(home).join(".codex"))
+		.ok_or_else(|| "Home is unavailable.".into())
+}
+
+fn setup_required(
+	store: &ComponentStore,
+	lock: &RuntimeLock,
+	home: &Path,
+	install: bool,
+) -> RequiredComponents {
+	let mut required = RequiredComponents::default();
+	let mut errors = Vec::new();
+	match resolve_required_runtime(store, lock, install) {
+		Ok(Some(runtime)) => {
+			required.codex = Some(lock.version.clone());
+			if install || home.is_dir() {
+				let native = NativePlugins::new(runtime.executable, home.into());
+				match ensure_egm(&native, install) {
+					Ok(version) => required.egm = version,
+					Err(error) => errors.push(format!("EGM setup failed. {error}")),
+				}
+			}
+		},
+		Ok(None) => {},
+		Err(error) => errors.push(format!("Codex App Server setup failed. {error}")),
+	}
+
+	match archify_installation(home) {
+		None if install => match install_archify(home) {
+			Ok(version) => required.archify = Some(version),
+			Err(error) => errors.push(format!("Archify setup failed. {error}")),
+		},
+		version => required.archify = version,
+	}
+	required.error = (!errors.is_empty()).then(|| errors.join("\n"));
+	required
+}
+
+fn resolve_required_runtime(
+	store: &ComponentStore,
+	lock: &RuntimeLock,
+	install: bool,
+) -> Result<Option<InstalledRuntime>, String> {
+	match store.installed(lock) {
+		Ok(None) if install => store.ensure(lock, |_| {}).map(Some),
+		Err(_) if install => store.reinstall(lock, |_| {}).map(Some),
+		result => result,
+	}
+}
+
+fn ensure_egm(native: &NativePlugins, install: bool) -> Result<Option<String>, String> {
+	let component = egm_component();
+	let current = native.apply(&component, PluginAction::Refresh)?;
+	let enabled = current.filter(|plugin| plugin.enabled);
+	let installed = if enabled.is_none() && install {
+		native.apply(&component, PluginAction::Reinstall)?
+	} else {
+		enabled
+	};
+	Ok(installed.map(|plugin| plugin.version))
 }
 
 struct PreparationGlobal(RuntimePreparation);
@@ -205,8 +394,25 @@ mod tests {
 		time::Duration,
 	};
 
-	use super::{Action, PreparationState, RuntimePreparation};
+	use super::{
+		Action, PreparationState, RequiredComponents, RuntimePreparation, resolve_required_runtime,
+		setup_required,
+	};
 	use decodex_components::{ComponentStore, RuntimeLock};
+
+	#[test]
+	fn startup_inspection_never_prepares_missing_components() {
+		let temporary = tempfile::tempdir().expect("isolated profile");
+		let root = temporary.path().join("components");
+		let home = temporary.path().join(".codex");
+		let store = ComponentStore::new(root.clone());
+		let lock = RuntimeLock::embedded().expect("runtime pin");
+		let required = setup_required(&store, &lock, &home, false);
+
+		assert_eq!(required, RequiredComponents::default());
+		assert!(!root.exists());
+		assert!(!home.exists());
+	}
 
 	#[test]
 	#[ignore = "requires the qualified native artifact directory in DECODEX_TEST_COMPONENT_ARTIFACT"]
@@ -240,6 +446,7 @@ mod tests {
 		let preparation = RuntimePreparation {
 			state: tokio::sync::watch::Sender::new(Default::default()),
 			requirement: Ok((store.clone(), lock.clone())),
+			startup_gate: false,
 		};
 
 		preparation.prepare();
@@ -271,10 +478,13 @@ mod tests {
 
 		fs::write(&installed.executable, "damaged").expect("damaged private runtime");
 
-		assert!(store.ensure(&lock, |_| {}).is_err(), "startup must not silently repair a runtime");
+		assert!(
+			resolve_required_runtime(&store, &lock, false).is_err(),
+			"startup must not silently repair a runtime"
+		);
 		assert_eq!(fs::read(&installed.executable).unwrap(), b"damaged");
 
-		store.reinstall(&lock, |_| {}).expect("explicit repair");
+		assert!(resolve_required_runtime(&store, &lock, true).expect("explicit repair").is_some());
 
 		assert!(store.installed(&lock).expect("repaired installation").is_some());
 

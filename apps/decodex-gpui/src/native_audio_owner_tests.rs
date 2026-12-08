@@ -60,6 +60,13 @@ fn prepared_live_reserves_its_factory_without_starting_io() {
 	assert!(!factory.adm_recording_enabled());
 	assert!(!factory.adm_playout_enabled());
 	assert!(matches!(session.resume(), Err(AudioError::Cancelled)));
+
+	drop(factory);
+	drop(session);
+
+	let (reply, ready) = mpsc::sync_channel(1);
+	owner.commands.send(Command::CheckPrepared(Mode::Live, reply)).unwrap();
+	assert!(!ready.recv_timeout(Duration::from_secs(5)).unwrap());
 }
 
 #[test]

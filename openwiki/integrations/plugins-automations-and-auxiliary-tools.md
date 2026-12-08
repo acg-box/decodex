@@ -6,10 +6,24 @@ tags: ["decodex", "architecture"]
 sources:
   - id: openwiki-source-12de06ef5e69a738f5bae2bf
     resource: repo://apps/decodex-gpui/src/agent_automations.rs
+  - id: openwiki-source-033ae9a53bdf680173a9568e
+    resource: repo://apps/decodex-gpui/src/agent_catalog_browser.rs
+  - id: openwiki-source-ae2ce5cda718ede63f50be9b
+    resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
   - id: openwiki-source-12485bfdcdddb6dc17477b93
     resource: repo://apps/decodex-gpui/src/agent_timeline_schedule.rs
+  - id: openwiki-source-fca3688e96d92c09b7ba015f
+    resource: repo://apps/decodex-gpui/src/native_material_panel.rs
+  - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
+    resource: repo://apps/decodex-gpui/src/shell_overlay.rs
+  - id: openwiki-source-1291f5243fa6c9cb52149bda
+    resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-79f9e926ceb3e6b2643c73a5
+    resource: repo://apps/decodex-gpui/src/ui_native_popover.rs
+  - id: openwiki-source-6d7ff71d731da7268890d765
+    resource: repo://apps/decodex-gpui/src/ui_performance.rs
   - id: openwiki-source-f5d4f5acdb41fe7c4e985337
     resource: repo://automations/decodex/README.md
   - id: openwiki-source-14193a66abfb7d3230f476bf
@@ -26,14 +40,20 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_integrations.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
+  - id: openwiki-source-a6440a3d3a3c3121fd4c553f
+    resource: repo://database/src/agent_output.rs
+  - id: openwiki-source-605dc8d044212b397f13e8d7
+    resource: repo://database/src/agent_schedule.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-generated: { by: "codex", at: "2026-12-08T04:34:34.116Z" }
+generated: { by: "codex", at: "2026-12-08T10:17:06.416Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T04:34:34.116Z
+    at: 2026-12-08T10:17:06.416Z
 ---
 
 
@@ -59,9 +79,13 @@ Do not assume an OpenWiki scheduled workflow exists from an old setup comment. S
 
 ### Desktop Automations
 
-Select **Automations** below **Assistant** in the sidebar. The page shows scheduled Decodex Assistant duties, Agent duties, and Work checks. Select a task to see its next time, repeat interval, and saved instruction when available. Open Codex to view tasks that you scheduled there.
+At the bottom of the sidebar, **Automations** is between **Codex conversations** and **Archived**. All three entries show a compact list and a detail reader in a dialog over the current chat. Press Esc or click outside the dialog to close it. The **Scheduled tasks** group lists Decodex Assistant duties, Agent duties, and Work checks with a next run time. Select a task to see its next time, repeat interval, and saved instruction when available.
 
-In a chat, select **Scheduled follow-up** above **Steps** to open the recorded run in **Automations**. The page shows the original scheduled time and the saved run details. It selects the current task when the owner, task type, and task ID match. You can still open the recorded run after its task is cancelled. Instructions appear in the details pane.
+When the native catalog dialog is open on macOS, the input bar and activity island stay visible with their native materials. Decodex dims them behind the dialog and the dialog keeps keyboard focus. The background controls resume their usual behavior when the dialog closes.
+
+The **Run history** group lists delivered runs from the local journal, newest first. Each row shows the recorded task identifier when available and the known result of the native turn. **Delivered** means the journal confirms delivery and has no terminal result yet. Select a row to see the recorded scheduled time and other details. In a narrow window, select **Back to list** to go back. Cancellation stops future runs. History keeps earlier delivered runs, including those in archived chats, and omits records for confirmed deleted threads.
+
+In a chat, select **Scheduled follow-up** above **Steps**. Decodex checks the original thread and turn before it opens the run in **Automations**. If the lookup returns no receipt, the chat stays open and **Scheduled follow-up** becomes a plain label for that conversation view. The details pane shows the original scheduled time and the saved instruction when available.
 
 ## Pro research component
 

@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{
-	AnyElement, App, IntoElement, RenderOnce, Window,
+	AnyElement, App, IntoElement, Pixels, RenderOnce, Size, Window,
 	prelude::{FluentBuilder as _, InteractiveElement as _, ParentElement as _, Styled as _},
 };
 
@@ -28,6 +28,11 @@ const DURATION: Duration = Duration::from_millis(280);
 #[derive(Default)]
 pub(super) struct Completions(RefCell<Presented>);
 impl Completions {
+	pub(super) fn settled(&self) -> bool {
+		let state = self.0.borrow();
+		state.live.is_empty() && state.closing.is_empty()
+	}
+
 	pub(super) fn prepare(
 		&self,
 		entries: &[AgentTimelineEntry],
@@ -39,7 +44,9 @@ impl Completions {
 		let mut state = self.0.borrow_mut();
 
 		state.closing.retain(|turn, motion| {
-			!motion.finished.get() && groups.iter().any(|g| &g.turn == turn && !g.expanded)
+			groups
+				.iter()
+				.any(|group| &group.turn == turn && (!motion.finished.get() || group.expanded))
 		});
 
 		let ended_turns: BTreeSet<_> = entries
@@ -172,6 +179,10 @@ impl Completions {
 		self.0.borrow().closing.get(&group.turn).cloned()
 	}
 
+	pub(super) fn take_opening_extent(&self, group: &Group) -> Option<Size<Pixels>> {
+		self.0.borrow_mut().closing.remove(&group.turn)?.opening_extent.get()
+	}
+
 	pub(super) fn output(&self, turn: &str, item: &str) -> Rc<Cell<bool>> {
 		self.footer(turn, item).ready
 	}
@@ -190,6 +201,7 @@ pub(super) struct Completion {
 	height: Cell<Option<f32>>,
 	height_limit: Option<f32>,
 	finished: Cell<bool>,
+	opening_extent: Cell<Option<Size<Pixels>>>,
 }
 impl Completion {
 	fn new(
@@ -206,6 +218,7 @@ impl Completion {
 			height: Cell::new(None),
 			height_limit,
 			finished: Cell::new(false),
+			opening_extent: Cell::new(None),
 		}
 	}
 
@@ -249,12 +262,21 @@ impl RenderOnce for Closing {
 		ui_motion::request_frame(window, cx);
 
 		let header_progress = if self.motion.header_present { 1. } else { progress };
+		let closing = Rc::clone(&self.motion);
 
 		gpui::div()
 			.w_full()
 			.min_w_0()
 			.flex()
 			.flex_col()
+			.on_children_prepainted(move |bounds, _, _| {
+				if let (Some(first), Some(last)) = (bounds.first(), bounds.last()) {
+					let height = last.bottom() - first.top() - gpui::px(HEADER_HEIGHT);
+					closing
+						.opening_extent
+						.set(Some(gpui::size(first.size.width, height.max(gpui::px(0.)))));
+				}
+			})
 			.child(
 				gpui::div()
 					.w_full()
@@ -316,6 +338,60 @@ mod tests {
 		completion::{BTreeSet, Cell, Completion, Completions, DURATION, Duration, Instant, Rc},
 		groups,
 	};
+
+	#[test]
+	fn older_history_does_not_restart_a_failed_turns_completion() {
+		let item = |position: u64, turn: &str, kind: &str| AgentTimelineEntry {
+			position,
+			content: AgentTimelineContent::Item {
+				turn_id: turn.into(),
+				item_id: position.to_string(),
+				kind: kind.into(),
+				phase: None,
+				text: "Activity".into(),
+				truncated: false,
+				attachments: Vec::new(),
+				activity: None,
+				collaboration: None,
+			},
+		};
+		let end = |position, turn: &str, status: &str| AgentTimelineEntry {
+			position,
+			content: AgentTimelineContent::TurnBoundary {
+				started_at_micros: None,
+				turn_id: turn.into(),
+				completed: true,
+				status: Some(status.into()),
+				duration_ms: None,
+				timing: None,
+				usage_summary: None,
+				usage: None,
+				error: None,
+			},
+		};
+
+		let recent = [
+			item(3, "failed", "userMessage"),
+			item(4, "failed", "reasoning"),
+			end(5, "failed", "failed"),
+			item(6, "live", "reasoning"),
+		];
+		let state = Completions::default();
+		let before = groups::groups(&recent, &BTreeSet::new());
+		assert_eq!(before[0].input_index, Some(0));
+		state.prepare(&recent, &before, &Default::default(), Some("live"), |_| None);
+
+		let mut joined = vec![item(1, "failed", "userMessage"), item(2, "failed", "reasoning")];
+		joined.extend(recent);
+		joined.push(end(7, "live", "completed"));
+		let after = groups::groups(&joined, &BTreeSet::new());
+		assert!(after[0].indices.iter().any(|&i| joined[i].position == 3));
+		state.prepare(&joined, &after, &Default::default(), None, |_| None);
+
+		assert!(state.get(&after[0]).is_none(), "regrouped failed history must stay folded");
+		let live = state.get(&after[1]).expect("a live turn still closes when it completes");
+		assert!(live.outgoing.keys().copied().eq([6]));
+	}
 
 	#[test]
 	fn terminal_process_closes_without_waiting_for_a_missing_final_answer() {

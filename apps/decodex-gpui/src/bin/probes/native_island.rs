@@ -3,7 +3,7 @@ use std::{env, time::Duration};
 
 use gpui::{
 	AppContext as _, Bounds, Context, Entity, IntoElement, Render, TitlebarOptions, Window,
-	WindowBounds, WindowOptions,
+	WindowBounds, WindowHandle, WindowOptions,
 	prelude::{ParentElement as _, Styled as _},
 };
 use objc2::{
@@ -94,7 +94,7 @@ pub(super) fn run() {
 
 		cx.spawn(async move |cx| {
 			cx.background_executor().timer(Duration::from_secs(1)).await;
-			cx.update(verify_viewports);
+			cx.update(|cx| verify_viewports(root, cx));
 
 			for step in 0..20 {
 				let debug = (step / 2) % 2 == 0;
@@ -125,13 +125,24 @@ pub(super) fn run() {
 	});
 }
 
-fn verify_viewports(cx: &mut gpui::App) {
-	for handle in cx.windows() {
+fn verify_viewports(root: WindowHandle<Fixture>, cx: &mut gpui::App) {
+	use crate::ui_theme::native_material_panel::observed_rendering;
+
+	let workspace = root
+		.update(cx, |_, window, _| observed_rendering(window).expect("workspace geometry"))
+		.expect("inspect workspace");
+	let mut islands = 0;
+	for handle in cx.windows().into_iter().filter(|handle| handle.window_id() != root.window_id()) {
+		islands += 1;
 		handle
 			.update(cx, |_, window, _| {
-				let rendering = crate::ui_theme::native_material_panel::observed_rendering(window)
-					.expect("native display geometry");
+				let rendering = observed_rendering(window).expect("native display geometry");
 
+				assert_eq!(
+					rendering["window_number"].as_i64().expect("island AppKit window"),
+					workspace["window_number"].as_i64().expect("workspace AppKit window"),
+					"each activity island must present through the workspace window"
+				);
 				assert_eq!(
 					rendering["gpui_viewport"], rendering["view_bounds"],
 					"native foreground bounds must match the GPUI viewport"
@@ -145,6 +156,7 @@ fn verify_viewports(cx: &mut gpui::App) {
 			})
 			.expect("inspect isolated native window");
 	}
+	assert_eq!(islands, 2, "Work and Debug should each have one renderer");
 }
 
 // NSArgumentDomain is process-local. Qualification never writes appearance preferences.

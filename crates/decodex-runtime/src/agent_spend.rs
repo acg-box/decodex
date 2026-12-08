@@ -49,10 +49,13 @@ impl AgentHost {
 			}
 			for (_, turn, usage) in usages.iter_mut().filter(|(source, _, _)| source == &thread) {
 				if let Some(estimate) = estimates.get(turn) {
-					usage.details.get_or_insert_with(Default::default).spend=Some(AgentSpendDto {
-						usd_micros:estimate.usd_micros,estimated:true,partial:estimate.partial,
-						explanation:"API price equivalent from recorded model, speed and token usage, including cached input. This is an estimate of model usage value, not a subscription invoice.".into(),
-					});
+					usage.details.get_or_insert_with(Default::default).spend =
+						Some(AgentSpendDto {
+							usd_micros: estimate.usd_micros,
+							estimated: true,
+							partial: estimate.partial,
+							explanation: String::new(),
+						});
 				}
 			}
 		}

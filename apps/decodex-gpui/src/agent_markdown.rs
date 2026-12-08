@@ -259,6 +259,58 @@ pub(super) fn plain_text(text: &str) -> String {
 	cache::document(text).plain.get_or_init(|| parse_plain_text(text)).clone()
 }
 
+/// Render excerpt text from its complete Markdown context before clipping it.
+pub(super) fn match_prose(
+	text: &str,
+	matched: &Range<usize>,
+) -> Option<(String, Vec<(Range<usize>, HighlightStyle)>)> {
+	let document = cache::document(text);
+	let nodes = document.nodes.get_or_init(|| parse(text));
+	let mut inline = Inline::default();
+	append_prose(
+		match_inline_nodes(nodes, matched)?,
+		HighlightStyle::default(),
+		None,
+		false,
+		&mut inline,
+	);
+	Some((inline.text, inline.highlights))
+}
+
+fn match_inline_nodes<'a>(nodes: &'a [Node], matched: &Range<usize>) -> Option<&'a [Node]> {
+	nodes.iter().find_map(|node| {
+		let source = node.source.as_ref()?;
+		if source.start > matched.start || source.end < matched.end {
+			return None;
+		}
+		let NodeContent::Block(kind, children) = &node.content else { return None };
+		match kind {
+			Kind::Paragraph | Kind::Heading(_) | Kind::Cell => Some(children.as_slice()),
+			Kind::Code { .. } | Kind::Mermaid { .. } => None,
+			Kind::Item => match_inline_nodes(children, matched).or_else(|| {
+				children
+					.iter()
+					.all(|child| {
+						matches!(
+							&child.content,
+							NodeContent::Text(_)
+								| NodeContent::Block(
+									Kind::Strong
+										| Kind::Emphasis
+										| Kind::Strike
+										| Kind::InlineCode
+										| Kind::Link(_),
+									_,
+								),
+						)
+					})
+					.then_some(children.as_slice())
+			}),
+			_ => match_inline_nodes(children, matched),
+		}
+	})
+}
+
 /// Text fallback for the observed weather widget. Keep the stored source intact.
 /// Full snapshots are parsed, including incomplete streaming/reveal prefixes.
 pub(super) fn response_text(text: &str) -> String {

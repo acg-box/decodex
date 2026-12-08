@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::{
 	AnyElement, App, Div, Font, FontWeight, IntoElement, Role, SharedString, Stateful, TextRun,
-	UniformListScrollHandle, Window,
+	UniformListScrollHandle, WeakEntity, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -359,13 +359,15 @@ impl Content {
 
 	pub(super) fn details(
 		&self,
-		island: &PerformanceIsland,
+		owner: &WeakEntity<PerformanceIsland>,
 		window: &mut Window,
 		cx: &mut App,
 	) -> AnyElement {
 		match self {
 			Self::Work(v) => work_details(v, window, cx),
-			Self::Debug(v) => debug_details(v, island, window, cx),
+			Self::Debug(v) => owner
+				.update(cx, |island, cx| debug_details(v, island, window, cx))
+				.unwrap_or_else(|_| gpui::div().into_any_element()),
 		}
 	}
 }

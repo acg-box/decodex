@@ -1,40 +1,44 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a8dabb9276e232d3d91d91525f2168e6746a791dc05a3e6584eb40c43b69433b",
+  "pageVersion": "sha256:c24a0206b50683c22844115a582c22bc195d22128aba47ead923a14aeabe9ae9",
   "claims": [
     {
       "id": "claim_95da7355536d42fb9ba017dae9558113",
-      "statement": "The optional EGM component selects the original Google repository as egm@egm and delegates installation, Git updates and removal to native Codex plugin commands rather than a local prompt or package implementation.",
+      "statement": "The required EGM component selects the original Google repository as egm@egm and delegates installation, enablement and Git updates to native Codex plugin commands.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-components/src/lib.rs#L31-L40",
-          "version": "repo-lines-v1:sha256:38ed59d3e314e5bfbdb3d8997881c966198b7b50aaa5bea7768ad00ab8b36fa5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExMjEyMjI0ZGYyZDIzZjYwOGI4ZjA5YjJhZGM3YjdiOWQwMGMxNjg5NjZmMGFkNzk2OWYxNGI4YjJiODQ4ZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjY2Q5NjRhZDI5ODU2MzQwMGM2MWYwOTA1MTVmMjI4ZWIwMDZiYTNhYTliNTcyZGU2NjE1OTY2Y2FmMzhlMTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4MzliMWExOGNiNTA0ZWEzMThmZDhmMzIxYjNhYTdmZGJiYThjNjM3OTM1ZDQ2NTg2YWJiZDQ5OGMwNGFkNzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjOGQ1MWFjOTYxZTZhNmRhNzJlOTVkYjkxNGE4N2E5ZTUzNTVkODgxYjgyMzc3ZGZkZGJlZTBhYjhmNTk5MDEifQ"
+          "resource": "repo://apps/decodex-gpui/src/component_runtime.rs#L296-L354",
+          "version": "repo-lines-v1:sha256:7e2c0cdad738b3a35a1d39f4808a1154adb49996118bc34517c0d05a4ba6a9ef:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkODJjMjdmZWJmN2EyMDg2NDY4NDE4OTlhZmEwNzVjMmEwMGUzMDg2MmE1NmVlY2ZhYjFjNWFiZGIyY2Y1YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1YzRjNjE3NjAwZWUwZGM4ZWMzMzlkYWUwOTFlOTY5ZmVlMTI3MjFkYzFkMjc1NmNiYTVkZmIwMTE2MDM1YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkYmNjNTIxY2ZiY2MwYTI2NTc5ODZiNGY0YjIyZmM4MjM5NGFmM2YyMzliZmU5MzgyY2JmMWI3MjhiYTNiZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlMmU0MzRiNzlhZmE5MjYyZWM3NWM3MjBkYjg2N2Y5YjIwYzljZmQ3NDdiNmVkZmE0NGFjZjk1OWI4ZDQ3ODEifQ"
         },
         {
-          "resource": "repo://crates/decodex-components/src/plugins.rs#L73-L148",
-          "version": "repo-lines-v1:sha256:3e8313c5b04a5c5ecf617a488317dc714a32a20868121f0416b975c5aad4d331:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyZTYxNjYzNTdiZTcwOTMyNjFlOGY1NTk2ODYzMzI0NmQ4NDA0NjMzMmU4Y2FiNGRmNjRkZmM2NjQyZWJjMTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhMDU5MDIzMTJkMDdjYzBkMDY5YWYwZDE4NGYyMjg0Zjk4NzdiZDg1YzJiNTg3MzM0NGExYmFlZjM3ZGVlZGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkMjM0YzUyYWNmNjA0MjY4ODZhMTU4ZDRlMmIzNmYwZWMzODYxYjEyYzM0NjJjMzMzOTQzZWVjOTI3MWU1NGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkOWQ4Y2I4OWE1ZWZkZDUwODI0MDBkN2JiMTdkODFjYmE4ZmVjZTdjZjE1MzExOWQ2ZDg5ODdjNWUwNDc3YmYifQ"
+          "resource": "repo://crates/decodex-components/src/lib.rs#L29-L38",
+          "version": "repo-lines-v1:sha256:75386b204bd7acf740b9609288b8a76282dab5204300d36e9a328d5ef409b0d9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiZjk0Y2E5ZDY5NGUzOTcwMTRlOTYwNWM4NTJhMTYxZjFiOWQ4NDBiMzgxZWQ1MGNlYmIzNzBhZDljMjJkZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNWUxMTFkODczMDUxZDA0ZGEzYWI1YTA4ODM4YTNhMDUxYzYwZDcwNDM5OTAxNTdiZDU1OGE1NmQzZGJlMjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiOGQ0YjNhOWFkZGZkNGJkZjk1YmQyNzY2ZGZiMzM3ZTRmYzliMDVjZDE0YmM2NGU5MmQwYTc2NmY2MWIzNmYifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-components/src/plugins.rs#L76-L164",
+          "version": "repo-lines-v1:sha256:f2787e64e67db6e922dcee8d635a8a9631a73dea2e6a1d27ae972bdae1dec366:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1YjhhOTAyNGE2YjY3NjE1Njc2ZTc5ZDgwYTY0MzViMmIyOTExNWEzYjZlNzc3NTg2Nzk5YTg1Y2M1MGQ1MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0OGQ0YzFhNGM3ZjcxYmU0NTY2MDc4ZDRiYWQyODA2MWEyYmFmYzMyNDIzZGQwMmUxNGYyMzI5YzE3NDQwZTMifQ"
         }
       ]
     },
     {
       "id": "claim_3ca9161484f24f26bb9c1976620ea4f0",
-      "statement": "Settings > Components shares version labels, status lights, lifecycle buttons, disclosure and inline feedback across optional components. EGM reports native version and enablement and offers Uninstall only for a listed plugin. The required Codex runtime prepares automatically at local bundled startup and offers Retry only after failure. Sparkle application updates remain in General. EGM's light uses native enablement, inspection, operation and failure state; passive refresh retains its previous light.",
+      "statement": "First startup checks Codex App Server, EGM and Archify. The workspace remains blocked until the user authorizes any necessary installation and all three components are ready. The component view displays progress, errors and retry. Settings retains explicit Codex and EGM maintenance and General hosts Sparkle updates.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/bundled_daemon.rs",
-          "version": "repo-file-v1:sha256:dd1a317d49e93ba387cb76ec16c5c80c991c97a11b82b417f674cf68c827e5d6"
-        },
-        {
-          "resource": "repo://apps/decodex-gpui/src/component_plugins.rs",
-          "version": "repo-file-v1:sha256:190f6fe3576b323a91b91214c53527635dbf2b962830439a58ccaccf0c09fd18"
+          "resource": "repo://apps/decodex-gpui/src/main.rs",
+          "version": "repo-file-v1:sha256:1fd770db1f527fce9b22cbbe9b1f97b82c9702e9327cb2bfe668fa47edcb53c8"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:d22add383676146076f2bea688936358ef17cde2a4aa359ae67eeccdbbc2ec55"
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_updates.rs",
-          "version": "repo-file-v1:sha256:bb648a0d9f0a8363809909cb2838996f3592caa86a33f5c7a9e8b8afd89b958f"
+          "version": "repo-file-v1:sha256:944561519a906905865a66dcbd0ea18a6ff19176d876837b966e42466f917daf"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/shell.rs",
+          "version": "repo-file-v1:sha256:093dd3d0dd80e113c2946e5bcf24057c5e5c6c2d076f150d49a0f8a8f7b705aa"
         }
       ]
     },
@@ -69,30 +73,20 @@
       ]
     },
     {
-      "id": "claim_f65e404f7a9d4ec4a550b3a395cb5b14",
-      "statement": "Native component removal always calls exact plugin uninstall, including after external marketplace removal, and regression tests cover incomplete orphan cleanup, repetition, peer preservation and user work retention.",
-      "evidence": [
-        {
-          "resource": "repo://crates/decodex-components/src/plugins.rs#L108-L138",
-          "version": "repo-lines-v1:sha256:15ecdf5521fc8edde2049545518651f0431d4a5a8f75ab237f261f69773833e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3YzkyYjgyZTQ5ZDNjNGQwNjE3ZGZjYTNlNmE2MGEzMzQ2NGI5OGI3YTQ1NDc4Y2I5ZjhmNWU2YmNkYzg1MDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjOTc3MGM4NDQ4ZGI3OTNmOGM4YWNlZDk1ZDdmMTk3ODUwNTNkN2QwNzU0NWExYmE0NjI5N2VjMGEzMTkwY2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1MjUxZDE2MDE3MTI3YmRkOGFiOTNlYzE1MGFiZDMwMWYwM2Q3MDYwM2Q5ODVkZTBiZjAyZmQ0NmM1YmY0ZjEifQ"
-        },
-        {
-          "resource": "repo://crates/decodex-components/src/plugins.rs#L339-L390",
-          "version": "repo-lines-v1:sha256:3fabfd7a142f209dac4a6db62a6df3a2d1210c285fd85fbc14558d90f985fd62:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyN2FiN2Y3NDg3OWUwODZiMDQxOGNkMDQyMzM1MWY5NWZmNmZmODg3Yjg1ZTI3MjRkNWYyZDI1ODcxZjVlOGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyY2ZmM2RkMGIzZGU1M2ZjODBiNTIwMDQyNzdiYzE4NGI0MWIyMGZmYjA5YzMzMGZiMzgzZTRlMGQ3N2NiMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmOWI5MTdhNGFhNjdmY2QyMzAzNWZhYzQ4MDBhMGY1YWFjZjM2N2U4Yzk4ZGRhYzFkNWZiZjJjZTEzZDgwZmQifQ"
-        }
-      ]
-    },
-    {
       "id": "claim_5a89486dceff4c03b7c9919994e03499",
-      "statement": "New Lead guidance conditionally selects original EGM skills for useful independent design review, keeps simple tasks direct, and preserves fresh reviewer context and original human decisions without replacing existing conversation instructions.",
+      "statement": "Decodex supplies Codex application context for its persistent Assistant and Agents to select native EGM or Archify proactively on user requests and authorized scheduled follow-ups. EGM keeps native fresh reviewer context and prior decision gates. Archify supports architecture diagnosis and local visual artifacts. Codex retains native invocation policy and Subagent assignment.",
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:723981fe7564aa4725c719a427a9f60fe6f58e805c83c79d374d6759d979fc7a"
+          "version": "repo-file-v1:sha256:38066d59265174973679616085d2b1812ec16fd6f829f103a264481d73e564e7"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent/instructions.md",
-          "version": "repo-file-v1:sha256:a0571c64007c1d556e1b8f38911b2af4c93de48e5db8b0b4483b533cb6ac80cf"
+          "resource": "repo://crates/decodex-runtime/src/agent/skill_usage.md",
+          "version": "repo-file-v1:sha256:7b77e3b5f8c32fc9b3fbdd82dc5afa25a19551bf4ca291c61bfe3aa5a2dd7a08"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/tests.rs",
+          "version": "repo-file-v1:sha256:7c42cb3efc05014ad3c784d45ea17ce990828cd08415f5090eefc62bee866a65"
         }
       ]
     },
@@ -102,11 +96,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_collaboration.rs",
-          "version": "repo-file-v1:sha256:c4a1ac4648b8cd2c7cc24dd798fc68c10b8c39cb7cd50b13db4b3be72a276bff"
+          "version": "repo-file-v1:sha256:303fba5d966f45884626cb3c8cb0ac96137359eaccb8b7da7362bb5d951343ce"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_relation_header.rs",
-          "version": "repo-file-v1:sha256:0a5f04327b36890647cdeb11d0cd68efd062c1557a025d2a1ac97b374f3a8379"
+          "version": "repo-file-v1:sha256:b734dac7ba64913403b4d0267ab386da2ecf0b733ade1a44933d8cbe8717ec5c"
         }
       ]
     },
@@ -116,21 +110,45 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_collaboration_tests.rs",
-          "version": "repo-file-v1:sha256:6bc45ea76b764ebd3d783af5248d02a1bcff5e3dd8bdce16d657bee086913617"
+          "version": "repo-file-v1:sha256:e59253e379164f522a0abc5825f2820dc95e9c81e927fc47d7b72238d4109a00"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_review.rs",
-          "version": "repo-file-v1:sha256:72e83107f390ddd8bace768c0d399a278102ae575e11776d0f4cf2058a9142f4"
+          "version": "repo-file-v1:sha256:0a045376e8afd1e670aa8a327d6452e70485a3f80fdd24be6628b05c3a60821c"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/review_activity.rs",
           "version": "repo-file-v1:sha256:eb180099689b0b1f5db5868b3903489d1a11e5c60cc9bf5ac67f9884cb249542"
         }
       ]
+    },
+    {
+      "id": "claim_afbc8e9962f543f2bf31a3b9d7cf6be2",
+      "statement": "The required Archify installer verifies the checksum of the pinned official release and installs the primary skill atomically in the native Codex skills directory.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-components/src/archify.rs",
+          "version": "repo-file-v1:sha256:eb50b2cb97ee30e88623e0ae5f684617ed10c1452afdad7869300f659620062d"
+        },
+        {
+          "resource": "repo://crates/decodex-components/src/archify.rs#L15-L87",
+          "version": "repo-lines-v1:sha256:ce3651fb2e36f2dfa620d4b189b2f70914cdd48eb45860645551dacc92b327ab:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZTQzZGI1OTNlNGEyNmU4NDZiMzJkOTY0NTk5OGQ2MTQyNTk1YTY3MzE4Mjc2ZjVmYjY0ZjQ1ZjM5YTdmYmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyOGFmMDUwNWU5ODNkNTYzMTM1NzY1NmE3ODRhOWRlNTM4NTc3NmJjNTU1OGI3NTE5NjYxOTg4NDY4ZTliYWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4ZjE2YWYwODhiOTI0MGI0NGZkODg5ZGM2ZDBmMDc1Y2I0ZGE0MmMzOTVhZmQ1OTZmMzMxYTlmNzdlNWUyMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhNTg3MjNhZTRjZDNlZGQ1MTNhYWU3ZjE0MGY3YTU1ZGM0OWEwYzExMDZjNTU2N2EyODk4YTBjNWRmYjVjMGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b62a0268f6824d0c853dd9ff168d9f1f",
+      "statement": "Each required component has a link to its upstream GitHub repository in the setup page and its expanded Settings > Components row.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
+          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
+        }
+      ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-05T16:20:29.596Z"
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-08T07:03:57.842Z"
   }
 }

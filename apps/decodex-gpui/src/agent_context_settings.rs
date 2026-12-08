@@ -319,33 +319,28 @@ impl AgentSurface {
 		}
 		let count = catalogs.len();
 		let expanded = self.context_settings.catalog_expanded;
-		let toggle = ui_theme::settings_row()
-			.id("context-mcp-catalogs")
-			.debug_selector(|| "context-mcp-catalogs".into())
-			.role(Role::Button)
-			.aria_label("Tool catalog cache")
-			.aria_expanded(expanded)
-			.tab_index(0)
-			.cursor_pointer()
-			.rounded(gpui::px(4.))
-			.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-			.on_click(cx.listener(|s, _, _, cx| s.toggle_catalog_settings(cx)))
-			.on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
-				if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-					s.toggle_catalog_settings(cx);
-					cx.stop_propagation();
-				}
-			}))
-			.child(ui_theme::settings_label("Tool catalog cache", ""))
-			.child(ui_theme::settings_description(format!(
-				"{count} {}",
-				if count == 1 { "server" } else { "servers" }
-			)))
-			.child(crate::shell::workspace_symbols::disclosure_chevron(
-				"context-mcp-chevron",
-				expanded,
-			))
-			.smooth();
+		let toggle = ui_theme::settings_disclosure_trigger(
+			ui_theme::settings_row().id("context-mcp-catalogs"),
+		)
+		.debug_selector(|| "context-mcp-catalogs".into())
+		.role(Role::Button)
+		.aria_label("Tool catalog cache")
+		.aria_expanded(expanded)
+		.tab_index(0)
+		.on_click(cx.listener(|s, _, _, cx| s.toggle_catalog_settings(cx)))
+		.on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
+			if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
+				s.toggle_catalog_settings(cx);
+				cx.stop_propagation();
+			}
+		}))
+		.child(ui_theme::settings_label("Tool catalog cache", ""))
+		.child(ui_theme::settings_description(format!(
+			"{count} {}",
+			if count == 1 { "server" } else { "servers" }
+		)))
+		.child(crate::shell::workspace_symbols::disclosure_chevron("context-mcp-chevron", expanded))
+		.smooth();
 		ui_theme::settings_rows().child(toggle).child(crate::ui_motion::settings_disclosure(
 			"context-mcp-body",
 			expanded,

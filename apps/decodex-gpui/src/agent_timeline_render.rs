@@ -25,7 +25,7 @@ use crate::{
 	ui_theme::{
 		self, CAPTION_LINE_HEIGHT, HOVER_FILL, MESSAGE_GAP, METADATA_GAP, TEXT_MUTED,
 		USER_MESSAGE_ACTION_SIZE,
-		foreground::{METRIC_SIZE, SECONDARY},
+		foreground::{METRIC_SIZE, PRIMARY, READING_LINE_HEIGHT, READING_SIZE, SECONDARY},
 	},
 };
 use decodex_protocol::{
@@ -33,7 +33,7 @@ use decodex_protocol::{
 	AgentTimelineAttachment, NativeAgentDto,
 };
 
-pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> Div {
+fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool, identity: &str) -> Div {
 	use super::TurnNoticeKind;
 
 	let selector = match (notice.reason.is_some(), deferred) {
@@ -42,42 +42,61 @@ pub(super) fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool) -> 
 		(false, true) => "native-deferred-turn-status",
 		(false, false) => "native-physical-turn-status",
 	};
-	let row = gpui::div()
-		.debug_selector(move || selector.into())
-		.min_w_0()
-		.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-		.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT));
-	let reason = notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone()));
+	let row = gpui::div().debug_selector(move || selector.into()).min_w_0();
 	let label = notice.kind.label();
 	if notice.kind == TurnNoticeKind::Interrupted {
-		return row.text_color(ui_theme::rgb(TEXT_MUTED)).child(label).children(reason);
+		return row
+			.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
+			.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.text_color(ui_theme::rgb(TEXT_MUTED))
+			.child(label)
+			.children(
+				notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone())),
+			);
 	}
 
+	let (message, body) = failed_turn_text(notice);
+	failed_turn_notice(row, identity, message, body)
+}
+
+fn failed_turn_text(notice: super::TurnNotice<'_>) -> (&str, gpui::StyledText) {
+	let message = notice.reason.map_or(notice.kind.label(), |error| error.message.as_str());
+	// Reserve the icon and its gap only on the first line. Join the space to the message.
+	let body = gpui::StyledText::new(format!("\u{200e}\u{2003}\u{2002}\u{2060}{message}"));
+	(message, body)
+}
+
+fn failed_turn_notice(row: Div, identity: &str, message: &str, body: gpui::StyledText) -> Div {
 	let tone = ui_feedback::Tone::Error;
-	row.flex()
-		.items_start()
-		.gap(gpui::px(METADATA_GAP))
-		.px(gpui::px(8.))
+	let horizontal_padding = gpui::px(8.);
+	let vertical_padding = gpui::px(4.);
+	row.relative()
+		.w_full()
+		.px(horizontal_padding)
+		.py(vertical_padding)
 		.rounded(gpui::px(4.))
-		.bg(ui_theme::rgb(tone.color()).opacity(0.18))
+		.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.19))
+		.text_size(gpui::px(READING_SIZE))
+		.font_weight(FontWeight::NORMAL)
+		.line_height(gpui::px(READING_LINE_HEIGHT))
+		.text_color(ui_theme::rgb(PRIMARY))
 		.child(
 			gpui::div()
 				.debug_selector(|| "native-turn-failure-indicator".into())
+				.absolute()
+				.left(horizontal_padding)
+				.top(vertical_padding)
 				.flex()
-				.flex_none()
-				.h(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+				.h(gpui::px(READING_LINE_HEIGHT))
 				.items_center()
 				.child(tone.icon()),
 		)
 		.child(
 			gpui::div()
-				.flex_1()
-				.min_w_0()
-				.flex()
-				.flex_col()
-				.text_color(ui_theme::rgb(ui_theme::TEXT))
-				.child(gpui::div().font_weight(FontWeight::SEMIBOLD).child(label))
-				.children(reason),
+				.id(SharedString::from(format!("native-turn-failure-{identity}")))
+				.role(Role::Label)
+				.aria_label(message.to_owned())
+				.child(body),
 		)
 }
 
@@ -103,16 +122,18 @@ impl AgentSurface {
 	pub(super) fn deferred_turn_footer(
 		&self,
 		work: &AgentWorkItemDto,
+		turn: &str,
 		notice: super::TurnNotice<'_>,
 		metrics: Option<&AgentTimelineEntry>,
 	) -> Div {
+		let identity = serde_json::json!([work.id, work.codex_thread_id, turn]).to_string();
 		gpui::div()
 			.debug_selector(|| "native-deferred-turn-footer".into())
 			.min_w_0()
 			.flex()
 			.flex_col()
 			.gap(gpui::px(METADATA_GAP))
-			.child(terminal_notice(notice, true))
+			.child(terminal_notice(notice, true, &identity))
 			.children(metrics.map(|entry| {
 				let identity =
 					serde_json::json!([work.id, work.codex_thread_id, native_timeline::key(entry)]);
@@ -465,6 +486,7 @@ impl AgentSurface {
 		&self,
 		work: &AgentWorkItemDto,
 		entry: &AgentTimelineEntry,
+		region: super::scroll::HistoryRows,
 	) -> Option<f32> {
 		let can_window = match &entry.content {
 			AgentTimelineContent::Item {
@@ -489,6 +511,7 @@ impl AgentSurface {
 						entry,
 						scroll.offset().y.into(),
 						scroll.bounds().size.height.into(),
+						region,
 					)
 				})
 			})
@@ -501,14 +524,8 @@ impl AgentSurface {
 		turn: &str,
 		item: &str,
 	) -> Option<&AgentLiveMessageDto> {
-		let (_, AgentHistoryResult::Available { live, .. }) =
-			self.history.as_ref().filter(|(id, _)| id == &work.id)?
-		else {
-			return None;
-		};
 		let message = self
-			.streamed_output(work)
-			.unwrap_or(live.as_slice())
+			.native_live_messages(work)?
 			.iter()
 			.find(|message| message.turn_id == turn && message.item_id == item)?;
 
@@ -522,6 +539,18 @@ impl AgentSurface {
 		}
 
 		Some(message)
+	}
+
+	pub(super) fn native_live_messages(
+		&self,
+		work: &AgentWorkItemDto,
+	) -> Option<&[AgentLiveMessageDto]> {
+		let (_, AgentHistoryResult::Available { live, .. }) =
+			self.history.as_ref().filter(|(id, _)| id == &work.id)?
+		else {
+			return None;
+		};
+		Some(self.streamed_output(work).unwrap_or(live.as_slice()))
 	}
 
 	fn native_message_entry(
@@ -621,7 +650,9 @@ impl AgentSurface {
 				.into_any_element(),
 			AgentTimelineContent::TurnBoundary { .. } => row
 				.children(
-					footer.and_then(|f| f.notice).map(|notice| terminal_notice(notice, false)),
+					footer
+						.and_then(|f| f.notice)
+						.map(|notice| terminal_notice(notice, false, identity)),
 				)
 				.when(footer.is_some_and(|f| f.metrics), |row| {
 					row.child(self.native_turn_metrics(&entry.content, identity))
@@ -1369,7 +1400,10 @@ fn process_text(kind: &str, text: &str, identity: &str, truncated: bool) -> AnyE
 mod tests {
 	use std::thread;
 
-	use gpui::{self, AppContext};
+	use gpui::{
+		self, AppContext, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+		point, px,
+	};
 
 	use crate::{
 		shell::agent_surface::native_timeline::{
@@ -1379,8 +1413,139 @@ mod tests {
 		ui_frame,
 	};
 	use decodex_protocol::{
-		AgentHistoryResult, AgentLiveMessageDto, AgentLiveMessageKind, AgentTimelinePage,
+		AgentHistoryResult, AgentLiveMessageDto, AgentLiveMessageKind, AgentTimelineError,
+		AgentTimelinePage,
 	};
+
+	#[gpui::test]
+	fn terminal_notice_uses_one_reading_body_with_an_inline_failure_icon(
+		cx: &mut gpui::TestAppContext,
+	) {
+		struct FailureCard {
+			error: AgentTimelineError,
+			layout: Option<gpui::TextLayout>,
+		}
+
+		impl gpui::Render for FailureCard {
+			fn render(
+				&mut self,
+				_: &mut gpui::Window,
+				_: &mut gpui::Context<Self>,
+			) -> impl IntoElement {
+				let notice = native_timeline::TurnNotice::new(Some("failed"), Some(&self.error));
+				let (message, text) = super::failed_turn_text(notice.unwrap());
+				self.layout = Some(text.layout().clone());
+				gpui::div().p(px(20.)).child(
+					gpui::div().debug_selector(|| "test-reply-lane".into()).w(px(210.)).child(
+						super::failed_turn_notice(
+							gpui::div().debug_selector(|| "test-failure-surface".into()),
+							"test-turn",
+							message,
+							text,
+						),
+					),
+				)
+			}
+		}
+
+		let assert_accessible_body = |window: &gpui::Window, expected: &str| {
+			let tree = window.debug_a11y_tree_json().expect("rendered accessibility tree");
+			let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+			let nodes = tree["nodes"].as_object().unwrap();
+			let mut labels = nodes.values().filter(|node| node["aria"]["role"] == "Label");
+			assert_eq!(labels.next().expect("failure body")["aria"]["label"], expected);
+			assert!(labels.next().is_none());
+		};
+
+		let message = "The provider could not complete this response within the current usage limit.\n\nPlease try again after the limit resets.";
+		let (fixture, visual) = cx.add_window_view(|_, _| FailureCard {
+			error: AgentTimelineError { message: message.into(), truncated: false },
+			layout: None,
+		});
+		visual.simulate_accessibility_activation();
+		let layout = visual.update(|window, cx| {
+			ui_frame::draw_current_frame(window, cx);
+			assert_accessible_body(window, message);
+			fixture.read(cx).layout.clone().unwrap()
+		});
+
+		let rendered = layout.text();
+		let provider_start = rendered.find(message).expect("the full provider error");
+		assert!(!rendered.contains("Response failed"));
+		let bounds = layout.bounds();
+		let lane = visual.debug_bounds("test-reply-lane").expect("reply lane");
+		let card = visual.debug_bounds("test-failure-surface").expect("failure surface");
+		assert_eq!(card.left(), lane.left());
+		assert_eq!(card.right(), lane.right());
+		assert_eq!(bounds.left(), card.left() + px(8.));
+		assert_eq!(bounds.right(), card.right() - px(8.));
+		assert_eq!(card.top(), bounds.top() - px(4.));
+		assert_eq!(card.bottom(), bounds.bottom() + px(4.));
+		visual.update(|window, _| {
+			let red = crate::ui_theme::rgb(crate::ui_theme::ERROR);
+			let scale = window.scale_factor();
+			let bounds = card.scale(scale);
+			let quads = window.painted_quads();
+			let mut surface = quads.iter().filter(|quad| quad.bounds == bounds);
+			// GPUI paints the rectangular interior and masks separate rounded edge strips.
+			assert!(
+				surface
+					.clone()
+					.any(|quad| { quad.corner_radii == gpui::Corners::all(px(4.).scale(scale)) })
+			);
+			assert!(surface.all(|quad| {
+				quad.background == gpui::Background::from(red.opacity(0.19))
+					&& quad.border_widths == gpui::Edges::all(px(0.).scale(scale))
+			}));
+		});
+		let line_height = px(super::READING_LINE_HEIGHT);
+		assert_eq!(layout.line_height(), line_height);
+		let first = layout.position_for_index(provider_start).expect("first glyph");
+		assert_eq!(first.y, bounds.top());
+		let icon = visual.debug_bounds("native-turn-failure-indicator").expect("inline icon");
+		assert_eq!(icon.origin, bounds.origin);
+		assert_eq!(icon.size.width, px(14.));
+		assert!(first.x > icon.right(), "the first glyph clears the icon");
+
+		let wrapped_start = layout.wrapped_text().split_once('\n').unwrap().0.len();
+		assert!(wrapped_start < provider_start + message.find('\n').unwrap());
+		let wrapped_line = point(bounds.left() + px(1.), bounds.top() + line_height + px(3.));
+		assert_eq!(layout.index_for_position(wrapped_line), Ok(wrapped_start));
+
+		let explicit_start = rendered.find("Please").unwrap();
+		let explicit = layout.position_for_index(explicit_start).expect("explicit line start");
+		let before_break = layout.position_for_index(rendered.find(".\n\n").unwrap()).unwrap();
+		assert_eq!(explicit.x, bounds.left());
+		assert_eq!(explicit.y - before_break.y, line_height * 2.);
+
+		let short_message = "Usage limit reached.";
+		fixture.update(visual, |fixture, cx| {
+			fixture.error.message = short_message.into();
+			cx.notify();
+		});
+		let short_layout = visual.update(|window, cx| {
+			ui_frame::draw_current_frame(window, cx);
+			assert_accessible_body(window, short_message);
+			fixture.read(cx).layout.clone().unwrap()
+		});
+		let short_card = visual.debug_bounds("test-failure-surface").expect("short surface");
+		assert_eq!(short_card.left(), card.left());
+		assert_eq!(short_card.right(), card.right());
+		assert_eq!(short_card.size.height, line_height + px(8.));
+		assert_eq!(short_layout.bounds().left(), short_card.left() + px(8.));
+		let short_end = short_layout.position_for_index(short_layout.len()).unwrap();
+		assert!(short_end.x < lane.right());
+
+		fixture.update(visual, |fixture, cx| {
+			fixture.error.message = "\n ".into();
+			cx.notify();
+		});
+		visual.update(|window, cx| {
+			ui_frame::draw_current_frame(window, cx);
+			assert_accessible_body(window, "Response failed");
+			assert!(fixture.read(cx).layout.as_ref().unwrap().text().ends_with("Response failed"));
+		});
+	}
 
 	#[test]
 	fn activity_labels_name_agents_and_actions_without_masking_errors_or_unknown_tools() {

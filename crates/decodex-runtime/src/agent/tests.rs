@@ -869,8 +869,9 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	let ordinary = agent.work_thread_params(&project).await.unwrap();
 	let private = serde_json::json!(["assistant_read", "assistant_manage", "assistant_memory"]);
 	assert_eq!(ordinary["config"]["mcp_servers.decodex"]["disabled_tools"], private);
-	assert!(!ordinary["developerInstructions"].as_str().unwrap().contains("RAGFlow"));
-	assert!(!ordinary["developerInstructions"].as_str().unwrap().contains("assistant_memory"));
+	let common_instructions = ordinary["developerInstructions"].as_str().unwrap();
+	assert!(!common_instructions.contains("RAGFlow"));
+	assert!(!common_instructions.contains("assistant_memory"));
 	let assistant = agent
 		.store
 		.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
@@ -886,7 +887,16 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 			.iter()
 			.any(|tool| tool["name"] == "assistant_memory")
 	);
-	assert!(personal["developerInstructions"].as_str().unwrap().contains("RAGFlow"));
+	let personal_instructions = personal["developerInstructions"].as_str().unwrap();
+	assert!(personal_instructions.starts_with(common_instructions));
+	assert!(personal_instructions.contains("RAGFlow"));
+	let project_context = agent.turn_application_context(&project, "project-thread").await.unwrap();
+	let assistant_context =
+		agent.turn_application_context(&assistant, "assistant-thread").await.unwrap();
+	assert_eq!(project_context["decodex_agent_skills"], assistant_context["decodex_agent_skills"]);
+	assert_eq!(project_context["decodex_agent_skills"]["kind"], "application");
+	let skills = project_context["decodex_agent_skills"]["value"].as_str().unwrap();
+	assert!(skills.contains("Use Elephant-Goldfish (EGM)") && skills.contains("Use Archify"));
 	while sent.try_recv().is_ok() {}
 	AgentCoordinator::create_conversation(
 		&agent.store,
@@ -906,7 +916,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	let request =
 		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
 	assert_eq!(request["params"]["config"]["mcp_servers.decodex"]["disabled_tools"], private);
-	assert!(!request["params"]["developerInstructions"].as_str().unwrap().contains("RAGFlow"));
+	assert_eq!(request["params"]["developerInstructions"].as_str(), Some(common_instructions));
 	let other = agent.store.get_agent_work_item("other-project".into()).await.unwrap();
 	assert!(
 		agent
@@ -1547,6 +1557,7 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 	}
 	let submitted = submitted.expect("scheduled native turn");
 	assert_eq!(submitted["turnTrigger"], "automation");
+	assert_eq!(submitted["additionalContext"]["decodex_agent_skills"]["kind"], "application");
 	assert!(submitted["input"].as_array().unwrap().iter().all(|part| part["type"] != "text"));
 	assert!(
 		evidence
@@ -2194,6 +2205,22 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 	}
 
 	assert_eq!(starts.len(), 6);
+	assert_eq!(
+		starts[0]["params"]["additionalContext"]["decodex_agent_skills"]["kind"],
+		"application"
+	);
+	for worker in [&first, &second] {
+		let mut worker_turns = starts
+			.iter()
+			.filter(|request| {
+				request["params"]["threadId"].as_str() == worker.codex_thread_id.as_deref()
+			})
+			.peekable();
+		assert!(worker_turns.peek().is_some());
+		assert!(worker_turns.all(|request| {
+			request["params"]["additionalContext"].get("decodex_agent_skills").is_none()
+		}));
+	}
 	assert_eq!(starts[4]["params"]["threadId"], serde_json::json!(first.codex_thread_id));
 	assert_eq!(starts[1]["params"]["effort"], "medium");
 	assert_eq!(starts[3]["params"]["threadId"], serde_json::json!(resumed.codex_thread_id));

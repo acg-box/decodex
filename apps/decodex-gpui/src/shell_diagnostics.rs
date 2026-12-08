@@ -1,10 +1,10 @@
-//! Diagnostic results and actions with optional technical details.
+//! Diagnostic actions and grouped results.
 
 use std::rc::Rc;
 
 use gpui::{
-	AnyElement, ClipboardItem, Context, Div, FocusHandle, FontWeight, IntoElement as _,
-	KeyDownEvent, Role, ScrollHandle, Stateful, Window,
+	AnyElement, ClipboardItem, Context, Div, FocusHandle, FontWeight, IntoElement, KeyDownEvent,
+	Role, ScrollHandle, Stateful, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -12,31 +12,31 @@ use gpui::{
 };
 
 use crate::{
+	client_lifecycle::{CompatibilityReason, ConnectionView, QuarantineReason, QuarantineRecovery},
 	shell::{
-		self, HEALTH_APP_SERVER_COMPONENTS, HEALTH_CORE_COMPONENTS, HEALTH_OPTIONAL_COMPONENTS,
-		HealthLoadState, HealthSnapshot, Shell, workspace_symbols, workspace_symbols::Symbol,
+		self, HEALTH_CORE_COMPONENTS, HEALTH_OPTIONAL_COMPONENTS, HealthLoadState, HealthSnapshot,
+		Shell,
 	},
 	ui_feedback::{self, Feedback, Tone},
 	ui_motion::SmoothControl as _,
 	ui_scroll::Scrollbar,
 	ui_theme::{
-		self, HOVER_FILL, SETTINGS_GROUP_GAP, SETTINGS_INSET, SETTINGS_LABEL_SIZE, SETTINGS_WIDTH,
-		TEXT,
+		self, SETTINGS_GROUP_GAP, SETTINGS_INSET, SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, TEXT,
 	},
 };
 use decodex_protocol::{
+	AppServerCapability, CURRENT_VERSION, ClientFailure, CodexDiagnosticIssue, DoctorCheck,
 	DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, NativeProcessDiagnostics,
+	ProtocolVersion,
 };
 
 #[derive(Default)]
 pub(super) struct Diagnostics {
-	pub(super) expanded: bool,
 	pub(super) scroll: ScrollHandle,
 	pub(super) copied: bool,
 }
 
-/// Unchecked and unused capabilities are not problems. An old report cannot
-/// describe the current connection; keep it available only in technical details.
+/// Only an issue in the current report can describe the current connection.
 pub(super) fn issues(snapshot: &HealthSnapshot) -> Vec<DoctorIssue> {
 	if snapshot.load != HealthLoadState::Ready {
 		return vec![];
@@ -73,31 +73,39 @@ pub(super) fn controls(
 		.flex()
 		.items_center()
 		.gap_2()
-		.when_some(report_text(&shell.health), |row, report| {
-			row.child(
-				control(
-					"health-copy-report",
-					if shell.diagnostics.copied { "Copied" } else { "Copy report" },
-					cx,
-					move |shell, cx| {
-						cx.write_to_clipboard(ClipboardItem::new_string(report.clone()));
+		.child(
+			control(
+				"health-copy-report",
+				if shell.diagnostics.copied { "Copied" } else { "Copy report" },
+				cx,
+				|shell, cx| {
+					cx.write_to_clipboard(ClipboardItem::new_string(report_text(
+						&shell.health,
+						shell.connection,
+					)));
 
-						shell.diagnostics.copied = true;
-					},
-				)
-				.min_w(gpui::px(84.))
-				.smooth(),
+					shell.diagnostics.copied = true;
+				},
 			)
-		})
+			.min_w(gpui::px(84.))
+			.smooth(),
+		)
 		.child(shell::refresh_control(refresh_focus, shell.health.can_refresh, window, cx))
 		.into_any_element()
 }
 
-pub(super) fn content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
-	let content = summary_content(shell, cx);
+pub(super) fn title() -> Stateful<Div> {
+	ui_theme::settings_title("Diagnostics")
+		.debug_selector(|| "health-page-title".into())
+		.text_size(gpui::px(16.))
+		.line_height(gpui::px(22.))
+		.font_weight(FontWeight::SEMIBOLD)
+}
 
-	// The viewport must not contribute the report's intrinsic height to Settings.
-	// One bounded scroll area owns all content, including expanded details.
+pub(super) fn content(shell: &Shell) -> AnyElement {
+	let content = report_content(shell);
+
+	// The report scrolls in a bounded viewport while its actions stay visible.
 	gpui::div()
 		.flex_1()
 		.min_h_0()
@@ -131,7 +139,7 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 		DoctorIssue::Authentication =>
 			("Account access needs attention", "Check sign-in and availability in Accounts."),
 		DoctorIssue::ConfigurationMissing | DoctorIssue::ConfigurationMalformed => (
-			"Could not read app settings",
+			"App settings could not be read",
 			"Restart and check again. Copy the report if the problem continues.",
 		),
 		DoctorIssue::ConfigurationVersion | DoctorIssue::ProtocolVersionMismatch =>
@@ -142,7 +150,7 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 		| DoctorIssue::DatabaseIncompatible
 		| DoctorIssue::UnsafeDatabaseAuthority
 		| DoctorIssue::Integrity =>
-			("Could not check saved data", "Copy the report for storage troubleshooting."),
+			("Saved data could not be checked", "Copy the report for storage troubleshooting."),
 		DoctorIssue::ProtocolDisconnected
 		| DoctorIssue::ServerIdentityMismatch
 		| DoctorIssue::ServerIdentityUnavailable =>
@@ -155,42 +163,111 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 	}
 }
 
-fn report_text(snapshot: &HealthSnapshot) -> Option<String> {
-	let report = serde_json::to_string_pretty(snapshot.report.as_ref()?).ok()?;
+fn report_text(snapshot: &HealthSnapshot, connection: ConnectionView) -> String {
+	let heading = format!("Decodex diagnostics\nReport state: {:?}\n", snapshot.load);
 
-	Some(format!("Decodex diagnostics\nReport state: {:?}\n{report}", snapshot.load))
+	if let Some(report) = snapshot.report.as_ref()
+		&& let Ok(json) = serde_json::to_string_pretty(report)
+	{
+		return heading + &json;
+	}
+
+	let status = connection_status(connection);
+	let detail = connection_detail(connection, status.detail);
+
+	format!(
+		"{heading}App version: {}\nApp protocol: {}\nConnection: {}\n{detail}No service report is available.",
+		env!("CARGO_PKG_VERSION"),
+		protocol_version(CURRENT_VERSION),
+		status.label,
+		detail = if detail.is_empty() { detail } else { detail + "\n" },
+	)
+}
+
+fn protocol_version(version: ProtocolVersion) -> String {
+	format!("{}.{}", version.major, version.minor)
+}
+
+fn connection_status(view: ConnectionView) -> shell::HealthPresentation {
+	let presentation = shell::connection_presentation(view);
+	let (tone, detail) = match view {
+		ConnectionView::Online { .. } => (Tone::Success, ""),
+		ConnectionView::PreparingComponents { failed: false } =>
+			(Tone::Info, "Installing the required Codex runtime."),
+		ConnectionView::PreparingComponents { failed: true } =>
+			(Tone::Error, "Open Settings > Components to retry setup."),
+		ConnectionView::Connecting { .. } => (Tone::Info, ""),
+		ConnectionView::OfflineRetrying { .. } =>
+			(Tone::Warning, "Decodex will retry the connection automatically."),
+		ConnectionView::Incompatible(reason) => (Tone::Error, compatibility_detail(reason)),
+		ConnectionView::Quarantined { reason, .. } => (Tone::Error, quarantine_detail(reason)),
+		ConnectionView::ShuttingDown => (Tone::Neutral, ""),
+		ConnectionView::Stopped => (Tone::Neutral, ""),
+	};
+
+	shell::HealthPresentation { label: presentation.label, detail, tone }
+}
+
+fn compatibility_detail(reason: CompatibilityReason) -> &'static str {
+	match reason {
+		CompatibilityReason::Startup(ClientFailure::ProtocolDisconnected) =>
+			"The service disconnected during startup. Restart Decodex.",
+		CompatibilityReason::Startup(ClientFailure::ProtocolTimeout) =>
+			"The service did not reply in time. Restart Decodex.",
+		CompatibilityReason::Startup(ClientFailure::ServiceVersionMismatch) =>
+			"The service and app versions differ. Restart Decodex.",
+		CompatibilityReason::Startup(failure) => shell::startup_failure(failure),
+		CompatibilityReason::InvalidEndpoint => "The configured service address is invalid.",
+		CompatibilityReason::ProtocolMinor =>
+			"The service uses an incompatible protocol version. Check for updates, then restart Decodex.",
+		CompatibilityReason::PublicationIdentityUnavailable =>
+			"The service did not provide a publication identity.",
+	}
+}
+
+fn quarantine_detail(reason: QuarantineReason) -> &'static str {
+	match reason {
+		QuarantineReason::StableServerIdentity => "The service identity does not match.",
+		QuarantineReason::AuthorityChanged => "The data owner changed.",
+		QuarantineReason::PublicationInstanceChanged => "The service publication changed.",
+		QuarantineReason::CheckpointMismatch =>
+			"The retained checkpoint does not match the service.",
+		QuarantineReason::CacheCorrupt => "Decodex could not read its local cache.",
+		QuarantineReason::CacheRootUnsafe => "The local cache folder failed safety checks.",
+		QuarantineReason::ContentAttestation => "Decodex could not verify data from the service.",
+		QuarantineReason::ApplicationOrder => "The service sent updates out of order.",
+		QuarantineReason::ApplicationConfirmation => "The service did not confirm an update.",
+		QuarantineReason::StaleConnectionGeneration => "An earlier connection sent an update.",
+	}
+}
+
+fn quarantine_recovery(recovery: QuarantineRecovery) -> &'static str {
+	match recovery {
+		QuarantineRecovery::VerifiedSnapshotReplacement =>
+			"Decodex needs a verified snapshot before it can reuse the cache.",
+		QuarantineRecovery::DisposedBeforeRebuild =>
+			"Decodex cleared the local cache before rebuilding it.",
+		QuarantineRecovery::OperatorRequired => "Copy the report for troubleshooting.",
+	}
 }
 
 fn summary_presentation(snapshot: &HealthSnapshot) -> shell::HealthPresentation {
 	let mut presentation = shell::health_presentation(snapshot);
+
 	presentation.detail = match snapshot.load {
-		HealthLoadState::Offline => presentation.detail,
 		HealthLoadState::Stale => "Connection changed.",
+		HealthLoadState::Offline | HealthLoadState::Refused | HealthLoadState::Ready =>
+			presentation.detail,
 		_ => "",
 	};
-	if snapshot.load == HealthLoadState::Ready
-		&& presentation.tone == Tone::Success
-		&& snapshot.report.as_ref().is_some_and(|report| {
-			HEALTH_APP_SERVER_COMPONENTS.iter().any(|component| {
-				matches!(
-					report.check(*component).map(|check| check.status),
-					None | Some(DoctorStatus::Unknown(DoctorIssue::NotProbed))
-				)
-			})
-		}) {
-		return shell::HealthPresentation {
-			label: "Some Codex checks have not run",
-			detail: "",
-			tone: Tone::Neutral,
-		};
-	}
+
 	presentation
 }
 
-fn summary_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+fn report_content(shell: &Shell) -> AnyElement {
 	let snapshot = &shell.health;
 	let presentation = summary_presentation(snapshot);
-	let mut status = ui_theme::settings_rows().child(
+	let mut status = ui_theme::settings_rows().gap_1().child(
 		ui_feedback::status_line(
 			"health-query-status",
 			presentation.tone,
@@ -219,259 +296,313 @@ fn summary_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		);
 	}
 
-	let current_report =
-		snapshot.report.as_ref().filter(|_| snapshot.load == HealthLoadState::Ready);
-	let content = ui_theme::settings_sections()
+	let connection = connection_row(shell.connection);
+	let status_rows = if matches!(shell.connection, ConnectionView::Online { .. })
+		&& presentation.tone == Tone::Success
+	{
+		vec![connection]
+	} else {
+		vec![connection, status.py(gpui::px(3.)).into_any_element()]
+	};
+
+	ui_theme::settings_sections()
 		.max_w(gpui::px(SETTINGS_WIDTH))
 		.mx_auto()
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.child(status.px(gpui::px(12.)));
-
-	let content = content.child(ui_theme::settings_group(
-		"Checks",
-		vec![
-			component_summary(
-				"health-summary-core",
-				"Local services",
-				&HEALTH_CORE_COMPONENTS,
-				current_report,
-			),
-			component_summary(
-				"health-summary-codex",
-				"Codex capabilities",
-				&HEALTH_APP_SERVER_COMPONENTS,
-				current_report,
-			),
-			component_summary(
-				"health-summary-optional",
-				"Optional features",
-				&HEALTH_OPTIONAL_COMPONENTS,
-				current_report,
-			),
-		],
-	));
-
-	content
-		.child(ui_theme::settings_panel(
-			gpui::div().flex().flex_col().child(details_toggle(shell, cx)).child(
-				crate::ui_motion::settings_disclosure(
-					"health-details-motion",
-					shell.diagnostics.expanded,
-					|| technical_details(snapshot),
-				),
-			),
-		))
+		.child(
+			ui_theme::settings_panel(ui_theme::settings_divided_rows(status_rows))
+				.debug_selector(|| "health-connection-panel".into()),
+		)
+		.when_some(snapshot.report.as_ref(), |sections, report| {
+			let codex = AppServerCapability::ALL.map(DoctorComponent::AppServerCapability);
+			sections
+				.when(snapshot.load != HealthLoadState::Ready, |sections| {
+					sections.child(
+						ui_theme::settings_description("Showing the previous report.")
+							.id("health-previous-report")
+							.role(Role::Label)
+							.aria_label("Showing the previous report.")
+							.debug_selector(|| "health-previous-report".into()),
+					)
+				})
+				.child(component_section(
+					"health-codex-components",
+					"Codex capabilities",
+					0,
+					&codex,
+					report,
+				))
+				.child(component_section(
+					"health-core-components",
+					"Local services",
+					codex.len(),
+					&HEALTH_CORE_COMPONENTS,
+					report,
+				))
+				.child(component_section(
+					"health-optional-components",
+					"Optional features",
+					codex.len() + HEALTH_CORE_COMPONENTS.len(),
+					&HEALTH_OPTIONAL_COMPONENTS,
+					report,
+				))
+				.child(diagnostic_section(
+					"health-process-details",
+					"Agent process",
+					ui_theme::settings_divided_rows(native_process_rows(report.native_process())),
+				))
+		})
+		.child(report_metadata(snapshot.report.as_ref()))
 		.into_any_element()
 }
 
-fn details_toggle(shell: &Shell, cx: &Context<Shell>) -> AnyElement {
-	let expanded = shell.diagnostics.expanded;
-
-	gpui::div()
-		.id("health-details-toggle")
-		.debug_selector(|| "health-details-toggle".into())
-		.role(Role::Button)
-		.tab_index(0)
-		.aria_label("Technical details")
-		.aria_expanded(expanded)
-		.w_full()
-		.min_h(gpui::px(32.0))
-		.py(gpui::px(6.0))
-		.rounded(gpui::px(6.))
-		.flex()
-		.items_center()
-		.gap_2()
-		.cursor_pointer()
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.font_weight(FontWeight::MEDIUM)
-		.text_color(ui_theme::rgb(TEXT))
-		.hover(|el| el.bg(ui_theme::rgba(HOVER_FILL)))
-		.focus_visible(|el| el.bg(ui_theme::rgba(HOVER_FILL)))
-		.on_click(cx.listener(|shell, _, _, cx| {
-			shell.diagnostics.expanded = !shell.diagnostics.expanded;
-
-			cx.notify();
-		}))
-		.on_key_down(cx.listener(|shell, event: &KeyDownEvent, _, cx| {
-			if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-				shell.diagnostics.expanded = !shell.diagnostics.expanded;
-
-				cx.notify();
-				cx.stop_propagation();
-			}
-		}))
-		.child(workspace_symbols::icon_sized(
-			if expanded { Symbol::ChevronDown } else { Symbol::Forward },
-			12.,
-		))
-		.child("Technical details")
-		.smooth()
-		.into_any_element()
-}
-
-fn common_presentation(
-	components: &[DoctorComponent],
-	report: Option<&DoctorReport>,
-) -> Option<shell::HealthPresentation> {
-	let status =
-		|component| report.and_then(|report| report.check(component)).map(|check| check.status);
-	let first = status(*components.first()?);
-	components
-		.iter()
-		.all(|component| status(*component) == first)
-		.then(|| shell::component_presentation(first))
-}
-
-fn component_summary(
-	id: &'static str,
-	title: &'static str,
-	components: &[DoctorComponent],
-	report: Option<&DoctorReport>,
-) -> AnyElement {
-	let common = common_presentation(components, report);
-	ui_theme::settings_row()
+fn diagnostic_section(id: &'static str, title: &'static str, rows: impl IntoElement) -> Div {
+	ui_theme::settings_rows()
 		.debug_selector(move || id.into())
-		.child(ui_theme::settings_label(title, ""))
-		.child(ui_theme::settings_description(common.map_or_else(
-			|| "Mixed results".to_owned(),
-			|presentation| format!("{} ({})", presentation.label, components.len()),
-		)))
+		.gap_2()
+		.child(
+			ui_theme::settings_section_title(title)
+				.font_weight(FontWeight::SEMIBOLD)
+				.text_color(ui_theme::rgb(TEXT))
+				.debug_selector(move || format!("{id}-heading")),
+		)
+		.child(ui_theme::settings_panel(rows))
+}
+
+fn connection_row(view: ConnectionView) -> AnyElement {
+	let status = connection_status(view);
+
+	ui_theme::settings_row()
+		.debug_selector(|| "health-connection".into())
+		.child(ui_theme::settings_label(
+			"Service connection",
+			connection_detail(view, status.detail),
+		))
+		.child(status_value("health-connection-state", status))
 		.into_any_element()
 }
 
-fn technical_details(snapshot: &HealthSnapshot) -> AnyElement {
-	let details = ui_theme::settings_rows()
-		.gap(gpui::px(16.))
-		.id("health-components")
-		.debug_selector(|| "health-components".into())
-		.when(snapshot.load != HealthLoadState::Ready && snapshot.report.is_some(), |details| {
-			details.child(
-				ui_theme::settings_description("Previous report; results may have changed.")
-					.debug_selector(|| "health-previous-report".into()),
-			)
-		})
-		.when(snapshot.report.is_some(), |details| {
-			details.child(component_section(
-				"health-core-components",
-				"Local services",
-				0,
-				&HEALTH_CORE_COMPONENTS,
-				snapshot.report.as_ref(),
-			))
-		})
-		.child(ui_theme::settings_detail_group(
-			"Agent process",
-			vec![native_process_details(
-				snapshot.report.as_ref().and_then(|report| report.native_process()),
-			)],
-		))
-		.child(component_section(
-			"health-app-server-components",
-			"Codex capabilities",
-			HEALTH_CORE_COMPONENTS.len(),
-			&HEALTH_APP_SERVER_COMPONENTS,
-			snapshot.report.as_ref(),
-		))
-		.child(component_section(
-			"health-optional-components",
-			"Optional features",
-			HEALTH_CORE_COMPONENTS.len() + HEALTH_APP_SERVER_COMPONENTS.len(),
-			&HEALTH_OPTIONAL_COMPONENTS,
-			snapshot.report.as_ref(),
-		))
-		.into_any_element();
-	ui_theme::settings_detail(details).into_any_element()
+fn connection_detail(view: ConnectionView, detail: &'static str) -> String {
+	if let ConnectionView::Quarantined { recovery, .. } = view {
+		format!("{detail} {}", quarantine_recovery(recovery))
+	} else {
+		detail.to_owned()
+	}
 }
 
-fn native_process_details(value: Option<&NativeProcessDiagnostics>) -> AnyElement {
+fn report_metadata(report: Option<&DoctorReport>) -> impl gpui::IntoElement {
+	let mut versions = vec![
+		("App version", env!("CARGO_PKG_VERSION").to_owned()),
+		("App protocol", protocol_version(CURRENT_VERSION)),
+	];
+
+	if let Some(report) = report {
+		versions.extend([
+			("Report protocol", protocol_version(report.version())),
+			("Server identity", report.server_id().as_str().to_owned()),
+		]);
+	}
+
+	diagnostic_section(
+		"health-report-metadata",
+		"Versions and identity",
+		ui_theme::settings_divided_rows(
+			versions.into_iter().map(|(label, value)| detail_value_row(label, value)).collect(),
+		),
+	)
+}
+
+fn native_process_rows(value: Option<&NativeProcessDiagnostics>) -> Vec<AnyElement> {
 	let Some(NativeProcessDiagnostics::Available {
 		process_id,
 		resident_memory_bytes,
 		physical_footprint_bytes,
 	}) = value
 	else {
-		return ui_theme::settings_description(shell::native_process_summary(value))
-			.into_any_element();
+		return vec![
+			ui_theme::settings_row()
+				.min_h(gpui::px(30.))
+				.child(ui_theme::settings_description(shell::native_process_summary(value)))
+				.into_any_element(),
+		];
 	};
-	gpui::div()
-		.w_full()
-		.grid()
-		.grid_cols(3)
-		.gap_3()
-		.children(
-			[
-				("Process ID", process_id.to_string()),
-				("Resident memory", shell::native_memory_summary(*resident_memory_bytes)),
-				("Physical footprint", shell::native_memory_summary(*physical_footprint_bytes)),
-			]
-			.into_iter()
-			.map(|(label, value)| {
-				ui_theme::settings_rows()
-					.gap_1()
-					.child(ui_theme::settings_description(label))
-					.child(gpui::div().text_color(ui_theme::rgb(TEXT)).child(value))
-			}),
+
+	[
+		("Process ID", process_id.to_string()),
+		("Resident memory", shell::native_memory_summary(*resident_memory_bytes)),
+		("Physical footprint", shell::native_memory_summary(*physical_footprint_bytes)),
+	]
+	.into_iter()
+	.map(|(label, value)| detail_value_row(label, value))
+	.collect()
+}
+
+fn detail_value_row(label: &'static str, value: String) -> AnyElement {
+	ui_theme::settings_row()
+		.id(label)
+		.debug_selector(move || format!("health-detail-{label}"))
+		.role(Role::Label)
+		.aria_label(format!("{label}, {value}"))
+		.min_h(gpui::px(30.))
+		.child(ui_theme::settings_label(label, ""))
+		.child(
+			ui_theme::settings_description(value)
+				.debug_selector(move || format!("health-value-{label}"))
+				.line_height(gpui::px(18.))
+				.min_w_0()
+				.max_w(gpui::relative(0.65))
+				.whitespace_nowrap()
+				.text_ellipsis()
+				.text_right()
+				.font_features(ui_theme::tabular_figures()),
 		)
 		.into_any_element()
+}
+
+const SERVICE_CHECKS_UNAVAILABLE: &str = "The connected Decodex service does not provide Codex check results. Restart Decodex with the updated service, then run checks again.";
+
+fn service_did_not_report(check: &DoctorCheck) -> bool {
+	check.codex_issue.is_none()
+		&& matches!(
+			check.status,
+			DoctorStatus::Unknown(DoctorIssue::NotProbed)
+				| DoctorStatus::Unavailable(DoctorIssue::NotProbed)
+		)
 }
 
 fn component_row(
 	index: usize,
 	component: DoctorComponent,
-	status: Option<DoctorStatus>,
-	show_status: bool,
+	presentation: shell::HealthPresentation,
 ) -> AnyElement {
 	let label = shell::component_label(component);
-	let presentation = shell::component_presentation(status);
 
-	gpui::div()
+	ui_theme::settings_row()
 		.id(("health-component", index))
 		.debug_selector(move || format!("health-component-{index}"))
 		.role(Role::ListItem)
-		.aria_label(format!("{label}: {}", presentation.label))
+		.aria_label(format!("{label} ({})", presentation.label))
+		.aria_description(presentation.detail)
 		.min_w_0()
-		.min_h(gpui::px(24.))
-		.py(gpui::px(3.))
+		.min_h(gpui::px(30.))
+		.items_start()
+		.child(ui_theme::settings_label(label, presentation.detail))
+		.child(status_value(format!("health-component-state-{index}"), presentation))
+		.into_any_element()
+}
+
+fn check_presentation(
+	component: DoctorComponent,
+	check: Option<&DoctorCheck>,
+) -> shell::HealthPresentation {
+	let status = check.map(|check| check.status);
+	let mut presentation = shell::component_presentation(status);
+	let DoctorComponent::AppServerCapability(capability) = component else { return presentation };
+
+	if let Some(issue) = check.and_then(|check| check.codex_issue) {
+		return codex_issue_presentation(capability, issue);
+	}
+
+	if check.is_some_and(service_did_not_report) {
+		return shell::HealthPresentation {
+			label: "Unavailable",
+			detail: SERVICE_CHECKS_UNAVAILABLE,
+			tone: Tone::Neutral,
+		};
+	}
+
+	if status == Some(DoctorStatus::Ready) {
+		presentation.label = "Passed";
+		presentation.detail = match capability {
+			AppServerCapability::Initialize => "A Codex app-server session is connected.",
+			AppServerCapability::AccountRead => "Codex returned signed-in account status.",
+			AppServerCapability::ThreadList =>
+				"Codex replied to a local conversation list request.",
+			AppServerCapability::ThreadRead => "Codex returned one conversation’s metadata.",
+			AppServerCapability::PaginatedHistory =>
+				"Codex returned saved turns and replied to a bounded item request.",
+			AppServerCapability::ThreadSearch => "Codex replied to a local conversation search.",
+			_ => "Codex returned a verified result.",
+		};
+	}
+
+	presentation
+}
+
+fn codex_issue_presentation(
+	capability: AppServerCapability,
+	issue: CodexDiagnosticIssue,
+) -> shell::HealthPresentation {
+	use CodexDiagnosticIssue as Issue;
+
+	let (label, detail, tone) = match issue {
+		Issue::RuntimePreparing =>
+			("Preparing", "Decodex is preparing the Codex runtime.", Tone::Info),
+		Issue::RuntimeUnavailable => (
+			"Unavailable",
+			"Open Components to check preparation of the Codex runtime.",
+			Tone::Warning,
+		),
+		Issue::MethodUnsupported => (
+			"Unsupported",
+			"The installed Codex schema does not advertise this capability.",
+			Tone::Neutral,
+		),
+		Issue::SchemaOnly => (
+			"Schema verified",
+			match capability {
+				AppServerCapability::ThreadArchive =>
+					"The installed schema includes archiving. A live check would archive a conversation.",
+				AppServerCapability::NativeCollaboration =>
+					"The installed schema includes collaboration events. A live check needs a multi-agent turn.",
+				_ => "The installed Codex schema includes this capability.",
+			},
+			Tone::Neutral,
+		),
+		Issue::NoActiveProcess =>
+			("Needs a session", "Open an Agent conversation and run checks again.", Tone::Neutral),
+		Issue::SignInRequired =>
+			("Sign-in required", "No account is signed in on this Codex session.", Tone::Warning),
+		Issue::NoHistory =>
+			("Needs history", "The check needs a conversation with saved turns.", Tone::Neutral),
+		Issue::HistoryLookupFailed => (
+			"History unavailable",
+			"Codex could not list a conversation to use for this check.",
+			Tone::Warning,
+		),
+		Issue::CheckTimedOut =>
+			("Timed out", "Codex did not reply before the check timed out.", Tone::Warning),
+		Issue::CheckRejected => ("Failed", "Codex rejected the diagnostic request.", Tone::Error),
+		Issue::ResponseInvalid =>
+			("Failed", "Codex returned a response in an unexpected format.", Tone::Error),
+		Issue::ProcessChanged => (
+			"Session changed",
+			"The Agent session changed during the check. Run checks again.",
+			Tone::Warning,
+		),
+		Issue::ConnectionUnavailable => (
+			"Unavailable",
+			"Decodex could not reach the running Codex session. Run checks again.",
+			Tone::Warning,
+		),
+	};
+
+	shell::HealthPresentation { label, detail, tone }
+}
+
+fn status_value(id: impl Into<gpui::SharedString>, status: shell::HealthPresentation) -> Div {
+	let id = id.into();
+
+	gpui::div()
+		.debug_selector({
+			let id = id.clone();
+			move || id.to_string()
+		})
+		.flex_none()
 		.flex()
 		.items_center()
-		.justify_between()
-		.gap_3()
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.text_color(ui_theme::rgb(TEXT))
-		.child(
-			gpui::div()
-				.min_w_0()
-				.flex()
-				.flex_col()
-				.gap(gpui::px(2.))
-				.child(label)
-				.when(matches!(presentation.tone, Tone::Warning | Tone::Error), |name| {
-					name.child(ui_theme::settings_description(presentation.detail))
-				}),
-		)
-		.when(show_status, |row| {
-			row.child(
-				gpui::div()
-					.flex_none()
-					.flex()
-					.items_center()
-					.gap(gpui::px(6.))
-					.text_color(ui_theme::rgb(if presentation.tone == Tone::Neutral {
-						ui_theme::TEXT_MUTED
-					} else {
-						TEXT
-					}))
-					.child(
-						gpui::div()
-							.size(gpui::px(5.))
-							.flex_none()
-							.rounded_full()
-							.bg(ui_theme::rgb(presentation.tone.color())),
-					)
-					.child(presentation.label),
-			)
-		})
-		.into_any_element()
+		.gap_1()
+		.child(ui_feedback::status_indicator(id, status.label, status.tone))
+		.child(ui_theme::settings_description(status.label).line_height(gpui::px(18.)))
 }
 
 fn component_section(
@@ -479,61 +610,46 @@ fn component_section(
 	title: &'static str,
 	index_offset: usize,
 	components: &[DoctorComponent],
-	report: Option<&DoctorReport>,
+	report: &DoctorReport,
 ) -> AnyElement {
-	let common = common_presentation(components, report);
-	let rows: Vec<_> = components
-		.chunks(2)
+	let codex = matches!(components.first(), Some(DoctorComponent::AppServerCapability(_)));
+	let no_live_results = codex
+		&& components
+			.iter()
+			.all(|component| report.check(*component).is_some_and(service_did_not_report));
+	let rows = components
+		.iter()
+		.copied()
 		.enumerate()
-		.map(|(row_index, components)| {
-			gpui::div()
-				.w_full()
-				.grid()
-				.grid_cols(2)
-				.gap_x(gpui::px(32.))
-				.children(components.iter().copied().enumerate().map(|(column, component)| {
-					let status =
-						report.and_then(|report| report.check(component)).map(|check| check.status);
-					component_row(
-						index_offset + row_index * 2 + column,
-						component,
-						status,
-						common.is_none(),
-					)
-				}))
-				.into_any_element()
+		.map(|(index, component)| {
+			let mut presentation = check_presentation(component, report.check(component));
+			if no_live_results
+				|| (!codex && !matches!(presentation.tone, Tone::Warning | Tone::Error))
+			{
+				presentation.detail = "";
+			}
+			component_row(index_offset + index, component, presentation)
 		})
 		.collect();
+	let list = ui_theme::settings_divided_rows(rows).id(id).role(Role::List).aria_label(title);
 
-	ui_theme::settings_rows()
-		.child(
-			gpui::div()
-				.flex()
-				.items_center()
-				.justify_between()
-				.child(
-					ui_theme::settings_section_title(title)
-						.text_size(gpui::px(SETTINGS_LABEL_SIZE)),
+	diagnostic_section(
+		id,
+		title,
+		ui_theme::settings_rows()
+			.when(no_live_results, |rows| {
+				rows.child(
+					ui_theme::settings_description(SERVICE_CHECKS_UNAVAILABLE)
+						.id("health-service-checks-unavailable")
+						.role(Role::Label)
+						.aria_label(SERVICE_CHECKS_UNAVAILABLE)
+						.debug_selector(|| "health-service-checks-unavailable".into())
+						.py(gpui::px(6.)),
 				)
-				.when_some(common, |header, presentation| {
-					header.child(ui_theme::settings_description(format!(
-						"{} ({})",
-						presentation.label,
-						components.len()
-					)))
-				}),
-		)
-		.child(
-			ui_theme::settings_rows()
-				.children(rows)
-				.id(("health-section-list", index_offset))
-				.role(Role::List)
-				.aria_label(title)
-				.into_any_element(),
-		)
-		.id(id)
-		.debug_selector(move || id.into())
-		.into_any_element()
+			})
+			.child(list),
+	)
+	.into_any_element()
 }
 
 fn control(
@@ -563,11 +679,18 @@ fn control(
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::{
+		client_lifecycle::{CompatibilityReason, ConnectionView},
+		shell::diagnostics::{
+			self, AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+			DoctorIssue, DoctorReport, DoctorStatus, HEALTH_CORE_COMPONENTS, HealthLoadState,
+			HealthSnapshot, Tone,
+		},
+	};
 
 	#[test]
-	fn unchecked_codex_guidance_does_not_override_errors_or_stale_results() {
-		let report = |native_status| {
+	fn unchecked_codex_capabilities_do_not_hide_local_service_readiness() {
+		let report = |native_status, issue| {
 			DoctorReport::new(
 				decodex_protocol::ServerId::new("check-guidance").unwrap(),
 				decodex_protocol::CURRENT_VERSION,
@@ -576,8 +699,12 @@ mod tests {
 					.map(|component| {
 						decodex_protocol::DoctorCheck::new(component, DoctorStatus::Ready)
 					})
-					.chain(HEALTH_APP_SERVER_COMPONENTS.into_iter().map(|component| {
-						decodex_protocol::DoctorCheck::new(component, native_status)
+					.chain(AppServerCapability::ALL.into_iter().map(|capability| {
+						decodex_protocol::DoctorCheck::new(
+							DoctorComponent::AppServerCapability(capability),
+							native_status,
+						)
+						.with_codex_issue(issue)
 					}))
 					.collect(),
 			)
@@ -585,57 +712,88 @@ mod tests {
 		};
 		let mut snapshot = HealthSnapshot {
 			load: HealthLoadState::Ready,
-			report: Some(report(DoctorStatus::Unknown(DoctorIssue::NotProbed))),
+			report: Some(report(
+				DoctorStatus::Unknown(DoctorIssue::NotProbed),
+				Some(CodexDiagnosticIssue::NoActiveProcess),
+			)),
 			can_refresh: true,
 		};
-		assert_eq!(summary_presentation(&snapshot).label, "Some Codex checks have not run");
-		assert_eq!(summary_presentation(&snapshot).tone, Tone::Neutral);
-		assert!(summary_presentation(&snapshot).detail.is_empty());
+
+		assert_eq!(diagnostics::summary_presentation(&snapshot).label, "Local services are ready");
+		assert_eq!(diagnostics::summary_presentation(&snapshot).tone, Tone::Success);
+		assert!(diagnostics::summary_presentation(&snapshot).detail.is_empty());
+
 		snapshot.load = HealthLoadState::Stale;
-		assert_eq!(summary_presentation(&snapshot).label, "Report needs an update");
-		assert_eq!(summary_presentation(&snapshot).detail, "Connection changed.");
+
+		assert_eq!(diagnostics::summary_presentation(&snapshot).label, "Report needs an update");
+		assert_eq!(diagnostics::summary_presentation(&snapshot).detail, "Connection changed.");
+
 		snapshot.load = HealthLoadState::Offline;
-		assert_eq!(summary_presentation(&snapshot).detail, "Restart Decodex, then check again.");
+
+		assert_eq!(
+			diagnostics::summary_presentation(&snapshot).detail,
+			"Restart Decodex, then check again."
+		);
+
 		snapshot.load = HealthLoadState::Ready;
-		snapshot.report = Some(report(DoctorStatus::Unavailable(DoctorIssue::Authentication)));
-		assert_eq!(summary_presentation(&snapshot).tone, Tone::Warning);
-		snapshot.report = Some(report(DoctorStatus::Ready));
-		assert_eq!(summary_presentation(&snapshot).tone, Tone::Success);
+		snapshot.report = Some(report(
+			DoctorStatus::Unavailable(DoctorIssue::Authentication),
+			Some(CodexDiagnosticIssue::SignInRequired),
+		));
+
+		assert_eq!(diagnostics::summary_presentation(&snapshot).tone, Tone::Warning);
+
+		snapshot.report = Some(report(DoctorStatus::Ready, None));
+
+		assert_eq!(diagnostics::summary_presentation(&snapshot).tone, Tone::Success);
 	}
 
 	#[test]
-	fn grouped_checks_preserve_unknown_and_mixed_results() {
-		let report = |statuses: Vec<DoctorStatus>| {
-			DoctorReport::new(
-				decodex_protocol::ServerId::new("grouped-checks").unwrap(),
-				decodex_protocol::CURRENT_VERSION,
-				HEALTH_CORE_COMPONENTS
-					.into_iter()
-					.zip(statuses)
-					.map(|(component, status)| {
-						decodex_protocol::DoctorCheck::new(component, status)
-					})
-					.collect(),
-			)
-			.unwrap()
+	fn codex_checks_distinguish_live_results_from_schema_and_blocked_checks() {
+		let present = |capability, status, issue| {
+			let component = DoctorComponent::AppServerCapability(capability);
+			let check = DoctorCheck::new(component, status).with_codex_issue(issue);
+			diagnostics::check_presentation(component, Some(&check))
 		};
-		let ready = report(vec![DoctorStatus::Ready; HEALTH_CORE_COMPONENTS.len()]);
-		assert_eq!(
-			common_presentation(&HEALTH_CORE_COMPONENTS, Some(&ready)).unwrap().label,
-			"Ready"
+		let passed = present(AppServerCapability::ThreadSearch, DoctorStatus::Ready, None);
+		let archiving = present(
+			AppServerCapability::ThreadArchive,
+			DoctorStatus::Unknown(DoctorIssue::NotProbed),
+			Some(CodexDiagnosticIssue::SchemaOnly),
 		);
-		let unchecked = report(vec![
-			DoctorStatus::Unknown(DoctorIssue::NotProbed);
-			HEALTH_CORE_COMPONENTS.len()
-		]);
-		assert_eq!(
-			common_presentation(&HEALTH_CORE_COMPONENTS, Some(&unchecked)).unwrap().label,
-			"Not checked"
+		let history = present(
+			AppServerCapability::PaginatedHistory,
+			DoctorStatus::Unknown(DoctorIssue::NotProbed),
+			Some(CodexDiagnosticIssue::NoHistory),
 		);
-		let partial = report(vec![DoctorStatus::Ready]);
-		assert!(common_presentation(&HEALTH_CORE_COMPONENTS, Some(&partial)).is_none());
-		let mut mixed = vec![DoctorStatus::Ready; HEALTH_CORE_COMPONENTS.len()];
-		mixed[0] = DoctorStatus::Unavailable(DoctorIssue::Authentication);
-		assert!(common_presentation(&HEALTH_CORE_COMPONENTS, Some(&report(mixed))).is_none());
+
+		let legacy = present(
+			AppServerCapability::ThreadSearch,
+			DoctorStatus::Unknown(DoctorIssue::NotProbed),
+			None,
+		);
+
+		assert_eq!(legacy.label, "Unavailable");
+		assert!(legacy.detail.contains("connected Decodex service"));
+		assert_eq!(passed.label, "Passed");
+		assert_eq!(archiving.label, "Schema verified");
+		assert!(archiving.detail.contains("would archive a conversation"));
+		assert_eq!(history.label, "Needs history");
+		assert!(history.detail.contains("saved turns"));
+	}
+
+	#[test]
+	fn startup_failure_is_copyable_before_a_service_report() {
+		let snapshot =
+			HealthSnapshot { load: HealthLoadState::Offline, report: None, can_refresh: false };
+		let copied = diagnostics::report_text(
+			&snapshot,
+			ConnectionView::Incompatible(CompatibilityReason::ProtocolMinor),
+		);
+
+		assert!(copied.starts_with("Decodex diagnostics\nReport state: Offline\n"));
+		assert!(copied.contains("Connection: Cannot connect\n"));
+		assert!(copied.contains("The service uses an incompatible protocol version."));
+		assert!(copied.contains("No service report is available."));
 	}
 }

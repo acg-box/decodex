@@ -42,46 +42,73 @@ pub enum AgentScheduledFollowupKind {
 	WorkCheck,
 }
 
+pub struct AgentAutomationRunReceipt {
+	pub work_id: String,
+	pub thread_id: String,
+	pub turn_id: String,
+	pub occurrence: AgentScheduledFollowupReceipt,
+	pub status: AgentAutomationOutcome,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentAutomationOutcome {
+	Delivered,
+	Completed,
+	Failed,
+	Interrupted,
+}
+
+const TURN_FOLLOWUP_DELIVERIES: &str = "
+	WITH deliveries AS (
+		SELECT e.* FROM agent_inbox_events e
+		JOIN json_each(?3) requested ON requested.value=e.delivered_turn_id
+		WHERE e.delivery_work_item_id=?1 AND e.event_kind='followup_due'
+			AND (
+				EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2
+					AND (?4 OR w.active_turn_id=e.delivered_turn_id))
+				OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1
+					AND terminal.event_kind IN ('agent_turn_completed','worker_turn_completed')
+					AND terminal.source_event_id=json_array('turn/completed',?2,e.delivered_turn_id))
+				OR EXISTS(SELECT 1 FROM agent_inbox_events execution WHERE execution.work_item_id=?1
+					AND execution.event_kind='turn_execution'
+					AND execution.source_event_id=json_array('turn_execution',?1,?2,e.delivered_turn_id))
+			)
+	)";
+
+const HISTORY_FOLLOWUP_DELIVERIES: &str = "
+	WITH deliveries AS (
+		SELECT e.* FROM agent_inbox_events e
+		WHERE e.event_kind='followup_due'
+			AND (?1 IS NULL OR e.id<?1)
+			AND length(e.delivered_turn_id)>0
+			AND EXISTS(SELECT 1 FROM agent_work_items recipient WHERE recipient.id=e.delivery_work_item_id)
+	)";
+
 // The inbox kind also serves untimed work assignments. Match source keys and
 // payload facts before projecting a schedule, including old non-JSON receipts.
 const SCHEDULED_FOLLOWUP_OCCURRENCES: &str = "
-	WITH deliveries AS (
-		SELECT e.id,e.source_event_id,e.work_item_id,e.delivered_turn_id AS turn_id,e.event_kind,
-			CASE WHEN e.event_kind='followup_due' AND json_valid(e.source_event_id)
-				THEN e.source_event_id ELSE '[]' END AS source,
-			CASE WHEN e.event_kind='followup_due' AND json_valid(e.payload)
-				THEN e.payload ELSE '{}' END AS payload
-		FROM agent_work_items origin
-		CROSS JOIN agent_inbox_events e ON e.work_item_id=origin.id
-		JOIN json_each(?3) requested ON requested.value=e.delivered_turn_id
-		WHERE e.delivery_work_item_id=?1
-			AND e.event_kind IN ('followup_due','user_message','async_question_answer')
-	), eligible AS (
-		SELECT turn_id FROM deliveries GROUP BY turn_id
-		HAVING max(event_kind='followup_due')
-			AND NOT max(event_kind IN ('user_message','async_question_answer'))
+	parsed AS (
+		SELECT d.id,d.source_event_id,d.work_item_id,d.delivery_work_item_id,
+			d.delivered_turn_id AS turn_id,
+			CASE WHEN json_valid(d.source_event_id) THEN d.source_event_id ELSE '[]' END AS source,
+			CASE WHEN json_valid(d.payload) THEN d.payload ELSE '{}' END AS payload
+		FROM deliveries d
+		WHERE EXISTS(SELECT 1 FROM agent_work_items origin WHERE origin.id=d.work_item_id)
+			AND NOT EXISTS(SELECT 1 FROM agent_inbox_events input
+				WHERE input.delivery_work_item_id=d.delivery_work_item_id
+					AND input.delivered_turn_id=d.delivered_turn_id
+					AND input.event_kind IN ('user_message','async_question_answer'))
+			AND NOT EXISTS(SELECT 1 FROM agent_capacity_retries retry
+				WHERE retry.work_item_id=d.delivery_work_item_id AND retry.retry_turn_id=d.delivered_turn_id)
 	), due AS (
-		SELECT d.id,d.source_event_id,d.work_item_id,d.turn_id,d.source,
+		SELECT d.id,d.source_event_id,d.work_item_id,d.delivery_work_item_id,d.turn_id,d.source,
 			json_extract(d.source,'$[0]') AS kind,
 			json_extract(d.payload,'$.wakeId') AS task_id,
 			json_extract(d.payload,'$.dueAtMicros') AS due_at_micros,
 			CASE WHEN json_type(d.payload,'$.instruction')='text'
 				THEN json_extract(d.payload,'$.instruction') END AS instruction
-		FROM deliveries d JOIN eligible USING(turn_id)
-		WHERE d.event_kind='followup_due'
-			AND json_extract(d.source,'$[1]')=d.work_item_id
-			AND NOT EXISTS(SELECT 1 FROM agent_capacity_retries retry
-				WHERE retry.work_item_id=?1 AND retry.retry_turn_id=d.turn_id)
-			AND (
-				EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2
-					AND (?4 OR w.active_turn_id=d.turn_id))
-				OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1
-					AND terminal.event_kind IN ('agent_turn_completed','worker_turn_completed')
-					AND terminal.source_event_id=json_array('turn/completed',?2,d.turn_id))
-				OR EXISTS(SELECT 1 FROM agent_inbox_events execution WHERE execution.work_item_id=?1
-					AND execution.event_kind='turn_execution'
-					AND execution.source_event_id=json_array('turn_execution',?1,?2,d.turn_id))
-			)
+		FROM parsed d
+		WHERE json_extract(d.source,'$[1]')=d.work_item_id
 	), occurrences AS (
 		SELECT * FROM due
 		WHERE typeof(due_at_micros)='integer' AND due_at_micros>0
@@ -93,6 +120,85 @@ const SCHEDULED_FOLLOWUP_OCCURRENCES: &str = "
 					AND json_extract(source,'$[2]')=due_at_micros)
 			)
 	)";
+
+const FOLLOWUP_RECEIPT_FIELDS: &str = "
+	o.id,o.task_id,o.due_at_micros,o.instruction,
+	CASE WHEN json_valid(advance.payload) THEN
+		CASE WHEN json_extract(advance.payload,'$.id')=o.task_id
+			AND json_extract(advance.payload,'$.value.id')=o.task_id
+			THEN json_extract(advance.payload,'$.value.interval_seconds') END
+	END,o.work_item_id,o.kind";
+
+const FOLLOWUP_ADVANCE_JOIN: &str = "
+	LEFT JOIN agent_inbox_events advance
+		ON advance.source_event_id=o.source_event_id || ':advance'
+		AND advance.work_item_id=o.work_item_id
+		AND advance.event_kind=CASE o.kind WHEN 'agent_wake_due' THEN 'agent_internal_wake'
+			WHEN 'assistant_wake_due' THEN 'assistant_internal_wake' END";
+
+// A delivered inbox row names a receiving Work and a turn, but not a thread.
+// Resolve it from matching native receipts or the exact active turn. A Work's
+// current thread by itself says nothing about where a past delivery ran.
+const AUTOMATION_RUN_SOURCES: &str = "
+	run_sources AS (
+		SELECT o.*, (
+			SELECT json_array(min(evidence.thread),max(evidence.status))
+			FROM (
+				SELECT json_extract(t.payload,'$.terminal.threadId') AS thread,
+					CASE json_extract(t.payload,'$.terminal.turn.status')
+						WHEN 'completed' THEN 'completed'
+						WHEN 'failed' THEN 'failed'
+						WHEN 'interrupted' THEN 'interrupted'
+					END AS status
+				FROM agent_inbox_events t
+				WHERE t.work_item_id=o.delivery_work_item_id
+					AND t.event_kind IN ('agent_turn_completed','worker_turn_completed')
+					AND CASE WHEN json_valid(t.payload) THEN
+						json_extract(t.payload,'$.terminal.turn.id')=o.turn_id
+						AND t.source_event_id=json_array('turn/completed',
+							json_extract(t.payload,'$.terminal.threadId'),o.turn_id)
+					END
+				UNION ALL
+				SELECT json_extract(e.payload,'$.threadId'),NULL FROM agent_inbox_events e
+				WHERE e.work_item_id=o.delivery_work_item_id AND e.event_kind='turn_execution'
+					AND CASE WHEN json_valid(e.payload) THEN
+						json_extract(e.payload,'$.turnId')=o.turn_id
+						AND e.source_event_id=json_array('turn_execution',o.delivery_work_item_id,
+							json_extract(e.payload,'$.threadId'),o.turn_id)
+					END
+				UNION ALL
+				SELECT w.codex_thread_id,NULL FROM agent_work_items w
+				WHERE w.id=o.delivery_work_item_id AND w.active_turn_id=o.turn_id
+			) evidence
+			WHERE typeof(evidence.thread)='text' AND length(evidence.thread)>0
+			HAVING count(DISTINCT evidence.thread)=1
+		) AS native
+		FROM occurrences o
+	)";
+
+fn followup_receipt(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentScheduledFollowupReceipt> {
+	let interval_seconds = match row.get_ref(4)? {
+		rusqlite::types::ValueRef::Integer(value) =>
+			u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
+		_ => None,
+	};
+	let kind = match row.get_ref(6)? {
+		rusqlite::types::ValueRef::Text(b"agent_wake_due") => AgentScheduledFollowupKind::Agent,
+		rusqlite::types::ValueRef::Text(b"assistant_wake_due") =>
+			AgentScheduledFollowupKind::Assistant,
+		rusqlite::types::ValueRef::Text(b"followup_due") => AgentScheduledFollowupKind::WorkCheck,
+		_ => return Err(rusqlite::Error::InvalidQuery),
+	};
+	Ok(AgentScheduledFollowupReceipt {
+		occurrence_id: row.get(0)?,
+		owner_id: row.get(5)?,
+		kind,
+		task_id: row.get(1)?,
+		due_at_micros: row.get(2)?,
+		instruction: row.get(3)?,
+		interval_seconds,
+	})
+}
 
 impl SqliteStore {
 	/// Retire display-only output after the native source invalidates its history.
@@ -552,7 +658,8 @@ impl SqliteStore {
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
-					"{SCHEDULED_FOLLOWUP_OCCURRENCES} SELECT DISTINCT turn_id FROM occurrences"
+					"{TURN_FOLLOWUP_DELIVERIES}, {SCHEDULED_FOLLOWUP_OCCURRENCES}
+						 SELECT DISTINCT turn_id FROM occurrences"
 				))
 				.map_err(error::sqlite_error)?
 				.query_map(rusqlite::params![work, thread, turns, true], |row| row.get(0))
@@ -582,49 +689,64 @@ impl SqliteStore {
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
-					"{SCHEDULED_FOLLOWUP_OCCURRENCES}
-				SELECT o.id,o.task_id,o.due_at_micros,o.instruction,
-					CASE WHEN json_valid(advance.payload) THEN
-						CASE WHEN json_extract(advance.payload,'$.id')=o.task_id
-							AND json_extract(advance.payload,'$.value.id')=o.task_id
-							THEN json_extract(advance.payload,'$.value.interval_seconds') END
-					END AS interval_seconds,o.work_item_id,o.kind
-				FROM occurrences o LEFT JOIN agent_inbox_events advance
-					ON advance.source_event_id=o.source_event_id || ':advance'
-					AND advance.work_item_id=o.work_item_id
-					AND advance.event_kind=CASE o.kind WHEN 'agent_wake_due' THEN 'agent_internal_wake'
-						WHEN 'assistant_wake_due' THEN 'assistant_internal_wake' END
+					"{TURN_FOLLOWUP_DELIVERIES}, {SCHEDULED_FOLLOWUP_OCCURRENCES}
+					SELECT {FOLLOWUP_RECEIPT_FIELDS}
+					FROM occurrences o {FOLLOWUP_ADVANCE_JOIN}
 				WHERE o.id>?5 ORDER BY o.id LIMIT ?6",
 				))
 				.map_err(error::sqlite_error)?
 				.query_map(
 					rusqlite::params![work, thread, turns, false, after, limit as u16],
-					|row| {
-						let interval_seconds = match row.get_ref(4)? {
-							rusqlite::types::ValueRef::Integer(value) =>
-								u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
-							_ => None,
-						};
-						let kind = match row.get_ref(6)? {
-							rusqlite::types::ValueRef::Text(b"agent_wake_due") =>
-								AgentScheduledFollowupKind::Agent,
-							rusqlite::types::ValueRef::Text(b"assistant_wake_due") =>
-								AgentScheduledFollowupKind::Assistant,
-							rusqlite::types::ValueRef::Text(b"followup_due") =>
-								AgentScheduledFollowupKind::WorkCheck,
-							_ => return Err(rusqlite::Error::InvalidQuery),
-						};
-						Ok(AgentScheduledFollowupReceipt {
-							occurrence_id: row.get(0)?,
-							owner_id: row.get(5)?,
-							kind,
-							task_id: row.get(1)?,
-							due_at_micros: row.get(2)?,
-							instruction: row.get(3)?,
-							interval_seconds,
-						})
-					},
+					followup_receipt,
 				)
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
+				.map_err(|error| error::sqlite_error(error).into())
+		})
+		.await
+	}
+
+	/// Read exact historical deliveries, regardless of the current schedule or native session.
+	pub async fn read_agent_automation_history(
+		&self,
+		before: Option<i64>,
+		limit: usize,
+	) -> Result<Vec<AgentAutomationRunReceipt>, StoreError> {
+		if before.is_some_and(|id| id <= 0) || !(1..=100).contains(&limit) {
+			return Err(StoreError::InvalidInput("invalid automation history page"));
+		}
+		self.run(move |connection| {
+			connection
+				.prepare(&format!(
+					"{HISTORY_FOLLOWUP_DELIVERIES}, {SCHEDULED_FOLLOWUP_OCCURRENCES}, {AUTOMATION_RUN_SOURCES}
+					SELECT {FOLLOWUP_RECEIPT_FIELDS},o.delivery_work_item_id,
+						json_extract(o.native,'$[0]'),o.turn_id,json_extract(o.native,'$[1]')
+					FROM run_sources o {FOLLOWUP_ADVANCE_JOIN}
+					WHERE o.native IS NOT NULL AND NOT EXISTS(
+						SELECT 1 FROM runtime_command_receipts deleted
+						WHERE deleted.operation='native_thread_deleted'
+							AND json_extract(deleted.response_json,'$.threadId')=json_extract(o.native,'$[0]'))
+					ORDER BY o.id DESC LIMIT ?2"
+				))
+				.map_err(error::sqlite_error)?
+				.query_map(rusqlite::params![before, limit as u16], |row| {
+					let status = match row.get_ref(10)? {
+						rusqlite::types::ValueRef::Text(b"completed") =>
+							AgentAutomationOutcome::Completed,
+						rusqlite::types::ValueRef::Text(b"failed") =>
+							AgentAutomationOutcome::Failed,
+						rusqlite::types::ValueRef::Text(b"interrupted") =>
+							AgentAutomationOutcome::Interrupted,
+						_ => AgentAutomationOutcome::Delivered,
+					};
+					Ok(AgentAutomationRunReceipt {
+						occurrence: followup_receipt(row)?,
+						work_id: row.get(7)?,
+						thread_id: row.get(8)?,
+						turn_id: row.get(9)?,
+						status,
+					})
+				})
 				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
 				.map_err(|error| error::sqlite_error(error).into())

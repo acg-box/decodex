@@ -298,6 +298,14 @@ impl AgentSurface {
 				cx,
 			))
 			.child(self.navigation_utility(
+				"navigation-automations",
+				"Automations",
+				Glyph::Automations,
+				&reveal,
+				|s, _, cx| s.open_automations(cx),
+				cx,
+			))
+			.child(self.navigation_utility(
 				"archive-browser",
 				"Archived",
 				Glyph::Archive,
@@ -328,15 +336,7 @@ impl AgentSurface {
 			let open = !self.workspace.navigation.collapsed.contains(section.key());
 			if section == Section::Assistant {
 				directory = directory
-					.child(self.navigation_heading(section, open, None, reveal, window, cx))
-					.child(self.navigation_utility(
-						"navigation-automations",
-						"Automations",
-						Glyph::Automations,
-						reveal,
-						|s, _, cx| s.open_automations(cx),
-						cx,
-					));
+					.child(self.navigation_heading(section, open, None, reveal, window, cx));
 				continue;
 			}
 			let pref = self.workspace.navigation.preferences.section(section);
@@ -498,9 +498,8 @@ impl AgentSurface {
 	) -> AnyElement {
 		let action = std::rc::Rc::new(action);
 		let keyboard = action.clone();
-		let catalog = matches!(id, "archive-browser" | "codex-conversations");
-		let automations = id == "navigation-automations";
-		let selected = automations && self.automations_open();
+		let catalog =
+			matches!(id, "archive-browser" | "codex-conversations" | "navigation-automations");
 		let shortcut = crate::shell::shortcuts::key(&crate::shell::OpenGlobalCommands, cx)
 			.map(|k| k.display(gpui::OperatingSystem::Mac).to_string())
 			.unwrap_or_default();
@@ -524,10 +523,7 @@ impl AgentSurface {
 			.items_center()
 			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
 			.cursor_pointer()
-			.when(!automations, |row| row.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL))))
-			.when(automations, |row| {
-				conversation_row_feedback(row.aria_selected(selected), selected)
-			})
+			.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 			.when(!reveal.expanded, |row| row.hover_hint(hint))
 			.child(
 				navigation_leading_slot()

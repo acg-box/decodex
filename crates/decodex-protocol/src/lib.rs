@@ -47,6 +47,7 @@ mod client;
 mod conversation;
 mod conversation_native_settings;
 mod conversation_receipts;
+mod conversation_search;
 mod conversation_turn_outcomes;
 mod desktop_drafts;
 mod desktop_ordinary_drafts;
@@ -68,6 +69,7 @@ mod weather;
 mod wire;
 mod work_portfolio;
 
+pub use conversation_search::{ConversationSearchMatcher, ConversationSearchOptions};
 pub use decodex_core::PermissionMode;
 pub use item_context::{
 	ConversationMatch, ConversationMatches, ItemContextRequest, ItemContextResult,
@@ -167,13 +169,14 @@ pub use self::{
 	agent_skills::{AgentSkillDto, AgentSkillsPage, AgentSkillsResult, AgentSkillsTarget},
 	agent_steer::{AgentSteerIdentity, AgentSteerReceiptResult},
 	agent_timeline::{
+		AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
 		AgentCollaborationDto, AgentCollaborationResultDto, AgentOutputRate,
 		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
 		AgentScheduledFollowupResult, AgentThreadMetrics, AgentThreadTokenBreakdown,
 		AgentTimelineAttachment, AgentTimelineAttachmentSource, AgentTimelineContent,
 		AgentTimelineEntry, AgentTimelineError, AgentTimelinePage, AgentTimelinePromotedContent,
 		AgentTimelineResult, AgentTimelineTurnOutcome, AgentTurnTimingDto,
-		MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+		MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
 	},
 	agent_transcript::{
 		AgentTranscriptRequest, AgentTranscriptResult, MAX_TRANSCRIPT_BYTES, TRANSCRIPT_CHUNK_BYTES,
@@ -216,8 +219,9 @@ pub use self::{
 		MAX_DICTATION_PCM_BYTES,
 	},
 	doctor::{
-		AppServerCapability, DoctorCheck, DoctorComponent, DoctorContractError, DoctorIssue,
-		DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS, NativeProcessDiagnostics,
+		AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+		DoctorContractError, DoctorIssue, DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS,
+		NativeProcessDiagnostics,
 	},
 	local_transport::{
 		LocalTransportAuthority, LocalTransportListener, LocalTransportRefusal,
@@ -302,7 +306,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 22 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 23 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

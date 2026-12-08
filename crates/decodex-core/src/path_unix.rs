@@ -539,7 +539,7 @@ fn verify_private_database_file_metadata(metadata: &Metadata) -> Result<(), Path
 	Ok(())
 }
 
-fn effective_user_id() -> uid_t {
+pub(crate) fn effective_user_id() -> uid_t {
 	// SAFETY: `geteuid` takes no pointers and has no preconditions.
 	unsafe { libc::geteuid() }
 }

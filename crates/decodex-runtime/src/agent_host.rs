@@ -1,5 +1,6 @@
 //! Single service-owned Agent actor. The existing Conversation runtime owns its account process.
 
+#[path = "agent_conversation_search.rs"] mod conversation_search;
 #[path = "agent_initial_settings.rs"] mod initial_settings;
 #[path = "agent_prompt_edit_host.rs"] mod prompt_edit;
 #[path = "agent_prompt_upload_host.rs"] mod prompt_upload;
@@ -49,7 +50,7 @@ use crate::{
 	conversation::{AgentLaunchError, ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
-	native_agents, native_config_warning, native_diagnostics,
+	native_agents, native_config_warning,
 	startup_trace::Phase,
 };
 use decodex_codex::app_server_client::{
@@ -57,12 +58,14 @@ use decodex_codex::app_server_client::{
 };
 use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
 use decodex_database::{
-	AgentDispatchState, AgentMisalignment, AgentRecoveryKind, AgentScheduledFollowupKind,
-	AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
+	AgentAutomationOutcome, AgentDispatchState, AgentMisalignment, AgentRecoveryKind,
+	AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus, EnqueueAgentEvent,
+	SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
-	AgentArchiveResult, AgentAttachmentDto, AgentCapabilitiesResult, AgentContextFeature,
+	AgentArchiveResult, AgentAttachmentDto, AgentAutomationHistoryResult, AgentAutomationRun,
+	AgentAutomationRunStatus, AgentCapabilitiesResult, AgentContextFeature,
 	AgentContextSettingsResult, AgentHookSettingsState, AgentIntegrationsResult,
 	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
 	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
@@ -71,9 +74,10 @@ use decodex_protocol::{
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
 	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
 	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
-	AgentVoiceStatus, DictationRequest, DictationStatus, EntityId, HistoryText,
+	AgentVoiceStatus, ConversationSearchMatcher, ConversationSearchOptions, DictationRequest,
+	DictationStatus, EntityId, HistoryText, MAX_AUTOMATION_HISTORY_RUNS,
 	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, NativeProcessDiagnostics, WireText,
+	McpLoginStatus, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -163,6 +167,38 @@ pub(crate) struct AgentHost {
 	sender: mpsc::Sender<Request>,
 	receiver: Arc<Mutex<Option<mpsc::Receiver<Request>>>>,
 }
+fn scheduled_occurrence(
+	row: AgentScheduledFollowupReceipt,
+) -> Option<AgentScheduledFollowupOccurrence> {
+	let owner_id = EntityId::new(row.owner_id).ok()?;
+	let origin = match row.kind {
+		AgentScheduledFollowupKind::Agent => AgentScheduledFollowupOrigin::Agent { owner_id },
+		AgentScheduledFollowupKind::Assistant =>
+			AgentScheduledFollowupOrigin::Assistant { owner_id },
+		AgentScheduledFollowupKind::WorkCheck =>
+			AgentScheduledFollowupOrigin::WorkCheck { owner_id },
+	};
+	let (instruction, instruction_truncated) = row.instruction.map_or((None, false), |text| {
+		let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
+		let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
+		let truncated = redacted_or_truncated || end < safe.len();
+		safe.truncate(end);
+		(WireText::new(safe).ok(), truncated)
+	});
+	Some(AgentScheduledFollowupOccurrence {
+		occurrence_id: row.occurrence_id,
+		origin,
+		task_id: row
+			.task_id
+			.filter(|task| !decodex_core::contains_credential_material(task))
+			.and_then(|task| WireText::new(task).ok()),
+		due_at_micros: row.due_at_micros,
+		interval_seconds: row.interval_seconds,
+		instruction,
+		instruction_truncated,
+	})
+}
+
 fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
 	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
 }
@@ -453,13 +489,35 @@ impl AgentHost {
 		work: &str,
 		thread: &str,
 		term: &str,
+		options: ConversationSearchOptions,
 		cursor: Option<&str>,
 	) -> Option<decodex_protocol::ConversationMatches> {
+		let matcher =
+			(!options.is_default()).then(|| ConversationSearchMatcher::new(term, options));
+		time::timeout(
+			Duration::from_secs(25),
+			self.search_conversation_pages(work, thread, term, matcher.as_ref(), cursor),
+		)
+		.await
+		.ok()?
+	}
+
+	async fn search_conversation_pages(
+		&self,
+		work: &str,
+		thread: &str,
+		term: &str,
+		matcher: Option<&ConversationSearchMatcher>,
+		cursor: Option<&str>,
+	) -> Option<decodex_protocol::ConversationMatches> {
+		// A selective match can discard every occurrence in a native page. Carry a continuation
+		// instead of scanning arbitrary history in a single request.
+		const MAX_NATIVE_PAGES: usize = 3;
 		let (mut native, mut native_cursor) = self.history_context(work, thread, cursor).await?;
-		loop {
+		for page_number in 1..=MAX_NATIVE_PAGES {
 			let source = self.timeline_source(work, &native).await?;
 			let args = serde_json::json!({"searchTerm":term, "cursor":native_cursor});
-			let value = crate::agent::task_history::native_history_search(
+			let mut value = crate::agent::task_history::native_history_search(
 				&source.client,
 				&args,
 				Some(&native),
@@ -469,6 +527,9 @@ impl AgentHost {
 			let after = self.timeline_source(work, &native).await?;
 			if !crate::agent_usage_estimate::same_owner(&source, &after) {
 				return None;
+			}
+			if let Some(matcher) = matcher {
+				conversation_search::retain_matching(&mut value, matcher)?;
 			}
 			let mut page: decodex_protocol::ConversationMatches =
 				serde_json::from_value(value).ok()?;
@@ -481,7 +542,7 @@ impl AgentHost {
 					.ok()?
 					.map(|id| (id, None)),
 			};
-			if !page.data.is_empty() || next.is_none() {
+			if !page.data.is_empty() || next.is_none() || page_number == MAX_NATIVE_PAGES {
 				page.next_cursor = next
 					.map(|(n, c)| {
 						decodex_protocol::WireText::new(context_cursor(thread, &n, c.as_deref()))
@@ -492,6 +553,7 @@ impl AgentHost {
 			}
 			(native, native_cursor) = next?;
 		}
+		None
 	}
 
 	pub(crate) async fn item_context(
@@ -658,10 +720,6 @@ impl AgentHost {
 
 	pub(crate) fn guardian_generation(&self) -> Option<String> {
 		self.runtime.agent_catalog_client().map(|(generation, _)| generation.as_str().to_owned())
-	}
-
-	pub(crate) async fn process_diagnostics(&self) -> NativeProcessDiagnostics {
-		native_diagnostics::read(|| self.runtime.agent_catalog_client()).await
 	}
 
 	pub(crate) fn connection_initializing(&self) -> bool {
@@ -1152,37 +1210,7 @@ impl AgentHost {
 		let Some(occurrences) = rows
 			.into_iter()
 			.take(MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
-			.map(|row| {
-				let owner_id = EntityId::new(row.owner_id).ok()?;
-				let origin = match row.kind {
-					AgentScheduledFollowupKind::Agent =>
-						AgentScheduledFollowupOrigin::Agent { owner_id },
-					AgentScheduledFollowupKind::Assistant =>
-						AgentScheduledFollowupOrigin::Assistant { owner_id },
-					AgentScheduledFollowupKind::WorkCheck =>
-						AgentScheduledFollowupOrigin::WorkCheck { owner_id },
-				};
-				let (instruction, instruction_truncated) =
-					row.instruction.map_or((None, false), |text| {
-						let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
-						let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
-						let truncated = redacted_or_truncated || end < safe.len();
-						safe.truncate(end);
-						(WireText::new(safe).ok(), truncated)
-					});
-				Some(AgentScheduledFollowupOccurrence {
-					occurrence_id: row.occurrence_id,
-					origin,
-					task_id: row
-						.task_id
-						.filter(|task| !decodex_core::contains_credential_material(task))
-						.and_then(|task| WireText::new(task).ok()),
-					due_at_micros: row.due_at_micros,
-					interval_seconds: row.interval_seconds,
-					instruction,
-					instruction_truncated,
-				})
-			})
+			.map(scheduled_occurrence)
 			.collect()
 		else {
 			return AgentScheduledFollowupResult::Unavailable;
@@ -1207,6 +1235,53 @@ impl AgentHost {
 				return AgentScheduledFollowupResult::Unavailable;
 			};
 			*next_after = Some(last.occurrence_id);
+		}
+		result
+	}
+
+	pub(crate) async fn automation_history(
+		store: &SqliteStore,
+		before: Option<i64>,
+	) -> AgentAutomationHistoryResult {
+		let Ok(rows) =
+			store.read_agent_automation_history(before, MAX_AUTOMATION_HISTORY_RUNS + 1).await
+		else {
+			return AgentAutomationHistoryResult::Unavailable;
+		};
+		let next_before = (rows.len() > MAX_AUTOMATION_HISTORY_RUNS)
+			.then(|| rows[MAX_AUTOMATION_HISTORY_RUNS - 1].occurrence.occurrence_id);
+		let Some(runs) = rows
+			.into_iter()
+			.take(MAX_AUTOMATION_HISTORY_RUNS)
+			.map(|row| {
+				let status = match row.status {
+					AgentAutomationOutcome::Delivered => AgentAutomationRunStatus::Delivered,
+					AgentAutomationOutcome::Completed => AgentAutomationRunStatus::Completed,
+					AgentAutomationOutcome::Failed => AgentAutomationRunStatus::Failed,
+					AgentAutomationOutcome::Interrupted => AgentAutomationRunStatus::Interrupted,
+				};
+				Some(AgentAutomationRun {
+					work_id: EntityId::new(row.work_id).ok()?,
+					thread_id: EntityId::new(row.thread_id).ok()?,
+					turn_id: EntityId::new(row.turn_id).ok()?,
+					occurrence: scheduled_occurrence(row.occurrence)?,
+					status,
+				})
+			})
+			.collect()
+		else {
+			return AgentAutomationHistoryResult::Unavailable;
+		};
+		let mut result = AgentAutomationHistoryResult::Available { runs, next_before };
+		while !serde_json::to_vec(&result)
+			.is_ok_and(|bytes| bytes.len() <= timeline::MAX_TIMELINE_BYTES)
+		{
+			let AgentAutomationHistoryResult::Available { runs, next_before } = &mut result else {
+				return AgentAutomationHistoryResult::Unavailable;
+			};
+			runs.pop();
+			let Some(last) = runs.last() else { return AgentAutomationHistoryResult::Unavailable };
+			*next_before = Some(last.occurrence.occurrence_id);
 		}
 		result
 	}

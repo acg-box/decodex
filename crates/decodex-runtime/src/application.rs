@@ -51,7 +51,7 @@ use crate::{
 		ConversationProjection, ConversationReadback, ConversationRuntime,
 		ConversationTerminalState, CreateConversation, RecoverConversation, SubmitConversationTurn,
 	},
-	dictation, mcp_login,
+	dictation, mcp_login, native_diagnostics,
 	native_preparation::NativePreparation,
 	routing_orchestration::{ExecutionCoordinator, RoutingSuccessorExecutionCommand},
 	work_portfolio,
@@ -87,39 +87,40 @@ use decodex_protocol::{
 	AccountRoutingControlDto, AccountSelectionModeDto, AccountSelectionRecoveryDto,
 	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
-	AgentArchiveResult, AgentAsyncQuestionDto, AgentCapabilitiesResult, AgentContextSettingsResult,
-	AgentDependencyDto, AgentDispatchStateDto, AgentGuardianDetailResult, AgentHookSettingsState,
-	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveMessageKind,
-	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
-	AgentMisalignmentDto, AgentModelSelectionState, AgentModelSettingsResult,
-	AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall, AgentPendingEventDto,
-	AgentPermissionState, AgentReadStateResult, AgentRequestText, AgentResourcesResult,
-	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
-	AgentSkillsTarget, AgentSnapshotDto, AgentSteerIdentity, AgentSteerReceiptResult,
-	AgentTaskReferenceDto, AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult,
-	AgentTurnUsageDto, AgentUsageDto, AgentUsageEstimateResult, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto,
-	AttachedBranchesResult, CausationId, Channel, CodexAuthProjectionResult, CommandEnvelope,
-	CommandError, CommandPayload, ConversationHistoryPage, ConversationHistoryResult,
-	ConversationListCursor, ConversationListPage, ConversationListResult, ConversationModel,
-	ConversationModelReviewResult, ConversationModelSettingsResult, ConversationReadError,
-	ConversationReasoningEffort, ConversationRecoveryAction, ConversationResult, ConversationState,
-	ConversationSummary, ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory,
-	CorrelationId, DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult,
-	DictationRequest, DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus,
-	EntityRevision, EventPayload, HistoryArtifactId, HistoryArtifactReference,
-	HistoryArtifactRevision, HistoryBlobLength, HistoryBlobReference, HistoryCursorToken,
-	HistoryItemDto, HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
+	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
+	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDependencyDto, AgentDispatchStateDto,
+	AgentGuardianDetailResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
+	AgentIntegrationsResult, AgentLiveMessageKind, AgentLiveReviewerState, AgentMediaRequest,
+	AgentMediaResult, AgentMemoryResult, AgentMisalignmentDto, AgentModelSelectionState,
+	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
+	AgentPendingEventDto, AgentPermissionState, AgentReadStateResult, AgentRequestText,
+	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotDto,
+	AgentSteerIdentity, AgentSteerReceiptResult, AgentTaskReferenceDto, AgentTimelineResult,
+	AgentTranscriptRequest, AgentTranscriptResult, AgentTurnUsageDto, AgentUsageDto,
+	AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult, AgentWorkItemDto,
+	AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, CausationId, Channel,
+	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandPayload,
+	ConversationHistoryPage, ConversationHistoryResult, ConversationListCursor,
+	ConversationListPage, ConversationListResult, ConversationModel, ConversationModelReviewResult,
+	ConversationModelSettingsResult, ConversationReadError, ConversationReasoningEffort,
+	ConversationRecoveryAction, ConversationResult, ConversationState, ConversationSummary,
+	ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory, CorrelationId,
+	DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult, DictationRequest,
+	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityRevision,
+	EventPayload, HistoryArtifactId, HistoryArtifactReference, HistoryArtifactRevision,
+	HistoryBlobLength, HistoryBlobReference, HistoryCursorToken, HistoryItemDto,
+	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
 	HistorySideEffectState, HistoryText, HistoryTurnRole, IdempotencyKey,
 	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_DEPENDENCIES,
 	MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
 	MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, NativeProcessDiagnostics,
-	PrivateReviewDetailsResult, ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult,
-	PromptInputSendStatus, PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload,
-	QueryResultPayload, ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult,
-	ResetCardObservationDto, ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome,
-	ResultPayload, Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
+	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult,
+	ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult, PromptInputSendStatus,
+	PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload, QueryResultPayload,
+	ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult, ResetCardObservationDto,
+	ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome, ResultPayload,
+	Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
 };
 
 const ACCOUNT_COMMAND_RECEIPT_SCHEMA: &str = "decodex/account-command-result/1";
@@ -818,32 +819,32 @@ impl ServiceApplication {
 			.check(DoctorComponent::ProductStore)
 			.expect("the closed doctor report includes the product store")
 			.status;
-		let database = self.store.database_status(previous_database).await;
+		let preparation = self.native_preparation.as_ref().map(NativePreparation::state);
+		let (database, native) = tokio::join!(
+			self.store.database_status(previous_database),
+			native_diagnostics::read(
+				|| self.conversations.runtime().and_then(ConversationRuntime::agent_catalog_client),
+				preparation.as_ref(),
+			),
+		);
 		let checks = self
 			.doctor
 			.checks()
 			.iter()
-			.map(|check| {
-				if check.component == DoctorComponent::ProductStore {
-					DoctorCheck::new(DoctorComponent::ProductStore, database)
-				} else if check.component == DoctorComponent::Conversation {
-					DoctorCheck::new(
-						DoctorComponent::Conversation,
-						bootstrap::conversation_doctor(&self.conversations),
-					)
-				} else {
-					*check
-				}
+			.map(|check| match check.component {
+				DoctorComponent::ProductStore => DoctorCheck::new(check.component, database),
+				DoctorComponent::Conversation => DoctorCheck::new(
+					check.component,
+					bootstrap::conversation_doctor(&self.conversations),
+				),
+				DoctorComponent::AppServerCapability(capability) => native.capability(capability),
+				_ => *check,
 			})
 			.collect();
-		let native = match &self.agent {
-			Some(agent) => agent.process_diagnostics().await,
-			None => NativeProcessDiagnostics::Inactive,
-		};
 
 		DoctorReport::new(self.doctor.server_id().clone(), self.doctor.version(), checks)
 			.expect("refresh preserves the bounded closed doctor shape")
-			.with_native_process(native)
+			.with_native_process(native.process)
 	}
 }
 
@@ -2351,13 +2352,14 @@ impl ServiceApplication {
 
 	async fn query_native_lookup(&self, query: &QueryPayload) -> QueryResultPayload {
 		match query {
-			QueryPayload::SearchConversation { work_id, thread_id, term, cursor } =>
+			QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor } =>
 				QueryResultPayload::ConversationMatches(match &self.agent {
 					Some(host) =>
 						host.search_conversation(
 							work_id.as_str(),
 							thread_id.as_str(),
 							term.as_str(),
+							*options,
 							cursor.as_ref().map(|c| c.as_str()),
 						)
 						.await,
@@ -2889,6 +2891,12 @@ impl Application for ServiceApplication {
 					Some(agent) =>
 						agent.scheduled_followup(work_id, thread_id, turn_id, *after).await,
 					None => AgentScheduledFollowupResult::Unavailable,
+				}),
+			QueryPayload::GetAgentAutomationHistory { before } =>
+				QueryResultPayload::AgentAutomationHistory(match &self.store {
+					ProductStore::Available(store) =>
+						crate::agent_host::AgentHost::automation_history(store, *before).await,
+					_ => AgentAutomationHistoryResult::Unavailable,
 				}),
 			QueryPayload::GetAgentAppExposure { work_id, connector_id } =>
 				self.query_app_exposure(work_id.as_str(), connector_id.as_str()).await,

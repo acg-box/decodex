@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::{
-	AgentScheduledFollowupKind, SqliteStore,
+	AgentAutomationOutcome, AgentScheduledFollowupKind, SqliteStore,
 	agent::{AgentDispatchState, AgentWorkStatus, EnqueueAgentEvent, tests},
 };
 
@@ -70,13 +70,29 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 				'agent','failed',1,1,'submitted','retry')",
 			[],
 		).map_err(crate::error::sqlite_error)?;
+		for (thread, turn, status) in [
+			("retired", "older", "failed"),
+			("thread", "own", "completed"),
+			("thread", "routed", "interrupted"),
+			("thread", "with-user", "completed"),
+			("thread", "with-answer", "completed"),
+			("thread", "retry", "completed"),
+			("thread", "off-page", "completed"),
+		] {
+			connection.execute(
+				"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
+				 VALUES(json_array('turn/completed',?1,?2),'agent','agent_turn_completed',
+				 json_object('terminal',json_object('threadId',?1,'turn',json_object('id',?2,'status',?3))),1)",
+				rusqlite::params![thread, turn, status],
+			).map_err(crate::error::sqlite_error)?;
+		}
 		connection.execute(
 			"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
 			 VALUES
-				(json_array('turn/completed','retired','older'),'agent','agent_turn_completed','{}',1),
-				(json_array('turn/completed','thread','own'),'agent','agent_turn_completed','{}',1),
-				(json_array('turn/completed','thread','routed'),'agent','agent_turn_completed','{}',1),
-				(json_array('turn_execution','agent','thread','work-wait'),'agent','turn_execution','{}',1),
+				(json_array('turn_execution','agent','thread','work-wait'),'agent','turn_execution',
+				 json_object('threadId','thread','turnId','work-wait'),1),
+				(json_array('turn_execution','agent','other','off-page'),'agent','turn_execution',
+				 json_object('threadId','other','turnId','off-page'),1),
 				(json_array('agent_wake_due','agent','task-own',1) || ':advance','agent','agent_internal_wake',
 				 json_object('id','task-own','value',json_object('id','task-own','interval_seconds',86400)),2),
 				('cancelled-duty','agent','agent_internal_wake',json_object('id','task-own','value',NULL),3)",
@@ -210,6 +226,33 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		wrong_thread.is_empty(),
 		"a current work binding cannot disclose an earlier thread's turn"
 	);
+
+	let mut history = store.read_agent_automation_history(None, 2).await.unwrap();
+	assert_eq!(history.len(), 2);
+	let before = history.last().unwrap().occurrence.occurrence_id;
+
+	history.extend(store.read_agent_automation_history(Some(before), 10).await.unwrap());
+	assert!(
+		history
+			.windows(2)
+			.all(|pair| { pair[0].occurrence.occurrence_id > pair[1].occurrence.occurrence_id })
+	);
+	assert_eq!(
+		history
+			.iter()
+			.map(|r| (r.turn_id.as_str(), r.thread_id.as_str(), r.status))
+			.collect::<Vec<_>>(),
+		[
+			("work-wait", "thread", AgentAutomationOutcome::Delivered),
+			("own", "thread", AgentAutomationOutcome::Completed),
+			("older", "retired", AgentAutomationOutcome::Failed),
+			("routed", "thread", AgentAutomationOutcome::Interrupted),
+			("own", "thread", AgentAutomationOutcome::Completed),
+		]
+	);
+	assert_eq!(history[3].occurrence.owner_id, "child");
+	assert_eq!(history[4].occurrence.interval_seconds, Some(86400));
+	assert!(store.read_agent_automation_history(Some(0), 10).await.is_err());
 }
 
 #[tokio::test]
