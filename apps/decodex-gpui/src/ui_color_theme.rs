@@ -35,7 +35,7 @@ const DECODEX_DARK: Palette = Palette {
 	sidebar_material: 0x151c27f8,
 	surface_raised_material: 0x272f3ea0,
 	composer_material: 0x2a3342f8,
-	message_material: 0x2d3748b8,
+	message_material: 0x303a49ff,
 	surface_overlay_material: 0x2b3443fa,
 	surface_hover: 0x333c4d,
 	selection_fill: 0x2e4568e8,
@@ -79,7 +79,7 @@ const DECODEX_LIGHT: Palette = Palette {
 	sidebar_material: tint(0xeef1f6, SIDEBAR_MATERIAL),
 	surface_raised_material: tint(0xf0f2f6, SURFACE_RAISED_MATERIAL),
 	composer_material: tint(0xffffff, COMPOSER_MATERIAL),
-	message_material: tint(0xf0f2f7, MESSAGE_MATERIAL),
+	message_material: 0xebeff6ff,
 	surface_overlay_material: tint(0xffffff, SURFACE_OVERLAY_MATERIAL),
 	surface_hover: 0xe0e6f0,
 	selection_fill: tint(0x2e63c2, SELECTED_FILL),
@@ -98,7 +98,7 @@ const DECODEX_LIGHT: Palette = Palette {
 	on_primary: 0xffffff,
 	blue: 0x2e63c2,
 	green: 0x42765a,
-	amber: 0x996124,
+	amber: 0x956024,
 	error: 0xb43a46,
 	status_info: 0x2e63a8,
 	status_success: 0x2c7050,
@@ -141,7 +141,7 @@ const DRACULA: Palette = Palette::from_colors(
 const NORD: Palette = Palette::from_colors(
 	[0x2e3440, 0x2e3440, 0x3b4252],
 	[0xeceff4, 0xd8dee9, 0x4c566a],
-	[0x88c0d0, 0x81a1c1, 0xa3be8c, 0xebcb8b, 0xbf616a],
+	[0x88c0d0, mix(0x81a1c1, 0xeceff4, 15), 0xa3be8c, 0xebcb8b, 0xbf616a],
 );
 // https://github.com/morhetz/gruvbox/blob/master/colors/gruvbox.vim
 const GRUVBOX_DARK: Palette = Palette::from_colors(
@@ -185,7 +185,7 @@ const EVERFOREST: Palette = Palette::from_colors(
 const SOLARIZED_DARK: Palette = Palette::from_colors(
 	[0x002b36, 0x002b36, 0x073642],
 	[0xeee8d5, 0x93a1a1, 0x586e75],
-	[0x2aa198, 0x268bd2, 0x859900, 0xb58900, 0xdc322f],
+	[0x2aa198, mix(0x268bd2, 0xeee8d5, 20), 0x859900, 0xb58900, 0xdc322f],
 );
 // https://github.com/primer/github-vscode-theme/blob/main/src/colors.js
 // Uses @primer/primitives 7.10.0, with the theme's foreground override.
@@ -567,6 +567,7 @@ impl Palette {
 	// semantic colors toward dark ink for readable controls, links and statuses.
 	const fn light(backgrounds: [u32; 3], foregrounds: [u32; 3], accents: [u32; 5]) -> Self {
 		let mut palette = Self::from_colors(backgrounds, foregrounds, accents);
+		palette.message_material = (backgrounds[2] << 8) | 0xff;
 		palette.text_body = mix(palette.text, palette.text_muted, 25);
 		palette.on_primary = 0xffffff;
 		palette.control_active_fill = mix(palette.accent, palette.text, 18);
@@ -594,7 +595,7 @@ impl Palette {
 			sidebar_material: (sidebar << 8) | 0x84,
 			surface_raised_material: (raised << 8) | 0x46,
 			composer_material: (raised << 8) | 0x88,
-			message_material: (raised << 8) | 0x94,
+			message_material: (mix(canvas, raised, 65) << 8) | 0xff,
 			surface_overlay_material: (raised << 8) | 0xd8,
 			surface_hover: raised,
 			selection_fill: (accent << 8) | 0x1c,
