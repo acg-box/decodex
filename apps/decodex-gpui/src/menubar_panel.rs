@@ -3,7 +3,6 @@ use std::{
 	cell::{Cell, RefCell},
 	rc::Rc,
 	sync::LazyLock,
-	time::Instant,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -58,17 +57,10 @@ pub(super) struct DisclosureExtent {
 	pub(super) remaining: f32,
 }
 
-/// Native menu cards and the Metal foreground advance together on a presentation tick.
+/// Collect disclosure height during the same layout pass that positions the native cards.
 #[derive(Default)]
 pub(super) struct DisclosureFrame {
 	extent: Cell<DisclosureExtent>,
-	presentation: Option<MenuPresentation>,
-}
-
-#[derive(Clone)]
-pub(crate) struct MenuPresentation {
-	pub(crate) time: Rc<Cell<Option<Instant>>>,
-	pub(crate) request: Rc<dyn Fn()>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,7 +93,6 @@ pub(crate) struct MenuBarPanel {
 	shell: WeakEntity<Shell>,
 	_observer: Option<Subscription>,
 	layout: Option<LayoutCallback>,
-	presentation: Option<MenuPresentation>,
 	available_height: f32,
 	colors: MenuColors,
 	quota_dates: account::QuotaDates,
@@ -132,7 +123,6 @@ impl MenuBarPanel {
 			shell,
 			_observer: observer,
 			layout: None,
-			presentation: None,
 			available_height: 720.,
 			colors: MenuColors::fallback(),
 			quota_dates: Default::default(),
@@ -153,19 +143,6 @@ impl MenuBarPanel {
 	pub(crate) fn with_layout(mut self, callback: LayoutCallback) -> Self {
 		self.layout = Some(callback);
 		self
-	}
-
-	pub(crate) fn with_presentation(mut self, presentation: MenuPresentation) -> Self {
-		self.presentation = Some(presentation);
-		self
-	}
-
-	fn disclosure_changed(&self, cx: &mut Context<Self>) {
-		if let Some(presentation) = &self.presentation {
-			(presentation.request)();
-		} else {
-			cx.notify();
-		}
 	}
 
 	pub(crate) fn did_close(&mut self) {
@@ -490,10 +467,7 @@ impl Render for MenuBarPanel {
 			}));
 		}
 		let cards = Rc::new(RefCell::new(Vec::new()));
-		let extent = Rc::new(DisclosureFrame {
-			extent: Cell::default(),
-			presentation: self.presentation.clone(),
-		});
+		let extent = Rc::new(DisclosureFrame::default());
 		let shell = entity.read(cx);
 		if shell.account_login_task.is_some() {
 			self.login = Some(Login::Active);

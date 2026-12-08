@@ -2,7 +2,6 @@
 use std::{
 	cell::{Cell, RefCell},
 	rc::Rc,
-	time::Instant,
 };
 
 use gpui::{
@@ -15,7 +14,7 @@ use crate::{
 	native_menu_bar::NativeMenuBarFailure,
 	shell::{
 		Shell,
-		menubar_panel::{MenuBarPanel, MenuLayout, MenuPresentation},
+		menubar_panel::{MenuBarPanel, MenuLayout},
 	},
 	status_item_host::StatusItem,
 };
@@ -26,9 +25,6 @@ pub(crate) struct MenuController {
 	window: Cell<Option<WindowHandle<MenuBarPanel>>>,
 	content_size: Cell<Option<Size<Pixels>>>,
 	opening: Cell<bool>,
-	presentation_time: Rc<Cell<Option<Instant>>>,
-	presentation_queued: Cell<bool>,
-	tick_pending: Cell<bool>,
 	materials: RefCell<CardSurfaces>,
 }
 
@@ -98,8 +94,6 @@ impl MenuController {
 
 	fn close(&self, cx: &mut App) {
 		self.opening.set(false);
-		self.tick_pending.set(false);
-		self.presentation_time.set(None);
 		if let Some(item) = self.item.borrow().as_ref() {
 			item.hide();
 		}
@@ -111,32 +105,6 @@ impl MenuController {
 		}
 	}
 
-	// AppKit's layer delegate presents the Metal drawable with the same transaction
-	// that moves the native cards. Enter it after the GPUI window borrow ends.
-	fn request_presentation(self: &Rc<Self>, app: &AsyncApp) {
-		if self.presentation_queued.replace(true) {
-			return;
-		}
-		let owner = Rc::downgrade(self);
-		let mut app = app.clone();
-		let executor = app.foreground_executor().clone();
-		executor
-			.spawn(async move {
-				let Some(owner) = owner.upgrade() else { return };
-				owner.presentation_queued.set(false);
-				let Some(handle) = owner.window.get() else { return };
-				let item = owner.item.borrow().clone();
-				let Some(item) = item.filter(|item| item.visible()) else { return };
-				item.present(|| {
-					let _ = handle.update(&mut app, |_, _, cx| {
-						owner.presentation_time.set(Some(cx.background_executor().now()));
-						cx.notify();
-					});
-				});
-			})
-			.detach();
-	}
-
 	fn layout_changed(
 		self: &Rc<Self>,
 		window: &Window,
@@ -146,26 +114,6 @@ impl MenuController {
 	) {
 		if card_style {
 			self.materials.borrow_mut().apply(window, layout);
-			if layout.disclosure_height.is_some() {
-				// Incoming account data can retarget a disclosure after its click has settled.
-				if self.presentation_time.get().is_none() {
-					self.presentation_time.set(Some(Instant::now()));
-				}
-				if !self.tick_pending.replace(true) {
-					let owner = Rc::downgrade(self);
-					let app = app.clone();
-					window.on_next_frame(move |_, _| {
-						if let Some(owner) = owner.upgrade() {
-							owner.tick_pending.set(false);
-							if owner.presentation_time.get().is_some() {
-								owner.request_presentation(&app);
-							}
-						}
-					});
-				}
-			} else {
-				self.presentation_time.set(None);
-			}
 		}
 		let size =
 			if card_style { layout.window_size(self.content_size.get()) } else { layout.size };
@@ -206,18 +154,6 @@ impl MenuController {
 		} else {
 			let owner = Rc::downgrade(self);
 			let app = cx.to_async();
-			let presentation = MenuPresentation {
-				time: self.presentation_time.clone(),
-				request: Rc::new({
-					let owner = owner.clone();
-					let app = app.clone();
-					move || {
-						if let Some(owner) = owner.upgrade() {
-							owner.request_presentation(&app);
-						}
-					}
-				}),
-			};
 			let source = shell.downgrade();
 			// Registering the status item never loads Swift. Load the card style only
 			// when opening the panel or when another window explicitly requests Thin.
@@ -250,9 +186,6 @@ impl MenuController {
 								}
 							},
 						));
-						if card_style {
-							panel = panel.with_presentation(presentation);
-						}
 						panel.set_available_height(height, cx);
 						panel
 					})

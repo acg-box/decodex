@@ -61,11 +61,7 @@ impl RenderOnce for Section {
 			initial_open: expanded,
 			tween: Tween::new(0.).duration(duration),
 		});
-		let presentation = self.extent.as_ref().and_then(|frame| frame.presentation.as_ref());
-		let synchronized = presentation.is_some();
-		let now = presentation
-			.and_then(|p| p.time.get())
-			.unwrap_or_else(|| cx.background_executor().now());
+		let now = cx.background_executor().now();
 		let activated = self.activated.unwrap_or(now).min(now);
 		let (visible, initial_open, moving) = state.update(cx, |s, _| {
 			if !expanded {
@@ -108,10 +104,10 @@ impl RenderOnce for Section {
 					(s.tween.moving(now), s.tween.sample(now))
 				});
 				let needs_layout = !initial_open && !moving && next_height != visible;
-				if needs_layout && !synchronized {
+				if needs_layout {
 					// Reduced motion can settle to a newly measured height during prepaint.
 					w.request_animation_frame();
-				} else if moving && !synchronized {
+				} else if moving {
 					ui_motion::request_frame(w, cx);
 				}
 				if let Some(extent) = &self.extent {
@@ -190,7 +186,9 @@ mod tests {
 		assert!(extent.extent.get().active);
 		assert_eq!(extent.extent.get().remaining, 24.);
 		w.executor().advance_clock(Duration::from_millis(50));
-		w.update(draw_frame);
+		let callbacks = w.update(|w, cx| w.simulate_next_frame(cx));
+		assert!(callbacks > 0, "opening schedules a display frame after measuring the detail");
+		w.update(draw_current_frame);
 		let loading = painted.get();
 		assert!(
 			(15. ..=17.).contains(&loading),
