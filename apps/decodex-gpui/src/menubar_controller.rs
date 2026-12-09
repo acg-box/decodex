@@ -144,7 +144,9 @@ impl MenuController {
 		}
 		let Some(shell) = Self::shell(cx) else { return };
 		shell.update(cx, |s, cx| s.set_menu_accounts_visible(true, cx));
-		if let Some(ready) = wait_for_menu_accounts(&shell, cx) {
+		if self.window.get().is_none()
+			&& let Some(ready) = wait_for_menu_accounts(&shell, cx)
+		{
 			let owner = Rc::downgrade(self);
 			let shell = shell.downgrade();
 			let app = cx.to_async();

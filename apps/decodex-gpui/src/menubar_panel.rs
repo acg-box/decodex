@@ -59,12 +59,14 @@ fn empty_accounts(load: AccountsLoadState, connection: ConnectionView) -> EmptyA
 		(
 			_,
 			ConnectionView::Connecting { .. }
+			| ConnectionView::OfflineRetrying { .. }
 			| ConnectionView::PreparingComponents { failed: false },
 		)
 		| (
 			AccountsLoadState::NeverRequested
 			| AccountsLoadState::Loading
-			| AccountsLoadState::Offline,
+			| AccountsLoadState::Offline
+			| AccountsLoadState::Stale,
 			ConnectionView::Online { .. },
 		) => EmptyAccounts::Loading,
 		_ => EmptyAccounts::Unavailable,
@@ -78,8 +80,8 @@ pub(crate) fn wait_for_menu_accounts(
 	cx: &mut App,
 ) -> Option<impl std::future::Future<Output = ()> + use<>> {
 	let preparing = |shell: &Shell| {
-		shell.accounts.accounts.is_empty()
-			&& empty_accounts(shell.accounts.load, shell.connection) == EmptyAccounts::Loading
+		// An account-changed event can add a row before the list query completes.
+		empty_accounts(shell.accounts.load, shell.connection) == EmptyAccounts::Loading
 	};
 	if !preparing(shell.read(cx)) {
 		return None;
@@ -1190,7 +1192,26 @@ mod tests {
 		assert!(!opened.get());
 
 		shell.update(main, |s, cx| {
+			s.connection = ConnectionView::OfflineRetrying {
+				next_attempt: 2,
+				delay: std::time::Duration::from_millis(100),
+			};
+			cx.notify();
+		});
+		main.run_until_parked();
+		assert!(!opened.get());
+
+		shell.update(main, |s, cx| {
 			s.connection = online;
+			cx.notify();
+		});
+		main.run_until_parked();
+		assert!(!opened.get());
+
+		shell.update(main, |s, cx| {
+			s.visual_accounts_and_health();
+			s.accounts.accounts.truncate(1);
+			s.accounts.load = AccountsLoadState::Loading;
 			cx.notify();
 		});
 		main.run_until_parked();
