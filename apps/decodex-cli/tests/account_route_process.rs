@@ -819,7 +819,7 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 		panic!("shared auth readback must have a confirmed account");
 	};
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, account_revision).await;
-	assert_eq!(fixture.routing_control().await.mode, AccountSelectionMode::Balanced);
+	assert_eq!(fixture.routing_control().await, auth_and_routing.1);
 	let restarted_output = restarted.stop();
 	refresh.finish();
 	let secrets =

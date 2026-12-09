@@ -3,7 +3,10 @@
 use std::{ffi::CStr, fs::File, sync::Arc, time::Duration};
 
 use decodex_core::{AccountId, BlobHash, ProviderIdentity};
-use decodex_database::{AccountCommandKind, AccountCommandReceiptClaim, CommandIdentity};
+use decodex_database::{
+	AccountCommandKind, AccountCommandReceiptClaim, AccountLifecycleRejection, CommandIdentity,
+	StoreError,
+};
 use decodex_protocol::{
 	AccountCommandRejectionDto, CommandError, DeferredCodexAccountSwitchDto,
 	DeferredCodexAccountSwitchState, EntityId, IdempotencyKey, ServerId,
@@ -16,10 +19,7 @@ use super::{
 	projection_error, shared_auth_matches,
 };
 use crate::{
-	application::{
-		codex_account_switch_result, decode_completed_account_command,
-		encode_account_command_receipt,
-	},
+	application::codex_account_switch_command_error,
 	auth_projection::{
 		SharedCodexAuthSnapshot, lock_private_sidecar, open_shared_codex_directory,
 		read_private_sidecar, replace_private_sidecar,
@@ -33,6 +33,13 @@ const EXECUTION_LOCK: &CStr = c".decodex-account-switch-execution.lock";
 const MAX_INTENT_BYTES: u64 = 8192;
 const WAITING_POLL: Duration = Duration::from_millis(750);
 const BLOCKED_POLL: Duration = Duration::from_secs(5);
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum AttemptReceipt {
+	Applied,
+	Rejected { reason: AccountCommandRejectionDto },
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,7 +177,9 @@ impl AccountService {
 		if existing
 			.is_some_and(|old| matches!(old.state, DeferredCodexAccountSwitchState::Applying))
 		{
-			return Err(AccountLifecycleError::InvalidOperation);
+			return Err(AccountLifecycleError::OperationRejected(
+				AccountLifecycleRejection::OperationUnsettled,
+			));
 		}
 		let request = SwitchSlot {
 			owner: owner.clone(),
@@ -216,7 +225,9 @@ impl AccountService {
 		let current = slot.read()?;
 		match matching_request(current.as_ref(), owner, request_id, &entity)? {
 			Some(current) if matches!(current.state, DeferredCodexAccountSwitchState::Applying) =>
-				Err(AccountLifecycleError::InvalidOperation),
+				Err(AccountLifecycleError::OperationRejected(
+					AccountLifecycleRejection::OperationUnsettled,
+				)),
 			Some(_) => slot.write(None),
 			None => Ok(()),
 		}
@@ -284,7 +295,14 @@ impl AccountService {
 			(slot, was_waiting)
 		};
 		let outcome = if was_waiting {
-			self.apply_deferred_switch(&attempt).await
+			let outcome = self.apply_deferred_switch(&attempt).await;
+			if outcome == Err(AccountCommandRejectionDto::AuthReadbackMismatch)
+				&& self.deferred_switch_matches_readback(&attempt).await
+			{
+				Ok(())
+			} else {
+				outcome
+			}
 		} else if self.deferred_switch_matches_readback(&attempt).await {
 			Ok(())
 		} else if matches!(attempt.state, DeferredCodexAccountSwitchState::Blocked { .. }) {
@@ -346,14 +364,38 @@ impl AccountService {
 					&account_id,
 					None,
 					Some(&attempt.intent),
-					|result| encode_account_command_receipt(&codex_account_switch_result(result)),
+					|result| {
+						let receipt = match result {
+							Ok(_) => AttemptReceipt::Applied,
+							Err(CodexAccountSwitchFailure::Lifecycle(error)) =>
+								AttemptReceipt::Rejected {
+									reason: switch_rejection(codex_account_switch_command_error(
+										error,
+									)),
+								},
+							Err(CodexAccountSwitchFailure::ReplaceSharedLogin { .. }) =>
+								AttemptReceipt::Rejected {
+									reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+								},
+						};
+						serde_json::to_value(receipt).map_err(|_| {
+							StoreError::Incompatible(
+								"deferred switch receipt is incompatible".into(),
+							)
+						})
+					},
 				)
 				.await,
 			AccountCommandReceiptClaim::Replayed(response) => Ok(response),
 			AccountCommandReceiptClaim::Pending(_) =>
 				return Err(AccountCommandRejectionDto::AuthReadbackMismatch),
 		};
-		decode_completed_account_command(response).map(|_| ()).map_err(switch_rejection)
+		let receipt = response.ok().and_then(|value| serde_json::from_value(value).ok());
+		match receipt {
+			Some(AttemptReceipt::Applied) => Ok(()),
+			Some(AttemptReceipt::Rejected { reason }) => Err(reason),
+			None => Err(AccountCommandRejectionDto::AuthReadbackMismatch),
+		}
 	}
 }
 
@@ -416,8 +458,6 @@ fn finish_attempt(
 fn switch_rejection(error: CommandError) -> AccountCommandRejectionDto {
 	match error {
 		CommandError::AccountCommandRejected { rejection, .. } => rejection,
-		CommandError::SharedLoginReplacementRequired { .. } =>
-			AccountCommandRejectionDto::AuthSourceAccountUnknown,
 		_ => AccountCommandRejectionDto::AuthReadbackMismatch,
 	}
 }

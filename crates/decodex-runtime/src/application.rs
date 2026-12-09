@@ -3301,7 +3301,7 @@ fn encode_account_enablement_receipt(
 	encode_account_command_receipt(&result)
 }
 
-pub(crate) fn decode_completed_account_command(
+fn decode_completed_account_command(
 	value: Result<serde_json::Value, AccountLifecycleError>,
 ) -> Result<ApplicationPublication, CommandError> {
 	let value = value.map_err(account_operation_command_error)?;
@@ -4239,7 +4239,7 @@ fn codex_account_switched_publication(
 	})
 }
 
-pub(crate) fn codex_account_switch_result(
+fn codex_account_switch_result(
 	result: Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
 ) -> Result<ApplicationPublication, CommandError> {
 	result.map_err(codex_account_switch_failure).and_then(codex_account_switched_publication)

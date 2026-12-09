@@ -1073,10 +1073,14 @@ impl State {
 				true
 			},
 			(
-				CommandPayload::CancelDeferredCodexAccountSwitch { .. },
+				CommandPayload::CancelDeferredCodexAccountSwitch { account_id, request_id },
 				Some(ResultPayload::DeferredCodexAccountSwitchChanged { pending: None }),
 			) => {
-				self.deferred_codex_switch = None;
+				if self.deferred_codex_switch.as_ref().is_some_and(|pending| {
+					&pending.account_id == account_id && &pending.request_id == request_id
+				}) {
+					self.deferred_codex_switch = None;
+				}
 				true
 			},
 			(
