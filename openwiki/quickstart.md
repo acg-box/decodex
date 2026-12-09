@@ -5,20 +5,24 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T06:55:17.032Z
+    at: 2026-12-09T07:06:40.079Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
-  - id: openwiki-source-230c7c1843682509316cd745
-    resource: repo://apps/decodex-cli/tests/account_route_process.rs
+  - id: openwiki-source-7ae74e50dfed52e1206b6e48
+    resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
   - id: openwiki-source-3708e6cf9324a8ff1f6c39ae
     resource: repo://apps/decodex-gpui/src/agent_collaboration_tests.rs
   - id: openwiki-source-2a6989c7fa25b9681df71f95
     resource: repo://apps/decodex-gpui/src/agent_collaboration.rs
+  - id: openwiki-source-48758ba7d154c82885281d2c
+    resource: repo://apps/decodex-gpui/src/agent_composer.rs
   - id: openwiki-source-c76550e85b25876b339f9255
     resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
+  - id: openwiki-source-d56ea7499f2ed784b1b6c970
+    resource: repo://apps/decodex-gpui/src/agent_conversation_tab_tests.rs
   - id: openwiki-source-1bf529ea3f1649ac9a28334a
     resource: repo://apps/decodex-gpui/src/agent_conversation_tabs.rs
   - id: openwiki-source-7aecb0d94903aac848b2cdfd
@@ -27,6 +31,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
   - id: openwiki-source-02f8a02cdfa0616877cdad62
     resource: repo://apps/decodex-gpui/src/agent_list_status.rs
+  - id: openwiki-source-4773cce62251f9a3d0caa6b0
+    resource: repo://apps/decodex-gpui/src/agent_mcp_forms.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
   - id: openwiki-source-c6ac7d6b2fdeb458faab2c3a
@@ -37,10 +43,20 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
     resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
+  - id: openwiki-source-5a8dc90f0ef71bb0e29946cb
+    resource: repo://apps/decodex-gpui/src/agent_reference_reader.rs
   - id: openwiki-source-0256efe1f712b5d90c7205a8
     resource: repo://apps/decodex-gpui/src/agent_resources.rs
+  - id: openwiki-source-01379a7fb49ab2d638863891
+    resource: repo://apps/decodex-gpui/src/agent_skills.rs
+  - id: openwiki-source-a909d8bec005d446da08462a
+    resource: repo://apps/decodex-gpui/src/agent_speed.rs
+  - id: openwiki-source-91d3ee17fb2af169ec5aa7b0
+    resource: repo://apps/decodex-gpui/src/agent_subagent_speed.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
+  - id: openwiki-source-92ca1d78f1b4ce0789118f6f
+    resource: repo://apps/decodex-gpui/src/agent_task_references.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
     resource: repo://apps/decodex-gpui/src/agent_timeline_find.rs
   - id: openwiki-source-51a4755f3c4ddd78511e5c8e
@@ -49,8 +65,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_usage_estimates.rs
   - id: openwiki-source-3fa6d6c49e3542409542045b
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
+  - id: openwiki-source-5d032c6be684964aa2c401fa
+    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-228adc7da503957d5d762a2a
+    resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
   - id: openwiki-source-ae991159453be2ee0c611ac1
     resource: repo://apps/decodex-gpui/src/bundled_daemon.rs
   - id: openwiki-source-37f9a508a2aebf9382d3b23f
@@ -95,6 +115,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-098c6a9588eb0a1e1188f475
+    resource: repo://crates/decodex-runtime/src/agent_live_settings.rs
   - id: openwiki-source-7111b71a47931c3e55d3ff6f
     resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -105,6 +127,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
+  - id: openwiki-source-2a0e86d8a9789b05a13deccc
+    resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-a67672a943dfe221574b2501
@@ -121,7 +145,7 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-08T06:55:17.032Z" }
+generated: { by: "codex", at: "2026-12-09T07:06:40.079Z" }
 ---
 
 # OpenWiki quickstart
@@ -146,6 +170,14 @@ The current SQLite schema preserves native input receipts, independent process o
 
 **Settings > Agents** groups background compaction, retention of marked client tool outputs, per-server cached MCP catalogs and automatic next-message suggestions. Native defaults use the selected connected Agent’s project and the same native configuration as Agent preferences. See [retained switches](workflows/models-and-settings.md#find-the-retained-switches) for their scope and other existing settings.
 
+In the composer, choose **+ > Manage Assistant speed…** to open **Settings > Agents > Assistant**. Select **Set up access** to start there, then choose the scope and speed limit. In a saved conversation's model menu, **Speed** shows the next message's tier and **Source**. Use **Choose speed myself** to use your own speed in that conversation. See [Assistant speed access](decisions/assistant-lifecycle.md#delegate-conversation-speed).
+
+Use **+ > Subagent speed…** in the composer or **Collaboration > Subagent speed…** to put an editable speed instruction for one new Subagent in your draft. See [Subagent speed](workflows/models-and-settings.md#guardian-and-helper-settings).
+
+If Codex shows **Change settings for this conversation?**, review its proposed reasoning effort or Subagent limit before applying it. See [session settings changes](workflows/models-and-settings.md#confirm-a-session-settings-change).
+
+Select the **Conversation settings** gear in the header to open settings for the current conversation. In the composer, use **+ > Use Skill…** or **+ > Reference Conversation…** to add a [skill](integrations/tools-plugins-and-apps.md#select-native-skills) or [conversation reference](workflows/conversations-and-recovery.md#reference-another-conversation) to your draft.
+
 ## Memory, collaboration and usage views
 
 - **Agent preferences > Memory summary** reads and copies the loaded native summary on request. Native Codex selects the version; empty and unavailable states stay explicit. See [models and settings](workflows/models-and-settings.md#read-a-native-memory-summary).
@@ -160,7 +192,7 @@ The conversation browser and Work list have independent saved **status filters**
 
 The source tab for a Project Agent is **Main**. Assistant uses its conversation label. Side chat tabs use their conversation topics, with numbered labels until a title becomes available. Topics are summarized automatically after the first eligible completed user exchange and reviewed after seven more exchanges. The sidebar keeps the source title, and Agent identity stays separate. See [automatic titles](workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
-The header of an ordinary chat has a **+** control for a Side chat from the latest completed turn. The personal Assistant omits that control. Each tab keeps its draft and reading position. Closing a tab retains the native branch. Open an existing branch from Agent preferences > Side chats.
+Use **+** in the conversation header or press Option-Command-S to open a temporary Side chat. Each tab keeps its draft and reading position while it is open. **Discard temporary Side chat** closes the temporary chat. **Hide tab** closes a saved tab and keeps its chat available through **Side chats > Reopen**.
 
 Select response text and choose **Ask in side chat**, or click the question action beside a completed response. The Side chat opens with that passage in its unsent draft. Add your question, send it, and continue the discussion there. The source draft stays saved. See [the conversation workflow](workflows/conversations-and-recovery.md#ask-about-a-passage-in-a-side-chat).
 
@@ -178,9 +210,11 @@ Choose **Fork** on an existing locally managed conversation row to review its la
 
 Changing the default provider applies to new conversations; existing conversations continue on their saved configured provider through native Codex. If native Codex reports a structured provider mismatch, the existing **Fork** action in the feedback band creates a separate branch on the named current provider without a second confirmation. It preserves the original history and draft and sends no input. See [provider recovery](workflows/conversations-and-recovery.md#continue-after-a-provider-change).
 
-## Persistent attached branches
+## Side chat from an earlier message
 
-When reviewing an earlier message, choose **Side chat** to create a persistent native branch from its completed-turn prefix. The source history, draft and Goal remain unchanged. The child view starts empty while native inference retains the parent context. Creation requires paginated source history, sends no input and copies no native Goal. Reopen a verified branch through **Agent preferences > Side chats > Open**. See [conversation recovery](workflows/conversations-and-recovery.md#edit-or-branch-at-an-earlier-input) and the [exact-artifact qualification](testing/upstream-acceptance-boundaries.md#persistent-attached-branches).
+When reviewing an earlier message, choose **Side chat** to open a temporary branch at that point. Its transcript starts empty and its model has access to the source context. Opening the branch sends no message and copies no native Goal. See [conversation recovery](workflows/conversations-and-recovery.md#edit-or-branch-at-an-earlier-input).
+
+Use the header's **Side chats** menu to open, reopen or archive a saved Side chat. To bring it back after archiving, choose **View Archived**, then **Restore**. You can also reach **Archived** from the sidebar. See [archive or restore a saved Side chat](workflows/conversations-and-recovery.md#archive-or-restore-a-saved-side-chat).
 
 The app version and **Check for updates** are in **Settings > General > Updates**. Optional component updates remain in **Settings > Components**.
 
@@ -212,7 +246,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 ## Current boundaries
 
 - `decodex serve` is the service and SQLite product-state owner. GPUI and CLI use typed local clients. The bundled helper is `decodex`, not `decodexd`.
-- The current local formats are protocol 4.22, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The current local formats are protocol 4.27, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
 - The Agent graph presents work relationships; the right Collaboration panel keeps recorded exchanges and pending response requests visible across chats. Expanding an exchange preserves the active chat and draft. Historical Factory diagrams do not define the current desktop.
 - Account admission accepts native `plus`, `pro`, `prolite`, `promax` and `team` plans. OAuth and PAT use the same plan scope; native identity, quota and entitlement remain authoritative. See [Accounts](operations/accounts-and-routing.md).
 - Account Route is synchronous and service-owned. Shared-auth liveness, exact source identity and readback govern completion. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.

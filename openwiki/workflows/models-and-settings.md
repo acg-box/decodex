@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T12:36:49.291Z
+    at: 2026-12-09T07:06:40.079Z
 sources:
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
@@ -23,6 +23,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_creation_setup.rs
   - id: openwiki-source-bc52712de094b4e96e7db7d5
     resource: repo://apps/decodex-gpui/src/agent_execution_intent.rs
+  - id: openwiki-source-4773cce62251f9a3d0caa6b0
+    resource: repo://apps/decodex-gpui/src/agent_mcp_forms.rs
   - id: openwiki-source-9c68c30b2ff24ddf9a764d74
     resource: repo://apps/decodex-gpui/src/agent_memory.rs
   - id: openwiki-source-09a2c045309673f306153f39
@@ -35,6 +37,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_permissions.rs
   - id: openwiki-source-0f9840ddf9e841a062aa905a
     resource: repo://apps/decodex-gpui/src/agent_prompt_suggestions.rs
+  - id: openwiki-source-5a8dc90f0ef71bb0e29946cb
+    resource: repo://apps/decodex-gpui/src/agent_reference_reader.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
     resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
   - id: openwiki-source-296a92a9cefecb19f0fc1f95
@@ -43,6 +47,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_speed_tests.rs
   - id: openwiki-source-a909d8bec005d446da08462a
     resource: repo://apps/decodex-gpui/src/agent_speed.rs
+  - id: openwiki-source-91d3ee17fb2af169ec5aa7b0
+    resource: repo://apps/decodex-gpui/src/agent_subagent_speed.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-40c9c6a55485557343853517
@@ -53,6 +59,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-228adc7da503957d5d762a2a
+    resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
   - id: openwiki-source-e8596cc5aac62aa16bde932b
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-7a7e7b3407a8222085c2d27e
@@ -99,6 +107,8 @@ sources:
     resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
+    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-f2483b817a8847254a871b51
@@ -129,14 +139,14 @@ sources:
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-0d29990b5fd295fa89a495ad
     resource: repo://crates/decodex-protocol/src/model_catalog.rs
+  - id: openwiki-source-5ec5f51533e87dbd0793dba9
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
-  - id: openwiki-source-f5d073da07bcb17ee416f3b5
-    resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-f4a9f4bcee102e076f5c5398
@@ -151,6 +161,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
     resource: repo://crates/decodex-runtime/src/agent_initial_settings.rs
+  - id: openwiki-source-098c6a9588eb0a1e1188f475
+    resource: repo://crates/decodex-runtime/src/agent_live_settings.rs
   - id: openwiki-source-dc51b38db429ec5fe466c5f2
     resource: repo://crates/decodex-runtime/src/agent_memory.rs
   - id: openwiki-source-81ce54e50da763fa2a1f8813
@@ -179,6 +191,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-76493de361f2a5f8a7730deb
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_session_settings.rs
   - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
     resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
@@ -195,7 +209,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T12:30:51.948Z" }
+generated: { by: "codex", at: "2026-12-09T07:06:40.079Z" }
 ---
 
 # Model selection and settings ownership
@@ -210,6 +224,8 @@ Codex owns the effective model catalog, task configuration, provider admission a
 | --- | --- |
 | Saved task model | Future turns of the selected task; does not rewrite global defaults |
 | Live model/reasoning | Later steps of the exact active turn when the installed native capability supports it |
+| Session settings confirmation | Reasoning effort and Subagent concurrency offered by Codex for the current native session |
+| Subagent speed | One native Multi-Agent V2 spawn when the call specifies a supported tier |
 | Exact model ID, effort and service tier | Explicit execution intent, with native validation and inherited settings preserved |
 | Ordinary model fallback | A retained automatic policy for an idle task after current recovery evidence; it does not replay input |
 | Permissions | Composer shield: Ask for approval, Approve for me, Full access or Read-only for the selected conversation |
@@ -245,6 +261,8 @@ In the **Permissions** menu, arrow keys cycle through the options. Escape closes
 | Choose or test the microphone | Settings > General > Audio |
 | App version and application updates | Settings > General > Updates |
 | Permissions and speed for new Agents | Settings > Agents |
+| Assistant speed access | Settings > Agents > Assistant |
+| Speed instruction for one new Subagent | Composer + > Subagent speed… or Collaboration > Subagent speed… |
 | Model, reasoning, search, voice and Goal for the selected Agent | Composer and Agent preferences |
 | Required Codex App Server, EGM and Archify components | Settings > Components |
 
@@ -267,6 +285,12 @@ After an application restart, reading history does not mean that the native sour
 See [interface geometry and motion](../architecture/design-language.md) for shared suggestion wrapping, unknown-model display and activity-surface rules.
 
 The [retained settings evidence](../../automations/upstream/retained-evidence.json) separates the 23 targeted checks, 12 incidental unit checks and exact-artifact configuration roundtrip from installed-app acceptance. The remaining manual proposals are outside this settings audit.
+
+## Confirm a session settings change
+
+In an eligible root conversation using Code Mode, Codex can show **Change settings for this conversation?**. Review or edit the offered **Reasoning effort** and **Subagent limit** values. The limit is the maximum number of Subagents that can run at once. Choose **Apply to this conversation** to use those values in the current native session, or choose **Keep current settings**. Decodex checks the exact pending native request and keeps the settings scoped to the current native session.
+
+The signed-runtime fixture for the Codex revision in the [runtime lock](../../codex-runtime.lock.json) proposes High reasoning effort and four concurrent Subagents. It changes the form to Low and five, verifies both effective values in the same session, and checks that the configuration file is unchanged.
 
 ## Writes and recovery
 
@@ -322,6 +346,12 @@ Full Access is a native permission choice, not a Guardian mode. Turning optional
 
 Native model metadata and configuration select V1 or V2 helper behavior. The selected artifact can choose V2 even when its feature flag is false. The synthetic native matrix uses V2 `gpt-5.6-sol` and V1 `gpt-5.6-luna`, both at Medium; neither requires Ultra. V2 idle-owner continuation and V1 native wait remain native execution. A selected effort level alone is not proof of better orchestration or model judgment.
 
+An eligible native V2 `spawn_agent` call can select a service tier for the Subagent it creates. Omitting the tier lets the Subagent inherit its parent's tier. Native Codex validates the choice. The loopback fixture observes the explicit tier on one Subagent's request and the parent's tier on the root and a sibling without an explicit tier.
+
+From a conversation with an available composer, open **+ > Subagent speed…** in the composer or **Collaboration > Subagent speed…**. Choose **Add Standard instruction**, **Add Fast instruction** or **Add Ultrafast instruction**. Fast and Ultrafast are offered when the selected model supports them. The action adds editable text to your current draft for one new Subagent. Review the instruction, add the Subagent's task, and send when ready. Adding the instruction sends no message and does not change a running Subagent.
+
+To let the personal Assistant select a speed for eligible later conversation turns, [set up Assistant speed access](../decisions/assistant-lifecycle.md#delegate-conversation-speed).
+
 ## Native Goal editing
 
 The Goal panel reads and edits the Goal attached to the exact owned native thread. A new Goal requires an objective and an explicit start or pause choice. An edit can keep, set or reset its token budget and can explicitly change status. Native policy enforces the allowed budget and status transition. Decodex does not create a second persistent Goal engine.
@@ -366,7 +396,7 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-The attested app-server launch requests native child context limits and Agent message wakeups. Tool ordering is native-owned; the removed description-first feature is not requested. It also enables fork-prefix preservation through the dotted `features.multi_agent_v2.preserve_fork_prefix` option, which preserves the user's existing multi-agent enablement. These are runtime launch defaults, not new desktop switches.
+The attested app-server launch requests native child context limits, Agent message wakeups, `config_tools` and `step_model_switching`. It requests fork-prefix preservation and per-spawn service tier through dotted Multi-Agent V2 options, which preserve the user's existing multi-agent enablement. Native Codex owns tool ordering.
 
 Native Codex retains transport selection. The integration does not force shared gRPC hosting or a global tool-output retention setting. Fork-prefix preservation and child context limits have bounded compatibility evidence; they do not establish provider cache savings, latency improvements or better model answers. Follow [acceptance boundaries](../testing/upstream-acceptance-boundaries.md) when evaluating those effects.
 

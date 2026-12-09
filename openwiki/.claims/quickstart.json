@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8688ce4bbe169e53bcb94c22ea3943aee74c548769fe1a0bd899d604a405ff15",
+  "pageVersion": "sha256:3437cf672b5ad37aa2a7eaa54e3abadcb5a877a9bdc4ddd2592f8bcc28a5c846",
   "claims": [
     {
       "id": "claim_b34298a8647a4e0b8653926b7568c5d4",
@@ -12,7 +12,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_collaboration_tests.rs",
-          "version": "repo-file-v1:sha256:e59253e379164f522a0abc5825f2820dc95e9c81e927fc47d7b72238d4109a00"
+          "version": "repo-file-v1:sha256:77d84227e0c566c6d591e61f182c10369a82ad439dd1ec357be23af9b82a5230"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_tree.rs",
@@ -26,7 +26,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:edf92ff5f1d666ba78bccd693bcb82011551a42f3e20bdfe979a8e710370d8c9"
+          "version": "repo-file-v1:sha256:e34bf6f43428715bc6e71b0ad916c429fb2266b3be7a527dd5f01b7fd79c3830"
         }
       ]
     },
@@ -36,29 +36,29 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:edf92ff5f1d666ba78bccd693bcb82011551a42f3e20bdfe979a8e710370d8c9"
+          "version": "repo-file-v1:sha256:e34bf6f43428715bc6e71b0ad916c429fb2266b3be7a527dd5f01b7fd79c3830"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/shared_auth_coordinator.rs",
-          "version": "repo-file-v1:sha256:f372f0d7da0646ec3f65432b637dbbaf03c2c508e11dbfae1d913736d52dd997"
+          "version": "repo-file-v1:sha256:f6a61a64a311c56e7b3a6faf1072cc3806f159c927d48766945b2055dd5375d3"
         }
       ]
     },
     {
       "id": "claim_325a3cf92d084aaa90d48550b257bb5a",
-      "statement": "Current local formats are protocol 4.22, SQLite schema 62 and desktop draft format 12. New stores initialize with the current schema. Retained data can be converted once outside the application.",
+      "statement": "Current local formats are protocol 4.27, SQLite schema 62 and desktop draft format 12. New stores initialize with the current schema. Retained data can be converted once outside the application.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-protocol/src/desktop_drafts.rs#L49-L67",
-          "version": "repo-lines-v1:sha256:e16c97207d4b4da4586dbb764e76df0e4320e7dfdfadb34cb385c54e479335e3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiNTM0YWIwNGQ0M2RmYjYwZDg2NDg3NGNkM2YzOGQ0NDE5NWNkNTRmYzFkYTlhN2I0ZTgxZjY2Njg4Nzk4NGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmYTM0NjQwZGFjY2IzODQ3M2M2ZjFjZDgzNTQ1MGZkYmM0YzFjZjExM2FhMmNlNjc4ZmE2Yzg4MjAyNjcxMzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkODZkNzljN2ZhY2VhZDBiZWVmM2JmOWRiNjJmOGU2MDI0ZjBjNjAyNWU1YTU3YjhjZmNiYjRjNjVhMGRiMTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjYzFlMWU0NThkYzU2NzFmNTQyOTRiNmM2ZjE4YzY3MGQyNDg3OGI4NjUxNDRkNjQxZTk1NjNhZGY0NzA4MDgifQ"
+          "resource": "repo://crates/decodex-protocol/src/desktop_drafts.rs#L53-L66",
+          "version": "repo-lines-v1:sha256:dc166829144ec6ce4279542d8382dc1ae22974bb928d1862ada32ec1b35dba81:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2ZDllODY4NmVhOTg5NTRmNmUyMzEwMjkzNTU3ZjYwMTM1NDI2ZjQ2MWZlMzg1MzY3MzdmYzIwOTY0YTYwMWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2NjkwNmU1MGNmMGNkZTdhNmM1YWY1MzFlY2VmZDQ5ZjQ1MjFkNGFjNWE5YjgzMWZhZWNmNDBlNjM3ZjUzY2MifQ"
         },
         {
-          "resource": "repo://crates/decodex-protocol/src/lib.rs#L298-L322",
-          "version": "repo-lines-v1:sha256:3ffd0a3b0c9c08d67ecd31c6638f794fa6bf0f8c7410b710f49c421bf40ec93d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhMzEyNjk5ZmYxMjFkYTRlMzFmNGI3ZjhkZThiNzM4NzNkODE5MTFiODg4OWEyNWRjYjI2OGNiYTZjYWU3MDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlYjExYWI4YjBkOWQ4MzRmMWFlZmZiNWRhODU0ZmE0ZGZmYjZmYjhhODhlZGFmNjA3NjVmNGVmYWZhYjlhOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0NGMzYjg1MTQ5NGI3ZTkwNzdhYmI1ZjQ2M2JjYjc0YzBlNWY0N2RiOGVmNzI3ZjNhNTZkYjc4MDRmZDQ1ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAifQ"
+          "resource": "repo://crates/decodex-protocol/src/lib.rs#L309-L325",
+          "version": "repo-lines-v1:sha256:35db641ce3b028076c6150ab502113cd3cc688595ff6429d7f36c5a5b18ecfd1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiNjgxMDczOTI3Y2QxOWE2NjdhMTdmMmI2YTM5ZDQwYzhlOGM5MzlkZDFlNzlkZGYxODIxOGIzNjRhMGI2YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcyNzVhZjI5NTk0ODM4MTFjZjk5NzI3Yzc4MjZiNmY4MTIwMzkzNWI0MjFkZDhmNThiYzc4YWRhZTBlYjBhM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjNjZkOWNlOGNkNmRlNjQ0YTM4Y2QwYjA0NTRmYjkzYjBjMWEzNTFlNzAyYjc1ODI0NmE2ZTZkZWI3N2Y1MzkifQ"
         },
         {
-          "resource": "repo://database/src/schema.rs#L7-L10",
-          "version": "repo-lines-v1:sha256:a705c3ea4ac4603576cdabe906ca250d413be6eb4ff02b6c6fd9d75307f103c2:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTRjNDVlODc3ZmJjYTJkYWRlOWUzZjU4OWNkNjUyNWUyNzMzY2VkYjllMGM0Nzc4M2VkMmNmNWViMjg5N2I4NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmExNzljYTZjZTIzMDQxMzI5NGJmNWNjNmQzZWFjOTlmYmNmYjZkOTMzOTU1MTk1MWVmM2RmYmViYjM4ZDk2ZSJ9"
+          "resource": "repo://database/src/schema.rs",
+          "version": "repo-file-v1:sha256:aff56bb7140c742d382bcae43e9703f0767bdb27a4ff6db4ed27e81f023d162c"
         }
       ]
     },
@@ -104,11 +104,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_service.rs",
-          "version": "repo-file-v1:sha256:edf92ff5f1d666ba78bccd693bcb82011551a42f3e20bdfe979a8e710370d8c9"
+          "version": "repo-file-v1:sha256:e34bf6f43428715bc6e71b0ad916c429fb2266b3be7a527dd5f01b7fd79c3830"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs",
-          "version": "repo-file-v1:sha256:4b8a74ad332cddc4cd69bbc69c70c6d4bf88e71901cd6c600a4e8d0556065df3"
+          "version": "repo-file-v1:sha256:3f74aa27cea5bee4f543998f3e41ac6542016d354a53081312af66be388bf4ce"
         }
       ]
     },
@@ -122,7 +122,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/instructions.md",
-          "version": "repo-file-v1:sha256:4ea0f986d4de1a5a2dfcdc7768e64f98c3a2c51667c23d5d0572da8662191782"
+          "version": "repo-file-v1:sha256:8a179b386866a8b51d78823fb8b70cc20c4a08a90fcded22fe2fe74e5868b219"
         },
         {
           "resource": "repo://database/schema.sql",
@@ -140,7 +140,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:fd775b0624ee4477d2494bbeb5b1db343d54073a08372f2fe38b67a0af5a5412"
+          "version": "repo-file-v1:sha256:fe9df5e09ea0cbf5a4c3740739710b62fadcc61021b5c5a131bcf5f910a64528"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L4217-L4433",
@@ -150,19 +150,35 @@
     },
     {
       "id": "claim_ae5ca53da8764b778c143a44bb446bfe",
-      "statement": "Persistent attached branches preserve source history, draft and Goal while their visible history starts empty and native inference retains parent context. Creation requires paginated source history, sends no input and copies no Goal. Existing preferences reopen verified retained branches; installed acceptance remains separate.",
+      "statement": "The header +, Option-Command-S, and reviewed message actions open a temporary Side chat. Discard temporary Side chat removes it. Hide tab keeps a saved Side chat available for Reopen. The header Side chats menu offers Open, Reopen, Archive and View Archived as applicable. Restore in Archived returns a saved Side chat.",
       "evidence": [
         {
+          "resource": "repo://apps/decodex-gpui/src/agent_archive_catalog.rs",
+          "version": "repo-file-v1:sha256:4900239ad5a26a25b1e0c56bd668595fc94b47e8cde2d587f8082d9e0cc616d8"
+        },
+        {
           "resource": "repo://apps/decodex-gpui/src/agent_attached_branches.rs",
-          "version": "repo-file-v1:sha256:a01a3e890e47954531221fe6acc400b704cb2a5e648eff066a2ff0571cc2cb88"
+          "version": "repo-file-v1:sha256:f44ae7aa33c22788277576bc695268fe3c95201ffdd6aeb4095b42d8db37d2a2"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L4479-L5446",
-          "version": "repo-lines-v1:sha256:61d079f322fc181d9cf1b7b9a094dbcc6084caec2a5f7868d731ec8a438fa5ad:eyJzZWxlY3RlZExpbmVDb3VudCI6OTY4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4N2I1MzQ0Njg0YjAyNjhmZmI3NGQxODNkNDc4NTkyMjZkYWJmMDE0ZDllZjY3OGFmNDFiODhmMGNkZjk2YmY2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMWFkN2VhMmE3ODgyZWExOTU4NTc1NmMwOWQ0ZDc2ZDA4YWU1NDdhYTg1N2VmMzZhMzYzNmFiZDE0ZTMwNWU4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+          "resource": "repo://apps/decodex-gpui/src/agent_conversation_tab_tests.rs",
+          "version": "repo-file-v1:sha256:256afa599e89e887926ad8b4b384b06817f1c67c1f453d0376675f44687541ab"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
-          "version": "repo-file-v1:sha256:896ee1dc29e494ea12c99ebccd8efba6b572c2689dbea036395e1f90c9f8fbd4"
+          "resource": "repo://apps/decodex-gpui/src/agent_conversation_tabs.rs",
+          "version": "repo-file-v1:sha256:34a1b22a9bed937930ed845b91cbf6fdfc7c6b9f63041777a3b161a766082bf6"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_prompt_edit.rs",
+          "version": "repo-file-v1:sha256:665361f7491f1bfd3c57bef5ac07cc679f96270a680692bd8b2f98a18241ee21"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/shell.rs",
+          "version": "repo-file-v1:sha256:b88f30de0dfcd430dddf34464c8fa736170a55489f657d104fd1d76e7a146c32"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/prompt_edit.rs",
+          "version": "repo-file-v1:sha256:4ab6f86ba240e050d3494d544c5df8bb6b863b2698398554a078e9c45df34c1e"
         }
       ]
     },
@@ -176,7 +192,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/main.rs",
-          "version": "repo-file-v1:sha256:1fd770db1f527fce9b22cbbe9b1f97b82c9702e9327cb2bfe668fa47edcb53c8"
+          "version": "repo-file-v1:sha256:ad0ca8de0f9be552ffa1359b5528960c34a93bdc6aebf06f66af4f6e559bb909"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/session_settings.rs",
@@ -184,7 +200,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
+          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
         }
       ]
     },
@@ -194,7 +210,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_context_settings.rs",
-          "version": "repo-file-v1:sha256:202d4249492e983db2f1b48c4e8b86bc7ce7257dfc30dc1d205f1e5bf2a885b2"
+          "version": "repo-file-v1:sha256:9e9107fe83dfe11e1b991a3643b860ce6b538acc0926310b5336cee73e96f99d"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_native.rs",
@@ -202,7 +218,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
-          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
+          "version": "repo-file-v1:sha256:8364735d34f73aa83ae15af880688b49b39d1a1488b011062cee2313697620ac"
         }
       ]
     },
@@ -212,11 +228,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:fd775b0624ee4477d2494bbeb5b1db343d54073a08372f2fe38b67a0af5a5412"
+          "version": "repo-file-v1:sha256:fe9df5e09ea0cbf5a4c3740739710b62fadcc61021b5c5a131bcf5f910a64528"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_timeline_find.rs",
-          "version": "repo-file-v1:sha256:744d6bb0225dde85b5183a8fccec1079e2a5e7a05c9bbed4593377d1bbeb83b2"
+          "version": "repo-file-v1:sha256:f3830acde1b4ae8d2684b35ab5c9d339644cf4ddc875cabff4aaf40e37b2010d"
         }
       ]
     },
@@ -226,7 +242,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_item_context.rs",
-          "version": "repo-file-v1:sha256:af354d031568bbe5666c20017e3f4bf03a983103ae1a01b9bc68d524ee02f430"
+          "version": "repo-file-v1:sha256:d87e6f8972e5a5197bf065f1d2d51ef154e5649e360f29644217bd0da14daf4a"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_resources.rs",
@@ -271,16 +287,6 @@
       ]
     },
     {
-      "id": "claim_fa6aa8fec4b54b05a2b26787cd5a9fc9",
-      "statement": "Ordinary conversation headers provide a native Side chat creation control. The personal Assistant omits the control and can still show existing branches.",
-      "evidence": [
-        {
-          "resource": "repo://apps/decodex-gpui/src/agent_conversation_tabs.rs",
-          "version": "repo-file-v1:sha256:f150811415a5af5a34e82349ec6f7d1ead855f66b226240c5cf4bec29b48fa09"
-        }
-      ]
-    },
-    {
       "id": "claim_68b9325d18864fae8bb96b005ef5b2c2",
       "statement": "An exact native provider mismatch offers direct current-provider Fork in the feedback band above the composer without a second confirmation, preserving original history and draft and sending no input during creation.",
       "evidence": [
@@ -307,7 +313,7 @@
       "statement": "A Project Agent uses Main for its source tab. Assistant uses its conversation label. Side chats use their confirmed topic or a numbered label. The service summarizes the first eligible exchange and reviews after seven more exchanges independently of Agent identity.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_conversation_tabs.rs#L126-L159",
+          "resource": "repo://apps/decodex-gpui/src/agent_conversation_tabs.rs#L132-L165",
           "version": "repo-lines-v1:sha256:15a90ef02043a509143c0ebfba898f331b40eced2afc4898b68ab2c1fa0ea675:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkODczMjZlZjljZjZiMGM2MWMzY2UxNjQzYzQxMmRmYzFhZGY3YmQ4YTY5OWIxZmY1OWU5OWZiMzRjNGM2ZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxMTJlNTk2N2E5YmNkODkxN2E0YmFhYmFkNjZjZTI4NjJlOTJhNmIyNWY0MDhlZGU0MWQzOTZkYTk2OThiZGIifQ"
         },
         {
@@ -326,11 +332,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/assistant_settings.rs",
-          "version": "repo-file-v1:sha256:3e5c378d040998bedacae3da8ebb9978c23dedfa20521457392d9ccb9f624b80"
+          "version": "repo-file-v1:sha256:fbef82b882e1a60b6964e511698bbb84dbc2f518e75181edfb6b4093e9f9d427"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
+          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow_service.rs",
@@ -338,19 +344,19 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:142ce5f9f21332693c225f478af14cc037a3cad587474dd55ef2860c3a3bd721"
+          "version": "repo-file-v1:sha256:784b04280767adc1289723b4c67879dd62ef65440f72fdffbc2c8b43d5001b30"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:2ea17bc510f78338e0998020bdba85f082131d5cf8de9227c27612747619ab0c"
+          "version": "repo-file-v1:sha256:665a9870c61dbcfc95d2e70830e7c9c2460330bd0216b6a650c8b7ac6ded0623"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant_instructions.md",
-          "version": "repo-file-v1:sha256:992b00e1b03a1281ab9f8c40b9fc171ab3a2d2d7686fec0618e10e47dc43536c"
+          "version": "repo-file-v1:sha256:01780010265ccddaf746c5f94488405905aba8787b9ed90c6b8397f6f6ddec5a"
         },
         {
           "resource": "repo://database/src/assistant.rs",
-          "version": "repo-file-v1:sha256:887267489a0e77a9e71e32bded7483aa70dfbc23caacfed84e6f3af4167f08fb"
+          "version": "repo-file-v1:sha256:1c57e7b6faa1dea2ed778f4a7ecef0c2e9d2d13f3e5782a93553755f10c94ca8"
         }
       ]
     },
@@ -360,7 +366,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4a6ab57e88d20503467c9d0318688a171fe44bc4fa5bc4c02e583136de59052d"
+          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_updates.rs",
@@ -392,7 +398,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
-          "version": "repo-file-v1:sha256:6922002e3a16182d4ab447bb466aedc95ff9a59957ef590bac9d6c9075829d69"
+          "version": "repo-file-v1:sha256:1480a0b8d14ecc7eee01dbfb028a00f77d422d845b0559dbdfb4d8146323ffe7"
         }
       ]
     },
@@ -401,12 +407,12 @@
       "statement": "The account recovery procedure covers switching away from a downgraded account and confirming replacement of a removed account's local OAuth sign-in.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-cli/tests/account_route_process.rs#L699-L852",
-          "version": "repo-lines-v1:sha256:b159297974ac516487c7b9c00e0d1ed36b7e1b770f1b220c2fc23353a76fc2e4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxYTE2MmEwNDNkNTJmNWExNTg1OTMzYjcxZjRjODQ2YTllZWMzMmFmMzA5OGUzMjgyNmU4OTMxZmUwNDZmZTQ2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkOTg2NTk1YWQwNWY4ZWNlNWQ3YjQyM2IxZTdlMTZiZGZmMmQ2NGU1OTJjYzU2NmY5MDU3M2UwMzhlNjdlNmM5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmYzgyM2MxYWUzZWFjMDZkNmY1YjM5N2QzYTY2YzNhZTE4NzFhZDg1N2U3ZDkyMWFkNGU1MTIwMjY4OTM5MGEzIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyMjRiMDg5Yjc0NTMwZDZhMmRmMWIzM2NlNmY2ZjQ1Y2RhOGI0NmZhOTFmZGVmMTI0OTJiZmE5M2IwZDRkZWM5In0"
+          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3900-L3927",
+          "version": "repo-lines-v1:sha256:538d2908e599c32f3a3fb7f48e3fed95939e4bb13dffe77c25b49ae987d3e833:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5NGQwZGNmNWY1ZmM4NWViYjYyY2ZmZmE2NTA2ZGY5ZWE5ZGRkY2UzNGRlYmQ3NTIzOGM3MzkyOGZmMWE2MDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyOWI5ZGExMzQ1NjA2ZmY0ZmViNGM1MGI3NDY4ODhhM2RlNzRhZjcxYjhmZjY5ZGE4ZjZlM2M3MTIwNzkwMjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg4N2I1YzdiMzk3NWE5MWUzY2ZhMWI4OWMxMTA4NjM3YjYzOGU5MmQ0NmYyNGY3MWNhN2ViNjNjZmMwYWRhNTYifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs#L3762-L3804",
-          "version": "repo-lines-v1:sha256:9cd4162058a52dadb8d554eeb08c5c02590de3757bd49a9666c5f74956737664:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlODVlNmNlOGJhOGJkYzljZTAyYmUzNTJhNjMxZDYyZGFkYjU5ZmE0NjE5ZDhjMTgzZGQwMTQzMGFmNTQ2NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5ZWYzZjQwOGQzMmZiM2E5ZjAxMzc3MjViM2JmMDI1ZGQ4MTc3OGE1ZmUwZTIyY2JlM2QzNGI2M2NlNWE2MjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkNjAwYzUyYzQxYzYyODY0N2U5NTdhMmZiY2E4MzFjYWQ1Njg4NmNjNzM0MjAxMWE4YjhiMDZkMmNkNmQ5ZDUifQ"
+          "resource": "repo://crates/decodex-runtime/src/account_service.rs",
+          "version": "repo-file-v1:sha256:e34bf6f43428715bc6e71b0ad916c429fb2266b3be7a527dd5f01b7fd79c3830"
         }
       ]
     },
@@ -416,7 +422,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs",
-          "version": "repo-file-v1:sha256:ae236b31d15a2b21ca6d7123beeea6eb95f1524b6551a7ecf64612c361a96bf2"
+          "version": "repo-file-v1:sha256:81dae3e5b8411088c79783329a614cbaad918ed6c8039c644b01ebea0459850b"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/workspace.rs",
@@ -434,21 +440,87 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/main.rs",
-          "version": "repo-file-v1:sha256:1fd770db1f527fce9b22cbbe9b1f97b82c9702e9327cb2bfe668fa47edcb53c8"
+          "version": "repo-file-v1:sha256:ad0ca8de0f9be552ffa1359b5528960c34a93bdc6aebf06f66af4f6e559bb909"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_surface.rs",
-          "version": "repo-file-v1:sha256:d294eae23f66613f2e8b0300f59d191de2f3143d7a150729c00c3ee87e4811fb"
+          "version": "repo-file-v1:sha256:8364735d34f73aa83ae15af880688b49b39d1a1488b011062cee2313697620ac"
         },
         {
           "resource": "repo://crates/decodex-core/src/config.rs",
           "version": "repo-file-v1:sha256:2400f045811aeb037f4c6717ec41e033b5b3747b276b02fec244e676e275d997"
         }
       ]
+    },
+    {
+      "id": "claim_5446ab8db5164ea7aa2583a22c5ec9ef",
+      "statement": "Quickstart directs users to Manage Assistant speed from the composer + menu, Set up access in Settings, and Speed, Source and Choose speed myself in the model menu. The current conversation displays the dedicated Change settings for this conversation card for native reasoning or concurrency proposals.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs",
+          "version": "repo-file-v1:sha256:2b540c688d81c80d1fac69ed37aa8c1e812d0a27abad0fea1865e2424fc46146"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_mcp_forms.rs",
+          "version": "repo-file-v1:sha256:b647243b882a7be1a6dccdc64f765b66ea23e9a061a99bb5068a863305e7d49c"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_speed.rs",
+          "version": "repo-file-v1:sha256:c1b7bf11bc1c3320ceed6ce772996798bbfa3758457a692e91847aec2d89d5c9"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/assistant_speed_settings.rs",
+          "version": "repo-file-v1:sha256:d6a9d7d00ab1adefda2f311f34230ce17fb5cf8ed867d0c31867c6b445b1f439"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_live_settings.rs",
+          "version": "repo-file-v1:sha256:9337e9b23ed27ac374d212bdc8e7da99521eab35992de98c7d18b7780fa27955"
+        }
+      ]
+    },
+    {
+      "id": "claim_e3e34aff94af46f3bbea29f5f9189712",
+      "statement": "The Conversation settings gear in the header opens the current conversation's settings. Use Skill and Reference Conversation in the composer + menu add the selected native skill or conversation reference to the draft.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs",
+          "version": "repo-file-v1:sha256:2b540c688d81c80d1fac69ed37aa8c1e812d0a27abad0fea1865e2424fc46146"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_skills.rs",
+          "version": "repo-file-v1:sha256:7c9456ef464647b2e9acc06ef2049811dff247d581c52aade21aba6077980c77"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_task_references.rs",
+          "version": "repo-file-v1:sha256:a05d661b6f450d2c065ffdb31633025682e2e04af30b0a8017acef92f93c9466"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_workspace.rs",
+          "version": "repo-file-v1:sha256:970abdafef2a489bb2dc42688b447159bc4606fb2547cdde2a240a7aebd781db"
+        }
+      ]
+    },
+    {
+      "id": "claim_0bf9154f56614b0883505be53f8ca3f8",
+      "statement": "Quickstart directs users to Subagent speed in the composer + menu or Collaboration to stage an editable speed instruction for one new Subagent in the draft.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs",
+          "version": "repo-file-v1:sha256:2b540c688d81c80d1fac69ed37aa8c1e812d0a27abad0fea1865e2424fc46146"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_reference_reader.rs",
+          "version": "repo-file-v1:sha256:9cdf0a9717de2c39b5148bb69abf8eb9a154e267d949bcc945d8612eb9f111c6"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_subagent_speed.rs",
+          "version": "repo-file-v1:sha256:47453e96c7a4c4322551b8163b88fa754e821959fe4440e93dba7f2d46320da9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-08T06:55:17.032Z"
+    "at": "2026-12-09T07:06:40.079Z"
   }
 }

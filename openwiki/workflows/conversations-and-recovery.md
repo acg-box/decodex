@@ -4,6 +4,8 @@ title: "Conversation input, history and recovery"
 description: "Explicit native branches, same-thread edits, canonical drafts, complete export and uncertain result recovery."
 tags: ["decodex", "architecture"]
 sources:
+  - id: openwiki-source-7ae74e50dfed52e1206b6e48
+    resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-6512b631b67649d924c16ba3
     resource: repo://apps/decodex-gpui/src/agent_archive.rs
   - id: openwiki-source-dac0b6b29f475a07a99ba3a4
@@ -64,12 +66,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_sample_tests.rs
   - id: openwiki-source-912dbe8f46e7ec6026887bbe
     resource: repo://apps/decodex-gpui/src/agent_sample.rs
-  - id: openwiki-source-ff9ae5d5274ad341f8658d86
-    resource: repo://apps/decodex-gpui/src/agent_side_chat_question_tests.rs
   - id: openwiki-source-012d0a3289dff03dd84a5971
     resource: repo://apps/decodex-gpui/src/agent_side_chat_question.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
+  - id: openwiki-source-92ca1d78f1b4ce0789118f6f
+    resource: repo://apps/decodex-gpui/src/agent_task_references.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
     resource: repo://apps/decodex-gpui/src/agent_timeline_find.rs
   - id: openwiki-source-d57edbe5de23ebee985fc88b
@@ -134,6 +136,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c3df87a54ef9d43795de5124
     resource: repo://crates/decodex-runtime/src/agent_message_history.rs
+  - id: openwiki-source-2472acee5fc29ab48001c45d
+    resource: repo://crates/decodex-runtime/src/agent_prompt_edit_host.rs
   - id: openwiki-source-3d25cb6558fde84d70520ac2
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-ac4b738d63d48fc19492febe
@@ -160,6 +164,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-a4c75938a6b0995e02960ba0
     resource: repo://crates/decodex-runtime/src/agent/tests/unsent_input.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-88b81a215b1bac061dad80ec
     resource: repo://crates/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-c6bea677adcde563202b65b9
@@ -178,10 +184,10 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-11-06T18:11:51.612Z" }
+generated: { by: "codex", at: "2026-12-09T07:54:57.885Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-06T18:11:51.612Z
+    at: 2026-12-09T07:54:57.885Z
 ---
 
 # Conversation input, history and recovery
@@ -272,26 +278,36 @@ Review the exact native item and complete input, including image, skill and ment
 | --- | --- | --- |
 | **Fork** (before this prompt) | Create a fork before the selected input; keep the original conversation unchanged | Restore the edited canonical input on the new branch |
 | **Fork** (after this turn) | Copy the selected completed turn and all earlier turns; keep the original unchanged | Copy the separate ordinary composer draft, including attachments and references; do not prefill the selected historical input |
-| **Side chat** | Attach a persistent native branch to the reviewed source boundary; native inference retains the parent context while the child view contains only child turns | Open the branch without prefilling or sending input |
+| **Side chat** | Open a temporary native branch at the reviewed source boundary | Open its own composer without sending input. Closing the tab discards the Side chat. |
 | **Remove turns from original and keep draft** | Revert the original before the selected input, removing it and all later turns | Keep the edited draft on the original thread |
 
-A branch before the first input is an empty-prefix native fork, not an unrelated replacement conversation. Ordinary branches defer copied Goal continuation. An attached branch starts without a copied native Goal; the source Goal remains unchanged. Its visible history is initially empty, and later child turns are independent of the parent view. The saved source turn IDs retain the reviewed boundary. This choice requires paginated source history, as checked by the public flow. Opening any branch does not send input or start a model turn. Neither a fork nor a same-thread revert undoes workspace file changes.
+A branch before the first input is an empty-prefix native fork, not an unrelated replacement conversation. Ordinary branches defer copied Goal continuation. A Side chat starts with an empty transcript and inherits the source context for inference. Its later turns stay in its own transcript. Opening any branch does not send input or start a model turn. Neither a fork nor a same-thread revert undoes workspace file changes.
 
-The desktop saves the exact choice, destination and edited draft before dispatch. The service reserves the operation before one native write. It saves a returned fork ID before a separate visible-history read. Ordinary forks validate the reviewed prefix; attached creation validates an empty child view. If creation acceptance is unknown, retain the draft and read its receipt; do not create another branch. Known fork recovery only reads native identity and history. The source keeps its normal history and has no branch-draft input fence.
-
-An attached branch retains the exact source Agent as its local parent and keeps its Project, role, provider and tool revision. In the source Agent's preferences, open **Side chats**, then **Open** to continue a verified active branch. Navigation preserves the source draft. The list reads the newest 100 saved Decodex attached-branch receipts and discloses truncation; it does not adopt branches created outside Decodex. Refresh is explicit.
-
-An uncertain creation stays unconfirmed. Keep the saved choice and recover it instead of creating another branch. An acknowledged identity can require saved-choice recovery before history is ready. If a branch is archived, restore it in Codex and refresh the list. Native archive and parent-deletion rules remain authoritative. This workflow adds no automatic follow-up, scheduling, result merge or deletion control. The [attached-branch acceptance record](../testing/upstream-acceptance-boundaries.md#persistent-attached-branches) separates executed fixtures from installed-app acceptance.
+The desktop saves the exact choice, destination and edited draft before dispatch. The service reserves the operation before one native write and records the returned fork ID. Ordinary forks validate the reviewed prefix. A temporary Side chat uses the verified fork identity on its current connection. If creation acceptance is unknown, retain the draft and read its receipt. The source keeps its normal history and has no branch-draft input fence.
 
 For a before-input branch or same-thread edit, projection refresh and durable draft handback must finish before that destination can accept normal input. Images and skill references stay in the canonical input path. **Send edited input** remains a separate explicit action. Ordinary composer drafts remain independent. Resuming a saved confirmation retains its original choice rather than asking for a new destination.
 
+## Archive or restore a saved Side chat
+
+A saved attached Side chat keeps its original source, Project, role, provider and tool revision. It has its own transcript and starts without a copy of the source Goal. In the source conversation's header, select the **Conversation settings** gear and open **Side chats**. Choose **Open** to continue a verified active Side chat. The list shows up to 100 recent saved Side chats and tells you when there are more. Use **Refresh** to check their current status.
+
+When a saved Side chat is idle, choose its **Archive** action in the header's **Side chats** menu. You can also choose **Archive Side chat** from the source's **Conversation settings**. After Decodex confirms the archive, the branch leaves the active tabs. Its native conversation and source relationship stay saved. Choose **View Archived** from the header menu, or open **Archived** in the sidebar. Select **Restore** for the Side chat, then open it again from the source. Native archive and parent-deletion rules still apply. The [attached-branch acceptance record](../testing/upstream-acceptance-boundaries.md#persistent-attached-branches) describes the original persistent branch fixtures.
+
+In **Archived**, the row and preview show **From** followed by the source conversation's name, including when the source is archived. Search by words from the Side chat title, source name or project. You can combine words from those fields in one search. If Decodex still has the source relationship but cannot find the source conversation, it shows **Source conversation unavailable**.
+
 ## Open Side chats in tabs
 
-The conversation header keeps the source conversation and multiple Side chats in one tab strip. The source tab is **Main**. Side chats use their current native conversation topics. Before the first title is available, they use numbered labels such as **Side chat 1** and **Side chat 2**. The sidebar keeps the source title without repeating it in Main. Use **+** beside the tabs to create and open a Side chat from the selected conversation's latest completed turn. Source preparation runs without a second confirmation. The source must be idle and have readable full native history for that completed turn. Creation uses native attachment and sends no message.
+The conversation header groups the source and its Side chats in one tab strip. The source tab is **Main**, or **Assistant** for the built-in Assistant. Use **+** beside the tabs or press Option-Command-S to open a temporary Side chat from the source's current native context. Decodex opens it without a second confirmation or a message send.
+
+Side chats use their native conversation titles when available. Otherwise they use numbered names such as **Side chat 1** and **Side chat 2**. Active Side chats use the same name on the tab and in the source's **Conversation settings**. Archiving a Side chat preserves its name in **Archived**. For each source, saved chats count in creation order, including archived chats. Temporary Side chats get numbers after the saved ones. Discarding a temporary Side chat leaves saved numbers unchanged.
 
 Each Side chat starts with an empty visible history and the reviewed source prefix in its model context. Later source messages do not automatically enter an existing Side chat. Continue the Side chat with its own composer. Switching tabs restores each conversation's draft and reading position. The strip scrolls horizontally and reveals the selected tab; existing activity indicators and header controls remain available.
 
-Close hides a Side chat tab and returns to its exact source. It does not delete or archive the native conversation. To reopen it, use the source's **Agent preferences → Side chats → Open**. Only verified native attachments belong to a source's tabs; a local parent relationship alone does not establish that membership. Open Side chats in this family do not also appear as duplicate sidebar rows.
+Use the header's **Side chats** menu to **Open** an active tab or **Reopen** a hidden saved tab. A temporary tab's close action is **Discard temporary Side chat**. It discards the chat and returns to its source if it was selected. A saved tab's close action is **Hide tab**. The saved Side chat stays available in the header menu.
+
+## Reference another conversation
+
+In the composer, open **+** and choose **Reference Conversation…**. Search for the conversation and select it to add a reference to the current draft. The draft stays in the current conversation. You can remove the reference before you send the message.
 
 ## Finish or cancel an edit
 
@@ -349,7 +365,7 @@ Expanded tool and file details read the exact native history item through the cu
 
 ## Automatic conversation titles
 
-Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. It describes the topic instead of copying the opening words. The sidebar, conversation browser and Side chat tabs read the same native topic; the source tab stays Main. Agent identity and Work titles do not change.
+Titles are automatic and require no extra action. After the first eligible completed user exchange, the service summarizes the goal in a short title in the user's language. A generated title has at most 36 characters. It describes the topic instead of copying the opening words. The sidebar, conversation browser and Side chat tabs read the same native topic. Agent identity and Work titles do not change.
 
 After seven more completed user exchanges, the service reviews the recent focus against the current title. Details, progress updates and brief tangents keep that title. A sustained change of focus can replace it. Opening saved history and snapshot refresh do not start inference. Existing conversations wait for an eligible completion; this is not a bulk history rename.
 
@@ -377,7 +393,7 @@ For parent escalation and exact event receipts, use [Agent coordination](../arch
 
 ## Ask about a passage in a Side chat
 
-Select response text and choose **Ask in side chat**, or use the question icon beside a completed response. The icon appears on hover or keyboard focus. Both actions use the same Side chat creation path as **+** and need an idle source conversation.
+Select response text and choose **Ask in side chat**, or use the question icon beside a completed response. The icon appears on hover or keyboard focus. Both actions open a temporary Side chat through the same path as **+**.
 
 The new Side chat opens with the selected text or clicked response quoted in its normal message draft. Add a question and send it. Creation does not send the quote. Follow-up questions use the same composer and retain the Side chat's earlier replies. The source conversation keeps its own draft and history.
 
