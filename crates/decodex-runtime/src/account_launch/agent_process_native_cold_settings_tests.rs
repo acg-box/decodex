@@ -517,6 +517,8 @@ async fn serve_with_quota_fault(
 	fault: Option<Arc<QuotaFault>>,
 ) {
 	let mut title_requests = 0;
+	let mut controls = recap_socket::desktop_controls::enabled()
+		.then(recap_socket::desktop_controls::Provider::default);
 
 	while let Ok((socket, _)) = listener.accept().await {
 		let mut socket = tokio::io::BufReader::new(socket);
@@ -543,8 +545,6 @@ async fn serve_with_quota_fault(
 
 			let input: Value = serde_json::from_slice(&input).expect("loopback native backend");
 
-			assert_eq!(input["model"], "cold-native-model");
-			assert_eq!(input["reasoning"]["effort"], "provider-effort");
 			let title = input.pointer("/text/format/schema/properties/title").is_some();
 			// Background naming is a separate inference request, not a user-input replay.
 			let serial = if title {
@@ -553,6 +553,13 @@ async fn serve_with_quota_fault(
 			} else {
 				requests.fetch_add(1, Ordering::AcqRel)
 			};
+			if let Some(controls) = &mut controls {
+				let (status, content_type, body) = controls.respond(&input, title, serial);
+				socket.get_mut().write_all(format!("HTTP/1.1 {status} Fixture\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.expect("desktop controls backend");
+				continue;
+			}
+			assert_eq!(input["model"], "cold-native-model");
+			assert_eq!(input["reasoning"]["effort"], "provider-effort");
 			if !title && let Some(fault) = &fault {
 				let expected = (serial > 0).then(|| {
 					if fault.expect_fast.load(Ordering::Acquire) { "priority" } else { "ultrafast" }

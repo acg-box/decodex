@@ -2,6 +2,7 @@
 #[path = "agent_process_native_account_rotation_tests.rs"] mod account_rotation;
 #[path = "agent_process_native_active_shutdown_tests.rs"] mod active_shutdown;
 #[path = "agent_process_native_desktop_acceptance.rs"] mod desktop;
+#[path = "agent_process_native_desktop_controls.rs"] pub(super) mod desktop_controls;
 #[path = "agent_process_native_fork_tests.rs"] mod fork;
 #[path = "agent_process_native_media_socket_tests.rs"] mod media;
 #[path = "agent_process_native_recap_reply_proxy.rs"] mod reply_proxy;
@@ -288,6 +289,9 @@ async fn observe_fixture_quota(accounts: &AccountService, account: &AccountId) {
 
 fn prepare_native_configuration(native_home: &Path, address: std::net::SocketAddr) {
 	write_native_configuration(native_home, address);
+	if desktop_controls::enabled() {
+		desktop_controls::configure(native_home);
+	}
 	if env::var_os("DECODEX_TEST_PROVIDER_RECOVERY").is_some()
 		|| env::var_os("DECODEX_TEST_DESKTOP_LOCK").is_some()
 	{

@@ -15,7 +15,7 @@ use tokio::{
 use crate::account_launch::agent_process::native_tests::cold_settings::recap_socket::{
 	self, AccountId, AgentActionDto, AgentClient, AgentStartDto, ConversationModel,
 	ConversationReasoningEffort, ConversationWorkingDirectory, Duration, EntityId, HistoryText,
-	Ordering, PermissionMode,
+	Ordering, PermissionMode, desktop_controls,
 };
 
 pub(super) async fn check(
@@ -136,22 +136,25 @@ pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> S
 	// Native directory admission follows the OS account, not the temporary HOME.
 	// Keep account data isolated and reuse this test's already-owned checkout.
 	let workspace = recap_socket::fixture_working_directory();
+	let (model, effort, permissions) = if desktop_controls::enabled() {
+		(desktop_controls::MODEL, "medium", PermissionMode::AskForApproval)
+	} else {
+		("cold-native-model", "provider-effort", PermissionMode::ReadOnly)
+	};
 	recap_socket::accepted(
 		client,
 		AgentActionDto::Start(AgentStartDto {
 			root_id: EntityId::new("recap-root").expect("valid fixture root"),
 			prompt: HistoryText::new("Isolated desktop acceptance. Reply briefly.")
 				.expect("valid fixture prompt"),
-			model: ConversationModel::new("cold-native-model").expect("valid fixture model"),
-			effort: Some(
-				ConversationReasoningEffort::new("provider-effort").expect("valid fixture effort"),
-			),
+			model: ConversationModel::new(model).expect("valid fixture model"),
+			effort: Some(ConversationReasoningEffort::new(effort).expect("valid fixture effort")),
 			cwd: ConversationWorkingDirectory::new(
 				workspace.to_str().expect("fixture workspace uses UTF-8"),
 			)
 			.expect("valid fixture directory"),
 			account_id: Some(EntityId::new(account.as_str()).expect("valid fixture account")),
-			permission_mode: PermissionMode::ReadOnly,
+			permission_mode: permissions,
 		}),
 		"desktop-start",
 	)
