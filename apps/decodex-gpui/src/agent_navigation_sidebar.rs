@@ -131,7 +131,7 @@ impl AgentSurface {
 
 	pub(super) fn reveal_navigation_conversation(&mut self, id: &str, cx: &Context<Self>) {
 		if self.is_assistant_conversation(id) {
-			self.prepare_navigation_reveal(Section::Assistant.key(), Section::Assistant.key());
+			self.workspace.navigation.reveal = None;
 			return;
 		}
 		let Some(item) = self.navigation_items(cx).into_iter().find(|item| item.id == id) else {
@@ -277,6 +277,16 @@ impl AgentSurface {
 				|s, w, cx| s.open_global_commands(w, cx),
 				cx,
 			))
+			.child(navigation_utility_gap())
+			.child(self.navigation_heading(Section::Assistant, true, None, &reveal, window, cx))
+			.child(self.navigation_utility(
+				"navigation-automations",
+				"Automations",
+				Glyph::Automations,
+				&reveal,
+				|s, _, cx| s.open_automations(cx),
+				cx,
+			))
 			.child(navigation_utility_gap());
 		content = content
 			.child(
@@ -295,14 +305,6 @@ impl AgentSurface {
 				Glyph::Conversations,
 				&reveal,
 				|s, _, cx| s.open_thread_registration(None, cx),
-				cx,
-			))
-			.child(self.navigation_utility(
-				"navigation-automations",
-				"Automations",
-				Glyph::Automations,
-				&reveal,
-				|s, _, cx| s.open_automations(cx),
 				cx,
 			))
 			.child(self.navigation_utility(
@@ -332,13 +334,8 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> gpui::Div {
 		let mut directory = gpui::div().flex().flex_col();
-		for section in Section::ALL {
+		for section in Section::ALL.into_iter().filter(|section| *section != Section::Assistant) {
 			let open = !self.workspace.navigation.collapsed.contains(section.key());
-			if section == Section::Assistant {
-				directory = directory
-					.child(self.navigation_heading(section, open, None, reveal, window, cx));
-				continue;
-			}
 			let pref = self.workspace.navigation.preferences.section(section);
 			let mut content = gpui::div().flex().flex_col();
 			let mut hint = None;
@@ -500,6 +497,7 @@ impl AgentSurface {
 		let keyboard = action.clone();
 		let catalog =
 			matches!(id, "archive-browser" | "codex-conversations" | "navigation-automations");
+		let selected = id == "navigation-automations" && self.automations_visible();
 		let shortcut = crate::shell::shortcuts::key(&crate::shell::OpenGlobalCommands, cx)
 			.map(|k| k.display(gpui::OperatingSystem::Mac).to_string())
 			.unwrap_or_default();
@@ -514,6 +512,7 @@ impl AgentSurface {
 			.role(Role::Button)
 			.tab_index(0)
 			.aria_label(hint.clone())
+			.when(id == "navigation-automations", |row| row.aria_selected(selected))
 			.h(gpui::px(ui_theme::CONTROL_SIZE))
 			.w_full()
 			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
@@ -523,7 +522,13 @@ impl AgentSurface {
 			.items_center()
 			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
 			.cursor_pointer()
-			.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+			.map(|row| {
+				if id == "navigation-automations" {
+					conversation_row_feedback(row, selected)
+				} else {
+					row.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+				}
+			})
 			.when(!reveal.expanded, |row| row.hover_hint(hint))
 			.child(
 				navigation_leading_slot()
@@ -648,8 +653,6 @@ impl AgentSurface {
 			let selected = !self.workspace.browsing
 				&& self.workspace.work_detail.is_none()
 				&& self.selected.as_deref().is_some_and(|id| self.is_assistant_conversation(id));
-			let anchor =
-				self.navigation_anchor(section.key(), section.key(), section.key(), window, cx);
 			if reveal.expanded
 				&& let Some(snapshot) = &self.snapshot
 				&& let Some(work) = snapshot
@@ -667,11 +670,8 @@ impl AgentSurface {
 				);
 				row = row.child(self.navigation_row_actions(&item, &key, opacity, cx));
 			}
-			return conversation_row_feedback(
-				row.aria_selected(selected).anchor_scroll(Some(anchor)),
-				selected,
-			)
-			.into_any_element();
+			return conversation_row_feedback(row.aria_selected(selected), selected)
+				.into_any_element();
 		}
 		row = row.aria_expanded(open).hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)));
 		if reveal.expanded {

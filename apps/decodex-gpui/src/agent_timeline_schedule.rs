@@ -174,10 +174,7 @@ mod tests {
 	use tokio_tungstenite::tungstenite::Message;
 
 	use super::*;
-	use crate::shell::{
-		WorkspaceOverlay,
-		agent_surface::{Catalog, wire_test_support},
-	};
+	use crate::shell::agent_surface::{AgentLocation, wire_test_support};
 
 	#[gpui::test]
 	fn scheduled_followup_marker_opens_the_exact_archived_run_in_automations(
@@ -339,8 +336,8 @@ mod tests {
 			return;
 		}
 		shell.read_with(visual, |shell, cx| {
-			assert_eq!(shell.overlay, Some(WorkspaceOverlay::Catalog(Catalog::Automations)));
-			assert_eq!(shell.agent.read(cx).navigation_location(), source_chat);
+			assert!(shell.overlay.is_none());
+			assert_eq!(shell.agent.read(cx).navigation_location(), AgentLocation::Automations);
 		});
 		assert!(visual.debug_bounds("automations-page").is_some());
 		assert!(visual.debug_bounds("automations-run-details").is_some());
@@ -352,7 +349,7 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("automations-runs-more").is_none());
 
-		visual.simulate_keystrokes("escape");
+		visual.simulate_keystrokes("cmd-[");
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("automations-page").is_none());
 		assert!(visual.debug_bounds("native-scheduled-followup-source").is_some());
@@ -360,6 +357,9 @@ mod tests {
 			assert_eq!(surface.navigation_location(), source_chat);
 			assert!(surface.timeline.native.expanded_turns.is_empty());
 		});
+		visual.simulate_keystrokes("cmd-]");
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-run-details").is_some());
 		assert_eq!(server.join().unwrap(), [work.clone(), work]);
 	}
 

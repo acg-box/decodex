@@ -259,6 +259,26 @@ pub(super) fn reader(
 	article: Div,
 	viewport: &Viewport,
 ) -> AnyElement {
+	reader_content(id, scroll_label, key, viewport.center_short_content(article), None)
+}
+
+pub(super) fn top_reader(
+	id: &'static str,
+	scroll_label: &'static str,
+	key: String,
+	article: Div,
+	handle: &ScrollHandle,
+) -> AnyElement {
+	reader_content(id, scroll_label, key, article.my_0().into_any_element(), Some(handle))
+}
+
+fn reader_content(
+	id: &'static str,
+	scroll_label: &'static str,
+	key: String,
+	content: AnyElement,
+	handle: Option<&ScrollHandle>,
+) -> AnyElement {
 	let reader = gpui::div()
 		.id("catalog-reader")
 		.size_full()
@@ -266,8 +286,9 @@ pub(super) fn reader(
 		.min_w_0()
 		.flex()
 		.flex_col()
-		.child(viewport.center_short_content(article))
+		.child(content)
 		.smooth_scroll(format!("catalog-detail-{key}"))
+		.when_some(handle, |scroll, handle| scroll.with_handle(handle))
 		.contain_scroll()
 		.with_scrollbar("catalog-detail-scrollbar", scroll_label);
 	gpui::div()

@@ -107,7 +107,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn toggle_focused_content(&mut self, cx: &mut Context<Self>) {
-		if self.workspace_connecting() {
+		if self.workspace_connecting() || self.automations_visible() {
 			return;
 		}
 		if self.workspace.graph_expanded {
@@ -145,7 +145,7 @@ impl AgentSurface {
 	}
 
 	pub(crate) fn toggle_workspace_graph(&mut self, cx: &mut Context<Self>) {
-		if self.workspace_connecting() {
+		if self.workspace_connecting() || self.automations_visible() {
 			return;
 		}
 		if self.workspace.graph_expanded {
@@ -160,7 +160,8 @@ impl AgentSurface {
 
 	// Unknown data must not collapse panels that the workspace intends to show.
 	pub(super) fn reserve_workspace_panels(&self) -> bool {
-		self.snapshot.as_ref().is_none_or(|snapshot| !snapshot.work_items.is_empty())
+		!self.automations_visible()
+			&& self.snapshot.as_ref().is_none_or(|snapshot| !snapshot.work_items.is_empty())
 	}
 
 	pub(super) fn root_id(&self) -> Option<String> {
@@ -1303,6 +1304,22 @@ impl AgentSurface {
 		}
 
 		self.begin_panel_frame(window, cx);
+		let wide = f32::from(window.viewport_size().width) > 1_000.0;
+		if self.automations_visible() {
+			let sidebar = self.workspace_sidebar_width(window);
+			let width = (f32::from(window.viewport_size().width)
+				- sidebar
+				- sidebar.min(WORKSPACE_GUTTER)
+				- 2. * WORKSPACE_GUTTER)
+				.max(0.);
+			let automations = gpui::div()
+				.relative()
+				.size_full()
+				.min_h_0()
+				.child(self.workspace_focus_region(None, cx))
+				.child(self.render_automations(gpui::px(width), cx));
+			return self.workspace_frame(automations.into_any_element(), wide, window, cx);
+		}
 		self.observe_visible_output(cx);
 		self.prepare_workspace_history(window, cx);
 		self.sync_side_chat_family(cx);
@@ -1311,7 +1328,6 @@ impl AgentSurface {
 			|| self.selected_has_conversation_composer()
 			|| self.selected_is_archived();
 		let selected = self.conversation_work();
-		let wide = f32::from(window.viewport_size().width) > 1_000.0;
 
 		if self.workspace.browsing {
 			let browser = self.render_work_browser(cx);
@@ -1492,7 +1508,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Div {
 		let palette = ui_theme::workspace_palette();
-		let graph_expanded = self.workspace.graph_expanded;
+		let graph_expanded = self.workspace.graph_expanded && !self.automations_visible();
 
 		if height <= 0.1 {
 			self.stop_graph_actors();
@@ -1585,17 +1601,24 @@ impl AgentSurface {
 			graph_height
 		};
 
-		self.update_graph_inset(graph_width - 24., (graph_height - 54.).max(0.));
+		let automations = self.automations_visible();
+		if !automations {
+			self.update_graph_inset(graph_width - 24., (graph_height - 54.).max(0.));
+		}
 
-		let displayed_height = ui_motion::direct_value(
-			"execution-surface-height",
-			graph_height,
-			self.workspace
-				.panel_drag
-				.is_some_and(|(panel, _, _)| panel == super::workspace_size::Panel::Bottom),
-			window,
-			cx,
-		);
+		let displayed_height = if automations {
+			0.
+		} else {
+			ui_motion::direct_value(
+				"execution-surface-height",
+				graph_height,
+				self.workspace
+					.panel_drag
+					.is_some_and(|(panel, _, _)| panel == super::workspace_size::Panel::Bottom),
+				window,
+				cx,
+			)
+		};
 		let center = self.workspace_center(chat, displayed_height, has_composer, window, cx);
 		let center = gpui::div()
 			.flex_1()
@@ -1619,7 +1642,7 @@ impl AgentSurface {
 			Some(viewport) => viewport.clip(0., element),
 			None => element,
 		};
-		let right_width = self.workspace_right_layout_width(window);
+		let right_width = if automations { 0. } else { self.workspace_right_layout_width(window) };
 		let body = gpui::div()
 			.flex_1()
 			.min_w_0()
@@ -1651,14 +1674,16 @@ impl AgentSurface {
 				gpui::deferred(self.sidebar_pane(super::workspace_size::Panel::Left, window, cx))
 					.with_priority(if navigation_preview.is_some() { 5 } else { 2 }),
 			)
-			.child(
-				gpui::deferred(clip_for_navigation(self.sidebar_pane(
-					super::workspace_size::Panel::Right,
-					window,
-					cx,
-				)))
-				.with_priority(1),
-			);
+			.when(!automations, |main| {
+				main.child(
+					gpui::deferred(clip_for_navigation(self.sidebar_pane(
+						super::workspace_size::Panel::Right,
+						window,
+						cx,
+					)))
+					.with_priority(1),
+				)
+			});
 
 		self.workspace_resize_root(cx)
 			.size_full()

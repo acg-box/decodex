@@ -1129,6 +1129,11 @@ impl Shell {
 			return;
 		}
 		if self.selected == Destination::Agent {
+			if self.agent.read(cx).automations_visible() {
+				self.agent.update(cx, AgentSurface::dismiss_automation_detail);
+				cx.stop_propagation();
+				return;
+			}
 			if self.agent.update(cx, |agent, cx| agent.dismiss_workspace_overlays(window, cx)) {
 				cx.stop_propagation();
 				return;

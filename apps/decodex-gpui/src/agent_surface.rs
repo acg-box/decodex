@@ -2945,7 +2945,6 @@ impl SurfacePresentations {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Catalog {
 	Archived,
-	Automations,
 	Codex,
 }
 
@@ -3018,7 +3017,6 @@ impl AgentSurface {
 	) -> AnyElement {
 		match catalog {
 			Catalog::Archived => self.render_archive_catalog(width, cx),
-			Catalog::Automations => self.render_automations(width, cx),
 			Catalog::Codex => self.render_thread_registration(width, cx),
 		}
 	}
@@ -3050,6 +3048,7 @@ struct WorkspaceView {
 	arrival: WorkspaceArrival,
 	new_conversation: Option<String>,
 	browsing: bool,
+	automations_open: bool,
 	workspace_filter: Option<String>,
 	list_status: list_status::Filters,
 	new_conversation_workspace: Option<String>,
@@ -3123,6 +3122,7 @@ impl Default for WorkspaceView {
 			project_lead_picker: None,
 			new_conversation: None,
 			browsing: false,
+			automations_open: false,
 			workspace_filter: None,
 			list_status: Default::default(),
 			new_conversation_workspace: None,

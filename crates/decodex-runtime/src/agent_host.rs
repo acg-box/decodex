@@ -58,17 +58,17 @@ use decodex_codex::app_server_client::{
 };
 use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
 use decodex_database::{
-	AgentAutomationOutcome, AgentDispatchState, AgentMisalignment, AgentRecoveryKind,
-	AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus, EnqueueAgentEvent,
-	SqliteStore, StoreError,
+	AgentAutomationOutcome, AgentAutomationRunReceipt, AgentDispatchState, AgentMisalignment,
+	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus,
+	EnqueueAgentEvent, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
 	AgentArchiveResult, AgentAttachmentDto, AgentAutomationHistoryResult, AgentAutomationRun,
-	AgentAutomationRunStatus, AgentCapabilitiesResult, AgentContextFeature,
-	AgentContextSettingsResult, AgentHookSettingsState, AgentIntegrationsResult,
-	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
-	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
+	AgentAutomationRunStatus, AgentAutomationSchedule, AgentCapabilitiesResult,
+	AgentContextFeature, AgentContextSettingsResult, AgentHookSettingsState,
+	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
+	AgentMemoryResult, AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
 	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
 	AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin, AgentScheduledFollowupResult,
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
@@ -1248,6 +1248,40 @@ impl AgentHost {
 		else {
 			return AgentAutomationHistoryResult::Unavailable;
 		};
+		Self::automation_history_page(rows)
+	}
+
+	pub(crate) async fn automation_schedule_history(
+		store: &SqliteStore,
+		schedule: &AgentAutomationSchedule,
+		before: Option<i64>,
+	) -> AgentAutomationHistoryResult {
+		if !schedule.is_valid() {
+			return AgentAutomationHistoryResult::Unavailable;
+		}
+		let kind = match &schedule.origin {
+			AgentScheduledFollowupOrigin::Agent { .. } => AgentScheduledFollowupKind::Agent,
+			AgentScheduledFollowupOrigin::Assistant { .. } => AgentScheduledFollowupKind::Assistant,
+			AgentScheduledFollowupOrigin::WorkCheck { .. } => AgentScheduledFollowupKind::WorkCheck,
+		};
+		let Ok(rows) = store
+			.read_agent_automation_schedule_history(
+				kind,
+				schedule.origin.owner_id().as_str().to_owned(),
+				schedule.task_id.as_ref().map(|id| id.as_str().to_owned()),
+				before,
+				MAX_AUTOMATION_HISTORY_RUNS + 1,
+			)
+			.await
+		else {
+			return AgentAutomationHistoryResult::Unavailable;
+		};
+		Self::automation_history_page(rows)
+	}
+
+	fn automation_history_page(
+		rows: Vec<AgentAutomationRunReceipt>,
+	) -> AgentAutomationHistoryResult {
 		let next_before = (rows.len() > MAX_AUTOMATION_HISTORY_RUNS)
 			.then(|| rows[MAX_AUTOMATION_HISTORY_RUNS - 1].occurrence.occurrence_id);
 		let Some(runs) = rows

@@ -171,8 +171,8 @@ pub use self::{
 	agent_steer::{AgentSteerIdentity, AgentSteerReceiptResult},
 	agent_timeline::{
 		AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
-		AgentCollaborationDto, AgentCollaborationResultDto, AgentOutputRate,
-		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+		AgentAutomationSchedule, AgentCollaborationDto, AgentCollaborationResultDto,
+		AgentOutputRate, AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
 		AgentScheduledFollowupResult, AgentThreadMetrics, AgentThreadTokenBreakdown,
 		AgentTimelineAttachment, AgentTimelineAttachmentSource, AgentTimelineContent,
 		AgentTimelineEntry, AgentTimelineError, AgentTimelinePage, AgentTimelinePromotedContent,
@@ -307,7 +307,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 26 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 27 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

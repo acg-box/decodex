@@ -2985,6 +2985,15 @@ impl Application for ServiceApplication {
 						crate::agent_host::AgentHost::automation_history(store, *before).await,
 					_ => AgentAutomationHistoryResult::Unavailable,
 				}),
+			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
+				QueryResultPayload::AgentAutomationHistory(match &self.store {
+					ProductStore::Available(store) =>
+						crate::agent_host::AgentHost::automation_schedule_history(
+							store, schedule, *before,
+						)
+						.await,
+					_ => AgentAutomationHistoryResult::Unavailable,
+				}),
 			QueryPayload::GetAgentAppExposure { work_id, connector_id } =>
 				self.query_app_exposure(work_id.as_str(), connector_id.as_str()).await,
 			QueryPayload::GetAgentIntegrations { work_id } =>
