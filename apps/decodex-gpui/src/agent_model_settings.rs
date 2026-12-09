@@ -249,7 +249,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn composer_speed_label(&self, cx: &Context<Self>) -> String {
-		match self.composer_speed(cx).as_ref().map(|s| s.effective.as_str()) {
+		match self.composer_turn_speed(cx).as_ref().map(|s| s.selection.effective.as_str()) {
 			Some(value) => crate::session_settings::speed_label(value).into(),
 			None => "Standard".into(),
 		}

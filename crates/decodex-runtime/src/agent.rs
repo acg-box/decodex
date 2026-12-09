@@ -760,7 +760,9 @@ impl AgentCoordinator {
 			return Err(AgentError::Rejected("Native request connection has changed.".into()));
 		}
 		if payload["method"] == "mcpServer/elicitation/request" {
-			decodex_protocol::validate_mcp_response(&payload["params"], &response)
+			let approval =
+				crate::agent_live_settings::session_settings_approval(&payload["params"]);
+			decodex_protocol::validate_mcp_response(&approval, &response)
 				.map_err(AgentError::Rejected)?;
 
 			if response["action"] == "accept"
@@ -1249,7 +1251,8 @@ impl AgentCoordinator {
 		let mut execution = None;
 
 		if !question_guard {
-			execution = self.select_turn_execution(&mut params, history_guard.clone()).await?;
+			execution =
+				self.select_turn_execution(&item.id, &mut params, history_guard.clone()).await?;
 		}
 
 		if let Some((event, _)) = retry {
@@ -1277,7 +1280,9 @@ impl AgentCoordinator {
 		let mut external_attempted = false;
 		let turn = async {
 			if question_guard {
-				execution = self.select_turn_execution(&mut params, history_guard.clone()).await?;
+				execution = self
+					.select_turn_execution(&item.id, &mut params, history_guard.clone())
+					.await?;
 			}
 
 			AppServerClient::preflight_request("turn/start", &params)?;

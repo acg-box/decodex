@@ -41,6 +41,7 @@ struct Placement {
 	anchor: Bounds<Pixels>,
 	viewport: Size<Pixels>,
 	width: f32,
+	below: bool,
 }
 
 struct ComposerMenu {
@@ -68,6 +69,7 @@ impl ComposerMenu {
 				self.height,
 				placement.width,
 				placement.viewport,
+				placement.below,
 			)) {
 			window.bounds_changed(cx);
 		}
@@ -193,17 +195,23 @@ impl AgentSurface {
 
 	pub(crate) fn prepare_native_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let menu = self.composer_menu.or(self.composer_menu_content);
-		let anchor = self
-			.native_controls
-			.composer
-			.bounds
-			.zip(
-				menu.and_then(|menu| {
-					self.menu_trigger_bounds.get(composer::composer_menu_trigger(menu))
+		let below = menu == Some("agent-settings");
+		let anchor = if below {
+			self.conversation_settings_anchor.map(|(anchor, _)| anchor)
+		} else {
+			self.native_controls
+				.composer
+				.bounds
+				.zip(
+					menu.and_then(|menu| {
+						self.menu_trigger_bounds.get(composer::composer_menu_trigger(menu))
+					})
+					.copied(),
+				)
+				.map(|(composer, trigger)| {
+					Bounds::new(composer.origin + trigger.origin, trigger.size)
 				})
-				.copied(),
-			)
-			.map(|(composer, trigger)| Bounds::new(composer.origin + trigger.origin, trigger.size));
+		};
 		let active = ui_motion::application_active();
 		let available = self.composer_unavailable_reason().is_none()
 			&& (menu != Some("model") || self.composer_models(cx).is_some());
@@ -220,6 +228,7 @@ impl AgentSurface {
 				anchor,
 				viewport: window.viewport_size(),
 				width: composer::composer_menu_width(menu),
+				below,
 			});
 
 			cx.defer(move |cx| {

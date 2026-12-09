@@ -5658,8 +5658,13 @@ async fn query_agent_request_scoped(
 		selected.insert("changeDetailsTruncated".into(), serde_json::json!(false));
 	}
 
-	let Ok(request_json) = AgentRequestText::new(serde_json::Value::Object(selected).to_string())
-	else {
+	let params = serde_json::Value::Object(selected);
+	let params = if method == "mcpServer/elicitation/request" {
+		crate::agent_live_settings::session_settings_approval(&params)
+	} else {
+		std::borrow::Cow::Borrowed(&params)
+	};
+	let Ok(request_json) = AgentRequestText::new(params.to_string()) else {
 		return decodex_protocol::AgentRequestResult::Unavailable;
 	};
 
@@ -7737,15 +7742,44 @@ mod tests {
 			(2, "thread", serde_json::json!("stale"), false),
 			(3, "thread", serde_json::Value::Null, true),
 			(4, "thread", serde_json::Value::Null, true),
+			(5, "thread", serde_json::Value::Null, true),
+			(6, "thread", serde_json::Value::Null, true),
+			(7, "thread", serde_json::Value::Null, true),
+			(8, "thread", serde_json::Value::Null, true),
+			(9, "thread", serde_json::Value::Null, true),
+			(10, "thread", serde_json::Value::Null, true),
+			(11, "thread", serde_json::Value::Null, true),
 		] {
-			let mode = if index >= 3 { "openaiForm" } else { "form" };
-			let schema = match index {
+			let server = if index >= 5 { "codex_settings" } else { "calendar" };
+			let mode = if (3..=4).contains(&index) { "openaiForm" } else { "form" };
+			let message = if index == 5 || index >= 7 {
+				"Update my settings?\n\nReasoning effort changes to high."
+			} else {
+				"Fixture prompt"
+			};
+			let mut schema = match index {
 				3 => serde_json::json!(true),
 				4 => serde_json::Value::Null,
+				5 | 6 | 8..=11 =>
+					serde_json::json!({"type":"object","properties":{"scope":{"type":"string","oneOf":[{"const":"no","title":"Keep current settings"},{"const":"now","title":"Apply for this session"},{"const":"save","title":"Apply and save as defaults"}]}},"required":["scope"]}),
 				_ =>
 					serde_json::json!({"type":"object","properties":{"date":{"type":"string","format":"date"}}}),
 			};
-			let payload = serde_json::json!({"method":"mcpServer/elicitation/request","params":{"threadId":thread,"turnId":turn,"serverName":"calendar","mode":mode,"message":"Choose a date","requestedSchema":schema,"challenge":"PRIVATE_CHALLENGE","_meta":{"tool_name":"calendar.create","connector_id":"calendar","link_id":"work-link","link_is_implicit":false,"private_token":"PRIVATE_TOKEN"}}});
+			if matches!(index, 8 | 9 | 11) {
+				schema["properties"]["reasoning_effort"] = serde_json::json!({
+					"type":"string","title":"Reasoning effort","enum":["low","medium","high"],"default":"high"
+				});
+				if index != 11 {
+					schema["required"].as_array_mut().unwrap().push("reasoning_effort".into());
+				}
+			}
+			if matches!(index, 8 | 10) {
+				schema["properties"]["max_concurrent_subagents"] = serde_json::json!({
+					"type":"integer","title":"Maximum concurrent subagents","minimum":1,"default":4
+				});
+				schema["required"].as_array_mut().unwrap().push("max_concurrent_subagents".into());
+			}
+			let payload = serde_json::json!({"method":"mcpServer/elicitation/request","params":{"threadId":thread,"turnId":turn,"serverName":server,"mode":mode,"message":message,"requestedSchema":schema,"challenge":"PRIVATE_CHALLENGE","_meta":{"tool_name":"calendar.create","connector_id":"calendar","link_id":"work-link","link_is_implicit":false,"private_token":"PRIVATE_TOKEN"}}});
 			let event = store
 				.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
 					source_event_id: format!("elicitation-{index}"),
@@ -7765,8 +7799,15 @@ mod tests {
 			if let decodex_protocol::AgentRequestResult::Available { request_json, .. } = result {
 				let value: serde_json::Value = serde_json::from_str(request_json.as_str()).unwrap();
 
+				if matches!(index, 5 | 8..=10) {
+					schema["properties"]["scope"]["oneOf"].as_array_mut().unwrap().pop();
+				}
 				assert_eq!(value["mode"], mode);
-				assert_eq!(value["requestedSchema"], schema);
+				if matches!(index, 7 | 11) {
+					assert!(value.get("requestedSchema").is_none());
+				} else {
+					assert_eq!(value["requestedSchema"], schema);
+				}
 				assert_eq!(value["_meta"]["tool_name"], "calendar.create");
 				assert_eq!(value["_meta"]["connector_id"], "calendar");
 				assert_eq!(value["_meta"]["link_id"], "work-link");

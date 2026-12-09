@@ -28,11 +28,59 @@ impl Selection {
 	}
 }
 
+pub(super) struct TurnSpeed {
+	pub selection: Selection,
+	pub source: Source,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Source {
+	Assistant,
+	Message,
+	Conversation,
+	Default,
+}
+
+impl Source {
+	pub(super) fn label(self) -> &'static str {
+		match self {
+			Self::Assistant => "Assistant",
+			Self::Message => "This message",
+			Self::Conversation => "Conversation setting",
+			Self::Default => "Default",
+		}
+	}
+}
+
 impl AgentSurface {
 	pub(super) fn composer_speed(&self, cx: &Context<Self>) -> Option<Selection> {
 		let model = self.selected_model(cx);
 		let requested = self.composer_service_tier().unwrap_or_else(ServiceTier::standard);
 		Some(Selection::resolve(requested, model))
+	}
+
+	pub(super) fn composer_turn_speed(&self, cx: &Context<Self>) -> Option<TurnSpeed> {
+		let owner = if self.is_new_conversation() {
+			self.selected.clone()
+		} else {
+			self.composer_manager.clone().or_else(|| self.root_id())
+		};
+		let explicit = owner.is_some_and(|id| {
+			self.draft_profiles.execution.choice(&id).selected_service_tier().is_some()
+		});
+		let (selection, source) = if explicit {
+			(self.composer_speed(cx)?, Source::Message)
+		} else if let Some(managed) = self.assistant_turn_speed(cx) {
+			(Selection::resolve(managed, self.selected_model(cx)), Source::Assistant)
+		} else {
+			let source = if self.is_new_conversation() || self.composer_service_tier().is_none() {
+				Source::Default
+			} else {
+				Source::Conversation
+			};
+			(self.composer_speed(cx)?, source)
+		};
+		Some(TurnSpeed { selection, source })
 	}
 
 	/// Replace an unsupported speed with its catalog default for the next message, then

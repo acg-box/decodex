@@ -182,14 +182,6 @@ gpui::actions!(
 	]
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
-#[action(namespace = decodex_shell, no_json)]
-pub(crate) enum ConversationCommand {
-	Settings,
-	UseSkill,
-	Reference,
-}
-
 // Match the gap below floating controls to their inset from the window edge.
 const WINDOW_CONTROLS_CLEARANCE: f32 = CONTROL_MARGIN * 2.0 + CONTROL_GROUP_HEIGHT;
 // Reserve the system titlebar area, including AppKit's window-sharing indicator.
@@ -400,6 +392,18 @@ impl Shell {
 			agent_surface::CatalogEvent::Close => {},
 			agent_surface::CatalogEvent::OpenSettings(destination) =>
 				shell.open_settings(destination, cx),
+			agent_surface::CatalogEvent::OpenAgentSettings => {
+				shell.settings.update(cx, SettingsSurface::open_assistant_speed);
+				if shell.settings_open() {
+					shell.select_settings_section(Destination::Settings, cx);
+				}
+				shell.open_settings(Destination::Settings, cx);
+			},
+			agent_surface::CatalogEvent::OpenAssistantChat => {
+				shell.close_overlay(cx);
+				shell.select_destination(Destination::Agent, cx);
+				shell.agent.update(cx, AgentSurface::open_assistant);
+			},
 		})
 		.detach();
 		cx.subscribe(&agent, |shell, _, _: &agent_surface::ReportOpened, cx| {
@@ -2342,10 +2346,13 @@ impl Render for Shell {
 			});
 
 		#[cfg(all(target_os = "macos", not(test)))]
-		let root = root.capture_any_mouse_down(cx.listener(|s, _, _, cx| {
+		let root = root.capture_any_mouse_down(cx.listener(|s, event, _, cx| {
+			let conversation_visible = s.selected == Destination::Agent && s.overlay.is_none();
 			s.agent.update(cx, |agent, cx| {
 				agent.release_native_message_focus(cx);
-				agent.dismiss_native_menu(cx);
+				if !(conversation_visible && agent.hits_open_conversation_settings(event)) {
+					agent.dismiss_native_menu(cx);
+				}
 			});
 		}));
 
@@ -2686,21 +2693,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
 		});
 	});
 
-	cx.on_action(|command: &ConversationCommand, cx| {
-		if !component_runtime::shared(cx).workspace_enabled() {
-			return;
-		}
-		let command = *command;
-		cx.defer(move |cx| {
-			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
-				let _ = main.update(cx, |shell, _, cx| {
-					if shell.overlay.is_none() {
-						shell.agent.update(cx, |agent, cx| agent.conversation_command(command, cx));
-					}
-				});
-			}
-		});
-	});
 	cx.on_action(|_: &ReloadWorkspace, cx| {
 		if !component_runtime::shared(cx).workspace_enabled() {
 			return;
@@ -8959,6 +8951,36 @@ mod tests {
 			assert_eq!(s.selected, Destination::Agent);
 			assert_eq!(s.agent.read(cx).navigation_location(), conversation);
 		});
+	}
+
+	#[gpui::test]
+	fn assistant_speed_shortcut_reveals_the_authorization_in_short_settings(
+		cx: &mut TestAppContext,
+	) {
+		let (shell, visual) = open_shell(cx);
+		visual.simulate_resize(gpui::size(gpui::px(920.), gpui::px(360.)));
+		shell.update(visual, |s, cx| {
+			s.settings.update(cx, |settings, cx| {
+				settings.category = shell::SettingsCategory::Agents;
+				cx.notify();
+			});
+			s.open_settings(Destination::Settings, cx);
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		let before = visual.debug_bounds("assistant-speed-settings").expect("Assistant settings");
+
+		shell.update(visual, |s, cx| {
+			s.agent
+				.update(cx, |_, cx| cx.emit(shell::agent_surface::CatalogEvent::OpenAgentSettings));
+		});
+		visual.update(crate::ui_frame::draw_current_frame);
+		visual.update(crate::ui_frame::draw_frame);
+		let viewport = visual.debug_bounds("settings-scroll-viewport").expect("settings viewport");
+		let after = visual.debug_bounds("assistant-speed-settings").expect("Assistant settings");
+		assert!(after.top() < before.top());
+		assert!(after.top() >= viewport.top() && after.bottom() <= viewport.bottom());
+		visual.simulate_keystrokes("escape");
+		shell.read_with(visual, |s, _| assert!(!s.settings_open()));
 	}
 
 	#[gpui::test]

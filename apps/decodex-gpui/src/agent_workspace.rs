@@ -1405,6 +1405,7 @@ impl AgentSurface {
 										)
 									}),
 							)
+							.children(self.conversation_settings_button(cx))
 							.child(
 								self.panel_controls(super::panel_controls::Panel::Conversation, cx),
 							),

@@ -5,6 +5,7 @@
 #[path = "agent_app_exposure.rs"] mod app_exposure;
 #[path = "agent_archive.rs"] mod archive;
 #[path = "assistant_settings.rs"] mod assistant_settings;
+#[path = "assistant_speed_settings.rs"] mod assistant_speed_settings;
 pub(crate) use assistant_settings::{
 	ComponentAction as RagflowComponentAction, Inspection as RagflowInspection,
 };
@@ -349,6 +350,7 @@ pub(crate) struct AgentSurface {
 	effort_pointer: Option<f32>,
 	effort_track_bounds: Option<Bounds<Pixels>>,
 	menu_trigger_bounds: std::collections::BTreeMap<&'static str, Bounds<Pixels>>,
+	conversation_settings_anchor: Option<(Bounds<Pixels>, Pixels)>,
 	composer_menu: Option<&'static str>,
 	escape_stop: Option<(String, String, std::time::Instant)>,
 	interrupting: Option<(String, String)>,
@@ -545,6 +547,7 @@ impl AgentSurface {
 			effort_pointer: None,
 			effort_track_bounds: None,
 			menu_trigger_bounds: Default::default(),
+			conversation_settings_anchor: None,
 			#[cfg(all(target_os = "macos", not(test)))]
 			native_controls: Default::default(),
 			composer_menu: None,
@@ -1475,6 +1478,7 @@ impl AgentSurface {
 				.accepted(pending.execution_intent.as_ref(), pending.speed_fallback);
 		}
 
+		self.finish_assistant_speed_command(pending.key.as_ref(), &result);
 		self.apply_command_result(
 			result,
 			if same_owner { pending.draft.as_deref() } else { None },
@@ -1943,9 +1947,7 @@ impl AgentSurface {
 			self.remember_draft_document(cx);
 		}
 
-		if self.workspace.assistant_open.is_some() && self.assistant_id().is_some() {
-			self.open_assistant(cx);
-		}
+		self.observe_assistant_setup(cx);
 		self.continue_memory_setup(cx);
 		self.open_registered_thread(cx);
 	}
@@ -2699,6 +2701,9 @@ impl AgentSurface {
 	}
 
 	fn render_preferences(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		let selected_work = self.selected.as_ref().and_then(|selected| {
+			self.snapshot.as_ref()?.work_items.iter().find(|work| &work.id == selected)
+		});
 		gpui::div()
 			.w_full()
 			.flex()
@@ -2774,21 +2779,18 @@ impl AgentSurface {
 					.child(ui_theme::menu_separator())
 					.child(self.read_state_panel(cx))
 					.child(self.native_goal_panel(cx))
-					.children(
-						self.snapshot
-							.as_ref()
-							.and_then(|s| s.work_items.iter().find(|w| &w.id == work))
-							.map(|item| {
-								gpui::div()
-									.flex()
-									.flex_col()
-									.gap_2()
-									.child(self.model_settings_panel(item, cx))
-									.child(self.live_reviewer_panel(item, cx))
-									.child(self.task_models_panel(item, cx))
-									.child(self.hook_settings_panel(item, cx))
-							}),
-					)
+					.when_some(selected_work, |panel, item| {
+						panel.child(
+							gpui::div()
+								.flex()
+								.flex_col()
+								.gap_2()
+								.child(self.model_settings_panel(item, cx))
+								.child(self.live_reviewer_panel(item, cx))
+								.child(self.task_models_panel(item, cx))
+								.child(self.hook_settings_panel(item, cx)),
+						)
+					})
 			})
 	}
 
@@ -2952,6 +2954,8 @@ pub(crate) enum CatalogEvent {
 	Open(Catalog),
 	Close,
 	OpenSettings(crate::shell::Destination),
+	OpenAgentSettings,
+	OpenAssistantChat,
 }
 impl gpui::EventEmitter<CatalogEvent> for AgentSurface {}
 

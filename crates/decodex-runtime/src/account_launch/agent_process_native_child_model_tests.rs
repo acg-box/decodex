@@ -1,19 +1,24 @@
-//! Native children inherit the model captured after a runtime-owned active-turn edit.
+//! Native child model inheritance and explicit tier selection.
 use std::{collections::HashSet, env, fs, path::Path, sync::Mutex};
 
 use tokio::{net::TcpListener, time};
 
 use crate::{
-	account_launch::agent_process::{
-		native_tests,
-		native_tests::reviewer::store::live_model::{
-			AgentLiveReviewerState, Arc, AtomicUsize, ConversationModel,
-			ConversationReasoningEffort, Duration, LiveEdit, NativeSession, Ordering,
-			OwnedReviewer, ServerEvent, Value,
+	account_launch::{
+		agent_process::{
+			native_tests,
+			native_tests::reviewer::store::live_model::{
+				AgentLiveReviewerState, Arc, AtomicUsize, ConversationModel,
+				ConversationReasoningEffort, Duration, LiveEdit, NativeSession, Ordering,
+				OwnedReviewer, ServerEvent, Value,
+			},
 		},
+		process::APP_SERVER_ARGS,
 	},
 	agent_live_settings,
 };
+use decodex_codex::app_server_client::InitializeCapabilities;
+use serde_json::json;
 
 fn catalog(home: &Path) -> String {
 	let models: Vec<_> = ["gpt-5.6-sol", "gpt-5.6-terra"].into_iter().map(|slug| serde_json::json!({
@@ -58,6 +63,119 @@ async fn installed_native_child_inherits_updated_step_model() {
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native model-owned spawn descriptions"]
 async fn installed_native_spawn_description_follows_updated_step_model() {
 	qualify_child_model(true).await;
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated child tier request qualification"]
+async fn installed_native_spawn_agent_scopes_service_tier_to_one_child() {
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
+	let home = tempfile::tempdir().expect("isolated Codex home");
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("loopback provider");
+	let address = listener.local_addr().expect("loopback address");
+	let bodies = Arc::new(Mutex::new(Vec::new()));
+	let backend = tokio::spawn(native_tests::serve_fixture(
+		listener,
+		Arc::new(AtomicUsize::new(0)),
+		None,
+		Some(bodies.clone()),
+		Some(json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
+		|serial| {
+			if serial != 0 {
+				return json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]});
+			}
+
+			json!([
+				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"fast-child","arguments":json!({"task_name":"fast_child","message":"FAST_CHILD_FIXTURE","fork_turns":"none","service_tier":"priority"}).to_string()},
+				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"default-child","arguments":json!({"task_name":"default_child","message":"DEFAULT_CHILD_FIXTURE","fork_turns":"none"}).to_string()}
+			])
+		},
+	));
+
+	fs::write(
+		home.path().join("config.toml"),
+		format!(
+			r#"
+model = "gpt-5.6-sol"
+model_provider = "fixture"
+service_tier = "default"
+[features]
+multi_agent_v2 = true
+enable_request_compression = false
+[model_providers.fixture]
+name = "OpenAI"
+base_url = "http://{address}"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+"#
+		),
+	)
+	.expect("isolated provider config");
+
+	let mut session = NativeSession::with_arguments(
+		&binary,
+		home.path(),
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	);
+	let start = session
+		.client
+		.thread_start(json!({"cwd":home.path(),"approvalPolicy":"never","sandbox":"read-only"}))
+		.await
+		.expect("start the root conversation");
+	let root = start["thread"]["id"].as_str().expect("root thread");
+
+	session
+		.client
+		.turn_start(json!({"threadId":root,"input":[{"type":"text","text":"Assign the two isolated fixture tasks."}]}))
+		.await
+		.expect("start the root turn");
+
+	let mut completed = HashSet::new();
+
+	time::timeout(Duration::from_secs(45), async {
+		while completed.len() < 3 {
+			if let ServerEvent::Notification { method, params } =
+				session.events.recv().await.expect("native turn event")
+				&& method == "turn/completed"
+			{
+				assert_eq!(params["turn"]["status"], "completed", "{params}");
+				completed.insert(params["threadId"].as_str().expect("completed thread").to_owned());
+			}
+		}
+	})
+	.await
+	.expect("the root and both children complete");
+	backend.abort();
+
+	let captured = bodies.lock().expect("fixture requests");
+	assert!(completed.contains(root));
+	assert!(captured[0]["service_tier"].is_null());
+
+	let child_tier = |marker: &str| {
+		let body = captured
+			.iter()
+			.find(|body| {
+				body["client_metadata"]["x-codex-parent-thread-id"] == root
+					&& body["input"].to_string().contains(marker)
+			})
+			.expect("the identified child reached the provider");
+
+		assert!(
+			completed
+				.contains(body["client_metadata"]["thread_id"].as_str().expect("child thread"))
+		);
+		&body["service_tier"]
+	};
+
+	assert_eq!(child_tier("FAST_CHILD_FIXTURE"), "priority");
+	assert_eq!(child_tier("DEFAULT_CHILD_FIXTURE"), &Value::Null);
+	assert!(
+		captured
+			.iter()
+			.filter(|body| body["client_metadata"]["thread_id"] == root)
+			.all(|body| body["service_tier"].is_null())
+	);
 }
 
 async fn qualify_child_model(check_catalog: bool) {

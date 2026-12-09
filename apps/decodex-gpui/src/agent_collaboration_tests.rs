@@ -46,6 +46,66 @@ fn empty_collaboration_centers_the_whole_group_below_the_header(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn choosing_subagent_speed_adds_to_the_current_draft_without_sending(cx: &mut TestAppContext) {
+	let surface = cx.new(AgentSurface::new);
+	surface.update(cx, |s, cx| {
+		s.visual_workspace_fixture(cx);
+		s.visual_workbench_page("workbench", cx);
+		s.open_work_conversation("sage", None, cx);
+		assert_eq!(s.visible_composer_owner().as_deref(), Some("sage"));
+		s.composer.update(cx, |input, cx| input.set_content("Keep the other draft.", cx));
+		s.open_work_conversation("agent", None, cx);
+		s.composer.update(cx, |input, cx| input.set_content("Check the release notes.", cx));
+	});
+	let (_, visual) = cx.add_window_view(|_, _| WireView(surface.clone()));
+	visual.update(crate::ui_frame::draw_current_frame);
+	let entry = visual.debug_bounds("collaboration-subagent-speed").expect("speed entry");
+	visual.simulate_click(entry.center(), Default::default());
+	visual.update(crate::ui_frame::draw_current_frame);
+	let standard = visual.debug_bounds("subagent-speed-default").expect("Standard option");
+	visual.simulate_click(standard.center(), Default::default());
+	let expected = "Check the release notes.\n\nUse Standard speed (`service_tier` = `default`) for one new subagent working on this task.";
+	surface.update(visual, |s, cx| {
+		assert_eq!(s.composer.read(cx).content(), expected);
+		assert_eq!(s.service_tier.as_ref().map(|tier| tier.as_str()), Some("priority"));
+		assert!(!s.sending);
+		assert_eq!(s.work_board.reference, ReferencePage::Overview);
+		s.open_work_conversation("sage", None, cx);
+		assert_eq!(s.selected.as_deref(), Some("sage"));
+		assert_eq!(s.composer.read(cx).content(), "Keep the other draft.");
+		s.open_work_conversation("agent", None, cx);
+		assert_eq!(s.selected.as_deref(), Some("agent"));
+		assert_eq!(s.composer.read(cx).content(), expected);
+	});
+}
+
+#[gpui::test]
+fn composer_plus_opens_subagent_speed_with_collaboration_closed(cx: &mut TestAppContext) {
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
+	surface.update(visual, |s, cx| {
+		s.visual_workspace_fixture(cx);
+		s.visual_workspace_page("composer", cx);
+		s.workspace.agent_tree_visible = false;
+		s.workspace.graph_expanded = false;
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_frame);
+	let plus = visual.debug_bounds("composer-attach").expect("composer plus button");
+	visual.simulate_click(plus.center(), Default::default());
+	visual.update(crate::ui_frame::draw_frame);
+	visual.run_until_parked();
+	visual.update(crate::ui_frame::draw_frame);
+	let speed = visual.debug_bounds("composer-subagent-speed").expect("subagent speed action");
+	visual.simulate_click(speed.center(), Default::default());
+	surface.read_with(visual, |s, _| {
+		assert_eq!(s.composer_menu, None);
+		assert!(s.workspace.agent_tree_visible);
+		assert_eq!(s.work_board.reference, ReferencePage::SubagentSpeed { work: "agent".into() });
+	});
+}
+
+#[gpui::test]
 fn reference_sidebar_starts_closed_and_peeking_leaves_the_active_chat_alone(
 	cx: &mut TestAppContext,
 ) {

@@ -5,8 +5,9 @@ mod account_login;
 mod account_recovery;
 mod agent;
 pub use decodex_core::assistant::{
-	AgentTeam, AssistantCommand, AssistantSettings, AssistantState, AssistantWake,
-	MemoryImportStatus, RagflowConnection, TeamMember,
+	AgentTeam, AssistantCommand, AssistantSettings, AssistantSpeedGrant, AssistantSpeedPolicy,
+	AssistantSpeedScope, AssistantSpeedTier, AssistantState, AssistantWake, MemoryImportStatus,
+	RagflowConnection, TeamMember,
 };
 mod agent_app_exposure;
 mod agent_app_ui;

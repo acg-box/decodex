@@ -8,6 +8,7 @@ use crate::{
 use turn_collaboration::{Participant, ParticipantState};
 #[path = "agent_collaboration_context.rs"] mod context;
 #[path = "agent_report_reader.rs"] mod report_reader;
+#[path = "agent_subagent_speed.rs"] mod subagent_speed;
 #[path = "agent_collaboration_timing.rs"] mod timing;
 use decodex_protocol::{
 	AgentCollaborationDto, AgentTimelineContent, ItemContextRequest, ItemContextResult, WireText,
@@ -223,6 +224,8 @@ impl AgentSurface {
 					("Collaboration", self.reference_index(None, cx))
 				}
 			},
+			ReferencePage::SubagentSpeed { work } =>
+				("Subagent speed", (self.subagent_speed_reader(work, cx), "detail")),
 			ReferencePage::Participant { thread, turn, agent } => {
 				let rows = self.factory_rows();
 				let members = self.turn_participants(thread, turn, &rows);
@@ -306,6 +309,7 @@ impl AgentSurface {
 					.or(self.selected.as_deref())
 					.unwrap_or("none")
 			),
+			ReferencePage::SubagentSpeed { work } => format!("reference-subagent-speed-{work}"),
 			ReferencePage::Exchange(id) => format!("reference-exchange-{id}"),
 			ReferencePage::Participant { turn, agent, .. } =>
 				format!("reference-report-{turn}-{agent}"),
@@ -365,6 +369,24 @@ impl AgentSurface {
 			.role(Role::Group)
 			.aria_label("Collaboration sidebar")
 			.child(header)
+			.when(
+				overview && title == "Collaboration" && self.subagent_speed_work().is_some(),
+				|sidebar| {
+					sidebar.child(
+						gpui::div().px(gpui::px(ui_theme::CONVERSATION_INSET)).child(
+							self.reference_control(
+								"collaboration-subagent-speed".into(),
+								"Subagent speed…".into(),
+								Self::open_subagent_speed,
+								cx,
+							)
+							.justify_start()
+							.child(workspace_symbols::icon_sized(Symbol::Fast, 14.))
+							.child("Subagent speed…"),
+						),
+					)
+				},
+			)
 			.child(
 				gpui::div().relative().flex_1().min_h_0().overflow_hidden().child(
 					ui_motion::arrival(

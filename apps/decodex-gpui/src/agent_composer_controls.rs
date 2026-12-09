@@ -12,7 +12,7 @@ use crate::{
 	shell::{
 		agent_surface::composer::{
 			AgentSurface, SmoothControl, model_settings,
-			ui_theme::{self, BODY_SIZE, CONTROL_SIZE, ON_PRIMARY},
+			ui_theme::{self, CONTROL_SIZE, ON_PRIMARY},
 		},
 		workspace_symbols,
 	},
@@ -68,7 +68,7 @@ impl AgentSurface {
 						.flex_1()
 						.min_w_0()
 						.h(gpui::px(CONTROL_SIZE))
-						.px(gpui::px(7.))
+						.px(gpui::px(ui_theme::POPOVER_PADDING))
 						.rounded(gpui::px(6.))
 						.flex()
 						.items_center()
@@ -94,7 +94,8 @@ impl AgentSurface {
 								.gap(gpui::px(2.))
 								.child(
 									gpui::div()
-										.text_size(gpui::px(BODY_SIZE))
+										.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
+										.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 										.whitespace_nowrap()
 										.text_ellipsis()
 										.child(full.clone()),

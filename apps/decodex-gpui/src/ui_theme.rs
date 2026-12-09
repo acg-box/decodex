@@ -319,9 +319,14 @@ pub(crate) fn menu_section(label: &'static str, content: impl IntoElement) -> Di
 		.gap(gpui::px(3.))
 		.child(
 			gpui::div()
-				.px(gpui::px(8.))
-				.text_size(gpui::px(CAPTION_SIZE))
-				.text_color(rgb(TEXT_MUTED))
+				.px(gpui::px(POPOVER_PADDING))
+				.h(gpui::px(TREE_ROW_HEIGHT))
+				.flex()
+				.items_center()
+				.text_size(gpui::px(COMPACT_BODY_SIZE))
+				.line_height(gpui::px(COMPACT_BODY_LINE_HEIGHT))
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(rgb(TEXT))
 				.child(label),
 		)
 		.child(content)

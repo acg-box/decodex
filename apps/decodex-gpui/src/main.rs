@@ -486,13 +486,6 @@ fn refresh_application_menu(cx: &App) {
 			MenuItem::action("Paste as Plain Text", PastePlainText),
 			MenuItem::action("Select All", SelectAll),
 		]),
-		Menu::new("Conversation").items([
-			MenuItem::action("New Side Chat", shell::OpenSideChat),
-			MenuItem::action("Use Skill…", shell::ConversationCommand::UseSkill),
-			MenuItem::action("Reference Conversation…", shell::ConversationCommand::Reference),
-			MenuItem::separator(),
-			MenuItem::action("Conversation Settings…", shell::ConversationCommand::Settings),
-		]),
 		Menu::new("Window").items([MenuItem::action("Minimize", Minimize)]),
 		Menu::new("Debug").items([MenuItem::action("Reload Workspace", ReloadWorkspace)]),
 	]);

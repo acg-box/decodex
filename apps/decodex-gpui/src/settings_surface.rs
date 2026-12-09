@@ -13,8 +13,8 @@
 #[path = "settings_updates.rs"] mod updates;
 
 use gpui::{
-	AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, KeyDownEvent, Render, Role,
-	SharedString, Stateful, Window,
+	AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, KeyDownEvent,
+	Render, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Window,
 	prelude::{
 		FluentBuilder, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
 		Styled,
@@ -106,6 +106,11 @@ pub(crate) struct SettingsSurface {
 	default_speed: Option<decodex_protocol::ServiceTier>,
 	default_speed_error: Option<SharedString>,
 	guardian: Option<Entity<crate::ui_frame::Presentation<AgentSurface>>>,
+	assistant_speed: Option<Entity<crate::ui_frame::Presentation<AgentSurface>>>,
+	agents_scroll: ScrollHandle,
+	assistant_speed_anchor: ScrollAnchor,
+	assistant_speed_focus: FocusHandle,
+	reveal_assistant_speed: bool,
 }
 impl SettingsSurface {
 	fn preference_control(
@@ -493,6 +498,18 @@ impl SettingsSurface {
 					"New conversations",
 					vec![self.agent_defaults_content(cx)],
 				))
+				.children(self.assistant_speed.clone().map(|content| {
+					gpui::div()
+						.id("assistant-speed-settings")
+						.debug_selector(|| "assistant-speed-settings".into())
+						.role(Role::Group)
+						.aria_label("Assistant speed delegation")
+						.track_focus(&self.assistant_speed_focus)
+						.tab_index(0)
+						.tab_stop(false)
+						.anchor_scroll(Some(self.assistant_speed_anchor.clone()))
+						.child(content)
+				}))
 				.child(ui_theme::settings_group("Context defaults", vec![self.native_defaults(cx)]))
 				.child(ui_theme::settings_group("Assistance", {
 					let mut rows = vec![
@@ -568,7 +585,7 @@ impl SettingsSurface {
 				))
 				.into_any_element(),
 			ui_theme::settings_row()
-				.child(ui_theme::settings_label("Speed", speed_detail))
+				.child(ui_theme::settings_label("Default speed", speed_detail))
 				.child(
 					crate::session_settings::speed_choices(
 						self.default_speed.as_ref(),
@@ -734,6 +751,7 @@ impl SettingsSurface {
 			ui_preferences::string(RECAP_PREFERENCE, None).as_deref() == Some("enabled");
 		// General settings reads this on entry. The macOS query can block window creation.
 		let launch_at_login = LaunchAtLoginState::Unchecked;
+		let agents_scroll = ScrollHandle::new();
 		let surface = Self {
 			keyboard: cx.new(keyboard::ShortcutEditor::new),
 			updates: updates::Updates::new(),
@@ -757,6 +775,11 @@ impl SettingsSurface {
 			default_speed: crate::session_settings::default_speed().ok(),
 			default_speed_error: None,
 			guardian: None,
+			assistant_speed: None,
+			assistant_speed_anchor: ScrollAnchor::for_handle(agents_scroll.clone()),
+			agents_scroll,
+			assistant_speed_focus: cx.focus_handle(),
+			reveal_assistant_speed: false,
 		};
 
 		// Keep automatic updates and the menu bar active for login-item launches too.
@@ -780,6 +803,17 @@ impl SettingsSurface {
 			AgentSurface::render_guardian_settings,
 			cx,
 		));
+		self.assistant_speed = Some(crate::ui_frame::Presentation::new(
+			agent,
+			AgentSurface::render_assistant_speed_settings,
+			cx,
+		));
+		cx.notify();
+	}
+
+	pub(crate) fn open_assistant_speed(&mut self, cx: &mut Context<Self>) {
+		self.category = SettingsCategory::Agents;
+		self.reveal_assistant_speed = true;
 		cx.notify();
 	}
 
@@ -1152,7 +1186,13 @@ impl SettingsSurface {
 }
 
 impl Render for SettingsSurface {
-	fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let agents = self.category == SettingsCategory::Agents;
+		if std::mem::take(&mut self.reveal_assistant_speed) && agents {
+			self.assistant_speed_anchor.scroll_to(window, cx);
+			let focus = self.assistant_speed_focus.clone();
+			window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+		}
 		if self.category == SettingsCategory::Shortcuts {
 			return self.keyboard.clone().into_any_element();
 		}
@@ -1186,6 +1226,7 @@ impl Render for SettingsSurface {
 							.child(self.category_content(cx)),
 					)
 					.smooth_scroll(("settings-smooth-scroll", self.category as usize))
+					.when(agents, |page| page.with_handle(&self.agents_scroll))
 					.when(self.category == SettingsCategory::General, |page| {
 						page.with_scroll_observer(
 							cx.listener(Self::dismiss_microphone_picker_on_scroll),

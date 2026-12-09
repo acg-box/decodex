@@ -134,8 +134,8 @@ pub const MAX_PROCESS_QUARANTINE: usize = 64;
 
 // Native defaults qualified against the locked runtime. Keep transport selection
 // native-owned; shared gRPC Code Mode hosting has no measured local benefit yet.
-// The dotted feature option preserves the user's multi_agent_v2 enable/disable value.
-pub(crate) const APP_SERVER_ARGS: [&str; 16] = [
+// Dotted feature options preserve the user's multi_agent_v2 enable/disable value.
+pub(crate) const APP_SERVER_ARGS: [&str; 22] = [
 	"app-server",
 	"--stdio",
 	// The live Responses endpoint rejects this pin's content_item_metadata field.
@@ -143,10 +143,16 @@ pub(crate) const APP_SERVER_ARGS: [&str; 16] = [
 	"content_item_kinds",
 	"--enable",
 	"subagent_default_context_limits",
+	"--enable",
+	"config_tools",
+	"--enable",
+	"step_model_switching",
 	"-c",
 	"features.wake_on_agent_messages=true",
 	"-c",
 	"features.multi_agent_v2.preserve_fork_prefix=true",
+	"-c",
+	"features.multi_agent_v2.expose_spawn_agent_service_tier=true",
 	// Native V2 reopens the disk-backed board by tree ID after a cold resume.
 	// The bundled MCP board uses process-local memory even for persistent threads.
 	"--enable",
@@ -6651,10 +6657,16 @@ pub(crate) mod tests {
 				"content_item_kinds",
 				"--enable",
 				"subagent_default_context_limits",
+				"--enable",
+				"config_tools",
+				"--enable",
+				"step_model_switching",
 				"-c",
 				"features.wake_on_agent_messages=true",
 				"-c",
 				"features.multi_agent_v2.preserve_fork_prefix=true",
+				"-c",
+				"features.multi_agent_v2.expose_spawn_agent_service_tier=true",
 				"--enable",
 				"agent_message_board",
 				"--disable",
