@@ -386,13 +386,14 @@ impl AgentSurface {
 		}
 
 		let user = kind == "userMessage";
-		let mut body = gpui::div().min_w_0().flex().flex_col().gap(gpui::px(METADATA_GAP)).child(
-			markdown::render_with_selection_action(
-				text,
-				&identity,
-				self.side_chat_selection_action(cx),
-			),
-		);
+		let ask = self.side_chat_selection_action(cx);
+		let rendered = if user {
+			markdown::render_user_message(text, &identity, ask)
+		} else {
+			markdown::render_with_selection_action(text, &identity, ask)
+		};
+		let mut body =
+			gpui::div().min_w_0().flex().flex_col().gap(gpui::px(METADATA_GAP)).child(rendered);
 
 		for attachment in attachments {
 			body = body.child(self.native_attachment(work, turn_id, item_id, attachment, cx));

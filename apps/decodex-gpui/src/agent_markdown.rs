@@ -430,6 +430,31 @@ pub(super) fn render_with_selection_action(
 	key: &str,
 	ask: Option<selectable_text::AskSelection>,
 ) -> AnyElement {
+	render_message(text, key, ask, false)
+}
+
+pub(super) fn render_user_message(
+	text: &str,
+	key: &str,
+	ask: Option<selectable_text::AskSelection>,
+) -> AnyElement {
+	render_message(text, key, ask, true)
+}
+
+fn message_nodes(document: &cache::Document, preserve_line_breaks: bool) -> &[Node] {
+	if preserve_line_breaks {
+		document.user_nodes.get_or_init(|| parse_markdown(&document.source, true))
+	} else {
+		document.nodes.get_or_init(|| parse(&document.source))
+	}
+}
+
+fn render_message(
+	text: &str,
+	key: &str,
+	ask: Option<selectable_text::AskSelection>,
+	preserve_line_breaks: bool,
+) -> AnyElement {
 	let document = cache::document(text);
 	let mut selection = selectable_text::Document::markdown(document.source.clone()).on_ask(ask);
 	let content = gpui::div()
@@ -441,9 +466,7 @@ pub(super) fn render_with_selection_action(
 		.line_height(gpui::px(READING_LINE_HEIGHT))
 		.text_color(crate::ui_theme::rgb(PRIMARY))
 		.children(
-			document
-				.nodes
-				.get_or_init(|| parse(text))
+			message_nodes(&document, preserve_line_breaks)
 				.iter()
 				.enumerate()
 				.map(|(i, node)| render_node(node, &format!("{key}-{i}"), &mut selection)),
@@ -483,6 +506,10 @@ fn tag_kind(tag: Tag<'_>, range: Range<usize>) -> Kind {
 }
 
 fn parse(text: &str) -> Vec<Node> {
+	parse_markdown(text, false)
+}
+
+fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 	let options =
 		Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
 	let math = MathMarkdown::new(text, options, None);
@@ -557,8 +584,8 @@ fn parse(text: &str) -> Vec<Node> {
 					},
 					Event::Code(text) =>
 						Node::block(Kind::InlineCode, vec![Node::text(text.into_string())]),
-					Event::SoftBreak => Node::text(" ".into()),
-					Event::HardBreak => Node::text("\n".into()),
+					Event::SoftBreak if !preserve_line_breaks => Node::text(" ".into()),
+					Event::SoftBreak | Event::HardBreak => Node::text("\n".into()),
 					Event::Rule => Node { content: NodeContent::Rule, source: None },
 					Event::TaskListMarker(done) =>
 						Node::text(if done { "☑ " } else { "☐ " }.into()),
@@ -978,6 +1005,33 @@ mod tests {
 	use crate::shell::agent_surface::markdown::{
 		self, ClipboardItem, FontWeight, HighlightStyle, Inline, Kind, Node, NodeContent,
 	};
+
+	#[test]
+	fn user_messages_keep_line_breaks_with_markdown_and_source_ranges() {
+		let source = "**Review** this\n[Next](https://example.test)\n中文";
+		let document = markdown::cache::document(source);
+		for (preserve, expected) in
+			[(true, "Review this\nNext\n中文"), (false, "Review this Next 中文")]
+		{
+			let mut rendered = Inline::default();
+			markdown::append_inline(
+				markdown::message_nodes(&document, preserve),
+				HighlightStyle::default(),
+				None,
+				&mut rendered,
+			);
+			assert_eq!(rendered.text, expected);
+			let [(range, target)] = rendered.links.as_slice() else { panic!("one link") };
+			assert_eq!(&rendered.text[range.clone()], "Next");
+			assert_eq!(target, "https://example.test");
+			if preserve {
+				assert!(rendered.sources.iter().any(|(view, original)| {
+					&rendered.text[view.clone()] == "\n中文"
+						&& &source[original.clone()] == "\n中文"
+				}));
+			}
+		}
+	}
 
 	#[test]
 	fn conversation_preview_keeps_markdown_after_its_title() {

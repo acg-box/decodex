@@ -3556,7 +3556,12 @@ fn history_entry_presented(
 				.when(!user, |body| body.w_full().pt(gpui::px(2.)))
 				.when(entry.kind == "instruction", |body| body.child(muted("Task input")))
 				.child(streamed_body.unwrap_or_else(|| {
-					markdown::render(&visible_text, &format!("message-{identity}"))
+					let key = format!("message-{identity}");
+					if entry.kind == "user" {
+						markdown::render_user_message(&visible_text, &key, None)
+					} else {
+						markdown::render(&visible_text, &key)
+					}
 				}))
 				.children(
 					entry
