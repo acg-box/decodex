@@ -12,7 +12,6 @@ use crate::{
 };
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
-	AccountProfileErrorDto, AccountProfileResult,
 };
 
 #[derive(IntoElement)]
@@ -49,26 +48,18 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String
 		return Some(("Sign in again.".into(), ERROR));
 	}
 
-	if let Some(result) = shell
+	if let Some(error) = shell
 		.account_activity
 		.get(&account.account_id)
 		.and_then(|activity| activity.current(account))
 		.and_then(|snapshot| snapshot.result.as_ref())
+		.and_then(account_profile::refresh_warning)
 	{
-		let error = match result {
-			AccountProfileResult::Cached { refresh_error, .. } => Some(*refresh_error),
-			AccountProfileResult::Unavailable { error, .. } => Some(*error),
-			_ => None,
-		};
-
-		if let Some(error) = error.filter(|error| *error != AccountProfileErrorDto::AccountChanged)
-		{
-			return Some(if account_profile::requires_login(error) {
-				("Sign in again to update activity.".into(), ERROR)
-			} else {
-				("Could not update activity.".into(), WARNING)
-			});
-		}
+		return Some(if account_profile::requires_login(error) {
+			("Sign in again to update activity.".into(), ERROR)
+		} else {
+			("Could not update activity.".into(), WARNING)
+		});
 	}
 
 	match account.lifecycle_readiness {
@@ -83,8 +74,6 @@ pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String
 		_ => match account.observed_state {
 			AccountObservedStateDto::PluginUnready =>
 				Some(("Account provider unavailable. Open Diagnostics.".into(), WARNING)),
-			AccountObservedStateDto::Unknown =>
-				Some(("Account status unavailable.".into(), WARNING)),
 			AccountObservedStateDto::Unavailable => Some(("Account unavailable.".into(), ERROR)),
 			_ => None,
 		},
@@ -139,6 +128,43 @@ mod tests {
 		shell.read_with(visual, |s, _| {
 			assert!(s.expanded_accounts.is_empty());
 			assert_eq!(s.accounts.rejection, Some(AccountCommandRejectionDto::CodexIsRunning));
+		});
+	}
+
+	#[gpui::test]
+	fn activity_warning_waits_for_a_failed_observation(cx: &mut TestAppContext) {
+		let (shell, visual) =
+			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+
+		shell.update(visual, |s, _| {
+			s.visual_accounts_and_health();
+			let mut account = s.accounts.accounts[0].clone();
+			let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+			let Some(AccountProfileResult::Current(profile)) = activity.snapshot.result.take()
+			else {
+				panic!("expected a cached profile fixture");
+			};
+			account.observed_state = AccountObservedStateDto::Unknown;
+			activity.snapshot.result = Some(AccountProfileResult::Cached {
+				profile,
+				refresh_error: AccountProfileErrorDto::ObservationPending,
+			});
+			assert!(activity.read_due(activity.captured_at + std::time::Duration::from_secs(2)));
+			assert_eq!(account_feedback::for_account(s, &account), None);
+			for error in [
+				AccountProfileErrorDto::ObservationPending,
+				AccountProfileErrorDto::ProviderUnavailable,
+			] {
+				let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+				activity.snapshot.result = Some(AccountProfileResult::Unavailable {
+					error,
+					email: AccountProfileEmailDto::Redacted,
+					plan_type: None,
+				});
+				let warning = (error == AccountProfileErrorDto::ProviderUnavailable)
+					.then(|| ("Could not update activity.".into(), WARNING));
+				assert_eq!(account_feedback::for_account(s, &account), warning);
+			}
 		});
 	}
 

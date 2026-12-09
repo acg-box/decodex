@@ -1427,13 +1427,14 @@ impl Shell {
 				crate::frame_trace::startup_once!("menu-overview-ready");
 			}
 		}
+		let now = std::time::Instant::now();
 		let next = self.accounts.accounts.iter().find(|account| {
 			let visible = self.menu_accounts.visible
 				|| (account_settings && self.expanded_accounts.contains(&account.account_id));
 			let stale = self
 				.account_activity
 				.get(&account.account_id)
-				.is_some_and(|activity| activity.captured_at.elapsed() >= Duration::from_secs(30));
+				.is_some_and(|activity| activity.read_due(now));
 			((visible || prefetch_generation.is_some()) && needs_initial_read(account))
 				|| (visible && stale)
 		});
@@ -1443,7 +1444,15 @@ impl Shell {
 			if selected.selected.as_ref() == Some(&account.account_id)
 				&& selected.selected_revision == Some(account.account_revision)
 			{
-				self.account_profile_controller.refresh();
+				if self
+					.account_activity
+					.get(&account.account_id)
+					.is_some_and(|activity| activity.observation_pending())
+				{
+					self.account_profile_controller.reread_cached();
+				} else {
+					self.account_profile_controller.refresh();
+				}
 			} else {
 				self.account_profile_controller
 					.select_at_revision(account.account_id.clone(), account.account_revision);
@@ -4554,14 +4563,13 @@ impl CodexSwitchControl {
 		}
 	}
 
-	fn symbol(self) -> workspace_symbols::Symbol {
-		use workspace_symbols::Symbol;
-		if self.pending {
-			Symbol::AccountSwitchPending
-		} else if self.current {
-			Symbol::AccountSwitchCurrent
+	fn highlight(self, accent: gpui::Rgba) -> Option<gpui::Rgba> {
+		if self.current {
+			Some(accent.opacity(0.12))
+		} else if self.pending {
+			Some(accent.opacity(0.06))
 		} else {
-			Symbol::AccountSwitch
+			None
 		}
 	}
 }
@@ -4574,19 +4582,23 @@ fn account_codex_switch_control(
 	let control = presentation.codex_switch;
 	let id = account.account_id.clone();
 	let key_id = id.clone();
+	let accent = ui_theme::ColorScheme::current().usage_chart_ink();
 	account_icon_action(
 		"account-codex-switch",
 		presentation.index,
 		control.label(),
-		control.symbol(),
+		workspace_symbols::Symbol::AccountSwitch,
 		control.enabled,
 		Tone::Neutral,
 	)
-	.when(control.current || control.pending, |button| button.opacity(1.))
-	.when(control.current, |button| {
-		let ink = ui_theme::ColorScheme::current().usage_chart_ink();
-		button.text_color(ink).bg(ink.opacity(0.12))
-	})
+	.when(
+		control.current
+			|| control.pending
+			|| (presentation.controls_busy && codex_switch_available(account)),
+		|button| button.opacity(1.),
+	)
+	.when_some(control.highlight(accent), |button, fill| button.bg(fill))
+	.when(control.current, |button| button.text_color(accent))
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
 		if control.enabled {

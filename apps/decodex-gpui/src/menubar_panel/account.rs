@@ -52,13 +52,14 @@ pub(super) fn summary(
 	if !needs_login || switch.current {
 		let target = id.clone();
 		let shell_ref = cx.weak_entity();
-		let ink = if switch.current { colors.accent() } else { colors.secondary };
+		let accent = colors.accent();
+		let ink = if switch.current { accent } else { colors.secondary };
 		controls = controls.child(
 			action(
 				"menu-codex-switch",
 				switch.label(),
 				switch.enabled && !needs_login,
-				icon(switch.symbol(), 13.).tint(ink),
+				icon(Symbol::AccountSwitch, 13.).tint(ink),
 				move |_, cx| {
 					let _ = shell_ref.update(cx, |s, sx| s.switch_codex_account(&target, None, sx));
 				},
@@ -67,8 +68,13 @@ pub(super) fn summary(
 				let id = id.clone();
 				move || format!("menu-codex-switch-{}", id.as_str())
 			})
-			.when(switch.current || switch.pending || busy, |button| button.opacity(1.))
-			.when(switch.current, |button| button.bg(ink.opacity(0.12)))
+			.when(
+				switch.current
+					|| switch.pending
+					|| (busy && shell::codex_switch_available(account)),
+				|button| button.opacity(1.),
+			)
+			.when_some(switch.highlight(accent), |button, fill| button.bg(fill))
 			.text_color(ink),
 		);
 	}
@@ -76,18 +82,21 @@ pub(super) fn summary(
 	if needs_login {
 		let account = account.clone();
 		let panel = panel.clone();
-		controls = controls.child(action(
-			"menu-reauth",
-			"Sign in again",
-			shell.account_login.is_some()
-				&& shell.account_login_task.is_none()
-				&& can_manage
-				&& account.credential_binding.is_some(),
-			icon(Symbol::AccountSignIn, 13.),
-			move |_, cx| {
-				let _ = panel.update(cx, |p, cx| p.choose_login(Some(account.clone()), cx));
-			},
-		));
+		let can_sign_in = shell.account_login.is_some()
+			&& shell.account_login_task.is_none()
+			&& account.credential_binding.is_some();
+		controls = controls.child(
+			action(
+				"menu-reauth",
+				"Sign in again",
+				can_sign_in && can_manage,
+				icon(Symbol::AccountSignIn, 13.),
+				move |_, cx| {
+					let _ = panel.update(cx, |p, cx| p.choose_login(Some(account.clone()), cx));
+				},
+			)
+			.when(busy && can_sign_in, |button| button.opacity(1.)),
+		);
 	} else {
 		let enabled = account.enabled;
 		let owner = cx.weak_entity();
@@ -104,6 +113,7 @@ pub(super) fn summary(
 						owner.update(cx, |s, sx| s.set_account_enabled(&power_id, !enabled, sx));
 				},
 			)
+			.when(busy, |button| button.opacity(1.))
 			.role(Role::Switch)
 			.aria_label(format!("Account {name} enabled for Decodex"))
 			.aria_toggled(if enabled {
@@ -127,10 +137,13 @@ pub(super) fn summary(
 			let _ = s.update(cx, |s, sx| s.logout_account(&target, sx));
 		},
 	)
+	.when(busy, |button| button.opacity(1.))
 	.text_color(if pending { colors.critical } else { colors.secondary });
-	let drag = can_manage && shell.accounts.accounts.len() > 1 && shell.accounts.routing.is_some();
+	let show_reorder = (can_manage || busy)
+		&& shell.accounts.accounts.len() > 1
+		&& shell.accounts.routing.is_some();
 	let held = panel.clone();
-	let reorder = div().flex_none().w(px(20.)).when(drag, |slot| {
+	let reorder = div().flex_none().w(px(20.)).when(show_reorder, |slot| {
 		let up = id.clone();
 		let down = id.clone();
 		let drag = AccountDrag {
@@ -147,27 +160,32 @@ pub(super) fn summary(
 					.text_color(colors.secondary.opacity(0.68))
 					.child(workspace_symbols::icon(Symbol::AccountReorder)),
 				"Drag to reorder accounts",
-				true,
+				can_manage,
 				|_, _| {},
 			)
 			.hover_hint("Drag to reorder accounts")
 			.opacity(f32::from(grabbed))
 			.group_hover(group.clone(), |style| style.opacity(1.))
 			.hover(move |s| s.text_color(colors.accent()))
-			.cursor(if grabbed { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
-			.on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
-				cx.stop_propagation();
-				crate::ui_motion::begin_interaction();
-				let _ = held.update(cx, |p, cx| {
-					p.rows.press(drag.clone(), e.position.y);
-					cx.notify();
-				});
-			})
-			.key_context("AccountOrder")
-			.on_action(cx.listener(move |s, _: &MoveAccountUp, _, sx| s.move_account(&up, -1, sx)))
-			.on_action(
-				cx.listener(move |s, _: &MoveAccountDown, _, sx| s.move_account(&down, 1, sx)),
-			),
+			.when(can_manage, |button| {
+				button
+					.cursor(if grabbed { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+					.on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
+						cx.stop_propagation();
+						crate::ui_motion::begin_interaction();
+						let _ = held.update(cx, |p, cx| {
+							p.rows.press(drag.clone(), e.position.y);
+							cx.notify();
+						});
+					})
+					.key_context("AccountOrder")
+					.on_action(
+						cx.listener(move |s, _: &MoveAccountUp, _, sx| s.move_account(&up, -1, sx)),
+					)
+					.on_action(cx.listener(move |s, _: &MoveAccountDown, _, sx| {
+						s.move_account(&down, 1, sx)
+					}))
+			}),
 		)
 	});
 	let feedback = (shell.account_status_target.as_ref() == Some(id))

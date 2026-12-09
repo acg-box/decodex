@@ -124,6 +124,12 @@ impl AccountProfileController {
 		queued
 	}
 
+	pub(crate) fn reread_cached(&self) {
+		if self.lock().queue_query() {
+			self.inner.notify.notify_one();
+		}
+	}
+
 	pub(crate) fn bind_session(&self, generation: u64, server_id: ServerId) {
 		let binding = SessionBinding { generation, server_id };
 		let mut state = self.lock();
@@ -416,6 +422,19 @@ pub(crate) fn requires_login(error: AccountProfileErrorDto) -> bool {
 			| AccountProfileErrorDto::AccessRejectedAfterRefresh
 			| AccountProfileErrorDto::Unauthorized
 	)
+}
+
+pub(crate) fn refresh_warning(result: &AccountProfileResult) -> Option<AccountProfileErrorDto> {
+	let error = match result {
+		AccountProfileResult::Current(_) => return None,
+		AccountProfileResult::Cached { refresh_error, .. } => *refresh_error,
+		AccountProfileResult::Unavailable { error, .. } => *error,
+	};
+	(!matches!(
+		error,
+		AccountProfileErrorDto::AccountChanged | AccountProfileErrorDto::ObservationPending
+	))
+	.then_some(error)
 }
 
 fn profile_matches(

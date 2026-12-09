@@ -1495,7 +1495,7 @@ impl<'de> Deserialize<'de> for AccountProfileDto {
 	}
 }
 
-/// Closed account-profile observation failure safe for a local client.
+/// Bounded status for an account profile without a current provider observation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountProfileErrorDto {
@@ -1519,6 +1519,8 @@ pub enum AccountProfileErrorDto {
 	AccessRejectedAfterRefresh,
 	/// The provider rejected the exact credential with HTTP 401.
 	Unauthorized,
+	/// The daemon has not finished its first observation for the account.
+	ObservationPending,
 	/// The fixed provider endpoint could not complete successfully.
 	ProviderUnavailable,
 	/// The bounded provider payload did not satisfy the profile contract.
@@ -1532,7 +1534,7 @@ pub enum AccountProfileErrorDto {
 pub enum AccountProfileResult {
 	/// A fresh provider observation was persisted before this response.
 	Current(Box<AccountProfileDto>),
-	/// A prior persisted snapshot is available after a typed refresh failure.
+	/// A prior persisted snapshot is available while a refresh is pending or after it failed.
 	Cached {
 		/// The latest persisted profile snapshot.
 		profile: Box<AccountProfileDto>,
@@ -1541,7 +1543,7 @@ pub enum AccountProfileResult {
 	},
 	/// No safe profile snapshot is available.
 	Unavailable {
-		/// Stable row-scoped failure.
+		/// The row-scoped reason a profile is unavailable.
 		error: AccountProfileErrorDto,
 		/// Explicitly redacted or visible current credential email.
 		email: AccountProfileEmailDto,
@@ -5812,6 +5814,7 @@ mod tests {
 
 		for (error, encoded) in [
 			(AccountProfileErrorDto::CredentialBusy, "credential_busy"),
+			(AccountProfileErrorDto::ObservationPending, "observation_pending"),
 			(AccountProfileErrorDto::UnsupportedPlan, "unsupported_plan"),
 			(AccountProfileErrorDto::RefreshRejected, "refresh_rejected"),
 			(AccountProfileErrorDto::RefreshAmbiguous, "refresh_ambiguous"),

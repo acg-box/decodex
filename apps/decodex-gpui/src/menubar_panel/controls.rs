@@ -18,12 +18,9 @@ impl Artwork {
 	fn interaction(self, hover: f32, press: f32) -> (f32, f32) {
 		use Symbol::*;
 		let (opacity, scale) = match self {
-			Self::Symbol(
-				AccountSwitch | AccountSwitchPending | PowerOn | PowerOff | AccountSignIn
-				| AccountLogout | Confirm,
-				..,
-			) => (0.85 + 0.15 * hover, 0.94),
-			Self::Symbol(AccountSwitchCurrent, ..) | Self::Notice(_) => (1., 0.94),
+			Self::Symbol(PowerOn | PowerOff | AccountSignIn | AccountLogout | Confirm, ..) =>
+				(0.85 + 0.15 * hover, 0.94),
+			Self::Symbol(AccountSwitch, ..) | Self::Notice(_) => (1., 0.94),
 			#[cfg(test)]
 			Self::Swatch(_) => (1., 0.94),
 			Self::Symbol(Close, ..) => (1., 0.9),
@@ -121,6 +118,16 @@ struct State {
 	replace: Tween,
 }
 
+impl State {
+	fn set_pressed(&mut self, pressed: bool, cx: &mut Context<Self>) {
+		if self.pressed != pressed {
+			ui_motion::begin_interaction();
+			self.pressed = pressed;
+			cx.notify();
+		}
+	}
+}
+
 impl RenderOnce for Button {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let id = Element::id(&self.base).expect("menu buttons have stable identifiers");
@@ -208,48 +215,43 @@ impl RenderOnce for Button {
 				}
 			})
 			.when(self.artwork.is_none() && press > 0., |b| b.opacity(1. - 0.30 * press))
-			.on_hover(move |hover, w, cx| {
+			.on_hover(move |hover, _, cx| {
 				if hover_state.read(cx).hovered != *hover {
 					ui_motion::begin_interaction();
-					hover_state.update(cx, |s, _| {
+					hover_state.update(cx, |s, cx| {
 						s.hovered = *hover;
 						if !*hover {
 							s.pressed = false;
 						}
+						cx.notify();
 					});
-					w.refresh();
 				}
 			})
-			.on_key_down(move |e, w, cx| {
+			.on_key_down(move |e, _, cx| {
 				if !e.keystroke.modifiers.modified()
 					&& ["space", "enter"].contains(&e.keystroke.key.as_str())
 					&& !e.is_held
 				{
-					key_down.update(cx, |s, _| s.pressed = true);
-					w.refresh();
+					key_down.update(cx, |s, cx| s.set_pressed(true, cx));
 				}
 			})
-			.capture_key_up(move |_, w, cx| {
+			.capture_key_up(move |_, _, cx| {
 				if state.read(cx).pressed {
-					state.update(cx, |s, _| s.pressed = false);
-					w.refresh();
+					state.update(cx, |s, cx| s.set_pressed(false, cx));
 				}
 			})
-			.on_mouse_down(MouseButton::Left, move |_, w, cx| {
-				down.update(cx, |s, _| s.pressed = true);
-				w.refresh();
+			.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+				down.update(cx, |s, cx| s.set_pressed(true, cx));
 			})
-			.capture_any_mouse_up(move |event, w, cx| {
+			.capture_any_mouse_up(move |event, _, cx| {
 				// A successful click consumes the bubble phase.
 				if event.button == MouseButton::Left && up.read(cx).pressed {
-					up.update(cx, |s, _| s.pressed = false);
-					w.refresh();
+					up.update(cx, |s, cx| s.set_pressed(false, cx));
 				}
 			})
-			.on_mouse_up_out(MouseButton::Left, move |_, w, cx| {
+			.on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
 				if outside.read(cx).pressed {
-					outside.update(cx, |s, _| s.pressed = false);
-					w.refresh();
+					outside.update(cx, |s, cx| s.set_pressed(false, cx));
 				}
 			})
 	}
@@ -423,6 +425,92 @@ mod tests {
 		assert_eq!(w.debug_bounds("row"), Some(bounds));
 		assert_eq!(ink(w).0, rest, "keyboard focus never fills the row with a highlight");
 		assert_eq!((row.get(), icon.get()), (2, 1));
+	}
+
+	#[gpui::test]
+	fn hover_and_press_feedback_stays_with_its_row(cx: &mut gpui::TestAppContext) {
+		use crate::ui_frame::{draw_current_frame, draw_frame};
+		struct Row {
+			selector: &'static str,
+			color: gpui::Rgba,
+			renders: Rc<Cell<usize>>,
+		}
+		impl Render for Row {
+			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+				self.renders.update(|count| count + 1);
+				let selector = self.selector;
+
+				div().child(
+					action(
+						"account-action",
+						"Account action",
+						true,
+						Artwork::Swatch(self.color),
+						|_, _| {},
+					)
+					.debug_selector(move || selector.into()),
+				)
+			}
+		}
+		struct Menu([gpui::Entity<Row>; 2]);
+		impl Render for Menu {
+			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+				div().flex().flex_col().children(self.0.iter().map(|row| {
+					row.clone().cached(StyleRefinement::default().w(px(160.)).h(px(24.)))
+				}))
+			}
+		}
+		let clicked = Rc::new(Cell::new(0));
+		let sibling = Rc::new(Cell::new(0));
+		let (_, visual) = cx.add_window_view(|_, cx| {
+			Menu([
+				cx.new(|_| Row {
+					selector: "first-account-action",
+					color: gpui::rgb(0x00ff00),
+					renders: clicked.clone(),
+				}),
+				cx.new(|_| Row {
+					selector: "second-account-action",
+					color: gpui::rgb(0xff0000),
+					renders: sibling.clone(),
+				}),
+			])
+		});
+		let settle = |visual: &mut gpui::VisualTestContext| {
+			visual.update(draw_current_frame);
+			visual.executor().advance_clock(Duration::from_millis(170));
+			visual.update(draw_frame);
+		};
+		settle(visual);
+		visual.simulate_mouse_move(gpui::point(px(80.), px(12.)), None, Default::default());
+		settle(visual);
+		let target = visual.debug_bounds("first-account-action").unwrap().center();
+		let resting_renders = (clicked.get(), sibling.get());
+		visual.simulate_mouse_move(target, None, Default::default());
+		settle(visual);
+		assert!(clicked.get() > resting_renders.0);
+		assert_eq!(sibling.get(), resting_renders.1, "only the hovered row needs to draw");
+
+		visual.simulate_mouse_down(target, MouseButton::Left, Default::default());
+		visual.update(draw_current_frame);
+		let sibling_after_down = sibling.get();
+		visual.executor().advance_clock(Duration::from_millis(90));
+		visual.update(draw_frame);
+		assert_eq!(
+			sibling.get(),
+			sibling_after_down,
+			"the press animation leaves the other row cached"
+		);
+		visual.update(|window, _| {
+			let swatches: Vec<_> = window
+				.painted_quads()
+				.into_iter()
+				.filter_map(|quad| quad.background.as_solid())
+				.filter(|color| color.s > 0.99)
+				.collect();
+			assert!(swatches.iter().any(|color| (color.h - 1. / 3.).abs() < 0.001 && (color.a - 0.7).abs() < 0.001));
+			assert!(swatches.iter().any(|color| color.h.abs() < 0.001 && color.a == 1.));
+		});
 	}
 
 	#[gpui::test]

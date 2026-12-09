@@ -1,5 +1,5 @@
 //! Account activity uses the menu-bar label/value hierarchy within the Settings card.
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::ui_motion::HoverHint as _;
 use gpui::{
@@ -63,9 +63,33 @@ impl AccountActivity {
 					&& matches!(
 						snapshot.result,
 						Some(AccountProfileResult::Unavailable { error, .. })
-							if error != AccountProfileErrorDto::AccountChanged
+							if !matches!(error, AccountProfileErrorDto::AccountChanged | AccountProfileErrorDto::ObservationPending)
 					)
 			})
+	}
+
+	pub(super) fn observation_pending(&self) -> bool {
+		matches!(
+			self.snapshot.result,
+			Some(
+				AccountProfileResult::Cached {
+					refresh_error: AccountProfileErrorDto::ObservationPending,
+					..
+				} | AccountProfileResult::Unavailable {
+					error: AccountProfileErrorDto::ObservationPending,
+					..
+				}
+			)
+		)
+	}
+
+	pub(super) fn read_due(&self, now: Instant) -> bool {
+		let interval = if self.observation_pending() {
+			Duration::from_secs(2)
+		} else {
+			Duration::from_secs(30)
+		};
+		now - self.captured_at >= interval
 	}
 
 	fn profile(snapshot: &AccountProfileSnapshot) -> Option<&AccountProfileDto> {
