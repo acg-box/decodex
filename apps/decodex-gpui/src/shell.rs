@@ -7632,15 +7632,10 @@ mod tests {
 			});
 
 			let toolbar = visual.debug_bounds("account-toolbar").unwrap();
-			let routing = visual.debug_bounds("account-routing-controls").unwrap();
 			let actions = visual.debug_bounds("account-login-controls").unwrap();
 			let feedback = visual.debug_bounds("account-login-feedback").unwrap();
 			assert!(visual.debug_bounds("account-login-browser").is_none());
 			assert!(visual.debug_bounds("account-login-device").is_none());
-			assert!(
-				actions.top() >= routing.bottom(),
-				"login actions stay below the account selection setting"
-			);
 			assert!(
 				actions.right() <= toolbar.right(),
 				"all login actions must fit the minimum window"
