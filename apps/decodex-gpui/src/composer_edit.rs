@@ -1,7 +1,10 @@
 //! Undo and redo for the conversation draft.
 use std::time::{Duration, Instant};
 
-use crate::composer_input::{ComposerInput, Context, Range, Redo, Undo, Window};
+use crate::composer_input::{
+	ComposerInput, Context, DeleteToEndOfParagraph, InsertNewlineBeforeCaret, InsertTab,
+	PasteDeletedText, Range, Redo, Transpose, Undo, Window, next_boundary, previous_boundary,
+};
 use decodex_protocol::PromptDraft;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9,6 +12,7 @@ pub(super) enum EditGroup {
 	Typing,
 	Backspace,
 	Delete,
+	Kill,
 }
 
 pub(super) enum Edit {
@@ -95,6 +99,91 @@ impl ComposerInput {
 		if let Some(snapshot) = self.redo.pop() {
 			self.undo.push(self.snapshot());
 			self.restore(snapshot, cx);
+		}
+	}
+
+	pub(super) fn delete_to_end_of_paragraph(
+		&mut self,
+		_: &DeleteToEndOfParagraph,
+		_: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let mut range = self.replacement_range(None);
+		if range.is_empty() {
+			let remaining = &self.content[range.start..];
+			range.end += match remaining.find('\n') {
+				Some(0) => 1,
+				Some(end) => end,
+				None => remaining.len(),
+			};
+		}
+		if range.is_empty() {
+			return;
+		}
+		let copy =
+			(!self.secret && !self.is_composing()).then(|| self.content[range.clone()].to_owned());
+		let append = self.edit_group.is_some_and(|(kind, at)| {
+			kind == EditGroup::Kill && at.elapsed() <= Duration::from_secs(1)
+		});
+		if self.replace_bytes(range, "", Edit::Group(EditGroup::Kill), cx)
+			&& let Some(copy) = copy
+		{
+			if !append {
+				self.deleted_text.clear();
+			}
+			self.deleted_text.push_str(&copy);
+		}
+	}
+
+	pub(super) fn paste_deleted_text(
+		&mut self,
+		_: &PasteDeletedText,
+		_: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		if !self.secret && !self.deleted_text.is_empty() {
+			let text = self.deleted_text.clone();
+			self.replace_bytes(self.replacement_range(None), &text, Edit::Replace, cx);
+		}
+	}
+
+	pub(super) fn transpose(&mut self, _: &Transpose, _: &mut Window, cx: &mut Context<Self>) {
+		if !self.selected_range.is_empty() || self.is_composing() {
+			return;
+		}
+		let cursor = self.cursor_offset();
+		let (middle, end) =
+			if cursor == self.content.len() || self.content[cursor..].starts_with('\n') {
+				(previous_boundary(&self.content, cursor), cursor)
+			} else {
+				(cursor, next_boundary(&self.content, cursor))
+			};
+		let start = previous_boundary(&self.content, middle);
+		if start < middle {
+			let replacement =
+				format!("{}{}", &self.content[middle..end], &self.content[start..middle]);
+			self.replace_bytes(start..end, &replacement, Edit::Replace, cx);
+		}
+	}
+
+	pub(super) fn insert_newline_before_caret(
+		&mut self,
+		_: &InsertNewlineBeforeCaret,
+		_: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		if self.appearance.multiline() {
+			let range = self.replacement_range(None);
+			let start = range.start;
+			if self.replace_bytes(range, "\n", Edit::Replace, cx) {
+				self.move_to(start, cx);
+			}
+		}
+	}
+
+	pub(super) fn insert_tab(&mut self, _: &InsertTab, _: &mut Window, cx: &mut Context<Self>) {
+		if self.appearance.multiline() {
+			self.replace_bytes(self.replacement_range(None), "\t", Edit::Replace, cx);
 		}
 	}
 }

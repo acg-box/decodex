@@ -1,5 +1,5 @@
 //! Standard text navigation and deletion; no editor modes or extra UI.
-use gpui::{Div, InteractiveElement as _, Stateful};
+use gpui::{Div, InteractiveElement as _, Stateful, px};
 
 use crate::composer_input::{App, ComposerInput, Context, KeyBinding, text, word_boundary};
 
@@ -10,6 +10,10 @@ enum Navigation {
 	Select(Boundary),
 	Delete(Boundary),
 	Vertical(f32, bool),
+	Page(f32, bool),
+	ScrollPage(f32),
+	ScrollDocument(f32),
+	CenterCaret,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +24,8 @@ enum Boundary {
 	LineEnd,
 	ParagraphStart,
 	ParagraphEnd,
+	PreviousParagraphStart,
+	NextParagraphEnd,
 	DocumentStart,
 	DocumentEnd,
 }
@@ -35,11 +41,14 @@ impl ComposerInput {
 			Boundary::WordEnd => word_boundary(&self.content, cursor, true),
 			Boundary::DocumentStart => 0,
 			Boundary::DocumentEnd => self.content.len(),
-			Boundary::ParagraphStart => {
+			Boundary::ParagraphStart => self.content[..cursor].rfind('\n').map_or(0, |i| i + 1),
+			Boundary::ParagraphEnd =>
+				self.content[cursor..].find('\n').map_or(self.content.len(), |i| cursor + i),
+			Boundary::PreviousParagraphStart => {
 				let before = &self.content[..cursor];
 				before.strip_suffix('\n').unwrap_or(before).rfind('\n').map_or(0, |i| i + 1)
 			},
-			Boundary::ParagraphEnd => {
+			Boundary::NextParagraphEnd => {
 				let start = cursor + usize::from(self.content[cursor..].starts_with('\n'));
 				self.content[start..].find('\n').map_or(self.content.len(), |i| start + i)
 			},
@@ -66,6 +75,16 @@ impl ComposerInput {
 
 		(offset, false)
 	}
+
+	fn center_caret(&mut self, cx: &mut Context<Self>) {
+		if let (Some(lines), Some(bounds)) = (&self.last_layout, self.last_bounds) {
+			let caret = text::caret_position(lines, self.cursor_offset(), self.caret_after_wrap);
+			self.text_offset =
+				(caret.y + px(super::BODY_LINE_HEIGHT / 2.) - bounds.size.height / 2.).max(px(0.));
+			self.scroll_manually = true;
+			cx.notify();
+		}
+	}
 }
 
 pub(crate) fn shortcut_motion(action: &dyn gpui::Action) -> Option<String> {
@@ -79,6 +98,24 @@ pub(crate) fn shortcut_motion(action: &dyn gpui::Action) -> Option<String> {
 			if *select { "Select" } else { "Move" },
 			if *d < 0. { "Up" } else { "Down" }
 		),
+		Navigation::Page(d, select) => format!(
+			"{}Page{}",
+			if *select { "Select" } else { "Move" },
+			if *d < 0. { "Up" } else { "Down" }
+		),
+		Navigation::ScrollPage(d) =>
+			if *d < 0. {
+				"ScrollPageUp".to_owned()
+			} else {
+				"ScrollPageDown".to_owned()
+			},
+		Navigation::ScrollDocument(d) =>
+			if *d < 0. {
+				"ScrollToDocumentStart".to_owned()
+			} else {
+				"ScrollToDocumentEnd".to_owned()
+			},
+		Navigation::CenterCaret => "CenterCaret".to_owned(),
 	})
 }
 
@@ -86,39 +123,71 @@ pub(super) fn bind_keys(cx: &mut App) {
 	use Boundary::*;
 	use Navigation::*;
 
+	let standard = [
+		("alt-left", Move(WordStart)),
+		("alt-right", Move(WordEnd)),
+		("alt-shift-left", Select(WordStart)),
+		("alt-shift-right", Select(WordEnd)),
+		("cmd-left", Move(LineStart)),
+		("cmd-right", Move(LineEnd)),
+		("cmd-shift-left", Select(LineStart)),
+		("cmd-shift-right", Select(LineEnd)),
+		("alt-up", Move(PreviousParagraphStart)),
+		("alt-down", Move(NextParagraphEnd)),
+		("alt-shift-up", Select(PreviousParagraphStart)),
+		("alt-shift-down", Select(NextParagraphEnd)),
+		("cmd-up", Move(DocumentStart)),
+		("cmd-down", Move(DocumentEnd)),
+		("cmd-shift-up", Select(DocumentStart)),
+		("cmd-shift-down", Select(DocumentEnd)),
+		("home", if cfg!(target_os = "macos") { ScrollDocument(-1.) } else { Move(DocumentStart) }),
+		("end", if cfg!(target_os = "macos") { ScrollDocument(1.) } else { Move(DocumentEnd) }),
+		("shift-home", Select(DocumentStart)),
+		("shift-end", Select(DocumentEnd)),
+		("up", Vertical(-1.0, false)),
+		("down", Vertical(1.0, false)),
+		("shift-up", Vertical(-1.0, true)),
+		("shift-down", Vertical(1.0, true)),
+		("pageup", ScrollPage(-1.0)),
+		("pagedown", ScrollPage(1.0)),
+		("alt-pageup", Page(-1.0, false)),
+		("alt-pagedown", Page(1.0, false)),
+		("shift-pageup", Page(-1.0, true)),
+		("shift-pagedown", Page(1.0, true)),
+		("alt-backspace", Delete(WordStart)),
+		("alt-delete", Delete(WordEnd)),
+		("cmd-backspace", Delete(LineStart)),
+		("cmd-delete", Delete(LineEnd)),
+	];
+	let macos = [
+		("ctrl-a", Move(ParagraphStart)),
+		("ctrl-e", Move(ParagraphEnd)),
+		("ctrl-shift-a", Select(ParagraphStart)),
+		("ctrl-shift-e", Select(ParagraphEnd)),
+		("ctrl-left", Move(LineStart)),
+		("ctrl-right", Move(LineEnd)),
+		("ctrl-shift-left", Select(LineStart)),
+		("ctrl-shift-right", Select(LineEnd)),
+		("ctrl-alt-b", Move(WordStart)),
+		("ctrl-alt-f", Move(WordEnd)),
+		("ctrl-alt-shift-b", Select(WordStart)),
+		("ctrl-alt-shift-f", Select(WordEnd)),
+		("ctrl-p", Vertical(-1.0, false)),
+		("ctrl-n", Vertical(1.0, false)),
+		("ctrl-shift-p", Vertical(-1.0, true)),
+		("ctrl-shift-n", Vertical(1.0, true)),
+		("ctrl-up", ScrollPage(-1.0)),
+		("ctrl-down", ScrollPage(1.0)),
+		("ctrl-v", Page(1.0, false)),
+		("ctrl-shift-v", Page(1.0, true)),
+		("ctrl-l", CenterCaret),
+		("ctrl-alt-backspace", Delete(WordStart)),
+	];
 	cx.bind_keys(
-		[
-			("alt-left", Move(WordStart)),
-			("alt-right", Move(WordEnd)),
-			("alt-shift-left", Select(WordStart)),
-			("alt-shift-right", Select(WordEnd)),
-			("cmd-left", Move(LineStart)),
-			("cmd-right", Move(LineEnd)),
-			("cmd-shift-left", Select(LineStart)),
-			("cmd-shift-right", Select(LineEnd)),
-			("alt-up", Move(ParagraphStart)),
-			("alt-down", Move(ParagraphEnd)),
-			("alt-shift-up", Select(ParagraphStart)),
-			("alt-shift-down", Select(ParagraphEnd)),
-			("cmd-up", Move(DocumentStart)),
-			("cmd-down", Move(DocumentEnd)),
-			("cmd-shift-up", Select(DocumentStart)),
-			("cmd-shift-down", Select(DocumentEnd)),
-			("home", Move(DocumentStart)),
-			("end", Move(DocumentEnd)),
-			("shift-home", Select(DocumentStart)),
-			("shift-end", Select(DocumentEnd)),
-			("up", Vertical(-1.0, false)),
-			("down", Vertical(1.0, false)),
-			("shift-up", Vertical(-1.0, true)),
-			("shift-down", Vertical(1.0, true)),
-			("alt-backspace", Delete(WordStart)),
-			("alt-delete", Delete(WordEnd)),
-			("cmd-backspace", Delete(LineStart)),
-			("cmd-delete", Delete(LineEnd)),
-		]
-		.into_iter()
-		.map(|(key, motion)| KeyBinding::new(key, motion, Some("ComposerInput"))),
+		standard
+			.into_iter()
+			.chain(macos.into_iter().filter(|_| cfg!(target_os = "macos")))
+			.map(|(key, motion)| KeyBinding::new(key, motion, Some("ComposerInput"))),
 	);
 }
 
@@ -130,6 +199,26 @@ pub(super) fn bind_actions(input: Stateful<Div>, cx: &mut Context<ComposerInput>
 			input.delete_to(input.boundary(boundary).0, None, cx);
 		},
 		Navigation::Vertical(direction, extend) => input.vertical(direction, extend, cx),
+		Navigation::Page(direction, extend) => {
+			let rows = input.last_bounds.map_or(1., |bounds| {
+				(f32::from(bounds.size.height) / super::BODY_LINE_HEIGHT).floor().max(1.)
+			});
+			input.vertical(direction * rows, extend, cx);
+		},
+		Navigation::ScrollPage(direction) | Navigation::ScrollDocument(direction) => {
+			if let (Some(bounds), Some(lines)) = (input.last_bounds, &input.last_layout) {
+				let end = (text::height(lines) - bounds.size.height).max(px(0.));
+				let amount = if matches!(*action, Navigation::ScrollPage(_)) {
+					bounds.size.height
+				} else {
+					end
+				};
+				input.text_offset = (input.text_offset + amount * direction).clamp(px(0.), end);
+				input.scroll_manually = true;
+				cx.notify();
+			}
+		},
+		Navigation::CenterCaret => input.center_caret(cx),
 	}))
 }
 
@@ -190,6 +279,105 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_keystrokes("left left up up");
 		input.read_with(visual, |input, _| assert_eq!(input.selected_range, 4..4));
+	}
+
+	#[cfg(target_os = "macos")]
+	#[gpui::test]
+	fn control_a_and_e_use_the_current_paragraph_across_soft_wraps(cx: &mut gpui::TestAppContext) {
+		cx.update(composer_input::bind_keys);
+		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+		visual.simulate_resize(gpui::size(gpui::px(205.), gpui::px(300.)));
+		let prefix = "before\n";
+		let paragraph = "这是需要自动换行的中文草稿，Wrap selection。";
+		let draft = format!("{prefix}{paragraph}\nafter");
+		let start = prefix.len();
+		let end = start + paragraph.len();
+		visual.update(|window, cx| {
+			window.focus(&input.focus_handle(cx), cx);
+			input.update(cx, |input, cx| {
+				input.set_content(&draft, cx);
+				input.move_to(end, cx);
+			});
+			crate::ui_frame::draw_current_frame(window, cx);
+		});
+
+		visual.simulate_keystrokes("cmd-left");
+		input.read_with(visual, |input, _| assert!(input.cursor_offset() > start));
+		visual.simulate_keystrokes("ctrl-a ctrl-a");
+		input.read_with(visual, |input, _| assert_eq!(input.selected_range, start..start));
+		visual.simulate_keystrokes("ctrl-e ctrl-e");
+		input.read_with(visual, |input, _| assert_eq!(input.selected_range, end..end));
+		visual.simulate_keystrokes("ctrl-shift-a");
+		input.read_with(visual, |input, _| {
+			assert_eq!(input.selected_passage().as_deref(), Some(paragraph))
+		});
+		visual.simulate_keystrokes("ctrl-shift-e");
+		input.read_with(visual, |input, _| assert_eq!(input.selected_range, end..end));
+	}
+
+	#[cfg(target_os = "macos")]
+	#[gpui::test]
+	fn control_line_edits_keep_the_draft_and_undo_consistent(cx: &mut gpui::TestAppContext) {
+		cx.update(composer_input::bind_keys);
+		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+		let first = "中👩‍💻";
+		let draft = format!("{first} tail\nnext");
+		visual.update(|window, cx| {
+			window.focus(&input.focus_handle(cx), cx);
+			input.update(cx, |input, cx| {
+				input.set_content(&draft, cx);
+				input.move_to(first.len(), cx);
+			});
+			crate::ui_frame::draw_current_frame(window, cx);
+		});
+
+		visual.simulate_keystrokes("ctrl-k ctrl-k");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), format!("{first}next")));
+		visual.simulate_keystrokes("ctrl-y");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), draft));
+		visual.simulate_keystrokes("cmd-z cmd-z");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), draft));
+		visual.simulate_keystrokes("cmd-shift-z");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), format!("{first}next")));
+		visual.simulate_keystrokes("ctrl-o");
+		input.read_with(visual, |input, _| {
+			assert_eq!(input.content(), format!("{first}\nnext"));
+			assert_eq!(input.cursor_offset(), first.len());
+		});
+		visual.simulate_keystrokes("ctrl-t");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), "👩‍💻中\nnext"));
+		visual.simulate_keystrokes("alt-enter ctrl-enter shift-enter");
+		input.read_with(visual, |input, _| assert_eq!(input.content(), "👩‍💻中\n\n\n\nnext"));
+	}
+
+	#[cfg(target_os = "macos")]
+	#[gpui::test]
+	fn paging_scrolls_the_draft_without_moving_the_caret(cx: &mut gpui::TestAppContext) {
+		cx.update(composer_input::bind_keys);
+		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+		visual.simulate_resize(gpui::size(gpui::px(400.), gpui::px(110.)));
+		let draft = "A line\n".repeat(50);
+		visual.update(|window, cx| {
+			window.focus(&input.focus_handle(cx), cx);
+			input.update(cx, |input, cx| {
+				input.set_content(&draft, cx);
+				input.move_to(2, cx);
+			});
+			crate::ui_frame::draw_current_frame(window, cx);
+		});
+
+		visual.simulate_keystrokes("pagedown");
+		input.read_with(visual, |input, _| {
+			assert_eq!(input.cursor_offset(), 2);
+			assert!(input.text_offset > gpui::px(0.));
+		});
+		visual.simulate_keystrokes("home");
+		input.read_with(visual, |input, _| {
+			assert_eq!(input.cursor_offset(), 2);
+			assert_eq!(input.text_offset, gpui::px(0.));
+		});
+		visual.simulate_keystrokes("alt-pagedown");
+		input.read_with(visual, |input, _| assert!(input.cursor_offset() > 2));
 	}
 
 	#[test]

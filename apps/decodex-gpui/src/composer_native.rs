@@ -36,6 +36,7 @@ impl ComposerInput {
 
 		self.undo.clear();
 		self.redo.clear();
+		self.deleted_text.clear();
 		self.edit_group = None;
 		self.changed(cx);
 

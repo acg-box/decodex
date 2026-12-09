@@ -57,6 +57,11 @@ gpui::actions!(
 		Copy,
 		Undo,
 		Redo,
+		DeleteToEndOfParagraph,
+		PasteDeletedText,
+		Transpose,
+		InsertNewlineBeforeCaret,
+		InsertTab,
 		SubmitComposer,
 	]
 );
@@ -123,6 +128,7 @@ pub(crate) struct ComposerInput {
 	secret: bool,
 	undo: Vec<Snapshot>,
 	redo: Vec<Snapshot>,
+	deleted_text: String,
 	edit_group: Option<(EditGroup, Instant)>,
 }
 impl ComposerInput {
@@ -199,12 +205,14 @@ impl ComposerInput {
 			secret: false,
 			undo: vec![],
 			redo: vec![],
+			deleted_text: String::new(),
 			edit_group: None,
 		}
 	}
 
 	pub(crate) fn obscure(&mut self) {
 		self.secret = true;
+		self.deleted_text.clear();
 	}
 
 	pub(crate) fn set_placeholder(
@@ -256,6 +264,7 @@ impl ComposerInput {
 	}
 
 	pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
+		self.deleted_text.clear();
 		if self.content.is_empty() && self.native_part.is_none() {
 			return;
 		}
@@ -286,6 +295,7 @@ impl ComposerInput {
 		self.native_part = None;
 
 		self.cursor.reset_motion();
+		self.deleted_text.clear();
 		self.replace_bytes(0..self.content.len(), value, Edit::Replace, cx);
 		self.undo.clear();
 		self.redo.clear();
@@ -410,7 +420,9 @@ impl ComposerInput {
 	}
 
 	fn insert_newline(&mut self, _: &InsertNewline, _: &mut Window, cx: &mut Context<Self>) {
-		self.replace_bytes(self.replacement_range(None), "\n", Edit::Replace, cx);
+		if self.appearance.multiline() {
+			self.replace_bytes(self.replacement_range(None), "\n", Edit::Replace, cx);
+		}
 	}
 
 	fn show_character_palette(
@@ -810,6 +822,11 @@ impl ComposerInput {
 			.on_action(cx.listener(Self::paste_plain_text))
 			.on_action(cx.listener(Self::cut))
 			.on_action(cx.listener(Self::copy))
+			.on_action(cx.listener(Self::delete_to_end_of_paragraph))
+			.on_action(cx.listener(Self::paste_deleted_text))
+			.on_action(cx.listener(Self::transpose))
+			.on_action(cx.listener(Self::insert_newline_before_caret))
+			.on_action(cx.listener(Self::insert_tab))
 			.on_action(cx.listener(|s, _: &SubmitComposer, _, cx| {
 				if !s.is_composing() {
 					cx.propagate();
@@ -1030,6 +1047,23 @@ pub(crate) fn bind_keys(cx: &mut App) {
 		KeyBinding::new("cmd-enter", NoAction, Some("AsyncQuestion > ComposerInput")),
 		KeyBinding::new("cmd-z", Undo, Some("ComposerInput")),
 		KeyBinding::new("cmd-shift-z", Redo, Some("ComposerInput")),
+	]);
+	#[cfg(target_os = "macos")]
+	cx.bind_keys([
+		KeyBinding::new("ctrl-b", Left, Some("ComposerInput")),
+		KeyBinding::new("ctrl-f", Right, Some("ComposerInput")),
+		KeyBinding::new("ctrl-shift-b", SelectLeft, Some("ComposerInput")),
+		KeyBinding::new("ctrl-shift-f", SelectRight, Some("ComposerInput")),
+		KeyBinding::new("ctrl-h", Backspace, Some("ComposerInput")),
+		KeyBinding::new("ctrl-d", Delete, Some("ComposerInput")),
+		KeyBinding::new("ctrl-k", DeleteToEndOfParagraph, Some("ComposerInput")),
+		KeyBinding::new("ctrl-y", PasteDeletedText, Some("ComposerInput")),
+		KeyBinding::new("ctrl-t", Transpose, Some("ComposerInput")),
+		KeyBinding::new("ctrl-o", InsertNewlineBeforeCaret, Some("ComposerInput")),
+		KeyBinding::new("alt-tab", InsertTab, Some("ComposerInput")),
+		KeyBinding::new("alt-enter", InsertNewline, Some("ComposerInput")),
+		KeyBinding::new("ctrl-enter", InsertNewline, Some("ComposerInput")),
+		KeyBinding::new("cmd-shift-v", PastePlainText, Some("ComposerInput")),
 	]);
 }
 
