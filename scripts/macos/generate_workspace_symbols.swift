@@ -27,8 +27,6 @@ let symbols = [
     "document": "doc.text",
     "copy": "rectangle.portrait.on.rectangle.portrait",
     "link": "link",
-    "account-switch-current": "person.crop.circle.badge.checkmark",
-    "account-switch-pending": "person.crop.circle.badge.ellipsis",
     "power-on": "power",
     "power-off": "power",
     "lock": "lock.fill",
@@ -135,13 +133,13 @@ for (name, symbolName) in symbols {
             ? NSColor(srgbRed: 200.0/255, green: 50.0/255, blue: 50.0/255, alpha: 1)
         : name == "bell-attention" || name == "account-warning-amber"
             ? NSColor(srgbRed: 149.0/255, green: 96.0/255, blue: 24.0/255, alpha: 1)
-        : name == "bell-info" || name == "account-switch-current" || name == "power-on"
+        : name == "bell-info" || name == "power-on"
             ? NSColor(srgbRed: 59.0/255, green: 96.0/255, blue: 187.0/255, alpha: 1)
         : NSColor(srgbRed: 63.0/255, green: 61.0/255, blue: 71.0/255, alpha: 1)
     (light ? lightColor : name == "send" ? NSColor(srgbRed: 0.04, green: 0.04, blue: 0.06, alpha: 1)
         : name == "account-warning" || name == "bell-error" ? NSColor(srgbRed: 239.0/255, green: 68.0/255, blue: 68.0/255, alpha: 1)
         : name == "bell-attention" || name == "account-warning-amber" ? NSColor(srgbRed: 224.0/255, green: 181.0/255, blue: 111.0/255, alpha: 1)
-        : name == "bell-info" || name == "account-switch-current" || name == "power-on" ? NSColor(srgbRed: 139.0/255, green: 170.0/255, blue: 247.0/255, alpha: 1)
+        : name == "bell-info" || name == "power-on" ? NSColor(srgbRed: 139.0/255, green: 170.0/255, blue: 247.0/255, alpha: 1)
         : NSColor(srgbRed: 0.88, green: 0.86, blue: 0.90, alpha: 1)).setFill()
     NSRect(x: 0, y: 0, width: 16, height: 16).fill(using: .sourceAtop)
     NSGraphicsContext.restoreGraphicsState()

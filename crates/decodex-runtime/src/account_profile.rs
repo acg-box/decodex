@@ -23,7 +23,7 @@ pub(crate) enum AccountProfileRuntimeResult {
 	Unavailable { claims: AccountProfileClaimsView, error: AccountProfileRuntimeError },
 }
 
-/// Closed profile failure that cannot carry provider bodies, tokens, or raw errors.
+/// Bounded status for a profile without a current observation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AccountProfileRuntimeError {
 	AccountUnavailable,
@@ -35,6 +35,7 @@ pub(crate) enum AccountProfileRuntimeError {
 	RefreshAmbiguous,
 	AccessRejectedAfterRefresh,
 	Unauthorized,
+	ObservationPending,
 	ProviderUnavailable,
 	ProtocolUnavailable,
 	AccountChanged,
@@ -187,6 +188,7 @@ impl AccountProfileRuntime {
 		account_id: &AccountId,
 		include_email: bool,
 		status: Option<AccountProfileRefreshStatus>,
+		initial_observation_pending: bool,
 	) -> AccountProfileRuntimeResult {
 		let account = match self.store.read_account_registry(Some(account_id), 1).await {
 			Ok(accounts) => match accounts.into_iter().next() {
@@ -212,7 +214,15 @@ impl AccountProfileRuntime {
 				.unsettled_operation
 				.as_ref()
 				.and_then(|operation| recovery_profile_error(operation.recovery_code.as_deref()))
-				.or(Some(AccountProfileRuntimeError::ProviderUnavailable)),
+				.or(Some(
+					if initial_observation_pending
+						&& crate::account_observation::account_observation_is_schedulable(&account)
+					{
+						AccountProfileRuntimeError::ObservationPending
+					} else {
+						AccountProfileRuntimeError::ProviderUnavailable
+					},
+				)),
 		};
 
 		if refresh_error == Some(AccountProfileRuntimeError::UnsupportedPlan) {

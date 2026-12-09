@@ -1,7 +1,9 @@
 use serde_json::Value;
 
 use crate::{
-	account_profile::{AccountProfileRuntime, AccountProfileRuntimeResult},
+	account_profile::{
+		AccountProfileRuntime, AccountProfileRuntimeError, AccountProfileRuntimeResult,
+	},
 	account_service::tests::{
 		self, AccountCommandKind, AccountCommandReceiptClaim, AccountId, AccountLifecycleError,
 		AccountOperationId, AccountOperationKind, AccountOperationPhase,
@@ -343,6 +345,43 @@ async fn excluded_plan_rows_do_not_claim_admission_readiness() {
 }
 
 #[tokio::test]
+async fn profile_observation_pending_keeps_cache_and_yields_to_observed_failure() {
+	let (_directory, store, service) = fixture().await;
+	let (account, binding) = legacy_account(&store, &service, 1, Some("pro"), false).await;
+	let revision = service.inspect(&account).await.unwrap().account.revision;
+	let profiles = AccountProfileRuntime::new(store, Arc::clone(&service.credentials));
+	assert!(matches!(
+		profiles.read_cached(&account, false, None, true).await,
+		AccountProfileRuntimeResult::Unavailable {
+			error: AccountProfileRuntimeError::ObservationPending,
+			..
+		}
+	));
+
+	profiles
+		.observe_provider_profile(&account, revision, binding.provider, observed_profile())
+		.await;
+	assert!(matches!(
+		profiles.read_cached(&account, false, None, true).await,
+		AccountProfileRuntimeResult::Cached {
+			refresh_error: AccountProfileRuntimeError::ObservationPending,
+			..
+		}
+	));
+
+	let failure = profiles
+		.status_after_failure(&account, revision, AccountProfileRuntimeError::ProviderUnavailable)
+		.await;
+	assert!(matches!(
+		profiles.read_cached(&account, false, Some(failure), true).await,
+		AccountProfileRuntimeResult::Cached {
+			refresh_error: AccountProfileRuntimeError::ProviderUnavailable,
+			..
+		}
+	));
+}
+
+#[tokio::test]
 async fn changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt() {
 	for (plan, pat) in [("free", false), ("free", true), ("sci_plus", false), ("sci_plus", true)] {
 		let (_directory, store, service) = fixture().await;
@@ -443,7 +482,7 @@ async fn changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt
 			Err(AccountLifecycleError::UnsupportedPlan)
 		));
 
-		let profile = profiles.read_cached(&account, false, None).await;
+		let profile = profiles.read_cached(&account, false, None, true).await;
 
 		assert!(matches!(profile,
 			AccountProfileRuntimeResult::Unavailable{ claims, error: crate::account_profile::AccountProfileRuntimeError::UnsupportedPlan }

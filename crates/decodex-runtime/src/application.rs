@@ -3836,6 +3836,8 @@ const fn account_profile_error_dto(error: AccountProfileRuntimeError) -> Account
 		AccountProfileRuntimeError::AccessRejectedAfterRefresh =>
 			AccountProfileErrorDto::AccessRejectedAfterRefresh,
 		AccountProfileRuntimeError::Unauthorized => AccountProfileErrorDto::Unauthorized,
+		AccountProfileRuntimeError::ObservationPending =>
+			AccountProfileErrorDto::ObservationPending,
 		AccountProfileRuntimeError::ProviderUnavailable =>
 			AccountProfileErrorDto::ProviderUnavailable,
 		AccountProfileRuntimeError::ProtocolUnavailable =>

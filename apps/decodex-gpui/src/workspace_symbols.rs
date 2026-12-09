@@ -25,7 +25,7 @@ macro_rules! symbol_sources {
 	]};
 }
 
-static TEMPLATES: LazyLock<[String; 67]> = LazyLock::new(|| {
+static TEMPLATES: LazyLock<[String; 65]> = LazyLock::new(|| {
 	let sources = symbol_sources![
 		"sidebar",
 		"graph",
@@ -48,8 +48,6 @@ static TEMPLATES: LazyLock<[String; 67]> = LazyLock::new(|| {
 		"account-switch",
 		"account-logout",
 		"confirm",
-		"account-switch-current",
-		"account-switch-pending",
 		"power-on",
 		"power-off",
 		"eye",
@@ -126,8 +124,6 @@ pub(crate) enum Symbol {
 	AccountSwitch,
 	AccountLogout,
 	Confirm,
-	AccountSwitchCurrent,
-	AccountSwitchPending,
 	PowerOn,
 	PowerOff,
 	Eye,

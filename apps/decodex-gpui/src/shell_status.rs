@@ -297,43 +297,20 @@ impl Shell {
 	}
 
 	fn profile_notifications(&self, notices: &mut Vec<Notice>) {
-		let detail = match self.account_profile.result.as_ref() {
-			Some(AccountProfileResult::Cached { refresh_error, .. }) =>
-				Some(if account_profile::requires_login(*refresh_error) {
-					"Sign in again to update activity."
-				} else {
-					"Could not update activity. Try later."
-				}),
-			Some(AccountProfileResult::Unavailable { error, .. }) =>
-				Some(if account_profile::requires_login(*error) {
-					"Sign in again to view your activity."
-				} else {
-					"Activity unavailable. Try later."
-				}),
-			_ => None,
+		let Some(result) = self.account_profile.result.as_ref() else { return };
+		let Some(error) = account_profile::refresh_warning(result) else { return };
+		let requires_login = account_profile::requires_login(error);
+		let detail = match (matches!(result, AccountProfileResult::Cached { .. }), requires_login) {
+			(true, true) => "Sign in again to update activity.",
+			(true, false) => "Could not update activity. Try later.",
+			(false, true) => "Sign in again to view your activity.",
+			(false, false) => "Activity unavailable. Try later.",
 		};
-
-		if let Some(detail) = detail {
-			let mut notice = Notice::new("Account profile", detail, Recovery::Accounts);
-
-			notice.identity = self.account_profile.selected.as_ref().map(|account| {
-				format!(
-					"{}/{:?}/{detail}",
-					account.as_str(),
-					self.account_profile.selected_revision
-				)
-			});
-
-			let requires_login = match self.account_profile.result.as_ref() {
-				Some(AccountProfileResult::Cached { refresh_error, .. }) =>
-					account_profile::requires_login(*refresh_error),
-				Some(AccountProfileResult::Unavailable { error, .. }) =>
-					account_profile::requires_login(*error),
-				_ => false,
-			};
-
-			notices.push(if requires_login { notice.error() } else { notice });
-		}
+		let mut notice = Notice::new("Account profile", detail, Recovery::Accounts);
+		notice.identity = self.account_profile.selected.as_ref().map(|account| {
+			format!("{}/{:?}/{detail}", account.as_str(), self.account_profile.selected_revision)
+		});
+		notices.push(if requires_login { notice.error() } else { notice });
 	}
 
 	pub(super) fn render_status_toggle(

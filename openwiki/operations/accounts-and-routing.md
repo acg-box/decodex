@@ -30,6 +30,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/menubar_panel.rs
   - id: openwiki-source-80ec6f0056f9ccae9d3c912e
     resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
+  - id: openwiki-source-82e058ba45a135505b66cd12
+    resource: repo://apps/decodex-gpui/src/menubar_panel/controls.rs
   - id: openwiki-source-494b57dc3d8d67907c8bc8c2
     resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
   - id: openwiki-source-e2dbe9d7ac8f3e9f641dacbd
@@ -72,6 +74,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
     resource: repo://crates/decodex-runtime/src/account_observation.rs
+  - id: openwiki-source-57928e4d9e699a0f6a5fd722
+    resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-e2f4e298ab0a4c683b92158d
@@ -94,10 +98,10 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-08T17:47:04.410Z" }
+generated: { by: "codex", at: "2026-12-09T01:13:03.879Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T17:47:04.410Z
+    at: 2026-12-09T01:13:03.879Z
 ---
 
 # Account routing and recovery
@@ -172,7 +176,9 @@ Settings and Menu Bar share the usage chart’s blue-gray for affirmative accoun
 
 During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The **Sign in again** control shows a person with a plus sign. The account-switch control shows a person with a checkmark for the current Codex account. The target shows an in-progress symbol while the previous account keeps its checkmark. The checkmark moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
+The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
+
+A temporary command lock pauses related account actions. Available controls, reorder handles and Reset Card chips keep their ordinary appearance during the lock. Menu Bar applies press feedback to the selected control and refreshes its owning view.
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
@@ -183,6 +189,8 @@ The overview adds the daily token counts from the latest readable profiles in th
 Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It also checks the header geometry when data arrives after the menu opens and on the first frame after reopening. The menu tests check that the overview stays in place while the same pool reloads, clears when the pool changes, and keeps the individual chart scales and sparse days.
 
 ## Saved activity status
+
+On the first read, the daemon can report that the account observation is pending. The desktop uses any readable saved activity while it waits. A visible account with a pending result is eligible for another cache read after two seconds. The daemon schedules the provider request. Account activity warnings appear when an observation reports a failure.
 
 Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. Menu Bar shows a compact feedback icon. Select it to read the explanation. Clicking outside closes the explanation without clearing the underlying warning.
 

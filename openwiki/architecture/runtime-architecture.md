@@ -14,8 +14,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_item_context.rs
   - id: openwiki-source-2da3727221b66d60f1a2e9ef
     resource: repo://apps/decodex-gpui/src/agent_timeline_scroll.rs
-  - id: openwiki-source-691432bb61082c358b6f9c24
-    resource: repo://apps/decodex-gpui/src/agent_timeline.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
   - id: openwiki-source-ae991159453be2ee0c611ac1
@@ -92,6 +90,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
+    resource: repo://crates/decodex-runtime/src/account_observation.rs
+  - id: openwiki-source-57928e4d9e699a0f6a5fd722
+    resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-f2860995fd89f9170b5406cb
@@ -184,10 +186,10 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-76081c1a47ca8cf32593de34
     resource: repo://scripts/macos/test_decodex_app_stage.sh
-generated: { by: "codex", at: "2026-12-08T06:55:17.032Z" }
+generated: { by: "codex", at: "2026-12-09T01:13:03.879Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T06:55:17.032Z
+    at: 2026-12-09T01:13:03.879Z
 ---
 
 # Runtime Architecture
@@ -283,7 +285,7 @@ The conversation header and Menu Bar expose the existing source-bound provider u
 
 ## Native launch policy
 
-Decodex constructs and attests one fixed app-server argument list. It requests native subagent context defaults, Agent message wakeups, and full-fork prefix preservation. Tool description ordering is native-owned; the launch does not request the removed `code_mode_tool_description_first` feature. The dotted prefix option preserves the existing `multi_agent_v2` selection; it does not enable multi-agent execution by itself. The pinned Codex CLI starts the bundled Code Mode host over gRPC on standard input and output. [Native qualification](../../automations/upstream/qualification.json#code_mode_host) checks the packaged host through nested tool calls and Apps recovery.
+Decodex constructs and attests one fixed app-server argument list. It requests native subagent context defaults, Agent message wakeups, and full-fork prefix preservation. Tool description ordering is native-owned; the launch does not request the removed `code_mode_tool_description_first` feature. The dotted prefix option preserves the existing `multi_agent_v2` selection; it does not enable multi-agent execution by itself. The pinned Codex CLI starts the bundled Code Mode host over gRPC on standard input and output. [Native qualification](../../automations/upstream/qualification.json#code_mode_host) records a check of parallel dynamic tool IDs and callback order through the packaged host.
 
 The embedded runtime requirement selects the exact component. Development uses a reviewed upstream commit; production selects a qualified official Release. Check the actual component and its generated protocol schema before claiming that an API is available. See [upstream maintenance](../operations/codex-upstream-autopilot.md).
 
@@ -367,9 +369,9 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development app uses one current state contract: SQLite schema 62, desktop draft format 12 and local protocol 4.22. Execution settings carry one exact `service_tier`; per-turn commands require explicit override intent. There is no old boolean speed mirror or format upgrade chain. Existing personal development data can be converted directly after stopping the service and backing up its data; this is an operator action outside the application.
+The development app uses one current state contract: SQLite schema 62, desktop draft format 12 and local protocol 4.25. Execution settings carry one exact `service_tier`; per-turn commands require explicit override intent. There is no old boolean speed mirror or format upgrade chain. Existing personal development data can be converted directly after stopping the service and backing up its data; this is an operator action outside the application.
 
-Clients use same-UID local transport and exact protocol/artifact compatibility. Protocol 4.22 exposes current Project, Agent, Work, Guardian and attached-branch operations. An incompatible client fails explicitly; there is no parallel alias rollout. Publication-instance receipts remain enabled for this generation, including reconnect and idempotent command recovery. Credentials do not enter normal product projections. Revisions and stable command identities guard mutations. An unknown outcome requires authoritative readback, not blind retry.
+Clients use same-UID local transport and exact protocol/artifact compatibility. Protocol 4.25 exposes current Project, Agent, Work, Guardian and attached-branch operations. It carries a separate pending status for an account profile while the daemon completes its first observation. The desktop can show saved activity during that wait. An incompatible client fails explicitly; there is no parallel alias rollout. Publication-instance receipts remain enabled for this generation, including reconnect and idempotent command recovery. Credentials do not enter normal product projections. Revisions and stable command identities guard mutations. An unknown outcome requires authoritative readback, not blind retry.
 
 Diagnostics covers Decodex product storage, local transport and integration failures. The standalone Codex startup-configuration check, its local query and its dedicated qualification helper are retired. Codex owns its app-server self-diagnostics. Ordinary error and warning presentation and user-requested conversation Markdown export remain supported. This retirement does not qualify an installed protocol 4.0 application against the current service.
 

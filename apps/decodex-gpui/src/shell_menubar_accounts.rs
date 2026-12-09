@@ -259,19 +259,21 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		let first_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000001";
 		let second_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000002";
 		let action = window.debug_bounds(second_selector).expect("Codex account action");
-		let highlighted = |window: &mut gpui::VisualTestContext, selector: &'static str| {
-			let bounds = window.debug_bounds(selector).expect("Codex account action");
-			let ink = ColorScheme::new(Theme::current(), ColorTheme::Decodex).usage_chart_ink();
-			let fill = gpui::Hsla::from(ink.opacity(0.12));
-			window.update(|window, _| {
-				let center = bounds.scale(window.scale_factor()).center();
-				window.painted_quads().into_iter().any(|quad| {
-					quad.bounds.contains(&center) && quad.background.as_solid() == Some(fill)
+		let has_switch_fill =
+			|window: &mut gpui::VisualTestContext, selector: &'static str, opacity| {
+				let bounds = window.debug_bounds(selector).expect("Codex account action");
+				let ink = ColorScheme::new(Theme::current(), ColorTheme::Decodex).usage_chart_ink();
+				let fill = gpui::Hsla::from(ink.opacity(opacity));
+				window.update(|window, _| {
+					let center = bounds.scale(window.scale_factor()).center();
+					window.painted_quads().into_iter().any(|quad| {
+						quad.bounds.contains(&center) && quad.background.as_solid() == Some(fill)
+					})
 				})
-			})
-		};
-		assert!(highlighted(window, first_selector));
-		assert!(!highlighted(window, second_selector));
+			};
+		assert!(has_switch_fill(window, first_selector, 0.12));
+		assert!(!has_switch_fill(window, second_selector, 0.12));
+		assert!(!has_switch_fill(window, second_selector, 0.06));
 
 		shell.update(window, |s, cx| {
 			s.accounts.command = AccountCommandState::AwaitingResult;
@@ -285,8 +287,9 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		window.executor().advance_clock(Duration::from_millis(200));
 		window.update(draw_frame);
 		assert_eq!(window.debug_bounds(second_selector), Some(action));
-		assert!(highlighted(window, first_selector));
-		assert!(!highlighted(window, second_selector));
+		assert!(has_switch_fill(window, first_selector, 0.12));
+		assert!(!has_switch_fill(window, second_selector, 0.12));
+		assert!(has_switch_fill(window, second_selector, 0.06));
 
 		shell.update(window, |s, cx| {
 			s.accounts.command = AccountCommandState::Accepted;
@@ -316,8 +319,10 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 			});
 			window.update(draw_current_frame);
 			assert_eq!(Theme::current(), theme);
-			assert!(!highlighted(window, first_selector));
-			assert!(highlighted(window, second_selector));
+			assert!(!has_switch_fill(window, first_selector, 0.12));
+			assert!(!has_switch_fill(window, first_selector, 0.06));
+			assert!(has_switch_fill(window, second_selector, 0.12));
+			assert!(!has_switch_fill(window, second_selector, 0.06));
 		}
 	}
 }

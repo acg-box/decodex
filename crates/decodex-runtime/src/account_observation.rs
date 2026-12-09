@@ -213,9 +213,21 @@ impl AccountObservationService {
 		include_email: bool,
 	) -> Option<AccountProfileRuntimeResult> {
 		let profiles = self.profiles.as_ref()?;
+		// Read the startup barrier before the result cache. Completed observations
+		// publish their result before removing the account from the barrier.
+		let initial_observation_pending = self.api.is_some()
+			&& self
+				.initial_observation_pending
+				.borrow()
+				.as_ref()
+				.is_none_or(|pending| pending.contains(account_id));
 		let status = self.state.read().await.profiles.get(account_id).cloned();
 
-		Some(profiles.read_cached(account_id, include_email, status).await)
+		Some(
+			profiles
+				.read_cached(account_id, include_email, status, initial_observation_pending)
+				.await,
+		)
 	}
 
 	/// Read the provider's current credit balance for an exact account revision.
@@ -963,7 +975,7 @@ fn profile_status_semantically_equal(
 		}
 }
 
-fn account_observation_is_schedulable(account: &AccountRecord) -> bool {
+pub(super) fn account_observation_is_schedulable(account: &AccountRecord) -> bool {
 	!account.tombstoned
 		&& account.credential.is_some()
 		&& (account.unsettled_operation.is_none()

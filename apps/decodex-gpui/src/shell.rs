@@ -1427,13 +1427,14 @@ impl Shell {
 				crate::frame_trace::startup_once!("menu-overview-ready");
 			}
 		}
+		let now = std::time::Instant::now();
 		let next = self.accounts.accounts.iter().find(|account| {
 			let visible = self.menu_accounts.visible
 				|| (account_settings && self.expanded_accounts.contains(&account.account_id));
 			let stale = self
 				.account_activity
 				.get(&account.account_id)
-				.is_some_and(|activity| activity.captured_at.elapsed() >= Duration::from_secs(30));
+				.is_some_and(|activity| activity.read_due(now));
 			((visible || prefetch_generation.is_some()) && needs_initial_read(account))
 				|| (visible && stale)
 		});
@@ -1443,7 +1444,15 @@ impl Shell {
 			if selected.selected.as_ref() == Some(&account.account_id)
 				&& selected.selected_revision == Some(account.account_revision)
 			{
-				self.account_profile_controller.refresh();
+				if self
+					.account_activity
+					.get(&account.account_id)
+					.is_some_and(|activity| activity.observation_pending())
+				{
+					self.account_profile_controller.reread_cached();
+				} else {
+					self.account_profile_controller.refresh();
+				}
 			} else {
 				self.account_profile_controller
 					.select_at_revision(account.account_id.clone(), account.account_revision);
@@ -2532,7 +2541,7 @@ struct AccountRowPresentation {
 	routing_revision: Option<EntityRevision>,
 	codex_switch: CodexSwitchControl,
 	can_manage: bool,
-	can_reorder: bool,
+	show_reorder_handle: bool,
 	login_available: bool,
 	logout_pending: bool,
 }
@@ -3822,8 +3831,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 					routing_revision: snapshot.routing.as_ref().map(|routing| routing.revision),
 					codex_switch: shell.codex_switch_control(account),
 					can_manage: snapshot.can_manage && !snapshot.controls_busy(),
-					can_reorder: snapshot.can_manage
-						&& !snapshot.controls_busy()
+					show_reorder_handle: (snapshot.can_manage || snapshot.controls_busy())
 						&& snapshot.routing.is_some()
 						&& snapshot.accounts.len() > 1,
 					login_available: shell.account_login.is_some()
@@ -4471,7 +4479,7 @@ fn account_pool_summary(
 		.items_center()
 		.gap_2()
 		.child(account_row_identity(account, &presentation, cx))
-		.when(presentation.can_reorder, |row| {
+		.when(presentation.show_reorder_handle, |row| {
 			row.child(account_reorder_handle(account, &presentation, cx))
 		})
 		.child(
@@ -4554,14 +4562,13 @@ impl CodexSwitchControl {
 		}
 	}
 
-	fn symbol(self) -> workspace_symbols::Symbol {
-		use workspace_symbols::Symbol;
-		if self.pending {
-			Symbol::AccountSwitchPending
-		} else if self.current {
-			Symbol::AccountSwitchCurrent
+	fn highlight(self, accent: gpui::Rgba) -> Option<gpui::Rgba> {
+		if self.current {
+			Some(accent.opacity(0.12))
+		} else if self.pending {
+			Some(accent.opacity(0.06))
 		} else {
-			Symbol::AccountSwitch
+			None
 		}
 	}
 }
@@ -4574,19 +4581,23 @@ fn account_codex_switch_control(
 	let control = presentation.codex_switch;
 	let id = account.account_id.clone();
 	let key_id = id.clone();
+	let accent = ui_theme::ColorScheme::current().usage_chart_ink();
 	account_icon_action(
 		"account-codex-switch",
 		presentation.index,
 		control.label(),
-		control.symbol(),
+		workspace_symbols::Symbol::AccountSwitch,
 		control.enabled,
 		Tone::Neutral,
 	)
-	.when(control.current || control.pending, |button| button.opacity(1.))
-	.when(control.current, |button| {
-		let ink = ui_theme::ColorScheme::current().usage_chart_ink();
-		button.text_color(ink).bg(ink.opacity(0.12))
-	})
+	.when(
+		control.current
+			|| control.pending
+			|| (presentation.controls_busy && codex_switch_available(account)),
+		|button| button.opacity(1.),
+	)
+	.when_some(control.highlight(accent), |button, fill| button.bg(fill))
+	.when(control.current, |button| button.text_color(accent))
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
 		if control.enabled {
@@ -4614,13 +4625,14 @@ fn account_reorder_handle(
 ) -> AnyElement {
 	let keyboard = account.account_id.clone();
 	let keyboard_down = keyboard.clone();
+	let enabled = presentation.can_manage;
 
 	account_icon_action(
 		"account-reorder",
 		presentation.index,
 		"Drag to reorder accounts",
 		workspace_symbols::Symbol::AccountReorder,
-		true,
+		enabled,
 		Tone::Neutral,
 	)
 	.opacity(0.)
@@ -4628,21 +4640,26 @@ fn account_reorder_handle(
 		style.opacity(1.)
 	})
 	.focus(|style| style.opacity(1.))
-	.cursor(CursorStyle::OpenHand)
 	.on_click(|_, _, cx| cx.stop_propagation())
-	.on_drag(
-		AccountDrag {
-			id: account.account_id.clone(),
-			revision: presentation.routing_revision,
-			label: account.alias.as_str().into(),
-		},
-		|drag, _, _, cx| cx.new(|_| drag.clone()),
-	)
-	.key_context("AccountOrder")
-	.on_action(cx.listener(move |s, _: &MoveAccountUp, _, cx| s.move_account(&keyboard, -1, cx)))
-	.on_action(
-		cx.listener(move |s, _: &MoveAccountDown, _, cx| s.move_account(&keyboard_down, 1, cx)),
-	)
+	.when(enabled, |button| {
+		button
+			.cursor(CursorStyle::OpenHand)
+			.on_drag(
+				AccountDrag {
+					id: account.account_id.clone(),
+					revision: presentation.routing_revision,
+					label: account.alias.as_str().into(),
+				},
+				|drag, _, _, cx| cx.new(|_| drag.clone()),
+			)
+			.key_context("AccountOrder")
+			.on_action(
+				cx.listener(move |s, _: &MoveAccountUp, _, cx| s.move_account(&keyboard, -1, cx)),
+			)
+			.on_action(cx.listener(move |s, _: &MoveAccountDown, _, cx| {
+				s.move_account(&keyboard_down, 1, cx)
+			}))
+	})
 	.into_any_element()
 }
 
