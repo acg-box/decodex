@@ -851,16 +851,26 @@ fn render_row(
 		} else {
 			expiry.clone()
 		};
-		let ready = !shell::account_needs_login(account)
+		let valid_card = !shell::account_needs_login(account)
 			&& !state.blocked
-			&& shell.reset_cards.permits_confirmation(&account.account_id)
 			&& *details_complete
 			&& account.account_revision == revision
 			&& !used
 			&& descriptor
 				.expires_at_unix_seconds()
 				.is_none_or(|expiry| expiry > OffsetDateTime::now_utc().unix_timestamp());
+		let ready = valid_card && shell.reset_cards.permits_confirmation(&account.account_id);
 		let enabled = shell.accounts.can_manage && ready;
+		let controls_busy = shell.accounts.controls_busy();
+		// An inventory read only blocks confirmation. Keep the last valid card's appearance.
+		let refreshing = valid_card
+			&& (shell.accounts.can_manage || controls_busy)
+			&& !state.operation_warning
+			&& state.pending_key.is_none()
+			&& matches!(
+				&shell.reset_cards.working,
+				Some(ResetWork::Read { account: reading, .. }) if reading == &account_id
+			);
 		let tip = if used {
 			"Card used.".to_owned()
 		} else if pending {
@@ -899,7 +909,7 @@ fn render_row(
 		let key_account = account_id.clone();
 		let button = palette
 			.chip(index, phase, enabled)
-			.when(ready && shell.accounts.controls_busy(), |button| button.opacity(1.))
+			.when(refreshing || (ready && controls_busy), |button| button.opacity(1.))
 			.aria_label(accessible)
 			.aria_description(tip.clone())
 			.when(menu.is_none(), |button| {
@@ -1701,6 +1711,38 @@ mod render_tests {
 
 		let chip =
 			visual.debug_bounds("reset-card-70000000-0000-4000-8000-000000000001-0").unwrap();
+
+		let border = |visual: &mut gpui::VisualTestContext| {
+			visual.update(|window, _| {
+				let center = chip.scale(window.scale_factor()).center();
+				window
+					.painted_quads()
+					.into_iter()
+					.rev()
+					.find(|quad| quad.bounds.contains(&center) && quad.border_color.a > 0.)
+					.expect("painted reset card border")
+					.border_color
+			})
+		};
+		let ready_border = border(visual);
+		shell.update(visual, |s, cx| {
+			s.reset_cards.working =
+				Some(super::ResetWork::Read { account: first.clone(), obsolete_warning: false });
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		assert_eq!(
+			visual.debug_bounds("reset-card-70000000-0000-4000-8000-000000000001-0"),
+			Some(chip)
+		);
+		assert_eq!(border(visual), ready_border, "an inventory read keeps the card's ink");
+		visual.simulate_click(chip.center(), Modifiers::default());
+		shell.update(visual, |s, cx| {
+			assert!(s.reset_cards.confirmation.is_none());
+			s.reset_cards.working = None;
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_frame);
 
 		visual.simulate_click(chip.center(), Modifiers::default());
 		shell.read_with(visual, |s, _| {
