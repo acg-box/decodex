@@ -2054,6 +2054,33 @@ pub enum CodexAuthProjectionResult {
 	/// The shared auth state could not be read or matched safely.
 	Unavailable,
 }
+
+/// The daemon-owned request to change the shared Codex login when it is safe.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeferredCodexAccountSwitchDto {
+	/// The key assigned when this request was accepted.
+	pub request_id: IdempotencyKey,
+	/// The account to use for the shared Codex sign-in.
+	pub account_id: EntityId,
+	/// The current execution state of the request.
+	pub state: DeferredCodexAccountSwitchState,
+}
+
+/// Credential-negative progress for a deferred shared login change.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeferredCodexAccountSwitchState {
+	/// A shared-login process may still be running.
+	Waiting,
+	/// The service claimed the request and is confirming the shared login.
+	Applying,
+	/// An account or source change requires user attention.
+	Blocked {
+		/// The bounded reason the service could not safely complete the switch.
+		reason: AccountCommandRejectionDto,
+	},
+}
 impl Serialize for CodexAuthProjectionResult {
 	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
 	where
@@ -2678,6 +2705,8 @@ pub enum QueryPayload {
 	GetInitialAccountSelection,
 	/// Read the current shared Codex authentication projection without exposing credentials.
 	GetCodexAuthProjection,
+	/// Read the pending shared Codex sign-in change owned by this service.
+	GetDeferredCodexAccountSwitch,
 	/// Wait for daemon-owned account observations to advance or emit one bounded heartbeat.
 	WaitForAccountObservation {
 		/// Last daemon-lifetime generation applied by the caller.
@@ -2848,6 +2877,18 @@ pub enum CommandPayload {
 		/// Confirmation returned for replacing the observed external Codex sign-in.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		replace_shared_login: Option<Sha256Digest>,
+	},
+	/// Accept or replace the next shared Codex sign-in change.
+	DeferCodexAccountSwitch {
+		/// Canonical account to use in Codex when the shared sign-in is idle.
+		account_id: EntityId,
+	},
+	/// Cancel the exact waiting shared Codex sign-in request.
+	CancelDeferredCodexAccountSwitch {
+		/// Canonical target account of the waiting request.
+		account_id: EntityId,
+		/// The key of the specific request to cancel.
+		request_id: IdempotencyKey,
 	},
 	/// Legacy command for restoring automatic account selection.
 	SetBalancedAccountSelection,
@@ -3065,6 +3106,11 @@ pub enum EventPayload {
 		/// Credential-negative digest of the projected account binding.
 		projection_digest: Sha256Digest,
 	},
+	/// A pending shared Codex sign-in request was accepted or cancelled.
+	DeferredCodexAccountSwitchChanged {
+		/// Account affected by the request change.
+		account_id: EntityId,
+	},
 	/// One explicit account-operation recovery action completed.
 	AccountOperationRecovered {
 		/// Stable recovered operation identity.
@@ -3217,6 +3263,11 @@ pub enum ResultPayload {
 		account: Box<AccountDto>,
 		/// Credential-negative digest of the projected account binding.
 		projection_digest: Sha256Digest,
+	},
+	/// The service recorded a new or cancelled pending Codex sign-in request.
+	DeferredCodexAccountSwitchChanged {
+		/// The accepted request, or no request after cancellation.
+		pending: Option<DeferredCodexAccountSwitchDto>,
 	},
 	/// One explicit credential-operation recovery action completed.
 	AccountOperationRecovered {
@@ -3410,6 +3461,8 @@ pub enum QueryResultPayload {
 	InitialAccountSelection(AccountInitialSelectionResult),
 	/// Current shared Codex authentication projection.
 	CodexAuthProjection(CodexAuthProjectionResult),
+	/// Pending shared Codex sign-in request owned by this service.
+	DeferredCodexAccountSwitch(Option<DeferredCodexAccountSwitchDto>),
 	/// One daemon account-observation change or bounded heartbeat.
 	AccountObservation(AccountObservationSignal),
 }
@@ -3939,6 +3992,8 @@ fn validate_account_command(command: &CommandEnvelope) -> Result<(), &'static st
 			positive_expected.then_some(()).ok_or("account revision is required")
 		},
 		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::DeferCodexAccountSwitch { account_id }
+		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. }
 		| CommandPayload::RouteAccount { account_id, .. } => {
 			validate_canonical_account(account_id)?;
 
@@ -5000,6 +5055,37 @@ mod tests {
 					},
 				},
 			}),
+		);
+	}
+
+	#[test]
+	fn deferred_sign_in_serializes_exact_target_and_request() {
+		let account_id = "01234567-89ab-4def-8123-456789abcdef";
+		let pending = serde_json::json!({
+			"name": "deferred_codex_account_switch",
+			"data": {
+				"account_id": account_id,
+				"request_id": "pending-request",
+				"state": { "status": "blocked", "reason": "auth_file_changed" }
+			}
+		});
+		let QueryResultPayload::DeferredCodexAccountSwitch(Some(decoded)) =
+			serde_json::from_value(pending.clone()).unwrap()
+		else {
+			panic!("expected a deferred sign-in request");
+		};
+		assert_eq!(decoded.account_id.as_str(), account_id);
+		assert_eq!(decoded.request_id.as_str(), "pending-request");
+		assert_eq!(
+			decoded.state,
+			super::DeferredCodexAccountSwitchState::Blocked {
+				reason: AccountCommandRejectionDto::AuthFileChanged,
+			},
+		);
+		assert_eq!(
+			serde_json::to_value(QueryResultPayload::DeferredCodexAccountSwitch(Some(decoded)))
+				.unwrap(),
+			pending,
 		);
 	}
 

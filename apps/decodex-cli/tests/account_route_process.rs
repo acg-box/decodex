@@ -31,8 +31,9 @@ use decodex_core::{AccountId, AccountRoutingControl, AccountSelectionMode, Decod
 use decodex_database::SqliteStore;
 use decodex_protocol::{
 	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, ClientProfile,
-	CodexAuthProjectionResult, CommandError, CommandPayload, EntityId, EntityRevision,
-	IdempotencyKey, ResultPayload, WireText,
+	CodexAuthProjectionResult, CommandError, CommandPayload, DeferredCodexAccountSwitchDto,
+	DeferredCodexAccountSwitchState, EntityId, EntityRevision, IdempotencyKey, ResultPayload,
+	WireText,
 };
 use decodex_runtime::{HostCredentialStore as _, SqliteCredentialStore};
 
@@ -715,6 +716,116 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 		[&first_output, &restarted_output, &balanced_output],
 		[initial_a, initial_b, routed_b],
 	);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
+	let fixture = Fixture::new();
+	let source = fixture.tokens(PROVIDER_A, "queued-source");
+	let target = fixture.tokens(PROVIDER_B, "queued-target");
+	fixture.write_shared_auth(&source);
+	fixture.set_codex_running(true);
+	let refresh = RefreshServer::start(vec![]);
+	let daemon =
+		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
+	let client = fixture.client();
+	for (account, operation, request, tokens) in [
+		(ACCOUNT_A, "22000000-0000-4000-8000-0000000000a1", "queued-import-a", &source),
+		(ACCOUNT_B, "22000000-0000-4000-8000-0000000000b1", "queued-import-b", &target),
+	] {
+		import_account(
+			&client,
+			account,
+			operation,
+			request,
+			&fixture.write_import(request, tokens),
+		)
+		.await;
+	}
+	wait_for_projection(&client, ACCOUNT_A).await;
+	let auth_and_routing = fixture.auth_and_routing_snapshot().await;
+	let defer = |account, key| {
+		client.execute(
+			CommandPayload::DeferCodexAccountSwitch { account_id: entity(account) },
+			None,
+			idempotency(key),
+		)
+	};
+	let cancel = |key, request| {
+		client.execute(
+			CommandPayload::CancelDeferredCodexAccountSwitch {
+				account_id: entity(ACCOUNT_B),
+				request_id: idempotency(request),
+			},
+			None,
+			idempotency(key),
+		)
+	};
+
+	let first = defer(ACCOUNT_B, "queued-first").await.unwrap();
+	assert!(matches!(
+		first,
+		AccountCommandResponse::Applied { result, .. }
+			if matches!(*result, ResultPayload::DeferredCodexAccountSwitchChanged {
+				pending: Some(DeferredCodexAccountSwitchDto {
+					state: DeferredCodexAccountSwitchState::Waiting,
+					..
+				}),
+			})
+	));
+	assert!(matches!(
+		cancel("queued-cancel", "queued-first").await.unwrap(),
+		AccountCommandResponse::Applied { .. }
+	));
+	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), None);
+
+	for (account, key) in [(ACCOUNT_A, "queued-second"), (ACCOUNT_B, "queued-latest")] {
+		assert!(matches!(
+			defer(account, key).await.unwrap(),
+			AccountCommandResponse::Applied { .. }
+		));
+	}
+	assert!(matches!(
+		cancel("queued-stale-cancel", "queued-first").await.unwrap(),
+		AccountCommandResponse::Applied { .. }
+	));
+	assert!(matches!(
+		defer(ACCOUNT_B, "queued-first").await.unwrap(),
+		AccountCommandResponse::Applied { .. }
+	));
+	let expected = Some(DeferredCodexAccountSwitchDto {
+		account_id: entity(ACCOUNT_B),
+		request_id: idempotency("queued-latest"),
+		state: DeferredCodexAccountSwitchState::Waiting,
+	});
+	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
+	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
+	let first_output = daemon.stop();
+
+	let restarted =
+		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
+	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
+	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
+	fixture.set_codex_running(false);
+	wait_for_projection(&client, ACCOUNT_B).await;
+	let deadline = time::Instant::now() + Duration::from_secs(5);
+	while client.deferred_codex_account_switch().await.unwrap().is_some() {
+		assert!(time::Instant::now() < deadline, "completed sign-in request was not cleared");
+		time::sleep(Duration::from_millis(50)).await;
+	}
+	let CodexAuthProjectionResult::Current { account_revision, .. } =
+		client.codex_auth_projection().await.unwrap()
+	else {
+		panic!("shared auth readback must have a confirmed account");
+	};
+	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, account_revision).await;
+	assert_eq!(fixture.routing_control().await, auth_and_routing.1);
+	let restarted_output = restarted.stop();
+	refresh.finish();
+	let secrets =
+		source.secret_values().into_iter().chain(target.secret_values()).collect::<Vec<_>>();
+	assert_no_credentials(&first_output, &secrets);
+	assert_no_credentials(&restarted_output, &secrets);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

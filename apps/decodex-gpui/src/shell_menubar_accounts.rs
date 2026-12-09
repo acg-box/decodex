@@ -4,7 +4,8 @@ use super::{
 	account_identity::{EmailScope, Emails},
 };
 use decodex_protocol::{
-	AccountClient, AccountDto, ClientProfile, CodexAuthProjectionResult, EntityId,
+	AccountClient, AccountDto, ClientProfile, CodexAuthProjectionResult,
+	DeferredCodexAccountSwitchState, EntityId,
 };
 use gpui::{Context, Task};
 use std::time::{Duration, Instant};
@@ -12,6 +13,7 @@ use tokio::runtime::Builder;
 
 const PRIVACY_KEY: &str = "decodex.operator.accountPrivacy";
 const PROJECTION_REFRESH: Duration = Duration::from_secs(30);
+const PROJECTION_PENDING_REFRESH: Duration = Duration::from_secs(1);
 const PROJECTION_SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -32,13 +34,15 @@ struct CodexProjection {
 }
 
 impl CodexProjection {
-	fn apply(&mut self, result: CodexAuthProjectionResult) {
-		match result {
-			CodexAuthProjectionResult::Current { account_id, .. } =>
-				self.account = Some(account_id),
-			CodexAuthProjectionResult::Unmanaged => self.account = None,
-			CodexAuthProjectionResult::Unavailable => {},
-		}
+	fn apply(&mut self, result: CodexAuthProjectionResult) -> bool {
+		let account = match result {
+			CodexAuthProjectionResult::Current { account_id, .. } => Some(account_id),
+			CodexAuthProjectionResult::Unmanaged => None,
+			CodexAuthProjectionResult::Unavailable => return false,
+		};
+		let changed = self.account != account;
+		self.account = account;
+		changed
 	}
 }
 
@@ -119,12 +123,23 @@ impl Shell {
 			cx.notify();
 			return;
 		}
-		if switch_event_changed && self.accounts.confirmed_codex_account.is_none() {
+		if switch_event_changed {
 			projection.read = None;
 			projection.checked = None;
 		}
+		let interval = if self.accounts.deferred_codex_switch.as_ref().is_some_and(|pending| {
+			matches!(
+				pending.state,
+				DeferredCodexAccountSwitchState::Waiting
+					| DeferredCodexAccountSwitchState::Applying
+			)
+		}) {
+			PROJECTION_PENDING_REFRESH
+		} else {
+			PROJECTION_REFRESH
+		};
 		if projection.read.is_some()
-			|| projection.checked.is_some_and(|checked| checked.elapsed() < PROJECTION_REFRESH)
+			|| projection.checked.is_some_and(|checked| checked.elapsed() < interval)
 		{
 			return;
 		}
@@ -135,14 +150,17 @@ impl Shell {
 				let runtime = Builder::new_current_thread().enable_all().build().ok()?;
 				runtime.block_on(async {
 					let client = AccountClient::new(profile);
-					let result = client.codex_auth_projection().await.ok()?;
-					if result == CodexAuthProjectionResult::Unavailable {
+					// When a switch just finished, read its completed sign-in after its queue state.
+					let pending = client.deferred_codex_account_switch().await.ok();
+					let auth = client.codex_auth_projection().await.ok();
+					let auth = if auth == Some(CodexAuthProjectionResult::Unavailable) {
 						// The passive reader verifies stability across two observations.
 						tokio::time::sleep(PROJECTION_SETTLE).await;
 						client.codex_auth_projection().await.ok()
 					} else {
-						Some(result)
-					}
+						auth
+					};
+					Some((pending, auth))
 				})
 			}).await;
 			let _ = shell.update(cx, |shell, cx| {
@@ -153,10 +171,29 @@ impl Shell {
 					return;
 				}
 				projection.read = None;
-				if let Some(result) = result {
-					projection.apply(result);
+				let Some((pending, auth)) = result else { return };
+				let completed = shell.accounts.deferred_codex_switch.is_some()
+					&& matches!(pending, Some(None));
+				let current = match &auth {
+					Some(CodexAuthProjectionResult::Current { account_id, .. }) => Some(account_id),
+					_ => None,
+				};
+				let Some(switch_changed) = shell.accounts_controller.apply_deferred_codex_account_switch(
+					generation, observed_switch, pending, current,
+				) else {
+					projection.checked = None;
+					return;
+				};
+				if completed && matches!(auth, None | Some(CodexAuthProjectionResult::Unavailable)) {
+					projection.checked = None;
 				}
-				cx.notify();
+				let auth_changed = auth.is_some_and(|auth| projection.apply(auth));
+				if switch_changed {
+					shell.synchronize_accounts();
+				}
+				if auth_changed || switch_changed {
+					cx.notify();
+				}
 			});
 		}));
 	}
@@ -164,7 +201,7 @@ impl Shell {
 	pub(super) fn poll_menu_accounts(&mut self, cx: &mut Context<Self>) {
 		let accounts_visible = self.menu_accounts.visible
 			|| (self.settings_open() && self.settings_selected == Destination::Accounts);
-		if !accounts_visible {
+		if !accounts_visible && !self.settings.read(cx).prepares_menu_bar_accounts() {
 			self.invalidate_codex_projection();
 			return;
 		}
@@ -187,7 +224,11 @@ impl Shell {
 		if self.menu_accounts.visible && generation.is_some() {
 			self.refresh_visible_emails(EmailScope::Menu, cx);
 		}
-		self.refresh_codex_projection(cx);
+		// Prime one sign-in read for the first menu frame. Continued observation needs a visible
+		// row.
+		if accounts_visible || self.menu_accounts.projection.checked.is_none() {
+			self.refresh_codex_projection(cx);
+		}
 	}
 }
 
@@ -203,6 +244,7 @@ mod tests {
 			appearance::{Appearance, Theme},
 		},
 	};
+	use decodex_protocol::{DeferredCodexAccountSwitchDto, IdempotencyKey};
 	use gpui::TestAppContext;
 	use std::{fs, os::unix::fs::PermissionsExt as _};
 
@@ -294,6 +336,29 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		shell.update(window, |s, cx| {
 			s.accounts.command = AccountCommandState::Accepted;
 			s.accounts.pending_codex_switch = None;
+			s.accounts.deferred_codex_switch = Some(DeferredCodexAccountSwitchDto {
+				request_id: IdempotencyKey::new("waiting-switch").unwrap(),
+				account_id: second.account_id.clone(),
+				state: DeferredCodexAccountSwitchState::Waiting,
+			});
+			let control = s.codex_switch_control(&second);
+			assert!(control.cancellable);
+			assert!(control.enabled);
+			assert!(!s.accounts.controls_busy());
+			cx.notify();
+		});
+		window.update(draw_current_frame);
+		window.executor().advance_clock(Duration::from_millis(200));
+		window.update(draw_frame);
+		assert_eq!(window.debug_bounds(second_selector), Some(action));
+		assert!(has_switch_fill(window, first_selector, 0.12));
+		assert!(!has_switch_fill(window, second_selector, 0.12));
+		assert!(has_switch_fill(window, second_selector, 0.06));
+
+		shell.update(window, |s, cx| {
+			s.accounts.command = AccountCommandState::Accepted;
+			s.accounts.pending_codex_switch = None;
+			s.accounts.deferred_codex_switch = None;
 			s.accounts.confirmed_codex_account = Some(ConfirmedCodexAccount {
 				account_id: second.account_id.clone(),
 				account_revision: second.account_revision,

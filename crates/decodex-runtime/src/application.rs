@@ -518,6 +518,7 @@ impl ServiceApplication {
 			| QueryPayload::GetAccountProfile { .. }
 			| QueryPayload::GetInitialAccountSelection
 			| QueryPayload::GetCodexAuthProjection
+			| QueryPayload::GetDeferredCodexAccountSwitch
 			| QueryPayload::WaitForAccountObservation { .. } => self.query_accounts(payload).await,
 			_ => unreachable!("product-state dispatch accepts only product-state queries"),
 		}
@@ -1013,6 +1014,10 @@ impl ServiceApplication {
 				QueryResultPayload::InitialAccountSelection(self.initial_account_selection().await),
 			QueryPayload::GetCodexAuthProjection =>
 				QueryResultPayload::CodexAuthProjection(self.codex_auth_projection().await),
+			QueryPayload::GetDeferredCodexAccountSwitch =>
+				QueryResultPayload::DeferredCodexAccountSwitch(self.accounts.as_ref().and_then(
+					|service| service.deferred_codex_account_switch(self.doctor.server_id()),
+				)),
 			QueryPayload::WaitForAccountObservation { after_generation, request_refresh } =>
 				self.query_account_observation(*after_generation, *request_refresh == Some(true))
 					.await,
@@ -1155,6 +1160,9 @@ impl ServiceApplication {
 			store.reserve_account_command(&identity, kind, &entity_id, expected_revision).await;
 		let reserved = match claim.map_err(map_account_store_command_error)? {
 			AccountCommandReceiptClaim::Owned(lease) => ReservedAccountCommand::Owned(lease),
+			AccountCommandReceiptClaim::Pending(_)
+				if kind == AccountCommandKind::ChangeDeferredCodexAccountSwitch =>
+				return Err(CommandError::AcceptanceUnknown),
 			AccountCommandReceiptClaim::Pending(value)
 			| AccountCommandReceiptClaim::Replayed(value) => ReservedAccountCommand::Replayed(Box::new(
 				decode_account_command_receipt(value).map_err(|_| {
@@ -1226,6 +1234,57 @@ impl ServiceApplication {
 						},
 					)
 					.await
+			},
+			CommandPayload::DeferCodexAccountSwitch { account_id }
+			| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => {
+				let canonical = account_id_from_wire(account_id)?;
+				let pending = match &command.payload {
+					CommandPayload::CancelDeferredCodexAccountSwitch { request_id, .. } => service
+						.cancel_deferred_codex_account_switch(
+							self.doctor.server_id(),
+							request_id,
+							&canonical,
+						)
+						.map(|()| None),
+					_ => service
+						.defer_codex_account_switch(
+							self.doctor.server_id(),
+							&command.idempotency_key,
+							&canonical,
+						)
+						.await
+						.map(Some),
+				};
+				let publication =
+					pending.map_err(codex_account_switch_failure).and_then(|pending| {
+						let digest = decodex_core::BlobHash::digest(
+							command.idempotency_key.as_str().as_bytes(),
+						)
+						.to_hex();
+						let entity_id = decodex_protocol::EntityId::new(format!(
+							"deferred-codex-switch/{digest}"
+						))
+						.map_err(|_| application_unavailable("invalid deferred sign-in change"))?;
+						Ok(ApplicationPublication {
+							channel: Channel::AccountsHealth,
+							entity_id,
+							entity_revision: EntityRevision(1),
+							result: ResultPayload::DeferredCodexAccountSwitchChanged { pending },
+							event: EventPayload::DeferredCodexAccountSwitchChanged {
+								account_id: account_id.clone(),
+							},
+						})
+					});
+				let value = encode_account_command_receipt(&publication)
+					.map_err(map_account_store_command_error)?;
+				let ProductStore::Available(store) = &self.store else {
+					return Err(CommandError::AcceptanceUnknown);
+				};
+				store
+					.complete_account_command(lease, &value)
+					.await
+					.map_err(map_account_store_command_error)?;
+				return publication;
 			},
 
 			CommandPayload::RouteAccount { .. } => {
@@ -2680,7 +2739,14 @@ impl Application for ServiceApplication {
 			tasks.push(Box::pin(runtime.clone().daemon_service(stop.clone())));
 		}
 		if let Some(observations) = &self.account_observations {
-			tasks.push(Box::pin(observations.clone().daemon_service(stop)));
+			tasks.push(Box::pin(observations.clone().daemon_service(stop.clone())));
+		}
+		if let Some(accounts) = &self.accounts {
+			tasks.push(Box::pin(
+				accounts
+					.clone()
+					.deferred_codex_switch_service(self.doctor.server_id().clone(), stop),
+			));
 		}
 
 		tasks
@@ -2716,6 +2782,9 @@ impl Application for ServiceApplication {
 		command: &'a CommandEnvelope,
 	) -> Result<ApplicationPublication, CommandError> {
 		match &command.payload {
+			CommandPayload::DeferCodexAccountSwitch { .. }
+			| CommandPayload::CancelDeferredCodexAccountSwitch { .. } =>
+				self.execute_account_command(command).await,
 			CommandPayload::SendAccountRecoveryNudge { source, action } =>
 				self.execute_recovery_nudge(command, source, *action).await,
 			CommandPayload::Agent { action } => {
@@ -2964,6 +3033,7 @@ impl Application for ServiceApplication {
 			| QueryPayload::GetAccountProfile { .. }
 			| QueryPayload::GetInitialAccountSelection
 			| QueryPayload::GetCodexAuthProjection
+			| QueryPayload::GetDeferredCodexAccountSwitch
 			| QueryPayload::WaitForAccountObservation { .. } =>
 				self.query_product_state(&query.payload).await,
 		}
@@ -4009,6 +4079,9 @@ fn account_command_descriptor(
 		CommandPayload::RouteAccount { .. } => (AccountCommandKind::Route, "account-routing"),
 		CommandPayload::SwitchCodexAccount { account_id, .. } =>
 			(AccountCommandKind::SwitchCodexAccount, account_id.as_str()),
+		CommandPayload::DeferCodexAccountSwitch { account_id }
+		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } =>
+			(AccountCommandKind::ChangeDeferredCodexAccountSwitch, account_id.as_str()),
 		CommandPayload::SetBalancedAccountSelection =>
 			(AccountCommandKind::SetBalancedSelection, "account-routing"),
 		CommandPayload::SetAccountOrder { .. } =>
@@ -4054,6 +4127,8 @@ fn validate_account_command_envelope(command: &CommandEnvelope) -> Result<(), Co
 			let _ = required_expected_revision(command)?;
 		},
 		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::DeferCodexAccountSwitch { account_id }
+		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. }
 		| CommandPayload::RouteAccount { account_id, .. } => {
 			let _ = account_id_from_wire(account_id)?;
 
@@ -4167,21 +4242,26 @@ fn codex_account_switched_publication(
 fn codex_account_switch_result(
 	result: Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
 ) -> Result<ApplicationPublication, CommandError> {
-	match result {
-		Ok(switch) => codex_account_switched_publication(switch),
-		Err(CodexAccountSwitchFailure::Lifecycle(error)) =>
-			Err(codex_account_switch_command_error(error)),
-		Err(CodexAccountSwitchFailure::ReplaceSharedLogin { source_label, confirmation }) =>
-			Err(CommandError::SharedLoginReplacementRequired {
-				source_label: WireText::new(source_label)
-					.map_err(|_| application_unavailable("invalid shared sign-in label"))?,
+	result.map_err(codex_account_switch_failure).and_then(codex_account_switched_publication)
+}
+
+fn codex_account_switch_failure(failure: CodexAccountSwitchFailure) -> CommandError {
+	match failure {
+		CodexAccountSwitchFailure::Lifecycle(error) => codex_account_switch_command_error(error),
+		CodexAccountSwitchFailure::ReplaceSharedLogin { source_label, confirmation } => {
+			let Ok(source_label) = WireText::new(source_label) else {
+				return application_unavailable("invalid shared sign-in label");
+			};
+			CommandError::SharedLoginReplacementRequired {
+				source_label,
 				confirmation: Sha256Digest::new(confirmation)
 					.expect("sign-in confirmation is a SHA-256 digest"),
-			}),
+			}
+		},
 	}
 }
 
-fn codex_account_switch_command_error(error: AccountLifecycleError) -> CommandError {
+pub(crate) fn codex_account_switch_command_error(error: AccountLifecycleError) -> CommandError {
 	match error {
 		AccountLifecycleError::NotReady(AccountLifecycleReadiness::CredentialAbsent)
 		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned)

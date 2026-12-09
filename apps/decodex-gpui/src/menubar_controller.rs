@@ -5,8 +5,8 @@ use std::{
 };
 
 use gpui::{
-	App, AppContext as _, AsyncApp, Bounds, Pixels, Size, Window, WindowBackgroundAppearance,
-	WindowBounds, WindowHandle, WindowKind, WindowOptions, px, size,
+	App, AppContext as _, AsyncApp, Bounds, Entity, Pixels, Size, Task, Window,
+	WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, px, size,
 };
 
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
 	native_menu_bar::NativeMenuBarFailure,
 	shell::{
 		Shell,
-		menubar_panel::{MenuBarPanel, MenuLayout},
+		menubar_panel::{MenuBarPanel, MenuLayout, wait_for_menu_accounts},
 	},
 	status_item_host::StatusItem,
 };
@@ -24,6 +24,7 @@ pub(crate) struct MenuController {
 	item: RefCell<Option<Rc<StatusItem>>>,
 	window: Cell<Option<WindowHandle<MenuBarPanel>>>,
 	content_size: Cell<Option<Size<Pixels>>>,
+	waiting_for_accounts: RefCell<Option<Task<()>>>,
 	opening: Cell<bool>,
 	materials: RefCell<CardSurfaces>,
 }
@@ -93,6 +94,7 @@ impl MenuController {
 	}
 
 	fn close(&self, cx: &mut App) {
+		self.waiting_for_accounts.borrow_mut().take();
 		self.opening.set(false);
 		if let Some(item) = self.item.borrow().as_ref() {
 			item.hide();
@@ -136,13 +138,31 @@ impl MenuController {
 
 	fn toggle(self: &Rc<Self>, cx: &mut App) {
 		let Some(item) = self.item.borrow().clone() else { return };
-		if item.visible() || self.opening.get() {
+		if item.visible() || self.opening.get() || self.waiting_for_accounts.borrow().is_some() {
 			self.close(cx);
 			return;
 		}
 		let Some(shell) = Self::shell(cx) else { return };
-		crate::ui_motion::begin_interaction();
 		shell.update(cx, |s, cx| s.set_menu_accounts_visible(true, cx));
+		if let Some(ready) = wait_for_menu_accounts(&shell, cx) {
+			let owner = Rc::downgrade(self);
+			let shell = shell.downgrade();
+			let app = cx.to_async();
+			self.waiting_for_accounts.replace(Some(cx.foreground_executor().spawn(async move {
+				ready.await;
+				let Some(owner) = owner.upgrade() else { return };
+				let _wait = owner.waiting_for_accounts.borrow_mut().take();
+				if let Some(shell) = shell.upgrade() {
+					app.update(|cx| owner.open(item, shell, cx));
+				}
+			})));
+		} else {
+			self.open(item, shell, cx);
+		}
+	}
+
+	fn open(self: &Rc<Self>, item: Rc<StatusItem>, shell: Entity<Shell>, cx: &mut App) {
+		crate::ui_motion::begin_interaction();
 		let height = item.available_height().unwrap_or(800.) as f32;
 		let initial = size(px(288.), px(101.));
 		let existing = self.window.get();

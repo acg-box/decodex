@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
 	accounts::AccountsLoadState,
+	client_lifecycle::ConnectionView,
 	ui_motion::HoverHint as _,
 	ui_theme::{
 		self,
@@ -39,7 +40,66 @@ pub(super) use rows::menu_value;
 
 const WIDTH: f32 = 288.;
 const SCREEN_MARGIN: f32 = 44.;
+#[cfg(any(target_os = "macos", test))]
+const FIRST_MENU_OPEN_WAIT: std::time::Duration = std::time::Duration::from_millis(350);
 type LayoutCallback = Rc<dyn Fn(&Window, &MenuLayout)>;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EmptyAccounts {
+	Loading,
+	Empty,
+	Unavailable,
+}
+
+fn empty_accounts(load: AccountsLoadState, connection: ConnectionView) -> EmptyAccounts {
+	match (load, connection) {
+		(AccountsLoadState::Ready, _) => EmptyAccounts::Empty,
+		(AccountsLoadState::Unavailable | AccountsLoadState::Refused, _) =>
+			EmptyAccounts::Unavailable,
+		(
+			_,
+			ConnectionView::Connecting { .. }
+			| ConnectionView::PreparingComponents { failed: false },
+		)
+		| (
+			AccountsLoadState::NeverRequested
+			| AccountsLoadState::Loading
+			| AccountsLoadState::Offline,
+			ConnectionView::Online { .. },
+		) => EmptyAccounts::Loading,
+		_ => EmptyAccounts::Unavailable,
+	}
+}
+
+/// Let the ordinary roster read fill the hidden first frame before revealing it.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn wait_for_menu_accounts(
+	shell: &gpui::Entity<Shell>,
+	cx: &mut App,
+) -> Option<impl std::future::Future<Output = ()> + use<>> {
+	let preparing = |shell: &Shell| {
+		shell.accounts.accounts.is_empty()
+			&& empty_accounts(shell.accounts.load, shell.connection) == EmptyAccounts::Loading
+	};
+	if !preparing(shell.read(cx)) {
+		return None;
+	}
+	let (ready, observed) = tokio::sync::oneshot::channel();
+	let mut ready = Some(ready);
+	let observer = cx.observe(shell, move |shell, cx| {
+		if !preparing(shell.read(cx))
+			&& let Some(ready) = ready.take()
+		{
+			let _ = ready.send(());
+		}
+	});
+	let deadline = cx.background_executor().timer(FIRST_MENU_OPEN_WAIT);
+	Some(async move {
+		let _observer = observer;
+		futures_util::pin_mut!(observed, deadline);
+		let _ = futures_util::future::select(observed, deadline).await;
+	})
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MenuCard {
@@ -687,11 +747,13 @@ fn card_with_opacity(
 }
 
 fn empty(shell: &Shell, colors: MenuColors, cx: &mut Context<Shell>) -> Div {
-	let (text, artwork) = match shell.accounts.load {
-		AccountsLoadState::NeverRequested | AccountsLoadState::Loading =>
+	let state = empty_accounts(shell.accounts.load, shell.connection);
+	let (text, artwork) = match state {
+		EmptyAccounts::Loading =>
 			("Loading accounts", crate::ui_loading::progress("Loading accounts").into_any_element()),
-		AccountsLoadState::Ready => ("No accounts", status_symbol(false, colors.secondary)),
-		_ => ("Accounts unavailable", status_symbol(true, colors.secondary)),
+		EmptyAccounts::Empty => ("No accounts", status_symbol(false, colors.secondary)),
+		EmptyAccounts::Unavailable =>
+			("Accounts unavailable", status_symbol(true, colors.secondary)),
 	};
 	let row = div()
 		.min_h(px(41.))
@@ -712,7 +774,7 @@ fn empty(shell: &Shell, colors: MenuColors, cx: &mut Context<Shell>) -> Div {
 				.child(artwork),
 		)
 		.child(label(text, 12.5).flex_1().font_weight(FontWeight::SEMIBOLD));
-	if text == "Accounts unavailable" {
+	if state == EmptyAccounts::Unavailable {
 		let shell = cx.weak_entity();
 		row.child(action(
 			"menu-retry",
@@ -936,7 +998,7 @@ fn status_symbol(unavailable: bool, color: gpui::Rgba) -> AnyElement {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{client_lifecycle::ConnectionView, ui_frame::draw_current_frame};
+	use crate::ui_frame::draw_current_frame;
 	use gpui::TestAppContext;
 
 	#[test]
@@ -1104,6 +1166,84 @@ mod tests {
 			}
 			assert!(window.debug_bounds("menu-account-usage").is_none());
 		}
+	}
+
+	#[gpui::test]
+	fn first_menu_open_waits_for_the_account_roster(cx: &mut TestAppContext) {
+		let connecting = ConnectionView::Connecting { attempt: 1 };
+		let (shell, main) = cx.add_window_view(|window, cx| Shell::new(window, cx, connecting));
+		let online = ConnectionView::Online { generation: 1, applied: None };
+		shell.update(main, |s, _| s.accounts.load = AccountsLoadState::Offline);
+		assert_eq!(empty_accounts(AccountsLoadState::Offline, connecting), EmptyAccounts::Loading);
+		assert_eq!(empty_accounts(AccountsLoadState::Offline, online), EmptyAccounts::Loading);
+
+		let opened = Rc::new(Cell::new(false));
+		let reveal = opened.clone();
+		let _wait = main.cx.update(|cx| {
+			let ready = wait_for_menu_accounts(&shell, cx).unwrap();
+			cx.foreground_executor().spawn(async move {
+				ready.await;
+				reveal.set(true);
+			})
+		});
+		main.run_until_parked();
+		assert!(!opened.get());
+
+		shell.update(main, |s, cx| {
+			s.connection = online;
+			cx.notify();
+		});
+		main.run_until_parked();
+		assert!(!opened.get());
+
+		shell.update(main, |s, cx| {
+			s.visual_accounts_and_health();
+			cx.notify();
+		});
+		main.run_until_parked();
+		assert!(opened.get());
+		assert!(main.cx.update(|cx| wait_for_menu_accounts(&shell, cx).is_none()));
+	}
+
+	#[gpui::test]
+	fn first_menu_open_wait_is_bounded_and_cancellable(cx: &mut TestAppContext) {
+		let (shell, _) = cx.add_window_view(|window, cx| {
+			Shell::new(window, cx, ConnectionView::Connecting { attempt: 1 })
+		});
+		let opens = Rc::new(Cell::new(0));
+		let queue_open = || {
+			let opens = opens.clone();
+			cx.update(|cx| {
+				let ready = wait_for_menu_accounts(&shell, cx).unwrap();
+				cx.foreground_executor().spawn(async move {
+					ready.await;
+					opens.set(opens.get() + 1);
+				})
+			})
+		};
+		let cancelled = queue_open();
+		cx.run_until_parked();
+		drop(cancelled);
+		let _wait = queue_open();
+		cx.run_until_parked();
+		assert_eq!(opens.get(), 0);
+		cx.executor().advance_clock(FIRST_MENU_OPEN_WAIT);
+		cx.run_until_parked();
+		assert_eq!(opens.get(), 1);
+	}
+
+	#[test]
+	fn first_menu_open_resolves_confirmed_empty_and_failed_reads() {
+		let online = ConnectionView::Online { generation: 1, applied: None };
+		assert_eq!(empty_accounts(AccountsLoadState::Ready, online), EmptyAccounts::Empty);
+		assert_eq!(
+			empty_accounts(AccountsLoadState::Unavailable, online),
+			EmptyAccounts::Unavailable,
+		);
+		assert_eq!(
+			empty_accounts(AccountsLoadState::Offline, ConnectionView::Stopped),
+			EmptyAccounts::Unavailable,
+		);
 	}
 
 	#[gpui::test]

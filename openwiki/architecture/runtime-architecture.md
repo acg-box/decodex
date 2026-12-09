@@ -94,6 +94,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-57928e4d9e699a0f6a5fd722
     resource: repo://crates/decodex-runtime/src/account_profile.rs
+  - id: openwiki-source-6834db450bf046fc2280bad7
+    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-f2860995fd89f9170b5406cb
@@ -186,10 +188,10 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-76081c1a47ca8cf32593de34
     resource: repo://scripts/macos/test_decodex_app_stage.sh
-generated: { by: "codex", at: "2026-12-09T01:13:03.879Z" }
+generated: { by: "codex", at: "2026-12-09T02:26:13.573Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T01:13:03.879Z
+    at: 2026-12-09T02:26:13.573Z
 ---
 
 # Runtime Architecture
@@ -369,9 +371,11 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development app uses one current state contract: SQLite schema 62, desktop draft format 12 and local protocol 4.25. Execution settings carry one exact `service_tier`; per-turn commands require explicit override intent. There is no old boolean speed mirror or format upgrade chain. Existing personal development data can be converted directly after stopping the service and backing up its data; this is an operator action outside the application.
+The development app uses one current state contract: SQLite schema 62, desktop draft format 12 and local protocol 4.26. Execution settings carry one exact `service_tier`; per-turn commands require explicit override intent. There is no old boolean speed mirror or format upgrade chain. Existing personal development data can be converted directly after stopping the service and backing up its data; this is an operator action outside the application.
 
-Clients use same-UID local transport and exact protocol/artifact compatibility. Protocol 4.25 exposes current Project, Agent, Work, Guardian and attached-branch operations. It carries a separate pending status for an account profile while the daemon completes its first observation. The desktop can show saved activity during that wait. An incompatible client fails explicitly; there is no parallel alias rollout. Publication-instance receipts remain enabled for this generation, including reconnect and idempotent command recovery. Credentials do not enter normal product projections. Revisions and stable command identities guard mutations. An unknown outcome requires authoritative readback, not blind retry.
+Clients use same-UID local transport and exact protocol/artifact compatibility. Protocol 4.26 exposes current Project, Agent, Work, Guardian and attached-branch operations. It carries a separate pending status for an account profile while the daemon completes its first observation. The desktop can show saved activity during that wait. An incompatible client fails explicitly; there is no parallel alias rollout. Publication-instance receipts remain enabled for this generation, including reconnect and idempotent command recovery. Credentials do not enter normal product projections. Revisions and stable command identities guard mutations. An unknown outcome requires authoritative readback, not blind retry.
+
+Protocol 4.26 lets the desktop request, inspect and cancel a pending shared Codex sign-in change. The service stores one pending request in the shared Codex directory and resumes it after a service restart. The request identifies the source and target accounts without storing credentials. The service waits for native app and CLI processes to stop, then applies the normal sign-in checks. If an attempt was already in progress when the service stopped, the service checks the current sign-in to resolve the attempt. [Account routing and recovery](../operations/accounts-and-routing.md)
 
 Diagnostics covers Decodex product storage, local transport and integration failures. The standalone Codex startup-configuration check, its local query and its dedicated qualification helper are retired. Codex owns its app-server self-diagnostics. Ordinary error and warning presentation and user-requested conversation Markdown export remain supported. This retirement does not qualify an installed protocol 4.0 application against the current service.
 

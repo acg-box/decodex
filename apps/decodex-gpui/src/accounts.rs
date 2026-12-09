@@ -15,10 +15,11 @@ use tokio::sync::Notify;
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountRoutingControlDto, AccountSelectionModeDto,
 	AccountsResult, CURRENT_VERSION, CausationId, ClientCommandId, CommandEnvelope, CommandError,
-	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, CorrelationId, EntityId,
-	EntityRevision, EventEnvelope, EventPayload, IdempotencyKey, QueryEnvelope, QueryId,
-	QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ResultPayload,
-	ServerId, Sha256Digest, WireText,
+	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, CorrelationId, Cursor,
+	DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+	EventEnvelope, EventPayload, IdempotencyKey, QueryEnvelope, QueryId, QueryPayload,
+	QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ResultPayload, ServerId,
+	Sha256Digest, WireText,
 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
@@ -53,11 +54,22 @@ pub(crate) struct AccountsSnapshot {
 	pub(crate) codex_switch_success_alias: Option<String>,
 	pub(crate) confirmed_codex_account: Option<ConfirmedCodexAccount>,
 	pub(crate) pending_codex_switch: Option<EntityId>,
-	pub(crate) codex_switch_event: Option<decodex_protocol::Cursor>,
+	pub(crate) deferred_codex_switch: Option<DeferredCodexAccountSwitchDto>,
+	pub(crate) codex_switch_event: Option<Cursor>,
 }
 impl AccountsSnapshot {
 	pub(crate) fn codex_switch_pending(&self, account_id: &EntityId) -> bool {
 		self.pending_codex_switch.as_ref() == Some(account_id)
+	}
+
+	pub(crate) fn deferred_switch_for(
+		&self,
+		account_id: &EntityId,
+	) -> Option<&DeferredCodexAccountSwitchState> {
+		self.deferred_codex_switch
+			.as_ref()
+			.filter(|pending| &pending.account_id == account_id)
+			.map(|pending| &pending.state)
 	}
 
 	/// Short-lived serialization/readback is not a loss of account capability.
@@ -207,6 +219,79 @@ impl AccountsController {
 		Ok(())
 	}
 
+	pub(crate) fn toggle_deferred_codex_account_switch(
+		&self,
+		account_id: &EntityId,
+	) -> Result<(), AccountInputError> {
+		let mut state = self.lock();
+		if !state.accounts.iter().any(|account| &account.account_id == account_id) {
+			return Err(AccountInputError::AccountMissing);
+		}
+		let payload = match state.deferred_codex_switch.as_ref() {
+			Some(pending) if pending.state == DeferredCodexAccountSwitchState::Applying =>
+				return Err(AccountInputError::Busy),
+			Some(pending) if &pending.account_id == account_id => match &pending.state {
+				DeferredCodexAccountSwitchState::Waiting =>
+					CommandPayload::CancelDeferredCodexAccountSwitch {
+						account_id: account_id.clone(),
+						request_id: pending.request_id.clone(),
+					},
+				DeferredCodexAccountSwitchState::Blocked {
+					reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+				} => CommandPayload::SwitchCodexAccount {
+					account_id: account_id.clone(),
+					replace_shared_login: None,
+				},
+				_ => CommandPayload::DeferCodexAccountSwitch { account_id: account_id.clone() },
+			},
+			_ => CommandPayload::DeferCodexAccountSwitch { account_id: account_id.clone() },
+		};
+		state.queue_command(payload, None)?;
+		drop(state);
+		self.inner.notify.notify_one();
+		Ok(())
+	}
+
+	/// Resolve an ordered projection read. Outer `None` means the intent query failed.
+	pub(crate) fn apply_deferred_codex_account_switch(
+		&self,
+		generation: u64,
+		observed_event: Option<Cursor>,
+		pending: Option<Option<DeferredCodexAccountSwitchDto>>,
+		current: Option<&EntityId>,
+	) -> Option<bool> {
+		let mut state = self.lock();
+		if state.session.as_ref().is_none_or(|session| session.generation != generation)
+			|| state.codex_switch_event != observed_event
+			|| state.switch_target().is_some()
+		{
+			return None;
+		}
+		let confirmed = state.unconfirmed_deferred_switch.as_ref().is_some_and(|request| {
+			let observed = pending.as_ref().and_then(Option::as_ref);
+			match request {
+				UnconfirmedDeferredSwitch::Requested { request_id, target } =>
+					observed.is_some_and(|request| {
+						&request.request_id == request_id && &request.account_id == target
+					}) || current == Some(target),
+				UnconfirmedDeferredSwitch::Cancelled { request_id } =>
+					pending.is_some()
+						&& observed.is_none_or(|request| &request.request_id != request_id),
+			}
+		});
+		if confirmed {
+			state.unconfirmed_deferred_switch = None;
+			state.command = AccountCommandState::Accepted;
+		}
+		if let Some(pending) = pending
+			&& state.deferred_codex_switch != pending
+		{
+			state.deferred_codex_switch = pending;
+			return Some(true);
+		}
+		Some(confirmed)
+	}
+
 	pub(crate) fn cancel_shared_login_replacement(&self) {
 		let mut state = self.lock();
 		if state.replacement.take().is_some() {
@@ -282,6 +367,7 @@ impl AccountsController {
 
 		state.replacement = None;
 		state.confirmed_codex_account = None;
+		state.deferred_codex_switch = None;
 		state.codex_switch_event = None;
 		state.latch_in_flight_outcome_unknown();
 		state.reset_query();
@@ -451,6 +537,9 @@ impl AccountsController {
 					state.confirmed_codex_account = None;
 				}
 			},
+			EventPayload::DeferredCodexAccountSwitchChanged { .. } => {
+				state.codex_switch_event = Some(event.cursor);
+			},
 			_ => {},
 		}
 	}
@@ -602,10 +691,7 @@ impl AccountsController {
 
 					(AccountRouteOutcome::Fresh, query_queued)
 				} else {
-					state.command = if matches!(
-						in_flight.envelope.payload,
-						CommandPayload::SwitchCodexAccount { .. }
-					) {
+					state.command = if codex_switch_target(&in_flight.envelope.payload).is_some() {
 						state.unconfirmed_command(&in_flight.envelope)
 					} else {
 						AccountCommandState::Refused
@@ -680,6 +766,11 @@ struct InFlightCommand {
 	binding: SessionBinding,
 }
 
+enum UnconfirmedDeferredSwitch {
+	Requested { request_id: IdempotencyKey, target: EntityId },
+	Cancelled { request_id: IdempotencyKey },
+}
+
 struct State {
 	session: Option<SessionBinding>,
 	active: bool,
@@ -690,6 +781,7 @@ struct State {
 	pending_command: Option<CommandEnvelope>,
 	in_flight_command: Option<InFlightCommand>,
 	codex_switch_deadline: Option<Instant>,
+	unconfirmed_deferred_switch: Option<UnconfirmedDeferredSwitch>,
 	load: AccountsLoadState,
 	command: AccountCommandState,
 	accounts: Vec<AccountDto>,
@@ -698,7 +790,8 @@ struct State {
 	replacement: Option<SharedLoginReplacement>,
 	codex_switch_success_alias: Option<String>,
 	confirmed_codex_account: Option<ConfirmedCodexAccount>,
-	codex_switch_event: Option<decodex_protocol::Cursor>,
+	deferred_codex_switch: Option<DeferredCodexAccountSwitchDto>,
+	codex_switch_event: Option<Cursor>,
 }
 impl State {
 	const fn new() -> Self {
@@ -712,6 +805,7 @@ impl State {
 			pending_command: None,
 			in_flight_command: None,
 			codex_switch_deadline: None,
+			unconfirmed_deferred_switch: None,
 			load: AccountsLoadState::NeverRequested,
 			command: AccountCommandState::Idle,
 			accounts: Vec::new(),
@@ -720,6 +814,7 @@ impl State {
 			replacement: None,
 			codex_switch_success_alias: None,
 			confirmed_codex_account: None,
+			deferred_codex_switch: None,
 			codex_switch_event: None,
 		}
 	}
@@ -735,14 +830,6 @@ impl State {
 					| AccountCommandState::AwaitingResult
 					| AccountCommandState::OutcomeUnknown
 			);
-		let pending_codex_switch = self
-			.pending_command
-			.as_ref()
-			.or_else(|| self.in_flight_command.as_ref().map(|in_flight| &in_flight.envelope))
-			.and_then(|command| match &command.payload {
-				CommandPayload::SwitchCodexAccount { account_id, .. } => Some(account_id.clone()),
-				_ => None,
-			});
 		let confirmed_codex_account = self.confirmed_codex_account.as_ref().filter(|proof| {
 			self.accounts.iter().any(|account| {
 				account.account_id == proof.account_id
@@ -766,9 +853,17 @@ impl State {
 				&& !matches!(self.command, AccountCommandState::OutcomeUnknown),
 			codex_switch_success_alias: self.codex_switch_success_alias.clone(),
 			confirmed_codex_account: confirmed_codex_account.cloned(),
-			pending_codex_switch,
+			pending_codex_switch: self.switch_target().cloned(),
+			deferred_codex_switch: self.deferred_codex_switch.clone(),
 			codex_switch_event: self.codex_switch_event,
 		}
+	}
+
+	fn switch_target(&self) -> Option<&EntityId> {
+		self.pending_command
+			.as_ref()
+			.or_else(|| self.in_flight_command.as_ref().map(|in_flight| &in_flight.envelope))
+			.and_then(|command| codex_switch_target(&command.payload))
 	}
 
 	fn queue_list(&mut self) -> bool {
@@ -826,6 +921,8 @@ impl State {
 
 		if matches!(payload, CommandPayload::SwitchCodexAccount { .. }) {
 			self.confirmed_codex_account = None;
+		}
+		if codex_switch_target(&payload).is_some() {
 			self.codex_switch_deadline = Some(Instant::now() + CODEX_SWITCH_TIMEOUT);
 		}
 		self.pending_command = Some(CommandEnvelope {
@@ -840,6 +937,7 @@ impl State {
 		self.codex_switch_success_alias = None;
 		self.replacement = None;
 		self.rejection = None;
+		self.unconfirmed_deferred_switch = None;
 		self.command = AccountCommandState::Sending;
 
 		Ok(())
@@ -858,12 +956,19 @@ impl State {
 	}
 
 	fn unconfirmed_command(&mut self, command: &CommandEnvelope) -> AccountCommandState {
-		if matches!(command.payload, CommandPayload::SwitchCodexAccount { .. }) {
-			self.confirmed_codex_account = None;
-			AccountCommandState::CodexSwitchUnconfirmed
-		} else {
-			AccountCommandState::OutcomeUnknown
+		match &command.payload {
+			CommandPayload::SwitchCodexAccount { .. } => self.confirmed_codex_account = None,
+			CommandPayload::DeferCodexAccountSwitch { account_id } =>
+				self.unconfirmed_deferred_switch = Some(UnconfirmedDeferredSwitch::Requested {
+					request_id: command.idempotency_key.clone(),
+					target: account_id.clone(),
+				}),
+			CommandPayload::CancelDeferredCodexAccountSwitch { request_id, .. } =>
+				self.unconfirmed_deferred_switch =
+					Some(UnconfirmedDeferredSwitch::Cancelled { request_id: request_id.clone() }),
+			_ => return AccountCommandState::OutcomeUnknown,
 		}
+		AccountCommandState::CodexSwitchUnconfirmed
 	}
 
 	fn expire_codex_switch(&mut self, now: Instant) {
@@ -872,9 +977,12 @@ impl State {
 			// Allow a fresh attempt, ignoring any late result for this command ID.
 			self.codex_switch_deadline = None;
 			self.pending_command = None;
-			self.in_flight_command = None;
-			self.confirmed_codex_account = None;
-			self.command = AccountCommandState::CodexSwitchUnconfirmed;
+			self.command = self
+				.in_flight_command
+				.take()
+				.map_or(AccountCommandState::CodexSwitchUnconfirmed, |command| {
+					self.unconfirmed_command(&command.envelope)
+				});
 		}
 	}
 
@@ -956,6 +1064,26 @@ impl State {
 				true
 			},
 			(
+				CommandPayload::DeferCodexAccountSwitch { account_id },
+				Some(ResultPayload::DeferredCodexAccountSwitchChanged { pending: Some(pending) }),
+			) if &pending.account_id == account_id
+				&& pending.request_id == command.idempotency_key =>
+			{
+				self.deferred_codex_switch = Some(pending.clone());
+				true
+			},
+			(
+				CommandPayload::CancelDeferredCodexAccountSwitch { account_id, request_id },
+				Some(ResultPayload::DeferredCodexAccountSwitchChanged { pending: None }),
+			) => {
+				if self.deferred_codex_switch.as_ref().is_some_and(|pending| {
+					&pending.account_id == account_id && &pending.request_id == request_id
+				}) {
+					self.deferred_codex_switch = None;
+				}
+				true
+			},
+			(
 				CommandPayload::SetAccountOrder { order },
 				Some(ResultPayload::AccountRoutingChanged { routing }),
 			) if &routing.order == order && result.entity_revision == Some(routing.revision) => {
@@ -967,6 +1095,15 @@ impl State {
 			},
 			_ => false,
 		}
+	}
+}
+
+fn codex_switch_target(payload: &CommandPayload) -> Option<&EntityId> {
+	match payload {
+		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::DeferCodexAccountSwitch { account_id }
+		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => Some(account_id),
+		_ => None,
 	}
 }
 
@@ -1101,7 +1238,8 @@ mod tests {
 	};
 	use decodex_protocol::{
 		AccountLifecycleReadinessDto, AccountObservedStateDto, AccountQuotaStateDto,
-		AccountQuotaWindowDto, CommandError, Sha256Digest, WireText,
+		AccountQuotaWindowDto, CommandError, DeferredCodexAccountSwitchDto,
+		DeferredCodexAccountSwitchState, Sha256Digest, WireText,
 	};
 
 	fn server() -> ServerId {
@@ -1363,6 +1501,175 @@ mod tests {
 		let disconnected = controller.snapshot();
 		assert!(disconnected.confirmed_codex_account.is_none());
 		assert!(!disconnected.codex_switch_pending(&first.account_id));
+	}
+
+	#[test]
+	fn deferred_switch_can_be_replaced_or_cancelled_without_locking_the_roster() {
+		let controller = AccountsController::production();
+		let server = server();
+		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
+		let second = account("10000000-0000-4000-8000-000000000002", "Reserve", true, 7);
+		controller.bind_session(2, server.clone());
+		{
+			let mut state = controller.lock();
+			state.load = AccountsLoadState::Ready;
+			state.accounts = vec![first.clone(), second.clone()];
+		}
+		let accept = |dispatch: &AccountDispatch,
+		              pending: Option<DeferredCodexAccountSwitchDto>| {
+			controller.command_sent(dispatch);
+			let command = dispatch.command().unwrap();
+			assert_eq!(
+				controller.route_command_result(
+					2,
+					&server,
+					&CommandResultEnvelope {
+						version: CURRENT_VERSION,
+						server_id: server.clone(),
+						client_command_id: command.client_command_id.clone(),
+						idempotency_key: command.idempotency_key.clone(),
+						outcome: CommandOutcome::Succeeded,
+						entity_revision: None,
+						payload: Some(ResultPayload::DeferredCodexAccountSwitchChanged { pending }),
+						error: None,
+					},
+				),
+				AccountRouteOutcome::Fresh,
+			);
+		};
+		let defer = |account_id: &EntityId| {
+			controller.toggle_deferred_codex_account_switch(account_id).unwrap();
+			let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+			let command = dispatch.command().unwrap();
+			assert!(matches!(
+				&command.payload,
+				CommandPayload::DeferCodexAccountSwitch { account_id: target } if target == account_id
+			));
+			let pending = DeferredCodexAccountSwitchDto {
+				request_id: command.idempotency_key.clone(),
+				account_id: account_id.clone(),
+				state: DeferredCodexAccountSwitchState::Waiting,
+			};
+			accept(&dispatch, Some(pending.clone()));
+			pending
+		};
+
+		let first_request = defer(&first.account_id);
+		let waiting = controller.snapshot();
+		assert_eq!(waiting.deferred_codex_switch, Some(first_request.clone()));
+		assert!(waiting.can_manage);
+		assert!(waiting.can_switch_codex);
+		assert!(!waiting.controls_busy());
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(2, None, None, None),
+			Some(false)
+		);
+		assert_eq!(controller.apply_deferred_codex_account_switch(1, None, Some(None), None), None);
+		assert_eq!(controller.snapshot().deferred_codex_switch, Some(first_request));
+
+		let second_request = defer(&second.account_id);
+		let applying = DeferredCodexAccountSwitchDto {
+			state: DeferredCodexAccountSwitchState::Applying,
+			..second_request.clone()
+		};
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(2, None, Some(Some(applying)), None),
+			Some(true),
+		);
+		assert_eq!(
+			controller.toggle_deferred_codex_account_switch(&second.account_id),
+			Err(AccountInputError::Busy),
+		);
+		assert!(controller.snapshot().can_manage);
+		controller.apply_deferred_codex_account_switch(
+			2,
+			None,
+			Some(Some(second_request.clone())),
+			None,
+		);
+
+		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+		assert!(matches!(
+			&dispatch.command().unwrap().payload,
+			CommandPayload::CancelDeferredCodexAccountSwitch { account_id, request_id }
+				if account_id == &second.account_id && request_id == &second_request.request_id
+		));
+		assert_eq!(controller.apply_deferred_codex_account_switch(2, None, Some(None), None), None);
+		accept(&dispatch, None);
+		assert!(controller.snapshot().deferred_codex_switch.is_none());
+	}
+
+	#[test]
+	fn ambiguous_deferred_switch_keeps_readback_until_the_service_confirms_it() {
+		use super::AccountCommandState;
+
+		let controller = AccountsController::production();
+		let server = server();
+		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
+		let second = account("10000000-0000-4000-8000-000000000002", "Reserve", true, 7);
+		controller.bind_session(2, server.clone());
+		{
+			let mut state = controller.lock();
+			state.load = AccountsLoadState::Ready;
+			state.accounts = vec![first.clone(), second.clone()];
+		}
+		let first_request = DeferredCodexAccountSwitchDto {
+			request_id: super::IdempotencyKey::new("earlier-request").unwrap(),
+			account_id: first.account_id.clone(),
+			state: DeferredCodexAccountSwitchState::Waiting,
+		};
+		controller.apply_deferred_codex_account_switch(
+			2,
+			None,
+			Some(Some(first_request.clone())),
+			None,
+		);
+		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+		controller.command_send_failed(&dispatch);
+		assert_eq!(controller.snapshot().command, AccountCommandState::CodexSwitchUnconfirmed);
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(
+				2,
+				None,
+				Some(Some(first_request.clone())),
+				None
+			),
+			Some(false),
+		);
+		assert_eq!(controller.snapshot().deferred_codex_switch, Some(first_request));
+
+		let second_request = DeferredCodexAccountSwitchDto {
+			request_id: dispatch.command().unwrap().idempotency_key.clone(),
+			account_id: second.account_id.clone(),
+			state: DeferredCodexAccountSwitchState::Waiting,
+		};
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(
+				2,
+				None,
+				Some(Some(second_request.clone())),
+				None
+			),
+			Some(true),
+		);
+		assert_eq!(controller.snapshot().command, AccountCommandState::Accepted);
+
+		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+		controller.command_send_failed(&dispatch);
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(2, None, None, None),
+			Some(false)
+		);
+		assert_eq!(controller.snapshot().command, AccountCommandState::CodexSwitchUnconfirmed);
+		assert_eq!(
+			controller.apply_deferred_codex_account_switch(2, None, Some(None), None),
+			Some(true)
+		);
+		assert_eq!(controller.snapshot().command, AccountCommandState::Accepted);
+		assert!(controller.snapshot().deferred_codex_switch.is_none());
 	}
 
 	#[test]

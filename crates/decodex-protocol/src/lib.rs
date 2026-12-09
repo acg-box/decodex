@@ -261,22 +261,22 @@ pub use self::{
 		AccountsResult, CausationId, Channel, ClientCommandId, ClientHello, ClientMessage,
 		CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
 		CommandReceipt, CommandResultEnvelope, ConversationHistoryPage, ConversationHistoryResult,
-		CorrelationId, Cursor, DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto,
-		DesktopSettingsResult, EntityId, EntityRevision, EventEnvelope, EventPayload,
-		HistoryArtifactId, HistoryArtifactReference, HistoryArtifactRevision, HistoryBlobLength,
-		HistoryBlobReference, HistoryCursorToken, HistoryItemDto, HistoryItemKindDto,
-		HistoryItemStatusDto, HistoryMediaType, HistoryMetadata, HistoryMetadataValue,
-		HistoryPayloadDto, HistoryQueryError, HistorySideEffectState, HistoryText, HistoryTurnRole,
-		IdempotencyKey, IdempotencyKeyError, MAX_ACCOUNT_PROFILE_DAILY_USAGE,
-		MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_METADATA_FIELDS, MAX_HISTORY_METADATA_KEY_BYTES,
-		MAX_HISTORY_METADATA_VALUE_BYTES, MAX_HISTORY_PAGE_SIZE, MAX_IDEMPOTENCY_KEY_BYTES,
-		MAX_RESET_CARD_ITEMS, MAX_WIRE_TEXT_BYTES, QueryEnvelope, QueryId, QueryPayload,
-		QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, Refusal,
-		RefusalEnvelope, ResetCardDescriptorDto, ResetCardDescriptorError, ResetCardError,
-		ResetCardInventoryResult, ResetCardObservationDto, ResetCardOperationResult,
-		ResetCardOutcome, ResultPayload, ResumeCursor, ServerId, ServerInstanceId, ServerMessage,
-		ServerWelcome, Sha256Digest, SnapshotEnvelope, SnapshotItem, WireScalarTooLong, WireText,
-		decode_client_message, encode_server_message,
+		CorrelationId, Cursor, DESKTOP_SETTINGS_ENTITY_ID, DeferredCodexAccountSwitchDto,
+		DeferredCodexAccountSwitchState, DesktopSettingsDto, DesktopSettingsResult, EntityId,
+		EntityRevision, EventEnvelope, EventPayload, HistoryArtifactId, HistoryArtifactReference,
+		HistoryArtifactRevision, HistoryBlobLength, HistoryBlobReference, HistoryCursorToken,
+		HistoryItemDto, HistoryItemKindDto, HistoryItemStatusDto, HistoryMediaType,
+		HistoryMetadata, HistoryMetadataValue, HistoryPayloadDto, HistoryQueryError,
+		HistorySideEffectState, HistoryText, HistoryTurnRole, IdempotencyKey, IdempotencyKeyError,
+		MAX_ACCOUNT_PROFILE_DAILY_USAGE, MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_METADATA_FIELDS,
+		MAX_HISTORY_METADATA_KEY_BYTES, MAX_HISTORY_METADATA_VALUE_BYTES, MAX_HISTORY_PAGE_SIZE,
+		MAX_IDEMPOTENCY_KEY_BYTES, MAX_RESET_CARD_ITEMS, MAX_WIRE_TEXT_BYTES, QueryEnvelope,
+		QueryId, QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition,
+		ReconnectMode, Refusal, RefusalEnvelope, ResetCardDescriptorDto, ResetCardDescriptorError,
+		ResetCardError, ResetCardInventoryResult, ResetCardObservationDto,
+		ResetCardOperationResult, ResetCardOutcome, ResultPayload, ResumeCursor, ServerId,
+		ServerInstanceId, ServerMessage, ServerWelcome, Sha256Digest, SnapshotEnvelope,
+		SnapshotItem, WireScalarTooLong, WireText, decode_client_message, encode_server_message,
 	},
 };
 pub use agent_collaboration::{
@@ -306,7 +306,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 25 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 26 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

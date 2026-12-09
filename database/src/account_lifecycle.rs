@@ -156,6 +156,8 @@ pub enum AccountCommandKind {
 	Import,
 	SetEnabled,
 	SwitchCodexAccount,
+	/// A host-wide queued switch changed outside the receipt database.
+	ChangeDeferredCodexAccountSwitch,
 	Route,
 	Logout,
 	SetBalancedSelection,
@@ -172,6 +174,7 @@ impl AccountCommandKind {
 			Self::Import => "import_account_credential_file",
 			Self::SetEnabled => "set_account_enabled",
 			Self::SwitchCodexAccount => "switch_codex_account",
+			Self::ChangeDeferredCodexAccountSwitch => "change_deferred_codex_account_switch",
 			Self::Route => "route_account",
 			Self::Logout => "logout_account",
 			Self::SetBalancedSelection => "set_balanced_account_selection",
@@ -1159,9 +1162,10 @@ fn reserve_command_sync(
 			kind,
 			AccountCommandKind::NotifyWorkspaceOwner
 				| AccountCommandKind::RequestWorkspaceUsageIncrease
+				| AccountCommandKind::ChangeDeferredCodexAccountSwitch
 		) {
-			// Native notification has no idempotency parameter. A crashed or timed-out
-			// attempt may already have sent, including after this lease expired.
+			// An effect outside this database may already have committed. Reclaiming
+			// a deferred-switch submission could reinstate an older target.
 			transaction.commit().map_err(sql_error)?;
 
 			return Ok(AccountCommandReceiptClaim::Pending(

@@ -1,5 +1,6 @@
 //! Sole service coordinator for durable account state and credential effects.
 
+mod deferred_switch;
 mod oauth;
 mod personal_access_token;
 
@@ -226,6 +227,7 @@ pub struct AccountService {
 	shared_auth: Arc<SharedAuthCoordinator>,
 	routing_lock: tokio::sync::Mutex<()>,
 	codex_switch_lock: tokio::sync::Mutex<()>,
+	deferred_switch_wake: tokio::sync::Notify,
 	account_locks: std::sync::Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
 	callback_ready: AtomicBool,
 	callback_profile_sha256: std::sync::Mutex<Option<String>>,
@@ -245,6 +247,7 @@ impl AccountService {
 			shared_auth: Arc::new(SharedAuthCoordinator::production()),
 			routing_lock: tokio::sync::Mutex::new(()),
 			codex_switch_lock: tokio::sync::Mutex::new(()),
+			deferred_switch_wake: tokio::sync::Notify::new(),
 			account_locks: std::sync::Mutex::new(HashMap::new()),
 			callback_ready: AtomicBool::new(false),
 			callback_profile_sha256: std::sync::Mutex::new(None),
@@ -432,8 +435,11 @@ impl AccountService {
 			SharedCodexAuthSnapshot::PersonalAccessToken { .. } => {
 				return Err(AccountLifecycleError::AuthSourceAccountUnknown);
 			},
-			SharedCodexAuthSnapshot::Unmanaged { .. } => {
+			SharedCodexAuthSnapshot::Unmanaged { version } if version.sha256.is_none() => {
 				return Ok(CodexSwitchSource::NoChatgptLogin);
+			},
+			SharedCodexAuthSnapshot::Unmanaged { .. } => {
+				return Ok(CodexSwitchSource::External("Unrecognized Codex sign-in".to_owned()));
 			},
 		};
 		let account_id = if target_binding.provider == credential.provider {
@@ -562,6 +568,28 @@ impl AccountService {
 			+ Send
 			+ 'static,
 	{
+		let result = self
+			.switch_codex_account(lease, account_id, replace_shared_login, None, build_response)
+			.await;
+		self.deferred_switch_wake.notify_one();
+		result
+	}
+
+	async fn switch_codex_account<F>(
+		&self,
+		lease: AccountCommandReceiptLease,
+		account_id: &AccountId,
+		replace_shared_login: Option<&str>,
+		deferred: Option<&deferred_switch::SwitchIntent>,
+		build_response: F,
+	) -> Result<Value, AccountLifecycleError>
+	where
+		F: FnOnce(
+				Result<CodexAccountSwitchResult, CodexAccountSwitchFailure>,
+			) -> Result<Value, StoreError>
+			+ Send
+			+ 'static,
+	{
 		let _switch_guard = self.codex_switch_lock.lock().await;
 		let lock = self.lock_for(account_id)?;
 		let _guard = lock.lock().await;
@@ -583,6 +611,7 @@ impl AccountService {
 			lease,
 			account_id,
 			replace_shared_login,
+			deferred,
 			expected_account_revision,
 			build_response,
 		};
@@ -614,6 +643,15 @@ impl AccountService {
 					.finish_codex_switch_error(command.lease, error, command.build_response)
 					.await,
 		};
+		if command.deferred.is_some_and(|intent| !intent.matches_target(&target_binding.provider)) {
+			return self
+				.finish_codex_switch_error(
+					command.lease,
+					AccountLifecycleError::StaleAccount,
+					command.build_response,
+				)
+				.await;
+		}
 		let initial_auth = self.shared_auth.read_current_exact();
 		let already_current = initial_auth.as_ref().is_ok_and(|snapshot| {
 			shared_auth_matches(target_binding, &target_credential, snapshot)
@@ -666,6 +704,26 @@ impl AccountService {
 					)
 					.await;
 			},
+		};
+		let stable = match command.deferred {
+			Some(intent) => match self.resolve_shared_pat(stable).await {
+				Ok(snapshot) if intent.matches_source(&snapshot) => snapshot,
+				Ok(_) => {
+					return self
+						.finish_codex_switch_error(
+							command.lease,
+							AccountLifecycleError::AuthSourceAccountUnknown,
+							command.build_response,
+						)
+						.await;
+				},
+				Err(error) => {
+					return self
+						.finish_codex_switch_error(command.lease, error, command.build_response)
+						.await;
+				},
+			},
+			None => stable,
 		};
 		let version = stable.version().clone();
 		let source = self
@@ -1090,7 +1148,10 @@ impl AccountService {
 			return Err(SharedAuthProjectionError::Rejected(AccountLifecycleError::StaleAccount));
 		}
 
-		match self.shared_auth.project_if_quiescent(
+		if self.shared_auth.liveness() != CodexLiveness::Quiescent {
+			return Err(SharedAuthProjectionError::Rejected(AccountLifecycleError::CodexIsRunning));
+		}
+		match self.shared_auth.project_exact_source(
 			stored.bundle(),
 			binding.provider.account_id(),
 			expected_source,
@@ -5090,6 +5151,7 @@ struct CodexAccountSwitch<'a, F> {
 	lease: AccountCommandReceiptLease,
 	account_id: &'a AccountId,
 	replace_shared_login: Option<&'a str>,
+	deferred: Option<&'a deferred_switch::SwitchIntent>,
 	expected_account_revision: i64,
 	build_response: F,
 }
@@ -7608,6 +7670,83 @@ mod tests {
 			assert_eq!(store.read_account_routing_control().await.unwrap(), routing);
 			if liveness == CodexLiveness::Quiescent {
 				assert_pat_route_readback(&service, target).await;
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn deferred_codex_switch_rechecks_liveness_and_source() {
+		use super::deferred_switch::pending_switch_at;
+		use decodex_protocol::{
+			AccountCommandRejectionDto, DeferredCodexAccountSwitchState, IdempotencyKey, ServerId,
+		};
+
+		struct RelaunchLiveness(AtomicUsize);
+
+		impl CodexLivenessPort for RelaunchLiveness {
+			fn observe(&self) -> CodexLivenessObservation {
+				let current = self.0.fetch_add(1, Ordering::Relaxed);
+				CodexLivenessObservation::from_state(if current == 4 {
+					CodexLiveness::MayBeRunning
+				} else {
+					CodexLiveness::Quiescent
+				})
+			}
+		}
+
+		for changed_identity in [false, true] {
+			let directory = tempfile::tempdir().unwrap();
+			let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
+			let store = SqliteStore::open(&root.paths()).unwrap();
+			let shared =
+				Arc::new(RefreshRaceSharedAuthFile::new("pat-provider-1", route_pat_bundle(1)));
+			let liveness = Arc::new(RelaunchLiveness(AtomicUsize::new(0)));
+			let service = AccountService::new(
+				store.clone(),
+				Arc::new(SqliteCredentialStore::new(store.clone())),
+				Arc::new(UnusedCredentialRefresher),
+			)
+			.with_shared_auth_coordinator(test_coordinator_with_liveness(shared.clone(), liveness));
+			install_route_pat_account(&store, &service, 1).await;
+			let target = install_route_pat_account(&store, &service, 2).await;
+			install_route_pat_account(&store, &service, 3).await;
+			let fd = fs::File::open(directory.path()).unwrap();
+			let owner = ServerId::new("queue-test-daemon").unwrap();
+			let request = IdempotencyKey::new("deferred-1").unwrap();
+			let pending =
+				service.store_deferred_switch(&fd, &owner, &request, &target).await.unwrap();
+			assert_eq!(pending.state, DeferredCodexAccountSwitchState::Waiting);
+
+			// A native process relaunched between the daemon poll and the checked switch.
+			assert!(service.poll_deferred_switch_at(&fd, &owner).await.unwrap().is_some());
+			assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 0);
+			assert_eq!(
+				pending_switch_at(&fd, &owner).unwrap().state,
+				DeferredCodexAccountSwitchState::Waiting
+			);
+
+			{
+				let mut auth = shared.state.lock().unwrap();
+				auth.sequence += 1;
+				if changed_identity {
+					auth.provider =
+						ProviderIdentity::new(AccountProvider::Chatgpt, "pat-provider-3").unwrap();
+					auth.bundle = route_pat_bundle(3);
+				}
+			}
+			service.poll_deferred_switch_at(&fd, &owner).await.unwrap();
+			if changed_identity {
+				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 0);
+				assert_eq!(
+					pending_switch_at(&fd, &owner).unwrap().state,
+					DeferredCodexAccountSwitchState::Blocked {
+						reason: AccountCommandRejectionDto::AuthSourceAccountUnknown
+					}
+				);
+			} else {
+				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 1);
+				assert!(pending_switch_at(&fd, &owner).is_none());
+				assert_eq!(shared.state.lock().unwrap().bundle.access_token(), "synthetic-pat-2");
 			}
 		}
 	}

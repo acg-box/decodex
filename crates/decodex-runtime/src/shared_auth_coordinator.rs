@@ -214,19 +214,6 @@ impl SharedAuthCoordinator {
 	) -> Result<(), CodexAuthProjectionError> {
 		self.file.project(bundle, provider_account_id, expected)
 	}
-
-	pub(crate) fn project_if_quiescent(
-		&self,
-		bundle: &CredentialSecretBundle,
-		provider_account_id: &str,
-		expected: &SharedCodexAuthVersion,
-	) -> Result<(), CodexAuthProjectionError> {
-		if self.liveness() != CodexLiveness::Quiescent {
-			return Err(CodexAuthProjectionError::SourceChanged);
-		}
-
-		self.file.project(bundle, provider_account_id, expected)
-	}
 }
 
 struct ProductionSharedAuthFile;
