@@ -2541,7 +2541,7 @@ struct AccountRowPresentation {
 	routing_revision: Option<EntityRevision>,
 	codex_switch: CodexSwitchControl,
 	can_manage: bool,
-	can_reorder: bool,
+	show_reorder_handle: bool,
 	login_available: bool,
 	logout_pending: bool,
 }
@@ -3831,8 +3831,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 					routing_revision: snapshot.routing.as_ref().map(|routing| routing.revision),
 					codex_switch: shell.codex_switch_control(account),
 					can_manage: snapshot.can_manage && !snapshot.controls_busy(),
-					can_reorder: snapshot.can_manage
-						&& !snapshot.controls_busy()
+					show_reorder_handle: (snapshot.can_manage || snapshot.controls_busy())
 						&& snapshot.routing.is_some()
 						&& snapshot.accounts.len() > 1,
 					login_available: shell.account_login.is_some()
@@ -4480,7 +4479,7 @@ fn account_pool_summary(
 		.items_center()
 		.gap_2()
 		.child(account_row_identity(account, &presentation, cx))
-		.when(presentation.can_reorder, |row| {
+		.when(presentation.show_reorder_handle, |row| {
 			row.child(account_reorder_handle(account, &presentation, cx))
 		})
 		.child(
@@ -4626,13 +4625,14 @@ fn account_reorder_handle(
 ) -> AnyElement {
 	let keyboard = account.account_id.clone();
 	let keyboard_down = keyboard.clone();
+	let enabled = presentation.can_manage;
 
 	account_icon_action(
 		"account-reorder",
 		presentation.index,
 		"Drag to reorder accounts",
 		workspace_symbols::Symbol::AccountReorder,
-		true,
+		enabled,
 		Tone::Neutral,
 	)
 	.opacity(0.)
@@ -4640,21 +4640,26 @@ fn account_reorder_handle(
 		style.opacity(1.)
 	})
 	.focus(|style| style.opacity(1.))
-	.cursor(CursorStyle::OpenHand)
 	.on_click(|_, _, cx| cx.stop_propagation())
-	.on_drag(
-		AccountDrag {
-			id: account.account_id.clone(),
-			revision: presentation.routing_revision,
-			label: account.alias.as_str().into(),
-		},
-		|drag, _, _, cx| cx.new(|_| drag.clone()),
-	)
-	.key_context("AccountOrder")
-	.on_action(cx.listener(move |s, _: &MoveAccountUp, _, cx| s.move_account(&keyboard, -1, cx)))
-	.on_action(
-		cx.listener(move |s, _: &MoveAccountDown, _, cx| s.move_account(&keyboard_down, 1, cx)),
-	)
+	.when(enabled, |button| {
+		button
+			.cursor(CursorStyle::OpenHand)
+			.on_drag(
+				AccountDrag {
+					id: account.account_id.clone(),
+					revision: presentation.routing_revision,
+					label: account.alias.as_str().into(),
+				},
+				|drag, _, _, cx| cx.new(|_| drag.clone()),
+			)
+			.key_context("AccountOrder")
+			.on_action(
+				cx.listener(move |s, _: &MoveAccountUp, _, cx| s.move_account(&keyboard, -1, cx)),
+			)
+			.on_action(cx.listener(move |s, _: &MoveAccountDown, _, cx| {
+				s.move_account(&keyboard_down, 1, cx)
+			}))
+	})
 	.into_any_element()
 }
 

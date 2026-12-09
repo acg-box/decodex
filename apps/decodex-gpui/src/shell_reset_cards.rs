@@ -851,8 +851,7 @@ fn render_row(
 		} else {
 			expiry.clone()
 		};
-		let enabled = shell.accounts.can_manage
-			&& !shell::account_needs_login(account)
+		let ready = !shell::account_needs_login(account)
 			&& !state.blocked
 			&& shell.reset_cards.permits_confirmation(&account.account_id)
 			&& *details_complete
@@ -861,6 +860,7 @@ fn render_row(
 			&& descriptor
 				.expires_at_unix_seconds()
 				.is_none_or(|expiry| expiry > OffsetDateTime::now_utc().unix_timestamp());
+		let enabled = shell.accounts.can_manage && ready;
 		let tip = if used {
 			"Card used.".to_owned()
 		} else if pending {
@@ -899,6 +899,7 @@ fn render_row(
 		let key_account = account_id.clone();
 		let button = palette
 			.chip(index, phase, enabled)
+			.when(ready && shell.accounts.controls_busy(), |button| button.opacity(1.))
 			.aria_label(accessible)
 			.aria_description(tip.clone())
 			.when(menu.is_none(), |button| {
