@@ -78,6 +78,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-6834db450bf046fc2280bad7
+    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-e2f4e298ab0a4c683b92158d
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
@@ -98,10 +100,10 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-09T01:13:03.879Z" }
+generated: { by: "codex", at: "2026-12-09T02:26:13.573Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T01:13:03.879Z
+    at: 2026-12-09T02:26:13.573Z
 ---
 
 # Account routing and recovery
@@ -114,13 +116,15 @@ Account admission is limited to the native plans `plus`, `pro`, `prolite`, `prom
 
 The Codex account switch changes the shared Codex sign-in. It holds a switch lock and a target account lock. Before writing the sign-in, the service checks the saved credential and live native processes, and verifies that the source has not changed. The command records the result after an exact readback. Clients receive the new account identity without credential values. The switch leaves Decodex's automatic account order and selection policy in place.
 
-Same-account refresh converges on one token lineage. If native Codex rotates first, Decodex can adopt the valid non-older same-account winner instead of writing back a losing token or making another provider refresh. A running native app or a changed source can prevent a sign-in switch. Stored observations are not authorization to redirect unrelated account APIs.
+Same-account refresh converges on one token lineage. If native Codex rotates first, Decodex can adopt the valid non-older same-account winner instead of writing back a losing token or making another provider refresh. A changed source blocks a pending sign-in switch until the user reviews it. Stored observations are not authorization to redirect unrelated account APIs.
 
 ## Switch away from a downgraded or removed account
 
 In Settings or Menu Bar, select the opposing arrows beside the account you want to use. The control is labeled **Switch Codex to this account**. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
 
-If the shared Codex OAuth sign-in belongs to an account outside Decodex, the desktop and menu bar show the current sign-in and the selected target. Select **Replace sign-in and switch** to replace that local sign-in. Select **Cancel** to keep it. If a native app is using the sign-in, quit it and try again. If the sign-in changes before you confirm, select the target again and review the new sign-in.
+You can keep using ChatGPT and Codex while the request waits. The service applies it when those apps and the Codex CLI stop using the shared sign-in. If you restart Decodex, the service resumes the waiting request. Select the target's arrows again to cancel a waiting request, or select another eligible account to change the target. Once the service starts applying the request, it must finish before you can change or cancel it.
+
+If Decodex needs you to review the current sign-in, select the target's arrows again. For a shared Codex OAuth sign-in outside Decodex, the confirmation shows the current sign-in and the selected target. Select **Replace sign-in and switch** to replace that local sign-in. Select **Cancel** to keep it. Confirm with ChatGPT and Codex closed. If the sign-in changes before you confirm, select the target again and review the new sign-in.
 
 In the CLI, run `decodex account switch-codex-account --account-id <TARGET> --idempotency-key <KEY>`. If the result is `shared_login_replacement_required`, review `source_label`. Run the same command for the same target with a new idempotency key and `--replace-shared-login <CONFIRMATION>`. Use the `confirmation` value from the result. Other enrolled accounts keep their saved credentials.
 
@@ -164,6 +168,8 @@ The public local socket regression checks that a cold workspace with unverified 
 
 The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu refreshes account details as needed. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
 
+If Decodex is still reading the account list during startup, the first click waits for up to 350 ms. Click the status item again to cancel the opening. A ready list opens immediately. If the read takes longer, the panel shows a loading state. The unavailable message indicates a failed read or connection. When Menu Bar is enabled, a background read prepares the current sign-in highlight for the first opening.
+
 Before the native menu opens, Decodex measures the cards, positions the hidden panel and redraws GPUI with the actual viewport. Cards that fit are visible on the first frame. If the list is taller than the available space, scroll the account list to reach the remaining cards.
 
 Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
@@ -176,7 +182,7 @@ Settings and Menu Bar share the usage chart’s blue-gray for affirmative accoun
 
 During sign-in, the toolbar shows **Cancel**. When a link or device code becomes available, the toolbar also shows **Copy link** or **Copy code** and **Open sign-in page**. These actions fit within the minimum window width.
 
-The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. If the desktop cannot confirm the result within its time limit, it shows an explanation and makes the switch control available again.
+The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. A missing command response releases the command lock at its deadline. The desktop checks the service for the pending request and current sign-in.
 
 A temporary command lock pauses related account actions. Available controls, reorder handles and Reset Card chips keep their ordinary appearance during the lock. Menu Bar applies press feedback to the selected control and refreshes its owning view.
 
@@ -194,7 +200,7 @@ On the first read, the daemon can report that the account observation is pending
 
 Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. Menu Bar shows a compact feedback icon. Select it to read the explanation. Clicking outside closes the explanation without clearing the underlying warning.
 
-This pattern also covers account availability and lifecycle warnings, plus the orange warning to quit ChatGPT or Codex before switching accounts. GPUI places the explanation with its owner; the native menu-bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while activity is being fetched. Sign-in, removal and the shared Codex switch each have their own controls.
+This pattern also covers account availability, lifecycle warnings and a sign-in switch that needs review. Settings places the explanation with the affected account. Menu Bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while Decodex reads the activity. Sign-in, removal and the shared Codex switch each have their own controls.
 
 The explanation does not change authentication authority. A rejected or ambiguous refresh, unauthorized access, or rejection after refresh requires another login. A busy or temporarily unavailable credential does not by itself establish that the user must log in again. The native row's existing login-recovery state also controls its warning and action group.
 

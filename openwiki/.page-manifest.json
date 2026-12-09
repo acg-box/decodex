@@ -30,11 +30,11 @@
       "completedRunId": "57e94c61-dda7-4221-962a-da6635cee872"
     },
     "/openwiki/architecture/runtime-architecture.md": {
-      "pageVersion": "sha256:c8cb8381a146093d24a4a62522a5d13ca4c5bde7632822349dbf6b074ba01769",
+      "pageVersion": "sha256:a5d1cb63d041ed8d1654ca38dbd7fcec985549645c360c77f78fa6fa8767b481",
       "completedBy": "codex",
-      "completedRunId": "b6413407-ef03-4f65-97dd-369fe1adaf15",
-      "gitHead": "68ee7ea83eb003f07171632a0fc44c4927049f63",
-      "sourceFingerprint": "sha256:98238930d2c5f7a4d11602a384e07a65408d9eb456a985e688005941d1fa98b2"
+      "completedRunId": "949dc219-6ef8-4a75-a733-25bc10006561",
+      "gitHead": "cca07971e0808e987d7353b4c9d5dc2898a9b6d7",
+      "sourceFingerprint": "sha256:209004251b08ae5739d300296c8c22dbd18645a39b38a11889a1ecf607a3d7d3"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
       "gitHead": "dbc39c5e1c898de65fd3986c1856604f6ad411cd",
@@ -121,11 +121,11 @@
       "completedRunId": "51cce0dd-3160-4a59-9159-f4e19b5efacf"
     },
     "/openwiki/operations/accounts-and-routing.md": {
-      "pageVersion": "sha256:6f14afad40a223aab34a1890d95b5906b171a73e469340cdc33bdc46c64b1f63",
+      "pageVersion": "sha256:a99b43990d230d0d4b28e6d8b599e4ffa55d42179c9383b5df69e8000ec684a4",
       "completedBy": "codex",
-      "completedRunId": "b6413407-ef03-4f65-97dd-369fe1adaf15",
-      "gitHead": "68ee7ea83eb003f07171632a0fc44c4927049f63",
-      "sourceFingerprint": "sha256:98238930d2c5f7a4d11602a384e07a65408d9eb456a985e688005941d1fa98b2"
+      "completedRunId": "949dc219-6ef8-4a75-a733-25bc10006561",
+      "gitHead": "cca07971e0808e987d7353b4c9d5dc2898a9b6d7",
+      "sourceFingerprint": "sha256:209004251b08ae5739d300296c8c22dbd18645a39b38a11889a1ecf607a3d7d3"
     },
     "/openwiki/operations/codex-upstream-autopilot.md": {
       "gitHead": "62fbd91211de996899da0bc89cbce3852435da0c",
