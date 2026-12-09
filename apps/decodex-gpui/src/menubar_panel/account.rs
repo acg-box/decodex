@@ -49,7 +49,7 @@ pub(super) fn summary(
 		.child(controls::identity(name.clone(), shell.menu_email_visible()))
 		.children(plan.map(|p| colors.muted(p.as_str().to_owned(), 9.5).flex_none()));
 	let mut controls = ui_theme::inline_action_group().text_color(colors.secondary);
-	if !needs_login || switch.current {
+	if !needs_login || switch.current || switch.pending {
 		let target = id.clone();
 		let shell_ref = cx.weak_entity();
 		let accent = colors.accent();
@@ -57,23 +57,19 @@ pub(super) fn summary(
 		controls = controls.child(
 			action(
 				"menu-codex-switch",
-				switch.label(),
-				switch.enabled && !needs_login,
+				switch.label,
+				switch.enabled && (!needs_login || switch.cancellable),
 				icon(Symbol::AccountSwitch, 13.).tint(ink),
 				move |_, cx| {
-					let _ = shell_ref.update(cx, |s, sx| s.switch_codex_account(&target, None, sx));
+					let _ = shell_ref
+						.update(cx, |s, sx| s.toggle_deferred_codex_account_switch(&target, sx));
 				},
 			)
 			.debug_selector({
 				let id = id.clone();
 				move || format!("menu-codex-switch-{}", id.as_str())
 			})
-			.when(
-				switch.current
-					|| switch.pending
-					|| (busy && shell::codex_switch_available(account)),
-				|button| button.opacity(1.),
-			)
+			.when(switch.full_opacity, |button| button.opacity(1.))
 			.when_some(switch.highlight(accent), |button, fill| button.bg(fill))
 			.text_color(ink),
 		);
@@ -191,6 +187,7 @@ pub(super) fn summary(
 	let feedback = (shell.account_status_target.as_ref() == Some(id))
 		.then(|| shell::account_operation_feedback(shell))
 		.flatten()
+		.or_else(|| shell::deferred_codex_switch_feedback(shell, account))
 		.map(|f| (f.message, f.tone.color()))
 		.or_else(|| shell::account_feedback::for_account(shell, account));
 	let summary = div()

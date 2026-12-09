@@ -41,18 +41,18 @@ use crate::{
 	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
 	AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello, ClientMessage,
 	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
-	CommandResultEnvelope, CorrelationId, DictationRequest, DictationStatus, DoctorReport,
-	EntityId, EntityRevision, IdempotencyKey, InitialModelCatalogRequest,
-	InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
-	MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
-	MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus, NativeAgentsResult,
-	PrivateReviewDetailsResult, PromptDraft, PromptEditStatus, PromptForkResult,
-	PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus,
-	ProtocolVersion, QueryEnvelope, QueryId, QueryPayload, QueryResultPayload, ReceiptDisposition,
-	Refusal, RefusalEnvelope, ResetCardDescriptorDto, ResetCardInventoryResult,
-	ResetCardOperationResult, ResultPayload, RetainedSessionConfig, RetainedSessionFailure,
-	ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES, TaskRecapStatus, WireText,
-	WorkDetailResult,
+	CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto, DictationRequest,
+	DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
+	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
+	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS,
+	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
+	NativeAgentsResult, PrivateReviewDetailsResult, PromptDraft, PromptEditStatus,
+	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
+	PromptInputUploadStatus, ProtocolVersion, QueryEnvelope, QueryId, QueryPayload,
+	QueryResultPayload, ReceiptDisposition, Refusal, RefusalEnvelope, ResetCardDescriptorDto,
+	ResetCardInventoryResult, ResetCardOperationResult, ResultPayload, RetainedSessionConfig,
+	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
+	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
 	work::WorkPortfolio,
 };
@@ -3797,6 +3797,27 @@ impl AccountClient {
 		}
 	}
 
+	/// Read the pending shared Codex sign-in request owned by the local service.
+	pub async fn deferred_codex_account_switch(
+		&self,
+	) -> Result<Option<DeferredCodexAccountSwitchDto>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner(
+				"decodex-deferred-codex-account-switch",
+				QueryPayload::GetDeferredCodexAccountSwitch,
+			),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::DeferredCodexAccountSwitch(result) => Ok(result),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Wait until daemon-owned account observations advance or return one bounded heartbeat.
 	pub async fn wait_for_observation(
 		&self,
@@ -3899,6 +3920,8 @@ impl AccountClient {
 				| CommandPayload::SetAccountEnabled { .. }
 				| CommandPayload::LogoutAccount { .. }
 				| CommandPayload::SwitchCodexAccount { .. }
+				| CommandPayload::DeferCodexAccountSwitch { .. }
+				| CommandPayload::CancelDeferredCodexAccountSwitch { .. }
 				| CommandPayload::SetAccountOrder { .. }
 				| CommandPayload::RefreshAccount { .. }
 				| CommandPayload::RecoverAccountOperation { .. }
@@ -3998,7 +4021,8 @@ impl AccountClient {
 					) {
 						(CommandOutcome::Succeeded, Some(entity_revision), Some(result), None)
 							if account_result_matches(&payload, entity_revision, &result)
-								&& !matches!(&result, ResultPayload::AccountRecoveryNudge { operation_key, .. } if operation_key != &idempotency_key) =>
+								&& !matches!(&result, ResultPayload::AccountRecoveryNudge { operation_key, .. } if operation_key != &idempotency_key)
+								&& !matches!(&result, ResultPayload::DeferredCodexAccountSwitchChanged { pending: Some(pending) } if pending.request_id != idempotency_key) =>
 							Ok(AccountCommandResponse::Applied {
 								entity_revision,
 								result: Box::new(result),
@@ -4240,6 +4264,14 @@ fn account_result_matches(
 			CommandPayload::SwitchCodexAccount { account_id, .. },
 			ResultPayload::CodexAccountSwitched { account, .. },
 		) => account.account_id == *account_id && account.account_revision == entity_revision,
+		(
+			CommandPayload::DeferCodexAccountSwitch { account_id },
+			ResultPayload::DeferredCodexAccountSwitchChanged { pending: Some(pending) },
+		) => pending.account_id == *account_id,
+		(
+			CommandPayload::CancelDeferredCodexAccountSwitch { .. },
+			ResultPayload::DeferredCodexAccountSwitchChanged { pending: None },
+		) => true,
 		(
 			CommandPayload::SetAccountOrder { order },
 			ResultPayload::AccountRoutingChanged { routing },

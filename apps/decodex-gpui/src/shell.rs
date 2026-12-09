@@ -105,9 +105,9 @@ use decodex_protocol::{
 	AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto,
 	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto, AppServerCapability,
 	ClientFailure, ClientProfile, ConversationNativeSettings, ConversationRecoveryAction,
-	ConversationState, ConversationSummary, DesktopOrdinaryDraft, DoctorComponent, DoctorIssue,
-	DoctorStatus, EntityId, EntityRevision, HistoryItemDto, HistoryItemKindDto,
-	HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
+	ConversationState, ConversationSummary, DeferredCodexAccountSwitchState, DesktopOrdinaryDraft,
+	DoctorComponent, DoctorIssue, DoctorStatus, EntityId, EntityRevision, HistoryItemDto,
+	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
 	NativeProcessDiagnostics, WireText,
 };
 #[cfg(feature = "visual-capture")] use decodex_protocol::{ConversationTitle, ProviderThreadId};
@@ -699,6 +699,7 @@ impl Shell {
 			codex_switch_success_alias: None,
 			confirmed_codex_account: None,
 			pending_codex_switch: None,
+			deferred_codex_switch: None,
 			codex_switch_event: None,
 		};
 
@@ -1305,10 +1306,28 @@ impl Shell {
 		replace_shared_login: Option<decodex_protocol::Sha256Digest>,
 		cx: &mut Context<Self>,
 	) {
-		self.pending_account_logout = None;
-		self.account_status_target = Some(account_id.clone());
 		let result =
 			self.accounts_controller.switch_codex_account(account_id, replace_shared_login);
+		self.finish_codex_switch_action(account_id, result, cx);
+	}
+
+	fn toggle_deferred_codex_account_switch(
+		&mut self,
+		account_id: &EntityId,
+		cx: &mut Context<Self>,
+	) {
+		let result = self.accounts_controller.toggle_deferred_codex_account_switch(account_id);
+		self.finish_codex_switch_action(account_id, result, cx);
+	}
+
+	fn finish_codex_switch_action(
+		&mut self,
+		account_id: &EntityId,
+		result: Result<(), AccountInputError>,
+		cx: &mut Context<Self>,
+	) {
+		self.pending_account_logout = None;
+		self.account_status_target = Some(account_id.clone());
 		if result.is_ok() {
 			self.invalidate_codex_projection();
 		}
@@ -3820,6 +3839,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 								.then(|| account_operation_feedback(shell))
 								.flatten()
 						})
+						.or_else(|| deferred_codex_switch_feedback(shell, account))
 						.map(|feedback| (feedback.message, feedback.tone.color()))
 						.or(account_state),
 					email: shell.account_emails.get(account),
@@ -3949,6 +3969,24 @@ fn account_operation_feedback(shell: &Shell) -> Option<Feedback> {
 			account_command_label(shell.accounts.command).map(Feedback::error),
 		_ => None,
 	}
+}
+
+fn deferred_codex_switch_feedback(shell: &Shell, account: &AccountDto) -> Option<Feedback> {
+	if shell.accounts.replacement.as_ref().is_some_and(|prompt| prompt.target == account.account_id)
+		|| shell.accounts.pending_codex_switch.is_some()
+	{
+		return None;
+	}
+	let DeferredCodexAccountSwitchState::Blocked { reason } =
+		shell.accounts.deferred_switch_for(&account.account_id)?
+	else {
+		return None;
+	};
+	Some(Feedback::error(match reason {
+		AccountCommandRejectionDto::AuthSourceAccountUnknown =>
+			"Codex uses a sign-in outside Decodex. Click the switch button to review it.",
+		_ => account_rejection_label(*reason),
+	}))
 }
 
 fn account_list_feedback(snapshot: &AccountsSnapshot) -> Option<Feedback> {
@@ -4484,9 +4522,12 @@ fn account_pool_summary(
 		})
 		.child(
 			ui_theme::inline_action_group()
-				.when(!needs_login && !unsupported || presentation.codex_switch.current, |row| {
-					row.child(account_codex_switch_control(account, &presentation, cx))
-				})
+				.when(
+					!needs_login && !unsupported
+						|| presentation.codex_switch.current
+						|| presentation.codex_switch.pending,
+					|row| row.child(account_codex_switch_control(account, &presentation, cx)),
+				)
 				.when(!needs_login && !unsupported, |row| {
 					row.child(account_power_control(
 						account,
@@ -4526,17 +4567,52 @@ fn account_pool_summary(
 struct CodexSwitchControl {
 	current: bool,
 	pending: bool,
+	cancellable: bool,
 	enabled: bool,
+	full_opacity: bool,
+	label: &'static str,
 }
 
 impl Shell {
 	fn codex_switch_control(&self, account: &AccountDto) -> CodexSwitchControl {
 		let current = self.is_current_codex_account(account);
-		let pending = self.accounts.codex_switch_pending(&account.account_id);
+		let request = self.accounts.deferred_switch_for(&account.account_id);
+		let submitting = self.accounts.codex_switch_pending(&account.account_id);
+		let cancellable = matches!(request, Some(DeferredCodexAccountSwitchState::Waiting));
+		let applying = self
+			.accounts
+			.deferred_codex_switch
+			.as_ref()
+			.is_some_and(|pending| pending.state == DeferredCodexAccountSwitchState::Applying);
+		let label = if submitting {
+			"Updating Codex account switch…"
+		} else {
+			match request {
+				Some(DeferredCodexAccountSwitchState::Waiting) =>
+					"Waiting for ChatGPT and Codex to quit. Click to cancel.",
+				Some(DeferredCodexAccountSwitchState::Applying) => "Switching Codex account…",
+				Some(DeferredCodexAccountSwitchState::Blocked {
+					reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+				}) => "Review the current Codex sign-in",
+				_ if current => "Current Codex account",
+				Some(DeferredCodexAccountSwitchState::Blocked { .. }) =>
+					"Retry Codex account switch",
+				None => "Switch Codex to this account",
+			}
+		};
+		let available = codex_switch_available(account);
+		let pending = submitting || request.is_some();
 		CodexSwitchControl {
 			current,
 			pending,
-			enabled: self.accounts.can_switch_codex && !current && codex_switch_available(account),
+			cancellable,
+			enabled: self.accounts.can_switch_codex
+				&& !applying
+				&& (cancellable || (!current && available)),
+			full_opacity: current
+				|| pending
+				|| (available && (applying || self.accounts.controls_busy())),
+			label,
 		}
 	}
 }
@@ -4552,16 +4628,6 @@ fn codex_switch_available(account: &AccountDto) -> bool {
 }
 
 impl CodexSwitchControl {
-	fn label(self) -> &'static str {
-		if self.pending {
-			"Switching Codex account…"
-		} else if self.current {
-			"Current Codex account"
-		} else {
-			"Switch Codex to this account"
-		}
-	}
-
 	fn highlight(self, accent: gpui::Rgba) -> Option<gpui::Rgba> {
 		if self.current {
 			Some(accent.opacity(0.12))
@@ -4585,23 +4651,18 @@ fn account_codex_switch_control(
 	account_icon_action(
 		"account-codex-switch",
 		presentation.index,
-		control.label(),
+		control.label,
 		workspace_symbols::Symbol::AccountSwitch,
 		control.enabled,
 		Tone::Neutral,
 	)
-	.when(
-		control.current
-			|| control.pending
-			|| (presentation.controls_busy && codex_switch_available(account)),
-		|button| button.opacity(1.),
-	)
+	.when(control.full_opacity, |button| button.opacity(1.))
 	.when_some(control.highlight(accent), |button, fill| button.bg(fill))
 	.when(control.current, |button| button.text_color(accent))
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
 		if control.enabled {
-			shell.switch_codex_account(&id, None, cx);
+			shell.toggle_deferred_codex_account_switch(&id, cx);
 		}
 	}))
 	.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
@@ -4610,7 +4671,7 @@ fn account_codex_switch_control(
 			&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 		{
 			cx.stop_propagation();
-			shell.switch_codex_account(&key_id, None, cx);
+			shell.toggle_deferred_codex_account_switch(&key_id, cx);
 		}
 	}))
 	.smooth()
@@ -4908,6 +4969,8 @@ fn account_rejection_label(rejection: AccountCommandRejectionDto) -> &'static st
 		AccountCommandRejectionDto::UnsupportedPlan =>
 			"Use a Plus, Pro, Pro (More), Pro (Max), or Team account.",
 		AccountCommandRejectionDto::CodexIsRunning => "Quit ChatGPT or Codex, then switch again.",
+		AccountCommandRejectionDto::OperationUnsettled =>
+			"An account change is in progress. Try again shortly.",
 		AccountCommandRejectionDto::AccountDisabled => "Enable this account first.",
 		AccountCommandRejectionDto::CredentialMissing => "No saved sign-in. Sign in again.",
 		AccountCommandRejectionDto::CredentialNeedsLogin => "Sign in again.",
