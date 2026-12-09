@@ -1014,9 +1014,7 @@ impl AgentSurface {
 		window: &Window,
 		row: impl gpui::IntoElement,
 	) -> AnyElement {
-		let Some(notice) =
-			self.workspace.navigation.feedback.as_ref().filter(|notice| notice.key == key)
-		else {
+		let Some(feedback) = self.navigation_feedback(key, true) else {
 			return row.into_any_element();
 		};
 		gpui::div()
@@ -1026,22 +1024,35 @@ impl AgentSurface {
 			.flex()
 			.flex_col()
 			.child(row)
-			.children(
-				ui_feedback::inline_feedback(
-					format!("navigation-feedback-{key}"),
-					notice.action,
-					&notice.feedback,
-				)
-				.map(|feedback| {
-					feedback
-						.w(gpui::px(
-							self.workspace_sidebar_expanded_width(window)
-								- 2. * ui_theme::SIDEBAR_INSET,
-						))
-						.flex_none()
-				}),
+			.child(
+				feedback
+					.w(gpui::px(
+						self.workspace_sidebar_expanded_width(window)
+							- 2. * ui_theme::SIDEBAR_INSET,
+					))
+					.flex_none(),
 			)
 			.into_any_element()
+	}
+
+	pub(super) fn navigation_feedback(
+		&self,
+		key: &str,
+		show_success: bool,
+	) -> Option<gpui::Stateful<gpui::Div>> {
+		let notice = self.workspace.navigation.feedback.as_ref().filter(|notice| {
+			notice.key == key
+				&& (show_success || notice.feedback.tone != ui_feedback::Tone::Success)
+		})?;
+		ui_feedback::inline_feedback(
+			format!("navigation-feedback-{key}"),
+			notice.action,
+			&notice.feedback,
+		)
+	}
+
+	pub(super) fn conversation_mutation_pending(&self) -> bool {
+		self.workspace.navigation.mutation.is_some()
 	}
 
 	fn activate_navigation_item(&mut self, item: &Item, cx: &mut Context<Self>) {

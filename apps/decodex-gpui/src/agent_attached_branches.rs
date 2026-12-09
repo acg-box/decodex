@@ -4,11 +4,17 @@
 use gpui::AnyElement;
 use tokio::runtime::Builder;
 
-use crate::shell::agent_surface::{
-	AgentClient, AgentSnapshotDto, AgentSurface, Context, EntityId, IntoElement, ParentElement,
-	Styled, Task,
+use crate::{
+	shell::agent_surface::{
+		AgentClient, AgentSnapshotDto, AgentSurface, Context, EntityId, IntoElement, ParentElement,
+		Styled, Task,
+	},
+	ui_theme,
 };
-use decodex_protocol::{AttachedBranchesResult, PromptForkPhase, PromptForkStatus};
+use decodex_protocol::{
+	AgentActionDto, AgentDispatchStateDto, AgentWorkItemDto, AttachedBranchesResult,
+	PromptForkBoundary, PromptForkPhase, PromptForkStatus,
+};
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -140,7 +146,9 @@ impl AgentSurface {
 			return panel.into_any_element();
 		}
 
-		panel = panel.child("Choose ‘Side chat’ when reviewing an earlier message.");
+		panel = panel.child(ui_theme::settings_description(
+			"Reopen hidden tabs from Side chats. Restore archived Side chats from Archived.",
+		));
 
 		match &self.workspace.attached.result {
 			Some(AttachedBranchesResult::Available { branches, truncated }) => {
@@ -167,7 +175,10 @@ impl AgentSurface {
 			panel = panel.child(self.workspace_action(
 				"attached-branches-refresh".into(),
 				"Refresh".into(),
-				move |s, cx| s.load_attached_branches(&owner, cx),
+				move |s, cx| {
+					s.refresh(cx);
+					s.load_attached_branches(&owner, cx);
+				},
 				cx,
 			));
 		}
@@ -175,48 +186,95 @@ impl AgentSurface {
 		panel.into_any_element()
 	}
 
+	fn attached_branch_target(&self, branch: &PromptForkStatus) -> Option<&AgentWorkItemDto> {
+		let snapshot = self.snapshot.as_ref()?;
+		let (owner, runtime) = self.workspace.attached.owner.as_ref()?;
+		let source = snapshot.work_items.iter().find(|work| &work.id == owner)?;
+		if self
+			.selected
+			.as_deref()
+			.and_then(|selected| self.workspace.attached.family_root(selected, snapshot))
+			!= Some(owner.as_str())
+			|| snapshot.runtime_source.as_ref() != Some(runtime)
+			|| branch.work_id.as_str() != owner
+			|| source.codex_thread_id.as_deref() != Some(branch.thread_id.as_str())
+			|| branch.phase != PromptForkPhase::Forked
+		{
+			return None;
+		}
+		let thread = branch.target_thread_id.as_ref()?;
+		snapshot.work_items.iter().find(|work| {
+			work.id == branch.target_work_id.as_str()
+				&& work.codex_thread_id.as_deref() == Some(thread.as_str())
+				&& !snapshot.archived_work_ids.contains(&work.id)
+		})
+	}
+
+	fn attached_branch_archive_action(&self, branch: &PromptForkStatus) -> Option<AgentActionDto> {
+		let target = self.attached_branch_target(branch)?;
+		if branch.boundary != PromptForkBoundary::AttachedAfterTurn
+			|| target.active_turn_id.is_some()
+			|| target.dispatch_state != AgentDispatchStateDto::Idle
+		{
+			return None;
+		}
+		Some(AgentActionDto::ArchiveConversation {
+			work_id: branch.target_work_id.clone(),
+			thread_id: branch.target_thread_id.clone()?,
+		})
+	}
+
+	fn archive_attached_branch(&mut self, branch: &PromptForkStatus, cx: &mut Context<Self>) {
+		if let Some(action) = self.attached_branch_archive_action(branch) {
+			let id = branch.target_work_id.as_str();
+			self.submit_conversation_mutation(id, &format!("attached-branch-{id}"), action, cx);
+		}
+	}
+
 	fn attached_branch_row(&self, branch: &PromptForkStatus, cx: &mut Context<Self>) -> AnyElement {
-		let target = branch.target_thread_id.as_ref().and_then(|thread| {
-			self.snapshot.as_ref().and_then(|s| {
-				s.work_items.iter().find(|w| {
-					w.id == branch.target_work_id.as_str()
-						&& w.codex_thread_id.as_deref() == Some(thread.as_str())
-				})
-			})
-		});
-		let mut row = gpui::div()
-			.flex()
-			.flex_col()
-			.gap_1()
-			.child(target.map_or_else(|| "Side chat".to_owned(), |w| w.title.clone()));
+		let target = self.attached_branch_target(branch);
+		let id = branch.target_work_id.as_str();
+		let feedback = self.navigation_feedback(&format!("attached-branch-{id}"), target.is_none());
+		let mut row = gpui::div().flex().flex_col().gap_1().child(
+			target.map_or_else(|| "Side chat".to_owned(), |work| self.conversation_label(work)),
+		);
+		if branch.boundary == PromptForkBoundary::TemporarySideChat {
+			row = row
+				.child(ui_theme::settings_description("Temporary. Closing its tab discards it."));
+		}
 
-		if branch.phase == PromptForkPhase::Forked && target.is_some() {
+		if target.is_some() {
 			let expected = branch.clone();
-			let owner = self.workspace.attached.owner.clone();
-
-			row = row.child(self.workspace_action(
-				format!("attached-branch-open-{}", branch.target_work_id.as_str()),
+			let mut actions = ui_theme::spaced_actions().child(self.workspace_action(
+				format!("attached-branch-open-{id}"),
 				"Open".into(),
 				move |s, cx| {
-					if s.workspace.attached.owner == owner
-						&& owner.as_ref().is_some_and(|(work, source)| {
-							s.selected.as_ref() == Some(work)
-								&& s.snapshot.as_ref().and_then(|v| v.runtime_source.as_ref())
-									== Some(source)
-						})
-						&& s.snapshot.as_ref().is_some_and(|v| {
-							v.work_items.iter().any(|w| {
-								w.id == expected.target_work_id.as_str()
-									&& w.codex_thread_id.as_deref()
-										== expected.target_thread_id.as_ref().map(|t| t.as_str())
-							})
-						}) {
+					if s.attached_branch_target(&expected).is_some() {
 						s.open_page(expected.target_work_id.as_str(), cx);
 					}
 				},
 				cx,
 			));
-		} else {
+			if branch.boundary == PromptForkBoundary::AttachedAfterTurn {
+				let idle = self.attached_branch_archive_action(branch).is_some();
+				let pending = self.conversation_mutation_pending();
+				let enabled = idle && !pending;
+				let saved = branch.clone();
+				actions = actions.child(self.workspace_action_with_availability(
+					format!("attached-branch-archive-{id}"),
+					"Archive".into(),
+					enabled,
+					move |s, cx| s.archive_attached_branch(&saved, cx),
+					cx,
+				));
+				if !idle {
+					row = row.child(ui_theme::settings_description(
+						"Archive is available when this Side chat is idle.",
+					));
+				}
+			}
+			row = row.child(actions);
+		} else if feedback.is_none() {
 			row = row.child(match branch.phase {
 				PromptForkPhase::Uncertain =>
 					"This side chat may already exist. Keep this entry to avoid a duplicate.",
@@ -225,22 +283,28 @@ impl AgentSurface {
 				PromptForkPhase::Rejected =>
 					"Could not create the side chat. Your original conversation is unchanged.",
 				PromptForkPhase::Forked =>
-					"Side chat unavailable. If it was archived, restore it in Codex and refresh.",
+					"Side chat unavailable. If it was archived, restore it from Archived.",
 			});
 		}
 
-		row.into_any_element()
+		row.children(feedback).into_any_element()
 	}
 }
 
 #[cfg(test)]
 mod tests {
+	use futures_util::StreamExt as _;
 	use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window};
+	use std::{
+		thread,
+		time::{Duration, Instant},
+	};
+	use tokio_tungstenite::tungstenite::Message;
 
-	use crate::shell::agent_surface::{AgentSurface, attached_branches::Panel};
+	use crate::shell::agent_surface::{AgentSurface, attached_branches::Panel, wire_test_support};
 	use decodex_protocol::{
-		AttachedBranchesResult, EntityId, PromptForkBoundary, PromptForkPhase, PromptForkStatus,
-		WireText,
+		AgentActionDto, AgentDispatchStateDto, AttachedBranchesResult, ClientMessage,
+		CommandPayload, EntityId, PromptForkBoundary, PromptForkPhase, PromptForkStatus, WireText,
 	};
 
 	struct View {
@@ -252,59 +316,61 @@ mod tests {
 		}
 	}
 
+	fn attached_view(cx: &mut Context<View>) -> View {
+		let surface = cx.new(AgentSurface::new);
+		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+		surface.update(cx, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.visual_workbench_page("workbench", cx);
+
+			s.selected = Some("agent".into());
+
+			let snapshot = s.snapshot.as_mut().unwrap();
+			let source = snapshot.work_items.iter().find(|w| w.id == "agent").unwrap().clone();
+			let mut target = source.clone();
+
+			target.id = "branch".into();
+			target.parent_goal_id = Some(source.id.clone());
+			target.codex_thread_id = Some("branch-native".into());
+			target.dispatch_state = AgentDispatchStateDto::Idle;
+			target.active_turn_id = None;
+
+			snapshot.work_items.push(target);
+			snapshot.side_chat_sources.insert("branch".into(), source.id.clone());
+
+			let runtime = EntityId::new("runtime-source").unwrap();
+
+			snapshot.runtime_source = Some(runtime.clone());
+			s.workspace.attached = Panel {
+				expanded: true,
+				owner: Some((source.id.clone(), runtime)),
+				result: Some(AttachedBranchesResult::Available {
+					branches: vec![PromptForkStatus {
+						model_provider: None,
+						work_id: EntityId::new(source.id).unwrap(),
+						thread_id: WireText::new(source.codex_thread_id.unwrap()).unwrap(),
+						review_token: WireText::new("a".repeat(64)).unwrap(),
+						target_work_id: EntityId::new("branch").unwrap(),
+						target_thread_id: Some(WireText::new("branch-native").unwrap()),
+						boundary: PromptForkBoundary::AttachedAfterTurn,
+						phase: PromptForkPhase::Forked,
+						edit_receipt_id: None,
+					}],
+					truncated: false,
+				}),
+				..Default::default()
+			};
+
+			s.composer.update(cx, |input, cx| input.set_content("Keep the source draft", cx));
+		});
+		View { surface }
+	}
+
 	#[gpui::test]
 	fn attached_branch_navigation_keeps_the_source_draft_and_requires_current_identity(
 		cx: &mut TestAppContext,
 	) {
-		let (view, visual) = cx.add_window_view(|_, cx| {
-			let surface = cx.new(AgentSurface::new);
-
-			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
-
-			surface.update(cx, |s, cx| {
-				s.visual_workspace_fixture(cx);
-				s.visual_workbench_page("workbench", cx);
-
-				s.selected = Some("agent".into());
-
-				let snapshot = s.snapshot.as_mut().unwrap();
-				let source = snapshot.work_items.iter().find(|w| w.id == "agent").unwrap().clone();
-				let mut target = source.clone();
-
-				target.id = "branch".into();
-				target.parent_goal_id = Some(source.id.clone());
-				target.codex_thread_id = Some("branch-native".into());
-
-				snapshot.work_items.push(target);
-
-				let runtime = EntityId::new("runtime-source").unwrap();
-
-				snapshot.runtime_source = Some(runtime.clone());
-				s.workspace.attached = Panel {
-					expanded: true,
-					owner: Some((source.id.clone(), runtime)),
-					result: Some(AttachedBranchesResult::Available {
-						branches: vec![PromptForkStatus {
-							model_provider: None,
-							work_id: EntityId::new(source.id).unwrap(),
-							thread_id: WireText::new(source.codex_thread_id.unwrap()).unwrap(),
-							review_token: WireText::new("a".repeat(64)).unwrap(),
-							target_work_id: EntityId::new("branch").unwrap(),
-							target_thread_id: Some(WireText::new("branch-native").unwrap()),
-							boundary: PromptForkBoundary::AttachedAfterTurn,
-							phase: PromptForkPhase::Forked,
-							edit_receipt_id: None,
-						}],
-						truncated: false,
-					}),
-					..Default::default()
-				};
-
-				s.composer.update(cx, |input, cx| input.set_content("Keep the source draft", cx));
-			});
-
-			View { surface }
-		});
+		let (view, visual) = cx.add_window_view(|_, cx| attached_view(cx));
 
 		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
 		visual.update(crate::ui_frame::draw_frame);
@@ -321,6 +387,12 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.selected.as_deref(), Some("branch"));
 			assert!(s.submission.waiting.is_none());
+			let Some(AttachedBranchesResult::Available { branches, .. }) =
+				&s.workspace.attached.result
+			else {
+				panic!("verified side chat family");
+			};
+			assert!(s.attached_branch_archive_action(&branches[0]).is_some());
 
 			s.open_page("agent", cx);
 
@@ -372,6 +444,88 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("attached-branch-open-branch").is_none());
+	}
+
+	#[gpui::test]
+	fn saved_side_chat_archive_sends_exact_idle_branch_and_keeps_source_draft(
+		cx: &mut TestAppContext,
+	) {
+		cx.background_executor.allow_parking();
+		let (view, visual) = cx.add_window_view(|_, cx| attached_view(cx));
+		let surface = view.read_with(visual, |v, _| v.surface.clone());
+		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
+			let mut socket = wire_test_support::accept(&listener).await;
+			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+				panic!("archive request")
+			};
+			let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
+				panic!("archive command")
+			};
+			let CommandPayload::Agent { action } = command.payload else { panic!("Agent action") };
+			assert!(matches!(*action, AgentActionDto::ArchiveConversation { work_id, thread_id }
+				if work_id.as_str() == "branch" && thread_id.as_str() == "branch-native"));
+			// Losing the response leaves a row-local notice and does not repeat the request.
+			socket.close(None).await.unwrap();
+		});
+		surface.update(visual, |s, cx| {
+			s.profile = Some(profile);
+			s.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|work| work.id == "branch")
+				.unwrap()
+				.active_turn_id = Some("running".into());
+			cx.notify();
+		});
+		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+		visual.update(crate::ui_frame::draw_frame);
+		let button =
+			visual.debug_bounds("attached-branch-archive-branch").expect("Archive Side chat");
+		visual.simulate_click(button.center(), Default::default());
+		surface.update(visual, |s, cx| {
+			assert!(!s.conversation_mutation_pending(), "a running Side chat cannot be archived");
+			s.snapshot
+				.as_mut()
+				.unwrap()
+				.work_items
+				.iter_mut()
+				.find(|work| work.id == "branch")
+				.unwrap()
+				.active_turn_id = None;
+			cx.notify();
+		});
+		visual.update(crate::ui_frame::draw_frame);
+		let button =
+			visual.debug_bounds("attached-branch-archive-branch").expect("Archive idle Side chat");
+		surface.read_with(visual, |s, _| {
+			let Some(AttachedBranchesResult::Available { branches, .. }) =
+				&s.workspace.attached.result
+			else {
+				panic!("saved Side chat")
+			};
+			assert!(s.attached_branch_archive_action(&branches[0]).is_some());
+		});
+		visual.simulate_click(button.center(), Default::default());
+		let deadline = Instant::now() + Duration::from_secs(5);
+		loop {
+			visual.run_until_parked();
+			if surface.read_with(visual, |s, _| {
+				s.navigation_feedback("attached-branch-branch", true).is_some()
+			}) {
+				break;
+			}
+			assert!(Instant::now() < deadline, "archive did not report an unconfirmed response");
+			thread::sleep(Duration::from_millis(5));
+		}
+		server.join().unwrap();
+		visual.update(crate::ui_frame::draw_frame);
+		assert!(visual.debug_bounds("navigation-feedback-attached-branch-branch").is_some());
+		surface.read_with(visual, |s, cx| {
+			assert_eq!(s.selected.as_deref(), Some("agent"));
+			assert_eq!(s.composer.read(cx).content(), "Keep the source draft");
+		});
 	}
 
 	fn set_phase(panel: &mut Panel, phase: PromptForkPhase) {

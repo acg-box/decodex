@@ -68,11 +68,20 @@ enum Sort {
 struct Row {
 	id: String,
 	title: String,
+	source: Option<String>,
 	metadata: String,
 	project: Option<String>,
 	day: String,
 	clock: String,
 	updated: i64,
+}
+
+impl Row {
+	fn action_title(&self) -> String {
+		self.source
+			.as_ref()
+			.map_or_else(|| self.title.clone(), |source| format!("{}, {source}", self.title))
+	}
 }
 
 fn message_excerpt(items: impl DoubleEndedIterator<Item = AgentTimelineContent>) -> Option<String> {
@@ -115,8 +124,23 @@ impl Catalog {
 			.filter_map(|(data, item)| {
 				let title = AgentSurface::conversation_label_in(Some(data), item);
 				let project = self.project_name(&item.id).map(str::to_owned);
-				let text =
-					format!("{} {}", title, project.as_deref().unwrap_or_default()).to_lowercase();
+				let source = data.side_chat_sources.get(&item.id).map(|source_id| {
+					data.work_items.iter().find(|work| &work.id == source_id).map_or_else(
+						|| "Source conversation unavailable".to_owned(),
+						|work| {
+							format!(
+								"From {}",
+								AgentSurface::conversation_label_in(Some(data), work)
+							)
+						},
+					)
+				});
+				let text = format!(
+					"{title} {} {}",
+					project.as_deref().unwrap_or_default(),
+					source.as_deref().unwrap_or_default(),
+				)
+				.to_lowercase();
 				query.split_whitespace().all(|word| text.contains(word)).then(|| {
 					let (day, clock) = crate::ui_time::local_parts(item.updated_at_micros);
 					let updated = if item.updated_at_micros > 0 {
@@ -124,13 +148,18 @@ impl Catalog {
 					} else {
 						"Update time unavailable".to_owned()
 					};
+					let metadata = source
+						.iter()
+						.cloned()
+						.chain(project.iter().map(|name| format!("Project: {name}")))
+						.chain([updated])
+						.collect::<Vec<_>>()
+						.join("\n");
 					Row {
 						id: item.id.clone(),
 						title,
-						metadata: match &project {
-							Some(name) => format!("Project: {name}\n{updated}"),
-							None => updated,
-						},
+						source,
+						metadata,
 						project,
 						day,
 						clock,
@@ -279,8 +308,8 @@ impl AgentSurface {
 			let search = cx.new(|cx| {
 				ComposerInput::with_placeholder(
 					48,
-					"Search by title or project",
-					"Search archived conversations by title or project",
+					"Search by title, source or project",
+					"Search archived conversations by title, source or project",
 					cx,
 				)
 			});
@@ -683,14 +712,27 @@ impl AgentSurface {
 		let enabled = thread.is_some() && catalog.mutation.is_none();
 		let confirming = catalog.confirming(id);
 		let restore_id = id.to_owned();
-		let restore = archive_action(
-			format!("unarchive-{id}"),
-			Symbol::Unarchive,
-			if busy && !catalog.deleting { "Unarchiving…" } else { "Unarchive" },
-			None,
-		)
-		.aria_label(format!("Unarchive {title}"))
-		.when_some(focus, |button, focus| button.track_focus(focus));
+		let side_chat =
+			catalog.snapshot_for(id).is_some_and(|data| data.side_chat_sources.contains_key(id));
+		let restoring = busy && !catalog.deleting;
+		let restore_label = match (side_chat, restoring) {
+			(true, true) => "Restoring…",
+			(true, false) => "Restore",
+			(false, true) => "Unarchiving…",
+			(false, false) => "Unarchive",
+		};
+		let restore =
+			archive_action(format!("unarchive-{id}"), Symbol::Unarchive, restore_label, None)
+				.aria_label(format!("{} {title}", if side_chat { "Restore" } else { "Unarchive" }))
+				.when(side_chat, |button| {
+					button
+						.w_auto()
+						.px(gpui::px(6.))
+						.gap(gpui::px(3.))
+						.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
+						.child(restore_label)
+				})
+				.when_some(focus, |button, focus| button.track_focus(focus));
 		let delete_id = id.to_owned();
 		let delete = archive_action(
 			format!("delete-archive-{id}"),
@@ -773,12 +815,15 @@ impl AgentSurface {
 		let selecting = catalog.selection.editing;
 		let actions = format!("archive-actions-{id}");
 		let focus = wide && catalog.preview.as_deref() == Some(&item.id);
+		let action_title = item.action_title();
 		browser::conversation_row(format!("archived-{id}"), focus)
 			.role(Role::CheckBox)
 			.aria_label(format!("Select {}", item.title))
 			.aria_toggled(if selected { gpui::Toggled::True } else { gpui::Toggled::False })
 			.aria_description(item.metadata.clone())
-			.when(!wide, |row| row.h_auto().min_h(gpui::px(40.)).py(gpui::px(4.)))
+			.when(!wide || item.source.is_some(), |row| {
+				row.h_auto().min_h(gpui::px(40.)).py(gpui::px(4.))
+			})
 			.when(wide, |row| {
 				let id = item.id.clone();
 				row.on_hover(cx.listener(move |s, over: &bool, _, cx| {
@@ -820,6 +865,20 @@ impl AgentSurface {
 									.when(!wide, |title| title.line_clamp(2).text_ellipsis())
 									.child(item.title.clone()),
 							)
+							.children(item.source.as_ref().map(|source| {
+								let id = item.id.clone();
+								gpui::div()
+									.id(gpui::SharedString::from(format!("archive-source-{id}")))
+									.debug_selector(move || format!("archive-source-{id}"))
+									.min_w_0()
+									.line_clamp(2)
+									.text_ellipsis()
+									.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+									.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+									.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+									.hover_hint(source.clone())
+									.child(source.clone())
+							}))
 							.when(!wide, |column| column.child(self.archive_row_metadata(item))),
 					),
 			)
@@ -831,13 +890,13 @@ impl AgentSurface {
 						actions.child(browser::quick_action(
 							format!("preview-archive-{id}"),
 							Symbol::Eye,
-							format!("Preview {}", item.title),
+							format!("Preview {action_title}"),
 							cx,
 							move |s, _, cx| s.preview_archive_row(&id, true, cx),
 						))
 					})
 					.child(self.archive_open_action(item, cx))
-					.children(self.archive_maintenance_actions(&item.id, &item.title, None, cx)),
+					.children(self.archive_maintenance_actions(&item.id, &action_title, None, cx)),
 			)
 	}
 
@@ -846,7 +905,7 @@ impl AgentSurface {
 		browser::quick_action(
 			format!("open-archive-{id}"),
 			Symbol::NavigationChats,
-			format!("Open {}", item.title),
+			format!("Open {}", item.action_title()),
 			cx,
 			move |s, _, cx| s.open_archived_conversation(&id, cx),
 		)
@@ -884,7 +943,7 @@ impl AgentSurface {
 				crate::ui_empty::list_state(
 					Symbol::ActivitySearch,
 					"No matching conversations",
-					"Try another conversation title or project name.",
+					"Try another title, source conversation or project name.",
 				)
 				.children(
 					catalog.search.as_ref().map(|search| self.clear_catalog_search(search, cx)),
@@ -1706,6 +1765,72 @@ mod tests {
 			assert_eq!(actions.left() - title.right(), selection_space);
 			assert!(visual.debug_bounds("preview-archive-layout").is_some());
 		}
+	}
+
+	#[gpui::test]
+	fn archive_distinguishes_same_named_side_chats_by_source(cx: &mut gpui::TestAppContext) {
+		let (view, visual) = cx.add_window_view(|_, cx| {
+			let surface = cx.new(AgentSurface::new);
+			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+			surface.update(cx, |s, cx| {
+				s.visual_workspace_fixture(cx);
+				s.open_archive_catalog(cx);
+				let mut data = s.snapshot.clone().unwrap();
+				for (source_id, source_name, side_id) in [
+					("agent", "Shipping plan", "shipping-side"),
+					("release", "Log review", "review-side"),
+				] {
+					let source = data.work_items.iter_mut().find(|w| w.id == source_id).unwrap();
+					let source_thread = format!("native-{source_id}");
+					source.codex_thread_id = Some(source_thread.clone());
+					let mut side = source.clone();
+					let side_thread = format!("native-{side_id}");
+					side.id = side_id.into();
+					side.codex_thread_id = Some(side_thread.clone());
+					data.conversation_titles.insert(source_thread, source_name.into());
+					data.conversation_titles.insert(side_thread, "Side chat 1".into());
+					data.side_chat_sources.insert(side_id.into(), source_id.into());
+					data.work_items.push(side);
+					data.archived_work_ids.insert(side_id.into());
+				}
+				data.archived_work_ids.insert("release".into());
+				s.workspace.archives.data = Some(data);
+			});
+			ArchiveView(surface, false)
+		});
+		for width in [1200., 650.] {
+			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(760.)));
+			visual.update(crate::ui_frame::draw_current_frame);
+			for (row, title, source) in [
+				(
+					"archived-shipping-side",
+					"archive-title-shipping-side",
+					"archive-source-shipping-side",
+				),
+				("archived-review-side", "archive-title-review-side", "archive-source-review-side"),
+			] {
+				let row = visual.debug_bounds(row).unwrap();
+				let title = visual.debug_bounds(title).unwrap();
+				let source = visual.debug_bounds(source).unwrap();
+				assert!(title.bottom() <= source.top());
+				assert!(row.contains(&source.center()));
+			}
+		}
+		let surface = view.read_with(visual, |view, _| view.0.clone());
+		surface.update(visual, |s, _| {
+			let catalog = &mut s.workspace.archives;
+			for (query, id, caption) in [
+				("side chat 1 SHIPPING PLAN", "shipping-side", "From Shipping plan"),
+				("side chat 1 log review", "review-side", "From Log review"),
+			] {
+				catalog.prepare_rows(&query.to_lowercase());
+				let [row] = catalog.rows.as_ref() else { panic!("one archive search hit") };
+				assert_eq!(row.id, id);
+				assert_eq!(row.title, "Side chat 1");
+				assert_eq!(row.source.as_deref(), Some(caption));
+				assert!(row.metadata.starts_with(caption));
+			}
+		});
 	}
 
 	#[gpui::test]

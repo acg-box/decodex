@@ -1214,7 +1214,8 @@ pub struct AgentSnapshotDto {
 	pub side_chat_sources: Box<BTreeMap<String, String>>,
 	/// Runtime-owned reusable display slots. Never use these numbers for message routing.
 	pub agent_slots: Box<BTreeMap<String, u32>>,
-	/// Confirmed native conversation topics keyed by thread ID; separate from Agent identity.
+	/// Display titles keyed by native thread ID, separate from Agent identity.
+	/// An untitled Side chat has a numbered fallback.
 	pub conversation_titles: Box<BTreeMap<String, String>>,
 	/// Explicit selected context references, not inferred from prose.
 	pub context_references: Vec<AgentContextReferenceDto>,

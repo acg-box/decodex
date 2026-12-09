@@ -24,11 +24,20 @@ pub(crate) struct ArchiveVisibility {
 }
 impl ArchiveVisibility {
 	pub fn confirm_active(&mut self, thread: &str) {
+		self.invalidate_observation(thread);
+		self.archived.remove(thread);
+		self.retired.remove(thread);
+	}
+
+	pub fn confirm_archived(&mut self, thread: &str) {
+		self.invalidate_observation(thread);
+		self.archived.insert(thread.into());
+	}
+
+	fn invalidate_observation(&mut self, thread: &str) {
 		self.observation = self.observation.wrapping_add(1);
 		self.refreshing = false;
 		self.checked_at = None;
-		self.archived.remove(thread);
-		self.retired.remove(thread);
 		if let Some(pending) = &mut self.initial_pending {
 			pending.remove(thread);
 		}

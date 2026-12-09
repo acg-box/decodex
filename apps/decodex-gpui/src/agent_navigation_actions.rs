@@ -403,7 +403,6 @@ impl AgentSurface {
 		}
 		let id = &item.id;
 		let label = if delete { "Delete conversation" } else { "Archive conversation" };
-		let external = item.external.is_some();
 		let action = if let Some(candidate) = &item.external {
 			let Ok(thread_id) = EntityId::new(candidate.thread_id.clone()) else { return };
 			if delete {
@@ -417,6 +416,30 @@ impl AgentSurface {
 			};
 			action
 		};
+		self.submit_conversation_mutation(id, key, action, cx);
+	}
+
+	pub(in crate::shell::agent_surface) fn submit_conversation_mutation(
+		&mut self,
+		id: &str,
+		key: &str,
+		action: AgentActionDto,
+		cx: &mut Context<Self>,
+	) {
+		if self.conversation_mutation_pending() {
+			return;
+		}
+		let (label, delete, external) = match &action {
+			AgentActionDto::ArchiveConversation { .. } => ("Archive conversation", false, false),
+			AgentActionDto::ArchiveNativeThread { .. } => ("Archive conversation", false, true),
+			AgentActionDto::DeleteConversation { .. } | AgentActionDto::DiscardEmptyWork { .. } =>
+				("Delete conversation", true, false),
+			AgentActionDto::DeleteNativeThread { .. } => ("Delete conversation", true, true),
+			_ => return,
+		};
+		let archives_side_chat = !delete
+			&& !external
+			&& self.snapshot.as_ref().is_some_and(|s| s.side_chat_sources.contains_key(id));
 		let Some(profile) = self.profile.clone() else { return };
 		let connection = profile.clone();
 		let epoch = self.command_epoch;
@@ -447,10 +470,21 @@ impl AgentSurface {
 				}
 				s.workspace.navigation.mutation = None;
 				if matches!(result, Ok(AgentCommandResponse::Accepted { .. })) {
+					if archives_side_chat {
+						s.workspace.navigation.feedback = Some(super::RowFeedback {
+							key: key.clone(),
+							action: "Side chat archived",
+							feedback: crate::ui_feedback::Feedback::success(
+								"Restore it from Archived.",
+							),
+						});
+					}
 					if external {
 						if let Some(rows) = &mut s.workspace.navigation.pins.rows {
 							rows.retain(|row| row.thread_id != id);
 						}
+					} else if archives_side_chat {
+						s.close_page(&id, cx);
 					} else {
 						if delete {
 							s.forget_deleted_conversation(&id, cx);

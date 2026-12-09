@@ -2522,6 +2522,7 @@ impl AgentHost {
 						),
 					},
 				)?;
+				self.archive_visibility.lock().await.confirm_archived(thread_id.as_str());
 				Ok(work_id.as_str().into())
 			},
 			AgentActionDto::DeleteConversation { work_id, thread_id } =>

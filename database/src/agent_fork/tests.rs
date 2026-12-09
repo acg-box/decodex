@@ -357,6 +357,14 @@ async fn temporary_side_chat_ends_with_its_tab_or_native_generation() {
 		store.acknowledge_agent_fork(a, target.into(), vec![]).await.unwrap().unwrap();
 	}
 	assert_eq!(store.agent_attached_forks("main".into()).await.unwrap().0.len(), 3);
+	let snapshot = store.read_agent_snapshot(16, 16, 16).await.unwrap();
+	let crate::AgentStoreSnapshot::Complete { side_chat_sources, temporary_side_chats, .. } =
+		snapshot
+	else {
+		panic!("bounded fixture")
+	};
+	assert_eq!(side_chat_sources.len(), 3);
+	assert_eq!(temporary_side_chats, ["closed".into(), "expired".into()].into());
 	assert!(store.temporary_side_chat_turn("retained".into(), "retained".into()).await.is_err());
 	assert!(store.temporary_side_chat_turn("closed".into(), "source-native".into()).await.is_err());
 	assert_eq!(

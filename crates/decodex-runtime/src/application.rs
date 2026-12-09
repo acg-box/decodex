@@ -8,6 +8,7 @@
 #[path = "application_usage_evidence.rs"] mod usage_evidence;
 
 use std::{
+	collections::BTreeSet,
 	future::{self, Future},
 	pin::Pin,
 	sync::{
@@ -5926,6 +5927,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		projects,
 		conversation_titles,
 		side_chat_sources,
+		temporary_side_chats,
 	) = match records {
 		AgentStoreSnapshot::CapacityExceeded { work_items, dependencies, pending_events } => {
 			return decodex_protocol::AgentSnapshotResult::CapacityExceeded {
@@ -5942,6 +5944,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			projects,
 			conversation_titles,
 			side_chat_sources,
+			temporary_side_chats,
 		} => (
 			work_items,
 			dependencies,
@@ -5950,6 +5953,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			projects,
 			conversation_titles,
 			side_chat_sources,
+			temporary_side_chats,
 		),
 	};
 	let counts = (work_items.len() as u64, dependencies.len() as u64, pending_events.len() as u64);
@@ -5961,7 +5965,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let snapshot = AgentSnapshotDto {
+	let mut snapshot = AgentSnapshotDto {
 		agents: Box::new(agents),
 		assistant: match store.assistant_state().await {
 			Ok(state) => Box::new(state),
@@ -6000,6 +6004,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			})
 			.collect(),
 	};
+	add_side_chat_titles(&mut snapshot, &temporary_side_chats);
 
 	if serde_json::to_vec(&snapshot).is_ok_and(|bytes| bytes.len() > MAX_AGENT_SNAPSHOT_BYTES) {
 		return decodex_protocol::AgentSnapshotResult::CapacityExceeded {
@@ -6011,6 +6016,31 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	match project_started_conversations(store, snapshot).await {
 		Some(snapshot) => decodex_protocol::AgentSnapshotResult::Available(snapshot),
 		None => decodex_protocol::AgentSnapshotResult::Unavailable,
+	}
+}
+
+fn add_side_chat_titles(snapshot: &mut AgentSnapshotDto, temporary_side_chats: &BTreeSet<String>) {
+	// The store supplies creation order. Count archived siblings and number saved
+	// ones first so neither archiving nor closing a temporary tab renames a saved chat.
+	let mut sibling_counts = std::collections::HashMap::new();
+	let (temporary, saved): (Vec<_>, Vec<_>) = snapshot
+		.work_items
+		.iter()
+		.filter_map(|work| {
+			Some((
+				snapshot.side_chat_sources.get(&work.id)?,
+				work.codex_thread_id.as_ref()?,
+				temporary_side_chats.contains(&work.id),
+			))
+		})
+		.partition(|(_, _, temporary)| *temporary);
+	for (source, thread, _) in saved.into_iter().chain(temporary) {
+		let number = sibling_counts.entry(source).or_insert(0);
+		*number += 1;
+		snapshot
+			.conversation_titles
+			.entry(thread.clone())
+			.or_insert_with(|| format!("Side chat {number}"));
 	}
 }
 
@@ -6882,6 +6912,68 @@ mod tests {
 			}),
 		);
 		assert_eq!(application::decode_account_command_receipt(encoded), Ok(Err(error)));
+	}
+
+	#[tokio::test]
+	async fn side_chat_titles_follow_the_same_numbering_in_active_and_archived_views() {
+		let directory = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
+		let store = ProductStore::Available(SqliteStore::open(&root.paths()).unwrap());
+		let decodex_protocol::AgentSnapshotResult::Available(mut full) =
+			super::query_agent_snapshot(&store).await
+		else {
+			panic!("fixture snapshot")
+		};
+		for (id, source) in [
+			("main", None),
+			("other", None),
+			("temporary", Some("main")),
+			("first", Some("main")),
+			("named", Some("main")),
+			("third", Some("main")),
+			("different-source", Some("other")),
+		] {
+			let mut work = crate::agent::AgentCoordinator::new_conversation_work(id).unwrap();
+			work.codex_thread_id = Some(id.into());
+			full.work_items.push(super::snapshot_work_item(work, &[]));
+			if let Some(source) = source {
+				full.side_chat_sources.insert(id.into(), source.into());
+			}
+		}
+		full.conversation_titles.insert("named".into(), "Compare approaches".into());
+		let mut without_temporary = full.clone();
+		without_temporary.work_items.retain(|work| work.id != "temporary");
+		super::add_side_chat_titles(&mut without_temporary, &Default::default());
+		super::add_side_chat_titles(
+			&mut full,
+			&std::collections::BTreeSet::from(["temporary".into()]),
+		);
+
+		assert_eq!(full.conversation_titles.get("temporary").unwrap(), "Side chat 4");
+		for (id, title) in [
+			("first", "Side chat 1"),
+			("named", "Compare approaches"),
+			("third", "Side chat 3"),
+			("different-source", "Side chat 1"),
+		] {
+			assert_eq!(full.conversation_titles.get(id).unwrap(), title);
+			assert_eq!(without_temporary.conversation_titles.get(id).unwrap(), title);
+		}
+
+		let mut visibility = crate::agent_visibility::ArchiveVisibility::default();
+		visibility.confirm_archived("first");
+		let mut archived = full.clone();
+		visibility.project_view(&mut archived, true);
+		assert!(archived.archived_work_ids.contains("first"));
+		assert_eq!(archived.conversation_titles.get("first").unwrap(), "Side chat 1");
+		let mut active = full.clone();
+		visibility.project_view(&mut active, false);
+		assert!(!active.conversation_titles.contains_key("first"));
+		assert_eq!(active.conversation_titles.get("third").unwrap(), "Side chat 3");
+
+		visibility.confirm_active("first");
+		visibility.project_view(&mut full, false);
+		assert_eq!(full.conversation_titles.get("first").unwrap(), "Side chat 1");
 	}
 
 	#[tokio::test]
