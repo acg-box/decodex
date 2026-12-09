@@ -62,6 +62,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
+  - id: openwiki-source-b689de6a43a5f376dde050e5
+    resource: repo://crates/decodex-codex/src/app_server_client/history_summary.rs
   - id: openwiki-source-464d033c9eccea7feb8e422f
     resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-3a4ade0e41a5f18ea8eb1bf2
@@ -138,8 +140,12 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
   - id: openwiki-source-1e1e3397756e63672a9c1f2d
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
+  - id: openwiki-source-d7479f7dde97e01aec5f6aec
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
+  - id: openwiki-source-646c9812046d2fa71cdb9ac4
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs
   - id: openwiki-source-3d7045bfa872a564d938d3e2
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
   - id: openwiki-source-ea794ca791dfc854f2ec0a89
@@ -194,6 +200,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline.rs
   - id: openwiki-source-74145d84eb83d80ec3062595
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
+  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
+    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -272,10 +280,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-08T20:30:58.059Z" }
+generated: { by: "codex", at: "2026-12-09T20:26:45.385Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T20:30:58.059Z
+    at: 2026-12-09T20:26:45.385Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -310,6 +318,8 @@ For the exact CLI, helpers, schema, executed tests and limits, read the [compone
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
+
+The Summary reader requests paginated display content for the selected conversation. The Decodex timeline shows the saved user and assistant messages from those pages. Exact history reads supply execution receipts. The signed Summary fixture checks that the same saved messages are available after a cold restart and that reading creates no inference request. [Summary reader](../../crates/decodex-codex/src/app_server_client/history_summary.rs), [timeline projection](../../crates/decodex-runtime/src/agent/timeline/summary.rs) and [native fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs).
 
 The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
 
@@ -592,6 +602,10 @@ The fixture is ignored by default. It checks the named CLI with synthetic input 
 After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
 
 The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [previous and selected CLI results](../../automations/upstream/qualification.json#baseline_execution).
+
+### Steering receipts
+
+An Agent can send a follow-up to its current native turn. The steering fixture sends the same text as the initial prompt with a distinct client message ID. It checks that a live notification or a cold history read resolves the saved attempt exactly once, with no second turn or replay. The compaction fixture separately checks checkpoint recovery and token usage. For the exact executions and the upstream case that combines steering and compaction, see the [current qualification](../../automations/upstream/qualification.json) and [source review](../../automations/upstream/current-review.json). [Steering fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs).
 
 ### Pending native completion messages
 
