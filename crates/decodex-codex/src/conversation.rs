@@ -37,96 +37,6 @@ pub const MAX_EXACT_TURN_ID_BYTES: usize = 1_024;
 /// Maximum bytes accepted from one exact Conversation method result payload.
 pub const MAX_CONVERSATION_RESPONSE_BYTES: usize = MAX_APP_SERVER_FRAME_BYTES;
 
-const THREAD_START_RESPONSE_FIELDS: &[&str] = &[
-	"thread",
-	"model",
-	"modelProvider",
-	"serviceTier",
-	"disabledPluginIds",
-	"cwd",
-	"runtimeWorkspaceRoots",
-	"instructionSources",
-	"approvalPolicy",
-	"approvalsReviewer",
-	"sandbox",
-	"activePermissionProfile",
-	"reasoningEffort",
-	"multiAgentMode",
-];
-const THREAD_START_RESPONSE_REQUIRED_FIELDS: &[&str] =
-	&["thread", "model", "modelProvider", "cwd", "approvalPolicy", "approvalsReviewer", "sandbox"];
-const THREAD_RESUME_RESPONSE_FIELDS: &[&str] = &[
-	"thread",
-	"model",
-	"modelProvider",
-	"serviceTier",
-	"disabledPluginIds",
-	"collaborationMode",
-	"cwd",
-	"runtimeWorkspaceRoots",
-	"instructionSources",
-	"approvalPolicy",
-	"approvalsReviewer",
-	"sandbox",
-	"activePermissionProfile",
-	"reasoningEffort",
-	"multiAgentMode",
-	"initialTurnsPage",
-	"turnsBackwardsCursor",
-	"itemsBackwardsCursor",
-];
-const THREAD_RESUME_RESPONSE_REQUIRED_FIELDS: &[&str] =
-	&["thread", "model", "modelProvider", "cwd", "approvalPolicy", "approvalsReviewer", "sandbox"];
-const THREAD_RESPONSE_FIELDS: &[&str] = &[
-	"id",
-	"projectId",
-	"model",
-	"reasoningEffort",
-	"originator",
-	"daybreakEnabled",
-	"daybreakProgramPropagationEnrolled",
-	"environments",
-	"extra",
-	"sessionId",
-	"forkedFromId",
-	"attachedToThreadId",
-	"parentThreadId",
-	"preview",
-	"ephemeral",
-	"historyMode",
-	"modelProvider",
-	"createdAt",
-	"updatedAt",
-	"recencyAt",
-	"status",
-	"path",
-	"cwd",
-	"cliVersion",
-	"source",
-	"canAcceptDirectInput",
-	"threadSource",
-	"agentNickname",
-	"agentRole",
-	"gitInfo",
-	"name",
-	"section",
-	"sectionEnteredAt",
-	"turns",
-];
-const THREAD_RESPONSE_REQUIRED_FIELDS: &[&str] = &[
-	"id",
-	"sessionId",
-	"preview",
-	"ephemeral",
-	"modelProvider",
-	"createdAt",
-	"updatedAt",
-	"status",
-	"cwd",
-	"cliVersion",
-	"source",
-	"turns",
-];
 const TURN_START_RESPONSE_FIELDS: &[&str] = &["turn"];
 const TURN_START_RESPONSE_REQUIRED_FIELDS: &[&str] = &["turn"];
 const TURN_RESPONSE_FIELDS: &[&str] = &[
@@ -553,13 +463,15 @@ enum ConversationNonSteerableTurnKindWire {
 	Compact,
 }
 
+const FORBIDDEN_RESPONSE_CONTENT: &str = "value is forbidden for this method";
+
 enum ConversationForbiddenValueWire {}
 impl<'de> Deserialize<'de> for ConversationForbiddenValueWire {
 	fn deserialize<D>(_deserializer: D) -> Result<Self, D::Error>
 	where
 		D: Deserializer<'de>,
 	{
-		Err(D::Error::custom("value is forbidden for this method"))
+		Err(D::Error::custom(FORBIDDEN_RESPONSE_CONTENT))
 	}
 }
 
@@ -1486,6 +1398,7 @@ struct ConversationThreadResumeResponseWire {
 	turns_backwards_cursor: Option<String>,
 	#[serde(default)]
 	items_backwards_cursor: Option<String>,
+	items_revision: Option<String>,
 }
 impl ConversationThreadResumeResponseWire {
 	fn validate_private_facts(&self) -> Result<(), ConversationContractError> {
@@ -1497,10 +1410,6 @@ impl ConversationThreadResumeResponseWire {
 			.map_err(|()| ConversationContractError::InvalidModelProvider)?;
 
 		self.sandbox.validate()?;
-
-		if self.initial_turns_page.is_some() {
-			return Err(ConversationContractError::UnexpectedResponseCollection);
-		}
 
 		Ok(())
 	}
@@ -1762,11 +1671,7 @@ pub fn decode_conversation_thread_start_response(
 	request: &ConversationThreadStartRequest,
 	bytes: &[u8],
 ) -> Result<ConversationThreadStartResponse, ConversationContractError> {
-	validate_thread_response_shape(
-		bytes,
-		THREAD_START_RESPONSE_FIELDS,
-		THREAD_START_RESPONSE_REQUIRED_FIELDS,
-	)?;
+	validate_thread_response_objects(bytes)?;
 
 	let wire = decode_response_wire(bytes)?;
 
@@ -1778,11 +1683,7 @@ pub fn decode_conversation_thread_resume_response(
 	request: &ConversationThreadResumeRequest,
 	bytes: &[u8],
 ) -> Result<ConversationThreadResumeResponse, ConversationContractError> {
-	validate_thread_response_shape(
-		bytes,
-		THREAD_RESUME_RESPONSE_FIELDS,
-		THREAD_RESUME_RESPONSE_REQUIRED_FIELDS,
-	)?;
+	validate_thread_response_objects(bytes)?;
 
 	let wire = decode_response_wire(bytes)?;
 
@@ -1840,10 +1741,6 @@ fn validate_thread_response_facts(
 	if thread.can_accept_direct_input == Some(false) {
 		return Err(ConversationContractError::DirectInputRejected);
 	}
-	if !thread.turns.is_empty() {
-		return Err(ConversationContractError::UnexpectedResponseCollection);
-	}
-
 	let thread_id =
 		ExactThreadId::new(thread.id).map_err(|_| ConversationContractError::InvalidThreadId)?;
 
@@ -1875,37 +1772,14 @@ fn validate_thread_response_facts(
 	Ok(ValidatedThreadResponseFacts { thread_id, cwd, model, reasoning_effort })
 }
 
-fn validate_thread_response_shape(
-	bytes: &[u8],
-	response_fields: &[&str],
-	required_response_fields: &[&str],
-) -> Result<(), ConversationContractError> {
+fn validate_thread_response_objects(bytes: &[u8]) -> Result<(), ConversationContractError> {
 	let value = decode_bounded_response_value(bytes)?;
 	let response = response_object(&value)?;
+	let thread = response.get("thread").ok_or(ConversationContractError::MissingResponseField)?;
 
-	validate_object_fields(response, response_fields, required_response_fields)?;
-
-	if response.get("initialTurnsPage").is_some_and(|page| !page.is_null()) {
-		return Err(ConversationContractError::UnexpectedResponseCollection);
-	}
-
-	let thread = response
-		.get("thread")
-		.and_then(Value::as_object)
-		.ok_or(ConversationContractError::MalformedResponse)?;
-
-	validate_object_fields(thread, THREAD_RESPONSE_FIELDS, THREAD_RESPONSE_REQUIRED_FIELDS)?;
-
-	let turns = thread
-		.get("turns")
-		.and_then(Value::as_array)
-		.ok_or(ConversationContractError::MalformedResponse)?;
-
-	if !turns.is_empty() {
-		return Err(ConversationContractError::UnexpectedResponseCollection);
-	}
-
-	Ok(())
+	// The wire structs own the fields. Require objects because Serde also accepts
+	// positional struct values.
+	response_object(thread).map(|_| ())
 }
 
 fn validate_turn_start_response_shape(bytes: &[u8]) -> Result<(), ConversationContractError> {
@@ -1967,6 +1841,8 @@ where
 			ConversationContractError::UnknownResponseField
 		} else if message.contains("missing field") {
 			ConversationContractError::MissingResponseField
+		} else if message.starts_with(FORBIDDEN_RESPONSE_CONTENT) {
+			ConversationContractError::UnexpectedResponseCollection
 		} else {
 			ConversationContractError::MalformedResponse
 		}
@@ -2178,6 +2054,30 @@ mod tests {
 			conversation::decode_conversation_thread_start_response(
 				&start_request(),
 				&serde_json::to_vec(&response).unwrap()
+			)
+			.is_err()
+		);
+	}
+
+	#[test]
+	fn ordinary_resume_accepts_native_items_revision() {
+		for revision in [Value::Null, serde_json::json!("opaque-history-revision")] {
+			let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+			response["itemsRevision"] = revision;
+			let bytes = serde_json::to_vec(&response).unwrap();
+			let resumed =
+				conversation::decode_conversation_thread_resume_response(&resume_request(), &bytes)
+					.expect("native history revision does not affect ordinary resume");
+			assert_eq!(resumed.thread_id(), resume_request().thread_id());
+			assert_eq!(resumed.model_provider(), "openai");
+		}
+
+		let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+		response["itemsRevision"] = serde_json::json!({"revision": "unexpected object"});
+		assert!(
+			conversation::decode_conversation_thread_resume_response(
+				&resume_request(),
+				&serde_json::to_vec(&response).unwrap(),
 			)
 			.is_err()
 		);
