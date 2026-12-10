@@ -29,6 +29,8 @@ use decodex_protocol::{
 	AgentHistoryEntryDto, AgentTimelineContent, AgentTimelineEntry, AgentTurnUsageDto,
 };
 
+pub(super) const JUMP_LATEST_DISTANCE: f32 = 48.;
+
 const HISTORY_ANCHOR_INSET: f32 = 56.0;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -720,12 +722,15 @@ impl AgentSurface {
 			.as_ref()
 			.and_then(|work| self.timeline.voice_min_height.get(work))
 			.is_some_and(|height| height.get() > 0.);
-		let visible =
-			self.item_context_window_active()
-				|| voice_space
-				|| self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).is_some_and(
-					|scroll| scroll.max_offset().y + scroll.offset().y > gpui::px(48.),
-				);
+		let needs_latest = self.item_context_window_active() || voice_space;
+		let delay_latest = !needs_latest && self.opening_steps_from_latest();
+		let visible = needs_latest
+			|| (!delay_latest
+				&& self.selected.as_ref().and_then(|id| self.timeline.scroll.get(id)).is_some_and(
+					|scroll| {
+						scroll.max_offset().y + scroll.offset().y > gpui::px(JUMP_LATEST_DISTANCE)
+					},
+				));
 		let working = self
 			.conversation_work()
 			.is_some_and(|work| self.response_in_progress(&work) && !self.thread_in_use(&work.id));
@@ -741,7 +746,7 @@ impl AgentSurface {
 
 		let opacity =
 			ui_motion::value("jump-latest-opacity", if visible { 1. } else { 0. }, window, cx);
-		if opacity <= 0.001 {
+		if delay_latest || opacity <= 0.001 {
 			self.hide_latest_button(window, cx);
 		}
 		let owner = cx.entity().downgrade();
@@ -749,7 +754,7 @@ impl AgentSurface {
 		gpui::div()
 			.flex()
 			.justify_center()
-			.when(opacity > 0.001, |d| {
+			.when(!delay_latest && opacity > 0.001, |d| {
 				d.child(
 					gpui::div().w(gpui::px(width)).h(gpui::px(28.)).child(
 						ui_motion::material_surface(

@@ -9,6 +9,26 @@ use gpui::{
 
 use super::{Tween, request_frame};
 
+thread_local! {
+	static MEASURING_DISCLOSURE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The first, fully clipped layout needs geometry but will not show controls.
+pub(crate) fn measuring_disclosure() -> bool {
+	MEASURING_DISCLOSURE.get()
+}
+
+fn measure_disclosure<T>(measure: impl FnOnce() -> T) -> T {
+	struct Restore(bool);
+	impl Drop for Restore {
+		fn drop(&mut self) {
+			MEASURING_DISCLOSURE.set(self.0);
+		}
+	}
+	let _restore = Restore(MEASURING_DISCLOSURE.replace(true));
+	measure()
+}
+
 #[derive(IntoElement)]
 pub(crate) struct Disclosure {
 	id: ElementId,
@@ -43,9 +63,17 @@ impl RenderOnce for Disclosure {
 		});
 		let now = cx.background_executor().now();
 		let opening = self.opening_extent.filter(|_| self.visible && !super::reduced());
-		let (progress, moving, width) = state.update(cx, |s, _| {
-			s.progress.target(if self.visible { 1. } else { 0. }, now);
-			(s.progress.sample(now), s.progress.moving(now), s.width.clone())
+		let (progress, moving, prepare, width) = state.update(cx, |s, _| {
+			let prepare = self.remaining_height.is_some()
+				&& self.visible
+				&& opening.is_none()
+				&& s.progress.sample(now) == 0.
+				&& !s.progress.moving(now)
+				&& !super::reduced();
+			if !prepare {
+				s.progress.target(if self.visible { 1. } else { 0. }, now);
+			}
+			(s.progress.sample(now), prepare || s.progress.moving(now), prepare, s.width.clone())
 		});
 		if moving || opening.is_some() {
 			request_frame(window, cx);
@@ -54,10 +82,16 @@ impl RenderOnce for Disclosure {
 			width,
 			progress,
 			moving: moving || opening.is_some(),
+			start_after_measure: prepare.then(|| state.clone()),
 			opening: opening.map(|extent| Opening { extent, state, now }),
 			remaining_height: self.remaining_height,
 			collapsed: !self.visible && !moving,
 			child: (self.visible || moving).then(|| {
+				let child = if prepare {
+					measure_disclosure(|| (self.child)(cx))
+				} else {
+					(self.child)(cx)
+				};
 				// One flow box includes child margins in both measured and settled layout.
 				gpui::div()
 					.w_full()
@@ -65,7 +99,7 @@ impl RenderOnce for Disclosure {
 					.flex_none()
 					.flex()
 					.flex_col()
-					.child((self.child)(cx))
+					.child(child)
 					.into_any_element()
 			}),
 		}
@@ -81,6 +115,7 @@ struct Reveal {
 	width: Rc<Cell<Pixels>>,
 	progress: f32,
 	moving: bool,
+	start_after_measure: Option<Entity<State>>,
 	opening: Option<Opening>,
 	remaining_height: Option<Rc<Cell<Option<Pixels>>>>,
 	collapsed: bool,
@@ -179,11 +214,21 @@ impl Element for Reveal {
 					child.prepaint(window, cx);
 				} else {
 					if self.opening.is_none() && self.progress == 0. {
-						child.layout_as_root(
-							gpui::size(bounds.size.width.into(), gpui::AvailableSpace::MinContent),
-							window,
-							cx,
-						);
+						let mut layout = || {
+							child.layout_as_root(
+								gpui::size(
+									bounds.size.width.into(),
+									gpui::AvailableSpace::MinContent,
+								),
+								window,
+								cx,
+							)
+						};
+						if self.start_after_measure.is_some() {
+							measure_disclosure(layout);
+						} else {
+							layout();
+						}
 					}
 					child.prepaint_at(bounds.origin, window, cx);
 				}
@@ -204,6 +249,12 @@ impl Element for Reveal {
 		if let Some(child) = &mut self.child {
 			window
 				.with_content_mask(Some(ContentMask { bounds }), |window| child.paint(window, cx));
+		}
+		if let Some(state) = self.start_after_measure.take() {
+			// The collapsed frame establishes the full height. Start the visible
+			// transition after that work, when measured rows can be reused.
+			let now = cx.background_executor().now();
+			state.update(cx, |s, _| s.progress.target(1., now));
 		}
 	}
 }

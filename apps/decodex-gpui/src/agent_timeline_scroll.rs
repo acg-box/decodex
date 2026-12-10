@@ -16,7 +16,7 @@ use gpui::{
 use crate::{
 	frame_trace,
 	shell::agent_surface::{
-		activity::HistoryKey,
+		activity::{HistoryKey, JUMP_LATEST_DISTANCE},
 		native_timeline::{
 			self, AgentSurface, AgentTimelineEntry, AgentTimelinePage, AgentWorkItemDto, Binding,
 			Context,
@@ -106,6 +106,7 @@ impl Viewport {
 		state.pending = Some(Anchor {
 			key,
 			viewport_top: 56.,
+			steps: None,
 			composer_reveal: None,
 			revision: state.revision,
 			scheduled: false,
@@ -117,7 +118,7 @@ impl Viewport {
 
 		if state.layout != Some(layout) {
 			state.rows.clear();
-			state.process_rows.clear();
+			state.clear_process_rows();
 
 			state.layout = Some(layout);
 		}
@@ -135,7 +136,7 @@ impl Viewport {
 		let state = self.0.borrow();
 		let key = row_key(entry);
 
-		if state.is_settling() || state.pinned.as_ref() == Some(&key) || height <= 0. {
+		if state.pinned.as_ref() == Some(&key) || height <= 0. {
 			return None;
 		}
 
@@ -146,8 +147,52 @@ impl Viewport {
 		let (top, row_height) = *rows.get(&key)?;
 		let y = top + offset;
 		let overscan = (height * 0.25).clamp(80., 160.);
+		if state.is_settling() {
+			let steps = state.pending.as_ref()?.steps.as_ref()?;
+			// The preceding rows keep their geometry. Leave a full viewport
+			// above the header available in case closing clamps the scroll offset.
+			return (matches!(region, HistoryRows::Transcript)
+				&& state.retained_rows.is_empty()
+				&& top + row_height < (-offset).min(steps.header_top - height) - overscan)
+				.then_some(row_height);
+		}
 
 		(y + row_height < -overscan || y > height + overscan).then_some(row_height)
+	}
+
+	pub(super) fn offscreen_process_height(
+		&self,
+		group: &AgentTimelineEntry,
+		entry: &AgentTimelineEntry,
+		offset: f32,
+		height: f32,
+	) -> Option<f32> {
+		let state = self.0.borrow();
+		let Some(anchor) = &state.pending else {
+			return self.offscreen_height(entry, offset, height, HistoryRows::Process);
+		};
+		let key = row_key(entry);
+		if anchor.key != row_key(group)
+			|| !state.retained_rows.is_empty()
+			|| state.pinned.as_ref() == Some(&key)
+			|| height <= 0.
+		{
+			return None;
+		}
+		let steps = anchor.steps.as_ref()?;
+		let group = state.rows.get(&anchor.key);
+		let group_top = group.map_or(steps.cached_top, |row| row.0);
+		let (top, row_height) = *state.process_rows.get(&key)?;
+		// The composer can reveal Steps toward the top. An earlier group
+		// stays at its current anchor, or moves down as closing clamps scroll.
+		let current_header = group.map_or(anchor.viewport_top, |row| row.0 + offset);
+		let mut earliest_header = anchor.viewport_top.min(current_header);
+		if anchor.composer_reveal.is_some() {
+			earliest_header = earliest_header.min(0.);
+		}
+		let overscan = (height * 0.25).clamp(80., 160.);
+		let clearance = anchor.composer_reveal.as_ref().map_or(0., |reveal| reveal.clearance);
+		(top - group_top + earliest_header > height - clearance + overscan).then_some(row_height)
 	}
 
 	pub(super) fn request_latest(&self) {
@@ -167,7 +212,7 @@ impl Viewport {
 		let mut state = self.0.borrow_mut();
 
 		state.rows.retain(|key, _| keys.contains(key));
-		state.process_rows.clear();
+		state.clear_process_rows();
 		state.retained_rows.retain(|key, _| keys.contains(key));
 
 		if state.pending.as_ref().is_some_and(|anchor| !keys.contains(&anchor.key)) {
@@ -177,7 +222,7 @@ impl Viewport {
 	}
 
 	pub(super) fn clear_process_rows(&self) {
-		self.0.borrow_mut().process_rows.clear();
+		self.0.borrow_mut().clear_process_rows();
 	}
 
 	fn capture(&self, offset: f32, height: f32) {
@@ -208,6 +253,7 @@ struct Geometry {
 	rows: BTreeMap<RowKey, (f32, f32)>,
 	// The process header and its first child can share a native item.
 	process_rows: BTreeMap<RowKey, (f32, f32)>,
+	warm_steps: Option<(RowKey, f32)>,
 	folded: BTreeSet<RowKey>,
 	prepared_archive_plan: Option<Weak<RenderPlan>>,
 	layout: Option<Layout>,
@@ -220,6 +266,11 @@ struct Geometry {
 	latest_requested: bool,
 }
 impl Geometry {
+	fn clear_process_rows(&mut self) {
+		self.process_rows.clear();
+		self.warm_steps = None;
+	}
+
 	fn cancel_scroll_anchor(&mut self) {
 		self.pending = None;
 		self.retained_rows.clear();
@@ -230,6 +281,13 @@ impl Geometry {
 
 	fn is_settling(&self) -> bool {
 		self.pending.is_some() || !self.retained_rows.is_empty()
+	}
+
+	fn opening_steps_from_latest(&self) -> bool {
+		self.pending
+			.as_ref()
+			.and_then(|anchor| anchor.steps.as_ref())
+			.is_some_and(|steps| steps.opening && steps.from_latest)
 	}
 
 	fn capture_visible(
@@ -269,6 +327,13 @@ impl Geometry {
 
 		if pending.key != key || pending.scheduled {
 			return None;
+		}
+		if pending
+			.steps
+			.as_ref()
+			.is_some_and(|steps| steps.opening || steps.remaining_height.get().is_some())
+		{
+			self.warm_steps = Some((key, top));
 		}
 
 		pending.scheduled = true;
@@ -316,6 +381,7 @@ struct Layout {
 struct Anchor {
 	key: RowKey,
 	viewport_top: f32,
+	steps: Option<StepsReveal>,
 	composer_reveal: Option<ComposerReveal>,
 	revision: u64,
 	scheduled: bool,
@@ -323,20 +389,25 @@ struct Anchor {
 
 impl Anchor {
 	fn reveal_height(&self) -> Option<&Cell<Option<Pixels>>> {
-		self.composer_reveal.as_ref()?.remaining_height.as_deref()
+		self.steps.as_ref().map(|steps| steps.remaining_height.as_ref())
 	}
+}
+
+struct StepsReveal {
+	opening: bool,
+	from_latest: bool,
+	header_top: f32,
+	cached_top: f32,
+	remaining_height: Rc<Cell<Option<Pixels>>>,
 }
 
 struct ComposerReveal {
 	clearance: f32,
 	starting_height: f32,
-	remaining_height: Option<Rc<Cell<Option<Pixels>>>>,
 }
 
 impl ComposerReveal {
-	fn viewport_top(&self, start: f32, height: f32, viewport_height: f32) -> f32 {
-		let remaining = self.remaining_height.as_ref().and_then(|height| height.get());
-		let remaining = remaining.map_or(0., f32::from);
+	fn viewport_top(&self, start: f32, height: f32, viewport_height: f32, remaining: f32) -> f32 {
 		let target = start.min((viewport_height - self.clearance - height - remaining).max(0.));
 		if remaining <= 0. {
 			return target;
@@ -450,10 +521,17 @@ impl Element for PaginationLayout {
 						let anchor = geometry.pending.as_ref()?;
 						if let Some(reveal) = &anchor.composer_reveal {
 							let height = f32::from(window.layout_bounds(layout).size.height);
+							let remaining = anchor
+								.steps
+								.as_ref()
+								.filter(|steps| steps.opening)
+								.and_then(|steps| steps.remaining_height.get())
+								.map_or(0., f32::from);
 							let top = reveal.viewport_top(
 								anchor.viewport_top,
 								height,
 								bounds.size.height.into(),
+								remaining,
 							);
 							Some((top, layout))
 						} else if geometry.process_motion_until.is_none() {
@@ -598,6 +676,10 @@ impl AgentSurface {
 		self.timeline.native.viewport.0.borrow().is_settling()
 	}
 
+	pub(in super::super) fn opening_steps_from_latest(&self) -> bool {
+		self.timeline.native.viewport.0.borrow().opening_steps_from_latest()
+	}
+
 	pub(in super::super) fn prepare_history_layout(&self, window: &Window) {
 		let width = self
 			.selected
@@ -621,6 +703,24 @@ impl AgentSurface {
 		work: &str,
 		entry: &AgentTimelineEntry,
 	) {
+		self.anchor_disclosure_toggle(work, entry, None);
+	}
+
+	pub(super) fn anchor_steps_toggle(
+		&mut self,
+		work: &str,
+		entry: &AgentTimelineEntry,
+		opening: bool,
+	) {
+		self.anchor_disclosure_toggle(work, entry, Some(opening));
+	}
+
+	fn anchor_disclosure_toggle(
+		&mut self,
+		work: &str,
+		entry: &AgentTimelineEntry,
+		steps_opening: Option<bool>,
+	) {
 		crate::ui_motion::begin_interaction();
 		self.timeline.latest_follow_work = None;
 
@@ -634,32 +734,48 @@ impl AgentSurface {
 
 		state.retained_rows.clear();
 		state.prepend_wheel = None;
+		state.pending = None;
 		state.process_motion_until = Some(std::time::Instant::now() + Duration::from_millis(240));
 
+		let warm_top =
+			state.warm_steps.as_ref().filter(|(owner, _)| owner == &key).map(|(_, top)| *top);
 		if let (Some(&(top, height)), Some(scroll)) =
 			(state.rows.get(&key), self.timeline.scroll.get(work))
 		{
 			let viewport_top = top + f32::from(scroll.offset().y);
 			let composer_reveal = (clearance > 0.
 				&& (scroll.max_offset().y + scroll.offset().y).abs() < gpui::px(1.))
-			.then_some(ComposerReveal {
-				clearance,
-				starting_height: height,
-				remaining_height: None,
+			.then_some(ComposerReveal { clearance, starting_height: height });
+			let steps = steps_opening.map(|opening| StepsReveal {
+				opening,
+				from_latest: scroll.max_offset().y + scroll.offset().y
+					<= gpui::px(JUMP_LATEST_DISTANCE),
+				header_top: top,
+				cached_top: if opening { warm_top.unwrap_or(top) } else { top },
+				remaining_height: Rc::default(),
 			});
+			if steps.is_some() {
+				state.rows.retain(|row, (start, height)| row != &key && *start + *height <= top);
+			} else {
+				state.rows.clear();
+			}
 
 			state.revision += 1;
 			state.pending = Some(Anchor {
 				key,
 				viewport_top,
+				steps,
 				composer_reveal,
 				revision: state.revision,
 				scheduled: false,
 			});
+		} else {
+			state.rows.clear();
 		}
 
-		state.rows.clear();
-		state.process_rows.clear();
+		if steps_opening.is_none() || (steps_opening == Some(true) && warm_top.is_none()) {
+			state.clear_process_rows();
+		}
 
 		self.timeline.wheel_scroll = None;
 	}
@@ -668,10 +784,9 @@ impl AgentSurface {
 		&self,
 		entry: &AgentTimelineEntry,
 	) -> Option<Rc<Cell<Option<Pixels>>>> {
-		let mut state = self.timeline.native.viewport.0.borrow_mut();
-		let anchor = state.pending.as_mut().filter(|anchor| anchor.key == row_key(entry))?;
-		let reveal = anchor.composer_reveal.as_mut()?;
-		Some(reveal.remaining_height.get_or_insert_with(Rc::default).clone())
+		let state = self.timeline.native.viewport.0.borrow();
+		let anchor = state.pending.as_ref().filter(|anchor| anchor.key == row_key(entry))?;
+		Some(anchor.steps.as_ref()?.remaining_height.clone())
 	}
 
 	pub(super) fn prepare_process_folds(
@@ -718,7 +833,7 @@ impl AgentSurface {
 			state
 				.rows
 				.retain(|key, _| matches!(key, RowKey::Native(position, ..) if *position < first));
-			state.process_rows.clear();
+			state.clear_process_rows();
 
 			state.folded = folded;
 		}
@@ -872,9 +987,15 @@ impl AgentSurface {
 		let scroll = self.timeline.scroll[&work.id].clone();
 		let geometry = self.timeline.native.viewport.0.clone();
 		let selection = geometry.clone();
+		let visibility = geometry.clone();
 		let key = row_key(entry);
 		let selected_key = key.clone();
+		let visible_key = key.clone();
 		let position = entry.position;
+		let visible = crate::ui_layout::visible(row, move |_, _| {
+			visibility.borrow().pinned.as_ref() == Some(&visible_key)
+		});
+		let row = self.anchored_native_history_entry(work, entry, visible.into_any_element());
 		gpui::div()
 			.debug_selector(move || format!("native-process-row-{position}"))
 			.w_full()
@@ -1007,11 +1128,18 @@ impl AgentSurface {
 							return;
 						}
 
-						if let Some(offset) =
-							geometry.borrow_mut().finish(revision, scroll.max_offset().y.into())
+						let (offset, opened_steps) = {
+							let mut geometry = geometry.borrow_mut();
+							let opening = geometry.opening_steps_from_latest();
+							let offset = geometry.finish(revision, scroll.max_offset().y.into());
+							(offset, opening && !geometry.opening_steps_from_latest())
+						};
+						if let Some(offset) = offset
 							&& (f32::from(scroll.offset().y) - offset).abs() > 0.1
 						{
 							scroll.set_offset(gpui::point(scroll.offset().x, gpui::px(offset)));
+							cx.notify();
+						} else if opened_steps {
 							cx.notify();
 						}
 					});
@@ -1069,6 +1197,7 @@ mod tests {
 			pending: Some(Anchor {
 				key: key.clone(),
 				viewport_top: 100.,
+				steps: None,
 				composer_reveal: None,
 				revision: 1,
 				scheduled: false,
@@ -1423,6 +1552,8 @@ mod tests {
 		let scroll = surface.read_with(visual, |s, _| s.timeline.scroll[&binding.work].clone());
 		scroll.scroll_to_bottom();
 		visual.update(ui_frame::draw_frame);
+		visual.executor().advance_clock(Duration::from_millis(240));
+		visual.update(ui_frame::draw_frame);
 		let header = visual.debug_bounds("turn-process-toggle").unwrap();
 		let collapsed = visual.debug_bounds("turn-process-block").unwrap();
 		let viewport_top = scroll.bounds().top();
@@ -1435,6 +1566,9 @@ mod tests {
 		visual.update(ui_frame::draw_current_frame);
 		let first = visual.debug_bounds("turn-process-block").unwrap();
 		assert!(first.size.height > collapsed.size.height);
+		assert!(visual.debug_bounds("native-process-spacer").is_some());
+		assert!(visual.debug_bounds("native-process-row-1").is_some());
+		assert!(visual.debug_bounds("native-process-row-40").is_none());
 		assert!(
 			first.top() > viewport_top + gpui::px(8.) && first.top() < collapsed.top(),
 			"first animated frame jumped from {:?} to {:?}, viewport starts at {:?}",
@@ -1442,6 +1576,11 @@ mod tests {
 			first.top(),
 			viewport_top,
 		);
+		visual.executor().advance_clock(Duration::from_millis(80));
+		visual.update(ui_frame::draw_current_frame);
+		assert!(scroll.max_offset().y + scroll.offset().y > gpui::px(48.));
+		assert!(surface.read_with(visual, |s, _| s.opening_steps_from_latest()));
+		assert!(visual.debug_bounds("jump-to-latest").is_none());
 
 		visual.executor().advance_clock(Duration::from_millis(240));
 		visual.update(ui_frame::draw_current_frame);
@@ -1451,6 +1590,24 @@ mod tests {
 		assert!(
 			!surface.read_with(visual, |s, _| s.timeline.native.viewport.0.borrow().is_settling())
 		);
+		let measured_maximum = scroll.max_offset().y;
+		visual.update(ui_frame::draw_current_frame);
+		assert!((scroll.max_offset().y - measured_maximum).abs() <= gpui::px(1.));
+		visual.executor().advance_clock(Duration::from_millis(240));
+		visual.update(ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("jump-to-latest").is_some());
+
+		let header = visual.debug_bounds("turn-process-toggle").unwrap();
+		visual.simulate_click(header.center(), Default::default());
+		visual.update(ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("native-process-spacer").is_some());
+
+		visual.executor().advance_clock(Duration::from_millis(240));
+		visual.update(ui_frame::draw_current_frame);
+		let header = visual.debug_bounds("turn-process-toggle").unwrap();
+		visual.simulate_click(header.center(), Default::default());
+		visual.update(ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("native-process-spacer").is_some());
 	}
 
 	#[gpui::test]

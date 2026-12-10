@@ -182,7 +182,8 @@ impl AgentSurface {
 			entry,
 			group.label(),
 			expanded,
-			move |s| {
+			move |s, work, entry| {
+				s.anchor_steps_toggle(work, entry, !expanded);
 				s.timeline.native.expanded_turns.retain(|id| !turns.contains(id));
 				if !expanded {
 					s.timeline.native.expanded_turns.insert(turn.clone());
@@ -206,7 +207,10 @@ impl AgentSurface {
 			entry,
 			tool_batch_label(batch.count),
 			batch.expanded,
-			move |s| s.timeline.native.arrivals.expand_tool_batch(&key, !batch.expanded),
+			move |s, work, entry| {
+				s.anchor_process_toggle(work, entry);
+				s.timeline.native.arrivals.expand_tool_batch(&key, !batch.expanded);
+			},
 			cx,
 		);
 		let identity = process_identity(work, entry);
@@ -278,7 +282,7 @@ impl AgentSurface {
 		entry: &AgentTimelineEntry,
 		label: String,
 		expanded: bool,
-		toggle: impl Fn(&mut Self) + Clone + 'static,
+		toggle: impl Fn(&mut Self, &str, &AgentTimelineEntry) + Clone + 'static,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let identity = process_identity(work, entry);
@@ -288,14 +292,12 @@ impl AgentSurface {
 		let control = conversation_divider::control(identity, label, expanded, Style::Process)
 			.debug_selector(|| "turn-process-toggle".into())
 			.on_click(cx.listener(move |s, _, _, cx| {
-				s.anchor_process_toggle(&action.0, &action.1);
-				toggle(s);
+				toggle(s, &action.0, &action.1);
 				cx.notify();
 			}))
 			.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
 				if ["enter", "space"].contains(&event.keystroke.key.as_str()) && !event.is_held {
-					s.anchor_process_toggle(&keyboard.0, &keyboard.1);
-					toggle_key(s);
+					toggle_key(s, &keyboard.0, &keyboard.1);
 					cx.notify();
 					cx.stop_propagation();
 				}

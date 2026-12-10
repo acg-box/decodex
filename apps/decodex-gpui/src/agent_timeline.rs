@@ -1031,7 +1031,7 @@ impl AgentSurface {
 		let owner = cx.entity();
 		let source_work = Rc::clone(work);
 		let plan = Rc::clone(plan);
-		let remaining_height = group.expanded.then(|| self.track_steps_reveal(entry)).flatten();
+		let remaining_height = self.track_steps_reveal(entry);
 
 		block.child(header).children(preview).child(
 			ui_motion::disclosure_lazy(
@@ -1182,21 +1182,21 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let windowed = matches!(content, ProcessContent::Saved)
-			&& self.timeline.native.saved_positions
-			&& work.active_turn_id.is_none()
 			&& !self.item_context_matches_source()
 			&& self.timeline.scroll.contains_key(&work.id);
+		let saved = self.timeline.native.saved_positions && work.active_turn_id.is_none();
 		let completion = match content {
 			ProcessContent::Closing(motion) => Some(motion),
 			ProcessContent::Saved | ProcessContent::Batch => None,
 		};
 		let archived = completion.is_none();
 		// A saved subset cannot contain an adjacent wait run absent from the page.
-		let mut waits = if windowed && self.timeline.native.history_groups().waits.is_empty() {
-			BTreeMap::new()
-		} else {
-			waits::groups(&self.timeline.native.entries, indices)
-		};
+		let mut waits =
+			if windowed && saved && self.timeline.native.history_groups().waits.is_empty() {
+				BTreeMap::new()
+			} else {
+				waits::groups(&self.timeline.native.entries, indices)
+			};
 		waits.retain(|_, group| {
 			!group
 				.indices
@@ -1238,8 +1238,7 @@ impl AgentSurface {
 			if windowed
 				&& wait.is_none()
 				&& !revealed
-				&& let Some(height) =
-					self.native_offscreen_height(work, entry, HistoryRows::Process)
+				&& let Some(height) = self.native_offscreen_height(work, entry, Some(anchor))
 			{
 				offscreen.push((entry, height, crate::ui_theme::PROCESS_STEP_GAP));
 				continue;
@@ -1266,13 +1265,13 @@ impl AgentSurface {
 						None,
 						cx,
 					);
-					let body = self.anchored_native_history_entry(work, entry, body);
 					if revealed {
+						let body = self.anchored_native_history_entry(work, entry, body);
 						self.native_scroll_row(work, entry, body, cx)
 					} else if windowed {
 						self.measured_process_row(work, entry, body)
 					} else {
-						body
+						self.anchored_native_history_entry(work, entry, body)
 					}
 				},
 			);
@@ -1578,8 +1577,7 @@ impl AgentSurface {
 				waits.get(&index).map(|group| self.native_wait_group(work, group, entry, false, cx))
 			};
 			if group_body.is_none()
-				&& let Some(height) =
-					self.native_offscreen_height(work, entry, HistoryRows::Transcript)
+				&& let Some(height) = self.native_offscreen_height(work, entry, None)
 			{
 				hidden.push((entry, height, gap));
 
@@ -2502,15 +2500,14 @@ impl Timeline {
 
 			self.weather.extend(page.weather);
 			self.source_threads.extend(page.source_threads);
-			if self.saved_positions
-				&& (self.entries[start..] != page.entries
-					|| !self.observed_activities.is_empty()
-					|| !page.observed_activities.is_empty()
-					|| !page.scheduled_followup_turns.is_subset(&self.scheduled_followup_turns)
-					|| page
-						.terminal_turns
-						.iter()
-						.any(|(turn, outcome)| self.terminal_turns.get(turn) != Some(outcome)))
+			if self.entries[start..] != page.entries
+				|| !self.observed_activities.is_empty()
+				|| !page.observed_activities.is_empty()
+				|| !page.scheduled_followup_turns.is_subset(&self.scheduled_followup_turns)
+				|| page
+					.terminal_turns
+					.iter()
+					.any(|(turn, outcome)| self.terminal_turns.get(turn) != Some(outcome))
 			{
 				self.viewport.clear_process_rows();
 			}
