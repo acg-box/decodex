@@ -27,7 +27,7 @@ use crate::{
 			ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, SubmitComposer,
 			Window, dock, graph,
 			native_agents::NativeConnection,
-			prompts, ui_theme,
+			ui_theme,
 			ui_theme::{
 				CAPTION_SIZE, CONVERSATION_HEADER_HEIGHT, CONVERSATION_INSET, CONVERSATION_WIDTH,
 				SELECTED_FILL, WORKSPACE_RADIUS,
@@ -386,7 +386,7 @@ impl AgentSurface {
 
 				self.composer.update(cx, |input, cx| {
 					input.set_content(&draft, cx);
-					input.set_placeholder(prompts::session_quote(), cx);
+					input.set_placeholder("Message", cx);
 				});
 			}
 

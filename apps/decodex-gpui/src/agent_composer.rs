@@ -434,9 +434,15 @@ impl AgentSurface {
 	fn update_message_placeholder(&self, cx: &mut Context<Self>) {
 		let suggestion = self.prompt_suggestion(cx);
 		let hint = suggestion.is_some().then(|| "Tab".into());
+		let input = if self.native_agents.selected.is_some() {
+			self.conversation_composer()
+		} else {
+			&self.composer
+		};
 		let placeholder = if let Some(suggestion) = suggestion {
 			suggestion.to_owned()
 		} else if self.native_agents.selected.is_none()
+			&& input.read(cx).content().is_empty()
 			&& (self.is_new_conversation()
 				|| self.conversation_work().is_none_or(|work| work.codex_thread_id.is_none()))
 			&& !self.sending
@@ -447,11 +453,6 @@ impl AgentSurface {
 			prompts::session_quote()
 		} else {
 			"Message".to_owned()
-		};
-		let input = if self.native_agents.selected.is_some() {
-			self.conversation_composer()
-		} else {
-			&self.composer
 		};
 
 		input.update(cx, |input, cx| {

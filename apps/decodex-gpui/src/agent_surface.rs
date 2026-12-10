@@ -646,8 +646,7 @@ impl AgentSurface {
 				cx,
 			)
 		});
-		let composer =
-			cx.new(|cx| ComposerInput::message(35, prompts::session_quote(), "Agent message", cx));
+		let composer = cx.new(|cx| ComposerInput::message(35, "Message", "Agent message", cx));
 
 		cx.subscribe(&composer, |s, _, event, cx| {
 			match event {
@@ -1509,7 +1508,7 @@ impl AgentSurface {
 				if draft == Some(surface.composer.read(cx).content()) {
 					surface.composer.update(cx, |input, cx| {
 						input.clear(cx);
-						input.set_placeholder(prompts::session_quote(), cx);
+						input.set_placeholder("Message", cx);
 					});
 				}
 			},

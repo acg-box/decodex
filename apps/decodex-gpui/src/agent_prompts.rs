@@ -4,22 +4,27 @@ use std::{
 	env, fs,
 	hash::BuildHasher,
 	io::Read as _,
-	process,
-	sync::atomic::Ordering,
+	sync::{LazyLock, Mutex, MutexGuard},
 	time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+#[cfg(not(test))] use std::{
+	process,
+	sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use reqwest::{blocking::Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 
-static CURATED: std::sync::LazyLock<Vec<Quote>> = std::sync::LazyLock::new(|| {
+const CACHE_TTL: u64 = 60 * 60;
+const MAX_CACHE_BYTES: u64 = 128 * 1_024;
+
+static CURATED: LazyLock<Vec<Quote>> = LazyLock::new(|| {
 	serde_json::from_str(include_str!("../../../assets/quotes/zenquotes-curated.json"))
 		.expect("checked-in quote collection")
 });
-static QUOTES: std::sync::LazyLock<std::sync::Mutex<Vec<Quote>>> = std::sync::LazyLock::new(|| {
-	std::sync::Mutex::new(read_cache().map(|cache| cache.quotes).unwrap_or_default())
-});
-static SESSION_TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(choose_quote);
+static QUOTES: LazyLock<Mutex<Option<Cache>>> = LazyLock::new(|| Mutex::new(read_cache()));
+static SESSION_TEXT: LazyLock<String> = LazyLock::new(choose_quote);
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Quote {
@@ -38,38 +43,48 @@ struct Cache {
 	quotes: Vec<Quote>,
 }
 
+impl Cache {
+	fn is_fresh_at(&self, time: u64) -> bool {
+		time.checked_sub(self.fetched).is_some_and(|age| age < CACHE_TTL)
+	}
+}
+
+fn cached_quotes() -> MutexGuard<'static, Option<Cache>> {
+	QUOTES.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 /// Keep the placeholder stable across windows, conversations, and cache refreshes.
 pub(super) fn session_quote() -> String {
 	SESSION_TEXT.clone()
 }
 
-/// Refresh outside the UI thread. Updated quotes are used on the next app launch.
-pub(super) fn refresh_cache() -> bool {
-	static LAST_ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-	static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Refresh stale quotes outside the UI thread without changing a displayed quote.
+#[cfg(not(test))]
+pub(super) fn refresh_cache() {
+	static LAST_ATTEMPT: AtomicU64 = AtomicU64::new(0);
+	static REFRESHING: AtomicBool = AtomicBool::new(false);
+	let time = now();
 
-	if REFRESHING.swap(true, Ordering::Relaxed) {
-		return false;
+	if cached_quotes().as_ref().is_some_and(|cache| cache.is_fresh_at(time))
+		|| REFRESHING.swap(true, Ordering::AcqRel)
+	{
+		return;
 	}
-	if now().saturating_sub(LAST_ATTEMPT.load(Ordering::Relaxed)) < 60 {
-		REFRESHING.store(false, Ordering::Relaxed);
-
-		return false;
+	if time.saturating_sub(LAST_ATTEMPT.load(Ordering::Relaxed)) >= 60 {
+		LAST_ATTEMPT.store(time, Ordering::Relaxed);
+		if let Some(cache) = fetch_cache() {
+			let _ = write_cache(&cache);
+			*cached_quotes() = Some(cache);
+		}
 	}
-
-	LAST_ATTEMPT.store(now(), Ordering::Relaxed);
-
-	let success = fetch_cache().is_some();
-
-	REFRESHING.store(false, Ordering::Relaxed);
-
-	success
+	REFRESHING.store(false, Ordering::Release);
 }
 
 fn choose_quote() -> String {
 	let entropy = RandomState::new().hash_one(super::unique_command()) as usize;
-	let quotes = QUOTES.lock().unwrap_or_else(|error| error.into_inner());
-	let choices = if quotes.is_empty() { CURATED.as_slice() } else { quotes.as_slice() };
+	let cache = cached_quotes();
+	let choices =
+		cache.as_ref().map_or_else(|| CURATED.as_slice(), |cache| cache.quotes.as_slice());
 
 	choices[entropy % choices.len()].display()
 }
@@ -106,7 +121,7 @@ fn filter_quotes(quotes: Vec<Quote>) -> Vec<Quote> {
 fn read_cache() -> Option<Cache> {
 	let path = cache_path()?;
 
-	if fs::metadata(&path).ok()?.len() > 128 * 1_024 {
+	if fs::metadata(&path).ok()?.len() > MAX_CACHE_BYTES {
 		return None;
 	}
 
@@ -117,35 +132,33 @@ fn read_cache() -> Option<Cache> {
 	(!cache.quotes.is_empty()).then_some(cache)
 }
 
-fn fetch_cache() -> Option<()> {
+fn fetch_cache() -> Option<Cache> {
 	let client =
 		Client::builder().timeout(Duration::from_secs(6)).redirect(Policy::none()).build().ok()?;
 	let response =
 		client.get("https://zenquotes.io/api/quotes").send().ok()?.error_for_status().ok()?;
 	let mut bytes = Vec::new();
 
-	response.take(128 * 1_024 + 1).read_to_end(&mut bytes).ok()?;
+	response.take(MAX_CACHE_BYTES + 1).read_to_end(&mut bytes).ok()?;
 
-	if bytes.len() > 128 * 1_024 {
+	if bytes.len() as u64 > MAX_CACHE_BYTES {
 		return None;
 	}
 
 	let quotes = filter_quotes(serde_json::from_slice(&bytes).ok()?);
 
-	if quotes.is_empty() {
-		return None;
-	}
+	(!quotes.is_empty()).then(|| Cache { fetched: now(), quotes })
+}
 
-	*QUOTES.lock().unwrap_or_else(|error| error.into_inner()) = quotes.clone();
-
-	let cache = Cache { fetched: now(), quotes };
+#[cfg(not(test))]
+fn write_cache(cache: &Cache) -> Option<()> {
 	let path = cache_path()?;
 
 	fs::create_dir_all(path.parent()?).ok()?;
 
 	let staging = path.with_extension(format!("{}.tmp", process::id()));
 
-	fs::write(&staging, serde_json::to_vec(&cache).ok()?).ok()?;
+	fs::write(&staging, serde_json::to_vec(cache).ok()?).ok()?;
 	fs::rename(staging, path).ok()?;
 
 	Some(())
@@ -153,7 +166,18 @@ fn fetch_cache() -> Option<()> {
 
 #[cfg(test)]
 mod tests {
-	use crate::shell::agent_surface::prompts::{self, CURATED, Quote};
+	use crate::shell::agent_surface::prompts::{self, CACHE_TTL, CURATED, Cache, Quote};
+
+	#[test]
+	fn fresh_quotes_need_no_request_until_the_service_updates_its_batch() {
+		let cache = Cache { fetched: 12_000, quotes: Vec::new() };
+
+		assert!(cache.is_fresh_at(cache.fetched));
+		assert!(cache.is_fresh_at(cache.fetched + CACHE_TTL - 1));
+		assert!(!cache.is_fresh_at(cache.fetched + CACHE_TTL));
+		assert!(!cache.is_fresh_at(cache.fetched - 1));
+	}
+
 	#[test]
 	fn remote_quotes_reject_markup_long_text_and_duplicates() {
 		let quote = |q: &str, a: &str| Quote { q: q.into(), a: a.into() };
@@ -170,13 +194,9 @@ mod tests {
 	#[test]
 	#[ignore = "Requires the public ZenQuotes service; run explicitly for live integration verification"]
 	fn live_quote_cache_fetch() {
-		assert!(prompts::refresh_cache());
-		assert!(prompts::read_cache().is_some());
-
-		let text = prompts::session_quote();
-
-		assert!(text.contains(" — "));
-		assert_eq!(prompts::session_quote(), text);
+		let cache = prompts::fetch_cache().expect("live ZenQuotes batch with displayable entries");
+		assert!(cache.is_fresh_at(prompts::now()));
+		assert!(cache.quotes.iter().all(|quote| quote.display().contains(" — ")));
 	}
 
 	#[test]

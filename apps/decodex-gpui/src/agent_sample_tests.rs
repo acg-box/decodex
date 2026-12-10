@@ -9,6 +9,7 @@ use tokio::runtime::Builder;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::shell::agent_surface::{
+	prompts,
 	sample::{
 		AgentSamplePhase, AgentSampleStatus, AgentSurface, Context, EntityId, NEXT_PROMPT,
 		WireText, request, watch,
@@ -227,10 +228,14 @@ fn automatic_suggestion_recovers_saved_history_and_waits_for_the_active_turn(
 }
 
 #[gpui::test]
-fn long_suggestion_wraps_and_an_existing_chat_never_returns_to_a_quote(cx: &mut TestAppContext) {
+fn long_suggestion_wraps_and_quotes_appear_only_in_empty_new_chats(cx: &mut TestAppContext) {
+	let (_root, profile, _) = crate::shell::agent_surface::drafts::tests::profiles();
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
-		surface.update(cx, suggestion_fixture);
+		surface.update(cx, |s, cx| {
+			s.bind_drafts(Some(&profile), cx);
+			suggestion_fixture(s, cx);
+		});
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |v, _| v.0.clone());
@@ -256,6 +261,13 @@ fn long_suggestion_wraps_and_an_existing_chat_never_returns_to_a_quote(cx: &mut 
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
 	surface.read_with(visual, |s, cx| assert_eq!(s.composer.read(cx).placeholder(), "Message"));
+
+	surface.update(visual, AgentSurface::new_work_conversation);
+	visual.update(crate::ui_frame::draw_current_frame);
+	surface.read_with(visual, |s, cx| {
+		assert!(s.is_new_conversation());
+		assert_eq!(s.composer.read(cx).placeholder(), prompts::session_quote());
+	});
 }
 
 #[gpui::test]
