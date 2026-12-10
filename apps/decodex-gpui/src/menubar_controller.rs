@@ -198,13 +198,18 @@ impl MenuController {
 				},
 				move |_, cx| {
 					cx.new(|cx| {
-						let mut panel = MenuBarPanel::new(source, cx).with_layout(Rc::new(
-							move |window, layout| {
+						let dismiss = owner.clone();
+						let mut panel = MenuBarPanel::new(source, cx)
+							.with_layout(Rc::new(move |window, layout| {
 								if let Some(owner) = owner.upgrade() {
 									owner.layout_changed(window, layout, &app, card_style);
 								}
-							},
-						));
+							}))
+							.with_dismiss(Rc::new(move |cx| {
+								if let Some(owner) = dismiss.upgrade() {
+									owner.close(cx);
+								}
+							}));
 						panel.set_available_height(height, cx);
 						panel
 					})

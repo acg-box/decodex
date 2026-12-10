@@ -84,6 +84,13 @@ impl Cache {
 			self.sources.clear();
 			self.data = None;
 		}
+		if accounts.is_empty() {
+			return Some(render_overview(
+				&[],
+				Some(usage_chart::empty(colors).into_any_element()),
+				MenuColors { secondary: colors.primary.opacity(0.64), ..colors },
+			));
+		}
 
 		// Keep the full aggregate while refreshing the same pool. Publishing
 		// partial totals would also shrink the menu while account activity reloads.
@@ -275,18 +282,32 @@ mod tests {
 
 impl Summary {
 	fn render(&self, colors: MenuColors) -> AnyElement {
-		let metrics = ["Total tokens", "Daily peak", "Streak", "Longest task"].map(|name| {
-			self.metrics
-				.iter()
-				.find(|(label, _)| *label == name)
-				.cloned()
-				.unwrap_or_else(|| (name, "—".into()))
-		});
-		column()
-			.gap(px(4.))
-			.px(px(2.))
-			.child(metrics::grid(&metrics, colors))
-			.children(self.chart.as_ref().map(|chart| chart.render(colors, "menu-overview-usage")))
-			.into_any_element()
+		render_overview(
+			&self.metrics,
+			self.chart
+				.as_ref()
+				.map(|chart| chart.render(colors, "menu-overview-usage").into_any_element()),
+			colors,
+		)
 	}
+}
+
+fn render_overview(
+	metrics: &[(&'static str, String)],
+	chart: Option<AnyElement>,
+	colors: MenuColors,
+) -> AnyElement {
+	let metrics = ["Total tokens", "Daily peak", "Streak", "Longest task"].map(|name| {
+		metrics
+			.iter()
+			.find(|(label, _)| *label == name)
+			.cloned()
+			.unwrap_or_else(|| (name, "—".into()))
+	});
+	column()
+		.gap(px(4.))
+		.px(px(2.))
+		.child(metrics::grid(&metrics, colors).debug_selector(|| "menu-overview-metrics".into()))
+		.children(chart)
+		.into_any_element()
 }

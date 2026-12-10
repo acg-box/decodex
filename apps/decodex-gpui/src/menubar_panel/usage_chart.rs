@@ -9,6 +9,16 @@ const HEIGHT: f32 = 16.;
 const MONTHS: [&str; 12] =
 	["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+pub(super) fn empty(colors: MenuColors) -> Div {
+	div()
+		.debug_selector(|| "menu-overview-usage-empty".into())
+		.w_full()
+		.h(px(0.5))
+		.mt(px(2.))
+		.flex_none()
+		.bg(colors.primary.opacity(0.12))
+}
+
 #[derive(PartialEq)]
 pub(super) struct Series {
 	first: Date,

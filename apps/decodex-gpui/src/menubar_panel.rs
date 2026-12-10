@@ -1,4 +1,5 @@
 //! The status item and this panel share the desktop application's GPUI event loop.
+use crate::ui_theme::typography;
 use std::{
 	cell::{Cell, RefCell},
 	rc::Rc,
@@ -14,7 +15,7 @@ use gpui::{
 };
 
 use super::{
-	Shell,
+	Destination, Shell,
 	workspace_symbols::{self, Symbol},
 };
 use crate::{
@@ -39,10 +40,12 @@ use crate::{
 pub(super) use rows::menu_value;
 
 const WIDTH: f32 = 288.;
+const CONTENT_INSET: f32 = 10.;
 const SCREEN_MARGIN: f32 = 44.;
 #[cfg(any(target_os = "macos", test))]
 const FIRST_MENU_OPEN_WAIT: std::time::Duration = std::time::Duration::from_millis(350);
 type LayoutCallback = Rc<dyn Fn(&Window, &MenuLayout)>;
+type DismissCallback = Rc<dyn Fn(&mut App)>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EmptyAccounts {
@@ -155,6 +158,7 @@ pub(crate) struct MenuBarPanel {
 	shell: WeakEntity<Shell>,
 	_observer: Option<Subscription>,
 	layout: Option<LayoutCallback>,
+	dismiss: Option<DismissCallback>,
 	available_height: f32,
 	colors: MenuColors,
 	quota_dates: account::QuotaDates,
@@ -185,6 +189,7 @@ impl MenuBarPanel {
 			shell,
 			_observer: observer,
 			layout: None,
+			dismiss: None,
 			available_height: 720.,
 			colors: MenuColors::fallback(),
 			quota_dates: Default::default(),
@@ -204,6 +209,11 @@ impl MenuBarPanel {
 
 	pub(crate) fn with_layout(mut self, callback: LayoutCallback) -> Self {
 		self.layout = Some(callback);
+		self
+	}
+
+	pub(crate) fn with_dismiss(mut self, callback: DismissCallback) -> Self {
+		self.dismiss = Some(callback);
 		self
 	}
 
@@ -260,7 +270,8 @@ impl MenuBarPanel {
 			move |_, cx| {
 				let _ = shell_ref.update(cx, |s, sx| s.toggle_menu_email(sx));
 			},
-		);
+		)
+		.debug_selector(|| "menu-email".into());
 		let panel = panel_entity.clone();
 		let add = action(
 			"menu-add",
@@ -270,7 +281,8 @@ impl MenuBarPanel {
 			move |_, cx| {
 				let _ = panel.update(cx, |panel, cx| panel.choose_login(None, cx));
 			},
-		);
+		)
+		.debug_selector(|| "menu-add".into());
 		let feedback = shell
 			.account_status_target
 			.as_ref()
@@ -279,8 +291,9 @@ impl MenuBarPanel {
 			.flatten()
 			.filter(|f| f.tone != crate::ui_feedback::Tone::Success);
 		let header = column().debug_selector(|| "menu-overview-header".into());
-		let header = header.px(px(10.)).py(px(8.)).child(
+		let header = header.px(px(CONTENT_INSET)).py(px(8.)).child(
 			div()
+				.min_h(px(24.))
 				.flex()
 				.items_center()
 				.gap(px(6.))
@@ -294,7 +307,7 @@ impl MenuBarPanel {
 					div()
 						.flex_1()
 						.font_weight(FontWeight::SEMIBOLD)
-						.text_size(px(14.2))
+						.text_size(typography::text_size(14.2))
 						.child("Decodex"),
 				)
 				.children(feedback.map(|feedback| {
@@ -319,6 +332,69 @@ impl MenuBarPanel {
 			return header;
 		}
 		header.children(summary.map(|summary| column().pt(px(6.)).child(summary)))
+	}
+
+	fn empty(&self, shell: &Shell) -> Div {
+		let state = empty_accounts(shell.accounts.load, shell.connection);
+		let colors = self.colors;
+		let content = column()
+			.debug_selector(|| "menu-account-state".into())
+			.items_center()
+			.px(px(CONTENT_INSET))
+			.py(px(8.))
+			.text_center();
+		if state == EmptyAccounts::Loading {
+			return content.child(crate::ui_loading::loading("Loading accounts…"));
+		}
+
+		let body = |title: &'static str| {
+			content.child(
+				label(title, 12.)
+					.debug_selector(|| "menu-account-state-title".into())
+					.text_color(colors.primary.opacity(0.78)),
+			)
+		};
+		if state == EmptyAccounts::Empty {
+			return body("No accounts yet");
+		}
+		if matches!(shell.connection, ConnectionView::Online { .. }) {
+			let shell_ref = self.shell.clone();
+			body("Couldn’t load accounts").child(empty_action(
+				"menu-retry",
+				"Reload accounts",
+				colors,
+				move |_, cx| {
+					let _ = shell_ref.update(cx, |s, sx| {
+						s.accounts_controller.refresh();
+						s.synchronize_accounts();
+						sx.notify();
+					});
+				},
+			))
+		} else {
+			let dismiss = self.dismiss.clone();
+			body("Accounts unavailable").child(empty_action(
+				"menu-diagnostics",
+				"Open Diagnostics",
+				colors,
+				move |_, cx| {
+					let dismiss = dismiss.clone();
+					cx.defer(move |cx| {
+						if let Some(main) =
+							cx.windows().into_iter().find_map(|w| w.downcast::<Shell>())
+						{
+							if let Some(dismiss) = dismiss {
+								dismiss(cx);
+							}
+							let _ = main.update(cx, |s, window, sx| {
+								s.open_settings(Destination::Health, sx);
+								window.activate_window();
+							});
+						}
+					});
+				},
+			))
+		}
 	}
 
 	fn login_dialog(&self, view: modal::View, live: bool, panel_entity: WeakEntity<Self>) -> Div {
@@ -376,7 +452,7 @@ impl MenuBarPanel {
 					.rounded(px(5.))
 					.py(px(4.))
 					.text_center()
-					.text_size(px(11.))
+					.text_size(typography::text_size(11.))
 					.when(method == AccountLoginMethod::BrowserRedirect, |b| {
 						b.bg(self.colors.accent())
 							.text_color(self.colors.detail_colors().on_usage_chart_ink())
@@ -444,7 +520,9 @@ impl MenuBarPanel {
 						.child(
 							label(code.clone(), 20.)
 								.font_weight(FontWeight::SEMIBOLD)
-								.font_family("SF Mono"),
+								.font_family(typography::code_family())
+								.text_size(typography::code_size(20.))
+								.line_height(typography::code_size(25.)),
 						),
 					format!("One-time sign-in code {code}"),
 					live,
@@ -477,7 +555,7 @@ impl MenuBarPanel {
 							.flex_1()
 							.py(px(3.))
 							.text_center()
-							.text_size(px(11.))
+							.text_size(typography::text_size(11.))
 							.text_color(self.colors.accent())
 							.child(title),
 						title,
@@ -549,48 +627,48 @@ impl Render for MenuBarPanel {
 		let frame = self.dialog_motion.frame(requested, &self.login_focus, window, cx);
 		let shell = entity.read(cx);
 		let panel = cx.weak_entity();
-		let header = card(&cards, 18., false, self.header(shell, panel.clone(), frame.is_none()));
-		let mut body = column()
+		let header = self.header(shell, panel.clone(), frame.is_none());
+		let body = column()
 			.w(px(WIDTH))
 			.p(px(6.))
 			.gap(px(8.))
 			.max_h(px(self.available_height))
-			.font_family(ui_theme::FONT_FAMILY)
-			.text_color(self.colors.primary)
-			.child(header);
-		self.quota_dates.measure(entity.read(cx), window);
-		let rows = entity.update(cx, |s, sx| {
-			if s.accounts.accounts.is_empty() {
-				if s.accounts.load == AccountsLoadState::Ready {
-					self.rows.clear();
-				} else {
-					self.rows.reset();
-				}
-				return card(&cards, 16., false, empty(s, self.colors, sx)).into_any_element();
+			.font_family(typography::text_family())
+			.text_color(self.colors.primary);
+		let body = if shell.accounts.accounts.is_empty() {
+			if shell.accounts.load == AccountsLoadState::Ready {
+				self.rows.clear();
+			} else {
+				self.rows.reset();
 			}
-			self.rows.list(
-				s,
-				panel.clone(),
-				self.colors,
-				&self.quota_dates,
-				&self.scroll,
-				&cards,
-				&extent,
-				frame.is_none(),
-				sx,
-			)
-		});
-		body = body.child(rows);
+			body.child(card(&cards, 18., false, header.child(self.empty(shell))))
+		} else {
+			self.quota_dates.measure(entity.read(cx), window);
+			let rows = entity.update(cx, |s, sx| {
+				self.rows.list(
+					s,
+					panel.clone(),
+					self.colors,
+					&self.quota_dates,
+					&self.scroll,
+					&cards,
+					&extent,
+					frame.is_none(),
+					sx,
+				)
+			});
+			body.child(card(&cards, 18., false, header)).child(rows)
+		};
 		let dim = frame.as_ref().map_or(1., |(visible, _)| 1. - 0.52 * visible);
 		let blocked = frame.is_some();
 		// Keep the underlying controls at the same element paths while the dialog
 		// is open so the opening control can receive keyboard focus again.
-		body = div()
+		let mut body = div()
 			.grid()
 			.grid_cols(1)
 			.w(px(WIDTH))
 			.max_h(px(self.available_height))
-			.font_family(ui_theme::FONT_FAMILY)
+			.font_family(typography::text_family())
 			.text_color(self.colors.primary)
 			.child(modal::Layer::underlay(
 				"menu-underlay",
@@ -748,59 +826,38 @@ fn card_with_opacity(
 		.child(content)
 }
 
-fn empty(shell: &Shell, colors: MenuColors, cx: &mut Context<Shell>) -> Div {
-	let state = empty_accounts(shell.accounts.load, shell.connection);
-	let (text, artwork) = match state {
-		EmptyAccounts::Loading =>
-			("Loading accounts", crate::ui_loading::progress("Loading accounts").into_any_element()),
-		EmptyAccounts::Empty => ("No accounts", status_symbol(false, colors.secondary)),
-		EmptyAccounts::Unavailable =>
-			("Accounts unavailable", status_symbol(true, colors.secondary)),
-	};
-	let row = div()
-		.min_h(px(41.))
-		.px(px(10.))
-		.py(px(8.))
-		.flex()
-		.items_center()
-		.gap(px(8.))
-		.child(
-			div()
-				.w(px(28.))
-				.h(px(24.))
-				.flex_none()
-				.flex()
-				.items_center()
-				.justify_center()
-				.text_color(colors.secondary)
-				.child(artwork),
-		)
-		.child(label(text, 12.5).flex_1().font_weight(FontWeight::SEMIBOLD));
-	if state == EmptyAccounts::Unavailable {
-		let shell = cx.weak_entity();
-		row.child(action(
-			"menu-retry",
-			"Refresh accounts",
-			true,
-			icon(Symbol::Restore, 12.),
-			move |_, cx| {
-				let _ = shell.update(cx, |s, sx| {
-					s.accounts_controller.refresh();
-					s.synchronize_accounts();
-					sx.notify();
-				});
-			},
-		))
-	} else {
-		row
-	}
+fn empty_action(
+	id: &'static str,
+	title: &'static str,
+	colors: MenuColors,
+	callback: impl Fn(&mut Window, &mut App) + 'static,
+) -> controls::Button {
+	let accent = colors.accent();
+	accessible(
+		label(title, 11.5)
+			.id(id)
+			.debug_selector(move || id.into())
+			.min_h(px(24.))
+			.px(px(6.))
+			.flex()
+			.items_center()
+			.rounded(px(5.))
+			.text_color(accent),
+		title,
+		true,
+		callback,
+	)
+	.link(accent)
 }
 
 fn column() -> Div {
 	div().flex().flex_col()
 }
 fn label(text: impl Into<SharedString>, size: f32) -> Div {
-	div().text_size(px(size)).line_height(px((size * 1.24).ceil())).child(text.into())
+	div()
+		.text_size(typography::text_size(size))
+		.line_height(typography::text_size((size * 1.24).ceil()))
+		.child(text.into())
 }
 fn icon(symbol: Symbol, size: f32) -> controls::Artwork {
 	controls::Artwork::Symbol(symbol, size, None)
@@ -986,17 +1043,6 @@ fn logo() -> &'static str {
 	&LOGO
 }
 
-fn status_symbol(unavailable: bool, color: gpui::Rgba) -> AnyElement {
-	// The native 17-point medium-weight SF Symbols from the original menu, rasterized at 3x.
-	static EMPTY: LazyLock<String> =
-		LazyLock::new(|| template(include_bytes!("menubar_panel/no-accounts.png"), 84, 75));
-	static UNAVAILABLE: LazyLock<String> = LazyLock::new(|| {
-		template(include_bytes!("menubar_panel/accounts-unavailable.png"), 63, 63)
-	});
-	let (data, width) = if unavailable { (&*UNAVAILABLE, 21.) } else { (&*EMPTY, 28.) };
-	gpui::svg().data(data.as_bytes()).text_color(color).w(px(width)).h(px(25.)).into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -1036,10 +1082,10 @@ mod tests {
 		{
 			let captured = layout.borrow();
 			let empty = captured.as_ref().expect("the empty state reports its size");
-			assert_eq!(empty.size, gpui::size(px(WIDTH), px(101.)));
-			assert_eq!(empty.cards.len(), 2);
+			assert_eq!(empty.size.width, px(WIDTH));
+			assert_eq!(empty.cards.len(), 1);
 			assert_eq!(empty.cards[0].bounds.origin, gpui::point(px(6.), px(6.)));
-			assert_eq!(empty.cards[1].bounds.top(), empty.cards[0].bounds.bottom() + px(8.));
+			assert_eq!(empty.size.height, empty.cards[0].bounds.bottom() + px(6.));
 		}
 		shell.update(window, |s, cx| {
 			s.menu_accounts.visible = true;
@@ -1265,6 +1311,73 @@ mod tests {
 			empty_accounts(AccountsLoadState::Offline, ConnectionView::Stopped),
 			EmptyAccounts::Unavailable,
 		);
+	}
+
+	#[gpui::test]
+	fn empty_menu_keeps_add_in_the_header_and_centers_each_state(cx: &mut TestAppContext) {
+		use std::{fs, os::unix::fs::PermissionsExt as _, sync::Arc};
+
+		let temporary = tempfile::tempdir().unwrap();
+		let root = temporary.path().canonicalize().unwrap().join(".decodex");
+		fs::create_dir(&root).unwrap();
+		fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+		let config = root.join("config.toml");
+		fs::write(
+			&config,
+			concat!(
+				"version = 1\nactive_profile = \"fixture\"\ncache = {}\n",
+				"[profiles.fixture]\nkind = \"remote\"\nhost = \"fixture.example.test\"\nport = 49152\n",
+				"expected_server_identity = \"b223b6da-1c31-472e-a723-df6cb58e399e\"\n",
+			),
+		)
+		.unwrap();
+		fs::set_permissions(config, fs::Permissions::from_mode(0o600)).unwrap();
+		let profile = decodex_protocol::ClientProfile::load(&root, None).unwrap();
+		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+		let (panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		shell.update(window, |s, cx| {
+			s.account_login =
+				Some(Arc::new(crate::account_login::AccountLoginController::new(profile)));
+			s.menu_accounts.visible = true;
+			cx.notify();
+		});
+		let online = ConnectionView::Online { generation: 1, applied: None };
+		for (load, connection, recovery) in [
+			(AccountsLoadState::Offline, ConnectionView::Stopped, Some("menu-diagnostics")),
+			(AccountsLoadState::Unavailable, online, Some("menu-retry")),
+			(AccountsLoadState::Loading, online, None),
+			(AccountsLoadState::Ready, online, None),
+		] {
+			shell.update(window, |s, cx| {
+				s.accounts.load = load;
+				s.connection = connection;
+				cx.notify();
+			});
+			window.update(draw_current_frame);
+			let header = window.debug_bounds("menu-overview-header").unwrap();
+			let status = window.debug_bounds("menu-account-state").unwrap();
+			let privacy = window.debug_bounds("menu-email").unwrap();
+			let add = window.debug_bounds("menu-add").unwrap();
+			assert_eq!(add.right() + px(CONTENT_INSET), header.right());
+			assert_eq!(privacy.right(), add.left());
+			assert!(add.bottom() <= status.top());
+			for selector in ["menu-diagnostics", "menu-retry"] {
+				assert_eq!(window.debug_bounds(selector).is_some(), Some(selector) == recovery);
+			}
+			let usage_baseline = window.debug_bounds("menu-overview-usage-empty").unwrap();
+			assert!(usage_baseline.size.height <= px(1.));
+			assert!(window.debug_bounds("menu-metric-value-0").is_some());
+			let label = if load == AccountsLoadState::Loading {
+				"loading-feedback-Loading accounts…"
+			} else {
+				"menu-account-state-title"
+			};
+			let title = window.debug_bounds(label).unwrap();
+			assert!((title.center().x - status.center().x).abs() <= px(1.));
+		}
+		let add = window.debug_bounds("menu-add").unwrap();
+		window.simulate_click(add.center(), Default::default());
+		assert!(panel.read_with(window, |p, _| matches!(p.login, Some(Login::Choose(None)))));
 	}
 
 	#[gpui::test]
