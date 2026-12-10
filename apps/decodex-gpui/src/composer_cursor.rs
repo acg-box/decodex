@@ -129,13 +129,16 @@ impl Cursor {
 		let now = Instant::now();
 		let shape = Preference::configured().shape;
 		let (offset, size) = match shape {
-			Shape::Bar => (
-				gpui::point(gpui::px(0.), gpui::px((BODY_LINE_HEIGHT - BODY_SIZE) / 2.)),
-				gpui::size(gpui::px(2.), gpui::px(BODY_SIZE)),
-			),
+			Shape::Bar => {
+				let height = (cell.size.height / BODY_LINE_HEIGHT) * BODY_SIZE;
+				(
+					gpui::point(gpui::px(0.), (cell.size.height - height) / 2.),
+					gpui::size(gpui::px(2.), height),
+				)
+			},
 			Shape::Block => (Point::default(), cell.size),
 			Shape::Underline => (
-				gpui::point(gpui::px(0.), gpui::px(BODY_LINE_HEIGHT - 2.)),
+				gpui::point(gpui::px(0.), cell.size.height - gpui::px(2.)),
 				gpui::size(cell.size.width, gpui::px(2.)),
 			),
 		};

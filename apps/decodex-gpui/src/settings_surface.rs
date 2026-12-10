@@ -4,6 +4,7 @@
 //! run in the desktop and must not wait for service startup or queries.
 
 #[path = "settings_components.rs"] mod components;
+#[path = "settings_typography.rs"] mod fonts;
 #[path = "settings_shortcuts.rs"] mod keyboard;
 #[path = "settings_microphone.rs"] mod microphone;
 #[path = "settings_native.rs"] mod native;
@@ -12,6 +13,7 @@
 #[path = "settings_themes.rs"] mod themes;
 #[path = "settings_updates.rs"] mod updates;
 
+use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, KeyDownEvent,
 	Render, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Window,
@@ -100,6 +102,7 @@ pub(crate) struct SettingsSurface {
 	menu_bar: NativeMenuBarHost,
 	microphone_picker: microphone::Picker,
 	microphone_test: microphone::TestState,
+	fonts: fonts::FontPicker,
 	launch_at_login: LaunchAtLoginState,
 	launch_at_login_detail: SharedString,
 	session_defaults: crate::session_settings::Defaults,
@@ -155,7 +158,7 @@ impl SettingsSurface {
 			.flex_col()
 			.child(
 				gpui::div()
-					.text_size(gpui::px(11.5))
+					.text_size(typography::text_size(11.5))
 					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 					.child("Initial panel sizes. Drag panel edges to resize while working."),
 			)
@@ -176,7 +179,7 @@ impl SettingsSurface {
 								.child(
 									gpui::div()
 										.w(gpui::px(54.))
-										.text_size(gpui::px(12.))
+										.text_size(typography::text_size(12.))
 										.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 										.child(format!("{value} px")),
 								)
@@ -300,10 +303,12 @@ impl SettingsSurface {
 		let selected = Appearance::current();
 
 		ui_theme::settings_row()
-			.child(ui_theme::settings_label(
-				"Color scheme",
-				"System follows your Mac’s appearance.",
-			))
+			.flex_wrap()
+			.gap_y(gpui::px(6.))
+			.child(
+				ui_theme::settings_label("Color scheme", "System follows your Mac’s appearance.")
+					.min_w(typography::text_size(104.).max(gpui::px(104.))),
+			)
 			.child(Segmented::new(
 				"settings-segments-Appearance",
 				"Appearance",
@@ -662,6 +667,7 @@ impl SettingsSurface {
 	fn appearance_content(&self, cx: &mut Context<Self>) -> AnyElement {
 		ui_theme::settings_sections()
 			.child(ui_theme::settings_panel(self.appearance_controls(cx)))
+			.child(self.font_controls(cx))
 			.child(ui_theme::settings_group(
 				"Color theme",
 				vec![
@@ -769,6 +775,7 @@ impl SettingsSurface {
 			menu_bar: NativeMenuBarHost::new(),
 			microphone_picker: microphone::Picker::new(cx),
 			microphone_test: Default::default(),
+			fonts: fonts::FontPicker::new(cx),
 			launch_at_login,
 			launch_at_login_detail: launch_at_login_detail(launch_at_login).into(),
 			session_defaults: crate::session_settings::Defaults::load(),
@@ -860,7 +867,7 @@ impl SettingsSurface {
 	}
 
 	pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-		self.close_microphone_settings(cx);
+		self.close_settings_controls(cx);
 
 		if self.category == SettingsCategory::Agents {
 			self.default_speed = crate::session_settings::default_speed().ok();
@@ -1067,7 +1074,7 @@ impl SettingsSurface {
 				.flex()
 				.items_center()
 				.gap_2()
-				.text_size(gpui::px(11.))
+				.text_size(typography::text_size(11.))
 				.text_color(ui_theme::rgb(crate::ui_theme::TEXT_MUTED))
 				.when(loading, |d| d.child(ui_loading::loading("")))
 				.child(if loading { "Loading…" } else { "Unavailable" })
@@ -1203,8 +1210,9 @@ impl Render for SettingsSurface {
 			.size_full()
 			.min_w_0()
 			.min_h_0()
-			.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-			.line_height(gpui::px(18.0))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+			.line_height(typography::text_size(18.0))
 			.text_color(ui_theme::rgb(TEXT))
 			.child(
 				gpui::div()
@@ -1231,6 +1239,9 @@ impl Render for SettingsSurface {
 						page.with_scroll_observer(
 							cx.listener(Self::dismiss_microphone_picker_on_scroll),
 						)
+					})
+					.when(self.category == SettingsCategory::Appearance, |page| {
+						page.with_scroll_observer(cx.listener(Self::dismiss_font_picker_on_scroll))
 					})
 					.with_scrollbar("settings-scrollbar", "Scroll settings"),
 			)
@@ -1307,7 +1318,7 @@ fn quote_attribution() -> impl IntoElement {
 		.role(Role::Link)
 		.tab_index(0)
 		.aria_label("Quotes by ZenQuotes. Open website.")
-		.text_size(gpui::px(11.))
+		.text_size(typography::text_size(11.))
 		.text_color(ui_theme::rgb(crate::ui_theme::TEXT_MUTED))
 		.cursor_pointer()
 		.hover(|d| d.text_color(ui_theme::rgb(TEXT)))
@@ -1342,7 +1353,7 @@ mod tests {
 		ui_frame, ui_performance,
 	};
 
-	fn scroll_to_control(visual: &mut gpui::VisualTestContext, selector: &'static str) {
+	pub(super) fn scroll_to_control(visual: &mut gpui::VisualTestContext, selector: &'static str) {
 		let viewport = visual.debug_bounds("settings-scroll-viewport").expect("settings viewport");
 		let target = visual.debug_bounds(selector).expect("setting control");
 		let distance = (target.bottom() - viewport.bottom() + gpui::px(24.)).max(gpui::px(0.));
@@ -1688,7 +1699,9 @@ mod tests {
 			window.resize(gpui::size(gpui::px(800.), gpui::px(700.)));
 			window.draw(cx).clear(cx);
 
-			for _ in 0..4 {
+			// Three color-scheme choices, four controls per font row, then Reset fonts.
+			let controls_before_themes = 3 + 4 * crate::ui_theme::typography::Role::ALL.len() + 1;
+			for _ in 0..=controls_before_themes {
 				window.focus_next(cx);
 			}
 		});

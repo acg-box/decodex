@@ -85,7 +85,7 @@ mod tests {
 		impl Render for Fixture {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 				let data: Vec<_> = LABELS.into_iter().zip(self.values.map(str::to_owned)).collect();
-				div().w(self.width).font_family(ui_theme::FONT_FAMILY).child(
+				div().w(self.width).font_family(ui_theme::typography::text_family()).child(
 					grid(&data, MenuColors::fallback()).debug_selector(|| "activity-grid".into()),
 				)
 			}
@@ -115,7 +115,7 @@ mod tests {
 						[(name, LABELS[i], false), (number, *value, true)]
 					{
 						let shaped = w.update(|w, _| {
-							let mut font = gpui::font(ui_theme::FONT_FAMILY);
+							let mut font = gpui::font(ui_theme::typography::text_family());
 							if is_value {
 								font.weight = FontWeight::MEDIUM;
 								font.features = ui_theme::tabular_figures();
@@ -124,7 +124,11 @@ mod tests {
 							w.text_system()
 								.shape_line(
 									text.into(),
-									px(if is_value { 10.4 } else { 9.8 }),
+									ui_theme::typography::text_size(if is_value {
+										10.4
+									} else {
+										9.8
+									}),
 									&[run],
 									None,
 								)

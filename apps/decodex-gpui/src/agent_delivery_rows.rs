@@ -17,7 +17,7 @@ use crate::{
 		workspace_symbols::{self, Symbol},
 	},
 	ui_motion::{self, SmoothControl},
-	ui_theme::{self, CAPTION_SIZE, ERROR, INFO, SUCCESS, TEXT_MUTED, WARNING},
+	ui_theme::{self, CAPTION_SIZE, ERROR, INFO, SUCCESS, TEXT_MUTED, WARNING, typography},
 };
 use decodex_protocol::{
 	AgentDeliveryArtifact, AgentDeliveryEntry, AgentDeliveryUpdate, AgentDeliveryUpdateKind,
@@ -25,11 +25,24 @@ use decodex_protocol::{
 
 pub(super) const RAIL_WIDTH: f32 = 12.;
 pub(super) const CONTENT_GAP: f32 = 8.;
-pub(super) const MARKER_Y: f32 = ROW_TOP + META_HEIGHT / 2.;
+pub(super) fn marker_y() -> f32 {
+	ROW_TOP + row_height(META_HEIGHT) / 2.
+}
 
 const ROW_TOP: f32 = 8.;
 const ROW_BOTTOM: f32 = 14.;
 const META_HEIGHT: f32 = 24.;
+const TITLE_SIZE: f32 = 12.5;
+const TITLE_LINE: f32 = 17.;
+const SUMMARY_SIZE: f32 = 11.5;
+const SUMMARY_LINE: f32 = 16.;
+const UPDATE_LABEL_HEIGHT: f32 = 14.;
+const ARTIFACT_HEIGHT: f32 = 20.;
+const ARTIFACT_INSET: f32 = 5.;
+
+fn row_height(base: f32) -> f32 {
+	f32::from(typography::text_size(base)).max(base)
+}
 
 pub(super) struct Placement {
 	pub date: bool,
@@ -40,6 +53,9 @@ pub(super) struct CachedLayout {
 	entry: AgentDeliveryEntry,
 	width: f32,
 	expanded: bool,
+	text_family: SharedString,
+	text_scale: f32,
+	display_scale: f32,
 	pub layout: std::rc::Rc<RowLayout>,
 }
 impl CachedLayout {
@@ -50,8 +66,16 @@ impl CachedLayout {
 		expanded: bool,
 		window: &Window,
 	) -> std::rc::Rc<RowLayout> {
+		let text_family = typography::text_family();
+		let text_scale = typography::text_scale();
+		let display_scale = window.scale_factor();
 		let stale = cache.get(&entry.id).is_none_or(|old| {
-			old.entry != *entry || old.width != width || old.expanded != expanded
+			old.entry != *entry
+				|| old.width != width
+				|| old.expanded != expanded
+				|| old.text_family != text_family
+				|| old.text_scale != text_scale
+				|| old.display_scale != display_scale
 		});
 
 		if stale {
@@ -61,6 +85,9 @@ impl CachedLayout {
 					entry: entry.clone(),
 					width,
 					expanded,
+					text_family,
+					text_scale,
+					display_scale,
 					layout: std::rc::Rc::new(RowLayout::new(entry, width, expanded, window)),
 				},
 			);
@@ -84,15 +111,32 @@ pub(super) struct RowLayout {
 impl RowLayout {
 	fn new(entry: &AgentDeliveryEntry, width: f32, expanded: bool, window: &Window) -> Self {
 		let title = entry.title.trim().to_owned();
-		let full_title =
-			super::text_height(&title, 12.5, 17., FontWeight::MEDIUM, width, None, window);
+		let full_title = super::text_height(
+			&title,
+			TITLE_SIZE,
+			TITLE_LINE,
+			FontWeight::MEDIUM,
+			width,
+			None,
+			window,
+		);
 		let full_summary = if entry.summary.is_empty() {
 			0.
 		} else {
-			super::text_height(&entry.summary, 11.5, 16., FontWeight::NORMAL, width, None, window)
+			super::text_height(
+				&entry.summary,
+				SUMMARY_SIZE,
+				SUMMARY_LINE,
+				FontWeight::NORMAL,
+				width,
+				None,
+				window,
+			)
 		};
-		let title_height = if expanded { full_title } else { full_title.min(34.) };
-		let summary_height = if expanded { full_summary } else { full_summary.min(32.) };
+		let title_limit = 2. * super::text_line_height(TITLE_LINE, window);
+		let summary_limit = 2. * super::text_line_height(SUMMARY_LINE, window);
+		let title_height = if expanded { full_title } else { full_title.min(title_limit) };
+		let summary_height = if expanded { full_summary } else { full_summary.min(summary_limit) };
 		let mut updates: Vec<_> = entry
 			.updates
 			.iter()
@@ -105,8 +149,8 @@ impl RowLayout {
 			.map(|update| {
 				let h = super::text_height(
 					&update.summary,
-					11.5,
-					16.,
+					SUMMARY_SIZE,
+					SUMMARY_LINE,
 					FontWeight::NORMAL,
 					width,
 					Some(2),
@@ -120,15 +164,19 @@ impl RowLayout {
 		updates.reverse();
 
 		let artifacts = entry.artifacts.len().min(3);
-		let details_height = updates.iter().map(|(_, h)| 10. + 14. + 3. + h).sum::<f32>()
-			+ artifacts.saturating_sub(1) as f32 * 25.;
-		let expandable = full_title > 34. || full_summary > 32. || details_height > 0.;
+		let artifact_height = row_height(ARTIFACT_HEIGHT) + ARTIFACT_INSET;
+		let update_label_height = row_height(UPDATE_LABEL_HEIGHT);
+		let details_height =
+			updates.iter().map(|(_, h)| 10. + update_label_height + 3. + h).sum::<f32>()
+				+ artifacts.saturating_sub(1) as f32 * artifact_height;
+		let expandable =
+			full_title > title_limit || full_summary > summary_limit || details_height > 0.;
 		let height = ROW_TOP
-			+ META_HEIGHT
+			+ row_height(META_HEIGHT)
 			+ 5.
 			+ title_height
 			+ if summary_height > 0. { 4. + summary_height } else { 0. }
-			+ artifacts.min(1) as f32 * 25.
+			+ artifacts.min(1) as f32 * artifact_height
 			+ if expanded { details_height } else { 0. }
 			+ ROW_BOTTOM;
 
@@ -204,8 +252,8 @@ impl Panel {
 					.flex_none()
 					.overflow_hidden()
 					.whitespace_normal()
-					.text_size(gpui::px(12.5))
-					.line_height(gpui::px(17.))
+					.text_size(typography::text_size(TITLE_SIZE))
+					.line_height(typography::text_size(TITLE_LINE))
 					.font_weight(FontWeight::MEDIUM)
 					.child(layout.title.clone()),
 			)
@@ -223,8 +271,8 @@ impl Panel {
 						.flex_none()
 						.overflow_hidden()
 						.whitespace_normal()
-						.text_size(gpui::px(11.5))
-						.line_height(gpui::px(16.))
+						.text_size(typography::text_size(SUMMARY_SIZE))
+						.line_height(typography::text_size(SUMMARY_LINE))
 						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(entry.summary.clone()),
 				)
@@ -264,14 +312,14 @@ impl Panel {
 				move || format!("delivery-meta-{id}")
 			})
 			.mb(gpui::px(5.))
-			.h(gpui::px(META_HEIGHT))
+			.h(gpui::px(row_height(META_HEIGHT)))
 			.flex_none()
 			.flex()
 			.items_center()
 			.gap(gpui::px(6.))
 			.whitespace_nowrap()
-			.text_size(gpui::px(CAPTION_SIZE))
-			.line_height(gpui::px(META_HEIGHT))
+			.text_size(typography::text_size(CAPTION_SIZE))
+			.line_height(gpui::px(row_height(META_HEIGHT)))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.child(gpui::div().flex_none().font_weight(FontWeight::MEDIUM).child(identity))
 			.child(gpui::div().flex_1())
@@ -307,12 +355,12 @@ impl Panel {
 					.flex_col()
 					.child(
 						gpui::div()
-							.h(gpui::px(14.))
+							.h(gpui::px(row_height(UPDATE_LABEL_HEIGHT)))
 							.flex()
 							.items_center()
 							.gap(gpui::px(6.))
-							.text_size(gpui::px(CAPTION_SIZE))
-							.line_height(gpui::px(14.))
+							.text_size(typography::text_size(CAPTION_SIZE))
+							.line_height(typography::text_size(UPDATE_LABEL_HEIGHT))
 							.text_color(ui_theme::rgb(color))
 							.child(label)
 							.child(gpui::div().flex_1())
@@ -324,8 +372,8 @@ impl Panel {
 							.h(gpui::px(*height))
 							.overflow_hidden()
 							.whitespace_normal()
-							.text_size(gpui::px(11.5))
-							.line_height(gpui::px(16.))
+							.text_size(typography::text_size(SUMMARY_SIZE))
+							.line_height(typography::text_size(SUMMARY_LINE))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(update.summary.clone()),
 					),
@@ -427,14 +475,14 @@ impl Panel {
 			.tab_index(0)
 			.cursor_pointer()
 			.aria_label(format!("Open {}", artifact.title))
-			.mt(gpui::px(5.))
-			.h(gpui::px(20.))
+			.mt(gpui::px(ARTIFACT_INSET))
+			.h(gpui::px(row_height(ARTIFACT_HEIGHT)))
 			.flex_none()
 			.flex()
 			.items_center()
 			.gap(gpui::px(5.))
-			.text_size(gpui::px(11.5))
-			.line_height(gpui::px(16.))
+			.text_size(typography::text_size(SUMMARY_SIZE))
+			.line_height(typography::text_size(SUMMARY_LINE))
 			.text_color(ui_theme::rgb(INFO))
 			.child(workspace_symbols::icon_sized(
 				if target.starts_with("file:") { Symbol::Document } else { Symbol::Link },
@@ -513,7 +561,7 @@ impl Panel {
 						.id(SharedString::from(format!("delivery-marker-{id}")))
 						.debug_selector(move || format!("delivery-marker-{id}"))
 						.absolute()
-						.top(gpui::px(MARKER_Y - ROW_TOP - 3.5))
+						.top(gpui::px(marker_y() - ROW_TOP - 3.5))
 						.left(gpui::px((RAIL_WIDTH - 7.) / 2.))
 						.size(gpui::px(7.))
 						.rounded_full()
@@ -532,7 +580,7 @@ impl Panel {
 						.pl(gpui::px(RAIL_WIDTH + CONTENT_GAP))
 						.flex()
 						.items_center()
-						.text_size(gpui::px(11.))
+						.text_size(typography::text_size(11.))
 						.font_weight(FontWeight::MEDIUM)
 						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(deliveries::day_label(entry.updated_at_micros)),

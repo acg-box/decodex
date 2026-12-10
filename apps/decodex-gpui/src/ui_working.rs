@@ -1,4 +1,5 @@
 //! A stationary work signal whose space closes with its opacity after work ends.
+use crate::ui_theme::typography;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
@@ -76,8 +77,8 @@ impl RenderOnce for Working {
 						.gap(gpui::px(5.))
 						.h(gpui::px(ui_theme::RESPONSE_FOOTER_HEIGHT))
 						.opacity(opacity)
-						.text_size(gpui::px(12.))
-						.line_height(gpui::px(18.))
+						.text_size(typography::text_size(12.))
+						.line_height(typography::text_size(18.))
 						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(Indicator {
 							action: frame.action,

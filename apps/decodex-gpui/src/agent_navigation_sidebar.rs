@@ -11,7 +11,7 @@ use crate::{
 	ui_motion::{
 		AgentStatusStyle, HoverHint as _, PanelReveal, RailIdentity, RailLabel, SmoothControl as _,
 	},
-	ui_theme::{self, NAVIGATION_DETAIL_SIZE, TEXT_MUTED},
+	ui_theme::{self, NAVIGATION_DETAIL_SIZE, TEXT_MUTED, typography},
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::work::WorkState;
 use gpui::{
@@ -168,7 +168,7 @@ impl AgentSurface {
 				.min_w_0()
 				.max_w(gpui::px(180.))
 				.truncate()
-				.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+				.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 				.text_color(ui_theme::rgb(TEXT_MUTED))
 				.child(format!("About: {}", work.title))
 				.into_any_element(),
@@ -513,7 +513,7 @@ impl AgentSurface {
 			.tab_index(0)
 			.aria_label(hint.clone())
 			.when(id == "navigation-automations", |row| row.aria_selected(selected))
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.w_full()
 			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
 			.flex_none()
@@ -540,7 +540,7 @@ impl AgentSurface {
 					gpui::div()
 						.flex_1()
 						.whitespace_nowrap()
-						.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
+						.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
 						.debug_selector(move || format!("{id}-label"))
 						.when(catalog, ui_theme::navigation_category_label)
 						.when(id == "navigation-command-entry", |label| {
@@ -552,7 +552,7 @@ impl AgentSurface {
 					row.child(
 						gpui::div()
 							.pr_1()
-							.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+							.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(navigation_text(reveal, shortcut)),
 					)
@@ -594,7 +594,7 @@ impl AgentSurface {
 			.tab_index(0)
 			.aria_label(section.label())
 			.relative()
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.flex_none()
 			.flex()
 			.items_center()
@@ -827,7 +827,7 @@ impl AgentSurface {
 				.tab_index(0)
 				.aria_label(format!("{name} project"))
 				.aria_expanded(open)
-				.h(gpui::px(ui_theme::CONTROL_SIZE))
+				.h(typography::control_height(ui_theme::CONTROL_SIZE))
 				.flex_none()
 				.w_full()
 				.flex()
@@ -939,7 +939,7 @@ impl AgentSurface {
 			.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
 			.aria_selected(selected)
 			.when(status != AgentStatusStyle::Quiet, |row| row.aria_description(state.to_owned()))
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
 			.w_full()
 			.flex_none()
@@ -1589,7 +1589,7 @@ fn navigation_hint(message: &str) -> gpui::Div {
 		.ml(gpui::px(ui_theme::SIDEBAR_INSET))
 		.min_w_0()
 		.truncate()
-		.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+		.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 		.font_weight(FontWeight::NORMAL)
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(message.to_owned())

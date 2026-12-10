@@ -1,6 +1,7 @@
 //! Compact agent selection and explicit local-time bounds for the task timeline.
 #[path = "agent_delivery_slider.rs"] mod slider;
 
+use crate::ui_theme::typography;
 use std::{cell::Cell, iter, rc::Rc};
 
 use gpui::{
@@ -164,7 +165,7 @@ impl Panel {
 					.gap(gpui::px(5.))
 					.rounded(gpui::px(6.))
 					.cursor_pointer()
-					.text_size(gpui::px(11.5))
+					.text_size(typography::text_size(11.5))
 					.text_color(ui_theme::rgb(if active { BLUE } else { TEXT_MUTED }))
 					.child(label)
 					.child(workspace_symbols::icon_sized(Symbol::ChevronDown, 9.))
@@ -248,7 +249,7 @@ impl Panel {
 			.gap(gpui::px(5.))
 			.rounded(gpui::px(6.))
 			.bg(ui_theme::rgba(if active { 0x8aaaff20 } else { 0x00000000 }))
-			.text_size(gpui::px(11.5))
+			.text_size(typography::text_size(11.5))
 			.overflow_hidden()
 			.cursor_pointer()
 			.when(self.width >= 220., |d| {
@@ -409,7 +410,7 @@ impl Panel {
 							.whitespace_normal()
 							.line_clamp(2)
 							.text_ellipsis()
-							.line_height(gpui::px(16.))
+							.line_height(typography::text_size(16.))
 							.child(label),
 					)
 					.child(workspace_symbols::menu_check(selected))

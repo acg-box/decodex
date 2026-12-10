@@ -90,6 +90,7 @@ mod native_menu;
 #[path = "agent_workspace.rs"] mod workspace;
 #[path = "agent_workspace_size.rs"] mod workspace_size;
 
+use crate::ui_theme::typography;
 use std::{
 	cell::{Cell, RefCell},
 	collections::HashSet,
@@ -3405,7 +3406,7 @@ pub(crate) fn selectable_prose(key: String, text: String) -> AnyElement {
 
 fn muted(text: impl Into<SharedString>) -> impl IntoElement {
 	gpui::div()
-		.text_size(gpui::px(CAPTION_SIZE))
+		.text_size(typography::text_size(CAPTION_SIZE))
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(text.into())
 }
@@ -3518,7 +3519,7 @@ fn history_entry_presented(
 		return gpui::div()
 			.w_full()
 			.py_2()
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.text_color(ui_theme::rgb(if entry.kind == "stopped" { TEXT_MUTED } else { WARNING }))
 			.child(SelectableText {
 				key: format!("notice-{identity}"),

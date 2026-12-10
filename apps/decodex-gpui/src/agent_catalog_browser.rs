@@ -7,6 +7,7 @@ use crate::{
 	ui_motion::{self, HoverHint as _},
 	ui_scroll::SmoothScrollArea as _,
 	ui_theme,
+	ui_theme::typography,
 };
 use gpui::{
 	AnyElement, Context, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, prelude::*,
@@ -103,12 +104,12 @@ impl Sections {
 					.when(self.previous.is_some(), |h| h.pt(gpui::px(8.)))
 					.pb(gpui::px(3.))
 					.min_w_0()
-					.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-					.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+					.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+					.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 					.when(is_project_group, |h| {
-						h.text_size(gpui::px(ui_theme::NAVIGATION_SECTION_SIZE))
-							.line_height(gpui::px(ui_theme::BODY_LINE_HEIGHT))
+						h.text_size(typography::text_size(ui_theme::NAVIGATION_SECTION_SIZE))
+							.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
 							.font_weight(gpui::FontWeight::SEMIBOLD)
 							.text_color(ui_theme::ColorScheme::current().navigation_heading())
 					})
@@ -122,7 +123,7 @@ impl Sections {
 
 /// Row titles take the available width and leave actions aligned at the trailing edge.
 pub(super) fn row_title() -> Div {
-	gpui::div().flex_1().min_w_0().text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
+	gpui::div().flex_1().min_w_0().text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
 }
 
 pub(super) fn scrollable_list(
@@ -245,7 +246,7 @@ pub(super) fn article(wide: bool, title: &str, metadata: Option<String>) -> Div 
 				.aria_label(title.to_owned())
 				.min_w_0()
 				.flex_none()
-				.text_size(gpui::px(ui_theme::BODY_SIZE + 2.))
+				.text_size(typography::text_size(ui_theme::BODY_SIZE + 2.))
 				.font_weight(gpui::FontWeight::SEMIBOLD)
 				.child(title.to_owned()),
 		)
@@ -374,7 +375,7 @@ pub(super) fn thread_identifier(thread: &str) -> impl IntoElement {
 		.flex()
 		.items_center()
 		.gap_1()
-		.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
+		.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
 		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 		.child(gpui::div().flex_none().child("Thread ID"))
 		.child(
@@ -384,7 +385,8 @@ pub(super) fn thread_identifier(thread: &str) -> impl IntoElement {
 				.role(Role::Label)
 				.aria_label(format!("Thread ID {thread}"))
 				.min_w_0()
-				.font_family("Menlo")
+				.font_family(typography::code_family())
+				.text_size(typography::code_size(ui_theme::CONTROL_LABEL_SIZE))
 				.child(thread.to_owned()),
 		)
 		.child(markdown::copy_button("catalog-copy-id", "Copy thread ID", thread.to_owned()))

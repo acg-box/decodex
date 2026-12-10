@@ -1,4 +1,5 @@
 //! A thin allocation line uses recorded per-agent counters, never per-turn estimates.
+use crate::ui_theme::typography;
 use std::{cell::Cell, mem, rc::Rc, time::Instant};
 
 use gpui::{
@@ -310,7 +311,7 @@ impl AgentSurface {
 			.when(total == 0, |footer| {
 				footer.child(
 					gpui::div()
-						.text_size(gpui::px(CAPTION_SIZE))
+						.text_size(typography::text_size(CAPTION_SIZE))
 						.text_color(ui_theme::rgb(SECONDARY_TEXT))
 						.child(if known { "No recorded usage" } else { "Usage unavailable" }),
 				)
@@ -381,8 +382,8 @@ impl AgentSurface {
 					.pr(gpui::px(8.))
 					.overflow_hidden()
 					.whitespace_nowrap()
-					.text_size(gpui::px(METRIC_SIZE))
-					.line_height(gpui::px(CAPTION_LINE_HEIGHT))
+					.text_size(typography::text_size(METRIC_SIZE))
+					.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 					.font_weight(FontWeight::MEDIUM)
 					.text_color(ui_theme::rgb(if selected || hovered {
 						TEXT

@@ -1,5 +1,5 @@
 //! Current unconfirmed input pages are independent of both transcript cursors.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::rc::Rc;
 
 use gpui::{
@@ -402,8 +402,8 @@ impl AgentSurface {
 					.flex()
 					.justify_end()
 					.items_center()
-					.text_size(gpui::px(CAPTION_SIZE))
-					.line_height(gpui::px(CAPTION_LINE_HEIGHT))
+					.text_size(typography::text_size(CAPTION_SIZE))
+					.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 					.text_color(ui_theme::rgb(tone.color()))
 					.child(status),
 			)

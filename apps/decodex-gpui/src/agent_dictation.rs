@@ -1,4 +1,5 @@
 //! Subscription dictation edits a draft; only the ordinary Send action starts work.
+use crate::ui_theme::typography;
 use std::{
 	collections::VecDeque,
 	future::{self, Future as _},
@@ -354,7 +355,7 @@ impl AgentSurface {
 				.flex()
 				.items_center()
 				.gap(gpui::px(8.))
-				.text_size(gpui::px(11.))
+				.text_size(typography::text_size(11.))
 				.text_color(ui_theme::rgb(TEXT_MUTED))
 				.child(
 					gpui::div().flex_1().min_w_0().flex().justify_center().child(

@@ -80,7 +80,7 @@ impl ComposerInput {
 		if let (Some(lines), Some(bounds)) = (&self.last_layout, self.last_bounds) {
 			let caret = text::caret_position(lines, self.cursor_offset(), self.caret_after_wrap);
 			self.text_offset =
-				(caret.y + px(super::BODY_LINE_HEIGHT / 2.) - bounds.size.height / 2.).max(px(0.));
+				(caret.y + text::line_height(lines) / 2. - bounds.size.height / 2.).max(px(0.));
 			self.scroll_manually = true;
 			cx.notify();
 		}
@@ -200,9 +200,12 @@ pub(super) fn bind_actions(input: Stateful<Div>, cx: &mut Context<ComposerInput>
 		},
 		Navigation::Vertical(direction, extend) => input.vertical(direction, extend, cx),
 		Navigation::Page(direction, extend) => {
-			let rows = input.last_bounds.map_or(1., |bounds| {
-				(f32::from(bounds.size.height) / super::BODY_LINE_HEIGHT).floor().max(1.)
-			});
+			let rows = input
+				.last_bounds
+				.zip(input.last_layout.as_deref())
+				.map_or(1., |(bounds, lines)| {
+					(bounds.size.height / text::line_height(lines)).floor().max(1.)
+				});
 			input.vertical(direction * rows, extend, cx);
 		},
 		Navigation::ScrollPage(direction) | Navigation::ScrollDocument(direction) => {

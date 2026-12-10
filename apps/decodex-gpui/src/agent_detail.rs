@@ -1,5 +1,6 @@
 //! Expand exact worker tool evidence in place, without leaving the conversation.
 
+use crate::ui_theme::typography;
 use gpui::{AnyElement, Div, KeyDownEvent};
 use tokio::runtime::Builder;
 use ui_theme::{TEXT, TEXT_MUTED};
@@ -178,9 +179,17 @@ impl AgentSurface {
 					.pl(gpui::px(crate::ui_theme::PROCESS_ICON_SLOT + 8.))
 					.rounded(gpui::px(crate::ui_theme::SMALL_CONTROL_RADIUS))
 					.bg(crate::ui_theme::rgba(crate::ui_theme::FIELD_MATERIAL))
-					.when(!markdown_reply, |d| d.font_family("Menlo"))
-					.text_size(gpui::px(if markdown_reply { 13. } else { 11.5 }))
-					.line_height(gpui::px(if markdown_reply { 19. } else { 16. }))
+					.when(!markdown_reply, |d| d.font_family(typography::code_family()))
+					.text_size(if markdown_reply {
+						typography::text_size(13.)
+					} else {
+						typography::code_size(11.5)
+					})
+					.line_height(if markdown_reply {
+						typography::text_size(19.)
+					} else {
+						typography::code_size(16.)
+					})
 					.text_color(crate::ui_theme::rgb(TEXT))
 					.child(ui_loading::content(format!("detail-{key}"), result.is_some(), body))
 					.children(creation)

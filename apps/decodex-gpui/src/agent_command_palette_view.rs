@@ -7,6 +7,7 @@ use crate::{
 	shell::workspace_symbols::{self, Symbol},
 	ui_motion::{self, HoverOverflowLabel},
 	ui_theme,
+	ui_theme::typography,
 };
 use gpui::{AnyElement, Focusable as _, FontWeight, Role, SharedString, Window, prelude::*};
 
@@ -24,9 +25,9 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		ui_motion::menu_surface(gpui::div())
-			.font_family(ui_theme::FONT_FAMILY)
-			.text_size(gpui::px(ui_theme::BODY_SIZE))
-			.line_height(gpui::px(ui_theme::BODY_LINE_HEIGHT))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(ui_theme::BODY_SIZE))
+			.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
 			.child(self.command_palette_content(360., window, cx))
 			.into_any_element()
 	}
@@ -214,7 +215,7 @@ impl AgentSurface {
 						.px(gpui::px(12.))
 						.flex()
 						.items_center()
-						.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 						.font_weight(FontWeight::MEDIUM)
 						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 						.child(label),
@@ -249,7 +250,9 @@ impl AgentSurface {
 					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 					.child(icons::Icon { glyph: icons::Glyph::Search, size: 16. })
 					.child(
-						gpui::div().text_size(gpui::px(ui_theme::BODY_SIZE)).child("No results"),
+						gpui::div()
+							.text_size(typography::text_size(ui_theme::BODY_SIZE))
+							.child("No results"),
 					),
 			);
 		}
@@ -295,7 +298,7 @@ impl AgentSurface {
 					.flex_1()
 					.min_w_0()
 					.overflow_hidden()
-					.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
+					.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
 					.child(HoverOverflowLabel {
 						id: SharedString::from(format!("command-title-{}", command.identity()))
 							.into(),
@@ -309,7 +312,7 @@ impl AgentSurface {
 						.max_w(gpui::px(140.))
 						.min_w_0()
 						.overflow_hidden()
-						.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 						.child(HoverOverflowLabel {
 							id: SharedString::from(format!(
@@ -380,7 +383,7 @@ fn command_footer(command: &Command) -> AnyElement {
 		.flex()
 		.items_center()
 		.gap(gpui::px(12.))
-		.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+		.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 		.child(gpui::div().flex_1().min_w_0().overflow_hidden().child(if let Some(path) = path {
 			HoverOverflowLabel {

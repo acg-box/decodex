@@ -1,4 +1,5 @@
 //! Presentation filters over the status labels already shown by each list.
+use crate::ui_theme::typography;
 use std::collections::BTreeSet;
 
 use gpui::{Div, ParentElement as _, Styled as _};
@@ -69,7 +70,12 @@ impl AgentSurface {
 		if let Some(selected) = selected {
 			statuses.insert(selected.to_owned());
 		}
-		let mut row = gpui::div().flex().flex_wrap().flex_none().gap_1().text_size(gpui::px(11.));
+		let mut row = gpui::div()
+			.flex()
+			.flex_wrap()
+			.flex_none()
+			.gap_1()
+			.text_size(typography::text_size(11.));
 		for status in std::iter::once(None).chain(statuses.into_iter().map(Some)) {
 			let label = status.as_deref().unwrap_or("All statuses").to_owned();
 			row = row.child(mcp_forms::mcp_button(

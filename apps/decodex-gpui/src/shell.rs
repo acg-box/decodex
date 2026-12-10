@@ -12,6 +12,7 @@ mod native_status;
 #[path = "native_titlebar.rs"] mod native_titlebar;
 #[path = "shell_navigation.rs"] mod navigation;
 #[path = "shell_overlay.rs"] mod overlay;
+use crate::ui_theme::typography;
 use overlay::WorkspaceOverlay;
 #[path = "shell_menubar_accounts.rs"] mod menubar_accounts;
 #[cfg(any(test, target_os = "macos"))]
@@ -87,8 +88,8 @@ use crate::{
 	ui_theme::{
 		self, ACCENT, BLUE, CANVAS, CHROME_CONTROL_SIZE, COMPOSER_MATERIAL, CONTENT_MATERIAL,
 		CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, CONTROL_SELECTED_FILL, CONTROL_SELECTED_HOVER,
-		FONT_FAMILY, HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL, SELECTED_BORDER,
-		SELECTED_FILL, SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET, SETTINGS_LABEL_SIZE,
+		HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL, SELECTED_BORDER, SELECTED_FILL,
+		SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET, SETTINGS_LABEL_SIZE,
 		SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
 	},
 };
@@ -2122,7 +2123,7 @@ impl Shell {
 	}
 
 	fn leave_settings_section(&self, cx: &mut Context<Self>) {
-		self.settings.update(cx, SettingsSurface::close_microphone_settings);
+		self.settings.update(cx, SettingsSurface::close_settings_controls);
 
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
@@ -2203,8 +2204,8 @@ impl Render for Shell {
 				.track_focus(&self.root_focus)
 				.on_action(cx.listener(Self::focus_next))
 				.on_action(cx.listener(Self::focus_previous))
-				.font_family(FONT_FAMILY)
-				.text_size(gpui::px(13.))
+				.font_family(typography::text_family())
+				.text_size(typography::text_size(13.))
 				.size_full()
 				.overflow_y_scroll()
 				.bg(ui_theme::window_background())
@@ -2220,8 +2221,8 @@ impl Render for Shell {
 			.id("decodex-shell")
 			.role(Role::Application)
 			.aria_label("Decodex")
-			.font_family(FONT_FAMILY)
-			.text_size(gpui::px(13.0))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(13.0))
 			.track_focus(&self.root_focus)
 			.on_action(cx.listener(Self::focus_next))
 			.on_action(cx.listener(Self::focus_previous))
@@ -2554,7 +2555,7 @@ impl Render for AccountDrag {
 			.rounded(gpui::px(8.))
 			.bg(ui_theme::rgb(0x29292d))
 			.text_color(ui_theme::rgb(WB_TEXT))
-			.text_size(gpui::px(12.))
+			.text_size(typography::text_size(12.))
 			.child(self.label.clone())
 	}
 }
@@ -3379,7 +3380,7 @@ fn topbar_controls(
 
 	ui_theme::titlebar_group()
 		.debug_selector(|| "trailing-titlebar-controls".into())
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.when(shell.selected == Destination::Agent, |controls| {
 			// Keep global controls in place while their data is loading.
 			controls
@@ -3736,7 +3737,7 @@ fn destination_header(
 		.gap_1()
 		.child(
 			gpui::div()
-				.text_size(gpui::px(HEADING_SIZE))
+				.text_size(typography::text_size(HEADING_SIZE))
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_color(ui_theme::rgb(WB_TEXT))
 				.child(selected.label()),
@@ -3784,22 +3785,22 @@ fn placeholder_content(selected: Destination) -> AnyElement {
 				.bg(ui_theme::rgba(SURFACE_RAISED_MATERIAL))
 				.child(
 					gpui::div()
-						.font_family(FONT_FAMILY)
-						.text_size(gpui::px(11.0))
+						.font_family(typography::text_family())
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_ACCENT))
 						.child("Not available yet"),
 				)
 				.child(
 					gpui::div()
-						.text_size(gpui::px(18.0))
+						.text_size(typography::text_size(18.0))
 						.font_weight(FontWeight::SEMIBOLD)
 						.text_color(ui_theme::rgb(WB_TEXT))
 						.child(selected.label()),
 				)
 				.child(
 					gpui::div()
-						.text_size(gpui::px(11.0))
-						.line_height(gpui::px(17.0))
+						.text_size(typography::text_size(11.0))
+						.line_height(typography::text_size(17.0))
 						.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 						.child(selected.description()),
 				),
@@ -4263,7 +4264,7 @@ fn account_login_progress(shell: &Shell) -> Option<AnyElement> {
 			.when_some(prompt, |details, (code, url)| {
 				details.child(account_login_prompt(code, url)).child(
 					gpui::div()
-						.text_size(gpui::px(10.5))
+						.text_size(typography::text_size(10.5))
 						.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 						.child("Use this code only for the sign-in you started in Decodex."),
 				)
@@ -4280,8 +4281,8 @@ fn account_login_prompt(code: String, url: String) -> AnyElement {
 		.gap_2()
 		.child(
 			gpui::div()
-				.font_family("SF Mono")
-				.text_size(gpui::px(13.0))
+				.font_family(typography::code_family())
+				.text_size(typography::code_size(13.0))
 				.text_color(ui_theme::rgb(WB_TEXT))
 				.child(code),
 		)
@@ -4291,8 +4292,8 @@ fn account_login_prompt(code: String, url: String) -> AnyElement {
 				.overflow_hidden()
 				.whitespace_nowrap()
 				.text_ellipsis()
-				.font_family(FONT_FAMILY)
-				.text_size(gpui::px(11.0))
+				.font_family(typography::text_family())
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 				.child(url),
 		)
@@ -4916,8 +4917,8 @@ fn account_row_action(
 		.items_center()
 		.justify_center()
 		.rounded(gpui::px(6.0))
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(11.0))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(11.0))
 		.text_color(ui_theme::rgb(ink))
 		.opacity(if enabled { 1.0 } else { 0.5 })
 		.when(enabled, |button| {
@@ -5224,7 +5225,7 @@ fn inspector_tab(
 		.justify_center()
 		.rounded(gpui::px(6.0))
 		.bg(if is_selected { ui_theme::rgba(0xffffff0e) } else { ui_theme::rgba(0x00000000) })
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.font_weight(if is_selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
 		.text_color(if is_selected { ui_theme::rgb(WB_TEXT) } else { ui_theme::rgb(WB_TEXT_FAINT) })
 		.cursor_pointer()
@@ -5250,7 +5251,7 @@ fn inspector_metadata_row(label: &'static str, value: String) -> AnyElement {
 		.items_start()
 		.justify_between()
 		.gap_3()
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.child(
 			gpui::div()
 				.w(gpui::px(78.0))
@@ -5262,7 +5263,7 @@ fn inspector_metadata_row(label: &'static str, value: String) -> AnyElement {
 			gpui::div()
 				.min_w_0()
 				.flex_1()
-				.font_family(FONT_FAMILY)
+				.font_family(typography::text_family())
 				.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 				.text_right()
 				.overflow_hidden()
@@ -5281,7 +5282,7 @@ fn conversation_native_settings_inspector(
 			.id("conversation-native-settings-unavailable")
 			.debug_selector(|| "conversation-native-settings-unavailable".into())
 			.role(Role::Status)
-			.text_size(gpui::px(11.0))
+			.text_size(typography::text_size(11.0))
 			.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 			.child("Conversation settings unavailable.")
 			.into_any_element();
@@ -5297,7 +5298,7 @@ fn conversation_native_settings_inspector(
 		.gap_2()
 		.child(
 			gpui::div()
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 				.child("Last known settings"),
 		)
@@ -5316,7 +5317,7 @@ fn conversation_context_inspector(shell: &Shell, cx: &mut Context<Shell>) -> Any
 		return gpui::div()
 			.py_8()
 			.text_center()
-			.text_size(gpui::px(11.0))
+			.text_size(typography::text_size(11.0))
 			.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 			.child("Select a conversation to see its context.")
 			.into_any_element();
@@ -5335,7 +5336,7 @@ fn conversation_context_inspector(shell: &Shell, cx: &mut Context<Shell>) -> Any
 				.id("inspector-conversation-heading")
 				.role(Role::Heading)
 				.aria_level(2)
-				.text_size(gpui::px(14.0))
+				.text_size(typography::text_size(14.0))
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_color(ui_theme::rgb(WB_TEXT))
 				.child(task.title.as_str().to_owned()),
@@ -5368,7 +5369,7 @@ fn conversation_context_inspector(shell: &Shell, cx: &mut Context<Shell>) -> Any
 				.rounded(gpui::px(7.0))
 				.border_1()
 				.border_color(ui_theme::rgba(0xffffff16))
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_BLUE))
 				.cursor_pointer()
 				.on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
@@ -5378,7 +5379,7 @@ fn conversation_context_inspector(shell: &Shell, cx: &mut Context<Shell>) -> Any
 	} else {
 		content = content.child(
 			gpui::div()
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 				.child("Conversation link unavailable."),
 		);
@@ -5440,7 +5441,7 @@ fn activity_inspector_row(
 						.items_center()
 						.justify_between()
 						.gap_2()
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_MUTED)).child(kind))
 						.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_FAINT)).child(role)),
 				)
@@ -5448,8 +5449,8 @@ fn activity_inspector_row(
 					gpui::div()
 						.max_h(gpui::px(30.0))
 						.overflow_hidden()
-						.text_size(gpui::px(11.0))
-						.line_height(gpui::px(14.0))
+						.text_size(typography::text_size(11.0))
+						.line_height(typography::text_size(14.0))
 						.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 						.whitespace_normal()
 						.child(summary),
@@ -5506,7 +5507,7 @@ fn activity_inspector_content(shell: &Shell) -> AnyElement {
 				.gap_2()
 				.rounded(gpui::px(8.0))
 				.bg(ui_theme::rgba(0xffffff07))
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 				.child(gpui::div().size(gpui::px(5.0)).rounded_full().bg(ui_theme::rgb(task_color)))
 				.child(task_state),
@@ -5518,7 +5519,7 @@ fn activity_inspector_content(shell: &Shell) -> AnyElement {
 					gpui::div()
 						.py_6()
 						.text_center()
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 						.child("Activity not loaded."),
 				)
@@ -5593,7 +5594,7 @@ fn workbench_inspector(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 						.rounded(gpui::px(6.0))
 						.border_1()
 						.border_color(ui_theme::rgba(0xffffff10))
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 						.cursor_pointer()
 						.hover(|element| {
@@ -5644,7 +5645,7 @@ fn conversation_transcript(
 						.bg(ui_theme::rgba(0xffffff0a))
 						.border_1()
 						.border_color(ui_theme::rgba(if pending { 0x7aa2ff32 } else { 0xffffff0b }))
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT))
 						.whitespace_normal()
 						.child(text),
@@ -5667,7 +5668,7 @@ fn conversation_transcript(
 					gpui::div()
 						.flex_1()
 						.min_w_0()
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT))
 						.whitespace_normal()
 						.child(text),
@@ -5681,12 +5682,12 @@ fn conversation_transcript(
 				.items_center()
 				.gap_2()
 				.rounded(gpui::px(6.0))
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 				.child(
 					gpui::div()
-						.font_family(FONT_FAMILY)
-						.text_size(gpui::px(11.0))
+						.font_family(typography::text_family())
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(if status == HistoryItemStatusDto::Failed {
 							ui_theme::ERROR
 						} else {
@@ -5730,7 +5731,7 @@ fn conversation_transcript(
 						.w_full()
 						.max_w(gpui::px(760.0))
 						.py_3()
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 						.child(history_status),
 				),
@@ -5759,7 +5760,7 @@ fn history_page_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.items_center()
 		.justify_center()
 		.rounded_sm()
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_previous {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {
@@ -5784,7 +5785,7 @@ fn history_page_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.items_center()
 		.justify_center()
 		.rounded_sm()
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_retry {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {
@@ -5809,7 +5810,7 @@ fn history_page_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.items_center()
 		.justify_center()
 		.rounded_sm()
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_next {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {
@@ -5863,7 +5864,7 @@ fn original_model_review_request(message: String) -> impl IntoElement {
 		.max_h(gpui::px(120.0))
 		.overflow_y_scroll()
 		.p_2()
-		.text_size(gpui::px(12.0))
+		.text_size(typography::text_size(12.0))
 		.child(format!("Confirm and start will send the saved request:\n{message}"))
 }
 
@@ -5971,8 +5972,8 @@ fn conversation_composer(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 								.when(composer_len > 0, |element| {
 									element.child(
 										gpui::div()
-											.font_family(FONT_FAMILY)
-											.text_size(gpui::px(11.0))
+											.font_family(typography::text_family())
+											.text_size(typography::text_size(11.0))
 											.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 											.child(format!("{composer_len}/{MAX_COMPOSER_BYTES}")),
 									)
@@ -6004,7 +6005,7 @@ fn conversation_service_tiers(shell: &Shell, cx: &mut Context<Shell>) -> AnyElem
 		.flex()
 		.flex_wrap()
 		.gap_2()
-		.text_size(gpui::px(11.));
+		.text_size(typography::text_size(11.));
 
 	row = ordinary_draft_recovery_notice(row, shell, cx);
 
@@ -6199,7 +6200,7 @@ fn conversations_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 								)
 								.child(
 									gpui::div()
-										.text_size(gpui::px(11.0))
+										.text_size(typography::text_size(11.0))
 										.font_weight(FontWeight::MEDIUM)
 										.text_color(ui_theme::rgb(WB_TEXT))
 										.child(state_label),
@@ -6211,7 +6212,7 @@ fn conversations_content(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 										.overflow_hidden()
 										.whitespace_nowrap()
 										.text_ellipsis()
-										.text_size(gpui::px(11.0))
+										.text_size(typography::text_size(11.0))
 										.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 										.child(detail),
 								)
@@ -6278,8 +6279,8 @@ fn connection_status(presentation: ConnectionPresentation) -> AnyElement {
 		.border_t_1()
 		.border_color(ui_theme::rgba(0xffffff0d))
 		.bg(ui_theme::rgba(0x00000016))
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(11.0))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(11.0))
 		.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 		.child(gpui::div().size(gpui::px(6.0)).rounded_full().bg(ui_theme::rgb(presentation.color)))
 		.child(gpui::div().w(gpui::px(110.0)).min_w(gpui::px(110.0)).child(presentation.label))
@@ -6461,8 +6462,8 @@ fn settings_navigation_surface() -> Div {
 		.flex()
 		.flex_col()
 		.gap(gpui::px(3.0))
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.line_height(gpui::px(18.0))
+		.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+		.line_height(typography::text_size(18.0))
 		.border_r(gpui::px(1.))
 		.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 }
@@ -6552,7 +6553,7 @@ fn composer_send(can_send: bool, cx: &mut Context<Shell>) -> AnyElement {
 		.justify_center()
 		.rounded(gpui::px(7.0))
 		.bg(if can_send { ui_theme::rgb(WB_TEXT) } else { ui_theme::rgba(0xffffff08) })
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.font_weight(FontWeight::SEMIBOLD)
 		.text_color(if can_send { ui_theme::rgb(WB_CANVAS) } else { ui_theme::rgb(WB_TEXT_FAINT) })
 		.when(can_send, |element| {
@@ -6583,7 +6584,7 @@ fn composer_interrupt(can_interrupt: bool, cx: &mut Context<Shell>) -> AnyElemen
 		.rounded(gpui::px(7.0))
 		.border_1()
 		.border_color(ui_theme::rgba(0xffffff12))
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_interrupt {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {
@@ -6626,7 +6627,7 @@ fn composer_recover(
 		} else {
 			ui_theme::rgba(0xffffff10)
 		})
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_recover {
 			ui_theme::rgb(WB_WARNING)
 		} else {
@@ -6658,8 +6659,8 @@ fn composer_model_control(model_label: String, cx: &mut Context<Shell>) -> AnyEl
 		.border_1()
 		.border_color(ui_theme::rgba(0xffffff10))
 		.bg(ui_theme::rgba(0x00000018))
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(11.0))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(11.0))
 		.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 		.cursor_pointer()
 		.hover(|element| {
@@ -6694,8 +6695,8 @@ fn composer_fast_control(fast_enabled: bool, cx: &mut Context<Shell>) -> AnyElem
 		} else {
 			ui_theme::rgba(0x00000018)
 		})
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(11.0))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(11.0))
 		.text_color(if fast_enabled {
 			ui_theme::rgb(WB_TEXT)
 		} else {
@@ -6735,8 +6736,8 @@ fn composer_effort_control(effort_label: String, cx: &mut Context<Shell>) -> Any
 		.border_1()
 		.border_color(ui_theme::rgba(0xffffff10))
 		.bg(ui_theme::rgba(0x00000018))
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(11.0))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(11.0))
 		.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 		.cursor_pointer()
 		.hover(|element| {
@@ -6930,7 +6931,7 @@ fn account_row_identity(
 						.overflow_hidden()
 						.whitespace_nowrap()
 						.text_ellipsis()
-						.text_size(gpui::px(SETTINGS_LABEL_SIZE))
+						.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
 						.font_weight(FontWeight::MEDIUM)
 						.text_color(if enabled {
 							ui_theme::rgb(WB_TEXT)
@@ -6948,8 +6949,8 @@ fn account_row_identity(
 								.flex()
 								.items_center()
 								.gap_2()
-								.font_family(FONT_FAMILY)
-								.text_size(gpui::px(SETTINGS_HELP_SIZE))
+								.font_family(typography::text_family())
+								.text_size(typography::text_size(SETTINGS_HELP_SIZE))
 								.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 								.child(account_readiness_status(account)),
 						)
@@ -6959,7 +6960,7 @@ fn account_row_identity(
 		.children(presentation.plan.as_ref().map(|plan| {
 			gpui::div()
 				.flex_none()
-				.text_size(gpui::px(SETTINGS_HELP_SIZE))
+				.text_size(typography::text_size(SETTINGS_HELP_SIZE))
 				.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 				.child(plan.as_str().to_owned())
 		}))
@@ -7012,7 +7013,7 @@ fn conversation_session_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyE
 				} else {
 					ui_theme::rgba(0x00000000)
 				})
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(if is_selected {
 					ui_theme::rgb(WB_TEXT)
 				} else {
@@ -7063,8 +7064,8 @@ fn conversation_session_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyE
 				.child(
 					gpui::div()
 						.pl(gpui::px(13.0))
-						.font_family(FONT_FAMILY)
-						.text_size(gpui::px(11.0))
+						.font_family(typography::text_family())
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 						.child(format!("{} ({short_id})", conversation_state_label(state))),
 				)
@@ -7108,7 +7109,7 @@ fn conversation_sessions_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyEl
 				.flex_col()
 				.gap_1()
 				.font_weight(FontWeight::SEMIBOLD)
-				.text_size(gpui::px(11.0))
+				.text_size(typography::text_size(11.0))
 				.text_color(ui_theme::rgb(WB_TEXT))
 				.relative()
 				.child(shell.titlebar.control())
@@ -7121,7 +7122,7 @@ fn conversation_sessions_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyEl
 							.whitespace_nowrap()
 							.text_ellipsis()
 							.font_weight(FontWeight::NORMAL)
-							.text_size(gpui::px(11.0))
+							.text_size(typography::text_size(11.0))
 							.text_color(ui_theme::rgb(WB_TEXT_FAINT))
 							.child(status),
 					)
@@ -7151,7 +7152,7 @@ fn conversation_sessions_header(shell: &Shell, cx: &mut Context<Shell>) -> AnyEl
 						.rounded(gpui::px(7.0))
 						.border_1()
 						.border_color(ui_theme::rgba(0xffffff14))
-						.text_size(gpui::px(11.0))
+						.text_size(typography::text_size(11.0))
 						.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 						.hover(|element| {
 							element
@@ -7188,7 +7189,7 @@ fn conversation_refresh_button(
 		.items_center()
 		.justify_center()
 		.rounded(gpui::px(7.0))
-		.text_size(gpui::px(refresh_text_size))
+		.text_size(typography::text_size(refresh_text_size))
 		.text_color(if can_refresh_all {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {
@@ -7221,7 +7222,7 @@ fn conversation_archive_button(can_control: bool, cx: &mut Context<Shell>) -> An
 		.flex()
 		.items_center()
 		.rounded(gpui::px(7.0))
-		.text_size(gpui::px(11.0))
+		.text_size(typography::text_size(11.0))
 		.text_color(if can_control {
 			ui_theme::rgb(WB_TEXT_MUTED)
 		} else {

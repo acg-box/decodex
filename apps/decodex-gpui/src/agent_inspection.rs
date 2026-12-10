@@ -1,4 +1,5 @@
 //! Compact conversation inspection, independent of transcript layout.
+use crate::ui_theme::typography;
 use gpui::{AnyElement, Div};
 use reqwest::Url;
 use serde_json::Value;
@@ -53,8 +54,8 @@ impl AgentSurface {
 			.rounded(gpui::px(18.))
 			.bg(ui_theme::rgb(0x29292e))
 			.p(gpui::px(16.))
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.text_color(ui_theme::rgb(TEXT))
 			.flex()
 			.flex_col()

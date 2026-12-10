@@ -10,7 +10,7 @@ use gpui::{
 use crate::{
 	ui_layout,
 	ui_motion::{self, Tween},
-	ui_theme::{self, ACCENT, foreground::SECONDARY},
+	ui_theme::{self, ACCENT, foreground::SECONDARY, typography},
 };
 
 pub(super) type PointerAction<E> = Rc<dyn Fn(&E, &mut Window, &mut App)>;
@@ -47,6 +47,7 @@ pub(super) struct Layout {
 	pub moving: bool,
 	world_width: f32,
 	display_scale: f32,
+	text_scale: f32,
 	presence: f32,
 }
 impl Layout {
@@ -59,6 +60,7 @@ impl Layout {
 			moving: false,
 			world_width: WIDTH,
 			display_scale: 1.,
+			text_scale: typography::text_scale(),
 			presence: t * t * (3. - 2. * t),
 		}
 	}
@@ -103,7 +105,9 @@ impl Layout {
 
 	/// Shape glyphs at the target display size, on its physical pixel grid.
 	fn font(self, size: f32, minimum: f32) -> f32 {
-		(size * self.zoom * self.display_scale).round().max((minimum * self.display_scale).ceil())
+		(size * self.text_scale * self.zoom * self.display_scale)
+			.round()
+			.max((minimum * self.text_scale * self.display_scale).ceil())
 			/ self.display_scale
 	}
 

@@ -1,4 +1,5 @@
 //! One value drives the quota percentage and bar during a confirmed reset.
+use crate::ui_theme::typography;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -13,7 +14,7 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 use crate::{
 	shell::agent_surface::{grouped_count, usage_estimates::currency},
 	ui_motion,
-	ui_theme::{self, ERROR, FONT_FAMILY, WARNING},
+	ui_theme::{self, ERROR, WARNING},
 };
 use decodex_protocol::{
 	AccountCreditsDto, AccountQuotaStateDto, AccountQuotaWindowDto, EntityRevision,
@@ -33,8 +34,8 @@ pub(super) fn credit_summary(
 			.flex()
 			.justify_between()
 			.gap(gpui::px(4.))
-			.text_size(gpui::px(11.))
-			.line_height(gpui::px(14.))
+			.text_size(typography::text_size(11.))
+			.line_height(typography::text_size(14.))
 			.text_color(color)
 			.child("Credits")
 			.child(
@@ -217,9 +218,9 @@ fn quota_row(
 		.flex()
 		.items_center()
 		.gap(gpui::px(if compact { 4. } else { 8. }))
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(if compact { 10.4 } else { ui_theme::SETTINGS_HELP_SIZE }))
-		.line_height(gpui::px(13.))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(if compact { 10.4 } else { ui_theme::SETTINGS_HELP_SIZE }))
+		.line_height(typography::text_size(13.))
 		.text_color(style.secondary)
 		.font_features(ui_theme::tabular_figures())
 		.child(gpui::div().w(gpui::px(17.)).flex_none().child(label))

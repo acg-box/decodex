@@ -1,4 +1,5 @@
 //! Share one anchored native popover for model, permission and speed choices.
+use crate::ui_theme::typography;
 use gpui::{
 	AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels, Render,
 	Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -15,9 +16,7 @@ use crate::{
 		forward_shell_action,
 	},
 	ui_motion,
-	ui_theme::{
-		self, BODY_SIZE, FONT_FAMILY, TEXT, appearance, native_material_panel::MaterialPanel,
-	},
+	ui_theme::{self, BODY_SIZE, TEXT, appearance, native_material_panel::MaterialPanel},
 };
 
 #[derive(Default)]
@@ -94,8 +93,8 @@ impl Render for ComposerMenu {
 		let content = gpui::div()
 			.w_full()
 			.map(ui_theme::menu_outline)
-			.font_family(FONT_FAMILY)
-			.text_size(gpui::px(BODY_SIZE))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(BODY_SIZE))
 			.text_color(ui_theme::rgb(TEXT))
 			.capture_any_mouse_down(cx.listener(|menu, event, window, cx| {
 				if crate::shell::navigation::forward_mouse_navigation(

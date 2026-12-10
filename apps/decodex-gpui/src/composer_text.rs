@@ -3,7 +3,7 @@ use core::panic::Location;
 use std::{mem, ops::Range};
 
 use gpui::{AvailableSpace, DispatchPhase, MouseMoveEvent, Size, TextAlign, TextStyle};
-use ui_theme::{BODY_LINE_HEIGHT, BODY_SIZE, COMPOSER_SUGGESTION_GAP};
+use ui_theme::{BODY_LINE_HEIGHT, BODY_SIZE, COMPOSER_SUGGESTION_GAP, typography};
 
 use crate::composer_input::{
 	self, App, Bounds, ComposerInput, Element, ElementId, ElementInputHandler, Entity,
@@ -50,12 +50,8 @@ impl Element for ComposerTextElement {
 				let input = input.read(cx);
 				let layout = layout_text(input, width, action_size, window, &text_style);
 				let limit = if input.appearance.multiline() { 6.0 } else { 1.0 };
-				gpui::size(
-					width,
-					layout
-						.height
-						.clamp(gpui::px(BODY_LINE_HEIGHT), gpui::px(BODY_LINE_HEIGHT * limit)),
-				)
+				let line_height = line_height(&layout.lines);
+				gpui::size(width, layout.height.clamp(line_height, line_height * limit))
 			}),
 			actions,
 		)
@@ -81,7 +77,7 @@ impl Element for ComposerTextElement {
 		} else {
 			input
 				.text_offset
-				.max(caret + gpui::px(BODY_LINE_HEIGHT) - bounds.size.height)
+				.max(caret + line_height(&layout.lines) - bounds.size.height)
 				.min(caret)
 				.clamp(gpui::px(0.0), max)
 		};
@@ -124,7 +120,7 @@ impl Element for ComposerTextElement {
 			}
 		});
 
-		let line_height = gpui::px(BODY_LINE_HEIGHT);
+		let line_height = line_height(&state.lines);
 		let mut line_origin = origin;
 		let mut start = 0;
 
@@ -132,7 +128,7 @@ impl Element for ComposerTextElement {
 			let from = selection.start.saturating_sub(start);
 			let to = selection.end.saturating_sub(start).min(line.len());
 			if from < to {
-				paint_selection(line, from..to, line_origin, window);
+				paint_selection(line, from..to, line_origin, line_height, window);
 			}
 
 			let _ = line.paint(line_origin, line_height, TextAlign::Left, None, window, cx);
@@ -151,7 +147,7 @@ impl Element for ComposerTextElement {
 			let width = if next.y == caret.y && next.x > caret.x {
 				next.x - caret.x
 			} else {
-				gpui::px(BODY_SIZE * 0.6)
+				font_size(&state.lines) * 0.6
 			};
 
 			self.input.update(cx, |input, cx| {
@@ -178,9 +174,9 @@ fn paint_selection(
 	line: &WrappedLine,
 	selection: Range<usize>,
 	origin: Point<Pixels>,
+	line_height: Pixels,
 	window: &mut Window,
 ) {
-	let line_height = gpui::px(BODY_LINE_HEIGHT);
 	let color = ui_theme::rgba(0x60a5fa40);
 	let paint_span = |window: &mut Window, origin: Point<Pixels>, start: Pixels, end: Pixels| {
 		window.paint_quad(composer_input::fill(
@@ -226,6 +222,17 @@ pub(super) struct TextPaint {
 	offset: Pixels,
 }
 
+fn font_size(lines: &[WrappedLine]) -> Pixels {
+	lines
+		.first()
+		.map_or_else(|| typography::text_size(BODY_SIZE), |line| line.unwrapped_layout.font_size)
+}
+
+pub(super) fn line_height(lines: &[WrappedLine]) -> Pixels {
+	// Input events can use the last painted layout before a new font size draws.
+	(font_size(lines) / BODY_SIZE) * BODY_LINE_HEIGHT
+}
+
 pub(super) fn position_at(lines: &[WrappedLine], index: usize) -> Point<Pixels> {
 	caret_position(lines, index, false)
 }
@@ -235,7 +242,7 @@ pub(super) fn caret_position(
 	index: usize,
 	after_wrap: bool,
 ) -> Point<Pixels> {
-	let line_height = gpui::px(BODY_LINE_HEIGHT);
+	let line_height = line_height(lines);
 	let mut start = 0;
 	let mut y = gpui::px(0.0);
 
@@ -266,7 +273,7 @@ pub(super) fn index_at(lines: &[WrappedLine], position: Point<Pixels>) -> usize 
 }
 
 pub(super) fn caret_at(lines: &[WrappedLine], position: Point<Pixels>) -> (usize, bool) {
-	let line_height = gpui::px(BODY_LINE_HEIGHT);
+	let line_height = line_height(lines);
 	match line_at_y(lines, position.y) {
 		Ok((start, line, y)) => {
 			let local = line
@@ -281,14 +288,14 @@ pub(super) fn caret_at(lines: &[WrappedLine], position: Point<Pixels>) -> (usize
 
 pub(super) fn character_at(lines: &[WrappedLine], position: Point<Pixels>) -> Option<usize> {
 	let (start, line, y) = line_at_y(lines, position.y).ok()?;
-	line.index_for_position(gpui::point(position.x, y), gpui::px(BODY_LINE_HEIGHT))
+	line.index_for_position(gpui::point(position.x, y), line_height(lines))
 		.ok()
 		.map(|index| start + index)
 }
 
 pub(super) fn row_range_at(lines: &[WrappedLine], position: Point<Pixels>) -> Option<Range<usize>> {
 	let (start, line, y) = line_at_y(lines, position.y).ok()?;
-	let row = (y / gpui::px(BODY_LINE_HEIGHT)) as usize;
+	let row = (y / line_height(lines)) as usize;
 	Some(start + row_start(line, row).0..start + row_start(line, row + 1).0)
 }
 
@@ -298,9 +305,10 @@ fn line_at_y(
 ) -> Result<(usize, &WrappedLine, Pixels), usize> {
 	let mut start = 0;
 	let mut y = gpui::px(0.0);
+	let line_height = line_height(lines);
 
 	for line in lines {
-		let next = y + line.size(gpui::px(BODY_LINE_HEIGHT)).height;
+		let next = y + line.size(line_height).height;
 
 		if position_y < next {
 			return Ok((start, line, (position_y - y).max(gpui::px(0.0))));
@@ -314,7 +322,8 @@ fn line_at_y(
 }
 
 pub(super) fn height(lines: &[WrappedLine]) -> Pixels {
-	lines.iter().map(|line| line.size(gpui::px(BODY_LINE_HEIGHT)).height).sum()
+	let line_height = line_height(lines);
+	lines.iter().map(|line| line.size(line_height).height).sum()
 }
 
 struct TextLayout {
@@ -366,7 +375,7 @@ fn layout_text(
 			}
 		}
 
-		let line_height = gpui::px(BODY_LINE_HEIGHT);
+		let line_height = line_height(&lines);
 		let x = if end <= available {
 			end + gap
 		} else {

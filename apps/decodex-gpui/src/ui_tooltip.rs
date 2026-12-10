@@ -1,4 +1,5 @@
 //! Passive hints share the overlay material and geometry. GPUI owns their lifetime.
+use crate::ui_theme::typography;
 use std::rc::Rc;
 
 use gpui::{
@@ -97,10 +98,10 @@ fn build_hint(
 			content: Rc::new(move |window, cx| {
 				ui_theme::menu_outline(gpui::div())
 					.debug_selector(|| "hover-hint-surface".into())
-					.font_family(ui_theme::FONT_FAMILY)
+					.font_family(typography::text_family())
 					.text_color(ui_theme::rgb(ui_theme::TEXT))
-					.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-					.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+					.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+					.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 					.px(gpui::px(8.))
 					.py(gpui::px(6.))
 					.max_w(gpui::px(360.))

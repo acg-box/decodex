@@ -1,4 +1,5 @@
 //! Fit the composer actions to the width allocated by the conversation.
+use crate::ui_theme::typography;
 use std::panic::Location;
 
 use gpui::{
@@ -43,7 +44,7 @@ impl TextToolbar {
 		let model = gpui::div()
 			.min_w(gpui::px(CHROME_CONTROL_SIZE))
 			.max_w(gpui::px(MODEL_CONTROL_MAX_WIDTH))
-			.text_size(gpui::px(BODY_SIZE))
+			.text_size(typography::text_size(BODY_SIZE))
 			.font_weight(FontWeight::NORMAL)
 			.child(surface.composer_control_content("model", surface.composer_model_label(cx), cx))
 			.into_any_element();

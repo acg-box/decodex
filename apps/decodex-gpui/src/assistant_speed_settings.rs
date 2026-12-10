@@ -1,4 +1,5 @@
 //! Direct user controls for the Assistant's speed grant and conversation opt-outs.
+use crate::ui_theme::typography;
 use decodex_protocol::{
 	AgentCommandResponse, AssistantCommand, AssistantSpeedGrant, AssistantSpeedScope,
 	AssistantSpeedTier, IdempotencyKey, ServiceTier,
@@ -608,8 +609,8 @@ impl AgentSurface {
 				.flex()
 				.flex_col()
 				.px(gpui::px(ui_theme::POPOVER_PADDING))
-				.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-				.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+				.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+				.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 				.child(
 					gpui::div()
 						.flex()

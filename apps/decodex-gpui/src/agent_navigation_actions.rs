@@ -8,6 +8,7 @@ use crate::{
 		HoverHint as _, {self},
 	},
 	ui_theme,
+	ui_theme::typography,
 };
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, EntityId, IdempotencyKey, WireText,
@@ -276,7 +277,7 @@ impl AgentSurface {
 			.p(gpui::px(4.))
 			.flex()
 			.flex_col()
-			.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE));
+			.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE));
 		for (index, label, checked) in [
 			(0, "Last updated", pref.sort == super::Sort::Updated),
 			(1, "Alphabetical", pref.sort == super::Sort::Alphabetical),

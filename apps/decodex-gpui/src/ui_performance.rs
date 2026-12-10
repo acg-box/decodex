@@ -3,6 +3,7 @@
 #[path = "performance_host.rs"] mod host;
 #[path = "ui_performance_readout.rs"] mod readout;
 
+use crate::ui_theme::typography;
 use std::{
 	rc::Rc,
 	sync::atomic::AtomicU8,
@@ -562,9 +563,9 @@ impl PerformanceIsland {
 			))
 			.border_1()
 			.border_color(ui_theme::rgb(TEXT).opacity(0.1))
-			.text_size(gpui::px(TEXT_SIZE))
+			.text_size(typography::text_size(TEXT_SIZE))
 			.font_weight(FontWeight::NORMAL)
-			.line_height(gpui::px(16.))
+			.line_height(typography::text_size(16.))
 			.whitespace_nowrap()
 			.text_color(ui_theme::rgb(TEXT))
 			.font_features(ui_theme::tabular_figures())

@@ -14,6 +14,7 @@
 pub(super) use find::{ContextReveal, context_expand_control};
 pub(super) use render::activity_label;
 
+use crate::ui_theme::typography;
 use std::{
 	borrow::Cow,
 	cell::RefCell,
@@ -1101,8 +1102,8 @@ impl AgentSurface {
 			.border_l_2()
 			.border_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
 			.pl_2()
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.text_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
 			.child(excerpt)
 			.into_any_element();

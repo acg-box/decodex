@@ -11,8 +11,9 @@ use crate::{
 	},
 	ui_motion,
 	ui_theme::{
-		self, AMBER, BLUE, FONT_FAMILY, GREEN,
+		self, AMBER, BLUE, GREEN,
 		foreground::{PRIMARY, SECONDARY},
+		typography,
 	},
 	ui_work_metrics::{self, Sample},
 };
@@ -294,7 +295,7 @@ fn render_hud(
 }
 
 pub(super) fn hud_width(sample: Sample, layout: card::Layout, text: &WindowTextSystem) -> f32 {
-	let mut font = gpui::font(FONT_FAMILY);
+	let mut font = gpui::font(typography::text_family());
 	font.weight = FontWeight::NORMAL;
 	font.features = super::card::number_features();
 
@@ -338,7 +339,7 @@ mod tests {
 			gpui::div()
 				.w(gpui::px(layout.width))
 				.px(gpui::px(layout.spacing(super::super::card::INSET_X)))
-				.font_family(crate::ui_theme::FONT_FAMILY)
+				.font_family(crate::ui_theme::typography::text_family())
 				.child(Readout { key: "fixture".into(), metrics: self.metrics, layout })
 		}
 	}
@@ -389,7 +390,7 @@ mod tests {
 				visual.update(|window, _| {
 					let mut font = window.text_style().font();
 
-					font.family = crate::ui_theme::FONT_FAMILY.into();
+					font.family = crate::ui_theme::typography::text_family();
 					font.weight = gpui::FontWeight::NORMAL;
 					font.features = card::number_features();
 

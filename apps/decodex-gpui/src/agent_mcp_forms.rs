@@ -1,4 +1,5 @@
 //! Explicit typed replies to live MCP elicitation requests.
+use crate::ui_theme::typography;
 use std::{collections::BTreeMap, rc::Rc};
 
 use super::requests::{parameter_label, readable_value};
@@ -240,7 +241,7 @@ impl AgentSurface {
 		if tool && let Some(title) = title {
 			panel = panel.child(
 				gpui::div()
-					.text_size(gpui::px(13.))
+					.text_size(typography::text_size(13.))
 					.font_weight(gpui::FontWeight::SEMIBOLD)
 					.child(title.to_owned()),
 			);

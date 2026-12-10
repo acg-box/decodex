@@ -1,6 +1,6 @@
 //! Shared sources and discussions for the inspected conversation or graph agent.
 use super::*;
-use crate::{shell::agent_surface::compact_tokens, ui_cloudlet::Portrait};
+use crate::{shell::agent_surface::compact_tokens, ui_cloudlet::Portrait, ui_theme::typography};
 use std::path::PathBuf;
 
 impl AgentSurface {
@@ -60,7 +60,7 @@ impl AgentSurface {
 					.min_h(gpui::px(25.))
 					.rounded(gpui::px(5.))
 					.bg(gpui::transparent_black())
-					.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+					.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 					.child(Portrait {
 						seed: format!("native:{work}:{id}"),
 						status: "Idle",
@@ -97,7 +97,7 @@ impl AgentSurface {
 						gpui::div()
 							.px(gpui::px(4.))
 							.pt(gpui::px(4.))
-							.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+							.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 							.text_color(ui_theme::rgb(SECONDARY))
 							.child("Cited by"),
 					)
@@ -268,7 +268,7 @@ impl AgentSurface {
 					)
 					.child(
 						gpui::div()
-							.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+							.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 							.text_color(ui_theme::rgb(SECONDARY))
 							.child(values),
 					)

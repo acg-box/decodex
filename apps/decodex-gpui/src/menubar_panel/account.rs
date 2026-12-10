@@ -314,6 +314,7 @@ pub(super) fn row(
 pub(super) struct QuotaDates {
 	dates: std::collections::HashMap<i64, (SharedString, gpui::Pixels)>,
 	width: gpui::Pixels,
+	measurement_font: Option<(gpui::Font, gpui::Pixels)>,
 }
 
 impl QuotaDates {
@@ -332,8 +333,14 @@ impl QuotaDates {
 		self.dates.retain(|date, _| dates.contains(date));
 		let font = gpui::Font {
 			features: ui_theme::tabular_figures(),
-			..gpui::font(ui_theme::FONT_FAMILY)
+			..gpui::font(ui_theme::typography::text_family())
 		};
+		let size = ui_theme::typography::text_size(10.4);
+		let measurement_font = (font.clone(), size);
+		if self.measurement_font.as_ref() != Some(&measurement_font) {
+			self.dates.clear();
+			self.measurement_font = Some(measurement_font);
+		}
 		for date in dates {
 			if let std::collections::hash_map::Entry::Vacant(entry) = self.dates.entry(date)
 				&& let Some(text) = shell::quota_meter::local_date_time(date)
@@ -341,11 +348,8 @@ impl QuotaDates {
 				let run =
 					gpui::TextRun { len: text.len(), font: font.clone(), ..Default::default() };
 				let text = SharedString::from(text);
-				let width = window
-					.text_system()
-					.shape_line(text.clone(), px(10.4), &[run], None)
-					.width
-					.ceil();
+				let width =
+					window.text_system().shape_line(text.clone(), size, &[run], None).width.ceil();
 				entry.insert((text, width));
 			}
 		}

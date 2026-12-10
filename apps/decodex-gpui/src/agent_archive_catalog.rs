@@ -1,6 +1,6 @@
 //! On-demand archive browser. Native identities and retained relations stay authoritative.
 use super::super::{catalog_browser as browser, navigation_sidebar::model::Item};
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::{
 	AnyElement, AppContext as _, Entity, Focusable as _, IntoElement as _, KeyDownEvent, Role,
 	Task, prelude::*,
@@ -729,7 +729,7 @@ impl AgentSurface {
 						.w_auto()
 						.px(gpui::px(6.))
 						.gap(gpui::px(3.))
-						.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
+						.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
 						.child(restore_label)
 				})
 				.when_some(focus, |button, focus| button.track_focus(focus));
@@ -774,8 +774,8 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.gap_2()
-			.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-			.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+			.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+			.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 			.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 			.children(item.project.as_ref().map(|project| {
 				gpui::div()
@@ -873,8 +873,10 @@ impl AgentSurface {
 									.min_w_0()
 									.line_clamp(2)
 									.text_ellipsis()
-									.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-									.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+									.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+									.line_height(typography::text_size(
+										ui_theme::CAPTION_LINE_HEIGHT,
+									))
 									.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 									.hover_hint(source.clone())
 									.child(source.clone())

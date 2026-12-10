@@ -1,6 +1,6 @@
 //! Compare native agent lifetimes on the same wall clock, within one parent turn.
 use super::*;
-use crate::ui_time;
+use crate::{ui_theme::typography, ui_time};
 
 #[derive(Clone, Default)]
 pub(super) struct Timing {
@@ -123,7 +123,7 @@ impl AgentSurface {
 							.id("agent-timeline-span")
 							.role(Role::Label)
 							.aria_label(label.clone())
-							.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+							.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 							.text_color(ui_theme::rgb(SECONDARY))
 							.child(label)
 							.hover_hint(
@@ -218,7 +218,7 @@ impl AgentSurface {
 					.id("agent-overlap")
 					.role(Role::Label)
 					.aria_label(summary.clone())
-					.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+					.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 					.text_color(ui_theme::rgb(SECONDARY))
 					.child(summary)
 					.hover_hint(if peers.is_empty() {

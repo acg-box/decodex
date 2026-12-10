@@ -1,5 +1,5 @@
 //! Conversation-first desktop presentation. All displayed work comes from the service.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{mem, rc::Rc};
 
 use gpui::{
@@ -8,8 +8,8 @@ use gpui::{
 };
 use graph::{Layout, Node};
 use ui_theme::{
-	AGENT_SIDEBAR_MATERIAL, BLUE, BODY_LINE_HEIGHT, BODY_SIZE, CONTROL_MARGIN, FONT_FAMILY,
-	HOVER_FILL, SELECTED_HOVER_FILL, TEXT, TEXT_MUTED, TREE_ROW_HEIGHT, WARNING,
+	AGENT_SIDEBAR_MATERIAL, BLUE, BODY_LINE_HEIGHT, BODY_SIZE, CONTROL_MARGIN, HOVER_FILL,
+	SELECTED_HOVER_FILL, TEXT, TEXT_MUTED, TREE_ROW_HEIGHT, WARNING,
 };
 
 #[cfg(test)] use crate::shell::agent_surface::ConversationWorkingDirectory;
@@ -530,7 +530,12 @@ impl AgentSurface {
 					}))
 			})
 			.when(is_tree, |button| {
-				button.px_0().py_0().h(gpui::px(TREE_ROW_HEIGHT)).w_full().min_w_0()
+				button
+					.px_0()
+					.py_0()
+					.h(typography::control_height(TREE_ROW_HEIGHT))
+					.w_full()
+					.min_w_0()
 			})
 			.when(is_tab, |button| {
 				button
@@ -539,8 +544,8 @@ impl AgentSurface {
 					.px(gpui::px(10.))
 					.w_full()
 					.min_w_0()
-					.text_size(gpui::px(12.))
-					.line_height(gpui::px(18.))
+					.text_size(typography::text_size(12.))
+					.line_height(typography::text_size(18.))
 					.text_color(crate::ui_theme::rgb(if active { TEXT } else { TEXT_MUTED }))
 					.hover(|style| style.text_color(crate::ui_theme::rgb(TEXT)))
 			})
@@ -964,7 +969,7 @@ impl AgentSurface {
 						.items_center()
 						.gap(gpui::px(5.))
 						.h(gpui::px(20.))
-						.text_size(gpui::px(11.))
+						.text_size(typography::text_size(11.))
 						.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 						.hover(|s| s.text_color(crate::ui_theme::rgb(TEXT)))
 						.child("Details")
@@ -997,8 +1002,8 @@ impl AgentSurface {
 				gpui::div()
 					.w_full()
 					.pt(gpui::px(8.))
-					.text_size(gpui::px(11.))
-					.line_height(gpui::px(17.))
+					.text_size(typography::text_size(11.))
+					.line_height(typography::text_size(17.))
 					.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 					.child(detail.unwrap_or_default().to_owned()),
 			))
@@ -1117,7 +1122,7 @@ impl AgentSurface {
 						.pt(gpui::px(16.))
 						.pb(gpui::px(self.workspace_composer_clearance()))
 						.px(gpui::px(CONVERSATION_INSET))
-						.line_height(gpui::px(BODY_LINE_HEIGHT))
+						.line_height(typography::text_size(BODY_LINE_HEIGHT))
 						.child(self.history_panel(work, cx))
 						.when(self.conversation_owns_requests(work), |content| {
 							content
@@ -1235,7 +1240,7 @@ impl AgentSurface {
 					.debug_selector(|| "conversation-start-heading".into())
 					.role(Role::Heading)
 					.aria_label(heading)
-					.text_size(gpui::px(20.))
+					.text_size(typography::text_size(20.))
 					.child(heading),
 			)
 			.when(choose_workspace, |prompt| {
@@ -1386,13 +1391,13 @@ impl AgentSurface {
 					.border_b_1()
 					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 					.gap_2()
-					.h(gpui::px(CONVERSATION_HEADER_HEIGHT))
+					.h(typography::control_height(CONVERSATION_HEADER_HEIGHT))
 					.flex_none()
 					.px(gpui::px(CONVERSATION_INSET))
 					.flex()
 					.items_center()
 					.justify_between()
-					.text_size(gpui::px(CAPTION_SIZE))
+					.text_size(typography::text_size(CAPTION_SIZE))
 					.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 					.child(
 						gpui::div()
@@ -1690,8 +1695,8 @@ impl AgentSurface {
 			.relative()
 			.bg(crate::ui_theme::rgba(AGENT_SIDEBAR_MATERIAL))
 			.flex()
-			.text_size(gpui::px(BODY_SIZE))
-			.font_family(FONT_FAMILY)
+			.text_size(typography::text_size(BODY_SIZE))
+			.font_family(typography::text_family())
 			.text_color(crate::ui_theme::rgb(TEXT))
 			.on_action(cx.listener(|_, _: &SubmitComposer, _, cx| cx.stop_propagation()))
 			.child(main)
@@ -1928,7 +1933,7 @@ impl AgentSurface {
 			area = area.child(
 				gpui::div()
 					.p_3()
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 					.child("No recorded dependencies."),
 			);
@@ -1948,7 +1953,7 @@ impl AgentSurface {
 			panel = panel.child(
 				gpui::div()
 					.px_2()
-					.text_size(gpui::px(11.0))
+					.text_size(typography::text_size(11.0))
 					.text_color(crate::ui_theme::rgb(WARNING))
 					.child("Review dependency cycle"),
 			);
@@ -2191,8 +2196,8 @@ impl AgentSurface {
 			.hover(|style| style.bg(crate::ui_theme::rgba(0x3a3a40eb)))
 			.cursor_pointer()
 			.overflow_hidden()
-			.text_size(gpui::px((12.0 * zoom).max(10.0)))
-			.line_height(gpui::px(14.))
+			.text_size(typography::text_size((12.0 * zoom).max(10.0)))
+			.line_height(typography::text_size(14.))
 			.on_click(cx.listener(move |s, _, _, cx| s.activate_graph_node(&id, cx)))
 			.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
 				if event.keystroke.key == "enter" || event.keystroke.key == "space" {
@@ -2207,7 +2212,7 @@ impl AgentSurface {
 			.child(gpui::div().whitespace_nowrap().text_ellipsis().child(self.work_label(work)))
 			.child(
 				gpui::div()
-					.text_size(gpui::px((11.0 * zoom).max(10.0)))
+					.text_size(typography::text_size((11.0 * zoom).max(10.0)))
 					.text_color(crate::ui_theme::rgb(color))
 					.whitespace_nowrap()
 					.text_ellipsis()

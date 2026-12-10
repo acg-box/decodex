@@ -4,6 +4,7 @@
 
 pub(super) use automatic::Automatic;
 
+use crate::ui_theme::typography;
 use gpui::AnyElement;
 use tokio::sync::watch::{self, Sender};
 
@@ -197,8 +198,8 @@ impl AgentSurface {
 		let opened = self.recap.work.as_deref() == Some(work);
 		let mut panel = gpui::div()
 			.w_full()
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.flex()
 			.flex_col()
 			.items_start()

@@ -4,7 +4,7 @@
 #[path = "agent_task_references.rs"] mod task_references;
 #[path = "agent_composer_toolbar.rs"] mod toolbar;
 
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{
 	env,
 	f32::consts::{FRAC_PI_2, TAU},
@@ -820,7 +820,7 @@ impl AgentSurface {
 						.flex_1()
 						.min_w_0()
 						.text_ellipsis()
-						.text_size(gpui::px(11.))
+						.text_size(typography::text_size(11.))
 						.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 						.child(match &self.native_agents.detail {
 							Some(decodex_protocol::NativeAgentsResult::Conversation {
@@ -971,13 +971,13 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.justify_center()
-			.text_size(gpui::px(12.0))
-			.line_height(gpui::px(16.0))
+			.text_size(typography::text_size(12.0))
+			.line_height(typography::text_size(16.0))
 			.whitespace_nowrap()
 			.text_color(ui_theme::rgb(if send { ON_PRIMARY } else { TEXT_MUTED }))
 			.when(id == "model", |d| {
 				d.px_0()
-					.text_size(gpui::px(BODY_SIZE))
+					.text_size(typography::text_size(BODY_SIZE))
 					.font_weight(FontWeight::NORMAL)
 					.flex_shrink(1.)
 					.min_w_0()
@@ -1351,8 +1351,8 @@ impl AgentSurface {
 							.justify_between()
 							.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
 							.px(gpui::px(ui_theme::POPOVER_PADDING))
-							.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-							.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+							.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+							.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 							.child(
 								gpui::div().text_color(ui_theme::rgb(TEXT_MUTED)).child("Source"),
 							)
@@ -1371,8 +1371,8 @@ impl AgentSurface {
 							.gap(gpui::px(6.))
 							.px(gpui::px(ui_theme::POPOVER_PADDING))
 							.py(gpui::px(3.))
-							.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-							.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+							.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+							.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 							.text_color(ui_theme::rgb(WARNING))
 							.child(Tone::Warning.icon())
 							.child(gpui::div().flex_1().min_w_0().child(speed.notice())),
@@ -1470,8 +1470,8 @@ impl AgentSurface {
 				.justify_end()
 				.items_center()
 				.gap(gpui::px(METADATA_GAP))
-				.text_size(gpui::px(11.))
-				.line_height(gpui::px(16.))
+				.text_size(typography::text_size(11.))
+				.line_height(typography::text_size(16.))
 				.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 				.child(context_ring((percent / 100.0).clamp(0.0, 1.0) as f32))
 				.child(gpui::div().min_w_0().text_ellipsis().child(format!(
@@ -1528,7 +1528,7 @@ impl AgentSurface {
 					.gap(gpui::px(CONTROL_GAP))
 					.rounded(gpui::px(CONTROL_RADIUS))
 					.bg(crate::ui_theme::rgba(0xffffff0a))
-					.text_size(gpui::px(11.0))
+					.text_size(typography::text_size(11.0))
 					.cursor_pointer()
 					.when(file.image, |d| {
 						d.child(

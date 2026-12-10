@@ -1,4 +1,5 @@
 //! The scheduled tasks saved by Decodex and the recorded deliveries opened from its chats.
+use crate::ui_theme::typography;
 use std::collections::{HashMap, HashSet};
 
 use decodex_protocol::{
@@ -666,8 +667,8 @@ fn list_note(text: &'static str) -> Div {
 fn caption(text: impl Into<gpui::SharedString>) -> Div {
 	gpui::div()
 		.min_w_0()
-		.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-		.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+		.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+		.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 		.child(text.into())
 }
@@ -904,8 +905,8 @@ fn schedule_instruction(
 				.role(gpui::Role::Label)
 				.aria_label(format!("{label}: {visible}"))
 				.min_w_0()
-				.text_size(gpui::px(ui_theme::BODY_SIZE))
-				.line_height(gpui::px(ui_theme::BODY_LINE_HEIGHT))
+				.text_size(typography::text_size(ui_theme::BODY_SIZE))
+				.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
 				.child(visible),
 		)
 		.when(preview_end.is_some(), |block| {

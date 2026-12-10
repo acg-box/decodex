@@ -1,4 +1,5 @@
 //! Material presentation for transient windows and inline workspace controls.
+use crate::ui_theme::typography;
 use std::{collections::HashMap, rc::Rc};
 
 use gpui::{
@@ -183,9 +184,9 @@ impl Render for Panel {
 				))
 			})
 			.when(!content.attached, ui_theme::menu_outline)
-			.font_family(ui_theme::FONT_FAMILY)
-			.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-			.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 			.text_color(ui_theme::rgb(ui_theme::TEXT))
 			.track_focus(&self.focus)
 			.on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, window, cx| {

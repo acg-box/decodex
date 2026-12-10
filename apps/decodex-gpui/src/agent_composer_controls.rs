@@ -1,6 +1,7 @@
 //! Composer-specific visual controls. Exact values remain visible and keyboard accessible.
 #[path = "agent_effort_slider.rs"] mod effort_slider;
 
+use crate::ui_theme::typography;
 use std::cmp::Reverse;
 
 use gpui::{
@@ -94,8 +95,12 @@ impl AgentSurface {
 								.gap(gpui::px(2.))
 								.child(
 									gpui::div()
-										.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-										.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+										.text_size(typography::text_size(
+											ui_theme::COMPACT_BODY_SIZE,
+										))
+										.line_height(typography::text_size(
+											ui_theme::COMPACT_BODY_LINE_HEIGHT,
+										))
 										.whitespace_nowrap()
 										.text_ellipsis()
 										.child(full.clone()),

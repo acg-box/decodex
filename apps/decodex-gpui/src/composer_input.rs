@@ -31,7 +31,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{
 	ui_motion,
-	ui_theme::{self, BODY_LINE_HEIGHT, BODY_SIZE, CONTROL_INSET, FIELD_MATERIAL},
+	ui_theme::{self, BODY_SIZE, CONTROL_INSET, FIELD_MATERIAL, typography},
 };
 use cursor::Cursor;
 use decodex_protocol::PromptDraft;
@@ -363,7 +363,7 @@ impl ComposerInput {
 		if let Some(lines) = &self.last_layout {
 			let position = text::caret_position(lines, self.cursor_offset(), self.caret_after_wrap);
 			let goal = self.vertical_x.unwrap_or(position.x);
-			let y = position.y + gpui::px(BODY_LINE_HEIGHT * direction);
+			let y = position.y + text::line_height(lines) * direction;
 			let caret = if y < gpui::px(0.) {
 				(0, false)
 			} else {
@@ -578,7 +578,7 @@ impl ComposerInput {
 
 	fn scroll_selection_drag(&mut self, mut position: Point<Pixels>) -> Point<Pixels> {
 		if let (Some(bounds), Some(lines)) = (self.last_bounds, &self.last_layout) {
-			let step = gpui::px(BODY_LINE_HEIGHT);
+			let step = text::line_height(lines);
 			let max = (text::height(lines) - bounds.size.height).max(gpui::px(0.));
 			if position.y < bounds.top() && self.text_offset > gpui::px(0.) {
 				self.text_offset = (self.text_offset - step).max(gpui::px(0.));
@@ -842,9 +842,10 @@ impl ComposerInput {
 			.on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
 			.on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
 				if s.appearance.multiline() {
-					s.text_offset = (s.text_offset
-						- e.delta.pixel_delta(gpui::px(BODY_LINE_HEIGHT)).y)
-						.max(gpui::px(0.0));
+					let line_height =
+						text::line_height(s.last_layout.as_deref().unwrap_or_default());
+					s.text_offset =
+						(s.text_offset - e.delta.pixel_delta(line_height).y).max(gpui::px(0.0));
 					s.scroll_manually = true;
 
 					cx.stop_propagation();
@@ -885,7 +886,8 @@ impl ComposerInput {
 			} else {
 				ui_theme::rgba(FIELD_MATERIAL)
 			})
-			.text_size(gpui::px(BODY_SIZE))
+			.font_family(typography::family(typography::Role::Text))
+			.text_size(typography::text_size(BODY_SIZE))
 			.text_color(ui_theme::rgb(if multiline { 0xeeeaf0 } else { ui_theme::TEXT }))
 			.child(ComposerTextElement { input: entity })
 			.into_any_element()
@@ -990,7 +992,7 @@ impl EntityInputHandler for ComposerInput {
 
 		Some(Bounds::new(
 			origin + start,
-			gpui::size((end.x - start.x).max(gpui::px(1.0)), gpui::px(BODY_LINE_HEIGHT)),
+			gpui::size((end.x - start.x).max(gpui::px(1.0)), text::line_height(line)),
 		))
 	}
 
@@ -1398,6 +1400,53 @@ mod multiline_tests {
 				);
 			});
 		}
+	}
+
+	#[gpui::test]
+	fn global_text_size_reflows_the_composer_and_positions_native_input(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use ui_theme::typography::{self, Role};
+
+		const DRAFT: &str = "First line 🍵\nSecond line 茶\nThird line";
+		cx.update(bind_keys);
+		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+		visual.simulate_resize(gpui::size(gpui::px(460.), gpui::px(300.)));
+		input.update(visual, |input, cx| {
+			input.set_content(DRAFT, cx);
+			input.move_to(0, cx);
+		});
+		visual.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
+		visual.update(crate::ui_frame::draw_current_frame);
+		let original_height =
+			input.read_with(visual, |input, _| input.last_bounds.unwrap().size.height);
+
+		visual.update(|_, cx| typography::set_size(Role::Text, Some(18.), cx));
+		visual.update(crate::ui_frame::draw_current_frame);
+		visual.simulate_keystrokes("down");
+		visual.update(|window, cx| {
+			input.update(cx, |input, cx| {
+				let lines = input.last_layout.as_ref().unwrap();
+				let bounds = input.last_bounds.unwrap();
+				let line_height = text::line_height(lines);
+				let second_line = DRAFT.find('\n').unwrap() + 1;
+				let second_line_utf16 = DRAFT[..second_line].encode_utf16().count();
+
+				assert_eq!(lines[0].unwrapped_layout.font_size, gpui::px(18.));
+				assert!(bounds.size.height > original_height);
+				assert_eq!(input.selected_range, second_line..second_line);
+				let candidate = input
+					.bounds_for_range(second_line_utf16..second_line_utf16, bounds, window, cx)
+					.expect("IME candidate anchor");
+				assert_eq!(candidate.top(), bounds.top() + line_height);
+				assert_eq!(candidate.size.height, line_height);
+				assert_eq!(
+					input.character_index_for_point(candidate.center(), window, cx),
+					Some(second_line_utf16)
+				);
+			});
+			typography::set_size(Role::Text, None, cx);
+		});
 	}
 
 	#[gpui::test]

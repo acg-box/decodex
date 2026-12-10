@@ -1,4 +1,5 @@
 //! Account activity uses the menu-bar label/value hierarchy within the Settings card.
+use crate::ui_theme::typography;
 use std::time::{Duration, Instant};
 
 use crate::ui_motion::HoverHint as _;
@@ -207,8 +208,8 @@ fn render_panel(
 		.flex()
 		.flex_col()
 		.gap(gpui::px(8.))
-		.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
-		.line_height(gpui::px(16.))
+		.text_size(typography::text_size(ui_theme::SETTINGS_HELP_SIZE))
+		.line_height(typography::text_size(16.))
 		.text_color(ui_theme::rgb(WB_TEXT_MUTED));
 	let Some(profile) = profile else {
 		return if loading {

@@ -4,6 +4,7 @@ use super::*;
 use crate::{
 	shell::agent_surface::work_board::board_topics::{self, Post},
 	ui_motion::HoverHint as _,
+	ui_theme::typography,
 };
 use turn_collaboration::{Participant, ParticipantState};
 #[path = "agent_collaboration_context.rs"] mod context;
@@ -169,8 +170,8 @@ impl AgentSurface {
 						gpui::div()
 							.line_clamp(2)
 							.text_ellipsis()
-							.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
-							.line_height(gpui::px(19.))
+							.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
+							.line_height(typography::text_size(19.))
 							.text_color(ui_theme::rgb(PRIMARY))
 							.child(title),
 					)
@@ -179,10 +180,10 @@ impl AgentSurface {
 							gpui::div()
 								.line_clamp(1)
 								.text_ellipsis()
-								.text_size(gpui::px(ui_theme::NAVIGATION_DETAIL_SIZE))
+								.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
 								.font_weight(FontWeight::NORMAL)
 								.text_color(ui_theme::rgb(SECONDARY))
-								.line_height(gpui::px(17.))
+								.line_height(typography::text_size(17.))
 								.child(detail),
 						)
 					}),
@@ -355,7 +356,7 @@ impl AgentSurface {
 					.flex_1()
 					.min_w_0()
 					.font_weight(FontWeight::MEDIUM)
-					.text_size(gpui::px(13.))
+					.text_size(typography::text_size(13.))
 					.text_color(ui_theme::rgb(PRIMARY))
 					.child(title),
 			);
@@ -715,7 +716,7 @@ impl AgentSurface {
 			.child(named_heading(&post.message_id, &heading))
 			.child(
 				gpui::div()
-					.text_size(gpui::px(CAPTION_SIZE))
+					.text_size(typography::text_size(CAPTION_SIZE))
 					.text_color(ui_theme::rgb(SECONDARY))
 					.child("Source"),
 			)
@@ -1004,7 +1005,7 @@ fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div
 	crate::ui_empty::centered()
 		.min_h_full()
 		.gap(gpui::px(4.))
-		.text_size(gpui::px(ui_theme::BODY_SIZE))
+		.text_size(typography::text_size(ui_theme::BODY_SIZE))
 		.px(gpui::px(12.))
 		.py(gpui::px(ui_theme::WORKSPACE_GUTTER))
 		.child(
@@ -1033,8 +1034,8 @@ fn empty_collaboration(title: &'static str, detail: Option<&'static str>) -> Div
 					.role(Role::Label)
 					.aria_label(detail)
 					.max_w(gpui::px(176.))
-					.text_size(gpui::px(CAPTION_SIZE))
-					.line_height(gpui::px(16.))
+					.text_size(typography::text_size(CAPTION_SIZE))
+					.line_height(typography::text_size(16.))
 					.text_color(ui_theme::rgb(SECONDARY))
 					.child(detail),
 			)
@@ -1048,8 +1049,8 @@ fn reading_body() -> Div {
 		.flex()
 		.flex_col()
 		.gap(gpui::px(4.))
-		.text_size(gpui::px(12.5))
-		.line_height(gpui::px(BODY_LINE_HEIGHT))
+		.text_size(typography::text_size(12.5))
+		.line_height(typography::text_size(BODY_LINE_HEIGHT))
 		.text_color(ui_theme::rgb(BODY))
 }
 fn reader_title(title: &str) -> impl IntoElement {
@@ -1119,7 +1120,7 @@ fn section(title: &str) -> Stateful<Div> {
 		.aria_label(title.to_owned())
 		.pt(gpui::px(ui_theme::NAVIGATION_SECTION_GAP / 2.))
 		.font_weight(FontWeight::MEDIUM)
-		.text_size(gpui::px(CAPTION_SIZE))
+		.text_size(typography::text_size(CAPTION_SIZE))
 		.text_color(ui_theme::rgb(SECONDARY))
 		.child(title.to_owned())
 }

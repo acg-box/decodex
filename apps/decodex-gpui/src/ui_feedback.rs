@@ -21,7 +21,7 @@
 //! Use concise, complete wording that explains the state, effect and required action.
 //! Explain unfamiliar controls and scope beside the control. Remove repeated labels and
 //! boilerplate, while retaining consequences, costs, defaults and recovery steps.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{
 	ops::Deref,
 	time::{Duration, Instant},
@@ -548,8 +548,8 @@ fn status_frame(id: impl Into<ElementId>, label: String, min_height: f32) -> Sta
 		.flex()
 		.items_center()
 		.gap(gpui::px(10.))
-		.text_size(gpui::px(NOTICE_TEXT_SIZE))
-		.line_height(gpui::px(NOTICE_LINE_HEIGHT))
+		.text_size(typography::text_size(NOTICE_TEXT_SIZE))
+		.line_height(typography::text_size(NOTICE_LINE_HEIGHT))
 }
 
 /// Both edges reserve the width of the action group, keeping the message on the composer's axis.
@@ -578,8 +578,8 @@ pub(crate) fn locked_composer_row(
 				.overflow_hidden()
 				.whitespace_nowrap()
 				.text_ellipsis_start()
-				.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-				.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+				.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+				.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 				.text_color(ui_theme::rgb(TEXT_MUTED))
 				.child(path.to_owned())
 				.hover_hint(path.to_owned()),

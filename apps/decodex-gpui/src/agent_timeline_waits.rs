@@ -1,4 +1,5 @@
 //! Coalesce adjacent native waits for display. Keep every source item and detail read intact.
+use crate::ui_theme::typography;
 use std::{collections::BTreeMap, mem};
 
 use gpui::{
@@ -81,8 +82,8 @@ impl AgentSurface {
 			.gap(gpui::px(8.))
 			.py(gpui::px(5.))
 			.rounded(gpui::px(6.))
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
 			.child(ui_feedback::execution_icon(format!("wait-status-{identity}"), status))

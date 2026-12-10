@@ -1,7 +1,7 @@
 //! Shared disclosure geometry for process steps and complete voice calls.
 use crate::{
 	shell::workspace_symbols,
-	ui_theme::{self, TEXT, TEXT_MUTED},
+	ui_theme::{self, TEXT, TEXT_MUTED, typography},
 };
 use gpui::{
 	AnyElement, Div, FontWeight, Role, SharedString, Stateful,
@@ -49,9 +49,9 @@ pub(super) fn caption(key: &str, label: String, expanded: bool, style: Style) ->
 		.h(gpui::px(style.height()))
 		.gap(gpui::px(6.))
 		.py(gpui::px(padding))
-		.text_size(gpui::px(size))
+		.text_size(typography::text_size(size))
 		.font_weight(weight)
-		.line_height(gpui::px(line_height))
+		.line_height(typography::text_size(line_height))
 		.whitespace_nowrap()
 		.text_color(ui_theme::rgb(ink))
 		.child(workspace_symbols::process_chevron(

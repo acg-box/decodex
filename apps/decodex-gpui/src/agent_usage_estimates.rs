@@ -1,5 +1,5 @@
 //! Source-bound conversation dollars, read in the background without model inference.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::AnyElement;
 use tokio::runtime::Builder;
 
@@ -69,8 +69,8 @@ impl AgentSurface {
 				.overflow_hidden()
 				.whitespace_nowrap()
 				.text_ellipsis()
-				.text_size(gpui::px(11.))
-				.line_height(gpui::px(16.))
+				.text_size(typography::text_size(11.))
+				.line_height(typography::text_size(16.))
 				.text_color(crate::ui_theme::rgb(crate::ui_theme::TEXT))
 				.child(label)
 				.hover_hint(tooltip.clone())

@@ -1,4 +1,5 @@
 //! Compact, anchored navigation through saved conversation turns.
+use crate::ui_theme::typography;
 use std::{
 	cell::Cell,
 	collections::{BTreeMap, BTreeSet},
@@ -1266,8 +1267,8 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 		.p(gpui::px(10.))
 		.flex()
 		.flex_col()
-		.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-		.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+		.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+		.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 		.font_weight(gpui::FontWeight::NORMAL)
 		.child(history_preview_text(
 			true,
@@ -1307,8 +1308,8 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 				.items_center()
 				.whitespace_nowrap()
 				.h(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-				.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-				.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+				.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+				.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 				.text_color(ui_theme::metric_ink())
 				.child(history_metric_column("history-preview-time", Metric::Age(time).element()))
 				.child(history_metric_column(

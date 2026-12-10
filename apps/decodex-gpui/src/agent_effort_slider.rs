@@ -1,4 +1,5 @@
 //! Discrete reasoning slider. Values come from the selected model's capabilities.
+use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, App, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
 	MouseUpEvent, RenderOnce, Window,
@@ -71,8 +72,8 @@ impl AgentSurface {
 			.flex()
 			.flex_col()
 			.px(gpui::px(ui_theme::POPOVER_PADDING))
-			.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-			.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 			.text_color(ui_theme::rgb(TEXT))
 			.child(
 				gpui::div()

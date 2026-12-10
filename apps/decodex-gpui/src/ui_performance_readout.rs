@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use gpui::{
-	AnyElement, App, Div, Font, FontWeight, IntoElement, Role, SharedString, Stateful, TextRun,
-	UniformListScrollHandle, WeakEntity, Window,
+	AnyElement, App, Div, Font, FontWeight, IntoElement, Pixels, Role, SharedString, Stateful,
+	TextRun, UniformListScrollHandle, WeakEntity, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -15,7 +15,7 @@ use crate::{
 	ui_live_activity::{CAPSULE_HEIGHT, ICON_SIZE, ICON_SLOT, Sizing},
 	ui_motion,
 	ui_performance::{self, PerformanceIsland, chart},
-	ui_theme::{self, BLUE, TEXT, TEXT_MUTED, WARNING},
+	ui_theme::{self, BLUE, TEXT, TEXT_MUTED, WARNING, typography},
 	ui_work_metrics::{self, Live, Summary},
 };
 
@@ -24,10 +24,15 @@ pub(super) const TEXT_SIZE: f32 = 11.;
 const INSET: f32 = 12.;
 const FRAME: f32 = 2. * INSET + 2.;
 const METRIC_HEIGHT: f32 = 28.;
+const LIVE_ROW_HEIGHT: f32 = 22.;
 const BODY_TOP: f32 = 4.;
 const BODY_BOTTOM: f32 = 8.;
 const METRIC_GAP: f32 = 8.;
 const COLUMN_GAP: f32 = 16.;
+
+fn row_height(base: f32) -> f32 {
+	f32::from(typography::text_size(base)).max(base)
+}
 
 pub(super) struct Work {
 	label: String,
@@ -93,7 +98,7 @@ pub(super) struct Debug {
 struct Measured {
 	text: String,
 	font: Font,
-	size: f32,
+	size: Pixels,
 	width: f32,
 }
 
@@ -295,16 +300,20 @@ impl Content {
 			Self::Work(v) =>
 				CAPSULE_HEIGHT
 					+ BODY_TOP
-					+ 2. * METRIC_HEIGHT
+					+ 2. * row_height(METRIC_HEIGHT)
 					+ METRIC_GAP
 					+ BODY_BOTTOM
 					+ if v.rows.is_empty() {
 						0.
 					} else {
-						METRIC_GAP + v.rows.len().min(4) as f32 * 22.
+						METRIC_GAP + v.rows.len().min(4) as f32 * row_height(LIVE_ROW_HEIGHT)
 					},
 			Self::Debug(_) =>
-				CAPSULE_HEIGHT + BODY_TOP + 3. * METRIC_HEIGHT + 2. * METRIC_GAP + BODY_BOTTOM,
+				CAPSULE_HEIGHT
+					+ BODY_TOP
+					+ 3. * row_height(METRIC_HEIGHT)
+					+ 2. * METRIC_GAP
+					+ BODY_BOTTOM,
 		}
 	}
 
@@ -382,8 +391,10 @@ fn measure(
 	window: &mut Window,
 	cx: &mut App,
 ) -> f32 {
+	let size = typography::text_size(size);
 	let mut font = window.text_style().font();
 
+	font.family = typography::text_family();
 	font.weight = weight;
 	font.features = ui_theme::tabular_figures();
 
@@ -402,7 +413,7 @@ fn measure(
 			.text_system()
 			.shape_line(
 				text.to_owned().into(),
-				gpui::px(size),
+				size,
 				&[TextRun { len: text.len(), font: font.clone(), ..Default::default() }],
 				None,
 			)
@@ -457,12 +468,13 @@ fn measurement(id: &'static str, value: String) -> Div {
 
 // Values have one identity and one geometric path; labels fade in fixed slots.
 fn header_slot(x: f32, width: f32, opacity: f32, content: impl IntoElement) -> Div {
+	let height = typography::text_size(16.);
 	gpui::div()
 		.absolute()
 		.left(gpui::px(x + width / 2.))
-		.top(gpui::px((CAPSULE_HEIGHT - 18.) / 2.))
+		.top((gpui::px(CAPSULE_HEIGHT - 2.) - height) / 2.)
 		.w(gpui::px(0.))
-		.h(gpui::px(16.))
+		.h(height)
 		.flex()
 		.items_center()
 		.justify_center()
@@ -637,7 +649,7 @@ fn live_row(row: &Live, columns: [f32; 2], window: &mut Window, cx: &mut App) ->
 		.role(Role::Group)
 		.aria_label(label)
 		.w_full()
-		.h(gpui::px(22.))
+		.h(gpui::px(row_height(LIVE_ROW_HEIGHT)))
 		.flex_none()
 		.flex()
 		.items_center()
@@ -655,8 +667,8 @@ fn live_row(row: &Live, columns: [f32; 2], window: &mut Window, cx: &mut App) ->
 				.relative()
 				.flex_1()
 				.min_w_0()
-				.h(gpui::px(16.))
-				.line_height(gpui::px(16.))
+				.h(typography::text_size(16.))
+				.line_height(typography::text_size(16.))
 				.when_some(previous, |view, previous| view.child(action(previous, 1. - progress)))
 				.child(action(current, if changing { progress } else { 1. })),
 		)
@@ -681,7 +693,7 @@ fn work_details(data: &Work, window: &mut Window, cx: &mut App) -> AnyElement {
 	.debug_selector(|| "activity-work-details".into())
 	.track_scroll(scroll.read(cx))
 	.w_full()
-	.h(gpui::px(data.rows.len().min(4) as f32 * 22.));
+	.h(gpui::px(data.rows.len().min(4) as f32 * row_height(LIVE_ROW_HEIGHT)));
 	let fields = [
 		("work-input", "Input", "Input tokens"),
 		("work-output", "Output", "Output tokens"),
@@ -769,7 +781,7 @@ fn debug_details(
 		.child(
 			gpui::div()
 				.w_full()
-				.h(gpui::px(METRIC_HEIGHT))
+				.h(gpui::px(row_height(METRIC_HEIGHT)))
 				.flex_none()
 				.flex()
 				.items_center()
@@ -790,7 +802,7 @@ fn metric(id: &'static str, label: &'static str, value: String) -> Stateful<Div>
 		.role(Role::Group)
 		.aria_label(format!("{label}: {value}"))
 		.min_w_0()
-		.h(gpui::px(METRIC_HEIGHT))
+		.h(gpui::px(row_height(METRIC_HEIGHT)))
 		.flex_none()
 		.flex()
 		.flex_col()
@@ -798,8 +810,8 @@ fn metric(id: &'static str, label: &'static str, value: String) -> Stateful<Div>
 		.child(
 			gpui::div()
 				.debug_selector(move || format!("performance-{id}-label"))
-				.text_size(gpui::px(TEXT_SIZE))
-				.line_height(gpui::px(12.))
+				.text_size(typography::text_size(TEXT_SIZE))
+				.line_height(typography::text_size(12.))
 				.text_color(ui_theme::rgb(if id == "draw" { BLUE } else { TEXT_MUTED }))
 				.child(label),
 		)

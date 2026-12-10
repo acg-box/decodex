@@ -1,5 +1,5 @@
 //! Inline account Reset Cards. The service owns receipts and recovery.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{
 	collections::HashMap,
 	future::Future,
@@ -753,8 +753,8 @@ impl MenuPalette {
 			.border_1()
 			.border_color(border)
 			.bg(fill)
-			.font_family(ui_theme::FONT_FAMILY)
-			.text_size(gpui::px(11.))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(11.))
 			.text_color(ink.opacity(if phase == ChipPhase::Using { 0.75 } else { 1. }))
 			.opacity(if enabled || phase == ChipPhase::Using { 1. } else { 0.46 })
 			.when(enabled, |b| {
@@ -967,7 +967,7 @@ fn render_row(
 			.flex_wrap()
 			.items_center()
 			.gap_2()
-			.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
+			.text_size(typography::text_size(ui_theme::SETTINGS_HELP_SIZE))
 			.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 			.child(
 				gpui::div()
