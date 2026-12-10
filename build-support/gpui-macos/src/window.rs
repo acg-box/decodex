@@ -3612,8 +3612,11 @@ extern "C" fn window_did_move(this: &AnyObject, _: Sel, _: *mut AnyObject) {
 fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
     let mut lock = window_state.as_ref().lock();
     let scale_factor = lock.scale_factor();
-    let size = lock.content_size();
-    let drawable_size = size.to_device_pixels(scale_factor);
+    // The status panel keeps its rendering view taller than the window viewport.
+    // Preserve that allocation when AppKit reports a backing scale change.
+    let view_size = unsafe { lock.native_view.cast::<NSView>().as_ref() }.frame().size;
+    let drawable_size =
+        size(px(view_size.width as f32), px(view_size.height as f32)).to_device_pixels(scale_factor);
     let layer = lock.renderer.layer_ptr().cast::<AnyObject>();
     if !layer.is_null() {
         unsafe {
