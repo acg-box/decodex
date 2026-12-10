@@ -4476,10 +4476,33 @@
     ],
     "remaining_user_decision_count": 0
   },
+  "retained_session_controls": {
+    "delivery_reference": "https://github.com/acg-box/decodex/commit/c23aeb9cc5af7289e450c0dad120d4a91dbb1391",
+    "controls": [
+      {
+        "control": "Speed instruction for one new Subagent",
+        "contract": "Codex receives the optional tier for one spawn. The parent and a sibling without an explicit tier keep their existing speeds.",
+        "fixture": "crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs#installed_native_spawn_agent_scopes_service_tier_to_one_child"
+      },
+      {
+        "control": "Session settings confirmation",
+        "contract": "Apply the reviewed Reasoning effort and Subagent limit only to the current native session. Route the decision to the exact pending Codex request and preserve the saved configuration.",
+        "fixture": "crates/decodex-runtime/src/agent/tests/native_session_settings.rs#native_settings_approval_changes_only_the_current_session"
+      },
+      {
+        "control": "Assistant speed access",
+        "contract": "A user grant applies a bounded choice to future ordinary turns in eligible saved conversations. Scope and manual conversation locks take effect at admission. The user can undo or revoke the choice.",
+        "fixture": "crates/decodex-runtime/src/account_launch/agent_process_native_assistant_speed_tests.rs#installed_assistant_speed_changes_only_eligible_future_turns"
+      }
+    ],
+    "evidence": "automations/upstream/qualification.json",
+    "limits": "Each native fixture uses an explicit CLI, isolated state and a loopback provider. Desktop interaction, live providers and formal release acceptance have separate evidence."
+  },
   "retained_attached_forks": {
     "entrypoints": [
       "Completed input > Review > Choose Edit or Fork > Side chat",
-      "Agent preferences > Side chats > Open"
+      "Conversation settings > Side chats > Open or Archive",
+      "Archived > Restore"
     ],
     "contracts": [
       "Create one persistent native attachToSource fork from the reviewed completed source boundary. Source turn IDs retain provenance; child-visible history starts empty and subsequent child turns are independent. Native model context retains the source prefix. Reuse history/settings guards, durable intent and acknowledgement, preserve source provider, submit no turn during creation and leave source history unchanged.",
@@ -4487,7 +4510,7 @@
       "Attached forks start without the source Goal snapshot. The original retains its Goal. Do not combine attachToSource with deferGoalContinuation or ephemeral mode.",
       "Native ordinary thread/list omits attached forks. Use exact attachedToThreadId membership for archive observation and acknowledgement recovery, including empty forks. Failed metadata/filter reads remain unknown.",
       "List the 100 newest retained Decodex creation receipts for the source work, including uncertain, acknowledged and rejected states. Opening requires the current runtime and exact target binding. Preserve the source composer draft and never replay uncertain creation.",
-      "Closing a tab preserves the branch. Codex owns archive, restore and parent-deletion safeguards. A branch outside the active view must be restored in Codex before it can be reopened here."
+      "Closing a tab preserves the branch. Archive an idle saved branch by exact native identity. After native acknowledgement, remove it from active tabs and preserve its parent and history. Restore it from Archived before reopening it from the source. Codex owns archive, restore and parent-deletion safeguards."
     ],
     "symbols": [
       "AppServerClient::fork_thread_at_boundary",
@@ -4724,7 +4747,8 @@
       "scripts/vnext/run_native_regression.py": "5399e5ab4f636e04d754c3c2f80632e052f62679fe380e50958d6bb24e9b0bec"
     },
     "delivery_references": [
-      "https://github.com/acg-box/decodex/pull/2511"
+      "https://github.com/acg-box/decodex/pull/2511",
+      "https://github.com/acg-box/decodex/commit/c23aeb9cc5af7289e450c0dad120d4a91dbb1391"
     ],
     "delivery_state_source": "Read the linked public PR for merge state and exact-head checks; review, native qualification and delivery remain separate.",
     "current_compatibility": {
