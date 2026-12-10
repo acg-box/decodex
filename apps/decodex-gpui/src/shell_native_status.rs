@@ -1,4 +1,5 @@
 //! Keep notifications above native composer windows without moving the editor.
+use crate::ui_theme::typography;
 use gpui::{
 	self, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels,
 	Point, Render, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -14,7 +15,7 @@ use crate::{
 	shell::{self, Shell, ToggleContentFullscreen, forward_shell_action},
 	ui_motion,
 	ui_theme::{
-		self, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, FONT_FAMILY, TEXT, appearance,
+		self, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, TEXT, appearance,
 		native_material_panel::MaterialPanel,
 	},
 };
@@ -69,7 +70,7 @@ impl Render for StatusPanel {
 			.w_full()
 			.map(ui_theme::menu_outline)
 			.p(gpui::px(ui_theme::POPOVER_PADDING))
-			.font_family(FONT_FAMILY)
+			.font_family(typography::text_family())
 			.text_color(ui_theme::rgb(TEXT))
 			.track_focus(&self.focus)
 			.capture_any_mouse_down(cx.listener(|panel, event, window, cx| {

@@ -26,7 +26,6 @@ impl WorkspaceOverlay {
 			Self::Settings => "Settings",
 			Self::Report => "Document",
 			Self::Catalog(Catalog::Archived) => "Archived",
-			Self::Catalog(Catalog::Automations) => "Automations",
 			Self::Catalog(Catalog::Codex) => "Codex conversations",
 		}
 	}
@@ -38,14 +37,10 @@ impl Shell {
 			return;
 		}
 		self.agent.update(cx, |agent, _| agent.cancel_automation_jump());
-		if let Some(WorkspaceOverlay::Catalog(previous)) = self.overlay {
-			if previous == Catalog::Automations {
-				self.agent.update(cx, AgentSurface::close_automation_catalog);
-			} else if !matches!(overlay, WorkspaceOverlay::Catalog(_))
-				|| overlay == WorkspaceOverlay::Catalog(Catalog::Automations)
-			{
-				self.agent.update(cx, AgentSurface::close_catalog);
-			}
+		if matches!(self.overlay, Some(WorkspaceOverlay::Catalog(_)))
+			&& !matches!(overlay, WorkspaceOverlay::Catalog(_))
+		{
+			self.agent.update(cx, AgentSurface::close_catalog);
 		}
 		if self.overlay == Some(WorkspaceOverlay::Report) {
 			self.agent.update(cx, AgentSurface::close_report);
@@ -68,8 +63,6 @@ impl Shell {
 		match previous {
 			WorkspaceOverlay::Settings => self.leave_settings_section(cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, AgentSurface::close_report),
-			WorkspaceOverlay::Catalog(Catalog::Automations) =>
-				self.agent.update(cx, AgentSurface::close_automation_catalog),
 			WorkspaceOverlay::Catalog(_) => self.agent.update(cx, AgentSurface::close_catalog),
 		}
 		self.overlay_capture_focus = false;
@@ -182,11 +175,6 @@ impl Shell {
 			|_| {},
 		)
 		.with_modal_focus(self.overlay_focus.clone())
-		// The dialog observes Shell and AgentSurface changes through its content closure.
-		.reuse_content_with_key(
-			(overlay == WorkspaceOverlay::Catalog(Catalog::Automations))
-				.then(|| "automations-catalog".into()),
-		)
 		.on_escape(move |cx| {
 			let _ = escape.update(cx, |shell, cx| shell.escape_overlay(cx));
 		});

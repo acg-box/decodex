@@ -1,4 +1,5 @@
 //! Inline time range. Dragging previews the range; releasing applies one query.
+use crate::ui_theme::typography;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -267,8 +268,8 @@ impl Panel {
 					.h(gpui::px(if self.width >= 220. { 16. } else { 28. }))
 					.flex()
 					.justify_between()
-					.text_size(gpui::px(10.))
-					.line_height(gpui::px(13.))
+					.text_size(typography::text_size(10.))
+					.line_height(typography::text_size(13.))
 					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.children((0..2).map(|end| {
 						gpui::div()

@@ -13,7 +13,7 @@ use crate::{
 	shell::agent_surface::{
 		self, AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto,
 		AgentSnapshotDto, AgentSurface, AgentWorkItemDto, ComposerInput, Context, Entity, EntityId,
-		HistoryText, IdempotencyKey, Task, TimelineView, WireText, prompts,
+		HistoryText, IdempotencyKey, Task, TimelineView, WireText,
 	},
 	ui_feedback::Feedback,
 };
@@ -577,9 +577,7 @@ impl AgentSurface {
 			.native_agents
 			.input
 			.get_or_insert_with(|| {
-				let input = cx.new(|cx| {
-					ComposerInput::message(35, prompts::session_quote(), "Agent message", cx)
-				});
+				let input = cx.new(|cx| ComposerInput::message(35, "Message", "Agent message", cx));
 
 				cx.observe(&input, |_, _, cx| cx.notify()).detach();
 

@@ -36,21 +36,24 @@ fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestA
 	let entries = [
 		"navigation-command-entry",
 		"navigation-section-assistant",
+		"navigation-automations",
 		"navigation-section-pin",
 		"navigation-section-projects",
 		"navigation-section-chats",
 		"codex-conversations",
-		"navigation-automations",
 		"archive-browser",
 	]
 	.map(|id| visual.debug_bounds(id).unwrap());
 	for [above, below] in entries.array_windows() {
 		assert!(above.bottom() <= below.top(), "{above:?} must be above {below:?}");
 	}
-	let [_, assistant, pinned, _, _, codex, automations, archived] = entries;
-	assert_eq!(assistant.bottom(), pinned.top());
-	assert_eq!(codex.bottom(), automations.top());
-	assert_eq!(automations.bottom(), archived.top());
+	let [_, assistant, automations, pinned, _, _, codex, archived] = entries;
+	assert_eq!(assistant.bottom(), automations.top());
+	assert_eq!(
+		pinned.top() - automations.bottom(),
+		gpui::px(crate::ui_theme::NAVIGATION_UTILITY_GAP)
+	);
+	assert_eq!(codex.bottom(), archived.top());
 	let rail_center = pinned.left() + gpui::px(crate::ui_theme::CONTROL_SIZE / 2.);
 	let project = visual.debug_bounds("initial-project-navigation-project-0").unwrap();
 	assert!((project.center().x - rail_center).abs() <= gpui::px(0.5));
@@ -531,7 +534,7 @@ fn archive_error_stays_with_the_conversation_that_requested_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn long_sections_scroll_together_while_search_and_archived_stay_fixed(cx: &mut TestAppContext) {
+fn long_sections_scroll_below_the_fixed_primary_navigation(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(500.)));
 	surface.update(visual, |s, cx| {
@@ -548,14 +551,17 @@ fn long_sections_scroll_together_while_search_and_archived_stay_fixed(cx: &mut T
 	let search = visual.debug_bounds("navigation-command-entry").unwrap();
 	let archived = visual.debug_bounds("archive-browser").unwrap();
 	let assistant = visual.debug_bounds("navigation-section-assistant").unwrap();
+	let automations = visual.debug_bounds("navigation-automations").unwrap();
+	let pinned = visual.debug_bounds("navigation-section-pin").unwrap();
 	visual.simulate_event(gpui::ScrollEvent {
-		position: assistant.center(),
+		position: pinned.center(),
 		delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-350.))),
 		..Default::default()
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
 	assert!(visual.debug_bounds("navigation-chats-chat-0").unwrap().top() < latest.top());
-	assert!(visual.debug_bounds("navigation-section-assistant").unwrap().top() < assistant.top());
+	assert_eq!(visual.debug_bounds("navigation-section-assistant"), Some(assistant));
+	assert_eq!(visual.debug_bounds("navigation-automations"), Some(automations));
 	assert_eq!(visual.debug_bounds("navigation-command-entry"), Some(search));
 	assert_eq!(visual.debug_bounds("archive-browser"), Some(archived));
 }
@@ -746,6 +752,8 @@ fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &m
 		assert_eq!(visual.debug_bounds(icon).unwrap().center().x, rail.center().x);
 	}
 	let ids = [
+		"navigation-section-assistant",
+		"navigation-automations",
 		"navigation-section-pin",
 		"navigation-section-projects",
 		"project-header-navigation-project-0",
@@ -753,14 +761,14 @@ fn compact_sidebar_fully_covers_labels_and_centers_the_shared_icon_column(cx: &m
 		"navigation-section-chats",
 		"navigation-chats-research-chat",
 		"codex-conversations",
-		"navigation-automations",
 		"archive-browser",
 	];
 	let positions =
 		|v: &mut gpui::VisualTestContext| ids.map(|id| v.debug_bounds(id).unwrap().center().y);
 	let compact_positions = positions(visual);
-	let [.., codex, automations, archived] = compact_positions;
-	assert!(codex < automations && automations < archived);
+	let [assistant, automations, pinned, .., codex, archived] = compact_positions;
+	assert!(assistant < automations && automations < pinned);
+	assert!(codex < archived);
 	assert!(visual.debug_bounds("navigation-section-label-assistant").unwrap().left() >= right);
 	for name in ["suffix-project-navigation-project-0", "suffix-navigation-chats-research-chat"] {
 		assert!(visual.debug_bounds(name).is_none(), "{name} leaks into the compact rail");

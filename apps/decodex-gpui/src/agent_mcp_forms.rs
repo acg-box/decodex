@@ -1,9 +1,10 @@
 //! Explicit typed replies to live MCP elicitation requests.
-use std::rc::Rc;
+use crate::ui_theme::typography;
+use std::{collections::BTreeMap, rc::Rc};
 
 use super::requests::{parameter_label, readable_value};
 
-use gpui::{AnyElement, AppContext as _, Div, KeyDownEvent, Stateful};
+use gpui::{AnyElement, AppContext as _, Div, KeyDownEvent, Stateful, prelude::FluentBuilder as _};
 use reqwest::Url;
 use serde_json::Value;
 
@@ -22,6 +23,12 @@ use crate::{
 	ui_theme,
 };
 use decodex_protocol::McpFormField;
+
+const EFFORT: &str = "reasoning_effort";
+const EFFORT_TITLE: &str = "Reasoning effort";
+const SUBAGENT_LIMIT: &str = "max_concurrent_subagents";
+const NATIVE_LIMIT_TITLE: &str = "Maximum concurrent subagents";
+const LIMIT_TITLE: &str = "Subagent limit";
 
 impl AgentSurface {
 	fn mcp_request_is_current(&self, event: i64) -> bool {
@@ -53,13 +60,29 @@ impl AgentSurface {
 		};
 
 		if let Ok(fields) = decodex_protocol::mcp_request_fields(&value) {
-			for field in fields.into_iter().filter(|field| field.choices.is_empty()) {
-				self.mcp_inputs.insert(
-					field.id,
-					cx.new(|cx| {
-						ComposerInput::with_placeholder(40, "Your answer", "MCP form answer", cx)
-					}),
-				);
+			let session = session_settings_defaults(&value, &fields);
+			for field in fields {
+				let suggested = session.as_ref().and_then(|defaults| defaults.get(&field.id));
+				if field.choices.is_empty() {
+					let session_limit = session.is_some() && field.id == SUBAGENT_LIMIT;
+					let input = cx.new(|cx| {
+						let (placeholder, label) = if session_limit {
+							("Enter a limit", LIMIT_TITLE)
+						} else {
+							("Your answer", "MCP form answer")
+						};
+						let mut input = ComposerInput::with_placeholder(40, placeholder, label, cx);
+						if let Some(suggested) = suggested {
+							input.set_content(&suggested.to_string(), cx);
+						}
+						input
+					});
+					self.mcp_inputs.insert(field.id, input);
+				} else if let Some(suggested) = suggested
+					&& field.id != "scope"
+				{
+					self.mcp_answers.insert(field.id, suggested.clone());
+				}
 			}
 		}
 	}
@@ -95,7 +118,7 @@ impl AgentSurface {
 			return;
 		}
 
-		let fields = match decodex_protocol::mcp_request_fields(&value) {
+		let mut fields = match decodex_protocol::mcp_request_fields(&value) {
 			Ok(fields) => fields,
 			Err(message) => {
 				self.feedback = Feedback::error(message);
@@ -105,12 +128,21 @@ impl AgentSurface {
 				return;
 			},
 		};
+		let is_session_settings = session_settings_defaults(&value, &fields).is_some();
+		if is_session_settings
+			&& let Some(limit) = fields.iter_mut().find(|field| field.id == SUBAGENT_LIMIT)
+		{
+			limit.title = LIMIT_TITLE.into();
+		}
 		let result = (|| -> Result<Value, String> {
 			if fields.is_empty() {
 				return Ok(Value::Null);
 			}
 
 			let mut answers = self.mcp_answers.clone();
+			if is_session_settings {
+				answers.insert("scope".into(), serde_json::json!("now"));
+			}
 
 			for field in &fields {
 				if let Some(input) = self.mcp_inputs.get(&field.id) {
@@ -176,6 +208,11 @@ impl AgentSurface {
 			} else {
 				Err("This request needs another verification method.".into())
 			};
+		if let Ok(fields) = &fields
+			&& session_settings_defaults(value, fields).is_some()
+		{
+			return self.session_settings_panel(event, value, fields, cx);
+		}
 		let empty = fields.as_ref().is_ok_and(Vec::is_empty);
 		let tool = empty && value["_meta"]["codex_approval_kind"] == "mcp_tool_call";
 		let meta = &value["_meta"];
@@ -204,7 +241,7 @@ impl AgentSurface {
 		if tool && let Some(title) = title {
 			panel = panel.child(
 				gpui::div()
-					.text_size(gpui::px(13.))
+					.text_size(typography::text_size(13.))
 					.font_weight(gpui::FontWeight::SEMIBOLD)
 					.child(title.to_owned()),
 			);
@@ -253,6 +290,119 @@ impl AgentSurface {
 				s.submit_mcp_form(event, cx);
 				cx.stop_propagation();
 			}))
+			.into_any_element()
+	}
+
+	fn session_settings_panel(
+		&self,
+		event: i64,
+		request: &Value,
+		fields: &[McpFormField],
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let message = request["message"].as_str().unwrap_or_default();
+		let mut panel = gpui::div()
+			.id("session-settings-confirmation")
+			.debug_selector(|| "session-settings-confirmation".into())
+			.w_full()
+			.min_w_0()
+			.flex()
+			.flex_col()
+			.gap_3()
+			.p_3()
+			.rounded_md()
+			.border_1()
+			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.child(
+				gpui::div()
+					.font_weight(gpui::FontWeight::SEMIBOLD)
+					.child("Change settings for this conversation?"),
+			);
+		if let Some(effort) = fields.iter().find(|field| field.id == EFFORT) {
+			let current =
+				setting_change(message, EFFORT_TITLE).map(|(current, _)| setting_label(current));
+			let selected = self.mcp_answers.get(EFFORT);
+			let choices = effort.choices.iter().enumerate().map(|(index, choice)| {
+				let button = ui_theme::settings_button(
+					format!("session-settings-effort-{index}"),
+					setting_label(&choice.label),
+				)
+				.role(Role::RadioButton)
+				.aria_selected(selected == Some(&choice.value))
+				.when(selected == Some(&choice.value), |button| {
+					button.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL))
+				});
+				let value = choice.value.clone();
+				on_activate(button, cx, move |s, cx| {
+					if s.mcp_request_is_current(event) && s.mcp_form_event == Some(event) {
+						s.mcp_answers.insert(EFFORT.into(), value.clone());
+						cx.notify();
+					}
+				})
+			});
+			panel = panel.child(
+				gpui::div()
+					.flex()
+					.flex_col()
+					.gap_1()
+					.child(session_setting_heading(EFFORT_TITLE, current))
+					.child(
+						gpui::div()
+							.id("session-settings-effort")
+							.role(Role::RadioGroup)
+							.aria_label(EFFORT_TITLE)
+							.flex()
+							.flex_wrap()
+							.gap_1()
+							.children(choices),
+					),
+			);
+		}
+		if let Some(input) = self.mcp_inputs.get(SUBAGENT_LIMIT) {
+			let current =
+				setting_change(message, NATIVE_LIMIT_TITLE).map(|(current, _)| current.to_owned());
+			panel = panel.child(
+				gpui::div()
+					.flex()
+					.flex_col()
+					.gap_1()
+					.child(session_setting_heading(LIMIT_TITLE, current))
+					.child(agent_surface::muted(
+						"Maximum number of subagents that can run at once.",
+					))
+					.child(gpui::div().w(gpui::px(80.)).h(gpui::px(40.)).child(input.clone())),
+			);
+		}
+		panel
+			.child(
+				gpui::div()
+					.flex()
+					.flex_wrap()
+					.gap_2()
+					.child(request_button(
+						"session-settings-apply",
+						"Apply to this conversation",
+						true,
+						cx,
+						move |s, cx| s.submit_mcp_form(event, cx),
+					))
+					.child(request_button(
+						"session-settings-keep",
+						"Keep current settings",
+						false,
+						cx,
+						move |s, cx| {
+							if s.mcp_request_is_current(event) && s.mcp_form_event == Some(event) {
+								s.respond(
+									serde_json::json!({"action":"decline","content":null,"_meta":null})
+										.to_string(),
+									cx,
+								);
+							}
+						},
+					)),
+			)
+			.on_action(|_: &SubmitComposer, _, cx| cx.stop_propagation())
 			.into_any_element()
 	}
 
@@ -564,6 +714,81 @@ impl AgentSurface {
 	}
 }
 
+/// The pinned Codex settings tool has no MCP metadata and offers exactly the
+/// projected session choices. Suggested values are drafts for this form only.
+fn session_settings_defaults(
+	request: &Value,
+	fields: &[McpFormField],
+) -> Option<BTreeMap<String, Value>> {
+	let message = request["message"].as_str()?;
+	let changes = message.strip_prefix("Update my settings?\n\n")?;
+	if request["serverName"] != "codex_settings"
+		|| request["mode"] != "form"
+		|| !request["_meta"].is_null()
+		|| !(2..=3).contains(&fields.len())
+		|| fields.iter().any(|field| !field.required)
+		|| changes.lines().count() != fields.len() - 1
+	{
+		return None;
+	}
+	let scope = fields.iter().find(|field| field.id == "scope" && field.kind == "string")?;
+	if scope.choices.len() != 2 || scope.choices[0].value != "no" || scope.choices[1].value != "now"
+	{
+		return None;
+	}
+
+	let mut values = BTreeMap::from([("scope".into(), serde_json::json!("now"))]);
+	let properties = request.pointer("/requestedSchema/properties")?;
+	for field in fields.iter().filter(|field| field.id != "scope") {
+		let property = properties.get(&field.id)?;
+		let default = property.get("default")?;
+		let (_, proposed) = setting_change(changes, &field.title)?;
+		match field.id.as_str() {
+			EFFORT
+				if field.title == EFFORT_TITLE
+					&& field.kind == "string"
+					&& property["enum"].is_array()
+					&& default == proposed => {},
+			SUBAGENT_LIMIT
+				if field.title == NATIVE_LIMIT_TITLE
+					&& field.kind == "integer"
+					&& property["minimum"] == 1
+					&& default.as_u64() == Some(proposed.parse().ok()?) => {},
+			_ => return None,
+		}
+		values.insert(field.id.clone(), default.clone());
+	}
+	decodex_protocol::mcp_form_content(fields, &values).ok()?;
+	Some(values)
+}
+
+fn setting_change<'a>(message: &'a str, label: &str) -> Option<(&'a str, &'a str)> {
+	message.lines().find_map(|line| {
+		let change = line.strip_prefix(label)?.strip_prefix(" · ")?;
+		change.split_once(" → ")
+	})
+}
+
+fn setting_label(value: &str) -> String {
+	if value == "xhigh" {
+		return "Extra high".into();
+	}
+	let mut chars = value.chars();
+	let Some(first) = chars.next() else { return String::new() };
+	format!("{}{}", first.to_uppercase(), chars.as_str())
+}
+
+fn session_setting_heading(label: &'static str, current: Option<String>) -> Div {
+	gpui::div()
+		.flex()
+		.flex_wrap()
+		.items_center()
+		.justify_between()
+		.gap_1()
+		.child(label)
+		.children(current.map(|current| agent_surface::muted(format!("Currently {current}"))))
+}
+
 /// Native display parameters can omit or redact values from the raw arguments.
 fn display_params(meta: &Value) -> Vec<(&str, &str, &Value)> {
 	let display = meta["tool_params_display"]
@@ -697,7 +922,7 @@ fn mcp_account_label(value: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-	use gpui::AppContext as _;
+	use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window};
 
 	use crate::shell::agent_surface::mcp_forms::{self, AgentRequestResult, AgentSurface, Value};
 	#[cfg(test)]
@@ -706,6 +931,87 @@ mod tests {
 		AgentWorkStatusDto,
 	};
 	use decodex_protocol::{AgentPendingEventDto, AgentWorkKindDto};
+
+	struct SettingsConfirmation {
+		surface: Entity<AgentSurface>,
+		form: Value,
+	}
+
+	impl Render for SettingsConfirmation {
+		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+			self.surface.update(cx, |surface, cx| surface.mcp_form_panel(7, &self.form, None, cx))
+		}
+	}
+
+	fn session_settings_request(event_id: i64, form: &Value) -> AgentRequestResult {
+		AgentRequestResult::Available {
+			event_id,
+			work_id: "root".into(),
+			method: "mcpServer/elicitation/request".into(),
+			request_json: decodex_protocol::AgentRequestText::new(form.to_string()).unwrap(),
+		}
+	}
+
+	#[gpui::test]
+	fn native_session_settings_show_editable_drafts_and_two_decisions(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let form = serde_json::json!({
+			"serverName":"codex_settings", "mode":"form",
+			"message":"Update my settings?\n\nReasoning effort · medium → high\nMaximum concurrent subagents · 3 → 4",
+			"requestedSchema":{
+				"type":"object", "required":["scope","reasoning_effort","max_concurrent_subagents"],
+				"properties":{
+					"scope":{"type":"string","title":"Your choice","oneOf":[{"const":"no","title":"Keep current settings"},{"const":"now","title":"Apply for this session"}]},
+					"reasoning_effort":{"type":"string","title":"Reasoning effort","enum":["low","medium","high"],"default":"high"},
+					"max_concurrent_subagents":{"type":"integer","title":"Maximum concurrent subagents","minimum":1,"default":4}
+				}
+			}
+		});
+		let (view, visual) = cx.add_window_view(|_, cx| {
+			let surface = cx.new(AgentSurface::new);
+			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+			surface.update(cx, |s, cx| {
+				let request = session_settings_request(7, &form);
+				s.prepare_mcp_inputs(&request, cx);
+				s.request = Some(request);
+				s.selected = Some("root".into());
+				assert_eq!(s.mcp_answers[mcp_forms::EFFORT], "high");
+				assert_eq!(s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT].read(cx).content(), "4");
+			});
+			SettingsConfirmation { surface, form: form.clone() }
+		});
+		let surface = view.update(visual, |view, _| view.surface.clone());
+		visual.update(crate::ui_frame::draw_current_frame);
+		let apply =
+			visual.debug_bounds("session-settings-apply").expect("apply to this conversation");
+		assert!(visual.debug_bounds("session-settings-keep").is_some());
+		for redundant in ["mcp-submit", "mcp-cancel", "mcp-decline", "mcp-7-scope-0"] {
+			assert!(visual.debug_bounds(redundant).is_none());
+		}
+		let low = visual.debug_bounds("session-settings-effort-0").expect("low reasoning");
+		visual.simulate_click(low.center(), gpui::Modifiers::default());
+		surface.update(visual, |s, cx| {
+			assert_eq!(s.mcp_answers[mcp_forms::EFFORT], "low");
+			s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT]
+				.update(cx, |input, cx| input.set_content("", cx));
+		});
+		visual.simulate_click(apply.center(), gpui::Modifiers::default());
+		surface.update(visual, |s, cx| {
+			assert_eq!(s.feedback.message, "Subagent limit is required.");
+			s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT]
+				.update(cx, |input, cx| input.set_content("5", cx));
+		});
+		visual.simulate_click(apply.center(), gpui::Modifiers::default());
+		surface.update(visual, |s, cx| {
+			assert_eq!(s.feedback.message, "No service profile is configured.");
+			let mut generic = form;
+			generic["serverName"] = serde_json::json!("other_server");
+			s.prepare_mcp_inputs(&session_settings_request(8, &generic), cx);
+			assert!(s.mcp_answers.is_empty());
+			assert!(s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT].read(cx).content().is_empty());
+		});
+	}
 
 	#[test]
 	fn tool_arguments_prefer_native_display_values() {

@@ -1,4 +1,5 @@
 //! Share one anchored native popover for model, permission and speed choices.
+use crate::ui_theme::typography;
 use gpui::{
 	AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels, Render,
 	Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
@@ -15,9 +16,7 @@ use crate::{
 		forward_shell_action,
 	},
 	ui_motion,
-	ui_theme::{
-		self, BODY_SIZE, FONT_FAMILY, TEXT, appearance, native_material_panel::MaterialPanel,
-	},
+	ui_theme::{self, BODY_SIZE, TEXT, appearance, native_material_panel::MaterialPanel},
 };
 
 #[derive(Default)]
@@ -41,6 +40,7 @@ struct Placement {
 	anchor: Bounds<Pixels>,
 	viewport: Size<Pixels>,
 	width: f32,
+	below: bool,
 }
 
 struct ComposerMenu {
@@ -68,6 +68,7 @@ impl ComposerMenu {
 				self.height,
 				placement.width,
 				placement.viewport,
+				placement.below,
 			)) {
 			window.bounds_changed(cx);
 		}
@@ -92,8 +93,8 @@ impl Render for ComposerMenu {
 		let content = gpui::div()
 			.w_full()
 			.map(ui_theme::menu_outline)
-			.font_family(FONT_FAMILY)
-			.text_size(gpui::px(BODY_SIZE))
+			.font_family(typography::text_family())
+			.text_size(typography::text_size(BODY_SIZE))
 			.text_color(ui_theme::rgb(TEXT))
 			.capture_any_mouse_down(cx.listener(|menu, event, window, cx| {
 				if crate::shell::navigation::forward_mouse_navigation(
@@ -193,17 +194,23 @@ impl AgentSurface {
 
 	pub(crate) fn prepare_native_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let menu = self.composer_menu.or(self.composer_menu_content);
-		let anchor = self
-			.native_controls
-			.composer
-			.bounds
-			.zip(
-				menu.and_then(|menu| {
-					self.menu_trigger_bounds.get(composer::composer_menu_trigger(menu))
+		let below = menu == Some("agent-settings");
+		let anchor = if below {
+			self.conversation_settings_anchor.map(|(anchor, _)| anchor)
+		} else {
+			self.native_controls
+				.composer
+				.bounds
+				.zip(
+					menu.and_then(|menu| {
+						self.menu_trigger_bounds.get(composer::composer_menu_trigger(menu))
+					})
+					.copied(),
+				)
+				.map(|(composer, trigger)| {
+					Bounds::new(composer.origin + trigger.origin, trigger.size)
 				})
-				.copied(),
-			)
-			.map(|(composer, trigger)| Bounds::new(composer.origin + trigger.origin, trigger.size));
+		};
 		let active = ui_motion::application_active();
 		let available = self.composer_unavailable_reason().is_none()
 			&& (menu != Some("model") || self.composer_models(cx).is_some());
@@ -220,6 +227,7 @@ impl AgentSurface {
 				anchor,
 				viewport: window.viewport_size(),
 				width: composer::composer_menu_width(menu),
+				below,
 			});
 
 			cx.defer(move |cx| {

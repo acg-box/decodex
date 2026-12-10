@@ -12,6 +12,7 @@ mod dictation_capture;
 #[path = "native_voice_transport.rs"]
 mod transport;
 
+use crate::ui_theme::typography;
 #[cfg(all(target_os = "macos", not(test)))] use std::os::unix::ffi::OsStrExt as _;
 use std::{
 	array,
@@ -811,7 +812,7 @@ impl AgentSurface {
 					.flex()
 					.items_center()
 					.justify_center()
-					.text_size(gpui::px(11.))
+					.text_size(typography::text_size(11.))
 					.role(Role::Status)
 					.w_full()
 					.min_w_0()
@@ -924,7 +925,7 @@ impl AgentSurface {
 				.flex()
 				.items_center()
 				.gap(gpui::px(8.))
-				.text_size(gpui::px(11.))
+				.text_size(typography::text_size(11.))
 				.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 				.child(
 					gpui::div()

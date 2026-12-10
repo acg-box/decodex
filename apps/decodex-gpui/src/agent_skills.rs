@@ -1,4 +1,5 @@
 //! Select native skill references for the existing composer and draft owner.
+use crate::ui_theme::typography;
 use gpui::{AnyElement, AppContext as _};
 use tokio::runtime::Builder;
 
@@ -262,14 +263,14 @@ impl AgentSurface {
 					.child(
 						gpui::div()
 							.px_2()
-							.text_size(gpui::px(10.))
+							.text_size(typography::text_size(10.))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(skill.description.as_str().to_owned()),
 					)
 					.child(
 						gpui::div()
 							.px_2()
-							.text_size(gpui::px(9.))
+							.text_size(typography::text_size(9.))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(skill.path.as_str().to_owned()),
 					),

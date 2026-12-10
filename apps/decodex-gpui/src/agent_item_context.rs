@@ -1,4 +1,5 @@
 //! Locate native items in the conversation, reading an anchor only when needed.
+use crate::ui_theme::typography;
 use std::{
 	collections::BTreeSet,
 	time::{Duration, Instant},
@@ -252,10 +253,9 @@ impl AgentSurface {
 			.border_l_2()
 			.pl_2()
 			.border_color(color)
-			.children(
-				excerpt
-					.map(|line| gpui::div().text_size(gpui::px(12.)).text_color(color).child(line)),
-			)
+			.children(excerpt.map(|line| {
+				gpui::div().text_size(typography::text_size(12.)).text_color(color).child(line)
+			}))
 			.child(body)
 			.into_any_element()
 	}

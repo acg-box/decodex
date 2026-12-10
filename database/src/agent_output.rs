@@ -174,6 +174,7 @@ const AUTOMATION_RUN_SOURCES: &str = "
 			HAVING count(DISTINCT evidence.thread)=1
 		) AS native
 		FROM occurrences o
+		WHERE ?3 IS NULL OR (o.work_item_id=?3 AND o.kind=?4 AND o.task_id IS ?5)
 	)";
 
 fn followup_receipt(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentScheduledFollowupReceipt> {
@@ -712,10 +713,50 @@ impl SqliteStore {
 		before: Option<i64>,
 		limit: usize,
 	) -> Result<Vec<AgentAutomationRunReceipt>, StoreError> {
+		self.read_automation_history(before, limit, None).await
+	}
+
+	/// Read historical deliveries for one original schedule scope, regardless of the receiver.
+	pub async fn read_agent_automation_schedule_history(
+		&self,
+		kind: AgentScheduledFollowupKind,
+		owner: String,
+		task_id: Option<String>,
+		before: Option<i64>,
+		limit: usize,
+	) -> Result<Vec<AgentAutomationRunReceipt>, StoreError> {
+		let valid_task = match (kind, &task_id) {
+			(AgentScheduledFollowupKind::WorkCheck, None) => true,
+			(
+				AgentScheduledFollowupKind::Agent | AgentScheduledFollowupKind::Assistant,
+				Some(id),
+			) => (1..=128).contains(&id.len()),
+			_ => false,
+		};
+		if owner.is_empty() || !valid_task {
+			return Err(StoreError::InvalidInput("invalid automation schedule"));
+		}
+		let kind = match kind {
+			AgentScheduledFollowupKind::Agent => "agent_wake_due",
+			AgentScheduledFollowupKind::Assistant => "assistant_wake_due",
+			AgentScheduledFollowupKind::WorkCheck => "followup_due",
+		};
+		self.read_automation_history(before, limit, Some((owner, kind, task_id))).await
+	}
+
+	async fn read_automation_history(
+		&self,
+		before: Option<i64>,
+		limit: usize,
+		schedule: Option<(String, &'static str, Option<String>)>,
+	) -> Result<Vec<AgentAutomationRunReceipt>, StoreError> {
 		if before.is_some_and(|id| id <= 0) || !(1..=100).contains(&limit) {
 			return Err(StoreError::InvalidInput("invalid automation history page"));
 		}
 		self.run(move |connection| {
+			let (owner, kind, task_id) = schedule.as_ref().map_or((None, None, None), |schedule| {
+				(Some(schedule.0.as_str()), Some(schedule.1), schedule.2.as_deref())
+			});
 			connection
 				.prepare(&format!(
 					"{HISTORY_FOLLOWUP_DELIVERIES}, {SCHEDULED_FOLLOWUP_OCCURRENCES}, {AUTOMATION_RUN_SOURCES}
@@ -729,7 +770,7 @@ impl SqliteStore {
 					ORDER BY o.id DESC LIMIT ?2"
 				))
 				.map_err(error::sqlite_error)?
-				.query_map(rusqlite::params![before, limit as u16], |row| {
+				.query_map(rusqlite::params![before, limit as u16, owner, kind, task_id], |row| {
 					let status = match row.get_ref(10)? {
 						rusqlite::types::ValueRef::Text(b"completed") =>
 							AgentAutomationOutcome::Completed,

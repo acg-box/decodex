@@ -1,5 +1,6 @@
 //! Inline composition boundary for the Agent editor.
 
+use crate::ui_theme::typography;
 use gpui::{
 	self, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
 	Focusable, KeyDownEvent, MouseButton, Pixels, Render, Role, StatefulInteractiveElement as _,
@@ -22,7 +23,7 @@ use crate::{
 	ui_motion,
 	ui_theme::{
 		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
-		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, FONT_FAMILY, TEXT, appearance,
+		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, TEXT, appearance,
 		material::Surface,
 		native_material_panel::{self, InlineMaterial},
 	},
@@ -147,7 +148,7 @@ impl Render for ComposerRenderer {
 
 		let root = gpui::div()
 			.w_full()
-			.font_family(FONT_FAMILY)
+			.font_family(typography::text_family())
 			.capture_key_down(move |event: &KeyDownEvent, _, cx| {
 				if !event.is_held
 					&& crate::shell::shortcuts::matches(
@@ -166,7 +167,7 @@ impl Render for ComposerRenderer {
 			.on_mouse_down(MouseButton::Left, move |_, _, cx| {
 				forward(parent, &DismissStatus, cx);
 			})
-			.text_size(gpui::px(BODY_SIZE))
+			.text_size(typography::text_size(BODY_SIZE))
 			.text_color(ui_theme::rgb(TEXT))
 			.id("native-composer-focus-panel")
 			.capture_any_mouse_down(move |event, window, cx| {

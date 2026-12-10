@@ -1,6 +1,7 @@
 //! A character speaks above its head; its stable identity stays at its feet.
 #[path = "agent_relation_rows.rs"] mod information_rows;
 
+use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
 	PathBuilder, RenderOnce, Role, SharedString, Stateful, Window, WindowTextSystem,
@@ -15,7 +16,7 @@ use crate::{
 		stream::{self, Frame, LINE},
 	},
 	ui_motion::{self, SmoothControl as _},
-	ui_theme::{self, BLUE, FONT_FAMILY, HOVER_FILL, foreground::SECONDARY},
+	ui_theme::{self, BLUE, HOVER_FILL, foreground::SECONDARY},
 };
 
 #[derive(IntoElement)]
@@ -194,7 +195,7 @@ impl RenderOnce for Header {
 			.w_full()
 			.h(gpui::px(layout.header_height(count)))
 			.relative()
-			.font_family(FONT_FAMILY)
+			.font_family(typography::text_family())
 			.font_weight(FontWeight::NORMAL)
 			.flex_none()
 			.flex()

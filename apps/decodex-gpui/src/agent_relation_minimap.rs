@@ -1,4 +1,5 @@
 //! A bounded overview of the real graph. Navigation never opens or sends to a chat.
+use crate::ui_theme::typography;
 use std::time::Instant;
 
 use gpui::{Div, KeyDownEvent, Pixels, Point, Stateful};
@@ -303,8 +304,8 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.justify_center()
-			.font_family("Menlo")
-			.text_size(gpui::px(9.))
+			.font_family(typography::code_family())
+			.text_size(typography::code_size(9.))
 			.text_color(ui_theme::rgb(
 				if self.work_board.view.picked_agent.as_ref() == Some(&node.key) {
 					BLUE

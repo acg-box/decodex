@@ -1,5 +1,6 @@
 //! Diagnostic actions and grouped results.
 
+use crate::ui_theme::typography;
 use std::rc::Rc;
 
 use gpui::{
@@ -97,8 +98,8 @@ pub(super) fn controls(
 pub(super) fn title() -> Stateful<Div> {
 	ui_theme::settings_title("Diagnostics")
 		.debug_selector(|| "health-page-title".into())
-		.text_size(gpui::px(16.))
-		.line_height(gpui::px(22.))
+		.text_size(typography::text_size(16.))
+		.line_height(typography::text_size(22.))
 		.font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -276,8 +277,8 @@ fn report_content(shell: &Shell) -> AnyElement {
 			presentation.tone.icon(),
 		)
 		.debug_selector(|| "health-query-status".into())
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.line_height(gpui::px(18.))
+		.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+		.line_height(typography::text_size(18.))
 		.min_h(gpui::px(32.)),
 	);
 
@@ -447,7 +448,7 @@ fn detail_value_row(label: &'static str, value: String) -> AnyElement {
 		.child(
 			ui_theme::settings_description(value)
 				.debug_selector(move || format!("health-value-{label}"))
-				.line_height(gpui::px(18.))
+				.line_height(typography::text_size(18.))
 				.min_w_0()
 				.max_w(gpui::relative(0.65))
 				.whitespace_nowrap()
@@ -602,7 +603,7 @@ fn status_value(id: impl Into<gpui::SharedString>, status: shell::HealthPresenta
 		.items_center()
 		.gap_1()
 		.child(ui_feedback::status_indicator(id, status.label, status.tone))
-		.child(ui_theme::settings_description(status.label).line_height(gpui::px(18.)))
+		.child(ui_theme::settings_description(status.label).line_height(typography::text_size(18.)))
 }
 
 fn component_section(

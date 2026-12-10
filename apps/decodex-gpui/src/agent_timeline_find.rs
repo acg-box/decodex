@@ -1,4 +1,5 @@
 //! Search native messages and retained local activity in the current conversation.
+use crate::ui_theme::typography;
 use std::{
 	cell::{Cell, RefCell},
 	collections::BTreeSet,
@@ -585,7 +586,7 @@ impl AgentSurface {
 						.max_w_full()
 						.px_1()
 						.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-						.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
+						.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
 						.truncate()
 						.when(has_selection, |label| {
 							label
@@ -1279,7 +1280,7 @@ impl AgentSurface {
 			.children(self.find_current_excerpt(entry, false).map(|line| {
 				gpui::div()
 					.text_color(ui_theme::rgb(ui_theme::ACCENT))
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.child(line)
 			}))
 			.child(body)

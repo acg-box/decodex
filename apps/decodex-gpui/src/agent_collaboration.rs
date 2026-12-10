@@ -1,6 +1,7 @@
 //! Source-backed collaboration across chats, with the existing conversation owners.
 #[path = "agent_collaboration_cases.rs"] mod cases;
 
+use crate::ui_theme::typography;
 use std::{
 	collections::{BTreeMap, BTreeSet},
 	rc::Rc,
@@ -470,8 +471,8 @@ impl AgentSurface {
 			.gap(gpui::px(6.))
 			.rounded(gpui::px(6.))
 			.bg(ui_theme::rgba(HOVER_FILL))
-			.text_size(gpui::px(METRIC_SIZE))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(METRIC_SIZE))
+			.line_height(typography::text_size(18.))
 			.font_weight(FontWeight::MEDIUM)
 			.text_color(ui_theme::rgb(PRIMARY))
 			.cursor_pointer()

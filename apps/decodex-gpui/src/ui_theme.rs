@@ -15,6 +15,7 @@ pub(crate) mod native_bridge;
 #[cfg(all(target_os = "macos", not(test)))]
 #[path = "native_material_panel.rs"]
 pub(crate) mod native_material_panel;
+#[path = "ui_typography.rs"] pub(crate) mod typography;
 #[path = "window_chrome.rs"] pub(crate) mod window_chrome;
 #[path = "window_material.rs"] pub(crate) mod window_material;
 pub(crate) mod foreground {
@@ -51,6 +52,9 @@ use material::Surface;
 
 pub(crate) const FONT_FAMILY: &str = ".SystemUIFont";
 pub(crate) const BODY_SIZE: f32 = 12.5;
+// PT Mono has a smaller x-height than the system face at the same point size.
+pub(crate) const CODE_FONT_FAMILY: &str = "PT Mono";
+pub(crate) const CODE_BLOCK_SIZE: f32 = BODY_SIZE;
 pub(crate) const COMPACT_BODY_SIZE: f32 = 12.;
 pub(crate) const COMPACT_BODY_LINE_HEIGHT: f32 = 18.;
 pub(crate) const CONTROL_LABEL_SIZE: f32 = BODY_SIZE - 1.;
@@ -62,7 +66,7 @@ pub(crate) const TREE_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const CONVERSATION_TAB_SIZE: f32 = 28.0;
 pub(crate) const CONVERSATION_TAB_GAP: f32 = 2.0;
 pub(crate) const SIDEBAR_INSET: f32 = 6.0;
-pub(crate) const MESSAGE_GAP: f32 = 20.0;
+pub(crate) const MESSAGE_GAP: f32 = 24.0;
 /// Execution steps and their answer form one reading group.
 pub(crate) const PROCESS_CONTENT_GAP: f32 = 6.;
 pub(crate) const PROCESS_STEP_GAP: f32 = 6.;
@@ -99,7 +103,7 @@ pub(crate) const MAIN_WINDOW_MIN_WIDTH: f32 = 480.;
 pub(crate) const MAIN_WINDOW_MIN_HEIGHT: f32 = 360.;
 pub(crate) const WORKSPACE_RADIUS: f32 = 16.0;
 pub(crate) const CONVERSATION_HEADER_HEIGHT: f32 = 36.0;
-// Conversation text and composer share a bounded, responsive reading column.
+// Composer, find, and loading views use a bounded width.
 pub(crate) const CONVERSATION_WIDTH: f32 = 880.0;
 pub(crate) const CONVERSATION_INSET: f32 = 16.0;
 pub(crate) const COMPOSER_RADIUS: f32 = 14.0;
@@ -108,12 +112,17 @@ pub(crate) const COMPOSER_TEXT_INSET: f32 = 9.0;
 pub(crate) const COMPOSER_TEXT_TOP_INSET: f32 = 5.0;
 pub(crate) const COMPOSER_TEXT_BOTTOM_INSET: f32 = 3.0;
 pub(crate) const COMPOSER_SUGGESTION_GAP: f32 = 6.0;
+// The leading 24-point target contains about 10 points of visible plus artwork.
+// Match that optical inset at the edge of the filled trailing button.
+pub(crate) const COMPOSER_PRIMARY_INSET: f32 = CONTROL_MARGIN + (CHROME_CONTROL_SIZE - 10.0) / 2.0;
 // A one-line editor and its toolbar keep the same footprint in read-only states.
 pub(crate) const COMPOSER_MIN_HEIGHT: f32 = BODY_LINE_HEIGHT
 	+ COMPOSER_TEXT_TOP_INSET
 	+ COMPOSER_TEXT_BOTTOM_INSET
 	+ CONTROL_SIZE
-	+ 2.0 * (CONTROL_MARGIN + 1.0);
+	+ CONTROL_MARGIN
+	+ COMPOSER_PRIMARY_INSET
+	+ 2.0;
 pub(crate) const COMPOSER_TOP_GAP: f32 = 8.0;
 pub(crate) const COMPOSER_BOTTOM_GAP: f32 = 12.0;
 // Settings use readable form text and one bounded content width.
@@ -139,7 +148,7 @@ pub(crate) const NAVIGATION_ACTION_SIZE: f32 = 14.0;
 pub(crate) const NAVIGATION_UTILITY_GAP: f32 = 12.0;
 pub(crate) fn navigation_category_label(label: gpui::Div) -> gpui::Div {
 	label
-		.text_size(gpui::px(NAVIGATION_SECTION_SIZE))
+		.text_size(typography::text_size(NAVIGATION_SECTION_SIZE))
 		.font_weight(gpui::FontWeight::MEDIUM)
 		.text_color(ColorScheme::current().navigation_heading())
 }
@@ -206,8 +215,8 @@ pub(crate) fn shortcut_keycap(label: impl Into<gpui::SharedString>) -> Div {
 		.border(gpui::px(0.5))
 		.border_color(rgb(TEXT).opacity(0.24))
 		.bg(rgb(TEXT).opacity(0.06))
-		.text_size(gpui::px(CAPTION_SIZE))
-		.line_height(gpui::px(CAPTION_LINE_HEIGHT))
+		.text_size(typography::text_size(CAPTION_SIZE))
+		.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 		.text_color(rgb(TEXT).opacity(0.85))
 		.child(label.into())
 }
@@ -231,8 +240,8 @@ pub(crate) fn tabular_figures() -> gpui::FontFeatures {
 /// Compact times and counters share type, numeric alignment and hierarchy.
 pub(crate) fn metric_text() -> Div {
 	gpui::div()
-		.text_size(gpui::px(CAPTION_SIZE))
-		.line_height(gpui::px(CAPTION_LINE_HEIGHT))
+		.text_size(typography::text_size(CAPTION_SIZE))
+		.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 		.font_weight(FontWeight::NORMAL)
 		.font_features(tabular_figures())
 }
@@ -285,12 +294,12 @@ pub(crate) fn menu_row(id: impl Into<gpui::SharedString>, enabled: bool) -> Stat
 		.tab_stop(enabled)
 		.w_full()
 		.min_w_0()
-		.min_h(gpui::px(CONTROL_SIZE))
+		.min_h(typography::control_height(CONTROL_SIZE))
 		.px(gpui::px(POPOVER_PADDING))
 		.py(gpui::px(4.))
 		.rounded(gpui::px(6.))
-		.text_size(gpui::px(COMPACT_BODY_SIZE))
-		.line_height(gpui::px(18.))
+		.text_size(typography::text_size(COMPACT_BODY_SIZE))
+		.line_height(typography::text_size(18.))
 		.text_color(rgb(TEXT))
 		.when(enabled, |d| {
 			d.cursor_pointer()
@@ -319,9 +328,14 @@ pub(crate) fn menu_section(label: &'static str, content: impl IntoElement) -> Di
 		.gap(gpui::px(3.))
 		.child(
 			gpui::div()
-				.px(gpui::px(8.))
-				.text_size(gpui::px(CAPTION_SIZE))
-				.text_color(rgb(TEXT_MUTED))
+				.px(gpui::px(POPOVER_PADDING))
+				.h(typography::control_height(TREE_ROW_HEIGHT))
+				.flex()
+				.items_center()
+				.text_size(typography::text_size(COMPACT_BODY_SIZE))
+				.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
+				.font_weight(FontWeight::MEDIUM)
+				.text_color(rgb(TEXT))
 				.child(label),
 		)
 		.child(content)
@@ -432,9 +446,9 @@ pub(crate) fn workspace_surface() -> Div {
 /// Keep detached workspace content on the same reading baseline as docked panes.
 pub(crate) fn workspace_panel_content() -> Div {
 	gpui::div()
-		.font_family(FONT_FAMILY)
-		.text_size(gpui::px(BODY_SIZE))
-		.line_height(gpui::px(BODY_LINE_HEIGHT))
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(BODY_SIZE))
+		.line_height(typography::text_size(BODY_LINE_HEIGHT))
 		.text_color(rgb(TEXT))
 }
 
@@ -450,8 +464,8 @@ pub(crate) fn settings_row() -> Div {
 		.flex()
 		.items_center()
 		.gap(gpui::px(16.0))
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.line_height(gpui::px(18.0))
+		.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+		.line_height(typography::text_size(18.0))
 		.text_color(rgb(TEXT))
 }
 
@@ -479,8 +493,8 @@ pub(crate) fn settings_section_title(title: &'static str) -> Stateful<Div> {
 		.role(Role::Heading)
 		.aria_level(2)
 		.aria_label(title)
-		.text_size(gpui::px(SETTINGS_SECTION_SIZE))
-		.line_height(gpui::px(18.0))
+		.text_size(typography::text_size(SETTINGS_SECTION_SIZE))
+		.line_height(typography::text_size(18.0))
 		.font_weight(FontWeight::MEDIUM)
 		.text_color(rgb(TEXT_MUTED))
 		.child(title)
@@ -488,8 +502,8 @@ pub(crate) fn settings_section_title(title: &'static str) -> Stateful<Div> {
 
 pub(crate) fn settings_description(text: impl Into<gpui::SharedString>) -> Div {
 	gpui::div()
-		.text_size(gpui::px(SETTINGS_HELP_SIZE))
-		.line_height(gpui::px(16.5))
+		.text_size(typography::text_size(SETTINGS_HELP_SIZE))
+		.line_height(typography::text_size(16.5))
 		.text_color(rgb(TEXT_MUTED))
 		.child(text.into())
 }
@@ -499,8 +513,8 @@ pub(crate) fn settings_field(label: &'static str, input: impl IntoElement) -> Di
 		.gap(gpui::px(5.))
 		.child(
 			gpui::div()
-				.text_size(gpui::px(SETTINGS_HELP_SIZE))
-				.line_height(gpui::px(16.5))
+				.text_size(typography::text_size(SETTINGS_HELP_SIZE))
+				.line_height(typography::text_size(16.5))
 				.text_color(rgb(TEXT))
 				.child(label),
 		)
@@ -513,8 +527,8 @@ pub(crate) fn settings_title(title: &'static str) -> Stateful<Div> {
 		.role(Role::Heading)
 		.aria_level(1)
 		.aria_label(title)
-		.text_size(gpui::px(14.0))
-		.line_height(gpui::px(20.0))
+		.text_size(typography::text_size(14.0))
+		.line_height(typography::text_size(20.0))
 		.font_weight(FontWeight::MEDIUM)
 		.text_color(rgb(TEXT))
 		.child(title)
@@ -533,8 +547,8 @@ pub(crate) fn settings_label(
 		.gap(gpui::px(2.0))
 		.child(
 			gpui::div()
-				.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-				.line_height(gpui::px(18.0))
+				.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+				.line_height(typography::text_size(18.0))
 				.child(title.into()),
 		)
 		.when(!description.is_empty(), |label| label.child(settings_description(description)))
@@ -573,8 +587,8 @@ pub(crate) fn settings_detail(content: impl IntoElement) -> Div {
 		.border_t_1()
 		.border_color(rgba(PANEL_DIVIDER))
 		.p(gpui::px(14.))
-		.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-		.line_height(gpui::px(18.))
+		.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+		.line_height(typography::text_size(18.))
 		.text_color(rgb(TEXT))
 		.child(content)
 }
@@ -633,7 +647,7 @@ pub(crate) fn settings_button_base(
 		.role(Role::Button)
 		.aria_label(label.clone())
 		.tab_index(0)
-		.h(gpui::px(SETTINGS_CONTROL_HEIGHT))
+		.h(typography::control_height(SETTINGS_CONTROL_HEIGHT))
 		.px(gpui::px(8.0))
 		.flex_none()
 		.flex()
@@ -643,8 +657,8 @@ pub(crate) fn settings_button_base(
 		.border(gpui::px(0.5))
 		.border_color(rgba(PANEL_DIVIDER))
 		.bg(rgb(TEXT).opacity(0.025))
-		.text_size(gpui::px(CONTROL_LABEL_SIZE))
-		.line_height(gpui::px(16.0))
+		.text_size(typography::text_size(CONTROL_LABEL_SIZE))
+		.line_height(typography::text_size(16.0))
 		.text_color(rgb(TEXT))
 		.child(gpui::div().min_w_0().truncate().child(label))
 }

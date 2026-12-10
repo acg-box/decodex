@@ -1,4 +1,5 @@
 //! Compact, anchored navigation through saved conversation turns.
+use crate::ui_theme::typography;
 use std::{
 	cell::Cell,
 	collections::{BTreeMap, BTreeSet},
@@ -1266,8 +1267,8 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 		.p(gpui::px(10.))
 		.flex()
 		.flex_col()
-		.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-		.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+		.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+		.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 		.font_weight(gpui::FontWeight::NORMAL)
 		.child(history_preview_text(
 			true,
@@ -1307,8 +1308,8 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 				.items_center()
 				.whitespace_nowrap()
 				.h(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-				.text_size(gpui::px(ui_theme::CAPTION_SIZE))
-				.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+				.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+				.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 				.text_color(ui_theme::metric_ink())
 				.child(history_metric_column("history-preview-time", Metric::Age(time).element()))
 				.child(history_metric_column(
@@ -1643,11 +1644,7 @@ mod tests {
 				(edge_gap - edge_spacing).abs() <= gpui::px(0.5),
 				"window width {width}: expected {edge_spacing:?}, got {edge_gap:?}",
 			);
-			if width == 480. {
-				assert!((message_gap - edge_gap).abs() <= gpui::px(0.5));
-			} else {
-				assert!(message_gap > edge_gap);
-			}
+			assert!((message_gap - edge_gap).abs() <= gpui::px(0.5));
 		}
 	}
 
@@ -2480,7 +2477,7 @@ phase: None,
 	}
 
 	#[gpui::test]
-	fn conversation_and_composer_share_bounded_width(cx: &mut gpui::TestAppContext) {
+	fn conversation_fills_the_pane_while_composer_stays_bounded(cx: &mut gpui::TestAppContext) {
 		use crate::ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH};
 
 		let inset = gpui::px(CONVERSATION_INSET);
@@ -2511,8 +2508,8 @@ phase: None,
 					(composer.left() - left).abs() < gpui::px(1.),
 					"window {width}, pane {pane:?}, composer {composer:?}"
 				);
-				assert!((body.left() + inset - composer.left()).abs() < gpui::px(1.));
-				assert!((body.right() - inset - composer.right()).abs() < gpui::px(1.));
+				assert!((body.left() - pane.left()).abs() < gpui::px(1.));
+				assert!((body.right() - pane.right()).abs() < gpui::px(1.));
 			}
 		}
 	}

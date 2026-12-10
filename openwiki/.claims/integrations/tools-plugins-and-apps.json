@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7d04c58e643f21ac7845bba294dad8fb4e5b395d77983dcd3a9ca2af68f99730",
+  "pageVersion": "sha256:03bf813da67efc0f588bfa3493255b1a5b846d39b823bf3627d79be5260a0869",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -18,7 +18,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_hooks.rs",
-          "version": "repo-file-v1:sha256:d1986304c17d624fb0801effb3492ae58c156d76ee9a6d758d843d9e3f56ddb5"
+          "version": "repo-file-v1:sha256:bbd5ea27a3fc0194dac320d123db32787c33f89e52325ca324de20fd3d23ea09"
         }
       ]
     },
@@ -27,8 +27,8 @@
       "statement": "The account-owned bridge rejects local plugin management and retired widget resource/tool-call methods while retaining native integration observations.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L857-L900",
-          "version": "repo-lines-v1:sha256:c6d3d32d87a2b9459e0ee8c261b88bd9386392bb456ff9dd93eed96d99ba76ba:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ZDAyMDk0NDNhMGVhMDQxNTNlYjM3YzdhNGYzMTU4OGE0MDBmNGE0ZTNkYTE0NDc3ZmVjYTRhYmQ4M2YzYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1YmZmMDY0M2Y4MTMwOWI5OTYzNjY3ODkyZTMzYWNhYzU2NzBiMzQ2YWZjMDc5MDk2Mjc0ZTA5Y2QzNTk0MjUifQ"
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L915-L959",
+          "version": "repo-lines-v1:sha256:a5013f2bd233e9a4782523788ae118f4f3198261b37f1deca64356f6bd158c65:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMjA3MjY3ZDgwNWNlODdjN2IxYTY5ODQzMGNhYTQ2MjEwMGI1OGU0ZWVlYTFmZDljZmVjNmY3ZDdmYzQ2MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMTQzNjE0OTYzYTQxMDE2YWE1NjVlYzM4YThjYWIyYjI2MzkxMmZhYTkzMzRkYjkwOWQzNzk0ZDllYmMzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0MzI5ZmRjYzY1NDhhOGU4MmVjYTIwMTIyYzlmMzE1ZjE3MDk3YTk0Y2IzM2YwMGQwMmRlMTg4MDkwNTExZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2MDc4ZmIyYjIwYTEzOGJhYjViZDYwM2UzNzU0MzZlYjNjMGM5MmI0MjY3NjkxNjM0ZDg2YzVjZGZkMDAwZjIifQ"
         }
       ]
     },
@@ -52,7 +52,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:c0a6dfad5c59b82758ec50ac5d08255e85394b06826e1f11d3df9dd8dce74dfa"
+          "version": "repo-file-v1:sha256:cd0b108f78979355ee8764d34fd0437b48e7f7396b35a2abf2c3519e0abb32b1"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_skill_roots.rs",
@@ -66,11 +66,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/agent.rs",
-          "version": "repo-file-v1:sha256:82002e49cd8ac5273b7dcf9264fe081e78a2738fce024ac4b18a0b4a56a92fce"
+          "version": "repo-file-v1:sha256:3247b90b7ec234e448892a3561cd7b504984ce85999459498168c41cf11ae6fa"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:5cfbbf31af009ab7d8403ae3fbb54fa5842be53eb50b0261e4dba7a59aa65ff5"
+          "version": "repo-file-v1:sha256:8eb7c0629e8e974ff82a6b233a3bfac018670e2c2f5145a9174c61e21b399f16"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_integrations.rs",
@@ -88,11 +88,11 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
         },
         {
           "resource": "repo://crates/decodex-components/src/plugins.rs",
-          "version": "repo-file-v1:sha256:2962dbd555111f638d656a0f0c6b57e2680d94ad8213114f95fffbe8af1f9c91"
+          "version": "repo-file-v1:sha256:f951ae23b904c9e46fbc2ca186ef22f8c15f4b792b430a718138f492c2da6c17"
         }
       ]
     },
@@ -102,27 +102,27 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/assistant_settings.rs",
-          "version": "repo-file-v1:sha256:e6f0edc30751e8db488a29b4bad02bda2885089340ca384872cadfa9889ff8b0"
+          "version": "repo-file-v1:sha256:7668e82eadd9e21bc5bb04094b5e0a8cfc7c7a07a80f77888652009eac1711cd"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:4cdbd7e914d88b0a42528c33396b7329d8cd21de69679604628b8b1d41aeb935"
+          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:eeeb8cfce35fa85da809e0064b80d80a0f3a6ca4c189482e48e70801b22bb051"
+          "version": "repo-file-v1:sha256:19a27a5b20d3505af7d5490b5c2f7c0b7a439860b439a836517b8b00880ef848"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow_service.rs",
-          "version": "repo-file-v1:sha256:73b08678945947cc367153b9257d8c8e8a3e32d51e6fc67fdb5b9073831ff8d3"
+          "version": "repo-file-v1:sha256:90343539fa76ca32dda609f01815e1305d7ac66b8e51e3494eeca1eb87fd3ea2"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:5cfbbf31af009ab7d8403ae3fbb54fa5842be53eb50b0261e4dba7a59aa65ff5"
+          "version": "repo-file-v1:sha256:8eb7c0629e8e974ff82a6b233a3bfac018670e2c2f5145a9174c61e21b399f16"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
-          "version": "repo-file-v1:sha256:036d2ad8834d187967440ba4a757cfdaff8929624684609b02d1364852f70cf4"
+          "version": "repo-file-v1:sha256:183070473a3cfb34e5abbaea7f066e999c6a6a2a28f8f20603918ecd8cc5085b"
         }
       ]
     },
@@ -132,19 +132,19 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:3d9643645d91201ee11de7a52f42ca26fa2106173bfdaa3c453e9272d88b6008"
+          "version": "repo-file-v1:sha256:784b04280767adc1289723b4c67879dd62ef65440f72fdffbc2c8b43d5001b30"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/assistant.rs",
-          "version": "repo-file-v1:sha256:0f4f43a8d2a1d74df69973f71ee8af10ef5098c33a37a1585bbf8bee9280df06"
+          "version": "repo-file-v1:sha256:665a9870c61dbcfc95d2e70830e7c9c2460330bd0216b6a650c8b7ac6ded0623"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests.rs",
-          "version": "repo-file-v1:sha256:3211cbc4bfdb50ac3ab0cdf69c6359de715f9321b20229ba479bdee5fc2cbaef"
+          "version": "repo-file-v1:sha256:6a4b9f62dffe69bda574cd319efd5abdc0641266b72081f2de81e6db5ada2af0"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
-          "version": "repo-file-v1:sha256:9a1d2f19c43367b2ba6c15ab534812bd591510f65f874bb56fb639121a906248"
+          "version": "repo-file-v1:sha256:ff3f59291a83c7ae7963ebf75056a2ffc8db2a165ac6490505e2ce401fdb02ed"
         }
       ]
     },
@@ -183,10 +183,24 @@
           "version": "repo-lines-v1:sha256:76417c4d5638ed3318fa325e55bc949f7e29e4006fbe5cd1358648144849bf4e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxNzc3ZjAwMWU1ZmYxNTZhODVkNmFkNzlmNjE0YmNhZTJmNGQyNGI0MWYxNjFiYmJiMGVjNGU3MDE0YjNiMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjYWE3NWQ0ODdlMTdjNDM3YTEwYzMxN2RiNGYyOTcwNzcyMDNmMjQ2ODI0ZWQ1ZmE0MWUxMWRmMjRkNjIyODgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMDM1MTYzMjY2MDliYTBmOWYwMjFlMzc0N2I3NTZkMTYxMWYzYmJiZWI0ZGRjMWY1ZWUwOTZhYjM4OTU0NzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_ae00b9a9f06b46b8bd1554fd9ab6aedb",
+      "statement": "Use Skill in the composer + menu opens the existing native skill picker. It filters enabled skills from the selected workspace and account by name or description and adds the exact name and absolute path to the draft without sending.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs#L751-L763",
+          "version": "repo-lines-v1:sha256:38f131581160d83a8cc88cdccb8b3f59ad1eb15f3a4ceb69a324df37fa92739f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlM2Y0NTE0YmI1MTczYTliODk3N2U2MjBhNzZkMzZkNjI0ODAyZTUyODEyZDNlNDgwZjAwNjUwZDcyNTNkODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNzBmY2ZmYTA2OGQyMjQxNmRkZmQ0MWVjZDVlNzFkNTFmNWE1OGViZmZjODIxZDgwZGRkNmI1YTg1NjljODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyMjM3ZTYyMWIyNTIzZDhlYjA1M2VhNDZkNTNkNjcxZmNjYTljN2ExYWFkYjdiNTIxNGExZWNiNTMwMmM0NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjMmM2YzIyYzBhNWM5M2RmZDE1YzdiNDE4MmIxYjNiZWUzZGYzMzZhMDc4YjRiODdlN2UzOWNmYzdjMTRjYzAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_skills.rs",
+          "version": "repo-file-v1:sha256:7c9456ef464647b2e9acc06ef2049811dff247d581c52aade21aba6077980c77"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-22T20:29:03.056Z"
+    "at": "2026-12-09T06:12:56.540Z"
   }
 }

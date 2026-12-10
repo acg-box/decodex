@@ -1,4 +1,5 @@
 //! Compact in-message weather presentation.
+use crate::ui_theme::typography;
 use gpui::{
 	self, AnyElement, App, BoxShadow, FontWeight, Role, SharedString, Window,
 	prelude::{
@@ -183,17 +184,17 @@ fn weather_hour(key: &str, i: usize, hour: &str, condition: &str, t: i32) -> Any
 		.gap(gpui::px(3.))
 		.child(
 			gpui::div()
-				.text_size(gpui::px(9.))
+				.text_size(typography::text_size(9.))
 				.text_color(ui_theme::rgb(0xaaa4af))
 				.child(hour_label(hour)),
 		)
 		.child(
 			gpui::div()
-				.text_size(gpui::px(13.))
+				.text_size(typography::text_size(13.))
 				.text_color(ui_theme::rgb(0xd5e3f1))
 				.child(symbol(condition)),
 		)
-		.child(gpui::div().text_size(gpui::px(11.)).child(format!("{t}°")))
+		.child(gpui::div().text_size(typography::text_size(11.)).child(format!("{t}°")))
 		.into_any_element()
 }
 
@@ -209,16 +210,16 @@ fn weather_header(weather: &WeatherForecast) -> AnyElement {
 				.flex()
 				.flex_col()
 				.gap(gpui::px(2.))
-				.line_height(gpui::px(14.))
+				.line_height(typography::text_size(14.))
 				.child(
 					gpui::div()
-						.text_size(gpui::px(12.))
+						.text_size(typography::text_size(12.))
 						.font_weight(FontWeight::SEMIBOLD)
 						.child(location.to_owned()),
 				)
 				.child(
 					gpui::div()
-						.text_size(gpui::px(10.))
+						.text_size(typography::text_size(10.))
 						.text_color(ui_theme::rgb(0xaaa4af))
 						.child(weather.condition.clone()),
 				),
@@ -230,14 +231,14 @@ fn weather_header(weather: &WeatherForecast) -> AnyElement {
 				.gap_2()
 				.child(
 					gpui::div()
-						.text_size(gpui::px(16.))
+						.text_size(typography::text_size(16.))
 						.text_color(ui_theme::rgb(0xd5e3f1))
 						.child(symbol(&weather.condition)),
 				)
 				.child(
 					gpui::div()
-						.text_size(gpui::px(23.))
-						.line_height(gpui::px(26.))
+						.text_size(typography::text_size(23.))
+						.line_height(typography::text_size(26.))
 						.child(format!("{}°", weather.celsius)),
 				),
 		)

@@ -52,7 +52,7 @@ use crate::{
 	},
 	ui_cloudlet as mascot,
 	ui_motion::{self, SmoothControl},
-	ui_theme::{self, COMPOSER_MATERIAL, FONT_FAMILY, INFO, LINE_STRONG, TEXT},
+	ui_theme::{self, COMPOSER_MATERIAL, INFO, LINE_STRONG, TEXT, typography},
 };
 use card::{Card, INSET_X, INSET_Y, MAX_ZOOM, MIN_ZOOM, OVERVIEW_HEIGHT, SELECTED};
 use decodex_protocol::{AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto};
@@ -646,7 +646,7 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.gap_2()
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.child(self.relation_layout_picker(cx))
 			.child(self.relation_presentation_picker(cx))
 			.children(conversation_action.map(|action| {
@@ -1004,7 +1004,7 @@ impl AgentSurface {
 		let mut canvas = gpui::div()
 			.id("relations-canvas")
 			.debug_selector(|| "relations-canvas".into())
-			.font_family(FONT_FAMILY)
+			.font_family(typography::text_family())
 			.relative()
 			.flex_1()
 			.min_w_0()
@@ -1584,7 +1584,7 @@ impl AgentSurface {
 
 		let native = layout.on_display(self.work_board.view.display_scale);
 		let measure = |value: &str, numeric: bool| {
-			let mut font = gpui::font(FONT_FAMILY);
+			let mut font = gpui::font(typography::text_family());
 
 			if numeric {
 				font.features = card::number_features();
@@ -1741,7 +1741,7 @@ impl AgentSurface {
 					.left(gpui::px(left * scale + pan.0))
 					.top(gpui::px(top * scale + pan.1))
 					.w(gpui::px(label.width * scale))
-					.h(gpui::px(style::ConnectionLabel::HEIGHT * scale))
+					.h(gpui::px(style::ConnectionLabel::height() * scale))
 					.flex()
 					.items_center()
 					.justify_center()
@@ -1753,8 +1753,8 @@ impl AgentSurface {
 							* graph.layout.card_presence()
 							* self.relation_wire_presence(std::time::Instant::now()),
 					)
-					.text_size(gpui::px(style::ConnectionLabel::FONT_SIZE * scale))
-					.line_height(gpui::px(16. * scale))
+					.text_size(typography::text_size(style::ConnectionLabel::FONT_SIZE * scale))
+					.line_height(typography::text_size(16. * scale))
 					.text_color(ui_theme::rgb(edge.color))
 					.cursor_pointer()
 					.child(label.text)
@@ -2348,8 +2348,8 @@ impl AgentSurface {
 			.when(node.row.is_none(), |view| {
 				view.child(
 					gpui::div()
-						.text_size(gpui::px(12. * scale))
-						.line_height(gpui::px(14. * scale))
+						.text_size(typography::text_size(12. * scale))
+						.line_height(typography::text_size(14. * scale))
 						.line_clamp(2)
 						.text_ellipsis()
 						.child(node.title.clone()),
@@ -3887,7 +3887,7 @@ mod fit_tests {
 						name,
 						gpui::size(
 							gpui::px(label.width * scale),
-							gpui::px(style::ConnectionLabel::HEIGHT * scale),
+							gpui::px(style::ConnectionLabel::height() * scale),
 						),
 					)
 				});
@@ -4361,7 +4361,7 @@ review: None,
 			let shaped_height = visual.update(|window, _| {
 				let run = gpui::TextRun {
 					len: text.len(),
-					font: gpui::font(crate::ui_theme::FONT_FAMILY),
+					font: gpui::font(ui_theme::typography::text_family()),
 					color: ui_theme::rgb(TEXT).into(),
 					background_color: None,
 					underline: None,

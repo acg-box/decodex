@@ -2,6 +2,7 @@
 use crate::{
 	shell::workspace_symbols::{self, Symbol},
 	ui_motion, ui_theme,
+	ui_theme::typography,
 };
 use gpui::{Role, prelude::*};
 use std::collections::BTreeSet;
@@ -118,7 +119,7 @@ pub(in crate::shell::agent_surface) fn select_all_button(
 	.px_1()
 	.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
 	.active(|d| d.bg(ui_theme::rgba(ui_theme::PRESSED_FILL)))
-	.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
+	.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
 	.child(SelectAllLabel { id, all })
 }
 
@@ -171,7 +172,7 @@ pub(in crate::shell::agent_surface) fn heading(
 				.aria_label(title.clone())
 				.min_w_0()
 				.truncate()
-				.text_size(gpui::px(ui_theme::BODY_SIZE))
+				.text_size(typography::text_size(ui_theme::BODY_SIZE))
 				.font_weight(gpui::FontWeight::MEDIUM)
 				.child(title),
 		)

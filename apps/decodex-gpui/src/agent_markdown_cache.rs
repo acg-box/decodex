@@ -12,6 +12,7 @@ const MAX_SOURCE_BYTES: usize = 512 * 1_024;
 pub(super) struct Document {
 	pub(super) source: Rc<str>,
 	pub(super) nodes: OnceCell<Vec<Node>>,
+	pub(super) user_nodes: OnceCell<Vec<Node>>,
 	pub(super) plain: OnceCell<String>,
 }
 

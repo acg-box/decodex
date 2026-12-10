@@ -18,8 +18,9 @@ use crate::{
 	},
 	ui_motion,
 	ui_theme::{
-		self, BLUE, FONT_FAMILY, SUCCESS, WARNING,
+		self, BLUE, SUCCESS, WARNING,
 		foreground::{BODY, PRIMARY, SECONDARY},
+		typography,
 	},
 };
 
@@ -68,7 +69,11 @@ pub(super) fn bubble_width(
 	let line = system.shape_line(
 		excerpt.text.to_owned().into(),
 		gpui::px(layout.activity_size()),
-		&[TextRun { len: excerpt.text.len(), font: gpui::font(FONT_FAMILY), ..Default::default() }],
+		&[TextRun {
+			len: excerpt.text.len(),
+			font: gpui::font(typography::text_family()),
+			..Default::default()
+		}],
 		None,
 	);
 
@@ -92,12 +97,17 @@ pub(super) fn render(
 			window.text_system(),
 		)
 	});
-	let metrics =
-		(layout.zoom, layout.details_width(), layout.activity_size(), layout.bubble_padding());
+	let metrics = (
+		layout.zoom,
+		layout.details_width(),
+		layout.activity_size(),
+		layout.bubble_padding(),
+		typography::text_family(),
+	);
 	let measured = window.use_keyed_state(
 		SharedString::from(format!("relation-speech-layout-{key}")),
 		cx,
-		|_, _| metrics,
+		|_, _| metrics.clone(),
 	);
 	let resized = measured.update(cx, |previous, _| {
 		let resized = *previous != metrics;
@@ -297,7 +307,11 @@ fn excerpt<'a>(
 
 	// Use the same shaped glyphs and line breaks as GPUI's text element. The
 	// per-character line wrapper can estimate extra lines for the real font.
-	let runs = [TextRun { len: text.len(), font: gpui::font(FONT_FAMILY), ..Default::default() }];
+	let runs = [TextRun {
+		len: text.len(),
+		font: gpui::font(typography::text_family()),
+		..Default::default()
+	}];
 	let lines = text_system
 		.shape_text(
 			text.to_owned().into(),

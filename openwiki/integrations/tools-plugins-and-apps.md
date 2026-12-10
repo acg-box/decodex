@@ -4,6 +4,8 @@ title: "Native tools and connection ownership"
 description: "Codex-owned plugin setup, enabled skill selection, host skill roots and retired HTML execution."
 tags: ["decodex", "architecture"]
 sources:
+  - id: openwiki-source-48758ba7d154c82885281d2c
+    resource: repo://apps/decodex-gpui/src/agent_composer.rs
   - id: openwiki-source-08ce10c44b7d18a074304e2e
     resource: repo://apps/decodex-gpui/src/agent_hooks.rs
   - id: openwiki-source-70469d1f0a6cf4c1fc423277
@@ -52,10 +54,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-11-22T20:29:03.056Z" }
+generated: { by: "codex", at: "2026-12-09T06:08:50.642Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-22T20:29:03.056Z
+    at: 2026-12-09T06:12:56.540Z
 ---
 
 # Native tools and connection ownership
@@ -97,7 +99,7 @@ These retained writes use the native configuration owner and the shared receipt 
 
 ## Select native skills
 
-The composer skill picker reads enabled native skills for the selected workspace and account. It filters by name or description before limiting the displayed list, and inserts the exact skill name and absolute path as an input attachment. Disabled skills are not offered. Selection does not install a plugin, change per-account configuration or send a turn.
+In the composer, open **+** and choose **Use Skill…**. The picker reads enabled native skills for the selected workspace and account. Search by name or description, then choose a skill to add its exact name and absolute path to the draft. Selecting a skill does not send a turn.
 
 For shared host skill directories, set `DECODEX_SKILL_ROOTS` before starting the service. It is a platform path list, with colon separators on macOS. Each entry must be an absolute UTF-8 path. The service applies these roots through native `skills/extraRoots/set` on each fresh retained Agent process. Restart the service after changing the environment. An unset variable leaves native discovery unchanged; an explicit empty value sets an empty extra-root list. Codex owns discovery and watching. This setting does not replace per-account plugin setup.
 

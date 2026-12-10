@@ -221,7 +221,16 @@ pub(super) fn render(
 	selection: &mut Document,
 ) -> AnyElement {
 	// Register the source in message selection before the async view switches to its image.
-	let fallback = code::render(children, Some("mermaid"), key, selection);
+	let fallback = markdown::code_frame()
+		.child(code::render(
+			children,
+			Some("mermaid"),
+			false,
+			key,
+			selection,
+			code::Context::Independent,
+		))
+		.into_any_element();
 
 	Mermaid { source: markdown::code_text(children).into(), key: key.into(), geometry, fallback }
 		.into_any_element()
@@ -253,7 +262,6 @@ fn frame(
 		.min_w_0()
 		.w_full()
 		.p_3()
-		.rounded(gpui::px(10.))
 		.border_1()
 		.border_color(ui_theme::rgba(0xffffff0c))
 		.bg(ui_theme::rgba(0xffffff03))

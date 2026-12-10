@@ -1,4 +1,5 @@
 //! One workspace notification center with dismissible current notices.
+use crate::ui_theme::typography;
 use std::{cell::Cell, collections::HashSet, rc::Rc, sync::atomic::AtomicU8};
 
 use gpui::{
@@ -335,7 +336,7 @@ impl Shell {
 			.aria_label(label.clone())
 			.aria_expanded(open)
 			.relative()
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 			.cursor_pointer()
 			.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
@@ -383,7 +384,7 @@ impl Shell {
 						.rounded_full()
 						.bg(ui_theme::rgb(color))
 						.text_color(ui_theme::rgb(0x17171a))
-						.text_size(gpui::px(9.))
+						.text_size(typography::text_size(9.))
 						.flex()
 						.items_center()
 						.justify_center()
@@ -412,7 +413,7 @@ impl Shell {
 					.justify_between()
 					.child(
 						gpui::div()
-							.text_size(gpui::px(12.))
+							.text_size(typography::text_size(12.))
 							.text_color(ui_theme::rgb(WB_TEXT))
 							.child("Notifications"),
 					)
@@ -423,7 +424,7 @@ impl Shell {
 								.role(Role::Button)
 								.aria_label("Clear all notifications")
 								.tab_index(0)
-								.text_size(gpui::px(11.))
+								.text_size(typography::text_size(11.))
 								.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 								.cursor_pointer()
 								.hover(|d| d.text_color(ui_theme::rgb(WB_TEXT)))
@@ -446,7 +447,7 @@ impl Shell {
 		if notices.is_empty() {
 			panel = panel.child(
 				gpui::div()
-					.text_size(gpui::px(11.))
+					.text_size(typography::text_size(11.))
 					.text_color(ui_theme::rgb(WB_TEXT_MUTED))
 					.child("No notifications."),
 			);
@@ -541,7 +542,7 @@ impl Shell {
 			.rounded(gpui::px(5.))
 			.flex()
 			.items_center()
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.text_color(ui_theme::rgb(WB_BLUE))
 			.cursor_pointer()
 			.hover(|d| d.bg(ui_theme::rgba(HOVER_FILL)))

@@ -1,4 +1,5 @@
 //! Explicit task selection and per-manager composer drafts.
+use crate::ui_theme::typography;
 use gpui::{AnyElement, AppContext as _, KeyDownEvent};
 
 #[cfg(test)] use crate::shell::agent_surface::composer::{AgentActionDto, HistoryText};
@@ -132,14 +133,14 @@ impl AgentSurface {
 						.hover(|d| d.bg(ui_theme::rgba(HOVER_FILL)))
 						.child(
 							gpui::div()
-								.text_size(gpui::px(12.))
+								.text_size(typography::text_size(12.))
 								.overflow_hidden()
 								.text_ellipsis()
 								.child(work.title.clone()),
 						)
 						.child(
 							gpui::div()
-								.text_size(gpui::px(10.))
+								.text_size(typography::text_size(10.))
 								.text_color(ui_theme::rgb(TEXT_MUTED))
 								.child(work.id.clone()),
 						)
@@ -159,8 +160,11 @@ impl AgentSurface {
 		}
 
 		if count == 0 {
-			list = list
-				.child(gpui::div().text_size(gpui::px(11.)).child("No matching conversations."));
+			list = list.child(
+				gpui::div()
+					.text_size(typography::text_size(11.))
+					.child("No matching conversations."),
+			);
 		}
 
 		gpui::div()
@@ -172,7 +176,7 @@ impl AgentSurface {
 			)
 			.child(
 				gpui::div()
-					.text_size(gpui::px(10.))
+					.text_size(typography::text_size(10.))
 					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.child("Sending shares the selected task history with this conversation."),
 			)
@@ -222,7 +226,7 @@ impl AgentSurface {
 					.gap(gpui::px(CONTROL_GAP))
 					.rounded(gpui::px(CONTROL_RADIUS))
 					.bg(ui_theme::rgba(0xffffff0a))
-					.text_size(gpui::px(11.))
+					.text_size(typography::text_size(11.))
 					.cursor_pointer()
 					.child(
 						gpui::div()

@@ -23,6 +23,7 @@
 #[path = "tests/native_partial_output.rs"] mod native_partial_output;
 #[path = "tests/native_permissions.rs"] mod native_permissions;
 #[path = "tests/native_plan.rs"] mod native_plan;
+#[path = "tests/native_session_settings.rs"] mod native_session_settings;
 #[path = "tests/native_settings.rs"] mod native_settings;
 #[path = "tests/native_subagent_live.rs"] mod native_subagent_live;
 #[path = "tests/native_subagents.rs"] mod native_subagents;

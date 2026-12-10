@@ -1,6 +1,7 @@
 //! Source-bound live settings inspection and durable, non-replayed publication.
-use std::{future::Future, time::Duration};
+use std::{borrow::Cow, future::Future, time::Duration};
 
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::time;
 
@@ -28,6 +29,60 @@ impl From<AgentReviewer> for LiveEdit {
 	fn from(reviewer: AgentReviewer) -> Self {
 		Self::Reviewer(reviewer)
 	}
+}
+
+/// Restrict the native settings confirmation to a live session. Keep the exact
+/// original request for ownership checks and use this view to display and verify
+/// the choices Decodex authorizes.
+pub(crate) fn session_settings_approval(params: &Value) -> Cow<'_, Value> {
+	// The pinned native tool uses this form envelope. The server name alone
+	// can also belong to a configured MCP server.
+	if params["serverName"] != "codex_settings"
+		|| params["mode"] != "form"
+		|| !params["message"]
+			.as_str()
+			.is_some_and(|message| message.starts_with("Update my settings?\n\n"))
+	{
+		return Cow::Borrowed(params);
+	}
+
+	let mut params = params.clone();
+	let choices = params
+		.get_mut("requestedSchema")
+		.filter(|schema| session_settings_fields(schema))
+		.and_then(|schema| schema.pointer_mut("/properties/scope/oneOf"))
+		.and_then(Value::as_array_mut);
+
+	if let Some(choices) = choices {
+		choices.retain(|choice| matches!(choice["const"].as_str(), Some("no" | "now")));
+		if !choices.is_empty() {
+			return Cow::Owned(params);
+		}
+	}
+
+	// A schema without bounded choices can still be declined or cancelled.
+	params.as_object_mut().expect("named request").remove("requestedSchema");
+	Cow::Owned(params)
+}
+
+fn session_settings_fields(schema: &Value) -> bool {
+	let (Some(fields), Some(required)) =
+		(schema["properties"].as_object(), schema["required"].as_array())
+	else {
+		return false;
+	};
+
+	schema["type"] == "object"
+		&& fields.contains_key("scope")
+		&& fields.len() == required.len()
+		&& fields.iter().all(|(id, field)| {
+			let kind = match id.as_str() {
+				"scope" | "reasoning_effort" => "string",
+				"max_concurrent_subagents" => "integer",
+				_ => return false,
+			};
+			field["type"] == kind && required.iter().any(|name| name == id.as_str())
+		})
 }
 
 struct Inspection {

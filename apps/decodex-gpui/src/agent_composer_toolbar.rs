@@ -1,4 +1,5 @@
 //! Fit the composer actions to the width allocated by the conversation.
+use crate::ui_theme::typography;
 use std::panic::Location;
 
 use gpui::{
@@ -11,11 +12,15 @@ use super::{
 };
 use crate::{
 	ui_motion::HoverHint as _,
-	ui_theme::{self, BODY_SIZE, CHROME_CONTROL_SIZE, CONTROL_GAP, CONTROL_SIZE},
+	ui_theme::{
+		self, BODY_SIZE, CHROME_CONTROL_SIZE, COMPOSER_PRIMARY_INSET, CONTROL_GAP, CONTROL_MARGIN,
+		CONTROL_SIZE,
+	},
 };
 use gpui::prelude::{FluentBuilder, InteractiveElement, IntoElement, ParentElement, Styled};
 
 const PRIMARY_GAP: f32 = 2. * CONTROL_GAP;
+const TRAILING_PADDING: f32 = COMPOSER_PRIMARY_INSET - CONTROL_MARGIN;
 
 const MODEL_TIP: &str = "Model and reasoning for the next turn";
 
@@ -25,6 +30,7 @@ pub(super) fn action_row() -> Stateful<Div> {
 		.debug_selector(|| "composer-action-row".into())
 		.w_full()
 		.min_w_0()
+		.pr(gpui::px(TRAILING_PADDING))
 		.flex()
 		.items_center()
 		.gap(gpui::px(CONTROL_GAP))
@@ -43,7 +49,7 @@ impl TextToolbar {
 		let model = gpui::div()
 			.min_w(gpui::px(CHROME_CONTROL_SIZE))
 			.max_w(gpui::px(MODEL_CONTROL_MAX_WIDTH))
-			.text_size(gpui::px(BODY_SIZE))
+			.text_size(typography::text_size(BODY_SIZE))
 			.font_weight(FontWeight::NORMAL)
 			.child(surface.composer_control_content("model", surface.composer_model_label(cx), cx))
 			.into_any_element();
@@ -95,6 +101,7 @@ impl ToolbarWidths {
 	}
 
 	fn arrangement(&self, width: Pixels) -> Arrangement {
+		let width = width - gpui::px(TRAILING_PADDING);
 		if width >= self.labels {
 			return Arrangement::Labels {
 				usage: self.with_usage.is_some_and(|needed| width >= needed),
@@ -161,8 +168,9 @@ impl Element for TextToolbar {
 		let layout = window.request_measured_layout(style, move |known, available, _, _| {
 			let width = known.width.unwrap_or_else(|| match available.width {
 				AvailableSpace::Definite(width) => width,
-				AvailableSpace::MaxContent => widths.with_usage.unwrap_or(widths.labels),
-				AvailableSpace::MinContent => gpui::px(CHROME_CONTROL_SIZE),
+				AvailableSpace::MaxContent =>
+					widths.with_usage.unwrap_or(widths.labels) + gpui::px(TRAILING_PADDING),
+				AvailableSpace::MinContent => gpui::px(CHROME_CONTROL_SIZE + TRAILING_PADDING),
 			});
 			gpui::size(width, widths.arrangement(width).height())
 		});

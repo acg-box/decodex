@@ -1,4 +1,5 @@
 //! Work discovery is separate from the list of open conversations.
+use crate::ui_theme::typography;
 use std::{cell::Cell, cmp::Reverse, collections::BTreeSet, rc::Rc};
 
 use gpui::{
@@ -335,7 +336,7 @@ impl AgentSurface {
 			.when(draft, |row| row.child(self.draft_folder_controls(project, cx)))
 			.children(self.workspace.folder_error.as_ref().map(|error| {
 				gpui::div()
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.text_color(ui_theme::rgb(ERROR))
 					.child(error.clone())
 			}))
@@ -436,7 +437,7 @@ impl AgentSurface {
 				gpui::div()
 					.px_2()
 					.py_1()
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.child("No matching projects")
 			}))
@@ -475,7 +476,7 @@ impl AgentSurface {
 			.items_center()
 			.gap_2()
 			.rounded(gpui::px(7.))
-			.text_size(gpui::px(BODY_SIZE))
+			.text_size(typography::text_size(BODY_SIZE))
 			.cursor_pointer()
 			.bg(ui_theme::rgba(if draft { 0x00000000 } else { 0xffffff08 }))
 			.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
@@ -552,15 +553,15 @@ impl AgentSurface {
 							.gap(gpui::px(1.))
 							.child(
 								gpui::div()
-									.text_size(gpui::px(12.))
-									.line_height(gpui::px(16.))
+									.text_size(typography::text_size(12.))
+									.line_height(typography::text_size(16.))
 									.text_ellipsis()
 									.child(name),
 							)
 							.children((!path.is_empty()).then(|| {
 								gpui::div()
-									.text_size(gpui::px(11.))
-									.line_height(gpui::px(14.))
+									.text_size(typography::text_size(11.))
+									.line_height(typography::text_size(14.))
 									.text_color(ui_theme::rgb(TEXT_MUTED))
 									.text_ellipsis()
 									.child(path)
@@ -887,14 +888,14 @@ impl AgentSurface {
 							.w(gpui::px(120.))
 							.overflow_hidden()
 							.text_ellipsis()
-							.text_size(gpui::px(11.))
+							.text_size(typography::text_size(11.))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(workspace_name.to_owned()),
 					)
 					.child(
 						gpui::div()
 							.w(gpui::px(110.))
-							.text_size(gpui::px(11.))
+							.text_size(typography::text_size(11.))
 							.text_color(ui_theme::rgb(color))
 							.child(status),
 					)

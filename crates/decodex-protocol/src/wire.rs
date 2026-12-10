@@ -19,14 +19,14 @@ use crate::{
 	AccountRecoveryResult, AccountRecoveryState, AccountResetCardOperationResult, AgentActionDto,
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall,
 	AgentAppUiCallReview, AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest,
-	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
-	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
-	AgentGuardianDetailResult, AgentGuardianReviewsResult, AgentHistoryResult,
-	AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult,
-	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
-	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult,
-	AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult, AgentRequestResult,
-	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentAutomationSchedule,
+	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery,
+	AgentExchangesResult, AgentGuardianDetailResult, AgentGuardianReviewsResult,
+	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
+	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
+	AgentMemoryResult, AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
+	AgentOutputResult, AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult,
+	AgentRequestResult, AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotResult,
 	AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult, AgentTranscriptRequest,
 	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
@@ -61,7 +61,7 @@ pub const MAX_HISTORY_BLOB_BYTES: u64 = 64 * 1_024 * 1_024;
 pub const DESKTOP_SETTINGS_ENTITY_ID: &str = "desktop-settings";
 
 /// Bounded human-readable wire text; artifact content cannot inhabit this type.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct WireText(String);
 impl WireText {
@@ -2472,6 +2472,13 @@ pub enum QueryPayload {
 	/// Read recorded Decodex automation deliveries.
 	GetAgentAutomationHistory {
 		/// Continue with receipts older than this identity.
+		before: Option<i64>,
+	},
+	/// Read recorded deliveries for one exact Decodex schedule.
+	GetAgentAutomationScheduleHistory {
+		/// Original schedule identity, independent of any receiving thread.
+		schedule: AgentAutomationSchedule,
+		/// Continue with receipts older than this identity in the same schedule.
 		before: Option<i64>,
 	},
 	/// Inspect native archive membership for the exact bound task.

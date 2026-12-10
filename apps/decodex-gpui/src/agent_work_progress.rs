@@ -1,4 +1,5 @@
 //! A compact, scoped view of the same native work shown in Graph.
+use crate::ui_theme::typography;
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, FontWeight, KeyDownEvent, Role, prelude::*};
@@ -183,8 +184,8 @@ impl AgentSurface {
 			.mb(gpui::px(8.))
 			.rounded(gpui::px(8.))
 			.bg(ui_theme::annotation_surface())
-			.text_size(gpui::px(11.))
-			.line_height(gpui::px(16.))
+			.text_size(typography::text_size(11.))
+			.line_height(typography::text_size(16.))
 			.child(
 				gpui::div()
 					.id("work-progress-toggle")

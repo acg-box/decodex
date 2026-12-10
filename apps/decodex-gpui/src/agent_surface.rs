@@ -5,6 +5,7 @@
 #[path = "agent_app_exposure.rs"] mod app_exposure;
 #[path = "agent_archive.rs"] mod archive;
 #[path = "assistant_settings.rs"] mod assistant_settings;
+#[path = "assistant_speed_settings.rs"] mod assistant_speed_settings;
 pub(crate) use assistant_settings::{
 	ComponentAction as RagflowComponentAction, Inspection as RagflowInspection,
 };
@@ -89,6 +90,7 @@ mod native_menu;
 #[path = "agent_workspace.rs"] mod workspace;
 #[path = "agent_workspace_size.rs"] mod workspace_size;
 
+use crate::ui_theme::typography;
 use std::{
 	cell::{Cell, RefCell},
 	collections::HashSet,
@@ -349,6 +351,7 @@ pub(crate) struct AgentSurface {
 	effort_pointer: Option<f32>,
 	effort_track_bounds: Option<Bounds<Pixels>>,
 	menu_trigger_bounds: std::collections::BTreeMap<&'static str, Bounds<Pixels>>,
+	conversation_settings_anchor: Option<(Bounds<Pixels>, Pixels)>,
 	composer_menu: Option<&'static str>,
 	escape_stop: Option<(String, String, std::time::Instant)>,
 	interrupting: Option<(String, String)>,
@@ -545,6 +548,7 @@ impl AgentSurface {
 			effort_pointer: None,
 			effort_track_bounds: None,
 			menu_trigger_bounds: Default::default(),
+			conversation_settings_anchor: None,
 			#[cfg(all(target_os = "macos", not(test)))]
 			native_controls: Default::default(),
 			composer_menu: None,
@@ -642,8 +646,7 @@ impl AgentSurface {
 				cx,
 			)
 		});
-		let composer =
-			cx.new(|cx| ComposerInput::message(35, prompts::session_quote(), "Agent message", cx));
+		let composer = cx.new(|cx| ComposerInput::message(35, "Message", "Agent message", cx));
 
 		cx.subscribe(&composer, |s, _, event, cx| {
 			match event {
@@ -1475,6 +1478,7 @@ impl AgentSurface {
 				.accepted(pending.execution_intent.as_ref(), pending.speed_fallback);
 		}
 
+		self.finish_assistant_speed_command(pending.key.as_ref(), &result);
 		self.apply_command_result(
 			result,
 			if same_owner { pending.draft.as_deref() } else { None },
@@ -1504,7 +1508,7 @@ impl AgentSurface {
 				if draft == Some(surface.composer.read(cx).content()) {
 					surface.composer.update(cx, |input, cx| {
 						input.clear(cx);
-						input.set_placeholder(prompts::session_quote(), cx);
+						input.set_placeholder("Message", cx);
 					});
 				}
 			},
@@ -1943,9 +1947,7 @@ impl AgentSurface {
 			self.remember_draft_document(cx);
 		}
 
-		if self.workspace.assistant_open.is_some() && self.assistant_id().is_some() {
-			self.open_assistant(cx);
-		}
+		self.observe_assistant_setup(cx);
 		self.continue_memory_setup(cx);
 		self.open_registered_thread(cx);
 	}
@@ -2699,6 +2701,9 @@ impl AgentSurface {
 	}
 
 	fn render_preferences(&self, cx: &mut Context<Self>) -> impl IntoElement {
+		let selected_work = self.selected.as_ref().and_then(|selected| {
+			self.snapshot.as_ref()?.work_items.iter().find(|work| &work.id == selected)
+		});
 		gpui::div()
 			.w_full()
 			.flex()
@@ -2774,21 +2779,18 @@ impl AgentSurface {
 					.child(ui_theme::menu_separator())
 					.child(self.read_state_panel(cx))
 					.child(self.native_goal_panel(cx))
-					.children(
-						self.snapshot
-							.as_ref()
-							.and_then(|s| s.work_items.iter().find(|w| &w.id == work))
-							.map(|item| {
-								gpui::div()
-									.flex()
-									.flex_col()
-									.gap_2()
-									.child(self.model_settings_panel(item, cx))
-									.child(self.live_reviewer_panel(item, cx))
-									.child(self.task_models_panel(item, cx))
-									.child(self.hook_settings_panel(item, cx))
-							}),
-					)
+					.when_some(selected_work, |panel, item| {
+						panel.child(
+							gpui::div()
+								.flex()
+								.flex_col()
+								.gap_2()
+								.child(self.model_settings_panel(item, cx))
+								.child(self.live_reviewer_panel(item, cx))
+								.child(self.task_models_panel(item, cx))
+								.child(self.hook_settings_panel(item, cx)),
+						)
+					})
 			})
 	}
 
@@ -2943,7 +2945,6 @@ impl SurfacePresentations {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Catalog {
 	Archived,
-	Automations,
 	Codex,
 }
 
@@ -2952,6 +2953,8 @@ pub(crate) enum CatalogEvent {
 	Open(Catalog),
 	Close,
 	OpenSettings(crate::shell::Destination),
+	OpenAgentSettings,
+	OpenAssistantChat,
 }
 impl gpui::EventEmitter<CatalogEvent> for AgentSurface {}
 
@@ -3014,7 +3017,6 @@ impl AgentSurface {
 	) -> AnyElement {
 		match catalog {
 			Catalog::Archived => self.render_archive_catalog(width, cx),
-			Catalog::Automations => self.render_automations(width, cx),
 			Catalog::Codex => self.render_thread_registration(width, cx),
 		}
 	}
@@ -3046,6 +3048,7 @@ struct WorkspaceView {
 	arrival: WorkspaceArrival,
 	new_conversation: Option<String>,
 	browsing: bool,
+	automations_open: bool,
 	workspace_filter: Option<String>,
 	list_status: list_status::Filters,
 	new_conversation_workspace: Option<String>,
@@ -3119,6 +3122,7 @@ impl Default for WorkspaceView {
 			project_lead_picker: None,
 			new_conversation: None,
 			browsing: false,
+			automations_open: false,
 			workspace_filter: None,
 			list_status: Default::default(),
 			new_conversation_workspace: None,
@@ -3401,7 +3405,7 @@ pub(crate) fn selectable_prose(key: String, text: String) -> AnyElement {
 
 fn muted(text: impl Into<SharedString>) -> impl IntoElement {
 	gpui::div()
-		.text_size(gpui::px(CAPTION_SIZE))
+		.text_size(typography::text_size(CAPTION_SIZE))
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(text.into())
 }
@@ -3514,7 +3518,7 @@ fn history_entry_presented(
 		return gpui::div()
 			.w_full()
 			.py_2()
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.text_color(ui_theme::rgb(if entry.kind == "stopped" { TEXT_MUTED } else { WARNING }))
 			.child(SelectableText {
 				key: format!("notice-{identity}"),
@@ -3552,7 +3556,12 @@ fn history_entry_presented(
 				.when(!user, |body| body.w_full().pt(gpui::px(2.)))
 				.when(entry.kind == "instruction", |body| body.child(muted("Task input")))
 				.child(streamed_body.unwrap_or_else(|| {
-					markdown::render(&visible_text, &format!("message-{identity}"))
+					let key = format!("message-{identity}");
+					if entry.kind == "user" {
+						markdown::render_user_message(&visible_text, &key, None)
+					} else {
+						markdown::render(&visible_text, &key)
+					}
 				}))
 				.children(
 					entry

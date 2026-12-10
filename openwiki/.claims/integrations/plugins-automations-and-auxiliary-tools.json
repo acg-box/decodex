@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cedd8a6df88d66f8679742cc90822253873d48245212796a34dc7dc9b283109c",
+  "pageVersion": "sha256:2d7c4f880164169a3133c4f8683f91cf713b79574e178915540e072a1c150a23",
   "claims": [
     {
       "id": "claim_ebacb67e562646d8af9fccd8e644cb32",
@@ -50,7 +50,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent.rs",
-          "version": "repo-file-v1:sha256:38066d59265174973679616085d2b1812ec16fd6f829f103a264481d73e564e7"
+          "version": "repo-file-v1:sha256:784b04280767adc1289723b4c67879dd62ef65440f72fdffbc2c8b43d5001b30"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/ragflow.rs",
@@ -58,65 +58,73 @@
         },
         {
           "resource": "repo://database/src/assistant.rs",
-          "version": "repo-file-v1:sha256:887267489a0e77a9e71e32bded7483aa70dfbc23caacfed84e6f3af4167f08fb"
+          "version": "repo-file-v1:sha256:1c57e7b6faa1dea2ed778f4a7ecef0c2e9d2d13f3e5782a93553755f10c94ca8"
         }
       ]
     },
     {
       "id": "claim_e955e14f8af04e1aab6a4779208386d0",
-      "statement": "At the bottom of the sidebar, Automations is between Codex conversations and Archived. It opens their shared catalog dialog over the current chat. Escape and an outside click dismiss it. Scheduled tasks lists Decodex Assistant duties, Agent duties, and Work checks with a next run time, and task details show the next time and the saved interval or instruction when available.",
+      "statement": "Automations is directly below Assistant in the left sidebar and opens a workspace page with Back and Forward navigation. Scheduled lists active Assistant duties, Agent duties and Work checks. Past schedules lists schedules with retained runs and no upcoming occurrence. Find older schedules discovers more historical schedule entries.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
-          "version": "repo-file-v1:sha256:d277d294bdfac67b42cc0675dbc7dead3a532746d0b83703f3fd51241173760b"
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs",
-          "version": "repo-file-v1:sha256:d8631015a4cfafdfbc5456654a7e0d2025311ced5d2a2eeb67bb5bb930c7f3cf"
+          "resource": "repo://apps/decodex-gpui/src/agent_navigation.rs",
+          "version": "repo-file-v1:sha256:59692e0bcb8acd79907536a595ccc739b7c9d93fc84a56468eee7ad5b2d3d6ca"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/shell_overlay.rs",
-          "version": "repo-file-v1:sha256:3e5fe4026231ef883160da8a046a5edc67929e08b6015e07121a07903cae2722"
+          "resource": "repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs#L268-L318",
+          "version": "repo-lines-v1:sha256:503a9351ae910495c93f6a1e1954a1b6db66fd12b45d83d2d7ec9129c9069a7d:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiMzE0M2VjMTE4NDk5NWJmOWFlODQ4MTU2NWRiMzYyN2UxMTc3ODY4Y2Q2YmE4YzdlMTg0ZDg2ZWVhNzgyNTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxNTk0MmE0NzVmZTVjNGI2ODhhZDg1MDY1MzI0ZGYxY2RjNTRkOWQwMDI0NzkyYzNhNzhkZDRlNzkyODI2YzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzZjU3YmQ5Yjg4Njc3Mzc0OWFmMjkwZjVhYTdhNmZkNmEyYzQ1ZmIwZDQxNDM2ZTY1NzEzYjRlYTVmMzk5NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkwODRlNjIzNjBkMTQ5ZGM2ZmRkNWZjMzg5OTdkMDBmMzFjOGQ0M2ZjOWE0NDU5ZTQ2YmY3YmRjZTcwYjRjMTAifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs#L540-L566",
+          "version": "repo-lines-v1:sha256:24587180eac2f5fc611109f71f03babd2d2f91f85b700674d85bf4d0b3fe39d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YjY4YjMxMjU2MzFlN2Y4M2U4Yzg2NzQyNDdjZDYyZTUzZDBhODhhYTVhMDNmODdhYzIyMDg2NGY1NTdhMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0Zjc0ZDk1ZjRjMmQ4NDU0MTJmZTcwZjgwMjAzMWJkY2NlZGQxNjQwNGU2YzcxZjFhYzQwY2RmNDVlODUzMjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzYTY4Yjc5MWVmYzYwZjJkMzdkY2QzY2YxMTYyNThjNGJkYjNkY2Q5MDBiYTJlZjM4ZTRmN2JjODM5NDZiNTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwMTJhNDJhNmNmMTg3ZTMzNzAwNDBjMDk5ZjMyNjMxOTBhYWQyNWRlNzMwYzc5OGJlNDU4NDU0YzFiYmMwNWMifQ"
         }
       ]
     },
     {
       "id": "claim_40ca18d80692454096c340ac8d4c8ba4",
-      "statement": "The Scheduled follow-up marker in a Decodex chat opens Automations only after the app verifies a recorded delivery for the exact thread and turn. If there is no matching receipt, the chat stays open and the marker can show its plain label. Its run details include the original scheduled time and saved instruction when available.",
+      "statement": "The Scheduled follow-up marker opens the exact recorded run on the Automations workspace page after checking its original thread and turn. Back returns to the owning chat and preserves its draft. The exact run retains its original scheduled time and instruction when recorded, and View schedule opens the corresponding schedule when available. If there is no matching receipt, the chat stays open and the marker can show its plain label.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs#L690-L721",
-          "version": "repo-lines-v1:sha256:911d51cf96830395aa828c0fe0d41005b203c0b9d2b0058ac727c60bc0d164fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyZTdkNjc4YTMwOWNhYzU2MDE4ODE0YTQ3ZGZhOGQwY2ZjOWExNDlhNGQ5OWU1YzBjOGJkMTg2Yzk2NmY1MjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3ZjMxM2U3MzA1OTdlMTdiZmQ2NjNmZTlhZTUwZTQ1NTU3NmI2NTIwYTcyNTQ0OTJkZjI0NjNlYmExMWM4ZWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmYzk1NmI2N2U3OGRhMWE3YTQ3Y2E0ZDRhNmNjY2Q4ZDA2ZWJkNzY3MzExMmQ3MjE3NjVkMDk1Nzg1NDMwNTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiNWVkNDQ0OWZmNzA4NDE3OGExNTk4MzJhY2ViNDhjMDg4ZThkZjMyNWI5YjdjMDI2YzI0YTIyY2FiOGJkMjcifQ"
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_timeline_schedule.rs#L46-L155",
-          "version": "repo-lines-v1:sha256:35ca84cc7c45af053fa3918cf6f7b64374b906eb99ef30d5615bbe21eb2626be:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwZTNmNDUxNGJiNTE3M2E5Yjg5NzdlNjIwYTc2ZDM2ZDYyNDgwMmU1MjgxMmQzZTQ4MGYwMDY1MGQ3MjUzZDg2IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmYTA1MzUzMWE5MjM4YTI5M2JhYmRhZDVlZDUzNjQwYzYxZmMzOWUzNjJjMmMxYTU3NjlhMWFkMTA3Y2YwMDdjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjZTc0YjQzZmQ5ZDc1MmRmMDc1OGRkNTJhNDM2ZDRhM2IyYjZmMzkxZDFhOTAyYWMwZDgzMWVkMjlmNDZjOGUwIn0"
+          "resource": "repo://apps/decodex-gpui/src/agent_navigation.rs",
+          "version": "repo-file-v1:sha256:59692e0bcb8acd79907536a595ccc739b7c9d93fc84a56468eee7ad5b2d3d6ca"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_host.rs#L1146-L1197",
-          "version": "repo-lines-v1:sha256:f896f6531fe0468e99d645e0f9bcd9d37873d4fca5e0b10856116b59b4146ecc:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2YTc0YmM3Nzg2MjY4OTM0MDEwMGE0ZTlhZWM2ZGQ0Y2MyNTc3NzU0YjEzMmZjZDA1OTM4OWRiNDgzOTIxNGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMTc0OTYxOWYzOGVmYTU5YWU4ZDJlYjY4NjZhOTdlOTQyOGY0ZWI5ODQyOTc5MTAwNjdhZmZmODIwYjRmYjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiYjNmNmIwZDQ1OTY4MjU1MmFhODg2OTU3NmU1Yzg5YTZjM2QzNDhlMjYwNjE3NTlhYjYyY2JkNjIwNWQ5N2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4ZGRhYmYxYmIyZDdkMTkxYjY0NWMzNzY0MzMwNmVlZWM2OWJlMDM0OTc3YTBiN2IwOTc1NTg1MzcxNzY5YmQifQ"
+          "resource": "repo://apps/decodex-gpui/src/agent_timeline_schedule.rs",
+          "version": "repo-file-v1:sha256:232e47e3efe2637bcf38a6747c58a3668ef83aaab906f653ec4cf4272d278b75"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
+          "version": "repo-file-v1:sha256:fc344f96549c1ab5102132efe7641d7867f6afa92eb562274f21b9eb750951fe"
         }
       ]
     },
     {
       "id": "claim_95eacda8f90c437d95438e6a41b253b8",
-      "statement": "Run history lists delivered Decodex runs newest first, independently of current schedules or a live native process. Rows display the recorded task identifier when available and the known run result. The details show the scheduled time. Cancellation retains delivered records. Confirmed native thread deletion excludes affected entries.",
+      "statement": "The selected schedule's Runs list shows that schedule's recorded runs newest first and expands the selected run in place. Show older runs continues the exact schedule's history. Delivered means there is no terminal result yet. Cancellation and archive preserve delivered records. Confirmed deletion of the native thread excludes affected entries.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
-          "version": "repo-file-v1:sha256:d277d294bdfac67b42cc0675dbc7dead3a532746d0b83703f3fd51241173760b"
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/application.rs#L2887-L2901",
-          "version": "repo-lines-v1:sha256:2c7d80f3ae39c8208fbf02697394c91ceb9630032e9ba287e96bf41760fcc337:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0ZGQwZjFiMTYxYTFlODU5ODY1YjMxOTIyNjY0ZmUxNzA0MjZlMjAyOTQ5MTY2NjQxOWYzYWQyZGI0OGJjMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3Yjg4ZTEyN2FmY2VmYzk3NGFhMGY5MTY0NmFmZGFjY2YwMDg2MDcyNzc4OGQ1NmQ0ZTQxN2RiZDE4NDRmMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJmOTBhMDhiMWNkYmM1ZWM0MDcyNzY3MThmNjFhYjVmZDU1NTU2ZmQzYWJlODU4MzVmZjMyMWZlYzMxMmNiYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0NDMzOThkYTNkZDdlNDg1M2NmMjVkYzQ1YmE1NmMxNWM2MjIyZDE0ZTliZmIzNWEwMWY5OGY5MzY0YTY1YTkifQ"
+          "resource": "repo://crates/decodex-protocol/src/wire.rs",
+          "version": "repo-file-v1:sha256:79f8a56ef3783466fe3c94c6ed7263bc80c324634dd69ee5572b5cf9f8fe6af5"
         },
         {
-          "resource": "repo://database/src/agent_output.rs#L709-L758",
-          "version": "repo-lines-v1:sha256:1ab7e0b3817e98f8e81833dfcee1492a3d29129264ebeb1f28338f0b2b0a50cd:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4N2ZhYjlkNTBjYzFkYTE1N2RiYzkzYWViYzFkMzI0NGRkZjg1YjhiZjNmZWJjZDc2YWUzZDFkMTdmZTQ0NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MjNlNmI4OWQyYTc0MjYwODNiMjAzNjljNjk3ZGNjZGNhYTIzZTU5NzcyNjYzYWRjOGYyM2M4NjBhZjM2ZGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkM2UxNTU2NmQ1MDkzMjA4YzU4MmI5ZTFjNDA0YTYzNzM0MjM4YzcwZjhkZjg1ZTRlOGRjNDk0OTk3NWVlOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZWU4OWI2OGViY2U0MTliNmMzMWQxZjNlYzk4NDNiZGM0OTJmMDM0ODgyZDY5ZGJiM2U0MGYwYmE4ZDZkOGYifQ"
+          "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
+          "version": "repo-file-v1:sha256:fc344f96549c1ab5102132efe7641d7867f6afa92eb562274f21b9eb750951fe"
         },
         {
-          "resource": "repo://database/src/agent_schedule.rs#L86-L108",
-          "version": "repo-lines-v1:sha256:1b5b3b83e30f54681f0cb2de6532404ceaca1a95c09f1d410fead0b7dfd59f81:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlM2JmOWRkOWVlZWY0M2IxMzYyOGNiZjg0OWVmMDc5ZWQwOGM5M2RmMzVlMTRlODkxZmY5YmUwMGUwMzFlODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI4M2NhNDZjY2FmYTllMzY2YzJkNWQ2YWQ1YjE0YjYwOTA5MjMyMGY1MmIxNGUyZjVmNTE4ZTYyZTUxMGM2MWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzNzVjMzM2YzliNDI2NTM3ZDU0ZjdjOWE0MDRhMjYwMTE3YzU5Y2E4ZTk5OTIxZWJlYTYxMzgyZWY4MzViNDYifQ"
+          "resource": "repo://database/src/agent_output.rs#L711-L788",
+          "version": "repo-lines-v1:sha256:12387a51c32646c8fb400c72339ccf96660b3a176f1a66f875f0e1034e9981cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjYzQ2MGU3NDQ3ZTlkZjVhYWU2MjlkY2ViYzUzODdmOTRhYzJjNWRjOTQzYTQ4OGNiYmZjOTllMTBkNDAxNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkODJiMmExYmMwZTYyNGU5OWJmNWMwYWQxOTU5MzE1MDE3NGNiNDE4ZDY3ZjJiYWFjNDQ5NjMyMGZlNWIyMjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyZjUzMDM3NjRkZjIzYWVkNjZhNDZhYTBkZGY0NGRjYjJiYmE4NzcwYmVlOWQ1ZTE2NTI2ZGVkNmJiNjNlNDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3MTFmMDg5MjVlZjkwNjgxNmNlM2Q4OGQ4ODM0ZTE2OTMwNzEyNmYwMzYwMDA0ZjJjYjJjZmZiMzkyYWFmNzIifQ"
         }
       ]
     },
@@ -126,7 +134,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
-          "version": "repo-file-v1:sha256:d277d294bdfac67b42cc0675dbc7dead3a532746d0b83703f3fd51241173760b"
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         }
       ]
     },
@@ -136,43 +144,41 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
-          "version": "repo-file-v1:sha256:d277d294bdfac67b42cc0675dbc7dead3a532746d0b83703f3fd51241173760b"
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_catalog_browser.rs",
-          "version": "repo-file-v1:sha256:61b7bc0347a60df1fb21ea04ec43f2989f88f50df0fb7a8c794b8150185eeb5a"
+          "version": "repo-file-v1:sha256:0c11f7ee3f8dbed4f293b679a5caa2854ce9edf21bf694e303cb7e96ebabd014"
         }
       ]
     },
     {
-      "id": "claim_2611e4ac56de4febaac8d7eae8325099",
-      "statement": "While a native catalog dialog on macOS owns keyboard focus, the native input bar and activity island remain visible with their material, dimmed and inactive behind it. Closing the dialog restores their interaction.",
+      "id": "claim_581faa63d0c04d6ea67fc5420afb0674",
+      "statement": "A selected schedule shows its Instructions block above the owner, Frequency, Next run, and Runs. A past schedule uses Last recorded instructions when it has a retained instruction. Show full instructions expands a long preview and Show less collapses it.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_native_composer.rs",
-          "version": "repo-file-v1:sha256:388a6285d4eaeb1b86a387f9a5dac40b72a9f7de67e1cb3ad115679942f5676d"
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
+        }
+      ]
+    },
+    {
+      "id": "claim_ee3fdaa04e7d4bfd8a661bde530d2144",
+      "statement": "Switching schedules inside Automations preserves each schedule's fetched runs, expanded run and detail scroll position.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-gpui/src/agent_automations.rs",
+          "version": "repo-file-v1:sha256:0c40ce59752e5950ae50c97ef8ad190701e51131b4bce3f8f885afa42dcca2e5"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/native_material_panel.rs",
-          "version": "repo-file-v1:sha256:cdbdb82faab0cd09d101402218e1bebb54671506326c8f7b19c83cc07e1852cb"
-        },
-        {
-          "resource": "repo://apps/decodex-gpui/src/shell.rs",
-          "version": "repo-file-v1:sha256:f424848cde4f46322c35f7ca2710797a871670ae763fcca1307b905a90a131da"
-        },
-        {
-          "resource": "repo://apps/decodex-gpui/src/ui_native_popover.rs",
-          "version": "repo-file-v1:sha256:b97f47612a674b7e073954c81e2c8952602acdedccaacbf1f6be7b1d604f6018"
-        },
-        {
-          "resource": "repo://apps/decodex-gpui/src/ui_performance.rs",
-          "version": "repo-file-v1:sha256:10bf67b4e0e5e15174bab958756f891433d445f46cebcff4d3dbbc058bfcfeba"
+          "resource": "repo://apps/decodex-gpui/src/agent_catalog_browser.rs",
+          "version": "repo-file-v1:sha256:0c11f7ee3f8dbed4f293b679a5caa2854ce9edf21bf694e303cb7e96ebabd014"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-08T10:17:06.416Z"
+    "at": "2026-12-09T09:25:08.001Z"
   }
 }

@@ -1,10 +1,12 @@
 //! Retain the requested selection, rather than substituting startup defaults on retry.
 use crate::agent::{AgentCoordinator, AgentError, ClientError, HistoryGuard, Value};
+use decodex_core::assistant::AssistantSpeedTier;
 use decodex_database::{AgentTurnExecution, AgentWorkItem};
 
 impl AgentCoordinator {
 	pub(super) async fn select_turn_execution(
 		&self,
+		agent_id: &str,
 		params: &mut Value,
 		guard: HistoryGuard,
 	) -> Result<Option<AgentTurnExecution>, AgentError> {
@@ -35,11 +37,21 @@ impl AgentCoordinator {
 				params["effort"] = serde_json::json!(effort);
 			}
 		}
-		if let Some(tier) = params["serviceTierForTurn"]
+		let managed_tier =
+			if params.get("serviceTierForTurn").is_none() && params.get("serviceTier").is_none() {
+				self.store.assistant_speed_for_agent(agent_id.into()).await?
+			} else {
+				None
+			};
+		let native_tier = params["serviceTierForTurn"]
 			.as_str()
 			.or_else(|| params["serviceTier"].as_str())
 			.or(inherited_tier.as_deref())
-			&& !matches!(tier, "default" | "flex")
+			.filter(|tier| !matches!(*tier, "default" | "flex"))
+			.and_then(|tier| decodex_protocol::ServiceTier::new(tier).ok());
+		if let Some(tier @ AssistantSpeedTier::Standard) = managed_tier {
+			params["serviceTierForTurn"] = serde_json::json!(tier.service_tier());
+		} else if (managed_tier.is_some() || native_tier.is_some())
 			&& let Some(thread) = params["threadId"].as_str()
 			&& let Some((catalog, _)) =
 				crate::agent_capabilities::read_available_catalog(&self.client, Some(thread)).await
@@ -47,14 +59,22 @@ impl AgentCoordinator {
 				.models
 				.iter()
 				.find(|model| Some(model.model.as_str()) == params["model"].as_str())
-			&& let Ok(requested) = decodex_protocol::ServiceTier::new(tier)
 		{
-			let effective = model.effective_service_tier(&requested);
-			if effective != requested {
-				// Replace the removed speed for this thread and its next turn together.
-				params["serviceTier"] = serde_json::json!(effective.thread_value());
+			if let Some(tier) = managed_tier.filter(|tier| {
+				model
+					.service_tiers
+					.iter()
+					.any(|available| available.id.as_str() == tier.service_tier())
+			}) {
+				params["serviceTierForTurn"] = serde_json::json!(tier.service_tier());
+			} else if let Some(requested) = native_tier {
+				let effective = model.effective_service_tier(&requested);
+				if effective != requested {
+					// Replace the removed native speed for this thread and its next turn together.
+					params["serviceTier"] = serde_json::json!(effective.thread_value());
+				}
+				params["serviceTierForTurn"] = serde_json::json!(effective);
 			}
-			params["serviceTierForTurn"] = serde_json::json!(effective);
 		}
 		if !guard.is_live() {
 			return Err(ClientError::StaleHistory.into());
@@ -141,7 +161,78 @@ impl AgentCoordinator {
 
 #[cfg(test)]
 mod tests {
-	use crate::agent::tests::fixture_with_history;
+	use crate::agent::{AgentCoordinator, tests::fixture_with_history};
+	use decodex_core::assistant::{
+		AssistantCommand, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier,
+	};
+
+	#[tokio::test]
+	async fn unavailable_delegated_speed_does_not_select_a_faster_catalog_default() {
+		let (mut coordinator, _sent, _directory) =
+			fixture_with_history(serde_json::json!({"thread":{"thread":{
+				"id":"thread","serviceTier":"flex"
+			}},"_models":[{
+				"model":"selected-model","displayName":"Selected",
+				"supportedReasoningEfforts":[{"reasoningEffort":"high"}],
+				"defaultReasoningEffort":"high",
+				"serviceTiers":[{"id":"ultrafast"}],"defaultServiceTier":"ultrafast"
+			}]}))
+			.await;
+		coordinator
+			.store
+			.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
+			.await
+			.unwrap();
+		coordinator
+			.manage_assistant(
+				"assistant",
+				"grant",
+				AssistantCommand::ConfigureSpeedDelegation {
+					grant: Some(AssistantSpeedGrant {
+						scope: AssistantSpeedScope::All,
+						maximum: AssistantSpeedTier::Fast,
+					}),
+				},
+				true,
+			)
+			.await
+			.unwrap();
+		let grant_revision =
+			coordinator.store.assistant_state().await.unwrap().speed_policy.unwrap().grant_revision;
+		let guard = coordinator.client.history_guard(0).unwrap();
+		let mut params = serde_json::json!({"threadId":"thread"});
+		coordinator
+			.manage_assistant(
+				"assistant",
+				"fast",
+				AssistantCommand::SetManagedSpeed {
+					grant_revision: grant_revision.clone(),
+					tier: AssistantSpeedTier::Fast,
+				},
+				false,
+			)
+			.await
+			.unwrap();
+		coordinator.select_turn_execution("assistant", &mut params, guard.clone()).await.unwrap();
+		assert!(params.get("serviceTier").is_none());
+		assert!(params.get("serviceTierForTurn").is_none());
+
+		coordinator
+			.manage_assistant(
+				"assistant",
+				"standard",
+				AssistantCommand::SetManagedSpeed {
+					grant_revision,
+					tier: AssistantSpeedTier::Standard,
+				},
+				false,
+			)
+			.await
+			.unwrap();
+		coordinator.select_turn_execution("assistant", &mut params, guard).await.unwrap();
+		assert!(params.get("serviceTier").is_none());
+		assert_eq!(params["serviceTierForTurn"], "default");
+	}
 
 	#[tokio::test]
 	async fn removed_speed_uses_the_native_default_and_supported_choices_stay_unchanged() {
@@ -160,7 +251,7 @@ mod tests {
 				.await;
 			let mut params = serde_json::json!({"threadId":"thread","model":"selected-model","effort":"high","serviceTier":"ultrafast","serviceTierForTurn":"ultrafast"});
 			let guard = coordinator.client.history_guard(0).unwrap();
-			coordinator.select_turn_execution(&mut params, guard).await.unwrap().unwrap();
+			coordinator.select_turn_execution("work", &mut params, guard).await.unwrap().unwrap();
 			assert_eq!(params["model"], "selected-model");
 			assert_eq!(params["effort"], "high");
 			assert_eq!(params["serviceTierForTurn"], expected);

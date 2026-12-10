@@ -1,5 +1,5 @@
 //! Compact actions for the current composer suggestion.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::{
 	AnyElement, App, AvailableSpace, Div, Entity, InteractiveElement, IntoElement, KeyDownEvent,
 	MouseButton, ParentElement, Pixels, Role, Size, StatefulInteractiveElement, Styled, WeakEntity,
@@ -64,8 +64,8 @@ fn suggestion_actions(label: &str, busy: bool, input: &Entity<ComposerInput>) ->
 		.flex_none()
 		.flex()
 		.items_center()
-		.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
-		.line_height(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
+		.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
+		.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
 		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 		.child(
 			gpui::div()

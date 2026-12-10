@@ -5,22 +5,12 @@ description: "Workspace ownership, native menu focus, compositor motion, and con
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T03:55:56.434Z
+    at: 2026-12-09T06:12:56.540Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
   - id: openwiki-source-d068f53533c6de1d60fc61fd
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
-  - id: openwiki-source-98e7b23c4cc276d20fcb4649
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/AccountControlViews.swift
-  - id: openwiki-source-b469e348e65d4cdbb569fb27
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/AccountRows.swift
-  - id: openwiki-source-51c6a903a86b67bbf46fe288
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardSectionView.swift
-  - id: openwiki-source-34d7aa80681e26f05eecbf94
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/StatusPanelController.swift
-  - id: openwiki-source-643d559a01e8c78573bfc835
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/StatusPanelLifecycleTests.swift
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
   - id: openwiki-source-2fc387fccf8dd1285437f49e
@@ -43,6 +33,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_command_palette.rs
   - id: openwiki-source-48758ba7d154c82885281d2c
     resource: repo://apps/decodex-gpui/src/agent_composer.rs
+  - id: openwiki-source-d56ea7499f2ed784b1b6c970
+    resource: repo://apps/decodex-gpui/src/agent_conversation_tab_tests.rs
   - id: openwiki-source-1bf529ea3f1649ac9a28334a
     resource: repo://apps/decodex-gpui/src/agent_conversation_tabs.rs
   - id: openwiki-source-258277a596f7d23ef310055b
@@ -123,6 +115,14 @@ sources:
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-8baa689fd9c859a6d9a120d5
     resource: repo://apps/decodex-gpui/src/frame_trace.rs
+  - id: openwiki-source-e35edd5b1333ca6cac9d3365
+    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
+  - id: openwiki-source-494b57dc3d8d67907c8bc8c2
+    resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
+  - id: openwiki-source-8763063821309f18fc87c39f
+    resource: repo://apps/decodex-gpui/src/menubar_panel/rows_disclosure.rs
+  - id: openwiki-source-37fcfcc24d9e985b61247eab
+    resource: repo://apps/decodex-gpui/src/menubar_panel/rows_summary.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
@@ -135,8 +135,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_surface.rs
   - id: openwiki-source-175eb5a6c5aac2391d3a3716
     resource: repo://apps/decodex-gpui/src/settings_themes.rs
-  - id: openwiki-source-cfb92e5db8b3a39d51f6a057
-    resource: repo://apps/decodex-gpui/src/settings_updates.rs
   - id: openwiki-source-2dfc8cb7dbdb75c07469c4c3
     resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
   - id: openwiki-source-5afd606185b0f01d8fc4f429
@@ -149,6 +147,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_status.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-09b3beef4edae7dd8ae45261
+    resource: repo://apps/decodex-gpui/src/status_item_host.rs
   - id: openwiki-source-2f256c95c226c1326d164ad3
     resource: repo://apps/decodex-gpui/src/ui_feedback.rs
   - id: openwiki-source-592957b8edd8a689f738c189
@@ -181,6 +181,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/ui_theme.rs
   - id: openwiki-source-fa218a67bba67197ecf88d7b
     resource: repo://apps/decodex-gpui/src/ui_viewport_clip.rs
+  - id: openwiki-source-35beef376e748f87821e9639
+    resource: repo://apps/decodex-gpui/src/workspace_symbols.rs
   - id: openwiki-source-e3a073e3cde9638037d0df75
     resource: repo://crates/decodex-codex/src/app_server_client/projects.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
@@ -219,7 +221,7 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-11-25T03:55:56.434Z" }
+generated: { by: "codex", at: "2026-12-09T06:08:50.642Z" }
 ---
 
 # Desktop workspace and native glass
@@ -272,7 +274,7 @@ An idle conversation can be restored or deleted after its original execution pro
 
 Collaboration shows **Needs you** before **Between agents**. Pending native requests, unanswered questions and explicit user decisions need a response; a returned result still needs its original assessment and is not automatically accepted. Opening an exchange's details keeps the active conversation and draft. Explicit **Open request**, **Open question** and **Open review** actions lead to the owning conversation, where its native response controls retain authority. Its fixed-size toolbar icon keeps a pending-count badge when the right panel is closed, with its name in the tooltip. The Graph remains available through its existing control and shortcut, but starts closed.
 
-The six Settings sections are General, Agents, Appearance, Components, Accounts and Diagnostics. They use the same 620-point content column and shared rows. General contains the app version and native Check for updates action; Updates has no separate navigation entry. New conversations uses two setting rows: Permissions shows the selected mode's meaning and opens the shared permission menu, and Speed reuses the existing segmented control with usage for the selected speed. General groups automatic recaps and sleep prevention under Background.
+The Settings sections are General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. They use the same 620-point content column and shared rows. General contains the app version and native Check for updates action; Updates has no separate navigation entry. New conversations uses two setting rows: Permissions shows the selected mode's meaning and opens the shared permission menu, and Speed reuses the existing segmented control with usage for the selected speed. General groups automatic recaps and sleep prevention under Background.
 
 Settings reuse the App's normal body and control typography. Section titles, setting names, values and explanations retain their existing sizes. Ordinary setting names, component names and field labels use normal weight; section titles use medium weight and muted text. Related controls share one quiet surface; rows do not each acquire a separate card. Necessary descriptions remain visible. The permission menu shows all four explanations and the native inheritance rule directly. Native options use one flat list under Context defaults, with one shared-scope description. Assistance contains suggestion and Guardian controls. Model fields place each label above its input. Model verification and Add account actions use the shared filled button. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls do not repeat their labels in captions.
 
@@ -306,7 +308,7 @@ Settings > Agents supplies permission and speed defaults for new independent con
 
 Shift-Esc toggles Graph or conversation fullscreen according to the active pane. Pane capture tracks clicks across cached Graph layers, and the native composer forwards actions to the persistent shell. Graph fullscreen preserves both sidebars and their allocation. Conversation fullscreen hides the sidebars and restores their saved visibility and width preferences on exit.
 
-The conversation header groups each source with its open Side chats. Use **+** to create and open a native attached branch from the selected conversation after source preparation. Creation needs no second confirmation and sends no message. Switching tabs preserves each conversation's draft and reading position; closing a tab retains the native branch. See [Side chat tabs](conversation-presentation.md#side-chat-tabs).
+The conversation header groups each source with its open Side chats. Select the **Conversation settings** gear to open the selected conversation's settings. The **+** button and Option-Command-S open a temporary Side chat from the current native context. Switching tabs preserves each conversation's draft and reading position. Closing a temporary Side chat discards it. Closing a saved Side chat hides the tab. See [Side chat tabs](../workflows/conversations-and-recovery.md#open-side-chats-in-tabs).
 
 ## Project Work and review details
 
@@ -336,7 +338,7 @@ Agent preferences includes **Memory summary (read-only)** for the current native
 
 The existing Collaboration panel includes retained question answers and independent contribution cycles. Exact reply delivery and receiving-turn outcome remain distinct from question resolution or Work assessment. Repair cycles preserve their own sources. See [Agent coordination](chief-coordination.md#read-only-collaboration-evidence-and-usage) for the joins and [acceptance boundaries](../testing/upstream-acceptance-boundaries.md#selected-read-only-views) for verification limits.
 
-Agent preferences also includes **Side chats**. It lists the newest 100 saved Decodex branch receipts for the exact source conversation. **Open** uses the existing conversation navigation and preserves the source draft. An uncertain creation stays unconfirmed; the list does not repeat it. An archived branch must be restored in Codex before refresh can open it. See [conversation recovery](../workflows/conversations-and-recovery.md) for creation and recovery.
+The source conversation's **Conversation settings > Side chats** lists the newest 100 saved Decodex branch receipts for that source. **Open** uses the existing conversation navigation and preserves the source draft. An uncertain creation stays unconfirmed. Restore an archived branch from **Archived** before reopening it from the source. See [conversation recovery](../workflows/conversations-and-recovery.md#archive-or-restore-a-saved-side-chat).
 
 ## Material and focus ownership
 
@@ -350,9 +352,7 @@ Archived and blocked conversations keep the normal composer geometry with sendin
 
 The menu-bar controller opens a borderless nonactivating `NSPanel` and makes that panel key immediately. The first interaction therefore reaches the menu without another focus click. The panel cannot become the main window. Opening it must keep the foreground application unchanged and must not reveal a hidden workspace. Do not replace this boundary with application-wide activation.
 
-`AccountRows` embeds each SwiftUI account row in its own hosting view. AppKit measures the target layout and Core Animation moves and reveals the rendered rows in one transaction. The transparent window canvas grows before expansion and shrinks after collapse. Its top edge stays fixed. The expanded region and the accounts below it move together, without an independent window-height tween or SwiftUI layout on every animation frame.
-
-The row animation requests the current screen's maximum refresh rate. It can retarget from the displayed position; reduced motion applies the destination immediately. This is a scheduling policy, not a guarantee of sustained GPU frame rate. Measure animation cadence and input latency on the target screen under representative load.
+The GPUI Menu Bar disclosure measures its content and animates the visible row height and the surrounding list together. The native host reserves room for the expanded content while the disclosure is moving and anchors the panel to the status item. The animation can retarget from its displayed height and respects reduced motion.
 
 See [Accounts and routing](../operations/accounts-and-routing.md) and [Reset Cards](../operations/reset-cards.md) for row actions and independent account details.
 
@@ -392,7 +392,7 @@ Use **Fork** for conversation actions in lists, locked conversations and provide
 
 Fork, Retry and Unarchive use the same bordered `settings_button` base, including height, padding, radius and interaction feedback. Status text wraps within the conversation rail; an inline title and its explanation flow as one text block. Clicking Fork starts creation after source preparation, with no second confirmation or Cancel control. Conversation progress and recovery use the band above the composer. Creation sends no message.
 
-Reserve `arrow.triangle.branch` for Fork. Account routing uses `point.topleft.down.to.point.bottomright.curvepath` in both GPUI and Menu Bar, with the existing active color and disabled behavior. New local Agent records use `(Fork)` or `(Side chat)` as identity suffixes. Native conversation topics update separately. A project source header stays **Main**; a personal source header uses its current topic and omits the new Side chat button. Side chat tabs use the current topic, with numbered names until a title is available.
+Reserve `arrow.triangle.branch` for Fork. Account routing uses `point.topleft.down.to.point.bottomright.curvepath` in GPUI and Menu Bar. New local Agent records use `(Fork)` or `(Side chat)` as identity suffixes. Native conversation topics update separately. The source tab is **Main**, or **Assistant** for the built-in Assistant. Eligible conversations use the same **+** button to open a Side chat. Side chat tabs use the current topic, with numbered names until a title is available.
 
 ## Verification
 

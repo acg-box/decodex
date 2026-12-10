@@ -1,4 +1,5 @@
 //! Render native history without converting provider IDs into local inbox IDs.
+use crate::ui_theme::typography;
 use std::collections::BTreeMap;
 
 use gpui::{
@@ -46,8 +47,8 @@ fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool, identity: &str
 	let label = notice.kind.label();
 	if notice.kind == TurnNoticeKind::Interrupted {
 		return row
-			.text_size(gpui::px(ui_theme::COMPACT_BODY_SIZE))
-			.line_height(gpui::px(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.child(label)
 			.children(
@@ -76,9 +77,9 @@ fn failed_turn_notice(row: Div, identity: &str, message: &str, body: gpui::Style
 		.py(vertical_padding)
 		.rounded(gpui::px(4.))
 		.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.19))
-		.text_size(gpui::px(READING_SIZE))
+		.text_size(typography::text_size(READING_SIZE))
 		.font_weight(FontWeight::NORMAL)
-		.line_height(gpui::px(READING_LINE_HEIGHT))
+		.line_height(typography::text_size(READING_LINE_HEIGHT))
 		.text_color(ui_theme::rgb(PRIMARY))
 		.child(
 			gpui::div()
@@ -386,13 +387,14 @@ impl AgentSurface {
 		}
 
 		let user = kind == "userMessage";
-		let mut body = gpui::div().min_w_0().flex().flex_col().gap(gpui::px(METADATA_GAP)).child(
-			markdown::render_with_selection_action(
-				text,
-				&identity,
-				self.side_chat_selection_action(cx),
-			),
-		);
+		let ask = self.side_chat_selection_action(cx);
+		let rendered = if user {
+			markdown::render_user_message(text, &identity, ask)
+		} else {
+			markdown::render_with_selection_action(text, &identity, ask)
+		};
+		let mut body =
+			gpui::div().min_w_0().flex().flex_col().gap(gpui::px(METADATA_GAP)).child(rendered);
 
 		for attachment in attachments {
 			body = body.child(self.native_attachment(work, turn_id, item_id, attachment, cx));
@@ -913,8 +915,8 @@ impl AgentSurface {
 						.items_center()
 						.gap(gpui::px(8.))
 						.py(gpui::px(5.))
-						.text_size(gpui::px(12.))
-						.line_height(gpui::px(18.))
+						.text_size(typography::text_size(12.))
+						.line_height(typography::text_size(18.))
 						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(ui_feedback::execution_icon(format!("wait-{identity}"), "recorded"))
 						.child(label.to_owned()),
@@ -1095,8 +1097,8 @@ impl AgentSurface {
 			.min_h(gpui::px(ui_theme::PROCESS_ROW_HEIGHT))
 			.py(gpui::px(3.))
 			.rounded(gpui::px(6.))
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.child(ui_feedback::operation_icon(
 				format!("execution-status-{identity}"),
@@ -1116,7 +1118,7 @@ impl AgentSurface {
 				|row| {
 					row.child(
 						gpui::div()
-							.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+							.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 							.child(activity.detail.clone()),
 					)
 				},
@@ -1127,7 +1129,7 @@ impl AgentSurface {
 			.when_some(activity.duration_ms.filter(|_| kind != "sleep"), |d, ms| {
 				d.child(
 					gpui::div()
-						.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 						.child(crate::ui_time::activity_elapsed(ms)),
 				)
 			})
@@ -1139,7 +1141,7 @@ impl AgentSurface {
 				|row, count| {
 					row.child(
 						gpui::div()
-							.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+							.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 							.debug_selector(|| "hidden-output-lines".into())
 							.child(format!(
 								"{count} output {}",
@@ -1381,8 +1383,8 @@ fn output_key(work: &AgentWorkItemDto, turn: &str, item: &str) -> String {
 
 fn speaker(text: impl Into<SharedString>) -> Div {
 	gpui::div()
-		.text_size(gpui::px(METRIC_SIZE))
-		.line_height(gpui::px(CAPTION_LINE_HEIGHT))
+		.text_size(typography::text_size(METRIC_SIZE))
+		.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 		.font_weight(FontWeight::MEDIUM)
 		.text_color(ui_theme::rgb(SECONDARY))
 		.child(text.into())

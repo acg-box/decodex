@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, Memory boundaries a
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T14:29:01.704Z
+    at: 2026-12-09T07:01:10.279Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -21,14 +21,20 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
+  - id: openwiki-source-a909d8bec005d446da08462a
+    resource: repo://apps/decodex-gpui/src/agent_speed.rs
   - id: openwiki-source-691432bb61082c358b6f9c24
     resource: repo://apps/decodex-gpui/src/agent_timeline.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-228adc7da503957d5d762a2a
+    resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
   - id: openwiki-source-b7aa6f2e702d707c115cb7ba
     resource: repo://apps/decodex-gpui/src/ordinary_drafts.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-1291f5243fa6c9cb52149bda
+    resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
     resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-f02ae41e2bd15dda85dc86b9
@@ -49,6 +55,8 @@ sources:
     resource: repo://crates/decodex-runtime/examples/clear_development_data.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
+  - id: openwiki-source-d85b84f7fc1bda48c2d0f53c
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_assistant_speed_tests.rs
   - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
@@ -79,6 +87,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-efd01c181e05be3cb110ec94
     resource: repo://crates/decodex-runtime/src/agent/tests/archive.rs
+  - id: openwiki-source-2d6de0f454e69bbff3bf6e5b
+    resource: repo://crates/decodex-runtime/src/agent/turn_execution.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -91,13 +101,17 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
     resource: repo://database/src/agent/archive.rs
+  - id: openwiki-source-86596187dc9df4e756031ef3
+    resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
+  - id: openwiki-source-8d2cdf5b649414d2519ccd12
+    resource: repo://database/src/assistant/speed.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-11-24T14:29:01.704Z" }
+generated: { by: "codex", at: "2026-12-09T06:58:26.780Z" }
 ---
 
 
@@ -108,7 +122,7 @@ generated: { by: "codex", at: "2026-11-24T14:29:01.704Z" }
 
 The sidebar opens one personal Assistant and initializes it on first use. This Agent accepts continuing instructions, coordinates Work, manages teams and uses optional RAGFlow Memory. Native context renewal keeps the same user-visible conversation. Independent chats and project Agents have their own histories and Work.
 
-Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use local protocol 4.13 and SQLite schema 62.
+Codex executes native threads, turns, tools and approvals. Decodex stores Agent identity, relationships, Work and delivery records. First use atomically creates or returns the personal Assistant. Concurrent clients resolve the same Agent. The service and desktop use the shared local Decodex protocol and SQLite.
 
 ```mermaid
 flowchart LR
@@ -151,6 +165,20 @@ decodex agent assistant --agent-id personal --command-file /absolute/path/comman
 ```
 
 Only the personal Assistant receives `assistant_read`, `assistant_manage` and `assistant_memory`. The service checks the invoking Agent's identity. Independent Agents in Chats and Projects use the common Work and coordination tools. Adopting a thread gives its Agent the existing conversation history and working directory.
+
+## Delegate conversation speed
+
+Open **Settings > Agents > Assistant**, or choose **Manage Assistant speed…** from the composer's **+** menu. Choose **Set up access**. If the Assistant is new, Decodex initializes it here without sending a message.
+
+Set **Scope** to **All**, one **Project** or one **Agent**. Under **Assistant speed limit**, choose **Standard**, **Fast** or **Ultrafast**. Select **Allow speed changes** to let the Assistant choose a speed up to that limit. **Assistant’s speed choice** shows the current selection. If there is no selection, use **Open Assistant chat** and ask the Assistant to choose one. Use **Edit access** and **Save access** to replace the grant. A new or edited grant starts without a selected speed.
+
+The Assistant reads the current grant through `assistant_read` and uses `assistant_manage` to select the tier. The request identifies the grant revision and carries a stable command ID. An exact repeat reuses its receipt. A different command with the same ID or a new command against a superseded grant is rejected. The user controls the grant, undo and manual locks.
+
+The selected speed can apply to subsequent ordinary turns in existing and newly created eligible saved conversations. Project scope follows current Agent membership. Temporary Side chats are outside the grant. Decodex applies the managed tier to a turn as it starts. It uses Fast or Ultrafast only when the selected native model advertises that tier. An explicit speed selection for the message takes priority. The managed change does not write the conversation's saved native speed, change global defaults or change a turn that is already running.
+
+In a saved conversation, the model menu's **Speed** section shows the speed for the next message. **Source** identifies the selection as **Assistant**, **This message**, **Conversation setting** or **Default**. Turn on **Choose speed myself** to use your own speed choices in that conversation. Before you turn it on, **If on, next message** shows the speed that will apply.
+
+Under **Settings > Agents > Assistant**, **Undo speed change** restores the preceding managed selection, including an unset selection. **Revoke access** removes the grant. Later turns then use their normal speed selection. The controls do not replay input.
 
 ## Independent chats and projects
 
@@ -242,7 +270,7 @@ Archive preserves conversation history and cancels its unsent interactions. Dele
 
 Archive requires the exact idle native binding. The service verifies native archival before local retirement. Confirmed deletion then uses the durable deletion plan and can resume after interruption.
 
-Deleting the personal conversation's recorded content keeps the fixed Agent identity, saved configuration and learned RAGFlow Memory. The next user input can start another native context.
+Deleting the personal conversation's recorded content keeps the fixed Agent identity, saved Assistant configuration and learned RAGFlow Memory. Deletion clears the standing speed grant and manual locks stored with its command history. The next user input can start another native context.
 
 The next user input can start a fresh context. Conversation deletion neither clears Memory nor reimports the deleted conversation. Use the separate scoped Memory controls to remove learned content.
 
@@ -299,6 +327,8 @@ Reset fixtures cover exact-target deletion, namespace rejection, retained creden
 The isolated native test `installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory` uses the explicit `DECODEX_TEST_CODEX_BINARY`. The [current qualification](../../automations/upstream/qualification.json) identifies the selected development runtime and exact artifact. It checks three successive fresh contexts, original dialogue across their boundaries, no fork ancestry, one model request per user turn, Assistant-specific context and absent native-memory injection. It also checks that unavailable automatic recall reaches the model as bounded untrusted context. Independent chat and project controls have no personal tools. An unrelated control context retains native memory settings. Native schemas were generated from the selected binary; upstream main is not a substitute for installed capability.
 
 SQLite tests verify concurrent personal initialization and immutable identity. Desktop fixtures cover direct navigation, scoped drafts and independent conversation creation. Runtime fixtures verify native directory use and folder recovery.
+
+The signed-runtime speed fixture uses an explicit Codex binary, an isolated Codex home and a loopback provider. It checks that the Assistant's current turn stays at its original tier after recording a change, a later eligible conversation sends the Fast tier, and explicit speed and a manual lock take precedence. It also checks revocation on the same saved native conversation and reads back the original saved tier. SQLite and runtime fixtures separately check scope, stale grants, command IDs, undo and unavailable tiers. The loopback requests do not measure provider speed or charges.
 
 Desktop tests cover usable drafts across renewal and restart, loaded history, reading state, old source threads and rebased pagination cursors. The wire regression round-trips a nonempty native source map through the tagged timeline response. Locked-input tests keep the shared status centered and retain the draft internally without a second text block. These are source/fixture results, not installed-app visual acceptance or a live RAGFlow server qualification. No real RAGFlow account or credential is required for these checks. Long-duration quality, external extraction quality and machine sleep behavior still need representative operational measurement.
 

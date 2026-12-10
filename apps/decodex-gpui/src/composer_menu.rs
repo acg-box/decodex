@@ -3,7 +3,10 @@ use gpui::{Action, Context, Window};
 
 use crate::ui_native_menu::{self, Item};
 
-use super::{ComposerInput, Copy, Cut, Delete, Paste, PastePlainText, Redo, SelectAll, Undo};
+use super::{
+	ComposerInput, Copy, Cut, Delete, Paste, PastePlainText, Redo, SelectAll, Undo,
+	claim_native_text_focus,
+};
 
 pub(super) fn show(input: &ComposerInput, window: &Window, cx: &Context<ComposerInput>) {
 	let selected = !input.selected_range.is_empty();
@@ -36,6 +39,11 @@ pub(super) fn show(input: &ComposerInput, window: &Window, cx: &Context<Composer
 	ui_native_menu::show(window, cx, items, move |action, cx| {
 		let _ = handle.update(cx, |_, window, cx| {
 			if owner.upgrade().is_some_and(|input| input.read(cx).focus_handle.is_focused(window)) {
+				if !action.as_any().is::<crate::keyboard_shortcuts::OpenSideChat>() {
+					// AppKit menu tracking can leave the GPUI editor focused without
+					// restoring its view as the native responder for the next key.
+					claim_native_text_focus(window);
+				}
 				window.dispatch_action(action, cx);
 			}
 		});

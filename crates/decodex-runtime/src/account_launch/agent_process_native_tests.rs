@@ -2,6 +2,9 @@
 #[path = "agent_process_native_account_nudge_tests.rs"] pub(crate) mod account_nudge;
 
 #[path = "agent_process_native_archive_tests.rs"] mod archive;
+#[cfg(target_os = "macos")]
+#[path = "agent_process_native_assistant_speed_tests.rs"]
+mod assistant_speed;
 #[path = "agent_process_native_audio_tests.rs"] mod audio;
 #[path = "agent_process_native_capacity_tests.rs"] mod capacity;
 #[path = "agent_process_native_catalog_tests.rs"] mod catalog;

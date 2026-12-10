@@ -11,7 +11,10 @@ use gpui::{
 	},
 };
 
-use crate::{ui_motion, ui_theme};
+use crate::{
+	ui_motion,
+	ui_theme::{self, typography},
+};
 
 type Change = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 const INSET: f32 = 2.;
@@ -110,7 +113,9 @@ impl RenderOnce for Segmented {
 		} = self;
 		let last = choices.len().saturating_sub(1);
 		let selected = selected.map(|selected| selected.min(last));
-		let height = ui_theme::CONTROL_GROUP_HEIGHT - 2.;
+		let font_size = typography::text_size(font_size);
+		let control_height = ui_theme::CONTROL_GROUP_HEIGHT.max(f32::from(font_size) + 12.);
+		let height = control_height - 2.;
 		let width = fixed_width.unwrap_or_else(|| choice_width(&choices, font_size, window));
 		let state =
 			window.use_keyed_state(SharedString::from(format!("{id}-gesture")), cx, |_, _| {
@@ -126,8 +131,9 @@ impl RenderOnce for Segmented {
 
 		control = control
 			.relative()
+			.font_family(typography::text_family())
 			.w(gpui::px(width * choices.len() as f32 + INSET * 2. + 2.))
-			.h(gpui::px(ui_theme::CONTROL_GROUP_HEIGHT))
+			.h(gpui::px(control_height))
 			.p(gpui::px(INSET))
 			.gap_0();
 		let mut control = control
@@ -189,7 +195,7 @@ impl RenderOnce for Segmented {
 					.rounded(gpui::px(8.))
 					.border_1()
 					.border_color(gpui::transparent_black())
-					.text_size(gpui::px(font_size))
+					.text_size(font_size)
 					.text_color(ui_theme::rgb(if selected == Some(index) {
 						ui_theme::TEXT
 					} else {
@@ -198,7 +204,7 @@ impl RenderOnce for Segmented {
 					.cursor_pointer()
 					.when(!held, |d| d.hover(|d| d.text_color(ui_theme::rgb(ui_theme::TEXT))))
 					.focus_visible(|d| d.border_color(ui_theme::rgb(ui_theme::BLUE)))
-					.child(choice.label)
+					.child(gpui::div().min_w_0().max_w_full().truncate().child(choice.label))
 					.on_click(move |event: &ClickEvent, window, cx| {
 						if event.mouse_position().is_none() {
 							click_change(&index, window, cx);
@@ -231,7 +237,7 @@ impl RenderOnce for Segmented {
 	}
 }
 
-fn choice_width(choices: &[Choice], font_size: f32, window: &Window) -> f32 {
+fn choice_width(choices: &[Choice], font_size: Pixels, window: &Window) -> f32 {
 	choices
 		.iter()
 		.map(|choice| {
@@ -240,10 +246,10 @@ fn choice_width(choices: &[Choice], font_size: f32, window: &Window) -> f32 {
 					.text_system()
 					.shape_line(
 						choice.label.clone(),
-						gpui::px(font_size),
+						font_size,
 						&[TextRun {
 							len: choice.label.len(),
-							font: gpui::font(ui_theme::FONT_FAMILY),
+							font: gpui::font(typography::text_family()),
 							..Default::default()
 						}],
 						None,

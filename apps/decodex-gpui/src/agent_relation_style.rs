@@ -13,7 +13,7 @@ use crate::{
 		workspace_symbols::Symbol,
 	},
 	ui_motion::SmoothControl,
-	ui_theme::{self, ERROR, INFO},
+	ui_theme::{self, ERROR, INFO, typography},
 };
 
 /// Annotations share the same world coordinates and zoom as cards and routes.
@@ -23,15 +23,21 @@ pub(super) struct ConnectionLabel {
 }
 impl ConnectionLabel {
 	pub const FONT_SIZE: f32 = 10.;
-	pub const HEIGHT: f32 = 18.;
+
+	pub fn height() -> f32 {
+		f32::from(typography::text_size(18.)).max(18.)
+	}
 
 	pub fn new(text: String) -> Self {
-		Self { width: (text.chars().count() as f32 * 6. + 10.).max(22.), text }
+		Self {
+			width: (text.chars().count() as f32 * 6. * typography::text_scale() + 10.).max(22.),
+			text,
+		}
 	}
 
 	/// World-space bounds used by both the rendered control and camera fitting.
 	pub fn bounds(&self, anchor: (f32, f32)) -> [f32; 4] {
-		let (x, y) = (self.width / 2., Self::HEIGHT / 2.);
+		let (x, y) = (self.width / 2., Self::height() / 2.);
 
 		[anchor.0 - x, anchor.1 - y, anchor.0 + x, anchor.1 + y]
 	}
@@ -138,7 +144,7 @@ impl AgentSurface {
 			.flex_col()
 			.items_end()
 			.gap(gpui::px(5.))
-			.text_size(gpui::px(10.))
+			.text_size(typography::text_size(10.))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.child(links)
 			.child(lights)

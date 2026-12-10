@@ -164,7 +164,7 @@ impl AgentSurface {
 	}
 
 	pub(super) fn workspace_panel_layout(&self, window: &Window) -> PanelLayout {
-		if self.workspace.chat_expanded {
+		if self.workspace.chat_expanded && !self.automations_visible() {
 			return PanelLayout::default();
 		}
 		let width = f32::from(window.viewport_size().width);
@@ -504,7 +504,9 @@ impl AgentSurface {
 		} else {
 			0.
 		};
-		let right = if self.workspace_panel_floating(Panel::Right, layout, right_width) {
+		let right = if !self.automations_visible()
+			&& self.workspace_panel_floating(Panel::Right, layout, right_width)
+		{
 			(f32::from(window.viewport_size().width)
 				- WORKSPACE_GUTTER
 				- right_width

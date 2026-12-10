@@ -1,4 +1,5 @@
 //! Compact feedback for a first read. Refreshes with retained content stay quiet.
+use crate::ui_theme::typography;
 use std::{
 	cell::RefCell,
 	rc::Rc,
@@ -565,7 +566,7 @@ fn indicator(
 		.when(presentation == Presentation::Workspace, |row| row.flex_col())
 		.items_center()
 		.gap(gpui::px(8.))
-		.text_size(gpui::px(11.))
+		.text_size(typography::text_size(11.))
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(if matches!(presentation, Presentation::Workspace | Presentation::Conversation) {
 			let cloud =

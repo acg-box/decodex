@@ -1,4 +1,5 @@
 //! Provider request forms bound to the exact persisted request event.
+use crate::ui_theme::typography;
 use std::cell::Cell;
 
 use gpui::{AnyElement, AppContext as _, Div, KeyDownEvent, prelude::FluentBuilder as _};
@@ -270,8 +271,8 @@ impl AgentSurface {
 					.id("large-request-detail")
 					.debug_selector(|| "large-request-detail".into())
 					.max_h(gpui::px(280.0))
-					.font_family("Menlo")
-					.text_size(gpui::px(12.0))
+					.font_family(typography::code_family())
+					.text_size(typography::code_size(12.0))
 					.child(text[offset..end].to_owned())
 					.smooth_scroll(format!("large-request-{event}-{revision}-{offset}"))
 					.contain_scroll(),
@@ -325,8 +326,8 @@ impl AgentSurface {
 				.id("file-approval-details")
 				.debug_selector(|| "file-approval-details".into())
 				.max_h(gpui::px(280.0))
-				.text_size(gpui::px(12.0))
-				.font_family("Menlo")
+				.text_size(typography::code_size(12.0))
+				.font_family(typography::code_family())
 				.child(
 					gpui::div()
 						.debug_selector(|| "file-approval-content".into())
@@ -358,7 +359,7 @@ impl AgentSurface {
 		panel = panel.child(
 			gpui::div()
 				.debug_selector(move || selector.into())
-				.text_size(gpui::px(13.))
+				.text_size(typography::text_size(13.))
 				.font_weight(gpui::FontWeight::SEMIBOLD)
 				.child(heading),
 		);
@@ -379,8 +380,8 @@ impl AgentSurface {
 					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
 					.px_2()
 					.py_1p5()
-					.font_family("Menlo")
-					.text_size(gpui::px(11.5))
+					.font_family(typography::code_family())
+					.text_size(typography::code_size(11.5))
 					.child(agent_surface::selectable_prose(
 						"approval-command".into(),
 						self.request_summary(command.into()),
@@ -407,7 +408,7 @@ impl AgentSurface {
 						.when(key == "environmentId", |d| {
 							d.debug_selector(|| "approval-executor-environment".into())
 						})
-						.text_size(gpui::px(11.))
+						.text_size(typography::text_size(11.))
 						.child(agent_surface::muted(label))
 						.child(agent_surface::selectable_prose(
 							format!("approval-{key}"),
@@ -439,7 +440,7 @@ impl AgentSurface {
 		if method == "item/permissions/requestApproval" {
 			panel = panel.child(
 				gpui::div()
-					.text_size(gpui::px(12.0))
+					.text_size(typography::text_size(12.0))
 					.child(self.request_summary(readable_value(&value["permissions"]))),
 			);
 			actions = actions.child(self.request_choice(
@@ -500,8 +501,8 @@ impl AgentSurface {
 						gpui::div()
 							.flex_1()
 							.min_w(gpui::px(100.))
-							.font_family("Menlo")
-							.text_size(gpui::px(11.5))
+							.font_family(typography::code_family())
+							.text_size(typography::code_size(11.5))
 							.child(agent_surface::selectable_prose(
 								format!("approval-rule-{index}"),
 								self.request_summary(scope),
@@ -671,8 +672,8 @@ impl AgentSurface {
 					// would consume the click before the option can be chosen.
 					.child(
 						gpui::div()
-							.text_size(gpui::px(ui_theme::BODY_SIZE))
-							.line_height(gpui::px(ui_theme::BODY_LINE_HEIGHT))
+							.text_size(typography::text_size(ui_theme::BODY_SIZE))
+							.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
 							.child(option["description"].as_str().unwrap_or_default().to_owned()),
 					)
 					.smooth(),

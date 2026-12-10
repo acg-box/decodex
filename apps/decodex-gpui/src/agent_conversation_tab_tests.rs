@@ -34,6 +34,8 @@ fn side_chat_tabs_share_one_header_and_keep_each_draft(cx: &mut TestAppContext) 
 	assert!(source.right() <= first.left() && first.right() <= second.left());
 	let header = visual.debug_bounds("conversation-header").unwrap();
 	assert!(header.contains(&source.center()) && header.contains(&second.center()));
+	let side_chats = visual.debug_bounds("side-chats-menu").expect("labeled Side chats menu");
+	assert!(add.right() <= side_chats.left() && header.contains(&side_chats.center()));
 	let surface = view.read_with(visual, |view, _| view.0.clone());
 	for (id, selector, expected, draft) in [
 		("side-one", "conversation-tab-side-one", "", "Architecture draft"),
@@ -86,6 +88,10 @@ fn closing_a_side_chat_returns_to_its_source_and_keeps_the_native_record(cx: &mu
 	let surface = cx.new(AgentSurface::new);
 	surface.update(cx, |s, cx| {
 		s.visual_side_chat_tabs("release", cx);
+		let saved = s.family_tabs().into_iter().find(|tab| tab.id == "side-one").unwrap();
+		assert_eq!(saved.dismiss_label(), "Hide tab");
+		let temporary = Tab { temporary: true, ..saved };
+		assert_eq!(temporary.dismiss_label(), "Discard temporary Side chat");
 		s.composer.update(cx, |input, cx| input.set_content("Project draft", cx));
 		s.open_page("side-one", cx);
 		let native = s.conversation_record("side-one").unwrap().codex_thread_id.clone();

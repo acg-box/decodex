@@ -1,6 +1,7 @@
 use crate::{
 	shell::workspace_symbols::{self, Symbol},
 	ui_theme,
+	ui_theme::typography,
 };
 use gpui::{Div, FontWeight, Role, SharedString, div, prelude::*, px};
 
@@ -28,8 +29,8 @@ pub(crate) fn list_state(symbol: Symbol, title: &'static str, detail: &'static s
 				.role(Role::Heading)
 				.aria_level(3)
 				.aria_label(title)
-				.text_size(px(ui_theme::BODY_SIZE + 1.))
-				.line_height(px(18.))
+				.text_size(typography::text_size(ui_theme::BODY_SIZE + 1.))
+				.line_height(typography::text_size(18.))
 				.font_weight(FontWeight::MEDIUM)
 				.text_color(ui_theme::rgb(ui_theme::TEXT))
 				.child(title),
@@ -40,8 +41,8 @@ pub(crate) fn list_state(symbol: Symbol, title: &'static str, detail: &'static s
 				.role(Role::Label)
 				.aria_label(detail)
 				.max_w(px(340.))
-				.text_size(px(ui_theme::COMPACT_BODY_SIZE))
-				.line_height(px(17.))
+				.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+				.line_height(typography::text_size(17.))
 				.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 				.child(detail),
 		)
@@ -67,7 +68,7 @@ pub(crate) fn catalog_heading(symbol: Symbol, title: impl Into<SharedString>) ->
 				.role(Role::Heading)
 				.aria_level(2)
 				.aria_label(title.clone())
-				.text_size(px(ui_theme::BODY_SIZE))
+				.text_size(typography::text_size(ui_theme::BODY_SIZE))
 				.font_weight(FontWeight::MEDIUM)
 				.child(title),
 		)

@@ -42,6 +42,32 @@ impl AgentScheduledFollowupOrigin {
 	}
 }
 
+/// Exact schedule identity, independent of the Work and native turn that received a run.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAutomationSchedule {
+	/// Original schedule kind and owner.
+	pub origin: AgentScheduledFollowupOrigin,
+	/// Stable duty identity for Agent and Assistant schedules. Work checks have no task ID.
+	pub task_id: Option<WireText>,
+}
+
+impl AgentAutomationSchedule {
+	/// Check the schedule kind and identity bounds before querying its history.
+	pub fn is_valid(&self) -> bool {
+		!self.origin.owner_id().as_str().is_empty()
+			&& match (&self.origin, &self.task_id) {
+				(AgentScheduledFollowupOrigin::WorkCheck { .. }, None) => true,
+				(
+					AgentScheduledFollowupOrigin::Agent { .. }
+					| AgentScheduledFollowupOrigin::Assistant { .. },
+					Some(id),
+				) => (1..=128).contains(&id.as_str().len()),
+				_ => false,
+			}
+	}
+}
+
 /// A recorded delivery from a scheduled task or a single scheduled Work check.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -503,7 +529,7 @@ pub enum AgentTimelineResult {
 mod tests {
 	use super::{
 		AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
-		AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+		AgentAutomationSchedule, AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
 		AgentScheduledFollowupResult, AgentTimelineError, AgentTimelinePage, AgentTimelineResult,
 		AgentTimelineTurnOutcome, EntityId, WireText,
 	};
@@ -649,5 +675,38 @@ mod tests {
 				.unwrap(),
 			result
 		);
+	}
+
+	#[test]
+	fn automation_schedule_history_keeps_exact_scope_and_cursor() {
+		let owner_id = EntityId::new("same-owner").unwrap();
+		let work = AgentAutomationSchedule {
+			origin: AgentScheduledFollowupOrigin::WorkCheck { owner_id: owner_id.clone() },
+			task_id: None,
+		};
+		let mut assistant = AgentAutomationSchedule {
+			origin: AgentScheduledFollowupOrigin::Assistant { owner_id },
+			task_id: Some(WireText::new("same-task").unwrap()),
+		};
+		assert!(work.is_valid());
+		assert!(assistant.is_valid());
+		let request = QueryPayload::GetAgentAutomationScheduleHistory {
+			schedule: assistant.clone(),
+			before: Some(15),
+		};
+		let wire = serde_json::to_value(&request).unwrap();
+		assert_eq!(wire["name"], "get_agent_automation_schedule_history");
+		assert_eq!(wire["arguments"]["schedule"]["origin"]["kind"], "assistant");
+		assert_eq!(wire["arguments"]["schedule"]["origin"]["owner_id"], "same-owner");
+		assert_eq!(wire["arguments"]["schedule"]["task_id"], "same-task");
+		assert_eq!(wire["arguments"]["before"], 15);
+		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
+		assistant.task_id = None;
+		assert!(!assistant.is_valid());
+		assistant.task_id = Some(WireText::new("x".repeat(129)).unwrap());
+		assert!(!assistant.is_valid());
+		assistant.origin = work.origin;
+		assistant.task_id = Some(WireText::new("wrong-task").unwrap());
+		assert!(!assistant.is_valid());
 	}
 }

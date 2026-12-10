@@ -1,4 +1,5 @@
 //! Exact saved action reviews and explicit approval submission, independent of execution.
+use crate::ui_theme::typography;
 use std::{collections::BTreeMap, rc::Rc};
 
 use gpui::{AnyElement, Div, KeyDownEvent};
@@ -545,7 +546,7 @@ impl AgentSurface {
 					.id("guardian-detail-text")
 					.max_h(gpui::px(240.))
 					.overflow_scroll()
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.child(text.clone()),
 			);
 
@@ -667,8 +668,12 @@ impl AgentSurface {
 				card = card.child(reason.clone());
 			}
 			if let Some(action) = &review.action_json {
-				card = card
-					.child(gpui::div().min_w_0().text_size(gpui::px(12.)).child(action.clone()));
+				card = card.child(
+					gpui::div()
+						.min_w_0()
+						.text_size(typography::text_size(12.))
+						.child(action.clone()),
+				);
 			}
 			if let Some(reason) = &review.details_unavailable {
 				card = card.child(reason.clone());

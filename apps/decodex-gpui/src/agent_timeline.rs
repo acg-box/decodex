@@ -14,6 +14,7 @@
 pub(super) use find::{ContextReveal, context_expand_control};
 pub(super) use render::activity_label;
 
+use crate::ui_theme::typography;
 use std::{
 	borrow::Cow,
 	cell::RefCell,
@@ -1101,8 +1102,8 @@ impl AgentSurface {
 			.border_l_2()
 			.border_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
 			.pl_2()
-			.text_size(gpui::px(12.))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(12.))
+			.line_height(typography::text_size(18.))
 			.text_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
 			.child(excerpt)
 			.into_any_element();
@@ -3172,13 +3173,12 @@ mod tests {
 
 			let first = visual.debug_bounds("native-summary-exchange-one-request").unwrap();
 			let next = visual.debug_bounds("native-summary-exchange-two-next").unwrap();
-			let footer = visual.debug_bounds("floating-composer").unwrap();
+			let transcript = visual.debug_bounds("workspace-transcript").unwrap();
+			let inset = gpui::px(crate::ui_theme::CONVERSATION_INSET);
 
 			assert!(visual.debug_bounds("conversation-history-rail").is_none());
-			assert!(
-				(first.center().x - footer.center().x).abs() <= gpui::px(1.),
-				"an unavailable history navigator must not offset the conversation"
-			);
+			assert!((first.left() - transcript.left() - inset).abs() <= gpui::px(1.));
+			assert!((transcript.right() - first.right() - inset).abs() <= gpui::px(1.));
 
 			let gap = gpui::px(crate::ui_theme::MESSAGE_GAP);
 
@@ -3201,11 +3201,11 @@ mod tests {
 
 			assert!(request.top() < steering.top() && steering.top() < answer.top());
 			assert!(request.left() > answer.left() + gpui::px(50.));
-			assert!((f32::from(first.right() - request.right()) - 12.).abs() <= 1.);
-			assert!((f32::from(first.right() - steering.right()) - 12.).abs() <= 1.);
+			let inset = gpui::px(crate::ui_theme::USER_MESSAGE_INSET);
+			assert!((first.right() - request.right() - inset).abs() <= gpui::px(1.));
+			assert!((first.right() - steering.right() - inset).abs() <= gpui::px(1.));
 			assert!((f32::from(first.left() - answer.left())).abs() <= 1.);
 			assert!((f32::from(first.size.width - answer.size.width)).abs() <= 1.);
-			assert!(first.size.width > gpui::px(600.), "do not restore the narrow column");
 		}
 
 		surface.read_with(visual, |s, _| assert_eq!(s.timeline.native.summary.len(), 5));

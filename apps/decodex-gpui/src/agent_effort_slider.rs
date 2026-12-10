@@ -1,7 +1,8 @@
 //! Discrete reasoning slider. Values come from the selected model's capabilities.
+use crate::ui_theme::typography;
 use gpui::{
-	AnyElement, App, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-	RenderOnce, Window,
+	AnyElement, App, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+	MouseUpEvent, RenderOnce, Window,
 };
 
 use crate::{
@@ -30,21 +31,6 @@ impl AgentSurface {
 			self.save_draft_document(cx);
 			cx.notify();
 		}
-	}
-
-	fn configured_effort_label(&self, cx: &Context<Self>) -> AnyElement {
-		gpui::div()
-			.id("reasoning-configured")
-			.debug_selector(|| "reasoning-configured".into())
-			.text_size(gpui::px(12.))
-			.text_color(ui_theme::rgb(TEXT))
-			.child(
-				self.composer_effort_value(cx)
-					.as_deref()
-					.map(controls::level_label)
-					.unwrap_or_else(|| "Reasoning not reported".into()),
-			)
-			.into_any_element()
 	}
 
 	pub(crate) fn effort_scale(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -78,35 +64,40 @@ impl AgentSurface {
 	fn explicit_effort_scale(&self, cx: &mut Context<Self>) -> AnyElement {
 		let levels = self.model_efforts(cx);
 		let count = levels.len();
-
-		if count == 0 {
-			return self.configured_effort_label(cx);
-		}
-
 		let effort = self.composer_effort_value(cx);
-		let index = levels.iter().position(|v| Some(v.as_str()) == effort.as_deref()).unwrap_or(0);
 		let label =
 			effort.as_deref().map(controls::level_label).unwrap_or_else(|| "Not reported".into());
+		let group = gpui::div()
+			.w_full()
+			.flex()
+			.flex_col()
+			.px(gpui::px(ui_theme::POPOVER_PADDING))
+			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.text_color(ui_theme::rgb(TEXT))
+			.child(
+				gpui::div()
+					.id("reasoning-configured")
+					.debug_selector(|| "reasoning-configured".into())
+					.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
+					.flex()
+					.items_center()
+					.justify_between()
+					.child(gpui::div().font_weight(FontWeight::MEDIUM).child("Reasoning"))
+					.child(label.clone()),
+			);
+
+		if count == 0 {
+			return group.into_any_element();
+		}
+
+		let index = levels.iter().position(|v| Some(v.as_str()) == effort.as_deref()).unwrap_or(0);
 		let fraction =
 			self.effort_pointer.unwrap_or(index as f32 / count.saturating_sub(1).max(1) as f32);
 		let measured = cx.entity().downgrade();
 		let events = measured.clone();
 
-		gpui::div()
-			.px(gpui::px(7.))
-			.py(gpui::px(3.))
-			.flex()
-			.items_center()
-			.gap(gpui::px(8.))
-			.child(
-				gpui::div()
-					.min_w(gpui::px(54.))
-					.flex_none()
-					.text_size(gpui::px(12.))
-					.whitespace_nowrap()
-					.text_color(ui_theme::rgb(TEXT))
-					.child(label.clone()),
-			)
+		group
 			.child(
 				gpui::div()
 					.id("reasoning-slider")
@@ -115,8 +106,8 @@ impl AgentSurface {
 					.track_focus(&self.effort_focus)
 					.tab_index(0)
 					.aria_label(format!("Reasoning: {}. Use Left and Right to adjust.", label))
-					.flex_1()
-					.h(gpui::px(24.))
+					.mx(gpui::px(6.))
+					.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
 					.relative()
 					.cursor_pointer()
 					.on_mouse_down(

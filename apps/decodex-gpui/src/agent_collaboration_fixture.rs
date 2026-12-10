@@ -1,4 +1,5 @@
 //! A disposable native view of the approved graph, without any service connection.
+use crate::ui_theme::typography;
 use std::time::Instant;
 
 use gpui::{
@@ -12,7 +13,7 @@ use crate::{
 		activity::{Operation, OperationKind, wording},
 		workbench::{AgentSurface, Context},
 	},
-	ui_theme::{self, FONT_FAMILY, TEXT},
+	ui_theme::{self, TEXT},
 	ui_work_metrics::Sample,
 };
 use decodex_protocol::{
@@ -123,7 +124,7 @@ impl AgentSurface {
 		gpui::div()
 			.size_full()
 			.flex()
-			.font_family(FONT_FAMILY)
+			.font_family(typography::text_family())
 			.font_weight(FontWeight::NORMAL)
 			.text_color(ui_theme::rgb(TEXT))
 			.bg(ui_theme::rgb(0x303030))

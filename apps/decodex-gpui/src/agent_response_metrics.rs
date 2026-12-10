@@ -1,5 +1,6 @@
 //! Compact response statistics with hover details, independent of transcript layout.
 
+use crate::ui_theme::typography;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
@@ -127,7 +128,7 @@ impl RenderOnce for ResponseMetrics {
 			.flex()
 			.items_center()
 			.gap(gpui::px(6.))
-			.text_size(gpui::px(CAPTION_SIZE))
+			.text_size(typography::text_size(CAPTION_SIZE))
 			.text_color(ui_theme::metric_ink())
 			.child(summary.element())
 			.child(Metric::Input(self.usage.as_ref().map(|u| u.input_tokens)).element())
@@ -326,7 +327,7 @@ pub(super) fn actions_footer(
 		.mt(gpui::px(METADATA_GAP))
 		.flex()
 		.items_center()
-		.gap(gpui::px(2.))
+		.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
 		.child(metrics)
 		.when(copy.is_some() || action.is_some(), |row| {
 			row.child(
@@ -370,8 +371,8 @@ fn details_section(title: &'static str, rows: &[(&'static str, String)]) -> Div 
 		.gap(gpui::px(4.))
 		.child(
 			gpui::div()
-				.text_size(gpui::px(11.))
-				.line_height(gpui::px(14.))
+				.text_size(typography::text_size(11.))
+				.line_height(typography::text_size(14.))
 				.text_color(ui_theme::rgb(TEXT_MUTED))
 				.child(title),
 		)
@@ -440,8 +441,8 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 		.whitespace_normal()
 		.p(gpui::px(12.))
 		.text_color(ui_theme::rgb(TEXT))
-		.text_size(gpui::px(12.))
-		.line_height(gpui::px(18.))
+		.text_size(typography::text_size(12.))
+		.line_height(typography::text_size(18.))
 		.flex()
 		.flex_col()
 		.gap(gpui::px(10.))

@@ -1,5 +1,5 @@
 //! Source-bound conversation dollars, read in the background without model inference.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::AnyElement;
 use tokio::runtime::Builder;
 
@@ -13,6 +13,9 @@ use crate::shell::agent_surface::{
 };
 use decodex_protocol::AgentUsageEstimateResult;
 
+const UNKNOWN_COST: &str = "$–";
+const UNKNOWN_COST_DESCRIPTION: &str = "Conversation cost is not available.";
+
 impl AgentSurface {
 	pub(super) fn conversation_cost(&self) -> Option<AnyElement> {
 		let work = self.conversation_work()?;
@@ -25,10 +28,11 @@ impl AgentSurface {
 				if work.codex_thread_id.as_deref() != Some(&estimate.thread_id) {
 					return None;
 				}
-				let label = amount_label(estimate).unwrap_or_else(|| "$—".into());
-				let precise = estimate.reported_usd_micros().map(micros).map(|v| format!("${v}"));
-				let description =
-					format!("Conversation cost: {} USD", precise.as_deref().unwrap_or("$—"));
+				let label = amount_label(estimate).unwrap_or_else(|| UNKNOWN_COST.into());
+				let description = estimate.reported_usd_micros().map_or_else(
+					|| UNKNOWN_COST_DESCRIPTION.into(),
+					|value| format!("Conversation cost: ${} USD", micros(value)),
+				);
 				(label, description)
 			},
 			AgentUsageEstimateResult::ApiEstimate { estimate, .. } => {
@@ -57,7 +61,7 @@ impl AgentSurface {
 				);
 				(label, description)
 			},
-			_ => ("$—".into(), "Conversation cost is not available.".into()),
+			_ => (UNKNOWN_COST.into(), UNKNOWN_COST_DESCRIPTION.into()),
 		};
 		let tooltip = description.clone();
 		Some(
@@ -69,8 +73,8 @@ impl AgentSurface {
 				.overflow_hidden()
 				.whitespace_nowrap()
 				.text_ellipsis()
-				.text_size(gpui::px(11.))
-				.line_height(gpui::px(16.))
+				.text_size(typography::text_size(11.))
+				.line_height(typography::text_size(16.))
 				.text_color(crate::ui_theme::rgb(crate::ui_theme::TEXT))
 				.child(label)
 				.hover_hint(tooltip.clone())
@@ -391,7 +395,11 @@ mod tests {
 				};
 				assert_gap("model to permissions", permissions.left() - model.right(), CONTROL_GAP);
 				assert_gap("dictation to send", send.left() - dictation.right(), 2. * CONTROL_GAP);
-				assert_gap("send to row edge", row.right() - send.right(), 0.);
+				assert_gap(
+					"send to row edge",
+					row.right() - send.right(),
+					crate::ui_theme::COMPOSER_PRIMARY_INSET - CONTROL_MARGIN,
+				);
 				assert!(permissions.right() <= usage.left());
 				assert!(usage.right() <= dictation.left());
 				assert!(context.left() - permissions.right() >= gpui::px(CONTROL_MARGIN - 1.));

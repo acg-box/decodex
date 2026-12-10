@@ -1436,6 +1436,12 @@ impl MacWindow {
     pub fn active_window() -> Option<AnyWindowHandle> {
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let key_window: Option<Retained<NSWindow>> = msg_send![app, keyWindow];
+            if let Some(window) = key_window
+                && let Some(renderer) = focused_rehosted_window(&window)
+            {
+                return Some(renderer);
+            }
             let main_window: *mut AnyObject = msg_send![app, mainWindow];
             if main_window.is_null() {
                 return None;
@@ -2135,9 +2141,13 @@ impl PlatformWindow for MacWindow {
     }
 
     fn minimize(&self) {
-        let window = self.0.lock().native_window;
+        let state = self.0.lock();
+        let window = state
+            .rehosted_view()
+            .map_or_else(|| state.native_window().retain(), |(_, host)| host);
+        drop(state);
         unsafe {
-            let _: () = msg_send![window, miniaturize: ptr::null_mut::<AnyObject>()];
+            let _: () = msg_send![&*window, miniaturize: ptr::null_mut::<AnyObject>()];
         }
     }
 
@@ -2808,6 +2818,25 @@ unsafe fn is_gpui_window(window: *mut AnyObject) -> bool {
         msg_send![window, isKindOfClass: WINDOW_CLASS]
             || msg_send![window, isKindOfClass: PANEL_CLASS]
     }
+}
+
+// App menu actions use the active GPUI handle for both validation and dispatch.
+// The AppKit host can be key while an embedded renderer owns keyboard focus.
+fn focused_rehosted_window(host: &NSWindow) -> Option<AnyWindowHandle> {
+    let responder = host.firstResponder()?;
+    let responder: &AnyObject = responder.as_ref();
+    // Only GPUIView and its subclasses have the GPUI state storage.
+    let state = unsafe {
+        let is_gpui_view: Bool = msg_send![responder, isKindOfClass: VIEW_CLASS];
+        if !is_gpui_view.as_bool() {
+            return None;
+        }
+        window_state_if_set(responder)?
+    };
+    let state = state.lock();
+    let (view, rendered_host) = state.rehosted_view()?;
+    (ptr::eq::<AnyObject>(view.as_ref(), responder) && ptr::eq(&*rendered_host, host))
+        .then_some(state.handle)
 }
 
 unsafe fn get_window_state(object: &AnyObject) -> Rc<Mutex<MacWindowState>> {

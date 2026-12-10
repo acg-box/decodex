@@ -158,8 +158,14 @@ async fn qualify_defaults(selection: &str) {
 		.expect("native config");
 
 	assert_eq!(config["config"]["features"]["subagent_default_context_limits"], true);
+	assert_eq!(config["config"]["features"]["config_tools"], true);
+	assert_eq!(config["config"]["features"]["step_model_switching"], true);
 	assert_eq!(config["config"]["features"]["wake_on_agent_messages"], true);
 	assert_eq!(config["config"]["features"]["multi_agent_v2"]["preserve_fork_prefix"], true);
+	assert_eq!(
+		config["config"]["features"]["multi_agent_v2"]["expose_spawn_agent_service_tier"],
+		true
+	);
 	assert_eq!(
 		config["config"]["features"]["multi_agent_v2"]["enabled"],
 		selection.contains("true")

@@ -99,7 +99,7 @@ fn theme_resolution_preserves_label_text_and_xml_escaping() {
 
 	let path = root.last_element_child().expect("path element");
 
-	assert_eq!(path.attribute("stroke"), Some("#212833"));
+	assert_eq!(path.attribute("stroke"), Some("#222933"));
 }
 
 #[test]

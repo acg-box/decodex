@@ -1,5 +1,7 @@
 //! One durable native fork intent and its independent local work owner.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -377,13 +379,22 @@ impl SqliteStore {
 /// Use the reservation so navigation never publishes a pending child as an independent chat.
 pub(crate) fn side_chat_sources(
 	c: &Connection,
-) -> Result<std::collections::BTreeMap<String, String>, StoreError> {
-	let mut q=c.prepare("SELECT child.id, parent.id FROM agent_work_items parent CROSS JOIN agent_inbox_events f ON f.work_item_id=parent.id AND f.event_kind='thread_fork_attempt' JOIN agent_work_items child ON child.id=json_extract(f.payload,'$.target_work') WHERE json_extract(f.payload,'$.boundary')='attached_after_turn'
-        UNION ALL SELECT w.id,json_extract(e.payload,'$.source.work') FROM agent_work_items w CROSS JOIN agent_inbox_events e ON e.work_item_id=w.id AND e.event_kind='temporary_side_chat'").map_err(error::sqlite_error)?;
-	Ok(q.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-		.map_err(error::sqlite_error)?
-		.collect::<Result<_, _>>()
-		.map_err(error::sqlite_error)?)
+) -> Result<(BTreeMap<String, String>, BTreeSet<String>), StoreError> {
+	let mut q=c.prepare("SELECT child.id, parent.id, false FROM agent_work_items parent CROSS JOIN agent_inbox_events f ON f.work_item_id=parent.id AND f.event_kind='thread_fork_attempt' JOIN agent_work_items child ON child.id=json_extract(f.payload,'$.target_work') WHERE json_extract(f.payload,'$.boundary')='attached_after_turn'
+        UNION ALL SELECT w.id,json_extract(e.payload,'$.source.work'),true FROM agent_work_items w CROSS JOIN agent_inbox_events e ON e.work_item_id=w.id AND e.event_kind='temporary_side_chat'").map_err(error::sqlite_error)?;
+	let rows = q
+		.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?, row.get::<_, bool>(2)?)))
+		.map_err(error::sqlite_error)?;
+	let mut sources = BTreeMap::new();
+	let mut temporary = BTreeSet::new();
+	for row in rows {
+		let (id, parent, is_temporary) = row.map_err(error::sqlite_error)?;
+		if is_temporary {
+			temporary.insert(id.clone());
+		}
+		sources.insert(id, parent);
+	}
+	Ok((sources, temporary))
 }
 fn receipt(c: &Connection, key: &str) -> Result<Option<AgentForkReceipt>, StoreError> {
 	let saved: Option<(i64,String,String,Option<String>)> = c.query_row(

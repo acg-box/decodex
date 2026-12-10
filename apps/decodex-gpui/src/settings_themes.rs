@@ -1,4 +1,5 @@
 //! Theme previews share the Settings page's single scroll area.
+use crate::ui_theme::typography;
 use gpui::{
 	Bounds, Context, Corners, Div, FontWeight, IntoElement, KeyDownEvent, Role, SharedString,
 	Stateful,
@@ -54,8 +55,8 @@ impl SettingsSurface {
 			.rounded(gpui::px(8.))
 			.border_1()
 			.border_color(gpui::transparent_black())
-			.text_size(gpui::px(11.5))
-			.line_height(gpui::px(15.))
+			.text_size(typography::text_size(11.5))
+			.line_height(typography::text_size(15.))
 			.text_color(ui_theme::rgb(TEXT))
 			.cursor_pointer()
 			.hover(|row| row.bg(ui_theme::rgba(HOVER_FILL)))

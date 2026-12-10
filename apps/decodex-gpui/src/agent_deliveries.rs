@@ -21,14 +21,14 @@ use crate::{
 	shell::agent_surface::AgentSurface,
 	ui_motion::{self, SmoothControl},
 	ui_scroll::{self, Scrollbar},
-	ui_theme::{self, BODY_LINE_HEIGHT, TEXT, TEXT_MUTED},
+	ui_theme::{self, BODY_LINE_HEIGHT, TEXT, TEXT_MUTED, typography},
 };
 use decodex_protocol::{
 	AgentClient, AgentDeliveriesResult, AgentDeliveryEntry, AgentDeliveryKind, AgentDeliveryQuery,
 	ClientProfile, EntityId,
 };
 use filters::TimeRange;
-use rows::{CONTENT_GAP, MARKER_Y, Placement, RAIL_WIDTH};
+use rows::{CONTENT_GAP, Placement, RAIL_WIDTH, marker_y};
 
 const LIMIT: u16 = 20;
 const DATE_HEIGHT: f32 = 26.;
@@ -270,7 +270,7 @@ impl Panel {
 				window,
 				cx,
 			);
-			let marker = position + if show { DATE_HEIGHT } else { 0. } + MARKER_Y;
+			let marker = position + if show { DATE_HEIGHT } else { 0. } + marker_y();
 
 			rail_start.get_or_insert(marker);
 
@@ -321,7 +321,7 @@ impl Panel {
 			list = list.child(
 				gpui::div()
 					.p_3()
-					.text_size(gpui::px(12.))
+					.text_size(typography::text_size(12.))
 					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.child(if self.failed {
 						"Could not load conversations. Retry"
@@ -373,7 +373,7 @@ impl Panel {
 			.py(gpui::px(7.))
 			.px(gpui::px(10.))
 			.bg(ui_theme::rgba(0x30303af0))
-			.text_size(gpui::px(11.5))
+			.text_size(typography::text_size(11.5))
 			.child("New updates. Back to latest")
 			.on_click(cx.listener(|s, _, _, cx| s.latest(cx)))
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
@@ -461,6 +461,7 @@ impl Render for Panel {
 			.size_full()
 			.flex()
 			.flex_col()
+			.font_family(typography::text_family())
 			.text_color(ui_theme::rgb(TEXT))
 			.child(self.header(cx))
 			.child(gpui::div().relative().flex_1().min_h_0().flex().flex_col().child(list).child(
@@ -679,6 +680,10 @@ fn plain_body(markdown: &str) -> String {
 	text.trim().to_owned()
 }
 
+fn text_line_height(base: f32, window: &Window) -> f32 {
+	f32::from(window.pixel_snap(typography::text_size(base)))
+}
+
 fn text_height(
 	text: &str,
 	size: f32,
@@ -689,7 +694,9 @@ fn text_height(
 	window: &Window,
 ) -> f32 {
 	let mut font = window.text_style().font();
+	let line_height = text_line_height(line_height, window);
 
+	font.family = typography::text_family();
 	font.weight = weight;
 
 	let run = TextRun {
@@ -705,7 +712,7 @@ fn text_height(
 		.text_system()
 		.shape_text(
 			text.to_owned().into(),
-			gpui::px(size),
+			typography::text_size(size),
 			&[run],
 			Some(gpui::px(width.max(1.))),
 			// GPUI omits line_clamp from its wrapping cache key. Keep one

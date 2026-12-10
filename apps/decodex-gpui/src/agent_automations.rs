@@ -1,26 +1,43 @@
 //! The scheduled tasks saved by Decodex and the recorded deliveries opened from its chats.
+use crate::ui_theme::typography;
+use std::collections::{HashMap, HashSet};
+
 use decodex_protocol::{
 	AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
-	AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin, AgentScheduledFollowupResult,
-	AgentSnapshotDto, AgentWorkStatusDto, AssistantWake, ClientProfile, EntityId,
-	contains_credential_material,
+	AgentAutomationSchedule, AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+	AgentScheduledFollowupResult, AgentSnapshotDto, AgentWorkStatusDto, AssistantWake,
+	ClientProfile, EntityId, WireText, contains_credential_material,
 };
 use gpui::{AnyElement, Div, Pixels, ScrollHandle, Stateful, Task, prelude::*};
 
 use super::{
-	AgentClient, AgentSurface, Catalog, CatalogEvent, Context, catalog_action, catalog_browser,
-	muted,
+	AgentClient, AgentSurface, Context, catalog_action, catalog_browser, muted,
+	workspace::restore_shell_focus,
 };
-use crate::{shell::workspace_symbols::Symbol, ui_loading, ui_motion, ui_theme, ui_time};
+use crate::{
+	shell::workspace_symbols::{self, Symbol},
+	ui_loading, ui_motion, ui_theme, ui_time,
+};
 
 #[derive(Default)]
 pub(super) struct Panel {
 	selected: Option<ScheduleKey>,
 	run: Option<Run>,
+	linked_schedule: Option<(HistorySource, AgentScheduledFollowupOccurrence)>,
+	history_source: Option<HistorySource>,
 	history: History,
-	selected_run: Option<i64>,
+	details: HashMap<ScheduleKey, ScheduleDetail>,
 	compact_reader: bool,
 	list_scroll: ScrollHandle,
+}
+
+impl Panel {
+	fn history_mut(&mut self, schedule: Option<&ScheduleKey>) -> Option<&mut History> {
+		match schedule {
+			Some(key) => self.details.get_mut(key).map(|detail| &mut detail.history),
+			None => Some(&mut self.history),
+		}
+	}
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -48,7 +65,6 @@ impl HistorySource {
 
 #[derive(Default)]
 struct History {
-	source: Option<HistorySource>,
 	request: Option<Task<()>>,
 	runs: Vec<AgentAutomationRun>,
 	next_before: Option<i64>,
@@ -56,7 +72,15 @@ struct History {
 	failed: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Default)]
+struct ScheduleDetail {
+	history: History,
+	selected_run: Option<i64>,
+	instruction_expanded: bool,
+	scroll: ScrollHandle,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct ScheduleKey {
 	origin: AgentScheduledFollowupOrigin,
 	task_id: Option<String>,
@@ -69,6 +93,14 @@ impl ScheduleKey {
 			_ => Some(receipt.task_id.as_ref()?.as_str().to_owned()),
 		};
 		Some(Self { origin: receipt.origin.clone(), task_id })
+	}
+
+	fn query(&self) -> Option<AgentAutomationSchedule> {
+		let task_id = match &self.task_id {
+			Some(task_id) => Some(WireText::new(task_id.clone()).ok()?),
+			None => None,
+		};
+		Some(AgentAutomationSchedule { origin: self.origin.clone(), task_id })
 	}
 }
 
@@ -140,24 +172,18 @@ struct Run {
 
 struct Schedule<'a> {
 	key: ScheduleKey,
-	owner: &'a str,
-	next: i64,
+	owner: Option<&'a str>,
+	next: Option<i64>,
 	interval: Option<u32>,
 	instruction: Option<&'a str>,
+	instruction_truncated: bool,
 }
 
 impl AgentSurface {
 	pub(super) fn open_automations(&mut self, cx: &mut Context<Self>) {
-		crate::frame_trace::popup_event("open_requested", Some("automations"), true);
-		self.automations = Panel::default();
-		self.prepare_automation_history(cx);
-		cx.emit(CatalogEvent::Open(Catalog::Automations));
-		cx.notify();
-	}
-
-	pub(crate) fn close_automation_catalog(&mut self, cx: &mut Context<Self>) {
-		self.automations = Panel::default();
-		cx.notify();
+		self.automations.run = None;
+		self.prepare_automation_history(None, cx);
+		self.show_automations_view(cx);
 	}
 
 	pub(super) fn open_automation_run(
@@ -168,13 +194,29 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) {
 		self.automations.selected = None;
-		self.automations.selected_run = None;
+		self.automations.linked_schedule =
+			receipts.first().map(|receipt| (source.scope.clone(), receipt.clone()));
 		self.automations.run =
 			Some(Run { source, request: None, receipts, next_after, failed: false });
 		self.automations.compact_reader = true;
-		self.prepare_automation_history(cx);
-		cx.emit(CatalogEvent::Open(Catalog::Automations));
-		cx.notify();
+		self.prepare_automation_history(None, cx);
+		self.show_automations_view(cx);
+	}
+
+	pub(crate) fn dismiss_automation_detail(&mut self, cx: &mut Context<Self>) {
+		let panel = &mut self.automations;
+		if panel
+			.selected
+			.as_ref()
+			.and_then(|key| panel.details.get_mut(key))
+			.and_then(|detail| detail.selected_run.take())
+			.is_some()
+		{
+			cx.notify();
+		} else if self.automations.compact_reader {
+			self.automations.compact_reader = false;
+			cx.notify();
+		}
 	}
 
 	fn read_automation_run(&mut self, cx: &mut Context<Self>) {
@@ -213,39 +255,78 @@ impl AgentSurface {
 		cx.notify();
 	}
 
-	fn prepare_automation_history(&mut self, cx: &mut Context<Self>) {
+	fn open_schedule(&mut self, key: ScheduleKey, cx: &mut Context<Self>) {
+		self.automations.run = None;
+		self.automations.selected = Some(key);
+		self.automations.compact_reader = true;
+		cx.notify();
+	}
+
+	fn prepare_automation_history(
+		&mut self,
+		schedule: Option<ScheduleKey>,
+		cx: &mut Context<Self>,
+	) {
 		let source = HistorySource::from_surface(self);
-		if self.automations.history.source != source {
-			self.automations.history = History { source, ..History::default() };
-			self.automations.selected_run = None;
+		let panel = &mut self.automations;
+		if panel.history_source != source {
+			panel.history_source = source;
+			panel.history = History::default();
+			panel.details.clear();
 		}
-		let history = &self.automations.history;
+		let history = match &schedule {
+			Some(key) => &panel.details.entry(key.clone()).or_default().history,
+			None => &panel.history,
+		};
 		if !history.loaded && !history.failed {
-			self.read_automation_history(cx);
+			self.read_automation_history(schedule, cx);
 		}
 	}
 
-	fn read_automation_history(&mut self, cx: &mut Context<Self>) {
-		let history = &mut self.automations.history;
-		let Some(source) = history.source.clone().filter(|_| history.request.is_none()) else {
+	fn read_automation_history(&mut self, schedule: Option<ScheduleKey>, cx: &mut Context<Self>) {
+		let Some(source) = self.automations.history_source.clone() else { return };
+		let Some(history) = self.automations.history_mut(schedule.as_ref()) else { return };
+		if history.request.is_some() {
 			return;
-		};
+		}
 		let before = history.next_before;
+		let scope = match &schedule {
+			Some(key) => match key.query() {
+				Some(scope) => Some(scope),
+				None => {
+					history.failed = true;
+					return;
+				},
+			},
+			None => None,
+		};
 		let profile = source.profile.clone();
 		let read = cx.background_executor().spawn(async move {
 			let runtime =
 				tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-			runtime.block_on(AgentClient::new(profile).automation_history(before)).ok()
+			runtime
+				.block_on(async {
+					let client = AgentClient::new(profile);
+					match scope {
+						Some(scope) => client.automation_schedule_history(scope, before).await,
+						None => client.automation_history(before).await,
+					}
+				})
+				.ok()
 		});
 		history.failed = false;
 		history.request = Some(cx.spawn(async move |surface, cx| {
 			let result = read.await;
 			let _ = surface.update(cx, |surface, cx| {
-				if !source.current(surface) {
+				if !source.current(surface)
+					|| surface.automations.history_source.as_ref() != Some(&source)
+				{
 					return;
 				}
-				let history = &mut surface.automations.history;
-				if history.source.as_ref() != Some(&source) || history.next_before != before {
+				let Some(history) = surface.automations.history_mut(schedule.as_ref()) else {
+					return;
+				};
+				if history.next_before != before {
 					return;
 				}
 				history.request = None;
@@ -271,65 +352,93 @@ impl AgentSurface {
 		if self.automations.run.as_ref().is_some_and(|run| !run.source.current(self)) {
 			self.automations.run = None;
 		}
-		self.prepare_automation_history(cx);
+		if self
+			.automations
+			.linked_schedule
+			.as_ref()
+			.is_some_and(|(source, _)| !source.current(self))
+		{
+			self.automations.linked_schedule = None;
+		}
+		self.prepare_automation_history(None, cx);
 		let wide = catalog_browser::wide(width);
 		let viewport = catalog_browser::Viewport::default();
-		let tasks = self.snapshot.as_ref().map(scheduled_tasks).unwrap_or_default();
-		let history = &self.automations.history;
-		let exact = self.automations.run.as_ref();
-		let selected_run = exact
-			.and_then(|run| run.receipts.first().map(|receipt| receipt.occurrence_id))
-			.or(self.automations.selected_run)
-			.and_then(|id| history.runs.iter().find(|run| run.occurrence.occurrence_id == id));
-		let selected_key = if selected_run.is_some() {
-			None
-		} else if let Some(run) = exact {
+		let selected_key = if let Some(run) = self.automations.run.as_ref() {
 			run.receipts.iter().find_map(ScheduleKey::recorded)
 		} else {
+			let tasks = schedule_catalog(
+				self.snapshot.as_ref(),
+				&self.automations.history,
+				self.automations.linked_schedule.as_ref().map(|(_, receipt)| receipt),
+			);
 			self.automations
 				.selected
 				.as_ref()
-				.filter(|selected| tasks.iter().any(|task| task.key == **selected))
 				.cloned()
+				.filter(|selected| tasks.iter().any(|task| &task.key == selected))
 				.or_else(|| tasks.first().filter(|_| wide).map(|task| task.key.clone()))
 		};
+		if self.automations.run.is_none()
+			&& (wide || self.automations.compact_reader)
+			&& let Some(key) = selected_key.clone()
+		{
+			self.prepare_automation_history(Some(key), cx);
+		}
+		let exact = self.automations.run.as_ref();
+		let tasks = schedule_catalog(
+			self.snapshot.as_ref(),
+			&self.automations.history,
+			self.automations.linked_schedule.as_ref().map(|(_, receipt)| receipt),
+		);
 		let selected =
 			selected_key.as_ref().and_then(|key| tasks.iter().find(|task| task.key == *key));
-		let selected_run = selected_run.or_else(|| {
-			history.runs.first().filter(|_| wide && selected.is_none() && exact.is_none())
-		});
 		let detail = if !wide && !self.automations.compact_reader {
 			None
 		} else if let Some(run) = exact {
-			Some(run_details(run, selected_run, self.snapshot.as_ref(), wide, &viewport))
-		} else if let Some(run) = selected_run {
-			Some(history_details(run, self.snapshot.as_ref(), wide, &viewport))
+			let recorded =
+				run.receipts.first().and_then(|receipt| {
+					self.automations.history.runs.iter().find(|candidate| {
+						candidate.occurrence.occurrence_id == receipt.occurrence_id
+					})
+				});
+			Some(run_details(run, recorded, self.snapshot.as_ref(), wide, &viewport, cx))
 		} else {
-			selected.map(|task| schedule_details(task, wide, &viewport))
+			selected.and_then(|task| {
+				self.automations.details.get(&task.key).map(|detail| {
+					schedule_details(
+						task,
+						detail,
+						self.automations.history_source.is_some(),
+						self.snapshot.as_ref(),
+						wide,
+						cx,
+					)
+				})
+			})
 		};
 		let listing = wide || detail.is_none();
-		let list =
-			listing.then(|| self.automation_list(&tasks, selected_key.as_ref(), selected_run, cx));
+		let list = listing.then(|| self.automation_list(&tasks, selected_key.as_ref(), cx));
 		let catalog = catalog_browser::frame("automations-page", &viewport)
+			.p_4()
+			.gap_3()
 			.when(listing, |catalog| {
 				catalog.child(
 					gpui::div()
 						.flex_none()
 						.h(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
-						.when(wide, |row| row.w(gpui::relative(catalog_browser::LIST_FRACTION)))
 						.child(crate::ui_empty::catalog_heading(Symbol::Clock, "Automations")),
 				)
 			})
 			.when(!listing, |catalog| {
-				catalog.child(catalog_browser::back(
-					"automations-back-to-list",
-					"Back to automations list",
+				catalog.child(gpui::div().flex().child(catalog_action(
+					ui_theme::settings_button("automations-back-to-list", "‹ Back to schedules"),
 					cx,
-					|surface, _, cx| {
+					|surface, window, cx| {
 						surface.automations.compact_reader = false;
+						restore_shell_focus(window, cx);
 						cx.notify();
 					},
-				))
+				)))
 			})
 			.child(catalog_browser::panes(list, detail))
 			.children(
@@ -347,48 +456,77 @@ impl AgentSurface {
 		&self,
 		tasks: &[Schedule<'_>],
 		selected: Option<&ScheduleKey>,
-		selected_run: Option<&AgentAutomationRun>,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let mut sections = catalog_browser::Sections::default();
-		let scheduled = Some(catalog_browser::Section::Named("Scheduled tasks"));
-		let list = gpui::div()
+		let mut list = gpui::div()
 			.id("automation-list-rows")
 			.size_full()
 			.min_h_0()
 			.overflow_y_scroll()
 			.flex()
 			.flex_col()
-			.children(tasks.iter().enumerate().map(|(index, task)| {
+			.children(tasks.iter().map(|task| {
+				let group = if task.next.is_some() { "Scheduled" } else { "Past schedules" };
 				sections.row(
-					&format!("schedule-{index}"),
-					scheduled,
+					&schedule_key(&task.key),
+					Some(catalog_browser::Section::Named(group)),
 					schedule_row(task, selected == Some(&task.key), cx),
 				)
 			}));
-		let list = if tasks.is_empty() {
-			list.child(sections.row(
-				"schedule-empty",
-				scheduled,
-				list_note("No Decodex tasks are scheduled."),
-			))
-		} else {
-			list
-		};
+		let history = &self.automations.history;
+		if history.request.is_some() {
+			list = list.child(ui_loading::loading("Loading schedules"));
+		} else if history.failed {
+			list = list.child(list_note("Could not load past schedules."));
+		} else if tasks.is_empty() {
+			list = list.child(list_note(if self.automations.history_source.is_none() {
+				"Connect to Decodex to view schedules."
+			} else {
+				"No schedules yet."
+			}));
+		}
+		if history.request.is_none() && (history.failed || history.next_before.is_some()) {
+			list = list.child(history_button(
+				"automations-older-schedules",
+				if history.failed { "Retry" } else { "Find older schedules" },
+				None,
+				cx,
+			));
+		}
 		catalog_browser::scrollable_list(
 			"automations-list",
 			"automations-scrollbar",
 			"Scroll automations",
-			list.child(history_list(
-				&mut sections,
-				&self.automations.history,
-				self.snapshot.as_ref(),
-				selected_run.map(|run| run.occurrence.occurrence_id),
-				cx,
-			)),
+			list,
 			&self.automations.list_scroll,
 		)
 	}
+}
+
+fn schedule_catalog<'a>(
+	snapshot: Option<&'a AgentSnapshotDto>,
+	history: &'a History,
+	linked_schedule: Option<&'a AgentScheduledFollowupOccurrence>,
+) -> Vec<Schedule<'a>> {
+	let mut tasks = snapshot.map(scheduled_tasks).unwrap_or_default();
+	let mut known = tasks.iter().map(|task| task.key.clone()).collect::<HashSet<_>>();
+	let receipts = history.runs.iter().map(|run| &run.occurrence).chain(linked_schedule);
+	for receipt in receipts {
+		if let Some(key) = ScheduleKey::recorded(receipt)
+			&& known.insert(key.clone())
+		{
+			tasks.push(Schedule {
+				key,
+				owner: snapshot.and_then(|snapshot| origin_name(snapshot, &receipt.origin)),
+				next: None,
+				interval: receipt.interval_seconds,
+				instruction: receipt.instruction.as_ref().map(WireText::as_str),
+				instruction_truncated: receipt.instruction_truncated,
+			});
+		}
+	}
+	tasks
 }
 
 fn scheduled_tasks(snapshot: &AgentSnapshotDto) -> Vec<Schedule<'_>> {
@@ -424,10 +562,11 @@ fn scheduled_tasks(snapshot: &AgentSnapshotDto) -> Vec<Schedule<'_>> {
 					origin: AgentScheduledFollowupOrigin::WorkCheck { owner_id },
 					task_id: None,
 				},
-				owner: &work.title,
-				next,
+				owner: Some(&work.title),
+				next: Some(next),
 				interval: None,
 				instruction: None,
+				instruction_truncated: false,
 			});
 		}
 	}
@@ -444,32 +583,48 @@ fn append_wakes<'a>(
 	tasks.extend(wakes.iter().filter_map(|wake| {
 		Some(Schedule {
 			key: ScheduleKey { origin: origin.clone(), task_id: Some(wake.id.clone()) },
-			owner,
-			next: wake.due_at_micros?,
+			owner: Some(owner),
+			next: Some(wake.due_at_micros?),
 			interval: wake.interval_seconds,
 			instruction: Some(&wake.instruction),
+			instruction_truncated: false,
 		})
 	}));
 }
 
 fn schedule_row(task: &Schedule<'_>, selected: bool, cx: &mut Context<AgentSurface>) -> AnyElement {
 	let key = task.key.clone();
+	let id = schedule_key(&key);
 	let title = schedule_title(task);
-	let time = ui_time::timestamp(task.next);
-	let label = if title == task.owner {
-		format!("{title}, next run {time}")
-	} else {
-		format!("{title}, {}, next run {time}", task.owner)
-	};
-	let row =
-		catalog_row(format!("automation-{}", schedule_key(&key)), label, title, time, selected)
-			.debug_selector(|| "automations-task-row".into());
-	catalog_action(row, cx, move |surface, _, cx| {
-		surface.automations.run = None;
-		surface.automations.selected_run = None;
-		surface.automations.selected = Some(key.clone());
-		surface.automations.compact_reader = true;
-		cx.notify();
+	let owner = task.owner.filter(|owner| *owner != title);
+	let mut label = title.to_owned();
+	if let Some(owner) = owner {
+		label.push_str(&format!(", {owner}"));
+	}
+	if let Some(next) = task.next {
+		label.push_str(&format!(", next run {}", ui_time::timestamp(next)));
+	}
+	let row = catalog_browser::conversation_row(format!("automation-{id}"), selected)
+		.debug_selector(move || format!("automation-schedule-{id}"))
+		.aria_label(label)
+		.aria_selected(selected)
+		.role(gpui::Role::Button)
+		.h_auto()
+		.min_h(gpui::px(38.))
+		.py_1()
+		.when(selected, |row| row.bg(ui_theme::rgba(ui_theme::SELECTED_FILL)))
+		.child(
+			gpui::div()
+				.flex_1()
+				.min_w_0()
+				.flex()
+				.flex_col()
+				.child(catalog_browser::row_title().flex_none().truncate().child(title.to_owned()))
+				.children(owner.map(|owner| caption(owner.to_owned()).truncate())),
+		);
+	catalog_action(row, cx, move |surface, window, cx| {
+		surface.open_schedule(key.clone(), cx);
+		restore_shell_focus(window, cx);
 	})
 }
 
@@ -478,7 +633,10 @@ fn schedule_key(key: &ScheduleKey) -> String {
 }
 
 fn schedule_title<'a>(task: &'a Schedule<'_>) -> &'a str {
-	display(task.key.task_id.as_deref()).unwrap_or(task.owner)
+	display(task.key.task_id.as_deref()).or(task.owner).unwrap_or(match &task.key.origin {
+		AgentScheduledFollowupOrigin::WorkCheck { .. } => "Scheduled check",
+		_ => "Scheduled task",
+	})
 }
 
 fn catalog_row(
@@ -506,79 +664,126 @@ fn list_note(text: &'static str) -> Div {
 	gpui::div().px(gpui::px(catalog_browser::ROW_INSET)).child(muted(text))
 }
 
-fn history_list(
-	sections: &mut catalog_browser::Sections,
-	history: &History,
-	snapshot: Option<&AgentSnapshotDto>,
-	selected: Option<i64>,
+fn caption(text: impl Into<gpui::SharedString>) -> Div {
+	gpui::div()
+		.min_w_0()
+		.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+		.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
+		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+		.child(text.into())
+}
+
+fn history_button(
+	id: &'static str,
+	label: &'static str,
+	schedule: Option<ScheduleKey>,
 	cx: &mut Context<AgentSurface>,
 ) -> Div {
-	let section = Some(catalog_browser::Section::Named("Run history"));
+	gpui::div().flex().px(gpui::px(catalog_browser::ROW_INSET)).py_1().child(catalog_action(
+		ui_theme::settings_button(id, label).debug_selector(move || id.into()),
+		cx,
+		move |surface, window, cx| {
+			surface.read_automation_history(schedule.clone(), cx);
+			restore_shell_focus(window, cx);
+		},
+	))
+}
+
+fn schedule_runs(
+	key: &ScheduleKey,
+	detail: &ScheduleDetail,
+	connected: bool,
+	snapshot: Option<&AgentSnapshotDto>,
+	cx: &mut Context<AgentSurface>,
+) -> Div {
+	let history = &detail.history;
 	let mut list = gpui::div()
 		.debug_selector(|| "automations-history".into())
 		.flex_none()
 		.min_w_0()
 		.flex()
 		.flex_col()
+		.gap_1()
+		.child(
+			gpui::div()
+				.id("automation-runs-heading")
+				.role(gpui::Role::Heading)
+				.aria_label("Runs")
+				.font_weight(gpui::FontWeight::SEMIBOLD)
+				.child("Runs"),
+		)
 		.children(history.runs.iter().map(|run| {
-			let id = run.occurrence.occurrence_id;
-			sections.row(&format!("run-{id}"), section, history_row(run, snapshot, selected, cx))
+			let expanded = detail.selected_run == Some(run.occurrence.occurrence_id);
+			gpui::div().min_w_0().flex().flex_col().child(history_row(key, run, expanded, cx)).when(
+				expanded,
+				|run_row| {
+					run_row.child(
+						gpui::div()
+							.mx_2()
+							.px_2()
+							.py_2()
+							.child(receipt_details(&run.occurrence, snapshot)),
+					)
+				},
+			)
 		}));
-	let state = if history.request.is_some() {
-		Some(ui_loading::loading("Loading run history").into_any_element())
+	if history.request.is_some() {
+		list = list.child(ui_loading::loading("Loading runs"));
 	} else if history.failed {
-		Some(list_note("Could not load run history.").into_any_element())
-	} else if history.source.is_none() {
-		Some(list_note("Connect to Decodex to view run history.").into_any_element())
+		list = list.child(muted("Could not load runs for this schedule."));
+	} else if !connected {
+		list = list.child(muted("Connect to Decodex to view runs."));
 	} else if history.loaded && history.runs.is_empty() {
-		Some(list_note("No scheduled runs have been recorded.").into_any_element())
-	} else {
-		None
-	};
-	if let Some(state) = state {
-		list = list.child(sections.row("run-state", section, state));
+		let message = "No runs recorded for this schedule.";
+		list = list.child(
+			gpui::div()
+				.id("automation-no-runs")
+				.role(gpui::Role::Label)
+				.aria_label(message)
+				.child(muted(message)),
+		);
 	}
 	list.when(
 		history.request.is_none() && (history.failed || history.next_before.is_some()),
 		|list| {
-			let button = if history.failed { "Retry" } else { "Show older runs" };
-			list.child(
-				gpui::div().flex().child(catalog_action(
-					ui_theme::settings_button("automations-history-more", button)
-						.debug_selector(|| "automations-history-more".into()),
-					cx,
-					|surface, _, cx| surface.read_automation_history(cx),
-				)),
-			)
+			list.child(history_button(
+				"automations-history-more",
+				if history.failed { "Retry" } else { "Show older runs" },
+				Some(key.clone()),
+				cx,
+			))
 		},
 	)
 }
 
 fn history_row(
+	key: &ScheduleKey,
 	run: &AgentAutomationRun,
-	snapshot: Option<&AgentSnapshotDto>,
-	selected: Option<i64>,
+	expanded: bool,
 	cx: &mut Context<AgentSurface>,
 ) -> AnyElement {
 	let receipt = &run.occurrence;
 	let id = receipt.occurrence_id;
-	let owner = snapshot.and_then(|snapshot| origin_name(snapshot, &receipt.origin));
-	let title = receipt_title(receipt, owner);
 	let status = run_status(&run.status);
 	let time = ui_time::timestamp(receipt.due_at_micros);
-	let label = if let Some(owner) = owner.filter(|owner| *owner != title) {
-		format!("{title}, {owner}, {status}, scheduled for {time}")
-	} else {
-		format!("{title}, {status}, scheduled for {time}")
-	};
-	let row =
-		catalog_row(format!("automation-run-{id}"), label, title, status, selected == Some(id))
-			.debug_selector(move || format!("automations-history-run-{id}"));
+	let label = format!("Run scheduled for {time}, {status}");
+	let row = catalog_row(format!("automation-run-{id}"), label, &time, status, expanded)
+		.debug_selector(move || format!("automations-history-run-{id}"))
+		.aria_expanded(expanded)
+		.aria_description(if expanded { "Run details expanded" } else { "Run details collapsed" })
+		.child(workspace_symbols::disclosure_chevron(
+			format!("automation-run-chevron-{id}"),
+			expanded,
+		));
+	let key = key.clone();
 	catalog_action(row, cx, move |surface, _, cx| {
-		surface.automations.run = None;
-		surface.automations.selected_run = Some(id);
-		surface.automations.compact_reader = true;
-		cx.notify();
+		let panel = &mut surface.automations;
+		if let Some(detail) = panel.details.get_mut(&key) {
+			panel.selected = Some(key.clone());
+			panel.compact_reader = true;
+			detail.selected_run = (!expanded).then_some(id);
+			cx.notify();
+		}
 	})
 }
 
@@ -605,48 +810,127 @@ fn receipt_title<'a>(
 
 fn schedule_details(
 	task: &Schedule<'_>,
-	wide: bool,
-	viewport: &catalog_browser::Viewport,
-) -> AnyElement {
-	let article =
-		catalog_browser::article(wide, schedule_title(task), Some("Scheduled task".into()))
-			.child(detail(owner_label(&task.key.origin), task.owner.to_owned()))
-			.child(detail("Next run (local time)", ui_time::timestamp(task.next)))
-			.children(task.interval.map(|seconds| detail("Repeat interval", interval(seconds))))
-			.children(
-				display(task.key.task_id.as_deref()).map(|id| detail("Task ID", id.to_owned())),
-			)
-			.children(display(task.instruction).map(|text| detail("Instruction", text.to_owned())));
-	catalog_browser::reader(
-		"automations-task-details",
-		"Scroll automation details",
-		format!("schedule-{}", schedule_key(&task.key)),
-		article,
-		viewport,
-	)
-}
-
-fn history_details(
-	run: &AgentAutomationRun,
+	state: &ScheduleDetail,
+	connected: bool,
 	snapshot: Option<&AgentSnapshotDto>,
 	wide: bool,
-	viewport: &catalog_browser::Viewport,
+	cx: &mut Context<AgentSurface>,
 ) -> AnyElement {
-	let receipt = &run.occurrence;
-	let owner = snapshot.and_then(|snapshot| origin_name(snapshot, &receipt.origin));
-	let article = catalog_browser::article(
-		wide,
-		receipt_title(receipt, owner),
-		Some(format!("Scheduled run ({})", run_status(&run.status))),
-	)
-	.child(receipt_details(receipt, snapshot));
-	catalog_browser::reader(
-		"automations-run-details",
-		"Scroll automation details",
-		format!("history-{}", receipt.occurrence_id),
-		article,
-		viewport,
-	)
+	let cadence = task
+		.interval
+		.map_or_else(|| "Once".to_owned(), |seconds| format!("Every {}", interval(seconds)));
+	let next = task.next.map_or_else(|| "No upcoming run".to_owned(), ui_time::timestamp);
+	let title = catalog_browser::article(wide, schedule_title(task), None).my_0().pb_1();
+	let article = gpui::div()
+		.w_full()
+		.min_w_0()
+		.flex_none()
+		.flex()
+		.flex_col()
+		.gap_4()
+		.pb_3()
+		.when(wide, |pane| pane.pl_2().pr(gpui::px(ui_theme::CONTROL_SIZE)))
+		.child(schedule_instruction(task, state.instruction_expanded, cx))
+		.child(
+			gpui::div()
+				.id("automation-schedule-metadata")
+				.flex()
+				.flex_wrap()
+				.gap_x_4()
+				.gap_y_2()
+				.children(
+					task.owner.map(|owner| detail(owner_label(&task.key.origin), owner.to_owned())),
+				)
+				.child(detail("Frequency", cadence))
+				.child(detail("Next run", next)),
+		)
+		.child(
+			gpui::div()
+				.border_t_1()
+				.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+				.pt_3()
+				.child(schedule_runs(&task.key, state, connected, snapshot, cx)),
+		);
+	gpui::div()
+		.min_h_0()
+		.min_w_0()
+		.flex_1()
+		.flex()
+		.flex_col()
+		.child(title)
+		.child(catalog_browser::top_reader(
+			"automations-task-details",
+			"Scroll schedule and runs",
+			format!("schedule-{}", schedule_key(&task.key)),
+			article,
+			&state.scroll,
+		))
+		.into_any_element()
+}
+
+fn schedule_instruction(
+	task: &Schedule<'_>,
+	expanded: bool,
+	cx: &mut Context<AgentSurface>,
+) -> Div {
+	let recorded = task.next.is_none() && task.instruction.is_some();
+	let text = display(task.instruction).unwrap_or(match task.key.origin {
+		AgentScheduledFollowupOrigin::WorkCheck { .. } =>
+			"Check in on this work at the scheduled time.",
+		_ => "No instructions available.",
+	});
+	let text = text.trim();
+	let preview_end = text
+		.char_indices()
+		.nth(320)
+		.map(|(index, _)| index)
+		.into_iter()
+		.chain(text.match_indices('\n').nth(3).map(|(index, _)| index))
+		.min();
+	let visible = match preview_end {
+		Some(end) if !expanded => format!("{}…", text[..end].trim_end()),
+		_ => text.to_owned(),
+	};
+	let label = if recorded { "Last recorded instructions" } else { "Instructions" };
+	gpui::div()
+		.debug_selector(|| "automation-instructions".into())
+		.min_w_0()
+		.flex()
+		.flex_col()
+		.gap_1()
+		.child(caption(label))
+		.child(
+			gpui::div()
+				.id("automation-visible-instruction")
+				.role(gpui::Role::Label)
+				.aria_label(format!("{label}: {visible}"))
+				.min_w_0()
+				.text_size(typography::text_size(ui_theme::BODY_SIZE))
+				.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
+				.child(visible),
+		)
+		.when(preview_end.is_some(), |block| {
+			let key = task.key.clone();
+			block.child(
+				gpui::div().flex().child(catalog_action(
+					ui_theme::settings_button(
+						"automation-instruction-toggle",
+						if expanded { "Show less" } else { "Show full instructions" },
+					)
+					.aria_expanded(expanded),
+					cx,
+					move |surface, _, cx| {
+						if let Some(detail) = surface.automations.details.get_mut(&key) {
+							detail.instruction_expanded = !expanded;
+							cx.notify();
+						}
+					},
+				)),
+			)
+		})
+		.when(task.instruction_truncated && (expanded || preview_end.is_none()), |block| {
+			block.child(caption("The saved run includes only part of these instructions."))
+		})
 }
 
 fn run_details(
@@ -655,6 +939,7 @@ fn run_details(
 	snapshot: Option<&AgentSnapshotDto>,
 	wide: bool,
 	viewport: &catalog_browser::Viewport,
+	cx: &mut Context<AgentSurface>,
 ) -> AnyElement {
 	let title = run.receipts.first().map_or("Scheduled run", |receipt| {
 		let owner = snapshot.and_then(|snapshot| origin_name(snapshot, &receipt.origin));
@@ -664,7 +949,18 @@ fn run_details(
 		|| "Scheduled run".to_owned(),
 		|run| format!("Scheduled run ({})", run_status(&run.status)),
 	);
+	let schedule = run.receipts.iter().find_map(ScheduleKey::recorded);
 	let article = catalog_browser::article(wide, title, Some(metadata))
+		.children(schedule.map(|key| {
+			gpui::div().flex().child(catalog_action(
+				ui_theme::settings_button("automations-open-schedule", "View schedule"),
+				cx,
+				move |surface, window, cx| {
+					surface.open_schedule(key.clone(), cx);
+					restore_shell_focus(window, cx);
+				},
+			))
+		}))
 		.children(run.receipts.iter().map(|receipt| receipt_details(receipt, snapshot)))
 		.when(run.request.is_some(), |pane| {
 			pane.child(ui_loading::loading("Loading scheduled run"))
@@ -685,7 +981,10 @@ fn run_footer(run: &Run, width: Pixels, cx: &mut Context<AgentSurface>) -> Optio
 		catalog_browser::footer(width).child(catalog_action(
 			ui_theme::settings_button("automations-runs-more", label),
 			cx,
-			|surface, _, cx| surface.read_automation_run(cx),
+			|surface, window, cx| {
+				surface.read_automation_run(cx);
+				restore_shell_focus(window, cx);
+			},
 		))
 	})
 }
@@ -693,8 +992,9 @@ fn run_footer(run: &Run, width: Pixels, cx: &mut Context<AgentSurface>) -> Optio
 fn receipt_details(
 	receipt: &AgentScheduledFollowupOccurrence,
 	snapshot: Option<&AgentSnapshotDto>,
-) -> Div {
+) -> gpui::Stateful<Div> {
 	gpui::div()
+		.id(gpui::SharedString::from(format!("automation-receipt-{}", receipt.occurrence_id)))
 		.debug_selector(|| "automations-occurrence".into())
 		.flex_none()
 		.flex()
@@ -751,12 +1051,21 @@ fn display(text: Option<&str>) -> Option<&str> {
 	text.filter(|text| !text.trim().is_empty() && !contains_credential_material(text))
 }
 
-fn detail(label: &'static str, value: String) -> Div {
-	gpui::div().min_w_0().flex().flex_col().gap_1().child(muted(label)).child(value)
+fn detail(label: &'static str, value: String) -> gpui::Stateful<Div> {
+	gpui::div()
+		.id(label)
+		.role(gpui::Role::Label)
+		.aria_label(format!("{label}: {value}"))
+		.min_w_0()
+		.flex()
+		.flex_col()
+		.gap_1()
+		.child(muted(label))
+		.child(value)
 }
 
 fn interval(seconds: u32) -> String {
-	let (unit, label) = [(3_600, "hour"), (60, "minute"), (1, "second")]
+	let (unit, label) = [(86_400, "day"), (3_600, "hour"), (60, "minute"), (1, "second")]
 		.into_iter()
 		.find(|(unit, _)| seconds.is_multiple_of(*unit))
 		.unwrap_or((1, "second"));
@@ -776,9 +1085,34 @@ mod tests {
 	use crate::shell::agent_surface::wire_test_support;
 
 	#[gpui::test]
-	fn automations_shows_retained_runs_without_active_schedules(cx: &mut gpui::TestAppContext) {
+	fn automations_groups_and_pages_runs_by_their_exact_schedule(cx: &mut gpui::TestAppContext) {
 		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
-			for (receipt_id, before, more) in [(105, None, Some(105)), (101, Some(105), None)] {
+			let run = |occurrence_id, owner, status| AgentAutomationRun {
+				work_id: EntityId::new("preserved-work").unwrap(),
+				thread_id: EntityId::new("preserved-thread").unwrap(),
+				turn_id: EntityId::new(format!("turn-{occurrence_id}")).unwrap(),
+				occurrence: AgentScheduledFollowupOccurrence {
+					occurrence_id,
+					origin: AgentScheduledFollowupOrigin::Agent {
+						owner_id: EntityId::new(owner).unwrap(),
+					},
+					task_id: Some(WireText::new("Review queue").unwrap()),
+					due_at_micros: 1_765_000_000_000_000 + occurrence_id * 60_000_000,
+					interval_seconds: Some(60),
+					instruction: Some(WireText::new("Review the queue").unwrap()),
+					instruction_truncated: false,
+				},
+				status,
+			};
+			let recent = run(105, "known-agent", AgentAutomationRunStatus::Completed);
+			let other = run(104, "removed-agent", AgentAutomationRunStatus::Interrupted);
+			let older = run(101, "known-agent", AgentAutomationRunStatus::Failed);
+			for (scope, before, runs, next_before) in [
+				(None, None, vec![recent.clone(), other.clone()], None),
+				(Some("known-agent"), None, vec![recent], Some(105)),
+				(Some("known-agent"), Some(105), vec![older], None),
+				(Some("removed-agent"), None, vec![other], None),
+			] {
 				loop {
 					let mut socket = wire_test_support::accept(&listener).await;
 					let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
@@ -787,47 +1121,33 @@ mod tests {
 					let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
 						panic!("query")
 					};
-					let QueryPayload::GetAgentAutomationHistory { before: requested } =
-						query.payload
-					else {
-						socket.close(None).await.unwrap();
-						continue;
-					};
-					assert_eq!(requested, before);
+					match query.payload {
+						QueryPayload::GetAgentAutomationHistory { before: requested } => {
+							assert!(scope.is_none());
+							assert_eq!(requested, before);
+						},
+						QueryPayload::GetAgentAutomationScheduleHistory {
+							schedule,
+							before: requested,
+						} => {
+							assert_eq!(Some(schedule.origin.owner_id().as_str()), scope);
+							assert!(matches!(
+								schedule.origin,
+								AgentScheduledFollowupOrigin::Agent { .. }
+							));
+							assert_eq!(schedule.task_id.as_ref().unwrap().as_str(), "Review queue");
+							assert_eq!(requested, before);
+						},
+						_ => {
+							socket.close(None).await.unwrap();
+							continue;
+						},
+					}
 					wire_test_support::answer_query(
 						&mut socket,
 						query.query_id,
 						QueryResultPayload::AgentAutomationHistory(
-							AgentAutomationHistoryResult::Available {
-								runs: vec![AgentAutomationRun {
-									work_id: EntityId::new("preserved-work").unwrap(),
-									thread_id: EntityId::new("preserved-thread").unwrap(),
-									turn_id: EntityId::new("preserved-turn").unwrap(),
-									occurrence: AgentScheduledFollowupOccurrence {
-										occurrence_id: receipt_id,
-										origin: AgentScheduledFollowupOrigin::Agent {
-											owner_id: EntityId::new(if receipt_id == 105 {
-												"known-agent"
-											} else {
-												"removed-agent"
-											})
-											.unwrap(),
-										},
-										task_id: Some(
-											WireText::new(format!("retired-task-{receipt_id}"))
-												.unwrap(),
-										),
-										due_at_micros: 1_765_000_000_000_000,
-										interval_seconds: None,
-										instruction: Some(
-											WireText::new("Review the queue").unwrap(),
-										),
-										instruction_truncated: false,
-									},
-									status: AgentAutomationRunStatus::Completed,
-								}],
-								next_before: more,
-							},
+							AgentAutomationHistoryResult::Available { runs, next_before },
 						),
 					)
 					.await;
@@ -843,7 +1163,7 @@ mod tests {
 			surface.profile = Some(profile);
 			*surface.snapshot.as_mut().unwrap().agents = vec![Agent {
 				id: "known-agent".into(),
-				name: "New Agent".into(),
+				name: "Maintainer".into(),
 				native_thread_id: None,
 				managed_conversation_ids: Vec::new(),
 				assistant: false,
@@ -857,41 +1177,46 @@ mod tests {
 		visual.run_until_parked();
 		visual.update(|window, cx| {
 			crate::ui_frame::draw_current_frame(window, cx);
-			let tree = window.debug_a11y_tree_json().expect("accessible run history");
+			let tree = window.debug_a11y_tree_json().expect("accessible grouped schedule");
 			let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
 			let nodes = tree["nodes"].as_object().unwrap();
-			assert!(nodes.values().any(|node| {
-				node["aria"]["role"] == "Dialog" && node["aria"]["label"] == "Automations"
-			}));
-			assert!(nodes.values().any(|node| {
-				node["aria"]["label"].as_str().is_some_and(|label| {
-					label.starts_with("retired-task-105, New Agent, Completed, scheduled for ")
-				})
-			}));
+			for label in [
+				"Automations",
+				"Past schedules",
+				"Review queue, Maintainer",
+				"Runs",
+				"Last recorded instructions: Review the queue",
+				"Frequency: Every 1 minute",
+			] {
+				assert!(nodes.values().any(|node| node["aria"]["label"] == label), "{label}");
+			}
 		});
-		assert!(visual.debug_bounds("automations-task-row").is_none());
-		let recent = visual.debug_bounds("automations-history-run-105").expect("retained run");
-		let group = visual.debug_bounds("catalog-section-run-105").expect("catalog group heading");
-		let preview = visual.debug_bounds("catalog-preview-title").expect("shared preview title");
-		assert_eq!(recent.size.height, gpui::px(ui_theme::CONTROL_SIZE));
-		assert!(group.bottom() <= recent.top());
-		assert!(recent.right() <= preview.left());
+		let recent = visual.debug_bounds("automations-history-run-105").expect("scoped run");
+		let list = visual.debug_bounds("automations-list").unwrap();
+		let instruction =
+			visual.debug_bounds("automation-instructions").expect("plan instructions");
+		assert!(list.right() <= recent.left());
+		assert!(instruction.bottom() <= recent.top());
+		assert!(visual.debug_bounds("workspace-overlay-panel").is_none());
+		assert!(visual.debug_bounds("automations-history-run-104").is_none());
 		visual.simulate_click(recent.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("automations-occurrence").is_some());
+		visual.simulate_click(recent.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-occurrence").is_none());
 
-		let more = visual.debug_bounds("automations-history-more").expect("older runs");
+		let more =
+			visual.debug_bounds("automations-history-more").expect("older runs in this schedule");
 		visual.simulate_click(more.center(), Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
-		let recent = visual.debug_bounds("automations-history-run-105").expect("recent run");
-		let older = visual.debug_bounds("automations-history-run-101").expect("older run");
+		let recent = visual.debug_bounds("automations-history-run-105").unwrap();
+		let older = visual.debug_bounds("automations-history-run-101").unwrap();
 		assert!(recent.top() < older.top());
-		assert!(visual.debug_bounds("automations-occurrence").is_some());
-		surface.read_with(visual, |surface, _| {
-			assert_eq!(surface.automations.selected_run, Some(105));
-		});
 		assert!(visual.debug_bounds("automations-history-more").is_none());
+		visual.simulate_click(recent.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
 
 		visual.simulate_resize(gpui::size(gpui::px(740.), gpui::px(820.)));
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -900,13 +1225,34 @@ mod tests {
 		let back = visual.debug_bounds("automations-back-to-list").expect("compact Back to list");
 		visual.simulate_click(back.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("workspace-overlay-panel").is_some());
-		assert!(visual.debug_bounds("automations-history-run-105").is_some());
-		assert!(visual.debug_bounds("automations-history-run-101").is_some());
-		assert!(visual.debug_bounds("automations-occurrence").is_none());
+		assert!(visual.debug_bounds("automations-history-run-105").is_none());
+		let different = visual
+			.debug_bounds(
+				r#"automation-schedule-[{"kind":"agent","owner_id":"removed-agent"},"Review queue"]"#,
+			)
+			.expect("the same schedule name belongs to a different owner");
+		visual.simulate_click(different.center(), Default::default());
+		visual.run_until_parked();
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-history-run-104").is_some());
+		assert!(visual.debug_bounds("automations-history-run-105").is_none());
+		assert!(visual.debug_bounds("automations-history-run-101").is_none());
 		visual.simulate_keystrokes("escape");
 		visual.update(crate::ui_frame::draw_current_frame);
 		assert!(visual.debug_bounds("workspace-overlay-panel").is_none());
+		assert!(visual.debug_bounds("automations-page").is_some());
+		assert!(visual.debug_bounds("automations-list").is_some());
+		let original = visual
+			.debug_bounds(
+				r#"automation-schedule-[{"kind":"agent","owner_id":"known-agent"},"Review queue"]"#,
+			)
+			.expect("original schedule");
+		visual.simulate_click(original.center(), Default::default());
+		visual.update(crate::ui_frame::draw_current_frame);
+		assert!(visual.debug_bounds("automations-history-run-105").is_some());
+		assert!(visual.debug_bounds("automations-history-run-101").is_some());
+		assert!(visual.debug_bounds("automations-history-run-104").is_none());
+		assert!(visual.debug_bounds("automations-occurrence").is_some());
 		server.join().unwrap();
 	}
 
@@ -939,7 +1285,10 @@ mod tests {
 			work.status = AgentWorkStatusDto::Wait;
 			work.next_check_at_micros = Some(10);
 			let tasks = scheduled_tasks(snapshot);
-			assert_eq!(tasks.iter().map(|task| task.next).collect::<Vec<_>>(), [10, 20, 30]);
+			assert_eq!(
+				tasks.iter().map(|task| task.next).collect::<Vec<_>>(),
+				[Some(10), Some(20), Some(30)]
+			);
 			assert!(matches!(tasks[0].key.origin, AgentScheduledFollowupOrigin::WorkCheck { .. }));
 			let historical = |origin| AgentScheduledFollowupOccurrence {
 				occurrence_id: 1,
@@ -960,7 +1309,7 @@ mod tests {
 					.filter(|task| task.key == key)
 					.map(|task| task.next)
 					.collect::<Vec<_>>(),
-				[20]
+				[Some(20)]
 			);
 			let removed = historical(AgentScheduledFollowupOrigin::Agent {
 				owner_id: EntityId::new("removed").unwrap(),

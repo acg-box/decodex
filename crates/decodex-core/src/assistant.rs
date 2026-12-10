@@ -63,6 +63,70 @@ pub struct TeamMember {
 /// Assistant duties retain their existing serialized contract.
 pub type AssistantWake = crate::agent_schedule::AgentWake;
 
+/// Service tiers that the user can delegate to the Assistant, in increasing order.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantSpeedTier {
+	/// The native default service tier.
+	Standard,
+	/// The native priority service tier.
+	Fast,
+	/// The native ultrafast service tier.
+	Ultrafast,
+}
+impl AssistantSpeedTier {
+	/// Native per-turn service tier identifier.
+	pub fn service_tier(self) -> &'static str {
+		match self {
+			Self::Standard => "default",
+			Self::Fast => "priority",
+			Self::Ultrafast => "ultrafast",
+		}
+	}
+}
+
+/// Persistent Agents eligible to receive a managed speed on their next turn.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AssistantSpeedScope {
+	/// All persistent Agents, including future Agents.
+	All,
+	/// Agents assigned to one Project.
+	Project {
+		/// Exact local Project identity.
+		project_id: String,
+	},
+	/// One persistent Agent.
+	Agent {
+		/// Exact local Agent identity.
+		agent_id: String,
+	},
+}
+
+/// A standing grant selected directly by the user.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSpeedGrant {
+	/// Which Agents can receive the managed speed.
+	pub scope: AssistantSpeedScope,
+	/// Highest permitted service tier.
+	pub maximum: AssistantSpeedTier,
+}
+
+/// Current policy and its last managed speed change.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSpeedPolicy {
+	/// Direct user authorization for this scope and ceiling.
+	pub grant: AssistantSpeedGrant,
+	/// Exact active grant revision used to reject stale Assistant decisions.
+	pub grant_revision: String,
+	/// Selected tier, if management currently supplies one.
+	pub tier: Option<AssistantSpeedTier>,
+	/// Previous tier, including an unmanaged selection.
+	pub previous_tier: Option<AssistantSpeedTier>,
+}
+
 /// Mutations use stable command identities in the existing Inbox journal.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
@@ -71,6 +135,30 @@ pub enum AssistantCommand {
 	Configure {
 		/// User-selected connection and lifecycle policy.
 		settings: AssistantSettings,
+	},
+	/// Set or withdraw the standing speed grant. Requires direct user input.
+	ConfigureSpeedDelegation {
+		/// None withdraws the current grant.
+		grant: Option<AssistantSpeedGrant>,
+	},
+	/// Select a tier under an existing speed grant for later admitted turns.
+	SetManagedSpeed {
+		/// Exact active grant revision.
+		grant_revision: String,
+		/// New tier within the granted ceiling.
+		tier: AssistantSpeedTier,
+	},
+	/// Restore the previous managed speed. Requires direct user input.
+	UndoManagedSpeed {
+		/// Exact active grant revision.
+		grant_revision: String,
+	},
+	/// Keep one Agent's native speed under manual control. Requires direct user input.
+	SetManualSpeed {
+		/// Exact persistent Agent identity.
+		agent_id: String,
+		/// Whether management should leave this Agent's speed alone.
+		enabled: bool,
 	},
 	/// Save the current mandate from an exact delivered user decision.
 	SetMandate {
@@ -153,4 +241,13 @@ pub struct AssistantState {
 	/// Last external import failure or asynchronous acceptance, without credential details.
 	#[serde(default)]
 	pub memory_status: Option<MemoryImportStatus>,
+	/// Active speed grant and the current selection.
+	#[serde(default)]
+	pub speed_policy: Option<AssistantSpeedPolicy>,
+	/// Persistent Agents whose speed remains under manual control.
+	#[serde(default)]
+	pub manual_speed_agents: Vec<String>,
+	/// Temporary Side chat Agents excluded from the speed grant and manual lock pickers.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub temporary_side_chat_ids: Vec<String>,
 }

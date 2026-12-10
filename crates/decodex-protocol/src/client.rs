@@ -28,21 +28,21 @@ use crate::{
 	AccountResetCardOperationResult, AccountsResult, AgentActionDto, AgentActivityDetailCursor,
 	AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall, AgentAppUiCallReview,
 	AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult,
-	AgentArchiveResult, AgentAutomationHistoryResult, AgentCapabilitiesResult,
-	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
-	AgentExecutionOverrides, AgentGuardianDetailResult, AgentGuardianReviewsResult,
-	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
-	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
-	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult,
-	AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult, AgentRequestResult,
-	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
-	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotResult,
-	AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult, AgentTranscriptRequest,
-	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
-	AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello, ClientMessage,
-	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
-	CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto, DictationRequest,
-	DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
+	AgentArchiveResult, AgentAutomationHistoryResult, AgentAutomationSchedule,
+	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery,
+	AgentExchangesResult, AgentExecutionOverrides, AgentGuardianDetailResult,
+	AgentGuardianReviewsResult, AgentHistoryResult, AgentHookSettingsState,
+	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveReviewerState,
+	AgentMediaRequest, AgentMediaResult, AgentModelSelectionState, AgentModelSettingsResult,
+	AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall, AgentPermissionState,
+	AgentReadStateResult, AgentRequestResult, AgentResourcesResult, AgentSampleStatus,
+	AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget,
+	AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult,
+	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest,
+	AgentVoiceSettingsResult, AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello,
+	ClientMessage, CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome,
+	CommandPayload, CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto,
+	DictationRequest, DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
 	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
 	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS,
 	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
@@ -2489,16 +2489,40 @@ impl AgentClient {
 		&self,
 		before: Option<i64>,
 	) -> Result<AgentAutomationHistoryResult, ClientFailure> {
+		self.read_automation_history(before, None).await
+	}
+
+	/// Read only the recorded deliveries for this exact Decodex schedule, newest first.
+	pub async fn automation_schedule_history(
+		&self,
+		schedule: AgentAutomationSchedule,
+		before: Option<i64>,
+	) -> Result<AgentAutomationHistoryResult, ClientFailure> {
+		if !schedule.is_valid() {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		self.read_automation_history(before, Some(schedule)).await
+	}
+
+	async fn read_automation_history(
+		&self,
+		before: Option<i64>,
+		schedule: Option<AgentAutomationSchedule>,
+	) -> Result<AgentAutomationHistoryResult, ClientFailure> {
 		self.transport.require_local_profile()?;
 		if before.is_some_and(|id| id <= 0) {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+		let payload = match &schedule {
+			Some(schedule) => QueryPayload::GetAgentAutomationScheduleHistory {
+				schedule: schedule.clone(),
+				before,
+			},
+			None => QueryPayload::GetAgentAutomationHistory { before },
+		};
 		let completed = time::timeout(
 			CLIENT_TIMEOUT,
-			self.transport.query_inner(
-				"automation-history",
-				QueryPayload::GetAgentAutomationHistory { before },
-			),
+			self.transport.query_inner("automation-history", payload),
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
@@ -2521,7 +2545,10 @@ impl AgentClient {
 					|| upper.is_some_and(|id| occurrence.occurrence_id >= id)
 					|| occurrence.due_at_micros <= 0
 					|| occurrence.interval_seconds.is_some_and(|seconds| seconds < 60)
-				{
+					|| schedule.as_ref().is_some_and(|schedule| {
+						occurrence.origin != schedule.origin
+							|| occurrence.task_id != schedule.task_id
+					}) {
 					return Err(ClientFailure::ProtocolMalformed);
 				}
 				upper = Some(occurrence.occurrence_id);

@@ -11,7 +11,7 @@ use crate::{
 	ui_motion::{
 		AgentStatusStyle, HoverHint as _, PanelReveal, RailIdentity, RailLabel, SmoothControl as _,
 	},
-	ui_theme::{self, NAVIGATION_DETAIL_SIZE, TEXT_MUTED},
+	ui_theme::{self, NAVIGATION_DETAIL_SIZE, TEXT_MUTED, typography},
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::work::WorkState;
 use gpui::{
@@ -131,7 +131,7 @@ impl AgentSurface {
 
 	pub(super) fn reveal_navigation_conversation(&mut self, id: &str, cx: &Context<Self>) {
 		if self.is_assistant_conversation(id) {
-			self.prepare_navigation_reveal(Section::Assistant.key(), Section::Assistant.key());
+			self.workspace.navigation.reveal = None;
 			return;
 		}
 		let Some(item) = self.navigation_items(cx).into_iter().find(|item| item.id == id) else {
@@ -168,7 +168,7 @@ impl AgentSurface {
 				.min_w_0()
 				.max_w(gpui::px(180.))
 				.truncate()
-				.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+				.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 				.text_color(ui_theme::rgb(TEXT_MUTED))
 				.child(format!("About: {}", work.title))
 				.into_any_element(),
@@ -277,6 +277,16 @@ impl AgentSurface {
 				|s, w, cx| s.open_global_commands(w, cx),
 				cx,
 			))
+			.child(navigation_utility_gap())
+			.child(self.navigation_heading(Section::Assistant, true, None, &reveal, window, cx))
+			.child(self.navigation_utility(
+				"navigation-automations",
+				"Automations",
+				Glyph::Automations,
+				&reveal,
+				|s, _, cx| s.open_automations(cx),
+				cx,
+			))
 			.child(navigation_utility_gap());
 		content = content
 			.child(
@@ -295,14 +305,6 @@ impl AgentSurface {
 				Glyph::Conversations,
 				&reveal,
 				|s, _, cx| s.open_thread_registration(None, cx),
-				cx,
-			))
-			.child(self.navigation_utility(
-				"navigation-automations",
-				"Automations",
-				Glyph::Automations,
-				&reveal,
-				|s, _, cx| s.open_automations(cx),
 				cx,
 			))
 			.child(self.navigation_utility(
@@ -332,13 +334,8 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> gpui::Div {
 		let mut directory = gpui::div().flex().flex_col();
-		for section in Section::ALL {
+		for section in Section::ALL.into_iter().filter(|section| *section != Section::Assistant) {
 			let open = !self.workspace.navigation.collapsed.contains(section.key());
-			if section == Section::Assistant {
-				directory = directory
-					.child(self.navigation_heading(section, open, None, reveal, window, cx));
-				continue;
-			}
 			let pref = self.workspace.navigation.preferences.section(section);
 			let mut content = gpui::div().flex().flex_col();
 			let mut hint = None;
@@ -500,6 +497,7 @@ impl AgentSurface {
 		let keyboard = action.clone();
 		let catalog =
 			matches!(id, "archive-browser" | "codex-conversations" | "navigation-automations");
+		let selected = id == "navigation-automations" && self.automations_visible();
 		let shortcut = crate::shell::shortcuts::key(&crate::shell::OpenGlobalCommands, cx)
 			.map(|k| k.display(gpui::OperatingSystem::Mac).to_string())
 			.unwrap_or_default();
@@ -514,7 +512,8 @@ impl AgentSurface {
 			.role(Role::Button)
 			.tab_index(0)
 			.aria_label(hint.clone())
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.when(id == "navigation-automations", |row| row.aria_selected(selected))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.w_full()
 			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
 			.flex_none()
@@ -523,7 +522,13 @@ impl AgentSurface {
 			.items_center()
 			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
 			.cursor_pointer()
-			.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+			.map(|row| {
+				if id == "navigation-automations" {
+					conversation_row_feedback(row, selected)
+				} else {
+					row.hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+				}
+			})
 			.when(!reveal.expanded, |row| row.hover_hint(hint))
 			.child(
 				navigation_leading_slot()
@@ -535,7 +540,7 @@ impl AgentSurface {
 					gpui::div()
 						.flex_1()
 						.whitespace_nowrap()
-						.text_size(gpui::px(ui_theme::NAVIGATION_TITLE_SIZE))
+						.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
 						.debug_selector(move || format!("{id}-label"))
 						.when(catalog, ui_theme::navigation_category_label)
 						.when(id == "navigation-command-entry", |label| {
@@ -547,7 +552,7 @@ impl AgentSurface {
 					row.child(
 						gpui::div()
 							.pr_1()
-							.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+							.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(navigation_text(reveal, shortcut)),
 					)
@@ -589,7 +594,7 @@ impl AgentSurface {
 			.tab_index(0)
 			.aria_label(section.label())
 			.relative()
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.flex_none()
 			.flex()
 			.items_center()
@@ -648,8 +653,6 @@ impl AgentSurface {
 			let selected = !self.workspace.browsing
 				&& self.workspace.work_detail.is_none()
 				&& self.selected.as_deref().is_some_and(|id| self.is_assistant_conversation(id));
-			let anchor =
-				self.navigation_anchor(section.key(), section.key(), section.key(), window, cx);
 			if reveal.expanded
 				&& let Some(snapshot) = &self.snapshot
 				&& let Some(work) = snapshot
@@ -667,11 +670,8 @@ impl AgentSurface {
 				);
 				row = row.child(self.navigation_row_actions(&item, &key, opacity, cx));
 			}
-			return conversation_row_feedback(
-				row.aria_selected(selected).anchor_scroll(Some(anchor)),
-				selected,
-			)
-			.into_any_element();
+			return conversation_row_feedback(row.aria_selected(selected), selected)
+				.into_any_element();
 		}
 		row = row.aria_expanded(open).hover(|row| row.bg(ui_theme::rgba(ui_theme::HOVER_FILL)));
 		if reveal.expanded {
@@ -827,7 +827,7 @@ impl AgentSurface {
 				.tab_index(0)
 				.aria_label(format!("{name} project"))
 				.aria_expanded(open)
-				.h(gpui::px(ui_theme::CONTROL_SIZE))
+				.h(typography::control_height(ui_theme::CONTROL_SIZE))
 				.flex_none()
 				.w_full()
 				.flex()
@@ -939,7 +939,7 @@ impl AgentSurface {
 			.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
 			.aria_selected(selected)
 			.when(status != AgentStatusStyle::Quiet, |row| row.aria_description(state.to_owned()))
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(typography::control_height(ui_theme::CONTROL_SIZE))
 			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
 			.w_full()
 			.flex_none()
@@ -1014,9 +1014,7 @@ impl AgentSurface {
 		window: &Window,
 		row: impl gpui::IntoElement,
 	) -> AnyElement {
-		let Some(notice) =
-			self.workspace.navigation.feedback.as_ref().filter(|notice| notice.key == key)
-		else {
+		let Some(feedback) = self.navigation_feedback(key, true) else {
 			return row.into_any_element();
 		};
 		gpui::div()
@@ -1026,22 +1024,35 @@ impl AgentSurface {
 			.flex()
 			.flex_col()
 			.child(row)
-			.children(
-				ui_feedback::inline_feedback(
-					format!("navigation-feedback-{key}"),
-					notice.action,
-					&notice.feedback,
-				)
-				.map(|feedback| {
-					feedback
-						.w(gpui::px(
-							self.workspace_sidebar_expanded_width(window)
-								- 2. * ui_theme::SIDEBAR_INSET,
-						))
-						.flex_none()
-				}),
+			.child(
+				feedback
+					.w(gpui::px(
+						self.workspace_sidebar_expanded_width(window)
+							- 2. * ui_theme::SIDEBAR_INSET,
+					))
+					.flex_none(),
 			)
 			.into_any_element()
+	}
+
+	pub(super) fn navigation_feedback(
+		&self,
+		key: &str,
+		show_success: bool,
+	) -> Option<gpui::Stateful<gpui::Div>> {
+		let notice = self.workspace.navigation.feedback.as_ref().filter(|notice| {
+			notice.key == key
+				&& (show_success || notice.feedback.tone != ui_feedback::Tone::Success)
+		})?;
+		ui_feedback::inline_feedback(
+			format!("navigation-feedback-{key}"),
+			notice.action,
+			&notice.feedback,
+		)
+	}
+
+	pub(super) fn conversation_mutation_pending(&self) -> bool {
+		self.workspace.navigation.mutation.is_some()
 	}
 
 	fn activate_navigation_item(&mut self, item: &Item, cx: &mut Context<Self>) {
@@ -1578,7 +1589,7 @@ fn navigation_hint(message: &str) -> gpui::Div {
 		.ml(gpui::px(ui_theme::SIDEBAR_INSET))
 		.min_w_0()
 		.truncate()
-		.text_size(gpui::px(NAVIGATION_DETAIL_SIZE))
+		.text_size(typography::text_size(NAVIGATION_DETAIL_SIZE))
 		.font_weight(FontWeight::NORMAL)
 		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(message.to_owned())

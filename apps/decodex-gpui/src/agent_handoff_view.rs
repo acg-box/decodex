@@ -1,4 +1,5 @@
 //! A global Dock that expands into one bounded work canvas.
+use crate::ui_theme::typography;
 use gpui::{AnyElement, Div, KeyDownEvent, Stateful, prelude::FluentBuilder as _};
 
 use crate::{
@@ -89,7 +90,7 @@ impl AgentSurface {
 				.child(
 					gpui::div()
 						.px_3()
-						.text_size(gpui::px(11.))
+						.text_size(typography::text_size(11.))
 						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(self.graph_context()),
 				)
@@ -143,7 +144,7 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.gap_2()
-			.text_size(gpui::px(12.))
+			.text_size(typography::text_size(12.))
 			.child(
 				gpui::div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(
 					self.snapshot
@@ -369,7 +370,7 @@ impl AgentSurface {
 			.min_h_0()
 			.p_2()
 			.overflow_y_scroll()
-			.text_size(gpui::px(12.))
+			.text_size(typography::text_size(12.))
 			.flex()
 			.flex_col()
 			.gap_2()

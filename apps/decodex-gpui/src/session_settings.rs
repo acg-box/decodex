@@ -1,4 +1,5 @@
 //! Shared desktop creation defaults and session-setting choices.
+use crate::ui_theme::typography;
 use std::rc::Rc;
 
 use decodex_protocol::{
@@ -330,10 +331,12 @@ fn permission_rows(
 						.when(settings, |label| label.gap(gpui::px(2.)))
 						.child(
 							gpui::div()
-								.line_height(gpui::px(16.))
+								.line_height(typography::text_size(16.))
 								.when(settings, |d| {
-									d.text_size(gpui::px(ui_theme::SETTINGS_LABEL_SIZE))
-										.line_height(gpui::px(18.))
+									d.text_size(typography::text_size(
+										ui_theme::SETTINGS_LABEL_SIZE,
+									))
+									.line_height(typography::text_size(18.))
 								})
 								.whitespace_nowrap()
 								.child(mode.label()),
@@ -341,11 +344,11 @@ fn permission_rows(
 						.child(
 							gpui::div()
 								.debug_selector(move || format!("permission-description-{index}"))
-								.text_size(gpui::px(11.))
-								.line_height(gpui::px(14.))
+								.text_size(typography::text_size(11.))
+								.line_height(typography::text_size(14.))
 								.when(settings, |d| {
-									d.text_size(gpui::px(ui_theme::SETTINGS_HELP_SIZE))
-										.line_height(gpui::px(16.5))
+									d.text_size(typography::text_size(ui_theme::SETTINGS_HELP_SIZE))
+										.line_height(typography::text_size(16.5))
 								})
 								.whitespace_normal()
 								.text_color(ui_theme::rgb(

@@ -1,4 +1,5 @@
 //! Startup consent and Settings for Decodex components.
+use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, Context, Div, KeyDownEvent, Role, SharedString,
 	prelude::{
@@ -689,8 +690,8 @@ impl SettingsSurface {
 			.flex()
 			.items_center()
 			.gap(gpui::px(DISCLOSURE_GAP))
-			.text_size(gpui::px(SETTINGS_LABEL_SIZE))
-			.line_height(gpui::px(18.))
+			.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
+			.line_height(typography::text_size(18.))
 			.text_color(ui_theme::rgb(TEXT))
 			.on_click(cx.listener(move |this, _, _, cx| {
 				this.toggle_component_details(index, cx);

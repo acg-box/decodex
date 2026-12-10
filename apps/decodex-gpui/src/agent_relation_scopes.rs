@@ -35,10 +35,10 @@ impl Scope {
 			+ f32::from(
 				text.shape_line(
 					self.title.clone().into(),
-					gpui::px(TITLE_SIZE),
+					ui_theme::typography::text_size(TITLE_SIZE),
 					&[TextRun {
 						len: self.title.len(),
-						font: gpui::font(ui_theme::FONT_FAMILY),
+						font: gpui::font(ui_theme::typography::text_family()),
 						..Default::default()
 					}],
 					None,
@@ -56,12 +56,13 @@ impl Scope {
 		width: f32,
 	) -> Option<card::Rect> {
 		let [left, _, right, bottom] = self.bounds;
+		let height = f32::from(ui_theme::typography::text_size(CAPTION_HEIGHT)).max(CAPTION_HEIGHT);
 
 		((right - left) * scale >= width + 2. * LABEL_PADDING).then_some(card::Rect {
 			x: left * scale + pan.0 + LABEL_PADDING,
-			y: bottom * scale + pan.1 - CAPTION_HEIGHT / 2.,
+			y: bottom * scale + pan.1 - height / 2.,
 			width,
-			height: CAPTION_HEIGHT,
+			height,
 		})
 	}
 
@@ -250,8 +251,8 @@ impl AgentSurface {
 				.items_center()
 				.rounded(gpui::px(5.))
 				.whitespace_nowrap()
-				.font_family(ui_theme::FONT_FAMILY)
-				.text_size(gpui::px(TITLE_SIZE))
+				.font_family(ui_theme::typography::text_family())
+				.text_size(ui_theme::typography::text_size(TITLE_SIZE))
 				.text_color(ui_theme::rgb(if selected {
 					ui_theme::BLUE
 				} else {

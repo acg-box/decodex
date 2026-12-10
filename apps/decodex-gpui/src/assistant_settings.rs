@@ -58,6 +58,7 @@ pub(crate) struct ComponentState {
 }
 #[derive(Default)]
 pub(super) struct Panel {
+	pub(super) speed: super::assistant_speed_settings::Panel,
 	setup: Option<Task<()>>,
 	status_check: Option<Task<()>>,
 	running: Option<bool>,
@@ -73,21 +74,16 @@ pub(super) struct Panel {
 pub(super) struct PendingSetup {
 	proposal: String,
 	execution: decodex_protocol::AgentExecutionOverrides,
+	open_chat: bool,
 }
 
 impl AgentSurface {
 	pub(crate) fn open_assistant(&mut self, cx: &mut Context<Self>) {
 		if let Some(id) = self.assistant_id() {
+			self.apply_assistant_setup(&id);
+			self.assistant_speed_setup_observed();
 			let active =
 				self.snapshot.as_ref().and_then(|s| s.work_items.iter().find(|w| w.id == id));
-			if let Some(setup) = self.workspace.assistant_open.take()
-				&& active.is_some_and(|work| work.codex_thread_id.is_none())
-				&& self.draft_profiles.execution.choice(&id).is_empty()
-			{
-				self.draft_profiles
-					.execution
-					.change(id.clone(), |choice| *choice = setup.execution);
-			}
 			if active.is_some() {
 				self.open_navigation_conversation(&id, cx);
 			} else {
@@ -95,15 +91,21 @@ impl AgentSurface {
 			}
 			return;
 		}
+		self.request_assistant_setup(true, cx);
+	}
+
+	pub(super) fn request_assistant_setup(&mut self, open_chat: bool, cx: &mut Context<Self>) {
 		if self.sending || self.uncertain {
 			return;
 		}
-		let id = if let Some(setup) = &self.workspace.assistant_open {
+		let id = if let Some(setup) = &mut self.workspace.assistant_open {
+			setup.open_chat = open_chat;
 			setup.proposal.clone()
 		} else {
 			let id = format!("assistant-{}", super::unique_command());
 			self.workspace.assistant_open = Some(PendingSetup {
 				proposal: id.clone(),
+				open_chat,
 				execution: decodex_protocol::AgentExecutionOverrides {
 					model: self
 						.composer_model_value(cx)
@@ -124,6 +126,30 @@ impl AgentSurface {
 			None,
 			cx,
 		);
+	}
+
+	fn apply_assistant_setup(&mut self, id: &str) {
+		if let Some(setup) = self.workspace.assistant_open.take()
+			&& self.snapshot.as_ref().is_some_and(|snapshot| {
+				snapshot
+					.work_items
+					.iter()
+					.any(|work| work.id == id && work.codex_thread_id.is_none())
+			})
+			&& self.draft_profiles.execution.choice(id).is_empty()
+		{
+			self.draft_profiles.execution.change(id.to_owned(), |choice| *choice = setup.execution);
+		}
+	}
+
+	pub(super) fn observe_assistant_setup(&mut self, cx: &mut Context<Self>) {
+		let Some(id) = self.assistant_id() else { return };
+		self.assistant_speed_setup_observed();
+		if self.workspace.assistant_open.as_ref().is_some_and(|setup| setup.open_chat) {
+			self.open_assistant(cx);
+		} else {
+			self.apply_assistant_setup(&id);
+		}
 	}
 
 	pub(super) fn assistant_id(&self) -> Option<String> {
@@ -1071,6 +1097,36 @@ mod tests {
 					.memory_id,
 				"replacement-memory"
 			);
+		});
+	}
+
+	#[gpui::test]
+	fn creating_assistant_from_speed_settings_keeps_the_current_chat(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let surface = cx.new(AgentSurface::new);
+		surface.update(cx, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			s.selected = Some("agent".into());
+			s.composer_manager = Some("agent".into());
+			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
+			s.request_assistant_setup(false, cx);
+			let proposal = s.workspace.assistant_open.as_ref().unwrap().proposal.clone();
+			let mut snapshot = s.snapshot.clone().unwrap();
+			let mut assistant = snapshot.work_items[0].clone();
+			assistant.id = proposal.clone();
+			snapshot.work_items.push(assistant);
+			snapshot.assistant.agent_id = Some(proposal.clone());
+			s.apply_refreshed_snapshot(
+				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
+				cx,
+			);
+
+			assert_eq!(s.assistant_id(), Some(proposal));
+			assert_eq!(s.selected.as_deref(), Some("agent"));
+			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+			assert!(s.workspace.assistant_open.is_none());
 		});
 	}
 

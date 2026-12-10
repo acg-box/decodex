@@ -1,4 +1,5 @@
 //! Compact, expandable native execution receipts in the continuous conversation.
+use crate::ui_theme::typography;
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, KeyDownEvent};
@@ -218,7 +219,7 @@ impl AgentSurface {
 			.id(SharedString::from(key))
 			.w_full()
 			.max_w(gpui::px(560.))
-			.text_size(gpui::px(11.))
+			.text_size(typography::text_size(11.))
 			.text_color(ui_theme::rgb(TEXT_MUTED))
 			.child(
 				gpui::div()

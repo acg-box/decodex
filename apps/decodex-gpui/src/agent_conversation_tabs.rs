@@ -1,5 +1,5 @@
 //! Conversation-local tabs reuse retained native attachments and ordinary page navigation.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::{AnyElement, ClickEvent, KeyDownEvent, Role, SharedString, prelude::*};
 
 use super::{Panel, PromptForkPhase};
@@ -19,6 +19,12 @@ struct Tab {
 	label: String,
 	closable: bool,
 	temporary: bool,
+}
+
+impl Tab {
+	fn dismiss_label(&self) -> &'static str {
+		if self.temporary { "Discard temporary Side chat" } else { "Hide tab" }
+	}
 }
 
 impl Panel {
@@ -138,25 +144,18 @@ impl AgentSurface {
 		if self.workspace.attached.family_root(&selected, snapshot).is_none() {
 			return tabs;
 		}
-		for (index, branch) in
-			self.workspace.attached.branches(snapshot).into_iter().rev().enumerate()
-		{
-			let id = branch.target_work_id.as_str();
-			let label = snapshot
-				.work_items
-				.iter()
-				.find(|work| work.id == id)
-				.and_then(|work| work.codex_thread_id.as_ref())
-				.and_then(|thread| snapshot.conversation_titles.get(thread))
-				.cloned()
-				.unwrap_or_else(|| format!("Side chat {}", index + 1));
-			tabs.push(Tab {
-				id: id.into(),
-				label,
-				closable: true,
-				temporary: branch.boundary == PromptForkBoundary::TemporarySideChat,
-			});
-		}
+		tabs.extend(self.workspace.attached.branches(snapshot).into_iter().rev().filter_map(
+			|branch| {
+				let id = branch.target_work_id.as_str();
+				let work = snapshot.work_items.iter().find(|work| work.id == id)?;
+				Some(Tab {
+					id: id.into(),
+					label: Self::conversation_label_in(Some(snapshot), work),
+					closable: true,
+					temporary: branch.boundary == PromptForkBoundary::TemporarySideChat,
+				})
+			},
+		));
 		tabs
 	}
 
@@ -250,13 +249,18 @@ impl AgentSurface {
 
 	pub(in crate::shell::agent_surface) fn conversation_tab_bar(
 		&self,
+		window: &gpui::Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let selected = self.conversation_page();
 		let tabs = self.conversation_tabs();
+		let panels = self.workspace_panel_layout(window);
+		let available =
+			window.viewport_size().width - gpui::px(panels.left_slot + panels.right_slot);
+		let compact = available < typography::text_size(320.);
 
-		let more_tabs = self.family_tabs().len() > tabs.len()
-			|| self.workspace.attached.scroll.max_offset().x > gpui::px(1.);
+		let show_side_chats =
+			self.can_start_side_chat() || self.family_tabs().iter().any(|tab| tab.closable);
 		let mut strip = gpui::div()
 			.id("conversation-tabs")
 			.debug_selector(|| "conversation-tabs".into())
@@ -310,20 +314,23 @@ impl AgentSurface {
 			.child(strip)
 			.child(
 				ui_theme::inline_action_group()
-					.child(self.new_side_chat_button(cx))
-					.when(more_tabs, |group| group.child(self.tab_menu(cx))),
+					.child(self.new_side_chat_button(compact, cx))
+					.when(show_side_chats, |group| group.child(self.tab_menu(compact, cx))),
 			)
 			.child(gpui::div().flex_grow(1.))
 			.into_any_element()
 	}
 
-	fn tab_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+	fn tab_menu(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
 		ui_theme::inline_action_slot()
-			.id("all-conversation-tabs")
-			.debug_selector(|| "all-conversation-tabs".into())
+			.id("side-chats-menu")
+			.debug_selector(|| "side-chats-menu".into())
 			.role(Role::Button)
-			.aria_label("All conversation tabs")
-			.hover_hint("All conversation tabs")
+			.aria_label("Side chats")
+			.when(!compact, |button| button.w_auto().px(gpui::px(6.)))
+			.when(compact, |button| button.hover_hint("Side chats"))
+			.gap(gpui::px(3.))
+			.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
 			.tab_index(0)
 			.cursor_pointer()
 			.hover(|b| b.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -334,7 +341,15 @@ impl AgentSurface {
 					s.show_tab_menu(w, cx);
 				}
 			}))
-			.child(workspace_symbols::icon_sized(workspace_symbols::Symbol::ChevronDown, 12.))
+			.when(!compact, |button| button.child("Side chats"))
+			.child(workspace_symbols::icon_sized(
+				if compact {
+					workspace_symbols::Symbol::NavigationChats
+				} else {
+					workspace_symbols::Symbol::ChevronDown
+				},
+				12.,
+			))
 			.into_any_element()
 	}
 
@@ -342,40 +357,95 @@ impl AgentSurface {
 		#[cfg(all(target_os = "macos", not(test)))]
 		{
 			use crate::ui_native_menu::{self, Item};
+
+			enum Action {
+				Open(String),
+				Archive(Box<PromptForkStatus>),
+				BrowseArchived,
+			}
+
 			let owner = _cx.entity().downgrade();
-			let rows = self
-				.family_tabs()
-				.into_iter()
-				.map(|tab| Item::command(tab.label, "", true, tab.id))
+			let visible = self.conversation_tabs();
+			let family = self.family_tabs();
+			let mut rows: Vec<_> = family
+				.iter()
+				.map(|tab| {
+					let title = if self.workspace.closing_pages.contains(&tab.id)
+						|| !visible.iter().any(|open| open.id == tab.id)
+					{
+						format!("Reopen {}", tab.label)
+					} else if tab.temporary {
+						format!("Open {} (temporary)", tab.label)
+					} else {
+						format!("Open {}", tab.label)
+					};
+					Item::command(title, "", true, Action::Open(tab.id.clone()))
+				})
 				.collect();
-			ui_native_menu::show(_window, _cx, rows, move |id, cx| {
-				let _ = owner.update(cx, |s, cx| s.open_page(&id, cx));
+			if let Some(snapshot) = &self.snapshot {
+				let saved: Vec<_> = self
+					.workspace
+					.attached
+					.branches(snapshot)
+					.into_iter()
+					.filter(|branch| branch.boundary == PromptForkBoundary::AttachedAfterTurn)
+					.filter_map(|branch| {
+						let tab =
+							family.iter().find(|tab| tab.id == branch.target_work_id.as_str())?;
+						let enabled = self.attached_branch_archive_action(branch).is_some()
+							&& !self.conversation_mutation_pending();
+						Some(Item::command(
+							format!("Archive {}", tab.label),
+							"",
+							enabled,
+							Action::Archive(Box::new(branch.clone())),
+						))
+					})
+					.collect();
+				if !saved.is_empty() {
+					rows.push(Item::Separator);
+					rows.extend(saved);
+				}
+			}
+			if !rows.is_empty() {
+				rows.push(Item::Separator);
+			}
+			rows.push(Item::command("View Archived", "", true, Action::BrowseArchived));
+			ui_native_menu::show(_window, _cx, rows, move |action, cx| {
+				let _ = owner.update(cx, |s, cx| match action {
+					Action::Open(id) if s.family_tabs().iter().any(|tab| tab.id == id) => {
+						s.open_page(&id, cx);
+					},
+					Action::Open(_) => {},
+					Action::Archive(branch) => s.archive_attached_branch(&branch, cx),
+					Action::BrowseArchived => s.open_archive_catalog(cx),
+				});
 			});
 		}
 	}
 
-	fn new_side_chat_button(&self, cx: &mut Context<Self>) -> AnyElement {
+	fn new_side_chat_button(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
 		let ready = self.can_start_side_chat();
 		let opening =
 			self.prompt_edit.live_side_target.is_some() && self.prompt_edit.task.is_some();
 		if !ready && !opening {
 			return gpui::div().into_any_element();
 		}
-		let labeled = opening || self.conversation_tabs().len() <= 1;
+		let labeled = opening || (!compact && self.conversation_tabs().len() <= 1);
 		let add = ui_theme::inline_action_slot()
 			.id("new-side-chat")
 			.debug_selector(|| "new-side-chat".into())
 			.role(Role::Button)
-			.aria_label("New side chat")
+			.aria_label("New temporary Side chat")
 			.hover_hint(crate::shell::shortcuts::hint(
-				"New side chat",
+				"New temporary Side chat",
 				&crate::shell::OpenSideChat,
 				cx,
 			))
 			.tab_index(if ready { 0 } else { -1 })
 			.when(labeled, |button| button.w_auto().px(gpui::px(6.)))
 			.gap(gpui::px(3.))
-			.text_size(gpui::px(11.5))
+			.text_size(typography::text_size(11.5))
 			.opacity(if ready { 1. } else { 0.35 })
 			.cursor_pointer()
 			.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -394,7 +464,7 @@ impl AgentSurface {
 				}
 			}))
 			.child(workspace_symbols::icon_sized(workspace_symbols::Symbol::Plus, 12.))
-			.when(labeled, |b| b.child(if opening { "Opening…" } else { "Side chat" }));
+			.when(labeled, |b| b.child(if opening { "Opening…" } else { "New" }));
 		add.into_any_element()
 	}
 
@@ -406,6 +476,8 @@ impl AgentSurface {
 	) -> AnyElement {
 		let id = tab.id.clone();
 		let keyboard = id.clone();
+		let title =
+			if tab.temporary { format!("{} (temporary)", tab.label) } else { tab.label.clone() };
 		let mut element = gpui::div()
 			.id(SharedString::from(format!("conversation-tab-{}", tab.id)))
 			.debug_selector({
@@ -413,12 +485,12 @@ impl AgentSurface {
 				move || format!("conversation-tab-{id}")
 			})
 			.role(Role::Tab)
-			.aria_label(tab.label.clone())
+			.aria_label(title.clone())
 			.aria_selected(active)
-			.hover_hint(tab.label.clone())
+			.hover_hint(title)
 			.tab_index(0)
 			.max_w(gpui::px(MAX_TAB_WIDTH))
-			.h(gpui::px(27.))
+			.h(typography::control_height(27.))
 			.px(gpui::px(8.))
 			.flex_none()
 			.flex()
@@ -436,6 +508,15 @@ impl AgentSurface {
 					s.open_page(&keyboard, cx);
 				}
 			}))
+			.when(tab.temporary, |tab| {
+				tab.child(
+					gpui::div()
+						.flex_none()
+						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+						.child("Temporary"),
+				)
+			})
 			.child(ui_motion::ConversationTabLabel {
 				id: format!("header-{}", tab.id),
 				state: self.conversation_status(&tab.id),
@@ -452,7 +533,12 @@ impl AgentSurface {
 						move || format!("conversation-close-{id}")
 					})
 					.role(Role::Button)
-					.aria_label(format!("Close {}", tab.label))
+					.aria_label(format!("{} ({})", tab.dismiss_label(), tab.label))
+					.hover_hint(if tab.temporary {
+						"Discard this temporary Side chat"
+					} else {
+						"Hide this tab. Reopen it from Side chats."
+					})
 					.tab_index(0)
 					.size(gpui::px(16.))
 					.flex_none()
@@ -502,13 +588,16 @@ impl AgentSurface {
 		let runtime = EntityId::new("side-chat-fixture").expect("fixture runtime");
 		snapshot.runtime_source = Some(runtime.clone());
 		let mut branches = Vec::new();
-		for (id, title) in [("side-one", "Architecture"), ("side-two", "Tradeoffs")] {
+		for (id, title, display) in
+			[("side-one", "Architecture", "Side chat 1"), ("side-two", "Tradeoffs", "Side chat 2")]
+		{
 			let mut work = source.clone();
 			work.id = id.into();
 			work.title = title.into();
 			work.parent_goal_id = Some(root.into());
 			work.codex_thread_id = Some(format!("native-{id}"));
 			work.active_turn_id = None;
+			snapshot.conversation_titles.insert(format!("native-{id}"), display.into());
 			snapshot.side_chat_sources.insert(id.into(), root.into());
 			snapshot.work_items.push(work);
 			branches.insert(

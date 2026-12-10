@@ -23,11 +23,11 @@
       "completedRunId": "99cf9f7f-e822-4b37-89ec-a87234a29fcb"
     },
     "/openwiki/architecture/desktop-workspace.md": {
-      "gitHead": "870e62e0a4a3424c81db77b5eb39a207e5317853",
-      "sourceFingerprint": "sha256:762fca86acc9bea72e6dfab814b7fb730f5dfb8fce31c445ced2df60a2ba8586",
-      "pageVersion": "sha256:7cfbc6e593d12c623e72a925cf8936c80385195859ed9965d1576b86fa46eb7d",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:a7727806d8bbbed88c0f767a0e0ac2a1443b7114b3843e6d7181c3ba19ac9c2e",
+      "pageVersion": "sha256:1ef995cb3b7984e221d4d60ce3431b8ec0bf384ee8b49ab7a931542333f9a129",
       "completedBy": "codex",
-      "completedRunId": "57e94c61-dda7-4221-962a-da6635cee872"
+      "completedRunId": "a18d4701-1050-45e3-a36c-fdce9d603b29"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "cca07971e0808e987d7353b4c9d5dc2898a9b6d7",
@@ -37,11 +37,11 @@
       "completedRunId": "949dc219-6ef8-4a75-a733-25bc10006561"
     },
     "/openwiki/decisions/assistant-lifecycle.md": {
-      "gitHead": "dbc39c5e1c898de65fd3986c1856604f6ad411cd",
-      "sourceFingerprint": "sha256:9242a0df60489a89c21fb6693bb88e8ad20dd82a7f584ab0e416fda1ecfdc053",
-      "pageVersion": "sha256:5035f44008ca1b1c943cdb5530378e5dcdbe033f6e3e5c704b5021fe407acc90",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:0a13aeec38a779c9948956f3f512db894fcd2fe64b093a4356dc517a8e258d73",
+      "pageVersion": "sha256:47e1aae7d1514201f035eee5b2fb51dae1b65109c7451db8b32a16581c32bb5b",
       "completedBy": "codex",
-      "completedRunId": "3d462984-2b69-4204-805c-5322e84986da"
+      "completedRunId": "c9abd3ba-117e-469a-be7b-2163184d618e"
     },
     "/openwiki/decisions/project-agent-work.md": {
       "gitHead": "49d4581b2f98d3631e3a2bba24aaa727d8480d7a",
@@ -86,11 +86,11 @@
       "completedRunId": "c80323a4-9b53-4867-85d3-6f06f39e27d8"
     },
     "/openwiki/integrations/plugins-automations-and-auxiliary-tools.md": {
-      "gitHead": "f6c1c369f0f31fde5bd55f9eb66fb4efab9784db",
-      "sourceFingerprint": "sha256:dcbd220d3e79e1a147fbc683f91b439f96799cfef3b65ccacde0ca3eabbe767d",
-      "pageVersion": "sha256:cedd8a6df88d66f8679742cc90822253873d48245212796a34dc7dc9b283109c",
+      "pageVersion": "sha256:2d7c4f880164169a3133c4f8683f91cf713b79574e178915540e072a1c150a23",
       "completedBy": "codex",
-      "completedRunId": "862d6713-30c7-45a3-a456-859048595a73"
+      "completedRunId": "90eb5240-6364-44ff-b0a9-7d30a4ea3c7d",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:1e28d3e6e110839d7831a6c9226b4218a6f0938c138d6ee4ac31bbebae0c2d53"
     },
     "/openwiki/integrations/radar-publisher-contracts.md": {
       "gitHead": "6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0",
@@ -114,11 +114,11 @@
       "completedRunId": "2e5b2cb6-ae87-4676-a1ab-5dca4210c868"
     },
     "/openwiki/integrations/tools-plugins-and-apps.md": {
-      "gitHead": "45e6cf16b5842d572694cbd7f7a373fadbaa4a51",
-      "sourceFingerprint": "sha256:60d5c175fc015d7de483366a2a987db1c1ae94a9dd92af935a86a0f28d5b5284",
-      "pageVersion": "sha256:7d04c58e643f21ac7845bba294dad8fb4e5b395d77983dcd3a9ca2af68f99730",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:a7727806d8bbbed88c0f767a0e0ac2a1443b7114b3843e6d7181c3ba19ac9c2e",
+      "pageVersion": "sha256:03bf813da67efc0f588bfa3493255b1a5b846d39b823bf3627d79be5260a0869",
       "completedBy": "codex",
-      "completedRunId": "51cce0dd-3160-4a59-9159-f4e19b5efacf"
+      "completedRunId": "a18d4701-1050-45e3-a36c-fdce9d603b29"
     },
     "/openwiki/operations/accounts-and-routing.md": {
       "gitHead": "cca07971e0808e987d7353b4c9d5dc2898a9b6d7",
@@ -170,11 +170,11 @@
       "completedRunId": "957e1b8b-b0a1-456e-be0a-b196c4e1a085"
     },
     "/openwiki/quickstart.md": {
-      "gitHead": "f6c1c369f0f31fde5bd55f9eb66fb4efab9784db",
-      "sourceFingerprint": "sha256:1c4c109d6dbbdc0178b6066efd605320df539ff88d35254a509625b9ad5db0a4",
-      "pageVersion": "sha256:8688ce4bbe169e53bcb94c22ea3943aee74c548769fe1a0bd899d604a405ff15",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:c5539155c382839f7dcadf548bcbf3e786c4d729fc747e13637791a8d999aeb1",
+      "pageVersion": "sha256:3437cf672b5ad37aa2a7eaa54e3abadcb5a877a9bdc4ddd2592f8bcc28a5c846",
       "completedBy": "codex",
-      "completedRunId": "93bc64be-0b49-4bf1-a839-516e3804f29e"
+      "completedRunId": "e23f49a5-f7a9-4612-bf80-a7b835fae6e2"
     },
     "/openwiki/specs/account-lifecycle-authority.md": {
       "gitHead": "4939d06839ecfaafbe462b424cdb49304ddf2237",
@@ -233,18 +233,18 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/workflows/conversations-and-recovery.md": {
-      "gitHead": "b5f5bef2e56646897f719f6df31991f5495e1cab",
-      "sourceFingerprint": "sha256:caaef92b25b200b3eb8dc27d20d132f196e777581ebfd140db0270d806b3cc32",
-      "pageVersion": "sha256:a28e97f131f1dbba357c1870cc50b1f408bebdbb63388bf6421a055e93802ccb",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:9813e5c3f21ae622e1cadb90a6271d32674f1bc5c203ea4a5259bee9459c6fcb",
+      "pageVersion": "sha256:48fa8a050fac04ee58b9013f705084b21a67868670cb356696228e2f4dbaaece",
       "completedBy": "codex",
-      "completedRunId": "6bdad3e5-78ad-49f9-8d60-1de8afc57141"
+      "completedRunId": "4b27508b-3748-46f9-afc9-349f3dedebc3"
     },
     "/openwiki/workflows/models-and-settings.md": {
-      "gitHead": "05cb0c3e9cba31efef8af1793dc083acfe4854d7",
-      "sourceFingerprint": "sha256:276ca841d064711f42168ff8e3cb43f1573b19bde16ebca2c227cbf38a58cfda",
-      "pageVersion": "sha256:d45403ee39419b3d5c05790db49d429d695a0b6c2f2560ca159228366183a7bd",
+      "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
+      "sourceFingerprint": "sha256:c5539155c382839f7dcadf548bcbf3e786c4d729fc747e13637791a8d999aeb1",
+      "pageVersion": "sha256:d7173b7968a566f4e56cba39079df12a97a5d78851680cdd18ab9ee5bc7b2b94",
       "completedBy": "codex",
-      "completedRunId": "bd5337bf-a0cc-4ebf-81f6-337b40398063"
+      "completedRunId": "e23f49a5-f7a9-4612-bf80-a7b835fae6e2"
     }
   }
 }

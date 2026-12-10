@@ -31,11 +31,12 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			("followup_due", "agent", "agent", "retry", false),
 			("automation_result", "agent", "agent", "different-automation", false),
 		] {
-			let task = if turn == "routed" { "task-own".into() } else { format!("task-{turn}") };
+			let task = if matches!(turn, "routed" | "older") { "task-own".into() } else { format!("task-{turn}") };
+			let due = if turn == "older" { 2 } else { 1 };
 			let (source, payload) = if kind == "followup_due" {
 				(
-					serde_json::json!(["agent_wake_due", origin, task, 1]).to_string(),
-					serde_json::json!({"wakeId":task,"dueAtMicros":1,"instruction":"Check progress"}).to_string(),
+					serde_json::json!(["agent_wake_due", origin, task, due]).to_string(),
+					serde_json::json!({"wakeId":task,"dueAtMicros":due,"instruction":"Check progress"}).to_string(),
 				)
 			} else {
 				(format!("{kind}:{turn}"), "{}".to_owned())
@@ -253,6 +254,57 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 	assert_eq!(history[3].occurrence.owner_id, "child");
 	assert_eq!(history[4].occurrence.interval_seconds, Some(86400));
 	assert!(store.read_agent_automation_history(Some(0), 10).await.is_err());
+
+	let first = store
+		.read_agent_automation_schedule_history(
+			AgentScheduledFollowupKind::Agent,
+			"agent".into(),
+			Some("task-own".into()),
+			None,
+			1,
+		)
+		.await
+		.unwrap()
+		.pop()
+		.unwrap();
+	assert_eq!((first.turn_id.as_str(), first.thread_id.as_str()), ("older", "retired"));
+	let older = store
+		.read_agent_automation_schedule_history(
+			AgentScheduledFollowupKind::Agent,
+			"agent".into(),
+			Some("task-own".into()),
+			Some(first.occurrence.occurrence_id),
+			2,
+		)
+		.await
+		.unwrap();
+	assert_eq!(older.len(), 1);
+	assert_eq!(older[0].turn_id, "own");
+	let original_owner = store
+		.read_agent_automation_schedule_history(
+			AgentScheduledFollowupKind::Agent,
+			"child".into(),
+			Some("task-own".into()),
+			None,
+			2,
+		)
+		.await
+		.unwrap();
+	assert_eq!(original_owner.len(), 1);
+	assert_eq!(original_owner[0].turn_id, "routed");
+	assert_eq!(original_owner[0].work_id, "agent");
+	let work_check = store
+		.read_agent_automation_schedule_history(
+			AgentScheduledFollowupKind::WorkCheck,
+			"agent".into(),
+			None,
+			None,
+			2,
+		)
+		.await
+		.unwrap();
+	assert_eq!(work_check.len(), 1);
+	assert_eq!(work_check[0].turn_id, "work-wait");
 }
 
 #[tokio::test]

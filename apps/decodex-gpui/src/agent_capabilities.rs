@@ -4,7 +4,7 @@ use std::time::Instant;
 use gpui::{AnyElement, prelude::IntoElement};
 use tokio::runtime::Builder;
 
-use crate::shell::agent_surface::{AgentClient, AgentSurface, Context};
+use crate::shell::agent_surface::{AgentClient, AgentSurface, Context, speed};
 use decodex_protocol::{
 	AgentCapabilitiesResult, AgentModelDto, ConversationReasoningEffort,
 	ConversationWorkingDirectory, InitialModelCatalogRequest, ModelCatalogPurpose, ServiceTier,
@@ -27,18 +27,23 @@ impl AgentSurface {
 				crate::session_settings::speed_label(id).to_owned(),
 			)
 		});
-		let selected = self.composer_speed(cx).map(|speed| speed.effective);
+		let selected = self.composer_turn_speed(cx).map(|speed| speed.selection.effective);
 		crate::session_settings::speed_choices(
 			selected.as_ref(),
 			tiers,
 			Self::choose_service_tier,
 			cx,
 		)
+		.fixed_choice_width(63.)
+		.label_size(crate::ui_theme::COMPACT_BODY_SIZE)
 		.into_any_element()
 	}
 
 	fn choose_service_tier(&mut self, tier: ServiceTier, cx: &mut Context<Self>) {
-		if self.composer_service_tier().as_ref() == Some(&tier) {
+		let managed = self
+			.composer_turn_speed(cx)
+			.is_some_and(|speed| speed.source == speed::Source::Assistant);
+		if self.composer_service_tier().as_ref() == Some(&tier) && !managed {
 			return;
 		}
 		self.service_tier = Some(tier);

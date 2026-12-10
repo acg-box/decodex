@@ -47,7 +47,7 @@ impl RenderOnce for RailLabel {
 		};
 
 		let initial: SharedString = initial.to_owned().into();
-		let size = gpui::px(ui_theme::NAVIGATION_TITLE_SIZE);
+		let size = ui_theme::typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE);
 		let mut font = window.text_style().font();
 		font.weight = initial_weight;
 		let run = TextRun {

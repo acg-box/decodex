@@ -1,4 +1,5 @@
 //! Work outcomes and scoped contributions in the existing desktop surface.
+use crate::ui_theme::typography;
 use std::{iter, path::Path};
 
 use gpui::{AnyElement, Div, FontWeight, Role, Stateful, StatefulInteractiveElement};
@@ -28,7 +29,7 @@ impl AgentSurface {
 			.flex_col()
 			.gap_3()
 			.p_4()
-			.child(gpui::div().text_lg().child("Work"))
+			.child(gpui::div().text_size(typography::text_size(18.)).child("Work"))
 			.child(self.workspace_choices(false, cx));
 		let Some(snapshot) = &self.snapshot else {
 			return list.child("Connect to read Work.").into_any_element();
@@ -315,7 +316,7 @@ impl AgentSurface {
 			.flex_col()
 			.gap_3()
 			.p_4()
-			.child(gpui::div().text_lg().child("Guardian"));
+			.child(gpui::div().text_size(typography::text_size(18.)).child("Guardian"));
 		let Some(snapshot) = &self.snapshot else {
 			return panel.child(label("Connect to view review history.")).into_any_element();
 		};
@@ -889,7 +890,7 @@ impl AgentSurface {
 }
 
 fn label(text: impl Into<SharedString>) -> Stateful<Div> {
-	readable(text).text_color(ui_theme::rgb(TEXT_MUTED)).text_size(gpui::px(12.))
+	readable(text).text_color(ui_theme::rgb(TEXT_MUTED)).text_size(typography::text_size(12.))
 }
 
 fn readable(text: impl Into<SharedString>) -> Stateful<Div> {

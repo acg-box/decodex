@@ -34,6 +34,9 @@ use workbench::Collaboration;
 pub(super) enum ReferencePage {
 	#[default]
 	Overview,
+	SubagentSpeed {
+		work: String,
+	},
 	Exchange(String),
 	Participant {
 		thread: String,
