@@ -1,5 +1,5 @@
 //! Conversation-local tabs reuse retained native attachments and ordinary page navigation.
-use crate::ui_motion::HoverHint as _;
+use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use gpui::{AnyElement, ClickEvent, KeyDownEvent, Role, SharedString, prelude::*};
 
 use super::{Panel, PromptForkPhase};
@@ -249,10 +249,15 @@ impl AgentSurface {
 
 	pub(in crate::shell::agent_surface) fn conversation_tab_bar(
 		&self,
+		window: &gpui::Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let selected = self.conversation_page();
 		let tabs = self.conversation_tabs();
+		let panels = self.workspace_panel_layout(window);
+		let available =
+			window.viewport_size().width - gpui::px(panels.left_slot + panels.right_slot);
+		let compact = available < typography::text_size(320.);
 
 		let show_side_chats =
 			self.can_start_side_chat() || self.family_tabs().iter().any(|tab| tab.closable);
@@ -309,23 +314,23 @@ impl AgentSurface {
 			.child(strip)
 			.child(
 				ui_theme::inline_action_group()
-					.child(self.new_side_chat_button(cx))
-					.when(show_side_chats, |group| group.child(self.tab_menu(cx))),
+					.child(self.new_side_chat_button(compact, cx))
+					.when(show_side_chats, |group| group.child(self.tab_menu(compact, cx))),
 			)
 			.child(gpui::div().flex_grow(1.))
 			.into_any_element()
 	}
 
-	fn tab_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+	fn tab_menu(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
 		ui_theme::inline_action_slot()
 			.id("side-chats-menu")
 			.debug_selector(|| "side-chats-menu".into())
 			.role(Role::Button)
 			.aria_label("Side chats")
-			.w_auto()
-			.px(gpui::px(6.))
+			.when(!compact, |button| button.w_auto().px(gpui::px(6.)))
+			.when(compact, |button| button.hover_hint("Side chats"))
 			.gap(gpui::px(3.))
-			.text_size(gpui::px(ui_theme::CONTROL_LABEL_SIZE))
+			.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
 			.tab_index(0)
 			.cursor_pointer()
 			.hover(|b| b.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -336,8 +341,15 @@ impl AgentSurface {
 					s.show_tab_menu(w, cx);
 				}
 			}))
-			.child("Side chats")
-			.child(workspace_symbols::icon_sized(workspace_symbols::Symbol::ChevronDown, 12.))
+			.when(!compact, |button| button.child("Side chats"))
+			.child(workspace_symbols::icon_sized(
+				if compact {
+					workspace_symbols::Symbol::NavigationChats
+				} else {
+					workspace_symbols::Symbol::ChevronDown
+				},
+				12.,
+			))
 			.into_any_element()
 	}
 
@@ -412,14 +424,14 @@ impl AgentSurface {
 		}
 	}
 
-	fn new_side_chat_button(&self, cx: &mut Context<Self>) -> AnyElement {
+	fn new_side_chat_button(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
 		let ready = self.can_start_side_chat();
 		let opening =
 			self.prompt_edit.live_side_target.is_some() && self.prompt_edit.task.is_some();
 		if !ready && !opening {
 			return gpui::div().into_any_element();
 		}
-		let labeled = opening || self.conversation_tabs().len() <= 1;
+		let labeled = opening || (!compact && self.conversation_tabs().len() <= 1);
 		let add = ui_theme::inline_action_slot()
 			.id("new-side-chat")
 			.debug_selector(|| "new-side-chat".into())
@@ -433,7 +445,7 @@ impl AgentSurface {
 			.tab_index(if ready { 0 } else { -1 })
 			.when(labeled, |button| button.w_auto().px(gpui::px(6.)))
 			.gap(gpui::px(3.))
-			.text_size(gpui::px(11.5))
+			.text_size(typography::text_size(11.5))
 			.opacity(if ready { 1. } else { 0.35 })
 			.cursor_pointer()
 			.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
@@ -478,7 +490,7 @@ impl AgentSurface {
 			.hover_hint(title)
 			.tab_index(0)
 			.max_w(gpui::px(MAX_TAB_WIDTH))
-			.h(gpui::px(27.))
+			.h(typography::control_height(27.))
 			.px(gpui::px(8.))
 			.flex_none()
 			.flex()
@@ -500,7 +512,7 @@ impl AgentSurface {
 				tab.child(
 					gpui::div()
 						.flex_none()
-						.text_size(gpui::px(ui_theme::CAPTION_SIZE))
+						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
 						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
 						.child("Temporary"),
 				)

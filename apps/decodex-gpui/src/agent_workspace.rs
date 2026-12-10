@@ -1410,7 +1410,7 @@ impl AgentSurface {
 							.flex()
 							.items_center()
 							.gap_2()
-							.child(self.conversation_tab_bar(cx))
+							.child(self.conversation_tab_bar(window, cx))
 							.children(self.navigation_work_context()),
 					)
 					.child(
