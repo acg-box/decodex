@@ -14,6 +14,7 @@ pub(crate) struct Disclosure {
 	id: ElementId,
 	visible: bool,
 	opening_extent: Option<Size<Pixels>>,
+	remaining_height: Option<Rc<Cell<Option<Pixels>>>>,
 	child: Box<dyn FnOnce(&mut App) -> AnyElement>,
 }
 
@@ -21,6 +22,15 @@ impl Disclosure {
 	/// Continue from the viewport occupied by the outgoing presentation.
 	pub(crate) fn open_from(mut self, extent: Option<Size<Pixels>>) -> Self {
 		self.opening_extent = extent;
+		self
+	}
+
+	/// Publish the unallocated height in this layout while the disclosure moves.
+	pub(crate) fn track_remaining_height(
+		mut self,
+		height: Option<Rc<Cell<Option<Pixels>>>>,
+	) -> Self {
+		self.remaining_height = height;
 		self
 	}
 }
@@ -43,7 +53,9 @@ impl RenderOnce for Disclosure {
 		Reveal {
 			width,
 			progress,
+			moving: moving || opening.is_some(),
 			opening: opening.map(|extent| Opening { extent, state, now }),
+			remaining_height: self.remaining_height,
 			collapsed: !self.visible && !moving,
 			child: (self.visible || moving).then(|| {
 				// One flow box includes child margins in both measured and settled layout.
@@ -68,7 +80,9 @@ struct State {
 struct Reveal {
 	width: Rc<Cell<Pixels>>,
 	progress: f32,
+	moving: bool,
 	opening: Option<Opening>,
+	remaining_height: Option<Rc<Cell<Option<Pixels>>>>,
 	collapsed: bool,
 	child: Option<AnyElement>,
 }
@@ -105,6 +119,7 @@ impl Element for Reveal {
 			..Default::default()
 		};
 		let mut child_layout = None;
+		let mut remaining = gpui::px(0.);
 		if let Some(child) = &mut self.child {
 			if self.opening.is_none() && self.progress == 1. {
 				// First entry and settled details participate in normal layout.
@@ -132,12 +147,16 @@ impl Element for Reveal {
 					Some(_) => gpui::px(0.),
 					None => size.height * self.progress,
 				};
+				remaining = (size.height - height).max(gpui::px(0.));
 				style.size.height = height.into();
 			} else {
 				style.size.height = gpui::px(0.).into();
 			}
 		} else {
 			style.size.height = gpui::px(0.).into();
+		}
+		if let Some(height) = &self.remaining_height {
+			height.set(self.moving.then_some(remaining));
 		}
 		(window.request_layout(style, child_layout, cx), ())
 	}
@@ -204,7 +223,13 @@ pub(crate) fn disclosure_lazy(
 	visible: bool,
 	child: impl FnOnce(&mut App) -> AnyElement + 'static,
 ) -> Disclosure {
-	Disclosure { id: id.into(), visible, opening_extent: None, child: Box::new(child) }
+	Disclosure {
+		id: id.into(),
+		visible,
+		opening_extent: None,
+		remaining_height: None,
+		child: Box::new(child),
+	}
 }
 
 /// Settings share intrinsic disclosure motion and keep their existing row layout.
