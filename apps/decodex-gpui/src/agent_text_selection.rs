@@ -28,10 +28,12 @@ pub(in crate::shell::agent_surface) struct Document {
 	scope: Rc<OnceCell<Scope>>,
 	source: source::Source,
 	ask: Option<AskSelection>,
+	supports_ask: bool,
 }
 impl Document {
 	pub(in crate::shell::agent_surface) fn on_ask(mut self, ask: Option<AskSelection>) -> Self {
 		self.ask = ask;
+		self.supports_ask = true;
 		self
 	}
 
@@ -211,6 +213,12 @@ struct DocumentView {
 }
 impl RenderOnce for DocumentView {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		if crate::ui_motion::measuring_disclosure() {
+			return self
+				.child
+				.id(SharedString::from(format!("text-document-{}", self.key)))
+				.relative();
+		}
 		let parent = window.window_handle();
 		let popup_id = SharedString::from(format!("selection-action-{}", self.key));
 		let release_id = popup_id.clone();
@@ -232,17 +240,20 @@ impl RenderOnce for DocumentView {
 			},
 		);
 		let focus = state.read(cx).focus.clone();
-		let range = state.read(cx).range(&self.document.text);
 		let has_ask = self.document.ask.is_some();
-		let action = self.document.ask.clone().and_then(|ask| {
-			if range.is_empty() || state.read(cx).dragging || !focus.is_focused(window) {
-				return None;
-			}
-			let position = state.read(cx).action_position?;
-			let quote = self.document.text[range].to_owned();
-			Some((position, quote, ask))
+		let action = self.document.supports_ask.then(|| {
+			let action = self.document.ask.clone().and_then(|ask| {
+				let selection = state.read(cx);
+				let range = selection.range(&self.document.text);
+				if range.is_empty() || selection.dragging || !focus.is_focused(window) {
+					return None;
+				}
+				let position = selection.action_position?;
+				let quote = self.document.text[range].to_owned();
+				Some((position, quote, ask))
+			});
+			selection_action(popup_id, action, parent, state.clone(), window)
 		});
-		let action = selection_action(popup_id, action, parent, state.clone(), window);
 		let text: SharedString = self.document.text.into();
 		let scope = self.document.scope;
 		let _ = scope.set(Scope {
@@ -311,7 +322,7 @@ impl RenderOnce for DocumentView {
 				}
 			})
 			.child(drag(scope))
-			.child(action)
+			.children(action)
 	}
 }
 

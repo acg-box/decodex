@@ -488,7 +488,7 @@ impl AgentSurface {
 		&self,
 		work: &AgentWorkItemDto,
 		entry: &AgentTimelineEntry,
-		region: super::scroll::HistoryRows,
+		process_group: Option<&AgentTimelineEntry>,
 	) -> Option<f32> {
 		let can_window = match &entry.content {
 			AgentTimelineContent::Item {
@@ -509,12 +509,19 @@ impl AgentSurface {
 		can_window
 			.then(|| {
 				self.timeline.scroll.get(&work.id).and_then(|scroll| {
-					self.timeline.native.viewport.offscreen_height(
-						entry,
-						scroll.offset().y.into(),
-						scroll.bounds().size.height.into(),
-						region,
-					)
+					let viewport = &self.timeline.native.viewport;
+					let offset = scroll.offset().y.into();
+					let height = scroll.bounds().size.height.into();
+					if let Some(group) = process_group {
+						viewport.offscreen_process_height(group, entry, offset, height)
+					} else {
+						viewport.offscreen_height(
+							entry,
+							offset,
+							height,
+							super::scroll::HistoryRows::Transcript,
+						)
+					}
 				})
 			})
 			.flatten()
@@ -625,12 +632,19 @@ impl AgentSurface {
 		let identity =
 			&serde_json::json!([work.id, work.codex_thread_id, native_timeline::key(entry)])
 				.to_string();
-		let mut origin = work.clone();
-		if let Some(thread) = self.timeline.native.source_threads.get(&entry.position) {
-			origin.codex_thread_id = Some(thread.clone());
-		}
-		let archived = archived || origin.codex_thread_id != work.codex_thread_id;
-		let work = &origin;
+		let origin = self
+			.timeline
+			.native
+			.source_threads
+			.get(&entry.position)
+			.filter(|thread| Some(*thread) != work.codex_thread_id.as_ref())
+			.map(|thread| {
+				let mut origin = work.clone();
+				origin.codex_thread_id = Some(thread.clone());
+				origin
+			});
+		let archived = archived || origin.is_some();
+		let work = origin.as_ref().unwrap_or(work);
 		let row = gpui::div().w_full().min_w_0().flex().flex_col().gap_1();
 
 		let body = match &entry.content {
@@ -1057,14 +1071,8 @@ impl AgentSurface {
 		native: bool,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let AgentTimelineContent::Item {
-			activity: Some(activity),
-			kind,
-			turn_id,
-			item_id,
-			collaboration,
-			..
-		} = content
+		let AgentTimelineContent::Item { activity: Some(activity), kind, collaboration, .. } =
+			content
 		else {
 			unreachable!("activity renderer")
 		};
@@ -1073,10 +1081,8 @@ impl AgentSurface {
 			collaboration.as_ref(),
 			self.native_agents.lists.get(&work.id).map(Vec::as_slice).unwrap_or_default(),
 		);
-		let detail_key = (native && detail::supports_activity_detail(kind))
-			.then(|| self.activity_detail_key(&(work.id.clone(), turn_id.clone(), item_id.clone())))
-			.flatten();
-		let expanded = detail_key.as_ref().is_some_and(|key| {
+		let detail = native.then(|| self.activity_detail_control(work, activity)).flatten();
+		let expanded = detail.as_ref().is_some_and(|(_, key)| {
 			self.activity_detail.value.as_ref().is_some_and(|(current, _)| current == key)
 		});
 		use workspace_symbols::Symbol;
@@ -1150,7 +1156,7 @@ impl AgentSurface {
 					)
 				},
 			)
-			.when(detail_key.is_some(), |row| {
+			.when(detail.is_some() && detail::supports_activity_detail(kind), |row| {
 				row.child(
 					gpui::div()
 						.debug_selector(|| "tool-chevron-bounds".into())
@@ -1163,8 +1169,8 @@ impl AgentSurface {
 				)
 			});
 
-		if native {
-			self.detail_row(work, activity, collaboration.as_ref(), row, cx)
+		if let Some((ids, key)) = detail {
+			self.detail_row_with_control(activity, collaboration.as_ref(), row, ids, key, cx)
 		} else {
 			row.into_any_element()
 		}

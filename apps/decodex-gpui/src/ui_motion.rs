@@ -16,7 +16,9 @@ pub(crate) use crate::ui_frame::{
 	animations_active, application_active, begin_interaction, begin_interaction_for,
 	observe_activation, reduced, request_frame, window_options,
 };
-pub(crate) use disclosure::{disclosure, disclosure_lazy, settings_disclosure};
+pub(crate) use disclosure::{
+	disclosure, disclosure_lazy, measuring_disclosure, settings_disclosure,
+};
 pub(crate) use hover_intent::HoverIntent;
 pub(crate) use overflow_label::{HoverOverflowLabel, OverflowLabel};
 pub(crate) use rail_label::{RailIdentity, RailLabel};

@@ -52,7 +52,7 @@ impl AgentSurface {
 		let work = self.conversation_record(&ids.0)?;
 		let thread = work.codex_thread_id.as_ref()?;
 
-		Some(serde_json::json!([ids, thread, source]).to_string())
+		serde_json::to_string(&(ids, thread, source)).ok()
 	}
 
 	fn accept_activity_detail(
@@ -83,34 +83,114 @@ impl AgentSurface {
 		row: Div,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		if !supports_activity_detail(&item.kind) {
-			return row.into_any_element();
-		}
-
-		let ids = (work.id.clone(), item.turn_id.clone(), item.item_id.clone());
-		let Some(key) = self.activity_detail_key(&ids) else {
+		let Some((ids, key)) = self.activity_detail_control(work, item) else {
 			return row.into_any_element();
 		};
+		self.detail_row_with_control(item, collaboration, row, ids, key, cx)
+	}
+
+	pub(super) fn activity_detail_control(
+		&self,
+		work: &AgentWorkItemDto,
+		item: &AgentActivityDto,
+	) -> Option<((String, String, String), String)> {
+		if !supports_activity_detail(&item.kind) {
+			return None;
+		}
+		let ids = (work.id.clone(), item.turn_id.clone(), item.item_id.clone());
+		let key = self.activity_detail_key(&ids)?;
+		Some((ids, key))
+	}
+
+	pub(super) fn detail_row_with_control(
+		&self,
+		item: &AgentActivityDto,
+		collaboration: Option<&AgentCollaborationDto>,
+		row: Div,
+		ids: (String, String, String),
+		key: String,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
 		let expanded = self.activity_detail.value.as_ref().is_some_and(|(id, _)| id == &key);
-		let context_ids = ids.clone();
+		if ui_motion::measuring_disclosure()
+			&& !expanded
+			&& !self.activity_detail.closing.as_ref().is_some_and(|(id, _)| id == &key)
+		{
+			return gpui::div().w_full().min_w_0().child(row).into_any_element();
+		}
 		let click = ids.clone();
+		let detail_ids = ids.clone();
+		let detail_key = key.clone();
+		let detail_item = item.clone();
+		let collaboration = collaboration.cloned();
+		let owner = cx.entity();
+
+		gpui::div()
+			.w_full()
+			.min_w_0()
+			.debug_selector(|| "tool-detail-row".into())
+			.child(
+				row.id(SharedString::from(key.clone()))
+					.role(Role::Button)
+					.tab_index(0)
+					.aria_label(format!("Inspect {}", item.label))
+					.aria_expanded(expanded)
+					.cursor_pointer()
+					.hover(|d| d.bg(crate::ui_theme::rgba(HOVER_FILL)))
+					.on_click(
+						cx.listener(move |s, _, _, cx| s.toggle_activity_detail(click.clone(), cx)),
+					)
+					.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
+						if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
+							s.toggle_activity_detail(ids.clone(), cx);
+							cx.stop_propagation();
+						}
+					}))
+					.smooth(),
+			)
+			.child(ui_motion::disclosure_lazy(
+				SharedString::from(format!("worker-tool-detail-{key}")),
+				expanded,
+				move |cx| {
+					owner.update(cx, |s, cx| {
+						s.activity_detail_panel(
+							&detail_ids,
+							&detail_key,
+							detail_item,
+							collaboration.as_ref(),
+							cx,
+						)
+					})
+				},
+			))
+			.into_any_element()
+	}
+
+	fn activity_detail_panel(
+		&self,
+		ids: &(String, String, String),
+		key: &str,
+		item: AgentActivityDto,
+		collaboration: Option<&AgentCollaborationDto>,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
 		let result = self
 			.activity_detail
 			.value
 			.as_ref()
-			.filter(|(id, _)| id == &key)
+			.filter(|(id, _)| id == key)
 			.and_then(|(_, result)| result.as_ref())
 			.or_else(|| {
 				self.activity_detail
 					.closing
 					.as_ref()
-					.filter(|(id, _)| id == &key)
+					.filter(|(id, _)| id == key)
 					.and_then(|(_, result)| result.as_ref())
 			});
 		let markdown_reply =
 			matches!(item.kind.as_str(), "subAgentActivity" | "collabAgentToolCall");
-		let body = self.activity_detail_body(&ids, &key, result, markdown_reply, cx);
-		let agents = self.collaboration_agent_links(work, collaboration, cx);
+		let body = self.activity_detail_body(ids, key, result, markdown_reply, cx);
+		let agents = self.collaboration_agent_links(&ids.0, collaboration, cx);
 		let creation = collaboration
 			.filter(|call| call.model.is_some() || call.reasoning_effort.is_some())
 			.map(|call| {
@@ -140,77 +220,51 @@ impl AgentSurface {
 			cx,
 		);
 
+		let title = SharedString::from(format!("tool-reference-body-{key}"));
+		let key = key.to_owned();
 		gpui::div()
+			.id(SharedString::from(format!("detail-scroll-{key}")))
 			.w_full()
 			.min_w_0()
-			.debug_selector(|| "tool-detail-row".into())
-			.child(
-				row.id(SharedString::from(key.clone()))
-					.role(Role::Button)
-					.tab_index(0)
-					.aria_label(format!("Inspect {}", item.label))
-					.aria_expanded(expanded)
-					.cursor_pointer()
-					.hover(|d| d.bg(crate::ui_theme::rgba(HOVER_FILL)))
-					.on_click(
-						cx.listener(move |s, _, _, cx| s.toggle_activity_detail(click.clone(), cx)),
-					)
-					.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
-						if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-							s.toggle_activity_detail(ids.clone(), cx);
-							cx.stop_propagation();
-						}
-					}))
-					.smooth(),
-			)
-			.child(ui_motion::disclosure(
-				SharedString::from(format!("worker-tool-detail-{key}")),
-				expanded,
+			.flex()
+			.flex_col()
+			.gap(gpui::px(8.))
+			.max_h(gpui::px(280.))
+			.overflow_y_scroll()
+			.p(gpui::px(10.))
+			.pl(gpui::px(crate::ui_theme::PROCESS_ICON_SLOT + 8.))
+			.rounded(gpui::px(crate::ui_theme::SMALL_CONTROL_RADIUS))
+			.bg(crate::ui_theme::rgba(crate::ui_theme::FIELD_MATERIAL))
+			.when(!markdown_reply, |d| d.font_family(typography::code_family()))
+			.text_size(if markdown_reply {
+				typography::text_size(13.)
+			} else {
+				typography::code_size(11.5)
+			})
+			.line_height(if markdown_reply {
+				typography::text_size(19.)
+			} else {
+				typography::code_size(16.)
+			})
+			.text_color(crate::ui_theme::rgb(TEXT))
+			.child(ui_loading::content(format!("detail-{key}"), result.is_some(), body))
+			.children(creation)
+			.children(agents)
+			.child(self.item_context_panel(ids, cx))
+			.child(metadata_toggle)
+			.child(ui_motion::disclosure_lazy(title, metadata_open, move |_| {
 				gpui::div()
-					.id(SharedString::from(format!("detail-scroll-{key}")))
-					.w_full()
-					.min_w_0()
-					.flex()
-					.flex_col()
-					.gap(gpui::px(8.))
-					.max_h(gpui::px(280.))
-					.overflow_y_scroll()
-					.p(gpui::px(10.))
-					.pl(gpui::px(crate::ui_theme::PROCESS_ICON_SLOT + 8.))
-					.rounded(gpui::px(crate::ui_theme::SMALL_CONTROL_RADIUS))
-					.bg(crate::ui_theme::rgba(crate::ui_theme::FIELD_MATERIAL))
-					.when(!markdown_reply, |d| d.font_family(typography::code_family()))
-					.text_size(if markdown_reply {
-						typography::text_size(13.)
-					} else {
-						typography::code_size(11.5)
-					})
-					.line_height(if markdown_reply {
-						typography::text_size(19.)
-					} else {
-						typography::code_size(16.)
-					})
-					.text_color(crate::ui_theme::rgb(TEXT))
-					.child(ui_loading::content(format!("detail-{key}"), result.is_some(), body))
-					.children(creation)
-					.children(agents)
-					.child(self.item_context_panel(&context_ids, cx))
-					.child(metadata_toggle)
-					.child(ui_motion::disclosure(
-						SharedString::from(format!("tool-reference-body-{key}")),
-						metadata_open,
-						gpui::div()
-							.mt(gpui::px(6.))
-							.text_color(crate::ui_theme::rgb(TEXT_MUTED))
-							.child(activity_metadata(&key, item)),
-					)),
-			))
+					.mt(gpui::px(6.))
+					.text_color(crate::ui_theme::rgb(TEXT_MUTED))
+					.child(activity_metadata(&key, &item))
+					.into_any_element()
+			}))
 			.into_any_element()
 	}
 
 	fn collaboration_agent_links(
 		&self,
-		work: &AgentWorkItemDto,
+		work: &str,
 		collaboration: Option<&AgentCollaborationDto>,
 		cx: &mut Context<Self>,
 	) -> Vec<AnyElement> {
@@ -218,7 +272,7 @@ impl AgentSurface {
 			.into_iter()
 			.flat_map(|call| &call.receiver_thread_ids)
 			.map(|thread| {
-				let owner = work.id.clone();
+				let owner = work.to_owned();
 				let target = thread.clone();
 				let label = self
 					.native_agents

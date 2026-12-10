@@ -73,32 +73,41 @@ struct TextBlock {
 }
 impl RenderOnce for TextBlock {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let scope = self.scope.get().expect("selection scope");
-		let selected = scope.state.read(cx).range(&scope.text);
-		let local = selected.start.max(self.range.start).min(self.range.end) - self.range.start
-			..selected.end.max(self.range.start).min(self.range.end) - self.range.start;
-		let highlights = selection_highlights(self.text.text.len(), self.text.highlights, local);
+		let measuring = crate::ui_motion::measuring_disclosure();
+		let highlights = if measuring {
+			self.text.highlights
+		} else {
+			let scope = self.scope.get().expect("selection scope");
+			let selected = scope.state.read(cx).range(&scope.text);
+			let local = selected.start.max(self.range.start).min(self.range.end) - self.range.start
+				..selected.end.max(self.range.start).min(self.range.end) - self.range.start;
+			selection_highlights(self.text.text.len(), self.text.highlights, local)
+		};
 		let batch =
 			highlights.iter().all(|(_, s)| s.underline.is_none() && s.strikethrough.is_none())
 				&& window.text_style().underline.is_none()
 				&& window.text_style().strikethrough.is_none();
-		let mut styled = StyledText::new(self.text.text.clone()).with_highlights(highlights);
+		let text = SharedString::from(self.text.text);
+		let mut styled = StyledText::new(text.clone()).with_highlights(highlights);
 		if !self.code_spans.is_empty() {
 			let font = typography::font(typography::Role::Code);
 			styled = styled.with_font_family_overrides(
 				self.code_spans.iter().cloned().map(|range| (range, font.family.clone())),
 			);
 		}
+		if measuring {
+			return gpui::div().id(SharedString::from(self.text.key)).child(styled);
+		}
+		let scope = self.scope.get().expect("selection scope");
 		let layout = styled.layout().clone();
 		let down_state = scope.state.clone();
 		let up_state = scope.state.clone();
 		let right_scope = self.scope.clone();
 		let right_layout = layout.clone();
-		let right_text = self.text.text.clone();
+		let right_text = text.clone();
 		let down_layout = layout.clone();
 		let start = self.range.start;
 		let end = self.range.end;
-		let text = self.text.text;
 		let selector = self.text.key.clone();
 		let hover_links = Rc::new(self.text.links);
 		let click_links = hover_links.clone();

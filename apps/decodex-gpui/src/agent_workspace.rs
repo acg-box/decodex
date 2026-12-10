@@ -1141,13 +1141,9 @@ impl AgentSurface {
 					gpui::div().child(self.details(snapshot, work, cx))
 				};
 
-				let content = if is_agent {
-					content.w_full().min_w_0()
-				} else {
-					conversation_column(content)
-				};
-				transcript =
-					transcript.child(self.anchored_native_content(content.into_any_element()));
+				transcript = transcript.child(
+					self.anchored_native_content(conversation_column(content).into_any_element()),
+				);
 			}
 		} else if self.snapshot.is_none() {
 			transcript = transcript.child(
