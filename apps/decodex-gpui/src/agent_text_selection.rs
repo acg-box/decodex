@@ -39,7 +39,7 @@ impl Document {
 		&mut self,
 		text: SelectableText,
 	) -> impl IntoElement + use<> {
-		self.push_mapped(text, Vec::new())
+		self.push_mapped(text, Vec::new(), Vec::new())
 	}
 
 	pub(in crate::shell::agent_surface) fn markdown(original: Rc<str>) -> Self {
@@ -67,6 +67,7 @@ impl Document {
 		&mut self,
 		text: SelectableText,
 		spans: Vec<(Range<usize>, Range<usize>)>,
+		code_spans: Vec<Range<usize>>,
 	) -> impl IntoElement + use<> {
 		let separator = self.separator.take().unwrap_or("\n\n");
 
@@ -90,7 +91,7 @@ impl Document {
 				.map(|(visible, source)| (start + visible.start..start + visible.end, source)),
 		);
 
-		TextBlock { text, range: start..self.text.len(), scope: self.scope.clone() }
+		TextBlock { text, code_spans, range: start..self.text.len(), scope: self.scope.clone() }
 	}
 
 	pub(in crate::shell::agent_surface) fn separate(&mut self, separator: &'static str) {
@@ -326,10 +327,10 @@ fn selection_action(
 	let width = if visible {
 		let line = window.text_system().shape_line(
 			LABEL.into(),
-			gpui::px(crate::ui_theme::COMPACT_BODY_SIZE),
+			crate::ui_theme::typography::text_size(crate::ui_theme::COMPACT_BODY_SIZE),
 			&[gpui::TextRun {
 				len: LABEL.len(),
-				font: gpui::font(crate::ui_theme::FONT_FAMILY),
+				font: gpui::font(crate::ui_theme::typography::text_family()),
 				..Default::default()
 			}],
 			None,

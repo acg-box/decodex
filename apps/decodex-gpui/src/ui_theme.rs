@@ -66,7 +66,7 @@ pub(crate) const TREE_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const CONVERSATION_TAB_SIZE: f32 = 28.0;
 pub(crate) const CONVERSATION_TAB_GAP: f32 = 2.0;
 pub(crate) const SIDEBAR_INSET: f32 = 6.0;
-pub(crate) const MESSAGE_GAP: f32 = 20.0;
+pub(crate) const MESSAGE_GAP: f32 = 24.0;
 /// Execution steps and their answer form one reading group.
 pub(crate) const PROCESS_CONTENT_GAP: f32 = 6.;
 pub(crate) const PROCESS_STEP_GAP: f32 = 6.;
@@ -103,7 +103,7 @@ pub(crate) const MAIN_WINDOW_MIN_WIDTH: f32 = 480.;
 pub(crate) const MAIN_WINDOW_MIN_HEIGHT: f32 = 360.;
 pub(crate) const WORKSPACE_RADIUS: f32 = 16.0;
 pub(crate) const CONVERSATION_HEADER_HEIGHT: f32 = 36.0;
-// Conversation text and composer share a bounded, responsive reading column.
+// Composer, find, and loading views use a bounded width.
 pub(crate) const CONVERSATION_WIDTH: f32 = 880.0;
 pub(crate) const CONVERSATION_INSET: f32 = 16.0;
 pub(crate) const COMPOSER_RADIUS: f32 = 14.0;

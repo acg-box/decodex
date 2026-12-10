@@ -11,7 +11,7 @@ use std::{cell::OnceCell, ops::Range, panic::Location, path::Path, rc::Rc};
 use gpui::{
 	App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, HighlightStyle,
 	Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseMoveEvent,
-	Pixels, Point, RenderOnce, StyledText, TextLayout,
+	Pixels, Point, RenderOnce, StyledText, TextAlign, TextLayout, px,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -21,9 +21,12 @@ use crate::{
 		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, Role, SharedString,
 		StatefulInteractiveElement, Styled, Window, markdown,
 	},
-	ui_theme,
+	ui_theme::{self, typography},
 };
 use selection::Scope;
+
+const INLINE_CODE_PADDING_X: Pixels = px(2.5);
+const INLINE_CODE_INSET_Y: Pixels = px(2.5);
 
 #[derive(IntoElement)]
 pub(super) struct SelectableText {
@@ -64,6 +67,7 @@ impl RenderOnce for SelectableText {
 #[derive(IntoElement)]
 struct TextBlock {
 	text: SelectableText,
+	code_spans: Vec<Range<usize>>,
 	range: Range<usize>,
 	scope: Rc<OnceCell<Scope>>,
 }
@@ -78,7 +82,13 @@ impl RenderOnce for TextBlock {
 			highlights.iter().all(|(_, s)| s.underline.is_none() && s.strikethrough.is_none())
 				&& window.text_style().underline.is_none()
 				&& window.text_style().strikethrough.is_none();
-		let styled = StyledText::new(self.text.text.clone()).with_highlights(highlights);
+		let mut styled = StyledText::new(self.text.text.clone()).with_highlights(highlights);
+		if !self.code_spans.is_empty() {
+			let font = typography::font(typography::Role::Code);
+			styled = styled.with_font_family_overrides(
+				self.code_spans.iter().cloned().map(|range| (range, font.family.clone())),
+			);
+		}
 		let layout = styled.layout().clone();
 		let down_state = scope.state.clone();
 		let up_state = scope.state.clone();
@@ -172,7 +182,14 @@ impl RenderOnce for TextBlock {
 					cx.stop_propagation();
 				}
 			})
-			.child(TextLayer { styled, batch, range: self.range, scope: self.scope, hover_links })
+			.child(TextLayer {
+				styled,
+				batch,
+				code_spans: self.code_spans,
+				range: self.range,
+				scope: self.scope,
+				hover_links,
+			})
 	}
 }
 
@@ -182,6 +199,7 @@ impl RenderOnce for TextBlock {
 struct TextLayer {
 	styled: StyledText,
 	batch: bool,
+	code_spans: Vec<Range<usize>>,
 	range: Range<usize>,
 	scope: Rc<OnceCell<Scope>>,
 	hover_links: Rc<Vec<(Range<usize>, String)>>,
@@ -256,6 +274,16 @@ impl Element for TextLayer {
 				}
 			});
 		}
+		if !self.code_spans.is_empty() {
+			let color = ui_theme::rgb(ui_theme::TEXT_MUTED).opacity(0.13);
+			for bounds in code_backgrounds(
+				self.styled.layout(),
+				&self.code_spans,
+				window.text_style().text_align,
+			) {
+				window.paint_quad(gpui::fill(bounds, color).corner_radii(px(3.)));
+			}
+		}
 		if self.batch {
 			self.styled.layout().paint_background(window, cx).expect("text background");
 			window.paint_layer(|window| {
@@ -265,6 +293,86 @@ impl Element for TextLayer {
 			self.styled.paint(None, None, bounds, &mut (), &mut (), window, cx);
 		}
 	}
+}
+
+fn code_backgrounds(
+	layout: &TextLayout,
+	code_spans: &[Range<usize>],
+	align: TextAlign,
+) -> Vec<Bounds<Pixels>> {
+	let bounds = layout.bounds();
+	let height = layout.line_height();
+	let mut y = bounds.top();
+	let mut offset = 0;
+	let mut rectangles = Vec::new();
+
+	for line in layout.line_layouts() {
+		let unwrapped = &line.unwrapped_layout;
+		let mut row_left = px(0.);
+		let mut breaks = line.wrap_boundaries().iter().peekable();
+		let boundary_x = |boundary: Option<&&gpui::WrapBoundary>| {
+			boundary.map_or(unwrapped.width, |at| {
+				unwrapped.runs[at.run_ix].glyphs[at.glyph_ix].position.x
+			})
+		};
+		let mut row_right = boundary_x(breaks.peek());
+		let mut fragment = None::<(usize, Pixels)>;
+		let mut add = |start, end, row_left, row_right, y| {
+			if end <= start {
+				return;
+			}
+			let remaining = bounds.size.width - (row_right - row_left);
+			let alignment = match align {
+				TextAlign::Left => px(0.),
+				TextAlign::Center => remaining / 2.,
+				TextAlign::Right => remaining,
+			};
+			rectangles.push(Bounds::new(
+				gpui::point(
+					bounds.left() + alignment + start - row_left - INLINE_CODE_PADDING_X,
+					y + INLINE_CODE_INSET_Y,
+				),
+				gpui::size(
+					end - start + 2. * INLINE_CODE_PADDING_X,
+					height - 2. * INLINE_CODE_INSET_Y,
+				),
+			));
+		};
+
+		// Follow glyphs in paint order. Close the fragment before moving to a
+		// wrapped row, including when the same code span continues on that row.
+		for (run_ix, run) in unwrapped.runs.iter().enumerate() {
+			for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+				let x = glyph.position.x;
+				let wrapped =
+					breaks.next_if(|at| at.run_ix == run_ix && at.glyph_ix == glyph_ix).is_some();
+				let byte = offset + glyph.index;
+				let span = code_spans.partition_point(|range| range.end <= byte);
+				let code = code_spans.get(span).filter(|range| range.contains(&byte)).map(|_| span);
+				if let Some((active, start)) = fragment
+					&& (wrapped || code != Some(active))
+				{
+					add(start, x, row_left, row_right, y);
+					fragment = None;
+				}
+				if wrapped {
+					row_left = x;
+					row_right = boundary_x(breaks.peek());
+					y += height;
+				}
+				if let Some(span) = code {
+					fragment.get_or_insert((span, x));
+				}
+			}
+		}
+		if let Some((_, start)) = fragment {
+			add(start, unwrapped.width, row_left, row_right, y);
+		}
+		y += height;
+		offset += line.len() + 1;
+	}
+
+	rectangles
 }
 
 fn link_cursor(
@@ -384,6 +492,49 @@ mod tests {
 		assert_eq!(runs[1].1.font_weight, Some(FontWeight::BOLD));
 		assert!(runs[1].1.background_color.is_some());
 		assert!(runs[3].1.background_color.is_none());
+	}
+
+	#[gpui::test]
+	fn inline_code_backgrounds_follow_visual_wraps(cx: &mut gpui::TestAppContext) {
+		struct PreviewCode {
+			layout: Option<gpui::TextLayout>,
+		}
+		const SOURCE: &str = "Try writing a short code phrase that wraps across lines. Done.";
+		impl gpui::Render for PreviewCode {
+			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+				let code = 4..SOURCE.len() - " Done.".len();
+				let text = gpui::StyledText::new(SOURCE)
+					.with_highlights([(code.clone(), gpui::HighlightStyle::default())])
+					.with_font_family_overrides([(
+						code,
+						super::typography::font(super::typography::Role::Code).family,
+					)]);
+				self.layout = Some(text.layout().clone());
+				gpui::div()
+					.w(gpui::px(115.))
+					.text_size(gpui::px(13.))
+					.line_height(gpui::px(20.))
+					.child(text)
+			}
+		}
+
+		let (view, visual) = cx.add_window_view(|_, _| PreviewCode { layout: None });
+		visual.update(crate::ui_frame::draw_current_frame);
+		view.read_with(visual, |preview, _| {
+			let layout = preview.layout.as_ref().unwrap();
+			let span = 4..SOURCE.len() - " Done.".len();
+			let bands =
+				super::code_backgrounds(layout, std::slice::from_ref(&span), gpui::TextAlign::Left);
+			assert!(bands.len() > 1);
+			assert!(bands[0].left() > bands[1].left());
+			assert!(
+				bands.windows(2).all(|rows| rows[1].top() - rows[0].top() == layout.line_height())
+			);
+			assert!(bands.iter().all(|band| {
+				band.right() <= layout.bounds().right() + super::INLINE_CODE_PADDING_X
+					&& band.size.height == layout.line_height() - 2. * super::INLINE_CODE_INSET_Y
+			}));
+		});
 	}
 
 	#[gpui::test]

@@ -160,6 +160,161 @@ fn selection_preserves_table_cells_and_quote_paragraphs(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn explicit_outputs_share_the_source_frame_and_other_fences_remain_separate(
+	cx: &mut TestAppContext,
+) {
+	const SOURCE: &str = concat!(
+		"```python\nprint('ready')\n```\n\n",
+		"```output\nready\n```\n\n",
+		"```python\nprint('review')\n```\n\n",
+		"```text\nIndependent note\n```\n\n",
+		"```sh\npreview status\n```\n\n",
+		"**输出：**\n\n",
+		"```text\nreview\n```",
+	);
+	for process in [false, true] {
+		let (_, visual) = cx.add_window_view(|_, _| Preview { text: SOURCE.into(), process });
+		draw(visual);
+		let [first, output, second, independent, command, labeled_output] = [
+			"code-block-selection-preview-0",
+			"code-block-selection-preview-1",
+			"code-block-selection-preview-2",
+			"code-block-selection-preview-3",
+			"code-block-selection-preview-4",
+			"code-block-selection-preview-6",
+		]
+		.map(|selector| visual.debug_bounds(selector).unwrap());
+		let label = visual.debug_bounds("selection-preview-5").unwrap();
+		let first_example =
+			visual.debug_bounds("markdown-code-example-selection-preview-0").unwrap();
+		let labeled_example =
+			visual.debug_bounds("markdown-code-example-selection-preview-4").unwrap();
+		for (frame, source, result) in
+			[(first_example, first, output), (labeled_example, command, labeled_output)]
+		{
+			assert_eq!(frame.intersect(&source), source);
+			assert_eq!(frame.intersect(&result), result);
+		}
+		assert!(first_example.intersect(&second).is_empty());
+		assert!(visual.debug_bounds("markdown-code-example-selection-preview-2").is_none());
+		assert_eq!(output.top() - first.bottom(), gpui::px(1.));
+		let independent_gap = super::CODE_BLOCK_GAP + gpui::px(2.);
+		assert_eq!(second.top() - output.bottom(), independent_gap);
+		assert_eq!(independent.top() - second.bottom(), independent_gap);
+		assert_eq!(command.top() - independent.bottom(), independent_gap);
+		assert!(command.bottom() < label.top());
+		assert_eq!(labeled_output.top(), label.bottom());
+	}
+}
+
+#[gpui::test]
+fn table_alignment_keeps_visible_cells_selectable_and_limits_wrapping_width(
+	cx: &mut TestAppContext,
+) {
+	cx.update(crate::composer_input::bind_keys);
+	let (preview, visual) = cx.add_window_view(|_, _| Preview {
+		text: "| Book | Pages |\n|:---|---:|\n| Dune | 100 |\n| Example | This longer cell wraps across more than one line at the available column width. |".into(),
+		process: false,
+	});
+
+	draw(visual);
+
+	let number = visual.debug_bounds("selection-preview-0-1-1").expect("right-aligned text");
+	let column = visual.debug_bounds("cell-selection-preview-0-1-1").expect("number column");
+	assert!(number.left() > column.center().x);
+	assert!(number.right() < column.right());
+
+	let wrapped = visual.debug_bounds("selection-preview-0-2-1").expect("wrapped text");
+	let column = visual.debug_bounds("cell-selection-preview-0-2-1").expect("wrapped column");
+	assert!(wrapped.size.height > number.size.height);
+	assert!(wrapped.right() < column.right());
+
+	visual.simulate_mouse_down(number.center(), MouseButton::Right, Default::default());
+	visual.simulate_mouse_up(number.center(), MouseButton::Right, Default::default());
+	visual.simulate_keystrokes("cmd-c");
+	visual.update(|_, cx| {
+		// Copy keeps the authored padding when the entire cell is selected.
+		assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(" 100 "));
+	});
+
+	let table_right = column.right();
+	preview.update(visual, |preview, cx| {
+		preview.text = "| Book | Pages |\n|:---|---:|\n| Dune | 100 |".into();
+		cx.notify();
+	});
+	draw(visual);
+	let header = visual.debug_bounds("cell-selection-preview-0-0-1").unwrap();
+	let number = visual.debug_bounds("cell-selection-preview-0-1-1").unwrap();
+	let short_table = visual.debug_bounds("table-selection-preview-0").unwrap();
+	assert_eq!(header.left(), number.left());
+	assert_eq!(header.right(), number.right());
+	assert_eq!(number.right(), short_table.right() - super::TABLE_PANE_INSET - gpui::px(1.));
+	assert!(short_table.right() < table_right, "a short table should fit its cells");
+
+	preview.update(visual, |preview, cx| {
+		preview.text = concat!(
+			"| Step | Where | What to confirm |\n",
+			"|---|---|---|\n",
+			"| Read | `release_notes.md` | The draft opens and the release heading is present. |\n",
+			"| Compare | Local Markdown preview | Headings, links, and code examples match the draft in the rendered view. |",
+		)
+		.into();
+		cx.notify();
+	});
+	draw(visual);
+	let read = visual.debug_bounds("selection-preview-0-1-0").unwrap();
+	let compare = visual.debug_bounds("selection-preview-0-2-0").unwrap();
+	let filename = visual.debug_bounds("selection-preview-0-1-1").unwrap();
+	let description = visual.debug_bounds("selection-preview-0-2-2").unwrap();
+	let first_column = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
+	let last_column = visual.debug_bounds("cell-selection-preview-0-2-2").unwrap();
+
+	assert!(read.left() - first_column.left() <= super::TABLE_EDGE_INSET);
+	assert_eq!(compare.size.height, read.size.height);
+	assert_eq!(filename.size.height, read.size.height);
+	assert!(description.size.height > read.size.height);
+	assert_eq!(last_column.right(), table_right);
+
+	preview.update(visual, |preview, cx| {
+		preview.text = concat!(
+			"| First | Second | Third | Fourth |\n",
+			"|---|---|---|---|\n",
+			"| `release_notes.md` | `release_notes.md` | `release_notes.md` | `release_notes.md` |",
+		)
+		.into();
+		cx.notify();
+	});
+	draw(visual);
+	let first_column = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
+	let last_column = visual.debug_bounds("cell-selection-preview-0-1-3").unwrap();
+	assert!(last_column.right() > table_right);
+	visual.update(crate::ui_frame::draw_frame);
+	let scrollbar = visual.debug_bounds("table-scrollbar-selection-preview-0").unwrap();
+	visual.simulate_event(gpui::ScrollEvent {
+		position: first_column.center(),
+		delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(-80.), gpui::px(0.))),
+		modifiers: Default::default(),
+		touch_phase: gpui::TouchPhase::Moved,
+		source: gpui::ScrollSource::Pointer,
+	});
+	draw(visual);
+	let first_scrolled = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
+	let last_scrolled = visual.debug_bounds("cell-selection-preview-0-1-3").unwrap();
+	assert!(first_scrolled.left() < first_column.left());
+	assert_eq!(
+		first_scrolled.left() - first_column.left(),
+		last_scrolled.left() - last_column.left()
+	);
+	visual.simulate_click(
+		gpui::point(scrollbar.left() + gpui::px(1.), scrollbar.center().y),
+		Default::default(),
+	);
+	draw(visual);
+	let first_reset = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
+	assert!((first_reset.left() - first_column.left()).abs() <= gpui::px(2.));
+}
+
+#[gpui::test]
 fn shared_selection_survives_appends_and_stops_at_mouse_up(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
 	let (preview, visual) =

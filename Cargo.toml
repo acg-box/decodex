@@ -73,6 +73,7 @@ semver                 = { version = "~1.0" }
 serde                  = { version = "~1.0", features = ["derive"] }
 serde_json             = { version = "~1.0" }
 sha2                   = { version = "~0.11" }
+syntect                = { version = "~5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile               = { version = "~3.27" }
 time                   = { version = "~0.3", features = ["formatting"] }
 tokio                  = { version = "~1.54", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

@@ -1644,11 +1644,7 @@ mod tests {
 				(edge_gap - edge_spacing).abs() <= gpui::px(0.5),
 				"window width {width}: expected {edge_spacing:?}, got {edge_gap:?}",
 			);
-			if width == 480. {
-				assert!((message_gap - edge_gap).abs() <= gpui::px(0.5));
-			} else {
-				assert!(message_gap > edge_gap);
-			}
+			assert!((message_gap - edge_gap).abs() <= gpui::px(0.5));
 		}
 	}
 
@@ -2481,7 +2477,7 @@ phase: None,
 	}
 
 	#[gpui::test]
-	fn conversation_and_composer_share_bounded_width(cx: &mut gpui::TestAppContext) {
+	fn conversation_fills_the_pane_while_composer_stays_bounded(cx: &mut gpui::TestAppContext) {
 		use crate::ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH};
 
 		let inset = gpui::px(CONVERSATION_INSET);
@@ -2512,8 +2508,8 @@ phase: None,
 					(composer.left() - left).abs() < gpui::px(1.),
 					"window {width}, pane {pane:?}, composer {composer:?}"
 				);
-				assert!((body.left() + inset - composer.left()).abs() < gpui::px(1.));
-				assert!((body.right() - inset - composer.right()).abs() < gpui::px(1.));
+				assert!((body.left() - pane.left()).abs() < gpui::px(1.));
+				assert!((body.right() - pane.right()).abs() < gpui::px(1.));
 			}
 		}
 	}

@@ -327,7 +327,7 @@ pub(super) fn actions_footer(
 		.mt(gpui::px(METADATA_GAP))
 		.flex()
 		.items_center()
-		.gap(gpui::px(2.))
+		.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
 		.child(metrics)
 		.when(copy.is_some() || action.is_some(), |row| {
 			row.child(
