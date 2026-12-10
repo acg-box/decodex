@@ -1031,6 +1031,7 @@ impl AgentSurface {
 		let owner = cx.entity();
 		let source_work = Rc::clone(work);
 		let plan = Rc::clone(plan);
+		let remaining_height = group.expanded.then(|| self.track_steps_reveal(entry)).flatten();
 
 		block.child(header).children(preview).child(
 			ui_motion::disclosure_lazy(
@@ -1055,7 +1056,8 @@ impl AgentSurface {
 					})
 				},
 			)
-			.open_from(opening_extent),
+			.open_from(opening_extent)
+			.track_remaining_height(remaining_height),
 		)
 	}
 
