@@ -3172,12 +3172,12 @@ mod tests {
 
 			let first = visual.debug_bounds("native-summary-exchange-one-request").unwrap();
 			let next = visual.debug_bounds("native-summary-exchange-two-next").unwrap();
-			let transcript = visual.debug_bounds("workspace-transcript").unwrap();
+			let column = visual.debug_bounds("conversation-content").unwrap();
 			let inset = gpui::px(crate::ui_theme::CONVERSATION_INSET);
 
 			assert!(visual.debug_bounds("conversation-history-rail").is_none());
-			assert!((first.left() - transcript.left() - inset).abs() <= gpui::px(1.));
-			assert!((transcript.right() - first.right() - inset).abs() <= gpui::px(1.));
+			assert!((first.left() - column.left() - inset).abs() <= gpui::px(1.));
+			assert!((column.right() - first.right() - inset).abs() <= gpui::px(1.));
 
 			let gap = gpui::px(crate::ui_theme::MESSAGE_GAP);
 

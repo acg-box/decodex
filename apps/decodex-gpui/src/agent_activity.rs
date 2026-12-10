@@ -1638,9 +1638,10 @@ mod tests {
 
 			let rail = visual.debug_bounds("conversation-history-rail").unwrap();
 			let content = visual.debug_bounds("conversation-content").unwrap();
+			let pane = visual.debug_bounds("workspace-transcript").unwrap();
 			let message_edge = content.right() - inset;
 			let edge_gap = gpui::px(width) - rail.center().x;
-			let message_gap = rail.center().x - message_edge;
+			let pane_gap = rail.center().x - (pane.right() - inset);
 
 			assert_eq!(rail.size.width, rail_width);
 			assert!(rail.left() >= message_edge - gpui::px(0.5));
@@ -1649,7 +1650,7 @@ mod tests {
 				(edge_gap - edge_spacing).abs() <= gpui::px(0.5),
 				"window width {width}: expected {edge_spacing:?}, got {edge_gap:?}",
 			);
-			assert!((message_gap - edge_gap).abs() <= gpui::px(0.5));
+			assert!((pane_gap - edge_gap).abs() <= gpui::px(0.5));
 		}
 	}
 
@@ -2482,7 +2483,7 @@ phase: None,
 	}
 
 	#[gpui::test]
-	fn conversation_fills_the_pane_while_composer_stays_bounded(cx: &mut gpui::TestAppContext) {
+	fn conversation_shares_the_composers_bounded_width(cx: &mut gpui::TestAppContext) {
 		use crate::ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH};
 
 		let inset = gpui::px(CONVERSATION_INSET);
@@ -2513,8 +2514,8 @@ phase: None,
 					(composer.left() - left).abs() < gpui::px(1.),
 					"window {width}, pane {pane:?}, composer {composer:?}"
 				);
-				assert!((body.left() - pane.left()).abs() < gpui::px(1.));
-				assert!((body.right() - pane.right()).abs() < gpui::px(1.));
+				assert!((body.left() + inset - composer.left()).abs() < gpui::px(1.));
+				assert!((body.right() - inset - composer.right()).abs() < gpui::px(1.));
 			}
 		}
 	}
