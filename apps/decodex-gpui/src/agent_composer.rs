@@ -21,8 +21,8 @@ use gpui::{
 };
 use tokio::{runtime::Builder, time};
 use ui_theme::{
-	COMPOSER_TEXT_INSET, CONTROL_GAP, CONTROL_INSET, CONTROL_MARGIN, CONTROL_RADIUS, CONTROL_SIZE,
-	HOVER_FILL, METADATA_GAP, METRIC_GROUP_GAP, TEXT, TEXT_MUTED,
+	COMPOSER_PRIMARY_INSET, COMPOSER_TEXT_INSET, CONTROL_GAP, CONTROL_INSET, CONTROL_MARGIN,
+	CONTROL_RADIUS, CONTROL_SIZE, HOVER_FILL, METADATA_GAP, METRIC_GROUP_GAP, TEXT, TEXT_MUTED,
 	material::{Material, Surface},
 };
 
@@ -489,6 +489,7 @@ impl AgentSurface {
 		let editor = self.composer_editor(native, window, cx);
 
 		capsule
+			.pb(gpui::px(COMPOSER_PRIMARY_INSET))
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
 				if crate::shell::shortcuts::matches(&crate::shell::InterruptReply, &e.keystroke, cx)
 				{
@@ -2147,12 +2148,19 @@ mod tests {
 			assert!(button.size.width >= gpui::px(ui_theme::CHROME_CONTROL_SIZE));
 			assert!(buttons[..index].iter().all(|other| other.intersect(button).is_empty()));
 		}
-		let [attach, model, _, _, send] = buttons;
+		let [attach, model, _, dictate, send] = buttons;
 		assert_eq!(editor.bottom(), row.top());
-		// The attach button can wrap above Send when the panels are animating.
-		assert_eq!(attach.left() - capsule.left(), capsule.bottom() - row.bottom());
-		assert_eq!(send.right(), row.right());
+		let leading_ink =
+			attach.left() - capsule.left() + gpui::px((ui_theme::CHROME_CONTROL_SIZE - 10.) / 2.);
+		assert_eq!(capsule.right() - send.right(), leading_ink);
+		assert_eq!(capsule.bottom() - send.bottom(), leading_ink);
 		assert_eq!(send.bottom(), row.bottom());
+		if dictate.center().y == send.center().y {
+			// The 18-point microphone mask paints about 9 points of ink.
+			let gap =
+				send.left() - dictate.right() + gpui::px((ui_theme::CHROME_CONTROL_SIZE - 9.) / 2.);
+			assert!((gap - leading_ink).abs() <= gpui::px(1.));
+		}
 		model
 	}
 
@@ -2222,6 +2230,37 @@ mod tests {
 			);
 			assert_eq!(visual.debug_bounds("composer-model-icon").is_some(), icon, "width={width}");
 			assert_eq!(model.bottom() <= primary.top(), wraps, "width={width}");
+		}
+	}
+
+	#[gpui::test]
+	fn composer_primary_keeps_its_position_from_live_to_send(cx: &mut gpui::TestAppContext) {
+		let (isolated, visual) = cx.add_window_view(|_, cx| {
+			IsolatedComposer(cx.new(|cx| {
+				let mut surface = AgentSurface::new(cx);
+				composer_fit_fixture(&mut surface, cx);
+				surface
+			}))
+		});
+		let surface = isolated.read_with(visual, |view, _| view.0.clone());
+
+		for width in [500., 170.] {
+			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(620.)));
+			let mut live = None;
+			for draft in ["", "Draft"] {
+				surface.update(visual, |surface, cx| {
+					surface.composer.update(cx, |input, cx| input.set_content(draft, cx));
+					cx.notify();
+				});
+				visual.update(crate::ui_frame::draw_current_frame);
+				check_composer_buttons(visual);
+				let primary = visual.debug_bounds("composer-send").unwrap();
+				if let Some(previous) = live {
+					assert_eq!(previous, primary);
+				} else {
+					live = Some(primary);
+				}
+			}
 		}
 	}
 

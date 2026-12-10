@@ -112,12 +112,17 @@ pub(crate) const COMPOSER_TEXT_INSET: f32 = 9.0;
 pub(crate) const COMPOSER_TEXT_TOP_INSET: f32 = 5.0;
 pub(crate) const COMPOSER_TEXT_BOTTOM_INSET: f32 = 3.0;
 pub(crate) const COMPOSER_SUGGESTION_GAP: f32 = 6.0;
+// The leading 24-point target contains about 10 points of visible plus artwork.
+// Match that optical inset at the edge of the filled trailing button.
+pub(crate) const COMPOSER_PRIMARY_INSET: f32 = CONTROL_MARGIN + (CHROME_CONTROL_SIZE - 10.0) / 2.0;
 // A one-line editor and its toolbar keep the same footprint in read-only states.
 pub(crate) const COMPOSER_MIN_HEIGHT: f32 = BODY_LINE_HEIGHT
 	+ COMPOSER_TEXT_TOP_INSET
 	+ COMPOSER_TEXT_BOTTOM_INSET
 	+ CONTROL_SIZE
-	+ 2.0 * (CONTROL_MARGIN + 1.0);
+	+ CONTROL_MARGIN
+	+ COMPOSER_PRIMARY_INSET
+	+ 2.0;
 pub(crate) const COMPOSER_TOP_GAP: f32 = 8.0;
 pub(crate) const COMPOSER_BOTTOM_GAP: f32 = 12.0;
 // Settings use readable form text and one bounded content width.
