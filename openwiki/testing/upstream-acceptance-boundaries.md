@@ -150,6 +150,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
   - id: openwiki-source-ea794ca791dfc854f2ec0a89
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_usage_tests.rs
+  - id: openwiki-source-c7bb31bfeb94bc4ee1a68e03
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs
   - id: openwiki-source-a9a90ca34e6ca9f516d3d482
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
   - id: openwiki-source-f5d073da07bcb17ee416f3b5
@@ -280,10 +282,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-09T20:26:45.385Z" }
+generated: { by: "codex", at: "2026-12-10T20:27:06.697Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T20:26:45.385Z
+    at: 2026-12-10T20:27:06.697Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -323,7 +325,7 @@ The Summary reader requests paginated display content for the selected conversat
 
 The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
 
-The ordinary conversation decoder accepts the optional metadata returned by native thread start and resume. It checks the thread's identity and rejects an attached thread at this boundary. The turn start response uses the native turn ID even when Codex returns a caller correlation ID. The cold runtime fixture creates an ordinary conversation, submits a turn and reads the result through the signed component. [Conversation decoder](../../crates/decodex-codex/src/conversation.rs) and [cold runtime fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs).
+Typed responses validate the fields in ordinary native thread start and resume. Resume accepts `itemsRevision` as an optional opaque string. Both methods require JSON objects for the response and its thread. The decoder checks thread ownership and rejects an attached thread. The turn start response uses the native turn ID even when Codex returns a caller correlation ID. The saved-settings fixture checks the exact thread and directory before and after a native process restart. The cold runtime fixture also creates a conversation, submits a turn and reads the result through the signed component. [Conversation decoder](../../crates/decodex-codex/src/conversation.rs), [saved-settings fixture](../../crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs), and [cold runtime fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs).
 
 The Guardian adapter converts the native terminal-input approval's working directory to a file URI. It preserves literal tab and line-break characters so the native review keeps the same path. [Guardian approval adapter and tests](../../crates/decodex-codex/src/guardian/approval.rs).
 
