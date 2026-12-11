@@ -1,13 +1,13 @@
 {
-  "version": "0.171.0+decodex.3192d64f",
-  "upstreamCommit": "3192d64f37e6c82192a26289a971af934ac2e0e7",
+  "version": "0.171.0+decodex.76aa0231",
+  "upstreamCommit": "76aa023196a98eda1f186e57a1622deeddcd70a9",
   "source": {
-    "url": "https://codeload.github.com/openai/codex/tar.gz/3192d64f37e6c82192a26289a971af934ac2e0e7",
-    "sha256": "fd158e41245359b098884746ff5e8466a40300d087a0778a0ea25774f53c7657"
+    "url": "https://codeload.github.com/openai/codex/tar.gz/76aa023196a98eda1f186e57a1622deeddcd70a9",
+    "sha256": "7485ececd50592d12ad0139a040ae326f09b80a5ef94d5e250e60e1831759eb0"
   },
   "targets": {
     "aarch64-apple-darwin": {
-      "schemaSha256": "6bc3a3639a44bfe683cd551b4d1a938f6d1a3d49f0c96940fc1b6e0f73471f7b"
+      "schemaSha256": "6da1a9baaf4880364238cf83c10e829e14ca78bec1a5fd2af70c6ebc58d4d7ca"
     }
   }
 }
