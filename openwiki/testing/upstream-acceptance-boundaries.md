@@ -68,6 +68,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
   - id: openwiki-source-3a4ade0e41a5f18ea8eb1bf2
     resource: repo://crates/decodex-codex/src/app_server_client/permissions_tests.rs
+  - id: openwiki-source-3c78560ba13e524a7178c600
+    resource: repo://crates/decodex-codex/src/app_server_client/provider_wait.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
     resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
   - id: openwiki-source-70cef05a60580eb56e0ed4e5
@@ -98,6 +100,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
+  - id: openwiki-source-e18c489d56f597683c242bb1
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs
   - id: openwiki-source-aee901c2feaee74f17637372
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
@@ -138,8 +142,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-2a6e477ef92f657376cbf051
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
-  - id: openwiki-source-1e1e3397756e63672a9c1f2d
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
   - id: openwiki-source-d7479f7dde97e01aec5f6aec
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
@@ -246,6 +248,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/prompt_routing.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
+  - id: openwiki-source-eea63f130078da0ef8a77f9e
+    resource: repo://crates/decodex-runtime/tests/native_qualification/safety_buffering.py
   - id: openwiki-source-12467dcbd472f383d8918add
     resource: repo://crates/decodex-runtime/tests/native_qualification/seatbelt_launch.py
   - id: openwiki-source-b30d382781a313611ecd221f
@@ -282,10 +286,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-10T20:27:06.697Z" }
+generated: { by: "codex", at: "2026-12-11T22:38:50.137Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T20:27:06.697Z
+    at: 2026-12-11T22:38:50.137Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -322,6 +326,8 @@ The Agent integrations view requests full MCP status for the loaded thread. It f
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
 
 The Summary reader requests paginated display content for the selected conversation. The Decodex timeline shows the saved user and assistant messages from those pages. Exact history reads supply execution receipts. The signed Summary fixture checks that the same saved messages are available after a cold restart and that reading creates no inference request. [Summary reader](../../crates/decodex-codex/src/app_server_client/history_summary.rs), [timeline projection](../../crates/decodex-runtime/src/agent/timeline/summary.rs) and [native fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs).
+
+Decodex accepts safety buffering updates for the matching live thread and turn. It clears the indicator when Codex sends a release and removes state when the turn ends. The signed CLI fixture uses one loopback provider request and checks that buffering starts and clears before successful turn completion. The adapter test also checks that saved history cannot restore the indicator. [Live state adapter](../../crates/decodex-codex/src/app_server_client/provider_wait.rs) and [signed CLI fixture](../../crates/decodex-runtime/tests/native_qualification/safety_buffering.py).
 
 The [MCP server fixture](../../crates/decodex-runtime/src/agent/tests/native_form_server.py) sets the minimum, maximum and default of an integer field to `9007199254740993` (2⁵³ + 1). The [native form test](../../crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs) checks all three values when the Agent receives the request, then declines the form. The [protocol test](../../crates/decodex-protocol/src/mcp_elicitation.rs) checks which integer answers Decodex accepts at each bound.
 
