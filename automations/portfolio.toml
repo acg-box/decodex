@@ -7,8 +7,8 @@ version               = 1
 [[automations]]
 execution_environment = "worktree"
 id                    = "codex-upstream-maintainer"
-model                 = "gpt-6.2-astra"
+model                 = "gpt-6.3-astra"
 name                  = "Codex Upstream Maintainer"
 prompt_file           = "automations/upstream/prompts/maintainer.md"
-reasoning_effort      = "xhigh"
+reasoning_effort      = "ultra"
 rrule                 = "DTSTART:20260919T200500Z\nRRULE:FREQ=DAILY;BYHOUR=20;BYMINUTE=5;BYSECOND=0"

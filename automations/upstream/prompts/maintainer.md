@@ -34,6 +34,8 @@ This read-only form returns a compact current summary and state digest. Prepare 
 
 Use the same publisher for pending work, runtime and delivery observations. Keep source review, runtime qualification, PR delivery and installed-app acceptance separate. Reconcile finished historical blocks before explicitly archiving them. Preserve unresolved work in pending lists or followups and preserve certified ranges. Do not keep duplicate current counters or append new historical status blocks to the current state. A missing receipt is an evidence gap, not a regression or permission to move a cursor.
 
+Save progress as each bounded review batch, qualification or delivery step finishes. Link its native receipts and record the next unfinished action through the checkpoint publisher. On resumption, verify ownership, the fixed target, the certified prefix and any saved work against current main and GitHub. Resolve uncertain pushes and merges before retrying. Continue from the first unverified step. Reuse matching evidence under the rules above and keep incomplete review outside the certified prefix.
+
 After manual product work or a catch-up, reconcile every later merged delivery with current main and its native receipts before resuming daily work. Replace the current continuation with one accurate next action; remove superseded instructions such as an already-finished proposal review. Preserve deferred decisions in their issues and pending indexes without treating them as approved implementation or daily backlog. Record the fixed target, certified prefix, remaining count, pending delivery and verification limits together. A complete fixed target does not mean that a later upstream main is reviewed.
 
 ## Review a fixed upstream delta
@@ -44,7 +46,11 @@ For each reviewed commit, read the relevant diff, affected implementation and te
 
 If source, relevant tests or local impact remain unread or unresolved, keep that commit unreviewed and leave the contiguous cursor before it. Before a checkpoint, reconcile each completed record with its actual execution and delivery receipts; remove stale pending qualification claims. A reviewed range can still have pending adaptations or PRs. Keep them separate.
 
-Read openwiki/decisions/upstream-product-scope.md and current consumers. Historical optional inventories do not preserve or restore retired features. Native Codex owns supported execution and enforcement; Decodex owns presentation and coordination. Keep one deduplicated proposal list with value, maintenance cost, evidence and decision status. Do not repeat unchanged, declined or delivered choices.
+Read openwiki/decisions/upstream-product-scope.md and current consumers. Historical optional inventories do not preserve or restore retired features. Native Codex owns supported execution and enforcement. Decodex owns presentation and coordination.
+
+For each new or changed user capability, check what a person can do in Decodex today, including the entry point, defaults and eligibility. Record the gap or exclusion in the existing consumer evidence even when Codex owns execution. A native API or flag alone does not establish availability. Repair regressions in retained behavior. If a change could improve an existing task but needs a new product choice, flag that decision separately before closing the batch.
+
+Reconcile those choices with the single proposal list and linked issues. Update an existing proposal when new evidence changes its value, cost or recommendation. Keep the evidence and decision status with it. Do not repeat unchanged, declined or delivered choices. Implement only the product choices the user approves.
 
 ## Qualify the selected artifact
 
@@ -78,4 +84,8 @@ Before cleanup, save the final checkpoint and native receipts. Remove only this 
 
 Run once daily without a task-defined duration limit. Continue bounded batches until the fixed target and required repair, qualification, PR, CI and merge work are complete. End early only for a concrete blocker requiring user input or external change, with a precise continuation and pending CI head. Compare reviewed count, remaining count and oldest unreviewed time with prior completed receipts. If backlog grows across three consecutive completed runs, report it once with a bounded catch-up recommendation. Do not claim currentness or change the schedule automatically.
 
-Notify once in Chinese after a material run. Use: 本轮状态 (已完成, 部分完成, 受阻); 已完成 (reviewed count/range, useful Decodex changes, merged PR links); 待继续 (remaining review, pending PR/CI, precise next action, or 无); 需你确认 (new or changed optional choices with value, cost and recommendation, or 无新增确认项); 验证范围 (executed Decodex checks and material consumer limits). Do not call required pending review or delivery complete. Report unconsumed upstream failures or unchanged inherited warnings only when they change a Decodex decision or require action; retain full diagnostics in evidence. Stay quiet on unchanged states and CI polls. Do not include private paths, account data or credentials.
+Notify once in Chinese after a material run. Keep the five sections 本轮状态 (已完成, 部分完成, 受阻), 已完成 (reviewed count and range, useful Decodex changes, merged PR links), 待继续 (remaining review, pending PR or CI, precise next action, or 无), 需你确认 (new or materially changed choices, or 无新增确认项) and 验证范围 (executed Decodex checks and material consumer limits).
+
+For each choice, give one concrete example of the action and result in Decodex. Explain the benefit, ongoing cost and any material uncertainty in plain language. Recommend adopting, deferring or declining it and say why. If deferring, say what evidence would change the recommendation. Ask only for the decision the user owns.
+
+Do not call required pending review or delivery complete. Report unconsumed upstream failures or unchanged inherited warnings only when they change a Decodex decision or require action. Retain full diagnostics in evidence. Stay quiet on unchanged states and CI polls. Do not include private paths, account data or credentials.
