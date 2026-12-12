@@ -16,6 +16,15 @@ import portfolio  # noqa: E402
 
 
 class PortfolioTests(unittest.TestCase):
+    def test_maintainer_registration_matches_upstream_duty(self) -> None:
+        duty = json.loads((portfolio.REPO_ROOT / "automations/upstream/duty.json").read_text(encoding="utf-8"))
+        manifest = portfolio.load_manifest()
+        entries = {item["id"]: item for item in manifest["automations"]}
+        entry = entries[duty["automation_id"]]
+        for field in ("name", "model", "reasoning_effort", "prompt_file"):
+            with self.subTest(field=field):
+                self.assertEqual(entry[field], duty[field])
+
     def test_manifest_renders_the_configured_values_and_primary_worktree(self) -> None:
         manifest = portfolio.load_manifest()
         rendered = {item["id"]: item for item in portfolio.rendered_automations(manifest)}
