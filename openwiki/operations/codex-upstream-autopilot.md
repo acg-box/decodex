@@ -1,15 +1,23 @@
 ---
 type: "Reference"
 title: "Codex upstream maintenance"
+description: "Review Codex changes, qualify retained behavior and resume an interrupted maintenance run."
+tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T20:13:44.651Z
+    at: 2026-12-12T13:15:12.962Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-c76550e85b25876b339f9255
     resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
+  - id: openwiki-source-0f5f4ec32e280e80bc22af49
+    resource: repo://automations/decodex/scripts/config/evaluate_automations.py
+  - id: openwiki-source-fbc6868bdb4a02595051a16e
+    resource: repo://automations/decodex/scripts/config/portfolio.py
+  - id: openwiki-source-3122dd472ce3039751b99877
+    resource: repo://automations/decodex/scripts/config/tests/test_portfolio.py
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-99e1051d423378c9417d6a88
@@ -68,7 +76,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-11-30T20:13:44.651Z" }
+generated: { by: "codex", at: "2026-12-12T13:15:12.962Z" }
 ---
 
 
@@ -78,8 +86,8 @@ generated: { by: "codex", at: "2026-11-30T20:13:44.651Z" }
 ## Desired registration and authority
 
 The Codex app's standalone cron automation owns upstream maintenance. The
-`automations/upstream/duty.json` declaration selects `gpt-6.2-astra`, reasoning
-effort `xhigh`, a new chat and assigned managed worktree for each occurrence,
+`automations/upstream/duty.json` declaration selects `gpt-6.3-astra`, reasoning
+effort `ultra`, a new chat and assigned managed worktree for each occurrence,
 and the daily UTC 20:05 cadence. The workload prompt is
 `automations/upstream/prompts/maintainer.md`; `automations/portfolio.toml`
 declares the app automation. A completed run chat can be archived independently
@@ -100,6 +108,11 @@ Use the supported Codex app automation operation to update the existing
 `codex-upstream-maintainer` task. Select standalone cron execution, retain the
 project, worktree isolation, model, effort and UTC cadence, and use the checked-in
 workload prompt. Do not write private scheduler files directly.
+
+Run `cargo +stable make test-automations` to compare the name, model, reasoning
+effort and prompt path in the portfolio with the duty definition. To compare
+the local task with the rendered portfolio, run
+`python3 automations/decodex/scripts/config/evaluate_automations.py --json`.
 
 Before changing schedulers, cancel the former internal wake through the supported
 Decodex CLI and read back its absence. Confirm that no maintenance run still owns
@@ -141,6 +154,14 @@ Classify each relevant change:
 
 Use the [current product scope](../decisions/upstream-product-scope.md). Retired local plugin management, embedded HTML widgets and provider recovery recording must not return merely because upstream supports them.
 
+For a new or changed capability, trace the action a user can take today. Check
+the entry point, defaults and eligibility. For example, a native archive method
+can exist even if a person can only close a tab. Record the gap or the reason
+for exclusion with the consumer evidence. Repair a regression in retained
+behavior. If the improvement needs a new product decision, check the proposal
+list and linked issues before closing the batch. Update the existing proposal
+when the evidence changes its value, cost or recommendation.
+
 The earlier six-item selection delivered items 1–3 as read-only views and selects item 4, persistent attached branches. Item 5 waits for upstream maturity in [issue #2563](https://github.com/acg-box/decodex/issues/2563); item 6 remains deferred in [issue #2564](https://github.com/acg-box/decodex/issues/2564). The retained `retained_attached_forks` record binds item 4 to the existing runtime artifact, completed-turn attachment contract, exact regression identities and reproducible temporary-fixture runner. This feature delivery does not advance source review, select another runtime, certify the installed app or change the native schedule. No new decision remains in that earlier list. The later desktop selection and its held item 13 are recorded separately in [product scope](../decisions/upstream-product-scope.md#approved-desktop-refinements); they do not advance the review cursor or change the schedule.
 
 ## Choose execution by consumer
@@ -156,6 +177,13 @@ Use the binary variable declared by each fixture. Some native tests require `DEC
 For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures use a system-temporary HOME; working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
 
 ## Publish a checkpoint
+
+Save each completed review batch, qualification step and delivery step through
+the publisher. Link the receipts and record the next unfinished action. After
+an interruption, confirm ownership and the fixed target. Check the certified
+prefix and saved work against current main and GitHub. Verify the outcome of
+an interrupted push or merge before retrying. Resume at the first unverified
+step and reuse only evidence that still matches the inputs.
 
 After manual product work or catch-up, reconcile later merged deliveries with current main and their native receipts. Replace a stale continuation with one accurate next action. Keep deferred product decisions in their issues and pending indexes, separate from required daily repairs. Save the fixed target, certified prefix, remaining inventory, pending delivery and verification limits together. Completion of a fixed target does not certify later upstream commits.
 
@@ -252,6 +280,12 @@ Keep the automation's durable cursor and pending delivery records in its own dir
 Match checks to the changed behavior. Use isolated system-temporary fixtures, retain only necessary evidence and clean owned temporary resources after use. Do not create a new HOME directory for each desktop attempt. Do not launch multiple application instances merely to repeat a blocked interaction.
 
 ## Notifications and historical records
+
+For each new or materially changed choice, give one example of what the user
+could do in Decodex and what would happen. Explain the benefit, ongoing cost
+and uncertainty. Recommend adoption, deferral or rejection and give the
+reason. If you recommend deferral, identify the evidence that would change
+that recommendation. Omit unchanged, declined and delivered choices.
 
 Read bounded fields, complete relevant symbols and one page job at a time. Keep full raw output native. If output truncates, narrow the next read. Report useful Decodex merges and actionable blockers concisely; remain quiet when nothing changes. Unconsumed upstream failures and unchanged inherited warnings need notification only when they change a Decodex decision or require action. Optional proposals require a user decision before implementation. When enabled by the current operator decision, run once daily without a task-defined duration limit. Continue across small review and delivery batches until the fixed upstream target and its required repair, artifact qualification, PR, CI and merge work are complete. End early only when a concrete blocker requires user input or an external change. Save the exact continuation and pending CI head, preserve active processes and changes, and prevent overlapping runs.
 
