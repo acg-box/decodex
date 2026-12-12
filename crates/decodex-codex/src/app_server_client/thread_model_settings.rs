@@ -48,21 +48,43 @@ impl AppServerClient {
 		}
 		let guard =
 			self.with_thread_settings_guard(thread, guard).ok_or(ClientError::StaleHistory)?;
+		if let Some(settings) = self.published_thread_model_settings(thread, &guard) {
+			return Ok(Some(settings));
+		}
+
+		let response = self.read_thread_metadata(thread, guard).await?;
+
+		NativeThreadModelSettings::from_read_response(response, thread)
+	}
+
+	pub(super) fn published_thread_model_settings(
+		&self,
+		thread: &str,
+		guard: &HistoryGuard,
+	) -> Option<NativeThreadModelSettings> {
 		if let Some((settings, observed)) = self.configured_task_models(thread)
 			&& observed.is_live()
 			&& observed.settings_revision() == guard.settings_revision()
 		{
 			// Complete native settings publications include the configured tier even
 			// when thread/read omits it. Keep the same thread and revision authority.
-			return Ok(Some(NativeThreadModelSettings {
+			Some(NativeThreadModelSettings {
 				model_provider: Some(settings.model_provider),
 				model: Some(settings.model),
 				reasoning_effort: settings.effort,
 				service_tier: Some(settings.service_tier.unwrap_or_else(|| "default".into())),
-			}));
+			})
+		} else {
+			None
 		}
+	}
 
-		let response = time::timeout(
+	pub(super) async fn read_thread_metadata(
+		&self,
+		thread: &str,
+		guard: HistoryGuard,
+	) -> Result<Value, ClientError> {
+		time::timeout(
 			Duration::from_secs(8),
 			self.request_with_history(
 				"thread/read",
@@ -71,9 +93,7 @@ impl AppServerClient {
 			),
 		)
 		.await
-		.map_err(|_| ClientError::Io)??;
-
-		NativeThreadModelSettings::from_read_response(response, thread)
+		.map_err(|_| ClientError::Io)?
 	}
 }
 

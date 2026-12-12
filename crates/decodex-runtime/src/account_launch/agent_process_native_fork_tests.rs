@@ -395,6 +395,11 @@ async fn wait_provider_turn(session: &mut NativeSession, thread: &str) {
 
 async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 	let home = tempfile::tempdir().expect("native fork fixture");
+	let extra = tempfile::tempdir().expect("additional workspace");
+	let roots = serde_json::json!([
+		home.path().canonicalize().unwrap(),
+		extra.path().canonicalize().unwrap()
+	]);
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("native fork fixture");
 	let address = listener.local_addr().expect("native fork fixture");
 	let requests = Arc::new(AtomicUsize::new(0));
@@ -418,7 +423,8 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 
 	time::timeout(Duration::from_secs(30), async {
 		let client = &session.client;
-		let started = client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":history_mode,"approvalPolicy":"never","sandbox":"read-only"})).await.expect("native fork fixture");
+		let started = client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":history_mode,"approvalPolicy":"on-request","permissions":":workspace","runtimeWorkspaceRoots":roots})).await.expect("native fork fixture");
+		assert_eq!(started["runtimeWorkspaceRoots"], roots);
 		let thread = started["thread"]["id"].as_str().expect("native fork fixture");
 		let turn = client.request("turn/start", serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Reply Done"}]})).await.expect("native fork fixture");
 
@@ -445,6 +451,8 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 			let fork = result.expect("native fork fixture");
 
 			assert_eq!(fork["modelProvider"], "fixture");
+			assert_eq!(fork["runtimeWorkspaceRoots"], roots);
+			assert_eq!(fork["sandbox"], started["sandbox"]);
 
 			let read = client.thread_read(serde_json::json!({"threadId":fork["thread"]["id"],"includeTurns":false})).await.expect("native fork fixture");
 
@@ -478,6 +486,7 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 		});
 
 		assert_eq!(resumed["modelProvider"], "fixture");
+		assert_eq!(resumed["runtimeWorkspaceRoots"], roots);
 		assert_eq!(client.thread_archive_state(&fork).await.expect("native fork fixture"), decodex_codex::app_server_client::ThreadArchiveState::Active);
 		if is_attached {
 			assert!(client.request("thread/delete",serde_json::json!({"threadId":parent})).await.is_err(), "native parent deletion must retain attached children");
