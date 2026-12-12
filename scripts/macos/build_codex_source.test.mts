@@ -1,10 +1,43 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { extractSourceArchive, validateSource } from './build_codex_source.mts';
+import { extractSourceArchive, sandboxedV8, validateSource } from './build_codex_source.mts';
+
+test('Code Mode uses the pinned sandbox archive and matching Rust binding', async t => {
+  const source = mkdtempSync(join(tmpdir(), 'decodex-v8-'));
+  t.after(() => rmSync(source, { recursive: true, force: true }));
+  mkdirSync(join(source, '.github/scripts'), { recursive: true });
+  mkdirSync(join(source, 'third_party/v8'), { recursive: true });
+  writeFileSync(join(source, '.github/scripts/rusty_v8_bazel.py'),
+    'import sys\nassert sys.argv[1] == "resolved-v8-crate-version"\nprint("1.2.3")\n');
+  const archive = 'librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz';
+  const binding = 'src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs';
+  const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+  const manifest = join(source, 'third_party/v8/rusty_v8_1_2_3.sha256');
+  writeFileSync(manifest, [archive, binding].map(name => `${hash(name)}  ${name}\n`).join(''));
+  const download = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(url.startsWith('https://github.com/openai/codex/releases/download/rusty-v8-v1.2.3/'));
+    return new Response(url.split('/').at(-1));
+  });
+  const pair = await sandboxedV8(source, source);
+  assert.deepEqual(pair, {
+    RUSTY_V8_ARCHIVE: join(source, archive),
+    RUSTY_V8_ARCHIVE_SHA256: hash(archive),
+    RUSTY_V8_SRC_BINDING_PATH: join(source, binding),
+  });
+  writeFileSync(pair.RUSTY_V8_SRC_BINDING_PATH, 'stale');
+  await sandboxedV8(source, source);
+  assert.equal(readFileSync(pair.RUSTY_V8_SRC_BINDING_PATH, 'utf8'), binding);
+  assert.equal(download.mock.callCount(), 3);
+  writeFileSync(manifest, `${hash('different')}  ${archive}\n`);
+  await assert.rejects(sandboxedV8(source, source), /checksum mismatch/);
+  writeFileSync(manifest, `${hash(archive)}  ${archive}\n`);
+  await assert.rejects(sandboxedV8(source, source), /Missing Codex V8 checksum/);
+});
 
 test('source builds require the exact official commit archive', () => {
   const upstreamCommit = 'a'.repeat(40);
