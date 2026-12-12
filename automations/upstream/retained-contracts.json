@@ -4507,6 +4507,7 @@
     "contracts": [
       "Create one persistent native attachToSource fork from the reviewed completed source boundary. Source turn IDs retain provenance; child-visible history starts empty and subsequent child turns are independent. Native model context retains the source prefix. Reuse history/settings guards, durable intent and acknowledgement, preserve source provider, submit no turn during creation and leave source history unchanged.",
       "Retain the exact source Agent as the local parent. Reuse the existing persistent Agent, project membership, normal input, drafts and navigation owners. The branch is not a native Subagent.",
+      "When a loaded source reports local workspace roots, pass the exact list to the native fork. Preserve an explicitly empty list. Do not infer roots from other environments or activate a dormant source to obtain them.",
       "Attached forks start without the source Goal snapshot. The original retains its Goal. Do not combine attachToSource with deferGoalContinuation or ephemeral mode.",
       "Native ordinary thread/list omits attached forks. Use exact attachedToThreadId membership for archive observation and acknowledgement recovery, including empty forks. Failed metadata/filter reads remain unknown.",
       "List the 100 newest retained Decodex creation receipts for the source work, including uncertain, acknowledged and rejected states. Opening requires the current runtime and exact target binding. Preserve the source composer draft and never replay uncertain creation.",
