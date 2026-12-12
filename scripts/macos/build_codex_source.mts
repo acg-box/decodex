@@ -1,7 +1,7 @@
 // Build the exact reviewed upstream commit with its native package builder.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type SourceLock = {
@@ -32,6 +32,37 @@ export function extractSourceArchive(archive: string, source: string): void {
   execFileSync('tar', ['-xmzf', archive, '--strip-components=1', '-C', source]);
 }
 
+// Use the official sandboxed release pair for the locked crate. Without both
+// inputs the upstream package builder needs Bazel to compile V8 locally.
+export async function sandboxedV8(source: string, cache: string) {
+  const version = execFileSync('python3', ['-B', join(source, '.github/scripts/rusty_v8_bazel.py'),
+    'resolved-v8-crate-version'], { encoding: 'utf8' }).trim();
+  const manifest = join(source, 'third_party/v8', `rusty_v8_${version.replaceAll('.', '_')}.sha256`);
+  const pins = new Map(readFileSync(manifest, 'utf8').trim().split('\n').map(line => {
+    const [hash, name] = line.split(/\s+/);
+    return [name, hash] as const;
+  }));
+  async function asset(name: string) {
+    const hash = pins.get(name);
+    if (!hash) throw new Error(`Missing Codex V8 checksum for ${name}`);
+    const path = join(cache, name);
+    if (existsSync(path) && await digest(path) === hash) return path;
+    const response = await fetch(`https://github.com/openai/codex/releases/download/rusty-v8-v${version}/${name}`);
+    if (!response.ok) throw new Error(`Could not download ${name} (HTTP ${response.status}).`);
+    const bytes = await response.bytes();
+    if (createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error(`Codex V8 checksum mismatch for ${name}`);
+    writeFileSync(path, bytes);
+    return path;
+  }
+  const profile = 'ptrcomp_sandbox_release_aarch64-apple-darwin';
+  const archive = `librusty_v8_${profile}.a.gz`;
+  return {
+    RUSTY_V8_ARCHIVE: await asset(archive),
+    RUSTY_V8_ARCHIVE_SHA256: pins.get(archive),
+    RUSTY_V8_SRC_BINDING_PATH: await asset(`src_binding_${profile}.rs`),
+  };
+}
+
 export async function buildSource(root: string, lock: SourceLock, runtime: string, identity: string): Promise<void> {
   validateSource(lock);
   if (!identity || identity === '-') throw new Error('Source runtime requires the app signing identity.');
@@ -58,7 +89,8 @@ export async function buildSource(root: string, lock: SourceLock, runtime: strin
     '--target', 'aarch64-apple-darwin', '--cargo', cargo, '--cargo-profile', 'release',
     '--package-dir', packageDir, '--force'], {
     cwd: source,
-    env: { ...process.env, CODEX_REPO_ROOT: source, CARGO_TARGET_DIR: join(cache, 'build'),
+    env: { ...process.env, ...await sandboxedV8(source, cache),
+      CODEX_REPO_ROOT: source, CARGO_TARGET_DIR: join(cache, 'build'),
       STABLE_GIT_COMMIT: lock.upstreamCommit, GIT_CEILING_DIRECTORIES: cache },
     stdio: 'inherit',
   });

@@ -2,7 +2,38 @@
 
 use serde_json::Value;
 
-use crate::app_server_client::{AppServerClient, ClientError, HistoryGuard};
+use crate::{
+	ThreadCwd,
+	app_server_client::{AppServerClient, ClientError, HistoryGuard, NativeThreadModelSettings},
+};
+
+/// Accept only the absolute local paths used in the native runtime roots list.
+pub fn is_fork_workspace_roots(value: &Value) -> bool {
+	value.as_array().is_some_and(|roots| {
+		roots
+			.iter()
+			.all(|root| root.as_str().is_some_and(|path| ThreadCwd::from_protocol(path).is_ok()))
+	})
+}
+
+fn local_workspace_roots(environments: &Value) -> Result<Option<Value>, ClientError> {
+	if environments.is_null() {
+		return Ok(None);
+	}
+	let environments = environments.as_array().ok_or(ClientError::InvalidFrame)?;
+	if environments.is_empty() {
+		return Ok(Some(Value::Array(Vec::new())));
+	}
+	let Some(local) = environments.iter().find(|env| env["environmentId"] == "local") else {
+		return Ok(None);
+	};
+	let roots = &local["runtimeWorkspaceRoots"];
+
+	if !is_fork_workspace_roots(roots) {
+		return Err(ClientError::InvalidFrame);
+	}
+	Ok(Some(roots.clone()))
+}
 
 /// Select the exact persisted prefix of a source conversation.
 pub enum ThreadForkBoundary<'a> {
@@ -76,13 +107,21 @@ impl AppServerClient {
 
 		let guard =
 			self.with_thread_settings_guard(source, guard).ok_or(ClientError::StaleHistory)?;
-		// Native fork resolves omitted providers from current creation defaults.
-		// Keep the source provider unless the user requested explicit recovery below.
-		let settings = self
-			.thread_model_settings(source, guard.clone())
+		// Omitted roots and provider use creation defaults. Read the exact parent once,
+		// even when a settings notification already supplied its configured model.
+		let metadata = self
+			.read_thread_metadata(source, guard.clone())
 			.await
+			.map_err(|_| ClientError::StaleHistory)?;
+		if let Some(roots) = local_workspace_roots(&metadata["thread"]["environments"])
+			.map_err(|_| ClientError::StaleHistory)?
+		{
+			params["runtimeWorkspaceRoots"] = roots;
+		}
+		let settings = NativeThreadModelSettings::from_read_response(metadata, source)
 			.map_err(|_| ClientError::StaleHistory)?
 			.ok_or(ClientError::StaleHistory)?;
+		let settings = self.published_thread_model_settings(source, &guard).unwrap_or(settings);
 		let provider = settings.model_provider.as_ref().ok_or(ClientError::StaleHistory)?;
 
 		let provider = if let Some(target) = current_provider {
@@ -134,8 +173,27 @@ mod tests {
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::app_server_client::thread_fork::{
-		AppServerClient, ClientError, ThreadForkBoundary, Value,
+		AppServerClient, ClientError, ThreadForkBoundary, Value, local_workspace_roots,
 	};
+
+	#[test]
+	fn only_the_local_environment_supplies_fork_roots() {
+		let remote =
+			serde_json::json!({"environmentId":"other","runtimeWorkspaceRoots":["/remote"]});
+		let local =
+			serde_json::json!({"environmentId":"local","runtimeWorkspaceRoots":["/one","/two"]});
+
+		assert_eq!(local_workspace_roots(&Value::Null).unwrap(), None);
+		assert_eq!(
+			local_workspace_roots(&serde_json::json!([])).unwrap(),
+			Some(serde_json::json!([]))
+		);
+		assert_eq!(local_workspace_roots(&serde_json::json!([remote])).unwrap(), None);
+		assert_eq!(
+			local_workspace_roots(&serde_json::json!([remote, local])).unwrap(),
+			Some(serde_json::json!(["/one", "/two"]))
+		);
+	}
 
 	#[tokio::test]
 	async fn provider_fork_rechecks_current_config_and_never_sends_input() {
@@ -207,8 +265,16 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn fork_does_not_submit_with_missing_or_changed_source_provider() {
-		for changed in [false, true] {
+	async fn fork_rejects_missing_changed_or_invalid_source_settings_before_submission() {
+		for (changed, provider, environments) in [
+			(false, None, Value::Null),
+			(true, Some("source-provider"), Value::Null),
+			(
+				false,
+				Some("source-provider"),
+				serde_json::json!([{"environmentId":"local","runtimeWorkspaceRoots":["relative"]}]),
+			),
+		] {
 			let (local, remote) = io::duplex(4_096);
 			let (read, write) = io::split(local);
 			let (client, _events) = AppServerClient::from_io(read, write);
@@ -224,9 +290,7 @@ mod tests {
 					write.write_all(b"{\"method\":\"thread/settings/updated\",\"params\":{\"threadId\":\"source\",\"threadSettings\":{}}}\n").await.unwrap();
 				}
 
-				let provider = changed.then_some("source-provider");
-
-				write.write_all(format!("{}\n", serde_json::json!({"id":request["id"],"result":{"thread":{"id":"source","model":"model","reasoningEffort":null,"modelProvider":provider}}})).as_bytes()).await.unwrap();
+				write.write_all(format!("{}\n", serde_json::json!({"id":request["id"],"result":{"thread":{"id":"source","model":"model","reasoningEffort":null,"modelProvider":provider,"environments":environments}}})).as_bytes()).await.unwrap();
 
 				assert!(lines.next_line().await.unwrap().is_none(), "must not submit a fork");
 			});
@@ -249,9 +313,14 @@ mod tests {
 	async fn fork_selects_one_boundary_and_never_sends_a_turn_or_revert() {
 		for mode in 0..6 {
 			let before = mode == 0;
-			let (local, remote) = io::duplex(65_536);
+			let (local, mut remote) = io::duplex(65_536);
 			let (read, write) = io::split(local);
-			let (client, _events) = AppServerClient::from_io(read, write);
+			let (client, mut events) = AppServerClient::from_io(read, write);
+			if mode == 5 {
+				let notice = serde_json::json!({"method":"thread/settings/updated","params":{"threadId":"source","threadSettings":{"model":"current-source-model","modelProvider":"source-provider","effort":"low","serviceTier":"priority"}}});
+				remote.write_all(format!("{notice}\n").as_bytes()).await.unwrap();
+				events.recv().await.unwrap();
+			}
 			let server = tokio::spawn(async move {
 				let (read, mut write) = io::split(remote);
 				let mut lines = BufReader::new(read).lines();
@@ -265,7 +334,8 @@ mod tests {
 				);
 
 				let tier = if mode == 2 { Value::Null } else { serde_json::json!("flex") };
-				write.write_all(format!("{}\n", serde_json::json!({"id":read["id"],"result":{"thread":{"id":"source","model":"current-source-model","reasoningEffort":"low","modelProvider":"source-provider","serviceTier":tier}}})).as_bytes()).await.unwrap();
+				let environments = serde_json::json!([{"environmentId":"local","runtimeWorkspaceRoots":["/one","/two"]}]);
+				write.write_all(format!("{}\n", serde_json::json!({"id":read["id"],"result":{"thread":{"id":"source","model":"current-source-model","reasoningEffort":"low","modelProvider":"source-provider","serviceTier":tier,"environments":environments}}})).as_bytes()).await.unwrap();
 
 				let request: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
@@ -287,7 +357,9 @@ mod tests {
 				}
 				expected["model"] = serde_json::json!("current-source-model");
 				expected["config"] = serde_json::json!({"model_reasoning_effort":"low"});
-				expected["serviceTier"] = tier;
+				expected["serviceTier"] =
+					if mode == 5 { serde_json::json!("priority") } else { tier };
+				expected["runtimeWorkspaceRoots"] = serde_json::json!(["/one", "/two"]);
 				assert_eq!(request["params"], expected);
 
 				write

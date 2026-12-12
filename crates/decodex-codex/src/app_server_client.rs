@@ -98,7 +98,7 @@ pub use self::{
 	server_requests::{HistoryGuard, ServerRequestGuard, invalidates_question_state},
 	task_settings::NativeTaskModelSettings,
 	temporary_structured::{TemporaryStructuredOptions, TemporaryStructuredThread},
-	thread_fork::ThreadForkBoundary,
+	thread_fork::{ThreadForkBoundary, is_fork_workspace_roots},
 	thread_model_selection::{
 		ThreadModelSelection, ThreadModelSelectionQueued, is_thread_model_selection,
 	},

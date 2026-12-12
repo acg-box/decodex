@@ -530,26 +530,29 @@ fn validate_fork_request(params: &Value) -> Result<(), ClientError> {
 	};
 
 	if params.as_object().is_some_and(|p| {
-		(4..=8).contains(&p.len())
-			&& p.keys().all(|key| {
-				matches!(
-					key.as_str(),
-					"threadId"
-						| "beforeTurnId"
-						| "lastTurnId"
-						| "deferGoalContinuation"
-						| "attachToSource"
-						| "ephemeral"
-						| "excludeTurns"
-						| "modelProvider"
-						| "model"
-						| "config"
-						| "serviceTier"
-				)
-			})
+		p.keys().all(|key| {
+			matches!(
+				key.as_str(),
+				"threadId"
+					| "beforeTurnId"
+					| "lastTurnId"
+					| "deferGoalContinuation"
+					| "attachToSource"
+					| "runtimeWorkspaceRoots"
+					| "ephemeral"
+					| "excludeTurns"
+					| "modelProvider"
+					| "model"
+					| "config"
+					| "serviceTier"
+			)
+		})
 	}) && identity(&params["threadId"])
 		&& identity(&params["modelProvider"])
 		&& boundary_valid
+		&& params
+			.get("runtimeWorkspaceRoots")
+			.is_none_or(app_server_client::is_fork_workspace_roots)
 		&& params.get("model").is_none_or(identity)
 		&& params.get("serviceTier").is_none_or(|tier| tier.is_null() || text(tier, 128))
 		&& params.get("config").is_none_or(|config| {
@@ -675,7 +678,7 @@ mod tests {
 
 	#[test]
 	fn attached_fork_bridge_accepts_live_or_completed_sources() {
-		let exact = serde_json::json!({"threadId":"source","lastTurnId":"selected","attachToSource":true,"excludeTurns":true,"modelProvider":"source-provider","model":"current-model","config":{"model_reasoning_effort":"low"},"serviceTier":null});
+		let exact = serde_json::json!({"threadId":"source","lastTurnId":"selected","attachToSource":true,"excludeTurns":true,"modelProvider":"source-provider","model":"current-model","config":{"model_reasoning_effort":"low"},"serviceTier":null,"runtimeWorkspaceRoots":["/workspace","/other"]});
 
 		assert!(agent_process::validate_fork_request(&exact).is_ok());
 
@@ -683,6 +686,7 @@ mod tests {
 			("deferGoalContinuation", serde_json::json!(true)),
 			("ephemeral", serde_json::json!(true)),
 			("attachToSource", serde_json::json!(false)),
+			("runtimeWorkspaceRoots", serde_json::json!(["/workspace", "relative"])),
 			("path", serde_json::json!("/other")),
 			("beforeTurnId", Value::Null),
 		] {

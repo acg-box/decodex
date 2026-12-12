@@ -248,6 +248,8 @@ sources:
     resource: repo://crates/decodex-runtime/tests/native_qualification/prompt_routing.py
   - id: openwiki-source-c6bea677adcde563202b65b9
     resource: repo://crates/decodex-runtime/tests/native_qualification/response_identity.py
+  - id: openwiki-source-3fc549e8d4a2f1823e2431e9
+    resource: repo://crates/decodex-runtime/tests/native_qualification/running_resume.py
   - id: openwiki-source-eea63f130078da0ef8a77f9e
     resource: repo://crates/decodex-runtime/tests/native_qualification/safety_buffering.py
   - id: openwiki-source-12467dcbd472f383d8918add
@@ -274,6 +276,8 @@ sources:
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
+  - id: openwiki-source-87eeaebc39a3d2229938f9d2
+    resource: repo://scripts/macos/build_codex_source.mts
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
     resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-90e2e66c4c17531650b4f54e
@@ -286,10 +290,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-11T22:38:50.137Z" }
+generated: { by: "codex", at: "2026-12-12T20:37:35.226Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T13:15:12.962Z
+    at: 2026-12-12T20:37:35.226Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -320,6 +324,12 @@ Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +st
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
 
 For the exact CLI, helpers, schema, executed tests and limits, read the [component qualification](../../automations/upstream/qualification.json). Its `source_validation.per_pull_request` link opens the review used for that qualification, even after the daily review advances. Delivery and installed acceptance have separate receipts.
+
+The [macOS source builder](../../scripts/macos/build_codex_source.mts) uses the sandboxed V8 archive and Rust binding for the version that Codex locks. It checks both files against the upstream checksums before it builds the Code Mode host. The [builder test](../../scripts/macos/build_codex_source.test.mts) covers cache repair, a missing checksum and a download with an incorrect checksum.
+
+When a loaded conversation reports local workspace roots, the [fork client](../../crates/decodex-codex/src/app_server_client/thread_fork.rs) sends the exact list, including an empty list. It does not use remote roots or start an inactive parent to discover roots. The [native fork test](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks two local roots and the sandbox on ordinary forks and attached branches. It checks the roots again when it resumes the child after a restart. This test cannot establish which roots an unloaded parent would report.
+
+The [running resume test](../../crates/decodex-runtime/tests/native_qualification/running_resume.py) resumes a turn after the first text fragment with `excludeTurns` enabled. It checks for one replay of the partial answer, one final answer and one provider request. This protocol check does not establish when the desktop displays the partial answer.
 
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
