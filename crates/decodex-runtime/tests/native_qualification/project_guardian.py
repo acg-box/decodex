@@ -9,6 +9,19 @@ from pathlib import Path
 
 from native_session import B, Session
 
+VERDICT = {"outcome": "allow"}
+VERDICT_TEXT = json.dumps(VERDICT, separators=(",", ":"))
+PUBLIC_REPLY = "Synthetic review finished."
+
+
+def contains_verdict(value):
+    """Check decoded values so JSON escaping cannot hide the reviewer's reply."""
+    if isinstance(value, str):
+        return VERDICT_TEXT in value
+    if isinstance(value, dict):
+        return value == VERDICT or any(map(contains_verdict, value.values()))
+    return isinstance(value, list) and any(map(contains_verdict, value))
+
 
 def qualify():
     bodies = []
@@ -22,7 +35,7 @@ def qualify():
             if serial == 1:
                 item = {'type': 'function_call', 'name': 'exec_command', 'call_id': 'review-fixture', 'arguments': json.dumps({'cmd': 'exit 0', 'sandbox_permissions': 'require_escalated', 'justification': 'Synthetic review fixture'})}
             else:
-                text = '{"outcome":"allow"}' if serial == 2 else 'Synthetic review finished.'
+                text = VERDICT_TEXT if serial == 2 else PUBLIC_REPLY
                 item = {'type': 'message', 'role': 'assistant', 'id': f'output-{serial}', 'content': [{'type': 'output_text', 'text': text}]}
             frames = [{'type': 'response.created', 'response': {'id': f'response-{serial}'}}, {'type': 'response.output_item.done', 'output_index': 0, 'item': item}, {'type': 'response.completed', 'response': {'id': f'response-{serial}', 'usage': {'input_tokens': 10, 'output_tokens': 5, 'total_tokens': 15}}}]
             data = ''.join('event: ' + frame['type'] + '\ndata: ' + json.dumps(frame) + '\n\n' for frame in frames).encode()
@@ -60,9 +73,16 @@ def qualify():
                     if method == 'turn/completed' and params['threadId'] == parent:
                         assert params['turn']['status'] == 'completed', event
                         break
-                assert reviews and private, {'reviews': reviews, 'private': private}
+                assert reviews and any(
+                    record['item'].get('role') == 'assistant' and contains_verdict(record['item'])
+                    for record in private
+                ), 'Expected the verdict in the private reviewer response.'
                 stored = session.call('thread/read', {'threadId': parent, 'includeTurns': True})
-                assert '"outcome":"allow"' not in json.dumps(stored)
+                assert not contains_verdict(stored), 'Private reviewer verdict appeared in parent history.'
+                assert any(
+                    item['type'] == 'agentMessage' and item['text'] == PUBLIC_REPLY
+                    for turn in stored['thread']['turns'] for item in turn['items']
+                ), 'Expected the public reply in parent history.'
                 identities = []
                 for record in private:
                     try:

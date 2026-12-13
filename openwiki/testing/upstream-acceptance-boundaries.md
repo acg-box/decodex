@@ -142,12 +142,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-2a6e477ef92f657376cbf051
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs
+  - id: openwiki-source-1e1e3397756e63672a9c1f2d
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_runtime_submit_tests.rs
   - id: openwiki-source-d7479f7dde97e01aec5f6aec
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
   - id: openwiki-source-646c9812046d2fa71cdb9ac4
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs
+  - id: openwiki-source-b47038454f9e54fa5a6a5c8a
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs
   - id: openwiki-source-3d7045bfa872a564d938d3e2
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs
   - id: openwiki-source-ea794ca791dfc854f2ec0a89
@@ -176,6 +180,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-a4a2658e06fa2cf48ff4589e
     resource: repo://crates/decodex-runtime/src/agent/global_guardian.rs
+  - id: openwiki-source-a7886792ad3e47b8e1afb7fa
+    resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-283a40a004fda23504fad7e1
     resource: repo://crates/decodex-runtime/src/agent/result_messages.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
@@ -290,10 +296,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-12T20:37:35.226Z" }
+generated: { by: "codex", at: "2026-12-13T20:33:11.419Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-12T20:37:35.226Z
+    at: 2026-12-13T20:33:11.419Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -330,6 +336,10 @@ The [macOS source builder](../../scripts/macos/build_codex_source.mts) uses the 
 When a loaded conversation reports local workspace roots, the [fork client](../../crates/decodex-codex/src/app_server_client/thread_fork.rs) sends the exact list, including an empty list. It does not use remote roots or start an inactive parent to discover roots. The [native fork test](../../crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs) checks two local roots and the sandbox on ordinary forks and attached branches. It checks the roots again when it resumes the child after a restart. This test cannot establish which roots an unloaded parent would report.
 
 The [running resume test](../../crates/decodex-runtime/tests/native_qualification/running_resume.py) resumes a turn after the first text fragment with `excludeTurns` enabled. It checks for one replay of the partial answer, one final answer and one provider request. This protocol check does not establish when the desktop displays the partial answer.
+
+The [thread decoder](../../crates/decodex-codex/src/conversation.rs) accepts optional Git metadata. It checks the native thread ID on resume. The [history test](../../crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs) reads two turns one entry at a time and compares the results before and after a restart. The reads must cause no additional model requests. To verify which branch Codex records when the branch changes during startup, inspect the native rollout header separately.
+
+The [reviewer tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs) switch between user approval and Guardian during a turn. The switch must leave a pending request open and preserve the default for the next turn. The tests use a local provider. They cannot verify a live enterprise account’s reviewer assignment or policy template.
 
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
@@ -717,6 +727,8 @@ The following table preserves the original architecture qualification and its se
 Counts overlap. The original two full-suite failures are `native_call_exchanges_audio_captions_mutes_and_releases_buffers` and `remote_channel_loss_reports_failure_and_releases_buffers`, both native ICE connection timeouts. Their failed receipt remains intact. The later `native_media_followup` compares identical audio source, dependency and WebRTC feature identities across current main and the pre-change baseline. Historical macOS firewall traces queued inbound flows without a verdict during both architecture failures; later passing runs had known allow verdicts. This supports an external firewall admission cause, with no identified architecture-induced audio change. Recovered session events place both failures within the locked interval. The already-allowed package-only baseline passed in that same interval. The workspace binary received its prompt and known allow verdict after unlock. A new controlled lock or firewall-denial comparison was not run. See the [native media diagnosis](../integrations/subscription-voice.md#diagnose-native-media-ice-timeouts). The original leaky pass was `ui_working::tests::appearance_and_disappearance_share_one_continuous_fade`; its cause remains unknown. No product source, test assertion, deadline or runner policy changed.
 
 The native matrix covers production-bridge Project idempotency, reviewer routing and private observations; V1 helper attribution; V2 idle-owner wake with both feature settings; child approval and MCP identity/policy; saved/live native permissions; failed compaction and restart; large Guardian actions; Code Mode yields and parallel dynamic-tool order. The reusable Python `project_guardian.py` adds a synthetic exact-CLI Project/private-review probe. It uses `QUALIFIED_CODEX_BINARY` and `DECODEX_QUALIFICATION_OUTPUT` as described in the [command guide](../operations/commands-and-validation.md#qualify-retained-native-behavior).
+
+The [Guardian probe](../../crates/decodex-runtime/tests/native_qualification/project_guardian.py) requires the private reviewer response to contain the test verdict. The parent history must contain the public reply and exclude the verdict, both as text and as an object. An empty history fails this check. The original probe searched serialized JSON, where escaped quotation marks could hide the verdict. Its historical pass cannot establish that the verdict stayed private.
 
 The retained large-action Guardian fixture supplies its policy through `auto_review.policy` and uses the native template. It checks the complete action in both review events and model input, including payloads larger than 256 KiB. It also checks the policy text, absence of the raw policy placeholder, denial, request count and separation from parent dynamic tools. This fixture does not depend on a custom experimental template. Read the current qualification for its executed artifact and before/after evidence; the loopback result does not establish live-provider or installed desktop acceptance.
 

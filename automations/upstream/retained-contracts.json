@@ -2913,6 +2913,7 @@
       "Idle-owner message wake is qualified for V2. V1 needs native wait for required Results; no local duplicate wake engine is added.",
       "The original qualification covered direct native calls. The native_project_and_work_followup qualifies retained Project reconciliation and supported nested Work attribution within its recorded limits.",
       "Native Project catalog and thread association are qualified; desktop saved-Project synchronization is not established.",
+      "The original project_guardian.py check could miss a private verdict in parent history because JSON serialization escaped the verdict text. Its pass does not prove separation. The corrected fixture requires the verdict in the private response, a public answer in the parent history and no copy of the verdict there.",
       "Guardian thread preference applies to subsequent turns. Existing active turns, pending approvals and already-spawned child captures retain native ownership.",
       "Review Details have no exact action-level Review ID in this protocol. Retain at most 128 records of 64 KiB; show 32 short previews. No complete private reasoning transcript or gap-free reconnect claim.",
       "Old tool contracts migrate only after inspectable native quiescence. Active or paused Goals, live commands/descendants, unsupported settings and unknown creation/retirement stay parked without a reset.",
