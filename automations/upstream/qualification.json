@@ -4,7 +4,7 @@
   "source_commit": "9596d6e4c133bab37753d10b1595fc7c8d772d38",
   "development_version": "0.171.0+decodex.9596d6e4",
   "decodex_main_baseline": "https://github.com/acg-box/decodex/commit/834327b0b985e96e2e7284117653ad7ed04e308c",
-  "decodex_source_revision": "https://github.com/acg-box/decodex/commit/dd8550c672ffc408f75e1b0ef13b9b5ff3a27d9f",
+  "decodex_source_revision": "https://github.com/acg-box/decodex/commit/064a6113396e2e9ed9fe704eceb7cab2d988d5b9",
   "upstream_source_reference": "https://github.com/openai/codex/commit/9596d6e4c133bab37753d10b1595fc7c8d772d38",
   "runtime_pin_sha256": "086ab88f3cbf43b1ce69c8f5f7fd8dab85fde3e903e6c8f1a047f338a8cdf4ab",
   "source_integrity": {
@@ -670,13 +670,21 @@
     },
     {
       "fixture": "crates/decodex-runtime/tests/native_qualification/project_guardian.py",
-      "source_sha256": "2c9429ce26a700a4fd27145fa9022df4d6bc426ade5b8b512f329131afb2ad42",
+      "source_sha256": "9a300677f2c1f7d8daae76482dc21e627302ef37200d31a80cfc2a1507156b92",
       "entrypoint": "python3 -B <fixture>",
       "exit_code": 0,
       "result": {
         "passed": true,
         "project_idempotency": true,
-        "private_response_observed": true
+        "private_response_observed": true,
+        "private_verdict_observed": true,
+        "parent_reply_observed": true,
+        "parent_verdict_absent": true
+      },
+      "controls": {
+        "before": "The original assertion accepted injected verdict text and a nested verdict object in the parent read response.",
+        "after": "Both injected responses failed the privacy assertion. An empty turn list failed the public reply check. The unmodified signed component response passed.",
+        "limit": "The probe checks the synthetic reviewer output in the returned thread history. It does not inspect all stored data or a live provider."
       }
     },
     {
@@ -693,7 +701,7 @@
   ],
   "fixture_source_sha256": {
     "crates/decodex-runtime/tests/native_qualification/running_resume.py": "2d1e8434f2a1d37b7815340c0790beec005a2ae6bc129b10dae2d8a6195ff98e",
-    "crates/decodex-runtime/tests/native_qualification/project_guardian.py": "2c9429ce26a700a4fd27145fa9022df4d6bc426ade5b8b512f329131afb2ad42",
+    "crates/decodex-runtime/tests/native_qualification/project_guardian.py": "9a300677f2c1f7d8daae76482dc21e627302ef37200d31a80cfc2a1507156b92",
     "crates/decodex-runtime/tests/native_qualification/prompt_routing.py": "881b8beec6a6a49ed7907fbfc485850766c1ccc293f36be183c2a2d90a2cae11",
     "crates/decodex-runtime/tests/native_qualification/native_session.py": "ae24e58b6ed7404fce007e174fce23aa5ff49038b8b1e77818f59313fdc4aa1f",
     "crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs": "7f2a63edbe7990c1671640c365d5accb835bdbad0f0a17a00a3cf42193ac9188",
@@ -736,7 +744,11 @@
       "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_deferred_answer_after_compaction_and_restart",
       "account_launch::agent_process::native_tests::reviewer::evidence::installed_guardian_retains_answer_after_compaction_and_restart"
     ],
-    "previous_qualification": "https://github.com/acg-box/decodex/blob/834327b0b985e96e2e7284117653ad7ed04e308c/automations/upstream/qualification.json#adapter_regressions"
+    "previous_qualification": "https://github.com/acg-box/decodex/blob/834327b0b985e96e2e7284117653ad7ed04e308c/automations/upstream/qualification.json#adapter_regressions",
+    "private_verdict": {
+      "reference": "https://github.com/acg-box/decodex/commit/064a6113396e2e9ed9fe704eceb7cab2d988d5b9",
+      "fixture": "crates/decodex-runtime/tests/native_qualification/project_guardian.py"
+    }
   },
   "code_mode_host": {
     "transport": "Packaged Code Mode host over native standard streams.",
@@ -768,7 +780,8 @@
   "delivery_reference": {
     "source_commits": [
       "https://github.com/acg-box/decodex/commit/dd8550c672ffc408f75e1b0ef13b9b5ff3a27d9f",
-      "https://github.com/acg-box/decodex/commit/17cef32e820e7a1b9b7a76fbead42699a8e22e44"
+      "https://github.com/acg-box/decodex/commit/17cef32e820e7a1b9b7a76fbead42699a8e22e44",
+      "https://github.com/acg-box/decodex/commit/064a6113396e2e9ed9fe704eceb7cab2d988d5b9"
     ],
     "head_ci_and_merge": "Native delivery receipt."
   },

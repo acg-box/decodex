@@ -3,7 +3,7 @@
   "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "6eb6a5c7853d68563b7e3d7656789e711a207ccf7c4215c28faed1206d8bc572"
+    "sha256": "317d4061893827deebe719e5882347c91ef019ac423c8e82710190a61776f2cc"
   },
   "retained_contract_routes": {
     "behavior": "automations/upstream/retained-contracts.json#retained_behavior_contracts",
@@ -82,7 +82,8 @@
   "current_delivery": {
     "source_commit_references": [
       "https://github.com/acg-box/decodex/commit/dd8550c672ffc408f75e1b0ef13b9b5ff3a27d9f",
-      "https://github.com/acg-box/decodex/commit/17cef32e820e7a1b9b7a76fbead42699a8e22e44"
+      "https://github.com/acg-box/decodex/commit/17cef32e820e7a1b9b7a76fbead42699a8e22e44",
+      "https://github.com/acg-box/decodex/commit/064a6113396e2e9ed9fe704eceb7cab2d988d5b9"
     ],
     "status": "The native delivery receipt records the pull request, final checks and merge."
   },
