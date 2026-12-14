@@ -124,6 +124,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs
   - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
+  - id: openwiki-source-12b086995c0f732f072ade2d
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs
   - id: openwiki-source-32afc8038b2c3b7df030c573
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_prediction_tests.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
@@ -164,6 +166,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-ba9677fef0b3a23f71d07771
+    resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-fe4da151d2112b589ec8679c
@@ -296,10 +300,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-13T20:33:11.419Z" }
+generated: { by: "codex", at: "2026-12-14T20:26:46.342Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-13T20:33:11.419Z
+    at: 2026-12-14T20:26:46.342Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -341,6 +345,8 @@ The [thread decoder](../../crates/decodex-codex/src/conversation.rs) accepts opt
 
 The [reviewer tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs) switch between user approval and Guardian during a turn. The switch must leave a pending request open and preserve the default for the next turn. The tests use a local provider. They cannot verify a live enterprise account’s reviewer assignment or policy template.
 
+The [model catalog test](../../crates/decodex-runtime/src/account_launch/agent_process_native_model_access_tests.rs) restarts Codex after each catalog change. It waits for a new fetch and checks the [model list](../../crates/decodex-runtime/src/agent_capabilities.rs) and the native cache. Both must distinguish a list of known access programs, an empty list and missing metadata. An extra field beside the list does not change this check. A catalog entry does not grant access.
+
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
@@ -356,6 +362,8 @@ Typed responses validate the fields in ordinary native thread start and resume. 
 The Guardian adapter converts the native terminal-input approval's working directory to a file URI. It preserves literal tab and line-break characters so the native review keeps the same path. [Guardian approval adapter and tests](../../crates/decodex-codex/src/guardian/approval.rs).
 
 The command approval fixture keeps the item ID from the original request. After the user declines the command and the native process restarts, the Decodex history reader must return that item with the status `declined`. This check uses the saved thread and turn IDs. [Reviewer fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_reviewer_tests.rs)
+
+Two approval requests can refer to the same command item. The [request identity test](../../crates/decodex-runtime/src/agent/tests.rs) checks that resolving one request leaves the other pending. The [Agent](../../crates/decodex-runtime/src/agent.rs) matches the thread and the exact request ID. The test uses simulated requests. It does not run a command that needs broader permissions after a sandbox denial.
 
 The Board fixture opens a topic, restarts the native process with the production arguments, and posts a reply from the same agent. The Decodex Board reader must return the reply after the saved cursor with the original topic ID and author thread ID. The fixture uses a loopback provider. The earlier two-agent desktop check has its own delivery record. [Board fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs) and [two-agent delivery](https://github.com/acg-box/decodex/commit/fef60f2e92bf4fc2c091e3307f4413f3edb75d62).
 
