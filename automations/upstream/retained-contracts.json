@@ -2457,6 +2457,23 @@
       ],
       "behavior_limits": "The native fixture receives and declines the form. The protocol test checks integer bounds locally.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/459afc2799307d4d9347fbbd5aec30ac54835207"
+    },
+    {
+      "id": "live-stop-on-macos-sleep",
+      "contract": "When macOS signals system sleep, end the current Live call, including a call in preparation or in the background. Keep received captions and unsent drafts. Start a new call only on request. The Mac sleep preference remains independent.",
+      "source_symbols": [
+        "build-support/gpui-macos/src/platform.rs#register_system_power_observers",
+        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::start_allowed_voice",
+        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::voice_sleep_handler",
+        "apps/decodex-gpui/src/agent_voice.rs#AgentSurface::retire_voice_media"
+      ],
+      "qualification_checks": [
+        "apps/decodex-gpui/src/agent_voice.rs#system_sleep_stops_only_the_live_call_that_registered_for_it",
+        "apps/decodex-gpui/src/agent_voice.rs#navigating_keeps_the_call_owner_and_each_conversation_draft",
+        "apps/decodex-gpui/src/agent_voice.rs#retiring_media_reads_queued_corrections_before_finalizing_captions"
+      ],
+      "behavior_limits": "The GPUI tests invoke the sleep callback with synthetic media. They do not verify physical sleep, hardware audio or remote stop acknowledgment.",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/7ad0ffba3e5ec4a3d01a64780db6199e3a5888ff"
     }
   ],
   "retained_account_scope": {

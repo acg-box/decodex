@@ -14,10 +14,10 @@ sources:
     resource: repo://apps/decodex-gpui/native/Sources/DecodexTransport/DictationStream.swift
   - id: openwiki-source-ab5c50abdda4d13b6e12291c
     resource: repo://apps/decodex-gpui/native/Tests/DecodexNativeTests/VoiceMediaHostTests.swift
+  - id: openwiki-source-ffd63d0b4dd014a8aaa9145f
+    resource: repo://apps/decodex-gpui/src/agent_composer_toolbar.rs
   - id: openwiki-source-7a380101e79db24d163b9af6
     resource: repo://apps/decodex-gpui/src/agent_dictation.rs
-  - id: openwiki-source-ae2ce5cda718ede63f50be9b
-    resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
     resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
@@ -50,6 +50,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
   - id: openwiki-source-30ae6d657b720dfc3d7ff69a
     resource: repo://apps/decodex-gpui/src/settings_microphone.rs
+  - id: openwiki-source-de666753614ba03227181179
+    resource: repo://apps/decodex-gpui/src/settings_power.rs
   - id: openwiki-source-a16804a567889414868e5d67
     resource: repo://apps/decodex-gpui/src/settings_surface.rs
   - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
@@ -62,6 +64,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/voice_history_block.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-040774cb27d9bf9d14f57c22
+    resource: repo://build-support/gpui-macos/src/platform.rs
   - id: openwiki-source-d0b9aaf952250307abc4342e
     resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-c990afbb3dfa828de42edbc3
@@ -116,10 +120,10 @@ sources:
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-05T15:59:42.737Z" }
+generated: { by: "codex", at: "2026-12-14T13:38:42.170Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T15:59:42.737Z
+    at: 2026-12-14T13:38:42.170Z
 ---
 
 # Subscription dictation and live voice
@@ -200,6 +204,12 @@ The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) p
 Browsing another conversation, the Work overview or a new conversation keeps the Live call attached to its original work and session. A background bar identifies that conversation and provides Return, Mute and End controls. Other conversations retain their own text editors and drafts; their text does not become input to the call.
 
 Ending the call retires its media owner. Confirmed removal or archive of the call's owner also stops local capture. Navigation alone does not stop it. The tests for this behavior use synthetic UI and media fixtures; they do not requalify background OS audio, physical devices or a live provider.
+
+When your Mac goes to sleep, Decodex stops Live even if the call is connecting or you are viewing another conversation. Received captions and unsent drafts stay with their conversations. After wake, select **Live** to start a new call.
+
+The [Live call handler](../../apps/decodex-gpui/src/agent_voice.rs) listens for [system sleep](../../build-support/gpui-macos/src/platform.rs) only during a call. Locking the screen or turning off the display alone does not end the call. **Settings > General > Background > Prevent system sleep** controls whether the Mac can sleep. Live does not read or change that setting.
+
+The handler checks the session ID and releases local audio. The existing call loop requests a stop for that session. The GPUI tests invoke the callback with simulated media. They do not verify physical sleep or confirmation of the remote stop.
 
 ## UI and verification
 

@@ -237,6 +237,10 @@ impl Media {
 		{
 			return Some(event);
 		}
+		self.poll_transport()
+	}
+
+	fn poll_transport(&mut self) -> Option<Value> {
 		if let Some(transport) = &self.transport {
 			if let Some(event) = transport.poll() {
 				return Some(event);
@@ -266,6 +270,10 @@ impl Media {
 	}
 
 	pub(super) fn poll(&mut self) -> Option<Value> {
+		None
+	}
+
+	fn poll_transport(&mut self) -> Option<Value> {
 		None
 	}
 }
@@ -551,7 +559,10 @@ impl AgentSurface {
 		self.prepare_voice_ui(options, media, &session, work);
 		crate::frame_trace::voice_event("audio_preparing");
 
+		let sleep =
+			cx.on_system_sleep(Self::voice_sleep_handler(cx.weak_entity(), session.clone()));
 		self.voice_task = Some(cx.spawn(async move |surface, cx| {
+			let _sleep = sleep;
 			loop {
 				let request = surface.update(cx, |s, cx| s.poll_voice_media(cx)).ok().flatten();
 				let Some(request) = request else {
@@ -602,6 +613,25 @@ impl AgentSurface {
 		}));
 
 		cx.notify();
+	}
+
+	fn voice_sleep_handler(
+		owner: gpui::WeakEntity<Self>,
+		session: EntityId,
+	) -> impl Fn(&mut gpui::App) + 'static {
+		move |cx| {
+			let _ = owner.update(cx, |s, cx| {
+				if !s.voice.as_ref().is_some_and(|voice| voice.session == session) {
+					return;
+				}
+				if s.voice_on_current_conversation() {
+					s.feedback = Feedback::neutral("Live stopped because your Mac went to sleep.");
+				}
+				// Release local audio now. The call loop sends Stop for its own session.
+				s.retire_voice_media();
+				cx.notify();
+			});
+		}
 	}
 
 	fn poll_voice_media(&mut self, cx: &mut Context<Self>) -> Option<Option<AgentVoiceRequest>> {
@@ -981,7 +1011,8 @@ impl AgentSurface {
 		let mut failure = None;
 
 		if let Some(mut voice) = self.voice.take() {
-			failure = drain_caption_events(&mut voice.captions, || voice.media.poll());
+			// Only drain existing media. A queued permission grant must not start a new transport.
+			failure = drain_caption_events(&mut voice.captions, || voice.media.poll_transport());
 
 			for caption in &mut voice.captions {
 				caption.complete = true;
@@ -2789,9 +2820,41 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn system_sleep_stops_only_the_live_call_that_registered_for_it(cx: &mut gpui::TestAppContext) {
+		let surface = cx.new(AgentSurface::new);
+		let first = EntityId::new("preparing").unwrap();
+		let sleep = surface.update(cx, |s, cx| {
+			s.selected = Some("agent".into());
+			s.prepare_voice_ui(Default::default(), Media, &first, EntityId::new("agent").unwrap());
+			AgentSurface::voice_sleep_handler(cx.weak_entity(), first.clone())
+		});
+
+		cx.update(&sleep);
+		surface.update(cx, |s, cx| {
+			assert!(s.poll_voice_media(cx).is_none(), "the call loop must send Stop");
+			s.apply_voice_response(&first, None, cx);
+			assert!(s.feedback.contains("went to sleep"));
+			assert_eq!(s.feedback.tone, Tone::Neutral);
+			assert!(s.retired_voice_captions.is_empty());
+			s.prepare_voice_ui(
+				Default::default(),
+				Media,
+				&EntityId::new("next").unwrap(),
+				EntityId::new("agent").unwrap(),
+			);
+		});
+
+		cx.update(sleep);
+		surface.update(cx, |s, _| {
+			assert!(s.active_voice_owns_session("agent", "next"));
+			assert!(s.feedback.is_empty());
+		});
+	}
+
+	#[gpui::test]
 	fn navigating_keeps_the_call_owner_and_each_conversation_draft(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
-		surface.update(cx, |s, cx| {
+		let sleep = surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			let owner = s.selected.clone().unwrap();
 			let mut other = s
@@ -2837,8 +2900,25 @@ mod tests {
 			assert_eq!(s.composer.read(cx).content(), "Call draft");
 			s.open_page("other-voice-chat", cx);
 			assert_eq!(s.composer.read(cx).content(), "Other draft");
-			s.retire_voice_media();
+			let voice = s.voice.as_mut().unwrap();
+			voice.captions.push(Caption {
+				key: "partial".into(),
+				complete: false,
+				turn: "turn".into(),
+				role: "user",
+				text: "Before sleep".into(),
+			});
+			AgentSurface::voice_sleep_handler(cx.weak_entity(), voice.session.clone())
+		});
+
+		cx.update(sleep);
+		surface.update(cx, |s, cx| {
 			assert!(s.voice.is_none());
+			assert_eq!(s.composer.read(cx).content(), "Other draft");
+			assert!(!s.feedback.contains("went to sleep"));
+			let tail = &s.retired_voice_captions[0].captions[0];
+			assert!(tail.complete);
+			assert_eq!(tail.text, "Before sleep");
 		});
 	}
 
