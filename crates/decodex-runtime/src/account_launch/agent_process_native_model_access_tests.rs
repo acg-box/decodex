@@ -11,22 +11,17 @@ use crate::{
 };
 use decodex_protocol::AgentCapabilitiesResult;
 
-fn assert_cached_access(home: &Path, native_programs: &Value, expected: &Option<Vec<String>>) {
+fn assert_cached_access(home: &Path, expected_cyber: Option<&[&str]>) {
 	let saved: Value = serde_json::from_slice(
 		&fs::read(home.join("models_cache.json")).expect("read native model cache"),
 	)
 	.expect("decode native model cache");
+	let programs = &saved["models"][0]["available_access_programs"];
 
-	assert_eq!(
-		saved["models"][0]["available_access_programs"],
-		if native_programs.is_null() {
-			Value::Null
-		} else if expected.as_ref().expect("expected access programs").is_empty() {
-			serde_json::json!({"cyber":[]})
-		} else {
-			serde_json::json!({"cyber":["standard","daybreak_blue"]})
-		}
-	);
+	match expected_cyber {
+		Some(cyber) => assert_eq!(programs["cyber"], serde_json::json!(cyber)),
+		None => assert!(programs.is_null()),
+	}
 }
 
 #[tokio::test]
@@ -88,13 +83,14 @@ async fn installed_native_model_access_metadata_refreshes_after_cold_restart() {
         "access_token":"synthetic-access-fixture","refresh_token":"synthetic-refresh-fixture","account_id":"access-fixture"
     },"last_refresh":String::from_utf8(Command::new("/bin/date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().unwrap().stdout).unwrap().trim()})).unwrap()).unwrap();
 
-	for (native_programs, expected) in [
+	for (native_programs, cached_cyber, expected) in [
 		(
 			serde_json::json!({"cyber":["standard","daybreak_blue","future_program"]}),
+			Some(["standard", "daybreak_blue"].as_slice()),
 			Some(vec!["standard".to_owned(), "daybreakBlue".to_owned()]),
 		),
-		(serde_json::json!({"cyber":[]}), Some(vec![])),
-		(Value::Null, None),
+		(serde_json::json!({"cyber":[]}), Some([].as_slice()), Some(vec![])),
+		(Value::Null, None, None),
 	] {
 		fs::write(&catalog,serde_json::to_vec(&serde_json::json!({"models":[{
             "slug":"access-fixture","display_name":"Access fixture","description":"Synthetic catalog",
@@ -132,7 +128,7 @@ async fn installed_native_model_access_metadata_refreshes_after_cold_restart() {
 		.await
 		.expect("native catalog must publish refreshed access metadata");
 
-		assert_cached_access(home.path(), &native_programs, &expected);
+		assert_cached_access(home.path(), cached_cyber);
 	}
 
 	server.abort();
