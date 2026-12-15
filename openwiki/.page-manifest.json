@@ -219,11 +219,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/testing/upstream-acceptance-boundaries.md": {
-      "pageVersion": "sha256:7bbcfbf6b2c96bbc42b5103d6f323a7509ea6a2e621d29fb0fb8b7e155e4f18a",
+      "pageVersion": "sha256:791a6231de2bcbefea74d4e7ae05a1265cf8b6c4d72b340a9f9062e878b5bb15",
       "completedBy": "codex",
-      "completedRunId": "25c2a6b3-c79d-4b2f-b8c0-837e043d9020",
-      "gitHead": "1eba5525bf0bedfd964116b821aa6de255360872",
-      "sourceFingerprint": "sha256:a7acd02a00805468a895ac8eb314e9f75970ebe7736d1127218d15808a0d5a58"
+      "completedRunId": "23bb8074-e153-4504-9536-507cccd8935b",
+      "gitHead": "21642fa5354fd9bac95b789e38b60ed975cc60e3",
+      "sourceFingerprint": "sha256:d0660d1915a0ab8874142cae1e53bb8c09e60c9824cd1cca78b222b2db0a0b48"
     },
     "/openwiki/workflows/approvals-and-native-ownership.md": {
       "gitHead": "fac5349d14a3f0219d6e1817c3d4737539be5f5e",
