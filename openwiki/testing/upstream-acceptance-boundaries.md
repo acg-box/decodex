@@ -22,6 +22,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-1fce7fb96d5047e0528f5301
     resource: repo://apps/decodex-gpui/src/agent_prompt_fork_wire_tests.rs
+  - id: openwiki-source-56b561d7e6dd906d218aa9d1
+    resource: repo://apps/decodex-gpui/src/agent_read_state.rs
   - id: openwiki-source-218f7834832fc84c2fbc7cf7
     resource: repo://apps/decodex-gpui/src/agent_reconnect_queue_tests.rs
   - id: openwiki-source-ff9ae5d5274ad341f8658d86
@@ -178,6 +180,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_message_history/tests.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
     resource: repo://crates/decodex-runtime/src/agent_permissions.rs
+  - id: openwiki-source-3d25cb6558fde84d70520ac2
+    resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-d4177685e5464828d053fb42
     resource: repo://crates/decodex-runtime/src/agent_titles/tests.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -300,10 +304,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-14T20:26:46.342Z" }
+generated: { by: "codex", at: "2026-12-15T20:26:47.657Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-14T20:26:46.342Z
+    at: 2026-12-15T20:26:47.657Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -696,7 +700,9 @@ PAT tests separately cover versioned import, native identity hydration, optional
 
 ## Native additions and limits
 
-The ignored read-state fixture checks explicit read/unread marks, stale-revision refusal, persistence after a cold reopen and unavailable receipts for ephemeral threads. Reading metadata does not acknowledge it or make a model request.
+The [native read-state tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) use the same checks for durable user conversations and standalone chats that an Agent creates (`agent_created_thread`). For each source, the tests require a receipt notification before the turn completes. They check that a new result changes the revision, a stale mark fails, and an explicit unread mark survives a cold restart. Reading the receipt leaves it unchanged and sends no model request. An ephemeral thread has no receipt.
+
+The [read status panel](../../apps/decodex-gpui/src/agent_read_state.rs) offers **Mark as read** or **Mark as unread** only when the connected root conversation has a native receipt. A native Subagent does not qualify. The [runtime](../../crates/decodex-runtime/src/agent_read_state.rs) checks the conversation source and revision before it sends the mark. The isolated tests cover the bridge. They do not exercise the installed desktop controls.
 
 The ignored prediction fixture checks parent context and tool-catalog inheritance, cancellation before inference, cleanup, absence from durable history and unchanged parent metadata. Prediction inherits tools and permissions; it is not the isolated recap path. This capability does not add automatic suggestions or a new product entrypoint.
 
