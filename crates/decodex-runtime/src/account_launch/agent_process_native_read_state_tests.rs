@@ -10,6 +10,16 @@ use decodex_codex::app_server_client::{ClientError, NativeUnreadPosition};
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native read receipts"]
 async fn installed_native_read_state_preserves_new_results_and_cold_marks() {
+	check_durable_read_state("user").await;
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native read receipts"]
+async fn installed_native_agent_created_chat_preserves_read_state_after_restart() {
+	check_durable_read_state("agent_created_thread").await;
+}
+
+async fn check_durable_read_state(source: &str) {
 	time::timeout(Duration::from_secs(45),async{
         let binary=env::var_os("DECODEX_TEST_CODEX_BINARY").expect("native receipt fixture");
         let home=tempfile::tempdir().expect("native receipt fixture");
@@ -21,7 +31,7 @@ async fn installed_native_read_state_preserves_new_results_and_cold_marks() {
         fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[model_providers.fixture]\nname=\"fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).expect("native receipt fixture");
 
         let mut session=NativeSession::start(&binary,home.path());
-        let started=session.client.thread_start(serde_json::json!({"cwd":home.path(),"threadSource":"user","historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.expect("native receipt fixture");
+        let started=session.client.thread_start(serde_json::json!({"cwd":home.path(),"threadSource":source,"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.expect("native receipt fixture");
         let thread=started["thread"]["id"].as_str().expect("native receipt fixture").to_owned();
 
         // Persist a visible result before expecting a durable receipt.
