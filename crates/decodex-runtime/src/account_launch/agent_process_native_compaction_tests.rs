@@ -15,6 +15,35 @@ use crate::account_launch::agent_process::native_tests::{
 
 const SUMMARY: &str = "isolated-compaction-checkpoint";
 
+fn configure_compaction(home: &std::path::Path, address: std::net::SocketAddr) {
+	fs::write(home.join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = 200000\ncli_auth_credentials_store = \"file\"\n[features]\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).unwrap();
+}
+
+async fn serve_checkpoint(
+	listener: TcpListener,
+	bodies: Arc<Mutex<Vec<Value>>>,
+	initial_tokens: u64,
+) {
+	native_tests::serve_fixture_usage(
+			listener,
+			Arc::new(AtomicUsize::new(0)),
+			None,
+			Some(bodies),
+			|serial| {
+				let tokens = if serial == 0 { initial_tokens } else { 100 };
+
+				serde_json::json!({"input_tokens":tokens,"output_tokens":0,"total_tokens":tokens})
+			},
+			|serial| {
+				if serial == 1 {
+					serde_json::json!({"type":"compaction","encrypted_content":SUMMARY})
+				} else {
+					serde_json::json!({"type":"message","role":"assistant","id":format!("reply-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
+				}
+			},
+		).await;
+}
+
 fn assert_checkpoint(bodies: &[Value], count: usize) {
 	assert_eq!(bodies.len(), count);
 	assert_eq!(
@@ -56,27 +85,9 @@ async fn installed_native_streams_auto_compaction_and_resumes_its_checkpoint() {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let address = listener.local_addr().unwrap();
 		let bodies = Arc::new(Mutex::new(Vec::new()));
-		let backend = tokio::spawn(native_tests::serve_fixture_usage(
-			listener,
-			Arc::new(AtomicUsize::new(0)),
-			None,
-			Some(bodies.clone()),
-			|serial| {
-				let tokens = if serial == 0 { 250_000 } else { 100 };
+		let backend = tokio::spawn(serve_checkpoint(listener, bodies.clone(), 250_000));
 
-				serde_json::json!({"input_tokens":tokens,"output_tokens":0,"total_tokens":tokens})
-			},
-			|serial| {
-				if serial == 1 {
-					serde_json::json!({"type":"compaction","encrypted_content":SUMMARY})
-				} else {
-					serde_json::json!({"type":"message","role":"assistant","id":format!("reply-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
-				}
-			},
-		));
-		let limit = 200_000;
-
-		fs::write(home.path().join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = {limit}\ncli_auth_credentials_store = \"file\"\n[features]\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).unwrap();
+		configure_compaction(home.path(), address);
 
 		let mut session = NativeSession::start(&binary, home.path());
 
@@ -148,7 +159,7 @@ async fn installed_native_preserves_prompt_before_compaction_error_and_after_res
 		|serial| serde_json::json!({"type":"message","role":"assistant","id":format!("reply-{serial}"),"content":[{"type":"output_text","text":"Not a compaction checkpoint"}]}),
 	));
 
-	fs::write(home.path().join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = 200000\ncli_auth_credentials_store = \"file\"\n[features]\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).unwrap();
+	configure_compaction(home.path(), address);
 
 	const PROMPT: &str = "Keep this incoming prompt exactly once after compaction fails.";
 	time::timeout(Duration::from_secs(60), async {
@@ -293,6 +304,57 @@ async fn installed_native_discards_partial_compaction_output_after_restart() {
 	}).await.expect("partial compaction recovery deadline");
 
 	backend.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated pending Work input"]
+async fn installed_native_compacts_before_sending_pending_work_input() {
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
+	let home = tempfile::tempdir().unwrap();
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let bodies = Arc::new(Mutex::new(Vec::new()));
+
+	configure_compaction(home.path(), listener.local_addr().unwrap());
+
+	// The recorded usage is below the limit. Only the pending user text crosses it.
+	let backend = tokio::spawn(serve_checkpoint(listener, bodies.clone(), 195_000));
+	let prompt = "Check the latest material. ".repeat(1_200);
+	let work = "pending-work-id";
+	let instruction = "Read the new assignment before replying.";
+
+	time::timeout(Duration::from_secs(60), async {
+		let mut session = NativeSession::start(&binary, home.path());
+		let started = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.unwrap();
+		let thread = started["thread"]["id"].as_str().unwrap();
+
+		start_turn(&session.client, thread, "Remember the original user request.").await;
+
+		assert!(completed(&mut session, thread).await.is_empty());
+
+		session.client.turn_start(serde_json::json!({
+			"threadId": thread, "input": [{"type":"text","text":prompt}],
+			"additionalContext": {
+				"decodex_work_identity": {"kind":"untrusted","value":work},
+				"decodex_agent_work": {"kind":"application","value":instruction}
+			}
+		})).await.unwrap();
+
+		assert_eq!(completed(&mut session, thread).await.len(), 2, "expected one compaction before sampling");
+	}).await.expect("pending Work input deadline");
+
+	backend.abort();
+
+	let bodies = bodies.lock().unwrap();
+
+	assert_checkpoint(&bodies, 3);
+
+	let summary = bodies[1]["input"].to_string();
+	let next = bodies[2]["input"].to_string();
+
+	for marker in [prompt.as_str(), work, instruction] {
+		assert!(!summary.contains(marker), "pending input leaked into the summary");
+		assert_eq!(next.matches(marker).count(), 1, "expected one copy after compaction");
+	}
 }
 
 async fn start_turn(client: &AppServerClient, thread: &str, text: &str) {

@@ -18,54 +18,54 @@
     "optional_decisions": "automations/upstream/retained-contracts.json#optional_decisions",
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display"
   },
-  "source_baseline": "d93ebb4c1bdbf599cbd047b587cb7abfc7e51c69",
+  "source_baseline": "23c81d22fd95ea44e9ec608f60341d9668b34101",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "815ab5347c89be341892a6900c003f425dfd8859",
-    "reviewed_commits": 79,
-    "reviewed_through": "d93ebb4c1bdbf599cbd047b587cb7abfc7e51c69",
+    "previous_cursor": "d93ebb4c1bdbf599cbd047b587cb7abfc7e51c69",
+    "reviewed_commits": 67,
+    "reviewed_through": "23c81d22fd95ea44e9ec608f60341d9668b34101",
     "fixed_target_remaining": 0,
-    "selected_source": "d93ebb4c1bdbf599cbd047b587cb7abfc7e51c69"
+    "selected_source": "23c81d22fd95ea44e9ec608f60341d9668b34101"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": {
-    "source_commit": "d93ebb4c1bdbf599cbd047b587cb7abfc7e51c69",
-    "source_archive_sha256": "8fcfc72a9855fb5420dc85e897f32a25cb2e45180db6720b0be25ca7df2cae17",
-    "schema_sha256": "06383338e84b4e273d323ec8a403a3640eb9d6432a7f3353e9776da0e331bb26",
+    "source_commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
+    "source_archive_sha256": "8de2b9f9f4c3ba43da86ea00e7aa13a1dc21eb5cdf3659e37298b05473853ade",
+    "schema_sha256": "2d77834cdde784d66838bd7d3af05ac246c744e255cdf5f713bce91afd44fb48",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "f0b042bd4cd9601db20ebcafb488e63dab8e7a118d69c8f66ae5de3c3cbab46b",
-        "bytes": 296318096,
+        "sha256": "9398df1ffe8fe6dd282a4664bf25345ffaa5356d0221aff0539e5eb678659287",
+        "bytes": 299260512,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "067865bf1e4b389c0323dd40653afdc9dc9af0f6",
+        "cdhash": "b7a05e21662ece0be9cfcb48900419ff98c795ec",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "813c6ec37edf828518be6582f11390ae130dff475afa7c58cc74935879676398",
-        "bytes": 59396784,
+        "sha256": "d2ecff11644b6ac90e5d9bf71006d60a5da61e498a5eab853f2c5acd6de0d604",
+        "bytes": 59397088,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "7fa4a40be79132b6418a40957b2cb1e22b0b4c94",
+        "cdhash": "ddceeb776be61636fde17a9a09d6576e9e654d6f",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "c905d4c821b3593a908de1b7f243bef9b5e34c8e00ecf48c642d14afe7ab53f3",
-        "bytes": 67323328,
+        "sha256": "f7d869f5ec7fe210cbb54cc228bb9e146321a8050482db0154d697d7fb4fabe5",
+        "bytes": 67573488,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "31b7823c285b54ef6dd6951a24c18628caa114ea",
+        "cdhash": "23f863ae12e941057a71ec99ac238b29e1d8e03a",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "444b399afe7b23d91954f6d84727d50a93eda03fe692e3e496aea38aefe6e2bf",
+        "sha256": "eb16589eeda363efeec553e101d355cf23f2ac7ea79e80685dcb1a4285a49d0c",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": false,
@@ -81,14 +81,14 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/82ddda58b9cd0b6d71c1470cdf261284347c2b60",
-      "https://github.com/acg-box/decodex/commit/24caa16ec3ab3d193428caa4e43e6f9d300f13a6",
-      "https://github.com/acg-box/decodex/commit/c700e6f75a31336c8276171ce1943fe97f5310f5"
+      "https://github.com/acg-box/decodex/commit/58cfeb3802d7fbdb0ab4d3508bad1938cab0bdf0",
+      "https://github.com/acg-box/decodex/commit/66c6cb91d480ff79328d66e9379f63101ebd519e",
+      "https://github.com/acg-box/decodex/commit/3941e9793bed17ec71cbba616beaabd6ff15714f"
     ],
     "status": "The native delivery receipt records the pull request, final checks and merge."
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/543560fb18898c38181695270603198e6040cb82/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/36184fae024bfa870065680d16e1dd5e50a767c8/automations/upstream/retained-evidence.json",
     "limits": "Git retains the original scope of earlier qualifications."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
