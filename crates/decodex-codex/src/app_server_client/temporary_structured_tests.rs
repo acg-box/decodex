@@ -4,7 +4,7 @@ use tokio::{
 };
 
 use crate::app_server_client::{
-	RequestId,
+	ClientError, RequestId,
 	temporary_structured::{
 		self, AppServerClient, MAX_RESPONSE, ServerEvent, TemporaryStructuredOptions, Value,
 	},
@@ -16,31 +16,7 @@ fn options() -> TemporaryStructuredOptions {
 		model_provider: "provider".into(),
 		cwd: "/tmp".into(),
 		active_permission_profile: None,
-		mcp_server_names: vec!["known".into()],
 	}
-}
-
-#[test]
-fn isolation_disables_effective_and_observed_mcp_without_mutating_configuration() {
-	let effective = serde_json::json!({"cloud":{"skills":{"enabled":true}},"mcp_servers":{"native":{"required":true,"command":"must-not-run"}}});
-	let config = temporary_structured::isolation_config(&effective, &["observed".into()]).unwrap();
-
-	assert_eq!(
-		config["mcp_servers"],
-		serde_json::json!({"native":{"enabled":false},"observed":{"enabled":false}})
-	);
-	assert_eq!(config["features.shell_tool"], false);
-	assert_eq!(config["features.plugins"], false);
-	assert_eq!(config["features.hooks"], false);
-	assert_eq!(config["skills.include_instructions"], false);
-	assert_eq!(config["cloud.skills.enabled"], false);
-	assert_eq!(effective["cloud"]["skills"]["enabled"], true);
-	assert_eq!(config["web_search"], "disabled");
-	assert_eq!(effective["mcp_servers"]["native"]["required"], true);
-	assert!(
-		temporary_structured::isolation_config(&serde_json::json!({"mcp_servers":[]}), &[])
-			.is_err()
-	);
 }
 
 fn message(thread: &str, turn: &str, text: &str) -> ServerEvent {
@@ -67,15 +43,13 @@ async fn temporary_permissions_override_builtin_defaults_but_preserve_custom_pro
 			let (read, mut write) = io::split(remote);
 			let mut lines = BufReader::new(read).lines();
 
-			for method in ["config/read", "thread/start", "thread/unsubscribe"] {
+			for method in ["thread/start", "thread/unsubscribe"] {
 				let req: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
 
 				assert_eq!(req["method"], method);
 
 				let result = match method {
-					"config/read" =>
-						serde_json::json!({"config":{"default_permissions":":workspace","approval_policy":"on-request"}}),
 					"thread/start" => {
 						let params = &req["params"];
 
@@ -84,6 +58,11 @@ async fn temporary_permissions_override_builtin_defaults_but_preserve_custom_pro
 							"inherit managed approval policy"
 						);
 						assert!(params["config"].get("approval_policy").is_none());
+						assert!(params["config"].get("features.hooks").is_none());
+						assert_eq!(params["isolatedDynamicTools"], true);
+						assert_eq!(params["environments"], serde_json::json!([]));
+						assert_eq!(params["dynamicTools"], serde_json::json!([]));
+						assert!(params.get("selectedCapabilityRoots").is_none());
 
 						if profile == Some("restricted") {
 							assert_eq!(params["permissions"], "restricted");
@@ -95,7 +74,7 @@ async fn temporary_permissions_override_builtin_defaults_but_preserve_custom_pro
 							assert_eq!(params["config"]["default_permissions"], ":read-only");
 						}
 
-						serde_json::json!({"thread":{"id":"temporary","ephemeral":true},
+						serde_json::json!({"isolatedDynamicTools":true,"thread":{"id":"temporary","ephemeral":true},
 							"sandbox":{"type":"readOnly"},"activePermissionProfile":{"id":profile}})
 					},
 					_ => serde_json::json!({"status":"unsubscribed"}),
@@ -161,21 +140,18 @@ async fn cancellation_waits_for_turn_identity_then_interrupts_and_detaches() {
 		let (read, mut write) = io::split(remote);
 		let mut lines = BufReader::new(read).lines();
 
-		for method in
-			["config/read", "thread/start", "turn/start", "turn/interrupt", "thread/unsubscribe"]
-		{
+		for method in ["thread/start", "turn/start", "turn/interrupt", "thread/unsubscribe"] {
 			let req: Value =
 				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
 
 			assert_eq!(req["method"], method);
 
 			let result = match method {
-				"config/read" => serde_json::json!({"config":{"mcp_servers":{}}}),
 				"thread/start" => {
 					assert_eq!(req["params"]["ephemeral"], true);
 					assert_eq!(req["params"]["dynamicTools"], serde_json::json!([]));
 
-					serde_json::json!({"thread":{"id":"temporary","ephemeral":true},"sandbox":{"type":"readOnly"}})
+					serde_json::json!({"isolatedDynamicTools":true,"thread":{"id":"temporary","ephemeral":true},"sandbox":{"type":"readOnly"}})
 				},
 				"turn/start" => {
 					cancel.send(true).unwrap();
@@ -218,28 +194,37 @@ async fn cancellation_waits_for_turn_identity_then_interrupts_and_detaches() {
 }
 
 #[tokio::test]
-async fn rejected_permissions_and_pre_cancelled_requests_detach_without_inference() {
-	for invalid in [false, true] {
+async fn unconfirmed_isolation_and_pre_cancelled_requests_detach_without_inference() {
+	for (ack, ephemeral, sandbox, accepted) in [
+		(None, true, "readOnly", false),
+		(Some(false), true, "readOnly", false),
+		(Some(true), false, "readOnly", false),
+		(Some(true), true, "dangerFullAccess", false),
+		(Some(true), true, "readOnly", true),
+	] {
 		let (local, remote) = io::duplex(16_384);
 		let (read, write) = io::split(local);
 		let (client, events) = AppServerClient::from_io(read, write);
 		let server = tokio::spawn(async move {
 			let (read, mut write) = io::split(remote);
 			let mut lines = BufReader::new(read).lines();
-
-			for method in ["config/read", "thread/start", "thread/unsubscribe"] {
+			let mut start = serde_json::json!({
+				"thread": {"id": "temporary", "ephemeral": ephemeral},
+				"sandbox": {"type": sandbox}
+			});
+			if let Some(ack) = ack {
+				start["isolatedDynamicTools"] = ack.into();
+			}
+			for (method, result) in [
+				("thread/start", start),
+				("thread/unsubscribe", serde_json::json!({"status":"unsubscribed"})),
+			] {
 				let req: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-
 				assert_eq!(req["method"], method);
-
-				let result = match method {
-					"config/read" => serde_json::json!({"config":{}}),
-					"thread/start" =>
-						serde_json::json!({"thread":{"id":"temporary","ephemeral":true},"sandbox":{"type":if invalid {"dangerFullAccess"} else {"readOnly"}}}),
-					_ => serde_json::json!({"status":"unsubscribed"}),
-				};
-
+				if method == "thread/unsubscribe" {
+					assert_eq!(req["params"]["threadId"], "temporary");
+				}
 				write
 					.write_all(
 						format!("{}\n", serde_json::json!({"id":req["id"],"result":result}))
@@ -250,12 +235,8 @@ async fn rejected_permissions_and_pre_cancelled_requests_detach_without_inferenc
 			}
 		});
 		let thread = client.start_temporary_structured(options()).await;
-
-		if invalid {
-			assert!(thread.is_err());
-		} else {
+		if accepted {
 			let (_cancel, watch) = watch::channel(true);
-
 			assert!(
 				thread
 					.unwrap()
@@ -263,10 +244,29 @@ async fn rejected_permissions_and_pre_cancelled_requests_detach_without_inferenc
 					.await
 					.is_err()
 			);
+		} else {
+			assert!(matches!(thread, Err(ClientError::InvalidFrame)));
 		}
-
 		server.await.unwrap();
 	}
+}
+
+#[tokio::test]
+async fn managed_policy_rejection_stops_the_temporary_request() {
+	let (local, remote) = io::duplex(16_384);
+	let (read, write) = io::split(local);
+	let (client, _events) = AppServerClient::from_io(read, write);
+	let (read, mut write) = io::split(remote);
+	let mut lines = BufReader::new(read).lines();
+	let start = tokio::spawn(async move { client.start_temporary_structured(options()).await });
+	let request: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+	assert_eq!(request["method"], "thread/start");
+	let refusal = serde_json::json!({
+		"id": request["id"],
+		"error": {"code": -32600, "message": "Required managed hook is unavailable"}
+	});
+	write.write_all(format!("{refusal}\n").as_bytes()).await.unwrap();
+	assert!(matches!(start.await.unwrap(), Err(ClientError::Remote(_))));
 }
 
 #[tokio::test]

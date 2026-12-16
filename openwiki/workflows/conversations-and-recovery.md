@@ -130,6 +130,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
+  - id: openwiki-source-3a1759d9e35679143260ea0f
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
@@ -140,6 +142,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_prompt_edit_host.rs
   - id: openwiki-source-3d25cb6558fde84d70520ac2
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
+  - id: openwiki-source-adc5eb7bfe6eb3c7c00d1ff1
+    resource: repo://crates/decodex-runtime/src/agent_recap.rs
+  - id: openwiki-source-0fd8aafba525326a72dee733
+    resource: repo://crates/decodex-runtime/src/agent_recap/host.rs
   - id: openwiki-source-ac4b738d63d48fc19492febe
     resource: repo://crates/decodex-runtime/src/agent_resources.rs
   - id: openwiki-source-c6a513f4a72008998a474ca0
@@ -184,10 +190,10 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-09T07:54:57.885Z" }
+generated: { by: "codex", at: "2026-12-16T07:06:39.005Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T07:54:57.885Z
+    at: 2026-12-16T07:06:39.005Z
 ---
 
 # Conversation input, history and recovery
@@ -381,7 +387,9 @@ The implementation reference is the official [TUI title owner at the original re
 
 Manual recap is available. Automatic recap is a separate preference and defaults off; it is unrelated to scheduled upstream maintenance. Recap generation uses the native task and exact publication identity. A foreground result does not qualify a long background eligibility timer.
 
-Recap requests an isolated temporary native thread with tools disabled. For absent or built-in permission profiles, it selects the native `:read-only` default explicitly, so a managed workspace default cannot override the read-only request. An explicit custom profile keeps its own restrictions. The adapter checks the returned profile or sandbox and the ephemeral-thread flag before it starts inference. A disabled tool environment does not assert removal of every model-required tool name from the catalog.
+Each automatic title and task recap uses a fresh [temporary Codex thread](../../crates/decodex-codex/src/app_server_client/temporary_structured.rs). Decodex supplies the instructions, conversation excerpts and output format. The model receives no tools or execution environment. It does not inherit instructions from project or home `AGENTS.md` files or configured prompt files. Managed hooks still apply. Ordinary conversations keep their own instructions.
+
+Recaps use read-only access, even when the source conversation is closed. Titles preserve a named custom permission profile and use read-only access for built-in profiles. Before sending excerpts, Decodex checks the permissions and temporary status and requires `isolatedDynamicTools: true` in the native response. If Codex rejects the request or cannot confirm isolation, Decodex keeps the existing title or reports that it could not generate the recap. It does not retry with less restrictive settings.
 
 Asynchronous questions keep explicit answers and Skip. Replies use the current array format and exact question IDs; a whole-message item ID is not an answer identity. The separately retained nonblocking timeout policy can produce an empty answer after its grace/countdown conditions; it is not a general permission to answer questions for the user.
 

@@ -304,10 +304,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-15T20:26:47.657Z" }
+generated: { by: "codex", at: "2026-12-16T07:06:39.005Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-15T20:26:47.657Z
+    at: 2026-12-16T07:06:39.005Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -383,7 +383,9 @@ Native deferred questions discovered through Code Mode use the same app-server c
 
 The app-server client admits replies for observed native requests on the same connection. Rejoining a thread can replay an identical pending request. The client delivers it once and rejects changed content under a live request ID. The loopback prompt fixture answers two tool approvals in reverse order. It also checks an empty turn-scoped grant after a decline, exact resolution after interruption, and continuation in the next turn. [Request admission](../../crates/decodex-codex/src/app_server_client/server_requests.rs) and [prompt routing fixture](../../crates/decodex-runtime/tests/native_qualification/prompt_routing.py).
 
-The temporary-session fixture checks the native rejection when no execution environment is selected. It also checks that the tool catalog stays limited, no file is written, and native configuration remains the same. [Temporary-session fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs)
+The [temporary request fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs) uses a local provider to inspect a read-only recap and a title with a custom permission profile. Both requests must contain the supplied instructions, input and output schema. Neither request can contain tools or instructions from the home directory, project, configuration or model prompt file. The test also checks that the native configuration stays unchanged.
+
+The [client tests](../../crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs) verify that a missing or negative isolation response, a persistent thread or incorrect permissions stop the request before inference. They simulate a managed policy refusal. Use separate checks for a live enterprise policy and the quality of generated text.
 
 Check the signed CLI schema for both account voice methods and the current realtime start shape. The isolated account fixture reads the native catalog, saves an advertised ID once, and checks that another native home connected to that account sees the change. A signed-out fixture with a legacy local voice must report settings as unavailable. The picker test exercises a lost save reply. These checks cover preference routing and confirmation. Audible output requires separate evidence. See the [voice preference contract](../integrations/subscription-voice.md#retained-voice-preferences-and-limitations).
 

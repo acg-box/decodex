@@ -82,7 +82,6 @@ async fn cold_recap_reads_native_metadata_without_resuming_the_parent() {
 	assert_eq!(prepared.options.model_provider, "source-provider");
 	assert_eq!(prepared.options.cwd, "/tmp/recap-source");
 	assert_eq!(prepared.options.active_permission_profile, None);
-	assert!(prepared.options.mcp_server_names.is_empty());
 	assert!(prepared.prompt.contains("Installation remains pending"));
 	assert!(prepared.guard.is_live());
 	assert!(source.client.configured_task_permissions("native").is_none());

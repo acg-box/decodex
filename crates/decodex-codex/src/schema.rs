@@ -885,6 +885,10 @@ mod tests {
 			super::read_json(directory.join("v2/AccountVoiceSettingsWriteParams.json")).unwrap();
 		assert_eq!(write["required"], serde_json::json!(["voice"]));
 		assert!(evidence.supports_standalone_tool_output());
+		for schema in ["ThreadStartParams", "ThreadStartResponse"] {
+			let start = super::read_json(directory.join(format!("v2/{schema}.json"))).unwrap();
+			assert_eq!(start["properties"]["isolatedDynamicTools"]["type"], "boolean", "{schema}");
+		}
 
 		contract.check_conversation_contract().expect("ordinary conversation contract");
 

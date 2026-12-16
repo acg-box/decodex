@@ -1030,18 +1030,24 @@
     },
     {
       "id": "temporary-recap-isolation",
-      "contract": "Empty environments prevent filesystem execution under both built-in read-only and explicit custom permissions. Model-required apply_patch and native resource helpers can remain registered in the Code Mode catalog. Two attempted patches return the native missing-environment error and create no file; configuration remains unchanged.",
+      "contract": "Use a fresh ephemeral Codex thread with explicit instructions, no environments and no tools for each automatic title or task recap. Send conversation evidence only after Codex confirms isolatedDynamicTools, the ephemeral thread and the requested permissions. Preserve named title profiles and use read-only access for built-in profiles and recaps. Honor managed hooks and stop on rejection or missing confirmation.",
       "source_symbols": [
         "crates/decodex-codex/src/app_server_client/temporary_structured.rs#start_temporary_structured",
-        "crates/decodex-codex/src/app_server_client/temporary_structured.rs#isolation_config",
+        "crates/decodex-runtime/src/agent_titles/host.rs#review_title",
+        "crates/decodex-runtime/src/agent_recap.rs#prepare",
         "crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs#qualify"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::structured::installed_temporary_requests_isolate_environment_and_preserve_custom_permissions",
-        "account_launch::agent_process::native_tests::recap_service::installed_recap_uses_native_history_and_invalidates_after_new_input"
+        "account_launch::agent_process::native_tests::recap_service::installed_recap_uses_native_history_and_invalidates_after_new_input",
+        "app_server_client::temporary_structured::tests::unconfirmed_isolation_and_pre_cancelled_requests_detach_without_inference",
+        "app_server_client::temporary_structured::tests::managed_policy_rejection_stops_the_temporary_request",
+        "schema::tests::official_schema_supports_current_consumers"
       ],
-      "qualification": "automations/upstream/qualification.json#temporary_structured_boundary",
-      "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
+      "qualification": "automations/upstream/qualification.json#retained_consumers",
+      "source_review_evidence": "https://github.com/openai/codex/commit/65b5a943ef9343d68d6f7188e4936404cf4d86e0",
+      "behavior_limits": "The signed development runtime at d93ebb4c used a local provider. The tests check instruction and tool exclusion, output schemas and permission profiles. Simulated policy failures do not verify a live enterprise policy or model quality.",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/9fecb801fc8a32053708dc49beb53dca05c32960"
     },
     {
       "id": "selected-account-plan-scope",
