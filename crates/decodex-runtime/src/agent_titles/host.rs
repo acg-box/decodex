@@ -99,7 +99,6 @@ impl AgentHost {
 				model_provider: model.provider,
 				cwd: permissions.cwd,
 				active_permission_profile: permissions.profile_id,
-				mcp_server_names: Vec::new(),
 			})
 			.await
 			.ok()?;

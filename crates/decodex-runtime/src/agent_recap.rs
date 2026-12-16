@@ -261,7 +261,6 @@ pub(crate) async fn prepare(
 			// A recap has no tools. Its isolated read-only request must not depend
 			// on execution permissions cached only after the source was resumed.
 			active_permission_profile: None,
-			mcp_server_names: Vec::new(),
 		},
 		prompt: match voice {
 			Some(voice) => self::voice::compose(&history, voice)?,
