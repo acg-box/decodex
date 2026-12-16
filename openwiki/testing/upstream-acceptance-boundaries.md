@@ -304,10 +304,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-16T07:06:39.005Z" }
+generated: { by: "codex", at: "2026-12-16T20:22:09.342Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-16T07:06:39.005Z
+    at: 2026-12-16T20:22:09.342Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -643,7 +643,9 @@ The fixture is ignored by default. It checks the named CLI with synthetic input 
 
 After successful automatic compaction, restart the selected app-server and resume the paginated thread with `excludeTurns`. Before sending new input, the compaction fixture checks that the returned turn list is empty and that `thread/tokenUsage/updated` identifies the compacted turn and reports its last token count. The fixture then sends the next turn and checks that the model receives the saved checkpoint. See the [current qualification](../../automations/upstream/qualification.json#retained_consumers).
 
-The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [previous and selected CLI results](../../automations/upstream/qualification.json#baseline_execution).
+To check a long message near the compaction threshold, run [`installed_native_compacts_before_sending_pending_work_input`](../../crates/decodex-runtime/src/account_launch/agent_process_native_compaction_tests.rs). The loopback provider reports usage below the limit. The next user message is large enough to cross it. Check that Codex summarizes the earlier history first. The summary request must exclude the pending message, Work identity and application instruction. The next model request must contain each of them once. This test uses synthetic token counts. See the [comparison with the previous CLI](../../automations/upstream/qualification.json#baseline_comparison).
+
+The background compaction fixture also checks the order of an automated Work wake. After a user receives an answer, the fixture sends the Work identity and application instructions with the next wake. It captures the model input before and after foreground compaction. Both context entries must follow the answered user input and retain their order. The transient wake output has its normal native retention policy. See the [fixture](../../crates/decodex-runtime/tests/native_qualification/async_compaction.py) and the [protocol checks](../../automations/upstream/qualification.json#direct_protocol_regressions).
 
 ### Steering receipts
 
