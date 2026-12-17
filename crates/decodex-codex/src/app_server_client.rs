@@ -2,7 +2,6 @@
 //! event consumption, and process lifetime. Raw requests are never retried. The resume helper
 //! retries only exact native closing refusals on the same connection.
 
-mod account_nudge;
 mod app_link_settings;
 mod app_tool_exposure;
 mod archive;
@@ -54,7 +53,6 @@ mod transcript;
 mod usage;
 
 pub use self::{
-	account_nudge::{AccountNudgeCreditType, AccountNudgeOutcome},
 	app_link_settings::AppLinkSettings,
 	app_tool_exposure::{
 		AppToolExposureSettings, AppToolExposureWrite, is_app_tool_exposure_write,

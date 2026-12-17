@@ -10,9 +10,7 @@ use crate::{
 	ui_feedback::{self, Feedback, Tone},
 	ui_theme::{ERROR, INFO, SUCCESS, TEXT_MUTED, WARNING},
 };
-use decodex_protocol::{
-	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
-};
+use decodex_protocol::{AccountDto, AccountLifecycleReadinessDto, AccountObservedStateDto};
 
 #[derive(IntoElement)]
 pub(super) struct AccountFeedback {
@@ -38,12 +36,6 @@ impl RenderOnce for AccountFeedback {
 }
 
 pub(super) fn for_account(shell: &Shell, account: &AccountDto) -> Option<(String, u32)> {
-	if account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan {
-		return Some((
-			shell::account_rejection_label(AccountCommandRejectionDto::UnsupportedPlan).into(),
-			WARNING,
-		));
-	}
 	if shell::account_needs_login(account) {
 		return Some(("Sign in again.".into(), ERROR));
 	}
@@ -92,6 +84,7 @@ mod tests {
 	use decodex_protocol::{
 		AccountCommandRejectionDto, AccountLifecycleReadinessDto, AccountObservedStateDto,
 		AccountProfileEmailDto, AccountProfileErrorDto, AccountProfileResult, EntityRevision,
+		WireText,
 	};
 
 	#[gpui::test]
@@ -208,33 +201,37 @@ mod tests {
 	}
 
 	#[gpui::test]
-	fn unsupported_plan_hides_quota_and_offers_reauthentication(cx: &mut TestAppContext) {
+	fn account_controls_and_usage_do_not_depend_on_the_plan(cx: &mut TestAppContext) {
 		let (shell, visual) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
 
 		shell.update(visual, |s, cx| {
 			s.visual_accounts_and_health();
 
-			s.accounts.accounts[0].lifecycle_readiness =
-				AccountLifecycleReadinessDto::UnsupportedPlan;
 			s.settings_selected = Destination::Accounts;
 			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
-
-			let account = &s.accounts.accounts[0];
-
-			assert_eq!(shell::account_readiness_status(account), "Plan not supported");
-			assert_eq!(
-				account_feedback::for_account(s, account),
-				Some(("Use a Plus, Pro, Pro (More), Pro (Max), or Team account.".into(), WARNING,))
-			);
-
-			cx.notify();
 		});
 
-		visual.update(crate::ui_frame::draw_current_frame);
+		for plan in [Some("free"), Some("enterprise"), Some("future-plan"), None] {
+			shell.update(visual, |s, cx| {
+				let account = &s.accounts.accounts[0];
+				let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+				let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result
+				else {
+					panic!("expected a current profile")
+				};
+				profile.plan_type = plan.map(|p| WireText::new(p).unwrap());
+				assert_eq!(account_feedback::for_account(s, account), None);
+				cx.notify();
+			});
 
-		assert!(visual.debug_bounds("account-quota-0").is_none());
-		assert!(visual.debug_bounds("account-login-0").is_some());
+			visual.update(crate::ui_frame::draw_current_frame);
+
+			for id in ["account-quota-0", "account-codex-switch-0", "account-enabled-0"] {
+				assert!(visual.debug_bounds(id).is_some(), "{plan:?} {id}");
+			}
+			assert!(visual.debug_bounds("account-login-0").is_none(), "{plan:?}");
+		}
 	}
 
 	#[gpui::test]

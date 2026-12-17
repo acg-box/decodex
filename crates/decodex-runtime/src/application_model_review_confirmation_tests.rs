@@ -1,30 +1,33 @@
 //! Real native inference after explicit model-source confirmation.
+use std::{sync::Mutex, time::Duration};
+
 use serde_json::Value;
 use tokio::{
 	io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
 	net::TcpListener,
+	sync::Notify,
 	time,
 };
 
-use crate::application::{
-	ServiceApplication,
-	account_nudge::{
-		native_tests::model_review::{
-			Application, CURRENT_VERSION, ClientCommandId, CommandPayload, CorrelationId,
-			DecodexRoot, Duration, EntityId, EntityRevision, IdempotencyKey, SqliteStore,
-		},
-		tests,
-	},
-};
-use decodex_core::ConversationId;
+use crate::application::{Application, ServiceApplication};
+use decodex_core::{ConversationId, DecodexRoot};
+use decodex_database::SqliteStore;
 use decodex_protocol::{
-	CommandEnvelope, ConversationExecutionSettings, ConversationModel, ConversationReasoningEffort,
-	ConversationResult, ConversationSummary, InitialModelSource,
+	CURRENT_VERSION, ClientCommandId, CommandEnvelope, CommandPayload,
+	ConversationExecutionSettings, ConversationModel, ConversationReasoningEffort,
+	ConversationResult, ConversationSummary, CorrelationId, EntityId, EntityRevision,
+	IdempotencyKey, InitialModelSource,
 };
+
+#[derive(Default)]
+pub(super) struct Inference {
+	requests: Mutex<Vec<Value>>,
+	release: Notify,
+}
 
 pub(super) async fn assert_cold_readback(root: &DecodexRoot, id: &ConversationId) {
 	let store = SqliteStore::open(&root.paths()).expect("reopen product database");
-	let app = tests::application(store);
+	let app = super::application(store);
 	let id = EntityId::new(id.as_str()).expect("conversation");
 	let ConversationResult::Available(current) = app.conversation_get(&id).await else {
 		panic!("cold conversation readback");
@@ -62,22 +65,21 @@ pub(super) async fn qualify(
 			source: InitialModelSource { account_id, account_revision },
 		},
 	};
-	let requests = std::sync::Mutex::new(Vec::new());
-	let release = tokio::sync::Notify::new();
+	let inference = Inference::default();
 
 	tokio::select! {
-		_ = serve(listener, &requests, &release) => panic!("fixture server stopped"),
+		_ = serve(listener, Some(&inference)) => panic!("fixture server stopped"),
 		() = async {
 			app.execute(&command).await.expect("confirm saved request");
 
 			loop {
-				if !requests.lock().expect("requests").is_empty() { break; }
+				if !inference.requests.lock().expect("requests").is_empty() { break; }
 
 				time::sleep(Duration::from_millis(25)).await;
 			}
 
 			app.execute(&command).await.expect("repeat while inference is running");
-			release.notify_one();
+			inference.release.notify_one();
 
 			loop {
 				let publication = app.next_publication().await.expect("native lifecycle publication");
@@ -99,7 +101,7 @@ pub(super) async fn qualify(
 		} => {}
 	}
 
-	let requests = requests.lock().expect("requests");
+	let requests = inference.requests.lock().expect("requests");
 
 	assert_eq!(requests.len(), 1, "confirmation retry must not infer twice");
 
@@ -124,12 +126,7 @@ fn assert_native_observation(summary: &ConversationSummary) {
 	assert!(native.source_account_revision.0 > 0);
 }
 
-fn response(
-	first: &str,
-	body: &[u8],
-	listener: &TcpListener,
-	requests: &std::sync::Mutex<Vec<Value>>,
-) -> (&'static str, &'static str, String) {
+fn response(first: &str, listener: &TcpListener) -> (&'static str, &'static str, String) {
 	if first.starts_with("GET /api/codex/accounts/check ") {
 		let address = listener.local_addr().expect("address");
 
@@ -140,8 +137,6 @@ fn response(
 	}
 
 	assert!(first.starts_with("POST /responses "), "unexpected fixture route: {first}");
-
-	requests.lock().expect("requests").push(serde_json::from_slice(body).expect("inference JSON"));
 
 	let frames = [
 		serde_json::json!({"type":"response.created","response":{"id":"review-response"}}),
@@ -158,17 +153,17 @@ fn response(
 	("200 OK", "text/event-stream", data)
 }
 
-async fn serve(
-	listener: &TcpListener,
-	requests: &std::sync::Mutex<Vec<Value>>,
-	release: &tokio::sync::Notify,
-) {
+pub(super) async fn serve(listener: &TcpListener, inference: Option<&Inference>) {
 	loop {
 		let (socket, _) = listener.accept().await.expect("fixture connection");
 		let mut socket = BufReader::new(socket);
 		let mut first = String::new();
 
 		socket.read_line(&mut first).await.expect("request line");
+
+		if inference.is_none() {
+			assert!(first.starts_with("GET "), "discovery must not submit requests: {first}");
+		}
 
 		let mut length = 0;
 
@@ -192,10 +187,17 @@ async fn serve(
 
 		socket.read_exact(&mut body).await.expect("body");
 
-		let (status, content_type, data) = response(&first, &body, listener, requests);
+		let (status, content_type, data) = response(&first, listener);
 
 		if first.starts_with("POST /responses ") {
-			release.notified().await;
+			let inference = inference.expect("inference requires confirmation");
+
+			inference
+				.requests
+				.lock()
+				.expect("requests")
+				.push(serde_json::from_slice(&body).expect("inference JSON"));
+			inference.release.notified().await;
 		}
 
 		socket.get_mut().write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len()).as_bytes()).await.expect("response");

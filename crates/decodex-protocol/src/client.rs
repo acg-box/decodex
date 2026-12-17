@@ -24,25 +24,25 @@ use crate::{
 	AccountInitialSelectionResult, AccountInspectResult, AccountLoginRequest,
 	AccountLoginRequestEnvelope, AccountLoginStart, AccountLoginStatus, AccountObservationSignal,
 	AccountProfileEmailDto, AccountProfileResult, AccountRecoveryAction,
-	AccountRecoveryNudgeResult, AccountRecoveryPreparation, AccountRecoveryResult,
-	AccountResetCardOperationResult, AccountsResult, AgentActionDto, AgentActivityDetailCursor,
-	AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall, AgentAppUiCallReview,
-	AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult,
-	AgentArchiveResult, AgentAutomationHistoryResult, AgentAutomationSchedule,
-	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery,
-	AgentExchangesResult, AgentExecutionOverrides, AgentGuardianDetailResult,
-	AgentGuardianReviewsResult, AgentHistoryResult, AgentHookSettingsState,
-	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveReviewerState,
-	AgentMediaRequest, AgentMediaResult, AgentModelSelectionState, AgentModelSettingsResult,
-	AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall, AgentPermissionState,
-	AgentReadStateResult, AgentRequestResult, AgentResourcesResult, AgentSampleStatus,
-	AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget,
-	AgentSnapshotResult, AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult,
-	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello,
-	ClientMessage, CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome,
-	CommandPayload, CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto,
-	DictationRequest, DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
+	AccountRecoveryPreparation, AccountRecoveryResult, AccountResetCardOperationResult,
+	AccountsResult, AgentActionDto, AgentActivityDetailCursor, AgentActivityDetailResult,
+	AgentAppExposureResult, AgentAppUiCall, AgentAppUiCallReview, AgentAppUiReceiptRequest,
+	AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult, AgentArchiveResult,
+	AgentAutomationHistoryResult, AgentAutomationSchedule, AgentCapabilitiesResult,
+	AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery, AgentExchangesResult,
+	AgentExecutionOverrides, AgentGuardianDetailResult, AgentGuardianReviewsResult,
+	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
+	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
+	AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult,
+	AgentPendingAppUiCall, AgentPermissionState, AgentReadStateResult, AgentRequestResult,
+	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
+	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotResult,
+	AgentSteerIdentity, AgentSteerReceiptResult, AgentTimelineResult, AgentTranscriptRequest,
+	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
+	AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello, ClientMessage,
+	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
+	CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto, DictationRequest,
+	DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
 	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
 	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS,
 	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
@@ -3643,72 +3643,6 @@ impl AccountClient {
 		}
 	}
 
-	/// Read one requested notification or the latest receipt for its account and purpose.
-	pub async fn recovery_nudge_status(
-		&self,
-		account_id: EntityId,
-		action: AccountRecoveryAction,
-		operation_key: Option<IdempotencyKey>,
-	) -> Result<AccountRecoveryNudgeResult, ClientFailure> {
-		self.transport.require_local_profile()?;
-
-		let completed = time::timeout(
-			CLIENT_TIMEOUT,
-			self.transport.query_inner(
-				"decodex-account-notification-status",
-				QueryPayload::GetAccountRecoveryNudge {
-					account_id: account_id.clone(),
-					action,
-					operation_key: operation_key.clone(),
-				},
-			),
-		)
-		.await
-		.map_err(|_| ClientFailure::ProtocolTimeout)??;
-
-		close_one_shot_socket(completed.socket).await;
-
-		let QueryResultPayload::AccountRecoveryNudge(result) = completed.value else {
-			return Err(ClientFailure::ProtocolMalformed);
-		};
-
-		if let AccountRecoveryNudgeResult::Found(operation) = &result
-			&& (operation.account_id != account_id
-				|| operation.action != action
-				|| operation.account_revision.0 == 0
-				|| operation.account_revision.0 > i64::MAX as u64
-				|| operation.reserved_at_unix_micros <= 0
-				|| operation_key.as_ref().is_some_and(|key| key != &operation.operation_key))
-		{
-			return Err(ClientFailure::ProtocolMalformed);
-		}
-
-		Ok(result)
-	}
-
-	/// Send one explicitly selected notification with a stable durable operation key.
-	/// Uncertain delivery is read back with recovery_nudge_status; never retry with a new key
-	/// automatically.
-	pub async fn send_recovery_nudge(
-		&self,
-		source: AccountRecoveryResult,
-		action: AccountRecoveryAction,
-		operation_key: IdempotencyKey,
-	) -> Result<AccountCommandResponse, ClientFailure> {
-		if !source.allows_nudge(action) {
-			return Err(ClientFailure::ProtocolMalformed);
-		}
-
-		let revision = source.account_revision;
-
-		self.execute(
-			CommandPayload::SendAccountRecoveryNudge { source: Box::new(source), action },
-			Some(revision),
-			operation_key,
-		)
-		.await
-	}
-
 	/// Prepare one explicitly selected recovery action without sending its effect.
 	pub async fn prepare_recovery(
 		&self,
@@ -3941,8 +3875,7 @@ impl AccountClient {
 
 		if !matches!(
 			&payload,
-			CommandPayload::SendAccountRecoveryNudge { .. }
-				| CommandPayload::EnrollAccountFromSharedCodex { .. }
+			CommandPayload::EnrollAccountFromSharedCodex { .. }
 				| CommandPayload::ImportAccountCredentialFile { .. }
 				| CommandPayload::SetAccountEnabled { .. }
 				| CommandPayload::LogoutAccount { .. }
@@ -4048,7 +3981,6 @@ impl AccountClient {
 					) {
 						(CommandOutcome::Succeeded, Some(entity_revision), Some(result), None)
 							if account_result_matches(&payload, entity_revision, &result)
-								&& !matches!(&result, ResultPayload::AccountRecoveryNudge { operation_key, .. } if operation_key != &idempotency_key)
 								&& !matches!(&result, ResultPayload::DeferredCodexAccountSwitchChanged { pending: Some(pending) } if pending.request_id != idempotency_key) =>
 							Ok(AccountCommandResponse::Applied {
 								entity_revision,
@@ -4254,11 +4186,6 @@ fn account_result_matches(
 	}
 
 	match (command, result) {
-		(
-			CommandPayload::SendAccountRecoveryNudge { source, .. },
-			ResultPayload::AccountRecoveryNudge { account_id, .. },
-		) => account_id == &source.account_id && entity_revision == source.account_revision,
-
 		(
 			CommandPayload::EnrollAccountFromSharedCodex { account_id, .. },
 			ResultPayload::AccountChanged { account },
@@ -4490,10 +4417,8 @@ mod tests {
 
 	use crate::{
 		AGENT_APP_UI_CHUNK_BYTES, AGENT_APP_UI_RECEIPT_CHUNK_BYTES, AGENT_MEDIA_CHUNK_BYTES,
-		AccountClient, AccountCommandResponse, AccountProfileDto, AccountProfileEmailDto,
-		AccountProfileErrorDto, AccountProfileResult, AccountRecoveryAction, AccountRecoveryBanner,
-		AccountRecoveryCta, AccountRecoveryNudgeOperation, AccountRecoveryNudgeResult,
-		AccountRecoveryNudgeStatus, AccountRecoveryResult, AccountRecoveryState, AgentActionDto,
+		AccountClient, AccountProfileDto, AccountProfileEmailDto, AccountProfileErrorDto,
+		AccountProfileResult, AccountRecoveryResult, AccountRecoveryState, AgentActionDto,
 		AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult,
 		AgentArchiveResult, AgentClient, AgentCommandResponse, AgentGuardianDetailResult,
 		AgentGuardianReviewDto, AgentGuardianReviewsResult, AgentGuardianStatus,
@@ -4574,31 +4499,6 @@ mod tests {
 			longest_streak_days: None,
 			daily_usage: Vec::new(),
 		}))
-	}
-
-	fn notification_source() -> AccountRecoveryResult {
-		AccountRecoveryResult {
-			account_id: EntityId::new("40000000-0000-4000-8000-000000000001")
-				.expect("notification fixture must be valid"),
-			account_revision: EntityRevision(1),
-			observed_at_unix_micros: Some(100),
-			state: AccountRecoveryState::Current(Box::new(AccountRecoveryBanner {
-				banner_type: WireText::new("limit").expect("notification fixture must be valid"),
-				title: WireText::new("Limit").expect("notification fixture must be valid"),
-				description: WireText::new("Description")
-					.expect("notification fixture must be valid"),
-				reset_at: None,
-				model_slug: None,
-				blocked_model_slug: None,
-				fallback_model_slugs: Vec::new(),
-				dismissible: false,
-				actions: vec![AccountRecoveryCta {
-					action: AccountRecoveryAction::NotifyOwner,
-					label: WireText::new("Notify").expect("notification fixture must be valid"),
-				}],
-				request_url: None,
-			})),
-		}
 	}
 
 	fn result(report: DoctorReport) -> Message {
@@ -5331,229 +5231,6 @@ max_entry_bytes = 0
 		task.await.expect("test server must settle");
 
 		response
-	}
-
-	async fn notification_command_exchange(mode: &'static str) -> AccountCommandResponse {
-		let (temp, authority) = local_transport();
-		let mut listener = authority.bind().await.expect("notification fixture must be valid");
-		let profile = ClientProfile::fixture(
-			authority,
-			ServerId::new(SERVER_ID).expect("notification fixture must be valid"),
-		);
-		let task = tokio::spawn(async move {
-			let _temp = temp;
-			let mut socket = tokio_tungstenite::accept_async(
-				listener.accept().await.expect("notification fixture must be valid"),
-			)
-			.await
-			.expect("notification fixture must be valid");
-			let _ = socket.next().await;
-
-			for message in initial(SERVER_ID) {
-				socket.send(message).await.expect("notification fixture must be valid");
-			}
-
-			let Message::Text(raw) = socket
-				.next()
-				.await
-				.expect("notification fixture must be valid")
-				.expect("notification fixture must be valid")
-			else {
-				panic!("command")
-			};
-			let ClientMessage::Command(command) =
-				serde_json::from_str(&raw).expect("notification fixture must be valid")
-			else {
-				panic!("command")
-			};
-
-			assert_eq!(command.idempotency_key.as_str(), "notification-once");
-			assert_eq!(command.expected_revision, Some(EntityRevision(1)));
-			assert!(
-				matches!(&command.payload, CommandPayload::SendAccountRecoveryNudge { source, action: AccountRecoveryAction::NotifyOwner } if **source == notification_source())
-			);
-
-			if mode != "drop-before-receipt" {
-				if mode != "missing-receipt" {
-					socket
-						.send(typed(ServerMessage::CommandReceipt(CommandReceipt {
-							version: CURRENT_VERSION,
-							server_id: ServerId::new(SERVER_ID)
-								.expect("notification fixture must be valid"),
-							client_command_id: command.client_command_id.clone(),
-							idempotency_key: command.idempotency_key.clone(),
-							disposition: ReceiptDisposition::Executed,
-							original_client_command_id: command.client_command_id.clone(),
-						})))
-						.await
-						.expect("notification fixture must be valid");
-				}
-				if mode != "drop-after-receipt" {
-					socket
-						.send(typed(ServerMessage::CommandResult(CommandResultEnvelope {
-							version: CURRENT_VERSION,
-							server_id: ServerId::new(SERVER_ID)
-								.expect("notification fixture must be valid"),
-							client_command_id: command.client_command_id,
-							idempotency_key: command.idempotency_key,
-							outcome: CommandOutcome::Succeeded,
-							entity_revision: Some(EntityRevision(if mode == "wrong-revision" {
-								2
-							} else {
-								1
-							})),
-							payload: Some(ResultPayload::AccountRecoveryNudge {
-								account_id: EntityId::new(if mode == "wrong-account" {
-									"40000000-0000-4000-8000-000000000002"
-								} else {
-									"40000000-0000-4000-8000-000000000001"
-								})
-								.expect("notification fixture must be valid"),
-								operation_key: IdempotencyKey::new(if mode == "wrong-key" {
-									"other-notification"
-								} else {
-									"notification-once"
-								})
-								.expect("notification fixture must be valid"),
-								status: AccountRecoveryNudgeStatus::Sent,
-							}),
-							error: None,
-						})))
-						.await
-						.expect("notification fixture must be valid");
-				}
-			}
-
-			drop(socket);
-
-			assert!(
-				time::timeout(Duration::from_millis(30), listener.accept()).await.is_err(),
-				"notification transport must not reconnect to retry"
-			);
-
-			listener.cleanup().expect("notification fixture must be valid");
-		});
-		let result = AccountClient::new(profile)
-			.send_recovery_nudge(
-				notification_source(),
-				AccountRecoveryAction::NotifyOwner,
-				IdempotencyKey::new("notification-once")
-					.expect("notification fixture must be valid"),
-			)
-			.await
-			.expect("notification fixture must be valid");
-
-		task.await.expect("notification fixture must be valid");
-
-		result
-	}
-
-	#[tokio::test]
-	async fn notification_command_requires_bound_receipt_and_never_retries_uncertainty() {
-		for mode in [
-			"good",
-			"wrong-key",
-			"wrong-account",
-			"wrong-revision",
-			"missing-receipt",
-			"drop-before-receipt",
-			"drop-after-receipt",
-		] {
-			let response = notification_command_exchange(mode).await;
-
-			if mode == "good" {
-				assert!(
-					matches!(response, AccountCommandResponse::Applied { result, .. } if matches!(*result, ResultPayload::AccountRecoveryNudge { status: AccountRecoveryNudgeStatus::Sent, .. }))
-				);
-			} else {
-				assert!(
-					matches!(response, AccountCommandResponse::PotentiallyDispatched { .. }),
-					"{mode}"
-				);
-			}
-		}
-	}
-
-	#[tokio::test]
-	async fn notification_status_transport_rejects_other_account_purpose_or_key() {
-		let expected_account = "40000000-0000-4000-8000-000000000001";
-
-		for (account, action, key, accepted) in [
-			(expected_account, AccountRecoveryAction::NotifyOwner, "requested-key", true),
-			(
-				"40000000-0000-4000-8000-000000000002",
-				AccountRecoveryAction::NotifyOwner,
-				"requested-key",
-				false,
-			),
-			(expected_account, AccountRecoveryAction::RequestIncrease, "requested-key", false),
-			(expected_account, AccountRecoveryAction::NotifyOwner, "foreign-key", false),
-		] {
-			let (temp, authority) = local_transport();
-			let mut listener = authority.bind().await.unwrap();
-			let server = tokio::spawn(async move {
-				let _temp = temp;
-				let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap())
-					.await
-					.unwrap();
-				let _ = socket.next().await;
-
-				for frame in initial(SERVER_ID) {
-					socket.send(frame).await.unwrap();
-				}
-
-				let Message::Text(raw) = socket.next().await.unwrap().unwrap() else {
-					panic!("query")
-				};
-				let ClientMessage::Query(query) = serde_json::from_str(&raw).unwrap() else {
-					panic!("query")
-				};
-
-				assert!(matches!(
-					query.payload,
-					QueryPayload::GetAccountRecoveryNudge {
-						action: AccountRecoveryAction::NotifyOwner,
-						operation_key: Some(_),
-						..
-					}
-				));
-
-				socket
-					.send(typed(ServerMessage::QueryResult(QueryResultEnvelope {
-						version: CURRENT_VERSION,
-						server_id: ServerId::new(SERVER_ID).unwrap(),
-						query_id: query.query_id,
-						payload: QueryResultPayload::AccountRecoveryNudge(
-							AccountRecoveryNudgeResult::Found(AccountRecoveryNudgeOperation {
-								account_id: EntityId::new(account).unwrap(),
-								account_revision: EntityRevision(1),
-								action,
-								operation_key: IdempotencyKey::new(key).unwrap(),
-								reserved_at_unix_micros: 100,
-								outcome: AccountRecoveryNudgeStatus::Uncertain,
-							}),
-						),
-					})))
-					.await
-					.unwrap();
-
-				drop(socket);
-
-				listener.cleanup().unwrap();
-			});
-			let profile = ClientProfile::fixture(authority, ServerId::new(SERVER_ID).unwrap());
-			let result = AccountClient::new(profile)
-				.recovery_nudge_status(
-					EntityId::new(expected_account).unwrap(),
-					AccountRecoveryAction::NotifyOwner,
-					Some(IdempotencyKey::new("requested-key").unwrap()),
-				)
-				.await;
-
-			assert_eq!(result.is_ok(), accepted);
-
-			server.await.unwrap();
-		}
 	}
 
 	#[tokio::test]

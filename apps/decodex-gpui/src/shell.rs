@@ -4357,8 +4357,6 @@ fn account_login_failure_message(failure: decodex_protocol::AccountLoginFailure)
 			"Could not access saved sign-ins. Open Diagnostics.",
 		decodex_protocol::AccountLoginFailure::ServiceUnavailable =>
 			"Sign-in service unavailable. Restart Decodex to reconnect.",
-		decodex_protocol::AccountLoginFailure::UnsupportedPlan =>
-			account_rejection_label(AccountCommandRejectionDto::UnsupportedPlan),
 		decodex_protocol::AccountLoginFailure::ProviderAlreadyEnrolled =>
 			"Account already added. Choose another account on the sign-in page.",
 		decodex_protocol::AccountLoginFailure::OutcomeUnknown =>
@@ -4496,7 +4494,6 @@ fn account_pool_summary(
 	let index = presentation.index;
 	let enabled = account.enabled;
 	let needs_login = account_needs_login(account);
-	let unsupported = account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
 	let quota_windows = presentation
 		.quotas
 		.into_iter()
@@ -4505,8 +4502,7 @@ fn account_pool_summary(
 		.collect::<Vec<_>>();
 	let credits =
 		quota_meter::credit_summary(account.credits.as_ref(), ui_theme::rgb(ui_theme::TEXT_MUTED));
-	let show_usage =
-		!needs_login && !unsupported && (!quota_windows.is_empty() || credits.is_some());
+	let show_usage = !needs_login && (!quota_windows.is_empty() || credits.is_some());
 	let header = gpui::div()
 		.id(("account-summary", index))
 		.min_h(gpui::px(28.))
@@ -4521,12 +4517,12 @@ fn account_pool_summary(
 		.child(
 			ui_theme::inline_action_group()
 				.when(
-					!needs_login && !unsupported
+					!needs_login
 						|| presentation.codex_switch.current
 						|| presentation.codex_switch.pending,
 					|row| row.child(account_codex_switch_control(account, &presentation, cx)),
 				)
-				.when(!needs_login && !unsupported, |row| {
+				.when(!needs_login, |row| {
 					row.child(account_power_control(
 						account,
 						index,
@@ -4777,8 +4773,7 @@ fn account_management_actions(
 	cx: &mut Context<Shell>,
 ) -> AnyElement {
 	let index = presentation.index;
-	let needs_login = account_needs_login(account)
-		|| account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
+	let needs_login = account_needs_login(account);
 	let login_account_id = account.account_id.clone();
 	let logout_account_id = account.account_id.clone();
 	let login_account_revision = account.account_revision;
@@ -4936,7 +4931,6 @@ fn account_row_action(
 fn account_readiness_label(readiness: AccountLifecycleReadinessDto) -> &'static str {
 	match readiness {
 		AccountLifecycleReadinessDto::Ready => "Ready",
-		AccountLifecycleReadinessDto::UnsupportedPlan => "Plan not supported",
 		AccountLifecycleReadinessDto::CredentialAbsent => "Sign-in required",
 		AccountLifecycleReadinessDto::StoreUnavailable => "Sign-in unavailable",
 		AccountLifecycleReadinessDto::StoreMismatch => "Saved account mismatch",
@@ -4965,7 +4959,7 @@ fn account_command_label(command: AccountCommandState) -> Option<&'static str> {
 fn account_rejection_label(rejection: AccountCommandRejectionDto) -> &'static str {
 	match rejection {
 		AccountCommandRejectionDto::UnsupportedPlan =>
-			"Use a Plus, Pro, Pro (More), Pro (Max), or Team account.",
+			"The previous account change was declined. Try again.",
 		AccountCommandRejectionDto::CodexIsRunning => "Quit ChatGPT or Codex, then switch again.",
 		AccountCommandRejectionDto::OperationUnsettled =>
 			"An account change is in progress. Try again shortly.",

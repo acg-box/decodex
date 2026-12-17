@@ -290,7 +290,7 @@ impl AccountService {
 	pub async fn list(&self) -> Result<Vec<AccountInspection>, AccountLifecycleError> {
 		let accounts = self.store.read_account_registry(None, MAX_ACCOUNT_READ).await?;
 
-		Ok(accounts.into_iter().map(|account| self.inspect_record(account)).collect())
+		Ok(accounts.into_iter().map(Self::inspect_record).collect())
 	}
 
 	/// Inspect one account without exposing credential material.
@@ -300,23 +300,10 @@ impl AccountService {
 	) -> Result<AccountInspection, AccountLifecycleError> {
 		let account = self.load_account(account_id).await?;
 
-		Ok(self.inspect_record(account))
+		Ok(Self::inspect_record(account))
 	}
 
-	fn inspect_record(&self, mut account: AccountRecord) -> AccountInspection {
-		// Credential rotation can change the plan without changing provider health or
-		// store agreement. Do not present that credential as ready for new work.
-		if matches!(
-			account.lifecycle_readiness,
-			AccountLifecycleReadiness::Ready | AccountLifecycleReadiness::CallbackCapabilityUnready
-		) && let Some(binding) = &account.credential
-			&& matches!(
-				self.read_supported_credential(&account.account_id, binding),
-				Err(AccountLifecycleError::UnsupportedPlan)
-			) {
-			account.lifecycle_readiness = AccountLifecycleReadiness::UnsupportedPlan;
-		}
-
+	fn inspect_record(account: AccountRecord) -> AccountInspection {
 		AccountInspection { readiness: account.lifecycle_readiness, account }
 	}
 
@@ -633,7 +620,7 @@ impl AccountService {
 	{
 		let target = projection_binding(&target_account, command.expected_account_revision)
 			.and_then(|binding| {
-				let stored = self.read_supported_credential(command.account_id, binding)?;
+				let stored = self.credentials.read_exact(command.account_id, binding)?;
 				Ok((binding, stored))
 			});
 		let (target_binding, target_credential) = match target {
@@ -1096,7 +1083,7 @@ impl AccountService {
 	) -> Result<Option<(i64, String)>, AccountLifecycleError> {
 		let account = self.load_account(account_id).await?;
 		let binding = projection_binding(&account, expected_revision)?;
-		let stored = self.read_supported_credential(account_id, binding)?;
+		let stored = self.credentials.read_exact(account_id, binding)?;
 		if !shared_auth_matches(binding, &stored, snapshot) {
 			return Ok(None);
 		}
@@ -1116,7 +1103,9 @@ impl AccountService {
 			.map_err(SharedAuthProjectionError::Rejected)?
 			.clone();
 		let stored = self
-			.read_supported_credential(account_id, &binding)
+			.credentials
+			.read_exact(account_id, &binding)
+			.map_err(AccountLifecycleError::from)
 			.map_err(SharedAuthProjectionError::Rejected)?;
 
 		if !stored.bundle().is_personal_access_token() {
@@ -1316,10 +1305,6 @@ impl AccountService {
 			+ Send
 			+ 'static,
 	{
-		if let Err(error) = require_supported_plan(&bundle) {
-			return self.complete_account_command_error(lease, error, build_response).await;
-		}
-
 		let resolution = self.store.resolve_account_enrollment(&account_id, &provider).await?;
 		let (resolved_account_id, expected_account_revision, previous_credential) =
 			match &resolution {
@@ -2349,8 +2334,6 @@ impl AccountService {
 		)
 		.await?;
 
-		require_supported_plan(&imported.bundle)?;
-
 		let target = reauthentication_target(&current, account_id, operation_id, &imported)?;
 
 		self.credentials.read_exact(account_id, &current)?;
@@ -2814,18 +2797,8 @@ impl AccountService {
 				.await?,
 		)?;
 
-		match self
-			.commit_and_project_refresh_result(operation_id, account_id, None, projected_source)
-			.await
-		{
-			Ok(_) => {},
-			Err(error @ AccountLifecycleError::UnsupportedPlan) => {
-				// The provider can rotate credentials while changing the plan. Keep the
-				// committed successor, then finish the command with a definite refusal.
-				return self.complete_account_command_error(lease, error, build_response).await;
-			},
-			Err(error) => return Err(error),
-		}
+		self.commit_and_project_refresh_result(operation_id, account_id, None, projected_source)
+			.await?;
 
 		self.complete_account_operation_success(
 			lease,
@@ -2843,7 +2816,7 @@ impl AccountService {
 		binding: &CredentialBinding,
 		callback_generation: Option<(&ProcessGenerationId, &ProcessGenerationAccountBinding)>,
 	) -> Result<ChatgptTokenProjection, AccountLifecycleError> {
-		let stored = self.read_supported_credential(account_id, binding)?;
+		let stored = self.credentials.read_exact(account_id, binding)?;
 
 		// The refresh state machine mirrors a successor only when it proved that this exact
 		// account bundle was the shared source. This projection helper itself stays file-agnostic.
@@ -2913,7 +2886,7 @@ impl AccountService {
 			return Err(AccountLifecycleError::StaleAccount);
 		}
 
-		let stored = self.read_supported_credential(account_id, binding)?;
+		let stored = self.credentials.read_exact(account_id, binding)?;
 
 		if let Some(source) = projected_source {
 			let _ = self.shared_auth.project_exact_source(
@@ -4590,9 +4563,6 @@ impl AccountService {
 
 		match account.lifecycle_readiness {
 			AccountLifecycleReadiness::Ready => {},
-			AccountLifecycleReadiness::UnsupportedPlan => {
-				return Err(AccountSelectionRecovery::UseSupportedPlan);
-			},
 			AccountLifecycleReadiness::CredentialAbsent => {
 				return Err(AccountSelectionRecovery::EnrollCredentials);
 			},
@@ -4611,27 +4581,11 @@ impl AccountService {
 		let binding =
 			account.credential.as_ref().ok_or(AccountSelectionRecovery::EnrollCredentials)?;
 
-		self.read_supported_credential(&account.account_id, binding).map_err(
-			|error| match error {
-				AccountLifecycleError::UnsupportedPlan =>
-					AccountSelectionRecovery::UseSupportedPlan,
-				_ => AccountSelectionRecovery::RepairCredentialStore,
-			},
-		)?;
+		self.credentials
+			.read_exact(&account.account_id, binding)
+			.map_err(|_| AccountSelectionRecovery::RepairCredentialStore)?;
 
 		quota_selection_score(account, now_unix_micros)
-	}
-
-	fn read_supported_credential(
-		&self,
-		account_id: &AccountId,
-		binding: &CredentialBinding,
-	) -> Result<StoredCredential, AccountLifecycleError> {
-		let stored = self.credentials.read_exact(account_id, binding)?;
-
-		require_supported_plan(stored.bundle())?;
-
-		Ok(stored)
 	}
 
 	async fn read_exact_for_admission(
@@ -4719,8 +4673,6 @@ impl AccountService {
 	) -> Result<StoredCredential, AccountLifecycleError> {
 		match self.credentials.read_exact(&account.account_id, binding) {
 			Ok(stored) => {
-				require_supported_plan(stored.bundle())?;
-
 				self.store
 					.observe_account_store(
 						&account.account_id,
@@ -5301,8 +5253,6 @@ pub enum AccountLifecycleError {
 	CoordinatorUnavailable,
 	/// Credential import input is unsafe or malformed.
 	CredentialImport,
-	/// The observed plan is outside the current product scope or is absent.
-	UnsupportedPlan,
 	/// Official Codex or ChatGPT is running.
 	CodexIsRunning,
 	/// The shared auth file cannot be read safely.
@@ -5337,8 +5287,6 @@ impl Display for AccountLifecycleError {
 			Self::InvalidOperation => "account lifecycle operation invalid",
 			Self::CoordinatorUnavailable => "account lifecycle coordinator unavailable",
 			Self::CredentialImport => "account credential source unavailable",
-			Self::UnsupportedPlan =>
-				"only Plus, Pro, Pro (More), Pro (Max), and Team accounts are supported",
 			Self::CodexIsRunning => "Codex or ChatGPT is running",
 			Self::AuthFileUnreadable => "shared auth file is unreadable",
 			Self::AuthSourceAccountUnknown => "shared login account is not enrolled",
@@ -5444,16 +5392,6 @@ pub(crate) fn rejected_refresh_recovery(account: &AccountRecord) -> Option<&Acco
 		.map(|operation| &operation.operation_id)
 }
 
-/// Classify only the native plans admitted by the current Decodex product scope.
-/// Native plan names are case-insensitive; absent and unknown names stay unsupported.
-pub(crate) fn account_plan_is_workspace(plan: Option<&str>) -> Option<bool> {
-	match plan?.to_ascii_lowercase().as_str() {
-		"team" => Some(true),
-		"plus" | "pro" | "prolite" | "promax" => Some(false),
-		_ => None,
-	}
-}
-
 fn codex_auth_projection_digest(account: &AccountRecord, binding: &CredentialBinding) -> String {
 	let digest = Sha256::new()
 		.chain_update(CODEX_AUTH_PROJECTION_DOMAIN)
@@ -5547,12 +5485,6 @@ fn operation_id_from_digest(digest: &[u8]) -> Result<AccountOperationId, Account
 		bytes[15],
 	))
 	.map_err(|_| AccountLifecycleError::InvalidOperation)
-}
-
-fn require_supported_plan(bundle: &CredentialSecretBundle) -> Result<(), AccountLifecycleError> {
-	account_plan_is_workspace(bundle.plan_type())
-		.map(|_| ())
-		.ok_or(AccountLifecycleError::UnsupportedPlan)
 }
 
 pub(crate) fn account_quota_exhausted(account: &AccountRecord, now: i64) -> bool {
@@ -7510,11 +7442,16 @@ mod tests {
 	}
 
 	fn recovery_usage(title: &str) -> AccountApiUsage {
-		decodex_codex::decode_account_api_usage(serde_json::json!({
-			"account_id":"observed-account","user_id":"fixture-user","plan_type":"team",
-			"rate_limit":{},"rate_limit_upsell":{"banner_type":"limit","title":title,
-			"description":"Ask your workspace owner","ctas":[{"action":"notify_owner","label":"Notify owner"}]}
-		}).to_string().as_bytes()).unwrap()
+		decodex_codex::decode_account_api_usage(
+			serde_json::json!({
+				"account_id":"observed-account","user_id":"fixture-user","plan_type":"pro",
+				"rate_limit":{},"rate_limit_upsell":{"banner_type":"limit","title":title,
+				"description":"Check your usage.","ctas":[{"action":"view_usage","label":"View usage"}]}
+			})
+			.to_string()
+			.as_bytes(),
+		)
+		.unwrap()
 	}
 
 	fn route_pat_bundle(index: i32) -> CredentialSecretBundle {
@@ -8122,17 +8059,15 @@ mod tests {
 		let source = observations.recovery(&entity, EntityRevision(revision as u64)).await;
 
 		assert!(matches!(
-			observations.prepare_recovery(&source, AccountRecoveryAction::NotifyOwner).await,
+			observations.prepare_recovery(&source, AccountRecoveryAction::ViewUsage).await,
 			AccountRecoveryPreparation::Ready {
-				destination: AccountRecoveryDestination::RequestCredits,
+				destination: AccountRecoveryDestination::OpenUrl(_),
 				..
 			}
 		));
 		assert!(
 			matches!(
-				observations
-					.prepare_recovery(&source, AccountRecoveryAction::RequestIncrease)
-					.await,
+				observations.prepare_recovery(&source, AccountRecoveryAction::ResetUsage).await,
 				AccountRecoveryPreparation::Unavailable
 			),
 			"unoffered action must not be substituted"
@@ -8141,7 +8076,7 @@ mod tests {
 		observations.invalidate_account(&account).await;
 
 		assert!(matches!(
-			observations.prepare_recovery(&source, AccountRecoveryAction::NotifyOwner).await,
+			observations.prepare_recovery(&source, AccountRecoveryAction::ViewUsage).await,
 			AccountRecoveryPreparation::Unavailable
 		));
 
@@ -8157,7 +8092,7 @@ mod tests {
 
 		assert!(
 			matches!(
-				observations.prepare_recovery(&source, AccountRecoveryAction::NotifyOwner).await,
+				observations.prepare_recovery(&source, AccountRecoveryAction::ViewUsage).await,
 				AccountRecoveryPreparation::Unavailable
 			),
 			"changed copy invalidates an old click even at the same account revision"
@@ -8166,15 +8101,15 @@ mod tests {
 		let current = observations.recovery(&entity, EntityRevision(revision as u64)).await;
 
 		assert!(matches!(
-			observations.prepare_recovery(&current, AccountRecoveryAction::NotifyOwner).await,
+			observations.prepare_recovery(&current, AccountRecoveryAction::ViewUsage).await,
 			AccountRecoveryPreparation::Ready {
-				destination: AccountRecoveryDestination::RequestCredits,
+				destination: AccountRecoveryDestination::OpenUrl(_),
 				..
 			}
 		));
 
 		let identity =
-			CommandIdentity::new("disable-before-nudge", b"disable fixture account").unwrap();
+			CommandIdentity::new("disable-before-recovery", b"disable fixture account").unwrap();
 		let AccountCommandReceiptClaim::Owned(lease) = store
 			.reserve_account_command(
 				&identity,
@@ -8200,7 +8135,7 @@ mod tests {
 		assert!(!disabled.enabled);
 		assert!(disabled.revision > revision);
 		assert!(matches!(
-			observations.prepare_recovery(&current, AccountRecoveryAction::NotifyOwner).await,
+			observations.prepare_recovery(&current, AccountRecoveryAction::ViewUsage).await,
 			AccountRecoveryPreparation::Unavailable
 		));
 		assert!(matches!(
@@ -8211,7 +8146,7 @@ mod tests {
 		let restarted = AccountObservationService::new(service, None, None, None);
 
 		assert!(matches!(
-			restarted.prepare_recovery(&current, AccountRecoveryAction::NotifyOwner).await,
+			restarted.prepare_recovery(&current, AccountRecoveryAction::ViewUsage).await,
 			AccountRecoveryPreparation::Unavailable
 		));
 		assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 0);

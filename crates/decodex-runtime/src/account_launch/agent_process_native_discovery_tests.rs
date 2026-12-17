@@ -7,9 +7,7 @@ use tokio::{
 	time,
 };
 
-use crate::account_launch::agent_process::native_tests::{
-	Child, ClientError, Duration, NativeSession, Value,
-};
+use crate::account_launch::agent_process::native_tests::{Child, Duration, NativeSession, Value};
 
 struct NativeChild(Child);
 impl Drop for NativeChild {
@@ -243,69 +241,6 @@ async fn installed_native_permission_catalog_uses_each_requested_working_directo
 			profiles.iter().find(|profile| profile.id == "scoped").unwrap().allowed,
 			allowed
 		);
-	}
-
-	assert_eq!(fs::read_to_string(home.join("config.toml")).unwrap(), config);
-}
-
-#[tokio::test]
-#[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated enterprise MCP policy"]
-async fn installed_native_enterprise_mcp_requires_thread_and_rejects_project_downgrade() {
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
-	let root = tempfile::tempdir().unwrap();
-	let home = root.path().join("home");
-	let project = root.path().join("project");
-
-	fs::create_dir(&home).unwrap();
-	fs::create_dir_all(project.join(".codex")).unwrap();
-	fs::create_dir(project.join(".git")).unwrap();
-
-	let project = project.canonicalize().unwrap();
-	let config = format!(
-		r#"
-cli_auth_credentials_store = "file"
-[projects.{}]
-trust_level = "trusted"
-[features]
-use_xaa = true
-[mcp_enterprise_managed_auth.idp]
-issuer = "https://idp.invalid"
-client_id = "synthetic-enterprise"
-[mcp_servers.enterprise]
-url = "https://resource.invalid/mcp"
-auth = "ema_auth"
-"#,
-		serde_json::to_string(&project).unwrap()
-	);
-
-	fs::write(home.join("config.toml"), &config).unwrap();
-
-	for _ in 0..2 {
-		fs::write(project.join(".codex/config.toml"), "").unwrap();
-
-		let session = NativeSession::start(&binary, &home);
-
-		time::timeout(Duration::from_secs(30), async {
-			let login = session.client.request("mcpServer/oauth/login", serde_json::json!({"name":"enterprise"})).await;
-
-			assert!(matches!(&login, Err(ClientError::Remote(error)) if error.code == -32_600 && error.message.contains("requires a connected thread")), "missing thread: {login:?}");
-
-			for change in [
-				"auth = \"oauth\"",
-				"auth = \"chatgpt\"",
-				"url = \"https://other.invalid/mcp\"",
-				"oauth_resource = \"https://other.invalid\"",
-				"scopes = [\"admin\"]",
-				"oauth.client_id = \"other-client\"",
-				"oauth.authorization_server_issuer = \"https://other.invalid\"",
-			] {
-				fs::write(project.join(".codex/config.toml"), format!("[mcp_servers.enterprise]\n{change}\n")).unwrap();
-
-				let result = session.client.thread_start(serde_json::json!({"cwd":project,"approvalPolicy":"never","sandbox":"read-only"})).await;
-
-				assert!(matches!(&result, Err(ClientError::Remote(error)) if error.message.contains("one non-project config layer")), "project override {change}: {result:?}");
-			}
-		}).await.unwrap();
 	}
 
 	assert_eq!(fs::read_to_string(home.join("config.toml")).unwrap(), config);
