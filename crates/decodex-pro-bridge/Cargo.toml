@@ -9,8 +9,10 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+base64            = { workspace = true }
 clap              = { workspace = true }
 futures-util      = { workspace = true }
+png               = { workspace = true }
 pulldown-cmark    = { workspace = true }
 serde             = { workspace = true }
 serde_json        = { workspace = true }

@@ -48,3 +48,14 @@ guard page.objectForKeyedSubscript("pageDone")?.toBool() == true else { fatalErr
 let pageError = page.objectForKeyedSubscript("pageError")?.toString() ?? ""
 guard pageError.isEmpty else { fputs(pageError + "\n", stderr); exit(1) }
 print("Research editor isolation preserves original drafts and unrelated storage")
+
+let images = JSContext()!
+var imageFailure = ""
+images.exceptionHandler = { _, error in
+    imageFailure = error?.toString() ?? "Answer image checks failed"
+}
+let reader = try String(contentsOf: directory.appendingPathComponent("assets/answer-images.js"), encoding: .utf8)
+let imageFixture = try String(contentsOf: directory.appendingPathComponent("tests/answer_images_fixture.js"), encoding: .utf8)
+images.evaluateScript(imageFixture.replacingOccurrences(of: "SCRIPT", with: reader))
+guard imageFailure.isEmpty else { fputs(imageFailure + "\n", stderr); exit(1) }
+print("Research images stay within the completed answer and export limits")

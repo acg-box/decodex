@@ -8,7 +8,7 @@ use tokio::{
 };
 
 use crate::{
-	Answer, Phase, ProBridge, Receipt, Request, Result,
+	Answer, Phase, ProBridge, Receipt, Request, Result, answer_images,
 	chrome::Chrome,
 	events,
 	page::{self, Message, Observation},
@@ -320,6 +320,14 @@ async fn work(
 
 	// Closing a waiter must not cancel research. Keep an incomplete tab for recovery.
 	if result.is_ok() {
+		// Publish Complete only after the optional images are ready. A slow or
+		// inaccessible chart must never prevent delivery of the verified answer.
+		let _ = time::timeout(
+			Duration::from_secs(3),
+			answer_images::capture(&mut browser, &bridge.root, &record),
+		)
+		.await;
+		store.save(&record)?;
 		let _ = browser.close_completed_tab().await;
 	}
 
@@ -422,13 +430,11 @@ async fn execute(
 			record.receipt.execution = Some(identity.clone());
 		}
 
-		let complete = reconcile(record, &observed)?;
-
+		if reconcile(record, &observed)? {
+			return Ok(());
+		}
 		if before != serde_json::to_vec(&record.receipt).map_err(|e| e.to_string())? {
 			store.save(record)?;
-		}
-		if complete {
-			return Ok(());
 		}
 		if observed.notices.iter().any(|notice| notice.contains("Resume stream unavailable")) {
 			return Err("ChatGPT could not resume its response stream. The saved request is retained and will not be resent.".into());
