@@ -2,8 +2,10 @@
 
 use std::{env, fs, path::PathBuf, process::ExitCode, time::Duration};
 
+use base64 as _;
 use clap::{Parser, Subcommand};
 use futures_util as _;
+use png as _;
 use pulldown_cmark as _;
 use serde as _;
 use serde::Serialize;

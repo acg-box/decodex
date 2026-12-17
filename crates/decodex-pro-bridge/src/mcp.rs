@@ -12,7 +12,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
-use crate::{Config, Delivery, Phase, ProBridge, Project, Receipt, Request, Result};
+use crate::{
+	Config, Delivery, Phase, ProBridge, Project, Receipt, Request, Result,
+	answer_images::{self, Images},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -106,8 +109,7 @@ pub async fn serve(root: &Path) -> Result<()> {
 			Some("ping") => serde_json::json!({}),
 			Some("tools/list") => serde_json::json!({"tools":tools()}),
 			Some("tools/call") => match call(&bridge, root, &executable, &request["params"]) {
-				Ok(value) =>
-					serde_json::json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false}),
+				Ok(result) => result,
 				Err(error) =>
 					serde_json::json!({"content":[{"type":"text","text":error}],"isError":true}),
 			},
@@ -135,7 +137,8 @@ fn call(bridge: &ProBridge, root: &Path, executable: &Path, params: &Value) -> R
 	let args = &params["arguments"];
 	let id = args["id"].as_str().ok_or("A saved request ID is required")?;
 
-	match params["name"].as_str() {
+	let mut images = Ok(Images::default());
+	let value = match params["name"].as_str() {
 		Some("pro_research") => {
 			let request = serde_json::from_value::<Input>(args.clone())
 				.map_err(|e| e.to_string())?
@@ -148,10 +151,55 @@ fn call(bridge: &ProBridge, root: &Path, executable: &Path, params: &Value) -> R
 		Some("pro_resume") =>
 			asynchronous_receipt(start_worker(executable, root, id, &bridge.config)?),
 		Some("pro_status") => serde_json::to_value(bridge.status(id)?).map_err(|e| e.to_string()),
-		Some("pro_result") =>
-			Ok(serde_json::json!({"receipt":bridge.status(id)?,"answer":bridge.read(id)?})),
+		Some("pro_result") => {
+			let include = match args.get("includeImages") {
+				None => true,
+				Some(value) => value.as_bool().ok_or("includeImages must be true or false.")?,
+			};
+			let (receipt, answer) = bridge.completed(id)?;
+
+			if include {
+				images = answer_images::load(root, &receipt, &answer);
+			}
+
+			Ok(serde_json::json!({"receipt":receipt,"answer":answer}))
+		},
 		_ => Err("Unknown research tool".into()),
+	}?;
+
+	Ok(output(value, images))
+}
+
+fn output(mut value: Value, images: Result<Images>) -> Value {
+	let mut content = Vec::new();
+
+	match images {
+		Ok(Images { images, mut omitted }) if !images.is_empty() || omitted > 0 => {
+			// Count both JSON copies. Leave 1 MiB of the 8 MiB native frame for
+			// the envelope, summary and block headers. Never shorten the answer.
+			let json = value.to_string();
+			let size = json.len() + Value::String(json).to_string().len();
+			let mut budget = (7 * 1_024 * 1_024_usize).saturating_sub(size);
+
+			for data in images {
+				if data.len() > budget {
+					omitted = omitted.saturating_add(1);
+					continue;
+				}
+
+				budget -= data.len();
+				content
+					.push(serde_json::json!({"type":"image","mimeType":"image/png","data":data}));
+			}
+
+			value["imageSummary"] = serde_json::json!({"included":content.len(),"omitted":omitted});
+		},
+		Ok(_) => {},
+		Err(_) => value["imageSummary"] = serde_json::json!({"unavailable":true}),
 	}
+
+	content.insert(0, serde_json::json!({"type":"text","text":value.to_string()}));
+	serde_json::json!({"content":content,"structuredContent":value,"isError":false})
 }
 
 fn asynchronous_receipt(receipt: Receipt) -> Result<Value> {
@@ -168,7 +216,7 @@ fn tools() -> Vec<Value> {
 	[
 		("pro_research", "Ask ChatGPT Pro an authorized research question. Provide prompt or promptFile, with optional contextFile for selected source material. Auto sends short input inline and input above 128 KiB as one UTF-8 attachment; delivery can override this. Files are read once and saved immutably. project uses a stable Decodex ID and name; omission uses General. previous continues a completed request and inherits its project and earlier attachments. Returns a durable ID immediately.", serde_json::json!({"id":identity,"prompt":{"type":"string","minLength":1},"promptFile":{"type":"string","description":"Absolute UTF-8 question-file path; not an attachment selector."},"contextFile":{"type":"string","description":"Absolute UTF-8 source-file path. Read once; large material is attached by default."},"delivery":{"type":"string","enum":["auto","inline","attachment"],"default":"auto","description":"Auto uses a 128 KiB UTF-8 byte threshold, not a token limit. Use inline for acknowledged source parts."},"project":{"type":"object","properties":{"id":{"type":"string","minLength":1},"name":{"type":"string","minLength":1}},"required":["id","name"],"additionalProperties":false},"previous":{"type":["string","null"]}}), vec!["id"]),
 		("pro_status", "Read saved research state without reconnecting or sending a message.", serde_json::json!({"id":identity}), vec!["id"]),
-		("pro_result", "Read the complete saved answer, code, links, conversation URL and execution identity.", serde_json::json!({"id":identity}), vec!["id"]),
+		("pro_result", "Read the complete saved answer, code, links, conversation URL, execution identity and available images from the reply.", serde_json::json!({"id":identity,"includeImages":{"type":"boolean","default":true,"description":"Set to false to read the result without images. Reading never opens Chrome or follows links."}}), vec!["id"]),
 		("pro_resume", "Recover the saved request after a disconnect or timeout. Does not resend uncertain input.", serde_json::json!({"id":identity}), vec!["id"]),
 	].into_iter().map(|(name, description, properties, required)| serde_json::json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})).collect()
 }
@@ -177,10 +225,103 @@ fn tools() -> Vec<Value> {
 mod tests {
 	use std::fs;
 
+	use serde_json::{Value, json};
+
 	use crate::{
+		Answer, Phase,
+		answer_images::Images,
 		mcp::{self, Config, Delivery, Input, ProBridge},
 		store,
 	};
+
+	#[test]
+	fn result_images_are_optional_and_old_answers_keep_their_wire_format() {
+		let catalog = mcp::tools();
+		let schema =
+			&catalog.iter().find(|tool| tool["name"] == "pro_result").unwrap()["inputSchema"];
+
+		assert_eq!(schema["properties"]["includeImages"]["default"], true);
+		assert_eq!(schema["required"], json!(["id"]));
+
+		let root = tempfile::tempdir().unwrap();
+		let bridge = ProBridge::new(Config::default(), root.path()).unwrap();
+		let store = store::Store::open(root.path()).unwrap();
+		let input: Input =
+			serde_json::from_value(json!({"id":"one","prompt":"Check a chart."})).unwrap();
+		let mut record = store.prepare(input.request().unwrap()).unwrap();
+		let read = |args: Value| {
+			mcp::call(
+				&bridge,
+				root.path(),
+				root.path(),
+				&json!({"name":"pro_result","arguments":args}),
+			)
+		};
+
+		assert!(read(json!({"id":"one"})).is_err());
+
+		record.receipt.phase = Phase::Complete;
+		record.answer = Some(Answer {
+			message_id: "reply".into(),
+			text: "The chart compares ages.".into(),
+			code_blocks: Vec::new(),
+			links: Vec::new(),
+		});
+		store.save(&record).unwrap();
+
+		let value = json!({"receipt":record.receipt,"answer":record.answer});
+		let expected = json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false});
+
+		assert_eq!(read(json!({"id":"one"})).unwrap(), expected);
+		assert_eq!(read(json!({"id":"one","includeImages":false})).unwrap(), expected);
+		assert!(read(json!({"id":"one","includeImages":"false"})).is_err());
+	}
+
+	#[test]
+	fn mixed_result_keeps_images_out_of_the_answer_and_its_text_fallback() {
+		let value =
+			json!({"receipt":{"id":"one"},"answer":{"messageId":"reply","text":"A chart."}});
+		let images = Images { images: vec!["Zmlyc3Q=".into(), "c2Vjb25k".into()], omitted: 1 };
+		let result = mcp::output(value.clone(), Ok(images));
+		let mut expected = value;
+
+		expected["imageSummary"] = json!({"included":2,"omitted":1});
+		assert_eq!(result["structuredContent"], expected);
+		assert_eq!(
+			result["content"],
+			json!([
+				{"type":"text","text":expected.to_string()},
+				{"type":"image","mimeType":"image/png","data":"Zmlyc3Q="},
+				{"type":"image","mimeType":"image/png","data":"c2Vjb25k"}
+			])
+		);
+	}
+
+	#[test]
+	fn image_failure_keeps_the_answer_without_exposing_diagnostics() {
+		let value = json!({"receipt":{"id":"one"},"answer":{"text":"Full answer"}});
+		let result = mcp::output(value.clone(), Err("private-file-path".into()));
+
+		assert_eq!(result["isError"], false);
+		assert_eq!(result["structuredContent"]["answer"], value["answer"]);
+		assert_eq!(result["structuredContent"]["imageSummary"], json!({"unavailable":true}));
+		assert_eq!(result["content"].as_array().unwrap().len(), 1);
+		assert_eq!(result["content"][0]["text"], result["structuredContent"].to_string());
+		assert!(!result.to_string().contains("private-file-path"));
+	}
+
+	#[test]
+	fn image_budget_counts_the_escaped_json_fallback_without_truncating_the_answer() {
+		let text = "\"".repeat(1_100_000);
+		let value = json!({"receipt":{"id":"one"},"answer":{"text":text}});
+		let images = Images { images: vec!["A".repeat(1_024 * 1_024)], omitted: 1 };
+		let result = mcp::output(value, Ok(images));
+
+		assert_eq!(result["structuredContent"]["answer"]["text"], text);
+		assert_eq!(result["structuredContent"]["imageSummary"], json!({"included":0,"omitted":2}));
+		assert_eq!(result["content"].as_array().unwrap().len(), 1);
+		assert_eq!(result["content"][0]["text"], result["structuredContent"].to_string());
+	}
 
 	#[test]
 	fn file_input_is_selected_once_and_conflicting_sources_are_rejected() {

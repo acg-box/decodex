@@ -9,6 +9,7 @@ pub mod install;
 pub mod mcp;
 pub mod native_host;
 
+mod answer_images;
 mod chrome;
 mod identity;
 mod native_wire;
@@ -349,13 +350,19 @@ impl ProBridge {
 
 	/// Read the complete, Pro-verified saved answer without starting Chrome.
 	pub fn read(&self, id: &str) -> Result<Answer> {
+		self.completed(id).map(|(_, answer)| answer)
+	}
+
+	fn completed(&self, id: &str) -> Result<(Receipt, Answer)> {
 		let record = Store::open(&self.root)?.load(id)?;
 
 		if record.receipt.phase != Phase::Complete {
 			return Err("The request is not complete. Resume it with the same ID.".into());
 		}
 
-		record.answer.ok_or_else(|| "The completed request has no saved answer.".into())
+		let answer = record.answer.ok_or("The completed request has no saved answer.")?;
+
+		Ok((record.receipt, answer))
 	}
 }
 
