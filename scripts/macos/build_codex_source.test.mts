@@ -41,7 +41,7 @@ test('Code Mode uses the pinned sandbox archive and matching Rust binding', asyn
 
 test('source builds require the exact official commit archive', () => {
   const upstreamCommit = 'a'.repeat(40);
-  const lock = { version: '0.166.0+decodex.aaaaaaaaaaaa', upstreamCommit, targets: {}, source: {
+  const lock = { version: `0.166.0+decodex.${upstreamCommit}`, upstreamCommit, targets: {}, source: {
     url: `https://codeload.github.com/openai/codex/tar.gz/${upstreamCommit}`, sha256: 'b'.repeat(64),
   } };
   assert.doesNotThrow(() => validateSource(lock));
@@ -52,6 +52,9 @@ test('source builds require the exact official commit archive', () => {
   ]) assert.throws(() => validateSource({ ...lock, source }));
   assert.throws(() => validateSource({ ...lock, upstreamCommit: '../elsewhere' }));
   assert.throws(() => validateSource({ ...lock, version: '0.0.0' }));
+  assert.throws(() => validateSource({ ...lock, version: `0.0.0+decodex.${upstreamCommit}` }));
+  assert.throws(() => validateSource({ ...lock, version: lock.version.slice(0, -32) }));
+  assert.throws(() => validateSource({ ...lock, version: lock.version.replace(upstreamCommit, 'b'.repeat(40)) }));
 });
 
 test('source preparation uses stable and regenerates the lock without changing dependencies', () => {
@@ -65,7 +68,7 @@ test('source preparation uses stable and regenerates the lock without changing d
     for (const member of ['core', 'vendor']) writeFileSync(join(workspace, member, 'src/lib.rs'), 'pub fn current() {}\n');
     execFileSync('cargo', ['+stable', 'generate-lockfile', '--offline'], { cwd: workspace });
     writeFileSync(join(workspace, 'rust-toolchain.toml'), '[toolchain]\nchannel = "beta"\ncomponents = ["clippy"]\n');
-    const version = '0.166.0+decodex.aaaaaaaaaaaa';
+    const version = `0.166.0+decodex.${'a'.repeat(40)}`;
     execFileSync('python3', [new URL('./version_codex_source.py', import.meta.url).pathname, source, version]);
     assert.match(readFileSync(join(workspace, 'rust-toolchain.toml'), 'utf8'), /channel = "stable"/);
     assert.match(readFileSync(join(workspace, 'rust-toolchain.toml'), 'utf8'), /components = \["clippy"\]/);
