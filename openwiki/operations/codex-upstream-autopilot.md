@@ -5,8 +5,8 @@ description: "Review Codex changes, qualify retained behavior and resume an inte
 tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-12T13:15:12.962Z
+  - by: openwiki/0.10.0
+    at: 2026-12-17T20:36:51.372Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -76,7 +76,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-12T13:15:12.962Z" }
+generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
 ---
 
 
@@ -162,7 +162,7 @@ behavior. If the improvement needs a new product decision, check the proposal
 list and linked issues before closing the batch. Update the existing proposal
 when the evidence changes its value, cost or recommendation.
 
-The earlier six-item selection delivered items 1–3 as read-only views and selects item 4, persistent attached branches. Item 5 waits for upstream maturity in [issue #2563](https://github.com/acg-box/decodex/issues/2563); item 6 remains deferred in [issue #2564](https://github.com/acg-box/decodex/issues/2564). The retained `retained_attached_forks` record binds item 4 to the existing runtime artifact, completed-turn attachment contract, exact regression identities and reproducible temporary-fixture runner. This feature delivery does not advance source review, select another runtime, certify the installed app or change the native schedule. No new decision remains in that earlier list. The later desktop selection and its held item 13 are recorded separately in [product scope](../decisions/upstream-product-scope.md#approved-desktop-refinements); they do not advance the review cursor or change the schedule.
+The earlier six-item selection delivered three read-only views and persistent attached branches. Guardian V3 still waits for upstream maturity in [issue #2563](https://github.com/acg-box/decodex/issues/2563). The user excluded the [custom managed configuration server](https://github.com/acg-box/decodex/issues/2564). The retained `retained_attached_forks` record binds item 4 to the existing runtime artifact, completed-turn attachment contract, exact regression identities and reproducible temporary-fixture runner. This feature delivery does not advance source review, select another runtime, certify the installed app or change the native schedule. No new decision remains in that earlier list. The later desktop selection and its held item 13 are recorded separately in [product scope](../decisions/upstream-product-scope.md#approved-desktop-refinements); they do not advance the review cursor or change the schedule.
 
 ## Choose execution by consumer
 
@@ -223,7 +223,7 @@ Use this same entrypoint for pending work, runtime and delivery observations. It
 
 The runtime lock can select an exact official source archive. Use the explicit development preparation command and shared component store described in [Runtime architecture](../architecture/runtime-architecture.md); retain the repository's stable Rust build channel.
 
-1. Verify the selected commit, official archive URL and SHA-256 digest. The builder recreates its extracted source with current file modification times. Source preparation sets the build version and changes the extracted workspace's Rust channel to `stable`, while preserving its component list. It regenerates the lock for local package versions and rejects external dependency-graph changes. The builder uses locked Cargo dependencies, stamps the selected commit and checks package identity. Refreshing the source timestamps prevents reuse of stale local Cargo artifacts.
+1. Verify the selected commit, official archive URL and SHA-256 digest. Use `<compatible version>+decodex.<full 40-character commit>` for a development build. The Code Mode helper embeds the Cargo package version. A compiler can remove build paths, so a path that includes the commit is insufficient evidence of identity. The builder recreates its extracted source with current file modification times. Source preparation sets the build version and changes the extracted workspace's Rust channel to `stable`, while preserving its component list. It regenerates the lock for local package versions and rejects external dependency-graph changes. The builder uses locked Cargo dependencies, stamps the selected commit and checks package identity. Refreshing the source timestamps prevents reuse of stale local Cargo artifacts.
 2. Qualify the packaged executable, Code Mode helper, `rg` and the required standalone executor. The builder requires `bin/codex-exec-server` and signs and verifies these components. The shared component store requires that same executor path and checks development executable/helper commits, CLI version, signatures and generated experimental app-server schemas against the local adapter and pinned fingerprint. It records archive and executable hashes with the fixed source requirement. The selection changes only after the prepared component verifies. App startup and packaging never compile Codex.
 3. Exercise the affected native behavior and current local consumer before delivering a lock update. A matching schema establishes protocol structure. It does not establish saved-permission behavior, compaction, transport lifecycle or desktop acceptance. Keep source review, artifact qualification, merge, installed identity and live acceptance as separate evidence. If a retained contract fails on the candidate and passes on the selected artifact, keep the runtime lock unchanged. Save the exact failure, original-artifact comparison and supported next action; deliver independent component or fixture repairs separately. A completed source-review prefix does not deliver native fixes in an unselected artifact.
 
@@ -231,7 +231,7 @@ Read the development lock and linked current qualification for the selected sour
 
 For retained answer display, check the native completion and cold-history flags together with the local text projection. Keep those two proof boundaries separate in the [acceptance record](../testing/upstream-acceptance-boundaries.md#native-answer-display).
 
-The provider-recovery follow-up distinguishes native admission from an obsolete fixture expectation. A saved-provider conversation resumes after its provider is restored. The approved alternative creates a new native fork on the current provider through the existing review and receipt flow. Keep source-provider and history assertions, test both routes against the exact artifact, and record the revised contract separately from the earlier failure. The qualified development lock preserves that recovery route. Each later runtime update must pass the affected native consumer and component checks against the new artifact. Historical cohort passes remain bound to the original artifact and source scope. HumanCommand support is user-deferred in [issue 2585](https://github.com/acg-box/decodex/issues/2585), not a required daily implementation task. Keep it unsupported and unadvertised; runtime migration still requires qualification of the retained scope. Runtime qualification does not activate the schedule; explicit user authorization and app automation readback govern resumption.
+The provider-recovery follow-up distinguishes native admission from an obsolete fixture expectation. A saved-provider conversation resumes after its provider is restored. The approved alternative creates a new native fork on the current provider through the existing review and receipt flow. Keep source-provider and history assertions, test both routes against the exact artifact, and record the revised contract separately from the earlier failure. The qualified development lock preserves that recovery route. Each later runtime update must pass the affected native consumer and component checks against the new artifact. Historical cohort passes remain bound to the original artifact and source scope. The user excluded the [managed HumanCommand checkpoint](https://github.com/acg-box/decodex/issues/2585). Keep that capability unadvertised. Verify the retained approval paths for each migration. Runtime qualification does not activate the schedule; explicit user authorization and app automation readback govern resumption.
 
 ## Retain evidence after artifact cleanup
 

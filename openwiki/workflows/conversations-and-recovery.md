@@ -4,8 +4,8 @@ title: "Conversation input, history and recovery"
 description: "Explicit native branches, same-thread edits, canonical drafts, complete export and uncertain result recovery."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T06:51:17.559Z
+  - by: openwiki/0.10.0
+    at: 2026-12-17T20:36:51.372Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -135,6 +135,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
+  - id: openwiki-source-4474c7ac8350396b75f4752c
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
   - id: openwiki-source-3a1759d9e35679143260ea0f
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_structured_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
@@ -195,7 +197,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-17T06:51:17.559Z" }
+generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
 ---
 
 # Conversation input, history and recovery
@@ -395,7 +397,9 @@ Each automatic title and task recap uses a fresh [temporary Codex thread](../../
 
 Recaps use read-only access, even when the source conversation is closed. Titles preserve a named custom permission profile and use read-only access for built-in profiles. Before sending excerpts, Decodex checks the permissions and temporary status and requires `isolatedDynamicTools: true` in the native response. If Codex rejects the request or cannot confirm isolation, Decodex keeps the existing title or reports that it could not generate the recap. It does not retry with less restrictive settings.
 
-Asynchronous questions keep explicit answers and Skip. Replies use the current array format and exact question IDs; a whole-message item ID is not an answer identity. The separately retained nonblocking timeout policy can produce an empty answer after its grace/countdown conditions; it is not a general permission to answer questions for the user.
+Asynchronous questions keep explicit answers and Skip. Structured replies use an array with the exact ID of each question. A message can contain several questions. If the question ID exceeds 512 bytes, Decodex quotes the question above the answer in plain text. The separate nonblocking timeout policy can produce an empty answer after its grace period and countdown.
+
+Only your answer can mention a skill or plugin. If the question asks “Use `$prompt`?” and you answer “No”, the quoted name does not select that skill. You can still request another skill by name in your answer.
 
 An exact native `completed`, `interrupted` or `failed` turn receipt retires that turn's pending question cards. For questions first received live, the desktop returns nonblank unsent custom answers to the ordinary composer in question order. Existing composer text stays first. In the active composer, the append is one undoable edit. For an inactive conversation, the text is saved with its own draft. Nothing is sent automatically.
 

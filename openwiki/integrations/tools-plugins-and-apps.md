@@ -54,6 +54,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
+  - id: openwiki-source-4474c7ac8350396b75f4752c
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
@@ -76,10 +78,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-17T04:03:49.887Z" }
+generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T04:03:49.887Z
+  - by: openwiki/0.10.0
+    at: 2026-12-17T20:36:51.372Z
 ---
 
 # Native tools and connection ownership
@@ -132,6 +134,8 @@ These retained writes use the native configuration owner and the shared receipt 
 ## Select native skills
 
 In the composer, open **+** and choose **Use Skill…**. The picker reads enabled native skills for the selected workspace and account. Search by name or description, then choose a skill to add its exact name and absolute path to the draft. Selecting a skill does not send a turn.
+
+If one skill has a name or path that the local protocol cannot represent, the picker skips that entry. For example, a tab in a directory name does not hide other skills. Decodex keeps each supported path unchanged, even when two skills have the same name.
 
 For shared host skill directories, set `DECODEX_SKILL_ROOTS` before starting the service. It is a platform path list, with colon separators on macOS. Each entry must be an absolute UTF-8 path. The service applies these roots through native `skills/extraRoots/set` on each fresh retained Agent process. Restart the service after changing the environment. An unset variable leaves native discovery unchanged; an explicit empty value sets an empty extra-root list. Codex owns discovery and watching. This setting does not replace per-account plugin setup.
 
