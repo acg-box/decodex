@@ -39,6 +39,8 @@ pub(crate) use assistant_settings::{
 #[path = "agent_item_context.rs"] mod item_context;
 #[path = "agent_list_status.rs"] mod list_status;
 #[path = "agent_live_settings.rs"] mod live_settings;
+#[path = "local_file_viewer.rs"] mod local_file_viewer;
+#[path = "agent_local_files.rs"] mod local_files;
 #[path = "agent_markdown.rs"] mod markdown;
 #[path = "agent_mcp_forms.rs"] mod mcp_forms;
 #[path = "agent_memory.rs"] mod memory;

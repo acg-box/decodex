@@ -286,6 +286,7 @@ pub use agent_collaboration::{
 pub use agent_deliveries::{
 	AgentDeliveriesResult, AgentDeliveryArtifact, AgentDeliveryEntry, AgentDeliveryExtent,
 	AgentDeliveryKind, AgentDeliveryQuery, AgentDeliveryUpdate, AgentDeliveryUpdateKind,
+	local_markdown_path,
 };
 /// Exact service-tier identity shared with the provider and persistence boundaries.
 pub use decodex_core::ServiceTier;

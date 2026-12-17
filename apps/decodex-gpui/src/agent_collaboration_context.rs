@@ -349,9 +349,9 @@ impl AgentSurface {
 	) -> AnyElement {
 		let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
 		let key = format!("cited-file-{}", path.display());
-		let readable = Self::is_readable_report(&path);
-		let action = if readable {
-			format!("Open {name}")
+		let verb = crate::shell::agent_surface::local_files::action(&path);
+		let action = if let Some(verb) = verb {
+			format!("{verb} {name}")
 		} else if cfg!(target_os = "macos") {
 			format!("Show {name} in Finder")
 		} else {
@@ -359,40 +359,29 @@ impl AgentSurface {
 		};
 		let provenance =
 			format!("Cited by {}", authors.iter().cloned().collect::<Vec<_>>().join(", "));
-		let tip = format!("{provenance}\n{}", path.display());
-		self.reference_control(
-			key,
-			action,
-			move |s, cx| {
-				if readable {
-					s.open_reference_report(path.clone(), cx);
-				} else {
-					cx.reveal_path(&path);
-				}
-			},
-			cx,
-		)
-		.w_full()
-		.min_h(gpui::px(30.))
-		.justify_start()
-		.px(gpui::px(4.))
-		.bg(gpui::transparent_black())
-		.gap(gpui::px(8.))
-		.child(
-			gpui::div()
-				.text_color(ui_theme::rgb(BLUE))
-				.child(workspace_symbols::icon_sized(Symbol::Document, 15.)),
-		)
-		.child(gpui::div().flex_1().min_w_0().truncate().child(name))
-		.child(gpui::div().text_color(ui_theme::rgb(SECONDARY)).child(
-			workspace_symbols::icon_sized(
-				if readable { Symbol::Forward } else { Symbol::NavigationFolder },
-				12.,
-			),
-		))
-		.aria_description(provenance)
-		.hover_hint(tip)
-		.smooth()
-		.into_any_element()
+		let tip = format!("{action}\n{provenance}\n{}", path.display());
+		self.reference_control(key, action, move |s, cx| s.open_local_file(path.clone(), cx), cx)
+			.w_full()
+			.min_h(gpui::px(30.))
+			.justify_start()
+			.px(gpui::px(4.))
+			.bg(gpui::transparent_black())
+			.gap(gpui::px(8.))
+			.child(
+				gpui::div()
+					.text_color(ui_theme::rgb(BLUE))
+					.child(workspace_symbols::icon_sized(Symbol::Document, 15.)),
+			)
+			.child(gpui::div().flex_1().min_w_0().truncate().child(name))
+			.child(gpui::div().text_color(ui_theme::rgb(SECONDARY)).child(
+				workspace_symbols::icon_sized(
+					if verb.is_some() { Symbol::Forward } else { Symbol::NavigationFolder },
+					12.,
+				),
+			))
+			.aria_description(provenance)
+			.hover_hint(tip)
+			.smooth()
+			.into_any_element()
 	}
 }

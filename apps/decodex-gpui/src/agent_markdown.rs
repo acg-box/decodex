@@ -12,6 +12,7 @@ use std::{
 	cell::{OnceCell, RefCell},
 	collections::HashMap,
 	ops::Range,
+	path::PathBuf,
 	rc::Rc,
 	slice,
 	sync::{Arc, OnceLock},
@@ -41,6 +42,7 @@ use crate::{
 	},
 	ui_motion::{self, HoverHint as _, SmoothControl as _},
 };
+use decodex_protocol::local_markdown_path as link_path;
 use math::MathMarkdown;
 
 const SURFACE_RADIUS: gpui::Pixels = gpui::px(9.);
@@ -165,29 +167,22 @@ impl RenderOnce for CopyButton {
 	}
 }
 
-/// Explicit local Markdown links are the same file references the reader can open.
-pub(super) fn referenced_files(source: &str) -> impl Iterator<Item = std::path::PathBuf> + '_ {
-	Parser::new_ext(source, Options::ENABLE_TABLES).filter_map(|event| match event {
-		Event::Start(Tag::Link { dest_url, .. }) if dest_url.starts_with('/') =>
-			Some(std::path::PathBuf::from(without_line_column(&dest_url))),
-		_ => None,
-	})
-}
-
-pub(super) fn without_line_column(path: &str) -> &str {
-	let mut path = path;
-
-	for _ in 0..2 {
-		let Some((prefix, number)) = path.rsplit_once(':') else { break };
-
-		if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-			break;
+/// A linked thumbnail uses its enclosing link for both navigation and citations.
+pub(super) fn referenced_files(source: &str) -> impl Iterator<Item = PathBuf> {
+	fn collect(nodes: &[Node], files: &mut Vec<PathBuf>) {
+		for node in nodes {
+			match &node.content {
+				NodeContent::Block(Kind::Link(target), _) => files.extend(link_path(target)),
+				NodeContent::Block(_, children) => collect(children, files),
+				_ => {},
+			}
 		}
-
-		path = prefix;
 	}
 
-	path
+	let document = cache::document(source);
+	let mut files = Vec::new();
+	collect(message_nodes(&document, false), &mut files);
+	files.into_iter()
 }
 
 pub(super) fn copy_button(key: &str, label: &'static str, text: String) -> AnyElement {
@@ -672,6 +667,8 @@ fn tag_kind(tag: Tag<'_>, range: Range<usize>) -> Kind {
 		Tag::Emphasis => Kind::Emphasis,
 		Tag::Strikethrough => Kind::Strike,
 		Tag::Link { dest_url, .. } => Kind::Link(dest_url.into_string()),
+		Tag::Image { dest_url, .. } if link_path(&dest_url).is_some() =>
+			Kind::Link(dest_url.into_string()),
 		_ => Kind::Group,
 	}
 }
@@ -696,11 +693,20 @@ fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 				} else {
 					flattened += 1;
 				},
-			Event::End(_) =>
+			Event::End(tag) =>
 				if flattened > 0 {
 					flattened -= 1;
 				} else if stack.len() > 1 {
-					let (mut kind, children, source) = stack.pop().expect("open block");
+					let (mut kind, mut children, source) = stack.pop().expect("open block");
+
+					if tag == TagEnd::Image
+						&& children.is_empty()
+						&& let Kind::Link(target) = &kind
+						&& let Some(path) = link_path(target)
+						&& let Some(name) = path.file_name()
+					{
+						children.push(Node::text(name.to_string_lossy().into_owned()));
+					}
 
 					if matches!(kind, Kind::Paragraph)
 						&& let Some(comments) = code_comments::nodes(&text[range.clone()])
@@ -852,7 +858,10 @@ fn append_prose(
 					_ => {},
 				}
 
-				let target = if let Kind::Link(url) = kind { Some(url.as_str()) } else { link };
+				let target = match (link, kind) {
+					(None, Kind::Link(url)) => Some(url.as_str()),
+					_ => link,
+				};
 
 				append_prose(
 					children,
@@ -1612,7 +1621,7 @@ mod tests {
 			("/tmp/a.rs:", "/tmp/a.rs:"),
 			("/tmp/a.rs:12x", "/tmp/a.rs:12x"),
 		] {
-			assert_eq!(markdown::without_line_column(target), expected);
+			assert_eq!(markdown::link_path(target).unwrap(), std::path::Path::new(expected));
 		}
 
 		let mut out = Inline::default();
@@ -1628,6 +1637,48 @@ mod tests {
 
 		assert_eq!(labels, "Read parser");
 		assert!(out.links.iter().all(|(_, target)| target == "/tmp/中文.rs:12:3"));
+	}
+
+	#[test]
+	fn local_image_labels_and_citations_share_the_visible_link_target() {
+		let source = "![**图**](</tmp/Photo 1.png>) ![](/tmp/地图.jpg) \
+			[![Play](/tmp/poster.png)](/tmp/demo.mp4)";
+		let mut out = Inline::default();
+		markdown::append_inline(
+			&markdown::parse(source),
+			HighlightStyle::default(),
+			None,
+			&mut out,
+		);
+
+		assert_eq!(out.text, "图 地图.jpg Play");
+		let links: Vec<_> =
+			out.links.iter().map(|(range, url)| (&out.text[range.clone()], url.as_str())).collect();
+		assert_eq!(
+			links,
+			[("图", "/tmp/Photo 1.png"), ("地图.jpg", "/tmp/地图.jpg"), ("Play", "/tmp/demo.mp4"),]
+		);
+		assert!(
+			markdown::referenced_files(source)
+				.eq(links.iter().map(|(_, target)| std::path::PathBuf::from(*target)))
+		);
+	}
+
+	#[test]
+	fn remote_relative_and_literal_images_do_not_become_local_links() {
+		let source = "![Remote](https://example.com/image.jpg) ![Host](//host/image.jpg) \
+			![Relative](image.jpg) `![Literal](/tmp/image.jpg)`";
+		let mut out = Inline::default();
+		markdown::append_inline(
+			&markdown::parse(source),
+			HighlightStyle::default(),
+			None,
+			&mut out,
+		);
+
+		assert_eq!(out.text, "Remote Host Relative ![Literal](/tmp/image.jpg)");
+		assert!(out.links.is_empty());
+		assert!(markdown::referenced_files(source).next().is_none());
 	}
 
 	#[test]

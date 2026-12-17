@@ -8,7 +8,7 @@ use tokio::runtime::Builder;
 use crate::{
 	shell::agent_surface::{
 		AgentSurface, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-		Styled, mcp_forms,
+		Styled, local_files, mcp_forms,
 	},
 	ui_theme::{self, TEXT_MUTED},
 };
@@ -561,17 +561,12 @@ impl AgentSurface {
 				));
 			},
 			ResultSource::Artifact { path, sha256 } => {
-				let path = path.clone();
-
-				detail = detail.child(label(format!("Path: {path}\nSHA-256: {sha256}"))).child(
-					mcp_forms::mcp_button(
-						format!("result-file-{}", result.id),
-						"Reveal Result file".into(),
-						false,
-						cx,
-						move |_, cx| cx.reveal_path(Path::new(&path)),
-					),
-				);
+				detail = detail.child(label(format!("Path: {path}\nSHA-256: {sha256}")));
+				detail = detail.child(file_actions(
+					format!("result-file-{}", result.id),
+					Path::new(path),
+					cx,
+				));
 			},
 		}
 
@@ -755,26 +750,26 @@ impl AgentSurface {
 		panel = panel.child(label("Materials"));
 
 		for material in portfolio.materials.iter().filter(|m| m.work_id == work.id) {
-			let reference = material.reference.clone();
+			let reference = &material.reference;
+			let key = format!("material-{}-{}", work.id, material.id);
+			let title = format!(
+				"{}\nReference: {}{}",
+				material.title,
+				reference,
+				material.sha256.as_ref().map(|d| format!("\nSHA-256: {d}")).unwrap_or_default()
+			);
 
-			panel = panel.child(mcp_forms::mcp_button(
-				format!("material-{}-{}", work.id, material.id),
-				format!(
-					"{}\nReference: {}{}",
-					material.title,
-					reference,
-					material.sha256.as_ref().map(|d| format!("\nSHA-256: {d}")).unwrap_or_default()
-				),
-				false,
-				cx,
-				move |_, cx| {
-					if reference.starts_with("https://") || reference.starts_with("http://") {
-						cx.open_url(&reference);
-					} else if Path::new(&reference).is_absolute() {
-						cx.reveal_path(Path::new(&reference));
-					}
-				},
-			));
+			if reference.starts_with("https://") || reference.starts_with("http://") {
+				let url = reference.clone();
+				panel = panel.child(mcp_forms::mcp_button(key, title, false, cx, move |_, cx| {
+					cx.open_url(&url)
+				}));
+			} else {
+				panel = panel.child(label(title));
+				if Path::new(reference).is_absolute() {
+					panel = panel.child(file_actions(key, Path::new(reference), cx));
+				}
+			}
 		}
 
 		panel.into_any_element()
@@ -887,6 +882,30 @@ impl AgentSurface {
 			);
 		row.into_any_element()
 	}
+}
+
+fn file_actions(key: String, path: &Path, cx: &mut Context<AgentSurface>) -> Div {
+	let mut row = gpui::div().flex().flex_wrap().gap_1();
+
+	if let Some(verb) = local_files::action(path) {
+		let file = path.to_owned();
+		row = row.child(mcp_forms::mcp_button(
+			format!("open-{key}"),
+			format!("{verb} file"),
+			false,
+			cx,
+			move |s, cx| s.open_local_file(file.clone(), cx),
+		));
+	}
+
+	let file = path.to_owned();
+	row.child(mcp_forms::mcp_button(
+		key,
+		if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }.into(),
+		false,
+		cx,
+		move |_, cx| cx.reveal_path(&file),
+	))
 }
 
 fn label(text: impl Into<SharedString>) -> Stateful<Div> {

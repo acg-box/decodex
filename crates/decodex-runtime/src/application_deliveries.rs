@@ -217,12 +217,8 @@ fn reported_result(text: &str) -> (String, Vec<AgentDeliveryArtifact>) {
 				link = Some((dest_url.to_string(), String::new())),
 			Event::End(TagEnd::Link) =>
 				if let Some((target, title)) = link.take() {
-					let url = if target.starts_with('/') {
-						Url::parse(&format!(
-							"file://{}",
-							target.split(":").next().unwrap_or(&target)
-						))
-						.ok()
+					let url = if let Some(path) = decodex_protocol::local_markdown_path(&target) {
+						Url::from_file_path(path).ok()
 					} else {
 						Url::parse(&target).ok().filter(|u| {
 							matches!(u.scheme(), "https" | "http")
@@ -334,6 +330,16 @@ mod tests {
 		assert_eq!(links[0].target, "file:///tmp/my%20guide.md");
 		assert_eq!(links[1].title, "Review");
 	}
+	#[test]
+	fn delivery_paths_preserve_names_and_reject_remote_files() {
+		let (_, links) = deliveries::reported_result(
+			"[Remote](//host/clip.mp4) [Share](file://host/report.pdf) [Clip](/tmp/cut:final%201.mp4:3:4) [Notes](/tmp/notes%2520a.txt)",
+		);
+		assert_eq!(links.len(), 2);
+		assert_eq!(links[0].target, "file:///tmp/cut:final%201.mp4");
+		assert_eq!(links[1].target, "file:///tmp/notes%2520a.txt");
+	}
+
 	#[test]
 	fn retained_changes_show_choices_and_final_results_without_transport_or_tool_noise() {
 		let answer = format!(
