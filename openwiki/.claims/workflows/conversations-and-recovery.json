@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:969d86e19ef2352958353ca83ad820d04b6cbd35f781df9b95529c0db9079db3",
+  "pageVersion": "sha256:4fac13899688542eedf6be9f85e879f5eef5b00f6f3ef81a68345d74e9ffc81d",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -148,7 +148,7 @@
     },
     {
       "id": "claim_cc866e79cad140bda674c375b40eef33",
-      "statement": "When the active snapshot confirms removal of the current conversation, Decodex cancels dictation and keeps the draft with its original owner. A Live call stops only when its own conversation is removed or archived. An ordinary archived or missing chat falls back to the independent new chat editor. A failed or initializing read does not confirm removal.",
+      "statement": "When the active snapshot confirms removal of the current conversation, Decodex cancels dictation and keeps the draft with its original owner. A Live call stops only when its own conversation is removed or archived. An ordinary archived or missing chat falls back to the independent new chat editor. A failed or initializing read does not trigger an editor switch.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_archive.rs#L674-L870",
@@ -159,8 +159,8 @@
           "version": "repo-lines-v1:sha256:69a205c415eab506b2ddc683844e44d73cc5e1d0c04929c46308316c10a5b58e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzMmViNzM2ZmQ1NTMzMTU0ZTUxZDhkYzhjY2E4ZTVjNTU4YjdhOWJkNDczZWEwMTdiZDk5NjE0ZjQwMjBmMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYwMDkyYTcyZjE3OGEyODkyYmRhMGU4NzA5MGVmZTRkM2ZlNmI2ODM3MmIyMzg4MzA2NTg2MDJmNGFmZWJlZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3ZTU1NzYwYWU1ZTg3ZGM2NmZhMmY4ZTMzODQxMGMyZDhmOWM2ODhjNGU1NjEzZjhmMTE1Y2UyZjc5MzIyN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1OGU3OGZmMDQ5OGJmOGEyOGM5YzNlODQwYTFlODg0ZTRjNGYwOGUzZWYzY2RlOTI0MTZhNTY3OWIxZTZjNWQifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_surface.rs#L1879-L2011",
-          "version": "repo-lines-v1:sha256:1232f6d0c6df062995ddce2387f90337286192a888953665d87a236157755463:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyM2ZhNWUwMjlkYzI4Mjk3N2U1NDYyOWUwYmNmNDhiYjNiMzI1YWNlZWNlYmQwMWE5YTZjOTJmNDYxOGMyZjQwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2N2NkYTgyZGE2MDYyMzhlMDVlNjIzOTk1NjljNWVlMDM5OTM0MTk2NDhhZTVkNDNhMmJmOGNkNjM0N2Y4MjYzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMmYyZmY1ZmVlYzYwZjU4N2M4ZmFlNGU4N2Y4MDlhNjYxY2ZmZWQ2YjQ3YWFlNWY2ZDZhMjY1M2FhODk1MmVmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5OTg4ODI4ZWFmNTMwM2Y3ODJlZDkwMTJkOTI2OWYyOGUzMTcwNTgyYTgwYTEzYjVkZmM0ZGY2MDlhYzdlOTA1In0"
+          "resource": "repo://apps/decodex-gpui/src/agent_surface.rs#L1884-L1936",
+          "version": "repo-lines-v1:sha256:53268e81bb5dd2a810c8fe384ed2bb39d8129f04b4ed3f7c298363a9c0f902dc:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwZTg2MWZhMTUxMDA5YzcwZWIwYzM0MTY4NmUwZjFjZDY1ZmYyMTRiODA1ZTRkYmViYmEyODE3MGJkZDYxNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5Y2I0Njc4ZTQ1Njk0NDI4NjI2MGJkZDY1ZDg5OGViN2UwMjM3NDgwZDNmNTMxMjY1Yzg3YmY4MzY3ZTA2MTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0YjYzNjc0ZGRmYjA4MmE1ZDA0ZjQ2YTAwOTY4MTU0YmM3YmQ1ZjhmNmIzMGQ0NzY3MmMyMDc4MzcxNDliZTQifQ"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_workspace.rs#L359-L395",
@@ -438,7 +438,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:9ff88436ea8f44da18546b3c15348046b4aa336025ba22e8a6f56dc4b24129f2"
+          "version": "repo-file-v1:sha256:9c671b7c0ded023461f725170930186a6c734a4952e7098ecbee0aa129a178e5"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_workspace.rs",
@@ -826,7 +826,7 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:9ff88436ea8f44da18546b3c15348046b4aa336025ba22e8a6f56dc4b24129f2"
+          "version": "repo-file-v1:sha256:9c671b7c0ded023461f725170930186a6c734a4952e7098ecbee0aa129a178e5"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_timeline.rs",
@@ -983,6 +983,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T06:42:30.556Z"
+    "at": "2026-12-17T06:51:17.559Z"
   }
 }

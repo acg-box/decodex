@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T06:42:30.556Z
+    at: 2026-12-17T06:51:17.559Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -195,7 +195,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-17T06:42:30.556Z" }
+generated: { by: "codex", at: "2026-12-17T06:51:17.559Z" }
 ---
 
 # Conversation input, history and recovery
@@ -238,7 +238,7 @@ Codex owns archive state. A confirmed archive removes every bound archived conve
 
 On startup, Decodex waits for the service to finish loading before it checks the saved conversation. If the conversation is active, Decodex restores its editor. If the conversation is archived or missing, Decodex opens **New chat** with its own unsent draft or an empty input. It does not select another active chat, move the old text into the new chat, or send a message. Opening a conversation from **Archived** lets you read it and unarchive it. That read-only view does not reopen at startup.
 
-When you archive the current chat or a refresh confirms its removal, Decodex cancels dictation and keeps the draft with its original work and thread. A Live call stops only if its own conversation was removed or archived. A failed read or a connection that is still starting does not establish removal. A closed Side chat can return to its source. An unconfirmed delivery keeps its original target for reconciliation.
+When you archive the current chat or a refresh confirms its removal, Decodex cancels dictation and keeps the draft with its original work and thread. A failed read or a connection that is still starting does not switch the editor. Live separately checks whether its own conversation was removed or archived. A closed Side chat can return to its source. An unconfirmed delivery keeps its original target for reconciliation.
 
 Archiving ends local pending interactions: never-dispatched input and failed-message retry records are discarded, old questions and request notices are retired, and pending automatic retries and scheduled checks are cancelled. Sent history, claimed delivery receipts, Work and Results remain. The current editor stays under its original owner.
 
