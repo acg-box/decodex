@@ -16,8 +16,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
   - id: openwiki-source-59ed67d26d1c310707a365e5
     resource: repo://apps/decodex-gpui/src/component_plugins.rs
+  - id: openwiki-source-e8596cc5aac62aa16bde932b
+    resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-3127fd4c7b2aefcc9cea7961
+    resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-434b5ae919e8291800ff43f2
     resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
   - id: openwiki-source-464d033c9eccea7feb8e422f
@@ -26,16 +30,26 @@ sources:
     resource: repo://crates/decodex-components/src/plugins.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
+  - id: openwiki-source-1449c66bbc547b58d97576d5
+    resource: repo://crates/decodex-components/src/ragflow_update.rs
   - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
     resource: repo://crates/decodex-components/src/ragflow.rs
+  - id: openwiki-source-e3c81936641ddff1a8714ac6
+    resource: repo://crates/decodex-pro-bridge/src/lib.rs
+  - id: openwiki-source-d39eaf90c0ed17306f97f9f4
+    resource: repo://crates/decodex-pro-bridge/src/mcp.rs
   - id: openwiki-source-6e7bf590f5b3ff3b6996dd7f
     resource: repo://crates/decodex-protocol/src/agent_integrations.rs
   - id: openwiki-source-eccf08613126ff810078b520
     resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
+  - id: openwiki-source-1146df4fb3e10ed1c98ee6e1
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
+  - id: openwiki-source-b2869e6da778a74cb6afc667
+    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e9d609e612bb7e44111ec4b1
@@ -54,10 +68,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-09T06:08:50.642Z" }
+generated: { by: "codex", at: "2026-12-17T03:33:02.583Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T06:12:56.540Z
+    at: 2026-12-17T03:33:02.583Z
 ---
 
 # Native tools and connection ownership
@@ -70,17 +84,23 @@ MCP status uses the server name and its optional native environment ID as the re
 
 Codex owns native tool discovery, filtering, plugin activation and execution. Decodex must not create a second MCP connection or a local tool-policy engine to imitate native behavior. Exact server and plugin names are identities, not display aliases.
 
+### Check a chart in a tool result
+
+Decodex enables `mcp_direct_call_mixed_output` when it starts the Codex app server. If a direct MCP call returns structured data and an image, Codex can send both to a model that accepts images. It keeps distinct text, such as a chart caption. On success, it skips plain text that only repeats the same JSON. Additional media can expose more data to the model and use more of its context. Codex still selects the tool path.
+
+For example, ask the Agent to check a claim in a Pro Bridge report against the chart it cites. `pro_result` returns the saved answer and its links. To inspect the chart, the Agent needs a separate tool that can read the image. That tool can return the file details and the chart in one call. Check the chart axes before you accept the claim.
+
 ## Plugin configuration belongs to Codex
 
 The desktop shows tool status and source ownership. Configure general plugins and connections in Codex for the selected account. Generic local task-plugin selection, sync and authentication-management controls are retired. Native settings observations remain available. The retired local selection journals, query types and mutation commands are removed.
 
-The explicit [EGM Component](elephant-goldfish.md) is a narrow native-lifecycle adapter in Settings > Components. It installs, updates and removes the original plugin through the Codex CLI. It does not restore the retired Agent plugin-management API or add a second marketplace cache.
+Required component setup installs the original [EGM plugin](elephant-goldfish.md) through the Codex CLI. For an enabled installation, Settings > Components offers Update and Reinstall.
 
 ## Native settings boundaries
 
-The built-in [Assistant lifecycle](../decisions/assistant-lifecycle.md) exposes RAGFlow as an optional managed service component. Install prepares RAGFlow nightly, compatible Infinity and its private service account. Expanding installed RAGFlow shows the saved model summary and an Edit action, or Set up models when setup is incomplete. The editor has one shared OpenAI-compatible Base URL, an optional API key, an extraction model ID and an embedding model ID. Save verifies both models before saving their provider instances and configuring dedicated Memory. The component installs no model runtime or weights. It requires a running Docker engine. The row shares version metadata, lifecycle buttons, disclosure and inline feedback with the other components. Update reads the actual installed version; Uninstall stops the owned project and keeps its data for reinstall. Service connection is automatic, with no Connect action or service-account form.
+The built-in [Assistant lifecycle](../decisions/assistant-lifecycle.md) exposes RAGFlow as an optional managed service component. Install uses a pinned RAGFlow image, compatible Infinity and a private service account. Update checks compare the installed image with the nightly build. Expanding installed RAGFlow shows the saved model summary and an Edit action, or Set up models when setup is incomplete. The editor has one shared OpenAI-compatible Base URL, an optional API key, an extraction model ID and an embedding model ID. Save verifies both models before saving their provider instances and configuring dedicated Memory. The component installs no model runtime or weights. It requires a running Docker-compatible engine with Docker Compose. The row shares version metadata, lifecycle buttons, disclosure and inline feedback with the other components. Update reads the actual installed version; Uninstall stops the owned project and keeps its data for reinstall. Service connection is automatic, with no Connect action or service-account form.
 
-The HTTP adapter uses explicit dataset, Memory, Assistant and user scopes. It saves an origin-bound private component credential; settings retain only its reference. Knowledge retrieval and Memory are separate. New managed Memory connections enable Automatic learning. Update and Reset Memory preserve the saved choice. The switch remains independent of model editing.
+The HTTP adapter uses explicit dataset, Memory, Assistant and user scopes. It saves an origin-bound private component credential; settings retain only its reference. Knowledge retrieval and Memory are separate. New managed Memory connections enable **Learn from Assistant conversations**. Update and Reset Memory preserve the saved choice. The switch remains independent of model editing.
 
 Only the selected personal Assistant receives RAGFlow tools and its dedicated instructions. The backend rejects those tool calls from other Agents. Before ordinary user input, the Assistant recalls bounded Memory results as untrusted context. Background learning uses completed original user messages and final replies. Project Agents receive neither these tools nor automatic personal recall.
 
