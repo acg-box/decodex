@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:03bf813da67efc0f588bfa3493255b1a5b846d39b823bf3627d79be5260a0869",
+  "pageVersion": "sha256:42fbbca65ce9ce3976b2676fa323879682f47205f2c2b36b0c68643eb27c4369",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -27,7 +27,7 @@
       "statement": "The account-owned bridge rejects local plugin management and retired widget resource/tool-call methods while retaining native integration observations.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L915-L959",
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L919-L963",
           "version": "repo-lines-v1:sha256:a5013f2bd233e9a4782523788ae118f4f3198261b37f1deca64356f6bd158c65:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMjA3MjY3ZDgwNWNlODdjN2IxYTY5ODQzMGNhYTQ2MjEwMGI1OGU0ZWVlYTFmZDljZmVjNmY3ZDdmYzQ2MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMTQzNjE0OTYzYTQxMDE2YWE1NjVlYzM4YThjYWIyYjI2MzkxMmZhYTkzMzRkYjkwOWQzNzk0ZDllYmMzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0MzI5ZmRjYzY1NDhhOGU4MmVjYTIwMTIyYzlmMzE1ZjE3MDk3YTk0Y2IzM2YwMGQwMmRlMTg4MDkwNTExZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2MDc4ZmIyYjIwYTEzOGJhYjViZDYwM2UzNzU0MzZlYjNjMGM5MmI0MjY3NjkxNjM0ZDg2YzVjZGZkMDAwZjIifQ"
         }
       ]
@@ -37,7 +37,7 @@
       "statement": "The composer offers only enabled native skills for the selected source and inserts the exact name and absolute path as an input attachment without installing or enabling plugins.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_skills.rs#L169-L197",
+          "resource": "repo://apps/decodex-gpui/src/agent_skills.rs#L170-L198",
           "version": "repo-lines-v1:sha256:23027d77dad3b1152f8828f4dfae0421fd87c3bf4e8a325b039d2962aebdd22c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3ZGU5OWU0OTQ5ODExZmFkNDNiNTZhOTY0NTJjYzc4NmRiODgxZDE3ZjIzN2FiYWFlODk0YTU5Zjg4NmUyNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNzcwYjYwZDU1ZmQ3YjE5NWI0Zjk2NzJhZjkzYjFkY2EyMjA0OTk2MWZhOGMxMWQ2ZGMwZGRhOGQ3YmFiZDQifQ"
         },
         {
@@ -52,7 +52,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/agent_host.rs",
-          "version": "repo-file-v1:sha256:cd0b108f78979355ee8764d34fd0437b48e7f7396b35a2abf2c3519e0abb32b1"
+          "version": "repo-file-v1:sha256:fc344f96549c1ab5102132efe7641d7867f6afa92eb562274f21b9eb750951fe"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_skill_roots.rs",
@@ -66,11 +66,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/agent.rs",
-          "version": "repo-file-v1:sha256:3247b90b7ec234e448892a3561cd7b504984ce85999459498168c41cf11ae6fa"
+          "version": "repo-file-v1:sha256:63fd7c1b64ce7854f1be099180c3c589be575620d30dec31ce67c9e7918b8a03"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:8eb7c0629e8e974ff82a6b233a3bfac018670e2c2f5145a9174c61e21b399f16"
+          "version": "repo-file-v1:sha256:dcc409702b3ccdaafd522ea512524c8e4534628ea821ce60d56d2e5a4a4866c5"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_integrations.rs",
@@ -80,15 +80,19 @@
     },
     {
       "id": "claim_7c9ff77b29c947289bf84292b2720a19",
-      "statement": "Settings > Components contains an explicit original-EGM lifecycle adapter that uses the native Codex CLI, without restoring generic Agent plugin management or adding a second marketplace cache.",
+      "statement": "The required component setup installs EGM through the native Codex CLI. Settings offers Update and Reinstall for the enabled plugin.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/component_plugins.rs",
           "version": "repo-file-v1:sha256:190f6fe3576b323a91b91214c53527635dbf2b962830439a58ccaccf0c09fd18"
         },
         {
+          "resource": "repo://apps/decodex-gpui/src/component_runtime.rs#L357-L366",
+          "version": "repo-lines-v1:sha256:bd76e8bad19ea4cbd1e6ab17dc8f8c94a77dfb420124f6e18c75a407ca941150:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzZGE0NDYxMjQzOTZkNGM3NGU1YzQ1YWE0ODM4NDgwYWI0YzgyMjRmZGM4NzQ2MzBiNjQxNDM1MzY1ZWIxNGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkYzY3Y2RmZTAwZjFlODllMzdhOGZhNTFmNDE1YzQ0ZGFiMWZlZDNmNmFkZTc0NGRhODExOTJiMGRmZGI0NzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwMmVkYTA5NWUwZDkwMTY3MDI2NjJkOGIyYTMyODVmNjU5ZDM1NGU0ZmYxZWNmODFlMzlkYmZiMGI4MjdhZTAifQ"
+        },
+        {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
+          "version": "repo-file-v1:sha256:dfcefb826cfab9fbfa834aaebe776ce164f59225473050abed621917ef8f6d94"
         },
         {
           "resource": "repo://crates/decodex-components/src/plugins.rs",
@@ -98,15 +102,15 @@
     },
     {
       "id": "claim_803ae7d869454ee682892785e0417a56",
-      "statement": "The optional managed RAGFlow component installs nightly, compatible Infinity and a private account without model runtime or weights. Its model summary opens a four-field editor with one shared OpenAI-compatible Base URL and optional API key plus extraction and embedding model IDs. Save verifies both models and configures dedicated Memory. Settings retain an origin-bound service credential reference. Knowledge and Memory remain separate. New managed Memory enables Automatic learning; Update and Reset preserve the saved choice. Memory disables native generation, use and the memories feature for fresh and resumed Assistant contexts; the bridge admits disabled memory-mode writes only.",
+      "statement": "Managed RAGFlow uses a pinned image with Infinity and a private account. Update checks use the nightly image. Model setup verifies the extraction and embedding models and connects dedicated Memory. New connections enable Learn from Assistant conversations. Updates and resets preserve that preference. Fresh and resumed Assistant threads disable native memory generation and use, and the bridge accepts only disabled memory-mode writes.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/assistant_settings.rs",
-          "version": "repo-file-v1:sha256:7668e82eadd9e21bc5bb04094b5e0a8cfc7c7a07a80f77888652009eac1711cd"
+          "version": "repo-file-v1:sha256:fbef82b882e1a60b6964e511698bbb84dbc2f518e75181edfb6b4093e9f9d427"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/settings_components.rs",
-          "version": "repo-file-v1:sha256:f0ab8280767ee91f720792c9c7b0844b64a7858513da571037f69f6ff80043fa"
+          "version": "repo-file-v1:sha256:dfcefb826cfab9fbfa834aaebe776ce164f59225473050abed621917ef8f6d94"
         },
         {
           "resource": "repo://crates/decodex-components/src/ragflow.rs",
@@ -117,8 +121,12 @@
           "version": "repo-file-v1:sha256:90343539fa76ca32dda609f01815e1305d7ac66b8e51e3494eeca1eb87fd3ea2"
         },
         {
+          "resource": "repo://crates/decodex-components/src/ragflow_update.rs#L10-L49",
+          "version": "repo-lines-v1:sha256:c55acba444c58dd56faa11e18f5562070cab074893c18bc331ed3b22c9919758:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Nzg1Yzc4NzVlNDU0MTkyYmE4NmMyNjhiZWEzN2Y1NjcyZmM0MzNiOWFjMTE0Y2M0YTllODhlYmU5ZWEzNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyZjA2ZmZkNTk0YTgwMmY2YjczOWQxMjM2MmJjMWZlNzY2MTk0ZDEzNDU0MjdhMDMxZTMzODM2N2ZhZjRiZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlODBjNjgyZTJkMTAyOTczZjVhZjYxYTgzYzM4ZDQzZTRlY2IyZjc5NjllYjE5MzM3NmJmZTMzOTMxYzQ4NGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlZmY3MzRjZTJkNDY5NDQyYTU4M2RiMTFkNjk4YzUyNmQwMTM2MTI1YzgyOTU2ZDYwNTUwNTRlOTY1YTE4ZDgifQ"
+        },
+        {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:8eb7c0629e8e974ff82a6b233a3bfac018670e2c2f5145a9174c61e21b399f16"
+          "version": "repo-file-v1:sha256:dcc409702b3ccdaafd522ea512524c8e4534628ea821ce60d56d2e5a4a4866c5"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
@@ -189,18 +197,54 @@
       "statement": "Use Skill in the composer + menu opens the existing native skill picker. It filters enabled skills from the selected workspace and account by name or description and adds the exact name and absolute path to the draft without sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs#L751-L763",
+          "resource": "repo://apps/decodex-gpui/src/agent_composer.rs#L754-L766",
           "version": "repo-lines-v1:sha256:38f131581160d83a8cc88cdccb8b3f59ad1eb15f3a4ceb69a324df37fa92739f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlM2Y0NTE0YmI1MTczYTliODk3N2U2MjBhNzZkMzZkNjI0ODAyZTUyODEyZDNlNDgwZjAwNjUwZDcyNTNkODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNzBmY2ZmYTA2OGQyMjQxNmRkZmQ0MWVjZDVlNzFkNTFmNWE1OGViZmZjODIxZDgwZGRkNmI1YTg1NjljODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyMjM3ZTYyMWIyNTIzZDhlYjA1M2VhNDZkNTNkNjcxZmNjYTljN2ExYWFkYjdiNTIxNGExZWNiNTMwMmM0NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjMmM2YzIyYzBhNWM5M2RmZDE1YzdiNDE4MmIxYjNiZWUzZGYzMzZhMDc4YjRiODdlN2UzOWNmYzdjMTRjYzAifQ"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_skills.rs",
-          "version": "repo-file-v1:sha256:7c9456ef464647b2e9acc06ef2049811dff247d581c52aade21aba6077980c77"
+          "version": "repo-file-v1:sha256:eb68046753f6945815d4fd7a4baf3424248755cffa9d27284c9a49e734479f58"
+        }
+      ]
+    },
+    {
+      "id": "claim_e2d28c839ef54eb69a89c5ed3c09b89e",
+      "statement": "The production app-server launch enables native mixed output for direct MCP calls. A compatible model can receive one copy of the structured data together with the image and a distinct caption. On success, Codex omits an equivalent plain JSON fallback. Additional media can increase context use and expose more data.",
+      "evidence": [
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L988-L1020",
+          "version": "repo-lines-v1:sha256:ef3dbb15fa2f5966e41d723ae1c916cca87e9f4846b3e4200e2b2c0d3bcd3420:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhOTkzOTQzNGYwMzRjMzk5YTkxYjI0ZmUzZmVkMzdlYTA2NWM3ZGMzYzNiMzMzMWY1MTQ3NmViNGI5YTM2OTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlYjk1OTRiZDFkNDY2NmQ0N2E0OWVjNzgwZTNiOWU4MzY1MzQ4NjJiNjQ4ZjNmZWYzNDNjMmM1ZDJkODBhYjgifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs#L17-L115",
+          "version": "repo-lines-v1:sha256:03f63fb9c5fe2dd4c76763bb04df7d344833d2dcafdb21ecfce2e49972ea8ebd:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNTYzYTg4NTk4OTE5NzVlN2I4ZTM3YzBhODM0NGY5YWI0MGRiMmMwZjY1YjA3MDdiZjZlM2U2NDY1M2RjMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4MDdkNjY5MzllMGNjNjc1YmFmZGJjMDBjYTYxNjc4MWMwZTA4OGNmOTM1ZjNjOTYzYzZjOGYyMmQ5YmJmOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs#L138-L166",
+          "version": "repo-lines-v1:sha256:610765a137ef085fabc07b988441dd63bc053a38672643fdc5f926009f25e746:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0YTI1OTVjMGJkMmFjZTNkODMxYzZiY2QwMTBiMWZkNGM4ZDhkZDAzNGVkYTk0NDVkYzkzZTJiNzdmMjIwNzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmZjliMmJkNjFlZTQyMjdmMjU5ZmNlNWQ1YTYxMTc0YmJlN2ExMjNkNzExOWU5ZGIwOTgxYjZiMDBlMTNlNzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1ZDhjYzQ2MmUzOWQyZDQxMWYwMDM1NzRiYWY5ZTJmN2MxZDdmZjljOThjYmExMmYwMmEwOGMzY2IzYjQyZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2NTUyZDExNjdiNzI3NTAyYWViOWFkNjk2OGJhMDRiMWM4NTAwZjE5ZjQ2YTNmOGEwY2RlMjYyZjcwOWU5YTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_48d5605ee4774832b8edfcbac077c2b8",
+      "statement": "Pro Bridge returns a saved answer and links through pro_result. Checking a linked chart requires a separate call to a tool that reads the image.",
+      "evidence": [
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L1010-L1019",
+          "version": "repo-lines-v1:sha256:e91fedb92892551f5053fe34e2feae66fd5facb4bb21b17166ffe75ee6876ed2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5NmRmZTg4MTU1NDFhYmE4YTI3ZGE2NmQ5Mzc1MzdmYmEwNmYyMjVjMzgzYWVjZDU4ZWFjN2VjNTYwY2I4NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMzhjZmVhZjE0ZjRlODI2ZWVkNDhiZmFlZDBhZDI3MjEzNmJlOTcxMjZiMGMzMWRmZWE0Y2YyNmNlYWQ1NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3OThlZmFlNWY2NTczNDA0N2Q5MjMzMzMzMDg4ZWMxZTI2OGU2YTVkMDFkYzQ1NjNmZDFlOTkxNDg2ZmNkMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllZjBlYmIyNzlhMWIxNzgzMjViNmMzNzdjMGMzMmZkYjRkYzdmMGYyZmI0ZDAyMWU4ZjRlZWY3OTkzNjU4ZDAifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-pro-bridge/src/lib.rs#L142-L162",
+          "version": "repo-lines-v1:sha256:c2f4b801d483b8ed5d09937f98fc4af5a25462cb954140a6915fa70547de1cec:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllODMyOTFkZWQ4NzhjZTllY2IzODQwMzU1ZGI2MjAyMTRiZTA3YWMxY2ExMzYxYWI5OTk4ZWFlYTYzYWVmZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiYjY1MWI0ZjRkYTRhNTQwZDZiYTMwZTM5OTc3YjFmODE4OWIxMDg3MjdkYmY0NGE3YTM1YjRhMjU3YTM3YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhYjk1MTRiNTk5YThkNTA3MGNjOTVjM2EyNzk4OGNhMjI2MTMzMWVhMWEyNjBmMzAwMzNkODA5NTc4MjRlNDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmMjVjYTM4MWI5NGRmMDA3OGYxYjczZDBkOWFmOWYyMGVlOTI2NDc0NWUxMTViMWY4ZDUyMDU1ZDZmMDhkNjEifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-pro-bridge/src/mcp.rs#L139-L174",
+          "version": "repo-lines-v1:sha256:c9870ad050f14df09cf7160d127bfa707510f0d98c4b4b4450417374ea14891d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2Y2VkNjI3NjViZDZiZmMyY2JmYWE0ZTJmMzlkODU4MGRkMzBjMjA5ZjNiZjZlZTMzNTA4YjQ3MWFjMDRjYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkMjZhNDMyZmZkZGQwYjgxZmVlOGI4ZGZmNmM2MDczNjY1NGQ2Zjk2ZGIyZGE0YWY0ODMyODJhODk2ZTlmZDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-09T06:12:56.540Z"
+    "at": "2026-12-17T03:33:02.583Z"
   }
 }
