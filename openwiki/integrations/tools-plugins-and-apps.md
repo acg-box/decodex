@@ -34,10 +34,18 @@ sources:
     resource: repo://crates/decodex-components/src/ragflow_update.rs
   - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
     resource: repo://crates/decodex-components/src/ragflow.rs
+  - id: openwiki-source-a98e2f75ec8244ebd208b268
+    resource: repo://crates/decodex-pro-bridge/assets/answer-images.js
+  - id: openwiki-source-fcd2ec0292ff78568021bd1e
+    resource: repo://crates/decodex-pro-bridge/src/answer_images.rs
   - id: openwiki-source-e3c81936641ddff1a8714ac6
     resource: repo://crates/decodex-pro-bridge/src/lib.rs
   - id: openwiki-source-d39eaf90c0ed17306f97f9f4
     resource: repo://crates/decodex-pro-bridge/src/mcp.rs
+  - id: openwiki-source-0b77c85c535ca024c896e7a2
+    resource: repo://crates/decodex-pro-bridge/src/workflow.rs
+  - id: openwiki-source-2d9170e641b44b929a7656f4
+    resource: repo://crates/decodex-pro-bridge/tests/answer_images.rs
   - id: openwiki-source-6e7bf590f5b3ff3b6996dd7f
     resource: repo://crates/decodex-protocol/src/agent_integrations.rs
   - id: openwiki-source-eccf08613126ff810078b520
@@ -68,10 +76,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-17T03:33:02.583Z" }
+generated: { by: "codex", at: "2026-12-17T04:03:49.887Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-17T03:33:02.583Z
+    at: 2026-12-17T04:03:49.887Z
 ---
 
 # Native tools and connection ownership
@@ -88,7 +96,11 @@ Codex owns native tool discovery, filtering, plugin activation and execution. De
 
 Decodex enables `mcp_direct_call_mixed_output` when it starts the Codex app server. If a direct MCP call returns structured data and an image, Codex can send both to a model that accepts images. It keeps distinct text, such as a chart caption. On success, it skips plain text that only repeats the same JSON. Additional media can expose more data to the model and use more of its context. Codex still selects the tool path.
 
-For example, ask the Agent to check a claim in a Pro Bridge report against the chart it cites. `pro_result` returns the saved answer and its links. To inspect the chart, the Agent needs a separate tool that can read the image. That tool can return the file details and the chart in one call. Check the chart axes before you accept the claim.
+Ask the Agent to check a claim in a Pro Bridge report against the chart in the reply. By default, `pro_result` returns the saved answer, receipt and available chart images together. Set `includeImages` to `false` to read only the report and receipt. This option affects the current read. It does not delete saved images.
+
+Before closing its tab, Pro Bridge checks the conversation and the completed Pro message. It can save visible images and canvases from that reply as PNG files in private storage. It saves up to four images, with at most 4,194,304 pixels per image and 2 MiB of Base64 data in total. The answer and receipt remain readable if the browser blocks access to an image or the tool response has insufficient space. Check `imageSummary` for omissions or unavailable data.
+
+Reading a saved result does not reopen Chrome or follow links. Older reports can have no saved images. If a report contains only a link to a chart, use a separate image tool to inspect the source.
 
 ## Plugin configuration belongs to Codex
 
