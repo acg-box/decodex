@@ -5,10 +5,7 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{
-	account_service,
-	host_credentials::{HostCredentialStore, StoredCredential},
-};
+use crate::host_credentials::{HostCredentialStore, StoredCredential};
 use decodex_codex::AccountApiProfile;
 use decodex_core::{AccountId, ProviderIdentity};
 use decodex_database::{
@@ -27,7 +24,6 @@ pub(crate) enum AccountProfileRuntimeResult {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AccountProfileRuntimeError {
 	AccountUnavailable,
-	UnsupportedPlan,
 	ProductStateUnavailable,
 	CredentialUnavailable,
 	CredentialBusy,
@@ -225,12 +221,6 @@ impl AccountProfileRuntime {
 				)),
 		};
 
-		if refresh_error == Some(AccountProfileRuntimeError::UnsupportedPlan) {
-			return self
-				.unavailable(account_id, include_email, AccountProfileRuntimeError::UnsupportedPlan)
-				.await;
-		}
-
 		let snapshot = match self.store.read_account_profile(account_id).await {
 			Ok(Some(snapshot)) => snapshot,
 			Ok(None) => {
@@ -291,15 +281,10 @@ impl AccountProfileRuntime {
 		include_email: bool,
 		error: AccountProfileRuntimeError,
 	) -> AccountProfileRuntimeResult {
-		let claims = self.current_claims(account_id, include_email, None, None).await;
-		let error = if claims.as_ref().is_some_and(|claims| {
-			account_service::account_plan_is_workspace(claims.plan_type.as_deref()).is_none()
-		}) {
-			AccountProfileRuntimeError::UnsupportedPlan
-		} else {
-			error
-		};
-		let claims = claims.unwrap_or_else(ProfileClaims::redacted);
+		let claims = self
+			.current_claims(account_id, include_email, None, None)
+			.await
+			.unwrap_or_else(ProfileClaims::redacted);
 
 		AccountProfileRuntimeResult::Unavailable { claims: claims.into_view(), error }
 	}

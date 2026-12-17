@@ -5,10 +5,12 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T07:06:40.079Z
+    at: 2026-12-17T04:37:25.875Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
+  - id: openwiki-source-230c7c1843682509316cd745
+    resource: repo://apps/decodex-cli/tests/account_route_process.rs
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
@@ -31,6 +33,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
   - id: openwiki-source-02f8a02cdfa0616877cdad62
     resource: repo://apps/decodex-gpui/src/agent_list_status.rs
+  - id: openwiki-source-d010bdbb1b3aa74e508f8e66
+    resource: repo://apps/decodex-gpui/src/agent_local_files.rs
   - id: openwiki-source-4773cce62251f9a3d0caa6b0
     resource: repo://apps/decodex-gpui/src/agent_mcp_forms.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
@@ -57,6 +61,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-92ca1d78f1b4ce0789118f6f
     resource: repo://apps/decodex-gpui/src/agent_task_references.rs
+  - id: openwiki-source-15ee466228bdb01892c9678b
+    resource: repo://apps/decodex-gpui/src/agent_text_selection.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
     resource: repo://apps/decodex-gpui/src/agent_timeline_find.rs
   - id: openwiki-source-51a4755f3c4ddd78511e5c8e
@@ -73,6 +79,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
   - id: openwiki-source-ae991159453be2ee0c611ac1
     resource: repo://apps/decodex-gpui/src/bundled_daemon.rs
+  - id: openwiki-source-5e57622ca983ceeaf75882cb
+    resource: repo://apps/decodex-gpui/src/local_file_viewer.rs
   - id: openwiki-source-37f9a508a2aebf9382d3b23f
     resource: repo://apps/decodex-gpui/src/main.rs
   - id: openwiki-source-a2f254020dd8eaabd6366c91
@@ -145,7 +153,7 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-09T07:06:40.079Z" }
+generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 ---
 
 # OpenWiki quickstart
@@ -188,9 +196,13 @@ These views preserve unknown coverage and resolution limits. Their retained qual
 
 The conversation browser and Work list have independent saved **status filters**, combined with the existing Project and search filters. Choose **All statuses** to clear a status choice without changing a draft or Work state. See [list filtering](workflows/conversations-and-recovery.md#filter-existing-lists-by-status).
 
+## Open files from a reply
+
+Click a local file link or image label. Decodex reads Markdown and plain text. On macOS, Preview opens images and PDFs. A supported player opens audio and video. In Work, select **Open file** or **Play file**. To locate a file, right-click its link and select **Show in Finder**. See [Open a local file](architecture/conversation-presentation.md#open-a-local-file).
+
 ## Side chats
 
-The source tab for a Project Agent is **Main**. Assistant uses its conversation label. Side chat tabs use their conversation topics, with numbered labels until a title becomes available. Topics are summarized automatically after the first eligible completed user exchange and reviewed after seven more exchanges. The sidebar keeps the source title, and Agent identity stays separate. See [automatic titles](workflows/conversations-and-recovery.md#automatic-conversation-titles).
+The source tab is **Assistant** for the personal Assistant and **Main** for other conversations. Side chat tabs use their conversation topics, with numbered labels until a title becomes available. Topics are summarized automatically after the first eligible completed user exchange and reviewed after seven more exchanges. The sidebar keeps the source title, and Agent identity stays separate. See [automatic titles](workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
 Use **+** in the conversation header or press Option-Command-S to open a temporary Side chat. Each tab keeps its draft and reading position while it is open. **Discard temporary Side chat** closes the temporary chat. **Hide tab** closes a saved tab and keeps its chat available through **Side chats > Reopen**.
 
@@ -198,7 +210,7 @@ Select response text and choose **Ask in side chat**, or click the question acti
 
 ## Find and reconnect
 
-Use **Cmd-F** or the conversation header's search control to find loaded conversation text, including folded activity. **Load earlier and search** extends the existing history window; shortened output remains incomplete. The current match keeps its text revision during refresh and resize. See [Find and saved-send recovery](workflows/conversations-and-recovery.md#find-conversation-text) for keyboard ownership and the live never-dispatched reconnect slot. Ordinary offline drafts and uncertain deliveries are not automatically sent.
+Use **Cmd-F** or the conversation header's search control to find loaded conversation text, including folded activity. Choose **Search earlier activity** to extend the timeline or **More matches** to read another page of native message results. Shortened output remains incomplete. The current match keeps its text revision during refresh and resize. See [Find and saved-send recovery](workflows/conversations-and-recovery.md#find-conversation-text) for keyboard ownership and the live never-dispatched reconnect slot. Ordinary offline drafts and uncertain deliveries are not automatically sent.
 
 Choose **Show in conversation** in a tool detail to locate a loaded message or read its unloaded native history in the main transcript. The history window has native earlier/later pages and a fixed **Return to conversation** action. **Related conversations** in Resources uses registered resource identities, archive filtering and native paging. It opens existing local conversations or copies an unmanaged native reference. It does not scan historical uploads. See [history and resource lookup](workflows/conversations-and-recovery.md#read-items-near-a-known-message).
 
@@ -235,7 +247,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 | Use native skills or understand plugin and connection ownership | [Tools and integrations](integrations/tools-plugins-and-apps.md) |
 | Change dictation, live voice or voice preferences | [Subscription voice](integrations/subscription-voice.md) |
 | Import OAuth/PAT accounts or diagnose routing and activation | [Accounts and routing](operations/accounts-and-routing.md) |
-| Switch away from a downgraded or removed Codex account | [Account switching and confirmation](operations/accounts-and-routing.md#switch-away-from-a-downgraded-or-removed-account) |
+| Switch accounts after a plan change or removal | [Account switching and confirmation](operations/accounts-and-routing.md#switch-away-from-a-downgraded-or-removed-account) |
 | Diagnose storage | [Local database](operations/local-database.md) |
 | Decide which upstream capabilities belong here | [Product scope](decisions/upstream-product-scope.md) |
 | Review an upstream change | [Upstream maintenance](operations/codex-upstream-autopilot.md) |
@@ -246,9 +258,9 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 ## Current boundaries
 
 - `decodex serve` is the service and SQLite product-state owner. GPUI and CLI use typed local clients. The bundled helper is `decodex`, not `decodexd`.
-- The current local formats are protocol 4.27, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The current local formats are protocol 4.28, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
 - The Agent graph presents work relationships; the right Collaboration panel keeps recorded exchanges and pending response requests visible across chats. Expanding an exchange preserves the active chat and draft. Historical Factory diagrams do not define the current desktop.
-- Account admission accepts native `plus`, `pro`, `prolite`, `promax` and `team` plans. OAuth and PAT use the same plan scope; native identity, quota and entitlement remain authoritative. See [Accounts](operations/accounts-and-routing.md).
+- All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - Account Route is synchronous and service-owned. Shared-auth liveness, exact source identity and readback govern completion. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.
 - Codex owns skill selection and execution. The required setup uses its native plugin lifecycle for EGM and installs the verified official Archify skill. Decodex retains tool observations, native forms and readable history.

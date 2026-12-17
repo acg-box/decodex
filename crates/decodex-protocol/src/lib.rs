@@ -86,8 +86,7 @@ pub use self::{
 	},
 	account_recovery::{
 		AccountRecoveryAction, AccountRecoveryBanner, AccountRecoveryCta,
-		AccountRecoveryDestination, AccountRecoveryNudgeOperation, AccountRecoveryNudgeResult,
-		AccountRecoveryNudgeStatus, AccountRecoveryPreparation, AccountRecoveryResult,
+		AccountRecoveryDestination, AccountRecoveryPreparation, AccountRecoveryResult,
 		AccountRecoveryState,
 	},
 	agent::{
@@ -287,6 +286,7 @@ pub use agent_collaboration::{
 pub use agent_deliveries::{
 	AgentDeliveriesResult, AgentDeliveryArtifact, AgentDeliveryEntry, AgentDeliveryExtent,
 	AgentDeliveryKind, AgentDeliveryQuery, AgentDeliveryUpdate, AgentDeliveryUpdateKind,
+	local_markdown_path,
 };
 /// Exact service-tier identity shared with the provider and persistence boundaries.
 pub use decodex_core::ServiceTier;
@@ -307,7 +307,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 27 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 28 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

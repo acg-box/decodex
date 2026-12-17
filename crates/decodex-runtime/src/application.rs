@@ -1,9 +1,11 @@
 //! Application-service seam used by the transport without exposing infrastructure.
 
-#[path = "application_account_nudge.rs"] mod account_nudge;
 #[path = "application_collaboration.rs"] mod collaboration;
 #[path = "application_conversation_receipts.rs"] mod conversation_receipts;
 #[path = "application_deliveries.rs"] mod deliveries;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "application_model_review_native_tests.rs"]
+mod model_review;
 #[path = "application_turn_outcomes.rs"] mod turn_outcomes;
 #[path = "application_usage_evidence.rs"] mod usage_evidence;
 
@@ -515,7 +517,6 @@ impl ServiceApplication {
 			| QueryPayload::InspectAccount { .. }
 			| QueryPayload::PrepareAccountRecovery { .. }
 			| QueryPayload::GetAccountRecovery { .. }
-			| QueryPayload::GetAccountRecoveryNudge { .. }
 			| QueryPayload::GetAccountProfile { .. }
 			| QueryPayload::GetInitialAccountSelection
 			| QueryPayload::GetCodexAuthProjection
@@ -1004,9 +1005,10 @@ impl ServiceApplication {
 			QueryPayload::ListAccounts => QueryResultPayload::Accounts(self.account_list().await),
 			QueryPayload::InspectAccount { account_id } =>
 				QueryResultPayload::Account(self.account_inspect(account_id).await),
-			QueryPayload::PrepareAccountRecovery { .. }
-			| QueryPayload::GetAccountRecovery { .. }
-			| QueryPayload::GetAccountRecoveryNudge { .. } => self.query_account_recovery(payload).await,
+			QueryPayload::PrepareAccountRecovery { source, action } =>
+				self.prepare_account_recovery(source, *action).await,
+			QueryPayload::GetAccountRecovery { account_id, account_revision } =>
+				self.account_recovery(account_id, *account_revision).await,
 			QueryPayload::GetAccountProfile { account_id, include_email } =>
 				QueryResultPayload::AccountProfile(
 					self.account_profile(account_id, *include_email).await,
@@ -1023,18 +1025,6 @@ impl ServiceApplication {
 				self.query_account_observation(*after_generation, *request_refresh == Some(true))
 					.await,
 			_ => unreachable!("account query dispatch"),
-		}
-	}
-
-	async fn query_account_recovery(&self, query: &QueryPayload) -> QueryResultPayload {
-		match query {
-			QueryPayload::GetAccountRecoveryNudge { account_id, action, operation_key } =>
-				self.account_nudge_status(account_id, *action, operation_key.as_ref()).await,
-			QueryPayload::PrepareAccountRecovery { source, action } =>
-				self.prepare_account_recovery(source, *action).await,
-			QueryPayload::GetAccountRecovery { account_id, account_revision } =>
-				self.account_recovery(account_id, *account_revision).await,
-			_ => unreachable!("account recovery query dispatch"),
 		}
 	}
 
@@ -2786,8 +2776,6 @@ impl Application for ServiceApplication {
 			CommandPayload::DeferCodexAccountSwitch { .. }
 			| CommandPayload::CancelDeferredCodexAccountSwitch { .. } =>
 				self.execute_account_command(command).await,
-			CommandPayload::SendAccountRecoveryNudge { source, action } =>
-				self.execute_recovery_nudge(command, source, *action).await,
 			CommandPayload::Agent { action } => {
 				let agent = self
 					.agent
@@ -3039,7 +3027,6 @@ impl Application for ServiceApplication {
 			| QueryPayload::InspectAccount { .. }
 			| QueryPayload::PrepareAccountRecovery { .. }
 			| QueryPayload::GetAccountRecovery { .. }
-			| QueryPayload::GetAccountRecoveryNudge { .. }
 			| QueryPayload::GetAccountProfile { .. }
 			| QueryPayload::GetInitialAccountSelection
 			| QueryPayload::GetCodexAuthProjection
@@ -3215,8 +3202,6 @@ pub(crate) fn account_lifecycle_command_error(error: AccountLifecycleError) -> C
 			account_rejection(AccountCommandRejectionDto::CredentialStoreUnavailable, None),
 		AccountLifecycleError::CredentialImport =>
 			account_rejection(AccountCommandRejectionDto::InvalidRequest, None),
-		AccountLifecycleError::UnsupportedPlan =>
-			account_rejection(AccountCommandRejectionDto::UnsupportedPlan, None),
 		AccountLifecycleError::CodexIsRunning =>
 			account_rejection(AccountCommandRejectionDto::CodexIsRunning, None),
 		AccountLifecycleError::AuthSourceAccountUnknown =>
@@ -3905,7 +3890,6 @@ const fn account_profile_error_dto(error: AccountProfileRuntimeError) -> Account
 	match error {
 		AccountProfileRuntimeError::AccountUnavailable =>
 			AccountProfileErrorDto::AccountUnavailable,
-		AccountProfileRuntimeError::UnsupportedPlan => AccountProfileErrorDto::UnsupportedPlan,
 		AccountProfileRuntimeError::ProductStateUnavailable =>
 			AccountProfileErrorDto::ProductStateUnavailable,
 		AccountProfileRuntimeError::CredentialUnavailable =>
@@ -4027,7 +4011,6 @@ const fn lifecycle_readiness_dto(
 ) -> AccountLifecycleReadinessDto {
 	match readiness {
 		AccountLifecycleReadiness::Ready => AccountLifecycleReadinessDto::Ready,
-		AccountLifecycleReadiness::UnsupportedPlan => AccountLifecycleReadinessDto::UnsupportedPlan,
 		AccountLifecycleReadiness::CredentialAbsent =>
 			AccountLifecycleReadinessDto::CredentialAbsent,
 		AccountLifecycleReadiness::StoreUnavailable =>
@@ -4048,7 +4031,6 @@ const fn selection_recovery_dto(recovery: AccountSelectionRecovery) -> AccountSe
 		AccountSelectionRecovery::EnableAccount => AccountSelectionRecoveryDto::EnableAccount,
 		AccountSelectionRecovery::EnrollCredentials =>
 			AccountSelectionRecoveryDto::EnrollCredentials,
-		AccountSelectionRecovery::UseSupportedPlan => AccountSelectionRecoveryDto::UseSupportedPlan,
 		AccountSelectionRecovery::ResolveCredentialOperation =>
 			AccountSelectionRecoveryDto::ResolveCredentialOperation,
 		AccountSelectionRecovery::RepairCredentialStore =>

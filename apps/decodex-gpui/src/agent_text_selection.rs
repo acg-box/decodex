@@ -4,6 +4,7 @@
 use std::{
 	cell::{OnceCell, RefCell},
 	ops::Range,
+	path::PathBuf,
 	rc::Rc,
 };
 
@@ -113,7 +114,7 @@ pub(super) struct Scope {
 	ask: Option<AskSelection>,
 }
 impl Scope {
-	pub(super) fn context_menu(&self, _window: &Window, cx: &mut App) {
+	pub(super) fn context_menu(&self, _file: Option<PathBuf>, _window: &Window, cx: &mut App) {
 		let range = self.state.read(cx).range(&self.text);
 
 		if !range.is_empty() {
@@ -124,6 +125,7 @@ impl Scope {
 				enum Choice {
 					Copy(String),
 					Ask(String),
+					Reveal(PathBuf),
 				}
 				let mut items = vec![
 					Item::bound(
@@ -140,6 +142,10 @@ impl Scope {
 						Choice::Copy(self.text[range.clone()].into()),
 					),
 				];
+				if let Some(path) = _file {
+					items.push(Item::Separator);
+					items.push(Item::command("Show in Finder", "", true, Choice::Reveal(path)));
+				}
 				let ask = self.ask.clone();
 				if ask.is_some() {
 					items.push(Item::Separator);
@@ -153,6 +159,7 @@ impl Scope {
 				}
 				let parent = _window.window_handle();
 				menu::show(_window, cx, items, move |choice, cx| match choice {
+					Choice::Reveal(path) => cx.reveal_path(&path),
 					Choice::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
 					Choice::Ask(text) =>
 						if let Some(ask) = ask {
@@ -296,7 +303,7 @@ impl RenderOnce for DocumentView {
 				})
 			})
 			.on_mouse_down(MouseButton::Right, move |_, window, cx| {
-				menu.get().expect("selection scope").context_menu(window, cx);
+				menu.get().expect("selection scope").context_menu(None, window, cx);
 				cx.stop_propagation();
 			})
 			.key_context("MessageSelection")

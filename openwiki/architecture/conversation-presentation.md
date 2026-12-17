@@ -4,16 +4,12 @@ title: Conversation presentation and motion
 description: Bounded chat layout, grouped voice history, incremental loading, and adaptive streamed text in the native desktop.
 tags: [desktop, conversation, motion]
 sources:
-  - id: openwiki-source-ca9ad15cc8ba4a0657d1c24d
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/BrandLoading.swift
-  - id: openwiki-source-4e2d2760a1fe5d904918afb7
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ConversationEstimatesView.swift
-  - id: openwiki-source-68d65838a1077c1c2f4ce90b
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/ConversationEstimatesTests.swift
   - id: openwiki-source-2fc387fccf8dd1285437f49e
     resource: repo://apps/decodex-gpui/src/agent_activity.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
+  - id: openwiki-source-95471b6c494ee666fcc3f03a
+    resource: repo://apps/decodex-gpui/src/agent_collaboration_context.rs
   - id: openwiki-source-ffd63d0b4dd014a8aaa9145f
     resource: repo://apps/decodex-gpui/src/agent_composer_toolbar.rs
   - id: openwiki-source-48758ba7d154c82885281d2c
@@ -38,6 +34,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_item_context.rs
   - id: openwiki-source-0afccc244c69eb8da96d1fa9
     resource: repo://apps/decodex-gpui/src/agent_link_preview.rs
+  - id: openwiki-source-77ad5024b567271a0f618fd7
+    resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
+  - id: openwiki-source-d010bdbb1b3aa74e508f8e66
+    resource: repo://apps/decodex-gpui/src/agent_local_files.rs
   - id: openwiki-source-9cda3120e5cf6c9c303ec1d9
     resource: repo://apps/decodex-gpui/src/agent_markdown_selection_tests.rs
   - id: openwiki-source-2ee1164d01a09b38a208f1ac
@@ -62,12 +62,16 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
+  - id: openwiki-source-6a1c55b61be8ac251a493046
+    resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
     resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
   - id: openwiki-source-56b561d7e6dd906d218aa9d1
     resource: repo://apps/decodex-gpui/src/agent_read_state.rs
+  - id: openwiki-source-e87ab63c414adb87dcf84dc2
+    resource: repo://apps/decodex-gpui/src/agent_report_reader.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
     resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
   - id: openwiki-source-9db9edbd5ce47e3b722c8750
@@ -92,6 +96,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_text_links.rs
   - id: openwiki-source-4247deee56f626d37a52d5b0
     resource: repo://apps/decodex-gpui/src/agent_text_reveal.rs
+  - id: openwiki-source-15ee466228bdb01892c9678b
+    resource: repo://apps/decodex-gpui/src/agent_text_selection.rs
   - id: openwiki-source-4afdbd3a615f5f042edb83aa
     resource: repo://apps/decodex-gpui/src/agent_timeline_completion.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
@@ -114,8 +120,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_workspace_size.rs
   - id: openwiki-source-5d032c6be684964aa2c401fa
     resource: repo://apps/decodex-gpui/src/agent_workspace.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
   - id: openwiki-source-b46da522b014c2fee5a538ad
     resource: repo://apps/decodex-gpui/src/composer_hint.rs
   - id: openwiki-source-7a7e7b3407a8222085c2d27e
@@ -124,8 +128,16 @@ sources:
     resource: repo://apps/decodex-gpui/src/composer_text.rs
   - id: openwiki-source-303e0ddb3b6a519e014a6fd2
     resource: repo://apps/decodex-gpui/src/conversation_divider.rs
+  - id: openwiki-source-5e57622ca983ceeaf75882cb
+    resource: repo://apps/decodex-gpui/src/local_file_viewer.rs
+  - id: openwiki-source-e35edd5b1333ca6cac9d3365
+    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
+  - id: openwiki-source-99960c1a88801328af37da19
+    resource: repo://apps/decodex-gpui/src/native_material_inline.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
+  - id: openwiki-source-9d711254570d577c97c88bbf
+    resource: repo://apps/decodex-gpui/src/quota_meter.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
     resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-2f256c95c226c1326d164ad3
@@ -138,14 +150,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/ui_layout.rs
   - id: openwiki-source-246a7882a46c2cac4571760d
     resource: repo://apps/decodex-gpui/src/ui_loading.rs
-  - id: openwiki-source-2316e3cffd10487b54cd63f4
-    resource: repo://apps/decodex-gpui/src/ui_material.rs
   - id: openwiki-source-afbf2d30c0979a844373d8e5
     resource: repo://apps/decodex-gpui/src/ui_motion.rs
   - id: openwiki-source-79f9e926ceb3e6b2643c73a5
     resource: repo://apps/decodex-gpui/src/ui_native_popover.rs
-  - id: openwiki-source-1b1f8653954117c3fd5fc77c
-    resource: repo://apps/decodex-gpui/src/ui_palette.rs
   - id: openwiki-source-6d7ff71d731da7268890d765
     resource: repo://apps/decodex-gpui/src/ui_performance.rs
   - id: openwiki-source-23959670579000a30234423d
@@ -176,6 +184,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-e61069983d1f80f086a73408
     resource: repo://crates/decodex-codex/src/app_server_client/timeline.rs
+  - id: openwiki-source-cdfaf323630b2c19233cce54
+    resource: repo://crates/decodex-protocol/src/agent_deliveries.rs
   - id: openwiki-source-eccf08613126ff810078b520
     resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-c01ab8da738707861c64c143
@@ -222,6 +232,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/timeline/metrics.rs
   - id: openwiki-source-fa6695c69a9206b199c05f9e
     resource: repo://crates/decodex-runtime/src/agent/timeline/saved.rs
+  - id: openwiki-source-6562720c98c2ba4130b0d2af
+    resource: repo://crates/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-f580db3132c852bedbf0155b
@@ -230,10 +242,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-c9f290c212ee80724ccf643a
     resource: repo://database/src/agent/drafts.rs
-generated: { by: "codex", at: "2026-11-24T06:49:08.488Z" }
+generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T06:49:08.488Z
+    at: 2026-12-17T04:37:25.875Z
 ---
 
 
@@ -263,7 +275,7 @@ Known successful and failed commands use compact check and cross symbols with se
 
 Interleaved user input remains in source order. A native turn can contain several user messages, including steering input; grouping uses the native turn identity rather than assuming that each input starts another turn. The disclosure shows a count of earlier messages and lets the reader inspect the underlying process.
 
-Ordinary replies and Live records share one compact response footer with Time, Input, Output and Spend. Hover or click opens the same deferred, window-anchored details overlay. Copy and Side chat controls remain separate actions in the shared footer. Missing values retain an em dash; the details explain missing token receipts or pricing inputs. Recorded zero remains zero. Spend uses the common USD formatter, an approximation mark for estimates and a trailing plus sign for incomplete coverage.
+Ordinary replies and Live records share one compact response footer with Time, Input, Output and Spend. Hover or click opens the same deferred, window-anchored details overlay. Copy and Side chat controls remain separate actions in the shared footer. An em dash indicates a missing value. The details identify missing token receipts and show the available spending explanation. Recorded zero remains zero. Spend uses the common USD formatter, an approximation mark for estimates and a trailing plus sign for incomplete coverage.
 
 The runtime adds ordinary reply spend to the exact completed native turn, using its recorded model, admitted speed and token receipts with the shared official API price catalog. Repeated cumulative counters are deduplicated, and cached input uses its applicable rate. Current model settings do not reprice an earlier turn. Read-side enrichment checks source ownership and keeps optional pricing below the existing wire bound. See [conversation cost estimates](../workflows/models-and-settings.md#conversation-cost-estimates) for rates and coverage limits.
 
@@ -273,7 +285,7 @@ A collapsed command row shows the number of native-retained output lines when th
 
 The composer shows conversation cost beside **Context**. Native dollars take priority. If native dollars are unavailable, the service can calculate an API-equivalent text-token estimate from recorded requests and official prices. An estimate uses `≈ $`; a trailing `+` marks incomplete coverage. Hover identifies the basis and price-check date. A missing estimate remains `$—`, not zero. The source-bound read refreshes after an idle conversation update without polling an unchanged idle conversation. See [usage estimates](../workflows/models-and-settings.md#conversation-cost-estimates) for price caching and coverage limits.
 
-The composer and Menu Bar show dollars with two decimal places. A nonzero amount below one cent shows `< $0.01`; exact zero shows `$0.00`. The composer's hover explanation retains the precise amount.
+The composer and credit estimates use the same two-decimal dollar format. An amount between zero and one cent shows `< $0.01`. Zero shows `$0.00`. The composer's hover explanation retains the precise amount.
 
 Use the [shared hover policy](design-language.md#hover-content-and-surfaces) for conversation controls. Icon-only actions keep their names and shortcuts. Unsent inputs keep the failure reason. Cost hints retain precise dollars and pricing inputs as short labelled lines. Visible model, reasoning, Mute, Unmute, End and Cancel labels do not need another hover explanation.
 
@@ -287,15 +299,15 @@ The service saves a completed observation with the exact Work, thread and turn i
 
 A first conversation read reserves a centered reading surface. Its shape is deliberately neutral: history has not arrived, so the placeholder does not invent message bubbles or text lengths. Compact loading feedback uses a status role and respects reduced motion. Existing content can remain readable during refresh instead of repeatedly replacing the page with a loading state.
 
-The shared work and loading components use the approved Decodex cloud mark. The welcome view uses the same mark for its entrance. Menu-bar account, profile and sign-in loading reuse the packaged status icon through one SwiftUI component. The existing loading delays and retained-content transitions still apply. Working text uses a color-only sweep; reduced motion keeps the mark and text static.
+The shared work and loading components use the approved Decodex cloud mark. The welcome view uses the same mark for its entrance. Menu Bar uses the GPUI loading component. The existing loading delays and retained-content transitions still apply. Working text changes color without moving. Reduced motion keeps the mark and text static.
 
 ## Find in retained history
 
 Use **Cmd-F** or the conversation header's search control. Find includes text inside folded activity and the retained live reply. It temporarily opens the current matching process, wait or voice group and leaves manual disclosure state unchanged. The current matched native text revision stays readable through live refresh and resize.
 
-**Previous**, **Next** and Enter move between matching records. Escape closes Find. The query owns Enter while it is open, so repeated Enter does not send the message draft. A blue edge and a matching excerpt identify the current record. The count covers records in the loaded history window, not every occurrence in the complete native store.
+**Previous**, **Next** and Enter move between matching records. Escape closes Find. The query owns Enter while it is open, so repeated Enter does not send the message draft. A blue edge and a matching excerpt identify the current record. The count includes matched records from loaded activity and native message search. Find merges them by identity.
 
-**Load earlier and search** uses the existing older-history cursor and bounded window. The UI states its loaded-history coverage. Shortened output and unavailable full tool output are not completely searched. Summary-only history does not offer a complete-search claim. See [conversation recovery](../workflows/conversations-and-recovery.md) and `retained_desktop_feedback.find` in the [contract catalog](../../automations/upstream/retained-contracts.json).
+Use **Search earlier activity** to extend the loaded timeline. Use **More matches** to request the next page of native message results. Shortened output and unavailable full tool output are not completely searched. Summary-only history does not offer a complete-search claim. See [conversation recovery](../workflows/conversations-and-recovery.md) and `retained_desktop_feedback.find` in the [contract catalog](../../automations/upstream/retained-contracts.json).
 
 ## Locate a known native item
 
@@ -307,7 +319,7 @@ Item pages have no canonical timeline ordinals. They remain separate from the ca
 
 ## Side chat tabs
 
-The conversation header contains the source conversation and its open Side chats. The project conversation source tab is **Main**; an Assistant source uses its conversation label. A Side chat tab uses its confirmed native conversation title, also used by the conversation browser. Until a topic is available, it uses **Side chat 1**, **Side chat 2** and so on. The sidebar uses the source conversation title, so Main does not repeat it. Each tab shows the existing activity state. The tab strip scrolls horizontally and brings the selected tab into view. The adjacent **+** action prepares and opens an attached branch from the selected conversation's latest completed turn. Creation needs no second confirmation and sends no message.
+The conversation header contains the source conversation and its open Side chats. The source tab is **Assistant** for the personal Assistant and **Main** for other conversations. A Side chat tab uses its confirmed native conversation title, also used by the conversation browser. Until a topic is available, it uses **Side chat 1**, **Side chat 2** and so on. The sidebar uses the source conversation title, so Main does not repeat it. Each tab shows the existing activity state. The tab strip scrolls horizontally and brings the selected tab into view. The adjacent **+** action opens a temporary Side chat from the selected conversation. Creation needs no second confirmation and sends no message.
 
 A Side chat uses the existing native attached fork. Its visible history starts empty, while its model context includes the reviewed source prefix. Later messages in the source do not automatically enter the Side chat. Each conversation keeps its own draft and history position through the existing workspace navigation.
 
@@ -315,7 +327,7 @@ Ordinary forks and Side chats pass the source conversation's current native mode
 
 Only confirmed native attachments with matching source, target and runtime identities belong to the tab family. A local parent link is a lookup hint, not evidence of an attachment. The workspace owns this attachment cache independently of the prompt editor and clears it when the relevant source or runtime changes. Current-family Side chats do not also appear as duplicate sidebar rows.
 
-Close hides a tab and returns to its exact source conversation. It does not archive or delete the native branch. Use **Agent preferences → Side chats** to reopen it. The source remains available in the tab strip.
+Choose **Discard temporary Side chat** to close a temporary branch. For a saved Side chat, **Hide tab** preserves the conversation. Use **Side chats > Reopen** in the header to show it again.
 
 ## Automatic conversation topics
 
@@ -329,9 +341,9 @@ Use the shared [interface geometry and motion](design-language.md) when you add 
 
 The composer and ordinary transcript share an 880-point maximum width with 16-point side insets. Narrow windows use the available width. User messages remain narrower and right-aligned. The history rail and composer use the same animated inset so their content edges stay aligned when the rail opens or closes. Native child-agent conversations use the same width tokens.
 
-The composer sits over the bottom of the conversation. Its measured height supplies bottom padding to the scroll content, so the final rows can move above the composer. The editor grows to six lines, then scrolls its text internally. The action row starts 3 points below the editor's final visible line box. It uses the same 8-point inset on both sides and at the bottom of the capsule. Selection highlights follow the glyph positions on each wrapped row. In the conversation that owns the call, Live replaces the text editor slot with a compact waveform. Other conversations retain their own text editors. A background call bar identifies the owner and provides Return, Mute and End controls.
+The composer sits over the bottom of the conversation. Its measured height supplies bottom padding to the scroll content, so the final rows can move above the composer. The editor grows to six lines, then scrolls its text internally. The action row starts 3 points below the editor's final visible line box. The toolbar starts 8 points from the left. The primary button has 15-point right and bottom insets. Selection highlights follow the glyph positions on each wrapped row. In the conversation that owns the call, Live replaces the text editor slot with a compact waveform. Other conversations retain their own text editors. A background call bar identifies the owner and provides Return, Mute and End controls.
 
-Attachment and task-reference chips align with the left text edge and use the shared 28-point height. The toolbar groups attachment, model and permissions controls on the left. Context and cost sit beside the microphone and send controls on the right. Related buttons use a 4-point gap on one row. The usage readouts use an 8-point gap from each other and from the adjacent buttons. The toolbar measures the space that the conversation gives it. It hides Context and cost first and then replaces the model label with a button icon. Compact buttons retain targets of at least 24 points. If the targets cannot fit on one row, model, permissions and dictation wrap above the attachment and primary actions. The attachment and primary actions retain their respective bottom edges on opposite sides when both fit.
+Attachment and task-reference chips align with the left text edge and use the shared 28-point height. The toolbar groups attachment, model and permissions controls on the left. Context and cost sit beside the microphone and send controls on the right. Related buttons use a 4-point gap on one row. The gap from Dictate to the primary action is 8 points. The usage readouts use an 8-point gap from each other and from the adjacent buttons. The toolbar measures the space that the conversation gives it. It hides Context and cost first and then replaces the model label with a button icon. Compact buttons retain targets of at least 24 points. If the targets cannot fit on one row, model, permissions and dictation wrap above the attachment and primary actions. The attachment and primary actions retain their respective bottom edges on opposite sides when both fit.
 
 The next-message suggestion wraps across the full text width. The **Tab** and refresh buttons share a muted 16-point-high background, 6 points after the last word. A short divider separates the two 24-point-square click targets. When space is tight, a trailing part of the suggestion can wrap with the controls. Both controls stay outside the editable draft and disappear when the user types or the suggestion is unavailable. Clicking **Tab** or pressing the Tab key accepts the suggestion as an unsent, undoable draft. Clearing that draft restores the cached suggestion. A new turn or a change to the conversation source invalidates it.
 
@@ -353,17 +365,17 @@ The footer uses `ui_time` for the same relative age as navigation. Both use 10.5
 
 The preview uses `Popover::hover_preview` with the complete tick group as its anchor and a fixed 320-point width. It follows the shared [hover placement contract](design-language.md#hover-content-and-surfaces): keep an 8-point gap from the trigger, fit the available area and avoid covering the trigger. The first presentation uses the measured final size. Later height changes use the shared 200 ms interruptible `Tween`; a reversal starts from the current height. Keep the trigger anchor stable when the selected excerpt changes. Text retains its measured size and is clipped by the changing frame. Reduced motion resolves the target directly. Native and GPUI presentations share this placement and height policy.
 
-The tick group and preview retain one `ui_motion::HoverIntent` owner. Initial entry waits 100 ms. Leaving starts a 220 ms departure grace, and returning to the marks or card cancels closing. Brief crossings cancel entry. Moving across adjacent marks updates the same preview without another delay or arrival animation. Hover does not move or resize the transcript. Clicking a mark still navigates immediately and cancels pending preview work. Focused rendering checks cover long English and Chinese text, identical question and answer text, short content, single-row metadata bounds, repeated direction changes, brief departures and dismissal.
+The tick group and preview retain one `ui_motion::HoverIntent` owner. Entry uses the shared 80 ms delay. Leaving closes the preview immediately. Brief crossings cancel entry. Moving across adjacent marks updates the same preview without another delay or arrival animation. Hover does not move or resize the transcript. Clicking a mark still navigates immediately and cancels pending preview work. Focused rendering checks cover long English and Chinese text, identical question and answer text, short content, single-row metadata bounds, repeated direction changes, brief departures and dismissal.
 
 The mixed-timeline reader accepts camelCase and snake_case fields on native turn-start and turn-completion rows. It maps turn ID, start time, completion time and duration to the retained boundary fields before it validates the page. Runtime projection converts known Unix seconds to microseconds and preserves missing timestamps. The saved-item path reads start time and duration from exact native turn headers without resuming the thread. The [acceptance boundaries](../testing/upstream-acceptance-boundaries.md) link to qualification for the current runtime pin.
 
-Ordinary messages use a 20-point reading gap. A completed process header and its answer form one reading group, with a 6-point gap. The working indicator has 20 points above its 24-point status row and 20 points between that row and the composer. The composer contributes 8 points of the lower gap. When the status row closes, the normal message-to-composer gap remains.
+Ordinary messages use a 24-point reading gap. A completed process header and its answer form one reading group, with a 6-point gap. The working indicator uses the 24-point footer row, with a 4-point gap above the row and 24 points below it. The composer contributes 8 points of the lower gap. When the status row closes, the normal message-to-composer gap remains.
 
-Work and Debug activity islands share size tiers and a 240 ms transition. Their contents use a fixed native drawable at the window origin. A foreground mask sits beside the glass material instead of inside its resizing content holder. The material contour and foreground mask change together; the text is not resized with the contour. Values keep one identity and follow a defined position. Labels follow their corresponding values and fade in only when the full field fits without overlap. Transparent space outside the current contour does not capture mouse input.
+Work and Debug activity islands share size tiers and a 240 ms transition. Their contents use a fixed inline canvas in workspace coordinates. A foreground mask sits beside the glass material instead of inside its resizing content holder. The material contour and foreground mask change together; the text is not resized with the contour. Values keep one identity and follow a defined position. Labels follow their corresponding values and fade in only when the full field fits without overlap. Transparent space outside the current contour does not capture mouse input.
 
 ## Empty editors and saved conversations
 
-Opening a new personal topic or Project conversation creates a local desktop draft. An empty editor does not appear in the conversation list. The first submitted message saves the conversation and its input in one transaction. A personal topic also receives its Assistant membership in that transaction. The built-in Assistant identity remains available without an empty conversation row.
+Opening a new Chat or Project conversation creates a local desktop draft for an independent Agent. An empty editor does not appear in the conversation list. The first submitted message saves the conversation and its input in one transaction. The transaction also records the Project for a Project conversation. The built-in Assistant identity remains available without an empty conversation row.
 
 The first Live call from a local draft reserves the native ownership needed to accept speech. This recovery record is not published as conversation history until content arrives. Closure removes an unused reservation only after local checks and native history confirm that it is empty. A native turn retains the conversation and records the observed content without replaying input. Existing conversations, active work and received transcripts keep their ownership. Internal reservation and publication receipts do not appear as transcript messages.
 
@@ -373,7 +385,7 @@ Each complete Live call has one expandable record. Its disclosure reuses `conver
 
 A folded call shows a source preview below its disclosure. It uses the first nonempty user utterance, or the first available speech when no user utterance exists. Markdown is converted to plain text, whitespace is normalized, and the preview retains at most 160 characters with an ellipsis when shortened. It preserves the spoken wording and language. A short acknowledgement such as **Mm-hmm.** stays as the acknowledgement. The preview is computed directly from the loaded transcript. History reads do not generate or persist a call summary, and legacy generated overview metadata is ignored. See [call previews](../integrations/subscription-voice.md#call-previews).
 
-Opening a call replaces the preview with its complete loaded transcript. The shared 6-point process-content gap separates the divider from either the preview or the first transcript turn. Speaker turns retain the ordinary 20-point reading gap, and the final visible text uses the normal response footer gap. The preview is absent while the full transcript is open.
+Opening a call replaces the preview with its complete loaded transcript. The shared 6-point process-content gap separates the divider from either the preview or the first transcript turn. Speaker turns retain the ordinary 24-point reading gap, and the final visible text uses the normal response footer gap. The preview is absent while the full transcript is open.
 
 The call reuses the normal Time, Input, Output and Spend metrics, hover details and copy footer in both disclosure states. Its duration measures local authorization through closure. Spend is estimated from this elapsed interval at the published desktop Voice rate of $0.05 per minute, checked on November 14, 2026. The detail text identifies the elapsed-time basis and separate backend model work. Input and output retain their shared unknown-value presentation because the installed call projection has no independent token receipts. Task-turn usage, thread totals and transcript character counts do not fill those fields. **Copy voice transcript** copies the complete recorded speaker text in either disclosure state. When native Side chat creation is available, the same footer also offers **Ask in side chat** for the recorded transcript. It uses the ordinary source guard and stages a quoted, unsent draft. A four-turn interaction fixture checks copying while folded and retaining every displayed turn after expansion.
 
@@ -399,6 +411,16 @@ Selectable text shows a hand pointer over an actionable link. Ordinary text, emp
 
 The bounded Unicode math renderer supports aligned equations, boxed models, grouped scripts, parenthesized matrices, display annotations and inline zero. `\widetilde` puts an accent above one grapheme. In display math, `\underbrace{expression}_{label}` shows a brace and label below a single-line expression. Unsupported notation and layouts that exceed the available width retain their TeX source. Conversion is limited to 4,096 input bytes, 16 rows and 256 columns, with a shared parser-depth limit. Copy retains the original source.
 
+## Open a local file
+
+Click a file link or a local image label in a reply, or select a cited file. In Work, use **Open file** or **Play file** under Materials or Results. Right-click a local link in a reply and choose **Show in Finder** to locate it without opening it. Selecting text does not open a file.
+
+Decodex reads Markdown and plain text in the document reader. On macOS, Preview opens supported images and PDFs. Audio, video, Office documents and CSV files use a recognized default application. The player determines which codecs it can play. If the handoff fails or the format has no approved viewer, Decodex asks Finder to locate the file.
+
+A Markdown destination can be an absolute path or a local file URL. The parser decodes escaped names once and removes source line and column numbers from plain link paths. A linked thumbnail follows its enclosing link. An image without a label shows the filename. Raw Work paths keep their original characters.
+
+External opening requires an explicit action. The background check rejects executable files, symbolic links, Finder aliases and nonlocal volumes. Image validation accepts files up to 50 MiB. Decodex checks file identity again before sending the file reference to the viewer. This action is separate from the inline preview of a native attachment.
+
 ## Generated image attachments
 
 The runtime keeps a generated image attachment when the native item contains a `fileId`. It uses the existing Stored attachment description and does not copy that identity into public history fields. A file reference takes precedence over a transitional `result`, including nonempty stale bytes.
@@ -409,7 +431,7 @@ For supported local media, the runtime uses the path from the exact native item.
 
 ## Conversation read status
 
-Task preferences shows the native read receipt for an eligible root conversation. Reading history or refreshing the receipt does not acknowledge a result. Mark as read and Mark as unread submit the displayed revision with a source-bound review token. A replaced source discards the observation; a rejected or uncertain write refreshes status without replay. Missing receipts remain unavailable. Native read state stays separate from Dock handoff and attention state.
+**Conversation settings** shows the native read receipt for an eligible root conversation. Reading history or refreshing the receipt does not acknowledge a result. Mark as read and Mark as unread submit the displayed revision with a source-bound review token. A replaced source discards the observation; a rejected or uncertain write refreshes status without replay. Missing receipts remain unavailable. Native read state stays separate from Dock handoff and attention state.
 
 ## Context defaults
 
@@ -425,7 +447,7 @@ Transient native popovers measure new content before placement. Ordinary menus u
 
 Presentation entities request GPUI animation frames while application policy permits animation. Keyboard focus does not set the cadence of sibling windows. Native glass surfaces have their own host integration. Transcript expansion must not recreate or change the composer's material.
 
-Window and input-bar materials are independent preferences. Dark Liquid Glass uses shared surface opacity across color themes; Decodex does not add an opaque Graph or composer cover. Thin retains its separate matte palette. The native input bar keeps its focused and unfocused glass styles.
+Window and input-bar materials are independent preferences. Dark Liquid Glass uses shared surface opacity across color themes; Decodex does not add an opaque Graph or composer cover. Thin retains its separate matte palette. AppKit adapts the native input bar. A change of material preserves editor focus.
 
 Streamed model output, dictation and Live captions share a grapheme-safe text reveal. Model output uses an adaptive reserve across network gaps, with a 300–700 ms receive horizon. Completion limits the remaining reveal deadline to 160 ms. Dictation and Live captions keep a 120 ms response horizon. Corrections replace the visible prefix without replay. Reduced motion reveals current text directly. These are presentation policies, not transport-latency or microphone-readiness guarantees.
 

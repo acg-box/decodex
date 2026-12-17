@@ -18,8 +18,6 @@ pub(super) fn summary(
 	let id = &account.account_id;
 	let name = shell.menu_account_identity(account);
 	let group = SharedString::from(format!("menu-account-{}", id.as_str()));
-	let unsupported = account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan;
-
 	let busy = shell.accounts.controls_busy();
 	let switch = shell.codex_switch_control(account);
 	let can_manage = shell.accounts.can_manage && !busy;
@@ -34,8 +32,8 @@ pub(super) fn summary(
 			crate::account_profile::requires_login(*error),
 		_ => false,
 	};
-	let needs_login = unsupported
-		|| account.observed_state == decodex_protocol::AccountObservedStateDto::AuthFailed
+	let needs_login = account.observed_state
+		== decodex_protocol::AccountObservedStateDto::AuthFailed
 		|| profile_requires_login
 		|| shell::account_login_recovery_operation_id(account).is_some();
 	let plan = state.and_then(shell::account_activity::plan);
@@ -228,7 +226,7 @@ pub(super) fn summary(
 		})
 		.collect::<Vec<_>>();
 	let credits = shell::quota_meter::credit_summary(account.credits.as_ref(), colors.secondary);
-	let show_usage = !needs_login && !unsupported && (!meters.is_empty() || credits.is_some());
+	let show_usage = !needs_login && (!meters.is_empty() || credits.is_some());
 	let body = column().gap(px(4.)).child(summary).when(show_usage, |b| {
 		b.child(
 			column()

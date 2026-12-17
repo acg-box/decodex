@@ -4,7 +4,6 @@
 //! RuntimeSession, ProcessGeneration, and ProviderAttempt. This module retains only bounded
 //! daemon-local process and active-turn handles.
 
-#[path = "conversation/account_nudge.rs"] mod account_nudge;
 mod execution_overrides;
 mod model_catalog;
 mod model_settings;
@@ -7321,8 +7320,6 @@ fn account_recovery(error: AccountLifecycleError) -> ConversationManualRecovery 
 		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned) =>
 			ConversationManualRecovery::MissingLocalProcess,
 		AccountLifecycleError::Persistence(_)
-		| AccountLifecycleError::UnsupportedPlan
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::UnsupportedPlan)
 		| AccountLifecycleError::CoordinatorUnavailable
 		| AccountLifecycleError::InvalidOperation
 		| AccountLifecycleError::CredentialImport

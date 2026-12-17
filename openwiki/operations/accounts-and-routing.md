@@ -58,22 +58,32 @@ sources:
     resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
   - id: openwiki-source-1b1f8653954117c3fd5fc77c
     resource: repo://apps/decodex-gpui/src/ui_palette.rs
+  - id: openwiki-source-2ef958201f21653cb495a5a4
+    resource: repo://crates/decodex-codex/src/account_api_banner.rs
   - id: openwiki-source-07160a5020b6489730edb024
     resource: repo://crates/decodex-codex/src/account_api.rs
   - id: openwiki-source-73b0f94b6800ed56c9882231
     resource: repo://crates/decodex-core/src/account.rs
+  - id: openwiki-source-6300acfa63d649228b90a504
+    resource: repo://crates/decodex-protocol/src/account_recovery.rs
+  - id: openwiki-source-268229e2b9f21dae93c32513
+    resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-b52eea0658a5f27f944ae338
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
   - id: openwiki-source-7415e92f61bcf0ca4195142c
     resource: repo://crates/decodex-runtime/src/account_import.rs
   - id: openwiki-source-68238f7343c9fc1bd11783f3
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
+  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-e349a925beef4eced1a93943
     resource: repo://crates/decodex-runtime/src/account_launch/macos_attested_spawn.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-5adf0ec82b5e2c2f06b583cb
     resource: repo://crates/decodex-runtime/src/account_observation.rs
+  - id: openwiki-source-8f628f6d964746bdfc702cb3
+    resource: repo://crates/decodex-runtime/src/account_observation/recovery_actions.rs
   - id: openwiki-source-57928e4d9e699a0f6a5fd722
     resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
@@ -100,17 +110,19 @@ sources:
     resource: repo://database/tests/conversation_restart.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-09T02:26:13.573Z" }
+generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T02:26:13.573Z
+    at: 2026-12-17T04:37:25.875Z
 ---
 
 # Account routing and recovery
 
 ## Service ownership
 
-Account admission is limited to the native plans `plus`, `pro`, `prolite`, `promax` and `team`, with case-insensitive names. Missing, unknown and other plans are rejected. The same admission rule applies to OAuth and PAT credentials. Team is the workspace plan within this scope; the four individual plans share the existing account flow. Admission does not grant a model entitlement or a fixed quota. Native identity, usage and workspace policy remain authoritative.
+All verified ChatGPT accounts use the same sign-in and account controls. Decodex accepts OAuth and imported personal access tokens (PATs) across plans, including organization plans. An unknown plan name does not block a verified credential. OAuth can omit the plan. A PAT still requires a valid response from the native identity service.
+
+A change of plan alone does not require another sign-in. Decodex retains a valid refreshed credential. Account identity, actual usage limits, enabled state and native permissions still determine which requests can run. An earlier rejected command can return its saved result when replayed. A new request uses current eligibility.
 
 `AccountService` owns account credentials, automatic selection, and refresh coordination. Decodex selects accounts automatically for new work. It uses available quota and the account order to choose among eligible accounts. At startup, the service clears a manual account selection saved by an earlier release and keeps the configured order.
 
@@ -120,7 +132,7 @@ Same-account refresh converges on one token lineage. If native Codex rotates fir
 
 ## Switch away from a downgraded or removed account
 
-In Settings or Menu Bar, select the opposing arrows beside the account you want to use. The control is labeled **Switch Codex to this account**. If the current Codex account is still in Decodex and its plan has changed, you can switch away from it. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
+In Settings or Menu Bar, select the opposing arrows beside the account you want to use. The control is labeled **Switch Codex to this account**. After the plan changes, you can switch to or from the enrolled account. Decodex saves a newer valid sign-in for that account. The selected target must qualify for use.
 
 You can keep using ChatGPT and Codex while the request waits. The service applies it when those apps and the Codex CLI stop using the shared sign-in. If you restart Decodex, the service resumes the waiting request. Select the target's arrows again to cancel a waiting request, or select another eligible account to change the target. Once the service starts applying the request, it must finish before you can change or cancel it.
 
@@ -148,7 +160,9 @@ Switching Codex to a PAT account uses the same checks for live native processes,
 
 Ordinary model requests and quota activation respect the reviewed native account and workspace/provider policy. Automatic quota activation remains supported. It reserves the observed expired weekly window before its minimal non-persistent request; an ambiguous or completed attempt is not blindly repeated against the same reset window. Reset Card redemption is a separate explicit action with its own durable result.
 
-Account recovery notices and explicit recovery actions remain supported. A missing peak statistic stays unknown rather than becoming zero. Routing failures should expose useful credential-free reasons; debug output must not include secrets.
+For every plan, credit and usage actions open personal settings. Decodex does not open administrator billing pages or request credit or usage increases from an organization owner. Unsupported buttons in a provider notice do not suppress model restrictions or fallback information. Decodex rechecks the account, revision and current notice before preparing an action.
+
+A missing peak statistic stays unknown. Keep credential values out of routing feedback and diagnostics.
 
 ## Usage credits and startup recovery
 
