@@ -879,21 +879,17 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 		.await
 		.expect("leave the downgraded source on the first attempt");
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, revision).await;
-	assert_eq!(
-		route_account(&client, ACCOUNT_A, "select-free").await,
-		Err(AccountCommandRejectionDto::UnsupportedPlan)
-	);
+	let source_revision = route_account(&client, ACCOUNT_A, "select-free")
+		.await
+		.expect("select the same account after its plan changed");
+	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &downgraded, source_revision).await;
 	let decodex_protocol::AccountInspectResult::Available(removed) =
 		client.inspect(entity(ACCOUNT_A)).await.unwrap()
 	else {
 		panic!("source account is visible")
 	};
-	assert_eq!(
-		removed.lifecycle_readiness,
-		decodex_protocol::AccountLifecycleReadinessDto::UnsupportedPlan
-	);
+	assert_eq!(removed.account_revision, source_revision);
 
-	fixture.write_shared_auth(&downgraded);
 	let logout = client
 		.execute(
 			CommandPayload::LogoutAccount {

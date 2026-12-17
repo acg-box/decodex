@@ -1,4 +1,5 @@
 //! One compact work item, with source-backed changes revealed in place.
+use crate::shell::agent_surface::local_files;
 use std::collections::BTreeMap;
 
 use gpui::{
@@ -497,14 +498,14 @@ impl Panel {
 					.overflow_hidden()
 					.child(artifact.title.clone()),
 			)
-			.on_click(cx.listener(move |_, _, _, cx| {
+			.on_click(cx.listener(move |_, _, window, cx| {
 				cx.stop_propagation();
-				cx.open_url(&target);
+				local_files::open_link(&target, window, cx);
 			}))
-			.on_key_down(cx.listener(move |_, e: &KeyDownEvent, _, cx| {
+			.on_key_down(cx.listener(move |_, e: &KeyDownEvent, window, cx| {
 				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
 					cx.stop_propagation();
-					cx.open_url(&keyboard_target);
+					local_files::open_link(&keyboard_target, window, cx);
 				}
 			}))
 			.smooth()

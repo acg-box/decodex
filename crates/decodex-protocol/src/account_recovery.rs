@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{AgentModelDto, EntityId, EntityRevision, IdempotencyKey, WireText};
+use crate::{AgentModelDto, EntityId, EntityRevision, WireText};
 
 /// One account's daemon-owned recovery observation.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -53,19 +53,6 @@ impl AccountRecoveryResult {
 		})
 	}
 
-	/// Whether this bounded current source explicitly offers this native notification.
-	pub fn allows_nudge(&self, action: AccountRecoveryAction) -> bool {
-		let AccountRecoveryState::Current(banner) = &self.state else {
-			return false;
-		};
-
-		self.valid_for(&self.account_id, self.account_revision)
-			&& banner.actions.iter().any(|cta| cta.action == action)
-			&& (action == AccountRecoveryAction::NotifyOwner
-				|| (action == AccountRecoveryAction::RequestIncrease
-					&& banner.request_url.is_none()))
-	}
-
 	/// Validate the exact requested source and bounded display content.
 	/// Freshness and effect-time authorization require separate checks.
 	pub fn valid_for(&self, account: &EntityId, revision: EntityRevision) -> bool {
@@ -103,15 +90,6 @@ impl AccountRecoveryResult {
 					&& banner.fallback_model_slugs.iter().all(|s| scalar(s, 256))
 					&& banner.model_slug.as_ref().is_none_or(|s| scalar(s, 256))
 					&& banner.blocked_model_slug.as_ref().is_none_or(|s| scalar(s, 256))
-					&& banner.request_url.as_ref().is_none_or(|value| {
-						scalar(value, 4_096)
-							&& Url::parse(value.as_str()).is_ok_and(|url| {
-								matches!(url.scheme(), "https" | "http")
-									&& url.host_str().is_some()
-									&& url.username().is_empty()
-									&& url.password().is_none()
-							})
-					})
 			},
 		}
 	}
@@ -155,8 +133,6 @@ pub struct AccountRecoveryBanner {
 	pub dismissible: bool,
 	/// Ordered known actions with backend labels.
 	pub actions: Vec<AccountRecoveryCta>,
-	/// Validated optional request-increase URL; never an executable command.
-	pub request_url: Option<WireText>,
 }
 
 /// One explicitly named backend action; effects are owned by the account service.
@@ -181,12 +157,6 @@ pub enum AccountRecoveryAction {
 	ResetUsage,
 	/// Open personal usage settings.
 	ViewUsage,
-	/// Open this workspace's usage settings.
-	ViewWorkspaceUsage,
-	/// Ask the workspace owner for credits after explicit action.
-	NotifyOwner,
-	/// Request a usage-limit increase.
-	RequestIncrease,
 	/// Open Plus information.
 	PlusPricing,
 	/// Open Pro information.
@@ -242,23 +212,26 @@ impl AccountRecoveryPreparation {
 		match destination {
 			AccountRecoveryDestination::ResetPicker =>
 				requested == AccountRecoveryAction::ResetUsage,
-			AccountRecoveryDestination::RequestCredits =>
-				requested == AccountRecoveryAction::NotifyOwner,
-			AccountRecoveryDestination::RequestUsageIncrease =>
-				requested == AccountRecoveryAction::RequestIncrease && after.request_url.is_none(),
 			AccountRecoveryDestination::OpenUrl(value) =>
-				!matches!(
-					requested,
-					AccountRecoveryAction::ResetUsage | AccountRecoveryAction::NotifyOwner
-				) && (requested != AccountRecoveryAction::RequestIncrease
-					|| after.request_url.is_some())
-					&& value.as_str().len() <= 4_096
+				value.as_str().len() <= 4_096
 					&& !value.as_str().chars().any(char::is_control)
 					&& Url::parse(value.as_str()).is_ok_and(|url| {
-						matches!(url.scheme(), "https" | "http")
-							&& url.host_str().is_some()
+						url.scheme() == "https"
+							&& url.host_str() == Some("chatgpt.com")
+							&& url.port().is_none()
 							&& url.username().is_empty()
 							&& url.password().is_none()
+							&& match requested {
+								AccountRecoveryAction::ResetUsage => false,
+								AccountRecoveryAction::AddCredits
+								| AccountRecoveryAction::ViewUsage => url.path() == "/settings/usage",
+								AccountRecoveryAction::BuyReset =>
+									url.path() == "/codex/purchase/reset",
+								AccountRecoveryAction::PlusPricing => url.path() == "/explore/plus",
+								AccountRecoveryAction::ProPricing => url.path() == "/explore/pro",
+								AccountRecoveryAction::Pricing =>
+									url.path() == "/" && url.fragment() == Some("pricing"),
+							}
 					}),
 		}
 	}
@@ -268,60 +241,10 @@ impl AccountRecoveryPreparation {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AccountRecoveryDestination {
-	/// Open a validated HTTP(S) address after the user's action.
+	/// Open a validated ChatGPT address after the user's action.
 	OpenUrl(WireText),
 	/// Open the existing inventory picker and explicit reset confirmation.
 	ResetPicker,
-	/// Explicitly request credits from the workspace owner through the account effect owner.
-	RequestCredits,
-	/// Explicitly request a workspace usage-limit increase through the account effect owner.
-	RequestUsageIncrease,
-}
-
-/// Durable outcome of one explicit workspace-owner notification attempt.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AccountRecoveryNudgeStatus {
-	/// The native backend confirmed the notification.
-	Sent,
-	/// The native backend reports an existing cooldown.
-	CooldownActive,
-	/// The source or native account process was unavailable before submission.
-	Unavailable,
-	/// Native does not implement the operation; no alternate effect was sent.
-	Unsupported,
-	/// Delivery is uncertain. This operation must not be automatically resent.
-	Uncertain,
-}
-
-/// Durable readback for the selected account and notification purpose.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "status", content = "operation", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AccountRecoveryNudgeResult {
-	/// Product state could not be read. This is not permission to resend.
-	Unavailable,
-	/// No matching receipt is known.
-	NotFound,
-	/// Exact matching latest or requested operation.
-	Found(AccountRecoveryNudgeOperation),
-}
-
-/// Bounded credential-negative notification receipt.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AccountRecoveryNudgeOperation {
-	/// Affected local account.
-	pub account_id: EntityId,
-	/// Account revision at the original attempt.
-	pub account_revision: EntityRevision,
-	/// Exact notification purpose.
-	pub action: AccountRecoveryAction,
-	/// Stable original operation identity.
-	pub operation_key: IdempotencyKey,
-	/// Durable reservation time in Unix microseconds.
-	pub reserved_at_unix_micros: i64,
-	/// Last known delivery outcome, including unfinished uncertain claims.
-	pub outcome: AccountRecoveryNudgeStatus,
 }
 
 #[cfg(test)]
@@ -362,7 +285,6 @@ mod tests {
 				.collect(),
 			dismissible: false,
 			actions: Vec::new(),
-			request_url: None,
 		};
 		let original = AccountRecoveryResult {
 			account_id: account.clone(),
@@ -431,7 +353,7 @@ mod tests {
 		}
 	}
 	#[test]
-	fn client_validation_rejects_foreign_sources_and_unsafe_actions() {
+	fn client_validation_rejects_foreign_sources_and_unsafe_labels() {
 		let account = EntityId::new("10000000-0000-4000-8000-000000000001").unwrap();
 		let banner = AccountRecoveryBanner {
 			banner_type: WireText::new("limit").unwrap(),
@@ -443,7 +365,6 @@ mod tests {
 			fallback_model_slugs: Vec::new(),
 			dismissible: false,
 			actions: Vec::new(),
-			request_url: None,
 		};
 		let mut result = AccountRecoveryResult {
 			account_id: account.clone(),
@@ -461,7 +382,10 @@ mod tests {
 
 		let AccountRecoveryState::Current(banner) = &mut result.state else { panic!("current") };
 
-		banner.request_url = Some(WireText::new("javascript:alert(1)").unwrap());
+		banner.actions.push(crate::AccountRecoveryCta {
+			action: crate::AccountRecoveryAction::ViewUsage,
+			label: WireText::new("Invalid\nlabel").unwrap(),
+		});
 
 		assert!(!result.valid_for(&account, EntityRevision(1)));
 	}
@@ -474,9 +398,8 @@ mod preparation_tests {
 		AccountRecoveryState, EntityId, EntityRevision, WireText,
 	};
 
-	#[test]
-	fn preparation_rejects_changed_source_action_and_effect_kind() {
-		let source = AccountRecoveryResult {
+	fn current(action: AccountRecoveryAction) -> AccountRecoveryResult {
+		AccountRecoveryResult {
 			account_id: EntityId::new("10000000-0000-4000-8000-000000000001").unwrap(),
 			account_revision: EntityRevision(1),
 			observed_at_unix_micros: Some(100),
@@ -490,12 +413,36 @@ mod preparation_tests {
 				fallback_model_slugs: Vec::new(),
 				dismissible: false,
 				actions: vec![AccountRecoveryCta {
-					action: AccountRecoveryAction::ResetUsage,
-					label: WireText::new("Reset").unwrap(),
+					action,
+					label: WireText::new("Action").unwrap(),
 				}],
-				request_url: None,
 			})),
+		}
+	}
+
+	#[test]
+	fn usage_rejects_admin_and_unrelated_destinations() {
+		let action = AccountRecoveryAction::ViewUsage;
+		let source = current(action);
+		let valid = |url: &str| {
+			AccountRecoveryPreparation::Ready {
+				source: Box::new(source.clone()),
+				action,
+				destination: AccountRecoveryDestination::OpenUrl(WireText::new(url).unwrap()),
+			}
+			.valid_for(&source, action)
 		};
+
+		assert!(valid("https://chatgpt.com/settings/usage"));
+		assert!(!valid("https://chatgpt.com/admin/billing"));
+		assert!(!valid("https://chatgpt.com/codex/purchase/reset"));
+		assert!(!valid("https://example.test/settings/usage"));
+		assert!(!valid("javascript:alert(1)"));
+	}
+
+	#[test]
+	fn preparation_rejects_changed_source_action_and_effect_kind() {
+		let source = current(AccountRecoveryAction::ResetUsage);
 		let mut prepared = AccountRecoveryPreparation::Ready {
 			source: Box::new(source.clone()),
 			action: AccountRecoveryAction::ResetUsage,
@@ -503,21 +450,13 @@ mod preparation_tests {
 		};
 
 		assert!(prepared.valid_for(&source, AccountRecoveryAction::ResetUsage));
-		assert!(!prepared.valid_for(&source, AccountRecoveryAction::NotifyOwner));
+		assert!(!prepared.valid_for(&source, AccountRecoveryAction::ViewUsage));
 
 		let mut changed = source.clone();
 
 		changed.account_revision = EntityRevision(2);
 
 		assert!(!prepared.valid_for(&changed, AccountRecoveryAction::ResetUsage));
-
-		let AccountRecoveryPreparation::Ready { destination, .. } = &mut prepared else {
-			unreachable!()
-		};
-
-		*destination = AccountRecoveryDestination::RequestCredits;
-
-		assert!(!prepared.valid_for(&source, AccountRecoveryAction::ResetUsage));
 
 		let AccountRecoveryPreparation::Ready { destination, .. } = &mut prepared else {
 			unreachable!()

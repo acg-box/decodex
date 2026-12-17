@@ -24,6 +24,8 @@ fn link_pointer_matches_actionable_glyphs_and_excludes_whitespace(cx: &mut TestA
 		"http://example.com",
 		"codex://threads/native-id",
 		"/tmp/example.rs:12:3",
+		"/tmp/演示%20clip.mp4",
+		"file:///tmp/video.mov",
 	] {
 		let links = vec![(start..end, destination.to_owned())];
 		assert_eq!(link_cursor(&layout, &links, over_link), CursorStyle::PointingHand);
@@ -36,7 +38,13 @@ fn link_pointer_matches_actionable_glyphs_and_excludes_whitespace(cx: &mut TestA
 			assert_eq!(link_cursor(&layout, &links, at), CursorStyle::IBeam);
 		}
 	}
-	for destination in ["relative.md", "javascript:alert(1)", "mailto:reader@example.com"] {
+	for destination in [
+		"relative.md",
+		"file://host/x.mp4",
+		"//host/f.pdf",
+		"javascript:alert(1)",
+		"mailto:reader@example.com",
+	] {
 		let links = vec![(start..end, destination.to_owned())];
 		assert_eq!(link_cursor(&layout, &links, over_link), CursorStyle::IBeam);
 	}

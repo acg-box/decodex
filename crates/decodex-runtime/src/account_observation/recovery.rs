@@ -74,11 +74,6 @@ fn project_banner(banner: AccountApiBanner) -> Option<AccountRecoveryBanner> {
 					AccountApiBannerAction::BuyReset => AccountRecoveryAction::BuyReset,
 					AccountApiBannerAction::ResetUsage => AccountRecoveryAction::ResetUsage,
 					AccountApiBannerAction::ViewUsage => AccountRecoveryAction::ViewUsage,
-					AccountApiBannerAction::ViewWorkspaceUsage =>
-						AccountRecoveryAction::ViewWorkspaceUsage,
-					AccountApiBannerAction::NotifyOwner => AccountRecoveryAction::NotifyOwner,
-					AccountApiBannerAction::RequestIncrease =>
-						AccountRecoveryAction::RequestIncrease,
 					AccountApiBannerAction::PlusPricing => AccountRecoveryAction::PlusPricing,
 					AccountApiBannerAction::ProPricing => AccountRecoveryAction::ProPricing,
 					AccountApiBannerAction::Pricing => AccountRecoveryAction::Pricing,
@@ -102,7 +97,6 @@ fn project_banner(banner: AccountApiBanner) -> Option<AccountRecoveryBanner> {
 			.collect::<Option<Vec<_>>>()?,
 		dismissible: banner.dismissible,
 		actions,
-		request_url: optional(banner.request_url)?,
 	})
 }
 

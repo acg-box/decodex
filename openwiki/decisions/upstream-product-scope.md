@@ -6,8 +6,6 @@ tags: ["decodex", "architecture"]
 sources:
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
   - id: openwiki-source-c76550e85b25876b339f9255
     resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
   - id: openwiki-source-1bf529ea3f1649ac9a28334a
@@ -16,6 +14,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
   - id: openwiki-source-02f8a02cdfa0616877cdad62
     resource: repo://apps/decodex-gpui/src/agent_list_status.rs
+  - id: openwiki-source-2c7bc314483bf44378b72882
+    resource: repo://apps/decodex-gpui/src/agent_live_side_chat.rs
+  - id: openwiki-source-d010bdbb1b3aa74e508f8e66
+    resource: repo://apps/decodex-gpui/src/agent_local_files.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
     resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
   - id: openwiki-source-5e245e8cc4db92f2dbe2ba47
@@ -32,10 +34,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_side_chat_question.rs
   - id: openwiki-source-01379a7fb49ab2d638863891
     resource: repo://apps/decodex-gpui/src/agent_skills.rs
-  - id: openwiki-source-73d67d21d29d49e7272436e0
-    resource: repo://apps/decodex-gpui/src/agent_timeline_render.rs
+  - id: openwiki-source-5492b1cbc68c3bd377b618c8
+    resource: repo://apps/decodex-gpui/src/agent_timeline_media.rs
   - id: openwiki-source-5606e779f593d160176b0a27
     resource: repo://apps/decodex-gpui/src/agent_transcript.rs
+  - id: openwiki-source-40c9c6a55485557343853517
+    resource: repo://apps/decodex-gpui/src/agent_usage_estimates.rs
   - id: openwiki-source-3fa6d6c49e3542409542045b
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
   - id: openwiki-source-59ed67d26d1c310707a365e5
@@ -48,6 +52,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_status.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
+  - id: openwiki-source-a5b9d61b2b9a5f7492d602ac
+    resource: repo://automations/upstream/current-review.json
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
     resource: repo://automations/upstream/duty.json
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
@@ -56,6 +62,8 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-2ef958201f21653cb495a5a4
+    resource: repo://crates/decodex-codex/src/account_api_banner.rs
   - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
   - id: openwiki-source-2b08587e9b26e203156110c8
@@ -84,10 +92,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
-  - id: openwiki-source-f4724776aade804ebf838e2e
-    resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-e2f4e298ab0a4c683b92158d
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
+  - id: openwiki-source-ff8abff5a675874c627f1969
+    resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
@@ -112,6 +120,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-419a87794b421322302c7d9e
     resource: repo://crates/decodex-runtime/src/agent/project.rs
+  - id: openwiki-source-2a0e86d8a9789b05a13deccc
+    resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-e32adebfd6d3bf27dc186bad
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
@@ -132,10 +142,10 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-11-19T20:35:23.841Z" }
+generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-21T20:41:08.948Z
+    at: 2026-12-17T04:37:25.875Z
 ---
 
 # Product scope and native ownership
@@ -154,7 +164,7 @@ The default coordination surface uses `work_read` and `work_manage`. Users creat
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
-The current schema and protocol 4.9 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
+The current schema and protocol 4.28 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
 The retained-conversation repair reconciles unassigned native Project membership before input and preserves conflicts for inspection. The current schema retains actual native child-input receipts for Work attribution when native configuration permits nested V2 Code Mode. Recovery joins exact evidence without replay. V1 nesting remains supported; V2 keeps its direct-only default. These are repairs to retained integration contracts. Native Project identity and membership and Decodex Project presentation passed in the separate installed qualification. Official desktop saved-Project/sidebar presentation remains unobserved. See the [canonical contract](project-agent-work.md#qualification-and-evidence-limits).
 
@@ -168,21 +178,25 @@ The selected scope includes three views in the existing desktop:
 - **Collaboration history:** Retain exact local question replies, their delivery and receiving-turn outcome, plus independent contribution cycles and explicit owner assessments. A reply or returned contribution does not establish resolution or complete Work. Missing external reply bodies remain unknown.
 - **Actual usage:** Read known whole-turn token deltas and recorded duration for a persistent Agent or retained Work references. Shared Work references, missing counters and unobserved child usage remain explicit. Linked turns can contain other activity; recorded duration is not Work elapsed time and these values are not a bill.
 
-These views are available through local protocol 4.9 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
+These views are available through local protocol 4.28 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
 
 ## Current optional decisions
 
-In the earlier six-item review, items 1–3 are delivered through the selected read-only views above. The user selected **item 4, persistent attached branches**. An explicit completed-turn branch uses native attachment, retains the exact source relationship and can be reopened from Agent preferences. Creation sends no input and copies no native Goal. The child-visible history starts empty, while native inference retains the reviewed parent context. Source turn IDs preserve boundary provenance. Native attachment requires paginated source history; the public branch flow already checks this. It adds no automatic follow-up, scheduling, result merge or deletion policy. The retained `retained_attached_forks` evidence identifies its regressions and qualification limits.
+In the earlier six-item review, items 1–3 are delivered through the selected read-only views above. The user selected **item 4, persistent attached branches**. An explicit completed-turn branch uses native attachment, retains the exact source relationship and can be reopened from the Side chats menu. Creation sends no input and copies no native Goal. The child-visible history starts empty, while native inference retains the reviewed parent context. Source turn IDs preserve boundary provenance. Native attachment requires paginated source history; the public branch flow already checks this. It adds no automatic follow-up, scheduling, result merge or deletion policy. The retained `retained_attached_forks` evidence identifies its regressions and qualification limits.
 
-The user selected multiple Side chats in the conversation header. The source and open Side chats share a horizontal tab strip. **+** prepares the selected conversation's latest completed turn and opens an attached fork without a second confirmation. Switching retains each draft and history position. Closing hides a tab without deleting the native branch; Agent preferences can reopen it. Creation sends no message.
+The source and open Side chats share a tab strip. **+** starts a temporary Side chat without sending a message. Switching tabs preserves drafts and reading positions. **Hide tab** preserves a saved branch for **Side chats > Reopen**. **Discard temporary Side chat** removes the temporary branch.
 
-Conversation topics are automatic. The service summarizes the first completed user exchange and checks for a sustained topic change after seven more exchanges. Side chat tabs use the topic; the source tab stays **Main** so it does not repeat the sidebar title. This policy reuses isolated native structured requests and native naming. It does not rename the Agent, add a title-generation turn to the source, or change the deferred general exploration of `thread/sample`. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
+Conversation topics are automatic. The service summarizes the first completed user exchange and checks for a sustained topic change after seven more exchanges. Side chat tabs use the topic. The source tab reads **Assistant** for the personal Assistant and **Main** for other conversations. This policy reuses isolated native structured requests and native naming. It does not rename the Agent, add a title-generation turn to the source, or change the deferred general exploration of `thread/sample`. See [automatic titles](../workflows/conversations-and-recovery.md#automatic-conversation-titles).
 
 The user replaced the manual **Ask separately** popover with **Ask in side chat**. Completed-response and text-selection actions create an attached Side chat and stage the referenced passage in its unsent draft. The source draft stays separate. The user sends through the normal composer and can continue asking questions. The manual sampler toolbar and menu entries are removed. See [conversation presentation](../architecture/conversation-presentation.md).
 
 The native `thread/sample` API remains for next-message suggestions. It produces one response on a temporary inherited fork without executing tools or adding input to the source. Native Codex owns cleanup. Persistent Side chats use `thread/fork` with `attachToSource`; subsequent messages use normal turns. These are different API contracts. This product choice retains sampling and changes only the manual question presentation.
 
-**Item 5, the native Guardian V3 experiment, waits for upstream maturity** ([issue #2563](https://github.com/acg-box/decodex/issues/2563)). **Item 6, a custom managed configuration server, is deferred by the user** ([issue #2564](https://github.com/acg-box/decodex/issues/2564)). Neither is selected for implementation. Existing global Guardian and native managed requirements keep their current scope. There is no outstanding new decision in this six-item list.
+**Item 5, the native Guardian V3 experiment, waits for upstream maturity** ([issue #2563](https://github.com/acg-box/decodex/issues/2563)). Existing global Guardian controls retain their scope.
+
+Decodex provides the same user controls for every verified account. Organization administration is outside the product scope. This excludes a [custom managed configuration server](https://github.com/acg-box/decodex/issues/2564) (item 6), [workspace announcements](https://github.com/acg-box/decodex/issues/2747), administrator billing, workspace usage dashboards and email requests to an owner. Codex still enforces applicable configuration and permissions.
+
+[Local file viewing](https://github.com/acg-box/decodex/issues/2746) is supported. Decodex keeps its text reader and inline attachment previews. An explicit action can open supported local documents and media in a trusted macOS application. See [Open a local file](../architecture/conversation-presentation.md#open-a-local-file).
 
 ## Approved desktop refinements
 
@@ -205,10 +219,9 @@ The [retained contracts](../../automations/upstream/retained-contracts.json) and
 
 ## Model retirement and native catalogs
 
-The user selected **original item 28**: use the current native catalog default after an explicit model retirement deadline. An upgrade suggestion or a missing entry alone does not establish retirement. New Agent settings and idle loaded Agent recovery use the existing native settings and receipt paths. The desktop no longer cycles through a fixed model or reasoning-effort list when a current catalog is unavailable.
+For **original item 28**, use the explicit native default when a complete catalog omits the selected model or its retirement deadline has passed. An upgrade suggestion alone does not trigger a change. New Agent settings and idle loaded Agent recovery use the existing native settings and receipt paths. The desktop no longer cycles through a fixed model or reasoning-effort list when a current catalog is unavailable.
 
-<!-- openwiki: broken internal link [../workflows/models-and-settings.md#native-model-retirement] heading anchor "native-model-retirement" does not exist in "../workflows/models-and-settings.md". Fix the href or restore the target, then delete this comment. -->
-The native model catalog already refreshes automatically; this work does not add another model directory, poller or provider. See [model retirement](../workflows/models-and-settings.md#native-model-retirement) for the preserved settings and validation limits, and `retained_model_retirement_defaults` in the [retained contracts](../../automations/upstream/retained-contracts.json).
+The native model catalog already refreshes automatically; this work does not add another model directory, poller or provider. See [model retirement](../workflows/models-and-settings.md#unavailable-models-and-speed) for the preserved settings and validation limits, and `retained_model_retirement_defaults` in the [retained contracts](../../automations/upstream/retained-contracts.json).
 
 Diagnostic-log upload (**original item 24**) is excluded at the user's request to protect privacy. Terminal queue-navigation keys, copy-on-select and additional semantic range-copy gestures (**items 16, 17 and 25**) are not selected. Clipboard latency (**item 22**) requires a reproduced defect before maintenance work starts. Existing desktop copy behavior remains supported.
 
@@ -239,7 +252,7 @@ The user also approved these bounded additions:
 | 35 | Locate an exact known item in the main conversation. Reuse loaded content; read an unloaded same-turn window through native anchors and cursors. Keep the return action in the header and omit per-message nearby-history buttons. |
 | 43 | Show the native-retained command output line count while output is collapsed. |
 | 67 | Find conversations with the same registered native resource type and identity, including archive filtering and paging. No historical upload or PDF scan is selected. |
-| 72 | Show existing provider cost estimates in the conversation header and Menu Bar, with source account, unknown values and explicit refresh. No account total or local pricing engine is selected. |
+| 72 | Show cost beside Context. Prefer reported native dollars. If needed, estimate text-token cost from recorded usage and official API prices. Keep the scope to one conversation. |
 
 Item 67 uses the current shared native store. Exact current local conversations can open; hidden archived, replaced or unmanaged owners provide a copied native reference. This does not adopt external conversations or create new associations. **Item 71** is deferred in [issue 2549](https://github.com/acg-box/decodex/issues/2549). **Item 77** is not selected. Items 57 and 64 add no speaker or channel configuration.
 
@@ -310,7 +323,7 @@ Native Codex resumes and continues an existing conversation on its saved configu
 | Tools and connections | Show observed capabilities and origin, and select enabled native skills for input. Configure plugin installation and connections per account in Codex. Discovery does not install or enable tools. |
 | Rich output | Render supported Markdown and structured content. The embedded MCP HTML viewer and its callback execution path are retired. |
 | Approvals and recovery | Use exact current request identity and native enforcement. Unknown outcomes require reconciliation, not automatic replay. |
-| Accounts | Admit only native `plus`, `pro`, `prolite`, `promax` and `team` plans. Keep multi-account routing and native credential ownership. Imported ChatGPT PAT accounts use their verified identity without synthetic OAuth expiry or refresh tokens. |
+| Accounts | Accept verified credentials across plans. Use native identity, permissions and quota for account routing. Treat plan names as metadata. Imported ChatGPT PAT accounts use their verified identity without synthetic OAuth expiry or refresh tokens. |
 | Voice | Retain the subscription dictation and live paths described in the voice integration page. Source support is not an installed-app acceptance result. |
 
 The bridge admits installed-plugin observations but rejects local plugin list/read/install/reconcile management and MCP configuration reload. Historical plugin observations remain readable; these records do not restore removed management controls.
@@ -323,7 +336,7 @@ The desktop does not need a duplicate plugin marketplace, plugin publishing work
 
 Tool and file-change details use exact native thread, turn and item identities. The detail path uses the current native item-read API and preserves an unavailable result when that request fails. This detail path does not replace bulk transcript paging.
 
-Eligible root conversations expose native read receipts in task preferences. Read and unread marks require the reviewed native revision and local source identity. Reading does not acknowledge a result, and these receipts do not replace Dock handoff or attention state.
+Eligible root conversations expose native read receipts in **Conversation settings**. Read and unread marks require the reviewed native revision and local source identity. Reading does not acknowledge a result, and these receipts do not replace Dock handoff or attention state.
 
 The client also exposes a bounded, explicitly invoked ephemeral prediction fork. It inherits the loaded parent's context, tools and permissions. It is not a tool-free recap or an automatic background job. Its caller must own authorization and event routing. Next-message suggestions use the separate native sampling path described above; the isolated recap path remains separate.
 
@@ -339,7 +352,7 @@ See [Runtime architecture](../architecture/runtime-architecture.md#context-defau
 
 ## Adoption and evidence
 
-HumanCommand support for mandatory one-time command approval is [deferred in issue 2585](https://github.com/acg-box/decodex/issues/2585). The user has no current need for this capability. It is not daily maintenance implementation debt and requires a new user decision before implementation. Keep the capability unadvertised and preserve native enforcement. This decision does not qualify a new runtime or change the current runtime selection.
+The managed [HumanCommand checkpoint](https://github.com/acg-box/decodex/issues/2585) is outside product scope. Leave that capability unadvertised. Keep ordinary approval requests, native denials and required runtime checks in effect.
 
 Inspect official upstream source and the schema generated by the installed binary before adding an adapter. Separate upstream capability, local implementation, automated checks and installed-app acceptance. A retained DTO or database receipt alone does not establish an active UI or writer.
 

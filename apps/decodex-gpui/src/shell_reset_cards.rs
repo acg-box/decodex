@@ -25,10 +25,10 @@ use crate::{
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::ResetCardObservationDto;
 use decodex_protocol::{
-	AccountDto, AccountLifecycleReadinessDto, AccountQuotaStateDto, AccountQuotaWindowDto,
-	AccountResetCardOperationResult, ClientProfile, EntityId, EntityRevision, IdempotencyKey,
-	ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardError,
-	ResetCardInventoryResult, ResetCardOperationResult, ResetCardOutcome,
+	AccountDto, AccountQuotaStateDto, AccountQuotaWindowDto, AccountResetCardOperationResult,
+	ClientProfile, EntityId, EntityRevision, IdempotencyKey, ResetCardClient,
+	ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult,
+	ResetCardOperationResult, ResetCardOutcome,
 };
 
 #[path = "menu_reset_card_strip.rs"] mod menu_strip;
@@ -676,9 +676,7 @@ impl Shell {
 				(pending
 					|| ((self.menu_accounts.visible
 						|| (visible && self.expanded_accounts.contains(&account.account_id)))
-						&& !shell::account_needs_login(account)
-						&& account.lifecycle_readiness
-							!= AccountLifecycleReadinessDto::UnsupportedPlan))
+						&& !shell::account_needs_login(account)))
 					&& row.is_none_or(|row| row.read_due(account.account_revision, generation, now))
 			})
 			.map(|a| (a.account_id.clone(), a.account_revision));
@@ -788,10 +786,6 @@ fn render_row(
 	menu: Option<MenuPalette>,
 	cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-	if account.lifecycle_readiness == AccountLifecycleReadinessDto::UnsupportedPlan {
-		return None;
-	}
-
 	let state = shell.reset_cards.rows.get(&account.account_id)?;
 	let notice = || {
 		let feedback = Feedback::warning(state.warning(menu.is_some(), Instant::now())?.to_owned());

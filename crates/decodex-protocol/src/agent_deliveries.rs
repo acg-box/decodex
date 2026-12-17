@@ -1,4 +1,6 @@
 //! Bounded, read-only delivery timeline queries.
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;
@@ -99,6 +101,41 @@ pub struct AgentDeliveryArtifact {
 	pub title: String,
 	/// HTTP(S) URL or an encoded absolute file URL.
 	pub target: String,
+}
+
+/// Resolve one local Markdown destination for both the transcript and delivery feed.
+/// Raw Work paths do not use Markdown escaping or source locations.
+pub fn local_markdown_path(target: &str) -> Option<PathBuf> {
+	let mut path = target;
+
+	if let Some(local) = target.strip_prefix("file://") {
+		if local.contains(['?', '#']) {
+			return None;
+		}
+		path = local;
+	} else {
+		for _ in 0..2 {
+			let Some((prefix, number)) = path.rsplit_once(':') else { break };
+
+			if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+				break;
+			}
+			path = prefix;
+		}
+	}
+	if !path.starts_with('/') || path.starts_with("//") {
+		return None;
+	}
+
+	let decoded = percent_encoding::percent_decode_str(path).decode_utf8().ok()?;
+	if decoded.starts_with("//")
+		|| decoded.chars().any(char::is_control)
+		|| decoded.split('/').any(|part| part == "..")
+	{
+		return None;
+	}
+
+	Some(PathBuf::from(decoded.as_ref()))
 }
 
 /// Full time extent for the selected agent, independent of time bounds and page size.

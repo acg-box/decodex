@@ -23,7 +23,7 @@ use decodex_database::EnqueueAgentEvent;
 use decodex_protocol::{AccountRecoveryResult, AccountRecoveryState, EntityId, EntityRevision};
 
 fn recovery(account: EntityId, revision: EntityRevision, reserve: bool) -> AccountRecoveryResult {
-	serde_json::from_value(serde_json::json!({"account_id":account,"account_revision":revision,"observed_at_unix_micros":1,"state":{"status":"current","banner":{"banner_type":"model_unavailable","title":"Model unavailable","description":"Use an ordinary alternative","reset_at":null,"model_slug":"original","blocked_model_slug":"original","fallback_model_slugs":[if reserve {"gpt-reserve"} else {"scoped"}],"dismissible":false,"actions":[],"request_url":null}}})).expect("decode recovery banner")
+	serde_json::from_value(serde_json::json!({"account_id":account,"account_revision":revision,"observed_at_unix_micros":1,"state":{"status":"current","banner":{"banner_type":"model_unavailable","title":"Model unavailable","description":"Use an ordinary alternative","reset_at":null,"model_slug":"original","blocked_model_slug":"original","fallback_model_slugs":[if reserve {"gpt-reserve"} else {"scoped"}],"dismissible":false,"actions":[]}}})).expect("decode recovery banner")
 }
 
 fn settings(model: &str) -> Value {

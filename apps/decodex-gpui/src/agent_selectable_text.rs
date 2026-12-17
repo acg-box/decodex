@@ -6,7 +6,7 @@ pub(super) use links::web_links;
 
 pub(super) use selection::{AskSelection, Document};
 
-use std::{cell::OnceCell, ops::Range, panic::Location, path::Path, rc::Rc};
+use std::{cell::OnceCell, ops::Range, panic::Location, rc::Rc};
 
 use gpui::{
 	App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, HighlightStyle,
@@ -19,7 +19,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use crate::{
 	shell::agent_surface::{
 		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, Role, SharedString,
-		StatefulInteractiveElement, Styled, Window, markdown,
+		StatefulInteractiveElement, Styled, Window, local_files,
 	},
 	ui_theme::{self, typography},
 };
@@ -111,6 +111,7 @@ impl RenderOnce for TextBlock {
 		let selector = self.text.key.clone();
 		let hover_links = Rc::new(self.text.links);
 		let click_links = hover_links.clone();
+		let menu_links = hover_links.clone();
 
 		gpui::div()
 			.id(SharedString::from(self.text.key))
@@ -120,10 +121,12 @@ impl RenderOnce for TextBlock {
 			.cursor_text()
 			.on_mouse_down(MouseButton::Right, move |event, window, cx| {
 				let scope = right_scope.get().expect("selection scope");
-				let ix = right_layout
-					.index_for_position(event.position)
-					.unwrap_or_else(|ix| ix)
-					.min(right_text.len());
+				let hit = right_layout.index_for_position(event.position);
+				let file = hit
+					.ok()
+					.and_then(|ix| menu_links.iter().find(|(range, _)| range.contains(&ix)))
+					.and_then(|(_, url)| decodex_protocol::local_markdown_path(url));
+				let ix = hit.unwrap_or_else(|ix| ix).min(right_text.len());
 
 				if !scope.state.read(cx).range(&scope.text).contains(&(start + ix)) {
 					scope.state.update(cx, |s, cx| {
@@ -141,7 +144,7 @@ impl RenderOnce for TextBlock {
 					});
 				}
 
-				scope.context_menu(window, cx);
+				scope.context_menu(file, window, cx);
 				cx.stop_propagation();
 			})
 			.on_mouse_down(MouseButton::Left, move |event, window, cx| {
@@ -187,7 +190,7 @@ impl RenderOnce for TextBlock {
 					&& let Some((_, url)) =
 						click_links.iter().find(|(range, _)| range.contains(&ix))
 				{
-					open_selection_link(url, window, cx);
+					local_files::open_link(url, window, cx);
 					cx.stop_propagation();
 				}
 			})
@@ -391,34 +394,14 @@ fn link_cursor(
 ) -> CursorStyle {
 	if layout.index_for_position(position).is_ok_and(|ix| {
 		links.iter().any(|(range, url)| {
-			range.contains(&ix) && (is_selection_url(url) || url.starts_with('/'))
+			range.contains(&ix)
+				&& (local_files::is_url(url)
+					|| decodex_protocol::local_markdown_path(url).is_some())
 		})
 	}) {
 		CursorStyle::PointingHand
 	} else {
 		CursorStyle::IBeam
-	}
-}
-
-fn is_selection_url(url: &str) -> bool {
-	url.starts_with("https://") || url.starts_with("http://") || url.starts_with("codex://threads/")
-}
-
-fn open_selection_link(url: &str, window: &mut Window, cx: &mut App) {
-	if is_selection_url(url) {
-		cx.open_url(url);
-	} else if url.starts_with('/') {
-		let path = markdown::without_line_column(url);
-
-		let path = Path::new(path);
-		if super::AgentSurface::is_readable_report(path)
-			&& let Some(shell) = window.root::<crate::shell::Shell>().flatten()
-		{
-			let agent = shell.read(cx).agent.clone();
-			agent.update(cx, |s, cx| s.open_reference_report(path.to_owned(), cx));
-		} else {
-			cx.reveal_path(path);
-		}
 	}
 }
 

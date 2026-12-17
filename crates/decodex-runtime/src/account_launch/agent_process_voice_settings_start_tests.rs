@@ -10,6 +10,7 @@ use tokio::{
 use crate::{
 	account_launch::agent_process::native_tests::{
 		NativeSession,
+		cold_settings::write_fixture_credentials,
 		reviewer::store::{AppServerClient, GENERATION, OwnedReviewer},
 	},
 	agent::{AgentConfig, AgentCoordinator},
@@ -253,7 +254,6 @@ async fn installed_native_voice_policy_read_does_not_use_user_feature_flags() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; synthetic ChatGPT account on loopback"]
 async fn installed_account_voice_is_shared_between_projects_after_explicit_save() {
-	use crate::account_launch::agent_process::native_tests::account_nudge::write_fixture_credentials;
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let address = listener.local_addr().unwrap();
@@ -302,7 +302,7 @@ async fn installed_account_voice_is_shared_between_projects_after_explicit_save(
 	// Each project uses its own native home and a different legacy local preference.
 	let homes = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
 	for (home, legacy) in homes.iter().zip(["juniper", "maple"]) {
-		write_fixture_credentials(home.path());
+		write_fixture_credentials(&home.path().join("auth.json"), "workspace-fixture");
 		fs::write(home.path().join("config.toml"), format!("chatgpt_base_url=\"http://{address}\"\ncli_auth_credentials_store=\"file\"\n[realtime]\nvoice=\"{legacy}\"\n")).unwrap();
 	}
 

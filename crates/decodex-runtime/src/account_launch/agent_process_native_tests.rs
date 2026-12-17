@@ -1,5 +1,4 @@
 //! Opt-in installed-native qualification with a local Responses fixture and no credentials.
-#[path = "agent_process_native_account_nudge_tests.rs"] pub(crate) mod account_nudge;
 
 #[path = "agent_process_native_archive_tests.rs"] mod archive;
 #[cfg(target_os = "macos")]
@@ -10,7 +9,7 @@ mod assistant_speed;
 #[path = "agent_process_native_catalog_tests.rs"] mod catalog;
 #[path = "agent_process_native_catalog_auth_tests.rs"] mod catalog_auth;
 #[path = "agent_process_native_code_mode_tests.rs"] mod code_mode;
-#[path = "agent_process_native_cold_settings_tests.rs"] mod cold_settings;
+#[path = "agent_process_native_cold_settings_tests.rs"] pub(crate) mod cold_settings;
 #[path = "agent_process_native_compaction_tests.rs"] mod compaction;
 #[path = "agent_process_native_config_recovery_tests.rs"] mod config_recovery;
 #[path = "agent_process_native_context_tests.rs"] mod context;

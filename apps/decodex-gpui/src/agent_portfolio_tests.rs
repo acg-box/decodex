@@ -514,6 +514,12 @@ fn two_projects_four_works_open_scoped_collaboration_material_and_result(cx: &mu
 	visual.update(crate::ui_frame::draw_current_frame);
 
 	assert!(visual.debug_bounds("result-file-venue-result").is_some());
+	let open = visual.debug_bounds("open-result-file-venue-result").expect("Open file");
+	visual.simulate_click(open.center(), Default::default());
+	visual.run_until_parked();
+	surface.read_with(visual, |s, _| {
+		assert_eq!(s.report.as_ref().unwrap().path, std::path::Path::new("/tmp/public-plan.txt"));
+	});
 }
 
 #[gpui::test]

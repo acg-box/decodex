@@ -1,14 +1,11 @@
-//! Revalidate backend recovery destinations without sending a purchase, reset, or nudge.
+//! Revalidate backend recovery actions before opening personal settings or the reset picker.
 use reqwest::Url;
 
-use crate::{
-	account_observation::{AccountId, AccountObservationService},
-	account_service,
-};
+use crate::account_observation::{AccountId, AccountObservationService};
 use decodex_codex::AccountApiRecoveryContext;
 use decodex_protocol::{
-	AccountRecoveryAction, AccountRecoveryBanner, AccountRecoveryDestination,
-	AccountRecoveryPreparation, AccountRecoveryResult, AccountRecoveryState, WireText,
+	AccountRecoveryAction, AccountRecoveryDestination, AccountRecoveryPreparation,
+	AccountRecoveryResult, AccountRecoveryState, WireText,
 };
 
 impl AccountObservationService {
@@ -44,7 +41,7 @@ impl AccountObservationService {
 		let Some(context) = cached.context else {
 			return AccountRecoveryPreparation::Unavailable;
 		};
-		let Some(destination) = destination(&context, banner, action) else {
+		let Some(destination) = destination(&context, action) else {
 			return AccountRecoveryPreparation::Unavailable;
 		};
 
@@ -58,35 +55,18 @@ impl AccountObservationService {
 
 fn destination(
 	context: &AccountApiRecoveryContext,
-	banner: &AccountRecoveryBanner,
 	action: AccountRecoveryAction,
 ) -> Option<AccountRecoveryDestination> {
 	let usage = "https://chatgpt.com/settings/usage";
 	let url = match action {
 		AccountRecoveryAction::ResetUsage => return Some(AccountRecoveryDestination::ResetPicker),
-		AccountRecoveryAction::NotifyOwner =>
-			return Some(AccountRecoveryDestination::RequestCredits),
-		AccountRecoveryAction::RequestIncrease => match &banner.request_url {
-			Some(url) => return validated_url(url.as_str()),
-			None => return Some(AccountRecoveryDestination::RequestUsageIncrease),
-		},
-		AccountRecoveryAction::AddCredits =>
-			if account_service::account_plan_is_workspace(context.plan_type.as_deref())? {
-				"https://chatgpt.com/admin/billing?codex_credit_action=add_credits".into()
-			} else {
-				format!("{usage}?credits_modal=true")
-			},
+		AccountRecoveryAction::AddCredits => format!("{usage}?credits_modal=true"),
 		AccountRecoveryAction::BuyReset => "https://chatgpt.com/codex/purchase/reset".into(),
 		AccountRecoveryAction::ViewUsage => usage.into(),
-		AccountRecoveryAction::ViewWorkspaceUsage =>
-			"https://chatgpt.com/admin/usage-limits/workspace".into(),
 		AccountRecoveryAction::PlusPricing => "https://chatgpt.com/explore/plus".into(),
 		AccountRecoveryAction::ProPricing => "https://chatgpt.com/explore/pro".into(),
 		AccountRecoveryAction::Pricing => {
-			let plan = context.plan_type.as_deref()?.to_ascii_lowercase();
-
-			account_service::account_plan_is_workspace(Some(&plan))?;
-
+			let plan = context.plan_type.as_deref().unwrap_or_default().to_ascii_lowercase();
 			let target = if matches!(plan.as_str(), "plus" | "prolite") { "pro" } else { "plus" };
 			let mut url = Url::parse("https://chatgpt.com/").ok()?;
 
@@ -103,179 +83,60 @@ fn destination(
 			url.into()
 		},
 	};
-	let mut url = Url::parse(&url).ok()?;
 
-	if !matches!(url.scheme(), "https" | "http")
-		|| url.host_str().is_none()
-		|| !url.username().is_empty()
-		|| url.password().is_some()
-	{
-		return None;
-	}
-	if url.host_str() == Some("chatgpt.com") && url.path().starts_with("/admin/") {
-		if context.provider_account_id.is_empty() {
-			return None;
-		}
-
-		url.query_pairs_mut().append_pair("account_id", &context.provider_account_id);
-	}
-
-	Some(AccountRecoveryDestination::OpenUrl(WireText::new(url.as_str()).ok()?))
-}
-
-fn validated_url(raw: &str) -> Option<AccountRecoveryDestination> {
-	let url = Url::parse(raw).ok()?;
-
-	if !matches!(url.scheme(), "https" | "http")
-		|| url.host_str().is_none()
-		|| !url.username().is_empty()
-		|| url.password().is_some()
-	{
-		return None;
-	}
-
-	Some(AccountRecoveryDestination::OpenUrl(WireText::new(url.as_str()).ok()?))
+	Some(AccountRecoveryDestination::OpenUrl(WireText::new(url).ok()?))
 }
 
 #[cfg(test)]
 mod tests {
 	use crate::account_observation::recovery_actions::{
-		self, AccountApiRecoveryContext, AccountRecoveryAction, AccountRecoveryBanner,
-		AccountRecoveryDestination, WireText,
+		self, AccountApiRecoveryContext, AccountRecoveryAction, AccountRecoveryDestination,
 	};
-	fn banner() -> AccountRecoveryBanner {
-		AccountRecoveryBanner {
-			banner_type: WireText::new("limit").unwrap(),
-			title: WireText::new("Limit").unwrap(),
-			description: WireText::new("Description").unwrap(),
-			reset_at: None,
-			model_slug: None,
-			blocked_model_slug: None,
-			fallback_model_slugs: Vec::new(),
-			dismissible: false,
-			actions: Vec::new(),
-			request_url: None,
-		}
-	}
-	fn url(
-		context: &AccountApiRecoveryContext,
-		banner: &AccountRecoveryBanner,
-		action: AccountRecoveryAction,
-	) -> reqwest::Url {
+
+	fn url(plan: Option<&str>, action: AccountRecoveryAction) -> reqwest::Url {
+		let context = AccountApiRecoveryContext { plan_type: plan.map(str::to_owned) };
 		let Some(AccountRecoveryDestination::OpenUrl(url)) =
-			recovery_actions::destination(context, banner, action)
+			recovery_actions::destination(&context, action)
 		else {
 			panic!("url")
 		};
 
 		reqwest::Url::parse(url.as_str()).unwrap()
 	}
+
 	#[test]
-	fn workspace_routes_encode_provider_identity_and_unknown_plans_do_not_guess() {
-		let banner = banner();
-		let mut context = AccountApiRecoveryContext {
-			provider_account_id: "workspace &other=x".into(),
-			plan_type: Some("team".into()),
-		};
-
-		for plan in ["team", "TEAM"] {
-			context.plan_type = Some(plan.into());
-
-			let target = url(&context, &banner, AccountRecoveryAction::AddCredits);
-
-			assert_eq!(target.path(), "/admin/billing");
+	fn all_plans_use_personal_usage_without_account_identity() {
+		for plan in [None, Some("team"), Some("enterprise"), Some("promax"), Some("future-plan")] {
 			assert_eq!(
-				target.query_pairs().find(|(k, _)| k == "account_id").unwrap().1,
-				context.provider_account_id
+				url(plan, AccountRecoveryAction::AddCredits).as_str(),
+				"https://chatgpt.com/settings/usage?credits_modal=true"
 			);
-			assert!(!target.query_pairs().any(|(k, _)| k == "other"));
-		}
-
-		context.plan_type = Some("prolite".into());
-
-		assert_eq!(
-			url(&context, &banner, AccountRecoveryAction::AddCredits).path(),
-			"/settings/usage"
-		);
-
-		let target = url(&context, &banner, AccountRecoveryAction::Pricing);
-
-		assert!(target.query_pairs().any(|(k, v)| k == "highlight_plan" && v == "pro"));
-		assert!(target.query_pairs().any(|(k, v)| k == "pro_variant" && v == "2x"));
-		assert_eq!(target.fragment(), Some("pricing"));
-
-		for plan in
-			["free", "go", "business", "enterprise", "edu_plus", "sci", "sci_plus", "future-plan"]
-		{
-			context.plan_type = Some(plan.into());
-
-			assert!(
-				recovery_actions::destination(&context, &banner, AccountRecoveryAction::AddCredits)
-					.is_none()
-			);
-			assert!(
-				recovery_actions::destination(&context, &banner, AccountRecoveryAction::Pricing)
-					.is_none()
+			assert_eq!(
+				url(plan, AccountRecoveryAction::ViewUsage).as_str(),
+				"https://chatgpt.com/settings/usage"
 			);
 		}
 	}
+
 	#[test]
-	fn pro_max_credit_recovery_uses_personal_usage_without_account_identity() {
-		let context = AccountApiRecoveryContext {
-			provider_account_id: "private-personal-account".into(),
-			plan_type: Some("promax".into()),
-		};
-		let target = url(&context, &banner(), AccountRecoveryAction::AddCredits);
+	fn pricing_preserves_personal_defaults_for_every_plan() {
+		for (plan, highlighted, variant) in [
+			(Some("ProLite"), "pro", Some("2x")),
+			(Some("plus"), "pro", None),
+			(Some("pro"), "plus", None),
+			(Some("team"), "plus", None),
+			(Some("future-plan"), "plus", None),
+			(None, "plus", None),
+		] {
+			let target = url(plan, AccountRecoveryAction::Pricing);
+			let parameter = |name: &str| {
+				target.query_pairs().find_map(|(key, value)| (key == name).then_some(value))
+			};
 
-		assert_eq!(target.as_str(), "https://chatgpt.com/settings/usage?credits_modal=true");
-		assert_eq!(
-			url(&context, &banner(), AccountRecoveryAction::ViewUsage).as_str(),
-			"https://chatgpt.com/settings/usage"
-		);
-	}
-	#[test]
-	fn request_url_does_not_change_effect_or_leak_workspace_identity() {
-		let context = AccountApiRecoveryContext {
-			provider_account_id: "private-workspace".into(),
-			plan_type: None,
-		};
-		let mut banner = banner();
-
-		assert_eq!(
-			recovery_actions::destination(
-				&context,
-				&banner,
-				AccountRecoveryAction::RequestIncrease
-			),
-			Some(AccountRecoveryDestination::RequestUsageIncrease)
-		);
-		assert_eq!(
-			recovery_actions::destination(&context, &banner, AccountRecoveryAction::ResetUsage),
-			Some(AccountRecoveryDestination::ResetPicker)
-		);
-		assert_eq!(
-			recovery_actions::destination(&context, &banner, AccountRecoveryAction::NotifyOwner),
-			Some(AccountRecoveryDestination::RequestCredits)
-		);
-
-		banner.request_url =
-			Some(WireText::new("https://chatgpt.com/admin/custom?ticket=1").unwrap());
-
-		let target = url(&context, &banner, AccountRecoveryAction::RequestIncrease);
-
-		assert_eq!(target.query(), Some("ticket=1"));
-
-		for invalid in ["javascript:alert(1)", "https://user@host/path", "file:///tmp/example"] {
-			banner.request_url = Some(WireText::new(invalid).unwrap());
-
-			assert!(
-				recovery_actions::destination(
-					&context,
-					&banner,
-					AccountRecoveryAction::RequestIncrease
-				)
-				.is_none()
-			);
+			assert_eq!(parameter("cta_tab").as_deref(), Some("personal"));
+			assert_eq!(parameter("highlight_plan").as_deref(), Some(highlighted));
+			assert_eq!(parameter("pro_variant").as_deref(), variant);
+			assert_eq!(target.fragment(), Some("pricing"));
 		}
 	}
 }
