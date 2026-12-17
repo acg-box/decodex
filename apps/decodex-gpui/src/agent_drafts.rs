@@ -386,46 +386,60 @@ pub(super) mod tests {
 	}
 
 	#[gpui::test]
+	fn startup_with_an_empty_editor_for_a_missing_chat_can_start_a_new_chat(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		surface.update(visual, |s, cx| {
+			s.visual_workspace_fixture(cx);
+			let mut empty = s.snapshot.take().unwrap();
+			empty.work_items.clear();
+			empty.dependencies.clear();
+			s.composer_manager = Some("agent".into());
+			s.selected = s.composer_manager.clone();
+			s.apply_refreshed_snapshot(
+				Ok(decodex_protocol::AgentSnapshotResult::Available(empty)),
+				cx,
+			);
+			assert!(s.is_new_conversation());
+			assert!(s.composer_unavailable_reason().is_none());
+			assert!(s.composer.read(cx).content().is_empty());
+			assert!(s.conversation_work().is_none());
+		});
+	}
+
+	#[gpui::test]
 	fn startup_skips_an_archived_saved_owner_without_moving_its_draft(
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
-			let mut snapshot = s.snapshot.clone().unwrap();
-			let archived = snapshot
+			let mut snapshot = s.snapshot.take().unwrap();
+			snapshot.archived_work_ids.insert("agent".into());
+			snapshot
 				.work_items
-				.iter()
-				.find(|work| work.parent_goal_id.is_none())
+				.iter_mut()
+				.find(|work| work.id == "release")
 				.unwrap()
-				.id
-				.clone();
-			let next = snapshot.work_items.iter_mut().find(|work| work.id != archived).unwrap();
-			next.parent_goal_id = None;
-			let next = next.id.clone();
+				.parent_goal_id = None;
 			s.apply_drafts(
 				super::Drafts {
-					manager: Some(archived.clone()),
+					manager: Some("agent".into()),
 					text: "Keep with archived owner".into(),
 					..Default::default()
 				},
 				cx,
 			);
-			s.selected = Some(archived.clone());
-			snapshot.work_items.retain(|work| work.id != archived);
-			for work in &mut snapshot.work_items {
-				if work.parent_goal_id.as_ref() == Some(&archived) {
-					work.parent_goal_id = None;
-				}
-			}
+			s.selected = s.composer_manager.clone();
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
-			assert_eq!(s.selected.as_ref(), Some(&next));
-			assert_eq!(s.composer_manager.as_ref(), Some(&next));
+			assert!(s.is_new_conversation());
+			assert!(s.composer_unavailable_reason().is_none());
 			assert!(s.composer.read(cx).content().is_empty());
-			assert_eq!(s.draft_profiles.texts[&archived], "Keep with archived owner");
+			assert_eq!(s.draft_profiles.texts["agent"], "Keep with archived owner");
 		});
 	}
 
