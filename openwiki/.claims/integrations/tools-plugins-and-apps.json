@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:42fbbca65ce9ce3976b2676fa323879682f47205f2c2b36b0c68643eb27c4369",
+  "pageVersion": "sha256:3336cd7ea6f877e8821b4aa18d29c5b468aa5533c7f3854580b48df52cecb651",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -226,25 +226,47 @@
     },
     {
       "id": "claim_48d5605ee4774832b8edfcbac077c2b8",
-      "statement": "Pro Bridge returns a saved answer and links through pro_result. Checking a linked chart requires a separate call to a tool that reads the image.",
+      "statement": "By default pro_result returns the saved receipt and answer together with available reply images. includeImages=false omits the images for this read. Reading a result does not open Chrome or follow a link to an external chart. Old results remain readable.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L1010-L1019",
-          "version": "repo-lines-v1:sha256:e91fedb92892551f5053fe34e2feae66fd5facb4bb21b17166ffe75ee6876ed2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5NmRmZTg4MTU1NDFhYmE4YTI3ZGE2NmQ5Mzc1MzdmYmEwNmYyMjVjMzgzYWVjZDU4ZWFjN2VjNTYwY2I4NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMzhjZmVhZjE0ZjRlODI2ZWVkNDhiZmFlZDBhZDI3MjEzNmJlOTcxMjZiMGMzMWRmZWE0Y2YyNmNlYWQ1NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3OThlZmFlNWY2NTczNDA0N2Q5MjMzMzMzMDg4ZWMxZTI2OGU2YTVkMDFkYzQ1NjNmZDFlOTkxNDg2ZmNkMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllZjBlYmIyNzlhMWIxNzgzMjViNmMzNzdjMGMzMmZkYjRkYzdmMGYyZmI0ZDAyMWU4ZjRlZWY3OTkzNjU4ZDAifQ"
+          "resource": "repo://crates/decodex-pro-bridge/src/lib.rs#L350-L365",
+          "version": "repo-lines-v1:sha256:585cd070721170356c5702d5ce08c995c298c80110fd2634957be163c7293f2c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjNGIxYzg5ZjdhZDI4YjQ2MWFhMmM1YWYwNjNkYzcwYzhhNjFmYmE2ZDRlNGM4NTczOWYxNDU4YmNkMWViMmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmODc3NDAxMzU0OGExYjg5MDc0NmRhNjM5YTk0ZmVkNDliMDhhYmJjNmJhYWQ0MDc5YzEyYTJiNzYyODg1MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAifQ"
         },
         {
-          "resource": "repo://crates/decodex-pro-bridge/src/lib.rs#L142-L162",
-          "version": "repo-lines-v1:sha256:c2f4b801d483b8ed5d09937f98fc4af5a25462cb954140a6915fa70547de1cec:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllODMyOTFkZWQ4NzhjZTllY2IzODQwMzU1ZGI2MjAyMTRiZTA3YWMxY2ExMzYxYWI5OTk4ZWFlYTYzYWVmZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiYjY1MWI0ZjRkYTRhNTQwZDZiYTMwZTM5OTc3YjFmODE4OWIxMDg3MjdkYmY0NGE3YTM1YjRhMjU3YTM3YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhYjk1MTRiNTk5YThkNTA3MGNjOTVjM2EyNzk4OGNhMjI2MTMzMWVhMWEyNjBmMzAwMzNkODA5NTc4MjRlNDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmMjVjYTM4MWI5NGRmMDA3OGYxYjczZDBkOWFmOWYyMGVlOTI2NDc0NWUxMTViMWY4ZDUyMDU1ZDZmMDhkNjEifQ"
+          "resource": "repo://crates/decodex-pro-bridge/src/mcp.rs#L154-L205",
+          "version": "repo-lines-v1:sha256:5d466920ffb3b24dc6ef739e518ecc1511a38f6834043b905e5298a5f725b690:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMjhlYjAxYjg3NmIyMmE0MzUxZTUyYzZhZDdlZDk3NTUwOWM4MmM0NDNjNGQ0ODQ5MzFhMzgyZTUwMjUxNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyNDgyNGM4ZjQ5Y2Q1ZDcyNDUwNTc5Mzg2NWFhZTBlMDkzYzdhMGYzMzc2ZTczYjU1NWJjZTQyM2RmMzE1NGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllMzg4NzcwNzU4NGJiNzdhODI5MjIzYTU1ODIxZjM4NjNmMTM5NGMyNDEzNjFmMTk2MTY0ZDJhMDMzMDg5MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlYWQ3OWFiNjFlNjJiOGU3NDNiZTRiOWU0ZWM1OWE4NTVjYjBmNzVkZTEwNWFiZWE4ZmM4YmI3NzRiZGZmNTEifQ"
         },
         {
-          "resource": "repo://crates/decodex-pro-bridge/src/mcp.rs#L139-L174",
-          "version": "repo-lines-v1:sha256:c9870ad050f14df09cf7160d127bfa707510f0d98c4b4b4450417374ea14891d:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2Y2VkNjI3NjViZDZiZmMyY2JmYWE0ZTJmMzlkODU4MGRkMzBjMjA5ZjNiZjZlZTMzNTA4YjQ3MWFjMDRjYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkMjZhNDMyZmZkZGQwYjgxZmVlOGI4ZGZmNmM2MDczNjY1NGQ2Zjk2ZGIyZGE0YWY0ODMyODJhODk2ZTlmZDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+          "resource": "repo://crates/decodex-pro-bridge/tests/answer_images.rs#L118-L175",
+          "version": "repo-lines-v1:sha256:273cc157ce57eb2680dc5201cc12730fd2497f6baabc81c7ab8ee10b13bc3574:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExNDI1OTI5YjFjNDY0MDdlZmUwZDYwOGU1NGM5MmRmMDIwZjQ5YTlmZjI4NGVlMzk1ZTk5YzhiYzNiOTIwODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlODkxYmMxOTc4YmZkNDcyMWIwYTNhYTk4ZjFlMzIzN2JkOTQzNTNlYzNmMWFmMWJhZTIxZWYyNTkzNmE5NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a9291f4f8e194b2388b57fa46626e546",
+      "statement": "Before closing its tab, Pro Bridge can export visible images or canvases from the verified final reply as PNG. The private image file is bound to the request, conversation and answer. The bridge limits capture to four images, 4,194,304 pixels per image and 2 MiB in Base64. Unavailable or omitted media does not withhold the report.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-pro-bridge/assets/answer-images.js#L1-L82",
+          "version": "repo-lines-v1:sha256:5e16e65d9b2f38afeed83f766d23d40e5f0c1e2933f33d92de4d4947306a229a:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3OTViOGZjMjk3ZGEyMGFhZGI1YWE1ODQ3YTcxNDFjNzAzNjZhNWFkYzM5MGE3MTRjNmQyZWFhYWMxNWUxMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1ODBiNzY1MThkYWU5NzlmYWViZDAyMzY3YTI5MjkyYTUwZDk3NjA5MjI1MWEzOGE2Y2UzMDg4MGJhNDI4MjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-pro-bridge/src/answer_images.rs#L21-L141",
+          "version": "repo-lines-v1:sha256:06629b44e30aac052a543baac566cd4e46077b8644912cda5985b9a1a4f77159:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzY2E1MzBkYjA5NTA5ODExNWMwMWMzOWYzODU3YmUwOWU4ZGQzNDcyNDM1YzMyZmZjMmVmNmRlMTg2ZmYyNzBmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4ZGFlNmE3Y2M4ZmM5OGViMWQzYTcxZjE1YzY2M2Q3NjYyYjEyNzJlYjY2M2I3ZjJkNzM0ZmVlYzY2MzlkMDc2IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0ODlmMmQ0NTI4Njg5NjMyN2I0NWQ1YWZhNzk4MzBlNGE4MDEyMTcwNTk2MDJmZDQ0YjZmYTQ2ZDA3YTRmOGYxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MSwiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIn0"
+        },
+        {
+          "resource": "repo://crates/decodex-pro-bridge/src/mcp.rs#L173-L203",
+          "version": "repo-lines-v1:sha256:27eb0e8abb7a4c86b9f875205b17738867897dde052bb515a961fe74a728bf07:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4OTFjZDk2NDlkNTY2N2QyMmQ5ZTQ4ZjU5YjJmNWI5ZWFhZTNiNzhkMWY3MDVhNTk1N2FhMTdmNWQzYThlNzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyM2RmODE1MGI1OTFhZDAwYjE2NDg3NTI5OTA0MDY2YmE4YmExZGRmNjAxYTFkNjBhZDA4YWY3YTFhOWMyNzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjN2UxZDY2NjRjYzc3OWMzMDNlZTNmYzc3OTdjZDM1YTA2M2VjNzdmMmIxNzY5ODkyY2YxYmExNjdiY2E4YzYifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-pro-bridge/src/workflow.rs#L316-L335",
+          "version": "repo-lines-v1:sha256:b22b6387c61bb947798108c990b6bf8247169a3ed5cf878b06cb97851f683c34:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NTY1N2Q2OTE1YjEzMjkzYjJiN2ZkMTVlM2VlMzUzMWIwZDc0MTkyOTgwNzlmMThiZWEzMmM5NzdmZTc2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3MWY2OGU3Mjg4ZDJiNTNjNDFkODFiZjExMjYxMDliYjc4MDhlZTU1NTI2YTc0ZDYzMGI1NGFhODI2YjU1NGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhNzM5ZTRmZjZiODBiMzY0YzBiZTJlZmEyOWNjZWM0NzQ2NWI4N2RlNDI5MmIzOWQ5ZTAxOWFiYmJkYTM5YmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1YTVmMTQ1NzhhMjhhNjMxMDE5NjRlZTgyOWFhNzMzMWNhYzNlNjBjOTA2NTE3NDQ0ZWIxNjkwY2FmMzAwNGYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-17T03:33:02.583Z"
+    "at": "2026-12-17T04:03:49.887Z"
   }
 }
