@@ -64,6 +64,8 @@ impl AgentSurface {
 		}
 
 		self.show_conversation_view();
+		self.workspace.archives.viewed = None;
+		self.workspace.work_detail = None;
 
 		let defaults =
 			self.workspace.new_conversation.is_none().then(crate::session_settings::Defaults::load);
@@ -109,6 +111,8 @@ impl AgentSurface {
 		});
 
 		self.history = None;
+		self.request = None;
+		self.request_task = None;
 
 		self.timeline.native.reset();
 		self.timeline.marks.clear();

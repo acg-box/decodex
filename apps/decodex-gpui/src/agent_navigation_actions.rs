@@ -487,28 +487,13 @@ impl AgentSurface {
 					} else if archives_side_chat {
 						s.close_page(&id, cx);
 					} else {
+						s.workspace.pages.retain(|page| page != &id);
+						if s.selected.as_ref() == Some(&id) {
+							// Switch editors while the outgoing owner is still known.
+							s.new_work_conversation(cx);
+						}
 						if delete {
 							s.forget_deleted_conversation(&id, cx);
-						}
-						s.workspace.pages.retain(|page| page != &id);
-						if s.selected.as_deref() == Some(&id) {
-							s.close_native_agent(cx);
-							s.history = None;
-							s.selected = None;
-							s.composer_manager = None;
-							s.composer.update(cx, |input, cx| input.clear(cx));
-							if let Some(other) = s
-								.snapshot
-								.as_ref()
-								.and_then(|snapshot| {
-									snapshot.work_items.iter().find(|w| {
-										w.id != id && !snapshot.archived_work_ids.contains(&w.id)
-									})
-								})
-								.map(|w| w.id.clone())
-							{
-								s.open_navigation_conversation(&other, cx);
-							}
 						}
 					}
 					s.refresh_navigation_pins(cx);

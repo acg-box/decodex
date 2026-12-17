@@ -1598,6 +1598,77 @@ mod tests {
 	}
 
 	#[gpui::test]
+	fn cold_start_restores_the_parked_new_draft_only_when_the_saved_chat_is_gone(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use decodex_protocol::AgentSnapshotResult::Available;
+
+		let (_service, profile, _) = tests::profiles();
+		let directory = tempfile::tempdir().unwrap();
+		let root = directory.path().canonicalize().unwrap().join("desktop");
+		let store = ClientDraftStore::open_at(&root).unwrap();
+		let surface = cx.new(AgentSurface::new);
+		let (active, draft) = surface.update(cx, |s, cx| {
+			s.draft_profiles.storage = Storage::open(Ok(store.clone()));
+			s.bind_drafts(Some(&profile), cx);
+			s.visual_workspace_fixture(cx);
+			let snapshot = s.snapshot.as_mut().unwrap();
+			snapshot.work_items.retain(|work| work.id == "agent");
+			snapshot.work_items[0].codex_thread_id = Some("thread-agent".into());
+			snapshot.dependencies.clear();
+
+			s.new_work_conversation(cx);
+			let draft = s.selected.clone().unwrap();
+			s.composer.update(cx, |input, cx| input.set_content("New idea", cx));
+			s.open_page("agent", cx);
+			s.composer.update(cx, |input, cx| input.set_content("Saved reply", cx));
+			s.save_draft_document(cx);
+			(s.snapshot.clone().unwrap(), draft)
+		});
+		cx.run_until_parked();
+
+		let mut empty = active.clone();
+		empty.work_items.clear();
+		let mut loading = empty.clone();
+		loading.connection_initializing = true;
+		let restored = cx.new(AgentSurface::new);
+		restored.update(cx, |s, cx| {
+			s.draft_profiles.storage = Storage::open(ClientDraftStore::open_at(&root));
+			s.bind_profile(Some(profile.clone()), cx);
+			s.apply_refreshed_snapshot(Ok(Available(loading)), cx);
+			assert_eq!(s.selected.as_deref(), Some("agent"));
+			assert_eq!(s.composer.read(cx).content(), "Saved reply");
+			s.apply_refreshed_snapshot(Ok(Available(active)), cx);
+			assert_eq!(s.selected.as_deref(), Some("agent"));
+			assert_eq!(s.composer.read(cx).content(), "Saved reply");
+			assert!(s.composer_unavailable_reason().is_none());
+		});
+		drop(restored);
+
+		let reopened = cx.new(AgentSurface::new);
+		reopened.update(cx, |s, cx| {
+			s.draft_profiles.storage = Storage::open(ClientDraftStore::open_at(&root));
+			s.bind_profile(Some(profile.clone()), cx);
+			assert_eq!(s.selected.as_deref(), Some("agent"));
+			s.apply_refreshed_snapshot(Ok(Available(empty.clone())), cx);
+			s.apply_refreshed_snapshot(Ok(Available(empty)), cx);
+			assert!(s.is_new_conversation());
+			assert_eq!(s.selected.as_ref(), Some(&draft));
+			assert_eq!(s.composer.read(cx).content(), "New idea");
+			assert!(s.composer_unavailable_reason().is_none());
+			assert!(s.submission.command.is_none() && s.submission.waiting.is_none());
+			s.save_draft_document(cx);
+		});
+		cx.run_until_parked();
+		let document = DesktopDraftDocument::decode(&store.load().unwrap().payload).unwrap();
+		let saved = &document.profiles[&profile.draft_scope_key()];
+		assert_eq!(saved.composer.work_id.as_ref().unwrap().as_str(), draft);
+		assert_eq!(saved.composer.text, "New idea");
+		assert_eq!(saved.parked["agent"].text, "Saved reply");
+		assert_eq!(saved.parked["agent"].thread_id.as_ref().unwrap().as_str(), "thread-agent");
+	}
+
+	#[gpui::test]
 	fn cold_drafts_restore_primary_input_and_keep_questions_pending(cx: &mut gpui::TestAppContext) {
 		let (_service, profile, _) = tests::profiles();
 		let directory = tempfile::tempdir().unwrap();
