@@ -41,7 +41,7 @@ block2                 = { workspace = true }
 gpui_apple             = { workspace = true }
 libwebrtc              = { workspace = true }
 objc2                  = { workspace = true }
-objc2-app-kit          = { workspace = true, features = ["NSAccessibilityProtocols", "NSAttributedString", "NSCell", "NSColor", "NSColorSpace", "NSEvent", "NSScreen", "NSToolbar", "objc2-core-graphics"] }
+objc2-app-kit          = { workspace = true, features = ["NSAccessibilityProtocols", "NSAttributedString", "NSCell", "NSColor", "NSColorSpace", "NSEvent", "NSScreen", "NSToolbar", "NSWorkspace", "objc2-core-graphics"] }
 objc2-audio-toolbox    = { workspace = true, features = ["AUAudioUnit"] }
 objc2-avf-audio        = { workspace = true }
 objc2-core-audio-types = { workspace = true }
