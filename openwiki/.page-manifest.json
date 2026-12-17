@@ -114,11 +114,11 @@
       "completedRunId": "389e34ed-8f55-4bca-8561-12dbf1243cf5"
     },
     "/openwiki/integrations/tools-plugins-and-apps.md": {
-      "gitHead": "8fcafdf6a82d247dbb9b49a69be17b13d3078574",
-      "sourceFingerprint": "sha256:a4b94749a36c0239798e2c79eb5c2ad3f1dbea9fdc6236a340788e1b2aa33ab8",
-      "pageVersion": "sha256:3336cd7ea6f877e8821b4aa18d29c5b468aa5533c7f3854580b48df52cecb651",
+      "pageVersion": "sha256:8e6de1789e93cf7d1da1c12e10f3e5c3d0971df20a8b5f5d96b1cd1b5eb26fd7",
       "completedBy": "codex",
-      "completedRunId": "f8286507-9885-4491-b3db-a3982f4c17a2"
+      "completedRunId": "0df12911-2b7d-4597-b9a9-b446bd9d220a",
+      "gitHead": "428a1969bbabad850fcba857245732a3cec899e7",
+      "sourceFingerprint": "sha256:b619ec90bcfa4db43a9b8e836b97e253336f549ce29d49fa67a22e495a3de815"
     },
     "/openwiki/operations/accounts-and-routing.md": {
       "gitHead": "ffee8cc4f0a5d29b117e808f7a4b3205e6f78eee",
@@ -128,11 +128,11 @@
       "completedRunId": "6491dc18-0b85-4401-9938-6513badbb895"
     },
     "/openwiki/operations/codex-upstream-autopilot.md": {
-      "gitHead": "ab355b54a3b7c8003ae933415290393a6343f04d",
-      "sourceFingerprint": "sha256:0f95811d9e8d6751a3ff19083c2d4db66db93fa446bd78048b1d13fcd29b363e",
-      "pageVersion": "sha256:f22aeac34090f68c521808ae4ffddad6d147fb706016993c6c47526560d780e6",
+      "pageVersion": "sha256:e0ad2c9dcdebedc922b73faabcf886c381b47133c9b4d0341b9c86d91aba1dc7",
       "completedBy": "codex",
-      "completedRunId": "1e76336c-f3ac-4f4a-8e7a-a59062a84286"
+      "completedRunId": "0df12911-2b7d-4597-b9a9-b446bd9d220a",
+      "gitHead": "428a1969bbabad850fcba857245732a3cec899e7",
+      "sourceFingerprint": "sha256:b619ec90bcfa4db43a9b8e836b97e253336f549ce29d49fa67a22e495a3de815"
     },
     "/openwiki/operations/commands-and-validation.md": {
       "gitHead": "ca565aaf3e5dcd3928d78d057bc556ed132a4ca2",
@@ -233,11 +233,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/workflows/conversations-and-recovery.md": {
-      "pageVersion": "sha256:4fac13899688542eedf6be9f85e879f5eef5b00f6f3ef81a68345d74e9ffc81d",
+      "pageVersion": "sha256:836263ab44dbb867657d778832e9e0226f026872930423d116e533b8f85eb9dd",
       "completedBy": "codex",
-      "completedRunId": "e9abeb0c-9f54-4b16-be83-4552f0518b14",
-      "gitHead": "ae7fb0b9a18a61ec7c3cd965c61bd018efc94746",
-      "sourceFingerprint": "sha256:6cd87afbe92fd709809f41a03c72beb75ace909336f50ed939780456e1298704"
+      "completedRunId": "0df12911-2b7d-4597-b9a9-b446bd9d220a",
+      "gitHead": "428a1969bbabad850fcba857245732a3cec899e7",
+      "sourceFingerprint": "sha256:b619ec90bcfa4db43a9b8e836b97e253336f549ce29d49fa67a22e495a3de815"
     },
     "/openwiki/workflows/models-and-settings.md": {
       "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",

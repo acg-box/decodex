@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4fac13899688542eedf6be9f85e879f5eef5b00f6f3ef81a68345d74e9ffc81d",
+  "pageVersion": "sha256:836263ab44dbb867657d778832e9e0226f026872930423d116e533b8f85eb9dd",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -790,15 +790,19 @@
     },
     {
       "id": "claim_3c89e0692f724ebd8d91fe6e5f32191f",
-      "statement": "Current asynchronous question replies use an array of replies and exact question IDs; a whole-message item ID is not an answer identity.",
+      "statement": "Structured asynchronous replies use the exact question ID and an array of answers. IDs longer than 512 bytes use a plain-text quotation instead.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs",
-          "version": "repo-file-v1:sha256:75250532da174007b0a9e8a156e6728804869012200ab7606068213a7e2464de"
+          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs#L102-L136",
+          "version": "repo-lines-v1:sha256:698ba5d35302aa07f47bb7441e7ad54578516d9ce687307a5b2e3e734a149984:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3NjZjYWQyNTkyOGQ5MTZiMzQ2NjZmMmRlMzM0NjBjZmQxYjBkYThhNjRiMmQxNzhkMjBlNGI3YWY3ZWZjZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmY2YyMGEzODg4YzYzYTkzMmU4M2U4MDA2MDI1ODVlOWJmZTcxYzUyNjFiYzYzNDc3MjUwNjFkNTczOWJlODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyMzUyN2E5ZWU3ZWRkMTNiYmQ3YzAyYjdkYjgzZTg0Y2Q3ZGE4NTQ5ZGRhYjk0NDQ5OTlmYmE0N2JhZjRkMmEifQ"
         },
         {
-          "resource": "repo://database/src/agent_questions.rs",
-          "version": "repo-file-v1:sha256:77df960b89e47821938a7b4994b9ca893289aab61f863bbb85b9c4ab844a857e"
+          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs#L258-L284",
+          "version": "repo-lines-v1:sha256:d62939fff7b20efc31af7d14e93e00bf676cb9d82ae326ae192d28d1f79021bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliOWQzODVkYTAzOTcyOTBjYTBkYTNhNjdjMmRhNGZiNGYyMDRmNDc2ZDdjY2RjNGVmMzI1NDczYzdmMjk1YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkYTQ5ZGNmNmRhOTExZWY3YWY5YWJhODc0NzVlMGVkOGNmOGM2MjE1M2MxM2FlNDkyY2ZiMWYzOWVlNDA3YzUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs#L29-L43",
+          "version": "repo-lines-v1:sha256:f1af105bb2d39bf2674385eecf2f07f62dacf52d3cf21fa2b78754ed62c38356:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjNzljZTdiMTYzMDJhNTZlZGE0ODJhNmUxZmY5MzdhMzhkNjlkYWJkN2E5MTY1NDY5ZDgzOGYxYzBhM2RhZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxYmJkNjRmNGU1YTQ2Njg0YTYzNzhiOWU4NjYyN2U3YWQyZTkzMzAwYWMzNzIyMDlkN2Q4ZDgyZThkMmY4MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliMTYwODdhNjJhODE0ZjA5ZDExODdhNWM2YzU3Y2JmYWY3YmM2NDgzNzhiZmM3YzMyY2Q0MWMxYzIxNjNmMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlZDY4Mjk2OWRiNzNhZWJkYzdiMGViNzA1MTA0YmJiMzk5NjdkYjk0MmY4NWNjZDlkNzI1ZDdkYmRhZjU4NjcifQ"
         }
       ]
     },
@@ -807,7 +811,7 @@
       "statement": "A changed default applies to new conversations; existing native conversations resume and continue on the saved configured provider. The existing Decodex provider-recovery flow requires an actual structured modelProviderMismatch on the live connection.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L5320-L5437",
+          "resource": "repo://automations/upstream/retained-contracts.json#L5325-L5442",
           "version": "repo-lines-v1:sha256:209d1bc07be6f387ecc448b7b46254bb546a5ece7933e2c1d8016b3712bcfd90:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMzYxZWYxNmYyMzY4NDZlMmU2MjE2ODlhMmY5ZDkwNjhmZThiNzBkMWIwY2E1MDNkYWMwODFhYjIzYWMwZjhkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIyN2U1Nzg4ZDVkOWQ3M2QyNGE4MWRiYzBhNWE3NGJmYTgyYzljM2IzYWY5OWU1MmFmNzk2ZTkwYjQ2OGE4YTNkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMzYxZWM3YzI1YWFhMWZmMmFiZmEyOTNiODZiMjM2NjY0NjlhNWYxNGNmMDhiYTkyYTExMTBjYjdkMWQ4YmIyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MSwiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIn0"
         },
         {
@@ -941,7 +945,7 @@
       "statement": "Each title and recap uses explicit instructions and an empty tool catalog. The isolated request excludes project, home and configured instructions while leaving managed hook policy to Codex.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L1133-L1151",
+          "resource": "repo://automations/upstream/retained-contracts.json#L1138-L1156",
           "version": "repo-lines-v1:sha256:949783c46b91fb67b9abbb0fc2d87a7d0b665bfd578e5661cec0cbc5a148f482:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMzZmM2FjZTkyYTNiZGM1MWFjZjJlMzNhODFjZjRhZjdiMThjMGUyMGVjZGYzOTkxNDE1OWMwZDJmOTMwMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0ZmFlYjEzMTgxNWM4YTEzYWFiNjZjYWQ1Zjc3NGEzOWNkNzY0ZGI3YTFjMWE2MjE0MDMwYzBhZjkwZDkzN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYzBmOGQ2ZjMxMjYxYWIzOTFhMDliN2Q5MTY4OWJmNzMzMGY4MGZjYTY1ODRlMGMwY2QzODkwZTY4OGU0YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiNzFiZGYxOTk4ODgyMDA1YmU2ZDQwODFiMTE1MTk5YzgwODdlMDNiMzJjNmUxYzQxYWVlYTZhYjQzZDVlNTUifQ"
         },
         {
@@ -979,10 +983,28 @@
           "version": "repo-lines-v1:sha256:f1edfd4365e581dc2bcd5972503671b4ddacc7f7815d54abd33c68b86a536879:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlZjEzNDIxNDM4NzAzYjdhODY4ZWM0NGY3YTNlZjUwOWQzZmE3OWY2NzNjM2EwY2VjOGZhZDEwOWMwNTRmOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlM2U1ZjZmMGRjOWE1NjBjZDFkY2YxMTc5ZTgwMGY0MDE0MjYxNmY0MmFhZTAyMzY1ZGU5YjcyZThhMmZhYTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2NjQ2NmI3ODY1ZmRkMTg3YjkwYTRkYzk1NDFhMTYzNmNmYTdmOTkxNjg2MTg1NTJjNDJhNGE4OWQ1MDM0ZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0ZTE5NWVmZmQ0OTgyNmFjMDcyNDY0MDU3MjBlZTljYWNhMGE0MjdkYjFlOTYzZDNmNzY1NGM0ZTI3ZTY5MDcifQ"
         }
       ]
+    },
+    {
+      "id": "claim_f2440fb413c44bc798aaaf73d4456386",
+      "statement": "Question text and IDs remain literal during skill and plugin mention resolution. The user's answer retains its own mentions.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs#L111-L132",
+          "version": "repo-lines-v1:sha256:bc8ffe30a4bf117b4078dcbb079cdb5d97a19ae9eacbcdb525da47fa08c29330:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjM2EyMDc3NGQ1YzJiYjRjNzkwYzE4ODkwYTljNDk0Y2NiNTEwZmM4ZThjMDllYzc0NTE5YmMxNjRmYzc4NGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1MjlhYjk2MmVmMDU5YWE0MWU0NTQ5MmIzYThjNTU2NDBiMDcxYzQ2NjgwZTA5NTQ5NjFiZTMwOGIxZjJhNTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViMTkxZDkwY2JjNWYyMGQyYjI1MzkzOGZhN2UzN2JkZWY1YTMzZjM4MzNhNDY4NGI5ZWE2ZTE1MDFjZWNlM2EifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-protocol/src/agent_questions.rs#L236-L270",
+          "version": "repo-lines-v1:sha256:2e1f1dc57ccd4b1673010beeba48caf56031eca1ce4a3f4c6d176686089c1c26:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNDkzOWVmZjRhOGYwMDcyZTNmN2Y1Zjc3MGUwZGI5ZTI3ZTNlYzNiNjUwZGY2NjIzYTZkNDA0NTk5Njc1YWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhZjk0OGVlZTRjN2UxNDhmZDRmYjFiOWJjODNjYzcxNGU4MTk0ZjRiZTYwMGQ0ZDRhZDM3YjVmNDYzZGJjNjEifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#L101-L129",
+          "version": "repo-lines-v1:sha256:4a02640e7dedea472e3d38ed77cdbed24d08590c328f27d58b9d0d0cddb0c827:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0ODcxNTAwZjQxMzBmYjdmM2MxNjQxZmJhYjFlODI3OTdmNTBhMzlhYzM2MTA1OGU1MzYxY2JkMjA2YjY4N2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlN2NlOTY2OWVjYzVlMDM1NDJmN2YzYjJmOWRlMWFkYjA5ZTA4ZTNkZDRjZjk5OTZmMGE2YWJjOGU3MjViMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhNTQ4YzEwZDQ1OTk2NGEyM2FlMTgwMTc4OTgzYTE2MjJiYWZlODgzYTc2NDYxZDExNzI1ZjdiZmVjMTdmZGIifQ"
+        }
+      ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.9.0",
-    "at": "2026-12-17T06:51:17.559Z"
+    "by": "openwiki/0.10.0",
+    "at": "2026-12-17T20:36:51.372Z"
   }
 }

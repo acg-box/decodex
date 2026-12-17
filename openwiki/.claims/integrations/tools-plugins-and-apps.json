@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3336cd7ea6f877e8821b4aa18d29c5b468aa5533c7f3854580b48df52cecb651",
+  "pageVersion": "sha256:8e6de1789e93cf7d1da1c12e10f3e5c3d0971df20a8b5f5d96b1cd1b5eb26fd7",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -27,7 +27,7 @@
       "statement": "The account-owned bridge rejects local plugin management and retired widget resource/tool-call methods while retaining native integration observations.",
       "evidence": [
         {
-          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L919-L963",
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs#L903-L947",
           "version": "repo-lines-v1:sha256:a5013f2bd233e9a4782523788ae118f4f3198261b37f1deca64356f6bd158c65:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMjA3MjY3ZDgwNWNlODdjN2IxYTY5ODQzMGNhYTQ2MjEwMGI1OGU0ZWVlYTFmZDljZmVjNmY3ZDdmYzQ2MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMTQzNjE0OTYzYTQxMDE2YWE1NjVlYzM4YThjYWIyYjI2MzkxMmZhYTkzMzRkYjkwOWQzNzk0ZDllYmMzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0MzI5ZmRjYzY1NDhhOGU4MmVjYTIwMTIyYzlmMzE1ZjE3MDk3YTk0Y2IzM2YwMGQwMmRlMTg4MDkwNTExZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2MDc4ZmIyYjIwYTEzOGJhYjViZDYwM2UzNzU0MzZlYjNjMGM5MmI0MjY3NjkxNjM0ZDg2YzVjZGZkMDAwZjIifQ"
         }
       ]
@@ -41,8 +41,8 @@
           "version": "repo-lines-v1:sha256:23027d77dad3b1152f8828f4dfae0421fd87c3bf4e8a325b039d2962aebdd22c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3ZGU5OWU0OTQ5ODExZmFkNDNiNTZhOTY0NTJjYzc4NmRiODgxZDE3ZjIzN2FiYWFlODk0YTU5Zjg4NmUyNzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNzcwYjYwZDU1ZmQ3YjE5NWI0Zjk2NzJhZjkzYjFkY2EyMjA0OTk2MWZhOGMxMWQ2ZGMwZGRhOGQ3YmFiZDQifQ"
         },
         {
-          "resource": "repo://crates/decodex-runtime/src/agent_skills.rs#L1-L108",
-          "version": "repo-lines-v1:sha256:8a76c73369f78e006f2e16e725c7e5023956127aae61b8508aab3a4a2f24c1db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3MDM2NmQ2ZjAyOGJlZDE3OTk4ODVlZmU0NTYwYTEyYTU3YTAzYWZlZjkwZjY3ZDI5ZTBmODI1NmRmY2Q1OTc3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwYTY1NjE2NDliZTVlMDlmYmY4YTA4MDZhYTM5ZmU0YWZlNzA1ODI0NDhjM2IzYzU1ZmZmYzQwODMwMDQ3N2FlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5YTJhMmE0NjAyODQ0ZTU3MDU1NTg4Njk5MzEyMDViZjY1OTEyMmI1OTdhMGUyZmY5ZmIwZDNiMWVkMDc2OGE1In0"
+          "resource": "repo://crates/decodex-runtime/src/agent_skills.rs#L1-L109",
+          "version": "repo-lines-v1:sha256:6039d9f2d0a432368ec7fd5eb200ca483e8bf04d79508f5c6845a68d022671b4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3MDM2NmQ2ZjAyOGJlZDE3OTk4ODVlZmU0NTYwYTEyYTU3YTAzYWZlZjkwZjY3ZDI5ZTBmODI1NmRmY2Q1OTc3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwYTY1NjE2NDliZTVlMDlmYmY4YTA4MDZhYTM5ZmU0YWZlNzA1ODI0NDhjM2IzYzU1ZmZmYzQwODMwMDQ3N2FlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5YTJhMmE0NjAyODQ0ZTU3MDU1NTg4Njk5MzEyMDViZjY1OTEyMmI1OTdhMGUyZmY5ZmIwZDNiMWVkMDc2OGE1In0"
         }
       ]
     },
@@ -70,7 +70,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:dcc409702b3ccdaafd522ea512524c8e4534628ea821ce60d56d2e5a4a4866c5"
+          "version": "repo-file-v1:sha256:a49832f2e1f94d3c29e0976640da8f89861924e10fdae483633194259b5889b3"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent_integrations.rs",
@@ -126,7 +126,7 @@
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:dcc409702b3ccdaafd522ea512524c8e4534628ea821ce60d56d2e5a4a4866c5"
+          "version": "repo-file-v1:sha256:a49832f2e1f94d3c29e0976640da8f89861924e10fdae483633194259b5889b3"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/native_settings.rs",
@@ -211,7 +211,7 @@
       "statement": "The production app-server launch enables native mixed output for direct MCP calls. A compatible model can receive one copy of the structured data together with the image and a distinct caption. On success, Codex omits an equivalent plain JSON fallback. Additional media can increase context use and expose more data.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L988-L1020",
+          "resource": "repo://automations/upstream/retained-contracts.json#L1061-L1093",
           "version": "repo-lines-v1:sha256:ef3dbb15fa2f5966e41d723ae1c916cca87e9f4846b3e4200e2b2c0d3bcd3420:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhOTkzOTQzNGYwMzRjMzk5YTkxYjI0ZmUzZmVkMzdlYTA2NWM3ZGMzYzNiMzMzMWY1MTQ3NmViNGI5YTM2OTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlYjk1OTRiZDFkNDY2NmQ0N2E0OWVjNzgwZTNiOWU4MzY1MzQ4NjJiNjQ4ZjNmZWYzNDNjMmM1ZDJkODBhYjgifQ"
         },
         {
@@ -263,10 +263,28 @@
           "version": "repo-lines-v1:sha256:b22b6387c61bb947798108c990b6bf8247169a3ed5cf878b06cb97851f683c34:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NTY1N2Q2OTE1YjEzMjkzYjJiN2ZkMTVlM2VlMzUzMWIwZDc0MTkyOTgwNzlmMThiZWEzMmM5NzdmZTc2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3MWY2OGU3Mjg4ZDJiNTNjNDFkODFiZjExMjYxMDliYjc4MDhlZTU1NTI2YTc0ZDYzMGI1NGFhODI2YjU1NGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhNzM5ZTRmZjZiODBiMzY0YzBiZTJlZmEyOWNjZWM0NzQ2NWI4N2RlNDI5MmIzOWQ5ZTAxOWFiYmJkYTM5YmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1YTVmMTQ1NzhhMjhhNjMxMDE5NjRlZTgyOWFhNzMzMWNhYzNlNjBjOTA2NTE3NDQ0ZWIxNjkwY2FmMzAwNGYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_67ec90431e1b444f997bd429604ea6ed",
+      "statement": "An unsupported skill name or path does not prevent selection of other enabled skills. The picker preserves exact paths even for names that occur more than once.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#L73-L99",
+          "version": "repo-lines-v1:sha256:2c2482576a01ee233b6ffb1dba252010609a63053b6e40fc540af7b01edbce72:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5OTE3NWMzMDMwN2FjNGFmMzQ3Y2M5MWFhNGM1OWM5ZTMyYjYzMzJlMTRjNjk1NDRiMWQ1MGViNjIwMjI3YTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZGRkMGMxYmM5MGM4NzAwMWI0YTZmYjg4MWI1YjQzMzU5YTE2YWU5ZDViZDRjMzcwNDc4NzJjNmEwOTIzNWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1ZDdmZWNkMzM4MjBmYjNkNzYxOGU2Nzc5ZjZjMGIxMjZkYjUyYThhMTVhZGY0Zjk3MDY1NTExZTcxYWY5NjUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_skills.rs#L127-L156",
+          "version": "repo-lines-v1:sha256:199c77584eb8c540482b9dbb0b12ae51a330842041cb48b656b7280fa0d5cec2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViYjk1ZjNkMTMxZjM4MzdmOWEzNmVkZmFhNTNiNWJmZGMwMzdmMDk1OTg5OGZhOWI0MjA2OTk1YTM3YmQ4ZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5MDI4YmJhMWFlMTg1MGVlOGJlOGIzZDYyMmY4ZjgyZDJlZjk5NmRkOGZhNTBiNWViMTgxZTQ1YTU0MGY4ZmIifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_skills.rs#L13-L73",
+          "version": "repo-lines-v1:sha256:5cc93cf097c6b2607bf7c07ead03c565967ad4a3b70a34ed0ada722e40d6b1b4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyOWJhN2EyOWM0ZGRmNzg2OTA0ODMyZjY0MTU3MzZlZGExN2NlMTg3MGZiYjMyYWU5YWRkZWEwOTQ2NTljYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI4MzI3ZDYyZmZiYzlhNzlkNTgwOWQzZjQxZDRkZGI3OTZiZTgyNzRhZDc3ZWU4MmU2YWQ3MmY4OWEyNDQ0N2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFjMjExOWExYmY5OGUyZGUwOGVlMWM5YjlmOWE0YjI0OWEwNTRiMTZiYjgyNzNmZjNjMDU2M2RjZWQyZjQ2ZDAifQ"
+        }
+      ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.9.0",
-    "at": "2026-12-17T04:03:49.887Z"
+    "by": "openwiki/0.10.0",
+    "at": "2026-12-17T20:36:51.372Z"
   }
 }

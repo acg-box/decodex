@@ -110,18 +110,23 @@ pub fn agent_async_question_reply(
 		return Err("Enter an answer before sending.".into());
 	}
 
-	let mut end = question.title.len().min(512);
-
-	while !question.title.is_char_boundary(end) {
-		end -= 1;
-	}
-
+	let end = question.title.floor_char_boundary(512);
 	let title = question.title[..end].replace(['\r', '\n'], " ");
+	// Codex scans raw text for mentions. Match native AnsweredQuestion framing
+	// so only the user's answer can select a skill or plugin.
 	let text = if question.id.len() > 512 {
-		format!("> {title}\n\n{answer}")
+		let quote = if title.contains(['$', '@']) { "> Re: " } else { "> " };
+
+		format!("{quote}{title}\n\n{answer}")
 	} else {
+		let literal = |value: &str| {
+			serde_json::json!(value).to_string().replace('$', r"\u0024").replace('@', r"\u0040")
+		};
+		let id = literal(&question.id);
+		let title = literal(&title);
+		let answer = serde_json::json!(answer);
 		let replies =
-			serde_json::json!([{"questionItemId":question.id,"question":title,"answer":answer}]);
+			format!(r#"[{{"answer":{answer},"question":{title},"questionItemId":{id}}}]"#);
 
 		format!("{OPEN}\n{replies}\n{CLOSE}")
 	};
@@ -228,6 +233,41 @@ mod tests {
 				.is_err()
 		);
 	}
+	#[test]
+	fn only_the_answer_can_mention_tools_in_a_question_reply() {
+		let mut q = question(0);
+
+		q.id = agent_questions::agent_async_question_id("$source@domain", 0);
+		q.title = r#"Use "$prompt" or [@Site](plugin://sites@custom) in C:\work?"#.into();
+
+		let answer = "No, use $other and @chosen.";
+		let reply = agent_questions::agent_async_question_reply(&q, answer).unwrap();
+		let text = reply.as_str();
+
+		assert!(text.contains(answer));
+		assert!(!text.replace(answer, "").contains(['$', '@']));
+
+		let replies = agent_questions::parse_agent_async_question_replies(text).unwrap();
+
+		assert_eq!(replies[0].question_item_id, q.id);
+		assert_eq!(replies[0].question, q.title);
+		assert_eq!(replies[0].answer, answer);
+	}
+
+	#[test]
+	fn oversized_question_identity_marks_literal_mentions_in_plain_replies() {
+		let mut q = question(0);
+
+		q.id = "x".repeat(513);
+		for title in ["Use $prompt?", "Use @plugin?"] {
+			q.title = title.into();
+
+			let reply = agent_questions::agent_async_question_reply(&q, "Use $other").unwrap();
+
+			assert_eq!(reply.as_str(), format!("> Re: {title}\n\nUse $other"));
+		}
+	}
+
 	#[test]
 	fn oversized_identity_falls_back_and_utf8_title_stays_bounded() {
 		let mut q = question(0);

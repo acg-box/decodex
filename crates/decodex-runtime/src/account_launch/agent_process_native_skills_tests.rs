@@ -4,6 +4,7 @@ use std::{
 	sync::{Mutex, atomic::AtomicUsize},
 };
 
+use serde_json::{Value, json};
 use tokio::{net::TcpListener, time};
 
 use crate::{
@@ -12,57 +13,134 @@ use crate::{
 	},
 	agent, agent_skills,
 };
+use decodex_protocol::{AgentAsyncQuestionDto, agent_async_question_reply};
 
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated skills inventory and injection"]
 async fn installed_skill_picker_inventory_and_exact_input_use_native_skill_owner() {
-	time::timeout(Duration::from_secs(45), async {
-		let binary=env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit binary");
-		let temp=tempfile::tempdir().unwrap();let home=temp.path().canonicalize().unwrap();
-		let roots=home.join("skills (fixture)");let skill=roots.join("explicit-skill");
+	time::timeout(Duration::from_secs(45), qualify_skill_input()).await.unwrap();
+}
 
-		fs::create_dir_all(&skill).unwrap();
-		fs::write(skill.join("SKILL.md"),"---\nname: explicit-fixture\ndescription: Verify native skill invocation.\n---\nUse the exact marker DECODEX_EXPLICIT_SKILL_BODY_91 when replying.\n").unwrap();
+async fn qualify_skill_input() {
+	const MARKER: &str = "DECODEX_EXPLICIT_SKILL_BODY_91";
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit binary");
+	let temp = tempfile::tempdir().unwrap();
+	let home = temp.path().canonicalize().unwrap();
+	let roots = home.join("skills (fixture)");
+	let skill = roots.join("explicit-skill");
+	let unsupported = roots.join("tab\tpath");
 
-		let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();
-		let bodies=Arc::new(Mutex::new(Vec::new()));let calls=Arc::new(AtomicUsize::new(0));
-		let backend=tokio::spawn(native_tests::serve_fixture(listener,calls.clone(),None,Some(bodies.clone()),None,|_|serde_json::json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]})));
+	for (directory, name, marker) in
+		[(&skill, "explicit-fixture", MARKER), (&unsupported, "tab-fixture", "UNSELECTABLE_SKILL")]
+	{
+		fs::create_dir_all(directory).unwrap();
+		fs::write(directory.join("SKILL.md"), format!(
+			"---\nname: {name}\ndescription: Verify native skill invocation.\n---\nUse {marker} when replying.\n"
+		)).unwrap();
+	}
 
-		fs::write(home.join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[features]\nenable_request_compression=false\n[model_providers.fixture]\nname=\"fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).unwrap();
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let address = listener.local_addr().unwrap();
+	let bodies = Arc::new(Mutex::new(Vec::new()));
+	let calls = Arc::new(AtomicUsize::new(0));
+	let backend = tokio::spawn(native_tests::serve_fixture(
+		listener,
+		calls.clone(),
+		None,
+		Some(bodies.clone()),
+		None,
+		|_| json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}),
+	));
 
-		let mut session=NativeSession::start(&binary,&home);
+	fs::write(
+		home.join("config.toml"),
+		format!(
+			r#"
+model = "gpt-5.6-sol"
+model_provider = "fixture"
+[features]
+enable_request_compression = false
+[model_providers.fixture]
+name = "fixture"
+base_url = "http://{address}"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+"#
+		),
+	)
+	.unwrap();
 
-		session.client.request("skills/extraRoots/set",serde_json::json!({"extraRoots":[roots]})).await.unwrap();
+	let mut session = NativeSession::start(&binary, &home);
 
-		let inventory=session.client.request("skills/list",serde_json::json!({"cwds":[home],"forceReload":true})).await.unwrap();
-		let page=agent_skills::project(&inventory,home.to_str().unwrap(),"explicit-fixture").unwrap();
+	session.client.request("skills/extraRoots/set", json!({"extraRoots":[roots]})).await.unwrap();
 
-		assert_eq!(page.skills.len(),1,"native extra-root skill must be discoverable before creating a thread");
-		assert_eq!(calls.load(Ordering::SeqCst),0,"discovery must not start inference");
+	let inventory = session
+		.client
+		.request("skills/list", json!({"cwds":[home],"forceReload":true}))
+		.await
+		.unwrap();
+	let page = agent_skills::project(&inventory, home.to_str().unwrap(), "fixture").unwrap();
+	let selected = page.skills.iter().find(|s| s.name.as_str() == "explicit-fixture").unwrap();
 
-		let selected=&page.skills[0];
+	assert!(!page.skills.iter().any(|s| s.name.as_str() == "tab-fixture"));
+	assert_eq!(calls.load(Ordering::SeqCst), 0, "discovery must not start inference");
+	assert_eq!(selected.path.as_str(), skill.join("SKILL.md").to_str().unwrap());
 
-		assert_eq!(selected.path.as_str(),skill.join("SKILL.md").to_str().unwrap());
+	let mut params = json!({"input":[{"type":"text","text":"Use the selected skill."}]});
+	let options = json!({"options":{"attachments":[{
+		"path":selected.path.as_str(),"image":false,"skill_name":selected.name.as_str()
+	}]}});
 
-		let thread=session.client.thread_start(serde_json::json!({"cwd":home,"approvalPolicy":"never","sandbox":"read-only"})).await.unwrap()["thread"]["id"].as_str().unwrap().to_owned();
-		let mut params=serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Use the selected skill."}]});
+	agent::apply_message_options(&mut params, &options.to_string()).unwrap();
+	send(&mut session, &home, params).await;
 
-		agent::apply_message_options(&mut params,&serde_json::json!({"options":{"attachments":[{"path":selected.path.as_str(),"image":false,"skill_name":selected.name.as_str()}]}}).to_string()).unwrap();
+	assert!(bodies.lock().unwrap()[0].to_string().contains(MARKER));
+	assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-		session.client.turn_start(params).await.unwrap();
+	// Start fresh threads so an earlier skill injection cannot satisfy a later assertion.
+	for (id, answer, inject) in [
+		("$explicit-fixture".to_owned(), "No", false),
+		("x".repeat(513), "No", false),
+		("question".to_owned(), "Yes, use $explicit-fixture", true),
+	] {
+		let question = AgentAsyncQuestionDto {
+			id,
+			arrived_live: true,
+			title: "Use $explicit-fixture?".into(),
+			options: Vec::new(),
+		};
+		let reply = agent_async_question_reply(&question, answer).unwrap();
+		let params = json!({"input":[{"type":"text","text":reply.as_str()}]});
+		let index = bodies.lock().unwrap().len();
 
-		loop {
-			if let Some(ServerEvent::Notification {method,params})=session.events.recv().await
-				&& method=="turn/completed" {
-				assert_eq!(params["turn"]["status"],"completed");break;
-			}
+		send(&mut session, &home, params).await;
+		assert_eq!(calls.load(Ordering::SeqCst), index + 1);
+		assert_eq!(
+			bodies.lock().unwrap()[index].to_string().contains(MARKER),
+			inject,
+			"unexpected skill selection for {}",
+			reply.as_str()
+		);
+	}
+
+	drop(session);
+	backend.abort();
+}
+
+async fn send(session: &mut NativeSession, home: &std::path::Path, mut params: Value) {
+	let start = json!({"cwd":home,"approvalPolicy":"never","sandbox":"read-only"});
+	let thread = session.client.thread_start(start).await.unwrap();
+
+	params["threadId"] = thread["thread"]["id"].clone();
+	session.client.turn_start(params).await.unwrap();
+	loop {
+		if let ServerEvent::Notification { method, params } =
+			session.events.recv().await.expect("native event")
+			&& method == "turn/completed"
+		{
+			assert_eq!(params["turn"]["status"], "completed");
+			break;
 		}
-
-		let request=bodies.lock().unwrap()[0].to_string();
-
-		assert!(request.contains("DECODEX_EXPLICIT_SKILL_BODY_91"),"native must inject the selected skill body");
-		assert_eq!(calls.load(Ordering::SeqCst),1);
-
-		drop(session);backend.abort();
-	}).await.unwrap();
+	}
 }

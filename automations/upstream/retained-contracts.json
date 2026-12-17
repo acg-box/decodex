@@ -1042,13 +1042,18 @@
     },
     {
       "id": "native-skills",
-      "contract": "Read enabled skills for the exact current thread directory, retain exact skill paths for explicit input, preserve the captured native catalog and keep installation ownership in native Codex. No new V2 discovery or marketplace product surface is enabled.",
+      "contract": "Read enabled skills for the current thread directory. Keep exact paths for explicit input. Skip an entry that cannot cross the local protocol without changing other entries. In an asynchronous reply, keep the question and its ID literal. Only the answer can mention a skill or plugin. Native Codex owns the captured catalog, installation and mention resolution.",
       "source_symbols": [
         "crates/decodex-runtime/src/agent_skills.rs#read",
-        "crates/decodex-runtime/src/agent_skills.rs#project"
+        "crates/decodex-runtime/src/agent_skills.rs#project",
+        "crates/decodex-runtime/src/conversation/skill_catalog.rs#ConversationRuntime::initial_skills",
+        "crates/decodex-protocol/src/agent_questions.rs#agent_async_question_reply"
       ],
       "tests": [
-        "account_launch::agent_process::native_tests::skills::installed_skill_picker_inventory_and_exact_input_use_native_skill_owner"
+        "account_launch::agent_process::native_tests::skills::installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
+        "agent_skills::tests::unrepresentable_skills_leave_same_name_references_intact",
+        "agent_questions::tests::only_the_answer_can_mention_tools_in_a_question_reply",
+        "agent_questions::tests::oversized_question_identity_marks_literal_mentions_in_plain_replies"
       ],
       "qualification": "automations/upstream/qualification.json#retained_consumers",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."

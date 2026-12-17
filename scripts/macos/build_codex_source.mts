@@ -18,7 +18,11 @@ export async function digest(path: string): Promise<string> {
 }
 
 export function validateSource(lock: SourceLock): void {
-  if (lock.version === '0.0.0' || !/^[0-9a-f]{40}$/.test(lock.upstreamCommit)
+  // The Code Mode host embeds CARGO_PKG_VERSION. A build path can disappear
+  // during optimization, so the version must carry the complete source identity.
+  if (!/^[0-9a-f]{40}$/.test(lock.upstreamCommit)
+      || !lock.version.endsWith(`+decodex.${lock.upstreamCommit}`)
+      || lock.version.startsWith('0.0.0+')
       || !/^[0-9a-f]{64}$/.test(lock.source.sha256)
       || lock.source.url !== `https://codeload.github.com/openai/codex/tar.gz/${lock.upstreamCommit}`) {
     throw new Error('Expected a reviewed compatible version, official Codex source commit and archive digest.');
