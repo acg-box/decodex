@@ -3,7 +3,7 @@
   "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "39099e4693105c555c5d100be93f3a25643481c7810eac0df74ec48c51ab3b2b"
+    "sha256": "b0e3368a45f4719f699d869bc75797d8bf8224d44fb14a7e226f024c5dfca8b7"
   },
   "retained_contract_routes": {
     "behavior": "automations/upstream/retained-contracts.json#retained_behavior_contracts",
@@ -16,7 +16,8 @@
     "session_controls": "automations/upstream/retained-contracts.json#retained_session_controls",
     "provider_recovery": "automations/upstream/retained-contracts.json#retained_provider_recovery",
     "optional_decisions": "automations/upstream/retained-contracts.json#optional_decisions",
-    "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display"
+    "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display",
+    "local_files": "automations/upstream/retained-contracts.json#retained_presentation.local_file_viewers"
   },
   "source_baseline": "23c81d22fd95ea44e9ec608f60341d9668b34101",
   "source_review_evidence": "automations/upstream/current-review.json",
@@ -89,7 +90,7 @@
   },
   "historical_evidence": {
     "reference": "https://github.com/acg-box/decodex/blob/36184fae024bfa870065680d16e1dd5e50a767c8/automations/upstream/retained-evidence.json",
-    "limits": "Git retains the original scope of earlier qualifications."
+    "limits": "Git retains the original scope of earlier qualifications. The review and artifact records predate the local viewer and ordinary account changes. Their earlier deferrals and enterprise fixture results do not define current product scope or qualify these changes."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
   "mcp_sharing": "automations/upstream/qualification.json#local_mcp_sharing",
