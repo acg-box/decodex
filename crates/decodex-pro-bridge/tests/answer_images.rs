@@ -1,0 +1,175 @@
+//! Collect a previously submitted answer through a local extension socket.
+//! Read the saved result in a fresh MCP process after the socket is gone.
+#![allow(unused_crate_dependencies)]
+
+use std::{
+	fs,
+	io::Write as _,
+	os::unix::fs::PermissionsExt as _,
+	path::Path,
+	process::{Command, Stdio},
+	time::Duration,
+};
+
+use decodex_pro_bridge::{Config, Phase, ProBridge, Request, native_host::EXTENSION_ID};
+use futures_util::{SinkExt as _, StreamExt as _};
+use serde_json::{Value, json};
+use tokio::net::UnixListener;
+use tokio_tungstenite::tungstenite::Message;
+
+const URL: &str = "https://chatgpt.com/c/fixture";
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+
+async fn extension(listener: UnixListener, image_result: Value) {
+	let (stream, _) = listener.accept().await.unwrap();
+	let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+	let mut reads = 0;
+	let mut exports = 0;
+	while let Some(Ok(Message::Text(text))) = socket.next().await {
+		let request: Value = serde_json::from_str(&text).unwrap();
+		let result = match request["method"].as_str().unwrap() {
+			"Decodex.ping" => json!({"protocol":1,"extensionId":EXTENSION_ID}),
+			"Target.getTargets" => json!({"targetInfos":[]}),
+			"Target.createTarget" => json!({"targetId":"fixture"}),
+			"Target.attachToTarget" => json!({"sessionId":"owned"}),
+			"Page.enable"
+			| "Runtime.enable"
+			| "Network.enable"
+			| "Page.navigate"
+			| "Page.addScriptToEvaluateOnNewDocument"
+			| "Emulation.setFocusEmulationEnabled" => json!({}),
+			"Page.reload" => {
+				for method in ["Network.responseReceived", "Network.loadingFinished"] {
+					let event = json!({"method":method,"sessionId":"owned","params":{"requestId":"r",
+						"response":{"url":"https://chatgpt.com/backend-api/conversation/fixture","status":200}}});
+					socket.send(Message::Text(event.to_string().into())).await.unwrap();
+				}
+				json!({})
+			},
+			"Network.getResponseBody" => {
+				let reply = json!({"id":"a","author":{"role":"assistant"},"metadata":{"model_slug":"fixture-pro"},
+					"content":{"parts":["The chart shows a change."]},"end_turn":true});
+				json!({"body":reply.to_string()})
+			},
+			"Runtime.evaluate" => {
+				let script = request["params"]["expression"].as_str().unwrap();
+				let value = if script.contains("return {ready,verification") {
+					json!({"ready":true})
+				} else if script.contains("const marker=") {
+					reads += 1;
+					json!({"url":URL,"generating":false,"messages":[
+						{"role":"user","id":"u","text":"[Decodex Pro request: chart]\n\nRead it.","complete":true,"codeBlocks":[],"links":[]},
+						{"role":"assistant","id":"a","text":"The chart shows a change.","complete":true,"codeBlocks":[],"links":[]}
+					]})
+				} else if script.contains("toDataURL") {
+					assert_eq!(reads, 2);
+					assert!(script.contains(URL) && script.contains("\"a\""));
+					exports += 1;
+					image_result.clone()
+				} else {
+					assert!(script.contains("editor?.closest"), "unexpected page operation");
+					json!(false)
+				};
+				json!({"result":{"value":value}})
+			},
+			other => panic!("unexpected browser operation {other}"),
+		};
+		let response = json!({"id":request["id"],"result":result});
+		socket.send(Message::Text(response.to_string().into())).await.unwrap();
+	}
+	assert_eq!(exports, 1);
+}
+
+async fn collect(root: &Path, image_result: Value) -> Value {
+	let config =
+		Config { poll_interval: Duration::from_millis(5), answer_timeout: Duration::from_secs(3) };
+	let bridge = ProBridge::new(config, root).unwrap();
+	bridge
+		.prepare(Request {
+			id: "chart".into(),
+			prompt: "Read it.".into(),
+			previous: None,
+			project: None,
+			context: None,
+			delivery: Default::default(),
+		})
+		.unwrap();
+	let path = root.join("chart.json");
+	let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+	record["receipt"]["phase"] = json!("submitted");
+	record["receipt"]["conversationUrl"] = json!(URL);
+	fs::write(&path, record.to_string()).unwrap();
+	let listener = UnixListener::bind(root.join("extension.sock")).unwrap();
+	let worker = tokio::spawn(extension(listener, image_result));
+	let receipt = bridge.collect("chart").await.unwrap();
+	assert_eq!(receipt.phase, Phase::Complete);
+	worker.await.unwrap();
+	let answer = bridge.read("chart").unwrap();
+	assert_eq!(answer.text, "The chart shows a change.");
+	json!({"receipt":receipt,"answer":answer})
+}
+
+fn read(root: &Path, arguments: Value) -> Value {
+	let mut child = Command::new(env!("CARGO_BIN_EXE_decodex-pro-bridge"))
+		.arg("--state-dir")
+		.arg(root)
+		.arg("mcp")
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.spawn()
+		.unwrap();
+	let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pro_result","arguments":arguments}});
+	writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+	let output = child.wait_with_output().unwrap();
+	assert!(output.status.success());
+	let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+	let result = &response["result"];
+	assert_eq!(result["isError"], false);
+	assert_eq!(
+		serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap(),
+		result["structuredContent"]
+	);
+	result.clone()
+}
+
+#[tokio::test]
+async fn verified_images_survive_reopen_and_never_change_the_saved_answer() {
+	let home = tempfile::tempdir().unwrap();
+	let root = home.path();
+	let expected =
+		collect(root, json!({"url":URL,"messageId":"a","images":[PNG],"omitted":1})).await;
+	let result = read(root, json!({"id":"chart"}));
+	assert_eq!(result["content"][1], json!({"type":"image","mimeType":"image/png","data":PNG}));
+	assert_eq!(result["structuredContent"]["imageSummary"], json!({"included":1,"omitted":1}));
+	assert_eq!(result["structuredContent"]["answer"], expected["answer"]);
+	assert_eq!(result["structuredContent"]["receipt"], expected["receipt"]);
+	assert!(!result["structuredContent"].to_string().contains(PNG));
+	let plain = read(root, json!({"id":"chart","includeImages":false}));
+	assert_eq!(plain["structuredContent"], expected);
+	assert_eq!(plain["content"].as_array().unwrap().len(), 1);
+	let file = root.join("chart.images");
+	assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0);
+	let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+	saved["data"]["omitted"] = json!(0);
+	fs::write(file, saved.to_string()).unwrap();
+	let damaged = read(root, json!({"id":"chart"}));
+	assert_eq!(damaged["structuredContent"]["imageSummary"]["unavailable"], true);
+	assert_eq!(damaged["structuredContent"]["answer"], expected["answer"]);
+	assert_eq!(damaged["content"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn changed_page_or_invalid_image_preserves_the_complete_text() {
+	for observation in [
+		json!({"url":URL,"messageId":"other","images":[PNG],"omitted":0}),
+		json!({"url":"https://chatgpt.com/c/other","messageId":"a","images":[PNG],"omitted":0}),
+		json!({"url":URL,"messageId":"a","images":["iVBORw0KGgo="],"omitted":0}),
+		json!({"url":URL,"messageId":"a","images":[PNG,PNG,PNG,PNG,PNG],"omitted":0}),
+	] {
+		let home = tempfile::tempdir().unwrap();
+		let expected = collect(home.path(), observation).await;
+		let result = read(home.path(), json!({"id":"chart"}));
+		assert_eq!(result["structuredContent"], expected);
+		assert_eq!(result["content"].as_array().unwrap().len(), 1);
+	}
+}

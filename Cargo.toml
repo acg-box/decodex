@@ -62,6 +62,7 @@ objc2-core-audio-types = { version = "~0.3", default-features = false, features 
 objc2-core-foundation  = { version = "~0.3", default-features = false, features = ["CFString", "std"] }
 ondine                 = { package = "compiler", git = "https://github.com/wevm/ondine.git", rev = "0b589ec34481856b4153526f10a0a35558a201a8" }
 percent-encoding       = { version = "~2.3" }
+png                    = { version = "~0.18" }
 regex                  = { version = "~1.13" }
 reqwest                = { version = "~0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 roxmltree              = { version = "~0.21" }
