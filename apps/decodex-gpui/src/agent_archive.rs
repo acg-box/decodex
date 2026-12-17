@@ -731,9 +731,9 @@ mod visibility_tests {
 				.iter()
 				.any(|node| node.id == "release")
 			);
-			assert_eq!(s.selected.as_deref(), Some("agent"));
-			assert_eq!(s.composer_manager.as_deref(), Some("agent"));
-			assert_eq!(s.composer.read(cx).content(), "Main draft");
+			assert!(s.is_new_conversation());
+			assert!(s.composer.read(cx).content().is_empty());
+			assert_eq!(s.draft_profiles.texts["agent"], "Main draft");
 			assert!(s.attachments.is_empty() && s.task_references.is_empty());
 			assert_eq!(s.draft_profiles.texts["release"], "Release draft");
 			assert_eq!(s.draft_profiles.files["release"].as_slice(), slice::from_ref(&file));
@@ -777,18 +777,30 @@ mod visibility_tests {
 			active.work_items.retain(|w| w.id == "release");
 
 			active.work_items[0].parent_goal_id = None;
+			active.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 1,
+				source_event_id: "wake-release".into(),
+				work_item_id: "release".into(),
+				event_kind: "wake_failed".into(),
+				created_at_micros: 1,
+				delivery_claimed: false,
+			});
 
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(active)), cx);
 
-			assert_eq!(s.selected.as_deref(), Some("release"));
-			assert_eq!(s.composer_manager.as_deref(), Some("release"));
+			assert!(s.is_new_conversation());
+			assert!(s.composer_unavailable_reason().is_none());
+			assert!(matches!(
+				s.build_submission("A different goal", cx),
+				Ok(decodex_protocol::AgentActionDto::NewConversation { .. })
+			));
 			assert!(s.composer.read(cx).content().is_empty());
 			assert_eq!(s.draft_profiles.texts["agent"], "Root draft");
 		});
 	}
 
 	#[gpui::test]
-	fn a_new_conversation_after_archiving_all_owners_parks_the_original_draft(
+	fn another_chat_appearing_after_archive_leaves_the_new_draft_in_place(
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
@@ -805,8 +817,11 @@ mod visibility_tests {
 			empty.work_items.clear();
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(empty)), cx);
 
-			assert!(s.selected.is_none());
-			assert_eq!(s.composer_manager.as_deref(), Some("agent"));
+			assert!(s.is_new_conversation());
+			assert!(s.composer_unavailable_reason().is_none());
+			assert!(s.composer.read(cx).content().is_empty());
+			let draft = s.selected.clone();
+			s.composer.update(cx, |input, cx| input.set_content("New idea", cx));
 
 			let mut fresh = original;
 
@@ -816,18 +831,16 @@ mod visibility_tests {
 
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(fresh)), cx);
 
-			assert_eq!(s.selected.as_deref(), Some("release"));
-			assert_eq!(s.composer_manager.as_deref(), Some("release"));
-			assert!(s.composer.read(cx).content().is_empty());
+			assert_eq!(s.selected, draft);
+			assert_eq!(s.composer_manager, draft);
+			assert_eq!(s.composer.read(cx).content(), "New idea");
 			assert_eq!(s.draft_profiles.texts["agent"], "Keep the archived draft");
 			assert!(s.composer_unavailable_reason().is_none());
 		});
 	}
 
 	#[gpui::test]
-	fn no_active_conversation_keeps_draft_without_starting_replacement(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn only_confirmed_removal_parks_the_draft_until_explicit_reopen(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 
 		surface.update(visual, |s, cx| {
@@ -849,14 +862,15 @@ mod visibility_tests {
 			active.work_items.clear();
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(active)), cx);
 
-			assert!(s.selected.is_none());
-			assert_eq!(s.composer_manager.as_deref(), Some("agent"));
-			assert_eq!(s.composer.read(cx).content(), "Keep root draft");
-			assert!(s.composer_unavailable_reason().is_some());
-			assert!(s.build_submission("Keep root draft", cx).is_err());
+			assert!(s.is_new_conversation());
+			assert!(s.composer.read(cx).content().is_empty());
+			assert!(s.composer_unavailable_reason().is_none());
+			assert_eq!(s.draft_profiles.texts["agent"], "Keep root draft");
 
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(original)), cx);
 
+			assert!(s.is_new_conversation());
+			s.open_page("agent", cx);
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Keep root draft");
 			assert!(s.draft_owner_available());

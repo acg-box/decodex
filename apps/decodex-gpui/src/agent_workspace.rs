@@ -715,6 +715,9 @@ impl AgentSurface {
 		if self.connection_initializing() {
 			return Some("Connecting to Codex…");
 		}
+		if self.is_new_conversation() {
+			return None;
+		}
 		if !self.draft_owner_available() {
 			return Some("Draft conversation unavailable. Select another conversation.");
 		}

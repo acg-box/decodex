@@ -3,6 +3,9 @@ type: Reference
 title: "Conversation input, history and recovery"
 description: "Explicit native branches, same-thread edits, canonical drafts, complete export and uncertain result recovery."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.9.0
+    at: 2026-12-17T06:51:17.559Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -38,6 +41,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_list_status.rs
   - id: openwiki-source-ae2ce5cda718ede63f50be9b
     resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
+  - id: openwiki-source-3664c9b8790465805ef686fd
+    resource: repo://apps/decodex-gpui/src/agent_navigation_actions.rs
   - id: openwiki-source-6a1c55b61be8ac251a493046
     resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
@@ -190,10 +195,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-16T07:06:39.005Z" }
-verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-16T07:06:39.005Z
+generated: { by: "codex", at: "2026-12-17T06:51:17.559Z" }
 ---
 
 # Conversation input, history and recovery
@@ -234,7 +236,9 @@ A changed source or target refuses that intent and keeps the draft. Cancel send 
 
 Codex owns archive state. A confirmed archive removes every bound archived conversation, including the Assistant, from the active list and graph. The service keeps stored history and original relationships. Active descendants remain visible as independent roots in the active projection. See [archive synchronization](../architecture/chief-coordination.md#archive-synchronization).
 
-When a refreshed active snapshot removes the selected conversation or its composer owner, the desktop cancels dictation and saves the draft under its original work and thread identity. It stops a Live call only when that call's own conversation is removed or archived. Normal navigation restores the next conversation's own draft. If no conversation remains active, sending stays unavailable; a retained draft cannot start a replacement conversation or move to the Assistant. A failed snapshot read does not trigger this transition.
+On startup, Decodex waits for the service to finish loading before it checks the saved conversation. If the conversation is active, Decodex restores its editor. If the conversation is archived or missing, Decodex opens **New chat** with its own unsent draft or an empty input. It does not select another active chat, move the old text into the new chat, or send a message. Opening a conversation from **Archived** lets you read it and unarchive it. That read-only view does not reopen at startup.
+
+When you archive the current chat or a refresh confirms its removal, Decodex cancels dictation and keeps the draft with its original work and thread. A failed read or a connection that is still starting does not switch the editor. Live separately checks whether its own conversation was removed or archived. A closed Side chat can return to its source. An unconfirmed delivery keeps its original target for reconciliation.
 
 Archiving ends local pending interactions: never-dispatched input and failed-message retry records are discarded, old questions and request notices are retired, and pending automatic retries and scheduled checks are cancelled. Sent history, claimed delivery receipts, Work and Results remain. The current editor stays under its original owner.
 

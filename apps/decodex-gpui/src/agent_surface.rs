@@ -1897,12 +1897,20 @@ impl AgentSurface {
 			self.stop_voice(cx);
 		}
 
-		let removed = matches!(&result, Ok(AgentSnapshotResult::Available(snapshot))
-			if !self.is_new_conversation()
-				&& [self.selected.as_ref(), owner.as_ref()].into_iter().flatten()
-					.any(|id| self.snapshot.as_ref().is_some_and(|previous|
-						previous.work_items.iter().any(|work| &work.id == id))
-						&& !snapshot.work_items.iter().any(|work| &work.id == id)));
+		let ready = match &result {
+			Ok(AgentSnapshotResult::Available(snapshot)) if !snapshot.connection_initializing =>
+				Some(snapshot),
+			_ => None,
+		};
+		let removed = ready.is_some_and(|snapshot| {
+			!self.is_new_conversation()
+				&& [self.selected.as_ref(), owner.as_ref()].into_iter().flatten().any(|id| {
+					self.snapshot.as_ref().is_some_and(|previous| {
+						previous.work_items.iter().any(|work| &work.id == id)
+					}) && (snapshot.archived_work_ids.contains(id)
+						|| !snapshot.work_items.iter().any(|work| &work.id == id))
+				})
+		});
 
 		if removed {
 			self.cancel_dictation(cx);
@@ -1915,11 +1923,17 @@ impl AgentSurface {
 
 		self.remember_native_draft(cx);
 
-		if let Ok(AgentSnapshotResult::Available(snapshot)) = &result {
+		if let Some(snapshot) = ready {
 			self.retire_archived_messages(snapshot, cx);
 		}
 
+		let restore_editor = ready.is_some() && self.has_conversation_editor();
 		self.apply_result(result);
+		if restore_editor && self.selected.is_none() {
+			// An archived or missing editor stays with its original conversation.
+			// Reuse the independent local draft, even when other chats are active.
+			self.new_work_conversation(cx);
+		}
 		if first_snapshot && let Some(id) = self.selected.clone() {
 			if self.composer_manager.is_none()
 				&& self.conversation_record(&id).is_some_and(|work| {
@@ -1934,7 +1948,7 @@ impl AgentSurface {
 
 		let recovered_selection = previous_selection != self.selected;
 
-		if removed || recovered_selection {
+		if (removed || recovered_selection) && !self.is_new_conversation() {
 			if let Some(selected) = self.selected.clone() {
 				// Use normal navigation to park the outgoing draft and restore the target's.
 				self.open_page(&selected, cx);
@@ -1952,6 +1966,12 @@ impl AgentSurface {
 		self.observe_assistant_setup(cx);
 		self.continue_memory_setup(cx);
 		self.open_registered_thread(cx);
+	}
+
+	fn has_conversation_editor(&self) -> bool {
+		self.selected.is_some()
+			|| self.composer_manager.is_some()
+			|| self.workspace.new_conversation.is_some()
 	}
 
 	fn restore_snapshot_selection(&mut self, snapshot: &AgentSnapshotDto) {
@@ -1972,6 +1992,7 @@ impl AgentSurface {
 		}
 
 		let previous_page = self.conversation_page();
+		let unbound = !self.has_conversation_editor();
 		self.selected = self
 			.selected
 			.as_ref()
@@ -1979,7 +2000,13 @@ impl AgentSurface {
 			.filter(|root| active(root))
 			.cloned()
 			.or_else(|| self.composer_manager.as_ref().filter(|owner| active(owner)).cloned())
-			.or_else(|| first_active_root(snapshot).map(|work| work.id.clone()));
+			.or_else(|| {
+				// Preserve the exact target for delivery reconciliation across windows.
+				self.submission.pending.as_ref()?.owner.as_ref().filter(|id| active(id)).cloned()
+			});
+		if unbound && self.selected.is_none() {
+			self.selected = first_active_root(snapshot).map(|work| work.id.clone());
+		}
 		self.restore_collaboration_sidebar(previous_page);
 	}
 
