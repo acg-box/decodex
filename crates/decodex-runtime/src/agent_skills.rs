@@ -1,5 +1,5 @@
 //! Project enabled native skills for explicit use; never install or enable candidates.
-use std::{future::Future, path::Path, time::Duration};
+use std::{future::Future, time::Duration};
 
 use serde_json::Value;
 use tokio::time;
@@ -30,10 +30,7 @@ pub(crate) fn project(value: &Value, cwd: &str, filter: &str) -> Option<AgentSki
 			.or_else(|| item["shortDescription"].as_str())
 			.or_else(|| item["description"].as_str())?;
 
-		if name.trim().is_empty()
-			|| name.chars().any(char::is_control)
-			|| !Path::new(path).is_absolute()
-		{
+		if name.trim().is_empty() || name.chars().any(char::is_control) {
 			continue;
 		}
 		if !query.is_empty()
@@ -43,14 +40,18 @@ pub(crate) fn project(value: &Value, cwd: &str, filter: &str) -> Option<AgentSki
 			continue;
 		}
 
-		skills.push(AgentSkillDto {
-			name: WireText::new(name).ok()?,
-			path: ConversationWorkingDirectory::new(path).ok()?,
-			description: WireText::new(
+		// Changing a native path to fit the wire format could select a different skill.
+		let (Ok(name), Ok(path), Ok(description)) = (
+			WireText::new(name),
+			ConversationWorkingDirectory::new(path),
+			WireText::new(
 				description.chars().filter(|c| !c.is_control()).take(300).collect::<String>(),
-			)
-			.ok()?,
-		});
+			),
+		) else {
+			continue;
+		};
+
+		skills.push(AgentSkillDto { name, path, description });
 	}
 
 	skills.sort_by(|a, b| {
@@ -122,6 +123,37 @@ where
 #[cfg(test)]
 mod tests {
 	use crate::agent_skills::{self};
+	use decodex_protocol::{MAX_CONVERSATION_WORKING_DIRECTORY_BYTES, MAX_WIRE_TEXT_BYTES};
+
+	#[test]
+	fn unrepresentable_skills_leave_same_name_references_intact() {
+		let skill = |name: &str, path: &str, description: &str| {
+			serde_json::json!({
+				"name": name, "path": path, "description": description, "enabled": true
+			})
+		};
+		let path = "/skills/plain/SKILL.md";
+		let long_path = format!("/{}", "x".repeat(MAX_CONVERSATION_WORKING_DIRECTORY_BYTES));
+		let long_name = "n".repeat(MAX_WIRE_TEXT_BYTES + 1);
+		let skills = [
+			skill("demo", "/skills/pla\tin/SKILL.md", "Tab"),
+			skill("demo", "/skills/pla\nin/SKILL.md", "Newline"),
+			skill("demo", &long_path, "Long path"),
+			skill(&long_name, path, "Long name"),
+			skill("demo", path, "Original"),
+		];
+		let response = serde_json::json!({
+			"data": [{"cwd": "/project", "skills": skills, "errors": []}]
+		});
+		let page = agent_skills::project(&response, "/project", "").expect("usable inventory");
+
+		assert_eq!(page.skills.len(), 1);
+		assert_eq!(page.skills[0].name.as_str(), "demo");
+		assert_eq!(page.skills[0].path.as_str(), path);
+		assert_eq!(page.skills[0].description.as_str(), "Original");
+		assert_eq!(page.errors, 0);
+		assert!(!page.truncated);
+	}
 
 	#[test]
 	fn skills_filter_full_inventory_before_bounding_and_keep_exact_paths() {
