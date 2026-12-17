@@ -41,14 +41,31 @@
       "upstream_commits": [
         "9cc14e79882ff8885cd5d33b4adadae014045aef"
       ],
-      "status": "user_deferred",
-      "value": "Fresh one-time human decisions for managed command checkpoints. No current product need.",
+      "status": "excluded_by_user",
+      "value": "Managed command checkpoints that require a fresh human decision.",
       "maintenance_cost": "Capability negotiation, request projection, exact-owner response and reconnect regression coverage.",
-      "recommendation": "Keep this unimplemented unless a retained workflow needs it and the user renews the decision.",
-      "decision_status": "User deferred on 2026-10-31; not daily maintenance implementation debt.",
+      "recommendation": "Keep the managed checkpoint capability disabled. Preserve ordinary approval requests and native denials.",
+      "decision_status": "The exclusion of administrator workflows supersedes the earlier deferral.",
       "implementation_enabled": false,
       "tracking_issue": "https://github.com/acg-box/decodex/issues/2585",
       "limits": "Do not advertise unsupported requiredHumanApproval, fabricate decisions or mark the capability delivered. Runtime qualification and selection remain separate."
+    },
+    {
+      "id": "managed-workspace-announcements",
+      "upstream_commits": [
+        "709e721fb1c718dc7c5d126693015fa08b3497b7"
+      ],
+      "status": "excluded_by_user",
+      "tracking_issue": "https://github.com/acg-box/decodex/issues/2747",
+      "implementation_enabled": false,
+      "decision_status": "Do not display, store or dismiss administrator announcements. Continue to respect the effective Codex configuration for ordinary use."
+    },
+    {
+      "id": "local-file-viewers",
+      "status": "approved_implemented",
+      "tracking_issue": "https://github.com/acg-box/decodex/issues/2746",
+      "decision_status": "The user approved opening local files, including images and media, from Decodex.",
+      "evidence": "retained_presentation.local_file_viewers"
     }
   ],
   "retained_presentation": {
@@ -394,6 +411,57 @@
       },
       "qualification": "automations/upstream/qualification.json#candidate_qualification/provider_recovery/presentation",
       "limits": "Presentation only. No native protocol, provider policy, artifact selection or source-review cursor change."
+    },
+    "local_file_viewers": {
+      "tracking_issue": "https://github.com/acg-box/decodex/issues/2746",
+      "contract": "Open files only on a user action. Use one route for transcript links and local Markdown image labels, cited files, Work Materials and Results, and delivery links. Keep Show in Finder available.",
+      "links": "Resolve absolute paths and local file URLs. Decode escaped names once. Remove line and column suffixes only from plain Markdown paths. Keep raw Work filenames intact. A linked image follows its enclosing link.",
+      "viewers": "Read Markdown and plain text in Decodex. On macOS use Preview for eligible images and PDFs. Offer Play for audio and video, and Open for supported documents. Use a recognized default app for the file category. Reveal the file in Finder when the external viewer is unsupported or the request fails.",
+      "checks": "Inspect the local file in the background. Reject executables, symbolic links, Finder aliases and nonlocal volumes for external opening. Validate images up to 50 MiB. Recheck the file identity against its file reference before requesting the selected app.",
+      "source_symbols": [
+        "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path",
+        "crates/decodex-runtime/src/application_deliveries.rs#reported_result",
+        "apps/decodex-gpui/src/agent_markdown.rs#referenced_files,#tag_kind,#append_prose",
+        "apps/decodex-gpui/src/agent_selectable_text.rs#TextBlock::render",
+        "apps/decodex-gpui/src/agent_text_selection.rs#Scope::context_menu",
+        "apps/decodex-gpui/src/agent_collaboration_context.rs#AgentSurface::referenced_file",
+        "apps/decodex-gpui/src/agent_portfolio.rs#AgentSurface::work_materials,#AgentSurface::result_details",
+        "apps/decodex-gpui/src/agent_delivery_rows.rs#Panel::artifact",
+        "apps/decodex-gpui/src/agent_report_reader.rs#AgentSurface::open_reference_report",
+        "apps/decodex-gpui/src/agent_local_files.rs#open_link,#AgentSurface::open_local_file",
+        "apps/decodex-gpui/src/local_file_viewer.rs#Viewer::for_path,#File::inspect,#File::matches,#command"
+      ],
+      "upstream_reference": {
+        "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
+        "source_sha256": {
+          "codex-rs/tui/src/sidebar_file.rs": "59097a392bc4ff09299a2e359f5123852535625ebb617cb8971d473d1cd0b899",
+          "codex-rs/tui/src/app/sidebar_document/path_actions_tests.rs": "766d811ea6e09cb1493c86616c5e7e2b0a0c2a94abfbe846c4cdca7178a6ee80"
+        },
+        "symbols": [
+          "LocalFile::from_cap_metadata",
+          "LocalFile::perform",
+          "file_identity_and_open_eligibility_are_independent_of_text_preview"
+        ],
+        "scope": "The upstream viewer belongs to the TUI. Decodex owns the GPUI interaction and macOS handoff. This feature adds no app-server method."
+      },
+      "test_selectors": {
+        "decodex-runtime": [
+          "application::deliveries::tests::delivery_paths_preserve_names_and_reject_remote_files"
+        ],
+        "decodex-gpui::bin/decodex-gpui": [
+          "shell::agent_surface::local_files::tests::link_targets_preserve_local_names_without_remote_or_control_paths",
+          "shell::agent_surface::local_files::tests::file_actions_distinguish_reading_playback_and_finder",
+          "shell::agent_surface::markdown::tests::local_image_labels_and_citations_share_the_visible_link_target",
+          "shell::agent_surface::markdown::tests::remote_relative_and_literal_images_do_not_become_local_links",
+          "shell::agent_surface::selectable_text::link_hover_tests::link_pointer_matches_actionable_glyphs_and_excludes_whitespace",
+          "shell::agent_surface::local_file_viewer::macos::tests::local_viewer_actions_use_the_filename_and_restrict_default_apps",
+          "shell::agent_surface::local_file_viewer::macos::tests::video_request_uses_only_an_approved_default_player",
+          "shell::agent_surface::local_file_viewer::macos::tests::preview_uses_a_file_reference_and_requires_a_valid_bounded_image",
+          "shell::agent_surface::local_file_viewer::macos::tests::reject_replaced_executable_and_linked_files",
+          "shell::agent_surface::local_file_viewer::macos::tests::reject_finder_alias_even_when_it_is_a_regular_file"
+        ]
+      },
+      "limits": "The viewer tests inspect the request and file checks. An accepted handoff does not prove playback, codec support or successful rendering in another app."
     }
   },
   "retained_native_coordination": {
@@ -1020,16 +1088,16 @@
     },
     {
       "id": "native-mcp-boundary",
-      "contract": "Observe per-thread native MCP status and preserve discovery failure as failure rather than empty inventory. Preserve the optional environment ID so equal server names can remain distinct. Preserve exact child request ownership and policy; reject a project downgrade of enterprise requirements. Native discovery, credentials, refresh and execution keep their upstream owners.",
+      "contract": "Read native MCP status per thread. Distinguish discovery failure from an empty inventory and preserve the environment ID for same-name servers. Retain the exact child request owner and native permission checks. Codex owns discovery, credentials, refresh and execution.",
       "source_symbols": [
         "crates/decodex-codex/src/app_server_client/integrations.rs#mcp_server_statuses"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::discovery::installed_native_mcp_capabilities_survive_tool_discovery_failure",
-        "account_launch::agent_process::native_tests::discovery::installed_native_enterprise_mcp_requires_thread_and_rejects_project_downgrade",
+        "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
         "agent::tests::native_subagent_live::mcp::native_child_mcp_input_preserves_policy_and_exact_request"
       ],
-      "limits": "No live enterprise EMA grant, account revocation service or OIDC path is provisioned.",
+      "limits": "Ordinary client behavior only. The previous enterprise authentication fixture in the native qualification is historical. Decodex does not manage organization credentials or policies.",
       "qualification": "automations/upstream/qualification.json#retained_consumers",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
     },
@@ -1083,19 +1151,22 @@
       "delivery_reference": "https://github.com/acg-box/decodex/commit/9fecb801fc8a32053708dc49beb53dca05c32960"
     },
     {
-      "id": "selected-account-plan-scope",
-      "contract": "Check the same five-plan classification for enrollment/import, replacement sign-in, exact execution/API credentials, initial and Agent selection, and shared-auth route targets. Missing and unrecognized plans are unsupported. Preserve native ASCII case-insensitive plan identity. Save a valid rotated successor and settle its credential operation before refusing execution under an unsupported plan. Complete an explicit manual refresh refusal receipt so it can replay without another provider refresh. Replacement sign-in with an excluded plan leaves the prior credential unchanged.",
+      "id": "ordinary-account-access",
+      "contract": "Treat every authenticated account as an ordinary user. Plan metadata does not gate login, import, refresh, selection or switching. Respect native permissions, current provider quota and identity checks. Omit administrator controls, workspace purchases and owner notifications.",
       "source_symbols": [
-        "crates/decodex-runtime/src/account_service.rs#account_plan_is_workspace,#read_supported_credential"
+        "crates/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
+        "crates/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
+        "crates/decodex-codex/src/account_api_banner.rs#parse_banner"
       ],
       "tests": [
-        "account_service::tests::plan_scope::excluded_reauthentication_keeps_the_prior_supported_credential",
-        "account_service::tests::plan_scope::changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt",
-        "account_service::tests::plan_scope::only_selected_plans_can_be_installed_with_oauth_or_pat",
-        "account_service::tests::plan_scope::old_excluded_accounts_remain_readable_but_cannot_supply_work"
+        "account_service::tests::plan_scope::oauth_and_pat_import_accept_all_plans_and_replay_the_receipt",
+        "account_service::tests::plan_scope::saved_credentials_use_provider_quota_instead_of_plan_for_routing",
+        "account_service::tests::plan_scope::profile_observation_pending_keeps_cache_and_yields_to_observed_failure",
+        "account_service::tests::plan_scope::plan_changes_keep_refreshed_credentials_and_replay_success",
+        "account_service::tests::plan_scope::device_login_and_reauthentication_follow_the_provider_across_plans"
       ],
       "qualification": "retained_account_scope",
-      "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
+      "source_review_evidence": "See retained_account_scope for the current user decision, test entrypoints and limits."
     },
     {
       "id": "persisted-native-thread-settings",
@@ -1636,7 +1707,7 @@
             "leaky": 0,
             "unmatched_selectors": []
           },
-          "limits": "The two unrelated account tests passed in the full run but nextest reported inherited output handles still open; both passed without a leak report when rerun individually."
+          "limits": "Historical run only. The two account tests passed in the full run with inherited handles still open and passed separately without a leak report. The retired plan test in this receipt is no longer a selector for current runs."
         }
       },
       "upstream_source_read": [
@@ -2516,255 +2587,91 @@
     }
   ],
   "retained_account_scope": {
-    "provider": "ChatGPT-backed identity; recognized plan labels are not separate provider implementations.",
+    "provider": "ChatGPT-backed identity across all plans.",
     "authentication": [
       "Browser/device OAuth and verified OAuth credential import",
       "Verified imported ChatGPT personal access token (PAT)"
     ],
-    "admitted_plans": {
-      "plus": "Plus",
-      "pro": "Pro (More)",
-      "prolite": "Pro",
-      "promax": "Pro (Max)",
-      "team": "Team"
-    },
-    "decision": "The user explicitly limited account-pool admission to these five native variants. Do not restore another recognized upstream plan without a new user decision.",
-    "admission_contract": "Check the same five-plan classification for enrollment/import, replacement sign-in, exact execution/API credentials, initial and Agent selection, and shared-auth route targets. Missing and unrecognized plans are unsupported. Preserve native ASCII case-insensitive plan identity.",
-    "retained_records": "The plan gate uses the existing registry and vault lifecycle. It does not delete records, rewrite enablement, revoke tokens, or terminate native work. Common read and cleanup operations do not create an excluded-plan execution path; no separate legacy-plan compatibility implementation is required.",
-    "refresh_contract": "Save a valid rotated successor and settle its credential operation before refusing execution under an unsupported plan. Complete an explicit manual refresh refusal receipt so it can replay without another provider refresh. Replacement sign-in with an excluded plan leaves the prior credential unchanged.",
-    "recovery_contract": "Team retains workspace billing with encoded account identity. The four admitted personal variants retain personal usage/billing paths. Other plans do not acquire a plan-dependent recovery destination.",
-    "plan_differences": "Quota, native model/access metadata, workspace policy and billing/recovery destinations can differ. Read native/service capabilities and account/workspace observations instead of inferring authorization from a plan label.",
-    "maintenance_scope": "One service-owned allowlist reuses the existing OAuth/PAT lifecycle and native capability paths. This adds no provider implementation or per-plan backend. Typed unsupported-plan refusals use local application protocol 2.130; the native app-server schema and runtime remain unchanged.",
-    "exclusions_and_limits": [
-      "Free, Go, Business and its self-serve variants, Enterprise variants, Education variants, Academic Researchers variants, unknown and absent plans are outside the current account-pool scope.",
-      "Pure API keys, Bedrock credentials and runtime-agent identities remain outside this account pool. PAT import still rejects FedRAMP metadata.",
-      "Local metadata classification does not grant provider entitlement or replace native execution, model, workspace or quota enforcement.",
-      "The tests use reusable synthetic repository fixtures. No real account/provider, every-plan acceptance, installed-app acceptance or already-running-process migration is claimed."
-    ],
-    "source_symbols": [
-      "crates/decodex-core/src/account.rs#AccountProvider",
-      "crates/decodex-runtime/src/account_import.rs#parse_shared_codex,#parse_pat_source",
-      "crates/decodex-runtime/src/account_service/personal_access_token.rs#resolve_import,#hydrate",
-      "crates/decodex-runtime/src/host_credentials.rs#CredentialSecretBundle",
-      "crates/decodex-runtime/src/account_service.rs#account_plan_is_workspace,#require_supported_plan,#install_credentials_command,#reauthentication_material,#selection_candidate,#read_supported_credential,#read_and_observe_exact_credential,#commit_refresh_command",
-      "crates/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
-      "crates/decodex-runtime/src/application.rs#account_lifecycle_command_error",
-      "crates/decodex-runtime/src/account_login.rs#map_install_error",
-      "crates/decodex-protocol/src/wire.rs#AccountCommandRejectionDto",
-      "crates/decodex-protocol/src/account_login.rs#AccountLoginFailure",
-      "crates/decodex-protocol/src/lib.rs#CURRENT_VERSION",
-      "apps/decodex-gpui/src/shell.rs#account_rejection_label",
-      "apps/decodex-gpui/src/shell.rs#account_login_failure_message",
-      "crates/decodex-runtime/src/agent_capabilities.rs#read_scoped,#project_model"
-    ],
-    "source_sha256": {
-      "crates/decodex-core/src/account.rs": "0db858b577223621df884345b3c6f173f61e01975039fb676d733bfc3d701d8b",
-      "crates/decodex-runtime/src/account_import.rs": "77afd075026f94083385df2bc26cbaebb5cac76292c59fec7e3db6f56439dc02",
-      "crates/decodex-runtime/src/account_service/personal_access_token.rs": "cf9cfdcde0170aad84accd713b2b4b5728c7b8a16ccbf25828c9be908df73e8d",
-      "crates/decodex-runtime/src/host_credentials.rs": "a872493e30134fd270bc6424040cb1cff9215b693a136c9573c429045bc073a3",
-      "crates/decodex-runtime/src/account_observation/recovery_actions.rs": "b5ddeca3437b026fba87ddfe850920369207a9322a976401d4f2d990589f926c",
-      "crates/decodex-runtime/src/agent_capabilities.rs": "59d9475c7f0ee4990270907db8368f4b6105866687d9b8ef83be7281c216f9ff",
-      "apps/decodex-gpui/menubar/Sources/DecodexApp/AccountControlCLIClient.swift": "5b9cc7262162215b419a5cb0e9cbf2d3d0cc8aa557e6c56cc2ac748b3c7270c0",
-      "apps/decodex-gpui/menubar/Tests/DecodexAppTests/AccountControlCLIClientTests.swift": "2df2a1eeeea25538c6d313fe91346d1b3c5f7283e27bcd27352b049eea86d6a7",
-      "apps/decodex-gpui/src/shell.rs": "91beb78147ebff869ea104a5eb1b3069ff3876d9970eef21e11a25e0ae2f7e49",
-      "crates/decodex-protocol/src/account_login.rs": "53a23181d054eef5631d9406f4b0705eb6ced9e93b9e8dc1d52f7ad2412eee3e",
-      "crates/decodex-protocol/src/lib.rs": "1e7177409f13169f2e596aecb5686b1984cb0524dbce6ba16aeeeef0c670acb5",
-      "crates/decodex-protocol/src/wire.rs": "7c1a8991a16530983c23c99d40efe62c1a3ce507983dd388cb2f7b1a67081fe2",
-      "crates/decodex-runtime/src/account_api.rs": "18bead4400f575026206f3357f7db31a143ebebcb96cb8c55748d4eb1ac0139f",
-      "crates/decodex-runtime/src/account_login.rs": "18697f264e4e15faa664d3c43cb376bdc28eb9d56377876c9f2c971d0ad53adf",
-      "crates/decodex-runtime/src/account_service.rs": "7deb050ff7430319ee4cd56797817463b4eb5a87ab440f7455215986ae9eec2d",
-      "crates/decodex-runtime/src/account_service/tests/plan_scope.rs": "df87cab1b7d420e4626ee4db794ce79060f08bf96a2078c5ea3122c2db346641",
-      "crates/decodex-runtime/src/application.rs": "d7a3e06aa26ac88d27881891289aaf8a02f539427984eb8cb8f80b4086a7da3b",
-      "crates/decodex-runtime/src/conversation.rs": "df619d803eb648724895657a8d48f8538d2e1872fe9ee4e8e2fb149ce0438e91"
-    },
-    "native_source_read": {
-      "commit": "66d0de9983e82b266e89ee29523324c9d08a5472",
-      "source": "codex-rs/protocol/src/auth.rs",
-      "sha256": "dcae6a282263f505572575703849ce71ae8ab3faef4f909ac57d5aee113ca6ea",
-      "symbols_read": [
-        "PlanType::from_raw_value",
-        "KnownPlan",
-        "KnownPlan::raw_value",
-        "KnownPlan::display_name",
-        "KnownPlan::is_workspace_account"
-      ],
-      "test_bodies_read": [
-        "codex-protocol lib: auth::tests::plan_type_deserializes_raw_aliases"
-      ],
-      "upstream_tests_executed_this_followup": 0,
-      "schema_identity_reused": "a445a9a29cd632e3732c91344ae679b03f1c78b436ad85c054e82536568b5f5f",
-      "runtime_changed": false,
-      "boundary": "Decodex deliberately admits only the five selected native raw plan variants. Broader upstream parsing and model/usage enforcement remain native-owned. Local plan metadata does not grant provider entitlement."
-    },
-    "tests_read": [
-      "account_service::tests::plan_scope::excluded_reauthentication_keeps_the_prior_supported_credential",
-      "account_service::tests::plan_scope::changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt",
-      "account_service::tests::plan_scope::only_selected_plans_can_be_installed_with_oauth_or_pat",
-      "account_service::tests::plan_scope::old_excluded_accounts_remain_readable_but_cannot_supply_work",
-      "account_observation::recovery_actions::tests::workspace_routes_encode_provider_identity_and_unknown_plans_do_not_guess",
-      "account_observation::recovery_actions::tests::pro_max_credit_recovery_uses_personal_usage_without_account_identity",
-      "DecodexAppTests.AccountControlNativeClientTests.testUnsupportedPlanRefusesRoutingAndNamesSupportedAccounts",
-      "DecodexAppTests.AccountControlNativeClientTests.testUnsupportedPlanLoginFailureKeepsItsTypedReason"
-    ],
-    "tests_executed": {
-      "rust": {
-        "command": [
-          "cargo",
-          "+stable",
-          "nextest",
-          "run",
-          "--locked",
-          "--workspace",
-          "--all-targets",
-          "--all-features",
-          "--exclude",
-          "decodex-gpui",
-          "--no-fail-fast"
-        ],
-        "entrypoints": "Headless workspace, all targets and features; decodex-runtime tests are in its lib target.",
-        "executed": 1875,
-        "passed": 1875,
-        "skipped": 120,
-        "leak_markers": 0,
-        "new_regression_identities": [
-          "account_service::tests::plan_scope::excluded_reauthentication_keeps_the_prior_supported_credential",
-          "account_service::tests::plan_scope::changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt",
-          "account_service::tests::plan_scope::only_selected_plans_can_be_installed_with_oauth_or_pat",
-          "account_service::tests::plan_scope::old_excluded_accounts_remain_readable_but_cannot_supply_work"
-        ],
-        "unmatched_selectors": []
-      },
-      "before_repair": {
-        "base": "bea6bc736f1a8924be447f7bd38b9d5e9abb4b44",
-        "command": [
-          "cargo",
-          "+stable",
-          "nextest",
-          "run",
-          "--locked",
-          "--all-features",
-          "-p",
-          "decodex-runtime",
-          "--lib",
-          "-E",
-          "test(account_service::tests::plan_scope::)",
-          "--no-fail-fast"
-        ],
-        "executed": 2,
-        "failed": 2,
-        "symptoms": [
-          "Missing-plan OAuth credentials were admitted.",
-          "A legacy Free account could supply API credentials."
-        ]
-      },
-      "scope_matrix": {
-        "completed_install_cases": 50,
-        "supported_raw_variants": 5,
-        "case_variant_inputs": 1,
-        "excluded_inputs": 19,
-        "credential_modes": [
-          "OAuth",
-          "PAT"
-        ],
-        "limit": "Matrix cases are inputs within a Rust test, not additional Rust test identities."
-      },
-      "swift": {
-        "command": [
-          "swift",
-          "test",
-          "--package-path",
-          "apps/decodex-gpui/menubar",
-          "--disable-automatic-resolution",
-          "--filter",
-          "AccountControlNativeClientTests"
-        ],
-        "entrypoint": "DecodexAppTests.AccountControlNativeClientTests",
-        "executed": 20,
-        "passed": 20,
-        "unmatched_selectors": [],
-        "initial_unmatched_selector": {
-          "selector": "AccountControlCLIClientTests",
-          "executed": 0,
-          "disposition": "Corrected to the source-declared test class; no test pass credited to the empty filter."
-        }
-      },
-      "architecture": {
-        "command": [
-          "python3",
-          "-m",
-          "unittest",
-          "tests/scripts/test_account_login_architecture.py",
-          "tests/scripts/test_vnext_architecture.py"
-        ],
-        "exit_code": 0,
-        "executed": 9,
-        "passed": 9,
-        "unmatched_selectors": []
-      }
-    },
-    "checks": [
-      {
-        "name": "strict-workspace-clippy",
-        "command": [
-          "cargo",
-          "+stable",
-          "make",
-          "lint-rust"
-        ],
-        "exit_code": 0
-      },
-      {
-        "name": "full-workspace-check",
-        "command": [
-          "cargo",
-          "+stable",
-          "make",
-          "check-rust"
-        ],
-        "exit_code": 0
-      },
-      {
-        "name": "nightly-format",
-        "command": [
-          "cargo",
-          "+nightly",
-          "fmt",
-          "--all",
-          "--",
-          "--check"
-        ],
-        "exit_code": 0
-      },
-      {
-        "name": "diff-check",
-        "command": [
-          "git",
-          "diff",
-          "--check"
-        ],
-        "exit_code": 0
-      }
-    ],
-    "selected_runtime_qualification": {
-      "source": "66d0de9983e82b266e89ee29523324c9d08a5472",
-      "reference": "automations/upstream/qualification.json",
-      "native_schema_sha256": "a445a9a29cd632e3732c91344ae679b03f1c78b436ad85c054e82536568b5f5f",
-      "components_sha256": {
-        "CodexCLI.app/Contents/MacOS/codex": "ec53aeb93a258965aa40e0e614c641cfbdd0e791ca683c9980b0b6ab196f1c4a",
-        "bin/codex-code-mode-host": "f9d69748d7e77f4c3154b8bb498d7cf71334f4776e0e8ce419f3d64491f8f3a6",
-        "codex-path/rg": "dc59496f8fabd70ca66c84603e26ff4c265ff6b0ee60ef975e916aed42754ee3"
-      },
-      "limit": "Reuse the original artifact within its existing recorded limits. This local admission change does not constitute new native account or provider qualification."
-    },
-    "delivery_references": [
-      "https://github.com/acg-box/decodex/commit/10d1181ec3652a429dc69d15525088c97a73fc40",
-      "https://github.com/acg-box/decodex/pull/2473"
+    "decision": "All plans use the same ordinary account flow. An organization plan grants no administration features in Decodex.",
+    "admission_contract": "Do not require a recognized plan for enrollment, credential import, reauthentication, refresh, account readiness, initial selection, Agent routing or shared login switching. Accept absent plan metadata where the credential format permits it. Keep identity, credential, account state and quota checks.",
+    "retained_records": "Use saved credentials without requiring re-enrollment after a plan change. A recorded UnsupportedPlan rejection can replay for its original operation. New actions have no plan gate.",
+    "refresh_contract": "Save a valid rotated credential and replay the completed operation without another provider refresh. An account identity mismatch still prevents replacement.",
+    "recovery_contract": "Open personal usage and credit settings for all plans. Use plan metadata only to highlight the relevant pricing option in the pricing dialog. Drop administrator actions and request URLs without discarding blocked-model evidence, fallback suggestions or personal actions.",
+    "administration": "Exclude custom managed configuration servers, managed human command checkpoints, workspace announcements, workspace billing and limits controls, owner emails and requests to raise spending limits. Keep native approvals, effective policy restrictions and provider denials.",
+    "excluded_proposals": [
+      "https://github.com/acg-box/decodex/issues/2564",
+      "https://github.com/acg-box/decodex/issues/2585",
+      "https://github.com/acg-box/decodex/issues/2747"
     ],
     "source_account_exit": {
-      "contract": "An eligible target can replace a downgraded source login. Replacing a shared login outside the local account catalog requires confirmation of the observed source. The Account Service switches the shared Codex sign-in independently of automatic Decodex account selection.",
-      "delivery_reference": "https://github.com/acg-box/decodex/commit/fdaf8a51173ed7493d4a2cf2b18808dc58eff349",
+      "contract": "A changed plan does not prevent switching away from or back to the same authenticated account. Confirm replacement of a shared login outside the local catalog. Keep shared Codex sign-in separate from automatic Decodex routing.",
       "evidence": "apps/decodex-cli/tests/account_route_process.rs#route_away_from_a_downgraded_then_removed_shared_login",
-      "scope": "The original process fixture exercised the Decodex account transaction with synthetic accounts. Native token refresh remains a separate boundary."
+      "scope": "The macOS process fixture uses synthetic accounts and the process-acceptance-fixture feature."
+    },
+    "exclusions_and_limits": [
+      "The provider determines model access, usage limits and spending restrictions for each account.",
+      "The account pool accepts ChatGPT credentials. API keys, Bedrock credentials and runtime-agent identities remain outside it. PAT import still requires valid whoami metadata and rejects unsupported regions.",
+      "The selectors identify regression coverage. They do not certify a live sign-in for every provider plan or an installed desktop build."
+    ],
+    "source_symbols": [
+      "crates/decodex-runtime/src/account_import.rs#parse_shared_codex,#parse_pat_source",
+      "crates/decodex-runtime/src/account_service/personal_access_token.rs#resolve_import,#hydrate",
+      "crates/decodex-runtime/src/account_service.rs#install_credentials_command,#reauthentication_material,#selection_candidate,#read_and_observe_exact_credential,#commit_refresh_command",
+      "crates/decodex-runtime/src/account_observation/recovery_actions.rs#destination",
+      "crates/decodex-codex/src/account_api_banner.rs#parse_banner",
+      "crates/decodex-codex/src/account_api.rs#decode_usage_conditions,#recovery_context_for",
+      "crates/decodex-protocol/src/account_recovery.rs#AccountRecoveryPreparation::valid_for",
+      "crates/decodex-protocol/src/wire.rs#AccountCommandRejectionDto",
+      "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_outbound"
+    ],
+    "upstream_reference": {
+      "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
+      "source_sha256": {
+        "codex-rs/protocol/src/auth.rs": "3c088768c8cf4bbe52daf1415c2e072838a9d0cb675e24a129ae30fb320a3ff6",
+        "codex-rs/tui/src/backend_banners/actions.rs": "fec3059d4efa636b91fedd4d815d168940c7683d4572a38c394dc8e5e3d7c35a"
+      },
+      "symbols": [
+        "PlanType::from_raw_value",
+        "auth::tests::plan_type_deserializes_raw_aliases",
+        "BackendBanner::resolve_action"
+      ],
+      "scope": "Codex owns plan decoding. The desktop selects only ordinary user destinations from the upstream banner actions."
+    },
+    "test_selectors": {
+      "decodex-runtime": [
+        "account_service::tests::plan_scope::oauth_and_pat_import_accept_all_plans_and_replay_the_receipt",
+        "account_service::tests::plan_scope::saved_credentials_use_provider_quota_instead_of_plan_for_routing",
+        "account_service::tests::plan_scope::profile_observation_pending_keeps_cache_and_yields_to_observed_failure",
+        "account_service::tests::plan_scope::plan_changes_keep_refreshed_credentials_and_replay_success",
+        "account_service::tests::plan_scope::device_login_and_reauthentication_follow_the_provider_across_plans",
+        "account_service::tests::recovery_preparation_rechecks_current_account_revision_and_observation",
+        "account_observation::recovery_actions::tests::all_plans_use_personal_usage_without_account_identity",
+        "account_observation::recovery_actions::tests::pricing_preserves_personal_defaults_for_every_plan",
+        "account_launch::agent_process::tests::bridge_rejects_workspace_owner_notifications"
+      ],
+      "decodex-codex": [
+        "account_api_banner::tests::workspace_actions_and_request_urls_do_not_hide_model_recovery"
+      ],
+      "decodex-protocol": [
+        "account_recovery::preparation_tests::usage_rejects_admin_and_unrelated_destinations",
+        "wire::tests::retired_workspace_notification_commands_and_queries_fail_decode",
+        "wire::tests::recorded_plan_rejection_still_replays"
+      ],
+      "decodex-gpui::bin/decodex-gpui": [
+        "shell::account_feedback::tests::account_controls_and_usage_do_not_depend_on_the_plan"
+      ],
+      "decodex-cli::account_route_process": [
+        "route_away_from_a_downgraded_then_removed_shared_login"
+      ]
+    },
+    "historical_qualification": {
+      "reference": "https://github.com/acg-box/decodex/blob/f95e74056ddc240ce5dbc32eaaa09d3e16278a0b/automations/upstream/retained-contracts.json#L2518-L2769",
+      "sha256": "39099e4693105c555c5d100be93f3a25643481c7810eac0df74ec48c51ab3b2b",
+      "delivery_references": [
+        "https://github.com/acg-box/decodex/commit/10d1181ec3652a429dc69d15525088c97a73fc40",
+        "https://github.com/acg-box/decodex/pull/2473"
+      ],
+      "scope": "The previous catalog records the five-plan allowlist, its original source hashes, commands, test results and artifact limits. Those results cover the earlier policy only."
     }
   },
   "retained_project_agent_work": {
@@ -4465,7 +4372,7 @@
         "Shared Work references and missing native-child receipts remain visible without invented allocation. Results link turns; they do not prove that all activity in those turns belongs to one Work.",
         "Recorded input includes cached input; output includes reasoning. Summed native duration can overlap. No billing, complete historical cost, installed-app interaction or real-provider acceptance is claimed.",
         "The exact existing qualified development artifact and helpers were reused. A rebuild needs fresh artifact/schema digests and affected regressions; it is not the deleted original.",
-        "No native source cursor, runtime baseline, app installation, release or automation schedule change. Attached forks, Guardian V3 and custom managed configuration remain undecided."
+        "That qualification did not change the source cursor, runtime, installation, release or schedule. The later product decisions are recorded separately."
       ]
     },
     "source_sha256": {
@@ -4527,8 +4434,9 @@
       {
         "number": 6,
         "id": "native-custom-managed-config-source",
-        "status": "deferred_by_user",
-        "issue": "https://github.com/acg-box/decodex/issues/2564"
+        "status": "excluded_by_user",
+        "issue": "https://github.com/acg-box/decodex/issues/2564",
+        "decision_status": "A custom managed configuration server is outside product scope."
       }
     ],
     "remaining_user_decision_count": 0
@@ -5195,11 +5103,13 @@
     },
     "link_hover_pointer": {
       "manual_item": 47,
-      "behavior": "Show a pointing-hand cursor only over an existing actionable link in selectable transcript text. Use current shaped glyph hit testing and the same admitted HTTP, HTTPS, native-thread and absolute-file destinations as click handling. Recompute after each paint; preserve ordinary text selection, click admission, copy and paragraph foreground batching.",
+      "behavior": "Show a pointing hand only over actionable glyphs in selectable transcript text. Use the click handler's HTTP, HTTPS, native-thread and local file rules. Recompute after each paint and preserve text selection, copying and paragraph rendering.",
       "source_symbols": [
-        "apps/decodex-gpui/src/agent_selectable_text.rs#TextBlock::render,#TextLayer::prepaint,#TextLayer::paint,#link_cursor,#is_selection_url,#open_selection_link"
+        "apps/decodex-gpui/src/agent_selectable_text.rs#TextBlock::render,#TextLayer::prepaint,#TextLayer::paint,#link_cursor",
+        "apps/decodex-gpui/src/agent_local_files.rs#is_url,#open_link",
+        "crates/decodex-protocol/src/agent_deliveries.rs#local_markdown_path"
       ],
-      "limits": "GPUI presentation only. No new link scheme, app-server endpoint, runtime setting, native artifact or automatic navigation. Tests cover shaped glyph targets and geometry reflow/movement; no installed OS-cursor acceptance."
+      "limits": "Hover does not open links. The tests cover shaped glyph targets and layout changes. The local file contract covers explicit navigation."
     },
     "conversation_list_branch": {
       "manual_item": 59,
