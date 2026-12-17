@@ -135,7 +135,7 @@ pub const MAX_PROCESS_QUARANTINE: usize = 64;
 // Native defaults qualified against the locked runtime. Keep transport selection
 // native-owned; shared gRPC Code Mode hosting has no measured local benefit yet.
 // Dotted feature options preserve the user's multi_agent_v2 enable/disable value.
-pub(crate) const APP_SERVER_ARGS: [&str; 22] = [
+pub(crate) const APP_SERVER_ARGS: [&str; 24] = [
 	"app-server",
 	"--stdio",
 	// The live Responses endpoint rejects this pin's content_item_metadata field.
@@ -147,6 +147,9 @@ pub(crate) const APP_SERVER_ARGS: [&str; 22] = [
 	"config_tools",
 	"--enable",
 	"step_model_switching",
+	// Keep images and distinct text when a direct MCP tool also returns JSON.
+	"--enable",
+	"mcp_direct_call_mixed_output",
 	"-c",
 	"features.wake_on_agent_messages=true",
 	"-c",
@@ -6661,6 +6664,8 @@ pub(crate) mod tests {
 				"config_tools",
 				"--enable",
 				"step_model_switching",
+				"--enable",
+				"mcp_direct_call_mixed_output",
 				"-c",
 				"features.wake_on_agent_messages=true",
 				"-c",

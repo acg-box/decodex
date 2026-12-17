@@ -986,6 +986,39 @@
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
     },
     {
+      "id": "direct-mcp-mixed-output",
+      "contract": "Enable native mixed output for direct MCP calls. Preserve structured data, images and distinct text in the model request. Omit equivalent unannotated JSON fallback text on success. Keep the result-level _meta field out of the model input. Let Codex select the tool path.",
+      "source_symbols": [
+        "crates/decodex-runtime/src/account_launch/process.rs#APP_SERVER_ARGS",
+        "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs#direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
+        "crates/decodex-pro-bridge/src/mcp.rs#serve"
+      ],
+      "tests": [
+        "account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
+        "account_launch::process::native_control_tests::installed_native_qualified_defaults_preserve_multi_agent_selection",
+        "account_launch::process::tests::production_command_shape_cannot_inject_fake_launch_arguments"
+      ],
+      "source_review_evidence": "https://github.com/openai/codex/commit/cdb45df75f134ba8e68cb114bb24ee66a7aca684",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/a775e8b1c8797e141d195f0528582428d2705c4a",
+      "evidence": {
+        "runtime_source": "23c81d22fd95ea44e9ec608f60341d9668b34101",
+        "environment": "DECODEX_TEST_CODEX_BINARY=<signed development launcher> with an isolated home and a loopback Responses provider.",
+        "executed": 3,
+        "passed": 3,
+        "failed": 0,
+        "unmatched_selectors": [],
+        "result": "The direct call test failed before activation and passed with the production arguments. The provider received one JSON block, the original PNG and a distinct caption. The private _meta field stayed out of the output.",
+        "replay": {
+          "source": "https://huggingface.co/datasets/huggingface/documentation-images/blob/main/blog/coding-assistant/bar-plot.png",
+          "png_sha256": "2f97e7481c51ac01738c6d2b053a1c0f442c879e6079744929ed85fcd9a4208c",
+          "compact_output_bytes_before": 410,
+          "compact_output_bytes_after": 54055,
+          "observation": "The public chart survived the next turn. A separate offline pro_result call returned a synthetic report and a source link. The report appeared once in either mode. Reading the chart required a separate tool call."
+        }
+      },
+      "behavior_limits": "The replay measures serialized tool output. Token cost and live model accuracy remain unmeasured. The fixture uses no live Pro account. Additional media can increase context use and expose more content to the selected model."
+    },
+    {
       "id": "native-mcp-boundary",
       "contract": "Observe per-thread native MCP status and preserve discovery failure as failure rather than empty inventory. Preserve the optional environment ID so equal server names can remain distinct. Preserve exact child request ownership and policy; reject a project downgrade of enterprise requirements. Native discovery, credentials, refresh and execution keep their upstream owners.",
       "source_symbols": [
