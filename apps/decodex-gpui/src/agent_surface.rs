@@ -1884,13 +1884,8 @@ impl AgentSurface {
 		let first_snapshot = self.snapshot.is_none();
 		let owner = self.visible_composer_owner();
 		let previous_selection = self.selected.clone();
-		let ready = match &result {
-			Ok(AgentSnapshotResult::Available(snapshot)) if !snapshot.connection_initializing =>
-				Some(snapshot),
-			_ => None,
-		};
 
-		if let Some(snapshot) = ready
+		if let Ok(AgentSnapshotResult::Available(snapshot)) = &result
 			&& self.voice_owner().is_some_and(|voice| {
 				snapshot.archived_work_ids.iter().any(|id| id == voice)
 					// A local Live draft is unpublished until speech arrives. Its absence
@@ -1902,6 +1897,11 @@ impl AgentSurface {
 			self.stop_voice(cx);
 		}
 
+		let ready = match &result {
+			Ok(AgentSnapshotResult::Available(snapshot)) if !snapshot.connection_initializing =>
+				Some(snapshot),
+			_ => None,
+		};
 		let removed = ready.is_some_and(|snapshot| {
 			!self.is_new_conversation()
 				&& [self.selected.as_ref(), owner.as_ref()].into_iter().flatten().any(|id| {
