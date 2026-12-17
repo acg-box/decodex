@@ -163,10 +163,7 @@ impl AccountApiUsage {
 		user_id: &str,
 	) -> Option<AccountApiRecoveryContext> {
 		(self.account_id.as_deref() == Some(account_id) && self.user_id.as_deref() == Some(user_id))
-			.then(|| AccountApiRecoveryContext {
-				provider_account_id: account_id.to_owned(),
-				plan_type: self.plan_type.clone(),
-			})
+			.then(|| AccountApiRecoveryContext { plan_type: self.plan_type.clone() })
 	}
 
 	/// Return banner presence and model scope only for the exact authenticated account and user.
@@ -219,9 +216,7 @@ impl AccountApiUsage {
 /// Identity-matched usage context for resolving backend recovery destinations.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AccountApiRecoveryContext {
-	/// Backend workspace/account identity; never the local Decodex account UUID.
-	pub provider_account_id: String,
-	/// Fresh usage-response plan. Missing or unknown values do not imply a personal plan.
+	/// Optional plan from the current usage response, used to highlight a pricing option.
 	pub plan_type: Option<String>,
 }
 
@@ -1087,10 +1082,7 @@ mod tests {
 
 		assert_eq!(
 			usage.recovery_context_for("workspace-id", "user-id"),
-			Some(AccountApiRecoveryContext {
-				provider_account_id: "workspace-id".into(),
-				plan_type: Some("team".into())
-			})
+			Some(AccountApiRecoveryContext { plan_type: Some("team".into()) })
 		);
 		assert!(usage.recovery_context_for("foreign", "user-id").is_none());
 		assert!(usage.recovery_context_for("workspace-id", "foreign").is_none());

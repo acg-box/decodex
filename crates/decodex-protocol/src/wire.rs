@@ -15,11 +15,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, se
 
 use crate::{
 	AccountLoginRequestEnvelope, AccountLoginResponseEnvelope, AccountRecoveryAction,
-	AccountRecoveryNudgeResult, AccountRecoveryNudgeStatus, AccountRecoveryPreparation,
-	AccountRecoveryResult, AccountRecoveryState, AccountResetCardOperationResult, AgentActionDto,
-	AgentActivityDetailCursor, AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall,
-	AgentAppUiCallReview, AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest,
-	AgentAppUiResult, AgentArchiveResult, AgentAutomationHistoryResult, AgentAutomationSchedule,
+	AccountRecoveryPreparation, AccountRecoveryResult, AccountRecoveryState,
+	AccountResetCardOperationResult, AgentActionDto, AgentActivityDetailCursor,
+	AgentActivityDetailResult, AgentAppExposureResult, AgentAppUiCall, AgentAppUiCallReview,
+	AgentAppUiReceiptRequest, AgentAppUiReceiptResult, AgentAppUiRequest, AgentAppUiResult,
+	AgentArchiveResult, AgentAutomationHistoryResult, AgentAutomationSchedule,
 	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDeliveriesResult, AgentDeliveryQuery,
 	AgentExchangesResult, AgentGuardianDetailResult, AgentGuardianReviewsResult,
 	AgentHistoryResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
@@ -1288,8 +1288,6 @@ pub enum AccountObservedStateDto {
 pub enum AccountLifecycleReadinessDto {
 	/// All admission boundaries agree.
 	Ready,
-	/// The current plan is not supported by Decodex.
-	UnsupportedPlan,
 	/// No current credential binding exists.
 	CredentialAbsent,
 	/// The host credential store is unavailable.
@@ -1503,8 +1501,6 @@ pub enum AccountProfileErrorDto {
 	InvalidRequest,
 	/// The account does not exist or is tombstoned.
 	AccountUnavailable,
-	/// The current plan is not supported by Decodex.
-	UnsupportedPlan,
 	/// Authoritative product state was unavailable.
 	ProductStateUnavailable,
 	/// The exact host credential item was absent, stale, or unavailable.
@@ -1817,8 +1813,6 @@ pub enum AccountSelectionRecoveryDto {
 	EnableAccount,
 	/// Install credentials for an account.
 	EnrollCredentials,
-	/// Use a supported plan and sign in again.
-	UseSupportedPlan,
 	/// Reconcile or cancel an unsettled credential operation.
 	ResolveCredentialOperation,
 	/// Restore registry and host-store agreement.
@@ -2678,15 +2672,6 @@ pub enum QueryPayload {
 		/// Canonical account identity to inspect.
 		account_id: EntityId,
 	},
-	/// Read a durable account notification receipt without sending a request.
-	GetAccountRecoveryNudge {
-		/// Exact affected account.
-		account_id: EntityId,
-		/// NotifyOwner or RequestIncrease.
-		action: AccountRecoveryAction,
-		/// Omit to read the latest matching operation after restart.
-		operation_key: Option<IdempotencyKey>,
-	},
 	/// Revalidate a displayed recovery action without executing it.
 	PrepareAccountRecovery {
 		/// Exact displayed account-bound source.
@@ -2736,13 +2721,6 @@ impl QueryPayload {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "name", content = "arguments", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CommandPayload {
-	/// Send one source-bound workspace-owner notification after explicit user action.
-	SendAccountRecoveryNudge {
-		/// Exact recovery source confirmed by the user.
-		source: Box<AccountRecoveryResult>,
-		/// NotifyOwner or URL-less RequestIncrease only.
-		action: AccountRecoveryAction,
-	},
 	/// Submit one explicit Agent operation to the service-owned coordinator.
 	Agent {
 		/// Bounded operation and selected execution configuration.
@@ -3003,15 +2981,6 @@ pub enum Channel {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "name", content = "data", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EventPayload {
-	/// A durable explicit account notification attempt has a bounded result.
-	AccountRecoveryNudge {
-		/// Exact affected local account.
-		account_id: EntityId,
-		/// Stable operation key; retrying it never sends again.
-		operation_key: IdempotencyKey,
-		/// Native delivery evidence or uncertainty.
-		status: AccountRecoveryNudgeStatus,
-	},
 	/// A Agent operation was durably accepted or an interrupt was delivered.
 	AgentChanged {
 		/// Affected work or personal Agent identity.
@@ -3163,15 +3132,6 @@ pub enum CommandOutcome {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "name", content = "data", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResultPayload {
-	/// A durable explicit account notification attempt has a bounded result.
-	AccountRecoveryNudge {
-		/// Exact affected local account.
-		account_id: EntityId,
-		/// Stable operation key; retrying it never sends again.
-		operation_key: IdempotencyKey,
-		/// Native delivery evidence or uncertainty.
-		status: AccountRecoveryNudgeStatus,
-	},
 	/// A Agent operation reached its explicit acceptance boundary.
 	AgentAccepted {
 		/// Affected work or personal Agent identity.
@@ -3462,8 +3422,6 @@ pub enum QueryResultPayload {
 	AccountRecovery(AccountRecoveryResult),
 	/// Source-revalidated recovery destination; no effect has executed.
 	AccountRecoveryPreparation(AccountRecoveryPreparation),
-	/// Durable account notification state.
-	AccountRecoveryNudge(AccountRecoveryNudgeResult),
 	/// Deterministic initial account choice or typed recovery.
 	InitialAccountSelection(AccountInitialSelectionResult),
 	/// Current shared Codex authentication projection.
@@ -3637,7 +3595,7 @@ pub enum CommandError {
 pub enum AccountCommandRejectionDto {
 	/// The command shape or bounded input is invalid.
 	InvalidRequest,
-	/// The observed plan is outside the current account-pool scope or is absent.
+	/// Retained only to replay a rejected command recorded before all plans were accepted.
 	UnsupportedPlan,
 	/// The requested account does not exist.
 	AccountNotFound,
@@ -3894,13 +3852,6 @@ fn validate_client_message(message: &ClientMessage) -> Result<(), &'static str> 
 			| QueryPayload::GetConversationModelSettings { conversation_id }
 				if !is_canonical_uuid(conversation_id.as_str()) =>
 				Err("Conversation conversation identity is not canonical"),
-			QueryPayload::GetAccountRecoveryNudge { account_id, action, .. }
-				if !is_canonical_uuid(account_id.as_str())
-					|| !matches!(
-						action,
-						AccountRecoveryAction::NotifyOwner | AccountRecoveryAction::RequestIncrease
-					) =>
-				Err("account notification query source is invalid"),
 			QueryPayload::PrepareAccountRecovery { source, .. }
 				if !is_canonical_uuid(source.account_id.as_str())
 					|| !source.valid_for(&source.account_id, source.account_revision)
@@ -3933,13 +3884,6 @@ fn validate_account_command(command: &CommandEnvelope) -> Result<(), &'static st
 	let positive_expected = command.expected_revision.is_some_and(|revision| revision.0 > 0);
 
 	match &command.payload {
-		CommandPayload::SendAccountRecoveryNudge { source, action } => (source
-			.allows_nudge(*action)
-			&& command.expected_revision == Some(source.account_revision)
-			&& is_canonical_uuid(source.account_id.as_str())
-			&& source.account_revision.0 <= i64::MAX as u64)
-			.then_some(())
-			.ok_or("account nudge source is invalid"),
 		CommandPayload::Agent { .. } => Ok(()),
 		CommandPayload::SetDesktopSettings { .. } =>
 			positive_expected.then_some(()).ok_or("desktop settings revision is required"),
@@ -4736,6 +4680,37 @@ mod tests {
 	}
 
 	#[test]
+	fn retired_workspace_notification_commands_and_queries_fail_decode() {
+		let account_id = "40000000-0000-4000-8000-000000000001";
+
+		for action in ["notify_owner", "request_increase"] {
+			let command = serde_json::json!({
+				"name": "send_account_recovery_nudge",
+				"arguments": {
+					"source": {
+						"account_id": account_id,
+						"account_revision": 1,
+						"observed_at_unix_micros": 1,
+						"state": {"status": "current", "banner": {
+							"banner_type": "limit", "title": "Limit", "description": "Usage limit reached.",
+							"fallback_model_slugs": [], "dismissible": false,
+							"actions": [{"action": action, "label": "Request"}]
+						}}
+					},
+					"action": action
+				}
+			});
+			let query = serde_json::json!({
+				"name": "get_account_recovery_nudge",
+				"arguments": {"account_id": account_id, "action": action}
+			});
+
+			assert!(serde_json::from_value::<CommandPayload>(command).is_err());
+			assert!(serde_json::from_value::<QueryPayload>(query).is_err());
+		}
+	}
+
+	#[test]
 	fn retired_work_item_board_messages_fail_exact_decode() {
 		let command_arguments = [
 			(
@@ -5094,6 +5069,17 @@ mod tests {
 				.unwrap(),
 			pending,
 		);
+	}
+
+	#[test]
+	fn recorded_plan_rejection_still_replays() {
+		let receipt = serde_json::json!({
+			"reason": "account_command_rejected",
+			"rejection": "unsupported_plan",
+		});
+		let error = serde_json::from_value::<CommandError>(receipt.clone()).unwrap();
+
+		assert_eq!(serde_json::to_value(error).unwrap(), receipt);
 	}
 
 	#[test]
@@ -5908,7 +5894,6 @@ mod tests {
 		for (error, encoded) in [
 			(AccountProfileErrorDto::CredentialBusy, "credential_busy"),
 			(AccountProfileErrorDto::ObservationPending, "observation_pending"),
-			(AccountProfileErrorDto::UnsupportedPlan, "unsupported_plan"),
 			(AccountProfileErrorDto::RefreshRejected, "refresh_rejected"),
 			(AccountProfileErrorDto::RefreshAmbiguous, "refresh_ambiguous"),
 			(AccountProfileErrorDto::AccessRejectedAfterRefresh, "access_rejected_after_refresh"),

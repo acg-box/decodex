@@ -45,7 +45,6 @@ const RESET_CREDIT_DETAIL_RETRY_DELAY: Duration = Duration::from_millis(250);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AccountApiRuntimeError {
 	AccountUnavailable,
-	UnsupportedPlan,
 	CredentialUnavailable,
 	CredentialBusy,
 	RefreshRejected,
@@ -567,7 +566,6 @@ fn map_protocol_error(error: AccountApiProtocolError) -> AccountApiRuntimeError 
 fn map_account_service_error(error: AccountLifecycleError) -> AccountApiRuntimeError {
 	match error {
 		AccountLifecycleError::AccountMissing => AccountApiRuntimeError::AccountUnavailable,
-		AccountLifecycleError::UnsupportedPlan => AccountApiRuntimeError::UnsupportedPlan,
 		AccountLifecycleError::CredentialAbsent
 		| AccountLifecycleError::CredentialStore(_)
 		| AccountLifecycleError::NotReady(

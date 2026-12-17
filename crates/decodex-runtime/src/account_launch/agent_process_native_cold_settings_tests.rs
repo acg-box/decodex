@@ -43,7 +43,7 @@ use decodex_database::{
 };
 use decodex_protocol::ConversationModelSettingsResult;
 
-struct NoRefresh;
+pub(crate) struct NoRefresh;
 impl CredentialRefreshPort for NoRefresh {
 	fn refresh(
 		&self,
@@ -345,8 +345,30 @@ async fn restart_and_submit(
 	restarted.wait_for_shutdown().await;
 }
 
-async fn enroll(store: &SqliteStore, service: &AccountService, home: &Path) -> AccountId {
+pub(crate) async fn enroll(
+	store: &SqliteStore,
+	service: &AccountService,
+	home: &Path,
+) -> AccountId {
 	enroll_numbered(store, service, home, 1).await
+}
+
+pub(super) fn write_fixture_credentials(path: &Path, workspace: &str) {
+	let claims = serde_json::json!({"email":"fixture@example.test","exp":4102444800_u64,"https://api.openai.com/auth":{"chatgpt_account_id":workspace,"chatgpt_user_id":"user-fixture","chatgpt_plan_type":"team"}});
+	let token = format!(
+		"{}.{}.fixture-signature",
+		URL_SAFE_NO_PAD.encode(r#"{"alg":"none"}"#),
+		URL_SAFE_NO_PAD.encode(claims.to_string())
+	);
+	let value = serde_json::json!({"auth_mode":"chatgpt","tokens":{"access_token":token,"id_token":token,"refresh_token":"fixture-only","account_id":workspace},"last_refresh":"2026-09-24T00:00:00Z"});
+	let mut file = OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.mode(0o600)
+		.open(path)
+		.expect("synthetic account enrollment");
+
+	file.write_all(value.to_string().as_bytes()).expect("synthetic account enrollment");
 }
 
 async fn enroll_numbered(
@@ -362,24 +384,9 @@ async fn enroll_numbered(
 	} else {
 		format!("workspace-fixture-{number}")
 	};
-	let claims = serde_json::json!({"email":"fixture@example.test","exp":4102444800_u64,"https://api.openai.com/auth":{"chatgpt_account_id":workspace,"chatgpt_user_id":"user-fixture","chatgpt_plan_type":"team"}});
-	let token = format!(
-		"{}.{}.fixture-signature",
-		URL_SAFE_NO_PAD.encode(r#"{"alg":"none"}"#),
-		URL_SAFE_NO_PAD.encode(claims.to_string())
-	);
-	let value = serde_json::json!({"auth_mode":"chatgpt","tokens":{"access_token":token,"id_token":token,"refresh_token":"fixture-only","account_id":workspace},"last_refresh":"2026-09-24T00:00:00Z"});
 	let path = home.join("synthetic-credential.json");
-	let mut file = OpenOptions::new()
-		.write(true)
-		.create_new(true)
-		.mode(0o600)
-		.open(&path)
-		.expect("synthetic account enrollment");
 
-	file.write_all(value.to_string().as_bytes()).expect("synthetic account enrollment");
-
-	drop(file);
+	write_fixture_credentials(&path, &workspace);
 
 	let identity =
 		CommandIdentity::new(format!("cold-fixture-enroll-{number}"), b"synthetic enrollment")
@@ -414,7 +421,7 @@ async fn enroll_numbered(
 	account
 }
 
-async fn runtime(
+pub(crate) async fn runtime(
 	root: &DecodexRoot,
 	store: &SqliteStore,
 	accounts: Arc<AccountService>,

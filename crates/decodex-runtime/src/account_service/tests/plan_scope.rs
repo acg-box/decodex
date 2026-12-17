@@ -5,12 +5,12 @@ use crate::{
 		AccountProfileRuntime, AccountProfileRuntimeError, AccountProfileRuntimeResult,
 	},
 	account_service::tests::{
-		self, AccountCommandKind, AccountCommandReceiptClaim, AccountId, AccountLifecycleError,
-		AccountOperationId, AccountOperationKind, AccountOperationPhase,
-		AccountOperationPreparation, AccountProvider, AccountService, AccountUsageObservation, Arc,
-		CodexLiveness, CommandIdentity, CredentialBinding, CredentialSecretBundle,
-		CredentialVersion, DecodexRoot, ProviderIdentity, SqliteCredentialStore, SqliteStore,
-		TempDir, UnmanagedSharedAuthFile, UnusedCredentialRefresher,
+		self, AccountCommandKind, AccountCommandReceiptClaim, AccountId, AccountOperationId,
+		AccountOperationKind, AccountOperationPhase, AccountOperationPreparation, AccountProvider,
+		AccountService, AccountUsageObservation, Arc, CodexLiveness, CommandIdentity,
+		CredentialBinding, CredentialSecretBundle, CredentialVersion, DecodexRoot,
+		ProviderIdentity, SqliteCredentialStore, SqliteStore, TempDir, UnmanagedSharedAuthFile,
+		UnusedCredentialRefresher,
 		account_service::{
 			self, CodexAccountCapabilityAttestation, CredentialRefreshResult, RefreshResolution,
 		},
@@ -18,32 +18,23 @@ use crate::{
 	},
 };
 use decodex_codex::AccountApiProfile;
+use decodex_core::{AccountLifecycleReadiness, AccountSelectionRecovery};
 
-const SUPPORTED: &[&str] = &["plus", "pro", "prolite", "promax", "team", "PLUS"];
-const EXCLUDED: &[Option<&str>] = &[
+const PLANS: &[Option<&str>] = &[
 	None,
-	Some(""),
 	Some("free"),
 	Some("go"),
+	Some("plus"),
+	Some("pro"),
+	Some("team"),
 	Some("business"),
-	Some("self_serve_business_prolite"),
-	Some("self_serve_business_usage_based"),
-	Some("ent26"),
 	Some("enterprise"),
-	Some("enterprise_cbp_automation"),
-	Some("enterprise_cbp_usage_based"),
-	Some("hc"),
 	Some("edu"),
-	Some("education"),
-	Some("edu_plus"),
-	Some("edu_pro"),
-	Some("sci"),
 	Some("sci_plus"),
 	Some("future-plan"),
 ];
 
-// Seed the old persisted format directly: admission policy must not make an old
-// credential unreadable, delete it, or allow it to escape through another caller.
+// A saved credential must work without re-enrollment when its plan was previously excluded.
 pub(super) async fn legacy_account(
 	store: &SqliteStore,
 	service: &AccountService,
@@ -185,14 +176,11 @@ async fn fixture() -> (TempDir, SqliteStore, AccountService) {
 }
 
 #[tokio::test]
-async fn only_selected_plans_can_be_installed_with_oauth_or_pat() {
+async fn oauth_and_pat_import_accept_all_plans_and_replay_the_receipt() {
 	for pat in [false, true] {
 		let (_directory, store, service) = fixture().await;
 
-		for (index, plan) in
-			SUPPORTED.iter().copied().map(Some).chain(EXCLUDED.iter().copied()).enumerate()
-		{
-			let allowed = index < SUPPORTED.len();
+		for (index, plan) in PLANS.iter().copied().enumerate() {
 			let account = account_id(index + 1);
 			let operation = operation_id(index + 1);
 			let provider =
@@ -227,11 +215,16 @@ async fn only_selected_plans_can_be_installed_with_oauth_or_pat() {
 				.await
 				.unwrap();
 
-			assert_eq!(response["accepted"], allowed, "plan {plan:?}, PAT {pat}");
+			assert_eq!(response["accepted"], true, "plan {plan:?}, PAT {pat}");
 
-			let recorded = store.read_account_operation(&operation).await.unwrap();
+			let recorded = store.read_account_operation(&operation).await.unwrap().unwrap();
 
-			assert_eq!(recorded.is_some(), allowed);
+			assert_eq!(recorded.phase, AccountOperationPhase::Committed);
+
+			let binding = service.inspect(&account).await.unwrap().account.credential.unwrap();
+			let stored = service.credentials.read_exact(&account, &binding).unwrap();
+
+			assert_eq!(stored.bundle().plan_type(), plan);
 
 			let replay = store
 				.reserve_account_command(
@@ -251,97 +244,55 @@ async fn only_selected_plans_can_be_installed_with_oauth_or_pat() {
 }
 
 #[tokio::test]
-async fn old_excluded_accounts_remain_readable_but_cannot_supply_work() {
-	for (plan, pat) in [(Some("free"), false), (Some("sci_plus"), true), (None, false)] {
+async fn saved_credentials_use_provider_quota_instead_of_plan_for_routing() {
+	for (plan, pat) in [
+		(Some("free"), false),
+		(Some("enterprise"), true),
+		(Some("future-plan"), false),
+		(None, false),
+	] {
 		let (_directory, store, service) = fixture().await;
-		let (excluded, binding) = legacy_account(&store, &service, 1, plan, pat).await;
-		let (supported, _) = legacy_account(&store, &service, 2, Some("team"), false).await;
-		let before = service.inspect(&excluded).await.unwrap().account;
-
-		assert!(
-			service
-				.api_credential_for_observation(&excluded, std::time::Duration::ZERO)
-				.await
-				.is_err(),
-			"excluded observation {plan:?}"
-		);
-
-		let command =
-			CommandIdentity::new("unsupported-switch", b"switch to legacy account").unwrap();
-		let AccountCommandReceiptClaim::Owned(lease) = store
-			.reserve_account_command(
-				&command,
-				AccountCommandKind::SwitchCodexAccount,
-				excluded.as_str(),
-				None,
-			)
-			.await
-			.unwrap()
-		else {
-			panic!("fresh switch command")
-		};
-		let routing_before = service.routing_control().await.unwrap();
-		let response = service
-			.switch_codex_account_command(lease, &excluded, None, |result| {
-				let unsupported = matches!(
-					result,
-					Err(account_service::CodexAccountSwitchFailure::Lifecycle(
-						AccountLifecycleError::UnsupportedPlan
-					))
-				);
-				Ok(serde_json::json!({"unsupported": unsupported}))
-			})
-			.await
-			.unwrap();
-
-		assert_eq!(response["unsupported"], true);
-		assert_eq!(service.routing_control().await.unwrap(), routing_before);
-		assert!(
-			service.process_credential(&excluded, before.revision).await.is_err(),
-			"excluded process {plan:?}"
-		);
-		assert!(service.credential_for_launch(&excluded, before.revision, &binding).await.is_err());
-
+		let (account, binding) = legacy_account(&store, &service, 1, plan, pat).await;
+		let inspection = service.inspect(&account).await.unwrap();
+		let revision = inspection.account.revision;
 		let now = account_service::current_unix_micros().unwrap();
 
-		assert_eq!(service.select_initial(now).await.unwrap().account.account_id, supported);
+		assert_eq!(inspection.readiness, AccountLifecycleReadiness::Ready);
+		assert_eq!(service.list().await.unwrap(), vec![inspection]);
+		assert_eq!(service.select_initial(now).await.unwrap().account.account_id, account);
 		assert_eq!(
-			service.select_agent_route(Some(&excluded), now).await.unwrap().account.account_id,
-			supported
+			service.select_agent_route(Some(&account), now).await.unwrap().account.account_id,
+			account
 		);
 		assert!(
 			service
-				.process_credential(
-					&supported,
-					service.inspect(&supported).await.unwrap().account.revision
-				)
+				.api_credential_for_observation(&account, std::time::Duration::ZERO)
 				.await
 				.is_ok()
 		);
+		assert!(service.process_credential(&account, revision).await.is_ok());
+		let stored = service.credential_for_launch(&account, revision, &binding).await.unwrap();
 
-		let retained = service.credentials.read_exact(&excluded, &binding).unwrap();
+		assert_eq!(stored.bundle().plan_type(), plan);
 
-		assert_eq!(retained.bundle().plan_type(), plan);
-		assert_eq!(service.inspect(&excluded).await.unwrap().account, before);
+		service
+			.observe_usage(
+				&account,
+				AccountUsageObservation {
+					account_revision: revision,
+					observed_at_unix_micros: now,
+					ordinary_usage_allowed: Some(false),
+					conditions: Default::default(),
+				},
+				[None, None],
+			)
+			.await
+			.unwrap();
+		assert_eq!(
+			service.select_initial(now).await.unwrap_err().recovery,
+			AccountSelectionRecovery::RefreshQuota
+		);
 	}
-}
-
-#[tokio::test]
-async fn excluded_plan_rows_do_not_claim_admission_readiness() {
-	let (_directory, store, service) = fixture().await;
-	let (account, _) = legacy_account(&store, &service, 1, Some("free"), false).await;
-	let inspection = service.inspect(&account).await.unwrap();
-	let listed = service
-		.list()
-		.await
-		.unwrap()
-		.into_iter()
-		.find(|row| row.account.account_id == account)
-		.unwrap();
-
-	assert_eq!(inspection.readiness, decodex_core::AccountLifecycleReadiness::UnsupportedPlan);
-	assert_eq!(listed.readiness, inspection.readiness);
-	assert_eq!(listed.account.lifecycle_readiness, inspection.readiness);
 }
 
 #[tokio::test]
@@ -382,8 +333,10 @@ async fn profile_observation_pending_keeps_cache_and_yields_to_observed_failure(
 }
 
 #[tokio::test]
-async fn changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt() {
-	for (plan, pat) in [("free", false), ("free", true), ("sci_plus", false), ("sci_plus", true)] {
+async fn plan_changes_keep_refreshed_credentials_and_replay_success() {
+	for (plan, pat) in
+		[("free", false), ("enterprise", true), ("sci_plus", false), ("future-plan", true)]
+	{
 		let (_directory, store, service) = fixture().await;
 		let (account, binding) = legacy_account(&store, &service, 1, Some("pro"), pat).await;
 		let before = service.inspect(&account).await.unwrap().account;
@@ -447,20 +400,23 @@ async fn changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt
 			returned_provider: binding.provider.clone(),
 			bundle: bundle(binding.provider.account_id(), Some(plan), pat),
 		};
-		let response = service.commit_refresh_command(
-			lease, &operation, &account, &binding,
-			RefreshResolution::Rotate { refreshed, projected_source: None },
-			|result| Ok(serde_json::json!({"unsupported":matches!(result, Err(AccountLifecycleError::UnsupportedPlan))})),
-		).await.unwrap();
+		let response = service
+			.commit_refresh_command(
+				lease,
+				&operation,
+				&account,
+				&binding,
+				RefreshResolution::Rotate { refreshed, projected_source: None },
+				|result| Ok(serde_json::json!({"accepted": result.is_ok()})),
+			)
+			.await
+			.unwrap();
 
-		assert_eq!(response["unsupported"], true);
+		assert_eq!(response["accepted"], true);
 
 		let after = service.inspect(&account).await.unwrap().account;
 
-		assert_eq!(
-			after.lifecycle_readiness,
-			decodex_core::AccountLifecycleReadiness::UnsupportedPlan
-		);
+		assert_eq!(after.lifecycle_readiness, AccountLifecycleReadiness::Ready);
 
 		let successor = after.credential.unwrap();
 
@@ -477,44 +433,75 @@ async fn changed_plan_keeps_rotated_credentials_and_finishes_the_refusal_receipt
 		assert!(
 			matches!(store.reserve_account_command(&command, AccountCommandKind::Refresh, account.as_str(), Some(before.revision)).await.unwrap(), AccountCommandReceiptClaim::Replayed(saved) if saved == response)
 		);
+		assert!(
+			service
+				.api_credential_for_observation(&account, std::time::Duration::ZERO)
+				.await
+				.is_ok()
+		);
+
+		let status = profiles
+			.observe_provider_profile(
+				&account,
+				after.revision,
+				successor.provider,
+				observed_profile(),
+			)
+			.await;
 		assert!(matches!(
-			service.api_credential_for_observation(&account, std::time::Duration::ZERO).await,
-			Err(AccountLifecycleError::UnsupportedPlan)
+			profiles.read_cached(&account, false, Some(status), false).await,
+			AccountProfileRuntimeResult::Current(profile)
+				if profile.plan_type.as_deref() == Some(plan) && profile.email.is_none()
 		));
-
-		let profile = profiles.read_cached(&account, false, None, true).await;
-
-		assert!(matches!(profile,
-			AccountProfileRuntimeResult::Unavailable{ claims, error: crate::account_profile::AccountProfileRuntimeError::UnsupportedPlan }
-			if claims.plan_type.as_deref() == Some(plan) && claims.email.is_none()
-		));
-
-		let failure = service
-			.select_initial(account_service::current_unix_micros().unwrap())
-			.await
-			.err()
-			.unwrap();
-
-		assert_eq!(failure.recovery, decodex_core::AccountSelectionRecovery::UseSupportedPlan);
 	}
 }
 
 #[tokio::test]
-async fn supported_reauthentication_restores_an_expired_account() {
+async fn device_login_and_reauthentication_follow_the_provider_across_plans() {
 	let (_directory, store, service) = fixture().await;
-	let (account, binding) = legacy_account(&store, &service, 1, Some("free"), false).await;
+	let account = account_id(1);
+	let provider = "login-account";
+	let email = "fixture@example.invalid";
+	let (_source, path) = super::owner_private_shared_codex_auth(provider, email);
+	let mut source: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+	let set_plan = |plan: &str, source: &mut Value| {
+		source["tokens"]["id_token"] = tests::identity_token(provider, email, plan).into();
+		fs::write(&path, serde_json::to_vec(source).unwrap()).unwrap();
+	};
+
+	set_plan("free", &mut source);
+	let command = CommandIdentity::new("login", b"enroll account").unwrap();
+	let AccountCommandReceiptClaim::Owned(lease) = store
+		.reserve_account_command(&command, AccountCommandKind::Enroll, account.as_str(), None)
+		.await
+		.unwrap()
+	else {
+		panic!("fresh login command")
+	};
+	let response = service
+		.enroll_from_credential_file_command(
+			lease,
+			operation_id(1),
+			account.clone(),
+			true,
+			&path,
+			|result| Ok(serde_json::json!({"accepted": result.is_ok()})),
+		)
+		.await
+		.unwrap();
+
+	assert_eq!(response["accepted"], true);
+
 	let before = service.inspect(&account).await.unwrap().account;
+	let binding = before.credential.as_ref().unwrap();
 
 	assert_eq!(
-		before.lifecycle_readiness,
-		decodex_core::AccountLifecycleReadiness::UnsupportedPlan
+		service.credentials.read_exact(&account, binding).unwrap().bundle().plan_type(),
+		Some("free")
 	);
 
-	let (_source, path) = super::owner_private_shared_codex_auth(
-		binding.provider.account_id(),
-		"fixture@example.invalid",
-	);
-	let command = CommandIdentity::new("supported-reauth", b"restore an upgraded account").unwrap();
+	set_plan("enterprise", &mut source);
+	let command = CommandIdentity::new("reauth", b"reauthenticate account").unwrap();
 	let AccountCommandReceiptClaim::Owned(lease) = store
 		.reserve_account_command(
 			&command,
@@ -544,55 +531,13 @@ async fn supported_reauthentication_restores_an_expired_account() {
 
 	let after = service.inspect(&account).await.unwrap();
 
-	assert_eq!(after.readiness, decodex_core::AccountLifecycleReadiness::Ready);
+	assert_eq!(after.readiness, AccountLifecycleReadiness::Ready);
 	assert!(after.account.revision > before.revision);
-	assert!(after.account.enabled);
-	assert!(
-		service.api_credential_for_observation(&account, std::time::Duration::ZERO).await.is_ok()
-	);
-}
+	let successor = after.account.credential.unwrap();
 
-#[tokio::test]
-async fn excluded_reauthentication_keeps_the_prior_supported_credential() {
-	let (_directory, store, service) = fixture().await;
-	let (account, binding) = legacy_account(&store, &service, 1, Some("pro"), false).await;
-	let before = service.inspect(&account).await.unwrap().account;
-	let (_source, path) = super::owner_private_shared_codex_auth(
-		binding.provider.account_id(),
-		"fixture@example.invalid",
-	);
-	let mut source: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-
-	source["tokens"]["id_token"] =
-		tests::identity_token(binding.provider.account_id(), "fixture@example.invalid", "edu")
-			.into();
-
-	fs::write(&path, serde_json::to_vec(&source).unwrap()).unwrap();
-
-	let operation = operation_id(2);
-	let command = CommandIdentity::new("unsupported-reauth", b"reauthenticate account").unwrap();
-	let AccountCommandReceiptClaim::Owned(lease) = store
-		.reserve_account_command(
-			&command,
-			AccountCommandKind::Refresh,
-			account.as_str(),
-			Some(before.revision),
-		)
-		.await
-		.unwrap()
-	else {
-		panic!("fresh reauthentication command")
-	};
-	let response = service.reauthenticate_from_credential_file_command(
-		lease, operation.clone(), &account, before.revision, None, &path,
-		|result| Ok(serde_json::json!({"unsupported":matches!(result, Err(AccountLifecycleError::UnsupportedPlan))})),
-	).await.unwrap();
-
-	assert_eq!(response["unsupported"], true);
-	assert_eq!(service.inspect(&account).await.unwrap().account, before);
-	assert!(store.read_account_operation(&operation).await.unwrap().is_none());
+	assert_eq!(successor.provider, binding.provider);
 	assert_eq!(
-		service.credentials.read_exact(&account, &binding).unwrap().bundle().plan_type(),
-		Some("pro")
+		service.credentials.read_exact(&account, &successor).unwrap().bundle().plan_type(),
+		Some("enterprise")
 	);
 }

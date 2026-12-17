@@ -5,36 +5,71 @@ use std::{
 	env,
 	fs::{self, OpenOptions},
 	io::Write as _,
-	path::Path,
-	time::{SystemTime, UNIX_EPOCH},
+	path::{Path, PathBuf},
+	sync::Arc,
+	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use tokio::{net::TcpListener, task, time};
 
 use crate::{
-	account_launch,
-	account_launch::process::native_control_tests,
-	application::{
-		Application, ServiceApplication,
-		account_nudge::{
-			native_tests::{
-				self, AccountId, AccountService, Arc, BlobStore, CURRENT_VERSION, ClientCommandId,
-				CommandIdentity, CommandPayload, ConversationCapability, ConversationRuntime,
-				CorrelationId, DecodexRoot, Duration, EntityId, EntityRevision, IdempotencyKey,
-				NoRefresh, SqliteCredentialStore,
-			},
-			tests,
-		},
-	},
-	conversation::RecoverConversation,
+	account_launch::{native_account_fixture, process::native_control_tests},
+	account_service::AccountService,
+	application::{Application, ProductStore, ServiceApplication},
+	conversation::{ConversationCapability, ConversationRuntime, RecoverConversation},
+	host_credentials::SqliteCredentialStore,
 };
+use decodex_core::{AccountId, BlobStore, DecodexRoot};
 use decodex_database::{
-	CreateConversationRecord, InitialModelSource, OrdinaryTaskConversationProjection, SqliteStore,
+	CommandIdentity, CreateConversationRecord, InitialModelSource,
+	OrdinaryTaskConversationProjection, SqliteStore,
 };
 use decodex_protocol::{
-	ConversationHistoryResult, ConversationModelReviewResult, InitialModelCatalogResult,
-	MAX_HISTORY_PAGE_SIZE, QueryId, QueryPayload, QueryResultPayload,
+	CURRENT_VERSION, ConversationHistoryResult, ConversationModelReviewResult,
+	ConversationUnavailableReason, DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport,
+	DoctorStatus, EntityId, EntityRevision, InitialModelCatalogResult, MAX_HISTORY_PAGE_SIZE,
+	QueryId, QueryPayload, QueryResultPayload, ServerId,
 };
+
+fn isolated_home() -> PathBuf {
+	let requested = PathBuf::from(
+		env::var_os("DECODEX_TEST_ACCOUNT_HOME")
+			.expect("explicit disposable home under the OS account home, outside .codex"),
+	);
+	let home = requested.canonicalize().expect("canonical fixture home");
+
+	assert_eq!(PathBuf::from(env::var_os("HOME").expect("HOME")), home);
+	assert_eq!(
+		fs::read_to_string(home.join(".decodex-native-test-home")).expect("fixture opt-in marker"),
+		"native-account-command-fixture\n"
+	);
+	assert!(!home.join(".codex").exists(), "fixture requires a fresh isolated home");
+
+	home
+}
+
+fn application(store: SqliteStore) -> ServiceApplication {
+	let doctor = DoctorReport::new(
+		ServerId::new("20000000-0000-4000-8000-000000000001").expect("fixture server"),
+		CURRENT_VERSION,
+		DoctorComponent::ALL
+			.into_iter()
+			.map(|component| {
+				DoctorCheck::new(component, DoctorStatus::Unavailable(DoctorIssue::NotProbed))
+			})
+			.collect(),
+	)
+	.expect("fixture doctor");
+
+	ServiceApplication::new(
+		ProductStore::Available(store),
+		None,
+		None,
+		None,
+		ConversationCapability::Unavailable(ConversationUnavailableReason::AppServerProfile),
+		doctor,
+	)
+}
 
 fn add_project_warning(saved: &Path) {
 	let mut file = OpenOptions::new()
@@ -101,7 +136,7 @@ async fn native_project_warning_does_not_block_ordinary_creation_and_survives_re
 }
 
 async fn qualify_review_discovery(confirm: bool, warning: bool) {
-	let home = native_tests::isolated_home();
+	let home = isolated_home();
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
 
 	assert!(std::path::Path::new(&binary).is_absolute());
@@ -136,9 +171,9 @@ async fn qualify_review_discovery(confirm: bool, warning: bool) {
 	let accounts = Arc::new(AccountService::new(
 		store.clone(),
 		Arc::new(SqliteCredentialStore::new(store.clone())),
-		Arc::new(NoRefresh),
+		Arc::new(native_account_fixture::NoRefresh),
 	));
-	let account = native_tests::enroll(&store, &accounts, &home).await;
+	let account = native_account_fixture::enroll(&store, &accounts, &home).await;
 	let profile_home = home.clone();
 	let profile = task::spawn_blocking(move || {
 		native_control_tests::attested_profile(&binary, &profile_home)
@@ -153,11 +188,11 @@ async fn qualify_review_discovery(confirm: bool, warning: bool) {
 
 	let revision = accounts.inspect(&account).await.expect("account observation").account.revision;
 	let conversation = seed_review(&store, &account, revision, &saved).await;
-	let runtime = native_tests::runtime(&root, &store, accounts, profile).await;
+	let runtime = native_account_fixture::runtime(&root, &store, accounts, profile).await;
 
 	assert_runtime_review_boundary(&runtime, &conversation).await;
 
-	let mut app = tests::application(store.clone());
+	let mut app = application(store.clone());
 
 	app.conversations = ConversationCapability::Ready(runtime);
 	app.blob_store = Some(BlobStore::open(root.paths()).expect("fixture blob store"));
@@ -178,8 +213,7 @@ async fn qualify_review_discovery(confirm: bool, warning: bool) {
 		},
 	};
 	let result = tokio::select! {
-		_ = account_launch::serve_native_nudge_fixture(&listener, "200 OK",
-			decodex_codex::app_server_client::AccountNudgeCreditType::Credits) => panic!("discovery cannot send a notification"),
+		_ = confirmation::serve(&listener, None) => panic!("fixture server stopped"),
 		result = app.query(&query) => result,
 	};
 	let QueryResultPayload::ConversationModelReview(ConversationModelReviewResult::Available(
@@ -260,7 +294,7 @@ async fn assert_stale_review_unavailable(
 
 async fn assert_cold_warning(root: &DecodexRoot, conversation: &decodex_core::ConversationId) {
 	let reopened = SqliteStore::open(&root.paths()).expect("reopened fixture store");
-	let mut readback = tests::application(reopened);
+	let mut readback = application(reopened);
 
 	readback.blob_store = Some(BlobStore::open(root.paths()).expect("fixture blob store"));
 

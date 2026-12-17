@@ -432,15 +432,6 @@ fn validate_outbound_method(method: &Value, params: &Value) -> Result<(), Client
 			Err(ClientError::InvalidFrame)
 		};
 	}
-	if method == "account/sendAddCreditsNudgeEmail" {
-		return if params.as_object().is_some_and(|p| p.len() == 1)
-			&& matches!(params["creditType"].as_str(), Some("credits" | "usage_limit"))
-		{
-			Ok(())
-		} else {
-			Err(ClientError::InvalidFrame)
-		};
-	}
 	if method == "turn/settings/update" {
 		return if app_server_client::is_live_reviewer_update(params)
 			|| app_server_client::is_live_model_update(params)
@@ -708,21 +699,14 @@ mod tests {
 	}
 
 	#[test]
-	fn account_notification_bridge_accepts_only_exact_native_purposes() {
-		for (params, valid) in [
-			(serde_json::json!({"creditType":"credits"}), true),
-			(serde_json::json!({"creditType":"usage_limit"}), true),
-			(serde_json::json!({"creditType":"future"}), false),
-			(serde_json::json!({"creditType":"credits","accountId":"other"}), false),
-			(serde_json::json!({"creditType":null}), false),
-			(serde_json::json!({}), false),
-		] {
-			assert_eq!(
-				agent_process::validate_outbound(&serde_json::json!({"id":2,
-				"method":"account/sendAddCreditsNudgeEmail","params":params}))
-				.is_ok(),
-				valid
-			);
+	fn bridge_rejects_workspace_owner_notifications() {
+		for purpose in ["credits", "usage_limit"] {
+			let request = serde_json::json!({
+				"id": 2, "method": "account/sendAddCreditsNudgeEmail",
+				"params": {"creditType": purpose}
+			});
+
+			assert!(agent_process::validate_outbound(&request).is_err());
 		}
 	}
 

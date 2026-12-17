@@ -19,11 +19,8 @@ pub(crate) use self::{
 	},
 };
 pub(crate) use activation_policy::read_activation_policy;
-#[cfg(all(test, unix))]
-pub(crate) use agent_process::native_tests::account_nudge::{
-	serve_notification as serve_native_nudge_fixture,
-	serve_notification_with_gate as serve_native_nudge_with_gate,
-};
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use agent_process::native_tests::cold_settings as native_account_fixture;
 
 use std::{
 	fmt::{Debug, Formatter},

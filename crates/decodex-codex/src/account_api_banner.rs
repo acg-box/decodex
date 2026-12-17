@@ -1,9 +1,8 @@
-//! Bounded backend banner data. Reference: openai/codex 595cc91e,
+//! Bounded backend banner data. Reference: openai/codex 23c81d22,
 //! tui/src/backend_banners.rs and backend_banners/{actions,render}.rs.
 
 use serde::Deserialize;
 use serde_json::Value;
-use url::Url;
 
 /// Full-read banner presence, including an unsupported payload that must not imply recovery.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -22,7 +21,7 @@ pub enum AccountApiBannerState {
 /// Supported CTA meanings. Decoding never executes these actions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AccountApiBannerAction {
-	/// Open the account-appropriate credits purchase surface.
+	/// Open credit settings for the signed-in user.
 	AddCredits,
 	/// Open the reset purchase surface.
 	BuyReset,
@@ -30,12 +29,6 @@ pub enum AccountApiBannerAction {
 	ResetUsage,
 	/// Open personal usage settings.
 	ViewUsage,
-	/// Open the selected workspace's usage settings.
-	ViewWorkspaceUsage,
-	/// Request credits from the workspace owner after explicit user action.
-	NotifyOwner,
-	/// Open a validated increase request URL, or request a usage-limit increase.
-	RequestIncrease,
 	/// Open Plus plan information.
 	PlusPricing,
 	/// Open Pro plan information.
@@ -65,8 +58,6 @@ pub struct AccountApiBanner {
 	pub fallback_model_slugs: Vec<String>,
 	/// Whether the user may dismiss this occurrence.
 	pub dismissible: bool,
-	/// Validated HTTP(S) request-increase destination, if supplied.
-	pub request_url: Option<String>,
 }
 
 /// One known backend action and its presentation label.
@@ -83,7 +74,7 @@ struct RawBanner {
 	banner_type: String,
 	title: String,
 	description: String,
-	ctas: Vec<RawCta>,
+	ctas: Vec<Value>,
 	reset_at: Option<i64>,
 	model_slug: Option<String>,
 	blocked_model_slug: Option<String>,
@@ -91,13 +82,6 @@ struct RawBanner {
 	fallback_model_slugs: Vec<String>,
 	#[serde(default = "inline")]
 	presentation: String,
-	request_url: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawCta {
-	action: String,
-	label: String,
 }
 
 pub(crate) fn decode_banner(value: Option<&Value>) -> AccountApiBannerState {
@@ -123,7 +107,6 @@ fn parse_banner(value: &Value) -> Option<AccountApiBanner> {
 		|| raw.title.lines().count() > 3
 		|| raw.description.len() > 4_096
 		|| raw.description.lines().count() > 12
-		|| raw.ctas.len() > 8
 		|| raw.fallback_model_slugs.len() > 16
 		|| !raw.fallback_model_slugs.iter().all(|s| scalar(s, 256))
 		|| !raw.model_slug.as_deref().is_none_or(|s| scalar(s, 256))
@@ -133,38 +116,17 @@ fn parse_banner(value: &Value) -> Option<AccountApiBanner> {
 		return None;
 	}
 
-	let request_url = raw.request_url.as_deref().and_then(|value| {
-		if value.len() > 4_096 {
-			return None;
-		}
-
-		let url = Url::parse(value).ok()?;
-
-		(matches!(url.scheme(), "https" | "http")
-			&& url.host_str().is_some()
-			&& url.username().is_empty()
-			&& url.password().is_none())
-		.then(|| url.to_string())
-	});
+	// Ignore unsupported buttons independently so they cannot hide a blocked model.
 	let actions = raw
 		.ctas
 		.into_iter()
 		.filter_map(|cta| {
-			if !scalar(&cta.label, 256) {
-				return None;
-			}
+			let action = action(cta.get("action")?.as_str()?)?;
+			let label = cta.get("label")?.as_str()?;
 
-			let action = action(&cta.action)?;
-
-			if action == AccountApiBannerAction::RequestIncrease
-				&& raw.request_url.is_some()
-				&& request_url.is_none()
-			{
-				return None;
-			}
-
-			Some(AccountApiBannerCta { action, label: cta.label })
+			scalar(label, 256).then(|| AccountApiBannerCta { action, label: label.to_owned() })
 		})
+		.take(8)
 		.collect();
 	let copy = |s: String| s.chars().filter(|c| !c.is_control() || *c == '\n').collect();
 
@@ -178,7 +140,6 @@ fn parse_banner(value: &Value) -> Option<AccountApiBanner> {
 		blocked_model_slug: raw.blocked_model_slug,
 		fallback_model_slugs: raw.fallback_model_slugs,
 		dismissible: raw.presentation == "dismissible",
-		request_url,
 	})
 }
 
@@ -192,9 +153,6 @@ fn action(value: &str) -> Option<AccountApiBannerAction> {
 		"buy_reset" => AccountApiBannerAction::BuyReset,
 		"reset_usage" => AccountApiBannerAction::ResetUsage,
 		"view_usage" | "request_increase_usage_settings" => AccountApiBannerAction::ViewUsage,
-		"view_workspace_usage" | "increase_spend_cap" => AccountApiBannerAction::ViewWorkspaceUsage,
-		"notify_owner" | "contact_owner" => AccountApiBannerAction::NotifyOwner,
-		"request_increase" => AccountApiBannerAction::RequestIncrease,
 		"open_plus_pricing_web" => AccountApiBannerAction::PlusPricing,
 		"open_pro_pricing_web" => AccountApiBannerAction::ProPricing,
 		"open_pricing_dialog" => AccountApiBannerAction::Pricing,
@@ -254,38 +212,40 @@ mod tests {
 	}
 
 	#[test]
-	fn invalid_actions_cannot_become_urls_or_owner_notifications() {
-		let mut raw = serde_json::json!({"banner_type":"usage_limit","title":"Title","description":"Description","ctas":[
-			{"action":"request_increase","label":"Request increase"},{"action":"view_usage","label":"bad\nlabel"}],
-			"request_url":"javascript:alert(1)"});
-		let crate::account_api_banner::AccountApiBannerState::Available(banner) =
-			super::decode_banner(Some(&raw))
+	fn workspace_actions_and_request_urls_do_not_hide_model_recovery() {
+		let raw = serde_json::json!({
+			"banner_type":"usage_limit","title":"Title","description":"Description",
+			"blocked_model_slug":"blocked","fallback_model_slugs":["first","second"],
+			"request_url":"https://example.test/request",
+			"ctas":[
+				{"action":"request_increase","label":"Request increase"},
+				{"action":"view_workspace_usage","label":"Workspace usage"},
+				{"action":"increase_spend_cap","label":"Increase cap"},
+				{"action":"notify_owner","label":"Notify"},
+				{"action":"contact_owner","label":"Contact"},
+				{"action":"notify_owner"},
+				{"action":"view_usage","label":"bad\nlabel"},
+				{"action":"view_usage","label":"View usage"},
+				{"action":"buy_credits","label":"Buy credits"}
+			]
+		});
+		let super::AccountApiBannerState::Available(banner) = super::decode_banner(Some(&raw))
 		else {
 			panic!("copy remains valid");
 		};
 
-		assert!(banner.actions.is_empty());
-		assert!(banner.request_url.is_none());
+		assert_eq!(banner.blocked_model_slug.as_deref(), Some("blocked"));
+		assert_eq!(banner.fallback_model_slugs, ["first", "second"]);
+		assert_eq!(banner.actions.len(), 2);
+		assert_eq!(banner.actions[0].action, super::AccountApiBannerAction::ViewUsage);
+		assert_eq!(banner.actions[1].action, super::AccountApiBannerAction::AddCredits);
+	}
 
-		raw["request_url"] = serde_json::json!("https://user:password@example.test/");
-
-		let crate::account_api_banner::AccountApiBannerState::Available(banner) =
-			super::decode_banner(Some(&raw))
-		else {
-			panic!("copy remains valid");
-		};
-
-		assert!(banner.actions.is_empty());
-
-		raw["request_url"] = serde_json::json!("https://example.test/request");
-
-		let crate::account_api_banner::AccountApiBannerState::Available(banner) =
-			super::decode_banner(Some(&raw))
-		else {
-			panic!("copy remains valid");
-		};
-
-		assert_eq!(banner.actions.len(), 1);
+	#[test]
+	fn invalid_banner_fields_remain_unsupported() {
+		let raw = serde_json::json!({
+			"banner_type":"usage_limit","title":"Title","description":"Description","ctas":[]
+		});
 
 		for (key, value) in [
 			("title", serde_json::json!("x".repeat(1_025))),

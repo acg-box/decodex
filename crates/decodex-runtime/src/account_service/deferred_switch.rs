@@ -162,7 +162,7 @@ impl AccountService {
 		}
 		let account = self.load_account(account_id).await?;
 		let binding = projection_binding(&account, account.revision)?;
-		self.read_supported_credential(account_id, binding)?;
+		self.credentials.read_exact(account_id, binding)?;
 		let snapshot = self.shared_auth.read_current_exact().map_err(projection_error)?;
 		let source = self.resolve_shared_pat(*snapshot).await?;
 		let intent = SwitchIntent {
@@ -324,7 +324,7 @@ impl AccountService {
 		if !attempt.intent.matches_target(&binding.provider) {
 			return false;
 		}
-		let Ok(stored) = self.read_supported_credential(&account_id, binding) else { return false };
+		let Ok(stored) = self.credentials.read_exact(&account_id, binding) else { return false };
 		self.shared_auth
 			.read_current_exact()
 			.is_ok_and(|snapshot| shared_auth_matches(binding, &stored, &snapshot))
