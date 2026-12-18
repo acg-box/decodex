@@ -8,6 +8,9 @@ name                 = "decodex-core"
 repository.workspace = true
 version.workspace    = true
 
+[lints]
+workspace = true
+
 [dependencies]
 getrandom = { workspace = true }
 regex     = { workspace = true }

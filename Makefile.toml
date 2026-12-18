@@ -1,20 +1,8 @@
-# Decodex workspace tasks.
-
 [config]
 default_to_workspace = false
 skip_core_tasks      = true
 
 # Audit
-# | task                    | type      | cwd  |
-# | ----------------------- | --------- | ---- |
-# | audit-node              | composite |      |
-# | audit-node-advisories   | command   | site |
-# | audit-node-lock         | command   |      |
-# | audit-node-provenance   | command   |      |
-# | audit-node-runtime      | command   |      |
-# | audit-node-signatures   | command   | site |
-# | audit-vstyle-rust       | command   |      |
-# | prepare-node            | command   | site |
 
 [tasks.audit-node]
 dependencies = [
@@ -26,82 +14,45 @@ dependencies = [
 ]
 
 [tasks.audit-node-advisories]
-cwd = "site"
+args         = ["audit", "--package-lock-only", "--ignore-scripts"]
+command      = "npm"
+cwd          = "site"
 dependencies = ["audit-node-lock"]
-command = "npm"
-args = [
-	"audit",
-	"--audit-level=high",
-]
 
 [tasks.audit-node-signatures]
-cwd = "site"
+args         = ["audit", "signatures"]
+command      = "npm"
+cwd          = "site"
 dependencies = ["audit-node-lock"]
-command = "npm"
-args = [
-	"audit",
-	"signatures",
-]
 
 [tasks.audit-node-lock]
+args    = ["scripts/audit_node_lock.py", "--lock-only"]
 command = "python3"
-args = [
-	"scripts/audit_node_lock.py",
-	"--lock-only",
-]
 
 [tasks.audit-node-provenance]
+args         = ["scripts/audit_node_lock.py"]
+command      = "python3"
 dependencies = ["prepare-node"]
-command = "python3"
-args = [
-	"scripts/audit_node_lock.py",
-]
 
 [tasks.audit-node-runtime]
+args    = ["scripts/audit_node_lock.py", "--runtime-only"]
 command = "python3"
-args = [
-	"scripts/audit_node_lock.py",
-	"--runtime-only",
-]
 
 [tasks.audit-vstyle-rust]
+args    = ["scripts/vstyle_audit.py"]
 command = "python3"
-args = [
-	"scripts/vstyle_audit.py",
-]
 
 [tasks.prepare-node]
-cwd = "site"
+args         = ["ci", "--ignore-scripts"]
+command      = "npm"
+cwd          = "site"
 dependencies = ["audit-node-lock"]
-command = "npm"
-args = [
-	"ci",
-	"--ignore-scripts",
-]
 
 # Check
-# | task              | type      | cwd  |
-# | ----------------- | --------- | ---- |
-# | check             | composite |      |
-# | check-node        | composite |      |
-# | check-node-types  | command   | site |
-# | check-rust        | command   |      |
-# | check-rust-headless | command |      |
-# | check-sandboxed   | composite |      |
-# | check-automations | composite | |
-# | check-automations-sandboxed | composite | |
 
 [tasks.check]
-clear = true
-dependencies = [
-	"audit-node",
-	"build",
-	"check-node",
-	"check-rust",
-	"fmt-check",
-	"lint",
-	"test",
-]
+clear        = true
+dependencies = ["audit-node", "build", "check-node", "check-rust", "fmt-check", "lint", "test"]
 
 [tasks.check-automations]
 clear = true
@@ -138,31 +89,19 @@ dependencies = [
 ]
 
 [tasks.check-node]
-dependencies = [
-	"check-node-types",
-]
+dependencies = ["check-node-types"]
 
 [tasks.check-node-types]
-cwd = "site"
+args         = ["run", "check"]
+command      = "npm"
+cwd          = "site"
 dependencies = ["audit-node-lock"]
-command = "npm"
-args = [
-	"run",
-	"check",
-]
 
 [tasks.check-rust]
+args    = ["check", "--locked", "--all-features", "--all-targets", "--workspace"]
 command = "cargo"
-args = [
-	"check",
-	"--locked",
-	"--all-features",
-	"--all-targets",
-	"--workspace",
-]
 
 [tasks.check-rust-headless]
-command = "cargo"
 args = [
 	"check",
 	"--locked",
@@ -172,143 +111,79 @@ args = [
 	"--exclude",
 	"decodex-gpui",
 ]
+command = "cargo"
 
 # Build
-# | task                                      | type      | cwd  |
-# | ----------------------------------------- | --------- | ---- |
-# | build                                     | composite |      |
-# | build-node                                | command   | site |
 
 [tasks.build]
-clear = true
-dependencies = [
-	"build-node",
-]
+clear        = true
+dependencies = ["build-node"]
 
 [tasks.build-node]
-cwd = "site"
+args         = ["run", "build"]
+command      = "npm"
+cwd          = "site"
 dependencies = ["audit-node-lock"]
-command = "npm"
-args = [
-	"run",
-	"build",
-]
 
 # Prepare the fixed development commit once, or import an explicitly supplied qualified runtime.
 [tasks.prepare-codex]
+args    = ["--experimental-strip-types", "scripts/macos/prepare_codex.mts"]
 command = "node"
-args = ["--experimental-strip-types", "scripts/macos/prepare_codex.mts"]
 
 [tasks.pin-codex]
+args    = ["run", "--locked", "--package", "decodex-components", "--", "pin", "codex-runtime.release.lock.json", "codex-runtime.lock.json"]
 command = "cargo"
-args = ["run", "--locked", "--package", "decodex-components", "--", "pin", "codex-runtime.release.lock.json", "codex-runtime.lock.json"]
 
 # Format
-# | task           | type      | cwd |
-# | -------------- | --------- | --- |
-# | fmt            | composite |     |
-# | fmt-check      | composite |     |
-# | fmt-check-sandboxed | composite | |
-# | fmt-rust       | command   |     |
-# | fmt-rust-check | extend    |     |
-# | fmt-rust-check-sandboxed | command | |
-# | fmt-toml       | command   |     |
-# | fmt-toml-check | extend    |     |
 
 [tasks.fmt]
-dependencies = [
-	"fmt-rust",
-	"fmt-toml",
-]
+dependencies = ["fmt-rust", "fmt-toml"]
 
 [tasks.fmt-check]
-dependencies = [
-	"fmt-rust-check",
-	"fmt-toml-check",
-]
+dependencies = ["fmt-rust-check", "fmt-toml-check"]
 
 [tasks.fmt-check-sandboxed]
-dependencies = [
-	"fmt-rust-check-sandboxed",
-	"fmt-toml-check",
-]
+dependencies = ["fmt-rust-check-sandboxed", "fmt-toml-check"]
 
 [tasks.fmt-rust]
+args    = ["run", "nightly", "cargo", "fmt", "--all"]
 command = "rustup"
-args = [
-	"run",
-	"nightly",
-	"cargo",
-	"fmt",
-	"--all",
-]
 
 [tasks.fmt-rust-check]
+args   = ["run", "nightly", "cargo", "fmt", "--all", "--", "--check"]
 extend = "fmt-rust"
-args = [
-	"run",
-	"nightly",
-	"cargo",
-	"fmt",
-	"--all",
-	"--",
-	"--check",
-]
 
 [tasks.fmt-rust-check-sandboxed]
+args    = ["--all", "--", "--check"]
 command = "${DECODEX_TRUSTED_NIGHTLY_CARGO_FMT}"
-args = [
-	"--all",
-	"--",
-	"--check",
-]
 
 [tasks.fmt-toml]
-command = "taplo"
-args = [
-	"fmt",
-]
+args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt"]
+command = "sh"
 
 [tasks.fmt-toml-check]
-extend = "fmt-toml"
-args = [
-	"fmt",
-	"--check",
-]
+args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --check"]
+command = "sh"
 
 # Lint
-# | task      | type      | cwd |
-# | --------- | --------- | --- |
-# | lint      | composite |     |
-# | lint-rust | command   |     |
-# | lint-rust-headless | command | |
 
 [tasks.lint]
-dependencies = [
-	"lint-rust",
-]
+dependencies = ["lint-rust"]
 
 [tasks.lint-rust]
+args    = ["scripts/lint_rust_workspace.py"]
 command = "python3"
-args = ["scripts/lint_rust_workspace.py"]
 
 [tasks.lint-rust-headless]
+args    = ["scripts/lint_rust_workspace.py", "--headless"]
 command = "python3"
-args = ["scripts/lint_rust_workspace.py", "--headless"]
 
 # Fix
-# | task          | type      | cwd |
-# | ------------- | --------- | --- |
-# | lint-fix      | composite |     |
-# | lint-rust-fix | command   |     |
 
 [tasks.lint-fix]
-dependencies = [
-	"lint-rust-fix",
-]
+dependencies = ["lint-rust-fix"]
 
 [tasks.lint-rust-fix]
-command = "cargo"
 args = [
 	"clippy",
 	"--fix",
@@ -319,39 +194,11 @@ args = [
 	"--workspace",
 	"--",
 	"-D",
-	"clippy::all",
-	"-D",
-	"clippy::too_many_lines",
-	"-D",
-	"clippy::unwrap_used",
-	"-D",
-	"clippy::use_self",
-	"-D",
-	"clippy::wildcard_imports",
-	"-D",
-	"missing-docs",
-	"-D",
-	"unused-crate-dependencies",
-	"-D",
 	"warnings",
 ]
+command = "cargo"
 
 # Test
-# | task                               | type      | cwd |
-# | ---------------------------------- | --------- | --- |
-# | test                               | composite |     |
-# | test-automations                   | command   |     |
-# | test-headless                      | composite |     |
-# | test-headless-sandboxed            | composite |     |
-# | test-gate-contract                 | command   |     |
-# | test-local-database                | command   |     |
-# | test-native-voice                  | command   |     |
-# | test-rust                          | command   |     |
-# | test-rust-headless                 | command   |     |
-# | test-sandboxed                     | composite |     |
-# | test-upstream-checkpoint           | command   |     |
-# | test-vnext-architecture            | command   |     |
-# | test-vnext-cli-diagnostics         | command   |     |
 
 [tasks.test]
 clear = true
@@ -365,21 +212,13 @@ dependencies = [
 ]
 
 [tasks.test-automations]
+args         = ["-m", "unittest", "automations.decodex.scripts.config.tests.test_portfolio"]
+command      = "python3"
 dependencies = ["test-upstream-checkpoint"]
-command = "python3"
-args = [
-	"-m",
-	"unittest",
-	"automations.decodex.scripts.config.tests.test_portfolio",
-]
 
 [tasks.test-upstream-checkpoint]
+args    = ["--experimental-strip-types", "--test", "automations/upstream/checkpoint.test.mts"]
 command = "node"
-args = [
-	"--experimental-strip-types",
-	"--test",
-	"automations/upstream/checkpoint.test.mts",
-]
 
 [tasks.test-sandboxed]
 clear = true
@@ -415,7 +254,6 @@ dependencies = [
 ]
 
 [tasks.test-gate-contract]
-command = "python3"
 args = [
 	"-m",
 	"unittest",
@@ -424,10 +262,10 @@ args = [
 	"tests/scripts/test_gate_contract.py",
 	"tests/scripts/test_vstyle_audit.py",
 ]
+command = "python3"
 
 # Keep test, example, and benchmark coverage without forcing diagnostic test harnesses.
 [tasks.test-rust]
-command = "cargo"
 args = [
 	"nextest",
 	"run",
@@ -438,9 +276,9 @@ args = [
 	"--benches",
 	"--all-features",
 ]
+command = "cargo"
 
 [tasks.test-rust-headless]
-command = "cargo"
 args = [
 	"nextest",
 	"run",
@@ -453,28 +291,38 @@ args = [
 	"--exclude",
 	"decodex-gpui",
 ]
+command = "cargo"
 
 [tasks.test-native-voice]
+args    = ["scripts/macos/run_native_voice_tests.py"]
 command = "python3"
-args = ["scripts/macos/run_native_voice_tests.py"]
 
 [tasks.test-vnext-architecture]
-command = "python3"
 args = [
 	"-m",
 	"unittest",
 	"tests/scripts/test_account_login_architecture.py",
 	"tests/scripts/test_vnext_architecture.py",
 ]
+command = "python3"
 
 [tasks.test-vnext-cli-diagnostics]
+args    = ["scripts/vnext/cli_diagnostics_test.py"]
 command = "python3"
-args = [
-	"scripts/vnext/cli_diagnostics_test.py",
-]
 
 [tasks.test-local-database]
+args    = ["scripts/vnext/local_database_gate.py"]
 command = "python3"
-args = [
-	"scripts/vnext/local_database_gate.py",
-]
+
+# Dependency checks use current advisory data.
+
+[tasks.check-deps]
+dependencies = ["check-unused", "check-rust-deps", "audit-node-advisories"]
+
+[tasks.check-unused]
+args    = ["machete"]
+command = "cargo"
+
+[tasks.check-rust-deps]
+args    = ["deny", "--workspace", "--locked", "--all-features", "check"]
+command = "cargo"

@@ -8,6 +8,9 @@ name                 = "decodex-account-login"
 repository.workspace = true
 version.workspace    = true
 
+[lints]
+workspace = true
+
 [dependencies]
 base64     = { workspace = true }
 getrandom  = { workspace = true }

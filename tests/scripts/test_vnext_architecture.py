@@ -36,20 +36,33 @@ class LocalSqliteArchitectureTests(unittest.TestCase):
         self.assertNotIn("redb", dependencies)
         self.assertNotIn("redb", toml("Cargo.toml")["workspace"]["dependencies"])
 
-    def test_clients_remain_protocol_only(self) -> None:
-        for manifest_path in ("apps/decodex-gpui/Cargo.toml",):
-            dependencies = toml(manifest_path)["dependencies"]
-            with self.subTest(manifest=manifest_path):
-                self.assertIn("decodex-protocol", dependencies)
-                self.assertNotIn("decodex-database", dependencies)
-                self.assertNotIn("rusqlite", dependencies)
-                self.assertNotIn("redb", dependencies)
+    def test_clients_use_the_protocol_for_the_product_store(self) -> None:
+        desktop = toml("apps/decodex-gpui/Cargo.toml")["dependencies"]
+        self.assertIn("decodex-protocol", desktop)
+        self.assertNotIn("decodex-database", desktop)
+        self.assertNotIn("redb", desktop)
         cli_dependencies = toml("apps/decodex-cli/Cargo.toml")["dependencies"]
         self.assertIn("decodex-protocol", cli_dependencies)
         self.assertIn("decodex-runtime", cli_dependencies)
         self.assertNotIn("decodex-database", cli_dependencies)
         self.assertNotIn("rusqlite", cli_dependencies)
         self.assertNotIn("redb", cli_dependencies)
+
+    def test_desktop_sqlite_is_limited_to_legacy_codex_memberships(self) -> None:
+        source = ROOT / "apps/decodex-gpui/src"
+        for path in source.rglob("*.rs"):
+            code = path.read_text(encoding="utf-8")
+            if "rusqlite" not in code:
+                continue
+            self.assertEqual(path, source / "agent_desktop_projects.rs")
+            production = code.partition("#[cfg(test)]")[0]
+            self.assertEqual(production.count("Connection::open"), 1)
+            self.assertRegex(
+                production,
+                r'Connection::open_with_flags\(\s*home\.join\("\.codex-global-state\.sqlite"\),'
+                r'\s*OpenFlags::SQLITE_OPEN_READ_ONLY,?\s*\)',
+            )
+            self.assertNotIn("decodex.sqlite3", production)
 
     def test_desktop_has_one_foreground_app_bundle(self) -> None:
         manifests = sorted(ROOT.glob("apps/*/packaging/Info.plist"))

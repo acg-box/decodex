@@ -161,6 +161,9 @@ service. See [Reset Card operation](openwiki/operations/reset-cards.md).
 
 ## Development
 
+Run `cargo make check-deps` to check Rust dependencies with `cargo-machete` and
+`cargo-deny` and to audit the npm lockfile without running install scripts.
+
 `rust-toolchain.toml` selects the stable Rust toolchain. Rust formatting uses
 the unversioned nightly channel through the repository formatting tasks.
 

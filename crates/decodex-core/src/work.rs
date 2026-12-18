@@ -27,7 +27,10 @@ pub struct Agent {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ThreadRegistration {
 	/// Adopt under this existing Agent.
-	Assign { agent_id: String },
+	Assign {
+		/// Stable local ID of the Agent that will manage the conversation.
+		agent_id: String,
+	},
 	/// Adopt as an independent Agent in Chats.
 	Promote {},
 }

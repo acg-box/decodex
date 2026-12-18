@@ -1,6 +1,8 @@
 """Architecture gates for daemon-owned ephemeral account login."""
 
+import json
 from pathlib import Path
+import subprocess
 import tomllib
 import unittest
 
@@ -21,8 +23,16 @@ class AccountLoginArchitectureTests(unittest.TestCase):
 	"""Protect one runtime owner and one transient protocol surface."""
 
 	def test_plain_owner_crate_is_used_only_by_the_runtime(self) -> None:
-		workspace = toml("Cargo.toml")["workspace"]
-		self.assertIn("crates/decodex-account-login", workspace["members"])
+		metadata = json.loads(subprocess.check_output(
+			["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+			cwd=ROOT,
+		))
+		members = {
+			Path(package["manifest_path"]).relative_to(ROOT).as_posix()
+			for package in metadata["packages"]
+			if package["id"] in metadata["workspace_members"]
+		}
+		self.assertIn("crates/decodex-account-login/Cargo.toml", members)
 		owner = toml("crates/decodex-account-login/Cargo.toml")
 		self.assertEqual(owner["package"]["name"], "decodex-account-login")
 		self.assertNotIn("crate-type", owner.get("lib", {}))

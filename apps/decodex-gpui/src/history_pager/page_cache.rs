@@ -16,9 +16,9 @@ use std::{
 };
 
 use libc::{
-	AT_FDCWD, EAGAIN, EEXIST, EINTR, ENOENT, EWOULDBLOCK, LOCK_EX, LOCK_NB, LOCK_UN, O_CLOEXEC,
-	O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, S_IFDIR, S_IFMT,
-	S_IFREG, S_ISVTX, c_int, c_uint, mode_t, off_t, stat, uid_t,
+	AT_FDCWD, EEXIST, EINTR, ENOENT, O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW,
+	O_NONBLOCK, O_RDONLY, O_RDWR, S_IFDIR, S_IFMT, S_IFREG, S_ISVTX, c_int, c_uint, mode_t, off_t,
+	stat, uid_t,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -582,8 +582,8 @@ impl HistoryPageCache {
 
 impl Drop for HistoryPageCache {
 	fn drop(&mut self) {
-		loop {
-			if unsafe { libc::flock(self.lock.as_raw_fd(), LOCK_UN) } == 0 || errno() != EINTR {
+		while let Err(error) = self.lock.unlock() {
+			if error.kind() != io::ErrorKind::Interrupted {
 				break;
 			}
 		}
@@ -1908,20 +1908,11 @@ fn is_fresh_eligible(fresh_received_at: i64, now: i64) -> bool {
 
 fn lock_exclusive(lock: &File) -> Result<(), CacheFailure> {
 	loop {
-		if unsafe { libc::flock(lock.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
-			return Ok(());
+		match lock.try_lock().map_err(Error::from) {
+			Ok(()) => return Ok(()),
+			Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+			Err(_) => return Err(io_failure()),
 		}
-
-		let error = errno();
-
-		if error == EINTR {
-			continue;
-		}
-		if error == EWOULDBLOCK || error == EAGAIN {
-			return Err(io_failure());
-		}
-
-		return Err(io_failure());
 	}
 }
 

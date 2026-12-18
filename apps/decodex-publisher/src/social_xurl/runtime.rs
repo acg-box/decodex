@@ -23,8 +23,8 @@ use std::{
 
 use color_eyre::Report;
 use libc::{
-	_SC_GETPW_R_SIZE_MAX, F_GETPATH, LOCK_EX, LOCK_NB, O_CLOEXEC, O_EXEC, O_NOFOLLOW, O_NONBLOCK,
-	PATH_MAX, SIGKILL, passwd,
+	_SC_GETPW_R_SIZE_MAX, F_GETPATH, O_CLOEXEC, O_EXEC, O_NOFOLLOW, O_NONBLOCK, PATH_MAX, SIGKILL,
+	passwd,
 };
 use rustix::{
 	fs::{AtFlags, Dir, Mode, OFlags},
@@ -746,14 +746,9 @@ fn validate_runtime_gc_metadata(metadata: &Metadata) -> prelude::Result<()> {
 }
 
 fn lock_execution_directory(directory: &File) -> prelude::Result<()> {
-	if unsafe { libc::flock(directory.as_raw_fd(), LOCK_EX | LOCK_NB) } == -1 {
-		return Err(eyre::eyre!(
-			"another trusted xurl runtime operation is active: {}",
-			Error::last_os_error()
-		));
-	}
-
-	Ok(())
+	directory
+		.try_lock()
+		.map_err(|error| eyre::eyre!("another trusted xurl runtime operation is active: {error}"))
 }
 
 fn require_only_current_copy(

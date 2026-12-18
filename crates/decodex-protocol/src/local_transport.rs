@@ -15,7 +15,7 @@
 mod platform {
 	use std::{
 		ffi::{CStr, CString},
-		fs::{File, Metadata},
+		fs::{File, Metadata, TryLockError},
 		io::{self, ErrorKind},
 		mem::MaybeUninit,
 		os::{
@@ -27,8 +27,8 @@ mod platform {
 	};
 
 	use libc::{
-		AT_FDCWD, AT_SYMLINK_NOFOLLOW, LOCK_EX, LOCK_NB, O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL,
-		O_NOFOLLOW, O_RDWR, S_IFMT, S_IFREG, S_IFSOCK, mode_t, sockaddr_un, stat,
+		AT_FDCWD, AT_SYMLINK_NOFOLLOW, O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_RDWR,
+		S_IFMT, S_IFREG, S_IFSOCK, mode_t, sockaddr_un, stat,
 	};
 	use tokio::{
 		net::{UnixListener, UnixStream},
@@ -81,16 +81,10 @@ mod platform {
 				return Err(LocalTransportRefusal::UnsafeEndpoint);
 			}
 
-			// SAFETY: the descriptor stays open for the listener lifetime.
-			let lock_result = unsafe { libc::flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
-
-			if lock_result == -1 {
-				return if io::Error::last_os_error().kind() == ErrorKind::WouldBlock {
-					Err(LocalTransportRefusal::EndpointInUse)
-				} else {
-					Err(LocalTransportRefusal::EndpointUnavailable)
-				};
-			}
+			file.try_lock().map_err(|error| match error {
+				TryLockError::WouldBlock => LocalTransportRefusal::EndpointInUse,
+				TryLockError::Error(_) => LocalTransportRefusal::EndpointUnavailable,
+			})?;
 
 			let namespace_lock = Self { identity: LockIdentity::from_metadata(&metadata), file };
 

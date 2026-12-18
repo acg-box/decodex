@@ -3,7 +3,7 @@
 use std::{
 	env,
 	ffi::{CStr, CString},
-	fs::File,
+	fs::{File, TryLockError},
 	io::{self, Error, Read as _, Write as _},
 	mem::MaybeUninit,
 	os::{
@@ -453,14 +453,16 @@ pub(crate) fn lock_private_sidecar(
 ) -> Result<Option<File>, CodexAuthProjectionError> {
 	let file = open_private_sidecar(directory, name, O_RDWR | O_CREAT)?
 		.ok_or(CodexAuthProjectionError::Unavailable)?;
-	let mode = libc::LOCK_EX | if nonblocking { libc::LOCK_NB } else { 0 };
-	if unsafe { libc::flock(file.as_raw_fd(), mode) } == 0 {
-		return Ok(Some(file));
+	if nonblocking {
+		match file.try_lock() {
+			Ok(()) => {},
+			Err(TryLockError::WouldBlock) => return Ok(None),
+			Err(TryLockError::Error(_)) => return Err(CodexAuthProjectionError::Unavailable),
+		}
+	} else {
+		file.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
 	}
-	if nonblocking && Error::last_os_error().kind() == io::ErrorKind::WouldBlock {
-		return Ok(None);
-	}
-	Err(CodexAuthProjectionError::Unavailable)
+	Ok(Some(file))
 }
 
 fn open_private_sidecar(
