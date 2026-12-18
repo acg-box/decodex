@@ -267,7 +267,7 @@ max_entry_bytes = 65536
 				 WHERE singleton = 1",
 				[account],
 			)
-			.unwrap(),
+			.expect("seed the fixed routing control"),
 			1,
 		);
 	}
@@ -838,33 +838,15 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	let daemon =
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 	let client = fixture.client();
-	import_account(
-		&client,
-		ACCOUNT_A,
-		"22000000-0000-4000-8000-0000000000a1",
-		"import-old",
-		&fixture.write_import("a.json", &old),
-	)
-	.await;
-	import_account(
-		&client,
-		ACCOUNT_B,
-		"22000000-0000-4000-8000-0000000000b1",
-		"import-target",
-		&fixture.write_import("b.json", &target),
-	)
-	.await;
-
 	let other_id = "21000000-0000-4000-8000-0000000000c1";
 	let other = fixture.tokens("fixture-other", "other");
-	import_account(
-		&client,
-		other_id,
-		"22000000-0000-4000-8000-0000000000c1",
-		"import-other",
-		&fixture.write_import("c.json", &other),
-	)
-	.await;
+	for (id, operation, key, file, tokens) in [
+		(ACCOUNT_A, "22000000-0000-4000-8000-0000000000a1", "import-old", "a.json", &old),
+		(ACCOUNT_B, "22000000-0000-4000-8000-0000000000b1", "import-target", "b.json", &target),
+		(other_id, "22000000-0000-4000-8000-0000000000c1", "import-other", "c.json", &other),
+	] {
+		import_account(&client, id, operation, key, &fixture.write_import(file, tokens)).await;
+	}
 	let stored_other = fixture.credential_bytes(other_id);
 
 	let mut downgraded = fixture.tokens(PROVIDER_A, "downgraded");
@@ -937,39 +919,21 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 		)
 		.await
 		.unwrap();
-	assert!(matches!(
-		different_target,
-		AccountCommandResponse::Rejected {
-			error: CommandError::AccountCommandRejected {
-				rejection: AccountCommandRejectionDto::AuthFileChanged,
-				..
-			}
-		}
-	));
+	assert_switch_rejection(different_target, AccountCommandRejectionDto::AuthFileChanged);
 	fixture.set_codex_running(true);
-	assert!(matches!(
+	assert_switch_rejection(
 		confirm(first.clone(), "busy").await.unwrap(),
-		AccountCommandResponse::Rejected {
-			error: CommandError::AccountCommandRejected {
-				rejection: AccountCommandRejectionDto::CodexIsRunning,
-				..
-			}
-		}
-	));
+		AccountCommandRejectionDto::CodexIsRunning,
+	);
 	fixture.set_codex_running(false);
 	assert!(fixture.auth_and_routing_snapshot().await == before);
 
 	fixture.write_shared_auth(&fixture.tokens(PROVIDER_A, "another-native-login"));
 	let changed = fixture.auth_and_routing_snapshot().await;
-	assert!(matches!(
+	assert_switch_rejection(
 		confirm(first, "stale-confirmation").await.unwrap(),
-		AccountCommandResponse::Rejected {
-			error: CommandError::AccountCommandRejected {
-				rejection: AccountCommandRejectionDto::AuthFileChanged,
-				..
-			}
-		}
-	));
+		AccountCommandRejectionDto::AuthFileChanged,
+	);
 	assert!(fixture.auth_and_routing_snapshot().await == changed);
 	let current = prompt(request("switch-again").await.unwrap());
 	let result = confirm(current.clone(), "confirm").await.unwrap();
@@ -984,6 +948,16 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	));
 	daemon.stop();
 	refresh.finish();
+}
+
+fn assert_switch_rejection(response: AccountCommandResponse, expected: AccountCommandRejectionDto) {
+	let AccountCommandResponse::Rejected {
+		error: CommandError::AccountCommandRejected { rejection, .. },
+	} = response
+	else {
+		panic!("expected the account switch to be rejected");
+	};
+	assert_eq!(rejection, expected);
 }
 
 async fn import_account(
