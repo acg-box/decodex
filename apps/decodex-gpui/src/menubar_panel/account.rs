@@ -4,48 +4,26 @@ use gpui::{CursorStyle, SharedString};
 use super::*;
 use crate::shell::{self, AccountDrag, MoveAccountDown, MoveAccountUp};
 
-pub(super) fn summary(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct RowState {
+	pub index: usize,
+	pub grabbed: bool,
+	pub expanded: bool,
+}
+
+fn account_actions(
 	shell: &Shell,
 	account: &AccountDto,
-	index: usize,
-	panel: WeakEntity<MenuBarPanel>,
+	name: &str,
+	panel: &WeakEntity<MenuBarPanel>,
 	colors: MenuColors,
-	dates: &QuotaDates,
-	grabbed: bool,
-	expanded: bool,
+	needs_login: bool,
 	cx: &mut Context<Shell>,
-) -> impl IntoElement {
+) -> Div {
 	let id = &account.account_id;
-	let name = shell.menu_account_identity(account);
-	let group = SharedString::from(format!("menu-account-{}", id.as_str()));
 	let busy = shell.accounts.controls_busy();
 	let switch = shell.codex_switch_control(account);
 	let can_manage = shell.accounts.can_manage && !busy;
-	let choose = id.clone();
-	let state = shell::account_activity::current_result(shell, account);
-	// Readable historical usage survives a missing or removed credential. Only a failed provider
-	// authentication or a recoverable refresh replaces the usage controls with sign-in.
-	let profile_requires_login = match state {
-		Some(AccountProfileResult::Cached { refresh_error, .. }) =>
-			crate::account_profile::requires_login(*refresh_error),
-		Some(AccountProfileResult::Unavailable { error, .. }) =>
-			crate::account_profile::requires_login(*error),
-		_ => false,
-	};
-	let needs_login = account.observed_state
-		== decodex_protocol::AccountObservedStateDto::AuthFailed
-		|| profile_requires_login
-		|| shell::account_login_recovery_operation_id(account).is_some();
-	let plan = state.and_then(shell::account_activity::plan);
-	let identity = div()
-		.flex_1()
-		.min_w_0()
-		.flex()
-		.items_center()
-		.gap(px(4.))
-		.opacity(if account.enabled { 1. } else { 0.45 })
-		.child(controls::identity(name.clone(), shell.menu_email_visible()))
-		.children(plan.map(|p| colors.muted(p.as_str().to_owned(), 9.5).flex_none()));
 	let mut controls = ui_theme::inline_action_group().text_color(colors.secondary);
 	if !needs_login || switch.current || switch.pending {
 		let target = id.clone();
@@ -133,6 +111,86 @@ pub(super) fn summary(
 	)
 	.when(busy, |button| button.opacity(1.))
 	.text_color(if pending { colors.critical } else { colors.secondary });
+	controls.child(remove)
+}
+
+fn with_usage(
+	summary: Div,
+	shell: &Shell,
+	account: &AccountDto,
+	colors: MenuColors,
+	dates: &QuotaDates,
+	needs_login: bool,
+) -> Div {
+	let quotas = shell.account_quota_windows(account);
+	let fill = shell.reset_fill_for(account);
+	let meters = quotas
+		.into_iter()
+		.filter(|(_, q)| {
+			matches!(q.result, AccountQuotaStateDto::Current { .. })
+				|| fill.as_ref().is_some_and(|f| {
+					f.remaining(*q, std::time::Instant::now(), crate::ui_motion::reduced())
+						.is_some()
+				})
+		})
+		.map(|(label, q)| {
+			shell::quota_meter::menu_meter(label, q, fill.clone(), dates.style(q, colors))
+		})
+		.collect::<Vec<_>>();
+	let credits = shell::quota_meter::credit_summary(account.credits.as_ref(), colors.secondary);
+	let show_usage = !needs_login && (!meters.is_empty() || credits.is_some());
+	column().gap(px(4.)).child(summary).when(show_usage, |b| {
+		b.child(
+			column()
+				.gap(px(2.))
+				.opacity(if account.enabled { 1. } else { 0.45 })
+				.children(meters)
+				.children(credits),
+		)
+	})
+}
+
+pub(super) fn summary(
+	shell: &Shell,
+	account: &AccountDto,
+	row: RowState,
+	panel: WeakEntity<MenuBarPanel>,
+	colors: MenuColors,
+	dates: &QuotaDates,
+	cx: &mut Context<Shell>,
+) -> impl IntoElement {
+	let RowState { index, grabbed, expanded } = row;
+	let id = &account.account_id;
+	let name = shell.menu_account_identity(account);
+	let group = SharedString::from(format!("menu-account-{}", id.as_str()));
+	let busy = shell.accounts.controls_busy();
+	let can_manage = shell.accounts.can_manage && !busy;
+	let choose = id.clone();
+	let state = shell::account_activity::current_result(shell, account);
+	// Readable historical usage survives a missing or removed credential. Only a failed provider
+	// authentication or a recoverable refresh replaces the usage controls with sign-in.
+	let profile_requires_login = match state {
+		Some(AccountProfileResult::Cached { refresh_error, .. }) =>
+			crate::account_profile::requires_login(*refresh_error),
+		Some(AccountProfileResult::Unavailable { error, .. }) =>
+			crate::account_profile::requires_login(*error),
+		_ => false,
+	};
+	let needs_login = account.observed_state
+		== decodex_protocol::AccountObservedStateDto::AuthFailed
+		|| profile_requires_login
+		|| shell::account_login_recovery_operation_id(account).is_some();
+	let plan = state.and_then(shell::account_activity::plan);
+	let identity = div()
+		.flex_1()
+		.min_w_0()
+		.flex()
+		.items_center()
+		.gap(px(4.))
+		.opacity(if account.enabled { 1. } else { 0.45 })
+		.child(controls::identity(name.clone(), shell.menu_email_visible()))
+		.children(plan.map(|p| colors.muted(p.as_str().to_owned(), 9.5).flex_none()));
+	let controls = account_actions(shell, account, &name, &panel, colors, needs_login, cx);
 	let show_reorder = (can_manage || busy)
 		&& shell.accounts.accounts.len() > 1
 		&& shell.accounts.routing.is_some();
@@ -208,34 +266,9 @@ pub(super) fn summary(
 				panel.clone(),
 			)
 		}))
-		.child(controls.child(remove));
+		.child(controls);
 	let press = panel.clone();
-	let quotas = shell.account_quota_windows(account);
-	let fill = shell.reset_fill_for(account);
-	let meters = quotas
-		.into_iter()
-		.filter(|(_, q)| {
-			matches!(q.result, AccountQuotaStateDto::Current { .. })
-				|| fill.as_ref().is_some_and(|f| {
-					f.remaining(*q, std::time::Instant::now(), crate::ui_motion::reduced())
-						.is_some()
-				})
-		})
-		.map(|(label, q)| {
-			shell::quota_meter::menu_meter(label, q, fill.clone(), dates.style(q, colors))
-		})
-		.collect::<Vec<_>>();
-	let credits = shell::quota_meter::credit_summary(account.credits.as_ref(), colors.secondary);
-	let show_usage = !needs_login && (!meters.is_empty() || credits.is_some());
-	let body = column().gap(px(4.)).child(summary).when(show_usage, |b| {
-		b.child(
-			column()
-				.gap(px(2.))
-				.opacity(if account.enabled { 1. } else { 0.45 })
-				.children(meters)
-				.children(credits),
-		)
-	});
+	let body = with_usage(summary, shell, account, colors, dates, needs_login);
 	let interactive = click_target(
 		body.id("menu-summary").aria_expanded(expanded),
 		format!("Activity for {name}"),

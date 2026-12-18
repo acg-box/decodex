@@ -527,8 +527,8 @@ impl Shell {
 		cx.notify();
 	}
 
-	pub(super) fn poll_reset_cards(&mut self, cx: &mut Context<Self>) {
-		#[cfg(target_os = "macos")]
+	#[cfg(target_os = "macos")]
+	fn start_reset_card_recovery(&mut self, cx: &mut Context<Self>) {
 		if self.reset_cards.recovery.is_none()
 			&& matches!(self.connection, super::ConnectionView::Online { .. })
 			&& let Some(profile) = self.reset_cards.profile.clone()
@@ -576,6 +576,11 @@ impl Shell {
 				}
 			}));
 		}
+	}
+
+	pub(super) fn poll_reset_cards(&mut self, cx: &mut Context<Self>) {
+		#[cfg(target_os = "macos")]
+		self.start_reset_card_recovery(cx);
 		if let Some((account, update)) =
 			self.reset_cards.updates.as_ref().and_then(|rx| rx.try_recv().ok())
 		{
@@ -722,6 +727,16 @@ enum ChipPhase {
 }
 
 impl MenuPalette {
+	fn settings() -> Self {
+		Self {
+			primary: ui_theme::rgb(ui_theme::TEXT),
+			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
+			date: ui_theme::rgb(ui_theme::WARNING),
+			accent: ui_theme::ColorScheme::current().usage_chart_ink(),
+			warning: ui_theme::rgb(ui_theme::WARNING),
+		}
+	}
+
 	fn chip(self, index: usize, phase: ChipPhase, enabled: bool) -> gpui::Stateful<gpui::Div> {
 		let dark = self.primary.r > 0.5;
 		let ink = match phase {
@@ -780,50 +795,24 @@ pub(super) fn menu_row(
 	render_row(shell, account, Some(palette), cx)
 }
 
-fn render_row(
-	shell: &Shell,
-	account: &AccountDto,
+struct CardRowView<'a> {
+	shell: &'a Shell,
+	account: &'a AccountDto,
+	state: &'a CardRow,
+	revision: EntityRevision,
+	details_complete: bool,
 	menu: Option<MenuPalette>,
-	cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-	let state = shell.reset_cards.rows.get(&account.account_id)?;
-	let notice = || {
-		let feedback = Feedback::warning(state.warning(menu.is_some(), Instant::now())?.to_owned());
-		ui_feedback::inline_feedback(
-			format!("reset-card-feedback-{}", account.account_id.as_str()),
-			"Reset cards",
-			&feedback,
-		)
-		.map(|notice| notice.into_any_element())
-	};
-	let Some(ResetCardInventoryResult::Available {
-		cards, details_complete, account_revision, ..
-	}) = &state.inventory
-	else {
-		return notice();
-	};
-	let mut descriptors: Vec<_> = cards
-		.iter()
-		.map(|card| card.descriptor)
-		.filter(|card| state.used_visible || !state.used.is_some_and(|(used, _)| used == *card))
-		.collect();
+}
 
-	if let Some((used, _)) = state.used
-		&& state.used_visible
-		&& !descriptors.contains(&used)
-	{
-		descriptors.push(used);
-	}
-
-	if descriptors.is_empty() {
-		return notice();
-	}
-
-	let mut chips = Vec::with_capacity(descriptors.len());
-
-	for (index, descriptor) in descriptors.into_iter().enumerate() {
+impl CardRowView<'_> {
+	fn chip(
+		&self,
+		index: usize,
+		descriptor: ResetCardDescriptorDto,
+		cx: &mut Context<Shell>,
+	) -> menu_strip::Chip {
+		let Self { shell, account, state, revision, details_complete, menu } = *self;
 		let account_id = account.account_id.clone();
-		let revision = *account_revision;
 		let armed = shell
 			.reset_cards
 			.confirmation
@@ -847,7 +836,7 @@ fn render_row(
 		};
 		let valid_card = !shell::account_needs_login(account)
 			&& !state.blocked
-			&& *details_complete
+			&& details_complete
 			&& account.account_revision == revision
 			&& !used
 			&& descriptor
@@ -893,13 +882,8 @@ fn render_row(
 		} else {
 			ChipPhase::Available
 		};
-		let palette = menu.unwrap_or_else(|| MenuPalette {
-			primary: ui_theme::rgb(ui_theme::TEXT),
-			secondary: ui_theme::rgb(ui_theme::TEXT_MUTED),
-			date: ui_theme::rgb(ui_theme::WARNING),
-			accent: ui_theme::ColorScheme::current().usage_chart_ink(),
-			warning: ui_theme::rgb(ui_theme::WARNING),
-		});
+
+		let palette = menu.unwrap_or_else(MenuPalette::settings);
 		let key_account = account_id.clone();
 		let button = palette
 			.chip(index, phase, enabled)
@@ -916,22 +900,7 @@ fn render_row(
 				move || format!("reset-card-{}-{index}", id.as_str())
 			})
 			.hover_hint(tip)
-			.child({
-				// Reserve both labels in one cell, as in the menu bar reset card.
-				let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
-				gpui::div()
-					.grid()
-					.grid_cols_max_content(1)
-					.text_center()
-					.font_features(ui_theme::tabular_figures())
-					.child(label().invisible().child(expiry))
-					.child(
-						label()
-							.invisible()
-							.child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())),
-					)
-					.child(label().child(title))
-			})
+			.child(chip_label(expiry, title))
 			.on_click(cx.listener(move |shell, _, _, cx| {
 				cx.stop_propagation();
 
@@ -948,8 +917,76 @@ fn render_row(
 					shell.tap_reset_card(key_account.clone(), descriptor, revision, cx);
 				}
 			}));
-		chips.push((descriptor, enabled, button));
+
+		(descriptor, enabled, button)
 	}
+}
+
+fn chip_label(expiry: String, title: String) -> gpui::Div {
+	// Reserve both labels in one cell, as in the menu bar reset card.
+	let label = || gpui::div().col_start(1).row_start(1).whitespace_nowrap();
+	gpui::div()
+		.grid()
+		.grid_cols_max_content(1)
+		.text_center()
+		.font_features(ui_theme::tabular_figures())
+		.child(label().invisible().child(expiry))
+		.child(label().invisible().child(format!("Use card ({}s)", CONFIRMATION_WINDOW.as_secs())))
+		.child(label().child(title))
+}
+
+fn render_row(
+	shell: &Shell,
+	account: &AccountDto,
+	menu: Option<MenuPalette>,
+	cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+	let state = shell.reset_cards.rows.get(&account.account_id)?;
+	let notice = || {
+		let feedback = Feedback::warning(state.warning(menu.is_some(), Instant::now())?.to_owned());
+		ui_feedback::inline_feedback(
+			format!("reset-card-feedback-{}", account.account_id.as_str()),
+			"Reset cards",
+			&feedback,
+		)
+		.map(|notice| notice.into_any_element())
+	};
+	let Some(ResetCardInventoryResult::Available {
+		cards, details_complete, account_revision, ..
+	}) = &state.inventory
+	else {
+		return notice();
+	};
+	let mut descriptors: Vec<_> = cards
+		.iter()
+		.map(|card| card.descriptor)
+		.filter(|card| state.used_visible || !state.used.is_some_and(|(used, _)| used == *card))
+		.collect();
+
+	if let Some((used, _)) = state.used
+		&& state.used_visible
+		&& !descriptors.contains(&used)
+	{
+		descriptors.push(used);
+	}
+
+	if descriptors.is_empty() {
+		return notice();
+	}
+
+	let row = CardRowView {
+		shell,
+		account,
+		state,
+		revision: *account_revision,
+		details_complete: *details_complete,
+		menu,
+	};
+	let chips = descriptors
+		.into_iter()
+		.enumerate()
+		.map(|(index, descriptor)| row.chip(index, descriptor, cx))
+		.collect();
 	let strip = if let Some(palette) = menu {
 		menu_strip::Strip { account: account.account_id.as_str().into(), chips, palette }
 			.into_any_element()

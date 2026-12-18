@@ -24,7 +24,7 @@ impl Artwork {
 			#[cfg(test)]
 			Self::Swatch(_) => (1., 0.94),
 			Self::Symbol(Close, ..) => (1., 0.9),
-			Self::Symbol(_, ..) => (0.9, 0.92),
+			Self::Symbol(..) => (0.9, 0.92),
 		};
 		(opacity * (1. - 0.3 * press), 1. - (1. - scale) * press)
 	}
@@ -119,6 +119,18 @@ struct State {
 }
 
 impl State {
+	fn new(symbol: Option<Artwork>) -> Self {
+		Self {
+			hovered: false,
+			pressed: false,
+			hover: Tween::panel_width(0.).duration(Duration::from_millis(160)),
+			press: Tween::new(0.).duration(Duration::from_millis(80)),
+			symbol,
+			previous: None,
+			replace: Tween::new(1.),
+		}
+	}
+
 	fn set_pressed(&mut self, pressed: bool, cx: &mut Context<Self>) {
 		if self.pressed != pressed {
 			ui_motion::begin_interaction();
@@ -131,15 +143,7 @@ impl State {
 impl RenderOnce for Button {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let id = Element::id(&self.base).expect("menu buttons have stable identifiers");
-		let state = window.use_keyed_state(id, cx, |_, _| State {
-			hovered: false,
-			pressed: false,
-			hover: Tween::panel_width(0.).duration(Duration::from_millis(160)),
-			press: Tween::new(0.).duration(Duration::from_millis(80)),
-			symbol: self.artwork,
-			previous: None,
-			replace: Tween::new(1.),
-		});
+		let state = window.use_keyed_state(id, cx, |_, _| State::new(self.artwork));
 		let now = cx.background_executor().now();
 		let (hover, press, replace, old, moving) = state.update(cx, |s, _| {
 			if !self.enabled {

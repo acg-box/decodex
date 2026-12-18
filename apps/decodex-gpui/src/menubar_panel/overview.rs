@@ -183,6 +183,38 @@ impl Render for Overview {
 	}
 }
 
+impl Summary {
+	fn render(&self, colors: MenuColors) -> AnyElement {
+		render_overview(
+			&self.metrics,
+			self.chart
+				.as_ref()
+				.map(|chart| chart.render(colors, "menu-overview-usage").into_any_element()),
+			colors,
+		)
+	}
+}
+
+fn render_overview(
+	metrics: &[(&'static str, String)],
+	chart: Option<AnyElement>,
+	colors: MenuColors,
+) -> AnyElement {
+	let metrics = ["Total tokens", "Daily peak", "Streak", "Longest task"].map(|name| {
+		metrics
+			.iter()
+			.find(|(label, _)| *label == name)
+			.cloned()
+			.unwrap_or_else(|| (name, "—".into()))
+	});
+	column()
+		.gap(px(4.))
+		.px(px(2.))
+		.child(metrics::grid(&metrics, colors).debug_selector(|| "menu-overview-metrics".into()))
+		.children(chart)
+		.into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -278,36 +310,4 @@ mod tests {
 		assert!(window.debug_bounds("menu-overview-usage").is_none());
 		panel.read_with(window, |p, _| assert!(p.overview.data.is_none()));
 	}
-}
-
-impl Summary {
-	fn render(&self, colors: MenuColors) -> AnyElement {
-		render_overview(
-			&self.metrics,
-			self.chart
-				.as_ref()
-				.map(|chart| chart.render(colors, "menu-overview-usage").into_any_element()),
-			colors,
-		)
-	}
-}
-
-fn render_overview(
-	metrics: &[(&'static str, String)],
-	chart: Option<AnyElement>,
-	colors: MenuColors,
-) -> AnyElement {
-	let metrics = ["Total tokens", "Daily peak", "Streak", "Longest task"].map(|name| {
-		metrics
-			.iter()
-			.find(|(label, _)| *label == name)
-			.cloned()
-			.unwrap_or_else(|| (name, "—".into()))
-	});
-	column()
-		.gap(px(4.))
-		.px(px(2.))
-		.child(metrics::grid(&metrics, colors).debug_selector(|| "menu-overview-metrics".into()))
-		.children(chart)
-		.into_any_element()
 }

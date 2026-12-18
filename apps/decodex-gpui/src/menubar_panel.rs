@@ -150,7 +150,7 @@ impl MenuLayout {
 
 #[derive(Clone, PartialEq)]
 enum Login {
-	Choose(Option<AccountDto>),
+	Choose(Option<Rc<AccountDto>>),
 	Active,
 }
 
@@ -244,7 +244,7 @@ impl MenuBarPanel {
 
 	fn choose_login(&mut self, account: Option<AccountDto>, cx: &mut Context<Self>) {
 		self.notice = None;
-		self.login = Some(Login::Choose(account));
+		self.login = Some(Login::Choose(account.map(Rc::new)));
 		cx.notify();
 	}
 
@@ -397,6 +397,207 @@ impl MenuBarPanel {
 		}
 	}
 
+	fn login_methods(
+		&self,
+		account: Option<Rc<AccountDto>>,
+		live: bool,
+		panel_entity: WeakEntity<Self>,
+	) -> Div {
+		let mut buttons = div().flex().gap(px(6.));
+		for (id, title, method) in [
+			("menu-login-browser", "Browser", AccountLoginMethod::BrowserRedirect),
+			("menu-login-code", "Device code", AccountLoginMethod::DeviceCode),
+		] {
+			let panel = panel_entity.clone();
+			let target = account.clone();
+			let button = div()
+				.id(id)
+				.when(live, |b| {
+					b.track_focus(
+						&self.login_focus
+							[if method == AccountLoginMethod::BrowserRedirect { 1 } else { 2 }],
+					)
+				})
+				.flex_1()
+				.rounded(px(5.))
+				.py(px(4.))
+				.text_center()
+				.text_size(typography::text_size(11.))
+				.when(method == AccountLoginMethod::BrowserRedirect, |b| {
+					b.bg(self.colors.accent())
+						.text_color(self.colors.detail_colors().on_usage_chart_ink())
+				})
+				.when(method == AccountLoginMethod::DeviceCode, |b| {
+					b.bg(self.colors.secondary.opacity(0.16))
+				})
+				.child(title);
+			buttons = buttons.child(
+				accessible(button, title, live, move |_, cx| {
+					let _ = panel.update(cx, |p, cx| {
+						let _ = p.shell.update(cx, |s, sx| {
+							if let Some(a) = &target {
+								if s.account_login_task.is_none() {
+									s.account_login_target = Some(a.account_id.clone());
+								}
+								s.start_account_login(
+									super::account_login_start(
+										method,
+										Some((
+											a.account_id.clone(),
+											a.account_revision,
+											super::account_login_recovery_operation_id(a),
+										)),
+									),
+									sx,
+								);
+							} else {
+								s.start_account_enrollment(method, sx);
+							}
+						});
+						p.login = Some(Login::Active);
+						cx.notify();
+					});
+				})
+				.when(!live, |b| b.opacity(1.)),
+			);
+		}
+		buttons
+	}
+
+	fn login_links(&self, live: bool) -> Div {
+		let mut buttons = ui_theme::inline_action_group().w_full();
+		for (id, title, copy) in [
+			("menu-copy-login", "Copy link", true),
+			("menu-open-login", "Open sign-in page", false),
+		] {
+			let target = self.shell.clone();
+			buttons = buttons.child(
+				accessible(
+					div()
+						.id(id)
+						.when(live, |b| b.track_focus(&self.login_focus[if copy { 1 } else { 2 }]))
+						.flex_1()
+						.py(px(3.))
+						.text_center()
+						.text_size(typography::text_size(11.))
+						.text_color(self.colors.accent())
+						.child(title),
+					title,
+					live,
+					move |_, cx| {
+						let _ = target.update(cx, |s, sx| {
+							if copy {
+								s.copy_account_login_value(sx)
+							} else {
+								s.open_account_login_url(sx)
+							}
+						});
+					},
+				)
+				.when(!live, |b| b.opacity(1.))
+				.link(self.colors.accent()),
+			);
+		}
+		buttons
+	}
+
+	fn login_overlay(
+		&self,
+		frame: modal::DialogFrame,
+		actions: usize,
+		panel: WeakEntity<Self>,
+		cards: &Rc<RefCell<Vec<MenuCard>>>,
+	) -> modal::Layer {
+		let (visible, layers) = frame;
+		let focus = self.login_focus[..actions].to_vec();
+		let keyboard = panel.clone();
+		let width = px(244. * (0.98 + 0.02 * visible));
+		let stages = modal::Stages {
+			width,
+			layers: layers
+				.into_iter()
+				.enumerate()
+				.map(|(i, (view, opacity, live))| {
+					let content = self
+						.login_dialog(view, live, panel.clone())
+						.w_full()
+						.relative()
+						.left(px((1. - opacity) * 1.65))
+						.opacity(opacity)
+						.when(!live, |d| d.child(div().absolute().inset_0().occlude()));
+					let layer = modal::Layer::underlay(
+						if live {
+							"menu-dialog-actions".into()
+						} else {
+							gpui::ElementId::from(("menu-outgoing-stage", i))
+						},
+						!live,
+						content,
+					);
+					(opacity, layer.into_any_element())
+				})
+				.collect(),
+		};
+		let mut overlay = div()
+			.id("menu-sign-in-dialog")
+			.on_key_down(move |e: &KeyDownEvent, w, cx| match e.keystroke.key.as_str() {
+				"escape" => {
+					cx.stop_propagation();
+					if !e.is_held && !focus.is_empty() {
+						let _ = keyboard.update(cx, |p, cx| p.dismiss_dialog(cx));
+					}
+				},
+				"tab" => {
+					cx.stop_propagation();
+					if !focus.is_empty() {
+						let index = focus.iter().position(|f| f.is_focused(w)).unwrap_or(0);
+						let next = if e.keystroke.modifiers.shift {
+							(index + focus.len() - 1) % focus.len()
+						} else {
+							(index + 1) % focus.len()
+						};
+						w.focus(&focus[next], cx);
+					}
+				},
+				_ => {},
+			})
+			.col_start(1)
+			.row_start(1)
+			.p(px(6.))
+			.flex()
+			.items_center()
+			.justify_center()
+			.occlude()
+			.child(div().w(width).opacity(visible).child(card_with_opacity(
+				cards,
+				16.,
+				true,
+				visible,
+				div().rounded(px(16.)).bg(self.colors.dialog).child(stages),
+			)));
+		if let Some(trap) = &self.dialog_motion.trap {
+			overlay = overlay.track_focus(trap).tab_stop(false);
+		}
+		modal::Layer::dialog(overlay)
+	}
+
+	fn panel_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) -> FocusHandle {
+		// Key events with no focused GPUI element stop at the window dispatch
+		// root. Give each opening a starting point outside the tab order.
+		let root_focus = self
+			.root_focus
+			.get_or_insert_with(|| {
+				let focus = cx.focus_handle().tab_stop(false);
+				window.focus(&focus, cx);
+				focus
+			})
+			.clone();
+		if window.focused(cx).is_none() {
+			window.focus(&root_focus, cx);
+		}
+		root_focus
+	}
+
 	fn login_dialog(&self, view: modal::View, live: bool, panel_entity: WeakEntity<Self>) -> Div {
 		let title = if view.identity.is_some() { "Sign in again" } else { "Add account" };
 		let stop = panel_entity.clone();
@@ -433,65 +634,7 @@ impl MenuBarPanel {
 				}),
 		);
 		if let Login::Choose(account) = view.stage {
-			let mut buttons = div().flex().gap(px(6.));
-			for (id, title, method) in [
-				("menu-login-browser", "Browser", AccountLoginMethod::BrowserRedirect),
-				("menu-login-code", "Device code", AccountLoginMethod::DeviceCode),
-			] {
-				let panel = panel_entity.clone();
-				let target = account.clone();
-				let button = div()
-					.id(id)
-					.when(live, |b| {
-						b.track_focus(
-							&self.login_focus
-								[if method == AccountLoginMethod::BrowserRedirect { 1 } else { 2 }],
-						)
-					})
-					.flex_1()
-					.rounded(px(5.))
-					.py(px(4.))
-					.text_center()
-					.text_size(typography::text_size(11.))
-					.when(method == AccountLoginMethod::BrowserRedirect, |b| {
-						b.bg(self.colors.accent())
-							.text_color(self.colors.detail_colors().on_usage_chart_ink())
-					})
-					.when(method == AccountLoginMethod::DeviceCode, |b| {
-						b.bg(self.colors.secondary.opacity(0.16))
-					})
-					.child(title);
-				buttons = buttons.child(
-					accessible(button, title, live, move |_, cx| {
-						let _ = panel.update(cx, |p, cx| {
-							let _ = p.shell.update(cx, |s, sx| {
-								if let Some(a) = &target {
-									if s.account_login_task.is_none() {
-										s.account_login_target = Some(a.account_id.clone());
-									}
-									s.start_account_login(
-										super::account_login_start(
-											method,
-											Some((
-												a.account_id.clone(),
-												a.account_revision,
-												super::account_login_recovery_operation_id(a),
-											)),
-										),
-										sx,
-									);
-								} else {
-									s.start_account_enrollment(method, sx);
-								}
-							});
-							p.login = Some(Login::Active);
-							cx.notify();
-						});
-					})
-					.when(!live, |b| b.opacity(1.)),
-				);
-			}
-			return body.child(buttons);
+			return body.child(self.login_methods(account, live, panel_entity));
 		}
 		if let Some(f) = view.feedback {
 			body = body.child(label(f.message, 11.).text_color(ui_theme::rgb(f.tone.color())));
@@ -539,42 +682,7 @@ impl MenuBarPanel {
 			);
 		}
 		if view.link {
-			let mut buttons = ui_theme::inline_action_group().w_full();
-			for (id, title, copy) in [
-				("menu-copy-login", "Copy link", true),
-				("menu-open-login", "Open sign-in page", false),
-			] {
-				let target = self.shell.clone();
-				buttons = buttons.child(
-					accessible(
-						div()
-							.id(id)
-							.when(live, |b| {
-								b.track_focus(&self.login_focus[if copy { 1 } else { 2 }])
-							})
-							.flex_1()
-							.py(px(3.))
-							.text_center()
-							.text_size(typography::text_size(11.))
-							.text_color(self.colors.accent())
-							.child(title),
-						title,
-						live,
-						move |_, cx| {
-							let _ = target.update(cx, |s, sx| {
-								if copy {
-									s.copy_account_login_value(sx)
-								} else {
-									s.open_account_login_url(sx)
-								}
-							});
-						},
-					)
-					.when(!live, |b| b.opacity(1.))
-					.link(self.colors.accent()),
-				);
-			}
-			body = body.child(buttons);
+			body = body.child(self.login_links(live));
 		}
 
 		body
@@ -584,19 +692,7 @@ impl MenuBarPanel {
 impl Render for MenuBarPanel {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let Some(entity) = self.shell.upgrade() else { return div() };
-		// Key events with no focused GPUI element stop at the window dispatch
-		// root. Give each opening a starting point outside the tab order.
-		let root_focus = self
-			.root_focus
-			.get_or_insert_with(|| {
-				let focus = cx.focus_handle().tab_stop(false);
-				window.focus(&focus, cx);
-				focus
-			})
-			.clone();
-		if window.focused(cx).is_none() {
-			window.focus(&root_focus, cx);
-		}
+		let root_focus = self.panel_focus(window, cx);
 		if self.appearance.is_none() {
 			self.colors = MenuColors::current(window);
 			self.appearance = Some(cx.observe_window_appearance(window, |panel, window, cx| {
@@ -647,13 +743,15 @@ impl Render for MenuBarPanel {
 			let rows = entity.update(cx, |s, sx| {
 				self.rows.list(
 					s,
-					panel.clone(),
-					self.colors,
-					&self.quota_dates,
-					&self.scroll,
-					&cards,
-					&extent,
-					frame.is_none(),
+					rows::ListLayout {
+						panel: panel.clone(),
+						colors: self.colors,
+						dates: &self.quota_dates,
+						scroll: &self.scroll,
+						cards: &cards,
+						extent: &extent,
+						cache_summaries: frame.is_none(),
+					},
 					sx,
 				)
 			});
@@ -675,77 +773,8 @@ impl Render for MenuBarPanel {
 				blocked,
 				body.col_start(1).row_start(1).opacity(dim),
 			));
-		if let Some((visible, layers)) = frame {
-			let focus = self.login_focus[..actions].to_vec();
-			let keyboard = panel.clone();
-			let width = px(244. * (0.98 + 0.02 * visible));
-			let stages = modal::Stages {
-				width,
-				layers: layers
-					.into_iter()
-					.enumerate()
-					.map(|(i, (view, opacity, live))| {
-						let content = self
-							.login_dialog(view, live, panel.clone())
-							.w_full()
-							.relative()
-							.left(px((1. - opacity) * 1.65))
-							.opacity(opacity)
-							.when(!live, |d| d.child(div().absolute().inset_0().occlude()));
-						let layer = modal::Layer::underlay(
-							if live {
-								"menu-dialog-actions".into()
-							} else {
-								gpui::ElementId::from(("menu-outgoing-stage", i))
-							},
-							!live,
-							content,
-						);
-						(opacity, layer.into_any_element())
-					})
-					.collect(),
-			};
-			let mut overlay = div()
-				.id("menu-sign-in-dialog")
-				.on_key_down(move |e: &KeyDownEvent, w, cx| match e.keystroke.key.as_str() {
-					"escape" => {
-						cx.stop_propagation();
-						if !e.is_held && !focus.is_empty() {
-							let _ = keyboard.update(cx, |p, cx| p.dismiss_dialog(cx));
-						}
-					},
-					"tab" => {
-						cx.stop_propagation();
-						if !focus.is_empty() {
-							let index = focus.iter().position(|f| f.is_focused(w)).unwrap_or(0);
-							let next = if e.keystroke.modifiers.shift {
-								(index + focus.len() - 1) % focus.len()
-							} else {
-								(index + 1) % focus.len()
-							};
-							w.focus(&focus[next], cx);
-						}
-					},
-					_ => {},
-				})
-				.col_start(1)
-				.row_start(1)
-				.p(px(6.))
-				.flex()
-				.items_center()
-				.justify_center()
-				.occlude()
-				.child(div().w(width).opacity(visible).child(card_with_opacity(
-					&cards,
-					16.,
-					true,
-					visible,
-					div().rounded(px(16.)).bg(self.colors.dialog).child(stages),
-				)));
-			if let Some(trap) = &self.dialog_motion.trap {
-				overlay = overlay.track_focus(trap).tab_stop(false);
-			}
-			body = body.child(modal::Layer::dialog(overlay));
+		if let Some(frame) = frame {
+			body = body.child(self.login_overlay(frame, actions, panel.clone(), &cards));
 		}
 		let details = self.notice_motion.frame(self.notice.as_ref(), panel, window, cx);
 		let callback = self.layout.clone();
@@ -1334,7 +1363,12 @@ mod tests {
 		fs::set_permissions(config, fs::Permissions::from_mode(0o600)).unwrap();
 		let profile = decodex_protocol::ClientProfile::load(&root, None).unwrap();
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
-		let (panel, window) = cx.add_window_view(|_, cx| MenuBarPanel::new(shell.downgrade(), cx));
+		let dismissed = Rc::new(Cell::new(false));
+		let signal = dismissed.clone();
+		let (panel, window) = cx.add_window_view(|_, cx| {
+			MenuBarPanel::new(shell.downgrade(), cx)
+				.with_dismiss(Rc::new(move |_| signal.set(true)))
+		});
 		shell.update(window, |s, cx| {
 			s.account_login =
 				Some(Arc::new(crate::account_login::AccountLoginController::new(profile)));
@@ -1374,6 +1408,10 @@ mod tests {
 			};
 			let title = window.debug_bounds(label).unwrap();
 			assert!((title.center().x - status.center().x).abs() <= px(1.));
+			if let Some(open) = window.debug_bounds("menu-diagnostics") {
+				window.simulate_click(open.center(), Default::default());
+				assert!(dismissed.get(), "opening Diagnostics dismisses the menu");
+			}
 		}
 		let add = window.debug_bounds("menu-add").unwrap();
 		window.simulate_click(add.center(), Default::default());
@@ -1397,6 +1435,14 @@ mod tests {
 		window.simulate_resize(gpui::size(px(WIDTH), px(101.)));
 		window.update(draw_current_frame);
 		let measured = layout.borrow().clone().unwrap();
+		assert_eq!(measured.window_size(None), measured.size);
+		let mut expanding = measured.clone();
+		let expanded = measured.size.height + px(36.);
+		expanding.disclosure_height = Some(expanded);
+		assert_eq!(expanding.window_size(None).height, expanded);
+		let previous = gpui::size(measured.size.width, expanded + px(10.));
+		assert_eq!(expanding.window_size(Some(previous)), previous);
+		assert_eq!(measured.window_size(Some(previous)), measured.size);
 		let last = measured.cards.last().unwrap();
 		assert!(last.bounds.bottom() > last.clip.bottom());
 		assert!(last.bounds.bottom() <= measured.size.height);
