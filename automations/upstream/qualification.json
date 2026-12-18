@@ -1393,7 +1393,7 @@
     "limits": "Native checks use temporary homes and loopback providers. Timing comparisons use synthetic history and a local signed runtime. They cannot predict user latency."
   },
   "diagnostic_self_tests": {
-    "decodex_source_revision": "https://github.com/acg-box/decodex/commit/d6d46fdb455c2daf144522a23c5e7ecd9ae003bd",
+    "decodex_source_revision": "https://github.com/acg-box/decodex/commit/26266fb2c3a73d2eca13b29af16398158326706a",
     "source_commit": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
     "upstream_main_reviewed": "137c8858bf9db9b120d68c4b96ac8f54fa4eb2b2",
     "scope": "The signed runtime and its schema are unchanged. The desktop, service and CLI use protocol 4.30 to distinguish simulations from live checks.",
@@ -1407,15 +1407,16 @@
       "native_diagnostics": 1,
       "bootstrap": 7,
       "cli_integration": 2,
-      "architecture": 10
+      "architecture": 10,
+      "timeline_groups": 26
     },
     "test_executable_sha256": {
-      "decodex_cli": "e7045ce417384d193b7f60d8fe61532aff6c1d2ea9bb45fe2f66d2eef4d8e57d",
-      "decodex_gpui": "309581f6d423ffb187f083946f976e3e5f2625c04c7df49d1b3ac78799140229",
+      "decodex_cli": "89904866fde73cd189684cfbbfc2b7be2655a444846e0983fb229d5c097ae7ce",
+      "decodex_gpui": "300d60a45bd03a9dece16ac01b066800dbeb86736b1b9fa410a370e13b62080d",
       "decodex_protocol": "45da91964b98c25f24812ce9e99b0bcf83b152d8fab24bf1e327de0c4fa51e9a",
-      "decodex_runtime": "511a21a7e6ea7485f83cf4d3b24bd281bdd4b40ec975acbe22a3a7b720f9ab79"
+      "decodex_runtime": "a8a881e9f4894b8807d498f9227ac50ba1ef600692e752d09227c104652fd65e"
     },
-    "observed": "An isolated EGM installation produced missing, enabled, disabled and enabled states. A temporary store rejected altered bytes. Codex archived and restored a test conversation. A delegated task produced the expected reply from a child with the correct parent. The account fixture received no additional model requests.",
+    "observed": "An isolated EGM installation produced missing, enabled, disabled and enabled states. A temporary store rejected altered bytes. Codex archived and restored a test conversation. A delegated task produced the expected reply from a child with the correct parent. The account fixture received no additional model requests. The local fixture rejected an unknown route, an unsupported media type, an empty body and an oversized body. Only the first delegation request triggered a child.",
     "limits": "The plugin check requires a running Codex session and does not test individual skills. A successful simulation cannot prove the integrity of user files or the availability of a remote model."
   }
 }
