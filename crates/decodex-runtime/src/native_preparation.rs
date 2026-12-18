@@ -1,4 +1,5 @@
 //! One daemon-owned native preflight, independent of account HTTP observations.
+#[cfg(unix)] use std::os::unix::fs::MetadataExt as _;
 use std::{
 	future::Future,
 	path::{Path, PathBuf},
@@ -14,6 +15,7 @@ use tokio::{
 use crate::{
 	account_launch::AttestedAppServerProfile, account_service::AccountService, startup_trace::Phase,
 };
+#[cfg(target_os = "macos")] use decodex_components::{ComponentStore, RuntimeLock};
 
 #[derive(Clone)]
 pub(crate) enum PreparationState {
@@ -35,6 +37,7 @@ impl NativePreparation {
 
 	pub(crate) fn state(&self) -> PreparationState {
 		self.retry_after_replacement();
+
 		self.0.state.borrow().clone()
 	}
 
@@ -44,19 +47,25 @@ impl NativePreparation {
 		if !matches!(*self.0.state.borrow(), PreparationState::Unavailable(Some(_))) {
 			return;
 		}
+
 		self.0.state.send_if_modified(|state| {
 			let PreparationState::Unavailable(Some(publication)) = state else { return false };
+
 			if !publication.replaced() {
 				return false;
 			}
+
 			*state = PreparationState::Pending;
+
 			true
 		});
 	}
 
 	pub(crate) async fn profile(&self) -> Option<AttestedAppServerProfile> {
 		let mut state = self.0.state.subscribe();
+
 		self.retry_after_replacement();
+
 		let completed =
 			state.wait_for(|state| !matches!(state, PreparationState::Pending)).await.ok()?;
 
@@ -82,38 +91,50 @@ impl NativePreparation {
 		}
 	}
 
-	async fn prepare_until_stop<F: Future<Output = Option<AttestedAppServerProfile>>>(
+	async fn prepare_until_stop<F>(
 		self,
 		mut stop: Receiver<bool>,
 		mut prepare: impl FnMut() -> F,
 		installation: impl Fn() -> Option<Arc<Publication>>,
-	) {
+	) where
+		F: Future<Output = Option<AttestedAppServerProfile>>,
+	{
 		loop {
 			let attempted = installation();
 			// Drain the bounded preflight even if shutdown starts, so its child and
 			// immutable executable snapshot stay under the daemon's ownership.
 			let profile = prepare().await;
+
 			if *stop.borrow() {
 				self.0.state.send_replace(PreparationState::Unavailable(None));
+
 				return;
 			}
+
 			if let Some(profile) = profile {
 				self.0.state.send_replace(PreparationState::Ready(Arc::new(profile)));
+
 				let _ = stop.wait_for(|stop| *stop).await;
+
 				return;
 			}
 
 			let mut changes = self.0.state.subscribe();
+
 			self.0.state.send_replace(PreparationState::Unavailable(attempted));
+
 			tokio::select! {
 				_ = stop.wait_for(|stop| *stop) => {
 					self.0.state.send_replace(PreparationState::Unavailable(None));
+
 					return;
 				},
 				_ = changes.wait_for(|state| matches!(state, PreparationState::Pending)) => {},
 			}
+
 			if *stop.borrow() {
 				self.0.state.send_replace(PreparationState::Unavailable(None));
+
 				return;
 			}
 		}
@@ -129,29 +150,6 @@ impl From<AttestedAppServerProfile> for NativePreparation {
 	}
 }
 
-struct Inputs {
-	root: PathBuf,
-	accounts: Arc<AccountService>,
-}
-
-impl Inputs {
-	async fn attest(&self) -> Option<AttestedAppServerProfile> {
-		let root = self.root.clone();
-		let profile = task::spawn_blocking(move || {
-			let _phase = Phase::new("executable_attestation");
-			AttestedAppServerProfile::attest(root, Duration::from_secs(30)).ok()
-		})
-		.await
-		.ok()
-		.flatten()?;
-		self.accounts
-			.attest_callback_capability(profile.account_callback_attestation())
-			.await
-			.ok()?
-			.then_some(profile)
-	}
-}
-
 /// File identities trigger another full attestation after an installer publishes a
 /// replacement. They do not participate in validation or grant native access.
 pub(crate) struct Publication(Vec<(PathBuf, Option<(u64, u64)>)>);
@@ -163,6 +161,7 @@ impl Publication {
 					.into_iter()
 					.map(|path| {
 						let id = Self::identity(&path);
+
 						(path, id)
 					})
 					.collect(),
@@ -178,8 +177,8 @@ impl Publication {
 
 	#[cfg(unix)]
 	fn identity(path: &Path) -> Option<(u64, u64)> {
-		use std::os::unix::fs::MetadataExt as _;
 		let entry = path.symlink_metadata().ok()?;
+
 		Some((entry.dev(), entry.ino()))
 	}
 
@@ -189,10 +188,39 @@ impl Publication {
 	}
 }
 
+struct Inputs {
+	root: PathBuf,
+	accounts: Arc<AccountService>,
+}
+impl Inputs {
+	async fn attest(&self) -> Option<AttestedAppServerProfile> {
+		let root = self.root.clone();
+		let profile = task::spawn_blocking(move || {
+			let _phase = Phase::new("executable_attestation");
+
+			AttestedAppServerProfile::attest(root, Duration::from_secs(30)).ok()
+		})
+		.await
+		.ok()
+		.flatten()?;
+
+		self.accounts
+			.attest_callback_capability(profile.account_callback_attestation())
+			.await
+			.ok()?
+			.then_some(profile)
+	}
+}
+
+struct Inner {
+	state: Sender<PreparationState>,
+	inputs: Mutex<Option<Inputs>>,
+}
+
 #[cfg(target_os = "macos")]
 fn published_installation() -> Option<Arc<Publication>> {
-	use decodex_components::{ComponentStore, RuntimeLock};
 	let store = ComponentStore::for_user().ok()?;
+
 	Publication::capture(store.publication_paths(&RuntimeLock::embedded().ok()?))
 }
 
@@ -201,13 +229,12 @@ fn published_installation() -> Option<Arc<Publication>> {
 	None
 }
 
-struct Inner {
-	state: Sender<PreparationState>,
-	inputs: Mutex<Option<Inputs>>,
-}
-
 #[cfg(test)]
 mod tests {
+	#[cfg(unix)] use std::{
+		fs,
+		sync::atomic::{AtomicUsize, Ordering},
+	};
 	use std::{
 		future,
 		sync::{Arc, Mutex},
@@ -219,6 +246,7 @@ mod tests {
 		task,
 	};
 
+	#[cfg(unix)] use crate::native_preparation::Publication;
 	use crate::{
 		account_launch::process::tests,
 		native_preparation::{Inner, NativePreparation, PreparationState},
@@ -305,15 +333,11 @@ mod tests {
 	#[cfg(unix)]
 	#[tokio::test]
 	async fn querying_a_replaced_component_runs_one_full_preflight_before_admission() {
-		use super::Publication;
-		use std::{
-			fs,
-			sync::atomic::{AtomicUsize, Ordering},
-		};
-
 		let temp = tempfile::tempdir().unwrap();
 		let installed = temp.path().join("installed");
+
 		fs::create_dir(&installed).unwrap();
+
 		let calls = Arc::new(AtomicUsize::new(0));
 		let counter = calls.clone();
 		let profile = tests::ordinary_runtime_fixture_profile(temp.path());
@@ -329,10 +353,12 @@ mod tests {
 				let attempt = counter.fetch_add(1, Ordering::SeqCst);
 				let profile = profile.clone();
 				let wait = (attempt == 1).then(|| retry.take().unwrap());
+
 				async move {
 					match wait {
 						Some(wait) => {
 							wait.await.unwrap();
+
 							Some(profile)
 						},
 						None => None,
@@ -343,23 +369,34 @@ mod tests {
 		));
 
 		changes.changed().await.unwrap();
+
 		assert!(preparation.profile().await.is_none());
 		assert!(preparation.profile().await.is_none());
 		assert_eq!(calls.load(Ordering::SeqCst), 1);
+
 		fs::rename(&installed, temp.path().join("previous")).unwrap();
+
 		assert!(preparation.profile().await.is_none());
+
 		fs::create_dir(&installed).unwrap();
+
 		let mut user_action = std::pin::pin!(preparation.profile());
+
 		future::poll_fn(|cx| {
 			assert!(user_action.as_mut().poll(cx).is_pending());
+
 			Poll::Ready(())
 		})
 		.await;
+
 		assert!(matches!(preparation.state(), PreparationState::Pending));
+
 		release.send(()).unwrap();
+
 		assert!(user_action.await.is_some());
 		assert!(preparation.profile().await.is_some());
 		assert_eq!(calls.load(Ordering::SeqCst), 2);
+
 		stop.send_replace(true);
 		task.await.unwrap();
 	}

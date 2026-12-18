@@ -1,10 +1,6 @@
 //! Local cold recovery and background publication of unsent desktop inputs.
 #[path = "agent_draft_merge.rs"] mod merge;
 #[path = "agent_ordinary_storage.rs"] mod ordinary;
-#[cfg(test)]
-#[path = "agent_reconnect_queue_tests.rs"]
-mod reconnect;
-
 use std::{
 	collections::BTreeSet,
 	iter,
@@ -17,9 +13,12 @@ use crate::shell::agent_surface::drafts::{
 	Render, Window, px,
 };
 use crate::{
-	shell::agent_surface::drafts::{
-		AgentSurface, BTreeMap, ClientProfile, Context, Drafts, EntityId, PendingCommand, Task,
-		WireText, execution_intent::Intents,
+	shell::agent_surface::{
+		DELIVERY_UNCONFIRMED,
+		drafts::{
+			AgentSurface, BTreeMap, ClientProfile, Context, Drafts, EntityId, PendingCommand, Task,
+			WireText, execution_intent::Intents,
+		},
 	},
 	ui_feedback::Feedback,
 };
@@ -28,7 +27,6 @@ use decodex_protocol::{
 	DesktopDraftDocument, DesktopMessage, DesktopMessageState, DesktopPendingDraft,
 	DesktopProfileDraft, DesktopPromptEditDraft, IdempotencyKey,
 };
-
 // Preserve absence separately from a failed bounded conversion.
 trait TransposeOption<T> {
 	fn transpose_option(self) -> Option<Option<T>>;
@@ -114,7 +112,6 @@ impl Storage {
 		state
 	}
 }
-
 impl Default for Storage {
 	fn default() -> Self {
 		#[cfg(not(test))]
@@ -123,8 +120,10 @@ impl Default for Storage {
 			if let Some(root) = std::env::var_os("DECODEX_VISUAL_DRAFT_ROOT") {
 				return Self::open(ClientDraftStore::open_at(std::path::Path::new(&root)));
 			}
+
 			Self::open(ClientDraftStore::open_default())
 		}
+
 		#[cfg(test)]
 		{
 			Self::empty()
@@ -140,21 +139,27 @@ impl AgentSurface {
 	) {
 		self.forget_navigation_conversation(work);
 		self.remember_draft_document(cx);
+
 		for profile in self.draft_profiles.storage.document.profiles.values_mut() {
 			profile.forget_conversation(work);
 		}
+
 		if self.draft_profiles.active.is_some()
 			&& let Some(mut live) = self.capture_draft_document(cx)
 		{
 			live.forget_conversation(work);
 			self.apply_drafts(Drafts::from_document(live, self.command_epoch), cx);
 		}
+
 		self.history = self.history.take().filter(|(owner, _)| owner != work);
+
 		self.timeline.older_history.remove(work);
 		self.timeline.native_cache.retain(|(owner, _), _| owner != work);
+
 		if self.timeline.native.binding.as_ref().is_some_and(|binding| binding.work == work) {
 			self.timeline.native = Default::default();
 		}
+
 		self.timeline.scroll.remove(work);
 		// Profile switches saved these editors to the document. Restore from that
 		// cleaned owner instead of retaining another copy of deleted content.
@@ -176,6 +181,7 @@ impl AgentSurface {
 			!snapshot.connection_initializing && old.runtime_source == snapshot.runtime_source
 		});
 		let before = profile.messages.len();
+
 		profile.messages.retain(|_, message| {
 			let (DesktopMessageState::Failed, Some(owner), Some(thread)) =
 				(message.state, message.owner.as_ref(), message.thread_id.as_ref())
@@ -189,6 +195,7 @@ impl AgentSurface {
 				None =>
 					previous.and_then(|old| old.work_items.iter().find(|work| work.id == owner)),
 			};
+
 			!closed.is_some_and(|work| work.codex_thread_id.as_deref() == Some(thread.as_str()))
 		});
 
@@ -551,6 +558,7 @@ impl AgentSurface {
 			Some(mut draft) => {
 				let storage = &mut self.draft_profiles.storage;
 				let editor = (scope.clone(), draft.composer.work_id.clone());
+
 				if storage.observed_editor.as_ref() == Some(&editor)
 					&& draft.composer.work_id.is_some()
 					&& let Some(saved) = storage.document.profiles.get(&scope)
@@ -559,7 +567,9 @@ impl AgentSurface {
 					// Keep the last explicit navigation as the shared cold-start hint.
 					draft = merge::show_editor(draft, saved);
 				}
+
 				storage.observed_editor = Some(editor);
+
 				for composer in iter::once(&draft.composer).chain(draft.parked.values()) {
 					if let (Some(work), Some(thread)) = (&composer.work_id, &composer.thread_id) {
 						self.draft_profiles
@@ -914,7 +924,7 @@ impl Drafts {
 		});
 
 		if result.uncertain {
-			result.feedback = Feedback::warning(crate::shell::agent_surface::DELIVERY_UNCONFIRMED);
+			result.feedback = Feedback::warning(DELIVERY_UNCONFIRMED);
 		}
 
 		result
@@ -978,6 +988,9 @@ mod prompt_handback_tests;
 #[path = "agent_prompt_send_wire_tests.rs"]
 mod prompt_send_tests;
 #[cfg(test)]
+#[path = "agent_reconnect_queue_tests.rs"]
+mod reconnect;
+#[cfg(test)]
 mod tests {
 	use std::os::unix::fs::OpenOptionsExt as _;
 
@@ -994,7 +1007,7 @@ mod tests {
 		},
 		tests,
 	};
-	use decodex_protocol::AgentActionDto;
+	use decodex_protocol::{AgentActionDto, AgentSnapshotResult::Available};
 
 	#[gpui::test]
 	fn new_conversation_draft_restores_without_creating_work(cx: &mut gpui::TestAppContext) {
@@ -1007,7 +1020,9 @@ mod tests {
 			s.workspace.new_conversation_workspace = Some("folder".into());
 			s.workspace.new_conversation_permissions =
 				Some(decodex_protocol::PermissionMode::ApproveForMe);
+
 			let draft_id = s.selected.clone().unwrap();
+
 			s.draft_profiles.execution.change(draft_id, |choice| {
 				choice.service_tier = Some(decodex_protocol::ServiceTier::priority());
 			});
@@ -1024,6 +1039,7 @@ mod tests {
 			s.selected = s.root_id();
 
 			let (_service, profile, _) = tests::profiles();
+
 			s.composer.update(cx, |input, cx| input.set_content("", cx));
 			s.draft_profiles.saved.push((profile.clone(), restored));
 			s.bind_profile(Some(profile), cx);
@@ -1601,8 +1617,6 @@ mod tests {
 	fn cold_start_restores_the_parked_new_draft_only_when_the_saved_chat_is_gone(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use decodex_protocol::AgentSnapshotResult::Available;
-
 		let (_service, profile, _) = tests::profiles();
 		let directory = tempfile::tempdir().unwrap();
 		let root = directory.path().canonicalize().unwrap().join("desktop");
@@ -1610,58 +1624,85 @@ mod tests {
 		let surface = cx.new(AgentSurface::new);
 		let (active, draft) = surface.update(cx, |s, cx| {
 			s.draft_profiles.storage = Storage::open(Ok(store.clone()));
+
 			s.bind_drafts(Some(&profile), cx);
 			s.visual_workspace_fixture(cx);
-			let snapshot = s.snapshot.as_mut().unwrap();
-			snapshot.work_items.retain(|work| work.id == "agent");
-			snapshot.work_items[0].codex_thread_id = Some("thread-agent".into());
-			snapshot.dependencies.clear();
 
+			let snapshot = s.snapshot.as_mut().unwrap();
+
+			snapshot.work_items.retain(|work| work.id == "agent");
+
+			snapshot.work_items[0].codex_thread_id = Some("thread-agent".into());
+
+			snapshot.dependencies.clear();
 			s.new_work_conversation(cx);
+
 			let draft = s.selected.clone().unwrap();
+
 			s.composer.update(cx, |input, cx| input.set_content("New idea", cx));
 			s.open_page("agent", cx);
 			s.composer.update(cx, |input, cx| input.set_content("Saved reply", cx));
 			s.save_draft_document(cx);
+
 			(s.snapshot.clone().unwrap(), draft)
 		});
+
 		cx.run_until_parked();
 
 		let mut empty = active.clone();
+
 		empty.work_items.clear();
+
 		let mut loading = empty.clone();
+
 		loading.connection_initializing = true;
+
 		let restored = cx.new(AgentSurface::new);
+
 		restored.update(cx, |s, cx| {
 			s.draft_profiles.storage = Storage::open(ClientDraftStore::open_at(&root));
+
 			s.bind_profile(Some(profile.clone()), cx);
 			s.apply_refreshed_snapshot(Ok(Available(loading)), cx);
+
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Saved reply");
+
 			s.apply_refreshed_snapshot(Ok(Available(active)), cx);
+
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Saved reply");
 			assert!(s.composer_unavailable_reason().is_none());
 		});
+
 		drop(restored);
 
 		let reopened = cx.new(AgentSurface::new);
+
 		reopened.update(cx, |s, cx| {
 			s.draft_profiles.storage = Storage::open(ClientDraftStore::open_at(&root));
+
 			s.bind_profile(Some(profile.clone()), cx);
+
 			assert_eq!(s.selected.as_deref(), Some("agent"));
+
 			s.apply_refreshed_snapshot(Ok(Available(empty.clone())), cx);
 			s.apply_refreshed_snapshot(Ok(Available(empty)), cx);
+
 			assert!(s.is_new_conversation());
 			assert_eq!(s.selected.as_ref(), Some(&draft));
 			assert_eq!(s.composer.read(cx).content(), "New idea");
 			assert!(s.composer_unavailable_reason().is_none());
 			assert!(s.submission.command.is_none() && s.submission.waiting.is_none());
+
 			s.save_draft_document(cx);
 		});
+
 		cx.run_until_parked();
+
 		let document = DesktopDraftDocument::decode(&store.load().unwrap().payload).unwrap();
 		let saved = &document.profiles[&profile.draft_scope_key()];
+
 		assert_eq!(saved.composer.work_id.as_ref().unwrap().as_str(), draft);
 		assert_eq!(saved.composer.text, "New idea");
 		assert_eq!(saved.parked["agent"].text, "Saved reply");
@@ -1746,36 +1787,46 @@ mod tests {
 				.unwrap();
 		let mut second_app = cx.new_app();
 		let (first, first_cx) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		first.update(first_cx, |s, cx| {
 			s.draft_profiles.storage = Storage::open(Ok(store.clone()));
+
 			s.bind_drafts(Some(&profile), cx);
 			s.visual_workspace_fixture(cx);
+
 			let target = &mut s.snapshot.as_mut().unwrap().work_items[1];
+
 			target.parent_goal_id = None;
 			target.codex_thread_id = Some("adopted-thread".into());
+
 			s.open_page("release", cx);
 			s.composer.update(cx, |input, cx| input.set_content("Chat draft", cx));
 			s.save_draft_document(cx);
 		});
+
 		first_cx.run_until_parked();
 
 		let snapshot = first.read_with(first_cx, |s, _| s.snapshot.clone().unwrap());
 		let (second, second_cx) = second_app.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		second.update(second_cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.draft_profiles.storage = Storage::open(Ok(store.clone()));
+
 			s.bind_drafts(Some(&profile), cx);
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
 			s.open_navigation_conversation("release", cx);
+
 			assert_eq!(s.composer.read(cx).content(), "Chat draft");
 		});
-
 		first.update(first_cx, |s, cx| {
 			s.open_navigation_conversation("agent", cx);
 			s.composer.update(cx, |input, cx| input.set_content("Assistant draft", cx));
+
 			s.uncertain = true;
 			s.submission.pending = Some(super::PendingCommand {
 				owner: Some("agent".into()),
@@ -1788,8 +1839,10 @@ mod tests {
 				attachments: None,
 				references: None,
 			});
+
 			s.save_draft_document(cx);
 		});
+
 		first_cx.run_until_parked();
 
 		second.update(second_cx, |s, cx| {
@@ -1802,37 +1855,59 @@ mod tests {
 				.or_default()
 				.composer
 				.text = "Other profile".into();
+
 			s.save_draft_document(cx);
 		});
+
 		second_cx.run_until_parked();
+
 		let synced = store.load().unwrap();
 		let synchronized = DesktopDraftDocument::decode(&synced.payload).unwrap();
 		let shared = &synchronized.profiles[&profile.draft_scope_key()];
+
 		assert_eq!(shared.composer.work_id.as_ref().unwrap().as_str(), "agent");
 		assert_eq!(shared.parked["release"].text, "Chat draft");
+
 		second.update(second_cx, |s, cx| {
 			assert_eq!(s.selected.as_deref(), Some("release"));
 			assert_eq!(s.composer_manager.as_deref(), Some("release"));
 			assert_eq!(s.composer.read(cx).content(), "Chat draft");
 			assert!(s.uncertain);
 			assert_eq!(s.submission.pending.as_ref().unwrap().owner.as_deref(), Some("agent"));
+
 			s.save_draft_document(cx);
 		});
 		second_cx.run_until_parked();
+
 		assert_eq!(store.load().unwrap().revision, synced.revision);
+
+		verify_second_window_selection(second, second_cx);
+	}
+
+	fn verify_second_window_selection(
+		second: gpui::Entity<AgentSurface>,
+		second_cx: &mut gpui::VisualTestContext,
+	) {
 		second.update(second_cx, |s, cx| {
 			s.forget_deleted_conversation("flow", cx);
+
 			assert_eq!(s.composer_manager.as_deref(), Some("release"));
+
 			s.open_navigation_conversation("agent", cx);
+
 			assert_eq!(s.composer.read(cx).content(), "Assistant draft");
+
 			s.open_navigation_conversation("release", cx);
 			s.forget_deleted_conversation("release", cx);
+
 			let mut active = s.snapshot.clone().unwrap();
+
 			active.work_items.retain(|work| work.id != "release");
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(active)),
 				cx,
 			);
+
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Assistant draft");
 			assert!(!s.draft_profiles.texts.contains_key("release"));
@@ -2288,13 +2363,20 @@ mod message_tests {
 
 			let snapshot = s.snapshot.clone().unwrap();
 			let mut missing = snapshot.clone();
+
 			missing.work_items.retain(|work| work.id != "agent");
+
 			missing.connection_initializing = true;
+
 			s.retire_archived_messages(&missing, cx);
+
 			assert_eq!(s.retained_messages().len(), 4);
+
 			missing.connection_initializing = false;
 			missing.runtime_source = Some(EntityId::new("another-runtime").unwrap());
+
 			s.retire_archived_messages(&missing, cx);
+
 			assert_eq!(s.retained_messages().len(), 4);
 
 			let mut archived = snapshot;
@@ -2320,7 +2402,9 @@ mod message_tests {
 				.unwrap()
 				.codex_thread_id = Some("prior-thread".into());
 			missing.runtime_source = archived.runtime_source;
+
 			s.retire_archived_messages(&missing, cx);
+
 			assert_eq!(s.retained_messages().len(), 2);
 			assert_eq!(s.composer.read(cx).content(), "Keep the current editor");
 		});

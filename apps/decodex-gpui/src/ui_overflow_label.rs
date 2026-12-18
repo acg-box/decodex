@@ -65,12 +65,6 @@ pub(crate) struct OverflowLine {
 	start: Entity<Motion>,
 	reduced: bool,
 }
-struct Motion {
-	started: Instant,
-	active: bool,
-	offset: f32,
-	returning: ui_motion::Tween,
-}
 impl OverflowLine {
 	pub(crate) fn new_active(
 		id: ElementId,
@@ -107,7 +101,9 @@ impl OverflowLine {
 			if state.active != active {
 				state.started = Instant::now();
 				state.returning = ui_motion::Tween::new(state.offset);
+
 				state.returning.target(0., Instant::now());
+
 				state.active = active;
 			}
 		});
@@ -141,16 +137,19 @@ impl OverflowLine {
 			0.
 		} else if active && distance > 1. {
 			ui_motion::request_frame(window, cx);
+
 			offset(elapsed, distance)
 		} else {
 			let value = returning;
+
 			if moving {
 				ui_motion::request_frame(window, cx);
 			}
+
 			value
 		};
-		self.start.update(cx, |state, _| state.offset = x);
 
+		self.start.update(cx, |state, _| state.offset = x);
 		window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
 			window.paint_layer(|window| {
 				let _ = self.line.paint(
@@ -166,6 +165,12 @@ impl OverflowLine {
 	}
 }
 
+struct Motion {
+	started: Instant,
+	active: bool,
+	offset: f32,
+	returning: ui_motion::Tween,
+}
 fn offset(elapsed: f32, distance: f32) -> f32 {
 	let travel = (distance / 28.).max(0.7);
 	let phase = (elapsed - 0.5).max(0.) % (travel * 2. + 2.4);

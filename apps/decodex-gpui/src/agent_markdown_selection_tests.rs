@@ -1,8 +1,11 @@
 //! Select what the reader sees across rich-text block boundaries.
 use gpui::{
-	ClipboardItem, Context, IntoElement, MouseButton, ParentElement as _, Render, Styled as _,
-	TestAppContext, VisualTestContext, Window,
+	ClipboardItem, Context, Entity, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+	ScrollDelta, ScrollEvent, ScrollSource, Styled as _, TestAppContext, TouchPhase,
+	VisualTestContext, Window,
 };
+
+use crate::{composer_input::Copy, shell::agent_surface::markdown::CODE_BLOCK_GAP};
 
 struct Preview {
 	text: String,
@@ -21,6 +24,7 @@ impl Render for Preview {
 #[gpui::test]
 fn whole_blocks_keep_markers_after_another_paragraph(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	for (source, selector, expected) in [
 		("Before.\n\n## Heading\n\nAfter.", "selection-preview-1", "## Heading"),
 		("Before.\n\n- Book\n\nAfter.", "selection-preview-1-0-text-0", "- Book"),
@@ -103,6 +107,7 @@ fn copy_drag(
 #[gpui::test]
 fn one_drag_selects_multiple_paragraphs_in_both_directions(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (preview, visual) = cx.add_window_view(|_, _| Preview {
 		text: "First **paragraph**.\n\nSecond 中文 paragraph.\n\nThird paragraph.".into(),
 		process: false,
@@ -129,6 +134,7 @@ fn one_drag_selects_multiple_paragraphs_in_both_directions(cx: &mut TestAppConte
 #[gpui::test]
 fn selection_crosses_lists_and_code_without_copying_controls(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		text: "Before.\n\n- First item\n- Second item\n\n```rs\nlet book = \"茶\";\n```\n\nAfter."
 			.into(),
@@ -146,6 +152,7 @@ fn selection_crosses_lists_and_code_without_copying_controls(cx: &mut TestAppCon
 #[gpui::test]
 fn selection_preserves_table_cells_and_quote_paragraphs(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		text: "> First quote.\n>\n> Second quote.\n\n| Book | Pages |\n|---|---|\n| Dune | 100 |\n\nDone.".into(),
 		process: false,
@@ -172,9 +179,12 @@ fn explicit_outputs_share_the_source_frame_and_other_fences_remain_separate(
 		"**输出：**\n\n",
 		"```text\nreview\n```",
 	);
+
 	for process in [false, true] {
 		let (_, visual) = cx.add_window_view(|_, _| Preview { text: SOURCE.into(), process });
+
 		draw(visual);
+
 		let [first, output, second, independent, command, labeled_output] = [
 			"code-block-selection-preview-0",
 			"code-block-selection-preview-1",
@@ -189,16 +199,20 @@ fn explicit_outputs_share_the_source_frame_and_other_fences_remain_separate(
 			visual.debug_bounds("markdown-code-example-selection-preview-0").unwrap();
 		let labeled_example =
 			visual.debug_bounds("markdown-code-example-selection-preview-4").unwrap();
+
 		for (frame, source, result) in
 			[(first_example, first, output), (labeled_example, command, labeled_output)]
 		{
 			assert_eq!(frame.intersect(&source), source);
 			assert_eq!(frame.intersect(&result), result);
 		}
+
 		assert!(first_example.intersect(&second).is_empty());
 		assert!(visual.debug_bounds("markdown-code-example-selection-preview-2").is_none());
 		assert_eq!(output.top() - first.bottom(), gpui::px(1.));
-		let independent_gap = super::CODE_BLOCK_GAP + gpui::px(2.);
+
+		let independent_gap = CODE_BLOCK_GAP + gpui::px(2.);
+
 		assert_eq!(second.top() - output.bottom(), independent_gap);
 		assert_eq!(independent.top() - second.bottom(), independent_gap);
 		assert_eq!(command.top() - independent.bottom(), independent_gap);
@@ -212,6 +226,7 @@ fn table_alignment_keeps_visible_cells_selectable_and_limits_wrapping_width(
 	cx: &mut TestAppContext,
 ) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (preview, visual) = cx.add_window_view(|_, _| Preview {
 		text: "| Book | Pages |\n|:---|---:|\n| Dune | 100 |\n| Example | This longer cell wraps across more than one line at the available column width. |".into(),
 		process: false,
@@ -221,11 +236,13 @@ fn table_alignment_keeps_visible_cells_selectable_and_limits_wrapping_width(
 
 	let number = visual.debug_bounds("selection-preview-0-1-1").expect("right-aligned text");
 	let column = visual.debug_bounds("cell-selection-preview-0-1-1").expect("number column");
+
 	assert!(number.left() > column.center().x);
 	assert!(number.right() < column.right());
 
 	let wrapped = visual.debug_bounds("selection-preview-0-2-1").expect("wrapped text");
 	let column = visual.debug_bounds("cell-selection-preview-0-2-1").expect("wrapped column");
+
 	assert!(wrapped.size.height > number.size.height);
 	assert!(wrapped.right() < column.right());
 
@@ -238,30 +255,46 @@ fn table_alignment_keeps_visible_cells_selectable_and_limits_wrapping_width(
 	});
 
 	let table_right = column.right();
+
 	preview.update(visual, |preview, cx| {
 		preview.text = "| Book | Pages |\n|:---|---:|\n| Dune | 100 |".into();
+
 		cx.notify();
 	});
+
 	draw(visual);
+
 	let header = visual.debug_bounds("cell-selection-preview-0-0-1").unwrap();
 	let number = visual.debug_bounds("cell-selection-preview-0-1-1").unwrap();
 	let short_table = visual.debug_bounds("table-selection-preview-0").unwrap();
+
 	assert_eq!(header.left(), number.left());
 	assert_eq!(header.right(), number.right());
 	assert_eq!(number.right(), short_table.right() - super::TABLE_PANE_INSET - gpui::px(1.));
 	assert!(short_table.right() < table_right, "a short table should fit its cells");
 
+	verify_table_alignment_after_reset(preview, visual, table_right);
+}
+
+fn verify_table_alignment_after_reset(
+	preview: Entity<Preview>,
+	visual: &mut VisualTestContext,
+	table_right: Pixels,
+) {
 	preview.update(visual, |preview, cx| {
-		preview.text = concat!(
-			"| Step | Where | What to confirm |\n",
-			"|---|---|---|\n",
-			"| Read | `release_notes.md` | The draft opens and the release heading is present. |\n",
-			"| Compare | Local Markdown preview | Headings, links, and code examples match the draft in the rendered view. |",
-		)
-		.into();
-		cx.notify();
-	});
+		    preview.text = concat!(
+			    "| Step | Where | What to confirm |\n",
+			    "|---|---|---|\n",
+			    "| Read | `release_notes.md` | The draft opens and the release heading is present. |\n",
+			    "| Compare | Local Markdown preview | Headings, links, and code examples match the draft in the rendered view. |",
+		    )
+		    .into();
+
+		    cx.notify();
+	    });
+
 	draw(visual);
+
 	let read = visual.debug_bounds("selection-preview-0-1-0").unwrap();
 	let compare = visual.debug_bounds("selection-preview-0-2-0").unwrap();
 	let filename = visual.debug_bounds("selection-preview-0-1-1").unwrap();
@@ -282,41 +315,56 @@ fn table_alignment_keeps_visible_cells_selectable_and_limits_wrapping_width(
 			"| `release_notes.md` | `release_notes.md` | `release_notes.md` | `release_notes.md` |",
 		)
 		.into();
+
 		cx.notify();
 	});
+
 	draw(visual);
+
 	let first_column = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
 	let last_column = visual.debug_bounds("cell-selection-preview-0-1-3").unwrap();
+
 	assert!(last_column.right() > table_right);
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let scrollbar = visual.debug_bounds("table-scrollbar-selection-preview-0").unwrap();
-	visual.simulate_event(gpui::ScrollEvent {
+
+	visual.simulate_event(ScrollEvent {
 		position: first_column.center(),
-		delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(-80.), gpui::px(0.))),
+		delta: ScrollDelta::Pixels(gpui::point(gpui::px(-80.), gpui::px(0.))),
 		modifiers: Default::default(),
-		touch_phase: gpui::TouchPhase::Moved,
-		source: gpui::ScrollSource::Pointer,
+		touch_phase: TouchPhase::Moved,
+		source: ScrollSource::Pointer,
 	});
+
 	draw(visual);
+
 	let first_scrolled = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
 	let last_scrolled = visual.debug_bounds("cell-selection-preview-0-1-3").unwrap();
+
 	assert!(first_scrolled.left() < first_column.left());
 	assert_eq!(
 		first_scrolled.left() - first_column.left(),
 		last_scrolled.left() - last_column.left()
 	);
+
 	visual.simulate_click(
 		gpui::point(scrollbar.left() + gpui::px(1.), scrollbar.center().y),
 		Default::default(),
 	);
+
 	draw(visual);
+
 	let first_reset = visual.debug_bounds("cell-selection-preview-0-1-0").unwrap();
+
 	assert!((first_reset.left() - first_column.left()).abs() <= gpui::px(2.));
 }
 
 #[gpui::test]
 fn shared_selection_survives_appends_and_stops_at_mouse_up(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (preview, visual) =
 		cx.add_window_view(|_, _| Preview { text: "First.\n\nSecond.".into(), process: false });
 
@@ -372,6 +420,7 @@ fn shared_selection_survives_appends_and_stops_at_mouse_up(cx: &mut TestAppConte
 #[gpui::test]
 fn links_still_open_on_click_but_never_during_cross_paragraph_selection(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		text: "[Read more](https://example.com/books).\n\nContinue reading.".into(),
 		process: false,
@@ -398,22 +447,28 @@ fn links_still_open_on_click_but_never_during_cross_paragraph_selection(cx: &mut
 #[gpui::test]
 fn bare_urls_open_from_their_visible_text_without_changing_copy(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		text: "https://example.com/文档_(one).".into(),
 		process: false,
 	});
+
 	draw(visual);
+
 	let line = visual.debug_bounds("selection-preview-0").unwrap();
+
 	visual.simulate_click(
 		gpui::point(line.left() + gpui::px(2.), line.top() + gpui::px(8.)),
 		Default::default(),
 	);
+
 	assert_eq!(visual.opened_url().as_deref(), Some("https://example.com/文档_(one)"));
 }
 
 #[gpui::test]
 fn clicking_blank_space_clears_the_whole_selection(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) =
 		cx.add_window_view(|_, _| Preview { text: "First.\n\nSecond.".into(), process: false });
 
@@ -438,6 +493,7 @@ fn clicking_blank_space_clears_the_whole_selection(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_diagram_shares_selection_with_the_surrounding_paragraphs(cx: &mut TestAppContext) {
 	cx.update(crate::composer_input::bind_keys);
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		text: "Before.\n\n```mermaid\nflowchart LR; A --> B\n```\n\nAfter.".into(),
 		process: false,
@@ -464,6 +520,7 @@ fn selected_words_copy_their_original_markdown_and_right_click_keeps_selection(
 	cx: &mut TestAppContext,
 ) {
 	cx.update(crate::composer_input::bind_keys);
+
 	for (source, expected) in [
 		("**Bold**\n\nAfter.", "**Bold**"),
 		("[Read](https://example.com/books)\n\nAfter.", "[Read](https://example.com/books)"),
@@ -482,7 +539,7 @@ fn selected_words_copy_their_original_markdown_and_right_click_keeps_selection(
 		visual.simulate_mouse_down(at, MouseButton::Right, Default::default());
 		visual.simulate_mouse_up(at, MouseButton::Right, Default::default());
 		// The native Edit menu dispatches this action directly to the focused view.
-		visual.dispatch_action(crate::composer_input::Copy);
+		visual.dispatch_action(Copy);
 		visual.update(|_, cx| {
 			assert_eq!(
 				cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),

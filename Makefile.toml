@@ -38,10 +38,6 @@ dependencies = ["prepare-node"]
 args    = ["scripts/audit_node_lock.py", "--runtime-only"]
 command = "python3"
 
-[tasks.audit-vstyle-rust]
-args    = ["scripts/vstyle_audit.py"]
-command = "python3"
-
 [tasks.prepare-node]
 args         = ["ci", "--ignore-scripts"]
 command      = "npm"
@@ -52,17 +48,17 @@ dependencies = ["audit-node-lock"]
 
 [tasks.check]
 clear        = true
-dependencies = ["audit-node", "build", "check-node", "check-rust", "fmt-check", "lint", "test"]
+dependencies = ["audit-node", "build", "typecheck", "check-rust", "lint", "fmt", "test"]
 
 [tasks.check-automations]
 clear = true
 dependencies = [
 	"audit-node",
 	"build",
-	"check-node",
+	"typecheck",
 	"check-rust-headless",
-	"fmt-check",
 	"lint-rust-headless",
+	"fmt",
 	"test-headless",
 ]
 
@@ -70,10 +66,10 @@ dependencies = [
 clear = true
 dependencies = [
 	"build",
-	"check-node",
+	"typecheck",
 	"check-rust-headless",
-	"fmt-check-sandboxed",
 	"lint-rust-headless",
+	"fmt-sandboxed",
 	"test-headless-sandboxed",
 ]
 
@@ -81,17 +77,14 @@ dependencies = [
 clear = true
 dependencies = [
 	"build",
-	"check-node",
+	"typecheck",
 	"check-rust",
-	"fmt-check-sandboxed",
 	"lint",
+	"fmt-sandboxed",
 	"test-sandboxed",
 ]
 
-[tasks.check-node]
-dependencies = ["check-node-types"]
-
-[tasks.check-node-types]
+[tasks.typecheck]
 args         = ["run", "check"]
 command      = "npm"
 cwd          = "site"
@@ -139,36 +132,25 @@ command = "cargo"
 [tasks.fmt]
 dependencies = ["fmt-rust", "fmt-toml"]
 
-[tasks.fmt-check]
-dependencies = ["fmt-rust-check", "fmt-toml-check"]
-
-[tasks.fmt-check-sandboxed]
-dependencies = ["fmt-rust-check-sandboxed", "fmt-toml-check"]
+[tasks.fmt-sandboxed]
+dependencies = ["fmt-rust-sandboxed", "fmt-toml"]
 
 [tasks.fmt-rust]
 args    = ["run", "nightly", "cargo", "fmt", "--all"]
 command = "rustup"
 
-[tasks.fmt-rust-check]
-args   = ["run", "nightly", "cargo", "fmt", "--all", "--", "--check"]
-extend = "fmt-rust"
-
-[tasks.fmt-rust-check-sandboxed]
-args    = ["--all", "--", "--check"]
+[tasks.fmt-rust-sandboxed]
+args    = ["--all"]
 command = "${DECODEX_TRUSTED_NIGHTLY_CARGO_FMT}"
 
 [tasks.fmt-toml]
 args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt"]
 command = "sh"
 
-[tasks.fmt-toml-check]
-args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --check"]
-command = "sh"
-
 # Lint
 
 [tasks.lint]
-dependencies = ["lint-rust"]
+dependencies = ["lint-rust", "lint-vstyle"]
 
 [tasks.lint-rust]
 args    = ["scripts/lint_rust_workspace.py"]
@@ -178,23 +160,16 @@ command = "python3"
 args    = ["scripts/lint_rust_workspace.py", "--headless"]
 command = "python3"
 
-# Fix
-
-[tasks.lint-fix]
-dependencies = ["lint-rust-fix"]
-
-[tasks.lint-rust-fix]
+[tasks.lint-vstyle]
 args = [
-	"clippy",
-	"--fix",
-	"--allow-dirty",
 	"--locked",
-	"--all-features",
-	"--all-targets",
+	"vstyle",
+	"tune",
+	"--language",
+	"rust",
 	"--workspace",
-	"--",
-	"-D",
-	"warnings",
+	"--all-features",
+	"--strict",
 ]
 command = "cargo"
 

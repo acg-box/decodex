@@ -61,7 +61,11 @@ use crate::{
 	},
 	application,
 };
-use decodex_core::DecodexRoot;
+use decodex_core::{
+	DecodexRoot,
+	agent_schedule::AgentWake,
+	assistant::{AssistantCommand, AssistantSettings, RagflowConnection},
+};
 use decodex_database::{AgentMisalignment, AgentOutputUpdate};
 use decodex_protocol::{
 	AgentActivityDto, AgentAsyncQuestionDto, AgentRequestedDecision, AgentTimelineContent,
@@ -85,15 +89,15 @@ impl FixtureFaults {
 				.write_all(
 					format!(
 						"{}\n",
-						serde_json::json!({"id":request["id"],"error":{"code":-32600,"message":"thread not found"}})
+						serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"thread not found"}})
 					)
 					.as_bytes(),
 				)
 				.await
 				.unwrap();
+
 			return Some(true);
 		}
-
 		if request["method"] == "turn/start"
 			&& (history["_turn_draining"] == true
 				|| (history["_capacity_draining"] == true
@@ -115,9 +119,11 @@ impl FixtureFaults {
 		}
 		if request["method"] == "thread/archive" && history["_archive_writer_busy"] == true {
 			let id = request["id"].clone();
-			let reply = serde_json::json!({"id":id,"error":{"code":-32600,
+			let reply = serde_json::json!({"id":id,"error":{"code":-32_600,
 				"message":"thread opaque thread/1 already has an active writer"}});
+
 			writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+
 			return Some(true);
 		}
 		if request["method"] == "thread/delete" {
@@ -125,7 +131,8 @@ impl FixtureFaults {
 				return Some(false);
 			}
 			if history["_delete_reject"] == true {
-				writer.write_all(format!("{}\n",serde_json::json!({"id":request["id"],"error":{"code":-32600,"message":"external writer owns this conversation"}})).as_bytes()).await.unwrap();
+				writer.write_all(format!("{}\n",serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"external writer owns this conversation"}})).as_bytes()).await.unwrap();
+
 				return Some(true);
 			}
 		}
@@ -134,20 +141,7 @@ impl FixtureFaults {
 				return Some(false);
 			}
 			if history["_archive_reject"] == true {
-				if history["_archive_peer_restored"] == true {
-					self.archived = false;
-				}
-
-				writer
-					.write_all(
-						format!(
-							"{}\n",
-							serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"restore rejected"}})
-						)
-						.as_bytes(),
-					)
-					.await
-					.unwrap();
+				self.respond_to_archive_peer(request, history, writer).await;
 
 				return Some(true);
 			}
@@ -200,6 +194,28 @@ impl FixtureFaults {
 		}
 
 		Self::respond_continuation(request, history, writer).await
+	}
+
+	async fn respond_to_archive_peer(
+		&mut self,
+		request: &Value,
+		history: &Value,
+		writer: &mut WriteHalf<DuplexStream>,
+	) {
+		if history["_archive_peer_restored"] == true {
+			self.archived = false;
+		}
+
+		writer
+			.write_all(
+				format!(
+					"{}\n",
+					serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"restore rejected"}})
+				)
+				.as_bytes(),
+			)
+			.await
+			.unwrap();
 	}
 
 	async fn respond_continuation(
@@ -421,6 +437,78 @@ fn fixture_turns_page(request: &Value, history: &Value) -> Value {
 	}
 
 	serde_json::json!({"data":turns,"nextCursor":null})
+}
+
+fn assert_agent_resume(params: &Value, thread: &str, summary: bool, board_default: bool) {
+	let endpoint = &params["config"]["mcp_servers.decodex"]["url"];
+
+	assert!(endpoint.as_str().is_some_and(|url| url.starts_with("http://127.0.0.1:")));
+
+	let mut expected = serde_json::json!({
+		"threadId": thread,
+		"excludeTurns": true,
+		"config": {
+			"features.guardian_recorded_items": false,
+			"tools.update_plan.enabled": true,
+			"features.realtime_conversation": true,
+			"mcp_servers.decodex": {"url":endpoint,"required":true,"default_tools_approval_mode":"approve","disabled_tools":["assistant_read","assistant_manage","assistant_memory"]}
+		}
+	});
+
+	if board_default {
+		expected["config"]["features.multi_agent_v2.enabled"] = true.into();
+	}
+	if summary {
+		expected["initialTurnsPage"] =
+			serde_json::json!({"limit":1,"sortDirection":"desc","itemsView":"summary"});
+	}
+
+	assert_eq!(params, &expected);
+}
+
+fn fixture_read_items(request: &Value, history: &Value) -> Value {
+	let p = &request["params"];
+	let rows: Vec<_> = history[p["threadId"].as_str().unwrap()]["thread"]["turns"]
+		.as_array()
+		.into_iter()
+		.flatten()
+		.filter(|t| t["id"] == p["turnId"])
+		.flat_map(|t| t["items"].as_array().into_iter().flatten())
+		.filter(|i| p["itemIds"].as_array().unwrap().contains(&i["id"]))
+		.map(|i| serde_json::json!({"turnId":p["turnId"], "item":i}))
+		.collect();
+
+	serde_json::json!({"data":rows})
+}
+
+fn update_fixture_turn(
+	request: &Value,
+	settings: &mut std::collections::HashMap<String, Value>,
+	turns: &mut u64,
+) -> Value {
+	let id = request["params"]["threadId"].as_str().unwrap();
+
+	if request["method"] == "thread/settings/update"
+		&& let Some(cwd) = request["params"].get("cwd")
+	{
+		settings.entry(id.to_owned()).or_insert_with(|| serde_json::json!({}))["cwd"] = cwd.clone();
+	}
+
+	if let Some(configured) = settings.get_mut(id) {
+		for (parameter, field) in [("model", "model"), ("effort", "reasoningEffort")] {
+			if let Some(value) = request["params"].get(parameter) {
+				configured[field] = value.clone();
+			}
+		}
+	}
+
+	if request["method"] == "turn/start" {
+		*turns += 1;
+
+		serde_json::json!({"turn":{"id":format!("opaque turn/{turns}")}})
+	} else {
+		serde_json::json!({})
+	}
 }
 
 #[tokio::test]
@@ -834,29 +922,6 @@ async fn asynchronous_questions_and_usage_are_observed_without_completing_or_wak
 	);
 }
 
-fn assert_agent_resume(params: &Value, thread: &str, summary: bool, board_default: bool) {
-	let endpoint = &params["config"]["mcp_servers.decodex"]["url"];
-	assert!(endpoint.as_str().is_some_and(|url| url.starts_with("http://127.0.0.1:")));
-	let mut expected = serde_json::json!({
-		"threadId": thread,
-		"excludeTurns": true,
-		"config": {
-			"features.guardian_recorded_items": false,
-			"tools.update_plan.enabled": true,
-			"features.realtime_conversation": true,
-			"mcp_servers.decodex": {"url":endpoint,"required":true,"default_tools_approval_mode":"approve","disabled_tools":["assistant_read","assistant_manage","assistant_memory"]}
-		}
-	});
-	if board_default {
-		expected["config"]["features.multi_agent_v2.enabled"] = true.into();
-	}
-	if summary {
-		expected["initialTurnsPage"] =
-			serde_json::json!({"limit":1,"sortDirection":"desc","itemsView":"summary"});
-	}
-	assert_eq!(params, &expected);
-}
-
 async fn fixture() -> (AgentCoordinator, UnboundedReceiver<Value>, TempDir) {
 	fixture_with_history(serde_json::json!({})).await
 }
@@ -864,21 +929,29 @@ async fn fixture() -> (AgentCoordinator, UnboundedReceiver<Value>, TempDir) {
 #[tokio::test]
 async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agents() {
 	let (mut agent, mut sent, _directory) = fixture().await;
+
 	agent.start_agent("project", "Inspect the project").await.unwrap();
+
 	complete(&mut agent, "project").await;
+
 	let project = agent.store.get_agent_work_item("project".into()).await.unwrap();
 	let ordinary = agent.work_thread_params(&project).await.unwrap();
 	let private = serde_json::json!(["assistant_read", "assistant_manage", "assistant_memory"]);
+
 	assert_eq!(ordinary["config"]["mcp_servers.decodex"]["disabled_tools"], private);
+
 	let common_instructions = ordinary["developerInstructions"].as_str().unwrap();
+
 	assert!(!common_instructions.contains("RAGFlow"));
 	assert!(!common_instructions.contains("assistant_memory"));
+
 	let assistant = agent
 		.store
 		.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
 		.await
 		.unwrap();
 	let personal = agent.work_thread_params(&assistant).await.unwrap();
+
 	assert!(personal["config"]["mcp_servers.decodex"]["url"].is_string());
 	assert!(personal["config"]["mcp_servers.decodex"].get("disabled_tools").is_none());
 	assert!(
@@ -888,17 +961,25 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 			.iter()
 			.any(|tool| tool["name"] == "assistant_memory")
 	);
+
 	let personal_instructions = personal["developerInstructions"].as_str().unwrap();
+
 	assert!(personal_instructions.starts_with(common_instructions));
 	assert!(personal_instructions.contains("RAGFlow"));
+
 	let project_context = agent.turn_application_context(&project, "project-thread").await.unwrap();
 	let assistant_context =
 		agent.turn_application_context(&assistant, "assistant-thread").await.unwrap();
+
 	assert_eq!(project_context["decodex_agent_skills"], assistant_context["decodex_agent_skills"]);
 	assert_eq!(project_context["decodex_agent_skills"]["kind"], "application");
+
 	let skills = project_context["decodex_agent_skills"]["value"].as_str().unwrap();
+
 	assert!(skills.contains("Use Elephant-Goldfish (EGM)") && skills.contains("Use Archify"));
+
 	while sent.try_recv().is_ok() {}
+
 	AgentCoordinator::create_conversation(
 		&agent.store,
 		"other-project",
@@ -913,12 +994,17 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	)
 	.await
 	.unwrap();
+
 	agent.wake_pending().await.unwrap();
+
 	let request =
 		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
+
 	assert_eq!(request["params"]["config"]["mcp_servers.decodex"]["disabled_tools"], private);
 	assert_eq!(request["params"]["developerInstructions"].as_str(), Some(common_instructions));
+
 	let other = agent.store.get_agent_work_item("other-project".into()).await.unwrap();
+
 	assert!(
 		agent
 			.assistant_tool(&other, "assistant_memory", &serde_json::json!({"operation":"status"}))
@@ -929,8 +1015,8 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 #[tokio::test]
 async fn automatic_personal_recall_is_scoped_and_does_not_block_on_unavailable_memory() {
-	use decodex_core::assistant::{AssistantCommand, AssistantSettings, RagflowConnection};
 	let (mut agent, _sent, _directory) = fixture().await;
+
 	agent
 		.store
 		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
@@ -938,7 +1024,9 @@ async fn automatic_personal_recall_is_scoped_and_does_not_block_on_unavailable_m
 		.unwrap();
 	agent.enqueue_user_message("personal", "start", "Start").await.unwrap();
 	agent.wake_pending().await.unwrap();
+
 	complete(&mut agent, "personal").await;
+
 	agent
 		.store
 		.apply_assistant_command(
@@ -961,7 +1049,9 @@ async fn automatic_personal_recall_is_scoped_and_does_not_block_on_unavailable_m
 		)
 		.await
 		.unwrap();
+
 	let item = agent.store.get_agent_work_item("personal".into()).await.unwrap();
+
 	agent
 		.store
 		.save_assistant_bootstrap(
@@ -971,19 +1061,28 @@ async fn automatic_personal_recall_is_scoped_and_does_not_block_on_unavailable_m
 		)
 		.await
 		.unwrap();
+
 	let (params, _) =
 		agent.dispatch_input(&item, "How do I prefer work updates?", &[], false).await.unwrap();
 	let memory = &params["additionalContext"]["decodex_personal_memory"];
+
 	assert_eq!(memory["kind"], "untrusted");
+
 	let evidence: Value = serde_json::from_str(memory["value"].as_str().unwrap()).unwrap();
+
 	assert_eq!(evidence["evidence"]["status"], "unavailable");
 	assert_eq!(params["input"][0]["text"], "How do I prefer work updates?");
 	assert_eq!(params["turnTrigger"], "user");
+
 	let (retry, _) = agent.dispatch_input(&item, "Retry the turn", &[], true).await.unwrap();
+
 	assert!(retry["additionalContext"].get("decodex_personal_memory").is_none());
+
 	let (sensitive, _) =
 		agent.dispatch_input(&item, "Use sk-proj-0123456789abcdef", &[], false).await.unwrap();
+
 	assert!(sensitive["additionalContext"].get("decodex_personal_memory").is_none());
+
 	AgentCoordinator::create_conversation(
 		&agent.store,
 		"project",
@@ -997,10 +1096,13 @@ async fn automatic_personal_recall_is_scoped_and_does_not_block_on_unavailable_m
 	)
 	.await
 	.unwrap();
+
 	agent.wake_pending().await.unwrap();
+
 	let project = agent.store.get_agent_work_item("project".into()).await.unwrap();
 	let (params, _) =
 		agent.dispatch_input(&project, "How do I prefer work updates?", &[], false).await.unwrap();
+
 	assert!(params["additionalContext"].get("decodex_personal_memory").is_none());
 }
 
@@ -1009,17 +1111,25 @@ async fn shared_process_agent_creation_uses_current_default_after_retirement() {
 	for inherited in [false, true] {
 		let make_model = |name: &str| serde_json::json!({"model":name,"displayName":name,"supportedReasoningEfforts":[{"reasoningEffort":"high"}],"defaultReasoningEffort":"high"});
 		let mut old = make_model("selected-model");
+
 		old["upgradeInfo"] = serde_json::json!({"model":"older-replacement","retirementAt":1});
+
 		let mut current = make_model("native-default");
+
 		current["isDefault"] = serde_json::json!(true);
+
 		if inherited {
 			current["supportedReasoningEfforts"] = serde_json::json!([]);
 			current["defaultReasoningEffort"] = Value::Null;
 		}
+
 		let (mut agent, mut sent, _home) =
 			fixture_with_history(serde_json::json!({"_models":[old,current]})).await;
+
 		agent.start_agent("first", "Keep this input").await.unwrap();
+
 		complete(&mut agent, "first").await;
+
 		AgentCoordinator::create_conversation(
 			&agent.store,
 			"second",
@@ -1033,17 +1143,22 @@ async fn shared_process_agent_creation_uses_current_default_after_retirement() {
 		)
 		.await
 		.unwrap();
+
 		agent.wake_pending().await.unwrap();
-		let requests: Vec<_> = std::iter::from_fn(|| sent.try_recv().ok()).collect();
+
+		let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
 		let starts: Vec<_> =
 			requests.iter().filter(|request| request["method"] == "thread/start").collect();
+
 		assert_eq!(starts.len(), 2);
 		assert!(starts.iter().all(|request| request["params"]["model"] == "native-default"));
+
 		if inherited {
 			assert!(starts.iter().all(|request| {
 				request["params"]["config"].get("model_reasoning_effort").is_none()
 			}));
 		}
+
 		assert_eq!(agent.config.model, "selected-model", "do not rewrite shared configuration");
 		assert_eq!(requests.iter().filter(|request| request["method"] == "turn/start").count(), 2);
 	}
@@ -1105,20 +1220,6 @@ async fn emit_fixture_review_events(
 	}
 }
 
-fn fixture_read_items(request: &Value, history: &Value) -> Value {
-	let p = &request["params"];
-	let rows: Vec<_> = history[p["threadId"].as_str().unwrap()]["thread"]["turns"]
-		.as_array()
-		.into_iter()
-		.flatten()
-		.filter(|t| t["id"] == p["turnId"])
-		.flat_map(|t| t["items"].as_array().into_iter().flatten())
-		.filter(|i| p["itemIds"].as_array().unwrap().contains(&i["id"]))
-		.map(|i| serde_json::json!({"turnId":p["turnId"], "item":i}))
-		.collect();
-	serde_json::json!({"data":rows})
-}
-
 async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedSender<Value>) {
 	let chat_root = tempfile::tempdir().unwrap();
 	let (reader, mut writer) = io::split(server_io);
@@ -1177,10 +1278,12 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 				serde_json::json!({"data":if !faults.deleted && history["_not_listed"] != true && request["params"]["archived"]==faults.archived {vec![serde_json::json!({"id":"opaque thread/1"})]} else {vec![]},"nextCursor":null}),
 			Some("thread/delete") => {
 				faults.deleted = true;
+
 				serde_json::json!({})
 			},
 			Some("thread/archive") => {
 				faults.archived = true;
+
 				serde_json::json!({})
 			},
 			Some("thread/unarchive") => {
@@ -1205,6 +1308,7 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 				let configured = settings.entry(id.to_owned()).or_insert_with(
 					|| serde_json::json!({"model":"selected-model","reasoningEffort":"high"}),
 				);
+
 				if let Some(cwd) = request["params"].get("cwd") {
 					configured["cwd"] = cwd.clone();
 				}
@@ -1223,31 +1327,8 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 
 				serde_json::json!({"thread":{"id":id},"model":configured["model"],"reasoningEffort":configured["reasoningEffort"]})
 			},
-			Some("turn/start" | "thread/settings/update") => {
-				let id = request["params"]["threadId"].as_str().unwrap();
-
-				if request["method"] == "thread/settings/update"
-					&& let Some(cwd) = request["params"].get("cwd")
-				{
-					settings.entry(id.to_owned()).or_insert_with(|| serde_json::json!({}))["cwd"] =
-						cwd.clone();
-				}
-				if let Some(configured) = settings.get_mut(id) {
-					for (parameter, field) in [("model", "model"), ("effort", "reasoningEffort")] {
-						if let Some(value) = request["params"].get(parameter) {
-							configured[field] = value.clone();
-						}
-					}
-				}
-
-				if request["method"] == "turn/start" {
-					turns += 1;
-
-					serde_json::json!({"turn":{"id":format!("opaque turn/{turns}")}})
-				} else {
-					serde_json::json!({})
-				}
-			},
+			Some("turn/start" | "thread/settings/update") =>
+				update_fixture_turn(&request, &mut settings, &mut turns),
 			_ => serde_json::json!({}),
 		};
 
@@ -1527,16 +1608,21 @@ async fn dependencies_block_turns_until_explicit_resolution() {
 #[tokio::test]
 async fn scheduled_project_duty_uses_native_automation_input_without_personal_assistant() {
 	let (mut coordinator, mut sent, _directory) = fixture().await;
+
 	coordinator.start_agent("maintenance", "Maintain the selected project").await.unwrap();
+
 	complete(&mut coordinator, "maintenance").await;
+
 	while sent.try_recv().is_ok() {}
+
 	let due = agent::now_micros().unwrap() + 60_000_000;
+
 	coordinator
 		.store
 		.schedule_agent_wake(
 			"maintenance".into(),
 			"daily".into(),
-			decodex_core::agent_schedule::AgentWake {
+			AgentWake {
 				id: "upstream".into(),
 				instruction: "REVIEW_FIXED_UPSTREAM_TARGET".into(),
 				authority_event_id: 0,
@@ -1547,8 +1633,10 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 		.await
 		.unwrap();
 	coordinator.check_due_followups(due).await.unwrap();
+
 	let mut submitted = None;
 	let mut evidence = None;
+
 	while let Ok(message) = sent.try_recv() {
 		if message["method"] == "turn/start" {
 			submitted = Some(message["params"].clone());
@@ -1557,7 +1645,9 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 			evidence = Some(message["params"].clone());
 		}
 	}
+
 	let submitted = submitted.expect("scheduled native turn");
+
 	assert_eq!(submitted["turnTrigger"], "automation");
 	assert_eq!(submitted["additionalContext"]["decodex_agent_skills"]["kind"], "application");
 	assert!(submitted["input"].as_array().unwrap().iter().all(|part| part["type"] != "text"));
@@ -1568,8 +1658,11 @@ async fn scheduled_project_duty_uses_native_automation_input_without_personal_as
 			.contains("REVIEW_FIXED_UPSTREAM_TARGET")
 	);
 	assert!(coordinator.store.assistant_state().await.unwrap().agent_id.is_none());
+
 	complete(&mut coordinator, "maintenance").await;
+
 	coordinator.check_due_followups(due + 1).await.unwrap();
+
 	assert!(
 		coordinator
 			.store
@@ -2211,6 +2304,7 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 		starts[0]["params"]["additionalContext"]["decodex_agent_skills"]["kind"],
 		"application"
 	);
+
 	for worker in [&first, &second] {
 		let mut worker_turns = starts
 			.iter()
@@ -2218,11 +2312,13 @@ async fn independent_workers_queue_then_wake_and_continue_same_identity() {
 				request["params"]["threadId"].as_str() == worker.codex_thread_id.as_deref()
 			})
 			.peekable();
+
 		assert!(worker_turns.peek().is_some());
 		assert!(worker_turns.all(|request| {
 			request["params"]["additionalContext"].get("decodex_agent_skills").is_none()
 		}));
 	}
+
 	assert_eq!(starts[4]["params"]["threadId"], serde_json::json!(first.codex_thread_id));
 	assert_eq!(starts[1]["params"]["effort"], "medium");
 	assert_eq!(starts[3]["params"]["threadId"], serde_json::json!(resumed.codex_thread_id));
@@ -2458,8 +2554,10 @@ async fn nested_managers_own_their_inbox_tools_and_workspace_directory() {
 	assert_eq!(starts[4]["params"]["threadSource"], "user");
 	assert!(starts[1..4].iter().all(|start| start["params"].get("threadSource").is_none()));
 	assert!(starts.iter().all(|start| start["params"].get("dynamicTools").is_none()));
+
 	for (index, start) in starts.iter().enumerate() {
 		let manager = index != 3;
+
 		assert_eq!(start["params"]["config"]["mcp_servers.decodex"].is_object(), manager);
 		assert_eq!(
 			start["params"]["developerInstructions"],
@@ -4770,6 +4868,7 @@ async fn first_message_creates_conversation_and_starts_exactly_once() {
 	assert_eq!(starts.len(), 1);
 	assert_eq!(starts[0]["params"]["input"][0]["text"], "Improve sidebar navigation");
 }
+
 #[tokio::test]
 async fn failed_thread_preparation_does_not_leave_a_creation_fence() {
 	let (mut agent, mut sent, _home) = fixture().await;
@@ -4779,13 +4878,15 @@ async fn failed_thread_preparation_does_not_leave_a_creation_fence() {
 			event_kind: "user_message".into(),
 			payload: serde_json::json!({"text":"Read the file","source":"user","options":{"permissionMode":"invalid"}}).to_string(),
 		}, None).await.unwrap();
+
 	assert!(agent.ensure_thread(&work).await.is_err());
+
 	let saved = agent.store.get_agent_work_item(work.id).await.unwrap();
+
 	assert_eq!(saved.dispatch_state, decodex_database::AgentDispatchState::Idle);
 	assert!(saved.codex_thread_id.is_none());
 	assert!(
-		!std::iter::from_fn(|| sent.try_recv().ok())
-			.any(|request| request["method"] == "thread/start")
+		!iter::from_fn(|| sent.try_recv().ok()).any(|request| request["method"] == "thread/start")
 	);
 }
 
@@ -4808,10 +4909,14 @@ async fn initial_permission_choice_applies_only_to_the_new_native_conversation()
 	.await
 	.unwrap();
 	let initial = agent.work_thread_params(&work).await.unwrap();
+
 	assert_eq!(initial["sandbox"], "danger-full-access");
 	assert_eq!(initial["approvalPolicy"], "never");
 	assert_eq!(initial["approvalsReviewer"], "user");
+
 	work.codex_thread_id = Some("already-created".into());
+
 	let existing = agent.work_thread_params(&work).await.unwrap();
+
 	assert_eq!(existing["sandbox"], agent.config.sandbox);
 }

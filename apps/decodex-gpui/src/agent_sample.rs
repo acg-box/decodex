@@ -2,12 +2,15 @@
 #[path = "agent_sample_request.rs"] mod request;
 #[path = "agent_prompt_suggestions.rs"] mod suggestions;
 
+use std::mem;
+
 use tokio::sync::watch::{self, Sender};
 
 use crate::shell::agent_surface::{
 	AgentSnapshotDto, AgentSurface, Context, EntityId, Task, WireText, unique_command,
 };
 use decodex_protocol::{AgentSamplePhase, AgentSampleStatus};
+use suggestions::Automatic;
 
 const NEXT_PROMPT: &str = "Suggest one useful next message that I could send in this conversation. \
 Write it from my perspective, in the language I have been using. Keep it concise and specific to \
@@ -25,7 +28,7 @@ pub(super) struct Panel {
 	task: Option<Task<()>>,
 	epoch: u64,
 	feedback: String,
-	automatic: suggestions::Automatic,
+	automatic: Automatic,
 }
 impl Panel {
 	fn busy(&self) -> bool {
@@ -49,7 +52,7 @@ impl AgentSurface {
 	pub(super) fn reset_sample(&mut self) {
 		self.sample = Panel {
 			epoch: self.sample.epoch.wrapping_add(1),
-			automatic: std::mem::take(&mut self.sample.automatic),
+			automatic: mem::take(&mut self.sample.automatic),
 			..Default::default()
 		};
 	}
@@ -69,9 +72,11 @@ impl AgentSurface {
 
 	fn open_prompt_suggestion(&mut self, cx: &mut Context<Self>) {
 		let Some(work) = self.selected.clone() else { return };
+
 		if self.sample.busy() || self.sample.work.as_ref() == Some(&work) {
 			return;
 		}
+
 		let Some(thread) = self
 			.snapshot
 			.as_ref()
@@ -81,11 +86,14 @@ impl AgentSurface {
 		else {
 			return;
 		};
+
 		self.reset_sample();
+
 		self.sample.work = Some(work);
 		self.sample.thread = Some(thread);
 		self.sample.prompt = Some(NEXT_PROMPT.into());
 		self.sample.feedback = "Reconnect to generate a suggestion.".into();
+
 		self.run_sample_request(cx);
 		cx.notify();
 	}
@@ -95,6 +103,7 @@ impl AgentSurface {
 		{
 			return None;
 		}
+
 		self.sample
 			.state
 			.as_ref()
@@ -141,7 +150,9 @@ impl AgentSurface {
 		if self.sample.busy() {
 			return;
 		}
+
 		let Some(text) = self.prompt_suggestion(cx).map(str::to_owned) else { return };
+
 		if self.composer.update(cx, |input, cx| input.append_recovered_text(&text, cx)) {
 			self.remember_draft_document(cx);
 			cx.notify();
@@ -152,13 +163,16 @@ impl AgentSurface {
 		if self.sample.busy() || !self.command_connection_ready() {
 			return;
 		}
+
 		let Some(previous) = self.prompt_suggestion(cx).map(str::to_owned) else { return };
 		let quoted = serde_json::to_string(&previous.chars().take(500).collect::<String>())
 			.expect("bounded suggestion text");
+
 		self.sample.previous = Some(previous);
 		self.sample.prompt = Some(format!(
 			"{NEXT_PROMPT}\n\nThe user requested a different suggestion. Choose another useful follow-up instead of repeating this previous suggestion: {quoted}"
 		));
+
 		self.run_sample_request(cx);
 	}
 
@@ -179,6 +193,7 @@ impl AgentSurface {
 		else {
 			return;
 		};
+
 		self.sample.epoch = self.sample.epoch.wrapping_add(1);
 		self.sample.state = None;
 		self.sample.feedback = "Generating suggestion…".into();

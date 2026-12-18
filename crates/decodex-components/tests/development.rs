@@ -6,6 +6,7 @@ use reqwest as _;
 use semver as _;
 use serde as _;
 use serde_json as _;
+use serde_json::Value;
 use sha2 as _;
 
 use decodex_codex as _;
@@ -49,7 +50,7 @@ fn fixed_commit_import_explicit_reinstall_and_wrong_commit_rejection() {
 	store.reinstall(&lock, |_| {}).expect("explicit schema repair from exact artifact");
 
 	let mut helpers = vec!["bin/codex-code-mode-host", "codex-path/rg"];
-	let metadata: serde_json::Value = serde_json::from_slice(
+	let metadata: Value = serde_json::from_slice(
 		&fs::read(artifact.join("codex-package.json")).expect("package metadata"),
 	)
 	.expect("metadata JSON");

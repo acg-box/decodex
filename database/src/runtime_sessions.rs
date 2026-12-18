@@ -5,7 +5,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
 	RoleProfileRole, SqliteStore, StoreError,
-	account_lifecycle::{self, sql_error},
+	account_lifecycle::{self},
 };
 use decodex_core::{
 	AccountId, AccountState, ConversationId, MAX_PROVIDER_THREAD_ID_BYTES, ProcessExecutionEpochId,
@@ -323,7 +323,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if let Some(stored_sha) = transaction
 				.query_row(
@@ -332,7 +332,7 @@ impl SqliteStore {
 					|row| row.get::<_, String>(0),
 				)
 				.optional()
-				.map_err(sql_error)?
+				.map_err(account_lifecycle::sql_error)?
 			{
 				if stored_sha != request_sha256 {
 					return Err(StoreError::IdempotencyConflict);
@@ -344,7 +344,7 @@ impl SqliteStore {
 					rejection: None,
 				};
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(PrepareConversationProcessGenerationOutcome::Replayed(readback));
 			}
@@ -376,7 +376,7 @@ impl SqliteStore {
 						now
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			let readback = ConversationProcessGenerationReadback {
 				request,
@@ -384,7 +384,7 @@ impl SqliteStore {
 				rejection: None,
 			};
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(PrepareConversationProcessGenerationOutcome::Fresh(
 				FreshConversationProcessGeneration {
@@ -419,7 +419,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if let Some(existing_key) = transaction
 				.query_row(
@@ -428,12 +428,12 @@ impl SqliteStore {
 					|row| row.get::<_, Option<String>>(0),
 				)
 				.optional()
-				.map_err(sql_error)?
+				.map_err(account_lifecycle::sql_error)?
 				.flatten()
 			{
 				let readback = read_thread_fence(&transaction, &fence.runtime_session_id)?;
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return if existing_key == key && fence_matches(&readback, &fence) {
 					Ok(FenceRuntimeSessionThreadStartOutcome::Replayed(readback))
@@ -483,7 +483,7 @@ impl SqliteStore {
 						fence.expected_revision,
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if changed != 1 {
 				return Ok(FenceRuntimeSessionThreadStartOutcome::Rejected(
@@ -512,7 +512,7 @@ impl SqliteStore {
 				outbox_id: revision,
 			};
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(FenceRuntimeSessionThreadStartOutcome::Fresh(FreshRuntimeSessionThreadStart {
 				readback,
@@ -546,7 +546,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if let Some(existing_key) = transaction
 				.query_row(
@@ -555,12 +555,12 @@ impl SqliteStore {
 					|row| row.get::<_, Option<String>>(0),
 				)
 				.optional()
-				.map_err(sql_error)?
+				.map_err(account_lifecycle::sql_error)?
 				.flatten()
 			{
 				let readback = read_thread_binding(&transaction, &binding.runtime_session_id)?;
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return if existing_key == key && binding_matches(&readback, &binding) {
 					Ok(BindRuntimeSessionThreadOutcome::Replayed(readback))
@@ -603,7 +603,7 @@ impl SqliteStore {
 						binding.fence_idempotency_key,
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if changed != 1 {
 				return Ok(BindRuntimeSessionThreadOutcome::Rejected(
@@ -633,7 +633,7 @@ impl SqliteStore {
 				outbox_id: revision,
 			};
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(BindRuntimeSessionThreadOutcome::Applied(readback))
 		})
@@ -656,7 +656,7 @@ impl SqliteStore {
 					|row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<String>>(1)?)),
 				)
 				.optional()
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			match state {
 				Some((Some(_), Some(_))) => Ok(ConversationThreadEstablishmentReadback::Bound(
@@ -680,7 +680,7 @@ impl SqliteStore {
 							},
 						)
 						.optional()
-						.map_err(sql_error)?;
+						.map_err(account_lifecycle::sql_error)?;
 
 					if let Some((state, revision, evidence)) = generation {
 						return Ok(match (state.as_str(), evidence) {
@@ -707,7 +707,7 @@ impl SqliteStore {
 							],
 							|row| row.get::<_, Option<String>>(0),
 						)
-						.map_err(sql_error)?;
+						.map_err(account_lifecycle::sql_error)?;
 
 					Ok(admission_evidence.map_or(
 						ConversationThreadEstablishmentReadback::Unknown,
@@ -786,7 +786,7 @@ impl SqliteStore {
 					},
 				)
 				.optional()
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			row.map(|row| {
 				if row.15.is_some() != row.16.is_some()
@@ -873,7 +873,7 @@ pub(crate) fn read_stored_runtime_session(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	if row.9 != RoleProfileRole::Task.as_sql() {
 		return Err(incompatible("RoleProfile role"));
@@ -1000,7 +1000,7 @@ fn process_admission_authority(
 			|row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, bool>(2)?)),
 		)
 		.optional()
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(match turn {
 		None => Some(ConversationProcessGenerationRejection::MissingTurn),
@@ -1050,7 +1050,7 @@ fn thread_fence_authority(
 			|row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
 		)
 		.optional()
-		.map_err(sql_error)?
+		.map_err(account_lifecycle::sql_error)?
 		.map(|(decision, account)| {
 			AccountId::new(account)
 				.map(|account| (decision, account))
@@ -1096,7 +1096,7 @@ fn read_thread_fence(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let revision = row.3;
 
 	Ok(RuntimeSessionThreadFenceReadback {
@@ -1145,7 +1145,7 @@ fn read_thread_binding(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(RuntimeSessionThreadBindingReadback {
 		conversation_id: fence.conversation_id,

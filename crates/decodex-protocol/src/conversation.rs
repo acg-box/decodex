@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use url::Url;
 
 use crate::{EntityId, EntityRevision};
+use decodex_core::ServiceTier;
 
 /// Maximum ordinary Task conversations returned by one list observation.
 pub const MAX_CONVERSATION_LIST_SIZE: u16 = 64;
@@ -309,25 +310,25 @@ pub struct ConversationExecutionSettings {
 	/// Explicit effort for this send; absent or null inherits the native thread setting.
 	pub reasoning_effort: Option<ConversationReasoningEffort>,
 	/// Exact tier chosen for this send.
-	pub service_tier: decodex_core::ServiceTier,
+	pub service_tier: ServiceTier,
 }
 impl ConversationExecutionSettings {
 	/// Construct the explicit execution settings.
 	pub fn new(
 		model: ConversationModel,
 		reasoning_effort: ConversationReasoningEffort,
-		service_tier: decodex_core::ServiceTier,
+		service_tier: ServiceTier,
 	) -> Self {
 		Self { model, reasoning_effort: Some(reasoning_effort), service_tier }
 	}
 
 	/// Read the exact selected tier.
-	pub fn effective_service_tier(&self) -> decodex_core::ServiceTier {
+	pub fn effective_service_tier(&self) -> ServiceTier {
 		self.service_tier.clone()
 	}
 
 	/// Select an exact tier.
-	pub fn with_service_tier(mut self, tier: decodex_core::ServiceTier) -> Self {
+	pub fn with_service_tier(mut self, tier: ServiceTier) -> Self {
 		self.service_tier = tier;
 
 		self
@@ -843,7 +844,7 @@ pub enum ConversationModelSettingsResult {
 	Available {
 		/// Last requested tier of a live session, not native readback. Unavailable after a cold
 		/// read.
-		requested_service_tier: Option<decodex_core::ServiceTier>,
+		requested_service_tier: Option<ServiceTier>,
 		/// Native provider name, if exposed.
 		model_provider: Option<String>,
 		/// Native model; null is unavailable and never a local default.
@@ -997,6 +998,7 @@ mod override_wire_tests {
 			"overrides":{"model":false,"reasoning":true,"service_tier":false}
 		}});
 		let payload: CommandPayload = serde_json::from_value(wire.clone()).unwrap();
+
 		assert_eq!(serde_json::to_value(payload).unwrap(), wire);
 	}
 }

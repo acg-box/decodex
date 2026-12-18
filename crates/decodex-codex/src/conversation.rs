@@ -52,6 +52,7 @@ const TURN_RESPONSE_FIELDS: &[&str] = &[
 	"durationMs",
 ];
 const TURN_RESPONSE_REQUIRED_FIELDS: &[&str] = &["id", "items", "status"];
+const FORBIDDEN_RESPONSE_CONTENT: &str = "value is forbidden for this method";
 
 /// Closed ordinary Conversation app-server method set.
 ///
@@ -462,8 +463,6 @@ enum ConversationNonSteerableTurnKindWire {
 	Review,
 	Compact,
 }
-
-const FORBIDDEN_RESPONSE_CONTENT: &str = "value is forbidden for this method";
 
 enum ConversationForbiddenValueWire {}
 impl<'de> Deserialize<'de> for ConversationForbiddenValueWire {
@@ -1741,6 +1740,7 @@ fn validate_thread_response_facts(
 	if thread.can_accept_direct_input == Some(false) {
 		return Err(ConversationContractError::DirectInputRejected);
 	}
+
 	let thread_id =
 		ExactThreadId::new(thread.id).map_err(|_| ConversationContractError::InvalidThreadId)?;
 
@@ -2063,17 +2063,22 @@ mod tests {
 	fn ordinary_resume_accepts_native_items_revision() {
 		for revision in [Value::Null, serde_json::json!("opaque-history-revision")] {
 			let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+
 			response["itemsRevision"] = revision;
+
 			let bytes = serde_json::to_vec(&response).unwrap();
 			let resumed =
 				conversation::decode_conversation_thread_resume_response(&resume_request(), &bytes)
 					.expect("native history revision does not affect ordinary resume");
+
 			assert_eq!(resumed.thread_id(), resume_request().thread_id());
 			assert_eq!(resumed.model_provider(), "openai");
 		}
 
 		let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+
 		response["itemsRevision"] = serde_json::json!({"revision": "unexpected object"});
+
 		assert!(
 			conversation::decode_conversation_thread_resume_response(
 				&resume_request(),
@@ -2114,6 +2119,7 @@ mod tests {
 	fn ordinary_thread_binding_accepts_native_metadata_and_rejects_attachments() {
 		let start_request = start_request();
 		let resume_request = resume_request();
+
 		for (metadata, expected) in [
 			(serde_json::json!({}), Ok(())),
 			(
@@ -2146,10 +2152,12 @@ mod tests {
 			),
 		] {
 			let mut response = thread_response("thread-1", "gpt-5", "/workspace");
+
 			response["thread"]
 				.as_object_mut()
 				.unwrap()
 				.extend(metadata.as_object().unwrap().clone());
+
 			let bytes = serde_json::to_vec(&response).unwrap();
 			let start =
 				conversation::decode_conversation_thread_start_response(&start_request, &bytes);

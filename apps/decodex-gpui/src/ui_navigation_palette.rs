@@ -1,7 +1,7 @@
 //! Theme-owned section symbols and neutral navigation headings.
 use gpui::Rgba;
 
-use super::{ColorScheme, TEXT, color_themes::mix};
+use crate::ui_theme::{ColorScheme, TEXT, color_themes};
 
 impl ColorScheme {
 	pub(crate) fn navigation_heading(self) -> Rgba {
@@ -10,14 +10,18 @@ impl ColorScheme {
 
 	pub(crate) fn navigation_slot(self, slot: usize) -> Rgba {
 		let base = self.palette().navigation_bases[slot];
-		gpui::rgb(mix(base, self.hex(TEXT), 18))
+
+		gpui::rgb(color_themes::mix(base, self.hex(TEXT), 18))
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use crate::ui_theme::{ColorTheme, SIDEBAR_MATERIAL, appearance::Theme};
+	use crate::ui_theme::{
+		ColorTheme, SIDEBAR_MATERIAL,
+		appearance::Theme,
+		navigation_palette::{ColorScheme, Rgba},
+	};
 
 	#[test]
 	fn navigation_labels_and_section_icons_have_contrast_in_every_palette() {
@@ -25,8 +29,10 @@ mod tests {
 			let linear = |v: f32| {
 				if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 			};
+
 			0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 		}
+
 		for appearance in [Theme::Light, Theme::Dark] {
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
@@ -34,7 +40,9 @@ mod tests {
 				let label = luminance(colors.navigation_heading());
 				let contrast =
 					|ink: f32| (ink.max(background) + 0.05) / (ink.min(background) + 0.05);
+
 				assert!(contrast(label) >= 4.5, "{appearance:?} {theme:?}: heading");
+
 				for slot in 0..colors.palette().navigation_bases.len() {
 					assert!(
 						contrast(luminance(colors.navigation_slot(slot))) >= 3.,

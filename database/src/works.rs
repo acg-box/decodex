@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension as _, Params, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{DatabaseError, SqliteStore, StoreError, error};
+use crate::{DatabaseError, SqliteStore, StoreError, agent_schedule, error};
 use decodex_core::work::{
 	CollaborationInstruction, CollaborationRequest, CollaborationState, NativeAssignmentProof,
 	NativeWorkDelivery, Work, WorkCommand, WorkPortfolio, WorkRequirements, WorkResult, WorkState,
@@ -153,7 +153,9 @@ impl SqliteStore {
 				| WorkCommand::Complete { work_id, .. } => Some(work_id.clone()),
 				_ => None,
 			};
+
 			commands::apply(&tx, &actor, command, user_authority)?;
+
 			if let Some(work) = changed_work {
 				crate::agent::retire_stale_instructions(&tx, Some(&work), None)?;
 			}
@@ -237,10 +239,13 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?;
 			let mut rows = query.query([]).map_err(error::sqlite_error)?;
 			let mut agents: Vec<decodex_core::work::Agent> = Vec::new();
+
 			while let Some(row) = rows.next().map_err(error::sqlite_error)? {
 				let id: String = row.get(0).map_err(error::sqlite_error)?;
+
 				if agents.last().is_none_or(|agent| agent.id != id) {
-					let scheduled_wakes = crate::agent_schedule::wakes(c, &id)?;
+					let scheduled_wakes = agent_schedule::wakes(c, &id)?;
+
 					agents.push(decodex_core::work::Agent {
 						scheduled_wakes,
 						id,
@@ -250,6 +255,7 @@ impl SqliteStore {
 						managed_conversation_ids: Vec::new(),
 					});
 				}
+
 				if let Some(id) = row.get::<_, Option<String>>(4).map_err(error::sqlite_error)? {
 					agents
 						.last_mut()
@@ -258,6 +264,7 @@ impl SqliteStore {
 						.push(id);
 				}
 			}
+
 			Ok(agents)
 		})
 		.await
@@ -370,11 +377,35 @@ pub(crate) fn command_applied(
 		})
 		.optional()
 		.map_err(error::sqlite_error)?;
+
 	match saved {
 		None => Ok(false),
 		Some((saved_actor, saved_json)) if saved_actor == actor && saved_json == json => Ok(true),
 		Some(_) => Err(conflict()),
 	}
+}
+
+pub(crate) fn owner(
+	c: &Connection,
+	id: &str,
+	agent: &str,
+	revision: &str,
+) -> Result<Work, StoreError> {
+	let work = read_work(c, id)?;
+
+	if work.owner_agent_id != agent || work.requirements.id != revision {
+		return Err(conflict());
+	}
+
+	Ok(work)
+}
+
+pub(crate) fn active(work: &Work) -> Result<(), StoreError> {
+	if work.state != WorkState::Open {
+		return Err(invalid("Work is not open"));
+	}
+
+	Ok(())
 }
 
 fn invalid(message: &'static str) -> StoreError {
@@ -449,29 +480,6 @@ fn read_work(c: &Connection, id: &str) -> Result<Work, StoreError> {
 	})
 }
 
-pub(crate) fn owner(
-	c: &Connection,
-	id: &str,
-	agent: &str,
-	revision: &str,
-) -> Result<Work, StoreError> {
-	let work = read_work(c, id)?;
-
-	if work.owner_agent_id != agent || work.requirements.id != revision {
-		return Err(conflict());
-	}
-
-	Ok(work)
-}
-
-pub(crate) fn active(work: &Work) -> Result<(), StoreError> {
-	if work.state != WorkState::Open {
-		return Err(invalid("Work is not open"));
-	}
-
-	Ok(())
-}
-
 fn agent(c: &Connection, id: &str) -> Result<(), StoreError> {
 	if !c
 		.query_row("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)", [id], |r| r.get::<_, bool>(0))
@@ -508,8 +516,8 @@ fn authority(c: &Connection, agent: &str, source: &str, user: bool) -> Result<()
 			invalid("cite an exact event:<id> user decision from the delivered inbox")
 		})?;
 	let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events e JOIN agent_work_items a ON a.id=?1 WHERE e.id=?2 AND e.work_item_id=?1 AND e.event_kind IN('user_message','async_question_answer') AND e.delivered_turn_id IS NOT NULL AND e.delivered_turn_id<>'' AND (json_extract(e.payload,'$.source')='user' OR e.event_kind='async_question_answer'))",rusqlite::params![agent,event],|r|r.get::<_,bool>(0)).map_err(crate::error::sqlite_error)?;
-
 	let delegated=c.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events e JOIN agent_inbox_events u ON u.id=json_extract(e.payload,'$.authorityEventId') AND u.work_item_id=json_extract(e.payload,'$.delegatedBy') WHERE e.id=?2 AND e.work_item_id=?1 AND e.event_kind='assistant_instruction' AND json_extract(e.payload,'$.source')='assistant' AND e.delivered_turn_id IS NOT NULL AND e.delivered_turn_id<>'' AND u.event_kind IN('user_message','async_question_answer') AND u.delivered_turn_id IS NOT NULL AND u.delivered_turn_id<>'' AND (json_extract(u.payload,'$.source')='user' OR u.event_kind='async_question_answer'))",rusqlite::params![agent,event],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
+
 	if !valid && !delegated {
 		return Err(invalid("requirements need a current delivered user decision"));
 	}

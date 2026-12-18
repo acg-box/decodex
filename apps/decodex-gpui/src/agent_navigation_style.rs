@@ -1,6 +1,7 @@
 //! Semantic ink for global navigation destinations.
-use super::{model::Section, ui_theme};
 use gpui::Rgba;
+
+use crate::shell::agent_surface::navigation_sidebar::{model::Section, ui_theme::ColorScheme};
 
 pub(super) fn section_color(section: Section) -> Rgba {
 	let slot = match section {
@@ -9,5 +10,6 @@ pub(super) fn section_color(section: Section) -> Rgba {
 		Section::Projects => 1,
 		Section::Chats => 2,
 	};
-	ui_theme::ColorScheme::current().navigation_slot(slot)
+
+	ColorScheme::current().navigation_slot(slot)
 }

@@ -2,7 +2,7 @@
 
 use rusqlite::{self, OptionalExtension as _, TransactionBehavior};
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError};
 use decodex_core::{AccountId, AccountQuotaWindow};
 
 const REJECTION_BACKOFF_MICROS: i64 = 900_000_000;
@@ -30,7 +30,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let tx = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 			let enabled: bool = tx
 				.query_row(
 					"SELECT EXISTS(SELECT 1 FROM accounts, desktop_settings
@@ -39,7 +39,7 @@ impl SqliteStore {
 					rusqlite::params![account_id, account_revision],
 					|row| row.get(0),
 				)
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 
 			if !enabled {
 				return Ok(false);
@@ -53,7 +53,7 @@ impl SqliteStore {
 					|row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
 				)
 				.optional()
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 			let reported_reset = weekly.resets_at_unix_micros;
 			// An unstarted window reports approximately now + seven days on every poll.
 			// Keep the first sample as an anchor; polling must not move the deadline forever.
@@ -101,8 +101,8 @@ impl SqliteStore {
 					observed_at
 				],
 			)
-			.map_err(sqlite_error)?;
-			tx.commit().map_err(sqlite_error)?;
+			.map_err(crate::error::sqlite_error)?;
+			tx.commit().map_err(crate::error::sqlite_error)?;
 
 			Ok(claim)
 		})
@@ -133,7 +133,7 @@ impl SqliteStore {
 						attempted_at.saturating_add(REJECTION_BACKOFF_MICROS)
 					],
 				)
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 
 			Ok(())
 		})
@@ -149,7 +149,7 @@ fn full_window_ahead(reset: i64, observed_at: i64) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use crate::quota_activation::{REJECTION_BACKOFF_MICROS, SqliteStore, sqlite_error};
+	use crate::quota_activation::{REJECTION_BACKOFF_MICROS, SqliteStore};
 	use decodex_core::{AccountId, AccountQuotaWindow};
 	fn quota(used: u8, reset: i64) -> AccountQuotaWindow {
 		AccountQuotaWindow::new(10_080, used, reset).expect("quota")
@@ -161,8 +161,8 @@ mod tests {
 		let key = id.as_str().to_owned();
 
 		store.run(move |conn| {
-   conn.execute("INSERT INTO account_identities VALUES (?1,1)",[&key]).map_err(sqlite_error)?;
-   conn.execute("INSERT INTO accounts(account_id,display_label,enabled,state,revision,provider,provider_account_id,created_at_micros,updated_at_micros) VALUES (?1,'test',1,'available',1,'chatgpt','provider-test',1,1)",[&key]).map_err(sqlite_error)?;
+   conn.execute("INSERT INTO account_identities VALUES (?1,1)",[&key]).map_err(crate::error::sqlite_error)?;
+   conn.execute("INSERT INTO accounts(account_id,display_label,enabled,state,revision,provider,provider_account_id,created_at_micros,updated_at_micros) VALUES (?1,'test',1,'available',1,'chatgpt','provider-test',1,1)",[&key]).map_err(crate::error::sqlite_error)?;
 
    Ok(())
   }).await.expect("account");
@@ -242,7 +242,7 @@ mod tests {
 			let key = id.as_str().to_owned();
 
 			store.run(move |conn| {
-				conn.execute("INSERT INTO account_quota_activation(account_id,observed_reset_at_micros,next_due_at_micros,outcome) VALUES(?1,?2,?3,?4)", rusqlite::params![key, start + week - 60_000_000, if reserved { i64::MAX } else { start + week - 60_000_000 }, if reserved { "unknown" } else { "idle" }]).map_err(sqlite_error)?;
+				conn.execute("INSERT INTO account_quota_activation(account_id,observed_reset_at_micros,next_due_at_micros,outcome) VALUES(?1,?2,?3,?4)", rusqlite::params![key, start + week - 60_000_000, if reserved { i64::MAX } else { start + week - 60_000_000 }, if reserved { "unknown" } else { "idle" }]).map_err(crate::error::sqlite_error)?;
 
 				Ok(())
 			}).await.unwrap();

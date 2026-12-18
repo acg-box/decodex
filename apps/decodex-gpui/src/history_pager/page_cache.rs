@@ -5,7 +5,7 @@ use std::{
 	collections::{BTreeMap, BTreeSet},
 	ffi::{CStr, CString},
 	fs::{self, File},
-	io::{self, Error},
+	io::{self, Error, ErrorKind},
 	mem::MaybeUninit,
 	os::{
 		fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, RawFd},
@@ -583,7 +583,7 @@ impl HistoryPageCache {
 impl Drop for HistoryPageCache {
 	fn drop(&mut self) {
 		while let Err(error) = self.lock.unlock() {
-			if error.kind() != io::ErrorKind::Interrupted {
+			if error.kind() != ErrorKind::Interrupted {
 				break;
 			}
 		}
@@ -1910,7 +1910,7 @@ fn lock_exclusive(lock: &File) -> Result<(), CacheFailure> {
 	loop {
 		match lock.try_lock().map_err(Error::from) {
 			Ok(()) => return Ok(()),
-			Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+			Err(error) if error.kind() == ErrorKind::Interrupted => continue,
 			Err(_) => return Err(io_failure()),
 		}
 	}

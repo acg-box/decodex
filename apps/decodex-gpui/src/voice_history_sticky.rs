@@ -12,12 +12,15 @@ use gpui::{
 	WeakEntity, Window,
 };
 
-use crate::{shell::agent_surface::AgentSurface, ui_motion, ui_theme};
+use crate::{
+	shell::agent_surface::{AgentSurface, conversation_divider::Style},
+	ui_motion,
+	ui_theme::{self, CANVAS},
+};
 
 type Position = Rc<Cell<(Pixels, Pixels)>>;
 
-pub(super) const HEADER_HEIGHT: f32 =
-	crate::shell::agent_surface::conversation_divider::Style::Section.height();
+pub(super) const HEADER_HEIGHT: f32 = Style::Section.height();
 
 pub(super) trait Toggle {
 	fn toggle(&self, open: bool, position: &Position, cx: &mut App);
@@ -147,11 +150,7 @@ impl Element for Group {
 		let sticky = top > bounds.top();
 		let header = self.header.take().expect("voice header prepaints once");
 		let mut header = if sticky {
-			gpui::div()
-				.w_full()
-				.bg(ui_theme::rgb(ui_theme::CANVAS))
-				.child(header)
-				.into_any_element()
+			gpui::div().w_full().bg(ui_theme::rgb(CANVAS)).child(header).into_any_element()
 		} else {
 			header
 		};
@@ -342,11 +341,13 @@ mod tests {
 		draw(visual);
 
 		thread::sleep(std::time::Duration::from_millis(250));
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(250));
 
 		draw(visual);
 
 		thread::sleep(std::time::Duration::from_millis(250));
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(250));
 
 		draw(visual);
@@ -475,6 +476,7 @@ mod tests {
 		);
 
 		thread::sleep(std::time::Duration::from_millis(140));
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(140));
 
 		draw(visual);

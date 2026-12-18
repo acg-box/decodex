@@ -1,4 +1,7 @@
 //! Continuing personal assistance. Execution remains in native Codex conversations.
+/// Assistant duties retain their existing serialized contract.
+pub use crate::agent_schedule::AgentWake as AssistantWake;
+
 use serde::{Deserialize, Serialize};
 
 /// User-selected settings for the personal Agent.
@@ -60,8 +63,58 @@ pub struct TeamMember {
 	pub responsibility: String,
 }
 
-/// Assistant duties retain their existing serialized contract.
-pub type AssistantWake = crate::agent_schedule::AgentWake;
+/// A standing grant selected directly by the user.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSpeedGrant {
+	/// Which Agents can receive the managed speed.
+	pub scope: AssistantSpeedScope,
+	/// Highest permitted service tier.
+	pub maximum: AssistantSpeedTier,
+}
+
+/// Current policy and its last managed speed change.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssistantSpeedPolicy {
+	/// Direct user authorization for this scope and ceiling.
+	pub grant: AssistantSpeedGrant,
+	/// Exact active grant revision used to reject stale Assistant decisions.
+	pub grant_revision: String,
+	/// Selected tier, if management currently supplies one.
+	pub tier: Option<AssistantSpeedTier>,
+	/// Previous tier, including an unmanaged selection.
+	pub previous_tier: Option<AssistantSpeedTier>,
+}
+
+/// Readable state. Original source records retain their execution authority.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AssistantState {
+	/// Stable personal Assistant identity after first setup.
+	pub agent_id: Option<String>,
+	/// Current user-selected settings.
+	pub settings: AssistantSettings,
+	/// Current lightweight teams.
+	pub teams: Vec<AgentTeam>,
+	/// Independent continuing duties.
+	pub wakes: Vec<AssistantWake>,
+	/// Previous native contexts, newest first. They are read-only history.
+	pub previous_thread_ids: Vec<String>,
+	/// An unknown native creation must be reconciled instead of repeated.
+	pub context_pending: bool,
+	/// Last external import failure or asynchronous acceptance, without credential details.
+	#[serde(default)]
+	pub memory_status: Option<MemoryImportStatus>,
+	/// Active speed grant and the current selection.
+	#[serde(default)]
+	pub speed_policy: Option<AssistantSpeedPolicy>,
+	/// Persistent Agents whose speed remains under manual control.
+	#[serde(default)]
+	pub manual_speed_agents: Vec<String>,
+	/// Temporary Side chat Agents excluded from the speed grant and manual lock pickers.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub temporary_side_chat_ids: Vec<String>,
+}
 
 /// Service tiers that the user can delegate to the Assistant, in increasing order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
@@ -101,30 +154,6 @@ pub enum AssistantSpeedScope {
 		/// Exact local Agent identity.
 		agent_id: String,
 	},
-}
-
-/// A standing grant selected directly by the user.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantSpeedGrant {
-	/// Which Agents can receive the managed speed.
-	pub scope: AssistantSpeedScope,
-	/// Highest permitted service tier.
-	pub maximum: AssistantSpeedTier,
-}
-
-/// Current policy and its last managed speed change.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantSpeedPolicy {
-	/// Direct user authorization for this scope and ceiling.
-	pub grant: AssistantSpeedGrant,
-	/// Exact active grant revision used to reject stale Assistant decisions.
-	pub grant_revision: String,
-	/// Selected tier, if management currently supplies one.
-	pub tier: Option<AssistantSpeedTier>,
-	/// Previous tier, including an unmanaged selection.
-	pub previous_tier: Option<AssistantSpeedTier>,
 }
 
 /// Mutations use stable command identities in the existing Inbox journal.
@@ -221,33 +250,4 @@ pub enum MemoryImportStatus {
 	/// A newer service supplied a status this client does not recognize.
 	#[serde(other)]
 	Unknown,
-}
-
-/// Readable state. Original source records retain their execution authority.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AssistantState {
-	/// Stable personal Assistant identity after first setup.
-	pub agent_id: Option<String>,
-	/// Current user-selected settings.
-	pub settings: AssistantSettings,
-	/// Current lightweight teams.
-	pub teams: Vec<AgentTeam>,
-	/// Independent continuing duties.
-	pub wakes: Vec<AssistantWake>,
-	/// Previous native contexts, newest first. They are read-only history.
-	pub previous_thread_ids: Vec<String>,
-	/// An unknown native creation must be reconciled instead of repeated.
-	pub context_pending: bool,
-	/// Last external import failure or asynchronous acceptance, without credential details.
-	#[serde(default)]
-	pub memory_status: Option<MemoryImportStatus>,
-	/// Active speed grant and the current selection.
-	#[serde(default)]
-	pub speed_policy: Option<AssistantSpeedPolicy>,
-	/// Persistent Agents whose speed remains under manual control.
-	#[serde(default)]
-	pub manual_speed_agents: Vec<String>,
-	/// Temporary Side chat Agents excluded from the speed grant and manual lock pickers.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub temporary_side_chat_ids: Vec<String>,
 }

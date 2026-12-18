@@ -1,19 +1,20 @@
 //! The desktop checks opted-in components while running. The service owns Work and delivery.
+use std::time::{Duration, Instant};
+
+use tokio::runtime::Builder;
+
+use crate::ui_preferences;
 use decodex_components::ragflow::Update;
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, ClientProfile, EntityId, IdempotencyKey,
 	work::{Work, WorkCommand, WorkRequirements, WorkState},
 };
-use std::time::{Duration, Instant};
-
-use crate::ui_preferences;
 
 pub(super) struct Schedule {
 	key: &'static str,
 	pub enabled: bool,
 	next: Option<Instant>,
 }
-
 impl Schedule {
 	pub fn new(key: &'static str) -> Self {
 		Self {
@@ -25,6 +26,7 @@ impl Schedule {
 
 	pub fn set(&mut self, enabled: bool) {
 		ui_preferences::string(self.key, Some(if enabled { "enabled" } else { "disabled" }));
+
 		self.enabled = enabled;
 		self.next = None;
 	}
@@ -38,7 +40,7 @@ impl Schedule {
 	}
 
 	pub fn checked(&mut self) {
-		self.next = Some(Instant::now() + Duration::from_secs(6 * 3600));
+		self.next = Some(Instant::now() + Duration::from_secs(6 * 3_600));
 	}
 }
 
@@ -48,6 +50,7 @@ pub(super) fn work_id(target: &Update) -> String {
 
 pub(super) fn review_assignment(owner: &str, target: &Update) -> Work {
 	let id = work_id(target);
+
 	Work {
 		requirements: WorkRequirements {
 			id: format!("{id}-r1"),
@@ -78,17 +81,16 @@ pub(super) fn assign_review(
 		agent_id: EntityId::new(owner).map_err(|_| "Invalid Assistant identity.")?,
 		command: WorkCommand::Assign { work },
 	};
-	let runtime = tokio::runtime::Builder::new_current_thread()
-		.enable_all()
-		.build()
-		.map_err(|e| e.to_string())?;
+	let runtime = Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
 	let client = AgentClient::new(profile);
 	let id = EntityId::new(key.as_str()).map_err(|_| "Invalid review identity.")?;
+
 	if let Ok(portfolio) = runtime.block_on(client.work_detail(id))
 		&& portfolio.works.iter().any(|w| w.id == key.as_str())
 	{
 		return Ok(());
 	}
+
 	match runtime.block_on(client.execute(action, key)) {
 		Ok(AgentCommandResponse::Accepted { .. }) => Ok(()),
 		Ok(AgentCommandResponse::Rejected { error }) =>

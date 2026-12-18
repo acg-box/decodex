@@ -2,6 +2,7 @@
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag};
+use reqwest::Url;
 
 pub(super) fn prose_links(text: &str) -> Vec<(Range<usize>, String)> {
 	let protected: Vec<_> = Parser::new(text)
@@ -15,6 +16,7 @@ pub(super) fn prose_links(text: &str) -> Vec<(Range<usize>, String)> {
 			.then_some(range)
 		})
 		.collect();
+
 	web_links(text)
 		.into_iter()
 		.filter(|(range, _)| {
@@ -26,8 +28,10 @@ pub(super) fn prose_links(text: &str) -> Vec<(Range<usize>, String)> {
 pub fn web_links(text: &str) -> Vec<(Range<usize>, String)> {
 	let mut links = Vec::new();
 	let mut offset = 0;
+
 	while let Some(start) = text[offset..].find("http").map(|index| offset + index) {
 		offset = start + 4;
+
 		if !text[start..].starts_with("https://") && !text[start..].starts_with("http://") {
 			continue;
 		}
@@ -38,6 +42,7 @@ pub fn web_links(text: &str) -> Vec<(Range<usize>, String)> {
 		{
 			continue;
 		}
+
 		let mut end = text[start..]
 			.char_indices()
 			.find_map(|(index, ch)| {
@@ -65,9 +70,11 @@ pub fn web_links(text: &str) -> Vec<(Range<usize>, String)> {
 				.then_some(start + index)
 			})
 			.unwrap_or(text.len());
+
 		loop {
 			let candidate = &text[start..end];
 			let Some(last) = candidate.chars().next_back() else { break };
+
 			if matches!(last, '.' | ',' | ';' | ':' | '!' | '?')
 				|| last == ')'
 					&& candidate.bytes().filter(|ch| *ch == b')').count()
@@ -78,31 +85,40 @@ pub fn web_links(text: &str) -> Vec<(Range<usize>, String)> {
 				break;
 			}
 		}
-		if let Ok(url) = reqwest::Url::parse(&text[start..end])
+
+		if let Ok(url) = Url::parse(&text[start..end])
 			&& url.host_str().is_some()
 		{
 			links.push((start..end, text[start..end].to_owned()));
+
 			offset = end;
 		}
 	}
+
 	links
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::shell::agent_surface::selectable_text::links::{self};
 
 	#[test]
 	fn prose_urls_preserve_unicode_parentheses_and_skip_code_and_destinations() {
 		let text = "See https://example.com/文档_(一). And (https://example.org/path). `https://code.test` [named](https://target.test)\n```\nhttps://fence.test\n```";
-		let links = prose_links(text);
+		let links = links::prose_links(text);
+
 		assert_eq!(
 			links.iter().map(|(_, url)| url.as_str()).collect::<Vec<_>>(),
 			["https://example.com/文档_(一)", "https://example.org/path"]
 		);
+
 		for (range, url) in links {
 			assert_eq!(&text[range], url);
 		}
-		assert!(web_links("file:///tmp/test javascript:alert(1) xhttps://example.com").is_empty());
+
+		assert!(
+			links::web_links("file:///tmp/test javascript:alert(1) xhttps://example.com")
+				.is_empty()
+		);
 	}
 }

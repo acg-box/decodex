@@ -8,7 +8,7 @@ use std::{
 
 use futures_util::{SinkExt as _, StreamExt as _};
 #[cfg(test)] use gpui::AppContext as _;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, prelude::Context};
 use tokio::{runtime::Builder, time};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -314,9 +314,9 @@ fn fork_recovery_opens_verified_target_and_keeps_edited_input(cx: &mut TestAppCo
 		pending.input.replace_text(0, 0..12, "Locally revised input").unwrap();
 
 		pending.fork.as_mut().unwrap().boundary = boundary;
-
 		surface.update(cx, |s, cx| {
 			s.install_prompt_editors(pending.clone(), cx).unwrap();
+
 			s.prompt_edit.side_chat_reference = reference.map(str::to_owned);
 		});
 
@@ -382,7 +382,6 @@ fn fork_recovery_opens_verified_target_and_keeps_edited_input(cx: &mut TestAppCo
 		}
 
 		server.join().unwrap();
-
 		surface.update(cx, |s, cx| {
 			assert_eq!(s.selected.as_deref(), Some("branch"));
 			assert_eq!(
@@ -390,51 +389,63 @@ fn fork_recovery_opens_verified_target_and_keeps_edited_input(cx: &mut TestAppCo
 				Some(&source)
 			);
 
-			let mut expected = pending.clone();
-
-			expected.fork = None;
-			expected.confirmation_key = None;
-			expected.handback_pending = boundary == PromptForkBoundary::BeforeInput;
-
-			if boundary == PromptForkBoundary::BeforeInput {
-				expected.work_id = EntityId::new("branch").unwrap();
-				expected.thread_id = WireText::new("branch-thread").unwrap();
-				expected.receipt_id = Some(42);
-
-				assert_eq!(s.prompt_edit.draft.as_ref(), Some(&expected));
-				assert_eq!(s.prompt_edit.editors[0].1.read(cx).content(), "Locally revised input");
-				assert!(s.saved_prompt_editors(pending.work_id.as_str()).is_empty());
-			} else {
-				assert!(s.prompt_edit.draft.is_none());
-				assert!(s.saved_prompt_editors("branch").is_empty());
-			}
-			if boundary == PromptForkBoundary::BeforeInput {
-				assert_eq!(s.saved_prompt_editors(expected.work_id.as_str()), vec![expected]);
-			} else {
-				assert!(s.saved_prompt_editors(pending.work_id.as_str()).is_empty());
-			}
-
-			assert_eq!(
-				s.composer.read(cx).content(),
-				if boundary == PromptForkBoundary::AfterTurn {
-					"Separate unsent input"
-				} else if reference.is_some() {
-					"> Uses cursor pagination.\n\n"
-				} else {
-					""
-				}
-			);
+			verify_recovered_prompt(boundary, reference, &pending, s, cx);
 
 			s.open_page(pending.work_id.as_str(), cx);
 
 			assert_eq!(s.composer.read(cx).content(), "Separate unsent input");
+
 			if reference.is_some() {
 				s.open_page("branch", cx);
+
 				assert_eq!(s.composer.read(cx).content(), "> Uses cursor pagination.\n\n");
 				assert!(!s.sending);
 			}
 		});
 	}
+}
+
+fn verify_recovered_prompt(
+	boundary: PromptForkBoundary,
+	reference: Option<&str>,
+	pending: &DesktopPromptEditDraft,
+	s: &mut AgentSurface,
+	cx: &mut Context<'_, AgentSurface>,
+) {
+	let mut expected = pending.clone();
+
+	expected.fork = None;
+	expected.confirmation_key = None;
+	expected.handback_pending = boundary == PromptForkBoundary::BeforeInput;
+
+	if boundary == PromptForkBoundary::BeforeInput {
+		expected.work_id = EntityId::new("branch").unwrap();
+		expected.thread_id = WireText::new("branch-thread").unwrap();
+		expected.receipt_id = Some(42);
+
+		assert_eq!(s.prompt_edit.draft.as_ref(), Some(&expected));
+		assert_eq!(s.prompt_edit.editors[0].1.read(cx).content(), "Locally revised input");
+		assert!(s.saved_prompt_editors(pending.work_id.as_str()).is_empty());
+	} else {
+		assert!(s.prompt_edit.draft.is_none());
+		assert!(s.saved_prompt_editors("branch").is_empty());
+	}
+	if boundary == PromptForkBoundary::BeforeInput {
+		assert_eq!(s.saved_prompt_editors(expected.work_id.as_str()), vec![expected]);
+	} else {
+		assert!(s.saved_prompt_editors(pending.work_id.as_str()).is_empty());
+	}
+
+	assert_eq!(
+		s.composer.read(cx).content(),
+		if boundary == PromptForkBoundary::AfterTurn {
+			"Separate unsent input"
+		} else if reference.is_some() {
+			"> Uses cursor pagination.\n\n"
+		} else {
+			""
+		}
+	);
 }
 
 fn successful_reads(

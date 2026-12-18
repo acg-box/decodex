@@ -53,6 +53,7 @@ impl Switch {
 
 	pub(crate) fn accent(mut self, track: Rgba, thumb: Rgba) -> Self {
 		self.accent = Some((track, thumb));
+
 		self
 	}
 }

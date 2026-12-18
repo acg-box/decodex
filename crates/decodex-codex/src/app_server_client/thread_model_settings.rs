@@ -46,8 +46,10 @@ impl AppServerClient {
 		if !valid(thread, 512) {
 			return Err(ClientError::InvalidFrame);
 		}
+
 		let guard =
 			self.with_thread_settings_guard(thread, guard).ok_or(ClientError::StaleHistory)?;
+
 		if let Some(settings) = self.published_thread_model_settings(thread, &guard) {
 			return Ok(Some(settings));
 		}
@@ -132,7 +134,10 @@ fn project(value: Value, expected: &str) -> Result<Option<NativeThreadModelSetti
 mod tests {
 	use std::time::Duration;
 
-	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+	use tokio::{
+		io::{self, AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
+		time,
+	};
 
 	use crate::app_server_client::thread_model_settings::{self, AppServerClient, Value};
 
@@ -207,24 +212,29 @@ mod tests {
 			let (r, w) = io::split(local);
 			let (client, mut events) = AppServerClient::from_io(r, w);
 			let notice = serde_json::json!({"method":"thread/settings/updated","params":{"threadId":"t","threadSettings":{"model":"configured","modelProvider":"fixture","effort":"high","serviceTier":tier}}});
+
 			remote.write_all(format!("{notice}\n").as_bytes()).await.unwrap();
 			events.recv().await.unwrap();
+
 			let guard = client.thread_settings_guard("t").unwrap();
 			let settings = client.thread_model_settings("t", guard.clone()).await.unwrap().unwrap();
+
 			assert_eq!(settings.model.as_deref(), Some("configured"));
 			assert_eq!(settings.reasoning_effort.as_deref(), Some("high"));
 			assert_eq!(settings.service_tier.as_deref(), Some(tier.unwrap_or("default")));
+
 			let mut bytes = [0; 1];
-			use tokio::io::AsyncReadExt as _;
+
 			assert!(
-				tokio::time::timeout(Duration::from_millis(20), remote.read(&mut bytes))
-					.await
-					.is_err(),
+				time::timeout(Duration::from_millis(20), remote.read(&mut bytes)).await.is_err(),
 				"warm settings must not request metadata or resume the thread"
 			);
+
 			let changed = serde_json::json!({"method":"thread/settings/updated","params":{"threadId":"t","threadSettings":{"model":"configured","modelProvider":"fixture","effort":"low","serviceTier":tier}}});
+
 			remote.write_all(format!("{changed}\n").as_bytes()).await.unwrap();
 			events.recv().await.unwrap();
+
 			assert!(matches!(
 				client.thread_model_settings("t", guard).await,
 				Err(super::ClientError::StaleHistory)

@@ -37,13 +37,14 @@ impl ModelCatalogPages {
 			}
 
 			let model = project_model(entry).ok_or(())?;
+
 			if entry["isDefault"] == true {
 				if self.default_model.is_some() {
 					return Err(());
 				}
+
 				self.default_model = Some(model.model.clone());
 			}
-
 			if self.models.len() >= 100
 				|| self.models.iter().any(|known| known.model == model.model)
 			{
@@ -105,44 +106,33 @@ pub(crate) async fn feature_enabled(
 	features(client, thread).await?.get(name).copied()
 }
 
-async fn features(
+pub(crate) async fn read_available_catalog(
 	client: &AppServerClient,
 	thread: Option<&str>,
-) -> Option<std::collections::BTreeMap<String, bool>> {
-	let mut features = std::collections::BTreeMap::new();
-	let mut cursor = Value::Null;
-	let mut seen = std::collections::HashSet::new();
+) -> Option<(ModelCatalogPages, Option<bool>)> {
+	let mut catalog = read_catalog(client).await?;
+	let features = features(client, thread).await;
 
-	for _ in 0..8 {
-		let page = client
-			.request(
-				"experimentalFeature/list",
-				serde_json::json!({"limit":100,"cursor":cursor,"threadId":thread}),
-			)
-			.await
-			.ok()?;
+	for model in &mut catalog.models {
+		model.service_tiers.retain(|tier| {
+			let feature = match tier.id.as_str() {
+				"priority" => "fast_mode",
+				"ultrafast" => "ultrafast_mode",
+				_ => return true,
+			};
 
-		for feature in page["data"].as_array().filter(|entries| entries.len() <= 100)? {
-			if let (Some(name), Some(enabled)) =
-				(feature["name"].as_str(), feature["enabled"].as_bool())
-			{
-				features.insert(name.to_owned(), enabled);
-			}
-		}
-
-		cursor = page["nextCursor"].clone();
-		if cursor.is_null() {
-			return Some(features);
-		}
-
-		let next = cursor.as_str()?;
-
-		if next.is_empty() || next.len() > 4_096 || !seen.insert(next.to_owned()) {
-			return None;
-		}
+			features.as_ref().and_then(|features| features.get(feature)).copied() != Some(false)
+		});
+		model.supports_fast = model.service_tiers.iter().any(|tier| tier.id.as_str() == "priority");
 	}
 
-	None
+	let memory_enabled = features.and_then(|features| features.get("memories").copied());
+
+	Some((catalog, memory_enabled))
+}
+
+pub(crate) async fn read_catalog(client: &AppServerClient) -> Option<ModelCatalogPages> {
+	time::timeout(Duration::from_secs(8), read_catalog_inner(client)).await.ok().flatten()
 }
 
 fn project_model(value: &Value) -> Option<AgentModelDto> {
@@ -282,37 +272,53 @@ fn project_service_tiers(value: &Value) -> Option<Vec<AgentServiceTierDto>> {
 	Some(service_tiers)
 }
 
+async fn features(
+	client: &AppServerClient,
+	thread: Option<&str>,
+) -> Option<std::collections::BTreeMap<String, bool>> {
+	let mut features = std::collections::BTreeMap::new();
+	let mut cursor = Value::Null;
+	let mut seen = std::collections::HashSet::new();
+
+	for _ in 0..8 {
+		let page = client
+			.request(
+				"experimentalFeature/list",
+				serde_json::json!({"limit":100,"cursor":cursor,"threadId":thread}),
+			)
+			.await
+			.ok()?;
+
+		for feature in page["data"].as_array().filter(|entries| entries.len() <= 100)? {
+			if let (Some(name), Some(enabled)) =
+				(feature["name"].as_str(), feature["enabled"].as_bool())
+			{
+				features.insert(name.to_owned(), enabled);
+			}
+		}
+
+		cursor = page["nextCursor"].clone();
+
+		if cursor.is_null() {
+			return Some(features);
+		}
+
+		let next = cursor.as_str()?;
+
+		if next.is_empty() || next.len() > 4_096 || !seen.insert(next.to_owned()) {
+			return None;
+		}
+	}
+
+	None
+}
+
 async fn read_inner(client: &AppServerClient) -> AgentCapabilitiesResult {
 	let Some((catalog, memory_enabled)) = read_available_catalog(client, None).await else {
 		return AgentCapabilitiesResult::Unavailable;
 	};
+
 	AgentCapabilitiesResult::Available { models: catalog.models, memory_enabled }
-}
-
-pub(crate) async fn read_available_catalog(
-	client: &AppServerClient,
-	thread: Option<&str>,
-) -> Option<(ModelCatalogPages, Option<bool>)> {
-	let mut catalog = read_catalog(client).await?;
-	let features = features(client, thread).await;
-	for model in &mut catalog.models {
-		model.service_tiers.retain(|tier| {
-			let feature = match tier.id.as_str() {
-				"priority" => "fast_mode",
-				"ultrafast" => "ultrafast_mode",
-				_ => return true,
-			};
-			features.as_ref().and_then(|features| features.get(feature)).copied() != Some(false)
-		});
-		model.supports_fast = model.service_tiers.iter().any(|tier| tier.id.as_str() == "priority");
-	}
-	let memory_enabled = features.and_then(|features| features.get("memories").copied());
-
-	Some((catalog, memory_enabled))
-}
-
-pub(crate) async fn read_catalog(client: &AppServerClient) -> Option<ModelCatalogPages> {
-	time::timeout(Duration::from_secs(8), read_catalog_inner(client)).await.ok().flatten()
 }
 
 async fn read_catalog_inner(client: &AppServerClient) -> Option<ModelCatalogPages> {
@@ -480,20 +486,27 @@ mod tests {
 
 		let mut default = serde_json::json!({"model":"default","displayName":"Default","supportedReasoningEfforts":[],"defaultReasoningEffort":"high","isDefault":true});
 		let mut pages = ModelCatalogPages::default();
+
 		assert_eq!(
 			pages.push(&serde_json::json!({"data":[default.clone()],"nextCursor":null})),
 			Ok(None)
 		);
 		assert_eq!(pages.default_model.unwrap().as_str(), "default");
+
 		let mut second = default.clone();
+
 		second["model"] = serde_json::json!("second");
+
 		assert!(
 			ModelCatalogPages::default()
 				.push(&serde_json::json!({"data":[default.clone(),second],"nextCursor":null}))
 				.is_err()
 		);
+
 		default["hidden"] = serde_json::json!(true);
+
 		let mut hidden = ModelCatalogPages::default();
+
 		assert_eq!(hidden.push(&serde_json::json!({"data":[default],"nextCursor":null})), Ok(None));
 		assert!(hidden.default_model.is_none());
 	}
@@ -693,7 +706,9 @@ mod tests {
 			matches!(&result,AgentCapabilitiesResult::Available { models,memory_enabled:Some(true) } if models.len()==2)
 		);
 		assert!(!serde_json::to_string(&result).unwrap().contains("DO_NOT_PROJECT"));
+
 		let AgentCapabilitiesResult::Available { models, .. } = result else { unreachable!() };
+
 		assert!(models.iter().all(|model| model.supports_fast
 			&& model.service_tiers.len() == 1
 			&& model.service_tiers[0].id.as_str() == "priority"));

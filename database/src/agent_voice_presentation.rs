@@ -1,5 +1,5 @@
 //! Read call timing without deriving content from the transcript.
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError, error};
 
 /// Presentation facts for one authorized call.
 #[derive(Clone, Debug)]
@@ -19,16 +19,18 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let mut query = connection
 				.prepare("SELECT session_id,created_at_micros,closed_at_micros FROM agent_voice_calls WHERE work_id=?1 ORDER BY rowid")
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 			let rows = query.query_map([work], |row| {
 				let created: i64 = row.get(1)?;
 				let closed: Option<i64> = row.get(2)?;
+
 				Ok(AgentVoicePresentation {
 					session: row.get(0)?,
-					duration_ms: closed.map(|end| end.saturating_sub(created) as u64 / 1000),
+					duration_ms: closed.map(|end| end.saturating_sub(created) as u64 / 1_000),
 				})
-			}).map_err(sqlite_error)?;
-			rows.collect::<Result<Vec<_>, _>>().map_err(|error| sqlite_error(error).into())
+			}).map_err(crate::error::sqlite_error)?;
+
+			rows.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		})
 		.await
 	}

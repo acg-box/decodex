@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 
 use crate::{
 	PromptEditReview,
+	agent::AgentError,
 	agent_host::{AgentCoordinator, AgentHost, AgentHostError},
 };
 use decodex_database::{AgentForkBoundary, AgentForkReceipt, AgentPromptEditAttempt};
@@ -20,34 +21,6 @@ use decodex_protocol::{
 pub(super) type Reviews = Arc<Mutex<BTreeMap<String, (Instant, PromptEditReview)>>>;
 
 const REVIEW_LIFETIME: Duration = Duration::from_secs(600);
-
-async fn open_side_chat(
-	agent: &mut AgentCoordinator,
-	work_id: EntityId,
-	thread_id: WireText,
-	target_work_id: EntityId,
-) -> Result<String, AgentHostError> {
-	let saved = agent
-		.open_side_chat(
-			work_id.as_str().into(),
-			thread_id.as_str().into(),
-			target_work_id.as_str().into(),
-		)
-		.await
-		.map_err(|error| match error {
-			crate::agent::AgentError::Rejected(_) => AgentHostError::Rejected(
-				"The source conversation is unavailable on this connection.",
-			),
-			_ => AgentHostError::Unknown("Side chat creation is unconfirmed"),
-		})?;
-	if saved.state == "rejected" {
-		return Err("Could not create the side chat.".into());
-	}
-	if saved.state != "forked" {
-		return Err(AgentHostError::Unknown("Side chat creation is unconfirmed"));
-	}
-	Ok(saved.attempt.target_work)
-}
 
 impl AgentHost {
 	pub(super) async fn handle_prompt_edit(
@@ -62,12 +35,13 @@ impl AgentHost {
 			decodex_protocol::AgentActionDto::CloseSideChat { work_id, thread_id } => {
 				agent.close_side_chat(work_id.as_str(), thread_id.as_str()).await.map_err(
 					|error| match error {
-						crate::agent::AgentError::Rejected(_) => AgentHostError::Rejected(
+						AgentError::Rejected(_) => AgentHostError::Rejected(
 							"Only the selected temporary side chat can be closed.",
 						),
 						_ => AgentHostError::Unknown("Could not confirm the side chat was closed"),
 					},
 				)?;
+
 				Ok(work_id.as_str().into())
 			},
 			decodex_protocol::AgentActionDto::OpenSideChat {
@@ -85,25 +59,7 @@ impl AgentHost {
 				work_id,
 				thread_id,
 				review_token,
-			} => {
-				if let Some(receipt) = self
-					.store
-					.agent_prompt_edit_receipt(work_id.as_str().into(), thread_id.as_str().into())
-					.await
-					.map_err(|_| "Edit receipt is unavailable")?
-					&& receipt.attempt.review_token == review_token.as_str()
-				{
-					return Ok(work_id.as_str().into()); // Lost command reply: report the receipt, never replay.
-				}
-
-				let review = self.take_prompt_review(&work_id, &thread_id, &review_token).await?;
-
-				agent.confirm_prompt_edit(review).await.map_err(|_| {
-					AgentHostError::Unknown("Prompt edit could not be confirmed; read its receipt")
-				})?;
-
-				Ok(work_id.as_str().into())
-			},
+			} => self.confirm_saved_prompt_edit(agent, work_id, thread_id, review_token).await,
 			decodex_protocol::AgentActionDto::ForkPromptEdit {
 				work_id,
 				thread_id,
@@ -180,6 +136,32 @@ impl AgentHost {
 					.await,
 			_ => Err("Unsupported prompt edit command".into()),
 		}
+	}
+
+	async fn confirm_saved_prompt_edit(
+		&self,
+		agent: &mut AgentCoordinator,
+		work_id: EntityId,
+		thread_id: WireText,
+		review_token: WireText,
+	) -> Result<String, AgentHostError> {
+		if let Some(receipt) = self
+			.store
+			.agent_prompt_edit_receipt(work_id.as_str().into(), thread_id.as_str().into())
+			.await
+			.map_err(|_| "Edit receipt is unavailable")?
+			&& receipt.attempt.review_token == review_token.as_str()
+		{
+			return Ok(work_id.as_str().into()); // Lost command reply: report the receipt, never replay.
+		}
+
+		let review = self.take_prompt_review(&work_id, &thread_id, &review_token).await?;
+
+		agent.confirm_prompt_edit(review).await.map_err(|_| {
+			AgentHostError::Unknown("Prompt edit could not be confirmed; read its receipt")
+		})?;
+
+		Ok(work_id.as_str().into())
 	}
 
 	async fn prepare_prompt_review(
@@ -473,6 +455,36 @@ fn fork_status(saved: AgentForkReceipt) -> Option<decodex_protocol::PromptForkSt
 		},
 		edit_receipt_id: saved.edit_receipt_id,
 	})
+}
+
+async fn open_side_chat(
+	agent: &mut AgentCoordinator,
+	work_id: EntityId,
+	thread_id: WireText,
+	target_work_id: EntityId,
+) -> Result<String, AgentHostError> {
+	let saved = agent
+		.open_side_chat(
+			work_id.as_str().into(),
+			thread_id.as_str().into(),
+			target_work_id.as_str().into(),
+		)
+		.await
+		.map_err(|error| match error {
+			AgentError::Rejected(_) => AgentHostError::Rejected(
+				"The source conversation is unavailable on this connection.",
+			),
+			_ => AgentHostError::Unknown("Side chat creation is unconfirmed"),
+		})?;
+
+	if saved.state == "rejected" {
+		return Err("Could not create the side chat.".into());
+	}
+	if saved.state != "forked" {
+		return Err(AgentHostError::Unknown("Side chat creation is unconfirmed"));
+	}
+
+	Ok(saved.attempt.target_work)
 }
 
 #[cfg(test)]

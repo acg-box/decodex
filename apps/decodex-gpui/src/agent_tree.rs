@@ -6,15 +6,17 @@ use gpui::{
 
 use crate::{
 	shell::agent_surface::{AgentSurface, Context, Window},
-	ui_theme,
+	ui_motion, ui_theme,
 };
 
 impl AgentSurface {
 	pub(super) fn restore_collaboration_sidebar(&mut self, previous_page: Option<String>) {
 		let current_page = self.conversation_page();
+
 		if previous_page == current_page {
 			return;
 		}
+
 		if let Some(previous) = previous_page {
 			if self.workspace.agent_tree_visible {
 				self.workspace.collaboration_open_pages.insert(previous);
@@ -22,18 +24,22 @@ impl AgentSurface {
 				self.workspace.collaboration_open_pages.remove(&previous);
 			}
 		}
+
 		self.reset_reference();
+
 		self.workspace.agent_tree_visible = current_page
 			.is_some_and(|page| self.workspace.collaboration_open_pages.contains(&page));
 	}
 
 	pub(crate) fn toggle_agent_tree(&mut self, window: &Window, cx: &mut Context<Self>) {
 		let (expanded, enabled) = self.workspace_panels(window)[2];
+
 		if !enabled {
 			return;
 		}
 
-		crate::ui_motion::begin_interaction();
+		ui_motion::begin_interaction();
+
 		if expanded {
 			self.workspace.agent_tree_visible = false;
 		} else {
@@ -47,9 +53,12 @@ impl AgentSurface {
 	pub(super) fn open_collaboration_sidebar(&mut self) {
 		self.workspace.chat_expanded = false;
 		self.workspace.agent_tree_visible = true;
+
 		// Release temporary navigation while keeping its pinned width and visibility.
 		self.workspace.sidebar_forced_open.set(false);
+
 		self.workspace.sidebar_peek = false;
+
 		self.workspace.sidebar_hover_intent.cancel();
 	}
 

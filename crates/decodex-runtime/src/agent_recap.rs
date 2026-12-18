@@ -1,6 +1,5 @@
 //! Service-owned recap requests.
 mod excerpts;
-use crate::agent_message_history as history;
 mod prompt;
 mod response;
 mod voice;
@@ -12,9 +11,15 @@ use std::{
 };
 
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::{
+	sync::watch::{self, Receiver, Sender},
+	time,
+};
 
-use crate::agent_usage_estimate::{Source, same_owner};
+use crate::{
+	agent_message_history,
+	agent_usage_estimate::{self, Source},
+};
 use decodex_codex::app_server_client::{HistoryGuard, NativeThreadModelSettings, ServerEvent};
 use decodex_database::{AgentVoiceHistory, AgentVoiceHistoryRevision};
 use decodex_protocol::{
@@ -59,7 +64,7 @@ impl Recaps {
 		source: Source,
 		key: &str,
 		voice_revision: AgentVoiceHistoryRevision,
-	) -> Result<watch::Receiver<bool>, &'static str> {
+	) -> Result<Receiver<bool>, &'static str> {
 		let mut state = self.0.lock().map_err(|_| "Recap service unavailable")?;
 
 		if state
@@ -132,7 +137,8 @@ impl Recaps {
 		if let Ok(state) = self.0.lock()
 			&& let Some(record) = state.requests.get(work.as_str())
 		{
-			let current = source.is_some_and(|source| same_owner(&record.source, source))
+			let current = source
+				.is_some_and(|source| agent_usage_estimate::same_owner(&record.source, source))
 				&& record.guard.as_ref().is_none_or(|guard| guard.is_live());
 
 			result.thread_id = WireText::new(record.source.key.thread.clone()).ok();
@@ -160,8 +166,8 @@ impl Recaps {
 			},
 			_ => return,
 		};
-
 		let Some(thread) = thread else { return };
+
 		if new_input
 			|| event.has_voice_transcript()
 			|| matches!(
@@ -185,6 +191,7 @@ impl Recaps {
 		let Some(record) = state.requests.get_mut(work).filter(|record| record.key == key) else {
 			return;
 		};
+
 		if *record.cancel.borrow() {
 			record.phase = TaskRecapPhase::Cancelled;
 			record.recap = None;
@@ -213,7 +220,7 @@ struct Record {
 	source: Source,
 	guard: Option<HistoryGuard>,
 	key: String,
-	cancel: watch::Sender<bool>,
+	cancel: Sender<bool>,
 	phase: TaskRecapPhase,
 	recap: Option<TaskRecap>,
 }
@@ -231,7 +238,7 @@ pub(crate) async fn prepare(
 	voice: Option<&AgentVoiceHistory>,
 ) -> Option<Prepared> {
 	let guard = source.client.thread_settings_guard(&source.key.thread)?;
-	let metadata = tokio::time::timeout(
+	let metadata = time::timeout(
 		Duration::from_secs(8),
 		source.client.request_with_history(
 			"thread/read",
@@ -246,7 +253,8 @@ pub(crate) async fn prepare(
 	let model =
 		NativeThreadModelSettings::from_read_response(metadata, &source.key.thread).ok()??;
 	let has_voice = voice.is_some_and(|v| v.revision.calls > 0);
-	let history = history::read(&source.client, &source.key.thread, has_voice).await.ok()?;
+	let history =
+		agent_message_history::read(&source.client, &source.key.thread, has_voice).await.ok()?;
 
 	if !guard.is_live() {
 		return None;

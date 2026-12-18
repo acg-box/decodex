@@ -102,7 +102,6 @@ pub enum PromptForkBoundary {
 	/// Native in-memory fork owned by the open side chat.
 	TemporarySideChat,
 }
-
 impl PromptForkBoundary {
 	/// A side question shares its source's tab strip.
 	pub fn is_side_chat(self) -> bool {

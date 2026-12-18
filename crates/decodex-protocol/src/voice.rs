@@ -3,7 +3,10 @@ use std::fmt::{self, Debug, Formatter};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
-use crate::{AgentExecutionOverrides, EntityId, HistoryText, WireScalarTooLong, WireText};
+use crate::{
+	AgentExecutionOverrides, ConversationWorkingDirectory, EntityId, HistoryText,
+	WireScalarTooLong, WireText,
+};
 
 /// Local editor scope reserved only when its first Live call starts.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
@@ -13,7 +16,7 @@ pub struct AgentVoiceDraft {
 	pub project_id: Option<EntityId>,
 	/// Folder explicitly chosen in the same editor used for text.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cwd: Option<crate::ConversationWorkingDirectory>,
+	pub cwd: Option<ConversationWorkingDirectory>,
 }
 
 /// Bounded private WebRTC session description, redacted from diagnostics.

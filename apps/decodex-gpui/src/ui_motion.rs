@@ -28,171 +28,39 @@ pub(crate) use tooltip::{HoverHint, tooltip_at};
 pub(crate) use viewport_clip::{Viewport, center_in_reading_area, reveal_vertically};
 
 use std::{
+	cell::Cell,
 	collections::HashMap,
 	f32::consts::TAU,
 	time::{Duration, Instant},
 };
 
 use gpui::{
-	AnyElement, App, Bounds, Div, Element, ElementId, IntoElement, MouseButton, Pixels, RenderOnce,
-	Rgba, SharedString, Stateful, Window,
+	AnyElement, AnyWindowHandle, App, Bounds, Div, Element, ElementId, FocusHandle, Global,
+	IntoElement, MouseButton, MouseExitEvent, Pixels, Point, RenderOnce, Rgba, SharedString, Size,
+	Stateful, Window, WindowId,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled,
 	},
 };
+use ui_theme::material::Material;
 
-use crate::ui_theme::{self, ColorScheme, ERROR, INFO, SUCCESS, TEXT, WARNING};
+use crate::{
+	ui_layout,
+	ui_theme::{
+		self, CONTROL_MARGIN, ColorScheme, ERROR, INFO, POPOVER_ARRIVAL, POPOVER_GAP,
+		POPOVER_OFFSET, POPOVER_PADDING, SUCCESS, SURFACE_OVERLAY_MATERIAL, TEXT, WARNING,
+	},
+};
+
+type PopoverContent = dyn Fn(&mut Window, &mut App) -> AnyElement;
+
+type ScrollDismiss = dyn Fn(&App) -> bool;
 
 pub(crate) const HOVER_OPEN_DELAY: Duration = Duration::from_millis(80);
 
-#[derive(Default)]
-struct AnchorScrollRevisions(HashMap<gpui::WindowId, u64>);
-impl gpui::Global for AnchorScrollRevisions {}
-
-pub(crate) fn anchor_scroll_revision(parent: gpui::AnyWindowHandle, cx: &App) -> u64 {
-	cx.try_global::<AnchorScrollRevisions>()
-		.and_then(|windows| windows.0.get(&parent.window_id()).copied())
-		.unwrap_or_default()
-}
-
-/// Invalidate pending hover work and dismiss temporary previews of moving anchors.
-pub(crate) fn dismiss_anchored_hover_previews(parent: gpui::AnyWindowHandle, cx: &mut App) {
-	if !cx.has_global::<AnchorScrollRevisions>() {
-		cx.set_global(AnchorScrollRevisions::default());
-		cx.on_window_closed(|cx, id| {
-			cx.global_mut::<AnchorScrollRevisions>().0.remove(&id);
-		})
-		.detach();
-	}
-	let revision =
-		cx.global_mut::<AnchorScrollRevisions>().0.entry(parent.window_id()).or_default();
-	*revision = revision.wrapping_add(1);
-	#[cfg(all(target_os = "macos", not(test)))]
-	native_popover::dismiss_anchored_hover_previews(parent, cx);
-}
-
-/// Place every hover surface outside its complete trigger, with one shared gap.
-pub(crate) fn hover_origin(
-	trigger: Bounds<Pixels>,
-	size: gpui::Size<Pixels>,
-	viewport: Bounds<Pixels>,
-) -> gpui::Point<Pixels> {
-	let gap = gpui::px(ui_theme::POPOVER_GAP);
-	let candidates = [
-		gpui::point(trigger.left(), trigger.bottom() + gap),
-		gpui::point(trigger.left(), trigger.top() - size.height - gap),
-		gpui::point(trigger.right() + gap, trigger.top()),
-		gpui::point(trigger.left() - size.width - gap, trigger.top()),
-	];
-	let expanded = trigger.dilate(gap);
-	candidates
-		.into_iter()
-		.map(|origin| {
-			surface_origin(origin - viewport.origin, size, viewport.size, false) + viewport.origin
-		})
-		.find(|origin| Bounds::new(*origin, size).intersect(&expanded).is_empty())
-		.unwrap_or_else(|| {
-			surface_origin(candidates[0] - viewport.origin, size, viewport.size, false)
-				+ viewport.origin
-		})
-}
-
-/// The visible gap is part of the path between a preview and its trigger.
-fn inside_hover_preview(
-	trigger: Bounds<Pixels>,
-	panel: Bounds<Pixels>,
-	point: gpui::Point<Pixels>,
-) -> bool {
-	let gap = gpui::px(ui_theme::POPOVER_GAP);
-	trigger.contains(&point)
-		|| panel.contains(&point)
-		|| (trigger.union(&panel).contains(&point)
-			&& trigger.dilate(gap).contains(&point)
-			&& panel.dilate(gap).contains(&point))
-}
-
-fn observe_preview_pointer(
-	window: &mut Window,
-	moved: impl Fn(gpui::Point<Pixels>, &mut App) + Clone + 'static,
-) {
-	let exited = moved.clone();
-	window.on_mouse_event(move |event: &gpui::MouseExitEvent, phase, _, cx| {
-		if phase.capture() {
-			exited(event.position, cx);
-		}
-	});
-	window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
-		// Native exits also dispatch a synthetic off-window move to clear GPUI hover state.
-		if phase.capture()
-			&& Bounds::new(Default::default(), window.viewport_size()).contains(&event.position)
-		{
-			moved(event.position, cx);
-		}
-	});
-}
-
-/// Native child controls can place hints in the screen area outside their drawable.
-pub(crate) fn hover_viewport(window: &Window) -> Bounds<Pixels> {
-	#[cfg(all(target_os = "macos", not(test)))]
-	if let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window) {
-		return bounds;
-	}
-	Bounds::new(Default::default(), window.viewport_size())
-}
-
-/// GPUI retains its last in-window position on MouseExited. Clear it before
-/// the next hover pass, so a child material window cannot retain a stale hover.
-#[cfg(any(test, target_os = "macos"))]
-fn observe_pointer_departure(window: &mut Window) {
-	window.on_mouse_event(|event: &gpui::MouseExitEvent, phase, window, cx| {
-		if !phase.capture() {
-			return;
-		}
-		let handle = window.window_handle();
-		let event = gpui::MouseMoveEvent {
-			position: gpui::point(gpui::px(-1.), gpui::px(-1.)),
-			pressed_button: event.pressed_button,
-			modifiers: event.modifiers,
-		};
-		cx.defer(move |cx| {
-			let _ = handle.update(cx, |_, window, cx| {
-				window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
-				window.refresh();
-			});
-		});
-	});
-}
-
-/// Attached surfaces keep their owner's anchor; floating menus keep edge clearance.
-pub(crate) fn surface_origin(
-	origin: gpui::Point<Pixels>,
-	extent: gpui::Size<Pixels>,
-	viewport: gpui::Size<Pixels>,
-	attached: bool,
-) -> gpui::Point<Pixels> {
-	if attached {
-		return origin;
-	}
-	let margin = ui_theme::CONTROL_MARGIN;
-	gpui::point(
-		gpui::px(
-			f32::from(origin.x)
-				.clamp(margin, (f32::from(viewport.width - extent.width) - margin).max(margin)),
-		),
-		gpui::px(
-			f32::from(origin.y)
-				.clamp(margin, (f32::from(viewport.height - extent.height) - margin).max(margin)),
-		),
-	)
-}
-
-#[cfg(any(test, target_os = "macos"))]
-fn centered_surface_origin(
-	extent: gpui::Size<Pixels>,
-	viewport: gpui::Size<Pixels>,
-) -> gpui::Point<Pixels> {
-	gpui::point((viewport.width - extent.width) / 2., (viewport.height - extent.height) / 2.)
+pub(crate) trait SmoothControl {
+	fn smooth(self) -> Control;
 }
 
 /// Keep a panel's leading rail fixed while its details follow the visible width.
@@ -207,6 +75,7 @@ pub(crate) struct PanelReveal {
 impl PanelReveal {
 	pub(crate) fn new(target: bool, visible: f32, rail: f32, full: f32) -> Self {
 		let expanded = target || visible > rail;
+
 		Self {
 			expanded,
 			progress: ((visible - rail) / (full - rail).max(1.)).clamp(0., 1.),
@@ -216,17 +85,12 @@ impl PanelReveal {
 	}
 }
 
-pub(crate) trait SmoothControl {
-	fn smooth(self) -> Control;
-}
-
 /// Draw confirmation feedback inside a control without moving its click target.
 #[derive(IntoElement)]
 pub(crate) struct ConfirmationNudge {
 	pub started: Option<Instant>,
 	pub child: AnyElement,
 }
-
 impl RenderOnce for ConfirmationNudge {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let progress = self.started.map(|start| start.elapsed().as_secs_f32() / 0.24);
@@ -234,10 +98,12 @@ impl RenderOnce for ConfirmationNudge {
 			&& let Some(progress) = progress.filter(|p| *p < 1.)
 		{
 			request_frame(window, cx);
+
 			(progress * TAU * 3.).sin() * (1. - progress) * 3.
 		} else {
 			0.
 		};
+
 		gpui::div()
 			.flex_none()
 			.flex()
@@ -411,9 +277,11 @@ pub(crate) struct Arrival {
 impl Arrival {
 	pub(crate) fn starting_opacity(mut self, opacity: f32) -> Self {
 		self.from_opacity = opacity;
+
 		self
 	}
 }
+
 impl RenderOnce for Arrival {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let state = window
@@ -445,33 +313,6 @@ impl RenderOnce for Arrival {
 	}
 }
 
-/// Resolve final dimensions before the complete surface arrives.
-#[derive(Clone, Copy, Default)]
-enum PopoverPlacement {
-	#[default]
-	Below,
-	Centered,
-	Hover {
-		width: Pixels,
-		dismiss_on_exit: bool,
-	},
-}
-/// First presentation uses the measured height; subsequent changes retain one curve.
-fn popover_height(
-	motion: &mut Option<Tween>,
-	target: Pixels,
-	window: &mut Window,
-	cx: &mut App,
-) -> Pixels {
-	let now = cx.background_executor().now();
-	let motion = motion.get_or_insert_with(|| Tween::new(f32::from(target)));
-	motion.target(f32::from(target), now);
-	if motion.moving(now) {
-		request_frame(window, cx);
-	}
-	gpui::px(motion.sample(now))
-}
-
 #[derive(IntoElement)]
 pub(crate) struct Popover {
 	id: ElementId,
@@ -480,204 +321,11 @@ pub(crate) struct Popover {
 	child: Option<AnyElement>,
 	content: Option<std::rc::Rc<PopoverContent>>,
 	dismiss: std::rc::Rc<dyn Fn(&mut App)>,
-	trigger: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+	trigger: std::rc::Rc<Cell<Option<Bounds<Pixels>>>>,
 	placement: PopoverPlacement,
 	preview: bool,
-	focus: Option<gpui::FocusHandle>,
+	focus: Option<FocusHandle>,
 }
-
-type PopoverContent = dyn Fn(&mut Window, &mut App) -> AnyElement;
-type ScrollDismiss = dyn Fn(&App) -> bool;
-
-/// A persistent floating control reuses the same native material as transient menus.
-#[derive(IntoElement)]
-pub(crate) struct MaterialSurface {
-	id: ElementId,
-	inline: bool,
-	radius: f64,
-	opacity: f32,
-	clip: Option<Bounds<Pixels>>,
-	modal_focus: Option<gpui::FocusHandle>,
-	retain_behind_modal: bool,
-	reuse_content: Option<gpui::SharedString>,
-	content: std::rc::Rc<PopoverContent>,
-	dismiss: std::rc::Rc<dyn Fn(&mut App)>,
-	escape: std::rc::Rc<dyn Fn(&mut App)>,
-}
-impl MaterialSurface {
-	/// Draw a workspace control in its main window's native view hierarchy.
-	pub(crate) fn inline(mut self) -> Self {
-		self.inline = true;
-		self
-	}
-
-	/// Reuse unchanged foreground at the same geometry when the control is idle.
-	pub(crate) fn reuse_content_when(mut self, idle: bool) -> Self {
-		self.reuse_content = idle.then(gpui::SharedString::default);
-		self
-	}
-
-	/// Reuse the foreground while the owner reports the same displayed content.
-	pub(crate) fn reuse_content_with_key(mut self, key: Option<gpui::SharedString>) -> Self {
-		self.reuse_content = key;
-		self
-	}
-
-	/// Give the attached modal's content keyboard focus on its first presentation.
-	pub(crate) fn with_modal_focus(mut self, focus: gpui::FocusHandle) -> Self {
-		self.modal_focus = Some(focus);
-		self
-	}
-
-	/// Keep persistent workspace chrome visible while a native modal owns input.
-	pub(crate) fn retain_behind_modal(mut self) -> Self {
-		self.retain_behind_modal = true;
-		self
-	}
-
-	/// Fade the material and foreground together without adding a second surface.
-	pub(crate) fn opacity(mut self, opacity: f32) -> Self {
-		self.opacity = opacity.clamp(0., 1.);
-		self
-	}
-
-	/// Morph a material inside a stable drawable without rescaling its contents.
-	pub(crate) fn clip(mut self, bounds: Bounds<Pixels>) -> Self {
-		self.clip = Some(bounds);
-		self
-	}
-
-	/// Persistent controls can keep outside clicks while allowing an explicit Escape action.
-	pub(crate) fn on_escape(mut self, escape: impl Fn(&mut App) + 'static) -> Self {
-		self.escape = std::rc::Rc::new(escape);
-		self
-	}
-}
-/// The modal's reading surface belongs to its palette. AppKit supplies the glass beneath it.
-fn modal_backdrop(colors: ColorScheme, material: Option<ui_theme::material::Material>) -> Rgba {
-	use ui_theme::material::Material;
-	match material {
-		Some(material @ (Material::LiquidGlass | Material::ClassicGlass)) =>
-			colors.material(ui_theme::SURFACE_OVERLAY_MATERIAL, material),
-		Some(Material::Thin) | None => colors.rgb(ui_theme::SURFACE_OVERLAY_MATERIAL >> 8),
-	}
-}
-
-impl RenderOnce for MaterialSurface {
-	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		#[cfg(all(target_os = "macos", not(test)))]
-		{
-			if native_popover::available() {
-				return native_popover::render_surface(self, window, cx);
-			}
-			if self.inline || self.modal_focus.is_some() {
-				// A material preference can change while this surface is visible.
-				hide_material_surface(self.id.clone(), window, cx);
-			}
-		}
-		let _ = (&self.id, self.inline, &self.dismiss, &self.escape, self.retain_behind_modal);
-		let fill = if self.modal_focus.is_some() {
-			modal_backdrop(ColorScheme::current(), None)
-		} else {
-			ui_theme::popover_surface()
-		};
-		let backdrop = gpui::div().absolute().rounded(gpui::px(self.radius as f32)).bg(fill);
-		let backdrop = match self.clip {
-			Some(bounds) => backdrop
-				.left(bounds.origin.x)
-				.top(bounds.origin.y)
-				.w(bounds.size.width)
-				.h(bounds.size.height),
-			None => backdrop.inset_0(),
-		};
-		gpui::div()
-			.relative()
-			.size_full()
-			.opacity(self.opacity)
-			.child(backdrop)
-			.child((self.content)(window, cx))
-			.into_any_element()
-	}
-}
-
-pub(crate) fn material_surface(
-	id: impl Into<ElementId>,
-	radius: f64,
-	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
-	dismiss: impl Fn(&mut App) + 'static,
-) -> MaterialSurface {
-	let dismiss = std::rc::Rc::new(dismiss);
-	MaterialSurface {
-		id: id.into(),
-		inline: false,
-		radius,
-		opacity: 1.,
-		clip: None,
-		modal_focus: None,
-		retain_behind_modal: false,
-		reuse_content: None,
-		content: std::rc::Rc::new(content),
-		escape: dismiss.clone(),
-		dismiss,
-	}
-}
-
-/// The main window supplies the semantics for controls with a native foreground.
-pub(crate) fn inline_material_available() -> bool {
-	#[cfg(all(target_os = "macos", not(test)))]
-	return native_popover::available();
-	#[cfg(not(all(target_os = "macos", not(test))))]
-	false
-}
-
-#[derive(Clone, Copy, PartialEq)]
-#[cfg(all(target_os = "macos", not(test)))]
-pub(crate) struct MaterialGeometry {
-	pub radius: f64,
-	pub clip: Option<Bounds<Pixels>>,
-	pub opacity: f32,
-}
-
-pub(crate) fn hide_material_surface(id: impl Into<ElementId>, window: &Window, cx: &mut App) {
-	let parent = window.window_handle();
-	let id = id.into();
-	cx.defer(move |cx| close_material_surface(id, parent, cx));
-}
-
-pub(crate) fn close_material_surface(
-	id: impl Into<ElementId>,
-	parent: gpui::AnyWindowHandle,
-	cx: &mut App,
-) {
-	#[cfg(all(target_os = "macos", not(test)))]
-	native_popover::hide_surface(parent, id.into(), cx);
-	#[cfg(not(all(target_os = "macos", not(test))))]
-	let _ = (parent, id, cx);
-}
-
-#[cfg(all(target_os = "macos", not(test)))]
-pub(crate) fn claim_popover(
-	parent: gpui::AnyWindowHandle,
-	popup: gpui::AnyWindowHandle,
-	dismiss: impl Fn(&mut App) + 'static,
-	cx: &mut App,
-) {
-	native_popover::claim(parent, popup, std::rc::Rc::new(dismiss), cx);
-}
-
-#[cfg(all(target_os = "macos", not(test)))]
-pub(crate) fn dismiss_shared_popover(parent: gpui::AnyWindowHandle, cx: &mut App) {
-	native_popover::dismiss_host(parent, cx);
-}
-
-/// A hover owner's release closes only its own native preview.
-pub(crate) fn dismiss_popover(parent: gpui::AnyWindowHandle, id: ElementId, cx: &mut App) {
-	#[cfg(all(target_os = "macos", not(test)))]
-	native_popover::dismiss(parent, id, cx);
-	#[cfg(not(all(target_os = "macos", not(test))))]
-	let _ = (parent, id, cx);
-}
-
 impl Popover {
 	/// Recheck the owner before dismissing in case a click just pinned the preview.
 	pub(crate) fn dismiss_on_anchor_scroll(
@@ -685,40 +333,44 @@ impl Popover {
 		dismiss: impl Fn(&App) -> bool + 'static,
 	) -> Self {
 		self.dismiss_on_anchor_scroll = Some(std::rc::Rc::new(dismiss));
+
 		self
 	}
 
 	pub(crate) fn center_in_window(mut self) -> Self {
 		self.placement = PopoverPlacement::Centered;
+
 		self
 	}
 
 	pub(crate) fn on_dismiss(mut self, dismiss: impl Fn(&mut App) + 'static) -> Self {
 		self.dismiss = std::rc::Rc::new(dismiss);
+
 		self
 	}
 
-	pub(crate) fn trigger(
-		mut self,
-		bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
-	) -> Self {
+	pub(crate) fn trigger(mut self, bounds: std::rc::Rc<Cell<Option<Bounds<Pixels>>>>) -> Self {
 		self.trigger = bounds;
+
 		self
 	}
 
 	/// Give hover previews a fixed content width and the shared control anchor.
 	pub(crate) fn hover_preview(mut self, width: f32, dismiss_on_exit: bool) -> Self {
 		self.placement = PopoverPlacement::Hover { width: gpui::px(width), dismiss_on_exit };
+
 		self.preview()
 	}
 
 	pub(crate) fn preview(mut self) -> Self {
 		self.preview = true;
+
 		self
 	}
 
-	pub(crate) fn focus(mut self, focus: Option<gpui::FocusHandle>) -> Self {
+	pub(crate) fn focus(mut self, focus: Option<FocusHandle>) -> Self {
 		self.focus = focus;
+
 		self
 	}
 }
@@ -729,39 +381,48 @@ impl RenderOnce for Popover {
 		if self.content.is_some() && native_popover::available() {
 			return native_popover::render(self, window, cx);
 		}
+
 		let child = if let Some(content) = self.content.take() {
 			content(window, cx)
 		} else {
 			self.child.take().expect("popover content")
 		};
-		let arrival = window.use_keyed_state(self.id.clone(), cx, |_, _| {
-			Tween::new(0.).duration(ui_theme::POPOVER_ARRIVAL)
-		});
+		let arrival = window
+			.use_keyed_state(self.id.clone(), cx, |_, _| Tween::new(0.).duration(POPOVER_ARRIVAL));
 		let now = Instant::now();
 		let (opacity, moving) = arrival.update(cx, |arrival, _| {
 			if !self.visible {
-				*arrival = Tween::new(0.).duration(ui_theme::POPOVER_ARRIVAL);
+				*arrival = Tween::new(0.).duration(POPOVER_ARRIVAL);
+
 				return (0., false);
 			}
+
 			arrival.target(1., now);
+
 			(arrival.sample(now), arrival.moving(now))
 		});
+
 		if moving {
 			request_frame(window, cx);
 		}
+
 		if let PopoverPlacement::Hover { width, dismiss_on_exit } = self.placement {
 			let motion = window.use_keyed_state(
 				SharedString::from(format!("popover-height-{:?}", self.id)),
 				cx,
 				|_, _| None,
 			);
+
 			if !self.visible {
 				motion.update(cx, |motion, _| *motion = None);
+
 				return gpui::div().into_any_element();
 			}
-			let content = crate::ui_layout::resized(width, child, move |mut size, window, cx| {
+
+			let content = ui_layout::resized(width, child, move |mut size, window, cx| {
 				size.height =
 					motion.update(cx, |motion, cx| popover_height(motion, size.height, window, cx));
+
 				size
 			});
 			let trigger = self.trigger.get().unwrap_or_default();
@@ -788,21 +449,23 @@ impl RenderOnce for Popover {
 						.inset_0(),
 					)
 				});
-			return crate::ui_layout::hover_surface(trigger, surface).into_any_element();
+
+			return ui_layout::hover_surface(trigger, surface).into_any_element();
 		}
+
 		// The complete surface arrives together; its size and text scale stay fixed.
 		gpui::div()
 			.id(self.id)
 			.w_full()
 			.when(self.visible, |slot| {
 				slot.when(!self.preview, |slot| {
-					slot.px(gpui::px(ui_theme::POPOVER_PADDING)).py(gpui::px(ui_theme::POPOVER_GAP))
+					slot.px(gpui::px(POPOVER_PADDING)).py(gpui::px(POPOVER_GAP))
 				})
 				.child(
 					gpui::div()
 						.w_full()
 						.relative()
-						.top(gpui::px(ui_theme::POPOVER_OFFSET * (1. - opacity)))
+						.top(gpui::px(POPOVER_OFFSET * (1. - opacity)))
 						.opacity(opacity)
 						.debug_selector(|| "popover-surface".into())
 						.map(menu_surface)
@@ -813,6 +476,125 @@ impl RenderOnce for Popover {
 	}
 }
 
+/// A persistent floating control reuses the same native material as transient menus.
+#[derive(IntoElement)]
+pub(crate) struct MaterialSurface {
+	id: ElementId,
+	inline: bool,
+	radius: f64,
+	opacity: f32,
+	clip: Option<Bounds<Pixels>>,
+	modal_focus: Option<FocusHandle>,
+	retain_behind_modal: bool,
+	reuse_content: Option<SharedString>,
+	content: std::rc::Rc<PopoverContent>,
+	dismiss: std::rc::Rc<dyn Fn(&mut App)>,
+	escape: std::rc::Rc<dyn Fn(&mut App)>,
+}
+impl MaterialSurface {
+	/// Draw a workspace control in its main window's native view hierarchy.
+	pub(crate) fn inline(mut self) -> Self {
+		self.inline = true;
+
+		self
+	}
+
+	/// Reuse unchanged foreground at the same geometry when the control is idle.
+	pub(crate) fn reuse_content_when(mut self, idle: bool) -> Self {
+		self.reuse_content = idle.then(SharedString::default);
+
+		self
+	}
+
+	/// Reuse the foreground while the owner reports the same displayed content.
+	pub(crate) fn reuse_content_with_key(mut self, key: Option<SharedString>) -> Self {
+		self.reuse_content = key;
+
+		self
+	}
+
+	/// Give the attached modal's content keyboard focus on its first presentation.
+	pub(crate) fn with_modal_focus(mut self, focus: FocusHandle) -> Self {
+		self.modal_focus = Some(focus);
+
+		self
+	}
+
+	/// Keep persistent workspace chrome visible while a native modal owns input.
+	pub(crate) fn retain_behind_modal(mut self) -> Self {
+		self.retain_behind_modal = true;
+
+		self
+	}
+
+	/// Fade the material and foreground together without adding a second surface.
+	pub(crate) fn opacity(mut self, opacity: f32) -> Self {
+		self.opacity = opacity.clamp(0., 1.);
+
+		self
+	}
+
+	/// Morph a material inside a stable drawable without rescaling its contents.
+	pub(crate) fn clip(mut self, bounds: Bounds<Pixels>) -> Self {
+		self.clip = Some(bounds);
+
+		self
+	}
+
+	/// Persistent controls can keep outside clicks while allowing an explicit Escape action.
+	pub(crate) fn on_escape(mut self, escape: impl Fn(&mut App) + 'static) -> Self {
+		self.escape = std::rc::Rc::new(escape);
+
+		self
+	}
+}
+
+impl RenderOnce for MaterialSurface {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		#[cfg(all(target_os = "macos", not(test)))]
+		{
+			if native_popover::available() {
+				return native_popover::render_surface(self, window, cx);
+			}
+			if self.inline || self.modal_focus.is_some() {
+				// A material preference can change while this surface is visible.
+				hide_material_surface(self.id.clone(), window, cx);
+			}
+		}
+
+		let _ = (&self.id, self.inline, &self.dismiss, &self.escape, self.retain_behind_modal);
+		let fill = if self.modal_focus.is_some() {
+			modal_backdrop(ColorScheme::current(), None)
+		} else {
+			ui_theme::popover_surface()
+		};
+		let backdrop = gpui::div().absolute().rounded(gpui::px(self.radius as f32)).bg(fill);
+		let backdrop = match self.clip {
+			Some(bounds) => backdrop
+				.left(bounds.origin.x)
+				.top(bounds.origin.y)
+				.w(bounds.size.width)
+				.h(bounds.size.height),
+			None => backdrop.inset_0(),
+		};
+
+		gpui::div()
+			.relative()
+			.size_full()
+			.opacity(self.opacity)
+			.child(backdrop)
+			.child((self.content)(window, cx))
+			.into_any_element()
+	}
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) struct MaterialGeometry {
+	pub radius: f64,
+	pub clip: Option<Bounds<Pixels>>,
+	pub opacity: f32,
+}
 #[derive(Clone)]
 pub(crate) struct Tween {
 	from: f32,
@@ -888,6 +670,83 @@ impl Tween {
 		self.from != self.to && now.duration_since(self.started) < self.duration && !reduced()
 	}
 }
+/// Reserve room for status only while a tab needs attention or has an active turn.
+#[derive(IntoElement)]
+pub(crate) struct ConversationTabLabel {
+	pub id: String,
+	pub state: String,
+	pub title: String,
+}
+impl RenderOnce for ConversationTabLabel {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		let (style, status) = AgentStatusStyle::presentation(&self.state);
+
+		gpui::div()
+			.id(SharedString::from(self.id.clone()))
+			.flex_initial()
+			.min_w_0()
+			.flex()
+			.items_center()
+			.gap_1()
+			.aria_label(format!("{} ({status})", self.title))
+			.when(
+				matches!(
+					style,
+					AgentStatusStyle::Running
+						| AgentStatusStyle::Attention
+						| AgentStatusStyle::Failed
+				),
+				|row| {
+					row.child(
+						gpui::div()
+							.flex_none()
+							.size(gpui::px(5.))
+							.rounded_full()
+							.bg(agent_state_ink(&self.id, style, window, cx)),
+					)
+				},
+			)
+			.child(
+				gpui::div()
+					.debug_selector({
+						let id = self.id;
+
+						move || format!("tab-title-{id}")
+					})
+					.min_w_0()
+					.truncate()
+					.child(self.title),
+			)
+	}
+}
+#[derive(Default)]
+struct AnchorScrollRevisions(HashMap<WindowId, u64>);
+impl Global for AnchorScrollRevisions {}
+struct Feedback {
+	hovered: bool,
+	pressed: bool,
+	opacity: Tween,
+}
+impl Feedback {
+	fn update(&mut self) {
+		self.opacity.target(
+			if self.pressed {
+				0.90
+			} else if self.hovered {
+				1.0
+			} else {
+				0.96
+			},
+			Instant::now(),
+		);
+	}
+}
+
+impl SmoothControl for Stateful<Div> {
+	fn smooth(self) -> Control {
+		Control { div: self, enabled: true }
+	}
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum AgentStatusStyle {
@@ -925,6 +784,180 @@ impl AgentStatusStyle {
 	}
 }
 
+/// Resolve final dimensions before the complete surface arrives.
+#[derive(Clone, Copy, Default)]
+enum PopoverPlacement {
+	#[default]
+	Below,
+	Centered,
+	Hover {
+		width: Pixels,
+		dismiss_on_exit: bool,
+	},
+}
+
+pub(crate) fn anchor_scroll_revision(parent: AnyWindowHandle, cx: &App) -> u64 {
+	cx.try_global::<AnchorScrollRevisions>()
+		.and_then(|windows| windows.0.get(&parent.window_id()).copied())
+		.unwrap_or_default()
+}
+
+/// Invalidate pending hover work and dismiss temporary previews of moving anchors.
+pub(crate) fn dismiss_anchored_hover_previews(parent: AnyWindowHandle, cx: &mut App) {
+	if !cx.has_global::<AnchorScrollRevisions>() {
+		cx.set_global(AnchorScrollRevisions::default());
+		cx.on_window_closed(|cx, id| {
+			cx.global_mut::<AnchorScrollRevisions>().0.remove(&id);
+		})
+		.detach();
+	}
+
+	let revision =
+		cx.global_mut::<AnchorScrollRevisions>().0.entry(parent.window_id()).or_default();
+
+	*revision = revision.wrapping_add(1);
+
+	#[cfg(all(target_os = "macos", not(test)))]
+	native_popover::dismiss_anchored_hover_previews(parent, cx);
+}
+
+/// Place every hover surface outside its complete trigger, with one shared gap.
+pub(crate) fn hover_origin(
+	trigger: Bounds<Pixels>,
+	size: Size<Pixels>,
+	viewport: Bounds<Pixels>,
+) -> Point<Pixels> {
+	let gap = gpui::px(POPOVER_GAP);
+	let candidates = [
+		gpui::point(trigger.left(), trigger.bottom() + gap),
+		gpui::point(trigger.left(), trigger.top() - size.height - gap),
+		gpui::point(trigger.right() + gap, trigger.top()),
+		gpui::point(trigger.left() - size.width - gap, trigger.top()),
+	];
+	let expanded = trigger.dilate(gap);
+
+	candidates
+		.into_iter()
+		.map(|origin| {
+			surface_origin(origin - viewport.origin, size, viewport.size, false) + viewport.origin
+		})
+		.find(|origin| Bounds::new(*origin, size).intersect(&expanded).is_empty())
+		.unwrap_or_else(|| {
+			surface_origin(candidates[0] - viewport.origin, size, viewport.size, false)
+				+ viewport.origin
+		})
+}
+
+/// Native child controls can place hints in the screen area outside their drawable.
+pub(crate) fn hover_viewport(window: &Window) -> Bounds<Pixels> {
+	#[cfg(all(target_os = "macos", not(test)))]
+	if let Some(bounds) = crate::ui_theme::native_material_panel::hover_viewport(window) {
+		return bounds;
+	}
+
+	Bounds::new(Default::default(), window.viewport_size())
+}
+
+/// Attached surfaces keep their owner's anchor; floating menus keep edge clearance.
+pub(crate) fn surface_origin(
+	origin: Point<Pixels>,
+	extent: Size<Pixels>,
+	viewport: Size<Pixels>,
+	attached: bool,
+) -> Point<Pixels> {
+	if attached {
+		return origin;
+	}
+
+	let margin = CONTROL_MARGIN;
+
+	gpui::point(
+		gpui::px(
+			f32::from(origin.x)
+				.clamp(margin, (f32::from(viewport.width - extent.width) - margin).max(margin)),
+		),
+		gpui::px(
+			f32::from(origin.y)
+				.clamp(margin, (f32::from(viewport.height - extent.height) - margin).max(margin)),
+		),
+	)
+}
+
+pub(crate) fn material_surface(
+	id: impl Into<ElementId>,
+	radius: f64,
+	content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+	dismiss: impl Fn(&mut App) + 'static,
+) -> MaterialSurface {
+	let dismiss = std::rc::Rc::new(dismiss);
+
+	MaterialSurface {
+		id: id.into(),
+		inline: false,
+		radius,
+		opacity: 1.,
+		clip: None,
+		modal_focus: None,
+		retain_behind_modal: false,
+		reuse_content: None,
+		content: std::rc::Rc::new(content),
+		escape: dismiss.clone(),
+		dismiss,
+	}
+}
+
+/// The main window supplies the semantics for controls with a native foreground.
+pub(crate) fn inline_material_available() -> bool {
+	#[cfg(all(target_os = "macos", not(test)))]
+	return native_popover::available();
+
+	#[cfg(not(all(target_os = "macos", not(test))))]
+	false
+}
+
+pub(crate) fn hide_material_surface(id: impl Into<ElementId>, window: &Window, cx: &mut App) {
+	let parent = window.window_handle();
+	let id = id.into();
+
+	cx.defer(move |cx| close_material_surface(id, parent, cx));
+}
+
+pub(crate) fn close_material_surface(
+	id: impl Into<ElementId>,
+	parent: AnyWindowHandle,
+	cx: &mut App,
+) {
+	#[cfg(all(target_os = "macos", not(test)))]
+	native_popover::hide_surface(parent, id.into(), cx);
+
+	#[cfg(not(all(target_os = "macos", not(test))))]
+	let _ = (parent, id, cx);
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn claim_popover(
+	parent: AnyWindowHandle,
+	popup: AnyWindowHandle,
+	dismiss: impl Fn(&mut App) + 'static,
+	cx: &mut App,
+) {
+	native_popover::claim(parent, popup, std::rc::Rc::new(dismiss), cx);
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn dismiss_shared_popover(parent: AnyWindowHandle, cx: &mut App) {
+	native_popover::dismiss_host(parent, cx);
+}
+
+/// A hover owner's release closes only its own native preview.
+pub(crate) fn dismiss_popover(parent: AnyWindowHandle, id: ElementId, cx: &mut App) {
+	#[cfg(all(target_os = "macos", not(test)))]
+	native_popover::dismiss(parent, id, cx);
+
+	#[cfg(not(all(target_os = "macos", not(test))))]
+	let _ = (parent, id, cx);
+}
+
 /// Keep state ink and activity motion shared across conversation initials.
 pub(crate) fn agent_state_ink(
 	id: &str,
@@ -952,91 +985,19 @@ pub(crate) fn agent_state_ink(
 			cx,
 			|_, _| Instant::now(),
 		);
+
 		request_frame(window, cx);
 
 		0.82 + 0.18 * (clock.read(cx).elapsed().as_secs_f32() * TAU / 2.4).cos()
 	} else {
 		1.
 	};
+
 	Rgba {
 		r: channels[0] * intensity,
 		g: channels[1] * intensity,
 		b: channels[2] * intensity,
 		a: 1.,
-	}
-}
-
-/// Reserve room for status only while a tab needs attention or has an active turn.
-#[derive(IntoElement)]
-pub(crate) struct ConversationTabLabel {
-	pub id: String,
-	pub state: String,
-	pub title: String,
-}
-impl RenderOnce for ConversationTabLabel {
-	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let (style, status) = AgentStatusStyle::presentation(&self.state);
-		gpui::div()
-			.id(SharedString::from(self.id.clone()))
-			.flex_initial()
-			.min_w_0()
-			.flex()
-			.items_center()
-			.gap_1()
-			.aria_label(format!("{} ({status})", self.title))
-			.when(
-				matches!(
-					style,
-					AgentStatusStyle::Running
-						| AgentStatusStyle::Attention
-						| AgentStatusStyle::Failed
-				),
-				|row| {
-					row.child(
-						gpui::div()
-							.flex_none()
-							.size(gpui::px(5.))
-							.rounded_full()
-							.bg(agent_state_ink(&self.id, style, window, cx)),
-					)
-				},
-			)
-			.child(
-				gpui::div()
-					.debug_selector({
-						let id = self.id;
-						move || format!("tab-title-{id}")
-					})
-					.min_w_0()
-					.truncate()
-					.child(self.title),
-			)
-	}
-}
-
-struct Feedback {
-	hovered: bool,
-	pressed: bool,
-	opacity: Tween,
-}
-impl Feedback {
-	fn update(&mut self) {
-		self.opacity.target(
-			if self.pressed {
-				0.90
-			} else if self.hovered {
-				1.0
-			} else {
-				0.96
-			},
-			Instant::now(),
-		);
-	}
-}
-
-impl SmoothControl for Stateful<Div> {
-	fn smooth(self) -> Control {
-		Control { div: self, enabled: true }
 	}
 }
 
@@ -1046,16 +1007,6 @@ where
 	T: Styled,
 {
 	popover_elevation(ui_theme::menu_outline(surface).bg(ui_theme::popover_surface()))
-}
-
-fn popover_elevation<T: Styled>(surface: T) -> T {
-	surface.shadow(vec![gpui::BoxShadow {
-		inset: false,
-		color: ui_theme::rgba(0x00000020).into(),
-		offset: gpui::point(gpui::px(0.), gpui::px(2.)),
-		blur_radius: gpui::px(10.),
-		spread_radius: gpui::px(-1.),
-	}])
 }
 
 pub(crate) fn value(
@@ -1111,12 +1062,16 @@ pub(crate) fn revealed_value(
 		} else {
 			tween.target(target, now);
 		}
+
 		*was_visible = visible;
+
 		(tween.sample(now), tween.moving(now))
 	});
+
 	if moving {
 		request_frame(window, cx);
 	}
+
 	value
 }
 
@@ -1159,39 +1114,182 @@ pub(crate) fn popover_lazy(
 	}
 }
 
+/// The visible gap is part of the path between a preview and its trigger.
+fn inside_hover_preview(
+	trigger: Bounds<Pixels>,
+	panel: Bounds<Pixels>,
+	point: Point<Pixels>,
+) -> bool {
+	let gap = gpui::px(POPOVER_GAP);
+
+	trigger.contains(&point)
+		|| panel.contains(&point)
+		|| (trigger.union(&panel).contains(&point)
+			&& trigger.dilate(gap).contains(&point)
+			&& panel.dilate(gap).contains(&point))
+}
+
+fn observe_preview_pointer(
+	window: &mut Window,
+	moved: impl Fn(Point<Pixels>, &mut App) + Clone + 'static,
+) {
+	let exited = moved.clone();
+
+	window.on_mouse_event(move |event: &MouseExitEvent, phase, _, cx| {
+		if phase.capture() {
+			exited(event.position, cx);
+		}
+	});
+	window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+		// Native exits also dispatch a synthetic off-window move to clear GPUI hover state.
+		if phase.capture()
+			&& Bounds::new(Default::default(), window.viewport_size()).contains(&event.position)
+		{
+			moved(event.position, cx);
+		}
+	});
+}
+
+/// GPUI retains its last in-window position on MouseExited. Clear it before
+/// the next hover pass, so a child material window cannot retain a stale hover.
+#[cfg(any(test, target_os = "macos"))]
+fn observe_pointer_departure(window: &mut Window) {
+	window.on_mouse_event(|event: &MouseExitEvent, phase, window, cx| {
+		if !phase.capture() {
+			return;
+		}
+
+		let handle = window.window_handle();
+		let event = gpui::MouseMoveEvent {
+			position: gpui::point(gpui::px(-1.), gpui::px(-1.)),
+			pressed_button: event.pressed_button,
+			modifiers: event.modifiers,
+		};
+
+		cx.defer(move |cx| {
+			let _ = handle.update(cx, |_, window, cx| {
+				window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+				window.refresh();
+			});
+		});
+	});
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn centered_surface_origin(extent: Size<Pixels>, viewport: Size<Pixels>) -> Point<Pixels> {
+	gpui::point((viewport.width - extent.width) / 2., (viewport.height - extent.height) / 2.)
+}
+
+/// First presentation uses the measured height; subsequent changes retain one curve.
+fn popover_height(
+	motion: &mut Option<Tween>,
+	target: Pixels,
+	window: &mut Window,
+	cx: &mut App,
+) -> Pixels {
+	let now = cx.background_executor().now();
+	let motion = motion.get_or_insert_with(|| Tween::new(f32::from(target)));
+
+	motion.target(f32::from(target), now);
+
+	if motion.moving(now) {
+		request_frame(window, cx);
+	}
+
+	gpui::px(motion.sample(now))
+}
+
+/// The modal's reading surface belongs to its palette. AppKit supplies the glass beneath it.
+fn modal_backdrop(colors: ColorScheme, material: Option<Material>) -> Rgba {
+	match material {
+		Some(material @ (Material::LiquidGlass | Material::ClassicGlass)) =>
+			colors.material(SURFACE_OVERLAY_MATERIAL, material),
+		Some(Material::Thin) | None => colors.rgb(SURFACE_OVERLAY_MATERIAL >> 8),
+	}
+}
+
+fn popover_elevation<T>(surface: T) -> T
+where
+	T: Styled,
+{
+	surface.shadow(vec![gpui::BoxShadow {
+		inset: false,
+		color: ui_theme::rgba(0x00000020).into(),
+		offset: gpui::point(gpui::px(0.), gpui::px(2.)),
+		blur_radius: gpui::px(10.),
+		spread_radius: gpui::px(-1.),
+	}])
+}
+
 #[cfg(test)]
 mod tests {
-	use std::time::{Duration, Instant};
+	use std::{
+		cell::Cell,
+		rc::Rc,
+		thread,
+		time::{Duration, Instant},
+	};
 
+	use gpui::{
+		Bounds, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+		StatefulInteractiveElement as _, Styled as _,
+	};
+
+	#[cfg(test)] use crate::ui_motion::PanelReveal;
 	use crate::ui_motion::Tween;
+	#[cfg(test)]
+	use crate::ui_theme::{ColorScheme, ColorTheme, appearance::Theme, material::Material};
+
+	struct Preview {
+		height: f32,
+		open: bool,
+		trigger: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+	}
+	impl Render for Preview {
+		fn render(
+			&mut self,
+			_: &mut gpui::Window,
+			_: &mut gpui::Context<Self>,
+		) -> impl IntoElement {
+			gpui::div().size_full().child(
+				super::popover("centered-preview", self.open, gpui::div().h(gpui::px(self.height)))
+					.hover_preview(320., false)
+					.trigger(self.trigger.clone()),
+			)
+		}
+	}
 
 	#[test]
 	fn centered_popover_uses_measured_content_and_window_size() {
-		use gpui::{point, px, size};
+		let viewport = gpui::size(gpui::px(854.), gpui::px(1_050.));
 
-		let viewport = size(px(854.), px(1050.));
 		assert_eq!(
-			super::centered_surface_origin(size(px(544.), px(300.)), viewport),
-			point(px(155.), px(375.)),
+			super::centered_surface_origin(gpui::size(gpui::px(544.), gpui::px(300.)), viewport),
+			gpui::point(gpui::px(155.), gpui::px(375.)),
 		);
 		assert_eq!(
-			super::centered_surface_origin(size(px(432.), px(110.)), size(px(480.), px(360.))),
-			point(px(24.), px(125.)),
+			super::centered_surface_origin(
+				gpui::size(gpui::px(432.), gpui::px(110.)),
+				gpui::size(gpui::px(480.), gpui::px(360.))
+			),
+			gpui::point(gpui::px(24.), gpui::px(125.)),
 		);
 	}
 
 	#[test]
 	fn modal_backdrop_uses_the_same_palette_on_glass_thin_and_inline_surfaces() {
-		use crate::ui_theme::{ColorScheme, ColorTheme, appearance::Theme, material::Material};
 		for theme in ColorTheme::ALL {
 			for appearance in [Theme::Light, Theme::Dark] {
 				let colors = ColorScheme::new(appearance, theme);
 				let expected = gpui::rgb(theme.palette(appearance).surface_overlay_material >> 8);
+
 				for material in [Material::LiquidGlass, Material::ClassicGlass] {
 					let glass = super::modal_backdrop(colors, Some(material));
+
 					assert_eq!(glass.alpha(1.), expected);
 					assert!(glass.a > 0. && glass.a < 1.);
 				}
+
 				assert_eq!(super::modal_backdrop(colors, Some(Material::Thin)), expected);
 				assert_eq!(super::modal_backdrop(colors, None), expected);
 			}
@@ -1200,28 +1298,47 @@ mod tests {
 
 	#[test]
 	fn hover_placement_prefers_below_then_flips_and_keeps_the_control_clear() {
-		use gpui::{Bounds, point, px, size};
-		let viewport = Bounds::new(Default::default(), size(px(800.), px(600.)));
+		let viewport = Bounds::new(Default::default(), gpui::size(gpui::px(800.), gpui::px(600.)));
+
 		for (trigger, expected_y) in [
-			(Bounds::new(point(px(200.), px(100.)), size(px(30.), px(24.))), px(132.)),
-			(Bounds::new(point(px(200.), px(550.)), size(px(30.), px(24.))), px(462.)),
+			(
+				Bounds::new(
+					gpui::point(gpui::px(200.), gpui::px(100.)),
+					gpui::size(gpui::px(30.), gpui::px(24.)),
+				),
+				gpui::px(132.),
+			),
+			(
+				Bounds::new(
+					gpui::point(gpui::px(200.), gpui::px(550.)),
+					gpui::size(gpui::px(30.), gpui::px(24.)),
+				),
+				gpui::px(462.),
+			),
 		] {
-			let extent = size(px(180.), px(80.));
+			let extent = gpui::size(gpui::px(180.), gpui::px(80.));
 			let origin = super::hover_origin(trigger, extent, viewport);
+
 			assert_eq!(origin.y, expected_y);
 			assert_eq!(origin.x, trigger.left());
 			assert!(Bounds::new(origin, extent).intersect(&trigger).is_empty());
 		}
-		let trigger = Bounds::new(point(px(770.), px(100.)), size(px(24.), px(24.)));
-		let origin = super::hover_origin(trigger, size(px(180.), px(80.)), viewport);
-		assert_eq!(origin.x, px(612.));
-		assert_eq!(origin.y, px(132.));
+
+		let trigger = Bounds::new(
+			gpui::point(gpui::px(770.), gpui::px(100.)),
+			gpui::size(gpui::px(24.), gpui::px(24.)),
+		);
+		let origin =
+			super::hover_origin(trigger, gpui::size(gpui::px(180.), gpui::px(80.)), viewport);
+
+		assert_eq!(origin.x, gpui::px(612.));
+		assert_eq!(origin.y, gpui::px(132.));
 	}
 
 	#[gpui::test]
 	fn native_window_exit_releases_the_last_hover_position(cx: &mut gpui::TestAppContext) {
-		use gpui::{Render, prelude::*};
 		struct Pointer(bool);
+
 		impl Render for Pointer {
 			fn render(
 				&mut self,
@@ -1242,7 +1359,9 @@ mod tests {
 					)
 			}
 		}
+
 		let (view, visual) = cx.add_window_view(|_, _| Pointer(false));
+
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_mouse_move(
 			gpui::point(gpui::px(20.), gpui::px(20.)),
@@ -1250,7 +1369,9 @@ mod tests {
 			Default::default(),
 		);
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(view.read_with(visual, |s, _| s.0));
+
 		visual.update(|window, cx| {
 			window.dispatch_event(
 				gpui::PlatformInput::MouseExited(gpui::MouseExitEvent {
@@ -1262,6 +1383,7 @@ mod tests {
 		});
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(!view.read_with(visual, |s, _| s.0), "MouseExited must clear the retained hover");
 	}
 
@@ -1269,30 +1391,6 @@ mod tests {
 	fn hover_previews_keep_their_anchor_during_resize_and_fit_window_edges(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use gpui::{IntoElement, Render, prelude::*};
-		use std::{cell::Cell, rc::Rc};
-		struct Preview {
-			height: f32,
-			open: bool,
-			trigger: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
-		}
-		impl Render for Preview {
-			fn render(
-				&mut self,
-				_: &mut gpui::Window,
-				_: &mut gpui::Context<Self>,
-			) -> impl IntoElement {
-				gpui::div().size_full().child(
-					super::popover(
-						"centered-preview",
-						self.open,
-						gpui::div().h(gpui::px(self.height)),
-					)
-					.hover_preview(320., false)
-					.trigger(self.trigger.clone()),
-				)
-			}
-		}
 		let trigger = Rc::new(Cell::new(Some(gpui::Bounds::new(
 			gpui::point(gpui::px(700.), gpui::px(220.)),
 			gpui::size(gpui::px(10.), gpui::px(40.)),
@@ -1302,63 +1400,92 @@ mod tests {
 			open: true,
 			trigger: trigger.clone(),
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
-		std::thread::sleep(crate::ui_theme::POPOVER_ARRIVAL + Duration::from_millis(10));
+
+		thread::sleep(crate::ui_theme::POPOVER_ARRIVAL + Duration::from_millis(10));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let initial = visual.debug_bounds("popover-surface").unwrap();
+
 		assert_eq!(initial.size.height, gpui::px(89.)); // Include the shared outline.
 		assert!((initial.top() - gpui::px(268.)).abs() <= gpui::px(0.5));
+
 		view.update(visual, |view, cx| {
 			view.height = 142.;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(
 			visual.debug_bounds("popover-surface").unwrap(),
 			initial,
 			"a new height must not jump"
 		);
+
 		visual.executor().advance_clock(Duration::from_millis(80));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let middle = visual.debug_bounds("popover-surface").unwrap();
+
 		assert!(middle.size.height > initial.size.height && middle.size.height < gpui::px(143.));
 		assert!(
 			(middle.top() - gpui::px(268.)).abs() <= gpui::px(0.5),
 			"anchored frame: {middle:?}"
 		);
+
 		view.update(visual, |view, cx| {
 			view.height = 88.;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(
 			visual.debug_bounds("popover-surface").unwrap(),
 			middle,
 			"reversal must retain its current position"
 		);
+
 		visual.executor().advance_clock(Duration::from_millis(220));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("popover-surface").unwrap(), initial);
+
 		let viewport = visual.update(|window, _| window.viewport_size());
+
 		for center in [gpui::px(0.), viewport.height] {
 			view.update(visual, |view, cx| {
 				view.open = false;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			trigger.set(Some(gpui::Bounds::new(
 				gpui::point(gpui::px(700.), center),
 				gpui::size(gpui::px(10.), gpui::px(0.)),
 			)));
+
 			view.update(visual, |view, cx| {
 				view.open = true;
 				view.height = 142.;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
-			std::thread::sleep(crate::ui_theme::POPOVER_ARRIVAL + Duration::from_millis(10));
+
+			thread::sleep(crate::ui_theme::POPOVER_ARRIVAL + Duration::from_millis(10));
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let bounds = visual.debug_bounds("popover-surface").unwrap();
+
 			assert_eq!(bounds.size.height, gpui::px(143.), "reopening uses its final size");
 			assert!(bounds.top() >= gpui::px(crate::ui_theme::CONTROL_MARGIN));
 			assert!(bounds.bottom() <= viewport.height - gpui::px(crate::ui_theme::CONTROL_MARGIN));
@@ -1370,27 +1497,34 @@ mod tests {
 		let origin = gpui::point(gpui::px(120.), gpui::px(6.));
 		let extent = gpui::size(gpui::px(72.), gpui::px(28.));
 		let viewport = gpui::size(gpui::px(1_200.), gpui::px(800.));
+
 		assert_eq!(super::surface_origin(origin, extent, viewport, true), origin);
 		assert_eq!(super::surface_origin(origin, extent, viewport, false).y, gpui::px(8.));
+
 		let canvas_origin = gpui::point(gpui::px(-60.), gpui::px(6.));
+
 		assert_eq!(super::surface_origin(canvas_origin, extent, viewport, true), canvas_origin);
 	}
 
 	#[test]
 	fn panel_canvas_stays_fixed_during_open_close_and_reversal() {
-		use super::PanelReveal;
 		for full in [160., 240., 480.] {
 			let closed = PanelReveal::new(false, 40., 40., full);
 			let opening = PanelReveal::new(true, 40., 40., full);
+
 			assert_eq!(closed.content_width, 40.);
 			assert_eq!(opening.content_width, full);
 			assert_eq!((closed.progress, opening.progress), (0., 0.));
 			assert_eq!(PanelReveal::new(true, full, 40., full).progress, 1.);
+
 			let final_frame = PanelReveal::new(false, 40.5, 40., full);
+
 			assert_eq!(final_frame.content_width, full);
+
 			let middle = (full + 40.) / 2.;
 			let closing = PanelReveal::new(false, middle, 40., full);
 			let reversing = PanelReveal::new(true, middle, 40., full);
+
 			assert_eq!(closing.content_width, reversing.content_width);
 			assert_eq!((closing.progress, reversing.progress), (0.5, 0.5));
 		}
@@ -1400,8 +1534,8 @@ mod tests {
 	fn open_disclosures_mount_at_full_height_and_follow_live_content(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use gpui::{IntoElement, Render, prelude::*};
 		struct Section(f32);
+
 		impl Render for Section {
 			fn render(
 				&mut self,
@@ -1422,18 +1556,24 @@ mod tests {
 					)
 			}
 		}
+
 		let (section, visual) = cx.add_window_view(|_, _| Section(160.));
+
 		for height in [160., 240., 96., 0., 160.] {
 			section.update(visual, |s, cx| {
 				s.0 = height;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(
 				visual.debug_bounds("after").unwrap().top(),
 				gpui::px(height),
 				"mounting and nested size changes must not replay an expansion"
 			);
+
 			visual.update(|window, cx| {
 				assert_eq!(
 					window.simulate_next_frame(cx),
@@ -1446,8 +1586,8 @@ mod tests {
 
 	#[gpui::test]
 	fn page_arrival_keeps_content_in_its_final_position(cx: &mut gpui::TestAppContext) {
-		use gpui::{IntoElement, Render, prelude::*};
 		struct Page(bool);
+
 		impl Render for Page {
 			fn render(
 				&mut self,
@@ -1460,15 +1600,22 @@ mod tests {
 				)
 			}
 		}
+
 		let (page, visual) = cx.add_window_view(|_, _| Page(false));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let bounds = visual.debug_bounds("page").unwrap();
+
 		for route in [true, false, true] {
 			page.update(visual, |s, cx| {
 				s.0 = route;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(
 				visual.debug_bounds("page").unwrap(),
 				bounds,
@@ -1481,9 +1628,8 @@ mod tests {
 	fn popover_keeps_its_final_size_during_the_whole_surface_arrival(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use gpui::{IntoElement, Render, Styled as _};
-
 		struct Menu(bool);
+
 		impl Render for Menu {
 			fn render(
 				&mut self,
@@ -1496,14 +1642,20 @@ mod tests {
 
 		let (menu, visual) = cx.add_window_view(|_, _| Menu(true));
 		let mut size = None;
+
 		for open in [true, false, true] {
 			menu.update(visual, |menu, cx| {
 				menu.0 = open;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_frame);
+
 			let bounds = visual.debug_bounds("popover-surface");
+
 			assert_eq!(bounds.is_some(), open);
+
 			if let Some(bounds) = bounds {
 				assert!(bounds.top() >= gpui::px(crate::ui_theme::POPOVER_GAP));
 				assert!(
@@ -1512,6 +1664,7 @@ mod tests {
 				);
 				assert_eq!(*size.get_or_insert(bounds.size), bounds.size);
 			}
+
 			visual.update(|window, cx| {
 				assert_eq!(window.simulate_next_frame(cx) > 0, open);
 			});
@@ -1523,8 +1676,11 @@ mod tests {
 		for (from, to) in [(40., 240.), (240., 40.)] {
 			let mut tween = Tween::panel_width(from);
 			let start = Instant::now();
+
 			tween.target(to, start);
+
 			let first = tween.sample_with_motion(start + Duration::from_millis(16), false);
+
 			assert!((first - from).abs() > 0. && (first - from).abs() < 4.);
 			assert_eq!(tween.sample_with_motion(start + tween.duration, false), to);
 		}

@@ -18,7 +18,6 @@ pub struct ThreadUsageEstimate {
 	/// Provider groups; do not reconstruct a total from overlapping token subtotals.
 	pub groups: Vec<ThreadUsageEstimateGroup>,
 }
-
 impl ThreadUsageEstimate {
 	/// Prefer native dollars. Use the provider's dollar estimate only when native dollars are
 	/// absent.

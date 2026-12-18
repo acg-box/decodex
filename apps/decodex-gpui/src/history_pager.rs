@@ -193,6 +193,7 @@ impl HistoryPager {
 
 		if let Some(next_index) = retained_next {
 			active.merged.take();
+
 			active.visible_index = Some(next_index);
 			active.pending = None;
 
@@ -242,7 +243,9 @@ impl HistoryPager {
 		let active = state.active.as_mut().expect("active view was just observed");
 
 		active.generation = generation;
+
 		active.merged.take();
+
 		active.visible_index = Some(previous_index);
 		active.pending = None;
 		active.unavailable = None;
@@ -2369,9 +2372,13 @@ mod tests {
 		);
 
 		assert_eq!(pager.snapshot().retained_pages, 2);
+
 		let first = pager.snapshot().visible.unwrap();
+
 		assert_eq!(pager.show_next(), HistoryNavigationResult::Moved);
+
 		let merged = pager.snapshot().visible.unwrap();
+
 		assert_eq!(merged.next_cursor, Some(cursor("cursor-2")));
 		assert!(std::sync::Arc::ptr_eq(&merged, &pager.snapshot().visible.unwrap()));
 		assert_eq!(pager.show_previous(), HistoryNavigationResult::Moved);

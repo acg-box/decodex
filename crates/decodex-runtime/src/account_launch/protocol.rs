@@ -374,7 +374,6 @@ mod tests {
 			br#"{"thread":{"id":"thread:current-shape","parentThreadId":null,"createdAt":1784073600,"preview":"Decodex current shape","cwd":"/tmp/private-repository","threadSource":null}}"#,
 		)
 		.unwrap();
-
 		let facts = super::exact_thread_facts(&response.thread, true).unwrap();
 
 		assert!(facts.archived);

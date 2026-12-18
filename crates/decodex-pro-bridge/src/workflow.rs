@@ -327,7 +327,9 @@ async fn work(
 			answer_images::capture(&mut browser, &bridge.root, &record),
 		)
 		.await;
+
 		store.save(&record)?;
+
 		let _ = browser.close_completed_tab().await;
 	}
 

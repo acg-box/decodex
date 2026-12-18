@@ -88,7 +88,6 @@ async fn qualify() {
 		.expect("native upgrade fixture"),
 		serde_json::to_value(goal).expect("native upgrade fixture")
 	);
-
 	// Upgrading an isolated signed-out account must not publish its old local voice.
 	assert!(matches!(
 		current.client.realtime_voice_settings().await,

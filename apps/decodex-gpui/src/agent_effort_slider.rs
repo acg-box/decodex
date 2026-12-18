@@ -1,5 +1,4 @@
 //! Discrete reasoning slider. Values come from the selected model's capabilities.
-use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, App, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
 	MouseUpEvent, RenderOnce, Window,
@@ -13,7 +12,11 @@ use crate::{
 			StatefulInteractiveElement, Styled, ui_theme::TEXT,
 		},
 	},
-	ui_motion, ui_theme,
+	ui_motion,
+	ui_theme::{
+		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, POPOVER_PADDING, TREE_ROW_HEIGHT,
+		typography,
+	},
 };
 
 impl AgentSurface {
@@ -71,15 +74,15 @@ impl AgentSurface {
 			.w_full()
 			.flex()
 			.flex_col()
-			.px(gpui::px(ui_theme::POPOVER_PADDING))
-			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+			.px(gpui::px(POPOVER_PADDING))
+			.text_size(typography::text_size(COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
 			.text_color(ui_theme::rgb(TEXT))
 			.child(
 				gpui::div()
 					.id("reasoning-configured")
 					.debug_selector(|| "reasoning-configured".into())
-					.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
+					.h(gpui::px(TREE_ROW_HEIGHT))
 					.flex()
 					.items_center()
 					.justify_between()
@@ -107,7 +110,7 @@ impl AgentSurface {
 					.tab_index(0)
 					.aria_label(format!("Reasoning: {}. Use Left and Right to adjust.", label))
 					.mx(gpui::px(6.))
-					.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
+					.h(gpui::px(TREE_ROW_HEIGHT))
 					.relative()
 					.cursor_pointer()
 					.on_mouse_down(
@@ -282,7 +285,7 @@ mod tests {
 			s.model.update(cx, |input, cx| input.set_content("fixture-model", cx));
 			s.mark_model_intent(cx);
 
-			s.capabilities = Some(AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(AgentCapabilitiesResult::Available {
 				models: vec![AgentModelDto {
 					model: decodex_protocol::ConversationModel::new(s.model.read(cx).content())
 						.unwrap(),
@@ -393,7 +396,7 @@ mod tests {
 
 			let custom = ConversationReasoningEffort::new("provider-defined-effort").unwrap();
 
-			s.capabilities = Some(AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(AgentCapabilitiesResult::Available {
 				memory_enabled: None,
 				models: vec![AgentModelDto {
 					model: ConversationModel::new(s.model.read(cx).content()).unwrap(),

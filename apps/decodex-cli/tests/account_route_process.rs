@@ -30,10 +30,10 @@ use tokio::time;
 use decodex_core::{AccountId, AccountRoutingControl, AccountSelectionMode, DecodexRoot};
 use decodex_database::SqliteStore;
 use decodex_protocol::{
-	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, ClientProfile,
-	CodexAuthProjectionResult, CommandError, CommandPayload, DeferredCodexAccountSwitchDto,
-	DeferredCodexAccountSwitchState, EntityId, EntityRevision, IdempotencyKey, ResultPayload,
-	WireText,
+	AccountClient, AccountCommandRejectionDto, AccountCommandResponse, AccountDto,
+	AccountInspectResult, ClientProfile, CodexAuthProjectionResult, CommandError, CommandPayload,
+	DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+	IdempotencyKey, ResultPayload, WireText,
 };
 use decodex_runtime::{HostCredentialStore as _, SqliteCredentialStore};
 
@@ -260,6 +260,7 @@ max_entry_bytes = 65536
 	fn seed_legacy_fixed_account(&self, account: &str) {
 		let db = Connection::open(self.root.paths().product_database_file())
 			.expect("open isolated routing database");
+
 		assert_eq!(
 			db.execute(
 				"UPDATE account_routing_control
@@ -486,6 +487,7 @@ impl Drop for RunningDaemon {
 fn serve_refresh(mut stream: TcpStream, script: &mut VecDeque<(String, TokenFixture)>) {
 	// macOS can inherit the listener's nonblocking flag on the accepted socket.
 	stream.set_nonblocking(false).expect("read complete refresh requests");
+
 	let clone = stream.try_clone().expect("clone refresh fixture stream");
 	let mut reader = BufReader::new(clone);
 	let mut content_length = None;
@@ -576,6 +578,17 @@ fn assert_outputs_have_no_credentials(outputs: [&[u8]; 3], tokens: [TokenFixture
 	}
 }
 
+fn assert_switch_rejection(response: AccountCommandResponse, expected: AccountCommandRejectionDto) {
+	let AccountCommandResponse::Rejected {
+		error: CommandError::AccountCommandRejected { rejection, .. },
+	} = response
+	else {
+		panic!("expected the account switch to be rejected");
+	};
+
+	assert_eq!(rejection, expected);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_service_switches_codex_sign_in_without_changing_automatic_routing() {
 	let fixture = Fixture::new();
@@ -599,42 +612,10 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 	let client = fixture.client();
 
-	import_account(
-		&client,
-		ACCOUNT_A,
-		"22000000-0000-4000-8000-0000000000a1",
-		"process-import-a",
-		&import_a,
-	)
-	.await;
-	import_account(
-		&client,
-		ACCOUNT_B,
-		"22000000-0000-4000-8000-0000000000b1",
-		"process-import-b",
-		&import_b,
-	)
-	.await;
-	wait_for_projection(&client, ACCOUNT_A).await;
-	let decodex_protocol::AccountInspectResult::Available(second_account) =
-		client.inspect(entity(ACCOUNT_B)).await.unwrap()
-	else {
-		panic!("second account is enrolled");
-	};
-	let disabled = client
-		.execute(
-			CommandPayload::SetAccountEnabled { account_id: entity(ACCOUNT_B), enabled: false },
-			Some(second_account.account_revision),
-			idempotency("disable-b-for-decodex"),
-		)
-		.await
-		.unwrap();
-	assert!(matches!(
-		disabled,
-		AccountCommandResponse::Applied { result, .. }
-			if matches!(result.as_ref(), ResultPayload::AccountChanged { account } if !account.enabled)
-	));
+	import_switch_accounts(import_a, import_b, &client).await;
+
 	let routing = fixture.routing_control().await;
+
 	assert_eq!(routing.mode, AccountSelectionMode::Balanced);
 
 	let routed = route_account(&client, ACCOUNT_A, "process-route-initial-a")
@@ -652,11 +633,15 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 		.expect("one retry succeeds after Codex exits");
 
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &routed_b, routed).await;
+
 	assert_eq!(fixture.routing_control().await, routing);
+
 	let after_switch = fixture.auth_bytes();
+
 	route_account(&client, ACCOUNT_A, "process-route-initial-a")
 		.await
 		.expect("a retry can still read the original receipt");
+
 	assert_eq!(fixture.auth_bytes(), after_switch, "replaying a receipt does not switch back");
 
 	let routed = route_account(&client, ACCOUNT_A, "process-route-a")
@@ -664,6 +649,7 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 		.expect("switching back succeeds without a running Codex process");
 
 	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &initial_a, routed).await;
+
 	assert_eq!(fixture.routing_control().await, routing, "switching does not change routing");
 
 	let first_output = first.stop();
@@ -692,6 +678,7 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 	let restarted_output = restarted.stop();
 
 	fixture.seed_legacy_fixed_account(ACCOUNT_A);
+
 	let balanced_auth = fixture.auth_bytes();
 	let balanced_credential = fixture.credential_bytes(ACCOUNT_B);
 	let balanced =
@@ -718,17 +705,60 @@ async fn actual_service_switches_codex_sign_in_without_changing_automatic_routin
 	);
 }
 
+async fn import_switch_accounts(import_a: PathBuf, import_b: PathBuf, client: &AccountClient) {
+	import_account(
+		client,
+		ACCOUNT_A,
+		"22000000-0000-4000-8000-0000000000a1",
+		"process-import-a",
+		&import_a,
+	)
+	.await;
+	import_account(
+		client,
+		ACCOUNT_B,
+		"22000000-0000-4000-8000-0000000000b1",
+		"process-import-b",
+		&import_b,
+	)
+	.await;
+	wait_for_projection(client, ACCOUNT_A).await;
+
+	let AccountInspectResult::Available(second_account) =
+		client.inspect(entity(ACCOUNT_B)).await.expect("inspect the second account")
+	else {
+		panic!("second account is enrolled");
+	};
+	let disabled = client
+		.execute(
+			CommandPayload::SetAccountEnabled { account_id: entity(ACCOUNT_B), enabled: false },
+			Some(second_account.account_revision),
+			idempotency("disable-b-for-decodex"),
+		)
+		.await
+		.expect("disable the second account");
+
+	assert!(matches!(
+		disabled,
+		AccountCommandResponse::Applied { result, .. }
+			if matches!(result.as_ref(), ResultPayload::AccountChanged { account } if !account.enabled)
+	));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 	let fixture = Fixture::new();
 	let source = fixture.tokens(PROVIDER_A, "queued-source");
 	let target = fixture.tokens(PROVIDER_B, "queued-target");
+
 	fixture.write_shared_auth(&source);
 	fixture.set_codex_running(true);
+
 	let refresh = RefreshServer::start(vec![]);
 	let daemon =
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 	let client = fixture.client();
+
 	for (account, operation, request, tokens) in [
 		(ACCOUNT_A, "22000000-0000-4000-8000-0000000000a1", "queued-import-a", &source),
 		(ACCOUNT_B, "22000000-0000-4000-8000-0000000000b1", "queued-import-b", &target),
@@ -742,8 +772,63 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 		)
 		.await;
 	}
+
 	wait_for_projection(&client, ACCOUNT_A).await;
+
 	let auth_and_routing = fixture.auth_and_routing_snapshot().await;
+
+	verify_deferred_sign_in(&client).await;
+
+	let expected = Some(DeferredCodexAccountSwitchDto {
+		account_id: entity(ACCOUNT_B),
+		request_id: idempotency("queued-latest"),
+		state: DeferredCodexAccountSwitchState::Waiting,
+	});
+
+	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
+	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
+
+	let first_output = daemon.stop();
+	let restarted =
+		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
+
+	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
+	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
+
+	fixture.set_codex_running(false);
+
+	wait_for_projection(&client, ACCOUNT_B).await;
+
+	let deadline = time::Instant::now() + Duration::from_secs(5);
+
+	while client.deferred_codex_account_switch().await.unwrap().is_some() {
+		assert!(time::Instant::now() < deadline, "completed sign-in request was not cleared");
+
+		time::sleep(Duration::from_millis(50)).await;
+	}
+
+	let CodexAuthProjectionResult::Current { account_revision, .. } =
+		client.codex_auth_projection().await.unwrap()
+	else {
+		panic!("shared auth readback must have a confirmed account");
+	};
+
+	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, account_revision).await;
+
+	assert_eq!(fixture.routing_control().await, auth_and_routing.1);
+
+	let restarted_output = restarted.stop();
+
+	refresh.finish();
+
+	let secrets =
+		source.secret_values().into_iter().chain(target.secret_values()).collect::<Vec<_>>();
+
+	assert_no_credentials(&first_output, &secrets);
+	assert_no_credentials(&restarted_output, &secrets);
+}
+
+async fn verify_deferred_sign_in(client: &AccountClient) {
 	let defer = |account, key| {
 		client.execute(
 			CommandPayload::DeferCodexAccountSwitch { account_id: entity(account) },
@@ -761,8 +846,8 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 			idempotency(key),
 		)
 	};
+	let first = defer(ACCOUNT_B, "queued-first").await.expect("defer the first switch");
 
-	let first = defer(ACCOUNT_B, "queued-first").await.unwrap();
 	assert!(matches!(
 		first,
 		AccountCommandResponse::Applied { result, .. }
@@ -774,58 +859,29 @@ async fn deferred_sign_in_survives_restart_and_respects_exact_cancel() {
 			})
 	));
 	assert!(matches!(
-		cancel("queued-cancel", "queued-first").await.unwrap(),
+		cancel("queued-cancel", "queued-first").await.expect("cancel the pending switch"),
 		AccountCommandResponse::Applied { .. }
 	));
-	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), None);
+	assert_eq!(
+		client.deferred_codex_account_switch().await.expect("read the pending switch"),
+		None
+	);
 
 	for (account, key) in [(ACCOUNT_A, "queued-second"), (ACCOUNT_B, "queued-latest")] {
 		assert!(matches!(
-			defer(account, key).await.unwrap(),
+			defer(account, key).await.expect("queue the replacement switch"),
 			AccountCommandResponse::Applied { .. }
 		));
 	}
-	assert!(matches!(
-		cancel("queued-stale-cancel", "queued-first").await.unwrap(),
-		AccountCommandResponse::Applied { .. }
-	));
-	assert!(matches!(
-		defer(ACCOUNT_B, "queued-first").await.unwrap(),
-		AccountCommandResponse::Applied { .. }
-	));
-	let expected = Some(DeferredCodexAccountSwitchDto {
-		account_id: entity(ACCOUNT_B),
-		request_id: idempotency("queued-latest"),
-		state: DeferredCodexAccountSwitchState::Waiting,
-	});
-	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
-	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
-	let first_output = daemon.stop();
 
-	let restarted =
-		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
-	assert_eq!(client.deferred_codex_account_switch().await.unwrap(), expected);
-	assert_eq!(fixture.auth_and_routing_snapshot().await, auth_and_routing);
-	fixture.set_codex_running(false);
-	wait_for_projection(&client, ACCOUNT_B).await;
-	let deadline = time::Instant::now() + Duration::from_secs(5);
-	while client.deferred_codex_account_switch().await.unwrap().is_some() {
-		assert!(time::Instant::now() < deadline, "completed sign-in request was not cleared");
-		time::sleep(Duration::from_millis(50)).await;
-	}
-	let CodexAuthProjectionResult::Current { account_revision, .. } =
-		client.codex_auth_projection().await.unwrap()
-	else {
-		panic!("shared auth readback must have a confirmed account");
-	};
-	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, account_revision).await;
-	assert_eq!(fixture.routing_control().await, auth_and_routing.1);
-	let restarted_output = restarted.stop();
-	refresh.finish();
-	let secrets =
-		source.secret_values().into_iter().chain(target.secret_values()).collect::<Vec<_>>();
-	assert_no_credentials(&first_output, &secrets);
-	assert_no_credentials(&restarted_output, &secrets);
+	assert!(matches!(
+		cancel("queued-stale-cancel", "queued-first").await.expect("send a stale cancellation"),
+		AccountCommandResponse::Applied { .. }
+	));
+	assert!(matches!(
+		defer(ACCOUNT_B, "queued-first").await.expect("retry the first switch"),
+		AccountCommandResponse::Applied { .. }
+	));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -833,13 +889,16 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	let fixture = Fixture::new();
 	let old = fixture.tokens(PROVIDER_A, "old");
 	let target = fixture.tokens(PROVIDER_B, "target");
+
 	fixture.write_shared_auth(&old);
+
 	let refresh = RefreshServer::start(vec![]);
 	let daemon =
 		RunningDaemon::start(fixture.home(), refresh.endpoint(), fixture.codex_running_marker());
 	let client = fixture.client();
 	let other_id = "21000000-0000-4000-8000-0000000000c1";
 	let other = fixture.tokens("fixture-other", "other");
+
 	for (id, operation, key, file, tokens) in [
 		(ACCOUNT_A, "22000000-0000-4000-8000-0000000000a1", "import-old", "a.json", &old),
 		(ACCOUNT_B, "22000000-0000-4000-8000-0000000000b1", "import-target", "b.json", &target),
@@ -847,43 +906,9 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 	] {
 		import_account(&client, id, operation, key, &fixture.write_import(file, tokens)).await;
 	}
+
 	let stored_other = fixture.credential_bytes(other_id);
-
-	let mut downgraded = fixture.tokens(PROVIDER_A, "downgraded");
-	downgraded.id_token = jwt(serde_json::json!({
-		"email": downgraded.email,
-		"https://api.openai.com/auth": {"chatgpt_account_id": PROVIDER_A, "chatgpt_plan_type": "free"},
-	}));
-	let mut legacy_login = downgraded.shared_auth();
-	legacy_login.as_object_mut().unwrap().remove("auth_mode");
-	write_private_json(&fixture.home.join(".codex/auth.json"), &legacy_login);
-	let revision = route_account(&client, ACCOUNT_B, "leave-free")
-		.await
-		.expect("leave the downgraded source on the first attempt");
-	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, revision).await;
-	let source_revision = route_account(&client, ACCOUNT_A, "select-free")
-		.await
-		.expect("select the same account after its plan changed");
-	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &downgraded, source_revision).await;
-	let decodex_protocol::AccountInspectResult::Available(removed) =
-		client.inspect(entity(ACCOUNT_A)).await.unwrap()
-	else {
-		panic!("source account is visible")
-	};
-	assert_eq!(removed.account_revision, source_revision);
-
-	let logout = client
-		.execute(
-			CommandPayload::LogoutAccount {
-				operation_id: entity("22000000-0000-4000-8000-0000000000a2"),
-				account_id: entity(ACCOUNT_A),
-			},
-			Some(removed.account_revision),
-			idempotency("remove-old"),
-		)
-		.await
-		.unwrap();
-	assert!(matches!(logout, AccountCommandResponse::Applied { .. }));
+	let (revision, removed) = downgrade_and_remove_account(&fixture, &target, &client).await;
 	let stored_target = fixture.credential_bytes(ACCOUNT_B);
 	let before = fixture.auth_and_routing_snapshot().await;
 	let request = |key| client.switch_codex_account(entity(ACCOUNT_B), idempotency(key));
@@ -899,18 +924,20 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 			error: CommandError::SharedLoginReplacementRequired { source_label, confirmation },
 		} => {
 			assert_eq!(source_label, removed.alias);
+
 			confirmation
 		},
 		_ => panic!("expected a replacement prompt naming the removed account"),
 	};
-
 	let first = prompt(request("switch").await.unwrap());
+
 	assert_eq!(
 		first,
 		prompt(request("switch").await.unwrap()),
 		"a replay must return the original prompt"
 	);
 	assert!(fixture.auth_and_routing_snapshot().await == before);
+
 	let different_target = client
 		.switch_codex_account_with_confirmation(
 			entity(other_id),
@@ -919,45 +946,103 @@ async fn route_away_from_a_downgraded_then_removed_shared_login() {
 		)
 		.await
 		.unwrap();
+
 	assert_switch_rejection(different_target, AccountCommandRejectionDto::AuthFileChanged);
+
 	fixture.set_codex_running(true);
+
 	assert_switch_rejection(
 		confirm(first.clone(), "busy").await.unwrap(),
 		AccountCommandRejectionDto::CodexIsRunning,
 	);
+
 	fixture.set_codex_running(false);
+
 	assert!(fixture.auth_and_routing_snapshot().await == before);
 
 	fixture.write_shared_auth(&fixture.tokens(PROVIDER_A, "another-native-login"));
+
 	let changed = fixture.auth_and_routing_snapshot().await;
+
 	assert_switch_rejection(
 		confirm(first, "stale-confirmation").await.unwrap(),
 		AccountCommandRejectionDto::AuthFileChanged,
 	);
+
 	assert!(fixture.auth_and_routing_snapshot().await == changed);
+
 	let current = prompt(request("switch-again").await.unwrap());
 	let result = confirm(current.clone(), "confirm").await.unwrap();
+
 	assert!(matches!(result, AccountCommandResponse::Applied { .. }));
 	assert_eq!(result, confirm(current, "confirm").await.unwrap());
+
 	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, &target, revision).await;
+
 	assert!(fixture.credential_bytes(ACCOUNT_B) == stored_target);
 	assert!(fixture.credential_bytes(other_id) == stored_other);
 	assert!(matches!(
 		client.inspect(entity(ACCOUNT_A)).await.unwrap(),
 		decodex_protocol::AccountInspectResult::NotFound
 	));
+
 	daemon.stop();
 	refresh.finish();
 }
 
-fn assert_switch_rejection(response: AccountCommandResponse, expected: AccountCommandRejectionDto) {
-	let AccountCommandResponse::Rejected {
-		error: CommandError::AccountCommandRejected { rejection, .. },
-	} = response
+async fn downgrade_and_remove_account(
+	fixture: &Fixture,
+	target: &TokenFixture,
+	client: &AccountClient,
+) -> (EntityRevision, Box<AccountDto>) {
+	let mut downgraded = fixture.tokens(PROVIDER_A, "downgraded");
+
+	downgraded.id_token = jwt(serde_json::json!({
+		"email": downgraded.email,
+		"https://api.openai.com/auth": {"chatgpt_account_id": PROVIDER_A, "chatgpt_plan_type": "free"},
+	}));
+
+	let mut legacy_login = downgraded.shared_auth();
+
+	legacy_login.as_object_mut().expect("legacy login record").remove("auth_mode");
+
+	write_private_json(&fixture.home.join(".codex/auth.json"), &legacy_login);
+
+	let revision = route_account(client, ACCOUNT_B, "leave-free")
+		.await
+		.expect("leave the downgraded source on the first attempt");
+
+	fixture.assert_exact_readback(ACCOUNT_B, PROVIDER_B, target, revision).await;
+
+	let source_revision = route_account(client, ACCOUNT_A, "select-free")
+		.await
+		.expect("select the same account after its plan changed");
+
+	fixture.assert_exact_readback(ACCOUNT_A, PROVIDER_A, &downgraded, source_revision).await;
+
+	let AccountInspectResult::Available(removed) =
+		client.inspect(entity(ACCOUNT_A)).await.expect("inspect the downgraded account")
 	else {
-		panic!("expected the account switch to be rejected");
+		panic!("source account is visible")
 	};
-	assert_eq!(rejection, expected);
+
+	assert_eq!(removed.account_revision, source_revision);
+
+	let logout = client
+		.execute(
+			CommandPayload::LogoutAccount {
+				operation_id: entity("22000000-0000-4000-8000-0000000000a2"),
+				account_id: entity(ACCOUNT_A),
+			},
+			Some(removed.account_revision),
+			idempotency("remove-old"),
+		)
+		.await
+		.expect("log out the removed account");
+
+	assert!(matches!(logout, AccountCommandResponse::Applied { .. }));
+
+	(revision, removed)
 }
 
 async fn import_account(

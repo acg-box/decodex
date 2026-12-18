@@ -18,6 +18,7 @@ use crate::{
 };
 use decodex_codex::app_server_client::{self, AppServerClient};
 use decodex_core::{AccountId, ProcessGenerationId};
+use decodex_protocol::WireText;
 
 fn source(client: AppServerClient, revision: usize) -> Source {
 	Source {
@@ -165,9 +166,9 @@ async fn mcp_startup_preference_uses_the_reviewed_server_and_reports_an_override
 	else {
 		panic!("settings")
 	};
-	let feature = AgentContextFeature::McpCatalogStartup {
-		server: decodex_protocol::WireText::new("docs.v2").unwrap(),
-	};
+	let feature =
+		AgentContextFeature::McpCatalogStartup { server: WireText::new("docs.v2").unwrap() };
+
 	assert_eq!(preferences[2].feature, feature);
 	assert!(
 		agent_context_settings::write(
@@ -185,13 +186,16 @@ async fn mcp_startup_preference_uses_the_reviewed_server_and_reports_an_override
 			.await
 			.is_ok()
 	);
+
 	let AgentContextSettingsResult::Available { preferences, .. } =
 		agent_context_settings::read(read_source).await
 	else {
 		panic!("readback")
 	};
+
 	assert!(!preferences[2].effective);
 	assert_eq!(preferences[2].preference, Some(true));
 	assert_eq!(writes.load(Ordering::SeqCst), 1);
+
 	task.abort();
 }

@@ -10,6 +10,7 @@ fn chrome_extension_protocol_and_scope() {
 		.arg(decodex_pro_bridge::native_host::EXTENSION_ID)
 		.output()
 		.unwrap();
+
 	assert!(
 		output.status.success(),
 		"{}\n{}",

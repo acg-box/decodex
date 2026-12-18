@@ -1,10 +1,13 @@
 //! Camera targets use painted content; stable layout envelopes keep their own purpose.
 use std::time::Instant;
 
+use gpui::WindowTextSystem;
+
 use crate::shell::agent_surface::work_board::relations::{
 	AgentSurface, Context, FRAME_INSET, Graph, Node,
-	card::{self, INSET_Y, Layout, MAX_ZOOM, MIN_ZOOM},
-	groups, header, scopes,
+	card::{self, AVATAR_ZOOM, INSET_Y, Layout, MAX_ZOOM, MIN_ZOOM},
+	groups, header,
+	scopes::CAPTION_HEIGHT,
 };
 
 #[derive(Clone, Copy)]
@@ -21,12 +24,15 @@ impl AgentSurface {
 		}
 
 		self.clear_relation_selection();
+
 		self.work_board.view.hover = Default::default();
 		self.work_board.view.camera_fixed = true;
 		self.work_board.view.card_transition = None;
 		self.work_board.view.motion = None;
 		self.work_board.view.drag = None;
+
 		self.frame_relation_scope(Target::Project(&project), MAX_ZOOM);
+
 		self.work_board.view.picked_project = Some(project);
 
 		cx.notify();
@@ -70,12 +76,12 @@ impl AgentSurface {
 
 		let now = Instant::now();
 
-		for zoom in [1., 0.6, card::AVATAR_ZOOM, MIN_ZOOM] {
+		for zoom in [1., 0.6, AVATAR_ZOOM, MIN_ZOOM] {
 			let layout = Layout::new(zoom.min(max_zoom));
 			let graph = self.relation_graph_with_layout(now, layout.with_presence(1., false));
 			let Some([min_x, min_y, max_x, max_y]) = frame_bounds(&graph, target) else { return };
 			let caption = if !graph.scopes.is_empty() && !matches!(target, Target::Team(_)) {
-				scopes::CAPTION_HEIGHT / 2.
+				CAPTION_HEIGHT / 2.
 			} else {
 				0.
 			};
@@ -113,7 +119,7 @@ impl AgentSurface {
 		let mut rect = node.screen_rect(layout.zoom, self.work_board.view.pan);
 
 		if node.row.is_some() && !layout.overview() {
-			let text_system = gpui::WindowTextSystem::new(self.work_board.text_system.clone());
+			let text_system = WindowTextSystem::new(self.work_board.text_system.clone());
 			let (_, rows) =
 				header::content_rows(&node.assignment, &node.activity, layout, &text_system);
 
@@ -219,7 +225,7 @@ mod tests {
 	use crate::shell::agent_surface::work_board::{
 		relations::{
 			Brief,
-			camera::{self, AgentSurface, FRAME_INSET, card, groups, union},
+			camera::{self, AgentSurface, FRAME_INSET, card, groups},
 			layout,
 		},
 		tests,
@@ -381,7 +387,7 @@ mod tests {
 					.iter()
 					.filter(|node| members.contains_key(&node.key))
 					.map(|node| node.screen_rect(0.75, s.work_board.view.pan))
-					.reduce(union)
+					.reduce(crate::shell::agent_surface::work_board::relations::camera::union)
 					.unwrap();
 
 				assert!(
@@ -459,7 +465,9 @@ mod tests {
 			visual.update(crate::ui_frame::draw_frame);
 
 			assert!(visual.debug_bounds("relation-team-release").is_none());
+
 			let portrait = visual.debug_bounds("relation-avatar-release").unwrap();
+
 			visual.simulate_click(portrait.center(), Default::default());
 			visual.update(crate::ui_frame::draw_frame);
 

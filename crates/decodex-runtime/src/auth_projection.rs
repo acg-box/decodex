@@ -304,6 +304,69 @@ pub(crate) fn project_shared_codex_auth_cas(
 	)
 }
 
+pub(crate) fn open_shared_codex_directory() -> Result<File, CodexAuthProjectionError> {
+	open_codex_directory(&codex_home()?)
+}
+
+pub(crate) fn read_private_sidecar(
+	directory: &File,
+	name: &CStr,
+	maximum_bytes: u64,
+) -> Result<Option<Vec<u8>>, CodexAuthProjectionError> {
+	let Some(file) = open_private_sidecar(directory, name, O_RDONLY)? else { return Ok(None) };
+	let mut value = Vec::new();
+
+	file.take(maximum_bytes + 1)
+		.read_to_end(&mut value)
+		.map_err(|_| CodexAuthProjectionError::Unavailable)?;
+
+	if value.len() as u64 > maximum_bytes {
+		return Err(CodexAuthProjectionError::Unavailable);
+	}
+
+	Ok(Some(value))
+}
+
+pub(crate) fn lock_private_sidecar(
+	directory: &File,
+	name: &CStr,
+	nonblocking: bool,
+) -> Result<Option<File>, CodexAuthProjectionError> {
+	let file = open_private_sidecar(directory, name, O_RDWR | O_CREAT)?
+		.ok_or(CodexAuthProjectionError::Unavailable)?;
+
+	if nonblocking {
+		match file.try_lock() {
+			Ok(()) => {},
+			Err(TryLockError::WouldBlock) => return Ok(None),
+			Err(TryLockError::Error(_)) => return Err(CodexAuthProjectionError::Unavailable),
+		}
+	} else {
+		file.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
+	}
+
+	Ok(Some(file))
+}
+
+pub(crate) fn replace_private_sidecar(
+	directory: &File,
+	name: &CStr,
+	value: &[u8],
+) -> Result<(), CodexAuthProjectionError> {
+	let (mut file, temporary) = create_temporary(directory)?;
+	let fd = directory.as_raw_fd();
+	let result = file.write_all(value).and_then(|()| file.sync_all());
+
+	if result.is_err() || unsafe { libc::renameat(fd, temporary.as_ptr(), fd, name.as_ptr()) } != 0
+	{
+		unsafe { libc::unlinkat(fd, temporary.as_ptr(), 0) };
+
+		return Err(CodexAuthProjectionError::Unavailable);
+	}
+
+	directory.sync_all().map_err(|_| CodexAuthProjectionError::OutcomeUnknown)
+}
+
 fn project_shared_codex_auth_cas_at(
 	home: &Path,
 	bundle: &CredentialSecretBundle,
@@ -426,45 +489,6 @@ fn codex_home() -> Result<PathBuf, CodexAuthProjectionError> {
 		.ok_or(CodexAuthProjectionError::UnsafePath)
 }
 
-pub(crate) fn open_shared_codex_directory() -> Result<File, CodexAuthProjectionError> {
-	open_codex_directory(&codex_home()?)
-}
-
-pub(crate) fn read_private_sidecar(
-	directory: &File,
-	name: &CStr,
-	maximum_bytes: u64,
-) -> Result<Option<Vec<u8>>, CodexAuthProjectionError> {
-	let Some(file) = open_private_sidecar(directory, name, O_RDONLY)? else { return Ok(None) };
-	let mut value = Vec::new();
-	file.take(maximum_bytes + 1)
-		.read_to_end(&mut value)
-		.map_err(|_| CodexAuthProjectionError::Unavailable)?;
-	if value.len() as u64 > maximum_bytes {
-		return Err(CodexAuthProjectionError::Unavailable);
-	}
-	Ok(Some(value))
-}
-
-pub(crate) fn lock_private_sidecar(
-	directory: &File,
-	name: &CStr,
-	nonblocking: bool,
-) -> Result<Option<File>, CodexAuthProjectionError> {
-	let file = open_private_sidecar(directory, name, O_RDWR | O_CREAT)?
-		.ok_or(CodexAuthProjectionError::Unavailable)?;
-	if nonblocking {
-		match file.try_lock() {
-			Ok(()) => {},
-			Err(TryLockError::WouldBlock) => return Ok(None),
-			Err(TryLockError::Error(_)) => return Err(CodexAuthProjectionError::Unavailable),
-		}
-	} else {
-		file.lock().map_err(|_| CodexAuthProjectionError::Unavailable)?;
-	}
-	Ok(Some(file))
-}
-
 fn open_private_sidecar(
 	directory: &File,
 	name: &CStr,
@@ -478,6 +502,7 @@ fn open_private_sidecar(
 			0o600,
 		)
 	};
+
 	if descriptor < 0 {
 		return if Error::last_os_error().raw_os_error() == Some(ENOENT) {
 			Ok(None)
@@ -485,25 +510,12 @@ fn open_private_sidecar(
 			Err(CodexAuthProjectionError::Unavailable)
 		};
 	}
-	let file = unsafe { File::from_raw_fd(descriptor) };
-	validate_target_file(&file)?;
-	Ok(Some(file))
-}
 
-pub(crate) fn replace_private_sidecar(
-	directory: &File,
-	name: &CStr,
-	value: &[u8],
-) -> Result<(), CodexAuthProjectionError> {
-	let (mut file, temporary) = create_temporary(directory)?;
-	let fd = directory.as_raw_fd();
-	let result = file.write_all(value).and_then(|()| file.sync_all());
-	if result.is_err() || unsafe { libc::renameat(fd, temporary.as_ptr(), fd, name.as_ptr()) } != 0
-	{
-		unsafe { libc::unlinkat(fd, temporary.as_ptr(), 0) };
-		return Err(CodexAuthProjectionError::Unavailable);
-	}
-	directory.sync_all().map_err(|_| CodexAuthProjectionError::OutcomeUnknown)
+	let file = unsafe { File::from_raw_fd(descriptor) };
+
+	validate_target_file(&file)?;
+
+	Ok(Some(file))
 }
 
 #[cfg(test)]

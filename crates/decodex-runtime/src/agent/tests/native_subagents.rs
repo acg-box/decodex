@@ -343,8 +343,10 @@ async fn child_usage_is_live_durable_and_keeps_exact_thread_ownership() {
 			reasoning_output_tokens: 10,
 		})
 	);
+
 	let encoded = serde_json::to_vec(&page).unwrap();
-	let received: decodex_protocol::AgentTimelinePage = serde_json::from_slice(&encoded).unwrap();
+	let received: AgentTimelinePage = serde_json::from_slice(&encoded).unwrap();
+
 	assert_eq!(received.thread_token_breakdown, page.thread_token_breakdown);
 	assert!(
 		agent

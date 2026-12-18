@@ -7,7 +7,7 @@ use crate::{
 	application::{self, ProductStore, ServiceApplication},
 	conversation::{ConversationCapability, CreateConversation},
 };
-use decodex_core::{ConversationId, DecodexRoot, LocalTrustPolicy};
+use decodex_core::{ConversationId, DecodexRoot, LocalTrustPolicy, ServiceTier};
 use decodex_database::{CreateConversationRecord, SqliteStore};
 use decodex_protocol::{
 	CURRENT_VERSION, ClientCommandId, ClientDraftStore, ClientProfile, CommandEnvelope,
@@ -36,7 +36,7 @@ fn original() -> CommandEnvelope {
 			execution: ConversationExecutionSettings {
 				model: ConversationModel::new("native-model").unwrap(),
 				reasoning_effort: None,
-				service_tier: decodex_core::ServiceTier::standard(),
+				service_tier: ServiceTier::standard(),
 			},
 		},
 	}
@@ -70,7 +70,7 @@ async fn persist_original(root: &DecodexRoot, original: &CommandEnvelope, scope:
 				working_directory: command.working_directory,
 				model: command.execution.model,
 				reasoning_effort: None,
-				service_tier: decodex_core::ServiceTier::standard(),
+				service_tier: ServiceTier::standard(),
 			},
 		)
 		.await

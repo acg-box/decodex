@@ -2,7 +2,7 @@
 use std::{env, time::Duration};
 
 use gpui::{
-	AppContext as _, Bounds, Context, Entity, IntoElement, Render, TitlebarOptions, Window,
+	App, AppContext as _, Bounds, Context, Entity, IntoElement, Render, TitlebarOptions, Window,
 	WindowBounds, WindowHandle, WindowOptions,
 	prelude::{ParentElement as _, Styled as _},
 };
@@ -15,7 +15,7 @@ use objc2_foundation::NSString;
 use crate::{
 	frame_trace, ui_frame,
 	ui_performance::PerformanceIsland,
-	ui_theme::appearance::Appearance,
+	ui_theme::{appearance::Appearance, native_material_panel},
 	ui_work_metrics::{Live, Sample, Summary},
 };
 
@@ -88,6 +88,7 @@ pub(super) fn run() {
 		})
 		.expect("read fixture display");
 		cx.activate(true);
+
 		if env::var_os("DECODEX_VISUAL_ISLAND_INTERACTIVE").is_some() {
 			return;
 		}
@@ -113,8 +114,10 @@ pub(super) fn run() {
 						"island-closing"
 					});
 				});
+
 				// Reverse four openings before the shared 240 ms transition ends.
 				let delay = if step % 6 == 0 { 100 } else { 600 };
+
 				cx.background_executor().timer(Duration::from_millis(delay)).await;
 			}
 
@@ -125,18 +128,20 @@ pub(super) fn run() {
 	});
 }
 
-fn verify_viewports(root: WindowHandle<Fixture>, cx: &mut gpui::App) {
-	use crate::ui_theme::native_material_panel::observed_rendering;
-
+fn verify_viewports(root: WindowHandle<Fixture>, cx: &mut App) {
 	let workspace = root
-		.update(cx, |_, window, _| observed_rendering(window).expect("workspace geometry"))
+		.update(cx, |_, window, _| {
+			native_material_panel::observed_rendering(window).expect("workspace geometry")
+		})
 		.expect("inspect workspace");
 	let mut islands = 0;
+
 	for handle in cx.windows().into_iter().filter(|handle| handle.window_id() != root.window_id()) {
 		islands += 1;
 		handle
 			.update(cx, |_, window, _| {
-				let rendering = observed_rendering(window).expect("native display geometry");
+				let rendering = native_material_panel::observed_rendering(window)
+					.expect("native display geometry");
 
 				assert_eq!(
 					rendering["window_number"].as_i64().expect("island AppKit window"),
@@ -147,7 +152,9 @@ fn verify_viewports(root: WindowHandle<Fixture>, cx: &mut gpui::App) {
 					rendering["gpui_viewport"], rendering["view_bounds"],
 					"native foreground bounds must match the GPUI viewport"
 				);
+
 				let foreground = &rendering["foreground_ancestry"][0];
+
 				assert_eq!(
 					(foreground["frame"][0].as_f64(), foreground["frame"][1].as_f64()),
 					(Some(0.), Some(0.)),
@@ -156,6 +163,7 @@ fn verify_viewports(root: WindowHandle<Fixture>, cx: &mut gpui::App) {
 			})
 			.expect("inspect isolated native window");
 	}
+
 	assert_eq!(islands, 2, "Work and Debug should each have one renderer");
 }
 

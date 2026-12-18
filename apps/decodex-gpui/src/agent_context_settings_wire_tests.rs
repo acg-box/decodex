@@ -1,5 +1,5 @@
 //! Exercise context selection across the same-UID service socket with a lost save reply.
-use std::thread::JoinHandle;
+use std::{thread::JoinHandle, time::Duration};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 #[cfg(test)] use gpui::AppContext as _;
@@ -10,12 +10,16 @@ use tokio_tungstenite::tungstenite::Message;
 
 #[cfg(test)]
 use crate::shell::agent_surface::context_settings::{self, ClientProfile, Entity, Render, Window};
-use crate::shell::agent_surface::{
-	context_settings::{
-		AgentActionDto, AgentContextFeature, AgentContextPreference, AgentContextSettingsResult,
-		AgentSurface, Context, EntityId, IntoElement,
+use crate::{
+	desktop_settings::DesktopSettingsController,
+	settings_surface::SettingsCategory,
+	shell::agent_surface::{
+		context_settings::{
+			AgentActionDto, AgentContextFeature, AgentContextPreference,
+			AgentContextSettingsResult, AgentSurface, Context, EntityId, IntoElement,
+		},
+		wire_test_support::{self, SERVER},
 	},
-	wire_test_support::{self, SERVER},
 };
 use decodex_protocol::{
 	CURRENT_VERSION, ClientMessage, CommandPayload, QueryPayload, QueryResultEnvelope,
@@ -63,11 +67,14 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 
 		let settings = cx.new(|cx| {
 			let mut s = crate::settings_surface::SettingsSurface::new(
-				crate::desktop_settings::DesktopSettingsController::production(),
+				DesktopSettingsController::production(),
 				cx,
 			);
-			s.category = crate::settings_surface::SettingsCategory::Agents;
+
+			s.category = SettingsCategory::Agents;
+
 			s.bind_native_agent(surface.clone(), cx);
+
 			s
 		});
 
@@ -76,15 +83,19 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 	let surface = view.read_with(visual, |v, _| v.0.clone());
 
 	visual.update(|w, cx| {
-		w.resize(gpui::size(context_settings::px(1000.), context_settings::px(1400.)));
+		w.resize(gpui::size(gpui::px(1_000.), gpui::px(1_400.)));
 		w.draw(cx).clear(cx);
 	});
 
 	assert!(visual.debug_bounds("automatic-prompt-suggestions").is_some());
 	assert!(visual.debug_bounds("context-settings-refresh").is_none());
+
 	let settings = view.read_with(visual, |v, _| v.1.clone());
+
 	settings.update(visual, |s, cx| s.refresh(cx));
+
 	surface.update(visual, |s, _| s.generation += 1);
+
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_current_frame);
 
@@ -93,12 +104,15 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 	}
 
 	assert!(visual.debug_bounds("context-override-async").is_none());
+
 	if context_settings::is_catalog(&feature) {
 		assert!(visual.debug_bounds(selector).is_none(), "server controls start collapsed");
+
 		let toggle = visual.debug_bounds("context-mcp-catalogs").unwrap();
+
 		visual.simulate_click(toggle.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
-		visual.executor().advance_clock(std::time::Duration::from_millis(200));
+		visual.executor().advance_clock(Duration::from_millis(200));
 		visual.update(crate::ui_frame::draw_frame);
 	}
 
@@ -108,12 +122,15 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 	visual.run_until_parked();
 
 	assert_eq!(server.join().unwrap().len(), 1);
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let override_selector = if context_settings::is_catalog(&feature) {
 		"context-override-mcp-docs.v2"
 	} else {
 		"context-override-async"
 	};
+
 	assert!(visual.debug_bounds(override_selector).is_some());
 
 	surface.read_with(visual, |s, _| {
@@ -130,51 +147,71 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 fn native_defaults_disclosure_tracks_servers_without_dispatching(cx: &mut TestAppContext) {
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_context_settings(false, cx);
 		});
+
 		let settings = cx.new(|cx| {
 			let mut settings = crate::settings_surface::SettingsSurface::new(
-				crate::desktop_settings::DesktopSettingsController::production(),
+				DesktopSettingsController::production(),
 				cx,
 			);
-			settings.category = crate::settings_surface::SettingsCategory::Agents;
+
+			settings.category = SettingsCategory::Agents;
+
 			settings.bind_native_agent(surface.clone(), cx);
 			settings.bind_agent(&surface, cx);
+
 			settings
 		});
+
 		ContextPanel(surface, settings)
 	});
 	let surface = view.read_with(visual, |v, _| v.0.clone());
-	visual.simulate_resize(gpui::size(context_settings::px(760.), context_settings::px(1600.)));
+
+	visual.simulate_resize(gpui::size(gpui::px(760.), gpui::px(1_600.)));
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("context-choice-mcp-xcode").is_none());
 	assert!(visual.debug_bounds("context-override-async").is_none());
 	assert!(visual.debug_bounds("context-settings-refresh").is_none());
 	assert!(visual.debug_bounds("context-settings-retry").is_none());
+
 	let collapsed = visual.debug_bounds("automatic-prompt-suggestions").unwrap();
 	let toggle = visual.debug_bounds("context-mcp-catalogs").unwrap();
+
 	visual.simulate_click(toggle.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert_eq!(visual.debug_bounds("automatic-prompt-suggestions").unwrap(), collapsed);
-	visual.executor().advance_clock(std::time::Duration::from_millis(50));
+
+	visual.executor().advance_clock(Duration::from_millis(50));
 	visual.update(crate::ui_frame::draw_frame);
+
 	let opening = visual.debug_bounds("automatic-prompt-suggestions").unwrap();
-	visual.executor().advance_clock(std::time::Duration::from_millis(150));
+
+	visual.executor().advance_clock(Duration::from_millis(150));
 	visual.update(crate::ui_frame::draw_frame);
+
 	assert!(visual.debug_bounds("context-choice-mcp-xcode").is_some());
 	assert!(visual.debug_bounds("context-choice-mcp-brave").is_some());
+
 	let expanded = visual.debug_bounds("automatic-prompt-suggestions").unwrap();
+
 	assert!(
 		visual.debug_bounds("context-choice-mcp-brave").unwrap().bottom() < expanded.top(),
 		"the last server must be above Assistance after expansion"
 	);
 	assert!(opening.top() > collapsed.top() && opening.top() < expanded.top());
+
 	for _ in 0..3 {
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(visual.debug_bounds("automatic-prompt-suggestions").unwrap(), expanded);
 	}
+
 	assert!(visual.debug_bounds("context-override-mcp-xcode").is_none());
 	assert!(visual.debug_bounds("context-override-mcp-brave").is_some());
 
@@ -184,6 +221,7 @@ fn native_defaults_disclosure_tracks_servers_without_dispatching(cx: &mut TestAp
 		else {
 			panic!("settings fixture")
 		};
+
 		preferences.push(AgentContextPreference {
 			feature: AgentContextFeature::McpCatalogStartup {
 				server: WireText::new("new-server").unwrap(),
@@ -193,19 +231,27 @@ fn native_defaults_disclosure_tracks_servers_without_dispatching(cx: &mut TestAp
 		});
 		cx.notify();
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("context-choice-mcp-new-server").is_some());
+
 	let toggle = visual.debug_bounds("context-mcp-catalogs").unwrap();
+
 	visual.simulate_click(toggle.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(
 		visual.debug_bounds("context-choice-mcp-xcode").is_some(),
 		"closing retains the content until the animation finishes"
 	);
-	visual.executor().advance_clock(std::time::Duration::from_millis(200));
+
+	visual.executor().advance_clock(Duration::from_millis(200));
 	visual.update(crate::ui_frame::draw_frame);
+
 	assert!(visual.debug_bounds("context-choice-mcp-xcode").is_none());
 	assert_eq!(visual.debug_bounds("automatic-prompt-suggestions").unwrap(), collapsed);
+
 	surface.read_with(visual, |s, _| {
 		assert!(!s.context_settings.catalog_expanded);
 		assert!(s.context_settings.task.is_none(), "disclosure never starts a configuration request");

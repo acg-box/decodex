@@ -4,7 +4,7 @@ use std::{collections::HashSet, path::Path, time::Duration};
 use serde_json::Value;
 use tokio::time;
 
-use crate::app_server_client::{AppServerClient, ClientError};
+use crate::app_server_client::{AppServerClient, ClientError, HistoryGuard};
 
 impl AppServerClient {
 	/// Reuse a unique native catalog Project for the exact registered directory.
@@ -60,16 +60,19 @@ impl AppServerClient {
 	/// Remove only the catalog entry; native Codex retains and detaches its threads.
 	pub async fn delete_project(&self, id: &str) -> Result<(), ClientError> {
 		let params = serde_json::json!({"projectId":id});
+
 		if !is_project_read(&params) {
 			return Err(ClientError::InvalidFrame);
 		}
+
 		let result = time::timeout(Duration::from_secs(8), self.request("project/delete", params))
 			.await
 			.map_err(|_| ClientError::Io)
 			.and_then(|r| r);
+
 		match self.read_project(id).await {
 			Err(ClientError::Remote(error))
-				if error.code == -32602 && error.message == format!("project not found: {id}") =>
+				if error.code == -32_602 && error.message == format!("project not found: {id}") =>
 				Ok(()),
 			Ok(project) if project["project"]["id"] == id =>
 				result.and(Err(ClientError::InvalidFrame)),
@@ -83,21 +86,25 @@ impl AppServerClient {
 		&self,
 		thread: &str,
 		name: &str,
-		guard: super::HistoryGuard,
+		guard: HistoryGuard,
 	) -> Result<(), ClientError> {
 		let params = serde_json::json!({"threadId":thread,"name":name});
+
 		if !is_thread_name_selection(&params) {
 			return Err(ClientError::InvalidFrame);
 		}
+
 		let response = time::timeout(
 			Duration::from_secs(8),
 			self.request_with_history("thread/name/set", params, guard),
 		)
 		.await
 		.map_err(|_| ClientError::Io)??;
+
 		if response.as_object().is_none_or(|r| !r.is_empty()) {
 			return Err(ClientError::InvalidFrame);
 		}
+
 		Ok(())
 	}
 

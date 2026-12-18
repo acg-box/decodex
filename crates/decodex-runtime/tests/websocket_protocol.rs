@@ -21,7 +21,7 @@ use tokio_tungstenite::{
 	tungstenite::{Message, protocol::frame::coding::CloseCode},
 };
 
-use decodex_core::{DecodexRoot, LocalTrustPolicy};
+use decodex_core::{DecodexRoot, LocalTrustPolicy, ServiceTier};
 use decodex_protocol::{
 	AccountLoginInstallMode, AccountLoginMethod, AccountLoginRequest, AccountLoginRequestEnvelope,
 	AccountLoginStart, AccountLoginState, AccountLoginStatus, AccountsResult, CURRENT_VERSION,
@@ -473,7 +473,7 @@ fn conversation_fixture_command(
 			execution: ConversationExecutionSettings::new(
 				ConversationModel::new("fixture-model").expect("conversation observer fixture"),
 				ConversationReasoningEffort::Low,
-				decodex_core::ServiceTier::standard(),
+				ServiceTier::standard(),
 			),
 			initial_model_source: None,
 		}

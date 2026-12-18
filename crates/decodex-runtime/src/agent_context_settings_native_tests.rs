@@ -1,5 +1,5 @@
 //! Native configuration roundtrip on an isolated home and production launch arguments.
-use std::{env, fs, process::Stdio};
+use std::{env, fs, path::PathBuf, process::Stdio};
 
 use tokio::process::Command;
 
@@ -87,11 +87,16 @@ async fn installed_native_context_preferences_share_config_and_preserve_threshol
 		}
 
 		let saved = client.write_mcp_startup_preference(&saved, "docs.v2", true).await.unwrap();
+
 		assert_eq!(saved.mcp_startup, vec![("docs.v2".into(), true, Some(true))]);
 		assert!(client.write_mcp_startup_preference(&saved, "not-configured", true).await.is_err());
+
 		let saved = client.write_mcp_startup_preference(&saved, "docs.v2", false).await.unwrap();
+
 		assert_eq!(saved.mcp_startup, vec![("docs.v2".into(), false, Some(false))]);
+
 		let content = fs::read_to_string(&file).unwrap();
+
 		assert!(content.contains("enabled=false"));
 		assert!(content.contains("http://127.0.0.1:1/mcp"));
 
@@ -109,25 +114,33 @@ async fn installed_native_context_preferences_share_config_and_preserve_threshol
 
 		// An omitted preference follows this exact artifact's default, including
 		// defaults that change when upstream stabilizes an existing feature.
-		fs::write(&file, "[features]\n").unwrap();
-		let catalog =
-			client.request("experimentalFeature/list", serde_json::json!({})).await.unwrap();
-		let defaults = CONTEXT_FEATURES.map(|key| {
-			catalog["data"]
-				.as_array()
-				.unwrap()
-				.iter()
-				.find(|feature| feature["name"] == key)
-				.unwrap()["defaultEnabled"]
-				.as_bool()
-				.unwrap()
-		});
-		let observed = client.context_settings(cwd).await.unwrap();
-		assert_eq!(observed.preference, [None, None]);
-		assert_eq!(observed.effective, defaults);
+		verify_context_defaults(cwd, &file, client).await;
 
 		child.kill().await.unwrap();
 		child.wait().await.unwrap();
 		drain.abort();
 	}
+}
+
+async fn verify_context_defaults(cwd: &str, file: &PathBuf, client: AppServerClient) {
+	fs::write(file, "[features]\n").expect("write the feature configuration");
+
+	let catalog = client
+		.request("experimentalFeature/list", serde_json::json!({}))
+		.await
+		.expect("list experimental features");
+	let defaults = CONTEXT_FEATURES.map(|key| {
+		catalog["data"]
+			.as_array()
+			.expect("feature catalog entries")
+			.iter()
+			.find(|feature| feature["name"] == key)
+			.expect("listed feature")["defaultEnabled"]
+			.as_bool()
+			.expect("feature default is a boolean")
+	});
+	let observed = client.context_settings(cwd).await.expect("read context settings");
+
+	assert_eq!(observed.preference, [None, None]);
+	assert_eq!(observed.effective, defaults);
 }

@@ -856,7 +856,6 @@ mod tests {
 			let snapshot = controller.snapshot();
 
 			assert_eq!(snapshot.command, DesktopSettingsCommandState::Accepted);
-
 			assert_eq!(
 				snapshot.settings.expect("settings remain available").auto_activate_quota,
 				enabled

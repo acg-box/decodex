@@ -164,6 +164,7 @@ mod tests {
 				let AgentUsageEstimateResult::Available { estimate, .. } = result else {
 					panic!("available estimate")
 				};
+
 				assert_eq!(estimate.native_usage_usd_micros, Some(1_234_567));
 			} else {
 				assert_eq!(result, AgentUsageEstimateResult::Unavailable, "{change}");

@@ -1105,6 +1105,7 @@ fn archived_coordinator_stays_out_of_the_active_graph_and_statistics(cx: &mut Te
 
 	surface.update(cx, |s, _| {
 		let root = s.root_id().unwrap();
+
 		for row in s.factory_rows() {
 			s.work_board.briefs.insert(
 				row.key.clone(),
@@ -1127,6 +1128,7 @@ fn archived_coordinator_stays_out_of_the_active_graph_and_statistics(cx: &mut Te
 		}
 
 		assert!(s.publish_usage());
+
 		let before = s.work_statistics().unwrap().total_tokens().unwrap();
 
 		s.snapshot.as_mut().unwrap().archived_work_ids.insert(root.clone());
@@ -1291,14 +1293,19 @@ fn graph_uses_the_delivered_assignment_only_for_the_receiving_conversation(
 	cx: &mut TestAppContext,
 ) {
 	let surface = cx.new(fixture);
+
 	surface.update(cx, |s, _| {
 		let mut row = s.board_rows().into_iter().find(|row| row.key == "release").unwrap();
 		let snapshot = s.snapshot.as_mut().unwrap();
+
 		snapshot.assignment_previews.insert("thread-release".into(), "Check inventory".into());
 		snapshot.assignment_previews.insert("thread-verify".into(), "Check invoices".into());
+
 		assert_eq!(s.graph_purpose(&row), "Check inventory");
 		assert_eq!(s.graph_preview(&row).0, "Check inventory");
+
 		row.thread = Some("thread-verify".into());
+
 		assert_eq!(s.graph_preview(&row).0, row.title);
 	});
 }

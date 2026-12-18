@@ -1,14 +1,20 @@
 //! Preserves both layers' geometry while exposing only the sign-in dialog to VoiceOver.
-use super::{Login, Shell};
+use std::{panic::Location, sync::atomic::Ordering, time::Duration};
+
+use gpui::{
+	AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, FocusHandle,
+	GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Role, Style, Window,
+	accesskit::Node,
+};
+
 use crate::{
+	shell::menubar_panel::{Login, Shell},
 	ui_feedback::Feedback,
 	ui_motion::{self, Tween},
 };
-use gpui::{
-	AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
-	IntoElement, LayoutId, Pixels, Role, Window, accesskit::Node,
-};
-use std::time::Duration;
+use decodex_protocol::AccountLoginState;
+
+pub(super) type DialogFrame = (f32, Vec<(View, f32, bool)>);
 
 pub(super) struct Layer {
 	id: ElementId,
@@ -16,7 +22,6 @@ pub(super) struct Layer {
 	hidden: bool,
 	child: AnyElement,
 }
-
 impl Layer {
 	pub(super) fn dialog(child: impl IntoElement) -> Self {
 		Self {
@@ -44,7 +49,7 @@ impl Element for Layer {
 		Some(self.id.clone())
 	}
 
-	fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+	fn source_location(&self) -> Option<&'static Location<'static>> {
 		None
 	}
 
@@ -103,14 +108,10 @@ impl Element for Layer {
 pub(super) struct Crossfade<T> {
 	layers: Vec<(T, Tween)>,
 }
-
-impl<T> Default for Crossfade<T> {
-	fn default() -> Self {
-		Self { layers: Vec::new() }
-	}
-}
-
-impl<T: PartialEq + Clone> Crossfade<T> {
+impl<T> Crossfade<T>
+where
+	T: PartialEq + Clone,
+{
 	pub(super) fn frame(
 		&mut self,
 		target: Option<&T>,
@@ -119,35 +120,53 @@ impl<T: PartialEq + Clone> Crossfade<T> {
 		cx: &mut App,
 	) -> Vec<(T, f32, bool)> {
 		let now = cx.background_executor().now();
+
 		if let Some(next) = target
 			&& self.layers.iter().all(|(old, _)| old != next)
 		{
 			let initial = f32::from(immediate_first && self.layers.is_empty());
+
 			self.layers.push((
 				next.clone(),
 				Tween::panel_width(initial).duration(Duration::from_millis(160)),
 			));
 		}
+
 		let mut frame = Vec::with_capacity(self.layers.len());
 		let mut moving = false;
+
 		self.layers.retain_mut(|(view, tween)| {
 			let selected = Some(&*view) == target;
+
 			tween.target(f32::from(selected), now);
+
 			let opacity = tween.sample(now);
 			let live = tween.moving(now);
+
 			if selected || live {
 				moving |= live;
+
 				frame.push((view.clone(), opacity, selected));
+
 				true
 			} else {
 				false
 			}
 		});
+
 		if moving {
 			ui_motion::request_frame(window, cx);
 		}
+
 		frame.sort_by_key(|(_, _, selected)| *selected);
+
 		frame
+	}
+}
+
+impl<T> Default for Crossfade<T> {
+	fn default() -> Self {
+		Self { layers: Vec::new() }
 	}
 }
 
@@ -162,7 +181,6 @@ pub(super) struct View {
 	pub code: Option<String>,
 	pub link: bool,
 }
-
 impl View {
 	pub(super) fn read(stage: Login, shell: &Shell) -> Self {
 		let target = match &stage {
@@ -175,6 +193,7 @@ impl View {
 		};
 		let busy = shell.account_login_task.is_some();
 		let status = shell.account_login_status.as_ref().filter(|_| busy);
+
 		Self {
 			identity: target.map(|a| shell.menu_account_identity(a)),
 			feedback: matches!(stage, Login::Active)
@@ -183,13 +202,12 @@ impl View {
 						.or_else(|| busy.then(|| Feedback::loading("Starting sign-in…")))
 				})
 				.flatten(),
-			installing: status
-				.is_some_and(|s| s.state == decodex_protocol::AccountLoginState::Installing),
+			installing: status.is_some_and(|s| s.state == AccountLoginState::Installing),
 			cancelling: busy
 				&& shell
 					.account_login_cancellation
 					.as_ref()
-					.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)),
+					.is_some_and(|flag| flag.load(Ordering::Acquire)),
 			code: status.and_then(|s| s.prompt.as_ref()).map(|p| p.user_code.as_str().to_owned()),
 			link: status.is_some_and(|s| s.authorization_url.is_some()),
 			stage,
@@ -212,7 +230,6 @@ impl View {
 	}
 }
 
-pub(super) type DialogFrame = (f32, Vec<(View, f32, bool)>);
 pub(super) struct Presentation {
 	visible: Tween,
 	layers: Crossfade<View>,
@@ -220,6 +237,83 @@ pub(super) struct Presentation {
 	restore: Option<FocusHandle>,
 	focus_phase: Option<(usize, usize)>,
 	pub(super) trap: Option<FocusHandle>,
+}
+impl Presentation {
+	pub(super) fn frame(
+		&mut self,
+		incoming: Option<View>,
+		focus: &[FocusHandle; 3],
+		window: &mut Window,
+		cx: &mut App,
+	) -> Option<DialogFrame> {
+		let now = cx.background_executor().now();
+		let open = incoming.is_some();
+
+		if incoming.as_ref().is_some_and(|view| Some(view) != self.current.as_ref())
+			|| (!open && self.focus_phase.is_some())
+		{
+			// The system can deliver the next phase long after the opening click.
+			ui_motion::begin_interaction();
+		}
+		if self.current.is_none() && open {
+			self.restore = window.focused(cx);
+			self.trap = Some(cx.focus_handle());
+		}
+
+		if let Some(next) = incoming {
+			let phase = next.actions();
+
+			if self.focus_phase != Some(phase)
+				|| !focus[..phase.0].iter().chain(self.trap.iter()).any(|f| f.is_focused(window))
+			{
+				let target = if phase.0 == 0 {
+					self.trap.get_or_insert_with(|| cx.focus_handle())
+				} else {
+					&focus[phase.1]
+				};
+
+				window.focus(target, cx);
+			}
+
+			self.focus_phase = Some(phase);
+			self.current = Some(next);
+		} else if self.focus_phase.take().is_some()
+			&& let Some(trap) = &self.trap
+		{
+			window.focus(trap, cx);
+		}
+
+		self.visible.target(f32::from(open), now);
+
+		let opacity = self.visible.sample(now);
+
+		if self.visible.moving(now) {
+			ui_motion::request_frame(window, cx);
+		} else if !open {
+			if self.current.take().is_some() {
+				if let Some(restore) = self.restore.take() {
+					window.focus(&restore, cx);
+				} else {
+					window.blur(cx);
+				}
+
+				self.trap = None;
+				self.layers = Default::default();
+			}
+
+			return None;
+		}
+
+		let mut layers = self.layers.frame(self.current.as_ref(), true, window, cx);
+
+		if !open {
+			for (_, _, active) in &mut layers {
+				*active = false;
+			}
+		}
+
+		Some((opacity, layers))
+	}
 }
 
 impl Default for Presentation {
@@ -235,78 +329,12 @@ impl Default for Presentation {
 	}
 }
 
-impl Presentation {
-	pub(super) fn frame(
-		&mut self,
-		incoming: Option<View>,
-		focus: &[FocusHandle; 3],
-		window: &mut Window,
-		cx: &mut App,
-	) -> Option<DialogFrame> {
-		let now = cx.background_executor().now();
-		let open = incoming.is_some();
-		if incoming.as_ref().is_some_and(|view| Some(view) != self.current.as_ref())
-			|| (!open && self.focus_phase.is_some())
-		{
-			// The system can deliver the next phase long after the opening click.
-			ui_motion::begin_interaction();
-		}
-		if self.current.is_none() && open {
-			self.restore = window.focused(cx);
-			self.trap = Some(cx.focus_handle());
-		}
-		if let Some(next) = incoming {
-			let phase = next.actions();
-			if self.focus_phase != Some(phase)
-				|| !focus[..phase.0].iter().chain(self.trap.iter()).any(|f| f.is_focused(window))
-			{
-				let target = if phase.0 == 0 {
-					self.trap.get_or_insert_with(|| cx.focus_handle())
-				} else {
-					&focus[phase.1]
-				};
-				window.focus(target, cx);
-			}
-			self.focus_phase = Some(phase);
-			self.current = Some(next);
-		} else if self.focus_phase.take().is_some()
-			&& let Some(trap) = &self.trap
-		{
-			window.focus(trap, cx);
-		}
-		self.visible.target(f32::from(open), now);
-		let opacity = self.visible.sample(now);
-		if self.visible.moving(now) {
-			ui_motion::request_frame(window, cx);
-		} else if !open {
-			if self.current.take().is_some() {
-				if let Some(restore) = self.restore.take() {
-					window.focus(&restore, cx);
-				} else {
-					window.blur(cx);
-				}
-				self.trap = None;
-				self.layers = Default::default();
-			}
-			return None;
-		}
-		let mut layers = self.layers.frame(self.current.as_ref(), true, window, cx);
-		if !open {
-			for (_, _, active) in &mut layers {
-				*active = false;
-			}
-		}
-		Some((opacity, layers))
-	}
-}
-
 /// Measure each login phase at its natural height, then interpolate the card's
 /// height at the same rate as the crossfade. Both phases paint at the same origin.
 pub(super) struct Stages {
 	pub width: Pixels,
 	pub layers: Vec<(f32, AnyElement)>,
 }
-
 impl Element for Stages {
 	type PrepaintState = ();
 	type RequestLayoutState = ();
@@ -315,7 +343,7 @@ impl Element for Stages {
 		None
 	}
 
-	fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+	fn source_location(&self) -> Option<&'static Location<'static>> {
 		None
 	}
 
@@ -328,19 +356,23 @@ impl Element for Stages {
 	) -> (LayoutId, ()) {
 		let mut height = gpui::px(0.);
 		let mut weight = 0.;
+
 		for (alpha, layer) in &mut self.layers {
 			let size = layer.layout_as_root(
-				gpui::size(self.width.into(), gpui::AvailableSpace::MinContent),
+				gpui::size(self.width.into(), AvailableSpace::MinContent),
 				window,
 				cx,
 			);
+
 			height += size.height * *alpha;
 			weight += *alpha;
 		}
-		let style = gpui::Style {
+
+		let style = Style {
 			size: gpui::size(self.width.into(), (height / weight.max(f32::EPSILON)).into()),
 			..Default::default()
 		};
+
 		(window.request_layout(style, [], cx), ())
 	}
 
@@ -353,7 +385,7 @@ impl Element for Stages {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+		window.with_content_mask(Some(ContentMask { bounds }), |window| {
 			for (_, layer) in &mut self.layers {
 				layer.prepaint_at(bounds.origin, window, cx);
 			}
@@ -370,7 +402,7 @@ impl Element for Stages {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+		window.with_content_mask(Some(ContentMask { bounds }), |window| {
 			for (_, layer) in &mut self.layers {
 				layer.paint(window, cx);
 			}

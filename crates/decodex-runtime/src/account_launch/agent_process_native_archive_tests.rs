@@ -3,18 +3,25 @@
 //! thread/list useStateDbOnly and thread/archive, thread/unarchive and thread/delete.
 use std::{
 	collections::HashSet,
-	env, fs,
+	env,
+	fs::{self, FileTimes, OpenOptions},
 	path::Path,
 	sync::{Arc, atomic::AtomicUsize},
-	time::{Duration, Instant},
+	time::{Duration, Instant, SystemTime},
 };
 
 use rusqlite::Connection;
 use tokio::{net::TcpListener, sync::Mutex, time};
 
 use crate::{
+	AgentConfig, AgentCoordinator,
 	account_launch::agent_process::native_tests::{self, NativeSession, ServerEvent},
 	agent_visibility::{self, ArchiveVisibility},
+};
+use decodex_core::DecodexRoot;
+use decodex_database::{
+	AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent,
+	SqliteStore,
 };
 use decodex_protocol::{
 	AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto,
@@ -227,9 +234,12 @@ async fn installed_native_archive_catalog_pages_every_timestamp_tie() {
 	let address = listener.local_addr().expect("catalog fixture address");
 	let requests = Arc::new(AtomicUsize::new(0));
 	let backend = tokio::spawn(native_tests::serve(listener, requests.clone()));
+
 	fs::write(home.path().join("config.toml"), format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[model_providers.fixture]\nname=\"Catalog fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).expect("catalog fixture configuration");
+
 	let mut session = NativeSession::start(&binary, home.path());
 	let source = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.expect("catalog source")["thread"]["id"].as_str().expect("source identity").to_owned();
+
 	session
 		.client
 		.turn_start(
@@ -237,8 +247,10 @@ async fn installed_native_archive_catalog_pages_every_timestamp_tie() {
 		)
 		.await
 		.expect("persist catalog source");
+
 	wait_for_completion(&mut session, &source).await;
 	seed_unrelated_archive(home.path(), &source, 7);
+
 	let expected: HashSet<_> =
 		(0..7).map(|index| format!("10000000-0000-4000-8000-{index:012}")).collect();
 
@@ -247,27 +259,35 @@ async fn installed_native_archive_catalog_pages_every_timestamp_tie() {
 			let mut cursor = None;
 			let mut cursors = HashSet::new();
 			let mut seen = HashSet::new();
+
 			for _ in 0..5 {
 				let page = session.client.request("thread/list", serde_json::json!({"archived":true,"useStateDbOnly":true,"limit":2,"sortKey":key,"sortDirection":direction,"cursor":cursor})).await.expect("read tied catalog page");
+
 				for thread in page["data"].as_array().expect("catalog page") {
 					assert!(
 						seen.insert(thread["id"].as_str().expect("catalog identity").to_owned()),
 						"duplicate catalog identity"
 					);
 				}
+
 				cursor = page["nextCursor"].as_str().map(str::to_owned);
+
 				let Some(next) = cursor.as_ref() else { break };
+
 				assert!(cursors.insert(next.clone()), "catalog cursor repeated");
 			}
+
 			assert!(cursor.is_none(), "catalog did not reach its end");
 			assert_eq!(seen, expected, "timestamp ties lost catalog entries: {key} {direction}");
 		}
 	}
+
 	assert_eq!(
 		requests.load(std::sync::atomic::Ordering::Acquire),
 		1,
 		"catalog reads must not infer"
 	);
+
 	backend.abort();
 }
 
@@ -280,12 +300,16 @@ async fn installed_native_delete_cleans_local_history_and_context_lineage() {
 	let address = listener.local_addr().unwrap();
 	let requests = Arc::new(AtomicUsize::new(0));
 	let backend = tokio::spawn(native_tests::serve(listener, requests.clone()));
+
 	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[model_providers.fixture]\nname=\"Delete fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).unwrap();
+
 	let mut actor = NativeSession::start(&binary, home.path());
 	let mut ids = Vec::new();
+
 	for _ in 0..3 {
 		let response=actor.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.unwrap();
 		let id = response["thread"]["id"].as_str().unwrap().to_owned();
+
 		actor
 			.client
 			.turn_start(
@@ -293,26 +317,33 @@ async fn installed_native_delete_cleans_local_history_and_context_lineage() {
 			)
 			.await
 			.unwrap();
+
 		wait_for_completion(&mut actor, &id).await;
+
 		ids.push(id);
 	}
+
 	let current = ids[2].clone();
+
 	actor.client.request("thread/archive", serde_json::json!({"threadId":current})).await.unwrap();
-	let root = decodex_core::DecodexRoot::new(home.path().canonicalize().unwrap().join("product"))
-		.unwrap();
+
+	let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("product")).unwrap();
+
 	root.paths().ensure_layout().unwrap();
-	let store = decodex_database::SqliteStore::open(&root.paths()).unwrap();
+
+	let store = SqliteStore::open(&root.paths()).unwrap();
+
 	for (name, thread) in [("deleted", &current), ("kept", &ids[1])] {
 		store
-			.create_agent_work_item(decodex_database::AgentWorkItem {
+			.create_agent_work_item(AgentWorkItem {
 				id: name.into(),
 				parent_goal_id: None,
-				kind: decodex_database::AgentWorkKind::Goal,
+				kind: AgentWorkKind::Goal,
 				title: name.into(),
 				instructions: "Local private conversation".into(),
 				codex_thread_id: None,
-				status: decodex_database::AgentWorkStatus::Open,
-				dispatch_state: decodex_database::AgentDispatchState::Idle,
+				status: AgentWorkStatus::Open,
+				dispatch_state: AgentDispatchState::Idle,
 				active_turn_id: None,
 				next_check_at_micros: None,
 				created_at_micros: 1,
@@ -322,9 +353,11 @@ async fn installed_native_delete_cleans_local_history_and_context_lineage() {
 			.unwrap();
 		store.bind_agent_thread(name.into(), thread.clone()).await.unwrap();
 	}
+
 	Connection::open(store.path()).unwrap().execute("INSERT INTO agent_thread_revisions(work_id,old_thread_id,new_thread_id,created_at_micros) VALUES('deleted',?1,?2,1)",rusqlite::params![ids[0],current]).unwrap();
+
 	store
-		.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+		.enqueue_agent_event(EnqueueAgentEvent {
 			source_event_id: "private-input".into(),
 			work_item_id: "deleted".into(),
 			event_kind: "user_message".into(),
@@ -332,43 +365,48 @@ async fn installed_native_delete_cleans_local_history_and_context_lineage() {
 		})
 		.await
 		.unwrap();
-	let mut coordinator = crate::AgentCoordinator::new(
+
+	let mut coordinator = AgentCoordinator::new(
 		store.clone(),
 		actor.client.clone(),
-		crate::AgentConfig::new(
-			"gpt-5.6-sol".into(),
-			"high".into(),
-			home.path().display().to_string(),
-		),
+		AgentConfig::new("gpt-5.6-sol".into(), "high".into(), home.path().display().to_string()),
 	)
 	.unwrap();
+
 	// Sidebar deletion starts from an active conversation and must preserve
 	// the existing complete native/local deletion plan.
 	actor.client.thread_unarchive(&current).await.unwrap();
 	coordinator.delete_conversation("deleted", &current).await.unwrap();
+
 	assert!(store.get_agent_work_item("deleted".into()).await.is_err());
 	assert_eq!(store.get_agent_work_item("kept".into()).await.unwrap().title, "kept");
 	assert!(store.agent_thread_is_deleted("deleted".into(), current.clone()).await.unwrap());
+
 	drop(coordinator);
 	drop(actor);
+
 	let observer = NativeSession::start(&binary, home.path());
+
 	assert!(observer.client.archived_thread_absent(&ids[0]).await.unwrap());
 	assert!(observer.client.archived_thread_absent(&current).await.unwrap());
 	assert_eq!(
 		observer.client.thread_archive_state(&ids[1]).await.unwrap(),
 		decodex_codex::app_server_client::ThreadArchiveState::Active
 	);
+
 	let kept = observer
 		.client
 		.thread_read(serde_json::json!({"threadId":ids[1],"includeTurns":true}))
 		.await
 		.unwrap();
+
 	assert!(!kept["thread"]["turns"].as_array().unwrap().is_empty());
 	assert_eq!(
 		requests.load(std::sync::atomic::Ordering::Acquire),
 		3,
 		"archive and deletion must not start another turn"
 	);
+
 	backend.abort();
 }
 
@@ -381,9 +419,12 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 	let address = listener.local_addr().unwrap();
 	let requests = Arc::new(AtomicUsize::new(0));
 	let backend = tokio::spawn(native_tests::serve(listener, requests.clone()));
+
 	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\n[features]\nlocal_thread_store_compression=false\n[model_providers.fixture]\nname=\"Compression fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).unwrap();
+
 	let mut actor = NativeSession::start(&binary, home.path());
 	let mut fixtures = Vec::new();
+
 	for mode in ["legacy", "paginated"] {
 		for restore in [false, true] {
 			let response = actor
@@ -393,8 +434,11 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 				}))
 				.await
 				.unwrap();
+
 			assert_eq!(response["thread"]["historyMode"], mode);
+
 			let id = response["thread"]["id"].as_str().unwrap().to_owned();
+
 			actor
 				.client
 				.turn_start(serde_json::json!({
@@ -402,35 +446,46 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 				}))
 				.await
 				.unwrap();
+
 			wait_for_completion(&mut actor, &id).await;
+
 			let original = actor.client.thread_markdown_transcript(&id).await.unwrap();
+
 			assert!(
 				original.contains("Archive compression fixture"),
 				"real user history is required"
 			);
+
 			actor
 				.client
 				.request("thread/archive", serde_json::json!({"threadId":id}))
 				.await
 				.unwrap();
+
 			let path = fs::read_dir(home.path().join("archived_sessions"))
 				.unwrap()
 				.map(|entry| entry.unwrap().path())
 				.find(|path| path.file_name().unwrap().to_string_lossy().contains(&id))
 				.unwrap();
-			fs::OpenOptions::new()
+
+			OpenOptions::new()
 				.append(true)
 				.open(&path)
 				.unwrap()
-				.set_times(fs::FileTimes::new().set_modified(
-					std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-				))
+				.set_times(
+					FileTimes::new()
+						.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
+				)
 				.unwrap();
+
 			fixtures.push((mode, restore, id, original, path));
 		}
 	}
+
 	drop(actor);
+
 	let config = home.path().join("config.toml");
+
 	fs::write(
 		&config,
 		fs::read_to_string(&config)
@@ -438,9 +493,11 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 			.replace("local_thread_store_compression=false", "local_thread_store_compression=true"),
 	)
 	.unwrap();
+
 	// Use Codex's own startup maintenance. The Agent connection intentionally
 	// does not expose global rollout/compress operations.
 	let actor = NativeSession::start(&binary, home.path());
+
 	time::timeout(Duration::from_secs(20), async {
 		while fixtures
 			.iter()
@@ -451,46 +508,73 @@ async fn installed_native_compressed_archives_preserve_history_restore_and_delet
 	})
 	.await
 	.expect("all isolated archives must actually be compressed");
-	for (mode, restore, id, original, path) in fixtures {
-		assert_eq!(
-			actor.client.thread_archive_state(&id).await.unwrap(),
-			decodex_codex::app_server_client::ThreadArchiveState::Archived
-		);
-		assert_eq!(
-			actor.client.thread_markdown_transcript(&id).await.unwrap(),
-			original,
-			"compressed {mode} history"
-		);
-		if mode == "paginated" {
-			let page = actor.client.thread_saved_history_page(&id, None, 1).await.unwrap();
-			let turn = page["data"][0]["turnId"].as_str().expect("archived item turn");
 
-			assert_eq!(page["turns"][turn]["status"], "completed");
-		}
-		if restore {
-			actor.client.thread_unarchive(&id).await.unwrap();
-			actor.client.thread_resume(serde_json::json!({"threadId":id})).await.unwrap();
-			assert_eq!(
-				actor.client.thread_markdown_transcript(&id).await.unwrap(),
-				original,
-				"restored {mode} history"
-			);
-			actor
-				.client
-				.request("thread/archive", serde_json::json!({"threadId":id}))
-				.await
-				.unwrap();
-		}
-		actor.client.thread_delete(&id).await.unwrap();
+	for (mode, restore, id, original, path) in fixtures {
+		verify_native_thread_deletion(&actor, mode, restore, &id, original).await;
+
 		assert!(actor.client.archived_thread_absent(&id).await.unwrap());
 		assert!(!path.exists() && !path.with_extension("jsonl.zst").exists());
 	}
+
 	assert_eq!(
 		requests.load(std::sync::atomic::Ordering::Acquire),
 		4,
 		"only the four local fixture turns may use the mock model"
 	);
+
 	backend.abort();
+}
+
+async fn verify_native_thread_deletion(
+	actor: &NativeSession,
+	mode: &str,
+	restore: bool,
+	id: &String,
+	original: String,
+) {
+	assert_eq!(
+		actor.client.thread_archive_state(id).await.expect("read archive state"),
+		decodex_codex::app_server_client::ThreadArchiveState::Archived
+	);
+	assert_eq!(
+		actor.client.thread_markdown_transcript(id).await.expect("read the archived transcript"),
+		original,
+		"compressed {mode} history"
+	);
+
+	if mode == "paginated" {
+		let page =
+			actor.client.thread_saved_history_page(id, None, 1).await.expect("read saved history");
+		let turn = page["data"][0]["turnId"].as_str().expect("archived item turn");
+
+		assert_eq!(page["turns"][turn]["status"], "completed");
+	}
+	if restore {
+		actor.client.thread_unarchive(id).await.expect("unarchive the thread");
+		actor
+			.client
+			.thread_resume(serde_json::json!({"threadId":*id}))
+			.await
+			.expect("resume the thread");
+
+		assert_eq!(
+			actor
+				.client
+				.thread_markdown_transcript(id)
+				.await
+				.expect("read the restored transcript"),
+			original,
+			"restored {mode} history"
+		);
+
+		actor
+			.client
+			.request("thread/archive", serde_json::json!({"threadId":*id}))
+			.await
+			.expect("archive the thread");
+	}
+
+	actor.client.thread_delete(id).await.expect("delete the test thread");
 }
 
 async fn wait_for_completion(session: &mut NativeSession, id: &str) {

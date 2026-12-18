@@ -3,21 +3,27 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
 	Anchor, AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-	KeyDownEvent, MouseDownEvent, Pixels, RenderOnce, Role, ScrollEvent, ScrollStrategy,
-	SharedString, UniformListScrollHandle, Window, prelude::*,
+	KeyDownEvent, MouseDownEvent, Pixels, RenderOnce, ScrollEvent, ScrollStrategy, SharedString,
+	UniformListScrollHandle, Window,
+	prelude::{
+		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _,
+		StatefulInteractiveElement as _, Styled as _,
+	},
 };
 
-use super::SettingsSurface;
 use crate::{
 	composer_input::{ComposerEvent, ComposerInput, SubmitComposer},
+	settings_surface::SettingsSurface,
 	shell::{
 		DismissStatus, FocusNext, FocusPrevious,
 		workspace_symbols::{self, Symbol},
 	},
 	ui_motion,
 	ui_theme::{
-		self,
-		typography::{self, FontPreference, Role as FontRole},
+		self, BODY_SIZE, CONTROL_SELECTED_FILL, ERROR, FONT_FAMILY, PANEL_DIVIDER,
+		POPOVER_CONTENT_PADDING, POPOVER_GAP, POPOVER_PADDING, SETTINGS_CONTROL_HEIGHT,
+		SETTINGS_CONTROL_RADIUS,
+		typography::{self, FontPreference},
 	},
 };
 
@@ -26,46 +32,47 @@ const VISIBLE_FONTS: usize = 6;
 const MAX_FONT_LIST_HEIGHT: f32 = 224.;
 const FIELD_HEIGHT: f32 = 32.;
 const FONT_MENU_WIDTH: f32 = 260.;
-const MENU_VERTICAL_INSETS: f32 = 2. * (ui_theme::POPOVER_GAP + ui_theme::POPOVER_CONTENT_PADDING);
+const MENU_VERTICAL_INSETS: f32 = 2. * (POPOVER_GAP + POPOVER_CONTENT_PADDING);
 const SIZE_STEP: f32 = 0.5;
 
 pub(super) struct FontPicker {
 	open: Option<FontMenu>,
 	size_editor: Option<SizeEditor>,
-	triggers: [FocusHandle; FontRole::ALL.len()],
-	anchors: [Rc<Cell<Option<Bounds<Pixels>>>>; FontRole::ALL.len()],
-	size_triggers: [FocusHandle; FontRole::ALL.len()],
-	size_anchors: [Rc<Cell<Option<Bounds<Pixels>>>>; FontRole::ALL.len()],
+	triggers: [FocusHandle; typography::Role::ALL.len()],
+	anchors: [Rc<Cell<Option<Bounds<Pixels>>>>; typography::Role::ALL.len()],
+	size_triggers: [FocusHandle; typography::Role::ALL.len()],
+	size_anchors: [Rc<Cell<Option<Bounds<Pixels>>>>; typography::Role::ALL.len()],
 }
 impl FontPicker {
 	pub(super) fn new(cx: &mut Context<SettingsSurface>) -> Self {
 		Self {
 			open: None,
 			size_editor: None,
-			triggers: FontRole::ALL.map(|_| cx.focus_handle().tab_index(0).tab_stop(true)),
-			anchors: FontRole::ALL.map(|_| Rc::default()),
-			size_triggers: FontRole::ALL.map(|_| cx.focus_handle().tab_index(0).tab_stop(true)),
-			size_anchors: FontRole::ALL.map(|_| Rc::default()),
+			triggers: typography::Role::ALL.map(|_| cx.focus_handle().tab_index(0).tab_stop(true)),
+			anchors: typography::Role::ALL.map(|_| Rc::default()),
+			size_triggers: typography::Role::ALL
+				.map(|_| cx.focus_handle().tab_index(0).tab_stop(true)),
+			size_anchors: typography::Role::ALL.map(|_| Rc::default()),
 		}
 	}
 
-	fn trigger(&self, role: FontRole) -> &FocusHandle {
+	fn trigger(&self, role: typography::Role) -> &FocusHandle {
 		&self.triggers[role as usize]
 	}
 
-	fn anchor(&self, role: FontRole) -> &Rc<Cell<Option<Bounds<Pixels>>>> {
+	fn anchor(&self, role: typography::Role) -> &Rc<Cell<Option<Bounds<Pixels>>>> {
 		&self.anchors[role as usize]
 	}
 }
 
 struct SizeEditor {
-	role: FontRole,
+	role: typography::Role,
 	input: Entity<ComposerInput>,
 	invalid: bool,
 }
 
 struct FontMenu {
-	role: FontRole,
+	role: typography::Role,
 	search: Entity<ComposerInput>,
 	families: Vec<SharedString>,
 	scroll: UniformListScrollHandle,
@@ -109,14 +116,11 @@ impl RenderOnce for AnchoredMenu {
 		gpui::deferred(
 			gpui::anchored()
 				.anchor(anchor)
-				.position(gpui::point(
-					self.trigger.right() + gpui::px(ui_theme::POPOVER_PADDING),
-					y,
-				))
+				.position(gpui::point(self.trigger.right() + gpui::px(POPOVER_PADDING), y))
 				.snap_to_window_with_margin(gpui::px(8.))
 				.child(
 					gpui::div()
-						.w(gpui::px(FONT_MENU_WIDTH + ui_theme::POPOVER_PADDING * 2.))
+						.w(gpui::px(FONT_MENU_WIDTH + POPOVER_PADDING * 2.))
 						.child(ui_motion::popover(self.id, true, self.child)),
 				),
 		)
@@ -126,14 +130,16 @@ impl RenderOnce for AnchoredMenu {
 
 impl SettingsSurface {
 	pub(super) fn font_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		let mut rows = FontRole::ALL
+		let mut rows = typography::Role::ALL
 			.into_iter()
 			.map(|role| {
 				let font = typography::font(role);
 				let description = match role {
-					FontRole::Text => "Used for regular text throughout the app.",
-					FontRole::Code => "Inline code uses this font at the surrounding text size.",
+					typography::Role::Text => "Used for regular text throughout the app.",
+					typography::Role::Code =>
+						"Inline code uses this font at the surrounding text size.",
 				};
+
 				ui_theme::settings_row()
 					.flex_wrap()
 					.gap_y(gpui::px(6.))
@@ -164,18 +170,20 @@ impl SettingsSurface {
 						.on_key_down(|event, _, cx| {
 							if activates(event) {
 								typography::reset(cx);
+
 								cx.stop_propagation();
 							}
 						}),
 				)
 				.into_any_element(),
 		);
+
 		ui_theme::settings_group("Fonts", rows)
 	}
 
 	fn font_picker(
 		&self,
-		role: FontRole,
+		role: typography::Role,
 		font: &FontPreference,
 		cx: &mut Context<Self>,
 	) -> impl IntoElement {
@@ -218,13 +226,20 @@ impl SettingsSurface {
 			.children(menu)
 	}
 
-	fn toggle_font_picker(&mut self, role: FontRole, window: &mut Window, cx: &mut Context<Self>) {
+	fn toggle_font_picker(
+		&mut self,
+		role: typography::Role,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
 		if self.fonts.open.as_ref().is_some_and(|open| open.role == role) {
 			self.close_font_picker(window, cx);
+
 			return;
 		}
 
 		self.fonts.size_editor = None;
+
 		let families = cx
 			.text_system()
 			.all_font_names()
@@ -237,20 +252,25 @@ impl SettingsSurface {
 		let current = typography::font(role).family;
 		let active = families.iter().position(|family| family == &current).map_or(0, |i| i + 1);
 		let search = cx.new(|cx| ComposerInput::search("Search fonts", "Search system fonts", cx));
+
 		cx.subscribe(&search, |s, search, event: &ComposerEvent, cx| {
 			if matches!(event, ComposerEvent::Changed)
 				&& let Some(menu) = s.fonts.open.as_mut()
 				&& menu.search == search
 			{
 				menu.active = 0;
+
 				menu.scroll.scroll_to_item(0, ScrollStrategy::Top);
 				cx.notify();
 			}
 		})
 		.detach();
+
 		let scroll = UniformListScrollHandle::new();
+
 		scroll.scroll_to_item(active, ScrollStrategy::Center);
 		window.focus(&search.focus_handle(cx), cx);
+
 		self.fonts.open = Some(FontMenu { role, search, families, scroll, active });
 
 		cx.notify();
@@ -269,9 +289,11 @@ impl SettingsSurface {
 	pub(crate) fn close_settings_controls(&mut self, cx: &mut Context<Self>) {
 		let font_open = self.fonts.open.take().is_some();
 		let size_open = self.fonts.size_editor.take().is_some();
+
 		if font_open || size_open {
 			cx.notify();
 		}
+
 		self.close_microphone_settings(cx);
 	}
 
@@ -290,6 +312,7 @@ impl SettingsSurface {
 	) {
 		if let Some(menu) = &self.fonts.open {
 			typography::set_family(menu.role, family, cx);
+
 			self.close_font_picker(window, cx);
 		}
 	}
@@ -324,9 +347,10 @@ impl SettingsSurface {
 						family.as_deref().unwrap_or(role.default_family()) == current.as_ref();
 					let selector = format!("font-option-{label}");
 					let owner = owner.clone();
+
 					ui_theme::menu_row(selector.clone(), true)
 						.debug_selector(move || selector.clone())
-						.role(Role::MenuItemRadio)
+						.role(gpui::Role::MenuItemRadio)
 						.aria_label(label.clone())
 						.aria_selected(selected)
 						.tab_stop(false)
@@ -334,9 +358,7 @@ impl SettingsSurface {
 						.flex()
 						.items_center()
 						.gap_2()
-						.when(active == index, |row| {
-							row.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL))
-						})
+						.when(active == index, |row| row.bg(ui_theme::rgba(CONTROL_SELECTED_FILL)))
 						.child(gpui::div().flex_1().min_w_0().truncate().child(label))
 						.child(workspace_symbols::menu_check(selected))
 						.on_click(move |_, window, cx| {
@@ -349,17 +371,16 @@ impl SettingsSurface {
 		.track_scroll(&menu.scroll)
 		.w_full()
 		.h_full();
-
 		let panel = gpui::div()
 			.id("font-picker")
 			.debug_selector(|| "font-picker".into())
-			.role(Role::Dialog)
+			.role(gpui::Role::Dialog)
 			.aria_label(format!("Choose {}", role.label().to_lowercase()))
 			.occlude()
 			.flex()
 			.flex_col()
 			.gap_1()
-			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, _, cx| {
 				if !s
 					.fonts
@@ -368,6 +389,7 @@ impl SettingsSurface {
 					.is_some_and(|bounds| bounds.contains(&event.position))
 				{
 					s.fonts.open = None;
+
 					cx.notify();
 				}
 			}))
@@ -396,9 +418,9 @@ impl SettingsSurface {
 					.h(field_height)
 					.debug_selector(|| "font-search".into())
 					.px_2()
-					.rounded(gpui::px(ui_theme::SETTINGS_CONTROL_RADIUS))
+					.rounded(gpui::px(SETTINGS_CONTROL_RADIUS))
 					.border_1()
-					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+					.border_color(ui_theme::rgba(PANEL_DIVIDER))
 					.child(menu.search.clone()),
 			)
 			.child(gpui::div().h(list_height).when(count != 0, |results| results.child(list)).when(
@@ -422,18 +444,23 @@ impl SettingsSurface {
 			"escape" => {
 				self.close_font_picker(window, cx);
 				cx.stop_propagation();
+
 				return;
 			},
 			"down" => 1,
 			"up" => -1,
 			_ => return,
 		};
+
 		if let Some(menu) = &mut self.fonts.open {
 			let count = menu.options(cx).len();
+
 			menu.active = menu.active.saturating_add_signed(delta).min(count.saturating_sub(1));
+
 			if count != 0 {
 				menu.scroll.scroll_to_item(menu.active, ScrollStrategy::Nearest);
 			}
+
 			cx.notify();
 			cx.stop_propagation();
 		}
@@ -449,13 +476,13 @@ impl SettingsSurface {
 
 	fn size_stepper(
 		&self,
-		role: FontRole,
+		role: typography::Role,
 		font: &FontPreference,
 		cx: &mut Context<Self>,
 	) -> impl IntoElement {
 		let id = role_id(role);
 		let shown = font.size.or_else(|| role.default_size());
-		let value = shown.unwrap_or(ui_theme::BODY_SIZE);
+		let value = shown.unwrap_or(BODY_SIZE);
 		let label = format!("{value} pt");
 		let editor = self.fonts.size_editor.as_ref().filter(|editor| editor.role == role);
 		let anchor = self.fonts.size_anchors[role as usize].clone();
@@ -464,7 +491,7 @@ impl SettingsSurface {
 				id: "point-size-menu",
 				trigger: anchor.get()?,
 				height: typography::control_height(FIELD_HEIGHT)
-					+ typography::control_height(ui_theme::SETTINGS_CONTROL_HEIGHT)
+					+ typography::control_height(SETTINGS_CONTROL_HEIGHT)
 					+ typography::text_size(18. + 16.5)
 					+ gpui::px(24. + MENU_VERTICAL_INSETS),
 				child: self.size_menu(editor, cx),
@@ -486,7 +513,7 @@ impl SettingsSurface {
 
 		gpui::div()
 			.id(SharedString::from(format!("font-size-{id}")))
-			.role(Role::Group)
+			.role(gpui::Role::Group)
 			.aria_label(format!("{} size", role.label()))
 			.ml_auto()
 			.flex()
@@ -506,21 +533,32 @@ impl SettingsSurface {
 			.child(size_button(role, value, SIZE_STEP, "Increase", "+"))
 	}
 
-	fn toggle_size_editor(&mut self, role: FontRole, window: &mut Window, cx: &mut Context<Self>) {
+	fn toggle_size_editor(
+		&mut self,
+		role: typography::Role,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
 		if self.fonts.size_editor.as_ref().is_some_and(|editor| editor.role == role) {
 			self.close_size_editor(window, cx);
+
 			return;
 		}
+
 		self.fonts.open = None;
+
 		let value = typography::font(role).size.or_else(|| role.default_size());
 		let input = cx.new(|cx| {
 			let range = format!("{}–{}", role.min_size(), role.max_size());
 			let mut input = ComposerInput::with_placeholder(0, range, "Font size in points", cx);
+
 			if let Some(size) = value {
 				input.set_content(&size.to_string(), cx);
 			}
+
 			input
 		});
+
 		cx.subscribe(&input, |s, input, event: &ComposerEvent, cx| {
 			if matches!(event, ComposerEvent::Changed)
 				&& let Some(editor) = s.fonts.size_editor.as_mut()
@@ -528,12 +566,16 @@ impl SettingsSurface {
 				&& editor.invalid
 			{
 				editor.invalid = false;
+
 				cx.notify();
 			}
 		})
 		.detach();
+
 		window.focus(&input.focus_handle(cx), cx);
+
 		self.fonts.size_editor = Some(SizeEditor { role, input, invalid: false });
+
 		cx.notify();
 	}
 
@@ -547,6 +589,7 @@ impl SettingsSurface {
 	fn use_default_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		if let Some(editor) = &self.fonts.size_editor {
 			typography::set_size(editor.role, None, cx);
+
 			self.close_size_editor(window, cx);
 		}
 	}
@@ -554,15 +597,18 @@ impl SettingsSurface {
 	fn apply_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let Some(editor) = &mut self.fonts.size_editor else { return };
 		let input = editor.input.read(cx).content().trim();
+
 		if input.is_empty() {
 			self.use_default_size(window, cx);
 		} else if let Ok(size) = input.parse::<f32>()
 			&& (editor.role.min_size()..=editor.role.max_size()).contains(&size)
 		{
 			typography::set_size(editor.role, Some(size), cx);
+
 			self.close_size_editor(window, cx);
 		} else {
 			editor.invalid = true;
+
 			cx.notify();
 		}
 	}
@@ -574,20 +620,23 @@ impl SettingsSurface {
 		} else {
 			format!("{}–{} points", role.min_size(), role.max_size())
 		};
+
 		gpui::div()
 			.id("font-size-editor")
 			.debug_selector(|| "font-size-editor".into())
-			.role(Role::Dialog)
+			.role(gpui::Role::Dialog)
 			.aria_label(format!("{} size", role.label()))
 			.occlude()
 			.flex()
 			.flex_col()
 			.gap_2()
-			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, _, cx| {
 				let bounds = s.fonts.size_anchors[role as usize].get();
+
 				if !bounds.is_some_and(|bounds| bounds.contains(&event.position)) {
 					s.fonts.size_editor = None;
+
 					cx.notify();
 				}
 			}))
@@ -615,7 +664,7 @@ impl SettingsSurface {
 			)
 			.child(
 				ui_theme::settings_description(range_label)
-					.when(editor.invalid, |label| label.text_color(ui_theme::rgb(ui_theme::ERROR))),
+					.when(editor.invalid, |label| label.text_color(ui_theme::rgb(ERROR))),
 			)
 			.child(
 				gpui::div()
@@ -650,7 +699,7 @@ impl SettingsSurface {
 }
 
 fn size_button(
-	role: FontRole,
+	role: typography::Role,
 	current: f32,
 	delta: f32,
 	action: &'static str,
@@ -678,6 +727,7 @@ fn size_button(
 				.on_key_down(move |event: &KeyDownEvent, _, cx| {
 					if activates(event) {
 						typography::set_size(role, Some(next), cx);
+
 						cx.stop_propagation();
 					}
 				})
@@ -685,8 +735,8 @@ fn size_button(
 	)
 }
 
-fn family_label(role: FontRole, family: &str) -> String {
-	if family == ui_theme::FONT_FAMILY {
+fn family_label(role: typography::Role, family: &str) -> String {
+	if family == FONT_FAMILY {
 		"System font".into()
 	} else if family == role.default_family() {
 		format!("{family} (Default)")
@@ -695,10 +745,10 @@ fn family_label(role: FontRole, family: &str) -> String {
 	}
 }
 
-fn role_id(role: FontRole) -> &'static str {
+fn role_id(role: typography::Role) -> &'static str {
 	match role {
-		FontRole::Text => "text",
-		FontRole::Code => "code",
+		typography::Role::Text => "text",
+		typography::Role::Code => "code",
 	}
 }
 
@@ -708,80 +758,109 @@ fn activates(event: &KeyDownEvent) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use gpui::{TestAppContext, VisualTestContext, px, size};
+	use gpui::{TestAppContext, VisualTestContext};
 
-	use super::{
-		super::{
-			DesktopSettingsController, SettingsCategory, SettingsSurface, tests::scroll_to_control,
+	use crate::{
+		settings_surface::{
+			DesktopSettingsController, SettingsCategory, SettingsSurface, fonts::typography, tests,
 		},
-		FontRole, typography,
+		ui_frame,
 	};
-	use crate::ui_frame::draw_current_frame;
 
 	#[gpui::test]
 	fn font_settings_apply_to_the_correct_role_and_reset(cx: &mut TestAppContext) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
 			settings.category = SettingsCategory::Appearance;
+
 			typography::reset(cx);
+
 			settings
 		});
-		visual.simulate_resize(size(px(920.), px(900.)));
-		visual.update(draw_current_frame);
+
+		visual.simulate_resize(gpui::size(gpui::px(920.), gpui::px(900.)));
+		visual.update(ui_frame::draw_current_frame);
 
 		click(visual, "font-family-code");
+
 		let search = settings.update(visual, |settings, cx| {
 			let menu = settings.fonts.open.as_mut().expect("font menu opens");
+
 			menu.families = vec!["Futura".into(), "Optima".into()];
+
 			cx.notify();
+
 			menu.search.clone()
 		});
-		visual.update(draw_current_frame);
+
+		visual.update(ui_frame::draw_current_frame);
+
 		let unfiltered = visual.debug_bounds("font-picker").unwrap();
+
 		search.update(visual, |input, cx| input.set_content("opt", cx));
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
+
 		let filtered = visual.debug_bounds("font-picker").unwrap();
+
 		assert_eq!(filtered.size, unfiltered.size);
-		assert!((filtered.top() - unfiltered.top()).abs() <= px(crate::ui_theme::POPOVER_OFFSET));
+		assert!(
+			(filtered.top() - unfiltered.top()).abs() <= gpui::px(crate::ui_theme::POPOVER_OFFSET)
+		);
 		assert!(visual.debug_bounds("font-option-Optima").is_some());
 		assert!(visual.debug_bounds("font-option-Futura").is_none());
+
 		visual.simulate_keystrokes("enter");
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("font-picker").is_none());
-		assert_eq!(&*typography::font(FontRole::Code).family, "Optima");
-		assert_eq!(&*typography::font(FontRole::Text).family, FontRole::Text.default_family());
+		assert_eq!(&*typography::font(typography::Role::Code).family, "Optima");
+		assert_eq!(
+			&*typography::font(typography::Role::Text).family,
+			typography::Role::Text.default_family()
+		);
 
 		click(visual, "font-size-increase-code");
+
 		assert_eq!(
-			typography::font(FontRole::Code).size,
-			FontRole::Code.default_size().map(|size| size + super::SIZE_STEP),
+			typography::font(typography::Role::Code).size,
+			typography::Role::Code.default_size().map(|size| size + super::SIZE_STEP),
 		);
 
 		click(visual, "point-size-text");
+
 		let input = settings.read_with(visual, |settings, _| {
 			settings.fonts.size_editor.as_ref().unwrap().input.clone()
 		});
+
 		input.update(visual, |input, cx| input.set_content("22.5", cx));
 		visual.simulate_keystrokes("enter");
+
 		assert!(settings.read_with(visual, |settings, _| {
 			settings.fonts.size_editor.as_ref().unwrap().invalid
 		}));
+
 		input.update(visual, |input, cx| input.set_content("18.5", cx));
 		visual.simulate_keystrokes("enter");
-		visual.update(draw_current_frame);
-		assert_eq!(typography::font(FontRole::Text).size, Some(18.5));
+		visual.update(ui_frame::draw_current_frame);
+
+		assert_eq!(typography::font(typography::Role::Text).size, Some(18.5));
 
 		click(visual, "point-size-text");
 		click(visual, "font-size-default");
-		assert_eq!(typography::font(FontRole::Text).size, None);
-		assert_eq!(&*typography::font(FontRole::Code).family, "Optima");
+
+		assert_eq!(typography::font(typography::Role::Text).size, None);
+		assert_eq!(&*typography::font(typography::Role::Code).family, "Optima");
 
 		click(visual, "reset-fonts");
-		assert_eq!(&*typography::font(FontRole::Code).family, FontRole::Code.default_family());
-		assert_eq!(typography::font(FontRole::Code).size, None);
+
+		assert_eq!(
+			&*typography::font(typography::Role::Code).family,
+			typography::Role::Code.default_family()
+		);
+		assert_eq!(typography::font(typography::Role::Code).size, None);
 	}
 
 	#[gpui::test]
@@ -789,52 +868,85 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
 			settings.category = SettingsCategory::Appearance;
-			typography::set_size(FontRole::Text, Some(FontRole::Text.max_size()), cx);
+
+			typography::set_size(
+				typography::Role::Text,
+				Some(typography::Role::Text.max_size()),
+				cx,
+			);
+
 			settings
 		});
-		visual.simulate_resize(size(px(304.), px(360.)));
-		visual.update(draw_current_frame);
+
+		visual.simulate_resize(gpui::size(gpui::px(304.), gpui::px(360.)));
+		visual.update(ui_frame::draw_current_frame);
 
 		let viewport = visual.debug_bounds("settings-scroll-viewport").unwrap();
+
 		for control in ["font-family-text", "point-size-text", "font-size-decrease-text"] {
 			let bounds = visual.debug_bounds(control).unwrap();
+
 			assert!(bounds.left() >= viewport.left() && bounds.right() <= viewport.right());
 		}
 
-		scroll_to_control(visual, "font-family-text");
+		tests::scroll_to_control(visual, "font-family-text");
+
 		let family = visual.debug_bounds("font-family-text").unwrap();
+
 		assert!(
 			viewport.contains(&family.center()),
 			"font-family trigger {family:?}, {viewport:?}"
 		);
-		click(visual, "font-family-text");
-		assert!(settings.read_with(visual, |settings, _| settings.fonts.open.is_some()));
-		let picker = visual.debug_bounds("font-picker").expect("font picker");
-		assert!(picker.top() >= viewport.top() && picker.bottom() <= viewport.bottom());
-		let search_height = visual.debug_bounds("font-search").unwrap().size.height;
-		assert!((search_height - typography::control_height(super::FIELD_HEIGHT)).abs() < px(1.));
-		visual.simulate_keystrokes("escape");
-		visual.update(draw_current_frame);
 
-		scroll_to_control(visual, "point-size-text");
+		click(visual, "font-family-text");
+
+		assert!(settings.read_with(visual, |settings, _| settings.fonts.open.is_some()));
+
+		let picker = visual.debug_bounds("font-picker").expect("font picker");
+
+		assert!(picker.top() >= viewport.top() && picker.bottom() <= viewport.bottom());
+
+		let search_height = visual.debug_bounds("font-search").unwrap().size.height;
+
+		assert!(
+			(search_height - typography::control_height(super::FIELD_HEIGHT)).abs() < gpui::px(1.)
+		);
+
+		visual.simulate_keystrokes("escape");
+		visual.update(ui_frame::draw_current_frame);
+
+		tests::scroll_to_control(visual, "point-size-text");
+
 		let size = visual.debug_bounds("point-size-text").unwrap();
+
 		assert!(viewport.contains(&size.center()), "point-size trigger {size:?}, {viewport:?}");
+
 		click(visual, "point-size-text");
+
 		assert!(settings.read_with(visual, |settings, _| settings.fonts.size_editor.is_some()));
+
 		let editor = visual.debug_bounds("font-size-editor").expect("size editor");
+
 		assert!(editor.top() >= viewport.top() && editor.bottom() <= viewport.bottom());
+
 		let size_height = visual.debug_bounds("font-size-input").unwrap().size.height;
-		assert!((size_height - typography::control_height(super::FIELD_HEIGHT)).abs() < px(1.));
+
+		assert!(
+			(size_height - typography::control_height(super::FIELD_HEIGHT)).abs() < gpui::px(1.)
+		);
+
 		visual.update(|_, cx| typography::reset(cx));
 	}
 
 	fn click(visual: &mut VisualTestContext, selector: &'static str) {
 		let bounds = visual.debug_bounds(selector).expect(selector);
+
 		visual.simulate_click(bounds.center(), Default::default());
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
 	}
 }

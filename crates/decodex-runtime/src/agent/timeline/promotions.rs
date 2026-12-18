@@ -31,11 +31,14 @@ pub(super) async fn enrich(client: &AppServerClient, page: &mut AgentTimelinePag
 	// The timeline page is bounded to 30 entries, below the native 100-ID limit.
 	for (turn, references) in missing {
 		let mut ids: Vec<_> = references.iter().map(|(_, id)| id.as_str()).collect();
+
 		ids.sort_unstable();
 		ids.dedup();
+
 		let Ok(items) = client.thread_read_items(&page.thread_id, &turn, &ids).await else {
 			continue;
 		};
+
 		for (index, item) in references {
 			let resolved = items
 				.get(&item)

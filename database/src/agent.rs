@@ -7,15 +7,18 @@ mod delegation;
 mod deletion;
 mod drafts;
 mod registration;
-pub(crate) use registration::retire_stale_instructions;
 mod steer;
+
+pub(crate) use self::{
+	capacity::cancel_pending as cancel_pending_capacity, registration::retire_stale_instructions,
+};
 
 pub use self::{
 	capacity::AgentCapacityRetry,
 	collaboration::{AgentCollaborationQuestion, AgentCollaborationRecord},
 };
 
-pub(crate) use capacity::cancel_pending as cancel_pending_capacity;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, Error, OptionalExtension as _, Row, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -23,9 +26,9 @@ use serde_json::Value;
 
 use crate::{
 	AgentLiveOutput, AgentTurnExecution, DatabaseError, Project, SqliteStore, StoreError,
-	agent_models, agent_output, agent_permissions, agent_prompt_edit, agent_prompt_inputs,
-	agent_questions, agent_request_payload, agent_task_references, agent_turn_execution, error,
-	projects,
+	agent_fork, agent_models, agent_native_turns, agent_output, agent_permissions,
+	agent_prompt_edit, agent_prompt_inputs, agent_questions, agent_request_payload,
+	agent_task_references, agent_titles, agent_turn_execution, assistant, error, projects,
 };
 
 // Only a saved process owner or a real pending first execution can open the shared connection.
@@ -40,12 +43,6 @@ const CONNECTION_ROOTS: &str = "
 		(w.dispatch_state <> 'idle' OR EXISTS (SELECT 1 FROM agent_inbox_events e
 		 WHERE e.work_item_id=w.id AND e.disposition IS NULL AND e.delivered_turn_id IS NULL
 		 AND e.event_kind IN ('user_message','assistant_instruction')))))";
-
-enum CreationRole {
-	Agent,
-	Assistant,
-	VoiceDraft { cwd: Option<String> },
-}
 
 /// Recovery checks have separate lifecycles; model refresh does not block chat input.
 #[derive(Clone, Copy)]
@@ -125,11 +122,11 @@ pub enum AgentDispatchState {
 pub enum AgentStoreSnapshot {
 	Complete {
 		managers: Vec<String>,
-		side_chat_sources: std::collections::BTreeMap<String, String>,
-		temporary_side_chats: std::collections::BTreeSet<String>,
+		side_chat_sources: BTreeMap<String, String>,
+		temporary_side_chats: BTreeSet<String>,
 		projects: Vec<Project>,
-		conversation_titles: std::collections::BTreeMap<String, String>,
-		assignment_previews: std::collections::BTreeMap<String, String>,
+		conversation_titles: BTreeMap<String, String>,
+		assignment_previews: BTreeMap<String, String>,
 		work_items: Vec<AgentWorkItem>,
 		dependencies: Vec<AgentDependency>,
 		pending_events: Vec<AgentInboxEvent>,
@@ -141,6 +138,12 @@ pub enum AgentStoreSnapshot {
 	},
 }
 
+enum CreationRole {
+	Agent,
+	Assistant,
+	VoiceDraft { cwd: Option<String> },
+}
+
 impl SqliteStore {
 	/// Discard an unused local draft, never an executed or referenced conversation.
 	pub async fn discard_empty_agent_work(&self, id: String) -> Result<(), StoreError> {
@@ -149,8 +152,8 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
 			let Some(work) = tx.query_row("SELECT * FROM agent_work_items WHERE id=?1", [&id], work_row).optional().map_err(error::sqlite_error)? else { return Ok(()); };
-
 			let empty_conversation = drafts::is_empty(&tx, &work)?;
+
 			if (work.parent_goal_id.is_none() && !empty_conversation) || work.codex_thread_id.is_some() || work.dispatch_state != AgentDispatchState::Idle || work.active_turn_id.is_some() || work.next_check_at_micros.is_some() {
 				return Err(StoreError::InvalidInput("only an unused local draft can be discarded"));
 			}
@@ -263,7 +266,9 @@ impl SqliteStore {
             read_work(&tx,&id)?;
 
             let mut events=tx.prepare("SELECT * FROM (SELECT e.* FROM agent_inbox_events e WHERE work_item_id=?1 AND event_kind NOT LIKE 'assistant_internal_%' AND event_kind NOT IN ('collaboration_delivery','reasoning_voice_handoff','turn_execution','native_task_settings','model_recovery','model_recovery_result','model_recovery_observation','model_selection_reconciled','token_usage','response_usage','live_reviewer_attempt','live_reviewer_result','native_task_permissions','permission_selection','permission_selection_result','permission_selection_observation','native_task_models','model_selection','model_selection_result','model_selection_observation','native_task_plugins','plugin_selection','plugin_selection_result','plugin_selection_observation','hook_setting_attempt','hook_setting_result','hook_setting_observation','app_setting_attempt','app_setting_result','app_setting_observation','prompt_edit_attempt','prompt_edit_observation','prompt_edit_release','conversation_title','voice_conversation_draft','native_conversation_content','voice_overview','voice_turn') AND (event_kind<>'activity_started' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events c WHERE c.source_event_id=json_array('activity',e.work_item_id,json_extract(e.payload,'$.turn_id'),json_extract(e.payload,'$.item_id'),'completed'))) AND (event_kind<>'plan_updated' OR NOT EXISTS(SELECT 1 FROM agent_inbox_events p WHERE p.work_item_id=e.work_item_id AND p.event_kind='plan_updated' AND p.delivered_turn_id=e.delivered_turn_id AND json_extract(p.payload,'$.threadId')=json_extract(e.payload,'$.threadId') AND p.id>e.id)) AND (event_kind<>'steer_pending' OR disposition IS NULL) AND NOT (e.event_kind='user_message' AND e.disposition='user_decision' AND e.delivered_turn_id IS NULL AND EXISTS(SELECT 1 FROM agent_inbox_events retry WHERE retry.source_event_id=json_array('user_message_retry',e.work_item_id,e.id))) AND id <= ?3 ORDER BY id DESC LIMIT ?2) ORDER BY id").map_err(error::sqlite_error)?.query_map(rusqlite::params![id,limit,history_page_upper_bound(before)],event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>,_>>().map_err(error::sqlite_error)?;
+
             agent_output::project_transcript_durations(&tx, &mut events)?;
+
             let live=if before.is_none() {agent_output::read_live(&tx,&id)?} else {vec![]};
 
             tx.commit().map_err(error::sqlite_error)?;
@@ -321,9 +326,9 @@ impl SqliteStore {
 			let pending_events = transaction.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL ORDER BY id").map_err(error::sqlite_error)?.query_map([], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(error::sqlite_error)?;
             let managers=transaction.prepare("SELECT work_id FROM agent_managers").map_err(error::sqlite_error)?.query_map([],|row|row.get(0)).map_err(error::sqlite_error)?.collect::<Result<Vec<String>,_>>().map_err(error::sqlite_error)?;
             let projects=projects::read_projects(&transaction)?;
-            let conversation_titles=crate::agent_titles::titles(&transaction)?;
+            let conversation_titles=agent_titles::titles(&transaction)?;
             let assignment_previews=collaboration::assignment_previews(&transaction)?;
-            let (side_chat_sources, temporary_side_chats)=crate::agent_fork::side_chat_sources(&transaction)?;
+            let (side_chat_sources, temporary_side_chats)=agent_fork::side_chat_sources(&transaction)?;
 
             transaction.commit().map_err(error::sqlite_error)?;
 
@@ -371,6 +376,7 @@ impl SqliteStore {
 				"Assistant setup requires an idle independent Agent",
 			));
 		}
+
 		self.create_agent_work_record(item, true, None, Vec::new(), None, CreationRole::Assistant)
 			.await
 	}
@@ -432,6 +438,7 @@ impl SqliteStore {
 		{
 			return Err(StoreError::InvalidInput("invalid persistent Agent delegation"));
 		}
+
 		self.create_agent_work_record(
 			item,
 			true,
@@ -453,6 +460,7 @@ impl SqliteStore {
 		role: CreationRole,
 	) -> Result<AgentWorkItem, StoreError> {
 		let assistant = matches!(role, CreationRole::Assistant);
+
 		bounded(&item.id, 512)?;
 		bounded(&item.title, 1_024)?;
 		bounded(&item.instructions, 65_536)?;
@@ -482,6 +490,7 @@ impl SqliteStore {
 			{
 				return read_work(&transaction, &id);
 			}
+
 			if let Some(parent) = &item.parent_goal_id {
 				let parent = read_work(&transaction, parent)?;
 
@@ -489,17 +498,20 @@ impl SqliteStore {
 					return Err(StoreError::InvalidInput("Agent parent must be a goal"));
 				}
 			}
-
 			if let Some(input)=initial_input.as_ref().filter(|e|e.event_kind=="assistant_instruction") {
 				let payload:Value=serde_json::from_str(&input.payload).map_err(|_|StoreError::InvalidInput("invalid delegation"))?;
 				let actor=payload["delegatedBy"].as_str().ok_or(StoreError::InvalidInput("missing delegation owner"))?;
-				crate::assistant::require_assistant(&transaction,actor)?;
-				crate::assistant::authority(&transaction,actor,payload["authorityEventId"].as_i64().ok_or(StoreError::InvalidInput("missing user authority"))?)?;
+
+				assistant::require_assistant(&transaction,actor)?;
+				assistant::authority(&transaction,actor,payload["authorityEventId"].as_i64().ok_or(StoreError::InvalidInput("missing user authority"))?)?;
+
 				if let Some(previous)=transaction.query_row("SELECT payload FROM agent_inbox_events WHERE source_event_id=?1",[&input.source_event_id],|r|r.get::<_,String>(0)).optional().map_err(error::sqlite_error)? {
 					if previous!=input.payload {return Err(StoreError::IdempotencyConflict);}
+
 					return read_work(&transaction,&item.id);
 				}
 			}
+
 			if work_exists(&transaction, &item.id)? {
 				return Err(DatabaseError::AlreadyExists.into());
 			}
@@ -526,10 +538,10 @@ impl SqliteStore {
 			if manager || item.parent_goal_id.is_none() {
 				insert_new_agent(&transaction, &item.id, manager, assistant)?;
 			}
-			if let CreationRole::VoiceDraft { cwd } = role {
-				crate::assistant::record(&transaction, &item.id, &format!("voice-draft:{}", item.id), "voice_conversation_draft", serde_json::json!({"options":{"cwd":cwd}}))?;
-			}
 
+			if let CreationRole::VoiceDraft { cwd } = role {
+				assistant::record(&transaction, &item.id, &format!("voice-draft:{}", item.id), "voice_conversation_draft", serde_json::json!({"options":{"cwd":cwd}}))?;
+			}
             if let Some(workspace) = workspace {
                 transaction.execute("INSERT INTO project_agents(agent_id,project_id) VALUES(?1,?2)",rusqlite::params![item.id,workspace]).map_err(error::sqlite_error)?;
             } else if initial_input.is_none() {
@@ -601,6 +613,7 @@ impl SqliteStore {
 					[crate::unix_micros()?],
 				)
 				.map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -786,11 +799,12 @@ impl SqliteStore {
 			if work.dispatch_state != AgentDispatchState::Idle || work.codex_thread_id.is_none() || (agent_permissions::pending(&transaction, &id)? || agent_models::pending(&transaction, &id)? || agent_prompt_edit::pending(&transaction, &id)?) {
 				return Err(DatabaseError::Conflict.into());
 			}
-
 			if registration::batch_contains_stale_instruction(&transaction, &id, &event_ids)? {
 				transaction.commit().map_err(error::sqlite_error)?;
+
 				return Err(StoreError::AgentInstructionSuperseded);
 			}
+
 			capacity::cancel_pending(&transaction, &id)?;
 
 			transaction.execute("UPDATE agent_work_items SET dispatch_state = 'dispatching', updated_at_micros = max(updated_at_micros, ?2) WHERE id = ?1", rusqlite::params![id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
@@ -1012,7 +1026,9 @@ impl SqliteStore {
             }
 
             let mut payload: Value = serde_json::from_str(&input.payload).unwrap_or_default();
-            crate::agent_native_turns::invalidate_quota_after_failure(&transaction, &work, &payload)?;
+
+            agent_native_turns::invalidate_quota_after_failure(&transaction, &work, &payload)?;
+
             let eligible = work.status == AgentWorkStatus::Open
                 && matches!(input.event_kind.as_str(), "agent_turn_completed" | "worker_turn_completed")
                 && payload.pointer("/terminal/turn/status").and_then(Value::as_str)==Some("failed")
@@ -1854,80 +1870,10 @@ pub(crate) fn read_work(connection: &Connection, id: &str) -> Result<AgentWorkIt
 		.ok_or_else(|| DatabaseError::NotFound.into())
 }
 
-fn bounded(value: &str, max: usize) -> Result<(), StoreError> {
-	if value.trim().is_empty() || value.len() > max {
-		Err(StoreError::InvalidInput("Agent text is empty or too large"))
-	} else {
-		Ok(())
-	}
-}
-
-// A single inclusive bound lets SQLite seek on (work_item_id, id) for every page.
-// NULL matches no row when the exclusive cursor is already the minimum integer.
-fn history_page_upper_bound(before: Option<i64>) -> Option<i64> {
-	match before {
-		Some(cursor) => cursor.checked_sub(1),
-		None => Some(i64::MAX),
-	}
-}
-
-fn page_limit(limit: usize) -> Result<i64, StoreError> {
-	if (1..=1_000).contains(&limit) {
-		Ok(limit as i64)
-	} else {
-		Err(StoreError::InvalidInput("Agent page size must be between 1 and 1000"))
-	}
-}
-
-fn insert_dependency(
-	connection: &Connection,
-	id: &str,
-	depends_on: &str,
-) -> Result<(), StoreError> {
-	if !work_exists(connection, id)? || !work_exists(connection, depends_on)? {
-		return Err(DatabaseError::NotFound.into());
-	}
-
-	let cycle: bool = connection.query_row("WITH RECURSIVE ancestors(id) AS (
-		SELECT ?1 UNION SELECT depends_on_id FROM agent_dependencies JOIN ancestors ON work_item_id = ancestors.id)
-		SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)", rusqlite::params![depends_on, id], |row| row.get(0)).map_err(error::sqlite_error)?;
-
-	if cycle {
-		return Err(StoreError::InvalidInput("Agent dependency would create a cycle"));
-	}
-
-	connection.execute("INSERT INTO agent_dependencies (work_item_id, depends_on_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING", rusqlite::params![id, depends_on]).map_err(error::sqlite_error)?;
-
-	Ok(())
-}
-
-fn work_exists(connection: &Connection, id: &str) -> Result<bool, StoreError> {
-	connection
-		.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items WHERE id = ?1)", [id], |row| {
-			row.get(0)
-		})
-		.map_err(|error| error::sqlite_error(error).into())
-}
-
 pub(crate) fn is_agent(connection: &Connection, id: &str) -> Result<bool, StoreError> {
 	connection
 		.query_row("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)", [id], |row| row.get(0))
 		.map_err(|error| error::sqlite_error(error).into())
-}
-
-fn insert_new_agent(
-	tx: &Transaction<'_>,
-	id: &str,
-	manager: bool,
-	assistant: bool,
-) -> Result<(), StoreError> {
-	insert_agent(tx, id, manager, assistant)?;
-	tx.execute(
-		"INSERT INTO agent_tool_versions(work_id,version) VALUES(?1,?2)",
-		rusqlite::params![id, MCP_TOOL_VERSION],
-	)
-	.map_err(error::sqlite_error)?;
-	Ok(())
 }
 
 pub(crate) fn insert_agent(
@@ -1938,87 +1884,13 @@ pub(crate) fn insert_agent(
 ) -> Result<(), StoreError> {
 	tx.execute("INSERT INTO agents(id,assistant) VALUES(?1,?2)", rusqlite::params![id, assistant])
 		.map_err(error::sqlite_error)?;
+
 	if manager {
 		tx.execute("INSERT INTO agent_managers(work_id) VALUES(?1)", [id])
 			.map_err(error::sqlite_error)?;
 	}
+
 	Ok(())
-}
-
-fn read_event(connection: &Connection, id: i64) -> Result<AgentInboxEvent, StoreError> {
-	let event = connection
-		.query_row("SELECT * FROM agent_inbox_events WHERE id = ?1", [id], event_row)
-		.optional()
-		.map_err(error::sqlite_error)?
-		.ok_or(DatabaseError::NotFound)?;
-
-	agent_request_payload::hydrate(connection, event)
-}
-
-fn work_row(row: &Row<'_>) -> rusqlite::Result<AgentWorkItem> {
-	let dispatch_state: String = row.get("dispatch_state")?;
-	let dispatch_state = match dispatch_state.as_str() {
-		"idle" => AgentDispatchState::Idle,
-		"dispatching" => AgentDispatchState::Dispatching,
-		"running" => AgentDispatchState::Running,
-		"unknown" => AgentDispatchState::Unknown,
-		_ => return Err(Error::InvalidQuery),
-	};
-	let status: String = row.get("status")?;
-	let status = match status.as_str() {
-		"open" => AgentWorkStatus::Open,
-		"resolved" => AgentWorkStatus::Resolved,
-		"follow_up" => AgentWorkStatus::FollowUp,
-		"wait" => AgentWorkStatus::Wait,
-		"user_decision" => AgentWorkStatus::UserDecision,
-		_ => return Err(Error::InvalidQuery),
-	};
-	let kind: String = row.get("kind")?;
-	let kind = match kind.as_str() {
-		"goal" => AgentWorkKind::Goal,
-		"task" => AgentWorkKind::Task,
-		_ => return Err(Error::InvalidQuery),
-	};
-
-	Ok(AgentWorkItem {
-		id: row.get("id")?,
-		parent_goal_id: row.get("parent_goal_id")?,
-		kind,
-		title: row.get("title")?,
-		instructions: row.get("instructions")?,
-		codex_thread_id: row.get("codex_thread_id")?,
-		dispatch_state,
-		active_turn_id: row.get("active_turn_id")?,
-		status,
-		next_check_at_micros: row.get("next_check_at_micros")?,
-		created_at_micros: row.get("created_at_micros")?,
-		updated_at_micros: row.get("updated_at_micros")?,
-	})
-}
-
-fn event_row(row: &Row<'_>) -> rusqlite::Result<AgentInboxEvent> {
-	let disposition: Option<String> = row.get("disposition")?;
-	let disposition = match disposition.as_deref() {
-		None => None,
-		Some("resolved") => Some(AgentDisposition::Resolved),
-		Some("follow_up") => Some(AgentDisposition::FollowUp),
-		Some("wait") => Some(AgentDisposition::Wait),
-		Some("user_decision") => Some(AgentDisposition::UserDecision),
-		_ => return Err(Error::InvalidQuery),
-	};
-
-	Ok(AgentInboxEvent {
-		id: row.get("id")?,
-		source_event_id: row.get("source_event_id")?,
-		work_item_id: row.get("work_item_id")?,
-		event_kind: row.get("event_kind")?,
-		payload: row.get("payload")?,
-		created_at_micros: row.get("created_at_micros")?,
-		disposition,
-		disposition_note: row.get("disposition_note")?,
-		disposed_at_micros: row.get("disposed_at_micros")?,
-		delivered_turn_id: row.get("delivered_turn_id")?,
-	})
 }
 
 pub(crate) fn insert_event(
@@ -2117,6 +1989,154 @@ pub(crate) fn insert_event(
 	Ok(event)
 }
 
+fn bounded(value: &str, max: usize) -> Result<(), StoreError> {
+	if value.trim().is_empty() || value.len() > max {
+		Err(StoreError::InvalidInput("Agent text is empty or too large"))
+	} else {
+		Ok(())
+	}
+}
+
+// A single inclusive bound lets SQLite seek on (work_item_id, id) for every page.
+// NULL matches no row when the exclusive cursor is already the minimum integer.
+fn history_page_upper_bound(before: Option<i64>) -> Option<i64> {
+	match before {
+		Some(cursor) => cursor.checked_sub(1),
+		None => Some(i64::MAX),
+	}
+}
+
+fn page_limit(limit: usize) -> Result<i64, StoreError> {
+	if (1..=1_000).contains(&limit) {
+		Ok(limit as i64)
+	} else {
+		Err(StoreError::InvalidInput("Agent page size must be between 1 and 1000"))
+	}
+}
+
+fn insert_dependency(
+	connection: &Connection,
+	id: &str,
+	depends_on: &str,
+) -> Result<(), StoreError> {
+	if !work_exists(connection, id)? || !work_exists(connection, depends_on)? {
+		return Err(DatabaseError::NotFound.into());
+	}
+
+	let cycle: bool = connection.query_row("WITH RECURSIVE ancestors(id) AS (
+		SELECT ?1 UNION SELECT depends_on_id FROM agent_dependencies JOIN ancestors ON work_item_id = ancestors.id)
+		SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)", rusqlite::params![depends_on, id], |row| row.get(0)).map_err(error::sqlite_error)?;
+
+	if cycle {
+		return Err(StoreError::InvalidInput("Agent dependency would create a cycle"));
+	}
+
+	connection.execute("INSERT INTO agent_dependencies (work_item_id, depends_on_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING", rusqlite::params![id, depends_on]).map_err(error::sqlite_error)?;
+
+	Ok(())
+}
+
+fn work_exists(connection: &Connection, id: &str) -> Result<bool, StoreError> {
+	connection
+		.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items WHERE id = ?1)", [id], |row| {
+			row.get(0)
+		})
+		.map_err(|error| error::sqlite_error(error).into())
+}
+
+fn insert_new_agent(
+	tx: &Transaction<'_>,
+	id: &str,
+	manager: bool,
+	assistant: bool,
+) -> Result<(), StoreError> {
+	insert_agent(tx, id, manager, assistant)?;
+
+	tx.execute(
+		"INSERT INTO agent_tool_versions(work_id,version) VALUES(?1,?2)",
+		rusqlite::params![id, MCP_TOOL_VERSION],
+	)
+	.map_err(error::sqlite_error)?;
+
+	Ok(())
+}
+
+fn read_event(connection: &Connection, id: i64) -> Result<AgentInboxEvent, StoreError> {
+	let event = connection
+		.query_row("SELECT * FROM agent_inbox_events WHERE id = ?1", [id], event_row)
+		.optional()
+		.map_err(error::sqlite_error)?
+		.ok_or(DatabaseError::NotFound)?;
+
+	agent_request_payload::hydrate(connection, event)
+}
+
+fn work_row(row: &Row<'_>) -> rusqlite::Result<AgentWorkItem> {
+	let dispatch_state: String = row.get("dispatch_state")?;
+	let dispatch_state = match dispatch_state.as_str() {
+		"idle" => AgentDispatchState::Idle,
+		"dispatching" => AgentDispatchState::Dispatching,
+		"running" => AgentDispatchState::Running,
+		"unknown" => AgentDispatchState::Unknown,
+		_ => return Err(Error::InvalidQuery),
+	};
+	let status: String = row.get("status")?;
+	let status = match status.as_str() {
+		"open" => AgentWorkStatus::Open,
+		"resolved" => AgentWorkStatus::Resolved,
+		"follow_up" => AgentWorkStatus::FollowUp,
+		"wait" => AgentWorkStatus::Wait,
+		"user_decision" => AgentWorkStatus::UserDecision,
+		_ => return Err(Error::InvalidQuery),
+	};
+	let kind: String = row.get("kind")?;
+	let kind = match kind.as_str() {
+		"goal" => AgentWorkKind::Goal,
+		"task" => AgentWorkKind::Task,
+		_ => return Err(Error::InvalidQuery),
+	};
+
+	Ok(AgentWorkItem {
+		id: row.get("id")?,
+		parent_goal_id: row.get("parent_goal_id")?,
+		kind,
+		title: row.get("title")?,
+		instructions: row.get("instructions")?,
+		codex_thread_id: row.get("codex_thread_id")?,
+		dispatch_state,
+		active_turn_id: row.get("active_turn_id")?,
+		status,
+		next_check_at_micros: row.get("next_check_at_micros")?,
+		created_at_micros: row.get("created_at_micros")?,
+		updated_at_micros: row.get("updated_at_micros")?,
+	})
+}
+
+fn event_row(row: &Row<'_>) -> rusqlite::Result<AgentInboxEvent> {
+	let disposition: Option<String> = row.get("disposition")?;
+	let disposition = match disposition.as_deref() {
+		None => None,
+		Some("resolved") => Some(AgentDisposition::Resolved),
+		Some("follow_up") => Some(AgentDisposition::FollowUp),
+		Some("wait") => Some(AgentDisposition::Wait),
+		Some("user_decision") => Some(AgentDisposition::UserDecision),
+		_ => return Err(Error::InvalidQuery),
+	};
+
+	Ok(AgentInboxEvent {
+		id: row.get("id")?,
+		source_event_id: row.get("source_event_id")?,
+		work_item_id: row.get("work_item_id")?,
+		event_kind: row.get("event_kind")?,
+		payload: row.get("payload")?,
+		created_at_micros: row.get("created_at_micros")?,
+		disposition,
+		disposition_note: row.get("disposition_note")?,
+		disposed_at_micros: row.get("disposed_at_micros")?,
+		delivered_turn_id: row.get("delivered_turn_id")?,
+	})
+}
+
 #[cfg(test)]
 mod tests {
 	mod activity;
@@ -2144,6 +2164,7 @@ mod tests {
 			AgentDispatchState, AgentDisposition, AgentRecoveryKind, AgentStoreSnapshot,
 			AgentWorkItem, AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent,
 		},
+		tests,
 	};
 
 	fn capacity_failure(work: &str, turn: &str) -> EnqueueAgentEvent {
@@ -2187,11 +2208,13 @@ mod tests {
 	async fn both_history_readers_preserve_exclusive_cursors_at_the_last_event_id() {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("history.sqlite3")).unwrap();
+
 		store.create_agent_work_item(item("chat", None)).await.unwrap();
 		store.run(|connection| {
 			for id in [i64::MAX - 1, i64::MAX] {
 				connection.execute("INSERT INTO agent_inbox_events(id,source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,'chat','user_message','{}',1)",rusqlite::params![id,id.to_string()]).map_err(crate::error::sqlite_error)?;
 			}
+
 			Ok(())
 		}).await.unwrap();
 
@@ -2204,6 +2227,7 @@ mod tests {
 				store.read_agent_transcript("chat".into(), cursor, 2).await.unwrap();
 			let events =
 				store.read_agent_work_events_before("chat".into(), cursor, 2).await.unwrap();
+
 			for page in [transcript, events] {
 				assert_eq!(page.iter().map(|event| event.id).collect::<Vec<_>>(), expected);
 			}
@@ -3152,6 +3176,7 @@ mod tests {
 		for name in ["live-only", "saved-config"] {
 			store.bind_agent_thread(name.into(), format!("thread-{name}")).await.unwrap();
 		}
+
 		store.bind_agent_root_settings("saved-config", "{}").await.unwrap();
 		store
 			.enqueue_agent_event(EnqueueAgentEvent {
@@ -3243,20 +3268,23 @@ mod tests {
 	#[tokio::test]
 	async fn assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text() {
 		let directory = tempfile::tempdir().unwrap();
-		let store = crate::tests::bound_agent_store(&directory.path().join("preview.db")).await;
+		let store = tests::bound_agent_store(&directory.path().join("preview.db")).await;
 		let preview = async || {
 			let AgentStoreSnapshot::Complete { assignment_previews, .. } =
 				store.read_agent_snapshot(100, 100, 100).await.unwrap()
 			else {
 				panic!("snapshot")
 			};
+
 			assignment_previews.get("thread").cloned()
 		};
 		let deliver = async |id: &str, kind: &str, payload: String, turn: &str| {
 			let args = [id.into(), kind.into(), payload, turn.into()];
+
 			store.run(move |c| {
 				c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id)
 					VALUES(?1,'work',?2,?3,1,'work',?4)", args).unwrap();
+
 				Ok(())
 			}).await.unwrap();
 		};
@@ -3268,12 +3296,17 @@ mod tests {
 		deliver("two", "work_instruction", task("Queued"), "").await;
 		deliver("wake", "automation_result", task("Reminder"), "turn-2").await;
 		deliver("answer", "user_message", r#"{"asyncQuestionReply":true}"#.into(), "turn-3").await;
+
 		assert_eq!(preview().await.as_deref(), Some("Check inventory"));
+
 		deliver("direct", "user_message", task("A different question"), "turn-4").await;
+
 		assert!(preview().await.is_none());
 
 		deliver("long", "work_instruction", task(&"查".repeat(121)), "turn-5").await;
+
 		assert_eq!(preview().await.unwrap(), format!("{}…", "查".repeat(120)));
+
 		for (id, payload) in [
 			(
 				"private",
@@ -3288,6 +3321,7 @@ mod tests {
 			("malformed", "broken".into()),
 		] {
 			deliver(id, "work_instruction", payload, id).await;
+
 			assert!(preview().await.is_none(), "{id}");
 		}
 	}
@@ -3354,9 +3388,12 @@ mod tests {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("agent.sqlite3")).unwrap();
 		let mut local = item("assistant", None);
+
 		local.status = AgentWorkStatus::Wait;
+
 		store.create_assistant(local).await.unwrap();
 		store.create_agent_work_item(item("uncertain", None)).await.unwrap();
+
 		for root in ["assistant", "uncertain"] {
 			store
 				.enqueue_agent_event(EnqueueAgentEvent {
@@ -3373,27 +3410,40 @@ mod tests {
 				.await
 				.unwrap();
 		}
+
 		assert!(store.agent_connection_root().await.unwrap().is_none());
+
 		store.begin_agent_thread_creation("uncertain".into()).await.unwrap();
 		store.mark_agent_dispatch_unknown("uncertain".into()).await.unwrap();
+
 		assert_eq!(store.agent_connection_root().await.unwrap().unwrap().id, "uncertain");
+
 		store.retire_unstarted_assistant_configuration_notice().await.unwrap();
+
 		let pending = store.list_pending_agent_events(10).await.unwrap();
+
 		assert_eq!(pending.len(), 1);
 		assert_eq!(pending[0].work_item_id, "uncertain");
+
 		store.bind_agent_root_settings("assistant", "{}").await.unwrap();
+
 		assert_eq!(store.agent_connection_root().await.unwrap().unwrap().id, "assistant");
+
 		store.record_agent_configuration_failure("assistant".into()).await.unwrap();
 		store
 			.record_agent_event_failure("assistant".into(), "Event recovery failed.".into())
 			.await
 			.unwrap();
 		store.resolve_agent_connection_failure("assistant".into()).await.unwrap();
+
 		let pending = store.list_pending_agent_events(10).await.unwrap();
+
 		assert_eq!(pending.len(), 2);
 		assert!(pending.iter().any(|event| event.work_item_id == "uncertain"));
 		assert!(pending.iter().any(|event| event.event_kind == "event_processing_failed"));
+
 		store.record_agent_configuration_failure("assistant".into()).await.unwrap();
+
 		assert_eq!(store.list_pending_agent_events(10).await.unwrap().len(), 3);
 	}
 

@@ -1,5 +1,4 @@
 //! Explicit task selection and per-manager composer drafts.
-use crate::ui_theme::typography;
 use gpui::{AnyElement, AppContext as _, KeyDownEvent};
 
 #[cfg(test)] use crate::shell::agent_surface::composer::{AgentActionDto, HistoryText};
@@ -12,7 +11,7 @@ use crate::{
 	ui_feedback::Feedback,
 	ui_theme::{
 		self, COMPOSER_TEXT_INSET, CONTROL_GAP, CONTROL_MARGIN, CONTROL_RADIUS, CONTROL_SIZE,
-		HOVER_FILL,
+		HOVER_FILL, typography,
 	},
 };
 use decodex_protocol::{AgentTaskReferenceDto, WireText};
@@ -395,6 +394,7 @@ mod tests {
 			.debug_bounds("selected-task-verify-fixture-thread-verify")
 			.expect("selected chip rendered");
 		let editor = visual.debug_bounds("composer-input-text").unwrap();
+
 		assert_eq!(chip.size.height, gpui::px(crate::ui_theme::CONTROL_SIZE));
 		assert_eq!(chip.left() - editor.left(), gpui::px(crate::ui_theme::COMPOSER_TEXT_INSET));
 		assert_eq!(editor.top() - chip.bottom(), gpui::px(crate::ui_theme::CONTROL_GAP));

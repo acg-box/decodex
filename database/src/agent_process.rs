@@ -2,13 +2,14 @@
 
 mod attachments;
 
-use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
 	DatabaseError, PrepareProcessGenerationOutcome, ProcessGenerationMutation,
-	ProcessGenerationRejection, SqliteStore, StoreError, account_lifecycle, process_generations,
+	ProcessGenerationRejection, SqliteStore, StoreError, account_lifecycle, agent_prompt_edit,
+	process_generations,
 };
 use decodex_core::{
 	AccountId, ProcessGenerationAccountBinding, ProcessGenerationId, ProcessGenerationIntent,
@@ -21,36 +22,6 @@ pub struct AgentProcessBinding {
 	pub account_id: AccountId,
 	pub operation_key: String,
 	pub generation_id: ProcessGenerationId,
-}
-
-pub(crate) fn save_root_settings(
-	tx: &rusqlite::Transaction<'_>,
-	root_id: &str,
-	config_json: &str,
-) -> Result<(), StoreError> {
-	if config_json.len() > 16_384
-		|| !serde_json::from_str::<Value>(config_json).is_ok_and(|value| value.is_object())
-	{
-		return Err(StoreError::InvalidInput("Agent root settings must be a bounded JSON object"));
-	}
-
-	let current: Option<String> = tx
-		.query_row(
-			"SELECT config_json FROM agent_root_settings WHERE root_id=?1",
-			[root_id],
-			|row| row.get(0),
-		)
-		.optional()
-		.map_err(account_lifecycle::sql_error)?;
-	if let Some(current) = current {
-		return if current == config_json { Ok(()) } else { Err(StoreError::IdempotencyConflict) };
-	}
-	tx.execute(
-		"INSERT INTO agent_root_settings(root_id,config_json,created_at_micros) VALUES(?1,?2,?3)",
-		rusqlite::params![root_id, config_json, crate::unix_micros()?],
-	)
-	.map_err(account_lifecycle::sql_error)?;
-	Ok(())
 }
 
 impl SqliteStore {
@@ -117,7 +88,9 @@ impl SqliteStore {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(account_lifecycle::sql_error)?;
+
 			save_root_settings(&transaction, &root_id, &config_json)?;
+
 			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(())
@@ -221,6 +194,39 @@ impl SqliteStore {
 	}
 }
 
+pub(crate) fn save_root_settings(
+	tx: &Transaction<'_>,
+	root_id: &str,
+	config_json: &str,
+) -> Result<(), StoreError> {
+	if config_json.len() > 16_384
+		|| !serde_json::from_str::<Value>(config_json).is_ok_and(|value| value.is_object())
+	{
+		return Err(StoreError::InvalidInput("Agent root settings must be a bounded JSON object"));
+	}
+
+	let current: Option<String> = tx
+		.query_row(
+			"SELECT config_json FROM agent_root_settings WHERE root_id=?1",
+			[root_id],
+			|row| row.get(0),
+		)
+		.optional()
+		.map_err(account_lifecycle::sql_error)?;
+
+	if let Some(current) = current {
+		return if current == config_json { Ok(()) } else { Err(StoreError::IdempotencyConflict) };
+	}
+
+	tx.execute(
+		"INSERT INTO agent_root_settings(root_id,config_json,created_at_micros) VALUES(?1,?2,?3)",
+		rusqlite::params![root_id, config_json, crate::unix_micros()?],
+	)
+	.map_err(account_lifecycle::sql_error)?;
+
+	Ok(())
+}
+
 /// Match a selected native thread to its current host or its dormant account.
 pub(crate) fn account_thread(
 	connection: &Connection,
@@ -229,8 +235,9 @@ pub(crate) fn account_thread(
 	generation: Option<&str>,
 ) -> Result<bool, StoreError> {
 	let Some(generation) = generation else {
-		return crate::agent_prompt_edit::owns_thread(connection, work, thread, None);
+		return agent_prompt_edit::owns_thread(connection, work, thread, None);
 	};
+
 	connection
 		.query_row(
 			"WITH RECURSIVE lineage(id, parent, depth) AS (
@@ -1418,7 +1425,6 @@ mod tests {
 			store.get_agent_work_item("root".into()).await.unwrap().dispatch_state,
 			AgentDispatchState::Idle
 		);
-
 		assert!(store.list_agent_wake_events("root".into(), 100).await.unwrap().is_empty());
 
 		store.begin_agent_voice_call(other.clone()).await.unwrap();
@@ -1510,6 +1516,7 @@ mod tests {
 
 		for (index, text) in ["", " \n\t", "\u{3000}"].into_iter().enumerate() {
 			let session = format!("empty-{index}");
+
 			store
 				.begin_agent_voice_call(crate::AgentVoiceCall {
 					session_id: session.clone(),
@@ -1522,6 +1529,7 @@ mod tests {
 				.unwrap();
 
 			assert_eq!(store.open_agent_voice_calls().await.unwrap().len(), 1);
+
 			store
 				.record_agent_voice_transcript(session.clone(), 1, "user".into(), text.into(), true)
 				.await

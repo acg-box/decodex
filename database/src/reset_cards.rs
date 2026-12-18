@@ -2,7 +2,7 @@
 
 use rusqlite::{self, Connection, OptionalExtension as _, TransactionBehavior};
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError, error};
 use decodex_core::AccountId;
 
 /// Private daemon ledger record. Do not log or expose the provider credit identifier.
@@ -35,7 +35,7 @@ impl SqliteStore {
             let key: Option<String> = db.query_row(
                 "SELECT idempotency_key FROM reset_card_operations WHERE account_id=?1 ORDER BY rowid DESC LIMIT 1",
                 [account], |row| row.get(0),
-            ).optional().map_err(sqlite_error)?;
+            ).optional().map_err(error::sqlite_error)?;
 
             key.map(|key| read(db, &key)).transpose().map(Option::flatten)
         }).await
@@ -64,7 +64,7 @@ impl SqliteStore {
 		}
 
 		self.run(move |db| {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
 
             if let Some(old) = read(&tx, &operation.key)? {
                 if old.account_id != operation.account_id || old.account_revision != operation.account_revision
@@ -79,7 +79,7 @@ impl SqliteStore {
                 "SELECT EXISTS(SELECT 1 FROM reset_card_operations
                  WHERE account_id=?1 AND state IN ('prepared','sending'))",
                 [&operation.account_id], |row| row.get(0),
-            ).map_err(sqlite_error)?;
+            ).map_err(error::sqlite_error)?;
 
             if active { return Err(StoreError::CapacityExhausted("account reset pending")); }
 
@@ -89,8 +89,8 @@ impl SqliteStore {
                  VALUES(?1,?2,?3,?4,?5,?6,'prepared')",
                 rusqlite::params![operation.key,operation.account_id,operation.account_revision,
                     operation.granted_at,operation.expires_at,operation.exact_credit_id],
-            ).map_err(sqlite_error)?;
-            tx.commit().map_err(sqlite_error)?;
+            ).map_err(error::sqlite_error)?;
+            tx.commit().map_err(error::sqlite_error)?;
 
             Ok(operation)
         }).await
@@ -104,12 +104,12 @@ impl SqliteStore {
 					"SELECT idempotency_key FROM reset_card_operations
                  WHERE state='prepared' OR (state='sending' AND outcome IS NOT NULL) LIMIT 64",
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 			let keys = query
 				.query_map([], |row| row.get::<_, String>(0))
-				.map_err(sqlite_error)?
+				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			keys.into_iter()
 				.map(|key| {
@@ -129,7 +129,7 @@ impl SqliteStore {
                  WHERE idempotency_key=?1 AND state='prepared'",
 					[key],
 				)
-				.map_err(sqlite_error)?
+				.map_err(error::sqlite_error)?
 				== 1)
 		})
 		.await
@@ -147,7 +147,7 @@ impl SqliteStore {
                  WHERE idempotency_key=?1 AND state='sending' AND outcome IS NULL",
 					rusqlite::params![key, outcome],
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			if changed != 1 {
 				return Err(StoreError::OwnershipLost("reset-card receipt"));
@@ -166,7 +166,7 @@ impl SqliteStore {
                  WHERE idempotency_key=?1 AND state='sending' AND outcome IS NOT NULL",
 					[key],
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			if changed != 1 {
 				return Err(StoreError::OwnershipLost("reset-card completion"));
@@ -186,7 +186,7 @@ impl SqliteStore {
 			let changed = db.execute(
                 "UPDATE reset_card_operations SET state='failed',failure=?2,exact_credit_id=NULL
                  WHERE idempotency_key=?1 AND state='prepared'", rusqlite::params![key,failure],
-            ).map_err(sqlite_error)?;
+            ).map_err(error::sqlite_error)?;
 
 			if changed != 1 {
 				return Err(StoreError::OwnershipLost("reset-card rejection"));
@@ -217,6 +217,6 @@ fn read(db: &Connection, key: &str) -> Result<Option<ResetCardOperation>, StoreE
 		},
 	)
 	.optional()
-	.map_err(sqlite_error)
+	.map_err(error::sqlite_error)
 	.map_err(Into::into)
 }

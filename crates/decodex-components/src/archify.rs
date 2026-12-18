@@ -2,15 +2,17 @@
 
 use std::{
 	fs::{self, File},
-	io::{self, ErrorKind, Read as _, Seek},
+	io::{self, ErrorKind, Read, Seek},
 	path::{Component, Path},
 };
 
+#[cfg(any(target_os = "linux", target_os = "macos"))] use rustix::fs::{CWD, RenameFlags};
 use semver::Version;
 use serde::Deserialize;
+use tempfile::Builder;
 use zip::ZipArchive;
 
-use crate::{Result, install::download};
+use crate::install::{self};
 
 const SKILL_ID: &str = "archify";
 const REPOSITORY: &str = "https://github.com/tt-a1i/archify";
@@ -48,7 +50,7 @@ pub fn archify_installation(codex_home: &Path) -> Option<String> {
 }
 
 /// Download and install the pinned upstream skill without executing its contents.
-pub fn install_archify(codex_home: &Path) -> Result<String> {
+pub fn install_archify(codex_home: &Path) -> crate::Result<String> {
 	let skills = codex_home.join("skills");
 	let destination = skills.join(SKILL_ID);
 
@@ -64,14 +66,15 @@ pub fn install_archify(codex_home: &Path) -> Result<String> {
 
 	fs::create_dir_all(skills)
 		.map_err(|error| format!("Could not create the Codex skills folder. {error}"))?;
+
 	// Stage outside the directory that Codex scans for skills.
-	let staging = tempfile::Builder::new()
+	let staging = Builder::new()
 		.prefix(".archify-install-")
 		.tempdir_in(codex_home)
 		.map_err(|error| format!("Could not prepare the Archify installation. {error}"))?;
 	let archive_path = staging.path().join("archify.zip");
 
-	download(ARCHIVE_URL, ARCHIVE_SHA256, &archive_path, &mut |_| {})
+	install::download(ARCHIVE_URL, ARCHIVE_SHA256, &archive_path, &mut |_| {})
 		.map_err(|error| format!("Could not download the official Archify release. {error}"))?;
 
 	let archive = File::open(archive_path).map_err(|error| error.to_string())?;
@@ -127,7 +130,7 @@ fn read_small_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
 	Some(contents)
 }
 
-fn unpack_skill(input: impl io::Read + Seek, staging: &Path) -> Result<()> {
+fn unpack_skill(input: impl Read + Seek, staging: &Path) -> crate::Result<()> {
 	let mut archive = ZipArchive::new(input).map_err(|error| error.to_string())?;
 
 	for index in 0..archive.len() {
@@ -163,7 +166,7 @@ fn unpack_skill(input: impl io::Read + Seek, staging: &Path) -> Result<()> {
 	Ok(())
 }
 
-fn publish_skill(source: &Path, destination: &Path) -> Result<String> {
+fn publish_skill(source: &Path, destination: &Path) -> crate::Result<String> {
 	match rename_without_replacing(source, destination) {
 		Ok(()) => Ok(VERSION.into()),
 		Err(error) if error.kind() == ErrorKind::AlreadyExists =>
@@ -174,9 +177,8 @@ fn publish_skill(source: &Path, destination: &Path) -> Result<String> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn rename_without_replacing(source: &Path, destination: &Path) -> io::Result<()> {
-	use rustix::fs::{CWD, RenameFlags, renameat_with};
-
-	renameat_with(CWD, source, CWD, destination, RenameFlags::NOREPLACE).map_err(Into::into)
+	rustix::fs::renameat_with(CWD, source, CWD, destination, RenameFlags::NOREPLACE)
+		.map_err(Into::into)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -197,7 +199,7 @@ mod tests {
 
 	use zip::{ZipWriter, write::SimpleFileOptions};
 
-	use super::*;
+	use crate::archify::{self, PAYLOAD_ERROR, REPOSITORY, REQUIRED_FILES, SKILL_ID, VERSION, fs};
 
 	fn fixture_zip() -> Cursor<Vec<u8>> {
 		let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -232,22 +234,28 @@ mod tests {
 		let installed = skills.join(SKILL_ID);
 
 		fs::create_dir(&skills).unwrap();
-		unpack_skill(fixture_zip(), stage.path()).unwrap();
-		assert_eq!(installed_version(&staged_skill).as_deref(), Some(VERSION));
-		assert_eq!(archify_installation(home.path()), None);
+		archify::unpack_skill(fixture_zip(), stage.path()).unwrap();
+
+		assert_eq!(archify::installed_version(&staged_skill).as_deref(), Some(VERSION));
+		assert_eq!(archify::archify_installation(home.path()), None);
 
 		fs::create_dir(&installed).unwrap();
-		assert!(publish_skill(&staged_skill, &installed).unwrap_err().contains("Move it out"));
+
+		assert!(
+			archify::publish_skill(&staged_skill, &installed).unwrap_err().contains("Move it out")
+		);
 		assert_eq!(fs::read_dir(&installed).unwrap().count(), 0);
-		assert!(install_archify(home.path()).unwrap_err().contains("Move it out"));
+		assert!(archify::install_archify(home.path()).unwrap_err().contains("Move it out"));
 
 		fs::remove_dir(&installed).unwrap();
-		assert_eq!(publish_skill(&staged_skill, &installed).unwrap(), VERSION);
-		assert_eq!(archify_installation(home.path()).as_deref(), Some(VERSION));
-		assert_eq!(install_archify(home.path()).unwrap(), VERSION);
+
+		assert_eq!(archify::publish_skill(&staged_skill, &installed).unwrap(), VERSION);
+		assert_eq!(archify::archify_installation(home.path()).as_deref(), Some(VERSION));
+		assert_eq!(archify::install_archify(home.path()).unwrap(), VERSION);
 
 		fs::remove_file(installed.join("bin/archify.mjs")).unwrap();
-		assert_eq!(archify_installation(home.path()), None);
+
+		assert_eq!(archify::archify_installation(home.path()), None);
 	}
 
 	#[test]
@@ -265,7 +273,7 @@ mod tests {
 			}
 
 			assert_eq!(
-				unpack_skill(zip.finish().unwrap(), stage.path()).unwrap_err(),
+				archify::unpack_skill(zip.finish().unwrap(), stage.path()).unwrap_err(),
 				PAYLOAD_ERROR
 			);
 			assert_eq!(fs::read_dir(stage.path()).unwrap().count(), 0);
@@ -277,7 +285,7 @@ mod tests {
 	fn archify_installs_official_release() {
 		let home = tempfile::tempdir().unwrap();
 
-		assert_eq!(install_archify(home.path()).unwrap(), VERSION);
-		assert_eq!(archify_installation(home.path()).as_deref(), Some(VERSION));
+		assert_eq!(archify::install_archify(home.path()).unwrap(), VERSION);
+		assert_eq!(archify::archify_installation(home.path()).as_deref(), Some(VERSION));
 	}
 }

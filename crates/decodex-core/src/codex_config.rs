@@ -13,7 +13,7 @@ use std::{
 };
 
 use serde::Serialize;
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::ServiceTier;
 
@@ -71,26 +71,6 @@ pub fn set_codex_default_service_tier(tier: &ServiceTier) -> Result<(), CodexCon
 	set_service_tier_at_path(&codex_config_path(env::var_os("HOME"))?, tier)
 }
 
-fn service_tier_at_path(path: &Path) -> Result<ServiceTier, CodexConfigError> {
-	let document = read_document(path)?;
-	let Some(value) = document.get("service_tier") else { return Ok(ServiceTier::standard()) };
-	let value = value.as_str().ok_or(CodexConfigError::ServiceTierInvalid)?;
-	ServiceTier::new(if value == "fast" { "priority" } else { value })
-		.map_err(|_| CodexConfigError::ServiceTierInvalid)
-}
-
-fn set_service_tier_at_path(path: &Path, tier: &ServiceTier) -> Result<(), CodexConfigError> {
-	let mut document = read_document(path)?;
-	// Match upstream ConfigEdit::SetServiceTier: config spells priority as fast.
-	let value = if tier.as_str() == "priority" { "fast" } else { tier.as_str() };
-	let mut replacement = toml_edit::Value::from(value);
-	if let Some(current) = document.get("service_tier").and_then(Item::as_value) {
-		*replacement.decor_mut() = current.decor().clone();
-	}
-	document["service_tier"] = Item::Value(replacement);
-	write_document(path, &document)
-}
-
 /// Read the global Fast feature gate from the normal user configuration.
 /// An absent value inherits the native default, which enables the feature.
 pub fn global_fast_mode_enabled() -> Result<bool, CodexConfigError> {
@@ -101,6 +81,30 @@ pub fn global_fast_mode_enabled() -> Result<bool, CodexConfigError> {
 /// This does not select a service tier for any thread.
 pub fn set_global_fast_mode_enabled(enabled: bool) -> Result<bool, CodexConfigError> {
 	set_at_path(&codex_config_path(env::var_os("HOME"))?, enabled)
+}
+
+fn service_tier_at_path(path: &Path) -> Result<ServiceTier, CodexConfigError> {
+	let document = read_document(path)?;
+	let Some(value) = document.get("service_tier") else { return Ok(ServiceTier::standard()) };
+	let value = value.as_str().ok_or(CodexConfigError::ServiceTierInvalid)?;
+
+	ServiceTier::new(if value == "fast" { "priority" } else { value })
+		.map_err(|_| CodexConfigError::ServiceTierInvalid)
+}
+
+fn set_service_tier_at_path(path: &Path, tier: &ServiceTier) -> Result<(), CodexConfigError> {
+	let mut document = read_document(path)?;
+	// Match upstream ConfigEdit::SetServiceTier: config spells priority as fast.
+	let value = if tier.as_str() == "priority" { "fast" } else { tier.as_str() };
+	let mut replacement = Value::from(value);
+
+	if let Some(current) = document.get("service_tier").and_then(Item::as_value) {
+		*replacement.decor_mut() = current.decor().clone();
+	}
+
+	document["service_tier"] = Item::Value(replacement);
+
+	write_document(path, &document)
 }
 
 fn codex_config_path(home: Option<OsString>) -> Result<PathBuf, CodexConfigError> {
@@ -350,8 +354,11 @@ mod tests {
 	fn shared_speed_edits_preserve_native_spelling_and_other_settings() {
 		let temp = tempfile::tempdir().unwrap();
 		let path = config_path(&temp);
+
 		fs::create_dir(path.parent().unwrap()).unwrap();
+
 		let input = "# shared defaults\nmodel = \"chosen-model\"\nservice_tier = \"flex\" # speed\n\n[features]\nasync_compaction = true\nfast_mode = true\n\n[profiles.work]\nmodel = \"project-model\"\n";
+
 		for (request, config) in [
 			("default", "default"),
 			("priority", "fast"),
@@ -359,8 +366,11 @@ mod tests {
 			("flex", "flex"),
 		] {
 			fs::write(&path, input).unwrap();
+
 			let tier = crate::ServiceTier::new(request).unwrap();
+
 			super::set_service_tier_at_path(&path, &tier).unwrap();
+
 			assert_eq!(super::service_tier_at_path(&path).unwrap(), tier);
 			assert_eq!(
 				fs::read_to_string(&path).unwrap(),
@@ -377,6 +387,7 @@ mod tests {
 	fn absent_shared_speed_is_standard_without_creating_a_config() {
 		let temp = tempfile::tempdir().unwrap();
 		let path = config_path(&temp);
+
 		assert_eq!(super::service_tier_at_path(&path).unwrap(), crate::ServiceTier::standard());
 		assert!(!path.exists());
 	}
@@ -385,13 +396,17 @@ mod tests {
 	fn invalid_speed_is_explicit_and_invalid_toml_is_never_overwritten() {
 		let temp = tempfile::tempdir().unwrap();
 		let path = config_path(&temp);
+
 		fs::create_dir(path.parent().unwrap()).unwrap();
 		fs::write(&path, "service_tier = 7\n").unwrap();
+
 		assert_eq!(
 			super::service_tier_at_path(&path),
 			Err(super::CodexConfigError::ServiceTierInvalid)
 		);
+
 		fs::write(&path, "[broken").unwrap();
+
 		assert_eq!(
 			super::set_service_tier_at_path(&path, &crate::ServiceTier::standard()),
 			Err(super::CodexConfigError::ConfigInvalid)

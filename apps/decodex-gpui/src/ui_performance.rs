@@ -3,7 +3,6 @@
 #[path = "performance_host.rs"] mod host;
 #[path = "ui_performance_readout.rs"] mod readout;
 
-use crate::ui_theme::typography;
 use std::{
 	rc::Rc,
 	sync::atomic::AtomicU8,
@@ -11,8 +10,8 @@ use std::{
 };
 
 use gpui::{
-	AccessibleAction, AnyElement, App, Context, FontWeight, IntoElement, KeyDownEvent,
-	MouseMoveEvent, Render, Role, Task, WeakEntity, Window,
+	AccessibleAction, AnyElement, App, Bounds, Context, Div, FontWeight, IntoElement, KeyDownEvent,
+	MouseMoveEvent, Render, Role, Stateful, Task, WeakEntity, Window,
 	prelude::{
 		FluentBuilder, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
 	},
@@ -21,9 +20,13 @@ use gpui::{
 
 use crate::{
 	shell::Titlebar,
-	ui_live_activity::{self, Allocation, CAPSULE_HEIGHT, Extent, ISLAND_GAP, Morph, Presentation},
-	ui_motion, ui_preferences,
-	ui_theme::{self, TEXT},
+	ui_live_activity::{
+		self, Allocation, CAPSULE_HEIGHT, EXPANDED_RADIUS, Extent, ISLAND_GAP, MIN_CAPSULE_WIDTH,
+		Morph, Presentation,
+	},
+	ui_motion::{self, HoverIntent},
+	ui_preferences,
+	ui_theme::{self, TEXT, typography},
 	ui_work_metrics::Summary,
 };
 use readout::TEXT_SIZE;
@@ -72,20 +75,7 @@ impl Activity {
 	}
 }
 
-#[derive(Clone, Copy)]
-struct PillFrame {
-	activity: Activity,
-	width: f32,
-	height: f32,
-	expanded: bool,
-	fraction: f32,
-	details_opacity: f32,
-	canvas: Extent,
-	clip_x: f32,
-	inline: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum ToggleTarget {
 	InTree,
 	NativePointer,
@@ -95,7 +85,7 @@ enum ToggleTarget {
 pub(crate) struct PerformanceIsland {
 	expansion: Expansion,
 	activity: Activity,
-	hover_intent: ui_motion::HoverIntent<Activity>,
+	hover_intent: HoverIntent<Activity>,
 	titlebar: Option<Titlebar>,
 	task: Option<Task<()>>,
 	live_clock: Option<Task<()>>,
@@ -113,8 +103,10 @@ impl PerformanceIsland {
 	#[allow(dead_code)] // Used only by the isolated native frame qualification binary.
 	pub(crate) fn visual_expansion(&mut self, debug: bool, open: bool, cx: &mut Context<Self>) {
 		self.hover_intent.cancel();
+
 		self.activity = if debug { Activity::Debug } else { Activity::Work };
 		self.expansion = if open { Expansion::Clicked } else { Expansion::Closed };
+
 		cx.notify();
 	}
 
@@ -176,12 +168,12 @@ impl PerformanceIsland {
 
 			return;
 		}
-
 		if self.task.is_some() {
 			return;
 		}
 
 		self.display_hz = host::display_hz(window);
+
 		let target = window.window_handle();
 		// Per-window histograms already exist in GPUI. Do not enable global
 		// task traces or retain raw frame events for a long-running HUD.
@@ -204,9 +196,9 @@ impl PerformanceIsland {
 				}) else {
 					break;
 				};
-
 				let metrics =
 					Metrics::collect(frames.clone(), &previous_frames, seconds).unwrap_or_default();
+
 				if island
 					.update(cx, |s, cx| {
 						if s.record_sample(metrics, host, display_hz, seconds) {
@@ -235,12 +227,14 @@ impl PerformanceIsland {
 			|| self.metrics.fps.round_ties_even() != metrics.fps.round_ties_even()
 			|| self.host.gpu_percent.map(f64::round_ties_even)
 				!= host.gpu_percent.map(f64::round_ties_even);
+
 		self.cpu_percent = host
 			.cpu_seconds
 			.zip(self.host.cpu_seconds)
 			.map(|(next, last)| ((next - last) / seconds * 100.).max(0.));
 		self.host = host;
 		self.display_hz = display_hz;
+
 		self.record(metrics);
 
 		changed
@@ -298,7 +292,9 @@ impl PerformanceIsland {
 
 	fn toggle(&mut self, activity: Activity) {
 		ui_motion::begin_interaction();
+
 		self.hover_intent.cancel();
+
 		self.expansion =
 			if self.activity == activity { self.expansion.clicked() } else { Expansion::Clicked };
 		self.activity = activity;
@@ -308,7 +304,9 @@ impl PerformanceIsland {
 		if self.expansion.is_open() {
 			ui_motion::begin_interaction();
 		}
+
 		self.hover_intent.cancel();
+
 		self.expansion = Expansion::Closed;
 	}
 
@@ -316,8 +314,10 @@ impl PerformanceIsland {
 		if !self.expansion.is_open() {
 			return false;
 		}
+
 		self.close();
 		cx.notify();
+
 		true
 	}
 
@@ -332,6 +332,7 @@ impl PerformanceIsland {
 			if self.hover_intent.target() == Some(&activity) {
 				self.hover_intent.cancel();
 			}
+
 			return;
 		}
 		if self.expansion == Expansion::Clicked {
@@ -339,14 +340,17 @@ impl PerformanceIsland {
 		}
 
 		let current = (self.expansion == Expansion::Hover).then_some(self.activity);
+
 		self.hover_intent.update(activity, hovered, current, cx, |island, next, cx| {
 			island.hover_intent.settled();
+
 			if let Some(activity) = next {
 				island.activity = activity;
 				island.expansion = Expansion::Hover;
 			} else {
 				island.expansion = Expansion::Closed;
 			}
+
 			cx.notify();
 		});
 	}
@@ -403,6 +407,7 @@ impl PerformanceIsland {
 		// The collapsed readout's label covers its visible values. Expanded
 		// charts and detail rows have their own refresh and animation cadence.
 		let content_key = (!expanded && fraction == 0.).then(|| content.label().to_owned().into());
+
 		gpui::div()
 			.debug_selector(move || control.into())
 			.relative()
@@ -424,9 +429,7 @@ impl PerformanceIsland {
 								surface,
 								f64::from(
 									CAPSULE_HEIGHT / 2.
-										+ fraction
-											* (ui_live_activity::EXPANDED_RADIUS
-												- CAPSULE_HEIGHT / 2.),
+										+ fraction * (EXPANDED_RADIUS - CAPSULE_HEIGHT / 2.),
 								),
 								move |window, cx| {
 									Self::pill_surface(&owner, frame, &content, window, cx)
@@ -447,7 +450,7 @@ impl PerformanceIsland {
 							.inline()
 							.retain_behind_modal()
 							.reuse_content_with_key(content_key)
-							.clip(gpui::Bounds::new(
+							.clip(Bounds::new(
 								gpui::point(gpui::px(clip_x), gpui::px(0.)),
 								gpui::size(gpui::px(width), gpui::px(height)),
 							)),
@@ -467,12 +470,13 @@ impl PerformanceIsland {
 		content: &readout::Content,
 		expanded: bool,
 		target: ToggleTarget,
-	) -> gpui::Stateful<gpui::Div> {
+	) -> Stateful<Div> {
 		let (_, _, toggle, _, _) = activity.ids();
 		let expandable = content.expandable();
 		let semantic = target != ToggleTarget::NativePointer;
 		let toggle_activity = {
 			let owner = owner.clone();
+
 			move |cx: &mut App| {
 				let _ = owner.update(cx, |s, cx| {
 					s.toggle(activity);
@@ -480,6 +484,7 @@ impl PerformanceIsland {
 				});
 			}
 		};
+
 		gpui::div()
 			.id(toggle)
 			.debug_selector(move || toggle.into())
@@ -490,15 +495,18 @@ impl PerformanceIsland {
 			})
 			.when(expandable && target != ToggleTarget::WorkspaceKeyboard, |d| {
 				let toggle = toggle_activity.clone();
+
 				d.cursor_pointer().on_click(move |_, _, cx| toggle(cx))
 			})
 			.when(expandable && target == ToggleTarget::WorkspaceKeyboard, |d| {
 				let toggle = toggle_activity.clone();
+
 				d.capture_any_mouse_down(|_, window, _| window.prevent_default())
 					.on_a11y_action(AccessibleAction::Click, move |_, _, cx| toggle(cx))
 			})
 			.when(expandable && semantic, |d| {
 				let owner = owner.clone();
+
 				d.tab_index(0).on_key_down(move |event: &KeyDownEvent, _, cx| {
 					match event.keystroke.key.as_str() {
 						"enter" | "space" => toggle_activity(cx),
@@ -510,6 +518,7 @@ impl PerformanceIsland {
 						},
 						_ => return,
 					}
+
 					cx.stop_propagation();
 				})
 			})
@@ -558,8 +567,7 @@ impl PerformanceIsland {
 			.items_center()
 			.overflow_hidden()
 			.rounded(gpui::px(
-				CAPSULE_HEIGHT / 2.
-					+ fraction * (ui_live_activity::EXPANDED_RADIUS - CAPSULE_HEIGHT / 2.),
+				CAPSULE_HEIGHT / 2. + fraction * (EXPANDED_RADIUS - CAPSULE_HEIGHT / 2.),
 			))
 			.border_1()
 			.border_color(ui_theme::rgb(TEXT).opacity(0.1))
@@ -587,6 +595,7 @@ impl PerformanceIsland {
 			})
 			.when(expanded, |d| {
 				let owner = owner.clone();
+
 				d.on_mouse_down_out(move |_, _, cx| {
 					let _ = owner.update(cx, |s, cx| {
 						if s.activity == activity {
@@ -624,6 +633,7 @@ impl PerformanceIsland {
 				)
 			})
 			.into_any_element();
+
 		gpui::div().relative().w_full().h(gpui::px(canvas.height)).child(surface).into_any_element()
 	}
 }
@@ -636,6 +646,7 @@ impl Render for PerformanceIsland {
 		self.reconcile_live_clock(cx);
 
 		let work = self.work.clone();
+
 		if self.hover_intent.target().is_some_and(|activity| match activity {
 			Activity::Work => work.is_none(),
 			Activity::Debug => !debug,
@@ -648,7 +659,6 @@ impl Render for PerformanceIsland {
 		if work.is_none() {
 			ui_motion::hide_material_surface(Activity::Work.ids().1, window, cx);
 		}
-
 		if !debug && work.is_none() {
 			return gpui::div().into_any_element();
 		}
@@ -691,10 +701,13 @@ impl Render for PerformanceIsland {
 						now,
 						ui_motion::reduced(),
 					);
+
 				if moving {
 					ui_motion::request_frame(window, cx);
 				}
+
 				let scale = window.scale_factor();
+
 				Extent {
 					width: (extent.width * scale).round() / scale,
 					height: (extent.height * scale).round() / scale,
@@ -708,12 +721,13 @@ impl Render for PerformanceIsland {
 			activities.iter().zip(allocations).zip(extents).enumerate()
 		{
 			let pill = self.pill(*activity, allocation, (extent, paired), content, cx);
+
 			islands = islands.child(if paired {
 				// Equal fixed slots keep the two inner anchors stable even when
 				// metric digits, activity content or the expanded selection change.
 				gpui::div()
 					.relative()
-					.w(gpui::px(ui_live_activity::MIN_CAPSULE_WIDTH))
+					.w(gpui::px(MIN_CAPSULE_WIDTH))
 					.h(gpui::px(CAPSULE_HEIGHT))
 					.flex_none()
 					.child(
@@ -733,6 +747,19 @@ impl Render for PerformanceIsland {
 
 		islands.into_any_element()
 	}
+}
+
+#[derive(Clone, Copy)]
+struct PillFrame {
+	activity: Activity,
+	width: f32,
+	height: f32,
+	expanded: bool,
+	fraction: f32,
+	details_opacity: f32,
+	canvas: Extent,
+	clip_x: f32,
+	inline: bool,
 }
 
 #[derive(Default)]
@@ -768,14 +795,17 @@ impl Metrics {
 pub(crate) fn preference(value: Option<bool>) -> bool {
 	let read_or_write =
 		|cache: &AtomicU8| ui_preferences::boolean("debugMode", cache, value, false);
+
 	#[cfg(not(test))]
 	{
 		static CACHE: AtomicU8 = AtomicU8::new(u8::MAX);
+
 		read_or_write(&CACHE)
 	}
 	#[cfg(test)]
 	{
 		thread_local! { static CACHE: AtomicU8 = const { AtomicU8::new(u8::MAX) }; }
+
 		CACHE.with(read_or_write)
 	}
 }

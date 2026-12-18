@@ -1,27 +1,108 @@
 //! Shared catalog list, selection, and preview layout.
 #[path = "agent_catalog_selection.rs"] pub(super) mod selection;
 
-use super::{AgentSurface, markdown};
+pub(super) use crate::ui_motion::Viewport;
+
+use gpui::{
+	AnyElement, App, Context, Div, Entity, FontWeight, KeyBinding, Pixels, Role, ScrollHandle,
+	SharedString, Stateful, Window,
+	prelude::{
+		FluentBuilder, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+		Styled,
+	},
+};
+
 use crate::{
-	shell::workspace_symbols::{self, Symbol},
+	shell::{
+		agent_surface::{AgentSurface, ComposerInput, markdown, navigation_sidebar},
+		workspace_symbols::{self, Symbol},
+	},
 	ui_motion::{self, HoverHint as _},
 	ui_scroll::SmoothScrollArea as _,
-	ui_theme,
-	ui_theme::typography,
+	ui_theme::{
+		self, BODY_LINE_HEIGHT, BODY_SIZE, CAPTION_LINE_HEIGHT, CAPTION_SIZE, CONTROL_LABEL_SIZE,
+		CONTROL_SIZE, ColorScheme, NAVIGATION_ACTION_SIZE, NAVIGATION_SECTION_SIZE,
+		NAVIGATION_TITLE_SIZE, PANEL_DIVIDER, TEXT, TEXT_MUTED, typography,
+	},
 };
-use gpui::{
-	AnyElement, Context, Div, Pixels, Role, ScrollHandle, SharedString, Stateful, prelude::*,
-};
+use decodex_protocol::NativeThreadProject;
+
+gpui::actions!(conversation_catalog, [PreviousConversation, NextConversation]);
 
 pub(super) const ROW_INSET: f32 = 8.;
 pub(super) const ROW_GAP: f32 = 4.;
 pub(super) const LIST_FRACTION: f32 = 0.36;
+pub(super) const DELETE_CONVERSATION_QUESTION: &str =
+	"Permanently delete this conversation and any subagents?";
+
+/// Keep each heading with its first row so scrolling indexes always count entries.
+#[derive(Default)]
+pub(super) struct Sections {
+	previous: Option<String>,
+}
+impl Sections {
+	pub(super) fn row(
+		&mut self,
+		id: &str,
+		section: Option<Section<'_>>,
+		row: impl IntoElement,
+	) -> Div {
+		let mut item = gpui::div().w_full().min_w_0().flex_none().flex().flex_col();
+		let Some(section) = section else { return item.child(row) };
+		let is_project_group = matches!(section, Section::Project(_) | Section::Chats);
+		let (key, label, kind) = match section {
+			Section::Date(day) => (day, day, "date"),
+			Section::Named(label) => (label, label, "section"),
+			Section::Project(p) => (
+				p.id.as_str(),
+				if p.name == "Chats" { "Chats (project)" } else { p.name.as_str() },
+				"project",
+			),
+			Section::Chats => ("", "Chats", "chats"),
+		};
+
+		if self.previous.as_deref() != Some(key) {
+			let heading = format!("catalog-{kind}-{id}");
+
+			item = item.child(
+				gpui::div()
+					.id(SharedString::from(heading.clone()))
+					.debug_selector(move || heading)
+					.role(Role::Heading)
+					.aria_label(label.to_owned())
+					.ml(gpui::px(ROW_INSET))
+					.when(self.previous.is_some(), |h| h.pt(gpui::px(8.)))
+					.pb(gpui::px(3.))
+					.min_w_0()
+					.text_size(typography::text_size(CAPTION_SIZE))
+					.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
+					.text_color(ui_theme::rgb(TEXT_MUTED))
+					.when(is_project_group, |h| {
+						h.text_size(typography::text_size(NAVIGATION_SECTION_SIZE))
+							.line_height(typography::text_size(BODY_LINE_HEIGHT))
+							.font_weight(FontWeight::SEMIBOLD)
+							.text_color(ColorScheme::current().navigation_heading())
+					})
+					.child(gpui::div().min_w_0().truncate().child(label.to_owned())),
+			);
+			self.previous = Some(key.to_owned());
+		}
+
+		item.child(row)
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Section<'a> {
+	Date(&'a str),
+	Named(&'a str),
+	Project(&'a NativeThreadProject),
+	Chats,
+}
 
 pub(super) fn wide(width: Pixels) -> bool {
 	width >= gpui::px(760.)
 }
-
-pub(super) use crate::ui_motion::Viewport;
 
 pub(super) fn frame(id: &'static str, viewport: &Viewport) -> Stateful<Div> {
 	gpui::div()
@@ -51,79 +132,17 @@ pub(super) fn conversation_row(id: String, previewed: bool) -> Stateful<Div> {
 		.px(gpui::px(ROW_INSET))
 		.gap(gpui::px(ROW_GAP))
 		.rounded(gpui::px(4.))
-		.text_color(ui_theme::rgb(ui_theme::TEXT))
+		.text_color(ui_theme::rgb(TEXT))
 		.cursor_pointer();
-	super::navigation_sidebar::conversation_row_feedback(row, false)
-		.h(gpui::px(ui_theme::CONTROL_SIZE))
-		.when(previewed, |row| row.font_weight(gpui::FontWeight::MEDIUM))
-}
 
-/// Keep each heading with its first row so scrolling indexes always count entries.
-#[derive(Default)]
-pub(super) struct Sections {
-	previous: Option<String>,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Section<'a> {
-	Date(&'a str),
-	Named(&'a str),
-	Project(&'a decodex_protocol::NativeThreadProject),
-	Chats,
-}
-
-impl Sections {
-	pub(super) fn row(
-		&mut self,
-		id: &str,
-		section: Option<Section<'_>>,
-		row: impl IntoElement,
-	) -> Div {
-		let mut item = gpui::div().w_full().min_w_0().flex_none().flex().flex_col();
-		let Some(section) = section else { return item.child(row) };
-		let is_project_group = matches!(section, Section::Project(_) | Section::Chats);
-		let (key, label, kind) = match section {
-			Section::Date(day) => (day, day, "date"),
-			Section::Named(label) => (label, label, "section"),
-			Section::Project(p) => (
-				p.id.as_str(),
-				if p.name == "Chats" { "Chats (project)" } else { p.name.as_str() },
-				"project",
-			),
-			Section::Chats => ("", "Chats", "chats"),
-		};
-		if self.previous.as_deref() != Some(key) {
-			let heading = format!("catalog-{kind}-{id}");
-			item = item.child(
-				gpui::div()
-					.id(SharedString::from(heading.clone()))
-					.debug_selector(move || heading)
-					.role(Role::Heading)
-					.aria_label(label.to_owned())
-					.ml(gpui::px(ROW_INSET))
-					.when(self.previous.is_some(), |h| h.pt(gpui::px(8.)))
-					.pb(gpui::px(3.))
-					.min_w_0()
-					.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-					.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-					.when(is_project_group, |h| {
-						h.text_size(typography::text_size(ui_theme::NAVIGATION_SECTION_SIZE))
-							.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
-							.font_weight(gpui::FontWeight::SEMIBOLD)
-							.text_color(ui_theme::ColorScheme::current().navigation_heading())
-					})
-					.child(gpui::div().min_w_0().truncate().child(label.to_owned())),
-			);
-			self.previous = Some(key.to_owned());
-		}
-		item.child(row)
-	}
+	navigation_sidebar::conversation_row_feedback(row, false)
+		.h(gpui::px(CONTROL_SIZE))
+		.when(previewed, |row| row.font_weight(FontWeight::MEDIUM))
 }
 
 /// Row titles take the available width and leave actions aligned at the trailing edge.
 pub(super) fn row_title() -> Div {
-	gpui::div().flex_1().min_w_0().text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
+	gpui::div().flex_1().min_w_0().text_size(typography::text_size(NAVIGATION_TITLE_SIZE))
 }
 
 pub(super) fn scrollable_list(
@@ -155,7 +174,7 @@ pub(super) fn scrollable_list(
 pub(super) fn search_toolbar(
 	wide: bool,
 	id: &'static str,
-	field: Option<&gpui::Entity<super::ComposerInput>>,
+	field: Option<&Entity<ComposerInput>>,
 ) -> Div {
 	gpui::div().flex_none().flex().flex_wrap().items_center().gap_2().child(
 		gpui::div()
@@ -165,7 +184,7 @@ pub(super) fn search_toolbar(
 			.flex_basis(gpui::px(160.))
 			.when(wide, |field| field.flex_none().w(gpui::relative(LIST_FRACTION)))
 			.min_w_0()
-			.h(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(gpui::px(CONTROL_SIZE))
 			.children(field.cloned()),
 	)
 }
@@ -174,7 +193,7 @@ pub(super) fn back(
 	id: &'static str,
 	label: &'static str,
 	cx: &mut Context<AgentSurface>,
-	action: impl Fn(&mut AgentSurface, &mut gpui::Window, &mut Context<AgentSurface>) + 'static,
+	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
 ) -> Div {
 	gpui::div().flex().child(super::catalog_action(
 		ui_theme::settings_button(id, "‹ Back to list").aria_label(label),
@@ -186,6 +205,7 @@ pub(super) fn back(
 pub(super) fn panes(list: Option<AnyElement>, detail: Option<AnyElement>) -> Div {
 	let split = list.is_some() && detail.is_some();
 	let pane = || gpui::div().h_full().min_w_0().min_h_0().flex().flex_col();
+
 	gpui::div()
 		.w_full()
 		.flex_1()
@@ -203,10 +223,7 @@ pub(super) fn panes(list: Option<AnyElement>, detail: Option<AnyElement>) -> Div
 			pane()
 				.flex_1()
 				.when(split, |p| {
-					p.ml_3()
-						.border_l_1()
-						.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
-						.pl_3()
+					p.ml_3().border_l_1().border_color(ui_theme::rgba(PANEL_DIVIDER)).pl_3()
 				})
 				.child(content)
 		}))
@@ -221,7 +238,7 @@ pub(super) fn footer(width: Pixels) -> Div {
 		.gap_2()
 		.pt_2()
 		.border_t_1()
-		.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+		.border_color(ui_theme::rgba(PANEL_DIVIDER))
 		.when(width >= gpui::px(550.), |bar| bar.items_center().justify_between())
 		.when(width < gpui::px(550.), |bar| bar.flex_col())
 }
@@ -237,7 +254,7 @@ pub(super) fn article(wide: bool, title: &str, metadata: Option<String>) -> Div 
 		.flex()
 		.flex_col()
 		.gap_3()
-		.when(wide, |p| p.pl_2().pr(gpui::px(ui_theme::CONTROL_SIZE)))
+		.when(wide, |p| p.pl_2().pr(gpui::px(CONTROL_SIZE)))
 		.child(
 			gpui::div()
 				.id("conversation-title")
@@ -246,8 +263,8 @@ pub(super) fn article(wide: bool, title: &str, metadata: Option<String>) -> Div 
 				.aria_label(title.to_owned())
 				.min_w_0()
 				.flex_none()
-				.text_size(typography::text_size(ui_theme::BODY_SIZE + 2.))
-				.font_weight(gpui::FontWeight::SEMIBOLD)
+				.text_size(typography::text_size(BODY_SIZE + 2.))
+				.font_weight(FontWeight::SEMIBOLD)
 				.child(title.to_owned()),
 		)
 		.children(metadata.map(super::muted))
@@ -273,44 +290,13 @@ pub(super) fn top_reader(
 	reader_content(id, scroll_label, key, article.my_0().into_any_element(), Some(handle))
 }
 
-fn reader_content(
-	id: &'static str,
-	scroll_label: &'static str,
-	key: String,
-	content: AnyElement,
-	handle: Option<&ScrollHandle>,
-) -> AnyElement {
-	let reader = gpui::div()
-		.id("catalog-reader")
-		.size_full()
-		.min_h_0()
-		.min_w_0()
-		.flex()
-		.flex_col()
-		.child(content)
-		.smooth_scroll(format!("catalog-detail-{key}"))
-		.when_some(handle, |scroll, handle| scroll.with_handle(handle))
-		.contain_scroll()
-		.with_scrollbar("catalog-detail-scrollbar", scroll_label);
-	gpui::div()
-		.id(id)
-		.debug_selector(move || id.into())
-		.flex_1()
-		.min_h_0()
-		.min_w_0()
-		.child(ui_motion::arrival(key, reader).starting_opacity(0.7))
-		.into_any_element()
-}
-
-pub(super) const DELETE_CONVERSATION_QUESTION: &str =
-	"Permanently delete this conversation and any subagents?";
-
 pub(super) fn selection_deletion_notice(count: usize) -> Stateful<Div> {
 	let message = if count == 1 {
 		"Permanently delete the selected conversation and any subagents?".to_owned()
 	} else {
 		format!("Permanently delete {count} selected conversations and any subagents?")
 	};
+
 	ui_theme::settings_description(message.clone())
 		.id("selection-deletion-notice")
 		.debug_selector(|| "selection-deletion-notice".into())
@@ -323,33 +309,22 @@ pub(super) fn quick_action(
 	symbol: Symbol,
 	label: String,
 	cx: &Context<AgentSurface>,
-	action: impl Fn(&mut AgentSurface, &mut gpui::Window, &mut Context<AgentSurface>) + 'static,
+	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
 ) -> AnyElement {
 	super::catalog_action(
 		ui_theme::inline_icon_button(id, label.clone())
 			.hover_hint(label)
-			.child(workspace_symbols::icon_sized(symbol, ui_theme::NAVIGATION_ACTION_SIZE)),
+			.child(workspace_symbols::icon_sized(symbol, NAVIGATION_ACTION_SIZE)),
 		cx,
 		action,
 	)
-}
-
-gpui::actions!(conversation_catalog, [PreviousConversation, NextConversation]);
-
-pub(crate) fn bind_keys(cx: &mut gpui::App) {
-	for context in [Some("CatalogResults"), Some("CatalogResults > ComposerInput")] {
-		cx.bind_keys([
-			gpui::KeyBinding::new("up", PreviousConversation, context),
-			gpui::KeyBinding::new("down", NextConversation, context),
-		]);
-	}
 }
 
 /// Use scoped actions so that the search editor can pass arrow keys to its result list.
 pub(super) fn navigation(
 	view: Stateful<Div>,
 	cx: &Context<AgentSurface>,
-	step: fn(&mut AgentSurface, bool, &mut gpui::Window, &mut Context<AgentSurface>),
+	step: fn(&mut AgentSurface, bool, &mut Window, &mut Context<AgentSurface>),
 ) -> Stateful<Div> {
 	view.key_context("CatalogResults")
 		.on_action(
@@ -375,8 +350,8 @@ pub(super) fn thread_identifier(thread: &str) -> impl IntoElement {
 		.flex()
 		.items_center()
 		.gap_1()
-		.text_size(typography::text_size(ui_theme::CONTROL_LABEL_SIZE))
-		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+		.text_size(typography::text_size(CONTROL_LABEL_SIZE))
+		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(gpui::div().flex_none().child("Thread ID"))
 		.child(
 			gpui::div()
@@ -386,8 +361,47 @@ pub(super) fn thread_identifier(thread: &str) -> impl IntoElement {
 				.aria_label(format!("Thread ID {thread}"))
 				.min_w_0()
 				.font_family(typography::code_family())
-				.text_size(typography::code_size(ui_theme::CONTROL_LABEL_SIZE))
+				.text_size(typography::code_size(CONTROL_LABEL_SIZE))
 				.child(thread.to_owned()),
 		)
 		.child(markdown::copy_button("catalog-copy-id", "Copy thread ID", thread.to_owned()))
+}
+
+pub(crate) fn bind_keys(cx: &mut App) {
+	for context in [Some("CatalogResults"), Some("CatalogResults > ComposerInput")] {
+		cx.bind_keys([
+			KeyBinding::new("up", PreviousConversation, context),
+			KeyBinding::new("down", NextConversation, context),
+		]);
+	}
+}
+
+fn reader_content(
+	id: &'static str,
+	scroll_label: &'static str,
+	key: String,
+	content: AnyElement,
+	handle: Option<&ScrollHandle>,
+) -> AnyElement {
+	let reader = gpui::div()
+		.id("catalog-reader")
+		.size_full()
+		.min_h_0()
+		.min_w_0()
+		.flex()
+		.flex_col()
+		.child(content)
+		.smooth_scroll(format!("catalog-detail-{key}"))
+		.when_some(handle, |scroll, handle| scroll.with_handle(handle))
+		.contain_scroll()
+		.with_scrollbar("catalog-detail-scrollbar", scroll_label);
+
+	gpui::div()
+		.id(id)
+		.debug_selector(move || id.into())
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.child(ui_motion::arrival(key, reader).starting_opacity(0.7))
+		.into_any_element()
 }

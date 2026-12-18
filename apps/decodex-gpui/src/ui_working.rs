@@ -1,5 +1,4 @@
 //! A stationary work signal whose space closes with its opacity after work ends.
-use crate::ui_theme::typography;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
@@ -12,8 +11,11 @@ use gpui::{
 
 use crate::{
 	ui_cloudlet::{Indicator, State},
-	ui_motion,
-	ui_theme::{self, TEXT_MUTED},
+	ui_loading, ui_motion,
+	ui_theme::{
+		self, METADATA_GAP, RESPONSE_FOOTER_EXTENT, RESPONSE_FOOTER_HEIGHT, TEXT_MUTED,
+		WORK_INDICATOR_SIZE, typography,
+	},
 };
 
 #[derive(IntoElement)]
@@ -45,7 +47,7 @@ impl RenderOnce for Working {
 		let progress = footer.as_ref().map_or(0., |progress| progress.get());
 		let presence = if footer.is_some() { 1. } else { frame.opacity };
 		let opacity = presence * (1. - progress);
-		let height = ui_theme::RESPONSE_FOOTER_EXTENT * opacity;
+		let height = RESPONSE_FOOTER_EXTENT * opacity;
 		let pose = if footer.is_some() { frame.action } else { frame.pose };
 		let label = if pose == State::Still { frame.action.label() } else { pose.label() };
 
@@ -66,16 +68,14 @@ impl RenderOnce for Working {
 						.id("pixel-work-status")
 						.debug_selector(|| "pixel-work-status".into())
 						.absolute()
-						.top(gpui::px(
-							ui_theme::METADATA_GAP - ui_theme::RESPONSE_FOOTER_EXTENT * progress,
-						))
+						.top(gpui::px(METADATA_GAP - RESPONSE_FOOTER_EXTENT * progress))
 						.left_0()
 						.role(Role::Status)
 						.aria_label(label)
 						.flex()
 						.items_center()
 						.gap(gpui::px(5.))
-						.h(gpui::px(ui_theme::RESPONSE_FOOTER_HEIGHT))
+						.h(gpui::px(RESPONSE_FOOTER_HEIGHT))
 						.opacity(opacity)
 						.text_size(typography::text_size(12.))
 						.line_height(typography::text_size(18.))
@@ -84,10 +84,10 @@ impl RenderOnce for Working {
 							action: frame.action,
 							pose,
 							elapsed,
-							edge: ui_theme::WORK_INDICATOR_SIZE,
+							edge: WORK_INDICATOR_SIZE,
 							reduced,
 						})
-						.child(crate::ui_loading::sweep_label(
+						.child(ui_loading::sweep_label(
 							label,
 							elapsed,
 							reduced || self.turn.is_none() || pose == State::Attention,
@@ -110,10 +110,13 @@ impl RenderOnce for Welcome {
 		);
 		let elapsed = clock.read(cx).elapsed().as_secs_f32();
 		let reduced = ui_motion::reduced();
+
 		if elapsed < 0.8 && !reduced {
 			ui_motion::request_frame(window, cx);
 		}
+
 		let progress = if reduced { 1. } else { smooth(elapsed / 0.8) };
+
 		gpui::div()
 			.id("welcome-brand-mark")
 			.debug_selector(|| "welcome-brand-mark".into())
@@ -139,13 +142,6 @@ struct Motion {
 	turn: Option<String>,
 	action: State,
 	finished: Option<Instant>,
-}
-struct Frame {
-	opacity: f32,
-	moving: bool,
-	elapsed: f32,
-	action: State,
-	pose: State,
 }
 impl Motion {
 	fn new(now: Instant) -> Self {
@@ -174,17 +170,21 @@ impl Motion {
 			if self.turn.as_deref() != Some(turn) {
 				self.turn = Some(turn.into());
 			}
+
 			self.action = action;
 			self.finished = None;
 		} else if let Some(previous) = self.turn.take() {
 			self.finished = (!reduced && completed == Some(previous.as_str())).then_some(now);
+
 			if self.finished.is_some() {
 				self.started = now;
 			}
 		}
+
 		let celebrating =
 			self.finished.is_some_and(|at| now.duration_since(at).as_secs_f32() < 2.2);
 		let (opacity, moving, elapsed) = self.sample(turn.is_some() || celebrating, now);
+
 		Frame {
 			opacity,
 			moving: moving || celebrating,
@@ -217,6 +217,13 @@ impl Motion {
 	}
 }
 
+struct Frame {
+	opacity: f32,
+	moving: bool,
+	elapsed: f32,
+	action: State,
+	pose: State,
+}
 fn smooth(value: f32) -> f32 {
 	let t = value.clamp(0., 1.);
 
@@ -230,59 +237,6 @@ mod tests {
 	use crate::ui_working::{Instant, IntoElement, Motion, Window, Working};
 
 	struct Signal(bool);
-
-	#[test]
-	fn only_the_exact_successful_turn_celebrates_once_and_keeps_its_prop() {
-		let now = Instant::now();
-		let mut motion = Motion::new(now);
-		motion.frame(Some("current"), super::State::Writing, None, now, false);
-		let done = now + Duration::from_secs(1);
-		let frame = motion.frame(None, super::State::Working, Some("current"), done, false);
-		assert_eq!(frame.pose, super::State::Done);
-		assert_eq!(frame.action, super::State::Writing);
-		motion.frame(
-			None,
-			super::State::Working,
-			Some("current"),
-			done + Duration::from_millis(2_200),
-			false,
-		);
-		let settled = motion.frame(
-			None,
-			super::State::Working,
-			Some("current"),
-			done + Duration::from_millis(2_500),
-			false,
-		);
-		assert_eq!(settled.opacity, 0.);
-		assert!(!settled.moving);
-		let next = motion.frame(
-			Some("next"),
-			super::State::Reading,
-			Some("current"),
-			done + Duration::from_secs(3),
-			false,
-		);
-		assert_eq!(next.pose, super::State::Reading);
-	}
-
-	#[test]
-	fn interruption_or_an_old_completion_does_not_play_a_success_pose() {
-		let now = Instant::now();
-		for completed in [None, Some("old")] {
-			let mut motion = Motion::new(now);
-			motion.frame(Some("current"), super::State::Writing, None, now, false);
-			let frame = motion.frame(
-				None,
-				super::State::Working,
-				completed,
-				now + Duration::from_secs(1),
-				false,
-			);
-			assert_eq!(frame.pose, super::State::Still);
-			assert!(motion.finished.is_none());
-		}
-	}
 	impl gpui::Render for Signal {
 		fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
 			Working {
@@ -292,6 +246,71 @@ mod tests {
 				completed_turn: None,
 				footer_progress: None,
 			}
+		}
+	}
+
+	#[test]
+	fn only_the_exact_successful_turn_celebrates_once_and_keeps_its_prop() {
+		let now = Instant::now();
+		let mut motion = Motion::new(now);
+
+		motion.frame(Some("current"), super::State::Writing, None, now, false);
+
+		let done = now + Duration::from_secs(1);
+		let frame = motion.frame(None, super::State::Working, Some("current"), done, false);
+
+		assert_eq!(frame.pose, super::State::Done);
+		assert_eq!(frame.action, super::State::Writing);
+
+		motion.frame(
+			None,
+			super::State::Working,
+			Some("current"),
+			done + Duration::from_millis(2_200),
+			false,
+		);
+
+		let settled = motion.frame(
+			None,
+			super::State::Working,
+			Some("current"),
+			done + Duration::from_millis(2_500),
+			false,
+		);
+
+		assert_eq!(settled.opacity, 0.);
+		assert!(!settled.moving);
+
+		let next = motion.frame(
+			Some("next"),
+			super::State::Reading,
+			Some("current"),
+			done + Duration::from_secs(3),
+			false,
+		);
+
+		assert_eq!(next.pose, super::State::Reading);
+	}
+
+	#[test]
+	fn interruption_or_an_old_completion_does_not_play_a_success_pose() {
+		let now = Instant::now();
+
+		for completed in [None, Some("old")] {
+			let mut motion = Motion::new(now);
+
+			motion.frame(Some("current"), super::State::Writing, None, now, false);
+
+			let frame = motion.frame(
+				None,
+				super::State::Working,
+				completed,
+				now + Duration::from_secs(1),
+				false,
+			);
+
+			assert_eq!(frame.pose, super::State::Still);
+			assert!(motion.finished.is_none());
 		}
 	}
 

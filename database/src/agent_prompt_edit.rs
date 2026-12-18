@@ -239,6 +239,7 @@ pub(crate) fn owns_thread(
 	if let Some(generation) = generation {
 		return agent_process::hosts_thread(c, work, thread, generation);
 	}
+
 	Ok(agent_process::owns_work(c, work, generation)?
 		&& c.query_row(
 			"SELECT EXISTS(SELECT 1 FROM agent_work_items WHERE id=?1 AND codex_thread_id=?2)",
@@ -247,6 +248,7 @@ pub(crate) fn owns_thread(
 		)
 		.map_err(error::sqlite_error)?)
 }
+
 fn release(c: &Connection, a: &AgentPromptEditAttempt, state: &str) -> Result<bool, StoreError> {
 	let now = crate::unix_micros()?;
 

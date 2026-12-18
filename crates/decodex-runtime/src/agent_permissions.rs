@@ -4,13 +4,17 @@ use std::future::Future;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use crate::{agent_host::AgentHostError, agent_usage_estimate::Source};
+use crate::{
+	agent_host::AgentHostError,
+	agent_usage_estimate::{Source, SourceKey},
+};
 use decodex_codex::app_server_client::{
 	AppServerClient, ClientError, HistoryGuard, NativeTaskPermissions, ThreadPermissionSelection,
 };
+use decodex_core::PermissionMode;
 use decodex_database::{
-	AgentDispatchState, AgentPermissionAttempt, AgentWorkItem, AgentWorkStatus, SqliteStore,
-	StoreError,
+	AgentDispatchState, AgentPermissionAttempt, AgentPermissionReceipt,
+	AgentTaskSettingsObservation, AgentWorkItem, AgentWorkStatus, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentPermissionOutcome, AgentPermissionProfile, AgentPermissionState, EntityId, WireText,
@@ -47,7 +51,7 @@ pub(crate) async fn write<F, Fut>(
 	thread: &str,
 	review: &str,
 	profile: &str,
-	mode: Option<decodex_core::PermissionMode>,
+	mode: Option<PermissionMode>,
 	attempt_id: &str,
 ) -> Result<(), AgentHostError>
 where
@@ -214,6 +218,33 @@ fn review_token(identity: &Value) -> String {
 	Sha256::digest(identity.to_string().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn permission_identity(
+	k: &SourceKey,
+	prior: Option<AgentPermissionReceipt>,
+	last_outcome: Option<AgentPermissionOutcome>,
+	native: &NativeTaskPermissions,
+	saved: &AgentTaskSettingsObservation,
+	can_update: bool,
+	profiles: &Vec<AgentPermissionProfile>,
+) -> Value {
+	let identity = serde_json::json!([
+		k.work,
+		k.thread,
+		k.generation.as_str(),
+		k.account.as_str(),
+		k.revision,
+		k.history_revision,
+		saved.id,
+		*native,
+		*profiles,
+		prior.as_ref().map(|p| p.id),
+		last_outcome,
+		can_update
+	]);
+
+	identity
+}
+
 async fn inspect(store: &SqliteStore, source: &Source) -> Option<Inspection> {
 	let k = &source.key;
 
@@ -306,23 +337,11 @@ async fn inspect(store: &SqliteStore, source: &Source) -> Option<Inspection> {
 			})
 		})
 		.collect::<Option<_>>()?;
-	let identity = serde_json::json!([
-		k.work,
-		k.thread,
-		k.generation.as_str(),
-		k.account.as_str(),
-		k.revision,
-		k.history_revision,
-		saved.id,
-		native,
-		profiles,
-		prior.as_ref().map(|p| p.id),
-		last_outcome,
-		can_update
-	]);
+	let identity =
+		permission_identity(k, prior, last_outcome, &native, &saved, can_update, &profiles);
 	let token = review_token(&identity);
-
 	let mode = native.mode();
+
 	Some(Inspection {
 		settings_event: saved.id,
 		guard: Some(guard),

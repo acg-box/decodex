@@ -85,7 +85,6 @@ mod status_item_geometry;
 #[cfg(target_os = "macos")]
 #[path = "../status_item_host.rs"]
 mod status_item_host;
-pub(crate) use shell::workspace_symbols;
 #[path = "../ui_cloudlet.rs"] mod ui_cloudlet;
 #[path = "../ui_empty.rs"] mod ui_empty;
 #[path = "../ui_feedback.rs"] mod ui_feedback;
@@ -113,17 +112,22 @@ mod ui_theme;
 #[path = "../ui_work_metrics.rs"] mod ui_work_metrics;
 #[path = "../ui_working.rs"] mod ui_working;
 
+pub(crate) use shell::workspace_symbols;
+
 use std::{
+	cell::Cell,
 	env, fs,
 	io::Error,
 	path::{Path, PathBuf},
+	rc::Rc,
 	thread,
 	time::{Duration, Instant},
 };
 
 use gpui::{
-	self, AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Pixels, Render, Result,
-	ScrollDelta, ScrollEvent, Size, VisualTestAppContext, Window, WindowHandle,
+	self, AnyWindowHandle, AppContext as _, Bounds, Context, Entity, IntoElement, Pixels, Render,
+	Result, ScrollDelta, ScrollEvent, Size, VisualTestAppContext, Window, WindowHandle,
+	prelude::{FluentBuilder as _, ParentElement as _, Styled as _},
 };
 #[allow(dead_code)]
 #[cfg(target_os = "macos")]
@@ -138,7 +142,7 @@ use decodex_protocol::{
 	AgentClient, AgentMediaRequest, AgentSnapshotResult, AgentSteerIdentity, ClientFailure,
 	EntityId,
 };
-use ui_theme::{ColorTheme, MOTION_PANEL, appearance::Appearance};
+use ui_theme::{ColorTheme, FONT_FAMILY, MOTION_PANEL, appearance::Appearance};
 
 type ServiceProjection = (
 	AgentSnapshotResult,
@@ -166,21 +170,20 @@ impl Render for CommandComponent {
 struct HistoryPreviewComponent;
 impl Render for HistoryPreviewComponent {
 	fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-		use gpui::prelude::{FluentBuilder as _, ParentElement as _, Styled as _};
 		let centered = env::var_os("DECODEX_VISUAL_PREVIEW_CENTERED").is_some();
-		let trigger = std::rc::Rc::new(std::cell::Cell::new(Some(gpui::Bounds::new(
+		let trigger = Rc::new(Cell::new(Some(Bounds::new(
 			gpui::point(
 				window.viewport_size().width - gpui::px(16.),
 				window.viewport_size().height / 2.,
 			),
 			gpui::size(gpui::px(0.), gpui::px(0.)),
 		))));
+
 		gpui::div()
 			.size_full()
 			.p(gpui::px(8.))
 			.font_family(
-				env::var("DECODEX_VISUAL_FONT_FAMILY")
-					.unwrap_or_else(|_| ui_theme::FONT_FAMILY.into()),
+				env::var("DECODEX_VISUAL_FONT_FAMILY").unwrap_or_else(|_| FONT_FAMILY.into()),
 			)
 			.child(
 				gpui::div().w(gpui::px(320.)).child(
@@ -321,10 +324,12 @@ fn main() -> Result<()> {
 fn capture_native_probe() -> bool {
 	if env::var_os("DECODEX_VISUAL_NATIVE_COMPOSER").is_some() {
 		native_workspace::run_composer();
+
 		return true;
 	}
 	if env::var_os("DECODEX_VISUAL_NATIVE_WORKSPACE").is_some() {
 		native_workspace::run();
+
 		return true;
 	}
 	if env::var_os("DECODEX_VISUAL_NATIVE_ISLAND").is_some() {
@@ -337,24 +342,30 @@ fn capture_native_probe() -> bool {
 
 		return true;
 	}
+
 	false
 }
 
 fn capture_commands(cx: &mut VisualTestAppContext) -> Result<AnyWindowHandle> {
 	let size = capture_size()?;
+
 	Ok(cx
 		.open_offscreen_window(size, |_, cx| {
 			cx.new(|cx| {
 				let surface = cx.new(|cx| {
 					let mut surface = AgentSurface::new(cx);
+
 					surface.visual_command_palette(
 						&env::var("DECODEX_VISUAL_WORKSPACE_PAGE")
 							.unwrap_or_else(|_| "commands".into()),
 						cx,
 					);
+
 					surface
 				});
+
 				cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 				CommandComponent(surface)
 			})
 		})?

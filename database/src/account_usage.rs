@@ -2,7 +2,7 @@
 
 use rusqlite::{self, Connection, OptionalExtension as _, TransactionBehavior};
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError, error};
 use decodex_core::{
 	AccountId, AccountQuotaDisposition, AccountQuotaWindowObservation, AccountUsageConditions,
 	AccountUsageObservation,
@@ -24,10 +24,10 @@ impl SqliteStore {
 		let account_id = account_id.clone();
 
 		self.run(move |connection| {
-			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
+			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
 			let current: bool = tx.query_row(
 				"SELECT EXISTS(SELECT 1 FROM accounts WHERE account_id=?1 AND revision=?2 AND tombstoned_at_micros IS NULL)",
-				rusqlite::params![account_id.as_str(), observation.account_revision], |row| row.get(0)).map_err(sqlite_error)?;
+				rusqlite::params![account_id.as_str(), observation.account_revision], |row| row.get(0)).map_err(error::sqlite_error)?;
 
 			if !current { return Ok(false); }
 
@@ -38,7 +38,7 @@ impl SqliteStore {
 			}
 			if prior.is_none_or(|prior| prior.account_revision != observation.account_revision) {
 				// A partial observation must not relabel the previous credential's windows.
-				tx.execute("DELETE FROM account_quota_facts WHERE account_id=?1", [account_id.as_str()]).map_err(sqlite_error)?;
+				tx.execute("DELETE FROM account_quota_facts WHERE account_id=?1", [account_id.as_str()]).map_err(error::sqlite_error)?;
 			}
 
 			for (index, window) in windows.into_iter().enumerate() {
@@ -50,12 +50,12 @@ impl SqliteStore {
 			tx.execute("INSERT INTO account_usage_observations(account_id,account_revision,observed_at_micros,ordinary_usage_allowed,has_credits,unlimited_credits,spend_control_reached,rate_limit_reached)
 			 VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(account_id) DO UPDATE SET account_revision=excluded.account_revision,
 			 observed_at_micros=excluded.observed_at_micros,ordinary_usage_allowed=excluded.ordinary_usage_allowed,has_credits=excluded.has_credits,unlimited_credits=excluded.unlimited_credits,spend_control_reached=excluded.spend_control_reached,rate_limit_reached=excluded.rate_limit_reached",
-			 rusqlite::params![account_id.as_str(), observation.account_revision, observation.observed_at_unix_micros, observation.ordinary_usage_allowed, observation.conditions.has_credits, observation.conditions.unlimited_credits, observation.conditions.spend_control_reached, observation.conditions.rate_limit_reached]).map_err(sqlite_error)?;
+			 rusqlite::params![account_id.as_str(), observation.account_revision, observation.observed_at_unix_micros, observation.ordinary_usage_allowed, observation.conditions.has_credits, observation.conditions.unlimited_credits, observation.conditions.spend_control_reached, observation.conditions.rate_limit_reached]).map_err(error::sqlite_error)?;
 			tx.execute("UPDATE accounts SET state=CASE WHEN ?2=0 THEN 'depleted' WHEN ?2=1 THEN 'available'
 			 WHEN EXISTS(SELECT 1 FROM account_quota_facts WHERE account_id=?1 AND error_code IS NULL AND used_percent>=100)
 			 THEN 'depleted' ELSE 'available' END, updated_at_micros=?3 WHERE account_id=?1",
-			 rusqlite::params![account_id.as_str(), observation.conditions.ordinary_requests_allowed(observation.ordinary_usage_allowed), observation.observed_at_unix_micros]).map_err(sqlite_error)?;
-			tx.commit().map_err(sqlite_error)?;
+			 rusqlite::params![account_id.as_str(), observation.conditions.ordinary_requests_allowed(observation.ordinary_usage_allowed), observation.observed_at_unix_micros]).map_err(error::sqlite_error)?;
+			tx.commit().map_err(error::sqlite_error)?;
 
 			Ok(true)
 		}).await
@@ -72,7 +72,7 @@ pub(crate) fn read_usage_observation(
 			account_revision: row.get(0)?, observed_at_unix_micros: row.get(1)?, ordinary_usage_allowed: row.get(2)?,
 			conditions: AccountUsageConditions { has_credits: row.get(3)?, unlimited_credits: row.get(4)?, spend_control_reached: row.get(5)?, rate_limit_reached: row.get(6)? },
 		})
-	).optional().map_err(sqlite_error)?)
+	).optional().map_err(error::sqlite_error)?)
 }
 
 pub(crate) fn invalidate_usage(
@@ -86,14 +86,15 @@ pub(crate) fn invalidate_usage(
 	 observed_at_micros=excluded.observed_at_micros,ordinary_usage_allowed=NULL,has_credits=NULL,
 	 unlimited_credits=NULL,spend_control_reached=NULL,rate_limit_reached=NULL
 	 WHERE account_usage_observations.observed_at_micros<excluded.observed_at_micros",
-	 rusqlite::params![account,revision,now]).map_err(sqlite_error)?;
+	 rusqlite::params![account,revision,now]).map_err(error::sqlite_error)?;
+
 	for duration in [300, 10_080] {
 		connection.execute("INSERT INTO account_quota_facts(account_id,duration_minutes,error_code,observed_at_micros)
 		 VALUES (?1,?2,'provider_unavailable',?3) ON CONFLICT(account_id,duration_minutes) DO UPDATE SET
 		 used_percent=NULL,resets_at_micros=NULL,error_code=excluded.error_code,
 		 observed_at_micros=excluded.observed_at_micros,not_applicable=0
 		 WHERE account_quota_facts.observed_at_micros<excluded.observed_at_micros",
-		 rusqlite::params![account,duration,now]).map_err(sqlite_error)?;
+		 rusqlite::params![account,duration,now]).map_err(error::sqlite_error)?;
 	}
 
 	Ok(())
@@ -121,7 +122,7 @@ fn write_window(
 	 VALUES (?1,?2,?3,?4,NULL,?5,?6) ON CONFLICT(account_id,duration_minutes) DO UPDATE SET used_percent=excluded.used_percent,
 	 resets_at_micros=excluded.resets_at_micros,error_code=NULL,observed_at_micros=excluded.observed_at_micros,not_applicable=excluded.not_applicable
 	 WHERE excluded.observed_at_micros >= account_quota_facts.observed_at_micros",
-	 rusqlite::params![account_id.as_str(), i64::from(duration), used, resets, now, absent]).map_err(sqlite_error)?;
+	 rusqlite::params![account_id.as_str(), i64::from(duration), used, resets, now, absent]).map_err(error::sqlite_error)?;
 
 	if changed == 1 { Ok(()) } else { Err(StoreError::InvalidInput("older usage window")) }
 }

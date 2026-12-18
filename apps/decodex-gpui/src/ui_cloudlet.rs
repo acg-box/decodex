@@ -1,6 +1,8 @@
 //! Shared Cloudlets artwork and motion for Agent portraits and loading feedback.
 #[path = "ui_cloudlet_motion.rs"] mod motion;
 
+pub(crate) use motion::State;
+
 use std::{
 	cell::{Cell, RefCell},
 	collections::BTreeMap,
@@ -11,13 +13,12 @@ use std::{
 };
 
 use gpui::{
-	App, ContentMask, IntoElement, PathBuilder, Pixels, RenderOnce, SharedString, Styled as _,
-	Window,
+	App, ContentMask, IntoElement, PathBuilder, Pixels, Point, RenderOnce, SharedString,
+	Styled as _, Window, prelude::ParentElement as _,
 };
 use serde::Deserialize;
 
 use crate::{ui_motion, ui_theme::ColorScheme};
-pub(crate) use motion::State;
 
 const IDLE_INTERVAL: Duration = Duration::from_millis(50);
 const ACTION_INTERVAL: Duration = Duration::from_millis(16);
@@ -37,10 +38,8 @@ pub(crate) struct Portrait {
 	pub status: &'static str,
 	pub edge: f32,
 }
-
 impl RenderOnce for Portrait {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		use gpui::prelude::ParentElement as _;
 		let now = Instant::now();
 		let actor = window.use_keyed_state(
 			SharedString::from(format!("sidebar-portrait-{}", self.seed)),
@@ -49,8 +48,11 @@ impl RenderOnce for Portrait {
 		);
 		let frame = actor.update(cx, |actor, _| actor.frame(self.status, now));
 		let scene = frame.scene.clone();
+
 		scene.placements.borrow_mut().clear();
+
 		let width = self.edge * 1.25;
+
 		gpui::div()
 			.relative()
 			.flex_none()
@@ -82,6 +84,7 @@ impl RenderOnce for Indicator {
 			if art.theme != theme {
 				*art = IndicatorArt::new(self.action, theme);
 			}
+
 			(art.main.clone(), art.receiver.clone())
 		});
 		let width = self.edge * if receiver.is_some() { 3.6 } else { 1.25 };
@@ -111,9 +114,11 @@ impl RenderOnce for Indicator {
 					reduced,
 					&mut pixels,
 				);
+
 				if let Some(receiver) = receiver {
 					let right = bounds.origin
 						+ gpui::point(gpui::px(width - self.edge * 1.25), gpui::px(0.));
+
 					figure(receiver, State::Waiting).pixels(
 						gpui::Bounds::new(right, actor_size),
 						now,
@@ -122,9 +127,11 @@ impl RenderOnce for Indicator {
 						reduced,
 						&mut pixels,
 					);
+
 					if !reduced {
 						let phase = (self.elapsed / 2.4).rem_euclid(1.);
 						let opacity = (phase / 0.15).min(1.) * ((1. - phase) / 0.15).min(1.);
+
 						window.paint_quad(gpui::fill(
 							gpui::Bounds::new(
 								bounds.origin
@@ -138,6 +145,7 @@ impl RenderOnce for Indicator {
 						));
 					}
 				}
+
 				for pixel in pixels {
 					pixel.paint(window);
 				}
@@ -145,92 +153,6 @@ impl RenderOnce for Indicator {
 		)
 		.w(gpui::px(width))
 		.h(gpui::px(self.edge))
-	}
-}
-
-struct IndicatorArt {
-	theme: ColorScheme,
-	main: Arc<Drawing>,
-	receiver: Option<Arc<Drawing>>,
-}
-impl IndicatorArt {
-	fn new(action: State, theme: ColorScheme) -> Self {
-		Self {
-			theme,
-			main: Arc::new(Drawing::activity(action, theme, false)),
-			receiver: (action == State::Handoff)
-				.then(|| Arc::new(Drawing::activity(State::Waiting, theme, true))),
-		}
-	}
-}
-
-/// Poll poses without drawing identical pixels. Other motion keeps display cadence.
-#[derive(Clone, Default)]
-pub(super) struct Clock(Rc<Cell<u64>>);
-impl Clock {
-	fn cancel(&self) {
-		if self.0.get() % 2 == 1 {
-			self.0.set(self.0.get().wrapping_add(1));
-		}
-	}
-
-	fn request(
-		&self,
-		window: &Window,
-		cx: &mut App,
-		interval: Duration,
-		mut changed: impl FnMut() -> Option<bool> + 'static,
-	) {
-		if !ui_motion::animations_active() || self.0.get() % 2 == 1 {
-			return;
-		}
-
-		let token = self.0.get().wrapping_add(1);
-
-		self.0.set(token);
-
-		let pending = self.0.clone();
-		let target = window.window_handle();
-		let view = window.current_view();
-
-		cx.spawn(async move |cx| {
-			while pending.get() == token {
-				cx.background_executor().timer(interval).await;
-
-				if pending.get() != token {
-					break;
-				}
-
-				let result = target.update(cx, |_, window, cx| {
-					if !window.is_visible() {
-						// Keep one dirty pose ready for the next visible frame.
-						cx.notify(view);
-
-						return None;
-					}
-					if ui_motion::reduced() || !ui_motion::animations_active() {
-						return None;
-					}
-
-					let redraw = changed();
-
-					if redraw == Some(true) {
-						cx.notify(view);
-					}
-
-					redraw
-				});
-
-				if !matches!(result, Ok(Some(false))) {
-					break;
-				}
-			}
-
-			if pending.get() == token {
-				pending.set(token.wrapping_add(1));
-			}
-		})
-		.detach();
 	}
 }
 
@@ -469,6 +391,92 @@ impl Avatar {
 	}
 }
 
+/// Poll poses without drawing identical pixels. Other motion keeps display cadence.
+#[derive(Clone, Default)]
+pub(super) struct Clock(Rc<Cell<u64>>);
+impl Clock {
+	fn cancel(&self) {
+		if self.0.get() % 2 == 1 {
+			self.0.set(self.0.get().wrapping_add(1));
+		}
+	}
+
+	fn request(
+		&self,
+		window: &Window,
+		cx: &mut App,
+		interval: Duration,
+		mut changed: impl FnMut() -> Option<bool> + 'static,
+	) {
+		if !ui_motion::animations_active() || self.0.get() % 2 == 1 {
+			return;
+		}
+
+		let token = self.0.get().wrapping_add(1);
+
+		self.0.set(token);
+
+		let pending = self.0.clone();
+		let target = window.window_handle();
+		let view = window.current_view();
+
+		cx.spawn(async move |cx| {
+			while pending.get() == token {
+				cx.background_executor().timer(interval).await;
+
+				if pending.get() != token {
+					break;
+				}
+
+				let result = target.update(cx, |_, window, cx| {
+					if !window.is_visible() {
+						// Keep one dirty pose ready for the next visible frame.
+						cx.notify(view);
+
+						return None;
+					}
+					if ui_motion::reduced() || !ui_motion::animations_active() {
+						return None;
+					}
+
+					let redraw = changed();
+
+					if redraw == Some(true) {
+						cx.notify(view);
+					}
+
+					redraw
+				});
+
+				if !matches!(result, Ok(Some(false))) {
+					break;
+				}
+			}
+
+			if pending.get() == token {
+				pending.set(token.wrapping_add(1));
+			}
+		})
+		.detach();
+	}
+}
+
+struct IndicatorArt {
+	theme: ColorScheme,
+	main: Arc<Drawing>,
+	receiver: Option<Arc<Drawing>>,
+}
+impl IndicatorArt {
+	fn new(action: State, theme: ColorScheme) -> Self {
+		Self {
+			theme,
+			main: Arc::new(Drawing::activity(action, theme, false)),
+			receiver: (action == State::Handoff)
+				.then(|| Arc::new(Drawing::activity(State::Waiting, theme, true))),
+		}
+	}
+}
+
 #[derive(Default)]
 struct Painted {
 	pixels: Vec<PaintedPixel>,
@@ -486,14 +494,18 @@ struct PaintedPixel {
 impl PaintedPixel {
 	fn paint(&self, window: &mut Window) {
 		let color = gpui::rgb(self.color).opacity(self.opacity);
+
 		if self.angle == 0. {
 			window.paint_quad(gpui::fill(self.bounds, color));
+
 			return;
 		}
+
 		let center = self.bounds.center();
-		let rotate = |point: gpui::Point<Pixels>| {
+		let rotate = |point: Point<Pixels>| {
 			let x = f32::from(point.x - center.x);
 			let y = f32::from(point.y - center.y);
+
 			center
 				+ gpui::point(
 					gpui::px(x * self.angle.cos() - y * self.angle.sin()),
@@ -501,6 +513,7 @@ impl PaintedPixel {
 				)
 		};
 		let mut path = PathBuilder::fill();
+
 		path.add_polygon(
 			&[
 				rotate(self.bounds.origin),
@@ -510,6 +523,7 @@ impl PaintedPixel {
 			],
 			true,
 		);
+
 		if let Ok(path) = path.build() {
 			window.paint_path(path, color);
 		}
@@ -598,6 +612,7 @@ impl Drawing {
 			State::Waiting if !receiver => ("hourglass", true),
 			_ => ("none", true),
 		};
+
 		Self::from_traits(
 			Traits {
 				palette: if receiver { "periwinkle" } else { "ice" }.into(),
@@ -638,6 +653,7 @@ impl Drawing {
 				} else {
 					authored
 				};
+
 				palette.accessory(color)
 			},
 		};
@@ -690,7 +706,6 @@ impl Drawing {
 			accessory,
 			body.anchors[accessory.anchor.as_deref().unwrap_or("accessory")],
 		));
-
 		Self {
 			cloud,
 			eyes,
@@ -719,9 +734,11 @@ impl Drawing {
 	) -> Vec<Pixel> {
 		let origin = body.anchors[side];
 		let mut hand = pixels(&CATALOG.hand_styles["floating"], origin);
+
 		if !held {
 			return hand;
 		}
+
 		let pencil = optical && traits.prop == "pencil";
 		let scale =
 			if optical && matches!(traits.prop.as_str(), "pencil" | "blue-book" | "magnifier") {
@@ -731,9 +748,11 @@ impl Drawing {
 			};
 		let angle = if pencil { TAU / 30. } else { 0. };
 		let mut prop = pixels(&CATALOG.props[&traits.prop], [0., 0.]);
+
 		for pixel in &mut prop {
 			let [x, y, w, h] = pixel.rect;
 			let (cx, cy) = ((x + w / 2.) * scale, (y + h / 2.) * scale);
+
 			pixel.rect = [
 				origin[0] + cx * angle.cos() - cy * angle.sin() - w * scale / 2.,
 				origin[1] + if pencil { -0.5 } else { -1. } + cx * angle.sin() + cy * angle.cos()
@@ -743,11 +762,14 @@ impl Drawing {
 			];
 			pixel.angle = angle;
 		}
+
 		if pencil {
 			prop.extend(hand);
+
 			prop
 		} else {
 			hand.extend(prop);
+
 			hand
 		}
 	}
@@ -776,6 +798,7 @@ impl Figure {
 		{
 			state = next;
 		}
+
 		// A snapshot can introduce many actors in the same frame. Offset their
 		// recurring gestures without shifting arrival or completion timing.
 		if matches!(state, State::Idle | State::Working | State::Waiting | State::Attention) {
@@ -838,7 +861,9 @@ impl Figure {
 				paint(pixel, offset, 1., 1.);
 			}
 		}
+
 		let eye_offset = [pose.cloud[0] + pose.eyes[0], pose.cloud[1] + pose.eyes[1]];
+
 		for eye in &self.drawing.eyes {
 			if pose.blink {
 				let [x, _, w, _] = eye.rect;
@@ -874,72 +899,11 @@ mod tests {
 
 	use crate::{
 		ui_cloudlet::{
-			self as mascot, Actor, Arc, CATALOG, Cell, Clock, ColorScheme, Drawing, IDLE_INTERVAL,
-			Instant, IntoElement, Rc, Scene, State, Traits, Window,
+			self, Actor, Arc, CATALOG, Cell, Clock, ColorScheme, Drawing, IDLE_INTERVAL, Instant,
+			IntoElement, Rc, Scene, State, Traits, Window,
 		},
 		ui_theme::{ColorTheme, appearance},
 	};
-
-	#[test]
-	fn held_props_stay_outside_the_body_at_both_loading_sizes() {
-		let now = Instant::now();
-		for action in [State::Reading, State::Writing, State::Inspecting] {
-			let drawing = Arc::new(Drawing::activity(action, ColorScheme::current(), false));
-			for edge in [24., 32.] {
-				let bounds = gpui::Bounds::new(
-					gpui::point(gpui::px(0.), gpui::px(0.)),
-					gpui::size(gpui::px(edge * 1.25), gpui::px(edge)),
-				);
-				let figure = super::Figure {
-					drawing: drawing.clone(),
-					opacity: Rc::new(Cell::new(1.)),
-					state: action,
-					seconds: 0.,
-					at: now,
-					settles: None,
-					phase: 0.,
-				};
-				for frame in 0..240 {
-					let mut pixels = Vec::new();
-					figure.pixels(
-						bounds,
-						now + Duration::from_millis(frame * 20),
-						2.,
-						1.,
-						false,
-						&mut pixels,
-					);
-					let cloud_start = drawing.particles.len();
-					let cloud = &pixels[cloud_start..cloud_start + drawing.cloud.len()];
-					let hand_start = cloud_start
-						+ drawing.cloud.len()
-						+ if drawing.held_right { drawing.left.len() } else { 0 };
-					let prop = if drawing.held_right {
-						"pencil"
-					} else if action == State::Reading {
-						"blue-book"
-					} else {
-						"magnifier"
-					};
-					let prop_start = hand_start
-						+ if drawing.held_right {
-							0
-						} else {
-							CATALOG.hand_styles["floating"].rects.len()
-						};
-					let held = &pixels[prop_start..prop_start + CATALOG.props[prop].rects.len()];
-					for pixel in held {
-						assert!(
-							cloud
-								.iter()
-								.all(|body| pixel.bounds.intersect(&body.bounds).is_empty()),
-							"{action:?} prop intersects body at {edge} pt, frame {frame}"
-						);
-					}
-				}
-			}
-		}
-	}
 
 	struct AnimationFixture {
 		clock: Clock,
@@ -981,6 +945,73 @@ mod tests {
 			});
 
 			gpui::div()
+		}
+	}
+
+	#[test]
+	fn held_props_stay_outside_the_body_at_both_loading_sizes() {
+		let now = Instant::now();
+
+		for action in [State::Reading, State::Writing, State::Inspecting] {
+			let drawing = Arc::new(Drawing::activity(action, ColorScheme::current(), false));
+
+			for edge in [24., 32.] {
+				let bounds = gpui::Bounds::new(
+					gpui::point(gpui::px(0.), gpui::px(0.)),
+					gpui::size(gpui::px(edge * 1.25), gpui::px(edge)),
+				);
+				let figure = super::Figure {
+					drawing: drawing.clone(),
+					opacity: Rc::new(Cell::new(1.)),
+					state: action,
+					seconds: 0.,
+					at: now,
+					settles: None,
+					phase: 0.,
+				};
+
+				for frame in 0..240 {
+					let mut pixels = Vec::new();
+
+					figure.pixels(
+						bounds,
+						now + Duration::from_millis(frame * 20),
+						2.,
+						1.,
+						false,
+						&mut pixels,
+					);
+
+					let cloud_start = drawing.particles.len();
+					let cloud = &pixels[cloud_start..cloud_start + drawing.cloud.len()];
+					let hand_start = cloud_start
+						+ drawing.cloud.len()
+						+ if drawing.held_right { drawing.left.len() } else { 0 };
+					let prop = if drawing.held_right {
+						"pencil"
+					} else if action == State::Reading {
+						"blue-book"
+					} else {
+						"magnifier"
+					};
+					let prop_start = hand_start
+						+ if drawing.held_right {
+							0
+						} else {
+							CATALOG.hand_styles["floating"].rects.len()
+						};
+					let held = &pixels[prop_start..prop_start + CATALOG.props[prop].rects.len()];
+
+					for pixel in held {
+						assert!(
+							cloud
+								.iter()
+								.all(|body| pixel.bounds.intersect(&body.bounds).is_empty()),
+							"{action:?} prop intersects body at {edge} pt, frame {frame}"
+						);
+					}
+				}
+			}
 		}
 	}
 
@@ -1167,9 +1198,10 @@ mod tests {
 
 		assert_ne!(Traits::for_seed("main"), Traits::for_seed("release"));
 	}
+
 	#[test]
 	fn source_seed_mapping_matches_the_asset_generator() {
-		assert_eq!(mascot::hash("hello"), 0x4f9f2cab);
+		assert_eq!(ui_cloudlet::hash("hello"), 0x4f9f2cab);
 		assert_eq!(
 			Traits::for_seed("main"),
 			Traits {
@@ -1238,6 +1270,7 @@ mod tests {
 			assert!(crate::ui_theme::MASCOT_FAMILIES.contains(&family.as_str()));
 		}
 	}
+
 	#[test]
 	fn completion_plays_once_and_repeated_reads_do_not_restart_it() {
 		let now = Instant::now();

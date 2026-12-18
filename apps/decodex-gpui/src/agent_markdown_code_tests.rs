@@ -3,11 +3,16 @@ use gpui::{
 	Context, IntoElement, MouseButton, ParentElement as _, Render, ScrollDelta, ScrollEvent,
 	Styled as _, TestAppContext, Window,
 };
+use ui_theme::appearance::Theme;
 
 use crate::{
-	shell::agent_surface::markdown::{self, Kind, NodeContent, code::highlight},
+	shell::agent_surface::markdown::{
+		self, Kind, NodeContent,
+		code::{highlight, highlight::Palette},
+	},
+	ui_frame,
 	ui_theme::{
-		self, ColorScheme,
+		self, ColorScheme, ColorTheme,
 		material::{Material, Surface},
 		typography::{self, Role},
 	},
@@ -39,29 +44,29 @@ fn code_fences_keep_language_separate_from_metadata_and_source() {
 
 		assert_eq!(language.as_deref(), expected);
 	}
+
 	assert_eq!(super::language_label(Some("OUTPUT")), "Output");
 }
 
 #[test]
 fn syntax_highlighting_waits_for_the_closing_fence_and_preserves_unicode_offsets() {
 	let source = "let title = \"茶\";\r\nprintln!(\"{title}\");\r\n";
+
 	for (ending, expected) in [("", false), ("```", true)] {
 		let nodes = markdown::parse(&format!("```rust\r\n{source}{ending}"));
 		let NodeContent::Block(Kind::Code { closed, .. }, _) = &nodes[0].content else {
 			panic!("Rust code block")
 		};
+
 		assert_eq!(*closed, expected);
 	}
-
 	for light in [false, true] {
 		let (foreground, background) =
 			if light { (0x252c39, 0xeaecef) } else { (0xdee2ea, 0x1d232d) };
-		let palette = highlight::Palette {
-			light,
-			foreground: gpui::rgb(foreground),
-			background: gpui::rgb(background),
-		};
+		let palette =
+			Palette { light, foreground: gpui::rgb(foreground), background: gpui::rgb(background) };
 		let styles = highlight::styles("rust", source, palette);
+
 		assert!(!styles.is_empty());
 		assert!(styles.iter().all(|(range, _)| source.get(range.clone()).is_some()));
 		assert!(styles.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start));
@@ -71,8 +76,9 @@ fn syntax_highlighting_waits_for_the_closing_fence_and_preserves_unicode_offsets
 
 #[test]
 fn code_block_background_follows_the_window_material() {
-	for mode in [ui_theme::appearance::Theme::Light, ui_theme::appearance::Theme::Dark] {
-		let colors = ColorScheme::new(mode, ui_theme::ColorTheme::Decodex);
+	for mode in [Theme::Light, Theme::Dark] {
+		let colors = ColorScheme::new(mode, ColorTheme::Decodex);
+
 		assert_eq!(super::background(colors, Material::Thin).unwrap().a, 1.);
 		assert!(super::background(colors, Material::ClassicGlass).is_none());
 		assert!(super::background(colors, Material::LiquidGlass).is_none());
@@ -84,15 +90,19 @@ fn markdown_multiline_code_aligns_with_its_label_and_uses_the_code_font_size(
 	cx: &mut TestAppContext,
 ) {
 	cx.update(|cx| Surface::Window.select(Material::ClassicGlass, cx));
+
 	let (_, visual) = cx.add_window_view(|_, _| Preview {
 		source: "Before.\n\n```rust\nlet value = 42;\nassert_eq!(value, 42);\n```".into(),
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let frame = visual.debug_bounds("code-block-code-preview-1").unwrap();
 	let header = visual.debug_bounds("code-header-code-preview-1").unwrap();
 	let language = visual.debug_bounds("code-language-code-preview-1").unwrap();
 	let text = visual.debug_bounds("code-preview-1").unwrap();
 	let copy = visual.debug_bounds("copy-code-code-preview-1").unwrap();
+
 	assert_eq!(header.left() - frame.left(), super::CODE_INSET);
 	assert_eq!(frame.right() - header.right(), super::CODE_INSET);
 	assert_eq!(text.left(), language.left());
@@ -102,12 +112,16 @@ fn markdown_multiline_code_aligns_with_its_label_and_uses_the_code_font_size(
 
 	visual.update(|window, cx| {
 		assert!(frame.size.width <= window.viewport_size().width);
+
 		let bounds = frame.scale(window.scale_factor());
 		let quads = window.painted_quads();
+
 		assert!(!quads.iter().any(|q| q.bounds == bounds));
+
 		typography::set_size(Role::Code, Some(22.), cx);
-		crate::ui_frame::draw_frame(window, cx);
+		ui_frame::draw_frame(window, cx);
 	});
+
 	assert!(visual.debug_bounds("code-preview-1").unwrap().size.height > text.size.height);
 
 	visual.update(|_, cx| typography::reset(cx));
@@ -122,6 +136,7 @@ fn code_and_output_keep_copy_in_a_fixed_right_column(cx: &mut TestAppContext) {
 		"print('Ready')\nprint('Exit')\n",
 		"A preview output line that can wrap\n",
 	];
+
 	let source = ["sh", "text", "", "python", "output"]
 		.into_iter()
 		.zip(CODE)
@@ -129,12 +144,13 @@ fn code_and_output_keep_copy_in_a_fixed_right_column(cx: &mut TestAppContext) {
 		.collect::<Vec<_>>()
 		.join("\n\n");
 	let (_, visual) = cx.add_window_view(|_, _| Preview { source });
+
 	for (width, output_overflows) in [(460., false), (220., true), (460., false)] {
 		visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(650.)));
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.update(crate::ui_frame::draw_frame);
-		let first_copy = visual.debug_bounds("copy-code-code-preview-0").unwrap();
 
+		let first_copy = visual.debug_bounds("copy-code-code-preview-0").unwrap();
 		let selectors = [
 			[
 				"code-preview-0",
@@ -177,6 +193,7 @@ fn code_and_output_keep_copy_in_a_fixed_right_column(cx: &mut TestAppContext) {
 				"code-scrollbar-code-preview-4",
 			],
 		];
+
 		for (i, (code, [text_id, frame_id, copy_id, label_id, wrap_id, scrollbar_id])) in
 			CODE.into_iter().zip(selectors).enumerate()
 		{
@@ -185,19 +202,25 @@ fn code_and_output_keep_copy_in_a_fixed_right_column(cx: &mut TestAppContext) {
 			let copy = visual.debug_bounds(copy_id).unwrap();
 			let label = visual.debug_bounds(label_id).expect("code or output caption");
 			let wrap = visual.debug_bounds(wrap_id);
+
 			assert_eq!(copy.right(), first_copy.right());
 			assert_eq!(frame.right() - copy.right(), super::CODE_INSET);
 			assert_eq!(label.left() - frame.left(), super::CODE_INSET);
 			assert!((copy.center().y - label.center().y).abs() <= gpui::px(1.));
+
 			if i != 3 {
 				assert!(text.left() >= label.right());
 			}
+
 			let overflows = i == 4 && output_overflows;
+
 			assert_eq!(wrap.is_some(), overflows);
 			assert_eq!(visual.debug_bounds(scrollbar_id).is_some(), overflows);
+
 			if let Some(wrap) = wrap {
 				assert_eq!(copy.left() - wrap.right(), gpui::px(ui_theme::CONTROL_GAP));
 			}
+
 			visual.simulate_click(copy.center(), Default::default());
 			visual.update(|_, cx| {
 				assert_eq!(
@@ -259,38 +282,56 @@ fn wide_code_scrolls_without_wrapping_and_keeps_copy_reachable(cx: &mut TestAppC
 	visual.simulate_resize(gpui::size(gpui::px(220.), gpui::px(500.)));
 	visual.update(crate::ui_frame::draw_current_frame);
 	visual.update(crate::ui_frame::draw_frame);
+
 	let nowrap = visual.debug_bounds("code-viewport-code-preview-1").unwrap();
 	let scrollbar = visual.debug_bounds("code-scrollbar-code-preview-1").unwrap();
 	let start = gpui::point(scrollbar.left() + gpui::px(1.), scrollbar.center().y);
+
 	visual.simulate_click(start, Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let unscrolled = visual.debug_bounds("code-preview-1").unwrap();
 	let middle = scrollbar.center();
+
 	visual.simulate_click(middle, Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let sought = visual.debug_bounds("code-preview-1").unwrap();
+
 	assert!(sought.left() < unscrolled.left());
+
 	visual.simulate_mouse_down(middle, MouseButton::Left, Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let grabbed = visual.debug_bounds("code-preview-1").unwrap();
+
 	assert!((grabbed.left() - sought.left()).abs() <= gpui::px(1.));
+
 	let dragged = gpui::point(middle.x + gpui::px(40.), middle.y - gpui::px(10.));
+
 	visual.simulate_mouse_move(dragged, MouseButton::Left, Default::default());
 	visual.simulate_mouse_up(dragged, MouseButton::Left, Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("code-preview-1").unwrap().left() < grabbed.left());
+
 	let wrap = visual.debug_bounds("wrap-code-code-preview-1").unwrap();
 	let copy_before_wrap = visual.debug_bounds("copy-code-code-preview-1").unwrap();
+
 	visual.simulate_click(wrap.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let wrapped = visual.debug_bounds("code-viewport-code-preview-1").unwrap();
+
 	assert!(wrapped.size.height > nowrap.size.height);
 	assert!(visual.debug_bounds("code-preview-1").unwrap().right() <= wrapped.right());
 	assert!(visual.debug_bounds("code-scrollbar-code-preview-1").is_none());
 	assert!(visual.debug_bounds("wrap-code-code-preview-1").is_some());
 
 	let button = visual.debug_bounds("copy-code-code-preview-1").unwrap();
+
 	assert_eq!(copy_before_wrap.right(), button.right());
+
 	visual.simulate_click(button.center(), Default::default());
 	visual.update(|_, cx| {
 		assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(code));

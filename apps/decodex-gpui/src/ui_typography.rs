@@ -2,10 +2,21 @@
 
 use std::cell::RefCell;
 
-use gpui::{App, Pixels, SharedString, px};
+use gpui::{App, Pixels, SharedString};
 use serde::{Deserialize, Serialize};
 
-use super::{BODY_SIZE, CODE_BLOCK_SIZE, CODE_FONT_FAMILY, FONT_FAMILY};
+use crate::{
+	ui_preferences,
+	ui_theme::{BODY_SIZE, CODE_BLOCK_SIZE, CODE_FONT_FAMILY, FONT_FAMILY},
+};
+
+thread_local! {
+	static APPEARANCE: RefCell<Appearance> = RefCell::new(
+		ui_preferences::string(KEY, None)
+			.as_deref()
+			.map_or_else(Appearance::default, Appearance::decode),
+	);
+}
 
 const KEY: &str = "DecodexTypography";
 
@@ -15,7 +26,6 @@ pub(crate) enum Role {
 	Text,
 	Code,
 }
-
 impl Role {
 	pub(crate) const ALL: [Self; 2] = [Self::Text, Self::Code];
 
@@ -71,14 +81,6 @@ struct Appearance {
 	text: FontOverride,
 	code: FontOverride,
 }
-
-#[derive(Default, Deserialize, Serialize)]
-#[serde(default)]
-struct FontOverride {
-	family: Option<SharedString>,
-	size: Option<f32>,
-}
-
 impl Appearance {
 	fn get(&self, role: Role) -> &FontOverride {
 		match role {
@@ -99,12 +101,11 @@ impl Appearance {
 	}
 }
 
-thread_local! {
-	static APPEARANCE: RefCell<Appearance> = RefCell::new(
-		crate::ui_preferences::string(KEY, None)
-			.as_deref()
-			.map_or_else(Appearance::default, Appearance::decode),
-	);
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct FontOverride {
+	family: Option<SharedString>,
+	size: Option<f32>,
 }
 
 pub(crate) fn font(role: Role) -> FontPreference {
@@ -144,11 +145,11 @@ pub(crate) fn text_scale() -> f32 {
 
 /// Scale the app's existing type hierarchy from the user's normal font size.
 pub(crate) fn text_size(base: f32) -> Pixels {
-	px(base * text_scale())
+	gpui::px(base * text_scale())
 }
 
 pub(crate) fn control_height(base: f32) -> Pixels {
-	text_size(base).max(px(base))
+	text_size(base).max(gpui::px(base))
 }
 
 pub(crate) fn code_size(base: f32) -> Pixels {
@@ -160,7 +161,7 @@ pub(crate) fn code_size(base: f32) -> Pixels {
 			.unwrap_or(CODE_BLOCK_SIZE)
 	});
 
-	px(base * size / CODE_BLOCK_SIZE)
+	gpui::px(base * size / CODE_BLOCK_SIZE)
 }
 
 pub(crate) fn set_family(role: Role, family: Option<SharedString>, cx: &mut App) {
@@ -185,14 +186,16 @@ fn update(cx: &mut App, change: impl FnOnce(&mut Appearance)) {
 		change(appearance);
 
 		let value = serde_json::to_string(appearance).expect("serialize typography preferences");
-		crate::ui_preferences::string(KEY, Some(&value));
+
+		ui_preferences::string(KEY, Some(&value));
 	});
+
 	cx.refresh_windows();
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{Appearance, Role};
+	use crate::ui_theme::typography::{Appearance, Role};
 
 	#[test]
 	fn font_preferences_retain_each_role_and_default_missing_fields() {
@@ -204,6 +207,7 @@ mod tests {
 		assert!(preferences.get(Role::Code).size.is_none());
 
 		let saved = serde_json::to_string(&preferences).unwrap();
+
 		assert_eq!(Appearance::decode(&saved).get(Role::Text).size, Some(18.5));
 		assert!(Appearance::decode("invalid").get(Role::Text).size.is_none());
 	}

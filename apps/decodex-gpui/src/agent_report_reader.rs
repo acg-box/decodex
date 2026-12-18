@@ -1,14 +1,19 @@
 //! Open a report from the original reply in the desktop document overlay.
-use super::{
-	AgentSurface, AnyElement, Context, Div, FluentBuilder, InteractiveElement, IntoElement,
-	ParentElement, SharedString, SmoothScrollArea, StatefulInteractiveElement, Styled, Symbol,
-	markdown, note, reader_title, reading_body,
-};
-use crate::shell::agent_surface::OpenReport;
 use std::{
-	io::{self, ErrorKind, Read},
+	fs::File,
+	io::{Error, ErrorKind, Read as _, Result},
 	path::{Path, PathBuf},
 	sync::Arc,
+};
+
+use crate::shell::agent_surface::{
+	OpenReport, ReportOpened,
+	selectable_text::SelectableText,
+	work_board::workbench::collaboration::reader::{
+		self, AgentSurface, AnyElement, Context, Div, FluentBuilder, InteractiveElement,
+		IntoElement, ParentElement, SharedString, SmoothScrollArea, StatefulInteractiveElement,
+		Styled, Symbol, markdown,
+	},
 };
 
 impl AgentSurface {
@@ -34,24 +39,29 @@ impl AgentSurface {
 					&& report.path == current
 				{
 					report.content = Some(result);
+
 					cx.notify();
 				}
 			});
 		});
+
 		self.report =
 			Some(OpenReport { path, content: None, scroll: Default::default(), _read: task });
-		cx.emit(crate::shell::agent_surface::ReportOpened);
+
+		cx.emit(ReportOpened);
 		cx.notify();
 	}
 
 	pub(in crate::shell) fn close_report(&mut self, cx: &mut Context<Self>) {
 		self.report = None;
+
 		cx.notify();
 	}
 
 	pub(in crate::shell) fn render_report(&self, cx: &mut Context<Self>) -> AnyElement {
 		let Some(report) = &self.report else { return gpui::div().into_any_element() };
 		let key = SharedString::from(format!("document-reader-{}", report.path.display()));
+
 		gpui::div()
 			.size_full()
 			.min_w_0()
@@ -85,7 +95,7 @@ impl AgentSurface {
 	fn document_reader(
 		&self,
 		path: &Path,
-		content: Option<&io::Result<Arc<str>>>,
+		content: Option<&Result<Arc<str>>>,
 		cx: &mut Context<Self>,
 	) -> Div {
 		let title = path.file_name().unwrap_or_default().to_string_lossy();
@@ -94,16 +104,17 @@ impl AgentSurface {
 			&& content
 				.and_then(|c| c.as_ref().ok())
 				.is_some_and(|text| text.trim_start().starts_with("# "));
-		let mut body = reading_body().when(!has_heading, |body| body.child(reader_title(&title)));
+		let mut body = reader::reading_body()
+			.when(!has_heading, |body| body.child(reader::reader_title(&title)));
+
 		match content {
 			Some(Ok(text)) if text.trim().is_empty() =>
-				body = body.child(note("This document is empty.")),
+				body = body.child(reader::note("This document is empty.")),
 			Some(Ok(text)) if plain =>
-				body =
-					body.child(crate::shell::agent_surface::selectable_text::SelectableText::plain(
-						"reference-plain-document".into(),
-						text.to_string(),
-					)),
+				body = body.child(SelectableText::plain(
+					"reference-plain-document".into(),
+					text.to_string(),
+				)),
 			Some(Ok(text)) =>
 				body = body.child(markdown::render(
 					text,
@@ -118,7 +129,8 @@ impl AgentSurface {
 						"Decodex does not have permission to read this file.".into(),
 					_ => error.to_string(),
 				};
-				body = body.child(note(&message)).child(self.reference_link(
+
+				body = body.child(reader::note(&message)).child(self.reference_link(
 					"reference-retry-document".into(),
 					"Try again",
 					Symbol::Restore,
@@ -126,14 +138,17 @@ impl AgentSurface {
 					cx,
 				));
 			},
-			None => body = body.child(note("Opening document…")),
+			None => body = body.child(reader::note("Opening document…")),
 		}
+
 		if content
 			.is_some_and(|result| matches!(result, Err(err) if err.kind() == ErrorKind::NotFound))
 		{
 			return body;
 		}
+
 		let file = path.to_owned();
+
 		body.child(self.reference_link(
 			"reference-show-file".into(),
 			if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" },
@@ -144,22 +159,30 @@ impl AgentSurface {
 	}
 }
 
-fn read_document(path: &Path) -> io::Result<Arc<str>> {
-	const LIMIT: u64 = 2 * 1024 * 1024;
+fn read_document(path: &Path) -> Result<Arc<str>> {
+	const LIMIT: u64 = 2 * 1_024 * 1_024;
+
 	let metadata = path.metadata()?;
+
 	if !metadata.is_file() {
-		return Err(io::Error::new(ErrorKind::InvalidInput, "This path is not a regular file."));
+		return Err(Error::new(ErrorKind::InvalidInput, "This path is not a regular file."));
 	}
+
 	let size_error = "This document is too large for an inline preview.";
+
 	if metadata.len() > LIMIT {
-		return Err(io::Error::new(ErrorKind::InvalidData, size_error));
+		return Err(Error::new(ErrorKind::InvalidData, size_error));
 	}
+
 	let mut bytes = Vec::with_capacity(metadata.len() as usize);
-	std::fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
+
+	File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
+
 	if bytes.len() as u64 > LIMIT {
-		return Err(io::Error::new(ErrorKind::InvalidData, size_error));
+		return Err(Error::new(ErrorKind::InvalidData, size_error));
 	}
-	String::from_utf8(bytes).map(Arc::from).map_err(|_| {
-		io::Error::new(ErrorKind::InvalidData, "This file does not contain UTF-8 text.")
-	})
+
+	String::from_utf8(bytes)
+		.map(Arc::from)
+		.map_err(|_| Error::new(ErrorKind::InvalidData, "This file does not contain UTF-8 text."))
 }

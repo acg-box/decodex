@@ -1,5 +1,4 @@
 //! A global Dock that expands into one bounded work canvas.
-use crate::ui_theme::typography;
 use gpui::{AnyElement, Div, KeyDownEvent, Stateful, prelude::FluentBuilder as _};
 
 use crate::{
@@ -8,7 +7,7 @@ use crate::{
 		Role, SharedString, StatefulInteractiveElement, Styled, dock, graph::Node,
 		handoffs::Handoff, panel_controls::Panel, ui_theme::TEXT_MUTED,
 	},
-	ui_theme,
+	ui_theme::{self, typography},
 };
 
 impl AgentSurface {
@@ -215,7 +214,6 @@ impl AgentSurface {
 				.text_ellipsis()
 				.child(self.work_label(work)),
 		);
-
 		let mut actions = ui_theme::inline_action_group().child(self.workspace_action(
 			"dock-open-source".into(),
 			"Open conversation".into(),

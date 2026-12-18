@@ -1,9 +1,7 @@
 //! Durable authorization for native live voice. Signaling stays in runtime memory.
 use rusqlite::{self, OptionalExtension as _, TransactionBehavior};
 
-use crate::{
-	DatabaseError, SqliteStore, StoreError, agent_process, agent_prompt_edit, error::sqlite_error,
-};
+use crate::{DatabaseError, SqliteStore, StoreError, agent_process, agent_prompt_edit, error};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentVoiceCall {
@@ -32,13 +30,13 @@ impl SqliteStore {
 		}
 
 		self.run(move |connection| {
-            let work:String=connection.query_row("SELECT work_id FROM agent_voice_calls WHERE session_id=?1",[&session],|r|r.get(0)).map_err(sqlite_error)?;
+            let work:String=connection.query_row("SELECT work_id FROM agent_voice_calls WHERE session_id=?1",[&session],|r|r.get(0)).map_err(error::sqlite_error)?;
             let source=serde_json::json!(["voice_transcript",session,sequence]).to_string();
             let payload=serde_json::json!({"text":text,"source":"voice","complete":complete}).to_string();
             let now=crate::unix_micros()?;
 
             connection.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros)
-                VALUES(?1,?2,?3,?4,?5,'resolved','Recorded live voice transcript.',?5)",rusqlite::params![source,work,format!("voice_{role}"),payload,now]).map_err(sqlite_error)?;
+                VALUES(?1,?2,?3,?4,?5,'resolved','Recorded live voice transcript.',?5)",rusqlite::params![source,work,format!("voice_{role}"),payload,now]).map_err(error::sqlite_error)?;
 
             Ok(())
         }).await
@@ -57,17 +55,17 @@ impl SqliteStore {
 		}
 
 		self.run(move |connection| {
-            let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
+            let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
             let bound:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_work_items
                 WHERE id=?1 AND codex_thread_id=?2 AND dispatch_state IN ('idle','running'))",
-                rusqlite::params![call.work_id,call.thread_id],|r|r.get(0)).map_err(sqlite_error)?;
+                rusqlite::params![call.work_id,call.thread_id],|r|r.get(0)).map_err(error::sqlite_error)?;
 
             if !bound || !agent_process::hosts_thread(&tx,&call.work_id,&call.thread_id,&call.generation_id)?
                 || agent_prompt_edit::pending(&tx,&call.work_id)? { return Err(DatabaseError::Conflict.into()); }
 
             tx.execute("INSERT INTO agent_voice_calls(session_id,work_id,thread_id,generation_id,baseline_turn_id,created_at_micros)
-                VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![call.session_id,call.work_id,call.thread_id,call.generation_id,call.baseline_turn_id,crate::unix_micros()?]).map_err(sqlite_error)?;
-            tx.commit().map_err(sqlite_error)?;
+                VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![call.session_id,call.work_id,call.thread_id,call.generation_id,call.baseline_turn_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
+            tx.commit().map_err(error::sqlite_error)?;
 
             Ok(())
         }).await
@@ -77,14 +75,14 @@ impl SqliteStore {
 	/// Discard calls with no transcript. Already-started task ownership remains intact.
 	pub async fn close_agent_voice_call(&self, session_id: String) -> Result<(), StoreError> {
 		self.run(move |connection| {
-			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
+			let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
 			let changed = tx
 				.execute(
 					"UPDATE agent_voice_calls SET closed_at_micros=max(created_at_micros,?2)
                 WHERE session_id=?1 AND closed_at_micros IS NULL",
 					rusqlite::params![session_id, crate::unix_micros()?],
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			if changed > 1 {
 				return Err(DatabaseError::Conflict.into());
@@ -98,8 +96,8 @@ impl SqliteStore {
                         CASE WHEN json_extract(e.source_event_id,'$[0]')='voice_transcript'
                         THEN json_extract(e.source_event_id,'$[1]') END END=?1)",
 				[session_id],
-			).map_err(sqlite_error)?;
-			tx.commit().map_err(sqlite_error)?;
+			).map_err(error::sqlite_error)?;
+			tx.commit().map_err(error::sqlite_error)?;
 
 			Ok(())
 		})
@@ -114,7 +112,7 @@ impl SqliteStore {
 					"SELECT session_id,work_id,thread_id,generation_id,baseline_turn_id
                 FROM agent_voice_calls WHERE closed_at_micros IS NULL ORDER BY created_at_micros",
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			query
 				.query_map([], |row| {
@@ -126,9 +124,9 @@ impl SqliteStore {
 						baseline_turn_id: row.get(4)?,
 					})
 				})
-				.map_err(sqlite_error)?
+				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
-				.map_err(sqlite_error)
+				.map_err(error::sqlite_error)
 				.map_err(Into::into)
 		})
 		.await
@@ -147,26 +145,26 @@ impl SqliteStore {
 		}
 
 		self.run(move |connection| {
-            let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
+            let tx=connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(error::sqlite_error)?;
             let work:Option<String>=tx.query_row("SELECT work_id FROM agent_voice_calls
                 WHERE thread_id=?1 AND generation_id=?2 ORDER BY created_at_micros DESC LIMIT 1",
-                rusqlite::params![thread,generation],|row|row.get(0)).optional().map_err(sqlite_error)?;
+                rusqlite::params![thread,generation],|row|row.get(0)).optional().map_err(error::sqlite_error)?;
             let Some(work)=work else {return Ok(false)};
             let old:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_voice_observed_turns WHERE generation_id=?1 AND thread_id=?2 AND turn_id=?3)
-                OR EXISTS(SELECT 1 FROM agent_voice_calls WHERE generation_id=?1 AND thread_id=?2 AND baseline_turn_id=?3)",rusqlite::params![generation,thread,turn],|r|r.get(0)).map_err(sqlite_error)?;
+                OR EXISTS(SELECT 1 FROM agent_voice_calls WHERE generation_id=?1 AND thread_id=?2 AND baseline_turn_id=?3)",rusqlite::params![generation,thread,turn],|r|r.get(0)).map_err(error::sqlite_error)?;
 
             if old {return Ok(false)}
 
-            tx.execute("INSERT INTO agent_voice_observed_turns VALUES(?1,?2,?3)",rusqlite::params![generation,thread,turn]).map_err(sqlite_error)?;
+            tx.execute("INSERT INTO agent_voice_observed_turns VALUES(?1,?2,?3)",rusqlite::params![generation,thread,turn]).map_err(error::sqlite_error)?;
 
-            let (state,active):(String,Option<String>)=tx.query_row("SELECT dispatch_state,active_turn_id FROM agent_work_items WHERE id=?1",[&work],|r|Ok((r.get(0)?,r.get(1)?))).map_err(sqlite_error)?;
+            let (state,active):(String,Option<String>)=tx.query_row("SELECT dispatch_state,active_turn_id FROM agent_work_items WHERE id=?1",[&work],|r|Ok((r.get(0)?,r.get(1)?))).map_err(error::sqlite_error)?;
 
-            if state=="running" && active.as_deref()==Some(&turn) {tx.commit().map_err(sqlite_error)?;return Ok(true)}
+            if state=="running" && active.as_deref()==Some(&turn) {tx.commit().map_err(error::sqlite_error)?;return Ok(true)}
             if state!="idle" {return Err(DatabaseError::Conflict.into())}
 
             tx.execute("UPDATE agent_work_items SET dispatch_state='running',active_turn_id=?2,status='open',next_check_at_micros=NULL,
-                updated_at_micros=max(updated_at_micros,?3) WHERE id=?1",rusqlite::params![work,turn,crate::unix_micros()?]).map_err(sqlite_error)?;
-            tx.commit().map_err(sqlite_error)?;
+                updated_at_micros=max(updated_at_micros,?3) WHERE id=?1",rusqlite::params![work,turn,crate::unix_micros()?]).map_err(error::sqlite_error)?;
+            tx.commit().map_err(error::sqlite_error)?;
 
             Ok(true)
         }).await

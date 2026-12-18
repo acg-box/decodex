@@ -1,8 +1,7 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use crate::{
-	StoreError,
-	error::sqlite_error,
+	EnqueueAgentEvent, StoreError, agent, error,
 	works::{self, collaboration},
 };
 use decodex_core::work::{
@@ -11,7 +10,7 @@ use decodex_core::work::{
 };
 
 pub(super) fn apply(
-	c: &rusqlite::Transaction<'_>,
+	c: &Transaction<'_>,
 	actor: &str,
 	command: WorkCommand,
 	user: bool,
@@ -36,7 +35,8 @@ pub(super) fn apply(
 			if !user {
 				return Err(works::invalid("assigning Work requires a user decision"));
 			}
-			let event = crate::EnqueueAgentEvent {
+
+			let event = EnqueueAgentEvent {
 				source_event_id: serde_json::json!(["work_assigned", work.id]).to_string(),
 				work_item_id: actor.into(),
 				event_kind: "followup_due".into(),
@@ -47,8 +47,11 @@ pub(super) fn apply(
 				})
 				.to_string(),
 			};
+
 			create(c, actor, work, user)?;
-			crate::agent::insert_event(c, event, false)?;
+
+			agent::insert_event(c, event, false)?;
+
 			Ok(())
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
@@ -75,7 +78,7 @@ fn prepare_subagent(c: &Connection, actor: &str, b: NativeContribution) -> Resul
 		return Err(works::invalid("new native contribution must be unbound"));
 	}
 
-	c.execute("INSERT INTO native_work_contributions(id,work_id,requirements_id,instruction) VALUES(?1,?2,?3,?4)",rusqlite::params![b.id,b.work_id,b.requirements_id,b.instruction]).map_err(sqlite_error)?;
+	c.execute("INSERT INTO native_work_contributions(id,work_id,requirements_id,instruction) VALUES(?1,?2,?3,?4)",rusqlite::params![b.id,b.work_id,b.requirements_id,b.instruction]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -94,11 +97,11 @@ fn bind_subagent(
 			[&contribution_id],
 			|r| Ok((r.get(0)?, r.get(1)?)),
 		)
-		.map_err(sqlite_error)?;
+		.map_err(error::sqlite_error)?;
 
 	works::owner(c, &work, actor, &revision)?;
 
-	let n=c.execute("UPDATE native_work_contributions SET child_thread_id=?2,parent_turn_id=?3,parent_item_id=?4 WHERE id=?1 AND child_thread_id IS NULL",rusqlite::params![contribution_id,child_thread_id,parent_turn_id,parent_item_id]).map_err(sqlite_error)?;
+	let n=c.execute("UPDATE native_work_contributions SET child_thread_id=?2,parent_turn_id=?3,parent_item_id=?4 WHERE id=?1 AND child_thread_id IS NULL",rusqlite::params![contribution_id,child_thread_id,parent_turn_id,parent_item_id]).map_err(error::sqlite_error)?;
 
 	if n != 1 {
 		return Err(works::conflict());
@@ -123,7 +126,7 @@ fn create(c: &Connection, actor: &str, work: Work, user: bool) -> Result<(), Sto
 
 	works::authority(c, actor, &work.requirements.source, user)?;
 
-	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(sqlite_error)?;
+	c.execute("INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES(?1,?2,?3,?4,?5,'open')",rusqlite::params![work.id,work.project_id,actor,work.title,work.requirements.id]).map_err(error::sqlite_error)?;
 
 	works::requirements(c, &work.id, &work.requirements)?;
 
@@ -147,8 +150,8 @@ fn revise(
 	works::authority(c, actor, &r.source, user)?;
 	works::requirements(c, &work_id, &r)?;
 
-	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(sqlite_error)?;
-	c.execute("UPDATE works SET requirements_id=?2,state=CASE WHEN user_hold=1 THEN 'blocked' ELSE 'open' END,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(sqlite_error)?;
+	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
+	c.execute("UPDATE works SET requirements_id=?2,state=CASE WHEN user_hold=1 THEN 'blocked' ELSE 'open' END,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -196,7 +199,7 @@ fn set_state(
 		"UPDATE works SET state=?2,reason=?3,resume_condition=?4,user_hold=?5 WHERE id=?1",
 		rusqlite::params![work_id, works::state_name(state), reason, resume_condition, user_hold],
 	)
-	.map_err(sqlite_error)?;
+	.map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -214,7 +217,7 @@ fn add_material(c: &Connection, actor: &str, material: Material) -> Result<(), S
 		"INSERT INTO work_materials VALUES(?1,?2,?3)",
 		rusqlite::params![material.id, material.work_id, works::encode(&material)?],
 	)
-	.map_err(sqlite_error)?;
+	.map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -224,7 +227,7 @@ fn record_result(c: &Connection, actor: &str, result: WorkResult) -> Result<(), 
 	works::text(&result.summary, 16_384)?;
 
 	if let Some(binding) = &result.native_contribution_id {
-		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM native_work_contributions WHERE id=?1 AND work_id=?2 AND requirements_id=?3 AND child_thread_id IS NOT NULL)",rusqlite::params![binding,result.work_id,result.requirements_id],|r|r.get::<_,bool>(0)).map_err(sqlite_error)?;
+		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM native_work_contributions WHERE id=?1 AND work_id=?2 AND requirements_id=?3 AND child_thread_id IS NOT NULL)",rusqlite::params![binding,result.work_id,result.requirements_id],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
 
 		if !valid {
 			return Err(works::invalid("native Result requires its exact bound contribution"));
@@ -256,7 +259,7 @@ fn record_result(c: &Connection, actor: &str, result: WorkResult) -> Result<(), 
 			works::encode(&result)?
 		],
 	)
-	.map_err(sqlite_error)?;
+	.map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -280,7 +283,7 @@ fn reuse_result(
 			rusqlite::params![result_id, work_id],
 			|r| r.get::<_, bool>(0),
 		)
-		.map_err(sqlite_error)?;
+		.map_err(error::sqlite_error)?;
 
 	if !belongs {
 		return Err(works::conflict());
@@ -290,7 +293,7 @@ fn reuse_result(
 		"INSERT INTO work_result_reuse VALUES(?1,?2,?3,?4)",
 		rusqlite::params![work_id, expected_requirements, result_id, assessment],
 	)
-	.map_err(sqlite_error)?;
+	.map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -316,7 +319,7 @@ fn complete(
 	works::text(&assessment.summary, 16_384)?;
 
 	for id in &assessment.result_ids {
-		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM work_results r WHERE r.id=?1 AND r.work_id=?2 AND (r.requirements_id=?3 OR EXISTS(SELECT 1 FROM work_result_reuse v WHERE v.result_id=r.id AND v.work_id=r.work_id AND v.requirements_id=?3)))",rusqlite::params![id,work_id,expected_requirements],|r|r.get::<_,bool>(0)).map_err(sqlite_error)?;
+		let valid=c.query_row("SELECT EXISTS(SELECT 1 FROM work_results r WHERE r.id=?1 AND r.work_id=?2 AND (r.requirements_id=?3 OR EXISTS(SELECT 1 FROM work_result_reuse v WHERE v.result_id=r.id AND v.work_id=r.work_id AND v.requirements_id=?3)))",rusqlite::params![id,work_id,expected_requirements],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
 
 		if !valid {
 			return Err(works::invalid(
@@ -325,13 +328,13 @@ fn complete(
 		}
 	}
 
-	let waiting=c.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_requests WHERE work_id=?1 AND required=1 AND state<>'closed')",[&work_id],|r|r.get::<_,bool>(0)).map_err(sqlite_error)?;
+	let waiting=c.query_row("SELECT EXISTS(SELECT 1 FROM collaboration_requests WHERE work_id=?1 AND required=1 AND state<>'closed')",[&work_id],|r|r.get::<_,bool>(0)).map_err(error::sqlite_error)?;
 
 	if waiting {
 		return Err(works::invalid("assess or cancel required contributions before completion"));
 	}
 
-	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(sqlite_error)?;
+	c.execute("UPDATE works SET state='completed',reason=NULL,resume_condition=NULL,assessment_json=?2 WHERE id=?1",rusqlite::params![work_id,works::encode(&assessment)?]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }

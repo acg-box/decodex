@@ -1,5 +1,5 @@
 //! Choose native context defaults without changing loaded conversations.
-#[cfg(test)] use gpui::px;
+
 use gpui::{
 	AnyElement, Div, KeyDownEvent, Role,
 	prelude::{FluentBuilder as _, InteractiveElement as _, StatefulInteractiveElement as _},
@@ -11,13 +11,18 @@ use tokio::runtime::Builder;
 #[cfg(test)] use crate::shell::agent_surface::Render;
 #[cfg(test)] use crate::shell::agent_surface::Window;
 use crate::{
-	shell::agent_surface::{
-		self, AgentActionDto, AgentClient, AgentCommandResponse, AgentSnapshotDto, AgentSurface,
-		Context, EntityId, IdempotencyKey, IntoElement, ParentElement, Styled, Task, mcp_forms,
+	settings_surface,
+	shell::{
+		agent_surface::{
+			self, AgentActionDto, AgentClient, AgentCommandResponse, AgentSnapshotDto,
+			AgentSurface, Context, EntityId, IdempotencyKey, IntoElement, ParentElement, Styled,
+			Task, mcp_forms,
+		},
+		workspace_symbols,
 	},
 	ui_feedback::{self, Feedback},
-	ui_motion::SmoothControl as _,
-	ui_theme,
+	ui_motion::{self, SmoothControl as _},
+	ui_theme::{self, WARNING},
 };
 use decodex_protocol::{
 	AgentContextFeature, AgentContextPreference, AgentContextSettingsResult, ClientFailure,
@@ -102,10 +107,12 @@ impl AgentSurface {
 		if self.context_settings.work.as_deref() != Some(work) {
 			self.context_settings.state = None;
 		}
+
 		self.context_settings.work = Some(work.into());
 		self.context_settings.epoch = self.context_settings.epoch.wrapping_add(1);
 
 		let epoch = self.context_settings.epoch;
+
 		self.context_settings.feedback = if change.is_some() {
 			Feedback::loading("Saving context…")
 		} else {
@@ -134,9 +141,11 @@ impl AgentSurface {
 				}
 
 				s.context_settings.task = None;
+
 				if s.selected.as_deref() != Some(owner.as_str()) {
 					s.context_settings.feedback.clear();
 					cx.notify();
+
 					return;
 				}
 
@@ -191,6 +200,7 @@ impl AgentSurface {
 				))
 				.into_any_element();
 		}
+
 		let Some(work) = self.selected.as_deref().filter(|_| self.native_agents.selected.is_none())
 		else {
 			return gpui::div()
@@ -206,6 +216,7 @@ impl AgentSurface {
 		if self.conversation_work().is_some_and(|work| work.codex_thread_id.is_none()) {
 			return;
 		}
+
 		if let Some(work) = self.selected.clone() {
 			self.update_context_settings(&work, None, cx);
 		}
@@ -220,6 +231,7 @@ impl AgentSurface {
 			))
 		.then(|| {
 			let owner = work.to_owned();
+
 			self.workspace_button(
 				"context-settings-retry".into(),
 				"Retry".into(),
@@ -230,6 +242,7 @@ impl AgentSurface {
 		let mut panel = ui_theme::settings_rows().child(ui_theme::settings_description(
 			"These defaults apply only to new Codex conversations.",
 		));
+
 		if let Some(retry) = retry {
 			panel = panel.child(
 				ui_theme::settings_row()
@@ -254,11 +267,13 @@ impl AgentSurface {
 					self.context_preference_row(work, preference, busy, cx).into_any_element()
 				})
 				.collect();
+
 			if preferences.iter().any(|p| is_catalog(&p.feature)) {
 				rows.push(
 					self.mcp_catalog_settings(work, preferences, busy, cx).into_any_element(),
 				);
 			}
+
 			panel = panel.child(ui_theme::settings_divided_rows(rows));
 		}
 
@@ -283,7 +298,7 @@ impl AgentSurface {
 				label.child(
 					ui_theme::settings_description(notice)
 						.debug_selector(move || notice_id.clone())
-						.text_color(ui_theme::rgb(ui_theme::WARNING)),
+						.text_color(ui_theme::rgb(WARNING)),
 				)
 			});
 
@@ -291,7 +306,7 @@ impl AgentSurface {
 			.when(is_catalog(&feature), |row| row.min_h(gpui::px(36.)).py(gpui::px(6.)))
 			.child(information)
 			.child(
-				crate::settings_surface::settings_switch(
+				settings_surface::settings_switch(
 					format!("context-choice-{key}"),
 					format!("context-knob-{key}"),
 					label,
@@ -314,9 +329,11 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Div {
 		let catalogs: Vec<_> = preferences.iter().filter(|p| is_catalog(&p.feature)).collect();
+
 		if catalogs.is_empty() {
 			return gpui::div();
 		}
+
 		let count = catalogs.len();
 		let expanded = self.context_settings.catalog_expanded;
 		let toggle = ui_theme::settings_disclosure_trigger(
@@ -339,9 +356,10 @@ impl AgentSurface {
 			"{count} {}",
 			if count == 1 { "server" } else { "servers" }
 		)))
-		.child(crate::shell::workspace_symbols::disclosure_chevron("context-mcp-chevron", expanded))
+		.child(workspace_symbols::disclosure_chevron("context-mcp-chevron", expanded))
 		.smooth();
-		ui_theme::settings_rows().child(toggle).child(crate::ui_motion::settings_disclosure(
+
+		ui_theme::settings_rows().child(toggle).child(ui_motion::settings_disclosure(
 			"context-mcp-body",
 			expanded,
 			|| {
@@ -357,6 +375,7 @@ impl AgentSurface {
 							})
 							.collect(),
 					));
+
 				ui_theme::settings_detail(rows).into_any_element()
 			},
 		))
@@ -364,17 +383,20 @@ impl AgentSurface {
 
 	fn toggle_catalog_settings(&mut self, cx: &mut Context<Self>) {
 		self.context_settings.catalog_expanded = !self.context_settings.catalog_expanded;
+
 		cx.notify();
 	}
 
 	#[cfg(any(test, feature = "visual-capture"))]
 	pub(crate) fn visual_context_settings(&mut self, expanded: bool, cx: &mut Context<Self>) {
 		let work = self.selected.clone().expect("selected fixture Agent");
+
 		if let Some(owner) =
 			self.snapshot.as_mut().and_then(|s| s.work_items.iter_mut().find(|w| w.id == work))
 		{
 			owner.codex_thread_id = Some("context-fixture".into());
 		}
+
 		let mut preferences: Vec<_> =
 			[AgentContextFeature::AsyncCompaction, AgentContextFeature::RetainClientToolOutputs]
 				.into_iter()
@@ -384,6 +406,7 @@ impl AgentSurface {
 					preference: None,
 				})
 				.collect();
+
 		preferences.extend(
 			["xcode", "node_repl", "computer-use", "openwiki", "brave"].into_iter().map(|server| {
 				AgentContextPreference {
@@ -395,6 +418,7 @@ impl AgentSurface {
 				}
 			}),
 		);
+
 		self.context_settings = Panel {
 			work: Some(work.clone()),
 			state: Some(AgentContextSettingsResult::Available {
@@ -406,6 +430,7 @@ impl AgentSurface {
 			catalog_expanded: expanded,
 			..Panel::default()
 		};
+
 		cx.notify();
 	}
 }

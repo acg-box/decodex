@@ -220,7 +220,7 @@ mod tests {
 					serde_json::json!({"result":{"data":[
 						{"type":"turnStarted","position":1,"turnId":"turn","startedAt":10},
 						{"type":"item","position":2,"turnId":"turn","item":{"type":"agentMessage","id":"answer"}},
-						{"type":"turnCompleted","position":3,"turnId":"turn","startedAt":10,"completedAt":12,"durationMs":2000,"status":"completed"}
+						{"type":"turnCompleted","position":3,"turnId":"turn","startedAt":10,"completedAt":12,"durationMs":2_000,"status":"completed"}
 					],"nextCursor":null,"activeRealtimeSessionAtPageStart":null}}),
 				),
 				(
@@ -250,6 +250,7 @@ mod tests {
 
 		assert!(matches!(client.thread_timeline_page("legacy", None, 10).await,
 			Err(ClientError::Remote(error)) if error.code == -32_601));
+
 		let page = client.thread_timeline_page("paged", None, 10).await.unwrap();
 
 		assert_eq!(
@@ -257,7 +258,7 @@ mod tests {
 			serde_json::json!([
 				{"type":"turnStarted","position":1,"turn_id":"turn","started_at":10},
 				{"type":"item","position":2,"turnId":"turn","item":{"type":"agentMessage","id":"answer"}},
-				{"type":"turnCompleted","position":3,"turn_id":"turn","started_at":10,"completed_at":12,"duration_ms":2000,"status":"completed"}
+				{"type":"turnCompleted","position":3,"turn_id":"turn","started_at":10,"completed_at":12,"duration_ms":2_000,"status":"completed"}
 			])
 		);
 		assert!(matches!(

@@ -56,7 +56,8 @@ use crate::{
 		},
 	},
 	account_service::{
-		AccountLifecycleError, AccountProcessCredential, AccountSelectionResult, AccountService,
+		self, AccountLifecycleError, AccountProcessCredential, AccountSelectionResult,
+		AccountService,
 	},
 	agent_capabilities::ModelCatalogPages,
 	native_preparation::{NativePreparation, PreparationState},
@@ -90,7 +91,7 @@ use decodex_core::{
 	ProviderAttemptId, ProviderAttemptPreparation, ProviderAttemptState, ProviderDuplicateRisk,
 	ProviderEvidenceId, ProviderEvidenceSource, ProviderPositiveEvidence, ProviderRequestId,
 	ProviderRequestKey, ProviderRequestKeys, ProviderTerminalOutcome, RuntimeSessionId,
-	RuntimeSessionState, TurnId, TurnRole,
+	RuntimeSessionState, ServiceTier, TurnId, TurnRole,
 };
 use decodex_database::{
 	self, AdmitInitialConversationTurn, ArchiveConversationOutcome, ArchiveConversationRecord,
@@ -115,7 +116,6 @@ use decodex_protocol::{
 	AgentCapabilitiesResult, AgentModelDto, ConversationExecutionOverrides,
 	ConversationUnavailableReason, HistoryText, MAX_HISTORY_INLINE_BYTES,
 };
-use execution_overrides::inherit_resume_settings;
 
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 const TURN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -132,7 +132,7 @@ const MAX_PASSWD_BUFFER_BYTES: usize = 1_024 * 1_024;
 pub(crate) struct ConversationExecutionSettings {
 	pub model: String,
 	pub reasoning_effort: Option<String>,
-	pub service_tier: decodex_core::ServiceTier,
+	pub service_tier: ServiceTier,
 }
 
 /// First ordinary Turn input. Selected settings survive pre-session recovery.
@@ -489,10 +489,9 @@ impl ConversationRuntime {
 		let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
 			return false;
 		};
-
 		let Ok(now) = i64::try_from(now.as_micros()) else { return false };
 
-		crate::account_service::account_quota_exhausted(&inspection.account, now)
+		account_service::account_quota_exhausted(&inspection.account, now)
 	}
 
 	pub(crate) async fn agent_quota_observed_after(&self, root: &str, after: i64) -> bool {
@@ -507,7 +506,7 @@ impl ConversationRuntime {
 		};
 		let Ok(now) = i64::try_from(now.as_micros()) else { return false };
 
-		crate::account_service::account_quota_observed_after(&inspection.account, after, now)
+		account_service::account_quota_observed_after(&inspection.account, after, now)
 	}
 
 	async fn select_agent_account(
@@ -521,7 +520,7 @@ impl ConversationRuntime {
 				if failure.recovery == decodex_core::AccountSelectionRecovery::RefreshQuota
 					&& let Some(account) = failure.account_id.as_ref()
 					&& let Ok(inspection) = self.inner.accounts.inspect(account).await
-					&& crate::account_service::account_quota_exhausted(&inspection.account, now)
+					&& account_service::account_quota_exhausted(&inspection.account, now)
 				{
 					return Err(AgentLaunchError::QuotaDepleted);
 				}
@@ -2676,7 +2675,7 @@ impl ConversationRuntime {
 			session.working_directory.clone(),
 			session.instructions.clone(),
 		)
-		.map(inherit_resume_settings)
+		.map(execution_overrides::inherit_resume_settings)
 		.map_err(|_| SameThreadResumeRefusal::IncompatibleThread)?;
 		let resumed =
 			self.resume_thread(&session.process, request).await.map_err(|error| match error {
@@ -6406,7 +6405,7 @@ struct LocalSession {
 	process: FencedProcess,
 	model: String,
 	reasoning_effort: Option<String>,
-	service_tier: decodex_core::ServiceTier,
+	service_tier: ServiceTier,
 	working_directory: String,
 	instructions: String,
 	next_user_sequence: i64,

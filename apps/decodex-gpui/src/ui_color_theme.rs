@@ -201,7 +201,6 @@ const GITHUB_DARK: Palette = Palette::from_colors(
 	[0xe6edf3, 0x8b949e, 0x30363d],
 	[0xa371f7, 0x58a6ff, 0x3fb950, 0xd29922, 0xf85149],
 );
-
 // Light variants use the published canvas and color ramps. UI ink is adjusted where an
 // editor's syntax or comment color would be too faint on the corresponding raised surface.
 // https://github.com/folke/tokyonight.nvim/blob/main/extras/lua/tokyonight_day.lua
@@ -456,6 +455,7 @@ impl ColorTheme {
 			Self::Solarized => (&SOLARIZED_DARK, &SOLARIZED_LIGHT),
 			Self::Github => (&GITHUB_DARK, &GITHUB_LIGHT),
 		};
+
 		match appearance {
 			Theme::Dark => dark,
 			Theme::Light => light,
@@ -577,6 +577,7 @@ impl Palette {
 		let message = mix(raised, foregrounds[0], 15);
 		let mut palette =
 			Self::from_colors([canvas, sidebar, raised, message], foregrounds, accents);
+
 		palette.text_body = mix(palette.text, palette.text_muted, 25);
 		palette.text_muted = shade(palette.text_muted, 14);
 		palette.blue = shade(palette.blue, 15);
@@ -589,6 +590,7 @@ impl Palette {
 		palette.status_success = palette.green;
 		palette.status_warning = palette.amber;
 		palette.status_error = palette.error;
+
 		palette
 	}
 
@@ -663,15 +665,6 @@ impl Palette {
 	}
 }
 
-const fn tint(rgb: u32, role: u32) -> u32 {
-	(rgb << 8) | (role & 0xff)
-}
-
-// Preserve the source hue when an editor color needs more contrast for a UI role.
-const fn shade(source: u32, percent: u32) -> u32 {
-	mix(source, 0x000000, percent)
-}
-
 /// Mix authored palette channels once, before character geometry is cached.
 pub(super) const fn mix(a: u32, b: u32, percent: u32) -> u32 {
 	const fn channel(a: u32, b: u32, percent: u32, shift: u32) -> u32 {
@@ -681,6 +674,15 @@ pub(super) const fn mix(a: u32, b: u32, percent: u32) -> u32 {
 	(channel(a, b, percent, 16) << 16)
 		| (channel(a, b, percent, 8) << 8)
 		| channel(a, b, percent, 0)
+}
+
+const fn tint(rgb: u32, role: u32) -> u32 {
+	(rgb << 8) | (role & 0xff)
+}
+
+// Preserve the source hue when an editor color needs more contrast for a UI role.
+const fn shade(source: u32, percent: u32) -> u32 {
+	mix(source, 0x000000, percent)
 }
 
 #[cfg(test)]
@@ -727,6 +729,7 @@ mod tests {
 				"{theme:?}"
 			);
 		}
+
 		assert_eq!(ColorTheme::Dracula.palette(super::Theme::Light).canvas, 0xfffbeb);
 		assert_eq!(ColorTheme::Nord.palette(super::Theme::Light).canvas, 0xeceff4);
 	}
@@ -753,6 +756,7 @@ mod tests {
 		for theme in ColorTheme::ALL {
 			for appearance in [super::Theme::Light, super::Theme::Dark] {
 				let palette = theme.palette(appearance);
+
 				for background in [
 					palette.canvas,
 					palette.composer_material >> 8,
@@ -767,6 +771,7 @@ mod tests {
 							super::Theme::Light => surface / ink,
 							super::Theme::Dark => ink / surface,
 						};
+
 						assert!(
 							contrast >= 4.5,
 							"{} {appearance:?}: {text:06x} on {background:06x}: {contrast}",

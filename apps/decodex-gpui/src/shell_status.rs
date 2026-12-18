@@ -1,5 +1,4 @@
 //! One workspace notification center with dismissible current notices.
-use crate::ui_theme::typography;
 use std::{cell::Cell, collections::HashSet, rc::Rc, sync::atomic::AtomicU8};
 
 use gpui::{
@@ -22,7 +21,7 @@ use crate::{
 	ui_preferences,
 	ui_theme::{
 		self, CHROME_CONTROL_SIZE, CONTROL_GAP, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, ERROR,
-		HOVER_FILL, LINE_STRONG, WARNING,
+		HOVER_FILL, LINE_STRONG, WARNING, typography,
 	},
 };
 use decodex_protocol::AccountProfileResult;
@@ -308,9 +307,11 @@ impl Shell {
 			(false, false) => "Activity unavailable. Try later.",
 		};
 		let mut notice = Notice::new("Account profile", detail, Recovery::Accounts);
+
 		notice.identity = self.account_profile.selected.as_ref().map(|account| {
 			format!("{}/{:?}/{detail}", account.as_str(), self.account_profile.selected_revision)
 		});
+
 		notices.push(if requires_login { notice.error() } else { notice });
 	}
 
@@ -781,10 +782,9 @@ mod tests {
 			assert!(!s.notifications(&connection, cx).iter().any(|n| n.title == "Accounts"));
 
 			s.settings_selected = shell::Destination::Accounts;
+
 			s.show_overlay(shell::WorkspaceOverlay::Settings, cx);
-
 			s.notifications(&connection, cx);
-
 			s.close_overlay(cx);
 
 			assert!(

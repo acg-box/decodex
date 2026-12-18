@@ -4,7 +4,6 @@
 #[path = "agent_task_references.rs"] mod task_references;
 #[path = "agent_composer_toolbar.rs"] mod toolbar;
 
-use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{
 	env,
 	f32::consts::{FRAC_PI_2, TAU},
@@ -28,55 +27,37 @@ use ui_theme::{
 
 #[cfg(test)] use crate::shell::agent_surface::ConversationModel;
 use crate::{
+	frame_trace, session_settings,
 	shell::{
-		AcceptSuggestion,
+		AcceptSuggestion, InterruptReply,
 		agent_surface::{
 			self, AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto,
-			AgentHistoryResult, AgentSnapshotResult, AgentSurface, ClipboardItem, ComposerInput,
-			Context, ConversationReasoningEffort, ConversationWorkingDirectory, Entity, EntityId,
-			FluentBuilder, HistoryText, IdempotencyKey, InteractiveElement, IntoElement,
-			ParentElement, Role, SharedString, SmoothControl, StatefulInteractiveElement, Styled,
-			SubmitComposer, Window, model_settings, prompts, ui_theme,
+			AgentHistoryResult, AgentSnapshotResult, AgentSurface, CatalogEvent, ClipboardItem,
+			ComposerInput, Context, ConversationReasoningEffort, ConversationWorkingDirectory,
+			Entity, EntityId, FluentBuilder, HistoryText, IdempotencyKey, InteractiveElement,
+			IntoElement, ParentElement, Role, SharedString, SmoothControl,
+			StatefulInteractiveElement, Styled, SubmitComposer, Window, model_settings, prompts,
+			ui_theme,
 			ui_theme::{
-				BODY_SIZE, COMPOSER_MATERIAL, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
-				CONVERSATION_WIDTH, ERROR, INFO, LINE_STRONG, ON_PRIMARY, PRIMARY_FILL, WARNING,
+				BODY_SIZE, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, COMPOSER_MATERIAL,
+				COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS, CONVERSATION_WIDTH, ERROR, INFO, LINE_STRONG,
+				ON_PRIMARY, POPOVER_CONTENT_PADDING, POPOVER_PADDING, PRESSED_FILL, PRIMARY_FILL,
+				TREE_ROW_HEIGHT, WARNING,
 			},
 			workspace::ARCHIVED_MESSAGE,
 		},
-		workspace_symbols,
+		shortcuts, workspace_symbols,
 		workspace_symbols::Symbol,
 	},
 	ui_feedback::{self, Feedback, Tone},
-	ui_motion,
-	ui_theme::{COMPOSER_BOTTOM_GAP, COMPOSER_TOP_GAP, CONVERSATION_INSET},
+	ui_motion::{self, HoverHint as _},
+	ui_theme::{ACCENT, COMPOSER_BOTTOM_GAP, COMPOSER_TOP_GAP, CONVERSATION_INSET, typography},
 };
 use controls::{PrimaryMark, PrimaryMode};
-use decodex_protocol::{AgentAttachmentDto, AgentModelDto};
+use decodex_protocol::{AgentAttachmentDto, AgentModelDto, NativeAgentsResult};
+use toolbar::TextToolbar;
 
 const MODEL_CONTROL_MAX_WIDTH: f32 = 220.0;
-
-pub(super) fn selection_menu(menu: Option<&str>) -> bool {
-	matches!(
-		menu,
-		Some("model" | "permissions" | "attachments" | "tasks" | "skills" | "agent-settings")
-	)
-}
-
-pub(super) fn composer_menu_trigger(menu: &str) -> &str {
-	match menu {
-		"model" | "permissions" => menu,
-		_ => "attach",
-	}
-}
-
-pub(super) fn composer_menu_width(menu: Option<&str>) -> f32 {
-	match menu {
-		Some("permissions") => 260.,
-		Some("tasks") => 280.,
-		Some("agent-settings" | "skills") => 320.,
-		_ => 224.,
-	}
-}
 
 impl AgentSurface {
 	pub(super) fn conversation_settings_button(
@@ -92,6 +73,7 @@ impl AgentSurface {
 
 		let owner = cx.entity().downgrade();
 		let open = self.composer_menu == Some("agent-settings");
+
 		Some(
 			ui_theme::inline_icon_button("conversation-settings", "Conversation settings")
 				.relative()
@@ -140,7 +122,9 @@ impl AgentSurface {
 		if self.composer_unavailable_reason().is_some() {
 			return;
 		}
+
 		self.dismiss_sidebar_preview(cx);
+
 		#[cfg(all(target_os = "macos", not(test)))]
 		if self.focus_native_message(cx) {
 			return;
@@ -492,8 +476,7 @@ impl AgentSurface {
 		capsule
 			.pb(gpui::px(COMPOSER_PRIMARY_INSET))
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
-				if crate::shell::shortcuts::matches(&crate::shell::InterruptReply, &e.keystroke, cx)
-				{
+				if shortcuts::matches(&InterruptReply, &e.keystroke, cx) {
 					if !e.is_held {
 						s.escape_interrupt(cx);
 					}
@@ -528,6 +511,7 @@ impl AgentSurface {
 					)
 					.map(|capsule| {
 						let controls = self.composer_toolbar(window, cx);
+
 						if self.voice_on_current_conversation() {
 							capsule.child(toolbar::action_row().child(editor).child(controls))
 						} else {
@@ -623,6 +607,7 @@ impl AgentSurface {
 		} else {
 			Some(self.connection_notice(reason, cx))
 		};
+
 		capsule.justify_center().child(
 			gpui::div()
 				.id("composer-blocked")
@@ -672,10 +657,13 @@ impl AgentSurface {
 				},
 			));
 		}
+
 		let menu = self.composer_menu.or(self.composer_menu_content);
+
 		if !selection_menu(menu) {
 			return gpui::div().absolute();
 		}
+
 		let settings = menu == Some("agent-settings");
 		let anchor = if settings {
 			self.conversation_settings_anchor.map(|(bounds, _)| bounds)
@@ -688,25 +676,27 @@ impl AgentSurface {
 		let Some(content) = self.composer_options(cx) else {
 			return gpui::div().absolute();
 		};
-		let padding = gpui::px(ui_theme::POPOVER_PADDING);
+		let padding = gpui::px(POPOVER_PADDING);
 		let (alignment, position) = if settings {
 			(
 				Anchor::TopRight,
 				gpui::point(
 					anchor.right() + padding,
-					anchor.bottom() + gpui::px(ui_theme::POPOVER_GAP) - padding,
+					anchor.bottom() + gpui::px(crate::shell::agent_surface::ui_theme::POPOVER_GAP)
+						- padding,
 				),
 			)
 		} else {
 			(Anchor::BottomLeft, gpui::point(anchor.left() - padding, anchor.top()))
 		};
+
 		gpui::div().absolute().inset_0().child(
 			gpui::deferred(
 				gpui::anchored().anchor(alignment).snap_to_window().position(position).child(
 					// Match the native panel's surface width; the arrival wrapper also
 					// reserves an outer gutter for its shadow.
 					gpui::div()
-						.w(gpui::px(composer_menu_width(menu) + ui_theme::POPOVER_PADDING * 2.))
+						.w(gpui::px(composer_menu_width(menu) + POPOVER_PADDING * 2.))
 						.child(ui_motion::popover(
 							"composer-popover-motion",
 							self.composer_menu.is_some(),
@@ -767,11 +757,14 @@ impl AgentSurface {
 				"Conversation details",
 				|s, cx| {
 					s.composer_menu = None;
+
 					if let Some(work) = s.selected.clone() {
 						s.workspace.details_visible = true;
+
 						s.workspace.details_focus_requested.set(true);
 						s.open_recap(&work, cx);
 					}
+
 					cx.notify();
 				},
 				cx,
@@ -782,7 +775,7 @@ impl AgentSurface {
 				"Manage Assistant speed…",
 				|s, cx| {
 					s.dismiss_composer_menu(cx);
-					cx.emit(agent_surface::CatalogEvent::OpenAgentSettings);
+					cx.emit(CatalogEvent::OpenAgentSettings);
 				},
 				cx,
 			))
@@ -805,6 +798,7 @@ impl AgentSurface {
 				if self.steer { "Add to the current turn" } else { "Send after the current turn" },
 				|s, cx| {
 					s.steer = !s.steer;
+
 					cx.notify();
 				},
 				cx,
@@ -825,7 +819,7 @@ impl AgentSurface {
 						.text_size(typography::text_size(11.))
 						.text_color(crate::ui_theme::rgb(TEXT_MUTED))
 						.child(match &self.native_agents.detail {
-							Some(decodex_protocol::NativeAgentsResult::Conversation {
+							Some(NativeAgentsResult::Conversation {
 								permission_mode,
 								model,
 								reasoning_effort,
@@ -835,9 +829,10 @@ impl AgentSurface {
 								let permissions = permission_mode
 									.map_or("Permissions not reported", |mode| mode.label());
 								let speed = match service_tier.as_deref() {
-									Some(tier) => crate::session_settings::speed_label(tier),
+									Some(tier) => session_settings::speed_label(tier),
 									None => "Speed not reported",
 								};
+
 								format!(
 									"{} ({}, {permissions}, {speed})",
 									model.as_deref().unwrap_or("Model unknown"),
@@ -877,13 +872,14 @@ impl AgentSurface {
 		if let Some(controls) = self.dictation_controls(window, cx) {
 			return toolbar::action_row().child(controls).into_any_element();
 		}
+
 		if self.voice_on_current_conversation()
 			&& let Some(controls) = self.voice_toolbar(cx)
 		{
 			return controls;
 		}
 
-		toolbar::TextToolbar::new(self, cx).into_any_element()
+		TextToolbar::new(self, cx).into_any_element()
 	}
 
 	pub(super) fn composer_control(
@@ -927,6 +923,7 @@ impl AgentSurface {
 				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, window, cx| {
 					if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
 						action(s, window, cx);
+
 						cx.stop_propagation();
 					}
 				}))
@@ -1035,7 +1032,7 @@ impl AgentSurface {
 				)
 			})
 			.when(["model", "attach", "permissions"].contains(&id), |d| {
-				d.active(|d| d.bg(ui_theme::rgba(ui_theme::PRESSED_FILL)))
+				d.active(|d| d.bg(ui_theme::rgba(PRESSED_FILL)))
 			})
 	}
 
@@ -1057,6 +1054,7 @@ impl AgentSurface {
 				|| format!("Speed: {}", self.composer_speed_label(cx)),
 				|speed| speed.notice(),
 			);
+
 			format!("Model and reasoning: {label}\n{detail}")
 		} else if id == "permissions" && label != "Permissions" {
 			format!("Permissions: {label}")
@@ -1145,8 +1143,10 @@ impl AgentSurface {
 		if self.composer_models(cx).is_none() {
 			return gpui::div().text_ellipsis().child(label).into_any_element();
 		}
+
 		let available = self.composer_model_value(cx).is_some();
 		let speed = self.composer_turn_speed(cx).map(|speed| speed.selection);
+
 		gpui::div()
 			.flex()
 			.items_center()
@@ -1157,14 +1157,14 @@ impl AgentSurface {
 			.when_some(
 				speed.as_ref().filter(|speed| !speed.is_fallback()).and_then(|speed| {
 					let tier = speed.effective.clone();
-					crate::session_settings::speed_symbol(tier.as_str())
-						.map(|symbol| (tier, symbol))
+
+					session_settings::speed_symbol(tier.as_str()).map(|symbol| (tier, symbol))
 				}),
 				|d, (tier, symbol)| {
 					d.child(
 						gpui::div()
 							.debug_selector(move || format!("model-speed-{}", tier.as_str()))
-							.text_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
+							.text_color(crate::ui_theme::rgb(ACCENT))
 							.child(workspace_symbols::icon(symbol)),
 					)
 				},
@@ -1188,10 +1188,7 @@ impl AgentSurface {
 						.gap(gpui::px(3.))
 						.text_color(ui_theme::rgb(WARNING))
 						.child(Tone::Warning.icon())
-						.child(
-							crate::session_settings::speed_label(speed.effective.as_str())
-								.to_owned(),
-						),
+						.child(session_settings::speed_label(speed.effective.as_str()).to_owned()),
 				)
 			})
 			.into_any_element()
@@ -1201,18 +1198,17 @@ impl AgentSurface {
 		if name == "model" && self.composer_models(cx).is_none() {
 			return;
 		}
+
 		let header_changed =
 			name == "agent-settings" || self.composer_menu == Some("agent-settings");
+
 		self.escape_stop = None;
 
 		let same_menu = self.composer_menu == Some(name);
 
 		self.composer_menu = if same_menu { None } else { Some(name) };
-		crate::frame_trace::popup_event(
-			"selection",
-			self.composer_menu,
-			self.composer_menu.is_some(),
-		);
+
+		frame_trace::popup_event("selection", self.composer_menu, self.composer_menu.is_some());
 
 		if self.composer_menu.is_some() {
 			self.composer_menu_content = self.composer_menu;
@@ -1227,6 +1223,7 @@ impl AgentSurface {
 		}
 
 		self.notify_composer_controls(cx);
+
 		if header_changed {
 			cx.notify();
 		}
@@ -1234,10 +1231,12 @@ impl AgentSurface {
 
 	pub(super) fn dismiss_composer_menu(&mut self, cx: &mut Context<Self>) {
 		let header_changed = self.composer_menu.take() == Some("agent-settings");
+
 		self.effort_drag = None;
 		self.effort_pointer = None;
 
 		self.notify_composer_controls(cx);
+
 		if header_changed {
 			cx.notify();
 		}
@@ -1248,6 +1247,7 @@ impl AgentSurface {
 		if self.notify_native_composer_controls(cx) {
 			return;
 		}
+
 		cx.notify();
 	}
 
@@ -1285,7 +1285,7 @@ impl AgentSurface {
 
 					s.dismiss_composer_menu(cx);
 				}))
-				.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+				.p(gpui::px(POPOVER_CONTENT_PADDING))
 				.w_full()
 				.flex()
 				.flex_col()
@@ -1298,10 +1298,12 @@ impl AgentSurface {
 					self.permission_options(cx)
 				} else if menu == "agent-settings" {
 					let height = self.conversation_settings_anchor.map_or(320., |(_, below)| {
-						let insets = ui_theme::POPOVER_GAP
-							+ 2. * (ui_theme::POPOVER_PADDING + ui_theme::POPOVER_CONTENT_PADDING);
+						let insets = crate::shell::agent_surface::ui_theme::POPOVER_GAP
+							+ 2. * (POPOVER_PADDING + POPOVER_CONTENT_PADDING);
+
 						(f32::from(below) - insets).clamp(1., 480.)
 					});
+
 					gpui::div()
 						.id("agent-settings-scroll")
 						.debug_selector(|| "conversation-settings-popover".into())
@@ -1321,6 +1323,7 @@ impl AgentSurface {
 	fn model_options(&self, models: &[AgentModelDto], cx: &mut Context<Self>) -> AnyElement {
 		let speed = self.composer_turn_speed(cx);
 		let source = speed.as_ref().map_or("Default", |speed| speed.source.label());
+
 		gpui::div()
 			.id("model-options")
 			.debug_selector(|| "model-options".into())
@@ -1339,7 +1342,7 @@ impl AgentSurface {
 						gpui::div()
 							.w_full()
 							.flex()
-							.px(gpui::px(ui_theme::POPOVER_PADDING))
+							.px(gpui::px(POPOVER_PADDING))
 							.child(self.service_tier_picker(cx)),
 					)
 					.child(
@@ -1351,10 +1354,10 @@ impl AgentSurface {
 							.flex()
 							.items_center()
 							.justify_between()
-							.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
-							.px(gpui::px(ui_theme::POPOVER_PADDING))
-							.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-							.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+							.h(gpui::px(TREE_ROW_HEIGHT))
+							.px(gpui::px(POPOVER_PADDING))
+							.text_size(typography::text_size(COMPACT_BODY_SIZE))
+							.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
 							.child(
 								gpui::div().text_color(ui_theme::rgb(TEXT_MUTED)).child("Source"),
 							)
@@ -1371,10 +1374,10 @@ impl AgentSurface {
 							.flex()
 							.items_center()
 							.gap(gpui::px(6.))
-							.px(gpui::px(ui_theme::POPOVER_PADDING))
+							.px(gpui::px(POPOVER_PADDING))
 							.py(gpui::px(3.))
-							.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-							.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+							.text_size(typography::text_size(COMPACT_BODY_SIZE))
+							.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
 							.text_color(ui_theme::rgb(WARNING))
 							.child(Tone::Warning.icon())
 							.child(gpui::div().flex_1().min_w_0().child(speed.notice())),
@@ -1411,8 +1414,8 @@ impl AgentSurface {
 
 			self.mark_effort_intent(cx);
 		}
-		self.remember_composer_execution(cx);
 
+		self.remember_composer_execution(cx);
 		self.save_draft_document(cx);
 		cx.notify();
 	}
@@ -1420,9 +1423,11 @@ impl AgentSurface {
 	pub(super) fn usage_line(&self, _cx: &mut Context<Self>) -> Option<AnyElement> {
 		let context = self.context_usage_line();
 		let cost = self.conversation_cost();
+
 		if context.is_none() && cost.is_none() {
 			return None;
 		}
+
 		Some(
 			gpui::div()
 				.debug_selector(|| "composer-usage-line".into())
@@ -1634,6 +1639,29 @@ impl AgentSurface {
 	}
 }
 
+pub(super) fn selection_menu(menu: Option<&str>) -> bool {
+	matches!(
+		menu,
+		Some("model" | "permissions" | "attachments" | "tasks" | "skills" | "agent-settings")
+	)
+}
+
+pub(super) fn composer_menu_trigger(menu: &str) -> &str {
+	match menu {
+		"model" | "permissions" => menu,
+		_ => "attach",
+	}
+}
+
+pub(super) fn composer_menu_width(menu: Option<&str>) -> f32 {
+	match menu {
+		Some("permissions") => 260.,
+		Some("tasks") => 280.,
+		Some("agent-settings" | "skills") => 320.,
+		_ => 224.,
+	}
+}
+
 #[cfg(any(test, target_os = "macos"))]
 pub(super) fn composer_menu_bounds(
 	anchor: gpui::Bounds<gpui::Pixels>,
@@ -1767,19 +1795,38 @@ fn context_ring(fraction: f32) -> impl IntoElement {
 mod tests {
 	use std::{fs, thread};
 
-	use crate::ui_theme;
 	use gpui::AppContext as _;
 
-	use crate::shell::agent_surface::{
-		composer::{
-			AgentActionDto, AgentDispatchStateDto, AgentSnapshotResult, AgentSurface,
-			ConversationModel, ConversationReasoningEffort, EntityId, HistoryText,
+	use crate::{
+		shell::{
+			agent_surface::{
+				composer::{
+					AgentActionDto, AgentDispatchStateDto, AgentSnapshotResult, AgentSurface,
+					ConversationModel, ConversationReasoningEffort, EntityId, HistoryText,
+				},
+				native_timeline::Binding,
+				speed::Source,
+			},
+			tests,
 		},
-		native_timeline::Binding,
+		ui_theme,
 	};
 	use decodex_protocol::{
-		AgentCapabilitiesResult, AgentModelDto, AgentTimelineContent, AgentTimelineEntry,
+		AgentCapabilitiesResult, AgentModelDto, AgentServiceTierDto, AgentTimelineContent,
+		AgentTimelineEntry, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier,
+		ServiceTier,
 	};
+
+	struct IsolatedComposer(gpui::Entity<AgentSurface>);
+	impl gpui::Render for IsolatedComposer {
+		fn render(
+			&mut self,
+			window: &mut gpui::Window,
+			cx: &mut gpui::Context<Self>,
+		) -> impl gpui::IntoElement {
+			self.0.update(cx, |s, cx| s.render_composer_capsule(false, window, cx))
+		}
+	}
 
 	fn model_catalog() -> AgentCapabilitiesResult {
 		AgentCapabilitiesResult::Available {
@@ -1806,44 +1853,58 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		cx.update(crate::shell::bind_keys);
+
 		let (shell, visual) = cx.add_window_view(|window, cx| {
 			crate::shell::Shell::new(window, cx, crate::client_lifecycle::ConnectionView::Stopped)
 		});
 		let surface = shell.read_with(visual, |s, _| s.agent.clone());
+
 		surface.update(visual, |s, cx| s.visual_workspace_fixture(cx));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let selected = surface.read_with(visual, |s, _| s.selected.clone());
 		let trigger = visual.debug_bounds("conversation-settings").expect("header settings button");
+
 		visual.simulate_click(trigger.center(), Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		let panel = visual.debug_bounds("conversation-settings-popover").expect("settings panel");
+
 		assert!(panel.top() >= trigger.bottom());
+
 		surface.read_with(visual, |s, _| {
 			assert_eq!(s.composer_menu, Some("agent-settings"));
 			assert_eq!(s.selected, selected);
 			assert!(!s.workspace.setup_expanded);
 		});
 		visual.simulate_click(trigger.center(), Default::default());
+
 		assert!(surface.read_with(visual, |s, _| s.composer_menu.is_none()));
 	}
 
 	#[gpui::test]
 	fn expanded_composer_menu_suppresses_its_trigger_tooltip(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			cx.notify();
 		});
+
 		for open in [false, true, false] {
 			surface.update(visual, |s, cx| {
 				s.composer_menu = open.then_some("attachments");
 				s.composer_menu_content = Some("attachments");
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_frame);
+
 			let trigger = visual.debug_bounds("composer-attach").expect("plus menu trigger");
+
 			visual.simulate_mouse_move(
 				gpui::point(gpui::px(2.), gpui::px(2.)),
 				None,
@@ -1853,6 +1914,7 @@ mod tests {
 			visual.executor().advance_clock(std::time::Duration::from_secs(1));
 			visual.run_until_parked();
 			visual.update(crate::ui_frame::draw_frame);
+
 			assert_eq!(visual.debug_bounds("hover-hint-surface").is_some(), !open);
 		}
 	}
@@ -1860,23 +1922,32 @@ mod tests {
 	#[gpui::test]
 	fn plus_menu_rows_use_the_available_width_and_one_alignment(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let selected = s.selected.clone();
+
 			if let Some(work) = s.snapshot.as_mut().and_then(|snapshot| {
 				snapshot.work_items.iter_mut().find(|work| Some(&work.id) == selected.as_ref())
 			}) {
 				work.codex_thread_id = Some("test-thread".into());
 			}
+
 			s.composer_menu = Some("attachments");
 			s.composer_menu_content = Some("attachments");
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		let mut previous: Option<gpui::Bounds<gpui::Pixels>> = None;
+
 		for id in [
 			"composer-attachment-item",
 			"composer-skill-item",
@@ -1886,13 +1957,16 @@ mod tests {
 			"composer-delivery",
 		] {
 			let row = visual.debug_bounds(id).unwrap();
+
 			assert!(f32::from(row.size.width) >= 200., "{id} cannot inherit an icon button width");
 			assert_eq!(row.size.height, gpui::px(crate::ui_theme::CONTROL_SIZE));
+
 			if let Some(previous) = previous {
 				assert_eq!(row.left(), previous.left());
 				assert_eq!(row.right(), previous.right());
 				assert!(row.top() >= previous.bottom());
 			}
+
 			previous = Some(row);
 		}
 		for removed in [
@@ -1903,16 +1977,22 @@ mod tests {
 		] {
 			assert!(visual.debug_bounds(removed).is_none());
 		}
+
 		let steer = surface.read_with(visual, |s, _| s.steer);
 		let delivery = visual.debug_bounds("composer-delivery").unwrap();
+
 		visual.simulate_click(delivery.center(), Default::default());
 		visual.run_until_parked();
+
 		assert_ne!(surface.read_with(visual, |s, _| s.steer), steer);
+
 		let details = visual.debug_bounds("composer-conversation-details-item").unwrap();
+
 		visual.simulate_click(details.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("work-inspection-scroll").is_some());
 		assert!(visual.debug_bounds("recap-toggle").is_some());
 	}
@@ -1922,6 +2002,7 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		struct Menu(gpui::Entity<AgentSurface>);
+
 		impl gpui::Render for Menu {
 			fn render(
 				&mut self,
@@ -1933,23 +2014,29 @@ mod tests {
 		}
 
 		let mut menu_cx = cx.clone();
-		let (shell, main) = crate::shell::tests::open_shell(cx);
+		let (shell, main) = tests::open_shell(cx);
 		let surface = shell.read_with(main, |s, _| s.agent.clone());
+
 		surface.update(main, |s, cx| s.visual_workspace_fixture(cx));
-		main.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1000.)));
+		main.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
 		main.update(crate::ui_frame::draw_frame);
 
 		let (_, menu) = menu_cx.add_window_view(|_, _| Menu(surface.clone()));
+
 		menu.update(|window, _| window.activate_window());
 		menu.run_until_parked();
 		menu.update(crate::ui_frame::draw_frame);
 		menu.update(|window, cx| assert_eq!(cx.active_window(), Some(window.window_handle())));
+
 		let option = menu.debug_bounds("composer-conversation-details-item").unwrap();
+
 		menu.simulate_click(option.center(), Default::default());
 		main.update(crate::ui_frame::draw_frame);
 		main.run_until_parked();
 		main.update(crate::ui_frame::draw_frame);
+
 		assert!(main.debug_bounds("work-inspection-scroll").is_some());
+
 		main.update(|window, cx| {
 			assert_eq!(cx.active_window(), Some(window.window_handle()));
 		});
@@ -2013,17 +2100,22 @@ mod tests {
 
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let snapshot = s.snapshot.as_mut().unwrap();
+
 			snapshot.pending_events.clear();
+
 			snapshot
 				.work_items
 				.iter_mut()
 				.find(|work| work.id == "agent")
 				.unwrap()
 				.codex_thread_id = Some("test-thread".into());
+
 			s.composer.update(cx, |input, cx| input.set_content("", cx));
 			cx.notify();
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(1_180.), gpui::px(900.)));
 		visual.update(crate::ui_frame::draw_frame);
 
@@ -2101,7 +2193,9 @@ mod tests {
 
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
-			s.capabilities = Some(model_catalog());
+
+			s.capabilities.value = Some(model_catalog());
+
 			s.composer.update(cx, |input, cx| input.set_content(&"Draft line\n".repeat(6), cx));
 
 			s.composer_menu = Some("model");
@@ -2140,65 +2234,70 @@ mod tests {
 			"composer-dictation",
 			"composer-send",
 		];
+
 		let row = visual.debug_bounds("composer-action-row").unwrap();
 		let capsule = visual.debug_bounds("agent-composer").unwrap();
 		let editor = visual.debug_bounds("composer-editor-area").unwrap();
 		let buttons = BUTTONS.map(|id| visual.debug_bounds(id).expect(id));
+
 		for (index, button) in buttons.iter().enumerate() {
 			assert_eq!(button.intersect(&row), *button, "{} is outside {row:?}", BUTTONS[index]);
 			assert!(button.size.width >= gpui::px(ui_theme::CHROME_CONTROL_SIZE));
 			assert!(buttons[..index].iter().all(|other| other.intersect(button).is_empty()));
 		}
+
 		let [attach, model, _, dictate, send] = buttons;
+
 		assert_eq!(editor.bottom(), row.top());
+
 		let leading_ink =
 			attach.left() - capsule.left() + gpui::px((ui_theme::CHROME_CONTROL_SIZE - 10.) / 2.);
+
 		assert_eq!(capsule.right() - send.right(), leading_ink);
 		assert_eq!(capsule.bottom() - send.bottom(), leading_ink);
 		assert_eq!(send.bottom(), row.bottom());
+
 		if dictate.center().y == send.center().y {
 			// The 18-point microphone mask paints about 9 points of ink.
 			let gap =
 				send.left() - dictate.right() + gpui::px((ui_theme::CHROME_CONTROL_SIZE - 9.) / 2.);
+
 			assert!((gap - leading_ink).abs() <= gpui::px(1.));
 		}
+
 		model
 	}
 
 	#[gpui::test]
 	fn narrow_sidebar_keeps_every_composer_button_inside_the_input(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, composer_fit_fixture);
 
 		for width in [1_400., ui_theme::MAIN_WINDOW_MIN_WIDTH, 1_400.] {
-			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(1000.)));
+			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(1_000.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			check_composer_buttons(visual);
+
 			if width == ui_theme::MAIN_WINDOW_MIN_WIDTH {
 				assert!(surface.read_with(visual, |s, _| s.workspace.sidebar_visible));
+
 				thread::sleep(ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
 				visual.update(crate::ui_frame::draw_current_frame);
+
 				let model = check_composer_buttons(visual);
+
 				visual.simulate_click(model.center(), Default::default());
 				surface.update(visual, |s, cx| {
 					assert_eq!(s.composer_menu, Some("model"));
+
 					s.dismiss_composer_menu(cx);
 				});
 			} else {
 				assert!(visual.debug_bounds("composer-usage-line").is_some());
 			}
-		}
-	}
-
-	struct IsolatedComposer(gpui::Entity<AgentSurface>);
-
-	impl gpui::Render for IsolatedComposer {
-		fn render(
-			&mut self,
-			window: &mut gpui::Window,
-			cx: &mut gpui::Context<Self>,
-		) -> impl gpui::IntoElement {
-			self.0.update(cx, |s, cx| s.render_composer_capsule(false, window, cx))
 		}
 	}
 
@@ -2209,10 +2308,13 @@ mod tests {
 		let (_, visual) = cx.add_window_view(|_, cx| {
 			IsolatedComposer(cx.new(|cx| {
 				let mut surface = AgentSurface::new(cx);
+
 				composer_fit_fixture(&mut surface, cx);
+
 				surface
 			}))
 		});
+
 		for (width, usage, icon, wraps) in [
 			(500., true, false, false),
 			(300., false, false, false),
@@ -2222,8 +2324,10 @@ mod tests {
 		] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(620.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let model = check_composer_buttons(visual);
 			let primary = visual.debug_bounds("composer-send").unwrap();
+
 			assert_eq!(
 				visual.debug_bounds("composer-usage-line").is_some(),
 				usage,
@@ -2239,7 +2343,9 @@ mod tests {
 		let (isolated, visual) = cx.add_window_view(|_, cx| {
 			IsolatedComposer(cx.new(|cx| {
 				let mut surface = AgentSurface::new(cx);
+
 				composer_fit_fixture(&mut surface, cx);
+
 				surface
 			}))
 		});
@@ -2247,15 +2353,20 @@ mod tests {
 
 		for width in [500., 170.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(620.)));
+
 			let mut live = None;
+
 			for draft in ["", "Draft"] {
 				surface.update(visual, |surface, cx| {
 					surface.composer.update(cx, |input, cx| input.set_content(draft, cx));
 					cx.notify();
 				});
 				visual.update(crate::ui_frame::draw_current_frame);
+
 				check_composer_buttons(visual);
+
 				let primary = visual.debug_bounds("composer-send").unwrap();
+
 				if let Some(previous) = live {
 					assert_eq!(previous, primary);
 				} else {
@@ -2269,20 +2380,17 @@ mod tests {
 	fn model_menu_speed_respects_message_choice_lock_and_supported_scope(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use crate::shell::agent_surface::speed::Source;
-		use decodex_protocol::{
-			AgentServiceTierDto, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier,
-			ServiceTier,
-		};
-
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.selected = Some("agent".into());
 			s.composer_manager = Some("agent".into());
 			s.draft_profiles.execution.change("agent".into(), |choice| {
 				choice.model = Some(ConversationModel::new("custom").unwrap());
 			});
+
 			let AgentCapabilitiesResult::Available { mut models, memory_enabled } = model_catalog()
 			else {
 				unreachable!()
@@ -2292,9 +2400,14 @@ mod tests {
 				name: "Fast".into(),
 				description: String::new(),
 			};
+
 			models[0].service_tiers.push(fast);
-			s.capabilities = Some(AgentCapabilitiesResult::Available { models, memory_enabled });
+
+			s.capabilities.value =
+				Some(AgentCapabilitiesResult::Available { models, memory_enabled });
+
 			let snapshot = s.snapshot.as_mut().unwrap();
+
 			snapshot.agents = serde_json::from_value(serde_json::json!([
 				{"id":"agent","name":"Agent","assistant":false}
 			]))
@@ -2308,7 +2421,9 @@ mod tests {
 				tier: Some(AssistantSpeedTier::Fast),
 				previous_tier: None,
 			});
+
 			let speed = s.composer_turn_speed(cx).unwrap();
+
 			assert_eq!(speed.source, Source::Assistant);
 			assert_eq!(speed.selection.effective, ServiceTier::priority());
 			assert!(s.composer_execution_defaults(cx).service_tier.is_none());
@@ -2316,24 +2431,33 @@ mod tests {
 			s.draft_profiles.execution.change("agent".into(), |choice| {
 				choice.service_tier = Some(ServiceTier::standard());
 			});
+
 			let speed = s.composer_turn_speed(cx).unwrap();
+
 			assert_eq!(speed.source, Source::Message);
 			assert_eq!(speed.selection.effective, ServiceTier::standard());
+
 			s.draft_profiles.execution.change("agent".into(), |choice| {
 				choice.service_tier = None;
 			});
 
 			s.snapshot.as_mut().unwrap().assistant.manual_speed_agents.push("agent".into());
+
 			assert_eq!(s.composer_turn_speed(cx).unwrap().source, Source::Default);
+
 			let assistant = &mut s.snapshot.as_mut().unwrap().assistant;
+
 			assistant.manual_speed_agents.clear();
+
 			assistant.speed_policy.as_mut().unwrap().grant.scope =
 				AssistantSpeedScope::Agent { agent_id: "outside".into() };
+
 			assert_eq!(s.composer_turn_speed(cx).unwrap().source, Source::Default);
 
 			s.snapshot.as_mut().unwrap().assistant.speed_policy.as_mut().unwrap().grant.scope =
 				AssistantSpeedScope::All;
-			s.capabilities = Some(model_catalog());
+			s.capabilities.value = Some(model_catalog());
+
 			assert_eq!(s.composer_turn_speed(cx).unwrap().source, Source::Default);
 		});
 	}
@@ -2343,36 +2467,50 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.new_work_conversation(cx);
-			s.capabilities = Some(model_catalog());
+
+			s.capabilities.value = Some(model_catalog());
+
 			s.select_composer_option("model", "custom", cx);
 		});
+
 		for width in [1_180., 1_400.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(1_000.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let model = visual.debug_bounds("composer-model").unwrap();
 			let permissions = visual.debug_bounds("composer-permissions").unwrap();
+
 			assert_eq!(permissions.size.width, gpui::px(ui_theme::CHROME_CONTROL_SIZE));
 			assert!(visual.debug_bounds("composer-speed").is_none());
+
 			let attach = visual.debug_bounds("composer-attach").unwrap();
+
 			assert_eq!(model.left() - attach.right(), gpui::px(ui_theme::CONTROL_GAP));
 			assert_eq!(permissions.left() - model.right(), gpui::px(ui_theme::CONTROL_GAP));
+
 			let dictate = visual.debug_bounds("composer-dictation").unwrap();
+
 			assert_eq!(
 				visual.debug_bounds("composer-send").unwrap().left() - dictate.right(),
 				gpui::px(2. * ui_theme::CONTROL_GAP)
 			);
 		}
+
 		surface.update(visual, |s, cx| s.toggle_composer_menu("model", cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("tier-default").is_some());
 		assert!(visual.debug_bounds("tier-priority").is_some());
 		assert!(visual.debug_bounds("tier-ultrafast").is_some());
+
 		let picker = visual.debug_bounds("service-tier-picker").unwrap();
 		let source = visual.debug_bounds("model-speed-source").unwrap();
 		let reasoning = visual.debug_bounds("reasoning-configured").unwrap();
+
 		assert_eq!(source.size.height, reasoning.size.height);
 		assert_eq!(picker.left(), source.left() + gpui::px(ui_theme::POPOVER_PADDING));
 		assert_eq!(picker.left(), reasoning.left());
@@ -2382,50 +2520,77 @@ mod tests {
 	#[gpui::test]
 	fn model_picker_opens_only_with_models_and_never_starts_a_read(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
-			s.capability_task = Some(gpui::Task::ready(()));
+
+			s.capabilities.task = Some(gpui::Task::ready(()));
+
 			s.toggle_composer_menu("model", cx);
+
 			assert!(s.composer_menu.is_none());
 			assert_eq!(s.composer_model_label(cx), "-");
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let trigger = visual.debug_bounds("composer-model").unwrap();
+
 		visual.simulate_click(trigger.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("model-options").is_none());
 		assert!(visual.debug_bounds("popover-surface").is_none());
+
 		surface.update(visual, |s, cx| {
 			assert!(s.composer_menu.is_none());
-			s.capability_task = None;
+
+			s.capabilities.task = None;
+
 			for catalog in [
 				AgentCapabilitiesResult::Unavailable,
 				AgentCapabilitiesResult::Available { models: vec![], memory_enabled: None },
 			] {
-				s.capabilities = Some(catalog);
+				s.capabilities.value = Some(catalog);
+
 				s.toggle_composer_menu("model", cx);
+
 				assert!(s.composer_menu.is_none());
 				assert_eq!(s.composer_model_label(cx), "-");
 				assert!(s.composer_options(cx).is_none());
 			}
-			s.capabilities = Some(model_catalog());
+
+			s.capabilities.value = Some(model_catalog());
+
 			s.model.update(cx, |input, cx| input.set_content("custom", cx));
-			let generation = s.capability_generation;
+
+			let generation = s.capabilities.generation;
+
 			s.toggle_composer_menu("model", cx);
+
 			assert_eq!(s.composer_menu, Some("model"));
-			assert!(s.capability_task.is_none());
-			assert_eq!(s.capability_generation, generation);
+			assert!(s.capabilities.task.is_none());
+			assert_eq!(s.capabilities.generation, generation);
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("model-options").is_some());
+
 		surface.update(visual, |s, cx| {
-			s.capabilities = None;
+			s.capabilities.value = None;
+
 			assert!(s.composer_options(cx).is_none(), "stale content must not be retained");
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("popover-surface").is_none());
 	}
 
@@ -2680,7 +2845,7 @@ mod tests {
 		let surface = cx.new(AgentSurface::new);
 
 		surface.update(cx, |s, cx| {
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: vec![decodex_protocol::AgentModelDto {
 					model: ConversationModel::new("custom-model").unwrap(),
 					name: "Custom".into(),
@@ -2710,7 +2875,7 @@ mod tests {
 			assert_eq!(s.composer_model_value(cx).as_deref(), Some("custom-model"));
 
 			if let Some(decodex_protocol::AgentCapabilitiesResult::Available { models, .. }) =
-				&mut s.capabilities
+				&mut s.capabilities.value
 			{
 				models[0].name = "Renamed catalog label".into();
 			}
@@ -2723,7 +2888,9 @@ mod tests {
 				"priority",
 				"model selection keeps the requested speed"
 			);
+
 			let speed = s.composer_speed(cx).unwrap();
+
 			assert_eq!(speed.requested.as_str(), "priority");
 			assert_eq!(speed.effective.as_str(), "default");
 			assert_eq!(s.model_efforts(cx).len(), 2);
@@ -2735,7 +2902,7 @@ mod tests {
 			assert_eq!(s.composer_menu, Some("model"));
 
 			if let Some(decodex_protocol::AgentCapabilitiesResult::Available { models, .. }) =
-				&mut s.capabilities
+				&mut s.capabilities.value
 			{
 				let mut other = models[0].clone();
 
@@ -2749,14 +2916,14 @@ mod tests {
 			assert_eq!(s.composer_model_label(cx), "Renamed catalog label");
 			assert_eq!(s.composer_model_value(cx).as_deref(), Some("other-model"));
 
-			s.capabilities = None;
-			s.capability_task = Some(gpui::Task::ready(()));
+			s.capabilities.value = None;
+			s.capabilities.task = Some(gpui::Task::ready(()));
 
 			assert_eq!(s.composer_model_label(cx), "other-model");
 			assert_eq!(s.composer_model_value(cx).as_deref(), Some("other-model"));
 
-			s.capability_task = None;
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Unavailable);
+			s.capabilities.task = None;
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Unavailable);
 
 			assert_eq!(s.composer_model_label(cx), "other-model");
 		});

@@ -131,6 +131,7 @@ impl Cursor {
 		let (offset, size) = match shape {
 			Shape::Bar => {
 				let height = (cell.size.height / BODY_LINE_HEIGHT) * BODY_SIZE;
+
 				(
 					gpui::point(gpui::px(0.), (cell.size.height - height) / 2.),
 					gpui::size(gpui::px(2.), height),
@@ -394,10 +395,12 @@ mod tests {
 		assert!(!input.read_with(visual, |input, _| input.cursor.visible));
 		assert_eq!(notifications.get(), 0, "idle blinking must not trigger draft observers");
 		assert!(redraws.get() > 0, "the cached presentation must redraw without mouse input");
+
 		visual.update(crate::ui_frame::draw_frame);
 		visual.run_until_parked();
 		visual.executor().advance_clock(Duration::from_millis(530));
 		visual.run_until_parked();
+
 		assert!(input.read_with(visual, |input, _| input.cursor.visible));
 		assert_eq!(notifications.get(), 0);
 

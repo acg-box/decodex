@@ -1,17 +1,23 @@
 //! Display-paced wheel motion. Precise trackpad deltas retain native momentum.
-use std::time::{Duration, Instant};
+use std::{
+	mem,
+	time::{Duration, Instant},
+};
 
 use gpui::{
-	App, Bounds, DispatchPhase, Div, ElementId, Hitbox, HitboxBehavior, IntoElement, KeyDownEvent,
-	MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce,
-	Role, ScrollDelta, ScrollEvent, ScrollHandle, SharedString, Stateful, Window,
+	App, Bounds, DispatchPhase, Div, ElementId, Entity, EntityId, FocusHandle, Hitbox,
+	HitboxBehavior, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+	MouseUpEvent, ParentElement, Pixels, RenderOnce, Role, ScrollDelta, ScrollEvent, ScrollHandle,
+	SharedString, Stateful, Task, Window,
 	prelude::{InteractiveElement as _, StatefulInteractiveElement as _, Styled as _},
 };
 
 use crate::{
 	ui_motion, ui_preferences,
-	ui_theme::{self, BODY_LINE_HEIGHT},
+	ui_theme::{self, BODY_LINE_HEIGHT, TEXT},
 };
+
+type ScrollObserver = dyn Fn(&ScrollEvent, &mut Window, &mut App);
 
 const SCROLL_RESPONSE: f32 = 40.;
 const SCROLLBAR_HIDE_DELAY: Duration = Duration::from_millis(550);
@@ -70,8 +76,6 @@ impl Motion {
 	}
 }
 
-type ScrollObserver = dyn Fn(&ScrollEvent, &mut Window, &mut App);
-
 /// A regular vertical scroll area shares the transcript's motion policy without
 /// owning transcript-specific pagination, follow mode, or navigation anchors.
 #[derive(IntoElement)]
@@ -88,12 +92,14 @@ impl ScrollArea {
 	/// Retain the reading position when the viewport temporarily leaves the layout.
 	pub(crate) fn with_handle(mut self, handle: &ScrollHandle) -> Self {
 		self.handle = Some(handle.clone());
+
 		self
 	}
 
 	/// Keep wheel gestures inside an overflowing nested reader, including at its ends.
 	pub(crate) fn contain_scroll(mut self) -> Self {
 		self.contain = true;
+
 		self
 	}
 
@@ -103,11 +109,13 @@ impl ScrollArea {
 		observer: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
 	) -> Self {
 		self.scroll_observer = Some(Box::new(observer));
+
 		self
 	}
 
 	pub(crate) fn with_overflow_hint(mut self) -> Self {
 		self.overflow_hint = true;
+
 		self
 	}
 
@@ -166,6 +174,7 @@ impl RenderOnce for ScrollArea {
 					if self.contain && maximum > gpui::px(0.) {
 						cx.stop_propagation();
 					}
+
 					return;
 				}
 
@@ -223,13 +232,151 @@ impl Scrollbar {
 	}
 }
 
+impl RenderOnce for Scrollbar {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		let offset = self.scroll.offset().y;
+		// In automatic mode, an attached mouse can select a persistent AppKit scroller.
+		// Keep this overlay transient unless the user explicitly requests a visible bar.
+		let auto_hide =
+			ui_preferences::string("AppleShowScrollBars", None).as_deref() != Some("Always");
+		let state = window.use_keyed_state(self.id, cx, |_, cx| ScrollbarState {
+			focus: cx.focus_handle(),
+			hovered: false,
+			grab: None,
+			offset,
+			hide: None,
+		});
+		let (focus, engaged, scrolling) = state.update(cx, |s, cx| {
+			if mem::replace(&mut s.offset, offset) != offset && auto_hide {
+				s.hide = Some(cx.spawn(async move |bar, cx| {
+					cx.background_executor().timer(SCROLLBAR_HIDE_DELAY).await;
+
+					let _ = bar.update(cx, |s, cx| {
+						s.hide = None;
+
+						cx.notify();
+					});
+				}));
+			}
+
+			let focused = window.last_input_was_keyboard() && s.focus.is_focused(window);
+
+			(s.focus.clone(), s.hovered || s.grab.is_some() || focused, s.hide.is_some())
+		});
+		let target = if engaged {
+			0.52
+		} else if scrolling {
+			0.36
+		} else if auto_hide {
+			0.
+		} else {
+			0.24
+		};
+		let opacity = ui_motion::direct_value(
+			SharedString::from(format!("{}-opacity", self.id)),
+			target,
+			engaged || scrolling,
+			window,
+			cx,
+		);
+		let thumb_width = gpui::px(if engaged { 5. } else { 3. });
+		let hover_state = state.clone();
+		let owner = window.current_view();
+		let keys = self.scroll.clone();
+		let canvas = scrollbar_canvas(self.scroll, state, owner, thumb_width, opacity);
+
+		gpui::div()
+			.id(self.id)
+			.debug_selector(move || self.id.into())
+			.role(Role::ScrollBar)
+			.aria_label(self.label)
+			.track_focus(&focus)
+			.tab_index(0)
+			.on_hover(move |hovered, _, cx| {
+				hover_state.update(cx, |s, cx| {
+					s.hovered = *hovered;
+
+					cx.notify();
+				});
+			})
+			.on_key_down(move |event: &KeyDownEvent, _, cx| {
+				let current = keys.offset().y;
+				let page = keys.bounds().size.height;
+				let maximum = keys.max_offset().y;
+				let next = match event.keystroke.key.as_str() {
+					"up" => current + gpui::px(40.),
+					"down" => current - gpui::px(40.),
+					"pageup" => current + page,
+					"pagedown" => current - page,
+					"home" => gpui::px(0.),
+					"end" => -maximum,
+					_ => return,
+				};
+
+				keys.set_offset(gpui::point(gpui::px(0.), next.clamp(-maximum, gpui::px(0.))));
+				cx.notify(owner);
+				cx.stop_propagation();
+			})
+			.absolute()
+			.top(gpui::px(8.))
+			.bottom(gpui::px(8.))
+			.right_0()
+			.w(gpui::px(14.))
+			.child(canvas)
+	}
+}
+
+struct ScrollbarState {
+	focus: FocusHandle,
+	hovered: bool,
+	grab: Option<Pixels>,
+	offset: Pixels,
+	hide: Option<Task<()>>,
+}
+
+#[derive(Default)]
+struct AreaState {
+	scroll: ScrollHandle,
+	motion: Option<Motion>,
+}
+
+impl SmoothScrollArea for Stateful<Div> {
+	fn smooth_scroll(self, id: impl Into<ElementId>) -> ScrollArea {
+		ScrollArea {
+			id: id.into(),
+			content: self,
+			handle: None,
+			scrollbar: None,
+			contain: false,
+			overflow_hint: false,
+			scroll_observer: None,
+		}
+	}
+}
+
+pub(crate) fn preference(value: Option<bool>) -> bool {
+	static VALUE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+	ui_preferences::boolean("DecodexSmoothScrolling", &VALUE, value, true)
+}
+
+pub(crate) fn enabled() -> bool {
+	preference(None) && !ui_motion::reduced()
+}
+
+pub(crate) fn smooth(delta: ScrollDelta) -> bool {
+	should_smooth(delta, enabled)
+}
+
 fn overflow_hint(scroll: ScrollHandle) -> impl IntoElement {
 	gpui::canvas(
 		|_, _, _| (),
 		move |bounds, _, window, _| {
 			let remaining = f32::from(scroll.max_offset().y + scroll.offset().y);
+
 			if remaining > 0.5 {
 				let surface = ui_theme::popover_surface();
+
 				window.paint_quad(gpui::fill(
 					bounds,
 					gpui::linear_gradient(
@@ -251,18 +398,10 @@ fn overflow_hint(scroll: ScrollHandle) -> impl IntoElement {
 	.h(gpui::px(8.))
 }
 
-struct ScrollbarState {
-	focus: gpui::FocusHandle,
-	hovered: bool,
-	grab: Option<Pixels>,
-	offset: Pixels,
-	hide: Option<gpui::Task<()>>,
-}
-
 fn scrollbar_canvas(
 	scroll: ScrollHandle,
-	state: gpui::Entity<ScrollbarState>,
-	owner: gpui::EntityId,
+	state: Entity<ScrollbarState>,
+	owner: EntityId,
 	thumb_width: Pixels,
 	opacity: f32,
 ) -> impl IntoElement {
@@ -273,7 +412,7 @@ fn scrollbar_canvas(
 
 			if opacity > 0. {
 				window.paint_quad(
-					gpui::fill(thumb, ui_theme::rgb(ui_theme::TEXT).opacity(opacity))
+					gpui::fill(thumb, ui_theme::rgb(TEXT).opacity(opacity))
 						.corner_radii(thumb_width / 2.),
 				);
 			}
@@ -318,6 +457,7 @@ fn scrollbar_canvas(
 					});
 				}
 			});
+
 			window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
 				if phase != DispatchPhase::Capture {
 					return;
@@ -333,6 +473,7 @@ fn scrollbar_canvas(
 				} else {
 					state.update(cx, |s, cx| {
 						s.grab = None;
+
 						cx.notify();
 					});
 				}
@@ -340,129 +481,6 @@ fn scrollbar_canvas(
 		},
 	)
 	.size_full()
-}
-
-impl RenderOnce for Scrollbar {
-	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let offset = self.scroll.offset().y;
-		// In automatic mode, an attached mouse can select a persistent AppKit scroller.
-		// Keep this overlay transient unless the user explicitly requests a visible bar.
-		let auto_hide =
-			crate::ui_preferences::string("AppleShowScrollBars", None).as_deref() != Some("Always");
-		let state = window.use_keyed_state(self.id, cx, |_, cx| ScrollbarState {
-			focus: cx.focus_handle(),
-			hovered: false,
-			grab: None,
-			offset,
-			hide: None,
-		});
-		let (focus, engaged, scrolling) = state.update(cx, |s, cx| {
-			if std::mem::replace(&mut s.offset, offset) != offset && auto_hide {
-				s.hide = Some(cx.spawn(async move |bar, cx| {
-					cx.background_executor().timer(SCROLLBAR_HIDE_DELAY).await;
-					let _ = bar.update(cx, |s, cx| {
-						s.hide = None;
-						cx.notify();
-					});
-				}));
-			}
-			let focused = window.last_input_was_keyboard() && s.focus.is_focused(window);
-			(s.focus.clone(), s.hovered || s.grab.is_some() || focused, s.hide.is_some())
-		});
-		let target = if engaged {
-			0.52
-		} else if scrolling {
-			0.36
-		} else if auto_hide {
-			0.
-		} else {
-			0.24
-		};
-		let opacity = ui_motion::direct_value(
-			SharedString::from(format!("{}-opacity", self.id)),
-			target,
-			engaged || scrolling,
-			window,
-			cx,
-		);
-		let thumb_width = gpui::px(if engaged { 5. } else { 3. });
-		let hover_state = state.clone();
-		let owner = window.current_view();
-		let keys = self.scroll.clone();
-		let canvas = scrollbar_canvas(self.scroll, state, owner, thumb_width, opacity);
-
-		gpui::div()
-			.id(self.id)
-			.debug_selector(move || self.id.into())
-			.role(Role::ScrollBar)
-			.aria_label(self.label)
-			.track_focus(&focus)
-			.tab_index(0)
-			.on_hover(move |hovered, _, cx| {
-				hover_state.update(cx, |s, cx| {
-					s.hovered = *hovered;
-					cx.notify();
-				});
-			})
-			.on_key_down(move |event: &KeyDownEvent, _, cx| {
-				let current = keys.offset().y;
-				let page = keys.bounds().size.height;
-				let maximum = keys.max_offset().y;
-				let next = match event.keystroke.key.as_str() {
-					"up" => current + gpui::px(40.),
-					"down" => current - gpui::px(40.),
-					"pageup" => current + page,
-					"pagedown" => current - page,
-					"home" => gpui::px(0.),
-					"end" => -maximum,
-					_ => return,
-				};
-
-				keys.set_offset(gpui::point(gpui::px(0.), next.clamp(-maximum, gpui::px(0.))));
-				cx.notify(owner);
-				cx.stop_propagation();
-			})
-			.absolute()
-			.top(gpui::px(8.))
-			.bottom(gpui::px(8.))
-			.right_0()
-			.w(gpui::px(14.))
-			.child(canvas)
-	}
-}
-
-#[derive(Default)]
-struct AreaState {
-	scroll: ScrollHandle,
-	motion: Option<Motion>,
-}
-
-impl SmoothScrollArea for Stateful<Div> {
-	fn smooth_scroll(self, id: impl Into<ElementId>) -> ScrollArea {
-		ScrollArea {
-			id: id.into(),
-			content: self,
-			handle: None,
-			scrollbar: None,
-			contain: false,
-			overflow_hint: false,
-			scroll_observer: None,
-		}
-	}
-}
-
-pub(crate) fn preference(value: Option<bool>) -> bool {
-	static VALUE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
-
-	ui_preferences::boolean("DecodexSmoothScrolling", &VALUE, value, true)
-}
-
-pub(crate) fn enabled() -> bool {
-	preference(None) && !ui_motion::reduced()
-}
-
-pub(crate) fn smooth(delta: ScrollDelta) -> bool {
-	should_smooth(delta, enabled)
 }
 
 fn scrollbar_thumb_layout(

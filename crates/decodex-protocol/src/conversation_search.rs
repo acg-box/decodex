@@ -15,7 +15,6 @@ pub struct ConversationSearchOptions {
 	/// Require the match to have no adjacent letters, numbers, marks, or underscores.
 	pub whole_word: bool,
 }
-
 impl ConversationSearchOptions {
 	/// Whether the request uses the native case-insensitive substring search.
 	pub fn is_default(&self) -> bool {
@@ -28,7 +27,6 @@ pub struct ConversationSearchMatcher {
 	needle: String,
 	options: ConversationSearchOptions,
 }
-
 impl ConversationSearchMatcher {
 	/// Prepare a query. An empty query never matches.
 	pub fn new(term: &str, options: ConversationSearchOptions) -> Self {
@@ -37,6 +35,7 @@ impl ConversationSearchMatcher {
 		} else {
 			term.chars().flat_map(fold_char).collect()
 		};
+
 		Self { needle, options }
 	}
 
@@ -59,7 +58,9 @@ impl ConversationSearchMatcher {
 		if text.is_ascii() {
 			return fold_ascii(text).contains(&self.needle);
 		}
+
 		let folded: String = text.chars().flat_map(fold_char).collect();
+
 		folded.contains(&self.needle)
 	}
 
@@ -83,6 +84,7 @@ impl ConversationSearchMatcher {
 					&& !text[..range.start].chars().next_back().is_some_and(word_character)
 					&& !text[range.end..].chars().next().is_some_and(word_character))
 		};
+
 		if self.options.case_sensitive {
 			return self.find_in_folded(text, accepted);
 		}
@@ -92,24 +94,33 @@ impl ConversationSearchMatcher {
 
 		let mut folded = String::with_capacity(text.len());
 		let mut offsets = Vec::new();
+
 		for (original, character) in text.char_indices() {
 			offsets.push((folded.len(), original));
 			folded.extend(fold_char(character));
 		}
+
 		offsets.push((folded.len(), text.len()));
+
 		let mut cursor = 0;
+
 		while let Some(start) = folded[offsets[cursor].0..].find(&self.needle) {
 			let start = offsets[cursor].0 + start;
 			let end = start + self.needle.len();
+
 			while offsets[cursor + 1].0 <= start {
 				cursor += 1;
 			}
+
 			let next = cursor + 1;
 			let mut end_index = next;
+
 			while offsets[end_index].0 < end {
 				end_index += 1;
 			}
+
 			let range = offsets[cursor].1..offsets[end_index].1;
+
 			// A whole word must contain the complete fold of every original character.
 			if (!self.options.whole_word
 				|| (offsets[cursor].0 == start && offsets[end_index].0 == end))
@@ -117,8 +128,10 @@ impl ConversationSearchMatcher {
 			{
 				return Some(range);
 			}
+
 			cursor = next;
 		}
+
 		None
 	}
 
@@ -128,14 +141,18 @@ impl ConversationSearchMatcher {
 		accepted: impl Fn(&Range<usize>) -> bool,
 	) -> Option<Range<usize>> {
 		let mut offset = 0;
+
 		while let Some(start) = text[offset..].find(&self.needle) {
 			let start = offset + start;
 			let range = start..start + self.needle.len();
+
 			if accepted(&range) {
 				return Some(range);
 			}
+
 			offset = start + text[start..].chars().next()?.len_utf8();
 		}
+
 		None
 	}
 }
@@ -161,7 +178,10 @@ fn word_character(character: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+
+	use crate::conversation_search::{
+		ConversationSearchMatcher, ConversationSearchOptions, Deserialize,
+	};
 
 	#[test]
 	fn default_wire_request_is_unchanged_and_legacy_peers_reject_explicit_options() {
@@ -188,6 +208,7 @@ mod tests {
 		let decoded = serde_json::from_value::<crate::QueryPayload>(request.clone()).unwrap();
 		let LegacyQuery::SearchConversation { work_id, thread_id, term, cursor } =
 			serde_json::from_value::<LegacyQuery>(request.clone()).unwrap();
+
 		assert_eq!(serde_json::to_value(&decoded).unwrap(), request);
 		assert_eq!(
 			decoded,
@@ -199,6 +220,7 @@ mod tests {
 				cursor: cursor.clone(),
 			}
 		);
+
 		let selected = crate::QueryPayload::SearchConversation {
 			work_id,
 			thread_id,
@@ -207,6 +229,7 @@ mod tests {
 			cursor,
 		};
 		let explicit = serde_json::to_value(&selected).unwrap();
+
 		assert_eq!(
 			serde_json::from_value::<crate::QueryPayload>(explicit.clone()).unwrap(),
 			selected
@@ -238,6 +261,7 @@ mod tests {
 	fn unicode_folds_use_source_boundaries() {
 		let word = ConversationSearchOptions { whole_word: true, ..Default::default() };
 		let text = "🌊 Straße.";
+
 		assert_eq!(
 			ConversationSearchMatcher::new("STRASSE", word).find(text).map(|r| &text[r]),
 			Some("Straße")

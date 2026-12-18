@@ -9,7 +9,7 @@ use tokio::time::{self, Instant};
 use crate::{
 	agent::{
 		self, AgentCoordinator, AgentError, EnqueueAgentEvent, Value, async_projection::Projection,
-		misalignment, result_messages,
+		misalignment, result_messages, timeline,
 	},
 	startup_trace::Phase,
 };
@@ -641,7 +641,7 @@ pub(crate) fn usage_text(value: &Value) -> Option<String> {
 
 pub(super) fn retires_async_questions(item: &Value) -> bool {
 	if item["type"] == "functionCallOutput" {
-		return agent::timeline::is_work_instruction(item);
+		return timeline::is_work_instruction(item);
 	}
 	if item["type"] != "userMessage" {
 		return false;

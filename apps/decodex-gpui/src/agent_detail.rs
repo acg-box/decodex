@@ -1,6 +1,5 @@
 //! Expand exact worker tool evidence in place, without leaving the conversation.
 
-use crate::ui_theme::typography;
 use gpui::{AnyElement, Div, KeyDownEvent};
 use tokio::runtime::Builder;
 use ui_theme::{TEXT, TEXT_MUTED};
@@ -18,7 +17,7 @@ use crate::{
 		selectable_text::SelectableText, ui_theme,
 	},
 	ui_loading, ui_motion,
-	ui_theme::HOVER_FILL,
+	ui_theme::{FIELD_MATERIAL, HOVER_FILL, PROCESS_ICON_SLOT, SMALL_CONTROL_RADIUS, typography},
 };
 use decodex_protocol::{
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentActivityDto, AgentCollaborationDto,
@@ -36,6 +35,7 @@ pub(super) struct ActivityDetailState {
 impl AgentSurface {
 	pub(super) fn clear_activity_detail(&mut self) {
 		self.reset_item_context();
+
 		self.activity_detail.revision += 1;
 		self.activity_detail.value = None;
 		self.activity_detail.closing = None;
@@ -86,6 +86,7 @@ impl AgentSurface {
 		let Some((ids, key)) = self.activity_detail_control(work, item) else {
 			return row.into_any_element();
 		};
+
 		self.detail_row_with_control(item, collaboration, row, ids, key, cx)
 	}
 
@@ -97,8 +98,10 @@ impl AgentSurface {
 		if !supports_activity_detail(&item.kind) {
 			return None;
 		}
+
 		let ids = (work.id.clone(), item.turn_id.clone(), item.item_id.clone());
 		let key = self.activity_detail_key(&ids)?;
+
 		Some((ids, key))
 	}
 
@@ -112,12 +115,14 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let expanded = self.activity_detail.value.as_ref().is_some_and(|(id, _)| id == &key);
+
 		if ui_motion::measuring_disclosure()
 			&& !expanded
 			&& !self.activity_detail.closing.as_ref().is_some_and(|(id, _)| id == &key)
 		{
 			return gpui::div().w_full().min_w_0().child(row).into_any_element();
 		}
+
 		let click = ids.clone();
 		let detail_ids = ids.clone();
 		let detail_key = key.clone();
@@ -219,9 +224,9 @@ impl AgentSurface {
 			},
 			cx,
 		);
-
 		let title = SharedString::from(format!("tool-reference-body-{key}"));
 		let key = key.to_owned();
+
 		gpui::div()
 			.id(SharedString::from(format!("detail-scroll-{key}")))
 			.w_full()
@@ -232,9 +237,9 @@ impl AgentSurface {
 			.max_h(gpui::px(280.))
 			.overflow_y_scroll()
 			.p(gpui::px(10.))
-			.pl(gpui::px(crate::ui_theme::PROCESS_ICON_SLOT + 8.))
-			.rounded(gpui::px(crate::ui_theme::SMALL_CONTROL_RADIUS))
-			.bg(crate::ui_theme::rgba(crate::ui_theme::FIELD_MATERIAL))
+			.pl(gpui::px(PROCESS_ICON_SLOT + 8.))
+			.rounded(gpui::px(SMALL_CONTROL_RADIUS))
+			.bg(crate::ui_theme::rgba(FIELD_MATERIAL))
 			.when(!markdown_reply, |d| d.font_family(typography::code_family()))
 			.text_size(if markdown_reply {
 				typography::text_size(13.)
@@ -463,6 +468,22 @@ pub(super) fn supports_activity_detail(kind: &str) -> bool {
 	)
 }
 
+fn activity_metadata(key: &str, item: &AgentActivityDto) -> SelectableText {
+	SelectableText {
+		key: format!("detail-metadata-{key}"),
+		text: format!(
+			"Type: {}\nStatus: {}\nTurn: {}\nCall: {}{}{}",
+			item.kind,
+			item.status,
+			item.turn_id,
+			item.item_id,
+			item.plugin_id.as_ref().map_or(String::new(), |id| format!("\nPlugin: {id}")),
+			item.read_only_hint.map_or(String::new(), |hint| format!("\nRead-only hint: {hint}"))
+		),
+		highlights: Vec::new(),
+		links: Vec::new(),
+	}
+}
 #[cfg(test)]
 mod tests {
 
@@ -609,6 +630,7 @@ mod tests {
 
 		surface.update(visual, |s, cx| {
 			prepare_tool_history(s, cx);
+
 			for entry in &mut s.timeline.native.entries {
 				if let decodex_protocol::AgentTimelineContent::Item {
 					kind,
@@ -622,13 +644,13 @@ mod tests {
 				}
 			}
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
-
 		visual.executor().advance_clock(std::time::Duration::from_millis(240));
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("hidden-output-lines").is_some());
+
 		let row = visual.debug_bounds("tool-detail-row").unwrap();
 		let transcript = visual.debug_bounds("workspace-transcript").unwrap();
 
@@ -660,12 +682,11 @@ mod tests {
 		});
 
 		visual.update(crate::ui_frame::draw_frame);
-
 		visual.executor().advance_clock(std::time::Duration::from_millis(300));
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("hidden-output-lines").is_none());
+
 		let expanded = visual.debug_bounds("tool-detail-row").unwrap();
 
 		assert!(expanded.size.height > row.size.height);
@@ -688,13 +709,23 @@ mod tests {
 		visual.update(crate::ui_frame::draw_frame);
 
 		// The completion header becomes clickable after its entrance transition.
+		verify_expanded_tool_bounds(visual);
+
+		let arrow = visual.debug_bounds("tool-chevron-bounds").expect("expanded tool arrow");
+
+		assert!(
+			arrow.right() <= standalone_arrow.right(),
+			"grouped arrow {arrow:?} must align with standalone arrow {standalone_arrow:?}"
+		);
+	}
+
+	fn verify_expanded_tool_bounds(visual: &mut gpui::VisualTestContext) {
 		for _ in 0..32 {
 			if visual.debug_bounds("turn-process-finishing").is_none() {
 				break;
 			}
 
 			visual.executor().advance_clock(std::time::Duration::from_millis(16));
-
 			visual.update(crate::ui_frame::draw_frame);
 		}
 
@@ -709,7 +740,6 @@ mod tests {
 
 		for _ in 0..20 {
 			visual.executor().advance_clock(std::time::Duration::from_millis(16));
-
 			visual.update(crate::ui_frame::draw_frame);
 		}
 
@@ -718,13 +748,6 @@ mod tests {
 			"toggle {toggle:?}; transcript {:?}; group {:?}",
 			visual.debug_bounds("workspace-transcript"),
 			visual.debug_bounds("turn-process-block")
-		);
-
-		let arrow = visual.debug_bounds("tool-chevron-bounds").expect("expanded tool arrow");
-
-		assert!(
-			arrow.right() <= standalone_arrow.right(),
-			"grouped arrow {arrow:?} must align with standalone arrow {standalone_arrow:?}"
 		);
 	}
 
@@ -769,9 +792,7 @@ mod tests {
 			});
 
 			visual.update(crate::ui_frame::draw_frame);
-
 			visual.executor().advance_clock(std::time::Duration::from_millis(240));
-
 			visual.update(crate::ui_frame::draw_frame);
 
 			if kind == "unknownActivity" {
@@ -810,9 +831,7 @@ mod tests {
 			});
 
 			visual.update(crate::ui_frame::draw_frame);
-
 			visual.executor().advance_clock(std::time::Duration::from_millis(300));
-
 			visual.update(crate::ui_frame::draw_frame);
 
 			assert!(visual.debug_bounds("tool-detail-row").unwrap().size.height > row.size.height);
@@ -935,20 +954,3 @@ mod tests {
 #[cfg(test)]
 #[path = "agent_detail_wire_tests.rs"]
 mod wire_tests;
-
-fn activity_metadata(key: &str, item: &AgentActivityDto) -> SelectableText {
-	SelectableText {
-		key: format!("detail-metadata-{key}"),
-		text: format!(
-			"Type: {}\nStatus: {}\nTurn: {}\nCall: {}{}{}",
-			item.kind,
-			item.status,
-			item.turn_id,
-			item.item_id,
-			item.plugin_id.as_ref().map_or(String::new(), |id| format!("\nPlugin: {id}")),
-			item.read_only_hint.map_or(String::new(), |hint| format!("\nRead-only hint: {hint}"))
-		),
-		highlights: Vec::new(),
-		links: Vec::new(),
-	}
-}

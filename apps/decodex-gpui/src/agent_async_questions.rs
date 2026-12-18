@@ -1,5 +1,4 @@
 //! Questions share the input surface while retaining a separate answer draft.
-use crate::ui_motion::HoverHint as _;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
@@ -8,7 +7,7 @@ use gpui::{
 };
 
 use crate::{
-	composer_input::ComposerEvent,
+	composer_input::{ComposerEvent, MAX_COMPOSER_BYTES},
 	shell::agent_surface::{
 		self, AgentActionDto, AgentHistoryResult, AgentSurface, AgentWorkItemDto, ClientProfile,
 		Context, Entity, EntityId, InteractiveElement, IntoElement, ParentElement, Role,
@@ -17,7 +16,7 @@ use crate::{
 		workspace_symbols::{self, Symbol},
 	},
 	ui_feedback::Feedback,
-	ui_motion::{self, SmoothControl as _},
+	ui_motion::{self, HoverHint as _, SmoothControl as _},
 	ui_theme::{self, HOVER_FILL, PRESSED_FILL, TEXT_MUTED},
 };
 use decodex_protocol::{
@@ -294,12 +293,15 @@ impl AgentSurface {
 					.map(|text| (draft.question_id.clone(), text.to_owned()))
 			})
 			.collect();
+
 		if recovered.is_empty() {
 			return;
 		}
+
 		recovered.sort_by_key(|(id, _)| {
 			expired_question_ids.iter().position(|candidate| candidate == id.as_str())
 		});
+
 		let text = recovered.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n\n");
 		let current = self.composer_manager.as_deref().or(self.root_id().as_deref()) == Some(work);
 		let saved = if current {
@@ -307,29 +309,35 @@ impl AgentSurface {
 		} else {
 			let previous = self.draft_profiles.texts.get(work).cloned().unwrap_or_default();
 			let joined = if previous.is_empty() { text } else { format!("{previous}\n\n{text}") };
-			if joined.len() > crate::composer_input::MAX_COMPOSER_BYTES {
+
+			if joined.len() > MAX_COMPOSER_BYTES {
 				false
 			} else {
 				self.draft_profiles.texts.insert(work.to_owned(), joined);
+
 				true
 			}
 		};
+
 		if saved {
 			self.restored_question_drafts.retain(|draft| {
 				!(draft.work_id.as_str() == work
 					&& draft.thread_id.as_str() == thread
 					&& recovered.iter().any(|(id, _)| id == &draft.question_id))
 			});
+
 			if self.feedback.message
 				== "Your unsent answers are saved. Shorten the message draft to restore them."
 			{
 				self.feedback.clear();
 			}
+
 			self.save_draft_document(cx);
 		} else if current {
 			self.feedback = Feedback::warning(
 				"Your unsent answers are saved. Shorten the message draft to restore them.",
 			);
+
 			cx.notify();
 		}
 	}
@@ -722,8 +730,9 @@ fn question_source(id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-	use gpui::AppContext as _;
 	use std::{cell::Cell, rc::Rc, thread};
+
+	use gpui::AppContext as _;
 
 	use crate::shell::agent_surface::{
 		AgentCommandResponse, AgentDispatchStateDto, AgentHistoryResult, AgentSnapshotDto,
@@ -1160,9 +1169,12 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			install_question_fixture(s, cx);
+
 			s.composer.update(cx, |input, cx| input.set_content("Existing draft", cx));
+
 			for (id, text) in
 				[("q2", "Second answer"), ("q1", "First answer"), ("other", "Keep separate")]
 			{
@@ -1176,21 +1188,30 @@ mod tests {
 					collapsed: false,
 				});
 			}
+
 			let (_, mut history) = s.history.clone().unwrap();
+
 			if let AgentHistoryResult::Available { questions, expired_question_ids, .. } =
 				&mut history
 			{
 				questions.clear();
+
 				*expired_question_ids = vec!["q1".into(), "q2".into()];
 			}
+
 			s.recover_expired_question_drafts("other-work", &history, cx);
+
 			assert_eq!(s.composer.read(cx).content(), "Existing draft");
+
 			s.recover_expired_question_drafts("root", &history, cx);
+
 			assert_eq!(
 				s.composer.read(cx).content(),
 				"Existing draft\n\nFirst answer\n\nSecond answer"
 			);
+
 			s.recover_expired_question_drafts("root", &history, cx);
+
 			assert_eq!(
 				s.composer.read(cx).content(),
 				"Existing draft\n\nFirst answer\n\nSecond answer"
@@ -1204,9 +1225,12 @@ mod tests {
 	#[gpui::test]
 	fn terminal_question_keeps_oversized_answer_recoverable(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			install_question_fixture(s, cx);
+
 			let full = "x".repeat(crate::composer_input::MAX_COMPOSER_BYTES);
+
 			s.composer.update(cx, |input, cx| input.set_content(&full, cx));
 			s.restored_question_drafts.push(DesktopQuestionDraft {
 				work_id: EntityId::new("root").unwrap(),
@@ -1217,15 +1241,20 @@ mod tests {
 				selected: None,
 				collapsed: false,
 			});
+
 			let (_, mut history) = s.history.clone().unwrap();
+
 			if let AgentHistoryResult::Available { questions, expired_question_ids, .. } =
 				&mut history
 			{
 				questions.clear();
+
 				*expired_question_ids = vec!["q1".into()];
 			}
+
 			s.recover_expired_question_drafts("root", &history, cx);
 			s.prune_async_question_drafts("root", &history);
+
 			assert_eq!(s.composer.read(cx).content(), full);
 			assert_eq!(s.restored_question_drafts.len(), 1);
 		});
@@ -1287,6 +1316,7 @@ mod tests {
 	#[gpui::test]
 	fn question_title_can_be_selected_and_copied_without_submitting(cx: &mut gpui::TestAppContext) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 
 		surface.update(visual, |s, cx| {

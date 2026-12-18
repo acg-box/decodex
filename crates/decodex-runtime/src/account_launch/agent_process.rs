@@ -11,7 +11,6 @@ use std::{
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
-		mpsc::TryRecvError as StdoutTryRecvError,
 	},
 	thread::{Builder, JoinHandle},
 };
@@ -22,10 +21,7 @@ use tokio::{
 	runtime::Handle,
 	sync::{
 		Notify,
-		mpsc::{
-			self, Sender,
-			error::{TryRecvError, TrySendError},
-		},
+		mpsc::{self, Sender, error::TrySendError},
 	},
 };
 
@@ -203,8 +199,9 @@ fn pump(
 			let value = match pending_command.take().map(Ok).unwrap_or_else(|| commands.try_recv())
 			{
 				Ok(value) => value,
-				Err(TryRecvError::Empty) => break,
-				Err(TryRecvError::Disconnected) => return Err(ClientError::Closed),
+				Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+				Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) =>
+					return Err(ClientError::Closed),
 			};
 
 			if let Err(error) = validate_outbound(&value)
@@ -232,7 +229,7 @@ fn pump(
 
 		let frame = match stdout.try_recv() {
 			Ok(frame) => frame.into_contiguous(),
-			Err(StdoutTryRecvError::Empty) => {
+			Err(std::sync::mpsc::TryRecvError::Empty) => {
 				// The stdout pump sends a permit after enqueueing a frame or closing the queue.
 				// Only channel waits run under Tokio. Writes and credential I/O stay on this
 				// thread.
@@ -242,9 +239,10 @@ fn pump(
 						command = commands.recv() => command.map(Some).ok_or(ClientError::Closed),
 					}
 				})?;
+
 				continue;
 			},
-			Err(StdoutTryRecvError::Disconnected) => {
+			Err(std::sync::mpsc::TryRecvError::Disconnected) => {
 				return Err(if protocol_limit_exceeded.load(Ordering::Acquire) {
 					ClientError::FrameTooLarge
 				} else {
@@ -276,6 +274,7 @@ fn pump(
 
 			continue;
 		}
+
 		let value = serde_json::from_slice(&frame).map_err(|_| ClientError::InvalidFrame)?;
 
 		events.try_send(Ok(value)).map_err(|error| match error {
@@ -383,21 +382,18 @@ fn disabled_memory_mode(params: &Value) -> Result<(), ClientError> {
 fn validate_outbound_method(method: &Value, params: &Value) -> Result<(), ClientError> {
 	if method == "account/read" {
 		// Diagnostics do not request credential refresh or return.
-		return if params == &serde_json::json!({"refreshToken":false}) {
-			Ok(())
-		} else {
-			Err(ClientError::InvalidFrame)
-		};
+		return (params == &serde_json::json!({"refreshToken":false}))
+			.then_some(())
+			.ok_or(ClientError::InvalidFrame);
 	}
+
 	if let Some(result) = validate_inherited_request(method, params) {
 		return result;
 	}
 	if let Some(method @ ("fs/createDirectory" | "fs/writeFile")) = method.as_str() {
-		return if app_server_client::is_goal_attachment_write(method, params) {
-			Ok(())
-		} else {
-			Err(ClientError::InvalidFrame)
-		};
+		return app_server_client::is_goal_attachment_write(method, params)
+			.then_some(())
+			.ok_or(ClientError::InvalidFrame);
 	}
 
 	if method == "thread/readState/update" {
@@ -513,7 +509,6 @@ fn validate_fork_request(params: &Value) -> Result<(), ClientError> {
 		})
 	};
 	let identity = |value: &Value| text(value, 512);
-
 	let boundary_valid = match (params.get("beforeTurnId"), params.get("lastTurnId")) {
 		(None, None) => params["attachToSource"] == true || params["ephemeral"] == true,
 		(Some(id), None) | (None, Some(id)) => identity(id),
@@ -600,6 +595,7 @@ mod tests {
 			)
 			.is_ok()
 		);
+
 		for params in [
 			serde_json::json!({}),
 			serde_json::json!({"refreshToken":true}),
@@ -693,6 +689,7 @@ mod tests {
 		before.as_object_mut().unwrap().remove("lastTurnId");
 
 		assert!(agent_process::validate_fork_request(&before).is_ok());
+
 		before["beforeTurnId"] = serde_json::json!("selected");
 
 		assert!(agent_process::validate_fork_request(&before).is_err());
@@ -1169,9 +1166,9 @@ mod tests {
 				.is_err()
 			);
 		}
+
 		assert!(agent_process::validate_outbound(&serde_json::json!({"id":45,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"disabled"}})).is_ok());
 		assert!(agent_process::validate_outbound(&serde_json::json!({"id":46,"method":"thread/memoryMode/set","params":{"threadId":"assistant-context","mode":"enabled"}})).is_err());
-
 		assert!(
 			agent_process::validate_outbound(
 				&serde_json::json!({"id":44,"method":"turn/start","params":{}})
@@ -1200,6 +1197,7 @@ mod tests {
 			flushed: Option<tokio::sync::oneshot::Sender<Vec<u8>>>,
 			closed: Option<oneshot::Sender<()>>,
 		}
+
 		impl Drop for RequestWriter {
 			fn drop(&mut self) {
 				if let Some(closed) = self.closed.take() {
@@ -1257,6 +1255,7 @@ mod tests {
 		assert!(!pending.is_finished(), "request must await a response before bridge shutdown");
 
 		drop(bridge);
+
 		time::timeout(Duration::from_secs(2), writer_closed).await.unwrap().unwrap();
 
 		assert!(matches!(

@@ -23,7 +23,6 @@ use decodex_codex::app_server_client::{AppServerClient, RequestId, ServerEvent};
 fn assert_record(path: &Path, action: &str) {
 	let recorded: Value =
 		serde_json::from_slice(&fs::read(path).expect("fixture record")).expect("record JSON");
-
 	let extensions = recorded["capabilities"]["extensions"].as_object().expect("MCP extensions");
 
 	assert_eq!(extensions.get("openai/form"), Some(&serde_json::json!({})));
@@ -252,7 +251,9 @@ async fn native_user_review_preserves_standard_form_and_url_requests() {
 
 							else {
 								let schema = &params["requestedSchema"];
+
 								assert_eq!(schema["required"], serde_json::json!(["answer"]));
+
 								for key in ["minimum", "maximum", "default"] {
 									assert_eq!(schema["properties"]["reference"][key], 9_007_199_254_740_993_u64, "{key}");
 								}

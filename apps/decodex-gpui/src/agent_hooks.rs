@@ -246,7 +246,6 @@ impl AgentSurface {
 		if self.hook_settings.work.as_ref() != Some(&work.id) {
 			return panel.into_any_element();
 		}
-
 		if !self.hook_settings.feedback.is_empty() {
 			panel = panel.child(self.hook_settings.feedback.clone());
 		}

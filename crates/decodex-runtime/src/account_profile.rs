@@ -5,7 +5,10 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::host_credentials::{HostCredentialStore, StoredCredential};
+use crate::{
+	account_observation,
+	host_credentials::{HostCredentialStore, StoredCredential},
+};
 use decodex_codex::AccountApiProfile;
 use decodex_core::{AccountId, ProviderIdentity};
 use decodex_database::{
@@ -212,7 +215,7 @@ impl AccountProfileRuntime {
 				.and_then(|operation| recovery_profile_error(operation.recovery_code.as_deref()))
 				.or(Some(
 					if initial_observation_pending
-						&& crate::account_observation::account_observation_is_schedulable(&account)
+						&& account_observation::account_observation_is_schedulable(&account)
 					{
 						AccountProfileRuntimeError::ObservationPending
 					} else {
@@ -220,7 +223,6 @@ impl AccountProfileRuntime {
 					},
 				)),
 		};
-
 		let snapshot = match self.store.read_account_profile(account_id).await {
 			Ok(Some(snapshot)) => snapshot,
 			Ok(None) => {

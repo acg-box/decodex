@@ -4,15 +4,18 @@ use sha2::{Digest, Sha256};
 
 use crate::agent::AgentError;
 use decodex_codex::app_server_client::{AppServerClient, ClientError, ThreadAttachment};
-use decodex_protocol::{AgentResourceDto, AgentResourcesResult};
+use decodex_database::SqliteStore;
+use decodex_protocol::{
+	AgentResourceDto, AgentResourcesResult, EntityId, ResourceOwner, ResourceOwnersRequest,
+	ResourceOwnersResult, WireText,
+};
 
 pub(crate) async fn owners(
-	store: &decodex_database::SqliteStore,
+	store: &SqliteStore,
 	client: &AppServerClient,
-	request: &decodex_protocol::ResourceOwnersRequest,
+	request: &ResourceOwnersRequest,
 	source: &str,
-) -> decodex_protocol::ResourceOwnersResult {
-	use decodex_protocol::{EntityId, ResourceOwner, ResourceOwnersResult, WireText};
+) -> ResourceOwnersResult {
 	let unavailable = ResourceOwnersResult::Unavailable;
 	let Ok(before) = store.get_agent_work_item(request.work_id.as_str().into()).await else {
 		return unavailable;
@@ -23,12 +26,14 @@ pub(crate) async fn owners(
 	let Ok(resources) = client.thread_attachments(thread).await else {
 		return unavailable;
 	};
+
 	if !resources.iter().any(|resource| {
 		resource.attachment_type == request.attachment_type.as_str()
 			&& resource.identity_key == request.identity_key.as_str()
 	}) {
 		return unavailable;
 	}
+
 	let page = match client
 		.thread_attachment_owners(
 			request.attachment_type.as_str(),
@@ -47,6 +52,7 @@ pub(crate) async fn owners(
 		return unavailable;
 	};
 	let mut owners = Vec::new();
+
 	for owner in page.data {
 		let local =
 			work.iter().find(|item| item.codex_thread_id.as_deref() == Some(&owner.thread_id));
@@ -63,6 +69,7 @@ pub(crate) async fn owners(
 		let Ok(thread_id) = WireText::new(owner.thread_id) else {
 			return unavailable;
 		};
+
 		owners.push(ResourceOwner {
 			thread_id,
 			archived: owner.archived,
@@ -74,6 +81,7 @@ pub(crate) async fn owners(
 			account_id,
 		});
 	}
+
 	if store
 		.get_agent_work_item(request.work_id.as_str().into())
 		.await
@@ -82,9 +90,11 @@ pub(crate) async fn owners(
 	{
 		return unavailable;
 	}
+
 	let Ok(source) = EntityId::new(source) else {
 		return unavailable;
 	};
+
 	ResourceOwnersResult::Available {
 		request: request.clone(),
 		source,

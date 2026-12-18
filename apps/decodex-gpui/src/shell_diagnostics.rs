@@ -1,11 +1,10 @@
 //! Diagnostic actions and grouped results.
 
-use crate::ui_theme::typography;
 use std::rc::Rc;
 
 use gpui::{
 	AnyElement, ClipboardItem, Context, Div, FocusHandle, FontWeight, IntoElement, KeyDownEvent,
-	Role, ScrollHandle, Stateful, Window,
+	Role, ScrollHandle, SharedString, Stateful, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
@@ -23,6 +22,7 @@ use crate::{
 	ui_scroll::Scrollbar,
 	ui_theme::{
 		self, SETTINGS_GROUP_GAP, SETTINGS_INSET, SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, TEXT,
+		typography,
 	},
 };
 use decodex_protocol::{
@@ -30,6 +30,8 @@ use decodex_protocol::{
 	DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, NativeProcessDiagnostics,
 	ProtocolVersion,
 };
+
+const SERVICE_CHECKS_UNAVAILABLE: &str = "The connected Decodex service does not provide Codex check results. Restart Decodex with the updated service, then run checks again.";
 
 #[derive(Default)]
 pub(super) struct Diagnostics {
@@ -315,6 +317,7 @@ fn report_content(shell: &Shell) -> AnyElement {
 		)
 		.when_some(snapshot.report.as_ref(), |sections, report| {
 			let codex = AppServerCapability::ALL.map(DoctorComponent::AppServerCapability);
+
 			sections
 				.when(snapshot.load != HealthLoadState::Ready, |sections| {
 					sections.child(
@@ -390,7 +393,7 @@ fn connection_detail(view: ConnectionView, detail: &'static str) -> String {
 	}
 }
 
-fn report_metadata(report: Option<&DoctorReport>) -> impl gpui::IntoElement {
+fn report_metadata(report: Option<&DoctorReport>) -> impl IntoElement {
 	let mut versions = vec![
 		("App version", env!("CARGO_PKG_VERSION").to_owned()),
 		("App protocol", protocol_version(CURRENT_VERSION)),
@@ -459,8 +462,6 @@ fn detail_value_row(label: &'static str, value: String) -> AnyElement {
 		.into_any_element()
 }
 
-const SERVICE_CHECKS_UNAVAILABLE: &str = "The connected Decodex service does not provide Codex check results. Restart Decodex with the updated service, then run checks again.";
-
 fn service_did_not_report(check: &DoctorCheck) -> bool {
 	check.codex_issue.is_none()
 		&& matches!(
@@ -510,7 +511,6 @@ fn check_presentation(
 			tone: Tone::Neutral,
 		};
 	}
-
 	if status == Some(DoctorStatus::Ready) {
 		presentation.label = "Passed";
 		presentation.detail = match capability {
@@ -533,22 +533,20 @@ fn codex_issue_presentation(
 	capability: AppServerCapability,
 	issue: CodexDiagnosticIssue,
 ) -> shell::HealthPresentation {
-	use CodexDiagnosticIssue as Issue;
-
 	let (label, detail, tone) = match issue {
-		Issue::RuntimePreparing =>
+		CodexDiagnosticIssue::RuntimePreparing =>
 			("Preparing", "Decodex is preparing the Codex runtime.", Tone::Info),
-		Issue::RuntimeUnavailable => (
+		CodexDiagnosticIssue::RuntimeUnavailable => (
 			"Unavailable",
 			"Open Components to check preparation of the Codex runtime.",
 			Tone::Warning,
 		),
-		Issue::MethodUnsupported => (
+		CodexDiagnosticIssue::MethodUnsupported => (
 			"Unsupported",
 			"The installed Codex schema does not advertise this capability.",
 			Tone::Neutral,
 		),
-		Issue::SchemaOnly => (
+		CodexDiagnosticIssue::SchemaOnly => (
 			"Schema verified",
 			match capability {
 				AppServerCapability::ThreadArchive =>
@@ -559,28 +557,29 @@ fn codex_issue_presentation(
 			},
 			Tone::Neutral,
 		),
-		Issue::NoActiveProcess =>
+		CodexDiagnosticIssue::NoActiveProcess =>
 			("Needs a session", "Open an Agent conversation and run checks again.", Tone::Neutral),
-		Issue::SignInRequired =>
+		CodexDiagnosticIssue::SignInRequired =>
 			("Sign-in required", "No account is signed in on this Codex session.", Tone::Warning),
-		Issue::NoHistory =>
+		CodexDiagnosticIssue::NoHistory =>
 			("Needs history", "The check needs a conversation with saved turns.", Tone::Neutral),
-		Issue::HistoryLookupFailed => (
+		CodexDiagnosticIssue::HistoryLookupFailed => (
 			"History unavailable",
 			"Codex could not list a conversation to use for this check.",
 			Tone::Warning,
 		),
-		Issue::CheckTimedOut =>
+		CodexDiagnosticIssue::CheckTimedOut =>
 			("Timed out", "Codex did not reply before the check timed out.", Tone::Warning),
-		Issue::CheckRejected => ("Failed", "Codex rejected the diagnostic request.", Tone::Error),
-		Issue::ResponseInvalid =>
+		CodexDiagnosticIssue::CheckRejected =>
+			("Failed", "Codex rejected the diagnostic request.", Tone::Error),
+		CodexDiagnosticIssue::ResponseInvalid =>
 			("Failed", "Codex returned a response in an unexpected format.", Tone::Error),
-		Issue::ProcessChanged => (
+		CodexDiagnosticIssue::ProcessChanged => (
 			"Session changed",
 			"The Agent session changed during the check. Run checks again.",
 			Tone::Warning,
 		),
-		Issue::ConnectionUnavailable => (
+		CodexDiagnosticIssue::ConnectionUnavailable => (
 			"Unavailable",
 			"Decodex could not reach the running Codex session. Run checks again.",
 			Tone::Warning,
@@ -590,12 +589,13 @@ fn codex_issue_presentation(
 	shell::HealthPresentation { label, detail, tone }
 }
 
-fn status_value(id: impl Into<gpui::SharedString>, status: shell::HealthPresentation) -> Div {
+fn status_value(id: impl Into<SharedString>, status: shell::HealthPresentation) -> Div {
 	let id = id.into();
 
 	gpui::div()
 		.debug_selector({
 			let id = id.clone();
+
 			move || id.to_string()
 		})
 		.flex_none()
@@ -624,11 +624,13 @@ fn component_section(
 		.enumerate()
 		.map(|(index, component)| {
 			let mut presentation = check_presentation(component, report.check(component));
+
 			if no_live_results
 				|| (!codex && !matches!(presentation.tone, Tone::Warning | Tone::Error))
 			{
 				presentation.detail = "";
 			}
+
 			component_row(index_offset + index, component, presentation)
 		})
 		.collect();
@@ -754,6 +756,7 @@ mod tests {
 		let present = |capability, status, issue| {
 			let component = DoctorComponent::AppServerCapability(capability);
 			let check = DoctorCheck::new(component, status).with_codex_issue(issue);
+
 			diagnostics::check_presentation(component, Some(&check))
 		};
 		let passed = present(AppServerCapability::ThreadSearch, DoctorStatus::Ready, None);
@@ -767,7 +770,6 @@ mod tests {
 			DoctorStatus::Unknown(DoctorIssue::NotProbed),
 			Some(CodexDiagnosticIssue::NoHistory),
 		);
-
 		let legacy = present(
 			AppServerCapability::ThreadSearch,
 			DoctorStatus::Unknown(DoctorIssue::NotProbed),

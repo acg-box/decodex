@@ -1,9 +1,9 @@
 //! Content bounds and direct manipulation for the Agent workspace.
 
-use std::time::Instant;
+use std::{cell::RefCell, time::Instant};
 
 use gpui::{
-	AnyElement, ClickEvent, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+	AnyElement, ClickEvent, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
 	Stateful, prelude::FluentBuilder as _,
 };
 
@@ -18,33 +18,21 @@ use crate::{
 		},
 	},
 	ui_layout,
-	ui_motion::{self, Tween},
+	ui_motion::{self, Tween, Viewport},
 	ui_theme::{
-		self, ACCENT, CONVERSATION_HEADER_HEIGHT, CONVERSATION_TAB_SIZE, PANEL_DIVIDER,
-		SIDEBAR_INSET, TEXT_MUTED, WORKSPACE_GUTTER,
+		self, ACCENT, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_TOP_GAP,
+		CONVERSATION_HEADER_HEIGHT, CONVERSATION_INSET, CONVERSATION_TAB_SIZE, CONVERSATION_WIDTH,
+		PANEL_DIVIDER, SIDEBAR_INSET, TEXT_MUTED, WORKSPACE_GUTTER,
 	},
 };
+
+pub(super) const MAIN_MIN_WIDTH: f32 = 360.;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Panel {
 	Left,
 	Right,
 	Bottom,
-}
-
-pub(super) const MAIN_MIN_WIDTH: f32 = 360.;
-
-/// Use the laid-out pane edges. A floating sidebar only changes the paint mask.
-pub(super) fn conversation_column(content: Div) -> Div {
-	let pane = ui_motion::Viewport::default();
-	gpui::div().relative().w_full().min_w_0().child(pane.anchor()).child(
-		pane.center_on_window(
-			content
-				.w_full()
-				.min_w_0()
-				.max_w(gpui::px(ui_theme::CONVERSATION_WIDTH + 2. * ui_theme::CONVERSATION_INSET)),
-		),
-	)
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +52,6 @@ pub(super) struct PanelLayout {
 	pub left_floating: bool,
 	pub right_floating: bool,
 }
-
 impl PanelLayout {
 	pub(super) fn navigation_expanded(self) -> bool {
 		self.left_width > CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET
@@ -81,13 +68,16 @@ impl PanelLayout {
 		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
 		let mut layout = Self { left_slot: rail, left_width: rail, ..Self::default() };
 		let mut room = width - 2. * WORKSPACE_GUTTER - rail - WORKSPACE_GUTTER - MAIN_MIN_WIDTH;
+
 		for panel in [Panel::Left, Panel::Right] {
 			let requested = if panel == Panel::Left { left } else { right };
 			let Some(requested) = requested else { continue };
 			let cost =
 				if panel == Panel::Left { requested - rail } else { requested + WORKSPACE_GUTTER };
+
 			if room >= cost {
 				room -= cost;
+
 				if panel == Panel::Left {
 					layout.left_slot = requested;
 				} else {
@@ -101,6 +91,7 @@ impl PanelLayout {
 				layout.right_floating = layout.right_slot == 0.;
 			}
 		}
+
 		layout
 	}
 }
@@ -110,9 +101,11 @@ impl AgentSurface {
 	/// the positions painted in this frame, not advance the clocks independently.
 	pub(super) fn begin_panel_frame(&self, window: &Window, cx: &mut Context<Self>) {
 		let layout = self.workspace_panel_layout(window);
+
 		if layout.left_slot > CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET {
 			self.workspace.sidebar_forced_open.set(false);
 		}
+
 		let now = Instant::now();
 		let mut frame = PanelFrame {
 			left_slot: self.panel_motion_width(
@@ -145,11 +138,16 @@ impl AgentSurface {
 		let slot_budget =
 			(f32::from(window.viewport_size().width) - MAIN_MIN_WIDTH - 2. * WORKSPACE_GUTTER)
 				.max(0.);
+
 		frame.left_slot = frame.left_slot.min((slot_budget - WORKSPACE_GUTTER).max(0.));
+
 		let left_cost = frame.left_slot + frame.left_slot.min(WORKSPACE_GUTTER);
+
 		frame.right_slot =
 			frame.right_slot.min((slot_budget - left_cost - WORKSPACE_GUTTER).max(0.));
+
 		self.workspace.panel_frame.set(Some(frame));
+
 		if [
 			&self.workspace.sidebar_motion,
 			&self.workspace.right_slot_motion,
@@ -167,6 +165,7 @@ impl AgentSurface {
 		if self.workspace.chat_expanded && !self.automations_visible() {
 			return PanelLayout::default();
 		}
+
 		let width = f32::from(window.viewport_size().width);
 		let mut layout = PanelLayout::allocate(
 			width,
@@ -174,6 +173,7 @@ impl AgentSurface {
 			(self.workspace.agent_tree_visible && self.reserve_workspace_panels())
 				.then(|| sidebar_width(self.workspace.agent_panel_width, width)),
 		);
+
 		if self.workspace.sidebar_peek
 			|| (self.workspace.sidebar_visible
 				&& self.workspace.sidebar_forced_open.get()
@@ -181,12 +181,14 @@ impl AgentSurface {
 		{
 			layout.left_width = self.workspace_sidebar_expanded_width(window);
 			layout.left_floating = true;
+
 			// The hover preview clips the overlap in the workspace frame.
 			if layout.right_floating && !self.workspace.sidebar_peek {
 				layout.right_width = 0.;
 				layout.right_floating = false;
 			}
 		}
+
 		layout
 	}
 
@@ -360,7 +362,9 @@ impl AgentSurface {
 		if let Some(frame) = self.workspace.panel_frame.get() {
 			return frame.left_slot;
 		}
+
 		let target = self.sidebar_target_width(window);
+
 		self.panel_motion_width(&self.workspace.sidebar_motion, target, Panel::Left, Instant::now())
 	}
 
@@ -368,6 +372,7 @@ impl AgentSurface {
 		if let Some(frame) = self.workspace.panel_frame.get() {
 			return frame.left_width;
 		}
+
 		self.panel_motion_width(
 			&self.workspace.sidebar_content_motion,
 			self.workspace_panel_layout(window).left_width,
@@ -380,6 +385,7 @@ impl AgentSurface {
 		if let Some(frame) = self.workspace.panel_frame.get() {
 			return frame.right_width;
 		}
+
 		self.panel_motion_width(
 			&self.workspace.right_content_motion,
 			self.workspace_panel_layout(window).right_width,
@@ -410,29 +416,34 @@ impl AgentSurface {
 			Panel::Bottom => return false,
 		};
 		let mut modes = self.workspace.panel_floating_modes.get();
+
 		if target > closed + 0.1 {
 			modes[index] = floating;
 		} else if visible <= closed + 0.1 {
 			modes[index] = false;
 		}
+
 		self.workspace.panel_floating_modes.set(modes);
+
 		modes[index]
 	}
 
 	fn panel_motion_width(
 		&self,
-		motion: &std::cell::RefCell<Option<Tween>>,
+		motion: &RefCell<Option<Tween>>,
 		target: f32,
 		panel: Panel,
 		now: Instant,
 	) -> f32 {
 		let mut motion = motion.borrow_mut();
 		let tween = motion.get_or_insert_with(|| Tween::panel_width(target));
+
 		if self.workspace.panel_drag.is_some_and(|(dragged, _, _)| dragged == panel) {
 			*tween = Tween::panel_width(target);
 		} else {
 			tween.target(target, now);
 		}
+
 		tween.sample(now)
 	}
 
@@ -442,17 +453,20 @@ impl AgentSurface {
 
 	fn sidebar_preview_presentation(&self, layout: PanelLayout, visible: f32) -> bool {
 		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
+
 		if layout.left_width > rail + 0.1 {
 			self.workspace.sidebar_preview_presentation.set(self.workspace.sidebar_peek);
 		} else if visible <= rail + 0.1 {
 			self.workspace.sidebar_preview_presentation.set(false);
 		}
+
 		self.workspace.sidebar_preview_presentation.get()
 	}
 
-	pub(super) fn navigation_preview_edge(&self, window: &Window) -> Option<gpui::Pixels> {
+	pub(super) fn navigation_preview_edge(&self, window: &Window) -> Option<Pixels> {
 		let layout = self.workspace_panel_layout(window);
 		let visible = self.workspace_sidebar_display_width(window);
+
 		(self.sidebar_preview_presentation(layout, visible)
 			&& self.workspace_panel_floating(Panel::Left, layout, visible))
 		.then(|| gpui::px(WORKSPACE_GUTTER + visible))
@@ -463,12 +477,13 @@ impl AgentSurface {
 	#[cfg(any(test, target_os = "macos"))]
 	pub(super) fn workspace_composer_visible_region(
 		&self,
-		bounds: gpui::Bounds<gpui::Pixels>,
+		bounds: gpui::Bounds<Pixels>,
 		window: &Window,
-	) -> gpui::Bounds<gpui::Pixels> {
+	) -> gpui::Bounds<Pixels> {
 		let covered = self.navigation_preview_edge(window).map_or(gpui::px(0.), |edge| {
 			(edge - bounds.left()).clamp(gpui::px(0.), bounds.size.width)
 		});
+
 		gpui::Bounds::new(
 			gpui::point(covered, gpui::px(0.)),
 			gpui::size(bounds.size.width - covered, bounds.size.height),
@@ -479,11 +494,8 @@ impl AgentSurface {
 	pub(super) fn workspace_panel_bottom(&self, floating: bool) -> f32 {
 		WORKSPACE_GUTTER
 			+ if floating && self.graph_has_composer() && !self.workspace.browsing {
-				self.workspace_composer_clearance().max(
-					ui_theme::COMPOSER_MIN_HEIGHT
-						+ ui_theme::COMPOSER_TOP_GAP
-						+ ui_theme::COMPOSER_BOTTOM_GAP,
-				)
+				self.workspace_composer_clearance()
+					.max(COMPOSER_MIN_HEIGHT + COMPOSER_TOP_GAP + COMPOSER_BOTTOM_GAP)
 			} else {
 				0.
 			}
@@ -492,9 +504,9 @@ impl AgentSurface {
 	/// Exclude covered history without reflowing it. The composer is outside this mask.
 	pub(super) fn workspace_content_clip(
 		&self,
-		bounds: gpui::Bounds<gpui::Pixels>,
+		bounds: gpui::Bounds<Pixels>,
 		window: &Window,
-	) -> gpui::Bounds<gpui::Pixels> {
+	) -> gpui::Bounds<Pixels> {
 		let layout = self.workspace_panel_layout(window);
 		let width = f32::from(bounds.size.width);
 		let left_width = self.workspace_sidebar_display_width(window);
@@ -515,6 +527,7 @@ impl AgentSurface {
 		} else {
 			width
 		};
+
 		gpui::Bounds::new(
 			gpui::point(gpui::px(left), gpui::px(0.)),
 			gpui::size(gpui::px((right - left).max(0.)), bounds.size.height),
@@ -559,14 +572,17 @@ impl AgentSurface {
 	pub(crate) fn sidebar_hover(&mut self, hovered: bool, window: &Window, cx: &mut Context<Self>) {
 		let layout = self.workspace_panel_layout(window);
 		let rail = CONVERSATION_TAB_SIZE + 2. * SIDEBAR_INSET;
+
 		if self.workspace.chat_expanded
 			|| (self.workspace.sidebar_visible
 				&& !self.workspace.sidebar_peek
 				&& layout.left_width > rail)
 		{
 			self.workspace.sidebar_hover_intent.cancel();
+
 			return;
 		}
+
 		self.workspace.sidebar_hover_intent.update(
 			(),
 			hovered,
@@ -574,7 +590,9 @@ impl AgentSurface {
 			cx,
 			|s, next, cx| {
 				s.workspace.sidebar_hover_intent.settled();
+
 				s.workspace.sidebar_peek = next.is_some();
+
 				cx.notify();
 			},
 		);
@@ -583,6 +601,7 @@ impl AgentSurface {
 	pub(super) fn dismiss_sidebar_preview(&mut self, cx: &mut Context<Self>) {
 		if self.workspace.sidebar_peek {
 			self.workspace.sidebar_peek = false;
+
 			self.workspace.sidebar_hover_intent.cancel();
 			cx.notify();
 		}
@@ -660,6 +679,7 @@ impl AgentSurface {
 			.overflow_hidden()
 			.opacity(self.workspace.arrival.progress(0.))
 			.child(self.workspace_focus_region(Some(side), cx));
+
 		if !right {
 			frame =
 				frame.on_hover(cx.listener(|s, hovered: &bool, window, cx| {
@@ -674,7 +694,9 @@ impl AgentSurface {
 					self.workspace.agent_panel_width,
 					f32::from(window.viewport_size().width),
 				);
+
 				self.deliveries.update(cx, |p, cx| p.set_width(content_width, cx));
+
 				frame = frame.child(
 					gpui::div()
 						.absolute()
@@ -691,6 +713,7 @@ impl AgentSurface {
 				frame = frame.child(self.sidebar_resize_handle(side, cx));
 			}
 		}
+
 		frame
 			.when(floating, |p| {
 				p.on_mouse_down_out(cx.listener(|s, event: &MouseDownEvent, window, cx| {
@@ -700,6 +723,7 @@ impl AgentSurface {
 						&& x < f32::from(window.viewport_size().width)
 							- s.workspace_right_display_width(window)
 							- WORKSPACE_GUTTER;
+
 					if event.position.y >= gpui::px(WINDOW_CONTROLS_CLEARANCE) && in_center {
 						s.dismiss_workspace_overlays(window, cx);
 					}
@@ -716,14 +740,17 @@ impl AgentSurface {
 		if self.workspace.chat_expanded {
 			return false;
 		}
+
 		let layout = self.workspace_panel_layout(window);
 		let left =
 			self.workspace.sidebar_peek || (self.workspace.sidebar_visible && layout.left_floating);
 		let right = layout.right_floating
 			&& layout.collaboration_exposed(window.viewport_size().width.into());
+
 		if left {
 			if self.workspace.sidebar_peek {
 				self.workspace.sidebar_peek = false;
+
 				self.workspace.sidebar_hover_intent.cancel();
 			} else {
 				self.set_navigation_sidebar_open(false);
@@ -734,8 +761,10 @@ impl AgentSurface {
 		}
 		if left || right {
 			ui_motion::begin_interaction();
+
 			cx.notify();
 		}
+
 		left || right
 	}
 
@@ -952,6 +981,15 @@ impl AgentSurface {
 				}),
 			)
 	}
+}
+
+/// Use the laid-out pane edges. A floating sidebar only changes the paint mask.
+pub(super) fn conversation_column(content: Div) -> Div {
+	let pane = Viewport::default();
+
+	gpui::div().relative().w_full().min_w_0().child(pane.anchor()).child(pane.center_on_window(
+		content.w_full().min_w_0().max_w(gpui::px(CONVERSATION_WIDTH + 2. * CONVERSATION_INSET)),
+	))
 }
 
 fn sidebar_width(requested: f32, viewport: f32) -> f32 {
@@ -1259,6 +1297,7 @@ mod tests {
 				if let Some(composer) = composer {
 					let column_width =
 						gpui::px(ui_theme::CONVERSATION_WIDTH + 2. * ui_theme::CONVERSATION_INSET);
+
 					assert_eq!(composer.size.width, frame.size.width.min(column_width));
 					assert!(composer.left() >= frame.left() && composer.right() <= frame.right());
 					assert_eq!(composer.bottom(), frame.bottom());
@@ -1292,21 +1331,28 @@ mod tests {
 	#[gpui::test]
 	fn sidebar_pointer_entry_opens_without_an_unpressed_mouse_move(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 		visual.simulate_mouse_move(
-			gpui::point(gpui::px(1000.), gpui::px(800.)),
+			gpui::point(gpui::px(1_000.), gpui::px(800.)),
 			None,
 			Default::default(),
 		);
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_personal_navigation(cx);
+
 			s.workspace.sidebar_visible = false;
 			s.workspace.sidebar_peek = false;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let rail = visual.debug_bounds("workspace-navigation-pane").unwrap();
+
 		visual.simulate_click(rail.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.run_until_parked();
@@ -1323,30 +1369,40 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 		visual.simulate_mouse_move(
-			gpui::point(gpui::px(1000.), gpui::px(800.)),
+			gpui::point(gpui::px(1_000.), gpui::px(800.)),
 			None,
 			Default::default(),
 		);
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_personal_navigation(cx);
+
 			s.workspace.sidebar_visible = false;
 			s.workspace.sidebar_peek = false;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let collapsed = visual.debug_bounds("left-panel-slot").unwrap();
 		let mark = visual.debug_bounds("navigation-heading-icon-assistant").unwrap();
 		let command = visual.debug_bounds("navigation-command-entry").unwrap().origin;
+
 		assert_eq!(f32::from(collapsed.size.width), 40.);
+
 		visual.simulate_mouse_move(collapsed.center(), None, Default::default());
 		visual.run_until_parked();
 		visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY / 2);
 		visual.run_until_parked();
 		surface.read_with(visual, |s, _| assert!(!s.workspace.sidebar_peek));
-		let outside = gpui::point(gpui::px(1000.), gpui::px(800.));
+
+		let outside = gpui::point(gpui::px(1_000.), gpui::px(800.));
+
 		visual.simulate_mouse_move(outside, None, Default::default());
 		visual.run_until_parked();
 		visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
@@ -1357,8 +1413,11 @@ mod tests {
 		visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(250));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("left-panel-slot").unwrap(), collapsed);
 		assert!(
 			visual.debug_bounds("workspace-navigation-pane").unwrap().size.width
@@ -1366,11 +1425,14 @@ mod tests {
 		);
 		assert_eq!(visual.debug_bounds("navigation-heading-icon-assistant").unwrap(), mark);
 		assert_eq!(visual.debug_bounds("navigation-command-entry").unwrap().origin, command);
+
 		surface.read_with(visual, |s, _| {
 			assert!(s.workspace.sidebar_peek);
 			assert!(!s.workspace.sidebar_visible, "hover must not pin the sidebar");
 		});
+
 		let projects = visual.debug_bounds("navigation-section-projects").unwrap();
+
 		visual.simulate_click(projects.center(), Default::default());
 		surface.read_with(visual, |s, _| {
 			assert!(!s.workspace.sidebar_visible, "a section disclosure must not pin a peek");
@@ -1386,9 +1448,13 @@ mod tests {
 		visual.simulate_mouse_move(outside, None, Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(250));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("left-panel-slot").unwrap(), collapsed);
+
 		surface.read_with(visual, |s, _| assert!(!s.workspace.sidebar_peek));
 	}
 
@@ -1397,54 +1463,80 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_personal_navigation(cx);
+
 			s.workspace.sidebar_visible = true;
 			s.workspace.sidebar_motion = Default::default();
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let open = visual.debug_bounds("left-panel-slot").unwrap();
 		let command = visual.debug_bounds("navigation-command-entry").unwrap();
 		let label = visual.debug_bounds("navigation-section-label-assistant").unwrap();
 		let mark = visual.debug_bounds("navigation-heading-icon-assistant").unwrap();
+
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| s.toggle_workspace_sidebar(window, cx))
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("navigation-command-entry").unwrap(), command);
 		assert_eq!(visual.debug_bounds("navigation-section-label-assistant"), Some(label));
+
 		thread::sleep(std::time::Duration::from_millis(50));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let closing = visual.debug_bounds("left-panel-slot").unwrap();
+
 		assert!(closing.size.width < open.size.width && closing.size.width > gpui::px(40.));
 		assert_eq!(visual.debug_bounds("navigation-command-entry").unwrap(), command);
 		assert_eq!(visual.debug_bounds("navigation-heading-icon-assistant").unwrap(), mark);
+
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| s.toggle_workspace_sidebar(window, cx))
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let reversal = visual.debug_bounds("left-panel-slot").unwrap();
+
 		assert!(reversal.size.width > gpui::px(40.) && reversal.size.width < open.size.width);
+
 		thread::sleep(std::time::Duration::from_millis(50));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let reopening = visual.debug_bounds("left-panel-slot").unwrap();
+
 		assert!(
 			reopening.size.width > reversal.size.width && reopening.size.width < open.size.width,
 			"expected an intermediate opening frame: {reversal:?} -> {reopening:?}, target {open:?}"
 		);
 		assert_eq!(visual.debug_bounds("navigation-command-entry").unwrap(), command);
+
 		thread::sleep(std::time::Duration::from_millis(220));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(visual.debug_bounds("left-panel-slot").unwrap(), open);
+
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| s.toggle_workspace_sidebar(window, cx))
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(220));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(visual.debug_bounds("left-panel-slot").unwrap().size.width, gpui::px(40.));
 		assert_eq!(
 			visual.debug_bounds("navigation-command-entry").unwrap().size.width,
@@ -1717,12 +1809,17 @@ mod tests {
 	#[test]
 	fn navigation_has_fixed_allocation_priority() {
 		let layout = workspace_size::PanelLayout::allocate(800., Some(240.), Some(240.));
+
 		assert_eq!((layout.left_slot, layout.right_slot), (240., 0.));
 		assert!(!layout.left_floating && layout.right_floating);
+
 		let narrow = workspace_size::PanelLayout::allocate(480., Some(240.), Some(240.));
+
 		assert_eq!(narrow.left_width, 40.);
 		assert!(!narrow.left_floating && narrow.right_floating);
-		let wide = workspace_size::PanelLayout::allocate(1200., Some(240.), Some(240.));
+
+		let wide = workspace_size::PanelLayout::allocate(1_200., Some(240.), Some(240.));
+
 		assert_eq!((wide.left_slot, wide.right_slot), (240., 240.));
 		assert!(!wide.left_floating && !wide.right_floating);
 	}
@@ -1731,9 +1828,12 @@ mod tests {
 	fn opening_order_does_not_change_navigation_priority(cx: &mut gpui::TestAppContext) {
 		for left_first in [true, false] {
 			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 			visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.workspace.sidebar_visible = false;
 				s.workspace.agent_tree_visible = false;
 				s.workspace.sidebar_width = 240.;
@@ -1748,21 +1848,28 @@ mod tests {
 							s.toggle_agent_tree(window, cx);
 						}
 					}
+
 					let layout = s.workspace_panel_layout(window);
+
 					assert_eq!((layout.left_slot, layout.right_slot), (240., 0.));
 					assert!(layout.right_floating && !layout.left_floating);
 				})
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
 			visual.update(|window, cx| {
 				surface.update(cx, |s, cx| {
 					assert_eq!(s.workspace_panel_layout(window).left_width, 40.);
+
 					s.toggle_workspace_sidebar(window, cx);
+
 					assert!(s.workspace.sidebar_visible && s.workspace.sidebar_forced_open.get());
 					assert!(!s.workspace.sidebar_peek);
 					assert_eq!(s.workspace_panel_layout(window).right_width, 0.);
+
 					s.toggle_workspace_sidebar(window, cx);
+
 					assert!(!s.workspace.sidebar_visible && !s.workspace.sidebar_forced_open.get());
 					assert!(!s.workspace.sidebar_peek);
 					assert_eq!(s.workspace_panel_layout(window).right_width, 240.);
@@ -1776,25 +1883,37 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(620.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_200.), gpui::px(620.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_visible = true;
 			s.workspace.agent_tree_visible = true;
 			s.workspace.sidebar_width = 240.;
 			s.workspace.agent_panel_width = 240.;
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let bottom = visual.debug_bounds("archive-browser").unwrap().bottom();
-		for width in [480., 1200.] {
+
+		for width in [480., 1_200.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(620.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), bottom);
+
 			thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let pane = visual.debug_bounds("workspace-navigation-pane").unwrap();
+
 			assert_eq!(pane.size.width, gpui::px(if width < 600. { 40. } else { 240. }));
 			assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), bottom);
+
 			surface.read_with(visual, |s, _| assert!(s.workspace.sidebar_visible));
 		}
 	}
@@ -1803,98 +1922,131 @@ mod tests {
 	fn navigation_preview_keeps_archive_at_the_bottom_and_preserves_composer_shape(
 		cx: &mut gpui::TestAppContext,
 	) {
-		for (width, pinned) in [(1400., false), (480., true)] {
+		for (width, pinned) in [(1_400., false), (480., true)] {
 			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(620.)));
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.workspace.sidebar_visible = pinned;
 				s.workspace.agent_tree_visible = true;
 				s.workspace.sidebar_width = 240.;
 				s.workspace.agent_panel_width = 240.;
+
 				s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
-			let bottom = visual.debug_bounds("workspace-navigation-pane").unwrap().bottom();
-			let archive = visual.debug_bounds("archive-browser").unwrap().bottom();
-			let composer = visual.debug_bounds("agent-composer").unwrap();
-			let activity = visual.debug_bounds("workspace-activity-pane").unwrap();
-			let collaboration = visual.debug_bounds("workbench-body").unwrap();
-			for preview in [true, false] {
-				surface.update(visual, |s, cx| {
-					s.workspace.sidebar_peek = preview;
-					cx.notify();
-				});
-				visual.update(crate::ui_frame::draw_current_frame);
-				assert_eq!(
-					visual.debug_bounds("workspace-navigation-pane").unwrap().bottom(),
-					bottom
+
+			verify_archive_position(pinned, surface, visual);
+		}
+	}
+
+	fn verify_archive_position(
+		pinned: bool,
+		surface: gpui::Entity<AgentSurface>,
+		visual: &mut gpui::VisualTestContext,
+	) {
+		let bottom = visual.debug_bounds("workspace-navigation-pane").unwrap().bottom();
+		let archive = visual.debug_bounds("archive-browser").unwrap().bottom();
+		let composer = visual.debug_bounds("agent-composer").unwrap();
+		let activity = visual.debug_bounds("workspace-activity-pane").unwrap();
+		let collaboration = visual.debug_bounds("workbench-body").unwrap();
+
+		for preview in [true, false] {
+			surface.update(visual, |s, cx| {
+				s.workspace.sidebar_peek = preview;
+
+				cx.notify();
+			});
+
+			visual.update(crate::ui_frame::draw_current_frame);
+
+			assert_eq!(visual.debug_bounds("workspace-navigation-pane").unwrap().bottom(), bottom);
+			assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), archive);
+
+			thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
+			visual.update(crate::ui_frame::draw_current_frame);
+
+			assert_eq!(visual.debug_bounds("agent-composer").unwrap(), composer);
+			assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), archive);
+			assert_eq!(visual.debug_bounds("workspace-activity-pane").unwrap(), activity);
+			assert_eq!(visual.debug_bounds("workbench-body").unwrap(), collaboration);
+
+			let navigation = visual.debug_bounds("workspace-navigation-pane").unwrap();
+
+			visual.update(|window, cx| {
+				let scale = window.scale_factor();
+				let painted = activity.scale(scale);
+				// The renderer can split a rounded fill into an interior and four edge strips.
+				// Check the continuous painted span across the middle of the collaboration
+				// pane.
+				let y = painted.center().y;
+				let mut spans = window
+					.painted_quads()
+					.into_iter()
+					.filter(|quad| quad.bounds == painted && !quad.background.is_transparent())
+					.map(|quad| painted.intersect(&quad.content_mask.bounds))
+					.filter(|b| !b.is_empty() && b.top() <= y && y < b.bottom())
+					.collect::<Vec<_>>();
+
+				spans.sort_by(|a, b| f64::from(a.left()).total_cmp(&f64::from(b.left())));
+
+				let first = spans.first().expect("Collaboration surface still paints");
+				let expected_left = painted.left().max(navigation.scale(scale).right());
+
+				assert!(
+					(f64::from(first.left()) - f64::from(expected_left)).abs()
+						<= f64::from(scale) * 0.5
 				);
-				assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), archive);
-				thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
-				visual.update(crate::ui_frame::draw_current_frame);
-				assert_eq!(visual.debug_bounds("agent-composer").unwrap(), composer);
-				assert_eq!(visual.debug_bounds("archive-browser").unwrap().bottom(), archive);
-				assert_eq!(visual.debug_bounds("workspace-activity-pane").unwrap(), activity);
-				assert_eq!(visual.debug_bounds("workbench-body").unwrap(), collaboration);
-				let navigation = visual.debug_bounds("workspace-navigation-pane").unwrap();
-				visual.update(|window, cx| {
-					let scale = window.scale_factor();
-					let painted = activity.scale(scale);
-					// The renderer can split a rounded fill into an interior and four edge strips.
-					// Check the continuous painted span across the middle of the collaboration
-					// pane.
-					let y = painted.center().y;
-					let mut spans = window
-						.painted_quads()
-						.into_iter()
-						.filter(|quad| quad.bounds == painted && !quad.background.is_transparent())
-						.map(|quad| painted.intersect(&quad.content_mask.bounds))
-						.filter(|b| !b.is_empty() && b.top() <= y && y < b.bottom())
-						.collect::<Vec<_>>();
-					spans.sort_by(|a, b| f64::from(a.left()).total_cmp(&f64::from(b.left())));
-					let first = spans.first().expect("Collaboration surface still paints");
-					let expected_left = painted.left().max(navigation.scale(scale).right());
-					assert!(
-						(f64::from(first.left()) - f64::from(expected_left)).abs()
-							<= f64::from(scale) * 0.5
-					);
-					let mut right = first.right();
-					for span in &spans[1..] {
-						assert!(span.left() <= right, "gap in the visible collaboration surface");
-						right = right.max(span.right());
-					}
-					assert_eq!(right, painted.right());
-					surface.read_with(cx, |s, cx| {
-						let region = s.workspace_composer_visible_region(composer, window);
-						assert_eq!(region.size.height, composer.size.height);
-						assert_eq!(region.right(), composer.size.width);
-						let covered = if preview {
-							(navigation.right() - composer.left())
-								.clamp(gpui::px(0.), composer.size.width)
-						} else {
-							gpui::px(0.)
-						};
-						assert_eq!(region.left(), covered);
-						assert_eq!(s.composer.read(cx).content(), "Keep this draft");
-					})
-				});
-				if preview && pinned {
-					assert!(
-						activity.left() < navigation.right()
-							&& navigation.right() < activity.right()
-					);
-					let y = activity.center().y;
-					for (x, panel) in [
-						((activity.left() + navigation.right()) / 2., Panel::Left),
-						(activity.right() - gpui::px(20.), Panel::Right),
-					] {
-						visual.simulate_click(gpui::point(x, y), Default::default());
-						surface.read_with(visual, |s, _| {
-							assert_eq!(s.workspace.focused_panel, Some(panel));
-							assert!(s.workspace.agent_tree_visible);
-						});
-					}
+
+				let mut right = first.right();
+
+				for span in &spans[1..] {
+					assert!(span.left() <= right, "gap in the visible collaboration surface");
+
+					right = right.max(span.right());
+				}
+
+				assert_eq!(right, painted.right());
+
+				surface.read_with(cx, |s, cx| {
+					let region = s.workspace_composer_visible_region(composer, window);
+
+					assert_eq!(region.size.height, composer.size.height);
+					assert_eq!(region.right(), composer.size.width);
+
+					let covered = if preview {
+						(navigation.right() - composer.left())
+							.clamp(gpui::px(0.), composer.size.width)
+					} else {
+						gpui::px(0.)
+					};
+
+					assert_eq!(region.left(), covered);
+					assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+				})
+			});
+
+			if preview && pinned {
+				assert!(
+					activity.left() < navigation.right() && navigation.right() < activity.right()
+				);
+
+				let y = activity.center().y;
+
+				for (x, panel) in [
+					((activity.left() + navigation.right()) / 2., Panel::Left),
+					(activity.right() - gpui::px(20.), Panel::Right),
+				] {
+					visual.simulate_click(gpui::point(x, y), Default::default());
+					surface.read_with(visual, |s, _| {
+						assert_eq!(s.workspace.focused_panel, Some(panel));
+						assert!(s.workspace.agent_tree_visible);
+					});
 				}
 			}
 		}
@@ -1905,37 +2057,52 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_visible = false;
 			s.workspace.agent_tree_visible = false;
 			s.workspace.graph_visible = false;
 			s.workspace.sidebar_width = 240.;
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let composer = visual.debug_bounds("agent-composer").unwrap();
 		let body = visual.debug_bounds("conversation-content").unwrap();
 		let rail_edge = visual.debug_bounds("workspace-navigation-pane").unwrap().right();
+
 		for open in [true, false, true, false] {
 			surface.update(visual, |s, cx| {
 				s.workspace.sidebar_peek = open;
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_frame);
+
 			for _ in 0..3 {
 				thread::sleep(std::time::Duration::from_millis(25));
+
 				visual.update(crate::ui_frame::draw_frame);
+
 				let pane = visual.debug_bounds("workspace-navigation-pane").unwrap();
 				let center = visual.debug_bounds("workspace-center-frame").unwrap();
+
 				// The next consumer must use the displayed edge even if time has
 				// advanced since the parent painted this frame.
 				thread::sleep(std::time::Duration::from_millis(8));
+
 				visual.update(|window, cx| {
 					surface.read_with(cx, |s, _| {
 						let input = s.workspace_composer_visible_region(composer, window);
 						let expected = (pane.right() - composer.left()).max(gpui::px(0.));
+
 						assert!((input.left() - expected).abs() <= gpui::px(0.5));
+
 						let clip = s.workspace_content_clip(
 							gpui::Bounds::new(
 								gpui::point(gpui::px(0.), gpui::px(0.)),
@@ -1943,6 +2110,7 @@ mod tests {
 							),
 							window,
 						);
+
 						if !open && clip.left() == gpui::px(0.) {
 							// A delayed frame can reach the docked rail before the next reversal.
 							assert!((pane.right() - rail_edge).abs() <= gpui::px(0.5));
@@ -1951,9 +2119,8 @@ mod tests {
 						}
 						if pane.right() > center.left() {
 							let scale = window.scale_factor();
-							let conversation = gpui::Background::from(
-								crate::ui_theme::workspace_palette().conversation,
-							);
+							let conversation =
+								gpui::Background::from(ui_theme::workspace_palette().conversation);
 							let fill = window
 								.painted_quads()
 								.into_iter()
@@ -1962,6 +2129,7 @@ mod tests {
 										&& quad.background == conversation
 								})
 								.expect("center background");
+
 							assert!(
 								f64::from(fill.content_mask.bounds.left()) + f64::from(scale) * 0.5
 									>= f64::from(pane.scale(scale).right()),
@@ -1971,6 +2139,7 @@ mod tests {
 						}
 					});
 				});
+
 				assert_eq!(visual.debug_bounds("agent-composer").unwrap(), composer);
 				assert_eq!(visual.debug_bounds("conversation-content").unwrap(), body);
 			}
@@ -1982,20 +2151,26 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(720.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(720.)));
 		surface.update(visual, |s, cx| s.visual_workspace_fixture(cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let content = visual.debug_bounds("workbench-body").unwrap().size;
-		for width in [800., 1400., 800., 1200.] {
+
+		for width in [800., 1_400., 800., 1_200.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(720.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert!(visual.debug_bounds("workspace-navigation-material").is_none());
 			assert!(visual.debug_bounds("workspace-activity-material").is_none());
 			assert!(visual.debug_bounds("navigation-command-entry").is_some());
 			assert!(
 				visual.debug_bounds("workspace-activity-pane").unwrap().size.width > gpui::px(0.)
 			);
+
 			let current = visual.debug_bounds("workbench-body").unwrap().size;
+
 			assert_eq!(current.width, content.width);
 			assert!(current.height <= content.height);
 		}
@@ -2004,20 +2179,26 @@ mod tests {
 	#[gpui::test]
 	fn collaboration_toggle_reveals_a_fully_covered_panel(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+
 		surface.update_in(visual, |s, window, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_visible = false;
 			s.workspace.agent_tree_visible = true;
 			s.workspace.sidebar_peek = true;
 			s.workspace.sidebar_width = 240.;
+
 			assert!(s.workspace_panels(window)[2].0, "partial overlap leaves Collaboration open");
 
 			s.workspace.sidebar_width = 480.;
+
 			assert!(s.workspace_panel_layout(window).right_width > 0.);
 			assert!(!s.workspace_panels(window)[2].0, "the preview covers the entire panel");
 
 			s.toggle_agent_tree(window, cx);
+
 			assert!(!s.workspace.sidebar_peek);
 			assert!(s.workspace.agent_tree_visible && s.workspace_panels(window)[2].0);
 		});
@@ -2028,17 +2209,23 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+
 		surface.update_in(visual, |s, window, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_width = 480.;
 			s.workspace.agent_tree_visible = true;
+
 			for preview in [true, false] {
 				s.workspace.sidebar_visible = false;
 				s.workspace.sidebar_peek = preview;
+
 				if !preview {
 					s.toggle_workspace_sidebar(window, cx);
 				}
+
 				assert!(!s.workspace_panels(window)[2].0);
 				assert!(s.dismiss_workspace_overlays(window, cx));
 				assert!(s.workspace.agent_tree_visible && s.workspace_panels(window)[2].0);
@@ -2051,14 +2238,19 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(360.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = true;
 		});
+
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| {
 				s.dismiss_workspace_overlays(window, cx);
+
 				assert!(s.workspace.sidebar_visible && !s.workspace.agent_tree_visible);
 				assert!(!s.workspace.sidebar_peek);
 				assert!(s.workspace.graph_visible);
@@ -2072,17 +2264,21 @@ mod tests {
 	) {
 		for panel in [Panel::Left, Panel::Right] {
 			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 			visual.simulate_resize(gpui::size(
 				gpui::px(if panel == Panel::Left { 480. } else { 800. }),
 				gpui::px(620.),
 			));
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.workspace.sidebar_width = 240.;
 				s.workspace.agent_panel_width = 240.;
 				s.workspace.sidebar_visible = panel != Panel::Left;
 				s.workspace.agent_tree_visible = false;
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			visual.update(|window, cx| {
 				surface.update(cx, |s, cx| match panel {
@@ -2091,16 +2287,21 @@ mod tests {
 					Panel::Bottom => unreachable!(),
 				})
 			});
+
 			let selector = if panel == Panel::Left {
 				"workspace-navigation-pane"
 			} else {
 				"workspace-activity-pane"
 			};
+
 			for delay in [0, 40] {
 				thread::sleep(std::time::Duration::from_millis(delay));
+
 				visual.update(crate::ui_frame::draw_current_frame);
+
 				let pane = visual.debug_bounds(selector).unwrap();
 				let input = visual.debug_bounds("agent-composer").unwrap();
+
 				assert!(pane.bottom() <= input.top(), "opening must not retract the lower edge");
 			}
 		}
@@ -2111,26 +2312,37 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(620.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_200.), gpui::px(620.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_width = 240.;
 			s.workspace.agent_panel_width = 240.;
 			s.workspace.sidebar_visible = true;
 			s.workspace.agent_tree_visible = true;
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let before = visual.debug_bounds("workspace-activity-pane").unwrap().bottom();
+
 		visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let first = visual.debug_bounds("workspace-activity-pane").unwrap().bottom();
 		let input = visual.debug_bounds("agent-composer").unwrap();
+
 		assert!(first <= before, "floating retracts the existing lower edge");
 		assert!(first > input.top() + gpui::px(20.), "an exposed panel must animate");
+
 		visual.executor().advance_clock(crate::ui_theme::MOTION_PANEL);
 		visual.update(crate::ui_frame::draw_frame);
+
 		let settled = visual.debug_bounds("workspace-activity-pane").unwrap().bottom();
 		let composer = visual.debug_bounds("agent-composer").unwrap().top();
+
 		assert!(settled <= composer, "panel {settled:?}, composer {composer:?}, first {first:?}");
 	}
 
@@ -2146,23 +2358,32 @@ mod tests {
 			(800., 620., Panel::Right),
 		] {
 			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.workspace.sidebar_width = 240.;
 				s.workspace.agent_panel_width = 240.;
 				s.workspace.sidebar_visible = true;
 				s.workspace.agent_tree_visible = active == Panel::Right;
+
 				s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 			});
+
 			if active == Panel::Left {
 				visual.update(|window, cx| {
 					surface.update(cx, |s, cx| s.toggle_workspace_sidebar(window, cx));
 				});
 			}
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let composer = visual.debug_bounds("agent-composer").unwrap();
 			let send = visual.debug_bounds("composer-send").unwrap();
 			let floating = visual
@@ -2172,11 +2393,15 @@ mod tests {
 					"workspace-activity-pane"
 				})
 				.unwrap();
+
 			assert!(floating.bottom() <= composer.top(), "pinned floating panels stop above input");
 			assert!(composer.contains(&send.origin) && composer.contains(&send.bottom_right()));
 			assert!(composer.right() <= gpui::px(width));
+
 			let permissions = visual.debug_bounds("composer-permissions").unwrap();
+
 			visual.simulate_click(permissions.center(), Default::default());
+
 			assert_eq!(surface.read_with(visual, |s, _| s.composer_menu), Some("permissions"));
 			assert_eq!(
 				surface.read_with(visual, |s, cx| s.composer.read(cx).content().to_owned()),
@@ -2188,38 +2413,53 @@ mod tests {
 	#[gpui::test]
 	fn floating_panel_keeps_editor_graph_and_other_panel_geometry(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_width = 240.;
 			s.workspace.agent_panel_width = 240.;
 			s.workspace.agent_tree_visible = false;
 			s.workspace.graph_visible = true;
 			s.workspace.graph_zoom = 1.7;
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let before = visual.debug_bounds("workspace-center-frame").unwrap();
+
 		surface.update_in(visual, |s, window, cx| s.toggle_agent_tree(window, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("workspace-center-frame").unwrap(), before);
+
 		thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		visual.update(|window, cx| {
 			surface.update(cx, |s, cx| {
 				assert!(s.workspace_panel_layout(window).right_floating);
+
 				let editor = gpui::Bounds::new(
 					gpui::point(gpui::px(264.), gpui::px(500.)),
 					gpui::size(gpui::px(512.), gpui::px(100.)),
 				);
 				let clip = s.workspace_content_clip(editor, window);
+
 				assert_eq!(clip.origin, gpui::point(gpui::px(0.), gpui::px(0.)));
 				assert_eq!(clip.size.width, gpui::px(288.));
 				assert_eq!(clip.size.height, editor.size.height);
 				assert!(s.workspace.sidebar_visible && s.workspace.graph_visible);
 				assert_eq!(s.workspace.graph_zoom, 1.7);
 				assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+
 				s.dismiss_workspace_overlays(window, cx);
+
 				assert!(s.workspace.sidebar_visible && !s.workspace.agent_tree_visible);
 				assert_eq!(
 					s.workspace_content_clip(editor, window).size,
@@ -2228,15 +2468,20 @@ mod tests {
 				);
 			})
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(crate::ui_theme::MOTION_PANEL + std::time::Duration::from_millis(40));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		visual.update(|window, cx| {
 			surface.read_with(cx, |s, _| {
 				let editor = gpui::Bounds::new(
 					gpui::point(gpui::px(264.), gpui::px(500.)),
 					gpui::size(gpui::px(512.), gpui::px(100.)),
 				);
+
 				assert_eq!(s.workspace_content_clip(editor, window).size, editor.size);
 			})
 		});

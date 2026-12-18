@@ -30,6 +30,7 @@ pub(crate) async fn enrich(
 		output_tokens: usage.total.output_tokens,
 		reasoning_output_tokens: usage.total.reasoning_output_tokens,
 	});
+
 	enrich_contents(
 		store,
 		work,
@@ -46,7 +47,6 @@ pub(crate) async fn enrich_contents<'a>(
 	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
 ) -> Result<(), StoreError> {
 	let mut contents = contents.collect::<Vec<_>>();
-
 	let items = contents
 		.iter()
 		.filter_map(|entry| match &**entry {
@@ -361,7 +361,7 @@ mod tests {
 			})
 			.await
 			.unwrap();
-		store.enqueue_agent_event(EnqueueAgentEvent {source_event_id:serde_json::json!(["turn/completed","thread","turn"]).to_string(),work_item_id:"work".into(),event_kind:"agent_turn_completed".into(),payload:serde_json::json!({"terminal":{"threadId":"thread","turn":{"id":"turn"}},"usage":{"input_tokens":11,"output_tokens":2},"observedTiming":{"model_output_ms":1500,"tool_activity_ms":2500}}).to_string()}).await.unwrap();
+		store.enqueue_agent_event(EnqueueAgentEvent {source_event_id:serde_json::json!(["turn/completed","thread","turn"]).to_string(),work_item_id:"work".into(),event_kind:"agent_turn_completed".into(),payload:serde_json::json!({"terminal":{"threadId":"thread","turn":{"id":"turn"}},"usage":{"input_tokens":11,"output_tokens":2},"observedTiming":{"model_output_ms":1_500,"tool_activity_ms":2_500}}).to_string()}).await.unwrap();
 
 		for change in [false, true] {
 			let (local, remote) = io::duplex(8_192);

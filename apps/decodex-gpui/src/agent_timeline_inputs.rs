@@ -1,5 +1,4 @@
 //! Current unconfirmed input pages are independent of both transcript cursors.
-use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::rc::Rc;
 
 use gpui::{
@@ -21,8 +20,10 @@ use crate::{
 	},
 	ui_feedback::{Feedback, Tone},
 	ui_loading,
-	ui_motion::SmoothControl as _,
-	ui_theme::{self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, HOVER_FILL, USER_MESSAGE_INSET},
+	ui_motion::{HoverHint as _, SmoothControl as _},
+	ui_theme::{
+		self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, HOVER_FILL, USER_MESSAGE_INSET, typography,
+	},
 };
 use decodex_protocol::{
 	AgentActionDto, AgentCommandResponse, AgentDispatchStateDto, AgentHistoryEntryDto,
@@ -718,7 +719,6 @@ mod tests {
 
 			assert_eq!(status.size.height, gpui::px(crate::ui_theme::CAPTION_LINE_HEIGHT + 4.));
 			assert!(status.size.width < gpui::px(90.), "one compact receipt, not two labels");
-
 			assert!(
 				(trailing.right() - message.right()).abs() < gpui::px(0.5),
 				"receipt text must align with bubble text at {width}pt / {scale}x: {trailing:?}, {message:?}"
@@ -886,7 +886,6 @@ mod tests {
 		assert!(visual.debug_bounds("saved-input-agent-7-message").is_some());
 
 		let status = visual.debug_bounds("saved-input-agent-7-status").unwrap();
-
 		let retry =
 			visual.debug_bounds("saved-input-agent-7-retry").expect("visible one-click resend");
 
@@ -1103,9 +1102,12 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_000.), gpui::px(700.)));
+
 		surface.update(visual, |s, cx| {
 			long_response(s, cx);
+
 			let work = s
 				.snapshot
 				.as_mut()
@@ -1114,20 +1116,27 @@ mod tests {
 				.iter_mut()
 				.find(|w| Some(&w.id) == s.selected.as_ref())
 				.unwrap();
+
 			work.dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
 			work.active_turn_id = Some("turn".into());
+
 			s.timeline.native.entries.pop();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		thread::sleep(std::time::Duration::from_millis(260));
+
 		for _ in 0..4 {
 			visual.update(crate::ui_frame::draw_frame);
 		}
+
 		let answer = visual.debug_bounds("native-promotion-content").unwrap();
 		let status = visual.debug_bounds("pixel-work-status").unwrap();
 		let editor = visual.debug_bounds("floating-composer").unwrap();
 		let above = status.top() - answer.bottom();
 		let below = editor.top() - status.bottom() + gpui::px(crate::ui_theme::COMPOSER_TOP_GAP);
+
 		assert!(
 			(below - gpui::px(crate::ui_theme::MESSAGE_GAP)).abs() <= gpui::px(1.),
 			"composer clearance: {below:?}"
@@ -1138,9 +1147,12 @@ mod tests {
 	#[gpui::test]
 	fn current_turn_commentary_stays_next_to_work_status(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(865.), gpui::px(780.)));
+
 		surface.update(visual, |s, cx| {
 			long_response(s, cx);
+
 			let work = s
 				.snapshot
 				.as_mut()
@@ -1149,12 +1161,16 @@ mod tests {
 				.iter_mut()
 				.find(|work| work.id == "agent")
 				.unwrap();
+
 			work.dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
 			work.active_turn_id = Some("turn".into());
+
 			s.timeline.native.entries.pop();
+
 			let template = s.timeline.native.entries[0].clone();
 			let comment =
 				"正在检查界面更新后的布局，确认文字能够自然换行，并且阅读位置稳定。".repeat(3);
+
 			for (id, item_kind, body) in [
 				("comment", "agentMessage", comment.as_str()),
 				("reason-1", "reasoning", ""),
@@ -1162,30 +1178,39 @@ mod tests {
 				("reason-2", "reasoning", ""),
 			] {
 				let mut entry = template.clone();
+
 				entry.position = s.timeline.native.entries.len() as u64;
+
 				let decodex_protocol::AgentTimelineContent::Item {
 					item_id, kind, phase, text, ..
 				} = &mut entry.content
 				else {
 					unreachable!()
 				};
+
 				*item_id = id.into();
 				*kind = item_kind.into();
 				*phase = (item_kind == "agentMessage").then(|| "commentary".into());
 				*text = body.into();
+
 				s.timeline.native.entries.push(entry);
 			}
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		thread::sleep(std::time::Duration::from_millis(260));
+
 		for _ in 0..4 {
 			visual.update(crate::ui_frame::draw_frame);
 		}
+
 		let text = visual
 			.debug_bounds(r#"["output","agent","native-thread","turn","comment"]-0"#)
 			.unwrap();
 		let status = visual.debug_bounds("pixel-work-status").unwrap();
 		let gap = status.top() - text.bottom();
+
 		assert!(
 			(gap - gpui::px(crate::ui_theme::METADATA_GAP)).abs() <= gpui::px(1.),
 			"status below commentary: {gap:?}"
@@ -1198,6 +1223,7 @@ mod tests {
 			else {
 				panic!("fixture history")
 			};
+
 			live.push(decodex_protocol::AgentLiveMessageDto {
 				kind: decodex_protocol::AgentLiveMessageKind::ReasoningSummary,
 				turn_id: "turn".into(),
@@ -1207,9 +1233,12 @@ mod tests {
 			});
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let summary = visual.debug_bounds("native-reasoning-summary").unwrap();
 		let status = visual.debug_bounds("pixel-work-status").unwrap();
+
 		assert!(
 			(status.top() - summary.bottom() - gpui::px(crate::ui_theme::METADATA_GAP)).abs()
 				<= gpui::px(1.)
@@ -1221,9 +1250,12 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(540.)));
+
 		surface.update(visual, |s, cx| {
 			long_response(s, cx);
+
 			let work = s
 				.snapshot
 				.as_mut()
@@ -1232,15 +1264,18 @@ mod tests {
 				.iter_mut()
 				.find(|w| Some(&w.id) == s.selected.as_ref())
 				.unwrap();
+
 			work.dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
 			work.active_turn_id = Some("turn".into());
 
 			let mut empty = s.timeline.native.entries[0].clone();
+
 			if let decodex_protocol::AgentTimelineContent::Item { item_id, text, phase, .. } =
 				&mut empty.content
 			{
 				*item_id = "empty-commentary".into();
 				*phase = Some("commentary".into());
+
 				text.clear();
 			}
 			if let decodex_protocol::AgentTimelineContent::Item { kind, item_id, text, .. } =
@@ -1250,28 +1285,37 @@ mod tests {
 				*item_id = "tool".into();
 				*text = "Read the layout file.\n\n".repeat(45);
 			}
+
 			empty.position = 1;
+
 			// This tool is still visible while its turn is running.
 			s.timeline.native.entries.truncate(1);
 			s.timeline.native.entries.push(empty);
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		thread::sleep(std::time::Duration::from_millis(260));
+
 		for _ in 0..4 {
 			visual.update(crate::ui_frame::draw_frame);
 		}
+
 		let tool = visual
 			.debug_bounds(r#"native-history-["agent","native-thread",[0,1,"tool"]]"#)
 			.unwrap();
 		let status = visual.debug_bounds("pixel-work-status").unwrap();
 		let editor = visual.debug_bounds("floating-composer").unwrap();
 		let gap = gpui::px(crate::ui_theme::MESSAGE_GAP);
+
 		assert!(
 			(status.top() - tool.bottom() - gpui::px(crate::ui_theme::METADATA_GAP)).abs()
 				<= gpui::px(1.)
 		);
+
 		let below = editor.top() - status.bottom() + gpui::px(crate::ui_theme::COMPOSER_TOP_GAP);
+
 		assert!((below - gap).abs() <= gpui::px(1.), "gap below status: {below:?}");
 	}
 

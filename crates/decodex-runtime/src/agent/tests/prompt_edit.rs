@@ -8,8 +8,14 @@ use tokio::{
 	task::JoinHandle,
 };
 
-use crate::agent::tests::{self, AgentCoordinator, AppServerClient, Value};
-use decodex_database::{AgentForkBoundary, EnqueueAgentEvent};
+use crate::{
+	agent::{
+		AgentConfig,
+		tests::{self, AgentCoordinator, AppServerClient, Value},
+	},
+	agent_model_settings::tests::OwnedReviewer,
+};
+use decodex_database::{AgentDispatchState, AgentForkBoundary, EnqueueAgentEvent};
 
 type NativeHistory = Arc<Mutex<Vec<Value>>>;
 fn history() -> NativeHistory {
@@ -71,14 +77,16 @@ fn transport(
 					continue;
 				}
 			}
-
 			if method == "thread/resume" && mode.starts_with("provider-") {
-				incoming.send(Ok(serde_json::json!({"id":request["id"],"error":{"code":-32600,"message":"provider mismatch","data":{"type":"modelProviderMismatch","modelProvider":"fixture-provider","currentModelProvider":"current-provider"}}}))).await.unwrap();
+				incoming.send(Ok(serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"provider mismatch","data":{"type":"modelProviderMismatch","modelProvider":"fixture-provider","currentModelProvider":"current-provider"}}}))).await.unwrap();
+
 				continue;
 			}
+
 			let result = match method {
 				"thread/resume" if mode == "cold-source" => {
 					tests::assert_agent_resume(&request["params"], "opaque thread/1", true, true);
+
 					serde_json::json!({"thread":{"id":"opaque thread/1"},"cwd":"/fixture","model":"fixture-model","modelProvider":"fixture-provider","reasoningEffort":"low","approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"readOnly"},"activePermissionProfile":{"id":":read-only"}})
 				},
 				"config/read" =>
@@ -115,24 +123,8 @@ fn transport(
 
 					serde_json::json!({"data":turns,"nextCursor":null})
 				},
-				"thread/items/list" => {
-					let turn = request["params"]["turnId"].as_str().unwrap();
-					let mut items = visible.iter().find(|t| t["id"] == turn).unwrap()["items"]
-						.as_array()
-						.unwrap()
-						.clone();
-
-					if turn == "selected" {
-						selected_reads += 1;
-
-						if mode == "changed-content" && selected_reads > 1 {
-							items[0]["content"][0]["text"] =
-								serde_json::json!("Different persisted input");
-						}
-					}
-
-					serde_json::json!({"data":items.into_iter().map(|item|serde_json::json!({"turnId":turn,"item":item})).collect::<Vec<_>>(),"nextCursor":null})
-				},
+				"thread/items/list" =>
+					fixture_turn_items(&request, &visible, mode, &mut selected_reads),
 				other => panic!("unexpected native effect: {other}"),
 			};
 
@@ -147,6 +139,29 @@ fn transport(
 	});
 
 	(client, reads, server)
+}
+
+fn fixture_turn_items(
+	request: &Value,
+	visible: &[Value],
+	mode: &str,
+	selected_reads: &mut usize,
+) -> Value {
+	let turn = request["params"]["turnId"].as_str().expect("turn ID");
+	let mut items = visible.iter().find(|t| t["id"] == turn).expect("requested turn")["items"]
+		.as_array()
+		.expect("turn items")
+		.clone();
+
+	if turn == "selected" {
+		*selected_reads += 1;
+
+		if mode == "changed-content" && *selected_reads > 1 {
+			items[0]["content"][0]["text"] = serde_json::json!("Different persisted input");
+		}
+	}
+
+	serde_json::json!({"data":items.into_iter().map(|item|serde_json::json!({"turnId":turn,"item":item})).collect::<Vec<_>>(),"nextCursor":null})
 }
 
 fn fork_prefix(request: &Value, visible: &[Value]) -> Vec<Value> {
@@ -179,22 +194,23 @@ async fn side_chat_of_a_hosted_manager_preserves_the_source_and_recovers_without
 }
 
 async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
-	use crate::{agent::AgentConfig, agent_model_settings::tests::OwnedReviewer};
-	use decodex_database::AgentDispatchState;
-
 	let directory = tempfile::tempdir().unwrap();
 	let (client, mut reads, server) = transport("cold-source", history());
 	let owner = OwnedReviewer::new(directory.path(), &client, "host-thread", "host-turn").await;
 	let host = owner.store.get_agent_work_item("root".into()).await.unwrap();
 	let mut saved = host.clone();
+
 	saved.id = "saved".into();
 	saved.parent_goal_id = parent.map(str::to_owned);
 	saved.codex_thread_id = None;
 	saved.active_turn_id = None;
 	saved.dispatch_state = AgentDispatchState::Idle;
+
 	owner.store.create_agent_manager(saved).await.unwrap();
 	owner.store.bind_agent_thread("saved".into(), "opaque thread/1".into()).await.unwrap();
+
 	let generation = Some(owner.key.generation.as_str().to_owned());
+
 	assert!(
 		!owner
 			.store
@@ -202,14 +218,18 @@ async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
 			.await
 			.unwrap()
 	);
+
 	let mut agent = AgentCoordinator::new(
 		owner.store.clone(),
 		client,
 		AgentConfig::new("creation-default".into(), "high".into(), "/different-default".into()),
 	)
 	.unwrap();
+
 	agent.bind_native_generation(owner.key.generation.clone());
+
 	let source = owner.store.get_agent_work_item("saved".into()).await.unwrap();
+
 	for review in ["cold-review", "connected-review"] {
 		assert!(
 			agent
@@ -226,6 +246,7 @@ async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
 			"a saved independent source must reconnect for review"
 		);
 	}
+
 	assert!(
 		agent
 			.prepare_prompt_edit(
@@ -255,13 +276,17 @@ async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
 			.await
 			.unwrap()
 	);
+
 	if create_side_chat {
 		assert_saved_side_chat_recovery(&mut agent).await;
 	}
+
 	assert_eq!(owner.store.get_agent_work_item("saved".into()).await.unwrap(), source);
 	assert_eq!(owner.store.get_agent_work_item("root".into()).await.unwrap(), host);
 	assert!(owner.store.list_pending_agent_events(100).await.unwrap().is_empty());
+
 	let requests = iter::from_fn(|| reads.try_recv().ok()).collect::<Vec<_>>();
+
 	assert_eq!(
 		requests.iter().filter(|r| r["method"] == "thread/resume").count(),
 		usize::from(parent.is_none())
@@ -282,7 +307,9 @@ async fn review_saved_source(parent: Option<&str>, create_side_chat: bool) {
 		]
 		.contains(&r["method"].as_str().unwrap())
 	}));
+
 	server.abort();
+
 	let _ = server.await;
 }
 
@@ -303,6 +330,7 @@ async fn assert_saved_side_chat_recovery(agent: &mut AgentCoordinator) {
 		.fork_prompt_edit(review, "side-chat".into(), AgentForkBoundary::AttachedAfterTurn)
 		.await
 		.unwrap();
+
 	assert_eq!(receipt.state, "forked");
 	assert_eq!(agent.recover_prompt_fork("saved", &token).await.unwrap(), Some(receipt));
 }
@@ -689,12 +717,17 @@ async fn prompt_fork_preserves_source_and_recovers_acknowledged_identity_without
 async fn provider_fork_uses_the_existing_receipt_and_rejects_changed_configuration() {
 	for mode in ["provider-success", "provider-changed"] {
 		let (mut agent, _old_reads, _directory) = tests::fixture().await;
+
 		agent.start_agent("agent", "Start").await.unwrap();
+
 		tests::complete(&mut agent, "agent").await;
+
 		let native = history();
 		let original = native.lock().unwrap().clone();
 		let (client, mut reads, server) = transport(mode, native.clone());
+
 		agent.client = client;
+
 		assert!(
 			agent
 				.client
@@ -702,6 +735,7 @@ async fn provider_fork_uses_the_existing_receipt_and_rejects_changed_configurati
 				.await
 				.is_err()
 		);
+
 		let review = agent
 			.prepare_prompt_edit(
 				"agent",
@@ -722,10 +756,13 @@ async fn provider_fork_uses_the_existing_receipt_and_rejects_changed_configurati
 			)
 			.await
 			.unwrap();
+
 		assert_eq!(receipt.attempt.model_provider.as_deref(), Some("current-provider"));
 		assert_eq!(receipt.state, if mode == "provider-success" { "forked" } else { "rejected" });
 		assert_eq!(*native.lock().unwrap(), original);
+
 		let requests = iter::from_fn(|| reads.try_recv().ok()).collect::<Vec<_>>();
+
 		assert_eq!(
 			requests.iter().filter(|r| r["method"] == "thread/fork").count(),
 			usize::from(mode == "provider-success")
@@ -734,16 +771,20 @@ async fn provider_fork_uses_the_existing_receipt_and_rejects_changed_configurati
 			r["method"].as_str(),
 			Some("turn/start" | "thread/revert" | "config/value/write")
 		)));
+
 		if mode == "provider-success" {
 			assert_eq!(receipt.target_thread.as_deref(), Some("branch-thread"));
+
 			let again = agent
 				.recover_prompt_fork("agent", &receipt.attempt.source.review_token)
 				.await
 				.unwrap()
 				.unwrap();
+
 			assert_eq!(again, receipt);
 			assert!(reads.try_recv().is_err(), "confirmed recovery must not create or send again");
 		}
+
 		agent.client.close();
 		server.await.unwrap();
 	}

@@ -21,24 +21,25 @@
 //! Use concise, complete wording that explains the state, effect and required action.
 //! Explain unfamiliar controls and scope beside the control. Remove repeated labels and
 //! boilerplate, while retaining consequences, costs, defaults and recovery steps.
-use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{
 	ops::Deref,
 	time::{Duration, Instant},
 };
 
 use gpui::{
-	self, AnyElement, App, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-	ParentElement as _, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-	Styled as _, Window, prelude::FluentBuilder as _,
+	self, AnyElement, App, Div, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
+	IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Stateful,
+	StatefulInteractiveElement as _, Styled as _, StyledText, Window, prelude::FluentBuilder as _,
 };
 
 use crate::{
+	shell::workspace_symbols::{self, Symbol},
 	ui_loading,
-	ui_motion::{self, Tween},
+	ui_motion::{self, HoverHint as _, Tween},
 	ui_theme::{
-		self, CONVERSATION_INSET, CONVERSATION_WIDTH, ERROR, INFO, SUCCESS, TEXT, TEXT_MUTED,
-		WARNING,
+		self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, CHROME_CONTROL_SIZE, CONVERSATION_INSET,
+		CONVERSATION_WIDTH, ERROR, INFO, NAVIGATION_ACTION_SIZE, PROCESS_ICON_SIZE,
+		PROCESS_ICON_SLOT, SUCCESS, TEXT, TEXT_MUTED, WARNING, typography,
 	},
 };
 
@@ -381,21 +382,6 @@ pub(crate) fn inline_feedback(
 	)
 }
 
-fn inline_status_row(
-	id: impl Into<ElementId>,
-	tone: Tone,
-	title: &str,
-	detail: &str,
-	icon: impl IntoElement,
-) -> Stateful<Div> {
-	status_line(id, tone, title, detail, icon)
-		.min_h(gpui::px(0.))
-		.px(gpui::px(8.))
-		.py(gpui::px(6.))
-		.rounded(gpui::px(4.))
-		.bg(ui_theme::rgb(tone.color()).opacity(0.05))
-}
-
 /// A status light with the same meaning in its tooltip and accessibility label.
 pub(crate) fn status_indicator(
 	id: impl Into<SharedString>,
@@ -426,58 +412,9 @@ pub(crate) fn execution_icon(id: impl Into<SharedString>, status: &str) -> State
 pub(crate) fn operation_icon(
 	id: impl Into<SharedString>,
 	status: &str,
-	operation: crate::shell::workspace_symbols::Symbol,
+	operation: Symbol,
 ) -> Stateful<Div> {
 	execution_symbol(id, status, Some(operation))
-}
-
-fn execution_symbol(
-	id: impl Into<SharedString>,
-	status: &str,
-	operation: Option<crate::shell::workspace_symbols::Symbol>,
-) -> Stateful<Div> {
-	let (tone, label, path) = match status {
-		"running" | "inProgress" | "Running" => (Tone::Info, "Running", None),
-		"completed" => (Tone::Success, "Completed", Some("m3 8 3.2 3.2L13 4.5")),
-		"failed" => (Tone::Error, "Failed", Some("m4 4 8 8M12 4l-8 8")),
-		"declined" => (Tone::Warning, "Declined", Some("m5 12 6-8")),
-		"interrupted" => (Tone::Neutral, "Stopped", Some("M4.5 4.5h7v7h-7z")),
-		"exited" => (Tone::Neutral, "Exited", Some("M4 8h8")),
-		"waiting" | "recorded" => (
-			Tone::Neutral,
-			if status == "waiting" { "Waiting" } else { "Recorded" },
-			Some("M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0M8 4.5V8l2.5 1.5"),
-		),
-		_ => (
-			Tone::Neutral,
-			"Execution result unavailable",
-			Some("M6 5a2.2 2.2 0 1 1 3.2 2L8 8.5V9M8 12v.1"),
-		),
-	};
-	let symbol = if status == "unreported"
-		&& let Some(operation) = operation
-	{
-		crate::shell::workspace_symbols::icon_sized(operation, ui_theme::PROCESS_ICON_SIZE)
-	} else {
-		path.map_or_else(|| ui_loading::execution().into_any_element(), |path| {
-		gpui::svg().data(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="{path}" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#).as_bytes())
-			.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
-			.text_color(ui_theme::rgb(tone.color())).into_any_element()
-		})
-	};
-	gpui::div()
-		.id(id.into())
-		.role(Role::Status)
-		.aria_label(label)
-		.w(gpui::px(ui_theme::PROCESS_ICON_SLOT))
-		.h(gpui::px(18.))
-		.flex_none()
-		.flex()
-		.items_center()
-		.justify_center()
-		.text_color(ui_theme::rgb(tone.color()))
-		.child(symbol)
-		.hover_hint(label)
 }
 
 pub(crate) fn notice(
@@ -529,6 +466,120 @@ pub(crate) fn notice_rail(content: impl IntoElement) -> Div {
 		.child(gpui::div().w_full().min_w_0().max_w(gpui::px(CONVERSATION_WIDTH)).child(content))
 }
 
+/// Both edges reserve the width of the action group, keeping the message on the composer's axis.
+pub(crate) fn locked_composer_row(
+	id: &'static str,
+	tone: Tone,
+	title: &str,
+	detail: &str,
+	path: Option<&str>,
+	actions: Vec<AnyElement>,
+) -> Stateful<Div> {
+	let edge = gpui::px(CHROME_CONTROL_SIZE * actions.len().max(1) as f32);
+	let mut label = status_text(title, detail);
+	let mut copy = state_copy(title, detail, true);
+
+	if let Some(path) = path {
+		label.push(' ');
+		label.push_str(path);
+
+		copy = copy.child(
+			gpui::div()
+				.id("composer-folder-path")
+				.debug_selector(|| "composer-folder-path".into())
+				.w_full()
+				.min_w_0()
+				.overflow_hidden()
+				.whitespace_nowrap()
+				.text_ellipsis_start()
+				.text_size(typography::text_size(CAPTION_SIZE))
+				.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
+				.text_color(ui_theme::rgb(TEXT_MUTED))
+				.child(path.to_owned())
+				.hover_hint(path.to_owned()),
+		);
+	}
+
+	status_frame(id, label, 32.)
+		.debug_selector(move || id.into())
+		.text_center()
+		.child(
+			ui_theme::inline_action_group().w(edge).child(
+				ui_theme::inline_action_slot()
+					.debug_selector(|| "composer-input-lock".into())
+					.text_color(ui_theme::rgb(tone.color()))
+					.child(workspace_symbols::icon_sized(Symbol::Lock, NAVIGATION_ACTION_SIZE)),
+			),
+		)
+		.child(copy)
+		.child(ui_theme::inline_action_group().w(edge).justify_end().children(actions))
+}
+
+fn inline_status_row(
+	id: impl Into<ElementId>,
+	tone: Tone,
+	title: &str,
+	detail: &str,
+	icon: impl IntoElement,
+) -> Stateful<Div> {
+	status_line(id, tone, title, detail, icon)
+		.min_h(gpui::px(0.))
+		.px(gpui::px(8.))
+		.py(gpui::px(6.))
+		.rounded(gpui::px(4.))
+		.bg(ui_theme::rgb(tone.color()).opacity(0.05))
+}
+
+fn execution_symbol(
+	id: impl Into<SharedString>,
+	status: &str,
+	operation: Option<Symbol>,
+) -> Stateful<Div> {
+	let (tone, label, path) = match status {
+		"running" | "inProgress" | "Running" => (Tone::Info, "Running", None),
+		"completed" => (Tone::Success, "Completed", Some("m3 8 3.2 3.2L13 4.5")),
+		"failed" => (Tone::Error, "Failed", Some("m4 4 8 8M12 4l-8 8")),
+		"declined" => (Tone::Warning, "Declined", Some("m5 12 6-8")),
+		"interrupted" => (Tone::Neutral, "Stopped", Some("M4.5 4.5h7v7h-7z")),
+		"exited" => (Tone::Neutral, "Exited", Some("M4 8h8")),
+		"waiting" | "recorded" => (
+			Tone::Neutral,
+			if status == "waiting" { "Waiting" } else { "Recorded" },
+			Some("M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0M8 4.5V8l2.5 1.5"),
+		),
+		_ => (
+			Tone::Neutral,
+			"Execution result unavailable",
+			Some("M6 5a2.2 2.2 0 1 1 3.2 2L8 8.5V9M8 12v.1"),
+		),
+	};
+	let symbol = if status == "unreported"
+		&& let Some(operation) = operation
+	{
+		workspace_symbols::icon_sized(operation, PROCESS_ICON_SIZE)
+	} else {
+		path.map_or_else(|| ui_loading::execution().into_any_element(), |path| {
+		gpui::svg().data(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="{path}" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#).as_bytes())
+			.size(gpui::px(PROCESS_ICON_SIZE))
+			.text_color(ui_theme::rgb(tone.color())).into_any_element()
+		})
+	};
+
+	gpui::div()
+		.id(id.into())
+		.role(Role::Status)
+		.aria_label(label)
+		.w(gpui::px(PROCESS_ICON_SLOT))
+		.h(gpui::px(18.))
+		.flex_none()
+		.flex()
+		.items_center()
+		.justify_center()
+		.text_color(ui_theme::rgb(tone.color()))
+		.child(symbol)
+		.hover_hint(label)
+}
+
 fn status_text(title: &str, detail: &str) -> String {
 	match (title.is_empty(), detail.is_empty()) {
 		(true, _) => detail.to_owned(),
@@ -550,58 +601,6 @@ fn status_frame(id: impl Into<ElementId>, label: String, min_height: f32) -> Sta
 		.gap(gpui::px(10.))
 		.text_size(typography::text_size(NOTICE_TEXT_SIZE))
 		.line_height(typography::text_size(NOTICE_LINE_HEIGHT))
-}
-
-/// Both edges reserve the width of the action group, keeping the message on the composer's axis.
-pub(crate) fn locked_composer_row(
-	id: &'static str,
-	tone: Tone,
-	title: &str,
-	detail: &str,
-	path: Option<&str>,
-	actions: Vec<AnyElement>,
-) -> Stateful<Div> {
-	use crate::shell::workspace_symbols::{self, Symbol};
-
-	let edge = gpui::px(ui_theme::CHROME_CONTROL_SIZE * actions.len().max(1) as f32);
-	let mut label = status_text(title, detail);
-	let mut copy = state_copy(title, detail, true);
-	if let Some(path) = path {
-		label.push(' ');
-		label.push_str(path);
-		copy = copy.child(
-			gpui::div()
-				.id("composer-folder-path")
-				.debug_selector(|| "composer-folder-path".into())
-				.w_full()
-				.min_w_0()
-				.overflow_hidden()
-				.whitespace_nowrap()
-				.text_ellipsis_start()
-				.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-				.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
-				.text_color(ui_theme::rgb(TEXT_MUTED))
-				.child(path.to_owned())
-				.hover_hint(path.to_owned()),
-		);
-	}
-
-	status_frame(id, label, 32.)
-		.debug_selector(move || id.into())
-		.text_center()
-		.child(
-			ui_theme::inline_action_group().w(edge).child(
-				ui_theme::inline_action_slot()
-					.debug_selector(|| "composer-input-lock".into())
-					.text_color(ui_theme::rgb(tone.color()))
-					.child(workspace_symbols::icon_sized(
-						Symbol::Lock,
-						ui_theme::NAVIGATION_ACTION_SIZE,
-					)),
-			),
-		)
-		.child(copy)
-		.child(ui_theme::inline_action_group().w(edge).justify_end().children(actions))
 }
 
 fn state_row(
@@ -627,27 +626,30 @@ fn state_row(
 
 fn state_copy(title: &str, detail: &str, inline: bool) -> Div {
 	let copy = gpui::div().flex_1().min_w_0().flex().flex_col().gap(gpui::px(2.));
+
 	if inline {
 		let text = status_text(title, detail);
 		let emphasis = (!title.is_empty()).then(|| {
 			(
 				0..title.len(),
-				gpui::HighlightStyle {
+				HighlightStyle {
 					font_weight: Some(FontWeight::MEDIUM),
 					color: Some(ui_theme::rgb(TEXT).into()),
 					..Default::default()
 				},
 			)
 		});
+
 		return copy.child(
 			gpui::div()
 				.w_full()
 				.min_w_0()
 				.debug_selector(|| "status-row-detail".into())
 				.text_color(ui_theme::rgb(TEXT_MUTED))
-				.child(gpui::StyledText::new(text).with_highlights(emphasis)),
+				.child(StyledText::new(text).with_highlights(emphasis)),
 		);
 	}
+
 	copy.when(!title.is_empty(), |copy| {
 		copy.child(
 			gpui::div()
@@ -675,11 +677,13 @@ mod tests {
 
 	use gpui::{InteractiveElement as _, ParentElement as _, Render, Styled as _};
 
-	use crate::ui_feedback::{
-		self, Duration, Feedback, Instant, IntoElement, Presence, Window, gpui,
+	use crate::{
+		ui_feedback::{self, Duration, Feedback, Instant, IntoElement, Presence, Window, gpui},
+		ui_theme,
 	};
 
 	const SETTLE: Duration = Duration::from_millis(220);
+
 	struct ExecutionRows;
 	impl Render for ExecutionRows {
 		fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -709,32 +713,6 @@ mod tests {
 		}
 	}
 
-	#[gpui::test]
-	fn execution_states_share_one_compact_slot_including_live_progress(
-		cx: &mut gpui::TestAppContext,
-	) {
-		let (_, visual) = cx.add_window_view(|_, _| ExecutionRows);
-		visual.update(crate::ui_frame::draw_current_frame);
-		for (status, row_id, symbol_id) in [
-			("running", "execution-row-running", "execution-symbol-running"),
-			("completed", "execution-row-completed", "execution-symbol-completed"),
-			("failed", "execution-row-failed", "execution-symbol-failed"),
-			("declined", "execution-row-declined", "execution-symbol-declined"),
-			("interrupted", "execution-row-interrupted", "execution-symbol-interrupted"),
-			("exited", "execution-row-exited", "execution-symbol-exited"),
-			("recorded", "execution-row-recorded", "execution-symbol-recorded"),
-			("unreported", "execution-row-unreported", "execution-symbol-unreported"),
-		] {
-			let row = visual.debug_bounds(row_id).unwrap();
-			let symbol = visual.debug_bounds(symbol_id).unwrap();
-			assert_eq!(symbol.size.width, gpui::px(crate::ui_theme::PROCESS_ICON_SLOT));
-			assert!(
-				symbol.top() >= row.top() && symbol.bottom() <= row.bottom(),
-				"{status} exceeds its row"
-			);
-		}
-	}
-
 	struct NoticeView(Option<Feedback>);
 	impl Render for NoticeView {
 		fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -759,8 +737,37 @@ mod tests {
 					ui_feedback::Tone::Neutral.icon(), self.inline,
 				)
 				.debug_selector(|| "recovery-notice".into())
-				.child(crate::ui_theme::settings_button("recovery-fork", "Fork")),
+				.child(ui_theme::settings_button("recovery-fork", "Fork")),
 			)
+		}
+	}
+
+	#[gpui::test]
+	fn execution_states_share_one_compact_slot_including_live_progress(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (_, visual) = cx.add_window_view(|_, _| ExecutionRows);
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		for (status, row_id, symbol_id) in [
+			("running", "execution-row-running", "execution-symbol-running"),
+			("completed", "execution-row-completed", "execution-symbol-completed"),
+			("failed", "execution-row-failed", "execution-symbol-failed"),
+			("declined", "execution-row-declined", "execution-symbol-declined"),
+			("interrupted", "execution-row-interrupted", "execution-symbol-interrupted"),
+			("exited", "execution-row-exited", "execution-symbol-exited"),
+			("recorded", "execution-row-recorded", "execution-symbol-recorded"),
+			("unreported", "execution-row-unreported", "execution-symbol-unreported"),
+		] {
+			let row = visual.debug_bounds(row_id).unwrap();
+			let symbol = visual.debug_bounds(symbol_id).unwrap();
+
+			assert_eq!(symbol.size.width, gpui::px(crate::ui_theme::PROCESS_ICON_SLOT));
+			assert!(
+				symbol.top() >= row.top() && symbol.bottom() <= row.bottom(),
+				"{status} exceeds its row"
+			);
 		}
 	}
 
@@ -769,13 +776,17 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (view, visual) = cx.add_window_view(|_, _| RecoveryView { inline: true });
+
 		for (width, inline) in [(280., true), (420., true), (280., false), (420., false)] {
 			view.update(visual, |v, _| v.inline = inline);
+
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(300.)));
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let row = visual.debug_bounds("recovery-notice").unwrap();
 			let detail = visual.debug_bounds("status-row-detail").unwrap();
 			let button = visual.debug_bounds("recovery-fork").unwrap();
+
 			assert!(
 				detail.right() <= button.left(),
 				"copy must wrap before the action: {detail:?}, {button:?}"
@@ -896,13 +907,9 @@ mod tests {
 		});
 
 		visual.update(crate::ui_frame::draw_frame);
-
 		visual.executor().advance_clock(SETTLE);
-
 		visual.update(crate::ui_frame::draw_frame);
-
 		visual.executor().advance_clock(SETTLE);
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		let open = visual.debug_bounds("conversation-feedback-slot").unwrap().size.height;
@@ -920,7 +927,6 @@ mod tests {
 		assert!(visual.debug_bounds("conversation-activity-status").is_some());
 
 		visual.executor().advance_clock(Duration::from_millis(50));
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		let closing = visual.debug_bounds("conversation-feedback-slot").unwrap().size.height;
@@ -928,7 +934,6 @@ mod tests {
 		assert!(f32::from(closing) > 0. && closing < open);
 
 		visual.executor().advance_clock(SETTLE);
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert_eq!(

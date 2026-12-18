@@ -1,8 +1,7 @@
 //! Show the existing source-bound native preferences in global Settings.
 use gpui::{AnyElement, Context, Entity, IntoElement as _, ParentElement as _};
 
-use super::SettingsSurface;
-use crate::shell::agent_surface::AgentSurface;
+use crate::{settings_surface::SettingsSurface, shell::agent_surface::AgentSurface};
 
 impl SettingsSurface {
 	pub(super) fn ragflow_component(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -18,6 +17,7 @@ impl SettingsSurface {
 		cx: &mut Context<Self>,
 	) {
 		cx.observe(&agent, |_, _, cx| cx.notify()).detach();
+
 		self.native_agent = Some(agent);
 	}
 

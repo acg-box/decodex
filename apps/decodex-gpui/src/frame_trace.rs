@@ -2,29 +2,22 @@
 //! Set DECODEX_FRAME_TRACE to an output path before launching a release build.
 //! Set DECODEX_FRAME_TRACE_SCROLL=1 to exercise the restored transcript after launch.
 use std::{
-	env, fs,
-	sync::{Arc, Mutex, OnceLock},
+	env,
+	fs::{self, OpenOptions},
+	io::Write as _,
+	path::PathBuf,
+	sync::{Arc, LazyLock, Mutex, OnceLock},
 	thread,
 	time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use gpui::{
-	AnyWindowHandle, App, PlatformInput, ScrollDelta, ScrollEvent, Window, point,
+	AnyWindowHandle, App, PlatformInput, ScrollDelta, ScrollEvent, Window,
 	profiler::{self, FrameEvent, FrameTimingCollector},
-	px,
 };
 use serde_json::Value;
 
 use crate::ui_frame;
-
-static ROWS: OnceLock<(Instant, Mutex<TraceRows>)> = OnceLock::new();
-
-#[derive(Clone, Default)]
-struct TraceRows {
-	details: Vec<Value>,
-	viewport: Vec<Value>,
-	interactions: Vec<Value>,
-}
 
 /// Record the first occurrence of a startup milestone at this call site.
 #[macro_export]
@@ -35,10 +28,17 @@ macro_rules! startup_once {
 	}};
 }
 
+static ROWS: OnceLock<(Instant, Mutex<TraceRows>)> = OnceLock::new();
+
+#[derive(Clone, Default)]
+struct TraceRows {
+	details: Vec<Value>,
+	viewport: Vec<Value>,
+	interactions: Vec<Value>,
+}
+
 /// Record value-free launch milestones only when a diagnostic output path is set.
 pub(crate) fn startup_milestone(name: &'static str) {
-	use std::{fs::OpenOptions, io::Write as _, path::PathBuf, sync::LazyLock};
-
 	static PATH: LazyLock<Option<PathBuf>> =
 		LazyLock::new(|| env::var_os("DECODEX_DESKTOP_STARTUP_TRACE").map(PathBuf::from));
 
@@ -135,12 +135,16 @@ pub(crate) fn scroll_restored_transcript(window: AnyWindowHandle, cx: &mut App) 
 	if !profiler::trace_enabled() || env::var("DECODEX_FRAME_TRACE_SCROLL").as_deref() != Ok("1") {
 		return;
 	}
+
 	cx.spawn(async move |cx| {
 		cx.background_executor().timer(Duration::from_secs(12)).await;
+
 		let _ = window.update(cx, |_, window, _| {
 			if window.is_window_active() {
 				let start = Instant::now();
+
 				scroll_probe_marker("scroll_probe_started");
+
 				window.on_next_frame(move |window, cx| scroll_frame(start, start, window, cx));
 			}
 		});
@@ -148,31 +152,11 @@ pub(crate) fn scroll_restored_transcript(window: AnyWindowHandle, cx: &mut App) 
 	.detach();
 }
 
-fn scroll_frame(start: Instant, previous: Instant, window: &mut Window, cx: &mut App) {
-	let now = Instant::now();
-	let elapsed = now.duration_since(start);
-	if elapsed >= Duration::from_secs(16) || !window.is_window_active() {
-		scroll_probe_marker("scroll_probe_stopped");
-		return;
-	}
-	let direction = if (elapsed.as_secs() / 2).is_multiple_of(2) { 1. } else { -1. };
-	let seconds = now.duration_since(previous).min(Duration::from_millis(50)).as_secs_f32();
-	scroll_at_viewport_center(direction * 180. * seconds, window, cx);
-	window.on_next_frame(move |window, cx| scroll_frame(start, now, window, cx));
-}
-
-fn scroll_probe_marker(phase: &'static str) {
-	record_into(
-		|rows| &mut rows.interactions,
-		|at_ms| serde_json::json!({"at_ms": at_ms, "phase": phase}),
-	);
-}
-
 pub(crate) fn scroll_at_viewport_center(delta: f32, window: &mut Window, cx: &mut App) {
 	window.dispatch_event(
 		PlatformInput::Scroll(ScrollEvent {
 			position: window.viewport_size().map(|value| value / 2.).into(),
-			delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+			delta: ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(delta))),
 			..Default::default()
 		}),
 		cx,
@@ -264,6 +248,7 @@ pub(crate) fn start_for(cx: &mut App, duration: Duration) {
 			.get()
 			.map(|(_, rows)| rows.lock().expect("row frame measurements").clone())
 			.unwrap_or_default();
+
 		details.extend(interactions);
 		details.sort_by(|left, right| {
 			left["at_ms"]
@@ -271,6 +256,7 @@ pub(crate) fn start_for(cx: &mut App, duration: Duration) {
 				.unwrap_or_default()
 				.total_cmp(&right["at_ms"].as_f64().unwrap_or_default())
 		});
+
 		let (surfaces, recorded_rows): (Vec<_>, Vec<_>) =
 			details.into_iter().partition(|row| row["phase"] == "surface_render");
 		let (graph, recorded_rows): (Vec<_>, Vec<_>) =
@@ -293,6 +279,31 @@ pub(crate) fn native_panel_place(started: Instant, resized: bool) {
 	record_into(
 		|rows| &mut rows.interactions,
 		|at_ms| serde_json::json!({"at_ms":at_ms,"phase":"native_panel_place","resized":resized,"duration_ms":started.elapsed().as_secs_f64()*1_000.}),
+	);
+}
+
+fn scroll_frame(start: Instant, previous: Instant, window: &mut Window, cx: &mut App) {
+	let now = Instant::now();
+	let elapsed = now.duration_since(start);
+
+	if elapsed >= Duration::from_secs(16) || !window.is_window_active() {
+		scroll_probe_marker("scroll_probe_stopped");
+
+		return;
+	}
+
+	let direction = if (elapsed.as_secs() / 2).is_multiple_of(2) { 1. } else { -1. };
+	let seconds = now.duration_since(previous).min(Duration::from_millis(50)).as_secs_f32();
+
+	scroll_at_viewport_center(direction * 180. * seconds, window, cx);
+
+	window.on_next_frame(move |window, cx| scroll_frame(start, now, window, cx));
+}
+
+fn scroll_probe_marker(phase: &'static str) {
+	record_into(
+		|rows| &mut rows.interactions,
+		|at_ms| serde_json::json!({"at_ms": at_ms, "phase": phase}),
 	);
 }
 

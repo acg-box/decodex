@@ -115,7 +115,7 @@ use std::{
 	collections::HashMap,
 	error::Error,
 	fmt::{self, Debug, Display, Formatter},
-	path::PathBuf,
+	path::{Path, PathBuf},
 	process::{self, Stdio},
 	sync::{Arc, OnceLock},
 	time::Duration,
@@ -372,7 +372,7 @@ impl AppServerClient {
 	}
 
 	/// Native host home reported by this connection.
-	pub fn native_home(&self) -> Option<&std::path::Path> {
+	pub fn native_home(&self) -> Option<&Path> {
 		self.native_home.get().map(PathBuf::as_path)
 	}
 
@@ -613,6 +613,7 @@ impl AppServerClient {
 		if *self.closed.borrow() || self.outbound.is_closed() {
 			return None;
 		}
+
 		self.server_requests.with_thread_name_guard(thread, guard)
 	}
 
@@ -870,6 +871,11 @@ struct PendingReply {
 	provider_thread: Option<String>,
 }
 
+struct EventRouter {
+	requests: ServerRequests,
+	temporary: temporary_events::TemporaryEvents,
+}
+
 fn new_connection_identity() -> String {
 	static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -879,11 +885,6 @@ fn new_connection_identity() -> String {
 		std::time::SystemTime::now(),
 		SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 	)
-}
-
-struct EventRouter {
-	requests: ServerRequests,
-	temporary: temporary_events::TemporaryEvents,
 }
 
 fn dispatch(
@@ -940,9 +941,11 @@ fn dispatch(
 	if !server_requests.admit(&event)? {
 		return Ok(());
 	}
+
 	let Some(event) = router.temporary.route(event, server_requests)? else {
 		return Ok(());
 	};
+
 	server_requests.observe(&event)?;
 
 	events.try_send(event).map_err(|error| match error {
@@ -1061,6 +1064,7 @@ async fn run_frames(
 					},
 					Outbound::Message { value, reply, .. } => {
 						let response_id = value.get("method").is_none().then(|| serde_json::from_value::<RequestId>(value["id"].clone()).ok()).flatten();
+
 						if let Some(id) = &response_id
 							&& let Err(error) = server_requests.admit_reply(id)
 						{
@@ -1070,7 +1074,9 @@ async fn run_frames(
 						}
 
 						let result = writer.write(value).await;
+
 						if result.is_ok() && let Some(id) = &response_id { server_requests.timing_response_written(id); }
+
 						let _ = reply.send(result.clone().map(|_| Value::Null));
 
 						if let Err(error) = result { break error; }
@@ -1131,6 +1137,16 @@ async fn run_frames(
 	server_requests.clear();
 	router.temporary.close(&reason);
 
+	finish_frame_stream(writer, commands, events, pending, reason).await;
+}
+
+async fn finish_frame_stream(
+	writer: FrameSink,
+	mut commands: mpsc::Receiver<Outbound>,
+	events: mpsc::Sender<ServerEvent>,
+	pending: HashMap<RequestId, PendingReply>,
+	reason: ClientError,
+) {
 	drop(writer);
 
 	commands.close();
@@ -1219,13 +1235,17 @@ mod tests {
 		});
 
 		app_server_client::write_frame(&mut writer, request.clone()).await.unwrap();
+
 		assert!(matches!(events.recv().await, Some(ServerEvent::Request { .. })));
 
 		app_server_client::write_frame(&mut writer, request).await.unwrap();
+
 		let conflict = serde_json::json!({
 			"id":7,"method":"item/tool/requestUserInput","params":{"threadId":"thread","turnId":"other"}
 		});
+
 		app_server_client::write_frame(&mut writer, conflict).await.unwrap();
+
 		assert!(matches!(
 			time::timeout(Duration::from_secs(2), events.recv()).await.unwrap(),
 			Some(ServerEvent::Closed(ClientError::InvalidFrame))

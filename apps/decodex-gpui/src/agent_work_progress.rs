@@ -1,25 +1,34 @@
 //! A compact, scoped view of the same native work shown in Graph.
-use crate::ui_theme::typography;
 use std::collections::BTreeSet;
 
-use gpui::{AnyElement, FontWeight, KeyDownEvent, Role, prelude::*};
+use gpui::{
+	AnyElement, Entity, FontWeight, KeyDownEvent, Role, SharedString, Window,
+	prelude::{
+		InteractiveElement as _, IntoElement as _, ParentElement as _,
+		StatefulInteractiveElement as _, Styled as _,
+	},
+};
 
 use crate::{
 	shell::{
-		agent_surface::{AgentSurface, Context},
+		agent_surface::{AgentSurface, Context, work_board::Row},
 		workspace_symbols::{self, Symbol},
 	},
 	ui_live_activity::ICON_SIZE,
 	ui_motion::{self, OverflowLabel},
-	ui_theme::{self, CONTROL_GROUP_HEIGHT, CONVERSATION_INSET, TEXT_MUTED},
+	ui_theme::{
+		self, ACCENT, CONTROL_GROUP_HEIGHT, CONVERSATION_INSET, HOVER_FILL, TEXT_MUTED, typography,
+	},
 };
+use decodex_protocol::AgentWorkKindDto;
 
 impl AgentSurface {
-	fn progress_rows(&self) -> Vec<super::Row> {
+	fn progress_rows(&self) -> Vec<Row> {
 		let Some(current) = self.conversation_work() else { return Vec::new() };
 		let Some(snapshot) = &self.snapshot else { return Vec::new() };
 		let mut scope = BTreeSet::new();
 		let mut pending = vec![current.id.clone()];
+
 		while let Some(id) = pending.pop() {
 			if scope.insert(id.clone()) {
 				pending.extend(
@@ -31,41 +40,44 @@ impl AgentSurface {
 				);
 			}
 		}
-		let mut rows: Vec<_> = self
-			.factory_rows()
-			.into_iter()
-			.filter(|row| {
-				// The current turn already has its own execution indicator in the transcript.
-				if !scope.contains(&row.work)
-					|| row.group == 3
-					|| (row.work == current.id && !row.native)
-				{
-					return false;
-				}
-				if row.native {
-					// The collaboration sidebar already shows native participants in this turn.
-					return row.group <= 1
-						&& !row
-							.thread
-							.as_deref()
-							.is_some_and(|id| self.current_discussion_includes(id));
-				}
-				row.group <= 1
-					|| self.snapshot.as_ref().is_some_and(|snapshot| {
-						snapshot.work_items.iter().any(|work| {
-							work.id == row.work
-								&& work.kind == decodex_protocol::AgentWorkKindDto::Task
+
+		let mut rows: Vec<_> =
+			self.factory_rows()
+				.into_iter()
+				.filter(|row| {
+					// The current turn already has its own execution indicator in the transcript.
+					if !scope.contains(&row.work)
+						|| row.group == 3
+						|| (row.work == current.id && !row.native)
+					{
+						return false;
+					}
+					if row.native {
+						// The collaboration sidebar already shows native participants in this turn.
+						return row.group <= 1
+							&& !row
+								.thread
+								.as_deref()
+								.is_some_and(|id| self.current_discussion_includes(id));
+					}
+
+					row.group <= 1
+						|| self.snapshot.as_ref().is_some_and(|snapshot| {
+							snapshot.work_items.iter().any(|work| {
+								work.id == row.work && work.kind == AgentWorkKindDto::Task
+							})
 						})
-					})
-			})
-			.collect();
+				})
+				.collect();
+
 		rows.sort_by(|a, b| a.group.cmp(&b.group).then(a.key.cmp(&b.key)));
+
 		rows
 	}
 
 	fn work_progress_details(
 		&self,
-		rows: Vec<super::Row>,
+		rows: Vec<Row>,
 		max_height: f32,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
@@ -75,6 +87,7 @@ impl AgentSurface {
 			.max_h(gpui::px(max_height))
 			.overflow_y_scroll()
 			.px(gpui::px(8.));
+
 		for row in rows {
 			let id = row.key.clone();
 			let title = self.graph_purpose(&row);
@@ -82,6 +95,7 @@ impl AgentSurface {
 			let action = self.work_activity_summary(&row).1;
 			let label = if action.is_empty() { row.status.clone() } else { action };
 			let target = row.clone();
+
 			details = details.child(
 				gpui::div()
 					.id(format!("work-progress-{id}"))
@@ -97,7 +111,7 @@ impl AgentSurface {
 					.aria_label(format!("Open {title}: {label}"))
 					.rounded(gpui::px(5.))
 					.px(gpui::px(4.))
-					.hover(|s| s.bg(ui_theme::rgb(ui_theme::HOVER_FILL)))
+					.hover(|s| s.bg(ui_theme::rgb(HOVER_FILL)))
 					.child(
 						gpui::div()
 							.size(gpui::px(5.))
@@ -128,31 +142,36 @@ impl AgentSurface {
 					})),
 			)
 		}
+
 		details.into_any_element()
 	}
 
 	pub(in super::super) fn work_progress_bar(
 		&self,
-		window: &mut gpui::Window,
+		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
 		if self.workspace.graph_visible || self.is_new_conversation() {
 			return None;
 		}
+
 		let conversation = self.conversation_page()?;
 		let rows = self.progress_rows();
 		let visible = !rows.is_empty();
 		let cached = window.use_keyed_state(
-			gpui::SharedString::from(format!("work-progress-rows-{conversation}")),
+			SharedString::from(format!("work-progress-rows-{conversation}")),
 			cx,
 			|_, _| Vec::new(),
 		);
+
 		if visible {
 			cached.update(cx, |outgoing, _| *outgoing = rows);
 		}
+
 		let max_height = (f32::from(window.viewport_size().height) * 0.25)
 			.clamp(2. * CONTROL_GROUP_HEIGHT, 6. * CONTROL_GROUP_HEIGHT);
 		let owner = cx.entity();
+
 		Some(
 			ui_motion::disclosure_lazy(
 				format!("work-progress-presence-{conversation}"),
@@ -165,7 +184,7 @@ impl AgentSurface {
 
 	fn work_progress_content(
 		&self,
-		rows: gpui::Entity<Vec<super::Row>>,
+		rows: Entity<Vec<Row>>,
 		max_height: f32,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
@@ -174,9 +193,12 @@ impl AgentSurface {
 		let owner = cx.entity();
 		let toggle = |s: &mut Self, cx: &mut Context<Self>| {
 			ui_motion::begin_interaction();
+
 			s.workspace.work_progress_expanded = !s.workspace.work_progress_expanded;
+
 			cx.notify();
 		};
+
 		gpui::div()
 			.debug_selector(|| "work-progress".into())
 			.flex_none()
@@ -201,7 +223,7 @@ impl AgentSurface {
 					.aria_label(format!("Work in progress ({count})"))
 					.child(
 						gpui::div()
-							.text_color(ui_theme::rgb(ui_theme::ACCENT))
+							.text_color(ui_theme::rgb(ACCENT))
 							.child(workspace_symbols::icon_sized(Symbol::WorkActivity, ICON_SIZE)),
 					)
 					.child(
@@ -220,12 +242,14 @@ impl AgentSurface {
 					.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
 						if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
 							toggle(s, cx);
+
 							cx.stop_propagation();
 						}
 					})),
 			)
 			.child(ui_motion::disclosure_lazy("work-progress-details", expanded, move |cx| {
 				let rows = rows.read(cx).clone();
+
 				owner.update(cx, |s, cx| s.work_progress_details(rows, max_height, cx))
 			}))
 			.into_any_element()
@@ -234,39 +258,54 @@ impl AgentSurface {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::shell::agent_surface::work_board::progress::AgentSurface;
 
 	#[gpui::test]
 	fn progress_uses_scoped_work_and_preserves_the_draft(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
 			let mut foreign = s.snapshot.as_ref().unwrap().work_items[0].clone();
+
 			foreign.id = "foreign-work".into();
 			foreign.parent_goal_id = None;
+
 			s.snapshot.as_mut().unwrap().work_items.push(foreign);
+
 			let rows = s.progress_rows();
+
 			assert!(!rows.is_empty());
 			assert!(rows.iter().all(|row| row.work != "foreign-work"));
 			assert!(rows.iter().any(|row| row.work == "verify"));
 			assert!(rows.iter().any(|row| row.work == "improve"));
 			assert!(rows.iter().all(|row| row.work != "flow" && row.work != "trace"));
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let toggle = visual.debug_bounds("work-progress-toggle").unwrap();
+
 		visual.simulate_click(toggle.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		surface.read_with(visual, |s, cx| {
 			assert!(s.workspace.work_progress_expanded);
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 		});
+
 		surface.update(visual, |s, cx| {
 			s.workspace.graph_visible = true;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("work-progress-toggle").is_none());
 	}
 }

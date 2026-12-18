@@ -45,6 +45,7 @@ pub fn inspect(root: &Path, registration_directory: &Path) -> Result<Option<Inst
 	}
 
 	check_registration(&registration, &root.join("native-host"))?;
+
 	let version = manifest_version(
 		&fs::read(root.join("plugin/.codex-plugin/plugin.json")).map_err(|e| e.to_string())?,
 	)?;
@@ -217,6 +218,7 @@ fn paths(root: &Path, registration_directory: &Path, version: String) -> Install
 
 fn manifest_version(bytes: &[u8]) -> Result<String> {
 	let manifest: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+
 	manifest["version"]
 		.as_str()
 		.filter(|version| !version.is_empty())
@@ -320,13 +322,17 @@ mod tests {
 			fs::read(&binary).unwrap()
 		);
 		assert_eq!(install::inspect(&root, &registrations).unwrap(), Some(first.clone()));
+
 		let manifest_path = first.plugin_directory.join(".codex-plugin/plugin.json");
 		let mut manifest: serde_json::Value =
 			serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
 
 		assert_eq!(manifest["version"], first.version);
+
 		manifest["version"] = "0.0.9".into();
+
 		fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
 		assert_eq!(
 			install::inspect(&root, &registrations).unwrap().unwrap().version,
 			"0.0.9",

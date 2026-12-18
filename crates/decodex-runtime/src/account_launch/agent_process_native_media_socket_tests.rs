@@ -144,17 +144,17 @@ fn write_wav_fixture(home: &Path) -> Vec<u8> {
 	// A complete two-second PCM WAV forces several public chunks.
 	let mut wav = b"RIFF".to_vec();
 
-	wav.extend(64036_u32.to_le_bytes());
+	wav.extend(64_036_u32.to_le_bytes());
 	wav.extend(b"WAVEfmt ");
 	wav.extend(16_u32.to_le_bytes());
 	wav.extend(1_u16.to_le_bytes());
 	wav.extend(1_u16.to_le_bytes());
-	wav.extend(16000_u32.to_le_bytes());
-	wav.extend(32000_u32.to_le_bytes());
+	wav.extend(16_000_u32.to_le_bytes());
+	wav.extend(32_000_u32.to_le_bytes());
 	wav.extend(2_u16.to_le_bytes());
 	wav.extend(16_u16.to_le_bytes());
 	wav.extend(b"data");
-	wav.extend(64000_u32.to_le_bytes());
+	wav.extend(64_000_u32.to_le_bytes());
 	wav.resize(64_044, 0);
 
 	fs::write(home.join("fixture.wav"), &wav).expect("native media fixture");

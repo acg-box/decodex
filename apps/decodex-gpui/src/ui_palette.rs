@@ -6,7 +6,10 @@ use gpui::Rgba;
 use crate::ui_theme::{
 	AGENT_CHAT_OVERLAY, AGENT_SIDEBAR_MATERIAL, CANVAS, COMPOSER_MATERIAL, CONTENT_MATERIAL,
 	ColorTheme, SHELL_MATERIAL, SIDEBAR_MATERIAL, SURFACE_OVERLAY_MATERIAL, TEXT, TOPBAR_MATERIAL,
-	WorkspacePalette, appearance::Theme, color_themes, material::Material,
+	WorkspacePalette,
+	appearance::Theme,
+	color_themes::{self, Palette},
+	material::Material,
 };
 
 pub(crate) const MASCOT_FAMILIES: [&str; 12] = [
@@ -56,7 +59,7 @@ impl ColorScheme {
 		Self::new(Theme::current(), ColorTheme::configured())
 	}
 
-	pub(super) fn palette(self) -> &'static color_themes::Palette {
+	pub(super) fn palette(self) -> &'static Palette {
 		self.colors.palette(self.appearance)
 	}
 
@@ -72,6 +75,7 @@ impl ColorScheme {
 			(true, true) => [0x8b95d6, 0xd8def8, 0x636fad, 0x171c31],
 			(false, true) => [0xaeb5fc, 0xe0e3ff, 0x7f88e7, 0x171c31],
 		};
+
 		MascotColors { base, light, shade, ink }
 	}
 
@@ -123,6 +127,7 @@ impl ColorScheme {
 	/// Account controls and usage charts share the menu palette in either appearance.
 	pub(crate) fn usage_chart_ink(self) -> Rgba {
 		let palette = ColorTheme::Decodex.palette(self.appearance);
+
 		gpui::rgb(if self.is_light() { palette.status_info } else { palette.blue })
 	}
 
@@ -169,8 +174,8 @@ impl ColorScheme {
 			SURFACE_OVERLAY_MATERIAL => 0xd8,
 			_ => return color,
 		};
-
 		let alpha = if self.is_light() { token & 0xff } else { dark_alpha };
+
 		color.alpha(alpha as f32 / 255.)
 	}
 
@@ -180,6 +185,7 @@ impl ColorScheme {
 
 	pub(crate) fn window_background(self, material: Material) -> Rgba {
 		let tint = self.material(SHELL_MATERIAL, material);
+
 		if material == Material::Thin { self.rgb(CANVAS).blend(tint) } else { tint }
 	}
 
@@ -223,26 +229,30 @@ mod tests {
 	use crate::ui_theme::{
 		self, AGENT_CHAT_OVERLAY, AGENT_SIDEBAR_MATERIAL, BLUE, CANVAS, COMPOSER_MATERIAL,
 		CONTENT_MATERIAL, MESSAGE_MATERIAL, SHELL_MATERIAL, SIDEBAR_MATERIAL,
-		SURFACE_OVERLAY_MATERIAL, TEXT, TEXT_MUTED, TOPBAR_MATERIAL, appearance,
-		material::Material,
+		SURFACE_OVERLAY_MATERIAL, TEXT, TEXT_MUTED, TOPBAR_MATERIAL,
+		appearance::{self, Appearance},
+		material::{GlassStyle, Material},
 		palette::{ColorScheme, ColorTheme, Theme},
 	};
 
 	#[gpui::test]
 	fn overlay_tints_follow_every_theme_and_leave_clear_untinted(cx: &mut gpui::TestAppContext) {
-		use crate::ui_theme::{appearance::Appearance, material::GlassStyle};
 		cx.update(|cx| {
 			let before = (Appearance::current(), ColorTheme::configured());
+
 			for theme in ColorTheme::ALL {
 				theme.select(cx);
+
 				for appearance in [Appearance::Dark, Appearance::Light] {
 					appearance.select(cx);
+
 					let thin = ui_theme::popover_tint(Material::Thin, GlassStyle::Regular).unwrap();
 					let regular =
 						ui_theme::popover_tint(Material::LiquidGlass, GlassStyle::Regular).unwrap();
 					let clear = ui_theme::popover_tint(Material::LiquidGlass, GlassStyle::Clear);
 					let classic =
 						ui_theme::popover_tint(Material::ClassicGlass, GlassStyle::Regular);
+
 					assert_eq!(thin, ui_theme::popover_surface());
 					assert_eq!(clear, None);
 					assert_eq!(classic, None);
@@ -255,6 +265,7 @@ mod tests {
 					assert!(regular.a < thin.a);
 				}
 			}
+
 			before.1.select(cx);
 			before.0.select(cx);
 		});
@@ -266,6 +277,7 @@ mod tests {
 			for theme in ColorTheme::ALL {
 				let palette = theme.palette(appearance);
 				let colors = ColorScheme::new(appearance, theme);
+
 				for (token, expected) in [
 					(CANVAS, palette.canvas),
 					(TEXT, palette.text),
@@ -274,6 +286,7 @@ mod tests {
 				] {
 					assert_eq!(colors.hex(token), expected, "{appearance:?}/{theme:?}");
 				}
+
 				assert_eq!(colors.rgba(SHELL_MATERIAL), gpui::rgba(palette.shell_material));
 				assert_eq!(colors.rgba(AGENT_CHAT_OVERLAY), gpui::rgba(palette.agent_chat_overlay));
 				assert_eq!(colors.rgb(0x123456), gpui::rgb(0x123456));
@@ -325,15 +338,19 @@ mod tests {
 				let canvas = colors.rgb(CANVAS);
 
 				assert_eq!(fill.a, 1., "{theme:?}/{appearance:?}");
+
 				let preview = canvas.blend(colors.rgba(CONTENT_MATERIAL));
 				let separation = contrast(preview, fill);
+
 				assert!(separation >= 1.2, "{theme:?}/{appearance:?}/Preview: {separation}");
+
 				for material in [Material::Thin, Material::ClassicGlass, Material::LiquidGlass] {
 					let chat = canvas
 						.blend(colors.window_background(material))
 						.blend(colors.material(AGENT_SIDEBAR_MATERIAL, material))
 						.blend(colors.workspace(material).conversation);
 					let separation = contrast(chat, fill);
+
 					assert!(
 						separation >= 1.2,
 						"{theme:?}/{appearance:?}/{material:?}: {separation}"
@@ -394,6 +411,7 @@ mod tests {
 		for appearance in [Theme::Light, Theme::Dark] {
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
+
 				for token in [TEXT, super::super::foreground::BODY, TEXT_MUTED] {
 					for background in
 						[CANVAS, COMPOSER_MATERIAL >> 8, SURFACE_OVERLAY_MATERIAL >> 8]
@@ -413,6 +431,7 @@ mod tests {
 		for appearance in [Theme::Light, Theme::Dark] {
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
+
 				for background in
 					[gpui::rgb(0), gpui::rgb(0xffffff), colors.rgb(super::super::CANVAS)]
 				{
@@ -444,20 +463,22 @@ mod tests {
 					super::super::WARNING,
 					super::super::ERROR,
 				];
+
 				for (index, token) in states.iter().enumerate() {
 					let a = colors.rgb(*token);
+
 					for other in &states[index + 1..] {
 						let b = colors.rgb(*other);
 						let distance =
 							((a.r - b.r).powi(2) + (a.g - b.g).powi(2) + (a.b - b.b).powi(2))
 								.sqrt();
+
 						assert!(
 							distance >= 0.08,
 							"{appearance:?} {theme:?}: status colors are too similar"
 						);
 					}
 				}
-
 				for token in [
 					super::super::INFO,
 					super::super::SUCCESS,
@@ -554,6 +575,7 @@ mod tests {
 		for appearance in [Theme::Light, Theme::Dark] {
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
+
 				for token in [super::super::PRIMARY_FILL, super::super::CONTROL_ACTIVE_FILL] {
 					assert!(
 						contrast(colors.rgb(super::super::ON_PRIMARY), colors.rgb(token)) >= 3.,
@@ -575,6 +597,7 @@ mod tests {
 
 			for theme in ColorTheme::ALL {
 				let colors = ColorScheme::new(appearance, theme);
+
 				assert_eq!(colors.window_background(Material::Thin).a, 1.);
 
 				for token in [
@@ -589,18 +612,21 @@ mod tests {
 				] {
 					for material in [Material::LiquidGlass, Material::ClassicGlass] {
 						let glass = colors.material(token, material);
+
 						assert_eq!(glass.a, reference.rgba(token).a, "{theme:?} {token:08x}");
 						assert_eq!(glass.alpha(1.), colors.rgba(token).alpha(1.));
 					}
+
 					assert_eq!(colors.material(token, Material::Thin), colors.rgba(token));
 				}
-
 				for material in [Material::LiquidGlass, Material::ClassicGlass] {
 					assert_eq!(
 						colors.window_background(material),
 						colors.material(SHELL_MATERIAL, material)
 					);
+
 					let glass = colors.workspace(material);
+
 					assert_eq!(glass.graph.a, 0., "{theme:?} must not cover native glass");
 					assert_eq!(glass.conversation.a, reference.rgba(AGENT_CHAT_OVERLAY).a);
 				}

@@ -3,10 +3,6 @@
 pub(crate) mod native_control_tests;
 
 #[cfg(all(test, target_os = "macos"))]
-#[path = "process_native_component_tests.rs"]
-mod native_component_tests;
-
-#[cfg(all(test, target_os = "macos"))]
 #[path = "activation_policy_native_tests.rs"]
 mod activation_policy_native_tests;
 #[cfg(target_os = "macos")]
@@ -20,6 +16,9 @@ mod context_preferences_native_tests;
 #[cfg(target_os = "macos")]
 #[path = "managed_codex.rs"]
 mod managed_codex;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "process_native_component_tests.rs"]
+mod native_component_tests;
 #[cfg(target_os = "macos")]
 #[path = "provisioned_cli.rs"]
 mod provisioned_cli;
@@ -35,7 +34,7 @@ use std::{
 	ffi::{OsStr, OsString},
 	fmt::{Debug, Display, Formatter},
 	fs::{self, File, Metadata},
-	io::{self, ErrorKind, Read, Write},
+	io::{self, ErrorKind, PipeWriter, Read, Write},
 	mem::{self, MaybeUninit},
 	os::{
 		fd::AsRawFd,
@@ -112,7 +111,8 @@ use decodex_codex::{
 	ExactThreadId, ExactThreadListFilter, ExactThreadListResult, ExactThreadReadResult,
 	ExactTurnId, LiveMethodOutcome, LossyThreadHistory, MAX_EXACT_THREAD_LIST_RESULTS,
 	MAX_EXACT_THREAD_READ_ITEMS, MAX_EXACT_THREAD_READ_TURNS, MAX_EXACT_TURN_ASSISTANT_BYTES,
-	MethodObservation, NormalizedEvent, ThreadSummary, TurnStatus, UnavailableReason,
+	MethodObservation, NormalizedEvent, SchemaContract, ThreadSummary, TurnStatus,
+	UnavailableReason,
 	app_server_client::{self, AppServerClient, NativeDispatchRefusal, ServerEvent},
 	schema::{ACCOUNT_REFRESH_CALLBACK_METHOD, GeneratedSchemaEvidence, MAX_SCHEMA_FILE_BYTES},
 };
@@ -399,7 +399,7 @@ pub(crate) struct AttestedAppServerProfile {
 }
 impl AttestedAppServerProfile {
 	/// The generated schema bound to this daemon's attested executable.
-	pub(crate) fn diagnostic_schema(&self) -> &decodex_codex::SchemaContract {
+	pub(crate) fn diagnostic_schema(&self) -> &SchemaContract {
 		self.generated.contract()
 	}
 
@@ -419,11 +419,11 @@ impl AttestedAppServerProfile {
 
 		let _phase = Phase::new("schema_version_attestation");
 		let capability = ExactBuildLaunchCapability::attest_profile(&command)?;
-
 		// On macOS AppServerCommand::new selects only this build's managed component.
 		#[cfg(target_os = "macos")]
 		let (build, generated) = {
 			let _ = timeout;
+
 			managed_codex::evidence(&command)?
 		};
 		#[cfg(not(target_os = "macos"))]
@@ -434,9 +434,11 @@ impl AttestedAppServerProfile {
 			let expected_codex_home = PathBuf::from(home).join(".codex");
 			let (build, generated, guard) =
 				attest_executable_for_home(&command, &expected_codex_home, timeout, None)?;
+
 			if guard.is_some() {
 				return Err(SupervisionError::CleanupUnavailable.into());
 			}
+
 			(build, generated)
 		};
 
@@ -905,6 +907,7 @@ impl AttestedProcessChild {
 		params: serde_json::Value,
 	) -> Option<serde_json::Value> {
 		self.require_ordinary_turns_initialized().ok()?;
+
 		let mut events = Vec::new();
 		let frame = self.process.prepare_conversation_request(method, &params).ok()?;
 		let result = self.process.conversation_request_buffered(
@@ -917,7 +920,9 @@ impl AttestedProcessChild {
 					.map_err(|_| decodex_codex::ConversationContractError::MalformedResponse)
 			},
 		);
+
 		self.retain_ordinary_events(events).ok()?;
+
 		Some(result.ok()?.value)
 	}
 
@@ -1717,7 +1722,7 @@ impl CredentialVault for UnavailableCredentialVault {
 
 pub(super) struct StdoutPump {
 	cancelled: Arc<AtomicBool>,
-	cancel_wakeup: Option<io::PipeWriter>,
+	cancel_wakeup: Option<PipeWriter>,
 	ready: Arc<Notify>,
 	done: mpsc::Receiver<()>,
 	thread: Option<JoinHandle<()>>,
@@ -1771,6 +1776,7 @@ impl StdoutPump {
 			.name("decodex-runtime-app-server-stdout".into())
 			.spawn(move || {
 				let wait_for_data = stdout_readiness(descriptor, cancel_reader.as_raw_fd());
+
 				pump_stdout(
 					reader,
 					sender,
@@ -1784,6 +1790,7 @@ impl StdoutPump {
 
 				// The queue sender has dropped, so the bridge can observe EOF.
 				pump_ready.notify_one();
+
 				let _ = done_sender.try_send(());
 			})
 			.map_err(|_| SupervisionError::SpawnFailed)?;
@@ -1803,11 +1810,13 @@ impl StdoutPump {
 
 	fn cancel(&mut self) {
 		self.cancelled.store(true, Ordering::Release);
+
 		drop(self.cancel_wakeup.take());
 	}
 
 	fn stop(&mut self, timeout: Duration) -> bool {
 		let deadline = Instant::now() + timeout;
+
 		self.cancel();
 
 		let stopped = if timeout.is_zero() {
@@ -3486,11 +3495,6 @@ pub(super) struct QuarantineSlot {
 	state: AtomicU8,
 	job: UnsafeCell<MaybeUninit<ReapJob>>,
 }
-// SAFETY: `state` grants exclusive access to `job`: only the reservation owner writes RESERVED,
-// one worker may transition READY to WORKING and read it, and that worker either restores READY
-// or clears the slot after dropping the job. No state permits concurrent `job` access.
-unsafe impl Sync for QuarantineSlot {}
-
 impl QuarantineSlot {
 	const fn new() -> Self {
 		Self {
@@ -3499,6 +3503,11 @@ impl QuarantineSlot {
 		}
 	}
 }
+
+// SAFETY: `state` grants exclusive access to `job`: only the reservation owner writes RESERVED,
+// one worker may transition READY to WORKING and read it, and that worker either restores READY
+// or clears the slot after dropping the job. No state permits concurrent `job` access.
+unsafe impl Sync for QuarantineSlot {}
 
 pub(super) struct ProcessQuarantine {
 	state: Arc<ProcessQuarantineState>,
@@ -3816,9 +3825,11 @@ impl ProcessQuarantineState {
 			if self.shutdown.load(Ordering::Acquire) {
 				return;
 			}
+
 			if let Some(ready) = self.take_ready() {
 				break ready;
 			}
+
 			wake = self.ready.wait(wake).unwrap_or_else(PoisonError::into_inner);
 		};
 
@@ -5704,6 +5715,7 @@ fn send_inbound_frame(
 			if let Some(ready) = ready {
 				ready.notify_one();
 			}
+
 			true
 		},
 		Err(TrySendError::Full(_)) => {
@@ -5734,9 +5746,11 @@ fn stdout_readiness(descriptor: i32, cancel_descriptor: i32) -> impl FnMut() -> 
 		];
 		// SAFETY: the pump owns both descriptors during this call.
 		let ready = unsafe { libc::poll(readiness.as_mut_ptr(), readiness.len() as _, -1) };
+
 		if ready < 0 {
 			return io::Error::last_os_error().kind() == ErrorKind::Interrupted;
 		}
+
 		ready > 0 && readiness[1].revents == 0
 	}
 }
@@ -5762,10 +5776,13 @@ fn stdout_readiness(descriptor: i32, cancel_descriptor: i32) -> impl FnMut() -> 
 	let mut readable = vec![0_u32; (nfds as usize).div_ceil(bits)];
 	let (data, cancel) = (descriptor as usize, cancel_descriptor as usize);
 	let cancel_bit = 1 << (cancel % bits);
+
 	move || {
 		readable.fill(0);
+
 		readable[data / bits] |= 1 << (data % bits);
 		readable[cancel / bits] |= cancel_bit;
+
 		// SAFETY: the Darwin mask uses 32-bit words. It covers every descriptor
 		// below nfds, and the pump owns both descriptors during the call.
 		let ready = unsafe {
@@ -5777,9 +5794,11 @@ fn stdout_readiness(descriptor: i32, cancel_descriptor: i32) -> impl FnMut() -> 
 				std::ptr::null_mut(),
 			)
 		};
+
 		if ready < 0 {
 			return io::Error::last_os_error().kind() == ErrorKind::Interrupted;
 		}
+
 		ready > 0 && readable[cancel / bits] & cancel_bit == 0
 	}
 }
@@ -6183,7 +6202,6 @@ fn signal_process_group(_pid: u32, _signal: i32) -> Result<(), SupervisionError>
 fn process_group_exists(_pid: u32) -> Result<bool, SupervisionError> {
 	Ok(true)
 }
-
 #[cfg(test)]
 #[path = "process_refresh_tests.rs"]
 mod refresh_tests;
@@ -6209,6 +6227,12 @@ pub(crate) mod tests {
 		},
 		thread,
 		time::{Duration, Instant},
+	};
+	#[cfg(target_os = "macos")]
+	#[cfg(test)]
+	use std::{
+		ffi::CString,
+		os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
 	};
 
 	use serde::{
@@ -7482,7 +7506,7 @@ pub(crate) mod tests {
 
 	#[test]
 	fn stdout_readiness_preserves_split_frames_and_stops_with_the_writer_open() {
-		let (reader, mut writer) = std::io::pipe().unwrap();
+		let (reader, mut writer) = io::pipe().unwrap();
 		let reader = fs::File::from(std::os::fd::OwnedFd::from(reader));
 		let (sender, receiver) = mpsc::sync_channel(2);
 		let exceeded = Arc::new(AtomicBool::new(false));
@@ -7507,25 +7531,25 @@ pub(crate) mod tests {
 	#[cfg(target_os = "macos")]
 	#[test]
 	fn stdout_readiness_drains_a_large_write_to_an_unlinked_fifo() {
-		use std::{
-			ffi::CString,
-			os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _},
-		};
-
 		let directory = TempDir::new().unwrap();
 		let path = directory.path().join("stdout");
 		let fifo = CString::new(path.as_os_str().as_bytes()).unwrap();
+
 		// SAFETY: fifo is a NUL-terminated path inside an owned temporary directory.
 		assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+
 		let reader =
 			fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).unwrap();
 		let mut writer = fs::OpenOptions::new().write(true).open(&path).unwrap();
+
 		fs::remove_file(&path).unwrap();
 
 		let (sender, receiver) = mpsc::sync_channel(2);
 		let limit = Arc::new(AtomicBool::new(false));
 		let mut pump = process::StdoutPump::start(reader, sender, Arc::clone(&limit)).unwrap();
+
 		writer.write_all(b"connected\n").unwrap();
+
 		assert_eq!(
 			&*receiver.recv_timeout(Duration::from_secs(2)).unwrap().into_contiguous(),
 			b"connected\n"
@@ -7535,44 +7559,32 @@ pub(crate) mod tests {
 		let writer = thread::spawn(move || {
 			// Reach the idle wait before a single write fills the Darwin FIFO buffer.
 			thread::sleep(Duration::from_millis(25));
-			let mut payload = vec![b'x'; 1024 * 1024];
+
+			let mut payload = vec![b'x'; 1_024 * 1_024];
+
 			payload.push(b'\n');
+
 			let written = writer.write_all(&payload);
 			let _ = linger.recv();
+
 			written
 		});
 		let received = receiver.recv_timeout(Duration::from_secs(2));
 		let stopped = pump.stop(Duration::from_secs(1));
-		drop(release);
-		assert!(stopped, "stop must wake before the writer closes");
-		let written = writer.join().unwrap();
 
+		drop(release);
+
+		assert!(stopped, "stop must wake before the writer closes");
+
+		let written = writer.join().unwrap();
 		let frame = received
 			.expect("readiness must wake while the FIFO writer is blocked")
 			.into_contiguous();
-		assert_eq!(frame.len(), 1024 * 1024 + 1);
+
+		assert_eq!(frame.len(), 1_024 * 1_024 + 1);
 		assert_eq!(frame.last(), Some(&b'\n'));
 		assert!(written.is_ok());
 		assert!(!limit.load(Ordering::Acquire));
-	}
-
-	#[tokio::test]
-	async fn stdout_pump_wakes_bridge_for_frame_and_disconnect_with_writer_open() {
-		let (reader, mut writer) = std::io::pipe().unwrap();
-		let (sender, receiver) = mpsc::sync_channel(1);
-		let pump =
-			process::StdoutPump::start(reader, sender, Arc::new(AtomicBool::new(false))).unwrap();
-		let ready = pump.ready();
-
-		writer.write_all(b"ready\n").unwrap();
-		tokio::time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
-		let frame = receiver.try_recv().unwrap().into_contiguous();
-		assert_eq!(&*frame, b"ready\n");
-
-		drop(pump);
-
-		tokio::time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
-		assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
 	}
 
 	#[test]
@@ -9689,6 +9701,29 @@ pub(crate) mod tests {
 			),
 			Err(super::ExactReconciliationError::AccountBindingChanged)
 		);
+	}
+
+	#[tokio::test]
+	async fn stdout_pump_wakes_bridge_for_frame_and_disconnect_with_writer_open() {
+		let (reader, mut writer) = io::pipe().unwrap();
+		let (sender, receiver) = mpsc::sync_channel(1);
+		let pump =
+			process::StdoutPump::start(reader, sender, Arc::new(AtomicBool::new(false))).unwrap();
+		let ready = pump.ready();
+
+		writer.write_all(b"ready\n").unwrap();
+
+		time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
+
+		let frame = receiver.try_recv().unwrap().into_contiguous();
+
+		assert_eq!(&*frame, b"ready\n");
+
+		drop(pump);
+
+		time::timeout(Duration::from_secs(1), ready.notified()).await.unwrap();
+
+		assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
 	}
 
 	#[tokio::test]

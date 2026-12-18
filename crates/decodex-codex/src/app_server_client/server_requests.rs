@@ -13,11 +13,12 @@ use sha2::{Digest as _, Sha256};
 use crate::{
 	ThreadTokenUsage,
 	app_server_client::{
-		ClientError, RequestId, ServerEvent,
+		ClientError, NativeProviderMismatch, RequestId, RpcError, ServerEvent,
 		live_reviews::{LiveReviewGuard, LiveReviews},
 		observed_timing::{ObservedTimings, ObservedTurnTiming},
 		output_rate::{ObservedOutputRate, OutputRates},
 		permission_observations::SettingsObservations,
+		provider_recovery::ProviderMismatches,
 		provider_wait::ProviderWait,
 		settings_guard::SettingsRevisions,
 	},
@@ -38,33 +39,16 @@ pub(super) struct ServerRequests(
 	ProviderWait,
 	Arc<Observations>,
 );
-
-#[derive(Default)]
-struct Observations {
-	output: OutputRates,
-	timing: ObservedTimings,
-	providers: super::provider_recovery::ProviderMismatches,
-	names: SettingsRevisions,
-}
-
 impl ServerRequests {
-	pub(super) fn provider_mismatch(&self, thread: &str) -> Option<super::NativeProviderMismatch> {
+	pub(super) fn provider_mismatch(&self, thread: &str) -> Option<NativeProviderMismatch> {
 		self.9.providers.get(thread)
 	}
 
-	pub(super) fn observe_provider_result(
-		&self,
-		thread: &str,
-		result: &Result<Value, super::RpcError>,
-	) {
+	pub(super) fn observe_provider_result(&self, thread: &str, result: &Result<Value, RpcError>) {
 		self.9.providers.observe(thread, result);
 	}
 
-	pub(super) fn clear_provider_mismatch(
-		&self,
-		thread: &str,
-		expected: &super::NativeProviderMismatch,
-	) {
+	pub(super) fn clear_provider_mismatch(&self, thread: &str, expected: &NativeProviderMismatch) {
 		self.9.providers.clear_if(thread, expected);
 	}
 
@@ -253,7 +237,9 @@ impl ServerRequests {
 		if !guard.belongs_to(self) || !guard.is_live() {
 			return None;
 		}
+
 		guard.name = Some(self.9.names.capture(thread)?);
+
 		Some(guard)
 	}
 
@@ -322,10 +308,10 @@ impl ServerRequests {
 		}
 
 		let Some(thread) = params["threadId"].as_str() else { return };
+
 		if method == "thread/name/updated" {
 			self.9.names.invalidate(thread);
 		}
-
 		if matches!(
 			method.as_str(),
 			"thread/settings/updated"
@@ -391,6 +377,7 @@ impl ServerRequests {
 						Err(ClientError::InvalidFrame)
 					};
 				}
+
 				if rows.len() >= MAX_LIVE_REQUESTS {
 					return Err(ClientError::CapacityExceeded);
 				}
@@ -493,6 +480,7 @@ impl HistoryGuard {
 		if self.name.as_ref().is_some_and(|name| !name.is_live()) {
 			return false;
 		}
+
 		if let Some(review) = &self.review {
 			return review.is_live()
 				&& self
@@ -533,6 +521,14 @@ impl ServerRequestGuard {
 				.is_some_and(|e| e.digest == self.digest && !matches!(e.reply, ReplyState::Sent))
 		})
 	}
+}
+
+#[derive(Default)]
+struct Observations {
+	output: OutputRates,
+	timing: ObservedTimings,
+	providers: ProviderMismatches,
+	names: SettingsRevisions,
 }
 
 struct Entry {

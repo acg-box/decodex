@@ -6,29 +6,57 @@ use crate::agent::tests::{
 use decodex_codex::app_server_client::RpcError;
 use decodex_core::DecodexRoot;
 
+#[test]
+fn archived_resume_diagnostic_is_bound_to_the_exact_thread_and_never_authorizes_restore() {
+	let error = || {
+		ClientError::Remote(RpcError {
+			code: -32_600,
+			message:
+				"session target is archived. Run `codex unarchive target` to unarchive it first."
+					.into(),
+			data: None,
+		})
+	};
+
+	assert!(matches!(super::super::resume_error(error(), "target"), AgentError::ThreadArchived));
+	assert!(matches!(super::super::resume_error(error(), "other"), AgentError::Transport(_)));
+}
+
 #[tokio::test]
 async fn sidebar_lifecycle_archives_exact_idle_sources_before_durable_deletion() {
 	let (mut agent, mut sent, _directory) =
 		tests::fixture_with_history(serde_json::json!({})).await;
+
 	agent.start_agent("agent", "Initial").await.unwrap();
+
 	while sent.try_recv().is_ok() {}
+
 	assert!(agent.archive_conversation("agent", "opaque thread/1").await.is_err());
 	assert!(sent.try_recv().is_err(), "a running turn must not be archived");
+
 	agent.handle_event(ServerEvent::Notification{method:"turn/completed".into(),params:serde_json::json!({"threadId":"opaque thread/1","turn":{"id":"opaque turn/1","status":"completed","items":[]}})}).await.unwrap();
+
 	while sent.try_recv().is_ok() {}
+
 	assert!(agent.delete_conversation("agent", "foreign").await.is_err());
 	assert!(sent.try_recv().is_err(), "foreign bindings must not reach native mutation");
+
 	agent.archive_conversation("agent", "opaque thread/1").await.unwrap();
 	agent.archive_conversation("agent", "opaque thread/1").await.unwrap();
-	let requests = std::iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
+	let requests = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
 	assert_eq!(requests.iter().filter(|r| r["method"] == "thread/archive").count(), 1);
 	assert_eq!(
 		agent.store.get_agent_work_item("agent".into()).await.unwrap().codex_thread_id.as_deref(),
 		Some("opaque thread/1")
 	);
+
 	agent.delete_conversation("agent", "opaque thread/1").await.unwrap();
 	agent.delete_conversation("agent", "opaque thread/1").await.unwrap();
-	let requests = std::iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
+	let requests = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
 	assert_eq!(requests.iter().filter(|r| r["method"] == "thread/delete").count(), 1);
 	assert!(!requests.iter().any(|r| r["method"] == "turn/start"));
 	assert!(
@@ -44,14 +72,17 @@ async fn sidebar_lifecycle_archives_exact_idle_sources_before_durable_deletion()
 async fn archive_reports_a_known_writer_conflict_and_delete_keeps_the_binding() {
 	let (mut agent, mut sent, _directory) =
 		tests::fixture_with_history(serde_json::json!({"_archive_writer_busy":true})).await;
+
 	agent.start_agent("agent", "Initial").await.unwrap();
 	agent.handle_event(ServerEvent::Notification{method:"turn/completed".into(),params:serde_json::json!({"threadId":"opaque thread/1","turn":{"id":"opaque turn/1","status":"completed","items":[]}})}).await.unwrap();
+
 	let thread = "opaque thread/1";
+
 	assert!(matches!(agent.archive_conversation("agent", thread).await,
 		Err(AgentError::ThreadOwnedElsewhere { thread_id }) if thread_id == thread));
 	assert!(matches!(agent.delete_conversation("agent", thread).await,
 		Err(AgentError::ThreadOwnedElsewhere { thread_id }) if thread_id == thread));
-	assert!(!std::iter::from_fn(|| sent.try_recv().ok()).any(|r| r["method"] == "thread/delete"));
+	assert!(!iter::from_fn(|| sent.try_recv().ok()).any(|r| r["method"] == "thread/delete"));
 	assert!(
 		agent
 			.store
@@ -60,22 +91,6 @@ async fn archive_reports_a_known_writer_conflict_and_delete_keeps_the_binding() 
 			.unwrap()
 			.is_none()
 	);
-}
-
-#[test]
-fn archived_resume_diagnostic_is_bound_to_the_exact_thread_and_never_authorizes_restore() {
-	let error = || {
-		ClientError::Remote(RpcError {
-			code: -32_600,
-			message:
-				"session target is archived. Run `codex unarchive target` to unarchive it first."
-					.into(),
-			data: None,
-		})
-	};
-
-	assert!(matches!(super::super::resume_error(error(), "target"), AgentError::ThreadArchived));
-	assert!(matches!(super::super::resume_error(error(), "other"), AgentError::Transport(_)));
 }
 
 #[tokio::test]
@@ -272,18 +287,27 @@ async fn restoration_reconciles_only_exact_positive_terminal_history_after_reope
 async fn delete_requires_an_archived_exact_binding_and_is_durable_and_idempotent() {
 	let (mut agent, mut sent, directory) =
 		tests::fixture_with_history(serde_json::json!({"_archived":true})).await;
+
 	agent.start_agent("agent", "Initial").await.unwrap();
+
 	while sent.try_recv().is_ok() {}
+
 	assert!(matches!(
 		agent.delete_archived_thread("agent", "foreign").await,
 		Err(AgentError::Rejected(_))
 	));
 	assert!(sent.try_recv().is_err());
+
 	agent.delete_archived_thread("agent", "opaque thread/1").await.unwrap();
+
 	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+
 	agent.store = SqliteStore::open(&root.paths()).unwrap();
+
 	agent.delete_archived_thread("agent", "opaque thread/1").await.unwrap();
+
 	let requests = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
 	assert_eq!(requests.iter().filter(|r| r["method"] == "thread/delete").count(), 1);
 	assert!(
 		!requests.iter().any(|r| r["method"] == "thread/unarchive" || r["method"] == "turn/start")
@@ -305,14 +329,21 @@ async fn delete_refuses_active_threads_and_preserves_rejected_or_uncertain_archi
 		serde_json::json!({"_archived":true,"_delete_disconnect":true}),
 	] {
 		let (mut agent, mut sent, _) = tests::fixture_with_history(settings.clone()).await;
+
 		agent.start_agent("agent", "Initial").await.unwrap();
+
 		while sent.try_recv().is_ok() {}
+
 		let result = agent.delete_archived_thread("agent", "opaque thread/1").await;
+
 		assert!(result.is_err());
+
 		if settings["_delete_reject"] == true {
 			assert!(matches!(result, Err(AgentError::Transport(ClientError::Remote(_)))));
 		}
+
 		let requests = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+
 		assert_eq!(
 			requests.iter().filter(|r| r["method"] == "thread/delete").count(),
 			usize::from(settings["_archived"] == true)
@@ -325,19 +356,26 @@ async fn delete_refuses_active_threads_and_preserves_rejected_or_uncertain_archi
 async fn delete_reconciles_a_lost_reply_only_when_explicit_intent_was_recorded() {
 	let (mut agent, _initial_requests, _directory) =
 		tests::fixture_with_history(serde_json::json!({"_archived":true})).await;
+
 	agent.start_agent("agent", "Initial").await.unwrap();
+
 	let (reopened, mut sent, _reopened_directory) =
 		tests::fixture_with_history(serde_json::json!({"_deleted":true})).await;
+
 	agent.client = reopened.client.clone();
+
 	while sent.try_recv().is_ok() {}
+
 	assert!(agent.delete_archived_thread("agent", "opaque thread/1").await.is_err());
 	assert!(agent.store.deleted_agent_thread_ids().await.unwrap().is_empty());
+
 	agent
 		.store
 		.request_agent_thread_deletion("agent".into(), "opaque thread/1".into())
 		.await
 		.unwrap();
 	agent.delete_archived_thread("agent", "opaque thread/1").await.unwrap();
+
 	assert!(
 		agent
 			.store

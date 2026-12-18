@@ -113,6 +113,7 @@ pub(super) fn render(
 		let resized = *previous != metrics;
 
 		*previous = metrics;
+
 		resized
 	});
 	// The camera already animates zoom. A second width tween leaves text and
@@ -462,6 +463,7 @@ mod tests {
 			] {
 				assert_eq!(information_rows::message_excerpt(source, layout, &system).text, source);
 			}
+
 			assert!(matches!(
 				information_rows::action_icon("Run: printf a · b"),
 				information_rows::Symbol::ActivityCommand

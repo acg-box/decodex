@@ -1,14 +1,21 @@
 //! Registered and locally created Agents use real native turns and the same Work authority.
 use std::{
 	collections::VecDeque,
-	env,
+	env, fs,
 	path::Path,
+	slice,
 	sync::{Arc, Mutex},
 	time::Duration,
 };
 
-use super::{NativeSession, ServerEvent, Value, project_work};
+use rusqlite::Connection;
+use tempfile::TempDir;
+use tokio::{process::Command, task::JoinHandle, time};
+
 use crate::{
+	account_launch::agent_process::native_tests::{
+		NativeSession, ServerEvent, Value, project_work,
+	},
 	agent::{AgentConfig, AgentCoordinator},
 	agent_model_settings::tests::OwnedReviewer,
 };
@@ -18,145 +25,53 @@ use decodex_core::{
 	work::{ResultSource, ThreadRegistration, WorkAssessment, WorkCommand, WorkResult, WorkState},
 };
 use decodex_database::{AgentDisposition, SqliteStore};
-use rusqlite::Connection;
-use serde_json::json;
-use tempfile::TempDir;
-use tokio::task::JoinHandle;
+
+type ModelOutput = Arc<Mutex<VecDeque<Value>>>;
+
+type ModelRequests = Arc<Mutex<Vec<Value>>>;
 
 const MCP: Option<&str> = Some("mcp__decodex");
-type ModelOutput = Arc<Mutex<VecDeque<Value>>>;
-type ModelRequests = Arc<Mutex<Vec<Value>>>;
 const DOMAIN_RULE: &str = "Use the external archive as the source of historical facts.";
 
 fn coordinator(store: &SqliteStore, session: &NativeSession, home: &Path) -> AgentCoordinator {
 	let mut config =
 		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.display().to_string());
+
 	config.sandbox = "read-only".into();
+
 	AgentCoordinator::new(store.clone(), session.client.clone(), config)
 		.expect("create the registration coordinator")
 }
 
 fn create_call(id: &str, owner: &str, decision: i64, namespace: Option<&str>) -> Value {
-	let command = json!({"operation":"create","work":{
+	let command = serde_json::json!({"operation":"create","work":{
 		"id":id,"owner_agent_id":owner,"title":id,"state":"open","user_hold":false,
 		"requirements":{"id":format!("{id}-r1"),"goal":"Review the fixture",
 			"criteria":"Return one finding","source":format!("event:{decision}")}
 	}});
+
 	work_call(id, command, namespace)
 }
 
 fn work_call(id: &str, command: Value, namespace: Option<&str>) -> Value {
-	let args = json!({"commandId":id,"command":command});
-	let mut call = json!({"type":"function_call","name":"work_manage","call_id":id,"arguments":args.to_string()});
+	let args = serde_json::json!({"commandId":id,"command":command});
+	let mut call = serde_json::json!({"type":"function_call","name":"work_manage","call_id":id,"arguments":args.to_string()});
+
 	if let Some(namespace) = namespace {
-		call["namespace"] = json!(namespace);
+		call["namespace"] = serde_json::json!(namespace);
 	}
+
 	call
 }
 
 fn read_work(actor: &str) -> Value {
-	json!({"type":"function_call","namespace":MCP,"name":"work_read","call_id":format!("read-{actor}"),"arguments":"{}"})
-}
-
-async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value {
-	let history = session.client.thread_read_turn(thread, turn).await.expect("read native turn");
-	history["thread"]["turns"]
-		.as_array()
-		.expect("native turn list")
-		.iter()
-		.find(|row| row["id"] == turn)
-		.expect("retained native turn")
-		.clone()
+	serde_json::json!({"type":"function_call","namespace":MCP,"name":"work_read","call_id":format!("read-{actor}"),"arguments":"{}"})
 }
 
 fn reopen(home: &Path) -> NativeSession {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
+
 	NativeSession::with_capabilities(&binary, home, InitializeCapabilities::for_agent())
-}
-
-async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHandle<()>) {
-	let next = ModelOutput::default();
-	let output = next.clone();
-	let requests = ModelRequests::default();
-	let (home, original, _, _, backend) =
-		project_work::setup_with_requests(Some(requests.clone()), move |serial| {
-			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
-				json!({"type":"message","role":"assistant",
-			"id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Fixture complete"}]})
-			})
-		})
-		.await;
-	(home, original, next, requests, backend)
-}
-
-async fn external_conversation(session: &mut NativeSession, home: &Path) -> (String, String) {
-	let old = session
-		.client
-		.thread_start(json!({
-			"cwd":home,"model":"gpt-5.6-sol","approvalPolicy":"never","sandbox":"read-only",
-			"developerInstructions":DOMAIN_RULE,"dynamicTools":[{"name":"work_manage","description":"Tool provided by the original client",
-				"inputSchema":{"type":"object","properties":{}}}]
-		}))
-		.await
-		.expect("start external conversation");
-	let imported = old["thread"]["id"].as_str().expect("native thread ID");
-	let response = session
-		.client
-		.turn_start(json!({"threadId":imported,
-			"input":[{"type":"text","text":"Historical user input"}]}))
-		.await
-		.expect("submit original user turn");
-	let historical = response["turn"]["id"].as_str().expect("native turn ID");
-	while let Some(event) = session.events.recv().await {
-		if matches!(&event, ServerEvent::Notification { method, params }
-				if method == "turn/completed" && params["turn"]["id"] == historical)
-		{
-			break;
-		}
-	}
-	(imported.to_owned(), historical.to_owned())
-}
-
-async fn hold_busy_input(agent: &mut AgentCoordinator, store: &SqliteStore, actor: &str) -> i64 {
-	agent
-		.enqueue_user_message(actor, "busy", "Hold this input until I resend it")
-		.await
-		.expect("queue input for a busy conversation");
-	agent.wake_pending().await.expect("check pending work");
-	let held = store
-		.read_agent_work_events(actor.to_owned(), 10)
-		.await
-		.expect("load held messages")
-		.into_iter()
-		.find(|event| event.event_kind == "user_message")
-		.expect("held user message");
-	assert_eq!(held.disposition, Some(AgentDisposition::UserDecision));
-	assert!(held.delivered_turn_id.is_none());
-	assert_eq!(
-		store.list_agent_thread_in_use_events().await.expect("list thread conflicts").len(),
-		1
-	);
-	held.id
-}
-
-async fn assert_thread_tools(session: &NativeSession, thread: &str, actor: &str) {
-	let catalog = session
-		.client
-		.request(
-			"mcpServerStatus/list",
-			json!({"threadId":thread,"serverName":"decodex","detail":"toolsAndAuthOnly"}),
-		)
-		.await
-		.expect("list thread tools");
-	let tools = catalog["data"][0]["tools"].as_object().expect("thread MCP tool catalog");
-	assert!(tools.contains_key("work_manage"));
-	for private in ["assistant_read", "assistant_manage", "assistant_memory"] {
-		assert_eq!(
-			tools.contains_key(private),
-			actor == "created",
-			"Personal Assistant tool {private}"
-		);
-	}
 }
 
 fn assert_work_commands(db: &Connection, registered: &str) {
@@ -168,6 +83,7 @@ fn assert_work_commands(db: &Connection, registered: &str) {
 		.expect("read work commands")
 		.collect::<Result<Vec<_>, _>>()
 		.expect("decode work command owners");
+
 	assert_eq!(
 		commands,
 		vec![
@@ -176,11 +92,187 @@ fn assert_work_commands(db: &Connection, registered: &str) {
 		]
 	);
 }
+
+fn assert_mcp_call(items: &[Value], id: &str) {
+	let call = items
+		.iter()
+		.find(|item| item["id"] == id)
+		.unwrap_or_else(|| panic!("Missing tool call {id}: {items:?}"));
+
+	assert_eq!(call["type"], "mcpToolCall");
+	assert_eq!(call["tool"], "work_manage");
+	assert_eq!(call["server"], "decodex");
+}
+
+fn assert_model_contract(
+	requests: &ModelRequests,
+	turn: &Value,
+	actor: Option<&str>,
+	external: bool,
+) {
+	let requests = requests.lock().expect("captured provider requests");
+	let mut bodies = requests.iter().filter(|body| {
+		body["client_metadata"]["x-codex-turn-metadata"]
+			.as_str()
+			.and_then(|metadata| serde_json::from_str::<Value>(metadata).ok())
+			.is_some_and(|metadata| metadata["turn_id"] == turn["id"])
+	});
+	let first = bodies.next().expect("first native Responses request for this turn");
+	let input = first["input"].to_string();
+
+	assert_eq!(
+		input.contains("You are the accountable Decodex Agent for this turn"),
+		actor.is_some(),
+		"Decodex role visible in the first model input"
+	);
+
+	let domain = if external {
+		DOMAIN_RULE
+	} else {
+		"you are a persistent Agent with one current native conversation"
+	};
+
+	assert!(
+		input.contains(domain)
+			|| first["instructions"].as_str().is_some_and(|s| s.contains(domain)),
+		"retained native developer instruction"
+	);
+
+	if let Some(actor) = actor {
+		let call_id = format!("read-{actor}");
+		let output = bodies
+			.flat_map(|body| body["input"].as_array().expect("model input items"))
+			.find(|item| item["type"] == "function_call_output" && item["call_id"] == call_id)
+			.expect("real work_read reply delivered to the model");
+		let contract = output["output"].to_string();
+
+		for field in [
+			"commandContract",
+			"Example create arguments",
+			"operation",
+			"owner_agent_id",
+			"criteria",
+			"record_result",
+			"complete",
+			"agentId",
+			actor,
+		] {
+			assert!(contract.contains(field), "Missing Work contract field {field} in {contract}");
+		}
+	}
+}
+
+async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value {
+	let history = session.client.thread_read_turn(thread, turn).await.expect("read native turn");
+
+	history["thread"]["turns"]
+		.as_array()
+		.expect("native turn list")
+		.iter()
+		.find(|row| row["id"] == turn)
+		.expect("retained native turn")
+		.clone()
+}
+
+async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHandle<()>) {
+	let next = ModelOutput::default();
+	let output = next.clone();
+	let requests = ModelRequests::default();
+	let (home, original, _, _, backend) =
+		project_work::setup_with_requests(Some(requests.clone()), move |serial| {
+			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
+				serde_json::json!({"type":"message","role":"assistant",
+			"id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Fixture complete"}]})
+			})
+		})
+		.await;
+
+	(home, original, next, requests, backend)
+}
+
+async fn external_conversation(session: &mut NativeSession, home: &Path) -> (String, String) {
+	let old = session
+		.client
+		.thread_start(serde_json::json!({
+			"cwd":home,"model":"gpt-5.6-sol","approvalPolicy":"never","sandbox":"read-only",
+			"developerInstructions":DOMAIN_RULE,"dynamicTools":[{"name":"work_manage","description":"Tool provided by the original client",
+				"inputSchema":{"type":"object","properties":{}}}]
+		}))
+		.await
+		.expect("start external conversation");
+	let imported = old["thread"]["id"].as_str().expect("native thread ID");
+	let response = session
+		.client
+		.turn_start(serde_json::json!({"threadId":imported,
+			"input":[{"type":"text","text":"Historical user input"}]}))
+		.await
+		.expect("submit original user turn");
+	let historical = response["turn"]["id"].as_str().expect("native turn ID");
+
+	while let Some(event) = session.events.recv().await {
+		if matches!(&event, ServerEvent::Notification { method, params }
+				if method == "turn/completed" && params["turn"]["id"] == historical)
+		{
+			break;
+		}
+	}
+
+	(imported.to_owned(), historical.to_owned())
+}
+
+async fn hold_busy_input(agent: &mut AgentCoordinator, store: &SqliteStore, actor: &str) -> i64 {
+	agent
+		.enqueue_user_message(actor, "busy", "Hold this input until I resend it")
+		.await
+		.expect("queue input for a busy conversation");
+	agent.wake_pending().await.expect("check pending work");
+
+	let held = store
+		.read_agent_work_events(actor.to_owned(), 10)
+		.await
+		.expect("load held messages")
+		.into_iter()
+		.find(|event| event.event_kind == "user_message")
+		.expect("held user message");
+
+	assert_eq!(held.disposition, Some(AgentDisposition::UserDecision));
+	assert!(held.delivered_turn_id.is_none());
+	assert_eq!(
+		store.list_agent_thread_in_use_events().await.expect("list thread conflicts").len(),
+		1
+	);
+
+	held.id
+}
+
+async fn assert_thread_tools(session: &NativeSession, thread: &str, actor: &str) {
+	let catalog = session
+		.client
+		.request(
+			"mcpServerStatus/list",
+			serde_json::json!({"threadId":thread,"serverName":"decodex","detail":"toolsAndAuthOnly"}),
+		)
+		.await
+		.expect("list thread tools");
+	let tools = catalog["data"][0]["tools"].as_object().expect("thread MCP tool catalog");
+
+	assert!(tools.contains_key("work_manage"));
+
+	for private in ["assistant_read", "assistant_manage", "assistant_memory"] {
+		assert_eq!(
+			tools.contains_key(private),
+			actor == "created",
+			"Personal Assistant tool {private}"
+		);
+	}
+}
+
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; native thread registration and real Work authority"]
 async fn registered_and_created_agents_create_work_after_cold_resume() {
 	let (home, mut original, next, requests, backend) = setup().await;
-	tokio::time::timeout(Duration::from_secs(90), async {
+
+	time::timeout(Duration::from_secs(90), async {
 		let (thread_id, turn_id) = external_conversation(&mut original, home.path()).await;
 		let (imported, historical) = (thread_id.as_str(), turn_id.as_str());
 		let retained = native_turn(&original, imported, historical).await;
@@ -190,11 +282,15 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 		let mut agent = coordinator(&store, &session, home.path());
 		let adopted =
 			agent.register_native_thread(imported, ThreadRegistration::Promote {}).await.unwrap();
+
 		assert_eq!(adopted.codex_thread_id.as_deref(), Some(imported));
 		assert!(adopted.active_turn_id.is_none());
 		assert!(store.read_agent_work_events(adopted.id.clone(), 10).await.unwrap().is_empty());
+
 		let held_id = hold_busy_input(&mut agent, &store, &adopted.id).await;
+
 		assert_eq!(native_turn(&original, imported, historical).await, retained);
+
 		drop(original);
 
 		store
@@ -206,9 +302,12 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			.await
 			.unwrap();
 		agent.wake_pending().await.unwrap();
+
 		let created =
 			store.get_agent_work_item("created".into()).await.unwrap().codex_thread_id.unwrap();
+
 		project_work::finish(&mut session, &mut agent, &created).await;
+
 		drop(agent);
 		drop(session);
 		drop(store);
@@ -218,7 +317,9 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			OwnedReviewer::new(home.path(), &session.client, "fixture-host", "host-turn").await;
 		let reopened = &authority.store;
 		let mut agent = coordinator(reopened, &session, home.path());
+
 		agent.bind_native_generation(authority.key.generation.clone());
+
 		for (actor, thread, work) in [
 			("created", created.as_str(), "created-work"),
 			(adopted.id.as_str(), imported, "registered-work"),
@@ -229,44 +330,37 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 				create_call(work, actor, decision, MCP),
 				create_call(&foreign, actor, decision, None),
 			];
+
 			if thread == imported {
 				calls.push(create_call("wrong-owner", "created", decision, MCP));
 			}
+
 			next.lock().unwrap().extend([read_work(actor), Value::Array(calls)]);
+
 			let history = deliver(&mut agent, &mut session, reopened, actor, thread).await;
+
 			assert_model_contract(&requests, &history, Some(actor), thread == imported);
 			assert_thread_tools(&session, thread, actor).await;
-			let items = history["items"].as_array().unwrap();
-			assert_mcp_call(items, work);
-			if thread == imported {
-				let old = items
-					.iter()
-					.find(|item| item["id"] == foreign)
-					.expect("original client tool call");
-				assert_eq!(old["type"], "dynamicToolCall");
-				assert_eq!(old["success"], false);
-				assert_mcp_call(items, "wrong-owner");
-			}
-			assert!(
-				reopened
-					.agent_thread_is_owned(
-						actor.into(),
-						thread.into(),
-						Some(authority.key.generation.as_str().into())
-					)
-					.await
-					.unwrap()
-			);
-			let result = reopened.work_portfolio(Some(work.into())).await.unwrap();
-			assert_eq!(result.works.len(), 1, "Expected a Work from {actor} on {thread}");
-			assert_eq!(result.works[0].owner_agent_id, actor);
-			assert_eq!(result.works[0].requirements.source, format!("event:{decision}"));
+			assert_owned_work(
+				&authority,
+				&history,
+				actor,
+				thread,
+				work,
+				decision,
+				(thread == imported).then_some(foreign),
+			)
+			.await;
 		}
+
 		let db = Connection::open(root.paths().product_database_file()).unwrap();
+
 		assert_work_commands(&db, &adopted.id);
+
 		assert_eq!(reopened.work_portfolio(None).await.unwrap().works.len(), 2);
 		assert!(reopened.get_agent_inbox_event(held_id).await.unwrap().delivered_turn_id.is_none());
 		assert_eq!(native_turn(&session, imported, historical).await, retained);
+
 		let (result, assessment) = complete_registered_work(
 			&mut agent,
 			&mut session,
@@ -276,21 +370,76 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			imported,
 		)
 		.await;
+
 		drop(db);
 		drop(agent);
 		drop(session);
 		drop(authority);
-		let restored = SqliteStore::open(&root.paths()).unwrap();
-		let work = restored.work_portfolio(Some(result.work_id.clone())).await.unwrap();
-		assert_eq!(work.works.len(), 1);
-		assert_eq!(work.works[0].state, WorkState::Completed);
-		assert_eq!(work.works[0].owner_agent_id, adopted.id);
-		assert_eq!(work.works[0].assessment.as_ref(), Some(&assessment));
-		assert_eq!(work.results, [result]);
+		assert_restored_work(&root, &adopted.id, result, assessment).await;
 	})
 	.await
 	.expect("bounded native registration and Work acceptance");
+
 	backend.abort();
+}
+
+async fn assert_restored_work(
+	root: &DecodexRoot,
+	agent_id: &str,
+	result: WorkResult,
+	assessment: WorkAssessment,
+) {
+	let restored = SqliteStore::open(&root.paths()).expect("reopen the product database");
+	let work =
+		restored.work_portfolio(Some(result.work_id.clone())).await.expect("read completed work");
+
+	assert_eq!(work.works.len(), 1);
+	assert_eq!(work.works[0].state, WorkState::Completed);
+	assert_eq!(work.works[0].owner_agent_id, agent_id);
+	assert_eq!(work.works[0].assessment.as_ref(), Some(&assessment));
+	assert_eq!(work.results, [result]);
+}
+
+async fn assert_owned_work(
+	authority: &OwnedReviewer,
+	history: &Value,
+	actor: &str,
+	thread: &str,
+	work: &str,
+	decision: i64,
+	foreign: Option<String>,
+) {
+	let reopened = &authority.store;
+	let items = history["items"].as_array().expect("native thread items");
+
+	assert_mcp_call(items, work);
+
+	if let Some(foreign) = foreign {
+		let old =
+			items.iter().find(|item| item["id"] == foreign).expect("original client tool call");
+
+		assert_eq!(old["type"], "dynamicToolCall");
+		assert_eq!(old["success"], false);
+
+		assert_mcp_call(items, "wrong-owner");
+	}
+
+	assert!(
+		reopened
+			.agent_thread_is_owned(
+				actor.into(),
+				thread.into(),
+				Some(authority.key.generation.as_str().into())
+			)
+			.await
+			.expect("verify native thread ownership")
+	);
+
+	let result = reopened.work_portfolio(Some(work.into())).await.expect("load the work portfolio");
+
+	assert_eq!(result.works.len(), 1, "Expected a Work from {actor} on {thread}");
+	assert_eq!(result.works[0].owner_agent_id, actor);
+	assert_eq!(result.works[0].requirements.source, format!("event:{decision}"));
 }
 
 async fn complete_registered_work(
@@ -302,6 +451,7 @@ async fn complete_registered_work(
 	thread: &str,
 ) -> (WorkResult, WorkAssessment) {
 	let finding = "The historical user turn is still readable from the registered conversation.";
+
 	agent
 		.enqueue_user_message(
 			actor,
@@ -312,8 +462,9 @@ async fn complete_registered_work(
 		.expect("queue history review");
 	next.lock()
 		.expect("scripted provider responses")
-		.push_back(json!({"type":"message","role":"assistant","id":"history-finding",
+		.push_back(serde_json::json!({"type":"message","role":"assistant","id":"history-finding",
 		"content":[{"type":"output_text","text":finding}]}));
+
 	let history = deliver(agent, session, store, actor, thread).await;
 	let item = history["items"]
 		.as_array()
@@ -342,6 +493,7 @@ async fn complete_registered_work(
 		summary: "The retained turn supplies the requested finding.".into(),
 		limits: result.limits.clone(),
 	};
+
 	for (id, message, command) in [
 		(
 			"record-finding",
@@ -364,9 +516,12 @@ async fn complete_registered_work(
 			serde_json::to_value(command).expect("serialize work command"),
 			MCP,
 		));
+
 		let turn = deliver(agent, session, store, actor, thread).await;
+
 		assert_mcp_call(turn["items"].as_array().expect("work turn items"), id);
 	}
+
 	(result, assessment)
 }
 
@@ -380,6 +535,7 @@ async fn user_decision(
 		.enqueue_user_message(actor, work, "Create a Work to review the fixture")
 		.await
 		.expect("queue user decision");
+
 	store
 		.list_undelivered_agent_events(10)
 		.await
@@ -398,39 +554,37 @@ async fn deliver(
 	thread: &str,
 ) -> Value {
 	agent.wake_pending().await.expect("dispatch pending work");
+
 	let turn = store
 		.get_agent_work_item(actor.into())
 		.await
 		.expect("load agent work item")
 		.active_turn_id
 		.expect("active turn after dispatch");
-	project_work::finish(session, agent, thread).await;
-	native_turn(session, thread, &turn).await
-}
 
-fn assert_mcp_call(items: &[Value], id: &str) {
-	let call = items
-		.iter()
-		.find(|item| item["id"] == id)
-		.unwrap_or_else(|| panic!("Missing tool call {id}: {items:?}"));
-	assert_eq!(call["type"], "mcpToolCall");
-	assert_eq!(call["tool"], "work_manage");
-	assert_eq!(call["server"], "decodex");
+	project_work::finish(session, agent, thread).await;
+
+	native_turn(session, thread, &turn).await
 }
 
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; native managed thread adoption"]
 async fn loaded_managed_thread_keeps_its_original_agent() {
 	let (home, mut original, next, requests, backend) = setup().await;
-	tokio::time::timeout(Duration::from_secs(90), async {
+
+	time::timeout(Duration::from_secs(90), async {
 		let (thread, _) = external_conversation(&mut original, home.path()).await;
+
 		drop(original);
+
 		let mut session = reopen(home.path());
 		let authority =
 			OwnedReviewer::new(home.path(), &session.client, "fixture-host", "host-turn").await;
 		let store = &authority.store;
 		let mut agent = coordinator(store, &session, home.path());
+
 		agent.bind_native_generation(authority.key.generation.clone());
+
 		let owner = store
 			.register_native_thread(
 				"manager".into(),
@@ -448,109 +602,62 @@ async fn loaded_managed_thread_keeps_its_original_agent() {
 			.unwrap();
 		let actor = &ordinary.id;
 		let decision = user_decision(&mut agent, store, actor, "ordinary").await;
+
 		next.lock().unwrap().push_back(create_call("before-promotion", actor, decision, MCP));
+
 		let ordinary_turn = deliver(&mut agent, &mut session, store, actor, &thread).await;
+
 		assert_model_contract(&requests, &ordinary_turn, None, true);
+
 		assert!(store.work_portfolio(None).await.unwrap().works.is_empty());
 		assert!(
 			agent.register_native_thread(&thread, ThreadRegistration::Promote {}).await.is_err()
 		);
-		assert_eq!(
-			store.managed_conversation_ids(owner.id).await.unwrap(),
-			std::slice::from_ref(actor)
-		);
+		assert_eq!(store.managed_conversation_ids(owner.id).await.unwrap(), slice::from_ref(actor));
 	})
 	.await
 	.expect("bounded native adoption");
-	backend.abort();
-}
 
-fn assert_model_contract(
-	requests: &ModelRequests,
-	turn: &Value,
-	actor: Option<&str>,
-	external: bool,
-) {
-	let requests = requests.lock().expect("captured provider requests");
-	let mut bodies = requests.iter().filter(|body| {
-		body["client_metadata"]["x-codex-turn-metadata"]
-			.as_str()
-			.and_then(|metadata| serde_json::from_str::<Value>(metadata).ok())
-			.is_some_and(|metadata| metadata["turn_id"] == turn["id"])
-	});
-	let first = bodies.next().expect("first native Responses request for this turn");
-	let input = first["input"].to_string();
-	assert_eq!(
-		input.contains("You are the accountable Decodex Agent for this turn"),
-		actor.is_some(),
-		"Decodex role visible in the first model input"
-	);
-	let domain = if external {
-		DOMAIN_RULE
-	} else {
-		"you are a persistent Agent with one current native conversation"
-	};
-	assert!(
-		input.contains(domain)
-			|| first["instructions"].as_str().is_some_and(|s| s.contains(domain)),
-		"retained native developer instruction"
-	);
-	if let Some(actor) = actor {
-		let call_id = format!("read-{actor}");
-		let output = bodies
-			.flat_map(|body| body["input"].as_array().expect("model input items"))
-			.find(|item| item["type"] == "function_call_output" && item["call_id"] == call_id)
-			.expect("real work_read reply delivered to the model");
-		let contract = output["output"].to_string();
-		for field in [
-			"commandContract",
-			"Example create arguments",
-			"operation",
-			"owner_agent_id",
-			"criteria",
-			"record_result",
-			"complete",
-			"agentId",
-			actor,
-		] {
-			assert!(contract.contains(field), "Missing Work contract field {field} in {contract}");
-		}
-	}
+	backend.abort();
 }
 
 #[tokio::test]
 #[ignore = "requires the pinned Codex CLI and its Code Mode helper"]
 async fn promoted_exec_discovers_and_uses_work_in_code_mode() {
 	let (home, original, next, requests, backend) = setup().await;
+
 	drop(original);
+
 	let config = home.path().join("config.toml");
-	let contents = std::fs::read_to_string(&config)
-		.unwrap()
-		.replace("[features]", "[features]\ncode_mode=true");
-	std::fs::write(config, contents).unwrap();
-	tokio::time::timeout(Duration::from_secs(60), async {
-		let output =
-			tokio::process::Command::new(env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap())
-				.args([
-					"exec",
-					"--json",
-					"--skip-git-repo-check",
-					"--sandbox",
-					"read-only",
-					"--model",
-					"gpt-6.2-sol",
-					"Record historical fixture input",
-				])
-				.env_clear()
-				.env("HOME", home.path())
-				.env("CODEX_HOME", home.path())
-				.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-				.current_dir(home.path())
-				.kill_on_drop(true)
-				.output()
-				.await
-				.unwrap();
+	let contents =
+		fs::read_to_string(&config).unwrap().replace("[features]", "[features]\ncode_mode=true");
+
+	fs::write(config, contents).unwrap();
+
+	time::timeout(Duration::from_secs(60), async {
+		let output = Command::new(env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap())
+			.args([
+				"exec",
+				"--json",
+				"--skip-git-repo-check",
+				"--sandbox",
+				"read-only",
+				"--model",
+				"gpt-6.2-sol",
+				"Record historical fixture input",
+			])
+			.env_clear()
+			.env("HOME", home.path())
+			.env("CODEX_HOME", home.path())
+			.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+			.current_dir(home.path())
+			.kill_on_drop(true)
+			.output()
+			.await
+			.unwrap();
+
 		assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
 		let thread = String::from_utf8(output.stdout)
 			.unwrap()
 			.lines()
@@ -561,14 +668,18 @@ async fn promoted_exec_discovers_and_uses_work_in_code_mode() {
 		let authority =
 			OwnedReviewer::new(home.path(), &session.client, "fixture-host", "host-turn").await;
 		let mut agent = coordinator(&authority.store, &session, home.path());
+
 		agent.bind_native_generation(authority.key.generation.clone());
+
 		let adopted =
 			agent.register_native_thread(&thread, ThreadRegistration::Promote {}).await.unwrap();
-
 		// Opening chat history can trigger a prompt suggestion before the first user input.
 		let history = session.client.thread_history_page(&thread, None, 2).await.unwrap();
+
 		assert_eq!(history["thread"]["id"], thread);
+
 		agent.prepare_sample_source(&thread).await.unwrap();
+
 		let decision = user_decision(&mut agent, &authority.store, &adopted.id, "exec-work").await;
 		let args = create_call("exec-work", &adopted.id, decision, MCP);
 		let args = args["arguments"].as_str().unwrap();
@@ -580,9 +691,11 @@ async fn promoted_exec_discovers_and_uses_work_in_code_mode() {
 			),
 			args
 		);
-		next.lock().unwrap().push_back(json!({
+
+		next.lock().unwrap().push_back(serde_json::json!({
 			"type": "custom_tool_call", "name": "exec", "call_id": "exec-tools", "input": input,
 		}));
+
 		let history =
 			deliver(&mut agent, &mut session, &authority.store, &adopted.id, &thread).await;
 		let output = requests
@@ -595,13 +708,17 @@ async fn promoted_exec_discovers_and_uses_work_in_code_mode() {
 			})
 			.expect("Code Mode output")
 			.to_string();
+
 		for field in ["mcp__decodex__work_read", "mcp__decodex__work_manage", "commandContract"] {
 			assert!(output.contains(field), "Code Mode did not return {field}: {output}");
 		}
+
 		let work = authority.store.work_portfolio(Some("exec-work".into())).await.unwrap();
+
 		assert_eq!(work.works.len(), 1, "{history}");
 	})
 	.await
 	.expect("managed Code Mode acceptance");
+
 	backend.abort();
 }

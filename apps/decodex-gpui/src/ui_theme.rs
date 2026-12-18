@@ -43,8 +43,7 @@ use std::{
 
 use gpui::{
 	self, AnyElement, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-	Rgba, Role, Stateful, StatefulInteractiveElement as _, Styled as _,
-	prelude::FluentBuilder as _,
+	Rgba, Role, Stateful, StatefulInteractiveElement as _, Styled, prelude::FluentBuilder as _,
 };
 
 use appearance::Theme;
@@ -83,7 +82,6 @@ pub(crate) const RESPONSE_FOOTER_EXTENT: f32 = METADATA_GAP + RESPONSE_FOOTER_HE
 pub(crate) const METRIC_GROUP_GAP: f32 = 8.0;
 pub(crate) const CONTROL_SIZE: f32 = 28.0;
 pub(crate) const CHROME_CONTROL_SIZE: f32 = 24.0;
-
 /// Space between controls that perform different tasks in the same toolbar.
 pub(crate) const ACTION_GROUP_GAP: f32 = 6.;
 pub(crate) const CONTROL_GROUP_HEIGHT: f32 = CONTROL_SIZE;
@@ -146,13 +144,6 @@ pub(crate) const NAVIGATION_SECTION_SIZE: f32 = BODY_SIZE;
 pub(crate) const NAVIGATION_ICON_SIZE: f32 = 16.0;
 pub(crate) const NAVIGATION_ACTION_SIZE: f32 = 14.0;
 pub(crate) const NAVIGATION_UTILITY_GAP: f32 = 12.0;
-pub(crate) fn navigation_category_label(label: gpui::Div) -> gpui::Div {
-	label
-		.text_size(typography::text_size(NAVIGATION_SECTION_SIZE))
-		.font_weight(gpui::FontWeight::MEDIUM)
-		.text_color(ColorScheme::current().navigation_heading())
-}
-
 // Color values below are stable role IDs. ColorScheme resolves display colors.
 pub(crate) const CANVAS: u32 = 0x0b0a0f;
 // One bounded glass hierarchy. Large regions always own a material, while
@@ -202,6 +193,19 @@ pub(crate) const MOTION_PANEL: Duration = Duration::from_millis(240);
 /// Stable gutter shared by conversation history and composer alignment.
 pub(crate) const HISTORY_RAIL_WIDTH: f32 = CONVERSATION_INSET;
 
+/// The reading plane keeps its tone when the outer frame becomes translucent.
+pub(crate) struct WorkspacePalette {
+	pub(crate) graph: Rgba,
+	pub(crate) conversation: Rgba,
+}
+
+pub(crate) fn navigation_category_label(label: Div) -> Div {
+	label
+		.text_size(typography::text_size(NAVIGATION_SECTION_SIZE))
+		.font_weight(FontWeight::MEDIUM)
+		.text_color(ColorScheme::current().navigation_heading())
+}
+
 /// Keyboard cues remain separate from editable or suggested text.
 pub(crate) fn shortcut_keycap(label: impl Into<gpui::SharedString>) -> Div {
 	gpui::div()
@@ -221,12 +225,6 @@ pub(crate) fn shortcut_keycap(label: impl Into<gpui::SharedString>) -> Div {
 		.child(label.into())
 }
 
-/// The reading plane keeps its tone when the outer frame becomes translucent.
-pub(crate) struct WorkspacePalette {
-	pub(crate) graph: Rgba,
-	pub(crate) conversation: Rgba,
-}
-
 pub(crate) fn rgb(token: u32) -> Rgba {
 	ColorScheme::current().rgb(token)
 }
@@ -234,6 +232,7 @@ pub(crate) fn rgb(token: u32) -> Rgba {
 /// Keep changing numeric values aligned without changing their text face.
 pub(crate) fn tabular_figures() -> gpui::FontFeatures {
 	static FEATURES: OnceLock<gpui::FontFeatures> = OnceLock::new();
+
 	FEATURES.get_or_init(|| gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]))).clone()
 }
 
@@ -258,6 +257,7 @@ pub(crate) fn annotation_surface() -> Rgba {
 /// Dim the parent workspace with its current palette.
 pub(crate) fn workspace_overlay_scrim() -> Rgba {
 	let scheme = ColorScheme::current();
+
 	if scheme.is_light() {
 		scheme.rgb(TEXT).opacity(0.12)
 	} else {
@@ -310,7 +310,10 @@ pub(crate) fn menu_row(id: impl Into<gpui::SharedString>, enabled: bool) -> Stat
 }
 
 /// A restrained edge separates the foreground from either native material.
-pub(crate) fn menu_outline<T: gpui::Styled>(surface: T) -> T {
+pub(crate) fn menu_outline<T>(surface: T) -> T
+where
+	T: Styled,
+{
 	surface
 		.rounded(gpui::px(POPOVER_RADIUS))
 		.border(gpui::px(0.5))
@@ -374,16 +377,6 @@ pub(crate) fn titlebar_group() -> Div {
 	floating_group().gap(gpui::px(CONTROL_GAP))
 }
 
-fn floating_group() -> Div {
-	inline_action_group()
-		.h(gpui::px(CONTROL_GROUP_HEIGHT))
-		.px(gpui::px(CONTROL_INSET))
-		.rounded(gpui::px(CONTROL_RADIUS))
-		.bg(rgb(TOPBAR_MATERIAL >> 8))
-		.border_1()
-		.border_color(rgba(0xffffff12))
-}
-
 /// Related icon actions have touching, nonoverlapping targets. Put spacing outside the
 /// group, between distinct functions. Primary actions and text controls can size to fit.
 pub(crate) fn inline_action_group() -> Div {
@@ -394,7 +387,10 @@ pub(crate) fn spaced_actions() -> Div {
 	inline_action_group().gap(gpui::px(ACTION_GROUP_GAP))
 }
 
-pub(crate) fn inline_action_size<T: gpui::Styled>(target: T) -> T {
+pub(crate) fn inline_action_size<T>(target: T) -> T
+where
+	T: Styled,
+{
 	target.size(gpui::px(CHROME_CONTROL_SIZE)).flex_none()
 }
 
@@ -411,6 +407,7 @@ pub(crate) fn inline_icon_button(
 	label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
 	let id = id.into();
+
 	inline_action_slot()
 		.id(id.clone())
 		.debug_selector(move || id.to_string())
@@ -539,6 +536,7 @@ pub(crate) fn settings_label(
 	description: impl Into<gpui::SharedString>,
 ) -> Div {
 	let description = description.into();
+
 	gpui::div()
 		.flex_1()
 		.min_w_0()
@@ -678,20 +676,34 @@ pub(crate) fn settings_button_group(label: &'static str) -> Stateful<Div> {
 		.bg(gpui::rgba(if light { 0x00000008 } else { 0x00000020 }))
 }
 
+fn floating_group() -> Div {
+	inline_action_group()
+		.h(gpui::px(CONTROL_GROUP_HEIGHT))
+		.px(gpui::px(CONTROL_INSET))
+		.rounded(gpui::px(CONTROL_RADIUS))
+		.bg(rgb(TOPBAR_MATERIAL >> 8))
+		.border_1()
+		.border_color(rgba(0xffffff12))
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use gpui::{Context, Render, TestAppContext, Window};
+	use gpui::{
+		Context, InteractiveElement as _, ParentElement as _, Render, Styled as _, TestAppContext,
+		Window,
+	};
+
+	use crate::ui_theme::{self, IntoElement, gpui};
 
 	struct Menu;
 	impl Render for Menu {
 		fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 			gpui::div().flex().flex_col().children([
-				menu_row("enabled-first", true)
+				ui_theme::menu_row("enabled-first", true)
 					.debug_selector(|| "enabled-first".into())
 					.child("First"),
-				menu_row("disabled", false).child("Unavailable"),
-				menu_row("enabled-last", true)
+				ui_theme::menu_row("disabled", false).child("Unavailable"),
+				ui_theme::menu_row("enabled-last", true)
 					.debug_selector(|| "enabled-last".into())
 					.child("Last"),
 			])
@@ -701,18 +713,29 @@ mod tests {
 	#[gpui::test]
 	fn menu_keyboard_navigation_skips_disabled_rows_in_both_directions(cx: &mut TestAppContext) {
 		let (_, visual) = cx.add_window_view(|_, _| Menu);
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let first = visual.debug_bounds("enabled-first").unwrap().center();
 		let last = visual.debug_bounds("enabled-last").unwrap().center();
+
 		visual.simulate_click(first, Default::default());
+
 		let first = visual.update(|window, cx| window.focused(cx).expect("first row focus"));
+
 		visual.simulate_click(last, Default::default());
+
 		let last = visual.update(|window, cx| window.focused(cx).expect("last row focus"));
+
 		visual.update(|window, cx| {
 			assert!(!first.is_focused(window));
+
 			window.focus_next(cx);
+
 			assert!(first.is_focused(window), "forward navigation must wrap past disabled rows");
+
 			window.focus_prev(cx);
+
 			assert!(last.is_focused(window), "reverse navigation must skip disabled rows");
 		});
 	}

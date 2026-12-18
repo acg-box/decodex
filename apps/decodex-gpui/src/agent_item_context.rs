@@ -1,23 +1,25 @@
 //! Locate native items in the conversation, reading an anchor only when needed.
-use crate::ui_theme::typography;
 use std::{
 	collections::BTreeSet,
 	time::{Duration, Instant},
 };
 
-use gpui::{AnyElement, Div, InteractiveElement as _, Pixels, Point};
-use tokio::runtime::Builder;
+use gpui::{AnyElement, Div, InteractiveElement as _, Pixels, Point, ScrollHandle};
+use tokio::{runtime::Builder, time};
 
-use crate::shell::agent_surface::{
-	AgentClient, AgentSurface, AgentWorkItemDto, Context, EntityId, IntoElement, ParentElement,
-	Styled, Task, WireText,
+use crate::{
+	shell::agent_surface::{
+		self, AgentClient, AgentSurface, AgentWorkItemDto, Context, EntityId, IntoElement,
+		ParentElement, Styled, Task, WireText,
+		native_timeline::{self, Binding, ContextReveal},
+	},
+	ui_feedback::Feedback,
+	ui_theme::{self, ACCENT, BLUE, typography},
 };
 use decodex_protocol::{
 	AgentTimelineContent, AgentTimelineResult, ConversationMatch, ItemContextRequest,
 	ItemContextResult,
 };
-
-use super::native_timeline::{Binding, ContextReveal};
 
 const MAX_LOCATE_PAGES: usize = 40;
 
@@ -33,7 +35,6 @@ pub(super) struct Panel {
 	page_reveal: ContextReveal,
 	locating_original: bool,
 }
-
 impl Panel {
 	fn merge_page(
 		&mut self,
@@ -59,6 +60,7 @@ impl Panel {
 		let (edge, continuation) =
 			if request.before { (previous_cursor, previous) } else { (next_cursor, next) };
 		let seen = &mut self.seen_cursors[usize::from(request.before)];
+
 		if &echoed != request
 			|| edge.as_ref() != Some(cursor)
 			|| continuation
@@ -73,9 +75,11 @@ impl Panel {
 			.iter()
 			.filter_map(|item| item_id(item, request.turn_id.as_str()).map(str::to_owned))
 			.collect();
+
 		incoming.retain(|item| {
 			item_id(item, request.turn_id.as_str()).is_some_and(|id| ids.insert(id.to_owned()))
 		});
+
 		// Match the transcript's retention limits without evicting the selected message.
 		if (incoming.is_empty() && continuation.is_some())
 			|| items.len() + incoming.len() > 1_000
@@ -84,13 +88,13 @@ impl Panel {
 				.chain(&incoming)
 				.try_fold(0, |bytes, item| {
 					let size = bytes + serde_json::to_vec(item).ok()?.len();
+
 					(size <= 2 * 1_024 * 1_024).then_some(size)
 				})
 				.is_none()
 		{
 			return false;
 		}
-
 		if !incoming.is_empty() {
 			self.page_reveal.reveal(
 				request.before,
@@ -103,12 +107,16 @@ impl Panel {
 		}
 		if request.before {
 			incoming.append(items);
+
 			*items = incoming;
 		} else {
 			items.extend(incoming);
 		}
+
 		seen.insert(cursor.as_str().to_owned());
+
 		*edge = continuation;
+
 		true
 	}
 
@@ -124,24 +132,19 @@ impl Panel {
 				&& request.turn_id == hit.turn_id
 				&& request.item_id == hit.item_id
 		});
+
 		if !matching || self.task.take().is_none() {
 			return false;
 		}
 
 		self.epoch = self.epoch.wrapping_add(1);
 		self.locating_original = false;
+
 		if !matches!(self.result, Some(ItemContextResult::Available { .. })) {
 			*self = Self { epoch: self.epoch, ..Self::default() };
 		}
-		true
-	}
-}
 
-fn item_id<'a>(content: &'a AgentTimelineContent, turn: &str) -> Option<&'a str> {
-	match content {
-		AgentTimelineContent::Item { turn_id, item_id, .. } if turn_id == turn =>
-			Some(item_id.as_str()),
-		_ => None,
+		true
 	}
 }
 
@@ -154,6 +157,7 @@ impl AgentSurface {
 			scroll.set_offset(offset);
 			self.clear_item_history_viewport();
 		}
+
 		self.nearby_history =
 			Panel { epoch: self.nearby_history.epoch.wrapping_add(1), ..Default::default() };
 	}
@@ -179,6 +183,7 @@ impl AgentSurface {
 			cursor: None,
 			before: false,
 		};
+
 		self.workspace_action(
 			format!("item-context-{}", ids.2),
 			"Show in conversation".into(),
@@ -240,12 +245,10 @@ impl AgentSurface {
 		if !self.is_located_item(thread, content) {
 			return body;
 		}
+
 		let (find_match, excerpt) = self.located_find_excerpt(content);
-		let color = crate::ui_theme::rgb(if find_match {
-			crate::ui_theme::ACCENT
-		} else {
-			crate::ui_theme::BLUE
-		});
+		let color = ui_theme::rgb(if find_match { ACCENT } else { BLUE });
+
 		gpui::div()
 			.debug_selector(|| "conversation-located-item".into())
 			.w_full()
@@ -268,6 +271,7 @@ impl AgentSurface {
 		if !self.item_context_window_active() {
 			return None;
 		}
+
 		let ItemContextResult::Available { items, previous_cursor, next_cursor, .. } =
 			self.nearby_history.result.as_ref()?
 		else {
@@ -282,11 +286,15 @@ impl AgentSurface {
 			.flex()
 			.flex_col()
 			.gap(gap);
+
 		body = body.children(self.item_history_page_action(true, previous_cursor.as_ref(), cx));
+
 		let source = self.nearby_history.request.as_ref()?.thread_id.as_str();
 		let archived = work.codex_thread_id.as_deref() != Some(source);
 		let mut origin = work.clone();
+
 		origin.codex_thread_id = Some(source.into());
+
 		let rows = items.iter().filter_map(|content| {
 			let AgentTimelineContent::Item { turn_id, item_id, .. } = content else {
 				return None;
@@ -295,10 +303,13 @@ impl AgentSurface {
 			let row = self.native_item_content(&origin, content, &identity, archived, cx);
 			let row = self.located_item_row(Some(source), content, row);
 			let row = self.item_history_scroll_row(work, turn_id, item_id, row, cx);
+
 			Some((item_id.as_str(), row))
 		});
+
 		body = body.children(self.nearby_history.page_reveal.rows(rows, gap, now));
 		body = body.children(self.item_history_page_action(false, next_cursor.as_ref(), cx));
+
 		Some(body)
 	}
 
@@ -311,7 +322,7 @@ impl AgentSurface {
 				.flex()
 				.items_center()
 				.justify_between()
-				.child(crate::shell::agent_surface::muted("Conversation history (this turn)"))
+				.child(agent_surface::muted("Conversation history (this turn)"))
 				.child(
 					gpui::div()
 						.flex()
@@ -350,31 +361,38 @@ impl AgentSurface {
 		if !self.item_context_window_active() || self.nearby_history.task.is_some() {
 			return;
 		}
+
 		let Some(request) = self.nearby_history.request.clone() else { return };
+
 		if self.has_loaded_history_item(&request) {
 			self.show_loaded_item(request, cx);
+
 			return;
 		}
+
 		let (Some(profile), Some(binding), Some(cursor)) = (
 			self.profile.clone(),
 			self.timeline.native.binding.clone(),
 			self.timeline.native.older_cursor.clone(),
 		) else {
-			self.feedback = crate::ui_feedback::Feedback::neutral(
-				"Could not locate that message in the conversation.",
-			);
+			self.feedback = Feedback::neutral("Could not locate that message in the conversation.");
+
 			cx.notify();
+
 			return;
 		};
+
 		self.nearby_history.locating_original = true;
 		self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
+
 		let epoch = self.nearby_history.epoch;
 		let read_binding = binding.clone();
 		let read_request = request.clone();
 		let future = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+
 			runtime.block_on(async move {
-				tokio::time::timeout(
+				time::timeout(
 					Duration::from_secs(15),
 					read_through_item(
 						&AgentClient::new(profile),
@@ -388,14 +406,17 @@ impl AgentSurface {
 				.flatten()
 			})
 		});
+
 		self.nearby_history.task = Some(cx.spawn(async move |s, cx| {
 			let pages = future.await;
 			let _ = s.update(cx, |s, cx| {
 				if s.nearby_history.epoch != epoch || !s.nearby_history.locating_original {
 					return;
 				}
+
 				s.nearby_history.task = None;
 				s.nearby_history.locating_original = false;
+
 				if !s.item_context_window_active()
 					|| s.nearby_history.request.as_ref() != Some(&request)
 				{
@@ -406,25 +427,31 @@ impl AgentSurface {
 				{
 					s.show_loaded_item(request, cx);
 				} else {
-					s.feedback = crate::ui_feedback::Feedback::neutral(
+					s.feedback = Feedback::neutral(
 						"Could not locate that message in the conversation. This context is still open.",
 					);
+
 					cx.notify();
 				}
 			});
 		}));
-		self.feedback = crate::ui_feedback::Feedback::neutral("Locating message…");
+		self.feedback = Feedback::neutral("Locating message…");
+
 		cx.notify();
 	}
 
 	fn show_loaded_item(&mut self, request: ItemContextRequest, cx: &mut Context<Self>) {
 		self.reset_item_context();
+
 		self.nearby_history.source = self.snapshot.as_ref().and_then(|s| s.runtime_source.clone());
 		self.nearby_history.request = Some(request.clone());
+
 		if self.locate_loaded_history_item(&request) {
 			self.pause_item_history_navigation();
 		}
+
 		self.feedback = Default::default();
+
 		cx.notify();
 	}
 
@@ -434,6 +461,7 @@ impl AgentSurface {
 			self.nearby_history.locating_original = false;
 			self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
 			self.feedback = Default::default();
+
 			cx.notify();
 		}
 	}
@@ -445,20 +473,19 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
 		let mut request = self.nearby_history.request.clone()?;
+
 		request.cursor = Some(cursor?.clone());
 		request.before = before;
+
 		let (id, label) = if before {
 			("item-context-page-true", "Show earlier messages")
 		} else {
 			("item-context-page-false", "Show later messages")
 		};
-		Some(super::native_timeline::context_expand_control(
-			id,
-			before,
-			label,
-			cx,
-			move |s, _, cx| s.load_item_context(request.clone(), cx),
-		))
+
+		Some(native_timeline::context_expand_control(id, before, label, cx, move |s, _, cx| {
+			s.load_item_context(request.clone(), cx)
+		}))
 	}
 
 	fn locate_item_context(&mut self, request: ItemContextRequest, cx: &mut Context<Self>) {
@@ -481,26 +508,34 @@ impl AgentSurface {
 				Some(ItemContextResult::Available { items, .. }) if items.iter().any(|item|
 					matches!(item, AgentTimelineContent::Item { turn_id, item_id, .. }
 						if turn_id == request.turn_id.as_str() && item_id == request.item_id.as_str())));
+
 		if in_window {
 			self.nearby_history.task = None;
 			self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
 			self.nearby_history.request = Some(request.clone());
+
 			self.focus_item_history(request.turn_id.as_str(), request.item_id.as_str());
 		} else {
 			self.reset_item_context();
+
 			self.nearby_history.source =
 				self.snapshot.as_ref().and_then(|s| s.runtime_source.clone());
 			self.nearby_history.request = Some(request.clone());
+
 			if !self.item_context_matches_source() {
 				return;
 			}
 			if !self.locate_loaded_history_item(&request) {
-				self.feedback = crate::ui_feedback::Feedback::neutral("Locating message…");
+				self.feedback = Feedback::neutral("Locating message…");
+
 				self.load_item_context(request, cx);
 			}
 		}
+
 		self.pause_item_history_navigation();
+
 		self.workspace.details_visible = false;
+
 		cx.notify();
 	}
 
@@ -509,6 +544,7 @@ impl AgentSurface {
 			return;
 		};
 		let source = self.snapshot.as_ref().and_then(|snapshot| snapshot.runtime_source.clone());
+
 		if source.is_none()
 			|| self.selected.as_deref() != Some(request.work_id.as_str())
 			|| self.nearby_history.task.is_some()
@@ -517,18 +553,25 @@ impl AgentSurface {
 		}
 		if request.cursor.is_none() {
 			self.reset_item_context();
+
 			self.nearby_history.return_offset =
-				self.timeline.scroll.get(request.work_id.as_str()).map(gpui::ScrollHandle::offset);
+				self.timeline.scroll.get(request.work_id.as_str()).map(ScrollHandle::offset);
 		}
+
 		self.nearby_history.epoch = self.nearby_history.epoch.wrapping_add(1);
+
 		let epoch = self.nearby_history.epoch;
+
 		self.nearby_history.source = source.clone();
 		self.nearby_history.request = Some(request.clone());
+
 		let expected = request.clone();
 		let future = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+
 			runtime.block_on(AgentClient::new(profile).item_context(request)).ok()
 		});
+
 		self.nearby_history.task = Some(cx.spawn(async move |s, cx| {
 			let result = future.await.unwrap_or(ItemContextResult::Unavailable);
 			let _ = s.update(cx, |s, cx| {
@@ -538,11 +581,14 @@ impl AgentSurface {
 				{
 					return;
 				}
+
 				s.nearby_history.task = None;
+
 				s.accept_item_history(result, &expected, cx.background_executor().now());
 				cx.notify();
 			});
 		}));
+
 		cx.notify();
 	}
 
@@ -555,30 +601,48 @@ impl AgentSurface {
 		if request.cursor.is_some() {
 			self.nearby_history.request =
 				Some(ItemContextRequest { cursor: None, before: false, ..request.clone() });
+
 			if self.nearby_history.merge_page(result, request, now) {
 				self.preserve_item_history_viewport(request.work_id.as_str());
+
 				return;
 			}
-			self.feedback = crate::ui_feedback::Feedback::neutral("Could not load more messages.");
+
+			self.feedback = Feedback::neutral("Could not load more messages.");
+
 			return;
 		}
+
 		if let ItemContextResult::Available { request: echoed, items, .. } = &result
 			&& echoed == request
 			&& items.iter().any(|item| {
 				item_id(item, request.turn_id.as_str()) == Some(request.item_id.as_str())
 			}) {
 			self.nearby_history.result = Some(result);
+
 			self.focus_item_history(request.turn_id.as_str(), request.item_id.as_str());
-			self.feedback = crate::ui_feedback::Feedback::neutral("History loaded.");
+
+			self.feedback = Feedback::neutral("History loaded.");
+
 			return;
 		}
-		self.feedback = crate::ui_feedback::Feedback::neutral(match result {
+
+		self.feedback = Feedback::neutral(match result {
 			ItemContextResult::Unsupported => "This Codex version cannot locate unloaded messages.",
 			_ => "Could not load that history. The current conversation is unchanged.",
 		});
+
 		if !self.item_context_window_active() {
 			self.nearby_history.result = Some(ItemContextResult::Unavailable);
 		}
+	}
+}
+
+fn item_id<'a>(content: &'a AgentTimelineContent, turn: &str) -> Option<&'a str> {
+	match content {
+		AgentTimelineContent::Item { turn_id, item_id, .. } if turn_id == turn =>
+			Some(item_id.as_str()),
+		_ => None,
 	}
 }
 
@@ -591,10 +655,12 @@ async fn read_through_item(
 	let thread = EntityId::new(&binding.thread).ok()?;
 	let mut pages = Vec::new();
 	let mut seen = BTreeSet::new();
+
 	for _ in 0..MAX_LOCATE_PAGES {
 		if !seen.insert(cursor.clone()) {
 			return None;
 		}
+
 		let result = client
 			.timeline(request.work_id.clone(), thread.clone(), Some(WireText::new(&cursor).ok()?))
 			.await
@@ -612,6 +678,7 @@ async fn read_through_item(
 						== request.thread_id.as_str()
 						&& is_target(&entry.content)
 				});
+
 				(found, page.next_cursor.clone())
 			},
 			AgentTimelineResult::Saved {
@@ -630,12 +697,16 @@ async fn read_through_item(
 				),
 			_ => return None,
 		};
+
 		pages.push((cursor, result));
+
 		if found {
 			return Some(pages);
 		}
+
 		cursor = next?;
 	}
+
 	None
 }
 

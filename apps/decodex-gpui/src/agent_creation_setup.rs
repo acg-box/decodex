@@ -1,6 +1,9 @@
 //! Preserve pre-creation input independently of existing task execution overrides.
-use crate::shell::agent_surface::{AgentSurface, Context, ConversationReasoningEffort};
-use decodex_protocol::DesktopCreationSetup;
+use crate::{
+	session_settings::{self, Defaults},
+	shell::agent_surface::{AgentSurface, Context, ConversationReasoningEffort},
+};
+use decodex_protocol::{DesktopCreationIntent, DesktopCreationSetup};
 
 impl AgentSurface {
 	pub(super) fn creation_setup(&self, cx: &Context<Self>) -> Option<DesktopCreationSetup> {
@@ -19,12 +22,13 @@ impl AgentSurface {
 			service_tier: self.service_tier.clone(),
 			permission_mode: self.permission_mode,
 		};
-
 		let mut baseline = empty_setup();
+
 		if !self.creation_intent.service_tier {
 			// A displayed shared default is not a saved user override.
 			baseline.service_tier.clone_from(&setup.service_tier);
 		}
+
 		(self.creation_setup_present || setup != baseline).then_some(setup)
 	}
 
@@ -36,8 +40,9 @@ impl AgentSurface {
 		self.creation_setup_present = setup.is_some();
 
 		let mut empty = empty_setup();
-		empty.service_tier =
-			empty.service_tier.or_else(|| crate::session_settings::default_speed().ok());
+
+		empty.service_tier = empty.service_tier.or_else(|| session_settings::default_speed().ok());
+
 		let setup = setup.unwrap_or(&empty);
 
 		self.model.update(cx, |input, cx| input.set_content(&setup.model, cx));
@@ -52,9 +57,9 @@ impl AgentSurface {
 		self.service_tier = setup.service_tier.clone();
 		self.permission_mode = setup.permission_mode;
 		// Discovery from a different setup must never be treated as current after restoration.
-		self.capabilities = None;
-		self.capabilities_context = None;
-		self.capabilities_checked = None;
+		self.capabilities.value = None;
+		self.capabilities.context = None;
+		self.capabilities.checked = None;
 	}
 }
 
@@ -65,13 +70,11 @@ impl AgentSurface {
 }
 
 fn empty_setup() -> DesktopCreationSetup {
-	let defaults = crate::session_settings::Defaults::load();
+	let defaults = Defaults::load();
+
 	DesktopCreationSetup {
 		defaults_applied: false,
-		intent: decodex_protocol::DesktopCreationIntent {
-			service_tier: false,
-			..Default::default()
-		},
+		intent: DesktopCreationIntent { service_tier: false, ..Default::default() },
 		inherit_effort: false,
 		model: defaults.last_model.map(|model| model.as_str().to_owned()).unwrap_or_default(),
 		working_directory: String::new(),

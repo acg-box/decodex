@@ -129,9 +129,7 @@ fn rendered_detail_continuation_reads_exact_cursor_without_accumulating_pages(
 		});
 		// Advance the same GPUI clock that drives disclosure presentation.
 		visual.update(crate::ui_frame::draw_current_frame);
-
 		visual.executor().advance_clock(Duration::from_millis(250));
-
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		let before = view

@@ -1,62 +1,14 @@
 //! Bounded partial provider output. These records never authorize execution.
 use std::{collections::BTreeSet, time::Duration};
 
-use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
+use rusqlite::{
+	Connection, Error, OptionalExtension as _, Row, Transaction, TransactionBehavior,
+	types::ValueRef,
+};
 use serde_json::Value;
 use tokio::time;
 
-use crate::{SqliteStore, StoreError, agent_process, error};
-
-pub struct AgentOutputUpdate {
-	pub thread_id: String,
-	pub turn_id: String,
-	pub item_id: String,
-	pub kind: String,
-	pub text: String,
-	pub completed: bool,
-}
-
-pub struct AgentLiveOutput {
-	pub id: i64,
-	pub turn_id: String,
-	pub item_id: String,
-	pub text: String,
-	pub truncated: bool,
-	pub kind: String,
-}
-
-pub struct AgentScheduledFollowupReceipt {
-	pub occurrence_id: i64,
-	pub owner_id: String,
-	pub kind: AgentScheduledFollowupKind,
-	pub task_id: Option<String>,
-	pub due_at_micros: i64,
-	pub interval_seconds: Option<u32>,
-	pub instruction: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AgentScheduledFollowupKind {
-	Agent,
-	Assistant,
-	WorkCheck,
-}
-
-pub struct AgentAutomationRunReceipt {
-	pub work_id: String,
-	pub thread_id: String,
-	pub turn_id: String,
-	pub occurrence: AgentScheduledFollowupReceipt,
-	pub status: AgentAutomationOutcome,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AgentAutomationOutcome {
-	Delivered,
-	Completed,
-	Failed,
-	Interrupted,
-}
+use crate::{SqliteStore, StoreError, agent::AgentInboxEvent, agent_process, error};
 
 const TURN_FOLLOWUP_DELIVERIES: &str = "
 	WITH deliveries AS (
@@ -74,7 +26,6 @@ const TURN_FOLLOWUP_DELIVERIES: &str = "
 					AND execution.source_event_id=json_array('turn_execution',?1,?2,e.delivered_turn_id))
 			)
 	)";
-
 const HISTORY_FOLLOWUP_DELIVERIES: &str = "
 	WITH deliveries AS (
 		SELECT e.* FROM agent_inbox_events e
@@ -83,7 +34,6 @@ const HISTORY_FOLLOWUP_DELIVERIES: &str = "
 			AND length(e.delivered_turn_id)>0
 			AND EXISTS(SELECT 1 FROM agent_work_items recipient WHERE recipient.id=e.delivery_work_item_id)
 	)";
-
 // The inbox kind also serves untimed work assignments. Match source keys and
 // payload facts before projecting a schedule, including old non-JSON receipts.
 const SCHEDULED_FOLLOWUP_OCCURRENCES: &str = "
@@ -120,7 +70,6 @@ const SCHEDULED_FOLLOWUP_OCCURRENCES: &str = "
 					AND json_extract(source,'$[2]')=due_at_micros)
 			)
 	)";
-
 const FOLLOWUP_RECEIPT_FIELDS: &str = "
 	o.id,o.task_id,o.due_at_micros,o.instruction,
 	CASE WHEN json_valid(advance.payload) THEN
@@ -128,14 +77,12 @@ const FOLLOWUP_RECEIPT_FIELDS: &str = "
 			AND json_extract(advance.payload,'$.value.id')=o.task_id
 			THEN json_extract(advance.payload,'$.value.interval_seconds') END
 	END,o.work_item_id,o.kind";
-
 const FOLLOWUP_ADVANCE_JOIN: &str = "
 	LEFT JOIN agent_inbox_events advance
 		ON advance.source_event_id=o.source_event_id || ':advance'
 		AND advance.work_item_id=o.work_item_id
 		AND advance.event_kind=CASE o.kind WHEN 'agent_wake_due' THEN 'agent_internal_wake'
 			WHEN 'assistant_wake_due' THEN 'assistant_internal_wake' END";
-
 // A delivered inbox row names a receiving Work and a turn, but not a thread.
 // Resolve it from matching native receipts or the exact active turn. A Work's
 // current thread by itself says nothing about where a past delivery ran.
@@ -177,28 +124,55 @@ const AUTOMATION_RUN_SOURCES: &str = "
 		WHERE ?3 IS NULL OR (o.work_item_id=?3 AND o.kind=?4 AND o.task_id IS ?5)
 	)";
 
-fn followup_receipt(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentScheduledFollowupReceipt> {
-	let interval_seconds = match row.get_ref(4)? {
-		rusqlite::types::ValueRef::Integer(value) =>
-			u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
-		_ => None,
-	};
-	let kind = match row.get_ref(6)? {
-		rusqlite::types::ValueRef::Text(b"agent_wake_due") => AgentScheduledFollowupKind::Agent,
-		rusqlite::types::ValueRef::Text(b"assistant_wake_due") =>
-			AgentScheduledFollowupKind::Assistant,
-		rusqlite::types::ValueRef::Text(b"followup_due") => AgentScheduledFollowupKind::WorkCheck,
-		_ => return Err(rusqlite::Error::InvalidQuery),
-	};
-	Ok(AgentScheduledFollowupReceipt {
-		occurrence_id: row.get(0)?,
-		owner_id: row.get(5)?,
-		kind,
-		task_id: row.get(1)?,
-		due_at_micros: row.get(2)?,
-		instruction: row.get(3)?,
-		interval_seconds,
-	})
+pub struct AgentOutputUpdate {
+	pub thread_id: String,
+	pub turn_id: String,
+	pub item_id: String,
+	pub kind: String,
+	pub text: String,
+	pub completed: bool,
+}
+
+pub struct AgentLiveOutput {
+	pub id: i64,
+	pub turn_id: String,
+	pub item_id: String,
+	pub text: String,
+	pub truncated: bool,
+	pub kind: String,
+}
+
+pub struct AgentScheduledFollowupReceipt {
+	pub occurrence_id: i64,
+	pub owner_id: String,
+	pub kind: AgentScheduledFollowupKind,
+	pub task_id: Option<String>,
+	pub due_at_micros: i64,
+	pub interval_seconds: Option<u32>,
+	pub instruction: Option<String>,
+}
+
+pub struct AgentAutomationRunReceipt {
+	pub work_id: String,
+	pub thread_id: String,
+	pub turn_id: String,
+	pub occurrence: AgentScheduledFollowupReceipt,
+	pub status: AgentAutomationOutcome,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentScheduledFollowupKind {
+	Agent,
+	Assistant,
+	WorkCheck,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentAutomationOutcome {
+	Delivered,
+	Completed,
+	Failed,
+	Interrupted,
 }
 
 impl SqliteStore {
@@ -636,7 +610,9 @@ impl SqliteStore {
 		{
 			return Err(StoreError::InvalidInput("invalid activity turns"));
 		}
+
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
+
 		self.run(move |connection| {
 			connection.prepare("SELECT e.payload FROM json_each(?3) requested JOIN agent_inbox_events e ON e.work_item_id=?1 AND e.delivered_turn_id=requested.value WHERE e.event_kind='activity_started' AND e.source_event_id=json_array('activity',?1,requested.value,json_extract(e.payload,'$.item_id'),'started') AND NOT EXISTS(SELECT 1 FROM agent_inbox_events done WHERE done.source_event_id=json_array('activity',?1,requested.value,json_extract(e.payload,'$.item_id'),'completed')) AND (EXISTS(SELECT 1 FROM agent_work_items w WHERE w.id=?1 AND w.codex_thread_id=?2) OR EXISTS(SELECT 1 FROM agent_inbox_events terminal WHERE terminal.work_item_id=?1 AND terminal.source_event_id=json_array('turn/completed',?2,requested.value))) ORDER BY e.id LIMIT 257")
 				.map_err(error::sqlite_error)?.query_map(rusqlite::params![work,thread,turns], |row| row.get(0))
@@ -652,10 +628,13 @@ impl SqliteStore {
 		turns: BTreeSet<String>,
 	) -> Result<BTreeSet<String>, StoreError> {
 		validate_followup_turns(&work, &thread, &turns)?;
+
 		if turns.is_empty() {
 			return Ok(turns);
 		}
+
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
+
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
@@ -681,12 +660,16 @@ impl SqliteStore {
 		limit: usize,
 	) -> Result<Vec<AgentScheduledFollowupReceipt>, StoreError> {
 		let turns = [turn].into();
+
 		validate_followup_turns(&work, &thread, &turns)?;
+
 		if after.is_some_and(|id| id <= 0) || !(1..=100).contains(&limit) {
 			return Err(StoreError::InvalidInput("invalid follow-up page"));
 		}
+
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
 		let after = after.unwrap_or(0);
+
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
@@ -733,14 +716,17 @@ impl SqliteStore {
 			) => (1..=128).contains(&id.len()),
 			_ => false,
 		};
+
 		if owner.is_empty() || !valid_task {
 			return Err(StoreError::InvalidInput("invalid automation schedule"));
 		}
+
 		let kind = match kind {
 			AgentScheduledFollowupKind::Agent => "agent_wake_due",
 			AgentScheduledFollowupKind::Assistant => "assistant_wake_due",
 			AgentScheduledFollowupKind::WorkCheck => "followup_due",
 		};
+
 		self.read_automation_history(before, limit, Some((owner, kind, task_id))).await
 	}
 
@@ -753,10 +739,12 @@ impl SqliteStore {
 		if before.is_some_and(|id| id <= 0) || !(1..=100).contains(&limit) {
 			return Err(StoreError::InvalidInput("invalid automation history page"));
 		}
+
 		self.run(move |connection| {
 			let (owner, kind, task_id) = schedule.as_ref().map_or((None, None, None), |schedule| {
 				(Some(schedule.0.as_str()), Some(schedule.1), schedule.2.as_deref())
 			});
+
 			connection
 				.prepare(&format!(
 					"{HISTORY_FOLLOWUP_DELIVERIES}, {SCHEDULED_FOLLOWUP_OCCURRENCES}, {AUTOMATION_RUN_SOURCES}
@@ -772,14 +760,12 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?
 				.query_map(rusqlite::params![before, limit as u16, owner, kind, task_id], |row| {
 					let status = match row.get_ref(10)? {
-						rusqlite::types::ValueRef::Text(b"completed") =>
-							AgentAutomationOutcome::Completed,
-						rusqlite::types::ValueRef::Text(b"failed") =>
-							AgentAutomationOutcome::Failed,
-						rusqlite::types::ValueRef::Text(b"interrupted") =>
-							AgentAutomationOutcome::Interrupted,
+						ValueRef::Text(b"completed") => AgentAutomationOutcome::Completed,
+						ValueRef::Text(b"failed") => AgentAutomationOutcome::Failed,
+						ValueRef::Text(b"interrupted") => AgentAutomationOutcome::Interrupted,
 						_ => AgentAutomationOutcome::Delivered,
 					};
+
 					Ok(AgentAutomationRunReceipt {
 						occurrence: followup_receipt(row)?,
 						work_id: row.get(7)?,
@@ -825,13 +811,16 @@ impl SqliteStore {
 				Ok((row.get::<_, String>(0)?,row.get::<_, String>(1)?,row.get::<_, String>(2)?,row.get::<_,Option<String>>(3)?))
 			}).map_err(error::sqlite_error)?;
 			let mut result = Vec::new();
+
 			for row in rows {
 				let (turn,item,payload,start) = row.map_err(error::sqlite_error)?;
+
 				if let Ok(value) = serde_json::from_str::<Value>(&payload)
 					&& let Some(duration) = elapsed(&value, native_timestamp(start.as_deref())) {
 					result.push((turn,item,duration));
 				}
 			}
+
 			Ok(result)
 		}).await
 	}
@@ -981,6 +970,54 @@ pub(crate) fn retain_partial_output(
 	Ok(())
 }
 
+pub(super) fn project_transcript_durations(
+	tx: &Transaction<'_>,
+	events: &mut [AgentInboxEvent],
+) -> Result<(), StoreError> {
+	for event in events.iter_mut().filter(|event| event.event_kind == "activity_completed") {
+		let Ok(mut value) = serde_json::from_str::<Value>(&event.payload) else { continue };
+
+		if elapsed(&value, None).is_some() {
+			continue;
+		}
+
+		let Some((turn, item)) =
+			event.delivered_turn_id.as_deref().zip(value["item_id"].as_str().map(str::to_owned))
+		else {
+			continue;
+		};
+
+		if repair_duration(tx, &event.work_item_id, turn, &item, &mut value)? {
+			event.payload = value.to_string();
+		}
+	}
+
+	Ok(())
+}
+
+fn followup_receipt(row: &Row<'_>) -> rusqlite::Result<AgentScheduledFollowupReceipt> {
+	let interval_seconds = match row.get_ref(4)? {
+		ValueRef::Integer(value) => u32::try_from(value).ok().filter(|seconds| *seconds >= 60),
+		_ => None,
+	};
+	let kind = match row.get_ref(6)? {
+		ValueRef::Text(b"agent_wake_due") => AgentScheduledFollowupKind::Agent,
+		ValueRef::Text(b"assistant_wake_due") => AgentScheduledFollowupKind::Assistant,
+		ValueRef::Text(b"followup_due") => AgentScheduledFollowupKind::WorkCheck,
+		_ => return Err(Error::InvalidQuery),
+	};
+
+	Ok(AgentScheduledFollowupReceipt {
+		occurrence_id: row.get(0)?,
+		owner_id: row.get(5)?,
+		kind,
+		task_id: row.get(1)?,
+		due_at_micros: row.get(2)?,
+		instruction: row.get(3)?,
+		interval_seconds,
+	})
+}
+
 fn validate_followup_turns(
 	work: &str,
 	thread: &str,
@@ -992,6 +1029,7 @@ fn validate_followup_turns(
 	{
 		return Err(StoreError::InvalidInput("invalid follow-up turns"));
 	}
+
 	Ok(())
 }
 
@@ -1018,6 +1056,7 @@ fn activity_duration(
 	payload: String,
 ) -> Result<String, StoreError> {
 	let Ok(mut value) = serde_json::from_str::<Value>(&payload) else { return Ok(payload) };
+
 	if repair_duration(tx, work, turn, item, &mut value)? {
 		Ok(value.to_string())
 	} else {
@@ -1033,9 +1072,11 @@ fn repair_duration(
 	value: &mut Value,
 ) -> Result<bool, StoreError> {
 	let reported = value["duration_ms"].as_u64();
+
 	if elapsed(value, None).is_some() {
 		return Ok(false);
 	}
+
 	let start = if value["native_timestamp_ms"].as_u64().is_some() {
 		let source = serde_json::json!(["activity", work, turn, item, "started"]).to_string();
 		let payload: Option<String> = tx
@@ -1046,37 +1087,20 @@ fn repair_duration(
 			)
 			.optional()
 			.map_err(error::sqlite_error)?;
+
 		native_timestamp(payload.as_deref())
 	} else {
 		None
 	};
 	let resolved = elapsed(value, start);
+
 	if resolved == reported {
 		return Ok(false);
 	}
-	value["duration_ms"] = serde_json::json!(resolved);
-	Ok(true)
-}
 
-pub(super) fn project_transcript_durations(
-	tx: &Transaction<'_>,
-	events: &mut [crate::agent::AgentInboxEvent],
-) -> Result<(), StoreError> {
-	for event in events.iter_mut().filter(|event| event.event_kind == "activity_completed") {
-		let Ok(mut value) = serde_json::from_str::<Value>(&event.payload) else { continue };
-		if elapsed(&value, None).is_some() {
-			continue;
-		}
-		let Some((turn, item)) =
-			event.delivered_turn_id.as_deref().zip(value["item_id"].as_str().map(str::to_owned))
-		else {
-			continue;
-		};
-		if repair_duration(tx, &event.work_item_id, turn, &item, &mut value)? {
-			event.payload = value.to_string();
-		}
-	}
-	Ok(())
+	value["duration_ms"] = serde_json::json!(resolved);
+
+	Ok(true)
 }
 
 fn insert_warning(

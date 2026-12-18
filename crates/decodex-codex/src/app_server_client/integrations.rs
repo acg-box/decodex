@@ -173,8 +173,11 @@ mod tests {
 				serde_json::json!("authenticationRequired"),
 				serde_json::json!("Discovery failed"),
 			);
+
 			broken["environmentId"] = serde_json::json!("env-a");
+
 			let mut empty = server("lookup", serde_json::json!("connected"), Value::Null);
+
 			empty["environmentId"] = serde_json::json!("env-b");
 
 			for (method, response, cursor) in [

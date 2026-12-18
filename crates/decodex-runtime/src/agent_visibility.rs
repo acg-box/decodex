@@ -38,6 +38,7 @@ impl ArchiveVisibility {
 		self.observation = self.observation.wrapping_add(1);
 		self.refreshing = false;
 		self.checked_at = None;
+
 		if let Some(pending) = &mut self.initial_pending {
 			pending.remove(thread);
 		}
@@ -50,8 +51,10 @@ impl ArchiveVisibility {
 	pub fn project_view(&self, snapshot: &mut AgentSnapshotDto, archived: bool) {
 		if !archived {
 			self.project(snapshot);
+
 			return;
 		}
+
 		snapshot.connection_initializing |= (self.generation.is_none()
 			&& snapshot.work_items.iter().any(|work| work.codex_thread_id.is_some()))
 			|| self.initial_pending.is_some();
@@ -85,9 +88,10 @@ impl ArchiveVisibility {
 		if !state.refresh_due(generation, &threads, Instant::now()) {
 			return;
 		}
-		state.observation = state.observation.wrapping_add(1);
-		let observation = state.observation;
 
+		state.observation = state.observation.wrapping_add(1);
+
+		let observation = state.observation;
 		let cache = cache.clone();
 		let generation = generation.to_owned();
 
@@ -95,8 +99,8 @@ impl ArchiveVisibility {
 		// Refresh separately so ordinary queries use the last confirmed view.
 		tokio::spawn(async move {
 			let observed = client.observe_thread_archives(&threads).await;
-
 			let mut cache = cache.lock().await;
+
 			if cache.observation == observation {
 				cache.apply(&generation, observed);
 			}
@@ -191,10 +195,10 @@ pub(crate) fn retain_active(snapshot: &mut AgentSnapshotDto, archived: &HashSet<
 	snapshot.work_items.retain(|work| !inactive.contains(&work.id));
 	snapshot.retain_conversation_labels();
 	snapshot.agents.retain(|agent| !inactive.contains(&agent.id));
+
 	for agent in snapshot.agents.iter_mut() {
 		agent.managed_conversation_ids.retain(|id| !inactive.contains(id));
 	}
-
 	for work in &mut snapshot.work_items {
 		if work.parent_goal_id.as_ref().is_some_and(|id| inactive.contains(id)) {
 			work.parent_goal_id = None;
@@ -290,14 +294,19 @@ mod tests {
 	fn idle_assistant_is_visible_before_its_first_native_context() {
 		let cache = ArchiveVisibility::default();
 		let mut fresh = snapshot();
+
 		fresh.work_items = vec![work("assistant", None)];
 		fresh.work_items[0].codex_thread_id = None;
 		fresh.work_items[0].status = AgentWorkStatusDto::Wait;
+
 		fresh.projects.clear();
 		fresh.dependencies.clear();
+
 		for archived in [false, true] {
 			let mut visible = fresh.clone();
+
 			cache.project_view(&mut visible, archived);
+
 			assert!(!visible.connection_initializing);
 			assert_eq!(visible.work_items, fresh.work_items);
 			assert!(visible.archived_work_ids.is_empty());
@@ -332,8 +341,10 @@ mod tests {
 	#[test]
 	fn archive_removes_only_exact_nodes_and_incident_edges_without_hiding_live_descendants() {
 		let mut original = snapshot();
+
 		original.assignment_previews.insert("thread-old".into(), "Earlier task".into());
 		original.assignment_previews.insert("thread-live".into(), "Current task".into());
+
 		let mut visible = original.clone();
 
 		agent_visibility::retain_active(&mut visible, &HashSet::from(["thread-old".into()]));
@@ -366,7 +377,9 @@ mod tests {
 			archived: HashSet::from(["thread-old".into()]),
 			..Default::default()
 		};
+
 		cache.project_view(&mut catalog, true);
+
 		assert_eq!(catalog.work_items, original.work_items);
 		assert_eq!(catalog.projects, original.projects);
 		assert_eq!(catalog.dependencies, original.dependencies);
@@ -374,21 +387,28 @@ mod tests {
 		assert!(catalog.is_valid());
 
 		let previous = cache.observation;
+
 		cache.confirm_active("thread-old");
+
 		assert_ne!(
 			cache.observation, previous,
 			"ignore an archive observation started before restoration"
 		);
+
 		let mut restored = original.clone();
+
 		cache.project(&mut restored);
+
 		assert_eq!(restored, original);
 	}
 
 	#[test]
 	fn all_archived_roots_are_hidden_without_hiding_active_descendants() {
 		let mut original = snapshot();
+
 		original.work_items.push(work("other-root", None));
 		original.projects[0].agent_ids.push("other-root".into());
+
 		*original.agents = ["main", "other-root", "live"]
 			.map(|id| decodex_core::work::Agent {
 				id: id.into(),
@@ -403,6 +423,7 @@ mod tests {
 				},
 			})
 			.into();
+
 		let mut visible = original.clone();
 
 		agent_visibility::retain_active(
@@ -434,7 +455,9 @@ mod tests {
 		assert!(visible.is_valid(), "all archived is a valid empty workspace");
 
 		let mut restored = original.clone();
+
 		agent_visibility::retain_active(&mut restored, &HashSet::new());
+
 		assert_eq!(restored, original, "restore preserves original identities and parents");
 	}
 

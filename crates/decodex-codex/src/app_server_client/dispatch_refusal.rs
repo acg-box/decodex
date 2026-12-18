@@ -1,5 +1,7 @@
 //! Exact native refusals. Callers must also prove request identity and no prior effects.
 
+use crate::app_server_client::{NativeProviderMismatch, RpcError};
+
 /// Native refusal before the requested turn is admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeDispatchRefusal {
@@ -21,7 +23,7 @@ pub fn classify_dispatch_refusal(
 	if code != -32_600 {
 		return None;
 	}
-	if super::NativeProviderMismatch::from_error(&super::RpcError {
+	if NativeProviderMismatch::from_error(&RpcError {
 		code,
 		message: String::new(),
 		data: data.cloned(),
@@ -53,6 +55,7 @@ mod tests {
 			"failed to load configuration: Your organization's required model provider settings changed. Restart Codex to apply them; this request was not sent",
 			NativeDispatchRefusal::ManagedProviderChanged,
 		);
+
 		assert_eq!(
 			dispatch_refusal::classify_dispatch_refusal(-32_600, message, None),
 			Some(expected)

@@ -1,10 +1,9 @@
 //! Keep observed tool calls when the native store has not recorded their completion.
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::agent::timeline::ProjectionError;
 use decodex_database::SqliteStore;
 use decodex_protocol::{AgentActivityDto, AgentTimelineContent};
-
-use super::ProjectionError;
 
 pub(super) async fn read<'a>(
 	store: &SqliteStore,
@@ -21,16 +20,20 @@ pub(super) async fn read<'a>(
 			_ => None,
 		})
 		.collect();
+
 	if turns.is_empty() {
 		return Ok(vec![]);
 	}
+
 	let rows = store
 		.read_agent_activity_observations(work.into(), thread.into(), turns.into_iter().collect())
 		.await
 		.map_err(|_| ProjectionError::Malformed)?;
+
 	if rows.len() > 256 {
 		return Err(ProjectionError::Capacity);
 	}
+
 	Ok(project(contents.into_iter(), &rows))
 }
 
@@ -40,6 +43,7 @@ fn project<'a>(
 ) -> Vec<AgentActivityDto> {
 	let mut native = BTreeSet::new();
 	let mut completed = BTreeSet::new();
+
 	for content in contents {
 		match content {
 			AgentTimelineContent::Item { turn_id, item_id, .. } => {
@@ -51,36 +55,43 @@ fn project<'a>(
 			_ => {},
 		}
 	}
+
 	let mut observed = BTreeMap::new();
+
 	for row in rows {
 		let Ok(activity) = serde_json::from_str::<AgentActivityDto>(row) else { continue };
+
 		if matches!(activity.kind.as_str(), "reasoning" | "plan")
 			|| native.contains(&(activity.turn_id.as_str(), activity.item_id.as_str()))
 		{
 			continue;
 		}
+
 		observed.insert((activity.turn_id.clone(), activity.item_id.clone()), activity);
 	}
+
 	let mut result = observed.into_values().collect::<Vec<_>>();
+
 	for activity in &mut result {
 		if completed.contains(activity.turn_id.as_str()) && activity.status == "running" {
 			activity.status = "unreported".into();
 			activity.detail = "Result not reported".into();
 		}
 	}
+
 	result.sort_by_key(|activity| activity.native_timestamp_ms);
+
 	result
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use serde_json::json;
+	use crate::agent::timeline::observed::{self, AgentTimelineContent};
 
 	#[test]
 	fn missing_completion_keeps_the_call_without_inventing_success_or_duplicate_steps() {
 		let row = |id, status| {
-			json!({"turn_id":"turn","item_id":id,"kind":"commandExecution",
+			serde_json::json!({"turn_id":"turn","item_id":id,"kind":"commandExecution",
 			"status":status,"label":"Reading files","detail":"","duration_ms":null})
 			.to_string()
 		};
@@ -108,7 +119,7 @@ mod tests {
 				error: None,
 			},
 		];
-		let activities = project(
+		let activities = observed::project(
 			items.iter(),
 			&[
 				row("missing", "running"),
@@ -117,6 +128,7 @@ mod tests {
 				row("finished", "completed"),
 			],
 		);
+
 		assert_eq!(activities.len(), 2);
 		assert_eq!(
 			activities.iter().find(|a| a.item_id == "missing").unwrap().status,

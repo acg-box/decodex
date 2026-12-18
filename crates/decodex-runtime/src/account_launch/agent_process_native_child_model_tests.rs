@@ -18,7 +18,6 @@ use crate::{
 	agent_live_settings,
 };
 use decodex_codex::app_server_client::InitializeCapabilities;
-use serde_json::json;
 
 fn catalog(home: &Path) -> String {
 	let models: Vec<_> = ["gpt-5.6-sol", "gpt-5.6-terra"].into_iter().map(|slug| serde_json::json!({
@@ -78,15 +77,15 @@ async fn installed_native_spawn_agent_scopes_service_tier_to_one_child() {
 		Arc::new(AtomicUsize::new(0)),
 		None,
 		Some(bodies.clone()),
-		Some(json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
+		Some(serde_json::json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
 		|serial| {
 			if serial != 0 {
-				return json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]});
+				return serde_json::json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Done"}]});
 			}
 
-			json!([
-				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"fast-child","arguments":json!({"task_name":"fast_child","message":"FAST_CHILD_FIXTURE","fork_turns":"none","service_tier":"priority"}).to_string()},
-				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"default-child","arguments":json!({"task_name":"default_child","message":"DEFAULT_CHILD_FIXTURE","fork_turns":"none"}).to_string()}
+			serde_json::json!([
+				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"fast-child","arguments":serde_json::json!({"task_name":"fast_child","message":"FAST_CHILD_FIXTURE","fork_turns":"none","service_tier":"priority"}).to_string()},
+				{"type":"function_call","namespace":"collaboration","name":"spawn_agent","call_id":"default-child","arguments":serde_json::json!({"task_name":"default_child","message":"DEFAULT_CHILD_FIXTURE","fork_turns":"none"}).to_string()}
 			])
 		},
 	));
@@ -120,14 +119,16 @@ supports_websockets = false
 	);
 	let start = session
 		.client
-		.thread_start(json!({"cwd":home.path(),"approvalPolicy":"never","sandbox":"read-only"}))
+		.thread_start(
+			serde_json::json!({"cwd":home.path(),"approvalPolicy":"never","sandbox":"read-only"}),
+		)
 		.await
 		.expect("start the root conversation");
 	let root = start["thread"]["id"].as_str().expect("root thread");
 
 	session
 		.client
-		.turn_start(json!({"threadId":root,"input":[{"type":"text","text":"Assign the two isolated fixture tasks."}]}))
+		.turn_start(serde_json::json!({"threadId":root,"input":[{"type":"text","text":"Assign the two isolated fixture tasks."}]}))
 		.await
 		.expect("start the root turn");
 
@@ -140,15 +141,18 @@ supports_websockets = false
 				&& method == "turn/completed"
 			{
 				assert_eq!(params["turn"]["status"], "completed", "{params}");
+
 				completed.insert(params["threadId"].as_str().expect("completed thread").to_owned());
 			}
 		}
 	})
 	.await
 	.expect("the root and both children complete");
+
 	backend.abort();
 
 	let captured = bodies.lock().expect("fixture requests");
+
 	assert!(completed.contains(root));
 	assert!(captured[0]["service_tier"].is_null());
 
@@ -165,6 +169,7 @@ supports_websockets = false
 			completed
 				.contains(body["client_metadata"]["thread_id"].as_str().expect("child thread"))
 		);
+
 		&body["service_tier"]
 	};
 

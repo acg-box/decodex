@@ -1,109 +1,46 @@
 //! Direct user controls for the Assistant's speed grant and conversation opt-outs.
-use crate::ui_theme::typography;
-use decodex_protocol::{
-	AgentCommandResponse, AssistantCommand, AssistantSpeedGrant, AssistantSpeedScope,
-	AssistantSpeedTier, IdempotencyKey, ServiceTier,
-};
-use gpui::{
-	AnyElement, Context, InteractiveElement as _, IntoElement as _, KeyDownEvent,
-	ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-	prelude::FluentBuilder as _,
-};
 use std::rc::Rc;
 
+use gpui::{
+	AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, KeyDownEvent,
+	ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+	Window, prelude::FluentBuilder as _,
+};
+
 use crate::{
-	settings_surface::settings_switch,
+	session_settings,
+	settings_surface::{self},
 	shell::agent_surface::{AgentActionDto, AgentSurface, CatalogEvent, EntityId},
-	ui_feedback::Feedback,
+	ui_feedback::{self, Feedback},
 	ui_motion::{Choice, Segmented},
-	ui_theme,
+	ui_theme::{
+		self, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE, POPOVER_PADDING, TEXT_MUTED,
+		TREE_ROW_HEIGHT, typography,
+	},
+};
+use decodex_protocol::{
+	AgentCommandResponse, AssistantCommand, AssistantSpeedGrant, AssistantSpeedPolicy,
+	AssistantSpeedScope, AssistantSpeedTier, IdempotencyKey, ServiceTier,
 };
 
 const SPEEDS: [AssistantSpeedTier; 3] =
 	[AssistantSpeedTier::Standard, AssistantSpeedTier::Fast, AssistantSpeedTier::Ultrafast];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Scope {
 	All,
 	Project,
 	Agent,
 }
-
 impl Scope {
 	const CHOICES: [(Self, &'static str); 3] =
 		[(Self::All, "All"), (Self::Project, "Project"), (Self::Agent, "Agent")];
 }
 
-#[derive(Default)]
-pub(super) struct Panel {
-	draft: Option<Draft>,
-	choosing_target: bool,
-	preparing: Option<IdempotencyKey>,
-	pending: Option<IdempotencyKey>,
-	feedback: Option<Feedback>,
-}
-
-struct Draft {
-	scope: Scope,
-	target: Option<String>,
-	maximum: AssistantSpeedTier,
-}
-
-impl Draft {
-	fn new(grant: Option<&AssistantSpeedGrant>) -> Self {
-		let (scope, target) = match grant.map(|grant| &grant.scope) {
-			Some(AssistantSpeedScope::Project { project_id }) =>
-				(Scope::Project, Some(project_id.clone())),
-			Some(AssistantSpeedScope::Agent { agent_id }) => (Scope::Agent, Some(agent_id.clone())),
-			_ => (Scope::All, None),
-		};
-		Self {
-			scope,
-			target,
-			maximum: grant.map_or(AssistantSpeedTier::Fast, |grant| grant.maximum),
-		}
-	}
-
-	fn grant(&self) -> Option<AssistantSpeedGrant> {
-		let scope = match self.scope {
-			Scope::All => AssistantSpeedScope::All,
-			Scope::Project => AssistantSpeedScope::Project { project_id: self.target.clone()? },
-			Scope::Agent => AssistantSpeedScope::Agent { agent_id: self.target.clone()? },
-		};
-		Some(AssistantSpeedGrant { scope, maximum: self.maximum })
-	}
-}
-
-fn speed_label(tier: AssistantSpeedTier) -> &'static str {
-	crate::session_settings::speed_label(tier.service_tier())
-}
-
-fn setting_value(value: impl Into<SharedString>) -> gpui::Div {
-	gpui::div().flex_none().max_w(gpui::px(240.)).truncate().child(value.into())
-}
-
-fn speed_button(
-	button: Stateful<gpui::Div>,
-	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
-	cx: &mut Context<AgentSurface>,
-) -> AnyElement {
-	let action = Rc::new(action);
-	let click = action.clone();
-	button
-		.on_click(cx.listener(move |surface, _, _, cx| click(surface, cx)))
-		.on_key_down(cx.listener(move |surface, event: &KeyDownEvent, _, cx| {
-			if !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
-				action(surface, cx);
-				cx.stop_propagation();
-			}
-		}))
-		.into_any_element()
-}
-
 impl AgentSurface {
 	pub(crate) fn render_assistant_speed_settings(
 		&mut self,
-		_: &mut gpui::Window,
+		_: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		self.assistant_speed_settings(cx)
@@ -111,7 +48,7 @@ impl AgentSurface {
 
 	fn assistant_speed_policy_rows(
 		&self,
-		policy: Option<&decodex_protocol::AssistantSpeedPolicy>,
+		policy: Option<&AssistantSpeedPolicy>,
 		editable: bool,
 		cx: &mut Context<Self>,
 	) -> Vec<AnyElement> {
@@ -129,10 +66,12 @@ impl AgentSurface {
 				cx,
 			)
 		});
+
 		if let Some(policy) = policy {
 			let undo = (editable && (policy.tier.is_some() || policy.previous_tier.is_some()))
 				.then(|| {
 					let revision = policy.grant_revision.clone();
+
 					speed_button(
 						ui_theme::settings_button("assistant-speed-undo", "Undo speed change"),
 						move |s, cx| {
@@ -146,6 +85,7 @@ impl AgentSurface {
 						cx,
 					)
 				});
+
 			rows.extend([
 				ui_theme::settings_row()
 					.child(ui_theme::settings_label(
@@ -170,6 +110,7 @@ impl AgentSurface {
 					.child(setting_value(policy.tier.map_or("None yet", speed_label)))
 					.into_any_element(),
 			]);
+
 			if editable {
 				let open = policy.tier.is_none().then(|| {
 					speed_button(
@@ -191,6 +132,7 @@ impl AgentSurface {
 					},
 					cx,
 				);
+
 				rows.push(
 					ui_theme::settings_row()
 						.justify_between()
@@ -212,6 +154,7 @@ impl AgentSurface {
 					.into_any_element(),
 			);
 		}
+
 		rows
 	}
 
@@ -234,17 +177,18 @@ impl AgentSurface {
 		} else {
 			self.assistant_speed_policy_rows(policy, editable, cx)
 		};
-
 		let busy = if panel.preparing.is_some() {
 			Some(Feedback::loading("Starting Assistant…"))
 		} else {
 			panel.pending.as_ref().map(|_| Feedback::loading("Saving Assistant access…"))
 		};
+
 		if let Some(feedback) = busy.as_ref().or(panel.feedback.as_ref()).and_then(|feedback| {
-			crate::ui_feedback::inline_feedback("assistant-speed-feedback", "Assistant", feedback)
+			ui_feedback::inline_feedback("assistant-speed-feedback", "Assistant", feedback)
 		}) {
 			rows.push(ui_theme::settings_row().child(feedback).into_any_element());
 		}
+
 		ui_theme::settings_group("Assistant", rows).into_any_element()
 	}
 
@@ -254,11 +198,14 @@ impl AgentSurface {
 			.as_ref()
 			.and_then(|s| s.assistant.speed_policy.as_ref())
 			.map(|policy| &policy.grant);
+
 		self.assistant_settings.speed =
 			Panel { draft: Some(Draft::new(grant)), ..Panel::default() };
+
 		if self.assistant_id().is_none() {
 			self.prepare_assistant_for_speed_access(cx);
 		}
+
 		cx.notify();
 	}
 
@@ -269,11 +216,15 @@ impl AgentSurface {
 		{
 			return;
 		}
+
 		self.request_assistant_setup(false, cx);
+
 		if self.sending {
 			let panel = &mut self.assistant_settings.speed;
+
 			panel.preparing = self.submission.unconfirmed.last().cloned();
 			panel.feedback = None;
+
 			cx.notify();
 		}
 	}
@@ -284,38 +235,20 @@ impl AgentSurface {
 		current: Option<&AssistantSpeedGrant>,
 		cx: &mut Context<Self>,
 	) -> Vec<AnyElement> {
-		let scope = Segmented::new(
-			"assistant-speed-scope",
-			"Assistant speed scope",
-			Scope::CHOICES.map(|(_, label)| {
-				Choice::new(format!("assistant-speed-scope-{label}"), label, label)
-			}),
-			Scope::CHOICES.iter().position(|(scope, _)| *scope == draft.scope),
-			cx.listener(|s, index: &usize, _, cx| {
-				let panel = &mut s.assistant_settings.speed;
-				if let Some(draft) = &mut panel.draft {
-					let (scope, _) = Scope::CHOICES[*index];
-					if scope != draft.scope {
-						draft.scope = scope;
-						draft.target = None;
-						panel.choosing_target = scope != Scope::All;
-						cx.notify();
-					}
-				}
-			}),
-		)
-		.fixed_choice_width(64.);
+		let scope = speed_scope_picker(draft, cx);
 		let maximum = Segmented::new(
 			"assistant-speed-maximum",
 			"Maximum speed Assistant may select",
 			SPEEDS.map(|tier| {
 				let label = speed_label(tier);
+
 				Choice::new(format!("assistant-speed-maximum-{label}"), label, label)
 			}),
 			SPEEDS.iter().position(|tier| *tier == draft.maximum),
 			cx.listener(|s, index: &usize, _, cx| {
 				if let Some(draft) = &mut s.assistant_settings.speed.draft {
 					draft.maximum = SPEEDS[*index];
+
 					cx.notify();
 				}
 			}),
@@ -347,7 +280,6 @@ impl AgentSurface {
 				.opacity(0.5)
 				.into_any_element(),
 		};
-
 		let mut rows = vec![
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label(
@@ -357,9 +289,11 @@ impl AgentSurface {
 				.child(scope)
 				.into_any_element(),
 		];
+
 		if draft.scope != Scope::All {
 			rows.extend(self.assistant_speed_target_picker(draft.scope, selection, targets, cx));
 		}
+
 		rows.extend([
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label(
@@ -377,6 +311,7 @@ impl AgentSurface {
 							|s, cx| {
 								if s.assistant_settings.speed.pending.is_none() {
 									s.assistant_settings.speed = Panel::default();
+
 									cx.notify();
 								}
 							},
@@ -401,6 +336,7 @@ impl AgentSurface {
 				)
 				.into_any_element(),
 		]);
+
 		rows
 	}
 
@@ -424,16 +360,19 @@ impl AgentSurface {
 			.max_w(gpui::px(240.)),
 			|s, cx| {
 				s.assistant_settings.speed.choosing_target ^= true;
+
 				cx.notify();
 			},
 			cx,
 		);
+
 		rows.push(
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label(label, ""))
 				.child(picker)
 				.into_any_element(),
 		);
+
 		if self.assistant_settings.speed.choosing_target {
 			let empty = targets.is_empty();
 			let options = ui_theme::settings_rows()
@@ -452,17 +391,21 @@ impl AgentSurface {
 						label,
 						move |s, cx| {
 							let panel = &mut s.assistant_settings.speed;
+
 							if let Some(draft) = &mut panel.draft {
 								draft.target = Some(target.clone());
 								panel.choosing_target = false;
+
 								cx.notify();
 							}
 						},
 						cx,
 					)
 				}));
+
 			rows.push(ui_theme::settings_detail(options).into_any_element());
 		}
+
 		rows
 	}
 
@@ -482,7 +425,9 @@ impl AgentSurface {
 				.map(|agent| (agent.id.clone(), agent.name.clone()))
 				.collect(),
 		};
+
 		targets.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+
 		targets
 	}
 
@@ -492,6 +437,7 @@ impl AgentSurface {
 			AssistantSpeedScope::Project { project_id } => (Scope::Project, project_id),
 			AssistantSpeedScope::Agent { agent_id } => (Scope::Agent, agent_id),
 		};
+
 		self.assistant_speed_targets(scope)
 			.into_iter()
 			.find(|(target, _)| target == id)
@@ -510,13 +456,16 @@ impl AgentSurface {
 
 	fn submit_speed_grant_command(&mut self, command: AssistantCommand, cx: &mut Context<Self>) {
 		let Some(owner) = self.assistant_id() else { return };
+
 		if self.assistant_settings.speed.pending.is_some() {
 			return;
 		}
 		if self.submit_assistant_speed_command(owner, command, cx) && self.sending {
 			let panel = &mut self.assistant_settings.speed;
+
 			panel.pending = self.submission.unconfirmed.last().cloned();
 			panel.feedback = None;
+
 			cx.notify();
 		}
 	}
@@ -527,6 +476,7 @@ impl AgentSurface {
 		result: &Result<AgentCommandResponse, String>,
 	) {
 		let panel = &mut self.assistant_settings.speed;
+
 		if key.is_some() && key == panel.preparing.as_ref() {
 			if !matches!(result, Ok(AgentCommandResponse::Accepted { .. })) {
 				panel.preparing = None;
@@ -537,16 +487,19 @@ impl AgentSurface {
 					_ => Feedback::error("Could not start Assistant. Retry Assistant setup."),
 				});
 			}
+
 			return;
 		}
 		if key.is_none() || key != panel.pending.as_ref() {
 			return;
 		}
+
 		panel.pending = None;
 		panel.feedback = match result {
 			Ok(AgentCommandResponse::Accepted { .. }) => {
 				panel.draft = None;
 				panel.choosing_target = false;
+
 				None
 			},
 			Ok(AgentCommandResponse::PotentiallyDispatched { .. }) => Some(Feedback::warning(
@@ -558,6 +511,7 @@ impl AgentSurface {
 
 	pub(super) fn assistant_speed_setup_observed(&mut self) {
 		let panel = &mut self.assistant_settings.speed;
+
 		if panel.preparing.take().is_some() {
 			panel.feedback = None;
 		}
@@ -572,14 +526,18 @@ impl AgentSurface {
 		if !self.speed_settings_ready() {
 			return false;
 		}
+
 		let Ok(agent_id) = EntityId::new(owner) else { return false };
+
 		self.execute(AgentActionDto::ManageAssistant { agent_id, command }, None, cx);
+
 		true
 	}
 
 	fn speed_lock_target(&self) -> Option<&str> {
 		let snapshot = self.snapshot.as_ref()?;
 		let id = self.selected.as_ref()?;
+
 		(self.native_agents.selected.is_none()
 			&& !snapshot.archived_work_ids.contains(id)
 			&& !snapshot.assistant.temporary_side_chat_ids.contains(id)
@@ -599,11 +557,14 @@ impl AgentSurface {
 				}),
 			AssistantSpeedScope::Agent { agent_id } => agent_id == id,
 		};
+
 		if !in_scope || snapshot.assistant.manual_speed_agents.iter().any(|agent| agent == id) {
 			return None;
 		}
+
 		let tier = policy.tier?;
 		let requested = ServiceTier::new(tier.service_tier()).ok()?;
+
 		(tier == AssistantSpeedTier::Standard
 			|| self.selected_model(cx).is_some_and(|model| {
 				model.service_tiers.iter().any(|available| available.id == requested)
@@ -618,28 +579,28 @@ impl AgentSurface {
 		let locked = snapshot.assistant.manual_speed_agents.contains(&id);
 		let label = "Choose speed myself";
 		let preview = self.composer_service_tier().and_then(|_| self.composer_speed(cx));
-		let next_speed = preview
-			.as_ref()
-			.map(|speed| crate::session_settings::speed_label(speed.effective.as_str()));
+		let next_speed =
+			preview.as_ref().map(|speed| session_settings::speed_label(speed.effective.as_str()));
 		let interactive = (locked || next_speed.is_some()) && self.speed_settings_ready();
+
 		Some(
 			gpui::div()
 				.w_full()
 				.flex()
 				.flex_col()
-				.px(gpui::px(ui_theme::POPOVER_PADDING))
-				.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-				.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
+				.px(gpui::px(POPOVER_PADDING))
+				.text_size(typography::text_size(COMPACT_BODY_SIZE))
+				.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
 				.child(
 					gpui::div()
 						.flex()
 						.items_center()
 						.justify_between()
 						.gap(gpui::px(6.))
-						.h(gpui::px(ui_theme::TREE_ROW_HEIGHT))
+						.h(gpui::px(TREE_ROW_HEIGHT))
 						.child(label)
 						.child(
-							settings_switch(
+							settings_surface::settings_switch(
 								"assistant-manual-speed",
 								"assistant-manual-speed-knob",
 								label,
@@ -670,13 +631,14 @@ impl AgentSurface {
 						|| "Checking this chat’s speed…".into(),
 						|speed| format!("If on, next message: {speed}"),
 					);
+
 					row.child(
 						gpui::div()
 							.id("manual-speed-preview")
 							.debug_selector(|| "manual-speed-preview".into())
 							.role(Role::Status)
 							.aria_label(text.clone())
-							.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+							.text_color(ui_theme::rgb(TEXT_MUTED))
 							.child(text),
 					)
 				})
@@ -685,9 +647,105 @@ impl AgentSurface {
 	}
 }
 
+#[derive(Default)]
+pub(super) struct Panel {
+	draft: Option<Draft>,
+	choosing_target: bool,
+	preparing: Option<IdempotencyKey>,
+	pending: Option<IdempotencyKey>,
+	feedback: Option<Feedback>,
+}
+
+struct Draft {
+	scope: Scope,
+	target: Option<String>,
+	maximum: AssistantSpeedTier,
+}
+impl Draft {
+	fn new(grant: Option<&AssistantSpeedGrant>) -> Self {
+		let (scope, target) = match grant.map(|grant| &grant.scope) {
+			Some(AssistantSpeedScope::Project { project_id }) =>
+				(Scope::Project, Some(project_id.clone())),
+			Some(AssistantSpeedScope::Agent { agent_id }) => (Scope::Agent, Some(agent_id.clone())),
+			_ => (Scope::All, None),
+		};
+
+		Self {
+			scope,
+			target,
+			maximum: grant.map_or(AssistantSpeedTier::Fast, |grant| grant.maximum),
+		}
+	}
+
+	fn grant(&self) -> Option<AssistantSpeedGrant> {
+		let scope = match self.scope {
+			Scope::All => AssistantSpeedScope::All,
+			Scope::Project => AssistantSpeedScope::Project { project_id: self.target.clone()? },
+			Scope::Agent => AssistantSpeedScope::Agent { agent_id: self.target.clone()? },
+		};
+
+		Some(AssistantSpeedGrant { scope, maximum: self.maximum })
+	}
+}
+
+fn speed_scope_picker(draft: &Draft, cx: &mut Context<'_, AgentSurface>) -> Segmented {
+	Segmented::new(
+		"assistant-speed-scope",
+		"Assistant speed scope",
+		Scope::CHOICES
+			.map(|(_, label)| Choice::new(format!("assistant-speed-scope-{label}"), label, label)),
+		Scope::CHOICES.iter().position(|(scope, _)| *scope == draft.scope),
+		cx.listener(|s, index: &usize, _, cx| {
+			let panel = &mut s.assistant_settings.speed;
+
+			if let Some(draft) = &mut panel.draft {
+				let (scope, _) = Scope::CHOICES[*index];
+
+				if scope != draft.scope {
+					draft.scope = scope;
+					draft.target = None;
+					panel.choosing_target = scope != Scope::All;
+
+					cx.notify();
+				}
+			}
+		}),
+	)
+	.fixed_choice_width(64.)
+}
+
+fn speed_label(tier: AssistantSpeedTier) -> &'static str {
+	session_settings::speed_label(tier.service_tier())
+}
+
+fn setting_value(value: impl Into<SharedString>) -> Div {
+	gpui::div().flex_none().max_w(gpui::px(240.)).truncate().child(value.into())
+}
+
+fn speed_button(
+	button: Stateful<Div>,
+	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
+	cx: &mut Context<AgentSurface>,
+) -> AnyElement {
+	let action = Rc::new(action);
+	let click = action.clone();
+
+	button
+		.on_click(cx.listener(move |surface, _, _, cx| click(surface, cx)))
+		.on_key_down(cx.listener(move |surface, event: &KeyDownEvent, _, cx| {
+			if !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+				action(surface, cx);
+
+				cx.stop_propagation();
+			}
+		}))
+		.into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
 	use std::{
+		sync::mpsc,
 		thread,
 		time::{Duration, Instant},
 	};
@@ -696,12 +754,16 @@ mod tests {
 	use gpui::{AppContext as _, Entity, Render, TestAppContext, Window};
 	use tokio_tungstenite::tungstenite::Message;
 
-	use super::*;
-	use crate::shell::agent_surface::wire_test_support;
+	use crate::shell::agent_surface::{
+		assistant_speed_settings::{
+			AgentActionDto, AgentSurface, AssistantCommand, AssistantSpeedGrant,
+			AssistantSpeedScope, AssistantSpeedTier, Context, EntityId,
+		},
+		wire_test_support,
+	};
 	use decodex_protocol::{ClientMessage, CommandPayload, ProjectDto};
 
 	struct View(Entity<AgentSurface>);
-
 	impl Render for View {
 		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
 			self.0.update(cx, |s, cx| s.assistant_speed_settings(cx))
@@ -710,7 +772,9 @@ mod tests {
 
 	fn click(visual: &mut gpui::VisualTestContext, id: &'static str) {
 		visual.update(crate::ui_frame::draw_frame);
+
 		let center = visual.debug_bounds(id).expect(id).center();
+
 		visual.simulate_click(center, Default::default());
 	}
 
@@ -719,7 +783,8 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		cx.background_executor.allow_parking();
-		let (sent, read) = std::sync::mpsc::channel();
+
+		let (sent, read) = mpsc::channel();
 		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
 			let mut socket = wire_test_support::accept(&listener).await;
 			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
@@ -728,6 +793,7 @@ mod tests {
 			let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
 				panic!("expected command envelope")
 			};
+
 			assert!(
 				matches!(command.payload, CommandPayload::Agent { action } if matches!(&*action,
 					AgentActionDto::ManageAssistant {
@@ -741,27 +807,35 @@ mod tests {
 					} if agent_id.as_str() == "agent" && project_id == "release-project"
 				))
 			);
+
 			sent.send(()).unwrap();
 			socket.close(None).await.unwrap();
 		});
 		let (view, visual) = cx.add_window_view(|_, cx| {
 			let surface = cx.new(AgentSurface::new);
+
 			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 			surface.update(cx, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				let snapshot = s.snapshot.as_mut().unwrap();
+
 				s.selected = Some("flow".into());
 				snapshot.assistant.agent_id = Some("agent".into());
 				snapshot.assistant.temporary_side_chat_ids = vec!["flow".into()];
 				snapshot.runtime_source = Some(EntityId::new("runtime").unwrap());
+
 				snapshot
 					.side_chat_sources
 					.extend([("flow".into(), "agent".into()), ("release".into(), "agent".into())]);
+
 				snapshot.agents = serde_json::from_value(serde_json::json!([
 					{"id":"flow","name":"Temporary Side chat","assistant":false},
 					{"id":"release","name":"Saved Side chat","assistant":false}
 				]))
 				.unwrap();
+
 				snapshot.projects.push(ProjectDto {
 					native_project_id: None,
 					lead_agent_id: None,
@@ -770,35 +844,51 @@ mod tests {
 					directory: "/tmp".into(),
 					agent_ids: vec!["agent".into()],
 				});
+
 				s.profile = Some(profile);
 			});
+
 			View(surface)
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(520.), gpui::px(420.)));
+
 		let surface = view.read_with(visual, |v, _| v.0.clone());
+
 		click(visual, "assistant-speed-edit");
 		click(visual, "assistant-speed-scope-Agent");
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("assistant-speed-choice-flow").is_none());
 		assert!(visual.debug_bounds("assistant-speed-choice-release").is_some());
+
 		click(visual, "assistant-speed-scope-Project");
 		click(visual, "assistant-speed-allow");
+
 		surface.read_with(visual, |s, _| {
 			assert!(s.assistant_settings.speed.draft.as_ref().unwrap().grant().is_none());
 			assert!(!s.sending);
 		});
+
 		click(visual, "assistant-speed-choice-release-project");
 		click(visual, "assistant-speed-maximum-Ultrafast");
 		click(visual, "assistant-speed-allow");
+
 		let deadline = Instant::now() + Duration::from_secs(5);
+
 		loop {
 			visual.run_until_parked();
+
 			if read.try_recv().is_ok() {
 				break;
 			}
+
 			assert!(Instant::now() < deadline, "delegation did not reach the public socket");
+
 			thread::sleep(Duration::from_millis(5));
 		}
+
 		server.join().unwrap();
 	}
 }

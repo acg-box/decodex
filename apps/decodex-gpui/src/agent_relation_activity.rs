@@ -413,6 +413,7 @@ mod tests {
 	fn single_turn_attribution_requires_the_start_of_native_history() {
 		let latest = [item("check", "agentMessage", "Confirmed")];
 		let older = [item("check", "commandExecution", "Read source")];
+
 		assert_eq!(activity::output(&latest, false).unwrap().only_turn, None);
 		assert_eq!(activity::single_turn_page(&older, "check", true), Some(true));
 		assert_eq!(activity::single_turn_page(&older, "different", false), Some(false));

@@ -28,6 +28,7 @@ impl VoiceConnection {
 	) -> Result<(), AgentError> {
 		if self.transcript_tail[index].trim().is_empty() {
 			self.transcript_tail[index].clear();
+
 			self.transcript_complete[index] = false;
 
 			return Ok(());
@@ -231,6 +232,7 @@ impl AgentCoordinator {
 		) {
 			return Err(AgentError::Busy);
 		}
+
 		let generation = match item.codex_thread_id.as_deref() {
 			Some(thread) => Some(self.selected_voice_generation(work_id.as_str(), thread).await?),
 			None => None,
@@ -248,6 +250,7 @@ impl AgentCoordinator {
 			Some(generation) => generation,
 			None => self.selected_voice_generation(work_id.as_str(), &thread).await?,
 		};
+
 		if !self.loaded_threads.contains(&thread) {
 			let mut params = self.resume_observer_params(&thread, false).await?;
 
@@ -276,6 +279,7 @@ impl AgentCoordinator {
 		}
 
 		self.ensure_loaded_chat_folder(&thread).await?;
+
 		let baseline = self.client.thread_latest_turn_id(&thread).await?;
 
 		self.store
@@ -319,6 +323,7 @@ impl AgentCoordinator {
 			self.store.close_agent_voice_call(session_id.as_str().into()).await?;
 
 			self.voice.as_mut().expect("voice host").session = None;
+
 			self.discard_empty_conversation_drafts().await?;
 		}
 
@@ -353,6 +358,7 @@ impl AgentCoordinator {
 				.observe_agent_voice_turn(voice.generation.clone(), thread.into(), turn.into())
 				.await?;
 		}
+
 		let Some((id, _current)) = voice.session.clone().filter(|(_, t)| t == thread) else {
 			return Ok(());
 		};
@@ -389,17 +395,7 @@ impl AgentCoordinator {
 
 					// Native V3 can publish an old final after newer speech deltas.
 					// Preserve that received suffix, but do not mark it finalized.
-					let delayed = voice.transcript_tail[index].len() > text.len()
-						&& voice.transcript_tail[index].starts_with(text);
-
-					if !delayed {
-						voice.transcript_tail[index].clear();
-
-						append_transcript_tail(&mut voice.transcript_tail[index], text);
-					}
-
-					voice.transcript_complete[index] =
-						!delayed && text.len() <= TRANSCRIPT_TAIL_BYTES;
+					update_transcript_tail(voice, text, index);
 
 					voice.save_transcript_tail(&self.store, &id, index).await?;
 				}
@@ -426,6 +422,7 @@ impl AgentCoordinator {
 					self.store.close_agent_voice_call(id).await?;
 
 					voice.session = None;
+
 					self.discard_empty_conversation_drafts().await?;
 				}
 			},
@@ -438,6 +435,7 @@ impl AgentCoordinator {
 				voice.gateway.update(&id, AgentVoicePhase::Ended, None, None);
 
 				voice.session = None;
+
 				self.discard_empty_conversation_drafts().await?;
 			},
 			_ => {},
@@ -505,6 +503,19 @@ impl AgentCoordinator {
 
 		Ok(())
 	}
+}
+
+fn update_transcript_tail(voice: &mut VoiceConnection, text: &str, index: usize) {
+	let delayed = voice.transcript_tail[index].len() > text.len()
+		&& voice.transcript_tail[index].starts_with(text);
+
+	if !delayed {
+		voice.transcript_tail[index].clear();
+
+		append_transcript_tail(&mut voice.transcript_tail[index], text);
+	}
+
+	voice.transcript_complete[index] = !delayed && text.len() <= TRANSCRIPT_TAIL_BYTES;
 }
 
 fn append_transcript_tail(tail: &mut String, delta: &str) {

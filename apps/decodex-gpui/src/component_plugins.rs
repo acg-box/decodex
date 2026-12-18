@@ -2,7 +2,7 @@
 
 use std::{
 	sync::{Arc, Mutex},
-	thread,
+	thread::Builder,
 };
 
 use decodex_components::{NativePlugins, PluginAction, PluginComponent, PluginInstallation};
@@ -55,12 +55,13 @@ impl PluginOperations {
 
 		state.busy = Some(action);
 		state.error = None;
+
 		drop(state);
 
 		let shared = self.state.clone();
 		let component = self.component.clone();
 		let explicit = self.native.clone();
-		let spawned = thread::Builder::new().name("decodex-plugin-setup".into()).spawn(move || {
+		let spawned = Builder::new().name("decodex-plugin-setup".into()).spawn(move || {
 			let native = explicit.map_or_else(NativePlugins::for_user, Ok);
 			let result = native
 				.as_ref()
@@ -77,6 +78,7 @@ impl PluginOperations {
 
 			state.busy = None;
 			state.error = result.err();
+
 			if let Ok(installed) = observed {
 				state.installed = installed;
 				state.inspected = true;
@@ -99,15 +101,16 @@ mod tests {
 		os::unix::fs::PermissionsExt as _,
 		path::PathBuf,
 		process::Command,
+		thread,
 		time::{Duration, Instant},
 	};
 
-	use super::{NativePlugins, PluginAction, PluginOperations};
-	use decodex_components::egm_component;
+	use crate::component_plugins::{NativePlugins, PluginAction, PluginOperations};
 
 	fn catalog_fixture() -> (tempfile::TempDir, PluginOperations) {
 		let root = tempfile::tempdir().unwrap();
 		let executable = root.path().join("codex");
+
 		fs::write(&executable, r#"#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/reads"
 if test -f "$HOME/fail"; then
@@ -123,6 +126,7 @@ case "$*" in
 esac
 "#).unwrap();
 		fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+
 		let native = NativePlugins::new(executable, root.path().join(".codex"));
 		let operations = PluginOperations::new(
 			super::PluginComponent {
@@ -139,23 +143,32 @@ esac
 	#[test]
 	fn navigation_reuses_native_readback_until_an_explicit_refresh() {
 		let (root, operations) = catalog_fixture();
+
 		operations.inspect();
+
 		let state = wait(&operations);
 
 		assert!(state.inspected && state.error.is_none());
 		assert_eq!(state.installed.as_ref().unwrap().version, "1.0.0");
+
 		let reads = fs::read(root.path().join("reads")).unwrap();
+
 		for _ in 0..3 {
 			operations.inspect();
+
 			assert_eq!(operations.snapshot(), state);
 		}
+
 		assert_eq!(fs::read(root.path().join("reads")).unwrap(), reads);
 
 		operations.start(PluginAction::Refresh);
+
 		assert_eq!(wait(&operations), state);
 		assert_eq!(fs::read(root.path().join("reads")).unwrap().len(), reads.len() * 2);
+
 		operations.invalidate();
 		operations.inspect();
+
 		assert_eq!(wait(&operations), state);
 		assert_eq!(fs::read(root.path().join("reads")).unwrap().len(), reads.len() * 3);
 	}
@@ -163,20 +176,30 @@ esac
 	#[test]
 	fn failed_inspection_waits_for_retry_without_repeating_the_failed_read() {
 		let (root, operations) = catalog_fixture();
+
 		fs::write(root.path().join("fail"), "").unwrap();
+
 		operations.inspect();
+
 		let failed = wait(&operations);
 
 		assert!(!failed.inspected && failed.error.is_some());
+
 		let reads = fs::read_to_string(root.path().join("reads")).unwrap();
+
 		assert_eq!(reads.lines().count(), 1, "a failed Refresh must not immediately retry itself");
+
 		operations.inspect();
+
 		assert_eq!(operations.snapshot(), failed);
 		assert_eq!(fs::read_to_string(root.path().join("reads")).unwrap(), reads);
 
 		fs::remove_file(root.path().join("fail")).unwrap();
+
 		operations.start(PluginAction::Refresh);
+
 		let retried = wait(&operations);
+
 		assert!(retried.inspected && retried.error.is_none());
 		assert_eq!(fs::read_to_string(root.path().join("reads")).unwrap().lines().count(), 3);
 	}
@@ -205,6 +228,7 @@ esac
 			r#"{"name":"fixture","version":"1.0.0"}"#,
 		)
 		.unwrap();
+
 		let native = NativePlugins::new(executable.clone(), codex_home.clone());
 		let operations = PluginOperations::new(
 			super::PluginComponent {
@@ -216,7 +240,9 @@ esac
 		);
 
 		operations.start(PluginAction::Install);
+
 		assert!(wait(&operations).error.is_none());
+
 		let cache = codex_home.join("plugins/cache/fixture/fixture");
 		let manifest = cache.join("1.0.0/.codex-plugin/plugin.json");
 
@@ -226,7 +252,9 @@ esac
 			} else {
 				fs::remove_file(&manifest).unwrap();
 			}
+
 			operations.start(PluginAction::Refresh);
+
 			let state = wait(&operations);
 
 			assert!(state.error.is_none());
@@ -235,6 +263,7 @@ esac
 				"native flag is not integrity evidence"
 			);
 		}
+
 		let output = Command::new(executable)
 			.args(["plugin", "marketplace", "remove", "fixture", "--json"])
 			.env_clear()
@@ -246,13 +275,17 @@ esac
 			.unwrap();
 
 		assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
 		operations.start(PluginAction::Refresh);
+
 		let state = wait(&operations);
 
 		assert!(state.inspected && state.installed.is_none() && state.error.is_none());
 		assert!(cache.exists());
+
 		for _ in 0..2 {
 			operations.start(PluginAction::Remove);
+
 			let state = wait(&operations);
 
 			assert!(state.inspected && state.installed.is_none() && state.error.is_none());
@@ -269,8 +302,10 @@ esac
 			if state.busy.is_none() {
 				return state;
 			}
+
 			assert!(Instant::now() < deadline, "native component operation completes");
-			std::thread::sleep(Duration::from_millis(10));
+
+			thread::sleep(Duration::from_millis(10));
 		}
 	}
 
@@ -282,14 +317,17 @@ esac
 		);
 		let home = tempfile::tempdir().expect("isolated native home");
 		let native = NativePlugins::new(executable, home.path().join(".codex"));
-		let operations = PluginOperations::new(egm_component(), Some(native));
+		let operations = PluginOperations::new(decodex_components::egm_component(), Some(native));
 
 		operations.start(PluginAction::Refresh);
+
 		let state = wait(&operations);
 
 		assert!(state.inspected && state.error.is_none() && state.installed.is_none());
+
 		operations.start(PluginAction::Install);
 		operations.start(PluginAction::Remove);
+
 		let state = wait(&operations);
 
 		assert!(state.error.is_none(), "native install: {:?}", state.error);
@@ -297,12 +335,16 @@ esac
 			state.installed.expect("native install readback").enabled,
 			"busy clicks cannot queue removal"
 		);
+
 		operations.start(PluginAction::Update);
+
 		let state = wait(&operations);
 
 		assert!(state.error.is_none(), "native update: {:?}", state.error);
 		assert!(state.installed.is_some());
+
 		operations.start(PluginAction::Remove);
+
 		let state = wait(&operations);
 
 		assert!(state.inspected && state.error.is_none() && state.installed.is_none());

@@ -1,11 +1,12 @@
 //! The native Pinned section is shared. Only the click destination depends on registration.
-use super::{AgentSurface, Context, Item};
+use gpui::{Subscription, Task, Window};
+use tokio::runtime::Builder;
+
+use crate::shell::agent_surface::navigation_sidebar::{AgentSurface, Context, Item};
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, EntityId, IdempotencyKey,
 	NativeThreadCandidate,
 };
-use gpui::{Subscription, Task, Window};
-use tokio::runtime::Builder;
 
 #[derive(Default)]
 pub(super) struct Pins {
@@ -28,17 +29,20 @@ impl AgentSurface {
 		{
 			return;
 		}
+
 		self.workspace.navigation.pins.focus =
 			Some(cx.observe_window_activation(window, |s, window, cx| {
 				if window.is_window_active() {
 					s.refresh_navigation_pins(cx);
 				}
 			}));
+
 		self.refresh_navigation_pins(cx);
 	}
 
 	pub(in crate::shell::agent_surface) fn native_pin_state(&self, thread: &str) -> Option<bool> {
 		let pins = &self.workspace.navigation.pins;
+
 		pins.rows.as_ref().map(|rows| rows.iter().any(|c| c.thread_id == thread))
 	}
 
@@ -48,6 +52,7 @@ impl AgentSurface {
 
 	pub(in crate::shell::agent_surface) fn pins_ready(&self) -> bool {
 		let pins = &self.workspace.navigation.pins;
+
 		!pins.saving && pins.rows.is_some() && pins.error.is_none()
 	}
 
@@ -77,18 +82,23 @@ impl AgentSurface {
 	fn sync_navigation_pins(&mut self, action: Option<AgentActionDto>, cx: &mut Context<Self>) {
 		let Some(profile) = self.profile.clone() else { return };
 		let pins = &mut self.workspace.navigation.pins;
+
 		if pins.saving || (pins.task.is_some() && action.is_none()) {
 			return;
 		}
+
 		// A click supersedes a background read. Its own read observes the completed write.
 		pins.saving = action.is_some();
+
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+
 			Some(runtime.block_on(async {
 				let client = AgentClient::new(profile);
 				let failure = if let Some(action) = action {
 					let key = IdempotencyKey::new(super::super::unique_command())
 						.expect("generated command identity");
+
 					match client.execute(action, key).await {
 						Ok(AgentCommandResponse::Accepted { .. }) => None,
 						Ok(AgentCommandResponse::Rejected { error }) =>
@@ -100,24 +110,30 @@ impl AgentSurface {
 				} else {
 					None
 				};
+
 				(client.pinned_threads().await.ok(), failure)
 			}))
 		});
+
 		self.workspace.navigation.pins.task = Some(cx.spawn(async move |owner, cx| {
 			let (rows, failure) = request.await.unwrap_or_default();
 			let _ = owner.update(cx, |s, cx| {
 				let pins = &mut s.workspace.navigation.pins;
+
 				pins.task = None;
 				pins.saving = false;
 				pins.error = if let Some(rows) = rows {
 					pins.rows = Some(rows);
+
 					failure
 				} else {
 					Some("Could not load pinned conversations from Codex.".into())
 				};
+
 				cx.notify();
 			});
 		}));
+
 		cx.notify();
 	}
 
@@ -125,6 +141,7 @@ impl AgentSurface {
 		if let Some(candidate) = &item.external {
 			return Some(&candidate.thread_id);
 		}
+
 		self.conversation_record(&item.id)?.codex_thread_id.as_deref()
 	}
 
@@ -145,6 +162,7 @@ impl AgentSurface {
 					if snapshot.side_chat_sources.contains_key(&work.id) {
 						return None;
 					}
+
 					return Some(self.local_navigation_item(
 						snapshot,
 						&work.id,
@@ -152,6 +170,7 @@ impl AgentSurface {
 						Some(work),
 					));
 				}
+
 				Some(Item {
 					id: candidate.thread_id.clone(),
 					assignment: None,

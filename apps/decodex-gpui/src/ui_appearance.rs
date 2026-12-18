@@ -169,6 +169,7 @@ mod tests {
 		for choice in [Appearance::System, Appearance::Light, Appearance::Dark] {
 			assert_eq!(Appearance::from_preference(Some(choice.preference())), choice);
 		}
+
 		assert_eq!(Appearance::from_preference(None), Appearance::System);
 		assert_eq!(Appearance::from_preference(Some("obsolete")), Appearance::System);
 	}

@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui::{
-	AnyElement, App, Context, Global, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+	AnyElement, App, Global, InteractiveElement, IntoElement, ParentElement, RenderOnce,
 	SharedString, StatefulInteractiveElement, Styled, Task, Window,
 };
 
@@ -89,7 +89,7 @@ struct State {
 	_task: Task<()>,
 }
 impl State {
-	fn new(source: Arc<str>, theme: ColorScheme, cx: &mut Context<Self>) -> Self {
+	fn new(source: Arc<str>, theme: ColorScheme, cx: &mut gpui::Context<Self>) -> Self {
 		let cached = cx.default_global::<Images>().get(&source, theme);
 		let task =
 			if cached.is_some() { Task::ready(()) } else { Self::prepare(source, theme, cx) };
@@ -104,7 +104,7 @@ impl State {
 		Self { result: cached.map(Ok), _task: task }
 	}
 
-	fn prepare(source: Arc<str>, theme: ColorScheme, cx: &mut Context<Self>) -> Task<()> {
+	fn prepare(source: Arc<str>, theme: ColorScheme, cx: &mut gpui::Context<Self>) -> Task<()> {
 		let renderer = cx.svg_renderer();
 		let input = source.clone();
 		let future = cx.background_executor().spawn(async move {

@@ -5,7 +5,7 @@ use crate::{
 	shell::agent_surface::{
 		work_board::relations::{
 			AgentSurface, Context,
-			layout::{self, Presentation},
+			layout::{Mode, Presentation},
 		},
 		workspace,
 	},
@@ -27,6 +27,7 @@ impl AgentSurface {
 					if *index == 0 { Presentation::Links } else { Presentation::Together },
 					cx,
 				);
+
 				workspace::restore_shell_focus(window, cx);
 			}),
 		)
@@ -38,19 +39,17 @@ impl AgentSurface {
 		Segmented::new(
 			"relations-layout-picker",
 			"Graph layout. Click a layout or drag between layouts.",
-			layout::Mode::ALL.into_iter().map(|mode| {
+			Mode::ALL.into_iter().map(|mode| {
 				Choice::new(
 					format!("relations-layout-{}", mode.label().to_lowercase()),
 					mode.label(),
 					format!("{} layout", mode.label()),
 				)
 			}),
-			layout::Mode::ALL
-				.iter()
-				.position(|m| *m == self.work_board.view.layout_mode)
-				.unwrap_or(0),
+			Mode::ALL.iter().position(|m| *m == self.work_board.view.layout_mode).unwrap_or(0),
 			cx.listener(|s, index: &usize, window, cx| {
-				s.switch_relation_layout(layout::Mode::ALL[*index], cx);
+				s.switch_relation_layout(Mode::ALL[*index], cx);
+
 				workspace::restore_shell_focus(window, cx);
 			}),
 		)
@@ -66,7 +65,10 @@ mod tests {
 	use gpui::MouseButton;
 
 	use crate::shell::agent_surface::work_board::{
-		relations::picker::{AgentSurface, Context, layout},
+		relations::{
+			layout,
+			picker::{AgentSurface, Context},
+		},
 		tests,
 	};
 
@@ -307,10 +309,13 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| fixture(cx));
+
 		visual.update(crate::ui_frame::draw_frame);
 		visual.run_until_parked();
+
 		let links = visual.debug_bounds("relations-mode-links").unwrap();
 		let pan = surface.read_with(visual, |s, _| s.work_board.view.pan);
+
 		visual.simulate_mouse_down(links.center(), MouseButton::Left, Default::default());
 		visual.simulate_mouse_move(
 			links.center() + gpui::point(gpui::px(60.), gpui::px(32.)),

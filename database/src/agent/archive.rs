@@ -1,7 +1,7 @@
 //! Retire conversation-local pending work after native archive confirmation.
 use rusqlite::TransactionBehavior;
 
-use crate::{SqliteStore, StoreError, agent::capacity, error};
+use crate::{SqliteStore, StoreError, agent::capacity, assistant, error};
 
 impl SqliteStore {
 	/// End local input and attention lifecycles for confirmed archived native threads.
@@ -27,7 +27,8 @@ impl SqliteStore {
 					.collect::<Result<Vec<_>, _>>().map_err(error::sqlite_error)?;
 
 				for owner in owners {
-					crate::assistant::cancel_wakes_on_archive(&tx,&owner,&thread)?;
+					assistant::cancel_wakes_on_archive(&tx,&owner,&thread)?;
+
 					// NULL means no native dispatch was attempted; an empty turn ID is
 					// a claimed delivery whose outcome must still be reconciled.
 					tx.execute("DELETE FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind='user_message' AND delivered_turn_id IS NULL AND (disposition IS NULL OR disposition='user_decision')", [&owner]).map_err(error::sqlite_error)?;
@@ -106,32 +107,41 @@ mod tests {
 		assert!(store.read_agent_async_questions("archived".into()).await.unwrap().is_empty());
 		assert_eq!(store.read_agent_async_questions("active".into()).await.unwrap().len(), 1);
 	}
+
 	#[tokio::test]
 	async fn deletion_removes_content_and_survives_reopen_without_hiding_unrelated_work() {
 		let root = tempfile::tempdir().unwrap();
 		let path = root.path().join("delete.sqlite3");
 		let store = SqliteStore::open_test(&path).unwrap();
+
 		store.with_connection(|c| {
 			for id in ["removed","kept"] {
 				c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,codex_thread_id,dispatch_state,status,created_at_micros,updated_at_micros) VALUES(?1,'goal',?1,'Keep work evidence',?1,'idle','open',1,1)",[id]).map_err(error::sqlite_error)?;
 			}
+
 			Ok(())
 		}).unwrap();
+
 		assert!(
 			store.request_agent_thread_deletion("removed".into(), "kept".into()).await.is_err()
 		);
+
 		for _ in 0..2 {
 			store.request_agent_thread_deletion("removed".into(), "removed".into()).await.unwrap();
 			store.confirm_agent_thread_deletion("removed".into()).await.unwrap();
 		}
+
 		drop(store);
+
 		let store = SqliteStore::open_test(&path).unwrap();
+
 		assert_eq!(
 			store.deleted_agent_thread_ids().await.unwrap(),
 			std::collections::HashSet::from(["removed".into()])
 		);
 		assert!(store.agent_thread_is_deleted("removed".into(), "removed".into()).await.unwrap());
 		assert!(!store.agent_thread_is_deleted("kept".into(), "kept".into()).await.unwrap());
+
 		store
 			.with_connection(|c| {
 				assert_eq!(
@@ -149,14 +159,17 @@ mod tests {
 					.map_err(error::sqlite_error)?,
 					0
 				);
+
 				c.execute(
 					"INSERT INTO agent_work_items(id,kind,title,instructions,codex_thread_id,dispatch_state,status,created_at_micros,updated_at_micros) VALUES('removed','goal','New conversation','New instructions','replacement','idle','open',1,1)",
 					[],
 				)
 				.map_err(error::sqlite_error)?;
+
 				Ok(())
 			})
 			.unwrap();
+
 		assert!(!store.deleted_agent_thread_ids().await.unwrap().contains("replacement"));
 	}
 }

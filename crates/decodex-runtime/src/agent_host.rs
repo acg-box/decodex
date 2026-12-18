@@ -12,6 +12,7 @@
 #[path = "agent_weather.rs"] mod weather;
 
 use std::{
+	env,
 	fmt::{Display, Formatter},
 	future::{self, Future},
 	path::Path,
@@ -21,6 +22,7 @@ use std::{
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use timeline::side_chat::SideChatHistory;
 use tokio::{
 	sync::{Mutex, mpsc, oneshot, watch},
 	time::{self, MissedTickBehavior},
@@ -30,37 +32,43 @@ use crate::{
 	AgentConfig, AgentCoordinator, AgentError,
 	account_observation::AccountObservationService,
 	agent::{
-		AgentInputExtras,
+		self, AgentInputExtras,
 		managed_tools::Input,
-		misalignment, native_subagents,
+		misalignment, native_subagents, registration,
 		research::{self, Events},
-		timeline,
-		timeline::media,
+		task_history, timeline,
+		timeline::{MAX_TIMELINE_BYTES, media, metrics},
+		workspace,
 	},
-	agent_app_exposure, agent_capabilities, agent_context_settings, agent_detail, agent_hooks,
-	agent_integrations, agent_live_settings, agent_memory, agent_model_settings, agent_models,
-	agent_native_goal, agent_permissions, agent_read_state,
+	agent_api_pricing, agent_app_exposure, agent_capabilities, agent_context_settings,
+	agent_detail, agent_hooks, agent_integrations, agent_item_context, agent_live_settings,
+	agent_memory, agent_model_settings, agent_models, agent_native_goal, agent_permissions,
+	agent_read_state,
 	agent_recap::Recaps,
 	agent_resources,
 	agent_sample::Samples,
 	agent_search_settings, agent_skills, agent_slots,
+	agent_titles::Titles,
 	agent_transcript::Transcripts,
 	agent_usage_estimate::{self, SourceKey},
-	agent_voice, agent_voice_settings,
+	agent_visibility, agent_voice, agent_voice_settings,
 	conversation::{AgentLaunchError, ConversationRuntime, StartAgentProcess},
 	dictation::DictationGateway,
 	mcp_login::{self, McpLoginGateway},
-	native_agents, native_config_warning,
+	native_agents, native_board, native_config_warning,
 	startup_trace::Phase,
 };
 use decodex_codex::app_server_client::{
 	AppServerClient, ClientError, ServerEvent, ThreadArchiveState,
 };
-use decodex_core::{AccountId, AccountSelectionRecovery, work::WorkCommand};
+use decodex_core::{
+	AccountId, AccountSelectionRecovery, PermissionMode,
+	work::{ThreadRegistration, WorkCommand},
+};
 use decodex_database::{
 	AgentAutomationOutcome, AgentAutomationRunReceipt, AgentDispatchState, AgentMisalignment,
-	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus,
-	EnqueueAgentEvent, SqliteStore, StoreError,
+	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkItem,
+	AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
@@ -72,12 +80,13 @@ use decodex_protocol::{
 	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
 	AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin, AgentScheduledFollowupResult,
 	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
-	AgentToolExposureSurface, AgentTranscriptRequest, AgentTranscriptResult,
-	AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest, AgentVoiceSettingsResult,
-	AgentVoiceStatus, ConversationSearchMatcher, ConversationSearchOptions, DictationRequest,
-	DictationStatus, EntityId, HistoryText, MAX_AUTOMATION_HISTORY_RUNS,
+	AgentTimelinePage, AgentTimelineResult, AgentToolExposureSurface, AgentTranscriptRequest,
+	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest,
+	AgentVoiceSettingsResult, AgentVoiceStatus, ConversationMatches, ConversationSearchMatcher,
+	ConversationSearchOptions, ConversationWorkingDirectory, DictationRequest, DictationStatus,
+	EntityId, HistoryText, ItemContextRequest, ItemContextResult, MAX_AUTOMATION_HISTORY_RUNS,
 	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, WireText,
+	McpLoginStatus, NativeBoardPage, NativeThreadPage, ResourceOwnersRequest, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -93,11 +102,6 @@ pub(crate) enum AgentHostError {
 	Registration(String),
 	Rejected(&'static str),
 	Unknown(&'static str),
-}
-fn lifecycle_writer_conflict() -> AgentHostError {
-	AgentHostError::Rejected(
-		"Another Codex client has this conversation open. Close it there and try again.",
-	)
 }
 impl Display for AgentHostError {
 	fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
@@ -120,30 +124,6 @@ enum AgentStartup {
 	Finished(Option<AgentAccountQuotaRecovery>),
 }
 
-struct ConnectError {
-	message: &'static str,
-	quota_recovery: Option<AgentAccountQuotaRecovery>,
-}
-impl From<&'static str> for ConnectError {
-	fn from(message: &'static str) -> Self {
-		Self { message, quota_recovery: None }
-	}
-}
-impl From<&AgentLaunchError> for ConnectError {
-	fn from(error: &AgentLaunchError) -> Self {
-		let quota_recovery = match error {
-			AgentLaunchError::AccountSelection(AccountSelectionRecovery::RefreshQuota) =>
-				Some(AgentAccountQuotaRecovery::Unavailable),
-			AgentLaunchError::QuotaDepleted => Some(AgentAccountQuotaRecovery::Exhausted),
-			_ => None,
-		};
-		Self {
-			message: "Agent account process is unavailable; inspect account and process readiness",
-			quota_recovery,
-		}
-	}
-}
-
 #[derive(Clone)]
 pub(crate) struct AgentHost {
 	startup: watch::Sender<AgentStartup>,
@@ -151,9 +131,9 @@ pub(crate) struct AgentHost {
 	observations: Option<AccountObservationService>,
 	recovery_cursor: Arc<Mutex<Option<String>>>,
 	prompt_edits: Reviews,
-	side_chats: timeline::side_chat::SideChatHistory,
+	side_chats: SideChatHistory,
 	recaps: Recaps,
-	titles: crate::agent_titles::Titles,
+	titles: Titles,
 	samples: Samples,
 	transcripts: Transcripts,
 	weather_cache: Arc<Mutex<Option<CachedWeather>>>,
@@ -167,42 +147,6 @@ pub(crate) struct AgentHost {
 	sender: mpsc::Sender<Request>,
 	receiver: Arc<Mutex<Option<mpsc::Receiver<Request>>>>,
 }
-fn scheduled_occurrence(
-	row: AgentScheduledFollowupReceipt,
-) -> Option<AgentScheduledFollowupOccurrence> {
-	let owner_id = EntityId::new(row.owner_id).ok()?;
-	let origin = match row.kind {
-		AgentScheduledFollowupKind::Agent => AgentScheduledFollowupOrigin::Agent { owner_id },
-		AgentScheduledFollowupKind::Assistant =>
-			AgentScheduledFollowupOrigin::Assistant { owner_id },
-		AgentScheduledFollowupKind::WorkCheck =>
-			AgentScheduledFollowupOrigin::WorkCheck { owner_id },
-	};
-	let (instruction, instruction_truncated) = row.instruction.map_or((None, false), |text| {
-		let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
-		let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
-		let truncated = redacted_or_truncated || end < safe.len();
-		safe.truncate(end);
-		(WireText::new(safe).ok(), truncated)
-	});
-	Some(AgentScheduledFollowupOccurrence {
-		occurrence_id: row.occurrence_id,
-		origin,
-		task_id: row
-			.task_id
-			.filter(|task| !decodex_core::contains_credential_material(task))
-			.and_then(|task| WireText::new(task).ok()),
-		due_at_micros: row.due_at_micros,
-		interval_seconds: row.interval_seconds,
-		instruction,
-		instruction_truncated,
-	})
-}
-
-fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
-	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
-}
-
 impl AgentHost {
 	pub(crate) fn new(store: SqliteStore, runtime: ConversationRuntime) -> Self {
 		let (sender, receiver) = mpsc::channel(32);
@@ -381,6 +325,7 @@ impl AgentHost {
 	async fn native_catalog_request(&self, method: &'static str, params: Value) -> Option<Value> {
 		if let Some((generation, client)) = self.runtime.agent_catalog_client() {
 			let raw = client.request(method, params).await.ok()?;
+
 			(self.runtime.agent_catalog_client()?.0 == generation).then_some(raw)
 		} else {
 			self.runtime.offline_catalog_request(method, params).await
@@ -391,18 +336,19 @@ impl AgentHost {
 		&self,
 		cursor: Option<&str>,
 		search: Option<&str>,
-	) -> Option<decodex_protocol::NativeThreadPage> {
-		let params = crate::agent::registration::list_params(cursor, search, 25);
-		let mut page = crate::agent::registration::page(
-			&self.native_catalog_request("thread/list", params).await?,
-		)?;
-		crate::agent::registration::name_projects(&mut page, |cursor| {
+	) -> Option<NativeThreadPage> {
+		let params = registration::list_params(cursor, search, 25);
+		let mut page =
+			registration::page(&self.native_catalog_request("thread/list", params).await?)?;
+
+		registration::name_projects(&mut page, |cursor| {
 			self.native_catalog_request(
 				"project/list",
 				serde_json::json!({"cursor":cursor, "limit":100}),
 			)
 		})
 		.await;
+
 		Some(page)
 	}
 
@@ -424,12 +370,15 @@ impl AgentHost {
 				"This conversation is now managed in Decodex. Open it there to manage it.".into()
 			);
 		}
-		let mut filter = crate::agent::registration::list_params(None, None, 1);
+
+		let mut filter = registration::list_params(None, None, 1);
+
 		filter["includedThreadIds"] = serde_json::json!([thread]);
+
 		let target = serde_json::json!({"threadId":thread});
 		let eligible = |raw: &Value, thread: &str| {
 			raw["data"].as_array().and_then(|rows| rows.first()).is_some_and(|r| {
-				crate::agent::registration::candidate(r).is_some_and(|c| c.thread_id == thread)
+				registration::candidate(r).is_some_and(|c| c.thread_id == thread)
 					&& r["status"]["type"] != "active"
 			})
 		};
@@ -439,17 +388,20 @@ impl AgentHost {
 		let uncertain = AgentHostError::Unknown(
 			"Codex did not confirm the change. Refresh the conversation list before retrying.",
 		);
+
 		if let Some((_, client)) = self.runtime.agent_catalog_client() {
 			let raw = client
 				.request("thread/list", filter)
 				.await
 				.map_err(|_| "Could not verify the current conversation.")?;
+
 			if !eligible(&raw, thread) {
 				return Err(unavailable);
 			}
+
 			client.request(method, target).await.map_err(|e| {
 				if matches!(
-					crate::agent::thread_mutation_error(e, thread),
+					agent::thread_mutation_error(e, thread),
 					AgentError::ThreadOwnedElsewhere { .. }
 				) {
 					lifecycle_writer_conflict()
@@ -459,9 +411,11 @@ impl AgentHost {
 			})?;
 		} else {
 			let id = thread.to_owned();
+
 			self.runtime
 				.thread_metadata(move |child, _| {
 					let raw = child.catalog_request("thread/list", filter)?;
+
 					Some(if eligible(&raw, &id) {
 						child.catalog_request(method, target).map(|_| ()).ok_or(uncertain)
 					} else {
@@ -472,16 +426,15 @@ impl AgentHost {
 				.ok_or("Could not verify the current conversation.")?
 				.1?;
 		}
+
 		Ok(thread.into())
 	}
 
-	pub(crate) async fn pinned_threads(
-		&self,
-		cursor: Option<&str>,
-	) -> Option<decodex_protocol::NativeThreadPage> {
-		use crate::agent::registration::{catalog_page, pinned_params, thread_summary};
-		let raw = self.native_catalog_request("thread/list", pinned_params(cursor)).await?;
-		catalog_page(&raw, thread_summary)
+	pub(crate) async fn pinned_threads(&self, cursor: Option<&str>) -> Option<NativeThreadPage> {
+		let raw =
+			self.native_catalog_request("thread/list", registration::pinned_params(cursor)).await?;
+
+		registration::catalog_page(&raw, crate::agent::registration::thread_summary)
 	}
 
 	pub(crate) async fn search_conversation(
@@ -491,9 +444,10 @@ impl AgentHost {
 		term: &str,
 		options: ConversationSearchOptions,
 		cursor: Option<&str>,
-	) -> Option<decodex_protocol::ConversationMatches> {
+	) -> Option<ConversationMatches> {
 		let matcher =
 			(!options.is_default()).then(|| ConversationSearchMatcher::new(term, options));
+
 		time::timeout(
 			Duration::from_secs(25),
 			self.search_conversation_pages(work, thread, term, matcher.as_ref(), cursor),
@@ -509,27 +463,29 @@ impl AgentHost {
 		term: &str,
 		matcher: Option<&ConversationSearchMatcher>,
 		cursor: Option<&str>,
-	) -> Option<decodex_protocol::ConversationMatches> {
+	) -> Option<ConversationMatches> {
 		// A selective match can discard every occurrence in a native page. Carry a continuation
 		// instead of scanning arbitrary history in a single request.
 		const MAX_NATIVE_PAGES: usize = 3;
+
 		let (mut native, mut native_cursor) = self.history_context(work, thread, cursor).await?;
+
 		for page_number in 1..=MAX_NATIVE_PAGES {
 			let source = self.timeline_source(work, &native).await?;
 			let args = serde_json::json!({"searchTerm":term, "cursor":native_cursor});
 			let mut value =
-				crate::agent::task_history::native_history_search(&source.client, &args, &native)
-					.await
-					.ok()?;
+				task_history::native_history_search(&source.client, &args, &native).await.ok()?;
 			let after = self.timeline_source(work, &native).await?;
-			if !crate::agent_usage_estimate::same_owner(&source, &after) {
+
+			if !agent_usage_estimate::same_owner(&source, &after) {
 				return None;
 			}
+
 			if let Some(matcher) = matcher {
 				conversation_search::retain_matching(&mut value, matcher)?;
 			}
-			let mut page: decodex_protocol::ConversationMatches =
-				serde_json::from_value(value).ok()?;
+
+			let mut page: ConversationMatches = serde_json::from_value(value).ok()?;
 			let next = match page.next_cursor.take() {
 				Some(cursor) => Some((native.clone(), Some(cursor.as_str().to_owned()))),
 				None => self
@@ -539,25 +495,24 @@ impl AgentHost {
 					.ok()?
 					.map(|id| (id, None)),
 			};
+
 			if !page.data.is_empty() || next.is_none() || page_number == MAX_NATIVE_PAGES {
 				page.next_cursor = next
-					.map(|(n, c)| {
-						decodex_protocol::WireText::new(context_cursor(thread, &n, c.as_deref()))
-					})
+					.map(|(n, c)| WireText::new(context_cursor(thread, &n, c.as_deref())))
 					.transpose()
 					.ok()?;
+
 				return Some(page);
 			}
+
 			(native, native_cursor) = next?;
 		}
+
 		None
 	}
 
-	pub(crate) async fn item_context(
-		&self,
-		request: &decodex_protocol::ItemContextRequest,
-	) -> decodex_protocol::ItemContextResult {
-		crate::agent_item_context::read(
+	pub(crate) async fn item_context(&self, request: &ItemContextRequest) -> ItemContextResult {
+		agent_item_context::read(
 			|| self.timeline_source(request.work_id.as_str(), request.thread_id.as_str()),
 			request,
 		)
@@ -566,7 +521,7 @@ impl AgentHost {
 
 	pub(crate) async fn resource_owners(
 		&self,
-		request: &decodex_protocol::ResourceOwnersRequest,
+		request: &ResourceOwnersRequest,
 	) -> decodex_protocol::ResourceOwnersResult {
 		let unavailable = decodex_protocol::ResourceOwnersResult::Unavailable;
 		let Some((generation, client)) = self.runtime.agent_catalog_client() else {
@@ -574,10 +529,11 @@ impl AgentHost {
 		};
 		let result = time::timeout(
 			Duration::from_secs(20),
-			crate::agent_resources::owners(&self.store, &client, request, generation.as_str()),
+			agent_resources::owners(&self.store, &client, request, generation.as_str()),
 		)
 		.await
 		.unwrap_or(unavailable);
+
 		if self.runtime.agent_catalog_client().is_some_and(|(current, _)| current == generation) {
 			result
 		} else {
@@ -619,9 +575,12 @@ impl AgentHost {
 	) {
 		let Ok(deleted) = self.store.deleted_agent_thread_ids().await else {
 			snapshot.connection_initializing = true;
+
 			return;
 		};
-		crate::agent_visibility::retain_active(snapshot, &deleted);
+
+		agent_visibility::retain_active(snapshot, &deleted);
+
 		let Some((generation, client)) = self.runtime.agent_catalog_client() else {
 			// No native connection is not evidence that retained threads are active.
 			self.archive_visibility.lock().await.project_view(snapshot, include_archived);
@@ -730,7 +689,7 @@ impl AgentHost {
 		}
 	}
 
-	pub(crate) async fn runtime_source(&self) -> Option<decodex_protocol::EntityId> {
+	pub(crate) async fn runtime_source(&self) -> Option<EntityId> {
 		let (generation, account, revision, client) = self.runtime.agent_usage_source().await?;
 
 		if !self.archive_visibility.lock().await.ready_for(generation.as_str()) {
@@ -747,7 +706,7 @@ impl AgentHost {
 		let digest =
 			Sha256::digest(value).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
 
-		decodex_protocol::EntityId::new(digest).ok()
+		EntityId::new(digest).ok()
 	}
 
 	pub(crate) async fn usage_estimate(&self, work: &str) -> AgentUsageEstimateResult {
@@ -768,11 +727,13 @@ impl AgentHost {
 			})
 		};
 		let native = agent_usage_estimate::read(&source).await;
+
 		if matches!(&native, AgentUsageEstimateResult::Available { estimate, .. }
 			if estimate.reported_usd_micros().is_some())
 		{
 			return native;
 		}
+
 		let Some(before) = source().await else { return native };
 		let Ok((rows, truncated)) =
 			self.store.read_agent_cost_observations(work.into(), before.key.thread.clone()).await
@@ -781,23 +742,25 @@ impl AgentHost {
 		};
 		let catalog = self.api_prices.snapshot().await;
 		let Some(estimate) =
-			crate::agent_api_pricing::calculate(&catalog, &before.key.thread, &rows, truncated)
+			agent_api_pricing::calculate(&catalog, &before.key.thread, &rows, truncated)
 		else {
 			return native;
 		};
+
 		if source().await.is_none_or(|after| before.key != after.key) {
 			return AgentUsageEstimateResult::Unavailable;
 		}
-		let (Ok(work_id), Ok(account_id)) = (
-			decodex_protocol::EntityId::new(work),
-			decodex_protocol::EntityId::new(before.key.account.as_str()),
-		) else {
+
+		let (Ok(work_id), Ok(account_id)) =
+			(EntityId::new(work), EntityId::new(before.key.account.as_str()))
+		else {
 			return AgentUsageEstimateResult::Unavailable;
 		};
+
 		AgentUsageEstimateResult::ApiEstimate {
 			work_id,
 			account_id,
-			observed_at_micros: crate::agent_api_pricing::now(),
+			observed_at_micros: agent_api_pricing::now(),
 			estimate,
 		}
 	}
@@ -905,7 +868,7 @@ impl AgentHost {
 		thread: &str,
 		review: &str,
 		profile: &str,
-		mode: Option<decodex_core::PermissionMode>,
+		mode: Option<PermissionMode>,
 		key: &str,
 	) -> Result<String, AgentHostError> {
 		agent_permissions::write(
@@ -945,11 +908,7 @@ impl AgentHost {
 
 	async fn set_app_tool_exposure(
 		&self,
-		identity: (
-			&decodex_protocol::EntityId,
-			&decodex_protocol::WireText,
-			&decodex_protocol::WireText,
-		),
+		identity: (&EntityId, &WireText, &WireText),
 		omit: Option<Vec<AgentToolExposureSurface>>,
 		attempt: &str,
 	) -> Result<String, AgentHostError> {
@@ -986,11 +945,7 @@ impl AgentHost {
 
 	async fn set_live_settings(
 		&self,
-		ids: (
-			&decodex_protocol::EntityId,
-			&decodex_protocol::EntityId,
-			&decodex_protocol::WireText,
-		),
+		ids: (&EntityId, &EntityId, &WireText),
 		edit: crate::agent_live_settings::LiveEdit,
 		key: &str,
 	) -> Result<String, AgentHostError> {
@@ -1017,7 +972,7 @@ impl AgentHost {
 		&self,
 		work: &str,
 		thread: &str,
-	) -> Option<decodex_protocol::WireText> {
+	) -> Option<WireText> {
 		let before = self.timeline_source(work, thread).await?;
 		let directory = self.runtime.agent_input_directory(&before.key.generation)?;
 
@@ -1040,7 +995,7 @@ impl AgentHost {
 			return None;
 		}
 
-		decodex_protocol::WireText::new(directory).ok()
+		WireText::new(directory).ok()
 	}
 
 	pub(crate) async fn model_settings(&self, work: &str) -> AgentModelSettingsResult {
@@ -1078,6 +1033,7 @@ impl AgentHost {
 		if self.store.agent_thread_is_deleted(work.into(), thread.into()).await.ok()? {
 			return None;
 		}
+
 		let (generation, account, revision, client) = self.runtime.agent_usage_source().await?;
 		let owner = self.store.get_agent_work_item(work.into()).await.ok()?;
 
@@ -1114,13 +1070,15 @@ impl AgentHost {
 	) -> Option<decodex_protocol::MissingChatFolder> {
 		let thread = self.store.get_agent_work_item(work.into()).await.ok()?.codex_thread_id?;
 		let (generation, client) = self.runtime.agent_catalog_client()?;
-		let cwd = crate::agent::workspace::missing_folder(&client, &thread, true).await?;
+		let cwd = workspace::missing_folder(&client, &thread, true).await?;
+
 		if self.runtime.agent_catalog_client()?.0 != generation {
 			return None;
 		}
+
 		Some(decodex_protocol::MissingChatFolder {
-			thread_id: decodex_protocol::EntityId::new(thread).ok()?,
-			cwd: decodex_protocol::ConversationWorkingDirectory::new(cwd).ok()?,
+			thread_id: EntityId::new(thread).ok()?,
+			cwd: ConversationWorkingDirectory::new(cwd).ok()?,
 		})
 	}
 
@@ -1129,22 +1087,23 @@ impl AgentHost {
 		work: &str,
 		thread: &str,
 		cursor: Option<&str>,
-	) -> decodex_protocol::AgentTimelineResult {
-		use decodex_protocol::AgentTimelineResult;
+	) -> AgentTimelineResult {
 		let mut result = if let Some(page) = self.side_chats.page(thread, cursor) {
 			let (Ok(mut page), Some(source)) = (page, self.timeline_source(work, thread).await)
 			else {
 				return AgentTimelineResult::Unavailable;
 			};
-			if timeline::metrics::enrich_contents(&self.store, work, thread, page.items.iter_mut())
+
+			if metrics::enrich_contents(&self.store, work, thread, page.items.iter_mut())
 				.await
 				.is_err()
 			{
 				return AgentTimelineResult::Unavailable;
 			}
+
 			AgentTimelineResult::Saved {
-				work_id: decodex_protocol::EntityId::new(work).expect("validated Work identity"),
-				account_id: decodex_protocol::EntityId::new(source.key.account.as_str())
+				work_id: EntityId::new(work).expect("validated Work identity"),
+				account_id: EntityId::new(source.key.account.as_str())
 					.expect("validated account identity"),
 				thread_id: thread.into(),
 				items: page.items,
@@ -1156,9 +1115,10 @@ impl AgentHost {
 			self.assistant_timeline(work, thread, cursor).await
 		};
 
-		if let decodex_protocol::AgentTimelineResult::Available { page, .. } = &mut result {
+		if let AgentTimelineResult::Available { page, .. } = &mut result {
 			self.enrich_timeline_weather(page).await;
 		}
+
 		self.enrich_timeline_spend(work, &mut result).await;
 
 		result
@@ -1180,9 +1140,11 @@ impl AgentHost {
 			before.client.thread_read(serde_json::json!({"threadId":thread})),
 		)
 		.await;
+
 		if !matches!(metadata, Ok(Ok(value)) if value["thread"]["id"] == thread) {
 			return AgentScheduledFollowupResult::Unavailable;
 		}
+
 		let rows = self
 			.store
 			.read_agent_scheduled_followup_occurrences(
@@ -1193,15 +1155,19 @@ impl AgentHost {
 				MAX_SCHEDULED_FOLLOWUP_OCCURRENCES + 1,
 			)
 			.await;
+
 		if self.timeline_source(work, thread).await.is_none_or(|after| after.key != before.key) {
 			return AgentScheduledFollowupResult::Unavailable;
 		}
+
 		let Ok(rows) = rows else {
 			return AgentScheduledFollowupResult::Unavailable;
 		};
+
 		if rows.is_empty() && after.is_none() {
 			return AgentScheduledFollowupResult::Unavailable;
 		}
+
 		let next_after = (rows.len() > MAX_SCHEDULED_FOLLOWUP_OCCURRENCES)
 			.then(|| rows[MAX_SCHEDULED_FOLLOWUP_OCCURRENCES - 1].occurrence_id);
 		let Some(occurrences) = rows
@@ -1219,20 +1185,23 @@ impl AgentHost {
 			occurrences,
 			next_after,
 		};
-		while !serde_json::to_vec(&result)
-			.is_ok_and(|bytes| bytes.len() <= timeline::MAX_TIMELINE_BYTES)
-		{
+
+		while !serde_json::to_vec(&result).is_ok_and(|bytes| bytes.len() <= MAX_TIMELINE_BYTES) {
 			let AgentScheduledFollowupResult::Available { occurrences, next_after, .. } =
 				&mut result
 			else {
 				return AgentScheduledFollowupResult::Unavailable;
 			};
+
 			occurrences.pop();
+
 			let Some(last) = occurrences.last() else {
 				return AgentScheduledFollowupResult::Unavailable;
 			};
+
 			*next_after = Some(last.occurrence_id);
 		}
+
 		result
 	}
 
@@ -1245,6 +1214,7 @@ impl AgentHost {
 		else {
 			return AgentAutomationHistoryResult::Unavailable;
 		};
+
 		Self::automation_history_page(rows)
 	}
 
@@ -1256,6 +1226,7 @@ impl AgentHost {
 		if !schedule.is_valid() {
 			return AgentAutomationHistoryResult::Unavailable;
 		}
+
 		let kind = match &schedule.origin {
 			AgentScheduledFollowupOrigin::Agent { .. } => AgentScheduledFollowupKind::Agent,
 			AgentScheduledFollowupOrigin::Assistant { .. } => AgentScheduledFollowupKind::Assistant,
@@ -1273,6 +1244,7 @@ impl AgentHost {
 		else {
 			return AgentAutomationHistoryResult::Unavailable;
 		};
+
 		Self::automation_history_page(rows)
 	}
 
@@ -1291,6 +1263,7 @@ impl AgentHost {
 					AgentAutomationOutcome::Failed => AgentAutomationRunStatus::Failed,
 					AgentAutomationOutcome::Interrupted => AgentAutomationRunStatus::Interrupted,
 				};
+
 				Some(AgentAutomationRun {
 					work_id: EntityId::new(row.work_id).ok()?,
 					thread_id: EntityId::new(row.thread_id).ok()?,
@@ -1304,16 +1277,19 @@ impl AgentHost {
 			return AgentAutomationHistoryResult::Unavailable;
 		};
 		let mut result = AgentAutomationHistoryResult::Available { runs, next_before };
-		while !serde_json::to_vec(&result)
-			.is_ok_and(|bytes| bytes.len() <= timeline::MAX_TIMELINE_BYTES)
-		{
+
+		while !serde_json::to_vec(&result).is_ok_and(|bytes| bytes.len() <= MAX_TIMELINE_BYTES) {
 			let AgentAutomationHistoryResult::Available { runs, next_before } = &mut result else {
 				return AgentAutomationHistoryResult::Unavailable;
 			};
+
 			runs.pop();
+
 			let Some(last) = runs.last() else { return AgentAutomationHistoryResult::Unavailable };
+
 			*next_before = Some(last.occurrence.occurrence_id);
 		}
+
 		result
 	}
 
@@ -1329,12 +1305,14 @@ impl AgentHost {
 		};
 		let (root, native, cursor): (String, String, Option<String>) =
 			serde_json::from_str(encoded).ok()?;
+
 		if root != thread
 			|| (native != thread
 				&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native))
 		{
 			return None;
 		}
+
 		Some((native, cursor))
 	}
 
@@ -1344,8 +1322,7 @@ impl AgentHost {
 		work: &str,
 		thread: &str,
 		cursor: Option<&str>,
-	) -> decodex_protocol::AgentTimelineResult {
-		use decodex_protocol::AgentTimelineResult;
+	) -> AgentTimelineResult {
 		if self
 			.store
 			.previous_agent_context(work.into(), thread.into())
@@ -1362,12 +1339,14 @@ impl AgentHost {
 			)
 			.await;
 		}
+
 		let Some((mut native, mut native_cursor)) =
 			self.history_context(work, thread, cursor).await
 		else {
 			return AgentTimelineResult::Unavailable;
 		};
-		let mut combined: Option<decodex_protocol::AgentTimelinePage> = None;
+		let mut combined: Option<AgentTimelinePage> = None;
+
 		loop {
 			let result = timeline::read(
 				Some(&self.store),
@@ -1384,14 +1363,19 @@ impl AgentHost {
 					Err(_) => return AgentTimelineResult::Unavailable,
 				};
 			let offset = metadata.and_then(|m| m["timelineOffset"].as_u64()).unwrap_or(0);
+
 			for entry in &mut page.entries {
 				let Some(position) = entry.position.checked_add(offset) else {
 					return AgentTimelineResult::Unavailable;
 				};
+
 				entry.position = position;
+
 				page.source_threads.insert(position, native.clone());
 			}
+
 			page.thread_id = thread.into();
+
 			let previous =
 				match self.store.previous_agent_context(work.into(), native.clone()).await {
 					Ok(p) => p,
@@ -1402,7 +1386,9 @@ impl AgentHost {
 				.as_ref()
 				.map(|c| (native.clone(), Some(c.clone())))
 				.or_else(|| previous.map(|p| (p, None)));
+
 			page.next_cursor = next.as_ref().map(|(n, c)| context_cursor(thread, n, c.as_deref()));
+
 			if let Some(newer) = combined.as_mut() {
 				page.entries.append(&mut newer.entries);
 				page.observed_activities.append(&mut newer.observed_activities);
@@ -1410,31 +1396,39 @@ impl AgentHost {
 				page.source_threads.append(&mut newer.source_threads);
 				page.terminal_turns.append(&mut newer.terminal_turns);
 				page.scheduled_followup_turns.append(&mut newer.scheduled_followup_turns);
+
 				page.safety_buffering_turn_id = newer.safety_buffering_turn_id.take();
 				page.thread_token_total = newer.thread_token_total;
 				page.thread_token_breakdown = newer.thread_token_breakdown;
 				page.thread_metrics = newer.thread_metrics.take();
 			}
+
 			// Preserve the existing bounded wire-page contract after joining contexts.
 			if !timeline::timeline_page_fits(&page) {
 				if page.terminal_turns.is_empty() && page.scheduled_followup_turns.is_empty() {
 					return AgentTimelineResult::CapacityExceeded;
 				}
+
 				page.terminal_turns.clear();
 				page.scheduled_followup_turns.clear();
+
 				if !timeline::timeline_page_fits(&page) {
 					return AgentTimelineResult::CapacityExceeded;
 				}
 			}
+
 			let fill = page.entries.len() < 30
 				&& native_cursor.is_none()
 				&& next.as_ref().is_some_and(|(_, c)| c.is_none());
+
 			if !fill {
 				return AgentTimelineResult::Available { work_id, account_id, page };
 			}
+
 			let Some((n, c)) = next else {
 				return AgentTimelineResult::Available { work_id, account_id, page };
 			};
+
 			combined = Some(page);
 			native = n;
 			native_cursor = c;
@@ -1544,7 +1538,7 @@ impl AgentHost {
 		work: &str,
 		root: &str,
 		after: i64,
-	) -> Option<decodex_protocol::NativeBoardPage> {
+	) -> Option<NativeBoardPage> {
 		let (generation, client) = self.runtime.agent_catalog_client()?;
 		let owns_tree = async || {
 			self.store
@@ -1552,10 +1546,13 @@ impl AgentHost {
 				.await
 				.is_ok_and(|item| item.codex_thread_id.as_deref() == Some(root))
 		};
+
 		if after < 0 || !owns_tree().await {
 			return None;
 		}
-		let page = crate::native_board::read(&client, root, after).await?;
+
+		let page = native_board::read(&client, root, after).await?;
+
 		(owns_tree().await && self.runtime.agent_catalog_client()?.0 == generation).then_some(page)
 	}
 
@@ -1681,7 +1678,9 @@ impl AgentHost {
 			if let Err(error) = self.store.retire_expired_side_chats(None).await {
 				eprintln!("Could not retire expired side chats: {error}");
 			}
+
 			let _ = self.store.retire_unstarted_assistant_configuration_notice().await;
+
 			active = self.restore().await;
 
 			self.research_update(research_directory.as_deref(), None, true, &mut active).await;
@@ -1697,6 +1696,7 @@ impl AgentHost {
 						if active.is_none() {
 							// A newly available account ends quota backoff immediately.
 							recovery.next = tokio::time::Instant::now();
+
 							recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
 						} else {
 							self.rotate_exhausted(&mut active).await;
@@ -1732,12 +1732,16 @@ impl AgentHost {
 								if let Some((_, agent, _)) = active.as_mut() {
 									agent.finish_managed_tool(call).await;
 								}
+
 								continue;
 							}
 						};
 						let terminal = matches!(&event, ServerEvent::Notification { method, .. } if method == "turn/completed");
+
 						self.handle_native_event(Some(event), &mut active, &mut recovery).await;
+
 						if terminal { self.rotate_exhausted(&mut active).await; }
+
 						recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
 					},
 					_ = tick.tick() => {
@@ -1770,6 +1774,14 @@ impl AgentHost {
 			_ = drive => {},
 		}
 
+		self.close_agent_sessions(requests, active).await;
+	}
+
+	async fn close_agent_sessions(
+		self,
+		mut requests: mpsc::Receiver<Request>,
+		active: Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+	) {
 		self.recaps.stop();
 		self.titles.stop();
 		requests.close();
@@ -1814,8 +1826,8 @@ impl AgentHost {
 	) {
 		if let Some((root, agent, _)) = active.as_mut() {
 			agent.pause_dispatch(self.runtime.agent_account_exhausted(root).await);
-			let quota_refresh = agent.quota_refresh_after();
 
+			let quota_refresh = agent.quota_refresh_after();
 			let closed = event.is_none() || matches!(&event, Some(ServerEvent::Closed(_)));
 
 			if closed {
@@ -1827,7 +1839,6 @@ impl AgentHost {
 				self.recaps.observe(event);
 				self.titles.observe(event);
 			}
-
 			if let Some(event) = event.as_ref()
 				&& let Some(generation) = agent.native_generation()
 			{
@@ -1883,6 +1894,7 @@ impl AgentHost {
 						.await;
 				}
 			}
+
 			if agent.quota_refresh_after() != quota_refresh
 				&& let Some(observations) = &self.observations
 			{
@@ -1923,6 +1935,7 @@ impl AgentHost {
 					)
 					.await?;
 			}
+
 			if active.is_none() {
 				let AgentVoiceRequest::Start { work_id, options, .. } = &request else {
 					return Err(AgentError::Invalid("Agent is reconnecting".into()));
@@ -1937,13 +1950,16 @@ impl AgentHost {
 				let (config, account) = settings.ok_or_else(|| {
 					AgentError::Invalid("Voice could not load this conversation's settings.".into())
 				})?;
+
 				*active = Some(
 					self.connect(&root.id, format!("voice-{id}"), config, account, None)
 						.await
 						.map_err(|error| AgentError::Invalid(error.message.into()))?,
 				);
 			}
+
 			let (_, agent, _) = active.as_mut().expect("voice connection prepared");
+
 			agent.voice_request(request).await
 		})
 		.await
@@ -1955,6 +1971,7 @@ impl AgentHost {
 			if let Some((_, agent, _)) = active {
 				let _ = agent.discard_empty_conversation_drafts().await;
 			}
+
 			if speech {
 				self.voice.notice(&id, "Read-aloud could not be confirmed. It was not retried.");
 
@@ -2006,14 +2023,17 @@ impl AgentHost {
 			&& self.runtime.agent_quota_observed_after(root, after).await
 		{
 			agent.quota_refreshed();
+
 			refreshed = true;
 		}
 
 		agent.pause_dispatch(exhausted);
+
 		if !exhausted {
 			if refreshed {
 				self.record_delivery(root, agent.wake_pending().await).await;
 			}
+
 			return;
 		}
 		if agent.quota_refresh_after().is_some() {
@@ -2041,7 +2061,7 @@ impl AgentHost {
 
 	async fn accept_message(
 		&self,
-		root_id: &decodex_protocol::EntityId,
+		root_id: &EntityId,
 		text: &HistoryText,
 		key: &str,
 		input_options: Option<&Value>,
@@ -2070,7 +2090,7 @@ impl AgentHost {
 
 	async fn cancel_capacity_retry(
 		&self,
-		work_id: decodex_protocol::EntityId,
+		work_id: EntityId,
 		event_id: i64,
 	) -> Result<String, AgentHostError> {
 		self.store
@@ -2082,11 +2102,7 @@ impl AgentHost {
 	}
 
 	async fn skip_question(
-		identity: (
-			&decodex_protocol::EntityId,
-			&decodex_protocol::WireText,
-			&decodex_protocol::WireText,
-		),
+		identity: (&EntityId, &WireText, &WireText),
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		let (work, thread, question) =
@@ -2156,8 +2172,8 @@ impl AgentHost {
 
 	async fn continue_reviewed_misalignment(
 		&self,
-		work_id: decodex_protocol::EntityId,
-		review_id: decodex_protocol::WireText,
+		work_id: EntityId,
+		review_id: WireText,
 		key: &str,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
@@ -2452,6 +2468,7 @@ impl AgentHost {
 						)
 					},
 				)?;
+
 				Ok(agent_id.as_str().into())
 			},
 			AgentActionDto::CancelWake { agent_id, wake_id } => {
@@ -2461,6 +2478,7 @@ impl AgentHost {
 					.map_err(|_| {
 						AgentHostError::Rejected("Could not cancel the scheduled duty.")
 					})?;
+
 				Ok(agent_id.as_str().into())
 			},
 			AgentActionDto::ManageAssistant { agent_id, command } => {
@@ -2476,6 +2494,7 @@ impl AgentHost {
 							)
 						})?;
 				}
+
 				Ok(agent_id.as_str().into())
 			},
 			AgentActionDto::SetProjectLead { project_id, agent_id } => {
@@ -2541,6 +2560,7 @@ impl AgentHost {
 		match action {
 			AgentActionDto::ArchiveConversation { work_id, thread_id } => {
 				let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+
 				agent.archive_conversation(work_id.as_str(), thread_id.as_str()).await.map_err(
 					|error| match error {
 						AgentError::ThreadOwnedElsewhere { .. } => lifecycle_writer_conflict(),
@@ -2554,6 +2574,7 @@ impl AgentHost {
 					},
 				)?;
 				self.archive_visibility.lock().await.confirm_archived(thread_id.as_str());
+
 				Ok(work_id.as_str().into())
 			},
 			AgentActionDto::DeleteConversation { work_id, thread_id } =>
@@ -2570,6 +2591,7 @@ impl AgentHost {
 				// Restoration has exact native readback. Publish it immediately instead
 				// of leaving the restored node hidden for the next polling interval.
 				let mut visibility = self.archive_visibility.lock().await;
+
 				visibility.confirm_active(thread_id.as_str());
 
 				Ok(work_id.as_str().into())
@@ -2592,6 +2614,7 @@ impl AgentHost {
 		} else {
 			agent.delete_archived_thread(work, thread).await
 		};
+
 		result.map_err(|error| match error {
 			AgentError::HasManagedConversations => AgentHostError::Rejected(
 				"Delete the managed conversations before deleting their agent.",
@@ -2602,9 +2625,11 @@ impl AgentHost {
 			),
 			_ => AgentHostError::Unknown("Deletion is not confirmed. Refresh before trying again."),
 		})?;
+
 		if active.as_ref().is_some_and(|(root, _, _)| root == work) {
 			*active = None;
 		}
+
 		Ok(work.into())
 	}
 
@@ -2741,6 +2766,7 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		let (_, agent, _) = active.as_mut().ok_or("Connect to Codex to restore this folder.")?;
+
 		agent.restore_chat_folder(work, missing, cwd).await.map_err(|error| match error {
 			AgentError::Rejected(_) => AgentHostError::Rejected(
 				"The conversation or folder changed. Reopen it and choose an available folder.",
@@ -2749,6 +2775,7 @@ impl AgentHost {
 				"The folder change could not be confirmed. Refresh this conversation.",
 			),
 		})?;
+
 		Ok(work.into())
 	}
 
@@ -2759,16 +2786,18 @@ impl AgentHost {
 	) -> Result<String, AgentHostError> {
 		let params = serde_json::json!({"threadId":thread,
 					"sectionId":pinned.then_some(crate::agent::registration::PINNED_SECTION)});
+
 		self.native_catalog_request("thread/section/move", params).await.ok_or(
 			AgentHostError::Unknown("Could not confirm the change. Check Pinned before retrying."),
 		)?;
+
 		Ok(thread.into())
 	}
 
 	async fn register_catalog_thread(
 		&self,
 		thread: &str,
-		relation: decodex_core::work::ThreadRegistration,
+		relation: ThreadRegistration,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		let result = if let Some((_, agent, _)) = active {
@@ -2776,6 +2805,7 @@ impl AgentHost {
 		} else {
 			self.register_offline_thread(thread, relation, active).await
 		};
+
 		result.map_err(|e| match e {
 			AgentError::Rejected(reason) | AgentError::Store(reason) =>
 				AgentHostError::Registration(reason),
@@ -2783,6 +2813,7 @@ impl AgentHost {
 				"Could not adopt the conversation. Refresh the Codex conversation list and try again.",
 			),
 		})?;
+
 		Ok(thread.into())
 	}
 
@@ -2873,8 +2904,10 @@ impl AgentHost {
 					"Could not restore this conversation on the current connection.",
 				)
 			})?;
+
 			return Ok(work_id.into());
 		}
+
 		native_agents::prepare(&self.store, &client, work_id, thread_id, generation.as_str())
 			.await
 			.map_err(AgentHostError::Rejected)?;
@@ -2895,14 +2928,15 @@ impl AgentHost {
 		match action {
 			AgentActionDto::CreateAssistant { agent_id } => {
 				let now = now();
-				let assistant = self.store.create_assistant(decodex_database::AgentWorkItem {
+				let assistant = self.store.create_assistant(AgentWorkItem {
 					id: agent_id.as_str().into(), parent_goal_id: None,
-					kind: decodex_database::AgentWorkKind::Goal, title: "Assistant".into(),
+					kind: AgentWorkKind::Goal, title: "Assistant".into(),
 					instructions: "Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into(),
-					codex_thread_id: None, status: decodex_database::AgentWorkStatus::Wait,
-					dispatch_state: decodex_database::AgentDispatchState::Idle, active_turn_id: None,
+					codex_thread_id: None, status: AgentWorkStatus::Wait,
+					dispatch_state: AgentDispatchState::Idle, active_turn_id: None,
 					next_check_at_micros: None, created_at_micros: now, updated_at_micros: now,
 				}).await.map_err(|_| "Assistant could not be set up")?;
+
 				Ok(assistant.id)
 			},
 			AgentActionDto::DiscardEmptyWork { work_id } => {
@@ -2928,6 +2962,7 @@ impl AgentHost {
 				}),
 			AgentActionDto::DeleteProject { project_id } => {
 				let client = self.runtime.agent_catalog_client().map(|(_, client)| client);
+
 				AgentCoordinator::delete_project(&self.store, client.as_ref(), project_id.as_str())
 					.await
 					.map_err(|_| {
@@ -2935,6 +2970,7 @@ impl AgentHost {
 							"Project deletion is not confirmed. Refresh before trying again.",
 						)
 					})?;
+
 				Ok(project_id.as_str().into())
 			},
 			AgentActionDto::NewConversation {
@@ -2950,8 +2986,8 @@ impl AgentHost {
 				validate_attachments(&attachments)?;
 
 				let options = serde_json::json!({"cwd":cwd,"execution":execution,"permissionMode":permission_mode,"attachments":attachments,"taskReferences":task_references});
-
 				let input = user_input(work_id.as_str(), key, text.as_str(), Some(&options));
+
 				AgentCoordinator::create_conversation(
 					&self.store,
 					work_id.as_str(),
@@ -3006,8 +3042,8 @@ impl AgentHost {
 
 	async fn accept_automation_result(
 		&self,
-		work_id: decodex_protocol::EntityId,
-		source_event_id: decodex_protocol::WireText,
+		work_id: EntityId,
+		source_event_id: WireText,
 		payload: HistoryText,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
@@ -3238,7 +3274,7 @@ impl AgentHost {
 				root_id: root.into(),
 				working_directory: process_directory
 					.or_else(|| config.cwd.clone())
-					.or_else(|| std::env::var("HOME").ok())
+					.or_else(|| env::var("HOME").ok())
 					.ok_or("The account process needs a home directory")?,
 				account_id,
 			})
@@ -3300,10 +3336,14 @@ impl AgentHost {
 			.is_err()
 		{
 			let _ = self.runtime.close_agent_connection(root).await;
+
 			return Err("Could not retire expired side chats".into());
 		}
+
 		self.side_chats.clear();
+
 		coordinator.side_chats = self.side_chats.clone();
+
 		coordinator.bind_native_generation(connection.process_generation_id.clone());
 		coordinator.attach_voice_host(
 			connection.process_generation_id.as_str().into(),
@@ -3324,6 +3364,7 @@ impl AgentHost {
 			Ok(active) => Some(active),
 			Err(error) => {
 				self.startup.send_replace(AgentStartup::Finished(error.quota_recovery));
+
 				None
 			},
 		}
@@ -3389,11 +3430,13 @@ impl AgentHost {
 		let mut active = connected?;
 		let phase = Phase::new("recover_persisted");
 		let recovery = active.1.recover_persisted().await;
+
 		if active.1.quota_refresh_after().is_some()
 			&& let Some(observations) = &self.observations
 		{
 			observations.request_refresh();
 		}
+
 		let _ = self
 			.store
 			.record_agent_recovery(
@@ -3418,6 +3461,32 @@ impl AgentHost {
 		self.record_delivery(&root.id, active.1.wake_pending().await).await;
 
 		Ok(active)
+	}
+}
+
+struct ConnectError {
+	message: &'static str,
+	quota_recovery: Option<AgentAccountQuotaRecovery>,
+}
+impl From<&'static str> for ConnectError {
+	fn from(message: &'static str) -> Self {
+		Self { message, quota_recovery: None }
+	}
+}
+
+impl From<&AgentLaunchError> for ConnectError {
+	fn from(error: &AgentLaunchError) -> Self {
+		let quota_recovery = match error {
+			AgentLaunchError::AccountSelection(AccountSelectionRecovery::RefreshQuota) =>
+				Some(AgentAccountQuotaRecovery::Unavailable),
+			AgentLaunchError::QuotaDepleted => Some(AgentAccountQuotaRecovery::Exhausted),
+			_ => None,
+		};
+
+		Self {
+			message: "Agent account process is unavailable; inspect account and process readiness",
+			quota_recovery,
+		}
 	}
 }
 
@@ -3499,6 +3568,51 @@ pub(crate) async fn queue_start_for_native_test(
 	.expect("persist first input");
 
 	config
+}
+
+fn lifecycle_writer_conflict() -> AgentHostError {
+	AgentHostError::Rejected(
+		"Another Codex client has this conversation open. Close it there and try again.",
+	)
+}
+
+fn scheduled_occurrence(
+	row: AgentScheduledFollowupReceipt,
+) -> Option<AgentScheduledFollowupOccurrence> {
+	let owner_id = EntityId::new(row.owner_id).ok()?;
+	let origin = match row.kind {
+		AgentScheduledFollowupKind::Agent => AgentScheduledFollowupOrigin::Agent { owner_id },
+		AgentScheduledFollowupKind::Assistant =>
+			AgentScheduledFollowupOrigin::Assistant { owner_id },
+		AgentScheduledFollowupKind::WorkCheck =>
+			AgentScheduledFollowupOrigin::WorkCheck { owner_id },
+	};
+	let (instruction, instruction_truncated) = row.instruction.map_or((None, false), |text| {
+		let (mut safe, redacted_or_truncated) = timeline::visible_text(&text);
+		let end = safe.floor_char_boundary(MAX_WIRE_TEXT_BYTES.min(safe.len()));
+		let truncated = redacted_or_truncated || end < safe.len();
+
+		safe.truncate(end);
+
+		(WireText::new(safe).ok(), truncated)
+	});
+
+	Some(AgentScheduledFollowupOccurrence {
+		occurrence_id: row.occurrence_id,
+		origin,
+		task_id: row
+			.task_id
+			.filter(|task| !decodex_core::contains_credential_material(task))
+			.and_then(|task| WireText::new(task).ok()),
+		due_at_micros: row.due_at_micros,
+		interval_seconds: row.interval_seconds,
+		instruction,
+		instruction_truncated,
+	})
+}
+
+fn context_cursor(root: &str, thread: &str, cursor: Option<&str>) -> String {
+	format!("assistant:{}", serde_json::json!([root, thread, cursor]))
 }
 
 fn request_is_live_on(client: &AppServerClient, payload: &Value) -> bool {
@@ -3735,7 +3849,7 @@ mod tests {
 	use crate::agent_host::{
 		self, AgentConfig, AgentCoordinator, AgentError, AgentHostError, ClientError, Duration,
 		EnqueueAgentEvent, RECOVERY_MIN_DELAY, RecoverySchedule, ServerEvent, SqliteStore, mpsc,
-		oneshot, question_input_error, steer_input_error, watch,
+		oneshot, watch,
 	};
 	use decodex_codex::app_server_client::AppServerClient;
 	use decodex_core::DecodexRoot;
@@ -3769,7 +3883,7 @@ mod tests {
 
 	#[test]
 	fn input_rejection_requires_released_durable_claims_not_just_a_transport_code() {
-		for classify in [steer_input_error, question_input_error] {
+		for classify in [agent_host::steer_input_error, agent_host::question_input_error] {
 			assert!(matches!(
 				classify(AgentError::InputNotSent(
 					decodex_database::AgentDispatchRefusal::RequestQueueFull

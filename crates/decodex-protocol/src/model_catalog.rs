@@ -82,6 +82,7 @@ impl AgentModelDto {
 		{
 			return requested.clone();
 		}
+
 		self.default_service_tier
 			.as_ref()
 			.filter(|tier| {
@@ -102,16 +103,20 @@ impl AgentModelDto {
 	) -> Option<(&'a Self, Option<i64>)> {
 		let current_model = models.iter().find(|model| model.model.as_str() == current);
 		let retirement_at = current_model.and_then(|model| model.retired_at(now));
+
 		if current_model.is_some() && retirement_at.is_none() {
 			return None;
 		}
+
 		let target = models.iter().find(|model| Some(&model.model) == default_model)?;
+
 		if target.model.as_str() == current
 			|| target.model.as_str() == "gpt-reserve"
 			|| target.retired_at(now).is_some()
 		{
 			return None;
 		}
+
 		Some((target, retirement_at))
 	}
 
@@ -130,6 +135,7 @@ impl AgentModelDto {
 	) -> Option<(&'a Self, i64)> {
 		let (target, retirement_at) =
 			Self::unavailable_default(current, models, default_model, now)?;
+
 		Some((target, retirement_at?))
 	}
 }

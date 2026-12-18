@@ -12,15 +12,20 @@ use tokio::{
 	time,
 };
 
-use crate::account_launch::agent_process::native_tests::cold_settings::recap_socket::{
-	self, AccountId, AgentActionDto, AgentClient, AgentStartDto, ConversationModel,
-	ConversationReasoningEffort, ConversationWorkingDirectory, Duration, EntityId, HistoryText,
-	Ordering, PermissionMode, desktop_controls,
+use crate::{
+	account_launch::agent_process::native_tests::cold_settings::recap_socket::{
+		self, AccountId, AgentActionDto, AgentClient, AgentStartDto, ConversationModel,
+		ConversationReasoningEffort, ConversationWorkingDirectory, Duration, EntityId, HistoryText,
+		Ordering, PermissionMode,
+		desktop_controls::{self, MODEL},
+	},
+	conversation::ConversationRuntime,
 };
+use decodex_protocol::AgentModelSettingsResult;
 
 pub(super) async fn check(
 	client: &AgentClient,
-	runtime: &crate::conversation::ConversationRuntime,
+	runtime: &ConversationRuntime,
 	home: &Path,
 	account: &AccountId,
 	requests: &AtomicUsize,
@@ -36,9 +41,11 @@ pub(super) async fn check(
 	} else {
 		None
 	};
+
 	if provider_recovery {
 		prepare_provider_recovery(client, runtime, home, &thread).await;
 	}
+
 	let background_recap = env::var_os("DECODEX_TEST_DESKTOP_BACKGROUND_RECAP").is_some();
 
 	if background_recap {
@@ -76,10 +83,12 @@ pub(super) async fn check(
 	loop {
 		if home.join("desktop-unlock").exists() {
 			drop(external_writer.take());
+
 			fs::remove_file(home.join("desktop-unlock")).expect("consume isolated writer release");
 			fs::write(home.join("desktop-unlocked"), b"released\n")
 				.expect("record isolated writer release");
 		}
+
 		let current_requests = requests.load(Ordering::Acquire);
 
 		if current_requests != observed_requests {
@@ -89,6 +98,7 @@ pub(super) async fn check(
 		}
 		if !exited && let Some(status) = child.try_wait().expect("read desktop exit status") {
 			assert!(status.success(), "signed desktop failed; inspect desktop.log");
+
 			if provider_recovery {
 				break;
 			}
@@ -137,10 +147,11 @@ pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> S
 	// Keep account data isolated and reuse this test's already-owned checkout.
 	let workspace = recap_socket::fixture_working_directory();
 	let (model, effort, permissions) = if desktop_controls::enabled() {
-		(desktop_controls::MODEL, "medium", PermissionMode::AskForApproval)
+		(MODEL, "medium", PermissionMode::AskForApproval)
 	} else {
 		("cold-native-model", "provider-effort", PermissionMode::ReadOnly)
 	};
+
 	recap_socket::accepted(
 		client,
 		AgentActionDto::Start(AgentStartDto {
@@ -163,112 +174,6 @@ pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> S
 	recap_socket::settled(client).await
 }
 
-async fn prepare_external_writer(
-	runtime: &crate::conversation::ConversationRuntime,
-	home: &Path,
-	thread: &str,
-) -> crate::account_launch::agent_process::native_tests::NativeSession {
-	let (_, native) = runtime.agent_catalog_client().expect("fixture native client");
-	native
-		.request("thread/unsubscribe", serde_json::json!({"threadId":thread}))
-		.await
-		.expect("release the idle fixture writer");
-	time::timeout(Duration::from_secs(5), async {
-		loop {
-			let read = native
-				.thread_read(serde_json::json!({"threadId":thread}))
-				.await
-				.expect("read isolated writer state");
-			if read["thread"]["status"]["type"] == "notLoaded" {
-				break;
-			}
-			time::sleep(Duration::from_millis(25)).await;
-		}
-	})
-	.await
-	.expect("isolated writer unloads");
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("isolated native executable");
-	let writer = crate::account_launch::agent_process::native_tests::NativeSession::start(
-		&binary,
-		&home.join(".codex"),
-	);
-	writer
-		.client
-		.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true}))
-		.await
-		.expect("second native process owns only the fixture thread");
-	fs::write(
-		home.join("desktop-writer-lock.json"),
-		serde_json::to_vec(&serde_json::json!({
-			"thread":thread,"native_pid":writer.child.0.id(),"synthetic":true
-		}))
-		.expect("native writer fixture receipt"),
-	)
-	.expect("record isolated writer identity");
-	writer
-}
-
-async fn prepare_provider_recovery(
-	client: &AgentClient,
-	runtime: &crate::conversation::ConversationRuntime,
-	home: &Path,
-	thread: &str,
-) {
-	let path = home.join(".codex/config.toml");
-	let original = fs::read_to_string(&path).expect("isolated native config");
-	let definition = original.split_once("[model_providers.fixture]").expect("fixture provider").1;
-	let changed = format!(
-		"{}\n[model_providers.current]\n{}",
-		original.replacen("model_provider=\"fixture\"", "model_provider=\"current\"", 1),
-		definition
-	);
-	fs::write(&path, changed).expect("switch only the isolated provider");
-	let (_, native) = runtime.agent_catalog_client().expect("fixture native client");
-	native
-		.request("thread/unsubscribe", serde_json::json!({"threadId":thread}))
-		.await
-		.expect("unsubscribe idle fixture chat");
-	time::timeout(Duration::from_secs(5), async {
-		loop {
-			let read = native
-				.thread_read(serde_json::json!({"threadId":thread}))
-				.await
-				.expect("fixture chat status");
-			if read["thread"]["status"]["type"] == "notLoaded" {
-				break;
-			}
-			time::sleep(Duration::from_millis(25)).await;
-		}
-	})
-	.await
-	.expect("fixture chat unloads before cold resume");
-	assert!(
-		native
-			.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true}))
-			.await
-			.is_err()
-	);
-	time::timeout(Duration::from_secs(10), async {
-		loop {
-			if matches!(
-				client
-					.model_settings(
-						EntityId::new("recap-root").expect("provider rehearsal fixture")
-					)
-					.await
-					.expect("provider rehearsal fixture"),
-				decodex_protocol::AgentModelSettingsResult::ProviderMismatch { .. }
-			) {
-				break;
-			}
-			time::sleep(Duration::from_millis(50)).await;
-		}
-	})
-	.await
-	.expect("provider mismatch visible before desktop launch");
-	fs::write(home.join("provider-recovery-ready.json"), serde_json::to_vec_pretty(&serde_json::json!({"source_provider":"fixture","current_provider":"current","thread":thread,"synthetic":true})).expect("provider rehearsal fixture")).expect("provider rehearsal fixture");
-}
-
 fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
 	let log = OpenOptions::new()
 		.create(true)
@@ -284,4 +189,127 @@ fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
 		.kill_on_drop(true)
 		.spawn()
 		.expect("launch explicit desktop executable")
+}
+
+async fn prepare_external_writer(
+	runtime: &ConversationRuntime,
+	home: &Path,
+	thread: &str,
+) -> crate::account_launch::agent_process::native_tests::NativeSession {
+	let (_, native) = runtime.agent_catalog_client().expect("fixture native client");
+
+	native
+		.request("thread/unsubscribe", serde_json::json!({"threadId":thread}))
+		.await
+		.expect("release the idle fixture writer");
+
+	time::timeout(Duration::from_secs(5), async {
+		loop {
+			let read = native
+				.thread_read(serde_json::json!({"threadId":thread}))
+				.await
+				.expect("read isolated writer state");
+
+			if read["thread"]["status"]["type"] == "notLoaded" {
+				break;
+			}
+
+			time::sleep(Duration::from_millis(25)).await;
+		}
+	})
+	.await
+	.expect("isolated writer unloads");
+
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("isolated native executable");
+	let writer = crate::account_launch::agent_process::native_tests::NativeSession::start(
+		&binary,
+		&home.join(".codex"),
+	);
+
+	writer
+		.client
+		.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true}))
+		.await
+		.expect("second native process owns only the fixture thread");
+
+	fs::write(
+		home.join("desktop-writer-lock.json"),
+		serde_json::to_vec(&serde_json::json!({
+			"thread":thread,"native_pid":writer.child.0.id(),"synthetic":true
+		}))
+		.expect("native writer fixture receipt"),
+	)
+	.expect("record isolated writer identity");
+
+	writer
+}
+
+async fn prepare_provider_recovery(
+	client: &AgentClient,
+	runtime: &ConversationRuntime,
+	home: &Path,
+	thread: &str,
+) {
+	let path = home.join(".codex/config.toml");
+	let original = fs::read_to_string(&path).expect("isolated native config");
+	let definition = original.split_once("[model_providers.fixture]").expect("fixture provider").1;
+	let changed = format!(
+		"{}\n[model_providers.current]\n{}",
+		original.replacen("model_provider=\"fixture\"", "model_provider=\"current\"", 1),
+		definition
+	);
+
+	fs::write(&path, changed).expect("switch only the isolated provider");
+
+	let (_, native) = runtime.agent_catalog_client().expect("fixture native client");
+
+	native
+		.request("thread/unsubscribe", serde_json::json!({"threadId":thread}))
+		.await
+		.expect("unsubscribe idle fixture chat");
+
+	time::timeout(Duration::from_secs(5), async {
+		loop {
+			let read = native
+				.thread_read(serde_json::json!({"threadId":thread}))
+				.await
+				.expect("fixture chat status");
+
+			if read["thread"]["status"]["type"] == "notLoaded" {
+				break;
+			}
+
+			time::sleep(Duration::from_millis(25)).await;
+		}
+	})
+	.await
+	.expect("fixture chat unloads before cold resume");
+
+	assert!(
+		native
+			.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true}))
+			.await
+			.is_err()
+	);
+
+	time::timeout(Duration::from_secs(10), async {
+		loop {
+			if matches!(
+				client
+					.model_settings(
+						EntityId::new("recap-root").expect("provider rehearsal fixture")
+					)
+					.await
+					.expect("provider rehearsal fixture"),
+				AgentModelSettingsResult::ProviderMismatch { .. }
+			) {
+				break;
+			}
+
+			time::sleep(Duration::from_millis(50)).await;
+		}
+	})
+	.await
+	.expect("provider mismatch visible before desktop launch");
+	fs::write(home.join("provider-recovery-ready.json"), serde_json::to_vec_pretty(&serde_json::json!({"source_provider":"fixture","current_provider":"current","thread":thread,"synthetic":true})).expect("provider rehearsal fixture")).expect("provider rehearsal fixture");
 }

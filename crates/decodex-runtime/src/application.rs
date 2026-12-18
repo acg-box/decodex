@@ -10,7 +10,8 @@ mod model_review;
 #[path = "application_usage_evidence.rs"] mod usage_evidence;
 
 use std::{
-	collections::BTreeSet,
+	borrow::Cow,
+	collections::{BTreeSet, HashMap},
 	future::{self, Future},
 	pin::Pin,
 	sync::{
@@ -46,6 +47,7 @@ use crate::{
 	},
 	agent, agent_app_ui_receipt, agent_detail, agent_guardian,
 	agent_host::AgentHostError,
+	agent_live_settings,
 	agent_recap::Recaps,
 	agent_voice, bootstrap,
 	conversation::{
@@ -64,7 +66,7 @@ use decodex_core::{
 	AccountId, AccountLifecycleReadiness, AccountOperationId, AccountOperationKind,
 	AccountOperationPhase, AccountQuotaDisposition, AccountQuotaObservationError,
 	AccountQuotaWindowObservation, AccountRecord, AccountRoutingControl, AccountSelectionMode,
-	AccountSelectionRecovery, AccountState, Availability, BlobStore, ConversationId,
+	AccountSelectionRecovery, AccountState, Availability, BlobHash, BlobStore, ConversationId,
 	HistoryItemKind, ItemStatus, PossibleSideEffects, ProductState, ResetCardConsumeOutcome,
 	ResetCardDescriptor, ResetCardTimestamp, RuntimeSessionState, TurnId, TurnRole,
 };
@@ -79,7 +81,7 @@ use decodex_database::{
 	ReviewInitialModelSettings, RoutingControlOutcome, SqliteStore, StoreError,
 };
 use decodex_protocol::{
-	AccountCommandRejectionDto, AccountCredentialBindingDto, AccountDto,
+	AccountCommandRejectionDto, AccountCredentialBindingDto, AccountCreditsDto, AccountDto,
 	AccountInitialSelectionResult, AccountInspectResult, AccountLifecycleReadinessDto,
 	AccountLoginRequest, AccountLoginStatus, AccountManualRecoveryActionDto,
 	AccountManualRecoveryOutcomeDto, AccountObservedStateDto, AccountOperationKindDto,
@@ -91,39 +93,39 @@ use decodex_protocol::{
 	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
 	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
-	AgentCapabilitiesResult, AgentContextSettingsResult, AgentDependencyDto, AgentDispatchStateDto,
-	AgentGuardianDetailResult, AgentHookSettingsState, AgentInputReceiptsResult, AgentInstallState,
-	AgentIntegrationsResult, AgentLiveMessageKind, AgentLiveReviewerState, AgentMediaRequest,
-	AgentMediaResult, AgentMemoryResult, AgentMisalignmentDto, AgentModelSelectionState,
-	AgentModelSettingsResult, AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall,
-	AgentPendingEventDto, AgentPermissionState, AgentReadStateResult, AgentRequestText,
-	AgentResourcesResult, AgentSampleStatus, AgentScheduledFollowupResult,
-	AgentSearchSettingsResult, AgentSkillsResult, AgentSkillsTarget, AgentSnapshotDto,
-	AgentSteerIdentity, AgentSteerReceiptResult, AgentTaskReferenceDto, AgentTimelineResult,
-	AgentTranscriptRequest, AgentTranscriptResult, AgentTurnUsageDto, AgentUsageDto,
-	AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult, AgentWorkItemDto,
-	AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, CausationId, Channel,
-	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandPayload,
-	ConversationHistoryPage, ConversationHistoryResult, ConversationListCursor,
-	ConversationListPage, ConversationListResult, ConversationModel, ConversationModelReviewResult,
-	ConversationModelSettingsResult, ConversationReadError, ConversationReasoningEffort,
-	ConversationRecoveryAction, ConversationResult, ConversationState, ConversationSummary,
-	ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory, CorrelationId,
-	DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult, DictationRequest,
-	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityRevision,
-	EventPayload, HistoryArtifactId, HistoryArtifactReference, HistoryArtifactRevision,
-	HistoryBlobLength, HistoryBlobReference, HistoryCursorToken, HistoryItemDto,
-	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
+	AgentAutomationSchedule, AgentCapabilitiesResult, AgentContextSettingsResult,
+	AgentDependencyDto, AgentDispatchStateDto, AgentGuardianDetailResult, AgentHookSettingsState,
+	AgentInputReceiptsResult, AgentInstallState, AgentIntegrationsResult, AgentLiveMessageKind,
+	AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult, AgentMemoryResult,
+	AgentMisalignmentDto, AgentModelSelectionState, AgentModelSettingsResult,
+	AgentNativeGoalResult, AgentOutputResult, AgentPendingAppUiCall, AgentPendingEventDto,
+	AgentPermissionState, AgentReadStateResult, AgentRequestText, AgentResourcesResult,
+	AgentSampleStatus, AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult,
+	AgentSkillsTarget, AgentSnapshotDto, AgentSteerIdentity, AgentSteerReceiptResult,
+	AgentTaskReferenceDto, AgentTimelineResult, AgentTranscriptRequest, AgentTranscriptResult,
+	AgentTurnUsageDto, AgentUsageDto, AgentUsageEstimateResult, AgentVoiceRequest,
+	AgentVoiceSettingsResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto,
+	AttachedBranchesResult, CausationId, Channel, CodexAuthProjectionResult, CommandEnvelope,
+	CommandError, CommandPayload, ConversationHistoryPage, ConversationHistoryResult,
+	ConversationListCursor, ConversationListPage, ConversationListResult, ConversationModel,
+	ConversationModelReviewResult, ConversationModelSettingsResult, ConversationReadError,
+	ConversationReasoningEffort, ConversationRecoveryAction, ConversationResult, ConversationState,
+	ConversationSummary, ConversationTitle, ConversationTurnOutcome, ConversationWorkingDirectory,
+	CorrelationId, DESKTOP_SETTINGS_ENTITY_ID, DesktopSettingsDto, DesktopSettingsResult,
+	DictationRequest, DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus,
+	EntityRevision, EventPayload, HistoryArtifactId, HistoryArtifactReference,
+	HistoryArtifactRevision, HistoryBlobLength, HistoryBlobReference, HistoryCursorToken,
+	HistoryItemDto, HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryQueryError,
 	HistorySideEffectState, HistoryText, HistoryTurnRole, IdempotencyKey,
-	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_DEPENDENCIES,
-	MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
-	MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult, PrivateReviewDetailsResult,
-	ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult, PromptInputSendStatus,
-	PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload, QueryResultPayload,
-	ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult, ResetCardObservationDto,
-	ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome, ResultPayload,
-	Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
+	InitialModelCatalogRequest, InitialModelCatalogResult, ItemContextResult,
+	MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
+	MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, MAX_HISTORY_PAGE_SIZE, McpLoginPhase,
+	McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
+	PrivateReviewDetailsResult, ProjectDto, PromptEditPhase, PromptEditStatus, PromptForkResult,
+	PromptInputSendStatus, PromptInputUploadStatus, ProviderThreadId, QueryEnvelope, QueryPayload,
+	QueryResultPayload, ResetCardDescriptorDto, ResetCardError, ResetCardInventoryResult,
+	ResetCardObservationDto, ResetCardOperationResult, ResetCardOperationView, ResetCardOutcome,
+	ResourceOwnersResult, ResultPayload, Sha256Digest, SnapshotItem, WireText, WorkDetailResult,
 };
 
 const ACCOUNT_COMMAND_RECEIPT_SCHEMA: &str = "decodex/account-command-result/1";
@@ -561,6 +563,7 @@ impl ServiceApplication {
 							decodex_protocol::AgentSnapshotResult::AccountQuotaRecovery(recovery),
 						);
 					}
+
 					if snapshot.work_items.iter().any(|work| work.codex_thread_id.is_some()) {
 						return QueryResultPayload::AgentSnapshot(
 							decodex_protocol::AgentSnapshotResult::Unavailable,
@@ -569,6 +572,7 @@ impl ServiceApplication {
 				}
 
 				agent.project_work(snapshot, archived).await;
+
 				if archived && let ProductStore::Available(store) = &self.store {
 					match store.pending_agent_deletions().await {
 						Ok(pending) => snapshot.archived_work_ids.extend(pending),
@@ -728,17 +732,18 @@ impl ServiceApplication {
 
 	async fn query_automation_history(
 		&self,
-		schedule: Option<&decodex_protocol::AgentAutomationSchedule>,
+		schedule: Option<&AgentAutomationSchedule>,
 		before: Option<i64>,
 	) -> QueryResultPayload {
-		use crate::agent_host::AgentHost;
 		let history = match (&self.store, schedule) {
 			(ProductStore::Available(store), Some(schedule)) =>
-				AgentHost::automation_schedule_history(store, schedule, before).await,
+				crate::agent_host::AgentHost::automation_schedule_history(store, schedule, before)
+					.await,
 			(ProductStore::Available(store), None) =>
-				AgentHost::automation_history(store, before).await,
+				crate::agent_host::AgentHost::automation_history(store, before).await,
 			_ => AgentAutomationHistoryResult::Unavailable,
 		};
+
 		QueryResultPayload::AgentAutomationHistory(history)
 	}
 
@@ -950,6 +955,7 @@ impl ServiceApplication {
 
 			rows.push(account);
 		}
+
 		let routing =
 			service.routing_control().await.ok().and_then(|routing| routing_dto(routing).ok());
 
@@ -964,12 +970,13 @@ impl ServiceApplication {
 		};
 		let mut row = account_dto(account)?;
 
-		row.credits = credits.map(|balance| decodex_protocol::AccountCreditsDto {
+		row.credits = credits.map(|balance| AccountCreditsDto {
 			has_credits: balance.has_credits,
 			unlimited: balance.unlimited,
 			balance_micros: balance.balance_micros,
 			balance_decimal: balance.balance_decimal,
 		});
+
 		Ok(row)
 	}
 
@@ -1261,19 +1268,7 @@ impl ServiceApplication {
 				return self.execute_deferred_switch(service, command, lease, account_id).await;
 			},
 
-			CommandPayload::RouteAccount { .. } => {
-				let rejection = account_rejection(AccountCommandRejectionDto::InvalidRequest, None);
-				let ProductStore::Available(store) = &self.store else {
-					return Err(CommandError::AcceptanceUnknown);
-				};
-				let response = encode_account_command_receipt(&Err(rejection))
-					.map_err(map_account_store_command_error)?;
-				store
-					.complete_account_command(lease, &response)
-					.await
-					.map_err(map_account_store_command_error)?;
-				return decode_completed_account_command(Ok(response));
-			},
+			CommandPayload::RouteAccount { .. } => return self.reject_routing_command(lease).await,
 			CommandPayload::RecoverAccountOperation { operation_id, action } => {
 				return Self::execute_recovery_command(
 					service,
@@ -1327,6 +1322,25 @@ impl ServiceApplication {
 		decode_completed_account_command(value)
 	}
 
+	async fn reject_routing_command(
+		&self,
+		lease: AccountCommandReceiptLease,
+	) -> Result<ApplicationPublication, CommandError> {
+		let rejection = account_rejection(AccountCommandRejectionDto::InvalidRequest, None);
+		let ProductStore::Available(store) = &self.store else {
+			return Err(CommandError::AcceptanceUnknown);
+		};
+		let response = encode_account_command_receipt(&Err(rejection))
+			.map_err(map_account_store_command_error)?;
+
+		store
+			.complete_account_command(lease, &response)
+			.await
+			.map_err(map_account_store_command_error)?;
+
+		decode_completed_account_command(Ok(response))
+	}
+
 	async fn execute_deferred_switch(
 		&self,
 		service: &AccountService,
@@ -1353,12 +1367,11 @@ impl ServiceApplication {
 				.map(Some),
 		};
 		let publication = pending.map_err(codex_account_switch_failure).and_then(|pending| {
-			let digest =
-				decodex_core::BlobHash::digest(command.idempotency_key.as_str().as_bytes())
-					.to_hex();
+			let digest = BlobHash::digest(command.idempotency_key.as_str().as_bytes()).to_hex();
 			let entity_id =
 				decodex_protocol::EntityId::new(format!("deferred-codex-switch/{digest}"))
 					.map_err(|_| application_unavailable("invalid deferred sign-in change"))?;
+
 			Ok(ApplicationPublication {
 				channel: Channel::AccountsHealth,
 				entity_id,
@@ -1374,10 +1387,12 @@ impl ServiceApplication {
 		let ProductStore::Available(store) = &self.store else {
 			return Err(CommandError::AcceptanceUnknown);
 		};
+
 		store
 			.complete_account_command(lease, &value)
 			.await
 			.map_err(map_account_store_command_error)?;
+
 		publication
 	}
 
@@ -1392,7 +1407,6 @@ impl ServiceApplication {
 		let expected = required_expected_revision(command)?;
 		let action = account_manual_recovery_action(action);
 		let publication_operation_id = operation_id.clone();
-
 		let value = service
 			.recover_operation_command(lease, &operation_id, expected, action, move |result| {
 				encode_account_command_receipt(
@@ -1408,6 +1422,7 @@ impl ServiceApplication {
 				)
 			})
 			.await;
+
 		decode_completed_account_command(value)
 	}
 
@@ -2473,6 +2488,7 @@ impl ServiceApplication {
 						agent.native_board(work_id.as_str(), root.as_str(), *after).await,
 					None => None,
 				};
+
 				QueryResultPayload::NativeBoard(page)
 			},
 			QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor } =>
@@ -2491,12 +2507,12 @@ impl ServiceApplication {
 			QueryPayload::GetItemContext { request } =>
 				QueryResultPayload::ItemContext(match &self.agent {
 					Some(agent) => agent.item_context(request).await,
-					None => decodex_protocol::ItemContextResult::Unavailable,
+					None => ItemContextResult::Unavailable,
 				}),
 			QueryPayload::GetResourceOwners { request } =>
 				QueryResultPayload::ResourceOwners(match &self.agent {
 					Some(agent) => agent.resource_owners(request).await,
-					None => decodex_protocol::ResourceOwnersResult::Unavailable,
+					None => ResourceOwnersResult::Unavailable,
 				}),
 			QueryPayload::ListPinnedThreads { cursor } =>
 				QueryResultPayload::NativeThreads(match &self.agent {
@@ -3308,6 +3324,24 @@ pub(crate) fn render_agent_history_for_test(
 	events: Vec<AgentInboxEvent>,
 ) -> Vec<decodex_protocol::AgentHistoryEntryDto> {
 	render_agent_history(events, 0, None).entries
+}
+
+pub(crate) fn codex_account_switch_command_error(error: AccountLifecycleError) -> CommandError {
+	match error {
+		AccountLifecycleError::NotReady(AccountLifecycleReadiness::CredentialAbsent)
+		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned)
+		| AccountLifecycleError::CredentialAbsent =>
+			account_rejection(AccountCommandRejectionDto::CredentialMissing, None),
+		AccountLifecycleError::NotReady(AccountLifecycleReadiness::StoreMismatch)
+		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::ProviderMismatch)
+		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::OperationUnsettled) =>
+			account_rejection(AccountCommandRejectionDto::CredentialNeedsLogin, None),
+		AccountLifecycleError::NotReady(AccountLifecycleReadiness::StoreUnavailable)
+		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::CallbackCapabilityUnready)
+		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Ready) =>
+			account_rejection(AccountCommandRejectionDto::CredentialRefreshUnavailable, None),
+		other => account_lifecycle_command_error(other),
+	}
 }
 
 fn encode_account_enablement_receipt(
@@ -4274,30 +4308,13 @@ fn codex_account_switch_failure(failure: CodexAccountSwitchFailure) -> CommandEr
 			let Ok(source_label) = WireText::new(source_label) else {
 				return application_unavailable("invalid shared sign-in label");
 			};
+
 			CommandError::SharedLoginReplacementRequired {
 				source_label,
 				confirmation: Sha256Digest::new(confirmation)
 					.expect("sign-in confirmation is a SHA-256 digest"),
 			}
 		},
-	}
-}
-
-pub(crate) fn codex_account_switch_command_error(error: AccountLifecycleError) -> CommandError {
-	match error {
-		AccountLifecycleError::NotReady(AccountLifecycleReadiness::CredentialAbsent)
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Tombstoned)
-		| AccountLifecycleError::CredentialAbsent =>
-			account_rejection(AccountCommandRejectionDto::CredentialMissing, None),
-		AccountLifecycleError::NotReady(AccountLifecycleReadiness::StoreMismatch)
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::ProviderMismatch)
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::OperationUnsettled) =>
-			account_rejection(AccountCommandRejectionDto::CredentialNeedsLogin, None),
-		AccountLifecycleError::NotReady(AccountLifecycleReadiness::StoreUnavailable)
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::CallbackCapabilityUnready)
-		| AccountLifecycleError::NotReady(AccountLifecycleReadiness::Ready) =>
-			account_rejection(AccountCommandRejectionDto::CredentialRefreshUnavailable, None),
-		other => account_lifecycle_command_error(other),
 	}
 }
 
@@ -5238,6 +5255,7 @@ fn query_agent_live(partial: Vec<AgentLiveOutput>) -> Vec<decodex_protocol::Agen
 
 fn desktop_settings_dto(settings: DesktopSettings) -> Result<DesktopSettingsDto, ()> {
 	let revision = u64::try_from(settings.revision).map(EntityRevision).map_err(|_| ())?;
+
 	DesktopSettingsDto::new(settings.auto_activate_quota, revision).map_err(|_| ())
 }
 
@@ -5436,6 +5454,83 @@ fn project_dto(w: Project) -> ProjectDto {
 		name: w.name,
 		directory: w.directory,
 		agent_ids: w.agent_ids,
+	}
+}
+
+// Optional previews must never displace the underlying conversations or their status.
+fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
+	if snapshot.is_valid() {
+		return true;
+	}
+	if snapshot.assignment_previews.is_empty() {
+		return false;
+	}
+
+	snapshot.assignment_previews.clear();
+
+	snapshot.is_valid()
+}
+
+fn add_side_chat_titles(snapshot: &mut AgentSnapshotDto, temporary_side_chats: &BTreeSet<String>) {
+	// The store supplies creation order. Count archived siblings and number saved
+	// ones first so neither archiving nor closing a temporary tab renames a saved chat.
+	let mut sibling_counts = HashMap::new();
+	let (temporary, saved): (Vec<_>, Vec<_>) = snapshot
+		.work_items
+		.iter()
+		.filter_map(|work| {
+			Some((
+				snapshot.side_chat_sources.get(&work.id)?,
+				work.codex_thread_id.as_ref()?,
+				temporary_side_chats.contains(&work.id),
+			))
+		})
+		.partition(|(_, _, temporary)| *temporary);
+
+	for (source, thread, _) in saved.into_iter().chain(temporary) {
+		let number = sibling_counts.entry(source).or_insert(0);
+
+		*number += 1;
+
+		snapshot
+			.conversation_titles
+			.entry(thread.clone())
+			.or_insert_with(|| format!("Side chat {number}"));
+	}
+}
+
+fn snapshot_work_item(item: AgentWorkItem, managers: &[String]) -> AgentWorkItemDto {
+	AgentWorkItemDto {
+		id: item.id.clone(),
+		parent_goal_id: item.parent_goal_id.clone(),
+		kind: match item.kind {
+			AgentWorkKind::Goal =>
+				if item.parent_goal_id.is_some() && managers.contains(&item.id) {
+					AgentWorkKindDto::Manager
+				} else {
+					AgentWorkKindDto::Goal
+				},
+			AgentWorkKind::Task => AgentWorkKindDto::Task,
+		},
+		title: item.title,
+		codex_thread_id: item.codex_thread_id,
+		active_turn_id: item.active_turn_id,
+		dispatch_state: match item.dispatch_state {
+			AgentDispatchState::Idle => AgentDispatchStateDto::Idle,
+			AgentDispatchState::Dispatching => AgentDispatchStateDto::Dispatching,
+			AgentDispatchState::Running => AgentDispatchStateDto::Running,
+			AgentDispatchState::Unknown => AgentDispatchStateDto::Unknown,
+		},
+		status: match item.status {
+			AgentWorkStatus::Open => AgentWorkStatusDto::Open,
+			AgentWorkStatus::Resolved => AgentWorkStatusDto::Resolved,
+			AgentWorkStatus::FollowUp => AgentWorkStatusDto::FollowUp,
+			AgentWorkStatus::Wait => AgentWorkStatusDto::Wait,
+			AgentWorkStatus::UserDecision => AgentWorkStatusDto::UserDecision,
+		},
+		next_check_at_micros: item.next_check_at_micros,
+		created_at_micros: item.created_at_micros,
+		updated_at_micros: item.updated_at_micros,
 	}
 }
 
@@ -5682,9 +5777,9 @@ async fn query_agent_request_scoped(
 
 	let params = serde_json::Value::Object(selected);
 	let params = if method == "mcpServer/elicitation/request" {
-		crate::agent_live_settings::session_settings_approval(&params)
+		agent_live_settings::session_settings_approval(&params)
 	} else {
-		std::borrow::Cow::Borrowed(&params)
+		Cow::Borrowed(&params)
 	};
 	let Ok(request_json) = AgentRequestText::new(params.to_string()) else {
 		return decodex_protocol::AgentRequestResult::Unavailable;
@@ -5814,16 +5909,23 @@ async fn query_agent_history_page(
 	let mut expired_question_ids = Vec::new();
 	let mut expired_bytes = 0;
 	let mut expired_truncated = false;
+
 	for id in expired {
 		let cost = serde_json::to_vec(&id).expect("serializable identity").len() + 1;
-		if expired_question_ids.len() >= 1024 || expired_bytes + cost > MAX_HISTORY_INLINE_BYTES / 4
+
+		if expired_question_ids.len() >= 1_024
+			|| expired_bytes + cost > MAX_HISTORY_INLINE_BYTES / 4
 		{
 			expired_truncated = true;
+
 			break;
 		}
+
 		expired_bytes += cost;
+
 		expired_question_ids.push(id);
 	}
+
 	let mut questions = Vec::new();
 	let mut questions_truncated = expired_truncated;
 	let mut question_bytes = 2 + expired_bytes;
@@ -5930,18 +6032,6 @@ async fn query_work_evidence(store: &ProductStore, query: &QueryPayload) -> Quer
 	}
 }
 
-// Optional previews must never displace the underlying conversations or their status.
-fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
-	if snapshot.is_valid() {
-		return true;
-	}
-	if snapshot.assignment_previews.is_empty() {
-		return false;
-	}
-	snapshot.assignment_previews.clear();
-	snapshot.is_valid()
-}
-
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
@@ -6041,6 +6131,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			})
 			.collect(),
 	};
+
 	add_side_chat_titles(&mut snapshot, &temporary_side_chats);
 
 	if serde_json::to_vec(&snapshot).is_ok_and(|bytes| bytes.len() > MAX_AGENT_SNAPSHOT_BYTES) {
@@ -6050,70 +6141,12 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			pending_events: counts.2,
 		};
 	}
+
 	*snapshot.assignment_previews = assignment_previews;
+
 	match project_started_conversations(store, snapshot).await {
 		Some(snapshot) => decodex_protocol::AgentSnapshotResult::Available(snapshot),
 		None => decodex_protocol::AgentSnapshotResult::Unavailable,
-	}
-}
-
-fn add_side_chat_titles(snapshot: &mut AgentSnapshotDto, temporary_side_chats: &BTreeSet<String>) {
-	// The store supplies creation order. Count archived siblings and number saved
-	// ones first so neither archiving nor closing a temporary tab renames a saved chat.
-	let mut sibling_counts = std::collections::HashMap::new();
-	let (temporary, saved): (Vec<_>, Vec<_>) = snapshot
-		.work_items
-		.iter()
-		.filter_map(|work| {
-			Some((
-				snapshot.side_chat_sources.get(&work.id)?,
-				work.codex_thread_id.as_ref()?,
-				temporary_side_chats.contains(&work.id),
-			))
-		})
-		.partition(|(_, _, temporary)| *temporary);
-	for (source, thread, _) in saved.into_iter().chain(temporary) {
-		let number = sibling_counts.entry(source).or_insert(0);
-		*number += 1;
-		snapshot
-			.conversation_titles
-			.entry(thread.clone())
-			.or_insert_with(|| format!("Side chat {number}"));
-	}
-}
-
-fn snapshot_work_item(item: AgentWorkItem, managers: &[String]) -> AgentWorkItemDto {
-	AgentWorkItemDto {
-		id: item.id.clone(),
-		parent_goal_id: item.parent_goal_id.clone(),
-		kind: match item.kind {
-			AgentWorkKind::Goal =>
-				if item.parent_goal_id.is_some() && managers.contains(&item.id) {
-					AgentWorkKindDto::Manager
-				} else {
-					AgentWorkKindDto::Goal
-				},
-			AgentWorkKind::Task => AgentWorkKindDto::Task,
-		},
-		title: item.title,
-		codex_thread_id: item.codex_thread_id,
-		active_turn_id: item.active_turn_id,
-		dispatch_state: match item.dispatch_state {
-			AgentDispatchState::Idle => AgentDispatchStateDto::Idle,
-			AgentDispatchState::Dispatching => AgentDispatchStateDto::Dispatching,
-			AgentDispatchState::Running => AgentDispatchStateDto::Running,
-			AgentDispatchState::Unknown => AgentDispatchStateDto::Unknown,
-		},
-		status: match item.status {
-			AgentWorkStatus::Open => AgentWorkStatusDto::Open,
-			AgentWorkStatus::Resolved => AgentWorkStatusDto::Resolved,
-			AgentWorkStatus::FollowUp => AgentWorkStatusDto::FollowUp,
-			AgentWorkStatus::Wait => AgentWorkStatusDto::Wait,
-			AgentWorkStatus::UserDecision => AgentWorkStatusDto::UserDecision,
-		},
-		next_check_at_micros: item.next_check_at_micros,
-		created_at_micros: item.created_at_micros,
-		updated_at_micros: item.updated_at_micros,
 	}
 }
 
@@ -6122,13 +6155,16 @@ async fn project_started_conversations(
 	mut snapshot: AgentSnapshotDto,
 ) -> Option<AgentSnapshotDto> {
 	let drafts = store.unpublished_agent_conversation_drafts().await.ok()?;
+
 	snapshot.work_items.retain(|work| !drafts.contains(&work.id));
 	snapshot.pending_events.retain(|event| !drafts.contains(&event.work_item_id));
 	snapshot.retain_conversation_labels();
 	snapshot.agents.retain(|agent| !drafts.contains(&agent.id));
+
 	for project in &mut snapshot.projects {
 		project.agent_ids.retain(|id| !drafts.contains(id));
 	}
+
 	valid_agent_snapshot(&mut snapshot).then_some(snapshot)
 }
 
@@ -6151,7 +6187,6 @@ async fn query_agent_context_references(
 			.collect(),
 	)
 }
-
 #[cfg(test)]
 mod task_reference_display_tests {
 	#[test]
@@ -6960,6 +6995,7 @@ mod tests {
 		else {
 			panic!("fixture snapshot")
 		};
+
 		for (id, source) in [
 			("main", None),
 			("other", None),
@@ -6970,15 +7006,22 @@ mod tests {
 			("different-source", Some("other")),
 		] {
 			let mut work = crate::agent::AgentCoordinator::new_conversation_work(id).unwrap();
+
 			work.codex_thread_id = Some(id.into());
+
 			full.work_items.push(super::snapshot_work_item(work, &[]));
+
 			if let Some(source) = source {
 				full.side_chat_sources.insert(id.into(), source.into());
 			}
 		}
+
 		full.conversation_titles.insert("named".into(), "Compare approaches".into());
+
 		let mut without_temporary = full.clone();
+
 		without_temporary.work_items.retain(|work| work.id != "temporary");
+
 		super::add_side_chat_titles(&mut without_temporary, &Default::default());
 		super::add_side_chat_titles(
 			&mut full,
@@ -6986,6 +7029,7 @@ mod tests {
 		);
 
 		assert_eq!(full.conversation_titles.get("temporary").unwrap(), "Side chat 4");
+
 		for (id, title) in [
 			("first", "Side chat 1"),
 			("named", "Compare approaches"),
@@ -6997,18 +7041,26 @@ mod tests {
 		}
 
 		let mut visibility = crate::agent_visibility::ArchiveVisibility::default();
+
 		visibility.confirm_archived("first");
+
 		let mut archived = full.clone();
+
 		visibility.project_view(&mut archived, true);
+
 		assert!(archived.archived_work_ids.contains("first"));
 		assert_eq!(archived.conversation_titles.get("first").unwrap(), "Side chat 1");
+
 		let mut active = full.clone();
+
 		visibility.project_view(&mut active, false);
+
 		assert!(!active.conversation_titles.contains_key("first"));
 		assert_eq!(active.conversation_titles.get("third").unwrap(), "Side chat 3");
 
 		visibility.confirm_active("first");
 		visibility.project_view(&mut full, false);
+
 		assert_eq!(full.conversation_titles.get("first").unwrap(), "Side chat 1");
 	}
 
@@ -7018,6 +7070,7 @@ mod tests {
 		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
 		let owner = ProductStore::Available(store.clone());
+
 		store
 			.create_assistant(
 				crate::agent::AgentCoordinator::new_conversation_work("assistant").unwrap(),
@@ -7032,11 +7085,13 @@ mod tests {
 			)
 			.await
 			.unwrap();
+
 		let decodex_protocol::AgentSnapshotResult::Available(snapshot) =
 			super::query_agent_snapshot(&owner).await
 		else {
 			panic!("draft snapshot")
 		};
+
 		assert!(snapshot.is_valid());
 		assert_eq!(snapshot.assistant.agent_id.as_deref(), Some("assistant"));
 		assert!(!snapshot.agents.iter().any(|agent| agent.id == "draft"));
@@ -7044,6 +7099,7 @@ mod tests {
 			snapshot.work_items.iter().map(|work| work.id.as_str()).collect::<Vec<_>>(),
 			["assistant"]
 		);
+
 		store
 			.enqueue_agent_event(EnqueueAgentEvent {
 				source_event_id: "first".into(),
@@ -7053,11 +7109,13 @@ mod tests {
 			})
 			.await
 			.unwrap();
+
 		let decodex_protocol::AgentSnapshotResult::Available(snapshot) =
 			super::query_agent_snapshot(&owner).await
 		else {
 			panic!("saved snapshot")
 		};
+
 		assert!(snapshot.is_valid());
 		assert!(snapshot.agents.iter().any(|agent| agent.id == "draft" && !agent.assistant));
 		assert!(snapshot.work_items.iter().any(|work| work.id == "draft"));
@@ -7134,9 +7192,13 @@ mod tests {
 		let directory = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
+
 		agent_query_work(&store, "lead").await;
+
 		let mut worker = crate::agent::AgentCoordinator::new_conversation_work("reviewer").unwrap();
+
 		worker.parent_goal_id = Some("lead".into());
+
 		store.create_agent_manager(worker).await.unwrap();
 		store.bind_agent_thread("reviewer".into(), "thread".into()).await.unwrap();
 		store
@@ -7148,19 +7210,26 @@ mod tests {
 			.await
 			.unwrap();
 		store.acknowledge_agent_dispatch("reviewer".into(), "turn".into()).await.unwrap();
+
 		let decodex_protocol::AgentSnapshotResult::Available(mut snapshot) =
 			super::query_agent_snapshot(&ProductStore::Available(store)).await
 		else {
 			panic!("snapshot")
 		};
+
 		assert_eq!(snapshot.assignment_previews["thread"], "Check the invoice");
+
 		let wire = serde_json::to_vec(&snapshot).unwrap();
+
 		assert_eq!(
 			serde_json::from_slice::<decodex_protocol::AgentSnapshotDto>(&wire).unwrap(),
 			snapshot
 		);
+
 		let mut base = snapshot.clone();
+
 		base.assignment_previews.clear();
+
 		assert!(
 			!serde_json::to_value(&base)
 				.unwrap()
@@ -7172,15 +7241,21 @@ mod tests {
 		// Fill the remaining budget with valid display labels.
 		let mut remaining =
 			super::MAX_AGENT_SNAPSHOT_BYTES - serde_json::to_vec(&base).unwrap().len();
+
 		for n in 1..=1_024 {
 			if remaining < 20 {
 				break;
 			}
+
 			let key = format!("{n:04}{}", "a".repeat((remaining - 16).min(1_450)));
+
 			remaining -= key.len() + n.to_string().len() + 4;
+
 			base.agent_slots.insert(key, n);
 		}
+
 		snapshot.agent_slots.clone_from(&base.agent_slots);
+
 		assert!(base.is_valid());
 		assert!(!snapshot.is_valid());
 		assert!(super::valid_agent_snapshot(&mut snapshot));
@@ -7951,10 +8026,12 @@ mod tests {
 				_ =>
 					serde_json::json!({"type":"object","properties":{"date":{"type":"string","format":"date"}}}),
 			};
+
 			if matches!(index, 8 | 9 | 11) {
 				schema["properties"]["reasoning_effort"] = serde_json::json!({
 					"type":"string","title":"Reasoning effort","enum":["low","medium","high"],"default":"high"
 				});
+
 				if index != 11 {
 					schema["required"].as_array_mut().unwrap().push("reasoning_effort".into());
 				}
@@ -7963,8 +8040,10 @@ mod tests {
 				schema["properties"]["max_concurrent_subagents"] = serde_json::json!({
 					"type":"integer","title":"Maximum concurrent subagents","minimum":1,"default":4
 				});
+
 				schema["required"].as_array_mut().unwrap().push("max_concurrent_subagents".into());
 			}
+
 			let payload = serde_json::json!({"method":"mcpServer/elicitation/request","params":{"threadId":thread,"turnId":turn,"serverName":server,"mode":mode,"message":message,"requestedSchema":schema,"challenge":"PRIVATE_CHALLENGE","_meta":{"tool_name":"calendar.create","connector_id":"calendar","link_id":"work-link","link_is_implicit":false,"private_token":"PRIVATE_TOKEN"}}});
 			let event = store
 				.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
@@ -7988,12 +8067,15 @@ mod tests {
 				if matches!(index, 5 | 8..=10) {
 					schema["properties"]["scope"]["oneOf"].as_array_mut().unwrap().pop();
 				}
+
 				assert_eq!(value["mode"], mode);
+
 				if matches!(index, 7 | 11) {
 					assert!(value.get("requestedSchema").is_none());
 				} else {
 					assert_eq!(value["requestedSchema"], schema);
 				}
+
 				assert_eq!(value["_meta"]["tool_name"], "calendar.create");
 				assert_eq!(value["_meta"]["connector_id"], "calendar");
 				assert_eq!(value["_meta"]["link_id"], "work-link");

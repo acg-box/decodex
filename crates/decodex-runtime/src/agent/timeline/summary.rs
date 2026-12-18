@@ -5,7 +5,7 @@ use serde_json::Value;
 use tokio::time;
 
 use crate::{
-	agent::timeline::{self, AgentTimelineContent, ProjectionError},
+	agent::timeline::{self, AgentTimelineContent, MAX_TIMELINE_BYTES, ProjectionError},
 	agent_usage_estimate::Source,
 };
 use decodex_protocol::{AgentTimelineResult, EntityId};
@@ -42,6 +42,7 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 
 	for turn in value["turns"].as_array().ok_or(ProjectionError::Malformed)? {
 		let rows = turn["items"].as_array().ok_or(ProjectionError::Malformed)?;
+
 		for (index, item) in rows.iter().enumerate() {
 			let assignment = index == 0
 				&& timeline::is_work_instruction(item)
@@ -49,6 +50,7 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 				// Codex omits the default false value.
 				&& item.get("isSteer").is_none_or(|value| value == false)
 				&& item["output"].as_str().is_some_and(|text| !text.trim().is_empty());
+
 			if !assignment && !matches!(item["type"].as_str(), Some("userMessage" | "agentMessage"))
 			{
 				continue;
@@ -62,6 +64,7 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 				if !ids.insert((turn_id.clone(), item_id.clone())) {
 					return Err(ProjectionError::Malformed);
 				}
+
 				// A summary carries messages only. It cannot establish execution steps.
 				*activity = None;
 			}
@@ -71,7 +74,7 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 	}
 
 	if serde_json::to_vec(&items).map_err(|_| ProjectionError::Malformed)?.len()
-		> timeline::MAX_TIMELINE_BYTES
+		> MAX_TIMELINE_BYTES
 	{
 		return Err(ProjectionError::Capacity);
 	}
@@ -96,56 +99,66 @@ mod tests {
 
 	#[test]
 	fn summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text() {
-		use serde_json::json;
-
-		let assignment = json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
+		let assignment = serde_json::json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
 			"namespace":"decodex","kind":"delegation","isSteer":false,"output":"Check inventory."});
-		let project =
-			|items: Value| super::project(&json!({"turns":[{"id":"turn","items":items}]})).unwrap();
+		let project = |items: Value| {
+			super::project(&serde_json::json!({"turns":[{"id":"turn","items":items}]})).unwrap()
+		};
+
 		for (key, value) in [
-			("name", json!("work_wake")),
-			("name", json!("capacity_retry")),
-			("namespace", json!("other")),
+			("name", serde_json::json!("work_wake")),
+			("name", serde_json::json!("capacity_retry")),
+			("namespace", serde_json::json!("other")),
 			("kind", Value::Null),
-			("kind", json!("automation")),
-			("isSteer", json!(true)),
+			("kind", serde_json::json!("automation")),
+			("isSteer", serde_json::json!(true)),
 			("isSteer", Value::Null),
-			("output", json!("   ")),
-			("output", json!([{"type":"input_text","text":"hidden"}])),
+			("output", serde_json::json!("   ")),
+			("output", serde_json::json!([{"type":"input_text","text":"hidden"}])),
 		] {
 			let mut other = assignment.clone();
+
 			other[key] = value;
-			assert!(project(json!([other, assignment])).is_empty());
+
+			assert!(project(serde_json::json!([other, assignment])).is_empty());
 		}
+
 		let mut sensitive = assignment;
-		sensitive["output"] = json!("Authorization: Bearer this-is-a-test-token");
-		assert!(matches!(&project(json!([sensitive]))[..],
+
+		sensitive["output"] = serde_json::json!("Authorization: Bearer this-is-a-test-token");
+
+		assert!(matches!(&project(serde_json::json!([sensitive]))[..],
 			[AgentTimelineContent::Item { text, truncated: true, activity: None, .. }]
 				if text == "Sensitive details omitted"));
 	}
 
 	#[test]
 	fn summary_requires_stable_ids_and_fits_the_same_page_budget() {
-		use serde_json::json;
-
-		let mut prompt = json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
+		let mut prompt = serde_json::json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
 			"namespace":"decodex","kind":"delegation","output":"Inspect the report."});
-		let turn = json!({"id":"turn","items":[prompt]});
+		let turn = serde_json::json!({"id":"turn","items":[prompt]});
+
 		assert!(matches!(
-			super::project(&json!({"turns":[turn,turn]})),
+			super::project(&serde_json::json!({"turns":[turn,turn]})),
 			Err(super::ProjectionError::Malformed)
 		));
+
 		prompt["id"] = Value::Null;
+
 		assert!(matches!(
-			super::project(&json!({"turns":[{"id":"turn","items":[prompt]}]})),
+			super::project(&serde_json::json!({"turns":[{"id":"turn","items":[prompt]}]})),
 			Err(super::ProjectionError::Malformed)
 		));
-		prompt["id"] = json!("task");
-		prompt["output"] = json!("x".repeat(10_000));
-		let turns =
-			(0..8).map(|i| json!({"id":i.to_string(),"items":[prompt]})).collect::<Vec<_>>();
+
+		prompt["id"] = serde_json::json!("task");
+		prompt["output"] = serde_json::json!("x".repeat(10_000));
+
+		let turns = (0..8)
+			.map(|i| serde_json::json!({"id":i.to_string(),"items":[prompt]}))
+			.collect::<Vec<_>>();
+
 		assert!(matches!(
-			super::project(&json!({"turns":turns})),
+			super::project(&serde_json::json!({"turns":turns})),
 			Err(super::ProjectionError::Capacity)
 		));
 	}

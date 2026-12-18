@@ -3,7 +3,7 @@
 use rusqlite::{self, Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
 use crate::{
-	RuntimeSessionThreadBindingReadback, SqliteStore, StoreError, account_lifecycle::sql_error,
+	RuntimeSessionThreadBindingReadback, SqliteStore, StoreError, account_lifecycle,
 	conversations::non_submission, runtime_sessions,
 };
 use decodex_core::{
@@ -156,12 +156,12 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if let Some(existing) = read_attempt(&transaction, preparation.attempt_id.as_str())? {
 				let outcome = replayed_preparation(&existing, &preparation, &process_generation_id);
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(outcome);
 			}
@@ -243,8 +243,8 @@ impl SqliteStore {
 						now,
 					],
 				)
-				.map_err(sql_error)?;
-			transaction.commit().map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(PrepareProviderAttemptOutcome::Fresh(FreshPreparedProviderAttempt {
 				attempt_id: preparation.attempt_id,
@@ -267,7 +267,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let Some(current) = read_attempt(&transaction, prepared.attempt_id.as_str())? else {
 				return Ok(AuthorizeProviderDispatchOutcome::Rejected {
 					rejection: ProviderAttemptRejection::AttemptMissing,
@@ -280,7 +280,7 @@ impl SqliteStore {
 			{
 				let actual = mutation(&current);
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(AuthorizeProviderDispatchOutcome::Replayed(actual));
 			}
@@ -292,7 +292,7 @@ impl SqliteStore {
 					rusqlite::params![process_generation_id.as_str(), process_generation_revision],
 					|row| row.get(0),
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let turn_ready = prepared.conversation_turn_fence.as_ref().is_some_and(|fence| {
 				transaction.query_row(
 					"SELECT EXISTS (SELECT 1 FROM conversations AS c JOIN turns AS t USING (conversation_id)
@@ -325,8 +325,8 @@ impl SqliteStore {
 				 updated_at_micros = ?2 WHERE attempt_id = ?3",
 					rusqlite::params![revision, now, prepared.attempt_id.as_str()],
 				)
-				.map_err(sql_error)?;
-			transaction.commit().map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(AuthorizeProviderDispatchOutcome::Fresh(FreshProviderDispatchFence {
 				attempt_id: prepared.attempt_id,
@@ -384,7 +384,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let Some(current) = read_attempt(&transaction, evidence.attempt_id.as_str())? else {
 				return Ok(ProviderAttemptMutationOutcome::Rejected {
 					rejection: ProviderAttemptRejection::AttemptMissing,
@@ -438,7 +438,7 @@ impl SqliteStore {
 						now
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			let revision = expected_revision + 1;
 
@@ -455,11 +455,11 @@ impl SqliteStore {
 						evidence.attempt_id.as_str()
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			non_submission::finalize(&transaction, &current, &evidence, now)?;
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProviderAttemptMutationOutcome::Applied(ProviderAttemptMutation {
 				revision,
@@ -478,7 +478,7 @@ impl SqliteStore {
 				 revision = revision + 1, updated_at_micros = ?1
 				 WHERE state IN ('prepared', 'dispatch_authorized')",
 				rusqlite::params![now],
-			).map_err(sql_error)?;
+			).map_err(account_lifecycle::sql_error)?;
 
 			u64::try_from(changed).map_err(|_| incompatible("attempt projection count"))
 		})
@@ -509,14 +509,14 @@ impl SqliteStore {
 				 AND (?2 IS NULL OR state = ?2) AND (?3 IS NULL OR attempt_id > ?3)
 				 ORDER BY attempt_id LIMIT ?4",
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let ids = statement
 				.query_map(rusqlite::params![account, state, after, i64::from(limit)], |row| {
 					row.get::<_, String>(0)
 				})
-				.map_err(sql_error)?
+				.map_err(account_lifecycle::sql_error)?
 				.collect::<Result<Vec<_>, _>>()
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			ids.into_iter()
 				.map(|id| read_attempt(connection, &id)?.ok_or_else(|| incompatible("attempt")))
@@ -561,7 +561,7 @@ impl SqliteStore {
 					rusqlite::params![id.as_str(), revision, state, request.as_str()],
 					|row| row.get(0),
 				)
-				.map_err(sql_error)
+				.map_err(account_lifecycle::sql_error)
 		})
 		.await
 	}
@@ -583,7 +583,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let Some(current) = read_attempt(&transaction, attempt_id.as_str())? else {
 				return Ok(ProviderAttemptMutationOutcome::Rejected {
 					rejection: ProviderAttemptRejection::AttemptMissing,
@@ -597,7 +597,7 @@ impl SqliteStore {
 			{
 				let result = ProviderAttemptMutationOutcome::Replayed(mutation(&current));
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(result);
 			}
@@ -620,8 +620,8 @@ impl SqliteStore {
 						attempt_id.as_str()
 					],
 				)
-				.map_err(sql_error)?;
-			transaction.commit().map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProviderAttemptMutationOutcome::Applied(ProviderAttemptMutation {
 				revision,
@@ -776,7 +776,7 @@ fn read_prepared_attempt_authority(
 			},
 		)
 		.optional()
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn read_attempt(connection: &Connection, id: &str) -> Result<Option<ProviderAttempt>, StoreError> {
@@ -820,7 +820,7 @@ fn read_attempt(connection: &Connection, id: &str) -> Result<Option<ProviderAtte
 			},
 		)
 		.optional()
-		.map_err(sql_error)?
+		.map_err(account_lifecycle::sql_error)?
 		.map(parse_attempt_row)
 		.transpose()
 }
@@ -911,7 +911,7 @@ fn positive_evidence_matches(
 			],
 			|row| row.get(0),
 		)
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn provider_keys(keys: &ProviderRequestKeys) -> (Option<&str>, Option<&str>) {
@@ -954,7 +954,7 @@ fn duplicate_risk_matches_plan(
 				rusqlite::params![source_runtime_session_id],
 				|row| row.get(0),
 			)
-			.map_err(sql_error),
+			.map_err(account_lifecycle::sql_error),
 		ProviderDuplicateRisk::AcknowledgedSuccessor {
 			predecessor_attempt_id,
 			acknowledgement_digest,
@@ -998,7 +998,7 @@ fn duplicate_risk_matches_plan(
 					],
 					|row| row.get(0),
 				)
-				.map_err(sql_error)
+				.map_err(account_lifecycle::sql_error)
 		},
 	}
 }

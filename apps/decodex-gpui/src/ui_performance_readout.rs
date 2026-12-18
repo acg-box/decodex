@@ -1,5 +1,5 @@
 //! Content owns its measured footprint; the activity host owns allocation and motion.
-use std::sync::Arc;
+use std::{array, sync::Arc};
 
 use gpui::{
 	AnyElement, App, Div, Font, FontWeight, IntoElement, Pixels, Role, SharedString, Stateful,
@@ -15,7 +15,7 @@ use crate::{
 	ui_live_activity::{CAPSULE_HEIGHT, ICON_SIZE, ICON_SLOT, Sizing},
 	ui_motion,
 	ui_performance::{self, PerformanceIsland, chart},
-	ui_theme::{self, BLUE, TEXT, TEXT_MUTED, WARNING, typography},
+	ui_theme::{self, ACCENT, BLUE, TEXT, TEXT_MUTED, WARNING, typography},
 	ui_work_metrics::{self, Live, Summary},
 };
 
@@ -29,10 +29,6 @@ const BODY_TOP: f32 = 4.;
 const BODY_BOTTOM: f32 = 8.;
 const METRIC_GAP: f32 = 8.;
 const COLUMN_GAP: f32 = 16.;
-
-fn row_height(base: f32) -> f32 {
-	f32::from(typography::text_size(base)).max(base)
-}
 
 pub(super) struct Work {
 	label: String,
@@ -50,35 +46,6 @@ impl Work {
 	fn idle_total(&self) -> bool {
 		!self.working
 	}
-}
-
-fn tokens(value: &str) -> String {
-	if value == "—" { value.into() } else { format!("{value} tok") }
-}
-
-fn breakdown_columns(
-	data: &Work,
-	width: &mut impl FnMut(&'static str, &str, f32, FontWeight) -> f32,
-) -> [f32; 2] {
-	let labels = [
-		("activity-input-label", "activity-input-value", "Input"),
-		("activity-output-label", "activity-output-value", "Output"),
-		("activity-cached-label", "activity-cached-value", "Cached input"),
-		("activity-reasoning-label", "activity-reasoning-value", "Reasoning"),
-	];
-
-	std::array::from_fn(|column| {
-		[column, column + 2].into_iter().fold(0_f32, |maximum, index| {
-			let (label_id, value_id, label) = labels[index];
-
-			maximum.max(width(label_id, label, TEXT_SIZE, FontWeight::NORMAL)).max(width(
-				value_id,
-				&tokens(&data.breakdown[index]),
-				TEXT_SIZE,
-				FontWeight::MEDIUM,
-			))
-		})
-	})
 }
 
 pub(super) struct Debug {
@@ -152,6 +119,7 @@ impl Content {
 			"{activity}Current graph agents: {} cumulative tokens, including cached input. Adding or archiving agents changes this amount.",
 			data.total
 		);
+
 		let mut width = |id, text: &str, size, weight| measure(id, text, size, weight, window, cx);
 		let primary = width("activity-width-rate", &data.rate, TEXT_SIZE, FontWeight::MEDIUM)
 			+ 4.
@@ -171,7 +139,9 @@ impl Content {
 		} else {
 			width("activity-width-total-value", &tokens(&data.total), TEXT_SIZE, FontWeight::MEDIUM)
 		};
+
 		data.header_widths = [primary, total_label + 4., total_value];
+
 		let compact = if data.idle_total() {
 			total_label + 4. + total_value + FRAME
 		} else {
@@ -214,7 +184,9 @@ impl Content {
 		} else {
 			data.columns.iter().sum::<f32>() + action + 16. + FRAME
 		};
+
 		data.breakdown_columns = breakdown_columns(&data, &mut width);
+
 		let breakdown_width = data.breakdown_columns.iter().sum::<f32>() + COLUMN_GAP + FRAME;
 
 		data.sizing =
@@ -244,9 +216,11 @@ impl Content {
 			+ 3.
 			+ width("activity-width-fps-small", "FPS", TEXT_SIZE, FontWeight::NORMAL)
 			+ 22.;
+
 		data.header_value_width = minimal - 22.;
 		data.header_label_width =
 			width("activity-width-fps-label", "Frame rate", TEXT_SIZE, FontWeight::NORMAL);
+
 		let compact = data.header_label_width
 			+ 4.
 			+ width(
@@ -336,6 +310,7 @@ impl Content {
 		// The available header width excludes the outline on both sides.
 		let show_label = width + 2. >= self.sizing().minimal;
 		let icon_left = ((width - ICON_SIZE) / 2.).min(8.);
+
 		gpui::div()
 			.relative()
 			.size_full()
@@ -345,7 +320,7 @@ impl Content {
 					.absolute()
 					.left(gpui::px(icon_left))
 					.top(gpui::px((CAPSULE_HEIGHT - 2. - ICON_SIZE) / 2.))
-					.text_color(ui_theme::rgb(ui_theme::ACCENT))
+					.text_color(ui_theme::rgb(ACCENT))
 					.child(workspace_symbols::icon_sized(symbol, ICON_SIZE)),
 			)
 			.when(show_label, |header| {
@@ -354,6 +329,7 @@ impl Content {
 					Self::Work(v) => work_header(v, fraction, label_width),
 					Self::Debug(v) => debug_header(v, fraction, label_width),
 				};
+
 				header.child(
 					gpui::div()
 						.absolute()
@@ -379,6 +355,39 @@ impl Content {
 				.unwrap_or_else(|_| gpui::div().into_any_element()),
 		}
 	}
+}
+
+fn row_height(base: f32) -> f32 {
+	f32::from(typography::text_size(base)).max(base)
+}
+
+fn tokens(value: &str) -> String {
+	if value == "—" { value.into() } else { format!("{value} tok") }
+}
+
+fn breakdown_columns(
+	data: &Work,
+	width: &mut impl FnMut(&'static str, &str, f32, FontWeight) -> f32,
+) -> [f32; 2] {
+	let labels = [
+		("activity-input-label", "activity-input-value", "Input"),
+		("activity-output-label", "activity-output-value", "Output"),
+		("activity-cached-label", "activity-cached-value", "Cached input"),
+		("activity-reasoning-label", "activity-reasoning-value", "Reasoning"),
+	];
+
+	array::from_fn(|column| {
+		[column, column + 2].into_iter().fold(0_f32, |maximum, index| {
+			let (label_id, value_id, label) = labels[index];
+
+			maximum.max(width(label_id, label, TEXT_SIZE, FontWeight::NORMAL)).max(width(
+				value_id,
+				&tokens(&data.breakdown[index]),
+				TEXT_SIZE,
+				FontWeight::MEDIUM,
+			))
+		})
+	})
 }
 
 // One entry per field, not a growing cache of sampled numbers. Chart frames do
@@ -469,6 +478,7 @@ fn measurement(id: &'static str, value: String) -> Div {
 // Values have one identity and one geometric path; labels fade in fixed slots.
 fn header_slot(x: f32, width: f32, opacity: f32, content: impl IntoElement) -> Div {
 	let height = typography::text_size(16.);
+
 	gpui::div()
 		.absolute()
 		.left(gpui::px(x + width / 2.))
@@ -491,6 +501,7 @@ fn debug_header(data: &Debug, fraction: f32, width: f32) -> AnyElement {
 	let value = data.header_value_width;
 	let x = (width - value) / 2. * (1. - fraction) + (width - INSET - value) * fraction;
 	let label_opacity = separated_opacity(fraction, x - INSET - data.header_label_width, 4.);
+
 	gpui::div()
 		.relative()
 		.size_full()
@@ -549,6 +560,7 @@ fn work_header(data: &Work, fraction: f32, width: f32) -> AnyElement {
 		.w(gpui::px(primary))
 		.flex_none()
 		.child(work_primary(data, !data.idle_total() && fraction < 0.999));
+
 	gpui::div()
 		.relative()
 		.size_full()
@@ -820,18 +832,14 @@ fn metric(id: &'static str, label: &'static str, value: String) -> Stateful<Div>
 
 #[cfg(test)]
 mod tests {
-	use super::{Content, PerformanceIsland, tokens};
-	use crate::ui_performance::Metrics;
+	use gpui::AppContext as _;
 
-	#[test]
-	fn token_values_include_a_unit_when_available() {
-		assert_eq!(tokens("2.6M"), "2.6M tok");
-		assert_eq!(tokens("0"), "0 tok");
-		assert_eq!(tokens("—"), "—");
-	}
+	use crate::ui_performance::{
+		Metrics,
+		readout::{self, Content, PerformanceIsland},
+	};
 
 	struct FpsReadout(gpui::Entity<PerformanceIsland>, String);
-
 	impl gpui::Render for FpsReadout {
 		fn render(
 			&mut self,
@@ -847,10 +855,15 @@ mod tests {
 		}
 	}
 
+	#[test]
+	fn token_values_include_a_unit_when_available() {
+		assert_eq!(readout::tokens("2.6M"), "2.6M tok");
+		assert_eq!(readout::tokens("0"), "0 tok");
+		assert_eq!(readout::tokens("—"), "—");
+	}
+
 	#[gpui::test]
 	fn fps_readout_follows_the_current_sample_including_zero(cx: &mut gpui::TestAppContext) {
-		use gpui::AppContext as _;
-
 		let (view, visual) = cx.add_window_view(|_, cx| {
 			let island = cx.new(PerformanceIsland::new);
 

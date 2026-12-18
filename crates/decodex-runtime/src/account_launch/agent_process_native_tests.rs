@@ -1,5 +1,7 @@
 //! Opt-in installed-native qualification with a local Responses fixture and no credentials.
 
+#[path = "agent_process_native_cold_settings_tests.rs"] pub(crate) mod cold_settings;
+
 #[path = "agent_process_native_archive_tests.rs"] mod archive;
 #[cfg(target_os = "macos")]
 #[path = "agent_process_native_assistant_speed_tests.rs"]
@@ -9,7 +11,6 @@ mod assistant_speed;
 #[path = "agent_process_native_catalog_tests.rs"] mod catalog;
 #[path = "agent_process_native_catalog_auth_tests.rs"] mod catalog_auth;
 #[path = "agent_process_native_code_mode_tests.rs"] mod code_mode;
-#[path = "agent_process_native_cold_settings_tests.rs"] pub(crate) mod cold_settings;
 #[path = "agent_process_native_compaction_tests.rs"] mod compaction;
 #[path = "agent_process_native_config_recovery_tests.rs"] mod config_recovery;
 #[path = "agent_process_native_context_tests.rs"] mod context;
@@ -69,6 +70,7 @@ use base64::Engine as _;
 use serde_json::json;
 use tokio::{
 	io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _},
+	sync::Notify,
 	time,
 };
 
@@ -142,7 +144,7 @@ impl NativeSession {
 		let mut stdin = child.0.stdin.take().expect("native session setup");
 		let stdout = child.0.stdout.take().expect("native session setup");
 		let (send, receive) = std::sync::mpsc::sync_channel(64);
-		let ready = Arc::new(tokio::sync::Notify::new());
+		let ready = Arc::new(Notify::new());
 		let reader_ready = Arc::clone(&ready);
 		let reader = thread::spawn(move || {
 			for line in std::io::BufReader::new(stdout).lines() {
@@ -151,9 +153,12 @@ impl NativeSession {
 				if send.send(InboundFrame::fixture(line.as_bytes())).is_err() {
 					break;
 				}
+
 				reader_ready.notify_one();
 			}
+
 			drop(send);
+
 			reader_ready.notify_one();
 		});
 

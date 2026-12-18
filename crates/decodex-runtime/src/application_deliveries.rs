@@ -335,6 +335,7 @@ mod tests {
 		let (_, links) = deliveries::reported_result(
 			"[Remote](//host/clip.mp4) [Share](file://host/report.pdf) [Clip](/tmp/cut:final%201.mp4:3:4) [Notes](/tmp/notes%2520a.txt)",
 		);
+
 		assert_eq!(links.len(), 2);
 		assert_eq!(links[0].target, "file:///tmp/cut:final%201.mp4");
 		assert_eq!(links[1].target, "file:///tmp/notes%2520a.txt");

@@ -1,5 +1,6 @@
 //! Read public native messages through the existing bounded item-page owner.
 pub(crate) mod excerpts;
+
 use std::{collections::HashSet, mem, time::Duration};
 
 use serde_json::Value;
@@ -128,6 +129,18 @@ pub(crate) fn select(messages: &[Message]) -> Vec<Exchange> {
 	exchanges
 }
 
+/// Apply the native answer display decision before text enters a local view or result.
+pub(crate) fn assistant_text(item: &Value) -> Option<&str> {
+	let text = item["text"].as_str()?;
+	let moderation = &item["moderation"];
+	let display = &moderation["display"];
+	let visible = moderation.is_null()
+		|| (display.is_null() && moderation["moderated"] == false)
+		|| (display["version"] == 1 && display["mode"] == "show");
+
+	Some(if visible { text } else { "" })
+}
+
 pub(crate) async fn read(
 	client: &AppServerClient,
 	thread: &str,
@@ -170,18 +183,6 @@ fn finish(exchanges: Vec<Exchange>, latest_turn: Option<String>) -> Result<Histo
 	}
 
 	Ok(History { exchanges, latest_turn })
-}
-
-/// Apply the native answer display decision before text enters a local view or result.
-pub(crate) fn assistant_text(item: &Value) -> Option<&str> {
-	let text = item["text"].as_str()?;
-	let moderation = &item["moderation"];
-	let display = &moderation["display"];
-	let visible = moderation.is_null()
-		|| (display.is_null() && moderation["moderated"] == false)
-		|| (display["version"] == 1 && display["mode"] == "show");
-
-	Some(if visible { text } else { "" })
 }
 
 fn visible(items: &[Value]) -> Result<Vec<Message>, ClientError> {

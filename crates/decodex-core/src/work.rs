@@ -2,6 +2,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use crate::agent_schedule::AgentWake;
+
 /// A user-created persistent collaborator with one current native conversation.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -19,7 +21,7 @@ pub struct Agent {
 	pub assistant: bool,
 	/// Independent continuing duties. These do not select a personal Assistant.
 	#[serde(default)]
-	pub scheduled_wakes: Vec<crate::agent_schedule::AgentWake>,
+	pub scheduled_wakes: Vec<AgentWake>,
 }
 
 /// Choose a permanent home for a native conversation at adoption.

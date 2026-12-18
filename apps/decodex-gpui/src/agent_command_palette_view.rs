@@ -1,19 +1,35 @@
 //! Compact search presentation with one input, grouped results, and contextual key hints.
-use super::{
-	super::icons, AcceptResult, Action, AgentSurface, Command, CommandKey, Context, EraseSearch,
-	ExitPalette, Group, NextResult, PreviousResult,
+use gpui::{
+	AnyElement, Entity, Focusable as _, FontWeight, Role, SharedString, Window,
+	prelude::{
+		FluentBuilder as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
+		StatefulInteractiveElement as _, Styled as _,
+	},
 };
-use crate::{
-	shell::workspace_symbols::{self, Symbol},
-	ui_motion::{self, HoverOverflowLabel},
-	ui_theme,
-	ui_theme::typography,
-};
-use gpui::{AnyElement, Focusable as _, FontWeight, Role, SharedString, Window, prelude::*};
 
-const ROW_HEIGHT: f32 = ui_theme::CONTROL_SIZE + ui_theme::CONTROL_INSET;
-const HEADER_HEIGHT: f32 = ui_theme::CONTROL_SIZE + ui_theme::CONTROL_MARGIN * 2.;
-const GROUP_HEIGHT: f32 = ui_theme::CHROME_CONTROL_SIZE;
+use crate::{
+	composer_input::{ComposerInput, SubmitComposer},
+	shell::{
+		agent_surface::navigation_sidebar::{
+			commands::{
+				AcceptResult, Action, AgentSurface, Command, CommandKey, Context, EraseSearch,
+				ExitPalette, Group, NextResult, PreviousResult,
+			},
+			icons::{Glyph, Icon},
+		},
+		workspace_symbols::{self, Symbol},
+	},
+	ui_motion::{self, HoverOverflowLabel},
+	ui_theme::{
+		self, CAPTION_SIZE, CHROME_CONTROL_SIZE, CONTROL_INSET, CONTROL_MARGIN, CONTROL_SIZE,
+		NAVIGATION_ICON_SIZE, NAVIGATION_TITLE_SIZE, PANEL_DIVIDER, POPOVER_CONTENT_PADDING,
+		POPOVER_GAP, SMALL_CONTROL_RADIUS, TEXT, TEXT_MUTED, typography,
+	},
+};
+
+const ROW_HEIGHT: f32 = CONTROL_SIZE + CONTROL_INSET;
+const HEADER_HEIGHT: f32 = CONTROL_SIZE + CONTROL_MARGIN * 2.;
+const GROUP_HEIGHT: f32 = CHROME_CONTROL_SIZE;
 const WINDOW_INSET: f32 = 16.;
 
 impl AgentSurface {
@@ -42,9 +58,10 @@ impl AgentSurface {
 		let focus = self.workspace.navigation.search.as_ref().map(|input| input.focus_handle(cx));
 		let list_limit = (f32::from(window.viewport_size().height)
 			- HEADER_HEIGHT
-			- ui_theme::CONTROL_SIZE
-			- 2. * (WINDOW_INSET + ui_theme::POPOVER_GAP))
+			- CONTROL_SIZE
+			- 2. * (WINDOW_INSET + POPOVER_GAP))
 			.clamp(88., 360.);
+
 		gpui::div()
 			.absolute()
 			.inset_0()
@@ -70,6 +87,7 @@ impl AgentSurface {
 					.on_dismiss(move |cx| {
 						let _ = dismiss.update(cx, |s, cx| {
 							s.workspace.navigation.command_open = false;
+
 							cx.notify();
 						});
 					}),
@@ -90,6 +108,7 @@ impl AgentSurface {
 		let commands = self.global_commands(cx);
 		let selected =
 			self.workspace.navigation.command_index.min(commands.len().saturating_sub(1));
+
 		gpui::div()
 			.id("global-command-dialog")
 			.debug_selector(|| "global-command-dialog".into())
@@ -99,7 +118,7 @@ impl AgentSurface {
 			.flex()
 			.flex_col()
 			.overflow_hidden()
-			.text_color(ui_theme::rgb(ui_theme::TEXT))
+			.text_color(ui_theme::rgb(TEXT))
 			.key_context("GlobalCommands")
 			.on_action(cx.listener(|s, _: &PreviousResult, window, cx| {
 				s.command_key(CommandKey::Previous, window, cx)
@@ -110,7 +129,7 @@ impl AgentSurface {
 			.on_action(cx.listener(|s, _: &AcceptResult, window, cx| {
 				s.command_key(CommandKey::Accept, window, cx)
 			}))
-			.on_action(cx.listener(|s, _: &crate::composer_input::SubmitComposer, window, cx| {
+			.on_action(cx.listener(|s, _: &SubmitComposer, window, cx| {
 				s.command_key(CommandKey::Accept, window, cx)
 			}))
 			.on_action(cx.listener(|s, _: &ExitPalette, window, cx| {
@@ -127,10 +146,11 @@ impl AgentSurface {
 
 	fn command_search_header(
 		&self,
-		search: &gpui::Entity<crate::composer_input::ComposerInput>,
+		search: &Entity<ComposerInput>,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let choosing = self.workspace.navigation.choose_project;
+
 		gpui::div()
 			.h(gpui::px(HEADER_HEIGHT))
 			.flex_none()
@@ -139,30 +159,30 @@ impl AgentSurface {
 			.items_center()
 			.gap(gpui::px(8.))
 			.border_b(gpui::px(0.5))
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.border_color(ui_theme::rgba(PANEL_DIVIDER))
 			.child(
 				gpui::div()
 					.id("command-back")
-					.size(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
+					.size(gpui::px(CHROME_CONTROL_SIZE))
 					.flex_none()
 					.flex()
 					.items_center()
 					.justify_center()
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.when(choosing, |icon| {
 						icon.role(Role::Button)
 							.aria_label("Back to all commands")
 							.cursor_pointer()
-							.hover(|s| s.text_color(ui_theme::rgb(ui_theme::TEXT)))
+							.hover(|s| s.text_color(ui_theme::rgb(TEXT)))
 							.on_click(cx.listener(|s, _, _, cx| {
 								s.reset_command_search(false, cx);
 								cx.stop_propagation();
 								cx.notify();
 							}))
 					})
-					.child(icons::Icon {
-						glyph: if choosing { icons::Glyph::Back } else { icons::Glyph::Search },
-						size: ui_theme::NAVIGATION_ICON_SIZE,
+					.child(Icon {
+						glyph: if choosing { Glyph::Back } else { Glyph::Search },
+						size: NAVIGATION_ICON_SIZE,
 					}),
 			)
 			.child(gpui::div().flex_1().min_w_0().h_full().child(search.clone()))
@@ -175,6 +195,7 @@ impl AgentSurface {
 					.child(keycap("esc"))
 					.on_click(cx.listener(|s, _, _, cx| {
 						s.workspace.navigation.command_open = false;
+
 						cx.stop_propagation();
 						cx.notify();
 					})),
@@ -192,15 +213,17 @@ impl AgentSurface {
 	) -> AnyElement {
 		let query = self.command_query(cx);
 		let mut previous = None;
-		let mut extent = ui_theme::POPOVER_CONTENT_PADDING * 2.;
+		let mut extent = POPOVER_CONTENT_PADDING * 2.;
 		let mut fitting_height = 64.;
-		let mut rows =
-			gpui::div().w_full().flex().flex_col().py(gpui::px(ui_theme::POPOVER_CONTENT_PADDING));
+		let mut rows = gpui::div().w_full().flex().flex_col().py(gpui::px(POPOVER_CONTENT_PADDING));
+
 		for (index, command) in commands.iter().enumerate() {
 			let group = command.group();
+
 			if previous != Some(group) {
 				extent += GROUP_HEIGHT;
 				previous = Some(group);
+
 				let label = match group {
 					Group::Conversations if query.is_empty() => "Recent",
 					Group::Conversations => "Conversations",
@@ -208,6 +231,7 @@ impl AgentSurface {
 					Group::Work => "Work",
 					Group::Commands => "Commands",
 				};
+
 				rows = rows.child(
 					gpui::div()
 						.h(gpui::px(GROUP_HEIGHT))
@@ -215,18 +239,21 @@ impl AgentSurface {
 						.px(gpui::px(12.))
 						.flex()
 						.items_center()
-						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+						.text_size(typography::text_size(CAPTION_SIZE))
 						.font_weight(FontWeight::MEDIUM)
-						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(label),
 				);
 			}
+
 			rows = rows.child(self.command_result(command, index, selected == index, cx));
 			extent += ROW_HEIGHT;
+
 			if extent <= list_limit {
 				fitting_height = extent;
 			}
 		}
+
 		let height = ui_motion::value(
 			SharedString::from(format!(
 				"command-height-{}",
@@ -236,6 +263,7 @@ impl AgentSurface {
 			window,
 			cx,
 		);
+
 		if commands.is_empty() {
 			rows = rows.child(
 				gpui::div()
@@ -247,15 +275,16 @@ impl AgentSurface {
 					.flex()
 					.items_center()
 					.gap(gpui::px(10.))
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-					.child(icons::Icon { glyph: icons::Glyph::Search, size: 16. })
+					.text_color(ui_theme::rgb(TEXT_MUTED))
+					.child(Icon { glyph: Glyph::Search, size: 16. })
 					.child(
 						gpui::div()
-							.text_size(typography::text_size(ui_theme::BODY_SIZE))
+							.text_size(typography::text_size(crate::ui_theme::BODY_SIZE))
 							.child("No results"),
 					),
 			);
 		}
+
 		rows.id("global-command-results")
 			.debug_selector(|| "global-command-results".into())
 			.h(gpui::px(height))
@@ -276,6 +305,7 @@ impl AgentSurface {
 			Action::Conversation(_) => command.detail.clone(),
 			_ => String::new(),
 		};
+
 		gpui::div()
 			.id(SharedString::from(format!("global-command-result-{index}")))
 			.debug_selector(move || format!("global-command-result-{index}"))
@@ -284,10 +314,10 @@ impl AgentSurface {
 			.aria_selected(selected)
 			.h(gpui::px(ROW_HEIGHT))
 			.flex_none()
-			.mx(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
-			.px(gpui::px(ui_theme::CONTROL_MARGIN))
-			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-			.bg(ui_theme::rgb(ui_theme::TEXT).opacity(if selected { 0.07 } else { 0. }))
+			.mx(gpui::px(POPOVER_CONTENT_PADDING))
+			.px(gpui::px(CONTROL_MARGIN))
+			.rounded(gpui::px(SMALL_CONTROL_RADIUS))
+			.bg(ui_theme::rgb(TEXT).opacity(if selected { 0.07 } else { 0. }))
 			.flex()
 			.items_center()
 			.gap(gpui::px(10.))
@@ -298,7 +328,7 @@ impl AgentSurface {
 					.flex_1()
 					.min_w_0()
 					.overflow_hidden()
-					.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE))
+					.text_size(typography::text_size(NAVIGATION_TITLE_SIZE))
 					.child(HoverOverflowLabel {
 						id: SharedString::from(format!("command-title-{}", command.identity()))
 							.into(),
@@ -312,8 +342,8 @@ impl AgentSurface {
 						.max_w(gpui::px(140.))
 						.min_w_0()
 						.overflow_hidden()
-						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-						.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+						.text_size(typography::text_size(CAPTION_SIZE))
+						.text_color(ui_theme::rgb(TEXT_MUTED))
 						.child(HoverOverflowLabel {
 							id: SharedString::from(format!(
 								"command-detail-{}",
@@ -328,6 +358,7 @@ impl AgentSurface {
 			.on_hover(cx.listener(move |s, hovered: &bool, _, cx| {
 				if *hovered && s.workspace.navigation.command_index != index {
 					s.workspace.navigation.command_index = index;
+
 					cx.notify();
 				}
 			}))
@@ -340,26 +371,25 @@ impl AgentSurface {
 }
 
 fn command_icon(command: &Command) -> AnyElement {
-	let ink = ui_theme::rgb(ui_theme::TEXT_MUTED);
+	let ink = ui_theme::rgb(TEXT_MUTED);
 	let icon = match &command.action {
 		Action::Conversation(item) if item.archived =>
-			icons::Icon { glyph: icons::Glyph::Archive, size: 14. }.into_any_element(),
+			Icon { glyph: Glyph::Archive, size: 14. }.into_any_element(),
 		Action::Conversation(item) if item.assistant =>
-			icons::Icon { glyph: icons::Glyph::Assistant, size: 14. }.into_any_element(),
+			Icon { glyph: Glyph::Assistant, size: 14. }.into_any_element(),
 		Action::Conversation(_) | Action::ChooseProject =>
 			workspace_symbols::icon_sized(Symbol::TeamMembers, 14.),
 		Action::Project(_) | Action::NewAgent(_) | Action::NewProject =>
-			icons::Icon { glyph: icons::Glyph::Folder, size: 14. }.into_any_element(),
-		Action::NewChat => icons::Icon { glyph: icons::Glyph::Chats, size: 14. }.into_any_element(),
-		Action::OpenAssistant =>
-			icons::Icon { glyph: icons::Glyph::Assistant, size: 14. }.into_any_element(),
+			Icon { glyph: Glyph::Folder, size: 14. }.into_any_element(),
+		Action::NewChat => Icon { glyph: Glyph::Chats, size: 14. }.into_any_element(),
+		Action::OpenAssistant => Icon { glyph: Glyph::Assistant, size: 14. }.into_any_element(),
 		Action::CodexConversations =>
-			icons::Icon { glyph: icons::Glyph::Conversations, size: 14. }.into_any_element(),
-		Action::Archives =>
-			icons::Icon { glyph: icons::Glyph::Archive, size: 14. }.into_any_element(),
+			Icon { glyph: Glyph::Conversations, size: 14. }.into_any_element(),
+		Action::Archives => Icon { glyph: Glyph::Archive, size: 14. }.into_any_element(),
 		Action::Settings => workspace_symbols::icon_sized(Symbol::Settings, 14.),
 		Action::Work(_) => workspace_symbols::icon_sized(Symbol::WorkActivity, 14.),
 	};
+
 	gpui::div()
 		.size(gpui::px(20.))
 		.flex_none()
@@ -374,17 +404,18 @@ fn command_icon(command: &Command) -> AnyElement {
 fn command_footer(command: &Command) -> AnyElement {
 	let path = matches!(command.action, Action::Project(_) | Action::NewAgent(_))
 		.then(|| command.detail.clone());
+
 	gpui::div()
-		.h(gpui::px(ui_theme::CONTROL_SIZE))
+		.h(gpui::px(CONTROL_SIZE))
 		.flex_none()
 		.px(gpui::px(12.))
 		.border_t(gpui::px(0.5))
-		.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+		.border_color(ui_theme::rgba(PANEL_DIVIDER))
 		.flex()
 		.items_center()
 		.gap(gpui::px(12.))
-		.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+		.text_size(typography::text_size(CAPTION_SIZE))
+		.text_color(ui_theme::rgb(TEXT_MUTED))
 		.child(gpui::div().flex_1().min_w_0().overflow_hidden().child(if let Some(path) = path {
 			HoverOverflowLabel {
 				id: SharedString::from(format!("command-path-{}", command.identity())).into(),

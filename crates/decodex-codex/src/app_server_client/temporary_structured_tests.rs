@@ -6,7 +6,8 @@ use tokio::{
 use crate::app_server_client::{
 	ClientError, RequestId,
 	temporary_structured::{
-		self, AppServerClient, MAX_RESPONSE, ServerEvent, TemporaryStructuredOptions, Value,
+		self, AppServerClient, MAX_RESPONSE, ServerEvent, TemporaryStructuredOptions,
+		TemporaryStructuredThread, Value,
 	},
 };
 
@@ -212,19 +213,24 @@ async fn unconfirmed_isolation_and_pre_cancelled_requests_detach_without_inferen
 				"thread": {"id": "temporary", "ephemeral": ephemeral},
 				"sandbox": {"type": sandbox}
 			});
+
 			if let Some(ack) = ack {
 				start["isolatedDynamicTools"] = ack.into();
 			}
+
 			for (method, result) in [
 				("thread/start", start),
 				("thread/unsubscribe", serde_json::json!({"status":"unsubscribed"})),
 			] {
 				let req: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 				assert_eq!(req["method"], method);
+
 				if method == "thread/unsubscribe" {
 					assert_eq!(req["params"]["threadId"], "temporary");
 				}
+
 				write
 					.write_all(
 						format!("{}\n", serde_json::json!({"id":req["id"],"result":result}))
@@ -235,8 +241,10 @@ async fn unconfirmed_isolation_and_pre_cancelled_requests_detach_without_inferen
 			}
 		});
 		let thread = client.start_temporary_structured(options()).await;
+
 		if accepted {
 			let (_cancel, watch) = watch::channel(true);
+
 			assert!(
 				thread
 					.unwrap()
@@ -247,6 +255,7 @@ async fn unconfirmed_isolation_and_pre_cancelled_requests_detach_without_inferen
 		} else {
 			assert!(matches!(thread, Err(ClientError::InvalidFrame)));
 		}
+
 		server.await.unwrap();
 	}
 }
@@ -260,12 +269,16 @@ async fn managed_policy_rejection_stops_the_temporary_request() {
 	let mut lines = BufReader::new(read).lines();
 	let start = tokio::spawn(async move { client.start_temporary_structured(options()).await });
 	let request: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 	assert_eq!(request["method"], "thread/start");
+
 	let refusal = serde_json::json!({
 		"id": request["id"],
-		"error": {"code": -32600, "message": "Required managed hook is unavailable"}
+		"error": {"code": -32_600, "message": "Required managed hook is unavailable"}
 	});
+
 	write.write_all(format!("{refusal}\n").as_bytes()).await.unwrap();
+
 	assert!(matches!(start.await.unwrap(), Err(ClientError::Remote(_))));
 }
 
@@ -303,21 +316,26 @@ async fn isolated_run_routes_native_events_privately_and_keeps_foreground_events
 	let server = tokio::spawn(async move {
 		let (read, mut write) = io::split(remote);
 		let mut lines = BufReader::new(read).lines();
+
 		for method in ["turn/start", "thread/unsubscribe"] {
 			let req: Value =
 				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 			assert_eq!(req["method"], method);
+
 			let result = if method == "turn/start" {
 				serde_json::json!({"turn":{"id":"title-turn","status":"inProgress"}})
 			} else {
 				serde_json::json!({"status":"unsubscribed"})
 			};
+
 			write
 				.write_all(
 					format!("{}\n", serde_json::json!({"id":req["id"],"result":result})).as_bytes(),
 				)
 				.await
 				.unwrap();
+
 			if method == "turn/start" {
 				for frame in [
 					serde_json::json!({"method":"item/completed","params":{"threadId":"temporary","turnId":"title-turn","item":{"id":"private-input","type":"userMessage","content":[{"type":"text","text":"Private title request"}]}}}),
@@ -331,10 +349,7 @@ async fn isolated_run_routes_native_events_privately_and_keeps_foreground_events
 		}
 	});
 	let (_cancel, cancel) = watch::channel(false);
-	let temporary = temporary_structured::TemporaryStructuredThread::from_ephemeral(
-		client.clone(),
-		"temporary".into(),
-	);
+	let temporary = TemporaryStructuredThread::from_ephemeral(client.clone(), "temporary".into());
 	let result = temporary
 		.run_isolated(
 			"Title".into(),
@@ -344,12 +359,15 @@ async fn isolated_run_routes_native_events_privately_and_keeps_foreground_events
 		)
 		.await
 		.unwrap();
+
 	assert!(result.contains("Native topic"));
 	assert!(foreground.is_live(), "private inference must not invalidate foreground reviews");
 	assert!(
 		matches!(events.recv().await,Some(ServerEvent::Notification {params,..}) if params["threadId"]=="foreground")
 	);
+
 	server.await.unwrap();
+
 	while let Ok(event) = events.try_recv() {
 		assert!(
 			!matches!(event,ServerEvent::Notification {params,..}|ServerEvent::Request {params,..} if params["threadId"]=="temporary")

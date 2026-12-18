@@ -4,6 +4,8 @@ use std::cmp::Reverse;
 
 use serde_json::Value;
 
+use crate::agent_message_history;
+
 const MAX_BYTES: usize = 48_000;
 
 pub(super) fn terminal(params: &Value) -> Value {
@@ -55,14 +57,6 @@ pub(super) fn completion_summary(turn: &Value) -> Option<Value> {
 				&& (item["phase"].is_null() || item["phase"] == "final_answer")
 		})
 		.map(displayed_message)
-}
-
-fn displayed_message(item: &Value) -> Value {
-	let mut message = item.clone();
-	if let Some(text) = crate::agent_message_history::assistant_text(item) {
-		message["text"] = text.into();
-	}
-	message
 }
 
 pub(super) fn collect(turn: Option<&Value>) -> (Vec<Value>, bool) {
@@ -127,6 +121,16 @@ pub(crate) fn usage(params: &Value) -> Option<Value> {
 		"context_tokens": count("/last/totalTokens")?,
 		"context_window": usage["modelContextWindow"].as_i64().filter(|size| *size > 0)
 	}))
+}
+
+fn displayed_message(item: &Value) -> Value {
+	let mut message = item.clone();
+
+	if let Some(text) = agent_message_history::assistant_text(item) {
+		message["text"] = text.into();
+	}
+
+	message
 }
 
 fn truncate_message(item: &Value, budget: usize) -> Option<Value> {

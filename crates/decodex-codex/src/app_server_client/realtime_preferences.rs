@@ -34,6 +34,7 @@ impl AppServerClient {
 			selected: String,
 			voices: Vec<NativeVoiceOption>,
 		}
+
 		let value = time::timeout(
 			Duration::from_secs(15),
 			self.request("account/voiceSettings/read", Value::Null),
@@ -42,6 +43,7 @@ impl AppServerClient {
 		.map_err(|_| ClientError::Io)??;
 		let response: Response =
 			serde_json::from_value(value).map_err(|_| ClientError::InvalidFrame)?;
+
 		Ok(NativeVoiceSettings {
 			connection: self.outbound.clone(),
 			selected: response.selected,
@@ -60,12 +62,14 @@ impl AppServerClient {
 		{
 			return Err(ClientError::InvalidFrame);
 		}
+
 		time::timeout(
 			Duration::from_secs(15),
 			self.request("account/voiceSettings/write", serde_json::json!({"voice":voice})),
 		)
 		.await
 		.map_err(|_| ClientError::Io)??;
+
 		Ok(())
 	}
 }

@@ -1,24 +1,22 @@
 //! Production GPUI window, navigation, focus, and lifecycle rendering boundary.
 #[path = "agent_surface.rs"] pub(crate) mod agent_surface;
+#[cfg(any(test, target_os = "macos"))]
+#[path = "menubar_panel.rs"]
+pub(crate) mod menubar_panel;
 #[path = "workspace_symbols.rs"] pub(crate) mod workspace_symbols;
 
 #[path = "shell_account_activity.rs"] mod account_activity;
 #[path = "account_feedback.rs"] mod account_feedback;
 #[path = "account_identity.rs"] mod account_identity;
 #[path = "shell_diagnostics.rs"] mod diagnostics;
+#[path = "shell_menubar_accounts.rs"] mod menubar_accounts;
 #[cfg(all(target_os = "macos", not(test)))]
 #[path = "shell_native_status.rs"]
 mod native_status;
 #[path = "native_titlebar.rs"] mod native_titlebar;
 #[path = "shell_navigation.rs"] mod navigation;
-#[path = "shell_overlay.rs"] mod overlay;
-use crate::ui_theme::typography;
-use overlay::WorkspaceOverlay;
-#[path = "shell_menubar_accounts.rs"] mod menubar_accounts;
-#[cfg(any(test, target_os = "macos"))]
-#[path = "menubar_panel.rs"]
-pub(crate) mod menubar_panel;
 #[path = "ordinary_drafts.rs"] mod ordinary_drafts;
+#[path = "shell_overlay.rs"] mod overlay;
 #[path = "quota_meter.rs"] mod quota_meter;
 #[path = "shell_reset_cards.rs"] mod reset_cards;
 #[path = "shell_status.rs"] mod status;
@@ -27,14 +25,15 @@ pub(crate) use self::{
 	native_titlebar::Titlebar,
 	status::{count_preference as notification_count_preference, question_notice_preference},
 };
+pub(crate) use crate::keyboard_shortcuts::{self as shortcuts, OpenSideChat};
 
-use crate::ui_motion::HoverHint as _;
 use std::{
 	array,
 	cell::RefCell,
-	collections::{HashMap, HashSet},
+	collections::{HashMap, HashSet, hash_map::Entry},
 	future::Future,
-	pin::Pin,
+	iter,
+	pin::{self, Pin},
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
@@ -44,10 +43,10 @@ use std::{
 };
 
 use gpui::{
-	Animation, AnimationExt, AnyElement, App, AppContext as _, AsyncApp, BoxShadow, ClipboardItem,
-	Context, CursorStyle, Div, Entity, FocusHandle, Focusable, FontWeight, Global, Hsla,
-	KeyBinding, KeyDownEvent, MouseButton, Render, Role, SharedString, Stateful, Subscription,
-	Task, WeakEntity, Window, WindowControlArea,
+	Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp,
+	BackgroundExecutor, BoxShadow, ClipboardItem, Context, CursorStyle, Div, Entity, FocusHandle,
+	Focusable, FontWeight, Global, Hsla, KeyBinding, KeyDownEvent, MouseButton, Render, Rgba, Role,
+	SharedString, Stateful, Subscription, Task, WeakEntity, Window, WindowControlArea,
 	accesskit::Toggled,
 	ease_in_out,
 	prelude::{
@@ -57,7 +56,7 @@ use gpui::{
 };
 use tokio::{
 	runtime::Builder,
-	sync::{mpsc::UnboundedReceiver, watch},
+	sync::{mpsc::UnboundedReceiver, watch, watch::Sender},
 	time,
 };
 
@@ -79,24 +78,28 @@ use crate::{
 		ConversationsLoadState, ConversationsSnapshot, QueuedConversationSubmission,
 	},
 	desktop_settings::{DesktopSettingsController, DesktopSettingsSnapshot},
+	frame_trace,
 	health_query::{HealthLoadState, HealthQuery, HealthSnapshot},
 	history_pager::{HistoryLoadState, HistoryPageSource, HistoryPager, HistorySnapshot},
-	settings_surface::{SettingsCategory, SettingsSurface},
+	session_settings,
+	settings_surface::{OpenReview, SettingsCategory, SettingsSurface},
 	ui_feedback::{self, Feedback, Tone},
-	ui_layout,
-	ui_motion::{self, SmoothControl},
+	ui_layout, ui_loading,
+	ui_motion::{self, HoverHint as _, SmoothControl},
 	ui_theme::{
-		self, ACCENT, BLUE, CANVAS, CHROME_CONTROL_SIZE, COMPOSER_MATERIAL, CONTENT_MATERIAL,
-		CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, CONTROL_SELECTED_FILL, CONTROL_SELECTED_HOVER,
-		HEADING_SIZE, INFO, MOTION_PANEL, PRESSED_FILL, SELECTED_BORDER, SELECTED_FILL,
-		SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET, SETTINGS_LABEL_SIZE,
-		SETTINGS_WIDTH, SURFACE_RAISED_MATERIAL, TEXT_FAINT,
+		self, ACCENT, ACTION_GROUP_GAP, AGENT_SIDEBAR_MATERIAL, BLUE, CANVAS, CHROME_CONTROL_SIZE,
+		COMPOSER_MATERIAL, CONTENT_MATERIAL, CONTROL_GROUP_HEIGHT, CONTROL_INSET, CONTROL_MARGIN,
+		CONTROL_SELECTED_FILL, CONTROL_SELECTED_HOVER, ColorScheme, HEADING_SIZE, INFO,
+		MAIN_WINDOW_MIN_HEIGHT, MAIN_WINDOW_MIN_WIDTH, MOTION_PANEL, PANEL_DIVIDER, PRESSED_FILL,
+		SELECTED_BORDER, SELECTED_FILL, SETTINGS_GROUP_GAP, SETTINGS_HELP_SIZE, SETTINGS_INSET,
+		SETTINGS_LABEL_SIZE, SETTINGS_WIDTH, SIDEBAR_MATERIAL, SURFACE_RAISED_MATERIAL, TEXT,
+		TEXT_FAINT, typography, window_chrome,
 	},
 };
 use account_activity::AccountActivity;
 use account_feedback::AccountFeedback;
 use account_identity::Emails;
-use agent_surface::AgentSurface;
+use agent_surface::{AgentSurface, ReportOpened, StartupSnapshot, catalog_browser};
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountRoutingControlDto;
 #[cfg(feature = "visual-capture")] use decodex_protocol::ConversationHistoryPage;
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::Cursor;
@@ -109,36 +112,13 @@ use decodex_protocol::{
 	ConversationState, ConversationSummary, DeferredCodexAccountSwitchState, DesktopOrdinaryDraft,
 	DoctorComponent, DoctorIssue, DoctorStatus, EntityId, EntityRevision, HistoryItemDto,
 	HistoryItemKindDto, HistoryItemStatusDto, HistoryPayloadDto, HistoryTurnRole, IdempotencyKey,
-	NativeProcessDiagnostics, WireText,
+	NativeProcessDiagnostics, Sha256Digest, WireText,
 };
 #[cfg(feature = "visual-capture")] use decodex_protocol::{ConversationTitle, ProviderThreadId};
 use diagnostics::Diagnostics;
+use menubar_accounts::MenuAccounts;
+use overlay::WorkspaceOverlay;
 use quota_meter::ResetFill;
-
-#[cfg(any(target_os = "macos", test))]
-fn dispatch_shell_action(window: &mut Window, action: &dyn gpui::Action, cx: &mut App) {
-	if let Some(shell) = window.root::<Shell>().flatten() {
-		// Child windows can leave the parent's previously focused node detached.
-		let focus = shell.read(cx).root_focus.clone();
-
-		focus.dispatch_action(action, window, cx);
-	}
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn forward_shell_action(parent: gpui::AnyWindowHandle, action: &dyn gpui::Action, cx: &mut App) {
-	let action = action.boxed_clone();
-
-	cx.defer(move |cx| {
-		let _ = parent.update(cx, |_, window, cx| {
-			dispatch_shell_action(window, action.as_ref(), cx);
-		});
-	});
-
-	cx.stop_propagation();
-}
-
-pub(crate) use crate::keyboard_shortcuts::{self as shortcuts, OpenSideChat};
 
 gpui::actions!(
 	decodex_shell,
@@ -204,7 +184,7 @@ const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 const HEALTH_OPTIONAL_COMPONENTS: [DoctorComponent; 2] =
 	[DoctorComponent::BlobIntegrity, DoctorComponent::PluginReadiness];
 const WB_CANVAS: u32 = CANVAS;
-const WB_TEXT: u32 = ui_theme::TEXT;
+const WB_TEXT: u32 = TEXT;
 const WB_TEXT_MUTED: u32 = crate::ui_theme::TEXT_MUTED;
 const WB_TEXT_FAINT: u32 = TEXT_FAINT;
 const WB_ACCENT: u32 = ACCENT;
@@ -226,16 +206,16 @@ const SETTINGS_SECTIONS: [(Destination, Option<SettingsCategory>, &str); 7] = [
 pub(crate) struct Shell {
 	overlay: Option<WorkspaceOverlay>,
 	overlay_focus: FocusHandle,
-	overlay_parent: gpui::AnyWindowHandle,
+	overlay_parent: AnyWindowHandle,
 	overlay_capture_focus: bool,
-	overlay_return_focus: Option<(gpui::AnyWindowHandle, FocusHandle)>,
+	overlay_return_focus: Option<(AnyWindowHandle, FocusHandle)>,
 	ordinary_last: Option<DesktopOrdinaryDraft>,
 	ordinary_owner: Option<EntityId>,
 	ordinary_syncing: bool,
 	reset_cards: reset_cards::ResetCardsPanel,
-	menu_accounts: menubar_accounts::MenuAccounts,
+	menu_accounts: MenuAccounts,
 	workspace_visible: bool,
-	controller_poll_visible: watch::Sender<bool>,
+	controller_poll_visible: Sender<bool>,
 	settings_navigation: navigation::NavigationHistory,
 	settings_selected: Destination,
 	selected: Destination,
@@ -354,6 +334,7 @@ impl Shell {
 
 	fn create_agent(cx: &mut Context<Self>) -> Entity<AgentSurface> {
 		let agent = cx.new(AgentSurface::new);
+
 		cx.subscribe(&agent, |shell, _, event: &agent_surface::CatalogEvent, cx| match *event {
 			agent_surface::CatalogEvent::Open(catalog) =>
 				shell.show_overlay(WorkspaceOverlay::Catalog(catalog), cx),
@@ -365,9 +346,11 @@ impl Shell {
 				shell.open_settings(destination, cx),
 			agent_surface::CatalogEvent::OpenAgentSettings => {
 				shell.settings.update(cx, SettingsSurface::open_assistant_speed);
+
 				if shell.settings_open() {
 					shell.select_settings_section(Destination::Settings, cx);
 				}
+
 				shell.open_settings(Destination::Settings, cx);
 			},
 			agent_surface::CatalogEvent::OpenAssistantChat => {
@@ -377,10 +360,11 @@ impl Shell {
 			},
 		})
 		.detach();
-		cx.subscribe(&agent, |shell, _, _: &agent_surface::ReportOpened, cx| {
+		cx.subscribe(&agent, |shell, _, _: &ReportOpened, cx| {
 			shell.show_overlay(WorkspaceOverlay::Report, cx);
 		})
 		.detach();
+
 		agent
 	}
 
@@ -394,6 +378,7 @@ impl Shell {
 			cx.notify();
 		})
 		.detach();
+
 		composer
 	}
 
@@ -403,7 +388,8 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) -> Entity<SettingsSurface> {
 		let settings = cx.new(|cx| SettingsSurface::new(settings_controller, cx));
-		cx.subscribe(&settings, |shell, _, review: &crate::settings_surface::OpenReview, cx| {
+
+		cx.subscribe(&settings, |shell, _, review: &OpenReview, cx| {
 			shell.close_overlay(cx);
 			shell.select_destination(Destination::Agent, cx);
 			shell.agent.update(cx, |agent, cx| agent.open_portfolio_work(review.0.clone(), cx));
@@ -424,10 +410,12 @@ impl Shell {
 	fn observe_startup(cx: &mut Context<Self>) {
 		let preparation = component_runtime::shared(cx);
 		let mut updates = preparation.subscribe();
+
 		if !matches!(preparation.startup_setup(), StartupSetup::Ready) {
 			cx.spawn(async move |shell, cx| {
 				while updates.changed().await.is_ok() {
 					let ready = updates.borrow_and_update().workspace_ready();
+
 					if shell.update(cx, |_, cx| cx.notify()).is_err() || ready {
 						break;
 					}
@@ -534,11 +522,8 @@ impl Shell {
 	) -> Self {
 		let workspace_visible = window.is_visible();
 		let (controller_poll_visible, _) = watch::channel(workspace_visible);
-		cx.observe_window_visibility(window, |shell, visibility, _, _| {
-			shell.workspace_visible = visibility.is_visible();
-			shell.update_controller_poll_visibility();
-		})
-		.detach();
+
+		Self::observe_visibility(window, cx);
 
 		let destination_focus = Destination::ALL
 			.iter()
@@ -549,29 +534,22 @@ impl Shell {
 			cx.focus_handle().tab_index(Destination::ALL.len() as isize).tab_stop(true);
 		let root_focus = cx.focus_handle();
 		let composer = Self::create_composer(cx);
-
 		let agent = Self::create_agent(cx);
 		let titlebar = native_titlebar::Titlebar::default();
 		let performance = cx.new(|cx| {
 			crate::ui_performance::PerformanceIsland::new(cx).with_titlebar(titlebar.clone())
 		});
 
-		cx.observe(&agent, |shell, _, cx| {
-			let statistics = shell.agent.read(cx).work_statistics();
-
-			shell.performance.update(cx, |island, cx| island.set_work(statistics, cx));
-			shell.record_navigation(cx);
-			shell.sync_ordinary_drafts(cx);
-			cx.notify();
-		})
-		.detach();
+		Self::observe_agent_activity(&agent, cx);
 
 		let desktop_settings = DesktopSettingsController::production();
 		let desktop_settings_snapshot = desktop_settings.snapshot();
 		let account_profile_controller = AccountProfileController::production();
 		let account_profile = account_profile_controller.snapshot();
 		let settings = Self::create_settings(desktop_settings.clone(), &agent, cx);
+
 		Self::observe_startup(cx);
+
 		let accounts_controller = AccountsController::production();
 		let accounts = accounts_controller.snapshot();
 		let health_query = HealthQuery::production();
@@ -657,6 +635,27 @@ impl Shell {
 			#[cfg(all(target_os = "macos", not(test)))]
 			native_status: Default::default(),
 		}
+	}
+
+	fn observe_visibility(window: &mut Window, cx: &mut Context<Self>) {
+		cx.observe_window_visibility(window, |shell, visibility, _, _| {
+			shell.workspace_visible = visibility.is_visible();
+
+			shell.update_controller_poll_visibility();
+		})
+		.detach();
+	}
+
+	fn observe_agent_activity(agent: &Entity<AgentSurface>, cx: &mut Context<Self>) {
+		cx.observe(agent, |shell, _, cx| {
+			let statistics = shell.agent.read(cx).work_statistics();
+
+			shell.performance.update(cx, |island, cx| island.set_work(statistics, cx));
+			shell.record_navigation(cx);
+			shell.sync_ordinary_drafts(cx);
+			cx.notify();
+		})
+		.detach();
 	}
 
 	pub(crate) fn was_launched_as_login_item(&self, cx: &App) -> bool {
@@ -975,11 +974,11 @@ impl Shell {
 
 		if destination.is_settings() {
 			shell.settings_selected = destination;
+
 			shell.show_overlay(WorkspaceOverlay::Settings, cx);
 		} else {
 			shell.selected = destination;
 		}
-
 		if destination == Destination::Settings {
 			#[cfg(feature = "visual-capture")]
 			if let Ok(mode) = std::env::var("DECODEX_VISUAL_NATIVE_DEFAULTS") {
@@ -988,6 +987,7 @@ impl Shell {
 					surface.visual_context_settings(mode == "expanded", cx);
 				});
 			}
+
 			shell.settings.update(cx, |settings, _| {
 				settings.category =
 					match std::env::var("DECODEX_VISUAL_SETTINGS_CATEGORY").as_deref() {
@@ -998,6 +998,7 @@ impl Shell {
 						_ => SettingsCategory::General,
 					};
 			});
+
 			if let Ok(state) = std::env::var("DECODEX_VISUAL_RAGFLOW") {
 				shell.agent.update(cx, |surface, cx| {
 					if ["saved", "confirm"].contains(&state.as_str()) {
@@ -1014,6 +1015,7 @@ impl Shell {
 				});
 				shell.settings.update(cx, |settings, _| settings.visual_ragflow_settings());
 			}
+
 			if std::env::var_os("DECODEX_VISUAL_MANAGED_COMPONENTS").is_some() {
 				shell.settings.update(cx, |settings, _| settings.visual_managed_components());
 			}
@@ -1078,11 +1080,13 @@ impl Shell {
 	fn select_destination(&mut self, destination: Destination, cx: &mut Context<Self>) {
 		if destination.is_settings() {
 			self.open_settings(destination, cx);
+
 			return;
 		}
 		if self.selected == destination {
 			return;
 		}
+
 		self.record_navigation(cx);
 
 		if self.selected == Destination::Conversations {
@@ -1116,6 +1120,7 @@ impl Shell {
 
 			self.last_provider_sync = None;
 		}
+
 		self.health = self.health_query.snapshot();
 
 		self.record_navigation(cx);
@@ -1240,16 +1245,19 @@ impl Shell {
 		if self.overlay.is_some() {
 			self.escape_overlay(cx);
 			cx.stop_propagation();
+
 			return;
 		}
 		if self.selected == Destination::Agent {
 			if self.agent.read(cx).automations_visible() {
 				self.agent.update(cx, AgentSurface::dismiss_automation_detail);
 				cx.stop_propagation();
+
 				return;
 			}
 			if self.agent.update(cx, |agent, cx| agent.dismiss_workspace_overlays(window, cx)) {
 				cx.stop_propagation();
+
 				return;
 			}
 			if self.status_open {
@@ -1341,7 +1349,9 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) {
 		self.account_profile_controller = account_profile;
+
 		self.account_profile_controller.observe_account_rows(self.account_views_visible());
+
 		self.account_profile = self.account_profile_controller.snapshot();
 
 		cx.notify();
@@ -1381,7 +1391,6 @@ impl Shell {
 		self.menu_accounts.overview_prepared_for = None;
 
 		self.set_account_views_active(self.account_views_visible(), cx);
-
 		self.synchronize_accounts();
 		cx.notify();
 	}
@@ -1426,11 +1435,12 @@ impl Shell {
 	fn switch_codex_account(
 		&mut self,
 		account_id: &EntityId,
-		replace_shared_login: Option<decodex_protocol::Sha256Digest>,
+		replace_shared_login: Option<Sha256Digest>,
 		cx: &mut Context<Self>,
 	) {
 		let result =
 			self.accounts_controller.switch_codex_account(account_id, replace_shared_login);
+
 		self.finish_codex_switch_action(account_id, result, cx);
 	}
 
@@ -1440,6 +1450,7 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) {
 		let result = self.accounts_controller.toggle_deferred_codex_account_switch(account_id);
+
 		self.finish_codex_switch_action(account_id, result, cx);
 	}
 
@@ -1451,9 +1462,11 @@ impl Shell {
 	) {
 		self.pending_account_logout = None;
 		self.account_status_target = Some(account_id.clone());
+
 		if result.is_ok() {
 			self.invalidate_codex_projection();
 		}
+
 		self.account_status = result.err().map(account_input_error_label).map(Into::into);
 
 		self.synchronize_accounts();
@@ -1477,6 +1490,7 @@ impl Shell {
 		else {
 			return;
 		};
+
 		if !self.account_logout_armed(account) {
 			self.pending_account_logout = Some((
 				account_id.clone(),
@@ -1554,11 +1568,13 @@ impl Shell {
 				.get(&account.account_id)
 				.is_none_or(|activity| activity.current(account).is_none())
 		};
+
 		if let Some(generation) = prefetch_generation
 			&& !self.accounts.accounts.is_empty()
 			&& !self.accounts.accounts.iter().any(needs_initial_read)
 		{
 			self.menu_accounts.overview_prepared_for = Some(generation);
+
 			if self.account_activity.values().any(|activity| activity.usage().is_some())
 				&& self
 					.accounts
@@ -1569,6 +1585,7 @@ impl Shell {
 				crate::startup_once!("menu-overview-ready");
 			}
 		}
+
 		let now = std::time::Instant::now();
 		let next = self.accounts.accounts.iter().find(|account| {
 			let visible = self.menu_accounts.visible
@@ -1577,12 +1594,14 @@ impl Shell {
 				.account_activity
 				.get(&account.account_id)
 				.is_some_and(|activity| activity.read_due(now));
+
 			((visible || prefetch_generation.is_some()) && needs_initial_read(account))
 				|| (visible && stale)
 		});
 
 		if let Some(account) = next {
 			let selected = self.account_profile_controller.snapshot();
+
 			if selected.selected.as_ref() == Some(&account.account_id)
 				&& selected.selected_revision == Some(account.account_revision)
 			{
@@ -1615,21 +1634,23 @@ impl Shell {
 
 			self.account_profile = self.account_profile_controller.snapshot();
 		}
+
 		self.update_controller_poll_visibility();
 	}
 
 	fn record_account_activity(&mut self, snapshot: AccountProfileSnapshot) {
 		let Some(id) = snapshot.selected.as_ref() else { return };
+
 		if !self.accounts.accounts.iter().any(|account| {
 			&account.account_id == id
 				&& Some(account.account_revision) == snapshot.selected_revision
 		}) {
 			return;
 		}
+
 		match self.account_activity.entry(id.clone()) {
-			std::collections::hash_map::Entry::Occupied(mut entry) =>
-				entry.get_mut().update(snapshot),
-			std::collections::hash_map::Entry::Vacant(entry) => {
+			Entry::Occupied(mut entry) => entry.get_mut().update(snapshot),
+			Entry::Vacant(entry) => {
 				entry.insert(AccountActivity::new(snapshot));
 			},
 		}
@@ -1970,6 +1991,7 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) {
 		self.record_navigation(cx);
+
 		if self.conversations.select(conversation_id.clone()) {
 			// The same retained connection serializes provider commands before later queries.
 			// Show daemon-owned SQLite history first, then reconcile the provider in background.
@@ -1999,6 +2021,7 @@ impl Shell {
 		let conversation_id = self.quick.tasks[next].conversation_id.clone();
 
 		self.record_navigation(cx);
+
 		if self.conversations.select(conversation_id.clone()) {
 			self.deferred_provider_refresh = Some(conversation_id);
 			self.creating_new = false;
@@ -2205,8 +2228,9 @@ impl Shell {
 }
 
 impl Shell {
-	fn settings_tab_index(&self, cx: &gpui::App) -> usize {
+	fn settings_tab_index(&self, cx: &App) -> usize {
 		let category = self.settings.read(cx).category;
+
 		SETTINGS_SECTIONS
 			.iter()
 			.position(|(section, tab, _)| {
@@ -2217,9 +2241,11 @@ impl Shell {
 
 	fn select_settings_section(&mut self, destination: Destination, cx: &mut Context<Self>) {
 		ui_motion::begin_interaction();
+
 		if self.settings_selected != destination {
 			self.leave_settings_section(cx);
 		}
+
 		self.settings_selected = destination;
 
 		match destination {
@@ -2252,12 +2278,14 @@ impl Shell {
 
 	fn open_settings(&mut self, section: Destination, cx: &mut Context<Self>) {
 		let opening = !self.settings_open();
+
 		if opening || section != Destination::Settings {
 			self.select_settings_section(section, cx);
 		}
 		if opening {
 			self.settings_navigation = navigation::NavigationHistory::for_settings(self, cx);
 		}
+
 		self.show_overlay(WorkspaceOverlay::Settings, cx);
 	}
 
@@ -2267,14 +2295,6 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		settings_workspace_content(self, self.refresh_focus.clone(), window, cx)
-	}
-}
-
-impl Drop for Shell {
-	fn drop(&mut self) {
-		if let Some(cancellation) = &self.account_login_cancellation {
-			cancellation.store(true, Ordering::Release);
-		}
 	}
 }
 
@@ -2288,15 +2308,126 @@ impl Shell {
 		if self.overlay.is_some() {
 			self.escape_overlay(cx);
 			cx.stop_propagation();
+
 			return;
 		}
+
 		self.agent.update(cx, |agent, cx| {
 			agent.dismiss_navigation_confirmation(cx);
 			agent.dismiss_workspace_overlays(window, cx);
 		});
+
 		if self.status_open {
 			self.status_open = false;
+
 			cx.notify();
+		}
+	}
+}
+
+impl Shell {
+	fn update_controller_poll_visibility(&self) {
+		let preparing_overview = self.account_profile.load == AccountProfileLoadState::Loading
+			&& matches!(self.connection, ConnectionView::Online { generation, .. }
+				if self.menu_accounts.overview_prepared_for != Some(generation));
+		let visible = self.workspace_visible || self.menu_accounts.visible || preparing_overview;
+
+		self.controller_poll_visible.send_if_modified(|current| {
+			if *current == visible {
+				return false;
+			}
+
+			*current = visible;
+
+			true
+		});
+	}
+}
+
+impl Shell {
+	pub(crate) fn apply_connection_view(&mut self, view: ConnectionView, cx: &mut Context<Self>) {
+		self.apply_connection_views([view], cx);
+	}
+
+	fn apply_connection_views(
+		&mut self,
+		views: impl IntoIterator<Item = ConnectionView>,
+		cx: &mut Context<Self>,
+	) {
+		let mut changed = false;
+
+		for view in views {
+			if connection_requires_recovery(self.connection, view) {
+				self.account_activity.clear();
+				self.agent.update(cx, AgentSurface::mark_stale);
+			}
+
+			changed |= self.connection != view;
+			self.connection = view;
+		}
+
+		if changed {
+			// All queued transitions participate in recovery. Read once for the final live state.
+			if let ConnectionView::Online { generation, .. } = self.connection {
+				crate::startup_once!("shell-online");
+
+				self.agent.update(cx, |s, cx| s.refresh_online(generation, cx));
+			}
+
+			cx.notify();
+		}
+	}
+}
+
+impl Shell {
+	fn codex_switch_control(&self, account: &AccountDto) -> CodexSwitchControl {
+		let current = self.is_current_codex_account(account);
+		let request = self.accounts.deferred_switch_for(&account.account_id);
+		let submitting = self.accounts.codex_switch_pending(&account.account_id);
+		let cancellable = matches!(request, Some(DeferredCodexAccountSwitchState::Waiting));
+		let applying = self
+			.accounts
+			.deferred_codex_switch
+			.as_ref()
+			.is_some_and(|pending| pending.state == DeferredCodexAccountSwitchState::Applying);
+		let label = if submitting {
+			"Updating Codex account switch…"
+		} else {
+			match request {
+				Some(DeferredCodexAccountSwitchState::Waiting) =>
+					"Waiting for ChatGPT and Codex to quit. Click to cancel.",
+				Some(DeferredCodexAccountSwitchState::Applying) => "Switching Codex account…",
+				Some(DeferredCodexAccountSwitchState::Blocked {
+					reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
+				}) => "Review the current Codex sign-in",
+				_ if current => "Current Codex account",
+				Some(DeferredCodexAccountSwitchState::Blocked { .. }) =>
+					"Retry Codex account switch",
+				None => "Switch Codex to this account",
+			}
+		};
+		let available = codex_switch_available(account);
+		let pending = submitting || request.is_some();
+
+		CodexSwitchControl {
+			current,
+			pending,
+			cancellable,
+			enabled: self.accounts.can_switch_codex
+				&& !applying
+				&& (cancellable || (!current && available)),
+			full_opacity: current
+				|| pending
+				|| (available && (applying || self.accounts.controls_busy())),
+			label,
+		}
+	}
+}
+
+impl Drop for Shell {
+	fn drop(&mut self) {
+		if let Some(cancellation) = &self.account_login_cancellation {
+			cancellation.store(true, Ordering::Release);
 		}
 	}
 }
@@ -2304,11 +2435,14 @@ impl Shell {
 impl Render for Shell {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let startup = component_runtime::shared(cx).startup_setup();
+
 		if let StartupSetup::Install(required) = startup {
 			self.navigation.repair_focus(&self.root_focus, window);
+
 			let content = self
 				.settings
 				.update(cx, |settings, cx| settings.required_components_view(&required, cx));
+
 			return gpui::div()
 				.id("decodex-required-setup")
 				.debug_selector(|| "decodex-required-setup".into())
@@ -2326,9 +2460,11 @@ impl Render for Shell {
 				.child(gpui::div().mx_auto().w_full().max_w(gpui::px(680.)).p_8().child(content))
 				.into_any_element();
 		}
+
 		if self.overlay.is_none() {
 			self.navigation.repair_focus(&self.root_focus, window);
 		}
+
 		let presentation = connection_presentation(self.connection);
 		let root = gpui::div()
 			.id("decodex-shell")
@@ -2340,8 +2476,8 @@ impl Render for Shell {
 			.on_action(cx.listener(Self::focus_next))
 			.on_action(cx.listener(Self::focus_previous))
 			.size_full()
-			.min_w(gpui::px(ui_theme::MAIN_WINDOW_MIN_WIDTH))
-			.min_h(gpui::px(ui_theme::MAIN_WINDOW_MIN_HEIGHT))
+			.min_w(gpui::px(MAIN_WINDOW_MIN_WIDTH))
+			.min_h(gpui::px(MAIN_WINDOW_MIN_HEIGHT))
 			.flex()
 			.flex_col()
 			.bg(ui_theme::window_background())
@@ -2351,11 +2487,11 @@ impl Render for Shell {
 			let content = gpui::div()
 				.debug_selector(|| "startup-workspace-loading".into())
 				.size_full()
-				.bg(ui_theme::rgba(ui_theme::AGENT_SIDEBAR_MATERIAL))
+				.bg(ui_theme::rgba(AGENT_SIDEBAR_MATERIAL))
 				.flex()
 				.items_center()
 				.justify_center()
-				.child(crate::ui_loading::workspace());
+				.child(ui_loading::workspace());
 
 			return root
 				.relative()
@@ -2365,13 +2501,15 @@ impl Render for Shell {
 		}
 
 		self.capture_overlay_focus(window, cx);
-		let root = self.bind_workspace_actions(root, cx);
 
+		let root = self.bind_workspace_actions(root, cx);
 		#[cfg(all(target_os = "macos", not(test)))]
 		let root = root.capture_any_mouse_down(cx.listener(|s, event, _, cx| {
 			let conversation_visible = s.selected == Destination::Agent && s.overlay.is_none();
+
 			s.agent.update(cx, |agent, cx| {
 				agent.release_native_message_focus(cx);
+
 				if !(conversation_visible && agent.hits_open_conversation_settings(event)) {
 					agent.dismiss_native_menu(cx);
 				}
@@ -2383,6 +2521,7 @@ impl Render for Shell {
 			if self.selected != Destination::Agent {
 				agent.hide_latest_button(window, cx);
 			}
+
 			agent.prepare_native_composer(
 				self.selected == Destination::Agent && self.overlay.is_none(),
 				self.selected == Destination::Agent && self.overlay.is_some(),
@@ -2404,8 +2543,8 @@ impl Render for Shell {
 			Destination::Settings | Destination::Accounts | Destination::Health => content,
 			_ => ui_motion::arrival(format!("{:?}", self.selected), content).into_any_element(),
 		};
-
 		let overlay = self.render_overlay(window, cx);
+
 		root.relative()
 			.child(ui_layout::panel(content))
 			.child(controls)
@@ -2415,7 +2554,6 @@ impl Render for Shell {
 		// Keep global notifications above deferred composer menus throughout dismissal.
 	}
 }
-
 pub(crate) struct StopLifecycleOnDrop(pub(crate) LifecycleCancellation);
 impl Drop for StopLifecycleOnDrop {
 	fn drop(&mut self) {
@@ -2429,27 +2567,6 @@ pub(crate) struct LifecycleOwner {
 	running: bool,
 	_subscriptions: Vec<Subscription>,
 }
-
-impl Shell {
-	fn update_controller_poll_visibility(&self) {
-		let preparing_overview = self.account_profile.load == AccountProfileLoadState::Loading
-			&& matches!(self.connection, ConnectionView::Online { generation, .. }
-				if self.menu_accounts.overview_prepared_for != Some(generation));
-		let visible = self.workspace_visible || self.menu_accounts.visible || preparing_overview;
-		self.controller_poll_visible.send_if_modified(|current| {
-			if *current == visible {
-				return false;
-			}
-			*current = visible;
-			true
-		});
-	}
-}
-
-fn controller_poll_interval(visible: bool) -> Duration {
-	if visible { LIFECYCLE_POLL } else { HIDDEN_LIFECYCLE_POLL }
-}
-
 impl LifecycleOwner {
 	fn new<R>(
 		cancellation: StopLifecycleOnDrop,
@@ -2462,22 +2579,29 @@ impl LifecycleOwner {
 		R: 'static,
 	{
 		publish_views(&shell, None, &mut views, cx);
+
 		let task = cx.spawn(async move |owner, cx| {
 			let Ok(mut visible) =
 				shell.update(cx, |shell, _| shell.controller_poll_visible.subscribe())
 			else {
 				return;
 			};
-			let mut background = std::pin::pin!(background);
+			let mut background = pin::pin!(background);
+
 			poll_controllers(&shell, cx);
+
 			let mut tick =
 				cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
+
 			loop {
 				tokio::select! {
 					_ = &mut background => {
 						cx.update(|cx| publish_views(&shell, None, &mut views, cx));
+
 						poll_controllers(&shell, cx);
+
 						let _ = owner.update(cx, |owner, _| owner.running = false);
+
 						return;
 					}
 					Some(view) = views.recv() => {
@@ -2487,14 +2611,18 @@ impl LifecycleOwner {
 						if changed.is_err() {
 							return;
 						}
+
 						let visible = *visible.borrow_and_update();
+
 						if visible {
 							poll_controllers(&shell, cx);
 						}
+
 						tick = cx.background_executor().timer(controller_poll_interval(visible));
 					}
 					_ = &mut tick => {
 						poll_controllers(&shell, cx);
+
 						tick = cx.background_executor().timer(controller_poll_interval(*visible.borrow()));
 					}
 				}
@@ -2528,7 +2656,6 @@ impl LifecycleOwner {
 		self.running
 	}
 }
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct PendingComposerSubmission {
 	content: String,
@@ -2592,6 +2719,27 @@ struct AccountRowPresentation {
 	show_reorder_handle: bool,
 	login_available: bool,
 	logout_pending: bool,
+}
+
+#[derive(Clone, Copy)]
+struct CodexSwitchControl {
+	current: bool,
+	pending: bool,
+	cancellable: bool,
+	enabled: bool,
+	full_opacity: bool,
+	label: &'static str,
+}
+impl CodexSwitchControl {
+	fn highlight(self, accent: Rgba) -> Option<Rgba> {
+		if self.current {
+			Some(accent.opacity(0.12))
+		} else if self.pending {
+			Some(accent.opacity(0.06))
+		} else {
+			None
+		}
+	}
 }
 
 /// Stable shell destinations. Each live destination remains issue-owned.
@@ -2685,12 +2833,14 @@ pub(crate) fn bind_keys(cx: &mut App) {
 		if !component_runtime::shared(cx).workspace_enabled() {
 			return;
 		}
+
 		cx.defer(|cx| {
 			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
 				let _ = main.update(cx, |shell, window, cx| {
 					if shell.overlay.is_some() {
 						return;
 					}
+
 					shell.select_destination(Destination::Agent, cx);
 					shell.agent.update(cx, |agent, cx| agent.open_global_commands(window, cx));
 					window.activate_window();
@@ -2698,11 +2848,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
 			}
 		});
 	});
-
 	cx.on_action(|_: &ActivateSettings, cx| {
 		if !component_runtime::shared(cx).workspace_enabled() {
 			return;
 		}
+
 		cx.defer(|cx| {
 			if let Some(main) = cx.windows().into_iter().find_map(|w| w.downcast::<Shell>()) {
 				let _ = main.update(cx, |shell, window, cx| {
@@ -2714,11 +2864,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
 			}
 		});
 	});
-
 	cx.on_action(|_: &ReloadWorkspace, cx| {
 		if !component_runtime::shared(cx).workspace_enabled() {
 			return;
 		}
+
 		// Global keyboard actions run while the dispatching window is borrowed.
 		cx.defer(|cx| {
 			for window in cx.windows().into_iter().filter_map(|window| window.downcast::<Shell>()) {
@@ -2729,9 +2879,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 	composer_input::bind_keys(cx);
 	AgentSurface::bind_command_keys(cx);
-	agent_surface::catalog_browser::bind_keys(cx);
+	catalog_browser::bind_keys(cx);
+	session_settings::bind_keys(cx);
 
-	crate::session_settings::bind_keys(cx);
 	cx.bind_keys([
 		KeyBinding::new("cmd-shift-r", ReloadWorkspace, None),
 		KeyBinding::new("tab", FocusNext, None),
@@ -2782,12 +2932,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
 pub(crate) fn start_lifecycle(
 	mut lifecycle: ClientLifecycle,
 	account_login: Arc<AccountLoginController>,
-	executor: gpui::BackgroundExecutor,
+	executor: BackgroundExecutor,
 	profile: ClientProfile,
 ) -> impl FnOnce(Entity<Shell>, &mut App) + Send + 'static {
 	let cancellation = StopLifecycleOnDrop(lifecycle.cancellation());
 	let startup_snapshot =
-		agent_surface::StartupSnapshot::prepare(&mut lifecycle, profile.clone(), executor.clone());
+		StartupSnapshot::prepare(&mut lifecycle, profile.clone(), executor.clone());
 	let mut views = lifecycle.observe_views();
 	let accounts = lifecycle.accounts();
 	let account_profile = lifecycle.account_profile();
@@ -2795,7 +2945,6 @@ pub(crate) fn start_lifecycle(
 	let health_query = lifecycle.health_query();
 	let conversations = lifecycle.conversations();
 	let history_pager = lifecycle.history_pager();
-
 	let background = executor.spawn(async move {
 		let runtime = Builder::new_current_thread()
 			.enable_all()
@@ -2807,19 +2956,25 @@ pub(crate) fn start_lifecycle(
 
 	move |shell, cx| {
 		shell.update(cx, |shell, cx| {
-			crate::frame_trace::startup_milestone("controllers-attaching");
+			frame_trace::startup_milestone("controllers-attaching");
+
 			shell.bind_agent_profile(Some(profile), cx);
+
 			shell.account_login = Some(account_login);
+
 			shell.bind_accounts(accounts, cx);
 			shell.bind_account_profile(account_profile, cx);
 			shell.bind_desktop_settings(desktop_settings, cx);
 			shell.bind_health_query(health_query, cx);
 			shell.bind_conversations(conversations, history_pager, cx);
+
 			shell.agent.update(cx, |surface, _| surface.startup_snapshot = Some(startup_snapshot));
 		});
 
 		let shell = shell.downgrade();
+
 		publish_views(&shell, None, &mut views, cx);
+
 		// A cold service can connect during GPUI's first draw. Drain those updates
 		// as soon as that window update finishes, before AppKit resumes its run loop.
 		cx.defer(move |cx| {
@@ -2848,6 +3003,33 @@ where
 	cx.set_global(LifecycleOwnerGlobal { _owner: owner.clone() });
 
 	owner
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn dispatch_shell_action(window: &mut Window, action: &dyn gpui::Action, cx: &mut App) {
+	if let Some(shell) = window.root::<Shell>().flatten() {
+		// Child windows can leave the parent's previously focused node detached.
+		let focus = shell.read(cx).root_focus.clone();
+
+		focus.dispatch_action(action, window, cx);
+	}
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn forward_shell_action(parent: AnyWindowHandle, action: &dyn gpui::Action, cx: &mut App) {
+	let action = action.boxed_clone();
+
+	cx.defer(move |cx| {
+		let _ = parent.update(cx, |_, window, cx| {
+			dispatch_shell_action(window, action.as_ref(), cx);
+		});
+	});
+
+	cx.stop_propagation();
+}
+
+fn controller_poll_interval(visible: bool) -> Duration {
+	if visible { LIFECYCLE_POLL } else { HIDDEN_LIFECYCLE_POLL }
 }
 
 fn pending_submission_clear_decision(
@@ -3164,43 +3346,13 @@ fn connection_progress_is_not_a_disconnect_and_terminal_startup_failures_are_act
 	}
 }
 
-impl Shell {
-	pub(crate) fn apply_connection_view(&mut self, view: ConnectionView, cx: &mut Context<Self>) {
-		self.apply_connection_views([view], cx);
-	}
-
-	fn apply_connection_views(
-		&mut self,
-		views: impl IntoIterator<Item = ConnectionView>,
-		cx: &mut Context<Self>,
-	) {
-		let mut changed = false;
-		for view in views {
-			if connection_requires_recovery(self.connection, view) {
-				self.account_activity.clear();
-				self.agent.update(cx, AgentSurface::mark_stale);
-			}
-			changed |= self.connection != view;
-			self.connection = view;
-		}
-		if changed {
-			// All queued transitions participate in recovery. Read once for the final live state.
-			if let ConnectionView::Online { generation, .. } = self.connection {
-				crate::startup_once!("shell-online");
-				self.agent.update(cx, |s, cx| s.refresh_online(generation, cx));
-			}
-			cx.notify();
-		}
-	}
-}
-
 fn publish_views(
 	shell: &WeakEntity<Shell>,
 	first: Option<ConnectionView>,
 	views: &mut UnboundedReceiver<ConnectionView>,
 	cx: &mut App,
 ) {
-	let batch = first.into_iter().chain(std::iter::from_fn(|| views.try_recv().ok()));
+	let batch = first.into_iter().chain(iter::from_fn(|| views.try_recv().ok()));
 	let _ = shell.update(cx, |shell, cx| shell.apply_connection_views(batch, cx));
 }
 
@@ -3248,15 +3400,19 @@ fn poll_controllers(shell: &WeakEntity<Shell>, cx: &mut AsyncApp) {
 
 			cx.notify();
 		}
+
 		if let Some((id, _, _)) = &shell.pending_account_logout
 			&& !shell.accounts.accounts.iter().any(|account| shell.account_logout_armed(account))
 		{
 			if shell.account_status_target.as_ref() == Some(id) {
 				shell.account_status = None;
 			}
+
 			shell.pending_account_logout = None;
+
 			cx.notify();
 		}
+
 		if account_profile != shell.account_profile {
 			if account_profile.load != AccountProfileLoadState::Loading {
 				shell.record_account_activity(account_profile.clone());
@@ -3310,7 +3466,7 @@ fn floating_window_controls(
 ) -> AnyElement {
 	shell.titlebar.begin_frame();
 
-	let top = ui_theme::window_chrome::controls_top(window);
+	let top = window_chrome::controls_top(window);
 
 	gpui::div()
 		.when(workspace_ready, |header| {
@@ -3352,11 +3508,11 @@ fn floating_window_controls(
 		.child(
 			ui_theme::titlebar_group()
 				.debug_selector(|| "leading-titlebar-controls".into())
-				.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+				.gap(gpui::px(ACTION_GROUP_GAP))
 				// Extend the backing around the fixed AppKit controls without moving either set of
 				// buttons.
-				.ml(gpui::px(-ui_theme::CONTROL_INSET))
-				.pl(gpui::px(NATIVE_WINDOW_CONTROLS_RESERVE + ui_theme::CONTROL_INSET))
+				.ml(gpui::px(-CONTROL_INSET))
+				.pl(gpui::px(NATIVE_WINDOW_CONTROLS_RESERVE + CONTROL_INSET))
 				.when(workspace_ready, |leading| {
 					leading.child(agent_panel_control(shell, 0, window, cx)).child(
 						ui_theme::inline_action_group()
@@ -3499,7 +3655,6 @@ fn agent_panel_control(
 		(1, false) => "Dock unavailable".into(),
 		_ => "Panel unavailable".into(),
 	};
-
 	let activate = move |s: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| match index {
 		0 => s.toggle_sidebar(&ToggleSidebar, window, cx),
 		1 => s.agent.update(cx, AgentSurface::toggle_workspace_graph),
@@ -3535,6 +3690,7 @@ fn agent_panel_control(
 				&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 			{
 				activate(s, window, cx);
+
 				cx.stop_propagation();
 			}
 		}))
@@ -3887,7 +4043,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 				.overflow_hidden()
 				.when(snapshot.can_manage, |row| {
 					row.drag_over::<AccountDrag>(|style, _, _, _| {
-						style.bg(ui_theme::ColorScheme::current().usage_chart_ink().opacity(0.16))
+						style.bg(ColorScheme::current().usage_chart_ink().opacity(0.16))
 					})
 					.on_drop(cx.listener(
 						move |s, drag: &AccountDrag, _, cx| s.drop_account(drag, &target, cx),
@@ -3896,7 +4052,7 @@ fn account_pool_rows(shell: &Shell, cx: &mut Context<Shell>) -> Vec<AnyElement> 
 				.flex()
 				.flex_col()
 				.children(account_login_replacement(shell, account, cx))
-				.child(crate::ui_motion::settings_disclosure(
+				.child(ui_motion::settings_disclosure(
 					SharedString::from(format!(
 						"account-expansion-{}",
 						account.account_id.as_str()
@@ -3944,6 +4100,7 @@ fn account_login_replacement(
 			cx.notify();
 		}),
 	);
+
 	Some(
 		gpui::div()
 			.px_3()
@@ -3965,6 +4122,7 @@ fn account_operation_feedback(shell: &Shell) -> Option<Feedback> {
 	if shell.accounts.replacement.is_some() {
 		return None;
 	}
+
 	if let Some(message) = &shell.account_status {
 		return Some(if shell.pending_account_logout.is_some() {
 			Feedback::info(message.to_string())
@@ -3991,11 +4149,13 @@ fn deferred_codex_switch_feedback(shell: &Shell, account: &AccountDto) -> Option
 	{
 		return None;
 	}
+
 	let DeferredCodexAccountSwitchState::Blocked { reason } =
 		shell.accounts.deferred_switch_for(&account.account_id)?
 	else {
 		return None;
 	};
+
 	Some(Feedback::error(match reason {
 		AccountCommandRejectionDto::AuthSourceAccountUnknown =>
 			"Codex uses a sign-in outside Decodex. Click the switch button to review it.",
@@ -4130,7 +4290,7 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 				ui_theme::settings_row()
 					.debug_selector(|| "accounts-loading".into())
 					.gap_2()
-					.child(crate::ui_loading::progress(title))
+					.child(ui_loading::progress(title))
 					.child(ui_theme::settings_label(title, "")),
 			);
 		},
@@ -4185,6 +4345,7 @@ fn account_list_state(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
 							&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 						{
 							recover(shell, cx);
+
 							cx.stop_propagation();
 						}
 					})),
@@ -4223,7 +4384,6 @@ fn account_login_controls(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement 
 			));
 		}
 	}
-
 	if busy
 		&& shell
 			.account_login_status
@@ -4265,6 +4425,7 @@ fn account_login_progress(shell: &Shell) -> Option<AnyElement> {
 			!shell.accounts.accounts.iter().any(|account| &account.account_id == target)
 		})
 	});
+
 	if status.is_none() && prompt.is_none() {
 		return None;
 	}
@@ -4318,13 +4479,15 @@ fn account_login_prompt(code: String, url: String) -> AnyElement {
 
 fn account_settings_button(id: &'static str, label: &'static str, enabled: bool) -> Stateful<Div> {
 	let button = ui_theme::settings_button_base(id, label);
+
 	if !enabled {
 		return button.cursor_default().opacity(0.55).tab_index(-1);
 	}
 
-	let palette = ui_theme::ColorScheme::current();
+	let palette = ColorScheme::current();
 	let ink = palette.usage_chart_ink();
 	let button = button.cursor_pointer().focus_visible(move |style| style.border_color(ink));
+
 	if matches!(id, "account-login-browser" | "replace-shared-login") {
 		button
 			.bg(ink)
@@ -4573,60 +4736,6 @@ fn account_pool_summary(
 		.into_any_element()
 }
 
-#[derive(Clone, Copy)]
-struct CodexSwitchControl {
-	current: bool,
-	pending: bool,
-	cancellable: bool,
-	enabled: bool,
-	full_opacity: bool,
-	label: &'static str,
-}
-
-impl Shell {
-	fn codex_switch_control(&self, account: &AccountDto) -> CodexSwitchControl {
-		let current = self.is_current_codex_account(account);
-		let request = self.accounts.deferred_switch_for(&account.account_id);
-		let submitting = self.accounts.codex_switch_pending(&account.account_id);
-		let cancellable = matches!(request, Some(DeferredCodexAccountSwitchState::Waiting));
-		let applying = self
-			.accounts
-			.deferred_codex_switch
-			.as_ref()
-			.is_some_and(|pending| pending.state == DeferredCodexAccountSwitchState::Applying);
-		let label = if submitting {
-			"Updating Codex account switch…"
-		} else {
-			match request {
-				Some(DeferredCodexAccountSwitchState::Waiting) =>
-					"Waiting for ChatGPT and Codex to quit. Click to cancel.",
-				Some(DeferredCodexAccountSwitchState::Applying) => "Switching Codex account…",
-				Some(DeferredCodexAccountSwitchState::Blocked {
-					reason: AccountCommandRejectionDto::AuthSourceAccountUnknown,
-				}) => "Review the current Codex sign-in",
-				_ if current => "Current Codex account",
-				Some(DeferredCodexAccountSwitchState::Blocked { .. }) =>
-					"Retry Codex account switch",
-				None => "Switch Codex to this account",
-			}
-		};
-		let available = codex_switch_available(account);
-		let pending = submitting || request.is_some();
-		CodexSwitchControl {
-			current,
-			pending,
-			cancellable,
-			enabled: self.accounts.can_switch_codex
-				&& !applying
-				&& (cancellable || (!current && available)),
-			full_opacity: current
-				|| pending
-				|| (available && (applying || self.accounts.controls_busy())),
-			label,
-		}
-	}
-}
-
 fn codex_switch_available(account: &AccountDto) -> bool {
 	!account_needs_login(account)
 		&& account.unsettled_operation.is_none()
@@ -4637,18 +4746,6 @@ fn codex_switch_available(account: &AccountDto) -> bool {
 		)
 }
 
-impl CodexSwitchControl {
-	fn highlight(self, accent: gpui::Rgba) -> Option<gpui::Rgba> {
-		if self.current {
-			Some(accent.opacity(0.12))
-		} else if self.pending {
-			Some(accent.opacity(0.06))
-		} else {
-			None
-		}
-	}
-}
-
 fn account_codex_switch_control(
 	account: &AccountDto,
 	presentation: &AccountRowPresentation,
@@ -4657,7 +4754,8 @@ fn account_codex_switch_control(
 	let control = presentation.codex_switch;
 	let id = account.account_id.clone();
 	let key_id = id.clone();
-	let accent = ui_theme::ColorScheme::current().usage_chart_ink();
+	let accent = ColorScheme::current().usage_chart_ink();
+
 	account_icon_action(
 		"account-codex-switch",
 		presentation.index,
@@ -4671,6 +4769,7 @@ fn account_codex_switch_control(
 	.when(control.current, |button| button.text_color(accent))
 	.on_click(cx.listener(move |shell, _, _, cx| {
 		cx.stop_propagation();
+
 		if control.enabled {
 			shell.toggle_deferred_codex_account_switch(&id, cx);
 		}
@@ -4758,7 +4857,7 @@ fn account_power_control(
 		Tone::Neutral,
 	)
 	.when(busy, |button| button.opacity(1.0))
-	.when(enabled, |button| button.text_color(ui_theme::ColorScheme::current().usage_chart_ink()))
+	.when(enabled, |button| button.text_color(ColorScheme::current().usage_chart_ink()))
 	.role(Role::Switch)
 	.aria_label(format!("Account {} enabled for Decodex", account.alias.as_str()))
 	.aria_toggled(if enabled { Toggled::True } else { Toggled::False })
@@ -4911,12 +5010,9 @@ fn account_row_action(
 	} else {
 		ui_theme::rgba(crate::ui_theme::HOVER_FILL)
 	};
-	let focus_fill = if emphasized {
-		ui_theme::rgb(ink)
-	} else {
-		ui_theme::ColorScheme::current().usage_chart_ink()
-	}
-	.opacity(0.15);
+	let focus_fill =
+		if emphasized { ui_theme::rgb(ink) } else { ColorScheme::current().usage_chart_ink() }
+			.opacity(0.15);
 
 	gpui::div()
 		.id((id, index))
@@ -5132,7 +5228,7 @@ fn conversation_session_sidebar(shell: &Shell, cx: &mut Context<Shell>) -> AnyEl
 		.flex_col()
 		.border_r_1()
 		.border_color(ui_theme::rgba(0xffffff0d))
-		.bg(ui_theme::rgba(crate::ui_theme::SIDEBAR_MATERIAL))
+		.bg(ui_theme::rgba(SIDEBAR_MATERIAL))
 		.child(conversation_sessions_header(shell, cx))
 		.child(
 			gpui::div()
@@ -5556,7 +5652,7 @@ fn workbench_inspector(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 		.flex_col()
 		.border_l_1()
 		.border_color(ui_theme::rgba(0xffffff0f))
-		.bg(ui_theme::rgba(crate::ui_theme::SIDEBAR_MATERIAL))
+		.bg(ui_theme::rgba(SIDEBAR_MATERIAL))
 		.child(
 			gpui::div()
 				.h(gpui::px(44.0))
@@ -6369,7 +6465,7 @@ fn settings_navigation(
 	let position =
 		ui_motion::value("settings-selection-position", selected_index as f32, window, cx);
 	let selection = if shell.settings_selected == Destination::Accounts {
-		ui_theme::ColorScheme::current().usage_chart_ink().opacity(0.15)
+		ColorScheme::current().usage_chart_ink().opacity(0.15)
 	} else {
 		ui_theme::rgba(SELECTED_FILL)
 	};
@@ -6475,7 +6571,7 @@ fn settings_navigation_surface() -> Div {
 		.text_size(typography::text_size(SETTINGS_LABEL_SIZE))
 		.line_height(typography::text_size(18.0))
 		.border_r(gpui::px(1.))
-		.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+		.border_color(ui_theme::rgba(PANEL_DIVIDER))
 }
 
 fn settings_workspace_content(
@@ -7279,13 +7375,16 @@ fn transcript_history_status(
 
 #[cfg(test)]
 mod tests {
-	use std::future;
+	use std::{future, thread};
 
+	#[cfg(test)] use gpui::Styled as _;
 	use gpui::{self, AppContext as _, TestAppContext, VisualTestContext};
 	use ui_theme::appearance;
+	#[cfg(test)] use ui_theme::{ColorScheme, appearance::Theme};
 
 	use crate::{
 		client_lifecycle::{CompatibilityReason, QuarantineReason, QuarantineRecovery},
+		component_runtime::{self, RequiredComponents, RuntimePreparation},
 		conversations::{creation_defaults_tests, tests},
 		shell::{
 			self, AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto,
@@ -7297,8 +7396,7 @@ mod tests {
 			DoctorIssue, DoctorStatus, Duration, Entity, EntityId, HealthLoadState, HealthSnapshot,
 			HistoryItemDto, HistoryItemKindDto, HistoryItemStatusDto, HistoryLoadState,
 			HistoryPageSource, HistorySnapshot, InspectorTab, IntoElement,
-			PendingComposerSubmission, Render, Shell, TranscriptRow, Window, bind_keys,
-			diagnostics, ui_theme,
+			PendingComposerSubmission, Render, Shell, TranscriptRow, Window, diagnostics, ui_theme,
 		},
 		ui_performance,
 	};
@@ -7318,61 +7416,66 @@ mod tests {
 		}
 	}
 
+	pub(super) fn open_shell(
+		cx: &mut TestAppContext,
+	) -> (gpui::Entity<Shell>, &mut VisualTestContext) {
+		cx.update(shell::bind_keys);
+
+		cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped))
+	}
+
 	#[test]
 	fn account_settings_primary_action_uses_the_usage_chart_palette() {
-		use gpui::Styled as _;
-		use ui_theme::{ColorScheme, appearance::Theme};
-
 		for appearance in [Theme::Light, Theme::Dark] {
-			ui_theme::appearance::with_theme(appearance, || {
+			appearance::with_theme(appearance, || {
 				let palette = ColorScheme::current();
 				let mut button =
 					shell::account_settings_button("account-login-browser", "Add account", true);
 				let style = button.style();
+
 				assert_eq!(style.background, Some(palette.usage_chart_ink().into()));
 				assert_eq!(style.text.color, Some(palette.on_usage_chart_ink().into()));
 			});
 		}
 	}
 
-	pub(super) fn open_shell(
-		cx: &mut TestAppContext,
-	) -> (gpui::Entity<Shell>, &mut VisualTestContext) {
-		cx.update(bind_keys);
-
-		cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped))
-	}
-
 	#[gpui::test]
 	fn required_setup_gates_workspace_until_all_three_components_are_ready(
 		cx: &mut TestAppContext,
 	) {
-		use crate::component_runtime::{self, RequiredComponents, RuntimePreparation};
-
 		let required = RequiredComponents {
 			codex: Some("runtime".into()),
 			egm: Some("0.2.0".into()),
 			..Default::default()
 		};
 		let preparation = RuntimePreparation::fixture_checking_required();
+
 		cx.update(|cx| component_runtime::initialize(cx, preparation.clone()));
+
 		let (shell, visual) = open_shell(cx);
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("window-drag-region").is_some());
 		assert!(visual.debug_bounds("startup-workspace-loading").is_some());
 		assert!(visual.debug_bounds("loading-feedback-Opening workspace").is_some());
 		assert!(visual.debug_bounds("decodex-required-setup").is_none());
 		assert!(visual.debug_bounds("open-settings").is_none());
+
 		visual.simulate_keystrokes("cmd-,");
+
 		assert!(shell.read_with(visual, |shell, _| shell.overlay.is_none()));
 
 		preparation.finish_required_fixture(required.clone());
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("decodex-required-setup").is_some());
 		assert!(visual.debug_bounds("required-components-install").is_some());
 		assert!(visual.debug_bounds("startup-workspace-loading").is_none());
+
 		visual.simulate_keystrokes("cmd-,");
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("decodex-required-setup").is_some());
 
 		preparation.finish_required_fixture(RequiredComponents {
@@ -7380,6 +7483,7 @@ mod tests {
 			..required.clone()
 		});
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("required-components-error").is_some());
 		assert!(visual.debug_bounds("open-settings").is_none());
 
@@ -7388,6 +7492,7 @@ mod tests {
 			..required
 		});
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("decodex-required-setup").is_none());
 		assert!(visual.debug_bounds("open-settings").is_some());
 	}
@@ -7396,12 +7501,14 @@ mod tests {
 	fn required_setup_opens_workspace_directly_when_all_components_are_installed(
 		cx: &mut TestAppContext,
 	) {
-		use crate::component_runtime::{self, RequiredComponents, RuntimePreparation};
-
 		let preparation = RuntimePreparation::fixture_checking_required();
+
 		cx.update(|cx| component_runtime::initialize(cx, preparation.clone()));
+
 		let (_, visual) = open_shell(cx);
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("startup-workspace-loading").is_some());
 		assert!(visual.debug_bounds("required-components-install").is_none());
 
@@ -7412,6 +7519,7 @@ mod tests {
 			..Default::default()
 		});
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("startup-workspace-loading").is_none());
 		assert!(visual.debug_bounds("decodex-required-setup").is_none());
 		assert!(visual.debug_bounds("open-settings").is_some());
@@ -7460,21 +7568,31 @@ mod tests {
 	) {
 		let (shell, visual) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+
 		shell.update(visual, |shell, cx| {
 			shell.visual_accounts_and_health();
+
 			let id = shell.accounts.accounts[0].account_id.clone();
+
 			shell.logout_account(&id, cx);
+
 			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
 			assert!(!shell.account_logout_armed(&shell.accounts.accounts[1]));
 
 			shell.accounts.accounts[0].account_revision.0 += 1;
+
 			assert!(!shell.account_logout_armed(&shell.accounts.accounts[0]));
+
 			shell.logout_account(&id, cx);
+
 			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
 
 			shell.pending_account_logout.as_mut().unwrap().2 = std::time::Instant::now();
+
 			assert!(!shell.account_logout_armed(&shell.accounts.accounts[0]));
+
 			shell.logout_account(&id, cx);
+
 			assert!(shell.account_logout_armed(&shell.accounts.accounts[0]));
 		});
 	}
@@ -7498,8 +7616,8 @@ mod tests {
 
 				s.accounts.load = load;
 				s.settings_selected = Destination::Accounts;
-				s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 
+				s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 				cx.notify();
 			});
 
@@ -7515,12 +7633,15 @@ mod tests {
 					"{load:?}"
 				);
 			}
+
 			assert!(visual.debug_bounds("account-toolbar").is_none());
 			assert!(visual.debug_bounds("account-email-visibility").is_none());
 		}
 
 		let diagnostics = visual.debug_bounds("accounts-open-diagnostics").unwrap();
+
 		visual.simulate_click(diagnostics.center(), Default::default());
+
 		assert_eq!(shell.read_with(visual, |s, _| s.settings_selected), Destination::Health);
 	}
 
@@ -7534,6 +7655,7 @@ mod tests {
 
 				s.accounts.accounts[0].observed_state = observed;
 				s.settings_selected = Destination::Accounts;
+
 				s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 			});
 
@@ -7558,15 +7680,20 @@ mod tests {
 	#[gpui::test]
 	fn account_settings_show_positive_credit_and_usd_on_one_line(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
+
 		shell.update(visual, |s, cx| {
 			s.visual_accounts_and_health();
 			s.accounts.accounts.truncate(1);
+
 			let account = &mut s.accounts.accounts[0];
+
 			account.five_hour_quota.result = AccountQuotaStateDto::NotApplicable;
 			account.seven_day_quota.result = AccountQuotaStateDto::NotApplicable;
 			s.settings_selected = Destination::Accounts;
+
 			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 		});
+
 		visual.update(|window, _| window.resize(gpui::size(gpui::px(1_440.), gpui::px(1_000.))));
 
 		for (balance_micros, balance_decimal, show_credits) in [
@@ -7583,14 +7710,19 @@ mod tests {
 					balance_micros,
 					balance_decimal: balance_decimal.map(str::to_owned),
 				});
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let row = visual.debug_bounds("account-credit-balance");
 			let amount = visual.debug_bounds("account-credit-amount");
+
 			assert_eq!(visual.debug_bounds("account-quota-0").is_some(), show_credits);
 			assert_eq!(row.is_some(), show_credits);
 			assert_eq!(amount.is_some(), show_credits);
+
 			if let (Some(row), Some(amount)) = (row, amount) {
 				assert_eq!(amount.center().y, row.center().y);
 				assert!(row.size.height < gpui::px(24.));
@@ -7620,7 +7752,9 @@ mod tests {
 				s.visual_accounts_and_health();
 
 				s.settings_selected = Destination::Accounts;
+
 				s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
+
 				s.account_login_task = Some(cx.background_executor().spawn(future::pending()));
 				s.account_login_status = Some(
 					serde_json::from_value(serde_json::json!({
@@ -7642,6 +7776,7 @@ mod tests {
 			let toolbar = visual.debug_bounds("account-toolbar").unwrap();
 			let actions = visual.debug_bounds("account-login-controls").unwrap();
 			let feedback = visual.debug_bounds("account-login-feedback").unwrap();
+
 			assert!(visual.debug_bounds("account-login-browser").is_none());
 			assert!(visual.debug_bounds("account-login-device").is_none());
 			assert!(
@@ -7649,6 +7784,7 @@ mod tests {
 				"all login actions must fit the minimum window"
 			);
 			assert!(feedback.top() - toolbar.bottom() >= gpui::px(ui_theme::SETTINGS_GROUP_GAP));
+
 			let bounds = visual.debug_bounds("account-login-copy").expect("sign-in copy button");
 
 			visual.simulate_click(bounds.center(), gpui::Modifiers::default());
@@ -8100,6 +8236,7 @@ mod tests {
 
 		for mode in [appearance::Appearance::Light, appearance::Appearance::Dark] {
 			cx.update(|cx| mode.apply(cx));
+
 			for theme in ui_theme::ColorTheme::ALL {
 				cx.update(|cx| theme.apply(cx));
 
@@ -8291,13 +8428,16 @@ mod tests {
 			crate::ui_feedback::Tone::Warning,
 			"a completed query does not make missing checks successful"
 		);
+
 		let report = snapshot.report.as_ref().unwrap();
 		let mut checks = report.checks().to_vec();
+
 		checks
 			.iter_mut()
 			.find(|check| check.component == DoctorComponent::Configuration)
 			.unwrap()
 			.status = DoctorStatus::Unavailable(DoctorIssue::NotProbed);
+
 		let unchecked = HealthSnapshot {
 			report: Some(
 				decodex_protocol::DoctorReport::new(
@@ -8309,6 +8449,7 @@ mod tests {
 			),
 			..snapshot.clone()
 		};
+
 		assert_eq!(
 			shell::health_presentation(&unchecked).label,
 			"Some local checks are incomplete"
@@ -8377,6 +8518,7 @@ mod tests {
 		shell.update(visual, |s, cx| {
 			s.open_settings(Destination::Health, cx);
 			s.visual_accounts_and_health();
+
 			s.health.report = s.health.report.take().map(|report| {
 				let checks = report
 					.checks()
@@ -8388,9 +8530,11 @@ mod tests {
 						{
 							check.status = DoctorStatus::Ready;
 						}
+
 						check
 					})
 					.collect();
+
 				decodex_protocol::DoctorReport::new(
 					report.server_id().clone(),
 					report.version(),
@@ -8406,6 +8550,7 @@ mod tests {
 				)
 			});
 			s.connection = super::ConnectionView::Online { generation: 1, applied: None };
+
 			cx.notify();
 		});
 
@@ -8414,12 +8559,24 @@ mod tests {
 		settings.simulate_resize(gpui::size(gpui::px(860.), gpui::px(480.)));
 		settings.update(crate::ui_frame::draw_current_frame);
 
+		verify_diagnostic_results_scroll(&shell, settings);
+
+		let accounts = settings.debug_bounds("settings-section-Accounts").unwrap();
+
+		settings.simulate_click(accounts.center(), Default::default());
+
+		assert_eq!(shell.read_with(settings, |s, _| s.settings_selected), Destination::Accounts);
+		assert_eq!(shell.read_with(settings, |s, _| s.selected), Destination::Agent);
+	}
+
+	fn verify_diagnostic_results_scroll(shell: &Entity<Shell>, settings: &mut VisualTestContext) {
 		let scroll = shell.read_with(settings, |s, _| s.diagnostics.scroll.clone());
 		let viewport = scroll.bounds();
 
 		assert!(viewport.size.height > gpui::px(200.) && viewport.bottom() <= gpui::px(480.));
 		assert!(settings.debug_bounds("health-query-status").is_none());
 		assert!(scroll.max_offset().y > gpui::px(0.));
+
 		let connection_panel = settings.debug_bounds("health-connection-panel").unwrap();
 		let page_title = settings.debug_bounds("health-page-title").unwrap();
 		let connection_row = settings.debug_bounds("health-connection").unwrap();
@@ -8499,12 +8656,13 @@ mod tests {
 
 			assert_eq!(Some(&report), shell.read(cx).health.report.as_ref());
 		});
-
 		// Mark retained results immediately when the connection changes.
 		shell.update(settings, |s, cx| {
 			s.health.load = HealthLoadState::Stale;
+
 			cx.notify();
 		});
+
 		settings.update(crate::ui_frame::draw_current_frame);
 
 		let previous_report = settings.debug_bounds("health-previous-report").unwrap();
@@ -8514,13 +8672,6 @@ mod tests {
 		assert!(previous_report.bottom() <= codex.top());
 		assert_eq!(codex.size, codex_group.size);
 		assert!(settings.debug_bounds("health-core-components").is_some());
-
-		let accounts = settings.debug_bounds("settings-section-Accounts").unwrap();
-
-		settings.simulate_click(accounts.center(), Default::default());
-
-		assert_eq!(shell.read_with(settings, |s, _| s.settings_selected), Destination::Accounts);
-		assert_eq!(shell.read_with(settings, |s, _| s.selected), Destination::Agent);
 	}
 
 	#[gpui::test]
@@ -8803,12 +8954,14 @@ mod tests {
 		]
 		.map(|selector| settings.debug_bounds(selector).unwrap());
 		let gap = rows[1].top() - rows[0].bottom();
+
 		assert!(gap > gpui::px(0.), "General appears before Accounts");
 
 		for pair in rows.windows(2) {
 			assert_eq!(pair[1].top() - pair[0].bottom(), gap, "settings entries are peers");
 			assert_eq!(pair[0].size.height, pair[1].size.height);
 		}
+
 		assert_eq!(settings.debug_bounds("settings-navigation-selection").unwrap(), rows[0]);
 
 		for (index, (destination, category)) in [
@@ -8844,8 +8997,10 @@ mod tests {
 			});
 		}
 
-		std::thread::sleep(Duration::from_millis(220));
+		thread::sleep(Duration::from_millis(220));
+
 		settings.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(settings.debug_bounds("settings-navigation-selection").unwrap(), rows[6]);
 
 		settings.simulate_keystrokes("shift-tab enter");
@@ -8856,18 +9011,23 @@ mod tests {
 		settings.update(crate::ui_frame::draw_frame);
 
 		let moving = settings.debug_bounds("settings-navigation-selection").unwrap();
+
 		assert!(moving.top() > rows[5].top() && moving.top() <= rows[6].top());
 
-		std::thread::sleep(Duration::from_millis(220));
+		thread::sleep(Duration::from_millis(220));
+
 		settings.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(settings.debug_bounds("settings-navigation-selection").unwrap(), rows[5]);
 	}
 
 	#[gpui::test]
 	fn settings_pages_keep_their_first_frame_geometry(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
+
 		shell.update(visual, |shell, _| shell.visual_accounts_and_health());
 		visual.simulate_keystrokes("cmd-,");
+
 		let settings = &mut *visual;
 
 		for (destination, category, selector) in [
@@ -8889,16 +9049,23 @@ mod tests {
 				if let Some(category) = category {
 					s.settings.update(cx, |surface, cx| {
 						surface.category = category;
+
 						cx.notify();
 					});
 				}
+
 				s.settings_selected = destination;
+
 				cx.notify();
 			});
+
 			settings.update(crate::ui_frame::draw_current_frame);
+
 			let first = settings.debug_bounds(selector).expect(selector);
+
 			for _ in 0..3 {
 				settings.update(crate::ui_frame::draw_frame);
+
 				assert_eq!(settings.debug_bounds(selector).unwrap(), first, "{selector}");
 			}
 		}
@@ -8914,7 +9081,9 @@ mod tests {
 
 		settings.simulate_resize(gpui::size(gpui::px(920.), gpui::px(480.)));
 		settings.update(crate::ui_frame::draw_current_frame);
+
 		let appearance = settings.debug_bounds("settings-section-Appearance").expect("Appearance");
+
 		settings.simulate_click(appearance.center(), gpui::Modifiers::default());
 		settings.update(crate::ui_frame::draw_current_frame);
 
@@ -8941,14 +9110,18 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		let (shell, visual) = open_shell(cx);
+
 		shell.update(visual, |s, cx| {
 			s.selected = Destination::Agent;
+
 			s.agent.update(cx, |agent, cx| {
 				agent.visual_workspace_fixture(cx);
 			});
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let conversation = shell.read_with(visual, |s, cx| s.agent.read(cx).navigation_location());
 		let popup = visual.update(|_, cx| {
 			cx.open_window(gpui::WindowOptions::default(), |_, cx| {
@@ -8956,6 +9129,7 @@ mod tests {
 			})
 			.unwrap()
 		});
+
 		popup
 			.update(visual, |_, window, cx| {
 				window.dispatch_action(Box::new(shell::ActivateSettings), cx);
@@ -8974,15 +9148,21 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		let (shell, visual) = open_shell(cx);
+
 		visual.simulate_resize(gpui::size(gpui::px(920.), gpui::px(360.)));
+
 		shell.update(visual, |s, cx| {
 			s.settings.update(cx, |settings, cx| {
 				settings.category = shell::SettingsCategory::Agents;
+
 				cx.notify();
 			});
+
 			s.open_settings(Destination::Settings, cx);
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let before = visual.debug_bounds("assistant-speed-settings").expect("Assistant settings");
 
 		shell.update(visual, |s, cx| {
@@ -8991,10 +9171,13 @@ mod tests {
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.update(crate::ui_frame::draw_frame);
+
 		let viewport = visual.debug_bounds("settings-scroll-viewport").expect("settings viewport");
 		let after = visual.debug_bounds("assistant-speed-settings").expect("Assistant settings");
+
 		assert!(after.top() < before.top());
 		assert!(after.top() >= viewport.top() && after.bottom() <= viewport.bottom());
+
 		visual.simulate_keystrokes("escape");
 		shell.read_with(visual, |s, _| assert!(!s.settings_open()));
 	}
@@ -9011,11 +9194,12 @@ mod tests {
 		let before = panel_states(&shell, visual);
 
 		visual.simulate_keystrokes("cmd-,");
-
 		visual.update(|_, cx| assert_eq!(cx.windows().len(), 1));
 		shell.update(visual, |s, cx| s.open_settings(Destination::Accounts, cx));
+
 		visual.update(|window, cx| {
 			let s = shell.read(cx);
+
 			assert_eq!(s.selected, Destination::Agent);
 			assert_eq!(s.settings_selected, Destination::Accounts);
 			assert!(s.settings_open());
@@ -9038,32 +9222,47 @@ mod tests {
 			assert!(s.settings_open());
 			assert_eq!(s.selected, Destination::Agent);
 		});
+
 		shell.update(visual, |s, cx| {
 			s.settings.update(cx, |surface, cx| {
 				surface.category = super::SettingsCategory::Agents;
+
 				cx.notify();
 			});
 		});
+
 		let settings = &mut *visual;
+
 		settings.update(crate::ui_frame::draw_current_frame);
+
 		let trigger = settings.debug_bounds("default-permissions").unwrap();
+
 		settings.simulate_click(trigger.center(), Default::default());
 		settings.update(crate::ui_frame::draw_frame);
+
 		assert!(settings.debug_bounds("permission-choice-0").is_some());
+
 		settings.simulate_keystrokes("down up up up up up down down down down");
 		settings.update(crate::ui_frame::draw_current_frame);
+
 		assert!(settings.debug_bounds("permission-choice-0").is_some());
+
 		settings.simulate_keystrokes("escape");
 		settings.update(crate::ui_frame::draw_current_frame);
+
 		assert!(settings.debug_bounds("permission-choice-0").is_none());
+
 		shell.read_with(settings, |s, _| assert!(s.settings_open()));
+
 		for key in ["tab", "shift-tab"] {
 			settings.simulate_click(trigger.center(), Default::default());
 			settings.update(crate::ui_frame::draw_current_frame);
 			settings.simulate_keystrokes(key);
 			settings.update(crate::ui_frame::draw_current_frame);
+
 			assert!(settings.debug_bounds("permission-choice-0").is_none());
 		}
+
 		settings.simulate_click(trigger.center(), Default::default());
 		settings.update(crate::ui_frame::draw_current_frame);
 		settings.simulate_keystrokes("cmd-w");
@@ -9077,10 +9276,14 @@ mod tests {
 	#[gpui::test]
 	fn workspace_overlay_keeps_keyboard_navigation_and_commands_inside(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
+
 		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
+
 		let panels = panel_states(&shell, visual);
+
 		visual.simulate_keystrokes("cmd-,");
 		visual.update(crate::ui_frame::draw_frame);
+
 		for key in ["tab", "shift-tab"] {
 			for _ in 0..24 {
 				visual.simulate_keystrokes(key);
@@ -9095,24 +9298,32 @@ mod tests {
 		for key in ["cmd-j", "cmd-e", "cmd-b", "cmd-f", "cmd-k", "cmd-,"] {
 			visual.simulate_keystrokes(key);
 			visual.run_until_parked();
+
 			visual.update(|window, cx| {
 				let s = shell.read(cx);
+
 				assert!(s.settings_open(), "{key} dismissed settings");
 				assert_eq!(s.agent.read(cx).workspace_panels(window), panels);
 			});
 		}
+
 		visual.simulate_keystrokes("escape");
 		shell.read_with(visual, |s, _| assert!(!s.settings_open()));
 		visual.simulate_keystrokes("cmd-,");
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
+
 		let bounds = visual.debug_bounds("workspace-overlay-panel").unwrap();
+
 		visual.simulate_click(
 			gpui::point(bounds.left() - gpui::px(8.), bounds.center().y),
 			Default::default(),
 		);
+
 		visual.update(|window, cx| {
 			let s = shell.read(cx);
+
 			assert!(!s.settings_open());
 			assert_eq!(s.agent.read(cx).workspace_panels(window), panels);
 		});
@@ -9139,6 +9350,7 @@ mod tests {
 		});
 		shell.update(visual, |s, cx| s.select_destination(Destination::Settings, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let appearance = visual.debug_bounds("settings-section-Appearance").unwrap();
 
 		visual.simulate_click(appearance.center(), Default::default());
@@ -9182,7 +9394,9 @@ mod tests {
 
 	fn settle_sidebar_motion(visual: &mut VisualTestContext) {
 		visual.update(crate::ui_frame::draw_frame);
-		std::thread::sleep(ui_theme::MOTION_PANEL);
+
+		thread::sleep(ui_theme::MOTION_PANEL);
+
 		visual.update(crate::ui_frame::draw_frame);
 	}
 
@@ -9210,6 +9424,7 @@ mod tests {
 				let expand = visual.debug_bounds("chat-expand").unwrap();
 
 				visual.simulate_click(expand.center(), Default::default());
+
 				settle_sidebar_motion(visual);
 
 				assert_eq!(visual.debug_bounds(slot).unwrap().size.width, gpui::px(0.));
@@ -9222,6 +9437,7 @@ mod tests {
 				} else {
 					visual.simulate_keystrokes(shortcut);
 				}
+
 				settle_sidebar_motion(visual);
 
 				assert_eq!(visual.debug_bounds(slot).unwrap().size.width, width);
@@ -9229,6 +9445,7 @@ mod tests {
 
 				if click_to_open {
 					visual.simulate_keystrokes(shortcut);
+
 					settle_sidebar_motion(visual);
 
 					assert!(visual.debug_bounds(slot).unwrap().size.width < width);
@@ -9240,38 +9457,54 @@ mod tests {
 	#[gpui::test]
 	fn right_sidebar_can_replace_floating_navigation(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
+
 		visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
 		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
+
 		settle_sidebar_motion(visual);
+
 		let right = "workspace-activity-pane";
 		let left = "workspace-navigation-pane";
 		let rail = visual.debug_bounds(left).unwrap().size.width;
 		let open = visual.debug_bounds(right).unwrap().size.width;
+
 		assert!(open > rail);
+
 		for click_to_open in [true, false] {
 			visual.simulate_keystrokes("cmd-e");
+
 			settle_sidebar_motion(visual);
+
 			assert!(visual.debug_bounds(left).unwrap().size.width > rail);
 			assert!(!panel_states(&shell, visual)[2].0);
 			assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
+
 			if click_to_open {
 				let toggle = visual.debug_bounds("agent-panel-control-2").unwrap();
+
 				visual.simulate_click(toggle.center(), Default::default());
 			} else {
 				visual.simulate_keystrokes("cmd-b");
 			}
+
 			settle_sidebar_motion(visual);
+
 			assert_eq!(visual.debug_bounds(right).unwrap().size.width, open);
 			assert_eq!(visual.debug_bounds(left).unwrap().size.width, rail);
 			assert!(!panel_states(&shell, visual)[0].0);
 			assert!(panel_states(&shell, visual)[2].0);
+
 			visual.simulate_keystrokes("cmd-b");
+
 			settle_sidebar_motion(visual);
+
 			assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
 		}
 
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(620.)));
+
 		settle_sidebar_motion(visual);
+
 		assert!(visual.debug_bounds(left).unwrap().size.width > rail);
 		assert_eq!(visual.debug_bounds(right).unwrap().size.width, gpui::px(0.));
 	}
@@ -9279,13 +9512,14 @@ mod tests {
 	#[gpui::test]
 	fn agent_panel_shortcuts_control_the_current_work_page(cx: &mut TestAppContext) {
 		let (shell, visual) = open_shell(cx);
-		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 		shell.update(visual, |s, cx| {
 			s.agent.update(cx, |agent, cx| agent.visual_workspace_fixture(cx))
 		});
 
 		settle_sidebar_motion(visual);
+
 		let widths = |visual: &mut VisualTestContext| {
 			["workspace-navigation-pane", "workspace-activity-pane"]
 				.map(|id| visual.debug_bounds(id).unwrap().size.width)
@@ -9309,14 +9543,20 @@ mod tests {
 
 		// Reverse both sidebar animations before they finish closing.
 		visual.update(crate::ui_frame::draw_frame);
-		std::thread::sleep(Duration::from_millis(40));
-		visual.update(crate::ui_frame::draw_frame);
-		let closing = widths(visual);
-		assert!(closing[0] < initial[0] && closing[1] < initial[1]);
-		visual.simulate_keystrokes("cmd-e cmd-j cmd-b");
-		settle_sidebar_motion(visual);
-		assert_eq!(widths(visual), initial);
 
+		thread::sleep(Duration::from_millis(40));
+
+		visual.update(crate::ui_frame::draw_frame);
+
+		let closing = widths(visual);
+
+		assert!(closing[0] < initial[0] && closing[1] < initial[1]);
+
+		visual.simulate_keystrokes("cmd-e cmd-j cmd-b");
+
+		settle_sidebar_motion(visual);
+
+		assert_eq!(widths(visual), initial);
 		assert_eq!(panels(visual), [(true, true), (true, true), (true, true)]);
 	}
 
@@ -9369,6 +9609,7 @@ mod tests {
 		shell.update(visual, |s, cx| {
 			s.agent.update(cx, |agent, cx| agent.visual_workspace_fixture(cx))
 		});
+
 		for width in [ui_theme::MAIN_WINDOW_MIN_WIDTH, 1_248.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(840.)));
 			visual.update(crate::ui_frame::draw_current_frame);
@@ -9407,6 +9648,7 @@ mod tests {
 
 			assert_eq!(back.left() - sidebar.right(), gpui::px(ui_theme::ACTION_GROUP_GAP));
 			assert_eq!(forward.left(), back.right());
+
 			for (left, right) in [
 				(dock, collaboration),
 				(collaboration, divider),
@@ -9415,7 +9657,9 @@ mod tests {
 			] {
 				assert_eq!(right.left() - left.right(), gap);
 			}
+
 			let inset = leading.right() - forward.right();
+
 			assert_eq!(
 				sidebar.left() - region.left(),
 				margin + gpui::px(super::NATIVE_WINDOW_CONTROLS_RESERVE + 1.)
@@ -9423,19 +9667,23 @@ mod tests {
 			assert_eq!(dock.left() - trailing.left(), inset);
 			assert_eq!(trailing.right() - settings.right(), inset);
 			assert!(trailing.left() > leading.right());
+
 			for bounds in &buttons[..7] {
 				assert_eq!(bounds.size, gpui::size(size, size));
 				assert_eq!(bounds.center().y, leading.center().y);
 			}
 
 			let controls = shell.read_with(visual, |s, _| s.titlebar.controls.borrow().clone());
+
 			assert_eq!(controls.len(), buttons.len());
+
 			for bounds in buttons {
 				assert!(controls.contains(&bounds), "native control must match {bounds:?}");
 			}
 
 			let pill = visual.debug_bounds("activity-island-toggle").unwrap();
 			let blank = gpui::point(pill.left() - gpui::px(20.), region.center().y);
+
 			assert!(!controls.iter().any(|bounds| bounds.contains(&blank)));
 		}
 

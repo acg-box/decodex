@@ -1,8 +1,8 @@
 //! One source for graph counters and the global activity island.
 
-use std::time::Instant;
-
 pub(crate) use crate::ui_time::optional_duration as time_label;
+
+use std::time::Instant;
 
 use decodex_protocol::{
 	AgentThreadMetrics, AgentThreadTokenBreakdown, AgentTimelineContent, AgentTimelineEntry,
@@ -228,10 +228,12 @@ mod tests {
 		};
 
 		assert_eq!(summary.token_breakdown(), None);
+
 		summary.samples = vec![
 			Sample::from_page(&page),
 			Sample { breakdown: Some(second), ..Default::default() },
 		];
+
 		assert_eq!(
 			summary.token_breakdown(),
 			Some(AgentThreadTokenBreakdown {
@@ -243,9 +245,13 @@ mod tests {
 		);
 
 		summary.samples.push(Sample::default());
+
 		assert_eq!(summary.token_breakdown(), None);
+
 		summary.samples.pop();
+
 		summary.samples[0].breakdown.as_mut().unwrap().input_tokens = u64::MAX;
+
 		assert_eq!(summary.token_breakdown(), None);
 	}
 
@@ -366,6 +372,7 @@ mod tests {
 		for entry in &mut summary.samples {
 			entry.stats.as_mut().unwrap().generating = false;
 		}
+
 		assert_eq!(summary.rate_text(), "0.0");
 
 		summary.samples.extend((0..100).map(|_| sample(true, 10_000, 11_000, 10)));

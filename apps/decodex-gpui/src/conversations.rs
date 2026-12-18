@@ -20,7 +20,7 @@ use std::{
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
-use crate::creation_defaults;
+use crate::{creation_defaults, session_settings::Defaults};
 use decodex_protocol::{
 	AgentCapabilitiesResult, AgentModelDto, CURRENT_VERSION, CausationId, ClientCommandId,
 	CommandEnvelope, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
@@ -354,6 +354,7 @@ impl Conversations {
 
 		state.execution = state.execution.clone().with_service_tier(tier);
 		state.creation_intent.service_tier = true;
+
 		state.remember_execution();
 
 		true
@@ -1528,7 +1529,7 @@ impl State {
 	}
 
 	fn remember_execution(&self) {
-		crate::session_settings::Defaults::remember_execution(InitialExecutionDefaults {
+		Defaults::remember_execution(InitialExecutionDefaults {
 			model: Some(self.execution.model.clone()),
 			reasoning_effort: self.execution.reasoning_effort.clone(),
 			service_tier: Some(self.execution.effective_service_tier()),
@@ -1571,7 +1572,7 @@ impl State {
 				service_tier: Some(self.execution.effective_service_tier()),
 			},
 			self.current_catalog().expect("catalog checked above"),
-			&crate::session_settings::Defaults::load().last_execution(),
+			&Defaults::load().last_execution(),
 		);
 		let Some(model) = resolved.model else { return };
 
@@ -3053,51 +3054,6 @@ pub(crate) mod tests {
 		(conversations, server_id, task)
 	}
 
-	pub(super) fn seed_execution_catalog(conversations: &Conversations) {
-		let mut state = conversations.lock();
-		let source = state.selected_task().expect("selected fixture conversation").clone();
-		state.catalog = Some(
-			["gpt-5.6-sol", "gpt-5.6-terra"]
-				.into_iter()
-				.map(|id| decodex_protocol::AgentModelDto {
-					model: ConversationModel::new(id).unwrap(),
-					name: id.into(),
-					efforts: vec![
-						ConversationReasoningEffort::Low,
-						ConversationReasoningEffort::Medium,
-						ConversationReasoningEffort::High,
-						ConversationReasoningEffort::XHigh,
-						ConversationReasoningEffort::Max,
-						ConversationReasoningEffort::Ultra,
-					],
-					default_effort: Some(ConversationReasoningEffort::High),
-					supports_fast: true,
-					service_tiers: vec![decodex_protocol::AgentServiceTierDto {
-						id: decodex_protocol::ServiceTier::priority(),
-						name: "Fast".into(),
-						description: String::new(),
-					}],
-					default_service_tier: None,
-					available_cyber_programs: None,
-					specialty: None,
-					supports_images: true,
-					availability: None,
-					upgrade: None,
-				})
-				.collect(),
-		);
-		state.catalog_source = Some(CatalogSource::Conversation(Box::new(source)));
-	}
-
-	#[test]
-	fn missing_catalog_does_not_cycle_through_fixed_models_or_efforts() {
-		let (conversations, _, _) = connected_conversations();
-		let before = conversations.snapshot().execution;
-		conversations.cycle_model();
-		conversations.cycle_reasoning_effort();
-		assert_eq!(conversations.snapshot().execution, before);
-	}
-
 	pub(crate) fn recorded_creation_fixture(
 		text: &str,
 	) -> (Conversations, ServerId, CommandEnvelope) {
@@ -3307,6 +3263,54 @@ pub(crate) mod tests {
 		);
 
 		(conversations, server_id, task)
+	}
+
+	pub(super) fn seed_execution_catalog(conversations: &Conversations) {
+		let mut state = conversations.lock();
+		let source = state.selected_task().expect("selected fixture conversation").clone();
+
+		state.catalog = Some(
+			["gpt-5.6-sol", "gpt-5.6-terra"]
+				.into_iter()
+				.map(|id| decodex_protocol::AgentModelDto {
+					model: ConversationModel::new(id).unwrap(),
+					name: id.into(),
+					efforts: vec![
+						ConversationReasoningEffort::Low,
+						ConversationReasoningEffort::Medium,
+						ConversationReasoningEffort::High,
+						ConversationReasoningEffort::XHigh,
+						ConversationReasoningEffort::Max,
+						ConversationReasoningEffort::Ultra,
+					],
+					default_effort: Some(ConversationReasoningEffort::High),
+					supports_fast: true,
+					service_tiers: vec![decodex_protocol::AgentServiceTierDto {
+						id: decodex_protocol::ServiceTier::priority(),
+						name: "Fast".into(),
+						description: String::new(),
+					}],
+					default_service_tier: None,
+					available_cyber_programs: None,
+					specialty: None,
+					supports_images: true,
+					availability: None,
+					upgrade: None,
+				})
+				.collect(),
+		);
+		state.catalog_source = Some(CatalogSource::Conversation(Box::new(source)));
+	}
+
+	#[test]
+	fn missing_catalog_does_not_cycle_through_fixed_models_or_efforts() {
+		let (conversations, _, _) = connected_conversations();
+		let before = conversations.snapshot().execution;
+
+		conversations.cycle_model();
+		conversations.cycle_reasoning_effort();
+
+		assert_eq!(conversations.snapshot().execution, before);
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -3807,6 +3811,7 @@ pub(crate) mod tests {
 		let (conversations, _, mut other) = connected_conversations();
 
 		seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 
 		other.conversation_id = EntityId::new("00000000-0000-4000-8000-000000000099").unwrap();
@@ -3852,6 +3857,7 @@ pub(crate) mod tests {
 		);
 
 		seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 
 		let selected = conversations.snapshot().execution.model;
@@ -4902,6 +4908,7 @@ pub(crate) mod tests {
 		let (conversations, server_id, task) = connected_conversations();
 
 		seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 		conversations.cycle_reasoning_effort();
 		conversations.toggle_fast();
@@ -5224,6 +5231,7 @@ pub(crate) mod tests {
 		assert_eq!(conversations.submit("retry explicitly"), Err(ConversationInputError::Busy));
 
 		seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 		conversations.cycle_reasoning_effort();
 
@@ -5609,6 +5617,7 @@ pub(crate) mod tests {
 		assert!(!reconciled.can_submit, "successor settings must not come from the source editor");
 
 		seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 		conversations.cycle_reasoning_effort();
 

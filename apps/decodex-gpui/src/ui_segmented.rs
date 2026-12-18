@@ -13,10 +13,14 @@ use gpui::{
 
 use crate::{
 	ui_motion,
-	ui_theme::{self, typography},
+	ui_theme::{
+		self, BLUE, CONTROL_GROUP_HEIGHT, CONTROL_LABEL_SIZE, CONTROL_SELECTED_FILL, TEXT,
+		TEXT_MUTED, typography,
+	},
 };
 
 type Change = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
+
 const INSET: f32 = 2.;
 
 pub(crate) struct Choice {
@@ -55,6 +59,7 @@ impl Segmented {
 	) -> Self {
 		let id = id.into();
 		let thumb = format!("{id}-thumb").into();
+
 		Self {
 			id,
 			label: label.into(),
@@ -62,45 +67,21 @@ impl Segmented {
 			selected: selected.into(),
 			change: Rc::new(change),
 			choice_width: None,
-			label_size: ui_theme::CONTROL_LABEL_SIZE,
+			label_size: CONTROL_LABEL_SIZE,
 			thumb,
 		}
 	}
 
 	pub(crate) fn label_size(mut self, size: f32) -> Self {
 		self.label_size = size;
+
 		self
 	}
 
 	pub(crate) fn fixed_choice_width(mut self, width: f32) -> Self {
 		self.choice_width = Some(width);
+
 		self
-	}
-}
-
-#[derive(Default)]
-struct State {
-	bounds: Bounds<Pixels>,
-	gesture: Option<Gesture>,
-}
-struct Gesture {
-	start: f32,
-	origin: f32,
-	value: f32,
-	moved: bool,
-}
-impl Gesture {
-	fn start(x: Pixels, left: Pixels, width: f32, last: usize) -> Self {
-		let origin = ((f32::from(x - left) - INSET) / width).floor().clamp(0., last as f32);
-		Self { start: x.into(), origin, value: origin, moved: false }
-	}
-
-	fn move_to(&mut self, x: f32, width: f32, last: usize) {
-		let delta = x - self.start;
-		self.moved |= delta.abs() >= 3.;
-		if self.moved {
-			self.value = (self.origin + delta / width).clamp(0., last as f32);
-		}
 	}
 }
 
@@ -119,7 +100,7 @@ impl RenderOnce for Segmented {
 		let last = choices.len().saturating_sub(1);
 		let selected = selected.map(|selected| selected.min(last));
 		let font_size = typography::text_size(font_size);
-		let control_height = ui_theme::CONTROL_GROUP_HEIGHT.max(f32::from(font_size) + 12.);
+		let control_height = CONTROL_GROUP_HEIGHT.max(f32::from(font_size) + 12.);
 		let height = control_height - 2.;
 		let width = fixed_width.unwrap_or_else(|| choice_width(&choices, font_size, window));
 		let state =
@@ -141,6 +122,7 @@ impl RenderOnce for Segmented {
 			.h(gpui::px(control_height))
 			.p(gpui::px(INSET))
 			.gap_0();
+
 		let mut control = control
 			.id(id.clone())
 			.debug_selector(move || id.to_string())
@@ -150,8 +132,10 @@ impl RenderOnce for Segmented {
 			.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
 				down.update(cx, |s, cx| {
 					s.gesture = Some(Gesture::start(e.position.x, s.bounds.left(), width, last));
+
 					cx.notify();
 				});
+
 				cx.stop_propagation();
 			})
 			.when(selected.is_some() || dragging, |control| {
@@ -163,6 +147,7 @@ impl RenderOnce for Segmented {
 			let key_change = change.clone();
 			let click_change = change.clone();
 			let key_state = state.clone();
+
 			control = control.child(
 				gpui::div()
 					.id(choice.id.clone())
@@ -183,44 +168,92 @@ impl RenderOnce for Segmented {
 					.border_color(gpui::transparent_black())
 					.text_size(font_size)
 					.text_color(ui_theme::rgb(if selected == Some(index) {
-						ui_theme::TEXT
+						TEXT
 					} else {
-						ui_theme::TEXT_MUTED
+						TEXT_MUTED
 					}))
 					.cursor_pointer()
-					.when(!held, |d| d.hover(|d| d.text_color(ui_theme::rgb(ui_theme::TEXT))))
-					.focus_visible(|d| d.border_color(ui_theme::rgb(ui_theme::BLUE)))
+					.when(!held, |d| d.hover(|d| d.text_color(ui_theme::rgb(TEXT))))
+					.focus_visible(|d| d.border_color(ui_theme::rgb(BLUE)))
 					.child(gpui::div().min_w_0().max_w_full().truncate().child(choice.label))
 					.on_click(move |event: &ClickEvent, window, cx| {
 						if event.mouse_position().is_none() {
 							click_change(&index, window, cx);
+
 							cx.stop_propagation();
 						}
 					})
 					.on_key_down(move |e: &KeyDownEvent, window, cx| {
-						let next = match e.keystroke.key.as_str() {
-							"escape" if key_state.read(cx).gesture.is_some() => {
-								key_state.update(cx, |s, cx| {
-									s.gesture = None;
-									cx.notify();
-								});
-								cx.stop_propagation();
-								return;
-							},
-							"left" => selected.unwrap_or(0).saturating_sub(1),
-							"right" => selected.map_or(0, |index| (index + 1).min(last)),
-							"home" => 0,
-							"end" => last,
-							"enter" | "space" if !e.is_held => index,
-							_ => return,
-						};
-						key_change(&next, window, cx);
-						cx.stop_propagation();
+						choice_key(e, &key_state, &key_change, (index, selected, last), window, cx);
 					}),
 			);
 		}
+
 		control
 	}
+}
+
+#[derive(Default)]
+struct State {
+	bounds: Bounds<Pixels>,
+	gesture: Option<Gesture>,
+}
+
+struct Gesture {
+	start: f32,
+	origin: f32,
+	value: f32,
+	moved: bool,
+}
+impl Gesture {
+	fn start(x: Pixels, left: Pixels, width: f32, last: usize) -> Self {
+		let origin = ((f32::from(x - left) - INSET) / width).floor().clamp(0., last as f32);
+
+		Self { start: x.into(), origin, value: origin, moved: false }
+	}
+
+	fn move_to(&mut self, x: f32, width: f32, last: usize) {
+		let delta = x - self.start;
+
+		self.moved |= delta.abs() >= 3.;
+
+		if self.moved {
+			self.value = (self.origin + delta / width).clamp(0., last as f32);
+		}
+	}
+}
+
+fn choice_key(
+	e: &KeyDownEvent,
+	state: &Entity<State>,
+	change: &Change,
+	(index, selected, last): (usize, Option<usize>, usize),
+	window: &mut Window,
+	cx: &mut App,
+) {
+	let next = match e.keystroke.key.as_str() {
+		"escape" if state.read(cx).gesture.is_some() => {
+			state.update(cx, |s, cx| {
+				s.gesture = None;
+
+				cx.notify();
+			});
+
+			cx.stop_propagation();
+
+			return;
+		},
+		"left" => selected.unwrap_or(0).saturating_sub(1),
+		"right" => selected.map_or(0, |index| (index + 1).min(last)),
+		"home" => 0,
+		"end" => last,
+		"enter" | "space" if !e.is_held => index,
+		_ => return,
+	};
+
+	change(&next, window, cx);
+
+	cx.stop_propagation();
 }
 
 fn selection_thumb(
@@ -238,7 +271,7 @@ fn selection_thumb(
 		.w(gpui::px(width))
 		.h(gpui::px(height - INSET * 2.))
 		.rounded(gpui::px(8.))
-		.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL))
+		.bg(ui_theme::rgba(CONTROL_SELECTED_FILL))
 }
 
 fn choice_width(choices: &[Choice], font_size: Pixels, window: &Window) -> f32 {
@@ -271,47 +304,66 @@ fn pointer_events(
 	change: Change,
 ) -> impl IntoElement {
 	let measure = state.clone();
+
 	gpui::canvas(
 		move |bounds, _, cx| measure.update(cx, |s, _| s.bounds = bounds),
 		move |_, _, window, _| {
 			let movement = state.clone();
 			let movement_change = change.clone();
+
 			window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
 				if phase != DispatchPhase::Capture || movement.read(cx).gesture.is_none() {
 					return;
 				}
+
 				let next = movement.update(cx, |s, cx| {
 					if e.pressed_button != Some(MouseButton::Left) {
 						s.gesture = None;
+
 						cx.notify();
+
 						return None;
 					}
+
 					let gesture = s.gesture.as_mut()?;
 					let previous = gesture.value.round() as usize;
+
 					gesture.move_to(e.position.x.into(), width, last);
+
 					let next = gesture.value.round() as usize;
+
 					cx.notify();
+
 					(gesture.moved && next != previous).then_some(next)
 				});
+
 				if let Some(next) = next {
 					movement_change(&next, window, cx);
 				}
+
 				cx.stop_propagation();
 			});
+
 			let release = state.clone();
 			let release_change = change.clone();
+
 			window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
 				if phase != DispatchPhase::Capture || e.button != MouseButton::Left {
 					return;
 				}
+
 				let next = release.update(cx, |s, cx| {
 					let mut gesture = s.gesture.take()?;
+
 					gesture.move_to(e.position.x.into(), width, last);
 					cx.notify();
+
 					Some(gesture.value.round() as usize)
 				});
+
 				if let Some(next) = next {
 					release_change(&next, window, cx);
+
 					cx.stop_propagation();
 				}
 			});

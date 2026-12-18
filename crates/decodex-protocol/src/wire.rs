@@ -33,14 +33,16 @@ use crate::{
 	AgentVoiceStatus, AttachedBranchesResult, CURRENT_VERSION, ConversationCreationReceiptRequest,
 	ConversationCreationReceiptResult, ConversationExecutionOverrides,
 	ConversationExecutionSettings, ConversationListCursor, ConversationListResult,
-	ConversationListSize, ConversationModelReviewResult, ConversationModelSettingsResult,
-	ConversationRecoveryAction, ConversationResult, ConversationSearchOptions, ConversationSummary,
-	ConversationTurnOutcome, ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult,
-	ConversationUnavailableReason, ConversationWorkingDirectory, DictationRequest, DictationStatus,
-	DoctorReport, InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource,
-	McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
-	PrivateReviewDetailsResult, PromptEditStatus, PromptForkResult, PromptInputSendIdentity,
-	PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus, ProtocolVersion,
+	ConversationListSize, ConversationMatches, ConversationModelReviewResult,
+	ConversationModelSettingsResult, ConversationRecoveryAction, ConversationResult,
+	ConversationSearchOptions, ConversationSummary, ConversationTurnOutcome,
+	ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult, ConversationUnavailableReason,
+	ConversationWorkingDirectory, DictationRequest, DictationStatus, DoctorReport,
+	InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource, ItemContextRequest,
+	ItemContextResult, McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
+	NativeBoardPage, NativeThreadPage, PrivateReviewDetailsResult, PromptEditStatus,
+	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
+	PromptInputUploadStatus, ProtocolVersion, ResourceOwnersRequest, ResourceOwnersResult,
 	TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
 };
 
@@ -2048,33 +2050,6 @@ pub enum CodexAuthProjectionResult {
 	/// The shared auth state could not be read or matched safely.
 	Unavailable,
 }
-
-/// The daemon-owned request to change the shared Codex login when it is safe.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeferredCodexAccountSwitchDto {
-	/// The key assigned when this request was accepted.
-	pub request_id: IdempotencyKey,
-	/// The account to use for the shared Codex sign-in.
-	pub account_id: EntityId,
-	/// The current execution state of the request.
-	pub state: DeferredCodexAccountSwitchState,
-}
-
-/// Credential-negative progress for a deferred shared login change.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub enum DeferredCodexAccountSwitchState {
-	/// A shared-login process may still be running.
-	Waiting,
-	/// The service claimed the request and is confirming the shared login.
-	Applying,
-	/// An account or source change requires user attention.
-	Blocked {
-		/// The bounded reason the service could not safely complete the switch.
-		reason: AccountCommandRejectionDto,
-	},
-}
 impl Serialize for CodexAuthProjectionResult {
 	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
 	where
@@ -2139,6 +2114,32 @@ impl<'de> Deserialize<'de> for CodexAuthProjectionResult {
 	}
 }
 
+/// The daemon-owned request to change the shared Codex login when it is safe.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeferredCodexAccountSwitchDto {
+	/// The key assigned when this request was accepted.
+	pub request_id: IdempotencyKey,
+	/// The account to use for the shared Codex sign-in.
+	pub account_id: EntityId,
+	/// The current execution state of the request.
+	pub state: DeferredCodexAccountSwitchState,
+}
+
+/// Credential-negative progress for a deferred shared login change.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeferredCodexAccountSwitchState {
+	/// A shared-login process may still be running.
+	Waiting,
+	/// The service claimed the request and is confirming the shared login.
+	Applying,
+	/// An account or source change requires user attention.
+	Blocked {
+		/// The bounded reason the service could not safely complete the switch.
+		reason: AccountCommandRejectionDto,
+	},
+}
 /// Successful typed manual recovery disposition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -2490,12 +2491,12 @@ pub enum QueryPayload {
 	/// Read native items near an exact known message.
 	GetItemContext {
 		/// Exact known native item and directional continuation.
-		request: crate::ItemContextRequest,
+		request: ItemContextRequest,
 	},
 	/// Find conversations with an existing resource association.
 	GetResourceOwners {
 		/// Exact registered resource and page.
-		request: crate::ResourceOwnersRequest,
+		request: ResourceOwnersRequest,
 	},
 	/// Read one conversation resource list.
 	GetAgentResources {
@@ -3325,15 +3326,15 @@ pub enum QueryResultPayload {
 	/// Native agent inspection result.
 	NativeAgents(NativeAgentsResult),
 	/// A read-only page from the native Board, when available.
-	NativeBoard(Option<crate::NativeBoardPage>),
+	NativeBoard(Option<NativeBoardPage>),
 	/// Native resource associations for an exact work thread.
 	AgentResources(AgentResourcesResult),
 	/// Exact resource-associated conversations.
-	ResourceOwners(crate::ResourceOwnersResult),
+	ResourceOwners(ResourceOwnersResult),
 	/// Native conversation search results or an unavailable source.
-	ConversationMatches(Option<crate::ConversationMatches>),
+	ConversationMatches(Option<ConversationMatches>),
 	/// Nearby visible native items.
-	ItemContext(crate::ItemContextResult),
+	ItemContext(ItemContextResult),
 	/// Saved Guardian assessments and explicit user approval receipts.
 	PrivateReviewDetails(PrivateReviewDetailsResult),
 	/// One exact selected Work view page.
@@ -3389,7 +3390,7 @@ pub enum QueryResultPayload {
 	/// Complete bounded Agent work and pending event projection.
 	AgentSnapshot(AgentSnapshotResult),
 	/// None when no account-scoped catalog is available.
-	NativeThreads(Option<crate::NativeThreadPage>),
+	NativeThreads(Option<NativeThreadPage>),
 	/// Exact managed collaboration receipts.
 	AgentExchanges(AgentExchangesResult),
 	/// Complete daemon-owned desktop settings projection.
@@ -4547,12 +4548,14 @@ mod tests {
 
 		let AccountsResult::Available { accounts, .. } = result else { unreachable!() };
 		let mut account = accounts[0].clone();
+
 		account.credits = Some(super::AccountCreditsDto {
 			has_credits: true,
 			unlimited: false,
 			balance_micros: Some(1_250_000),
 			balance_decimal: Some("1.25000001".into()),
 		});
+
 		let inspect = super::AccountInspectResult::Available(Box::new(account.clone()));
 		let mut encoded = serde_json::to_value(&inspect).unwrap();
 
@@ -4563,21 +4566,7 @@ mod tests {
 			inspect
 		);
 
-		let mut ordinary = account.clone();
-		ordinary.credits = Some(super::AccountCreditsDto {
-			has_credits: false,
-			unlimited: false,
-			balance_micros: Some(-1_250_000),
-			balance_decimal: None,
-		});
-		let ordinary = super::AccountInspectResult::Available(Box::new(ordinary));
-		let ordinary_wire = serde_json::to_value(&ordinary).unwrap();
-		assert_eq!(ordinary_wire["data"]["credits"]["balance_micros"], -1_250_000);
-		assert!(ordinary_wire["data"]["credits"].get("balance_decimal").is_none());
-		assert_eq!(
-			serde_json::from_value::<super::AccountInspectResult>(ordinary_wire).unwrap(),
-			ordinary
-		);
+		verify_ordinary_account_wire_fields(&account);
 
 		encoded["data"]["account_revision"] = 0.into();
 
@@ -4641,6 +4630,27 @@ mod tests {
 			assert!(serde_json::from_value::<AccountsResult>(value).is_err(), "{path}");
 			assert!(serde_json::to_value(outbound).is_err(), "{path}");
 		}
+	}
+
+	fn verify_ordinary_account_wire_fields(account: &AccountDto) {
+		let mut ordinary = account.clone();
+
+		ordinary.credits = Some(super::AccountCreditsDto {
+			has_credits: false,
+			unlimited: false,
+			balance_micros: Some(-1_250_000),
+			balance_decimal: None,
+		});
+
+		let ordinary = super::AccountInspectResult::Available(Box::new(ordinary));
+		let ordinary_wire = serde_json::to_value(&ordinary).unwrap();
+
+		assert_eq!(ordinary_wire["data"]["credits"]["balance_micros"], -1_250_000);
+		assert!(ordinary_wire["data"]["credits"].get("balance_decimal").is_none());
+		assert_eq!(
+			serde_json::from_value::<super::AccountInspectResult>(ordinary_wire).unwrap(),
+			ordinary
+		);
 	}
 
 	#[test]
@@ -5056,6 +5066,7 @@ mod tests {
 		else {
 			panic!("expected a deferred sign-in request");
 		};
+
 		assert_eq!(decoded.account_id.as_str(), account_id);
 		assert_eq!(decoded.request_id.as_str(), "pending-request");
 		assert_eq!(
@@ -5155,8 +5166,8 @@ mod tests {
 
 			wire::decode_client_message(&encoded).is_err()
 		};
-
 		let encoded = serde_json::to_string(&command(switch.clone(), None)).unwrap();
+
 		assert_eq!(wire::decode_client_message(&encoded).unwrap(), command(switch.clone(), None),);
 		assert!(is_rejected(switch, Some(EntityRevision(1)),));
 		assert!(is_rejected(

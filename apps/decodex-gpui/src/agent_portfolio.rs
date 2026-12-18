@@ -1,16 +1,17 @@
 //! Work outcomes and scoped contributions in the existing desktop surface.
-use crate::ui_theme::typography;
 use std::{iter, path::Path};
 
-use gpui::{AnyElement, Div, FontWeight, Role, Stateful, StatefulInteractiveElement};
+use gpui::{AnyElement, Div, FontWeight, Role, Stateful, StatefulInteractiveElement, Window};
 use tokio::runtime::Builder;
 
 use crate::{
+	settings_surface,
 	shell::agent_surface::{
-		AgentSurface, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-		Styled, local_files, mcp_forms,
+		AgentLocation, AgentSurface, Context, InteractiveElement, IntoElement, ParentElement,
+		SharedString, Styled, list_status::View, local_files, mcp_forms,
 	},
-	ui_theme::{self, TEXT_MUTED},
+	ui_feedback::{self, Feedback},
+	ui_theme::{self, TEXT_MUTED, typography},
 };
 use decodex_protocol::{
 	AgentActionDto, AgentClient, EntityId, PrivateReviewDetailsResult, ProjectDto, WireText,
@@ -38,24 +39,15 @@ impl AgentSurface {
 		if self.workspace.focused_work
 			&& let Some(id) = &self.workspace.work_detail
 		{
-			let back = mcp_forms::mcp_button(
-				"all-portfolio-work".into(),
-				"All Work".into(),
-				false,
-				cx,
-				|s, cx| {
-					s.workspace.focused_work = false;
-					s.workspace.work_detail = None;
-					cx.notify();
-				},
-			);
-			list = list.child(back);
+			list = append_portfolio_back_action(cx, list);
+
 			let selected = self
 				.workspace
 				.work_evidence
 				.as_ref()
 				.and_then(|p| p.works.iter().find(|w| &w.id == id))
 				.or_else(|| snapshot.portfolio.works.iter().find(|w| &w.id == id));
+
 			return match selected {
 				Some(work) => list.child(self.work_row(work, cx)),
 				None => list.child(label(
@@ -67,9 +59,10 @@ impl AgentSurface {
 			}
 			.into_any_element();
 		}
+
 		list = list.child(self.assistant_summary(cx));
 		list = list.child(self.list_status_filters(
-			super::list_status::View::Work,
+			View::Work,
 			snapshot.portfolio.works.iter().map(state),
 			cx,
 		));
@@ -91,21 +84,13 @@ impl AgentSurface {
 				.iter()
 				.filter(|w| {
 					w.project_id.as_deref() == id
-						&& self
-							.workspace
-							.list_status
-							.matches(super::list_status::View::Work, state(w))
+						&& self.workspace.list_status.matches(View::Work, state(w))
 						&& (query.is_empty() || w.title.to_lowercase().contains(&query))
 				})
 				.collect();
 
 			if works.is_empty()
-				&& (project.is_none()
-					|| self
-						.workspace
-						.list_status
-						.selected(super::list_status::View::Work)
-						.is_some())
+				&& (project.is_none() || self.workspace.list_status.selected(View::Work).is_some())
 			{
 				continue;
 			}
@@ -131,9 +116,7 @@ impl AgentSurface {
 
 		if count == 0 {
 			list = list.child(label(
-				if self.workspace.list_status.selected(super::list_status::View::Work).is_some()
-					|| !query.is_empty()
-				{
+				if self.workspace.list_status.selected(View::Work).is_some() || !query.is_empty() {
 					"No matching Work."
 				} else {
 					"Discuss your goal with an Agent to create Work."
@@ -173,6 +156,7 @@ impl AgentSurface {
 			cx,
 			move |s, cx| {
 				s.show_conversation_view();
+
 				s.workspace.portfolio_mode = false;
 
 				s.open_page(&owner, cx);
@@ -482,7 +466,7 @@ impl AgentSurface {
 
 impl AgentSurface {
 	pub(crate) fn open_portfolio_work(&mut self, id: String, cx: &mut Context<Self>) {
-		self.restore_location(&crate::shell::agent_surface::AgentLocation::WorkDetail(id), cx);
+		self.restore_location(&AgentLocation::WorkDetail(id), cx);
 	}
 
 	pub(super) fn load_work_detail(&mut self, id: String, cx: &mut Context<Self>) {
@@ -578,6 +562,7 @@ impl AgentSurface {
 	fn assistant_summary(&self, cx: &mut Context<Self>) -> AnyElement {
 		let Some(snapshot) = &self.snapshot else { return gpui::div().into_any_element() };
 		let mut row = gpui::div().flex().flex_col().gap_1();
+
 		if snapshot.assistant.agent_id.is_some() {
 			row = row
 				.child(mcp_forms::mcp_button(
@@ -592,14 +577,16 @@ impl AgentSurface {
 					snapshot.assistant.teams.len(),
 					snapshot.assistant.wakes.iter().filter(|w| w.due_at_micros.is_some()).count()
 				));
+
 			for team in &snapshot.assistant.teams {
 				row = row.child(format!("{} ({} members)", team.name, team.members.len()));
 			}
+
 			if snapshot.assistant.context_pending {
-				row = row.children(crate::ui_feedback::inline_feedback(
+				row = row.children(ui_feedback::inline_feedback(
 					"assistant-context-status",
 					"assistant",
-					&crate::ui_feedback::Feedback::neutral(
+					&Feedback::neutral(
 						"Context refresh is pending confirmation. You can continue in the current conversation.",
 					),
 				));
@@ -761,11 +748,13 @@ impl AgentSurface {
 
 			if reference.starts_with("https://") || reference.starts_with("http://") {
 				let url = reference.clone();
+
 				panel = panel.child(mcp_forms::mcp_button(key, title, false, cx, move |_, cx| {
 					cx.open_url(&url)
 				}));
 			} else {
 				panel = panel.child(label(title));
+
 				if Path::new(reference).is_absolute() {
 					panel = panel.child(file_actions(key, Path::new(reference), cx));
 				}
@@ -843,7 +832,7 @@ impl AgentSurface {
 
 	pub(crate) fn render_guardian_settings(
 		&mut self,
-		_: &mut gpui::Window,
+		_: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let settings = self.snapshot.as_ref().map(|s| &s.guardian.settings);
@@ -860,7 +849,7 @@ impl AgentSurface {
 				"Keep a local record of Codex’s automatic approval reviews.",
 			))
 			.child(
-				crate::settings_surface::settings_switch(
+				settings_surface::settings_switch(
 					"guardian-review-details",
 					"guardian-review-details-knob",
 					"Save Guardian review details",
@@ -880,8 +869,31 @@ impl AgentSurface {
 					);
 				})),
 			);
+
 		row.into_any_element()
 	}
+}
+
+fn append_portfolio_back_action(
+	cx: &mut Context<'_, AgentSurface>,
+	mut list: Stateful<Div>,
+) -> Stateful<Div> {
+	let back = mcp_forms::mcp_button(
+		"all-portfolio-work".into(),
+		"All Work".into(),
+		false,
+		cx,
+		|s, cx| {
+			s.workspace.focused_work = false;
+			s.workspace.work_detail = None;
+
+			cx.notify();
+		},
+	);
+
+	list = list.child(back);
+
+	list
 }
 
 fn file_actions(key: String, path: &Path, cx: &mut Context<AgentSurface>) -> Div {
@@ -889,6 +901,7 @@ fn file_actions(key: String, path: &Path, cx: &mut Context<AgentSurface>) -> Div
 
 	if let Some(verb) = local_files::action(path) {
 		let file = path.to_owned();
+
 		row = row.child(mcp_forms::mcp_button(
 			format!("open-{key}"),
 			format!("{verb} file"),
@@ -899,6 +912,7 @@ fn file_actions(key: String, path: &Path, cx: &mut Context<AgentSurface>) -> Div
 	}
 
 	let file = path.to_owned();
+
 	row.child(mcp_forms::mcp_button(
 		key,
 		if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" }.into(),

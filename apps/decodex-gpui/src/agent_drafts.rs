@@ -23,7 +23,7 @@ use crate::{
 };
 use decodex_protocol::{
 	AgentAttachmentDto, AgentSnapshotDto, AgentTaskReferenceDto, AgentWorkKindDto,
-	DesktopCreationSetup, DesktopQuestionDraft,
+	DesktopCreationSetup, DesktopQuestionDraft, PermissionMode,
 };
 use storage::Storage;
 
@@ -55,7 +55,7 @@ struct Drafts {
 	new_conversation: Option<String>,
 	new_conversation_workspace: Option<String>,
 	chat_folders: BTreeMap<String, decodex_protocol::ConversationWorkingDirectory>,
-	new_conversation_permissions: Option<decodex_protocol::PermissionMode>,
+	new_conversation_permissions: Option<PermissionMode>,
 	creation: Option<DesktopCreationSetup>,
 	unconfirmed: Vec<IdempotencyKey>,
 	threads: BTreeMap<String, String>,
@@ -86,6 +86,7 @@ impl AgentSurface {
 		let Some(owner) = &snapshot.assistant.agent_id else {
 			return;
 		};
+
 		if let Some(thread) = self.draft_profiles.threads.get_mut(owner)
 			&& snapshot.assistant.previous_thread_ids.contains(thread)
 			&& let Some(current) = snapshot
@@ -269,13 +270,18 @@ pub(super) mod tests {
 	#[gpui::test]
 	fn startup_restores_the_saved_conversation_and_keeps_its_draft(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let mut snapshot = s.snapshot.clone().unwrap();
 			let work =
 				snapshot.work_items.iter_mut().find(|work| work.parent_goal_id.is_some()).unwrap();
+
 			work.parent_goal_id = None;
+
 			let saved = work.id.clone();
+
 			s.apply_drafts(
 				super::Drafts {
 					manager: Some(saved.clone()),
@@ -284,11 +290,14 @@ pub(super) mod tests {
 				},
 				cx,
 			);
+
 			s.selected = None;
+
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
+
 			assert_eq!(s.selected.as_ref(), Some(&saved));
 			assert_eq!(s.composer_manager.as_ref(), Some(&saved));
 			assert_eq!(s.composer.read(cx).content(), "Saved conversation draft");
@@ -298,9 +307,12 @@ pub(super) mod tests {
 	#[gpui::test]
 	fn assistant_renewal_keeps_the_open_draft_editable(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.selected = Some("agent".into());
+
 			s.apply_drafts(
 				super::Drafts {
 					manager: Some("agent".into()),
@@ -310,31 +322,43 @@ pub(super) mod tests {
 				},
 				cx,
 			);
+
 			let reference = decodex_protocol::AgentTaskReferenceDto {
 				work_id: EntityId::new("agent").unwrap(),
 				thread_id: WireText::new("old").unwrap(),
 				title: WireText::new("Original context").unwrap(),
 			};
+
 			s.task_references = vec![reference.clone()];
+
 			let mut next = s.snapshot.clone().unwrap();
+
 			next.work_items.iter_mut().find(|w| w.id == "agent").unwrap().codex_thread_id =
 				Some("new".into());
 			next.assistant.agent_id = Some("agent".into());
+
 			next.assistant.previous_thread_ids.clear();
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(next.clone())),
 				cx,
 			);
+
 			assert!(!s.draft_owner_available(), "an arbitrary replacement is not a continuation");
+
 			next.assistant.previous_thread_ids = vec!["old".into()];
 			next.assistant.agent_id = Some("other".into());
+
 			s.apply_result(Ok(decodex_protocol::AgentSnapshotResult::Available(next.clone())));
+
 			assert!(!s.draft_owner_available(), "another Assistant cannot adopt this draft");
+
 			next.assistant.agent_id = Some("agent".into());
+
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(next.clone())),
 				cx,
 			);
+
 			assert!(s.draft_owner_available());
 			assert!(s.composer_unavailable_reason().is_none());
 			assert_eq!(s.composer.read(cx).content(), "Keep my unsent correction");
@@ -344,9 +368,12 @@ pub(super) mod tests {
 				s.build_submission("Continue from this draft", cx).unwrap(),
 				decodex_protocol::AgentActionDto::Send { root_id, .. } if root_id.as_str() == "agent"
 			));
+
 			next.assistant.agent_id = None;
+
 			next.assistant.previous_thread_ids.clear();
 			s.apply_result(Ok(decodex_protocol::AgentSnapshotResult::Available(next)));
+
 			assert!(
 				s.draft_owner_available(),
 				"removing the role keeps the continued draft usable"
@@ -359,9 +386,12 @@ pub(super) mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let mut next = s.snapshot.take().unwrap();
+
 			s.apply_drafts(
 				super::Drafts {
 					manager: Some("agent".into()),
@@ -371,14 +401,17 @@ pub(super) mod tests {
 				},
 				cx,
 			);
+
 			next.assistant.agent_id = Some("agent".into());
 			next.assistant.previous_thread_ids = vec!["second".into(), "first".into()];
 			next.work_items.iter_mut().find(|w| w.id == "agent").unwrap().codex_thread_id =
 				Some("third".into());
+
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(next)),
 				cx,
 			);
+
 			assert!(s.draft_owner_available());
 			assert_eq!(s.draft_profiles.threads["agent"], "third");
 			assert_eq!(s.composer.read(cx).content(), "Saved before renewal");
@@ -390,17 +423,23 @@ pub(super) mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let mut empty = s.snapshot.take().unwrap();
+
 			empty.work_items.clear();
 			empty.dependencies.clear();
+
 			s.composer_manager = Some("agent".into());
 			s.selected = s.composer_manager.clone();
+
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(empty)),
 				cx,
 			);
+
 			assert!(s.is_new_conversation());
 			assert!(s.composer_unavailable_reason().is_none());
 			assert!(s.composer.read(cx).content().is_empty());
@@ -413,16 +452,21 @@ pub(super) mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let mut snapshot = s.snapshot.take().unwrap();
+
 			snapshot.archived_work_ids.insert("agent".into());
+
 			snapshot
 				.work_items
 				.iter_mut()
 				.find(|work| work.id == "release")
 				.unwrap()
 				.parent_goal_id = None;
+
 			s.apply_drafts(
 				super::Drafts {
 					manager: Some("agent".into()),
@@ -431,11 +475,14 @@ pub(super) mod tests {
 				},
 				cx,
 			);
+
 			s.selected = s.composer_manager.clone();
+
 			s.apply_refreshed_snapshot(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
+
 			assert!(s.is_new_conversation());
 			assert!(s.composer_unavailable_reason().is_none());
 			assert!(s.composer.read(cx).content().is_empty());

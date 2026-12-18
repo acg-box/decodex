@@ -1,12 +1,15 @@
+use std::slice;
+
 use tokio::io;
 #[cfg(test)] use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
-use crate::agent_message_history::{
-	self as history, AppServerClient, Exchange, Recent, Value, excerpts,
+use crate::{
+	agent::timeline,
+	agent_message_history::{self, AppServerClient, Exchange, Recent, Value, excerpts},
 };
 
 fn render(exchanges: &[Exchange]) -> String {
-	excerpts::render_budget(exchanges, 24 * 1024)
+	excerpts::render_budget(exchanges, 24 * 1_024)
 }
 
 #[test]
@@ -20,10 +23,12 @@ fn native_answer_display_applies_to_history_and_recap() {
 	] {
 		let item = serde_json::json!({"type":"agentMessage","id":"answer","text":"RESTRICTED_ANSWER",
 			"moderation":{"moderated":true,"display":display}});
-		assert!(history::visible(std::slice::from_ref(&item)).unwrap().is_empty());
+
+		assert!(agent_message_history::visible(slice::from_ref(&item)).unwrap().is_empty());
+
 		let projected =
-			crate::agent::timeline::ordinary(&serde_json::json!({"turnId":"turn","item":item}))
-				.unwrap();
+			timeline::ordinary(&serde_json::json!({"turnId":"turn","item":item})).unwrap();
+
 		assert!(!serde_json::to_string(&projected).unwrap().contains("RESTRICTED_ANSWER"));
 	}
 	for moderation in [
@@ -32,7 +37,8 @@ fn native_answer_display_applies_to_history_and_recap() {
 		serde_json::json!({"moderated":true,"display":{"version":1,"mode":"show","trustedContacts":"skip"}}),
 	] {
 		let item = serde_json::json!({"type":"agentMessage","text":"Allowed answer","moderation":moderation});
-		assert_eq!(history::visible(&[item]).unwrap()[0].text, "Allowed answer");
+
+		assert_eq!(agent_message_history::visible(&[item]).unwrap()[0].text, "Allowed answer");
 	}
 }
 
@@ -56,12 +62,15 @@ fn latest_eight_answered_exchanges_and_pending_correction_exclude_tool_and_reaso
 		serde_json::json!({"type":"userMessage","content":[{"type":"text","text":"steer detail"}]}),
 	);
 
-	let mut messages = history::visible(&items).expect("visible fixture");
+	let mut messages = agent_message_history::visible(&items).expect("visible fixture");
 
 	messages.reverse();
 
-	let result = history::finish(history::select(&messages), Some("latest".into()))
-		.expect("bounded history");
+	let result = agent_message_history::finish(
+		agent_message_history::select(&messages),
+		Some("latest".into()),
+	)
+	.expect("bounded history");
 
 	assert!(!render(&result.exchanges).contains("question-1"));
 	assert!(render(&result.exchanges).contains("question-2"));
@@ -75,13 +84,13 @@ fn latest_eight_answered_exchanges_and_pending_correction_exclude_tool_and_reaso
 #[test]
 fn media_is_described_without_payloads_and_internal_voice_handoff_is_not_summarized() {
 	let image = serde_json::json!({"type":"userMessage","content":[{"type":"image","url":"data:PRIVATE_IMAGE"}]});
-	let projected = history::visible(&[image]).expect("visible media placeholder");
+	let projected = agent_message_history::visible(&[image]).expect("visible media placeholder");
 
 	assert_eq!(projected[0].text, "[Image attachment]");
 
 	let handoff = serde_json::json!({"type":"userMessage","content":[{"type":"text","text":"<realtime_delegation><input>PRIVATE_INTERNAL_HANDOFF</input></realtime_delegation>","textElements":[]}]});
 
-	assert!(history::visible(&[handoff]).is_err());
+	assert!(agent_message_history::visible(&[handoff]).is_err());
 }
 
 #[test]
@@ -172,6 +181,7 @@ async fn assistant_history_after_voice_keeps_public_exchange_without_internal_de
 	let server = tokio::spawn(async move {
 		let (read, mut write) = io::split(remote);
 		let mut lines = BufReader::new(read).lines();
+
 		for (method, result) in [
 			("thread/read", serde_json::json!({"thread":{"id":"source","historyMode":"legacy"}})),
 			(
@@ -186,7 +196,9 @@ async fn assistant_history_after_voice_keeps_public_exchange_without_internal_de
 		] {
 			let request: Value =
 				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 			assert_eq!(request["method"], method);
+
 			write
 				.write_all(
 					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
@@ -196,11 +208,13 @@ async fn assistant_history_after_voice_keeps_public_exchange_without_internal_de
 				.unwrap();
 		}
 	});
-	let prepared = history::read_for_assistant(&client, "source").await.unwrap();
+	let prepared = agent_message_history::read_for_assistant(&client, "source").await.unwrap();
 	let text = render(&prepared.exchanges);
+
 	assert!(text.contains("Keep the current instructions"));
 	assert!(text.contains("Verified public result"));
 	assert!(text.contains("voice-task"));
 	assert!(!text.contains("PRIVATE_"));
+
 	server.await.unwrap();
 }

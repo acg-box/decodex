@@ -1,31 +1,33 @@
 //! Inline composition boundary for the Agent editor.
 
-use crate::ui_theme::typography;
 use gpui::{
-	self, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
-	Focusable, KeyDownEvent, MouseButton, Pixels, Render, Role, StatefulInteractiveElement as _,
-	Subscription, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-	WindowKind, WindowOptions,
+	self, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Div, Entity,
+	FocusHandle, Focusable, KeyDownEvent, MouseButton, Pixels, Render, Role, Stateful,
+	StatefulInteractiveElement as _, Subscription, WeakEntity, Window, WindowBackgroundAppearance,
+	WindowBounds, WindowHandle, WindowKind, WindowOptions,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 	},
 };
 
 use crate::{
+	frame_trace,
 	shell::{
-		ActivateAgent, ActivateHealth, ActivateSettings, DismissStatus, FindConversation,
-		FocusNext, FocusPrevious, GrowPanel, GrowPanels, NavigateBack, NavigateForward,
-		OpenGlobalCommands, ResetPanel, ResetPanels, Shell, ShrinkPanel, ShrinkPanels,
-		ToggleContentFullscreen, ToggleGraph, ToggleInspector, ToggleSidebar,
+		self, ActivateAgent, ActivateHealth, ActivateSettings, DismissStatus, FindConversation,
+		FocusNext, FocusPrevious, GrowPanel, GrowPanels, InterruptReply, NavigateBack,
+		NavigateForward, OpenGlobalCommands, OpenSideChat, ResetPanel, ResetPanels, Shell,
+		ShrinkPanel, ShrinkPanels, ToggleContentFullscreen, ToggleGraph, ToggleInspector,
+		ToggleSidebar,
 		agent_surface::{AgentSurface, composer, workspace::ARCHIVED_MESSAGE},
-		forward_shell_action as forward,
+		navigation, shortcuts,
 	},
-	ui_motion,
+	ui_layout, ui_motion,
 	ui_theme::{
 		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
 		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, TEXT, appearance,
 		material::Surface,
-		native_material_panel::{self, inline::InlineMaterial},
+		native_material_panel::{self, inline, inline::InlineMaterial},
+		typography,
 	},
 };
 
@@ -40,6 +42,19 @@ pub(super) struct NativeComposer {
 	creating: bool,
 	failed: bool,
 }
+impl NativeComposer {
+	fn placement(&self, opacity: f32) -> Option<ComposerPlacement> {
+		Some(ComposerPlacement {
+			renderer: self.renderer?,
+			bounds: self.bounds,
+			visible_region: self.visible_region,
+			enabled: self.enabled,
+			modal_background: self.modal_background,
+			opacity,
+		})
+	}
+}
+
 impl Default for NativeComposer {
 	fn default() -> Self {
 		Self {
@@ -55,7 +70,6 @@ impl Default for NativeComposer {
 		}
 	}
 }
-
 struct ComposerPlacement {
 	renderer: WindowHandle<ComposerRenderer>,
 	bounds: Option<Bounds<Pixels>>,
@@ -64,29 +78,20 @@ struct ComposerPlacement {
 	modal_background: bool,
 	opacity: f32,
 }
-impl NativeComposer {
-	fn placement(&self, opacity: f32) -> Option<ComposerPlacement> {
-		Some(ComposerPlacement {
-			renderer: self.renderer?,
-			bounds: self.bounds,
-			visible_region: self.visible_region,
-			enabled: self.enabled,
-			modal_background: self.modal_background,
-			opacity,
-		})
-	}
-}
 impl ComposerPlacement {
 	fn apply(self, cx: &mut App) {
 		let _ = self.renderer.update(cx, |panel, window, cx| {
 			if let Some(surface) = &mut panel.surface {
 				surface.set_modal_background(self.modal_background);
+
 				let Some((bounds, uncovered)) =
 					self.bounds.zip(self.visible_region).filter(|_| self.enabled)
 				else {
 					surface.hide();
+
 					return;
 				};
+
 				if surface.place(bounds, None, Some(uncovered), self.opacity) {
 					window.bounds_changed(cx);
 				}
@@ -94,21 +99,124 @@ impl ComposerPlacement {
 		});
 	}
 }
-
-fn apply_latest_placement(owner: WeakEntity<AgentSurface>, cx: &mut App) {
-	if let Ok(Some(placement)) = owner.read_with(cx, |s, _| {
-		s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
-	}) {
-		placement.apply(cx);
-	}
-}
-
 struct ComposerRenderer {
 	owner: Entity<AgentSurface>,
 	parent: AnyWindowHandle,
 	surface: Option<InlineMaterial>,
 	_observation: Subscription,
 	input_focus: Option<FocusHandle>,
+}
+impl ComposerRenderer {
+	fn action_panel(&self) -> Stateful<Div> {
+		let parent = self.parent;
+		let focus_owner = self.owner.clone();
+
+		gpui::div()
+			.w_full()
+			.font_family(typography::text_family())
+			.capture_key_down(move |event: &KeyDownEvent, _, cx| {
+				if !event.is_held
+					&& shortcuts::matches(&InterruptReply, &event.keystroke, cx)
+					&& parent.downcast::<Shell>().is_some_and(|parent| {
+						parent
+							.update(cx, |shell, _, cx| shell.dismiss_open_activity(cx))
+							.unwrap_or(false)
+					}) {
+					cx.stop_propagation();
+				}
+			})
+			.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+				shell::forward_shell_action(parent, &DismissStatus, cx);
+			})
+			.text_size(typography::text_size(BODY_SIZE))
+			.text_color(ui_theme::rgb(TEXT))
+			.id("native-composer-focus-panel")
+			.capture_any_mouse_down(move |event, window, cx| {
+				if navigation::forward_mouse_navigation(parent, event, window, cx) {
+					return;
+				}
+
+				ui_motion::dismiss_shared_popover(parent, cx);
+
+				focus_owner.update(cx, |s, cx| {
+					s.dismiss_sidebar_preview(cx);
+
+					if let Some((name, _)) =
+						s.menu_trigger_bounds.iter().find(|(_, b)| b.contains(&event.position))
+					{
+						frame_trace::popup_event("pointer_down", Some(*name), true);
+					}
+
+					s.workspace.focused_panel = None;
+
+					if composer::selection_menu(s.composer_menu)
+						&& !s.menu_trigger_bounds.values().any(|b| b.contains(&event.position))
+					{
+						s.dismiss_composer_menu(cx);
+					}
+				});
+			})
+			.on_action(move |action: &ActivateAgent, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
+			.on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx))
+			.on_action(move |action: &ActivateHealth, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ActivateSettings, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ToggleSidebar, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ToggleInspector, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ShrinkPanel, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &GrowPanel, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ResetPanel, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ShrinkPanels, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &GrowPanels, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ResetPanels, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ToggleGraph, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &ToggleContentFullscreen, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &NavigateBack, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &NavigateForward, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action({
+				let owner = self.owner.clone();
+
+				move |_: &OpenSideChat, window, cx| {
+					owner.update(cx, |s, cx| s.open_side_chat_from_keyboard(window, cx));
+				}
+			})
+			.on_action(move |action: &FindConversation, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+			.on_action(move |action: &OpenGlobalCommands, _, cx| {
+				shell::forward_shell_action(parent, action, cx)
+			})
+	}
 }
 impl Render for ComposerRenderer {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -136,8 +244,6 @@ impl Render for ComposerRenderer {
 
 			s.render_composer_capsule(true, window, cx)
 		});
-		let parent = self.parent;
-		let focus_owner = self.owner.clone();
 		let width = self
 			.owner
 			.read(cx)
@@ -145,83 +251,11 @@ impl Render for ComposerRenderer {
 			.composer
 			.bounds
 			.map_or(window.viewport_size().width, |bounds| bounds.size.width);
-
-		let root = gpui::div()
-			.w_full()
-			.font_family(typography::text_family())
-			.capture_key_down(move |event: &KeyDownEvent, _, cx| {
-				if !event.is_held
-					&& crate::shell::shortcuts::matches(
-						&crate::shell::InterruptReply,
-						&event.keystroke,
-						cx,
-					)
-					&& parent.downcast::<Shell>().is_some_and(|parent| {
-						parent
-							.update(cx, |shell, _, cx| shell.dismiss_open_activity(cx))
-							.unwrap_or(false)
-					}) {
-					cx.stop_propagation();
-				}
-			})
-			.on_mouse_down(MouseButton::Left, move |_, _, cx| {
-				forward(parent, &DismissStatus, cx);
-			})
-			.text_size(typography::text_size(BODY_SIZE))
-			.text_color(ui_theme::rgb(TEXT))
-			.id("native-composer-focus-panel")
-			.capture_any_mouse_down(move |event, window, cx| {
-				if crate::shell::navigation::forward_mouse_navigation(parent, event, window, cx) {
-					return;
-				}
-
-				ui_motion::dismiss_shared_popover(parent, cx);
-				focus_owner.update(cx, |s, cx| {
-					s.dismiss_sidebar_preview(cx);
-					if let Some((name, _)) =
-						s.menu_trigger_bounds.iter().find(|(_, b)| b.contains(&event.position))
-					{
-						crate::frame_trace::popup_event("pointer_down", Some(*name), true);
-					}
-					s.workspace.focused_panel = None;
-
-					if composer::selection_menu(s.composer_menu)
-						&& !s.menu_trigger_bounds.values().any(|b| b.contains(&event.position))
-					{
-						s.dismiss_composer_menu(cx);
-					}
-				});
-			})
-			.on_action(move |action: &ActivateAgent, _, cx| forward(parent, action, cx))
-			.on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
-			.on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx))
-			.on_action(move |action: &ActivateHealth, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ActivateSettings, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ToggleSidebar, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ToggleInspector, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ShrinkPanel, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &GrowPanel, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ResetPanel, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ShrinkPanels, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &GrowPanels, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ResetPanels, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ToggleGraph, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &ToggleContentFullscreen, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &NavigateBack, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &NavigateForward, _, cx| forward(parent, action, cx))
-			.on_action({
-				let owner = self.owner.clone();
-				move |_: &crate::shell::OpenSideChat, window, cx| {
-					owner.update(cx, |s, cx| s.open_side_chat_from_keyboard(window, cx));
-				}
-			})
-			.on_action(move |action: &FindConversation, _, cx| forward(parent, action, cx))
-			.on_action(move |action: &OpenGlobalCommands, _, cx| forward(parent, action, cx))
-			.child(capsule);
+		let root = self.action_panel().child(capsule);
 
 		// Use the parent's current anchor as the layout authority, just as native
 		// menus do. AppKit can resize before the renderer's next viewport callback.
-		crate::ui_layout::intrinsic(width, root, move |size, _, cx| {
+		ui_layout::intrinsic(width, root, move |size, _, cx| {
 			let height = f32::from(size.height).max(COMPOSER_MIN_HEIGHT);
 			let _ = owner.update(cx, |s, cx| {
 				if (s.native_controls.composer.height - height).abs() > 0.5 {
@@ -233,7 +267,9 @@ impl Render for ComposerRenderer {
 							- s.native_controls.composer.height)
 							.max(0.);
 					}
+
 					s.native_controls.composer.height = height;
+
 					cx.notify();
 				}
 			});
@@ -250,16 +286,20 @@ impl AgentSurface {
 		else {
 			return false;
 		};
+
 		self.native_controls.menu.notify(cx);
+
 		cx.defer(move |cx| {
 			let _ = renderer.update(cx, |panel, _, cx| {
 				cx.notify();
+
 				let owner = panel.owner.clone();
 				let _ = panel.parent.update(cx, |_, window, cx| {
 					owner.update(cx, |surface, cx| surface.prepare_native_menu(window, cx));
 				});
 			});
 		});
+
 		true
 	}
 
@@ -289,9 +329,11 @@ impl AgentSurface {
 		cx.defer(move |cx| {
 			let _ = renderer.update(cx, |panel, window, cx| {
 				let composer = &panel.owner.read(cx).native_controls.composer;
+
 				if !composer.enabled || composer.modal_background {
 					return;
 				}
+
 				cx.activate(true);
 
 				let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
@@ -309,6 +351,7 @@ impl AgentSurface {
 
 	pub(crate) fn release_native_message_focus(&self, cx: &mut Context<Self>) {
 		let composer = &self.native_controls.composer;
+
 		if let Some(renderer) = composer.renderer.filter(|_| composer.enabled) {
 			let _ = renderer.update(cx, |panel, window, cx| {
 				if panel.surface.as_ref().is_some_and(InlineMaterial::return_focus_to_parent) {
@@ -328,7 +371,7 @@ impl AgentSurface {
 			.renderer
 			.filter(|_| self.native_controls.composer.enabled)?
 			.update(cx, |_, window, cx| {
-				native_material_panel::inline::inline_input_has_focus(window)
+				inline::inline_input_has_focus(window)
 					.then(|| (window.window_handle(), window.focused(cx)))
 			})
 			.ok()
@@ -348,9 +391,11 @@ impl AgentSurface {
 					let Some(surface) = panel.surface.as_ref().filter(|_| composer.enabled) else {
 						return false;
 					};
+
 					surface.set_modal_background(false);
 					window.focus(focus, cx);
 					surface.focus_text();
+
 					true
 				})
 				.unwrap_or(false)
@@ -372,7 +417,9 @@ impl AgentSurface {
 			native_material_panel::available(Surface::InputBar),
 		) && !self.native_controls.composer.failed;
 		let native = &mut self.native_controls.composer;
+
 		native.requested = requested;
+
 		let enabled = requested && native.renderer.is_some();
 
 		if enabled
@@ -385,7 +432,9 @@ impl AgentSurface {
 		{
 			focus_after_installation(renderer, cx);
 		}
+
 		let modal_background = requested && modal_background;
+
 		if self.native_controls.composer.enabled != enabled
 			|| self.native_controls.composer.modal_background != modal_background
 		{
@@ -417,16 +466,20 @@ impl AgentSurface {
 		cx.defer(move |cx| {
 			if !owner.read(cx).native_controls.composer.requested {
 				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
+
 				return;
 			}
+
 			let Ok((renderer, transfer_focus)) = parent.update(cx, |_, window, cx| {
 				let agent = owner.read(cx);
 				let transfer_focus = !agent.native_controls.composer.modal_background
 					&& agent.composer_unavailable_reason().is_none()
 					&& agent.conversation_composer().focus_handle(cx).is_focused(window);
+
 				(create_renderer(owner.clone(), window, cx), transfer_focus)
 			}) else {
 				owner.update(cx, |s, _| s.native_controls.composer.creating = false);
+
 				return;
 			};
 
@@ -445,6 +498,7 @@ impl AgentSurface {
 
 				cx.notify();
 			});
+
 			if transfer_focus
 				&& owner.read(cx).native_controls.composer.enabled
 				&& let Some(renderer) = renderer
@@ -474,8 +528,10 @@ impl AgentSurface {
 					s.native_controls.composer.bounds = Some(bounds);
 					s.native_controls.composer.visible_region =
 						Some(s.workspace_composer_visible_region(bounds, window));
+
 					s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
 				});
+
 				// Apply this frame's mask before its paint. A deferred application
 				// can expose an entire native control for one frame at the moving edge.
 				if let Ok(Some(placement)) = placement {
@@ -543,6 +599,7 @@ impl AgentSurface {
 		if self.native_controls.composer.modal_background {
 			return;
 		}
+
 		let Some(renderer) = self
 			.native_controls
 			.composer
@@ -555,13 +612,16 @@ impl AgentSurface {
 		cx.defer(move |cx| {
 			let _ = renderer.update(cx, |panel, window, cx| {
 				let composer = &panel.owner.read(cx).native_controls.composer;
+
 				if !composer.enabled || composer.modal_background {
 					return;
 				}
+
 				let focus = panel.owner.update(cx, |s, cx| s.archive_recovery_focus(cx));
 
 				cx.activate(true);
 				window.focus(&focus, cx);
+
 				if let Some(surface) = &panel.surface {
 					surface.focus_text();
 				}
@@ -570,24 +630,36 @@ impl AgentSurface {
 	}
 }
 
+pub(super) fn parent_window(window: &Window, cx: &App) -> Option<AnyWindowHandle> {
+	window.root::<ComposerRenderer>().flatten().map(|panel| panel.read(cx).parent)
+}
+
+fn apply_latest_placement(owner: WeakEntity<AgentSurface>, cx: &mut App) {
+	if let Ok(Some(placement)) = owner.read_with(cx, |s, _| {
+		s.native_controls.composer.placement(s.workspace.arrival.progress(0.04))
+	}) {
+		placement.apply(cx);
+	}
+}
+
 fn focus_after_installation(renderer: WindowHandle<ComposerRenderer>, cx: &mut App) {
 	cx.defer(move |cx| {
 		let _ = renderer.update(cx, |panel, window, cx| {
 			let composer = &panel.owner.read(cx).native_controls.composer;
+
 			if !composer.enabled || composer.modal_background {
 				return;
 			}
+
 			let focus = panel.owner.read(cx).conversation_composer().focus_handle(cx);
+
 			window.focus(&focus, cx);
+
 			if let Some(surface) = &panel.surface {
 				surface.focus_text();
 			}
 		});
 	});
-}
-
-pub(super) fn parent_window(window: &Window, cx: &App) -> Option<AnyWindowHandle> {
-	window.root::<ComposerRenderer>().flatten().map(|panel| panel.read(cx).parent)
 }
 
 fn create_renderer(
@@ -652,7 +724,9 @@ fn create_renderer(
 			) else {
 				return false;
 			};
+
 			s.surface = Some(surface);
+
 			true
 		})
 		.unwrap_or(false);

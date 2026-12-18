@@ -69,6 +69,7 @@ impl Intents {
 			self.choices.remove(owner);
 
 			self.revision = self.revision.wrapping_add(1);
+
 			if let Some(tier) = retain_tier {
 				self.choices.insert(
 					owner.clone(),
@@ -115,10 +116,12 @@ impl AgentSurface {
 
 		if let Some(owner) = self.composer_manager.clone().or_else(|| self.root_id()) {
 			let effort = self.effort.clone();
+
 			self.draft_profiles
 				.execution
 				.change(owner, |choice| choice.reasoning_effort = Some(effort));
 		}
+
 		self.remember_composer_execution(cx);
 	}
 

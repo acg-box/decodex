@@ -1,5 +1,4 @@
 //! A thin allocation line uses recorded per-agent counters, never per-turn estimates.
-use crate::ui_theme::typography;
 use std::{cell::Cell, mem, rc::Rc, time::Instant};
 
 use gpui::{
@@ -24,8 +23,9 @@ use crate::{
 	},
 	ui_motion::{self, SmoothControl},
 	ui_theme::{
-		self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, TEXT,
+		self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, POPOVER_CONTENT_PADDING, TEXT,
 		foreground::{METRIC_SIZE, PRIMARY},
+		typography,
 	},
 	ui_work_metrics::{self, Sample},
 };
@@ -121,10 +121,10 @@ impl AgentSurface {
 				},
 				cx,
 			));
-
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
 		let outside = trigger_bounds.clone();
+
 		anchor = anchor.child(
 			gpui::deferred(
 				gpui::div()
@@ -142,6 +142,7 @@ impl AgentSurface {
 						.on_dismiss(move |cx| {
 							let _ = dismiss.update(cx, |s, cx| {
 								s.work_board.view.usage_menu = false;
+
 								cx.notify();
 							});
 						}),
@@ -164,7 +165,7 @@ impl AgentSurface {
 			.role(Role::Group)
 			.aria_label("Usage distribution options")
 			.occlude()
-			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.flex()
 			.flex_col()
 			.on_mouse_down_out(cx.listener(move |s, event: &MouseDownEvent, window, cx| {
@@ -206,6 +207,7 @@ impl AgentSurface {
 	fn toggle_relation_usage_visibility(&mut self, cx: &mut Context<Self>) {
 		self.work_board.view.usage_hidden = !self.work_board.view.usage_hidden;
 		self.work_board.view.usage_menu = false;
+
 		cx.notify();
 	}
 

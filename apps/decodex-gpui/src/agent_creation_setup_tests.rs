@@ -14,12 +14,17 @@ use decodex_protocol::{
 #[gpui::test]
 fn shared_speed_stays_an_observation_until_the_user_selects_it(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		s.service_tier = Some(ServiceTier::new("ultrafast").unwrap());
+
 		assert!(!s.creation_intent.service_tier);
 		assert!(s.creation_setup(cx).is_none(), "a shared default is not a saved override");
+
 		s.mark_tier_intent();
+
 		let setup = s.creation_setup(cx).unwrap();
+
 		assert!(setup.intent.service_tier);
 		assert_eq!(setup.service_tier.unwrap().as_str(), "ultrafast");
 	});
@@ -83,7 +88,7 @@ fn creation_setup_survives_cold_reopen_without_a_message_or_auto_send(cx: &mut T
 		assert_eq!(s.creation_setup(cx), Some(expected));
 		assert!(s.composer.read(cx).content().is_empty());
 		assert!(s.submission.command.is_none() && s.submission.waiting.is_none() && !s.sending);
-		assert!(s.capabilities.is_none());
+		assert!(s.capabilities.value.is_none());
 
 		s.bind_profile(Some(other), cx);
 

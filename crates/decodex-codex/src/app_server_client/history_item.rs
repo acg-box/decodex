@@ -32,6 +32,7 @@ impl AppServerClient {
 		{
 			return Err(ClientError::InvalidFrame);
 		}
+
 		let mut response = time::timeout(
 			Duration::from_secs(20),
 			self.request(
@@ -42,8 +43,10 @@ impl AppServerClient {
 		.await
 		.map_err(|_| ClientError::Io)??;
 		let mut found = BTreeMap::new();
+
 		for entry in response["data"].as_array_mut().ok_or(ClientError::InvalidFrame)? {
 			let id = entry["item"]["id"].as_str().ok_or(ClientError::InvalidFrame)?;
+
 			if entry["turnId"] != turn
 				|| !items.contains(&id)
 				|| found.insert(id.to_owned(), entry["item"].take()).is_some()
@@ -51,6 +54,7 @@ impl AppServerClient {
 				return Err(ClientError::InvalidFrame);
 			}
 		}
+
 		Ok(found)
 	}
 }

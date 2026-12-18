@@ -1,14 +1,23 @@
 //! Shared presentation and focus ownership for the main workspace's modal surfaces.
-use super::{
-	ActivateSettings, CloseWindow, Context, Destination, DismissStatus, FocusNext, FocusPrevious,
-	NavigateBack, NavigateForward, Shell,
-	agent_surface::{AgentSurface, Catalog},
-	ui_motion, ui_theme,
-};
+use std::mem;
+
 use gpui::{
-	AnyElement, KeyDownEvent, Modifiers, MouseButton, Pixels, Role, Window, div,
-	prelude::{InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled},
-	px,
+	AnyElement, KeyDownEvent, Modifiers, MouseButton, Pixels, Role, Size, Window,
+	prelude::{
+		InteractiveElement as _, IntoElement as _, ParentElement as _,
+		StatefulInteractiveElement as _, Styled as _,
+	},
+};
+
+use crate::{
+	shell::{
+		ActivateSettings, CloseWindow, Context, Destination, DismissStatus, FocusNext,
+		FocusPrevious, NavigateBack, NavigateForward, Shell,
+		agent_surface::{AgentSurface, Catalog},
+		navigation, ui_motion,
+		ui_theme::{self, TEXT},
+	},
+	ui_frame,
 };
 
 const MATERIAL: &str = "workspace-overlay-material";
@@ -19,7 +28,6 @@ pub(super) enum WorkspaceOverlay {
 	Report,
 	Catalog(Catalog),
 }
-
 impl WorkspaceOverlay {
 	fn title(self) -> &'static str {
 		match self {
@@ -36,7 +44,9 @@ impl Shell {
 		if self.overlay == Some(overlay) {
 			return;
 		}
+
 		self.agent.update(cx, |agent, _| agent.cancel_automation_jump());
+
 		if matches!(self.overlay, Some(WorkspaceOverlay::Catalog(_)))
 			&& !matches!(overlay, WorkspaceOverlay::Catalog(_))
 		{
@@ -51,39 +61,50 @@ impl Shell {
 		if self.overlay.is_none() {
 			self.overlay_capture_focus = true;
 		}
+
 		#[cfg(all(target_os = "macos", not(test)))]
 		self.agent.update(cx, |agent, cx| agent.dismiss_native_menu(cx));
+
 		self.status_open = false;
 		self.overlay = Some(overlay);
+
 		cx.notify();
 	}
 
 	pub(super) fn close_overlay(&mut self, cx: &mut Context<Self>) {
 		let Some(previous) = self.overlay.take() else { return };
+
 		match previous {
 			WorkspaceOverlay::Settings => self.leave_settings_section(cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, AgentSurface::close_report),
 			WorkspaceOverlay::Catalog(_) => self.agent.update(cx, AgentSurface::close_catalog),
 		}
+
 		self.overlay_capture_focus = false;
+
 		let parent = self.overlay_parent;
 		let return_to = self.overlay_return_focus.take();
 		let root_focus = self.root_focus.clone();
 		let shell = cx.weak_entity();
+
 		cx.defer(move |cx| {
 			if !shell.read_with(cx, |shell, _| shell.overlay.is_none()).unwrap_or(false) {
 				return;
 			}
+
 			ui_motion::close_material_surface(MATERIAL, parent, cx);
-			if !crate::ui_frame::application_active() {
+
+			if !ui_frame::application_active() {
 				return;
 			}
+
 			#[cfg(all(target_os = "macos", not(test)))]
 			if let Some((origin, focus)) = &return_to
 				&& AgentSurface::restore_native_composer_focus(*origin, focus, cx)
 			{
 				return;
 			}
+
 			let focus = return_to
 				.filter(|(origin, _)| *origin == parent)
 				.map_or(root_focus, |(_, focus)| focus);
@@ -92,6 +113,7 @@ impl Shell {
 				window.activate_window();
 			});
 		});
+
 		cx.notify();
 	}
 
@@ -107,13 +129,15 @@ impl Shell {
 		{
 			return;
 		}
+
 		self.close_overlay(cx);
 	}
 
 	pub(super) fn capture_overlay_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-		if !std::mem::take(&mut self.overlay_capture_focus) {
+		if !mem::take(&mut self.overlay_capture_focus) {
 			return;
 		}
+
 		let origin = window.focused(cx).map(|focus| (window.window_handle(), focus));
 		#[cfg(all(target_os = "macos", not(test)))]
 		let origin = self
@@ -121,13 +145,16 @@ impl Shell {
 			.update(cx, |agent, cx| agent.native_composer_focus_origin(cx))
 			.and_then(|(window, focus)| focus.map(|focus| (window, focus)))
 			.or(origin);
+
 		self.overlay_return_focus = origin;
+
 		#[cfg(all(target_os = "macos", not(test)))]
 		if crate::ui_theme::native_material_panel::available(
 			crate::ui_theme::material::Surface::Popover,
 		) {
 			return;
 		}
+
 		window.focus(&self.overlay_focus, cx);
 	}
 
@@ -137,28 +164,31 @@ impl Shell {
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
 		let overlay = self.overlay?;
+
 		// The native material panel and search field can take focus within the app.
 		// Only leaving the application dismisses the catalog here.
-		if matches!(overlay, WorkspaceOverlay::Catalog(_)) && !crate::ui_frame::application_active()
-		{
+		if matches!(overlay, WorkspaceOverlay::Catalog(_)) && !ui_frame::application_active() {
 			let owner = cx.weak_entity();
+
 			cx.defer(move |cx| {
 				let _ = owner.update(cx, |shell, cx| {
-					if shell.overlay == Some(overlay) && !crate::ui_frame::application_active() {
+					if shell.overlay == Some(overlay) && !ui_frame::application_active() {
 						shell.close_overlay(cx);
 					}
 				});
 			});
+
 			return None;
 		}
+
 		let size = window.viewport_size();
 		let (width, height) = match overlay {
 			WorkspaceOverlay::Catalog(_) =>
-				(1000., (f32::from(size.height) * 0.62).clamp(352., 480.)),
-			WorkspaceOverlay::Settings | WorkspaceOverlay::Report => (1000., 720.),
+				(1_000., (f32::from(size.height) * 0.62).clamp(352., 480.)),
+			WorkspaceOverlay::Settings | WorkspaceOverlay::Report => (1_000., 720.),
 		};
-		let width = (size.width - px(48.)).min(px(width)).max(px(1.));
-		let height = (size.height - px(72.)).min(px(height)).max(px(1.));
+		let width = (size.width - gpui::px(48.)).min(gpui::px(width)).max(gpui::px(1.));
+		let height = (size.height - gpui::px(72.)).min(gpui::px(height)).max(gpui::px(1.));
 		let content_size = gpui::size(width, height);
 		let owner = cx.weak_entity();
 		let escape = owner.clone();
@@ -170,7 +200,7 @@ impl Shell {
 					.update(cx, |shell, cx| {
 						shell.overlay_content(overlay, content_size, window, cx)
 					})
-					.unwrap_or_else(|_| div().into_any_element())
+					.unwrap_or_else(|_| gpui::div().into_any_element())
 			},
 			|_| {},
 		)
@@ -178,15 +208,16 @@ impl Shell {
 		.on_escape(move |cx| {
 			let _ = escape.update(cx, |shell, cx| shell.escape_overlay(cx));
 		});
+
 		Some(
-			div()
+			gpui::div()
 				.absolute()
 				.inset_0()
 				.flex()
 				.items_center()
 				.justify_center()
 				.child(
-					div()
+					gpui::div()
 						.id("workspace-overlay-backdrop")
 						.absolute()
 						.inset_0()
@@ -200,7 +231,7 @@ impl Shell {
 							}),
 						),
 				)
-				.child(div().w(width).h(height).occlude().child(surface))
+				.child(gpui::div().w(width).h(height).occlude().child(surface))
 				.into_any_element(),
 		)
 	}
@@ -209,18 +240,22 @@ impl Shell {
 	/// with the workspace, so wrap at the dialog's own first and last tab stops.
 	fn focus_overlay_tab(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
 		let mut first_outside = None;
+
 		loop {
 			if forward {
 				window.focus_next(cx);
 			} else {
 				window.focus_prev(cx);
 			}
+
 			let focused = window.focused(cx);
+
 			if self.overlay_focus.contains_focused(window, cx) {
 				return;
 			}
 			if focused == first_outside {
 				window.focus(&self.overlay_focus, cx);
+
 				return;
 			}
 			if first_outside.is_none() {
@@ -232,7 +267,7 @@ impl Shell {
 	fn overlay_content(
 		&mut self,
 		overlay: WorkspaceOverlay,
-		size: gpui::Size<Pixels>,
+		size: Size<Pixels>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
@@ -243,13 +278,15 @@ impl Shell {
 				window.focus(&shell.overlay_focus, cx);
 			}
 		});
+
 		let content = match overlay {
 			WorkspaceOverlay::Settings => self.render_settings_content(window, cx),
 			WorkspaceOverlay::Report => self.agent.update(cx, |agent, cx| agent.render_report(cx)),
 			WorkspaceOverlay::Catalog(catalog) =>
 				self.agent.update(cx, |agent, cx| agent.render_catalog(catalog, size.width, cx)),
 		};
-		div()
+
+		gpui::div()
 			.id("workspace-overlay-panel")
 			.debug_selector(|| "workspace-overlay-panel".into())
 			.role(Role::Dialog)
@@ -264,9 +301,9 @@ impl Shell {
 			.flex()
 			.flex_col()
 			.overflow_hidden()
-			.rounded(px(18.))
-			.text_color(ui_theme::rgb(ui_theme::TEXT))
-			.child(super::navigation::mouse_navigation(cx.weak_entity(), Self::navigate_history))
+			.rounded(gpui::px(18.))
+			.text_color(ui_theme::rgb(TEXT))
+			.child(navigation::mouse_navigation(cx.weak_entity(), Self::navigate_history))
 			.on_action(cx.listener(|shell, _: &CloseWindow, _, cx| {
 				shell.close_overlay(cx);
 				cx.stop_propagation();
@@ -303,7 +340,7 @@ impl Shell {
 				shell.navigate_history(true, window, cx);
 				cx.stop_propagation();
 			}))
-			.child(div().flex_1().min_h_0().min_w_0().flex().child(content))
+			.child(gpui::div().flex_1().min_h_0().min_w_0().flex().child(content))
 			.into_any_element()
 	}
 }

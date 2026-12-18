@@ -1,24 +1,23 @@
 //! Keep notifications above native composer windows without moving the editor.
-use crate::ui_theme::typography;
 use gpui::{
-	self, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels,
-	Point, Render, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-	WindowOptions,
+	self, Action, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
+	Pixels, Point, Render, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
+	WindowHandle, WindowOptions,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 	},
 };
 
-const WIDTH: f32 = 328.;
-
 use crate::{
-	shell::{self, Shell, ToggleContentFullscreen, forward_shell_action},
-	ui_motion,
+	shell::{self, NavigateBack, NavigateForward, Shell, ToggleContentFullscreen, navigation},
+	ui_layout, ui_motion,
 	ui_theme::{
-		self, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, TEXT, appearance,
-		native_material_panel::MaterialPanel,
+		self, CONTROL_GROUP_HEIGHT, CONTROL_MARGIN, POPOVER_PADDING, TEXT, appearance,
+		native_material_panel::MaterialPanel, typography,
 	},
 };
+
+const WIDTH: f32 = 328.;
 
 #[derive(Default)]
 pub(super) struct NativeStatus {
@@ -26,6 +25,7 @@ pub(super) struct NativeStatus {
 	creating: bool,
 	failed: bool,
 }
+
 pub(super) struct StatusPanel {
 	owner: Entity<Shell>,
 	parent: AnyWindowHandle,
@@ -37,14 +37,15 @@ pub(super) struct StatusPanel {
 	focus_pending: bool,
 	_observation: Subscription,
 }
-
 impl StatusPanel {
-	fn forward_navigation(&self, action: &dyn gpui::Action, cx: &mut App) {
+	fn forward_navigation(&self, action: &dyn Action, cx: &mut App) {
 		self.owner.update(cx, |s, cx| {
 			s.status_open = false;
+
 			cx.notify();
 		});
-		forward_shell_action(self.parent, action, cx);
+
+		shell::forward_shell_action(self.parent, action, cx);
 	}
 
 	fn place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -57,6 +58,7 @@ impl StatusPanel {
 		}
 	}
 }
+
 impl Render for StatusPanel {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let owner = self.owner.clone();
@@ -65,26 +67,26 @@ impl Render for StatusPanel {
 		let panel = owner.update(cx, |s, cx| {
 			s.render_status_panel(&shell::connection_presentation(s.connection), cx)
 		});
-
 		let content = gpui::div()
 			.w_full()
 			.map(ui_theme::menu_outline)
-			.p(gpui::px(ui_theme::POPOVER_PADDING))
+			.p(gpui::px(POPOVER_PADDING))
 			.font_family(typography::text_family())
 			.text_color(ui_theme::rgb(TEXT))
 			.track_focus(&self.focus)
 			.capture_any_mouse_down(cx.listener(|panel, event, window, cx| {
-				if shell::navigation::forward_mouse_navigation(panel.parent, event, window, cx) {
+				if navigation::forward_mouse_navigation(panel.parent, event, window, cx) {
 					panel.owner.update(cx, |s, cx| {
 						s.status_open = false;
+
 						cx.notify();
 					});
 				}
 			}))
-			.on_action(cx.listener(|panel, action: &shell::NavigateBack, _, cx| {
+			.on_action(cx.listener(|panel, action: &NavigateBack, _, cx| {
 				panel.forward_navigation(action, cx);
 			}))
-			.on_action(cx.listener(|panel, action: &shell::NavigateForward, _, cx| {
+			.on_action(cx.listener(|panel, action: &NavigateForward, _, cx| {
 				panel.forward_navigation(action, cx);
 			}))
 			.on_action({
@@ -93,9 +95,11 @@ impl Render for StatusPanel {
 				move |action: &ToggleContentFullscreen, _, cx| {
 					owner.update(cx, |s, cx| {
 						s.status_open = false;
+
 						cx.notify();
 					});
-					forward_shell_action(parent, action, cx);
+
+					shell::forward_shell_action(parent, action, cx);
 				}
 			})
 			.on_key_down({
@@ -108,25 +112,32 @@ impl Render for StatusPanel {
 
 							cx.notify();
 						});
+
 						cx.stop_propagation();
 					}
 				}
 			})
 			.child(panel);
-		crate::ui_layout::intrinsic(gpui::px(WIDTH), content, move |size, window, cx| {
+
+		ui_layout::intrinsic(gpui::px(WIDTH), content, move |size, window, cx| {
 			let _ = measured.update(cx, |panel, cx| {
 				panel.height = f32::from(size.height).max(48.);
+
 				panel.place(window, cx);
+
 				if panel.open
 					&& let Some(surface) = &mut panel.surface
 				{
 					surface.refresh_material();
 				}
+
 				cx.defer_in(window, |panel, window, cx| {
 					if let Some(surface) = &mut panel.surface {
 						surface.set_open(panel.open);
+
 						if panel.open && panel.focus_pending {
 							panel.focus_pending = false;
+
 							surface.focus_text();
 							window.focus(&panel.focus, cx);
 							window.activate_window();
@@ -159,12 +170,14 @@ impl Shell {
 						move |cx| {
 							let _ = close.update(cx, |s, cx| {
 								s.status_open = false;
+
 								cx.notify();
 							});
 						},
 						cx,
 					);
 				}
+
 				let _ = child.update(cx, |s, window, cx| {
 					if s.open != open {
 						s.focus_pending = open;
@@ -172,11 +185,14 @@ impl Shell {
 					if s.open != open || s.origin != Some(origin) {
 						cx.notify();
 					}
+
 					s.open = open;
 					s.origin = Some(origin);
+
 					if open {
 						s.place(window, cx);
 					}
+
 					if let Some(surface) = &mut s.surface {
 						if open {
 							surface.prepare_open();
@@ -215,6 +231,7 @@ impl Shell {
 		});
 	}
 }
+
 fn create(
 	owner: Entity<Shell>,
 	parent: AnyWindowHandle,

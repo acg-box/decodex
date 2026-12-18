@@ -256,11 +256,11 @@ fn integration_text(result: &AgentIntegrationsResult) -> String {
 					"unsupported" => "No supported sign-in method",
 					_ => "Authentication status unknown",
 				};
-
 				let name = server.environment_id.as_ref().map_or_else(
 					|| server.name.clone(),
 					|environment| format!("{} (environment {environment})", server.name),
 				);
+
 				lines.push(format!("{name} ({runtime})"));
 				lines.push(format!("Authentication ({auth})"));
 

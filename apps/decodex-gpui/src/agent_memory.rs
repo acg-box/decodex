@@ -88,6 +88,7 @@ impl AgentSurface {
 				match result {
 					Ok(Some(text)) => {
 						s.memory_summary.text = Some(text);
+
 						s.memory_summary.feedback.clear();
 					},
 					Ok(None) =>
@@ -128,7 +129,6 @@ impl AgentSurface {
 		if !opened {
 			return panel.into_any_element();
 		}
-
 		if !self.memory_summary.feedback.is_empty() {
 			panel = panel.child(self.memory_summary.feedback.clone());
 		}

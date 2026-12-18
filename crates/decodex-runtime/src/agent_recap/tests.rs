@@ -1,13 +1,19 @@
+use serde_json::Value;
 #[cfg(test)] use tokio::io::AsyncWriteExt as _;
-use tokio::io::{self, DuplexStream};
+use tokio::{
+	io::{self, AsyncBufReadExt as _, BufReader, DuplexStream},
+	sync::{mpsc::Receiver, oneshot},
+};
 
 use crate::{
-	agent_recap::{self, EntityId, Recaps, ServerEvent, Source, TaskRecap, TaskRecapPhase},
+	agent_message_history::excerpts::Exchange,
+	agent_recap::{
+		self, EntityId, Recaps, ServerEvent, Source, TaskRecap, TaskRecapPhase, excerpts, prompt,
+	},
 	agent_usage_estimate::SourceKey,
 };
 use decodex_codex::app_server_client::AppServerClient;
 use decodex_core::{AccountId, ProcessGenerationId};
-use tokio::sync::mpsc::Receiver;
 
 fn source() -> (Source, DuplexStream, Receiver<ServerEvent>) {
 	let (local, remote) = io::duplex(4_096);
@@ -32,61 +38,14 @@ fn source() -> (Source, DuplexStream, Receiver<ServerEvent>) {
 		events,
 	)
 }
+
 fn copy(source: &Source) -> Source {
 	Source { client: source.client.clone(), key: source.key.clone() }
 }
+
 fn result() -> TaskRecap {
 	agent_recap::parse(r#"{"summary":"Tested but not installed", "next_action":null}"#)
 		.expect("valid recap")
-}
-
-#[tokio::test]
-async fn cold_recap_reads_native_metadata_without_resuming_the_parent() {
-	use tokio::io::{AsyncBufReadExt as _, BufReader};
-
-	let (source, remote, _events) = source();
-	assert!(source.client.configured_task_permissions("native").is_none());
-	let (finished, finish) = tokio::sync::oneshot::channel();
-	let server = tokio::spawn(async move {
-		let (read, mut write) = io::split(remote);
-		let mut lines = BufReader::new(read).lines();
-		let responses = [
-			serde_json::json!({"thread":{"id":"native","model":"source-model","modelProvider":"source-provider","reasoningEffort":"high","cwd":"/tmp/recap-source"}}),
-			serde_json::json!({"thread":{"id":"native","historyMode":"legacy"}}),
-			serde_json::json!({"thread":{"id":"native","turns":[{"id":"turn-one","status":"completed","items":[
-				{"type":"userMessage","content":[{"type":"text","text":"Fix the issue; do not install it."}]},
-				{"type":"agentMessage","text":"The fix is tested. Installation remains pending."}
-			]}]}}),
-		];
-		for response in responses {
-			let request: serde_json::Value =
-				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-			assert_eq!(
-				request["method"], "thread/read",
-				"recap must not resume or change its source"
-			);
-			assert_eq!(request["params"]["threadId"], "native");
-			write
-				.write_all(
-					format!("{}\n", serde_json::json!({"id":request["id"],"result":response}))
-						.as_bytes(),
-				)
-				.await
-				.unwrap();
-		}
-		let _ = finish.await;
-	});
-	let prepared =
-		agent_recap::prepare(&source, None).await.expect("cold history can be summarized");
-	assert_eq!(prepared.options.model, "source-model");
-	assert_eq!(prepared.options.model_provider, "source-provider");
-	assert_eq!(prepared.options.cwd, "/tmp/recap-source");
-	assert_eq!(prepared.options.active_permission_profile, None);
-	assert!(prepared.prompt.contains("Installation remains pending"));
-	assert!(prepared.guard.is_live());
-	assert!(source.client.configured_task_permissions("native").is_none());
-	let _ = finished.send(());
-	server.await.unwrap();
 }
 
 #[test]
@@ -111,6 +70,93 @@ fn recap_requires_nullable_next_action_and_character_bounds() {
 			.next_action,
 		None
 	);
+}
+
+#[test]
+fn unicode_excerpt_keeps_answer_and_latest_correction_ends_within_full_prompt_budget() {
+	let exchange = |user: String, assistant: String| Exchange { user, assistant };
+	let exchanges = vec![
+		exchange("old".repeat(20_000), "old answer".into()),
+		exchange(
+			format!("START{}END", "中".repeat(30_000)),
+			format!("FIXED{}NOT INSTALLED", "汉".repeat(30_000)),
+		),
+		exchange(format!("LATEST{}CORRECTION", "字".repeat(20_000)), String::new()),
+	];
+	let history = excerpts::render(&exchanges);
+	let prompt = prompt::build(&history);
+
+	assert!(prompt.len() <= prompt::MAX_BYTES);
+
+	for value in [
+		"Earlier exchanges omitted",
+		"START",
+		"END",
+		"FIXED",
+		"NOT INSTALLED",
+		"LATEST",
+		"CORRECTION",
+	] {
+		assert!(prompt.contains(value), "missing {value}");
+	}
+
+	assert!(!prompt.contains("old answer"));
+}
+
+#[tokio::test]
+async fn cold_recap_reads_native_metadata_without_resuming_the_parent() {
+	let (source, remote, _events) = source();
+
+	assert!(source.client.configured_task_permissions("native").is_none());
+
+	let (finished, finish) = oneshot::channel();
+	let server = tokio::spawn(async move {
+		let (read, mut write) = io::split(remote);
+		let mut lines = BufReader::new(read).lines();
+		let responses = [
+			serde_json::json!({"thread":{"id":"native","model":"source-model","modelProvider":"source-provider","reasoningEffort":"high","cwd":"/tmp/recap-source"}}),
+			serde_json::json!({"thread":{"id":"native","historyMode":"legacy"}}),
+			serde_json::json!({"thread":{"id":"native","turns":[{"id":"turn-one","status":"completed","items":[
+				{"type":"userMessage","content":[{"type":"text","text":"Fix the issue; do not install it."}]},
+				{"type":"agentMessage","text":"The fix is tested. Installation remains pending."}
+			]}]}}),
+		];
+
+		for response in responses {
+			let request: Value =
+				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
+			assert_eq!(
+				request["method"], "thread/read",
+				"recap must not resume or change its source"
+			);
+			assert_eq!(request["params"]["threadId"], "native");
+
+			write
+				.write_all(
+					format!("{}\n", serde_json::json!({"id":request["id"],"result":response}))
+						.as_bytes(),
+				)
+				.await
+				.unwrap();
+		}
+
+		let _ = finish.await;
+	});
+	let prepared =
+		agent_recap::prepare(&source, None).await.expect("cold history can be summarized");
+
+	assert_eq!(prepared.options.model, "source-model");
+	assert_eq!(prepared.options.model_provider, "source-provider");
+	assert_eq!(prepared.options.cwd, "/tmp/recap-source");
+	assert_eq!(prepared.options.active_permission_profile, None);
+	assert!(prepared.prompt.contains("Installation remains pending"));
+	assert!(prepared.guard.is_live());
+	assert!(source.client.configured_task_permissions("native").is_none());
+
+	let _ = finished.send(());
+
+	server.await.unwrap();
 }
 
 #[tokio::test]
@@ -171,9 +217,13 @@ async fn new_user_input_invalidates_only_its_recap_source() {
 		method: "item/completed".into(),
 		params: serde_json::json!({"threadId":thread,"item":{"type":"userMessage"}}),
 	};
+
 	recaps.observe(&event("other"));
+
 	assert!(!*cancelled.borrow());
+
 	recaps.observe(&event("native"));
+
 	assert!(*cancelled.borrow());
 }
 
@@ -252,41 +302,10 @@ async fn voice_transcripts_retire_a_recap_before_service_routing_without_a_nativ
 
 			assert_eq!(state.phase, expected, "{method} {role} {thread}");
 			assert!(!*cancelled.borrow(), "readonly status must not cancel native inference");
+
 			recaps.observe(&event);
 		}
 
 		assert!(*cancelled.borrow(), "service routing retires the exact recap");
 	}
-}
-#[test]
-fn unicode_excerpt_keeps_answer_and_latest_correction_ends_within_full_prompt_budget() {
-	use super::{excerpts, prompt};
-	use crate::agent_message_history::excerpts::Exchange;
-	let exchange = |user: String, assistant: String| Exchange { user, assistant };
-	let exchanges = vec![
-		exchange("old".repeat(20_000), "old answer".into()),
-		exchange(
-			format!("START{}END", "中".repeat(30_000)),
-			format!("FIXED{}NOT INSTALLED", "汉".repeat(30_000)),
-		),
-		exchange(format!("LATEST{}CORRECTION", "字".repeat(20_000)), String::new()),
-	];
-	let history = excerpts::render(&exchanges);
-	let prompt = prompt::build(&history);
-
-	assert!(prompt.len() <= prompt::MAX_BYTES);
-
-	for value in [
-		"Earlier exchanges omitted",
-		"START",
-		"END",
-		"FIXED",
-		"NOT INSTALLED",
-		"LATEST",
-		"CORRECTION",
-	] {
-		assert!(prompt.contains(value), "missing {value}");
-	}
-
-	assert!(!prompt.contains("old answer"));
 }

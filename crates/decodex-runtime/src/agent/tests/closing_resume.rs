@@ -207,6 +207,7 @@ async fn recovery_retries_closing_thread_and_reconciles_without_replaying_input(
 		assert_eq!(resumes[0], resumes[1]);
 		assert_eq!(resumes[0]["threadId"], "opaque thread/1");
 		assert_eq!(resumes[0]["excludeTurns"], true);
+
 		tests::assert_agent_resume(&resumes[0], "opaque thread/1", true, true);
 	}
 }
@@ -380,6 +381,7 @@ async fn closing_recovery_confirms_exact_steer_history_without_resubmitting_inpu
 				.contains(&request["method"].as_str().unwrap()),
 				"unexpected request: {request}"
 			);
+
 			if request["method"] == "config/read" {
 				assert_eq!(request["params"]["cwd"], "/tmp");
 			} else {

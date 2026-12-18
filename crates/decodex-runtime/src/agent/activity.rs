@@ -80,7 +80,6 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 	} else {
 		"completed"
 	};
-
 	let timestamp =
 		|key: &str| params[key].as_u64().or_else(|| item[key].as_u64()).filter(|&ms| ms > 0);
 	let start = timestamp("startedAtMs");
@@ -192,15 +191,18 @@ mod tests {
 		for (text, expected) in [("", 0), ("一行\n", 1), ("one\n\nthree", 3)] {
 			let params = serde_json::json!({"turnId":"turn","item":{
 				"type":"commandExecution","id":"item","aggregatedOutput":text,
-				"originalLineCount":10000,"status":"completed","exitCode":0
+				"originalLineCount":10_000,"status":"completed","exitCode":0
 			}});
 			let activity = activity::project(&params, true).unwrap();
+
 			assert_eq!(activity.retained_output_lines, Some(expected));
 			assert!(!activity.detail.contains(text) || text.is_empty());
 		}
+
 		let params = serde_json::json!({"turnId":"turn","item":{
 			"type":"commandExecution","id":"item","status":"inProgress"
 		}});
+
 		assert_eq!(activity::project(&params, false).unwrap().retained_output_lines, None);
 	}
 
@@ -362,11 +364,16 @@ mod tests {
 		assert_eq!(unavailable.detail, "Exit status unavailable");
 
 		value["item"]["status"] = serde_json::json!("failed");
+
 		assert_eq!(activity::project(&value, true).unwrap().status, "unreported");
+
 		value["item"]["exitCode"] = serde_json::json!(2);
+
 		assert_eq!(activity::project(&value, true).unwrap().status, "failed");
+
 		value["item"]["status"] = serde_json::json!("completed");
 		value["item"]["exitCode"] = serde_json::json!(0);
+
 		assert_eq!(activity::project(&value, true).unwrap().status, "completed");
 
 		value["item"]["type"] = serde_json::json!("agentMessage");

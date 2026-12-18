@@ -1,6 +1,7 @@
 //! Public-API proof of one exact Conversation continuation after reopening SQLite.
 
 use getrandom as _;
+use rusqlite::Connection;
 use serde as _;
 use serde_json as _;
 use sha2 as _;
@@ -1021,7 +1022,7 @@ async fn verify_changed_default_after_restart(
 				working_directory: temporary.path().display().to_string(),
 				model: "gpt-5.6-sol".to_owned(),
 				reasoning_effort: Some("high".to_owned()),
-				service_tier: decodex_core::ServiceTier::standard(),
+				service_tier: ServiceTier::standard(),
 			},
 		)
 		.await
@@ -1272,6 +1273,7 @@ async fn import_ready_accounts(store: &SqliteStore) -> (AccountId, CredentialBin
 		b"opaque-alternate-fixture-credential",
 	)
 	.await;
+
 	assert!(
 		store
 			.attest_codex_account_capability(&CodexAccountCapabilityAttestation {
@@ -1297,12 +1299,16 @@ async fn retired_fixed_selection_restores_automatic_routing_once_after_reopen() 
 	let original = SqliteStore::open(&paths).unwrap();
 	let (primary, _, alternate) = import_ready_accounts(&original).await;
 	let before = original.read_account_routing_control().await.unwrap();
+
 	assert_eq!(before.order, vec![primary.clone(), alternate.clone()]);
+
 	let database_path = original.path().to_owned();
+
 	drop(original);
 
 	// Model a pin saved by the previous desktop release without restoring its command.
-	let legacy = rusqlite::Connection::open(database_path).unwrap();
+	let legacy = Connection::open(database_path).unwrap();
+
 	assert_eq!(
 		legacy
 			.execute(
@@ -1313,31 +1319,40 @@ async fn retired_fixed_selection_restores_automatic_routing_once_after_reopen() 
 			.unwrap(),
 		1
 	);
+
 	drop(legacy);
 
 	let first = SqliteStore::open(&paths).unwrap();
 	let second = SqliteStore::open(&paths).unwrap();
+
 	assert_eq!(
 		first.read_account_routing_control().await.unwrap().mode,
 		AccountSelectionMode::Fixed(alternate)
 	);
+
 	let (first_start, second_start) = tokio::join!(
 		first.restore_automatic_account_selection(),
 		second.restore_automatic_account_selection()
 	);
+
 	first_start.unwrap();
 	second_start.unwrap();
+
 	drop(first);
 	drop(second);
 
 	let reopened = SqliteStore::open(&paths).unwrap();
+
 	reopened.restore_automatic_account_selection().await.unwrap();
+
 	let restored = reopened.read_account_routing_control().await.unwrap();
+
 	assert_eq!(restored.mode, AccountSelectionMode::Balanced);
 	assert_eq!(restored.revision, before.revision + 1);
 	assert_eq!(restored.order, before.order);
 
 	let conversation_id = ConversationId::new(CONVERSATION_ID).unwrap();
+
 	reopened
 		.create_conversation(
 			&CommandIdentity::new("automatic-create", b"new conversation").unwrap(),
@@ -1354,6 +1369,7 @@ async fn retired_fixed_selection_restores_automatic_routing_once_after_reopen() 
 		)
 		.await
 		.unwrap();
+
 	assert!(matches!(
 		reopened
 			.route_conversation_initial(
@@ -1438,7 +1454,7 @@ async fn creation_receipt_readback_is_exact_and_survives_reopen() {
 		working_directory: "/tmp".into(),
 		model: "native-model".into(),
 		reasoning_effort: None,
-		service_tier: decodex_core::ServiceTier::standard(),
+		service_tier: ServiceTier::standard(),
 	};
 	let created = store.create_conversation(&command, &record).await.unwrap();
 
@@ -1495,7 +1511,7 @@ async fn initial_model_source_survives_reopen_and_rejects_changed_replays() {
 		working_directory: "/tmp".into(),
 		model: "native-model".into(),
 		reasoning_effort: None,
-		service_tier: decodex_core::ServiceTier::standard(),
+		service_tier: ServiceTier::standard(),
 		initial_model_source: Some(source.clone()),
 	};
 	let created = store.create_conversation(&command, &record).await.unwrap();
@@ -1554,7 +1570,7 @@ async fn seed_model_review(store: &SqliteStore) -> CreateConversationRecord {
 		working_directory: "/tmp/original-source".to_owned(),
 		model: "gpt-5.6-sol".to_owned(),
 		reasoning_effort: Some("high".to_owned()),
-		service_tier: decodex_core::ServiceTier::standard(),
+		service_tier: ServiceTier::standard(),
 		initial_model_source: Some(InitialModelSource { account_id, account_revision: 9 }),
 	};
 
@@ -1748,7 +1764,7 @@ async fn initial_model_source_survives_reopen_and_rejects_changed_routing() {
 			working_directory: temporary.path().display().to_string(),
 			model: "gpt-6-astra".to_owned(),
 			reasoning_effort: Some("low".to_owned()),
-			service_tier: decodex_core::ServiceTier::standard(),
+			service_tier: ServiceTier::standard(),
 			initial_model_source: Some(source.clone()),
 		};
 
@@ -1865,7 +1881,7 @@ async fn routing_successor_retains_initial_model_source_after_reopen() {
 				working_directory: temporary.path().display().to_string(),
 				model: "gpt-6-astra".to_owned(),
 				reasoning_effort: Some("low".to_owned()),
-				service_tier: decodex_core::ServiceTier::standard(),
+				service_tier: ServiceTier::standard(),
 				initial_model_source: Some(source.clone()),
 			},
 		)

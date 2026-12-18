@@ -1,5 +1,4 @@
 //! Compact in-message weather presentation.
-use crate::ui_theme::typography;
 use gpui::{
 	self, AnyElement, App, BoxShadow, FontWeight, Role, SharedString, Window,
 	prelude::{
@@ -8,7 +7,10 @@ use gpui::{
 	},
 };
 
-use crate::{ui_frame, ui_theme};
+use crate::{
+	ui_frame,
+	ui_theme::{self, typography},
+};
 use decodex_protocol::WeatherForecast;
 
 #[derive(IntoElement)]

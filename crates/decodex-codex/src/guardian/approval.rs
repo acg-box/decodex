@@ -302,8 +302,10 @@ fn native_path_uri(path: &str) -> Option<String> {
 
 	// URL parsing removes literal tabs and line breaks before escaping path segments.
 	let mut encoded = String::new();
+
 	for part in parts {
 		encoded.push('/');
+
 		for character in part.chars() {
 			match character {
 				'\t' => encoded.push_str("%09"),
@@ -315,7 +317,9 @@ fn native_path_uri(path: &str) -> Option<String> {
 			}
 		}
 	}
+
 	let mut uri = Url::parse("file:///").ok()?;
+
 	uri.set_path(&encoded);
 
 	Some(uri.to_string())

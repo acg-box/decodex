@@ -1,12 +1,16 @@
 //! Shared disclosure geometry for process steps and complete voice calls.
-use crate::{
-	shell::workspace_symbols,
-	ui_theme::{self, TEXT, TEXT_MUTED, typography},
-};
 use gpui::{
 	AnyElement, Div, FontWeight, Role, SharedString, Stateful,
 	prelude::{
 		InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+	},
+};
+
+use crate::{
+	shell::workspace_symbols,
+	ui_theme::{
+		self, BODY_LINE_HEIGHT, BODY_SIZE, TEXT, TEXT_MUTED, TREE_ROW_HEIGHT,
+		foreground::METRIC_SIZE, typography,
 	},
 };
 
@@ -19,7 +23,7 @@ impl Style {
 	pub(super) const fn height(self) -> f32 {
 		match self {
 			Self::Process => 20.,
-			Self::Section => ui_theme::TREE_ROW_HEIGHT,
+			Self::Section => TREE_ROW_HEIGHT,
 		}
 	}
 }
@@ -37,11 +41,10 @@ pub(super) fn control(key: String, label: String, expanded: bool, style: Style) 
 
 pub(super) fn caption(key: &str, label: String, expanded: bool, style: Style) -> Div {
 	let (size, weight, ink, line_height, padding) = match style {
-		Style::Process =>
-			(ui_theme::foreground::METRIC_SIZE, FontWeight::NORMAL, TEXT_MUTED, 14., 3.),
-		Style::Section =>
-			(ui_theme::BODY_SIZE, FontWeight::SEMIBOLD, TEXT, ui_theme::BODY_LINE_HEIGHT, 2.),
+		Style::Process => (METRIC_SIZE, FontWeight::NORMAL, TEXT_MUTED, 14., 3.),
+		Style::Section => (BODY_SIZE, FontWeight::SEMIBOLD, TEXT, BODY_LINE_HEIGHT, 2.),
 	};
+
 	gpui::div()
 		.flex()
 		.items_center()

@@ -37,14 +37,18 @@ impl Morph {
 			width: from.width + (to.width - from.width) * ease,
 			height: from.height + (to.height - from.height) * ease,
 		};
+
 		if reduced {
 			self.state = Some((target, target, now));
+
 			return (target, false);
 		}
 		if target != to {
 			self.state = Some((current, target, now));
+
 			return (current, current != target);
 		}
+
 		(current, from != to && progress < 1.)
 	}
 }
@@ -68,6 +72,7 @@ impl Sizing {
 		let snap = |value: f32, grid: f32| (value / grid).ceil() * grid;
 		let minimal = snap(minimal.max(MIN_CAPSULE_WIDTH), 8.);
 		let compact = snap(compact.max(minimal), 8.);
+
 		Self { minimal, compact, expanded: snap(expanded.max(compact), 8.) }
 	}
 
@@ -105,10 +110,13 @@ pub(crate) fn arrange(
 ) -> Vec<Allocation> {
 	let budget = (available - gap * sizes.len().saturating_sub(1) as f32).max(0.);
 	let minimum: f32 = sizes.iter().map(|size| size.minimal.max(MIN_CAPSULE_WIDTH)).sum();
+
 	if budget < minimum {
 		let width = (budget / sizes.len() as f32).min(CAPSULE_HEIGHT);
+
 		return vec![Allocation { presentation: Presentation::Minimal, width }; sizes.len()];
 	}
+
 	let mut allocations: Vec<_> = sizes
 		.iter()
 		.map(|size| Allocation {
@@ -148,8 +156,9 @@ pub(crate) fn arrange(
 
 #[cfg(test)]
 mod tests {
-	use crate::ui_live_activity::{self, Extent, Morph, Presentation, Sizing};
 	use std::time::{Duration, Instant};
+
+	use crate::ui_live_activity::{self, Extent, Morph, Presentation, Sizing};
 
 	#[test]
 	fn island_morph_keeps_one_path_on_resize_reversal_and_reduced_motion() {
@@ -157,10 +166,14 @@ mod tests {
 		let closed = Extent { width: 72., height: 28. };
 		let open = Extent { width: 288., height: 140. };
 		let mut motion = Morph::default();
+
 		assert_eq!(motion.sample(closed, now, false), (closed, false));
+
 		motion.sample(open, now, false);
+
 		let mid = now + Duration::from_millis(90);
 		let (visible, moving) = motion.sample(open, mid, false);
+
 		assert!(moving && visible.width > closed.width && visible.width < open.width);
 		assert!(
 			((visible.width - closed.width) / (open.width - closed.width)
@@ -169,7 +182,9 @@ mod tests {
 				< 0.0001
 		);
 		assert_eq!(motion.sample(closed, mid, false).0, visible);
+
 		let reversed = motion.sample(closed, mid + Duration::from_millis(60), false).0;
+
 		assert!(reversed.width < visible.width && reversed.height < visible.height);
 		assert_eq!(motion.sample(open, mid, true), (open, false));
 	}
@@ -197,12 +212,15 @@ mod tests {
 		assert_eq!(narrow[1].presentation, Presentation::Compact);
 		assert_eq!(narrow[1].width, 148., "unused room is not padding for a compact activity");
 		assert!(narrow.iter().map(|item| item.width).sum::<f32>() + 6. <= 310.);
+
 		let narrow_rest = ui_live_activity::arrange(310., 6., &sizes, None);
 		let centered_right = (310. + narrow_rest[0].width + 6. + narrow_rest[1].width) / 2.;
+
 		assert!(centered_right + narrow[1].width - narrow_rest[1].width <= 310.);
 		assert_eq!(sizes[0].presentation(120.), Presentation::Minimal);
 
 		let icons = ui_live_activity::arrange(122., 6., &sizes, Some(0));
+
 		assert!(icons.iter().all(|item| {
 			item.presentation == Presentation::Minimal
 				&& item.width == ui_live_activity::CAPSULE_HEIGHT

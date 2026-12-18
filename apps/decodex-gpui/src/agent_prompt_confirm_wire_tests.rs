@@ -138,15 +138,16 @@ fn run_confirmation_with_provider(
 	let server = spawn_confirmation_server(listener, inspect, scope, boundary, provider, done);
 	let (view, visual) =
 		cx.add_window_view(|_, cx| confirmation_view(store.clone(), profile.clone(), cx));
-
 	let buttons = if from_list {
 		let surface = view.read_with(visual, |v, _| v.surface.clone());
+
 		surface.update(visual, |s, _| {
 			s.prompt_edit.branch_choice = boundary.or(Some(PromptForkBoundary::AfterTurn));
 			s.prompt_edit.branch_provider = provider
 				.map(|p| (WireText::new("original-provider").unwrap(), WireText::new(p).unwrap()));
 			s.prompt_edit.fork_requested = direct;
 		});
+
 		if direct { vec![] } else { vec!["locked-branch-confirm"] }
 	} else {
 		vec![
@@ -161,6 +162,7 @@ fn run_confirmation_with_provider(
 			},
 		]
 	};
+
 	for button in buttons {
 		let mut bounds = None;
 
@@ -185,6 +187,7 @@ fn run_confirmation_with_provider(
 	for _ in 0..300 {
 		visual.run_until_parked();
 		visual.executor().advance_clock(Duration::from_millis(50));
+
 		if finished.try_recv().is_ok() {
 			break;
 		}
@@ -192,6 +195,7 @@ fn run_confirmation_with_provider(
 			visual.update(|window, cx| {
 				window.draw(cx).clear(cx);
 			});
+
 			assert!(visual.debug_bounds("prompt-review-close").is_none());
 		}
 

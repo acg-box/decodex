@@ -92,9 +92,11 @@ mod macos {
 	pub(super) fn remove_backdrop(window: &Window) {
 		let Some(content) = content(window) else { return };
 		let identifier = objc2_foundation::NSString::from_str("decodex-window-material");
+
 		for view in content.subviews().iter() {
 			let tag: Option<Retained<objc2_foundation::NSString>> =
 				unsafe { msg_send![&*view, identifier] };
+
 			if tag.is_some_and(|tag| tag == identifier) {
 				view.removeFromSuperview();
 			}
@@ -104,6 +106,7 @@ mod macos {
 	fn foreground(window: &Window) -> Option<&NSView> {
 		let handle = HasWindowHandle::window_handle(window).ok()?;
 		let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+
 		// The live GPUI window owns this view; all calls run on the main thread.
 		Some(unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() })
 	}
@@ -150,7 +153,9 @@ pub(crate) fn apply(window: &mut Window, material: Material) {
 		// the content, so the window and Metal layer can both be opaque.
 		#[cfg(all(target_os = "macos", not(test)))]
 		macos::remove_backdrop(window);
+
 		window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+
 		return;
 	}
 	#[cfg(all(target_os = "macos", not(test)))]

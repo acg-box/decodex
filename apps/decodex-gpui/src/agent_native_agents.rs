@@ -12,8 +12,9 @@ use tokio::runtime::Builder;
 use crate::{
 	shell::agent_surface::{
 		self, AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto,
-		AgentSnapshotDto, AgentSurface, AgentWorkItemDto, ComposerInput, Context, Entity, EntityId,
-		HistoryText, IdempotencyKey, Task, TimelineView, WireText,
+		AgentSnapshotDto, AgentSurface, AgentWorkItemDto, ComposerInput, Context,
+		DELIVERY_UNCONFIRMED, Entity, EntityId, HistoryText, IdempotencyKey, Task, TimelineView,
+		WireText,
 	},
 	ui_feedback::Feedback,
 };
@@ -130,11 +131,13 @@ impl AgentSurface {
 
 	pub(super) fn native_page_agent(&self, id: &str) -> Option<&NativeAgentDto> {
 		let (owner, thread) = self.native_agents.pages.get(id)?;
+
 		self.native_agents.lists.get(owner)?.iter().find(|a| &a.thread_id == thread)
 	}
 
 	pub(super) fn native_page_label(&self, id: &str) -> Option<String> {
 		self.native_agents.pages.get(id)?;
+
 		Some(self.native_page_agent(id).map(|a| a.title.clone()).unwrap_or_else(|| "Agent".into()))
 	}
 
@@ -204,7 +207,7 @@ impl AgentSurface {
 		if let Some(target) = self.native_agents.pending.take() {
 			self.native_agents.uncertain.insert(target);
 
-			self.native_agents.feedback = Feedback::warning(agent_surface::DELIVERY_UNCONFIRMED);
+			self.native_agents.feedback = Feedback::warning(DELIVERY_UNCONFIRMED);
 		}
 	}
 
@@ -811,9 +814,11 @@ impl AgentSurface {
 		}
 
 		let input = input.read(cx);
+
 		if input.is_composing() {
 			return;
 		}
+
 		let text = input.content().to_owned();
 
 		if text.trim().is_empty() {
@@ -888,7 +893,7 @@ impl AgentSurface {
 			_ => {
 				self.native_agents.uncertain.insert(target.clone());
 
-				Feedback::warning(agent_surface::DELIVERY_UNCONFIRMED)
+				Feedback::warning(DELIVERY_UNCONFIRMED)
 			},
 		};
 
@@ -912,7 +917,7 @@ impl AgentSurface {
 
 #[cfg(test)]
 mod tests {
-	use std::{future, thread};
+	use std::{future, mem, thread};
 
 	use futures_util::{SinkExt as _, StreamExt as _};
 	use gpui::AppContext as _;
@@ -1043,6 +1048,7 @@ mod tests {
 
 			assert_eq!(s.conversation_work().unwrap().codex_thread_id.as_deref(), Some("child-a"));
 			assert_eq!(s.conversation_page().as_deref(), Some("native:agent:child-a"));
+
 			let location = s.navigation_location();
 
 			assert_eq!(
@@ -1052,10 +1058,13 @@ mod tests {
 					thread: Some("child-a".into()),
 				}
 			);
-			let aliases = std::mem::take(&mut s.native_agents.pages);
+
+			let aliases = mem::take(&mut s.native_agents.pages);
 
 			assert!(s.can_restore_location(&location));
+
 			s.native_agents.pages = aliases;
+
 			assert!(!s.timeline.follow_paused.contains("parent-marker"));
 
 			s.conversation_composer()

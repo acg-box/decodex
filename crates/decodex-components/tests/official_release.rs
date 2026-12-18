@@ -94,7 +94,6 @@ fn official_download_explicit_retry_offline_reuse_and_reinstall() {
 		fs::read_to_string(&schema).expect("failed repair preserves cache"),
 		"corrupt schema"
 	);
-
 	assert!(!prepare(&root, false).status.success(), "ordinary preparation must reject damage");
 
 	store.reinstall(&lock, |_| {}).expect("explicit reinstallation");

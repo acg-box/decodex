@@ -100,8 +100,8 @@ mod tests {
 			s.accounts.accounts[0].observed_state = AccountObservedStateDto::AuthFailed;
 			s.accounts.rejection = Some(AccountCommandRejectionDto::CodexIsRunning);
 			s.settings_selected = Destination::Accounts;
-			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 
+			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 			cx.notify();
 		});
 
@@ -131,31 +131,38 @@ mod tests {
 
 		shell.update(visual, |s, _| {
 			s.visual_accounts_and_health();
+
 			let mut account = s.accounts.accounts[0].clone();
 			let activity = s.account_activity.get_mut(&account.account_id).unwrap();
 			let Some(AccountProfileResult::Current(profile)) = activity.snapshot.result.take()
 			else {
 				panic!("expected a cached profile fixture");
 			};
+
 			account.observed_state = AccountObservedStateDto::Unknown;
 			activity.snapshot.result = Some(AccountProfileResult::Cached {
 				profile,
 				refresh_error: AccountProfileErrorDto::ObservationPending,
 			});
+
 			assert!(activity.read_due(activity.captured_at + std::time::Duration::from_secs(2)));
 			assert_eq!(account_feedback::for_account(s, &account), None);
+
 			for error in [
 				AccountProfileErrorDto::ObservationPending,
 				AccountProfileErrorDto::ProviderUnavailable,
 			] {
 				let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+
 				activity.snapshot.result = Some(AccountProfileResult::Unavailable {
 					error,
 					email: AccountProfileEmailDto::Redacted,
 					plan_type: None,
 				});
+
 				let warning = (error == AccountProfileErrorDto::ProviderUnavailable)
 					.then(|| ("Could not update activity.".into(), WARNING));
+
 				assert_eq!(account_feedback::for_account(s, &account), warning);
 			}
 		});
@@ -209,6 +216,7 @@ mod tests {
 			s.visual_accounts_and_health();
 
 			s.settings_selected = Destination::Accounts;
+
 			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 		});
 
@@ -220,8 +228,11 @@ mod tests {
 				else {
 					panic!("expected a current profile")
 				};
+
 				profile.plan_type = plan.map(|p| WireText::new(p).unwrap());
+
 				assert_eq!(account_feedback::for_account(s, account), None);
+
 				cx.notify();
 			});
 
@@ -230,6 +241,7 @@ mod tests {
 			for id in ["account-quota-0", "account-codex-switch-0", "account-enabled-0"] {
 				assert!(visual.debug_bounds(id).is_some(), "{plan:?} {id}");
 			}
+
 			assert!(visual.debug_bounds("account-login-0").is_none(), "{plan:?}");
 		}
 	}
@@ -251,8 +263,8 @@ mod tests {
 			s.account_status = Some("This account could not be changed.".into());
 			s.account_status_target = Some(s.accounts.accounts[0].account_id.clone());
 			s.settings_selected = Destination::Accounts;
-			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 
+			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 			cx.notify();
 		});
 
@@ -275,7 +287,9 @@ mod tests {
 			s.visual_accounts_and_health();
 
 			s.settings_selected = Destination::Accounts;
+
 			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
+
 			s.account_login_status = Some(decodex_protocol::AccountLoginStatus {
 				session_id: decodex_protocol::EntityId::new("80000000-0000-4000-8000-000000000001")
 					.unwrap(),

@@ -119,10 +119,10 @@ async fn scenario(mode: &'static str) {
 	let banner = |account, revision| {
 		let call = banner_reads.fetch_add(1, Ordering::AcqRel);
 		let mut value = recovery(account, revision, mode == "reserve");
+
 		if mode.starts_with("retir") || mode == "removed" {
 			value.state = AccountRecoveryState::Absent;
 		}
-
 		if mode == "stale-banner"
 			|| (mode == "banner-before" && call == 1)
 			|| (mode == "banner-after" && call == 2)
@@ -238,15 +238,20 @@ async fn serve(remote: DuplexStream, writes: Arc<AtomicUsize>, mode: &str) {
 				let mut models = vec![
 					serde_json::json!({"id":"scoped","model":"scoped","displayName":"Scoped","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"}],"defaultReasoningEffort":"medium","serviceTiers":[{"id":tier}],"defaultServiceTier":tier,"isDefault":mode!="retirement-no-default"}),
 				];
+
 				if mode != "removed" {
 					let mut previous = models[0].clone();
+
 					previous["model"] = serde_json::json!("original");
 					previous["isDefault"] = serde_json::json!(false);
+
 					if mode.starts_with("retir") && mode != "retirement-no-notice" {
 						previous["upgradeInfo"] = serde_json::json!({"model":"advertised-upgrade","retirementAt":if mode=="retirement-future" {i64::MAX} else {1}});
 					}
+
 					models.insert(0, previous);
 				}
+
 				serde_json::json!({"id":id,"result":{"data":models,"nextCursor":null}})
 			},
 			"experimentalFeature/list" =>

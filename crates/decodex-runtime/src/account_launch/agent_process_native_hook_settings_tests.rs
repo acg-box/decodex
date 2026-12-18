@@ -65,8 +65,10 @@ async fn installed_hook_settings_read_inherited_hooks_in_linked_worktree() {
 	let home = root.join("home");
 	let repository = root.join("repository");
 	let worktree = root.join("worktree");
+
 	fs::create_dir(&home).expect("home");
 	fs::create_dir(&repository).expect("repository");
+
 	let git = |args: &[&str]| {
 		let output = Command::new("git")
 			.current_dir(&repository)
@@ -76,22 +78,29 @@ async fn installed_hook_settings_read_inherited_hooks_in_linked_worktree() {
 			.args(args)
 			.output()
 			.expect("git");
+
 		assert!(
 			output.status.success(),
 			"git {args:?}: {}",
 			String::from_utf8_lossy(&output.stderr)
 		);
 	};
+
 	git(&["init", "--quiet"]);
 	git(&["commit", "--quiet", "--allow-empty", "-m", "Create fixture"]);
 	git(&["worktree", "add", "--quiet", "--detach", worktree.to_str().expect("worktree path")]);
+
 	fs::write(repository.join(".codex"), "").expect("regular file at repository root");
+
 	let inherited_config = repository.join("child/.codex/config.toml");
+
 	fs::create_dir_all(inherited_config.parent().expect("config directory"))
 		.expect("nested config directory");
 	fs::write(&inherited_config, "[[hooks.UserPromptSubmit]]\n[[hooks.UserPromptSubmit.hooks]]\ntype = 'command'\ncommand = 'true'\n")
 		.expect("nested hook declaration");
+
 	let cwd = worktree.join("child");
+
 	fs::create_dir(worktree.join(".codex")).expect("worktree root config directory");
 	fs::create_dir_all(cwd.join(".codex")).expect("worktree child config directory");
 	fs::write(
@@ -110,6 +119,7 @@ async fn installed_hook_settings_read_inherited_hooks_in_linked_worktree() {
 		.await
 		.expect("hook review");
 	let hooks = review.inventory["hooks"].as_array().expect("hook list");
+
 	assert_eq!(hooks.len(), 1);
 	assert_eq!(hooks[0]["sourcePath"], serde_json::json!(inherited_config));
 	assert_eq!(hooks[0]["trustStatus"], "untrusted");

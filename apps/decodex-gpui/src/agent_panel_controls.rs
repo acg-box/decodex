@@ -1,5 +1,4 @@
 //! Shared, borderless controls for expanding and closing workspace panes.
-use crate::ui_motion::HoverHint as _;
 use gpui::{
 	AnyElement, KeyDownEvent,
 	prelude::{
@@ -10,11 +9,13 @@ use gpui::{
 
 use crate::{
 	shell::{
+		ToggleContentFullscreen,
 		agent_surface::{AgentSurface, Context, Role, workspace},
+		shortcuts,
 		workspace_symbols::{self, Symbol},
 	},
-	ui_motion::SmoothControl as _,
-	ui_theme::{self, BLUE, CONTROL_GROUP_HEIGHT, HOVER_FILL},
+	ui_motion::{HoverHint as _, SmoothControl as _},
+	ui_theme::{self, ACTION_GROUP_GAP, BLUE, CONTROL_GROUP_HEIGHT, HOVER_FILL},
 };
 
 #[derive(Clone, Copy)]
@@ -41,9 +42,7 @@ impl AgentSurface {
 			.debug_selector(move || id.into())
 			.h(gpui::px(CONTROL_GROUP_HEIGHT))
 			.when(matches!(panel, Panel::Conversation), |group| {
-				group
-					.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
-					.child(self.panel_action(Action::Find, cx))
+				group.gap(gpui::px(ACTION_GROUP_GAP)).child(self.panel_action(Action::Find, cx))
 			})
 			.child(self.panel_action(Action::Toggle(panel), cx));
 
@@ -88,10 +87,8 @@ impl AgentSurface {
 			Action::CloseDock =>
 				("graph-close", "Close Dock", None, workspace_symbols::icon(Symbol::Close)),
 		};
-
 		let label = match action {
-			Action::Toggle(_) =>
-				crate::shell::shortcuts::hint(label, &crate::shell::ToggleContentFullscreen, cx),
+			Action::Toggle(_) => shortcuts::hint(label, &ToggleContentFullscreen, cx),
 			_ => label.to_owned(),
 		};
 
@@ -112,8 +109,10 @@ impl AgentSurface {
 				if matches!(action, Action::Find) {
 					s.open_conversation_find(window, cx);
 					cx.stop_propagation();
+
 					return;
 				}
+
 				s.perform_panel_action(action, cx);
 
 				workspace::restore_shell_focus(window, cx);
@@ -125,8 +124,10 @@ impl AgentSurface {
 					if matches!(action, Action::Find) {
 						s.open_conversation_find(window, cx);
 						cx.stop_propagation();
+
 						return;
 					}
+
 					s.perform_panel_action(action, cx);
 
 					workspace::restore_shell_focus(window, cx);

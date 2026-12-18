@@ -1,9 +1,11 @@
 //! Native materials for inline controls and transient popovers.
 //! GPUI owns UI state and navigation; AppKit composes surfaces and relays side buttons.
-use std::{cell::Cell, env, ptr, rc::Rc, time::Instant};
+#[path = "native_material_inline.rs"] pub(crate) mod inline;
+
+use std::{cell::Cell, env, mem, ptr, rc::Rc, time::Instant};
 
 use block2::RcBlock;
-use gpui::{AnyWindowHandle, Bounds, Pixels, Window, WindowBackgroundAppearance};
+use gpui::{AnyWindowHandle, Bounds, Pixels, Rgba, Window, WindowBackgroundAppearance};
 use objc2::{
 	self, ClassType, MainThreadMarker,
 	rc::{Allocated, Retained},
@@ -19,101 +21,31 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
-#[path = "native_material_inline.rs"] pub(crate) mod inline;
-
-use crate::ui_theme::{
-	self,
-	material::{ClassicBlur, GlassScope, GlassStyle, Material, Surface},
+use crate::{
+	frame_trace, ui_frame,
+	ui_theme::{
+		self, POPOVER_OFFSET, POPOVER_RADIUS,
+		material::{ClassicBlur, GlassScope, GlassStyle, Material, Surface},
+		native_bridge, window_material,
+	},
 };
-
-/// Resolve the screen's visible bounds in the parent's flipped GPUI coordinates.
-pub(crate) fn hover_viewport(window: &Window) -> Option<Bounds<Pixels>> {
-	let window = native(window)?;
-	let content = window.contentView()?;
-	let visible = window.convertRectFromScreen(window.screen()?.visibleFrame());
-	Some(Bounds::new(
-		gpui::point(
-			gpui::px(visible.origin.x as f32),
-			gpui::px(
-				(content.bounds().size.height - visible.origin.y - visible.size.height) as f32,
-			),
-		),
-		gpui::size(gpui::px(visible.size.width as f32), gpui::px(visible.size.height as f32)),
-	))
-}
-
-/// Reduced transparency keeps selection menus readable with the flat material.
-fn popover_material() -> Material {
-	let requested = Surface::Popover.material();
-	if material_class(requested).is_none() { Material::Thin } else { requested }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OwnedMaterial {
-	Popover,
-	InlineInput,
-}
 
 thread_local! {
 	static MATERIAL_OWNERS: std::cell::RefCell<std::collections::HashMap<AnyWindowHandle, OwnedMaterial>> = Default::default();
 }
 
-struct MaterialRegistration(AnyWindowHandle);
-impl MaterialRegistration {
-	fn new(window: &Window, material: OwnedMaterial) -> Self {
-		let window = window.window_handle();
-		MATERIAL_OWNERS.with(|owners| owners.borrow_mut().insert(window, material));
-		Self(window)
-	}
-}
-
-impl Drop for MaterialRegistration {
-	fn drop(&mut self) {
-		MATERIAL_OWNERS.with(|owners| owners.borrow_mut().remove(&self.0));
-	}
-}
-
-fn has_material_owner(window: &Window, material: OwnedMaterial) -> bool {
-	MATERIAL_OWNERS.with(|owners| owners.borrow().get(&window.window_handle()) == Some(&material))
-}
-
-#[derive(Default)]
-struct PointerRegion {
-	bounds: Cell<Option<NSRect>>,
-	passive: Cell<bool>,
-	modal_background: Cell<bool>,
-	ignores_events: Cell<Option<bool>>,
-}
-impl PointerRegion {
-	fn apply(&self, window: &NSWindow) {
-		let outside = self.bounds.get().is_some_and(|region| {
-			let cursor = unsafe {
-				objc2::msg_send![AnyClass::get(c"NSEvent").expect("AppKit"), mouseLocation]
-			};
-			let cursor: NSPoint = cursor;
-			cursor.x < region.origin.x
-				|| cursor.x >= region.origin.x + region.size.width
-				|| cursor.y < region.origin.y
-				|| cursor.y >= region.origin.y + region.size.height
-		});
-		let ignores_events = self.passive.get() || self.modal_background.get() || outside;
-		if self.ignores_events.replace(Some(ignores_events)) != Some(ignores_events) {
-			window.setIgnoresMouseEvents(ignores_events);
-		}
-	}
-
-	fn move_to(&self, bounds: Option<NSRect>, window: &NSWindow) {
-		self.bounds.set(bounds);
-		self.apply(window);
-	}
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OwnedMaterial {
+	Popover,
+	InlineInput,
 }
 
 /// AppKit handles dynamic system appearance. These are Decodex's explicit overrides.
 #[derive(Clone, Copy, PartialEq)]
 enum PanelAppearance {
-	Thin(Option<gpui::Rgba>),
+	Thin(Option<Rgba>),
 	Classic(ClassicBlur),
-	Liquid { style: GlassStyle, tint: Option<gpui::Rgba> },
+	Liquid { style: GlassStyle, tint: Option<Rgba> },
 }
 impl PanelAppearance {
 	fn resolve(material: Material, menu_tint: bool) -> Self {
@@ -125,6 +57,7 @@ impl PanelAppearance {
 			Material::LiquidGlass => {
 				let style = GlassScope::Popover.configured();
 				let tint = menu_tint.then(|| ui_theme::popover_tint(material, style)).flatten();
+
 				Self::Liquid { style, tint }
 			},
 		}
@@ -178,11 +111,14 @@ impl MaterialPanel {
 	/// Keep an attached workspace surface visible and inert behind its native modal.
 	pub(crate) fn set_modal_background(&mut self, blocked: bool, modal: Option<isize>) {
 		let modal = modal.filter(|number| blocked && Some(*number) != self.window_number());
-		let previous = std::mem::replace(&mut self.modal_window, modal);
+		let previous = mem::replace(&mut self.modal_window, modal);
+
 		if self.hit_region.modal_background.replace(blocked) != blocked {
 			self.hit_region.apply(&self.native);
 		}
+
 		self.apply_opacity();
+
 		if previous != modal
 			&& let Some(number) = modal
 			&& self.native.isVisible()
@@ -193,12 +129,15 @@ impl MaterialPanel {
 
 	pub(crate) fn prepare_modal_open(&mut self) -> Option<isize> {
 		self.modal_foreground = true;
+
 		self.prepare_open();
+
 		self.window_number()
 	}
 
 	fn window_number(&self) -> Option<isize> {
 		let number = self.native.windowNumber();
+
 		(number > 0).then_some(number)
 	}
 
@@ -206,6 +145,7 @@ impl MaterialPanel {
 		let Some(number) = self.window_number().filter(|_| self.native.isVisible()) else {
 			return;
 		};
+
 		if let Some(siblings) = self.parent.childWindows() {
 			for sibling in siblings.iter() {
 				if sibling.windowNumber() != number && sibling.isVisible() {
@@ -219,16 +159,20 @@ impl MaterialPanel {
 		if self.radius == radius {
 			return;
 		}
+
 		self.radius = radius;
+
 		set_surface_radius(&self.material_view, self.material, radius);
+
 		if let Some(content) = self.native.contentView() {
 			clip_rounded_view(&content, radius);
 		}
+
 		self.shadow_dirty = true;
 	}
 
 	pub(crate) fn install_popover(parent: &Window, window: &mut Window) -> Option<Self> {
-		Self::install(parent, window, f64::from(ui_theme::POPOVER_RADIUS), true)
+		Self::install(parent, window, f64::from(POPOVER_RADIUS), true)
 	}
 
 	pub(crate) fn install_modal(parent: &Window, window: &mut Window, radius: f64) -> Option<Self> {
@@ -253,13 +197,16 @@ impl MaterialPanel {
 
 		unsafe {
 			let material_view = create_surface(Surface::Popover, material, radius)?;
+
 			// Transfer material ownership. A window backdrop under a Clear panel
 			// would blur or tint the same pixels twice.
-			ui_theme::window_material::remove_backdrop(window);
+			window_material::remove_backdrop(window);
+
 			// The attached material supplies the rounded shape and shadow itself.
 			let clear: Retained<AnyObject> =
 				objc2::msg_send![AnyClass::get(c"NSColor")?, clearColor];
 			let _: () = objc2::msg_send![&*native, setBackgroundColor: &*clear];
+
 			clip_rounded_view(&content, radius);
 
 			material_view.setFrame(content.bounds());
@@ -306,8 +253,8 @@ impl MaterialPanel {
 			let window_observer = observe_panel_window(&native)?;
 			let hit_region = Rc::new(PointerRegion::default());
 			let side_buttons = route_side_buttons(&native, &gpu, hit_region.clone())?;
-
 			let appearance = PanelAppearance::resolve(material, menu_tint);
+
 			appearance.apply(&material_view);
 
 			Some(Self {
@@ -351,9 +298,11 @@ impl MaterialPanel {
 		if self.material == material {
 			if self.appearance != appearance {
 				appearance.apply(&self.material_view);
+
 				self.appearance = appearance;
 				self.shadow_dirty = true;
 			}
+
 			return;
 		}
 
@@ -374,6 +323,7 @@ impl MaterialPanel {
 
 		set_surface_content(&self.material_view, self.material, &self.host, false);
 		set_surface_content(&replacement, material, &self.host, true);
+
 		content.addSubview(&replacement);
 		self.material_view.removeFromSuperview();
 
@@ -385,6 +335,7 @@ impl MaterialPanel {
 		if had_focus {
 			self.focus_text();
 		}
+
 		self.appearance.apply(&self.material_view);
 	}
 
@@ -397,10 +348,12 @@ impl MaterialPanel {
 		let size_changed = panel_size_changed(current.size, frame.size);
 		let origin_changed = panel_origin_changed(current.origin, frame.origin);
 		let resize = size_changed || !self.positioned;
+
 		self.positioned = true;
 
 		if origin_changed || resize {
 			let started = Instant::now();
+
 			// A child normally follows its parent automatically. Compare the actual
 			// frame to recover when AppKit moves the child independently.
 			if size_changed {
@@ -410,6 +363,7 @@ impl MaterialPanel {
 			}
 			if resize && let Some(content) = self.native.contentView() {
 				self.shadow_dirty = true;
+
 				self.material_view.setFrame(content.bounds());
 				// Call the resize hook, not setFrame:, so the drawable and GPUI
 				// viewport use the same size. The foreground has one layout owner.
@@ -417,7 +371,7 @@ impl MaterialPanel {
 				self.foreground.setFrameOrigin(NSPoint::new(0., 0.));
 			}
 
-			crate::frame_trace::native_panel_place(started, resize);
+			frame_trace::native_panel_place(started, resize);
 
 			return true;
 		}
@@ -433,15 +387,20 @@ impl MaterialPanel {
 	pub(crate) fn restore_modal_parent_focus(&self) {
 		let Some(main) = MainThreadMarker::new() else { return };
 		let app = NSApplication::sharedApplication(main);
+
 		if !app.isActive() {
 			return;
 		}
+
 		let mut key = app.keyWindow();
+
 		while let Some(window) = key {
 			if ptr::eq(&*window, &*self.native) {
 				self.parent.makeKeyWindow();
+
 				return;
 			}
+
 			key = window.parentWindow();
 		}
 	}
@@ -460,12 +419,15 @@ impl MaterialPanel {
 				f64::from(f32::from(bounds.size.height)),
 			),
 		);
+
 		if self.occlusion_frame != Some(frame) {
 			content.setWantsLayer(true);
+
 			unsafe {
 				let transaction = AnyClass::get(c"CATransaction").expect("QuartzCore");
 				let _: () = objc2::msg_send![transaction, begin];
 				let _: () = objc2::msg_send![transaction, setDisableActions: true];
+
 				if self.occlusion_mask.is_none() {
 					let mask: Retained<AnyObject> =
 						objc2::msg_send![AnyClass::get(c"CALayer").expect("QuartzCore"), layer];
@@ -473,20 +435,25 @@ impl MaterialPanel {
 					let _: () = objc2::msg_send![&*mask, setBackgroundColor: &*color];
 					let layer: Retained<AnyObject> = objc2::msg_send![&*content, layer];
 					let _: () = objc2::msg_send![&*layer, setMask: &*mask];
+
 					self.occlusion_mask = Some(mask);
 				}
+
 				if let Some(mask) = &self.occlusion_mask {
 					let _: () = objc2::msg_send![&**mask, setFrame: frame];
 				}
+
 				let _: () = objc2::msg_send![transaction, commit];
 			}
 			self.occlusion_frame = Some(frame);
 		}
+
 		let window = self.native.frame();
 		let region = NSRect::new(
 			NSPoint::new(window.origin.x + frame.origin.x, window.origin.y + frame.origin.y),
 			frame.size,
 		);
+
 		self.hit_region.move_to(Some(region), &self.native);
 	}
 
@@ -518,6 +485,7 @@ impl MaterialPanel {
 			} else {
 				1.
 			};
+
 		// Only a changed alpha needs an AppKit write. Transcript frames must not
 		// repeatedly update the native window's composition state.
 		if self.applied_opacity.replace(opacity) == opacity {
@@ -533,7 +501,9 @@ impl MaterialPanel {
 	pub(crate) fn conceal_content(&mut self) {
 		self.material_view.setAlphaValue(0.);
 		self.host.setAlphaValue(0.);
+
 		self.presented = false;
+
 		self.native.setHasShadow(false);
 	}
 
@@ -543,16 +513,19 @@ impl MaterialPanel {
 			unsafe {
 				let layer: Option<Retained<AnyObject>> =
 					objc2::msg_send![&*self.material_view, layer];
+
 				if let Some(layer) = layer {
 					for key in ["opacity", "transform.translation.y"] {
 						let _: () = objc2::msg_send![&*layer, removeAnimationForKey: &*NSString::from_str(key)];
 					}
 				}
 			}
+
 			self.conceal_content();
 			// AppKit must keep the window drawable; conceal its content and shadow.
 			self.set_opacity(1.);
 		}
+
 		self.set_visible(true);
 	}
 
@@ -564,32 +537,40 @@ impl MaterialPanel {
 	pub(crate) fn set_open_at_opacity(&mut self, open: bool, opacity: f32) {
 		if !open {
 			self.set_visible(false);
+
 			self.presented = false;
+
 			return;
 		}
+
 		self.prepare_open();
 		self.set_opacity(opacity);
+
 		if !self.presented {
 			self.presented = true;
+
 			self.material_view.setAlphaValue(1.);
 			self.host.setAlphaValue(1.);
 			self.native.setHasShadow(true);
 			self.refresh_shadow();
+
 			// An owner that fades the complete surface must not receive a second
 			// native arrival animation on top of the same transition.
-			if crate::ui_frame::reduced() || opacity < 1. {
+			if ui_frame::reduced() || opacity < 1. {
 				return;
 			}
+
 			unsafe {
 				let layer: Option<Retained<AnyObject>> =
 					objc2::msg_send![&*self.material_view, layer];
 				let Some(layer) = layer else { return };
 				let timing: Retained<AnyObject> = objc2::msg_send![AnyClass::get(c"CAMediaTimingFunction").expect("QuartzCore"), functionWithName: &*NSString::from_str("easeOut")];
+
 				// Keep arrival in the composite layer. Layout and Metal redraws
 				// use the final geometry throughout the presentation animation.
 				for (key, from, to) in [
 					("opacity", 0., 1.),
-					("transform.translation.y", -f64::from(ui_theme::POPOVER_OFFSET), 0.),
+					("transform.translation.y", -f64::from(POPOVER_OFFSET), 0.),
 				] {
 					let key = NSString::from_str(key);
 					let animation: Retained<AnyObject> = objc2::msg_send![AnyClass::get(c"CABasicAnimation").expect("QuartzCore"), animationWithKeyPath: &*key];
@@ -605,6 +586,7 @@ impl MaterialPanel {
 				}
 			}
 		}
+
 		self.refresh_shadow();
 	}
 
@@ -613,6 +595,7 @@ impl MaterialPanel {
 			// Reused popup windows change their rounded contour after Metal resizes.
 			// Rebuild the system shadow once the final foreground has been painted.
 			self.native.invalidateShadow();
+
 			self.shadow_dirty = false;
 		}
 	}
@@ -642,6 +625,7 @@ impl MaterialPanel {
 				} else {
 					let _: () = objc2::msg_send![&*self.native, orderWindow: 1_isize, relativeTo: self.parent.windowNumber()];
 				}
+
 				if self.modal_foreground {
 					self.order_modal_above_siblings();
 				}
@@ -650,13 +634,6 @@ impl MaterialPanel {
 			}
 		}
 		self.visible = visible;
-	}
-}
-
-fn order_below(window: &NSWindow, sibling: isize) {
-	// NSWindowBelow. Relative ordering leaves the window level unchanged.
-	unsafe {
-		let _: () = objc2::msg_send![window, orderWindow: -1_isize, relativeTo: sibling];
 	}
 }
 
@@ -680,82 +657,75 @@ impl Drop for MaterialPanel {
 		}
 	}
 }
+struct MaterialRegistration(AnyWindowHandle);
+impl MaterialRegistration {
+	fn new(window: &Window, material: OwnedMaterial) -> Self {
+		let window = window.window_handle();
 
-fn panel_rect(bounds: Bounds<Pixels>, parent: NSRect, flipped: bool) -> NSRect {
-	let x = parent.origin.x + f64::from(f32::from(bounds.left()));
-	let y = if flipped {
-		parent.origin.y + f64::from(f32::from(bounds.top()))
-	} else {
-		parent.max().y - f64::from(f32::from(bounds.bottom()))
-	};
-	let size = NSSize::new(
-		f64::from(f32::from(bounds.size.width)),
-		f64::from(f32::from(bounds.size.height)),
-	);
+		MATERIAL_OWNERS.with(|owners| owners.borrow_mut().insert(window, material));
 
-	NSRect::new(NSPoint::new(x, y), size)
+		Self(window)
+	}
 }
 
-fn panel_origin_changed(actual: NSPoint, target: NSPoint) -> bool {
-	(actual.x - target.x).abs() > 0.5 || (actual.y - target.y).abs() > 0.5
+impl Drop for MaterialRegistration {
+	fn drop(&mut self) {
+		MATERIAL_OWNERS.with(|owners| owners.borrow_mut().remove(&self.0));
+	}
 }
-
-fn panel_size_changed(actual: NSSize, target: NSSize) -> bool {
-	(actual.width - target.width).abs() > 0.5 || (actual.height - target.height).abs() > 0.5
+#[derive(Default)]
+struct PointerRegion {
+	bounds: Cell<Option<NSRect>>,
+	passive: Cell<bool>,
+	modal_background: Cell<bool>,
+	ignores_events: Cell<Option<bool>>,
 }
+impl PointerRegion {
+	fn apply(&self, window: &NSWindow) {
+		let outside = self.bounds.get().is_some_and(|region| {
+			let cursor = unsafe {
+				objc2::msg_send![AnyClass::get(c"NSEvent").expect("AppKit"), mouseLocation]
+			};
+			let cursor: NSPoint = cursor;
 
-fn route_side_buttons(
-	window: &Retained<NSWindow>,
-	foreground: &Retained<NSView>,
-	hit_region: Rc<PointerRegion>,
-) -> Option<Retained<AnyObject>> {
-	let number = window.windowNumber();
-	let window = window.clone();
-	let foreground = foreground.clone();
-	let handler = RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
-		unsafe {
-			if hit_region.bounds.get().is_some() {
-				hit_region.apply(&window);
-			}
-			let target: isize = objc2::msg_send![event, windowNumber];
-			let button: isize = objc2::msg_send![event, buttonNumber];
-			if target != number || hit_region.modal_background.get() || ![3, 4].contains(&button) {
-				return event;
-			}
-			let kind: NSEventType = objc2::msg_send![event, type];
-			// Deliver to GPUI before the material's native responder chain. GPUI
-			// keeps the navigation policy; consuming here prevents a second delivery.
-			if kind == NSEventType::OtherMouseDown {
-				let _: () = objc2::msg_send![&*foreground, otherMouseDown: event];
-			} else {
-				let _: () = objc2::msg_send![&*foreground, otherMouseUp: event];
-			}
-			ptr::null_mut()
+			cursor.x < region.origin.x
+				|| cursor.x >= region.origin.x + region.size.width
+				|| cursor.y < region.origin.y
+				|| cursor.y >= region.origin.y + region.size.height
+		});
+		let ignores_events = self.passive.get() || self.modal_background.get() || outside;
+
+		if self.ignores_events.replace(Some(ignores_events)) != Some(ignores_events) {
+			window.setIgnoresMouseEvents(ignores_events);
 		}
-	});
-	unsafe {
-		Some(objc2::msg_send![
-			AnyClass::get(c"NSEvent")?,
-			addLocalMonitorForEventsMatchingMask: (NSEventMask::OtherMouseDown | NSEventMask::OtherMouseUp | NSEventMask::MouseMoved | NSEventMask::LeftMouseDown),
-			handler: &*handler
-		])
+	}
+
+	fn move_to(&self, bounds: Option<NSRect>, window: &NSWindow) {
+		self.bounds.set(bounds);
+		self.apply(window);
 	}
 }
 
-// AppKit derives the window shadow from the outer content view, not from its
-// rounded material child. Keep both contours identical, including island resizing.
-fn clip_rounded_view(content: &NSView, radius: f64) {
-	content.setWantsLayer(true);
-	unsafe {
-		let layer: Retained<AnyObject> = objc2::msg_send![content, layer];
-		let _: () = objc2::msg_send![&*layer, setCornerRadius: radius];
-		let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
-	}
+/// Resolve the screen's visible bounds in the parent's flipped GPUI coordinates.
+pub(crate) fn hover_viewport(window: &Window) -> Option<Bounds<Pixels>> {
+	let window = native(window)?;
+	let content = window.contentView()?;
+	let visible = window.convertRectFromScreen(window.screen()?.visibleFrame());
+
+	Some(Bounds::new(
+		gpui::point(
+			gpui::px(visible.origin.x as f32),
+			gpui::px(
+				(content.bounds().size.height - visible.origin.y - visible.size.height) as f32,
+			),
+		),
+		gpui::size(gpui::px(visible.size.width as f32), gpui::px(visible.size.height as f32)),
+	))
 }
 
 pub(crate) fn material_class(material: Material) -> Option<&'static AnyClass> {
 	match material {
-		Material::Thin if super::native_bridge::material_available() =>
+		Material::Thin if native_bridge::material_available() =>
 			AnyClass::get(c"DecodexThinMaterialView"),
 		Material::Thin => None,
 		Material::ClassicGlass => Some(NSVisualEffectView::class()),
@@ -773,6 +743,7 @@ pub(crate) fn create_surface(
 ) -> Option<Retained<NSView>> {
 	if material == Material::ClassicGlass {
 		let effect = NSVisualEffectView::new(MainThreadMarker::new()?);
+
 		effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
 		effect.setMaterial(match role {
 			Surface::Window => NSVisualEffectMaterial::UnderWindowBackground,
@@ -784,11 +755,14 @@ pub(crate) fn create_surface(
 			NSAutoresizingMaskOptions::ViewWidthSizable
 				| NSAutoresizingMaskOptions::ViewHeightSizable,
 		);
+
 		if radius > 0. {
 			clip_rounded_view(&effect, radius);
 		}
+
 		return Some(Retained::into_super(effect));
 	}
+
 	let class = material_class(material)?;
 
 	unsafe {
@@ -801,66 +775,8 @@ pub(crate) fn create_surface(
 	}
 }
 
-fn set_surface_radius(view: &NSView, material: Material, radius: f64) {
-	if material == Material::ClassicGlass {
-		clip_rounded_view(view, radius);
-	} else {
-		unsafe {
-			let _: () = objc2::msg_send![view, setCornerRadius: radius];
-		}
-	}
-}
-
-fn set_surface_content(view: &NSView, material: Material, host: &NSView, attached: bool) {
-	if material == Material::ClassicGlass {
-		if attached {
-			host.setFrame(view.bounds());
-			view.addSubview(host);
-		} else {
-			host.removeFromSuperview();
-		}
-	} else {
-		unsafe {
-			let _: () = objc2::msg_send![view, setContentView: attached.then_some(host)];
-		}
-	}
-}
-
 pub(crate) fn apply_classic_blur(view: &NSView, surface: Surface) {
 	set_classic_blur(view, surface.classic_blur());
-}
-
-fn set_classic_blur(view: &NSView, blur: ClassicBlur) {
-	let Some(effect) = view.downcast_ref::<NSVisualEffectView>() else { return };
-	let soft = blur == ClassicBlur::Soft;
-	if effect.maskImage().is_some() == soft {
-		return;
-	}
-	// AppKit applies this mask to the effect alone. The input and its controls
-	// keep their opacity while more of the background shows through on Soft.
-	let mask = soft.then(|| {
-		let draw = RcBlock::new(|rect: NSRect| {
-			NSColor::whiteColor().colorWithAlphaComponent(0.7).setFill();
-			NSRectFill(rect);
-			Bool::YES
-		});
-		NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(1., 1.), false, &draw)
-	});
-	effect.setMaskImage(mask.as_deref());
-}
-
-fn classic_effect(view: &NSView) -> Option<&NSVisualEffectView> {
-	let effect = view.downcast_ref::<NSVisualEffectView>()?;
-	matches!(
-		effect.material(),
-		NSVisualEffectMaterial::UnderWindowBackground | NSVisualEffectMaterial::Popover
-	)
-	.then_some(effect)
-}
-
-fn material_container(window: &Window) -> Option<Retained<NSView>> {
-	let foreground = view(window)?;
-	inline::material_container(&foreground).or_else(|| foreground.window()?.contentView())
 }
 
 pub(crate) fn observed_material(window: &Window) -> Option<&'static str> {
@@ -870,6 +786,7 @@ pub(crate) fn observed_material(window: &Window) -> Option<&'static str> {
 		if classic_effect(&view).is_some() {
 			return Some("classic-glass");
 		}
+
 		for (name, label) in
 			[(c"DecodexThinMaterialView", "thin"), (c"NSGlassEffectView", "liquid-glass")]
 		{
@@ -902,10 +819,13 @@ pub(crate) fn observed_style(window: &Window) -> Option<isize> {
 pub(crate) fn observed_tint(window: &Window) -> Option<bool> {
 	let content = material_container(window)?;
 	let class = AnyClass::get(c"NSGlassEffectView")?;
+
 	content.subviews().iter().find_map(|view| unsafe {
 		let glass: bool = objc2::msg_send![&*view, isKindOfClass: class];
+
 		glass.then(|| {
 			let tint: Option<Retained<AnyObject>> = objc2::msg_send![&*view, tintColor];
+
 			tint.is_some()
 		})
 	})
@@ -957,6 +877,7 @@ pub(crate) fn observed_rendering(window: &Window) -> Option<Value> {
 				let mask: Option<Retained<AnyObject>> = objc2::msg_send![&*layer, mask];
 				let mask_frame = mask.map(|mask| {
 					let frame: NSRect = objc2::msg_send![&*mask, frame];
+
 					[frame.origin.x, frame.origin.y, frame.size.width, frame.size.height]
 				});
 
@@ -1044,17 +965,182 @@ pub(crate) fn apply_window_glass_style(glass: &NSView) {
 	set_glass_style(glass, GlassScope::Window.configured());
 }
 
+/// Reduced transparency keeps selection menus readable with the flat material.
+fn popover_material() -> Material {
+	let requested = Surface::Popover.material();
+
+	if material_class(requested).is_none() { Material::Thin } else { requested }
+}
+
+fn has_material_owner(window: &Window, material: OwnedMaterial) -> bool {
+	MATERIAL_OWNERS.with(|owners| owners.borrow().get(&window.window_handle()) == Some(&material))
+}
+
+fn order_below(window: &NSWindow, sibling: isize) {
+	// NSWindowBelow. Relative ordering leaves the window level unchanged.
+	unsafe {
+		let _: () = objc2::msg_send![window, orderWindow: -1_isize, relativeTo: sibling];
+	}
+}
+
+fn panel_rect(bounds: Bounds<Pixels>, parent: NSRect, flipped: bool) -> NSRect {
+	let x = parent.origin.x + f64::from(f32::from(bounds.left()));
+	let y = if flipped {
+		parent.origin.y + f64::from(f32::from(bounds.top()))
+	} else {
+		parent.max().y - f64::from(f32::from(bounds.bottom()))
+	};
+	let size = NSSize::new(
+		f64::from(f32::from(bounds.size.width)),
+		f64::from(f32::from(bounds.size.height)),
+	);
+
+	NSRect::new(NSPoint::new(x, y), size)
+}
+
+fn panel_origin_changed(actual: NSPoint, target: NSPoint) -> bool {
+	(actual.x - target.x).abs() > 0.5 || (actual.y - target.y).abs() > 0.5
+}
+
+fn panel_size_changed(actual: NSSize, target: NSSize) -> bool {
+	(actual.width - target.width).abs() > 0.5 || (actual.height - target.height).abs() > 0.5
+}
+
+fn route_side_buttons(
+	window: &Retained<NSWindow>,
+	foreground: &Retained<NSView>,
+	hit_region: Rc<PointerRegion>,
+) -> Option<Retained<AnyObject>> {
+	let number = window.windowNumber();
+	let window = window.clone();
+	let foreground = foreground.clone();
+	let handler = RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
+		unsafe {
+			if hit_region.bounds.get().is_some() {
+				hit_region.apply(&window);
+			}
+
+			let target: isize = objc2::msg_send![event, windowNumber];
+			let button: isize = objc2::msg_send![event, buttonNumber];
+
+			if target != number || hit_region.modal_background.get() || ![3, 4].contains(&button) {
+				return event;
+			}
+
+			let kind: NSEventType = objc2::msg_send![event, type];
+
+			// Deliver to GPUI before the material's native responder chain. GPUI
+			// keeps the navigation policy; consuming here prevents a second delivery.
+			if kind == NSEventType::OtherMouseDown {
+				let _: () = objc2::msg_send![&*foreground, otherMouseDown: event];
+			} else {
+				let _: () = objc2::msg_send![&*foreground, otherMouseUp: event];
+			}
+
+			ptr::null_mut()
+		}
+	});
+
+	unsafe {
+		Some(objc2::msg_send![
+			AnyClass::get(c"NSEvent")?,
+			addLocalMonitorForEventsMatchingMask: (NSEventMask::OtherMouseDown | NSEventMask::OtherMouseUp | NSEventMask::MouseMoved | NSEventMask::LeftMouseDown),
+			handler: &*handler
+		])
+	}
+}
+
+// AppKit derives the window shadow from the outer content view, not from its
+// rounded material child. Keep both contours identical, including island resizing.
+fn clip_rounded_view(content: &NSView, radius: f64) {
+	content.setWantsLayer(true);
+
+	unsafe {
+		let layer: Retained<AnyObject> = objc2::msg_send![content, layer];
+		let _: () = objc2::msg_send![&*layer, setCornerRadius: radius];
+		let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
+	}
+}
+
+fn set_surface_radius(view: &NSView, material: Material, radius: f64) {
+	if material == Material::ClassicGlass {
+		clip_rounded_view(view, radius);
+	} else {
+		unsafe {
+			let _: () = objc2::msg_send![view, setCornerRadius: radius];
+		}
+	}
+}
+
+fn set_surface_content(view: &NSView, material: Material, host: &NSView, attached: bool) {
+	if material == Material::ClassicGlass {
+		if attached {
+			host.setFrame(view.bounds());
+			view.addSubview(host);
+		} else {
+			host.removeFromSuperview();
+		}
+	} else {
+		unsafe {
+			let _: () = objc2::msg_send![view, setContentView: attached.then_some(host)];
+		}
+	}
+}
+
+fn set_classic_blur(view: &NSView, blur: ClassicBlur) {
+	let Some(effect) = view.downcast_ref::<NSVisualEffectView>() else { return };
+	let soft = blur == ClassicBlur::Soft;
+
+	if effect.maskImage().is_some() == soft {
+		return;
+	}
+
+	// AppKit applies this mask to the effect alone. The input and its controls
+	// keep their opacity while more of the background shows through on Soft.
+	let mask = soft.then(|| {
+		let draw = RcBlock::new(|rect: NSRect| {
+			NSColor::whiteColor().colorWithAlphaComponent(0.7).setFill();
+
+			NSRectFill(rect);
+
+			Bool::YES
+		});
+
+		NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(1., 1.), false, &draw)
+	});
+
+	effect.setMaskImage(mask.as_deref());
+}
+
+fn classic_effect(view: &NSView) -> Option<&NSVisualEffectView> {
+	let effect = view.downcast_ref::<NSVisualEffectView>()?;
+
+	matches!(
+		effect.material(),
+		NSVisualEffectMaterial::UnderWindowBackground | NSVisualEffectMaterial::Popover
+	)
+	.then_some(effect)
+}
+
+fn material_container(window: &Window) -> Option<Retained<NSView>> {
+	let foreground = view(window)?;
+
+	inline::material_container(&foreground).or_else(|| foreground.window()?.contentView())
+}
+
 fn set_glass_style(glass: &NSView, style: GlassStyle) {
 	let requested = isize::from(style == GlassStyle::Clear);
+
 	unsafe {
 		let style: isize = objc2::msg_send![glass, style];
+
 		if style != requested {
 			let _: () = objc2::msg_send![glass, setStyle: requested];
 		}
 	}
 }
 
-fn set_surface_tint(view: &NSView, color: Option<gpui::Rgba>) {
+fn set_surface_tint(view: &NSView, color: Option<Rgba>) {
 	let tint = color.map(|color| {
 		NSColor::colorWithSRGBRed_green_blue_alpha(
 			f64::from(color.r),
@@ -1063,6 +1149,7 @@ fn set_surface_tint(view: &NSView, color: Option<gpui::Rgba>) {
 			f64::from(color.a),
 		)
 	});
+
 	unsafe {
 		let _: () = objc2::msg_send![view, setTintColor: tint.as_deref()];
 	}

@@ -1,7 +1,13 @@
 //! Exercise the public branch commands against an explicitly prepared native app-server.
-use std::{collections::HashSet, ffi::OsStr, path::Path, sync::atomic::AtomicUsize};
+use std::{
+	collections::HashSet,
+	ffi::{OsStr, OsString},
+	path::Path,
+	sync::{Mutex, atomic::AtomicUsize},
+};
 
 use serde_json::Value;
+use tempfile::TempDir;
 use tokio::net::TcpListener;
 
 use crate::account_launch::agent_process::native_tests::{
@@ -11,7 +17,7 @@ use crate::account_launch::agent_process::native_tests::{
 	},
 	env, fs, time,
 };
-use decodex_codex::app_server_client::{AppServerClient, ThreadForkBoundary};
+use decodex_codex::app_server_client::{AppServerClient, ClientError, ThreadForkBoundary};
 use decodex_protocol::{
 	AgentDispatchStateDto, AgentSnapshotResult, AttachedBranchesResult, HistoryText,
 	PromptForkBoundary, PromptForkPhase, PromptForkResult,
@@ -261,124 +267,208 @@ async fn installed_saved_provider_continuation_and_fork_survive_default_changes(
 	let mut counts = Vec::new();
 	let mut inputs = Vec::new();
 	let mut addresses = Vec::new();
+
 	for _ in 0..2 {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+
 		addresses.push(listener.local_addr().unwrap());
+
 		let count = Arc::new(AtomicUsize::new(0));
-		let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+		let bodies = Arc::new(Mutex::new(Vec::new()));
+
 		backends.push(tokio::spawn(native_tests::serve_fixture(listener, count.clone(), None, Some(bodies.clone()), None, |_| serde_json::json!({"type":"message","role":"assistant","id":"answer","content":[{"type":"output_text","text":"Done"}]}))));
 		counts.push(count);
 		inputs.push(bodies);
 	}
+
 	let config = format!(
 		"model=\"gpt-5.6-sol\"\nmodel_provider=\"original\"\n[model_providers.original]\nname=\"Original\"\nbase_url=\"http://{}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n[model_providers.current]\nname=\"Current\"\nbase_url=\"http://{}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n",
 		addresses[0], addresses[1]
 	);
+
 	fs::write(home.path().join("config.toml"), &config).unwrap();
+
 	let mut session = NativeSession::start(&binary, home.path());
 	let started = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.unwrap();
 	let source = started["thread"]["id"].as_str().unwrap().to_owned();
 	let turn = session.client.request("turn/start",serde_json::json!({"threadId":source,"input":[{"type":"text","text":"Remember the original context: orchid."}]})).await.unwrap()["turn"]["id"].as_str().unwrap().to_owned();
+
 	wait_provider_turn(&mut session, &source).await;
 	drop(session);
+
 	fs::write(
 		home.path().join("config.toml"),
 		config.replacen("model_provider=\"original\"", "model_provider=\"current\"", 1),
 	)
 	.unwrap();
-	let mut session = NativeSession::start(&binary, home.path());
-	let resumed = session
-		.client
-		.thread_resume(serde_json::json!({"threadId":source,"excludeTurns":true}))
-		.await
-		.expect("resume on the saved provider after changing the default");
-	assert_eq!(resumed["modelProvider"], "original");
-	assert!(session.client.provider_mismatch(&source).is_none());
-	assert_eq!(counts[0].load(Ordering::Acquire), 1, "resume must not infer");
-	assert_eq!(counts[1].load(Ordering::Acquire), 0);
 
-	// A changed default is not native authority for an explicit recovery fork.
-	let recovery = session
-		.client
-		.fork_thread_with_provider(
-			&source,
-			ThreadForkBoundary::AfterTurn(&turn),
-			session.client.thread_settings_guard(&source).unwrap(),
-			Some("current"),
-		)
-		.await;
-	assert!(matches!(recovery, Err(decodex_codex::app_server_client::ClientError::StaleHistory)));
-	assert_eq!(counts[0].load(Ordering::Acquire), 1);
-	assert_eq!(counts[1].load(Ordering::Acquire), 0);
-
-	session.client.turn_start(serde_json::json!({"threadId":source,"input":[{"type":"text","text":"Continue the original conversation on its saved provider."}]})).await.unwrap();
-	wait_provider_turn(&mut session, &source).await;
-	assert_eq!(counts[0].load(Ordering::Acquire), 2);
-	assert_eq!(
-		counts[1].load(Ordering::Acquire),
-		0,
-		"saved continuation must not switch providers"
-	);
-	let input = inputs[0].lock().unwrap().last().unwrap()["input"].to_string();
-	assert!(input.contains("orchid"));
-	assert!(input.contains("Continue the original conversation"));
-	let history = session.client.thread_turns_since(&source, None).await.unwrap();
-	let fork = session
-		.client
-		.fork_thread_with_provider(
-			&source,
-			ThreadForkBoundary::AfterTurn(&turn),
-			session.client.thread_settings_guard(&source).unwrap(),
-			None,
-		)
-		.await
-		.unwrap();
-	let target = fork["thread"]["id"].as_str().unwrap().to_owned();
-	assert_eq!(fork["modelProvider"], "original");
-	assert_eq!(fork["thread"]["forkedFromId"], source);
-	assert_eq!(counts[0].load(Ordering::Acquire), 2);
-	assert_eq!(counts[1].load(Ordering::Acquire), 0, "creating a branch must not infer");
-	assert_eq!(session.client.thread_turns_since(&source, None).await.unwrap(), history);
-	assert!(session.client.refresh_provider_mismatch(&source).await.unwrap().is_none());
-	drop(session);
-	let mut restarted = NativeSession::start(&binary, home.path());
-	let resumed = restarted
-		.client
-		.thread_resume(serde_json::json!({"threadId":target,"excludeTurns":true}))
-		.await
-		.unwrap();
-	assert_eq!(resumed["modelProvider"], "original");
-	restarted.client.request("turn/start",serde_json::json!({"threadId":target,"input":[{"type":"text","text":"Continue the branch on its saved provider."}]})).await.unwrap();
-	wait_provider_turn(&mut restarted, &target).await;
-	assert_eq!(counts[0].load(Ordering::Acquire), 3);
-	assert_eq!(counts[1].load(Ordering::Acquire), 0);
-	let input = inputs[0].lock().unwrap().last().unwrap()["input"].to_string();
-	assert!(input.contains("orchid"));
-	assert!(input.contains("Continue the branch on its saved provider."));
-	assert!(
-		!input.contains("Continue the original conversation"),
-		"fork must retain only the selected prefix"
-	);
-	assert_eq!(restarted.client.thread_turns_since(&source, None).await.unwrap(), history);
-
-	let fresh = restarted.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.unwrap();
-	assert_eq!(fresh["modelProvider"], "current", "new conversations use the new default");
-	assert_eq!(counts[0].load(Ordering::Acquire), 3);
-	assert_eq!(counts[1].load(Ordering::Acquire), 0, "creating a new conversation must not infer");
-	drop(restarted);
+	let session = NativeSession::start(&binary, home.path());
+	let history =
+		verify_restarted_provider(&binary, &home, counts, inputs, &source, turn, session).await;
 	let restored = NativeSession::start(&binary, home.path());
 	let final_resume = restored
 		.client
 		.thread_resume(serde_json::json!({"threadId":source,"excludeTurns":true}))
 		.await
 		.unwrap();
+
 	assert_eq!(final_resume["modelProvider"], "original");
 	assert_eq!(restored.client.thread_turns_since(&source, None).await.unwrap(), history);
 
 	drop(restored);
+
 	for backend in backends {
 		backend.abort();
 	}
+}
+
+async fn verify_restarted_provider(
+	binary: &OsString,
+	home: &TempDir,
+	counts: Vec<Arc<AtomicUsize>>,
+	inputs: Vec<Arc<Mutex<Vec<Value>>>>,
+	source: &String,
+	turn: String,
+	mut session: NativeSession,
+) -> Vec<Value> {
+	let resumed = session
+		.client
+		.thread_resume(serde_json::json!({"threadId":*source,"excludeTurns":true}))
+		.await
+		.expect("resume on the saved provider after changing the default");
+
+	assert_eq!(resumed["modelProvider"], "original");
+	assert!(session.client.provider_mismatch(source).is_none());
+	assert_eq!(counts[0].load(Ordering::Acquire), 1, "resume must not infer");
+	assert_eq!(counts[1].load(Ordering::Acquire), 0);
+
+	verify_saved_provider(&mut session, &counts, source, &turn).await;
+
+	let input =
+		inputs[0].lock().expect("lock provider inputs").last().expect("captured provider request")
+			["input"]
+			.to_string();
+
+	assert!(input.contains("orchid"));
+	assert!(input.contains("Continue the original conversation"));
+
+	let history =
+		session.client.thread_turns_since(source, None).await.expect("read the source turn");
+	let fork = session
+		.client
+		.fork_thread_with_provider(
+			source,
+			ThreadForkBoundary::AfterTurn(&turn),
+			session.client.thread_settings_guard(source).expect("read fork settings"),
+			None,
+		)
+		.await
+		.expect("fork the provider thread");
+	let target = fork["thread"]["id"].as_str().expect("fork thread ID").to_owned();
+
+	assert_eq!(fork["modelProvider"], "original");
+	assert_eq!(fork["thread"]["forkedFromId"], *source);
+	assert_eq!(counts[0].load(Ordering::Acquire), 2);
+	assert_eq!(counts[1].load(Ordering::Acquire), 0, "creating a branch must not infer");
+	assert_eq!(
+		session
+			.client
+			.thread_turns_since(source, None)
+			.await
+			.expect("read the source after the fork"),
+		history
+	);
+	assert!(
+		session
+			.client
+			.refresh_provider_mismatch(source)
+			.await
+			.expect("refresh the provider mismatch")
+			.is_none()
+	);
+
+	drop(session);
+
+	let mut restarted = NativeSession::start(binary, home.path());
+	let resumed = restarted
+		.client
+		.thread_resume(serde_json::json!({"threadId":target,"excludeTurns":true}))
+		.await
+		.expect("resume the source thread");
+
+	assert_eq!(resumed["modelProvider"], "original");
+
+	restarted.client.request("turn/start",serde_json::json!({"threadId":target,"input":[{"type":"text","text":"Continue the branch on its saved provider."}]})).await.expect("start the resumed turn");
+
+	wait_provider_turn(&mut restarted, &target).await;
+
+	assert_eq!(counts[0].load(Ordering::Acquire), 3);
+	assert_eq!(counts[1].load(Ordering::Acquire), 0);
+
+	let input = inputs[0]
+		.lock()
+		.expect("lock resumed inputs")
+		.last()
+		.expect("captured resumed request")["input"]
+		.to_string();
+
+	assert!(input.contains("orchid"));
+	assert!(input.contains("Continue the branch on its saved provider."));
+	assert!(
+		!input.contains("Continue the original conversation"),
+		"fork must retain only the selected prefix"
+	);
+	assert_eq!(
+		restarted
+			.client
+			.thread_turns_since(source, None)
+			.await
+			.expect("read turns after the restart"),
+		history
+	);
+
+	let fresh = restarted.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"never","sandbox":"read-only"})).await.expect("start a new thread");
+
+	assert_eq!(fresh["modelProvider"], "current", "new conversations use the new default");
+	assert_eq!(counts[0].load(Ordering::Acquire), 3);
+	assert_eq!(counts[1].load(Ordering::Acquire), 0, "creating a new conversation must not infer");
+
+	drop(restarted);
+
+	history
+}
+
+async fn verify_saved_provider(
+	session: &mut NativeSession,
+	counts: &[Arc<AtomicUsize>],
+	source: &str,
+	turn: &str,
+) {
+	// A changed default is not native authority for an explicit recovery fork.
+	let recovery = session
+		.client
+		.fork_thread_with_provider(
+			source,
+			ThreadForkBoundary::AfterTurn(turn),
+			session.client.thread_settings_guard(source).expect("read source settings"),
+			Some("current"),
+		)
+		.await;
+
+	assert!(matches!(recovery, Err(decodex_codex::app_server_client::ClientError::StaleHistory)));
+	assert_eq!(counts[0].load(Ordering::Acquire), 1);
+	assert_eq!(counts[1].load(Ordering::Acquire), 0);
+
+	session.client.turn_start(serde_json::json!({"threadId":source,"input":[{"type":"text","text":"Continue the original conversation on its saved provider."}]})).await.expect("start the source turn");
+
+	wait_provider_turn(session, source).await;
+
+	assert_eq!(counts[0].load(Ordering::Acquire), 2);
+	assert_eq!(
+		counts[1].load(Ordering::Acquire),
+		0,
+		"saved continuation must not switch providers"
+	);
 }
 
 async fn wait_provider_turn(session: &mut NativeSession, thread: &str) {
@@ -403,7 +493,7 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("native fork fixture");
 	let address = listener.local_addr().expect("native fork fixture");
 	let requests = Arc::new(AtomicUsize::new(0));
-	let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+	let bodies = Arc::new(Mutex::new(Vec::new()));
 	let backend = tokio::spawn(native_tests::serve_fixture(
 		listener,
 		requests.clone(),
@@ -424,7 +514,9 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 	time::timeout(Duration::from_secs(30), async {
 		let client = &session.client;
 		let started = client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":history_mode,"approvalPolicy":"on-request","permissions":":workspace","runtimeWorkspaceRoots":roots})).await.expect("native fork fixture");
+
 		assert_eq!(started["runtimeWorkspaceRoots"], roots);
+
 		let thread = started["thread"]["id"].as_str().expect("native fork fixture");
 		let turn = client.request("turn/start", serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Reply Done"}]})).await.expect("native fork fixture");
 
@@ -444,10 +536,13 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 			let turn = turn["turn"]["id"].as_str().expect("native fork fixture");
 			let boundary = match mode { 0 => ThreadForkBoundary::BeforeInput(turn), 1 => ThreadForkBoundary::AfterTurn(turn), _ => ThreadForkBoundary::AttachedAfterTurn(turn) };
 			let result = client.fork_thread_at_boundary(thread, boundary, client.thread_settings_guard(thread).expect("native fork fixture")).await;
+
 			if history_mode == "legacy" && mode == 2 {
-				assert!(matches!(result, Err(decodex_codex::app_server_client::ClientError::Remote(error)) if error.code == -32600), "native attachment requires a paginated source");
+				assert!(matches!(result, Err(decodex_codex::app_server_client::ClientError::Remote(error)) if error.code == -32_600), "native attachment requires a paginated source");
+
 				continue;
 			}
+
 			let fork = result.expect("native fork fixture");
 
 			assert_eq!(fork["modelProvider"], "fixture");
@@ -472,22 +567,38 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 
 	drop(session);
 
-	let (parent, fork, is_attached) = attached.expect("native fork fixture");
+	let fork_identity = attached.expect("native fork fixture");
+
 	// Fork identity survives changing defaults. Cold resume follows native provider admission.
 	fs::write(home.path().join("config.toml"), &config).expect("restore original provider");
+
 	let mut restarted = NativeSession::start(binary, home.path());
 
+	verify_restarted_fork(&mut restarted, fork_identity, roots, &requests, &bodies).await;
+	drop(restarted);
+
+	backend.abort();
+}
+
+async fn verify_restarted_fork(
+	restarted: &mut NativeSession,
+	(parent, fork, is_attached): (String, String, bool),
+	roots: Value,
+	requests: &AtomicUsize,
+	bodies: &Mutex<Vec<Value>>,
+) {
 	time::timeout(Duration::from_secs(30), async {
 		let client = &restarted.client;
 		let count = requests.load(Ordering::Acquire);
 		let resumed = client.thread_resume(serde_json::json!({"threadId":fork,"excludeTurns":true})).await.unwrap_or_else(|error| match error {
-			decodex_codex::app_server_client::ClientError::Remote(error) => panic!("isolated native fork resume: {}", error.message),
+			ClientError::Remote(error) => panic!("isolated native fork resume: {}", error.message),
 			error => panic!("isolated native fork resume: {error:?}"),
 		});
 
 		assert_eq!(resumed["modelProvider"], "fixture");
 		assert_eq!(resumed["runtimeWorkspaceRoots"], roots);
 		assert_eq!(client.thread_archive_state(&fork).await.expect("native fork fixture"), decodex_codex::app_server_client::ThreadArchiveState::Active);
+
 		if is_attached {
 			assert!(client.request("thread/delete",serde_json::json!({"threadId":parent})).await.is_err(), "native parent deletion must retain attached children");
 		}
@@ -516,15 +627,13 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 		}
 
 		assert_eq!(requests.load(Ordering::Acquire),count+1);
+
 		let input = bodies.lock().expect("native fork request bodies").last().expect("continued fork request")["input"].to_string();
+
 		assert!(input.contains("Reply Done"), "the model must retain the source context");
 		assert!(input.contains("Explicitly continue this attached branch"));
 		assert_eq!(client.thread_turns_since(&parent,None).await.expect("native fork fixture").len(),1,"branch input must preserve the original history");
 	}).await.expect("native fork fixture");
-
-	drop(restarted);
-
-	backend.abort();
 }
 
 async fn assert_fork_lineage(

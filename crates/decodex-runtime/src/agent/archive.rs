@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use tokio::time;
 
-use crate::agent::{AgentCoordinator, AgentError, ClientError};
+use crate::agent::{AgentCoordinator, AgentDispatchState, AgentError, ClientError};
 use decodex_codex::app_server_client::ThreadArchiveState;
 
 impl AgentCoordinator {
@@ -19,8 +19,10 @@ impl AgentCoordinator {
 			if !self.store.managed_conversation_ids(work.into()).await?.is_empty() {
 				return Err(AgentError::HasManagedConversations);
 			}
+
 			self.archive_conversation(work, thread).await?;
 		}
+
 		self.delete_archived_thread(work, thread).await
 	}
 
@@ -32,9 +34,10 @@ impl AgentCoordinator {
 		thread: &str,
 	) -> Result<(), AgentError> {
 		let item = self.store.get_agent_work_item(work.into()).await?;
+
 		if item.codex_thread_id.as_deref() != Some(thread)
 			|| item.active_turn_id.is_some()
-			|| item.dispatch_state != super::AgentDispatchState::Idle
+			|| item.dispatch_state != AgentDispatchState::Idle
 			|| !self
 				.store
 				.can_access_account_thread(
@@ -48,6 +51,7 @@ impl AgentCoordinator {
 				"The conversation changed or is still running.".into(),
 			));
 		}
+
 		match self.client.thread_archive_state(thread).await? {
 			ThreadArchiveState::Archived => {},
 			ThreadArchiveState::Active => {
@@ -56,6 +60,7 @@ impl AgentCoordinator {
 					self.client.request("thread/archive", serde_json::json!({"threadId":thread})),
 				)
 				.await;
+
 				match self.client.thread_archive_state(thread).await? {
 					ThreadArchiveState::Archived => {},
 					ThreadArchiveState::Active
@@ -66,8 +71,10 @@ impl AgentCoordinator {
 			},
 			_ => return Err(AgentError::Rejected("The conversation is unavailable.".into())),
 		}
+
 		self.store.retire_archived_agent_threads(vec![thread.into()]).await?;
 		self.loaded_threads.remove(thread);
+
 		Ok(())
 	}
 
@@ -80,7 +87,9 @@ impl AgentCoordinator {
 		if self.store.agent_thread_is_deleted(work.into(), thread.into()).await? {
 			return Ok(());
 		}
+
 		let generation = self.native_generation.as_ref().map(|g| g.as_str().to_owned());
+
 		if !self
 			.store
 			.can_access_account_thread(work.into(), thread.into(), generation.clone())
@@ -88,7 +97,9 @@ impl AgentCoordinator {
 		{
 			return Err(AgentError::Rejected("The conversation binding changed.".into()));
 		}
+
 		let existing = self.store.agent_thread_deletion_plan(work.into(), thread.into()).await?;
+
 		if existing.is_none()
 			&& self.client.thread_archive_state(thread).await? != ThreadArchiveState::Archived
 		{
@@ -97,22 +108,29 @@ impl AgentCoordinator {
 		if !self.store.can_access_account_thread(work.into(), thread.into(), generation).await? {
 			return Err(AgentError::Rejected("The conversation binding changed.".into()));
 		}
+
 		let targets = self.store.request_agent_thread_deletion(work.into(), thread.into()).await?;
+
 		for target in targets {
 			if self.client.archived_thread_absent(&target).await? {
 				continue;
 			}
+
 			self.loaded_threads.remove(&target);
+
 			if let Err(error) = self.client.thread_delete(&target).await
 				&& !self.client.archived_thread_absent(&target).await.unwrap_or(false)
 			{
 				if matches!(error, ClientError::Remote(_)) {
 					return Err(super::thread_mutation_error(error, &target));
 				}
+
 				return Err(AgentError::UnknownDispatch);
 			}
 		}
+
 		self.store.confirm_agent_thread_deletion(thread.into()).await?;
+
 		Ok(())
 	}
 

@@ -1,30 +1,75 @@
 //! Compact feedback for a first read. Refreshes with retained content stay quiet.
-use crate::ui_theme::typography;
 use std::{
 	cell::RefCell,
+	f32::consts::TAU,
 	rc::Rc,
 	time::{Duration, Instant},
 };
 
 use gpui::{
-	self, AnyElement, App, Div, IntoElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
-	Stateful, Window,
+	self, AnyElement, App, DecorationRun, Div, IntoElement, LineLayout, Pixels, RenderOnce, Role,
+	ScrollHandle, SharedString, Stateful, Svg, TextAlign, Transformation, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
 	},
 };
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{
 	ui_cloudlet::{Indicator, State},
 	ui_motion,
-	ui_theme::{self, TEXT_MUTED},
+	ui_theme::{self, INFO, PROCESS_ICON_SIZE, TEXT, TEXT_MUTED, typography},
 };
 
 const LOADING_FADE_DELAY: Duration = Duration::from_millis(120);
 const HISTORY_FEEDBACK_DELAY: Duration = Duration::from_millis(250);
 const HISTORY_FEEDBACK_FADE: f32 = 0.12;
 const HISTORY_HANDOFF: f32 = 0.16;
+
+/// One clock for the first workspace reveal, including the native composer window.
+#[derive(Default)]
+pub(crate) enum WorkspaceArrival {
+	#[default]
+	Initial,
+	Waiting(Instant),
+	Revealing(Instant),
+	Ready,
+}
+impl WorkspaceArrival {
+	pub(crate) fn observe(&mut self, ready: bool) {
+		self.observe_at(ready, Instant::now());
+	}
+
+	fn observe_at(&mut self, ready: bool, now: Instant) {
+		match (&*self, ready) {
+			(Self::Waiting(_), false) | (Self::Revealing(_) | Self::Ready, true) => {},
+			(_, false) => *self = Self::Waiting(now),
+			(Self::Waiting(since), true) if now.duration_since(*since) >= LOADING_FADE_DELAY =>
+				*self = Self::Revealing(now),
+			(_, true) => *self = Self::Ready,
+		}
+	}
+
+	pub(crate) fn progress(&self, delay: f32) -> f32 {
+		self.progress_at(Instant::now(), delay, ui_motion::reduced())
+	}
+
+	fn progress_at(&self, now: Instant, delay: f32, reduced: bool) -> f32 {
+		match self {
+			Self::Initial | Self::Waiting(_) => 0.,
+			Self::Ready => 1.,
+			Self::Revealing(_) if reduced => 1.,
+			Self::Revealing(started) => {
+				let t = ((now.saturating_duration_since(*started).as_secs_f32() - delay)
+					/ HISTORY_HANDOFF)
+					.clamp(0., 1.);
+
+				t * t * (3. - 2. * t)
+			},
+		}
+	}
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Presentation {
@@ -110,49 +155,6 @@ impl RenderOnce for PaginationLoading {
 	}
 }
 
-/// One clock for the first workspace reveal, including the native composer window.
-#[derive(Default)]
-pub(crate) enum WorkspaceArrival {
-	#[default]
-	Initial,
-	Waiting(Instant),
-	Revealing(Instant),
-	Ready,
-}
-impl WorkspaceArrival {
-	pub(crate) fn observe(&mut self, ready: bool) {
-		self.observe_at(ready, Instant::now());
-	}
-
-	fn observe_at(&mut self, ready: bool, now: Instant) {
-		match (&*self, ready) {
-			(Self::Waiting(_), false) | (Self::Revealing(_) | Self::Ready, true) => {},
-			(_, false) => *self = Self::Waiting(now),
-			(Self::Waiting(since), true) if now.duration_since(*since) >= LOADING_FADE_DELAY =>
-				*self = Self::Revealing(now),
-			(_, true) => *self = Self::Ready,
-		}
-	}
-
-	pub(crate) fn progress(&self, delay: f32) -> f32 {
-		self.progress_at(Instant::now(), delay, ui_motion::reduced())
-	}
-
-	fn progress_at(&self, now: Instant, delay: f32, reduced: bool) -> f32 {
-		match self {
-			Self::Initial | Self::Waiting(_) => 0.,
-			Self::Ready => 1.,
-			Self::Revealing(_) if reduced => 1.,
-			Self::Revealing(started) => {
-				let t = ((now.saturating_duration_since(*started).as_secs_f32() - delay)
-					/ HISTORY_HANDOFF)
-					.clamp(0., 1.);
-				t * t * (3. - 2. * t)
-			},
-		}
-	}
-}
-
 /// Fade each new load. Refreshes that retain ready content do not replay it.
 #[derive(IntoElement)]
 pub(crate) struct Content {
@@ -161,12 +163,6 @@ pub(crate) struct Content {
 	child: AnyElement,
 	layout: Option<HistoryLayout>,
 	arrival: Option<ContentArrival>,
-}
-struct HistoryLayout {
-	settled: bool,
-	may_prepend: bool,
-	scroll: ScrollHandle,
-	bottom_inset: Pixels,
 }
 impl Content {
 	pub(crate) fn with_arrival(mut self, arrival: ContentArrival) -> Self {
@@ -229,10 +225,12 @@ impl RenderOnce for Content {
 		{
 			body = body.on_children_prepainted(move |_, window, _| {
 				state.0.borrow_mut().viewport_measured = true;
+
 				// This one layout notification also reveals background windows with motion paused.
 				window.request_animation_frame();
 			});
 		}
+
 		if let (Some(feedback), Some(layout)) = (feedback, self.layout) {
 			gpui::div().relative().w_full().min_w_0().flex_none().child(body).when(
 				feedback.feedback > 0.,
@@ -268,6 +266,78 @@ impl RenderOnce for Content {
 /// Keep a conversation's reveal clock with its cached history across navigation.
 #[derive(Clone, Default)]
 pub(crate) struct ContentArrival(Rc<RefCell<Arrival>>);
+
+/// Lay the whole word out as a single font run. The moving light only supplies
+/// paint decorations, so kerning, glyph origins and the measured width stay fixed.
+#[derive(IntoElement)]
+pub(crate) struct SweepLabel {
+	label: &'static str,
+	elapsed: f32,
+	reduced: bool,
+}
+impl RenderOnce for SweepLabel {
+	fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+		let style = window.text_style();
+		let line = window.text_system().shape_line(
+			self.label.into(),
+			style.font_size.to_pixels(window.rem_size()),
+			&[style.to_run(self.label.len())],
+			None,
+		);
+		let height = style.line_height_in_pixels(window.rem_size());
+		let width = line.width;
+		let base = ui_theme::rgb(TEXT_MUTED);
+		let lit = ui_theme::rgb(TEXT);
+
+		gpui::canvas(
+			|_, _, _| (),
+			move |bounds, _, window, cx| {
+				let Some(sweep) = sweep_center(self.elapsed, self.reduced) else {
+					let _ = line.paint(bounds.origin, height, TextAlign::Left, None, window, cx);
+
+					return;
+				};
+				let decorations: Vec<_> = self
+					.label
+					.grapheme_indices(true)
+					.map(|(start, grapheme)| {
+						let end = start + grapheme.len();
+						let center = (line.x_for_index(start) + line.x_for_index(end)) * 0.5;
+						let light = (1. - (center / width - sweep).abs() / 0.26).clamp(0., 1.);
+
+						DecorationRun {
+							len: grapheme.len() as u32,
+							color: base.blend(lit.opacity(light * 0.9)).into(),
+							background_color: None,
+							underline: None,
+							strikethrough: None,
+						}
+					})
+					.collect();
+				let _ = LineLayout::paint(
+					&line,
+					bounds.origin,
+					height,
+					TextAlign::Left,
+					None,
+					&decorations,
+					window,
+					cx,
+				);
+			},
+		)
+		.w(width)
+		.h(height)
+		.flex_none()
+	}
+}
+
+struct HistoryLayout {
+	settled: bool,
+	may_prepend: bool,
+	scroll: ScrollHandle,
+	bottom_inset: Pixels,
+}
 
 struct PaginationPresence {
 	active: bool,
@@ -448,91 +518,29 @@ pub(crate) fn history(
 	}
 }
 
-/// Lay the whole word out as a single font run. The moving light only supplies
-/// paint decorations, so kerning, glyph origins and the measured width stay fixed.
-#[derive(IntoElement)]
-pub(crate) struct SweepLabel {
-	label: &'static str,
-	elapsed: f32,
-	reduced: bool,
-}
-
 pub(crate) fn sweep_label(label: &'static str, elapsed: f32, reduced: bool) -> SweepLabel {
 	SweepLabel { label, elapsed, reduced }
-}
-
-impl RenderOnce for SweepLabel {
-	fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-		use unicode_segmentation::UnicodeSegmentation as _;
-		let style = window.text_style();
-		let line = window.text_system().shape_line(
-			self.label.into(),
-			style.font_size.to_pixels(window.rem_size()),
-			&[style.to_run(self.label.len())],
-			None,
-		);
-		let height = style.line_height_in_pixels(window.rem_size());
-		let width = line.width;
-		let base = ui_theme::rgb(TEXT_MUTED);
-		let lit = ui_theme::rgb(ui_theme::TEXT);
-		gpui::canvas(
-			|_, _, _| (),
-			move |bounds, _, window, cx| {
-				let Some(sweep) = sweep_center(self.elapsed, self.reduced) else {
-					let _ =
-						line.paint(bounds.origin, height, gpui::TextAlign::Left, None, window, cx);
-					return;
-				};
-				let decorations: Vec<_> = self
-					.label
-					.grapheme_indices(true)
-					.map(|(start, grapheme)| {
-						let end = start + grapheme.len();
-						let center = (line.x_for_index(start) + line.x_for_index(end)) * 0.5;
-						let light = (1. - (center / width - sweep).abs() / 0.26).clamp(0., 1.);
-						gpui::DecorationRun {
-							len: grapheme.len() as u32,
-							color: base.blend(lit.opacity(light * 0.9)).into(),
-							background_color: None,
-							underline: None,
-							strikethrough: None,
-						}
-					})
-					.collect();
-				let _ = gpui::LineLayout::paint(
-					&line,
-					bounds.origin,
-					height,
-					gpui::TextAlign::Left,
-					None,
-					&decorations,
-					window,
-					cx,
-				);
-			},
-		)
-		.w(width)
-		.h(height)
-		.flex_none()
-	}
 }
 
 fn sweep_center(elapsed: f32, reduced: bool) -> Option<f32> {
 	if reduced || elapsed < 0.7 {
 		return None;
 	}
+
 	let phase = (elapsed - 0.7).rem_euclid(3.2);
+
 	(phase <= 1.15).then(|| phase / 1.15 * 1.5 - 0.25)
 }
 
-fn progress_arc(edge: f32, elapsed: f32, reduced: bool) -> gpui::Svg {
-	let angle = if reduced { 0. } else { elapsed * std::f32::consts::TAU / 0.9 };
+fn progress_arc(edge: f32, elapsed: f32, reduced: bool) -> Svg {
+	let angle = if reduced { 0. } else { elapsed * TAU / 0.9 };
+
 	gpui::svg()
 		.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>"#)
 		.size(gpui::px(edge))
 		.flex_none()
-		.text_color(ui_theme::rgb(ui_theme::INFO))
-		.with_transformation(gpui::Transformation::rotate(gpui::radians(angle)))
+		.text_color(ui_theme::rgb(INFO))
+		.with_transformation(Transformation::rotate(gpui::radians(angle)))
 }
 
 fn indicator(
@@ -546,9 +554,10 @@ fn indicator(
 			.id("execution-progress")
 			.role(Role::Status)
 			.aria_label(label)
-			.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
-			.child(progress_arc(ui_theme::PROCESS_ICON_SIZE, elapsed, reduced));
+			.size(gpui::px(PROCESS_ICON_SIZE))
+			.child(progress_arc(PROCESS_ICON_SIZE, elapsed, reduced));
 	}
+
 	let edge = match presentation {
 		Presentation::Workspace => 48.,
 		Presentation::Conversation => 32.,
@@ -571,6 +580,7 @@ fn indicator(
 		.child(if matches!(presentation, Presentation::Workspace | Presentation::Conversation) {
 			let cloud =
 				Indicator { action: State::Opening, pose: State::Opening, elapsed, edge, reduced };
+
 			gpui::div()
 				.flex()
 				.when(presentation == Presentation::Conversation, |slot| {
@@ -590,9 +600,20 @@ fn indicator(
 #[cfg(test)]
 mod tests {
 
-	use crate::ui_loading::{
-		self, Arrival, ContentArrival, Duration, Instant, PaginationPresence, WorkspaceArrival,
-		gpui,
+	use gpui::{
+		IntoElement, Render,
+		prelude::{
+			InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
+			Styled as _,
+		},
+	};
+
+	use crate::{
+		ui_frame,
+		ui_loading::{
+			self, Arrival, ContentArrival, Duration, Instant, PaginationPresence, WorkspaceArrival,
+			gpui,
+		},
 	};
 
 	#[test]
@@ -600,6 +621,7 @@ mod tests {
 		assert_eq!(super::sweep_center(0.5, false), None);
 		assert!((super::sweep_center(1.275, false).unwrap() - 0.5).abs() < 0.001);
 		assert_eq!(super::sweep_center(2.1, false), None);
+
 		for i in 0..50 {
 			assert_eq!(super::sweep_center(i as f32 / 10., true), None);
 		}
@@ -676,7 +698,6 @@ mod tests {
 		state.history_frame(false, false, start, false);
 
 		let opening = state.history_frame(false, false, at(280), false).feedback;
-
 		let ready = state.history_frame(true, true, at(280), false);
 
 		assert_eq!(ready.feedback, opening, "the handoff starts at the displayed opacity");
@@ -725,30 +746,39 @@ mod tests {
 		let at = |ms| start + Duration::from_millis(ms);
 
 		assert_eq!(arrival.progress_at(start, 0., false), 0.);
+
 		arrival.observe_at(true, start);
+
 		assert_eq!(arrival.progress_at(start, 0.04, false), 1., "already available");
 
 		arrival.observe_at(false, at(10));
 		arrival.observe_at(true, at(100));
+
 		assert_eq!(arrival.progress_at(at(100), 0.04, false), 1., "loader was still hidden");
 
 		arrival.observe_at(false, at(200));
 		arrival.observe_at(false, at(400));
 		arrival.observe_at(true, at(500));
+
 		let sidebar = arrival.progress_at(at(590), 0., false);
 		let chat = arrival.progress_at(at(590), 0.04, false);
+
 		assert!(chat > 0. && chat < sidebar && sidebar < 1.);
 		assert_eq!(arrival.progress_at(at(500), 0.04, true), 1.);
 
 		arrival.observe_at(true, at(680));
+
 		assert_eq!(arrival.progress_at(at(701), 0.04, false), 1., "refresh keeps the reveal clock");
+
 		arrival.observe_at(false, at(710));
+
 		assert_eq!(arrival.progress_at(at(710), 0., false), 0.);
 	}
 	#[test]
 	fn initial_history_waits_for_pagination_or_an_unresolved_anchor() {
 		let now = Instant::now();
 		let mut state = Arrival::default();
+
 		assert_eq!(state.history_frame(true, false, now, false).content, 0.);
 		assert_eq!(state.history_frame(true, true, now, false).content, 1.);
 		assert_eq!(state.history_frame(true, false, now, false).content, 1.);
@@ -758,8 +788,6 @@ mod tests {
 	fn first_history_paint_resolves_the_bottom_before_revealing_complete_pages(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use gpui::{IntoElement, Render, prelude::*};
-
 		struct Page {
 			height: f32,
 			ready: bool,
@@ -767,6 +795,7 @@ mod tests {
 			scroll: gpui::ScrollHandle,
 			arrival: ContentArrival,
 		}
+
 		impl Render for Page {
 			fn render(
 				&mut self,
@@ -792,6 +821,7 @@ mod tests {
 					)
 			}
 		}
+
 		for (height, may_prepend) in [(60., false), (900., false), (900., true)] {
 			let scroll = gpui::ScrollHandle::new();
 			let arrival = ContentArrival::default();
@@ -802,21 +832,29 @@ mod tests {
 				scroll: scroll.clone(),
 				arrival: arrival.clone(),
 			});
+
 			visual.update(|window, cx| {
 				page.update(cx, |page, cx| {
 					page.ready = true;
+
 					page.scroll.scroll_to_bottom();
 					cx.notify();
 				});
+
 				window.refresh();
-				crate::ui_frame::draw_current_frame(window, cx);
+
+				ui_frame::draw_current_frame(window, cx);
+
 				assert_eq!(scroll.offset().y, -scroll.max_offset().y);
 				assert_eq!(scroll.max_offset().y > gpui::px(0.), height > 240.);
 				assert_eq!(arrival.0.borrow().started.is_some(), !may_prepend);
 			});
+
 			if may_prepend {
 				assert!(arrival.0.borrow().viewport_measured);
+
 				visual.update(crate::ui_frame::draw_frame);
+
 				assert!(arrival.0.borrow().started.is_some());
 			}
 		}
@@ -849,7 +887,6 @@ mod tests {
 	fn cached_history_keeps_its_reveal_clock_when_the_view_is_recreated() {
 		let arrival = ContentArrival::default();
 		let now = Instant::now();
-
 		let first = ui_loading::history(
 			"thread",
 			true,

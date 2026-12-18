@@ -17,7 +17,7 @@ use crate::{
 	ApplicationPublication,
 	account_observation::AccountObservationService,
 	account_service::{AccountLifecycleError, AccountService},
-	application::{self, account_lifecycle_command_error},
+	application::{self},
 };
 use decodex_account_login::{self, Cancellation, Config, LoginEvent, LoginHome, LoginMethod};
 use decodex_core::{AccountId, AccountOperationId};
@@ -381,14 +381,14 @@ impl AccountLoginInstallAuthority {
 						source,
 						move |result| {
 							application::encode_account_command_receipt(
-								&result.map_err(account_lifecycle_command_error).and_then(
-									|account| {
+								&result
+									.map_err(application::account_lifecycle_command_error)
+									.and_then(|account| {
 										application::account_enrollment_publication(
 											&requested_account_id,
 											account.clone(),
 										)
-									},
-								),
+									}),
 							)
 						},
 					)
@@ -425,11 +425,11 @@ impl AccountLoginInstallAuthority {
 						source,
 						|result| {
 							application::encode_account_command_receipt(
-								&result.map_err(account_lifecycle_command_error).and_then(
-									|account| {
+								&result
+									.map_err(application::account_lifecycle_command_error)
+									.and_then(|account| {
 										application::account_changed_publication(account.clone())
-									},
-								),
+									}),
 							)
 						},
 					)

@@ -36,7 +36,20 @@ class GateContractTests(unittest.TestCase):
             self.tasks["fmt-rust"]["args"],
             ["run", FORMATTER_TOOLCHAIN, "cargo", "fmt", "--all"],
         )
-        self.assertEqual(self.tasks["fmt-rust-check"]["extend"], "fmt-rust")
+        self.assertEqual(self.tasks["fmt-rust-sandboxed"]["args"], ["--all"])
+
+    def test_lint_applies_clippy_and_style_fixes(self) -> None:
+        path = REPO_ROOT / "scripts/lint_rust_workspace.py"
+        spec = importlib.util.spec_from_file_location("lint_rust_workspace", path)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        command = module.clippy_command("decodex-runtime")
+        for flag in ("--fix", "--allow-dirty", "--locked", "--all-targets", "--all-features"):
+            self.assertIn(flag, command)
+        self.assertEqual(command[-2:], ["-D", "warnings"])
+        self.assertIn("lint-vstyle", self.tasks["lint"]["dependencies"])
+        self.assertIn("tune", self.tasks["lint-vstyle"]["args"])
 
     def test_toml_formatter_preserves_private_runtime_files(self) -> None:
         private_paths = [
@@ -75,7 +88,7 @@ class GateContractTests(unittest.TestCase):
         for task_name in (
             "check-rust",
             "check-rust-headless",
-            "lint-rust-fix",
+            "lint-vstyle",
             "test-rust",
             "test-rust-headless",
         ):

@@ -8,12 +8,15 @@ use crate::{
 	AgentAppUiCall, AgentAsyncQuestionDto, AgentContextFeature, AgentExecutionOverrides,
 	AgentGoalEdit, AgentHookChange, AgentRequestedDecision, AgentToolExposureSurface,
 	ConversationModel, ConversationReasoningEffort, ConversationWorkingDirectory, EntityId,
-	HistoryText, PromptForkBoundary, PromptInputUpload, Sha256Digest, WeatherForecast, WireText,
+	HistoryText, PermissionMode, PromptForkBoundary, PromptInputUpload, Sha256Digest,
+	WeatherForecast, WireText,
 };
 use decodex_core::{
 	MAX_APPROVAL_ENVELOPE_BYTES, ServiceTier,
+	agent_schedule::AgentWake,
+	assistant::{AssistantCommand, AssistantState},
 	guardian::GuardianState,
-	work::{Agent, WorkCommand, WorkPortfolio},
+	work::{Agent, ThreadRegistration, WorkCommand, WorkPortfolio},
 };
 
 /// Maximum work records in one complete snapshot.
@@ -406,7 +409,7 @@ pub struct AgentStartDto {
 	/// Optional explicit account; otherwise the service selects it.
 	pub account_id: Option<EntityId>,
 	/// Runtime sandbox selected by the user.
-	pub permission_mode: crate::PermissionMode,
+	pub permission_mode: PermissionMode,
 }
 
 /// A user-selected local file, directory, or skill. Images use native vision input;
@@ -483,7 +486,7 @@ pub enum AgentActionDto {
 		/// Existing persistent Agent selected by the user.
 		agent_id: EntityId,
 		/// Explicit continuing duty. This does not change execution permissions.
-		wake: decodex_core::agent_schedule::AgentWake,
+		wake: AgentWake,
 	},
 	/// Cancel one duty without interrupting an already admitted turn.
 	CancelWake {
@@ -514,7 +517,7 @@ pub enum AgentActionDto {
 		/// Exact native conversation.
 		thread_id: EntityId,
 		/// Requested relationship and expected prior owner.
-		relation: decodex_core::work::ThreadRegistration,
+		relation: ThreadRegistration,
 	},
 	/// Create an idle personal Assistant. Native execution starts with user input.
 	CreateAssistant {
@@ -526,7 +529,7 @@ pub enum AgentActionDto {
 		/// Stable personal Agent identity.
 		agent_id: EntityId,
 		/// Explicit user command. External export is opt-in.
-		command: decodex_core::assistant::AssistantCommand,
+		command: AssistantCommand,
 	},
 	/// Assign a Project responsibility to an existing user-created Agent.
 	SetProjectLead {
@@ -591,7 +594,7 @@ pub enum AgentActionDto {
 		/// Model settings captured at send time.
 		execution: AgentExecutionOverrides,
 		/// Explicit creation choice. Omission preserves already queued input.
-		permission_mode: Option<crate::PermissionMode>,
+		permission_mode: Option<PermissionMode>,
 		/// Attached context.
 		attachments: Vec<AgentAttachmentDto>,
 		/// Referenced tasks.
@@ -856,7 +859,7 @@ pub enum AgentActionDto {
 		/// Explicit native profile ID.
 		profile_id: WireText,
 		/// Select a complete preset; None preserves custom native policy and reviewer.
-		mode: Option<crate::PermissionMode>,
+		mode: Option<PermissionMode>,
 	},
 	/// Publish a model and effort for subsequent captures in one reviewed running turn.
 	SetLiveModel {
@@ -1207,7 +1210,7 @@ pub struct AgentContextReferenceDto {
 #[serde(deny_unknown_fields)]
 pub struct AgentSnapshotDto {
 	/// Personal Assistant settings, teams, wakes and native context lineage.
-	pub assistant: Box<decodex_core::assistant::AssistantState>,
+	pub assistant: Box<AssistantState>,
 	/// User-created persistent collaborators. Native Subagents have separate execution ownership.
 	pub agents: Box<Vec<Agent>>,
 	/// Global desired review preference and actual source readback.
@@ -1250,6 +1253,7 @@ impl AgentSnapshotDto {
 		let visible = |thread: &String, _: &mut String| {
 			self.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
 		};
+
 		self.conversation_titles.retain(visible);
 		self.assignment_previews.retain(visible);
 	}
@@ -1277,7 +1281,7 @@ impl AgentSnapshotDto {
 			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
 				|(thread, title)| {
 					text(thread, 512)
-						&& text(title, 1024)
+						&& text(title, 1_024)
 						&& !title.chars().any(char::is_control)
 						&& !decodex_core::contains_credential_material(title)
 						&& self
@@ -1558,12 +1562,15 @@ mod tests {
 		assert_eq!(serde_json::from_value::<AgentHistoryReceiptDto>(encoded).unwrap(), receipt);
 
 		let mut previous = serde_json::to_value(&receipt).unwrap();
+
 		previous["voice"] = serde_json::json!({
-			"duration_ms":9000,
+			"duration_ms":9_000,
 			"overview":"The call contains only a brief acknowledgement."
 		});
+
 		let current: AgentHistoryReceiptDto = serde_json::from_value(previous).unwrap();
-		assert_eq!(current.voice.as_ref().unwrap().duration_ms, Some(9000));
+
+		assert_eq!(current.voice.as_ref().unwrap().duration_ms, Some(9_000));
 		assert!(serde_json::to_value(current).unwrap()["voice"].get("overview").is_none());
 	}
 

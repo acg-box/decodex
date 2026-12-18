@@ -23,7 +23,7 @@ const DELIVERED: &str = r#"
 "#;
 
 /// The binding that must stay valid while the manager reads a native conversation.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct AgentHistoryBinding {
 	current_thread: Option<String>,
 	assigned: bool,
@@ -103,6 +103,7 @@ impl SqliteStore {
 				                         WHERE work_id=?2 AND old_thread_id=?3))
 				   OR EXISTS (SELECT 1 FROM ({DELIVERED}) WHERE work=?2 AND thread=?3)"#
 			);
+
 			connection
 				.prepare_cached(&sql)
 				.map_err(error::sqlite_error)?
@@ -148,6 +149,7 @@ impl SqliteStore {
 				GROUP BY thread"#
 			);
 			let mut query = connection.prepare_cached(&sql).map_err(error::sqlite_error)?;
+
 			query
 				.query_map([manager], |row| Ok((row.get(0)?, row.get(1)?)))
 				.map_err(error::sqlite_error)?

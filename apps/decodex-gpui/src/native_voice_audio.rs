@@ -164,15 +164,6 @@ impl Device {
 	}
 }
 
-#[cfg(test)]
-#[derive(Debug)]
-struct DictationInput {
-	sample_rate: f64,
-	channels: u32,
-	voice_processing: bool,
-	agc: bool,
-}
-
 impl Drop for Device {
 	fn drop(&mut self) {
 		eprintln!(
@@ -181,6 +172,15 @@ impl Drop for Device {
 			matches!(self.hardware, Hardware::Live(_))
 		);
 	}
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+struct DictationInput {
+	sample_rate: f64,
+	channels: u32,
+	voice_processing: bool,
+	agc: bool,
 }
 
 #[derive(Clone)]

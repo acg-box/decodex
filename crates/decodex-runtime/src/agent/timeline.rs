@@ -1,14 +1,14 @@
 //! Bounded public projection of native timeline facts; never enqueue history as input.
-mod board;
 pub(crate) mod media;
 pub(crate) mod metrics;
+pub(crate) mod side_chat;
 pub(crate) mod tool_output;
 
 mod attachments;
+mod board;
 mod observed;
 mod promotions;
 mod saved;
-pub(crate) mod side_chat;
 mod statistics;
 mod summary;
 
@@ -19,10 +19,11 @@ use std::{
 };
 
 use serde_json::Value;
-use tokio::time;
+use tokio::time::{self, Instant};
 
 use crate::{
 	agent::{activity, reasoning},
+	agent_message_history,
 	agent_usage_estimate::Source,
 };
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
@@ -45,6 +46,80 @@ pub(crate) fn project(thread: &str, value: &Value) -> Result<AgentTimelinePage, 
 	project_with_origins(thread, value, &[])
 }
 
+pub(crate) fn timeline_page_fits(page: &AgentTimelinePage) -> bool {
+	serde_json::to_vec(page).is_ok_and(|encoded| encoded.len() <= MAX_TIMELINE_BYTES)
+}
+
+pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
+	let item = &row["item"];
+	let kind = id(&item["type"])?;
+	// Assigned instructions are visible context. Automatic wakeups stay in the
+	// execution details instead of adding synthetic chat messages.
+	let delegated_input = is_work_instruction(item);
+	let (attachments, omitted) = attachments::project(item);
+	let source = match kind.as_str() {
+		"agentMessage" => agent_message_history::assistant_text(item)?.to_owned(),
+		"plan" => item["text"].as_str()?.to_owned(),
+		"reasoning" => item["summary"]
+			.as_array()?
+			.iter()
+			.map(Value::as_str)
+			.collect::<Option<Vec<_>>>()?
+			.join("\n\n"),
+		"functionCallOutput" if delegated_input =>
+			tool_output::parts(item)?.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
+		"functionCallOutput" => board::receipt(item).or_else(|| tool_output::text(item))?,
+		"mcpToolCall" => board::receipt(item).unwrap_or_default(),
+		"userMessage" => {
+			let parts = item["content"].as_array()?;
+			let mut text = Vec::new();
+
+			for part in parts {
+				if part["type"] == "text" {
+					text.push(part["text"].as_str()?);
+				}
+			}
+
+			decodex_protocol::render_agent_async_question_history(&text.join("\n"))
+		},
+		_ => String::new(),
+	};
+	let (text, truncated) = visible_text(&source);
+	let turn_id = id(&row["turnId"])?;
+	let completed = !matches!(item["status"].as_str(), Some("inProgress" | "in_progress"));
+	let activity = (kind != "reasoning")
+		.then(|| activity::project(&serde_json::json!({"turnId":turn_id,"item":item}), completed))
+		.flatten();
+
+	Some(AgentTimelineContent::Item {
+		collaboration: collaboration(item),
+		phase: item["phase"].as_str().map(str::to_owned),
+
+		turn_id,
+		item_id: id(&item["id"])?,
+		kind: if delegated_input { "agentInput".into() } else { kind },
+		text,
+		truncated: truncated || omitted,
+		activity,
+		attachments,
+	})
+}
+
+pub(crate) fn visible_text(text: &str) -> (String, bool) {
+	if decodex_core::contains_credential_material(text) {
+		return ("Sensitive details omitted".into(), true);
+	}
+
+	let end = text.floor_char_boundary(8_192.min(text.len()));
+
+	(text[..end].into(), end < text.len())
+}
+
+pub(crate) fn is_work_instruction(item: &Value) -> bool {
+	item["type"] == "functionCallOutput"
+		&& item["namespace"] == "decodex"
+		&& item["name"] == "work_instruction"
+}
 pub(crate) async fn read<F, Fut>(
 	store: Option<&SqliteStore>,
 	source: F,
@@ -57,18 +132,21 @@ where
 	let Some(before) = source().await else {
 		return AgentTimelineResult::Unavailable;
 	};
+
 	if cursor.is_some_and(saved::is_cursor) {
 		let result = time::timeout(Duration::from_secs(25), saved::read(store, &before, cursor))
 			.await
 			.ok()
 			.flatten();
+
 		return if source().await.is_some_and(|after| after.key == before.key) {
 			result.unwrap_or(AgentTimelineResult::Unavailable)
 		} else {
 			AgentTimelineResult::Unavailable
 		};
 	}
-	let deadline = time::Instant::now() + Duration::from_secs(25);
+
+	let deadline = Instant::now() + Duration::from_secs(25);
 	let operation = async {
 		let limits: &[u32] = if cursor.is_some() { &[15, 7, 3, 1] } else { &[30, 15, 7, 3, 1] };
 
@@ -92,49 +170,51 @@ where
 			}
 
 			match response {
-				Ok(value) => match project_native_page(store, &before, &value, cursor.is_none())
-					.await
-				{
-					Ok(mut page) => {
-						let enrichment_deadline = (time::Instant::now() + Duration::from_secs(1))
-							.min(deadline - Duration::from_millis(200));
-						if time::Instant::now() < enrichment_deadline {
-							page.terminal_turns = time::timeout_at(
-								enrichment_deadline,
-								terminal_turns(&before.client, &page),
-							)
-							.await
-							.unwrap_or_default();
-						}
-						if source().await.is_none_or(|after| after.key != before.key) {
-							return AgentTimelineResult::Unavailable;
-						}
-						if !timeline_page_fits(&page) {
-							if limit > 1
-								|| page.terminal_turns.is_empty()
-									&& page.scheduled_followup_turns.is_empty()
-							{
-								continue;
+				Ok(value) =>
+					match project_native_page(store, &before, &value, cursor.is_none()).await {
+						Ok(mut page) => {
+							let enrichment_deadline = (Instant::now() + Duration::from_secs(1))
+								.min(deadline - Duration::from_millis(200));
+
+							if Instant::now() < enrichment_deadline {
+								page.terminal_turns = time::timeout_at(
+									enrichment_deadline,
+									terminal_turns(&before.client, &page),
+								)
+								.await
+								.unwrap_or_default();
 							}
-							page.terminal_turns.clear();
-							page.scheduled_followup_turns.clear();
+							if source().await.is_none_or(|after| after.key != before.key) {
+								return AgentTimelineResult::Unavailable;
+							}
 							if !timeline_page_fits(&page) {
-								continue;
+								if limit > 1
+									|| page.terminal_turns.is_empty()
+										&& page.scheduled_followup_turns.is_empty()
+								{
+									continue;
+								}
+
+								page.terminal_turns.clear();
+								page.scheduled_followup_turns.clear();
+
+								if !timeline_page_fits(&page) {
+									continue;
+								}
 							}
-						}
 
-						let (Ok(work_id), Ok(account_id)) = (
-							EntityId::new(before.key.work.clone()),
-							EntityId::new(before.key.account.as_str()),
-						) else {
-							return AgentTimelineResult::Unavailable;
-						};
+							let (Ok(work_id), Ok(account_id)) = (
+								EntityId::new(before.key.work.clone()),
+								EntityId::new(before.key.account.as_str()),
+							) else {
+								return AgentTimelineResult::Unavailable;
+							};
 
-						return AgentTimelineResult::Available { work_id, account_id, page };
+							return AgentTimelineResult::Available { work_id, account_id, page };
+						},
+						Err(ProjectionError::Capacity) => {},
+						Err(ProjectionError::Malformed) => return AgentTimelineResult::Unavailable,
 					},
-					Err(ProjectionError::Capacity) => {},
-					Err(ProjectionError::Malformed) => return AgentTimelineResult::Unavailable,
-				},
 				Err(ClientError::Remote(error)) if error.code == -32_601 =>
 					return AgentTimelineResult::Unsupported,
 				Err(ClientError::CapacityExceeded) => {},
@@ -161,94 +241,6 @@ where
 	}
 
 	recovered.unwrap_or(result)
-}
-
-async fn project_native_page(
-	store: Option<&SqliteStore>,
-	source: &Source,
-	value: &Value,
-	first_page: bool,
-) -> Result<AgentTimelinePage, ProjectionError> {
-	let client = &source.client;
-	let work = &source.key.work;
-	let thread = &source.key.thread;
-	let mut page = project_with_saved_origins(store, client, work, thread, value).await?;
-	promotions::enrich(client, &mut page).await;
-	page.safety_buffering_turn_id = client.safety_buffering_turn(thread);
-	if let Some(store) = store {
-		metrics::enrich(store, work, &mut page).await.map_err(|_| ProjectionError::Malformed)?;
-		page.observed_activities =
-			observed::read(store, work, thread, page.entries.iter().map(|entry| &entry.content))
-				.await?;
-		page.scheduled_followup_turns = scheduled_followup_turns(
-			store,
-			source,
-			page.entries.iter().map(|entry| &entry.content),
-		)
-		.await;
-		if first_page {
-			page.thread_metrics = statistics::read(client, store, work, thread).await.map(Box::new);
-		}
-	}
-	Ok(page)
-}
-
-pub(crate) fn timeline_page_fits(page: &AgentTimelinePage) -> bool {
-	serde_json::to_vec(page).is_ok_and(|encoded| encoded.len() <= MAX_TIMELINE_BYTES)
-}
-
-async fn scheduled_followup_turns<'a>(
-	store: &SqliteStore,
-	source: &Source,
-	contents: impl Iterator<Item = &'a AgentTimelineContent>,
-) -> BTreeSet<String> {
-	let turns = contents
-		.filter_map(|content| match content {
-			AgentTimelineContent::Item { turn_id, .. }
-			| AgentTimelineContent::TurnBoundary { turn_id, .. } => Some(turn_id.clone()),
-			_ => None,
-		})
-		.collect();
-	store
-		.read_agent_scheduled_followup_turns(
-			source.key.work.clone(),
-			source.key.thread.clone(),
-			turns,
-		)
-		.await
-		.unwrap_or_default()
-}
-
-async fn terminal_turns(
-	client: &AppServerClient,
-	page: &AgentTimelinePage,
-) -> BTreeMap<String, AgentTimelineTurnOutcome> {
-	let mut needed = BTreeSet::new();
-	let mut completed = BTreeSet::new();
-	for entry in &page.entries {
-		match &entry.content {
-			AgentTimelineContent::Item { turn_id, .. } => {
-				needed.insert(turn_id.clone());
-			},
-			AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } => {
-				completed.insert(turn_id);
-			},
-			_ => {},
-		}
-	}
-	for turn_id in completed {
-		needed.remove(turn_id);
-	}
-
-	client
-		.thread_turn_headers(&page.thread_id, needed)
-		.await
-		.unwrap_or_default()
-		.into_iter()
-		.filter_map(|(turn_id, header)| {
-			Some((turn_id, terminal_outcome(&header["status"], &header["error"])?))
-		})
-		.collect()
 }
 
 fn project_with_origins(
@@ -336,22 +328,6 @@ fn project_fields(
 	Some(page)
 }
 
-async fn recover_saved(
-	store: Option<&SqliteStore>,
-	before: &Source,
-) -> Option<AgentTimelineResult> {
-	time::timeout(Duration::from_secs(15), async {
-		if let Some(page) = saved::read(store, before, None).await {
-			Some(page)
-		} else {
-			summary::read(before).await
-		}
-	})
-	.await
-	.ok()
-	.flatten()
-}
-
 fn entry(row: &Value) -> Option<AgentTimelineEntry> {
 	let content = match row["type"].as_str()? {
 		"item" => ordinary(row)?,
@@ -367,6 +343,7 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 	let completed = row["type"] == "turnCompleted";
 	let (status, error) = if completed {
 		let outcome = terminal_outcome(&row["status"], &row["error"])?;
+
 		(Some(outcome.status), outcome.error)
 	} else {
 		(None, None)
@@ -390,77 +367,20 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 
 fn terminal_outcome(status: &Value, error: &Value) -> Option<AgentTimelineTurnOutcome> {
 	let status = status.as_str()?;
+
 	if !matches!(status, "completed" | "interrupted" | "failed") {
 		return None;
 	}
+
 	let error = if error.is_null() {
 		None
 	} else {
 		let (message, truncated) = visible_text(error["message"].as_str()?);
+
 		Some(AgentTimelineError { message, truncated })
 	};
+
 	Some(AgentTimelineTurnOutcome { status: status.into(), error })
-}
-
-pub(super) fn is_work_instruction(item: &Value) -> bool {
-	item["type"] == "functionCallOutput"
-		&& item["namespace"] == "decodex"
-		&& item["name"] == "work_instruction"
-}
-
-pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
-	let item = &row["item"];
-	let kind = id(&item["type"])?;
-	// Assigned instructions are visible context. Automatic wakeups stay in the
-	// execution details instead of adding synthetic chat messages.
-	let delegated_input = is_work_instruction(item);
-	let (attachments, omitted) = attachments::project(item);
-	let source = match kind.as_str() {
-		"agentMessage" => crate::agent_message_history::assistant_text(item)?.to_owned(),
-		"plan" => item["text"].as_str()?.to_owned(),
-		"reasoning" => item["summary"]
-			.as_array()?
-			.iter()
-			.map(Value::as_str)
-			.collect::<Option<Vec<_>>>()?
-			.join("\n\n"),
-		"functionCallOutput" if delegated_input =>
-			tool_output::parts(item)?.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
-		"functionCallOutput" => board::receipt(item).or_else(|| tool_output::text(item))?,
-		"mcpToolCall" => board::receipt(item).unwrap_or_default(),
-		"userMessage" => {
-			let parts = item["content"].as_array()?;
-			let mut text = Vec::new();
-
-			for part in parts {
-				if part["type"] == "text" {
-					text.push(part["text"].as_str()?);
-				}
-			}
-
-			decodex_protocol::render_agent_async_question_history(&text.join("\n"))
-		},
-		_ => String::new(),
-	};
-	let (text, truncated) = visible_text(&source);
-	let turn_id = id(&row["turnId"])?;
-	let completed = !matches!(item["status"].as_str(), Some("inProgress" | "in_progress"));
-	let activity = (kind != "reasoning")
-		.then(|| activity::project(&serde_json::json!({"turnId":turn_id,"item":item}), completed))
-		.flatten();
-
-	Some(AgentTimelineContent::Item {
-		collaboration: collaboration(item),
-		phase: item["phase"].as_str().map(str::to_owned),
-
-		turn_id,
-		item_id: id(&item["id"])?,
-		kind: if delegated_input { "agentInput".into() } else { kind },
-		text,
-		truncated: truncated || omitted,
-		activity,
-		attachments,
-	})
 }
 
 fn realtime(item: &Value) -> Option<AgentTimelineContent> {
@@ -544,16 +464,6 @@ fn nullable_text(value: &Value, bound: usize) -> Option<Option<String>> {
 	(!text.is_empty() && text.len() <= bound).then(|| Some(text.into()))
 }
 
-pub(crate) fn visible_text(text: &str) -> (String, bool) {
-	if decodex_core::contains_credential_material(text) {
-		return ("Sensitive details omitted".into(), true);
-	}
-
-	let end = text.floor_char_boundary(8_192.min(text.len()));
-
-	(text[..end].into(), end < text.len())
-}
-
 // Current native sessions use this compact event instead of the older tool-call record.
 // Fields and kinds verified against installed 0.162.0-alpha.2 and upstream 9b738582.
 fn subagent_activity(
@@ -623,8 +533,117 @@ fn collaboration(item: &Value) -> Option<decodex_protocol::AgentCollaborationDto
 
 fn creation_setting(item: &Value, key: &str) -> Option<String> {
 	let text = item[key].as_str()?;
+
 	(!text.is_empty() && text.len() <= 160 && !decodex_core::contains_credential_material(text))
 		.then(|| text.into())
+}
+
+async fn project_native_page(
+	store: Option<&SqliteStore>,
+	source: &Source,
+	value: &Value,
+	first_page: bool,
+) -> Result<AgentTimelinePage, ProjectionError> {
+	let client = &source.client;
+	let work = &source.key.work;
+	let thread = &source.key.thread;
+	let mut page = project_with_saved_origins(store, client, work, thread, value).await?;
+
+	promotions::enrich(client, &mut page).await;
+
+	page.safety_buffering_turn_id = client.safety_buffering_turn(thread);
+
+	if let Some(store) = store {
+		metrics::enrich(store, work, &mut page).await.map_err(|_| ProjectionError::Malformed)?;
+
+		page.observed_activities =
+			observed::read(store, work, thread, page.entries.iter().map(|entry| &entry.content))
+				.await?;
+		page.scheduled_followup_turns = scheduled_followup_turns(
+			store,
+			source,
+			page.entries.iter().map(|entry| &entry.content),
+		)
+		.await;
+
+		if first_page {
+			page.thread_metrics = statistics::read(client, store, work, thread).await.map(Box::new);
+		}
+	}
+
+	Ok(page)
+}
+
+async fn scheduled_followup_turns<'a>(
+	store: &SqliteStore,
+	source: &Source,
+	contents: impl Iterator<Item = &'a AgentTimelineContent>,
+) -> BTreeSet<String> {
+	let turns = contents
+		.filter_map(|content| match content {
+			AgentTimelineContent::Item { turn_id, .. }
+			| AgentTimelineContent::TurnBoundary { turn_id, .. } => Some(turn_id.clone()),
+			_ => None,
+		})
+		.collect();
+
+	store
+		.read_agent_scheduled_followup_turns(
+			source.key.work.clone(),
+			source.key.thread.clone(),
+			turns,
+		)
+		.await
+		.unwrap_or_default()
+}
+
+async fn terminal_turns(
+	client: &AppServerClient,
+	page: &AgentTimelinePage,
+) -> BTreeMap<String, AgentTimelineTurnOutcome> {
+	let mut needed = BTreeSet::new();
+	let mut completed = BTreeSet::new();
+
+	for entry in &page.entries {
+		match &entry.content {
+			AgentTimelineContent::Item { turn_id, .. } => {
+				needed.insert(turn_id.clone());
+			},
+			AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. } => {
+				completed.insert(turn_id);
+			},
+			_ => {},
+		}
+	}
+	for turn_id in completed {
+		needed.remove(turn_id);
+	}
+
+	client
+		.thread_turn_headers(&page.thread_id, needed)
+		.await
+		.unwrap_or_default()
+		.into_iter()
+		.filter_map(|(turn_id, header)| {
+			Some((turn_id, terminal_outcome(&header["status"], &header["error"])?))
+		})
+		.collect()
+}
+
+async fn recover_saved(
+	store: Option<&SqliteStore>,
+	before: &Source,
+) -> Option<AgentTimelineResult> {
+	time::timeout(Duration::from_secs(15), async {
+		if let Some(page) = saved::read(store, before, None).await {
+			Some(page)
+		} else {
+			summary::read(before).await
+		}
+	})
+	.await
+	.ok()
+	.flatten()
 }
 
 async fn project_with_saved_origins(
@@ -685,7 +704,7 @@ mod tests {
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 	use crate::{
-		agent::timeline::{self, AgentTimelineContent, ProjectionError, Value},
+		agent::timeline::{self, AgentTimelineContent, ProjectionError, Value, activity, board},
 		agent_usage_estimate::{Source, SourceKey},
 	};
 	use decodex_codex::app_server_client::AppServerClient;
@@ -702,6 +721,7 @@ mod tests {
 			AgentTimelineContent::Item { text, .. } => text,
 			_ => panic!("expected tool item"),
 		};
+
 		assert_eq!(
 			serde_json::from_str::<Value>(&text(&row)).unwrap()["text"],
 			"Checked the packing list."
@@ -710,10 +730,14 @@ mod tests {
 			serde_json::from_str::<Value>(&text(&row)).unwrap()["thread_id"],
 			"original-topic"
 		);
+
 		row["item"]["status"] = "failed".into();
+
 		assert!(text(&row).is_empty());
+
 		row["item"]["status"] = "completed".into();
 		row["item"]["result"] = Value::Null;
+
 		assert!(text(&row).is_empty());
 	}
 
@@ -724,12 +748,16 @@ mod tests {
 		let read = |payload: &Value| {
 			let native = serde_json::json!({"type":"functionCallOutput","name":"read_post","namespace":"collaboration",
                 "success":true,"output":[{"type":"input_text","text":payload.to_string()}]});
-			serde_json::from_str::<Value>(&super::board::receipt(&native).unwrap()).unwrap()
+
+			serde_json::from_str::<Value>(&board::receipt(&native).unwrap()).unwrap()
 		};
+
 		assert_eq!(read(&result)["thread_id"], "topic");
 		assert_eq!(read(&result)["text"], "回复");
 		assert_eq!(read(&result)["truncated"], true);
+
 		result["next_offset_chars"] = 6.into();
+
 		assert_eq!(read(&result)["text"], "");
 	}
 
@@ -749,10 +777,14 @@ mod tests {
 			assert_eq!(call.tool, format!("subAgentActivity/{kind}"));
 			assert!(call.prompt.is_empty() && call.results.is_empty());
 			assert!(call.model.is_none() && call.reasoning_effort.is_none());
+
 			let mut with_model = value.clone();
+
 			with_model["data"][0]["item"]["model"] = serde_json::json!("role-model");
 			with_model["data"][0]["item"]["reasoningEffort"] = serde_json::json!("high");
+
 			let page = super::project("parent", &with_model).unwrap();
+
 			assert!(matches!(&page.entries[0].content,
 				AgentTimelineContent::Item { collaboration: Some(call), .. }
 				if call.model.as_deref() == Some("role-model") && call.reasoning_effort.as_deref() == Some("high")));
@@ -767,7 +799,9 @@ mod tests {
 		assert_eq!(call.receiver_thread_ids, vec!["child"]);
 		assert_eq!(call.results[0].message, "Review complete");
 		assert!(call.model.is_none() && call.reasoning_effort.is_none());
+
 		let spawned = super::collaboration(&serde_json::json!({"type":"collabAgentToolCall","senderThreadId":"sender","receiverThreadIds":["child"],"tool":"spawnAgent","status":"completed","model":"child-model","reasoningEffort":"medium"})).unwrap();
+
 		assert_eq!(spawned.model.as_deref(), Some("child-model"));
 		assert_eq!(spawned.reasoning_effort.as_deref(), Some("medium"));
 		assert!(
@@ -863,6 +897,7 @@ mod tests {
 				"durationMs":native_duration
 			}})
 		};
+
 		for (start, end, native_duration, expected) in [
 			(serde_json::json!(1_000), serde_json::json!(1_600), Value::Null, Some(600)),
 			(serde_json::json!(1_000), serde_json::json!(1_600), serde_json::json!(250), Some(250)),
@@ -874,6 +909,7 @@ mod tests {
 			let AgentTimelineContent::Item { activity: Some(activity), .. } = projected else {
 				panic!("expected native activity")
 			};
+
 			assert_eq!(activity.duration_ms, expected);
 		}
 	}
@@ -890,19 +926,22 @@ mod tests {
 		] {
 			let item = serde_json::json!({"id":"call","type":"mcpToolCall","tool":"search",
 				"status":status,"durationMs":reported});
-			let live = super::activity::project(
+			let live = activity::project(
 				&serde_json::json!({"turnId":"turn", "item":item,"startedAtMs":start,"completedAtMs":end}),
 				true,
 			)
 			.unwrap();
 			let mut saved = item;
+
 			saved["startedAtMs"] = serde_json::json!(start);
 			saved["completedAtMs"] = serde_json::json!(end);
+
 			let AgentTimelineContent::Item { activity: Some(history), .. } =
 				timeline::ordinary(&serde_json::json!({"turnId":"turn","item":saved})).unwrap()
 			else {
 				panic!("native activity")
 			};
+
 			assert_eq!(live.duration_ms, expected);
 			assert_eq!(history.duration_ms, expected);
 		}
@@ -943,6 +982,7 @@ mod tests {
 		let mut row = serde_json::json!({"type":"turnCompleted","position":9,
 			"turn_id":"turn","started_at":1_800_000_000,"completed_at":1_800_000_005,
 			"status":"completed","duration_ms":5_000});
+
 		assert!(matches!(
 			timeline::entry(&row).unwrap().content,
 			AgentTimelineContent::TurnBoundary {
@@ -951,8 +991,10 @@ mod tests {
 				..
 			}
 		));
+
 		for missing in [serde_json::Value::Null, serde_json::json!(0), serde_json::json!(-1)] {
 			row["started_at"] = missing;
+
 			assert!(matches!(
 				timeline::entry(&row).unwrap().content,
 				AgentTimelineContent::TurnBoundary { started_at_micros: None, .. }
@@ -1153,20 +1195,26 @@ mod tests {
 				] {
 					let request: Value =
 						serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 					assert_eq!(request["method"], method);
 					assert_eq!(request["params"]["threadId"], "thread");
+
 					if method == "thread/timeline/list" {
 						assert_eq!(request["params"]["cursor"], "same-cursor");
 					}
+
 					let mut response = serde_json::json!({"id":request["id"],"result":result});
+
 					if method == "thread/turns/list" {
 						assert_eq!(request["params"]["itemsView"], "notLoaded");
+
 						if case == "unsupported" {
 							response = serde_json::json!({
-								"id":request["id"],"error":{"code":-32601,"message":"Unsupported"}
+								"id":request["id"],"error":{"code":-32_601,"message":"Unsupported"}
 							});
 						}
 					}
+
 					writer.write_all(format!("{response}\n").as_bytes()).await.unwrap();
 				}
 			});
@@ -1176,6 +1224,7 @@ mod tests {
 				|| {
 					let observation = calls.fetch_add(1, Ordering::SeqCst);
 					let client = client.clone();
+
 					async move {
 						Some(Source {
 							client,
@@ -1199,22 +1248,30 @@ mod tests {
 				Some("same-cursor"),
 			)
 			.await;
+
 			server.await.unwrap();
+
 			if case == "changed" {
 				assert!(matches!(result, AgentTimelineResult::Unavailable));
+
 				continue;
 			}
+
 			let AgentTimelineResult::Available { page, .. } = result else {
 				panic!("missing mixed timeline page");
 			};
+
 			assert_eq!(page.next_cursor.as_deref(), Some("older"));
 			assert_eq!(
 				page.entries.iter().map(|entry| entry.position).collect::<Vec<_>>(),
 				[815, 817, 871, 872]
 			);
+
 			if case == "supported" {
 				assert_eq!(page.terminal_turns.len(), 1);
+
 				let outcome = &page.terminal_turns["failed"];
+
 				assert_eq!(outcome.status, "failed");
 				assert_eq!(outcome.error.as_ref().unwrap().message, "Quota reached");
 			} else {

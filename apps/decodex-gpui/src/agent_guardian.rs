@@ -1,5 +1,4 @@
 //! Exact saved action reviews and explicit approval submission, independent of execution.
-use crate::ui_theme::typography;
 use std::{collections::BTreeMap, rc::Rc};
 
 use gpui::{AnyElement, Div, KeyDownEvent};
@@ -17,7 +16,8 @@ use crate::{
 			ui_theme::BLUE,
 		},
 	},
-	ui_loading, ui_theme,
+	ui_loading,
+	ui_theme::{self, typography},
 };
 use decodex_protocol::{
 	AgentGuardianDetailResult, AgentGuardianReviewDto, AgentGuardianReviewsResult,

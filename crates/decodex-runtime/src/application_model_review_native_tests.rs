@@ -13,13 +13,15 @@ use std::{
 use tokio::{net::TcpListener, task, time};
 
 use crate::{
-	account_launch::{native_account_fixture, process::native_control_tests},
+	account_launch::{
+		native_account_fixture, native_account_fixture::NoRefresh, process::native_control_tests,
+	},
 	account_service::AccountService,
 	application::{Application, ProductStore, ServiceApplication},
 	conversation::{ConversationCapability, ConversationRuntime, RecoverConversation},
 	host_credentials::SqliteCredentialStore,
 };
-use decodex_core::{AccountId, BlobStore, DecodexRoot};
+use decodex_core::{AccountId, BlobStore, DecodexRoot, ServiceTier};
 use decodex_database::{
 	CommandIdentity, CreateConversationRecord, InitialModelSource,
 	OrdinaryTaskConversationProjection, SqliteStore,
@@ -171,7 +173,7 @@ async fn qualify_review_discovery(confirm: bool, warning: bool) {
 	let accounts = Arc::new(AccountService::new(
 		store.clone(),
 		Arc::new(SqliteCredentialStore::new(store.clone())),
-		Arc::new(native_account_fixture::NoRefresh),
+		Arc::new(NoRefresh),
 	));
 	let account = native_account_fixture::enroll(&store, &accounts, &home).await;
 	let profile_home = home.clone();
@@ -379,7 +381,7 @@ async fn seed_review(
 				working_directory: saved.display().to_string(),
 				model: "gpt-6-astra".into(),
 				reasoning_effort: Some("low".into()),
-				service_tier: decodex_core::ServiceTier::standard(),
+				service_tier: ServiceTier::standard(),
 				initial_model_source: Some(InitialModelSource {
 					account_id: account.clone(),
 					account_revision: revision + 1,

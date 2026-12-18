@@ -1,8 +1,9 @@
 //! Provider request forms bound to the exact persisted request event.
-use crate::ui_theme::typography;
 use std::cell::Cell;
 
-use gpui::{AnyElement, AppContext as _, Div, KeyDownEvent, prelude::FluentBuilder as _};
+use gpui::{
+	AnyElement, AppContext as _, Div, FontWeight, KeyDownEvent, prelude::FluentBuilder as _,
+};
 use serde_json::{Map, Value};
 
 #[cfg(test)]
@@ -21,7 +22,7 @@ use crate::{
 	},
 	ui_feedback::Feedback,
 	ui_scroll::SmoothScrollArea as _,
-	ui_theme,
+	ui_theme::{self, BODY_LINE_HEIGHT, BODY_SIZE, PANEL_DIVIDER, PANEL_HEADER_TINT, typography},
 };
 use decodex_protocol::MAX_HISTORY_INLINE_BYTES;
 
@@ -196,7 +197,7 @@ impl AgentSurface {
 			.p_3()
 			.rounded(gpui::px(8.0))
 			.border_1()
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.border_color(ui_theme::rgba(PANEL_DIVIDER))
 			.flex()
 			.flex_col()
 			.gap_2();
@@ -360,9 +361,10 @@ impl AgentSurface {
 			gpui::div()
 				.debug_selector(move || selector.into())
 				.text_size(typography::text_size(13.))
-				.font_weight(gpui::FontWeight::SEMIBOLD)
+				.font_weight(FontWeight::SEMIBOLD)
 				.child(heading),
 		);
+
 		if let Some(reason) = value["reason"].as_str() {
 			panel = panel.child(agent_surface::selectable_prose(
 				"approval-reason".into(),
@@ -375,9 +377,9 @@ impl AgentSurface {
 					.w_full()
 					.min_w_0()
 					.rounded_md()
-					.bg(ui_theme::rgba(ui_theme::PANEL_HEADER_TINT))
+					.bg(ui_theme::rgba(PANEL_HEADER_TINT))
 					.border_1()
-					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+					.border_color(ui_theme::rgba(PANEL_DIVIDER))
 					.px_2()
 					.py_1p5()
 					.font_family(typography::code_family())
@@ -388,7 +390,9 @@ impl AgentSurface {
 					)),
 			);
 		}
+
 		let mut context = Vec::new();
+
 		for (key, label) in
 			[("cwd", "Directory"), ("grantRoot", "Access root"), ("environmentId", "Environment")]
 		{
@@ -399,6 +403,7 @@ impl AgentSurface {
 				) {
 				continue;
 			}
+
 			if let Some(text) = value[key].as_str().filter(|text| !text.is_empty()) {
 				context.push(
 					gpui::div()
@@ -417,6 +422,7 @@ impl AgentSurface {
 				);
 			}
 		}
+
 		if !context.is_empty() {
 			panel =
 				panel.child(gpui::div().flex().flex_wrap().gap_x_4().gap_y_1().children(context));
@@ -424,6 +430,7 @@ impl AgentSurface {
 		if method == "item/fileChange/requestApproval" {
 			panel = self.file_approval_details(panel, value);
 		}
+
 		panel
 	}
 
@@ -436,7 +443,9 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Div {
 		panel = self.approval_description(panel, method, value);
+
 		let mut actions = gpui::div().flex().flex_wrap().items_center().gap_2();
+
 		if method == "item/permissions/requestApproval" {
 			panel = panel.child(
 				gpui::div()
@@ -479,7 +488,9 @@ impl AgentSurface {
 					cx,
 				));
 			}
+
 			panel = panel.child(actions);
+
 			for (index, decision) in value["availableDecisions"]
 				.as_array()
 				.into_iter()
@@ -495,7 +506,7 @@ impl AgentSurface {
 					.gap_2()
 					.pt_2()
 					.border_t_1()
-					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+					.border_color(ui_theme::rgba(PANEL_DIVIDER))
 					.child(agent_surface::muted("Future requests"))
 					.child(
 						gpui::div()
@@ -514,6 +525,7 @@ impl AgentSurface {
 						serde_json::json!({"decision":decision}),
 						cx,
 					));
+
 				panel = panel.child(rule);
 			}
 		}
@@ -672,8 +684,8 @@ impl AgentSurface {
 					// would consume the click before the option can be chosen.
 					.child(
 						gpui::div()
-							.text_size(typography::text_size(ui_theme::BODY_SIZE))
-							.line_height(typography::text_size(ui_theme::BODY_LINE_HEIGHT))
+							.text_size(typography::text_size(BODY_SIZE))
+							.line_height(typography::text_size(BODY_LINE_HEIGHT))
 							.child(option["description"].as_str().unwrap_or_default().to_owned()),
 					)
 					.smooth(),
@@ -698,12 +710,12 @@ impl AgentSurface {
 		let revision = self.request_reader.revision;
 		let response = response.to_string();
 		let selector = format!("request-{id}");
-
 		let button = if matches!(id, "accept" | "allow") {
 			ui_theme::settings_primary_button(selector.clone(), label)
 		} else {
 			ui_theme::settings_button(selector.clone(), label)
 		};
+
 		button
 			.on_click(cx.listener(move |s, _, _, cx| {
 				if s.generation == generation && s.request_reader.revision == revision
@@ -716,53 +728,20 @@ impl AgentSurface {
 	}
 }
 
-fn rule_option(decision: &Value) -> Option<(&'static str, String)> {
-	if let Some(rule) = decision.get("acceptWithExecpolicyAmendment") {
-		let args = rule["execpolicy_amendment"].as_array()?;
-		let tokens = args
-			.iter()
-			.map(|v| {
-				let arg = v.as_str()?;
-				Some(
-					if !arg.is_empty()
-						&& arg
-							.bytes()
-							.all(|b| b.is_ascii_alphanumeric() || b"-_./+:=@".contains(&b))
-					{
-						arg.to_owned()
-					} else {
-						serde_json::to_string(arg).ok()?
-					},
-				)
-			})
-			.collect::<Option<Vec<_>>>()?;
-		if tokens.is_empty() {
-			return None;
-		}
-		return Some((
-			"Allow and save rule",
-			format!("Commands starting with {}", tokens.join(" ")),
-		));
-	}
-	let rule = decision.pointer("/applyNetworkPolicyAmendment/network_policy_amendment")?;
-	let host = rule["host"].as_str()?;
-	match rule["action"].as_str()? {
-		"allow" => Some(("Save allow rule", format!("Allow connections to {host}"))),
-		"deny" => Some(("Save deny rule", format!("Deny connections to {host}"))),
-		_ => None,
-	}
-}
-
 pub(super) fn parameter_label(s: &str) -> String {
 	if s.contains(' ') {
 		return s.into();
 	}
+
 	let mut text = String::new();
 	let mut lower = false;
+
 	for ch in s.chars() {
 		if ch == '_' || ch == '-' {
 			text.push(' ');
+
 			lower = false;
+
 			continue;
 		}
 		if lower && ch.is_uppercase() {
@@ -773,8 +752,10 @@ pub(super) fn parameter_label(s: &str) -> String {
 		} else {
 			text.push(ch);
 		}
+
 		lower = ch.is_lowercase();
 	}
+
 	text.split_whitespace()
 		.map(|w| if w.eq_ignore_ascii_case("id") { "ID" } else { w })
 		.collect::<Vec<_>>()
@@ -793,6 +774,7 @@ pub(super) fn readable_value(value: &Value) -> String {
 			.map(|(key, value)| {
 				let name = parameter_label(key);
 				let text = readable_value(value);
+
 				if value.is_object() || value.is_array() {
 					format!("{name}\n  {}", text.replace('\n', "\n  "))
 				} else {
@@ -810,9 +792,50 @@ pub(super) fn readable_value(value: &Value) -> String {
 	}
 }
 
+fn rule_option(decision: &Value) -> Option<(&'static str, String)> {
+	if let Some(rule) = decision.get("acceptWithExecpolicyAmendment") {
+		let args = rule["execpolicy_amendment"].as_array()?;
+		let tokens = args
+			.iter()
+			.map(|v| {
+				let arg = v.as_str()?;
+
+				Some(
+					if !arg.is_empty()
+						&& arg
+							.bytes()
+							.all(|b| b.is_ascii_alphanumeric() || b"-_./+:=@".contains(&b))
+					{
+						arg.to_owned()
+					} else {
+						serde_json::to_string(arg).ok()?
+					},
+				)
+			})
+			.collect::<Option<Vec<_>>>()?;
+
+		if tokens.is_empty() {
+			return None;
+		}
+
+		return Some((
+			"Allow and save rule",
+			format!("Commands starting with {}", tokens.join(" ")),
+		));
+	}
+
+	let rule = decision.pointer("/applyNetworkPolicyAmendment/network_policy_amendment")?;
+	let host = rule["host"].as_str()?;
+
+	match rule["action"].as_str()? {
+		"allow" => Some(("Save allow rule", format!("Allow connections to {host}"))),
+		"deny" => Some(("Save deny rule", format!("Deny connections to {host}"))),
+		_ => None,
+	}
+}
+
 #[cfg(test)]
 mod timing_tests {
-	use decodex_protocol::AgentPendingEventDto;
 	use std::{
 		thread,
 		time::{Duration, Instant},
@@ -829,10 +852,12 @@ mod timing_tests {
 		shell::agent_surface::requests::{self, AgentRequestResult, AgentSurface, QuestionTimer},
 		ui_frame,
 	};
+	use decodex_protocol::AgentPendingEventDto;
 
 	#[test]
 	fn rule_labels_keep_the_exact_offered_scope_readable() {
 		let rule = |args: serde_json::Value| serde_json::json!({"acceptWithExecpolicyAmendment":{"execpolicy_amendment":args}});
+
 		assert_eq!(
 			requests::rule_option(&rule(serde_json::json!(["docker", "ps"]))),
 			Some(("Allow and save rule", "Commands starting with docker ps".into()))
@@ -842,7 +867,9 @@ mod timing_tests {
 			Some(("Allow and save rule", r#"Commands starting with tool "two words" """#.into()))
 		);
 		assert!(requests::rule_option(&rule(serde_json::json!([]))).is_none());
+
 		let deny = serde_json::json!({"applyNetworkPolicyAmendment":{"network_policy_amendment":{"action":"deny","host":"example.org"}}});
+
 		assert_eq!(
 			requests::rule_option(&deny),
 			Some(("Save deny rule", "Deny connections to example.org".into()))
@@ -889,11 +916,16 @@ mod timing_tests {
 	#[gpui::test]
 	fn file_approval_scroll_does_not_move_or_pause_the_transcript(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_180.), gpui::px(1_600.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
+
 			let work = s.selected.clone().unwrap();
+
 			s.snapshot.as_mut().unwrap().pending_events = vec![AgentPendingEventDto {
 				id: 906,
 				source_event_id: "patch-scroll".into(),
@@ -902,21 +934,30 @@ mod timing_tests {
 				created_at_micros: 1,
 				delivery_claimed: false,
 			}];
+
 			let request = AgentRequestResult::Available {
 				event_id: 906, work_id: work.clone(), method: "item/fileChange/requestApproval".into(),
 				request_json: decodex_protocol::AgentRequestText::new(
 					serde_json::json!({"changeDetails": "A complete review finding.\n".repeat(120)}).to_string()
 				).unwrap(),
 			};
+
 			s.prepare_question_inputs(&request, cx);
+
 			s.request = Some(request);
+
 			s.timeline.follow_paused.remove(&work);
+
 			s.timeline.latest_follow_work = Some(work);
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(Duration::from_millis(240));
+
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let reader = visual.debug_bounds("file-approval-details").unwrap();
 		let scroll = surface.read_with(visual, |s, _| s.timeline.scroll["agent"].clone());
 		let before = visual
@@ -930,6 +971,7 @@ mod timing_tests {
 			})
 			.top();
 		let outer = scroll.offset();
+
 		for delta in [-80., -10_000., -80., 10_000., 80.] {
 			visual.simulate_event(gpui::ScrollEvent {
 				position: reader.center(),
@@ -937,11 +979,14 @@ mod timing_tests {
 				..Default::default()
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(scroll.offset(), outer, "patch scrolling must not move its parent");
+
 			surface.read_with(visual, |s, _| {
 				assert!(!s.timeline.follow_paused.contains("agent"));
 				assert_eq!(s.timeline.latest_follow_work.as_deref(), Some("agent"));
 			});
+
 			if delta == -80. {
 				assert!(visual.debug_bounds("file-approval-content").unwrap().top() < before);
 			}

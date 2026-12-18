@@ -1,19 +1,18 @@
 //! Agent conversation and work overview. The service owns records and execution.
 
+#[path = "agent_catalog_browser.rs"] pub(super) mod catalog_browser;
+#[path = "agent_usage_estimates.rs"] pub(super) mod usage_estimates;
+
 #[path = "agent_activity.rs"] mod activity;
 #[path = "agent_tree.rs"] mod agent_tree;
 #[path = "agent_app_exposure.rs"] mod app_exposure;
 #[path = "agent_archive.rs"] mod archive;
 #[path = "assistant_settings.rs"] mod assistant_settings;
 #[path = "assistant_speed_settings.rs"] mod assistant_speed_settings;
-pub(crate) use assistant_settings::{
-	ComponentAction as RagflowComponentAction, Inspection as RagflowInspection,
-};
 #[path = "agent_async_questions.rs"] mod async_questions;
 #[path = "agent_attached_branches.rs"] mod attached_branches;
 #[path = "agent_automations.rs"] mod automations;
 #[path = "agent_capabilities.rs"] mod capabilities;
-#[path = "agent_catalog_browser.rs"] pub(super) mod catalog_browser;
 #[path = "agent_composer.rs"] mod composer;
 #[path = "agent_context_settings.rs"] mod context_settings;
 #[path = "conversation_divider.rs"] mod conversation_divider;
@@ -82,7 +81,6 @@ mod native_menu;
 #[path = "agent_text_reveal.rs"] mod text_reveal;
 #[path = "agent_thread_registration.rs"] mod thread_registration;
 #[path = "agent_transcript.rs"] mod transcript;
-#[path = "agent_usage_estimates.rs"] pub(super) mod usage_estimates;
 #[path = "agent_usage_evidence.rs"] mod usage_evidence;
 #[path = "agent_voice.rs"] mod voice;
 #[path = "agent_voice_settings.rs"] mod voice_settings;
@@ -92,42 +90,57 @@ mod native_menu;
 #[path = "agent_workspace.rs"] mod workspace;
 #[path = "agent_workspace_size.rs"] mod workspace_size;
 
-use crate::ui_theme::typography;
+pub(crate) use self::{
+	assistant_settings::{
+		ComponentAction as RagflowComponentAction, Inspection as RagflowInspection,
+	},
+	navigation::AgentLocation,
+	voice::{MicrophoneTest, MicrophoneTestUpdate, capture_inputs},
+};
+
 use std::{
 	cell::{Cell, RefCell},
 	collections::HashSet,
+	path::PathBuf,
 	process,
 	rc::Rc,
+	sync::Arc,
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use futures_util::FutureExt as _;
 use gpui::{
-	AnyElement, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity, FocusHandle,
-	Focusable, FontWeight, KeyDownEvent, Pixels, Point, Render, Role, ScrollHandle, SharedString,
-	Task, Window,
+	AnyElement, AppContext as _, BackgroundExecutor, Bounds, ClickEvent, ClipboardItem, Context,
+	Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, Pixels, Point,
+	Render, Role, ScrollHandle, SharedString, Stateful, Task, Window,
 	prelude::{
 		FluentBuilder, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
 		Styled, StyledImage,
 	},
 };
-use tokio::runtime::Builder;
+use tokio::{
+	runtime::Builder,
+	sync::oneshot::{self, Receiver},
+};
 
 use crate::{
+	client_lifecycle::ClientLifecycle,
 	composer_input::{ComposerEvent, ComposerInput, SubmitComposer},
 	frame_trace,
 	panel_preferences::PanelDefaults,
-	shell::{workspace_symbols, workspace_symbols::Symbol},
+	session_settings::{self, Defaults},
+	shell::{Destination, workspace_symbols, workspace_symbols::Symbol},
 	ui_feedback::Feedback,
 	ui_loading::{self, WorkspaceArrival},
-	ui_motion::{self, SmoothControl, Tween},
+	ui_motion::{self, HoverIntent, SmoothControl, Tween},
 	ui_theme::{
 		self, BLUE, CAPTION_SIZE, COMPOSER_TOP_GAP, HOVER_FILL, MESSAGE_GAP, MESSAGE_MATERIAL,
-		TEXT_MUTED, USER_MESSAGE_INSET, WARNING,
+		TEXT_MUTED, USER_MESSAGE_INSET, WARNING, typography,
 	},
 	ui_working::Working,
 };
 use activity::{HistoryKey, HistoryMark, HistoryNavigation, WheelScroll};
+use assistant_settings::PendingSetup;
 use async_questions::{Editor, Submission};
 use capabilities::CatalogContext;
 use decodex_protocol::{
@@ -148,9 +161,9 @@ use dictation::DictationUi;
 use dock::Evidence;
 use drafts::{Profiles, SubmissionState};
 use handoffs::Handoffs;
+use list_status::Filters;
 use native_agents::NativeAgents;
 use native_timeline::Timeline;
-pub(crate) use navigation::AgentLocation;
 use output_stream::OutputStream;
 use question_notices::QuestionNotices;
 use recap::Automatic;
@@ -159,15 +172,33 @@ use response_metrics::{FinishedFooter, FooterPresentation, ResponseMetrics};
 use selectable_text::SelectableText;
 use skills::Picker;
 use text_reveal::StreamingText;
+use thread_registration::Grouping;
 use voice::{
 	CaptionHistory, VoiceUi,
 	history::{self, ReadingSpace, VoiceBlock},
 };
-pub(crate) use voice::{MicrophoneTest, MicrophoneTestUpdate, capture_inputs};
 use workspace::PageView;
+use workspace_size::PanelFrame;
+
+type SnapshotRead = Task<Result<(AgentSnapshotResult, Option<HistoryRequest>), ()>>;
 
 const DELIVERY_UNCONFIRMED: &str =
 	"Delivery unconfirmed. Check the original conversation before resending.";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Catalog {
+	Archived,
+	Codex,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CatalogEvent {
+	Open(Catalog),
+	Close,
+	OpenSettings(Destination),
+	OpenAgentSettings,
+	OpenAssistantChat,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum LoadState {
@@ -180,39 +211,25 @@ enum LoadState {
 	Capacity { work: u64, edges: u64, events: u64 },
 }
 
-type SnapshotRead = Task<Result<(AgentSnapshotResult, Option<HistoryRequest>), ()>>;
-
-struct HistoryRequest {
-	owner: EntityId,
-	result: tokio::sync::oneshot::Receiver<AgentHistoryResult>,
-	worker: Task<()>,
-}
-
-struct LocalHistoryRead {
-	owner: String,
-	question_scope: Option<String>,
-	result: tokio::sync::oneshot::Receiver<AgentHistoryResult>,
-	_wake: Task<()>,
-}
-
 pub(super) struct StartupSnapshot {
 	profile: ClientProfile,
-	receiver: tokio::sync::oneshot::Receiver<(u64, SnapshotRead)>,
+	receiver: Receiver<(u64, SnapshotRead)>,
 }
-
 impl StartupSnapshot {
 	pub(super) fn prepare(
-		lifecycle: &mut crate::client_lifecycle::ClientLifecycle,
+		lifecycle: &mut ClientLifecycle,
 		profile: ClientProfile,
-		executor: gpui::BackgroundExecutor,
+		executor: BackgroundExecutor,
 	) -> Self {
-		let (sender, receiver) = tokio::sync::oneshot::channel();
+		let (sender, receiver) = oneshot::channel();
 		let read_profile = profile.clone();
+
 		lifecycle.on_first_online(move |generation| {
 			if !sender.is_closed() {
 				let _ = sender.send((generation, request_snapshot(read_profile, &executor, true)));
 			}
 		});
+
 		Self { profile, receiver }
 	}
 
@@ -220,71 +237,15 @@ impl StartupSnapshot {
 		if profile != Some(&self.profile) {
 			return None;
 		}
+
 		// The worker sends the read before it publishes this generation's Online view.
 		let (started, read) = self.receiver.try_recv().ok()?;
+
 		(started == generation).then_some(read)
 	}
 }
 
-fn request_snapshot(
-	profile: ClientProfile,
-	executor: &gpui::BackgroundExecutor,
-	startup: bool,
-) -> SnapshotRead {
-	crate::startup_once!("workspace-snapshot-request");
-	let background = executor.clone();
-	executor.spawn(async move {
-		let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
-		let result = runtime.block_on(AgentClient::new(profile.clone()).query()).map_err(|_| ());
-		crate::startup_once!("workspace-snapshot-response");
-		let result = result?;
-		let history = if startup && let AgentSnapshotResult::Available(snapshot) = &result {
-			initial_local_history_owner(snapshot)
-				.map(|owner| request_local_history(profile, owner, &background))
-		} else {
-			None
-		};
-		Ok((result, history))
-	})
-}
-
-fn first_active_root(snapshot: &AgentSnapshotDto) -> Option<&AgentWorkItemDto> {
-	snapshot.work_items.iter().find(|work| {
-		work.parent_goal_id.is_none() && !snapshot.archived_work_ids.contains(&work.id)
-	})
-}
-
-fn initial_local_history_owner(snapshot: &AgentSnapshotDto) -> Option<EntityId> {
-	if snapshot.connection_initializing {
-		return None;
-	}
-	let root = first_active_root(snapshot)?;
-	if root.kind == AgentWorkKindDto::Task && root.codex_thread_id.is_some() {
-		return None;
-	}
-	EntityId::new(root.id.clone()).ok()
-}
-
-fn request_local_history(
-	profile: ClientProfile,
-	owner: EntityId,
-	executor: &gpui::BackgroundExecutor,
-) -> HistoryRequest {
-	crate::startup_once!("local-history-request");
-	let work = owner.clone();
-	let (reply, result) = tokio::sync::oneshot::channel();
-	let worker = executor.spawn(async move {
-		let history = match Builder::new_current_thread().enable_all().build() {
-			Ok(runtime) => runtime
-				.block_on(AgentClient::new(profile).history(work))
-				.unwrap_or(AgentHistoryResult::Unavailable),
-			Err(_) => AgentHistoryResult::Unavailable,
-		};
-		crate::startup_once!("local-history-response");
-		let _ = reply.send(history);
-	});
-	HistoryRequest { owner, result, worker }
-}
+pub(super) struct ReportOpened;
 
 pub(crate) struct AgentSurface {
 	#[cfg(all(target_os = "macos", not(test)))]
@@ -314,20 +275,13 @@ pub(crate) struct AgentSurface {
 	resources_task: Option<Task<()>>,
 	related_resources: resource_owners::Panel,
 	nearby_history: item_context::Panel,
-	usage_estimate: Option<(String, Option<AgentUsageEstimateResult>)>,
-	usage_estimate_task: Option<Task<()>>,
-	usage_estimate_epoch: u64,
-	usage_estimate_updated_at: Option<i64>,
+	usage_estimate: UsageEstimateState,
 	timeline: TimelineView,
 	integrations: Option<(String, Option<AgentIntegrationsResult>)>,
 	integrations_task: Option<Task<()>>,
 	resource_mutation_task: Option<Task<()>>,
 	resource_form: ResourceForm,
-	capabilities: Option<decodex_protocol::AgentCapabilitiesResult>,
-	capabilities_context: Option<CatalogContext>,
-	capabilities_checked: Option<std::time::Instant>,
-	capability_task: Option<Task<()>>,
-	capability_generation: u64,
+	capabilities: CapabilityState,
 	native_agents: NativeAgents,
 	output_stream: OutputStream,
 	workspace: WorkspaceView,
@@ -485,18 +439,18 @@ impl AgentSurface {
 			.detach();
 
 		let mut surface = Self::initial_state(inputs, presentations, deliveries, cx);
-		let defaults = crate::session_settings::Defaults::load();
+		let defaults = Defaults::load();
+
 		surface.permission_mode = defaults.permissions;
-		let speed = crate::session_settings::default_speed().ok();
+
+		let speed = session_settings::default_speed().ok();
+
 		surface.creation_intent.service_tier = false;
 		surface.service_tier = speed;
+
 		surface
 	}
 
-	#[expect(
-		clippy::too_many_lines,
-		reason = "This data-only constructor lists independent state defaults without control flow."
-	)]
 	fn initial_state(
 		inputs: AgentInputs,
 		presentations: SurfacePresentations,
@@ -529,20 +483,13 @@ impl AgentSurface {
 			resources_task: None,
 			related_resources: Default::default(),
 			nearby_history: Default::default(),
-			usage_estimate: None,
-			usage_estimate_task: None,
-			usage_estimate_epoch: 0,
-			usage_estimate_updated_at: None,
+			usage_estimate: UsageEstimateState::default(),
 			timeline: TimelineView::default(),
 			integrations: None,
 			integrations_task: None,
 			resource_mutation_task: None,
 			resource_form: ResourceForm::new(cx),
-			capabilities: None,
-			capabilities_context: None,
-			capabilities_checked: None,
-			capability_task: None,
-			capability_generation: 0,
+			capabilities: CapabilityState::default(),
 			service_tier: None,
 			steer: true,
 			effort_focus: cx.focus_handle(),
@@ -634,12 +581,13 @@ impl AgentSurface {
 
 		let model = cx.new(|cx| {
 			let mut input = ComposerInput::with_placeholder(31, "-", "Agent model", cx);
-			if let Some(model) = crate::session_settings::Defaults::load().last_model {
+
+			if let Some(model) = Defaults::load().last_model {
 				input.set_content(model.as_str(), cx);
 			}
+
 			input
 		});
-
 		let cwd = cx.new(|cx| {
 			ComposerInput::with_placeholder(
 				32,
@@ -731,8 +679,10 @@ impl AgentSurface {
 			);
 		let wake = cx.spawn(async move |surface, cx| {
 			worker.await;
+
 			let _ = surface.update(cx, Self::receive_local_history);
 		});
+
 		self.history_task =
 			Some(LocalHistoryRead { owner: id, question_scope, result, _wake: wake });
 	}
@@ -744,7 +694,9 @@ impl AgentSurface {
 		};
 		let LocalHistoryRead { owner: id, question_scope, .. } =
 			self.history_task.take().expect("ready local history");
+
 		crate::startup_once!("local-history-received");
+
 		if self.question_notice_scope(&id) != question_scope {
 			return;
 		}
@@ -762,6 +714,7 @@ impl AgentSurface {
 				.is_some_and(|(owner, previous)| owner == &id && previous == &history)
 			{
 				self.recover_expired_question_drafts(&id, &history, cx);
+
 				return;
 			}
 			if matches!(history, AgentHistoryResult::Available { .. })
@@ -772,11 +725,11 @@ impl AgentSurface {
 					&& !self.timeline.follow_paused.contains(&id)
 				{
 					let scroll = self.timeline.scroll.entry(id.clone()).or_default();
+
 					if (scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(24.) {
 						self.timeline.latest_follow_work = Some(id.clone());
 					}
 				}
-
 				if self.feedback.message == "Message saved. Waiting for agent…" {
 					let previous = self
 						.history
@@ -986,6 +939,7 @@ impl AgentSurface {
 		if self.selected_is_archived() {
 			return Err("This conversation is archived. Unarchive it to continue.".into());
 		}
+
 		let prompt = HistoryText::new(if text.trim().is_empty() {
 			"Please use the selected skills and inspect the selected tasks and files.".into()
 		} else {
@@ -998,6 +952,7 @@ impl AgentSurface {
 				.draft_profiles
 				.execution
 				.choice(self.selected.as_deref().expect("new draft identity"));
+
 			return Ok(AgentActionDto::NewConversation {
 				cwd: self.draft_chat_folder().cloned(),
 				project_id: self
@@ -1065,7 +1020,6 @@ impl AgentSurface {
 		if self.conversation_composer().read(cx).is_composing() {
 			return;
 		}
-
 		if self.native_agents.selected.is_some() {
 			self.send_native_agent(cx);
 
@@ -1191,20 +1145,8 @@ impl AgentSurface {
 		retry: Option<(IdempotencyKey, DesktopMessage)>,
 		cx: &mut Context<Self>,
 	) {
-		if matches!(
-			&action,
-			AgentActionDto::Send { .. }
-				| AgentActionDto::RetryInput { .. }
-				| AgentActionDto::SendConfigured { .. }
-				| AgentActionDto::Steer { .. }
-				| AgentActionDto::NativeAgentInput { .. }
-				| AgentActionDto::AnswerQuestion { .. }
-				| AgentActionDto::SkipQuestion { .. }
-		) {
-			self.reset_recap();
-			self.reset_sample();
-			self.reset_prompt_edit();
-		}
+		self.prepare_command_submission(&action);
+
 		if self.draft_quit_in_progress() {
 			return;
 		}
@@ -1314,6 +1256,23 @@ impl AgentSurface {
 		cx.notify();
 	}
 
+	fn prepare_command_submission(&mut self, action: &AgentActionDto) {
+		if matches!(
+			action,
+			AgentActionDto::Send { .. }
+				| AgentActionDto::RetryInput { .. }
+				| AgentActionDto::SendConfigured { .. }
+				| AgentActionDto::Steer { .. }
+				| AgentActionDto::NativeAgentInput { .. }
+				| AgentActionDto::AnswerQuestion { .. }
+				| AgentActionDto::SkipQuestion { .. }
+		) {
+			self.reset_recap();
+			self.reset_sample();
+			self.reset_prompt_edit();
+		}
+	}
+
 	fn dispatch_saved_command(&mut self, queued: QueuedCommand, cx: &mut Context<Self>) {
 		if self.command_epoch != queued.pending.epoch
 			|| self.profile.as_ref() != Some(&queued.profile)
@@ -1327,21 +1286,26 @@ impl AgentSurface {
 			queued.action,
 			AgentActionDto::Send { .. } | AgentActionDto::SendConfigured { .. }
 		) && queued.pending.draft.is_some();
+
 		if followup && !self.queued_followup_matches(&queued) {
 			self.finish_command(
 				queued.pending,
 				Err("Not sent: the conversation or connection identity changed. Draft kept.".into()),
 				cx,
 			);
+
 			return;
 		}
 		if !self.command_connection_ready() || (followup && !self.waiting_followup_ready()) {
 			if followup && queued.runtime_source.is_some() {
 				self.submission.waiting = Some(queued);
 				self.feedback = Feedback::neutral("Waiting for connection. Nothing sent yet");
+
 				cx.notify();
+
 				return;
 			}
+
 			self.finish_command(
 				queued.pending,
 				Err("Connection changed before sending. Draft kept.".into()),
@@ -1350,8 +1314,8 @@ impl AgentSurface {
 
 			return;
 		}
-		let QueuedCommand { profile, action, key, pending, .. } = queued;
 
+		let QueuedCommand { profile, action, key, pending, .. } = queued;
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread()
 				.enable_all()
@@ -1548,6 +1512,7 @@ impl AgentSurface {
 		self.assistant_settings = Default::default();
 		self.workspace.archives = Default::default();
 		self.workspace.registration = None;
+
 		self.work_board.clear(cx);
 		self.clear_activity_detail();
 		self.reset_resources();
@@ -1584,6 +1549,7 @@ impl AgentSurface {
 
 	pub(crate) fn bind_profile(&mut self, profile: Option<ClientProfile>, cx: &mut Context<Self>) {
 		self.startup_snapshot = None;
+
 		self.reset_automatic_recap();
 		self.close_native_agent(cx);
 		self.reset_native_agents();
@@ -1631,8 +1597,8 @@ impl AgentSurface {
 		self.workspace.ending_side_chats.clear();
 		self.workspace.page_views.clear();
 		self.workspace.collaboration_open_pages.clear();
-		self.workspace.agent_tree_visible = false;
 
+		self.workspace.agent_tree_visible = false;
 		self.workspace.graph_expanded = false;
 
 		self.timeline.cache.clear();
@@ -1702,6 +1668,7 @@ impl AgentSurface {
 
 	fn disconnect_panels(&mut self) {
 		self.assistant_settings = Default::default();
+
 		self.interrupt_automatic_recap();
 		self.reset_native_agents();
 		self.guardian_disconnected();
@@ -1735,6 +1702,7 @@ impl AgentSurface {
 	pub(crate) fn mark_stale(&mut self, cx: &mut Context<Self>) {
 		self.startup_snapshot = None;
 		self.history_task = None;
+
 		self.disconnect_panels();
 		self.reset_capabilities();
 
@@ -1759,6 +1727,7 @@ impl AgentSurface {
 			.startup_snapshot
 			.take()
 			.and_then(|read| read.take(generation, self.profile.as_ref()));
+
 		self.refresh_with(request, cx);
 	}
 
@@ -1788,8 +1757,10 @@ impl AgentSurface {
 		let request = if let Some(mut request) = request {
 			if let Some(result) = (&mut request).now_or_never() {
 				self.finish_snapshot_read(result, cx);
+
 				return;
 			}
+
 			request
 		} else {
 			request_snapshot(profile, cx.background_executor(), false)
@@ -1819,9 +1790,12 @@ impl AgentSurface {
 		// Normal navigation adopts the read only if it restores the same local conversation.
 		let workspace = result.map(|(workspace, history)| {
 			self.startup_history = history;
+
 			workspace
 		});
+
 		self.finish_snapshot_refresh(workspace, cx);
+
 		self.startup_history = None;
 	}
 
@@ -1831,6 +1805,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) {
 		crate::startup_once!("workspace-snapshot-received");
+
 		let previous = self.displayed_load_state().clone();
 		let changed = match &result {
 			Ok(AgentSnapshotResult::Available(snapshot)) =>
@@ -1845,7 +1820,6 @@ impl AgentSurface {
 		if self.command_connection_ready() && self.submission.waiting.is_some() {
 			self.save_draft_document(cx);
 		}
-
 		if self.read_connection_ready()
 			&& (changed || self.timeline.read_at.is_none_or(|at| at.elapsed().as_secs() >= 2))
 		{
@@ -1857,8 +1831,8 @@ impl AgentSurface {
 			self.refresh_dock_evidence(cx);
 			self.refresh_factory_briefs(cx);
 			self.refresh_deliveries(cx);
-
 			self.load_capabilities(cx);
+
 			if !self.creation_defaults_applied {
 				self.apply_creation_defaults(cx);
 			}
@@ -1868,7 +1842,9 @@ impl AgentSurface {
 			self.refresh_conversation_cost(cx);
 			self.tick_question_timeout(cx);
 		}
+
 		self.observe_prompt_completion(cx);
+
 		// Background reads keep recovery and question timers live. An identical
 		// snapshot must not invalidate every presentation pane twice a second.
 		if changed || previous != *self.displayed_load_state() || self.request.is_some() {
@@ -1928,7 +1904,9 @@ impl AgentSurface {
 		}
 
 		let restore_editor = ready.is_some() && self.has_conversation_editor();
+
 		self.apply_result(result);
+
 		if restore_editor && self.selected.is_none() {
 			// An archived or missing editor stays with its original conversation.
 			// Reuse the independent local draft, even when other chats are active.
@@ -1943,6 +1921,7 @@ impl AgentSurface {
 				// Bind it directly so settings and input do not target the unused Assistant.
 				self.composer_manager = Some(id.clone());
 			}
+
 			self.reveal_navigation_conversation(&id, cx);
 		}
 
@@ -1979,6 +1958,7 @@ impl AgentSurface {
 			!snapshot.archived_work_ids.contains(id)
 				&& snapshot.work_items.iter().any(|work| work.id == id)
 		};
+
 		if self.is_new_conversation()
 			|| snapshot.connection_initializing
 			|| self.selected.as_deref().is_some_and(active)
@@ -1993,6 +1973,7 @@ impl AgentSurface {
 
 		let previous_page = self.conversation_page();
 		let unbound = !self.has_conversation_editor();
+
 		self.selected = self
 			.selected
 			.as_ref()
@@ -2004,9 +1985,11 @@ impl AgentSurface {
 				// Preserve the exact target for delivery reconciliation across windows.
 				self.submission.pending.as_ref()?.owner.as_ref().filter(|id| active(id)).cloned()
 			});
+
 		if unbound && self.selected.is_none() {
 			self.selected = first_active_root(snapshot).map(|work| work.id.clone());
 		}
+
 		self.restore_collaboration_sidebar(previous_page);
 	}
 
@@ -2031,6 +2014,7 @@ impl AgentSurface {
 								.or_else(|| {
 									snapshot.work_items.iter().find(|current| current.id == work.id)
 								});
+
 							current.is_none_or(|current| {
 								current.codex_thread_id != work.codex_thread_id
 							})
@@ -2063,11 +2047,11 @@ impl AgentSurface {
 				}
 
 				self.invalidate_native_timeline(&snapshot);
-
 				self.restore_snapshot_selection(&snapshot);
 				self.draft_profiles
 					.chat_folders
 					.retain(|id, _| !snapshot.work_items.iter().any(|item| &item.id == id));
+
 				// A saved first message promotes the local editor to a real conversation,
 				// including when acceptance was recovered after restarting the app.
 				if self
@@ -2133,6 +2117,7 @@ impl AgentSurface {
 		}) {
 			self.assistant_settings = Default::default();
 		}
+
 		self.invalidate_native_agents(snapshot);
 		self.invalidate_guardian(snapshot);
 		self.invalidate_resources(snapshot);
@@ -2447,6 +2432,7 @@ impl AgentSurface {
 		if let Some(history) = self.item_context_history(work, cx) {
 			return history;
 		}
+
 		if self.native_agents.selected.is_some() {
 			return self.history_activity(
 				gpui::div().w_full().min_w_0().children(self.native_timeline_panel(work, cx)),
@@ -2460,6 +2446,7 @@ impl AgentSurface {
 		if work.codex_thread_id.is_some() {
 			return self.history_activity(panel, work, cx);
 		}
+
 		let mut panel = panel.debug_selector(|| "saved-local-history".into());
 		let mut may_prepend = false;
 
@@ -2468,6 +2455,7 @@ impl AgentSurface {
 				entries, has_more, next_before, live, ..
 			}) => {
 				let older = self.timeline.older_history.get(&work.id);
+
 				may_prepend = older.map_or(*next_before, |(_, cursor)| *cursor).is_some();
 
 				if *has_more && next_before.is_none() {
@@ -2622,11 +2610,11 @@ impl AgentSurface {
 					.child(muted("Waiting for provider safety checks…")),
 			);
 		}
-
 		// Delivery records describe separate inputs. Keep them outside the response footer.
 		if self.native_agents.selected.is_none() && work.codex_thread_id.is_some() {
 			panel = panel.children(self.native_receipts_panel(work, cx));
 		}
+
 		for card in self.local_message_cards(cx) {
 			panel = panel.child(gpui::div().mt(gpui::px(MESSAGE_GAP)).child(card));
 		}
@@ -2733,6 +2721,7 @@ impl AgentSurface {
 		let selected_work = self.selected.as_ref().and_then(|selected| {
 			self.snapshot.as_ref()?.work_items.iter().find(|work| &work.id == selected)
 		});
+
 		gpui::div()
 			.w_full()
 			.flex()
@@ -2854,6 +2843,7 @@ impl AgentSurface {
 impl AgentSurface {
 	fn render_workspace_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
 		frame_trace::surface_render("workspace");
+
 		self.receive_local_history(cx);
 
 		let old_focus = self.conversation_composer().focus_handle(cx);
@@ -2873,15 +2863,88 @@ impl AgentSurface {
 	}
 }
 
+impl AgentSurface {
+	fn clear_catalog_search(
+		&self,
+		input: &Entity<ComposerInput>,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let input = input.clone();
+
+		catalog_action(
+			ui_theme::settings_button("catalog-clear-search", "Clear search"),
+			cx,
+			move |_, window, cx| {
+				input.update(cx, |input, cx| input.clear(cx));
+				window.focus(&input.focus_handle(cx), cx);
+			},
+		)
+	}
+
+	pub(crate) fn render_catalog(
+		&mut self,
+		catalog: Catalog,
+		width: Pixels,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		match catalog {
+			Catalog::Archived => self.render_archive_catalog(width, cx),
+			Catalog::Codex => self.render_thread_registration(width, cx),
+		}
+	}
+
+	pub(crate) fn close_catalog(&mut self, cx: &mut Context<Self>) {
+		self.workspace.registration = None;
+
+		self.clear_archive_selection();
+		cx.notify();
+	}
+}
+
 impl Render for AgentSurface {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		self.start_navigation_clock(cx);
+
 		gpui::div()
 			.relative()
 			.size_full()
 			.child(self.presentations.workspace.clone())
 			.child(self.render_global_commands(window, cx))
 	}
+}
+
+impl EventEmitter<CatalogEvent> for AgentSurface {}
+
+impl EventEmitter<ReportOpened> for AgentSurface {}
+
+#[derive(Default)]
+struct UsageEstimateState {
+	value: Option<(String, Option<AgentUsageEstimateResult>)>,
+	task: Option<Task<()>>,
+	epoch: u64,
+	updated_at: Option<i64>,
+}
+
+#[derive(Default)]
+struct CapabilityState {
+	value: Option<decodex_protocol::AgentCapabilitiesResult>,
+	context: Option<CatalogContext>,
+	checked: Option<std::time::Instant>,
+	task: Option<Task<()>>,
+	generation: u64,
+}
+
+struct HistoryRequest {
+	owner: EntityId,
+	result: Receiver<AgentHistoryResult>,
+	worker: Task<()>,
+}
+
+struct LocalHistoryRead {
+	owner: String,
+	question_scope: Option<String>,
+	result: Receiver<AgentHistoryResult>,
+	_wake: Task<()>,
 }
 
 struct ResourceForm {
@@ -2971,90 +3034,11 @@ impl SurfacePresentations {
 	}
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Catalog {
-	Archived,
-	Codex,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CatalogEvent {
-	Open(Catalog),
-	Close,
-	OpenSettings(crate::shell::Destination),
-	OpenAgentSettings,
-	OpenAssistantChat,
-}
-impl gpui::EventEmitter<CatalogEvent> for AgentSurface {}
-
 struct OpenReport {
-	path: std::path::PathBuf,
-	content: Option<std::io::Result<std::sync::Arc<str>>>,
-	scroll: gpui::ScrollHandle,
+	path: PathBuf,
+	content: Option<std::io::Result<Arc<str>>>,
+	scroll: ScrollHandle,
 	_read: Task<()>,
-}
-
-pub(super) struct ReportOpened;
-impl gpui::EventEmitter<ReportOpened> for AgentSurface {}
-
-fn catalog_action(
-	button: gpui::Stateful<gpui::Div>,
-	cx: &Context<AgentSurface>,
-	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
-) -> AnyElement {
-	let action = std::rc::Rc::new(action);
-	let click = action.clone();
-	button
-		.on_click(cx.listener(move |s, event: &gpui::ClickEvent, window, cx| {
-			cx.stop_propagation();
-			// A double-click must not activate a new action in the same slot.
-			if event.click_count() <= 1 {
-				click(s, window, cx);
-			}
-		}))
-		.on_key_down(cx.listener(move |s, key: &gpui::KeyDownEvent, window, cx| {
-			if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
-				cx.stop_propagation();
-				action(s, window, cx);
-			}
-		}))
-		.into_any_element()
-}
-
-impl AgentSurface {
-	fn clear_catalog_search(
-		&self,
-		input: &Entity<ComposerInput>,
-		cx: &mut Context<Self>,
-	) -> AnyElement {
-		let input = input.clone();
-		catalog_action(
-			ui_theme::settings_button("catalog-clear-search", "Clear search"),
-			cx,
-			move |_, window, cx| {
-				input.update(cx, |input, cx| input.clear(cx));
-				window.focus(&input.focus_handle(cx), cx);
-			},
-		)
-	}
-
-	pub(crate) fn render_catalog(
-		&mut self,
-		catalog: Catalog,
-		width: Pixels,
-		cx: &mut Context<Self>,
-	) -> AnyElement {
-		match catalog {
-			Catalog::Archived => self.render_archive_catalog(width, cx),
-			Catalog::Codex => self.render_thread_registration(width, cx),
-		}
-	}
-
-	pub(crate) fn close_catalog(&mut self, cx: &mut Context<Self>) {
-		self.workspace.registration = None;
-		self.clear_archive_selection();
-		cx.notify();
-	}
 }
 
 struct WorkspaceView {
@@ -3062,13 +3046,13 @@ struct WorkspaceView {
 	attached: attached_branches::Panel,
 	archives: archive::Catalog,
 	registration: Option<thread_registration::Panel>,
-	catalog_grouping: thread_registration::Grouping,
+	catalog_grouping: Grouping,
 	portfolio_mode: bool,
 	focused_work: bool,
 	work_detail: Option<String>,
 	work_evidence: Option<WorkPortfolio>,
 	work_read_error: Option<String>,
-	assistant_open: Option<assistant_settings::PendingSetup>,
+	assistant_open: Option<PendingSetup>,
 	assistant_memory_action: Option<RagflowComponentAction>,
 	private_detail_text: Option<(String, String)>,
 	contribution_detail: Option<String>,
@@ -3079,7 +3063,7 @@ struct WorkspaceView {
 	browsing: bool,
 	automations_open: bool,
 	workspace_filter: Option<String>,
-	list_status: list_status::Filters,
+	list_status: Filters,
 	new_conversation_workspace: Option<String>,
 	new_conversation_permissions: Option<PermissionMode>,
 	folder_error: Option<String>,
@@ -3109,15 +3093,15 @@ struct WorkspaceView {
 	agent_tree_visible: bool,
 	sidebar_visible: bool,
 	sidebar_peek: bool,
-	sidebar_forced_open: std::cell::Cell<bool>,
-	sidebar_preview_presentation: std::cell::Cell<bool>,
-	sidebar_hover_intent: ui_motion::HoverIntent<()>,
+	sidebar_forced_open: Cell<bool>,
+	sidebar_preview_presentation: Cell<bool>,
+	sidebar_hover_intent: HoverIntent<()>,
 	sidebar_width: f32,
 	sidebar_motion: RefCell<Option<Tween>>,
 	right_slot_motion: RefCell<Option<Tween>>,
 	sidebar_content_motion: RefCell<Option<Tween>>,
 	right_content_motion: RefCell<Option<Tween>>,
-	panel_frame: Cell<Option<workspace_size::PanelFrame>>,
+	panel_frame: Cell<Option<PanelFrame>>,
 	panel_floating_modes: Cell<[bool; 2]>,
 	work_progress_expanded: bool,
 	agent_panel_width: f32,
@@ -3183,8 +3167,8 @@ impl Default for WorkspaceView {
 			agent_tree_visible: false,
 			sidebar_visible: true,
 			sidebar_peek: false,
-			sidebar_forced_open: std::cell::Cell::new(false),
-			sidebar_preview_presentation: std::cell::Cell::new(false),
+			sidebar_forced_open: Cell::new(false),
+			sidebar_preview_presentation: Cell::new(false),
 			sidebar_hover_intent: Default::default(),
 			sidebar_width: PanelDefaults::configured().sidebar.into(),
 			sidebar_motion: Default::default(),
@@ -3276,12 +3260,15 @@ struct RequestReadSource {
 pub(crate) fn grouped_count(value: u64) -> String {
 	let digits = value.to_string();
 	let mut label = String::with_capacity(digits.len() + digits.len() / 3);
+
 	for (index, digit) in digits.chars().enumerate() {
 		if index > 0 && (digits.len() - index).is_multiple_of(3) {
 			label.push(',');
 		}
+
 		label.push(digit);
 	}
+
 	label
 }
 
@@ -3298,6 +3285,109 @@ pub(crate) fn compact_tokens(value: u64) -> String {
 	let text = format!("{:.1}", value as f64 / divisor);
 
 	format!("{}{suffix}", text.trim_end_matches(".0"))
+}
+
+pub(crate) fn selectable_prose(key: String, text: String) -> AnyElement {
+	SelectableText::plain(key, text).into_any_element()
+}
+
+fn request_snapshot(
+	profile: ClientProfile,
+	executor: &BackgroundExecutor,
+	startup: bool,
+) -> SnapshotRead {
+	crate::startup_once!("workspace-snapshot-request");
+
+	let background = executor.clone();
+
+	executor.spawn(async move {
+		let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
+		let result = runtime.block_on(AgentClient::new(profile.clone()).query()).map_err(|_| ());
+
+		crate::startup_once!("workspace-snapshot-response");
+
+		let result = result?;
+		let history = if startup && let AgentSnapshotResult::Available(snapshot) = &result {
+			initial_local_history_owner(snapshot)
+				.map(|owner| request_local_history(profile, owner, &background))
+		} else {
+			None
+		};
+
+		Ok((result, history))
+	})
+}
+
+fn first_active_root(snapshot: &AgentSnapshotDto) -> Option<&AgentWorkItemDto> {
+	snapshot.work_items.iter().find(|work| {
+		work.parent_goal_id.is_none() && !snapshot.archived_work_ids.contains(&work.id)
+	})
+}
+
+fn initial_local_history_owner(snapshot: &AgentSnapshotDto) -> Option<EntityId> {
+	if snapshot.connection_initializing {
+		return None;
+	}
+
+	let root = first_active_root(snapshot)?;
+
+	if root.kind == AgentWorkKindDto::Task && root.codex_thread_id.is_some() {
+		return None;
+	}
+
+	EntityId::new(root.id.clone()).ok()
+}
+
+fn request_local_history(
+	profile: ClientProfile,
+	owner: EntityId,
+	executor: &BackgroundExecutor,
+) -> HistoryRequest {
+	crate::startup_once!("local-history-request");
+
+	let work = owner.clone();
+	let (reply, result) = oneshot::channel();
+	let worker = executor.spawn(async move {
+		let history = match Builder::new_current_thread().enable_all().build() {
+			Ok(runtime) => runtime
+				.block_on(AgentClient::new(profile).history(work))
+				.unwrap_or(AgentHistoryResult::Unavailable),
+			Err(_) => AgentHistoryResult::Unavailable,
+		};
+
+		crate::startup_once!("local-history-response");
+
+		let _ = reply.send(history);
+	});
+
+	HistoryRequest { owner, result, worker }
+}
+
+fn catalog_action(
+	button: Stateful<Div>,
+	cx: &Context<AgentSurface>,
+	action: impl Fn(&mut AgentSurface, &mut Window, &mut Context<AgentSurface>) + 'static,
+) -> AnyElement {
+	let action = Rc::new(action);
+	let click = action.clone();
+
+	button
+		.on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
+			cx.stop_propagation();
+
+			// A double-click must not activate a new action in the same slot.
+			if event.click_count() <= 1 {
+				click(s, window, cx);
+			}
+		}))
+		.on_key_down(cx.listener(move |s, key: &KeyDownEvent, window, cx| {
+			if !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
+				cx.stop_propagation();
+
+				action(s, window, cx);
+			}
+		}))
+		.into_any_element()
 }
 
 fn should_poll_snapshot(has_profile: bool, state: &LoadState) -> bool {
@@ -3428,10 +3518,6 @@ fn command_rejection_message(error: &CommandError) -> String {
 	}
 }
 
-pub(crate) fn selectable_prose(key: String, text: String) -> AnyElement {
-	SelectableText::plain(key, text).into_any_element()
-}
-
 fn muted(text: impl Into<SharedString>) -> impl IntoElement {
 	gpui::div()
 		.text_size(typography::text_size(CAPTION_SIZE))
@@ -3539,10 +3625,10 @@ fn history_entry_presented(
 	} else {
 		entry.text.clone()
 	};
+
 	if (user || entry.kind == "assistant") && !visible_text.is_empty() {
 		crate::startup_once!("message-body-built");
 	}
-
 	if matches!(entry.kind.as_str(), "execution_notice" | "capacity_retry_pending" | "stopped") {
 		return gpui::div()
 			.w_full()
@@ -3586,6 +3672,7 @@ fn history_entry_presented(
 				.when(entry.kind == "instruction", |body| body.child(muted("Task input")))
 				.child(streamed_body.unwrap_or_else(|| {
 					let key = format!("message-{identity}");
+
 					if entry.kind == "user" {
 						markdown::render_user_message(&visible_text, &key, None)
 					} else {
@@ -3655,7 +3742,8 @@ mod tests {
 		rc::Rc,
 	};
 
-	use gpui::{AppContext as _, Focusable};
+	use gpui::{AppContext as _, EntityInputHandler as _, Focusable};
+	use tokio::sync::{mpsc, oneshot};
 
 	use crate::{
 		client_lifecycle::ConnectionView,
@@ -3669,8 +3757,9 @@ mod tests {
 				WireText, drafts::tests,
 			},
 		},
+		ui_feedback::Feedback,
 	};
-	use decodex_protocol::AgentWorkKindDto;
+	use decodex_protocol::{AgentAccountQuotaRecovery, AgentWorkKindDto};
 
 	struct BubbleGeometry {
 		text: String,
@@ -3706,17 +3795,27 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let mut snapshot = s.snapshot.clone().unwrap();
+
 			assert!(snapshot.work_items.len() > 1);
+
 			let revision = s.activity_detail.revision;
+
 			snapshot.work_items.reverse();
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot.clone())));
+
 			assert_eq!(s.activity_detail.revision, revision);
+
 			snapshot.work_items.reverse();
+
 			snapshot.work_items[0].codex_thread_id = Some("replacement-thread".into());
+
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot)));
+
 			assert_eq!(s.activity_detail.revision, revision + 1);
 		});
 	}
@@ -3962,32 +4061,51 @@ mod tests {
 			result,
 			_wake: gpui::Task::ready(()),
 		};
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let (owner, history) = s.history.take().unwrap();
+
 			s.timeline.cache.clear();
-			let (sender, receiver) = tokio::sync::oneshot::channel();
+
+			let (sender, receiver) = oneshot::channel();
+
 			sender.send(history).unwrap();
+
 			s.history_task = Some(pending(&owner, s.question_notice_scope(&owner), receiver));
 		});
+
 		// The fixture has no foreground wake. This draw must consume the worker result.
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("history-anchor-1").is_some());
+
 		surface.update(visual, |s, cx| {
 			assert!(matches!(&s.history, Some((id, AgentHistoryResult::Available { entries, .. })) if id == "agent" && !entries.is_empty()));
 			assert!(s.history_task.is_none());
+
 			s.history = None;
+
 			for (id, scope) in [("retired", None), ("agent", Some("retired scope".into()))] {
-				let (sender, receiver) = tokio::sync::oneshot::channel();
+				let (sender, receiver) = oneshot::channel();
+
 				sender.send(AgentHistoryResult::Unavailable).unwrap();
+
 				s.history_task = Some(pending(id, scope, receiver));
+
 				s.receive_local_history(cx);
+
 				assert!(s.history.is_none());
 				assert!(s.history_task.is_none());
 			}
-			let (sender, receiver) = tokio::sync::oneshot::channel();
+
+			let (sender, receiver) = oneshot::channel();
+
 			s.history_task = Some(pending("agent", None, receiver));
+
 			s.mark_stale(cx);
+
 			assert!(sender.send(AgentHistoryResult::Unavailable).is_err());
 		});
 	}
@@ -3996,49 +4114,69 @@ mod tests {
 	fn startup_history_is_adopted_only_for_the_restored_local_page(cx: &mut gpui::TestAppContext) {
 		let (_root, profile, _) = tests::profiles();
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.profile = Some(profile);
+
 			let mut snapshot = s.snapshot.take().unwrap();
 			let (id, history) = s.history.take().unwrap();
 			let owner = super::initial_local_history_owner(&snapshot).unwrap();
+
 			assert_eq!(owner.as_str(), id);
-			let (reply, result) = tokio::sync::oneshot::channel();
+
+			let (reply, result) = oneshot::channel();
+
 			reply.send(history.clone()).unwrap();
+
 			let read = super::HistoryRequest {
 				owner: owner.clone(),
 				result,
 				worker: gpui::Task::ready(()),
 			};
+
 			s.finish_snapshot_read(
 				Ok((AgentSnapshotResult::Available(snapshot.clone()), Some(read))),
 				cx,
 			);
 			s.receive_local_history(cx);
+
 			assert_eq!(s.history.as_ref(), Some(&(id.clone(), history)));
 			assert!(s.startup_history.is_none());
 
 			s.selected = Some("flow".into());
 			s.timeline.read_at = None;
-			let (reply, result) = tokio::sync::oneshot::channel();
+
+			let (reply, result) = oneshot::channel();
 			let read = super::HistoryRequest { owner, result, worker: gpui::Task::ready(()) };
+
 			s.finish_snapshot_read(
 				Ok((AgentSnapshotResult::Available(snapshot.clone()), Some(read))),
 				cx,
 			);
+
 			assert!(reply.send(AgentHistoryResult::Unavailable).is_err());
 			assert_eq!(s.history_requested_for.as_deref(), Some("flow"));
 
 			snapshot.connection_initializing = true;
+
 			assert!(super::initial_local_history_owner(&snapshot).is_none());
+
 			snapshot.connection_initializing = false;
+
 			snapshot.archived_work_ids.insert(id);
+
 			assert!(super::initial_local_history_owner(&snapshot).is_none());
+
 			snapshot.archived_work_ids.clear();
+
 			let root =
 				snapshot.work_items.iter_mut().find(|work| work.parent_goal_id.is_none()).unwrap();
+
 			root.kind = AgentWorkKindDto::Task;
 			root.codex_thread_id = Some("native-thread".into());
+
 			assert!(super::initial_local_history_owner(&snapshot).is_none());
 		});
 	}
@@ -4049,11 +4187,14 @@ mod tests {
 	) {
 		let (_root, profile, other) = tests::profiles();
 		let prepared = |read| {
-			let (sender, receiver) = tokio::sync::oneshot::channel();
+			let (sender, receiver) = oneshot::channel();
+
 			assert!(sender.send((2, read)).is_ok());
+
 			super::StartupSnapshot { profile: profile.clone(), receiver }
 		};
 		let ready = || gpui::Task::ready(Ok((AgentSnapshotResult::Unavailable, None)));
+
 		assert!(prepared(ready()).take(1, Some(&profile)).is_none());
 		assert!(prepared(ready()).take(2, Some(&other)).is_none());
 
@@ -4062,9 +4203,11 @@ mod tests {
 				.with_agent_profile(Some(profile.clone()), cx)
 		});
 		let surface = shell.read_with(visual, |shell, _| shell.agent.clone());
+
 		surface.update(visual, |s, _| {
 			s.startup_snapshot = Some(prepared(ready()));
 		});
+
 		shell.update(visual, |shell, cx| {
 			shell.apply_connection_views(
 				[
@@ -4077,17 +4220,23 @@ mod tests {
 				cx,
 			);
 		});
+
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.state, LoadState::Unavailable);
 			assert!(s.startup_snapshot.is_none());
 			assert!(s.task.is_none());
 
-			let (reply, result) = tokio::sync::oneshot::channel();
+			let (reply, result) = oneshot::channel();
 			let pending = cx.background_executor().spawn(async move { result.await.unwrap() });
+
 			s.startup_snapshot = Some(prepared(pending));
+
 			s.refresh_online(2, cx);
+
 			assert_eq!(s.state, LoadState::Loading);
+
 			s.mark_stale(cx);
+
 			let _ = reply.send(Ok((
 				AgentSnapshotResult::CapacityExceeded {
 					work_items: 4,
@@ -4097,6 +4246,7 @@ mod tests {
 				None,
 			)));
 		});
+
 		visual.run_until_parked();
 		surface.read_with(visual, |s, _| assert_eq!(s.state, LoadState::Unavailable));
 	}
@@ -4116,7 +4266,7 @@ mod tests {
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 		});
 
-		let (sender, mut views) = tokio::sync::mpsc::unbounded_channel();
+		let (sender, mut views) = mpsc::unbounded_channel();
 
 		for view in [
 			initial,
@@ -4127,9 +4277,7 @@ mod tests {
 			ConnectionView::Connecting { attempt: 2 },
 		] {
 			sender.send(view).unwrap();
-
 			visual.update(|_, cx| shell::publish_views(&shell.downgrade(), None, &mut views, cx));
-
 			visual.executor().advance_clock(std::time::Duration::from_millis(750));
 			visual.run_until_parked();
 			visual.update(crate::ui_frame::draw_current_frame);
@@ -4145,7 +4293,6 @@ mod tests {
 		}
 
 		sender.send(ConnectionView::Online { generation: 1, applied: None }).unwrap();
-
 		visual.update(|_, cx| shell::publish_views(&shell.downgrade(), None, &mut views, cx));
 
 		agent.update(visual, |s, cx| {
@@ -4207,14 +4354,15 @@ mod tests {
 	fn startup_quota_recovery_opens_accounts_without_revealing_unconfirmed_history(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use decodex_protocol::AgentAccountQuotaRecovery;
-
 		let (shell, visual) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
 		let surface = shell.read_with(visual, |s, _| s.agent.clone());
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.snapshot.as_mut().unwrap().connection_initializing = true;
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 			s.apply_refreshed_snapshot(
 				Ok(AgentSnapshotResult::AccountQuotaRecovery(
@@ -4222,21 +4370,27 @@ mod tests {
 				)),
 				cx,
 			);
+
 			assert!(!s.command_connection_ready());
 			assert!(agent_surface::should_poll_snapshot(true, &s.state));
 
 			s.status_before_refresh = Some(s.state.clone());
 			s.state = LoadState::Loading;
+
 			s.apply_refreshed_snapshot(Err(()), cx);
+
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+
 			cx.notify();
 		});
 
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("loading-feedback-Opening workspace").is_none());
 		assert!(visual.debug_bounds("connection-open-diagnostics").is_none());
 		assert!(visual.debug_bounds("workspace-transcript").is_none());
 		assert!(visual.debug_bounds("work-dock").is_none());
+
 		let accounts = visual.debug_bounds("connection-open-accounts").expect("Accounts action");
 
 		visual.simulate_click(accounts.center(), Default::default());
@@ -4251,31 +4405,37 @@ mod tests {
 	fn quota_recovery_preserves_verified_history_and_keeps_the_draft_read_only(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use decodex_protocol::AgentAccountQuotaRecovery;
-
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
 			let confirmed = s.snapshot.clone().unwrap();
+
 			s.apply_refreshed_snapshot(
 				Ok(AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Exhausted)),
 				cx,
 			);
+
 			assert!(!s.workspace_connecting());
 			assert!(!s.command_connection_ready());
 			assert_eq!(s.snapshot.as_ref(), Some(&confirmed));
+
 			cx.notify();
 		});
 
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("workspace-transcript").is_some());
 		assert!(visual.debug_bounds("connection-open-accounts").is_some());
 		assert!(visual.debug_bounds("composer-editor-area").is_none());
 
 		surface.update(visual, |s, cx| {
 			let confirmed = s.snapshot.clone().unwrap();
+
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(confirmed)), cx);
+
 			assert!(s.command_connection_ready());
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 		});
@@ -4324,10 +4484,6 @@ mod tests {
 	fn command_enter_submits_agent_composer_and_keeps_unaccepted_draft(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use gpui::EntityInputHandler as _;
-
-		use crate::ui_feedback::Feedback;
-
 		cx.update(crate::composer_input::bind_keys);
 
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
@@ -4379,12 +4535,15 @@ mod tests {
 			surface.mark_tier_intent();
 		});
 		visual.simulate_keystrokes("cmd-enter");
+
 		surface.update(visual, |surface, cx| {
 			assert_eq!(surface.feedback.message, "No service profile is configured.");
 			assert_eq!(surface.composer.read(cx).content(), "Please coordinate this goal");
 			assert!(!surface.sending);
+
 			surface.feedback = Feedback::neutral("");
 		});
+
 		visual.update(|window, cx| {
 			input.update(cx, |input, cx| {
 				input.clear(cx);

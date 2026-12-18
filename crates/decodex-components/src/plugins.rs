@@ -27,7 +27,7 @@ impl PluginComponent {
 }
 
 /// Installed state read from Codex, never from a Decodex registry.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 pub struct PluginInstallation {
 	/// Version reported by the native catalog, which may fall back to source metadata.
 	pub version: String,
@@ -98,9 +98,11 @@ impl NativePlugins {
 				let automatic = action == PluginAction::UpdateIfAvailable;
 				let installed = if automatic {
 					let installed = self.installation(component)?;
+
 					if !installed.as_ref().is_some_and(|plugin| plugin.enabled) {
 						return Ok(installed);
 					}
+
 					installed
 				} else {
 					None
@@ -115,6 +117,7 @@ impl NativePlugins {
 					.is_some_and(|source| source.source_type == "git")
 				{
 					self.run(&["marketplace", "upgrade", &component.marketplace, "--json"])?;
+
 					if let Some(plugin) = &installed
 						&& self.installed_snapshot_matches(component, marketplace, plugin)
 					{
@@ -143,6 +146,7 @@ impl NativePlugins {
 
 				// Native uninstall also clears files left after external marketplace removal.
 				self.run(&["remove", &selector, "--json"])?;
+
 				if remove_marketplace {
 					self.run(&["marketplace", "remove", &component.marketplace, "--json"])?;
 				}
@@ -173,11 +177,13 @@ impl NativePlugins {
 		plugin: &PluginInstallation,
 	) -> bool {
 		let Some(root) = &marketplace.root else { return false };
+
 		if Path::new(&plugin.version).file_name().and_then(|name| name.to_str())
 			!= Some(plugin.version.as_str())
 		{
 			return false;
 		}
+
 		let metadata = ".codex-marketplace-install.json";
 		let cached = self
 			.codex_home
@@ -186,6 +192,7 @@ impl NativePlugins {
 			.join(&component.name)
 			.join(&plugin.version)
 			.join(metadata);
+
 		fs::read(root.join(metadata)).is_ok_and(|current| {
 			!current.is_empty() && fs::read(cached).ok().as_ref() == Some(&current)
 		})
@@ -193,6 +200,7 @@ impl NativePlugins {
 
 	fn installation(&self, component: &PluginComponent) -> Result<Option<PluginInstallation>> {
 		let selector = component.selector();
+
 		Ok(self
 			.list(component)?
 			.installed
@@ -302,13 +310,14 @@ struct MarketplaceSource {
 
 #[cfg(test)]
 mod tests {
-	use std::{fs, path::PathBuf};
+	#[cfg(test)] use std::os::unix::fs::MetadataExt as _;
+	use std::{env, fs, path::PathBuf};
 
-	use super::{NativePlugins, PluginAction, PluginComponent, PluginInstallation};
+	use crate::plugins::{NativePlugins, PluginAction, PluginComponent, PluginInstallation};
 
 	fn fixture() -> (tempfile::TempDir, NativePlugins, PluginComponent) {
 		let binary = PathBuf::from(
-			std::env::var_os("DECODEX_TEST_CODEX_EXECUTABLE").expect("qualified native runtime"),
+			env::var_os("DECODEX_TEST_CODEX_EXECUTABLE").expect("qualified native runtime"),
 		);
 		let root =
 			tempfile::Builder::new().prefix("decodex component ").tempdir().expect("fixture");
@@ -335,6 +344,7 @@ mod tests {
 			r#"{"name":"fixture","version":"1.0.0","skills":"./skills"}"#,
 		)
 		.expect("manifest");
+
 		let skill = source.join("skills/fixture/SKILL.md");
 
 		fs::write(
@@ -342,6 +352,7 @@ mod tests {
 			"---\nname: fixture\ndescription: Native lifecycle fixture\n---\nFirst body\n",
 		)
 		.expect("skill");
+
 		let component = PluginComponent {
 			name: "fixture".into(),
 			marketplace: "fixture".into(),
@@ -355,7 +366,6 @@ mod tests {
 	#[test]
 	#[ignore = "requires the qualified runtime in DECODEX_TEST_CODEX_EXECUTABLE"]
 	fn automatic_updates_follow_git_and_preserve_an_unchanged_installation() {
-		use std::os::unix::fs::MetadataExt as _;
 		let (_root, native, mut component) = fixture();
 		let repo = PathBuf::from(&component.source);
 		let git = |args: &[&str]| {
@@ -373,12 +383,16 @@ mod tests {
 				.args(args)
 				.output()
 				.unwrap();
+
 			assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 		};
+
 		git(&["init", "-q"]);
 		git(&["add", "."]);
 		git(&["commit", "-qm", "First release"]);
+
 		component.source = "https://example.invalid/fixture.git".into();
+
 		fs::write(
 			native.codex_home.parent().unwrap().join(".gitconfig"),
 			format!(
@@ -388,25 +402,32 @@ mod tests {
 			),
 		)
 		.unwrap();
+
 		assert!(native.apply(&component, PluginAction::UpdateIfAvailable).unwrap().is_none());
 		assert_eq!(
 			native.apply(&component, PluginAction::Install).unwrap().unwrap().version,
 			"1.0.0"
 		);
+
 		fs::write(
 			repo.join(".codex-plugin/plugin.json"),
 			r#"{"name":"fixture","version":"2.0.0","skills":"./skills"}"#,
 		)
 		.unwrap();
+
 		git(&["commit", "-qam", "Second release"]);
+
 		assert_eq!(
 			native.apply(&component, PluginAction::UpdateIfAvailable).unwrap().unwrap().version,
 			"2.0.0"
 		);
+
 		let manifest =
 			native.codex_home.join("plugins/cache/fixture/fixture/2.0.0/.codex-plugin/plugin.json");
 		let before = fs::File::open(&manifest).unwrap();
+
 		native.apply(&component, PluginAction::UpdateIfAvailable).unwrap();
+
 		assert_eq!(before.metadata().unwrap().ino(), manifest.metadata().unwrap().ino());
 	}
 
@@ -421,9 +442,11 @@ mod tests {
 
 		assert_eq!(native.apply(&component, PluginAction::Refresh), Ok(None));
 		assert_eq!(native.apply(&component, PluginAction::Install), Ok(enabled.clone()));
+
 		let mut foreign = component.clone();
 
 		foreign.source.push_str("-other-source");
+
 		assert!(native.apply(&foreign, PluginAction::Remove).is_err());
 
 		let installed = home.join("plugins/cache/fixture/fixture/1.0.0/skills/fixture/SKILL.md");
@@ -443,9 +466,12 @@ mod tests {
 			"---\nname: fixture\ndescription: Native lifecycle fixture\n---\nSecond body\n",
 		)
 		.expect("same-version upstream change");
+
 		assert_eq!(native.apply(&component, PluginAction::Update), Ok(enabled.clone()));
 		assert!(fs::read_to_string(&installed).expect("updated payload").contains("Second body"));
+
 		fs::write(source.join(".codex-plugin/plugin.json"), "invalid").expect("broken upstream");
+
 		assert!(native.apply(&component, PluginAction::Update).is_err());
 		assert_eq!(native.apply(&component, PluginAction::Refresh), Ok(enabled));
 		assert!(
@@ -454,6 +480,7 @@ mod tests {
 		assert_eq!(native.apply(&component, PluginAction::Remove), Ok(None));
 		assert_eq!(native.apply(&component, PluginAction::Remove), Ok(None));
 		assert!(!home.join("plugins/cache/fixture/fixture").exists());
+
 		let config = fs::read_to_string(home.join("config.toml")).expect("native config");
 
 		assert!(config.contains("fixture-model"));
@@ -478,8 +505,10 @@ mod tests {
 			)
 			.expect("peer manifest");
 			fs::write(source.join(".agents/plugins/marketplace.json"), r#"{"name":"fixture","plugins":[{"name":"fixture","source":"./"},{"name":"peer","source":"./peer"}]}"#).expect("shared catalog");
+
 			native.apply(&component, PluginAction::Install).expect("component installation");
 			native.run(&["add", "peer@fixture", "--json"]).expect("peer installation");
+
 			let selected = native.codex_home.join("plugins/cache/fixture/fixture");
 			let peer = native
 				.codex_home
@@ -490,9 +519,11 @@ mod tests {
 				fs::remove_file(selected.join("1.0.0/.codex-plugin/plugin.json"))
 					.expect("incomplete installation");
 			}
+
 			native
 				.run(&["marketplace", "remove", "fixture", "--json"])
 				.expect("independent native marketplace removal");
+
 			assert!(native.marketplace(&component).expect("marketplaces").is_none());
 			assert!(selected.exists(), "marketplace removal leaves the plugin cache");
 
@@ -500,6 +531,7 @@ mod tests {
 				assert_eq!(native.apply(&component, PluginAction::Remove), Ok(None));
 				assert!(!selected.exists(), "successful removal must clean the orphan cache");
 				assert_eq!(fs::read(&peer).expect("retained peer"), peer_manifest);
+
 				let config = fs::read_to_string(native.codex_home.join("config.toml"))
 					.expect("native config");
 
@@ -526,8 +558,10 @@ mod tests {
 		)
 		.expect("peer manifest");
 		fs::write(source.join(".agents/plugins/marketplace.json"), r#"{"name":"fixture","plugins":[{"name":"fixture","source":"./"},{"name":"peer","source":"./peer"}]}"#).expect("shared catalog");
+
 		native.apply(&component, PluginAction::Install).expect("component installation");
 		native.run(&["add", "peer@fixture", "--json"]).expect("independent peer installation");
+
 		assert_eq!(native.apply(&component, PluginAction::Remove), Ok(None));
 		assert!(native.marketplace(&component).expect("native catalog").is_some());
 		assert!(

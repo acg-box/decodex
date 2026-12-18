@@ -66,6 +66,7 @@ impl Motion {
 			let delta = target.origin - state.target.origin;
 			let jump = gpui::point(delta.x / target.size.width, delta.y / target.size.height);
 			let short = jump.x.abs() <= 8. && jump.y.abs() < 0.001;
+
 			if viewport.shape == Shape::Bar {
 				// Move the thin caret as one shape. Trailing corners would make it
 				// several characters wide between keystrokes.
@@ -77,10 +78,12 @@ impl Motion {
 				let mut order: [(usize, f32); 4] = array::from_fn(|i| {
 					(i, alignment(destinations[i] - state.corners[i].position, i))
 				});
+
 				order.sort_by(|a, b| a.1.total_cmp(&b.1));
 
 				for (rank, (i, _)) in order.into_iter().enumerate() {
 					let corner = &mut state.corners[i];
+
 					corner.seconds =
 						if alignment(jump, i) > 0.5 { 0.02 } else { base * TRAIL_FACTORS[rank] };
 
@@ -234,15 +237,19 @@ mod tests {
 		let mut motion = Motion::default();
 		let start = Instant::now();
 		let first = bounds(0., 0.);
+
 		motion.sample(0, first, viewport(), start);
 
 		for (logical, from, target) in
 			[(1, first, bounds(6., 0.)), (2, bounds(6., 0.), bounds(3., 20.))]
 		{
 			let at = start + Duration::from_millis(160 * (logical as u64 - 1));
+
 			motion.sample(logical, target, viewport(), at);
+
 			let first_frame =
 				motion.sample(logical, target, viewport(), at + Duration::from_millis(6)).unwrap();
+
 			assert_ne!(first_frame[0], from.origin);
 			assert_ne!(first_frame[0], target.origin);
 
@@ -253,6 +260,7 @@ mod tests {
 					viewport(),
 					at + Duration::from_millis(6 * frame),
 				);
+
 				if let Some(points) = sample {
 					assert!(points[0].x == points[3].x && points[0].y == points[1].y);
 					assert!(

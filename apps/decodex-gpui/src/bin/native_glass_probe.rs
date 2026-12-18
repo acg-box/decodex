@@ -167,10 +167,12 @@ mod probe {
 			std::env::var("DECODEX_PROBE_NATIVE_LIBRARY").expect("explicit native fixture library");
 		let library =
 			std::ffi::CString::new(library).expect("native library path without a NUL byte");
+
 		assert!(
 			!unsafe { libc::dlopen(library.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) }.is_null(),
 			"load the native fixture library"
 		);
+
 		gpui_platform::application().run(|cx| {
 			let open = |cx: &mut App| {
 				cx.open_window(
@@ -187,6 +189,7 @@ mod probe {
 					child
 						.update(cx, |_, window, cx| {
 							window_material::configure(window);
+
 							let mut panel = MaterialPanel::install_popover(parent, window)
 								.expect("install production popover");
 
@@ -195,76 +198,14 @@ mod probe {
 								size(px(328.), px(240.)),
 							));
 
-							let content =
-								native_window(window).contentView().expect("live material fixture");
-							let foreground = native_view(window);
-							let owner =
-								unsafe { foreground.superview() }.expect("live material fixture");
-							let count = content.subviews().len();
-							assert_eq!(count, 1, "the popover must own exactly one material pass");
+							verify_material_switches(window, cx, &mut panel);
 
-							for material in [
-								crate::ui_theme::material::Material::Thin,
-								crate::ui_theme::material::Material::LiquidGlass,
-							] {
-								crate::ui_theme::material::Surface::Popover.select(material, cx);
-								panel.refresh_material();
-								assert_eq!(
-									crate::ui_theme::native_material_panel::observed_material(
-										window
-									),
-									Some(
-										if material == crate::ui_theme::material::Material::Thin {
-											"thin"
-										} else {
-											"liquid-glass"
-										}
-									)
-								);
-								if material == crate::ui_theme::material::Material::LiquidGlass {
-									for style in [
-										crate::ui_theme::material::GlassStyle::Clear,
-										crate::ui_theme::material::GlassStyle::Regular,
-									] {
-										crate::ui_theme::material::GlassScope::Popover
-											.select(style, cx);
-										panel.refresh_material();
-										assert_eq!(
-											crate::ui_theme::native_material_panel::observed_style(
-												window
-											),
-											Some(isize::from(
-												style
-													== crate::ui_theme::material::GlassStyle::Clear
-											))
-										);
-										assert_eq!(content.subviews().len(), count);
-									}
-								}
-
-								assert_eq!(
-									content.subviews().len(),
-									count,
-									"material update must not add another backdrop to the popover"
-								);
-								assert!(
-									std::ptr::eq(
-										&*unsafe { foreground.superview() }
-											.expect("live material fixture"),
-										&*owner
-									),
-									"the production panel must retain its foreground"
-								);
-							}
-
-							eprintln!(
-								"material-probe: popover preserved across Thin and Liquid Glass"
-							);
 							if crate::ui_theme::native_material_panel::observed_material(window)
 								== Some("liquid-glass")
 							{
 								let expected =
 									crate::ui_theme::material::GlassScope::Popover.configured();
+
 								assert_eq!(
 									crate::ui_theme::native_material_panel::observed_style(window),
 									Some(isize::from(
@@ -282,29 +223,6 @@ mod probe {
 
 			cx.defer(|cx| cx.quit());
 		});
-	}
-
-	fn assert_window_material(parent: &mut Window) {
-		window_material::apply(parent, crate::ui_theme::material::Material::LiquidGlass);
-
-		let class = AnyClass::get(c"NSGlassEffectView").expect("macOS glass class");
-
-		assert!(
-			native_window(parent)
-				.contentView()
-				.expect("parent content")
-				.subviews()
-				.iter()
-				.any(|v| unsafe { msg_send![&**v, isKindOfClass: class] }),
-			"ordinary windows still receive their material"
-		);
-		eprintln!("material-probe: ordinary window material applied");
-		let expected = crate::ui_theme::material::GlassScope::Window.configured();
-		assert_eq!(
-			crate::ui_theme::native_material_panel::observed_style(parent),
-			Some(isize::from(expected == crate::ui_theme::material::GlassStyle::Clear))
-		);
-		eprintln!("material-probe: native window style {expected:?}");
 	}
 
 	pub fn run_quit_preflight() {
@@ -569,6 +487,89 @@ mod probe {
 		native_view(window).window().expect("attached native window")
 	}
 
+	#[cfg(not(test))]
+	fn verify_material_switches(window: &mut Window, cx: &mut App, panel: &mut MaterialPanel) {
+		let content = native_window(window).contentView().expect("live material fixture");
+		let foreground = native_view(window);
+		let owner = unsafe { foreground.superview() }.expect("live material fixture");
+		let count = content.subviews().len();
+
+		assert_eq!(count, 1, "the popover must own exactly one material pass");
+
+		for material in [
+			crate::ui_theme::material::Material::Thin,
+			crate::ui_theme::material::Material::LiquidGlass,
+		] {
+			crate::ui_theme::material::Surface::Popover.select(material, cx);
+			panel.refresh_material();
+
+			assert_eq!(
+				crate::ui_theme::native_material_panel::observed_material(window),
+				Some(if material == crate::ui_theme::material::Material::Thin {
+					"thin"
+				} else {
+					"liquid-glass"
+				})
+			);
+
+			if material == crate::ui_theme::material::Material::LiquidGlass {
+				for style in [
+					crate::ui_theme::material::GlassStyle::Clear,
+					crate::ui_theme::material::GlassStyle::Regular,
+				] {
+					crate::ui_theme::material::GlassScope::Popover.select(style, cx);
+					panel.refresh_material();
+
+					assert_eq!(
+						crate::ui_theme::native_material_panel::observed_style(window),
+						Some(isize::from(style == crate::ui_theme::material::GlassStyle::Clear))
+					);
+					assert_eq!(content.subviews().len(), count);
+				}
+			}
+
+			assert_eq!(
+				content.subviews().len(),
+				count,
+				"material update must not add another backdrop to the popover"
+			);
+			assert!(
+				std::ptr::eq(
+					&*unsafe { foreground.superview() }.expect("live material fixture"),
+					&*owner
+				),
+				"the production panel must retain its foreground"
+			);
+		}
+
+		eprintln!("material-probe: popover preserved across Thin and Liquid Glass");
+	}
+
+	fn assert_window_material(parent: &mut Window) {
+		window_material::apply(parent, crate::ui_theme::material::Material::LiquidGlass);
+
+		let class = AnyClass::get(c"NSGlassEffectView").expect("macOS glass class");
+
+		assert!(
+			native_window(parent)
+				.contentView()
+				.expect("parent content")
+				.subviews()
+				.iter()
+				.any(|v| unsafe { msg_send![&**v, isKindOfClass: class] }),
+			"ordinary windows still receive their material"
+		);
+		eprintln!("material-probe: ordinary window material applied");
+
+		let expected = crate::ui_theme::material::GlassScope::Window.configured();
+
+		assert_eq!(
+			crate::ui_theme::native_material_panel::observed_style(parent),
+			Some(isize::from(expected == crate::ui_theme::material::GlassStyle::Clear))
+		);
+		eprintln!("material-probe: native window style {expected:?}");
+	}
+
 	fn send_reopen_event() {
 		// Send the same Core Apple event as Finder to this isolated probe process.
 		// No user application, account, daemon, or preference is addressed.
@@ -694,6 +695,7 @@ fn main() {
 		)
 	}) {
 		popup_system_probe::run();
+
 		return;
 	}
 	if std::env::args().any(|arg| arg == "--popover-first-frame") {

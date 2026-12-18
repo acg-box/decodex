@@ -271,6 +271,7 @@ async fn saved_credentials_use_provider_quota_instead_of_plan_for_routing() {
 				.is_ok()
 		);
 		assert!(service.process_credential(&account, revision).await.is_ok());
+
 		let stored = service.credential_for_launch(&account, revision, &binding).await.unwrap();
 
 		assert_eq!(stored.bundle().plan_type(), plan);
@@ -288,6 +289,7 @@ async fn saved_credentials_use_provider_quota_instead_of_plan_for_routing() {
 			)
 			.await
 			.unwrap();
+
 		assert_eq!(
 			service.select_initial(now).await.unwrap_err().recovery,
 			AccountSelectionRecovery::RefreshQuota
@@ -301,6 +303,7 @@ async fn profile_observation_pending_keeps_cache_and_yields_to_observed_failure(
 	let (account, binding) = legacy_account(&store, &service, 1, Some("pro"), false).await;
 	let revision = service.inspect(&account).await.unwrap().account.revision;
 	let profiles = AccountProfileRuntime::new(store, Arc::clone(&service.credentials));
+
 	assert!(matches!(
 		profiles.read_cached(&account, false, None, true).await,
 		AccountProfileRuntimeResult::Unavailable {
@@ -312,6 +315,7 @@ async fn profile_observation_pending_keeps_cache_and_yields_to_observed_failure(
 	profiles
 		.observe_provider_profile(&account, revision, binding.provider, observed_profile())
 		.await;
+
 	assert!(matches!(
 		profiles.read_cached(&account, false, None, true).await,
 		AccountProfileRuntimeResult::Cached {
@@ -323,6 +327,7 @@ async fn profile_observation_pending_keeps_cache_and_yields_to_observed_failure(
 	let failure = profiles
 		.status_after_failure(&account, revision, AccountProfileRuntimeError::ProviderUnavailable)
 		.await;
+
 	assert!(matches!(
 		profiles.read_cached(&account, false, Some(failure), true).await,
 		AccountProfileRuntimeResult::Cached {
@@ -383,18 +388,8 @@ async fn plan_changes_keep_refreshed_credentials_and_replay_success() {
 				.unwrap(),
 		)
 		.unwrap();
-		account_service::accepted_phase(
-			store
-				.advance_account_operation(
-					&operation,
-					AccountOperationPhase::Prepared,
-					AccountOperationPhase::ProviderEffectPending,
-					None,
-				)
-				.await
-				.unwrap(),
-		)
-		.unwrap();
+
+		verify_credential_refresh(&store, &operation).await;
 
 		let refreshed = CredentialRefreshResult {
 			returned_provider: binding.provider.clone(),
@@ -448,12 +443,28 @@ async fn plan_changes_keep_refreshed_credentials_and_replay_success() {
 				observed_profile(),
 			)
 			.await;
+
 		assert!(matches!(
 			profiles.read_cached(&account, false, Some(status), false).await,
 			AccountProfileRuntimeResult::Current(profile)
 				if profile.plan_type.as_deref() == Some(plan) && profile.email.is_none()
 		));
 	}
+}
+
+async fn verify_credential_refresh(store: &SqliteStore, operation: &AccountOperationId) {
+	account_service::accepted_phase(
+		store
+			.advance_account_operation(
+				operation,
+				AccountOperationPhase::Prepared,
+				AccountOperationPhase::ProviderEffectPending,
+				None,
+			)
+			.await
+			.unwrap(),
+	)
+	.unwrap();
 }
 
 #[tokio::test]
@@ -466,10 +477,12 @@ async fn device_login_and_reauthentication_follow_the_provider_across_plans() {
 	let mut source: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
 	let set_plan = |plan: &str, source: &mut Value| {
 		source["tokens"]["id_token"] = tests::identity_token(provider, email, plan).into();
+
 		fs::write(&path, serde_json::to_vec(source).unwrap()).unwrap();
 	};
 
 	set_plan("free", &mut source);
+
 	let command = CommandIdentity::new("login", b"enroll account").unwrap();
 	let AccountCommandReceiptClaim::Owned(lease) = store
 		.reserve_account_command(&command, AccountCommandKind::Enroll, account.as_str(), None)
@@ -501,6 +514,7 @@ async fn device_login_and_reauthentication_follow_the_provider_across_plans() {
 	);
 
 	set_plan("enterprise", &mut source);
+
 	let command = CommandIdentity::new("reauth", b"reauthenticate account").unwrap();
 	let AccountCommandReceiptClaim::Owned(lease) = store
 		.reserve_account_command(
@@ -533,6 +547,7 @@ async fn device_login_and_reauthentication_follow_the_provider_across_plans() {
 
 	assert_eq!(after.readiness, AccountLifecycleReadiness::Ready);
 	assert!(after.account.revision > before.revision);
+
 	let successor = after.account.credential.unwrap();
 
 	assert_eq!(successor.provider, binding.provider);

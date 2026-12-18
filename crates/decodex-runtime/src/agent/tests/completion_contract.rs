@@ -77,7 +77,6 @@ async fn completion_errors_preserve_evidence_and_allow_the_correct_closure() {
 		coordinator.store.get_agent_inbox_event(event.id).await.unwrap().disposition,
 		Some(AgentDisposition::Resolved)
 	);
-
 	assert_eq!(
 		coordinator.store.get_agent_work_item("worker".into()).await.unwrap().status,
 		AgentWorkStatus::Resolved

@@ -1,6 +1,6 @@
 //! Retain the displayed process until its completion transition has finished.
 use std::{
-	cell::{Cell, RefCell},
+	cell::{Cell, RefCell, RefMut},
 	collections::{BTreeMap, BTreeSet},
 	rc::Rc,
 	time::{Duration, Instant},
@@ -11,13 +11,15 @@ use gpui::{
 	prelude::{FluentBuilder as _, InteractiveElement as _, ParentElement as _, Styled as _},
 };
 
-use super::super::response_metrics::FooterPresentation;
 use crate::{
 	frame_trace,
-	shell::agent_surface::native_timeline::{
-		AgentTimelineContent, AgentTimelineEntry, ItemKey,
-		groups::{Group, HEADER_HEIGHT},
-		motion::ToolBatch,
+	shell::agent_surface::{
+		native_timeline::{
+			AgentTimelineContent, AgentTimelineEntry, ItemKey,
+			groups::{Group, HEADER_HEIGHT},
+			motion::ToolBatch,
+		},
+		response_metrics::FooterPresentation,
 	},
 	ui_motion,
 	ui_theme::PROCESS_STEP_GAP,
@@ -30,6 +32,7 @@ pub(super) struct Completions(RefCell<Presented>);
 impl Completions {
 	pub(super) fn settled(&self) -> bool {
 		let state = self.0.borrow();
+
 		state.live.is_empty() && state.closing.is_empty()
 	}
 
@@ -64,6 +67,7 @@ impl Completions {
 			if group.expanded || reduced {
 				continue;
 			}
+
 			let anchor = &entries[group.first_index];
 			let replaces_batch =
 				ItemKey::for_entry(anchor).and_then(|key| state.rows.get(&key).copied().flatten());
@@ -73,6 +77,7 @@ impl Completions {
 				.iter()
 				.filter_map(|i| {
 					let entry = &entries[*i];
+
 					if *i == group.first_index
 						&& replaces_batch.is_some_and(|batch| !batch.expanded)
 					{
@@ -86,6 +91,7 @@ impl Completions {
 						.get(&key)
 						.copied()
 						.or_else(|| state.live.contains(&key).then_some(None))?;
+
 					Some((entry.position, batch))
 				})
 				.collect::<BTreeMap<_, _>>();
@@ -96,6 +102,7 @@ impl Completions {
 					&& kind == "agentMessage"
 				{
 					let key = ItemKey::new(turn_id, item_id);
+
 					state.outputs.entry(key).or_default().ready.clone()
 				} else {
 					Rc::new(Cell::new(true))
@@ -117,6 +124,7 @@ impl Completions {
 						} else {
 							0.
 						};
+
 						Some(height + (extent + extra).max(0.))
 					});
 
@@ -129,38 +137,7 @@ impl Completions {
 
 		// History can omit a terminal boundary. Stage only rows known to be live,
 		// and retain their identity if the execution state updates before the page.
-		state.rows = entries
-			.iter()
-			.enumerate()
-			.filter_map(|(i, entry)| {
-				let AgentTimelineContent::Item { turn_id, .. } = &entry.content else {
-					return None;
-				};
-				if ended_turns.contains(turn_id.as_str()) {
-					return None;
-				}
-				let key = ItemKey::for_entry(entry)?;
-				if active_turn != Some(turn_id.as_str())
-					&& !state.rows.contains_key(&key)
-					&& !state.live.contains(&key)
-				{
-					return None;
-				}
-				let inside_batch = batches
-					.range(..i)
-					.next_back()
-					.is_some_and(|(start, batch)| i < start + batch.count);
-				(!inside_batch).then(|| (key, batches.get(&i).copied()))
-			})
-			.collect();
-		state.headers = groups.iter().map(|g| g.turn.clone()).collect();
-
-		for entry in entries {
-			if let Some(key) = ItemKey::for_entry(entry) {
-				state.live.remove(&key);
-			}
-		}
-		state.live.retain(|ItemKey(turn, _)| !ended_turns.contains(turn.as_str()));
+		update_timeline_rows(entries, groups, batches, active_turn, state, ended_turns);
 	}
 
 	pub(super) fn present_live(&self, turn: &str, item: &str) {
@@ -272,6 +249,7 @@ impl RenderOnce for Closing {
 			.on_children_prepainted(move |bounds, _, _| {
 				if let (Some(first), Some(last)) = (bounds.first(), bounds.last()) {
 					let height = last.bottom() - first.top() - gpui::px(HEADER_HEIGHT);
+
 					closing
 						.opening_extent
 						.set(Some(gpui::size(first.size.width, height.max(gpui::px(0.)))));
@@ -304,6 +282,7 @@ impl RenderOnce for Closing {
 								.on_children_prepainted(move |bounds, window, cx| {
 									if let Some(bounds) = bounds.first() {
 										let measured = f32::from(bounds.size.height);
+
 										self.motion.height.set(Some(
 											self.motion
 												.height_limit
@@ -329,6 +308,54 @@ struct Presented {
 	headers: BTreeSet<String>,
 	closing: BTreeMap<String, Rc<Completion>>,
 	outputs: BTreeMap<ItemKey, FooterPresentation>,
+}
+
+fn update_timeline_rows(
+	entries: &[AgentTimelineEntry],
+	groups: &[Group],
+	batches: &BTreeMap<usize, ToolBatch>,
+	active_turn: Option<&str>,
+	mut state: RefMut<'_, Presented>,
+	ended_turns: BTreeSet<&str>,
+) {
+	state.rows = entries
+		.iter()
+		.enumerate()
+		.filter_map(|(i, entry)| {
+			let AgentTimelineContent::Item { turn_id, .. } = &entry.content else {
+				return None;
+			};
+
+			if ended_turns.contains(turn_id.as_str()) {
+				return None;
+			}
+
+			let key = ItemKey::for_entry(entry)?;
+
+			if active_turn != Some(turn_id.as_str())
+				&& !state.rows.contains_key(&key)
+				&& !state.live.contains(&key)
+			{
+				return None;
+			}
+
+			let inside_batch = batches
+				.range(..i)
+				.next_back()
+				.is_some_and(|(start, batch)| i < start + batch.count);
+
+			(!inside_batch).then(|| (key, batches.get(&i).copied()))
+		})
+		.collect();
+	state.headers = groups.iter().map(|g| g.turn.clone()).collect();
+
+	for entry in entries {
+		if let Some(key) = ItemKey::for_entry(entry) {
+			state.live.remove(&key);
+		}
+	}
+
+	state.live.retain(|ItemKey(turn, _)| !ended_turns.contains(turn.as_str()));
 }
 
 #[cfg(test)]
@@ -369,7 +396,6 @@ mod tests {
 				error: None,
 			},
 		};
-
 		let recent = [
 			item(3, "failed", "userMessage"),
 			item(4, "failed", "reasoning"),
@@ -378,18 +404,26 @@ mod tests {
 		];
 		let state = Completions::default();
 		let before = groups::groups(&recent, &BTreeSet::new());
+
 		assert_eq!(before[0].input_index, Some(0));
+
 		state.prepare(&recent, &before, &Default::default(), Some("live"), |_| None);
 
 		let mut joined = vec![item(1, "failed", "userMessage"), item(2, "failed", "reasoning")];
+
 		joined.extend(recent);
 		joined.push(end(7, "live", "completed"));
+
 		let after = groups::groups(&joined, &BTreeSet::new());
+
 		assert!(after[0].indices.iter().any(|&i| joined[i].position == 3));
+
 		state.prepare(&joined, &after, &Default::default(), None, |_| None);
 
 		assert!(state.get(&after[0]).is_none(), "regrouped failed history must stay folded");
+
 		let live = state.get(&after[1]).expect("a live turn still closes when it completes");
+
 		assert!(live.outgoing.keys().copied().eq([6]));
 	}
 
@@ -428,11 +462,16 @@ mod tests {
 			];
 			let groups = groups::groups(&entries, &BTreeSet::new());
 			let state = Completions::default();
+
 			state.present_live("turn", "reasoning");
 			state.prepare(&entries, &groups, &Default::default(), None, |_| None);
+
 			let motion = state.get(&groups[0]).expect("displayed process closes");
+
 			motion.height.set(Some(120.));
+
 			let now = Instant::now();
+
 			assert_eq!(motion.progress(now, false), 0.);
 			assert_eq!(motion.progress(now + DURATION, false), 1., "{status}");
 		}

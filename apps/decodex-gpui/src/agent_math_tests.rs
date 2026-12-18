@@ -1,8 +1,8 @@
 //! Product behavior tests for upstream math parsing and source-preserving copy.
-use gpui::{Modifiers, Render, ScrollDelta, ScrollEvent, TestAppContext};
+use gpui::{Context, Modifiers, Render, ScrollDelta, ScrollEvent, TestAppContext};
 
 use crate::shell::agent_surface::markdown::{
-	self, Context, HighlightStyle, Inline, IntoElement, Window, clipboard,
+	self, HighlightStyle, Inline, IntoElement, Window, clipboard,
 };
 
 struct Preview {
@@ -71,15 +71,20 @@ fn structured_math_renders_aligned_models_and_grouped_scripts() {
 		plain(r"Zero $0$, indices $x_{gpt}$ and $\bigwedge_{j=0}^{n}$."),
 		"Zero 0, indices x_{gpt} and ⋀ⱼ₌₀ⁿ."
 	);
+
 	let source = r"$$\boxed{\begin{aligned}x&=1\\y&=2\end{aligned}}$$";
+
 	assert_eq!(plain(source), "┌──────┐\n│ x =1 │\n│ y =2 │\n└──────┘");
+
 	let model = plain(r"$$\underset{x\ge0}{\min}\sum_{i=1}^{N}x_i$$");
+
 	assert!(model.contains("min"));
 	assert!(model.contains("x≥0"));
 	assert!(model.contains('∑'));
 	assert!(!model.contains('\\'));
 	assert_eq!(plain(r"$$\underbrace{x+y}_{C}$$"), "x+y\n└┬┘\n C");
 	assert_eq!(plain(r"$$\underbrace{x}_{\text{term}}$$"), " x\n ┬\nterm");
+
 	for formula in [
 		r"\begin{aligned}x&=1\end{pmatrix}",
 		r"\boxed{\unknown{x}}",
@@ -88,6 +93,7 @@ fn structured_math_renders_aligned_models_and_grouped_scripts() {
 		r"\underbrace{\underbrace{x}_{C}}_{D}",
 	] {
 		let source = format!("$${formula}$$");
+
 		assert_eq!(plain(&source), source);
 	}
 }

@@ -1,6 +1,5 @@
 //! Work discovery is separate from the list of open conversations.
-use crate::ui_theme::typography;
-use std::{cell::Cell, cmp::Reverse, collections::BTreeSet, rc::Rc};
+use std::{cell::Cell, cmp::Reverse, collections::BTreeSet, path::Path, rc::Rc};
 
 use gpui::{
 	AnyElement, AppContext as _, Bounds, Div, Focusable, KeyDownEvent, MouseDownEvent,
@@ -9,20 +8,25 @@ use gpui::{
 use tokio::runtime::Builder;
 
 use crate::{
+	session_settings::{self, Defaults},
 	shell::{
 		agent_surface::{
 			AgentActionDto, AgentSurface, ComposerInput, Context, Entity, InteractiveElement,
 			IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
-			graph,
+			graph, list_status::View,
 		},
 		workspace_symbols::{self, Symbol},
 	},
+	ui_feedback::Feedback,
 	ui_motion::{self, HoverHint as _, SmoothControl as _},
-	ui_theme::{self, BODY_SIZE, CONTROL_SIZE, ERROR, HOVER_FILL, TEXT_MUTED},
+	ui_theme::{
+		self, BODY_SIZE, CONTROL_SIZE, ERROR, HOVER_FILL, POPOVER_CONTENT_PADDING, TEXT_MUTED,
+		typography,
+	},
 };
 use decodex_protocol::{
-	AgentClient, AgentCommandResponse, ConversationReasoningEffort, EntityId, IdempotencyKey,
-	ProjectDto, WireText,
+	AgentClient, AgentCommandResponse, AgentWorkItemDto, ConversationReasoningEffort, EntityId,
+	IdempotencyKey, NativeAgentDto, ProjectDto, WireText,
 };
 
 struct WorkRow {
@@ -65,13 +69,13 @@ impl AgentSurface {
 		}
 
 		self.show_conversation_view();
+
 		self.workspace.archives.viewed = None;
 		self.workspace.work_detail = None;
 
-		let defaults =
-			self.workspace.new_conversation.is_none().then(crate::session_settings::Defaults::load);
-
+		let defaults = self.workspace.new_conversation.is_none().then(Defaults::load);
 		let previous_page = self.conversation_page();
+
 		self.close_native_agent(cx);
 		self.cancel_dictation(cx);
 
@@ -83,15 +87,15 @@ impl AgentSurface {
 
 		if let Some(defaults) = defaults {
 			let execution = defaults.last_execution();
+
 			self.model.update(cx, |input, cx| {
 				input.set_content(execution.model.as_ref().map_or("", |model| model.as_str()), cx)
 			});
+
 			self.effort =
 				execution.reasoning_effort.clone().unwrap_or(ConversationReasoningEffort::High);
-			self.service_tier = execution
-				.service_tier
-				.clone()
-				.or_else(|| crate::session_settings::default_speed().ok());
+			self.service_tier =
+				execution.service_tier.clone().or_else(|| session_settings::default_speed().ok());
 			self.creation_intent = Default::default();
 			self.creation_defaults_applied = false;
 			self.draft_profiles.execution.change(id.clone(), |choice| {
@@ -105,8 +109,8 @@ impl AgentSurface {
 		self.restore_manager_composer(&id, cx);
 
 		self.selected = Some(id);
-		self.restore_collaboration_sidebar(previous_page);
 
+		self.restore_collaboration_sidebar(previous_page);
 		self.composer.update(cx, |input, cx| {
 			input.set_placeholder("Describe your goal, or explore an idea…", cx)
 		});
@@ -135,17 +139,22 @@ impl AgentSurface {
 	pub(super) fn choose_chat_folder(&mut self, cx: &mut Context<Self>) {
 		let Some(work) = self.selected.clone() else { return };
 		let missing = self.missing_chat_folder().cloned();
+
 		if !self.is_new_conversation() && missing.is_none() {
 			return;
 		}
+
 		let profile = self.profile.clone();
+
 		self.workspace.workspace_picker = None;
+
 		let result = cx.prompt_for_paths(PathPromptOptions {
 			files: false,
 			directories: true,
 			multiple: false,
 			prompt: Some("Choose working folder".into()),
 		});
+
 		cx.spawn(async move |view, cx| {
 			let Ok(Ok(Some(paths))) = result.await else { return };
 			let Some(path) = paths.first() else { return };
@@ -153,14 +162,17 @@ impl AgentSurface {
 				if s.selected.as_ref() != Some(&work) || s.profile != profile {
 					return;
 				}
+
 				let Some(cwd) = path.to_str().and_then(|path| {
 					decodex_protocol::ConversationWorkingDirectory::new(path).ok()
 				}) else {
-					s.feedback =
-						crate::ui_feedback::Feedback::error("Choose an available working folder.");
+					s.feedback = Feedback::error("Choose an available working folder.");
+
 					cx.notify();
+
 					return;
 				};
+
 				if let Some(missing) = missing {
 					if s.missing_chat_folder() == Some(&missing)
 						&& let Ok(work_id) = EntityId::new(work)
@@ -246,7 +258,6 @@ impl AgentSurface {
 
 							s.save_draft_document(cx);
 						}
-
 						if select_for_draft {
 							s.workspace.workspace_filter = Some(id);
 						} else {
@@ -303,10 +314,10 @@ impl AgentSurface {
 			.w(gpui::px(176.))
 			.when(draft, |d| d.w(gpui::px(280.)).flex().flex_col().items_center())
 			.child(trigger);
-
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
 		let outside = trigger_bounds.clone();
+
 		anchor = anchor.child(
 			gpui::deferred(
 				gpui::div().absolute().top(gpui::px(32.)).left_0().w(gpui::px(280.)).child(
@@ -325,6 +336,7 @@ impl AgentSurface {
 					.on_dismiss(move |cx| {
 						let _ = dismiss.update(cx, |s, cx| {
 							s.workspace.workspace_picker = None;
+
 							cx.notify();
 						});
 					}),
@@ -351,10 +363,8 @@ impl AgentSurface {
 	fn draft_folder_controls(&self, project: Option<&ProjectDto>, cx: &mut Context<Self>) -> Div {
 		let custom = self.draft_chat_folder().map(|cwd| cwd.as_str());
 		let label = match custom {
-			Some(path) => std::path::Path::new(path)
-				.file_name()
-				.and_then(|name| name.to_str())
-				.unwrap_or(path),
+			Some(path) =>
+				Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path),
 			None if project.is_some() => "Project folder",
 			None => "Codex chat folder",
 		};
@@ -378,6 +388,7 @@ impl AgentSurface {
 					cx.stop_propagation();
 				}
 			}));
+
 		gpui::div().flex().items_center().justify_center().gap_1().child(picker).when(
 			custom.is_some(),
 			|row| {
@@ -394,6 +405,7 @@ impl AgentSurface {
 							if let Some(id) = &s.selected {
 								s.draft_profiles.chat_folders.remove(id);
 							}
+
 							s.save_draft_document(cx);
 							cx.notify();
 						},
@@ -414,6 +426,7 @@ impl AgentSurface {
 			return gpui::div().into_any_element();
 		};
 		let (list, no_matches) = self.workspace_picker_items(draft, search, cx);
+
 		gpui::div()
 			.id("workspace-picker-menu")
 			.occlude()
@@ -424,7 +437,7 @@ impl AgentSurface {
 					cx.notify();
 				}
 			}))
-			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.flex()
 			.flex_col()
 			.gap_1()
@@ -539,8 +552,8 @@ impl AgentSurface {
 			let name = if draft && id.is_some() { format!("Project: {name}") } else { name };
 			let active = &id == selected;
 			let keyboard_id = id.clone();
-
 			let key = format!("workspace-choice-{}", id.as_deref().unwrap_or("all"));
+
 			list = list.child(
 				ui_theme::menu_row(SharedString::from(key.clone()), true)
 					.debug_selector(move || key.clone())
@@ -711,16 +724,19 @@ impl AgentSurface {
 
 	pub(super) fn conversation_assignment(
 		&self,
-		work: &decodex_protocol::AgentWorkItemDto,
+		work: &AgentWorkItemDto,
 		title: &str,
 	) -> Option<String> {
 		let snapshot = self.snapshot.as_ref()?;
+
 		if self.is_assistant_conversation(&work.id)
 			|| snapshot.side_chat_sources.contains_key(&work.id)
 		{
 			return None;
 		}
+
 		let text = snapshot.assignment_previews.get(work.codex_thread_id.as_ref()?)?;
+
 		if let Some(agent) = snapshot.agents.iter().find(|a| a.id == work.id && a.name != title) {
 			return Some(if text == title {
 				agent.name.clone()
@@ -728,10 +744,11 @@ impl AgentSurface {
 				format!("{} — {text}", agent.name)
 			});
 		}
+
 		(text != title).then(|| text.clone())
 	}
 
-	pub(super) fn native_task_preview(agent: &decodex_protocol::NativeAgentDto) -> Option<String> {
+	pub(super) fn native_task_preview(agent: &NativeAgentDto) -> Option<String> {
 		decodex_protocol::assignment_preview(&agent.task)
 			.filter(|text| text != &agent.title && text != "[Private content omitted]")
 	}
@@ -761,6 +778,7 @@ impl AgentSurface {
 			if self.is_assistant_conversation(&item.id) {
 				continue;
 			}
+
 			if let Some(thread) = &item.codex_thread_id {
 				seen.insert(thread.clone());
 			}
@@ -822,6 +840,7 @@ impl AgentSurface {
 		action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
 	) -> AnyElement {
 		let description = description.into();
+
 		super::catalog_action(
 			ui_theme::settings_button(id, label)
 				.max_w_full()
@@ -891,6 +910,7 @@ impl AgentSurface {
 					.child(gpui::div().truncate().child(title))
 					.children(assignment.map(|text| {
 						let key = format!("browse-assignment-{id}");
+
 						gpui::div()
 							.debug_selector(move || key.clone())
 							.truncate()
@@ -949,7 +969,7 @@ impl AgentSurface {
 		let filters = self.workspace_choices(false, cx);
 		let rows = self.browsable_work(&query, selected_workspace);
 		let statuses = self.list_status_filters(
-			super::list_status::View::Conversations,
+			View::Conversations,
 			rows.iter().map(|row| row.status.as_str()),
 			cx,
 		);
@@ -962,9 +982,10 @@ impl AgentSurface {
 			.flex_col();
 		let mut count = 0;
 
-		for row in rows.into_iter().filter(|row| {
-			self.workspace.list_status.matches(super::list_status::View::Conversations, &row.status)
-		}) {
+		for row in rows
+			.into_iter()
+			.filter(|row| self.workspace.list_status.matches(View::Conversations, &row.status))
+		{
 			count += 1;
 			list = list.child(self.work_browser_row(row, cx));
 		}
@@ -1092,7 +1113,9 @@ mod tests {
 			s.native_agents.lists.insert("release".into(), vec![child]);
 
 			assert_eq!(s.browsable_work("native review", None).len(), 1);
+
 			let matches = s.browsable_work("vendor", None);
+
 			assert_eq!(matches.len(), 1);
 			assert_eq!(matches[0].assignment.as_deref(), Some("Review vendor receipts"));
 
