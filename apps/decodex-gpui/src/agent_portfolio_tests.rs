@@ -252,48 +252,51 @@ fn native_thread_candidate(title: String) -> decodex_protocol::NativeThreadCandi
 	}
 }
 
+async fn serve_thread_registration(listener: tokio::net::UnixListener) -> AgentActionDto {
+	use decodex_protocol::NativeThreadPage;
+	for (before, thread, next) in
+		[(None, "native-a", Some("page-b")), (Some("page-b"), "native-b", None)]
+	{
+		let mut socket = wire_test_support::accept(&listener).await;
+		let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+			panic!("page query")
+		};
+		let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
+			panic!("query")
+		};
+		assert!(
+			matches!(query.payload, QueryPayload::ListNativeThreads { cursor, search: None } if cursor.as_ref().map(|s|s.as_str()) == before)
+		);
+		let threads = if before.is_none() {
+			(0..24).map(|index| format!("thread-{index}")).chain([thread.to_owned()]).collect()
+		} else {
+			vec![thread.to_owned()]
+		};
+		wire_test_support::answer_query(
+			&mut socket,
+			query.query_id,
+			QueryResultPayload::NativeThreads(Some(NativeThreadPage {
+				threads: threads.into_iter().map(native_thread_candidate).collect(),
+				next_cursor: next.map(str::to_owned),
+			})),
+		)
+		.await;
+	}
+	let mut socket = wire_test_support::accept(&listener).await;
+	let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
+	let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
+		panic!("command")
+	};
+	let CommandPayload::Agent { action } = command.payload else { panic!("Agent command") };
+	*action
+}
+
 #[gpui::test]
 fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 	cx: &mut TestAppContext,
 ) {
-	use decodex_protocol::{NativeThreadPage, work::ThreadRegistration};
-	let (_home, profile, server) = wire_test_support::fixture(|listener| async move {
-		for (before, thread, next) in
-			[(None, "native-a", Some("page-b")), (Some("page-b"), "native-b", None)]
-		{
-			let mut socket = wire_test_support::accept(&listener).await;
-			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-				panic!("page query")
-			};
-			let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
-				panic!("query")
-			};
-			assert!(
-				matches!(query.payload, QueryPayload::ListNativeThreads { cursor, search: None } if cursor.as_ref().map(|s|s.as_str()) == before)
-			);
-			let threads = if before.is_none() {
-				(0..24).map(|index| format!("thread-{index}")).chain([thread.to_owned()]).collect()
-			} else {
-				vec![thread.to_owned()]
-			};
-			wire_test_support::answer_query(
-				&mut socket,
-				query.query_id,
-				QueryResultPayload::NativeThreads(Some(NativeThreadPage {
-					threads: threads.into_iter().map(native_thread_candidate).collect(),
-					next_cursor: next.map(str::to_owned),
-				})),
-			)
-			.await;
-		}
-		let mut socket = wire_test_support::accept(&listener).await;
-		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
-		let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
-			panic!("command")
-		};
-		let CommandPayload::Agent { action } = command.payload else { panic!("Agent command") };
-		*action
-	});
+	use decodex_protocol::work::ThreadRegistration;
+	let (_home, profile, server) = wire_test_support::fixture(serve_thread_registration);
 	let surface = cx.new(AgentSurface::new);
 	let (_, visual) = cx.add_window_view(|_, cx| {
 		cx.observe(&surface, |_, _, cx| cx.notify()).detach();

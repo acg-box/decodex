@@ -19,8 +19,7 @@ use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::Value;
 
-#[path = "native_material_inline.rs"] mod inline;
-pub(crate) use inline::{InlineMaterial, inline_input_has_focus};
+#[path = "native_material_inline.rs"] pub(crate) mod inline;
 
 use crate::ui_theme::{
 	self,

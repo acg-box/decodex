@@ -1,5 +1,8 @@
 //! Menu activity labels and values keep their natural width, including tabular digits.
-use super::*;
+use super::{
+	Div, FontWeight, InteractiveElement, MenuColors, ParentElement, Role,
+	StatefulInteractiveElement, Styled, column, div, label, px, ui_theme,
+};
 
 pub(super) fn grid(metrics: &[(&'static str, String)], colors: MenuColors) -> Div {
 	metric_grid(metrics, colors.secondary, colors.primary.opacity(0.9))
@@ -57,6 +60,7 @@ fn metric_grid(
 mod tests {
 	use super::*;
 	use crate::ui_frame::draw_current_frame;
+	use gpui::{Context, IntoElement, Pixels, Render, Window};
 
 	#[test]
 	fn each_metric_has_room_for_its_last_glyph_at_both_menu_insets() {

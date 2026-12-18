@@ -1,6 +1,13 @@
 //! The right sidebar reads a selected source without navigating the main conversation.
 #[path = "agent_turn_collaboration.rs"] mod turn_collaboration;
-use super::*;
+use super::{
+	AgentClient, AgentSurface, AnyElement, BLUE, BODY, BODY_LINE_HEIGHT, BTreeMap, BTreeSet,
+	Builder, CAPTION_SIZE, Context, Div, EntityId, Exchange, FluentBuilder, FontWeight,
+	InteractiveElement, IntoElement, KeyDownEvent, PRIMARY, ParentElement, ReferencePage, Role,
+	Row, SECONDARY, SharedString, SmoothControl, SmoothScrollArea, Stateful,
+	StatefulInteractiveElement, Styled, Symbol, activity, markdown, needs_user, same_excerpt,
+	ui_motion, ui_theme, workspace_symbols,
+};
 use crate::{
 	shell::agent_surface::work_board::board_topics::{self, Post},
 	ui_motion::HoverHint as _,
@@ -14,6 +21,38 @@ use turn_collaboration::{Participant, ParticipantState};
 use decodex_protocol::{
 	AgentCollaborationDto, AgentTimelineContent, ItemContextRequest, ItemContextResult, WireText,
 };
+
+struct DiscussionScope<'a> {
+	work: &'a str,
+	thread: Option<&'a str>,
+	turn: Option<&'a str>,
+	bound: bool,
+	historical: bool,
+}
+
+impl DiscussionScope<'_> {
+	fn contains(&self, row: &Row) -> bool {
+		row.work == self.work && row.thread.as_deref() == self.thread
+	}
+
+	fn pending(&self, case: &Exchange) -> bool {
+		!self.historical
+			&& case.question.as_ref().is_some_and(|question| {
+				question.pending
+					&& question.work_id == self.work
+					&& Some(question.thread_id.as_str()) == self.thread
+			})
+	}
+
+	fn earlier(&self, case: &Exchange) -> bool {
+		!self.historical
+			&& (case.earlier
+				|| (self.bound
+					&& case.source_thread.as_deref() == self.thread
+					&& case.source_turn.is_some()
+					&& case.source_turn.as_deref() != self.turn))
+	}
+}
 
 impl AgentSurface {
 	fn clear_reference_source(&mut self) {
@@ -198,12 +237,12 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
-	pub(in crate::shell::agent_surface) fn render_agent_workbench(
+	fn reference_content(
 		&self,
+		page: &ReferencePage,
 		cx: &mut Context<Self>,
-	) -> AnyElement {
-		let page = &self.work_board.reference;
-		let (title, (body, state)) = match page {
+	) -> (&'static str, (Div, &'static str)) {
+		match page {
 			ReferencePage::Overview => {
 				let child = self.native_agents.selected.as_ref().filter(|(owner, thread)| {
 					self.selected.as_ref() == Some(owner)
@@ -290,16 +329,11 @@ impl AgentSurface {
 					.child(body.when(state != "content", |body| body.min_h_0().flex_1()));
 				("Earlier discussion", (page, state))
 			},
-		};
-		let overview = matches!(page, ReferencePage::Overview);
-		let back_label = match self.work_board.reference_history.last().map(|(page, _)| page) {
-			Some(ReferencePage::Discussion { .. }) => "Back to earlier discussion",
-			Some(ReferencePage::Exchange(_)) => "Back to exchange",
-			Some(ReferencePage::Topic { .. }) => "Back to topic",
-			Some(ReferencePage::Conversation { .. }) => "Back to agent context",
-			_ => "Back to collaboration",
-		};
-		let scroll_key = match page {
+		}
+	}
+
+	fn reference_scroll_key(&self, page: &ReferencePage) -> String {
+		match page {
 			ReferencePage::Overview => format!(
 				"reference-index-{}",
 				self.native_agents
@@ -321,7 +355,24 @@ impl AgentSurface {
 				message.as_deref().unwrap_or("activity")
 			),
 			ReferencePage::Discussion { turn, .. } => format!("reference-discussion-{turn}"),
+		}
+	}
+
+	pub(in crate::shell::agent_surface) fn render_agent_workbench(
+		&self,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let page = &self.work_board.reference;
+		let (title, (body, state)) = self.reference_content(page, cx);
+		let overview = matches!(page, ReferencePage::Overview);
+		let back_label = match self.work_board.reference_history.last().map(|(page, _)| page) {
+			Some(ReferencePage::Discussion { .. }) => "Back to earlier discussion",
+			Some(ReferencePage::Exchange(_)) => "Back to exchange",
+			Some(ReferencePage::Topic { .. }) => "Back to topic",
+			Some(ReferencePage::Conversation { .. }) => "Back to agent context",
+			_ => "Back to collaboration",
 		};
+		let scroll_key = self.reference_scroll_key(page);
 		let header = gpui::div()
 			.w_full()
 			.h(gpui::px(ui_theme::CONVERSATION_HEADER_HEIGHT))
@@ -415,6 +466,105 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
+	fn discussion_cases(
+		&self,
+		scope: &DiscussionScope<'_>,
+		rows: &[Row],
+		roster: &BTreeMap<String, Participant>,
+	) -> Vec<Exchange> {
+		// Graph observations lack a turn ID. Consult them only for sources without a native turn.
+		let edges = if scope.bound && scope.turn.is_some() {
+			Vec::new()
+		} else {
+			self.relation_graph().edges
+		};
+		self.collaboration_cases(&edges, rows)
+			.into_iter()
+			.filter(|case| {
+				scope.contains(&case.from)
+					|| case.to.as_ref().is_some_and(|row| scope.contains(row))
+			})
+			.filter(|case| {
+				if scope.bound
+					&& scope.turn.is_some()
+					&& case.from.native
+					&& case.state == "Reported"
+					&& case.source_event.is_none()
+					&& case.source_thread == case.from.thread
+				{
+					// Child reports belong to their own turn. The parent roster binds them when the
+					// spawn is known.
+					return false;
+				}
+				if case.source_event.is_none()
+					&& case.edge.is_none()
+					&& case.to.as_ref().is_some_and(|to| {
+						[&case.from, to]
+							.iter()
+							.any(|r| r.thread.as_ref().is_some_and(|id| roster.contains_key(id)))
+					}) {
+					return false;
+				}
+				!scope.historical
+					|| (case.source_thread.as_deref() == scope.thread
+						&& case.source_turn.as_deref() == scope.turn)
+			})
+			.collect()
+	}
+
+	fn append_exchanges(
+		&self,
+		scope: &DiscussionScope<'_>,
+		cases: &[Exchange],
+		mut body: Div,
+		mut populated: bool,
+		cx: &mut Context<Self>,
+	) -> (Div, bool) {
+		let previous = if !scope.historical {
+			scope
+				.thread
+				.zip(scope.turn)
+				.map(|(thread, turn)| self.earlier_discussions(thread, turn))
+				.unwrap_or_default()
+		} else {
+			Vec::new()
+		};
+		for historical in [false, true] {
+			let mut exchanges = cases
+				.iter()
+				.filter(|case| !scope.pending(case) && scope.earlier(case) == historical)
+				.peekable();
+			if exchanges.peek().is_none() && (!historical || previous.is_empty()) {
+				continue;
+			}
+			let heading = if historical { "Earlier discussions" } else { "Exchanges" };
+			body = body.child(index_section(heading, populated));
+			populated = true;
+			if historical && let Some(thread) = scope.thread {
+				for (turn, title) in &previous {
+					let page = ReferencePage::Discussion {
+						thread: thread.into(),
+						turn: turn.clone(),
+						title: title.clone(),
+					};
+					body = body.child(self.reference_row(
+						format!("earlier-turn-{turn}"),
+						title.clone(),
+						String::new(),
+						Some(Symbol::NavigationChats),
+						move |s, cx| s.show_reference(page.clone(), cx),
+						cx,
+					));
+				}
+			}
+			for case in exchanges {
+				body = body.child(self.exchange_row(case, scope.contains(&case.from), cx));
+			}
+		}
+
+		(body, populated)
+	}
+
 	fn reference_index(
 		&self,
 		scope: Option<(&str, &str)>,
@@ -452,52 +602,16 @@ impl AgentSurface {
 			.binding
 			.as_ref()
 			.is_some_and(|b| Some(b.thread.as_str()) == thread && b.work == work.id);
-		let belongs = |row: &Row| row.work == work.id && row.thread.as_deref() == thread;
-		// Graph observations lack a turn ID. Consult them only for sources without a native turn.
-		let edges = if bound && turn.is_some() { Vec::new() } else { self.relation_graph().edges };
-		let cases: Vec<_> = self
-			.collaboration_cases(&edges, &rows)
-			.into_iter()
-			.filter(|case| belongs(&case.from) || case.to.as_ref().is_some_and(belongs))
-			.filter(|case| {
-				if bound
-					&& turn.is_some()
-					&& case.from.native
-					&& case.state == "Reported"
-					&& case.source_event.is_none()
-					&& case.source_thread == case.from.thread
-				{
-					// Child reports belong to their own turn. The parent roster binds them when the
-					// spawn is known.
-					return false;
-				}
-				if case.source_event.is_none()
-					&& case.edge.is_none()
-					&& case.to.as_ref().is_some_and(|to| {
-						[&case.from, to]
-							.iter()
-							.any(|r| r.thread.as_ref().is_some_and(|id| roster.contains_key(id)))
-					}) {
-					return false;
-				}
-				scope.is_none()
-					|| (case.source_thread.as_deref() == thread
-						&& case.source_turn.as_deref() == turn)
-			})
-			.collect();
-		let pending_here = |case: &Exchange| {
-			scope.is_none()
-				&& case.question.as_ref().is_some_and(|question| {
-					question.pending
-						&& question.work_id == work.id
-						&& Some(question.thread_id.as_str()) == thread
-				})
-		};
+		let discussion =
+			DiscussionScope { work: &work.id, thread, turn, bound, historical: scope.is_some() };
+		let cases = self.discussion_cases(&discussion, &rows, &roster);
 		let mut populated = false;
 		if scope.is_none() && self.workspace.graph_expanded {
 			let entries = self.workbench_entries();
 			for entry in entries.iter().filter(|e| {
-				e.needs_user && belongs(&e.row) && self.collaboration_entry_visible(e, &cases)
+				e.needs_user
+					&& discussion.contains(&e.row)
+					&& self.collaboration_entry_visible(e, &cases)
 			}) {
 				if !populated {
 					body = body.child(index_section("Needs your input", populated));
@@ -507,11 +621,11 @@ impl AgentSurface {
 			}
 		}
 		if scope.is_none() {
-			for case in cases.iter().filter(|case| pending_here(case)) {
+			for case in cases.iter().filter(|case| discussion.pending(case)) {
 				if !populated {
 					body = body.child(index_section("Needs your input", populated));
 				}
-				body = body.child(self.exchange_row(case, belongs(&case.from), cx));
+				body = body.child(self.exchange_row(case, discussion.contains(&case.from), cx));
 				populated = true;
 			}
 		}
@@ -547,56 +661,7 @@ impl AgentSurface {
 				cx,
 			));
 		}
-		let is_earlier = |case: &Exchange| {
-			scope.is_none()
-				&& (case.earlier
-					|| (bound
-						&& case.source_thread.as_deref() == thread
-						&& case.source_turn.is_some()
-						&& case.source_turn.as_deref() != turn))
-		};
-		let previous = if scope.is_none() {
-			thread
-				.zip(turn)
-				.map(|(thread, turn)| self.earlier_discussions(thread, turn))
-				.unwrap_or_default()
-		} else {
-			Vec::new()
-		};
-		for historical in [false, true] {
-			let mut exchanges = cases
-				.iter()
-				.filter(|case| !pending_here(case) && is_earlier(case) == historical)
-				.peekable();
-			if exchanges.peek().is_none() && (!historical || previous.is_empty()) {
-				continue;
-			}
-			let heading = if historical { "Earlier discussions" } else { "Exchanges" };
-			body = body.child(index_section(heading, populated));
-			populated = true;
-			if historical {
-				if let Some(thread) = thread {
-					for (turn, title) in &previous {
-						let page = ReferencePage::Discussion {
-							thread: thread.into(),
-							turn: turn.clone(),
-							title: title.clone(),
-						};
-						body = body.child(self.reference_row(
-							format!("earlier-turn-{turn}"),
-							title.clone(),
-							String::new(),
-							Some(Symbol::NavigationChats),
-							move |s, cx| s.show_reference(page.clone(), cx),
-							cx,
-						));
-					}
-				}
-			}
-			for case in exchanges {
-				body = body.child(self.exchange_row(case, belongs(&case.from), cx));
-			}
-		}
+		let (mut body, populated) = self.append_exchanges(&discussion, &cases, body, populated, cx);
 		if self.work_board.collaboration.failed {
 			if !populated {
 				return (

@@ -2630,21 +2630,8 @@ impl AgentHost {
 			action @ (AgentActionDto::GenerateSample { .. }
 			| AgentActionDto::CancelSample { .. }) =>
 				self.handle_sample(&key, action, active.as_mut().map(|(_, agent, _)| agent)).await,
-			AgentActionDto::RestoreChatFolder { work_id, missing, cwd } => {
-				let (_, agent, _) =
-					active.as_mut().ok_or("Connect to Codex to restore this folder.")?;
-				agent.restore_chat_folder(work_id.as_str(), &missing, cwd.as_str()).await.map_err(
-					|error| match error {
-						AgentError::Rejected(_) => AgentHostError::Rejected(
-							"The conversation or folder changed. Reopen it and choose an available folder.",
-						),
-						_ => AgentHostError::Unknown(
-							"The folder change could not be confirmed. Refresh this conversation.",
-						),
-					},
-				)?;
-				Ok(work_id.as_str().into())
-			},
+			AgentActionDto::RestoreChatFolder { work_id, missing, cwd } =>
+				Self::restore_chat_folder(work_id.as_str(), &missing, cwd.as_str(), active).await,
 			action @ (AgentActionDto::CreateAssistant { .. }
 			| AgentActionDto::AddProject { .. }
 			| AgentActionDto::DeleteProject { .. }
@@ -2680,35 +2667,14 @@ impl AgentHost {
 			| AgentActionDto::SetTaskModel { .. }
 			| AgentActionDto::SelectPermissions { .. }
 			| AgentActionDto::SetLiveModel { .. }) => self.handle_settings(key.as_str(), action).await,
-			AgentActionDto::SetThreadPinned { thread_id, pinned } => {
-				let params = serde_json::json!({"threadId":thread_id.as_str(),
-					"sectionId":pinned.then_some(crate::agent::registration::PINNED_SECTION)});
-				self.native_catalog_request("thread/section/move", params).await.ok_or(
-					AgentHostError::Unknown(
-						"Could not confirm the change. Check Pinned before retrying.",
-					),
-				)?;
-				Ok(thread_id.as_str().into())
-			},
+			AgentActionDto::SetThreadPinned { thread_id, pinned } =>
+				self.set_thread_pinned(thread_id.as_str(), pinned).await,
 			AgentActionDto::ArchiveNativeThread { thread_id } =>
 				self.manage_catalog_thread(thread_id.as_str(), "thread/archive").await,
 			AgentActionDto::DeleteNativeThread { thread_id } =>
 				self.manage_catalog_thread(thread_id.as_str(), "thread/delete").await,
-			AgentActionDto::RegisterNativeThread { thread_id, relation } => {
-				let result = if let Some((_, agent, _)) = active {
-					agent.register_native_thread(thread_id.as_str(), relation).await.map(|_| ())
-				} else {
-					self.register_offline_thread(thread_id.as_str(), relation, active).await
-				};
-				result.map_err(|e| match e {
-					AgentError::Rejected(reason) | AgentError::Store(reason) =>
-						AgentHostError::Registration(reason),
-					_ => AgentHostError::Rejected(
-						"Could not adopt the conversation. Refresh the Codex conversation list and try again.",
-					),
-				})?;
-				Ok(thread_id.as_str().into())
-			},
+			AgentActionDto::RegisterNativeThread { thread_id, relation } =>
+				self.register_catalog_thread(thread_id.as_str(), relation, active).await,
 			AgentActionDto::PrepareNativeAgent { work_id, thread_id } =>
 				self.prepare_native_agent(work_id.as_str(), thread_id.as_str(), active).await,
 			AgentActionDto::NativeAgentInput { work_id, thread_id, text, expected_turn } =>
@@ -2732,17 +2698,15 @@ impl AgentHost {
 			AgentActionDto::ContinueMisalignment { work_id, review_id } =>
 				self.continue_reviewed_misalignment(work_id, review_id, &key, active).await,
 
-			AgentActionDto::ApproveGuardianDenial { work_id, review_row, review_digest } => {
-				let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
-
-				agent.approve_guardian_denial(work_id.as_str(),review_row,review_digest.as_str(),&key).await
-					.map_err(|error| match error {
-						AgentError::Rejected(_) => AgentHostError::Rejected("Approval was rejected or the review is no longer current. Refresh the review before trying again."),
-						_ => AgentHostError::Unknown("Approval submission was not confirmed. It will not be sent again automatically."),
-					})?;
-
-				Ok(work_id.as_str().into())
-			},
+			AgentActionDto::ApproveGuardianDenial { work_id, review_row, review_digest } =>
+				Self::approve_guardian_denial(
+					work_id.as_str(),
+					review_row,
+					review_digest.as_str(),
+					&key,
+					active,
+				)
+				.await,
 			AgentActionDto::AnswerQuestion { work_id, question_id, answer } =>
 				Self::answer_question(
 					(work_id.as_str(), question_id.as_str(), answer.as_str()),
@@ -2763,24 +2727,103 @@ impl AgentHost {
 				self.start(draft, &key, input_options.as_ref(), active).await,
 			AgentActionDto::Send { root_id, text } =>
 				self.accept_message(&root_id, &text, &key, input_options.as_ref(), active).await,
-			AgentActionDto::RetryInput { work_id, thread_id, event_id } => {
-				self.store
-					.retry_agent_input(work_id.as_str().into(), thread_id.as_str().into(), event_id)
-					.await
-					.map_err(|_| "This message cannot be retried. Refresh its delivery status.")?;
-
-				if active.is_none() {
-					*active = self.restore().await;
-				}
-
-				Ok(work_id.as_str().into())
-			},
+			AgentActionDto::RetryInput { work_id, thread_id, event_id } =>
+				self.retry_input(work_id.as_str(), thread_id.as_str(), event_id, active).await,
 			AgentActionDto::Interrupt { work_id, turn_id } =>
 				Self::interrupt_action(work_id.as_str(), turn_id.as_str(), active).await,
 
 			AgentActionDto::AutomationResult { work_id, source_event_id, payload } =>
 				self.accept_automation_result(work_id, source_event_id, payload, active).await,
 		}
+	}
+
+	async fn restore_chat_folder(
+		work: &str,
+		missing: &decodex_protocol::MissingChatFolder,
+		cwd: &str,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+	) -> Result<String, AgentHostError> {
+		let (_, agent, _) = active.as_mut().ok_or("Connect to Codex to restore this folder.")?;
+		agent.restore_chat_folder(work, missing, cwd).await.map_err(|error| match error {
+			AgentError::Rejected(_) => AgentHostError::Rejected(
+				"The conversation or folder changed. Reopen it and choose an available folder.",
+			),
+			_ => AgentHostError::Unknown(
+				"The folder change could not be confirmed. Refresh this conversation.",
+			),
+		})?;
+		Ok(work.into())
+	}
+
+	async fn set_thread_pinned(
+		&self,
+		thread: &str,
+		pinned: bool,
+	) -> Result<String, AgentHostError> {
+		let params = serde_json::json!({"threadId":thread,
+					"sectionId":pinned.then_some(crate::agent::registration::PINNED_SECTION)});
+		self.native_catalog_request("thread/section/move", params).await.ok_or(
+			AgentHostError::Unknown("Could not confirm the change. Check Pinned before retrying."),
+		)?;
+		Ok(thread.into())
+	}
+
+	async fn register_catalog_thread(
+		&self,
+		thread: &str,
+		relation: decodex_core::work::ThreadRegistration,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+	) -> Result<String, AgentHostError> {
+		let result = if let Some((_, agent, _)) = active {
+			agent.register_native_thread(thread, relation).await.map(|_| ())
+		} else {
+			self.register_offline_thread(thread, relation, active).await
+		};
+		result.map_err(|e| match e {
+			AgentError::Rejected(reason) | AgentError::Store(reason) =>
+				AgentHostError::Registration(reason),
+			_ => AgentHostError::Rejected(
+				"Could not adopt the conversation. Refresh the Codex conversation list and try again.",
+			),
+		})?;
+		Ok(thread.into())
+	}
+
+	async fn approve_guardian_denial(
+		work: &str,
+		review_row: i64,
+		digest: &str,
+		key: &str,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+	) -> Result<String, AgentHostError> {
+		let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+
+		agent.approve_guardian_denial(work,review_row,digest,key).await
+					.map_err(|error| match error {
+						AgentError::Rejected(_) => AgentHostError::Rejected("Approval was rejected or the review is no longer current. Refresh the review before trying again."),
+						_ => AgentHostError::Unknown("Approval submission was not confirmed. It will not be sent again automatically."),
+					})?;
+
+		Ok(work.into())
+	}
+
+	async fn retry_input(
+		&self,
+		work: &str,
+		thread: &str,
+		event_id: i64,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+	) -> Result<String, AgentHostError> {
+		self.store
+			.retry_agent_input(work.into(), thread.into(), event_id)
+			.await
+			.map_err(|_| "This message cannot be retried. Refresh its delivery status.")?;
+
+		if active.is_none() {
+			*active = self.restore().await;
+		}
+
+		Ok(work.into())
 	}
 
 	async fn answer_question(

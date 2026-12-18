@@ -7,8 +7,7 @@ use crate::{
 	agent::{AgentDispatchState, AgentWorkStatus, EnqueueAgentEvent, tests},
 };
 
-#[tokio::test]
-async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
+async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
 	let directory = tempfile::tempdir().unwrap();
 	let path = directory.path().join("followup.sqlite3");
 	let store = SqliteStore::open_test(&path).unwrap();
@@ -102,6 +101,12 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		Ok(())
 	}).unwrap();
 
+	(directory, store)
+}
+
+#[tokio::test]
+async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
+	let (_directory, store) = scheduled_followup_store().await;
 	let requested: BTreeSet<_> = [
 		"own",
 		"routed",
@@ -147,7 +152,11 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 			.unwrap()
 			.is_empty()
 	);
+}
 
+#[tokio::test]
+async fn followup_occurrences_keep_the_original_schedule_and_thread() {
+	let (_directory, store) = scheduled_followup_store().await;
 	let first = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -227,7 +236,11 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 		wrong_thread.is_empty(),
 		"a current work binding cannot disclose an earlier thread's turn"
 	);
+}
 
+#[tokio::test]
+async fn automation_history_pages_by_occurrence_and_schedule_owner() {
+	let (_directory, store) = scheduled_followup_store().await;
 	let mut history = store.read_agent_automation_history(None, 2).await.unwrap();
 	assert_eq!(history.len(), 2);
 	let before = history.last().unwrap().occurrence.occurrence_id;

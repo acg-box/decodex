@@ -21,6 +21,15 @@ use std::{
 const GAP: f32 = 8.;
 const SETTLE: Duration = Duration::from_millis(240);
 
+pub(super) struct ListLayout<'a> {
+	pub panel: WeakEntity<MenuBarPanel>,
+	pub colors: MenuColors,
+	pub dates: &'a account::QuotaDates,
+	pub scroll: &'a ScrollHandle,
+	pub cards: &'a Rc<RefCell<Vec<MenuCard>>>,
+	pub extent: &'a Rc<DisclosureFrame>,
+	pub cache_summaries: bool,
+}
 #[derive(Default)]
 pub(super) struct Rows {
 	source: Option<decodex_protocol::ClientProfile>,
@@ -70,12 +79,14 @@ impl Drag {
 		if !self.moved && (pointer - self.start_pointer).abs() < px(8.) {
 			return;
 		}
+		let (Some(original), Some(first), Some(last)) =
+			(self.frames.get(self.from), self.frames.first(), self.frames.last())
+		else {
+			return;
+		};
 		self.moved = true;
-		let original = self.frames[self.from];
-		self.offset = (pointer - origin_y - self.grab_offset - original.top()).clamp(
-			self.frames[0].top() - original.top(),
-			self.frames.last().unwrap().bottom() - original.bottom(),
-		);
+		self.offset = (pointer - origin_y - self.grab_offset - original.top())
+			.clamp(first.top() - original.top(), last.bottom() - original.bottom());
 		let center = original.center().y + self.offset;
 		self.to = self
 			.frames
@@ -193,18 +204,92 @@ impl Rows {
 		self.state.borrow_mut().press(account, pointer);
 	}
 
+	fn drag_events(panel: WeakEntity<MenuBarPanel>, shell: WeakEntity<Shell>) -> impl IntoElement {
+		gpui::canvas(
+			|_, _, _| {},
+			move |_, _, w, _| {
+				let moved = panel.clone();
+				w.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+					if phase.capture() {
+						let _ = moved.update(cx, |p, cx| {
+							let mut state = p.rows.state.borrow_mut();
+							let origin_y = state.origin_y;
+							if let Some(d) = &mut state.drag {
+								if e.pressed_button == Some(MouseButton::Left) {
+									d.update(e.position.y, origin_y);
+									ui_motion::begin_interaction();
+								} else {
+									state.drag = None;
+								}
+								cx.notify();
+							}
+						});
+					}
+				});
+				let released = panel.clone();
+				let shell = shell.clone();
+				w.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+					if phase.capture() && e.button == MouseButton::Left {
+						let _ = released.update(cx, |p, cx| {
+							ui_motion::begin_interaction();
+							let target = p.rows.state.borrow_mut().release();
+							if let Some((drag, target)) = target {
+								let _ =
+									shell.update(cx, |s, cx| s.drop_account(&drag, &target, cx));
+							}
+							cx.notify();
+						});
+					}
+				});
+			},
+		)
+		.absolute()
+		.inset_0()
+	}
+
+	fn duplicate_row(&self, layout: &ListLayout<'_>, shell: WeakEntity<Shell>) -> paint::Duplicate {
+		let expanded = self.expanded.clone();
+		let panel = layout.panel.clone();
+		let colors = layout.colors;
+		let dates = layout.dates.clone();
+		Box::new(move |id: &EntityId, cx: &mut App| {
+			shell
+				.update(cx, |s, sx| {
+					let i = s.accounts.accounts.iter().position(|a| &a.account_id == id)?;
+					let owner = sx.weak_entity();
+
+					let row = account::RowState {
+						index: i,
+						grabbed: false,
+						expanded: expanded.contains(id),
+					};
+					let summary = account::summary(
+						s,
+						&s.accounts.accounts[i],
+						row,
+						panel.clone(),
+						colors,
+						&dates,
+						sx,
+					);
+					let row =
+						account::row(summary, id.clone(), row.expanded, None, colors, owner, None);
+					Some(modal::Layer::underlay("menu-occluded-row", true, row).into_any_element())
+				})
+				.ok()
+				.flatten()
+				.unwrap_or_else(|| div().into_any_element())
+		}) as paint::Duplicate
+	}
+
 	pub(super) fn list(
 		&mut self,
 		shell: &Shell,
-		panel: WeakEntity<MenuBarPanel>,
-		colors: MenuColors,
-		dates: &account::QuotaDates,
-		scroll: &ScrollHandle,
-		cards: &Rc<RefCell<Vec<MenuCard>>>,
-		extent: &Rc<DisclosureFrame>,
-		cache_summaries: bool,
+		layout: ListLayout<'_>,
 		cx: &mut Context<Shell>,
 	) -> AnyElement {
+		let colors = layout.colors;
+		let panel = layout.panel.clone();
 		if self.source.as_ref() != shell.reset_cards.profile.as_ref() {
 			self.clear();
 			self.source = shell.reset_cards.profile.clone();
@@ -236,7 +321,7 @@ impl Rows {
 		}
 		let raised = dragging.clone().or_else(|| state.settling.clone());
 		drop(state);
-		self.summaries.prepare(&index, dates);
+		self.summaries.prepare(&index);
 		self.expanded.retain(|id| index.contains_key(id));
 		let mut activations = std::mem::take(&mut self.activations);
 		let owner = cx.weak_entity();
@@ -245,16 +330,12 @@ impl Rows {
 			.map(|id| {
 				let i = index[&id];
 				let expanded = self.expanded.contains(&id);
-				let summary = self.summaries.row(
-					&id,
-					i,
-					panel.clone(),
-					colors,
-					dragging.as_ref() == Some(&id),
+				let row = account::RowState {
+					index: i,
+					grabbed: dragging.as_ref() == Some(&id),
 					expanded,
-					cache_summaries,
-					cx,
-				);
+				};
+				let summary = self.summaries.row(&id, row, &layout, cx);
 				let content = account::row(
 					summary,
 					id.clone(),
@@ -262,7 +343,7 @@ impl Rows {
 					activations.remove(&id),
 					colors,
 					owner.clone(),
-					Some(extent.clone()),
+					Some(layout.extent.clone()),
 				);
 				let child = div()
 					.id(SharedString::from(format!("menu-row-{}", id.as_str())))
@@ -274,46 +355,7 @@ impl Rows {
 			})
 			.collect();
 		self.summaries.finish();
-		let duplicate = raised.as_ref().map(|_| {
-			let expanded = self.expanded.clone();
-			let shell = cx.weak_entity();
-			let panel = panel.clone();
-			let dates = dates.clone();
-			Box::new(move |id: &EntityId, cx: &mut App| {
-				shell
-					.update(cx, |s, sx| {
-						let i = s.accounts.accounts.iter().position(|a| &a.account_id == id)?;
-						let owner = sx.weak_entity();
-						let summary = account::summary(
-							s,
-							&s.accounts.accounts[i],
-							i,
-							panel.clone(),
-							colors,
-							&dates,
-							false,
-							expanded.contains(id),
-							sx,
-						);
-						let row = account::row(
-							summary,
-							id.clone(),
-							expanded.contains(id),
-							None,
-							colors,
-							owner,
-							None,
-						);
-						Some(
-							modal::Layer::underlay("menu-occluded-row", true, row)
-								.into_any_element(),
-						)
-					})
-					.ok()
-					.flatten()
-					.unwrap_or_else(|| div().into_any_element())
-			}) as paint::Duplicate
-		});
+		let duplicate = raised.as_ref().map(|_| self.duplicate_row(&layout, owner));
 		let mut list = div()
 			.id("menu-account-list")
 			.p(px(1.))
@@ -323,58 +365,16 @@ impl Rows {
 			.flex()
 			.flex_col()
 			.overflow_y_scroll()
-			.track_scroll(scroll)
+			.track_scroll(layout.scroll)
 			.child(Stack {
 				rows,
 				raised,
 				state: self.state.clone(),
 				duplicate,
-				cards: cards.clone(),
+				cards: layout.cards.clone(),
 			});
 		if tracking {
-			let shell = cx.weak_entity();
-			list = list.child(
-				gpui::canvas(
-					|_, _, _| {},
-					move |_, _, w, _| {
-						let moved = panel.clone();
-						w.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-							if phase.capture() {
-								let _ = moved.update(cx, |p, cx| {
-									let mut state = p.rows.state.borrow_mut();
-									let origin_y = state.origin_y;
-									if let Some(d) = &mut state.drag {
-										if e.pressed_button == Some(MouseButton::Left) {
-											d.update(e.position.y, origin_y);
-											ui_motion::begin_interaction();
-										} else {
-											state.drag = None;
-										}
-										cx.notify();
-									}
-								});
-							}
-						});
-						let released = panel.clone();
-						let shell = shell.clone();
-						w.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-							if phase.capture() && e.button == MouseButton::Left {
-								let _ = released.update(cx, |p, cx| {
-									ui_motion::begin_interaction();
-									let target = p.rows.state.borrow_mut().release();
-									if let Some((drag, target)) = target {
-										let _ = shell
-											.update(cx, |s, cx| s.drop_account(&drag, &target, cx));
-									}
-									cx.notify();
-								});
-							}
-						});
-					},
-				)
-				.absolute()
-				.inset_0(),
-			);
+			list = list.child(Self::drag_events(panel, cx.weak_entity()));
 		}
 		list.into_any_element()
 	}

@@ -95,7 +95,9 @@ async fn qualify() {
 		Err(decodex_codex::app_server_client::ClientError::Remote(_))
 	));
 	assert!(
-		fs::read_to_string(home.path().join("config.toml")).unwrap().contains("voice=\"juniper\"")
+		fs::read_to_string(home.path().join("config.toml"))
+			.expect("read configuration before upgrade")
+			.contains("voice=\"juniper\"")
 	);
 	assert_eq!(requests.load(Ordering::Acquire), 1, "Migration must not replay model work");
 

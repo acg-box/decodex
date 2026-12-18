@@ -26,13 +26,14 @@ struct TraceRows {
 	interactions: Vec<Value>,
 }
 
+/// Record the first occurrence of a startup milestone at this call site.
+#[macro_export]
 macro_rules! startup_once {
 	($name:literal) => {{
 		static FIRST: std::sync::Once = std::sync::Once::new();
 		FIRST.call_once(|| $crate::frame_trace::startup_milestone($name));
 	}};
 }
-pub(crate) use startup_once;
 
 /// Record value-free launch milestones only when a diagnostic output path is set.
 pub(crate) fn startup_milestone(name: &'static str) {

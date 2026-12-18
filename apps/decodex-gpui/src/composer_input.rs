@@ -759,7 +759,7 @@ impl ComposerInput {
 }
 
 impl ComposerInput {
-	fn render_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+	fn update_text_reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		if let Some(reveal) = &mut self.text_reveal {
 			let (end, moving) = reveal.sample(&self.content, Instant::now());
 
@@ -771,6 +771,10 @@ impl ComposerInput {
 				self.text_reveal = None;
 			}
 		}
+	}
+
+	fn render_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+		self.update_text_reveal(window, cx);
 
 		self.update_cursor(window, cx);
 

@@ -259,6 +259,22 @@ mod tests {
 		assert!(projection.account.is_none());
 	}
 
+	fn has_switch_fill(
+		window: &mut gpui::VisualTestContext,
+		selector: &'static str,
+		opacity: f32,
+	) -> bool {
+		let bounds = window.debug_bounds(selector).expect("Codex account action");
+		let ink = ColorScheme::new(Theme::current(), ColorTheme::Decodex).usage_chart_ink();
+		let fill = gpui::Hsla::from(ink.opacity(opacity));
+		window.update(|window, _| {
+			let center = bounds.scale(window.scale_factor()).center();
+			window.painted_quads().into_iter().any(|quad| {
+				quad.bounds.contains(&center) && quad.background.as_solid() == Some(fill)
+			})
+		})
+	}
+
 	#[gpui::test]
 	fn menu_keeps_the_current_codex_account_until_a_switch_is_confirmed(cx: &mut TestAppContext) {
 		let temporary = tempfile::tempdir().unwrap();
@@ -301,18 +317,6 @@ expected_server_identity = "b223b6da-1c31-472e-a723-df6cb58e399e"
 		let first_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000001";
 		let second_selector = "menu-codex-switch-70000000-0000-4000-8000-000000000002";
 		let action = window.debug_bounds(second_selector).expect("Codex account action");
-		let has_switch_fill =
-			|window: &mut gpui::VisualTestContext, selector: &'static str, opacity| {
-				let bounds = window.debug_bounds(selector).expect("Codex account action");
-				let ink = ColorScheme::new(Theme::current(), ColorTheme::Decodex).usage_chart_ink();
-				let fill = gpui::Hsla::from(ink.opacity(opacity));
-				window.update(|window, _| {
-					let center = bounds.scale(window.scale_factor()).center();
-					window.painted_quads().into_iter().any(|quad| {
-						quad.bounds.contains(&center) && quad.background.as_solid() == Some(fill)
-					})
-				})
-			};
 		assert!(has_switch_fill(window, first_selector, 0.12));
 		assert!(!has_switch_fill(window, second_selector, 0.12));
 		assert!(!has_switch_fill(window, second_selector, 0.06));

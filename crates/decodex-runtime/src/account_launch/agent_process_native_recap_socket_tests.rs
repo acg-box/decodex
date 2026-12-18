@@ -302,6 +302,90 @@ fn prepare_native_configuration(native_home: &Path, address: std::net::SocketAdd
 	}
 }
 
+fn fixture_accounts(store: &SqliteStore) -> Arc<AccountService> {
+	Arc::new(AccountService::new(
+		store.clone(),
+		Arc::new(SqliteCredentialStore::new(store.clone())),
+		Arc::new(NoRefresh),
+	))
+}
+
+fn local_authority(root: &DecodexRoot) -> LocalTransportAuthority {
+	LocalTransportAuthority::new(
+		root.paths(),
+		LocalTrustPolicy::SameUid,
+		Some(unsafe { libc::geteuid() }),
+	)
+	.expect("same-UID authority")
+}
+
+async fn fixture_profile(
+	directory: PathBuf,
+	interactive: bool,
+	mode: Scenario,
+) -> AttestedAppServerProfile {
+	task::spawn_blocking(move || {
+		if interactive || matches!(mode, Scenario::Registration | Scenario::CatalogManagement) {
+			let binary = env::var_os("DECODEX_TEST_CODEX_BINARY")
+				.expect("explicit desktop rehearsal executable");
+			Ok(crate::account_launch::process::native_control_tests::attested_profile(
+				&binary, &directory,
+			))
+		} else {
+			AttestedAppServerProfile::attest(directory, Duration::from_secs(15))
+		}
+	})
+	.await
+	.expect("profile task")
+	.expect("installed profile")
+}
+
+async fn record_legacy_attention(store: &SqliteStore) {
+	// A previous release recorded this diagnostic before the empty Assistant
+	// received input. Reopen the same database with a fresh host and process.
+	store
+		.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+			source_event_id: serde_json::json!([
+				"agent_host",
+				"idle-assistant",
+				"configuration_needs_attention"
+			])
+			.to_string(),
+			work_item_id: "idle-assistant".into(),
+			event_kind: "configuration_needs_attention".into(),
+			payload: "{}".into(),
+		})
+		.await
+		.expect("insert legacy configuration notice");
+}
+
+async fn verify_registration_restart(
+	home: &Path,
+	root: &DecodexRoot,
+	profile: AttestedAppServerProfile,
+	server_id: ServerId,
+	client: &AgentClient,
+	thread: &str,
+	requests: &std::sync::atomic::AtomicUsize,
+) {
+	let restarted_store = SqliteStore::open(&root.paths()).expect("reopen product database");
+	let restarted_accounts = fixture_accounts(&restarted_store);
+	restarted_accounts
+		.attest_callback_capability(profile.account_callback_attestation())
+		.await
+		.expect("register the callback capability");
+	let restarted =
+		cold_settings::runtime(root, &restarted_store, restarted_accounts, profile).await;
+	let app = submit::application_for_server(&restarted, &restarted_store, home, server_id.clone());
+	let mut server = ProtocolServer::new(server_id, app, ServerConfig::default())
+		.bind(local_authority(root))
+		.await
+		.expect("bind restarted agent server");
+	check_registered_ready(client, thread).await;
+	assert_eq!(requests.load(Ordering::Acquire), 1, "restart cannot dispatch a new turn");
+	assert!(server.shutdown().await.expect("shut down restarted server").is_success());
+}
+
 async fn qualify(home: &Path, mode: Scenario) {
 	let rotation = mode == Scenario::Rotation;
 	let interactive = env::var_os("DECODEX_TEST_DESKTOP_APP").is_some();
@@ -335,16 +419,10 @@ async fn qualify(home: &Path, mode: Scenario) {
 	root.paths().ensure_layout().expect("private layout");
 
 	let store = SqliteStore::open(&root.paths()).expect("product database");
-	let accounts = Arc::new(AccountService::new(
-		store.clone(),
-		Arc::new(SqliteCredentialStore::new(store.clone())),
-		Arc::new(NoRefresh),
-	));
+	let accounts = fixture_accounts(&store);
 	let account = cold_settings::enroll(&store, &accounts, home).await;
 
 	observe_fixture_quota(&accounts, &account).await;
-
-	let directory = home.to_owned();
 
 	// This mode prepares accounts only. It does not qualify recap behavior.
 	if env::var_os("DECODEX_TEST_ACCOUNT_SEED_ONLY").is_some() {
@@ -361,20 +439,7 @@ async fn qualify(home: &Path, mode: Scenario) {
 		return;
 	}
 
-	let profile = task::spawn_blocking(move || {
-		if interactive || matches!(mode, Scenario::Registration | Scenario::CatalogManagement) {
-			let binary = env::var_os("DECODEX_TEST_CODEX_BINARY")
-				.expect("explicit desktop rehearsal executable");
-			Ok(crate::account_launch::process::native_control_tests::attested_profile(
-				&binary, &directory,
-			))
-		} else {
-			AttestedAppServerProfile::attest(directory, Duration::from_secs(15))
-		}
-	})
-	.await
-	.expect("profile task")
-	.expect("installed profile");
+	let profile = fixture_profile(home.to_owned(), interactive, mode).await;
 
 	accounts
 		.attest_callback_capability(profile.account_callback_attestation())
@@ -383,20 +448,12 @@ async fn qualify(home: &Path, mode: Scenario) {
 
 	let runtime = cold_settings::runtime(&root, &store, accounts.clone(), profile.clone()).await;
 	let server_id = ServerId::new("20000000-0000-4000-8000-000000000001").expect("server id");
-	let authority = || {
-		LocalTransportAuthority::new(
-			root.paths(),
-			LocalTrustPolicy::SameUid,
-			Some(unsafe { libc::geteuid() }),
-		)
-		.expect("same-UID authority")
-	};
 	let client = prepare_service_client(&root);
 	let app = submit::application_for_server(&runtime, &store, home, server_id.clone())
 		.with_native_preparation(Some(profile.clone().into()));
 	let (mut server, outcome) = (
 		ProtocolServer::new(server_id.clone(), app, ServerConfig::default())
-			.bind(authority())
+			.bind(local_authority(&root))
 			.await
 			.expect("public local server"),
 		AssertUnwindSafe(time::timeout(
@@ -438,43 +495,9 @@ async fn qualify(home: &Path, mode: Scenario) {
 	assert!(server.shutdown().await.expect("service shutdown").is_success());
 
 	if let Ok(Ok(Some((_project, thread)))) = &outcome {
-		// A previous release recorded this diagnostic before the empty Assistant
-		// received input. Reopen the same database with a fresh host and process.
-		store
-			.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
-				source_event_id: serde_json::json!([
-					"agent_host",
-					"idle-assistant",
-					"configuration_needs_attention"
-				])
-				.to_string(),
-				work_item_id: "idle-assistant".into(),
-				event_kind: "configuration_needs_attention".into(),
-				payload: "{}".into(),
-			})
-			.await
-			.unwrap();
-		let restarted_store = SqliteStore::open(&root.paths()).unwrap();
-		let restarted_accounts = Arc::new(AccountService::new(
-			restarted_store.clone(),
-			Arc::new(SqliteCredentialStore::new(restarted_store.clone())),
-			Arc::new(NoRefresh),
-		));
-		restarted_accounts
-			.attest_callback_capability(profile.account_callback_attestation())
-			.await
-			.unwrap();
-		let restarted =
-			cold_settings::runtime(&root, &restarted_store, restarted_accounts, profile).await;
-		let app =
-			submit::application_for_server(&restarted, &restarted_store, home, server_id.clone());
-		let mut server = ProtocolServer::new(server_id, app, ServerConfig::default())
-			.bind(authority())
-			.await
-			.unwrap();
-		check_registered_ready(&client, thread).await;
-		assert_eq!(requests.load(Ordering::Acquire), 1, "restart cannot dispatch a new turn");
-		assert!(server.shutdown().await.unwrap().is_success());
+		record_legacy_attention(&store).await;
+		verify_registration_restart(home, &root, profile, server_id, &client, thread, &requests)
+			.await;
 	}
 	if !diagnostics {
 		active_shutdown::verify(home, &requests).await;
@@ -538,17 +561,17 @@ async fn check_catalog_management(client: &AgentClient, home: &Path) {
 	use decodex_codex::app_server_client::ThreadArchiveState;
 	let native_home = home.join(".codex");
 	let config = native_home.join("config.toml");
-	let original = fs::read_to_string(&config).unwrap();
+	let original = fs::read_to_string(&config).expect("read catalog configuration");
 	fs::write(&config, original.replace("requires_openai_auth=true", "requires_openai_auth=false"))
-		.unwrap();
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
+		.expect("disable provider authentication for the fixture");
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 	let directory = fixture_working_directory();
 	let archive = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
 	let delete = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
-	fs::write(config, original).unwrap();
+	fs::write(config, original).expect("restore catalog configuration");
 	let observer = NativeSession::start(&binary, &native_home);
-	let archive_id = EntityId::new(&archive).unwrap();
-	let delete_id = EntityId::new(&delete).unwrap();
+	let archive_id = EntityId::new(&archive).expect("archive thread ID");
+	let delete_id = EntityId::new(&delete).expect("delete thread ID");
 	accepted(
 		client,
 		AgentActionDto::ArchiveNativeThread { thread_id: archive_id.clone() },
@@ -556,19 +579,26 @@ async fn check_catalog_management(client: &AgentClient, home: &Path) {
 	)
 	.await;
 	assert_eq!(
-		observer.client.thread_archive_state(&archive).await.unwrap(),
+		observer.client.thread_archive_state(&archive).await.expect("check archive status"),
 		ThreadArchiveState::Archived
 	);
 	accepted(client, AgentActionDto::DeleteNativeThread { thread_id: delete_id }, "catalog-delete")
 		.await;
-	assert!(observer.client.archived_thread_absent(&delete).await.unwrap());
-	let page = client.native_threads(None, None).await.unwrap().unwrap();
+	assert!(
+		observer.client.archived_thread_absent(&delete).await.expect("check removal from archive")
+	);
+	let page = client
+		.native_threads(None, None)
+		.await
+		.expect("query native threads")
+		.expect("native thread catalog");
 	assert!(page.threads.iter().all(|t| t.thread_id != archive && t.thread_id != delete));
-	let AgentSnapshotResult::Available(s) = client.query().await.unwrap() else {
+	let AgentSnapshotResult::Available(s) = client.query().await.expect("query agent workspace")
+	else {
 		panic!("snapshot unavailable")
 	};
 	assert!(s.work_items.is_empty(), "management must not adopt any conversation");
-	observer.client.thread_unarchive(&archive).await.unwrap();
+	observer.client.thread_unarchive(&archive).await.expect("restore archived thread");
 	accepted(
 		client,
 		AgentActionDto::RegisterNativeThread {
@@ -582,14 +612,14 @@ async fn check_catalog_management(client: &AgentClient, home: &Path) {
 		client
 			.execute(
 				AgentActionDto::DeleteNativeThread { thread_id: archive_id },
-				IdempotencyKey::new("catalog-stale-delete").unwrap()
+				IdempotencyKey::new("catalog-stale-delete").expect("stale delete key")
 			)
 			.await
-			.unwrap(),
+			.expect("attempt stale delete"),
 		AgentCommandResponse::Rejected { .. }
 	));
 	assert_eq!(
-		observer.client.thread_archive_state(&archive).await.unwrap(),
+		observer.client.thread_archive_state(&archive).await.expect("verify restored thread"),
 		ThreadArchiveState::Active
 	);
 }
@@ -601,24 +631,29 @@ async fn check_first_registration(
 ) -> (tempfile::TempDir, String) {
 	let native_home = home.join(".codex");
 	let path = native_home.join("config.toml");
-	let config = fs::read_to_string(&path).unwrap();
+	let config = fs::read_to_string(&path).expect("read registration configuration");
 	fs::write(&path, config.replace("requires_openai_auth=true", "requires_openai_auth=false"))
-		.unwrap();
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
-	let project = tempfile::tempdir_in(fixture_working_directory()).unwrap();
+		.expect("disable provider authentication for the fixture");
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
+	let project =
+		tempfile::tempdir_in(fixture_working_directory()).expect("isolated test directory");
 	let directory = project.path().join("working");
 	let moved_directory = project.path().join("moved");
-	fs::create_dir(&directory).unwrap();
+	fs::create_dir(&directory).expect("create working directory");
 	let thread = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
-	fs::write(path, config).unwrap();
-	let AgentSnapshotResult::Available(empty) = client.query().await.unwrap() else {
+	fs::write(path, config).expect("restore registration configuration");
+	let AgentSnapshotResult::Available(empty) =
+		client.query().await.expect("query agent workspace")
+	else {
 		panic!("initial workspace unavailable");
 	};
 	assert!(empty.work_items.is_empty());
 	assert!(!empty.connection_initializing);
 	accepted(
 		client,
-		AgentActionDto::CreateAssistant { agent_id: EntityId::new("idle-assistant").unwrap() },
+		AgentActionDto::CreateAssistant {
+			agent_id: EntityId::new("idle-assistant").expect("Assistant ID"),
+		},
 		"create-idle-assistant",
 	)
 	.await;
@@ -631,7 +666,9 @@ async fn check_first_registration(
 	)
 	.await;
 	assert_eq!(opened.as_str(), "idle-assistant");
-	let AgentSnapshotResult::Available(local) = client.query().await.unwrap() else {
+	let AgentSnapshotResult::Available(local) =
+		client.query().await.expect("query agent workspace")
+	else {
 		panic!("an Assistant is usable before its first turn");
 	};
 	assert_eq!(local.work_items.len(), 1);
@@ -647,16 +684,19 @@ async fn check_first_registration(
 		"existing session is visible before registration"
 	);
 	let register = AgentActionDto::RegisterNativeThread {
-		thread_id: EntityId::new(&thread).unwrap(),
+		thread_id: EntityId::new(&thread).expect("native thread ID"),
 		relation: decodex_core::work::ThreadRegistration::Assign {
 			agent_id: "idle-assistant".into(),
 		},
 	};
-	fs::rename(&directory, &moved_directory).unwrap();
+	fs::rename(&directory, &moved_directory).expect("move the working directory");
 	let rejection = client
-		.execute(register.clone(), IdempotencyKey::new("directory-unavailable").unwrap())
+		.execute(
+			register.clone(),
+			IdempotencyKey::new("directory-unavailable").expect("registration key"),
+		)
 		.await
-		.unwrap();
+		.expect("attempt registration without the directory");
 	let AgentCommandResponse::Rejected {
 		error: decodex_protocol::CommandError::ApplicationUnavailable { message },
 	} = rejection
@@ -664,14 +704,18 @@ async fn check_first_registration(
 		panic!("expected a working-directory rejection: {rejection:?}");
 	};
 	assert!(message.as_str().contains("working directory"));
-	let AgentSnapshotResult::Available(local) = client.query().await.unwrap() else {
+	let AgentSnapshotResult::Available(local) =
+		client.query().await.expect("query agent workspace")
+	else {
 		panic!("workspace unavailable after rejection");
 	};
 	assert_eq!(local.work_items.len(), 1);
 	assert!(local.work_items[0].codex_thread_id.is_none());
-	fs::rename(&moved_directory, &directory).unwrap();
+	fs::rename(&moved_directory, &directory).expect("restore the working directory");
 	accepted(client, register, "first-registration").await;
-	let AgentSnapshotResult::Available(registered) = client.query().await.unwrap() else {
+	let AgentSnapshotResult::Available(registered) =
+		client.query().await.expect("query agent workspace")
+	else {
 		panic!("workspace unavailable after registration");
 	};
 	assert!(
@@ -689,7 +733,9 @@ async fn check_first_registration(
 async fn check_registered_ready(client: &AgentClient, thread: &str) {
 	let task = time::timeout(Duration::from_secs(5), async {
 		loop {
-			let AgentSnapshotResult::Available(snapshot) = client.query().await.unwrap() else {
+			let AgentSnapshotResult::Available(snapshot) =
+				client.query().await.expect("query agent workspace")
+			else {
 				panic!("registered snapshot unavailable")
 			};
 			if snapshot.runtime_source.is_some() && !snapshot.connection_initializing {
@@ -697,9 +743,12 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 					.work_items
 					.iter()
 					.find(|work| work.codex_thread_id.as_deref() == Some(thread))
-					.unwrap();
-				let owner =
-					snapshot.agents.iter().find(|agent| agent.id == "idle-assistant").unwrap();
+					.expect("registered work item");
+				let owner = snapshot
+					.agents
+					.iter()
+					.find(|agent| agent.id == "idle-assistant")
+					.expect("idle Assistant");
 				assert_eq!(owner.managed_conversation_ids, vec![task.id.clone()]);
 				assert!(
 					snapshot
@@ -707,14 +756,17 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 						.iter()
 						.all(|event| event.event_kind != "configuration_needs_attention")
 				);
-				break EntityId::new(&task.id).unwrap();
+				break EntityId::new(&task.id).expect("registered work ID");
 			}
 			time::sleep(Duration::from_millis(30)).await;
 		}
 	})
 	.await
 	.expect("shared process is ready without backoff");
-	let result = client.timeline(task, EntityId::new(thread).unwrap(), None).await.unwrap();
+	let result = client
+		.timeline(task, EntityId::new(thread).expect("native thread ID"), None)
+		.await
+		.expect("read registered timeline");
 	let AgentTimelineResult::Available { page, .. } = result else {
 		panic!("registered history unavailable: {result:?}");
 	};

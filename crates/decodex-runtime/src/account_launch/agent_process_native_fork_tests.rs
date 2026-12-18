@@ -397,8 +397,8 @@ async fn qualify_native_fork(binary: &OsStr, history_mode: &str) {
 	let home = tempfile::tempdir().expect("native fork fixture");
 	let extra = tempfile::tempdir().expect("additional workspace");
 	let roots = serde_json::json!([
-		home.path().canonicalize().unwrap(),
-		extra.path().canonicalize().unwrap()
+		home.path().canonicalize().expect("resolve test home"),
+		extra.path().canonicalize().expect("resolve extra working directory")
 	]);
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("native fork fixture");
 	let address = listener.local_addr().expect("native fork fixture");

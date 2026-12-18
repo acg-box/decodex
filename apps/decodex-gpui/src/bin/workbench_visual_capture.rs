@@ -80,6 +80,9 @@ mod settings_surface;
 #[path = "../shell.rs"]
 mod shell;
 #[cfg(target_os = "macos")]
+#[path = "../status_item_geometry.rs"]
+mod status_item_geometry;
+#[cfg(target_os = "macos")]
 #[path = "../status_item_host.rs"]
 mod status_item_host;
 pub(crate) use shell::workspace_symbols;

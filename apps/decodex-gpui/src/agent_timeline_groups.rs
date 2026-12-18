@@ -1262,20 +1262,15 @@ mod tests {
 		assert!(groups::groups(&entries[..5], &BTreeSet::new()).is_empty());
 	}
 
-	#[gpui::test]
-	fn late_failed_tools_keep_the_quota_error_before_the_next_prompt(
-		cx: &mut gpui::TestAppContext,
-	) {
-		use decodex_protocol::{AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome};
-
-		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
-		let error = AgentTimelineError { message: "Usage limit reached.".into(), truncated: false };
+	fn quota_error_page(
+		error: &decodex_protocol::AgentTimelineError,
+	) -> decodex_protocol::AgentTimelinePage {
+		use decodex_protocol::{AgentTimelinePage, AgentTimelineTurnOutcome};
 		let mut continuation = in_turn(message(8, "userMessage", None), "continue-turn");
 		if let AgentTimelineContent::Item { text, .. } = &mut continuation.content {
 			*text = "continue".into();
 		}
-		let page = AgentTimelinePage {
+		AgentTimelinePage {
 			scheduled_followup_turns: Default::default(),
 			terminal_turns: [(
 				"turn".into(),
@@ -1297,7 +1292,19 @@ mod tests {
 			safety_buffering_turn_id: None,
 			observed_activities: Vec::new(),
 			active_realtime_session_at_page_start: None,
-		};
+		}
+	}
+
+	#[gpui::test]
+	fn late_failed_tools_keep_the_quota_error_before_the_next_prompt(
+		cx: &mut gpui::TestAppContext,
+	) {
+		use decodex_protocol::{AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome};
+
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
+		let error = AgentTimelineError { message: "Usage limit reached.".into(), truncated: false };
+		let page = quota_error_page(&error);
 		let binding = surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.workspace.graph_visible = false;

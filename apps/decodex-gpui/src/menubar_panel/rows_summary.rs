@@ -18,14 +18,10 @@ impl Summaries {
 		self.dirty = true;
 	}
 
-	pub(super) fn prepare(
-		&mut self,
-		indices: &HashMap<&EntityId, usize>,
-		dates: &account::QuotaDates,
-	) {
+	pub(super) fn prepare(&mut self, indices: &HashMap<&EntityId, usize>) {
 		self.rows.retain(|id, _| indices.contains_key(id));
-		if self.dirty || self.dates.is_none() {
-			self.dates = Some(Rc::new(dates.clone()));
+		if self.dirty {
+			self.dates = None;
 		}
 	}
 
@@ -36,48 +32,35 @@ impl Summaries {
 	pub(super) fn row(
 		&mut self,
 		id: &EntityId,
-		index: usize,
-		panel: WeakEntity<MenuBarPanel>,
-		colors: MenuColors,
-		grabbed: bool,
-		expanded: bool,
-		cache: bool,
+		row: account::RowState,
+		layout: &ListLayout<'_>,
 		cx: &mut Context<Shell>,
 	) -> impl IntoElement {
-		let dates = self.dates.as_ref().unwrap().clone();
+		let dates = self.dates.get_or_insert_with(|| Rc::new(layout.dates.clone())).clone();
 		let owner = cx.weak_entity();
 		let view = self.rows.entry(id.clone()).or_insert_with(|| {
 			cx.new(|_| Summary {
 				id: id.clone(),
 				owner,
-				panel,
-				index,
-				colors,
+				panel: layout.panel.clone(),
+				row,
+				colors: layout.colors,
 				dates: dates.clone(),
-				grabbed,
-				expanded,
 				height: Rc::default(),
 			})
 		});
-		let previous = view.read(cx);
-		if self.dirty
-			|| previous.index != index
-			|| previous.grabbed != grabbed
-			|| previous.expanded != expanded
-		{
+		if self.dirty || view.read(cx).row != row {
 			view.update(cx, |view, cx| {
 				view.dates = dates;
-				view.colors = colors;
-				view.index = index;
-				view.grabbed = grabbed;
-				view.expanded = expanded;
+				view.colors = layout.colors;
+				view.row = row;
 				if self.dirty {
 					view.height.set(None);
 				}
 				cx.notify();
 			});
 		}
-		SummarySlot(view.clone(), cache)
+		SummarySlot(view.clone(), layout.cache_summaries)
 	}
 }
 
@@ -87,9 +70,7 @@ struct Summary {
 	panel: WeakEntity<MenuBarPanel>,
 	dates: Rc<account::QuotaDates>,
 	colors: MenuColors,
-	index: usize,
-	grabbed: bool,
-	expanded: bool,
+	row: account::RowState,
 	height: Rc<Cell<Option<Pixels>>>,
 }
 
@@ -101,19 +82,17 @@ impl Render for Summary {
 			.owner
 			.update(cx, |s, sx| {
 				let Some(account) =
-					s.accounts.accounts.get(self.index).filter(|a| a.account_id == self.id)
+					s.accounts.accounts.get(self.row.index).filter(|a| a.account_id == self.id)
 				else {
 					return div().into_any_element();
 				};
 				account::summary(
 					s,
 					account,
-					self.index,
+					self.row,
 					self.panel.clone(),
 					self.colors,
 					&self.dates,
-					self.grabbed,
-					self.expanded,
 					sx,
 				)
 				.into_any_element()

@@ -3,6 +3,77 @@ use super::*;
 use crate::{shell::agent_surface::compact_tokens, ui_cloudlet::Portrait, ui_theme::typography};
 use std::path::PathBuf;
 
+fn citation_card(file: impl IntoElement, byline: Div) -> Div {
+	gpui::div()
+		.w_full()
+		.min_w_0()
+		.flex()
+		.flex_col()
+		.rounded(gpui::px(ui_theme::NAVIGATION_ROW_RADIUS))
+		.px(gpui::px(6.))
+		.py(gpui::px(4.))
+		.bg(ui_theme::rgb(SECONDARY).opacity(0.065))
+		.child(file)
+		.child(
+			gpui::div().h(gpui::px(1.)).mx(gpui::px(4.)).bg(ui_theme::rgb(SECONDARY).opacity(0.13)),
+		)
+		.child(
+			gpui::div()
+				.px(gpui::px(4.))
+				.pt(gpui::px(4.))
+				.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
+				.text_color(ui_theme::rgb(SECONDARY))
+				.child("Cited by"),
+		)
+		.child(byline)
+}
+
+fn token_usage(usage: decodex_protocol::AgentThreadTokenBreakdown) -> gpui::AnyElement {
+	let fraction = usage.cached_input_tokens as f64 / usage.input_tokens as f64;
+	let label = format!("{:.0}% cached", fraction * 100.);
+	let fresh = usage.input_tokens - usage.cached_input_tokens;
+	let values = format!(
+		"{} new input, {} output",
+		compact_tokens(fresh),
+		compact_tokens(usage.output_tokens)
+	);
+	let totals = format!(
+		"{} cached input of {} total input tokens. {} output tokens. Totals cover this agent’s conversation.",
+		usage.cached_input_tokens, usage.input_tokens, usage.output_tokens
+	);
+	gpui::div()
+		.id("agent-cache-share")
+		.role(Role::Label)
+		.aria_label(format!("{label}. {values}"))
+		.w_full()
+		.flex()
+		.flex_col()
+		.gap(gpui::px(4.))
+		.child(gpui::div().font_weight(FontWeight::MEDIUM).child(label))
+		.child(
+			gpui::div()
+				.w_full()
+				.h(gpui::px(4.))
+				.rounded_full()
+				.overflow_hidden()
+				.bg(ui_theme::rgb(SECONDARY).opacity(0.18))
+				.child(
+					gpui::div()
+						.h_full()
+						.w(gpui::relative(fraction as f32))
+						.bg(ui_theme::rgb(ui_theme::GREEN).opacity(0.8)),
+				),
+		)
+		.child(
+			gpui::div()
+				.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
+				.text_color(ui_theme::rgb(SECONDARY))
+				.child(values),
+		)
+		.hover_hint(totals)
+		.into_any_element()
+}
+
 impl AgentSurface {
 	/// Keep scope in native identities. Names only label the source links.
 	pub(super) fn round_evidence(
@@ -76,33 +147,7 @@ impl AgentSurface {
 					.smooth(),
 				);
 			}
-			body = body.child(
-				gpui::div()
-					.w_full()
-					.min_w_0()
-					.flex()
-					.flex_col()
-					.rounded(gpui::px(ui_theme::NAVIGATION_ROW_RADIUS))
-					.px(gpui::px(6.))
-					.py(gpui::px(4.))
-					.bg(ui_theme::rgb(SECONDARY).opacity(0.065))
-					.child(file)
-					.child(
-						gpui::div()
-							.h(gpui::px(1.))
-							.mx(gpui::px(4.))
-							.bg(ui_theme::rgb(SECONDARY).opacity(0.13)),
-					)
-					.child(
-						gpui::div()
-							.px(gpui::px(4.))
-							.pt(gpui::px(4.))
-							.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
-							.text_color(ui_theme::rgb(SECONDARY))
-							.child("Cited by"),
-					)
-					.child(byline),
-			);
+			body = body.child(citation_card(file, byline));
 		}
 		if other.is_empty() {
 			return evidence.then_some(body);
@@ -230,50 +275,9 @@ impl AgentSurface {
 		if let Some(usage) =
 			usage.filter(|u| u.input_tokens > 0 && u.cached_input_tokens <= u.input_tokens)
 		{
-			let fraction = usage.cached_input_tokens as f64 / usage.input_tokens as f64;
-			let label = format!("{:.0}% cached", fraction * 100.);
-			let fresh = usage.input_tokens - usage.cached_input_tokens;
-			let values = format!(
-				"{} new input, {} output",
-				compact_tokens(fresh),
-				compact_tokens(usage.output_tokens)
-			);
-			let totals = format!(
-				"{} cached input of {} total input tokens. {} output tokens. Totals cover this agent’s conversation.",
-				usage.cached_input_tokens, usage.input_tokens, usage.output_tokens
-			);
-			body = body.child(index_section("Token usage (agent total)", populated)).child(
-				gpui::div()
-					.id("agent-cache-share")
-					.role(Role::Label)
-					.aria_label(format!("{label}. {values}"))
-					.w_full()
-					.flex()
-					.flex_col()
-					.gap(gpui::px(4.))
-					.child(gpui::div().font_weight(FontWeight::MEDIUM).child(label))
-					.child(
-						gpui::div()
-							.w_full()
-							.h(gpui::px(4.))
-							.rounded_full()
-							.overflow_hidden()
-							.bg(ui_theme::rgb(SECONDARY).opacity(0.18))
-							.child(
-								gpui::div()
-									.h_full()
-									.w(gpui::relative(fraction as f32))
-									.bg(ui_theme::rgb(ui_theme::GREEN).opacity(0.8)),
-							),
-					)
-					.child(
-						gpui::div()
-							.text_size(typography::text_size(ui_theme::NAVIGATION_DETAIL_SIZE))
-							.text_color(ui_theme::rgb(SECONDARY))
-							.child(values),
-					)
-					.hover_hint(totals),
-			);
+			body = body
+				.child(index_section("Token usage (agent total)", populated))
+				.child(token_usage(usage));
 			populated = true;
 		}
 		if !populated {

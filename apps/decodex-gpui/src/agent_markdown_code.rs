@@ -151,21 +151,7 @@ impl RenderOnce for CodeBlock {
 				source,
 			));
 		let aria_label = format!("{} code block", label.as_deref().unwrap_or("Output"));
-		let label = label.map(|label| {
-			let label = if compact && label == "Plain text" { "Text".into() } else { label };
-			gpui::div()
-				.debug_selector({
-					let key = key.clone();
-					move || format!("code-language-{key}")
-				})
-				.min_w_0()
-				.truncate()
-				.font_family(typography::text_family())
-				.text_size(typography::text_size(CAPTION_SIZE))
-				.text_color(ui_theme::rgb(TEXT_MUTED))
-				.font_weight(if output { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD })
-				.child(label)
-		});
+		let label = label.map(|label| code_block_label(&key, label, compact, output));
 		let show_scrollbar = overflows && !wrapped;
 		let text = gpui::div()
 			.relative()
@@ -261,6 +247,22 @@ impl RenderOnce for CodeBlock {
 			.role(gpui::Role::Code)
 			.aria_label(aria_label)
 	}
+}
+
+fn code_block_label(key: &str, label: String, compact: bool, output: bool) -> gpui::Div {
+	let label = if compact && label == "Plain text" { "Text".into() } else { label };
+	gpui::div()
+		.debug_selector({
+			let key = key.to_owned();
+			move || format!("code-language-{key}")
+		})
+		.min_w_0()
+		.truncate()
+		.font_family(typography::text_family())
+		.text_size(typography::text_size(CAPTION_SIZE))
+		.text_color(ui_theme::rgb(TEXT_MUTED))
+		.font_weight(if output { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD })
+		.child(label)
 }
 
 fn wrap_button(

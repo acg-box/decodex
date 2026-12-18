@@ -12,7 +12,7 @@ use gpui::{
 };
 
 const ARROW_WIDTH: f32 = 16.;
-type Chip = (ResetCardDescriptorDto, bool, Stateful<Stateful<Div>>);
+pub(super) type Chip = (ResetCardDescriptorDto, bool, Stateful<Stateful<Div>>);
 
 #[derive(IntoElement)]
 pub(super) struct Strip {
@@ -30,6 +30,27 @@ struct State {
 }
 
 impl State {
+	fn advance(
+		&mut self,
+		now: std::time::Instant,
+		window: &mut Window,
+		cx: &mut gpui::Context<Self>,
+	) {
+		if let Some(motion) = &self.motion {
+			let (x, moving) =
+				if ui_scroll::enabled() { motion.sample(now) } else { (motion.to, false) };
+			self.scroll.set_offset(gpui::point(
+				px(x.clamp(-f32::from(self.scroll.max_offset().x).max(0.), 0.)),
+				px(0.),
+			));
+			if moving {
+				ui_motion::request_frame(window, cx);
+			} else {
+				self.motion = None;
+			}
+		}
+	}
+
 	fn move_by(&mut self, delta: f32, animate: bool, now: std::time::Instant) -> bool {
 		let current = f32::from(self.scroll.offset().x);
 		let maximum = f32::from(self.scroll.max_offset().x).max(0.);
@@ -57,21 +78,7 @@ impl RenderOnce for Strip {
 		let state = w.use_keyed_state((account.clone(), 0), cx, |_, _| State::default());
 		let scroll = state.read(cx).scroll.clone();
 		let now = cx.background_executor().now();
-		state.update(cx, |s, cx| {
-			if let Some(motion) = &s.motion {
-				let (x, moving) =
-					if ui_scroll::enabled() { motion.sample(now) } else { (motion.to, false) };
-				scroll.set_offset(gpui::point(
-					px(x.clamp(-f32::from(scroll.max_offset().x).max(0.), 0.)),
-					px(0.),
-				));
-				if moving {
-					ui_motion::request_frame(w, cx);
-				} else {
-					s.motion = None;
-				}
-			}
-		});
+		state.update(cx, |s, cx| s.advance(now, w, cx));
 		let arrows = state.read(cx).arrows;
 		let owner = w.current_view();
 		let wheel = state.clone();

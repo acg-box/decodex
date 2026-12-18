@@ -3,11 +3,43 @@ mod speed;
 
 use crate::{DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError, agent, error};
 use decodex_core::assistant::{
-	AssistantCommand, AssistantSettings, AssistantState, AssistantWake, MemoryImportStatus,
+	AgentTeam, AssistantCommand, AssistantSettings, AssistantState, AssistantWake,
+	MemoryImportStatus,
 };
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+
+fn validate_team(tx: &Connection, team: &AgentTeam) -> Result<(), StoreError> {
+	bounded(&team.id, 128)?;
+	bounded(&team.name, 256)?;
+	if team.members.len() > 100 {
+		return Err(invalid());
+	}
+	let mut seen = std::collections::HashSet::new();
+	for m in &team.members {
+		bounded(&m.responsibility, 2_048)?;
+		if !seen.insert(&m.agent_id)
+			|| !tx
+				.query_row("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)", [&m.agent_id], |r| {
+					r.get::<_, bool>(0)
+				})
+				.map_err(error::sqlite_error)?
+		{
+			return Err(invalid());
+		}
+	}
+	if let Some(p) = &team.project_id
+		&& !tx
+			.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)", [p], |r| {
+				r.get::<_, bool>(0)
+			})
+			.map_err(error::sqlite_error)?
+	{
+		return Err(invalid());
+	}
+	Ok(())
+}
 
 fn invalid() -> StoreError {
 	StoreError::InvalidInput("invalid Assistant command or authority")
@@ -288,37 +320,7 @@ impl SqliteStore {
 					("assistant_internal_settings", "settings".into(), json!(s))
 				},
 				AssistantCommand::PutTeam { team } => {
-					bounded(&team.id, 128)?;
-					bounded(&team.name, 256)?;
-					if team.members.len() > 100 {
-						return Err(invalid());
-					}
-					let mut seen = std::collections::HashSet::new();
-					for m in &team.members {
-						bounded(&m.responsibility, 2_048)?;
-						if !seen.insert(&m.agent_id)
-							|| !tx
-								.query_row(
-									"SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
-									[&m.agent_id],
-									|r| r.get::<_, bool>(0),
-								)
-								.map_err(error::sqlite_error)?
-						{
-							return Err(invalid());
-						}
-					}
-					if let Some(p) = &team.project_id
-						&& !tx
-							.query_row(
-								"SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
-								[p],
-								|r| r.get::<_, bool>(0),
-							)
-							.map_err(error::sqlite_error)?
-					{
-						return Err(invalid());
-					}
+					validate_team(&tx, team)?;
 					("assistant_internal_team", team.id.clone(), json!(team))
 				},
 				AssistantCommand::RemoveTeam { team_id } =>
@@ -724,6 +726,37 @@ mod tests {
 		(dir, store, event.id)
 	}
 
+	async fn assert_temporary_chat_excluded_from_speed_policy(store: &SqliteStore) {
+		store.create_agent_manager(idle_agent("temporary")).await.unwrap();
+		store
+			.enqueue_agent_event(EnqueueAgentEvent {
+				source_event_id: "temporary-side-chat".into(),
+				work_item_id: "temporary".into(),
+				event_kind: "temporary_side_chat".into(),
+				payload: "{}".into(),
+			})
+			.await
+			.unwrap();
+		assert_eq!(store.assistant_speed_for_agent("temporary".into()).await.unwrap(), None);
+		assert_eq!(store.assistant_state().await.unwrap().temporary_side_chat_ids, ["temporary"]);
+		for command in [
+			AssistantCommand::ConfigureSpeedDelegation {
+				grant: Some(AssistantSpeedGrant {
+					scope: AssistantSpeedScope::Agent { agent_id: "temporary".into() },
+					maximum: AssistantSpeedTier::Fast,
+				}),
+			},
+			AssistantCommand::SetManualSpeed { agent_id: "temporary".into(), enabled: true },
+		] {
+			assert!(
+				store
+					.apply_assistant_command("assistant".into(), "temporary".into(), command, true)
+					.await
+					.is_err()
+			);
+		}
+	}
+
 	#[tokio::test]
 	async fn assistant_speed_requires_direct_grant_and_rejects_stale_changes() {
 		let (_dir, store, _) = setup().await;
@@ -780,34 +813,7 @@ mod tests {
 			store.assistant_speed_for_agent("assistant".into()).await.unwrap(),
 			Some(AssistantSpeedTier::Fast)
 		);
-		store.create_agent_manager(idle_agent("temporary")).await.unwrap();
-		store
-			.enqueue_agent_event(EnqueueAgentEvent {
-				source_event_id: "temporary-side-chat".into(),
-				work_item_id: "temporary".into(),
-				event_kind: "temporary_side_chat".into(),
-				payload: "{}".into(),
-			})
-			.await
-			.unwrap();
-		assert_eq!(store.assistant_speed_for_agent("temporary".into()).await.unwrap(), None);
-		assert_eq!(store.assistant_state().await.unwrap().temporary_side_chat_ids, ["temporary"]);
-		for command in [
-			AssistantCommand::ConfigureSpeedDelegation {
-				grant: Some(AssistantSpeedGrant {
-					scope: AssistantSpeedScope::Agent { agent_id: "temporary".into() },
-					maximum: AssistantSpeedTier::Fast,
-				}),
-			},
-			AssistantCommand::SetManualSpeed { agent_id: "temporary".into(), enabled: true },
-		] {
-			assert!(
-				store
-					.apply_assistant_command("assistant".into(), "temporary".into(), command, true)
-					.await
-					.is_err()
-			);
-		}
+		assert_temporary_chat_excluded_from_speed_policy(&store).await;
 		assert!(
 			store
 				.apply_assistant_command("assistant".into(), "undo".into(), undo.clone(), false)
@@ -867,6 +873,20 @@ mod tests {
 		);
 	}
 
+	async fn set_managed_speed(store: &SqliteStore, key: &str, tier: AssistantSpeedTier) {
+		let grant_revision =
+			store.assistant_state().await.unwrap().speed_policy.unwrap().grant_revision;
+		store
+			.apply_assistant_command(
+				"assistant".into(),
+				key.into(),
+				AssistantCommand::SetManagedSpeed { grant_revision, tier },
+				false,
+			)
+			.await
+			.unwrap();
+	}
+
 	#[tokio::test]
 	async fn assistant_speed_resolves_exact_persistent_targets_and_manual_locks() {
 		let (_dir, store, _) = setup().await;
@@ -899,20 +919,7 @@ mod tests {
 			.apply_assistant_command("assistant".into(), "project-grant".into(), project, true)
 			.await
 			.unwrap();
-		let grant_revision =
-			store.assistant_state().await.unwrap().speed_policy.unwrap().grant_revision;
-		store
-			.apply_assistant_command(
-				"assistant".into(),
-				"set".into(),
-				AssistantCommand::SetManagedSpeed {
-					grant_revision,
-					tier: AssistantSpeedTier::Fast,
-				},
-				false,
-			)
-			.await
-			.unwrap();
+		set_managed_speed(&store, "set", AssistantSpeedTier::Fast).await;
 
 		store
 			.create_agent_conversation(
@@ -978,20 +985,7 @@ mod tests {
 			.await
 			.unwrap();
 		assert_eq!(store.assistant_speed_for_agent("existing".into()).await.unwrap(), None);
-		let grant_revision =
-			store.assistant_state().await.unwrap().speed_policy.unwrap().grant_revision;
-		store
-			.apply_assistant_command(
-				"assistant".into(),
-				"standard".into(),
-				AssistantCommand::SetManagedSpeed {
-					grant_revision,
-					tier: AssistantSpeedTier::Standard,
-				},
-				false,
-			)
-			.await
-			.unwrap();
+		set_managed_speed(&store, "standard", AssistantSpeedTier::Standard).await;
 		assert_eq!(
 			store.assistant_speed_for_agent("outside".into()).await.unwrap(),
 			Some(AssistantSpeedTier::Standard)

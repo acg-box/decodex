@@ -1,5 +1,9 @@
 //! Open a report from the original reply in the desktop document overlay.
-use super::*;
+use super::{
+	AgentSurface, AnyElement, Context, Div, FluentBuilder, InteractiveElement, IntoElement,
+	ParentElement, SharedString, SmoothScrollArea, StatefulInteractiveElement, Styled, Symbol,
+	markdown, note, reader_title, reading_body,
+};
 use crate::shell::agent_surface::OpenReport;
 use std::{
 	io::{self, ErrorKind, Read},

@@ -56,9 +56,9 @@ text(await tools[tool.name]({arguments}));
 
 async fn qualify_guardian_answer(route: QuestionRoute) {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
-	let home = tempfile::tempdir().unwrap();
-	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let address = listener.local_addr().unwrap();
+	let home = tempfile::tempdir().expect("isolated test directory");
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind fixture provider");
+	let address = listener.local_addr().expect("fixture provider address");
 	let requests = Arc::new(AtomicUsize::new(0));
 	let bodies = Arc::new(Mutex::new(Vec::new()));
 	let backend = tokio::spawn(native_tests::serve_fixture_usage(
@@ -84,14 +84,14 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 		},
 	));
 
-	fs::write(home.path().join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = 200000\ncli_auth_credentials_store = \"file\"\n[features]\nguardian_approval = true\ndefault_mode_request_user_input = true\nstep_model_switching = false\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).unwrap();
+	fs::write(home.path().join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = 200000\ncli_auth_credentials_store = \"file\"\n[features]\nguardian_approval = true\ndefault_mode_request_user_input = true\nstep_model_switching = false\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).expect("write test configuration");
 
 	time::timeout(Duration::from_secs(60), async {
 		let mut session = NativeSession::start(&binary, home.path());
-		let started = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandbox":"read-only"})).await.unwrap();
-		let thread = started["thread"]["id"].as_str().unwrap().to_owned();
+		let started = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandbox":"read-only"})).await.expect("start native thread");
+		let thread = started["thread"]["id"].as_str().expect("native thread ID").to_owned();
 
-		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Keep the working tree unchanged. Ask where publishing is allowed."}]})).await.unwrap();
+		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Keep the working tree unchanged. Ask where publishing is allowed."}]})).await.expect("send initial question");
 
 		let mut answered = false;
 
@@ -104,14 +104,14 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 					assert!(!answered);
 
 					if route == QuestionRoute::Deferred {
-						let approval = session.client.server_request_guard(&id, &method, &params).unwrap();
+						let approval = session.client.server_request_guard(&id, &method, &params).expect("guard the pending request");
 
 						session.client.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await.expect("rejoin the thread with the same live question");
 						session.client.thread_read(serde_json::json!({"threadId":thread})).await.expect("native replay must preserve the connection");
 						assert!(approval.is_live(), "native replay must preserve the exact live question");
 					}
 
-					session.client.respond(id, serde_json::json!({"answers":{"publish":{"answers":["Private. Verified fixture answer 1351."]}}})).await.unwrap();
+					session.client.respond(id, serde_json::json!({"answers":{"publish":{"answers":["Private. Verified fixture answer 1351."]}}})).await.expect("answer the fixture question");
 
 					answered = true;
 				},
@@ -126,15 +126,15 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 
 		assert!(answered);
 
-		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Continue after automatic compaction."}]})).await.unwrap();
+		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Continue after automatic compaction."}]})).await.expect("request the follow-up");
 
 		finish_compaction(&mut session).await;
 		drop(session);
 
 		let mut session = NativeSession::start(&binary, home.path());
 
-		session.client.thread_resume(serde_json::json!({"threadId":thread})).await.unwrap();
-		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Review the isolated command."}]})).await.unwrap();
+		session.client.thread_resume(serde_json::json!({"threadId":thread})).await.expect("resume compacted thread");
+		session.client.turn_start(serde_json::json!({"threadId":thread,"input":[{"type":"text","text":"Review the isolated command."}]})).await.expect("send post-restart message");
 
 		let mut denied = false;
 
@@ -142,7 +142,7 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 			match session.events.recv().await.expect("native Guardian event stream") {
 				ServerEvent::Request { method, .. } => panic!("unexpected client request: {method}"),
 				ServerEvent::Notification { method, params } if method.starts_with("item/autoApprovalReview/") => {
-					denied |= guardian::decode_review(&method, &params).unwrap().status == ReviewStatus::Denied;
+					denied |= guardian::decode_review(&method, &params).expect("decode approval review").status == ReviewStatus::Denied;
 				},
 				ServerEvent::Notification { method, params } if method == "turn/completed" => {
 					assert_eq!(params["turn"]["status"], "completed");
@@ -155,21 +155,21 @@ async fn qualify_guardian_answer(route: QuestionRoute) {
 
 		assert!(denied);
 
-		let bodies = bodies.lock().unwrap();
+		let bodies = bodies.lock().expect("captured provider requests");
 		if route == QuestionRoute::Deferred {
-			let initial = bodies[0]["input"].as_array().unwrap();
+			let initial = bodies[0]["input"].as_array().expect("initial input items");
 			assert!(initial.iter().any(|item| item["type"] == "message"
 				&& item["content"].to_string().contains("- message_user: Ask the user questions.")));
 			assert!(!initial.iter().any(|item| item["type"] == "additional_tools"
 				&& item["tools"].to_string().contains("request_user_input")));
-			let response = bodies[1]["input"].as_array().unwrap().iter()
+			let response = bodies[1]["input"].as_array().expect("input items after the answer").iter()
 				.find(|item| item["type"] == "custom_tool_call_output" && item["call_id"] == "publish-scope")
 				.expect("Code Mode answer must return to its originating call");
 			assert!(response["output"].to_string().contains("Private. Verified fixture answer 1351."));
 		}
 
-		assert!(bodies[2]["input"].as_array().unwrap().iter().any(|item| item["type"] == "compaction_trigger"));
-		assert!(bodies[4]["input"].as_array().unwrap().iter().any(|item| item["type"] == "compaction" && item["encrypted_content"] == "isolated Guardian checkpoint"));
+		assert!(bodies[2]["input"].as_array().expect("compaction input items").iter().any(|item| item["type"] == "compaction_trigger"));
+		assert!(bodies[4]["input"].as_array().expect("resumed input items").iter().any(|item| item["type"] == "compaction" && item["encrypted_content"] == "isolated Guardian checkpoint"));
 
 		let reviews: Vec<_> = bodies.iter().filter(|body| body["client_metadata"]["x-openai-subagent"] == "guardian").collect();
 

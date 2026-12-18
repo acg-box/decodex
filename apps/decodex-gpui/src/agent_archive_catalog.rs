@@ -556,14 +556,15 @@ impl AgentSurface {
 		self.delete_archive_items(vec![id.into()], cx);
 	}
 
-	fn delete_archive_items(&mut self, mut ids: Vec<String>, cx: &mut Context<Self>) {
-		if self.workspace.archives.mutation.is_some() || ids.is_empty() {
-			return;
-		}
+	fn confirmed_archive_targets(
+		&mut self,
+		ids: &mut [String],
+		cx: &mut Context<Self>,
+	) -> Option<Vec<(EntityId, WireText)>> {
 		// Native deletion includes descendants. Delete selected children first so
 		// their individual receipts do not race an earlier parent deletion.
 		ids.sort_by_cached_key(|id| std::cmp::Reverse(self.workspace.archives.parent_depth(id)));
-		let Some(targets) = ids
+		let targets = ids
 			.iter()
 			.map(|id| {
 				Some((
@@ -571,10 +572,7 @@ impl AgentSurface {
 					WireText::new(self.archived_thread(id)?).ok()?,
 				))
 			})
-			.collect::<Option<Vec<_>>>()
-		else {
-			return;
-		};
+			.collect::<Option<Vec<_>>>()?;
 		if !self
 			.workspace
 			.archives
@@ -594,8 +592,18 @@ impl AgentSurface {
 				});
 			}));
 			cx.notify();
+			return None;
+		}
+		Some(targets)
+	}
+
+	fn delete_archive_items(&mut self, mut ids: Vec<String>, cx: &mut Context<Self>) {
+		if self.workspace.archives.mutation.is_some() || ids.is_empty() {
 			return;
 		}
+		let Some(targets) = self.confirmed_archive_targets(&mut ids, cx) else {
+			return;
+		};
 		let Some(profile) = self.profile.clone() else {
 			self.workspace.archives.cancel_confirmation();
 			self.archive_action_error(&ids, "Service not configured.".into());
@@ -2523,6 +2531,78 @@ mod tests {
 		});
 	}
 
+	async fn serve_archive_restore(
+		listener: tokio::net::UnixListener,
+		catalog: AgentSnapshotDto,
+		active: AgentSnapshotDto,
+	) {
+		for index in 0..5 {
+			let mut socket = wire_test_support::accept(&listener).await;
+			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+				panic!("request")
+			};
+			let request: ClientMessage = serde_json::from_str(&text).unwrap();
+			if index == 2 {
+				let ClientMessage::Command(command) = request else { panic!("unarchive command") };
+				let CommandPayload::Agent { action } = command.payload else {
+					panic!("agent action")
+				};
+				assert!(
+					matches!(*action, AgentActionDto::RestoreArchivedThread { work_id, thread_id } if work_id.as_str() == "archived-test" && thread_id.as_str() == "native-archived-test")
+				);
+				// The exact readback, rather than a second send, resolves this lost response.
+				socket.close(None).await.unwrap();
+				continue;
+			}
+			let ClientMessage::Query(query) = request else { panic!("query") };
+			let payload = match (&query.payload, index) {
+				(QueryPayload::GetAgentArchiveCatalog, 0) => QueryResultPayload::AgentSnapshot(
+					AgentSnapshotResult::Available(catalog.clone()),
+				),
+				(QueryPayload::GetAgentTimeline { work_id, thread_id, cursor: None }, 1)
+					if work_id.as_str() == "archived-test"
+						&& thread_id.as_str() == "native-archived-test" =>
+					QueryResultPayload::AgentTimeline(AgentTimelineResult::Saved {
+						work_id: work_id.clone(),
+						account_id: EntityId::new("account").unwrap(),
+						thread_id: thread_id.as_str().into(),
+						items: vec![AgentTimelineContent::Speech {
+							session_id: "session".into(),
+							item_id: "item".into(),
+							role: "user".into(),
+							text: "Notes for the **design review**".into(),
+							truncated: false,
+						}],
+						observed_activities: vec![],
+						scheduled_followup_turns: Default::default(),
+						next_cursor: None,
+					}),
+				(QueryPayload::GetAgentArchiveState { work_id }, 3)
+					if work_id.as_str() == "archived-test" =>
+					QueryResultPayload::AgentArchiveState(AgentArchiveResult::Active {
+						thread_id: "native-archived-test".into(),
+					}),
+				(QueryPayload::GetAgentSnapshot, 4) => QueryResultPayload::AgentSnapshot(
+					AgentSnapshotResult::Available(active.clone()),
+				),
+				_ => panic!("unexpected archive request: {:?}", query.payload),
+			};
+			socket
+				.send(Message::Text(
+					serde_json::to_string(&ServerMessage::QueryResult(QueryResultEnvelope {
+						version: CURRENT_VERSION,
+						server_id: ServerId::new(SERVER).unwrap(),
+						query_id: query.query_id,
+						payload,
+					}))
+					.unwrap()
+					.into(),
+				))
+				.await
+				.unwrap();
+		}
+	}
+
 	#[gpui::test]
 	fn archive_browser_restores_the_exact_thread_after_a_lost_reply_and_keeps_main(
 		cx: &mut gpui::TestAppContext,
@@ -2550,74 +2630,8 @@ mod tests {
 			(catalog, active, s.selected.clone())
 		});
 		let expected = active.clone();
-		let (_root, profile, server) = wire_test_support::fixture(move |listener| async move {
-			for index in 0..5 {
-				let mut socket = wire_test_support::accept(&listener).await;
-				let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-					panic!("request")
-				};
-				let request: ClientMessage = serde_json::from_str(&text).unwrap();
-				if index == 2 {
-					let ClientMessage::Command(command) = request else {
-						panic!("unarchive command")
-					};
-					let CommandPayload::Agent { action } = command.payload else {
-						panic!("agent action")
-					};
-					assert!(
-						matches!(*action, AgentActionDto::RestoreArchivedThread { work_id, thread_id } if work_id.as_str() == "archived-test" && thread_id.as_str() == "native-archived-test")
-					);
-					// The exact readback, rather than a second send, resolves this lost response.
-					socket.close(None).await.unwrap();
-					continue;
-				}
-				let ClientMessage::Query(query) = request else { panic!("query") };
-				let payload = match (&query.payload, index) {
-					(QueryPayload::GetAgentArchiveCatalog, 0) => QueryResultPayload::AgentSnapshot(
-						AgentSnapshotResult::Available(catalog.clone()),
-					),
-					(QueryPayload::GetAgentTimeline { work_id, thread_id, cursor: None }, 1)
-						if work_id.as_str() == "archived-test"
-							&& thread_id.as_str() == "native-archived-test" =>
-						QueryResultPayload::AgentTimeline(AgentTimelineResult::Saved {
-							work_id: work_id.clone(),
-							account_id: EntityId::new("account").unwrap(),
-							thread_id: thread_id.as_str().into(),
-							items: vec![AgentTimelineContent::Speech {
-								session_id: "session".into(),
-								item_id: "item".into(),
-								role: "user".into(),
-								text: "Notes for the **design review**".into(),
-								truncated: false,
-							}],
-							observed_activities: vec![],
-							scheduled_followup_turns: Default::default(),
-							next_cursor: None,
-						}),
-					(QueryPayload::GetAgentArchiveState { work_id }, 3)
-						if work_id.as_str() == "archived-test" =>
-						QueryResultPayload::AgentArchiveState(AgentArchiveResult::Active {
-							thread_id: "native-archived-test".into(),
-						}),
-					(QueryPayload::GetAgentSnapshot, 4) => QueryResultPayload::AgentSnapshot(
-						AgentSnapshotResult::Available(active.clone()),
-					),
-					_ => panic!("unexpected archive request: {:?}", query.payload),
-				};
-				socket
-					.send(Message::Text(
-						serde_json::to_string(&ServerMessage::QueryResult(QueryResultEnvelope {
-							version: CURRENT_VERSION,
-							server_id: ServerId::new(SERVER).unwrap(),
-							query_id: query.query_id,
-							payload,
-						}))
-						.unwrap()
-						.into(),
-					))
-					.await
-					.unwrap();
-			}
+		let (_root, profile, server) = wire_test_support::fixture(move |listener| {
+			serve_archive_restore(listener, catalog, active)
 		});
 		surface.update(visual, |s, cx| {
 			s.profile = Some(profile);

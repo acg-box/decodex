@@ -106,7 +106,12 @@ impl Provider {
             .chain(outputs.into_iter().map(|item| json!({"type":"response.output_item.done","item":item})))
             .chain(std::iter::once(json!({"type":"response.completed","response":{"id":id,"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}})));
 		let body = frames
-			.map(|frame| format!("event: {}\ndata: {frame}\n\n", frame["type"].as_str().unwrap()))
+			.map(|frame| {
+				format!(
+					"event: {}\ndata: {frame}\n\n",
+					frame["type"].as_str().expect("fixture event type")
+				)
+			})
 			.collect();
 		(200, "text/event-stream", body)
 	}

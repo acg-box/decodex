@@ -99,10 +99,12 @@ enum NodeContent {
 	Block(Kind, Vec<Node>),
 	Rule,
 }
+
+type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 #[derive(Default)]
 struct Inline {
 	text: String,
-	highlights: Vec<(Range<usize>, HighlightStyle)>,
+	highlights: Highlights,
 	code_spans: Vec<Range<usize>>,
 	links: Vec<(Range<usize>, String)>,
 	sources: Vec<(Range<usize>, Range<usize>)>,
@@ -265,10 +267,7 @@ pub(super) fn plain_text(text: &str) -> String {
 }
 
 /// Render excerpt text from its complete Markdown context before clipping it.
-pub(super) fn match_prose(
-	text: &str,
-	matched: &Range<usize>,
-) -> Option<(String, Vec<(Range<usize>, HighlightStyle)>)> {
+pub(super) fn match_prose(text: &str, matched: &Range<usize>) -> Option<(String, Highlights)> {
 	let document = cache::document(text);
 	let nodes = document.nodes.get_or_init(|| parse(text));
 	let mut inline = Inline::default();
@@ -1196,8 +1195,8 @@ struct MarkdownTable {
 	rows: Vec<TableRow>,
 }
 
-impl RenderOnce for MarkdownTable {
-	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+impl MarkdownTable {
+	fn column_widths(&self, window: &Window) -> Vec<(gpui::Pixels, gpui::Pixels)> {
 		let column_count = self.alignments.len();
 		let mut widths: Vec<_> = (0..column_count)
 			.map(|i| {
@@ -1226,6 +1225,14 @@ impl RenderOnce for MarkdownTable {
 				*preferred = (*preferred).max(cell_preferred);
 			}
 		}
+		widths
+	}
+}
+
+impl RenderOnce for MarkdownTable {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		let widths = self.column_widths(window);
+		let column_count = widths.len();
 		let minimum_width: gpui::Pixels = widths.iter().map(|(minimum, _)| *minimum).sum();
 		let preferred_width: gpui::Pixels = widths.iter().map(|(_, preferred)| *preferred).sum();
 		let row_count = self.rows.len();

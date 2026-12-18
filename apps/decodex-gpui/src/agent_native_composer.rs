@@ -25,7 +25,7 @@ use crate::{
 		self, BODY_SIZE, COMPOSER_BOTTOM_GAP, COMPOSER_MIN_HEIGHT, COMPOSER_RADIUS,
 		COMPOSER_TOP_GAP, CONVERSATION_INSET, CONVERSATION_WIDTH, TEXT, appearance,
 		material::Surface,
-		native_material_panel::{self, InlineMaterial},
+		native_material_panel::{self, inline::InlineMaterial},
 	},
 };
 
@@ -328,7 +328,7 @@ impl AgentSurface {
 			.renderer
 			.filter(|_| self.native_controls.composer.enabled)?
 			.update(cx, |_, window, cx| {
-				native_material_panel::inline_input_has_focus(window)
+				native_material_panel::inline::inline_input_has_focus(window)
 					.then(|| (window.window_handle(), window.focused(cx)))
 			})
 			.ok()

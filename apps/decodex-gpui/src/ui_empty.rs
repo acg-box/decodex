@@ -3,7 +3,11 @@ use crate::{
 	ui_theme,
 	ui_theme::typography,
 };
-use gpui::{Div, FontWeight, Role, SharedString, div, prelude::*, px};
+use gpui::{
+	Div, FontWeight, Role, SharedString, div,
+	prelude::{InteractiveElement, ParentElement, StatefulInteractiveElement, Styled},
+	px,
+};
 
 pub(crate) fn centered() -> Div {
 	div().w_full().flex().flex_col().items_center().justify_center().text_center()

@@ -231,12 +231,12 @@ fn request_snapshot(
 	executor: &gpui::BackgroundExecutor,
 	startup: bool,
 ) -> SnapshotRead {
-	crate::frame_trace::startup_once!("workspace-snapshot-request");
+	crate::startup_once!("workspace-snapshot-request");
 	let background = executor.clone();
 	executor.spawn(async move {
 		let runtime = Builder::new_current_thread().enable_all().build().map_err(|_| ())?;
 		let result = runtime.block_on(AgentClient::new(profile.clone()).query()).map_err(|_| ());
-		crate::frame_trace::startup_once!("workspace-snapshot-response");
+		crate::startup_once!("workspace-snapshot-response");
 		let result = result?;
 		let history = if startup && let AgentSnapshotResult::Available(snapshot) = &result {
 			initial_local_history_owner(snapshot)
@@ -270,7 +270,7 @@ fn request_local_history(
 	owner: EntityId,
 	executor: &gpui::BackgroundExecutor,
 ) -> HistoryRequest {
-	crate::frame_trace::startup_once!("local-history-request");
+	crate::startup_once!("local-history-request");
 	let work = owner.clone();
 	let (reply, result) = tokio::sync::oneshot::channel();
 	let worker = executor.spawn(async move {
@@ -280,7 +280,7 @@ fn request_local_history(
 				.unwrap_or(AgentHistoryResult::Unavailable),
 			Err(_) => AgentHistoryResult::Unavailable,
 		};
-		crate::frame_trace::startup_once!("local-history-response");
+		crate::startup_once!("local-history-response");
 		let _ = reply.send(history);
 	});
 	HistoryRequest { owner, result, worker }
@@ -744,7 +744,7 @@ impl AgentSurface {
 		};
 		let LocalHistoryRead { owner: id, question_scope, .. } =
 			self.history_task.take().expect("ready local history");
-		crate::frame_trace::startup_once!("local-history-received");
+		crate::startup_once!("local-history-received");
 		if self.question_notice_scope(&id) != question_scope {
 			return;
 		}
@@ -1830,7 +1830,7 @@ impl AgentSurface {
 		result: Result<AgentSnapshotResult, ()>,
 		cx: &mut Context<Self>,
 	) {
-		crate::frame_trace::startup_once!("workspace-snapshot-received");
+		crate::startup_once!("workspace-snapshot-received");
 		let previous = self.displayed_load_state().clone();
 		let changed = match &result {
 			Ok(AgentSnapshotResult::Available(snapshot)) =>
@@ -3540,7 +3540,7 @@ fn history_entry_presented(
 		entry.text.clone()
 	};
 	if (user || entry.kind == "assistant") && !visible_text.is_empty() {
-		crate::frame_trace::startup_once!("message-body-built");
+		crate::startup_once!("message-body-built");
 	}
 
 	if matches!(entry.kind.as_str(), "execution_notice" | "capacity_retry_pending" | "stopped") {

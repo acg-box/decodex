@@ -109,6 +109,58 @@ mod tests {
 	};
 	use std::time::Duration;
 
+	fn seed_usage(s: &mut Shell) {
+		for (account, totals) in s.accounts.accounts.iter().zip([[1_000, 4_000], [6_000, 2_000]]) {
+			let activity = s.account_activity.get_mut(&account.account_id).unwrap();
+			let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result else {
+				panic!("current fixture")
+			};
+			profile.daily_usage = ["2026-11-29", "2026-12-03"]
+				.into_iter()
+				.zip(totals)
+				.map(|(date, tokens)| AccountProfileDailyUsageDto {
+					start_date: WireText::new(date).unwrap(),
+					tokens,
+				})
+				.collect();
+		}
+	}
+
+	fn bars(w: &mut gpui::VisualTestContext, selector: &'static str) -> Vec<(f64, f64, f32)> {
+		let bounds = w.debug_bounds(selector).expect("usage chart");
+		w.update(|w, _| {
+			let scale = w.scale_factor();
+			let bounds = bounds.scale(scale);
+			let theme = MenuColors::fallback().detail_colors();
+			let expected = gpui::Hsla::from(theme.rgb(if theme.is_light() {
+				ui_theme::INFO
+			} else {
+				ui_theme::BLUE
+			}));
+			let mut bars = w
+				.painted_quads()
+				.into_iter()
+				.filter_map(|quad| {
+					let color = quad.background.as_solid()?;
+					let center = quad.bounds.center();
+					(bounds.contains(&center)
+						&& quad.content_mask.bounds.contains(&center)
+						&& (color.h - expected.h).abs() < 0.001
+						&& (color.s - expected.s).abs() < 0.001
+						&& quad.bounds.bottom() <= bounds.bottom())
+					.then_some((
+						f64::from(quad.bounds.left()),
+						f64::from(quad.bounds.size.height) / f64::from(scale),
+						color.a,
+					))
+				})
+				.collect::<Vec<_>>();
+			bars.sort_by(|a, b| a.0.total_cmp(&b.0));
+			bars.dedup_by_key(|b| b.0.to_bits());
+			bars
+		})
+	}
+
 	#[gpui::test]
 	fn menu_paints_36_calendar_days_for_the_overview_and_account_and_removes_empty_history(
 		cx: &mut gpui::TestAppContext,
@@ -119,23 +171,7 @@ mod tests {
 			s.visual_accounts_and_health();
 			s.accounts.accounts.truncate(2);
 			s.menu_accounts.visible = true;
-			for (account, totals) in
-				s.accounts.accounts.iter().zip([[1_000, 4_000], [6_000, 2_000]])
-			{
-				let activity = s.account_activity.get_mut(&account.account_id).unwrap();
-				let Some(AccountProfileResult::Current(profile)) = &mut activity.snapshot.result
-				else {
-					panic!("current fixture")
-				};
-				profile.daily_usage = ["2026-11-29", "2026-12-03"]
-					.into_iter()
-					.zip(totals)
-					.map(|(date, tokens)| AccountProfileDailyUsageDto {
-						start_date: WireText::new(date).unwrap(),
-						tokens,
-					})
-					.collect();
-			}
+			seed_usage(s);
 			cx.notify();
 			let first = s.accounts.accounts[0].account_id.clone();
 			let second = s.accounts.accounts[1].account_id.clone();
@@ -177,40 +213,6 @@ mod tests {
 		w.executor().advance_clock(Duration::from_millis(400));
 		w.update(draw_frame);
 		assert_eq!(w.debug_bounds("menu-overview-header"), Some(ready_header));
-		let bars = |w: &mut gpui::VisualTestContext, selector| {
-			let bounds = w.debug_bounds(selector).expect("usage chart");
-			w.update(|w, _| {
-				let scale = w.scale_factor();
-				let bounds = bounds.scale(scale);
-				let theme = MenuColors::fallback().detail_colors();
-				let expected = gpui::Hsla::from(theme.rgb(if theme.is_light() {
-					ui_theme::INFO
-				} else {
-					ui_theme::BLUE
-				}));
-				let mut bars = w
-					.painted_quads()
-					.into_iter()
-					.filter_map(|quad| {
-						let color = quad.background.as_solid()?;
-						let center = quad.bounds.center();
-						(bounds.contains(&center)
-							&& quad.content_mask.bounds.contains(&center)
-							&& (color.h - expected.h).abs() < 0.001
-							&& (color.s - expected.s).abs() < 0.001
-							&& quad.bounds.bottom() <= bounds.bottom())
-						.then_some((
-							f64::from(quad.bounds.left()),
-							f64::from(quad.bounds.size.height) / f64::from(scale),
-							color.a,
-						))
-					})
-					.collect::<Vec<_>>();
-				bars.sort_by(|a, b| a.0.total_cmp(&b.0));
-				bars.dedup_by_key(|b| b.0.to_bits());
-				bars
-			})
-		};
 		let overview = bars(w, "menu-overview-usage");
 		let account = bars(w, "menu-account-usage");
 		let (low, high) = if MenuColors::fallback().detail_colors().is_light() {

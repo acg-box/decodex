@@ -166,7 +166,7 @@ pub(super) struct View {
 impl View {
 	pub(super) fn read(stage: Login, shell: &Shell) -> Self {
 		let target = match &stage {
-			Login::Choose(a) => a.as_ref(),
+			Login::Choose(a) => a.as_deref(),
 			Login::Active => shell
 				.accounts
 				.accounts
@@ -212,6 +212,7 @@ impl View {
 	}
 }
 
+pub(super) type DialogFrame = (f32, Vec<(View, f32, bool)>);
 pub(super) struct Presentation {
 	visible: Tween,
 	layers: Crossfade<View>,
@@ -241,7 +242,7 @@ impl Presentation {
 		focus: &[FocusHandle; 3],
 		window: &mut Window,
 		cx: &mut App,
-	) -> Option<(f32, Vec<(View, f32, bool)>)> {
+	) -> Option<DialogFrame> {
 		let now = cx.background_executor().now();
 		let open = incoming.is_some();
 		if incoming.as_ref().is_some_and(|view| Some(view) != self.current.as_ref())
@@ -259,8 +260,11 @@ impl Presentation {
 			if self.focus_phase != Some(phase)
 				|| !focus[..phase.0].iter().chain(self.trap.iter()).any(|f| f.is_focused(window))
 			{
-				let target =
-					if phase.0 == 0 { self.trap.as_ref().unwrap() } else { &focus[phase.1] };
+				let target = if phase.0 == 0 {
+					self.trap.get_or_insert_with(|| cx.focus_handle())
+				} else {
+					&focus[phase.1]
+				};
 				window.focus(target, cx);
 			}
 			self.focus_phase = Some(phase);

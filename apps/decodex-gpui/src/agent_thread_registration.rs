@@ -77,6 +77,35 @@ pub(super) struct Panel {
 	batch: management::Batch,
 }
 
+impl Panel {
+	fn candidates(
+		&self,
+		snapshot: Option<&decodex_protocol::AgentSnapshotDto>,
+		grouping: Grouping,
+	) -> Vec<NativeThreadCandidate> {
+		let query = self.term.to_lowercase();
+		let mut seen: HashSet<_> = snapshot
+			.iter()
+			.flat_map(|s| &s.work_items)
+			.filter_map(|work| work.codex_thread_id.clone())
+			.collect();
+		let matches_loaded = |c: &&NativeThreadCandidate| {
+			query.is_empty()
+				|| c.title.to_lowercase().contains(&query)
+				|| c.thread_id.to_lowercase().contains(&query)
+				|| c.preview.as_ref().is_some_and(|p| p.to_lowercase().contains(&query))
+		};
+		let mut candidates: Vec<_> = self
+			.search_hits
+			.iter()
+			.chain(self.threads.iter().filter(matches_loaded))
+			.filter(|c| seen.insert(c.thread_id.clone()))
+			.cloned()
+			.collect();
+		grouping.order(&mut candidates);
+		candidates
+	}
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CatalogProblem {
 	NoAccounts,
@@ -460,22 +489,23 @@ impl AgentSurface {
 			self.start_registration(Source::Codex, None, cx);
 		}
 		let wide = browser::wide(width);
-		let panel = self.workspace.registration.as_ref().expect("initialized catalog");
-		let candidates = self.registration_candidates(panel);
+		let panel = self.workspace.registration.as_mut().expect("initialized catalog");
+		let candidates = panel.candidates(self.snapshot.as_ref(), self.workspace.catalog_grouping);
 		if wide
 			&& panel.selected.is_none()
 			&& let Some(first) = candidates.first()
 		{
-			self.workspace.registration.as_mut().unwrap().selected = Some(first.clone());
+			panel.selected = Some(first.clone());
 		}
-		let panel = self.workspace.registration.as_ref().unwrap();
+		let panel =
+			self.workspace.registration.as_ref().expect("catalog remains open after selection");
 		let selected = panel.selected.as_ref();
 		let listing = wide || selected.is_none() || panel.batch.active();
 		let viewport = browser::Viewport::default();
 		let mut catalog = browser::frame("thread-registration", &viewport);
 		if listing {
 			let heading = if panel.batch.active() {
-				self.catalog_batch_heading(&candidates, cx)
+				Self::catalog_batch_heading(panel, &candidates, cx)
 			} else {
 				gpui::div()
 					.w_full()
@@ -524,10 +554,10 @@ impl AgentSurface {
 			));
 		}
 		catalog = catalog.child(browser::panes(
-			listing.then(|| self.registration_choices(candidates, wide, cx)),
+			listing.then(|| self.registration_choices(panel, candidates, wide, cx)),
 			selected
 				.filter(|_| wide || !listing)
-				.map(|row| self.registration_preview(row, wide, &viewport, cx)),
+				.map(|row| self.registration_preview(panel, row, wide, &viewport, cx)),
 		));
 		if let Some(candidate) = selected.filter(|_| wide || !listing) {
 			catalog = catalog.child(
@@ -548,7 +578,7 @@ impl AgentSurface {
 				if search.is_composing() {
 					return;
 				}
-				let rows = s.registration_candidates(panel);
+				let rows = panel.candidates(s.snapshot.as_ref(), s.workspace.catalog_grouping);
 				let current = rows.iter().position(|r| {
 					panel.selected.as_ref().is_some_and(|v| v.thread_id == r.thread_id)
 				});
@@ -590,40 +620,13 @@ impl AgentSurface {
 		.label_size(ui_theme::BODY_SIZE)
 	}
 
-	fn registration_candidates(&self, panel: &Panel) -> Vec<NativeThreadCandidate> {
-		let query = panel.term.to_lowercase();
-		let mut seen: HashSet<_> = self
-			.snapshot
-			.iter()
-			.flat_map(|s| &s.work_items)
-			.filter_map(|work| work.codex_thread_id.clone())
-			.collect();
-		let matches_loaded = |c: &&NativeThreadCandidate| {
-			query.is_empty()
-				|| c.title.to_lowercase().contains(&query)
-				|| c.thread_id.to_lowercase().contains(&query)
-				|| c.preview.as_ref().is_some_and(|p| p.to_lowercase().contains(&query))
-		};
-		let mut candidates: Vec<_> = panel
-			.search_hits
-			.iter()
-			.chain(panel.threads.iter().filter(matches_loaded))
-			.filter(|c| seen.insert(c.thread_id.clone()))
-			.cloned()
-			.collect();
-		self.workspace.catalog_grouping.order(&mut candidates);
-		candidates
-	}
-
-	fn registration_choices(
+	fn registration_rows(
 		&self,
+		panel: &Panel,
 		candidates: Vec<NativeThreadCandidate>,
 		wide: bool,
 		cx: &mut Context<Self>,
-	) -> AnyElement {
-		let panel = self.workspace.registration.as_ref().expect("open registration");
-
-		let count = candidates.len();
+	) -> gpui::Stateful<gpui::Div> {
 		let mut rows = gpui::div()
 			.id("registration-candidates")
 			.debug_selector(|| "registration-candidates".into())
@@ -720,37 +723,53 @@ impl AgentSurface {
 			};
 			rows = rows.child(sections.row(&id, Some(section), row));
 		}
-		if let Some(cursor) =
-			panel.cursor.clone().filter(|_| panel.read.is_none() && panel.read_error.is_none())
-		{
-			let owner = cx.weak_entity();
-			let search = panel.search.clone();
-			let term = panel.term.clone();
-			rows = rows.child(
-				gpui::canvas(
-					move |bounds, window, cx| {
-						if !bounds.intersect(&window.content_mask().bounds).is_empty() {
-							cx.defer(move |cx| {
-								let _ = owner.update(cx, |s, cx| {
-									if s.workspace.registration.as_ref().is_some_and(|current| {
-										current.search == search
-											&& current.term == term
-											&& current.cursor.as_ref() == Some(&cursor)
-											&& current.read_error.is_none()
-									}) {
-										s.read_registration_page(cx);
-									}
-								});
+		rows
+	}
+
+	fn registration_page_trigger(panel: &Panel, cx: &Context<Self>) -> Option<AnyElement> {
+		let cursor =
+			panel.cursor.clone().filter(|_| panel.read.is_none() && panel.read_error.is_none())?;
+		let owner = cx.weak_entity();
+		let search = panel.search.clone();
+		let term = panel.term.clone();
+		Some(
+			gpui::canvas(
+				move |bounds, window, cx| {
+					if !bounds.intersect(&window.content_mask().bounds).is_empty() {
+						cx.defer(move |cx| {
+							let _ = owner.update(cx, |s, cx| {
+								if s.workspace.registration.as_ref().is_some_and(|current| {
+									current.search == search
+										&& current.term == term
+										&& current.cursor.as_ref() == Some(&cursor)
+										&& current.read_error.is_none()
+								}) {
+									s.read_registration_page(cx);
+								}
 							});
-						}
-					},
-					|_, _, _, _| {},
-				)
-				.h(gpui::px(1.))
-				.w_full()
-				.flex_none(),
-			);
-		}
+						});
+					}
+				},
+				|_, _, _, _| {},
+			)
+			.h(gpui::px(1.))
+			.w_full()
+			.flex_none()
+			.into_any_element(),
+		)
+	}
+
+	fn registration_choices(
+		&self,
+		panel: &Panel,
+		candidates: Vec<NativeThreadCandidate>,
+		wide: bool,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let count = candidates.len();
+		let mut rows = self
+			.registration_rows(panel, candidates, wide, cx)
+			.children(Self::registration_page_trigger(panel, cx));
 		if panel.read.is_some() {
 			rows = rows.child(crate::ui_loading::loading("Loading conversations"));
 		} else if count == 0 && panel.cursor.is_none() && panel.read_error.is_none() {
@@ -848,12 +867,12 @@ impl AgentSurface {
 
 	fn registration_preview(
 		&self,
+		panel: &Panel,
 		candidate: &NativeThreadCandidate,
 		wide: bool,
 		viewport: &browser::Viewport,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		let panel = self.workspace.registration.as_ref().expect("open registration");
 		let title = conversation_title(candidate);
 		let review = if let Mutation::Confirming(destination) = &panel.mutation {
 			Some(destination)
@@ -1187,7 +1206,8 @@ mod tests {
 			let s = shell.agent.read(cx);
 			let panel = s.workspace.registration.as_ref().unwrap();
 			assert_eq!(
-				s.registration_candidates(panel)
+				panel
+					.candidates(s.snapshot.as_ref(), s.workspace.catalog_grouping)
 					.into_iter()
 					.map(|r| r.thread_id)
 					.collect::<Vec<_>>(),
@@ -1358,10 +1378,9 @@ mod tests {
 		assert!(visual.debug_bounds("archive-browser").is_some());
 	}
 
-	#[gpui::test]
-	fn thread_registration_selection_and_dismissal_preserve_conversation_history(
+	fn open_registration_catalog(
 		cx: &mut gpui::TestAppContext,
-	) {
+	) -> (gpui::Entity<crate::shell::Shell>, &mut gpui::VisualTestContext) {
 		let (shell, visual) = crate::shell::tests::open_shell(cx);
 		visual.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(920.)));
 		shell.update(visual, |shell, cx| {
@@ -1398,7 +1417,13 @@ mod tests {
 		});
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+		(shell, visual)
+	}
 
+	fn assert_catalog_keyboard_navigation(
+		shell: &gpui::Entity<crate::shell::Shell>,
+		visual: &mut gpui::VisualTestContext,
+	) {
 		assert!(visual.debug_bounds("choose-thread-already-in-decodex").is_none());
 		let field = visual.debug_bounds("registration-search").unwrap();
 		let row = visual.debug_bounds("choose-thread-first-visible").unwrap();
@@ -1426,6 +1451,14 @@ mod tests {
 				assert!(matches!(panel.mutation, Mutation::Idle));
 			});
 		}
+	}
+
+	#[gpui::test]
+	fn thread_registration_selection_and_dismissal_preserve_conversation_history(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (shell, visual) = open_registration_catalog(cx);
+		assert_catalog_keyboard_navigation(&shell, visual);
 		let list_bounds = visual.debug_bounds("workspace-overlay-panel").unwrap();
 		let conversation = visual
 			.debug_bounds("choose-thread-release-handoff")

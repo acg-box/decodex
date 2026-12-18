@@ -534,17 +534,13 @@ impl AgentSurface {
 			.child(self.find_options_popover(visible, cx))
 	}
 
-	fn conversation_find_bar(
+	fn conversation_find_header(
 		&self,
 		input_focused: bool,
 		cx: &mut Context<Self>,
-	) -> Option<AnyElement> {
+	) -> Option<gpui::Div> {
 		let find = &self.timeline.native.find;
 		let input = find.input.as_ref()?;
-		let can_search_more = find.search.cursor.is_some() && !find.search.failed;
-		let has_older =
-			self.timeline.native.older_cursor.is_some() && !self.item_context_window_active();
-		let earlier_available = find.open && self.timeline.native.task.is_none();
 		let matches = (!find.query.trim().is_empty()).then(|| self.conversation_targets());
 		let matches = matches.as_deref().unwrap_or_default();
 		let can_navigate = find.open && !matches.is_empty();
@@ -639,6 +635,20 @@ impl AgentSurface {
 				cx,
 				Self::close_conversation_find,
 			));
+		Some(header)
+	}
+
+	fn conversation_find_bar(
+		&self,
+		input_focused: bool,
+		cx: &mut Context<Self>,
+	) -> Option<AnyElement> {
+		let find = &self.timeline.native.find;
+		let header = self.conversation_find_header(input_focused, cx)?;
+		let can_search_more = find.search.cursor.is_some() && !find.search.failed;
+		let has_older =
+			self.timeline.native.older_cursor.is_some() && !self.item_context_window_active();
+		let earlier_available = find.open && self.timeline.native.task.is_none();
 
 		Some(
 			super::super::workspace_size::conversation_column(

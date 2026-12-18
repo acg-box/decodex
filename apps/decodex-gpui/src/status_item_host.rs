@@ -27,8 +27,9 @@ use objc2_foundation::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-const SCREEN_MARGIN: f64 = 8.;
-const MENU_BAR_GAP: f64 = 4.;
+use crate::status_item_geometry::{SCREEN_MARGIN, anchored_frame};
+
+type GeometryChanged = Box<dyn Fn(Option<f64>, NSSize)>;
 
 #[derive(Clone)]
 struct HostedPanel {
@@ -41,7 +42,7 @@ struct State {
 	panel: RefCell<Option<HostedPanel>>,
 	requested_size: Cell<NSSize>,
 	screen_height: Cell<Option<f64>>,
-	geometry_changed: OnceCell<Box<dyn Fn(Option<f64>, NSSize)>>,
+	geometry_changed: OnceCell<GeometryChanged>,
 	monitors: RefCell<Vec<Retained<AnyObject>>>,
 	toggle: Box<dyn Fn()>,
 	dismiss: Box<dyn Fn()>,
@@ -348,23 +349,6 @@ fn contains(rect: NSRect, point: NSPoint) -> bool {
 	(min.x..max.x).contains(&point.x) && (min.y..max.y).contains(&point.y)
 }
 
-fn anchored_frame(anchor: NSRect, screen: NSRect, requested: NSSize) -> NSRect {
-	let min = screen.min();
-	let max = screen.max();
-	let width = requested.width.ceil().min((screen.size.width - 2. * SCREEN_MARGIN).max(1.));
-	let height = requested.height.ceil().min((screen.size.height - 2. * SCREEN_MARGIN).max(1.));
-	let left = min.x + SCREEN_MARGIN;
-	let bottom = min.y + SCREEN_MARGIN;
-	NSRect::new(
-		NSPoint::new(
-			(anchor.mid().x - width / 2.).clamp(left, left.max(max.x - SCREEN_MARGIN - width)),
-			(anchor.min().y - MENU_BAR_GAP - height)
-				.clamp(bottom, bottom.max(max.y - SCREEN_MARGIN - height)),
-		),
-		NSSize::new(width, height),
-	)
-}
-
 fn configure_panel(panel: &NSWindow) {
 	// The pinned GPUIPanel overrides canBecomeMainWindow for all popups. Preserve that
 	// class for other popups, and give only the status item key-without-main behavior.
@@ -402,20 +386,4 @@ fn configure_panel(panel: &NSWindow) {
 			| NSWindowCollectionBehavior::MoveToActiveSpace
 			| NSWindowCollectionBehavior::FullScreenAuxiliary,
 	);
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn placement_uses_the_status_items_screen_and_keeps_oversized_content_inside_it() {
-		let screen = NSRect::new(NSPoint::new(-1280., 80.), NSSize::new(1280., 700.));
-		let anchor = NSRect::new(NSPoint::new(-40., 780.), NSSize::new(24., 24.));
-		let frame = anchored_frame(anchor, screen, NSSize::new(288., 101.));
-		assert_eq!(frame.origin, NSPoint::new(-296., 671.));
-		let tall = anchored_frame(anchor, screen, NSSize::new(288., 1200.));
-		assert_eq!(tall.size.height, 684.);
-		assert_eq!(tall.origin.y, 88.);
-	}
 }
