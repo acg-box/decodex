@@ -8,10 +8,10 @@ sources:
     resource: repo://.config/nextest.toml
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
-  - id: openwiki-source-2e9ba9281afc8bacff8a0775
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/DecodexNativeClient.swift
-  - id: openwiki-source-90188458ff8e2e5499bd7ca8
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/NativeJournalFixture.swift
+  - id: openwiki-source-d700ef551f46158044378d8f
+    resource: repo://apps/decodex-cli/src/lib.rs
+  - id: openwiki-source-0e5cb49b120c4b27b4b6412c
+    resource: repo://apps/decodex-gpui/native/Package.swift
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
@@ -72,14 +72,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
-  - id: openwiki-source-dbc533dc306a3f520c4241e0
-    resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
     resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-5af40fd50adccf5d93ff82a0
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-24139c353e393a9759b0267a
     resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-49d961f160d9b2b4d4d9a2a8
+    resource: repo://crates/decodex-runtime/src/native_capability_diagnostics.rs
+  - id: openwiki-source-659fb6024d140e33214d8a50
+    resource: repo://crates/decodex-runtime/src/native_diagnostics.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-275dc903aab820a109a196b4
@@ -142,10 +144,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-11-11T19:14:11.241Z" }
+generated: { by: "codex", at: "2026-12-18T07:35:16.788Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-11-11T20:39:38.450Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T07:35:16.788Z
 ---
 
 
@@ -537,7 +539,11 @@ scripts/macos/stage_decodex_app.sh
 scripts/macos/test_decodex_app_stage.sh
 ```
 
-A full Xcode installation and its Metal toolchain are required for GPUI. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It builds one app with the unified helper, native-client FFI, Swift menu-bar library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
+Use `--output json doctor` to identify the check that timed out. The `status` and `doctor` commands use the same report. When a Codex process is active, Decodex checks a saved conversation as soon as it has a thread ID. It can read the conversation details and a page of history while the full content search is still running.
+
+The search has up to 10 seconds. Each of the other native requests has up to 2 seconds. If only `thread_search` reports `check_timed_out`, check `thread_read` and `paginated_history` separately. A ready result means that the sampled read succeeded. A search timeout alone gives no evidence of lost messages.
+
+A full Xcode installation and its Metal toolchain are required for GPUI. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the GPUI executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
 
 The staging test verifies payload counts, Info.plist, signatures, team identity, native ABI and a deliberately mismatched ABI fixture. Python reads piped entitlement bytes explicitly for compatibility. A passing package test is not live UI, speech, release notarization or installation acceptance.
 
@@ -557,7 +563,7 @@ The native plugin adapter and component worker separately test installation, upd
 
 ## Native macOS tests
 
-Run `scripts/macos/test_native_app.sh` for Swift tests that use the Rust native library. The script builds `decodex-app-client-ffi` with stable Rust and the lockfile, then gives the test fixture its exact debug-library path. It accepts normal `swift test` arguments, including `--filter`. The product continues to load only its bundled library; the test path is not a product override. Journal tests use temporary files and do not spend Reset Cards.
+Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decodex-gpui/native`. The script passes arguments such as `--filter` to `swift test`. Run the staging checks separately to verify the packaged native library.
 
 ## Repository and auxiliary checks
 

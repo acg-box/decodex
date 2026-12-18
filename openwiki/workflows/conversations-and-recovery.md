@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T05:39:35.769Z
+    at: 2026-12-18T07:35:16.788Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -189,8 +189,16 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-631e27120327368f732ba4b7
+    resource: repo://crates/decodex-runtime/src/agent/task_history.rs
+  - id: openwiki-source-e464ca0bbad9eaab6ec7a754
+    resource: repo://crates/decodex-runtime/src/agent/task_history/scoped.rs
   - id: openwiki-source-5af40fd50adccf5d93ff82a0
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
+  - id: openwiki-source-daa6d2b734110b9df8313b66
+    resource: repo://crates/decodex-runtime/src/agent/tests/native_task_references.rs
+  - id: openwiki-source-2e224a468b9f4baeca984e09
+    resource: repo://crates/decodex-runtime/src/agent/tests/task_history.rs
   - id: openwiki-source-a4c75938a6b0995e02960ba0
     resource: repo://crates/decodex-runtime/src/agent/tests/unsent_input.rs
   - id: openwiki-source-64d7588c1af50398568a792e
@@ -207,6 +215,8 @@ sources:
     resource: repo://database/src/agent_fork.rs
   - id: openwiki-source-19db8626100a957faa6818d2
     resource: repo://database/src/agent_questions.rs
+  - id: openwiki-source-8df40b7eae979cd40a1dfa84
+    resource: repo://database/src/agent_task_references.rs
   - id: openwiki-source-82bb214209944301d2efacfb
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
@@ -219,7 +229,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-18T05:39:35.769Z" }
+generated: { by: "codex", at: "2026-12-18T07:35:16.788Z" }
 ---
 
 # Conversation input, history and recovery
@@ -350,6 +360,16 @@ Use the header's **Side chats** menu to **Open** an active tab or **Reopen** a h
 ## Reference another conversation
 
 In the composer, open **+** and choose **Reference Conversation…**. Search for the conversation and select it to add a reference to the current draft. The draft stays in the current conversation. You can remove the reference before you send the message.
+
+A manager can read the selected conversation after Codex confirms delivery of your message. A draft or a pending delivery gives no access. The reference covers that conversation only. It does not give the manager access to other tasks in the same team or to a replacement conversation.
+
+### Search across a manager's Work
+
+Ask the manager to find an earlier message, for example an invoice number. It can search its own Work, earlier versions of its own conversations, assigned conversations and delivered references. Another manager's team stays outside that scope. Archived conversations require a separate search.
+
+For paginated history, Decodex asks Codex to search visible messages in the permitted conversations. A page lists up to 20 matching conversations, most recent first. If a new reply changes the order, the next page skips conversations already checked. Start a new search if the set of permitted conversations changes.
+
+For older or mixed history, Decodex filters the native content search results. An empty page can still have a continuation. Before it returns evidence, Decodex checks access again. Reading a result does not resume the task or send a message.
 
 ## Finish or cancel an edit
 
