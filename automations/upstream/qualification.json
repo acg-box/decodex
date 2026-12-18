@@ -1360,5 +1360,36 @@
     },
     "observed": "The signed CLI returned the first worker instruction as its preview. Its summaries retained both task inputs in order before and after restart. Local snapshots showed the follow-up. The model fixture received six requests in total with no replay. A separate local service returned both task previews and their own histories and delivery records on two starts. CLI status omitted task excerpts.",
     "limits": "Native tests use loopback responses. Desktop tests use simulated conversations. The checks do not establish provider availability or restore untyped historical instructions."
+  },
+  "manager_history_search": {
+    "decodex_source_revision": "https://github.com/acg-box/decodex/commit/c93e2a1efae0286db0d0f32968780fbe3211f2b8",
+    "source_commit": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
+    "upstream_main_reviewed": "3acc7769ec599234d775046da8b7b8ff9bd12bd0",
+    "scope": "Manual follow-up with the same signed Codex components, launcher and schema export. Earlier test results and digests apply to their recorded revisions.",
+    "contract": "automations/upstream/retained-contracts.json#retained_behavior_contracts/manager-history-search",
+    "native_methods": "Use thread/list with at most 100 includedThreadIds per request and thread/searchOccurrences for paginated Work. Retain thread/search for compatibility and diagnostics.",
+    "tests_passed": {
+      "runtime_and_database": 50,
+      "cli": 10,
+      "native_diagnostics": 1
+    },
+    "refreshed_fixture_source_sha256": {
+      "crates/decodex-runtime/src/agent/tests.rs": "fbab7cf01cef27d4d5fb0ed65c015d609dcd36a60aed5f26d8d69855c2895744",
+      "crates/decodex-runtime/src/agent/tests/task_history.rs": "d7bf6cd86c61f0ecd718f6552b9a89916a0113c20608ecfa7db1246980fed9a4"
+    },
+    "retained_checks_rerun": [
+      "agent::tests::task_history::native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources",
+      "agent::tests::task_history::task_history_denies_foreign_scope_stale_binding_and_worker_authority",
+      "agent::tests::async_answers_target_running_and_idle_workers_and_preserve_sibling_questions",
+      "agent::tests::async_question_answers_survive_replay_and_reopening_without_waking_work",
+      "agent::tests::rejected_or_uncertain_async_answers_keep_question_and_do_not_queue_retry"
+    ],
+    "test_executable_sha256": {
+      "decodex_cli": "9734ffcc2caea823a004703e216997eaadc2fda86f2f427384a5f2e465847295",
+      "decodex_database": "a29005b4c3ad06dee7483a07b73b42c961030101699d7b501b6149e909b3e9b0",
+      "decodex_runtime": "6825ae103920630d675e75ea5f7eb75a9dcffb3f7f41441049cfca0fc47df873"
+    },
+    "observed": "A delivered reference enabled the selected cross-manager hit. An exact search withheld the result if the delivery record disappeared during the read. Archive filtering separated current and archived results. A 103-thread fixture returned each hit once across six pages despite out-of-order replies and a recency change. With a simulated slow search, saved reads succeeded even when the search timed out.",
+    "limits": "Native checks use temporary homes and loopback providers. Timing comparisons use synthetic history and a local signed runtime. They cannot predict user latency."
   }
 }
