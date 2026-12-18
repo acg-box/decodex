@@ -4,11 +4,7 @@ use std::{
 	sync::{Mutex, atomic::AtomicUsize},
 };
 
-use tokio::{
-	net::TcpListener,
-	sync::watch::{self, Receiver},
-	time,
-};
+use tokio::{net::TcpListener, sync::watch, time};
 
 use crate::{
 	account_launch::agent_process::native_tests::{
@@ -38,11 +34,7 @@ fn assert_isolated_request(body: &Value, prompt: &str, schema: &Value) {
 	}
 }
 
-fn verify_native_permissions(
-	session: &NativeSession,
-	profile: Option<&str>,
-	id: &str,
-) -> Receiver<bool> {
+fn verify_native_permissions(session: &NativeSession, profile: Option<&str>, id: &str) {
 	let (permissions, _) =
 		session.client.configured_task_permissions(id).expect("native temporary permissions");
 
@@ -53,10 +45,6 @@ fn verify_native_permissions(
 	} else {
 		assert_eq!(permissions.sandbox_policy["type"], "readOnly");
 	}
-
-	let (_cancel, watch) = watch::channel(false);
-
-	watch
 }
 
 #[tokio::test]
@@ -145,7 +133,10 @@ required=true
 				_ => panic!("fixture: {error}"),
 			});
 		let id = thread.id().to_owned();
-		let watch = verify_native_permissions(&session, profile, &id);
+		verify_native_permissions(&session, profile, &id);
+
+		// Dropping the sender cancels the request, so keep it through the await.
+		let (_cancel, watch) = watch::channel(false);
 		let value = thread
 			.run_isolated(prompt.into(), schema.clone(), None, watch)
 			.await

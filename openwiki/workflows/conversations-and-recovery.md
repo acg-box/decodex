@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T07:35:16.788Z
+    at: 2026-12-18T20:22:54.793Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -229,7 +229,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-18T07:35:16.788Z" }
+generated: { by: "codex", at: "2026-12-18T20:22:54.793Z" }
 ---
 
 # Conversation input, history and recovery
@@ -426,6 +426,8 @@ Native history also keeps one nonempty item identity when a provider assistant m
 Task preferences shows the native read state for the current root conversation and explicit read/unread actions. Refresh does not acknowledge a result. A mark is bound to the reviewed source and native receipt revision; source drift, an unavailable receipt or a stale revision requires a fresh read rather than an automatic retry. Native child conversations and the Dock's local status are separate.
 
 Expanded tool and file details read the exact native history item through the current `thread/items/read` API. An unavailable read remains an error. This does not replace complete transcript export or add a bulk media loader.
+
+For a file move, approval and activity details show **Move destination** once. If Codex also puts the same destination at the end of the diff, Decodex omits that final line from the detail view. It keeps the full diff when the destinations differ or the item has no separate destination. The original history item stays unchanged.
 
 ## Automatic conversation titles
 

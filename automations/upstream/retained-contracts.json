@@ -1031,18 +1031,21 @@
     },
     {
       "id": "exact-native-history",
-      "contract": "Use exact native thread, turn and item identities; preserve complete large patch pages through cold restart, expire old process continuations and never replay inference to read history. Compaction checkpoints retain complete history and reject partial output. Accept the native turn-boundary field spellings before matching turns and timestamps in the mixed timeline. A declined command remains readable under its original item ID after restart. After a paginated cold resume, Codex reports the compacted turn’s known usage under its original turn ID before new input.",
+      "contract": "Use exact native thread, turn and item identities; preserve complete large patch pages through cold restart, expire old process continuations and never replay inference to read history. Compaction checkpoints retain complete history and reject partial output. Accept the native turn-boundary field spellings before matching turns and timestamps in the mixed timeline. A declined command remains readable under its original item ID after restart. After a paginated cold resume, Codex reports the compacted turn’s known usage under its original turn ID before new input. Show the move destination once in file approval and activity details. Remove a legacy diff trailer only if its destination exactly matches the structured field.",
       "source_symbols": [
         "crates/decodex-codex/src/app_server_client/history.rs#thread_read_turn",
         "crates/decodex-codex/src/app_server_client/history.rs#thread_read_turn_items",
-        "crates/decodex-runtime/src/agent_detail.rs#read_bound"
+        "crates/decodex-runtime/src/agent_detail.rs#read_bound",
+        "crates/decodex-runtime/src/agent_detail.rs#project_text"
       ],
       "tests": [
         "account_launch::agent_process::native_tests::detail::installed_native_patch_pages_survive_cold_restart_without_replay",
         "account_launch::agent_process::native_tests::compaction::installed_native_streams_auto_compaction_and_resumes_its_checkpoint",
         "account_launch::agent_process::native_tests::compaction::installed_native_preserves_prompt_before_compaction_error_and_after_restart",
         "account_launch::agent_process::native_tests::compaction::installed_native_discards_partial_compaction_output_after_restart",
-        "account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn"
+        "account_launch::agent_process::native_tests::reviewer::installed_native_live_reviewer_changes_only_the_selected_turn",
+        "agent_detail::tests::file_approval_loads_exact_paginated_item_without_full_history",
+        "agent_detail::tests::file_changes_show_the_move_once_and_preserve_unrelated_diff_text"
       ],
       "qualification": "automations/upstream/qualification.json#retained_consumers",
       "source_review_evidence": "Current source impact is in current-review.json; superseded review numbers/qualification remain in Git history."
