@@ -56,18 +56,24 @@ pub(super) async fn read_http_body(socket: &mut TcpStream) -> Value {
 fn response_item(body: &Value, serial: usize, witness: &Mutex<bool>) -> Value {
 	let input = body["input"].as_array().unwrap();
 
-	if let Some(output) = input
-		.iter()
-		.find(|v| v["type"] == "function_call_output" && v["call_id"] == "read-reference")
-	{
+	let output = |call: &str| {
+		input.iter().find(|v| v["type"] == "function_call_output" && v["call_id"] == call)
+	};
+	if let Some(hit) = output("search-reference") {
 		assert!(
-			output.to_string().contains("NATIVE_TARGET_EVIDENCE"),
-			"actual tool output lacks target evidence: {output}"
+			hit.to_string().contains("NATIVE_TARGET_EVIDENCE"),
+			"Search did not find the selected conversation: {hit}"
 		);
-
+		assert!(hit.to_string().contains("codex://threads/"));
 		*witness.lock().unwrap() = true;
-
 		return message(serial, "REFERENCE_READ_DONE");
+	}
+	if let Some(read) = output("read-reference") {
+		assert!(
+			read.to_string().contains("NATIVE_TARGET_EVIDENCE"),
+			"Read did not return the selected conversation: {read}"
+		);
+		return serde_json::json!({"type":"function_call","namespace":"mcp__decodex","call_id":"search-reference","name":"agent_read_work","arguments":serde_json::json!({"searchTerm":"native_target_evidence"}).to_string()});
 	}
 
 	let texts: Vec<_> = input
@@ -84,7 +90,7 @@ fn response_item(body: &Value, serial: usize, witness: &Mutex<bool>) -> Value {
 			.expect("native prompt lost typed references");
 		let references: Value = serde_json::from_str(metadata.lines().next().unwrap()).unwrap();
 
-		return serde_json::json!({"type":"function_call","id":"call-reference","call_id":"read-reference","name":"agent_read_work","arguments":serde_json::json!({"id":references[0]["workId"],"threadId":references[0]["threadId"]}).to_string()});
+		return serde_json::json!({"type":"function_call","id":"call-reference","call_id":"read-reference","namespace":"mcp__decodex","name":"agent_read_work","arguments":serde_json::json!({"id":references[0]["workId"],"threadId":references[0]["threadId"]}).to_string()});
 	}
 
 	message(
@@ -180,6 +186,9 @@ async fn native_task_reference_round_trip() {
 		drain_work(&mut agent,&mut events,"target").await;
 
 		let before = store.get_agent_work_item("target".into()).await.unwrap();
+		let manager = store.get_agent_work_item("root".into()).await.unwrap();
+		let search = serde_json::json!({"searchTerm":"native_target_evidence"});
+		assert_eq!(agent.read_work_history(&manager, &search).await.unwrap()["matches"], serde_json::json!([]));
 		let references = serde_json::json!([{"workId":"target","threadId":target.codex_thread_id,"title":"Selected target"}]);
 
 		store.enqueue_agent_event(EnqueueAgentEvent {source_event_id:"reference-request".into(),work_item_id:"root".into(),event_kind:"user_message".into(),payload:serde_json::json!({"text":"REFERENCE_TRIGGER","source":"user","options":{"attachments":[],"taskReferences":references}}).to_string()}).await.unwrap();
@@ -188,7 +197,20 @@ async fn native_task_reference_round_trip() {
 		drain_work(&mut agent,&mut events,"root").await;
 
 		assert!(*observed.lock().unwrap(),"native model continuation did not receive target evidence");
-		assert_eq!(store.get_agent_work_item("target".into()).await.unwrap(),before,"reading changed target state");
+		let found = agent.read_work_history(&manager, &search).await.unwrap();
+		let hits = found["matches"].as_array().unwrap();
+
+		assert_eq!(hits.len(), 1);
+		assert_eq!(hits[0]["workId"], "target");
+		assert_eq!(hits[0]["threadId"], target.codex_thread_id.as_deref().unwrap());
+		assert_eq!(hits[0]["snippet"], "NATIVE_TARGET_EVIDENCE");
+		assert!(found["nextCursor"].is_null());
+		assert_eq!(store.get_agent_work_item("target".into()).await.unwrap(), before, "reading changed target state");
+
+		agent.client.request("thread/archive", serde_json::json!({"threadId":target.codex_thread_id})).await.unwrap();
+		assert_eq!(agent.read_work_history(&manager, &search).await.unwrap()["matches"], serde_json::json!([]));
+		let archived = serde_json::json!({"searchTerm":"native_target_evidence","archived":true});
+		assert_eq!(agent.read_work_history(&manager, &archived).await.unwrap()["matches"], found["matches"]);
 
 		let reopened = SqliteStore::open(&root.paths()).unwrap();
 
@@ -206,6 +228,7 @@ async fn drain_work(agent: &mut AgentCoordinator, events: &mut Receiver<ServerEv
 	while agent.store.get_agent_work_item(id.into()).await.unwrap().dispatch_state
 		!= AgentDispatchState::Idle
 	{
-		agent.handle_event(events.recv().await.expect("native event stream ended")).await.unwrap();
+		let event = agent.next_event(events).await;
+		agent.handle_event(event).await.unwrap();
 	}
 }

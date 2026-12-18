@@ -1,12 +1,29 @@
 //! Native task evidence under the existing manager ownership boundary.
 
-use std::{collections::HashMap, time::Duration};
+mod scoped;
 
+use std::time::Duration;
+
+use decodex_codex::app_server_client::AppServerClient;
 use reqwest::Url;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::time;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
+
+const PAGE_SIZE: usize = 20;
+const SOURCE_KINDS: &[&str] = &[
+	"cli",
+	"vscode",
+	"exec",
+	"appServer",
+	"subAgent",
+	"subAgentReview",
+	"subAgentCompact",
+	"subAgentThreadSpawn",
+	"subAgentOther",
+	"unknown",
+];
 
 impl AgentCoordinator {
 	pub(super) async fn read_work_history(
@@ -72,7 +89,7 @@ impl AgentCoordinator {
 		};
 
 		if args.get("searchTerm").is_some() {
-			let page = native_history_search(&self.client, args, Some(&expected)).await?;
+			let page = native_history_search(&self.client, args, &expected).await?;
 			let current = self.store.get_agent_work_item(id.clone()).await?;
 
 			if current.codex_thread_id != work.codex_thread_id
@@ -122,106 +139,105 @@ impl AgentCoordinator {
 		agent: &AgentWorkItem,
 		args: &Value,
 	) -> Result<Value, AgentError> {
-		let page = native_history_search(&self.client, args, None).await?;
-		// Filter after the native read against current ownership. A native match never grants
-		// access.
-		let all = self.store.list_agent_work_items().await?;
-		let managers = self.store.agent_manager_ids().await?;
-		let managed = self.store.managed_conversation_ids(agent.id.clone()).await?;
-		let mut permitted = HashMap::new();
-
-		for work in &all {
-			if managed.binary_search(&work.id).is_ok()
-				&& let Some(thread) = &work.codex_thread_id
+		let (term, cursor) = search_input(args)?;
+		let term = term.trim();
+		let archived = match args.get("archived") {
+			None => false,
+			Some(Value::Bool(value)) => *value,
+			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
+		};
+		let scope = self.store.agent_history_scope(agent.id.clone()).await?;
+		let page = time::timeout(Duration::from_secs(20), async {
+			if let Some(page) =
+				scoped::page(&self.client, &scope, &agent.id, term, archived, cursor).await?
 			{
-				permitted.insert(thread.clone(), work.id.clone());
+				Ok(page)
+			} else {
+				native_page(&self.client, term, cursor, None, archived, PAGE_SIZE).await
 			}
-			if work.id == agent.id || agent::belongs_to(work, &agent.id, &all, &managers) {
-				if let Some(thread) = &work.codex_thread_id {
-					permitted.insert(thread.clone(), work.id.clone());
-				}
+		})
+		.await
+		.map_err(|_| AgentError::Invalid("native search timed out".into()))??;
 
-				for thread in self.store.agent_previous_threads(work.id.clone()).await? {
-					permitted.insert(thread, work.id.clone());
-				}
-			}
-		}
-
+		// A native hit grants no access. A transfer during the search cannot change
+		// the owner or grant a result outside the original set.
+		let current = self.store.agent_history_scope(agent.id.clone()).await?;
 		let mut matches = Vec::new();
 
 		for row in page["data"].as_array().expect("validated search page") {
 			let thread = row["threadId"].as_str().expect("validated thread");
-			let work = match permitted.get(thread) {
-				Some(work) => Some(work.clone()),
-				None =>
-					self.store.agent_task_reference_target(agent.id.clone(), thread.into()).await?,
-			};
-
-			if let Some(work) = work {
+			if let Some(work) = scope.get(thread).filter(|work| current.get(thread) == Some(*work))
+			{
 				matches
 					.push(serde_json::json!({"workId":work,"threadId":thread,"title":row["title"],
 					"snippet":row["snippet"],"sourceUrl":source_url(thread)}));
 			}
 		}
 
-		Ok(
-			serde_json::json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
+		let result = json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
 			"scope":"current native connection; owned work and user-selected task references",
-			"pageMayBeEmptyAfterScopeFilter":true}),
-		)
+			"pageMayBeEmptyAfterScopeFilter":true});
+		if result.to_string().len() > 64 * 1_024 {
+			return Err(AgentError::Invalid(
+				"work search result exceeds the history budget".into(),
+			));
+		}
+		Ok(result)
 	}
 }
 
-pub(crate) async fn native_history_search(
-	client: &decodex_codex::app_server_client::AppServerClient,
-	args: &Value,
-	thread: Option<&str>,
-) -> Result<Value, AgentError> {
+fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
 	let query = args["searchTerm"]
 		.as_str()
 		.filter(|s| !s.trim().is_empty() && s.len() <= 512)
 		.ok_or_else(|| AgentError::Invalid("searchTerm must contain 1 to 512 bytes".into()))?;
 	let cursor = match args.get("cursor") {
-		None | Some(Value::Null) => Value::Null,
-		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => serde_json::json!(s),
+		None | Some(Value::Null) => None,
+		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => Some(s.as_str()),
 		_ => return Err(AgentError::Invalid("invalid search cursor".into())),
 	};
-	let mut params = serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":20});
+	Ok((query, cursor))
+}
+
+pub(crate) async fn native_history_search(
+	client: &AppServerClient,
+	args: &Value,
+	thread: &str,
+) -> Result<Value, AgentError> {
+	let (term, cursor) = search_input(args)?;
+	time::timeout(
+		Duration::from_secs(20),
+		native_page(client, term, cursor, Some(thread), false, PAGE_SIZE),
+	)
+	.await
+	.map_err(|_| AgentError::Invalid("native search timed out".into()))?
+}
+
+async fn native_page(
+	client: &AppServerClient,
+	query: &str,
+	cursor: Option<&str>,
+	thread: Option<&str>,
+	archived: bool,
+	limit: usize,
+) -> Result<Value, AgentError> {
+	let mut params = json!({"searchTerm":query,"cursor":cursor,"limit":limit});
 	let method = if let Some(thread) = thread {
-		params["threadId"] = serde_json::json!(thread);
+		params["threadId"] = json!(thread);
 		"thread/searchOccurrences"
 	} else {
-		let archived = match args.get("archived") {
-			None => false,
-			Some(Value::Bool(value)) => *value,
-			_ => return Err(AgentError::Invalid("archived must be boolean".into())),
-		};
-
-		params["archived"] = serde_json::json!(archived);
-		params["sortKey"] = serde_json::json!("recency_at");
-		params["sourceKinds"] = serde_json::json!([
-			"cli",
-			"vscode",
-			"exec",
-			"appServer",
-			"subAgent",
-			"subAgentReview",
-			"subAgentCompact",
-			"subAgentThreadSpawn",
-			"subAgentOther",
-			"unknown"
-		]);
+		params["archived"] = json!(archived);
+		params["sortKey"] = json!("recency_at");
+		params["sourceKinds"] = json!(SOURCE_KINDS);
 		"thread/search"
 	};
-	let page = time::timeout(Duration::from_secs(20), client.request(method, params))
-		.await
-		.map_err(|_| AgentError::Invalid("native search timed out".into()))??;
+	let page = client.request(method, params).await?;
 	let invalid = || AgentError::Invalid("invalid or oversized native search page".into());
-	let rows = page["data"].as_array().filter(|rows| rows.len() <= 20).ok_or_else(invalid)?;
+	let rows = page["data"].as_array().filter(|rows| rows.len() <= limit).ok_or_else(invalid)?;
 	let next = match page.get("nextCursor").ok_or_else(invalid)? {
 		Value::Null => Value::Null,
 		Value::String(next)
-			if !next.is_empty() && next.len() <= 4_096 && page["nextCursor"] != cursor =>
+			if !next.is_empty() && next.len() <= 4_096 && Some(next.as_str()) != cursor =>
 			serde_json::json!(next),
 		_ => return Err(invalid()),
 	};

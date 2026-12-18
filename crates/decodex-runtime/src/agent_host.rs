@@ -517,13 +517,10 @@ impl AgentHost {
 		for page_number in 1..=MAX_NATIVE_PAGES {
 			let source = self.timeline_source(work, &native).await?;
 			let args = serde_json::json!({"searchTerm":term, "cursor":native_cursor});
-			let mut value = crate::agent::task_history::native_history_search(
-				&source.client,
-				&args,
-				Some(&native),
-			)
-			.await
-			.ok()?;
+			let mut value =
+				crate::agent::task_history::native_history_search(&source.client, &args, &native)
+					.await
+					.ok()?;
 			let after = self.timeline_source(work, &native).await?;
 			if !crate::agent_usage_estimate::same_owner(&source, &after) {
 				return None;
