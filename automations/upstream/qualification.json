@@ -1391,5 +1391,31 @@
     },
     "observed": "A delivered reference enabled the selected cross-manager hit. An exact search withheld the result if the delivery record disappeared during the read. Archive filtering separated current and archived results. A 103-thread fixture returned each hit once across six pages despite out-of-order replies and a recency change. With a simulated slow search, saved reads succeeded even when the search timed out.",
     "limits": "Native checks use temporary homes and loopback providers. Timing comparisons use synthetic history and a local signed runtime. They cannot predict user latency."
+  },
+  "diagnostic_self_tests": {
+    "decodex_source_revision": "https://github.com/acg-box/decodex/commit/d6d46fdb455c2daf144522a23c5e7ecd9ae003bd",
+    "source_commit": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
+    "upstream_main_reviewed": "137c8858bf9db9b120d68c4b96ac8f54fa4eb2b2",
+    "scope": "The signed runtime and its schema are unchanged. The desktop, service and CLI use protocol 4.30 to distinguish simulations from live checks.",
+    "contract": "automations/upstream/retained-contracts.json#retained_behavior_contracts/diagnostic-self-tests",
+    "tests_passed": {
+      "diagnostic_units": 20,
+      "desktop": 11,
+      "cli_lib": 11,
+      "native_round_trips": 3,
+      "protocol_and_native_support": 185,
+      "native_diagnostics": 1,
+      "bootstrap": 7,
+      "cli_integration": 2,
+      "architecture": 10
+    },
+    "test_executable_sha256": {
+      "decodex_cli": "e7045ce417384d193b7f60d8fe61532aff6c1d2ea9bb45fe2f66d2eef4d8e57d",
+      "decodex_gpui": "309581f6d423ffb187f083946f976e3e5f2625c04c7df49d1b3ac78799140229",
+      "decodex_protocol": "45da91964b98c25f24812ce9e99b0bcf83b152d8fab24bf1e327de0c4fa51e9a",
+      "decodex_runtime": "511a21a7e6ea7485f83cf4d3b24bd281bdd4b40ec975acbe22a3a7b720f9ab79"
+    },
+    "observed": "An isolated EGM installation produced missing, enabled, disabled and enabled states. A temporary store rejected altered bytes. Codex archived and restored a test conversation. A delegated task produced the expected reply from a child with the correct parent. The account fixture received no additional model requests.",
+    "limits": "The plugin check requires a running Codex session and does not test individual skills. A successful simulation cannot prove the integrity of user files or the availability of a remote model."
   }
 }
