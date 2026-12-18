@@ -112,8 +112,15 @@ mod tests {
 			.unwrap();
 		assert_eq!(params["input"], json!([]));
 		assert_eq!(params["toolOutput"]["name"], "work_instruction");
+		assert_eq!(params["toolOutput"]["kind"], "delegation");
 		store.begin_agent_dispatch_with_events(target.id.clone(), vec![event.id]).await.unwrap();
 		store.acknowledge_agent_dispatch(target.id.clone(), "target-turn".into()).await.unwrap();
+		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+		else {
+			panic!("snapshot")
+		};
+		assert_eq!(assignment_previews["conversation-1"], "Check the failing test.");
 		store.complete_agent_turn(target.id, "target-turn".into()).await.unwrap();
 		for (actor, work, revision) in
 			[("actor", "other", "r1"), ("actor", "fix", "r2"), ("other", "fix", "r1")]

@@ -1291,6 +1291,7 @@ impl AgentSurface {
 					let assistant = data.assistant.agent_id.as_ref() == Some(&w.id);
 					Item {
 						external: None,
+						assignment: None,
 						id: w.id.clone(),
 						title: Self::conversation_label_in(Some(data), w),
 						location: Item::location_label(assistant, project),

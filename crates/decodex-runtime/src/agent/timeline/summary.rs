@@ -41,25 +41,38 @@ fn project(value: &Value) -> Result<Vec<AgentTimelineContent>, ProjectionError> 
 	let mut ids = HashSet::new();
 
 	for turn in value["turns"].as_array().ok_or(ProjectionError::Malformed)? {
-		for item in turn["items"].as_array().ok_or(ProjectionError::Malformed)? {
-			if !matches!(item["type"].as_str(), Some("userMessage" | "agentMessage")) {
+		let rows = turn["items"].as_array().ok_or(ProjectionError::Malformed)?;
+		for (index, item) in rows.iter().enumerate() {
+			let assignment = index == 0
+				&& timeline::is_work_instruction(item)
+				&& item["kind"] == "delegation"
+				// Codex omits the default false value.
+				&& item.get("isSteer").is_none_or(|value| value == false)
+				&& item["output"].as_str().is_some_and(|text| !text.trim().is_empty());
+			if !assignment && !matches!(item["type"].as_str(), Some("userMessage" | "agentMessage"))
+			{
 				continue;
 			}
 
-			let content = timeline::ordinary(&serde_json::json!({"turnId":turn["id"],"item":item}))
-				.ok_or(ProjectionError::Malformed)?;
+			let mut content =
+				timeline::ordinary(&serde_json::json!({"turnId":turn["id"],"item":item}))
+					.ok_or(ProjectionError::Malformed)?;
 
-			if let AgentTimelineContent::Item { turn_id, item_id, .. } = &content
-				&& !ids.insert((turn_id.clone(), item_id.clone()))
-			{
-				return Err(ProjectionError::Malformed);
+			if let AgentTimelineContent::Item { turn_id, item_id, activity, .. } = &mut content {
+				if !ids.insert((turn_id.clone(), item_id.clone())) {
+					return Err(ProjectionError::Malformed);
+				}
+				// A summary carries messages only. It cannot establish execution steps.
+				*activity = None;
 			}
 
 			items.push(content);
 		}
 	}
 
-	if serde_json::to_vec(&items).map_err(|_| ProjectionError::Malformed)?.len() > 60 * 1_024 {
+	if serde_json::to_vec(&items).map_err(|_| ProjectionError::Malformed)?.len()
+		> timeline::MAX_TIMELINE_BYTES
+	{
 		return Err(ProjectionError::Capacity);
 	}
 
@@ -80,6 +93,62 @@ mod tests {
 		agent_usage_estimate::SourceKey,
 	};
 	use decodex_codex::app_server_client::AppServerClient;
+
+	#[test]
+	fn summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text() {
+		use serde_json::json;
+
+		let assignment = json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
+			"namespace":"decodex","kind":"delegation","isSteer":false,"output":"Check inventory."});
+		let project =
+			|items: Value| super::project(&json!({"turns":[{"id":"turn","items":items}]})).unwrap();
+		for (key, value) in [
+			("name", json!("work_wake")),
+			("name", json!("capacity_retry")),
+			("namespace", json!("other")),
+			("kind", Value::Null),
+			("kind", json!("automation")),
+			("isSteer", json!(true)),
+			("isSteer", Value::Null),
+			("output", json!("   ")),
+			("output", json!([{"type":"input_text","text":"hidden"}])),
+		] {
+			let mut other = assignment.clone();
+			other[key] = value;
+			assert!(project(json!([other, assignment])).is_empty());
+		}
+		let mut sensitive = assignment;
+		sensitive["output"] = json!("Authorization: Bearer this-is-a-test-token");
+		assert!(matches!(&project(json!([sensitive]))[..],
+			[AgentTimelineContent::Item { text, truncated: true, activity: None, .. }]
+				if text == "Sensitive details omitted"));
+	}
+
+	#[test]
+	fn summary_requires_stable_ids_and_fits_the_same_page_budget() {
+		use serde_json::json;
+
+		let mut prompt = json!({"id":"task","type":"functionCallOutput","name":"work_instruction",
+			"namespace":"decodex","kind":"delegation","output":"Inspect the report."});
+		let turn = json!({"id":"turn","items":[prompt]});
+		assert!(matches!(
+			super::project(&json!({"turns":[turn,turn]})),
+			Err(super::ProjectionError::Malformed)
+		));
+		prompt["id"] = Value::Null;
+		assert!(matches!(
+			super::project(&json!({"turns":[{"id":"turn","items":[prompt]}]})),
+			Err(super::ProjectionError::Malformed)
+		));
+		prompt["id"] = json!("task");
+		prompt["output"] = json!("x".repeat(10_000));
+		let turns =
+			(0..8).map(|i| json!({"id":i.to_string(),"items":[prompt]})).collect::<Vec<_>>();
+		assert!(matches!(
+			super::project(&json!({"turns":turns})),
+			Err(super::ProjectionError::Capacity)
+		));
+	}
 
 	#[tokio::test]
 	async fn summary_recovery_is_read_only_bounded_and_source_checked() {
@@ -147,13 +216,16 @@ mod tests {
 				};
 
 				assert_eq!(thread_id, "thread");
+				assert_eq!(items.len(), 3);
 				assert!(
 					matches!(&items[0],AgentTimelineContent::Item{turn_id,text,..} if turn_id=="old" && text=="Question")
 				);
 				assert!(
-					matches!(&items[1],AgentTimelineContent::Item{turn_id,text,..} if turn_id=="new" && text=="Final reply")
+					matches!(&items[2],AgentTimelineContent::Item{turn_id,text,..} if turn_id=="new" && text=="Final reply")
 				);
-				assert_eq!(items.len(), 2);
+				assert!(
+					matches!(&items[1],AgentTimelineContent::Item{kind,turn_id,item_id,text,activity:None,..} if kind=="agentInput" && turn_id=="new" && item_id=="assignment" && text=="Check the invoice.")
+				);
 			} else {
 				assert_eq!(result, AgentTimelineResult::Unavailable);
 			}
@@ -196,7 +268,10 @@ mod tests {
 						serde_json::json!({"error":{"code":-32_603,"message":"summary unavailable"}})
 					} else {
 						serde_json::json!({"result":{"data":[
-                                {"id":"new","itemsView":"summary","items":[{"id":"answer","type":"agentMessage","text":"Final reply"}]},
+                                {"id":"new","itemsView":"summary","items":[
+                                    {"id":"assignment","type":"functionCallOutput","namespace":"decodex","name":"work_instruction","kind":"delegation","output":"Check the invoice."},
+                                    {"id":"answer","type":"agentMessage","text":"Final reply"}
+                                ]},
                                 {"id":"old","itemsView":"summary","items":[{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"Question"}]}]}
                             ],"nextCursor":"must-not-use"}})
 					}

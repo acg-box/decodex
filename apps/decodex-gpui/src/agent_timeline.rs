@@ -3144,7 +3144,7 @@ mod tests {
 				("one", "request", "userMessage", "First request"),
 				("one", "steering", "userMessage", "Keep the first request"),
 				("one", "answer", "agentMessage", "First answer"),
-				("two", "next", "userMessage", "Second request"),
+				("two", "next", "agentInput", "Check the invoice"),
 				("two", "answer", "agentMessage", "Second answer"),
 			]
 			.into_iter()
@@ -3197,6 +3197,12 @@ mod tests {
 				visual.debug_bounds(r#"["summary","agent","thread","one","steering"]-0"#).unwrap();
 			let answer =
 				visual.debug_bounds(r#"["summary","agent","thread","one","answer"]-0"#).unwrap();
+			let task =
+				visual.debug_bounds(r#"["summary","agent","thread","two","next"]-0"#).unwrap();
+			let reply =
+				visual.debug_bounds(r#"["summary","agent","thread","two","answer"]-0"#).unwrap();
+			assert!(task.bottom() < reply.top());
+			assert!(task.left() > reply.left() + gpui::px(50.));
 
 			assert!(request.top() < steering.top() && steering.top() < answer.top());
 			assert!(request.left() > answer.left() + gpui::px(50.));

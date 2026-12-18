@@ -589,7 +589,7 @@ impl ServiceApplication {
 			snapshot.connection_initializing |= initializing
 				|| self.agent.as_ref().is_some_and(|agent| agent.connection_initializing());
 
-			if !snapshot.is_valid() {
+			if !valid_agent_snapshot(snapshot) {
 				result = decodex_protocol::AgentSnapshotResult::Unavailable;
 			}
 		}
@@ -5900,6 +5900,18 @@ async fn query_work_evidence(store: &ProductStore, query: &QueryPayload) -> Quer
 	}
 }
 
+// Optional previews must never displace the underlying conversations or their status.
+fn valid_agent_snapshot(snapshot: &mut AgentSnapshotDto) -> bool {
+	if snapshot.is_valid() {
+		return true;
+	}
+	if snapshot.assignment_previews.is_empty() {
+		return false;
+	}
+	snapshot.assignment_previews.clear();
+	snapshot.is_valid()
+}
+
 async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSnapshotResult {
 	let ProductStore::Available(store) = store else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
@@ -5917,6 +5929,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		managers,
 		projects,
 		conversation_titles,
+		assignment_previews,
 		side_chat_sources,
 		temporary_side_chats,
 	) = match records {
@@ -5934,6 +5947,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			managers,
 			projects,
 			conversation_titles,
+			assignment_previews,
 			side_chat_sources,
 			temporary_side_chats,
 		} => (
@@ -5943,6 +5957,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			managers,
 			projects,
 			conversation_titles,
+			assignment_previews,
 			side_chat_sources,
 			temporary_side_chats,
 		),
@@ -5968,6 +5983,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 		side_chat_sources: Box::new(side_chat_sources),
 		agent_slots: Default::default(),
 		conversation_titles: Box::new(conversation_titles),
+		assignment_previews: Default::default(),
 		context_references,
 		connection_initializing: false,
 		runtime_source: None,
@@ -6004,6 +6020,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			pending_events: counts.2,
 		};
 	}
+	*snapshot.assignment_previews = assignment_previews;
 	match project_started_conversations(store, snapshot).await {
 		Some(snapshot) => decodex_protocol::AgentSnapshotResult::Available(snapshot),
 		None => decodex_protocol::AgentSnapshotResult::Unavailable,
@@ -6077,14 +6094,12 @@ async fn project_started_conversations(
 	let drafts = store.unpublished_agent_conversation_drafts().await.ok()?;
 	snapshot.work_items.retain(|work| !drafts.contains(&work.id));
 	snapshot.pending_events.retain(|event| !drafts.contains(&event.work_item_id));
-	snapshot.conversation_titles.retain(|thread, _| {
-		snapshot.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
-	});
+	snapshot.retain_conversation_labels();
 	snapshot.agents.retain(|agent| !drafts.contains(&agent.id));
 	for project in &mut snapshot.projects {
 		project.agent_ids.retain(|id| !drafts.contains(id));
 	}
-	snapshot.is_valid().then_some(snapshot)
+	valid_agent_snapshot(&mut snapshot).then_some(snapshot)
 }
 
 async fn query_agent_context_references(
@@ -7082,6 +7097,64 @@ mod tests {
 			super::query_agent_snapshot(&owner).await,
 			decodex_protocol::AgentSnapshotResult::Unavailable
 		);
+	}
+
+	#[tokio::test]
+	async fn assignment_previews_roundtrip_without_displacing_work_at_the_snapshot_limit() {
+		let directory = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
+		let store = SqliteStore::open(&root.paths()).unwrap();
+		agent_query_work(&store, "lead").await;
+		let mut worker = crate::agent::AgentCoordinator::new_conversation_work("reviewer").unwrap();
+		worker.parent_goal_id = Some("lead".into());
+		store.create_agent_manager(worker).await.unwrap();
+		store.bind_agent_thread("reviewer".into(), "thread".into()).await.unwrap();
+		store
+			.begin_agent_dispatch_with_input(
+				"reviewer".into(),
+				vec![],
+				Some("Check the invoice".into()),
+			)
+			.await
+			.unwrap();
+		store.acknowledge_agent_dispatch("reviewer".into(), "turn".into()).await.unwrap();
+		let decodex_protocol::AgentSnapshotResult::Available(mut snapshot) =
+			super::query_agent_snapshot(&ProductStore::Available(store)).await
+		else {
+			panic!("snapshot")
+		};
+		assert_eq!(snapshot.assignment_previews["thread"], "Check the invoice");
+		let wire = serde_json::to_vec(&snapshot).unwrap();
+		assert_eq!(
+			serde_json::from_slice::<decodex_protocol::AgentSnapshotDto>(&wire).unwrap(),
+			snapshot
+		);
+		let mut base = snapshot.clone();
+		base.assignment_previews.clear();
+		assert!(
+			!serde_json::to_value(&base)
+				.unwrap()
+				.as_object()
+				.unwrap()
+				.contains_key("assignment_previews")
+		);
+
+		// Fill the remaining budget with valid display labels.
+		let mut remaining =
+			super::MAX_AGENT_SNAPSHOT_BYTES - serde_json::to_vec(&base).unwrap().len();
+		for n in 1..=1_024 {
+			if remaining < 20 {
+				break;
+			}
+			let key = format!("{n:04}{}", "a".repeat((remaining - 16).min(1_450)));
+			remaining -= key.len() + n.to_string().len() + 4;
+			base.agent_slots.insert(key, n);
+		}
+		snapshot.agent_slots.clone_from(&base.agent_slots);
+		assert!(base.is_valid());
+		assert!(!snapshot.is_valid());
+		assert!(super::valid_agent_snapshot(&mut snapshot));
+		assert_eq!(snapshot, base);
 	}
 
 	async fn agent_query_work(store: &SqliteStore, id: &str) {

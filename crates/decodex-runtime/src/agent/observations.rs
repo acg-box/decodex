@@ -641,7 +641,7 @@ pub(crate) fn usage_text(value: &Value) -> Option<String> {
 
 pub(super) fn retires_async_questions(item: &Value) -> bool {
 	if item["type"] == "functionCallOutput" {
-		return item["namespace"] == "decodex" && item["name"] == "work_instruction";
+		return agent::timeline::is_work_instruction(item);
 	}
 	if item["type"] != "userMessage" {
 		return false;

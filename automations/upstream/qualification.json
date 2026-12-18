@@ -1321,5 +1321,44 @@
       "agent_skills::tests::unrepresentable_skills_leave_same_name_references_intact",
       "agent_skills::tests::skills_filter_full_inventory_before_bounding_and_keep_exact_paths"
     ]
+  },
+  "delegated_task_previews": {
+    "decodex_source_revision": "https://github.com/acg-box/decodex/commit/2c631085ff70e618be03457581cab4c3e87c7150",
+    "source_commit": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
+    "scope": "Manual follow-up to the pinned development qualification. Earlier fixture digests and test results apply to their recorded source revision.",
+    "contract": "automations/upstream/retained-contracts.json#retained_behavior_contracts/work-instructions-in-recovered-summaries",
+    "artifact": "Same four signed components, launcher and complete experimental schema export as the artifact and schema_identity above.",
+    "registration": "Match each exact selector once against the compiled test binary. Use the ignored list for opt-in native tests. Run each case in an isolated home and require exactly one pass.",
+    "tests_passed": {
+      "runtime_database_and_protocol": 37,
+      "desktop": 36,
+      "cli": 1
+    },
+    "refreshed_fixture_source_sha256": {
+      "crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs": "8b252ccc4bc9f4caa05314936355d805610098a6b16e03b745689a3c4e2340c7",
+      "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs": "d06007d6366c56ee4fa5a1dfed25d34a2fc23343e12e221e4abeafbd2abbd288",
+      "crates/decodex-runtime/src/agent/tests.rs": "02e7b3bb4488584083e535f8dac1cfbaabe5f089d34573ab8288481cfe25f5e8",
+      "crates/decodex-runtime/src/agent/tests/external_context.rs": "fde543599f80e53c486ce9910082aa328c71ab17da9a3398efc07f5a8fc1ba6c",
+      "crates/decodex-runtime/src/agent/timeline/summary.rs": "61d1b9d9483098cdebc2de88bee55a5a5a1580e02ebc408b2e4b164c1d75b609"
+    },
+    "retained_checks_rerun": [
+      "account_launch::agent_process::native_tests::context::installed_native_tool_context_survives_restart_without_replay",
+      "account_launch::agent_process::native_tests::archive::installed_native_compressed_archives_preserve_history_restore_and_delete",
+      "agent::tests::external_context::delegated_instructions_keep_tool_authority_on_creation_and_followup",
+      "agent::timeline::summary::tests::summary_recovery_is_read_only_bounded_and_source_checked",
+      "agent::tests::async_answers_target_running_and_idle_workers_and_preserve_sibling_questions",
+      "agent::tests::async_question_answers_survive_replay_and_reopening_without_waking_work",
+      "agent::tests::rejected_or_uncertain_async_answers_keep_question_and_do_not_queue_retry"
+    ],
+    "test_executable_sha256": {
+      "decodex_cli": "592210adbc8cd2aa18704a7269081faa55ed902bff694272deaf77a72dbba64f",
+      "decodex_codex": "c95a09ab7b0427c3f367716e54b58bf626882e0b2e40b5a2de62c9f94d95e942",
+      "decodex_database": "0c69be2562473256dc83f3a8bd38ca8015e140c306234eceef7eef67070dd361",
+      "decodex_gpui": "98616100a0775ca8f395b67d42cd3326d8c7640e12fb0ae1baf07b4ebb598be3",
+      "decodex_protocol": "5e8c3b9d733f81dd726170ec35ae2f2604182ac8506c62a0c6f186aafbed6e38",
+      "decodex_runtime": "e177497b23531d60860b2667d3ddc3c7073dd6160d76f78a4b02ac49223ba605"
+    },
+    "observed": "The signed CLI returned the first worker instruction as its preview. Its summaries retained both task inputs in order before and after restart. Local snapshots showed the follow-up. The model fixture received six requests in total with no replay. A separate local service returned both task previews and their own histories and delivery records on two starts. CLI status omitted task excerpts.",
+    "limits": "Native tests use loopback responses. Desktop tests use simulated conversations. The checks do not establish provider availability or restore untyped historical instructions."
   }
 }

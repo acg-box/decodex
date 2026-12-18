@@ -163,10 +163,12 @@ pub async fn execute(
 		Err(error) => Err(error),
 	};
 	let (document, text, exit_code) = match result {
-		Ok(result) => {
+		Ok(mut result) => {
 			let mut text = String::new();
-			let exit_code = match &result {
+			let exit_code = match &mut result {
 				AgentSnapshotResult::Available(snapshot) => {
+					// Keep task excerpts out of status reports and redirected CLI logs.
+					snapshot.assignment_previews.clear();
 					let _ = writeln!(
 						text,
 						"Agent work: {} items, {} dependencies, {} pending events",

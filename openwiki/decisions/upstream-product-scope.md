@@ -4,6 +4,8 @@ title: "Retained upstream product capabilities"
 description: "Current native integration, account and conversation scope, with excluded duplicate surfaces."
 tags: ["decodex", "architecture"]
 sources:
+  - id: openwiki-source-586227b5591e5f24cdfe6427
+    resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
   - id: openwiki-source-c76550e85b25876b339f9255
@@ -52,8 +54,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_status.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
-  - id: openwiki-source-a5b9d61b2b9a5f7492d602ac
-    resource: repo://automations/upstream/current-review.json
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
     resource: repo://automations/upstream/duty.json
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
@@ -78,12 +78,16 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-e379b8a714d71f87371ae328
     resource: repo://crates/decodex-components/src/plugins.rs
+  - id: openwiki-source-3f3906c6a18399735bd2c213
+    resource: repo://crates/decodex-core/src/conversation.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-0d29990b5fd295fa89a495ad
     resource: repo://crates/decodex-protocol/src/model_catalog.rs
   - id: openwiki-source-84719462dc44acb0bf71023b
     resource: repo://crates/decodex-runtime/src/account_api.rs
+  - id: openwiki-source-a490ea3fbcddb9c007caf196
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
@@ -126,6 +130,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
+  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
+    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
@@ -142,10 +148,12 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
+  - id: openwiki-source-7c1fe4a0f054521cb1d94e08
+    resource: repo://database/src/agent/collaboration.rs
+generated: { by: "codex", at: "2026-12-18T05:39:35.769Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T04:37:25.875Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T05:39:35.769Z
 ---
 
 # Product scope and native ownership
@@ -164,7 +172,7 @@ The default coordination surface uses `work_read` and `work_manage`. Users creat
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
-The current schema and protocol 4.28 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
+The current schema and protocol 4.29 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
 The retained-conversation repair reconciles unassigned native Project membership before input and preserves conflicts for inspection. The current schema retains actual native child-input receipts for Work attribution when native configuration permits nested V2 Code Mode. Recovery joins exact evidence without replay. V1 nesting remains supported; V2 keeps its direct-only default. These are repairs to retained integration contracts. Native Project identity and membership and Decodex Project presentation passed in the separate installed qualification. Official desktop saved-Project/sidebar presentation remains unobserved. See the [canonical contract](project-agent-work.md#qualification-and-evidence-limits).
 
@@ -178,7 +186,15 @@ The selected scope includes three views in the existing desktop:
 - **Collaboration history:** Retain exact local question replies, their delivery and receiving-turn outcome, plus independent contribution cycles and explicit owner assessments. A reply or returned contribution does not establish resolution or complete Work. Missing external reply bodies remain unknown.
 - **Actual usage:** Read known whole-turn token deltas and recorded duration for a persistent Agent or retained Work references. Shared Work references, missing counters and unobserved child usage remain explicit. Linked turns can contain other activity; recorded duration is not Work elapsed time and these values are not a bill.
 
-These views are available through local protocol 4.28 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
+These views are available through local protocol 4.29 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
+
+### Delegated task previews
+
+The [approved task preview](https://github.com/acg-box/decodex/issues/2756) lets users identify assignments across Agents. Decodex shows a short excerpt of the latest confirmed assignment for the current conversation. A peer request must still match its current instruction and receiving turn. The task, Agent name and execution status have separate meanings. The preview cannot accept a contribution or complete a Work.
+
+For a new direct assignment, Decodex marks eligible opening `decodex/work_instruction` text as `delegation`. Codex can show the first such input in a thread preview. If the full and saved pages are unavailable, Decodex shows identified opening instructions as **Task input** in the incomplete summary. The instruction keeps its application authority. A wake, retry, mixed update or mid-turn steer cannot supply this opening prompt. Decodex never resends an instruction to repair history.
+
+Decodex omits recognized credentials from previews and excludes the new excerpts from CLI status output. Ordinary task text can appear before the user opens a chat. See [conversation input and recovery](../workflows/conversations-and-recovery.md) and the [retained contract](../../automations/upstream/retained-contracts.json).
 
 ## Current optional decisions
 
@@ -296,6 +312,8 @@ fixed upstream delta. The [qualification](../../automations/upstream/qualificati
 records the exact signed artifact and named retained consumers. The qualified native
 runtime enables same-process MCP sharing by default and honors its native setting.
 Decodex uses that setting for compatible connections and private legacy fallback.
+The qualification links to the earlier MCP checks. The latest task-preview checks
+cover a separate change and do not repeat those MCP tests.
 Cross-process sharing and Guardian V3 remain deferred at their existing decisions.
 
 ## Native compatibility maintenance

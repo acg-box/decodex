@@ -91,6 +91,7 @@ pub(in crate::shell::agent_surface) struct Item {
 	pub id: String,
 	pub external: Option<decodex_protocol::NativeThreadCandidate>,
 	pub title: String,
+	pub assignment: Option<String>,
 	pub location: String,
 	pub project: Option<String>,
 	pub updated: i64,
