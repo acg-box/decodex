@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e9ee54cac41099595554d7143772da171daf4c5ea2d675577236669480bd458d",
+  "pageVersion": "sha256:74b0cbf8d67b4f5b2390788828fc0bcdf743a00dde774711282147dfd2177381",
   "claims": [
     {
       "id": "claim_b2a02c31d4c84b959a4c49ad2fc064b0",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://site/package.json",
-          "version": "repo-file-v1:sha256:d692d2ef71ff9c5af692adbd4adff51a08554e8b28a29ba26ed7235abe0153be"
+          "version": "repo-file-v1:sha256:ec0ad3490ab37702cd429c8ebe94ca0d7c8bbf6e42e108d9974a4b9cca0986b2"
         }
       ]
     },
@@ -54,11 +54,11 @@
         },
         {
           "resource": "repo://site/package-lock.json",
-          "version": "repo-file-v1:sha256:e757c54318fb9549c3011ae3bdc2a97a210396ec3406c16f6c4db95e21c2bb49"
+          "version": "repo-file-v1:sha256:edf4bddf62519fa2a6a0962be7909382828a57a0e074313624a9f837bbdce301"
         },
         {
           "resource": "repo://site/package.json",
-          "version": "repo-file-v1:sha256:d692d2ef71ff9c5af692adbd4adff51a08554e8b28a29ba26ed7235abe0153be"
+          "version": "repo-file-v1:sha256:ec0ad3490ab37702cd429c8ebe94ca0d7c8bbf6e42e108d9974a4b9cca0986b2"
         }
       ]
     },
@@ -68,11 +68,11 @@
       "evidence": [
         {
           "resource": "repo://Makefile.toml",
-          "version": "repo-file-v1:sha256:87e1915e9fdd86f0e28f4c2593cbda1bc3185d9da1d9b82a2a234e9d03a746f1"
+          "version": "repo-file-v1:sha256:b6c78dc5d0be02f6f37c82c899bd325a2b405c734f64774e6a316e13b7f33ce4"
         },
         {
           "resource": "repo://scripts/audit_node_lock.py",
-          "version": "repo-file-v1:sha256:7d7e4481f613365ce46173c832a594f96192bb19f769e44507a8a73ae54ac75f"
+          "version": "repo-file-v1:sha256:04af0b901580a0e84668686d824592328686fce0e5bba383c993d8a411b7f9ae"
         }
       ]
     },
@@ -90,13 +90,27 @@
         },
         {
           "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:a56486557134cf6e720d5ec4bd3183a7b52e34a97d185f55016cbd7a32a7e462"
+          "version": "repo-file-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95"
+        }
+      ]
+    },
+    {
+      "id": "claim_89ceb847f4e146bcb2e3e3e9d3e1d4be",
+      "statement": "The typecheck task validates the lockfile and runs the site check script, which calls Astro.",
+      "evidence": [
+        {
+          "resource": "repo://Makefile.toml#L87-L91",
+          "version": "repo-lines-v1:sha256:3c89269cda5244c1358f6504cba5261bf899b2d6351488c8b931650230aa367a:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI0Njc5ZTdhOWQxMWQxZmQ1ZmVkY2M2YjJlNWYzZDRlNmI2OTA5NTNjMTk3ZGU1OGRiMWNkMGE3YTk5MDY1ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTBkNzYwOTVhOWNmOWFkYmE4MjU1MjlhODc4YjY4OGM3NmM2M2FlYWYxNWYyNDU4YzBhMzgzNzA0NTJkMTViOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2IwZGFlYjVjMjE0MDYzNTQ1YmE5ZmM3OTFjYTg3MGFlNmU1NzZmZDIxOGI4NWVhMTU0NmMwZTZiNjNjNDAyOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDY2ODJmYWEyYTgxMWVjZTNjODQ3ZmRjYjhhNTE5NTAzMTNhYzFiNDBlMzYzOWUwYmQ4MmI5Y2MwNDc0NDAxZSJ9"
+        },
+        {
+          "resource": "repo://site/package.json#L10-L16",
+          "version": "repo-lines-v1:sha256:6369a073414046df843d8d100cd2d7abaa40a9934043755600aadea5b8fe39c3:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGEyNTNkYTUxOTI0OTQyNDQ4NzRjNDE2ZTQzOTYzZDZlOTRiMzQwY2ZmMWY0MTYzMWRlOWE5NjUwMTQ2NDBlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzdhZDQ1MGQwYTdkYjFmNTIzNWZiZDNiYzVhMjdjNjk4MjRmYjc1OGViZmI0ZDVkNjg4NTYzMWFmMDliZGFiMyJ9"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-03T18:23:39.894Z"
+    "by": "openwiki/0.10.0",
+    "at": "2026-12-18T09:51:51.891Z"
   }
 }

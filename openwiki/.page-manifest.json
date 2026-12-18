@@ -100,11 +100,11 @@
       "completedRunId": "957e1b8b-b0a1-456e-be0a-b196c4e1a085"
     },
     "/openwiki/integrations/radar-publisher-site.md": {
-      "gitHead": "6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0",
-      "sourceFingerprint": "sha256:a204a356359944dbdb1b03d05af8326a1d13e4f237d7670248f5b94d17078735",
-      "pageVersion": "sha256:e9ee54cac41099595554d7143772da171daf4c5ea2d675577236669480bd458d",
+      "pageVersion": "sha256:74b0cbf8d67b4f5b2390788828fc0bcdf743a00dde774711282147dfd2177381",
       "completedBy": "codex",
-      "completedRunId": "957e1b8b-b0a1-456e-be0a-b196c4e1a085"
+      "completedRunId": "451cf687-f5fa-4530-9ffb-10dbc0cfea11",
+      "gitHead": "2dd048953223791a6f4b9c62775996dcb53434ef",
+      "sourceFingerprint": "sha256:05b4944632d12efda60d7ab1028e0caed52a0beacbb4fd81dad9e8b49b935239"
     },
     "/openwiki/integrations/subscription-voice.md": {
       "gitHead": "b64a157d1f7a4b6bdd260974e512cc3418c3d707",
@@ -135,11 +135,11 @@
       "completedRunId": "0df12911-2b7d-4597-b9a9-b446bd9d220a"
     },
     "/openwiki/operations/commands-and-validation.md": {
-      "pageVersion": "sha256:2fc04ebd142d8bae16905f4553ae5b93fedbcc3cbfb20157e67c37a3e62bd5d0",
+      "pageVersion": "sha256:7b4a7faa0fce72bc34ca84f2cba064bb06725357ca2d1701ea5a945e6e6e97d0",
       "completedBy": "codex",
-      "completedRunId": "01c7a6fc-15b8-41fe-8d28-1577a274d2ff",
-      "gitHead": "5749449e0f470fe0b0a2b7987ff4887f15397296",
-      "sourceFingerprint": "sha256:541809c28d27b6232daa0e9b370c8d36d7a4a3e72a9dcf5e52576a7bf9c331ab"
+      "completedRunId": "451cf687-f5fa-4530-9ffb-10dbc0cfea11",
+      "gitHead": "2dd048953223791a6f4b9c62775996dcb53434ef",
+      "sourceFingerprint": "sha256:05b4944632d12efda60d7ab1028e0caed52a0beacbb4fd81dad9e8b49b935239"
     },
     "/openwiki/operations/local-database.md": {
       "gitHead": "c8f860d25e17e29aceeb2d9db00c316b5e851791",
@@ -233,11 +233,11 @@
       "completedRunId": "446a8a3f-6d00-456b-8817-b4bfbc5a0ae8"
     },
     "/openwiki/workflows/conversations-and-recovery.md": {
+      "gitHead": "5749449e0f470fe0b0a2b7987ff4887f15397296",
+      "sourceFingerprint": "sha256:541809c28d27b6232daa0e9b370c8d36d7a4a3e72a9dcf5e52576a7bf9c331ab",
       "pageVersion": "sha256:ea83826137e4b99726611aa635050b5987bd962f2389c90da23aca73ca8a2d5b",
       "completedBy": "codex",
-      "completedRunId": "01c7a6fc-15b8-41fe-8d28-1577a274d2ff",
-      "gitHead": "5749449e0f470fe0b0a2b7987ff4887f15397296",
-      "sourceFingerprint": "sha256:541809c28d27b6232daa0e9b370c8d36d7a4a3e72a9dcf5e52576a7bf9c331ab"
+      "completedRunId": "01c7a6fc-15b8-41fe-8d28-1577a274d2ff"
     },
     "/openwiki/workflows/models-and-settings.md": {
       "gitHead": "4e8db0e4c4b8e62d9a9badd68db1a26bb0b4195a",
