@@ -23,11 +23,11 @@ use decodex_codex::{
 	Capability,
 	app_server_client::{ServerEvent, ThreadArchiveState},
 };
-use decodex_core::{BlobStore, DecodexRoot, StorageError};
+use decodex_core::{BlobStore, DecodexRoot, ServerIdentity, StorageError};
 use decodex_protocol::{
 	AppServerCapability, CodexDiagnosticIssue, DoctorEvidence, DoctorIssue, DoctorStatus,
 };
-use model::{ARCHIVE, DELEGATE, PROVIDER, REPLY};
+use model::{ARCHIVE, DELEGATE, REPLY};
 
 type Outcome = Result<(), CodexDiagnosticIssue>;
 
@@ -82,8 +82,8 @@ struct NativeTests {
 }
 
 // Do not send any input if the host selected a different provider or project.
-fn sample_thread<'a>(thread: &'a Value, home: &Path) -> Option<&'a str> {
-	if thread["modelProvider"] != PROVIDER || Path::new(thread["cwd"].as_str()?) != home {
+fn sample_thread<'a>(thread: &'a Value, home: &Path, provider: &str) -> Option<&'a str> {
+	if thread["modelProvider"] != provider || Path::new(thread["cwd"].as_str()?) != home {
 		return None;
 	}
 
@@ -159,15 +159,16 @@ async fn isolated(
 		.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
 	let port =
 		listener.local_addr().map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?.port();
-	let (dir, home, command) = task::spawn_blocking(move || {
+	let (dir, home, command, session) = task::spawn_blocking(move || {
 		let dir = tempfile::tempdir().ok()?;
 		let home = dir.path().canonicalize().ok()?;
+		let session = ServerIdentity::generate().ok()?;
 
-		fs::write(home.join("config.toml"), model::config(port)).ok()?;
+		fs::write(home.join("config.toml"), model::config(port, &session)).ok()?;
 
 		let command = profile.diagnostic_command(&home).ok()?;
 
-		Some((dir, home, command))
+		Some((dir, home, command, session))
 	})
 	.await
 	.ok()
@@ -182,7 +183,7 @@ async fn isolated(
 		child.stdin.take().ok_or(CodexDiagnosticIssue::ConnectionUnavailable)?,
 	);
 	let result = tokio::select! {
-		_ = model::serve(listener) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
+		_ = model::serve(listener, session) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
 		result = exercise(&client, &mut events, &home, archive, collaboration) => result,
 	};
 	// Reap this specific child before disposing of its home. Cancellation also
@@ -239,20 +240,22 @@ async fn bounded(test: impl Future<Output = Result<(), ClientError>>) -> Outcome
 async fn start(
 	client: &AppServerClient,
 	home: &Path,
-	input: &str,
+	provider: &str,
 ) -> Result<(String, String), ClientError> {
 	let thread = client
 		.thread_start(serde_json::json!({
 			"cwd": home,
 			"historyMode": "paginated",
-			"modelProvider": PROVIDER,
+			"modelProvider": provider,
 			"approvalPolicy": "never",
 			"sandbox": "read-only"
 		}))
 		.await?;
-	let id = sample_thread(&thread, home).ok_or(ClientError::InvalidFrame)?;
+	let id = sample_thread(&thread, home, provider).ok_or(ClientError::InvalidFrame)?;
 	let started = client
-		.turn_start(serde_json::json!({"threadId":id,"input":[{"type":"text","text":input}]}))
+		.turn_start(
+			serde_json::json!({"threadId":id,"input":[{"type":"text","text":"Decodex local sample"}]}),
+		)
 		.await?;
 	let turn = started["turn"]["id"].as_str().ok_or(ClientError::InvalidFrame)?;
 
@@ -386,15 +389,15 @@ mod tests {
 	fn only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input() {
 		let home = Path::new("/fixture");
 		let mut reply = serde_json::json!({
-			"cwd": "/fixture", "modelProvider": "diagnostic", "thread": {"id":"sample"}
+			"cwd": "/fixture", "modelProvider": "diagnostic_archive", "thread": {"id":"sample"}
 		});
 
-		assert_eq!(simulations::sample_thread(&reply, home), Some("sample"));
-		assert!(simulations::sample_thread(&reply, Path::new("/other")).is_none());
+		assert_eq!(simulations::sample_thread(&reply, home, model::ARCHIVE), Some("sample"));
+		assert!(simulations::sample_thread(&reply, Path::new("/other"), model::ARCHIVE).is_none());
 
-		reply["modelProvider"] = serde_json::json!("unexpected");
+		reply["modelProvider"] = serde_json::json!("diagnostic_delegate");
 
-		assert!(simulations::sample_thread(&reply, home).is_none());
+		assert!(simulations::sample_thread(&reply, home, model::ARCHIVE).is_none());
 	}
 
 	#[test]
