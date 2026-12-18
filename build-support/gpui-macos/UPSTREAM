@@ -1,4 +1,4 @@
-Source: https://github.com/zed-industries/zed/tree/0df3247a974614936f54feb8eab682ba61ced894/crates/gpui_macos
+Source: https://github.com/zed-industries/zed/tree/b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df/crates/gpui_macos
 License: Apache-2.0. See LICENSE-APACHE.
 
 The standalone manifest keeps the other GPUI packages at the same upstream

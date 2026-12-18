@@ -329,7 +329,7 @@ async fn gather_audio_offer(
 	peer: &Peer,
 	#[cfg(test)] offer_pause: Option<OfferPause>,
 ) -> Result<String, RtcError> {
-	let options = || OfferOptions { offer_to_receive_audio: true, ..Default::default() };
+	let options = || OfferOptions { offer_to_receive_audio: Some(true), ..Default::default() };
 	let offer = peer.0.create_offer(options()).await?;
 
 	#[cfg(test)]

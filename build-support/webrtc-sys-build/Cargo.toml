@@ -3,7 +3,7 @@ edition = "2024"
 license = "GPL-3.0-only"
 name    = "webrtc-sys-build"
 publish = false
-version = "0.3.21"
+version = "0.3.22"
 
 [dependencies]
 decodex-webrtc-build = { version = "~0.2", path = "../../crates/decodex-webrtc-build" }

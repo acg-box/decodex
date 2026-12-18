@@ -74,7 +74,7 @@ impl SqliteStore {
 				)
 				.map_err(|error| match error {
 					Error::SqliteFailure(inner, _)
-						if inner.extended_code == SQLITE_CONSTRAINT_UNIQUE =>
+						if inner.extended_code.get() == SQLITE_CONSTRAINT_UNIQUE =>
 						DatabaseError::Conflict,
 					_ => error::sqlite_error(error),
 				})?;
