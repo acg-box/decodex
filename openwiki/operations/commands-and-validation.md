@@ -160,10 +160,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T15:30:17.792Z" }
+generated: { by: "codex", at: "2026-12-18T16:00:28.994Z" }
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T15:30:17.792Z
+    at: 2026-12-18T16:00:28.994Z
 ---
 
 
@@ -561,7 +561,7 @@ The search has up to 10 seconds. Each other read on the active Codex session has
 
 In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. Decodex checks the required EGM plugin. An optional plugin can be off. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
 
-The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
+The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. The local simulator selects a fixed reply from the test address and step. It does not read message text. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
 
 In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
 
