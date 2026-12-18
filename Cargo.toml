@@ -43,7 +43,6 @@ caseless               = { version = "~0.2" }
 clap                   = { version = "~4.6", features = ["derive"] }
 color-eyre             = { version = "~0.6" }
 core-foundation        = { version = "~0.10" }
-fs2                    = { version = "~0.4" }
 futures-util           = { version = "~0.3" }
 getrandom              = { version = "~0.4" }
 gpui                   = { version = "~0.2", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false, features = ["profiler"] }

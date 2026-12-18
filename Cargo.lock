@@ -1633,7 +1633,6 @@ name = "decodex-webrtc-build"
 version = "0.2.0"
 dependencies = [
  "anyhow",
- "fs2",
  "reqwest 0.13.5",
  "sha2 0.11.1",
  "tempfile",
