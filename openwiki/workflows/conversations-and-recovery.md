@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-17T20:36:51.372Z
+    at: 2026-12-18T05:39:35.769Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_async_questions.rs
   - id: openwiki-source-bf03f317e64cfefd11f6ea83
     resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
+  - id: openwiki-source-4f748464984e05f0240896f2
+    resource: repo://apps/decodex-gpui/src/agent_command_palette_tests.rs
   - id: openwiki-source-48758ba7d154c82885281d2c
     resource: repo://apps/decodex-gpui/src/agent_composer.rs
   - id: openwiki-source-d56ea7499f2ed784b1b6c970
@@ -43,6 +45,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-3664c9b8790465805ef686fd
     resource: repo://apps/decodex-gpui/src/agent_navigation_actions.rs
+  - id: openwiki-source-541c96314da57ad5afa1835e
+    resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
   - id: openwiki-source-6a1c55b61be8ac251a493046
     resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
@@ -83,10 +87,14 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_timeline_inputs.rs
   - id: openwiki-source-1849030b658783d8ea0855b0
     resource: repo://apps/decodex-gpui/src/agent_timeline_receipts.rs
+  - id: openwiki-source-73d67d21d29d49e7272436e0
+    resource: repo://apps/decodex-gpui/src/agent_timeline_render.rs
   - id: openwiki-source-691432bb61082c358b6f9c24
     resource: repo://apps/decodex-gpui/src/agent_timeline.rs
   - id: openwiki-source-5606e779f593d160176b0a27
     resource: repo://apps/decodex-gpui/src/agent_transcript.rs
+  - id: openwiki-source-28bed4ab59e05dbf07917451
+    resource: repo://apps/decodex-gpui/src/agent_work_board.rs
   - id: openwiki-source-3fa6d6c49e3542409542045b
     resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
   - id: openwiki-source-5d032c6be684964aa2c401fa
@@ -121,16 +129,24 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-3f3906c6a18399735bd2c213
+    resource: repo://crates/decodex-core/src/conversation.rs
   - id: openwiki-source-67a8dd518ed404cf3556afd6
     resource: repo://crates/decodex-protocol/src/agent_questions.rs
+  - id: openwiki-source-eccf08613126ff810078b520
+    resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-c01ab8da738707861c64c143
     resource: repo://crates/decodex-protocol/src/desktop_message_delivery.rs
+  - id: openwiki-source-0e388e008b549ea179c5abe6
+    resource: repo://crates/decodex-protocol/src/native_agents.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_archive_tests.rs
   - id: openwiki-source-9e21e877b2d7ad96b0a4d637
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_capacity_tests.rs
+  - id: openwiki-source-a490ea3fbcddb9c007caf196
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
@@ -177,6 +193,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-a4c75938a6b0995e02960ba0
     resource: repo://crates/decodex-runtime/src/agent/tests/unsent_input.rs
+  - id: openwiki-source-64d7588c1af50398568a792e
+    resource: repo://crates/decodex-runtime/src/agent/timeline.rs
+  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
+    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-88b81a215b1bac061dad80ec
@@ -191,13 +211,15 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-dd880acfb699314e78cc9985
     resource: repo://database/src/agent/archive.rs
+  - id: openwiki-source-7c1fe4a0f054521cb1d94e08
+    resource: repo://database/src/agent/collaboration.rs
   - id: openwiki-source-86596187dc9df4e756031ef3
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
+generated: { by: "codex", at: "2026-12-18T05:39:35.769Z" }
 ---
 
 # Conversation input, history and recovery
@@ -217,6 +239,14 @@ Each user-created Agent has one current native conversation. It can own several 
 The canonical tool revision uses Work business commands and native Subagents. Ordinary input retains its native conversation and recorded tool set. The selected Assistant can instead use the safe fresh-context lifecycle described above. A new local tool revision does not replace that conversation. The runtime checks the capabilities of the bound native context before it uses versioned tools. Old parent identifiers do not grant another persistent Agent input or private-history authority.
 
 Work Results and command receipts are separate from the conversation's latest reply. Restored pending evidence remains awaiting the owner assessment. A requirement change rejects old completion; a pause stays effective after restart. Native continuation and exact terminal readback remain native-owned, with V1 native wait and qualified V2 idle wake limits in the [acceptance record](../testing/upstream-acceptance-boundaries.md).
+
+### Find an Agent by assignment
+
+Use the expanded sidebar or the conversation browser to read a short task below the conversation title. For example, if Iris checks inventory and Mira checks invoices, press **Command-K**, type **invoices**, then press **Return** to open Mira's conversation. The preview also helps identify the task in the relationship graph. Check the separate status to see if the Agent needs attention.
+
+For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
+
+The list shows up to 120 characters of task text. Decodex omits recognized credentials and can omit the preview to keep the full conversation list within its size limit. Treat ordinary task wording as visible before the chat opens.
 
 ## Drafts and uncertain outcomes
 
@@ -331,7 +361,9 @@ Unfinished edit entries and Refresh conversation live in Details. The normal tim
 
 ## History and rendering
 
-Native conversation history is the single transcript view. A failed native read keeps its explicit unavailable state; it does not reveal a separate local execution transcript. Pending unsent input and unfinished output can still show their current operational status.
+Native history supplies the transcript. If the initial timeline cannot load, Decodex tries saved native items, then a read-only summary of up to 100 recent turns. The summary shows available prompts and final replies. It omits intermediate activity. If all reads fail, history stays unavailable. Pending input and unfinished output can still show their delivery status.
+
+A recovered **Task input** is an instruction from an Agent. For example, a request to check supplies for 30 people explains a reply that five containers are missing. Only a new, identified assignment at the start of a turn qualifies. Older instructions without the native marker and peer wake notifications can be absent. Reading the summary does not resend a request or change the Work.
 
 Current native timeline readers preserve complete selected items through paging. Large approvals, long tool output, unfinished answers, native image references and public reasoning must not become fabricated complete text. Optional math, Mermaid, weather and rich previews keep source access and literal fallback. A historical opaque media reference does not prove the underlying media is currently available.
 

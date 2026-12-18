@@ -4,8 +4,8 @@ title: "OpenWiki quickstart"
 description: "Task entrypoints for current native conversations, account routing, product scope and evidence."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T04:37:25.875Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T05:39:35.769Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -19,6 +19,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_collaboration_tests.rs
   - id: openwiki-source-2a6989c7fa25b9681df71f95
     resource: repo://apps/decodex-gpui/src/agent_collaboration.rs
+  - id: openwiki-source-36b7f34eeb55f2eec55e903d
+    resource: repo://apps/decodex-gpui/src/agent_command_palette.rs
   - id: openwiki-source-48758ba7d154c82885281d2c
     resource: repo://apps/decodex-gpui/src/agent_composer.rs
   - id: openwiki-source-c76550e85b25876b339f9255
@@ -65,6 +67,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_text_selection.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
     resource: repo://apps/decodex-gpui/src/agent_timeline_find.rs
+  - id: openwiki-source-73d67d21d29d49e7272436e0
+    resource: repo://apps/decodex-gpui/src/agent_timeline_render.rs
   - id: openwiki-source-51a4755f3c4ddd78511e5c8e
     resource: repo://apps/decodex-gpui/src/agent_tree.rs
   - id: openwiki-source-40c9c6a55485557343853517
@@ -137,6 +141,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
+    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-eefcc1937d138170352d73d0
     resource: repo://crates/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-a67672a943dfe221574b2501
@@ -153,7 +159,7 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
+generated: { by: "codex", at: "2026-12-18T05:39:35.769Z" }
 ---
 
 # OpenWiki quickstart
@@ -210,6 +216,8 @@ Select response text and choose **Ask in side chat**, or click the question acti
 
 ## Find and reconnect
 
+To find who received a task, check the line below each title in the expanded sidebar. Press **Command-K** and search for words from the [assignment preview](workflows/conversations-and-recovery.md#find-an-agent-by-assignment). Use the separate status to check progress. A limited history can show **Task input** above the final reply even when intermediate activity is unavailable.
+
 Use **Cmd-F** or the conversation header's search control to find loaded conversation text, including folded activity. Choose **Search earlier activity** to extend the timeline or **More matches** to read another page of native message results. Shortened output remains incomplete. The current match keeps its text revision during refresh and resize. See [Find and saved-send recovery](workflows/conversations-and-recovery.md#find-conversation-text) for keyboard ownership and the live never-dispatched reconnect slot. Ordinary offline drafts and uncertain deliveries are not automatically sent.
 
 Choose **Show in conversation** in a tool detail to locate a loaded message or read its unloaded native history in the main transcript. The history window has native earlier/later pages and a fixed **Return to conversation** action. **Related conversations** in Resources uses registered resource identities, archive filtering and native paging. It opens existing local conversations or copies an unmanaged native reference. It does not scan historical uploads. See [history and resource lookup](workflows/conversations-and-recovery.md#read-items-near-a-known-message).
@@ -258,7 +266,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 ## Current boundaries
 
 - `decodex serve` is the service and SQLite product-state owner. GPUI and CLI use typed local clients. The bundled helper is `decodex`, not `decodexd`.
-- The current local formats are protocol 4.28, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The current local formats are protocol 4.29, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
 - The Agent graph presents work relationships; the right Collaboration panel keeps recorded exchanges and pending response requests visible across chats. Expanding an exchange preserves the active chat and draft. Historical Factory diagrams do not define the current desktop.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - Account Route is synchronous and service-owned. Shared-auth liveness, exact source identity and readback govern completion. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
