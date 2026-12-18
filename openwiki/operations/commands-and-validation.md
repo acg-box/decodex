@@ -124,6 +124,8 @@ sources:
     resource: repo://Makefile.toml
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
     resource: repo://rust-toolchain.toml
+  - id: openwiki-source-71e5c6c8f7942137cf8d519e
+    resource: repo://scripts/lint_rust_workspace.py
   - id: openwiki-source-e8c30c6f5849a5077d7b4aa5
     resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-8341ffcf9eaf781ab2d51b69
@@ -144,16 +146,16 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T07:35:16.788Z" }
+generated: { by: "codex", at: "2026-12-18T09:51:51.891Z" }
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T07:35:16.788Z
+    at: 2026-12-18T09:51:51.891Z
 ---
 
 
 # Commands and validation
 
-Use the smallest check that proves the changed contract. Broaden testing for shared runtime, protocol, database or packaging changes. The repository uses stable Rust for builds and tests; formatting uses the unversioned `nightly` channel selected by `Makefile.toml`. Do not select numbered compiler versions or dated nightly versions. Run `cargo make fmt-rust` to format and `cargo make fmt-rust-check` to check formatting.
+Choose the smallest check that covers the change. Include related tests for shared runtime, protocol, database or packaging changes. Use the stable Rust channel for builds and tests. `cargo make fmt` uses nightly rustfmt for Rust and Taplo for tracked TOML. Do not pin a compiler or nightly date.
 
 ## Source and runtime owners
 
@@ -385,7 +387,7 @@ cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-feat
 cargo +stable nextest run --locked --workspace --all-targets --all-features   --test-threads 4 --no-fail-fast
 python3 -m unittest tests/scripts/test_vnext_architecture.py tests/scripts/test_account_login_architecture.py tests/scripts/test_gate_contract.py tests/scripts/test_vstyle_audit.py
 python3 scripts/vnext/local_database_gate.py
-cargo make fmt-rust-check
+cargo make fmt
 ```
 
 The qualification passed 2,998 workspace tests with 1,222 skipped, two exact-artifact native tests, four selected UI tests and 28 Python tests. The workspace run preceded one added memory copy/display test; the later four-test UI selection includes that test. Both selected native and UI cohorts had zero unmatched selectors. Strict Clippy passed for the five changed packages with the repository warning policy. Formatting passed. The database gate passed schema59 with 90 tables after its inventory was aligned with the existing Rust migration ledger; this change adds no migration.
@@ -575,7 +577,7 @@ cargo +stable test -p radar
 cargo +stable test -p decodex-publisher
 ```
 
-Makefile.toml owns the complete gate and tool-specific formatter/linter settings. Use repository lockfiles and already-managed tools. A missing prerequisite is not a source defect and does not authorize arbitrary toolchain replacement.
+Run `cargo make lint` to apply Clippy fixes package by package and run strict `vstyle tune`. Run `cargo make fmt` to format files. Run `cargo make test` for repository tests. `cargo make check` also runs the Node audit, build, site type check and Rust compilation check before these three tasks. Review the diff before you commit. Use `cargo make check-deps` for a separate dependency review. Use the repository lockfiles and managed tools. A missing prerequisite does not authorize a toolchain change.
 
 The automation test task uses the managed Node version from `site/.nvmrc` and runs checkpoint behavior regressions before the existing portfolio tests. It checks contiguous publication, stale input, exact replay, explicit archival and read-only inspection. Use the [checkpoint publisher](codex-upstream-autopilot.md#publish-a-checkpoint) for native state changes. Automation-control changes need these affected checks, not a Codex build or app/provider suite.
 

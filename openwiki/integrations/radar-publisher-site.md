@@ -31,10 +31,10 @@ sources:
     resource: repo://site/package-lock.json
   - id: openwiki-source-cb47fe9c0d47072a7555387e
     resource: repo://site/package.json
-generated: { by: "codex", at: "2026-11-03T15:54:13.719Z" }
+generated: { by: "codex", at: "2026-12-18T09:51:51.891Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-03T18:23:39.894Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T09:51:51.891Z
 ---
 
 > Current boundary rechecked: Radar and Publisher remain auxiliary CLIs in the Rust workspace. The retirement of built-in repository/PR orchestration does not remove these tools or grant them Chief product-state authority. Checked-in automation definitions are desired state, not proof that a host scheduler is running. See [Wiki maintenance](../operations/wiki-maintenance.md) for documentation freshness.
@@ -138,8 +138,8 @@ graph. Historical dependency execution is retained in the `workspace_dependencie
 receipt in the [evidence index](../../automations/upstream/retained-evidence.json).
 The current Codex runtime qualification has a narrower scope.
 
-Run `cargo +stable make audit-node`, `cargo +stable make build-node` and
-`cargo +stable make check-node` from the repository root. Acquisition disables
+Run `cargo make audit-node`, `cargo make build-node` and `cargo make typecheck`
+from the repository root. The type check runs `astro check` in `site/`. Acquisition disables
 install scripts. The audit checks registry identities, integrity, the reviewed
 native-package set, installed script metadata, signatures and available
 attestations. A dependency update must preserve these checks.
