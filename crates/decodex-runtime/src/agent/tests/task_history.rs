@@ -120,6 +120,9 @@ async fn upgraded_manager_can_read_previous_thread_after_store_reopen() {
 
 	agent.store = SqliteStore::open(&root.paths()).unwrap();
 
+	let scope = agent.store.agent_history_scope("agent".into()).await.unwrap();
+	assert_eq!(scope["historic-new-thread"], "agent");
+	assert_eq!(scope["opaque thread/1"], "agent");
 	let page = agent
 		.read_work_history(
 			&current,
@@ -332,12 +335,12 @@ async fn stale_reference_and_old_running_tools_reject_before_native_steer() {
 
 #[tokio::test]
 async fn native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources() {
-	let history = serde_json::json!({"_search":{"data":[
+	let history = serde_json::json!({"_threadCatalog":[{"id":"opaque thread/1","historyMode":"legacy"}],"_search":{"data":[
 		{"thread":{"id":"opaque thread/1","name":"Root"},"snippet":"matched body"},
 		{"thread":{"id":"foreign-thread","name":"PRIVATE_TITLE"},"snippet":"PRIVATE_BODY"}
 
-	],"nextCursor":"more"},"_occurrences":{"data":[{"turnId":"turn-hit","itemId":"item-hit",
-		"snippet":"matched body","snippetMatchRange":{"start":0,"end":7},"turnCursor":"exact-turn"}],"nextCursor":null}});
+	],"nextCursor":"more"},"_occurrences":{"opaque thread/1":{"data":[{"turnId":"turn-hit","itemId":"item-hit",
+		"snippet":"matched body","snippetMatchRange":{"start":0,"end":7},"turnCursor":"exact-turn"}],"nextCursor":null}}});
 	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
 	let manager = agent.start_agent("agent", "Coordinate").await.unwrap();
 
@@ -367,10 +370,12 @@ async fn native_search_filters_foreign_work_and_preserves_cursor_and_exact_sourc
 
 	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
 
-	assert_eq!(requests.len(), 2);
-	assert_eq!(requests[0]["method"], "thread/search");
+	assert_eq!(requests.len(), 3);
+	assert_eq!(requests[0]["method"], "thread/list");
 	assert_eq!(requests[0]["params"]["archived"], true);
-	assert_eq!(requests[1]["method"], "thread/searchOccurrences");
+	assert_eq!(requests[1]["method"], "thread/search");
+	assert_eq!(requests[1]["params"]["archived"], true);
+	assert_eq!(requests[2]["method"], "thread/searchOccurrences");
 	assert_eq!(
 		agent.store.get_agent_work_item("agent".into()).await.unwrap().active_turn_id,
 		manager.active_turn_id
@@ -431,4 +436,329 @@ async fn native_occurrence_search_rejects_foreign_scope_before_rpc() {
 			.is_err()
 	);
 	assert!(sent.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn manager_search_checks_only_its_own_threads_before_reading_messages() {
+	use serde_json::json;
+	let history = json!({
+		"_threadCatalog":[
+			{"id":"opaque thread/2","historyMode":"paginated","name":"Invoices","recencyAt":2},
+			{"id":"opaque thread/1","historyMode":"paginated","recencyAt":1}
+		],
+		"_search":{"data":[{"thread":{"id":"foreign","name":"PRIVATE"},"snippet":"PRIVATE"}],"nextCursor":"more"},
+		"_occurrences":{
+			"opaque thread/2":{"data":[{"turnId":"turn","itemId":"message","turnCursor":"turn-here","snippet":"核对发票"}],"nextCursor":"more-in-same-thread"},
+			"opaque thread/1":{"data":[],"nextCursor":null}
+		}
+	});
+	let (mut agent, mut sent, _dir) = tests::fixture_with_history(history).await;
+	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+	agent.create_worker("lead", "check", "Verify").await.unwrap();
+	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	agent.create_worker("other", "foreign", "Private").await.unwrap();
+	while sent.try_recv().is_ok() {}
+	let result = agent.read_work_history(&manager, &json!({"searchTerm":"发票"})).await.unwrap();
+	assert_eq!(
+		result["matches"],
+		json!([{"workId":"check","threadId":"opaque thread/2","title":"Invoices","snippet":"核对发票","sourceUrl":"codex://threads/opaque%20thread%2F2"}])
+	);
+	assert_eq!(result["nextCursor"], Value::Null);
+	let all: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
+	assert_eq!(all.len(), 3);
+	assert_eq!(all[0]["method"], "thread/list");
+	let list = &all[0]["params"];
+	assert_eq!(list["includedThreadIds"], json!(["opaque thread/1", "opaque thread/2"]));
+	assert_eq!(list["useStateDbOnly"], true);
+	assert_eq!(list["modelProviders"], json!([]));
+	assert_eq!(list["archived"], false);
+	assert_eq!(list["sortKey"], "recency_at");
+	assert!(all[1..].iter().all(|request| request["method"] == "thread/searchOccurrences"
+		&& request["params"]["limit"] == 1
+		&& request["params"]["searchTerm"] == "发票"));
+	assert!(!json!(all).to_string().contains("opaque thread/3"));
+	assert!(!json!(all).to_string().contains("opaque thread/4"));
+}
+
+#[tokio::test]
+async fn invalid_catalog_never_triggers_a_message_read() {
+	use serde_json::json;
+
+	let row = json!({"id":"opaque thread/1","historyMode":"paginated","recencyAt":1});
+	for catalog in
+		[json!([{"id":"foreign","historyMode":"paginated","recencyAt":1}]), json!([row, row])]
+	{
+		let (mut agent, mut sent, _dir) =
+			tests::fixture_with_history(json!({"_threadCatalog":catalog})).await;
+		let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+		agent.create_worker("lead", "check", "Verify").await.unwrap();
+		while sent.try_recv().is_ok() {}
+		assert!(agent.read_work_history(&manager, &json!({"searchTerm":"invoice"})).await.is_err());
+		assert_eq!(sent.try_recv().unwrap()["method"], "thread/list");
+		assert!(sent.try_recv().is_err());
+	}
+}
+
+#[tokio::test]
+async fn bulk_history_scope_stops_at_managers_and_keeps_exact_grants() {
+	use decodex_core::work::ThreadRegistration;
+	let (mut agent, _sent, _d) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+	agent.create_worker("lead", "own", "Review").await.unwrap();
+	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	let target = agent.create_worker("other", "foreign", "Review privately").await.unwrap();
+	agent
+		.store
+		.register_native_thread(
+			"owned-chat".into(),
+			"Adopted".into(),
+			ThreadRegistration::Assign { agent_id: "lead".into() },
+		)
+		.await
+		.unwrap();
+	let reference = serde_json::json!({"text":"Review","source":"user","options":{"taskReferences":[
+	  {"workId":"foreign","threadId":target.codex_thread_id,"title":"Selected task"}
+	]}});
+	let event = agent
+		.store
+		.begin_agent_steer(
+			"lead".into(),
+			manager.active_turn_id.unwrap(),
+			"ref".into(),
+			reference.to_string(),
+		)
+		.await
+		.unwrap();
+	let scope = || agent.store.agent_history_scope("lead".into());
+	let mut permitted = std::collections::BTreeMap::from([
+		("opaque thread/1".into(), "lead".into()),
+		("opaque thread/2".into(), "own".into()),
+		("owned-chat".into(), "owned-chat".into()),
+	]);
+	assert_eq!(scope().await.unwrap(), permitted);
+	assert!(agent.store.agent_history_scope("own".into()).await.unwrap().is_empty());
+	agent.store.finish_agent_steer(event, true).await.unwrap();
+	permitted.insert(target.codex_thread_id.unwrap(), "foreign".into());
+	assert_eq!(scope().await.unwrap(), permitted);
+	for (thread, work) in permitted {
+		let binding = agent
+			.store
+			.agent_history_binding("lead".into(), work.clone(), thread)
+			.await
+			.unwrap()
+			.unwrap();
+		assert_eq!(binding.owned, matches!(work.as_str(), "lead" | "own"));
+	}
+}
+
+#[tokio::test]
+async fn scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids() {
+	use decodex_core::work::ThreadRegistration;
+	use serde_json::json;
+	use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+	let (mut agent, _sent, _directory) = tests::fixture().await;
+	let manager = agent
+		.store
+		.register_native_thread("t000".into(), "Lead".into(), ThreadRegistration::Promote {})
+		.await
+		.unwrap();
+	for i in 1..103 {
+		agent
+			.store
+			.register_native_thread(
+				format!("t{i:03}"),
+				"Task".into(),
+				ThreadRegistration::Assign { agent_id: manager.id.clone() },
+			)
+			.await
+			.unwrap();
+	}
+	let (client, server) = tokio::io::duplex(65_536);
+	let (r, w) = tokio::io::split(client);
+	let (client, _events) = tests::AppServerClient::from_io(r, w);
+	agent.client = client;
+	let mut matched = vec![];
+	// Hold each group until four reads arrive. Reply in reverse order.
+	let counter = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let sent = counter.clone();
+	let responder = tokio::spawn(async move {
+		let (r, mut w) = tokio::io::split(server);
+		let mut lines = BufReader::new(r).lines();
+		let mut pending = Vec::new();
+		while let Some(line) = lines.next_line().await.unwrap() {
+			let request: Value = serde_json::from_str(&line).unwrap();
+			let p = &request["params"];
+			let value = match request["method"].as_str().unwrap() {
+				"thread/list" => {
+					let ids = p["includedThreadIds"].as_array().unwrap();
+					assert!(ids.len() <= 100);
+					let mut rows: Vec<_> = ids
+						.iter()
+						.rev()
+						.map(|id| {
+							let n = id.as_str().unwrap()[1..].parse::<usize>().unwrap();
+							let recency =
+								if n == 0 && sent.load(std::sync::atomic::Ordering::SeqCst) >= 20 {
+									104
+								} else {
+									n
+								};
+							json!({"id":id,"recencyAt":recency,"historyMode":"paginated"})
+						})
+						.collect();
+					// A reply moves an unread thread to the front after page one.
+					rows.sort_by_key(|row| std::cmp::Reverse(row["recencyAt"].as_u64().unwrap()));
+					json!({"data":rows,"nextCursor":null})
+				},
+				"thread/searchOccurrences" => {
+					assert_eq!(p["limit"], 1);
+					let n = sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+					pending.push(json!({"id":request["id"],"result":{"data":[{"turnId":"t","itemId":"i","turnCursor":"t","snippet":p["threadId"]}],"nextCursor":null}}));
+					if pending.len() < 4 && n < 103 {
+						continue;
+					}
+					while let Some(reply) = pending.pop() {
+						w.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+					}
+					continue;
+				},
+				_ => panic!("unexpected history request"),
+			};
+			let response = json!({"id":request["id"],"result":value});
+			w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+		}
+	});
+	let mut args = json!({"searchTerm":"invoice"});
+	for page in 0..6 {
+		let result = agent.read_work_history(&manager, &args).await.unwrap();
+		let hits = result["matches"].as_array().unwrap();
+		assert_eq!(hits.len(), if page == 5 { 3 } else { 20 });
+		for hit in hits {
+			assert_eq!(hit["threadId"], hit["snippet"]);
+			matched.push(hit["threadId"].as_str().unwrap().to_owned());
+		}
+		args["cursor"] = result["nextCursor"].clone();
+		if page == 0 {
+			let cursor = &args["cursor"];
+			for changed in [
+				json!({"searchTerm":"invoice","cursor":format!("{}x",cursor.as_str().unwrap())}),
+				json!({"searchTerm":"other","cursor":cursor}),
+				json!({"searchTerm":"invoice","cursor":cursor,"archived":true}),
+			] {
+				assert!(agent.read_work_history(&manager, &changed).await.is_err());
+			}
+		}
+	}
+	assert!(args["cursor"].is_null());
+	let mut expected = (1..103).rev().map(|i| format!("t{i:03}")).collect::<Vec<_>>();
+	expected.insert(20, "t000".into());
+	assert_eq!(matched, expected);
+	assert_eq!(counter.load(std::sync::atomic::Ordering::SeqCst), 103);
+	responder.abort();
+}
+
+#[tokio::test]
+async fn recheck_scope_if_the_thread_binding_changes_during_search() {
+	use serde_json::json;
+	use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+	let (mut agent, _sent, directory) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Check a delivery").await.unwrap();
+	let thread = manager.codex_thread_id.as_deref().unwrap();
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let database = Connection::open(root.paths().product_database_file()).unwrap();
+	let (client, server) = tokio::io::duplex(4096);
+	let (r, w) = tokio::io::split(client);
+	let (client, _events) = tests::AppServerClient::from_io(r, w);
+	agent.client = client;
+	let provider = async {
+		let (r, mut w) = tokio::io::split(server);
+		let mut lines = BufReader::new(r).lines();
+		for (method, row) in [
+			("thread/list", json!({"id":thread,"historyMode":"paginated","updatedAt":1})),
+			(
+				"thread/searchOccurrences",
+				json!({"turnId":"turn","itemId":"message","turnCursor":"cursor","snippet":"STALE EVIDENCE"}),
+			),
+		] {
+			let request: Value =
+				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+			assert_eq!(request["method"], method);
+			if method == "thread/searchOccurrences" {
+				assert_eq!(
+					database
+						.execute(
+							"UPDATE agent_work_items SET codex_thread_id='replacement' WHERE id='lead'",
+							[]
+						)
+						.unwrap(),
+					1
+				);
+			}
+			let response = json!({"id":request["id"],"result":{"data":[row],"nextCursor":null}});
+			w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+		}
+	};
+	let query = json!({"searchTerm":"evidence"});
+	let (found, ()) = tokio::join!(agent.read_work_history(&manager, &query), provider);
+	assert_eq!(found.unwrap()["matches"], json!([]));
+}
+
+#[tokio::test]
+async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence() {
+	use serde_json::json;
+	use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+	let (mut agent, _sent, directory) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	let target = agent.create_worker("other", "task", "Verify").await.unwrap();
+	let thread = target.codex_thread_id.unwrap();
+	let payload = json!({"text":"Review","source":"user","options":{"taskReferences":[
+		{"workId":"task","threadId":thread,"title":"Selected task"}
+	]}});
+	let event = agent
+		.store
+		.begin_agent_steer(
+			"lead".into(),
+			manager.active_turn_id.clone().unwrap(),
+			"ref".into(),
+			payload.to_string(),
+		)
+		.await
+		.unwrap();
+	agent.store.finish_agent_steer(event, true).await.unwrap();
+
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let database = Connection::open(root.paths().product_database_file()).unwrap();
+	let (client, server) = tokio::io::duplex(4096);
+	let (r, w) = tokio::io::split(client);
+	let (client, _events) = tests::AppServerClient::from_io(r, w);
+	agent.client = client;
+	let provider = async {
+		let (r, mut w) = tokio::io::split(server);
+		let mut lines = BufReader::new(r).lines();
+		let request: Value =
+			serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+		assert_eq!(request["method"], "thread/searchOccurrences");
+		assert_eq!(request["params"]["threadId"], thread);
+		// The task and its native thread still exist. Only the grant disappeared.
+		assert_eq!(
+			database.execute("DELETE FROM agent_inbox_events WHERE event_kind='user_message' AND source_event_id=json_array('steer_receipt',?1)", [event]).unwrap(),
+			1
+		);
+		assert!(
+			!agent
+				.store
+				.agent_has_task_reference("lead".into(), "task".into(), thread.clone())
+				.await
+				.unwrap()
+		);
+		let response = json!({"id":request["id"],"result":{"data":[{
+			"turnId":"turn","itemId":"msg","turnCursor":"cursor","snippet":"STALE EVIDENCE"
+		}],"nextCursor":null}});
+		w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+	};
+	let query = json!({"id":"task","threadId":thread,"searchTerm":"evidence"});
+	let (result, ()) = tokio::join!(agent.read_work_history(&manager, &query), provider);
+	assert!(matches!(result, Err(AgentError::Invalid(_))), "Unexpected search result: {result:?}");
 }

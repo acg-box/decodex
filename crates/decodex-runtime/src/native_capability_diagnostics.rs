@@ -1,9 +1,9 @@
 //! Bounded read-only checks against the retained native Agent connection.
 
-use std::future::Future;
+use std::{future::Future, time::Duration};
 
 use serde_json::{Value, json};
-use tokio::time::{self, Instant};
+use tokio::time;
 
 use decodex_codex::{
 	Capability, SchemaContract,
@@ -15,6 +15,10 @@ use decodex_protocol::{
 };
 
 use crate::native_preparation::PreparationState;
+
+// A native content search can also scan compressed history. Leave headroom for the
+// service round trip inside the 15-second Doctor client timeout.
+const SEARCH_BUDGET: Duration = Duration::from_secs(10);
 
 pub(super) struct Capabilities {
 	issues: [Option<CodexDiagnosticIssue>; AppServerCapability::ALL.len()],
@@ -51,7 +55,7 @@ impl Capabilities {
 		}
 	}
 
-	pub(super) async fn check(&mut self, client: &AppServerClient, deadline: Instant) {
+	pub(super) async fn check(&mut self, client: &AppServerClient) {
 		use AppServerCapability as Check;
 
 		// Admission completed the typed initialize handshake before publishing this client.
@@ -59,18 +63,23 @@ impl Capabilities {
 			self.set(Check::Initialize, None);
 		}
 
-		let (account, list, search) = tokio::join!(
-			when_enabled(self.can_run(Check::AccountRead), account(client, deadline)),
-			when_enabled(self.can_run(Check::ThreadList), thread_list(client, deadline)),
-			when_enabled(self.can_run(Check::ThreadSearch), thread_search(client, deadline)),
+		let (account, search, ()) = tokio::join!(
+			when_enabled(self.can_run(Check::AccountRead), account(client)),
+			when_enabled(self.can_run(Check::ThreadSearch), thread_search(client)),
+			self.check_saved_history(client),
 		);
-
 		if let Some(account) = account {
 			self.set(Check::AccountRead, account.err());
 		}
 		if let Some(search) = search {
 			self.set(Check::ThreadSearch, search.err());
 		}
+	}
+
+	// Only the conversation list is a prerequisite for these two checks.
+	async fn check_saved_history(&mut self, client: &AppServerClient) {
+		use AppServerCapability as Check;
+		let list = when_enabled(self.can_run(Check::ThreadList), thread_list(client)).await;
 		let thread = match list {
 			Some(Ok(thread)) => {
 				self.set(Check::ThreadList, None);
@@ -85,11 +94,8 @@ impl Capabilities {
 			None => Err(CodexDiagnosticIssue::HistoryLookupFailed),
 		};
 		let (metadata, history) = tokio::join!(
-			when_enabled(self.can_run(Check::ThreadRead), read_thread(client, &thread, deadline)),
-			when_enabled(
-				self.can_run(Check::PaginatedHistory),
-				read_history(client, &thread, deadline)
-			),
+			when_enabled(self.can_run(Check::ThreadRead), read_thread(client, &thread)),
+			when_enabled(self.can_run(Check::PaginatedHistory), read_history(client, &thread)),
 		);
 
 		if let Some(metadata) = metadata {
@@ -165,9 +171,9 @@ async fn request(
 	client: &AppServerClient,
 	method: &'static str,
 	params: Value,
-	deadline: Instant,
 ) -> Result<Value, CodexDiagnosticIssue> {
-	match time::timeout_at(deadline, client.request(method, params)).await {
+	let budget = if method == "thread/search" { SEARCH_BUDGET } else { super::CHECK_BUDGET };
+	match time::timeout(budget, client.request(method, params)).await {
 		Ok(Ok(result)) => Ok(result),
 		Ok(Err(ClientError::Remote(error))) if error.code == -32_601 =>
 			Err(CodexDiagnosticIssue::MethodUnsupported),
@@ -179,8 +185,8 @@ async fn request(
 	}
 }
 
-async fn account(client: &AppServerClient, deadline: Instant) -> Result<(), CodexDiagnosticIssue> {
-	let account = request(client, "account/read", json!({"refreshToken":false}), deadline).await?;
+async fn account(client: &AppServerClient) -> Result<(), CodexDiagnosticIssue> {
+	let account = request(client, "account/read", json!({"refreshToken":false})).await?;
 	if account["requiresOpenaiAuth"].as_bool().is_none() {
 		return Err(CodexDiagnosticIssue::ResponseInvalid);
 	}
@@ -192,17 +198,13 @@ async fn account(client: &AppServerClient, deadline: Instant) -> Result<(), Code
 	}
 }
 
-async fn thread_list(
-	client: &AppServerClient,
-	deadline: Instant,
-) -> Result<Option<String>, CodexDiagnosticIssue> {
+async fn thread_list(client: &AppServerClient) -> Result<Option<String>, CodexDiagnosticIssue> {
 	let page = request(
 		client,
 		"thread/list",
 		json!({
 			"limit":1, "archived":false, "currentAccountOnly":true, "useStateDbOnly":true
 		}),
-		deadline,
 	)
 	.await?;
 	let rows = page_rows(&page)?;
@@ -210,10 +212,7 @@ async fn thread_list(
 	rows.first().map(|row| id(&row["id"]).map(str::to_owned)).transpose()
 }
 
-async fn thread_search(
-	client: &AppServerClient,
-	deadline: Instant,
-) -> Result<(), CodexDiagnosticIssue> {
+async fn thread_search(client: &AppServerClient) -> Result<(), CodexDiagnosticIssue> {
 	let page = request(
 		client,
 		"thread/search",
@@ -221,7 +220,6 @@ async fn thread_search(
 			"searchTerm":"decodex-diagnostics-6fbaf35a-e051-49e6-a172-7b6afd99a1ea",
 			"limit":1, "archived":false, "currentAccountOnly":true
 		}),
-		deadline,
 	)
 	.await?;
 
@@ -235,12 +233,10 @@ async fn thread_search(
 async fn read_thread(
 	client: &AppServerClient,
 	thread: &Result<String, CodexDiagnosticIssue>,
-	deadline: Instant,
 ) -> Result<(), CodexDiagnosticIssue> {
 	let thread = thread.as_deref().map_err(|issue| *issue)?;
 	let response =
-		request(client, "thread/read", json!({"threadId":thread,"includeTurns":false}), deadline)
-			.await?;
+		request(client, "thread/read", json!({"threadId":thread,"includeTurns":false})).await?;
 
 	if response["thread"]["id"].as_str() == Some(thread) {
 		Ok(())
@@ -252,7 +248,6 @@ async fn read_thread(
 async fn read_history(
 	client: &AppServerClient,
 	thread: &Result<String, CodexDiagnosticIssue>,
-	deadline: Instant,
 ) -> Result<(), CodexDiagnosticIssue> {
 	let thread = thread.as_deref().map_err(|issue| *issue)?;
 	let turns = request(
@@ -261,7 +256,6 @@ async fn read_history(
 		json!({
 			"threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
 		}),
-		deadline,
 	)
 	.await?;
 	let turn = page_rows(&turns)?.first().ok_or(CodexDiagnosticIssue::NoHistory)?;
@@ -272,7 +266,6 @@ async fn read_history(
 		json!({
 			"threadId":thread,"turnId":turn_id,"limit":1,"deferOutput":{"commandExecution":true}
 		}),
-		deadline,
 	)
 	.await?;
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::time::{self, Instant};
+use tokio::time;
 
 use crate::native_preparation::PreparationState;
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
@@ -33,9 +33,7 @@ pub(crate) async fn read(
 	let Some((generation, client)) = source() else {
 		return NativeDiagnostics { process: NativeProcessDiagnostics::Inactive, capabilities };
 	};
-	let deadline = Instant::now() + CHECK_BUDGET;
-	let (process, ()) =
-		tokio::join!(sample(&client, deadline), capabilities.check(&client, deadline));
+	let (process, ()) = tokio::join!(sample(&client), capabilities.check(&client));
 
 	if source().is_none_or(|(current, _)| current != generation) {
 		capabilities = capabilities::Capabilities::installed(preparation);
@@ -47,9 +45,9 @@ pub(crate) async fn read(
 	NativeDiagnostics { process, capabilities }
 }
 
-async fn sample(client: &AppServerClient, deadline: Instant) -> NativeProcessDiagnostics {
+async fn sample(client: &AppServerClient) -> NativeProcessDiagnostics {
 	let response =
-		time::timeout_at(deadline, client.request("server/diagnostics", serde_json::json!({})))
+		time::timeout(CHECK_BUDGET, client.request("server/diagnostics", serde_json::json!({})))
 			.await;
 
 	match response {
@@ -229,7 +227,48 @@ mod tests {
 		SavedTurn,
 	}
 
+	#[tokio::test(start_paused = true)]
+	async fn slow_search_does_not_consume_the_saved_history_checks() {
+		use tokio::time::{Duration, Instant};
+
+		for seconds in [4, 30] {
+			let (client, server) = mock_with_slow_search(History::SavedTurn, seconds);
+			let generation =
+				ProcessGenerationId::new("10000000-0000-4000-8000-000000000001").unwrap();
+			let started = Instant::now();
+			let report =
+				native_diagnostics::read(|| Some((generation.clone(), client.clone())), None).await;
+
+			for capability in [
+				AppServerCapability::ThreadList,
+				AppServerCapability::ThreadRead,
+				AppServerCapability::PaginatedHistory,
+			] {
+				assert_eq!(
+					report.capability(capability).status,
+					DoctorStatus::Ready,
+					"{capability:?}"
+				);
+			}
+			let search = report.capability(AppServerCapability::ThreadSearch);
+			if seconds == 4 {
+				assert_eq!(search.status, DoctorStatus::Ready);
+			} else {
+				assert_eq!(search.codex_issue, Some(CodexDiagnosticIssue::CheckTimedOut));
+				assert!(started.elapsed() < Duration::from_secs(15));
+			}
+			server.abort();
+		}
+	}
+
 	fn mock_native(history: History) -> (AppServerClient, tokio::task::JoinHandle<()>) {
+		mock_with_slow_search(history, 0)
+	}
+
+	fn mock_with_slow_search(
+		history: History,
+		seconds: u64,
+	) -> (AppServerClient, tokio::task::JoinHandle<()>) {
 		let (local, remote) = io::duplex(4_096);
 		let (reader, writer) = io::split(local);
 		let (client, events) = AppServerClient::from_io(reader, writer);
@@ -238,6 +277,7 @@ mod tests {
 			let (reader, mut writer) = io::split(remote);
 			let mut lines = BufReader::new(reader).lines();
 			let mut methods = HashSet::new();
+			let mut delayed = None;
 			let request_count = match history {
 				History::MissingThread => 4,
 				History::MissingTurn => 6,
@@ -254,6 +294,14 @@ mod tests {
 				let mut reply = mock_reply(history, method, &request["params"]);
 
 				reply["id"] = request["id"].clone();
+				if seconds > 0 && method == "thread/search" {
+					delayed = Some(reply);
+					continue;
+				}
+				writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+			}
+			if let Some(reply) = delayed {
+				tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
 				writer.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 			}
 		});

@@ -2624,6 +2624,32 @@
       ],
       "behavior_limits": "Codex can show the first delegated prompt in its thread preview. The local list uses the latest eligible delivery for the current thread. A peer request needs its own delivery receipt and current instruction. A preview proves neither completion nor acceptance. Omit recognized credentials, unconfirmed input and CLI status excerpts. Never replay a task to fill missing history.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/2c631085ff70e618be03457581cab4c3e87c7150"
+    },
+    {
+      "id": "manager-history-search",
+      "contract": "For paginated Work, restrict manager searches to owned threads, assigned conversations and exact references in delivered user messages. For an exact read, trace the task to its first manager. Check access again before returning evidence. Preserve recency order and skip previously checked threads when a reply moves a conversation. Check saved history independently of full content search in diagnostics.",
+      "behavior_limits": "The paginated path searches visible native messages. Mixed or legacy history and existing native cursors use native content search with scope filtering. Full search can still time out. A timeout alone does not establish that a conversation was lost.",
+      "source_symbols": [
+        "database/src/agent_task_references.rs#SqliteStore::agent_history_scope",
+        "database/src/agent_task_references.rs#SqliteStore::agent_history_binding",
+        "crates/decodex-runtime/src/agent/task_history.rs#AgentCoordinator::search_work_history",
+        "crates/decodex-runtime/src/agent/task_history/scoped.rs#page",
+        "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check",
+        "crates/decodex-runtime/src/native_capability_diagnostics.rs#Capabilities::check_saved_history"
+      ],
+      "qualification_checks": [
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#manager_search_checks_only_its_own_threads_before_reading_messages",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#bulk_history_scope_stops_at_managers_and_keeps_exact_grants",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#scoped_pages_keep_recency_and_bound_concurrent_reads_across_100_ids",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#recheck_scope_if_the_thread_binding_changes_during_search",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#exact_search_rechecks_the_delivered_reference_before_returning_evidence",
+        "crates/decodex-runtime/src/agent/tests/task_history.rs#native_search_filters_foreign_work_and_preserves_cursor_and_exact_sources",
+        "crates/decodex-runtime/src/agent/tests/native_task_references.rs#native_task_reference_round_trip",
+        "crates/decodex-runtime/src/native_diagnostics.rs#slow_search_does_not_consume_the_saved_history_checks",
+        "crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs#installed_diagnostics_with_saved_history_checks_read_only_capabilities"
+      ],
+      "upstream_reference": "https://github.com/openai/codex/commit/bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/c93e2a1efae0286db0d0f32968780fbe3211f2b8"
     }
   ],
   "retained_account_scope": {

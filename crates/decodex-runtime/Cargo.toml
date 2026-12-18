@@ -42,3 +42,6 @@ zeroize               = { workspace = true, features = ["derive", "serde"] }
 core-foundation    = { workspace = true }
 decodex-components = { workspace = true }
 security-framework = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

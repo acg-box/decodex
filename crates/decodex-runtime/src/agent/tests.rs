@@ -1193,7 +1193,8 @@ async fn serve_fixture(server_io: DuplexStream, history: Value, sent: UnboundedS
 			Some("thread/backgroundTerminals/terminate") =>
 				serde_json::json!({"terminated":history["_terminated"]}),
 			Some("thread/search") => history["_search"].clone(),
-			Some("thread/searchOccurrences") => history["_occurrences"].clone(),
+			Some("thread/searchOccurrences") =>
+				history["_occurrences"][request["params"]["threadId"].as_str().unwrap()].clone(),
 			Some("thread/goal/get") => serde_json::json!({"goal":history["_goal"]}),
 			Some("thread/read") => fixture_thread_read(&request, &history, &settings, turns),
 			Some("thread/items/read") => fixture_read_items(&request, &history),
