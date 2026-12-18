@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:74b0cbf8d67b4f5b2390788828fc0bcdf743a00dde774711282147dfd2177381",
+  "pageVersion": "sha256:a88c02376ed3f8c0dce9dd9f9d2b5429514b5ea2337d04a023b537facfe02b20",
   "claims": [
     {
       "id": "claim_b2a02c31d4c84b959a4c49ad2fc064b0",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://site/package.json",
-          "version": "repo-file-v1:sha256:ec0ad3490ab37702cd429c8ebe94ca0d7c8bbf6e42e108d9974a4b9cca0986b2"
+          "version": "repo-file-v1:sha256:72b35e1754c1f51b786683855cb33d2f3fbd5945d0c0329cd71d5265894d06a1"
         }
       ]
     },
@@ -46,7 +46,7 @@
     },
     {
       "id": "claim_3ed712373ec54cf8b7694d555f3821ab",
-      "statement": "The site selects Astro 7.4 and TypeScript 6 with repository-owned Node/npm versions; the selected official Astro checker supports TypeScript 5 or 6, so TypeScript 7 remains blocked by its peer contract.",
+      "statement": "The site selects Astro 7.5 and TypeScript 6 with the Node and npm versions from the repository. The selected Astro checker accepts TypeScript 5 or 6. Its peer dependency excludes TypeScript 7.",
       "evidence": [
         {
           "resource": "repo://site/.nvmrc",
@@ -54,11 +54,11 @@
         },
         {
           "resource": "repo://site/package-lock.json",
-          "version": "repo-file-v1:sha256:edf4bddf62519fa2a6a0962be7909382828a57a0e074313624a9f837bbdce301"
+          "version": "repo-file-v1:sha256:507682f93476b2e9a73a4e2f635e825344da823f0740f84a575af2975bea1ecd"
         },
         {
           "resource": "repo://site/package.json",
-          "version": "repo-file-v1:sha256:ec0ad3490ab37702cd429c8ebe94ca0d7c8bbf6e42e108d9974a4b9cca0986b2"
+          "version": "repo-file-v1:sha256:72b35e1754c1f51b786683855cb33d2f3fbd5945d0c0329cd71d5265894d06a1"
         }
       ]
     },
@@ -72,7 +72,7 @@
         },
         {
           "resource": "repo://scripts/audit_node_lock.py",
-          "version": "repo-file-v1:sha256:04af0b901580a0e84668686d824592328686fce0e5bba383c993d8a411b7f9ae"
+          "version": "repo-file-v1:sha256:c3746af538ac98cedc7606c347b88bf8a7c5bbc52dd199fd99bd642c77d5c47b"
         }
       ]
     },
@@ -111,6 +111,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.0",
-    "at": "2026-12-18T09:51:51.891Z"
+    "at": "2026-12-18T15:43:14.209Z"
   }
 }

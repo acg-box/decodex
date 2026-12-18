@@ -146,10 +146,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T09:51:51.891Z" }
+generated: { by: "codex", at: "2026-12-18T15:43:14.209Z" }
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T09:51:51.891Z
+    at: 2026-12-18T15:43:14.209Z
 ---
 
 
@@ -292,8 +292,8 @@ test:
 
 ```sh
 cargo +stable test --locked -p decodex-webrtc-build archive::tests::official_macos_archives_pass_digest_and_strict_header_validation -- --exact --ignored --nocapture
-python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_ARM64_ARCHIVE" --sha256 153a1f1a268b812b4a501deda6505037f29481691efec52be817f560ff09e206
-python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_X64_ARCHIVE" --sha256 c53d7d20277f7729956854f1268c372360f08732520136b559034eedae0980a2
+python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_ARM64_ARCHIVE" --sha256 60a360bf5789ba95d3291b5f6686c4356cf64592f4bd41373ee59c6f45044546
+python3 crates/decodex-webrtc-build/tests/qualify_trust_roots.py --archive "$DECODEX_WEBRTC_X64_ARCHIVE" --sha256 201fcf2792e0a76bb8a33d3d64f455fbb1984b1da48dadb3ae812352966f229a
 ```
 
 Use the hashes for the selected release in `crates/decodex-webrtc-build/src/lib.rs`
