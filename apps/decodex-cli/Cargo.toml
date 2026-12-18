@@ -12,6 +12,9 @@ version.workspace    = true
 name = "decodex"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 clap             = { workspace = true }
 decodex-protocol = { workspace = true }

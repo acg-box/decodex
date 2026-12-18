@@ -11,6 +11,9 @@ version.workspace    = true
 [features]
 preserve-order-regression = ["serde_json/preserve_order"]
 
+[lints]
+workspace = true
+
 [dependencies]
 base64       = { workspace = true }
 decodex-core = { workspace = true }

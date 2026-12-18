@@ -12,29 +12,11 @@ from typing import Sequence
 
 
 HEADLESS_EXCLUDED_PACKAGE = "decodex-gpui"
-DENY_FLAGS = (
-	"-D",
-	"clippy::all",
-	"-D",
-	"clippy::too_many_lines",
-	"-D",
-	"clippy::unwrap_used",
-	"-D",
-	"clippy::use_self",
-	"-D",
-	"clippy::wildcard_imports",
-	"-D",
-	"missing-docs",
-	"-D",
-	"unused-crate-dependencies",
-	"-D",
-	"warnings",
-)
 
 
 def workspace_package_names(root: Path) -> list[str]:
 	"""Return all workspace package names in deterministic order."""
-	command = ["cargo", "metadata", "--format-version", "1", "--no-deps"]
+	command = ["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"]
 	completed = subprocess.run(
 		command,
 		cwd=root,
@@ -55,6 +37,7 @@ def clippy_command(package_name: str) -> list[str]:
 	return [
 		"cargo",
 		"clippy",
+		"--locked",
 		"--package",
 		package_name,
 		"--all-features",
@@ -62,7 +45,8 @@ def clippy_command(package_name: str) -> list[str]:
 		"--keep-going",
 		"--",
 		"--no-deps",
-		*DENY_FLAGS,
+		"-D",
+		"warnings",
 	]
 
 

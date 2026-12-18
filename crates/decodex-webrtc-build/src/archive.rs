@@ -7,7 +7,6 @@ use std::{
 };
 
 use anyhow::Context;
-use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile, TempDir};
 use walkdir::WalkDir;
@@ -137,7 +136,7 @@ pub(crate) fn prepare(
 		.open(scratch.join(".lock"))
 		.context("cannot open the WebRTC cache lock")?;
 
-	FileExt::lock_exclusive(&lock).context("cannot lock the WebRTC cache")?;
+	lock.lock().context("cannot lock the WebRTC cache")?;
 
 	let archives = scratch.join("verified-archives");
 

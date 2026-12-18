@@ -101,8 +101,8 @@ pub(crate) fn wait_for_menu_accounts(
 	let deadline = cx.background_executor().timer(FIRST_MENU_OPEN_WAIT);
 	Some(async move {
 		let _observer = observer;
-		futures_util::pin_mut!(observed, deadline);
-		let _ = futures_util::future::select(observed, deadline).await;
+		let _ =
+			futures_util::future::select(std::pin::pin!(observed), std::pin::pin!(deadline)).await;
 	})
 }
 

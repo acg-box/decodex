@@ -8,6 +8,9 @@ name                 = "decodex-pro-bridge"
 repository.workspace = true
 version.workspace    = true
 
+[lints]
+workspace = true
+
 [dependencies]
 base64            = { workspace = true }
 clap              = { workspace = true }

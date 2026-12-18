@@ -8,9 +8,11 @@ name                 = "decodex-webrtc-build"
 repository.workspace = true
 version.workspace    = true
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow          = { workspace = true }
-fs2             = { workspace = true }
 reqwest         = { workspace = true }
 sha2            = { workspace = true }
 tempfile        = { workspace = true }

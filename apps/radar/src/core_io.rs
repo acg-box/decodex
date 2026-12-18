@@ -3,11 +3,11 @@
 use std::{
 	fs::{File, OpenOptions},
 	io::{Error, ErrorKind},
-	os::{fd::AsRawFd as _, unix::fs::OpenOptionsExt as _},
+	os::unix::fs::OpenOptionsExt as _,
 };
 
 use color_eyre::eyre::Report;
-use libc::{LOCK_EX, LOCK_UN, O_CLOEXEC, O_DIRECTORY, O_NOFOLLOW};
+use libc::{O_CLOEXEC, O_DIRECTORY, O_NOFOLLOW};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
@@ -26,9 +26,7 @@ pub(crate) struct RefreshWriteReport {
 struct ExternalRefreshLock(File);
 impl Drop for ExternalRefreshLock {
 	fn drop(&mut self) {
-		unsafe {
-			libc::flock(self.0.as_raw_fd(), LOCK_UN);
-		}
+		let _ = self.0.unlock();
 	}
 }
 
@@ -245,9 +243,7 @@ fn acquire_external_refresh_lock(
 		.custom_flags(O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 		.open(parent)?;
 
-	if unsafe { libc::flock(directory.as_raw_fd(), LOCK_EX) } == -1 {
-		return Err(Error::last_os_error().into());
-	}
+	directory.lock()?;
 
 	Ok(Some(ExternalRefreshLock(directory)))
 }

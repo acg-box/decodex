@@ -18,7 +18,7 @@ font-kit = ["gpui_apple/font-kit"]
 screen-capture = ["gpui/screen-capture", "dep:objc2-core-media", "dep:objc2-screen-capture-kit"]
 
 [dependencies]
-gpui = { default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
+gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
 
 [target."cfg(target_os = \"macos\")".dependencies]
 accesskit = { version = "0.24.0", features = ["enumn"] }
@@ -32,8 +32,8 @@ ctor = { version = "1.0.12" }
 dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
 foreign-types = { version = "0.5" }
 futures = { version = "0.3.34" }
-gpui_apple = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
-gpui_util = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
+gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
+gpui_util = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
 image = { version = "0.25.1", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
 itertools = { version = "0.14.0" }
 log = { version = "0.4", default-features = false, features = ["std"] }
@@ -48,7 +48,7 @@ objc2-uniform-type-identifiers = { version = "0.3", default-features = false, fe
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 parking_lot = { version = "0.12.1" }
 raw-window-handle = { version = "0.6" }
-scheduler = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
+scheduler = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
 semver = { version = "1.0", features = ["serde"] }
 serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
 smallvec = { version = "1.6", features = ["union", "const_new"] }
@@ -56,5 +56,5 @@ strum = { version = "0.28", features = ["derive"] }
 uuid = { version = "1.1", features = ["serde"] }
 
 [target."cfg(target_os = \"macos\")".dev-dependencies]
-gpui = { default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }
-gpui_apple = { git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }
+gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }
+gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }

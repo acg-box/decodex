@@ -11,6 +11,9 @@ version.workspace    = true
 [features]
 process-acceptance-fixture = []
 
+[lints]
+workspace = true
+
 [dependencies]
 axum                  = { workspace = true }
 base64                = { workspace = true }

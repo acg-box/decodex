@@ -20,9 +20,9 @@ use std::{
 
 use color_eyre::eyre::Report;
 use libc::{
-	AT_REMOVEDIR, AT_SYMLINK_NOFOLLOW, DIR, F_DUPFD_CLOEXEC, LOCK_EX, LOCK_NB, LOCK_UN, O_CLOEXEC,
-	O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, S_IFDIR, S_IFMT,
-	S_IFREG, c_uint, mode_t, stat,
+	AT_REMOVEDIR, AT_SYMLINK_NOFOLLOW, DIR, F_DUPFD_CLOEXEC, O_CLOEXEC, O_CREAT, O_DIRECTORY,
+	O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, S_IFDIR, S_IFMT, S_IFREG, c_uint, mode_t,
+	stat,
 };
 
 use crate::prelude::{self, eyre};
@@ -115,10 +115,11 @@ impl PrivateCache {
 		let (parent, name) = self.open_parent(relative, true)?;
 		let file = open_or_create_regular_file(parent.as_raw_fd(), &name)?;
 		let identity = validate_open_file(&file, "lock file")?;
-		let operation = LOCK_EX | if nonblocking { LOCK_NB } else { 0 };
 
-		if unsafe { libc::flock(file.as_raw_fd(), operation) } == -1 {
-			return Err(Error::last_os_error().into());
+		if nonblocking {
+			file.try_lock().map_err(Error::from)?;
+		} else {
+			file.lock()?;
 		}
 
 		let current = file_snapshot_at(parent.as_raw_fd(), &name)?
@@ -584,9 +585,7 @@ impl RadarCacheLock {
 }
 impl Drop for RadarCacheLock {
 	fn drop(&mut self) {
-		unsafe {
-			libc::flock(self.file.as_raw_fd(), LOCK_UN);
-		}
+		let _ = self.file.unlock();
 	}
 }
 

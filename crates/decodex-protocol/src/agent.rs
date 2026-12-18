@@ -439,7 +439,9 @@ pub struct AgentTaskReferenceDto {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeThreadProject {
+	/// Project ID from the native catalog.
 	pub id: String,
+	/// Project name shown in the native catalog.
 	pub name: String,
 }
 
@@ -498,9 +500,15 @@ pub enum AgentActionDto {
 		pinned: bool,
 	},
 	/// Archive a visible, unclaimed Codex conversation.
-	ArchiveNativeThread { thread_id: EntityId },
+	ArchiveNativeThread {
+		/// Exact native conversation.
+		thread_id: EntityId,
+	},
 	/// Delete a visible, unclaimed Codex conversation after user confirmation.
-	DeleteNativeThread { thread_id: EntityId },
+	DeleteNativeThread {
+		/// Exact native conversation.
+		thread_id: EntityId,
+	},
 	/// Adopt an external native conversation with a permanent owner.
 	RegisterNativeThread {
 		/// Exact native conversation.
