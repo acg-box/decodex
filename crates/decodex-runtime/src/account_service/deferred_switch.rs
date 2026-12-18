@@ -239,8 +239,7 @@ impl AccountService {
 		mut stop: watch::Receiver<bool>,
 	) {
 		while !*stop.borrow() {
-			let delay =
-				self.poll_deferred_switch(&owner).await.unwrap_or_else(|_| Some(BLOCKED_POLL));
+			let delay = self.poll_deferred_switch(&owner).await.unwrap_or(Some(BLOCKED_POLL));
 			tokio::select! {
 				result = stop.changed() => if result.is_err() { break },
 				() = self.deferred_switch_wake.notified() => {},

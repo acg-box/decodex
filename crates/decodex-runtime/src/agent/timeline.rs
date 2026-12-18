@@ -92,60 +92,10 @@ where
 			}
 
 			match response {
-				Ok(value) => match project_with_saved_origins(
-					store,
-					&before.client,
-					&before.key.work,
-					&before.key.thread,
-					&value,
-				)
-				.await
+				Ok(value) => match project_native_page(store, &before, &value, cursor.is_none())
+					.await
 				{
 					Ok(mut page) => {
-						promotions::enrich(&before.client, &mut page).await;
-
-						page.safety_buffering_turn_id =
-							before.client.safety_buffering_turn(&before.key.thread);
-
-						if let Some(store) = store
-							&& metrics::enrich(store, &before.key.work, &mut page).await.is_err()
-						{
-							return AgentTimelineResult::Unavailable;
-						}
-						if let Some(store) = store {
-							page.observed_activities = match observed::read(
-								store,
-								&before.key.work,
-								&before.key.thread,
-								page.entries.iter().map(|entry| &entry.content),
-							)
-							.await
-							{
-								Ok(activities) => activities,
-								Err(ProjectionError::Capacity) => continue,
-								Err(ProjectionError::Malformed) =>
-									return AgentTimelineResult::Unavailable,
-							};
-							page.scheduled_followup_turns = scheduled_followup_turns(
-								store,
-								&before,
-								page.entries.iter().map(|entry| &entry.content),
-							)
-							.await;
-						}
-
-						if cursor.is_none()
-							&& let Some(store) = store
-						{
-							page.thread_metrics = statistics::read(
-								&before.client,
-								store,
-								&before.key.work,
-								&before.key.thread,
-							)
-							.await
-							.map(Box::new);
-						}
 						let enrichment_deadline = (time::Instant::now() + Duration::from_secs(1))
 							.min(deadline - Duration::from_millis(200));
 						if time::Instant::now() < enrichment_deadline {
@@ -211,6 +161,36 @@ where
 	}
 
 	recovered.unwrap_or(result)
+}
+
+async fn project_native_page(
+	store: Option<&SqliteStore>,
+	source: &Source,
+	value: &Value,
+	first_page: bool,
+) -> Result<AgentTimelinePage, ProjectionError> {
+	let client = &source.client;
+	let work = &source.key.work;
+	let thread = &source.key.thread;
+	let mut page = project_with_saved_origins(store, client, work, thread, value).await?;
+	promotions::enrich(client, &mut page).await;
+	page.safety_buffering_turn_id = client.safety_buffering_turn(thread);
+	if let Some(store) = store {
+		metrics::enrich(store, work, &mut page).await.map_err(|_| ProjectionError::Malformed)?;
+		page.observed_activities =
+			observed::read(store, work, thread, page.entries.iter().map(|entry| &entry.content))
+				.await?;
+		page.scheduled_followup_turns = scheduled_followup_turns(
+			store,
+			source,
+			page.entries.iter().map(|entry| &entry.content),
+		)
+		.await;
+		if first_page {
+			page.thread_metrics = statistics::read(client, store, work, thread).await.map(Box::new);
+		}
+	}
+	Ok(page)
 }
 
 pub(crate) fn timeline_page_fits(page: &AgentTimelinePage) -> bool {

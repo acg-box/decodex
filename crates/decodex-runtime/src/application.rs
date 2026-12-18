@@ -713,14 +713,44 @@ impl ServiceApplication {
 		})
 	}
 
+	async fn query_scheduled_followup(
+		&self,
+		work: &decodex_protocol::EntityId,
+		thread: &decodex_protocol::EntityId,
+		turn: &decodex_protocol::EntityId,
+		after: Option<i64>,
+	) -> QueryResultPayload {
+		QueryResultPayload::AgentScheduledFollowup(match &self.agent {
+			Some(agent) => agent.scheduled_followup(work, thread, turn, after).await,
+			None => AgentScheduledFollowupResult::Unavailable,
+		})
+	}
+
+	async fn query_automation_history(
+		&self,
+		schedule: Option<&decodex_protocol::AgentAutomationSchedule>,
+		before: Option<i64>,
+	) -> QueryResultPayload {
+		use crate::agent_host::AgentHost;
+		let history = match (&self.store, schedule) {
+			(ProductStore::Available(store), Some(schedule)) =>
+				AgentHost::automation_schedule_history(store, schedule, before).await,
+			(ProductStore::Available(store), None) =>
+				AgentHost::automation_history(store, before).await,
+			_ => AgentAutomationHistoryResult::Unavailable,
+		};
+		QueryResultPayload::AgentAutomationHistory(history)
+	}
+
 	async fn query_timeline(
 		&self,
-		work: &str,
-		thread: &str,
-		cursor: Option<&str>,
+		work: &decodex_protocol::EntityId,
+		thread: &decodex_protocol::EntityId,
+		cursor: Option<&WireText>,
 	) -> QueryResultPayload {
 		QueryResultPayload::AgentTimeline(match &self.agent {
-			Some(agent) => agent.timeline(work, thread, cursor).await,
+			Some(agent) =>
+				agent.timeline(work.as_str(), thread.as_str(), cursor.map(WireText::as_str)).await,
 			None => AgentTimelineResult::Unavailable,
 		})
 	}
@@ -1228,54 +1258,7 @@ impl ServiceApplication {
 			},
 			CommandPayload::DeferCodexAccountSwitch { account_id }
 			| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => {
-				let canonical = account_id_from_wire(account_id)?;
-				let pending = match &command.payload {
-					CommandPayload::CancelDeferredCodexAccountSwitch { request_id, .. } => service
-						.cancel_deferred_codex_account_switch(
-							self.doctor.server_id(),
-							request_id,
-							&canonical,
-						)
-						.map(|()| None),
-					_ => service
-						.defer_codex_account_switch(
-							self.doctor.server_id(),
-							&command.idempotency_key,
-							&canonical,
-						)
-						.await
-						.map(Some),
-				};
-				let publication =
-					pending.map_err(codex_account_switch_failure).and_then(|pending| {
-						let digest = decodex_core::BlobHash::digest(
-							command.idempotency_key.as_str().as_bytes(),
-						)
-						.to_hex();
-						let entity_id = decodex_protocol::EntityId::new(format!(
-							"deferred-codex-switch/{digest}"
-						))
-						.map_err(|_| application_unavailable("invalid deferred sign-in change"))?;
-						Ok(ApplicationPublication {
-							channel: Channel::AccountsHealth,
-							entity_id,
-							entity_revision: EntityRevision(1),
-							result: ResultPayload::DeferredCodexAccountSwitchChanged { pending },
-							event: EventPayload::DeferredCodexAccountSwitchChanged {
-								account_id: account_id.clone(),
-							},
-						})
-					});
-				let value = encode_account_command_receipt(&publication)
-					.map_err(map_account_store_command_error)?;
-				let ProductStore::Available(store) = &self.store else {
-					return Err(CommandError::AcceptanceUnknown);
-				};
-				store
-					.complete_account_command(lease, &value)
-					.await
-					.map_err(map_account_store_command_error)?;
-				return publication;
+				return self.execute_deferred_switch(service, command, lease, account_id).await;
 			},
 
 			CommandPayload::RouteAccount { .. } => {
@@ -1292,32 +1275,14 @@ impl ServiceApplication {
 				return decode_completed_account_command(Ok(response));
 			},
 			CommandPayload::RecoverAccountOperation { operation_id, action } => {
-				let operation_id = operation_id_from_wire(operation_id)?;
-				let expected = required_expected_revision(command)?;
-				let action = account_manual_recovery_action(action);
-				let publication_operation_id = operation_id.clone();
-
-				service
-					.recover_operation_command(
-						lease,
-						&operation_id,
-						expected,
-						action,
-						move |result| {
-							encode_account_command_receipt(
-								&result.map_err(account_lifecycle_command_error).and_then(
-									|(outcome, account)| {
-										account_recovery_publication(
-											publication_operation_id,
-											outcome,
-											account.clone(),
-										)
-									},
-								),
-							)
-						},
-					)
-					.await
+				return Self::execute_recovery_command(
+					service,
+					command,
+					lease,
+					operation_id,
+					action,
+				)
+				.await;
 			},
 			CommandPayload::SetAccountEnabled { account_id, enabled } => {
 				let account_id = account_id_from_wire(account_id)?;
@@ -1359,6 +1324,90 @@ impl ServiceApplication {
 			_ => unreachable!("account command validation accepts only account mutations"),
 		};
 
+		decode_completed_account_command(value)
+	}
+
+	async fn execute_deferred_switch(
+		&self,
+		service: &AccountService,
+		command: &CommandEnvelope,
+		lease: AccountCommandReceiptLease,
+		account_id: &decodex_protocol::EntityId,
+	) -> Result<ApplicationPublication, CommandError> {
+		let canonical = account_id_from_wire(account_id)?;
+		let pending = match &command.payload {
+			CommandPayload::CancelDeferredCodexAccountSwitch { request_id, .. } => service
+				.cancel_deferred_codex_account_switch(
+					self.doctor.server_id(),
+					request_id,
+					&canonical,
+				)
+				.map(|()| None),
+			_ => service
+				.defer_codex_account_switch(
+					self.doctor.server_id(),
+					&command.idempotency_key,
+					&canonical,
+				)
+				.await
+				.map(Some),
+		};
+		let publication = pending.map_err(codex_account_switch_failure).and_then(|pending| {
+			let digest =
+				decodex_core::BlobHash::digest(command.idempotency_key.as_str().as_bytes())
+					.to_hex();
+			let entity_id =
+				decodex_protocol::EntityId::new(format!("deferred-codex-switch/{digest}"))
+					.map_err(|_| application_unavailable("invalid deferred sign-in change"))?;
+			Ok(ApplicationPublication {
+				channel: Channel::AccountsHealth,
+				entity_id,
+				entity_revision: EntityRevision(1),
+				result: ResultPayload::DeferredCodexAccountSwitchChanged { pending },
+				event: EventPayload::DeferredCodexAccountSwitchChanged {
+					account_id: account_id.clone(),
+				},
+			})
+		});
+		let value = encode_account_command_receipt(&publication)
+			.map_err(map_account_store_command_error)?;
+		let ProductStore::Available(store) = &self.store else {
+			return Err(CommandError::AcceptanceUnknown);
+		};
+		store
+			.complete_account_command(lease, &value)
+			.await
+			.map_err(map_account_store_command_error)?;
+		publication
+	}
+
+	async fn execute_recovery_command(
+		service: &AccountService,
+		command: &CommandEnvelope,
+		lease: AccountCommandReceiptLease,
+		operation_id: &decodex_protocol::EntityId,
+		action: &AccountManualRecoveryActionDto,
+	) -> Result<ApplicationPublication, CommandError> {
+		let operation_id = operation_id_from_wire(operation_id)?;
+		let expected = required_expected_revision(command)?;
+		let action = account_manual_recovery_action(action);
+		let publication_operation_id = operation_id.clone();
+
+		let value = service
+			.recover_operation_command(lease, &operation_id, expected, action, move |result| {
+				encode_account_command_receipt(
+					&result.map_err(account_lifecycle_command_error).and_then(
+						|(outcome, account)| {
+							account_recovery_publication(
+								publication_operation_id,
+								outcome,
+								account.clone(),
+							)
+						},
+					),
+				)
+			})
+			.await;
 		decode_completed_account_command(value)
 	}
 
@@ -2418,6 +2467,14 @@ impl ServiceApplication {
 
 	async fn query_native_lookup(&self, query: &QueryPayload) -> QueryResultPayload {
 		match query {
+			QueryPayload::GetNativeBoard { work_id, root, after } => {
+				let page = match &self.agent {
+					Some(agent) =>
+						agent.native_board(work_id.as_str(), root.as_str(), *after).await,
+					None => None,
+				};
+				QueryResultPayload::NativeBoard(page)
+			},
 			QueryPayload::SearchConversation { work_id, thread_id, term, options, cursor } =>
 				QueryResultPayload::ConversationMatches(match &self.agent {
 					Some(host) =>
@@ -2903,6 +2960,7 @@ impl Application for ServiceApplication {
 			QueryPayload::ExchangeDictation { request } => self.query_dictation(request).await,
 			QueryPayload::ExchangeAgentVoice { request } => self.query_voice(request),
 			lookup @ (QueryPayload::ListPinnedThreads { .. }
+			| QueryPayload::GetNativeBoard { .. }
 			| QueryPayload::ListNativeThreads { .. }
 			| QueryPayload::SearchConversation { .. }
 			| QueryPayload::GetItemContext { .. }
@@ -2955,33 +3013,17 @@ impl Application for ServiceApplication {
 			QueryPayload::GetAgentTranscript { request } => self.query_transcript(request).await,
 			QueryPayload::GetAgentMedia { request } => self.query_media(request).await,
 			QueryPayload::GetAgentTimeline { work_id, thread_id, cursor } =>
-				self.query_timeline(
-					work_id.as_str(),
-					thread_id.as_str(),
-					cursor.as_ref().map(|c| c.as_str()),
-				)
-				.await,
+				self.query_timeline(work_id, thread_id, cursor.as_ref()).await,
 			QueryPayload::GetAgentScheduledFollowup { work_id, thread_id, turn_id, after } =>
-				QueryResultPayload::AgentScheduledFollowup(match &self.agent {
-					Some(agent) =>
-						agent.scheduled_followup(work_id, thread_id, turn_id, *after).await,
-					None => AgentScheduledFollowupResult::Unavailable,
-				}),
+				self.query_scheduled_followup(work_id, thread_id, turn_id, *after).await,
 			QueryPayload::GetAgentAutomationHistory { before } =>
-				QueryResultPayload::AgentAutomationHistory(match &self.store {
-					ProductStore::Available(store) =>
-						crate::agent_host::AgentHost::automation_history(store, *before).await,
-					_ => AgentAutomationHistoryResult::Unavailable,
-				}),
+				self.query_automation_history(None, *before).await,
 			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
-				QueryResultPayload::AgentAutomationHistory(match &self.store {
-					ProductStore::Available(store) =>
-						crate::agent_host::AgentHost::automation_schedule_history(
-							store, schedule, *before,
-						)
-						.await,
-					_ => AgentAutomationHistoryResult::Unavailable,
-				}),
+				self.query_automation_history(Some(schedule), *before).await,
+			QueryPayload::GetAgentHistory { work_id, before } =>
+				self.query_history(work_id.as_str(), *before).await,
+			QueryPayload::GetAgentExchanges { before } => self.query_exchanges(*before).await,
+			QueryPayload::GetAgentDeliveries { query } => self.query_deliveries(query).await,
 			QueryPayload::GetAgentAppExposure { work_id, connector_id } =>
 				self.query_app_exposure(work_id.as_str(), connector_id.as_str()).await,
 			QueryPayload::GetAgentIntegrations { work_id } =>
@@ -2993,18 +3035,8 @@ impl Application for ServiceApplication {
 				self.query_request(*event_id, Some((digest.as_str(), *offset))).await,
 			QueryPayload::WaitForAgentOutput { work_id, after_revision } =>
 				self.query_output(work_id, *after_revision).await,
-			QueryPayload::GetNativeBoard { work_id, root, after } => {
-				let page = match &self.agent {
-					Some(agent) =>
-						agent.native_board(work_id.as_str(), root.as_str(), *after).await,
-					None => None,
-				};
-				QueryResultPayload::NativeBoard(page)
-			},
 			QueryPayload::GetNativeAgents { work_id, thread_id, cursor } =>
 				self.query_native_agents(work_id, thread_id.as_ref(), cursor.as_ref()).await,
-			QueryPayload::GetAgentHistory { work_id, before } =>
-				self.query_history(work_id.as_str(), *before).await,
 			QueryPayload::GetAgentArchiveState { .. }
 			| QueryPayload::GetAgentInstallState { .. } => self.query_native_lifecycle(&query.payload).await,
 			QueryPayload::GetWorkDetail { .. } | QueryPayload::GetPrivateReviewDetails { .. } =>
@@ -3013,8 +3045,6 @@ impl Application for ServiceApplication {
 			| QueryPayload::GetAgentGuardianDetail { .. } => self.query_guardian(&query.payload).await,
 			QueryPayload::GetAgentSnapshot => self.query_agent_snapshot(false).await,
 			QueryPayload::GetAgentArchiveCatalog => self.query_agent_snapshot(true).await,
-			QueryPayload::GetAgentExchanges { before } => self.query_exchanges(*before).await,
-			QueryPayload::GetAgentDeliveries { query } => self.query_deliveries(query).await,
 			QueryPayload::GetDesktopSettings
 			| QueryPayload::ListConversations { .. }
 			| QueryPayload::GetConversation { .. }
