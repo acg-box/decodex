@@ -312,6 +312,7 @@ impl AgentSurface {
 				s.native_goal.feedback = match result {
 					Some((outcome, read)) => {
 						s.native_goal.result = Some(read);
+
 						match outcome {
 							Ok(AgentCommandResponse::Accepted { .. }) => {
 								s.native_goal.editor = None;

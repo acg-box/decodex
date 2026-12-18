@@ -1,12 +1,12 @@
 //! Native permission catalogs and task-local selections. A queue ACK is not confirmation.
 use std::{collections::HashSet, path::Path, time::Duration};
 
-use decodex_core::PermissionMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time;
 
 use crate::app_server_client::{AppServerClient, ClientError, HistoryGuard};
+use decodex_core::PermissionMode;
 
 /// One profile resolved by the server for the selected working directory.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -46,8 +46,10 @@ impl ThreadPermissionSelection {
 	/// Change a preset in one native settings request, including its review routing.
 	pub fn for_mode(thread: &str, mode: PermissionMode) -> Result<Self, ClientError> {
 		let mut selection = Self::new(thread, mode.profile())?;
+
 		selection.approval_policy = Some(mode.approval_policy().into());
 		selection.approvals_reviewer = Some(mode.reviewer().into());
+
 		Ok(selection)
 	}
 
@@ -86,7 +88,7 @@ impl AppServerClient {
 			let mut cursors = HashSet::new();
 			let mut ids = HashSet::new();
 			let mut profiles = Vec::new();
-			let mut budget = 128 * 1024_usize;
+			let mut budget = 128 * 1_024_usize;
 
 			for _ in 0..16 {
 				let page = self
@@ -202,6 +204,7 @@ impl NativeTaskPermissions {
 				},
 				|profile| profile == mode.profile(),
 			);
+
 			profile_matches
 				&& self.approval_policy.as_str() == Some(mode.approval_policy())
 				&& self.approvals_reviewer == mode.reviewer()

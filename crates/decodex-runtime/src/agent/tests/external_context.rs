@@ -7,7 +7,7 @@ use crate::agent::tests::{
 	Value,
 };
 use decodex_core::DecodexRoot;
-use decodex_database::AgentDispatchState;
+use decodex_database::{AgentDispatchState, AgentStoreSnapshot, EnqueueAgentEvent};
 
 #[tokio::test]
 #[ignore = "requires DECODEX_NATIVE_CONTEXT_HOME and a local fixture backend"]
@@ -201,14 +201,17 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 	let worker = agent.store.get_agent_work_item("worker".into()).await.unwrap();
 	let private = "Authorization: Bearer this-is-a-test-token";
 	let (params, _) = agent.dispatch_input(&worker, private, &[], false).await.unwrap();
+
 	assert!(params["toolOutput"].get("kind").is_none());
 	assert_eq!(params["toolOutput"]["output"], private);
+
 	let (retry, _) = agent.dispatch_input(&worker, "Retry", &[], true).await.unwrap();
+
 	assert!(retry["toolOutput"].get("kind").is_none());
 
 	let update = agent
 		.store
-		.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+		.enqueue_agent_event(EnqueueAgentEvent {
 			work_item_id: worker.id.clone(),
 			source_event_id: "external".into(),
 			event_kind: "automation_result".into(),
@@ -221,6 +224,7 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 	let wake = super::super::wake_message(&batch).unwrap();
 	let (mixed, _) =
 		agent.dispatch_input(&worker, &wake, &[batch[0].id, batch[1].id], false).await.unwrap();
+
 	assert_eq!(mixed["turnTrigger"], "automation");
 	assert!(mixed["toolOutput"].get("kind").is_none());
 }
@@ -256,11 +260,13 @@ async fn uncertain_delegation_is_not_replayed_as_user_input_after_reopen() {
 		decodex_database::AgentDispatchState::Unknown
 	);
 	assert!(!iter::from_fn(|| requests.try_recv().ok()).any(|v| v["method"] == "turn/start"));
-	let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+
+	let AgentStoreSnapshot::Complete { assignment_previews, .. } =
 		recovered.store.read_agent_snapshot(100, 100, 100).await.unwrap()
 	else {
 		panic!("snapshot")
 	};
+
 	assert!(assignment_previews.is_empty());
 }
 

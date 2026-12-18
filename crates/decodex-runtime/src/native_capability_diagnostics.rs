@@ -2,9 +2,10 @@
 
 use std::{future::Future, time::Duration};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::time;
 
+use crate::{native_diagnostics::CHECK_BUDGET, native_preparation::PreparationState};
 use decodex_codex::{
 	Capability, SchemaContract,
 	app_server_client::{AppServerClient, ClientError},
@@ -14,8 +15,6 @@ use decodex_protocol::{
 	DoctorStatus,
 };
 
-use crate::native_preparation::PreparationState;
-
 // A native content search can also scan compressed history. Leave headroom for the
 // service round trip inside the 15-second Doctor client timeout.
 const SEARCH_BUDGET: Duration = Duration::from_secs(10);
@@ -23,24 +22,21 @@ const SEARCH_BUDGET: Duration = Duration::from_secs(10);
 pub(super) struct Capabilities {
 	issues: [Option<CodexDiagnosticIssue>; AppServerCapability::ALL.len()],
 }
-
 impl Capabilities {
 	pub(super) fn installed(preparation: Option<&PreparationState>) -> Self {
-		use CodexDiagnosticIssue as Issue;
-
 		let issues = AppServerCapability::ALL.map(|capability| {
 			Some(match preparation {
 				Some(PreparationState::Ready(profile)) => {
 					if !advertises(profile.diagnostic_schema(), capability) {
-						Issue::MethodUnsupported
+						CodexDiagnosticIssue::MethodUnsupported
 					} else if schema_only(capability) {
-						Issue::SchemaOnly
+						CodexDiagnosticIssue::SchemaOnly
 					} else {
-						Issue::NoActiveProcess
+						CodexDiagnosticIssue::NoActiveProcess
 					}
 				},
-				Some(PreparationState::Pending) => Issue::RuntimePreparing,
-				_ => Issue::RuntimeUnavailable,
+				Some(PreparationState::Pending) => CodexDiagnosticIssue::RuntimePreparing,
+				_ => CodexDiagnosticIssue::RuntimeUnavailable,
 			})
 		});
 
@@ -56,69 +52,73 @@ impl Capabilities {
 	}
 
 	pub(super) async fn check(&mut self, client: &AppServerClient) {
-		use AppServerCapability as Check;
-
 		// Admission completed the typed initialize handshake before publishing this client.
-		if self.can_run(Check::Initialize) {
-			self.set(Check::Initialize, None);
+		if self.can_run(AppServerCapability::Initialize) {
+			self.set(AppServerCapability::Initialize, None);
 		}
 
 		let (account, search, ()) = tokio::join!(
-			when_enabled(self.can_run(Check::AccountRead), account(client)),
-			when_enabled(self.can_run(Check::ThreadSearch), thread_search(client)),
+			when_enabled(self.can_run(AppServerCapability::AccountRead), account(client)),
+			when_enabled(self.can_run(AppServerCapability::ThreadSearch), thread_search(client)),
 			self.check_saved_history(client),
 		);
+
 		if let Some(account) = account {
-			self.set(Check::AccountRead, account.err());
+			self.set(AppServerCapability::AccountRead, account.err());
 		}
 		if let Some(search) = search {
-			self.set(Check::ThreadSearch, search.err());
+			self.set(AppServerCapability::ThreadSearch, search.err());
 		}
 	}
 
 	// Only the conversation list is a prerequisite for these two checks.
 	async fn check_saved_history(&mut self, client: &AppServerClient) {
-		use AppServerCapability as Check;
-		let list = when_enabled(self.can_run(Check::ThreadList), thread_list(client)).await;
+		let list =
+			when_enabled(self.can_run(AppServerCapability::ThreadList), thread_list(client)).await;
 		let thread = match list {
 			Some(Ok(thread)) => {
-				self.set(Check::ThreadList, None);
+				self.set(AppServerCapability::ThreadList, None);
 
 				thread.ok_or(CodexDiagnosticIssue::NoHistory)
 			},
 			Some(Err(issue)) => {
-				self.set(Check::ThreadList, Some(issue));
+				self.set(AppServerCapability::ThreadList, Some(issue));
 
 				Err(CodexDiagnosticIssue::HistoryLookupFailed)
 			},
 			None => Err(CodexDiagnosticIssue::HistoryLookupFailed),
 		};
 		let (metadata, history) = tokio::join!(
-			when_enabled(self.can_run(Check::ThreadRead), read_thread(client, &thread)),
-			when_enabled(self.can_run(Check::PaginatedHistory), read_history(client, &thread)),
+			when_enabled(
+				self.can_run(AppServerCapability::ThreadRead),
+				read_thread(client, &thread)
+			),
+			when_enabled(
+				self.can_run(AppServerCapability::PaginatedHistory),
+				read_history(client, &thread)
+			),
 		);
 
 		if let Some(metadata) = metadata {
-			self.set(Check::ThreadRead, metadata.err());
+			self.set(AppServerCapability::ThreadRead, metadata.err());
 		}
 		if let Some(history) = history {
-			self.set(Check::PaginatedHistory, history.err());
+			self.set(AppServerCapability::PaginatedHistory, history.err());
 		}
 	}
 
 	pub(super) fn observation(&self, capability: AppServerCapability) -> DoctorCheck {
-		use CodexDiagnosticIssue as Issue;
-
 		let issue = self.issues[index(capability)];
 		let status = match issue {
 			None => DoctorStatus::Ready,
-			Some(Issue::SignInRequired) => DoctorStatus::Unavailable(DoctorIssue::Authentication),
+			Some(CodexDiagnosticIssue::SignInRequired) =>
+				DoctorStatus::Unavailable(DoctorIssue::Authentication),
 			Some(
-				Issue::MethodUnsupported
-				| Issue::CheckTimedOut
-				| Issue::CheckRejected
-				| Issue::ResponseInvalid
-				| Issue::ConnectionUnavailable,
+				CodexDiagnosticIssue::MethodUnsupported
+				| CodexDiagnosticIssue::CheckTimedOut
+				| CodexDiagnosticIssue::CheckRejected
+				| CodexDiagnosticIssue::ResponseInvalid
+				| CodexDiagnosticIssue::ConnectionUnavailable,
 			) => DoctorStatus::Unavailable(DoctorIssue::NotProbed),
 			Some(_) => DoctorStatus::Unknown(DoctorIssue::NotProbed),
 		};
@@ -167,12 +167,36 @@ fn advertises(schema: &SchemaContract, capability: AppServerCapability) -> bool 
 	}
 }
 
+fn page_rows(value: &Value) -> Result<&[Value], CodexDiagnosticIssue> {
+	if !matches!(value.get("nextCursor"), None | Some(Value::Null)) {
+		let cursor = value["nextCursor"].as_str().filter(|s| !s.is_empty() && s.len() <= 4_096);
+
+		if cursor.is_none() {
+			return Err(CodexDiagnosticIssue::ResponseInvalid);
+		}
+	}
+
+	value["data"]
+		.as_array()
+		.filter(|rows| rows.len() <= 1)
+		.map(Vec::as_slice)
+		.ok_or(CodexDiagnosticIssue::ResponseInvalid)
+}
+
+fn id(value: &Value) -> Result<&str, CodexDiagnosticIssue> {
+	value
+		.as_str()
+		.filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
+		.ok_or(CodexDiagnosticIssue::ResponseInvalid)
+}
+
 async fn request(
 	client: &AppServerClient,
 	method: &'static str,
 	params: Value,
 ) -> Result<Value, CodexDiagnosticIssue> {
-	let budget = if method == "thread/search" { SEARCH_BUDGET } else { super::CHECK_BUDGET };
+	let budget = if method == "thread/search" { SEARCH_BUDGET } else { CHECK_BUDGET };
+
 	match time::timeout(budget, client.request(method, params)).await {
 		Ok(Ok(result)) => Ok(result),
 		Ok(Err(ClientError::Remote(error))) if error.code == -32_601 =>
@@ -186,7 +210,9 @@ async fn request(
 }
 
 async fn account(client: &AppServerClient) -> Result<(), CodexDiagnosticIssue> {
-	let account = request(client, "account/read", json!({"refreshToken":false})).await?;
+	let account =
+		request(client, "account/read", serde_json::json!({"refreshToken":false})).await?;
+
 	if account["requiresOpenaiAuth"].as_bool().is_none() {
 		return Err(CodexDiagnosticIssue::ResponseInvalid);
 	}
@@ -202,7 +228,7 @@ async fn thread_list(client: &AppServerClient) -> Result<Option<String>, CodexDi
 	let page = request(
 		client,
 		"thread/list",
-		json!({
+		serde_json::json!({
 			"limit":1, "archived":false, "currentAccountOnly":true, "useStateDbOnly":true
 		}),
 	)
@@ -216,7 +242,7 @@ async fn thread_search(client: &AppServerClient) -> Result<(), CodexDiagnosticIs
 	let page = request(
 		client,
 		"thread/search",
-		json!({
+		serde_json::json!({
 			"searchTerm":"decodex-diagnostics-6fbaf35a-e051-49e6-a172-7b6afd99a1ea",
 			"limit":1, "archived":false, "currentAccountOnly":true
 		}),
@@ -236,7 +262,8 @@ async fn read_thread(
 ) -> Result<(), CodexDiagnosticIssue> {
 	let thread = thread.as_deref().map_err(|issue| *issue)?;
 	let response =
-		request(client, "thread/read", json!({"threadId":thread,"includeTurns":false})).await?;
+		request(client, "thread/read", serde_json::json!({"threadId":thread,"includeTurns":false}))
+			.await?;
 
 	if response["thread"]["id"].as_str() == Some(thread) {
 		Ok(())
@@ -253,7 +280,7 @@ async fn read_history(
 	let turns = request(
 		client,
 		"thread/turns/list",
-		json!({
+		serde_json::json!({
 			"threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
 		}),
 	)
@@ -263,7 +290,7 @@ async fn read_history(
 	let items = request(
 		client,
 		"thread/items/list",
-		json!({
+		serde_json::json!({
 			"threadId":thread,"turnId":turn_id,"limit":1,"deferOutput":{"commandExecution":true}
 		}),
 	)
@@ -273,33 +300,11 @@ async fn read_history(
 		if row["turnId"].as_str() != Some(turn_id) {
 			return Err(CodexDiagnosticIssue::ResponseInvalid);
 		}
+
 		id(&row["item"]["id"])?;
 	}
 
 	Ok(())
-}
-
-fn page_rows(value: &Value) -> Result<&[Value], CodexDiagnosticIssue> {
-	if !matches!(value.get("nextCursor"), None | Some(Value::Null)) {
-		let cursor = value["nextCursor"].as_str().filter(|s| !s.is_empty() && s.len() <= 4096);
-
-		if cursor.is_none() {
-			return Err(CodexDiagnosticIssue::ResponseInvalid);
-		}
-	}
-
-	value["data"]
-		.as_array()
-		.filter(|rows| rows.len() <= 1)
-		.map(Vec::as_slice)
-		.ok_or(CodexDiagnosticIssue::ResponseInvalid)
-}
-
-fn id(value: &Value) -> Result<&str, CodexDiagnosticIssue> {
-	value
-		.as_str()
-		.filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
-		.ok_or(CodexDiagnosticIssue::ResponseInvalid)
 }
 
 async fn when_enabled<T>(enabled: bool, read: impl Future<Output = T>) -> Option<T> {

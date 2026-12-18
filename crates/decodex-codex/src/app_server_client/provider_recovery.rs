@@ -1,10 +1,11 @@
 //! Observe native provider refusals without changing configuration or replaying input.
-use std::{collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time;
 
-use super::{AppServerClient, ClientError, RpcError};
+use crate::app_server_client::{AppServerClient, ClientError, RpcError};
 
 /// A native refusal to continue one chat under a different configured provider.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -15,11 +16,11 @@ pub struct NativeProviderMismatch {
 	/// The provider selected by the native configuration.
 	pub current_model_provider: String,
 }
-
 impl NativeProviderMismatch {
 	/// Read only the native error discriminator and bounded provider identities.
 	pub fn from_error(error: &RpcError) -> Option<Self> {
 		let data = error.data.as_ref()?;
+
 		if error.code != -32_600 || data["type"] != "modelProviderMismatch" {
 			return None;
 		}
@@ -37,11 +38,11 @@ impl NativeProviderMismatch {
 
 #[derive(Default)]
 pub(super) struct ProviderMismatches(Mutex<HashMap<String, NativeProviderMismatch>>);
-
 impl ProviderMismatches {
 	pub(super) fn observe(&self, thread: &str, result: &Result<Value, RpcError>) {
 		let Ok(mut rows) = self.0.lock() else { return };
 		let mismatch = result.as_ref().err().and_then(NativeProviderMismatch::from_error);
+
 		if let Some(mismatch) = mismatch {
 			rows.insert(thread.into(), mismatch);
 		} else {
@@ -75,9 +76,11 @@ impl AppServerClient {
 		thread: &str,
 	) -> Result<Option<NativeProviderMismatch>, ClientError> {
 		let Some(mismatch) = self.provider_mismatch(thread) else { return Ok(None) };
+
 		if !self.provider_matches_configuration(thread, &mismatch.current_model_provider).await? {
 			self.server_requests.clear_provider_mismatch(thread, &mismatch);
 		}
+
 		Ok(self.provider_mismatch(thread))
 	}
 
@@ -86,12 +89,14 @@ impl AppServerClient {
 		thread: &str,
 		provider: &str,
 	) -> Result<bool, ClientError> {
-		tokio::time::timeout(std::time::Duration::from_secs(8), async {
+		time::timeout(Duration::from_secs(8), async {
 			let metadata = self.thread_read(serde_json::json!({"threadId":thread})).await?;
 			let cwd = metadata["thread"]["cwd"].as_str().ok_or(ClientError::InvalidFrame)?;
+
 			if metadata["thread"]["id"] != thread {
 				return Err(ClientError::InvalidFrame);
 			}
+
 			let configured = self
 				.request("config/read", serde_json::json!({"cwd":cwd,"includeLayers":false}))
 				.await?;
@@ -101,6 +106,7 @@ impl AppServerClient {
 				Some(Value::String(value)) => value.as_str(),
 				_ => return Err(ClientError::InvalidFrame),
 			};
+
 			Ok(selected == provider)
 		})
 		.await
@@ -119,9 +125,10 @@ impl AppServerClient {
 
 #[cfg(test)]
 mod tests {
-	use super::{AppServerClient, NativeProviderMismatch};
-	use serde_json::{Value, json};
+	use serde_json::Value;
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+	use crate::app_server_client::provider_recovery::{AppServerClient, NativeProviderMismatch};
 
 	#[tokio::test]
 	async fn provider_recovery_requires_exact_native_refusal_and_clears_after_resume() {
@@ -131,25 +138,30 @@ mod tests {
 		let server = tokio::spawn(async move {
 			let (read, mut write) = io::split(remote);
 			let mut lines = BufReader::new(read).lines();
+
 			for data in [
-				json!({"type":"otherError","modelProvider":"old","currentModelProvider":"new"}),
-				json!({"type":"modelProviderMismatch","modelProvider":"old","currentModelProvider":"new"}),
+				serde_json::json!({"type":"otherError","modelProvider":"old","currentModelProvider":"new"}),
+				serde_json::json!({"type":"modelProviderMismatch","modelProvider":"old","currentModelProvider":"new"}),
 				Value::Null,
 			] {
 				let request: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 				assert_eq!(request["method"], "thread/resume");
+
 				let response = if data.is_null() {
-					json!({"id":request["id"],"result":{"thread":{"id":"source"}}})
+					serde_json::json!({"id":request["id"],"result":{"thread":{"id":"source"}}})
 				} else {
-					json!({"id":request["id"],"error":{"code":-32600,"message":"private context is not a recovery signal","data":data}})
+					serde_json::json!({"id":request["id"],"error":{"code":-32_600,"message":"private context is not a recovery signal","data":data}})
 				};
+
 				write.write_all(format!("{response}\n").as_bytes()).await.unwrap();
 			}
 		});
-		assert!(client.thread_resume(json!({"threadId":"source"})).await.is_err());
+
+		assert!(client.thread_resume(serde_json::json!({"threadId":"source"})).await.is_err());
 		assert_eq!(client.provider_mismatch("source"), None);
-		assert!(client.thread_resume(json!({"threadId":"source"})).await.is_err());
+		assert!(client.thread_resume(serde_json::json!({"threadId":"source"})).await.is_err());
 		assert_eq!(
 			client.provider_mismatch("source"),
 			Some(NativeProviderMismatch {
@@ -158,8 +170,11 @@ mod tests {
 			})
 		);
 		assert_eq!(client.provider_mismatch("unrelated"), None);
-		client.thread_resume(json!({"threadId":"source"})).await.unwrap();
+
+		client.thread_resume(serde_json::json!({"threadId":"source"})).await.unwrap();
+
 		assert_eq!(client.provider_mismatch("source"), None);
+
 		client.close();
 		server.await.unwrap();
 	}

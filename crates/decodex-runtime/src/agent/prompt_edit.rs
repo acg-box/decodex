@@ -6,9 +6,10 @@ use tokio::time;
 
 use crate::agent::{AgentCoordinator, AgentError, ClientError, HistoryGuard, Value};
 use decodex_codex::app_server_client::ThreadForkBoundary;
+use decodex_core::BlobHash;
 use decodex_database::{
-	AgentForkAttempt, AgentForkBoundary, AgentForkReceipt, AgentPromptEditAttempt,
-	AgentPromptEditReceipt,
+	AgentConversationTitle, AgentDispatchState, AgentForkAttempt, AgentForkBoundary,
+	AgentForkReceipt, AgentForkSource, AgentPromptEditAttempt, AgentPromptEditReceipt, StoreError,
 };
 
 /// Opaque service review. The UI must show the canonical input and excluded history boundary.
@@ -65,6 +66,7 @@ impl AgentCoordinator {
 		}
 
 		let attempt = AgentForkAttempt { source: a.into(), target_work, boundary, model_provider };
+
 		self.fork_from_source(attempt, current.guard).await
 	}
 
@@ -76,7 +78,8 @@ impl AgentCoordinator {
 		thread: String,
 		target_work: String,
 	) -> Result<AgentForkReceipt, AgentError> {
-		let token = decodex_core::BlobHash::digest(target_work.as_bytes()).to_hex();
+		let token = BlobHash::digest(target_work.as_bytes()).to_hex();
+
 		if let Some(saved) = self.store.agent_fork_receipt(work.clone(), token.clone()).await? {
 			if saved.attempt.source.thread != thread
 				|| saved.attempt.target_work != target_work
@@ -84,16 +87,19 @@ impl AgentCoordinator {
 			{
 				return Err(rejected());
 			}
+
 			return self.recover_prompt_fork(&work, &token).await?.ok_or_else(rejected);
 		}
+
 		let guard = self.client.thread_settings_guard(&thread).ok_or_else(rejected)?;
-		let source = decodex_database::AgentForkSource {
+		let source = AgentForkSource {
 			work,
 			thread,
 			review_token: token,
 			review: None,
 			generation: self.native_generation.as_ref().map(|g| g.as_str().to_owned()),
 		};
+
 		self.fork_from_source(
 			AgentForkAttempt {
 				source,
@@ -112,6 +118,7 @@ impl AgentCoordinator {
 		guard: HistoryGuard,
 	) -> Result<AgentForkReceipt, AgentError> {
 		self.store.reserve_agent_fork(attempt.clone()).await?.ok_or_else(rejected)?;
+
 		let native_boundary = match (attempt.boundary, attempt.source.review.as_ref()) {
 			(AgentForkBoundary::TemporarySideChat, review) =>
 				ThreadForkBoundary::TemporarySideChat(review.map(|r| r.before_turn_id.as_str())),
@@ -143,9 +150,11 @@ impl AgentCoordinator {
 					.record_agent_fork_identity(attempt.clone(), thread.clone())
 					.await?
 					.ok_or_else(rejected)?;
+
 				if attempt.boundary == AgentForkBoundary::TemporarySideChat {
 					self.side_chats.open(&thread);
 				}
+
 				self.loaded_threads.insert(thread);
 
 				let _ = self
@@ -188,7 +197,6 @@ impl AgentCoordinator {
 		}
 
 		let generation = self.native_generation.as_ref().map(|g| g.as_str().to_owned());
-
 		let source = &saved.attempt.source;
 		let may_recover = if source.review.is_none() {
 			self.store
@@ -199,11 +207,13 @@ impl AgentCoordinator {
 				.agent_thread_is_restorable(source_work.into(), source.thread.clone(), generation)
 				.await?
 		};
+
 		if !may_recover {
 			return Err(rejected());
 		}
 
 		let thread = saved.target_thread.as_ref().ok_or_else(rejected)?;
+
 		if saved.attempt.boundary == AgentForkBoundary::TemporarySideChat {
 			// Temporary threads have no rollout to read back. The verified native fork
 			// response bound this identity to the source on the current connection.
@@ -212,12 +222,15 @@ impl AgentCoordinator {
 			{
 				return Err(rejected());
 			}
+
 			self.seed_side_chat(thread).await?;
+
 			return Ok(self
 				.store
 				.acknowledge_agent_fork(saved.attempt, thread.clone(), vec![])
 				.await?);
 		}
+
 		let metadata = self.client.thread_read(serde_json::json!({"threadId":thread})).await?;
 
 		if metadata["thread"]["id"] != thread.as_str()
@@ -246,7 +259,6 @@ impl AgentCoordinator {
 		if !guard.is_live() {
 			return Err(rejected());
 		}
-
 		if saved.attempt.source.review.is_none() && turns.is_empty() {
 			// Seed the child only, before publishing it as a runnable Work. This boundary is
 			// reference context and does not start a model turn.
@@ -257,6 +269,7 @@ impl AgentCoordinator {
 		let generation = self.native_generation.as_ref().map(|g| g.as_str().to_owned());
 		let result =
 			self.store.acknowledge_agent_fork(saved.attempt, thread.clone(), turns).await?;
+
 		if result.as_ref().is_some_and(|receipt| receipt.state == "forked") {
 			let _ = self
 				.store
@@ -264,7 +277,7 @@ impl AgentCoordinator {
 					target_work,
 					thread.clone(),
 					generation,
-					decodex_database::AgentConversationTitle {
+					AgentConversationTitle {
 						name: metadata["thread"]["name"].as_str().map(str::to_owned),
 						automatic: true,
 						generated: false,
@@ -274,6 +287,7 @@ impl AgentCoordinator {
 				)
 				.await;
 		}
+
 		Ok(result)
 	}
 
@@ -285,13 +299,14 @@ impl AgentCoordinator {
 		let Some(turn) =
 			self.store.temporary_side_chat_turn(work.into(), thread.into()).await.map_err(|e| {
 				match e {
-					decodex_database::StoreError::InvalidInput(_) => rejected(),
+					StoreError::InvalidInput(_) => rejected(),
 					other => other.into(),
 				}
 			})?
 		else {
 			return Ok(());
 		};
+
 		if let Some(turn) = turn {
 			// The turn may finish between the click and its interrupt.
 			match self
@@ -305,6 +320,7 @@ impl AgentCoordinator {
 						.client
 						.thread_read(serde_json::json!({"threadId":thread,"includeTurns":false}))
 						.await?;
+
 					if metadata["thread"]["id"] != thread
 						|| !matches!(
 							metadata["thread"]["status"]["type"].as_str(),
@@ -316,10 +332,12 @@ impl AgentCoordinator {
 				Err(error) => return Err(error.into()),
 			}
 		}
+
 		self.client.unsubscribe_thread(thread).await?;
 		self.loaded_threads.remove(thread);
 		self.store.discard_temporary_side_chat(work.into(), thread.into()).await?;
 		self.side_chats.close(thread);
+
 		Ok(())
 	}
 
@@ -329,6 +347,7 @@ impl AgentCoordinator {
                 "items":[{"type":"message","role":"developer","content":[{"type":"input_text","text":"This is a side conversation. Use the parent history only as reference. Answer the user's new questions here. Do not continue the parent's tasks, approvals, or tool calls. Default to read-only exploration."}]},
                          {"type":"message","role":"user","content":[{"type":"input_text","text":"Side conversation boundary. Everything above is inherited context. Wait for my side question."}]}]
             })).await?;
+
 		Ok(())
 	}
 
@@ -354,17 +373,20 @@ impl AgentCoordinator {
 			.await?
 		{
 			let source = self.store.get_agent_work_item(work.into()).await?;
+
 			if generation.is_none() {
 				return Ok(None);
 			}
 			if source.parent_goal_id.is_some()
 				|| source.codex_thread_id.as_deref() != Some(thread)
 				|| source.active_turn_id.is_some()
-				|| source.dispatch_state != decodex_database::AgentDispatchState::Idle
+				|| source.dispatch_state != AgentDispatchState::Idle
 			{
 				return Ok(None);
 			}
+
 			self.hydrate_dispatch_thread(thread, &Value::Null).await?;
+
 			if !self
 				.store
 				.agent_thread_is_restorable(work.into(), thread.into(), generation.clone())

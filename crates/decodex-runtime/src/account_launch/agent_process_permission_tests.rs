@@ -33,7 +33,8 @@ use decodex_codex::{
 		ClientError, NativeTaskPermissions, ServerEvent, ThreadPermissionSelection,
 	},
 };
-use decodex_protocol::AgentPermissionState;
+use decodex_core::ServiceTier;
+use decodex_protocol::{AgentPermissionState, WireText};
 
 fn facts(profile: &str) -> Value {
 	serde_json::json!({"cwd":"/native","activePermissionProfile":{"id":profile},"approvalPolicy":"on-request","approvalsReviewer":"user","sandboxPolicy":{"type":"readOnly"}})
@@ -222,24 +223,30 @@ async fn permission_owner_reviews_allowed_profiles_and_never_replays_queued_or_l
 				.await;
 
 		assert!(matches!(state, AgentPermissionState::Pending { .. }), "{state:?}");
-		assert!(
-			agent_permissions::write(
-				&owned.store,
-				|| async { Some(owned.source(&owned.key)) },
-				"task",
-				review_token.as_str(),
-				"scoped",
-				None,
-				"another-key"
-			)
-			.await
-			.is_err()
-		);
+
+		verify_review_token(&owned, review_token).await;
+
 		assert_eq!(writes.load(Ordering::Acquire), 1);
 		assert!(owned.store.begin_agent_dispatch("root".into()).await.is_err());
 
 		server.abort();
 	}
+}
+
+async fn verify_review_token(owned: &OwnedReviewer, review_token: WireText) {
+	assert!(
+		agent_permissions::write(
+			&owned.store,
+			|| async { Some(owned.source(&owned.key)) },
+			"task",
+			review_token.as_str(),
+			"scoped",
+			None,
+			"another-key"
+		)
+		.await
+		.is_err()
+	);
 }
 
 #[tokio::test]
@@ -439,7 +446,7 @@ async fn installed_native_ordinary_resume_preserves_saved_settings() {
 			"Stale client instructions.",
 		)
 		.unwrap()
-		.with_service_tier(decodex_core::ServiceTier::priority())
+		.with_service_tier(ServiceTier::priority())
 		.inherit_native_settings();
 		let wire = serde_json::to_value(&request).unwrap();
 

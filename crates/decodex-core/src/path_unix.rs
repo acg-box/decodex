@@ -186,6 +186,11 @@ pub(crate) fn atomic_write(
 	result
 }
 
+pub(crate) fn effective_user_id() -> uid_t {
+	// SAFETY: `geteuid` takes no pointers and has no preconditions.
+	unsafe { libc::geteuid() }
+}
+
 fn open_root(paths: &DecodexPaths, create: bool) -> Result<File, PathError> {
 	let root = paths.root().as_path();
 	let components = root
@@ -537,11 +542,6 @@ fn verify_private_database_file_metadata(metadata: &Metadata) -> Result<(), Path
 	}
 
 	Ok(())
-}
-
-pub(crate) fn effective_user_id() -> uid_t {
-	// SAFETY: `geteuid` takes no pointers and has no preconditions.
-	unsafe { libc::geteuid() }
 }
 
 fn file_from_descriptor(descriptor: RawFd, operation: IoOperation) -> Result<File, PathError> {

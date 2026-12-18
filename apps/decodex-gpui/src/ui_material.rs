@@ -60,7 +60,6 @@ pub(crate) enum Surface {
 	Popover,
 	MenuBar,
 }
-
 impl Surface {
 	pub(crate) const fn label(self) -> &'static str {
 		match self {
@@ -83,11 +82,15 @@ impl Surface {
 	pub(crate) fn material(self) -> Material {
 		let cache = &MATERIALS[self as usize];
 		let mut saved = cache.load(Ordering::Relaxed);
+
 		if saved == u8::MAX {
 			let preference = ui_preferences::string(self.key(), None);
+
 			saved = self.initial_material(preference.as_deref()) as u8;
+
 			cache.store(saved, Ordering::Relaxed);
 		}
+
 		Material::ALL[usize::from(saved)]
 	}
 
@@ -108,6 +111,7 @@ impl Surface {
 
 	pub(crate) fn select(self, material: Material, cx: &mut App) {
 		let material = self.supported_material(material);
+
 		ui_preferences::string(self.key(), Some(material.preference()));
 
 		MATERIALS[self as usize].store(material as u8, Ordering::Relaxed);
@@ -126,6 +130,7 @@ impl Surface {
 
 	pub(crate) fn classic_blur(self) -> ClassicBlur {
 		let Some(key) = self.classic_blur_key() else { return ClassicBlur::default() };
+
 		if ui_preferences::boolean(key, &CLASSIC_BLURS[self as usize], None, false) {
 			ClassicBlur::Soft
 		} else {
@@ -135,12 +140,14 @@ impl Surface {
 
 	pub(crate) fn select_classic_blur(self, blur: ClassicBlur, cx: &mut App) {
 		let Some(key) = self.classic_blur_key() else { return };
+
 		ui_preferences::boolean(
 			key,
 			&CLASSIC_BLURS[self as usize],
 			Some(blur == ClassicBlur::Soft),
 			false,
 		);
+
 		refresh(self, cx);
 	}
 }
@@ -151,7 +158,6 @@ pub(crate) enum ClassicBlur {
 	#[default]
 	Frosted,
 }
-
 impl ClassicBlur {
 	pub(crate) const ALL: [Self; 2] = [Self::Soft, Self::Frosted];
 
@@ -264,6 +270,7 @@ mod tests {
 		assert_eq!(Material::ClassicGlass.label(), "Classic Glass");
 		assert_eq!(Material::ClassicGlass.preference(), "classic-glass");
 		assert_eq!(Material::from_preference("plain"), None);
+
 		for surface in [Surface::Window, Surface::InputBar, Surface::Popover] {
 			assert_eq!(surface.initial_material(Some("classic-glass")), Material::ClassicGlass);
 		}
@@ -284,25 +291,33 @@ mod tests {
 			for cache in &super::CLASSIC_BLURS {
 				cache.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
 			}
+
 			assert_eq!(Surface::Window.classic_blur(), ClassicBlur::Frosted);
 			assert_eq!(Surface::InputBar.classic_blur(), ClassicBlur::Frosted);
 			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Frosted);
 
 			Surface::Window.select_classic_blur(ClassicBlur::Soft, cx);
+
 			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Frosted);
 			assert_eq!(Surface::InputBar.classic_blur(), ClassicBlur::Frosted);
 
 			Surface::Popover.select_classic_blur(ClassicBlur::Frosted, cx);
 			Surface::InputBar.select_classic_blur(ClassicBlur::Soft, cx);
+
 			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Frosted);
 			assert_eq!(Surface::Window.classic_blur(), ClassicBlur::Soft);
 			assert_eq!(Surface::InputBar.classic_blur(), ClassicBlur::Soft);
 
 			Surface::Window.select_classic_blur(ClassicBlur::Frosted, cx);
+
 			assert_eq!(Surface::InputBar.classic_blur(), ClassicBlur::Soft);
+
 			Surface::Popover.select_classic_blur(ClassicBlur::Soft, cx);
+
 			assert_eq!(Surface::Popover.classic_blur(), ClassicBlur::Soft);
+
 			Surface::MenuBar.select_classic_blur(ClassicBlur::Soft, cx);
+
 			assert_eq!(Surface::MenuBar.classic_blur(), ClassicBlur::Frosted);
 		});
 	}
@@ -313,13 +328,20 @@ mod tests {
 			super::GLASS_STYLES[GlassScope::Popover as usize]
 				.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
 			GlassScope::Window.select(GlassStyle::Clear, cx);
+
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
+
 			GlassScope::Window.select(GlassStyle::Regular, cx);
+
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
+
 			GlassScope::Popover.select(GlassStyle::Clear, cx);
+
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Clear);
+
 			GlassScope::Window.select(GlassStyle::Clear, cx);
 			GlassScope::Popover.select(GlassStyle::Regular, cx);
+
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
 		});
 	}
@@ -328,10 +350,14 @@ mod tests {
 	fn material_preferences_are_independent(cx: &mut gpui::TestAppContext) {
 		cx.update(|cx| {
 			let overlay = &super::MATERIALS[Surface::Popover as usize];
+
 			overlay.store(u8::MAX, std::sync::atomic::Ordering::Relaxed);
 			Surface::Window.select(Material::ClassicGlass, cx);
+
 			assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
+
 			Surface::Window.select(Material::Thin, cx);
+
 			assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
 
 			Surface::InputBar.select(Material::ClassicGlass, cx);
@@ -348,7 +374,9 @@ mod tests {
 			assert_eq!(Surface::Window.material(), Material::Thin);
 
 			Surface::Window.select(Material::ClassicGlass, cx);
+
 			assert_eq!(Surface::Popover.material(), Material::LiquidGlass);
+
 			Surface::Popover.select(Material::ClassicGlass, cx);
 
 			assert_eq!(Surface::InputBar.material(), Material::Thin);
@@ -373,10 +401,13 @@ mod tests {
 			Surface::Popover.select(Material::LiquidGlass, cx);
 			GlassScope::Window.select(GlassStyle::Regular, cx);
 			GlassScope::Popover.select(GlassStyle::Clear, cx);
+
 			assert_eq!(GlassScope::Window.configured(), GlassStyle::Regular);
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Clear);
+
 			GlassScope::Window.select(GlassStyle::Clear, cx);
 			GlassScope::Popover.select(GlassStyle::Regular, cx);
+
 			assert_eq!(GlassScope::Window.configured(), GlassStyle::Clear);
 			assert_eq!(GlassScope::Popover.configured(), GlassStyle::Regular);
 			assert_eq!(Surface::Window.material(), Material::Thin);

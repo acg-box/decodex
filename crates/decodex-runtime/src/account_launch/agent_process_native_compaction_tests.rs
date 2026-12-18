@@ -4,6 +4,8 @@
 
 use std::{
 	env, fs,
+	net::SocketAddr,
+	path::Path,
 	sync::{Mutex, atomic::AtomicUsize},
 };
 
@@ -15,33 +17,8 @@ use crate::account_launch::agent_process::native_tests::{
 
 const SUMMARY: &str = "isolated-compaction-checkpoint";
 
-fn configure_compaction(home: &std::path::Path, address: std::net::SocketAddr) {
+fn configure_compaction(home: &Path, address: SocketAddr) {
 	fs::write(home.join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\nmodel_auto_compact_token_limit = 200000\ncli_auth_credentials_store = \"file\"\n[features]\nremote_compaction_v2 = false\nenable_request_compression = false\n[model_providers.fixture]\nname = \"OpenAI\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).expect("write compaction fixture configuration");
-}
-
-async fn serve_checkpoint(
-	listener: TcpListener,
-	bodies: Arc<Mutex<Vec<Value>>>,
-	initial_tokens: u64,
-) {
-	native_tests::serve_fixture_usage(
-			listener,
-			Arc::new(AtomicUsize::new(0)),
-			None,
-			Some(bodies),
-			|serial| {
-				let tokens = if serial == 0 { initial_tokens } else { 100 };
-
-				serde_json::json!({"input_tokens":tokens,"output_tokens":0,"total_tokens":tokens})
-			},
-			|serial| {
-				if serial == 1 {
-					serde_json::json!({"type":"compaction","encrypted_content":SUMMARY})
-				} else {
-					serde_json::json!({"type":"message","role":"assistant","id":format!("reply-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
-				}
-			},
-		).await;
 }
 
 fn assert_checkpoint(bodies: &[Value], count: usize) {
@@ -71,6 +48,31 @@ fn assert_checkpoint(bodies: &[Value], count: usize) {
 				.any(|item| item.to_string().contains("Remember the original user request."))
 		);
 	}
+}
+
+async fn serve_checkpoint(
+	listener: TcpListener,
+	bodies: Arc<Mutex<Vec<Value>>>,
+	initial_tokens: u64,
+) {
+	native_tests::serve_fixture_usage(
+			listener,
+			Arc::new(AtomicUsize::new(0)),
+			None,
+			Some(bodies),
+			|serial| {
+				let tokens = if serial == 0 { initial_tokens } else { 100 };
+
+				serde_json::json!({"input_tokens":tokens,"output_tokens":0,"total_tokens":tokens})
+			},
+			|serial| {
+				if serial == 1 {
+					serde_json::json!({"type":"compaction","encrypted_content":SUMMARY})
+				} else {
+					serde_json::json!({"type":"message","role":"assistant","id":format!("reply-{serial}"),"content":[{"type":"output_text","text":"Done"}]})
+				}
+			},
+		).await;
 }
 
 #[tokio::test]
@@ -112,9 +114,10 @@ async fn installed_native_streams_auto_compaction_and_resumes_its_checkpoint() {
 			drop(session);
 
 			let mut reopened = NativeSession::start(&binary, home.path());
-
 			let resumed = reopened.client.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await.unwrap();
+
 			assert_eq!(resumed["thread"]["turns"], serde_json::json!([]));
+
 			let usage = time::timeout(Duration::from_secs(10), async {
 				loop {
 					if let ServerEvent::Notification { method, params } = reopened.events.recv().await.expect("native events")
@@ -124,6 +127,7 @@ async fn installed_native_streams_auto_compaction_and_resumes_its_checkpoint() {
 					}
 				}
 			}).await.expect("cold resume must replay usage from the compacted turn");
+
 			assert_eq!(usage["turnId"], events[0].1[0]);
 			assert_eq!(usage["tokenUsage"]["last"]["totalTokens"], 100);
 

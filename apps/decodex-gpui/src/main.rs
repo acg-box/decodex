@@ -38,7 +38,6 @@ mod settings_surface;
 mod shell;
 #[cfg(target_os = "macos")] mod status_item_geometry;
 #[cfg(all(target_os = "macos", not(test)))] mod status_item_host;
-pub(crate) use shell::workspace_symbols;
 mod ui_cloudlet;
 mod ui_empty;
 mod ui_feedback;
@@ -55,6 +54,8 @@ mod ui_theme;
 mod ui_time;
 mod ui_work_metrics;
 mod ui_working;
+
+pub(crate) use shell::workspace_symbols;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -82,10 +83,14 @@ use crate::{
 	},
 	shell::Shell,
 };
+use bundled_daemon::BundledService;
+use component_runtime::Snapshot;
 use composer_input::{Copy, Cut, Paste, PastePlainText, Redo, SelectAll, Undo};
 use decodex_protocol::ClientProfile;
-use shell::{CloseWindow, ReloadWorkspace};
-use ui_theme::{appearance, window_material};
+use shell::{CloseWindow, ReloadWorkspace, shortcuts};
+use ui_theme::{
+	MAIN_WINDOW_MIN_HEIGHT, MAIN_WINDOW_MIN_WIDTH, appearance, window_chrome, window_material,
+};
 
 gpui::actions!(
 	decodex_application,
@@ -107,6 +112,7 @@ impl Global for QuitPreflight {}
 
 fn main() {
 	frame_trace::startup_milestone("main");
+
 	#[cfg(not(target_os = "macos"))]
 	let application = gpui_platform::application();
 	let preparation = component_runtime::RuntimePreparation::for_startup();
@@ -117,18 +123,23 @@ fn main() {
 		let executor = gpui::BackgroundExecutor::new(Arc::new(gpui_apple::AppleDispatcher::new()));
 		#[cfg(not(target_os = "macos"))]
 		let executor = application.background_executor();
+
 		executor.clone().spawn(async move {
 			let mut setup = preparation.subscribe();
+
 			setup
-				.wait_for(component_runtime::Snapshot::workspace_ready)
+				.wait_for(Snapshot::workspace_ready)
 				.await
 				.expect("startup owns the component setup sender");
-			let profile = bundled_daemon::BundledService::load_profile().map_err(|failure| {
+
+			let profile = BundledService::load_profile().map_err(|failure| {
 				ConnectionView::Incompatible(CompatibilityReason::Startup(failure))
 			})?;
 			let lifecycle = compose_lifecycle(&profile, preparation)?;
 			let login = Arc::new(AccountLoginController::new(profile.clone()));
+
 			frame_trace::startup_milestone("lifecycle-created");
+
 			Ok::<_, ConnectionView>(shell::start_lifecycle(lifecycle, login, executor, profile))
 		})
 	});
@@ -146,25 +157,13 @@ fn main() {
 		}
 	});
 	application.run(move |cx: &mut App| {
-		frame_trace::startup_milestone("app-callback");
-		frame_trace::start(cx);
-		appearance::initialize(cx);
-		shell::bind_keys(cx);
+		initialize_application(cx, preparation);
 
-		install_application_menu(cx);
-		#[cfg(target_os = "macos")]
-		install_native_quit_preflight(cx);
-
-		#[cfg(target_os = "macos")]
-		assert!(native_reopen::install(), "Cannot attach workspace reopen to GPUI");
-
-		frame_trace::startup_milestone("menu-ready");
-		component_runtime::initialize(cx, preparation);
 		let bounds = Bounds::centered(None, gpui::size(gpui::px(1_248.0), gpui::px(840.0)), cx);
 		let window = cx
 			.open_window(main_window_options(bounds), |window, cx| {
 				frame_trace::startup_milestone("window-created");
-				ui_theme::window_chrome::configure(window);
+				window_chrome::configure(window);
 
 				let shell = cx.new(|cx| {
 					ui_motion::observe_activation(window, cx);
@@ -172,38 +171,22 @@ fn main() {
 
 					Shell::new(window, cx, ConnectionView::Connecting { attempt: 1 })
 				});
+
 				// Bind any ready session before GPUI draws the window's first frame.
 				if let Some(result) = startup.as_mut().and_then(|task| task.now_or_never()) {
 					startup = None;
+
 					attach_startup(result, shell.clone(), cx);
 				}
+
 				shell
 			})
 			.expect("open the Decodex production window");
 
 		frame_trace::startup_milestone("shell-ready");
-		window
-			.update(cx, |_, window, _| {
-				window_material::configure(window);
-			})
-			.expect("configure window material");
-		#[cfg(target_os = "macos")]
-		window
-			.update(cx, |_, window, _| {
-				configure_pointer_tracking(window);
-				native_content_cursor::configure(window);
-			})
-			.expect("configure native pointer tracking");
 
-		window
-			.update(cx, |_, window, cx| {
-				window.on_window_should_close(cx, |_, cx| {
-					hide_main_window(cx);
+		configure_main_window(&window, cx);
 
-					false
-				});
-			})
-			.expect("install the Decodex close-to-background behavior");
 		let launched_as_login_item =
 			window.entity(cx).is_ok_and(|shell| shell.read(cx).was_launched_as_login_item(cx));
 
@@ -217,12 +200,15 @@ fn main() {
 			cx.hide();
 		} else {
 			activate_main_window(&window, cx);
+
 			frame_trace::startup_milestone("window-activated");
 			frame_trace::scroll_restored_transcript(window.into(), cx);
 		}
+
 		if let Some(startup) = startup {
 			cx.spawn(async move |cx| {
 				let result = startup.await;
+
 				cx.update(|cx| {
 					if let Ok(shell) = window.entity(cx) {
 						attach_startup(result, shell, cx);
@@ -232,6 +218,48 @@ fn main() {
 			.detach();
 		}
 	});
+}
+
+fn initialize_application(cx: &mut App, preparation: component_runtime::RuntimePreparation) {
+	frame_trace::startup_milestone("app-callback");
+	frame_trace::start(cx);
+	appearance::initialize(cx);
+	shell::bind_keys(cx);
+
+	install_application_menu(cx);
+	#[cfg(target_os = "macos")]
+	install_native_quit_preflight(cx);
+
+	#[cfg(target_os = "macos")]
+	assert!(native_reopen::install(), "Cannot attach workspace reopen to GPUI");
+
+	frame_trace::startup_milestone("menu-ready");
+	component_runtime::initialize(cx, preparation);
+}
+
+fn configure_main_window(window: &WindowHandle<Shell>, cx: &mut App) {
+	window
+		.update(cx, |_, window, _| {
+			window_material::configure(window);
+		})
+		.expect("configure window material");
+	#[cfg(target_os = "macos")]
+	window
+		.update(cx, |_, window, _| {
+			configure_pointer_tracking(window);
+
+			native_content_cursor::configure(window);
+		})
+		.expect("configure native pointer tracking");
+	window
+		.update(cx, |_, window, cx| {
+			window.on_window_should_close(cx, |_, cx| {
+				hide_main_window(cx);
+
+				false
+			});
+		})
+		.expect("install the Decodex close-to-background behavior");
 }
 
 fn attach_startup(
@@ -258,8 +286,8 @@ fn main_window_options(bounds: Bounds<Pixels>) -> WindowOptions {
 		app_owns_titlebar_drag: false,
 		window_bounds: Some(WindowBounds::Windowed(bounds)),
 		window_min_size: Some(gpui::size(
-			gpui::px(ui_theme::MAIN_WINDOW_MIN_WIDTH),
-			gpui::px(ui_theme::MAIN_WINDOW_MIN_HEIGHT),
+			gpui::px(MAIN_WINDOW_MIN_WIDTH),
+			gpui::px(MAIN_WINDOW_MIN_HEIGHT),
 		)),
 		focus: false,
 		show: false,
@@ -361,9 +389,11 @@ fn compose_lifecycle(
 			reason: QuarantineReason::CacheRootUnsafe,
 			recovery: QuarantineRecovery::OperatorRequired,
 		})?;
-	if let Some(launcher) = bundled_daemon::BundledService::for_profile(profile, preparation) {
+
+	if let Some(launcher) = BundledService::for_profile(profile, preparation) {
 		lifecycle.set_service_launcher(launcher);
 	}
+
 	Ok(lifecycle)
 }
 
@@ -463,7 +493,7 @@ fn install_application_menu(cx: &mut App) {
 		}
 	});
 
-	shell::shortcuts::initialize(cx, refresh_application_menu);
+	shortcuts::initialize(cx, refresh_application_menu);
 }
 
 fn refresh_application_menu(cx: &App) {

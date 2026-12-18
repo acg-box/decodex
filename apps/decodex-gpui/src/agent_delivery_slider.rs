@@ -1,5 +1,4 @@
 //! Inline time range. Dragging previews the range; releasing applies one query.
-use crate::ui_theme::typography;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -15,7 +14,7 @@ use gpui::{
 use crate::{
 	shell::agent_surface::deliveries::filters::{Panel, TimeRange},
 	ui_motion,
-	ui_theme::{self, BLUE, TEXT_MUTED},
+	ui_theme::{self, BLUE, TEXT_MUTED, typography},
 };
 use decodex_protocol::AgentDeliveryExtent;
 

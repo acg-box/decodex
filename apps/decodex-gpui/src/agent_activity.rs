@@ -1,29 +1,40 @@
 //! Compact, anchored navigation through saved conversation turns.
-use crate::ui_theme::typography;
 use std::{
 	cell::Cell,
 	collections::{BTreeMap, BTreeSet},
 	fmt::{Display, Formatter},
+	ops::Range,
 	rc::Rc,
 };
 
-use gpui::{AnyElement, Div, KeyDownEvent, Pixels, Role, ScrollEvent, ScrollHandle, Stateful};
+use gpui::{
+	AnyElement, AnyWindowHandle, App, Div, Entity, FontWeight, KeyDownEvent, Pixels, Role,
+	ScrollEvent, ScrollHandle, Stateful, WeakEntity,
+};
 use ui_theme::{BLUE, BODY_LINE_HEIGHT, TEXT};
 
-use super::conversation_metric::{Metric, StepCount, StepMetric};
 use crate::{
 	shell::{
 		agent_surface::{
 			self, AgentHistoryResult, AgentSurface, AgentWorkItemDto, Context, FluentBuilder,
 			InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-			StatefulInteractiveElement, Styled, Window, markdown, native_timeline, ui_theme,
+			StatefulInteractiveElement, Styled, Window,
+			conversation_metric::{Metric, StepCount, StepMetric},
+			markdown,
+			native_timeline::{self, HistoryProcess},
+			ui_theme,
+			ui_theme::{
+				CAPTION_LINE_HEIGHT, CAPTION_SIZE, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE,
+				HOVER_FILL, METRIC_GROUP_GAP,
+			},
 			voice::{history, history::VoiceBlock},
 		},
 		workspace_symbols,
 		workspace_symbols::Symbol,
 	},
-	ui_motion, ui_scroll,
-	ui_theme::{CONVERSATION_INSET, HISTORY_RAIL_WIDTH, WORKSPACE_GUTTER},
+	ui_motion::{self, HoverIntent, Viewport},
+	ui_scroll,
+	ui_theme::{CONVERSATION_INSET, HISTORY_RAIL_WIDTH, WORKSPACE_GUTTER, typography},
 };
 use decodex_protocol::{
 	AgentHistoryEntryDto, AgentTimelineContent, AgentTimelineEntry, AgentTurnUsageDto,
@@ -59,6 +70,7 @@ impl Display for HistoryKey {
 impl AgentSurface {
 	fn history_preview_mark(&self, key: &HistoryKey) -> Option<HistoryMark> {
 		let mut mark = self.timeline.marks.get(key)?.clone();
+
 		if let Some(work) = self.conversation_work().filter(|work| self.response_in_progress(work))
 			&& let Some(turn) = &work.active_turn_id
 			&& let Some(input) = self.timeline.native.history_input_for_turn(turn)
@@ -67,15 +79,19 @@ impl AgentSurface {
 		{
 			mark.details.status = Some("In progress");
 		}
+
 		Some(mark)
 	}
 
 	pub(super) fn prepare_history_marks(&mut self) {
 		if self.item_context_window_active() {
 			self.timeline.marks.clear();
+
 			self.timeline.marks_revision = None;
+
 			return;
 		}
+
 		let native = self.conversation_work().is_some_and(|work| self.native_history_active(&work));
 		let work = self.selected.clone().map(|work| (work, native));
 
@@ -159,16 +175,18 @@ impl AgentSurface {
 					});
 
 				mark.answer.clear();
+
 				mark.details.duration_ms = None;
 				mark.details.usage = None;
-
 				current = Some(HistoryKey::Local(entry.id));
 			} else if entry.kind == "assistant"
 				&& let Some(id) = current.as_ref()
 			{
 				let mark = self.timeline.marks.get_mut(id).expect("current mark");
+
 				mark.answer = preview(&entry.text);
 				mark.details.duration_ms = entry.duration_ms;
+
 				mark.details.usage.clone_from(&entry.usage);
 			}
 		}
@@ -183,6 +201,7 @@ impl AgentSurface {
 	) -> AnyElement {
 		let key = format!("saved-{work}-{}", entry.id);
 		let action = self.side_chat_response_action(&text, &key, cx);
+
 		self.anchor_history_row(
 			&HistoryKey::Local(entry.id),
 			VoiceBlock {
@@ -302,61 +321,88 @@ impl AgentSurface {
 				};
 
 				mark.answer.clear();
+
 				let turn = match &entry.content {
 					AgentTimelineContent::Item { turn_id, .. } => Some(turn_id),
 					_ => None,
 				};
+
 				mark.details = turn.and_then(|turn| details.get(turn)).cloned().unwrap_or_default();
 				mark.details.turn_id = turn.cloned();
-
 				current = Some(key);
 			} else if let Some(key) = &current {
 				let mark = self.timeline.marks.get_mut(key).expect("current native mark");
+
 				if let AgentTimelineContent::Item { turn_id, .. } = &entry.content
 					&& mark.details.turn_id.as_ref().is_some_and(|turn| turn != turn_id)
 				{
 					continue;
 				}
+
 				mark.answer = preview(text);
 			}
 		}
-		for process in processes {
-			let input = &self.timeline.native.entries[process.input_index];
-			let key = HistoryKey::native(&binding.thread, input);
-			let Some(mark) = self.timeline.marks.get_mut(&key) else { continue };
-			mark.details.steps = Some(process.count);
-			let turn_id = match &self.timeline.native.entries[process.final_index].content {
-				AgentTimelineContent::Item { turn_id, .. }
-				| AgentTimelineContent::TurnBoundary { turn_id, .. } => turn_id,
-				_ => continue,
-			};
-			let reply = self.timeline.native.entries[process.input_index..=process.final_index]
-				.iter()
-				.rev()
-				.find_map(|entry| match &entry.content {
-					AgentTimelineContent::Item { turn_id: owner, kind, phase, text, .. }
-						if owner == turn_id
-							&& kind == "agentMessage"
-							&& matches!(phase.as_deref(), None | Some("final_answer"))
-							&& !text.trim().is_empty() =>
-						Some(text),
-					_ => None,
-				});
-			if let Some(text) = reply {
-				mark.answer = preview(text);
-			}
-			if let Some(final_details) = details.get(turn_id) {
-				mark.details.duration_ms = final_details.duration_ms;
-				mark.details.usage.clone_from(&final_details.usage);
-				mark.details.status = final_details.status;
-			}
-			mark.details.turn_id = Some(turn_id.clone());
-		}
+
+		Self::merge_native_process_details(
+			&mut self.timeline.marks,
+			&self.timeline.native.entries,
+			&binding.thread,
+			&details,
+			processes,
+		);
 
 		self.timeline.marks.retain(|key, _| retained.contains(key));
 
 		if self.timeline.selected.as_ref().is_some_and(|key| !retained.contains(key)) {
 			self.timeline.selected = None;
+		}
+	}
+
+	fn merge_native_process_details(
+		marks: &mut BTreeMap<HistoryKey, HistoryMark>,
+		entries: &[AgentTimelineEntry],
+		thread: &str,
+		details: &BTreeMap<String, HistoryDetails>,
+		processes: Vec<HistoryProcess>,
+	) {
+		for process in processes {
+			let input = &entries[process.input_index];
+			let key = HistoryKey::native(thread, input);
+			let Some(mark) = marks.get_mut(&key) else { continue };
+
+			mark.details.steps = Some(process.count);
+
+			let turn_id = match &entries[process.final_index].content {
+				AgentTimelineContent::Item { turn_id, .. }
+				| AgentTimelineContent::TurnBoundary { turn_id, .. } => turn_id,
+				_ => continue,
+			};
+			let reply =
+				entries[process.input_index..=process.final_index].iter().rev().find_map(|entry| {
+					match &entry.content {
+						AgentTimelineContent::Item {
+							turn_id: owner, kind, phase, text, ..
+						} if owner == turn_id
+							&& kind == "agentMessage"
+							&& matches!(phase.as_deref(), None | Some("final_answer"))
+							&& !text.trim().is_empty() =>
+							Some(text),
+						_ => None,
+					}
+				});
+
+			if let Some(text) = reply {
+				mark.answer = preview(text);
+			}
+			if let Some(final_details) = details.get(turn_id) {
+				mark.details.duration_ms = final_details.duration_ms;
+
+				mark.details.usage.clone_from(&final_details.usage);
+
+				mark.details.status = final_details.status;
+			}
+
+			mark.details.turn_id = Some(turn_id.clone());
 		}
 	}
 
@@ -385,7 +431,6 @@ impl AgentSurface {
 			.get(self.selected.as_deref().unwrap_or_default())
 			.cloned()
 			.unwrap_or_default();
-
 		let row = gpui::div()
 			.w_full()
 			.flex_none()
@@ -426,6 +471,7 @@ impl AgentSurface {
 
 	fn jump_to_history(&mut self, id: HistoryKey, cx: &mut Context<Self>) {
 		self.timeline.native.reveal_history_mark(&id);
+
 		self.timeline.latest_follow_work = None;
 
 		self.cancel_native_scroll_anchor();
@@ -451,7 +497,7 @@ impl AgentSurface {
 	pub(super) fn scroll_history(
 		&mut self,
 		event: &ScrollEvent,
-		parent: Option<gpui::AnyWindowHandle>,
+		parent: Option<AnyWindowHandle>,
 		cx: &mut Context<Self>,
 	) {
 		let delta = event.delta.pixel_delta(gpui::px(BODY_LINE_HEIGHT));
@@ -461,6 +507,7 @@ impl AgentSurface {
 		if delta.y == gpui::px(0.) {
 			return;
 		}
+
 		if let Some(parent) = parent {
 			ui_motion::dismiss_anchored_hover_previews(parent, cx);
 		}
@@ -468,7 +515,6 @@ impl AgentSurface {
 		self.clear_voice_reading_space();
 
 		self.timeline.latest_follow_work = None;
-
 		self.timeline.navigation = None;
 		self.timeline.selected = None;
 
@@ -477,13 +523,16 @@ impl AgentSurface {
 		{
 			let smooth = ui_scroll::smooth(event.delta);
 			let applied = self.prepare_native_history_wheel(delta.y, smooth);
+
 			if let Some(applied) = applied {
 				if smooth {
 					self.retarget_history_wheel(&scroll, applied);
 				} else {
 					self.timeline.wheel_scroll = None;
+
 					let offset =
 						(scroll.offset().y + applied).clamp(-scroll.max_offset().y, gpui::px(0.));
+
 					scroll.set_offset(gpui::point(gpui::px(0.), offset));
 				}
 			}
@@ -497,6 +546,7 @@ impl AgentSurface {
 			if let Some(id) = &self.selected {
 				if following {
 					self.timeline.follow_paused.remove(id);
+
 					self.timeline.latest_follow_work = Some(id.clone());
 				} else if !self.timeline.follow_paused.contains(id) {
 					self.timeline.follow_paused.insert(id.clone());
@@ -521,18 +571,20 @@ impl AgentSurface {
 		}
 	}
 
-	fn retarget_history_wheel(&mut self, scroll: &gpui::ScrollHandle, delta: Pixels) {
+	fn retarget_history_wheel(&mut self, scroll: &ScrollHandle, delta: Pixels) {
 		let now = std::time::Instant::now();
 		let current = f32::from(scroll.offset().y);
 		let wheel = self.timeline.wheel_scroll.get_or_insert_with(|| WheelScroll {
 			work: self.selected.clone().unwrap_or_default(),
 			motion: crate::ui_scroll::Motion::new(current, now),
 		});
+
 		wheel.motion.retarget(current, delta.into(), scroll.max_offset().y.into(), now);
 	}
 
 	pub(super) fn animate_history_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let laid_out_wheel = self.take_laid_out_wheel_delta();
+
 		if self.timeline.navigation.is_some() || self.timeline.latest_follow_work.is_some() {
 			self.timeline.wheel_scroll = None;
 		} else if let Some(delta) = laid_out_wheel
@@ -564,7 +616,9 @@ impl AgentSurface {
 
 					if following {
 						self.timeline.follow_paused.remove(&wheel.work);
+
 						self.timeline.latest_follow_work = Some(wheel.work.clone());
+
 						self.set_voice_follow(true);
 					}
 
@@ -700,6 +754,7 @@ impl AgentSurface {
 		};
 
 		ui_motion::begin_interaction();
+
 		self.timeline.selected = None;
 
 		self.timeline.follow_paused.insert(work.clone());
@@ -746,9 +801,11 @@ impl AgentSurface {
 
 		let opacity =
 			ui_motion::value("jump-latest-opacity", if visible { 1. } else { 0. }, window, cx);
+
 		if delay_latest || opacity <= 0.001 {
 			self.hide_latest_button(window, cx);
 		}
+
 		let owner = cx.entity().downgrade();
 
 		gpui::div()
@@ -781,7 +838,7 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
-	pub(crate) fn hide_latest_button(&self, window: &Window, cx: &mut gpui::App) {
+	pub(crate) fn hide_latest_button(&self, window: &Window, cx: &mut App) {
 		ui_motion::hide_material_surface("jump-to-latest-material", window, cx);
 	}
 
@@ -815,8 +872,8 @@ impl AgentSurface {
 			.on_scroll(cx.listener(|s, event, window, cx| {
 				s.scroll_history(event, Some(window.window_handle()), cx)
 			}))
-			.hover(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-			.focus_visible(|d| d.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+			.hover(|d| d.bg(ui_theme::rgba(HOVER_FILL)))
+			.focus_visible(|d| d.bg(ui_theme::rgba(HOVER_FILL)))
 			.on_click(cx.listener(|s, _, _, cx| s.jump_to_latest(cx)))
 			.on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
 				if ["enter", "space"].contains(&e.keystroke.key.as_str()) {
@@ -867,10 +924,11 @@ impl AgentSurface {
 			);
 		// Let the full hit target extend into the gutter while clipping any
 		// part covered by a floating sidebar.
-		let viewport = ui_motion::Viewport::from_bounds(self.workspace_content_clip(
+		let viewport = Viewport::from_bounds(self.workspace_content_clip(
 			gpui::Bounds::new(gpui::point(gpui::px(0.), gpui::px(0.)), window.viewport_size()),
 			window,
 		));
+
 		gpui::deferred(viewport.clip(0., rail)).into_any_element()
 	}
 
@@ -907,9 +965,10 @@ impl AgentSurface {
 			})
 	}
 
-	fn visible_history_range(&self, scroll: &ScrollHandle) -> std::ops::Range<usize> {
+	fn visible_history_range(&self, scroll: &ScrollHandle) -> Range<usize> {
 		let positions =
 			self.timeline.marks.values().map(|mark| mark.position.get()).collect::<Vec<_>>();
+
 		visible_marks(
 			&positions,
 			-f32::from(scroll.offset().y),
@@ -955,6 +1014,7 @@ impl AgentSurface {
 
 		for (index, (id, mark)) in self.timeline.marks.iter().enumerate() {
 			let visible = mark.position.get().is_finite() && visible_range.contains(&index);
+
 			ticks = ticks.child(self.history_tick(
 				HistoryTick { index, id, mark, visible, working: working && index == last },
 				&preview,
@@ -972,7 +1032,7 @@ impl AgentSurface {
 	fn history_tick(
 		&self,
 		tick: HistoryTick<'_>,
-		preview: &gpui::Entity<HistoryPreview>,
+		preview: &Entity<HistoryPreview>,
 		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
@@ -1002,8 +1062,8 @@ impl AgentSurface {
 		let click_preview = preview.clone();
 		let keyboard_preview = preview.clone();
 		let preview_key = id.clone();
-
 		let selector = format!("history-tick-{id}");
+
 		gpui::div()
 			.id(SharedString::from(selector.clone()))
 			.debug_selector(move || selector.clone())
@@ -1023,6 +1083,7 @@ impl AgentSurface {
 					s.timeline.hover = Some(index);
 					hover_preview.update(cx, |preview, cx| {
 						preview.key = Some(preview_key.clone());
+
 						preview.hover(true, cx);
 						cx.notify();
 					});
@@ -1093,12 +1154,94 @@ impl AgentSurface {
 	}
 }
 
-struct HistoryTick<'a> {
-	index: usize,
-	id: &'a HistoryKey,
-	mark: &'a HistoryMark,
-	visible: bool,
-	working: bool,
+#[cfg(feature = "visual-capture")]
+impl AgentSurface {
+	#[allow(dead_code)] // The diagnostic executable renders this fixture.
+	pub(crate) fn visual_history_preview_content(scenario: &str) -> Div {
+		let mut mark = HistoryMark {
+			position: Default::default(),
+			hit_bounds: Default::default(),
+			question: preview(
+				"检查 Timeline 的长短消息切换，确认时间、步骤和 token 用量都来自当前这一轮，不要修改正在运行的会话。",
+			),
+			answer: preview(
+				"已检查长、短消息的切换。预览保留同一个窗口，连续划过刻度时不会重新入场。输入和输出用量取自对应轮次；缺少数据时保留横杠，指标位置固定，正文使用完整宽度。",
+			),
+			details: HistoryDetails {
+				started_at_micros: Some(crate::ui_time::now() - 3_600_000_000),
+				duration_ms: Some(31_300),
+				steps: Some(6),
+				usage: Some(AgentTurnUsageDto {
+					input_tokens: 236_500,
+					output_tokens: 328,
+					details: None,
+				}),
+				..Default::default()
+			},
+		};
+
+		match scenario {
+			"long-values" => {
+				mark.question =
+					"Check long duration, step and token values without moving their columns."
+						.into();
+				mark.answer = "The same five columns remain visible. Long durations use days and hours; token values retain compact units.".into();
+				mark.details.duration_ms = Some(123 * 3_600_000 + 45 * 60_000);
+				mark.details.steps = Some(99_999);
+				mark.details.usage = Some(AgentTurnUsageDto {
+					input_tokens: 999_900_000_000,
+					output_tokens: 999_949_999,
+					details: None,
+				});
+			},
+			"partial" => {
+				mark.question = "Check a response with incomplete metrics.".into();
+				mark.answer = "The available values stay in their original columns.".into();
+				mark.details.duration_ms = None;
+				mark.details.steps = Some(0);
+			},
+			"zero" => mark.details.steps = Some(0),
+			"unknown" => mark.details.steps = None,
+			"running" => mark.details.status = Some("In progress"),
+			"short" => {
+				mark.question = "确认一下结果。".into();
+				mark.answer = "验证完成。".into();
+				mark.details.steps = None;
+			},
+			"missing" => {
+				mark.question =
+					"Check the changes and preserve the original working directory.".into();
+
+				mark.answer.clear();
+
+				mark.details = HistoryDetails::default();
+			},
+			_ => {},
+		}
+
+		let content = history_preview_content(&mark);
+
+		if scenario == "comparison" {
+			gpui::div().flex().flex_col().child(content).child(
+				gpui::div().px(gpui::px(10.)).pb(gpui::px(10.)).child(
+					super::response_metrics::ResponseMetrics {
+						spend: mark
+							.details
+							.usage
+							.as_ref()
+							.and_then(|u| u.details.as_ref()?.spend.clone()),
+						key: "history-metric-comparison".into(),
+						duration_ms: mark.details.duration_ms,
+						status: None,
+						usage: mark.details.usage,
+						timing: None,
+					},
+				),
+			)
+		} else {
+			content
+		}
+	}
 }
 
 #[derive(Clone)]
@@ -1108,55 +1251,6 @@ pub(super) struct HistoryMark {
 	question: String,
 	details: HistoryDetails,
 	answer: String,
-}
-
-#[derive(Clone, Default)]
-struct HistoryDetails {
-	turn_id: Option<String>,
-	started_at_micros: Option<i64>,
-	duration_ms: Option<u64>,
-	steps: Option<usize>,
-	usage: Option<AgentTurnUsageDto>,
-	status: Option<&'static str>,
-}
-
-impl HistoryDetails {
-	fn step_count(&self) -> StepCount {
-		if self.status == Some("In progress") {
-			StepCount::InProgress
-		} else {
-			self.steps.map_or(StepCount::Unknown, StepCount::Known)
-		}
-	}
-}
-
-fn history_turn_details(entries: &[AgentTimelineEntry]) -> BTreeMap<String, HistoryDetails> {
-	let mut turns: BTreeMap<String, HistoryDetails> = BTreeMap::new();
-	for entry in entries {
-		if let AgentTimelineContent::TurnBoundary {
-			turn_id,
-			started_at_micros,
-			duration_ms,
-			usage,
-			completed,
-			status,
-			..
-		} = &entry.content
-		{
-			let details = turns.entry(turn_id.clone()).or_default();
-			details.started_at_micros = started_at_micros.or(details.started_at_micros);
-			if *completed {
-				details.duration_ms = *duration_ms;
-				details.usage.clone_from(usage);
-				details.status = match status.as_deref() {
-					Some("failed") => Some("Failed"),
-					Some("interrupted") => Some("Interrupted"),
-					_ => None,
-				};
-			}
-		}
-	}
-	turns
 }
 
 #[derive(Clone)]
@@ -1189,30 +1283,56 @@ pub(super) struct WheelScroll {
 	motion: crate::ui_scroll::Motion,
 }
 
+struct HistoryTick<'a> {
+	index: usize,
+	id: &'a HistoryKey,
+	mark: &'a HistoryMark,
+	visible: bool,
+	working: bool,
+}
+
+#[derive(Clone, Default)]
+struct HistoryDetails {
+	turn_id: Option<String>,
+	started_at_micros: Option<i64>,
+	duration_ms: Option<u64>,
+	steps: Option<usize>,
+	usage: Option<AgentTurnUsageDto>,
+	status: Option<&'static str>,
+}
+impl HistoryDetails {
+	fn step_count(&self) -> StepCount {
+		if self.status == Some("In progress") {
+			StepCount::InProgress
+		} else {
+			self.steps.map_or(StepCount::Unknown, StepCount::Known)
+		}
+	}
+}
+
 struct HistoryPreview {
-	source: gpui::WeakEntity<AgentSurface>,
+	source: WeakEntity<AgentSurface>,
 	id: SharedString,
 	bounds: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
 	key: Option<HistoryKey>,
 	open: bool,
-	intent: ui_motion::HoverIntent<()>,
+	intent: HoverIntent<()>,
 }
 impl HistoryPreview {
-	fn new(
-		source: gpui::WeakEntity<AgentSurface>,
-		window: &Window,
-		cx: &mut Context<Self>,
-	) -> Self {
+	fn new(source: WeakEntity<AgentSurface>, window: &Window, cx: &mut Context<Self>) -> Self {
 		if let Some(source) = source.upgrade() {
 			cx.observe(&source, |_, _, cx| cx.notify()).detach();
 		}
+
 		let id = SharedString::from(format!("history-preview-{}", cx.entity_id()));
 		let released = id.clone();
 		let parent = window.window_handle();
+
 		cx.on_release(move |_, cx| {
 			ui_motion::dismiss_popover(parent, released.into(), cx);
 		})
 		.detach();
+
 		Self {
 			source,
 			id,
@@ -1225,7 +1345,9 @@ impl HistoryPreview {
 
 	fn dismiss(&mut self, cx: &mut Context<Self>) {
 		self.intent.cancel();
+
 		self.open = false;
+
 		cx.notify();
 	}
 
@@ -1233,13 +1355,17 @@ impl HistoryPreview {
 		if self.open {
 			return;
 		}
+
 		self.intent.update((), inside, None, cx, |preview, next, cx| {
 			preview.intent.settled();
+
 			preview.open = next.is_some();
+
 			cx.notify();
 		});
 	}
 }
+
 impl Render for HistoryPreview {
 	fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let mark = self
@@ -1248,6 +1374,7 @@ impl Render for HistoryPreview {
 			.and_then(|source| source.read(cx).history_preview_mark(self.key.as_ref()?));
 		let owner = cx.entity().downgrade();
 		let trigger = self.bounds.clone();
+
 		ui_motion::popover_lazy(self.id.clone(), self.open && mark.is_some(), move |_, _| {
 			mark.as_ref().map_or_else(
 				|| gpui::div().into_any_element(),
@@ -1264,21 +1391,57 @@ impl Render for HistoryPreview {
 	}
 }
 
+fn history_turn_details(entries: &[AgentTimelineEntry]) -> BTreeMap<String, HistoryDetails> {
+	let mut turns: BTreeMap<String, HistoryDetails> = BTreeMap::new();
+
+	for entry in entries {
+		if let AgentTimelineContent::TurnBoundary {
+			turn_id,
+			started_at_micros,
+			duration_ms,
+			usage,
+			completed,
+			status,
+			..
+		} = &entry.content
+		{
+			let details = turns.entry(turn_id.clone()).or_default();
+
+			details.started_at_micros = started_at_micros.or(details.started_at_micros);
+
+			if *completed {
+				details.duration_ms = *duration_ms;
+
+				details.usage.clone_from(usage);
+
+				details.status = match status.as_deref() {
+					Some("failed") => Some("Failed"),
+					Some("interrupted") => Some("Interrupted"),
+					_ => None,
+				};
+			}
+		}
+	}
+
+	turns
+}
+
 fn history_preview_content(mark: &HistoryMark) -> Div {
 	let time = mark.details.started_at_micros;
 	let duration = mark.details.duration_ms;
+
 	gpui::div()
 		.debug_selector(|| "history-hover-preview".into())
 		.p(gpui::px(10.))
 		.flex()
 		.flex_col()
-		.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-		.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
-		.font_weight(gpui::FontWeight::NORMAL)
+		.text_size(typography::text_size(COMPACT_BODY_SIZE))
+		.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
+		.font_weight(FontWeight::NORMAL)
 		.child(history_preview_text(
 			true,
 			&mark.question,
-			2. * ui_theme::COMPACT_BODY_LINE_HEIGHT,
+			2. * COMPACT_BODY_LINE_HEIGHT,
 			"history-preview-question",
 		))
 		.when(!mark.answer.is_empty(), |panel| {
@@ -1299,7 +1462,7 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 					.child(history_preview_text(
 						false,
 						&mark.answer,
-						3. * ui_theme::COMPACT_BODY_LINE_HEIGHT,
+						3. * COMPACT_BODY_LINE_HEIGHT,
 						"history-preview-answer",
 					)),
 			)
@@ -1307,14 +1470,14 @@ fn history_preview_content(mark: &HistoryMark) -> Div {
 		.child(
 			gpui::div()
 				.debug_selector(|| "history-preview-metadata".into())
-				.mt(gpui::px(ui_theme::METRIC_GROUP_GAP))
+				.mt(gpui::px(METRIC_GROUP_GAP))
 				.w_full()
 				.flex()
 				.items_center()
 				.whitespace_nowrap()
-				.h(gpui::px(ui_theme::CAPTION_LINE_HEIGHT))
-				.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-				.line_height(typography::text_size(ui_theme::CAPTION_LINE_HEIGHT))
+				.h(gpui::px(CAPTION_LINE_HEIGHT))
+				.text_size(typography::text_size(CAPTION_SIZE))
+				.line_height(typography::text_size(CAPTION_LINE_HEIGHT))
 				.text_color(ui_theme::metric_ink())
 				.child(history_metric_column("history-preview-time", Metric::Age(time).element()))
 				.child(history_metric_column(
@@ -1347,91 +1510,6 @@ fn history_metric_column(id: &'static str, content: impl IntoElement) -> Div {
 		.items_center()
 		.justify_center()
 		.child(gpui::div().flex_none().debug_selector(move || format!("{id}-value")).child(content))
-}
-
-#[cfg(feature = "visual-capture")]
-impl AgentSurface {
-	#[allow(dead_code)] // The diagnostic executable renders this fixture.
-	pub(crate) fn visual_history_preview_content(scenario: &str) -> Div {
-		let mut mark = HistoryMark {
-			position: Default::default(),
-			hit_bounds: Default::default(),
-			question: preview(
-				"检查 Timeline 的长短消息切换，确认时间、步骤和 token 用量都来自当前这一轮，不要修改正在运行的会话。",
-			),
-			answer: preview(
-				"已检查长、短消息的切换。预览保留同一个窗口，连续划过刻度时不会重新入场。输入和输出用量取自对应轮次；缺少数据时保留横杠，指标位置固定，正文使用完整宽度。",
-			),
-			details: HistoryDetails {
-				started_at_micros: Some(crate::ui_time::now() - 3_600_000_000),
-				duration_ms: Some(31_300),
-				steps: Some(6),
-				usage: Some(AgentTurnUsageDto {
-					input_tokens: 236_500,
-					output_tokens: 328,
-					details: None,
-				}),
-				..Default::default()
-			},
-		};
-		match scenario {
-			"long-values" => {
-				mark.question =
-					"Check long duration, step and token values without moving their columns."
-						.into();
-				mark.answer = "The same five columns remain visible. Long durations use days and hours; token values retain compact units.".into();
-				mark.details.duration_ms = Some(123 * 3_600_000 + 45 * 60_000);
-				mark.details.steps = Some(99_999);
-				mark.details.usage = Some(AgentTurnUsageDto {
-					input_tokens: 999_900_000_000,
-					output_tokens: 999_949_999,
-					details: None,
-				});
-			},
-			"partial" => {
-				mark.question = "Check a response with incomplete metrics.".into();
-				mark.answer = "The available values stay in their original columns.".into();
-				mark.details.duration_ms = None;
-				mark.details.steps = Some(0);
-			},
-			"zero" => mark.details.steps = Some(0),
-			"unknown" => mark.details.steps = None,
-			"running" => mark.details.status = Some("In progress"),
-			"short" => {
-				mark.question = "确认一下结果。".into();
-				mark.answer = "验证完成。".into();
-				mark.details.steps = None;
-			},
-			"missing" => {
-				mark.question =
-					"Check the changes and preserve the original working directory.".into();
-				mark.answer.clear();
-				mark.details = HistoryDetails::default();
-			},
-			_ => {},
-		}
-		let content = history_preview_content(&mark);
-		if scenario == "comparison" {
-			gpui::div().flex().flex_col().child(content).child(
-				gpui::div().px(gpui::px(10.)).pb(gpui::px(10.)).child(
-					super::response_metrics::ResponseMetrics {
-						spend: mark
-							.details
-							.usage
-							.as_ref()
-							.and_then(|u| u.details.as_ref()?.spend.clone()),
-						key: "history-metric-comparison".into(),
-						duration_ms: mark.details.duration_ms,
-						status: None,
-						usage: mark.details.usage,
-						timing: None,
-					},
-				),
-			)
-		} else {
-			content
-		}
-	}
 }
 
 fn history_preview_text(
@@ -1489,10 +1567,11 @@ fn current_mark(positions: &[f32], offset: f32) -> usize {
 
 /// A mark represents the exchange up to the next measured prompt. Its answer
 /// can remain visible after the prompt has scrolled above the viewport.
-fn visible_marks(positions: &[f32], top: f32, height: f32) -> std::ops::Range<usize> {
+fn visible_marks(positions: &[f32], top: f32, height: f32) -> Range<usize> {
 	if height <= 0. {
 		return 0..0;
 	}
+
 	let bottom = top + height;
 	let Some(first) =
 		positions.iter().rposition(|position| position.is_finite() && *position <= top).or_else(
@@ -1505,20 +1584,23 @@ fn visible_marks(positions: &[f32], top: f32, height: f32) -> std::ops::Range<us
 		.iter()
 		.rposition(|position| position.is_finite() && *position < bottom)
 		.map_or(first + 1, |index| index + 1);
+
 	first..end
 }
 
 #[cfg(test)]
 #[path = "agent_history_preview_tests.rs"]
 mod preview_tests;
-
 #[cfg(test)]
 mod tests {
 	use std::thread;
 
-	use crate::shell::agent_surface::activity::{
-		self, AgentHistoryResult, AgentSurface, BTreeMap, HistoryKey, HistoryScrollAnchor,
-		WheelScroll,
+	use crate::{
+		shell::agent_surface::activity::{
+			self, AgentHistoryResult, AgentSurface, BTreeMap, HistoryKey, HistoryScrollAnchor,
+			WheelScroll,
+		},
+		ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH},
 	};
 	#[cfg(test)] use decodex_protocol::AgentTimelineEntry;
 	#[cfg(test)] use decodex_protocol::AgentTimelinePage;
@@ -1537,30 +1619,42 @@ mod tests {
 	#[gpui::test]
 	fn one_screen_highlights_all_four_short_exchanges(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_400.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
+
 			let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history else {
 				panic!("fixture history");
 			};
 			let source = entries[0].clone();
+
 			*entries = (0..8)
 				.map(|index| {
 					let mut entry = source.clone();
+
 					entry.id = index;
 					entry.kind = if index % 2 == 0 { "user" } else { "assistant" }.into();
 					entry.text = format!("Short message {index}");
+
 					entry
 				})
 				.collect();
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		surface.read_with(visual, |s, _| {
 			assert_eq!(s.timeline.marks.len(), 4);
+
 			let scroll = s.timeline.scroll_for(s.selected.as_deref());
+
 			assert_eq!(s.visible_history_range(&scroll), 0..4);
 		});
 	}
@@ -1623,8 +1717,10 @@ mod tests {
 	#[gpui::test]
 	fn history_rail_keeps_the_edge_spacing_from_the_narrow_layout(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
 			s.workspace.agent_tree_visible = false;
 		});
@@ -1632,6 +1728,7 @@ mod tests {
 		let inset = gpui::px(crate::ui_theme::CONVERSATION_INSET);
 		let rail_width = gpui::px(crate::ui_theme::HISTORY_RAIL_WIDTH);
 		let edge_spacing = (inset + gpui::px(crate::ui_theme::WORKSPACE_GUTTER)) / 2.;
+
 		for width in [480., 1_400., 2_400.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
 			visual.update(crate::ui_frame::draw_current_frame);
@@ -1665,6 +1762,7 @@ mod tests {
 		let bounds = surface.read_with(visual, |s, _| {
 			s.timeline.marks.values().next().unwrap().hit_bounds.get().unwrap()
 		});
+
 		// Passing through must cancel entry, including after the original dwell expires.
 		visual.simulate_mouse_move(bounds.center(), gpui::MouseButton::Left, Default::default());
 		visual.run_until_parked();
@@ -1679,17 +1777,23 @@ mod tests {
 		visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("history-hover-preview").is_none());
 
 		visual.simulate_mouse_move(bounds.center(), gpui::MouseButton::Left, Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("history-hover-preview").is_none());
+
 		let tick = std::time::Duration::from_millis(1);
+
 		visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY - tick);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("history-hover-preview").is_none());
+
 		visual.executor().advance_clock(tick);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -1704,6 +1808,7 @@ mod tests {
 		);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("history-hover-preview").is_none());
 	}
 
@@ -2484,24 +2589,29 @@ phase: None,
 
 	#[gpui::test]
 	fn conversation_shares_the_composers_bounded_width(cx: &mut gpui::TestAppContext) {
-		use crate::ui_theme::{CONVERSATION_INSET, CONVERSATION_WIDTH};
-
 		let inset = gpui::px(CONVERSATION_INSET);
+
 		for (left_open, right_open) in [(true, false), (false, true), (true, true)] {
 			let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 			visual.simulate_resize(gpui::size(gpui::px(1_900.), gpui::px(800.)));
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.workspace.graph_visible = false;
 				s.workspace.sidebar_visible = left_open;
 				s.workspace.agent_tree_visible = right_open;
 				s.workspace.sidebar_width = 320.;
 				s.workspace.agent_panel_width = 320.;
+
 				s.workspace.sidebar_motion.replace(None);
 			});
+
 			for width in [1_900., 1_400., 1_100., 700.] {
 				visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
 				visual.update(crate::ui_frame::draw_frame);
+
 				let pane = visual.debug_bounds("workspace-transcript").unwrap();
 				let body = visual.debug_bounds("conversation-content").unwrap();
 				let composer = visual.debug_bounds("agent-composer").unwrap();
@@ -2509,6 +2619,7 @@ phase: None,
 					(pane.size.width - 2. * inset).min(gpui::px(CONVERSATION_WIDTH));
 				let left = (gpui::px(width / 2.) - expected_width / 2.)
 					.clamp(pane.left() + inset, pane.right() - inset - expected_width);
+
 				assert!((composer.size.width - expected_width).abs() < gpui::px(1.));
 				assert!(
 					(composer.left() - left).abs() < gpui::px(1.),
@@ -2650,11 +2761,14 @@ phase: None,
 
 			if let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history {
 				let message = entries[0].clone();
+
 				*entries = (1..=32)
 					.map(|id| {
 						let mut entry = message.clone();
+
 						entry.id = id;
 						entry.text = format!("Saved message {id}");
+
 						entry
 					})
 					.collect();
@@ -2674,11 +2788,11 @@ phase: None,
 			cx.notify();
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let painted_before = visual.debug_bounds("history-anchor-1").unwrap().top();
 		let frames = surface.read_with(visual, |s, _| s.track_saved_row(HistoryKey::Local(1)));
 		let before = surface.update(visual, |s, cx| {
 			let scroll = s.timeline.scroll["agent"].clone();
-
 			let before = s.timeline.marks[&HistoryKey::Local(1)].position.get()
 				+ f32::from(scroll.offset().y);
 
@@ -2698,11 +2812,14 @@ phase: None,
 			let older = (-31..=0)
 				.map(|id| {
 					let mut entry = entries[0].clone();
+
 					entry.id = id;
 					entry.text = format!("Saved message {id}");
+
 					entry
 				})
 				.collect();
+
 			s.timeline.older_history.insert("agent".into(), (older, None));
 			cx.notify();
 
@@ -2711,13 +2828,17 @@ phase: None,
 
 		for _ in 0..4 {
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let positions = frames.borrow();
+
 			assert!(!positions.is_empty());
 			assert!(
 				positions.iter().all(|top| (*top - painted_before).abs() < gpui::px(1.)),
 				"prepend moved the painted message from {painted_before:?} to {positions:?}"
 			);
+
 			drop(positions);
+
 			visual.run_until_parked();
 		}
 
@@ -2784,41 +2905,57 @@ phase: None,
 	#[gpui::test]
 	fn scrolling_to_bottom_resumes_follow_for_trackpad_and_wheel(cx: &mut gpui::TestAppContext) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(320.)));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
 		});
+
 		thread::sleep(std::time::Duration::from_millis(240));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		for delta in [
 			gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-10_000.))),
 			gpui::ScrollDelta::Lines(gpui::point(0., -1_000.)),
 		] {
 			surface.update(visual, |s, cx| {
 				let scroll = &s.timeline.scroll["agent"];
+
 				scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+
 				s.timeline.latest_follow_work = None;
+
 				s.timeline.follow_paused.insert("agent".into());
 				s.scroll_history(&gpui::ScrollEvent { delta, ..Default::default() }, None, cx);
+
 				if let Some(wheel) = &mut s.timeline.wheel_scroll {
 					wheel.motion.started -= std::time::Duration::from_secs(1);
 				}
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			surface.read_with(visual, |s, _| {
 				assert!(!s.timeline.follow_paused.contains("agent"));
 				assert_eq!(s.timeline.latest_follow_work.as_deref(), Some("agent"));
 			});
+
 			surface.update(visual, |s, cx| {
 				if let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history {
 					entries[1].text.push_str(&"\n\nAnother complete output line.".repeat(20));
 				}
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			surface.read_with(visual, |s, _| {
 				let scroll = &s.timeline.scroll["agent"];
+
 				assert!((scroll.offset().y + scroll.max_offset().y).abs() < gpui::px(1.));
 			});
 		}
@@ -2849,6 +2986,7 @@ phase: None,
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		let button = visual.debug_bounds("jump-to-latest").expect("button while reading history");
+
 		visual.simulate_click(button.center(), Default::default());
 
 		surface.update(visual, |s, cx| {

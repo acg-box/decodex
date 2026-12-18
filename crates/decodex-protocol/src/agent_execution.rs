@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-	ConversationExecutionSettings, ConversationModel, ConversationReasoningEffort, ServiceTier,
+	ConversationExecutionSettings, ConversationModel, ConversationReasoningEffort, PermissionMode,
+	ServiceTier,
 };
 
 /// Only settings deliberately changed for this message. An empty value inherits all settings.
@@ -21,13 +22,14 @@ pub struct AgentExecutionOverrides {
 	pub service_tier: Option<ServiceTier>,
 	/// An explicit permission preset for the next user message.
 	#[serde(skip_serializing_if = "Option::is_none")]
-	pub permission_mode: Option<crate::PermissionMode>,
+	pub permission_mode: Option<PermissionMode>,
 }
 impl AgentExecutionOverrides {
 	/// Apply explicit per-message settings to native turn parameters.
 	pub fn apply_to_native_turn(&self, params: &mut Value) {
 		if let Some(mode) = self.permission_mode {
 			params.as_object_mut().expect("native turn parameters").remove("sandboxPolicy");
+
 			params["permissions"] = serde_json::json!(mode.profile());
 			params["approvalPolicy"] = serde_json::json!(mode.approval_policy());
 			params["approvalsReviewer"] = serde_json::json!(mode.reviewer());
@@ -81,8 +83,11 @@ mod tests {
 			let choice =
 				AgentExecutionOverrides { permission_mode: Some(mode), ..Default::default() };
 			let mut params = serde_json::json!({"model":"native-model","effort":"high","sandboxPolicy":{"type":"readOnly"}});
+
 			assert!(!choice.is_empty());
+
 			choice.apply_to_native_turn(&mut params);
+
 			assert_eq!(params["permissions"], mode.profile());
 			assert_eq!(params["approvalPolicy"], mode.approval_policy());
 			assert_eq!(params["approvalsReviewer"], mode.reviewer());

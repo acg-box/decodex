@@ -32,11 +32,11 @@ pub(super) const MIN_ZOOM: f32 = 0.05;
 pub(super) const MAX_ZOOM: f32 = 1.;
 pub(super) const FULL_DETAIL_ZOOM: f32 = 0.7;
 pub(super) const OVERVIEW_HEIGHT: f32 = 112.;
+pub(super) const AVATAR_ZOOM: f32 = 0.40;
 
 const TEXT_SIZE: f32 = 10.5;
 const MIN_TEXT_SIZE: f32 = 10.;
 const POINT_ZOOM: f32 = 0.30;
-pub(super) const AVATAR_ZOOM: f32 = 0.40;
 const SUMMARY_ZOOM: f32 = 0.45;
 const LABEL_ZOOM: f32 = 0.30;
 

@@ -1,7 +1,9 @@
 //! Find retained attached conversations through the existing branch and navigation owners.
 #[path = "agent_side_chat_question.rs"] mod questions;
 #[path = "agent_conversation_tabs.rs"] mod tabs;
-use gpui::AnyElement;
+use std::cell::RefCell;
+
+use gpui::{AnyElement, ScrollHandle};
 use tokio::runtime::Builder;
 
 use crate::{
@@ -19,8 +21,8 @@ use decodex_protocol::{
 #[derive(Default)]
 pub(super) struct Panel {
 	expanded: bool,
-	scroll: gpui::ScrollHandle,
-	visible_tab: std::cell::RefCell<Option<String>>,
+	scroll: ScrollHandle,
+	visible_tab: RefCell<Option<String>>,
 	lookup_for: Option<(String, Option<String>)>,
 	owner: Option<(String, EntityId)>,
 	result: Option<AttachedBranchesResult>,
@@ -71,10 +73,11 @@ impl AgentSurface {
 		let Ok(owner) = EntityId::new(work) else {
 			return;
 		};
-
 		let expanded = self.workspace.attached.expanded
 			&& self.workspace.attached.owner.as_ref().is_some_and(|(owner, _)| owner == work);
+
 		self.reset_attached_branches();
+
 		self.workspace.attached.expanded = expanded;
 
 		let key = (work.to_owned(), source);
@@ -133,9 +136,11 @@ impl AgentSurface {
 			move |s, cx| {
 				if opened {
 					s.workspace.attached.expanded = false;
+
 					cx.notify();
 				} else {
 					s.load_attached_branches(&owner, cx);
+
 					s.workspace.attached.expanded = true;
 				}
 			},
@@ -190,6 +195,7 @@ impl AgentSurface {
 		let snapshot = self.snapshot.as_ref()?;
 		let (owner, runtime) = self.workspace.attached.owner.as_ref()?;
 		let source = snapshot.work_items.iter().find(|work| &work.id == owner)?;
+
 		if self
 			.selected
 			.as_deref()
@@ -202,7 +208,9 @@ impl AgentSurface {
 		{
 			return None;
 		}
+
 		let thread = branch.target_thread_id.as_ref()?;
+
 		snapshot.work_items.iter().find(|work| {
 			work.id == branch.target_work_id.as_str()
 				&& work.codex_thread_id.as_deref() == Some(thread.as_str())
@@ -212,12 +220,14 @@ impl AgentSurface {
 
 	fn attached_branch_archive_action(&self, branch: &PromptForkStatus) -> Option<AgentActionDto> {
 		let target = self.attached_branch_target(branch)?;
+
 		if branch.boundary != PromptForkBoundary::AttachedAfterTurn
 			|| target.active_turn_id.is_some()
 			|| target.dispatch_state != AgentDispatchStateDto::Idle
 		{
 			return None;
 		}
+
 		Some(AgentActionDto::ArchiveConversation {
 			work_id: branch.target_work_id.clone(),
 			thread_id: branch.target_thread_id.clone()?,
@@ -227,6 +237,7 @@ impl AgentSurface {
 	fn archive_attached_branch(&mut self, branch: &PromptForkStatus, cx: &mut Context<Self>) {
 		if let Some(action) = self.attached_branch_archive_action(branch) {
 			let id = branch.target_work_id.as_str();
+
 			self.submit_conversation_mutation(id, &format!("attached-branch-{id}"), action, cx);
 		}
 	}
@@ -238,11 +249,11 @@ impl AgentSurface {
 		let mut row = gpui::div().flex().flex_col().gap_1().child(
 			target.map_or_else(|| "Side chat".to_owned(), |work| self.conversation_label(work)),
 		);
+
 		if branch.boundary == PromptForkBoundary::TemporarySideChat {
 			row = row
 				.child(ui_theme::settings_description("Temporary. Closing its tab discards it."));
 		}
-
 		if target.is_some() {
 			let expected = branch.clone();
 			let mut actions = ui_theme::spaced_actions().child(self.workspace_action(
@@ -255,11 +266,13 @@ impl AgentSurface {
 				},
 				cx,
 			));
+
 			if branch.boundary == PromptForkBoundary::AttachedAfterTurn {
 				let idle = self.attached_branch_archive_action(branch).is_some();
 				let pending = self.conversation_mutation_pending();
 				let enabled = idle && !pending;
 				let saved = branch.clone();
+
 				actions = actions.child(self.workspace_action_with_availability(
 					format!("attached-branch-archive-{id}"),
 					"Archive".into(),
@@ -267,12 +280,14 @@ impl AgentSurface {
 					move |s, cx| s.archive_attached_branch(&saved, cx),
 					cx,
 				));
+
 				if !idle {
 					row = row.child(ui_theme::settings_description(
 						"Archive is available when this Side chat is idle.",
 					));
 				}
 			}
+
 			row = row.child(actions);
 		} else if feedback.is_none() {
 			row = row.child(match branch.phase {
@@ -293,12 +308,13 @@ impl AgentSurface {
 
 #[cfg(test)]
 mod tests {
-	use futures_util::StreamExt as _;
-	use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window};
 	use std::{
 		thread,
 		time::{Duration, Instant},
 	};
+
+	use futures_util::StreamExt as _;
+	use gpui::{AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window};
 	use tokio_tungstenite::tungstenite::Message;
 
 	use crate::shell::agent_surface::{AgentSurface, attached_branches::Panel, wire_test_support};
@@ -318,7 +334,9 @@ mod tests {
 
 	fn attached_view(cx: &mut Context<View>) -> View {
 		let surface = cx.new(AgentSurface::new);
+
 		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.visual_workbench_page("workbench", cx);
@@ -363,6 +381,7 @@ mod tests {
 
 			s.composer.update(cx, |input, cx| input.set_content("Keep the source draft", cx));
 		});
+
 		View { surface }
 	}
 
@@ -387,11 +406,13 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.selected.as_deref(), Some("branch"));
 			assert!(s.submission.waiting.is_none());
+
 			let Some(AttachedBranchesResult::Available { branches, .. }) =
 				&s.workspace.attached.result
 			else {
 				panic!("verified side chat family");
 			};
+
 			assert!(s.attached_branch_archive_action(&branches[0]).is_some());
 
 			s.open_page("agent", cx);
@@ -451,6 +472,7 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		cx.background_executor.allow_parking();
+
 		let (view, visual) = cx.add_window_view(|_, cx| attached_view(cx));
 		let surface = view.read_with(visual, |v, _| v.surface.clone());
 		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
@@ -462,11 +484,14 @@ mod tests {
 				panic!("archive command")
 			};
 			let CommandPayload::Agent { action } = command.payload else { panic!("Agent action") };
+
 			assert!(matches!(*action, AgentActionDto::ArchiveConversation { work_id, thread_id }
 				if work_id.as_str() == "branch" && thread_id.as_str() == "branch-native"));
+
 			// Losing the response leaves a row-local notice and does not repeat the request.
 			socket.close(None).await.unwrap();
 		});
+
 		surface.update(visual, |s, cx| {
 			s.profile = Some(profile);
 			s.snapshot
@@ -477,15 +502,21 @@ mod tests {
 				.find(|work| work.id == "branch")
 				.unwrap()
 				.active_turn_id = Some("running".into());
+
 			cx.notify();
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let button =
 			visual.debug_bounds("attached-branch-archive-branch").expect("Archive Side chat");
+
 		visual.simulate_click(button.center(), Default::default());
+
 		surface.update(visual, |s, cx| {
 			assert!(!s.conversation_mutation_pending(), "a running Side chat cannot be archived");
+
 			s.snapshot
 				.as_mut()
 				.unwrap()
@@ -494,34 +525,48 @@ mod tests {
 				.find(|work| work.id == "branch")
 				.unwrap()
 				.active_turn_id = None;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let button =
 			visual.debug_bounds("attached-branch-archive-branch").expect("Archive idle Side chat");
+
 		surface.read_with(visual, |s, _| {
 			let Some(AttachedBranchesResult::Available { branches, .. }) =
 				&s.workspace.attached.result
 			else {
 				panic!("saved Side chat")
 			};
+
 			assert!(s.attached_branch_archive_action(&branches[0]).is_some());
 		});
+
 		visual.simulate_click(button.center(), Default::default());
+
 		let deadline = Instant::now() + Duration::from_secs(5);
+
 		loop {
 			visual.run_until_parked();
+
 			if surface.read_with(visual, |s, _| {
 				s.navigation_feedback("attached-branch-branch", true).is_some()
 			}) {
 				break;
 			}
+
 			assert!(Instant::now() < deadline, "archive did not report an unconfirmed response");
+
 			thread::sleep(Duration::from_millis(5));
 		}
+
 		server.join().unwrap();
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("navigation-feedback-attached-branch-branch").is_some());
+
 		surface.read_with(visual, |s, cx| {
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Keep the source draft");

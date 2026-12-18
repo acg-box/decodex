@@ -795,6 +795,7 @@ async fn bootstrap_macos_account_runtime(
 	if store.restore_automatic_account_selection().await.is_err() {
 		return unavailable_macos_account_runtime(None, None, DoctorIssue::Integrity);
 	}
+
 	let MacosAccountServiceComposition { service, account_profiles } =
 		match compose_macos_account_service(&store, paths).await {
 			Ok(composition) => composition,

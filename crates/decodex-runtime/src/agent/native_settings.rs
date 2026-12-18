@@ -1,10 +1,10 @@
 //! Restore native task configuration without applying creation defaults.
 use crate::{
-	agent::{AgentCoordinator, AgentError, Value},
+	agent::{ASSISTANT_INSTRUCTIONS, AgentCoordinator, AgentError, INSTRUCTIONS, Value},
 	agent_models, agent_permissions, agent_plugins,
 };
-
 use decodex_codex::app_server_client::{AppServerClient, ClientError, NativeThreadGoalStatus};
+use decodex_core::assistant::AssistantSettings;
 
 impl AgentCoordinator {
 	/// A prompt suggestion may load a dormant conversation before its first user turn.
@@ -12,6 +12,7 @@ impl AgentCoordinator {
 		if sample_needs_resume(&self.client, thread).await? {
 			self.hydrate_dispatch_thread(thread, &Value::Null).await?;
 		}
+
 		Ok(())
 	}
 
@@ -22,13 +23,16 @@ impl AgentCoordinator {
 	) -> Result<(), AgentError> {
 		if !self.loaded_threads.contains(thread) {
 			let mut params = self.resume_observer_params(thread, true).await?;
+
 			for field in ["permissions", "approvalPolicy", "approvalsReviewer"] {
 				if let Some(value) = turn.get(field) {
 					params[field] = value.clone();
 				}
 			}
+
 			self.resume_dispatch_thread(thread, params).await?;
 		}
+
 		Ok(())
 	}
 
@@ -45,16 +49,21 @@ impl AgentCoordinator {
 			.thread_resume(params)
 			.await
 			.map_err(|error| super::resume_error(error, thread))?;
+
 		if !Self::hydrated_thread_matches(&response, thread)
 			|| expected_cwd.is_some_and(|cwd| response["cwd"] != cwd)
 		{
 			return Err(AgentError::Invalid("resumed thread settings are invalid".into()));
 		}
+
 		self.attach_native_thread_owner(thread).await?;
+
 		let last_turn = self.expect_usage_replay(thread, &response, revision).await;
+
 		self.store.validate_agent_usage_resume(thread.to_owned(), last_turn).await?;
 		self.loaded_threads.insert(thread.to_owned());
 		self.persist_task_settings(thread).await?;
+
 		Ok(())
 	}
 
@@ -119,6 +128,7 @@ impl AgentCoordinator {
 			if summary { Self::resume_usage_params(thread) } else { Self::resume_params(thread) };
 
 		params["config"] = serde_json::json!({"features.guardian_recorded_items":details});
+
 		if let Some(item) = self.store.agent_work_item_for_thread(thread.to_owned()).await? {
 			if !self.loaded_threads.contains(thread)
 				&& let Ok(cwd) = self.native_chat_directory(thread).await
@@ -128,7 +138,9 @@ impl AgentCoordinator {
 			}
 			if self.store.uses_agent_mcp_tools(item.id.clone()).await? {
 				let assistant = self.store.assistant_settings(item.id.clone()).await?.is_some();
+
 				self.managed_tools.configure(&mut params, assistant).await?;
+
 				Self::enable_agent_features(&mut params);
 			} else if item.parent_goal_id.is_none() && !self.is_manager(&item.id).await? {
 				params["config"]["thread_unload_delay_secs"] = serde_json::json!(0);
@@ -156,17 +168,16 @@ impl AgentCoordinator {
 			return false;
 		};
 		let mode = &result["config"]["features"]["multi_agent_v2"];
+
 		result["config"].is_object()
 			&& (mode.is_null() || (mode.is_object() && mode.get("enabled").is_none()))
 	}
 
 	/// Apply the service role without replacing the native model, directory, or permissions.
-	pub(super) fn apply_agent_role(
-		params: &mut Value,
-		assistant: Option<&decodex_core::assistant::AssistantSettings>,
-	) {
-		let instructions = super::INSTRUCTIONS;
-		let assistant_instructions = super::ASSISTANT_INSTRUCTIONS;
+	pub(super) fn apply_agent_role(params: &mut Value, assistant: Option<&AssistantSettings>) {
+		let instructions = INSTRUCTIONS;
+		let assistant_instructions = ASSISTANT_INSTRUCTIONS;
+
 		params["developerInstructions"] = match assistant {
 			Some(settings) => serde_json::json!(format!(
 				"{instructions}\n\n{assistant_instructions}\n\nPersonal Assistant mandate (selected by the user):\n{}\nKeep stable Agent and Work identities across context renewal. Do not invent recurring duties. Use assistant_read for current teams and independent wakes.",
@@ -174,6 +185,7 @@ impl AgentCoordinator {
 			)),
 			None => serde_json::json!(instructions),
 		};
+
 		Self::enable_agent_features(params);
 	}
 
@@ -218,6 +230,7 @@ impl AgentCoordinator {
 
 async fn sample_needs_resume(client: &AppServerClient, thread: &str) -> Result<bool, ClientError> {
 	let metadata = client.thread_read(serde_json::json!({"threadId":thread})).await?;
+
 	if metadata["thread"]["id"] != thread {
 		return Err(ClientError::InvalidFrame);
 	}
@@ -233,6 +246,7 @@ async fn sample_needs_resume(client: &AppServerClient, thread: &str) -> Result<b
 	{
 		return Err(ClientError::InvalidFrame);
 	}
+
 	Ok(true)
 }
 

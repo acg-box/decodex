@@ -2,8 +2,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::{
-	StoreError,
-	error::sqlite_error,
+	StoreError, error,
 	works::{self},
 };
 use decodex_core::work::{
@@ -18,7 +17,7 @@ pub(super) fn returned(
 	r: &WorkResult,
 	instruction: &str,
 ) -> Result<(), StoreError> {
-	let (id,revision,recipient_id):(String,String,String)=c.query_row("SELECT q.id,i.requirements_id,q.recipient_agent_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE i.id=?1",[instruction],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(sqlite_error)?;
+	let (id,revision,recipient_id):(String,String,String)=c.query_row("SELECT q.id,i.requirements_id,q.recipient_agent_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE i.id=?1",[instruction],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(error::sqlite_error)?;
 
 	if recipient_id != actor || revision != r.requirements_id {
 		return Err(works::conflict());
@@ -42,7 +41,7 @@ pub(super) fn returned(
 		recipient(c, actor, &id, instruction)?;
 
 		c.execute("UPDATE collaboration_requests SET state='returned' WHERE id=?1", [&id])
-			.map_err(sqlite_error)?;
+			.map_err(error::sqlite_error)?;
 
 		retire(
 			c,
@@ -80,7 +79,7 @@ pub(super) fn cancel_work(c: &Connection, work: &str) -> Result<(), StoreError> 
 		)?;
 	}
 
-	c.execute("UPDATE collaboration_requests SET state='closed',outcome='cancelled',note='Work cancelled; no new related admission' WHERE work_id=?1 AND state<>'closed'",[work]).map_err(sqlite_error)?;
+	c.execute("UPDATE collaboration_requests SET state='closed',outcome='cancelled',note='Work cancelled; no new related admission' WHERE work_id=?1 AND state<>'closed'",[work]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -112,7 +111,7 @@ pub(super) fn apply(c: &Connection, actor: &str, command: WorkCommand) -> Result
 					note
 				],
 			)
-			.map_err(sqlite_error)?;
+			.map_err(error::sqlite_error)?;
 
 			retire(
 				c,
@@ -151,7 +150,7 @@ pub(super) fn apply(c: &Connection, actor: &str, command: WorkCommand) -> Result
 			)?;
 			instruction(c, &q, &i, &w)?;
 
-			c.execute("UPDATE collaboration_requests SET instruction_id=?2,state='pending',outcome=NULL,note=NULL WHERE id=?1",rusqlite::params![request_id,i.id]).map_err(sqlite_error)?;
+			c.execute("UPDATE collaboration_requests SET instruction_id=?2,state='pending',outcome=NULL,note=NULL WHERE id=?1",rusqlite::params![request_id,i.id]).map_err(error::sqlite_error)?;
 		},
 		WorkCommand::CloseRequest { request_id, instruction_id, outcome, note } => {
 			let q = works::request(c, &request_id)?;
@@ -179,7 +178,7 @@ pub(super) fn apply(c: &Connection, actor: &str, command: WorkCommand) -> Result
 				"UPDATE collaboration_requests SET state='closed',outcome=?2,note=?3 WHERE id=?1",
 				rusqlite::params![request_id, outcome, note],
 			)
-			.map_err(sqlite_error)?;
+			.map_err(error::sqlite_error)?;
 
 			retire(
 				c,
@@ -200,13 +199,13 @@ fn notice(
 	kind: &str,
 	payload: String,
 ) -> Result<i64, StoreError> {
-	c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![source,agent,kind,payload,crate::unix_micros()?]).map_err(sqlite_error)?;
+	c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![source,agent,kind,payload,crate::unix_micros()?]).map_err(error::sqlite_error)?;
 
 	Ok(c.last_insert_rowid())
 }
 
 fn retire(c: &Connection, event: Option<i64>, note: &str) -> Result<(), StoreError> {
-	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note=?2,disposed_at_micros=max(created_at_micros,?3) WHERE id=?1 AND disposition IS NULL",rusqlite::params![event,note,crate::unix_micros()?]).map_err(sqlite_error)?;
+	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note=?2,disposed_at_micros=max(created_at_micros,?3) WHERE id=?1 AND disposition IS NULL",rusqlite::params![event,note,crate::unix_micros()?]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -237,7 +236,7 @@ fn instruction(
 				rusqlite::params![w.id, id],
 				|r| r.get(0),
 			)
-			.map_err(sqlite_error)?;
+			.map_err(error::sqlite_error)?;
 
 		materials.push(
 			serde_json::from_str::<Value>(&json).map_err(|_| works::invalid("invalid Material"))?,
@@ -264,7 +263,7 @@ fn instruction(
 			event
 		],
 	)
-	.map_err(sqlite_error)?;
+	.map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -308,7 +307,7 @@ fn create_request(c: &Connection, actor: &str, q: CollaborationRequest) -> Resul
 		));
 	}
 
-	c.execute("INSERT INTO collaboration_requests(id,work_id,recipient_agent_id,instruction_id,state,required) VALUES(?1,?2,?3,?4,'pending',?5)",rusqlite::params![q.id,q.work_id,q.recipient_agent_id,q.instruction.id,q.required]).map_err(sqlite_error)?;
+	c.execute("INSERT INTO collaboration_requests(id,work_id,recipient_agent_id,instruction_id,state,required) VALUES(?1,?2,?3,?4,'pending',?5)",rusqlite::params![q.id,q.work_id,q.recipient_agent_id,q.instruction.id,q.required]).map_err(error::sqlite_error)?;
 
 	instruction(c, &q, &q.instruction, &w)?;
 

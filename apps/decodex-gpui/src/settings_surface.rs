@@ -13,10 +13,13 @@
 #[path = "settings_themes.rs"] mod themes;
 #[path = "settings_updates.rs"] mod updates;
 
-use crate::ui_theme::typography;
+pub(crate) use switch::settings_switch;
+
+use std::mem;
+
 use gpui::{
-	AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, KeyDownEvent,
-	Render, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Window,
+	AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
+	KeyDownEvent, Render, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Window,
 	prelude::{
 		FluentBuilder, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
 		Styled,
@@ -28,6 +31,7 @@ use ui_theme::{
 };
 
 use crate::{
+	component_runtime,
 	composer_input::cursor::{Preference, Shape},
 	desktop_settings::{
 		DesktopSettingsCommandState, DesktopSettingsController, DesktopSettingsInputError,
@@ -35,6 +39,7 @@ use crate::{
 	},
 	native_menu_bar::{LaunchAtLoginState, NativeMenuBarHost},
 	panel_preferences::PanelDefaults,
+	session_settings,
 	shell::agent_surface::AgentSurface,
 	ui_feedback::{self, Feedback},
 	ui_loading,
@@ -42,12 +47,13 @@ use crate::{
 	ui_preferences,
 	ui_scroll::SmoothScrollArea,
 	ui_theme::{
-		self, SETTINGS_CONTROL_HEIGHT, SETTINGS_INSET, SETTINGS_LABEL_SIZE, SETTINGS_TOP,
-		SETTINGS_WIDTH, TEXT,
+		self, CONTROL_GROUP_HEIGHT, ColorScheme, SETTINGS_CONTROL_HEIGHT, SETTINGS_INSET,
+		SETTINGS_LABEL_SIZE, SETTINGS_TOP, SETTINGS_WIDTH, TEXT, typography,
 	},
 };
+use decodex_protocol::{PermissionMode, ServiceTier};
+use microphone::TestState;
 use power::PowerSettings;
-pub(crate) use switch::settings_switch;
 
 const MENU_BAR_PREFERENCE: &str = "DecodexMenuBarVisible";
 const RECAP_PREFERENCE: &str = "DecodexAutomaticTaskRecaps";
@@ -83,14 +89,13 @@ enum MenuBarRuntimeState {
 }
 
 pub(crate) struct OpenReview(pub String);
-impl gpui::EventEmitter<OpenReview> for SettingsSurface {}
 
 pub(crate) struct SettingsSurface {
 	keyboard: Entity<keyboard::ShortcutEditor>,
 	components: components::Components,
 	updates: updates::Updates,
 	pub(crate) category: SettingsCategory,
-	native_agent: Option<gpui::Entity<crate::shell::agent_surface::AgentSurface>>,
+	native_agent: Option<Entity<AgentSurface>>,
 	power: PowerSettings,
 	snapshot: DesktopSettingsSnapshot,
 	runtime: MenuBarRuntimeState,
@@ -101,12 +106,12 @@ pub(crate) struct SettingsSurface {
 	controller: DesktopSettingsController,
 	menu_bar: NativeMenuBarHost,
 	microphone_picker: microphone::Picker,
-	microphone_test: microphone::TestState,
+	microphone_test: TestState,
 	fonts: fonts::FontPicker,
 	launch_at_login: LaunchAtLoginState,
 	launch_at_login_detail: SharedString,
 	session_defaults: crate::session_settings::Defaults,
-	default_speed: Option<decodex_protocol::ServiceTier>,
+	default_speed: Option<ServiceTier>,
 	default_speed_error: Option<SharedString>,
 	guardian: Option<Entity<crate::ui_frame::Presentation<AgentSurface>>>,
 	assistant_speed: Option<Entity<crate::ui_frame::Presentation<AgentSurface>>>,
@@ -128,7 +133,7 @@ impl SettingsSurface {
 		let enabled = preference(None);
 
 		ui_theme::settings_row().child(ui_theme::settings_label(label, description)).child(
-			switch::settings_switch(id, knob, label, enabled, true).on_change(cx.listener(
+			settings_switch(id, knob, label, enabled, true).on_change(cx.listener(
 				move |_, desired: &bool, _, cx| {
 					preference(Some(*desired));
 
@@ -240,7 +245,6 @@ impl SettingsSurface {
 
 	fn cursor_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
 		let current = Preference::configured();
-
 		let shape = ui_theme::settings_row()
 			.child(ui_theme::settings_label("Cursor style", ""))
 			.child(Segmented::new(
@@ -268,6 +272,7 @@ impl SettingsSurface {
 			))
 			.into_any_element();
 		let mut rows = vec![shape];
+
 		rows.extend(
 			[
 				(
@@ -290,12 +295,13 @@ impl SettingsSurface {
 				ui_theme::settings_row()
 					.child(ui_theme::settings_label(label, description))
 					.child(
-						switch::settings_switch(id, id, label, enabled, true)
+						settings_switch(id, id, label, enabled, true)
 							.on_change(cx.listener(move |_, _, _, cx| value.select(cx))),
 					)
 					.into_any_element()
 			}),
 		);
+
 		ui_theme::settings_divided_rows(rows)
 	}
 
@@ -388,9 +394,10 @@ impl SettingsSurface {
 		let choice = choice.map_or_else(
 			|| {
 				let value = if material == Material::Thin { "Matte" } else { "Regular" };
+
 				gpui::div()
 					.w(gpui::px(2. * FINISH_CHOICE_WIDTH + 6.))
-					.h(gpui::px(ui_theme::CONTROL_GROUP_HEIGHT))
+					.h(gpui::px(CONTROL_GROUP_HEIGHT))
 					.flex_none()
 					.flex()
 					.items_center()
@@ -400,6 +407,7 @@ impl SettingsSurface {
 			},
 			IntoElement::into_any_element,
 		);
+
 		ui_theme::settings_row()
 			.id(id)
 			.debug_selector(move || id.into())
@@ -409,6 +417,7 @@ impl SettingsSurface {
 
 	fn glass_control(&self, scope: GlassScope, cx: &mut Context<Self>) -> Segmented {
 		let style = scope.configured();
+
 		Segmented::new(
 			format!("settings-segments-{}", scope.label()),
 			scope.label(),
@@ -528,7 +537,9 @@ impl SettingsSurface {
 						)
 						.into_any_element(),
 					];
+
 					rows.extend(self.guardian.clone().map(|guardian| guardian.into_any_element()));
+
 					rows
 				}))
 				.into_any_element(),
@@ -538,34 +549,33 @@ impl SettingsSurface {
 		}
 	}
 
-	fn choose_default_permissions(
-		&mut self,
-		mode: decodex_protocol::PermissionMode,
-		cx: &mut Context<Self>,
-	) {
+	fn choose_default_permissions(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
 		if self.session_defaults.permissions != mode {
 			self.session_defaults.permissions = mode;
+
 			self.session_defaults.save();
 		}
+
 		cx.refresh_windows();
 	}
 
-	fn choose_default_speed(
-		&mut self,
-		tier: decodex_protocol::ServiceTier,
-		cx: &mut Context<Self>,
-	) {
+	fn choose_default_speed(&mut self, tier: ServiceTier, cx: &mut Context<Self>) {
 		if self.default_speed.as_ref() == Some(&tier) {
 			return;
 		}
-		if let Err(error) = crate::session_settings::set_default_speed(&tier) {
+
+		if let Err(error) = session_settings::set_default_speed(&tier) {
 			self.default_speed_error =
 				Some(format!("Could not save the default speed. {error}.").into());
+
 			cx.notify();
+
 			return;
 		}
+
 		self.default_speed = Some(tier);
 		self.default_speed_error = None;
+
 		cx.refresh_windows();
 	}
 
@@ -577,13 +587,14 @@ impl SettingsSurface {
 			Some("ultrafast") => "Shared with Codex (included usage: 8×; credits: 6×).",
 			_ => "Shared with Codex.",
 		};
+
 		ui_theme::settings_divided_rows(vec![
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label(
 					"Permissions",
 					"Choose what Codex can do without asking you.",
 				))
-				.child(crate::session_settings::permission_picker(
+				.child(session_settings::permission_picker(
 					self.session_defaults.permissions,
 					Self::choose_default_permissions,
 					cx,
@@ -592,12 +603,12 @@ impl SettingsSurface {
 			ui_theme::settings_row()
 				.child(ui_theme::settings_label("Default speed", speed_detail))
 				.child(
-					crate::session_settings::speed_choices(
+					session_settings::speed_choices(
 						self.default_speed.as_ref(),
 						["priority", "ultrafast"].map(|id| {
 							(
 								decodex_protocol::ServiceTier::new(id).expect("built-in speed"),
-								crate::session_settings::speed_label(id).to_owned(),
+								session_settings::speed_label(id).to_owned(),
 							)
 						}),
 						Self::choose_default_speed,
@@ -685,11 +696,14 @@ impl SettingsSurface {
 						))
 						.into_any_element(),
 				];
+
 				for surface in
 					[Surface::Window, Surface::InputBar, Surface::Popover, Surface::MenuBar]
 				{
 					let material = surface.material();
+
 					controls.push(self.material_controls(surface, material, cx).into_any_element());
+
 					if surface != Surface::InputBar || material == Material::ClassicGlass {
 						controls
 							.push(self.material_finish(surface, material, cx).into_any_element());
@@ -761,7 +775,7 @@ impl SettingsSurface {
 		let surface = Self {
 			keyboard: cx.new(keyboard::ShortcutEditor::new),
 			updates: updates::Updates::new(),
-			components: components::Components::new(crate::component_runtime::shared(cx)),
+			components: components::Components::new(component_runtime::shared(cx)),
 			power: Default::default(),
 			category: SettingsCategory::General,
 			native_agent: None,
@@ -779,7 +793,7 @@ impl SettingsSurface {
 			launch_at_login,
 			launch_at_login_detail: launch_at_login_detail(launch_at_login).into(),
 			session_defaults: crate::session_settings::Defaults::load(),
-			default_speed: crate::session_settings::default_speed().ok(),
+			default_speed: session_settings::default_speed().ok(),
 			default_speed_error: None,
 			guardian: None,
 			assistant_speed: None,
@@ -788,10 +802,10 @@ impl SettingsSurface {
 			assistant_speed_focus: cx.focus_handle(),
 			reveal_assistant_speed: false,
 		};
-
 		// Keep automatic updates and the menu bar active for login-item launches too.
 		// Neither needs to delay construction of the workspace window.
 		let settings = cx.entity();
+
 		cx.defer(move |cx| {
 			settings.update(cx, |surface, cx| {
 				surface.apply_menu_bar(surface.menu_bar_choice, cx);
@@ -801,6 +815,7 @@ impl SettingsSurface {
 				cx.notify();
 			})
 		});
+
 		surface
 	}
 
@@ -815,12 +830,14 @@ impl SettingsSurface {
 			AgentSurface::render_assistant_speed_settings,
 			cx,
 		));
+
 		cx.notify();
 	}
 
 	pub(crate) fn open_assistant_speed(&mut self, cx: &mut Context<Self>) {
 		self.category = SettingsCategory::Agents;
 		self.reveal_assistant_speed = true;
+
 		cx.notify();
 	}
 
@@ -870,7 +887,7 @@ impl SettingsSurface {
 		self.close_settings_controls(cx);
 
 		if self.category == SettingsCategory::Agents {
-			self.default_speed = crate::session_settings::default_speed().ok();
+			self.default_speed = session_settings::default_speed().ok();
 			self.session_defaults = crate::session_settings::Defaults::load();
 		}
 		if self.category == SettingsCategory::Agents
@@ -878,15 +895,14 @@ impl SettingsSurface {
 		{
 			agent.update(cx, |agent, cx| agent.read_native_defaults(cx));
 		}
-
 		#[cfg(not(test))]
 		if self.category == SettingsCategory::Components {
 			self.components.refresh_optional();
+
 			if let Some(agent) = &self.native_agent {
 				agent.update(cx, |agent, cx| agent.refresh_ragflow_status(cx));
 			}
 		}
-
 		if self.category == SettingsCategory::General {
 			self.refresh_launch_at_login();
 			self.refresh_power(cx);
@@ -987,7 +1003,7 @@ impl SettingsSurface {
 	}
 
 	fn menu_bar_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		switch::settings_switch(
+		settings_switch(
 			"menubar-surface-toggle",
 			"settings-knob",
 			"Show Decodex in the menu bar",
@@ -1006,7 +1022,7 @@ impl SettingsSurface {
 	}
 
 	fn recap_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-		switch::settings_switch(
+		settings_switch(
 			"automatic-recap-toggle",
 			"recap-knob",
 			"Automatically recap tasks",
@@ -1082,9 +1098,9 @@ impl SettingsSurface {
 		}
 
 		let enabled = self.snapshot.settings.is_some_and(|s| s.auto_activate_quota);
-		let colors = ui_theme::ColorScheme::current();
+		let colors = ColorScheme::current();
 
-		switch::settings_switch(
+		settings_switch(
 			"quota-activation-toggle",
 			"activation-knob",
 			"Automatically activate weekly quota",
@@ -1104,7 +1120,7 @@ impl SettingsSurface {
 				| LaunchAtLoginState::OperationFailed
 		);
 
-		switch::settings_switch(
+		settings_switch(
 			"launch-at-login-toggle",
 			"login-knob",
 			"Launch Decodex at login",
@@ -1192,17 +1208,23 @@ impl SettingsSurface {
 	}
 }
 
+impl EventEmitter<OpenReview> for SettingsSurface {}
+
 impl Render for SettingsSurface {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let agents = self.category == SettingsCategory::Agents;
-		if std::mem::take(&mut self.reveal_assistant_speed) && agents {
+
+		if mem::take(&mut self.reveal_assistant_speed) && agents {
 			self.assistant_speed_anchor.scroll_to(window, cx);
+
 			let focus = self.assistant_speed_focus.clone();
+
 			window.on_next_frame(move |window, cx| window.focus(&focus, cx));
 		}
 		if self.category == SettingsCategory::Shortcuts {
 			return self.keyboard.clone().into_any_element();
 		}
+
 		gpui::div()
 			.id("settings-surface")
 			.role(Role::Main)
@@ -1334,8 +1356,11 @@ fn quote_attribution() -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
+
 	use std::thread;
 
+	use ClassicBlur::{Frosted, Soft};
+	use Material::{ClassicGlass, LiquidGlass, Thin};
 	use gpui::{self, AppContext as _, TestAppContext};
 	use ui_theme::{
 		ColorTheme,
@@ -1344,11 +1369,11 @@ mod tests {
 	};
 
 	use crate::{
+		session_settings,
 		settings_surface::{
 			self, Context, DesktopSettingsCommandState, DesktopSettingsController,
 			DesktopSettingsLoadState, IntoElement, LaunchAtLoginState, MenuBarRuntimeState,
-			ParentElement, Render, SettingsCategory, SettingsSurface, Styled, Window, switch,
-			ui_theme,
+			ParentElement, Render, SettingsCategory, SettingsSurface, Styled, Window, ui_theme,
 		},
 		ui_frame, ui_performance,
 	};
@@ -1379,15 +1404,20 @@ mod tests {
 	) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut surface = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			surface.category = SettingsCategory::Agents;
 			surface.default_speed = Some(decodex_protocol::ServiceTier::standard());
+
 			surface
 		});
-		visual.update(|_, cx| crate::session_settings::bind_keys(cx));
+
+		visual.update(|_, cx| session_settings::bind_keys(cx));
 		visual.simulate_resize(gpui::size(gpui::px(ui_theme::SETTINGS_WIDTH), gpui::px(900.)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let permissions = visual.debug_bounds("default-permissions").unwrap();
 		let speed = visual.debug_bounds("service-tier-picker").unwrap();
+
 		assert_eq!(permissions.right(), speed.right(), "row controls share their trailing edge");
 		assert!(permissions.bottom() < speed.top(), "defaults use separate compact rows");
 		assert!(speed.bottom() - permissions.top() < gpui::px(100.));
@@ -1400,16 +1430,21 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_keystrokes("escape");
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("permission-choice-0").is_none(),
 			"Escape closes the permission menu"
 		);
+
 		visual.simulate_click(permissions.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let read_only = visual.debug_bounds("permission-choice-0").unwrap();
 		let menu = visual.debug_bounds("popover-surface").unwrap();
+
 		assert_eq!(menu.right(), permissions.right(), "menu surface aligns with its trigger");
 		assert_eq!(menu.size.width, gpui::px(330.));
+
 		for (row, description) in [
 			("permission-choice-0", "permission-description-0"),
 			("permission-choice-1", "permission-description-1"),
@@ -1418,23 +1453,30 @@ mod tests {
 		] {
 			let row = visual.debug_bounds(row).unwrap();
 			let description = visual.debug_bounds(description).unwrap();
+
 			assert!(
 				row.contains(&description.center()),
 				"each permission explanation remains visible beside its option"
 			);
 		}
+
 		visual.simulate_click(read_only.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		settings.read_with(visual, |s, _| {
 			assert_eq!(s.session_defaults.permissions, decodex_protocol::PermissionMode::ReadOnly);
 		});
+
 		assert!(visual.debug_bounds("permission-choice-0").is_none());
 		assert_eq!(visual.debug_bounds("service-tier-picker").unwrap(), speed);
+
 		visual.simulate_click(permissions.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let selected = visual.debug_bounds("permission-choice-0").unwrap();
+
 		visual.simulate_click(selected.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("permission-choice-0").is_none(),
 			"choosing the current value closes the menu"
@@ -1446,22 +1488,29 @@ mod tests {
 			("tier-default", "default"),
 		] {
 			let choice = visual.debug_bounds(id).unwrap();
+
 			visual.simulate_click(choice.center(), Default::default());
 			settings.read_with(visual, |s, _| {
 				assert_eq!(s.default_speed.as_ref().unwrap().as_str(), expected)
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(visual.debug_bounds("default-permissions").unwrap(), permissions);
 			assert_eq!(visual.debug_bounds("service-tier-picker").unwrap(), speed);
 		}
 
 		settings.update(visual, |surface, cx| {
 			surface.default_speed_error = Some("Could not save the default speed.".into());
+
 			assert!(surface.quota_feedback().is_none());
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let feedback = visual.debug_bounds("default-speed-feedback").unwrap();
+
 		assert!(feedback.top() >= speed.bottom());
 	}
 
@@ -1475,8 +1524,16 @@ mod tests {
 					.flex()
 					.flex_col()
 					.gap_3()
-					.child(switch::settings_switch("on-track", "on-thumb", "On", true, true))
-					.child(switch::settings_switch("off-track", "off-thumb", "Off", false, true))
+					.child(settings_surface::settings_switch(
+						"on-track", "on-thumb", "On", true, true,
+					))
+					.child(settings_surface::settings_switch(
+						"off-track",
+						"off-thumb",
+						"Off",
+						false,
+						true,
+					))
 			}
 		}
 
@@ -1585,8 +1642,10 @@ mod tests {
 
 		visual.simulate_resize(gpui::size(gpui::px(380.), gpui::px(700.)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let first = visual.debug_bounds(ColorTheme::ALL[0].id()).unwrap();
 		let fifth = visual.debug_bounds(ColorTheme::ALL[4].id()).unwrap();
+
 		assert!(
 			fifth.top() >= first.bottom(),
 			"narrow galleries wrap before captions are squeezed"
@@ -1599,15 +1658,20 @@ mod tests {
 
 		let before = visual.debug_bounds("color-theme-picker").expect("theme gallery");
 		let last = visual.debug_bounds(ColorTheme::ALL.last().unwrap().id()).expect("last theme");
+
 		assert!(before.contains(&last.center()), "all themes use normal page layout");
+
 		visual.simulate_event(gpui::ScrollEvent {
 			position: before.center(),
 			delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-80.))),
 			..Default::default()
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(300));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("color-theme-picker").unwrap().top() < before.top(),
 			"scrolling over a theme must scroll the page immediately"
@@ -1649,7 +1713,6 @@ mod tests {
 			visual.simulate_click(bounds.center(), Default::default());
 
 			assert_eq!(ColorTheme::configured(), theme);
-
 			assert_eq!(Appearance::current(), Appearance::Light);
 			assert_eq!(
 				ui_theme::ColorScheme::current().hex(ui_theme::CANVAS),
@@ -1679,6 +1742,7 @@ mod tests {
 				ui_theme::ColorScheme::current().hex(ui_theme::TEXT),
 				ColorTheme::Nord.palette(Theme::current()).text
 			);
+
 			window.draw(cx).clear(cx);
 		});
 	}
@@ -1701,10 +1765,12 @@ mod tests {
 
 			// Three color-scheme choices, four controls per font row, then Reset fonts.
 			let controls_before_themes = 3 + 4 * crate::ui_theme::typography::Role::ALL.len() + 1;
+
 			for _ in 0..=controls_before_themes {
 				window.focus_next(cx);
 			}
 		});
+
 		visual.simulate_keystrokes("space");
 
 		assert_eq!(ColorTheme::configured(), ColorTheme::ALL[0]);
@@ -1768,11 +1834,15 @@ mod tests {
 		assert!(visual.debug_bounds("automatic-prompt-suggestions").is_none());
 		assert!(visual.debug_bounds("recap-loading").is_none());
 		assert!(visual.debug_bounds("loading-feedback-").is_none());
+
 		surface.update(visual, |s, cx| {
 			s.category = SettingsCategory::Agents;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("automatic-prompt-suggestions").is_some());
 		assert!(visual.debug_bounds("service-tier-picker").is_some());
 		assert!(visual.debug_bounds("prompt-suggestions").is_none());
@@ -2015,6 +2085,7 @@ mod tests {
 			for surface in surfaces {
 				surface.select(Material::LiquidGlass, cx);
 			}
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
 
 			settings.category = SettingsCategory::Appearance;
@@ -2026,15 +2097,18 @@ mod tests {
 			window.resize(gpui::size(gpui::px(800.), gpui::px(900.)));
 			window.draw(cx).clear(cx);
 		});
+
 		let assert_no_fixed_finish = |visual: &mut gpui::VisualTestContext| {
 			let input = visual.debug_bounds("input-bar-material-row").expect("input bar material");
 			let overlay = visual.debug_bounds("popover-material-row").expect("overlay material");
 			let gap = overlay.top() - input.bottom();
+
 			assert!(
 				gap.abs() <= gpui::px(2.),
 				"input material must be followed by the overlay row"
 			);
 		};
+
 		assert_no_fixed_finish(visual);
 
 		let rows = [
@@ -2046,9 +2120,10 @@ mod tests {
 			"menu-bar-material-row",
 			"menu-bar-finish",
 		];
-		use Material::{ClassicGlass, LiquidGlass, Thin};
 		let mut expected = [LiquidGlass; 4];
+
 		assert!(visual.debug_bounds("input-bar-blur").is_none());
+
 		for (id, target, material) in [
 			("input-bar-material-Classic Glass", Surface::InputBar, ClassicGlass),
 			("window-material-Classic Glass", Surface::Window, ClassicGlass),
@@ -2063,15 +2138,22 @@ mod tests {
 			("menu-bar-material-Liquid Glass", Surface::MenuBar, LiquidGlass),
 		] {
 			scroll_to_control(visual, id);
+
 			let previous = rows.map(|id| visual.debug_bounds(id).expect("material row"));
 			let had_input_blur = expected[1] == ClassicGlass;
 			let bounds = visual.debug_bounds(id).expect("material control");
+
 			visual.simulate_click(bounds.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			expected[target as usize] = material;
+
 			assert_eq!(surfaces.map(Surface::material), expected, "{id}");
+
 			let has_input_blur = expected[1] == ClassicGlass;
+
 			assert_eq!(visual.debug_bounds("input-bar-blur").is_some(), has_input_blur);
+
 			if had_input_blur == has_input_blur {
 				assert_eq!(
 					rows.map(|id| visual.debug_bounds(id).expect("material row")),
@@ -2079,6 +2161,7 @@ mod tests {
 					"{id} moved the Materials rows",
 				);
 			}
+
 			assert_eq!(
 				visual.debug_bounds("window-glass-Regular").is_some(),
 				expected[0] == LiquidGlass,
@@ -2099,14 +2182,17 @@ mod tests {
 				surface.select(Material::ClassicGlass, cx);
 				surface.select_classic_blur(ClassicBlur::Soft, cx);
 			}
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.category = SettingsCategory::Appearance;
+
 			settings
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(900.)));
 		visual.update(crate::ui_frame::draw_current_frame);
 
-		use ClassicBlur::{Frosted, Soft};
 		for (id, blur) in [
 			("window-frost-Frosted", [Frosted, Soft, Soft]),
 			("input-bar-frost-Frosted", [Frosted, Frosted, Soft]),
@@ -2114,9 +2200,12 @@ mod tests {
 			("popover-frost-Soft", [Frosted, Frosted, Soft]),
 		] {
 			scroll_to_control(visual, id);
+
 			let bounds = visual.debug_bounds(id).expect("Classic Glass frost control");
+
 			visual.simulate_click(bounds.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(surfaces.map(Surface::classic_blur), blur);
 		}
 	}
@@ -2128,29 +2217,45 @@ mod tests {
 			Surface::InputBar.select(Material::Thin, cx);
 			Surface::Popover.select(Material::Thin, cx);
 			GlassScope::Window.select(GlassStyle::Regular, cx);
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.category = SettingsCategory::Appearance;
+
 			settings
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("popover-glass-Clear").is_none());
 		assert!(visual.debug_bounds("popover-frost-Soft").is_none());
+
 		scroll_to_control(visual, "popover-material-Classic Glass");
+
 		let classic = visual.debug_bounds("popover-material-Classic Glass").unwrap();
+
 		visual.simulate_click(classic.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(Surface::Popover.material(), Material::ClassicGlass);
 		assert!(visual.debug_bounds("popover-glass-Clear").is_none());
 		assert!(visual.debug_bounds("popover-frost-Soft").is_some());
 
 		scroll_to_control(visual, "popover-material-Liquid Glass");
+
 		let material = visual.debug_bounds("popover-material-Liquid Glass").unwrap();
+
 		visual.simulate_click(material.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("popover-frost-Soft").is_none());
+
 		scroll_to_control(visual, "popover-glass-Clear");
+
 		let clear = visual.debug_bounds("popover-glass-Clear").unwrap();
+
 		visual.simulate_click(clear.center(), Default::default());
+
 		assert_eq!(GlassScope::Popover.configured(), GlassStyle::Clear);
 		assert_eq!(GlassScope::Window.configured(), GlassStyle::Regular);
 		assert_eq!(Surface::Window.material(), Material::Thin);
@@ -2165,12 +2270,18 @@ mod tests {
 		let (_, visual) = cx.add_window_view(|_, cx| {
 			Surface::MenuBar.select(Material::Thin, cx);
 			GlassScope::MenuBar.select(GlassStyle::Regular, cx);
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.category = SettingsCategory::Appearance;
+
 			settings
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("menu-bar-glass-Clear").is_none());
+
 		for id in [
 			"menu-bar-material-Liquid Glass",
 			"menu-bar-glass-Clear",
@@ -2178,15 +2289,19 @@ mod tests {
 			"menu-bar-material-Liquid Glass",
 		] {
 			scroll_to_control(visual, id);
+
 			let bounds = visual.debug_bounds(id).expect("menu bar appearance control");
+
 			visual.simulate_click(bounds.center(), Default::default());
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			if id == "menu-bar-material-Thin" {
 				assert!(visual.debug_bounds("menu-bar-glass-Clear").is_none());
 			} else {
 				assert!(visual.debug_bounds("menu-bar-glass-Clear").is_some());
 			}
 		}
+
 		assert_eq!(Surface::MenuBar.material(), Material::LiquidGlass);
 		assert_eq!(GlassScope::MenuBar.configured(), GlassStyle::Clear);
 	}
@@ -2267,6 +2382,7 @@ mod tests {
 			window.resize(gpui::size(gpui::px(1_490.0), gpui::px(1_055.0)));
 			window.draw(cx).clear(cx);
 		});
+
 		assert!(visual.debug_bounds("updates-check").is_some(), "General owns the update action");
 	}
 
@@ -2301,6 +2417,7 @@ mod tests {
 		] {
 			let notice = visual.debug_bounds(notice).unwrap();
 			let action = visual.debug_bounds(action).unwrap();
+
 			assert!(notice.contains(&action.center()), "recovery belongs inside its feedback row");
 			assert_eq!(
 				notice.center().y,

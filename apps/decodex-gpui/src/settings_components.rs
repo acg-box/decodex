@@ -1,9 +1,9 @@
 //! Startup consent and Settings for Decodex components.
-use crate::ui_theme::typography;
 use gpui::{
-	AnyElement, Context, Div, KeyDownEvent, Role, SharedString,
+	AnyElement, App, Context, Div, FontWeight, IntoElement, KeyDownEvent, Role, SharedString,
+	Stateful, Task,
 	prelude::{
-		FluentBuilder as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
+		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
 	},
 };
@@ -13,31 +13,21 @@ use crate::{
 	component_research::{self, ResearchOperations},
 	component_runtime::{self, PreparationState, RequiredComponents, RuntimePreparation},
 	component_updates::{self, Schedule},
-	settings_surface::{SettingsSurface, switch},
+	settings_surface::{OpenReview, SettingsSurface, switch},
 	shell::{
 		agent_surface::{RagflowComponentAction, RagflowInspection},
 		workspace_symbols,
 	},
 	ui_feedback::{self, Feedback, Tone},
-	ui_motion::SmoothControl as _,
-	ui_theme::{self, BLUE, SETTINGS_LABEL_SIZE, TEXT, TEXT_MUTED},
+	ui_loading,
+	ui_motion::{self, SmoothControl as _},
+	ui_theme::{self, BLUE, PANEL_DIVIDER, SETTINGS_LABEL_SIZE, TEXT, TEXT_MUTED, typography},
 };
-use decodex_components::{
-	ComponentStore, InstallProgress, PluginAction, RuntimeLock, ragflow::Update,
-};
+use decodex_components::{ComponentStore, InstallProgress, PluginAction, RuntimeLock};
+use decodex_pro_bridge::ConnectionState;
 use decodex_protocol::MemoryImportStatus;
 
-#[derive(Clone, Copy)]
-enum Action {
-	InstallRequired { enabled: bool },
-	ReinstallRuntime,
-	CheckStack,
-	CheckNightly,
-	OpenReview,
-	Plugin(PluginAction),
-	Research(component_research::Action),
-	Ragflow(RagflowComponentAction),
-}
+type ComponentCommand = (&'static str, Action);
 
 // Details and the component name share this leading disclosure column.
 const DISCLOSURE_WIDTH: f32 = 12.;
@@ -62,69 +52,16 @@ const ARCHIFY: ComponentSource = ComponentSource {
 	url: "https://github.com/tt-a1i/archify",
 };
 
-struct ComponentSource {
-	id: &'static str,
-	title: &'static str,
-	publisher: &'static str,
-	url: &'static str,
-}
-
-impl ComponentSource {
-	fn link(&self) -> gpui::Stateful<Div> {
-		let Self { id, title, publisher, url } = *self;
-
-		ui_theme::settings_description(format!("From {publisher} ↗"))
-			.id(id)
-			.debug_selector(move || id.into())
-			.role(Role::Link)
-			.aria_label(format!("Open the {title} repository on GitHub"))
-			.tab_index(0)
-			.self_start()
-			.text_color(ui_theme::rgb(BLUE))
-			.cursor_pointer()
-			.hover(|style| style.underline())
-			.focus_visible(|style| style.underline())
-			.on_click(move |_, _, cx| {
-				cx.open_url(url);
-				cx.stop_propagation();
-			})
-	}
-}
-
-type ComponentCommand = (&'static str, Action);
-
-#[derive(Default)]
-struct InstallationActions {
-	update: Option<ComponentCommand>,
-	reinstall: Option<ComponentCommand>,
-	uninstall: Option<ComponentCommand>,
-}
-
-#[derive(Default)]
-struct ComponentActions {
-	entry: Option<(&'static str, &'static str, Action)>,
-	installation: InstallationActions,
-}
-
-impl ComponentActions {
-	fn for_installation(
-		enabled: Option<bool>,
-		install: ComponentCommand,
-		mut installation: InstallationActions,
-	) -> Self {
-		let entry = match enabled {
-			None => {
-				installation = InstallationActions::default();
-				Some((install.0, "Install", install.1))
-			},
-			Some(false) => {
-				installation.update = None;
-				Some((install.0, "Enable", install.1))
-			},
-			Some(true) => None,
-		};
-		Self { entry, installation }
-	}
+#[derive(Clone, Copy)]
+enum Action {
+	InstallRequired { enabled: bool },
+	ReinstallRuntime,
+	CheckStack,
+	CheckNightly,
+	OpenReview,
+	Plugin(PluginAction),
+	Research(component_research::Action),
+	Ragflow(RagflowComponentAction),
 }
 
 #[derive(Clone, Copy)]
@@ -140,9 +77,9 @@ pub(super) struct Components {
 	research_updates: Schedule,
 	ragflow_reviews: Schedule,
 	stack_updates: Schedule,
-	stack_check: Option<gpui::Task<()>>,
-	review_check: Option<gpui::Task<()>>,
-	review: Option<Result<Option<Update>, String>>,
+	stack_check: Option<Task<()>>,
+	review_check: Option<Task<()>>,
+	review: Option<Result<Option<decodex_components::ragflow::Update>, String>>,
 	stack_error: Option<String>,
 	details: [bool; 5],
 	preparation: RuntimePreparation,
@@ -175,7 +112,7 @@ impl Components {
 		}
 	}
 
-	fn review_target(&self) -> Option<&Update> {
+	fn review_target(&self) -> Option<&decodex_components::ragflow::Update> {
 		self.review.as_ref()?.as_ref().ok()?.as_ref()
 	}
 
@@ -204,14 +141,80 @@ impl Components {
 			} else {
 				self.optional.inspect();
 			}
+
 			self.poll();
 		}
+	}
+}
+
+struct ComponentSource {
+	id: &'static str,
+	title: &'static str,
+	publisher: &'static str,
+	url: &'static str,
+}
+impl ComponentSource {
+	fn link(&self) -> Stateful<Div> {
+		let Self { id, title, publisher, url } = *self;
+
+		ui_theme::settings_description(format!("From {publisher} ↗"))
+			.id(id)
+			.debug_selector(move || id.into())
+			.role(Role::Link)
+			.aria_label(format!("Open the {title} repository on GitHub"))
+			.tab_index(0)
+			.self_start()
+			.text_color(ui_theme::rgb(BLUE))
+			.cursor_pointer()
+			.hover(|style| style.underline())
+			.focus_visible(|style| style.underline())
+			.on_click(move |_, _, cx| {
+				cx.open_url(url);
+				cx.stop_propagation();
+			})
+	}
+}
+
+#[derive(Default)]
+struct InstallationActions {
+	update: Option<ComponentCommand>,
+	reinstall: Option<ComponentCommand>,
+	uninstall: Option<ComponentCommand>,
+}
+
+#[derive(Default)]
+struct ComponentActions {
+	entry: Option<(&'static str, &'static str, Action)>,
+	installation: InstallationActions,
+}
+impl ComponentActions {
+	fn for_installation(
+		enabled: Option<bool>,
+		install: ComponentCommand,
+		mut installation: InstallationActions,
+	) -> Self {
+		let entry = match enabled {
+			None => {
+				installation = InstallationActions::default();
+
+				Some((install.0, "Install", install.1))
+			},
+			Some(false) => {
+				installation.update = None;
+
+				Some((install.0, "Enable", install.1))
+			},
+			Some(true) => None,
+		};
+
+		Self { entry, installation }
 	}
 }
 
 impl SettingsSurface {
 	fn update_policy(&self, policy: Policy, cx: &mut Context<Self>) -> AnyElement {
 		const AUTOMATIC_UPDATES: &str = "Automatic updates";
+
 		let (id, knob, label, description, enabled) = match policy {
 			Policy::Egm => (
 				"components-egm-auto",
@@ -242,6 +245,7 @@ impl SettingsSurface {
 				self.components.ragflow_reviews.enabled,
 			),
 		};
+
 		ui_theme::settings_row()
 			.child(ui_theme::settings_label(label, description))
 			.child(
@@ -253,15 +257,18 @@ impl SettingsSurface {
 							Policy::Research => s.components.research_updates.set(*enabled),
 							Policy::Stack => {
 								s.components.stack_updates.set(*enabled);
+
 								s.components.stack_error = None;
 								s.components.stack_check = None;
 							},
 							Policy::Ragflow => {
 								s.components.ragflow_reviews.set(*enabled);
+
 								s.components.review_check = None;
 								s.components.review = None;
 							},
 						}
+
 						s.poll_components(cx);
 						cx.notify();
 					})),
@@ -283,6 +290,7 @@ impl SettingsSurface {
 			self.components.research_updates.checked();
 			self.components.research.start(component_research::Action::SyncBundled);
 		}
+
 		self.check_stack_update(cx);
 		self.check_nightly_update(cx);
 	}
@@ -294,16 +302,22 @@ impl SettingsSurface {
 				self.native_agent.as_ref().filter(|a| a.read(cx).can_update_stack())
 		{
 			let host = agent.read(cx).component_review_host();
+
 			self.components.stack_updates.checked();
+
 			self.components.stack_error = None;
+
 			cx.notify();
+
 			let check = cx
 				.background_executor()
 				.spawn(async { ComponentStore::for_user()?.ragflow_bundle_pending() });
+
 			self.components.stack_check = Some(cx.spawn(async move |surface, cx| {
 				let pending = check.await;
 				let _ = surface.update(cx, |s, cx| {
 					s.components.stack_check = None;
+
 					match pending {
 						Ok(true) => {
 							if let Some(agent) = s.native_agent.as_ref().filter(|a| {
@@ -317,6 +331,7 @@ impl SettingsSurface {
 						},
 						Err(e) => {
 							s.components.stack_error = Some(e);
+
 							cx.notify();
 						},
 						Ok(false) => {},
@@ -330,19 +345,26 @@ impl SettingsSurface {
 		if !self.components.ragflow_reviews.due() || self.components.review_check.is_some() {
 			return;
 		}
+
 		let Some(host) = self.native_agent.as_ref().and_then(|agent| {
 			let agent = agent.read(cx);
+
 			(!agent.ragflow_component_state().working)
 				.then(|| agent.component_review_host())
 				.flatten()
 		}) else {
 			return;
 		};
+
 		self.components.ragflow_reviews.checked();
+
 		self.components.review = None;
+
 		cx.notify();
+
 		let check =
 			cx.background_executor().spawn(async { ComponentStore::for_user()?.ragflow_update() });
+
 		self.components.review_check = Some(cx.spawn(async move |surface, cx| {
 			let candidate = check.await;
 			let current_host = surface
@@ -354,9 +376,11 @@ impl SettingsSurface {
 			let result = match candidate {
 				Ok(Some(target)) if current_host.as_ref() == Some(&host) => {
 					let (profile, owner) = host.clone();
+
 					cx.background_executor()
 						.spawn(async move {
 							component_updates::assign_review(profile, &owner, &target)?;
+
 							Ok(Some(target))
 						})
 						.await
@@ -366,13 +390,16 @@ impl SettingsSurface {
 			};
 			let _ = surface.update(cx, |s, cx| {
 				s.components.review_check = None;
+
 				let same_host = s
 					.native_agent
 					.as_ref()
 					.and_then(|a| a.read(cx).component_review_host())
 					.as_ref()
 					== Some(&host);
+
 				s.components.review = same_host.then_some(result);
+
 				cx.notify();
 			});
 		}));
@@ -380,6 +407,7 @@ impl SettingsSurface {
 
 	pub(crate) fn poll_components(&mut self, cx: &mut Context<Self>) {
 		self.check_component_updates(cx);
+
 		#[cfg(not(test))]
 		if self.category == super::SettingsCategory::Components {
 			self.components.research.inspect();
@@ -416,7 +444,7 @@ impl SettingsSurface {
 			},
 			Action::OpenReview =>
 				if let Some(target) = self.components.review_target() {
-					cx.emit(super::OpenReview(component_updates::work_id(target)));
+					cx.emit(OpenReview(component_updates::work_id(target)));
 				},
 			Action::Plugin(action) => self.components.optional.start(action),
 			Action::Research(action) => self.components.research.start(action),
@@ -428,6 +456,7 @@ impl SettingsSurface {
 					| RagflowComponentAction::ToggleImport => {},
 					_ => self.components.details[3] = true,
 				}
+
 				if let Some(agent) = &self.native_agent {
 					if action == RagflowComponentAction::Update
 						&& let Some(review) = self.components.review_target()
@@ -437,6 +466,7 @@ impl SettingsSurface {
 						agent.update(cx, |s, cx| s.ragflow_component_action(action, cx));
 					}
 				}
+
 				if matches!(
 					action,
 					RagflowComponentAction::Install
@@ -445,9 +475,11 @@ impl SettingsSurface {
 				) {
 					self.components.review_check = None;
 					self.components.review = None;
+
 					if action == RagflowComponentAction::Uninstall {
 						self.components.stack_error = None;
 					}
+
 					self.components.ragflow_reviews.check_now();
 				}
 			},
@@ -478,16 +510,19 @@ impl SettingsSurface {
 			Action::InstallRequired { enabled } => enabled,
 			Action::CheckStack => {
 				disabled_reason = "Available when the workspace is idle.";
+
 				self.components.stack_updates.enabled
 					&& self.components.stack_check.is_none()
 					&& self.native_agent.as_ref().is_some_and(|a| a.read(cx).can_update_stack())
 			},
 			Action::CheckNightly => {
 				disabled_reason = "Available when RAGFlow is idle in the local workspace.";
+
 				self.components.ragflow_reviews.enabled
 					&& self.components.review_check.is_none()
 					&& self.native_agent.as_ref().is_some_and(|a| {
 						let agent = a.read(cx);
+
 						!agent.ragflow_component_state().working
 							&& agent.component_review_host().is_some()
 					})
@@ -499,8 +534,10 @@ impl SettingsSurface {
 				if self.native_agent.is_none() {
 					disabled_reason = "Open the workspace to manage this component.";
 				}
+
 				self.native_agent.as_ref().is_some_and(|s| {
 					let agent = s.read(cx);
+
 					if agent.ragflow_component_state().busy {
 						return false;
 					}
@@ -508,6 +545,7 @@ impl SettingsSurface {
 						&& !agent.can_submit_memory_models(cx)
 					{
 						disabled_reason = "Enter the Base URL and both model IDs.";
+
 						return false;
 					}
 					if matches!(
@@ -516,8 +554,10 @@ impl SettingsSurface {
 					) && !agent.ragflow_component_state().memory_ready
 					{
 						disabled_reason = "Configure this Assistant's Memory before resetting it.";
+
 						return false;
 					}
+
 					true
 				})
 			},
@@ -648,6 +688,7 @@ impl SettingsSurface {
 			.gap_2()
 			.child(ui_theme::settings_description("Codex App Server updates with Decodex."))
 			.child(CODEX.link());
+
 		component.child(self.component_body(
 			0,
 			"components-codex-body",
@@ -660,6 +701,7 @@ impl SettingsSurface {
 
 	fn toggle_component_details(&mut self, index: usize, cx: &mut Context<Self>) {
 		self.components.details[index] = !self.components.details[index];
+
 		cx.notify();
 	}
 
@@ -726,7 +768,7 @@ impl SettingsSurface {
 								gpui::div()
 									.min_w_0()
 									.truncate()
-									.font_weight(gpui::FontWeight::MEDIUM)
+									.font_weight(FontWeight::MEDIUM)
 									.child(title),
 							)
 							.child(ui_feedback::status_indicator(
@@ -741,13 +783,14 @@ impl SettingsSurface {
 					),
 			)
 			.smooth();
+
 		ui_theme::settings_row()
 			.py(gpui::px(8.))
 			.child(disclosure)
 			.children(entry.map(|(id, label, action)| self.component_button(id, label, action, cx)))
 	}
 
-	fn component_status(&self, index: usize, cx: &gpui::App) -> (Tone, &'static str) {
+	fn component_status(&self, index: usize, cx: &App) -> (Tone, &'static str) {
 		match index {
 			0 => match self.components.shown.state {
 				PreparationState::Unchecked => (Tone::Neutral, "Not checked"),
@@ -757,6 +800,7 @@ impl SettingsSurface {
 			},
 			1 => {
 				let state = &self.components.plugin;
+
 				if state.busy.is_some_and(|a| a != PluginAction::Refresh) {
 					(Tone::Info, "Operation in progress")
 				} else if state.error.is_some() {
@@ -775,6 +819,7 @@ impl SettingsSurface {
 			},
 			2 => {
 				let state = &self.components.research_shown;
+
 				if state.busy.is_some() {
 					(Tone::Info, "Operation in progress")
 				} else if state.error.is_some() {
@@ -787,7 +832,7 @@ impl SettingsSurface {
 					&& state
 						.connection
 						.as_ref()
-						.is_some_and(|c| c.state == decodex_pro_bridge::ConnectionState::Connected)
+						.is_some_and(|c| c.state == ConnectionState::Connected)
 				{
 					(Tone::Success, "Connected and tools enabled")
 				} else {
@@ -803,6 +848,7 @@ impl SettingsSurface {
 					return (Tone::Neutral, "Open the workspace to check this component");
 				};
 				let state = agent.read(cx).ragflow_component_state();
+
 				if state.working {
 					(Tone::Info, "Operation in progress")
 				} else if state.inspection == RagflowInspection::Failed {
@@ -832,12 +878,12 @@ impl SettingsSurface {
 		&self,
 		index: usize,
 		id: &'static str,
-		content: impl gpui::IntoElement,
+		content: impl IntoElement,
 		policies: &[Policy],
 		installation: InstallationActions,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
-		crate::ui_motion::settings_disclosure(id, self.components.details[index], || {
+		ui_motion::settings_disclosure(id, self.components.details[index], || {
 			let buttons = [
 				("Update", installation.update),
 				("Reinstall", installation.reinstall),
@@ -846,6 +892,7 @@ impl SettingsSurface {
 			.into_iter()
 			.filter_map(|(label, command)| {
 				let (id, action) = command?;
+
 				Some(self.component_button(id, label, action, cx))
 			})
 			.collect::<Vec<_>>();
@@ -870,7 +917,7 @@ impl SettingsSurface {
 							.mt_2()
 							.pt_2()
 							.border_t_1()
-							.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+							.border_color(ui_theme::rgba(PANEL_DIVIDER))
 							.flex_wrap()
 							.justify_between()
 							.gap_2()
@@ -909,6 +956,7 @@ impl SettingsSurface {
 				|| "Installation required".to_owned(),
 				|version| format!("Version {version} (Installed)"),
 			);
+
 			ui_theme::settings_row()
 				.debug_selector(move || id.into())
 				.child(ui_theme::settings_label(source.title, "").child(source.link()))
@@ -923,6 +971,7 @@ impl SettingsSurface {
 		} else {
 			"Install required components"
 		};
+
 		ui_theme::settings_rows()
 			.debug_selector(|| "required-components".into())
 			.gap_3()
@@ -947,7 +996,7 @@ impl SettingsSurface {
 							row.child(
 								gpui::div()
 									.debug_selector(|| "required-components-progress".into())
-									.child(crate::ui_loading::loading("")),
+									.child(ui_loading::loading("")),
 							)
 						})
 						.child(self.component_button(
@@ -1056,6 +1105,7 @@ impl SettingsSurface {
 			cx,
 		);
 		let mut body = ui_theme::settings_rows();
+
 		if let Some(state) = state.as_ref().filter(|s| s.installed) {
 			body = body.child(
 				ui_theme::settings_row()
@@ -1072,10 +1122,13 @@ impl SettingsSurface {
 					}),
 			);
 		}
+
 		body = body.child(self.ragflow_component(cx));
+
 		if state.as_ref().is_some_and(|s| s.editing) {
 			body = body.child(self.ragflow_model_actions(cx));
 		}
+
 		if let Some(state) = state.as_ref().filter(|s| s.memory_ready) {
 			let label = "Learn from Assistant conversations";
 			let description = match state.import_status {
@@ -1087,6 +1140,7 @@ impl SettingsSurface {
 					"Decodex couldn’t read the last memory import status.",
 				None => "Save memories after each completed exchange.",
 			};
+
 			body = body.child(
 				ui_theme::settings_row()
 					.min_h(gpui::px(32.))
@@ -1108,10 +1162,12 @@ impl SettingsSurface {
 						})),
 					),
 			);
+
 			if !state.editing {
 				body = body.child(self.ragflow_reset_controls(state.reset_confirming, cx));
 			}
 		}
+
 		let policies: &[Policy] = if installed
 			|| self.components.stack_updates.enabled
 			|| self.components.ragflow_reviews.enabled
@@ -1120,6 +1176,7 @@ impl SettingsSurface {
 		} else {
 			&[]
 		};
+
 		ui_theme::settings_rows()
 			.child(row)
 			.child(
@@ -1144,6 +1201,7 @@ impl SettingsSurface {
 
 	fn ragflow_check_feedback(&self, cx: &mut Context<Self>) -> Div {
 		let mut rows = ui_theme::settings_rows();
+
 		if let Some(error) = &self.components.stack_error {
 			rows = rows.children(
 				ui_feedback::inline_feedback(
@@ -1161,6 +1219,7 @@ impl SettingsSurface {
 				}),
 			);
 		}
+
 		let (title, feedback, button_label) = match &self.components.review {
 			Some(Err(error)) => ("Nightly check failed", Feedback::error(error), "Retry"),
 			Some(Ok(Some(target))) => (
@@ -1179,6 +1238,7 @@ impl SettingsSurface {
 			},
 			None => return rows,
 		};
+
 		rows.children(
 			ui_feedback::inline_feedback("components-nightly-check-status", title, &feedback).map(
 				|row| {
@@ -1203,6 +1263,7 @@ impl SettingsSurface {
 
 	fn ragflow_model_actions(&self, cx: &mut Context<Self>) -> Div {
 		let mut actions = gpui::div().w_full().flex().gap_2().justify_end().pt_1();
+
 		for (id, label, action) in [
 			("components-ragflow-models-cancel", "Cancel", RagflowComponentAction::CancelModels),
 			("components-ragflow-models-save", "Save", RagflowComponentAction::SaveModels),
@@ -1215,6 +1276,7 @@ impl SettingsSurface {
 
 	fn ragflow_reset_controls(&self, confirming: bool, cx: &mut Context<Self>) -> Div {
 		let mut actions = gpui::div().flex().items_center().gap_2();
+
 		if confirming {
 			actions = actions
 				.child(self.component_button(
@@ -1240,7 +1302,7 @@ impl SettingsSurface {
 
 		ui_theme::settings_row()
 			.border_t_1()
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.border_color(ui_theme::rgba(PANEL_DIVIDER))
 			.child(ui_theme::settings_label(
 				if confirming {
 					"Delete all saved memories for this Assistant?"
@@ -1257,35 +1319,48 @@ impl SettingsSurface {
 	}
 
 	fn research_controls(&self) -> ComponentActions {
-		use component_research::Action as Research;
 		let state = &self.components.research_shown;
+
 		if !state.inspected {
 			return ComponentActions::default();
 		}
-		let reinstall =
-			Some(("components-reinstall-research", Action::Research(Research::Reinstall)));
+
+		let reinstall = Some((
+			"components-reinstall-research",
+			Action::Research(component_research::Action::Reinstall),
+		));
+
 		if state.installed.is_none() && state.error.is_some() {
 			return ComponentActions {
 				installation: InstallationActions { reinstall, ..Default::default() },
 				..Default::default()
 			};
 		}
+
 		let mut controls = ComponentActions::for_installation(
 			state.installed.as_ref().map(|_| true),
-			("components-install-research", Action::Research(Research::Install)),
+			("components-install-research", Action::Research(component_research::Action::Install)),
 			InstallationActions {
-				update: Some(("components-update-research", Action::Research(Research::Update))),
+				update: Some((
+					"components-update-research",
+					Action::Research(component_research::Action::Update),
+				)),
 				reinstall,
-				uninstall: Some(("components-remove-research", Action::Research(Research::Remove))),
+				uninstall: Some((
+					"components-remove-research",
+					Action::Research(component_research::Action::Remove),
+				)),
 			},
 		);
+
 		if state.installed.is_some() {
 			controls.entry = Some((
 				"components-connect-research",
 				if state.connection.is_some() { "Open ChatGPT" } else { "Connect" },
-				Action::Research(Research::Connect),
+				Action::Research(component_research::Action::Connect),
 			));
 		}
+
 		controls
 	}
 
@@ -1390,17 +1465,18 @@ impl SettingsSurface {
 
 	fn research_explanation(&self) -> &'static str {
 		let state = &self.components.research_shown;
+
 		if state.installed.is_none() {
 			"Uses your ChatGPT Pro subscription. Setup installs a local helper and Chrome extension files. No API key is needed."
 		} else if let Some(connection) = state
 			.connection
 			.as_ref()
-			.filter(|connection| connection.state != decodex_pro_bridge::ConnectionState::Connected)
+			.filter(|connection| connection.state != ConnectionState::Connected)
 		{
 			match connection.state {
-				decodex_pro_bridge::ConnectionState::SignInRequired =>
+				ConnectionState::SignInRequired =>
 					"Sign in to ChatGPT in the research tab, then connect again.",
-				decodex_pro_bridge::ConnectionState::VerificationRequired =>
+				ConnectionState::VerificationRequired =>
 					"Complete ChatGPT security verification in the research tab, then connect again.",
 				_ => "Open the research tab to complete setup, then connect again.",
 			}
@@ -1445,7 +1521,6 @@ impl SettingsSurface {
 		} else {
 			self.components.shown.required.as_ref().and_then(|r| r.egm.as_deref())
 		};
-
 		let feedback =
 			state.error.as_ref().map(|error| Feedback::error(error.clone())).or_else(|| {
 				state.busy.and_then(|action| {
@@ -1459,13 +1534,13 @@ impl SettingsSurface {
 					}))
 				})
 			});
-
 		let details = ui_theme::settings_rows()
 			.gap_2()
 			.child(ui_theme::settings_description(
 				"Start a new conversation after updating EGM to use the latest design and review skills.",
 			))
 			.child(EGM.link());
+
 		ui_theme::settings_rows()
 			.debug_selector(|| "components-egm".into())
 			.child(self.component_header(
@@ -1493,6 +1568,7 @@ impl SettingsSurface {
 
 	fn archify_settings(&self, cx: &mut Context<Self>) -> Div {
 		let version = self.components.shown.required.as_ref().and_then(|r| r.archify.as_deref());
+
 		ui_theme::settings_rows()
 			.debug_selector(|| "components-archify".into())
 			.child(self.component_header(
@@ -1563,7 +1639,6 @@ mod tests {
 		settings: gpui::Entity<SettingsSurface>,
 		required: RequiredComponents,
 	}
-
 	impl gpui::Render for RequiredGate {
 		fn render(
 			&mut self,
@@ -1581,42 +1656,55 @@ mod tests {
 				.new(|cx| SettingsSurface::new(DesktopSettingsController::production(), cx)),
 			required: RequiredComponents { codex: Some("fixture".into()), ..Default::default() },
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let initial = visual.debug_bounds("required-components-install").unwrap();
 		let codex = visual.debug_bounds("required-component-codex").unwrap();
 		let egm = visual.debug_bounds("required-component-egm").unwrap();
 		let archify = visual.debug_bounds("required-component-archify").unwrap();
+
 		assert!(codex.bottom() < egm.top() && egm.bottom() < archify.top());
 		assert!(archify.bottom() < initial.top());
 		assert!(visual.debug_bounds("required-components-error").is_none());
 		assert!(visual.debug_bounds("required-components-progress").is_none());
 		assert_eq!(visual.opened_url(), None);
+
 		for (id, expected_url) in [
 			("component-source-codex", "https://github.com/openai/codex"),
 			("component-source-egm", "https://github.com/google/elephant-goldfish-model"),
 			("component-source-archify", "https://github.com/tt-a1i/archify"),
 		] {
 			let source = visual.debug_bounds(id).unwrap();
+
 			visual.simulate_click(source.center(), Default::default());
+
 			assert_eq!(visual.opened_url().as_deref(), Some(expected_url));
 		}
 
 		gate.update(visual, |gate, cx| {
 			gate.required.installing = true;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("required-components-progress").is_some());
 		assert!(visual.debug_bounds("required-components-install").is_some());
 
 		gate.update(visual, |gate, cx| {
 			gate.required.installing = false;
 			gate.required.error = Some("Fixture installation failure".into());
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let error = visual.debug_bounds("required-components-error").unwrap();
 		let retry = visual.debug_bounds("required-components-install").unwrap();
+
 		assert!(error.bottom() < retry.top());
 		assert!(visual.debug_bounds("required-components-progress").is_none());
 
@@ -1624,9 +1712,12 @@ mod tests {
 			gate.required.egm = Some("fixture".into());
 			gate.required.archify = Some("fixture".into());
 			gate.required.error = None;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("required-components-install").is_none());
 	}
 
@@ -1634,18 +1725,27 @@ mod tests {
 	fn ragflow_groups_connection_and_models_with_aligned_actions(cx: &mut gpui::TestAppContext) {
 		let (_, visual) = cx.add_window_view(|_, cx| {
 			let agent = cx.new(crate::shell::agent_surface::AgentSurface::new);
+
 			agent.update(cx, |agent, cx| agent.visual_ragflow_settings(cx));
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.bind_native_agent(agent, cx);
+
 			settings.category = crate::settings_surface::SettingsCategory::Components;
+
 			settings.visual_ragflow_settings();
+
 			settings
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let extraction = visual.debug_bounds("ragflow-field-chat").unwrap();
 		let embedding = visual.debug_bounds("ragflow-field-embedding").unwrap();
 		let url = visual.debug_bounds("ragflow-field-url").unwrap();
 		let key = visual.debug_bounds("ragflow-field-key").unwrap();
+
 		assert_eq!(url.top(), key.top());
 		assert_eq!(extraction.top(), embedding.top());
 		assert_eq!(extraction.left(), url.left());
@@ -1654,7 +1754,9 @@ mod tests {
 		assert!(extraction.top() > url.bottom());
 		assert!(visual.debug_bounds("ragflow-field-embedding_url").is_none());
 		assert!(visual.debug_bounds("ragflow-field-embedding_key").is_none());
+
 		let save = visual.debug_bounds("components-ragflow-models-save").unwrap();
+
 		assert_eq!(save.right(), embedding.right());
 		assert!(save.top() > embedding.bottom());
 	}
@@ -1664,24 +1766,38 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let agent = cx.new(crate::shell::agent_surface::AgentSurface::new);
+
 		agent.update(cx, |agent, cx| agent.visual_ragflow_saved(cx));
+
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.bind_native_agent(agent.clone(), cx);
+
 			settings.category = crate::settings_surface::SettingsCategory::Components;
+
 			settings.visual_ragflow_settings();
+
 			settings
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("ragflow-models-summary").is_some());
+
 		let edit = visual.debug_bounds("components-ragflow-models-edit").unwrap();
+
 		visual.simulate_click(edit.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("ragflow-field-url").is_some());
 		assert!(visual.debug_bounds("ragflow-field-embedding_key").is_none());
+
 		let cancel = visual.debug_bounds("components-ragflow-models-cancel").unwrap();
+
 		visual.simulate_click(cancel.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("ragflow-models-summary").is_some());
 		assert!(visual.debug_bounds("components-ragflow-models-edit").is_some());
 
@@ -1690,19 +1806,26 @@ mod tests {
 			s.toggle_component_details(3, cx);
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("ragflow-models-summary").is_some());
 		assert!(!agent.read_with(visual, |s, _| s.ragflow_component_state().editing));
+
 		let reset = visual.debug_bounds("components-ragflow-reset-request").unwrap();
+
 		visual.simulate_click(reset.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(
 			visual.debug_bounds("components-ragflow-reset-confirm").unwrap().size,
 			reset.size
 		);
 		assert!(agent.read_with(visual, |s, _| s.ragflow_component_state().reset_confirming));
+
 		let cancel = visual.debug_bounds("components-ragflow-reset-cancel").unwrap();
+
 		visual.simulate_click(cancel.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("components-ragflow-reset-request").is_some());
 		assert!(!agent.read_with(visual, |s, _| s.ragflow_component_state().reset_confirming));
 	}
@@ -1711,11 +1834,13 @@ mod tests {
 	fn component_lights_distinguish_availability_from_installation(cx: &mut gpui::TestAppContext) {
 		cx.new(|cx| {
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Neutral, "Not checked"));
 			assert_eq!(
 				settings.component_status(ARCHIFY_DETAILS, cx),
 				(Tone::Neutral, "Not checked")
 			);
+
 			let mut required = RequiredComponents {
 				codex: Some("fixture".into()),
 				egm: Some("fixture".into()),
@@ -1723,43 +1848,62 @@ mod tests {
 				installing: false,
 				error: None,
 			};
+
 			settings.components.shown.required = Some(required.clone());
+
 			assert_eq!(settings.component_status(1, cx), (Tone::Success, "Installed"));
 			assert_eq!(
 				settings.component_status(ARCHIFY_DETAILS, cx),
 				(Tone::Warning, "Installation required")
 			);
+
 			required.installing = true;
 			settings.components.shown.required = Some(required.clone());
+
 			assert_eq!(settings.component_status(ARCHIFY_DETAILS, cx), (Tone::Info, "Installing"));
+
 			required.archify = Some("fixture".into());
 			required.installing = false;
 			settings.components.shown.required = Some(required);
+
 			assert_eq!(
 				settings.component_status(ARCHIFY_DETAILS, cx),
 				(Tone::Success, "Installed")
 			);
+
 			settings.components.plugin.inspected = true;
+
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Neutral, "Not installed"));
+
 			settings.components.plugin.installed =
 				Some(PluginInstallation { version: "fixture".into(), enabled: false });
+
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Warning, "Disabled"));
+
 			settings.components.plugin.installed.as_mut().unwrap().enabled = true;
+
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Success, "Enabled"));
+
 			settings.components.plugin.busy = Some(PluginAction::Refresh);
+
 			assert_eq!(
 				settings.component_status(1, cx),
 				(super::Tone::Success, "Enabled"),
 				"background reads do not flash the light"
 			);
+
 			settings.components.plugin.busy = Some(PluginAction::Update);
+
 			assert_eq!(
 				settings.component_status(1, cx),
 				(super::Tone::Info, "Operation in progress")
 			);
+
 			settings.components.plugin.busy = None;
 			settings.components.plugin.error = Some("fixture".into());
+
 			assert_eq!(settings.component_status(1, cx), (super::Tone::Error, "Check failed"));
+
 			settings.components.research_shown.inspected = true;
 			settings.components.research_shown.installed =
 				Some(decodex_pro_bridge::install::Installation {
@@ -1770,17 +1914,21 @@ mod tests {
 					marketplace_directory: Default::default(),
 					registration: Default::default(),
 				});
+
 			assert_eq!(settings.component_status(2, cx), (super::Tone::Warning, "Setup required"));
+
 			settings.components.research_shown.connection = Some(decodex_pro_bridge::Connection {
 				state: decodex_pro_bridge::ConnectionState::Connected,
 				selected_model: None,
 			});
 			settings.components.research_shown.tools =
 				Some(PluginInstallation { version: "fixture".into(), enabled: true });
+
 			assert_eq!(
 				settings.component_status(2, cx),
 				(super::Tone::Success, "Connected and tools enabled")
 			);
+
 			settings
 		});
 	}
@@ -1800,8 +1948,105 @@ mod tests {
 		assert!(visual.debug_bounds("components-refresh-egm").is_some());
 		assert!(visual.debug_bounds("components-retry-egm").is_none());
 
+		verify_maintenance_row_layout(&settings, visual);
+
+		settings.update(visual, |s, cx| s.toggle_component_details(1, cx));
+		visual.update(crate::ui_frame::draw_current_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(250));
+		visual.update(crate::ui_frame::draw_frame);
+
+		assert!(visual.debug_bounds("components-reinstall-egm").is_some());
+
+		let update = visual.debug_bounds("components-update-egm").unwrap();
+		let reinstall = visual.debug_bounds("components-reinstall-egm").unwrap();
+
+		assert!(visual.debug_bounds("components-remove-egm").is_none());
+
+		settings.update(visual, |settings, cx| {
+			settings.components.plugin.busy = Some(PluginAction::Refresh);
+
+			cx.notify();
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
+		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
+		assert_eq!(
+			visual.debug_bounds("conversation-feedback-slot").unwrap().size.height,
+			gpui::px(0.)
+		);
+
+		visual.executor().advance_clock(std::time::Duration::from_millis(600));
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert_eq!(
+			visual.debug_bounds("conversation-feedback-slot").unwrap().size.height,
+			gpui::px(0.),
+			"normal native checks must not flash a loading row"
+		);
+
+		settings.update(visual, |settings, cx| {
+			settings.components.plugin.busy = None;
+
+			cx.notify();
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert!(
+			visual.debug_bounds("conversation-activity-status").is_none(),
+			"a quick read must not flash a loading row"
+		);
+
+		settings.update(visual, |settings, cx| {
+			settings.components.plugin.busy = Some(PluginAction::Update);
+
+			cx.notify();
+		});
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
+		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
+
+		visual.simulate_click(update.center(), Default::default());
+
+		assert_eq!(
+			settings.read_with(visual, |s, _| s.components.optional.snapshot()),
+			Default::default(),
+			"busy controls must not dispatch a second operation"
+		);
+
+		visual.executor().advance_clock(std::time::Duration::from_millis(300));
+		visual.update(crate::ui_frame::draw_current_frame);
+		visual.executor().advance_clock(std::time::Duration::from_millis(250));
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert!(
+			visual.debug_bounds("conversation-activity-status").is_some(),
+			"slow operations still show progress"
+		);
+		assert_eq!(
+			visual.debug_bounds("conversation-activity-status").unwrap().left(),
+			visual.debug_bounds("components-egm").unwrap().left(),
+			"component feedback must align with the setting, without conversation insets"
+		);
+
+		let status = visual.debug_bounds("conversation-activity-status").unwrap();
+
+		assert!(status.top() >= visual.debug_bounds("components-egm-details").unwrap().bottom());
+		assert!(status.bottom() <= visual.debug_bounds("components-egm-auto").unwrap().top());
+		assert_eq!(visual.debug_bounds("components-update-egm").unwrap().right(), update.right());
+	}
+
+	fn verify_maintenance_row_layout(
+		settings: &gpui::Entity<SettingsSurface>,
+		visual: &mut gpui::VisualTestContext,
+	) {
 		let cold_egm = visual.debug_bounds("components-egm").unwrap();
 		let cold_research = visual.debug_bounds("components-pro-research").unwrap();
+
 		assert!(
 			visual.debug_bounds("components-install-research").is_none(),
 			"an unchecked component is not an absent installation"
@@ -1846,94 +2091,6 @@ mod tests {
 			cold_research,
 			"other rows must not move while component metadata loads"
 		);
-
-		settings.update(visual, |s, cx| s.toggle_component_details(1, cx));
-		visual.update(crate::ui_frame::draw_current_frame);
-		visual.executor().advance_clock(std::time::Duration::from_millis(250));
-		visual.update(crate::ui_frame::draw_frame);
-		assert!(visual.debug_bounds("components-reinstall-egm").is_some());
-		let update = visual.debug_bounds("components-update-egm").unwrap();
-		let reinstall = visual.debug_bounds("components-reinstall-egm").unwrap();
-		assert!(visual.debug_bounds("components-remove-egm").is_none());
-
-		settings.update(visual, |settings, cx| {
-			settings.components.plugin.busy = Some(PluginAction::Refresh);
-
-			cx.notify();
-		});
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
-		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
-		assert_eq!(
-			visual.debug_bounds("conversation-feedback-slot").unwrap().size.height,
-			gpui::px(0.)
-		);
-
-		visual.executor().advance_clock(std::time::Duration::from_millis(600));
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		assert_eq!(
-			visual.debug_bounds("conversation-feedback-slot").unwrap().size.height,
-			gpui::px(0.),
-			"normal native checks must not flash a loading row"
-		);
-
-		settings.update(visual, |settings, cx| {
-			settings.components.plugin.busy = None;
-
-			cx.notify();
-		});
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		assert!(
-			visual.debug_bounds("conversation-activity-status").is_none(),
-			"a quick read must not flash a loading row"
-		);
-
-		settings.update(visual, |settings, cx| {
-			settings.components.plugin.busy = Some(PluginAction::Update);
-
-			cx.notify();
-		});
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		assert_eq!(visual.debug_bounds("components-update-egm").unwrap(), update);
-		assert_eq!(visual.debug_bounds("components-reinstall-egm").unwrap(), reinstall);
-
-		visual.simulate_click(update.center(), Default::default());
-
-		assert_eq!(
-			settings.read_with(visual, |s, _| s.components.optional.snapshot()),
-			Default::default(),
-			"busy controls must not dispatch a second operation"
-		);
-
-		visual.executor().advance_clock(std::time::Duration::from_millis(300));
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		visual.executor().advance_clock(std::time::Duration::from_millis(250));
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		assert!(
-			visual.debug_bounds("conversation-activity-status").is_some(),
-			"slow operations still show progress"
-		);
-		assert_eq!(
-			visual.debug_bounds("conversation-activity-status").unwrap().left(),
-			visual.debug_bounds("components-egm").unwrap().left(),
-			"component feedback must align with the setting, without conversation insets"
-		);
-		let status = visual.debug_bounds("conversation-activity-status").unwrap();
-		assert!(status.top() >= visual.debug_bounds("components-egm-details").unwrap().bottom());
-		assert!(status.bottom() <= visual.debug_bounds("components-egm-auto").unwrap().top());
-		assert_eq!(visual.debug_bounds("components-update-egm").unwrap().right(), update.right());
 	}
 
 	#[gpui::test]
@@ -1977,13 +2134,19 @@ mod tests {
 		);
 
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("components-egm").unwrap(), egm);
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(50));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let opening = visual.debug_bounds("components-egm").unwrap();
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(150));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let expanded = visual.debug_bounds("components-egm").unwrap();
+
 		assert!(
 			expanded.size.height > egm.size.height + gpui::px(24.),
 			"component details retain their full natural height"
@@ -1991,8 +2154,10 @@ mod tests {
 		assert!(
 			opening.size.height > egm.size.height && opening.size.height < expanded.size.height
 		);
+
 		for _ in 0..3 {
 			visual.update(crate::ui_frame::draw_frame);
+
 			assert_eq!(visual.debug_bounds("components-egm").unwrap(), expanded);
 		}
 
@@ -2001,10 +2166,14 @@ mod tests {
 		visual.simulate_click(toggle.center(), Default::default());
 
 		assert_eq!(settings.read_with(visual, |s, _| s.components.details), [false; 5]);
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(visual.debug_bounds("components-egm").unwrap(), expanded);
+
 		visual.executor().advance_clock(std::time::Duration::from_millis(200));
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert_eq!(visual.debug_bounds("components-egm").unwrap(), egm);
 		assert_eq!(visual.debug_bounds("components-pro-research").unwrap(), research);
 	}
@@ -2013,15 +2182,23 @@ mod tests {
 	fn installed_components_share_one_ordered_maintenance_footer(cx: &mut gpui::TestAppContext) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let agent = cx.new(crate::shell::agent_surface::AgentSurface::new);
+
 			agent.update(cx, |agent, cx| agent.visual_ragflow_saved(cx));
+
 			let mut s = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			s.bind_native_agent(agent, cx);
+
 			s.category = crate::settings_surface::SettingsCategory::Components;
+
 			s.visual_managed_components();
+
 			s
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(640.), gpui::px(900.)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let footers: [&[&str]; 4] = [
 			&["components-reinstall-runtime"],
 			&["components-update-egm", "components-reinstall-egm"],
@@ -2032,26 +2209,36 @@ mod tests {
 			],
 			&["components-ragflow-update", "components-ragflow-uninstall"],
 		];
+
 		for id in footers.iter().flat_map(|row| row.iter()) {
 			assert!(visual.debug_bounds(id).is_none(), "{id} appeared in the collapsed list");
 		}
+
 		let connect = visual.debug_bounds("components-connect-research").unwrap();
 		let disclosure = visual.debug_bounds("components-research-details").unwrap();
+
 		assert!(disclosure.right() < connect.left());
+
 		for (index, ids) in footers.iter().enumerate() {
 			settings.update(visual, |s, cx| {
 				s.components.details = [false; 5];
+
 				s.toggle_component_details(index, cx);
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			visual.executor().advance_clock(std::time::Duration::from_millis(250));
 			visual.update(crate::ui_frame::draw_frame);
+
 			let buttons: Vec<_> = ids.iter().map(|id| visual.debug_bounds(id).unwrap()).collect();
+
 			assert_eq!(buttons.last().unwrap().right(), connect.right(), "{ids:?}");
+
 			for pair in buttons.windows(2) {
 				assert_eq!(pair[0].top(), pair[1].top());
 				assert!(pair[0].right() < pair[1].left(), "{ids:?}");
 			}
+
 			if index == 1 {
 				assert!(
 					visual.debug_bounds("components-egm-auto").unwrap().bottom() < buttons[0].top()
@@ -2061,6 +2248,7 @@ mod tests {
 				let model = visual.debug_bounds("ragflow-models-summary").unwrap();
 				let stack = visual.debug_bounds("components-stack-auto").unwrap();
 				let nightly = visual.debug_bounds("components-ragflow-auto").unwrap();
+
 				assert!(
 					model.bottom() < stack.top()
 						&& stack.bottom() < nightly.top()
@@ -2071,6 +2259,7 @@ mod tests {
 				let header = visual.debug_bounds("components-connect-research").unwrap();
 				let extension = visual.debug_bounds("components-research-extension").unwrap();
 				let switch = visual.debug_bounds("components-research-auto").unwrap();
+
 				assert!(extension.top() > header.bottom());
 				assert!(switch.top() > extension.bottom() && buttons[0].top() > switch.bottom());
 			}
@@ -2081,32 +2270,47 @@ mod tests {
 	fn ragflow_check_failures_keep_separate_retry_actions(cx: &mut gpui::TestAppContext) {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			let mut s = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			s.category = crate::settings_surface::SettingsCategory::Components;
 			s.components.stack_updates.enabled = true;
 			s.components.ragflow_reviews.enabled = true;
+
 			s.components.stack_updates.checked();
 			s.components.ragflow_reviews.checked();
+
 			s.components.stack_error = Some("Bundle unavailable".into());
 			s.components.review = Some(Err("Nightly unavailable".into()));
+
 			s
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let header = visual.debug_bounds("components-ragflow-details").unwrap();
 		let stack = visual.debug_bounds("components-stack-retry").unwrap();
 		let nightly = visual.debug_bounds("components-review-check").unwrap();
+
 		assert!(header.bottom() < stack.top() && stack.bottom() < nightly.top());
 		assert!(visual.debug_bounds("components-stack-auto").is_none());
+
 		settings.update(visual, |s, cx| {
 			s.component_action(super::Action::CheckStack, cx);
+
 			assert!(s.components.stack_updates.due() && !s.components.ragflow_reviews.due());
+
 			s.components.stack_updates.checked();
 			s.component_action(super::Action::CheckNightly, cx);
+
 			assert!(!s.components.stack_updates.due() && s.components.ragflow_reviews.due());
+
 			s.components.review = None;
 			s.components.ragflow_reviews.enabled = false;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("components-stack-retry").is_some());
 		assert!(visual.debug_bounds("components-review-check").is_none());
 	}
@@ -2116,10 +2320,13 @@ mod tests {
 		let (settings, visual) = cx.add_window_view(|_, cx| {
 			SettingsSurface::new(DesktopSettingsController::production(), cx)
 		});
+
 		settings.update(visual, |s, cx| {
 			s.components.preparation = RuntimePreparation::fixture(PreparationState::Unchecked);
 			s.components.egm_updates.enabled = true;
+
 			s.poll_components(cx);
+
 			assert_eq!(s.components.preparation.snapshot().state, PreparationState::Unchecked);
 			assert!(s.components.egm_updates.due());
 			assert_eq!(s.components.optional.snapshot(), Default::default());
@@ -2163,6 +2370,7 @@ mod tests {
 
 			settings.poll_components(cx);
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("components-retry-runtime").is_none());
@@ -2170,10 +2378,8 @@ mod tests {
 
 		settings.update(visual, |settings, cx| {
 			settings.components.preparation.finish_fixture(Err("Download failed".into()));
-
 			settings.poll_components(cx);
 		});
-
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("components-install-runtime").is_none());
@@ -2183,6 +2389,7 @@ mod tests {
 		settings.update(visual, |settings, cx| {
 			settings.components.preparation.finish_fixture(Ok(()));
 			settings.poll_components(cx);
+
 			assert_eq!(settings.component_status(0, cx), (Tone::Success, "Ready"));
 		});
 		visual.update(crate::ui_frame::draw_current_frame);

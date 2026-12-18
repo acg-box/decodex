@@ -10,7 +10,7 @@ use tokio::{
 };
 
 use crate::application::{Application, ServiceApplication};
-use decodex_core::{ConversationId, DecodexRoot};
+use decodex_core::{ConversationId, DecodexRoot, ServiceTier};
 use decodex_database::SqliteStore;
 use decodex_protocol::{
 	CURRENT_VERSION, ClientCommandId, CommandEnvelope, CommandPayload,
@@ -60,7 +60,7 @@ pub(super) async fn qualify(
 			execution: ConversationExecutionSettings::new(
 				ConversationModel::new("gpt-5.6-sol").expect("model"),
 				ConversationReasoningEffort::High,
-				decodex_core::ServiceTier::standard(),
+				ServiceTier::standard(),
 			),
 			source: InitialModelSource { account_id, account_revision },
 		},
@@ -112,47 +112,6 @@ pub(super) async fn qualify(
 	assert!(request["input"].to_string().contains("Preserve the original request"));
 }
 
-fn assert_native_observation(summary: &ConversationSummary) {
-	let native = summary.native_settings.as_deref().expect("native response observation");
-
-	assert_eq!(native.model.as_str(), "gpt-5.6-sol");
-	assert_eq!(native.model_provider, "fixture");
-	assert!(native.cwd.ends_with("/saved-request"));
-	assert_eq!(
-		summary.original_working_directory.as_ref().expect("saved directory").as_str(),
-		native.cwd
-	);
-	assert!(native.observed_at_micros > 0);
-	assert!(native.source_account_revision.0 > 0);
-}
-
-fn response(first: &str, listener: &TcpListener) -> (&'static str, &'static str, String) {
-	if first.starts_with("GET /api/codex/accounts/check ") {
-		let address = listener.local_addr().expect("address");
-
-		return ("200 OK", "application/json", serde_json::json!({"accounts":[{"id":"workspace-fixture","workspace_backend_origin":format!("https://{address}"),"account_routing_override":"NO_CONSTRAINT"}]}).to_string());
-	}
-	if first.starts_with("GET ") {
-		return ("404 Not Found", "application/json", "{}".into());
-	}
-
-	assert!(first.starts_with("POST /responses "), "unexpected fixture route: {first}");
-
-	let frames = [
-		serde_json::json!({"type":"response.created","response":{"id":"review-response"}}),
-		serde_json::json!({"type":"response.output_item.done","item":{"type":"message","role":"assistant","id":"review-answer","content":[{"type":"output_text","text":"Fixture complete."}]}}),
-		serde_json::json!({"type":"response.completed","response":{"id":"review-response","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}),
-	];
-	let data = frames
-		.iter()
-		.map(|value| {
-			format!("event: {}\ndata: {value}\n\n", value["type"].as_str().expect("event"))
-		})
-		.collect();
-
-	("200 OK", "text/event-stream", data)
-}
-
 pub(super) async fn serve(listener: &TcpListener, inference: Option<&Inference>) {
 	loop {
 		let (socket, _) = listener.accept().await.expect("fixture connection");
@@ -202,4 +161,45 @@ pub(super) async fn serve(listener: &TcpListener, inference: Option<&Inference>)
 
 		socket.get_mut().write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len()).as_bytes()).await.expect("response");
 	}
+}
+
+fn assert_native_observation(summary: &ConversationSummary) {
+	let native = summary.native_settings.as_deref().expect("native response observation");
+
+	assert_eq!(native.model.as_str(), "gpt-5.6-sol");
+	assert_eq!(native.model_provider, "fixture");
+	assert!(native.cwd.ends_with("/saved-request"));
+	assert_eq!(
+		summary.original_working_directory.as_ref().expect("saved directory").as_str(),
+		native.cwd
+	);
+	assert!(native.observed_at_micros > 0);
+	assert!(native.source_account_revision.0 > 0);
+}
+
+fn response(first: &str, listener: &TcpListener) -> (&'static str, &'static str, String) {
+	if first.starts_with("GET /api/codex/accounts/check ") {
+		let address = listener.local_addr().expect("address");
+
+		return ("200 OK", "application/json", serde_json::json!({"accounts":[{"id":"workspace-fixture","workspace_backend_origin":format!("https://{address}"),"account_routing_override":"NO_CONSTRAINT"}]}).to_string());
+	}
+	if first.starts_with("GET ") {
+		return ("404 Not Found", "application/json", "{}".into());
+	}
+
+	assert!(first.starts_with("POST /responses "), "unexpected fixture route: {first}");
+
+	let frames = [
+		serde_json::json!({"type":"response.created","response":{"id":"review-response"}}),
+		serde_json::json!({"type":"response.output_item.done","item":{"type":"message","role":"assistant","id":"review-answer","content":[{"type":"output_text","text":"Fixture complete."}]}}),
+		serde_json::json!({"type":"response.completed","response":{"id":"review-response","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}),
+	];
+	let data = frames
+		.iter()
+		.map(|value| {
+			format!("event: {}\ndata: {value}\n\n", value["type"].as_str().expect("event"))
+		})
+		.collect();
+
+	("200 OK", "text/event-stream", data)
 }

@@ -8,12 +8,13 @@ use std::{
 };
 
 use clap::Subcommand;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{CommandOutput, OutputFormat};
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentClient, AgentCommandResponse,
-	AgentRequestResult, AgentSnapshotResult, AgentStartDto, ConversationModel,
+	AgentRequestResult, AgentSnapshotDto, AgentSnapshotResult, AgentStartDto, ConversationModel,
 	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, HistoryText,
 	IdempotencyKey, MAX_AGENT_DEPENDENCIES, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES,
 	MAX_AGENT_WORK_ITEMS, MAX_HISTORY_INLINE_BYTES, PermissionMode, WireText,
@@ -168,43 +169,8 @@ pub async fn execute(
 			let exit_code = match &mut result {
 				AgentSnapshotResult::Available(snapshot) => {
 					// Keep task excerpts out of status reports and redirected CLI logs.
-					snapshot.assignment_previews.clear();
-					let _ = writeln!(
-						text,
-						"Agent work: {} items, {} dependencies, {} pending events",
-						snapshot.work_items.len(),
-						snapshot.dependencies.len(),
-						snapshot.pending_events.len()
-					);
+					write_snapshot_summary(&mut text, snapshot);
 
-					if snapshot.work_items.is_empty() {
-						text.push_str("No Agent work has been recorded.\n");
-					}
-
-					for item in &snapshot.work_items {
-						let _ = writeln!(
-							text,
-							"{} | {:?} | {:?} | {:?} | {}",
-							safe(&item.id),
-							item.kind,
-							item.status,
-							item.dispatch_state,
-							safe(&item.title)
-						);
-
-						if let Some(parent) = &item.parent_goal_id {
-							let _ = writeln!(text, "  parent: {}", safe(parent));
-						}
-						if let Some(thread) = &item.codex_thread_id {
-							let _ = writeln!(text, "  thread: {}", safe(thread));
-						}
-						if let Some(turn) = &item.active_turn_id {
-							let _ = writeln!(text, "  turn: {}", safe(turn));
-						}
-						if let Some(time) = item.next_check_at_micros {
-							let _ = writeln!(text, "  next check (Unix microseconds): {time}");
-						}
-					}
 					for edge in &snapshot.dependencies {
 						let _ = writeln!(
 							text,
@@ -280,6 +246,47 @@ pub async fn execute(
 	}
 }
 
+fn write_snapshot_summary(text: &mut String, snapshot: &mut AgentSnapshotDto) {
+	snapshot.assignment_previews.clear();
+
+	let _ = writeln!(
+		text,
+		"Agent work: {} items, {} dependencies, {} pending events",
+		snapshot.work_items.len(),
+		snapshot.dependencies.len(),
+		snapshot.pending_events.len()
+	);
+
+	if snapshot.work_items.is_empty() {
+		text.push_str("No Agent work has been recorded.\n");
+	}
+
+	for item in &snapshot.work_items {
+		let _ = writeln!(
+			text,
+			"{} | {:?} | {:?} | {:?} | {}",
+			safe(&item.id),
+			item.kind,
+			item.status,
+			item.dispatch_state,
+			safe(&item.title)
+		);
+
+		if let Some(parent) = &item.parent_goal_id {
+			let _ = writeln!(text, "  parent: {}", safe(parent));
+		}
+		if let Some(thread) = &item.codex_thread_id {
+			let _ = writeln!(text, "  thread: {}", safe(thread));
+		}
+		if let Some(turn) = &item.active_turn_id {
+			let _ = writeln!(text, "  turn: {}", safe(turn));
+		}
+		if let Some(time) = item.next_check_at_micros {
+			let _ = writeln!(text, "  next check (Unix microseconds): {time}");
+		}
+	}
+}
+
 fn safe(value: &str) -> String {
 	value.chars().flat_map(char::escape_default).collect()
 }
@@ -297,11 +304,13 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 		|value: String| EntityId::new(value).map_err(|_| "invalid work or account identity");
 	let (action, key) = match command {
 		AgentCommand::Schedule { agent_id, wake_file, idempotency_key } => {
-			let bytes = fs::read(wake_file).map_err(|_| "Could not read scheduled duty file")?;
-			if bytes.len() > 65_536 {
-				return Err("Scheduled duty exceeds 64 KiB");
-			}
-			let wake = serde_json::from_slice(&bytes).map_err(|_| "Invalid scheduled duty JSON")?;
+			let wake = read_json_command(
+				&wake_file,
+				"Could not read scheduled duty file",
+				"Scheduled duty exceeds 64 KiB",
+				"Invalid scheduled duty JSON",
+			)?;
+
 			(AgentActionDto::ScheduleWake { agent_id: identity(agent_id)?, wake }, idempotency_key)
 		},
 		AgentCommand::CancelSchedule { agent_id, wake_id, idempotency_key } => (
@@ -314,13 +323,13 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 		AgentCommand::AssistantInit { agent_id, idempotency_key } =>
 			(AgentActionDto::CreateAssistant { agent_id: identity(agent_id)? }, idempotency_key),
 		AgentCommand::Assistant { agent_id, command_file, idempotency_key } => {
-			let bytes =
-				fs::read(command_file).map_err(|_| "Could not read Assistant command file")?;
-			if bytes.len() > 65_536 {
-				return Err("Assistant command exceeds 64 KiB");
-			}
-			let command =
-				serde_json::from_slice(&bytes).map_err(|_| "Invalid Assistant command JSON")?;
+			let command = read_json_command(
+				&command_file,
+				"Could not read Assistant command file",
+				"Assistant command exceeds 64 KiB",
+				"Invalid Assistant command JSON",
+			)?;
+
 			(
 				AgentActionDto::ManageAssistant { agent_id: identity(agent_id)?, command },
 				idempotency_key,
@@ -409,6 +418,24 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 	Ok((action, command_key(key)?))
 }
 
+fn read_json_command<T>(
+	path: &Path,
+	read_error: &'static str,
+	size_error: &'static str,
+	invalid_json: &'static str,
+) -> Result<T, &'static str>
+where
+	T: DeserializeOwned,
+{
+	let bytes = fs::read(path).map_err(|_| read_error)?;
+
+	if bytes.len() > 65_536 {
+		return Err(size_error);
+	}
+
+	serde_json::from_slice(&bytes).map_err(|_| invalid_json)
+}
+
 fn input_text(value: String) -> Result<HistoryText, &'static str> {
 	if value.trim().is_empty() {
 		return Err("input text must not be empty");
@@ -427,6 +454,7 @@ fn answer_action(
 	{
 		return Err("answer requires a positive event identity and a JSON response object");
 	}
+
 	Ok(AgentActionDto::Respond {
 		work_id: EntityId::new(work_id).map_err(|_| "invalid work or account identity")?,
 		event_id,
@@ -597,6 +625,7 @@ mod tests {
 			Cli::try_parse_from(["decodex", "agent", "assistant-init", "--agent-id", "assistant"])
 				.unwrap();
 		let Command::Agent(command) = cli.command else { panic!("Agent command") };
+
 		assert!(
 			matches!(super::prepare(command).unwrap().0, decodex_protocol::AgentActionDto::CreateAssistant {agent_id} if agent_id.as_str()=="assistant")
 		);

@@ -1,10 +1,14 @@
 //! Runtime model catalog. Loading metadata never sends a conversation message.
-use std::time::Instant;
+use std::{env, time::Instant};
 
 use gpui::{AnyElement, prelude::IntoElement};
 use tokio::runtime::Builder;
 
-use crate::shell::agent_surface::{AgentClient, AgentSurface, Context, speed};
+use crate::{
+	session_settings,
+	shell::agent_surface::{AgentClient, AgentSurface, Context, speed::Source},
+	ui_theme::COMPACT_BODY_SIZE,
+};
 use decodex_protocol::{
 	AgentCapabilitiesResult, AgentModelDto, ConversationReasoningEffort,
 	ConversationWorkingDirectory, InitialModelCatalogRequest, ModelCatalogPurpose, ServiceTier,
@@ -24,29 +28,27 @@ impl AgentSurface {
 		let tiers = ["priority", "ultrafast"].map(|id| {
 			(
 				ServiceTier::new(id).expect("built-in speed"),
-				crate::session_settings::speed_label(id).to_owned(),
+				session_settings::speed_label(id).to_owned(),
 			)
 		});
 		let selected = self.composer_turn_speed(cx).map(|speed| speed.selection.effective);
-		crate::session_settings::speed_choices(
-			selected.as_ref(),
-			tiers,
-			Self::choose_service_tier,
-			cx,
-		)
-		.fixed_choice_width(63.)
-		.label_size(crate::ui_theme::COMPACT_BODY_SIZE)
-		.into_any_element()
+
+		session_settings::speed_choices(selected.as_ref(), tiers, Self::choose_service_tier, cx)
+			.fixed_choice_width(63.)
+			.label_size(COMPACT_BODY_SIZE)
+			.into_any_element()
 	}
 
 	fn choose_service_tier(&mut self, tier: ServiceTier, cx: &mut Context<Self>) {
-		let managed = self
-			.composer_turn_speed(cx)
-			.is_some_and(|speed| speed.source == speed::Source::Assistant);
+		let managed =
+			self.composer_turn_speed(cx).is_some_and(|speed| speed.source == Source::Assistant);
+
 		if self.composer_service_tier().as_ref() == Some(&tier) && !managed {
 			return;
 		}
+
 		self.service_tier = Some(tier);
+
 		self.mark_tier_intent();
 		self.remember_composer_execution(cx);
 		self.save_draft_document(cx);
@@ -70,14 +72,15 @@ impl AgentSurface {
 		cx: &Context<Self>,
 	) -> Option<&AgentCapabilitiesResult> {
 		if self
-			.capabilities_context
+			.capabilities
+			.context
 			.as_ref()
 			.is_some_and(|source| Some(source) != self.catalog_context(cx).as_ref())
 		{
 			return None;
 		}
 
-		self.capabilities.as_ref()
+		self.capabilities.value.as_ref()
 	}
 
 	pub(super) fn composer_models(&self, cx: &Context<Self>) -> Option<&[AgentModelDto]> {
@@ -89,27 +92,29 @@ impl AgentSurface {
 	}
 
 	pub(super) fn reset_capabilities(&mut self) {
-		self.capability_generation += 1;
-		self.capability_task = None;
-		self.capabilities = None;
-		self.capabilities_context = None;
-		self.capabilities_checked = None;
+		self.capabilities.generation += 1;
+		self.capabilities.task = None;
+		self.capabilities.value = None;
+		self.capabilities.context = None;
+		self.capabilities.checked = None;
 		self.creation_defaults = None;
 	}
 
 	pub(super) fn load_capabilities(&mut self, cx: &mut Context<Self>) {
-		if self.capability_task.is_some() {
+		if self.capabilities.task.is_some() {
 			return;
 		}
 
 		let Some(profile) = self.profile.clone() else {
 			return;
 		};
+
 		if self.cwd.read(cx).content().is_empty()
-			&& let Ok(directory) = std::env::var("HOME")
+			&& let Ok(directory) = env::var("HOME")
 		{
 			self.cwd.update(cx, |input, cx| input.set_content(&directory, cx));
 		}
+
 		let Some(context) = self.catalog_context(cx) else {
 			return;
 		};
@@ -123,15 +128,18 @@ impl AgentSurface {
 		} else {
 			2
 		};
-		if self.capabilities_context.as_ref() == Some(&context)
-			&& self.capabilities_checked.is_some_and(|at| at.elapsed().as_secs() < refresh_after)
+
+		if self.capabilities.context.as_ref() == Some(&context)
+			&& self.capabilities.checked.is_some_and(|at| at.elapsed().as_secs() < refresh_after)
 		{
 			return;
 		}
 		if self.composer_models(cx).is_none() && self.composer_menu == Some("model") {
 			self.dismiss_composer_menu(cx);
+
 			self.composer_menu_content = None;
 		}
+
 		let cold_request = if context.has_native_thread && !context.creating && !needs_default {
 			None
 		} else {
@@ -157,10 +165,10 @@ impl AgentSurface {
 			})
 		};
 
-		self.capabilities_checked = Some(Instant::now());
-		self.capability_generation += 1;
+		self.capabilities.checked = Some(Instant::now());
+		self.capabilities.generation += 1;
 
-		let generation = self.capability_generation;
+		let generation = self.capabilities.generation;
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
 			let client = AgentClient::new(profile);
@@ -199,7 +207,7 @@ impl AgentSurface {
 			}
 		});
 
-		self.capability_task = Some(cx.spawn(async move |surface, cx| {
+		self.capabilities.task = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
 			let _ = surface.update(cx, |surface, cx| {
 				surface.finish_capabilities(generation, context, result, cx);
@@ -217,23 +225,24 @@ impl AgentSurface {
 		)>,
 		cx: &mut Context<Self>,
 	) {
-		if self.capability_generation != generation {
+		if self.capabilities.generation != generation {
 			return;
 		}
 
-		self.capability_task = None;
+		self.capabilities.task = None;
 
 		if self.catalog_context(cx).as_ref() != Some(&context) {
-			self.capabilities_checked = None;
+			self.capabilities.checked = None;
 
 			self.load_capabilities(cx);
 
 			return;
 		}
 
-		self.capabilities_context = Some(context);
+		self.capabilities.context = Some(context);
 		self.creation_defaults = result.as_ref().and_then(|(_, defaults)| defaults.clone());
-		self.capabilities = result.map(|(capabilities, _)| capabilities);
+		self.capabilities.value = result.map(|(capabilities, _)| capabilities);
+
 		if self.creation_defaults.is_some() {
 			self.creation_defaults_applied = false;
 		}
@@ -291,6 +300,7 @@ impl AgentSurface {
 				.is_some_and(|tier| !matches!(tier.as_str(), "default" | "flex"))
 				.then_some("Refresh models before selecting a service tier.");
 		};
+
 		if !model.efforts.is_empty()
 			&& effort.is_some_and(|effort| !model.efforts.contains(&effort))
 		{
@@ -309,22 +319,25 @@ impl AgentSurface {
 mod effort_tests;
 #[cfg(test)]
 mod tests {
-	use futures_util::{SinkExt as _, StreamExt as _};
 	use std::future;
 
+	use futures_util::{SinkExt as _, StreamExt as _};
 	use gpui::AppContext as _;
 
-	use crate::shell::agent_surface::capabilities::{
-		AgentCapabilitiesResult, AgentModelDto, AgentSurface, ConversationReasoningEffort,
+	use crate::shell::agent_surface::{
+		capabilities::{
+			AgentCapabilitiesResult, AgentModelDto, AgentSurface, ConversationReasoningEffort,
+		},
+		wire_test_support::{self, SERVER},
 	};
+	use decodex_protocol::{ClientMessage, QueryPayload, QueryResultPayload, ServerMessage};
 
 	#[gpui::test]
 	fn startup_preloads_models_and_applies_defaults_after_a_busy_command(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use crate::shell::agent_surface::wire_test_support::{self, SERVER};
-		use decodex_protocol::{ClientMessage, QueryPayload, QueryResultPayload, ServerMessage};
 		cx.background_executor.allow_parking();
+
 		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
 			let (mut socket, query, request) = loop {
 				let mut socket = wire_test_support::accept(&listener).await;
@@ -336,16 +349,21 @@ mod tests {
 				let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
 					panic!("metadata only")
 				};
+
 				if let QueryPayload::GetInitialModelCatalog { request } = &query.payload {
 					let request = request.clone();
+
 					break (socket, query, request);
 				}
+
 				assert!(
 					!matches!(query.payload, QueryPayload::GetAgentCapabilities),
 					"an idle Assistant must not use the active-thread catalog"
 				);
 			};
+
 			assert_eq!(request.working_directory.as_str(), "/tmp");
+
 			let AgentCapabilitiesResult::Available { models, .. } = fast_only_catalog() else {
 				unreachable!()
 			};
@@ -369,6 +387,7 @@ mod tests {
 				query_id: query.query_id,
 				payload: QueryResultPayload::InitialModelCatalog(result),
 			});
+
 			socket
 				.send(tokio_tungstenite::tungstenite::Message::Text(
 					serde_json::to_string(&message).unwrap().into(),
@@ -377,33 +396,47 @@ mod tests {
 				.unwrap();
 		});
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_ragflow_settings(cx);
+
 			s.profile = Some(profile);
+
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
+
 			assert!(!s.catalog_context(cx).unwrap().has_native_thread);
 			assert_eq!(s.composer_model_label(cx), "-");
+
 			let snapshot = s.snapshot.clone().unwrap();
+
 			s.finish_snapshot_refresh(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
-			assert!(s.capability_task.is_some(), "startup preloads without opening a menu");
+
+			assert!(s.capabilities.task.is_some(), "startup preloads without opening a menu");
 			assert!(s.composer_models(cx).is_none());
+
 			s.sending = true;
 		});
+
 		visual.run_until_parked();
 		server.join().unwrap();
+
 		surface.update(visual, |s, cx| {
-			assert!(s.capability_task.is_none());
+			assert!(s.capabilities.task.is_none());
 			assert!(s.composer_models(cx).is_some());
 			assert_eq!(s.composer_model_value(cx), None, "do not change defaults while sending");
+
 			s.sending = false;
+
 			let snapshot = s.snapshot.clone().unwrap();
+
 			s.finish_snapshot_refresh(
 				Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 				cx,
 			);
+
 			assert_eq!(s.composer_model_value(cx).as_deref(), Some("custom"));
 			assert_eq!(s.composer_model_label(cx), "Custom");
 			assert!(s.composer_models(cx).is_some());
@@ -415,78 +448,103 @@ mod tests {
 
 	#[gpui::test]
 	fn warm_catalog_is_reused_until_expiry_or_source_change(cx: &mut gpui::TestAppContext) {
-		let (_root, profile, server) =
-			crate::shell::agent_surface::wire_test_support::fixture(|_| async {});
+		let (_root, profile, server) = wire_test_support::fixture(|_| async {});
+
 		server.join().unwrap();
+
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
+
 			s.profile = Some(profile);
-			s.capabilities = Some(fast_only_catalog());
-			s.capabilities_context = s.catalog_context(cx);
-			s.capabilities_checked = Some(std::time::Instant::now());
-			let before = s.capability_generation;
+			s.capabilities.value = Some(fast_only_catalog());
+			s.capabilities.context = s.catalog_context(cx);
+			s.capabilities.checked = Some(std::time::Instant::now());
+
+			let before = s.capabilities.generation;
+
 			for _ in 0..4 {
 				s.load_capabilities(cx);
 			}
-			assert_eq!(s.capability_generation, before);
-			assert!(s.capability_task.is_none(), "warm menus must not start background requests");
 
-			s.capabilities_checked =
+			assert_eq!(s.capabilities.generation, before);
+			assert!(s.capabilities.task.is_none(), "warm menus must not start background requests");
+
+			s.capabilities.checked =
 				Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
+
 			s.load_capabilities(cx);
-			assert_eq!(s.capability_generation, before + 1);
-			s.capability_task = None;
+
+			assert_eq!(s.capabilities.generation, before + 1);
+
+			s.capabilities.task = None;
+
 			s.account.update(cx, |input, cx| input.set_content("different-account", cx));
 			s.load_capabilities(cx);
-			assert_eq!(s.capability_generation, before + 2);
-			s.capability_task = None;
-			s.capabilities_context = s.catalog_context(cx);
-			s.capabilities = Some(AgentCapabilitiesResult::Unavailable);
-			s.capabilities_checked =
+
+			assert_eq!(s.capabilities.generation, before + 2);
+
+			s.capabilities.task = None;
+			s.capabilities.context = s.catalog_context(cx);
+			s.capabilities.value = Some(AgentCapabilitiesResult::Unavailable);
+			s.capabilities.checked =
 				Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+
 			s.load_capabilities(cx);
-			assert_eq!(s.capability_generation, before + 3, "failed catalogs remain retryable");
-			s.capability_task = None;
+
+			assert_eq!(s.capabilities.generation, before + 3, "failed catalogs remain retryable");
+
+			s.capabilities.task = None;
 		});
 	}
 
 	#[gpui::test]
 	fn startup_retries_missing_models_without_opening_the_picker(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
-		let (_root, profile, server) =
-			crate::shell::agent_surface::wire_test_support::fixture(|_| async {});
+		let (_root, profile, server) = wire_test_support::fixture(|_| async {});
+
 		server.join().unwrap();
+
 		surface.update(cx, |s, cx| {
 			s.visual_ragflow_settings(cx);
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
+
 			s.profile = Some(profile);
-			s.capabilities_context = s.catalog_context(cx);
+			s.capabilities.context = s.catalog_context(cx);
+
 			for result in [
 				Some(AgentCapabilitiesResult::Unavailable),
 				Some(AgentCapabilitiesResult::Available { models: vec![], memory_enabled: None }),
 				None,
 			] {
-				s.capabilities = result;
-				s.capabilities_checked = Some(std::time::Instant::now());
-				let generation = s.capability_generation;
+				s.capabilities.value = result;
+				s.capabilities.checked = Some(std::time::Instant::now());
+
+				let generation = s.capabilities.generation;
 				let snapshot = s.snapshot.clone().unwrap();
+
 				s.finish_snapshot_refresh(
 					Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot.clone())),
 					cx,
 				);
-				assert_eq!(s.capability_generation, generation, "do not retry on every poll");
-				s.capabilities_checked =
+
+				assert_eq!(s.capabilities.generation, generation, "do not retry on every poll");
+
+				s.capabilities.checked =
 					Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+
 				s.finish_snapshot_refresh(
 					Ok(decodex_protocol::AgentSnapshotResult::Available(snapshot)),
 					cx,
 				);
-				assert_eq!(s.capability_generation, generation + 1);
-				assert!(s.capability_task.is_some());
+
+				assert_eq!(s.capabilities.generation, generation + 1);
+				assert!(s.capabilities.task.is_some());
 				assert!(s.composer_menu.is_none());
-				s.capability_task = None;
+
+				s.capabilities.task = None;
 			}
 		});
 	}
@@ -500,8 +558,8 @@ mod tests {
 
 			let context = surface.catalog_context(cx).unwrap();
 
-			surface.capability_generation = 7;
-			surface.capability_task = Some(cx.spawn(async |_, _| future::pending().await));
+			surface.capabilities.generation = 7;
+			surface.capabilities.task = Some(cx.spawn(async |_, _| future::pending().await));
 			surface.generation += 1;
 
 			surface.finish_capabilities(
@@ -511,7 +569,7 @@ mod tests {
 				cx,
 			);
 
-			assert!(surface.capability_task.is_none(), "completed request releases its slot");
+			assert!(surface.capabilities.task.is_none(), "completed request releases its slot");
 			assert!(matches!(
 				surface.current_model_catalog(cx),
 				Some(AgentCapabilitiesResult::Unavailable)
@@ -528,20 +586,20 @@ mod tests {
 
 			let old = surface.catalog_context(cx).unwrap();
 
-			surface.capabilities_context = Some(old.clone());
-			surface.capabilities = Some(AgentCapabilitiesResult::Unavailable);
+			surface.capabilities.context = Some(old.clone());
+			surface.capabilities.value = Some(AgentCapabilitiesResult::Unavailable);
 			surface.snapshot.as_mut().unwrap().runtime_source =
 				Some(decodex_protocol::EntityId::new("replacement-runtime").unwrap());
 
 			assert!(surface.current_model_catalog(cx).is_none());
 
-			surface.capability_generation = 4;
-			surface.capabilities_checked = Some(std::time::Instant::now());
+			surface.capabilities.generation = 4;
+			surface.capabilities.checked = Some(std::time::Instant::now());
 
 			surface.finish_capabilities(4, old, None, cx);
 
 			assert!(
-				surface.capabilities_checked.is_none(),
+				surface.capabilities.checked.is_none(),
 				"source mismatch permits a fresh request"
 			);
 			assert!(surface.current_model_catalog(cx).is_none());
@@ -550,9 +608,9 @@ mod tests {
 
 			surface.bind_profile(None, cx);
 
-			let new_generation = surface.capability_generation;
+			let new_generation = surface.capabilities.generation;
 
-			surface.capability_task = Some(cx.spawn(async |_, _| future::pending().await));
+			surface.capabilities.task = Some(cx.spawn(async |_, _| future::pending().await));
 
 			surface.finish_capabilities(
 				4,
@@ -561,9 +619,9 @@ mod tests {
 				cx,
 			);
 
-			assert!(surface.capabilities.is_none());
-			assert_eq!(surface.capability_generation, new_generation);
-			assert!(surface.capability_task.is_some(), "old reply cannot retire a newer request");
+			assert!(surface.capabilities.value.is_none());
+			assert_eq!(surface.capabilities.generation, new_generation);
+			assert!(surface.capabilities.task.is_some(), "old reply cannot retire a newer request");
 		});
 	}
 
@@ -578,14 +636,14 @@ mod tests {
 
 			let context = s.catalog_context(cx).unwrap();
 
-			s.capability_generation = 7;
-			s.capability_task = Some(cx.spawn(async |_, _| future::pending().await));
+			s.capabilities.generation = 7;
+			s.capabilities.task = Some(cx.spawn(async |_, _| future::pending().await));
 
 			s.mark_stale(cx);
 
-			assert!(s.capability_task.is_none());
+			assert!(s.capabilities.task.is_none());
 
-			s.capability_task = Some(cx.spawn(async |_, _| future::pending().await));
+			s.capabilities.task = Some(cx.spawn(async |_, _| future::pending().await));
 
 			s.finish_capabilities(
 				7,
@@ -594,8 +652,8 @@ mod tests {
 				cx,
 			);
 
-			assert!(s.capabilities.is_none() && s.creation_defaults.is_none());
-			assert!(s.capability_task.is_some());
+			assert!(s.capabilities.value.is_none() && s.creation_defaults.is_none());
+			assert!(s.capabilities.task.is_some());
 		});
 	}
 
@@ -637,7 +695,8 @@ mod tests {
 			s.mark_model_intent(cx);
 
 			let configured_tier = s.service_tier.clone();
-			s.capabilities = Some(fast_only_catalog());
+
+			s.capabilities.value = Some(fast_only_catalog());
 
 			assert_eq!(
 				s.service_tier, configured_tier,
@@ -656,42 +715,65 @@ mod tests {
 		assert!(visual.debug_bounds("tier-inherited").is_none());
 		assert!(visual.debug_bounds("tier-default").is_some());
 		assert!(visual.debug_bounds("tier-ultrafast").is_some());
+
 		let standard = visual.debug_bounds("tier-default").unwrap();
 		let selection = visual.debug_bounds("service-tier-picker-thumb").unwrap();
+
 		assert!(standard.contains(&selection.center()), "an absent record selects Standard");
 
 		let bounds = visual.debug_bounds("tier-priority").expect("Fast tier visible");
 
 		visual.simulate_click(bounds.center(), gpui::Modifiers::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let ultrafast = visual.debug_bounds("tier-ultrafast").unwrap();
+
 		visual.simulate_click(ultrafast.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("model-speed-fallback").is_some());
 		assert!(visual.debug_bounds("model-speed-fallback-note").is_some());
+
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.composer_service_tier().unwrap().as_str(), "ultrafast");
 			assert_eq!(s.composer_speed_label(cx), "Standard");
 			assert!(s.composer_capability_error(cx).is_none());
+
 			s.composer_menu = None;
 			s.composer_menu_content = None;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("model-speed-fallback").is_some(),
 			"warning survives menu dismissal"
 		);
 		assert!(visual.debug_bounds("model-speed-fallback-note").is_none());
+
 		surface.update(visual, |s, cx| {
 			s.composer_menu = Some("model");
 			s.composer_menu_content = Some("model");
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
+		verify_unavailable_speed_choices(surface, visual);
+	}
+
+	fn verify_unavailable_speed_choices(
+		surface: gpui::Entity<AgentSurface>,
+		visual: &mut gpui::VisualTestContext,
+	) {
 		let fast = visual.debug_bounds("tier-priority").unwrap();
+
 		visual.simulate_click(fast.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("model-speed-fallback").is_none(),
 			"explicit Fast acknowledges the fallback even though its segment was already selected"
@@ -700,7 +782,10 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.service_tier.as_ref().unwrap().as_str(), "priority");
 			assert!(s.composer_capability_error(cx).is_none());
-			if let Some(AgentCapabilitiesResult::Available { models, .. }) = &mut s.capabilities {
+
+			if let Some(AgentCapabilitiesResult::Available { models, .. }) =
+				&mut s.capabilities.value
+			{
 				models[0].service_tiers.insert(
 					0,
 					decodex_protocol::AgentServiceTierDto {
@@ -710,24 +795,32 @@ mod tests {
 					},
 				);
 			}
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let standard = visual.debug_bounds("tier-default").unwrap();
 		let fast = visual.debug_bounds("tier-priority").unwrap();
 		let ultrafast = visual.debug_bounds("tier-ultrafast").unwrap();
+
 		for choice in [standard, fast, ultrafast] {
 			assert_eq!(choice.size.height, gpui::px(crate::ui_theme::CONTROL_GROUP_HEIGHT - 6.));
 			assert!(choice.size.width < gpui::px(80.), "speed bounds: {choice:?}");
 			assert_eq!(choice.top(), standard.top(), "all three speeds fit on one line");
 		}
+
 		assert!(standard.left() < fast.left() && fast.left() < ultrafast.left());
+
 		let options = visual.debug_bounds("model-options").unwrap();
+
 		assert!(
 			ultrafast.right() <= options.right(),
 			"speed bounds: {ultrafast:?}; menu: {options:?}"
 		);
 		assert!(visual.debug_bounds("model-speed-priority").is_some());
+
 		visual.simulate_mouse_down(fast.center(), gpui::MouseButton::Left, Default::default());
 		visual.simulate_mouse_move(
 			ultrafast.center(),
@@ -736,15 +829,19 @@ mod tests {
 		);
 		visual.simulate_mouse_up(ultrafast.center(), gpui::MouseButton::Left, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("model-speed-ultrafast").is_some());
 		assert!(visual.debug_bounds("model-speed-priority").is_none());
+
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.composer_service_tier().unwrap().as_str(), "ultrafast");
 			assert_eq!(s.composer_speed_label(cx), "Ultrafast");
 			assert_eq!(s.service_tier.as_ref().unwrap().as_str(), "ultrafast");
 			assert!(s.composer_capability_error(cx).is_none());
 
-			if let Some(AgentCapabilitiesResult::Available { models, .. }) = &mut s.capabilities {
+			if let Some(AgentCapabilitiesResult::Available { models, .. }) =
+				&mut s.capabilities.value
+			{
 				models[0].service_tiers.clear();
 
 				models[0].supports_fast = false;
@@ -770,9 +867,9 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
 
-			s.capabilities =
+			s.capabilities.value =
 				Some(AgentCapabilitiesResult::Available { models: vec![], memory_enabled: None });
-			s.capabilities_context = s.catalog_context(cx);
+			s.capabilities.context = s.catalog_context(cx);
 
 			assert!(s.current_model_catalog(cx).is_some());
 
@@ -782,7 +879,7 @@ mod tests {
 
 			assert!(s.current_model_catalog(cx).is_none());
 
-			s.capabilities_context = s.catalog_context(cx);
+			s.capabilities.context = s.catalog_context(cx);
 
 			assert!(s.current_model_catalog(cx).is_some());
 
@@ -810,7 +907,7 @@ mod tests {
 
 				s.mark_tier_intent();
 
-				s.capabilities = if catalog {
+				s.capabilities.value = if catalog {
 					Some(AgentCapabilitiesResult::Available {
 						memory_enabled: None,
 						models: vec![AgentModelDto {

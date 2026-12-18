@@ -1,59 +1,5 @@
 //! Hand an explicit Open action to a known macOS viewer. Keep Finder available on failure.
 
-use std::path::{Component, Path};
-
-/// Decide which actions to offer without touching the file during rendering.
-pub(crate) fn action(path: &Path) -> Option<&'static str> {
-	let viewer = Viewer::for_path(path)?;
-	cfg!(target_os = "macos").then_some(if viewer == Viewer::Media { "Play" } else { "Open" })
-}
-
-/// Run on the background executor. Success means Launch Services accepted the request.
-pub(crate) fn open(path: &Path) -> bool {
-	#[cfg(target_os = "macos")]
-	{
-		objc2::rc::autoreleasepool(|_| macos::command(path))
-			.is_some_and(|mut command| command.status().is_ok_and(|status| status.success()))
-	}
-
-	#[cfg(not(target_os = "macos"))]
-	{
-		let _ = path;
-		false
-	}
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Viewer {
-	Image,
-	Pdf,
-	Media,
-	Office,
-}
-
-impl Viewer {
-	fn for_path(path: &Path) -> Option<Self> {
-		let text = path.to_str()?;
-		if !path.is_absolute()
-			|| text.starts_with("//")
-			|| text.chars().any(char::is_control)
-			|| path.components().any(|part| part == Component::ParentDir)
-		{
-			return None;
-		}
-
-		match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-			"png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp" =>
-				Some(Self::Image),
-			"pdf" => Some(Self::Pdf),
-			"mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mp3" | "m4a" | "wav" | "aac"
-			| "flac" | "aiff" | "ogg" | "opus" => Some(Self::Media),
-			"docx" | "xlsx" | "pptx" | "csv" => Some(Self::Office),
-			_ => None,
-		}
-	}
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
 	use std::{
@@ -66,7 +12,7 @@ mod macos {
 	use objc2_app_kit::{NSImage, NSWorkspace};
 	use objc2_foundation::{NSArray, NSNumber, NSURL, NSURLIsAliasFileKey, NSURLVolumeIsLocalKey};
 
-	use super::Viewer;
+	use crate::shell::agent_surface::local_file_viewer::Viewer;
 
 	const MAX_IMAGE_BYTES: u64 = 50 << 20;
 
@@ -75,7 +21,6 @@ mod macos {
 		viewer: Viewer,
 		identity: (u64, u64, i64, i64),
 	}
-
 	impl File {
 		fn inspect(path: &Path) -> Option<Self> {
 			let viewer = Viewer::for_path(path)?;
@@ -87,6 +32,7 @@ mod macos {
 			{
 				return None;
 			}
+
 			Some(Self {
 				viewer,
 				identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
@@ -122,6 +68,7 @@ mod macos {
 					"/Applications/Microsoft PowerPoint.app",
 				],
 			};
+
 			apps.iter().any(|allowed| app == Path::new(allowed))
 		}
 
@@ -134,9 +81,11 @@ mod macos {
 			if matches!(self, Self::Image | Self::Pdf) {
 				return Some("/System/Applications/Preview.app".into());
 			}
+
 			let app = NSWorkspace::sharedWorkspace()
 				.URLForApplicationToOpenURL(reference)?
 				.to_file_path()?;
+
 			(self.allows_default(&app) && app.canonicalize().ok()? == app).then_some(app)
 		}
 	}
@@ -144,6 +93,7 @@ mod macos {
 	pub(super) fn command(path: &Path) -> Option<Command> {
 		let file = File::inspect(path)?;
 		let reference = NSURL::from_file_path(path)?.fileReferenceURL()?;
+
 		if !file.matches(path, &reference) {
 			return None;
 		}
@@ -155,18 +105,21 @@ mod macos {
 			reference.resourceValuesForKeys_error(&NSArray::from_slice(&[alias, local])).ok()?;
 		let flag =
 			|key| values.objectForKey(key)?.downcast::<NSNumber>().ok().map(|v| v.boolValue());
+
 		if flag(alias)? || !flag(local)? {
 			return None;
 		}
 
 		let app = file.viewer.application(&reference)?;
 		let url = reference.absoluteString()?.to_string();
+
 		if !file.matches(path, &reference) {
 			return None;
 		}
 
 		// Pin the app and the file reference, even if the original path changes after validation.
 		let mut command = Command::new("/usr/bin/open");
+
 		command
 			.arg("-a")
 			.arg(app)
@@ -176,21 +129,21 @@ mod macos {
 			.stdin(Stdio::null())
 			.stdout(Stdio::null())
 			.stderr(Stdio::null());
+
 		Some(command)
 	}
 
 	#[cfg(test)]
 	mod tests {
-		use std::{
-			fs,
-			os::unix::fs::{PermissionsExt as _, symlink},
-			path::Path,
-		};
+		use std::{fs, os::unix::fs::PermissionsExt as _, path::Path};
 
 		use objc2_app_kit::NSWorkspace;
 		use objc2_foundation::{NSURL, NSURLBookmarkCreationOptions};
 
-		use super::{super::action, File, MAX_IMAGE_BYTES, Viewer, command};
+		use crate::shell::agent_surface::local_file_viewer::{
+			self,
+			macos::{self, File, MAX_IMAGE_BYTES, Viewer},
+		};
 
 		#[test]
 		fn local_viewer_actions_use_the_filename_and_restrict_default_apps() {
@@ -201,7 +154,7 @@ mod macos {
 				("/tmp/song.mp3", "Play"),
 				("/tmp/budget.xlsx", "Open"),
 			] {
-				assert_eq!(action(Path::new(path)), Some(label));
+				assert_eq!(local_file_viewer::action(Path::new(path)), Some(label));
 			}
 			for path in [
 				"relative.png",
@@ -212,8 +165,9 @@ mod macos {
 				"//server/demo.mov",
 				"/tmp/../demo.mov",
 			] {
-				assert_eq!(action(Path::new(path)), None);
+				assert_eq!(local_file_viewer::action(Path::new(path)), None);
 			}
+
 			assert!(Viewer::Media.allows_default(Path::new("/Applications/IINA.app")));
 			assert!(
 				Viewer::Media
@@ -228,8 +182,11 @@ mod macos {
 		fn video_request_uses_only_an_approved_default_player() {
 			let dir = tempfile::tempdir().unwrap();
 			let path = dir.path().join("demo.mp4");
+
 			fs::File::create(&path).unwrap().set_len(MAX_IMAGE_BYTES + 1).unwrap();
+
 			assert_eq!(File::inspect(&path).unwrap().viewer, Viewer::Media);
+
 			let url = NSURL::from_file_path(&path).unwrap();
 			let expected = NSWorkspace::sharedWorkspace()
 				.URLForApplicationToOpenURL(&url)
@@ -238,7 +195,8 @@ mod macos {
 					Viewer::Media.allows_default(app)
 						&& app.canonicalize().as_ref().ok() == Some(app)
 				});
-			let player = command(&path).map(|c| c.get_args().nth(1).unwrap().to_owned());
+			let player = macos::command(&path).map(|c| c.get_args().nth(1).unwrap().to_owned());
+
 			assert_eq!(player, expected.map(|app| app.into_os_string()));
 		}
 
@@ -246,17 +204,24 @@ mod macos {
 		fn preview_uses_a_file_reference_and_requires_a_valid_bounded_image() {
 			let dir = tempfile::tempdir().unwrap();
 			let path = dir.path().join("photo #1.png");
+
 			fs::write(&path, include_bytes!("../../../assets/workspace-symbols/plus.png")).unwrap();
+
 			let reference = NSURL::from_file_path(&path).unwrap().fileReferenceURL().unwrap();
-			let request = command(&path).unwrap();
+			let request = macos::command(&path).unwrap();
 
 			assert_eq!(request.get_program(), "/usr/bin/open");
+
 			let url = reference.absoluteString().unwrap().to_string();
+
 			assert!(request.get_args().eq(["-a", "/System/Applications/Preview.app", "--", &url]));
 
 			fs::write(&path, "invalid image").unwrap();
-			assert!(command(&path).is_none());
+
+			assert!(macos::command(&path).is_none());
+
 			fs::File::create(&path).unwrap().set_len(MAX_IMAGE_BYTES + 1).unwrap();
+
 			assert!(File::inspect(&path).is_none());
 		}
 
@@ -264,18 +229,28 @@ mod macos {
 		fn reject_replaced_executable_and_linked_files() {
 			let dir = tempfile::tempdir().unwrap();
 			let path = dir.path().join("demo.mkv");
+
 			fs::write(&path, b"original").unwrap();
+
 			let original = File::inspect(&path).unwrap();
 			let reference = NSURL::from_file_path(&path).unwrap().fileReferenceURL().unwrap();
+
 			assert!(original.matches(&path, &reference));
+
 			let moved = dir.path().join("moved.mkv");
+
 			fs::rename(&path, &moved).unwrap();
 			fs::write(&path, b"new").unwrap();
+
 			assert!(!original.matches(&path, &reference));
+
 			fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+
 			assert!(File::inspect(&path).is_none());
+
 			fs::remove_file(&path).unwrap();
-			symlink(&moved, &path).unwrap();
+			std::os::unix::fs::symlink(&moved, &path).unwrap();
+
 			assert!(File::inspect(&path).is_none());
 			assert!(!original.matches(&path, &reference));
 		}
@@ -285,7 +260,9 @@ mod macos {
 			let dir = tempfile::tempdir().unwrap();
 			let path = dir.path().join("report.pdf");
 			let alias = dir.path().join("alias.pdf");
+
 			fs::write(&path, b"%PDF-").unwrap();
+
 			let target = NSURL::from_file_path(&path).unwrap();
 			let bookmark = target
 				.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
@@ -294,15 +271,73 @@ mod macos {
 					None,
 				)
 				.unwrap();
+
 			NSURL::writeBookmarkData_toURL_options_error(
 				&bookmark,
 				&NSURL::from_file_path(&alias).unwrap(),
 				0,
 			)
 			.unwrap();
-			assert!(command(&path).is_some());
+
+			assert!(macos::command(&path).is_some());
 			assert!(File::inspect(&alias).is_some());
-			assert!(command(&alias).is_none());
+			assert!(macos::command(&alias).is_none());
 		}
+	}
+}
+
+use std::path::{Component, Path};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Viewer {
+	Image,
+	Pdf,
+	Media,
+	Office,
+}
+impl Viewer {
+	fn for_path(path: &Path) -> Option<Self> {
+		let text = path.to_str()?;
+
+		if !path.is_absolute()
+			|| text.starts_with("//")
+			|| text.chars().any(char::is_control)
+			|| path.components().any(|part| part == Component::ParentDir)
+		{
+			return None;
+		}
+
+		match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+			"png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp" =>
+				Some(Self::Image),
+			"pdf" => Some(Self::Pdf),
+			"mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mp3" | "m4a" | "wav" | "aac"
+			| "flac" | "aiff" | "ogg" | "opus" => Some(Self::Media),
+			"docx" | "xlsx" | "pptx" | "csv" => Some(Self::Office),
+			_ => None,
+		}
+	}
+}
+
+/// Decide which actions to offer without touching the file during rendering.
+pub(crate) fn action(path: &Path) -> Option<&'static str> {
+	let viewer = Viewer::for_path(path)?;
+
+	cfg!(target_os = "macos").then_some(if viewer == Viewer::Media { "Play" } else { "Open" })
+}
+
+/// Run on the background executor. Success means Launch Services accepted the request.
+pub(crate) fn open(path: &Path) -> bool {
+	#[cfg(target_os = "macos")]
+	{
+		objc2::rc::autoreleasepool(|_| macos::command(path))
+			.is_some_and(|mut command| command.status().is_ok_and(|status| status.success()))
+	}
+
+	#[cfg(not(target_os = "macos"))]
+	{
+		let _ = path;
+
+		false
 	}
 }

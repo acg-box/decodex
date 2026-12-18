@@ -1,12 +1,19 @@
 //! Native history, service recap state and isolated inference with no production provider.
 use std::{
-	env, fs, mem,
+	env,
+	ffi::OsStr,
+	fs, mem,
+	path::Path,
 	sync::{Mutex, atomic::AtomicUsize},
 };
 
 use tokio::{
 	net::TcpListener,
-	sync::{mpsc, oneshot},
+	sync::{
+		mpsc,
+		oneshot::{self, Receiver},
+		watch,
+	},
 	time,
 };
 
@@ -20,6 +27,21 @@ use crate::{
 use decodex_core::{AccountId, ProcessGenerationId};
 use decodex_protocol::{EntityId, TaskRecapPhase};
 
+fn recap_source(session: &NativeSession, thread: &str) -> Source {
+	Source {
+		client: session.client.clone(),
+		key: SourceKey {
+			generation: ProcessGenerationId::new("10000000-0000-4000-8000-000000000001")
+				.expect("id"),
+			account: AccountId::new("20000000-0000-4000-8000-000000000002").expect("id"),
+			work: "work".into(),
+			thread: thread.into(),
+			revision: 1,
+			history_revision: session.client.history_revision(),
+		},
+	}
+}
+
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native recap service"]
 async fn installed_recap_uses_native_history_and_invalidates_after_new_input() {
@@ -31,6 +53,7 @@ async fn installed_recap_uses_native_history_and_invalidates_after_new_input() {
 	.await
 	.expect("bounded recap fixture");
 }
+
 async fn assert_recap_invalidated(recaps: &Recaps, source: &Source) {
 	for _ in 0..100 {
 		if recaps.status(EntityId::new("work").expect("id"), Some(source)).phase
@@ -48,14 +71,12 @@ async fn assert_recap_invalidated(recaps: &Recaps, source: &Source) {
 	);
 }
 
-async fn independent_recap(
-	binary: &std::ffi::OsStr,
-	home: &std::path::Path,
-	source: &Source,
-) -> NativeSession {
+async fn independent_recap(binary: &OsStr, home: &Path, source: &Source) -> NativeSession {
 	let reader = NativeSession::start(binary, home);
 	let external_source = Source { client: reader.client.clone(), key: source.key.clone() };
+
 	assert!(reader.client.configured_task_permissions(&source.key.thread).is_none());
+
 	let external = agent_recap::prepare(&external_source, None)
 		.await
 		.expect("cold read while another process owns the source");
@@ -64,30 +85,19 @@ async fn independent_recap(
 		.start_temporary_structured(external.options)
 		.await
 		.expect("independent recap thread");
+
 	assert_ne!(temporary.id(), source.key.thread);
-	let (_cancel, cancellation) = tokio::sync::watch::channel(false);
+
+	let (_cancel, cancellation) = watch::channel(false);
 	let result = temporary
 		.run_isolated(external.prompt, agent_recap::schema(), None, cancellation)
 		.await
 		.expect("recap does not need the source writer");
+
 	assert!(agent_recap::parse(&result).is_some());
 	assert!(reader.client.configured_task_permissions(&source.key.thread).is_none());
-	reader
-}
 
-fn recap_source(session: &NativeSession, thread: &str) -> Source {
-	Source {
-		client: session.client.clone(),
-		key: SourceKey {
-			generation: ProcessGenerationId::new("10000000-0000-4000-8000-000000000001")
-				.expect("id"),
-			account: AccountId::new("20000000-0000-4000-8000-000000000002").expect("id"),
-			work: "work".into(),
-			thread: thread.into(),
-			revision: 1,
-			history_revision: session.client.history_revision(),
-		},
-	}
+	reader
 }
 
 async fn qualify(mode: &str) {
@@ -158,27 +168,8 @@ async fn qualify(mode: &str) {
 
 	recaps.finish("work", "recap-one", agent_recap::parse(&result));
 
-	let (_, settings_guard) =
-		session.client.configured_task_permissions(&thread).expect("source permissions");
-	let title_guard = session
-		.client
-		.with_thread_name_guard(&thread, settings_guard.clone())
-		.expect("title source");
-	session
-		.client
-		.name_thread_guarded(&thread, "Automatic topic title", title_guard)
-		.await
-		.expect("native title update");
-	time::timeout(Duration::from_secs(2), name_observed)
-		.await
-		.expect("name publication")
-		.expect("observed native name");
-	assert!(settings_guard.is_live(), "title updates preserve recap and permission state");
+	verify_recap_settings(&session, &thread, &source, &recaps, name_observed).await;
 
-	assert_eq!(
-		recaps.status(EntityId::new("work").expect("id"), Some(&source)).phase,
-		TaskRecapPhase::Ready
-	);
 	assert_eq!(
 		session.client.thread_latest_turn_id(&thread).await.expect("unchanged parent history"),
 		before
@@ -195,6 +186,7 @@ async fn qualify(mode: &str) {
 	// lock. Another process must summarize it using reads and its own temporary
 	// thread, without resuming or acquiring the source writer.
 	let _reader = independent_recap(&binary, home.path(), &source).await;
+
 	assert_eq!(
 		session.client.thread_latest_turn_id(&thread).await.expect("source remains unchanged"),
 		before
@@ -221,4 +213,36 @@ async fn qualify(mode: &str) {
 	session.events = forward.await.expect("route owner");
 
 	backend.abort();
+}
+
+async fn verify_recap_settings(
+	session: &NativeSession,
+	thread: &str,
+	source: &Source,
+	recaps: &Recaps,
+	name_observed: Receiver<()>,
+) {
+	let (_, settings_guard) =
+		session.client.configured_task_permissions(thread).expect("source permissions");
+	let title_guard = session
+		.client
+		.with_thread_name_guard(thread, settings_guard.clone())
+		.expect("title source");
+
+	session
+		.client
+		.name_thread_guarded(thread, "Automatic topic title", title_guard)
+		.await
+		.expect("native title update");
+
+	time::timeout(Duration::from_secs(2), name_observed)
+		.await
+		.expect("name publication")
+		.expect("observed native name");
+
+	assert!(settings_guard.is_live(), "title updates preserve recap and permission state");
+	assert_eq!(
+		recaps.status(EntityId::new("work").expect("id"), Some(source)).phase,
+		TaskRecapPhase::Ready
+	);
 }

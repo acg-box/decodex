@@ -1,7 +1,7 @@
 //! Public native timeline projection. History does not authorize new agent work.
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
 use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast, WireText};
 
@@ -30,7 +30,6 @@ pub enum AgentScheduledFollowupOrigin {
 		owner_id: EntityId,
 	},
 }
-
 impl AgentScheduledFollowupOrigin {
 	/// The original owner, which can differ from the Work that received the delivery.
 	pub fn owner_id(&self) -> &EntityId {
@@ -40,52 +39,6 @@ impl AgentScheduledFollowupOrigin {
 			| Self::WorkCheck { owner_id } => owner_id,
 		}
 	}
-}
-
-/// Exact schedule identity, independent of the Work and native turn that received a run.
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentAutomationSchedule {
-	/// Original schedule kind and owner.
-	pub origin: AgentScheduledFollowupOrigin,
-	/// Stable duty identity for Agent and Assistant schedules. Work checks have no task ID.
-	pub task_id: Option<WireText>,
-}
-
-impl AgentAutomationSchedule {
-	/// Check the schedule kind and identity bounds before querying its history.
-	pub fn is_valid(&self) -> bool {
-		!self.origin.owner_id().as_str().is_empty()
-			&& match (&self.origin, &self.task_id) {
-				(AgentScheduledFollowupOrigin::WorkCheck { .. }, None) => true,
-				(
-					AgentScheduledFollowupOrigin::Agent { .. }
-					| AgentScheduledFollowupOrigin::Assistant { .. },
-					Some(id),
-				) => (1..=128).contains(&id.as_str().len()),
-				_ => false,
-			}
-	}
-}
-
-/// A recorded delivery from a scheduled task or a single scheduled Work check.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentScheduledFollowupOccurrence {
-	/// Stable delivery receipt identity, also used to order detail pages.
-	pub occurrence_id: i64,
-	/// Original schedule scope, independent of its receiving turn.
-	pub origin: AgentScheduledFollowupOrigin,
-	/// The scheduled task ID, when the occurrence came from a named record.
-	pub task_id: Option<WireText>,
-	/// The original scheduled time in Unix microseconds.
-	pub due_at_micros: i64,
-	/// Cadence recorded with this occurrence, when available.
-	pub interval_seconds: Option<u32>,
-	/// Display-safe instructions saved with the occurrence.
-	pub instruction: Option<WireText>,
-	/// Whether the display bound omitted part of the original instructions.
-	pub instruction_truncated: bool,
 }
 
 /// Historical scheduled deliveries for one exact native turn.
@@ -123,22 +76,6 @@ pub enum AgentAutomationRunStatus {
 	Interrupted,
 }
 
-/// A scheduled occurrence associated with one exact native turn.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentAutomationRun {
-	/// Work that received the delivery.
-	pub work_id: EntityId,
-	/// Exact native source, including a retained history context.
-	pub thread_id: EntityId,
-	/// Exact turn that received the occurrence.
-	pub turn_id: EntityId,
-	/// The original schedule and delivery information.
-	pub occurrence: AgentScheduledFollowupOccurrence,
-	/// The observed status of the receiving turn.
-	pub status: AgentAutomationRunStatus,
-}
-
 /// A page of Decodex's recorded automation deliveries.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
@@ -152,178 +89,6 @@ pub enum AgentAutomationHistoryResult {
 	},
 	/// The local delivery history could not be read.
 	Unavailable,
-}
-
-/// One exact native page, oldest entry first. The continuation reads older entries.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTimelinePage {
-	/// Exact observed tool lifecycles missing from the native page. These have no native position.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub observed_activities: Vec<AgentActivityDto>,
-	/// Exact native thread for entries at each logical position across Assistant contexts.
-	#[serde(
-		default,
-		deserialize_with = "deserialize_source_threads",
-		skip_serializing_if = "BTreeMap::is_empty"
-	)]
-	pub source_threads: BTreeMap<u64, String>,
-	/// Latest observed native cumulative total for this exact thread, including live turns.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub thread_token_total: Option<u64>,
-	/// Cumulative native token categories for this exact thread, when observed.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub thread_token_breakdown: Option<AgentThreadTokenBreakdown>,
-	/// Complete native turn durations and the latest measured output rate for this thread.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub thread_metrics: Option<Box<AgentThreadMetrics>>,
-	/// Live turn whose provider explicitly requests a safety buffering indicator.
-	/// This is connection state, not saved history or an approval request.
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub safety_buffering_turn_id: Option<String>,
-	/// Thread whose native cursor and entries this page contains.
-	pub thread_id: String,
-	/// Stable native entries in canonical order, including equal-position boundaries.
-	pub entries: Vec<AgentTimelineEntry>,
-	/// Native terminal outcomes for turns on the page whose boundary is outside the page.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
-	/// Native turns on the page with a confirmed scheduled follow-up delivery.
-	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-	pub scheduled_followup_turns: BTreeSet<String>,
-	/// Opaque cursor for the next older page, bound to this thread.
-	pub next_cursor: Option<String>,
-	/// Weather cards keyed by the exact native turn.
-	pub weather: BTreeMap<String, Vec<WeatherForecast>>,
-	/// Voice session active immediately before the first entry, if any.
-	pub active_realtime_session_at_page_start: Option<String>,
-}
-
-/// A native turn outcome without an invented timeline position.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentTimelineTurnOutcome {
-	/// The native completed, interrupted, or failed status.
-	pub status: String,
-	/// The provider's display-safe failure, when recorded.
-	pub error: Option<AgentTimelineError>,
-}
-
-fn deserialize_source_threads<'de, D>(deserializer: D) -> Result<BTreeMap<u64, String>, D::Error>
-where
-	D: serde::Deserializer<'de>,
-{
-	// Tagged response enums buffer JSON object keys as strings before reading the page.
-	BTreeMap::<String, String>::deserialize(deserializer)?
-		.into_iter()
-		.map(|(position, thread)| {
-			position.parse().map(|position| (position, thread)).map_err(serde::de::Error::custom)
-		})
-		.collect()
-}
-
-/// Provider-reported cumulative categories. Cached input and reasoning are subsets.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentThreadTokenBreakdown {
-	/// Input tokens, including cached input.
-	pub input_tokens: u64,
-	/// Cached tokens included in input.
-	pub cached_input_tokens: u64,
-	/// Output tokens, including reasoning.
-	pub output_tokens: u64,
-	/// Reasoning tokens included in output.
-	pub reasoning_output_tokens: u64,
-}
-
-/// Statistics from native turn headers and exact usage observations, independent of pagination.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentThreadMetrics {
-	/// Sum of all terminal turn durations. Unknown if a native duration is missing.
-	pub completed_ms: Option<u64>,
-	/// Elapsed duration of the current native turn at this read, if running.
-	pub active_ms: Option<u64>,
-	/// A native model item is streaming. Tool and user waits do not count as generation.
-	pub generating: bool,
-	/// Latest locally observed generation rate, or a labelled historical turn average.
-	pub rate: Option<AgentOutputRate>,
-}
-
-/// Exact native output counters over a locally observed generation interval or whole turn.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentOutputRate {
-	/// True for local generation timing. False for a whole-turn average, including tools.
-	pub estimated: bool,
-	/// The measurement belongs to the current turn while a model item is streaming.
-	/// Last measurements stay visible during tool and user waits.
-	pub active: bool,
-	/// Native output tokens used for this measurement.
-	pub output_tokens: u64,
-	/// Interval in milliseconds; a historical turn average includes tool time.
-	pub duration_ms: u64,
-	/// Interval start as Unix time in milliseconds.
-	pub started_at_ms: u64,
-	/// Interval end as Unix time in milliseconds, when available.
-	pub completed_at_ms: Option<u64>,
-}
-
-/// Durations of locally observed activity for one completed native turn.
-/// Each value is a union within its category; categories can overlap.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTurnTimingDto {
-	/// Visible output or reasoning item lifetimes, not the complete model request.
-	pub model_output_ms: Option<u64>,
-	/// Observed context-compaction item lifetimes.
-	pub compaction_ms: Option<u64>,
-	/// Observed tool item lifetimes, which can include approval or other waits.
-	pub tool_activity_ms: Option<u64>,
-	/// Observed automatic-review lifetimes.
-	pub auto_review_ms: Option<u64>,
-	/// Observed blocking approval or input request lifetimes.
-	pub user_request_ms: Option<u64>,
-}
-
-/// A canonical position with its own typed identity; position alone is not unique.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTimelineEntry {
-	/// Native rollout position plus a stable Assistant context offset, never a receipt timestamp.
-	pub position: u64,
-	/// Public content and exact native identities.
-	pub content: AgentTimelineContent,
-}
-
-/// Public content of the exact item referenced by a native voice promotion.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTimelinePromotedContent {
-	/// Bounded message text; raw tool output is not included.
-	pub text: String,
-	/// Some content was omitted by the display bound.
-	pub truncated: bool,
-	/// Selected public activity facts, if applicable.
-	pub activity: Option<AgentActivityDto>,
-	/// Original attachment indices for exact native preview requests.
-	pub attachments: Vec<AgentTimelineAttachment>,
-}
-
-/// Bounded public failure message from a native terminal boundary.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTimelineError {
-	/// Readable message; credential material is omitted by the service.
-	pub message: String,
-	/// The message was shortened or sensitive content was omitted.
-	pub truncated: bool,
-}
-
-/// A bounded description of non-text content, without embedded bytes or signed URLs.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct AgentTimelineAttachment {
-	/// Index in native user content, dynamic contentItems, or MCP result.content.
-	/// Zero for a standalone image result/view item.
-	pub index: u32,
-	/// Native content kind, or `unknown` for an unsupported content variant.
-	pub kind: String,
-	/// Readable name or media label. This is not a filesystem authority.
-	pub label: String,
-	/// Where the native item keeps its content. Resolve through the owning thread.
-	pub source: AgentTimelineAttachmentSource,
 }
 
 /// Native attachment storage categories. These do not authorize a content read.
@@ -342,42 +107,6 @@ pub enum AgentTimelineAttachmentSource {
 	Reference,
 	/// The native content variant or source is not supported.
 	Unknown,
-}
-
-/// Timeline content safe for presentation without raw tool arguments or credentials.
-/// A target state observed in a native collaboration response.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentCollaborationResultDto {
-	/// Native thread whose state was observed.
-	pub thread_id: String,
-	/// Native status recorded with this observation.
-	pub status: String,
-	/// Provider-returned message excerpt.
-	pub message: String,
-}
-
-/// One native collaboration call, projected without guessing its recipients.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentCollaborationDto {
-	/// Native model metadata: resolved creation settings for subAgentActivity,
-	/// requested settings for native collaboration calls. Unreported values stay unknown.
-	pub model: Option<String>,
-	/// Native effort with the same provenance as model. Never inferred from the parent.
-	pub reasoning_effort: Option<String>,
-	/// Target states returned by the native call.
-	pub results: Vec<AgentCollaborationResultDto>,
-	/// Native thread that made the call.
-	pub sender_thread_id: String,
-	/// Explicit native recipients of the call.
-	pub receiver_thread_ids: Vec<String>,
-	/// Native collaboration tool name.
-	pub tool: String,
-	/// Native status recorded with this observation.
-	pub status: String,
-	/// Provider-recorded input excerpt.
-	pub prompt: String,
 }
 
 /// Timeline content safe for presentation without raw tool arguments or credentials.
@@ -525,15 +254,286 @@ pub enum AgentTimelineResult {
 	Unavailable,
 }
 
+/// Exact schedule identity, independent of the Work and native turn that received a run.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAutomationSchedule {
+	/// Original schedule kind and owner.
+	pub origin: AgentScheduledFollowupOrigin,
+	/// Stable duty identity for Agent and Assistant schedules. Work checks have no task ID.
+	pub task_id: Option<WireText>,
+}
+impl AgentAutomationSchedule {
+	/// Check the schedule kind and identity bounds before querying its history.
+	pub fn is_valid(&self) -> bool {
+		!self.origin.owner_id().as_str().is_empty()
+			&& match (&self.origin, &self.task_id) {
+				(AgentScheduledFollowupOrigin::WorkCheck { .. }, None) => true,
+				(
+					AgentScheduledFollowupOrigin::Agent { .. }
+					| AgentScheduledFollowupOrigin::Assistant { .. },
+					Some(id),
+				) => (1..=128).contains(&id.as_str().len()),
+				_ => false,
+			}
+	}
+}
+
+/// A recorded delivery from a scheduled task or a single scheduled Work check.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentScheduledFollowupOccurrence {
+	/// Stable delivery receipt identity, also used to order detail pages.
+	pub occurrence_id: i64,
+	/// Original schedule scope, independent of its receiving turn.
+	pub origin: AgentScheduledFollowupOrigin,
+	/// The scheduled task ID, when the occurrence came from a named record.
+	pub task_id: Option<WireText>,
+	/// The original scheduled time in Unix microseconds.
+	pub due_at_micros: i64,
+	/// Cadence recorded with this occurrence, when available.
+	pub interval_seconds: Option<u32>,
+	/// Display-safe instructions saved with the occurrence.
+	pub instruction: Option<WireText>,
+	/// Whether the display bound omitted part of the original instructions.
+	pub instruction_truncated: bool,
+}
+
+/// A scheduled occurrence associated with one exact native turn.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAutomationRun {
+	/// Work that received the delivery.
+	pub work_id: EntityId,
+	/// Exact native source, including a retained history context.
+	pub thread_id: EntityId,
+	/// Exact turn that received the occurrence.
+	pub turn_id: EntityId,
+	/// The original schedule and delivery information.
+	pub occurrence: AgentScheduledFollowupOccurrence,
+	/// The observed status of the receiving turn.
+	pub status: AgentAutomationRunStatus,
+}
+
+/// One exact native page, oldest entry first. The continuation reads older entries.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTimelinePage {
+	/// Exact observed tool lifecycles missing from the native page. These have no native position.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub observed_activities: Vec<AgentActivityDto>,
+	/// Exact native thread for entries at each logical position across Assistant contexts.
+	#[serde(
+		default,
+		deserialize_with = "deserialize_source_threads",
+		skip_serializing_if = "BTreeMap::is_empty"
+	)]
+	pub source_threads: BTreeMap<u64, String>,
+	/// Latest observed native cumulative total for this exact thread, including live turns.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub thread_token_total: Option<u64>,
+	/// Cumulative native token categories for this exact thread, when observed.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub thread_token_breakdown: Option<AgentThreadTokenBreakdown>,
+	/// Complete native turn durations and the latest measured output rate for this thread.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub thread_metrics: Option<Box<AgentThreadMetrics>>,
+	/// Live turn whose provider explicitly requests a safety buffering indicator.
+	/// This is connection state, not saved history or an approval request.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub safety_buffering_turn_id: Option<String>,
+	/// Thread whose native cursor and entries this page contains.
+	pub thread_id: String,
+	/// Stable native entries in canonical order, including equal-position boundaries.
+	pub entries: Vec<AgentTimelineEntry>,
+	/// Native terminal outcomes for turns on the page whose boundary is outside the page.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
+	/// Native turns on the page with a confirmed scheduled follow-up delivery.
+	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+	pub scheduled_followup_turns: BTreeSet<String>,
+	/// Opaque cursor for the next older page, bound to this thread.
+	pub next_cursor: Option<String>,
+	/// Weather cards keyed by the exact native turn.
+	pub weather: BTreeMap<String, Vec<WeatherForecast>>,
+	/// Voice session active immediately before the first entry, if any.
+	pub active_realtime_session_at_page_start: Option<String>,
+}
+
+/// A native turn outcome without an invented timeline position.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTimelineTurnOutcome {
+	/// The native completed, interrupted, or failed status.
+	pub status: String,
+	/// The provider's display-safe failure, when recorded.
+	pub error: Option<AgentTimelineError>,
+}
+
+/// Provider-reported cumulative categories. Cached input and reasoning are subsets.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentThreadTokenBreakdown {
+	/// Input tokens, including cached input.
+	pub input_tokens: u64,
+	/// Cached tokens included in input.
+	pub cached_input_tokens: u64,
+	/// Output tokens, including reasoning.
+	pub output_tokens: u64,
+	/// Reasoning tokens included in output.
+	pub reasoning_output_tokens: u64,
+}
+
+/// Statistics from native turn headers and exact usage observations, independent of pagination.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentThreadMetrics {
+	/// Sum of all terminal turn durations. Unknown if a native duration is missing.
+	pub completed_ms: Option<u64>,
+	/// Elapsed duration of the current native turn at this read, if running.
+	pub active_ms: Option<u64>,
+	/// A native model item is streaming. Tool and user waits do not count as generation.
+	pub generating: bool,
+	/// Latest locally observed generation rate, or a labelled historical turn average.
+	pub rate: Option<AgentOutputRate>,
+}
+
+/// Exact native output counters over a locally observed generation interval or whole turn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentOutputRate {
+	/// True for local generation timing. False for a whole-turn average, including tools.
+	pub estimated: bool,
+	/// The measurement belongs to the current turn while a model item is streaming.
+	/// Last measurements stay visible during tool and user waits.
+	pub active: bool,
+	/// Native output tokens used for this measurement.
+	pub output_tokens: u64,
+	/// Interval in milliseconds; a historical turn average includes tool time.
+	pub duration_ms: u64,
+	/// Interval start as Unix time in milliseconds.
+	pub started_at_ms: u64,
+	/// Interval end as Unix time in milliseconds, when available.
+	pub completed_at_ms: Option<u64>,
+}
+
+/// Durations of locally observed activity for one completed native turn.
+/// Each value is a union within its category; categories can overlap.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTurnTimingDto {
+	/// Visible output or reasoning item lifetimes, not the complete model request.
+	pub model_output_ms: Option<u64>,
+	/// Observed context-compaction item lifetimes.
+	pub compaction_ms: Option<u64>,
+	/// Observed tool item lifetimes, which can include approval or other waits.
+	pub tool_activity_ms: Option<u64>,
+	/// Observed automatic-review lifetimes.
+	pub auto_review_ms: Option<u64>,
+	/// Observed blocking approval or input request lifetimes.
+	pub user_request_ms: Option<u64>,
+}
+
+/// A canonical position with its own typed identity; position alone is not unique.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTimelineEntry {
+	/// Native rollout position plus a stable Assistant context offset, never a receipt timestamp.
+	pub position: u64,
+	/// Public content and exact native identities.
+	pub content: AgentTimelineContent,
+}
+
+/// Public content of the exact item referenced by a native voice promotion.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTimelinePromotedContent {
+	/// Bounded message text; raw tool output is not included.
+	pub text: String,
+	/// Some content was omitted by the display bound.
+	pub truncated: bool,
+	/// Selected public activity facts, if applicable.
+	pub activity: Option<AgentActivityDto>,
+	/// Original attachment indices for exact native preview requests.
+	pub attachments: Vec<AgentTimelineAttachment>,
+}
+
+/// Bounded public failure message from a native terminal boundary.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTimelineError {
+	/// Readable message; credential material is omitted by the service.
+	pub message: String,
+	/// The message was shortened or sensitive content was omitted.
+	pub truncated: bool,
+}
+
+/// A bounded description of non-text content, without embedded bytes or signed URLs.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct AgentTimelineAttachment {
+	/// Index in native user content, dynamic contentItems, or MCP result.content.
+	/// Zero for a standalone image result/view item.
+	pub index: u32,
+	/// Native content kind, or `unknown` for an unsupported content variant.
+	pub kind: String,
+	/// Readable name or media label. This is not a filesystem authority.
+	pub label: String,
+	/// Where the native item keeps its content. Resolve through the owning thread.
+	pub source: AgentTimelineAttachmentSource,
+}
+
+/// Timeline content safe for presentation without raw tool arguments or credentials.
+/// A target state observed in a native collaboration response.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCollaborationResultDto {
+	/// Native thread whose state was observed.
+	pub thread_id: String,
+	/// Native status recorded with this observation.
+	pub status: String,
+	/// Provider-returned message excerpt.
+	pub message: String,
+}
+
+/// One native collaboration call, projected without guessing its recipients.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentCollaborationDto {
+	/// Native model metadata: resolved creation settings for subAgentActivity,
+	/// requested settings for native collaboration calls. Unreported values stay unknown.
+	pub model: Option<String>,
+	/// Native effort with the same provenance as model. Never inferred from the parent.
+	pub reasoning_effort: Option<String>,
+	/// Target states returned by the native call.
+	pub results: Vec<AgentCollaborationResultDto>,
+	/// Native thread that made the call.
+	pub sender_thread_id: String,
+	/// Explicit native recipients of the call.
+	pub receiver_thread_ids: Vec<String>,
+	/// Native collaboration tool name.
+	pub tool: String,
+	/// Native status recorded with this observation.
+	pub status: String,
+	/// Provider-recorded input excerpt.
+	pub prompt: String,
+}
+
+fn deserialize_source_threads<'de, D>(deserializer: D) -> Result<BTreeMap<u64, String>, D::Error>
+where
+	D: Deserializer<'de>,
+{
+	// Tagged response enums buffer JSON object keys as strings before reading the page.
+	BTreeMap::<String, String>::deserialize(deserializer)?
+		.into_iter()
+		.map(|(position, thread)| {
+			position.parse().map(|position| (position, thread)).map_err(Error::custom)
+		})
+		.collect()
+}
+
 #[cfg(test)]
 mod tests {
-	use super::{
-		AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
-		AgentAutomationSchedule, AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
-		AgentScheduledFollowupResult, AgentTimelineError, AgentTimelinePage, AgentTimelineResult,
-		AgentTimelineTurnOutcome, EntityId, WireText,
+	use crate::{
+		QueryPayload, QueryResultPayload,
+		agent_timeline::{
+			AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
+			AgentAutomationSchedule, AgentScheduledFollowupOccurrence,
+			AgentScheduledFollowupOrigin, AgentScheduledFollowupResult, AgentTimelineError,
+			AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId, WireText,
+		},
 	};
-	use crate::{QueryPayload, QueryResultPayload};
 
 	#[test]
 	fn assistant_source_threads_survive_the_tagged_timeline_wire_result() {
@@ -542,6 +542,7 @@ mod tests {
 			"active_realtime_session_at_page_start": null
 		}))
 		.unwrap();
+
 		page.source_threads.insert(2, "previous".into());
 		page.source_threads.insert(24, "current".into());
 		page.scheduled_followup_turns.insert("earlier-turn".into());
@@ -555,6 +556,7 @@ mod tests {
 				}),
 			},
 		);
+
 		let result = AgentTimelineResult::Available {
 			work_id: EntityId::new("assistant").unwrap(),
 			account_id: EntityId::new("account").unwrap(),
@@ -562,6 +564,7 @@ mod tests {
 		};
 		let wire = serde_json::to_string(&result).unwrap();
 		let decoded: AgentTimelineResult = serde_json::from_str(&wire).unwrap();
+
 		assert_eq!(decoded, result);
 		assert_eq!(
 			serde_json::from_value::<AgentTimelineResult>(serde_json::to_value(&result).unwrap())
@@ -582,6 +585,7 @@ mod tests {
 			next_cursor: None,
 		};
 		let wire = serde_json::to_value(&result).unwrap();
+
 		assert_eq!(wire["scheduled_followup_turns"], serde_json::json!(["earlier-turn"]));
 		assert_eq!(serde_json::from_value::<AgentTimelineResult>(wire).unwrap(), result);
 	}
@@ -598,6 +602,7 @@ mod tests {
 			after: Some(20),
 		};
 		let wire = serde_json::to_value(&request).unwrap();
+
 		assert_eq!(wire["name"], "get_agent_scheduled_followup");
 		assert_eq!(wire["arguments"]["after"], 20);
 		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
@@ -620,6 +625,7 @@ mod tests {
 				}],
 				next_after: Some(21),
 			});
+
 		assert_eq!(
 			serde_json::from_value::<QueryResultPayload>(serde_json::to_value(&result).unwrap())
 				.unwrap(),
@@ -627,12 +633,14 @@ mod tests {
 		);
 
 		let owner_id = EntityId::new("same-owner").unwrap();
+
 		for (kind, origin) in [
 			("agent", AgentScheduledFollowupOrigin::Agent { owner_id: owner_id.clone() }),
 			("assistant", AgentScheduledFollowupOrigin::Assistant { owner_id: owner_id.clone() }),
 			("work_check", AgentScheduledFollowupOrigin::WorkCheck { owner_id: owner_id.clone() }),
 		] {
 			let wire = serde_json::json!({"kind":kind,"owner_id":owner_id});
+
 			assert_eq!(serde_json::to_value(&origin).unwrap(), wire);
 			assert_eq!(
 				serde_json::from_value::<AgentScheduledFollowupOrigin>(wire).unwrap(),
@@ -645,6 +653,7 @@ mod tests {
 	fn automation_history_preserves_retired_thread_status_and_cursor() {
 		let request = QueryPayload::GetAgentAutomationHistory { before: Some(25) };
 		let wire = serde_json::to_value(&request).unwrap();
+
 		assert_eq!(wire["name"], "get_agent_automation_history");
 		assert_eq!(wire["arguments"]["before"], 25);
 		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
@@ -670,6 +679,7 @@ mod tests {
 				}],
 				next_before: Some(24),
 			});
+
 		assert_eq!(
 			serde_json::from_value::<QueryResultPayload>(serde_json::to_value(&result).unwrap())
 				.unwrap(),
@@ -688,25 +698,34 @@ mod tests {
 			origin: AgentScheduledFollowupOrigin::Assistant { owner_id },
 			task_id: Some(WireText::new("same-task").unwrap()),
 		};
+
 		assert!(work.is_valid());
 		assert!(assistant.is_valid());
+
 		let request = QueryPayload::GetAgentAutomationScheduleHistory {
 			schedule: assistant.clone(),
 			before: Some(15),
 		};
 		let wire = serde_json::to_value(&request).unwrap();
+
 		assert_eq!(wire["name"], "get_agent_automation_schedule_history");
 		assert_eq!(wire["arguments"]["schedule"]["origin"]["kind"], "assistant");
 		assert_eq!(wire["arguments"]["schedule"]["origin"]["owner_id"], "same-owner");
 		assert_eq!(wire["arguments"]["schedule"]["task_id"], "same-task");
 		assert_eq!(wire["arguments"]["before"], 15);
 		assert_eq!(serde_json::from_value::<QueryPayload>(wire).unwrap(), request);
+
 		assistant.task_id = None;
+
 		assert!(!assistant.is_valid());
+
 		assistant.task_id = Some(WireText::new("x".repeat(129)).unwrap());
+
 		assert!(!assistant.is_valid());
+
 		assistant.origin = work.origin;
 		assistant.task_id = Some(WireText::new("wrong-task").unwrap());
+
 		assert!(!assistant.is_valid());
 	}
 }

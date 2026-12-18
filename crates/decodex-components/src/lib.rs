@@ -1,11 +1,12 @@
 //! Verified Codex components for development builds and official releases.
 
+pub mod ragflow;
+
 mod archify;
 mod development;
 mod install;
 mod pin;
 mod plugins;
-pub mod ragflow;
 
 pub use self::{
 	archify::{archify_installation, install_archify},
@@ -28,15 +29,6 @@ use development::PREPARE_REQUIRED;
 
 /// Result of component acquisition or validation, with a user-readable failure.
 pub type Result<T> = std::result::Result<T, String>;
-
-/// Complete Google EGM plugin. Native Codex owns acquisition and future updates.
-pub fn egm_component() -> PluginComponent {
-	PluginComponent {
-		name: "egm".into(),
-		marketplace: "egm".into(),
-		source: "https://github.com/google/elephant-goldfish-model.git".into(),
-	}
-}
 
 /// The exact upstream revision and protocol required by a Decodex build.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -209,6 +201,15 @@ pub struct RuntimeTarget {
 	pub executable_sha256: String,
 	/// Fingerprint of schemas generated from this executable.
 	pub schema_sha256: String,
+}
+
+/// Complete Google EGM plugin. Native Codex owns acquisition and future updates.
+pub fn egm_component() -> PluginComponent {
+	PluginComponent {
+		name: "egm".into(),
+		marketplace: "egm".into(),
+		source: "https://github.com/google/elephant-goldfish-model.git".into(),
+	}
 }
 
 pub(crate) fn platform() -> &'static str {

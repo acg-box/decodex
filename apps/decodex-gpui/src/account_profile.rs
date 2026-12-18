@@ -51,6 +51,7 @@ impl AccountProfileController {
 
 		if state.account_rows_active != active {
 			state.account_rows_active = active;
+
 			self.inner.notify.notify_one();
 		}
 	}
@@ -430,6 +431,7 @@ pub(crate) fn refresh_warning(result: &AccountProfileResult) -> Option<AccountPr
 		AccountProfileResult::Cached { refresh_error, .. } => *refresh_error,
 		AccountProfileResult::Unavailable { error, .. } => *error,
 	};
+
 	(!matches!(
 		error,
 		AccountProfileErrorDto::AccountChanged | AccountProfileErrorDto::ObservationPending
@@ -469,13 +471,17 @@ mod tests {
 		let server = ServerId::new("10000000-0000-4000-8000-000000000001").unwrap();
 
 		controller.bind_session(3, server.clone());
+
 		assert!(controller.try_take_dispatch(3, &server).is_none());
 
 		controller.observe_account_rows(true);
+
 		let query = controller.try_take_dispatch(3, &server).expect("account observation");
+
 		assert!(matches!(query.payload, QueryPayload::WaitForAccountObservation { .. }));
 
 		controller.observe_account_rows(false);
+
 		assert!(controller.finish_observation(
 			3,
 			&server,

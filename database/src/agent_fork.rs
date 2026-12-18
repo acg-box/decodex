@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
 	AgentDispatchState, AgentPromptEditAttempt, AgentWorkStatus, SqliteStore, StoreError, agent,
-	agent_prompt_edit, error,
+	agent_process, agent_prompt_edit, error,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -20,7 +20,6 @@ pub enum AgentForkBoundary {
 	/// Native in-memory fork owned by the open side chat.
 	TemporarySideChat,
 }
-
 impl AgentForkBoundary {
 	/// A side question shares its source's tab strip.
 	pub fn is_side_chat(self) -> bool {
@@ -39,14 +38,24 @@ pub struct AgentForkSource {
 	#[serde(flatten)]
 	pub review: Option<ForkHistory>,
 }
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub struct ForkHistory {
-	pub attempt_id: String,
-	pub before_turn_id: String,
-	item_id: String,
-	pub turn_ids: Vec<String>,
-	pub content: Vec<Value>,
+impl AgentForkSource {
+	fn prompt(&self) -> Option<AgentPromptEditAttempt> {
+		let r = self.review.as_ref()?;
+
+		Some(AgentPromptEditAttempt {
+			work: self.work.clone(),
+			thread: self.thread.clone(),
+			generation: self.generation.clone(),
+			review_token: self.review_token.clone(),
+			attempt_id: r.attempt_id.clone(),
+			before_turn_id: r.before_turn_id.clone(),
+			item_id: r.item_id.clone(),
+			turn_ids: r.turn_ids.clone(),
+			content: r.content.clone(),
+		})
+	}
 }
+
 impl From<AgentPromptEditAttempt> for AgentForkSource {
 	fn from(a: AgentPromptEditAttempt) -> Self {
 		Self {
@@ -64,23 +73,15 @@ impl From<AgentPromptEditAttempt> for AgentForkSource {
 		}
 	}
 }
-impl AgentForkSource {
-	fn prompt(&self) -> Option<AgentPromptEditAttempt> {
-		let r = self.review.as_ref()?;
-		Some(AgentPromptEditAttempt {
-			work: self.work.clone(),
-			thread: self.thread.clone(),
-			generation: self.generation.clone(),
-			review_token: self.review_token.clone(),
-			attempt_id: r.attempt_id.clone(),
-			before_turn_id: r.before_turn_id.clone(),
-			item_id: r.item_id.clone(),
-			turn_ids: r.turn_ids.clone(),
-			content: r.content.clone(),
-		})
-	}
-}
 
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct ForkHistory {
+	pub attempt_id: String,
+	pub before_turn_id: String,
+	item_id: String,
+	pub turn_ids: Vec<String>,
+	pub content: Vec<Value>,
+}
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct AgentForkAttempt {
 	pub source: AgentForkSource,
@@ -115,6 +116,7 @@ impl AgentForkAttempt {
 		{
 			return Err(StoreError::InvalidInput("invalid side chat source"));
 		}
+
 		if self.model_provider.as_ref().is_some_and(|provider| {
 			self.boundary != AgentForkBoundary::AfterTurn
 				|| provider.is_empty()
@@ -123,7 +125,6 @@ impl AgentForkAttempt {
 		}) {
 			return Err(StoreError::InvalidInput("invalid recovery provider"));
 		}
-
 		if self.target_work.is_empty()
 			|| self.target_work.len() > 512
 			|| self.target_work.chars().any(char::is_control)
@@ -139,9 +140,11 @@ impl AgentForkAttempt {
 		if self.boundary.is_side_chat() {
 			return Some(&[]);
 		}
+
 		let review = self.source.review.as_ref()?;
 		let boundary = review.turn_ids.iter().position(|t| t == &review.before_turn_id)?;
 		let end = boundary + usize::from(self.boundary != AgentForkBoundary::BeforeInput);
+
 		Some(&review.turn_ids[..end])
 	}
 }
@@ -232,13 +235,13 @@ impl SqliteStore {
 
 			let a=&attempt.source;
 			let source = agent::read_work(&tx, &a.work)?;
-
 			// A live side question reads its source. A history edit retains its writer guard.
 			let may_fork = if a.review.is_none() {
-				crate::agent_process::account_thread(&tx, &a.work, &a.thread, a.generation.as_deref())?
+				agent_process::account_thread(&tx, &a.work, &a.thread, a.generation.as_deref())?
 			} else {
 				agent_prompt_edit::owns_thread(&tx, &a.work, &a.thread, a.generation.as_deref())?
 			};
+
 			if !may_fork
 				|| source.codex_thread_id.as_deref() != Some(a.thread.as_str())
 				|| (a.review.is_some() && (source.dispatch_state != AgentDispatchState::Idle || source.active_turn_id.is_some() || source.status == AgentWorkStatus::Resolved))
@@ -387,15 +390,20 @@ pub(crate) fn side_chat_sources(
 		.map_err(error::sqlite_error)?;
 	let mut sources = BTreeMap::new();
 	let mut temporary = BTreeSet::new();
+
 	for row in rows {
 		let (id, parent, is_temporary) = row.map_err(error::sqlite_error)?;
+
 		if is_temporary {
 			temporary.insert(id.clone());
 		}
+
 		sources.insert(id, parent);
 	}
+
 	Ok((sources, temporary))
 }
+
 fn receipt(c: &Connection, key: &str) -> Result<Option<AgentForkReceipt>, StoreError> {
 	let saved: Option<(i64,String,String,Option<String>)> = c.query_row(
 		"SELECT a.id,a.payload,coalesce(o.disposition_note,k.disposition_note,'reserved'),coalesce(o.payload,k.payload) FROM agent_inbox_events a LEFT JOIN agent_inbox_events k ON k.source_event_id=a.source_event_id||':acknowledgement' AND k.event_kind='thread_fork_identity' LEFT JOIN agent_inbox_events o ON o.source_event_id=a.source_event_id||':observation' AND o.event_kind='thread_fork_observation' WHERE a.source_event_id=?1 AND a.event_kind IN ('thread_fork_attempt','temporary_side_chat')",

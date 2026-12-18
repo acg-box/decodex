@@ -1,16 +1,20 @@
 //! Shared compact metric symbols and values for chat history and navigation previews.
-use crate::ui_motion::HoverHint as _;
+pub(super) use crate::ui_time::duration as duration_label;
+
 use gpui::{
-	Div, IntoElement, RenderOnce, Role, SharedString, Stateful,
+	App, Div, IntoElement, RenderOnce, Role, SharedString, Stateful, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
 	},
 };
 
-use crate::{shell::agent_surface, ui_theme, ui_time};
-
-pub(super) use crate::ui_time::duration as duration_label;
+use crate::{
+	shell::{agent_surface, agent_surface::usage_estimates},
+	ui_motion::HoverHint as _,
+	ui_theme, ui_time,
+};
+use decodex_protocol::AgentSpendDto;
 
 const ICON_SIZE: f32 = 11.;
 const ICON_VALUE_GAP: f32 = 3.;
@@ -29,10 +33,9 @@ pub(super) enum Metric {
 	Steps(StepCount),
 	Input(Option<u64>),
 	Output(Option<u64>),
-	Spend(Option<decodex_protocol::AgentSpendDto>),
+	Spend(Option<AgentSpendDto>),
 	Status(String),
 }
-
 impl Metric {
 	pub(super) fn element(self) -> Stateful<Div> {
 		let (title, glyph) = match &self {
@@ -45,6 +48,7 @@ impl Metric {
 			Self::Status(_) => ("Status", Glyph(br#"<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11"><circle fill="none" stroke="white" stroke-width="1" cx="5.5" cy="5.5" r="3.5"/></svg>"#)),
 		};
 		let value = self.value();
+
 		ui_theme::metric_text()
 			.id(SharedString::from(format!("conversation-metric-{title}")))
 			.debug_selector(move || format!("conversation-metric-{title}"))
@@ -76,24 +80,14 @@ impl Metric {
 	}
 }
 
-pub(super) fn spend_label(spend: &decodex_protocol::AgentSpendDto) -> String {
-	format!(
-		"{}{}{}",
-		if spend.estimated { "≈ " } else { "" },
-		super::usage_estimates::currency(spend.usd_micros),
-		if spend.partial { "+" } else { "" }
-	)
-}
-
 /// Compact step value and explanation; the footer owns its column geometry.
 #[derive(IntoElement)]
 pub(super) struct StepMetric {
 	pub count: StepCount,
 	pub status: Option<&'static str>,
 }
-
 impl RenderOnce for StepMetric {
-	fn render(self, _: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
+	fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
 		let metric = Metric::Steps(self.count);
 		let explanation = match self.count {
 			StepCount::Known(count) => format!("{} recorded.", steps_label(count)),
@@ -107,6 +101,7 @@ impl RenderOnce for StepMetric {
 		};
 		let explanation = format!("{explanation}{terminal}");
 		let show_tip = !matches!(self.count, StepCount::Known(_)) || !terminal.is_empty();
+
 		metric
 			.element()
 			.aria_label(explanation.clone())
@@ -117,10 +112,20 @@ impl RenderOnce for StepMetric {
 #[derive(IntoElement)]
 struct Glyph(&'static [u8]);
 impl RenderOnce for Glyph {
-	fn render(self, window: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
+	fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
 		let ink = window.text_style().color;
+
 		gpui::svg().data(self.0).text_color(ink).size(gpui::px(ICON_SIZE)).flex_none()
 	}
+}
+
+pub(super) fn spend_label(spend: &AgentSpendDto) -> String {
+	format!(
+		"{}{}{}",
+		if spend.estimated { "≈ " } else { "" },
+		usage_estimates::currency(spend.usd_micros),
+		if spend.partial { "+" } else { "" }
+	)
 }
 
 pub(super) fn steps_label(count: usize) -> String {
@@ -129,7 +134,8 @@ pub(super) fn steps_label(count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-	use super::{Metric, StepCount};
+	use crate::shell::agent_surface::conversation_metric::{Metric, StepCount};
+
 	#[test]
 	fn recorded_zero_counts_remain_distinct_from_missing_metrics() {
 		assert_eq!(Metric::Input(None).value(), "—");
@@ -152,14 +158,21 @@ mod tests {
 			partial: false,
 			explanation: String::new(),
 		};
+
 		assert_eq!(Metric::Spend(None).value(), "—");
 		assert_eq!(Metric::Spend(Some(spend.clone())).value(), "$0.00");
+
 		spend.usd_micros = 7_500;
+
 		assert_eq!(Metric::Spend(Some(spend.clone())).value(), "< $0.01");
+
 		spend.usd_micros = 307_838;
 		spend.estimated = true;
+
 		assert_eq!(Metric::Spend(Some(spend.clone())).value(), "≈ $0.31");
+
 		spend.partial = true;
+
 		assert_eq!(Metric::Spend(Some(spend)).value(), "≈ $0.31+");
 	}
 }

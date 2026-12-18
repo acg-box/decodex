@@ -1,8 +1,10 @@
 //! Native new-thread default precedence shared by desktop creation flows.
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use decodex_protocol::{
 	AgentModelDto, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
+	ServiceTier,
 };
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn resolve(
 	defaults: &InitialModelDefaults,
@@ -12,7 +14,6 @@ pub(crate) fn resolve(
 	remembered: &InitialExecutionDefaults,
 ) -> InitialExecutionDefaults {
 	let managed_pair = !intent.model && !intent.reasoning;
-
 	let mut selected = InitialExecutionDefaults {
 		model: if intent.model {
 			explicit.model
@@ -44,13 +45,14 @@ pub(crate) fn resolve(
 				.clone()
 				.or_else(|| defaults.managed.service_tier.clone())
 				.or_else(|| defaults.configured.service_tier.clone())
-				.or_else(|| Some(decodex_protocol::ServiceTier::standard()))
+				.or_else(|| Some(ServiceTier::standard()))
 		},
 	};
 	let now = SystemTime::now()
 		.duration_since(UNIX_EPOCH)
 		.ok()
 		.and_then(|value| i64::try_from(value.as_secs()).ok());
+
 	if let Some((model, _)) = selected.model.as_ref().and_then(|current| {
 		now.and_then(|now| {
 			AgentModelDto::unavailable_default(
@@ -62,6 +64,7 @@ pub(crate) fn resolve(
 		})
 	}) {
 		selected.model = Some(model.model.clone());
+
 		if selected.reasoning_effort.as_ref().is_some_and(|effort| !model.efforts.contains(effort))
 		{
 			selected.reasoning_effort = model.default_effort.clone();
@@ -82,17 +85,22 @@ pub(crate) fn resolve(
 	{
 		selected.reasoning_effort =
 			selected.reasoning_effort.or_else(|| model.default_effort.clone());
-		selected.service_tier = Some(model.effective_service_tier(
-			&selected.service_tier.unwrap_or_else(decodex_protocol::ServiceTier::standard),
-		));
+		selected.service_tier =
+			Some(model.effective_service_tier(
+				&selected.service_tier.unwrap_or_else(ServiceTier::standard),
+			));
 	}
+
 	selected
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults, resolve};
+	use crate::creation_defaults::{
+		self, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
+	};
 	use decodex_protocol::ConversationModel;
+	#[cfg(test)] use decodex_protocol::{ConversationReasoningEffort, ServiceTier};
 
 	#[test]
 	fn remembered_model_precedes_the_current_catalog_default() {
@@ -109,17 +117,20 @@ mod tests {
 			catalog_model: Some(model("latest-default")),
 		};
 		let last = model("last-used");
+
 		for (remembered, expected) in [(Some(&last), "last-used"), (None, "latest-default")] {
-			let selected = resolve(
+			let selected = creation_defaults::resolve(
 				&defaults,
 				&DesktopCreationIntent::default(),
 				Default::default(),
 				&[],
 				&InitialExecutionDefaults { model: remembered.cloned(), ..Default::default() },
 			);
+
 			assert_eq!(selected.model.unwrap().as_str(), expected);
 		}
-		let explicit = resolve(
+
+		let explicit = creation_defaults::resolve(
 			&defaults,
 			&DesktopCreationIntent { model: true, ..Default::default() },
 			InitialExecutionDefaults {
@@ -129,8 +140,10 @@ mod tests {
 			&[],
 			&InitialExecutionDefaults { model: Some(last), ..Default::default() },
 		);
+
 		assert_eq!(explicit.model.unwrap().as_str(), "explicit-choice");
 	}
+
 	fn catalog_model(id: &str) -> decodex_protocol::AgentModelDto {
 		decodex_protocol::AgentModelDto {
 			model: ConversationModel::new(id).unwrap(),
@@ -157,7 +170,6 @@ mod tests {
 
 	#[test]
 	fn new_conversations_use_the_recent_group_and_only_replace_unsupported_values() {
-		use decodex_protocol::{ConversationReasoningEffort, ServiceTier};
 		let models = vec![catalog_model("previous"), catalog_model("latest")];
 		let defaults = InitialModelDefaults {
 			configured: Default::default(),
@@ -169,8 +181,14 @@ mod tests {
 			reasoning_effort: Some(ConversationReasoningEffort::High),
 			service_tier: Some(ServiceTier::priority()),
 		};
-		let selected =
-			resolve(&defaults, &Default::default(), Default::default(), &models, &recent);
+		let selected = creation_defaults::resolve(
+			&defaults,
+			&Default::default(),
+			Default::default(),
+			&models,
+			&recent,
+		);
+
 		assert_eq!(
 			selected, recent,
 			"a newer catalog default must not replace supported recent choices"
@@ -180,8 +198,14 @@ mod tests {
 			model: Some(ConversationModel::new("removed").unwrap()),
 			..recent.clone()
 		};
-		let selected =
-			resolve(&defaults, &Default::default(), Default::default(), &models, &removed_model);
+		let selected = creation_defaults::resolve(
+			&defaults,
+			&Default::default(),
+			Default::default(),
+			&models,
+			&removed_model,
+		);
+
 		assert_eq!(selected.model, defaults.catalog_model);
 		assert_eq!(selected.reasoning_effort, recent.reasoning_effort);
 		assert_eq!(selected.service_tier, recent.service_tier);
@@ -191,19 +215,26 @@ mod tests {
 			reasoning_effort: Some(ConversationReasoningEffort::Ultra),
 			service_tier: Some(ServiceTier::new("ultrafast").unwrap()),
 		};
-		let selected =
-			resolve(&defaults, &Default::default(), Default::default(), &models, &unsupported);
+		let selected = creation_defaults::resolve(
+			&defaults,
+			&Default::default(),
+			Default::default(),
+			&models,
+			&unsupported,
+		);
+
 		assert_eq!(selected.model, recent.model);
 		assert_eq!(selected.reasoning_effort, models[0].default_effort);
 		assert_eq!(selected.service_tier, Some(ServiceTier::standard()));
 
-		let initial = resolve(
+		let initial = creation_defaults::resolve(
 			&defaults,
 			&Default::default(),
 			Default::default(),
 			&models,
 			&Default::default(),
 		);
+
 		assert_eq!(initial.model, defaults.catalog_model);
 		assert_eq!(initial.reasoning_effort, models[1].default_effort);
 		assert_eq!(initial.service_tier, Some(ServiceTier::standard()));

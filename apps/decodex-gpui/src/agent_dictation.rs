@@ -1,5 +1,4 @@
 //! Subscription dictation edits a draft; only the ordinary Send action starts work.
-use crate::ui_theme::typography;
 use std::{
 	collections::VecDeque,
 	future::{self, Future as _},
@@ -17,7 +16,8 @@ use crate::{
 		voice::Media,
 	},
 	ui_feedback::Feedback,
-	ui_loading, ui_preferences, ui_theme,
+	ui_loading, ui_preferences,
+	ui_theme::{self, ACTION_GROUP_GAP, typography},
 };
 #[cfg(test)] use decodex_protocol::DictationBuffer;
 use decodex_protocol::{
@@ -57,7 +57,6 @@ impl AgentSurface {
 
 			return;
 		};
-
 		let input = ui_preferences::microphone_input(cx);
 
 		if !media.command(serde_json::json!({"operation":"dictate","input":input})) {
@@ -405,7 +404,7 @@ impl AgentSurface {
 				gpui::div()
 					.id("dictation-finishing")
 					.debug_selector(|| "dictation-finishing".into())
-					.w(gpui::px(52. + ui_theme::ACTION_GROUP_GAP))
+					.w(gpui::px(52. + ACTION_GROUP_GAP))
 					.h(gpui::px(26.))
 					.flex_none()
 					.flex()
@@ -762,7 +761,9 @@ mod tests {
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
 			s.model.update(cx, |input, cx| input.set_content("fixture-model", cx));
+
 			s.service_tier = None;
+
 			s.mark_model_intent(cx);
 			s.mark_effort_intent(cx);
 			s.mark_tier_intent();

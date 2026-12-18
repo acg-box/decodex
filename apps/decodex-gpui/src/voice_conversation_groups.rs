@@ -139,7 +139,6 @@ pub(crate) fn saved_groups(entries: &[&AgentHistoryEntryDto]) -> Vec<(Vec<usize>
 
 				groups.len() - 1
 			});
-
 			let (indices, text) = &mut groups[group];
 
 			indices.push(index);
@@ -147,7 +146,6 @@ pub(crate) fn saved_groups(entries: &[&AgentHistoryEntryDto]) -> Vec<(Vec<usize>
 			if !text.is_empty() {
 				text.push('\n');
 			}
-
 			if !entry.text.trim().is_empty() {
 				text.push_str(&format!("{}: {}", entry.kind, entry.text));
 			}
@@ -254,9 +252,11 @@ mod tests {
 			speech("assistant", "Late final words"),
 			boundary("end", false),
 		]);
+
 		assert_eq!(calls.len(), 1);
 		assert!(calls[0].ended);
 		assert_eq!(calls[0].text, "user: Question\nassistant: Late final words");
+
 		let repeated = conversations::groups(&[
 			boundary("start", true),
 			speech("user", "First"),
@@ -265,6 +265,7 @@ mod tests {
 			speech("user", "Second"),
 			boundary("end-again", false),
 		]);
+
 		assert_eq!(
 			repeated.len(),
 			2,

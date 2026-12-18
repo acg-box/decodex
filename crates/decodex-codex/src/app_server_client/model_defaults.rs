@@ -127,6 +127,7 @@ mod tests {
 				&serde_json::json!({"config":{"service_tier":tier}}),
 			)
 			.unwrap();
+
 			assert_eq!(value.service_tier.as_deref(), Some("priority"));
 		}
 	}

@@ -10,22 +10,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{BlobHash, MAX_BLOB_BYTES};
 
-/// Resolve elapsed time for one native activity from its reported duration and lifecycle clock.
-pub fn activity_elapsed_ms(
-	kind: &str,
-	status: &str,
-	reported: Option<u64>,
-	started_at: Option<u64>,
-	completed_at: Option<u64>,
-) -> Option<u64> {
-	// Codex emits zero for MCP errors before backend execution, including time spent in admission.
-	let reported = reported.filter(|&ms| !(ms == 0 && kind == "mcpToolCall" && status == "failed"));
-	reported.or_else(|| {
-		let start = started_at.filter(|&ms| ms > 0)?;
-		completed_at?.checked_sub(start)
-	})
-}
-
 macro_rules! domain_id {
 	($name:ident, $label:literal) => {
 		#[doc = concat!("Stable logical ", $label, " identity.")]
@@ -916,6 +900,24 @@ impl ContextPack {
 	}
 }
 
+/// Resolve elapsed time for one native activity from its reported duration and lifecycle clock.
+pub fn activity_elapsed_ms(
+	kind: &str,
+	status: &str,
+	reported: Option<u64>,
+	started_at: Option<u64>,
+	completed_at: Option<u64>,
+) -> Option<u64> {
+	// Codex emits zero for MCP errors before backend execution, including time spent in admission.
+	let reported = reported.filter(|&ms| !(ms == 0 && kind == "mcpToolCall" && status == "failed"));
+
+	reported.or_else(|| {
+		let start = started_at.filter(|&ms| ms > 0)?;
+
+		completed_at?.checked_sub(start)
+	})
+}
+
 /// Return whether text is one bounded canonical `type/subtype` media type.
 ///
 /// Parameters are deliberately unavailable in this persistence slice. Both components use
@@ -978,14 +980,19 @@ pub fn assignment_preview(text: &str) -> Option<String> {
 	if contains_credential_material(text) {
 		return None;
 	}
+
 	let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+
 	if line.is_empty() || line.chars().any(char::is_control) {
 		return None;
 	}
+
 	let mut preview: String = line.chars().take(120).collect();
+
 	if preview.len() < line.len() {
 		preview.push('…');
 	}
+
 	(!contains_credential_material(&preview)).then_some(preview)
 }
 

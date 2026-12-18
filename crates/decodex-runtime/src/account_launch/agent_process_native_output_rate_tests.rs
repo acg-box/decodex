@@ -102,6 +102,7 @@ async fn installed_native_generation_rate_survives_cold_resume_without_raw_notif
 				saved[0].timing_json.as_ref().expect("native observed timings saved"),
 			)
 			.unwrap();
+
 			assert!((300..=3_000).contains(
 				&timing["model_output_ms"].as_u64().expect("paced native output observed")
 			));

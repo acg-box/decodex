@@ -1,48 +1,34 @@
 //! Bootstrap the shared native connection from a real first user conversation.
 use std::{
-	env,
+	env, fs,
+	io::ErrorKind,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::agent_host::{
-	AccountId, AgentConfig, AgentCoordinator, AgentDispatchState, AgentError, AgentHost,
-	AgentStartup, ServerEvent, Value, mpsc,
+use crate::{
+	agent::registration,
+	agent_host::{
+		AccountId, AgentConfig, AgentCoordinator, AgentDispatchState, AgentError, AgentHost,
+		AgentStartup, ServerEvent, Value, mpsc::Receiver,
+	},
 };
 use decodex_core::work::ThreadRegistration;
-use decodex_database::{AgentWorkItem, SqliteStore};
+use decodex_database::{AgentWorkItem, AgentWorkKind, SqliteStore};
 use decodex_protocol::{
-	AgentExecutionOverrides, ConversationWorkingDirectory, InitialModelCatalogRequest,
-	InitialModelCatalogResult, ModelCatalogPurpose,
+	AgentExecutionOverrides, AgentModelDto, ConversationWorkingDirectory,
+	InitialModelCatalogRequest, InitialModelCatalogResult, ModelCatalogPurpose,
 };
-
-pub(super) async fn restore_candidate(
-	store: &SqliteStore,
-) -> Option<(AgentWorkItem, Option<String>)> {
-	let root = store.agent_connection_root().await.ok()??;
-	let saved = store.read_agent_root_settings(&root.id).await.ok()?;
-	Some((root, saved))
-}
-
-/// A removed project must not prevent the shared read connection from starting.
-/// This changes only the process directory, never the saved thread configuration.
-pub(super) fn restore_process_directory(cwd: &str) -> Option<String> {
-	if std::fs::metadata(cwd).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
-		env::var("HOME").ok()
-	} else {
-		None
-	}
-}
 
 impl AgentHost {
 	pub(super) async fn register_offline_thread(
 		&self,
 		thread: &str,
 		relation: ThreadRegistration,
-		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+		active: &mut Option<(String, AgentCoordinator, Receiver<ServerEvent>)>,
 	) -> Result<(), AgentError> {
 		let root = self.store.agent_connection_root().await?;
 		let bootstrap = root.as_ref().is_none_or(|item| {
-			item.kind == decodex_database::AgentWorkKind::Goal
+			item.kind == AgentWorkKind::Goal
 				&& item.dispatch_state == AgentDispatchState::Idle
 				&& item.codex_thread_id.as_deref() == Some(thread)
 		});
@@ -56,25 +42,30 @@ impl AgentHost {
 			.visible_stored_thread(thread, need_settings)
 			.await
 			.map_err(|reason| AgentError::Rejected(reason.into()))?;
+
 		// Snapshot reads can run while the actor is attaching the first connection.
 		if bootstrap {
 			self.startup.send_replace(AgentStartup::Initializing);
 		}
+
 		let result = async {
 			let (connection, settings) = if let Some(config) = admitted.config {
 				let mut encoded = serde_json::to_value(&config)
 					.map_err(|_| AgentError::Invalid("Invalid conversation settings".into()))?;
+
 				encoded["account_id"] = serde_json::json!(admitted.account.as_str());
+
 				(Some((config, Some(admitted.account))), Some(encoded.to_string()))
 			} else if let Some(encoded) = saved {
 				let connection = super::decode_settings(&encoded).ok_or_else(|| {
 					AgentError::Invalid("Invalid saved connection settings".into())
 				})?;
+
 				(Some(connection), None)
 			} else {
 				(None, None)
 			};
-			let item = crate::agent::registration::bind(
+			let item = registration::bind(
 				&self.store,
 				&admitted.row,
 				admitted.candidate,
@@ -82,6 +73,7 @@ impl AgentHost {
 				settings,
 			)
 			.await?;
+
 			if let Some((config, account)) = connection {
 				// Only attach the account process. Recovery resumes active native Goals
 				// and can dispatch pending input, neither of which registration requests.
@@ -90,12 +82,15 @@ impl AgentHost {
 					.await
 					.ok();
 			}
+
 			Ok(())
 		}
 		.await;
+
 		if bootstrap {
 			self.startup.send_replace(AgentStartup::Finished(None));
 		}
+
 		result
 	}
 
@@ -104,6 +99,7 @@ impl AgentHost {
 		root: &AgentWorkItem,
 	) -> Option<(AgentConfig, Option<AccountId>)> {
 		let execution = pending_creation_input(&self.store, root).await?;
+
 		self.initial_settings_for_execution(root, execution).await
 	}
 
@@ -115,6 +111,7 @@ impl AgentHost {
 		if root.codex_thread_id.is_some() || root.dispatch_state != AgentDispatchState::Idle {
 			return None;
 		}
+
 		let selected = self.store.work_directory(root.id.clone()).await.ok()?;
 		let catalog_cwd = selected
 			.clone()
@@ -151,8 +148,9 @@ impl AgentHost {
 					.duration_since(UNIX_EPOCH)
 					.ok()
 					.and_then(|time| i64::try_from(time.as_secs()).ok());
+
 				if let Some((target, _)) = now.and_then(|now| {
-					decodex_protocol::AgentModelDto::unavailable_default(
+					AgentModelDto::unavailable_default(
 						selected.as_str(),
 						&models,
 						defaults.catalog_model.as_ref(),
@@ -162,6 +160,7 @@ impl AgentHost {
 					if effort.as_ref().is_some_and(|value| !target.efforts.contains(value)) {
 						effort = target.default_effort.clone();
 					}
+
 					target.model.clone()
 				} else {
 					selected
@@ -180,6 +179,25 @@ impl AgentHost {
 
 		Some((config, None))
 	}
+}
+
+/// A removed project must not prevent the shared read connection from starting.
+/// This changes only the process directory, never the saved thread configuration.
+pub(super) fn restore_process_directory(cwd: &str) -> Option<String> {
+	if fs::metadata(cwd).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+		env::var("HOME").ok()
+	} else {
+		None
+	}
+}
+
+pub(super) async fn restore_candidate(
+	store: &SqliteStore,
+) -> Option<(AgentWorkItem, Option<String>)> {
+	let root = store.agent_connection_root().await.ok()??;
+	let saved = store.read_agent_root_settings(&root.id).await.ok()?;
+
+	Some((root, saved))
 }
 
 async fn pending_creation_input(
@@ -216,6 +234,8 @@ async fn pending_creation_input(
 
 #[cfg(test)]
 mod tests {
+	use std::{env, fs};
+
 	use crate::{
 		AgentCoordinator,
 		agent_host::initial_settings::{self, AgentDispatchState},
@@ -228,11 +248,16 @@ mod tests {
 		let directory = tempfile::tempdir().unwrap();
 		let removed = directory.path().join("removed-project");
 		let cwd = removed.to_str().unwrap();
-		assert_eq!(initial_settings::restore_process_directory(cwd), std::env::var("HOME").ok());
-		std::fs::create_dir(&removed).unwrap();
+
+		assert_eq!(initial_settings::restore_process_directory(cwd), env::var("HOME").ok());
+
+		fs::create_dir(&removed).unwrap();
+
 		assert_eq!(initial_settings::restore_process_directory(cwd), None);
-		std::fs::remove_dir(&removed).unwrap();
-		std::fs::write(&removed, "Not a directory").unwrap();
+
+		fs::remove_dir(&removed).unwrap();
+		fs::write(&removed, "Not a directory").unwrap();
+
 		assert_eq!(
 			initial_settings::restore_process_directory(cwd),
 			None,
@@ -245,6 +270,7 @@ mod tests {
 		let temporary = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(temporary.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
+
 		store
 			.create_assistant(decodex_database::AgentWorkItem {
 				id: "assistant".into(),
@@ -262,6 +288,7 @@ mod tests {
 			})
 			.await
 			.unwrap();
+
 		assert!(initial_settings::restore_candidate(&store).await.is_none());
 		assert!(store.list_agent_wake_events("assistant".into(), 100).await.unwrap().is_empty());
 
@@ -283,8 +310,8 @@ mod tests {
 				.await
 				.unwrap();
 		let selected = initial_settings::pending_creation_input(&store, &item).await.unwrap();
-		assert_eq!(initial_settings::restore_candidate(&store).await.unwrap().0.id, "sage");
 
+		assert_eq!(initial_settings::restore_candidate(&store).await.unwrap().0.id, "sage");
 		assert_eq!(selected.model.as_ref().unwrap().as_str(), "selected-model");
 		assert_eq!(selected.reasoning_effort.as_ref().unwrap().as_str(), "high");
 		assert_eq!(store.list_agent_work_items().await.unwrap().len(), 2);
@@ -314,12 +341,14 @@ mod tests {
 		let temporary = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(temporary.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
-
 		let mut owner = AgentCoordinator::reserve_root(&store, "live-only", "Voice").await.unwrap();
+
 		store.bind_agent_thread("live-only".into(), "live-thread".into()).await.unwrap();
+
 		owner.id = "connection-owner".into();
 		owner.created_at_micros += 1;
 		owner.updated_at_micros += 1;
+
 		store.create_agent_work_item(owner).await.unwrap();
 
 		let config = crate::AgentConfig::new("fixture-model".into(), "high".into(), "/tmp".into());

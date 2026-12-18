@@ -21,8 +21,9 @@ use crate::shell::agent_surface::{
 	wire_test_support::{self, SERVER},
 };
 use decodex_protocol::{
-	AgentModelResponse, AgentModelSettingsResult, AgentWorkKindDto, CURRENT_VERSION, ClientMessage,
-	CommandPayload, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId, ServerMessage,
+	AgentModelResponse, AgentModelSettingsResult, AgentPermissionState, AgentWorkKindDto,
+	CURRENT_VERSION, ClientMessage, CommandPayload, QueryPayload, QueryResultEnvelope,
+	QueryResultPayload, ServerId, ServerMessage,
 };
 
 const EFFORT: &str = "future-provider-reasoning-effort-over-32-bytes";
@@ -612,6 +613,7 @@ fn model_selection_after_dispatch(
 
 async fn serve(listener: UnixListener, preserve: bool, confirmed: bool) -> Vec<AgentActionDto> {
 	let mut actions = Vec::new();
+
 	for index in 0..4 {
 		let (mut socket, request) = loop {
 			let mut socket = wire_test_support::accept(&listener).await;
@@ -619,12 +621,14 @@ async fn serve(listener: UnixListener, preserve: bool, confirmed: bool) -> Vec<A
 				panic!("text request")
 			};
 			let request: ClientMessage = serde_json::from_str(&text).unwrap();
+
 			// The shared toolbar refresh also reads permissions. This fixture
 			// keeps that read separate from the four model-selection operations.
 			if let ClientMessage::Query(query) = &request
 				&& let QueryPayload::GetAgentPermissionProfiles { work_id } = &query.payload
 			{
 				assert_eq!(work_id.as_str(), "root");
+
 				socket
 					.send(Message::Text(
 						serde_json::to_string(&ServerMessage::QueryResult(QueryResultEnvelope {
@@ -632,7 +636,7 @@ async fn serve(listener: UnixListener, preserve: bool, confirmed: bool) -> Vec<A
 							server_id: ServerId::new(SERVER).unwrap(),
 							query_id: query.query_id.clone(),
 							payload: QueryResultPayload::AgentPermissionProfiles(
-								decodex_protocol::AgentPermissionState::Unavailable,
+								AgentPermissionState::Unavailable,
 							),
 						}))
 						.unwrap()
@@ -640,8 +644,10 @@ async fn serve(listener: UnixListener, preserve: bool, confirmed: bool) -> Vec<A
 					))
 					.await
 					.unwrap();
+
 				continue;
 			}
+
 			break (socket, request);
 		};
 

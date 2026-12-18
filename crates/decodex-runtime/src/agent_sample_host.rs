@@ -6,7 +6,7 @@ use tokio::{sync::oneshot::Receiver, time};
 use crate::{
 	agent::AgentCoordinator,
 	agent_host::{AgentHost, AgentHostError},
-	agent_usage_estimate::Source,
+	agent_usage_estimate::{self, Source},
 };
 use decodex_codex::app_server_client::{ClientError, NativeThreadSampleOutcome};
 use decodex_database::AgentVoiceHistoryRevision;
@@ -95,15 +95,18 @@ impl AgentHost {
 			.sample_source(work, thread)
 			.await
 			.ok_or("Sampling requires a connected root conversation")?;
+
 		if coordinator.native_generation().map(|g| g.as_str())
 			!= Some(source.key.generation.as_str())
 		{
 			return Err("Sampling requires the current conversation connection".into());
 		}
+
 		coordinator
 			.prepare_sample_source(thread)
 			.await
 			.map_err(|_| "The conversation could not be prepared for a suggestion")?;
+
 		// Loading publishes native settings. Bind the sample to that new revision,
 		// and recheck account and thread ownership before inference admission.
 		let source = self
@@ -170,7 +173,7 @@ impl AgentHost {
 				.await
 				.ok_or(ClientError::Closed)?;
 
-			if !crate::agent_usage_estimate::same_owner(&source, &current)
+			if !agent_usage_estimate::same_owner(&source, &current)
 				|| self
 					.store
 					.agent_voice_history_revision(

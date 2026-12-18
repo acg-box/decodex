@@ -1,16 +1,17 @@
 //! One outline family for navigation, scoped creation and row actions.
 use std::{f32::consts::TAU, time::Instant};
 
-use crate::{
-	shell::workspace_symbols::{self, Symbol},
-	ui_motion::{self, AgentStatusStyle},
-	ui_theme,
-};
 use gpui::{
-	App, IntoElement, RenderOnce, Rgba, Role, SharedString, Window,
+	App, Div, IntoElement, RenderOnce, Rgba, Role, SharedString, Window,
 	prelude::{
 		InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
 	},
+};
+
+use crate::{
+	shell::workspace_symbols::{self, Symbol},
+	ui_motion::{self, AgentStatusStyle},
+	ui_theme::{self, NAVIGATION_ACTION_SIZE},
 };
 
 #[derive(Clone, Copy)]
@@ -51,6 +52,7 @@ impl RenderOnce for Icon {
 			Glyph::Trash => Symbol::Trash,
 			Glyph::Back => Symbol::ChevronLeft,
 		};
+
 		workspace_symbols::icon_sized(symbol, self.size)
 	}
 }
@@ -71,6 +73,7 @@ impl RenderOnce for ConversationMark {
 			| AgentStatusStyle::Failed
 			| AgentStatusStyle::UnreadResult => {
 				let circle = gpui::div().size(gpui::px(6.)).rounded_full();
+
 				Some(if self.style == AgentStatusStyle::UnreadResult {
 					circle.bg(ink).into_any_element()
 				} else {
@@ -80,12 +83,13 @@ impl RenderOnce for ConversationMark {
 			AgentStatusStyle::Quiet | AgentStatusStyle::Completed => None,
 		};
 		let id = SharedString::from(self.id);
+
 		gpui::div()
 			.id(id.clone())
 			.debug_selector(move || format!("{id}-mark"))
 			.role(Role::Status)
 			.aria_label(self.state)
-			.size(gpui::px(ui_theme::NAVIGATION_ACTION_SIZE))
+			.size(gpui::px(NAVIGATION_ACTION_SIZE))
 			.flex()
 			.items_center()
 			.justify_center()
@@ -93,21 +97,26 @@ impl RenderOnce for ConversationMark {
 	}
 }
 
-fn activity_dots(id: &str, ink: Rgba, window: &mut Window, cx: &mut App) -> gpui::Div {
+fn activity_dots(id: &str, ink: Rgba, window: &mut Window, cx: &mut App) -> Div {
 	let phase = (!ui_motion::reduced()).then(|| {
 		let clock = window.use_keyed_state(
 			SharedString::from(format!("sidebar-activity-{id}")),
 			cx,
 			|_, _| Instant::now(),
 		);
+
 		ui_motion::request_frame(window, cx);
+
 		clock.read(cx).elapsed().as_secs_f32() * TAU / 1.2
 	});
+
 	gpui::div().flex().items_center().gap(gpui::px(1.5)).children((0..3).map(|index| {
 		let opacity = phase.map_or(1., |phase| {
 			let pulse = (phase - index as f32 * TAU / 3.).cos();
+
 			0.66 + 0.34 * pulse
 		});
+
 		gpui::div().size(gpui::px(2.5)).rounded_full().bg(ink.opacity(opacity))
 	}))
 }

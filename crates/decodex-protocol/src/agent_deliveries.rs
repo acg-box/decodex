@@ -19,30 +19,6 @@ pub struct AgentDeliveryQuery {
 	pub limit: u16,
 }
 
-/// Evidence-backed delivery stage, not an inferred percentage.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentDeliveryKind {
-	/// Created work that has no completed outcome yet.
-	Requested,
-	/// The owner or a worker is executing.
-	Working,
-	/// The work is explicitly waiting for a later check.
-	Waiting,
-	/// Execution ended without a confirmed outcome.
-	Unconfirmed,
-	/// A response is available for review.
-	Result,
-	/// The work was explicitly resolved.
-	Accepted,
-	/// A question, approval, decision, or blocked conversation needs user attention.
-	NeedsInput,
-	/// The latest execution failed.
-	Failed,
-	/// The latest execution was interrupted.
-	Stopped,
-}
-
 /// A compact projection of one work item. No tool arguments or raw frames.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -81,18 +57,6 @@ pub struct AgentDeliveryUpdate {
 	pub created_at_micros: i64,
 }
 
-/// The meaning of one retained change; it does not imply task acceptance.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentDeliveryUpdateKind {
-	/// An explicit task progress report.
-	Progress,
-	/// The user's answer to a question.
-	Decision,
-	/// A completed response or explicit resolution.
-	Result,
-}
-
 /// A bounded, openable reference from a task's final answer.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -103,41 +67,6 @@ pub struct AgentDeliveryArtifact {
 	pub target: String,
 }
 
-/// Resolve one local Markdown destination for both the transcript and delivery feed.
-/// Raw Work paths do not use Markdown escaping or source locations.
-pub fn local_markdown_path(target: &str) -> Option<PathBuf> {
-	let mut path = target;
-
-	if let Some(local) = target.strip_prefix("file://") {
-		if local.contains(['?', '#']) {
-			return None;
-		}
-		path = local;
-	} else {
-		for _ in 0..2 {
-			let Some((prefix, number)) = path.rsplit_once(':') else { break };
-
-			if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-				break;
-			}
-			path = prefix;
-		}
-	}
-	if !path.starts_with('/') || path.starts_with("//") {
-		return None;
-	}
-
-	let decoded = percent_encoding::percent_decode_str(path).decode_utf8().ok()?;
-	if decoded.starts_with("//")
-		|| decoded.chars().any(char::is_control)
-		|| decoded.split('/').any(|part| part == "..")
-	{
-		return None;
-	}
-
-	Some(PathBuf::from(decoded.as_ref()))
-}
-
 /// Full time extent for the selected agent, independent of time bounds and page size.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -146,6 +75,42 @@ pub struct AgentDeliveryExtent {
 	pub first: i64,
 	/// Latest meaningful work update in Unix microseconds, inclusive.
 	pub last: i64,
+}
+
+/// Evidence-backed delivery stage, not an inferred percentage.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentDeliveryKind {
+	/// Created work that has no completed outcome yet.
+	Requested,
+	/// The owner or a worker is executing.
+	Working,
+	/// The work is explicitly waiting for a later check.
+	Waiting,
+	/// Execution ended without a confirmed outcome.
+	Unconfirmed,
+	/// A response is available for review.
+	Result,
+	/// The work was explicitly resolved.
+	Accepted,
+	/// A question, approval, decision, or blocked conversation needs user attention.
+	NeedsInput,
+	/// The latest execution failed.
+	Failed,
+	/// The latest execution was interrupted.
+	Stopped,
+}
+
+/// The meaning of one retained change; it does not imply task acceptance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentDeliveryUpdateKind {
+	/// An explicit task progress report.
+	Progress,
+	/// The user's answer to a question.
+	Decision,
+	/// A completed response or explicit resolution.
+	Result,
 }
 
 /// Read-only feed response; absence is distinct from an empty journal.
@@ -161,4 +126,43 @@ pub enum AgentDeliveriesResult {
 	},
 	/// The retained source could not be read.
 	Unavailable,
+}
+
+/// Resolve one local Markdown destination for both the transcript and delivery feed.
+/// Raw Work paths do not use Markdown escaping or source locations.
+pub fn local_markdown_path(target: &str) -> Option<PathBuf> {
+	let mut path = target;
+
+	if let Some(local) = target.strip_prefix("file://") {
+		if local.contains(['?', '#']) {
+			return None;
+		}
+
+		path = local;
+	} else {
+		for _ in 0..2 {
+			let Some((prefix, number)) = path.rsplit_once(':') else { break };
+
+			if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+				break;
+			}
+
+			path = prefix;
+		}
+	}
+
+	if !path.starts_with('/') || path.starts_with("//") {
+		return None;
+	}
+
+	let decoded = percent_encoding::percent_decode_str(path).decode_utf8().ok()?;
+
+	if decoded.starts_with("//")
+		|| decoded.chars().any(char::is_control)
+		|| decoded.split('/').any(|part| part == "..")
+	{
+		return None;
+	}
+
+	Some(PathBuf::from(decoded.as_ref()))
 }

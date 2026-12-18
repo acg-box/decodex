@@ -1,12 +1,18 @@
 //! Link hover uses the same shaped text and destination rules as a click.
-use gpui::{CursorStyle, StyledText, TestAppContext, TextLayout, VisualTestContext, point, px};
+use gpui::{CursorStyle, StyledText, TestAppContext, TextLayout, VisualTestContext};
 
-use super::link_cursor;
+use crate::shell::agent_surface::selectable_text;
 
 fn draw_text(cx: &mut VisualTestContext, text: &str, width: f32, top: f32) -> TextLayout {
 	let text = StyledText::new(text.to_owned());
 	let layout = text.layout().clone();
-	cx.draw(point(px(20.), px(top)), gpui::size(px(width), px(200.)), |_, _| text);
+
+	cx.draw(
+		gpui::point(gpui::px(20.), gpui::px(top)),
+		gpui::size(gpui::px(width), gpui::px(200.)),
+		|_, _| text,
+	);
+
 	layout
 }
 
@@ -17,7 +23,8 @@ fn link_pointer_matches_actionable_glyphs_and_excludes_whitespace(cx: &mut TestA
 	let start = text.find('界').expect("link start");
 	let end = text.find(" after").expect("link end");
 	let layout = draw_text(visual, text, 300., 20.);
-	let over_link = layout.position_for_index(start).expect("link glyph") + point(px(1.), px(3.));
+	let over_link = layout.position_for_index(start).expect("link glyph")
+		+ gpui::point(gpui::px(1.), gpui::px(3.));
 
 	for destination in [
 		"https://example.com/文档_(one)",
@@ -28,14 +35,21 @@ fn link_pointer_matches_actionable_glyphs_and_excludes_whitespace(cx: &mut TestA
 		"file:///tmp/video.mov",
 	] {
 		let links = vec![(start..end, destination.to_owned())];
-		assert_eq!(link_cursor(&layout, &links, over_link), CursorStyle::PointingHand);
+
+		assert_eq!(
+			selectable_text::link_cursor(&layout, &links, over_link),
+			CursorStyle::PointingHand
+		);
+
 		for at in [
-			layout.position_for_index(0).expect("plain glyph") + point(px(1.), px(3.)),
-			layout.position_for_index(end).expect("after link") + point(px(1.), px(3.)),
-			point(layout.bounds().right() + px(5.), over_link.y),
-			point(over_link.x, layout.bounds().bottom() + px(5.)),
+			layout.position_for_index(0).expect("plain glyph")
+				+ gpui::point(gpui::px(1.), gpui::px(3.)),
+			layout.position_for_index(end).expect("after link")
+				+ gpui::point(gpui::px(1.), gpui::px(3.)),
+			gpui::point(layout.bounds().right() + gpui::px(5.), over_link.y),
+			gpui::point(over_link.x, layout.bounds().bottom() + gpui::px(5.)),
 		] {
-			assert_eq!(link_cursor(&layout, &links, at), CursorStyle::IBeam);
+			assert_eq!(selectable_text::link_cursor(&layout, &links, at), CursorStyle::IBeam);
 		}
 	}
 	for destination in [
@@ -46,7 +60,8 @@ fn link_pointer_matches_actionable_glyphs_and_excludes_whitespace(cx: &mut TestA
 		"mailto:reader@example.com",
 	] {
 		let links = vec![(start..end, destination.to_owned())];
-		assert_eq!(link_cursor(&layout, &links, over_link), CursorStyle::IBeam);
+
+		assert_eq!(selectable_text::link_cursor(&layout, &links, over_link), CursorStyle::IBeam);
 	}
 }
 
@@ -60,7 +75,9 @@ fn link_pointer_recomputes_wrapped_targets_after_reflow_and_movement(cx: &mut Te
 	let layout = draw_text(visual, text, 100., 20.);
 	let first = layout.position_for_index(start).expect("first line");
 	let last = layout.position_for_index(end - 1).expect("last line");
+
 	assert!(last.y > first.y, "the link must wrap");
+
 	for (index, character) in text.char_indices().filter(|(index, _)| (start..end).contains(index))
 	{
 		if !character.is_whitespace() {
@@ -68,9 +85,10 @@ fn link_pointer_recomputes_wrapped_targets_after_reflow_and_movement(cx: &mut Te
 			// Sample inside the glyph by moving back from its trailing caret instead.
 			let at =
 				layout.position_for_index(index + character.len_utf8()).expect("wrapped glyph")
-					+ point(px(-1.), px(3.));
+					+ gpui::point(gpui::px(-1.), gpui::px(3.));
+
 			assert_eq!(
-				link_cursor(&layout, &links, at),
+				selectable_text::link_cursor(&layout, &links, at),
 				CursorStyle::PointingHand,
 				"{character:?} at byte {index}, position {at:?}, hit {:?}",
 				layout.index_for_position(at)
@@ -78,14 +96,22 @@ fn link_pointer_recomputes_wrapped_targets_after_reflow_and_movement(cx: &mut Te
 		}
 	}
 
-	let old_target = last + point(px(1.), px(3.));
+	let old_target = last + gpui::point(gpui::px(1.), gpui::px(3.));
 	let layout = draw_text(visual, text, 400., 20.);
-	assert_eq!(link_cursor(&layout, &links, old_target), CursorStyle::IBeam);
-	let at = layout.position_for_index(start).expect("reflowed link") + point(px(1.), px(3.));
-	assert_eq!(link_cursor(&layout, &links, at), CursorStyle::PointingHand);
+
+	assert_eq!(selectable_text::link_cursor(&layout, &links, old_target), CursorStyle::IBeam);
+
+	let at = layout.position_for_index(start).expect("reflowed link")
+		+ gpui::point(gpui::px(1.), gpui::px(3.));
+
+	assert_eq!(selectable_text::link_cursor(&layout, &links, at), CursorStyle::PointingHand);
 
 	let layout = draw_text(visual, text, 400., 120.);
-	assert_eq!(link_cursor(&layout, &links, at), CursorStyle::IBeam);
-	let at = layout.position_for_index(start).expect("moved link") + point(px(1.), px(3.));
-	assert_eq!(link_cursor(&layout, &links, at), CursorStyle::PointingHand);
+
+	assert_eq!(selectable_text::link_cursor(&layout, &links, at), CursorStyle::IBeam);
+
+	let at = layout.position_for_index(start).expect("moved link")
+		+ gpui::point(gpui::px(1.), gpui::px(3.));
+
+	assert_eq!(selectable_text::link_cursor(&layout, &links, at), CursorStyle::PointingHand);
 }

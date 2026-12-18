@@ -1,12 +1,12 @@
 //! Native permission presets for the current Agent and independent creation defaults.
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 #[cfg(test)] use gpui::px;
 use gpui::{
-	AnyElement,
+	AnyElement, KeyDownEvent,
 	prelude::{FluentBuilder as _, InteractiveElement as _, StatefulInteractiveElement as _},
 };
-use tokio::runtime::Builder;
+use tokio::{runtime::Builder, time};
 
 #[cfg(test)] use crate::shell::agent_surface::AgentDispatchStateDto;
 #[cfg(test)] use crate::shell::agent_surface::AgentSnapshotResult;
@@ -16,9 +16,14 @@ use tokio::runtime::Builder;
 #[cfg(test)] use crate::shell::agent_surface::Render;
 #[cfg(test)] use crate::shell::agent_surface::Window;
 use crate::{
-	shell::agent_surface::{
-		self, AgentActionDto, AgentClient, AgentCommandResponse, AgentSnapshotDto, AgentSurface,
-		Context, EntityId, IdempotencyKey, IntoElement, ParentElement, Styled, Task, WireText,
+	session_settings,
+	shell::{
+		agent_surface::{
+			self, AgentActionDto, AgentClient, AgentCommandResponse, AgentSnapshotDto,
+			AgentSurface, Context, EntityId, IdempotencyKey, IntoElement, ParentElement, Styled,
+			Task, WireText,
+		},
+		workspace_symbols::Symbol,
 	},
 	ui_feedback::{self, Feedback},
 	ui_motion::SmoothControl as _,
@@ -35,6 +40,7 @@ pub(super) struct Panel {
 	feedback: Feedback,
 	reviewed: bool,
 }
+
 impl AgentSurface {
 	pub(super) fn reset_permission_profiles(&mut self) {
 		self.permission_profiles =
@@ -100,6 +106,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) {
 		let request = profile_id.map_or(Request::Read, |profile| Request::Select { profile, mode });
+
 		self.request_permission_profiles(work, request, cx);
 	}
 
@@ -146,15 +153,19 @@ impl AgentSurface {
 				else {
 					return;
 				};
+
 				Some(action)
 			},
 		};
+
 		if saving && self.next_permission_mode().is_some() {
 			self.draft_profiles
 				.execution
 				.change(work.clone(), |choice| choice.permission_mode = None);
+
 			self.save_draft_document(cx);
 		}
+
 		let epoch = self.begin_permission_read(&work, saving);
 		let key =
 			IdempotencyKey::new(agent_surface::unique_command()).expect("bounded command identity");
@@ -228,6 +239,7 @@ impl AgentSurface {
 			self.permission_profiles.state = None;
 			self.permission_profiles.reviewed = false;
 		}
+
 		self.permission_profiles.work = Some(work.to_owned());
 		self.permission_profiles.feedback = if matches!(
 			self.permission_profiles.state,
@@ -249,6 +261,7 @@ impl AgentSurface {
 		if self.is_new_conversation() {
 			return None;
 		}
+
 		self.composer_manager.clone().or_else(|| self.root_id())
 	}
 
@@ -264,12 +277,14 @@ impl AgentSurface {
 		if let Some(mode) = self.next_permission_mode() {
 			return mode.label().into();
 		}
+
 		if self.permission_owner().is_none() {
 			return self.creation_permission_mode().label().into();
 		}
 		if self.permission_profiles.work != self.permission_owner() {
 			return "Permissions".into();
 		}
+
 		match &self.permission_profiles.state {
 			Some(AgentPermissionState::Available { mode: Some(mode), .. }) => mode.label().into(),
 			Some(AgentPermissionState::Available { .. }) => "Custom permissions".into(),
@@ -278,8 +293,7 @@ impl AgentSurface {
 		}
 	}
 
-	pub(super) fn permission_symbol(&self) -> crate::shell::workspace_symbols::Symbol {
-		use crate::shell::workspace_symbols::Symbol;
+	pub(super) fn permission_symbol(&self) -> Symbol {
 		let mode = self.next_permission_mode().or_else(|| {
 			if self.permission_owner().is_none() {
 				Some(self.creation_permission_mode())
@@ -292,12 +306,14 @@ impl AgentSurface {
 				None
 			}
 		});
+
 		mode.map_or(Symbol::Shield, crate::session_settings::permission_symbol)
 	}
 
 	pub(super) fn refresh_composer_permissions(&mut self, force: bool, cx: &mut Context<Self>) {
 		let force = force
 			&& !matches!(self.permission_profiles.state, Some(AgentPermissionState::NotConnected));
+
 		if let Some(work) = self.permission_owner()
 			&& self.native_agents.selected.is_none()
 			&& (force || self.permission_profiles.work.as_ref() != Some(&work))
@@ -311,12 +327,15 @@ impl AgentSurface {
 		if self.native_agents.selected.is_some() {
 			return;
 		}
+
 		if let Some(work) = self.permission_owner() {
 			let deferred = self.permissions_deferred();
+
 			if deferred {
 				self.draft_profiles
 					.execution
 					.change(work.clone(), |choice| choice.permission_mode = Some(mode));
+
 				self.save_draft_document(cx);
 			}
 			if !deferred {
@@ -333,8 +352,10 @@ impl AgentSurface {
 			} else {
 				self.permission_mode = mode;
 			}
+
 			self.save_draft_document(cx);
 		}
+
 		self.notify_composer_controls(cx);
 	}
 
@@ -342,6 +363,7 @@ impl AgentSurface {
 		if self.native_agents.selected.is_some() {
 			return None;
 		}
+
 		self.permission_owner()
 			.and_then(|owner| self.draft_profiles.execution.choice(&owner).permission_mode)
 	}
@@ -374,19 +396,20 @@ impl AgentSurface {
 			Some(AgentPermissionState::Available { profiles, can_update: true, .. })
 			if self.permission_profiles.reviewed && profiles.iter().any(|p| p.id.as_str() == mode.profile() && p.allowed && p.can_select)))
 		};
-		let mut menu =
-			gpui::div().flex().flex_col().child(crate::session_settings::permission_choices(
-				current,
-				available,
-				Self::choose_permission_mode,
-				cx,
-			));
+		let mut menu = gpui::div().flex().flex_col().child(session_settings::permission_choices(
+			current,
+			available,
+			Self::choose_permission_mode,
+			cx,
+		));
+
 		if !creating {
 			menu = menu.children(ui_feedback::inline_feedback(
 				"permission-settings-feedback",
 				"",
 				&self.permission_profiles.feedback,
 			));
+
 			if let Some(AgentPermissionState::Available { profiles, can_update, .. }) =
 				&self.permission_profiles.state
 			{
@@ -395,6 +418,7 @@ impl AgentSurface {
 				{
 					let (work, id) =
 						(self.permission_owner().expect("existing Agent"), profile.id.clone());
+
 					if *can_update && profile.allowed && profile.can_select {
 						menu = menu.child(permission_action(
 							format!("permission-profile-{index}"),
@@ -414,6 +438,7 @@ impl AgentSurface {
 					}
 				}
 			}
+
 			if !self.permission_profiles.reviewed
 				&& self.permission_profiles.task.is_none()
 				&& matches!(
@@ -431,8 +456,14 @@ impl AgentSurface {
 				));
 			}
 		}
+
 		menu.into_any_element()
 	}
+}
+
+enum Request {
+	Read,
+	Select { profile: WireText, mode: Option<PermissionMode> },
 }
 
 fn permission_action(
@@ -455,20 +486,16 @@ fn permission_action(
 				click(s, cx);
 			}
 		}))
-		.on_key_down(cx.listener(move |s, key: &gpui::KeyDownEvent, _, cx| {
+		.on_key_down(cx.listener(move |s, key: &KeyDownEvent, _, cx| {
 			if enabled && !key.is_held && ["enter", "space"].contains(&key.keystroke.key.as_str()) {
 				cx.stop_propagation();
+
 				action(s, cx);
 			}
 		}))
 		.smooth()
 		.enabled(enabled)
 		.into_any_element()
-}
-
-enum Request {
-	Read,
-	Select { profile: WireText, mode: Option<PermissionMode> },
 }
 
 fn permission_feedback(
@@ -507,6 +534,7 @@ async fn read_selection(
 ) -> AgentPermissionState {
 	let mut state =
 		client.permission_profiles(work.clone()).await.unwrap_or(AgentPermissionState::Unavailable);
+
 	for _ in 0..6 {
 		if !wait_for_accepted
 			|| !matches!(
@@ -519,16 +547,21 @@ async fn read_selection(
 			) {
 			break;
 		}
-		tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+		time::sleep(Duration::from_millis(100)).await;
+
 		let next = client
 			.permission_profiles(work.clone())
 			.await
 			.unwrap_or(AgentPermissionState::Unavailable);
+
 		if matches!(next, AgentPermissionState::Unavailable) {
 			break;
 		}
+
 		state = next;
 	}
+
 	state
 }
 

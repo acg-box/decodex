@@ -11,13 +11,14 @@
 #[path = "agent_timeline_scroll.rs"] mod scroll;
 #[path = "agent_timeline_waits.rs"] mod waits;
 
-pub(super) use find::{ContextReveal, context_expand_control};
-pub(super) use render::activity_label;
+pub(super) use self::{
+	find::{ContextReveal, context_expand_control},
+	render::activity_label,
+};
 
-use crate::ui_theme::typography;
 use std::{
 	borrow::Cow,
-	cell::RefCell,
+	cell::{Cell, RefCell},
 	collections::{BTreeMap, BTreeSet},
 	mem,
 	rc::Rc,
@@ -25,32 +26,42 @@ use std::{
 };
 
 use gpui::{AnyElement, Div, FocusHandle, Role, StatefulInteractiveElement as _};
+use serde_json::Value;
 use tokio::runtime::Builder;
 
 #[cfg(test)] use crate::shell::agent_surface::AgentSnapshotResult;
 #[cfg(test)] use crate::shell::agent_surface::wire_test_support;
 use crate::{
-	shell::agent_surface::{
-		self, AgentClient, AgentHistoryResult, AgentSurface, AgentWorkItemDto, Context, EntityId,
-		FluentBuilder, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
-		StyledImage, Task, WireText, auth_recovery_entry, markdown,
-		voice::{
-			VoiceTimeline,
-			history::{self, Conversation, VoiceBlock},
+	frame_trace,
+	shell::{
+		CloseFind,
+		agent_surface::{
+			self, AgentClient, AgentHistoryResult, AgentSurface, AgentWorkItemDto, Context,
+			EntityId, FluentBuilder, InteractiveElement, IntoElement, ParentElement, SharedString,
+			Styled, StyledImage, Task, WireText, auth_recovery_entry, markdown,
+			voice::{
+				VoiceTimeline,
+				history::{self, Conversation, VoiceBlock},
+			},
 		},
 	},
+	ui_cloudlet::State,
 	ui_feedback::{self, Feedback},
 	ui_loading::{self, ContentArrival},
 	ui_motion,
+	ui_theme::{self, ACCENT, PROCESS_CONTENT_GAP, PROCESS_STEP_GAP, typography},
 };
 use completion::{Closing, Completion, Completions};
 use decodex_protocol::{
-	AgentActivityDto, AgentSnapshotDto, AgentTimelineContent, AgentTimelineEntry,
-	AgentTimelineError, AgentTimelinePage, AgentTimelineTurnOutcome, WeatherForecast,
+	AgentActivityDto, AgentLiveMessageKind, AgentRequestResult, AgentSnapshotDto,
+	AgentTimelineContent, AgentTimelineEntry, AgentTimelineError, AgentTimelinePage,
+	AgentTimelineResult, AgentTimelineTurnOutcome, ItemContextRequest, WeatherForecast,
 };
+use find::{Key, Panel};
 use inputs::InputReceipts;
 use media::Preview;
 use motion::{Arrivals, ToolBatch};
+use schedule::Markers;
 use scroll::{HistoryRows, ROW_GAP, Viewport};
 
 const SUMMARY_NOTICE: &str =
@@ -62,12 +73,11 @@ enum ProcessContent<'a> {
 	Batch,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum TurnNoticeKind {
 	Failed,
 	Interrupted,
 }
-
 impl TurnNoticeKind {
 	fn from_status(status: Option<&str>) -> Option<Self> {
 		match status {
@@ -85,139 +95,12 @@ impl TurnNoticeKind {
 	}
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct TurnNotice<'a> {
-	pub(super) kind: TurnNoticeKind,
-	pub(super) reason: Option<&'a AgentTimelineError>,
-}
-
-impl<'a> TurnNotice<'a> {
-	fn new(status: Option<&str>, error: Option<&'a AgentTimelineError>) -> Option<Self> {
-		let reason = error.filter(|error| !error.message.trim().is_empty());
-		let kind = TurnNoticeKind::from_status(status)
-			.or_else(|| reason.map(|_| TurnNoticeKind::Failed))?;
-		Some(Self { kind, reason })
-	}
-}
-
-#[derive(Clone, Copy)]
-struct TurnFooter<'a> {
-	metrics: bool,
-	notice: Option<TurnNotice<'a>>,
-}
-
-impl<'a> TurnFooter<'a> {
-	fn for_boundary(
-		content: &'a AgentTimelineContent,
-		replied_turns: &BTreeSet<String>,
-		voice_tail_turns: &BTreeSet<String>,
-	) -> Option<Self> {
-		let AgentTimelineContent::TurnBoundary {
-			completed: true,
-			turn_id,
-			status,
-			error,
-			duration_ms,
-			timing,
-			usage,
-			..
-		} = content
-		else {
-			return None;
-		};
-		let outcome = TurnNoticeKind::from_status(status.as_deref());
-		let metrics = !replied_turns.contains(turn_id)
-			&& (!voice_tail_turns.contains(turn_id.as_str())
-				|| outcome.is_some()
-				|| error.is_some())
-			&& (outcome.is_none() || duration_ms.is_some() || usage.is_some() || timing.is_some());
-		let notice = TurnNotice::new(status.as_deref(), error.as_ref());
-		(metrics || notice.is_some()).then_some(Self { metrics, notice })
-	}
-}
-
-struct DeferredTurnNotice<'a> {
-	turn: &'a str,
-	notice: TurnNotice<'a>,
-	boundary: Option<usize>,
-}
-
-struct DeferredTurnNotices<'a> {
-	before: BTreeMap<usize, DeferredTurnNotice<'a>>,
-	physical: BTreeSet<usize>,
-}
-
-impl<'a> DeferredTurnNotices<'a> {
-	fn new(
-		entries: &'a [AgentTimelineEntry],
-		outcomes: &'a BTreeMap<String, AgentTimelineTurnOutcome>,
-		active_turn: Option<&str>,
-	) -> Self {
-		let mut last_items = BTreeMap::new();
-		let mut boundaries = BTreeMap::new();
-		for (index, entry) in entries.iter().enumerate() {
-			match &entry.content {
-				AgentTimelineContent::Item { turn_id, .. } => {
-					last_items.insert(turn_id, index);
-				},
-				AgentTimelineContent::TurnBoundary {
-					turn_id,
-					completed: true,
-					status,
-					error,
-					..
-				} => {
-					boundaries.insert(
-						turn_id,
-						(index, TurnNotice::new(status.as_deref(), error.as_ref())),
-					);
-				},
-				_ => {},
-			}
-		}
-		let mut before = BTreeMap::new();
-		let mut physical = BTreeSet::new();
-		for (turn, last) in last_items {
-			let supplemental = outcomes
-				.get(turn)
-				.filter(|_| active_turn != Some(turn.as_str()))
-				.and_then(|outcome| TurnNotice::new(Some(&outcome.status), outcome.error.as_ref()));
-			if let Some(&(boundary, native)) = boundaries.get(turn) {
-				let notice = native
-					.map(|notice| TurnNotice {
-						reason: notice.reason.or(supplemental.and_then(|notice| notice.reason)),
-						..notice
-					})
-					.or(supplemental);
-				if let Some(notice) = notice
-					&& (boundary < last || native != Some(notice))
-				{
-					physical.insert(boundary);
-					before.insert(
-						last.max(boundary) + 1,
-						DeferredTurnNotice { turn, notice, boundary: Some(boundary) },
-					);
-				}
-			} else if let Some(notice) = supplemental {
-				before.insert(last + 1, DeferredTurnNotice { turn, notice, boundary: None });
-			}
-		}
-		Self { before, physical }
-	}
-}
-
-fn follows_turn_output(
-	entry: &AgentTimelineEntry,
-	group: Option<&groups::Group>,
-	turn: &str,
-) -> bool {
-	group.is_some_and(|group| group.turns.contains(turn))
-		|| match &entry.content {
-			AgentTimelineContent::Item { turn_id, kind, .. } =>
-				turn_id == turn && !matches!(kind.as_str(), "userMessage" | "agentInput"),
-			AgentTimelineContent::TurnBoundary { turn_id, .. } => turn_id == turn,
-			_ => false,
-		}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Pagination {
+	#[default]
+	Idle,
+	Loading,
+	Failed,
 }
 
 impl AgentSurface {
@@ -237,47 +120,46 @@ impl AgentSurface {
 
 	pub(super) fn pause_item_history_navigation(&mut self) {
 		self.timeline.native.cancel_read();
+
 		self.timeline.latest_follow_work = None;
 		self.timeline.navigation = None;
 		self.timeline.wheel_scroll = None;
+
 		if let Some(work) = &self.selected {
 			self.timeline.follow_paused.insert(work.clone());
 		}
+
 		self.set_voice_follow(false);
 	}
 
-	pub(super) fn locate_loaded_history_item(
-		&mut self,
-		request: &decodex_protocol::ItemContextRequest,
-	) -> bool {
+	pub(super) fn locate_loaded_history_item(&mut self, request: &ItemContextRequest) -> bool {
 		let Some(entry) = self.timeline.native.located_entry(request) else {
 			return false;
 		};
 		let (position, kind, id) = key(entry);
 		let key = (position, kind, id.to_owned());
+
 		self.timeline.native.viewport.find(key);
+
 		true
 	}
 
-	pub(super) fn has_loaded_history_item(
-		&self,
-		request: &decodex_protocol::ItemContextRequest,
-	) -> bool {
+	pub(super) fn has_loaded_history_item(&self, request: &ItemContextRequest) -> bool {
 		self.timeline.native.located_entry(request).is_some()
 	}
 
 	pub(super) fn install_located_history_pages(
 		&mut self,
-		request: &decodex_protocol::ItemContextRequest,
+		request: &ItemContextRequest,
 		binding: &Binding,
-		pages: Vec<(String, decodex_protocol::AgentTimelineResult)>,
+		pages: Vec<(String, AgentTimelineResult)>,
 	) -> bool {
-		use decodex_protocol::AgentTimelineResult;
-
 		let native = &mut self.timeline.native;
+
 		if native.binding.as_ref() != Some(binding) {
 			return false;
 		}
+
 		let mut staged = Timeline {
 			binding: Some(binding.clone()),
 			entries: native.entries.clone(),
@@ -293,6 +175,7 @@ impl AgentSurface {
 			opening_session: native.opening_session.clone(),
 			..Timeline::default()
 		};
+
 		for (cursor, page) in pages {
 			let projected = match page {
 				AgentTimelineResult::Available { work_id, account_id, page }
@@ -320,13 +203,16 @@ impl AgentSurface {
 					),
 				_ => None,
 			};
+
 			if !projected.is_some_and(|page| staged.prepend(binding, &cursor, page)) {
 				return false;
 			}
 		}
+
 		if staged.located_entry(request).is_none() {
 			return false;
 		}
+
 		native.entries = staged.entries;
 		native.observed_activities = staged.observed_activities;
 		native.terminal_turns = staged.terminal_turns;
@@ -339,8 +225,10 @@ impl AgentSurface {
 		native.browsing_window = staged.browsing_window;
 		native.pagination = Pagination::Idle;
 		native.revision = native.revision.wrapping_add(1);
+
 		native.find.invalidate_targets();
 		native.recovered();
+
 		true
 	}
 
@@ -414,7 +302,7 @@ impl AgentSurface {
 		work: &str,
 		thread: &str,
 		history: AgentHistoryResult,
-		timeline: decodex_protocol::AgentTimelineResult,
+		timeline: AgentTimelineResult,
 		cx: &mut Context<Self>,
 	) -> Result<(), &'static str> {
 		if self.selected.as_deref() != Some(work)
@@ -430,9 +318,7 @@ impl AgentSurface {
 			return Err("Question history recovery incomplete");
 		}
 
-		let decodex_protocol::AgentTimelineResult::Available { work_id, account_id, page } =
-			timeline
-		else {
+		let AgentTimelineResult::Available { work_id, account_id, page } = timeline else {
 			return Err("Could not load Codex history");
 		};
 
@@ -508,6 +394,7 @@ impl AgentSurface {
 		if self.item_context_window_active() {
 			return true;
 		}
+
 		let Some(binding) = self
 			.timeline
 			.native
@@ -535,6 +422,7 @@ impl AgentSurface {
 		{
 			let work = binding.work.clone();
 			let thread = binding.thread.clone();
+
 			self.load_native_timeline_page(&work, &thread, true, underfilled, cx);
 		}
 
@@ -556,14 +444,17 @@ impl AgentSurface {
 
 		if !self.item_history_location_active() {
 			self.activate_native_timeline(&work, &thread);
+
 			let selected = self.conversation_work();
 			let turn = selected.as_ref().and_then(|work| work.active_turn_id.as_deref());
+
 			self.timeline.native.retry_after_turn_change(turn);
 
 			if self.timeline.native.can_retry(std::time::Instant::now()) {
 				self.load_native_timeline(&work, &thread, false, cx);
 			}
 		}
+
 		// Local delivery evidence remains available when native history is unavailable.
 		self.refresh_native_input_receipts(cx);
 	}
@@ -617,18 +508,23 @@ impl AgentSurface {
 					.entry(entry.position)
 					.or_insert_with(|| binding.thread.clone());
 			}
+
 			if let Some(cursor) = self.timeline.native.older_cursor.take() {
 				let value = cursor
 					.strip_prefix("assistant:")
-					.and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+					.and_then(|raw| serde_json::from_str::<Value>(raw).ok())
 					.map(|mut value| {
 						value[0] = serde_json::json!(new);
+
 						value
 					})
 					.unwrap_or_else(|| serde_json::json!([new, binding.thread, cursor]));
+
 				self.timeline.native.older_cursor = Some(format!("assistant:{value}"));
+
 				self.timeline.native.seen_cursors.clear();
 			}
+
 			binding.thread = new.clone();
 			self.timeline.native.requested = Some((binding.work.clone(), new.clone()));
 			self.timeline.native.task = None;
@@ -678,21 +574,19 @@ impl AgentSurface {
 		if !self.native_history_active(work) {
 			return None;
 		}
+
 		let reply = self.streamed_output(work)?.iter().rev().find(|message| {
-			message.kind == decodex_protocol::AgentLiveMessageKind::AgentMessage
-				&& !message.text.trim().is_empty()
+			message.kind == AgentLiveMessageKind::AgentMessage && !message.text.trim().is_empty()
 		})?;
 		let saved = self.timeline.native.entries.iter().rev().any(|entry| {
 			matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, completed: true, .. }
 				if turn_id == &reply.turn_id)
 		});
+
 		(!saved).then(|| reply.turn_id.clone())
 	}
 
-	pub(super) fn final_footer_progress(
-		&self,
-		completed: &str,
-	) -> Option<std::rc::Rc<std::cell::Cell<f32>>> {
+	pub(super) fn final_footer_progress(&self, completed: &str) -> Option<Rc<Cell<f32>>> {
 		self.timeline.native.entries.iter().rev().find_map(|entry| match &entry.content {
 			AgentTimelineContent::Item { turn_id, item_id, kind, phase, .. }
 				if turn_id == completed
@@ -704,11 +598,7 @@ impl AgentSurface {
 	}
 
 	/// Present observed current-turn activity; saved process items do not imply live work.
-	pub(super) fn working_presentation(
-		&self,
-		work: &AgentWorkItemDto,
-	) -> (crate::ui_cloudlet::State, Option<String>) {
-		use crate::ui_cloudlet::State;
+	pub(super) fn working_presentation(&self, work: &AgentWorkItemDto) -> (State, Option<String>) {
 		let native = self.native_history_active(work);
 		let completed = native
 			.then(|| {
@@ -728,13 +618,16 @@ impl AgentSurface {
 			})
 			.flatten()
 			.and_then(|(turn, status)| (status == Some("completed")).then(|| turn.clone()));
-		if matches!(&self.request, Some(decodex_protocol::AgentRequestResult::Available { work_id, .. }) if work_id == &work.id)
+
+		if matches!(&self.request, Some(AgentRequestResult::Available{ work_id, .. }) if work_id == &work.id)
 		{
 			return (State::Attention, completed);
 		}
+
 		let Some(turn) = work.active_turn_id.as_deref() else {
 			return (State::Working, completed);
 		};
+
 		if native
 			&& let Some(action) = self.timeline.native.entries.iter().rev().find_map(|entry| {
 				let AgentTimelineContent::Item {
@@ -746,10 +639,12 @@ impl AgentSurface {
 				else {
 					return None;
 				};
+
 				if turn_id != turn || !matches!(activity.status.as_str(), "running" | "inProgress")
 				{
 					return None;
 				}
+
 				Some(match collaboration.as_ref().map(|call| call.tool.as_str()) {
 					Some("wait") => State::Waiting,
 					Some(
@@ -768,6 +663,7 @@ impl AgentSurface {
 			}) {
 			return (action, completed);
 		}
+
 		let saved = self
 			.history
 			.as_ref()
@@ -785,9 +681,10 @@ impl AgentSurface {
 				matches!(&entry.content, AgentTimelineContent::Item { turn_id, item_id, .. } if turn_id == turn && item_id == &message.item_id)
 			}))
 		}).map(|message| match message.kind {
-			decodex_protocol::AgentLiveMessageKind::ReasoningSummary | decodex_protocol::AgentLiveMessageKind::Plan => State::Thinking,
-			decodex_protocol::AgentLiveMessageKind::AgentMessage => State::Writing,
+			AgentLiveMessageKind::ReasoningSummary | AgentLiveMessageKind::Plan => State::Thinking,
+			AgentLiveMessageKind::AgentMessage => State::Writing,
 		}).unwrap_or(State::Working);
+
 		(action, completed)
 	}
 
@@ -852,6 +749,7 @@ impl AgentSurface {
 			} else {
 				Feedback::warning(message)
 			};
+
 			panel = panel.children(ui_feedback::inline_feedback(
 				"native-history-notice",
 				"",
@@ -876,6 +774,7 @@ impl AgentSurface {
 					"Voice conversation continues from the previous page.",
 				));
 			}
+
 			let groups = self.timeline.native.history_groups();
 			let mut voice = self.completed_voice_timeline(
 				&work.id,
@@ -884,6 +783,7 @@ impl AgentSurface {
 				&groups.voices,
 				cx,
 			);
+
 			if !self.timeline.native.summary.is_empty() {
 				panel = panel.child(self.native_summary_exchanges(work, &mut voice.rows, cx));
 			}
@@ -893,6 +793,7 @@ impl AgentSurface {
 			let previews = self.send_previews(&work.id);
 			let last_process =
 				last_process.filter(|_| voice.rows.is_empty() && previews.is_empty());
+
 			panel = history
 				.children(voice.rows.into_values().flatten())
 				.children(previews)
@@ -924,6 +825,7 @@ impl AgentSurface {
 		if self.item_context_window_active() {
 			return None;
 		}
+
 		let binding = self
 			.timeline
 			.native
@@ -982,6 +884,7 @@ impl AgentSurface {
 			})
 			.fold(None, |aliases, entry| {
 				let marker = aliases.unwrap_or_else(|| gpui::div().h_0().into_any_element());
+
 				Some(self.anchored_native_history_entry(work, entry, marker))
 			});
 		let block =
@@ -1018,7 +921,7 @@ impl AgentSurface {
 			let body = gpui::div()
 				.w_full()
 				.when(motion.header_present && !outgoing_header, |body| {
-					body.pt(gpui::px(crate::ui_theme::PROCESS_STEP_GAP))
+					body.pt(gpui::px(PROCESS_STEP_GAP))
 				})
 				.child(body)
 				.into_any_element();
@@ -1045,6 +948,7 @@ impl AgentSurface {
 				move |cx| {
 					owner.update(cx, |s, cx| {
 						let group = plan.header(index).expect("process header in its render plan");
+
 						s.process_history_content(
 							&source_work,
 							&group.indices,
@@ -1085,6 +989,7 @@ impl AgentSurface {
 				("find-expand-later-steps", "Show later steps")
 			};
 			let hit = hit_key.clone();
+
 			find::context_expand_control(id, earlier, label, cx, move |s, _, cx| {
 				s.expand_folded_find_context(&hit, earlier, cx)
 			})
@@ -1092,28 +997,28 @@ impl AgentSurface {
 		let context_step = |index: &usize, cx: &mut Context<Self>| {
 			let entry = &native.entries[*index];
 			let position = entry.position;
+
 			gpui::div().debug_selector(move || format!("find-context-step-{position}")).child(
 				render::process_indent(self.native_timeline_content(work, entry, true, None, cx)),
 			)
 		};
-
 		let row = gpui::div()
 			.debug_selector(|| "conversation-find-folded-preview".into())
 			.w_full()
 			.min_w_0()
 			.border_l_2()
-			.border_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
+			.border_color(ui_theme::rgb(ACCENT))
 			.pl_2()
 			.text_size(typography::text_size(12.))
 			.line_height(typography::text_size(18.))
-			.text_color(crate::ui_theme::rgb(crate::ui_theme::ACCENT))
+			.text_color(ui_theme::rgb(ACCENT))
 			.child(excerpt)
 			.into_any_element();
 		let row = self.anchored_native_history_entry(work, hit, row);
 		// The outer process header already owns this native anchor.
 		let row =
 			if key(hit) == key(header) { row } else { self.native_scroll_row(work, hit, row, cx) };
-		let gap = gpui::px(crate::ui_theme::PROCESS_STEP_GAP);
+		let gap = gpui::px(PROCESS_STEP_GAP);
 		let now = cx.background_executor().now();
 		let earlier = native.find.context_reveal.rows(
 			group.indices[start..at].iter().enumerate().map(|(i, index)| {
@@ -1141,7 +1046,7 @@ impl AgentSurface {
 				.flex_col()
 				.gap(gap)
 				.key_context("ConversationFind")
-				.on_action(cx.listener(|s, _: &crate::shell::CloseFind, _, cx| {
+				.on_action(cx.listener(|s, _: &CloseFind, _, cx| {
 					s.close_conversation_find(cx);
 					cx.stop_propagation();
 				}))
@@ -1153,21 +1058,20 @@ impl AgentSurface {
 		)
 	}
 
-	fn expand_folded_find_context(
-		&mut self,
-		hit: &find::Key,
-		earlier: bool,
-		cx: &mut Context<Self>,
-	) {
+	fn expand_folded_find_context(&mut self, hit: &Key, earlier: bool, cx: &mut Context<Self>) {
 		let native = &mut self.timeline.native;
+
 		if !native.find.open || native.find.current.as_ref() != Some(hit) {
 			return;
 		}
+
 		if let Some(scroll) = self.selected.as_ref().and_then(|work| self.timeline.scroll.get(work))
 		{
 			native.viewport.preserve_find_context(hit, scroll);
 		}
+
 		self.timeline.wheel_scroll = None;
+
 		native.find.expand_context(earlier, cx.background_executor().now());
 		cx.notify();
 	}
@@ -1191,23 +1095,13 @@ impl AgentSurface {
 		};
 		let archived = completion.is_none();
 		// A saved subset cannot contain an adjacent wait run absent from the page.
-		let mut waits =
-			if windowed && saved && self.timeline.native.history_groups().waits.is_empty() {
-				BTreeMap::new()
-			} else {
-				waits::groups(&self.timeline.native.entries, indices)
-			};
-		waits.retain(|_, group| {
-			!group
-				.indices
-				.iter()
-				.any(|index| self.is_revealed_history_item(&self.timeline.native.entries[*index]))
-		});
+		let waits = self.grouped_waits(indices, windowed, saved);
 		let hidden: BTreeSet<_> =
 			waits.values().flat_map(|group| group.indices.iter().skip(1)).collect();
 		let mut observed = observations.iter().peekable();
 		let mut rows = Vec::new();
 		let mut offscreen = Vec::new();
+
 		for i in indices.iter().filter(|i| !hidden.contains(i)) {
 			let entry = &self.timeline.native.entries[*i];
 			let timestamp = match &entry.content {
@@ -1215,6 +1109,7 @@ impl AgentSurface {
 					activity.native_timestamp_ms,
 				_ => None,
 			};
+
 			while observed.peek().is_some_and(|activity| {
 				timestamp
 					.zip(activity.native_timestamp_ms)
@@ -1227,20 +1122,24 @@ impl AgentSurface {
 						HistoryRows::Process,
 					));
 				}
+
 				rows.push(self.observed_activity_content(
 					work,
 					observed.next().expect("peeked activity"),
 					cx,
 				));
 			}
+
 			let wait = waits.get(i);
 			let revealed = self.is_revealed_history_item(entry);
+
 			if windowed
 				&& wait.is_none()
 				&& !revealed
 				&& let Some(height) = self.native_offscreen_height(work, entry, Some(anchor))
 			{
-				offscreen.push((entry, height, crate::ui_theme::PROCESS_STEP_GAP));
+				offscreen.push((entry, height, PROCESS_STEP_GAP));
+
 				continue;
 			}
 			if !offscreen.is_empty() {
@@ -1250,6 +1149,7 @@ impl AgentSurface {
 					HistoryRows::Process,
 				));
 			}
+
 			rows.push(
 				if let Some(batch) = completion.and_then(|motion| motion.batch(entry.position))
 					&& self.timeline.native.entries.get(*i..*i + batch.count).is_some()
@@ -1265,8 +1165,10 @@ impl AgentSurface {
 						None,
 						cx,
 					);
+
 					if revealed {
 						let body = self.anchored_native_history_entry(work, entry, body);
+
 						self.native_scroll_row(work, entry, body, cx)
 					} else if windowed {
 						self.measured_process_row(work, entry, body)
@@ -1276,19 +1178,45 @@ impl AgentSurface {
 				},
 			);
 		}
+
 		if !offscreen.is_empty() {
 			rows.push(self.native_history_spacer(work, offscreen, HistoryRows::Process));
 		}
+
 		rows.extend(observed.map(|activity| self.observed_activity_content(work, activity, cx)));
+
 		let body = gpui::div()
 			.w_full()
 			.min_w_0()
 			.flex()
 			.flex_col()
-			.gap(gpui::px(crate::ui_theme::PROCESS_STEP_GAP))
+			.gap(gpui::px(PROCESS_STEP_GAP))
 			.children(rows);
 
 		if archived { render::process_indent(body) } else { body.into_any_element() }
+	}
+
+	fn grouped_waits(
+		&self,
+		indices: &[usize],
+		windowed: bool,
+		saved: bool,
+	) -> BTreeMap<usize, waits::Group> {
+		let mut waits =
+			if windowed && saved && self.timeline.native.history_groups().waits.is_empty() {
+				BTreeMap::new()
+			} else {
+				waits::groups(&self.timeline.native.entries, indices)
+			};
+
+		waits.retain(|_, group| {
+			!group
+				.indices
+				.iter()
+				.any(|index| self.is_revealed_history_item(&self.timeline.native.entries[*index]))
+		});
+
+		waits
 	}
 
 	/// Native text items can exist before their first public text arrives.
@@ -1306,16 +1234,19 @@ impl AgentSurface {
 		else {
 			return false;
 		};
+
 		if !matches!(kind.as_str(), "reasoning" | "agentMessage")
 			|| !text.trim().is_empty()
 			|| !attachments.is_empty()
 		{
 			return false;
 		}
+
 		let displayed = self.find_retained_text(turn_id, item_id).or_else(|| {
 			self.native_item_draft(work, kind, turn_id, item_id)
 				.map(|draft| (draft.text.as_str(), draft.truncated))
 		});
+
 		displayed.is_none_or(|(text, truncated)| text.trim().is_empty() && !truncated)
 			&& (kind != "agentMessage" || self.async_question_item_text(work, item_id).is_none())
 	}
@@ -1343,7 +1274,6 @@ impl AgentSurface {
 			.collect();
 		let wait_hidden: BTreeSet<_> =
 			waits.values().flat_map(|group| group.indices.iter().skip(1).copied()).collect();
-
 		let batches = self.native_tool_batches(&plan.collapsed);
 		let batch_hidden: BTreeSet<_> =
 			batches.iter().flat_map(|(start, batch)| start + 1..start + batch.count).collect();
@@ -1365,10 +1295,12 @@ impl AgentSurface {
 		.then_some(&plan);
 		let active_turn =
 			work.active_turn_id.as_deref().filter(|_| !self.timeline.native.browsing_window);
+
 		self.prepare_process_folds(&plan.groups, folds, &batches, archived_plan, active_turn);
 
 		let mut voice_headers = BTreeMap::new();
 		let mut voice_hidden = BTreeSet::new();
+
 		for group in groups.voices.iter().filter(|group| {
 			group.hidden()
 				|| !group.indices.iter().any(|index| {
@@ -1402,6 +1334,7 @@ impl AgentSurface {
 		let &DeferredTurnNotice { turn, notice, boundary } = layout.notices.before.get(&index)?;
 		let metrics = boundary.and_then(|index| {
 			let entry = &self.timeline.native.entries[index];
+
 			TurnFooter::for_boundary(
 				&entry.content,
 				&groups.replied_turns,
@@ -1410,11 +1343,12 @@ impl AgentSurface {
 			.filter(|footer| footer.metrics)
 			.map(|_| entry)
 		});
+
 		Some(self.deferred_turn_footer(&layout.work, turn, notice, metrics).when(
 			previous.is_some_and(|prior| {
 				layout.follows_output(&self.timeline.native.entries, prior, turn)
 			}),
-			|row| row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP)),
+			|row| row.mt(gpui::px(PROCESS_CONTENT_GAP - ROW_GAP)),
 		))
 	}
 
@@ -1426,15 +1360,16 @@ impl AgentSurface {
 		footer: Option<TurnFooter<'_>>,
 	) -> f32 {
 		let entry = &self.timeline.native.entries[index];
+
 		// Only a rendered neighbour can request a compact gap.
 		match previous {
 			Some(prior)
 				if footer.is_some_and(|footer| footer.notice.is_some())
 					&& matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, .. }
 						if layout.follows_output(&self.timeline.native.entries, prior, turn_id)) =>
-				crate::ui_theme::PROCESS_CONTENT_GAP,
+				PROCESS_CONTENT_GAP,
 			Some(prior) => match layout.plan.header(prior) {
-				Some(group) if group.final_index == index => crate::ui_theme::PROCESS_CONTENT_GAP,
+				Some(group) if group.final_index == index => PROCESS_CONTENT_GAP,
 				Some(_) => ROW_GAP,
 				None =>
 					self.native_row_gap(&layout.work, &self.timeline.native.entries[prior], entry),
@@ -1461,13 +1396,12 @@ impl AgentSurface {
 			gpui::div()
 				.flex()
 				.flex_col()
-				.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+				.gap(gpui::px(PROCESS_CONTENT_GAP))
 				.child(self.scheduled_followup_marker(work, &group.turn, entry, cx))
 				.child(body)
 		} else {
 			body
 		};
-
 		let body = if group.indices.contains(&index) || empty_boundary {
 			if self.timeline.native.completions.get(group).is_none()
 				&& self
@@ -1485,18 +1419,21 @@ impl AgentSurface {
 					cx,
 				);
 			}
+
 			body.into_any_element()
 		} else {
 			let answer = self.native_timeline_content(work, entry, false, footer, cx);
+
 			gpui::div()
 				.w_full()
 				.flex()
 				.flex_col()
-				.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+				.gap(gpui::px(PROCESS_CONTENT_GAP))
 				.child(body)
 				.child(answer)
 				.into_any_element()
 		};
+
 		gpui::div()
 			.mt(gpui::px(gap - ROW_GAP))
 			.child(self.native_scroll_row(work, entry, body, cx))
@@ -1532,15 +1469,19 @@ impl AgentSurface {
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
 				panel = panel.children(flush_hidden(&mut hidden));
 				previous = None;
+
 				if matches!(&entry.content, AgentTimelineContent::Item { kind, text, attachments, .. }
 					if kind == "userMessage" && attachments.is_empty() && self.covered_voice_handoff(&work.id, text))
 				{
 					let body = gpui::div().flex().flex_col().gap(gpui::px(ROW_GAP)).children(rows);
 					let body =
 						self.anchored_native_history_entry(work, entry, body.into_any_element());
+
 					panel = panel.child(self.native_scroll_row(work, entry, body, cx));
+
 					continue;
 				}
+
 				panel = panel.children(rows);
 			}
 			if let Some(group) = layout.voice_headers.get(&index) {
@@ -1553,6 +1494,7 @@ impl AgentSurface {
 				{
 					continue;
 				}
+
 				panel = panel.children(flush_hidden(&mut hidden));
 
 				let body = self.native_voice_group_body(work, group, entry, cx);
@@ -1571,45 +1513,26 @@ impl AgentSurface {
 				) {
 				continue;
 			}
+
 			let header = plan.header(index);
-			let footer = if layout.notices.physical.contains(&index) {
-				None
-			} else {
-				TurnFooter::for_boundary(
-					&entry.content,
-					&groups.replied_turns,
-					&groups.voice_tail_turns,
-				)
-			};
-			let empty_boundary = matches!(entry.content, AgentTimelineContent::TurnBoundary { .. })
-				&& footer.is_none();
-			if empty_boundary && header.is_none() {
+			let footer = layout.row_footer(index, entry, groups);
+
+			if header.is_none() && layout.row_hidden(index, entry, footer) {
 				continue;
 			}
-			if header.is_none()
-				&& (plan.collapsed.contains(&index)
-					|| layout.wait_hidden.contains(&index)
-					|| layout.batch_hidden.contains(&index))
-			{
-				continue;
-			}
+
 			let gap = self.history_row_gap(&layout, index, previous.replace(index), footer);
+
 			if let Some(group) = header {
 				panel = panel.children(flush_hidden(&mut hidden));
-
 				panel =
 					panel.child(self.process_history_row(&layout, index, group, footer, gap, cx));
+
 				continue;
 			}
 
-			let group_body = if let Some(batch) = layout.batches.get(&index) {
-				Some(self.tool_batch_body(work, index, *batch, cx))
-			} else {
-				layout
-					.waits
-					.get(&index)
-					.map(|group| self.native_wait_group(work, group, entry, false, cx))
-			};
+			let group_body = self.history_group_body(&layout, work, index, entry, cx);
+
 			if group_body.is_none()
 				&& let Some(height) = self.native_offscreen_height(work, entry, None)
 			{
@@ -1622,18 +1545,38 @@ impl AgentSurface {
 
 			let body = group_body
 				.unwrap_or_else(|| self.native_timeline_content(work, entry, false, footer, cx));
+
 			panel = panel.child(self.native_timeline_row_with_content(work, entry, body, gap, cx));
 		}
 
 		let last_process = previous
 			.filter(|&i| plan.header(i).is_none())
 			.and_then(|i| groups::process_turn(&self.timeline.native.entries[i]));
+
 		(
 			panel
 				.children(flush_hidden(&mut hidden))
 				.children(deferred_notice(self.timeline.native.entries.len(), previous)),
 			last_process,
 		)
+	}
+
+	fn history_group_body(
+		&self,
+		layout: &HistoryLayout<'_>,
+		work: &AgentWorkItemDto,
+		index: usize,
+		entry: &AgentTimelineEntry,
+		cx: &mut Context<Self>,
+	) -> Option<AnyElement> {
+		if let Some(batch) = layout.batches.get(&index) {
+			Some(self.tool_batch_body(work, index, *batch, cx))
+		} else {
+			layout
+				.waits
+				.get(&index)
+				.map(|group| self.native_wait_group(work, group, entry, false, cx))
+		}
 	}
 
 	fn response_render_plan(&self, active_turn: Option<&str>) -> Rc<groups::RenderPlan> {
@@ -1643,6 +1586,7 @@ impl AgentSurface {
 		let find_key = native.find.current.as_ref().filter(|_| native.find.open);
 		let located = self.item_context_matches_source();
 		let cacheable = native.saved_positions && !located;
+
 		if cacheable
 			&& let Some(cached) = native.response_render_plan.borrow().as_ref()
 			&& cached.revision == native.revision
@@ -1652,10 +1596,13 @@ impl AgentSurface {
 		{
 			return Rc::clone(&cached.plan);
 		}
+
 		let mut terminal_turns = Cow::Borrowed(&native.terminal_turns);
+
 		if let Some(turn) = suppressed_terminal_turn {
 			terminal_turns.to_mut().remove(turn);
 		}
+
 		let mut groups = groups::with_observations(
 			&native.entries,
 			&native.expanded_turns,
@@ -1663,14 +1610,17 @@ impl AgentSurface {
 			&terminal_turns,
 			&native.scheduled_followup_turns,
 		);
+
 		if located {
 			for group in &mut groups {
 				group.expanded |= group.indices.iter().any(|&index| {
 					let entry = &native.entries[index];
+
 					self.is_located_item(self.entry_thread(entry), &entry.content)
 				});
 			}
 		}
+
 		let preview = find_key.and_then(|_| {
 			groups.iter().filter(|group| !group.expanded).find_map(|group| {
 				group
@@ -1682,6 +1632,7 @@ impl AgentSurface {
 			})
 		});
 		let plan = Rc::new(groups::RenderPlan::new(groups, preview));
+
 		if cacheable {
 			if native.response_render_plan.borrow().as_ref().is_some_and(|cached| {
 				cached.find_key.as_ref() != find_key
@@ -1689,6 +1640,7 @@ impl AgentSurface {
 			}) {
 				native.viewport.clear_process_rows();
 			}
+
 			native.response_render_plan.replace(Some(CachedResponseRenderPlan {
 				revision: native.revision,
 				expanded_turns: native.expanded_turns.clone(),
@@ -1697,22 +1649,27 @@ impl AgentSurface {
 				plan: Rc::clone(&plan),
 			}));
 		}
+
 		plan
 	}
 
 	fn native_tool_batches(&self, folded: &BTreeSet<usize>) -> BTreeMap<usize, ToolBatch> {
 		let native = &self.timeline.native;
+
 		native
 			.arrivals
 			.tool_batches(&native.entries)
 			.filter_map(|(start, mut batch)| {
 				let indices = start..start + batch.count;
+
 				if folded.range(indices.clone()).next().is_some() {
 					return None;
 				}
+
 				batch.expanded |= native.entries[indices]
 					.iter()
 					.any(|entry| self.is_revealed_history_item(entry));
+
 				Some((start, batch))
 			})
 			.collect()
@@ -1740,6 +1697,7 @@ impl AgentSurface {
 				.into_any_element()
 		} else {
 			let action = self.side_chat_response_action(&group.text, &identity, cx);
+
 			VoiceBlock {
 				action,
 				key: identity,
@@ -1756,6 +1714,7 @@ impl AgentSurface {
 
 	fn read_latest_native_history(&mut self, work: &str, thread: &str, cx: &mut Context<Self>) {
 		self.reset_item_context();
+
 		if self.selected.as_deref() != Some(work) || self.timeline.native.task.is_some() {
 			return;
 		}
@@ -1765,7 +1724,6 @@ impl AgentSurface {
 		self.timeline.native.epoch = self.timeline.native.epoch.wrapping_add(1);
 
 		self.timeline.native.recovered();
-
 		self.timeline.native.viewport.request_latest();
 		self.timeline.follow_paused.remove(work);
 
@@ -1808,7 +1766,6 @@ impl AgentSurface {
 	fn refresh_native_history(&mut self, binding: Binding, page: AgentTimelinePage) -> bool {
 		let jump = self.timeline.native.viewport.take_latest_request();
 		let work = binding.work.clone();
-
 		let accepted = if jump {
 			self.timeline.native.replace(binding, page)
 		} else {
@@ -1887,16 +1844,17 @@ impl AgentSurface {
 		}
 
 		let sent_cursor = cursor.clone();
+
 		if fill_viewport {
-			crate::frame_trace::startup_milestone("history-viewport-fill-request");
+			frame_trace::startup_milestone("history-viewport-fill-request");
 		} else if older {
-			crate::frame_trace::startup_milestone("history-older-request");
+			frame_trace::startup_milestone("history-older-request");
 		} else {
 			crate::startup_once!("native-history-request");
 		}
+
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
-
 			let result = runtime
 				.block_on(AgentClient::new(profile).timeline(
 					work_id,
@@ -1904,19 +1862,23 @@ impl AgentSurface {
 					cursor.map(WireText::new).transpose().ok()?,
 				))
 				.ok();
+
 			if !older {
 				crate::startup_once!("native-history-response");
 			}
+
 			result
 		});
 
 		self.timeline.native.task = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
+
 			if fill_viewport {
-				crate::frame_trace::startup_milestone("history-viewport-fill-received");
+				frame_trace::startup_milestone("history-viewport-fill-received");
 			} else if !older {
 				crate::startup_once!("native-history-received");
 			}
+
 			let _ = surface.update(cx, |s, cx| {
 				if s.timeline.native.epoch != epoch {
 					return;
@@ -1940,7 +1902,7 @@ impl AgentSurface {
 
 	fn finish_native_timeline_read(
 		&mut self,
-		result: Option<decodex_protocol::AgentTimelineResult>,
+		result: Option<AgentTimelineResult>,
 		target: (String, String),
 		sent_cursor: Option<String>,
 		fill_viewport: bool,
@@ -1953,47 +1915,12 @@ impl AgentSurface {
 		}
 
 		self.timeline.native.task = None;
-		let saved = matches!(result, Some(decodex_protocol::AgentTimelineResult::Saved { .. }));
-		let result = match result {
-			Some(decodex_protocol::AgentTimelineResult::Saved {
-				work_id,
-				account_id,
-				thread_id,
-				items,
-				observed_activities,
-				scheduled_followup_turns,
-				next_cursor,
-			}) if work_id.as_str() == work && thread_id == thread => {
-				let binding = Binding {
-					work: work.clone(),
-					thread: thread.clone(),
-					account: account_id.as_str().into(),
-				};
-				self.timeline
-					.native
-					.saved_page(
-						&binding,
-						sent_cursor.as_deref(),
-						items,
-						next_cursor,
-						observed_activities,
-						scheduled_followup_turns,
-					)
-					.map(|page| decodex_protocol::AgentTimelineResult::Available {
-						work_id,
-						account_id,
-						page,
-					})
-			},
-			other => other,
-		};
 
-		if let Some(decodex_protocol::AgentTimelineResult::Summary {
-			work_id,
-			account_id,
-			thread_id,
-			items,
-		}) = &result
+		let saved = matches!(result, Some(AgentTimelineResult::Saved { .. }));
+		let result = self.validate_timeline_response(result, &sent_cursor, &work, &thread);
+
+		if let Some(AgentTimelineResult::Summary { work_id, account_id, thread_id, items }) =
+			&result
 			&& sent_cursor.is_none()
 			&& work_id.as_str() == work
 			&& thread_id == &thread
@@ -2012,18 +1939,17 @@ impl AgentSurface {
 			}
 
 			self.resume_list_branch_review(false, cx);
+
 			return;
 		}
 
 		let mut changed = true;
 
-		if let Some(decodex_protocol::AgentTimelineResult::Available { account_id, page, .. }) =
-			result
-		{
+		if let Some(AgentTimelineResult::Available { account_id, page, .. }) = result {
 			let binding =
 				Binding { work: work.clone(), thread, account: account_id.as_str().into() };
-
 			let latest = sent_cursor.is_none();
+
 			changed = !latest || !self.timeline.native.matches_page(&binding, &page);
 
 			let accepted = match sent_cursor {
@@ -2048,8 +1974,9 @@ impl AgentSurface {
 
 			if accepted {
 				if !latest && !fill_viewport {
-					crate::frame_trace::startup_milestone("history-older-applied");
+					frame_trace::startup_milestone("history-older-applied");
 				}
+
 				changed |= latest && self.acknowledge_open_handoff(&work);
 				self.timeline.native.saved_positions = saved;
 				changed |= self.retire_native_output();
@@ -2067,6 +1994,7 @@ impl AgentSurface {
 				self.timeline.native.safety_buffering_turn_id = None;
 				self.timeline.native.notice =
 					Some("History changed or display limit reached. Refresh history.");
+
 				self.resume_list_branch_review(false, cx);
 			}
 		} else {
@@ -2078,11 +2006,49 @@ impl AgentSurface {
 			cx.notify();
 		}
 	}
+
+	fn validate_timeline_response(
+		&mut self,
+		result: Option<AgentTimelineResult>,
+		sent_cursor: &Option<String>,
+		work: &String,
+		thread: &String,
+	) -> Option<AgentTimelineResult> {
+		match result {
+			Some(AgentTimelineResult::Saved {
+				work_id,
+				account_id,
+				thread_id,
+				items,
+				observed_activities,
+				scheduled_followup_turns,
+				next_cursor,
+			}) if work_id.as_str() == *work && thread_id == *thread => {
+				let binding = Binding {
+					work: work.clone(),
+					thread: thread.clone(),
+					account: account_id.as_str().into(),
+				};
+
+				self.timeline
+					.native
+					.saved_page(
+						&binding,
+						sent_cursor.as_deref(),
+						items,
+						next_cursor,
+						observed_activities,
+						scheduled_followup_turns,
+					)
+					.map(|page| AgentTimelineResult::Available { work_id, account_id, page })
+			},
+			other => other,
+		}
+	}
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct ItemKey(String, String);
-
 impl ItemKey {
 	pub(super) fn new(turn: &str, item: &str) -> Self {
 		Self(turn.into(), item.into())
@@ -2104,42 +2070,9 @@ pub(super) struct Binding {
 	pub account: String,
 }
 
-struct CachedResponseRenderPlan {
-	revision: u64,
-	expanded_turns: BTreeSet<String>,
-	find_key: Option<find::Key>,
-	suppressed_terminal_turn: Option<String>,
-	plan: Rc<groups::RenderPlan>,
-}
-
-struct HistoryGroups {
-	voices: Vec<Conversation>,
-	waits: BTreeMap<usize, waits::Group>,
-	replied_turns: BTreeSet<String>,
-	voice_tail_turns: BTreeSet<String>,
-}
-
-struct HistoryLayout<'a> {
-	work: Rc<AgentWorkItemDto>,
-	plan: Rc<groups::RenderPlan>,
-	notices: DeferredTurnNotices<'a>,
-	waits: BTreeMap<usize, &'a waits::Group>,
-	wait_hidden: BTreeSet<usize>,
-	batches: BTreeMap<usize, ToolBatch>,
-	batch_hidden: BTreeSet<usize>,
-	voice_headers: BTreeMap<usize, &'a Conversation>,
-	voice_hidden: BTreeSet<usize>,
-}
-
-impl HistoryLayout<'_> {
-	fn follows_output(&self, entries: &[AgentTimelineEntry], prior: usize, turn: &str) -> bool {
-		follows_turn_output(&entries[prior], self.plan.header(prior), turn)
-	}
-}
-
 #[derive(Default)]
 pub(super) struct Timeline {
-	find: find::Panel,
+	find: Panel,
 	response_render_plan: RefCell<Option<CachedResponseRenderPlan>>,
 	history_groups: RefCell<Option<(u64, Rc<HistoryGroups>)>>,
 	arrival: ContentArrival,
@@ -2153,14 +2086,14 @@ pub(super) struct Timeline {
 	pub observed_activities: Vec<AgentActivityDto>,
 	terminal_turns: BTreeMap<String, AgentTimelineTurnOutcome>,
 	scheduled_followup_turns: BTreeSet<String>,
-	schedule_markers: schedule::Markers,
+	schedule_markers: Markers,
 	/// Stored-item pages use view-local layout keys, never native timeline ordinals.
 	saved_positions: bool,
 	pub safety_buffering_turn_id: Option<String>,
-	pub weather: std::collections::BTreeMap<String, Vec<WeatherForecast>>,
-	pub source_threads: std::collections::BTreeMap<u64, String>,
+	pub weather: BTreeMap<String, Vec<WeatherForecast>>,
+	pub source_threads: BTreeMap<u64, String>,
 	summary: Vec<AgentTimelineContent>,
-	summary_focus: RefCell<std::collections::BTreeMap<String, FocusHandle>>,
+	summary_focus: RefCell<BTreeMap<String, FocusHandle>>,
 	pub older_cursor: Option<String>,
 	pub prefetch_requested: bool,
 	pagination: Pagination,
@@ -2178,12 +2111,6 @@ pub(super) struct Timeline {
 	notice: Option<&'static str>,
 	seen_cursors: BTreeSet<String>,
 }
-pub(super) struct HistoryProcess {
-	pub input_index: usize,
-	pub final_index: usize,
-	pub count: usize,
-}
-
 impl Timeline {
 	fn history_groups(&self) -> Rc<HistoryGroups> {
 		if self.saved_positions
@@ -2192,6 +2119,7 @@ impl Timeline {
 		{
 			return Rc::clone(groups);
 		}
+
 		let groups = Rc::new(HistoryGroups {
 			voices: history::groups(&self.entries),
 			waits: waits::groups(&self.entries, &(0..self.entries.len()).collect::<Vec<_>>()),
@@ -2209,17 +2137,17 @@ impl Timeline {
 				.map(str::to_owned)
 				.collect(),
 		});
+
 		if self.saved_positions {
 			self.history_groups.replace(Some((self.revision, Rc::clone(&groups))));
 		}
+
 		groups
 	}
 
-	fn located_entry(
-		&self,
-		request: &decodex_protocol::ItemContextRequest,
-	) -> Option<&AgentTimelineEntry> {
+	fn located_entry(&self, request: &ItemContextRequest) -> Option<&AgentTimelineEntry> {
 		let binding = self.binding.as_ref().filter(|b| b.work == request.work_id.as_str())?;
+
 		self.entries.iter().find(|entry| {
 			self.source_threads.get(&entry.position).unwrap_or(&binding.thread)
 				== request.thread_id.as_str()
@@ -2249,14 +2177,17 @@ impl Timeline {
 
 	pub(super) fn reveal_history_mark(&mut self, mark: &super::HistoryKey) {
 		let super::HistoryKey::Native { thread, position, kind, id } = mark else { return };
+
 		if self.binding.as_ref().is_none_or(|binding| binding.thread != *thread) {
 			return;
 		}
+
 		let Some(index) =
 			self.entries.iter().position(|entry| key(entry) == (*position, *kind, id.as_str()))
 		else {
 			return;
 		};
+
 		if let Some(group) = groups::with_observations(
 			&self.entries,
 			&self.expanded_turns,
@@ -2276,6 +2207,7 @@ impl Timeline {
 			matches!(&entry.content,
 			AgentTimelineContent::Item { kind, .. } if matches!(kind.as_str(), "userMessage" | "agentInput"))
 		};
+
 		if let Some(entry) = self.entries.iter().rev().find(|entry| {
 			input(entry)
 				&& matches!(
@@ -2283,10 +2215,12 @@ impl Timeline {
 		}) {
 			return Some(entry);
 		}
+
 		let first = self.entries.iter().position(|entry| {
 			matches!(&entry.content,
 			AgentTimelineContent::Item { turn_id, .. } if turn_id == turn)
 		})?;
+
 		self.entries[..first].iter().rev().find(input)
 	}
 
@@ -2300,14 +2234,17 @@ impl Timeline {
 		scheduled_followup_turns: BTreeSet<String>,
 	) -> Option<AgentTimelinePage> {
 		let same = self.saved_positions && self.binding.as_ref() == Some(binding);
+
 		if cursor.is_some() {
 			if !same || self.older_cursor.as_deref() != cursor {
 				return None;
 			}
+
 			items.retain(|item| {
 				!self.entries.iter().any(|old| same_content_identity(item, &old.content))
 			});
 		}
+
 		let first = if cursor.is_some() {
 			self.entries.first()?.position.checked_sub(items.len() as u64)?
 		} else if same {
@@ -2321,6 +2258,7 @@ impl Timeline {
 		} else {
 			1_u64 << 62
 		};
+
 		Some(AgentTimelinePage {
 			thread_id: binding.thread.clone(),
 			entries: items
@@ -2437,11 +2375,7 @@ impl Timeline {
 		self.notice = None;
 	}
 
-	fn failed(
-		&mut self,
-		result: Option<decodex_protocol::AgentTimelineResult>,
-		now: std::time::Instant,
-	) {
+	fn failed(&mut self, result: Option<AgentTimelineResult>, now: std::time::Instant) {
 		if self.pagination == Pagination::Loading {
 			// Keep the verified page and cursor so the reader can retry in place.
 			self.pagination = Pagination::Failed;
@@ -2451,8 +2385,7 @@ impl Timeline {
 
 		self.clear_page();
 
-		self.unsupported =
-			matches!(result, Some(decodex_protocol::AgentTimelineResult::Unsupported));
+		self.unsupported = matches!(result, Some(AgentTimelineResult::Unsupported));
 		self.failures = self.failures.saturating_add(1);
 
 		// Native background migration can make a legacy thread readable without
@@ -2486,6 +2419,7 @@ impl Timeline {
 	fn clear_page(&mut self) {
 		self.saved_positions = false;
 		*self.history_groups.get_mut() = None;
+
 		self.summary_focus.borrow_mut().clear();
 		self.find.invalidate_targets();
 
@@ -2502,7 +2436,9 @@ impl Timeline {
 		self.observed_activities.clear();
 		self.terminal_turns.clear();
 		self.scheduled_followup_turns.clear();
+
 		self.schedule_markers = Default::default();
+
 		self.weather.clear();
 		self.source_threads.clear();
 
@@ -2544,6 +2480,7 @@ impl Timeline {
 
 			self.weather.extend(page.weather);
 			self.source_threads.extend(page.source_threads);
+
 			if self.entries[start..] != page.entries
 				|| !self.observed_activities.is_empty()
 				|| !page.observed_activities.is_empty()
@@ -2555,10 +2492,12 @@ impl Timeline {
 			{
 				self.viewport.clear_process_rows();
 			}
+
 			self.merge_observed(page.observed_activities, &page.entries);
 			self.find.invalidate_targets();
 			self.entries.splice(start.., page.entries);
 			self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
+
 			*self.response_render_plan.get_mut() = None;
 			*self.history_groups.get_mut() = None;
 
@@ -2600,6 +2539,7 @@ impl Timeline {
 			self.preview.clear();
 			self.terminal_turns.clear();
 			self.scheduled_followup_turns.clear();
+
 			self.schedule_markers = Default::default();
 		}
 
@@ -2614,9 +2554,13 @@ impl Timeline {
 		self.weather = page.weather;
 		self.source_threads = page.source_threads;
 		self.entries = page.entries;
+
 		self.find.invalidate_targets();
+
 		self.observed_activities = page.observed_activities;
+
 		self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
+
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
 		self.opening_session = page.active_realtime_session_at_page_start;
@@ -2643,7 +2587,9 @@ impl Timeline {
 
 			return false;
 		}
+
 		let mut budget = TimelineBudget::default();
+
 		if self.binding.as_ref() != Some(binding)
 			|| page.thread_id != binding.thread
 			|| self.older_cursor.as_deref() != Some(cursor)
@@ -2671,16 +2617,20 @@ impl Timeline {
 		self.weather.extend(page.weather);
 		self.source_threads.extend(page.source_threads);
 		self.merge_observed(page.observed_activities, &page.entries);
+
 		let retained = self.entries.iter().take_while(|entry| budget.admit(entry)).count();
+
 		if retained < self.entries.len() {
 			self.entries.truncate(retained);
+
 			self.browsing_window = true;
 		}
+
 		self.entries.splice(0..0, page.entries);
 		self.merge_turn_metadata(page.terminal_turns, page.scheduled_followup_turns);
 		self.find.invalidate_targets();
-		self.revision = self.revision.wrapping_add(1);
 
+		self.revision = self.revision.wrapping_add(1);
 		self.older_cursor = page.next_cursor;
 		self.pagination = Pagination::Idle;
 
@@ -2696,9 +2646,11 @@ impl Timeline {
 	) {
 		self.terminal_turns.extend(terminal);
 		self.scheduled_followup_turns.extend(scheduled);
+
 		if self.terminal_turns.is_empty() && self.scheduled_followup_turns.is_empty() {
 			return;
 		}
+
 		let retained: BTreeSet<_> = self
 			.entries
 			.iter()
@@ -2708,6 +2660,7 @@ impl Timeline {
 				_ => None,
 			})
 			.collect();
+
 		self.terminal_turns.retain(|turn, _| retained.contains(turn.as_str()));
 		self.scheduled_followup_turns.retain(|turn| retained.contains(turn.as_str()));
 	}
@@ -2720,21 +2673,235 @@ impl Timeline {
 				_ => false,
 			})
 		});
+
 		for activity in incoming {
 			self.observed_activities
 				.retain(|old| old.turn_id != activity.turn_id || old.item_id != activity.item_id);
 			self.observed_activities.push(activity);
 		}
+
 		self.observed_activities.sort_by_key(|activity| activity.native_timestamp_ms);
 	}
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum Pagination {
-	#[default]
-	Idle,
-	Loading,
-	Failed,
+pub(super) struct HistoryProcess {
+	pub input_index: usize,
+	pub final_index: usize,
+	pub count: usize,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct TurnNotice<'a> {
+	pub(super) kind: TurnNoticeKind,
+	pub(super) reason: Option<&'a AgentTimelineError>,
+}
+impl<'a> TurnNotice<'a> {
+	fn new(status: Option<&str>, error: Option<&'a AgentTimelineError>) -> Option<Self> {
+		let reason = error.filter(|error| !error.message.trim().is_empty());
+		let kind = TurnNoticeKind::from_status(status)
+			.or_else(|| reason.map(|_| TurnNoticeKind::Failed))?;
+
+		Some(Self { kind, reason })
+	}
+}
+
+#[derive(Clone, Copy)]
+struct TurnFooter<'a> {
+	metrics: bool,
+	notice: Option<TurnNotice<'a>>,
+}
+impl<'a> TurnFooter<'a> {
+	fn for_boundary(
+		content: &'a AgentTimelineContent,
+		replied_turns: &BTreeSet<String>,
+		voice_tail_turns: &BTreeSet<String>,
+	) -> Option<Self> {
+		let AgentTimelineContent::TurnBoundary {
+			completed: true,
+			turn_id,
+			status,
+			error,
+			duration_ms,
+			timing,
+			usage,
+			..
+		} = content
+		else {
+			return None;
+		};
+		let outcome = TurnNoticeKind::from_status(status.as_deref());
+		let metrics = !replied_turns.contains(turn_id)
+			&& (!voice_tail_turns.contains(turn_id.as_str())
+				|| outcome.is_some()
+				|| error.is_some())
+			&& (outcome.is_none() || duration_ms.is_some() || usage.is_some() || timing.is_some());
+		let notice = TurnNotice::new(status.as_deref(), error.as_ref());
+
+		(metrics || notice.is_some()).then_some(Self { metrics, notice })
+	}
+}
+
+struct DeferredTurnNotice<'a> {
+	turn: &'a str,
+	notice: TurnNotice<'a>,
+	boundary: Option<usize>,
+}
+
+struct DeferredTurnNotices<'a> {
+	before: BTreeMap<usize, DeferredTurnNotice<'a>>,
+	physical: BTreeSet<usize>,
+}
+impl<'a> DeferredTurnNotices<'a> {
+	fn new(
+		entries: &'a [AgentTimelineEntry],
+		outcomes: &'a BTreeMap<String, AgentTimelineTurnOutcome>,
+		active_turn: Option<&str>,
+	) -> Self {
+		let mut last_items = BTreeMap::new();
+		let mut boundaries = BTreeMap::new();
+
+		for (index, entry) in entries.iter().enumerate() {
+			match &entry.content {
+				AgentTimelineContent::Item { turn_id, .. } => {
+					last_items.insert(turn_id, index);
+				},
+				AgentTimelineContent::TurnBoundary {
+					turn_id,
+					completed: true,
+					status,
+					error,
+					..
+				} => {
+					boundaries.insert(
+						turn_id,
+						(index, TurnNotice::new(status.as_deref(), error.as_ref())),
+					);
+				},
+				_ => {},
+			}
+		}
+
+		let mut before = BTreeMap::new();
+		let mut physical = BTreeSet::new();
+
+		for (turn, last) in last_items {
+			let supplemental = outcomes
+				.get(turn)
+				.filter(|_| active_turn != Some(turn.as_str()))
+				.and_then(|outcome| TurnNotice::new(Some(&outcome.status), outcome.error.as_ref()));
+
+			if let Some(&(boundary, native)) = boundaries.get(turn) {
+				let notice = native
+					.map(|notice| TurnNotice {
+						reason: notice.reason.or(supplemental.and_then(|notice| notice.reason)),
+						..notice
+					})
+					.or(supplemental);
+
+				if let Some(notice) = notice
+					&& (boundary < last || native != Some(notice))
+				{
+					physical.insert(boundary);
+					before.insert(
+						last.max(boundary) + 1,
+						DeferredTurnNotice { turn, notice, boundary: Some(boundary) },
+					);
+				}
+			} else if let Some(notice) = supplemental {
+				before.insert(last + 1, DeferredTurnNotice { turn, notice, boundary: None });
+			}
+		}
+
+		Self { before, physical }
+	}
+}
+
+struct CachedResponseRenderPlan {
+	revision: u64,
+	expanded_turns: BTreeSet<String>,
+	find_key: Option<Key>,
+	suppressed_terminal_turn: Option<String>,
+	plan: Rc<groups::RenderPlan>,
+}
+
+struct HistoryGroups {
+	voices: Vec<Conversation>,
+	waits: BTreeMap<usize, waits::Group>,
+	replied_turns: BTreeSet<String>,
+	voice_tail_turns: BTreeSet<String>,
+}
+
+struct HistoryLayout<'a> {
+	work: Rc<AgentWorkItemDto>,
+	plan: Rc<groups::RenderPlan>,
+	notices: DeferredTurnNotices<'a>,
+	waits: BTreeMap<usize, &'a waits::Group>,
+	wait_hidden: BTreeSet<usize>,
+	batches: BTreeMap<usize, ToolBatch>,
+	batch_hidden: BTreeSet<usize>,
+	voice_headers: BTreeMap<usize, &'a Conversation>,
+	voice_hidden: BTreeSet<usize>,
+}
+impl HistoryLayout<'_> {
+	fn row_footer<'a>(
+		&self,
+		index: usize,
+		entry: &'a AgentTimelineEntry,
+		groups: &HistoryGroups,
+	) -> Option<TurnFooter<'a>> {
+		if self.notices.physical.contains(&index) {
+			None
+		} else {
+			TurnFooter::for_boundary(
+				&entry.content,
+				&groups.replied_turns,
+				&groups.voice_tail_turns,
+			)
+		}
+	}
+
+	fn row_hidden(
+		&self,
+		index: usize,
+		entry: &AgentTimelineEntry,
+		footer: Option<TurnFooter<'_>>,
+	) -> bool {
+		let empty_boundary =
+			matches!(entry.content, AgentTimelineContent::TurnBoundary { .. }) && footer.is_none();
+
+		empty_boundary
+			|| self.plan.collapsed.contains(&index)
+			|| self.wait_hidden.contains(&index)
+			|| self.batch_hidden.contains(&index)
+	}
+
+	fn follows_output(&self, entries: &[AgentTimelineEntry], prior: usize, turn: &str) -> bool {
+		follows_turn_output(&entries[prior], self.plan.header(prior), turn)
+	}
+}
+
+#[derive(Default)]
+struct TimelineBudget {
+	entries: usize,
+	bytes: usize,
+}
+impl TimelineBudget {
+	fn admit(&mut self, entry: &AgentTimelineEntry) -> bool {
+		if self.entries == 1_000 {
+			return false;
+		}
+
+		let Ok(encoded) = serde_json::to_vec(entry) else { return false };
+
+		if self.bytes + encoded.len() > 2 * 1_024 * 1_024 {
+			return false;
+		}
+
+		self.entries += 1;
+		self.bytes += encoded.len();
+
+		true
+	}
 }
 
 pub(super) fn key(entry: &AgentTimelineEntry) -> (u64, u8, &str) {
@@ -2748,6 +2915,20 @@ pub(super) fn key(entry: &AgentTimelineEntry) -> (u64, u8, &str) {
 	};
 
 	(entry.position, kind, id)
+}
+
+fn follows_turn_output(
+	entry: &AgentTimelineEntry,
+	group: Option<&groups::Group>,
+	turn: &str,
+) -> bool {
+	group.is_some_and(|group| group.turns.contains(turn))
+		|| match &entry.content {
+			AgentTimelineContent::Item { turn_id, kind, .. } =>
+				turn_id == turn && !matches!(kind.as_str(), "userMessage" | "agentInput"),
+			AgentTimelineContent::TurnBoundary { turn_id, .. } => turn_id == turn,
+			_ => false,
+		}
 }
 
 fn same_content_identity(a: &AgentTimelineContent, b: &AgentTimelineContent) -> bool {
@@ -2764,29 +2945,9 @@ fn same_content_identity(a: &AgentTimelineContent, b: &AgentTimelineContent) -> 
 	}
 }
 
-#[derive(Default)]
-struct TimelineBudget {
-	entries: usize,
-	bytes: usize,
-}
-
-impl TimelineBudget {
-	fn admit(&mut self, entry: &AgentTimelineEntry) -> bool {
-		if self.entries == 1_000 {
-			return false;
-		}
-		let Ok(encoded) = serde_json::to_vec(entry) else { return false };
-		if self.bytes + encoded.len() > 2 * 1_024 * 1_024 {
-			return false;
-		}
-		self.entries += 1;
-		self.bytes += encoded.len();
-		true
-	}
-}
-
 fn bounded<'a>(entries: impl IntoIterator<Item = &'a AgentTimelineEntry>) -> bool {
 	let mut budget = TimelineBudget::default();
+
 	entries.into_iter().all(|entry| budget.admit(entry))
 }
 
@@ -2797,16 +2958,19 @@ fn valid_entries(entries: &[AgentTimelineEntry]) -> bool {
 #[cfg(test)]
 mod tests {
 
-	use std::{future, thread};
+	use std::{future, rc::Rc, thread};
 
 	use futures_util::{SinkExt as _, StreamExt as _};
 	use gpui::AppContext as _;
 	use tokio_tungstenite::tungstenite::Message;
 
-	use crate::shell::agent_surface::native_timeline::{
-		AgentHistoryResult, AgentSnapshotResult, AgentSurface, AgentTimelineContent,
-		AgentTimelineEntry, AgentTimelinePage, Binding, EntityId, Pagination, Timeline,
-		wire_test_support,
+	use crate::{
+		shell::agent_surface::native_timeline::{
+			AgentHistoryResult, AgentSnapshotResult, AgentSurface, AgentTimelineContent,
+			AgentTimelineEntry, AgentTimelinePage, Binding, EntityId, Pagination, Timeline,
+			wire_test_support,
+		},
+		ui_cloudlet::State,
 	};
 	use decodex_protocol::{
 		AgentTimelineResult, CURRENT_VERSION, ClientMessage, QueryPayload, QueryResultEnvelope,
@@ -2817,15 +2981,19 @@ mod tests {
 	fn loading_activity_ignores_completed_items_old_turns_and_other_conversations(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use crate::ui_cloudlet::State;
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.request = None;
+
 			let mut work = s.snapshot.as_ref().expect("fixture").work_items[0].clone();
+
 			work.codex_thread_id = Some("current-thread".into());
 			work.active_turn_id = Some("current-turn".into());
 			s.timeline.native.binding = Some(Binding { work: work.id.clone(), thread: "current-thread".into(), account: "account".into() });
+
 			for (turn, status, kind, expected) in [
 				("old-turn", "running", "webSearch", State::Working),
 				("current-turn", "completed", "webSearch", State::Working),
@@ -2834,12 +3002,16 @@ mod tests {
 				("current-turn", "running", "imageView", State::Inspecting),
 			] {
 				let activity = serde_json::from_value(serde_json::json!({"turn_id":turn,"item_id":"activity","kind":kind,"status":status,"label":"Activity","detail":""})).expect("activity fixture");
+
 				s.timeline.native.entries = vec![AgentTimelineEntry { position: 1, content: AgentTimelineContent::Item {
 					turn_id: turn.into(), item_id: "activity".into(), kind: kind.into(), phase: None, text: String::new(), truncated: false, activity: Some(activity), collaboration: None, attachments: vec![],
 				} }];
+
 				assert_eq!(s.working_presentation(&work).0, expected);
 			}
+
 			s.timeline.native.binding.as_mut().expect("binding").thread = "other-thread".into();
+
 			assert_eq!(s.working_presentation(&work).0, State::Working);
 		});
 	}
@@ -2936,16 +3108,19 @@ mod tests {
 		for (width, height) in [(1_400., 1_400.), (760., 500.)] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
 			visual.update(crate::ui_frame::draw_frame);
+
 			let viewport = visual.debug_bounds("workspace-transcript").unwrap();
 			let composer = visual.debug_bounds("floating-composer").unwrap();
 			let loader = visual.debug_bounds("loading-feedback-Loading conversation").unwrap();
 			let expected = gpui::point(composer.center().x, (viewport.top() + composer.top()) / 2.);
+
 			assert!(
 				(loader.center().x - expected.x).abs() < gpui::px(1.)
 					&& (loader.center().y - expected.y).abs() < gpui::px(1.),
 				"loader {loader:?}, expected {expected:?}"
 			);
 		}
+
 		assert!(visual.debug_bounds("saved-local-history").is_none());
 
 		// Workspace connection feedback takes precedence over history loading.
@@ -3001,17 +3176,22 @@ mod tests {
 	fn readable_native_first_page_fills_the_viewport_without_scroll(cx: &mut gpui::TestAppContext) {
 		let (_root, profile, server) = wire_test_support::fixture(|_| async {});
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(900.)));
 
 		let owner = surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
+
 			let owner = s.selected.clone().unwrap();
+
 			for work in &mut s.snapshot.as_mut().unwrap().work_items {
 				if work.id == owner {
 					work.codex_thread_id = Some("thread".into());
 				}
 			}
+
 			let latest = AgentTimelineEntry {
 				position: 10,
 				content: AgentTimelineContent::Item {
@@ -3026,20 +3206,25 @@ mod tests {
 					collaboration: None,
 				},
 			};
+
 			assert!(s.timeline.native.replace(
 				Binding { work: owner.clone(), ..binding() },
 				page(vec![latest], Some("older"), None),
 			));
+
 			owner
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		surface.update(visual, |s, _| {
 			s.profile = Some(profile);
+
 			assert!(!s.timeline.follow_paused.contains(&owner));
 			assert!(s.history_viewport_underfilled(&owner));
 			assert!(s.history_viewport_fill_ready());
 		});
+
 		server.join().unwrap();
 	}
 
@@ -3245,12 +3430,14 @@ mod tests {
 				visual.debug_bounds(r#"["summary","agent","thread","two","next"]-0"#).unwrap();
 			let reply =
 				visual.debug_bounds(r#"["summary","agent","thread","two","answer"]-0"#).unwrap();
+
 			assert!(task.bottom() < reply.top());
 			assert!(task.left() > reply.left() + gpui::px(50.));
-
 			assert!(request.top() < steering.top() && steering.top() < answer.top());
 			assert!(request.left() > answer.left() + gpui::px(50.));
+
 			let inset = gpui::px(crate::ui_theme::USER_MESSAGE_INSET);
+
 			assert!((first.right() - request.right() - inset).abs() <= gpui::px(1.));
 			assert!((first.right() - steering.right() - inset).abs() <= gpui::px(1.));
 			assert!((f32::from(first.left() - answer.left())).abs() <= 1.);
@@ -3497,7 +3684,7 @@ mod tests {
 				.replace(binding, page(vec![boundary(9, false)], Some("old-cursor"), None));
 
 			let epoch = s.timeline.native.epoch;
-			let timeline = decodex_protocol::AgentTimelineResult::Available {
+			let timeline = AgentTimelineResult::Available {
 				work_id: EntityId::new(&work).unwrap(),
 				account_id: EntityId::new("account").unwrap(),
 				page: page(vec![boundary(1, true)], None, None),
@@ -3529,7 +3716,7 @@ mod tests {
 
 			let mut crossed = timeline.clone();
 
-			if let decodex_protocol::AgentTimelineResult::Available { page, .. } = &mut crossed {
+			if let AgentTimelineResult::Available { page, .. } = &mut crossed {
 				page.thread_id = "foreign".into();
 			}
 
@@ -3577,8 +3764,11 @@ mod tests {
 		};
 		let mut state = Timeline::default();
 		let mut pending = page(vec![boundary(1, true)], None, None);
+
 		pending.observed_activities.push(activity("unreported"));
+
 		assert!(state.replace(binding(), pending));
+
 		for status in ["completed", "failed"] {
 			assert!(
 				state
@@ -3617,8 +3807,11 @@ mod tests {
 				Default::default(),
 			)
 			.unwrap();
+
 		assert!(timeline.replace(binding.clone(), page));
+
 		timeline.saved_positions = true;
+
 		let anchor = timeline.entries[0].position;
 		let older = timeline
 			.saved_page(
@@ -3630,6 +3823,7 @@ mod tests {
 				["turn".into()].into(),
 			)
 			.unwrap();
+
 		assert_eq!(older.entries.len(), 1, "the same native completion is shown once");
 		assert!(timeline.prepend(&binding, "saved:older", older));
 		assert!(timeline.scheduled_followup_turns.contains("turn"));
@@ -3647,8 +3841,10 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let work = s
 				.snapshot
 				.as_mut()
@@ -3657,27 +3853,39 @@ mod tests {
 				.iter_mut()
 				.find(|w| w.id == "agent")
 				.unwrap();
+
 			work.codex_thread_id = Some("old".into());
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep my unsent correction", cx));
 			s.activate_native_timeline("agent", "old");
+
 			let mut original = page(vec![boundary(1, true)], None, None);
+
 			original.thread_id = "old".into();
 			original.next_cursor = Some("opaque-older".into());
+
 			s.timeline.native.replace(
 				Binding { work: "agent".into(), thread: "old".into(), account: "account".into() },
 				original,
 			);
 			s.timeline.follow_paused.insert("agent".into());
+
 			let mut next = s.snapshot.clone().unwrap();
+
 			next.assistant.agent_id = Some("agent".into());
 			next.assistant.previous_thread_ids = vec!["old".into()];
 			next.work_items.iter_mut().find(|w| w.id == "agent").unwrap().codex_thread_id =
 				Some("new".into());
+
 			s.invalidate_native_timeline(&next);
+
 			s.snapshot = Some(next);
+
 			s.activate_native_timeline("agent", "new");
+
 			assert_eq!(s.timeline.native.entries, vec![boundary(1, true)]);
 			assert_eq!(s.timeline.native.source_threads.get(&1).map(String::as_str), Some("old"));
+
 			let continued: serde_json::Value = serde_json::from_str(
 				s.timeline
 					.native
@@ -3688,13 +3896,18 @@ mod tests {
 					.unwrap(),
 			)
 			.unwrap();
+
 			assert_eq!(continued, serde_json::json!(["new", "old", "opaque-older"]));
 			assert!(s.timeline.follow_paused.contains("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Keep my unsent correction");
+
 			let mut latest = page(vec![boundary(1, true), boundary(2, true)], None, None);
+
 			latest.thread_id = "new".into();
+
 			latest.source_threads.insert(1, "old".into());
 			latest.source_threads.insert(2, "new".into());
+
 			assert!(s.timeline.native.refresh(
 				Binding { work: "agent".into(), thread: "new".into(), account: "account".into() },
 				latest
@@ -3822,43 +4035,34 @@ mod tests {
 	fn response_render_plan_survives_wheel_redraw_and_tracks_reveals(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use std::rc::Rc;
-
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(300.)));
+
 		let mut entries = Vec::new();
+
 		for turn in 0..10 {
 			let turn_id = format!("turn-{turn}");
-			for (step, kind) in ["userMessage", "reasoning", "agentMessage"].into_iter().enumerate()
-			{
-				let position = turn * 4 + step as u64;
-				entries.push(AgentTimelineEntry {
-					position,
-					content: AgentTimelineContent::Item {
-						turn_id: turn_id.clone(),
-						item_id: format!("item-{position}"),
-						kind: kind.into(),
-						phase: (kind == "agentMessage").then(|| "final_answer".into()),
-						text: format!("Timeline item {position}"),
-						truncated: false,
-						activity: None,
-						attachments: vec![],
-						collaboration: None,
-					},
-				});
-			}
+
+			append_response_entries(&mut entries, turn, &turn_id);
+
 			let mut terminal = boundary(turn * 4 + 3, true);
+
 			if let AgentTimelineContent::TurnBoundary { turn_id: id, status, .. } =
 				&mut terminal.content
 			{
 				*id = turn_id;
 				*status = Some("completed".into());
 			}
+
 			entries.push(terminal);
 		}
+
 		let binding = Binding { work: "agent".into(), ..binding() };
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.graph_visible = false;
 			s.snapshot
 				.as_mut()
@@ -3868,30 +4072,41 @@ mod tests {
 				.find(|work| work.id == binding.work)
 				.unwrap()
 				.codex_thread_id = Some(binding.thread.clone());
+
 			assert!(s.timeline.native.replace(binding.clone(), page(entries.clone(), None, None),));
+
 			s.timeline.native.saved_positions = true;
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		let closed = surface.update(visual, |s, _| {
 			assert!(s.timeline.native.response_render_plan.borrow().is_some());
+
 			let plan = s.response_render_plan(None);
+
 			assert_eq!(plan.groups.len(), 10);
 			assert!(!plan.groups[0].expanded);
+
 			plan
 		});
 		let history_groups = surface.read_with(visual, |s, _| s.timeline.native.history_groups());
+
 		for find_open in [false, true] {
 			let plan = surface.update(visual, |s, cx| {
 				s.timeline.native.find.open = find_open;
 				s.timeline.native.find.current = find_open.then(|| (1, 1, "item-1".into()));
+
 				let plan = s.response_render_plan(None);
+
 				assert!(!plan.groups[0].expanded);
 				assert_eq!(plan.find_preview(1), find_open.then_some(1));
 				assert_eq!(Rc::ptr_eq(&closed, &plan), !find_open);
 
 				let scroll = s.timeline.scroll["agent"].clone();
+
 				scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-40.)));
 				s.scroll_history(
 					&gpui::ScrollEvent {
@@ -3901,28 +4116,57 @@ mod tests {
 					None,
 					cx,
 				);
+
 				assert_eq!(scroll.offset().y, gpui::px(-30.));
+
 				plan
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
 			surface.update(visual, |s, _| {
 				assert!(Rc::ptr_eq(&plan, &s.response_render_plan(None)));
 				assert!(Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
 			});
 		}
+
 		surface.update(visual, |s, _| {
 			let plan = s.response_render_plan(None);
 			let revision = s.timeline.native.revision;
+
 			if let AgentTimelineContent::TurnBoundary { status, .. } = &mut entries[3].content {
 				*status = Some("failed".into());
 			}
+
 			assert!(s.timeline.native.refresh(binding, page(entries, None, None)));
 			assert_eq!(s.timeline.native.revision, revision);
 			assert!(!Rc::ptr_eq(&history_groups, &s.timeline.native.history_groups()));
+
 			let refreshed = s.response_render_plan(None);
+
 			assert!(!Rc::ptr_eq(&plan, &refreshed));
 			assert_eq!(refreshed.groups[0].final_index, 3);
 		});
+	}
+
+	fn append_response_entries(entries: &mut Vec<AgentTimelineEntry>, turn: u64, turn_id: &str) {
+		for (step, kind) in ["userMessage", "reasoning", "agentMessage"].into_iter().enumerate() {
+			let position = turn * 4 + step as u64;
+
+			entries.push(AgentTimelineEntry {
+				position,
+				content: AgentTimelineContent::Item {
+					turn_id: turn_id.to_owned(),
+					item_id: format!("item-{position}"),
+					kind: kind.into(),
+					phase: (kind == "agentMessage").then(|| "final_answer".into()),
+					text: format!("Timeline item {position}"),
+					truncated: false,
+					activity: None,
+					attachments: vec![],
+					collaboration: None,
+				},
+			});
+		}
 	}
 
 	#[test]
@@ -4016,7 +4260,7 @@ mod tests {
 		assert!(!state.can_retry(now + std::time::Duration::from_secs(9)));
 		assert!(state.can_retry(now + std::time::Duration::from_secs(10)));
 
-		state.failed(Some(decodex_protocol::AgentTimelineResult::Unsupported), now);
+		state.failed(Some(AgentTimelineResult::Unsupported), now);
 
 		assert!(!state.can_retry(now + std::time::Duration::from_secs(60)));
 		assert!(!state.can_retry(now + std::time::Duration::from_secs(299)));
@@ -4038,7 +4282,7 @@ mod tests {
 		let now = std::time::Instant::now();
 		let mut state = Timeline::default();
 
-		state.failed(Some(decodex_protocol::AgentTimelineResult::Unsupported), now);
+		state.failed(Some(AgentTimelineResult::Unsupported), now);
 		state.retry_after_turn_change(None);
 
 		assert!(!state.can_retry(now + std::time::Duration::from_secs(299)));
@@ -4051,7 +4295,7 @@ mod tests {
 		// the same acknowledged turn, including after terminal status changes.
 		state.requested_turn = Some("first-turn".into());
 
-		state.failed(Some(decodex_protocol::AgentTimelineResult::Unsupported), now);
+		state.failed(Some(AgentTimelineResult::Unsupported), now);
 		state.retry_after_turn_change(Some("first-turn"));
 
 		assert!(!state.can_retry(now + std::time::Duration::from_secs(299)));

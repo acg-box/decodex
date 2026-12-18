@@ -1,17 +1,16 @@
 //! Compact conversation inspection, independent of transcript layout.
-use crate::ui_theme::typography;
-use gpui::{AnyElement, Div};
+use gpui::{AnyElement, Div, KeyDownEvent, Window};
 use reqwest::Url;
 use serde_json::Value;
 
 use crate::{
 	shell::agent_surface::{
 		self, AgentSnapshotDto, AgentSurface, AgentWorkItemDto, Context, FluentBuilder, FontWeight,
-		InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
-		Styled, graph, markdown, ui_theme::TEXT,
+		InteractiveElement, IntoElement, ParentElement, Role, SharedString,
+		StatefulInteractiveElement, Styled, graph, markdown, ui_theme::TEXT, workspace,
 	},
 	ui_loading,
-	ui_theme::{self, HOVER_FILL},
+	ui_theme::{self, HOVER_FILL, typography},
 };
 use decodex_protocol::AgentResourcesResult;
 
@@ -20,29 +19,33 @@ impl AgentSurface {
 		&self,
 		snapshot: &AgentSnapshotDto,
 		work: &AgentWorkItemDto,
-		window: &mut gpui::Window,
+		window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> impl IntoElement {
 		let focus = window
 			.use_keyed_state("conversation-details-focus", cx, |_, cx| cx.focus_handle())
 			.read(cx)
 			.clone();
+
 		// The composer menu can be a separate native window. This card is in the workspace.
 		if self.workspace.details_focus_requested.replace(false) && self.workspace.details_visible {
 			window.activate_window();
 			window.focus(&focus, cx);
 		}
+
 		gpui::div()
 			.id("work-inspection-scroll")
-			.role(agent_surface::Role::Group)
+			.role(Role::Group)
 			.aria_label("Conversation details")
 			.track_focus(&focus)
-			.on_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, window, cx| {
+			.on_key_down(cx.listener(|s, event: &KeyDownEvent, window, cx| {
 				if event.keystroke.key == "escape"
 					&& event.keystroke.modifiers == Default::default()
 				{
 					s.workspace.details_visible = false;
-					agent_surface::workspace::restore_shell_focus(window, cx);
+
+					workspace::restore_shell_focus(window, cx);
+
 					cx.stop_propagation();
 					cx.notify();
 				}

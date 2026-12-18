@@ -1,5 +1,4 @@
 //! A disposable native view of the approved graph, without any service connection.
-use crate::ui_theme::typography;
 use std::time::Instant;
 
 use gpui::{
@@ -13,12 +12,12 @@ use crate::{
 		activity::{Operation, OperationKind, wording},
 		workbench::{AgentSurface, Context},
 	},
-	ui_theme::{self, TEXT},
+	ui_theme::{self, TEXT, typography},
 	ui_work_metrics::Sample,
 };
 use decodex_protocol::{
 	AgentCollaborationDto, AgentDispatchStateDto, AgentOutputRate, AgentThreadMetrics,
-	AgentWorkKindDto, AgentWorkStatusDto, NativeAgentDto,
+	AgentWorkKindDto, AgentWorkStatusDto, NativeAgentDto, ProjectDto, work::Agent,
 };
 
 impl AgentSurface {
@@ -28,7 +27,7 @@ impl AgentSurface {
 		self.snapshot.as_mut().expect("visual snapshot").projects =
 			[("recovery", "Recovery", "mira"), ("graph", "Graph", "sage")]
 				.into_iter()
-				.map(|(id, name, agent)| decodex_protocol::ProjectDto {
+				.map(|(id, name, agent)| ProjectDto {
 					id: id.into(),
 					name: name.into(),
 					directory: format!("/tmp/{id}"),
@@ -328,8 +327,9 @@ impl AgentSurface {
 			.collect();
 
 		snapshot.agents.clear();
+
 		if let Some(root) = snapshot.work_items.first() {
-			snapshot.agents.push(decodex_protocol::work::Agent {
+			snapshot.agents.push(Agent {
 				id: root.id.clone(),
 				name: "Research coordinator".into(),
 				native_thread_id: root.codex_thread_id.clone(),
@@ -338,6 +338,7 @@ impl AgentSurface {
 				assistant: false,
 			});
 		}
+
 		snapshot.agent_slots.clear();
 		snapshot.pending_events.clear();
 		snapshot.dependencies.clear();

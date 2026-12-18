@@ -1,5 +1,4 @@
 //! A bounded overview of the real graph. Navigation never opens or sends to a chat.
-use crate::ui_theme::typography;
 use std::time::Instant;
 
 use gpui::{Div, KeyDownEvent, Pixels, Point, Stateful};
@@ -12,7 +11,7 @@ use crate::{
 		Styled as _, TEXT, card,
 		layout::{Mode, Presentation},
 	},
-	ui_theme::{self, BLUE},
+	ui_theme::{self, BLUE, typography},
 };
 
 const WIDTH: f32 = 184.;

@@ -2,15 +2,16 @@
 use std::{env, fs};
 
 use serde_json::{self, Value};
+use tempfile::TempDir;
 use tokio::{
 	io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
+	net::TcpListener,
 	sync::mpsc,
 };
 
 use crate::{
 	account_launch::agent_process::native_tests::{
-		NativeSession,
-		cold_settings::write_fixture_credentials,
+		NativeSession, cold_settings,
 		reviewer::store::{AppServerClient, GENERATION, OwnedReviewer},
 	},
 	agent::{AgentConfig, AgentCoordinator},
@@ -18,7 +19,9 @@ use crate::{
 	agent_voice_settings,
 };
 use decodex_protocol::{
-	AgentVoiceOptions, AgentVoiceRequest, EntityId, HistoryText, VoiceSdp, WireText,
+	AgentExecutionOverrides, AgentVoiceOptions, AgentVoiceRequest, ConversationModel,
+	ConversationReasoningEffort, EntityId, HistoryText, PermissionMode, ServiceTier, VoiceSdp,
+	WireText,
 };
 
 fn assert_voice_start(start: &Value, thread: &str, advanced: bool) {
@@ -65,18 +68,37 @@ fn voice_options(advanced: bool) -> AgentVoiceOptions {
 
 fn start_options(advanced: bool, unstarted: bool) -> AgentVoiceOptions {
 	let mut options = voice_options(advanced);
+
 	if unstarted {
-		options.execution = Some(Box::new(decodex_protocol::AgentExecutionOverrides {
+		options.execution = Some(Box::new(AgentExecutionOverrides {
 			model: Some(
-				decodex_protocol::ConversationModel::new("selected-voice-agent-model")
-					.expect("fixture model"),
+				ConversationModel::new("selected-voice-agent-model").expect("fixture model"),
 			),
-			reasoning_effort: Some(decodex_protocol::ConversationReasoningEffort::Medium),
-			service_tier: Some(decodex_protocol::ServiceTier::priority()),
-			permission_mode: Some(decodex_protocol::PermissionMode::ReadOnly),
+			reasoning_effort: Some(ConversationReasoningEffort::Medium),
+			service_tier: Some(ServiceTier::priority()),
+			permission_mode: Some(PermissionMode::ReadOnly),
 		}));
 	}
+
 	options
+}
+
+fn prepare_voice_coordinator(
+	home: TempDir,
+	client: AppServerClient,
+	owned: &OwnedReviewer,
+) -> AgentCoordinator {
+	let mut agent = AgentCoordinator::new(
+		owned.store.clone(),
+		client,
+		AgentConfig::new("gpt-5.6-sol".into(), "high".into(), home.path().display().to_string()),
+	)
+	.expect("create the voice coordinator");
+
+	agent.bind_native_generation(owned.key.generation.clone());
+	agent.attach_voice_host(GENERATION.into(), VoiceGateway::new());
+
+	agent
 }
 
 #[tokio::test]
@@ -143,20 +165,7 @@ async fn voice_start_uses_native_account_selection_and_honors_managed_policy() {
 			bind_hosted_voice(&owned, work, thread).await;
 		}
 
-		let mut agent = AgentCoordinator::new(
-			owned.store.clone(),
-			client,
-			AgentConfig::new(
-				"gpt-5.6-sol".into(),
-				"high".into(),
-				home.path().display().to_string(),
-			),
-		)
-		.unwrap();
-
-		agent.bind_native_generation(owned.key.generation.clone());
-		agent.attach_voice_host(GENERATION.into(), VoiceGateway::new());
-
+		let mut agent = prepare_voice_coordinator(home, client, &owned);
 		let result = agent
 			.voice_request(AgentVoiceRequest::Start {
 				session_id: EntityId::new("voice").unwrap(),
@@ -173,7 +182,9 @@ async fn voice_start_uses_native_account_selection_and_honors_managed_policy() {
 
 		while let Ok(request) = requests.try_recv() {
 			assert_ne!(request["method"], "turn/start", "Live waits for spoken input");
+
 			thread_starts += usize::from(request["method"] == "thread/start");
+
 			if unstarted && request["method"] == "thread/start" {
 				assert_eq!(request["params"]["model"], "selected-voice-agent-model");
 				assert_eq!(request["params"]["config"]["model_reasoning_effort"], "medium");
@@ -207,7 +218,9 @@ async fn voice_start_uses_native_account_selection_and_honors_managed_policy() {
 
 async fn bind_hosted_voice(owned: &OwnedReviewer, work: &str, thread: &str) {
 	let mut item = AgentCoordinator::new_conversation_work(work).expect("new voice conversation");
+
 	item.parent_goal_id = Some("root".into());
+
 	owned.store.create_agent_manager(item).await.expect("hosted conversation");
 	owned.store.bind_agent_thread(work.into(), thread.into()).await.expect("voice thread");
 
@@ -225,8 +238,11 @@ async fn bind_hosted_voice(owned: &OwnedReviewer, work: &str, thread: &str) {
 async fn installed_account_voice_requires_chatgpt_even_with_local_preference() {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
 	let home = tempfile::tempdir().unwrap();
+
 	fs::write(home.path().join("config.toml"), "[realtime]\nvoice=\"juniper\"\n").unwrap();
+
 	let session = NativeSession::start(&binary, home.path());
+
 	assert!(matches!(
 		session.client.realtime_voice_settings().await,
 		Err(decodex_codex::app_server_client::ClientError::Remote(_))
@@ -255,22 +271,28 @@ async fn installed_native_voice_policy_read_does_not_use_user_feature_flags() {
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; synthetic ChatGPT account on loopback"]
 async fn installed_account_voice_is_shared_between_projects_after_explicit_save() {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let address = listener.local_addr().unwrap();
 	let (writes, mut received) = mpsc::unbounded_channel();
 	let backend = tokio::spawn(async move {
 		let mut selected = "cove";
+
 		while let Ok((stream, _)) = listener.accept().await {
 			let mut stream = BufReader::new(stream);
 			let mut request = String::new();
+
 			stream.read_line(&mut request).await.unwrap();
+
 			let mut header = String::new();
+
 			loop {
 				header.clear();
+
 				if stream.read_line(&mut header).await.unwrap() == 0 || header == "\r\n" {
 					break;
 				}
 			}
+
 			let (status, body) = match request
 				.split_whitespace()
 				.take(2)
@@ -286,7 +308,9 @@ async fn installed_account_voice_is_shared_between_projects_after_explicit_save(
 					"/backend-api/settings/account_user_setting?feature=voice_name&value=account-option",
 				] => {
 					selected = "account-option";
+
 					writes.send(()).unwrap();
+
 					("200 OK", serde_json::json!({}))
 				},
 				_ => ("404 Not Found", Value::Null),
@@ -301,22 +325,30 @@ async fn installed_account_voice_is_shared_between_projects_after_explicit_save(
 	});
 	// Each project uses its own native home and a different legacy local preference.
 	let homes = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+
 	for (home, legacy) in homes.iter().zip(["juniper", "maple"]) {
-		write_fixture_credentials(&home.path().join("auth.json"), "workspace-fixture");
+		cold_settings::write_fixture_credentials(
+			&home.path().join("auth.json"),
+			"workspace-fixture",
+		);
 		fs::write(home.path().join("config.toml"), format!("chatgpt_base_url=\"http://{address}\"\ncli_auth_credentials_store=\"file\"\n[realtime]\nvoice=\"{legacy}\"\n")).unwrap();
 	}
 
 	let first = NativeSession::start(&binary, homes[0].path());
 	let second = NativeSession::start(&binary, homes[1].path());
 	let before = first.client.realtime_voice_settings().await.unwrap();
+
 	assert_eq!(before.selected, "cove");
 	assert_eq!(before.voices[1].name, "Account display name");
 	assert_eq!(second.client.realtime_voice_settings().await.unwrap().selected, "cove");
 	assert!(second.client.write_realtime_voice(&before, "account-option").await.is_err());
 	assert!(received.try_recv().is_err());
+
 	first.client.write_realtime_voice(&before, "account-option").await.unwrap();
+
 	assert_eq!(second.client.realtime_voice_settings().await.unwrap().selected, "account-option");
 	assert!(received.try_recv().is_ok());
 	assert!(received.try_recv().is_err());
+
 	backend.abort();
 }

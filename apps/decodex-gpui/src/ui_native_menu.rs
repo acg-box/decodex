@@ -1,7 +1,7 @@
 //! AppKit context menus with GPUI actions applied after native tracking.
 use std::ffi::c_void;
 
-use gpui::{App, AsyncApp, Window};
+use gpui::{Action, App, AsyncApp, Window};
 use objc2::{
 	MainThreadMarker,
 	rc::Retained,
@@ -10,6 +10,8 @@ use objc2::{
 use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSPoint, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use crate::keyboard_shortcuts;
 
 pub(crate) enum Item<T> {
 	Command {
@@ -39,14 +41,15 @@ impl<T> Item<T> {
 
 	pub(crate) fn bound(
 		title: &'static str,
-		binding: &dyn gpui::Action,
+		binding: &dyn Action,
 		cx: &App,
 		enabled: bool,
 		action: T,
 	) -> Self {
 		let mut modifiers = NSEventModifierFlags::empty();
-		let key = crate::keyboard_shortcuts::key(binding, cx).map_or_else(String::new, |stroke| {
+		let key = keyboard_shortcuts::key(binding, cx).map_or_else(String::new, |stroke| {
 			let m = stroke.modifiers;
+
 			for (on, flag) in [
 				(m.platform, NSEventModifierFlags::Command),
 				(m.control, NSEventModifierFlags::Control),
@@ -58,6 +61,7 @@ impl<T> Item<T> {
 					modifiers |= flag;
 				}
 			}
+
 			match stroke.key.as_str() {
 				"enter" => "\r".into(),
 				"tab" => "\t".into(),
@@ -79,6 +83,7 @@ impl<T> Item<T> {
 					.unwrap_or_default(),
 			}
 		});
+
 		Self::Command { title: title.into(), key, modifiers, enabled, action }
 	}
 }
@@ -91,12 +96,11 @@ struct Request<T, F> {
 	app: AsyncApp,
 }
 
-pub(crate) fn show<T: 'static, F: FnOnce(T, &mut App) + 'static>(
-	window: &Window,
-	cx: &App,
-	items: Vec<Item<T>>,
-	apply: F,
-) {
+pub(crate) fn show<T, F>(window: &Window, cx: &App, items: Vec<Item<T>>, apply: F)
+where
+	T: 'static,
+	F: FnOnce(T, &mut App) + 'static,
+{
 	let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
 	let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
 	// The retained GPUI view and menu snapshot live until native tracking ends.
@@ -124,7 +128,10 @@ pub(crate) fn show<T: 'static, F: FnOnce(T, &mut App) + 'static>(
 	}
 }
 
-extern "C" fn present<T, F: FnOnce(T, &mut App)>(context: *mut c_void) {
+extern "C" fn present<T, F>(context: *mut c_void)
+where
+	F: FnOnce(T, &mut App),
+{
 	// The main queue exclusively owns this snapshot and all AppKit calls stay on main.
 	let Request { view, position, items, apply, app } =
 		*unsafe { Box::from_raw(context.cast::<Request<T, F>>()) };
@@ -134,6 +141,7 @@ extern "C" fn present<T, F: FnOnce(T, &mut App)>(context: *mut c_void) {
 	}
 
 	let chosen = menu(&view, position, &items);
+
 	if chosen > 0
 		&& let Some(Item::Command { action, enabled: true, .. }) =
 			items.into_iter().nth(chosen as usize - 1)
@@ -147,14 +155,17 @@ fn menu<T>(view: &NSView, position: NSPoint, items: &[Item<T>]) -> isize {
 	let menu = NSMenu::new(mtm);
 	// The target is retained for the duration of synchronous menu tracking.
 	let target: Retained<AnyObject> = unsafe { objc2::msg_send![target_class(), new] };
+
 	menu.setAutoenablesItems(false);
 
 	for (index, item) in items.iter().enumerate() {
 		let Item::Command { title, key, modifiers, enabled, .. } = item else {
 			menu.addItem(&NSMenuItem::separatorItem(mtm));
+
 			continue;
 		};
 		let item = NSMenuItem::new(mtm);
+
 		item.setTitle(&NSString::from_str(title));
 		item.setKeyEquivalent(&NSString::from_str(key));
 		item.setKeyEquivalentModifierMask(*modifiers);
@@ -169,6 +180,7 @@ fn menu<T>(view: &NSView, position: NSPoint, items: &[Item<T>]) -> isize {
 	}
 
 	menu.popUpMenuPositioningItem_atLocation_inView(None, position, Some(view));
+
 	unsafe { objc2::msg_send![&*target, tag] }
 }
 

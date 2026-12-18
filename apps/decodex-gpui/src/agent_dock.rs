@@ -7,7 +7,7 @@ use crate::{
 	shell::agent_surface::{
 		AgentClient, AgentHistoryEntryDto, AgentHistoryResult, AgentSnapshotDto, AgentSurface,
 		AgentWorkItemDto, AgentWorkStatusDto, Context, EntityId, InteractiveElement, ParentElement,
-		Styled, execution_dock, graph, markdown::report_excerpt, ui_theme::TEXT_MUTED,
+		Styled, execution_dock, graph, markdown, ui_theme::TEXT_MUTED,
 	},
 	ui_theme::{self, INFO, SUCCESS, WARNING},
 };
@@ -385,7 +385,9 @@ impl AgentSurface {
 			.map(|entry| {
 				format!(
 					"From the conversation: {}",
-					report_excerpt(entry.text.rsplit("\n\n").next().unwrap_or(&entry.text))
+					markdown::report_excerpt(
+						entry.text.rsplit("\n\n").next().unwrap_or(&entry.text)
+					)
 				)
 			})
 	}
@@ -513,7 +515,7 @@ impl AgentSurface {
 						&& entry.kind == "assistant"
 						&& entry.activity.is_none()
 				})
-				.map(|entry| (report_excerpt(&entry.text), "Saved message"))
+				.map(|entry| (markdown::report_excerpt(&entry.text), "Saved message"))
 		} else {
 			None
 		};
@@ -681,7 +683,7 @@ pub(super) fn request_excerpt(json: &str) -> Option<String> {
 		.and_then(|q| q["question"].as_str())
 		.or_else(|| value["reason"].as_str())
 		.or_else(|| value["command"].as_str())
-		.map(report_excerpt)
+		.map(crate::shell::agent_surface::markdown::report_excerpt)
 }
 
 fn source_matches(work: &AgentWorkItemDto, entry: &AgentHistoryEntryDto) -> bool {
@@ -697,7 +699,10 @@ mod tests {
 
 	use gpui::AppContext;
 
-	use crate::shell::agent_surface::dock::{self, AgentHistoryResult, AgentSurface, TEXT_MUTED};
+	use crate::shell::agent_surface::{
+		dock::{self, AgentHistoryResult, AgentSurface, TEXT_MUTED},
+		markdown,
+	};
 	use decodex_protocol::{
 		AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult, EntityId,
 	};
@@ -798,15 +803,15 @@ mod tests {
 	#[test]
 	fn result_excerpt_keeps_the_conclusion_without_report_metadata() {
 		assert_eq!(
-			dock::report_excerpt("确认 **两项缺陷**。\n\n正式 work ID: `internal-task-id`"),
+			markdown::report_excerpt("确认 **两项缺陷**。\n\n正式 work ID: `internal-task-id`"),
 			"确认 两项缺陷。"
 		);
 		assert_eq!(
-			dock::report_excerpt("Found **two defects**.\n\nTask ID: `internal-task-id`"),
+			markdown::report_excerpt("Found **two defects**.\n\nTask ID: `internal-task-id`"),
 			"Found two defects."
 		);
 		assert_eq!(
-			dock::report_excerpt("检查已完成。确认三项问题。\n\n记录 ID: 123"),
+			markdown::report_excerpt("检查已完成。确认三项问题。\n\n记录 ID: 123"),
 			"检查已完成。确认三项问题。"
 		);
 	}

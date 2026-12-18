@@ -4,6 +4,7 @@ use std::{
 	time::{SystemTime, UNIX_EPOCH},
 };
 
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc::Receiver;
 
@@ -13,7 +14,9 @@ use decodex_codex::app_server_client::{
 	ServerEvent, ThreadModelRecoveryUpdate,
 };
 use decodex_database::{AgentModelAttempt, AgentModelRecoveryContext, SqliteStore};
-use decodex_protocol::{AccountRecoveryResult, AgentModelDto, EntityId, EntityRevision};
+use decodex_protocol::{
+	AccountRecoveryResult, AgentModelDto, EntityId, EntityRevision, ServiceTier,
+};
 
 /// Evaluate one exact source. The Agent actor owns scheduling and drains native events.
 pub(crate) async fn recover_ordinary_model<F, Fut, B, BFut>(
@@ -43,26 +46,15 @@ where
 		return Ok(());
 	};
 	let recovery = banner(account.clone(), EntityRevision(revision)).await;
-
 	let Some((native, guard)) = before.client.configured_task_models(thread) else {
 		return Ok(());
 	};
+	let generation = Some(before.key.generation.as_str().into());
 
-	super::persist_current(
-		store,
-		&before.client,
-		thread,
-		Some(before.key.generation.as_str().into()),
-	)
-	.await?;
+	super::persist_current(store, &before.client, thread, generation.clone()).await?;
 
-	let Some(observed) = store
-		.agent_task_models(
-			before.key.work.clone(),
-			thread.clone(),
-			Some(before.key.generation.as_str().into()),
-		)
-		.await?
+	let Some(observed) =
+		store.agent_task_models(before.key.work.clone(), thread.clone(), generation).await?
 	else {
 		return Ok(());
 	};
@@ -109,6 +101,7 @@ where
 		) else {
 			return Ok(());
 		};
+
 		(target, serde_json::to_value(&recovery.state).expect("serializable recovery evidence"))
 	};
 	let feature = if target_service_tier(&settings, target) == "ultrafast" {
@@ -157,7 +150,7 @@ fn prepare_recovery(
 	settings: NativeTaskModelSettings,
 	target: &AgentModelDto,
 	tier_enabled: Option<bool>,
-	evidence: &serde_json::Value,
+	evidence: &Value,
 ) -> Result<Option<(ThreadModelRecoveryUpdate, AgentModelAttempt)>, AgentError> {
 	let thread = &source.key.thread;
 	let Some((effort, tier)) = target_settings(&settings, target, tier_enabled) else {
@@ -227,9 +220,10 @@ fn target_service_tier(current: &NativeTaskModelSettings, target: &AgentModelDto
 	let requested = current
 		.service_tier
 		.as_deref()
-		.and_then(|tier| decodex_protocol::ServiceTier::new(tier).ok())
+		.and_then(|tier| ServiceTier::new(tier).ok())
 		.or_else(|| target.default_service_tier.clone())
-		.unwrap_or_else(decodex_protocol::ServiceTier::standard);
+		.unwrap_or_else(ServiceTier::standard);
+
 	target.effective_service_tier(&requested).as_str().to_owned()
 }
 

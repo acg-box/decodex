@@ -7,7 +7,6 @@ use std::{
 	sync::{LazyLock, Mutex, MutexGuard},
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
-
 #[cfg(not(test))] use std::{
 	process,
 	sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -42,15 +41,10 @@ struct Cache {
 	fetched: u64,
 	quotes: Vec<Quote>,
 }
-
 impl Cache {
 	fn is_fresh_at(&self, time: u64) -> bool {
 		time.checked_sub(self.fetched).is_some_and(|age| age < CACHE_TTL)
 	}
-}
-
-fn cached_quotes() -> MutexGuard<'static, Option<Cache>> {
-	QUOTES.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 /// Keep the placeholder stable across windows, conversations, and cache refreshes.
@@ -63,6 +57,7 @@ pub(super) fn session_quote() -> String {
 pub(super) fn refresh_cache() {
 	static LAST_ATTEMPT: AtomicU64 = AtomicU64::new(0);
 	static REFRESHING: AtomicBool = AtomicBool::new(false);
+
 	let time = now();
 
 	if cached_quotes().as_ref().is_some_and(|cache| cache.is_fresh_at(time))
@@ -72,12 +67,19 @@ pub(super) fn refresh_cache() {
 	}
 	if time.saturating_sub(LAST_ATTEMPT.load(Ordering::Relaxed)) >= 60 {
 		LAST_ATTEMPT.store(time, Ordering::Relaxed);
+
 		if let Some(cache) = fetch_cache() {
 			let _ = write_cache(&cache);
+
 			*cached_quotes() = Some(cache);
 		}
 	}
+
 	REFRESHING.store(false, Ordering::Release);
+}
+
+fn cached_quotes() -> MutexGuard<'static, Option<Cache>> {
+	QUOTES.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 fn choose_quote() -> String {
@@ -191,10 +193,12 @@ mod tests {
 
 		assert_eq!(result.len(), 1);
 	}
+
 	#[test]
 	#[ignore = "Requires the public ZenQuotes service; run explicitly for live integration verification"]
 	fn live_quote_cache_fetch() {
 		let cache = prompts::fetch_cache().expect("live ZenQuotes batch with displayable entries");
+
 		assert!(cache.is_fresh_at(prompts::now()));
 		assert!(cache.quotes.iter().all(|quote| quote.display().contains(" — ")));
 	}

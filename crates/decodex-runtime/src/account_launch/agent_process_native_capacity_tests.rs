@@ -281,13 +281,13 @@ async fn native_error_classification(code: &'static str, expected: &str, request
 	drop(session);
 
 	let reopened = SqliteStore::open(&root.paths()).expect("reopen");
-
 	let events = reopened.read_agent_work_events("agent".into(), 100).await.expect("cold events");
 	let terminal = events
 		.iter()
 		.find(|event| event.event_kind == "agent_turn_completed")
 		.expect("durable failed turn");
 	let payload: Value = serde_json::from_str(&terminal.payload).expect("terminal record");
+
 	assert_eq!(payload["terminal"]["turn"]["id"], failed_turn["id"]);
 	assert_eq!(payload["terminal"]["turn"]["error"], failed_turn["error"]);
 	assert_eq!(payload["threadReadback"]["exactTurnReadback"], true);
@@ -305,6 +305,7 @@ async fn native_error_classification(code: &'static str, expected: &str, request
 		cold_session.client.thread_read_turn(&thread, turn_id).await.expect("cold native history");
 	let turns = history["thread"]["turns"].as_array().expect("turn history");
 	let retained = turns.iter().find(|turn| turn["id"] == turn_id).expect("native failed turn");
+
 	assert_eq!(retained["error"], failed_turn["error"]);
 
 	backend.abort();

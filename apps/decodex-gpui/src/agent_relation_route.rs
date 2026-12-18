@@ -345,6 +345,7 @@ impl Cache {
 				cards
 			})
 			.collect();
+
 		// Fixed project captions are obstacles, not endpoints. Selection and pan do
 		// not change their world geometry or invalidate the route cache.
 		cards.extend(captions.iter().map(|(key, [left, top, right, bottom])| Card {
@@ -352,6 +353,7 @@ impl Cache {
 			port_y: (top + bottom) / 2.,
 			bounds: [left - 4., top - 4., right + 4., bottom + 4.],
 		}));
+
 		let pairs: Vec<_> =
 			edges.iter().map(|e| (e.from.clone(), e.to.clone(), e.kind, e.color)).collect();
 
@@ -1086,18 +1088,19 @@ mod tests {
 
 			assert_eq!(path.curves[0].start, (0., 0.));
 			assert_eq!(path.curves.len(), 1, "{child} should not form a rectangular detour");
+
 			let target = nodes.iter().find(|node| node.key == child).unwrap();
 			let end = path.curves[0].end;
 			let [left, _, right, _] = target.connection_bounds();
 
 			assert_eq!(end.0, if child == "left" { right } else { left });
+
 			for pair in path.samples.windows(2) {
 				let dx = pair[1].0.0 - pair[0].0.0;
 
 				assert!(if child == "left" { dx <= 0. } else { dx >= 0. });
 				assert!(pair[1].0.1 >= pair[0].0.1, "branches must not double back");
 			}
-
 			for sample in &path.samples {
 				for node in &nodes {
 					let [left, top, right, bottom] = node.speech.unwrap();
@@ -1271,7 +1274,9 @@ mod tests {
 		assert!(path.is_visible());
 		assert!(!Rc::ptr_eq(&direct["main-child"], path));
 		assert!(path.curves.iter().all(|curve| !curve.intersects_bounds(captions[0].1)));
+
 		let unchanged = cache.paths(&nodes, &edges, &captions);
+
 		assert!(Rc::ptr_eq(path, &unchanged["main-child"]));
 	}
 

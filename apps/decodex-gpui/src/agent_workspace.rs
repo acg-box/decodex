@@ -1,10 +1,9 @@
 //! Conversation-first desktop presentation. All displayed work comes from the service.
-use crate::{ui_motion::HoverHint as _, ui_theme::typography};
 use std::{mem, rc::Rc};
 
 use gpui::{
-	AnyElement, App, Bounds, DispatchPhase, Div, KeyDownEvent, MouseButton, MouseDownEvent,
-	MouseMoveEvent, PathBuilder, Pixels, Point, ScrollEvent, Stateful,
+	AnyElement, App, DispatchPhase, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+	PathBuilder, Pixels, Point, ScrollEvent, Stateful,
 };
 use graph::{Layout, Node};
 use ui_theme::{
@@ -23,25 +22,28 @@ use crate::{
 		Shell, WINDOW_CONTROLS_CLEARANCE,
 		agent_surface::{
 			AgentDispatchStateDto, AgentHistoryResult, AgentSnapshotDto, AgentSurface,
-			AgentWorkItemDto, Context, FluentBuilder, InteractiveElement, IntoElement, LoadState,
-			ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, SubmitComposer,
-			Window, dock, graph,
+			AgentWorkItemDto, Context, DELIVERY_UNCONFIRMED, FluentBuilder, InteractiveElement,
+			IntoElement, LoadState, ParentElement, Role, SharedString, StatefulInteractiveElement,
+			Styled, SubmitComposer, Window, catalog_browser, dock, graph,
 			native_agents::NativeConnection,
 			ui_theme,
 			ui_theme::{
 				CAPTION_SIZE, CONVERSATION_HEADER_HEIGHT, CONVERSATION_INSET, CONVERSATION_WIDTH,
-				SELECTED_FILL, WORKSPACE_RADIUS,
+				PANEL_DIVIDER, SELECTED_FILL, WORKSPACE_RADIUS,
 			},
-			workspace_size::conversation_column,
+			workspace_size,
 		},
 		workspace_symbols,
 	},
 	ui_feedback::{self, Feedback, Tone},
 	ui_layout, ui_loading,
-	ui_motion::{self, OverflowLabel, SmoothControl},
-	ui_theme::WORKSPACE_GUTTER,
+	ui_motion::{self, HoverHint as _, OverflowLabel, SmoothControl, Viewport},
+	ui_theme::{WORKSPACE_GUTTER, typography},
+	ui_working::Welcome,
 };
-use decodex_protocol::{AgentAccountQuotaRecovery, AgentWorkKindDto};
+use decodex_protocol::{
+	AgentAccountQuotaRecovery, AgentWorkKindDto, MissingChatFolder, work::Agent,
+};
 #[cfg(any(test, feature = "visual-capture"))]
 use decodex_protocol::{
 	AgentDependencyDto,
@@ -50,8 +52,8 @@ use decodex_protocol::{
 };
 
 pub(super) const ARCHIVED_MESSAGE: &str = "Archived";
-
 pub(super) const THREAD_LOCKED_MESSAGE: &str = "In use by another app";
+
 const PARENT_MANAGED_MESSAGE: &str = "Continue in parent chat";
 const NATIVE_CONNECTION_FAILED_MESSAGE: &str = "Could not connect to this conversation.";
 const NATIVE_CONNECTING_MESSAGE: &str = "Connecting to this conversation…";
@@ -78,6 +80,7 @@ impl AgentSurface {
 
 		let layout = self.workspace_panel_layout(window);
 		let available = self.reserve_workspace_panels();
+
 		[
 			(layout.navigation_expanded() && !self.workspace.sidebar_peek, true),
 			(self.workspace.graph_visible && available, available),
@@ -87,11 +90,13 @@ impl AgentSurface {
 
 	pub(crate) fn toggle_workspace_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
 		let (expanded, enabled) = self.workspace_panels(window)[0];
+
 		if !enabled {
 			return;
 		}
 
 		ui_motion::begin_interaction();
+
 		self.set_navigation_sidebar_open(!expanded);
 		cx.notify();
 	}
@@ -100,9 +105,13 @@ impl AgentSurface {
 		if open {
 			self.workspace.chat_expanded = false;
 		}
+
 		self.workspace.sidebar_visible = open;
+
 		self.workspace.sidebar_forced_open.set(open);
+
 		self.workspace.sidebar_peek = false;
+
 		self.workspace.sidebar_hover_intent.cancel();
 	}
 
@@ -205,10 +214,13 @@ impl AgentSurface {
 			return;
 		};
 		let archived = self.work_is_archived(id);
+
 		if !archived {
 			self.workspace.archives.viewed = None;
+
 			self.reveal_navigation_conversation(id, cx);
 		}
+
 		let thread = (!archived)
 			.then(|| {
 				thread.map(str::to_owned).or_else(|| {
@@ -226,9 +238,7 @@ impl AgentSurface {
 		// Keep the camera; the newly opened conversation supplies the card highlight.
 		self.clear_relation_selection();
 		self.keep_edited_preview(cx);
-
 		self.show_conversation_view();
-
 		self.workspace.closing_pages.remove(id);
 
 		self.handoffs.read_on_open = self
@@ -251,15 +261,16 @@ impl AgentSurface {
 			if self.handoffs.read_on_open.is_some() {
 				self.load_history(cx);
 			}
+
 			cx.notify();
 
 			return;
 		}
 
 		let previous_page = self.conversation_page();
+
 		self.close_native_agent(cx);
 		self.release_previous_conversation(id, cx);
-
 		self.restore_manager_composer(id, cx);
 
 		if let Some((old, history)) = &self.history {
@@ -270,41 +281,7 @@ impl AgentSurface {
 			self.workspace.pages.push(id.to_owned());
 		}
 		if self.selected.as_deref() != Some(id) {
-			if let Some(old) = &self.selected {
-				self.workspace.page_views.insert(
-					old.clone(),
-					PageView {
-						scope: self.workspace.graph_scope.clone(),
-						selected: self.workspace.graph_selected.clone(),
-						pan: self.workspace.graph_pan,
-						zoom: self.workspace.graph_zoom,
-					},
-				);
-			}
-
-			let saved = self.workspace.page_views.get(id).cloned().unwrap_or_else(|| PageView {
-				scope: self
-					.snapshot
-					.as_ref()
-					.and_then(|snap| snap.work_items.iter().find(|w| w.id == id))
-					.and_then(|w| {
-						if w.kind == AgentWorkKindDto::Manager {
-							Some(w.id.clone())
-						} else {
-							w.parent_goal_id.clone()
-						}
-					}),
-				selected: Some(id.to_owned()),
-				pan: (0.0, 0.0),
-				zoom: 0.85,
-			});
-
-			if !self.dock_open() {
-				self.workspace.graph_scope = saved.scope;
-				self.workspace.graph_selected = saved.selected;
-				self.workspace.graph_pan = saved.pan;
-				self.workspace.graph_zoom = saved.zoom;
-			}
+			self.restore_page_view(id);
 
 			// Dock visibility is global; conversation navigation only restores graph inspection.
 			self.workspace.graph_expanded = false;
@@ -332,15 +309,53 @@ impl AgentSurface {
 			self.enter_native_conversation(id, &thread, cx);
 		} else {
 			self.load_history(cx);
+
 			if !archived {
 				self.sync_request(cx);
 			}
 		}
 
 		self.restore_collaboration_sidebar(previous_page);
-
 		self.refresh_conversation_cost(cx);
 		cx.notify();
+	}
+
+	fn restore_page_view(&mut self, id: &str) {
+		if let Some(old) = &self.selected {
+			self.workspace.page_views.insert(
+				old.clone(),
+				PageView {
+					scope: self.workspace.graph_scope.clone(),
+					selected: self.workspace.graph_selected.clone(),
+					pan: self.workspace.graph_pan,
+					zoom: self.workspace.graph_zoom,
+				},
+			);
+		}
+
+		let saved = self.workspace.page_views.get(id).cloned().unwrap_or_else(|| PageView {
+			scope: self
+				.snapshot
+				.as_ref()
+				.and_then(|snap| snap.work_items.iter().find(|w| w.id == id))
+				.and_then(|w| {
+					if w.kind == AgentWorkKindDto::Manager {
+						Some(w.id.clone())
+					} else {
+						w.parent_goal_id.clone()
+					}
+				}),
+			selected: Some(id.to_owned()),
+			pan: (0.0, 0.0),
+			zoom: 0.85,
+		});
+
+		if !self.dock_open() {
+			self.workspace.graph_scope = saved.scope;
+			self.workspace.graph_selected = saved.selected;
+			self.workspace.graph_pan = saved.pan;
+			self.workspace.graph_zoom = saved.zoom;
+		}
 	}
 
 	fn release_previous_conversation(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -397,8 +412,10 @@ impl AgentSurface {
 	pub(super) fn close_page(&mut self, id: &str, cx: &mut Context<Self>) {
 		if let Some((root, thread)) = self.temporary_tab(id) {
 			self.end_temporary_side_chat(id, root, thread, cx);
+
 			return;
 		}
+
 		if self.workspace.preview_page.as_deref() == Some(id) {
 			self.workspace.preview_page = None;
 		}
@@ -407,13 +424,13 @@ impl AgentSurface {
 			.snapshot
 			.as_ref()
 			.is_some_and(|snapshot| self.workspace.attached.family_root(id, snapshot).is_some());
+
 		if attached {
 			self.workspace.closing_pages.insert(id.to_owned());
 		} else {
 			self.workspace.pages.retain(|page| page != id);
 			self.workspace.closing_pages.remove(id);
 		}
-
 		if self.conversation_page().as_deref() == Some(id)
 			&& let Some(root) = self
 				.snapshot
@@ -451,18 +468,7 @@ impl AgentSurface {
 		let is_tab = id.starts_with("page-");
 		let is_tree = id.starts_with("agent-open-") || id.starts_with("native-agent-open-");
 		let is_event = id.starts_with("event-");
-		let is_prompt = id.starts_with("prompt-")
-			|| id.starts_with("saved-prompt-")
-			|| id.starts_with("discard-prompt-");
-		let active = if is_tab {
-			self.conversation_page().as_deref() == id.strip_prefix("page-")
-		} else if let Some(work) = id.strip_prefix("sidebar-") {
-			self.selected.as_deref() == Some(work)
-		} else if id == "agent-home" {
-			self.selected == self.root_id()
-		} else {
-			false
-		};
+		let (is_prompt, active) = self.classify_workspace_action(&id, is_tab);
 		let accessible = action_accessible_label(&id, &label);
 		let icon = action_icon(&id);
 		let restores_focus = id.starts_with("graph-usage-");
@@ -512,7 +518,9 @@ impl AgentSurface {
 						if is_tree || is_tab {
 							cx.stop_propagation();
 						}
+
 						action(s, cx);
+
 						if restores_focus {
 							restore_shell_focus(window, cx);
 						}
@@ -522,9 +530,11 @@ impl AgentSurface {
 							&& ["enter", "space"].contains(&event.keystroke.key.as_str())
 						{
 							keyboard(s, cx);
+
 							if restores_focus {
 								restore_shell_focus(window, cx);
 							}
+
 							cx.stop_propagation();
 						}
 					}))
@@ -568,6 +578,23 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
+	fn classify_workspace_action(&self, id: &String, is_tab: bool) -> (bool, bool) {
+		let is_prompt = id.starts_with("prompt-")
+			|| id.starts_with("saved-prompt-")
+			|| id.starts_with("discard-prompt-");
+		let active = if is_tab {
+			self.conversation_page().as_deref() == id.strip_prefix("page-")
+		} else if let Some(work) = id.strip_prefix("sidebar-") {
+			self.selected.as_deref() == Some(work)
+		} else if *id == "agent-home" {
+			self.selected == self.root_id()
+		} else {
+			false
+		};
+
+		(is_prompt, active)
+	}
+
 	pub(super) fn workspace_button(
 		&self,
 		id: String,
@@ -577,12 +604,14 @@ impl AgentSurface {
 	) -> AnyElement {
 		let action = Rc::new(action);
 		let click = action.clone();
+
 		ui_theme::settings_button(id, label)
 			.text_color(ui_theme::rgb(BLUE))
 			.on_click(cx.listener(move |s, _, _, cx| click(s, cx)))
 			.on_key_down(cx.listener(move |s, event: &KeyDownEvent, _, cx| {
 				if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
 					action(s, cx);
+
 					cx.stop_propagation();
 				}
 			}))
@@ -677,13 +706,14 @@ impl AgentSurface {
 		self.snapshot.as_ref().is_some_and(|s| s.connection_initializing)
 	}
 
-	pub(super) fn missing_chat_folder(&self) -> Option<&decodex_protocol::MissingChatFolder> {
+	pub(super) fn missing_chat_folder(&self) -> Option<&MissingChatFolder> {
 		let (owner, AgentHistoryResult::Available { missing_folder: Some(missing), .. }) =
 			self.history.as_ref()?
 		else {
 			return None;
 		};
 		let item = self.conversation_record(owner)?;
+
 		(self.selected.as_ref() == Some(owner)
 			&& item.codex_thread_id.as_deref() == Some(missing.thread_id.as_str())
 			&& item.dispatch_state == AgentDispatchStateDto::Idle
@@ -695,6 +725,7 @@ impl AgentSurface {
 		if let LoadState::AccountQuotaRecovery(recovery) = self.displayed_load_state() {
 			return Some(quota_recovery_message(*recovery));
 		}
+
 		if self.native_agents.selected.is_some() {
 			return match self.native_agents.connection {
 				NativeConnection::ParentManaged => Some(PARENT_MANAGED_MESSAGE),
@@ -707,7 +738,7 @@ impl AgentSurface {
 			return Some(ARCHIVED_MESSAGE);
 		}
 		if self.uncertain {
-			return Some(super::DELIVERY_UNCONFIRMED);
+			return Some(DELIVERY_UNCONFIRMED);
 		}
 		if matches!(self.displayed_load_state(), LoadState::Unavailable | LoadState::Stale) {
 			return Some("Service unavailable.");
@@ -840,18 +871,20 @@ impl AgentSurface {
 				.into_any_element(),
 			);
 		}
+
 		None
 	}
 
 	fn missing_folder_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
 		let missing = self.missing_chat_folder()?;
-		let choose = super::catalog_browser::quick_action(
+		let choose = catalog_browser::quick_action(
 			"restore-chat-folder".into(),
 			workspace_symbols::Symbol::NavigationFolder,
 			"Choose working folder".into(),
 			cx,
 			|s, _, cx| s.choose_chat_folder(cx),
 		);
+
 		Some(
 			ui_feedback::locked_composer_row(
 				"conversation-unavailable",
@@ -890,6 +923,7 @@ impl AgentSurface {
 		if self.waiting_for_reconnect() {
 			return self.waiting_connection_notice(cx);
 		}
+
 		if let LoadState::AccountQuotaRecovery(recovery) = self.displayed_load_state() {
 			return connection_recovery_notice(
 				quota_recovery_message(*recovery),
@@ -902,10 +936,10 @@ impl AgentSurface {
 		if let Some(notice) = self.provider_connection_notice(cx) {
 			return notice;
 		}
-
 		if let Some(notice) = self.missing_folder_notice(cx) {
 			return notice;
 		}
+
 		if reason == PARENT_MANAGED_MESSAGE {
 			return ui_feedback::read_only_row(
 				"conversation-unavailable",
@@ -994,6 +1028,10 @@ impl AgentSurface {
 			)
 		});
 
+		self.render_connection_detail(detail, row)
+	}
+
+	fn render_connection_detail(&self, detail: Option<&str>, row: Stateful<Div>) -> AnyElement {
 		gpui::div()
 			.w_full()
 			.flex()
@@ -1144,21 +1182,12 @@ impl AgentSurface {
 					gpui::div().child(self.details(snapshot, work, cx))
 				};
 
-				transcript = transcript.child(
-					self.anchored_native_content(conversation_column(content).into_any_element()),
-				);
+				transcript = transcript.child(self.anchored_native_content(
+					workspace_size::conversation_column(content).into_any_element(),
+				));
 			}
 		} else if self.snapshot.is_none() {
-			transcript = transcript.child(
-				conversation_column(gpui::div().h_full().child(ui_loading::conversation(
-					if matches!(self.state, LoadState::Unavailable | LoadState::Stale) {
-						"Connecting to workspace"
-					} else {
-						"Loading workspace"
-					},
-				)))
-				.h_full(),
-			);
+			transcript = self.append_transcript_footer(transcript);
 		} else {
 			transcript = transcript.child(self.workspace_welcome(window, cx));
 		}
@@ -1166,7 +1195,7 @@ impl AgentSurface {
 		let fill_owner = cx.entity().downgrade();
 		let fill_key = self.selected.clone();
 		// Measure after layout, including folded process rows and the composer inset.
-		let fill_viewport = move |_: Vec<Bounds<Pixels>>, _: &mut Window, cx: &mut App| {
+		let fill_viewport = move |_: Vec<gpui::Bounds<Pixels>>, _: &mut Window, cx: &mut App| {
 			let Some(entity) = fill_owner.upgrade() else {
 				return;
 			};
@@ -1203,6 +1232,23 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
+	fn append_transcript_footer(&mut self, mut transcript: Stateful<Div>) -> Stateful<Div> {
+		transcript = transcript.child(
+			workspace_size::conversation_column(gpui::div().h_full().child(
+				ui_loading::conversation(
+					if matches!(self.state, LoadState::Unavailable | LoadState::Stale) {
+						"Connecting to workspace"
+					} else {
+						"Loading workspace"
+					},
+				),
+			))
+			.h_full(),
+		);
+
+		transcript
+	}
+
 	fn conversation_start_visible(&self, work: &AgentWorkItemDto, cx: &mut Context<Self>) -> bool {
 		work.codex_thread_id.is_none()
 			&& !self.selected_is_archived()
@@ -1228,6 +1274,7 @@ impl AgentSurface {
 		let personal =
 			self.selected.as_deref().is_some_and(|id| self.is_assistant_conversation(id));
 		let heading = if personal { "What’s next?" } else { "What would you like to do?" };
+
 		gpui::div()
 			.debug_selector(|| "conversation-start".into())
 			.h_full()
@@ -1253,7 +1300,7 @@ impl AgentSurface {
 						.child(self.workspace_choices(true, cx)),
 				)
 			})
-			.map(conversation_column)
+			.map(crate::shell::agent_surface::workspace_size::conversation_column)
 			.h_full()
 			.flex_1()
 			.into_any_element()
@@ -1265,27 +1312,29 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		self.poll_native_agents(cx);
+
 		let connecting = self.workspace_connecting();
+
 		if connecting || self.workspace.browsing {
 			self.hide_latest_button(window, cx);
 		}
 
 		self.workspace.arrival.observe(!connecting);
+
 		if !connecting && self.snapshot.is_some() {
 			static FIRST_READY: std::sync::Once = std::sync::Once::new();
-			FIRST_READY.call_once(|| crate::frame_trace::startup_milestone("workspace-ready"));
-		}
 
+			FIRST_READY.call_once(|| frame_trace::startup_milestone("workspace-ready"));
+		}
 		if self.workspace.arrival.progress(0.04) < 1. && !connecting {
 			ui_motion::request_frame(window, cx);
 		}
 		if connecting {
-			use crate::shell::Destination;
 			let recovery = match self.displayed_load_state() {
 				LoadState::Unavailable | LoadState::Stale =>
-					Some(("Could not connect to Codex.", Destination::Health)),
+					Some(("Could not connect to Codex.", crate::shell::Destination::Health)),
 				LoadState::AccountQuotaRecovery(recovery) =>
-					Some((quota_recovery_message(*recovery), Destination::Accounts)),
+					Some((quota_recovery_message(*recovery), crate::shell::Destination::Accounts)),
 				_ => None,
 			};
 
@@ -1312,7 +1361,9 @@ impl AgentSurface {
 		}
 
 		self.begin_panel_frame(window, cx);
+
 		let wide = f32::from(window.viewport_size().width) > 1_000.0;
+
 		if self.automations_visible() {
 			let sidebar = self.workspace_sidebar_width(window);
 			let width = (f32::from(window.viewport_size().width)
@@ -1326,8 +1377,10 @@ impl AgentSurface {
 				.min_h_0()
 				.child(self.workspace_focus_region(None, cx))
 				.child(self.render_automations(gpui::px(width), cx));
+
 			return self.workspace_frame(automations.into_any_element(), wide, window, cx);
 		}
+
 		self.observe_visible_output(cx);
 		self.prepare_workspace_history(window, cx);
 		self.sync_side_chat_family(cx);
@@ -1392,7 +1445,7 @@ impl AgentSurface {
 					.debug_selector(|| "conversation-header".into())
 					.opacity(self.workspace.arrival.progress(0.04))
 					.border_b_1()
-					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+					.border_color(ui_theme::rgba(PANEL_DIVIDER))
 					.gap_2()
 					.h(typography::control_height(CONVERSATION_HEADER_HEIGHT))
 					.flex_none()
@@ -1472,7 +1525,7 @@ impl AgentSurface {
 				.absolute()
 				.inset_0(),
 			)
-			.map(conversation_column)
+			.map(crate::shell::agent_surface::workspace_size::conversation_column)
 			.absolute()
 			.left_0()
 			.bottom_0()
@@ -1491,6 +1544,7 @@ impl AgentSurface {
 			|_, _, _| (),
 			move |bounds, _, window, _| {
 				let visible = bounds.intersect(&window.content_mask().bounds);
+
 				window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
 					if phase == DispatchPhase::Capture && visible.contains(&event.position) {
 						let _ = owner.update(cx, |s, cx| {
@@ -1576,8 +1630,7 @@ impl AgentSurface {
 						.w_full(),
 				)
 			});
-
-		let content_viewport = ui_motion::Viewport::from_bounds(self.workspace_content_clip(
+		let content_viewport = Viewport::from_bounds(self.workspace_content_clip(
 			gpui::Bounds::new(gpui::point(gpui::px(0.), gpui::px(0.)), window.viewport_size()),
 			window,
 		));
@@ -1608,8 +1661,8 @@ impl AgentSurface {
 		} else {
 			graph_height
 		};
-
 		let automations = self.automations_visible();
+
 		if !automations {
 			self.update_graph_inset(graph_width - 24., (graph_height - 54.).max(0.));
 		}
@@ -1638,7 +1691,8 @@ impl AgentSurface {
 			.child(center);
 		let navigation_preview = self.navigation_preview_edge(window).map(|edge| {
 			let viewport = window.viewport_size();
-			ui_motion::Viewport::from_bounds(gpui::Bounds::new(
+
+			Viewport::from_bounds(gpui::Bounds::new(
 				gpui::point(edge, gpui::px(0.)),
 				gpui::size((viewport.width - edge).max(gpui::px(0.)), viewport.height),
 			))
@@ -1804,13 +1858,11 @@ impl AgentSurface {
 			.justify_center()
 			.items_center()
 			.pb(gpui::px(90.0))
-			.child(crate::ui_working::Welcome {
-				key: self.conversation_page().unwrap_or_else(|| "new".into()),
-			})
+			.child(Welcome { key: self.conversation_page().unwrap_or_else(|| "new".into()) })
 			.child(self.conversation_activity(cx))
 			.children(self.local_message_cards(cx))
 			.child(gpui::div().w_full().child(self.render_composer(window, cx)))
-			.map(conversation_column)
+			.map(crate::shell::agent_surface::workspace_size::conversation_column)
 			.h_full()
 			.into_any_element()
 	}
@@ -1859,7 +1911,7 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
-	pub(super) fn agent_conversation_label(&self, agent: &decodex_protocol::work::Agent) -> String {
+	pub(super) fn agent_conversation_label(&self, agent: &Agent) -> String {
 		self.conversation_record(&agent.id)
 			.map(|work| self.conversation_label(work))
 			.unwrap_or_else(|| agent.name.clone())
@@ -1867,6 +1919,7 @@ impl AgentSurface {
 
 	pub(super) fn conversation_label(&self, work: &AgentWorkItemDto) -> String {
 		let snapshot = self.workspace.archives.snapshot_for(&work.id).or(self.snapshot.as_ref());
+
 		Self::conversation_label_in(snapshot, work)
 	}
 
@@ -2229,52 +2282,34 @@ impl AgentSurface {
 #[cfg(any(test, feature = "visual-capture"))]
 impl AgentSurface {
 	pub(crate) fn visual_workspace_page(&mut self, page: &str, cx: &mut Context<Self>) {
-		if page == "process" {
-			self.visual_process_page(cx);
-			return;
-		}
-		if matches!(page, "cost" | "cost-estimated" | "cost-unknown") {
-			self.visual_workspace_page("markdown", cx);
-			self.visual_conversation_cost(page);
-			return;
-		}
-		if page == "deliveries" {
-			self.visual_delivery_fixture(cx);
-
-			return;
-		}
-		if page == "attachments" {
-			self.visual_workspace_page("markdown", cx);
-
-			self.composer_menu = Some("attachments");
-
-			return;
-		}
-		if page == "activity" || page == "activity-collapsed" {
-			self.visual_progress_fixture(page == "activity", cx);
-
-			return;
-		}
-		if ["composer", "composer-menu", "composer-effort", "speed-fallback", "speed-fallback-menu"]
-			.contains(&page)
-		{
-			self.visual_composer_page(page, cx);
-
-			return;
-		}
-		if ["questions", "approval", "live", "hierarchy"].contains(&page) {
-			self.visual_functional_page(page, cx);
-
-			return;
-		}
-
 		match page {
+			"process" => self.visual_process_page(cx),
+			"cost" | "cost-estimated" | "cost-unknown" => {
+				self.visual_workspace_page("markdown", cx);
+				self.visual_conversation_cost(page);
+			},
+			"deliveries" => self.visual_delivery_fixture(cx),
+			"attachments" => {
+				self.visual_workspace_page("markdown", cx);
+
+				self.composer_menu = Some("attachments");
+			},
+			"activity" | "activity-collapsed" =>
+				self.visual_progress_fixture(page == "activity", cx),
+			"composer"
+			| "composer-menu"
+			| "composer-effort"
+			| "speed-fallback"
+			| "speed-fallback-menu" => self.visual_composer_page(page, cx),
+			"questions" | "approval" | "live" | "hierarchy" =>
+				self.visual_functional_page(page, cx),
 			"side-chat-error" => {
 				let root = std::env::var_os("DECODEX_VISUAL_PROMPT_ROOT")
 					.expect("isolated prompt fixture root");
 				let profile =
 					decodex_protocol::ClientProfile::load(std::path::Path::new(&root), None)
 						.expect("fixture profile");
+
 				self.visual_side_chat_failure(profile, cx);
 			},
 			"side-chat-tabs" => self.visual_side_chat_tabs("agent", cx),
@@ -2358,7 +2393,9 @@ impl AgentSurface {
 
 	fn visual_side_chat_titles(&mut self, cx: &mut Context<Self>) {
 		self.visual_side_chat_tabs("agent", cx);
+
 		let titles = &mut self.snapshot.as_mut().expect("fixture snapshot").conversation_titles;
+
 		for (thread, title) in [
 			("source-agent", "Improve Sidechat"),
 			("native-side-one", "Design automatic conversation titles"),
@@ -2439,7 +2476,7 @@ impl AgentSurface {
 		self.visual_workspace_page("markdown", cx);
 		self.composer.update(cx, |input,cx|input.set_content("Review the interface and simplify the controls.\nKeep the glass material and check keyboard navigation.",cx));
 
-		self.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+		self.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 			models: ["gpt-6-astra", "gpt-5.6-sol"]
 				.into_iter()
 				.map(|name| decodex_protocol::AgentModelDto {
@@ -2464,9 +2501,10 @@ impl AgentSurface {
 				.collect(),
 			memory_enabled: None,
 		});
+
 		if matches!(page, "speed-fallback" | "speed-fallback-menu") {
 			if let Some(decodex_protocol::AgentCapabilitiesResult::Available { models, .. }) =
-				&mut self.capabilities
+				&mut self.capabilities.value
 			{
 				for model in models {
 					model.service_tiers.push(decodex_protocol::AgentServiceTierDto {
@@ -2476,14 +2514,16 @@ impl AgentSurface {
 					});
 				}
 			}
+
 			self.model.update(cx, |input, cx| input.set_content("gpt-6-astra", cx));
 			self.mark_model_intent(cx);
+
 			self.service_tier = Some(
 				decodex_protocol::ServiceTier::new("ultrafast").expect("built-in Ultrafast tier"),
 			);
+
 			self.mark_tier_intent();
 		}
-
 		if matches!(page, "composer-menu" | "composer-effort" | "speed-fallback-menu") {
 			self.composer_menu = Some("model");
 			self.composer_menu_content = Some("model");
@@ -2555,7 +2595,24 @@ impl AgentSurface {
 			.collect(),
 			pending_events: vec![],
 		})));
+		self.populate_visual_conversation();
 
+		// The original workspace scenes use two open, equally sized sidebars.
+		self.workspace.agent_tree_visible = true;
+
+		self.workspace.right_slot_motion.replace(None);
+		self.workspace.right_content_motion.replace(None);
+
+		self.workspace.pages = vec!["verify".into()];
+		self.workspace.graph_scope = Some("release".into());
+		self.workspace.graph_selected = Some("verify".into());
+
+		self.timeline.cache.insert("verify".into(),AgentHistoryResult::Available{missing_folder:None,questions:vec![],expired_question_ids:vec![],questions_truncated:false,questions_recovering:false,misalignment:None,usage: None,entries:vec![crate::shell::agent_surface::AgentHistoryEntryDto{native_source:None,receipt: None, turn_id: None, weather:Vec::new(), activity: None,usage: None,duration_ms: None,id:100,kind:"assistant".into(),text:"Checking that existing sessions reopen without another sign-in. Fresh-install verification is still running.".into(),created_at_micros:1_789_481_040_000_000}],has_more:false,next_before:None,live:vec![]});
+		cx.notify();
+	}
+
+	#[cfg(any(test, feature = "visual-capture"))]
+	fn populate_visual_conversation(&mut self) {
 		let messages = [
 			("user", "Get September ready to ship. Simplify sign-in and improve startup."),
 			(
@@ -2606,16 +2663,6 @@ impl AgentSurface {
 
 		self.history = Some(("agent".into(), history));
 		self.selected = Some("agent".into());
-		// The original workspace scenes use two open, equally sized sidebars.
-		self.workspace.agent_tree_visible = true;
-		self.workspace.right_slot_motion.replace(None);
-		self.workspace.right_content_motion.replace(None);
-		self.workspace.pages = vec!["verify".into()];
-		self.workspace.graph_scope = Some("release".into());
-		self.workspace.graph_selected = Some("verify".into());
-
-		self.timeline.cache.insert("verify".into(),AgentHistoryResult::Available{missing_folder:None,questions:vec![],expired_question_ids:vec![],questions_truncated:false,questions_recovering:false,misalignment:None,usage: None,entries:vec![crate::shell::agent_surface::AgentHistoryEntryDto{native_source:None,receipt: None, turn_id: None, weather:Vec::new(), activity: None,usage: None,duration_ms: None,id:100,kind:"assistant".into(),text:"Checking that existing sessions reopen without another sign-in. Fresh-install verification is still running.".into(),created_at_micros:1_789_481_040_000_000}],has_more:false,next_before:None,live:vec![]});
-		cx.notify();
 	}
 }
 
@@ -2718,7 +2765,7 @@ impl AgentSurface {
 		}
 
 		if self.uncertain {
-			Some(Feedback::warning(super::DELIVERY_UNCONFIRMED))
+			Some(Feedback::warning(DELIVERY_UNCONFIRMED))
 		} else if let Some(notice) = self.draft_storage_notice() {
 			Some(Feedback::error(notice))
 		} else if self.selected.as_deref().is_some_and(|id| self.thread_in_use(id)) {
@@ -2831,6 +2878,33 @@ pub(super) fn restore_shell_focus(window: &mut Window, cx: &mut App) {
 	}
 }
 
+pub(super) fn connection_settings_action(destination: crate::shell::Destination) -> AnyElement {
+	let (id, label) = if destination == crate::shell::Destination::Accounts {
+		("connection-open-accounts", "Open Accounts")
+	} else {
+		("connection-open-diagnostics", "Open Diagnostics")
+	};
+
+	ui_theme::settings_button(id, label)
+		.text_color(crate::ui_theme::rgb(BLUE))
+		.on_click(move |_, window, cx| open_connection_settings(destination, window, cx))
+		.on_key_down(move |event: &KeyDownEvent, window, cx| {
+			if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
+				open_connection_settings(destination, window, cx);
+
+				cx.stop_propagation();
+			}
+		})
+		.into_any_element()
+}
+
+pub(super) fn quota_recovery_message(recovery: AgentAccountQuotaRecovery) -> &'static str {
+	match recovery {
+		AgentAccountQuotaRecovery::Unavailable => "Could not verify the account’s usage limits.",
+		AgentAccountQuotaRecovery::Exhausted => "The account has reached its usage limit.",
+	}
+}
+
 fn action_accessible_label(id: &str, label: &str) -> String {
 	if id.starts_with("attention-") {
 		format!("{label} pending decisions (open next)")
@@ -2879,33 +2953,6 @@ fn connection_recovery_notice(
 	.max_w(gpui::px(CONVERSATION_WIDTH))
 	.child(connection_settings_action(destination))
 	.into_any_element()
-}
-
-pub(super) fn connection_settings_action(destination: crate::shell::Destination) -> AnyElement {
-	let (id, label) = if destination == crate::shell::Destination::Accounts {
-		("connection-open-accounts", "Open Accounts")
-	} else {
-		("connection-open-diagnostics", "Open Diagnostics")
-	};
-
-	ui_theme::settings_button(id, label)
-		.text_color(crate::ui_theme::rgb(BLUE))
-		.on_click(move |_, window, cx| open_connection_settings(destination, window, cx))
-		.on_key_down(move |event: &KeyDownEvent, window, cx| {
-			if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
-				open_connection_settings(destination, window, cx);
-
-				cx.stop_propagation();
-			}
-		})
-		.into_any_element()
-}
-
-pub(super) fn quota_recovery_message(recovery: AgentAccountQuotaRecovery) -> &'static str {
-	match recovery {
-		AgentAccountQuotaRecovery::Unavailable => "Could not verify the account’s usage limits.",
-		AgentAccountQuotaRecovery::Exhausted => "The account has reached its usage limit.",
-	}
 }
 
 fn account_connection_message(detail: &str) -> Option<&'static str> {
@@ -2978,13 +3025,21 @@ mod tests {
 	use gpui::{AppContext as _, Focusable as _, Render, prelude::InteractiveElement as _};
 
 	use crate::{
-		shell::agent_surface::workspace::{
-			AgentHistoryResult, AgentSurface, Context, ConversationWorkingDirectory, IntoElement,
-			LoadState, Window, graph,
+		shell,
+		shell::agent_surface::{
+			PendingCommand,
+			drafts::tests,
+			workspace::{
+				AgentHistoryResult, AgentSurface, Context, ConversationWorkingDirectory,
+				IntoElement, LoadState, Window, graph,
+			},
 		},
 		ui_frame,
 	};
-	use decodex_protocol::AgentWorkKindDto;
+	use decodex_protocol::{
+		AgentActionDto, AgentWorkKindDto, DesktopMessage, DesktopMessageState, EntityId,
+		HistoryText, IdempotencyKey,
+	};
 
 	struct ActionView(gpui::Entity<AgentSurface>);
 	impl Render for ActionView {
@@ -3010,7 +3065,7 @@ mod tests {
 
 			gpui::div().track_focus(&self.focus).on_action(
 				move |action: &crate::shell::ToggleContentFullscreen, _, cx| {
-					crate::shell::forward_shell_action(parent, action, cx);
+					shell::forward_shell_action(parent, action, cx);
 				},
 			)
 		}
@@ -3020,13 +3075,7 @@ mod tests {
 	fn conversation_start_yields_to_messages_and_keeps_project_choice_in_new_agent(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use super::super::PendingCommand;
-		use decodex_protocol::{
-			AgentActionDto, DesktopMessage, DesktopMessageState, EntityId, HistoryText,
-			IdempotencyKey,
-		};
-
-		let (_root, profile, _) = super::super::drafts::tests::profiles();
+		let (_root, profile, _) = tests::profiles();
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
@@ -3042,8 +3091,10 @@ mod tests {
 
 			entries.clear();
 			cx.notify();
+
 			input
 		});
+
 		visual.update(ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("conversation-start-heading").is_some());
@@ -3072,8 +3123,10 @@ mod tests {
 			if let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history {
 				entries.push(input.clone());
 			}
+
 			cx.notify();
 		});
+
 		visual.update(ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("conversation-start-heading").is_none());
@@ -3084,6 +3137,7 @@ mod tests {
 				if let Some((_, AgentHistoryResult::Available { entries, .. })) = &mut s.history {
 					entries.clear();
 				}
+
 				s.stage_message(
 					&IdempotencyKey::new("retained-input").unwrap(),
 					DesktopMessage {
@@ -3103,6 +3157,7 @@ mod tests {
 				.unwrap();
 				cx.notify();
 			});
+
 			visual.update(ui_frame::draw_current_frame);
 
 			assert!(visual.debug_bounds("conversation-start-heading").is_none());
@@ -3112,8 +3167,10 @@ mod tests {
 		surface.update(visual, |s, cx| {
 			s.workspace.new_conversation = Some("new-agent".into());
 			s.selected = s.workspace.new_conversation.clone();
+
 			cx.notify();
 		});
+
 		visual.update(ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("conversation-start-heading").is_some());
@@ -3138,6 +3195,7 @@ mod tests {
 		});
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let parent = visual.update(|window, _| window.window_handle());
 		let mut child_context = visual.cx.clone();
 		let (_, child) = child_context.add_window_view(move |window, cx| {
@@ -3162,8 +3220,8 @@ mod tests {
 
 				window.focus(&detached, cx);
 			});
-			child.simulate_keystrokes("shift-escape");
 
+			child.simulate_keystrokes("shift-escape");
 			visual.run_until_parked();
 			visual.update(crate::ui_frame::draw_frame);
 			agent.read_with(visual, |s, cx| {
@@ -3277,7 +3335,9 @@ mod tests {
 		let close = visual.debug_bounds("graph-close").unwrap();
 
 		assert_eq!(dock.right(), close.left());
+
 		let find = visual.debug_bounds("conversation-find-open").unwrap();
+
 		assert_eq!(chat.left() - find.right(), gpui::px(crate::ui_theme::ACTION_GROUP_GAP));
 		assert_eq!(group.right(), close.right(), "no extra outer frame gutter");
 
@@ -3440,10 +3500,13 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		surface.update(visual, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.sidebar_visible = false;
 			s.workspace.agent_tree_visible = false;
+
 			let agent = s
 				.snapshot
 				.as_mut()
@@ -3452,11 +3515,14 @@ mod tests {
 				.iter_mut()
 				.find(|w| w.id == "agent")
 				.unwrap();
+
 			agent.codex_thread_id = Some("thread".into());
+
 			let Some((_, AgentHistoryResult::Available { missing_folder, .. })) = &mut s.history
 			else {
 				panic!("fixture history");
 			};
+
 			*missing_folder = Some(Box::new(decodex_protocol::MissingChatFolder {
 				thread_id: decodex_protocol::EntityId::new("thread").unwrap(),
 				cwd: ConversationWorkingDirectory::new(format!(
@@ -3465,16 +3531,19 @@ mod tests {
 				))
 				.unwrap(),
 			}));
+
 			cx.notify();
 		});
 
-		for width in [1180., 440.] {
+		for width in [1_180., 440.] {
 			visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(850.)));
 			visual.update(ui_frame::draw_frame);
+
 			let bar = visual.debug_bounds("agent-composer").unwrap();
 			let path = visual.debug_bounds("composer-folder-path").unwrap();
 			let lock = visual.debug_bounds("composer-input-lock").unwrap();
 			let choose = visual.debug_bounds("restore-chat-folder").unwrap();
+
 			assert!((path.center().x - bar.center().x).abs() <= gpui::px(1.));
 			assert_eq!(lock.size, choose.size);
 			assert!((choose.center().y - bar.center().y).abs() <= gpui::px(1.));
@@ -3526,6 +3595,7 @@ mod tests {
 
 			entries.last_mut().unwrap().text =
 				"Agent process requires recovery: SelectWorkingDirectory".into();
+
 			assert_eq!(
 				s.composer_unavailable_reason(),
 				Some("Working folder is unavailable. Restore it to continue.")
@@ -3840,10 +3910,11 @@ mod tests {
 
 		surface.update(visual, |s, cx| {
 			let reader_was_open = s.workspace.agent_tree_visible;
+
 			s.visual_workspace_fixture(cx);
+
 			s.workspace.agent_tree_visible = reader_was_open;
 			s.workspace.graph_visible = false;
-
 			s.state = LoadState::Loading;
 
 			cx.notify();
@@ -3993,6 +4064,7 @@ mod tests {
 
 		let composer = visual.debug_bounds("agent-composer").unwrap();
 		let notice = visual.debug_bounds("conversation-unavailable").unwrap();
+
 		assert!(notice.top() >= composer.top(), "status belongs to the disabled composer");
 		assert!(notice.bottom() <= composer.bottom());
 		assert!(

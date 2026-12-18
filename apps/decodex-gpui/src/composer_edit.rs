@@ -2,12 +2,12 @@
 use std::time::{Duration, Instant};
 
 use crate::composer_input::{
-	ComposerInput, Context, DeleteToEndOfParagraph, InsertNewlineBeforeCaret, InsertTab,
-	PasteDeletedText, Range, Redo, Transpose, Undo, Window, next_boundary, previous_boundary,
+	self, ComposerInput, Context, DeleteToEndOfParagraph, InsertNewlineBeforeCaret, InsertTab,
+	PasteDeletedText, Range, Redo, Transpose, Undo, Window,
 };
 use decodex_protocol::PromptDraft;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum EditGroup {
 	Typing,
 	Backspace,
@@ -46,13 +46,17 @@ impl ComposerInput {
 	pub(super) fn checkpoint(&mut self, edit: &Edit) {
 		if self.marked_range.is_some() {
 			self.edit_group = None;
+
 			return;
 		}
 
 		let previous = self.edit_group.take();
+
 		if let Edit::Group(kind) = edit {
 			let now = Instant::now();
+
 			self.edit_group = Some((*kind, now));
+
 			if previous.is_some_and(|(previous_kind, at)| {
 				previous_kind == *kind && now.duration_since(at) <= Duration::from_secs(1)
 			}) {
@@ -109,8 +113,10 @@ impl ComposerInput {
 		cx: &mut Context<Self>,
 	) {
 		let mut range = self.replacement_range(None);
+
 		if range.is_empty() {
 			let remaining = &self.content[range.start..];
+
 			range.end += match remaining.find('\n') {
 				Some(0) => 1,
 				Some(end) => end,
@@ -120,17 +126,20 @@ impl ComposerInput {
 		if range.is_empty() {
 			return;
 		}
+
 		let copy =
 			(!self.secret && !self.is_composing()).then(|| self.content[range.clone()].to_owned());
 		let append = self.edit_group.is_some_and(|(kind, at)| {
 			kind == EditGroup::Kill && at.elapsed() <= Duration::from_secs(1)
 		});
+
 		if self.replace_bytes(range, "", Edit::Group(EditGroup::Kill), cx)
 			&& let Some(copy) = copy
 		{
 			if !append {
 				self.deleted_text.clear();
 			}
+
 			self.deleted_text.push_str(&copy);
 		}
 	}
@@ -143,6 +152,7 @@ impl ComposerInput {
 	) {
 		if !self.secret && !self.deleted_text.is_empty() {
 			let text = self.deleted_text.clone();
+
 			self.replace_bytes(self.replacement_range(None), &text, Edit::Replace, cx);
 		}
 	}
@@ -151,17 +161,20 @@ impl ComposerInput {
 		if !self.selected_range.is_empty() || self.is_composing() {
 			return;
 		}
+
 		let cursor = self.cursor_offset();
 		let (middle, end) =
 			if cursor == self.content.len() || self.content[cursor..].starts_with('\n') {
-				(previous_boundary(&self.content, cursor), cursor)
+				(composer_input::previous_boundary(&self.content, cursor), cursor)
 			} else {
-				(cursor, next_boundary(&self.content, cursor))
+				(cursor, composer_input::next_boundary(&self.content, cursor))
 			};
-		let start = previous_boundary(&self.content, middle);
+		let start = composer_input::previous_boundary(&self.content, middle);
+
 		if start < middle {
 			let replacement =
 				format!("{}{}", &self.content[middle..end], &self.content[start..middle]);
+
 			self.replace_bytes(start..end, &replacement, Edit::Replace, cx);
 		}
 	}
@@ -175,6 +188,7 @@ impl ComposerInput {
 		if self.appearance.multiline() {
 			let range = self.replacement_range(None);
 			let start = range.start;
+
 			if self.replace_bytes(range, "\n", Edit::Replace, cx) {
 				self.move_to(start, cx);
 			}

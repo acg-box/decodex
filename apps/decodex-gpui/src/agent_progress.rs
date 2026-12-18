@@ -1,5 +1,4 @@
 //! Compact, expandable native execution receipts in the continuous conversation.
-use crate::ui_theme::typography;
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, KeyDownEvent};
@@ -11,7 +10,8 @@ use crate::{
 		SmoothControl, StatefulInteractiveElement, Styled, native_timeline, ui_theme::TEXT_MUTED,
 		voice::history,
 	},
-	ui_feedback, ui_motion, ui_theme,
+	ui_feedback, ui_motion,
+	ui_theme::{self, typography},
 };
 use decodex_protocol::{AgentActivityDto, AgentHistoryEntryDto};
 
@@ -383,11 +383,8 @@ mod tests {
 		// The GPUI window can already have rendered during fixture setup. Presence tests
 		// verify the entry delay with an explicit clock.
 		visual.executor().advance_clock(std::time::Duration::from_millis(270));
-
 		visual.update(crate::ui_frame::draw_frame);
-
 		visual.executor().advance_clock(std::time::Duration::from_millis(220));
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("conversation-activity-status").is_some());
@@ -410,7 +407,6 @@ mod tests {
 		);
 
 		visual.executor().advance_clock(std::time::Duration::from_millis(220));
-
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("conversation-activity-status").is_none());

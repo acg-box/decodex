@@ -1,5 +1,6 @@
 //! Qualify tool-owned context through the installed native process and retained bridge.
 use std::{
+	collections::BTreeSet,
 	env, fs,
 	panic::AssertUnwindSafe,
 	sync::{Mutex, atomic::AtomicUsize},
@@ -14,8 +15,11 @@ use crate::{
 	},
 	agent::{AgentConfig, AgentCoordinator, timeline::metrics},
 };
-use decodex_core::DecodexRoot;
-use decodex_database::{AgentDispatchState, SqliteStore};
+use decodex_core::{
+	DecodexRoot,
+	assistant::{AssistantCommand, AssistantSettings, RagflowConnection},
+};
+use decodex_database::{AgentDispatchState, AgentStoreSnapshot, SqliteStore};
 use decodex_protocol::AgentTimelineContent;
 
 const EXTERNAL: &str = "External fixture result, not a user instruction.";
@@ -90,6 +94,7 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 			let mut frames = vec![
 				serde_json::json!({"type":"response.created","response":{"id":format!("reconnect-{serial}")}}),
 			];
+
 			// Close the first SSE response before its terminal event.
 			if serial > 0 {
 				frames.extend([
@@ -97,10 +102,13 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 					serde_json::json!({"type":"response.completed","response":{"id":format!("reconnect-{serial}"),"usage":{"input_tokens":100,"output_tokens":3,"total_tokens":103}}}),
 				]);
 			}
+
 			frames
 		},
 	));
+
 	fs::write(home.path().join("config.toml"), format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\ncli_auth_credentials_store=\"file\"\n[features]\nenable_request_compression=false\n[model_providers.fixture]\nname=\"Local stream recovery\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\nstream_max_retries=2\nrequest_max_retries=0\n")).unwrap();
+
 	let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("state")).unwrap();
 
 	root.paths().ensure_layout().unwrap();
@@ -112,6 +120,7 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
 	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(45), async {
 		agent.start_agent("agent", "Reply once after the local connection recovers.").await.unwrap();
+
 		let started = store.get_agent_work_item("agent".into()).await.unwrap();
 		let mut retries = 0;
 
@@ -126,13 +135,16 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 
 			if retry {
 				retries += 1;
+
 				let pending = store.get_agent_work_item("agent".into()).await.unwrap();
 
 				assert_eq!(pending.dispatch_state, AgentDispatchState::Running);
 				assert_eq!(pending.active_turn_id, started.active_turn_id);
 			}
+
 			if done { break; }
 		}
+
 		let completed = store.get_agent_work_item("agent".into()).await.unwrap();
 
 		assert_eq!(retries, 1);
@@ -144,6 +156,7 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 		agent.wake_pending().await.unwrap();
 
 		assert_eq!(requests.load(Ordering::Acquire), 2);
+
 		let bodies = bodies.lock().unwrap();
 		let metadata: Vec<Value> = bodies.iter().map(|body| serde_json::from_str(body["client_metadata"]["x-codex-turn-metadata"].as_str().unwrap()).unwrap()).collect();
 
@@ -155,6 +168,7 @@ async fn installed_native_stream_disconnect_recovers_the_same_turn_without_resen
 
 	drop(agent);
 	drop(session);
+
 	backend.abort();
 	result.expect("native stream recovery panicked").expect("native stream recovery timed out");
 }
@@ -266,6 +280,7 @@ async fn installed_native_tool_context_survives_restart_without_replay() {
 
 		for (work, thread, before) in histories {
 			assert_eq!(timeline(&reopened.client, &thread, &reopened_store, &work).await, before);
+
 			assert_task_summaries(&reopened.client, &thread, &work).await;
 		}
 
@@ -352,8 +367,10 @@ async fn timeline(
 async fn assert_task_summaries(client: &AppServerClient, thread: &str, work: &str) {
 	let summary = client.thread_history_summary(thread, 10).await.expect("native summary");
 	let mut assignments = Vec::new();
+
 	for turn in summary["turns"].as_array().expect("summary turns") {
 		let items = turn["items"].as_array().expect("turn items");
+
 		for (index, item) in items.iter().enumerate() {
 			if item["type"] == "functionCallOutput" {
 				assert_eq!(index, 0);
@@ -362,16 +379,20 @@ async fn assert_task_summaries(client: &AppServerClient, thread: &str, work: &st
 				assert_eq!(item["namespace"], "decodex");
 				assert_eq!(item["name"], "work_instruction");
 				assert_eq!(items.last().expect("final turn item")["type"], "agentMessage");
+
 				assignments.push(item["output"].as_str().expect("tool output text"));
 			}
 		}
 	}
+
 	if work == "worker" {
 		assert_eq!(assignments, [DELEGATED, FOLLOWUP]);
+
 		let metadata = client
 			.thread_read(serde_json::json!({"threadId":thread}))
 			.await
 			.expect("read thread after compaction");
+
 		assert_eq!(metadata["thread"]["preview"], DELEGATED);
 	} else {
 		assert!(assignments.is_empty(), "a wake is not a delegated assignment");
@@ -395,11 +416,13 @@ async fn checked_histories(
 
 		assert_tool_authority(work, &items);
 		assert_task_summaries(client, &thread, work).await;
-		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+
+		let AgentStoreSnapshot::Complete { assignment_previews, .. } =
 			store.read_agent_snapshot(100, 100, 100).await.expect("read agent state")
 		else {
 			panic!("snapshot")
 		};
+
 		assert_eq!(
 			assignment_previews.get(&thread).map(String::as_str),
 			(work == "worker").then_some(FOLLOWUP)
@@ -414,7 +437,6 @@ async fn checked_histories(
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated Assistant lifecycle qualification"]
 async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_isolated_memory() {
-	use decodex_core::assistant::{AssistantCommand, AssistantSettings, RagflowConnection};
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native binary");
 	let home = tempfile::tempdir().unwrap();
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -429,6 +451,7 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 		None,
 		|serial| serde_json::json!({"type":"message","role":"assistant","id":format!("assistant-answer-{serial}"),"content":[{"type":"output_text","text":"Recorded original user correction."}]}),
 	));
+
 	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"fixture\"\ncli_auth_credentials_store=\"file\"\n[features]\nmemories=true\nenable_request_compression=false\n[memories]\ngenerate_memories=false\n[model_providers.fixture]\nname=\"Assistant fixture\"\nbase_url=\"http://{address}\"\nwire_api=\"responses\"\nrequires_openai_auth=false\nsupports_websockets=false\n")).unwrap();
 	fs::create_dir(home.path().join("memories_v2")).unwrap();
 	fs::write(
@@ -436,54 +459,24 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 		"v1\nNATIVE_MEMORY_FIXTURE_SENTINEL\n",
 	)
 	.unwrap();
+
 	let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("state")).unwrap();
+
 	root.paths().ensure_layout().unwrap();
+
 	let store = SqliteStore::open(&root.paths()).unwrap();
 	let mut session = NativeSession::start(&binary, home.path());
 	let mut config =
 		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.path().display().to_string());
+
 	config.sandbox = "read-only".into();
 	config.approval_policy = serde_json::json!("never");
+
 	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
 	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(90), async {
-		let work = AgentCoordinator::new_conversation_work("assistant").expect("new Assistant");
-		store.create_assistant(work).await.expect("register the personal Assistant");
-		agent
-			.enqueue_user_message(
-				"assistant",
-				"first",
-				"Original user decision: inspect sources; do not publish.",
-			)
-			.await
-			.expect("queue the first Assistant message");
-		agent.wake_pending().await.expect("start the first Assistant turn");
-		terminal(&mut agent, &mut session.events, &store).await;
-		let original =
-			store.get_agent_work_item("assistant".into()).await.unwrap().codex_thread_id.unwrap();
-		assert!(session.client.memory_summary(&original).await.unwrap().unwrap().contains("NATIVE_MEMORY_FIXTURE_SENTINEL"));
-		agent
-			.manage_assistant(
-				"assistant",
-				"settings",
-				AssistantCommand::Configure {
-					settings: AssistantSettings {
-						mandate: "Inspect sources; do not publish.".into(),
-						renew_after_turns: 1,
-						ragflow: Some(RagflowConnection {
-							url: "https://ragflow.invalid".into(),
-							credential_id: "a".repeat(64),
-							user_id: "fixture-user".into(),
-							dataset_ids: vec![],
-							memory_id: Some("fixture-memory".into()),
-							ingest_chats: false,
-						}),
-					},
-				},
-				true,
-			)
-			.await
-			.unwrap();
-		let mut seen = std::collections::BTreeSet::from([original.clone()]);
+		let original = create_renewable_assistant_conversation(&store, &mut session, &mut agent).await;
+		let mut seen = BTreeSet::from([original.clone()]);
+
 		for n in 0..3 {
 			agent
 				.enqueue_user_message(
@@ -494,44 +487,123 @@ async fn installed_assistant_renews_fresh_contexts_with_original_dialogue_and_is
 				.await
 				.unwrap();
 			agent.wake_pending().await.unwrap();
+
 			terminal(&mut agent, &mut session.events, &store).await;
+
 			let current = store.get_agent_work_item("assistant".into()).await.unwrap();
 			let thread = current.codex_thread_id.unwrap();
+
 			assert!(seen.insert(thread.clone()), "each renewal starts a distinct native context");
 			assert_eq!(session.client.memory_summary(&thread).await.unwrap(), None);
+
 			let metadata =
 				session.client.thread_read(serde_json::json!({"threadId":thread})).await.unwrap();
+
 			assert!(metadata["thread"]["forkedFromId"].is_null());
 			assert!(metadata["thread"]["parentThreadId"].is_null());
+
             let owned=bodies.lock().unwrap().iter().filter(|b|b["client_metadata"]["thread_id"].as_str().is_some_and(|id|seen.contains(id))).count();
+
             assert_eq!(owned,n+2,"one model request per user turn; renewal makes no additional inference call");
 		}
+
 		assert_eq!(store.agent_previous_threads("assistant".into()).await.unwrap().len(), 3);
+
         let captured=bodies.lock().unwrap().clone();
         let observed=captured.iter().filter(|b|b["client_metadata"]["thread_id"].as_str().is_some_and(|id|seen.contains(id))).collect::<Vec<_>>();
+
 		assert!(observed[0].to_string().contains("assistant_memory"), "the first Assistant turn has personal tools");
+
 		for body in &observed[1..] {
 			assert!(body.to_string().contains("assistant_memory"), "selected Assistant contexts retain their personal memory instructions");
 			assert!(!body.to_string().contains("NATIVE_MEMORY_FIXTURE_SENTINEL"));
 			assert!(body.to_string().contains("do not publish"));
 		}
+
 		assert!(observed[1].to_string().contains("Personal memory could not be recalled"), "automatic recall is supplied as untrusted native context even when the optional service is unavailable");
 		assert!(observed[1].to_string().contains("Original user decision"));
 		assert!(observed[3].to_string().contains("Original correction 1"));
         assert!(observed[3].to_string().contains("Original correction 0"));
 
 		let control=session.client.thread_start(serde_json::json!({"cwd":home.path(),"ephemeral":true,"approvalPolicy":"never","sandbox":"read-only","config":{"memories.generate_memories":false}})).await.unwrap();
+
         assert!(session.client.memory_summary(control["thread"]["id"].as_str().unwrap()).await.unwrap().unwrap().contains("NATIVE_MEMORY_FIXTURE_SENTINEL"),"other contexts keep native memory settings");
+
 		qualify_independent_chat(&mut agent, &mut session, &store, &bodies).await;
 	}))
 	.catch_unwind()
 	.await;
+
 	drop(agent);
 	drop(session);
+
 	backend.abort();
 	result
 		.expect("Assistant native qualification panicked")
 		.expect("Assistant native qualification timed out");
+}
+
+async fn create_renewable_assistant_conversation(
+	store: &SqliteStore,
+	session: &mut NativeSession,
+	agent: &mut AgentCoordinator,
+) -> String {
+	let work = AgentCoordinator::new_conversation_work("assistant").expect("new Assistant");
+
+	store.create_assistant(work).await.expect("register the personal Assistant");
+	agent
+		.enqueue_user_message(
+			"assistant",
+			"first",
+			"Original user decision: inspect sources; do not publish.",
+		)
+		.await
+		.expect("queue the first Assistant message");
+	agent.wake_pending().await.expect("start the first Assistant turn");
+
+	terminal(agent, &mut session.events, store).await;
+
+	let original = store
+		.get_agent_work_item("assistant".into())
+		.await
+		.expect("load the assistant work item")
+		.codex_thread_id
+		.expect("assistant thread ID");
+
+	assert!(
+		session
+			.client
+			.memory_summary(&original)
+			.await
+			.expect("read the original memory summary")
+			.expect("saved memory summary")
+			.contains("NATIVE_MEMORY_FIXTURE_SENTINEL")
+	);
+
+	agent
+		.manage_assistant(
+			"assistant",
+			"settings",
+			AssistantCommand::Configure {
+				settings: AssistantSettings {
+					mandate: "Inspect sources; do not publish.".into(),
+					renew_after_turns: 1,
+					ragflow: Some(RagflowConnection {
+						url: "https://ragflow.invalid".into(),
+						credential_id: "a".repeat(64),
+						user_id: "fixture-user".into(),
+						dataset_ids: vec![],
+						memory_id: Some("fixture-memory".into()),
+						ingest_chats: false,
+					}),
+				},
+			},
+			true,
+		)
+		.await
+		.expect("update assistant settings");
+
+	original
 }
 
 async fn qualify_independent_chat(
@@ -542,12 +614,14 @@ async fn qualify_independent_chat(
 ) {
 	let id = "independent-chat";
 	let work = AgentCoordinator::new_conversation_work(id).expect("new independent chat");
+
 	store.create_agent_manager(work).await.expect("register independent chat");
 	agent
 		.enqueue_user_message(id, "first", "Start a fresh conversation.")
 		.await
 		.expect("queue the first independent chat message");
 	agent.wake_pending().await.expect("start the independent chat turn");
+
 	terminal(agent, &mut session.events, store).await;
 
 	let thread = store
@@ -560,6 +634,7 @@ async fn qualify_independent_chat(
 	let mut requests =
 		captured.iter().filter(|b| b["client_metadata"]["thread_id"].as_str() == Some(&thread));
 	let body = requests.next().expect("ordinary chat model request").to_string();
+
 	assert!(requests.next().is_none());
 	assert!(!body.contains("assistant_memory"));
 	assert!(!body.contains("do not publish"));

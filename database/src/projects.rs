@@ -81,15 +81,18 @@ impl SqliteStore {
 				.optional()
 				.map_err(error::sqlite_error)?;
 			let Some(current) = current else { return Ok(()) };
+
 			if current != native {
 				return Err(DatabaseError::Conflict.into());
 			}
+
 			tx.execute("UPDATE works SET project_id=NULL WHERE project_id=?1", [&id])
 				.map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM project_agents WHERE project_id=?1", [&id])
 				.map_err(error::sqlite_error)?;
 			tx.execute("DELETE FROM projects WHERE id=?1", [&id]).map_err(error::sqlite_error)?;
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -142,14 +145,19 @@ pub(crate) fn read_projects(connection: &Connection) -> Result<Vec<Project>, Sto
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use std::fs;
+
+	use crate::projects::{SqliteStore, error};
 
 	#[tokio::test]
 	async fn delete_project_detaches_records_atomically_and_keeps_content() {
 		let dir = tempfile::tempdir().unwrap();
 		let file = dir.path().join("keep.txt");
-		std::fs::write(&file, "Keep local project files").unwrap();
+
+		fs::write(&file, "Keep local project files").unwrap();
+
 		let store = SqliteStore::open_test(&dir.path().join("projects.sqlite3")).unwrap();
+
 		store
 			.register_project("removed".into(), "Removed".into(), dir.path().display().to_string())
 			.await
@@ -168,14 +176,19 @@ mod tests {
 			 INSERT INTO works(id,project_id,owner_agent_id,title,requirements_id,state) VALUES('work','removed','chat','Keep Work','requirements','open');
 			 INSERT INTO work_requirements VALUES('work','requirements','Goal','[]','User'); COMMIT;")
 			 .map_err(error::sqlite_error)?;
+
 			Ok(())
 		}).unwrap();
+
 		assert!(store.delete_project("removed".into(), Some("wrong-native".into())).await.is_err());
 		assert_eq!(store.projects().await.unwrap().len(), 2);
+
 		store.delete_project("removed".into(), Some("native".into())).await.unwrap();
 		store.delete_project("removed".into(), Some("native".into())).await.unwrap();
+
 		assert_eq!(store.projects().await.unwrap()[0].id, "kept");
 		assert_eq!(store.get_agent_work_item("chat".into()).await.unwrap().title, "Keep title");
+
 		store
 			.with_connection(|c| {
 				assert_eq!(
@@ -198,9 +211,11 @@ mod tests {
 						.unwrap(),
 					0
 				);
+
 				Ok(())
 			})
 			.unwrap();
-		assert_eq!(std::fs::read_to_string(file).unwrap(), "Keep local project files");
+
+		assert_eq!(fs::read_to_string(file).unwrap(), "Keep local project files");
 	}
 }

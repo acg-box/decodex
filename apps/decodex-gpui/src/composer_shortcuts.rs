@@ -1,9 +1,14 @@
 //! Standard text navigation and deletion; no editor modes or extra UI.
-use gpui::{Div, InteractiveElement as _, Stateful, px};
+use Boundary::{
+	DocumentEnd, DocumentStart, LineEnd, LineStart, NextParagraphEnd, ParagraphEnd, ParagraphStart,
+	PreviousParagraphStart, WordEnd, WordStart,
+};
+use Navigation::{CenterCaret, Delete, Move, Page, ScrollDocument, ScrollPage, Select, Vertical};
+use gpui::{Action, Div, InteractiveElement as _, Stateful};
 
-use crate::composer_input::{App, ComposerInput, Context, KeyBinding, text, word_boundary};
+use crate::composer_input::{self, App, ComposerInput, Context, KeyBinding, text};
 
-#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
+#[derive(Clone, Copy, Debug, PartialEq, Action)]
 #[action(namespace = decodex_composer_input, no_json)]
 enum Navigation {
 	Move(Boundary),
@@ -33,12 +38,11 @@ enum Boundary {
 impl ComposerInput {
 	fn boundary(&self, boundary: Boundary) -> (usize, bool) {
 		let cursor = self.cursor_offset();
-
 		let offset = match boundary {
 			Boundary::WordStart if self.secret => 0,
 			Boundary::WordEnd if self.secret => self.content.len(),
-			Boundary::WordStart => word_boundary(&self.content, cursor, false),
-			Boundary::WordEnd => word_boundary(&self.content, cursor, true),
+			Boundary::WordStart => composer_input::word_boundary(&self.content, cursor, false),
+			Boundary::WordEnd => composer_input::word_boundary(&self.content, cursor, true),
 			Boundary::DocumentStart => 0,
 			Boundary::DocumentEnd => self.content.len(),
 			Boundary::ParagraphStart => self.content[..cursor].rfind('\n').map_or(0, |i| i + 1),
@@ -46,10 +50,12 @@ impl ComposerInput {
 				self.content[cursor..].find('\n').map_or(self.content.len(), |i| cursor + i),
 			Boundary::PreviousParagraphStart => {
 				let before = &self.content[..cursor];
+
 				before.strip_suffix('\n').unwrap_or(before).rfind('\n').map_or(0, |i| i + 1)
 			},
 			Boundary::NextParagraphEnd => {
 				let start = cursor + usize::from(self.content[cursor..].starts_with('\n'));
+
 				self.content[start..].find('\n').map_or(self.content.len(), |i| start + i)
 			},
 			Boundary::LineStart | Boundary::LineEnd => {
@@ -59,13 +65,16 @@ impl ComposerInput {
 						text::caret_position(lines, cursor, self.caret_after_wrap),
 					)
 				});
+
 				if matches!(boundary, Boundary::LineStart) {
 					let start = row.map_or_else(
 						|| self.content[..cursor].rfind('\n').map_or(0, |i| i + 1),
 						|row| row.start,
 					);
+
 					return (start, true);
 				}
+
 				row.map_or_else(
 					|| self.content[cursor..].find('\n').map_or(self.content.len(), |i| cursor + i),
 					|row| row.end,
@@ -79,16 +88,19 @@ impl ComposerInput {
 	fn center_caret(&mut self, cx: &mut Context<Self>) {
 		if let (Some(lines), Some(bounds)) = (&self.last_layout, self.last_bounds) {
 			let caret = text::caret_position(lines, self.cursor_offset(), self.caret_after_wrap);
-			self.text_offset =
-				(caret.y + text::line_height(lines) / 2. - bounds.size.height / 2.).max(px(0.));
+
+			self.text_offset = (caret.y + text::line_height(lines) / 2. - bounds.size.height / 2.)
+				.max(gpui::px(0.));
 			self.scroll_manually = true;
+
 			cx.notify();
 		}
 	}
 }
 
-pub(crate) fn shortcut_motion(action: &dyn gpui::Action) -> Option<String> {
+pub(crate) fn shortcut_motion(action: &dyn Action) -> Option<String> {
 	let motion = action.as_any().downcast_ref::<Navigation>()?;
+
 	Some(match motion {
 		Navigation::Move(b) => format!("MoveTo{b:?}"),
 		Navigation::Select(b) => format!("SelectTo{b:?}"),
@@ -120,9 +132,6 @@ pub(crate) fn shortcut_motion(action: &dyn gpui::Action) -> Option<String> {
 }
 
 pub(super) fn bind_keys(cx: &mut App) {
-	use Boundary::*;
-	use Navigation::*;
-
 	let standard = [
 		("alt-left", Move(WordStart)),
 		("alt-right", Move(WordEnd)),
@@ -183,6 +192,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 		("ctrl-l", CenterCaret),
 		("ctrl-alt-backspace", Delete(WordStart)),
 	];
+
 	cx.bind_keys(
 		standard
 			.into_iter()
@@ -206,18 +216,22 @@ pub(super) fn bind_actions(input: Stateful<Div>, cx: &mut Context<ComposerInput>
 				.map_or(1., |(bounds, lines)| {
 					(bounds.size.height / text::line_height(lines)).floor().max(1.)
 				});
+
 			input.vertical(direction * rows, extend, cx);
 		},
 		Navigation::ScrollPage(direction) | Navigation::ScrollDocument(direction) => {
 			if let (Some(bounds), Some(lines)) = (input.last_bounds, &input.last_layout) {
-				let end = (text::height(lines) - bounds.size.height).max(px(0.));
+				let end = (text::height(lines) - bounds.size.height).max(gpui::px(0.));
 				let amount = if matches!(*action, Navigation::ScrollPage(_)) {
 					bounds.size.height
 				} else {
 					end
 				};
-				input.text_offset = (input.text_offset + amount * direction).clamp(px(0.), end);
+
+				input.text_offset =
+					(input.text_offset + amount * direction).clamp(gpui::px(0.), end);
 				input.scroll_manually = true;
+
 				cx.notify();
 			}
 		},
@@ -229,7 +243,10 @@ pub(super) fn bind_actions(input: Stateful<Div>, cx: &mut Context<ComposerInput>
 mod tests {
 	use gpui::Focusable as _;
 
-	use crate::composer_input::{self, shortcuts::ComposerInput};
+	use crate::{
+		composer_input::{self, shortcuts::ComposerInput},
+		ui_frame,
+	};
 
 	#[gpui::test]
 	fn editing_keys_preserve_other_lines_and_support_undo(cx: &mut gpui::TestAppContext) {
@@ -262,19 +279,26 @@ mod tests {
 	#[gpui::test]
 	fn caret_stays_on_its_visual_row_and_retains_column(cx: &mut gpui::TestAppContext) {
 		cx.update(super::super::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(205.), gpui::px(300.)));
+
 		let draft = "这是需要自动换行的中文草稿，Wrap selection。";
+
 		input.update(visual, |input, cx| input.set_content(draft, cx));
 		visual.update(|window, cx| {
 			window.focus(&input.focus_handle(cx), cx);
-			crate::ui_frame::draw_current_frame(window, cx);
+
+			ui_frame::draw_current_frame(window, cx);
 		});
 		visual.simulate_keystrokes("cmd-left cmd-shift-right");
+
 		input.read_with(visual, |input, _| {
 			let line = &input.last_layout.as_ref().unwrap()[0];
 			let [boundary] = line.wrap_boundaries() else { panic!("two visual rows") };
 			let split = line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix].index;
+
 			assert_eq!(input.selected_range, split..draft.len());
 		});
 
@@ -288,22 +312,26 @@ mod tests {
 	#[gpui::test]
 	fn control_a_and_e_use_the_current_paragraph_across_soft_wraps(cx: &mut gpui::TestAppContext) {
 		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(205.), gpui::px(300.)));
+
 		let prefix = "before\n";
 		let paragraph = "这是需要自动换行的中文草稿，Wrap selection。";
 		let draft = format!("{prefix}{paragraph}\nafter");
 		let start = prefix.len();
 		let end = start + paragraph.len();
+
 		visual.update(|window, cx| {
 			window.focus(&input.focus_handle(cx), cx);
 			input.update(cx, |input, cx| {
 				input.set_content(&draft, cx);
 				input.move_to(end, cx);
 			});
+
 			crate::ui_frame::draw_current_frame(window, cx);
 		});
-
 		visual.simulate_keystrokes("cmd-left");
 		input.read_with(visual, |input, _| assert!(input.cursor_offset() > start));
 		visual.simulate_keystrokes("ctrl-a ctrl-a");
@@ -322,18 +350,20 @@ mod tests {
 	#[gpui::test]
 	fn control_line_edits_keep_the_draft_and_undo_consistent(cx: &mut gpui::TestAppContext) {
 		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 		let first = "中👩‍💻";
 		let draft = format!("{first} tail\nnext");
+
 		visual.update(|window, cx| {
 			window.focus(&input.focus_handle(cx), cx);
 			input.update(cx, |input, cx| {
 				input.set_content(&draft, cx);
 				input.move_to(first.len(), cx);
 			});
+
 			crate::ui_frame::draw_current_frame(window, cx);
 		});
-
 		visual.simulate_keystrokes("ctrl-k ctrl-k");
 		input.read_with(visual, |input, _| assert_eq!(input.content(), format!("{first}next")));
 		visual.simulate_keystrokes("ctrl-y");
@@ -357,18 +387,22 @@ mod tests {
 	#[gpui::test]
 	fn paging_scrolls_the_draft_without_moving_the_caret(cx: &mut gpui::TestAppContext) {
 		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(400.), gpui::px(110.)));
+
 		let draft = "A line\n".repeat(50);
+
 		visual.update(|window, cx| {
 			window.focus(&input.focus_handle(cx), cx);
 			input.update(cx, |input, cx| {
 				input.set_content(&draft, cx);
 				input.move_to(2, cx);
 			});
+
 			crate::ui_frame::draw_current_frame(window, cx);
 		});
-
 		visual.simulate_keystrokes("pagedown");
 		input.read_with(visual, |input, _| {
 			assert_eq!(input.cursor_offset(), 2);

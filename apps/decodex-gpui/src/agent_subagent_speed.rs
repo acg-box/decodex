@@ -1,13 +1,18 @@
 //! Draft an explicit native speed request for one subagent.
-use super::{
-	AgentSurface, Context, Div, InteractiveElement, KeyDownEvent, ParentElement, ReferencePage,
-	SECONDARY, StatefulInteractiveElement, Styled, empty_collaboration, reading_body, ui_theme,
+use crate::{
+	session_settings,
+	shell::agent_surface::work_board::workbench::collaboration::reader::{
+		self, AgentSurface, Context, Div, InteractiveElement, KeyDownEvent, ParentElement,
+		ReferencePage, SECONDARY, StatefulInteractiveElement, Styled, ui_theme,
+	},
+	ui_feedback::Feedback,
 };
 use decodex_protocol::ServiceTier;
 
 impl AgentSurface {
 	pub(in crate::shell::agent_surface) fn subagent_speed_work(&self) -> Option<&str> {
 		let work = self.selected.as_deref()?;
+
 		(self.native_agents.selected.is_none()
 			&& self.selected_has_conversation_composer()
 			&& self.visible_composer_owner().as_deref() == Some(work)
@@ -23,10 +28,12 @@ impl AgentSurface {
 
 	pub(super) fn subagent_speed_reader(&self, work: &str, cx: &mut Context<Self>) -> Div {
 		if self.subagent_speed_work() != Some(work) {
-			return empty_collaboration("This chat’s draft is unavailable.", None);
+			return reader::empty_collaboration("This chat’s draft is unavailable.", None);
 		}
+
 		let detail = "Choose a speed for one new subagent. We’ll add the instruction to your draft for you to review and send with the subagent’s task.";
-		reading_body()
+
+		reader::reading_body()
 			.gap(gpui::px(8.))
 			.child(gpui::div().text_color(ui_theme::rgb(SECONDARY)).child(detail))
 			.children(
@@ -40,14 +47,14 @@ impl AgentSurface {
 					if !self.subagent_speed_supported(&tier, cx) {
 						return None;
 					}
+
 					let work = work.to_owned();
 					let button_id = format!("subagent-speed-{}", tier.as_str());
-					let label = format!(
-						"Add {} instruction",
-						crate::session_settings::speed_label(tier.as_str())
-					);
+					let label =
+						format!("Add {} instruction", session_settings::speed_label(tier.as_str()));
 					let click_work = work.clone();
 					let click_tier = tier.clone();
+
 					Some(
 						ui_theme::settings_button(button_id, label)
 							.w_full()
@@ -66,6 +73,7 @@ impl AgentSurface {
 										if surface.stage_subagent_speed(&work, &tier, cx) {
 											surface.focus_message(window, cx);
 										}
+
 										cx.stop_propagation();
 									}
 								},
@@ -91,25 +99,31 @@ impl AgentSurface {
 		if self.subagent_speed_work() != Some(work) || !self.subagent_speed_supported(tier, cx) {
 			return false;
 		}
+
 		let instruction = subagent_speed_instruction(tier);
+
 		if !self.composer.update(cx, |input, cx| {
 			!input.is_composing() && input.append_recovered_text(&instruction, cx)
 		}) {
-			self.feedback = crate::ui_feedback::Feedback::error(
-				"Could not add the speed instruction. Your draft is still here.",
-			);
+			self.feedback =
+				Feedback::error("Could not add the speed instruction. Your draft is still here.");
+
 			cx.notify();
+
 			return false;
 		}
+
 		self.save_draft_document(cx);
 		self.previous_reference(cx);
+
 		true
 	}
 }
 
 fn subagent_speed_instruction(tier: &ServiceTier) -> String {
 	let id = tier.as_str();
-	let speed = crate::session_settings::speed_label(id);
+	let speed = session_settings::speed_label(id);
+
 	format!(
 		"Use {speed} speed (`service_tier` = `{id}`) for one new subagent working on this task."
 	)

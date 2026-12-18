@@ -241,13 +241,17 @@ mod tests {
 	async fn archived_root_slot_stays_released_until_explicit_restoration() {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("slots.sqlite3")).unwrap();
+
 		store.with_connection(|c| {
 			c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,status,created_at_micros,updated_at_micros) VALUES('main','goal','Main','Keep context','open',1,1)", []).map_err(error::sqlite_error)?;
 			c.execute("INSERT INTO agents(id) VALUES('main')", []).map_err(error::sqlite_error)?;
+
 			Ok(())
 		}).unwrap();
+
 		let root = ("main".into(), "main".into(), Some("thread-main".into()));
 		let active = store.reconcile_agent_slots(vec![root.clone()], vec![]).await.unwrap();
+
 		assert_eq!(active[0].number, 0);
 		assert!(store.reconcile_agent_slots(vec![], vec!["main".into()]).await.unwrap().is_empty());
 		assert!(store.reconcile_agent_slots(vec![], vec![]).await.unwrap().is_empty());

@@ -1,6 +1,7 @@
 //! Explicit restoration of a native archived task, using fresh desired-state readback.
 #[path = "agent_archive_catalog.rs"] mod catalog;
 pub(super) use catalog::Catalog;
+
 use std::{cell::RefCell, time::Duration};
 
 use gpui::{AnyElement, FocusHandle};
@@ -13,6 +14,7 @@ use tokio::runtime::Builder;
 use crate::{
 	shell::agent_surface::{
 		AgentClient, AgentSurface, AgentWorkItemDto, Context, EntityId, IntoElement, Task,
+		catalog_browser::DELETE_CONVERSATION_QUESTION,
 	},
 	ui_feedback::{self, Tone},
 };
@@ -92,6 +94,7 @@ impl AgentSurface {
 		};
 
 		self.archive.select(&work);
+
 		if self.archive.request.is_some() || self.workspace.archives.busy.as_ref() == Some(&work) {
 			return;
 		}
@@ -194,7 +197,7 @@ impl AgentSurface {
 		let (tone, detail) = if busy {
 			(Tone::Neutral, "")
 		} else if confirming {
-			(Tone::Neutral, super::catalog_browser::DELETE_CONVERSATION_QUESTION)
+			(Tone::Neutral, DELETE_CONVERSATION_QUESTION)
 		} else if !feedback.is_empty() {
 			(Tone::Warning, feedback)
 		} else {
@@ -202,6 +205,7 @@ impl AgentSurface {
 		};
 		let actions = if busy || self.archived_thread(&work.id).is_some() {
 			let focus = self.archive_recovery_focus(cx);
+
 			self.archive_maintenance_actions(
 				&work.id,
 				&self.conversation_label(work),
@@ -212,6 +216,7 @@ impl AgentSurface {
 		} else {
 			Vec::new()
 		};
+
 		ui_feedback::locked_composer_row("archive-banner", tone, status, detail, None, actions)
 			.into_any_element()
 	}
@@ -283,8 +288,8 @@ mod tests {
 		let status = visual.debug_bounds("archive-banner").expect("read-only footer");
 		let frame = visual.debug_bounds("workspace-center-frame").expect("conversation frame");
 		let composer = visual.debug_bounds("agent-composer").expect("standard input bar");
-
 		let copy = visual.debug_bounds("status-row-detail").unwrap();
+
 		assert!((copy.center().x - composer.center().x).abs() <= gpui::px(1.));
 		assert!(bounds.left() > copy.right());
 		assert!(status.top() >= composer.top() && status.bottom() <= composer.bottom());
@@ -410,6 +415,7 @@ mod tests {
 			assert_eq!(s.workspace.archives.busy.as_deref(), Some("agent"));
 
 			let epoch = s.archive.epoch;
+
 			assert!(!s.complete_archive_read(
 				"agent",
 				old_epoch,
@@ -778,6 +784,7 @@ mod visibility_tests {
 			active.work_items.retain(|w| w.id == "release");
 
 			active.work_items[0].parent_goal_id = None;
+
 			active.pending_events.push(decodex_protocol::AgentPendingEventDto {
 				id: 1,
 				source_event_id: "wake-release".into(),
@@ -786,7 +793,6 @@ mod visibility_tests {
 				created_at_micros: 1,
 				delivery_claimed: false,
 			});
-
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(active)), cx);
 
 			assert!(s.is_new_conversation());
@@ -821,7 +827,9 @@ mod visibility_tests {
 			assert!(s.is_new_conversation());
 			assert!(s.composer_unavailable_reason().is_none());
 			assert!(s.composer.read(cx).content().is_empty());
+
 			let draft = s.selected.clone();
+
 			s.composer.update(cx, |input, cx| input.set_content("New idea", cx));
 
 			let mut fresh = original;
@@ -871,7 +879,9 @@ mod visibility_tests {
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(original)), cx);
 
 			assert!(s.is_new_conversation());
+
 			s.open_page("agent", cx);
+
 			assert_eq!(s.selected.as_deref(), Some("agent"));
 			assert_eq!(s.composer.read(cx).content(), "Keep root draft");
 			assert!(s.draft_owner_available());

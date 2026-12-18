@@ -259,6 +259,7 @@ mod tests {
 		let mut q = question(0);
 
 		q.id = "x".repeat(513);
+
 		for title in ["Use $prompt?", "Use @plugin?"] {
 			q.title = title.into();
 

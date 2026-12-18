@@ -19,7 +19,6 @@
 #[path = "agent_relation_usage.rs"] mod usage;
 #[path = "agent_relation_visibility.rs"] mod visibility;
 
-use crate::ui_motion::HoverHint as _;
 use std::{
 	cell::{OnceCell, RefCell},
 	iter, mem,
@@ -50,9 +49,9 @@ use crate::{
 		workspace_symbols,
 		workspace_symbols::Symbol,
 	},
-	ui_cloudlet as mascot,
-	ui_motion::{self, SmoothControl},
-	ui_theme::{self, COMPOSER_MATERIAL, INFO, LINE_STRONG, TEXT, typography},
+	ui_cloudlet,
+	ui_motion::{self, HoverHint as _, SmoothControl},
+	ui_theme::{self, ACTION_GROUP_GAP, COMPOSER_MATERIAL, INFO, LINE_STRONG, TEXT, typography},
 };
 use card::{Card, INSET_X, INSET_Y, MAX_ZOOM, MIN_ZOOM, OVERVIEW_HEIGHT, SELECTED};
 use decodex_protocol::{AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto};
@@ -90,7 +89,7 @@ pub(super) struct View {
 	motion: Option<SceneMotion>,
 	map_drag: Option<minimap::Drag>,
 	activity: RefCell<BTreeMap<String, stream::Stream>>,
-	mascots: RefCell<BTreeMap<String, mascot::Actor>>,
+	mascots: RefCell<BTreeMap<String, ui_cloudlet::Actor>>,
 	layers: Layers,
 	routing: RefCell<routing::Cache>,
 	visibility: RefCell<visibility::Cache>,
@@ -585,7 +584,6 @@ impl AgentSurface {
 		});
 		self.add_relation_resources(&rows, &included, &mut graph);
 		self.place_relation_nodes(&mut graph, layout, &text_system);
-
 		graph.scope_bounds(&snapshot.projects);
 
 		let captions: Vec<_> = graph
@@ -656,6 +654,7 @@ impl AgentSurface {
 					action,
 					|s, cx| {
 						let context = s.work_board.view.picked_agent.clone();
+
 						s.open_thread_registration(context.as_deref(), cx);
 					},
 					cx,
@@ -689,7 +688,7 @@ impl AgentSurface {
 					))
 					.child(
 						ui_theme::inline_action_group()
-							.ml(gpui::px(ui_theme::ACTION_GROUP_GAP))
+							.ml(gpui::px(ACTION_GROUP_GAP))
 							.child(self.relation_legend_toggle(cx))
 							.child(self.relation_usage_options(cx)),
 					),
@@ -1174,6 +1173,7 @@ impl AgentSurface {
 			}
 
 			let responsible = responsible_by_work.get(&work.id).copied();
+
 			if let Some(parent) = responsible.or(work.parent_goal_id.as_ref())
 				&& included.contains(parent)
 				&& included.contains(&work.id)
@@ -1767,8 +1767,8 @@ impl AgentSurface {
 							s.work_board.view.camera_fixed = true;
 							s.work_board.view.edge = Some(pressed_edge.clone());
 							s.work_board.view.picked_project = None;
-							s.open_collaboration_sidebar();
 
+							s.open_collaboration_sidebar();
 							cx.stop_propagation();
 							cx.notify();
 						}),
@@ -1780,8 +1780,8 @@ impl AgentSurface {
 							s.work_board.view.camera_fixed = true;
 							s.work_board.view.edge = Some(keyboard_edge.clone());
 							s.work_board.view.picked_project = None;
-							s.open_collaboration_sidebar();
 
+							s.open_collaboration_sidebar();
 							cx.stop_propagation();
 							cx.notify();
 						}
@@ -1793,8 +1793,8 @@ impl AgentSurface {
 						s.work_board.view.picked_agent = None;
 						s.work_board.view.picked_project = None;
 						s.work_board.view.edge = Some(picked.clone());
-						s.open_collaboration_sidebar();
 
+						s.open_collaboration_sidebar();
 						cx.notify();
 					})),
 			);
@@ -1848,7 +1848,7 @@ impl AgentSurface {
 					.mascots
 					.borrow()
 					.get(&node.key)
-					.map(mascot::Actor::opacity),
+					.map(ui_cloudlet::Actor::opacity),
 			});
 		}
 
@@ -1915,8 +1915,8 @@ impl AgentSurface {
 					s.work_board.view.picked_agent = None;
 					s.work_board.view.picked_project = None;
 					s.work_board.view.edge = target.clone();
-					s.open_collaboration_sidebar();
 
+					s.open_collaboration_sidebar();
 					cx.notify();
 				}
 			})),
@@ -2091,7 +2091,6 @@ impl AgentSurface {
 							flows.push((reversed, link.path.as_ref(), link.detail));
 						}
 					}
-
 					// Keep one clean stroke; selection and flow add no outer halo.
 					for (path, color) in detail {
 						window.paint_path(path, ui_theme::rgba(color));
@@ -2163,6 +2162,7 @@ impl AgentSurface {
 		if let Ok(path) = link.path.stroke(link.base.kind, origin, scale, pan, 1.1, false).build() {
 			let color =
 				if selected_path.contains_key(&link.base.id) { SELECTED } else { link.base.color };
+
 			window.paint_path(path, ui_theme::rgba((color << 8) | (0xd0 as f32 * opacity) as u32));
 		}
 	}
@@ -2291,7 +2291,7 @@ impl AgentSurface {
 					.borrow_mut()
 					.entry(node.key.clone())
 					.or_insert_with(|| {
-						mascot::Actor::new(
+						ui_cloudlet::Actor::new(
 							&node.key,
 							status,
 							now,
@@ -2385,10 +2385,10 @@ impl AgentSurface {
 		if let Some(agent) = snapshot.and_then(|s| s.agents.iter().find(|a| a.id == row.work)) {
 			return agent.name.clone();
 		}
-
 		if let Some(work) = work.filter(|work| work.parent_goal_id.is_none()) {
 			return conversation_label(work);
 		}
+
 		if work.is_some_and(|work| work.kind == AgentWorkKindDto::Manager) {
 			"Agent".into()
 		} else {
@@ -2577,6 +2577,7 @@ impl AgentSurface {
 
 	pub(super) fn fit_relations(&mut self) {
 		self.work_board.view.picked_project = None;
+
 		self.frame_relations();
 	}
 }
@@ -2768,7 +2769,7 @@ mod fit_tests {
 			},
 			tests,
 		},
-		ui_theme,
+		ui_theme::{self, typography},
 	};
 
 	#[gpui::test]
@@ -3004,24 +3005,33 @@ mod fit_tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| tests::fixture(cx));
+
 		surface.update(visual, |s, cx| {
 			s.workspace.graph_expanded = true;
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep the graph draft", cx));
 			cx.notify();
 		});
-		visual.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(1000.)));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
 		visual.update(crate::ui_frame::draw_frame);
+
 		thread::sleep(std::time::Duration::from_millis(260));
+
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		let previous = surface.read_with(visual, |s, _| s.navigation_location());
 		let entry = visual.debug_bounds("relations-manage-conversations").unwrap();
+
 		visual.simulate_mouse_move(entry.center(), None, Default::default());
 		visual.simulate_click(entry.center(), Default::default());
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(surface.read_with(visual, |s, _| s.workspace.registration.is_some()));
 		assert_eq!(surface.read_with(visual, |s, _| s.navigation_location()), previous);
+
 		surface.update(visual, |s, cx| s.close_catalog(cx));
 		visual.run_until_parked();
 		surface.read_with(visual, |s, cx| {
@@ -3036,13 +3046,16 @@ mod fit_tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let surface = cx.new(super::super::tests::fixture);
+
 		surface.update(cx, |s, _| {
 			let snapshot = s.snapshot.as_mut().unwrap();
 			let mut conversation = snapshot.work_items[0].clone();
+
 			conversation.id = "ordinary".into();
 			conversation.title = "Release checklist".into();
 			conversation.parent_goal_id = None;
 			conversation.codex_thread_id = Some("thread-ordinary".into());
+
 			snapshot.work_items.push(conversation);
 			snapshot.agents.push(decodex_protocol::work::Agent {
 				id: "agent".into(),
@@ -3052,12 +3065,16 @@ mod fit_tests {
 				scheduled_wakes: Default::default(),
 				assistant: false,
 			});
+
 			let graph = s.relation_graph();
+
 			assert_eq!(
 				graph.nodes.iter().find(|n| n.key == "ordinary").unwrap().title,
 				"Release checklist"
 			);
+
 			let edges: Vec<_> = graph.edges.iter().filter(|e| e.to == "ordinary").collect();
+
 			assert_eq!(edges.len(), 1);
 			assert_eq!(edges[0].from, "agent");
 			assert_eq!(edges[0].kind, super::Kind::Assigned);
@@ -3087,12 +3104,16 @@ mod fit_tests {
 			for pair in ids.windows(2) {
 				let left = visual.debug_bounds(pair[0]).expect(pair[0]);
 				let right = visual.debug_bounds(pair[1]).expect(pair[1]);
+
 				assert_eq!(left.right(), right.left(), "{pair:?}");
 			}
 		}
+
 		let fit = visual.debug_bounds("relations-fit").unwrap();
 		let legend = visual.debug_bounds("graph-legend-toggle").unwrap();
+
 		assert_eq!(legend.left() - fit.right(), gpui::px(crate::ui_theme::ACTION_GROUP_GAP));
+
 		for pair in groups.windows(2) {
 			assert_eq!(pair[0].center().y, pair[1].center().y);
 			assert_eq!(pair[0].size.height, pair[1].size.height);
@@ -3127,7 +3148,9 @@ mod fit_tests {
 
 			for mode in layout::Mode::ALL {
 				let before = s.work_board.reference.clone();
+
 				s.switch_relation_layout(mode, cx);
+
 				assert_eq!(s.work_board.reference, before);
 
 				s.work_board.view.motion = None;
@@ -4361,7 +4384,7 @@ review: None,
 			let shaped_height = visual.update(|window, _| {
 				let run = gpui::TextRun {
 					len: text.len(),
-					font: gpui::font(ui_theme::typography::text_family()),
+					font: gpui::font(typography::text_family()),
 					color: ui_theme::rgb(TEXT).into(),
 					background_color: None,
 					underline: None,

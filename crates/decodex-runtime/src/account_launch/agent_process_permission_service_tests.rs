@@ -19,7 +19,7 @@ use crate::{
 	},
 	agent_permissions,
 };
-use decodex_protocol::{AgentPermissionState, WireText};
+use decodex_protocol::{AgentPermissionProfile, AgentPermissionState, WireText};
 
 #[tokio::test]
 async fn permission_read_reports_a_detached_conversation_without_resuming_it() {
@@ -29,7 +29,9 @@ async fn permission_read_reports_a_detached_conversation_without_resuming_it() {
 	let (client, _events) = AppServerClient::from_io(r, w);
 	let owned = OwnedReviewer::new(home.path(), &client, "thread", "turn").await;
 	let mut key = owned.key.clone();
+
 	key.generation = ProcessGenerationId::new("30000000-0000-4000-8000-000000000002").unwrap();
+
 	assert_eq!(
 		agent_permissions::read(&owned.store, || async { Some(owned.source(&key)) }).await,
 		AgentPermissionState::NotConnected
@@ -38,7 +40,9 @@ async fn permission_read_reports_a_detached_conversation_without_resuming_it() {
 		agent_permissions::read(&owned.store, || async { None }).await,
 		AgentPermissionState::NotConnected
 	);
+
 	let mut wire = BufReader::new(remote).lines();
+
 	assert!(time::timeout(Duration::from_millis(20), wire.next_line()).await.is_err());
 }
 
@@ -64,21 +68,12 @@ async fn scenario(outcome: &'static str) {
 	let owned = OwnedReviewer::new(home.path(), &client, "thread", "turn").await;
 	let source = || async { Some(owned.source(&owned.key)) };
 	let state = agent_permissions::read(&owned.store, source).await;
-	let AgentPermissionState::Available { mut review_token, profiles, can_update, .. } = state
-	else {
+	let AgentPermissionState::Available { review_token, profiles, can_update, .. } = state else {
 		panic!("available permission review")
 	};
+	let review_token =
+		verify_updated_permissions(outcome, &owned, review_token, profiles, can_update).await;
 
-	assert!(can_update);
-
-	if outcome == "queued" {
-		reject_changed_sources(&owned, review_token.as_str()).await;
-
-		review_token = reject_restored_settings(&owned, review_token).await;
-	}
-
-	assert!(profiles.iter().any(|p| p.id.as_str() == "scoped" && p.can_select));
-	assert!(profiles.iter().any(|p| p.id.as_str() == "forbidden" && !p.can_select));
 	assert!(
 		agent_permissions::write(
 			&owned.store,
@@ -171,6 +166,27 @@ async fn scenario(outcome: &'static str) {
 	assert!(reopened.list_pending_agent_events(10).await.expect("pending").is_empty());
 
 	backend.abort();
+}
+
+async fn verify_updated_permissions(
+	outcome: &str,
+	owned: &OwnedReviewer,
+	mut review_token: WireText,
+	profiles: Vec<AgentPermissionProfile>,
+	can_update: bool,
+) -> WireText {
+	assert!(can_update);
+
+	if outcome == "queued" {
+		reject_changed_sources(owned, review_token.as_str()).await;
+
+		review_token = reject_restored_settings(owned, review_token).await;
+	}
+
+	assert!(profiles.iter().any(|p| p.id.as_str() == "scoped" && p.can_select));
+	assert!(profiles.iter().any(|p| p.id.as_str() == "forbidden" && !p.can_select));
+
+	review_token
 }
 
 async fn serve(remote: DuplexStream, writes: Arc<AtomicUsize>, outcome: &str) {

@@ -9,7 +9,9 @@ use gpui::{
 };
 
 use crate::{
-	shell::agent_surface::{IntoElement, SharedString, Window, markdown},
+	shell::agent_surface::{
+		IntoElement, SharedString, Window, markdown, selectable_text::AskSelection,
+	},
 	ui_motion::{self, TextReveal},
 };
 
@@ -21,7 +23,7 @@ pub(super) struct StreamingText {
 	process: bool,
 	complete: bool,
 	settled: Option<Rc<Cell<bool>>>,
-	ask: Option<crate::shell::agent_surface::selectable_text::AskSelection>,
+	ask: Option<AskSelection>,
 }
 impl StreamingText {
 	pub(super) fn output(text: String, key: String, complete: bool) -> Self {
@@ -36,11 +38,9 @@ impl StreamingText {
 		Self { text, key, output: false, process: false, complete: false, settled: None, ask: None }
 	}
 
-	pub(super) fn on_ask(
-		mut self,
-		ask: Option<crate::shell::agent_surface::selectable_text::AskSelection>,
-	) -> Self {
+	pub(super) fn on_ask(mut self, ask: Option<AskSelection>) -> Self {
 		self.ask = ask;
+
 		self
 	}
 

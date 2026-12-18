@@ -117,6 +117,30 @@ impl AgentSurface {
 	}
 }
 
+pub(super) fn hud_width(sample: Sample, layout: card::Layout, text: &WindowTextSystem) -> f32 {
+	let mut font = gpui::font(typography::text_family());
+
+	font.weight = FontWeight::NORMAL;
+	font.features = super::card::number_features();
+
+	let widest = labels(sample)
+		.iter()
+		.map(|label| {
+			f32::from(
+				text.shape_line(
+					label.clone().into(),
+					gpui::px(layout.metric_size()),
+					&[TextRun { len: label.len(), font: font.clone(), ..Default::default() }],
+					None,
+				)
+				.width,
+			)
+		})
+		.fold(0., f32::max);
+
+	layout.pixel(layout.spacing(BAR_WIDTH).max(54.).max(widest.ceil() + 6.))
+}
+
 fn ruler(value: Option<f64>, reference: f64) -> Option<(f32, bool)> {
 	value.map(|value| ((value / reference).clamp(0., 1.) as f32, value > reference))
 }
@@ -294,37 +318,17 @@ fn render_hud(
 	block
 }
 
-pub(super) fn hud_width(sample: Sample, layout: card::Layout, text: &WindowTextSystem) -> f32 {
-	let mut font = gpui::font(typography::text_family());
-	font.weight = FontWeight::NORMAL;
-	font.features = super::card::number_features();
-
-	let widest = labels(sample)
-		.iter()
-		.map(|label| {
-			f32::from(
-				text.shape_line(
-					label.clone().into(),
-					gpui::px(layout.metric_size()),
-					&[TextRun { len: label.len(), font: font.clone(), ..Default::default() }],
-					None,
-				)
-				.width,
-			)
-		})
-		.fold(0., f32::max);
-
-	layout.pixel(layout.spacing(BAR_WIDTH).max(54.).max(widest.ceil() + 6.))
-}
-
 #[cfg(test)]
 mod tests {
-	use crate::shell::agent_surface::work_board::relations::{
-		card,
-		metrics::{
-			self, BAR_WIDTH, IntoElement, ParentElement, REFERENCES, Readout, Sample, Styled,
-			Window,
+	use crate::{
+		shell::agent_surface::work_board::relations::{
+			card,
+			metrics::{
+				self, BAR_WIDTH, IntoElement, ParentElement, REFERENCES, Readout, Sample, Styled,
+				Window,
+			},
 		},
+		ui_theme::typography,
 	};
 
 	struct Fixture {
@@ -339,7 +343,7 @@ mod tests {
 			gpui::div()
 				.w(gpui::px(layout.width))
 				.px(gpui::px(layout.spacing(super::super::card::INSET_X)))
-				.font_family(crate::ui_theme::typography::text_family())
+				.font_family(typography::text_family())
 				.child(Readout { key: "fixture".into(), metrics: self.metrics, layout })
 		}
 	}
@@ -390,7 +394,7 @@ mod tests {
 				visual.update(|window, _| {
 					let mut font = window.text_style().font();
 
-					font.family = crate::ui_theme::typography::text_family();
+					font.family = typography::text_family();
 					font.weight = gpui::FontWeight::NORMAL;
 					font.features = card::number_features();
 

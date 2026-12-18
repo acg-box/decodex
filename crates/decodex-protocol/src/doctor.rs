@@ -184,7 +184,6 @@ pub enum CodexDiagnosticIssue {
 	/// The retained native connection could not carry the check.
 	ConnectionUnavailable,
 }
-
 impl CodexDiagnosticIssue {
 	/// Stable machine-readable name used in a diagnostic report.
 	pub const fn as_str(self) -> &'static str {
@@ -418,7 +417,9 @@ mod tests {
 
 		assert_eq!(new["codex_issue"], issue.as_str());
 		assert_eq!(serde_json::from_value::<DoctorCheck>(new.clone()).unwrap(), with_reason);
+
 		let old_reader = serde_json::from_value::<LegacyDoctorCheck>(new).unwrap();
+
 		assert_eq!(old_reader.component, component);
 		assert_eq!(old_reader.status, status);
 	}

@@ -1,74 +1,23 @@
 //! Local navigation history. Traversal restores a view; it never replays a command.
-use crate::ui_motion::HoverHint as _;
-use gpui::{
-	InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
-	StatefulInteractiveElement as _, Styled as _, prelude::FluentBuilder as _,
-};
+use std::mem;
 
-use decodex_protocol::EntityId;
+use gpui::{
+	App, DispatchPhase, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+	MouseDownEvent, NavigationDirection, ParentElement as _, StatefulInteractiveElement as _,
+	Styled as _, WeakEntity, Window, prelude::FluentBuilder as _,
+};
 
 use crate::{
 	settings_surface::SettingsCategory,
 	shell::{
-		AnyElement, Context, Destination, MouseButton, Role, Shell,
+		AnyElement, Context, Destination, MouseButton, Role, Shell, WorkspaceOverlay,
 		agent_surface::AgentLocation,
 		workspace_symbols::{self, Symbol},
 	},
-	ui_motion::SmoothControl as _,
+	ui_motion::{HoverHint as _, SmoothControl as _},
 	ui_theme::{self, HOVER_FILL},
 };
-
-pub(super) fn mouse_direction(button: MouseButton) -> Option<bool> {
-	match button {
-		MouseButton::Navigate(gpui::NavigationDirection::Back) => Some(false),
-		MouseButton::Navigate(gpui::NavigationDirection::Forward) => Some(true),
-		_ => None,
-	}
-}
-
-/// Window history stays reachable through panes that occlude underlying controls.
-pub(super) fn mouse_navigation<T: 'static>(
-	owner: gpui::WeakEntity<T>,
-	navigate: fn(&mut T, bool, &mut gpui::Window, &mut Context<T>),
-) -> impl gpui::IntoElement {
-	gpui::canvas(
-		|_, _, _| (),
-		move |_, _, window, _| {
-			let owner = owner.clone();
-			window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, window, cx| {
-				if phase == gpui::DispatchPhase::Capture
-					&& let Some(forward) = mouse_direction(event.button)
-				{
-					window.prevent_default();
-					let _ = owner.update(cx, |owner, cx| navigate(owner, forward, window, cx));
-					cx.stop_propagation();
-				}
-			});
-		},
-	)
-	.absolute()
-	.size_full()
-}
-
-#[cfg(any(target_os = "macos", test))]
-pub(super) fn forward_mouse_navigation(
-	parent: gpui::AnyWindowHandle,
-	event: &gpui::MouseDownEvent,
-	window: &mut gpui::Window,
-	cx: &mut gpui::App,
-) -> bool {
-	let Some(forward) = mouse_direction(event.button) else { return false };
-
-	window.prevent_default();
-
-	if forward {
-		super::forward_shell_action(parent, &super::NavigateForward, cx);
-	} else {
-		super::forward_shell_action(parent, &super::NavigateBack, cx);
-	}
-
-	true
-}
+use decodex_protocol::EntityId;
 
 pub(super) struct NavigationHistory {
 	entries: Vec<Location>,
@@ -81,7 +30,7 @@ impl NavigationHistory {
 		Self::at(Location::Agent(AgentLocation::Root))
 	}
 
-	pub(super) fn for_settings(owner: &Shell, cx: &gpui::App) -> Self {
+	pub(super) fn for_settings(owner: &Shell, cx: &App) -> Self {
 		Self::at(owner.settings_location(cx))
 	}
 
@@ -105,8 +54,8 @@ impl NavigationHistory {
 		self.focus_pending = true;
 	}
 
-	pub(super) fn repair_focus(&mut self, root: &gpui::FocusHandle, window: &gpui::Window) {
-		if !std::mem::take(&mut self.focus_pending) {
+	pub(super) fn repair_focus(&mut self, root: &FocusHandle, window: &Window) {
+		if !mem::take(&mut self.focus_pending) {
 			return;
 		}
 
@@ -125,6 +74,7 @@ impl NavigationHistory {
 
 		loop {
 			index = if forward { index.checked_add(1)? } else { index.checked_sub(1)? };
+
 			let location = self.entries.get(index)?;
 
 			if location != &self.entries[self.cursor] && available(location) {
@@ -132,14 +82,6 @@ impl NavigationHistory {
 			}
 		}
 	}
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Location {
-	Agent(AgentLocation),
-	Conversation(Option<EntityId>),
-	Settings(SettingsCategory),
-	Destination(Destination),
 }
 
 impl Shell {
@@ -166,15 +108,17 @@ impl Shell {
 	pub(super) fn navigate_history(
 		&mut self,
 		forward: bool,
-		window: &mut gpui::Window,
+		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
 		if let Some(overlay) = self.overlay {
-			if overlay == super::WorkspaceOverlay::Settings {
+			if overlay == WorkspaceOverlay::Settings {
 				self.navigate_settings_history(forward, window, cx);
 			}
+
 			return;
 		}
+
 		if self.selected == Destination::Agent && self.agent.read(cx).workspace_connecting() {
 			return;
 		}
@@ -186,11 +130,14 @@ impl Shell {
 
 		// Reads and observer notifications during restoration cannot create a visit.
 		self.navigation.restoring = true;
+
 		let restored = self.restore_navigation(location, cx);
+
 		self.navigation.restoring = false;
 
 		if restored {
 			self.navigation.cursor = index;
+
 			// The outgoing surface can detach the control that owned keyboard focus.
 			window.focus(&self.root_focus, cx);
 		}
@@ -204,6 +151,7 @@ impl Shell {
 				if !self.agent.update(cx, |agent, cx| agent.restore_location(&location, cx)) {
 					return false;
 				}
+
 				self.select_destination(Destination::Agent, cx);
 			},
 			Location::Conversation(id) => {
@@ -218,14 +166,17 @@ impl Shell {
 				} else {
 					self.conversations.begin_new();
 				}
+
 				self.synchronize_conversations(cx);
 				self.select_destination(Destination::Conversations, cx);
 			},
 			Location::Settings(category) => {
 				self.settings.update(cx, |settings, cx| {
 					settings.category = category;
+
 					cx.notify();
 				});
+
 				self.select_destination(Destination::Settings, cx);
 			},
 			Location::Destination(destination) => self.select_destination(destination, cx),
@@ -234,7 +185,7 @@ impl Shell {
 		true
 	}
 
-	fn settings_location(&self, cx: &gpui::App) -> Location {
+	fn settings_location(&self, cx: &App) -> Location {
 		if self.settings_selected == Destination::Settings {
 			Location::Settings(self.settings.read(cx).category)
 		} else {
@@ -251,24 +202,30 @@ impl Shell {
 	fn navigate_settings_history(
 		&mut self,
 		forward: bool,
-		window: &mut gpui::Window,
+		window: &mut Window,
 		cx: &mut Context<Self>,
 	) {
 		self.record_settings_navigation(cx);
+
 		let Some(index) = self.settings_navigation.neighbor(forward, |_| true) else { return };
 		let location = self.settings_navigation.entries[index].clone();
+
 		self.settings_navigation.cursor = index;
+
 		let destination = match location {
 			Location::Settings(category) => {
 				self.settings.update(cx, |settings, cx| {
 					settings.category = category;
+
 					cx.notify();
 				});
+
 				Destination::Settings
 			},
 			Location::Destination(destination) => destination,
 			_ => return,
 		};
+
 		self.select_settings_section(destination, cx);
 		window.focus(&self.settings_focus[self.settings_tab_index(cx)], cx);
 	}
@@ -322,6 +279,72 @@ impl Shell {
 	}
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Location {
+	Agent(AgentLocation),
+	Conversation(Option<EntityId>),
+	Settings(SettingsCategory),
+	Destination(Destination),
+}
+
+pub(super) fn mouse_direction(button: MouseButton) -> Option<bool> {
+	match button {
+		MouseButton::Navigate(NavigationDirection::Back) => Some(false),
+		MouseButton::Navigate(NavigationDirection::Forward) => Some(true),
+		_ => None,
+	}
+}
+
+/// Window history stays reachable through panes that occlude underlying controls.
+pub(super) fn mouse_navigation<T>(
+	owner: WeakEntity<T>,
+	navigate: fn(&mut T, bool, &mut Window, &mut Context<T>),
+) -> impl IntoElement
+where
+	T: 'static,
+{
+	gpui::canvas(
+		|_, _, _| (),
+		move |_, _, window, _| {
+			let owner = owner.clone();
+
+			window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+				if phase == DispatchPhase::Capture
+					&& let Some(forward) = mouse_direction(event.button)
+				{
+					window.prevent_default();
+
+					let _ = owner.update(cx, |owner, cx| navigate(owner, forward, window, cx));
+
+					cx.stop_propagation();
+				}
+			});
+		},
+	)
+	.absolute()
+	.size_full()
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn forward_mouse_navigation(
+	parent: gpui::AnyWindowHandle,
+	event: &MouseDownEvent,
+	window: &mut Window,
+	cx: &mut App,
+) -> bool {
+	let Some(forward) = mouse_direction(event.button) else { return false };
+
+	window.prevent_default();
+
+	if forward {
+		super::forward_shell_action(parent, &super::NavigateForward, cx);
+	} else {
+		super::forward_shell_action(parent, &super::NavigateBack, cx);
+	}
+
+	true
+}
+
 #[cfg(test)]
 mod tests {
 	use gpui::{
@@ -330,9 +353,9 @@ mod tests {
 	};
 
 	use crate::shell::{
-		Destination,
+		self, Destination,
 		navigation::{AgentLocation, Location, NavigationHistory, SettingsCategory},
-		tests::open_shell,
+		tests,
 	};
 
 	struct NavigationRelay {
@@ -350,7 +373,7 @@ mod tests {
 					super::forward_mouse_navigation(parent, event, window, cx);
 				})
 				.on_action(move |action: &crate::shell::NavigateForward, _, cx| {
-					crate::shell::forward_shell_action(parent, action, cx);
+					shell::forward_shell_action(parent, action, cx);
 				})
 		}
 	}
@@ -370,7 +393,9 @@ mod tests {
 		assert_eq!(history.entries.len(), 3);
 
 		history.restoring = true;
+
 		history.record(Location::Destination(Destination::Accounts));
+
 		history.restoring = false;
 
 		assert_eq!(history.entries.len(), 3, "restoration cannot create a visit");
@@ -394,19 +419,25 @@ mod tests {
 	fn escape_dismisses_floating_panel_before_interrupting_the_conversation(
 		cx: &mut TestAppContext,
 	) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
+
 		visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
 		shell.update(visual, |s, cx| {
 			s.agent.update(cx, |agent, cx| agent.visual_workspace_fixture(cx))
 		});
+
 		visual.update(|window, cx| {
 			let focus = shell.read(cx).root_focus.clone();
+
 			window.focus(&focus, cx);
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_keystrokes("escape");
+
 		visual.update(|window, cx| {
 			let panels = shell.read(cx).agent.read(cx).workspace_panels(window);
+
 			assert!(panels[0].0, "keep the docked navigation");
 			assert!(panels[1].0, "keep Graph");
 			assert!(!panels[2].0, "dismiss the floating collaboration panel");
@@ -415,7 +446,7 @@ mod tests {
 
 	#[gpui::test]
 	fn sidebar_archive_overlay_preserves_navigation_history(cx: &mut TestAppContext) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
 
 		shell.update(visual, |s, cx| {
 			s.agent.update(cx, |agent, cx| {
@@ -423,13 +454,19 @@ mod tests {
 			});
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let count = shell.read_with(visual, |s, _| s.navigation.entries.len());
 		let archive = visual.debug_bounds("archive-browser").expect("sidebar archive entry");
+
 		visual.simulate_click(archive.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("workspace-overlay-close").is_none());
+
 		let panel = visual.debug_bounds("workspace-overlay-panel").unwrap();
+
 		assert!(visual.debug_bounds("archive-browser-content").is_some());
+
 		shell.read_with(visual, |s, cx| {
 			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Root);
 			assert_eq!(s.navigation.entries.len(), count);
@@ -439,7 +476,9 @@ mod tests {
 			Default::default(),
 		);
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("archive-browser-content").is_none());
+
 		shell.read_with(visual, |s, cx| {
 			assert_eq!(s.agent.read(cx).navigation_location(), AgentLocation::Root);
 			assert_eq!(s.navigation.entries.len(), count);
@@ -450,9 +489,10 @@ mod tests {
 	fn settings_navigation_restores_categories_without_changing_workspace_history(
 		cx: &mut TestAppContext,
 	) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
 
 		shell.update(visual, |s, cx| s.open_settings(Destination::Settings, cx));
+
 		let settings = &mut *visual;
 
 		for section in [
@@ -462,6 +502,7 @@ mod tests {
 			"settings-section-Diagnostics",
 		] {
 			settings.update(crate::ui_frame::draw_current_frame);
+
 			let bounds = settings.debug_bounds(section).unwrap();
 
 			settings.simulate_click(bounds.center(), Default::default());
@@ -484,12 +525,14 @@ mod tests {
 			} else {
 				settings.simulate_keystrokes("cmd-[");
 			}
+
 			shell.read_with(settings, |s, cx| {
 				assert_eq!(s.settings_location(cx), location);
 				assert_eq!(s.selected, Destination::Agent);
 				assert_eq!(s.navigation.entries.len(), 1);
 			});
 		}
+
 		settings.simulate_keystrokes("cmd-]");
 		shell.read_with(settings, |s, cx| {
 			assert_eq!(s.settings_location(cx), Location::Settings(SettingsCategory::Appearance));
@@ -500,7 +543,7 @@ mod tests {
 	fn navigation_restores_a_specific_history_conversation_and_the_new_editor(
 		cx: &mut TestAppContext,
 	) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
 		let conversations = crate::conversations::tests::native_settings_fixture();
 		let selected = conversations.snapshot().selected;
 
@@ -508,8 +551,10 @@ mod tests {
 			s.ordinary_syncing = true; // Controller fixture; do not bind a production draft store.
 			s.conversations = conversations.clone();
 			s.quick = conversations.snapshot();
+
 			s.select_destination(Destination::Conversations, cx);
 		});
+
 		visual.update(|window, cx| shell.update(cx, |s, cx| s.start_new_conversation(window, cx)));
 		visual.simulate_keystrokes("cmd-[");
 		shell.read_with(visual, |s, _| {
@@ -527,8 +572,10 @@ mod tests {
 	fn side_buttons_move_once_per_press_without_activating_the_hovered_control(
 		cx: &mut TestAppContext,
 	) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
+
 		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
+
 		for location in
 			[AgentLocation::Work { project: None, detail: None }, AgentLocation::Guardian]
 		{
@@ -536,7 +583,9 @@ mod tests {
 				assert!(s.agent.update(cx, |a, cx| a.restore_location(&location, cx)));
 			});
 		}
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let pointer = visual.debug_bounds("archive-browser").unwrap().center();
 
 		for _ in 0..3 {
@@ -549,7 +598,9 @@ mod tests {
 				visual.simulate_mouse_down(pointer, button, Default::default());
 				visual.simulate_mouse_up(pointer, button, Default::default());
 				visual.update(crate::ui_frame::draw_current_frame);
+
 				assert!(visual.debug_bounds("archive-browser-content").is_none());
+
 				shell.read_with(visual, |s, cx| {
 					assert_eq!(s.agent.read(cx).navigation_location(), expected);
 					assert_eq!(s.navigation.entries.len(), 3);
@@ -562,19 +613,24 @@ mod tests {
 	fn attached_controls_forward_side_buttons_and_keyboard_to_the_workspace(
 		cx: &mut TestAppContext,
 	) {
-		let (shell, visual) = open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
+
 		shell.update(visual, |s, cx| s.agent.update(cx, |a, cx| a.visual_workspace_fixture(cx)));
 		shell.update(visual, |s, cx| {
 			assert!(s.agent.update(cx, |a, cx| a.restore_location(&AgentLocation::Guardian, cx)));
 		});
+
 		let parent = visual.update(|window, _| window.window_handle());
 		let (_, child) = visual.add_window_view(|window, cx| {
 			let focus = cx.focus_handle();
 
 			window.focus(&focus, cx);
+
 			NavigationRelay { parent, focus }
 		});
+
 		child.update(crate::ui_frame::draw_current_frame);
+
 		let pointer = gpui::point(gpui::px(100.), gpui::px(100.));
 		let button = MouseButton::Navigate(NavigationDirection::Back);
 

@@ -2,11 +2,16 @@
 use gpui::AnyElement;
 use tokio::runtime::Builder;
 
-use crate::shell::agent_surface::{
-	AgentClient, AgentSurface, Context, EntityId, IntoElement, ParentElement, Styled, Task,
-	WireText,
+use crate::{
+	shell::agent_surface::{
+		AgentClient, AgentSurface, Context, EntityId, IntoElement, ParentElement, Styled, Task,
+		WireText, markdown,
+	},
+	ui_loading,
 };
-use decodex_protocol::{AgentResourceDto, ResourceOwnersRequest, ResourceOwnersResult};
+use decodex_protocol::{
+	AgentResourceDto, ResourceOwner, ResourceOwnersRequest, ResourceOwnersResult,
+};
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -43,6 +48,7 @@ impl AgentSurface {
 			move |s, cx| s.load_resource_owners(selected.clone(), cx),
 			cx,
 		));
+
 		if self.related_resources.request.as_ref().is_none_or(|current| {
 			current.work_id != request.work_id
 				|| current.identity_key != request.identity_key
@@ -50,6 +56,7 @@ impl AgentSurface {
 		}) {
 			return row.into_any_element();
 		}
+
 		match &self.related_resources.result {
 			Some(ResourceOwnersResult::Available { owners, next_cursor, request, .. }) => {
 				for (label, filter) in
@@ -57,6 +64,7 @@ impl AgentSurface {
 				{
 					if request.archived != filter {
 						let mut filtered = request.clone();
+
 						filtered.archived = filter;
 						filtered.cursor = None;
 						row = row.child(self.workspace_action(
@@ -67,9 +75,11 @@ impl AgentSurface {
 						));
 					}
 				}
+
 				if owners.is_empty() {
 					row = row.child("No matching conversations on this page.");
 				}
+
 				for owner in owners {
 					let account = owner
 						.account_id
@@ -81,13 +91,16 @@ impl AgentSurface {
 								.map(|(_, label)| label.as_str())
 						})
 						.unwrap_or("Account not retained");
+
 					row = row.child(format!(
 						"{} (account: {account}){}",
 						owner.title,
 						if owner.archived { " (archived)" } else { "" }
 					));
+
 					if let Some(work) = self.resource_owner_destination(owner) {
 						let target = work.to_owned();
+
 						row = row.child(self.workspace_action(
 							format!("resource-open-{target}"),
 							"Open conversation".into(),
@@ -95,18 +108,21 @@ impl AgentSurface {
 							cx,
 						));
 					} else {
-						row = row.child(crate::shell::agent_surface::markdown::copy_button(
+						row = row.child(markdown::copy_button(
 							&format!("resource-owner-{}", owner.thread_id.as_str()),
 							"Copy conversation reference",
 							owner.thread_id.as_str().to_owned(),
 						));
 					}
 				}
+
 				row = row.child(
 					"Shows conversations linked in this store. Other uploads are not searched.",
 				);
+
 				if let Some(next) = next_cursor {
 					let mut next_request = request.clone();
+
 					next_request.cursor = Some(next.clone());
 					row = row.child(self.workspace_action(
 						"resource-related-next".into(),
@@ -120,16 +136,15 @@ impl AgentSurface {
 				row = row.child("This store does not list related conversations."),
 			Some(ResourceOwnersResult::Unavailable) =>
 				row = row.child("Related conversations unavailable. Refresh to retry."),
-			None => row = row.child(crate::ui_loading::loading("Finding related conversations")),
+			None => row = row.child(ui_loading::loading("Finding related conversations")),
 		}
+
 		row.into_any_element()
 	}
 
-	fn resource_owner_destination<'a>(
-		&self,
-		owner: &'a decodex_protocol::ResourceOwner,
-	) -> Option<&'a str> {
+	fn resource_owner_destination<'a>(&self, owner: &'a ResourceOwner) -> Option<&'a str> {
 		let work = owner.work_id.as_ref()?;
+
 		self.snapshot
 			.as_ref()?
 			.work_items
@@ -146,17 +161,24 @@ impl AgentSurface {
 			return;
 		};
 		let source = self.snapshot.as_ref().and_then(|snapshot| snapshot.runtime_source.clone());
+
 		if source.is_none() || self.selected.as_deref() != Some(request.work_id.as_str()) {
 			return;
 		}
+
 		self.reset_resource_owners();
+
 		let epoch = self.related_resources.epoch;
+
 		self.related_resources.request = Some(request.clone());
+
 		let expected = request.clone();
 		let future = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+
 			runtime.block_on(AgentClient::new(profile).resource_owners(request)).ok()
 		});
+
 		self.related_resources.task = Some(cx.spawn(async move |s, cx| {
 			let result = future.await.unwrap_or(ResourceOwnersResult::Unavailable);
 			let _ = s.update(cx, |s, cx| {
@@ -168,23 +190,31 @@ impl AgentSurface {
 				{
 					return;
 				}
+
 				s.related_resources.task = None;
 				s.related_resources.result = Some(result);
+
 				cx.notify();
 			});
 		}));
+
 		cx.notify();
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentSurface, EntityId, ResourceOwnersRequest, ResourceOwnersResult, WireText};
-	use crate::shell::agent_surface::wire_test_support;
-	use decodex_protocol::{ClientMessage, QueryPayload, QueryResultPayload};
 	use futures_util::StreamExt as _;
 	use gpui::AppContext as _;
 	use tokio_tungstenite::tungstenite::Message;
+
+	use crate::shell::agent_surface::{
+		resource_owners::{
+			AgentSurface, EntityId, ResourceOwnersRequest, ResourceOwnersResult, WireText,
+		},
+		wire_test_support,
+	};
+	use decodex_protocol::{ClientMessage, QueryPayload, QueryResultPayload};
 
 	struct Quiet(gpui::Entity<AgentSurface>);
 	impl gpui::Render for Quiet {
@@ -196,6 +226,7 @@ mod tests {
 			gpui::div()
 		}
 	}
+
 	struct OwnersView(gpui::Entity<AgentSurface>);
 	impl gpui::Render for OwnersView {
 		fn render(
@@ -241,8 +272,10 @@ mod tests {
 		] {
 			let (_, visual) = cx.add_window_view(|_, cx| {
 				let surface = cx.new(AgentSurface::new);
+
 				surface.update(cx, |s, cx| {
 					s.visual_workspace_fixture(cx);
+
 					s.snapshot
 						.as_mut()
 						.unwrap()
@@ -251,6 +284,7 @@ mod tests {
 						.find(|w| w.id == "agent")
 						.unwrap()
 						.codex_thread_id = Some("thread".into());
+
 					let request = ResourceOwnersRequest {
 						work_id: EntityId::new("agent").unwrap(),
 						attachment_type: WireText::new("decodex.link").unwrap(),
@@ -258,6 +292,7 @@ mod tests {
 						archived: None,
 						cursor: None,
 					};
+
 					s.related_resources.request = Some(request.clone());
 					s.related_resources.result = Some(ResourceOwnersResult::Available {
 						request,
@@ -272,12 +307,18 @@ mod tests {
 						}],
 					});
 				});
+
 				OwnersView(surface)
 			});
+
 			visual.update(crate::ui_frame::draw_frame);
+
 			assert_eq!(visual.debug_bounds(open_selector).is_some(), can_open);
+
 			let copy = visual.debug_bounds(copy_selector);
+
 			assert_eq!(copy.is_some(), !can_open);
+
 			if let Some(copy) = copy {
 				visual.simulate_click(copy.center(), Default::default());
 				visual.update(|_, cx| {
@@ -306,9 +347,11 @@ mod tests {
 				let QueryPayload::GetResourceOwners { request } = query.payload else {
 					panic!("resource owners")
 				};
+
 				assert_eq!(request.identity_key.as_str(), "exact-resource");
 				assert_eq!(request.archived, Some(true));
 				assert_eq!(request.cursor.as_ref().unwrap().as_str(), "native-page");
+
 				wire_test_support::answer_query(
 					&mut socket,
 					query.query_id,
@@ -323,11 +366,14 @@ mod tests {
 			});
 			let (view, visual) = cx.add_window_view(|_, cx| Quiet(cx.new(AgentSurface::new)));
 			let surface = view.read_with(visual, |view, _| view.0.clone());
+
 			surface.update(visual, |s, cx| {
 				s.visual_workspace_fixture(cx);
+
 				s.profile = Some(profile);
 				s.snapshot.as_mut().unwrap().runtime_source =
 					Some(EntityId::new("source").unwrap());
+
 				s.load_resource_owners(
 					ResourceOwnersRequest {
 						work_id: EntityId::new("agent").unwrap(),
@@ -338,11 +384,13 @@ mod tests {
 					},
 					cx,
 				);
+
 				if changed {
 					s.snapshot.as_mut().unwrap().runtime_source =
 						Some(EntityId::new("other").unwrap());
 				}
 			});
+
 			visual.run_until_parked();
 			server.join().unwrap();
 			surface.read_with(visual, |s, _| {

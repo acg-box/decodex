@@ -24,9 +24,11 @@ impl AgentCoordinator {
 
 			let work = args["workId"].as_str().map(str::to_owned);
 			let mut agents = self.store.agents().await?;
+
 			for other in agents.iter_mut().filter(|other| other.id != agent.id) {
 				other.managed_conversation_ids.clear();
 			}
+
 			let portfolio = self.store.agent_work_portfolio(agent.id.clone(), work).await?;
 			let turn = agent
 				.active_turn_id
@@ -37,7 +39,6 @@ impl AgentCoordinator {
 				serde_json::json!({"commandContract":include_str!("work_manage.md").trim(),"portfolio":portfolio,"nativeIdentity":{"agentId":agent.id,"threadId":agent.codex_thread_id,"turnId":agent.active_turn_id},"publicOutputs":self.store.read_agent_transcript(agent.id.clone(),None,20).await?.1.into_iter().map(|output|serde_json::json!({"turnId":output.turn_id,"itemId":output.item_id,"kind":output.kind,"text":output.text,"truncated":output.truncated})).collect::<Vec<_>>(),"agents":agents,"projects":self.store.projects().await?.into_iter().map(|p|serde_json::json!({"id":p.id,"name":p.name,"leadAgentId":p.lead_agent_id,"agentIds":p.agent_ids})).collect::<Vec<_>>(),"inbox":self.store.list_agent_events_for_turn(turn,100).await?,"decisionEvents":self.store.read_agent_transcript(agent.id.clone(),None,20).await?.0.into_iter().filter(|e|matches!(e.event_kind.as_str(),"user_message"|"async_question_answer")).map(|e|serde_json::json!({"eventId":e.id,"kind":e.event_kind,"deliveredTurnId":e.delivered_turn_id})).collect::<Vec<_>>(),"nativeExecution":"Use native spawn_agent and native messages for bounded helpers. Do not create a managed executor for a Work. Collaboration Request targets an existing independent Agent."}),
 			);
 		}
-
 		if args["command"]["operation"].as_str() == Some("message_thread") {
 			return self.thread_command(agent, args).await;
 		}
@@ -191,6 +192,7 @@ impl AgentCoordinator {
 					{
 						return self.verify_native_result_item(thread_id, turn_id, item_id).await;
 					}
+
 					let id = result.native_contribution_id.as_ref().ok_or_else(|| {
 						AgentError::Rejected(
 							"Native Subagent Results require a bound Work contribution".into(),
@@ -258,20 +260,8 @@ impl AgentCoordinator {
 				let file = File::open(path)
 					.map_err(|_| AgentError::Rejected("Result artifact is unavailable".into()))?;
 				let mut digest = Sha256::new();
-				let mut reader = BufReader::new(file);
-				let mut buffer = [0_u8; 65_536];
 
-				loop {
-					let count = Read::read(&mut reader, &mut buffer).map_err(|_| {
-						AgentError::Rejected("Result artifact could not be read".into())
-					})?;
-
-					if count == 0 {
-						break;
-					}
-
-					digest.update(&buffer[..count]);
-				}
+				hash_work_file(file, &mut digest)?;
 
 				let actual: String = digest.finalize().iter().map(|b| format!("{b:02x}")).collect();
 
@@ -383,6 +373,7 @@ impl AgentCoordinator {
 		item_id: &str,
 	) -> Result<(), AgentError> {
 		let item = self.client.thread_read_item(thread_id, turn_id, item_id).await?;
+
 		if !item.is_some_and(|value| {
 			matches!(
 				value["type"].as_str(),
@@ -563,6 +554,24 @@ pub(super) fn tools() -> Vec<Value> {
 		serde_json::json!({"type":"function","name":"work_read","description":"Read your Agent identity, delivered inbox, current Works, and the commandContract for work_manage. Before assigning, recovering or assessing, read this current context. Other Agents expose only the bounded contribution and explicitly shared Materials, never their private conversation.","inputSchema":{"type":"object","properties":{"workId":{"type":"string"},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
 		serde_json::json!({"type":"function","name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
+}
+
+fn hash_work_file(file: File, digest: &mut Sha256) -> Result<(), AgentError> {
+	let mut reader = BufReader::new(file);
+	let mut buffer = [0_u8; 65_536];
+
+	loop {
+		let count = Read::read(&mut reader, &mut buffer)
+			.map_err(|_| AgentError::Rejected("Result artifact could not be read".into()))?;
+
+		if count == 0 {
+			break;
+		}
+
+		digest.update(&buffer[..count]);
+	}
+
+	Ok(())
 }
 
 /// Match the actual native user input, never a quotation in an assistant answer.

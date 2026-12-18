@@ -1,8 +1,8 @@
 //! Opt-in research connection setup. It never starts model work or alters Codex.
 
 use std::{
-	env,
-	path::PathBuf,
+	env, fs,
+	path::{Path, PathBuf},
 	process::Command,
 	sync::{Arc, Mutex},
 	thread,
@@ -154,49 +154,13 @@ impl ResearchOperations {
 
 		match action {
 			Action::Install | Action::Update | Action::Reinstall | Action::SyncBundled => {
-				if action == Action::SyncBundled && shown.installed.is_none() {
-					return Ok(shown);
-				}
-				let helper = bundled_helper()?;
-				let pending = directory.join("bundle-sync-pending");
-				if action == Action::SyncBundled {
-					if !shown.inspected {
-						shown.tools =
-							NativePlugins::for_user()?.apply(&component, PluginAction::Refresh)?;
-					}
-					let installed = directory.join("bin/decodex-pro-bridge");
-					if !pending.exists()
-						&& std::fs::read(installed).ok().is_some_and(|bytes| {
-							std::fs::read(&helper).is_ok_and(|bundle| bundle == bytes)
-						}) {
-						return Ok(shown);
-					}
-					std::fs::write(&pending, []).map_err(|e| e.to_string())?;
-				}
-				shown.installed = Some(install::install(&directory, &registration, &helper)?);
-
-				if shown.tools.as_ref().is_some_and(|plugin| plugin.enabled) {
-					shown.tools = NativePlugins::for_user()?.apply(
-						&component,
-						if action == Action::Reinstall {
-							PluginAction::Reinstall
-						} else {
-							PluginAction::Update
-						},
-					)?;
-				}
-				if matches!(action, Action::Update | Action::Reinstall | Action::SyncBundled)
-					&& directory.join("extension.sock").exists()
-				{
-					let bridge = ProBridge::new(Config::default(), &directory)?;
-
-					research_runtime()?.block_on(bridge.reload_extension())?;
-				}
-
-				if pending.exists() {
-					std::fs::remove_file(&pending).map_err(|e| e.to_string())?;
-				}
-				shown.connection = None;
+				return Self::install_component(
+					action,
+					shown,
+					&directory,
+					&registration,
+					&component,
+				);
 			},
 			Action::EnableTools => {
 				shown.tools =
@@ -259,6 +223,66 @@ impl ResearchOperations {
 				}
 			},
 		}
+
+		Ok(shown)
+	}
+
+	fn install_component(
+		action: Action,
+		mut shown: Snapshot,
+		directory: &Path,
+		registration: &Path,
+		component: &PluginComponent,
+	) -> Result<Snapshot, String> {
+		if action == Action::SyncBundled && shown.installed.is_none() {
+			return Ok(shown);
+		}
+
+		let helper = bundled_helper()?;
+		let pending = directory.join("bundle-sync-pending");
+
+		if action == Action::SyncBundled {
+			if !shown.inspected {
+				shown.tools = NativePlugins::for_user()?.apply(component, PluginAction::Refresh)?;
+			}
+
+			let installed = directory.join("bin/decodex-pro-bridge");
+
+			if !pending.exists()
+				&& fs::read(installed)
+					.ok()
+					.is_some_and(|bytes| fs::read(&helper).is_ok_and(|bundle| bundle == bytes))
+			{
+				return Ok(shown);
+			}
+
+			fs::write(&pending, []).map_err(|e| e.to_string())?;
+		}
+
+		shown.installed = Some(install::install(directory, registration, &helper)?);
+
+		if shown.tools.as_ref().is_some_and(|plugin| plugin.enabled) {
+			shown.tools = NativePlugins::for_user()?.apply(
+				component,
+				if action == Action::Reinstall {
+					PluginAction::Reinstall
+				} else {
+					PluginAction::Update
+				},
+			)?;
+		}
+		if matches!(action, Action::Update | Action::Reinstall | Action::SyncBundled)
+			&& directory.join("extension.sock").exists()
+		{
+			let bridge = ProBridge::new(Config::default(), directory)?;
+
+			research_runtime()?.block_on(bridge.reload_extension())?;
+		}
+		if pending.exists() {
+			fs::remove_file(&pending).map_err(|e| e.to_string())?;
+		}
+
+		shown.connection = None;
 
 		Ok(shown)
 	}

@@ -61,7 +61,9 @@ fn fixture_with_policy(
 					serde_json::json!({"result":{"selected": if saved {"juniper"} else {"cove"}, "voices":[{"name":"Juniper","voice":"juniper"},{"name":"Cove","voice":"cove"}]}}),
 				"account/voiceSettings/write" => {
 					assert_eq!(request["params"], serde_json::json!({"voice":"juniper"}));
+
 					count.fetch_add(1, Ordering::SeqCst);
+
 					serde_json::json!({"result":{}})
 				},
 				other => panic!("unexpected native action {other}"),
@@ -104,6 +106,7 @@ async fn voice_settings_bind_account_observation_and_report_uncertain_readback()
 			agent_voice_settings::write(read_source, review_token.as_str(), "juniper").await;
 
 		result.expect("native account accepted the write");
+
 		assert_eq!(writes.load(Ordering::SeqCst), 1);
 		assert!(
 			agent_voice_settings::write(read_source, review_token.as_str(), "juniper")

@@ -1,11 +1,13 @@
 //! Complete source sentences for the graph, independent of its pixel width.
-use crate::shell::agent_surface::markdown;
 use unicode_segmentation::UnicodeSegmentation;
+
+use crate::shell::agent_surface::markdown;
 
 /// Keep one complete thought. Markdown headings and lead-ins do not displace
 /// the first content paragraph. The full response remains in native history.
 pub(in super::super) fn message(source: &str) -> String {
 	let paragraph = markdown::first_paragraph(source);
+
 	paragraph.unicode_sentences().next().unwrap_or(&paragraph).trim().to_owned()
 }
 

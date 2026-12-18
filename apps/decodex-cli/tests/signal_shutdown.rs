@@ -6,6 +6,7 @@
 use std::{
 	fs::{self, Permissions},
 	io::{BufRead as _, BufReader, Error, Write as _},
+	mem::MaybeUninit,
 	os::{
 		fd::AsRawFd as _,
 		unix::{
@@ -16,12 +17,13 @@ use std::{
 	},
 	path::{Path, PathBuf},
 	process::{Child, Command, ExitStatus, Stdio},
+	ptr,
 	sync::mpsc,
 	thread::{self, JoinHandle},
 	time::{Duration, Instant},
 };
 
-use libc::{F_SETFD, SIGINT, SIGKILL, SIGTERM, c_int, pid_t};
+use libc::{F_SETFD, SIG_SETMASK, SIGINT, SIGKILL, SIGTERM, c_int, pid_t};
 use tempfile::TempDir;
 
 const READY_LINE: &str = "decodex serving WebSocket /v1/ws over same-UID local transport";
@@ -39,6 +41,7 @@ impl RunningDaemon {
 		let mut command = Command::new(env!("CARGO_BIN_EXE_decodex"));
 
 		command.arg("serve").env("HOME", home).env("PATH", home.join("bin")).stdout(Stdio::piped());
+
 		configure(&mut command);
 
 		let mut child = command.spawn().expect("start daemon test process");
@@ -148,6 +151,7 @@ fn assert_parent_cleanup(send_data: bool) {
 				if libc::fcntl(fd, F_SETFD, 0) < 0 {
 					return Err(Error::last_os_error());
 				}
+
 				Ok(())
 			});
 		}
@@ -220,11 +224,14 @@ fn assert_signal_cleanup(signal: c_int) {
 		// SAFETY: both operations are async-signal-safe and touch only this child.
 		unsafe {
 			command.pre_exec(|| {
-				let mut mask = std::mem::MaybeUninit::uninit();
+				let mut mask = MaybeUninit::uninit();
+
 				libc::sigfillset(mask.as_mut_ptr());
-				if libc::sigprocmask(libc::SIG_SETMASK, mask.as_ptr(), std::ptr::null_mut()) != 0 {
+
+				if libc::sigprocmask(SIG_SETMASK, mask.as_ptr(), ptr::null_mut()) != 0 {
 					return Err(Error::last_os_error());
 				}
+
 				Ok(())
 			});
 		}

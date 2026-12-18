@@ -11,7 +11,7 @@ use std::{
 	sync::Arc,
 };
 
-use gpui::{AnyElement, Task, TextSystem, prelude::FluentBuilder};
+use gpui::{AnyElement, ScrollHandle, Task, TextSystem, prelude::FluentBuilder};
 use tokio::runtime::Builder;
 
 use crate::{
@@ -23,14 +23,16 @@ use crate::{
 	ui_theme::{ERROR, INFO},
 };
 use activity::{OperationKind, OutputRef, Preview, wording};
+use board_topics::History;
 use decodex_protocol::{
 	AgentCollaborationDto, AgentResourceDto, AgentResourcesResult, AgentTimelineContent,
-	AgentTimelineEntry, AgentTimelineResult,
+	AgentTimelineEntry, AgentTimelineResult, WireText,
 };
 use relations::View;
+use review::Evidence;
 use workbench::Collaboration;
 
-#[derive(Clone, Default, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) enum ReferencePage {
 	#[default]
 	Overview,
@@ -65,8 +67,8 @@ pub(super) struct Board {
 	text_system: Arc<TextSystem>,
 	pub(super) graph: bool,
 	pub(super) reference: ReferencePage,
-	reference_scroll: gpui::ScrollHandle,
-	reference_history: Vec<(ReferencePage, gpui::ScrollHandle)>,
+	reference_scroll: ScrollHandle,
+	reference_history: Vec<(ReferencePage, ScrollHandle)>,
 	collaboration: Collaboration,
 	focus: Option<String>,
 	view: View,
@@ -124,8 +126,8 @@ pub(super) struct Row {
 }
 
 pub(super) struct Brief {
-	board: Option<board_topics::History>,
-	review: Option<review::Evidence>,
+	board: Option<History>,
+	review: Option<Evidence>,
 	source_thread: Option<String>,
 	output: Option<activity::Output>,
 	assignments: BTreeMap<String, String>,
@@ -137,13 +139,6 @@ pub(super) struct Brief {
 	metrics: crate::ui_work_metrics::Sample,
 	stamp: String,
 	read_at: std::time::Instant,
-}
-struct BriefRead {
-	read_native_board: bool,
-	row: Row,
-	stamp: String,
-	previous_turn: Option<(String, bool)>,
-	board: Option<board_topics::History>,
 }
 impl Brief {
 	fn retain_relations(&mut self, previous: &Self) {
@@ -172,36 +167,12 @@ impl Brief {
 	}
 }
 
-// Read older native pages only for a terminal child whose latest page cannot establish
-// attribution. The brief retains the answer for this exact thread and turn.
-async fn single_turn_history(
-	client: &AgentClient,
-	owner: &EntityId,
-	thread: &EntityId,
-	turn: &str,
-	mut cursor: Option<String>,
-) -> Option<bool> {
-	while let Some(before) = cursor.take() {
-		let request = decodex_protocol::WireText::new(&before).ok()?;
-		let AgentTimelineResult::Available { work_id, page, .. } =
-			client.timeline(owner.clone(), thread.clone(), Some(request)).await.ok()?
-		else {
-			return None;
-		};
-		if work_id.as_str() != owner.as_str()
-			|| page.thread_id != thread.as_str()
-			|| page.next_cursor.as_ref() == Some(&before)
-		{
-			return None;
-		}
-		if let Some(single) =
-			activity::single_turn_page(&page.entries, turn, page.next_cursor.is_none())
-		{
-			return Some(single);
-		}
-		cursor = page.next_cursor;
-	}
-	None
+struct BriefRead {
+	read_native_board: bool,
+	row: Row,
+	stamp: String,
+	previous_turn: Option<(String, bool)>,
+	board: Option<History>,
 }
 
 impl AgentSurface {
@@ -312,6 +283,7 @@ impl AgentSurface {
 	// Codex supplies the ancestor-filtered roster, including children that also own a work row.
 	fn board_sources(&self, work: &str) -> BTreeSet<&str> {
 		let mut threads = BTreeSet::new();
+
 		if let Some(agents) = self.native_agents.lists.get(work) {
 			threads.extend(agents.iter().map(|agent| agent.thread_id.as_str()));
 		}
@@ -323,6 +295,7 @@ impl AgentSurface {
 		{
 			threads.insert(root);
 		}
+
 		threads
 	}
 
@@ -526,6 +499,7 @@ impl AgentSurface {
 	fn local_assignment(&self, row: &Row) -> Option<&str> {
 		let snapshot = self.snapshot.as_ref()?;
 		let thread = row.thread.as_ref()?;
+
 		if row.native
 			|| self.work_is_archived(&row.work)
 			|| !snapshot
@@ -535,6 +509,7 @@ impl AgentSurface {
 		{
 			return None;
 		}
+
 		snapshot.assignment_previews.get(thread).map(String::as_str)
 	}
 
@@ -616,6 +591,7 @@ impl AgentSurface {
 		if let Some(title) = self.reviewer_title(row) {
 			return title;
 		}
+
 		let input = self.graph_preview(row).0;
 		let source = if row.native {
 			self.native_assignment(row).unwrap_or(input)
@@ -719,6 +695,7 @@ impl AgentSurface {
 				});
 			}
 		}
+
 		if let Some(phase) = self.review_phase(row) {
 			operations.push(activity::Operation {
 				id: format!("review:{phase}"),
@@ -830,123 +807,108 @@ impl AgentSurface {
 				let client = AgentClient::new(profile);
 				let mut results = Vec::new();
 
-				for BriefRead { row, stamp, previous_turn, mut board, read_native_board } in
-					requests
-				{
-					let (Ok(owner), Some(thread)) = (
-						EntityId::new(&row.work),
-						row.thread.as_deref().and_then(|t| EntityId::new(t).ok()),
-					) else {
-						continue;
-					};
-					let mut relations = Vec::new();
-					let mut review = None;
-					let mut outcome = None;
-					let mut preview = None;
-					let mut output = None;
-					let mut assignments = BTreeMap::new();
-					let mut metrics = crate::ui_work_metrics::Sample::default();
-					let mut available = false;
-
-					if let Ok(result) = client.timeline(owner.clone(), thread.clone(), None).await
-						&& let AgentTimelineResult::Available { work_id, page, .. } = &result
-						&& work_id.as_str() == owner.as_str()
-						&& page.thread_id == thread.as_str()
-					{
-						available = true;
-						if let Some(history) = &mut board {
-							history
-								.refresh(&client, &owner, &thread, page, read_native_board)
-								.await;
-						}
-						metrics = crate::ui_work_metrics::Sample::from_page(page);
-						outcome = latest_outcome(&page.entries);
-						preview = activity::latest(&page.entries, None);
-						review = review::latest(&page.entries);
-						output = activity::output(&page.entries, page.next_cursor.is_none());
-						if row.native
-							&& let Some(answer) = &mut output
-							&& answer.only_turn.is_none()
-							&& outcome.as_ref().is_some_and(|(turn, status)| {
-								turn == &answer.turn && status == "completed"
-							}) {
-							answer.only_turn = if let Some((_, single)) =
-								previous_turn.filter(|(turn, _)| turn == &answer.turn)
-							{
-								Some(single)
-							} else {
-								single_turn_history(
-									&client,
-									&owner,
-									&thread,
-									&answer.turn,
-									page.next_cursor.clone(),
-								)
-								.await
-							};
-						}
-						assignments = activity::assignments(&page.entries, &page.thread_id);
-						relations = page
-							.entries
-							.iter()
-							.filter_map(|entry| match &entry.content {
-								AgentTimelineContent::Item {
-									item_id,
-									collaboration: Some(call),
-									..
-								} if call.sender_thread_id == page.thread_id => Some((item_id.clone(), call.clone())),
-								_ => None,
-							})
-							.collect();
+				for request in requests {
+					if let Some(brief) = Self::read_factory_brief(&client, request).await {
+						results.push(brief);
 					}
-
-					if !available {
-						// A transient read failure must not erase the last visible content or
-						// counters.
-						continue;
-					}
-
-					let question = if row.native {
-						None
-					} else {
-						match client.history(owner.clone()).await {
-							Ok(AgentHistoryResult::Available { questions, .. }) =>
-								questions.last().map(|question| question.title.clone()),
-							_ => None,
-						}
-					};
-					let resources = if row.native {
-						None
-					} else {
-						match client.resources(owner).await {
-							Ok(AgentResourcesResult::Available { resources }) => Some(resources),
-							_ => None,
-						}
-					};
-
-					results.push((
-						row.key,
-						Brief {
-							board,
-							review,
-							output,
-							source_thread: row.thread.clone(),
-							assignments,
-							outcome,
-							preview,
-							question,
-							stamp,
-							relations,
-							resources,
-							metrics,
-							read_at: std::time::Instant::now(),
-						},
-					));
 				}
 
 				results
 			})
 		})
+	}
+
+	async fn read_factory_brief(
+		client: &AgentClient,
+		request: BriefRead,
+	) -> Option<(String, Brief)> {
+		let BriefRead { row, stamp, previous_turn, mut board, read_native_board } = request;
+		let owner = EntityId::new(&row.work).ok()?;
+		let thread = EntityId::new(row.thread.as_deref()?).ok()?;
+		// A transient read failure must not erase the last visible content or counters.
+		let result = client.timeline(owner.clone(), thread.clone(), None).await.ok()?;
+		let AgentTimelineResult::Available { work_id, page, .. } = &result else {
+			return None;
+		};
+
+		if work_id.as_str() != owner.as_str() || page.thread_id != thread.as_str() {
+			return None;
+		}
+
+		if let Some(history) = &mut board {
+			history.refresh(client, &owner, &thread, page, read_native_board).await;
+		}
+
+		let metrics = crate::ui_work_metrics::Sample::from_page(page);
+		let outcome = latest_outcome(&page.entries);
+		let preview = activity::latest(&page.entries, None);
+		let review = review::latest(&page.entries);
+		let mut output = activity::output(&page.entries, page.next_cursor.is_none());
+
+		if row.native
+			&& let Some(answer) = &mut output
+			&& answer.only_turn.is_none()
+			&& outcome
+				.as_ref()
+				.is_some_and(|(turn, status)| turn == &answer.turn && status == "completed")
+		{
+			answer.only_turn = if let Some((_, single)) =
+				previous_turn.filter(|(turn, _)| turn == &answer.turn)
+			{
+				Some(single)
+			} else {
+				single_turn_history(client, &owner, &thread, &answer.turn, page.next_cursor.clone())
+					.await
+			};
+		}
+
+		let assignments = activity::assignments(&page.entries, &page.thread_id);
+		let relations = page
+			.entries
+			.iter()
+			.filter_map(|entry| match &entry.content {
+				AgentTimelineContent::Item { item_id, collaboration: Some(call), .. }
+					if call.sender_thread_id == page.thread_id =>
+					Some((item_id.clone(), call.clone())),
+				_ => None,
+			})
+			.collect();
+		let question = if row.native {
+			None
+		} else {
+			match client.history(owner.clone()).await {
+				Ok(AgentHistoryResult::Available { questions, .. }) =>
+					questions.last().map(|question| question.title.clone()),
+				_ => None,
+			}
+		};
+		let resources = if row.native {
+			None
+		} else {
+			match client.resources(owner).await {
+				Ok(AgentResourcesResult::Available { resources }) => Some(resources),
+				_ => None,
+			}
+		};
+
+		Some((
+			row.key,
+			Brief {
+				board,
+				review,
+				output,
+				source_thread: row.thread.clone(),
+				assignments,
+				outcome,
+				preview,
+				question,
+				stamp,
+				relations,
+				resources,
+				metrics,
+				read_at: std::time::Instant::now(),
+			},
+		))
 	}
 
 	pub(super) fn refresh_factory_briefs(&mut self, cx: &mut Context<Self>) {
@@ -986,34 +948,7 @@ impl AgentSurface {
 					})
 			})
 			.take(4)
-			.map(|row| {
-				let stamp = self.brief_stamp(&row);
-				let previous_turn = self
-					.work_board
-					.briefs
-					.get(&row.key)
-					.filter(|b| b.source_thread == row.thread)
-					.and_then(|b| b.output.as_ref())
-					.and_then(|o| o.only_turn.map(|single| (o.turn.clone(), single)));
-				let board =
-					(row.thread.as_ref().is_some_and(|id| board_scope.contains(id.as_str()))).then(
-						|| {
-							self.work_board
-								.briefs
-								.get(&row.key)
-								.filter(|b| b.source_thread == row.thread)
-								.and_then(|b| b.board.clone())
-								.unwrap_or_default()
-						},
-					);
-				BriefRead {
-					read_native_board: !row.native && self.selected.as_deref() == Some(&row.work),
-					row,
-					stamp,
-					previous_turn,
-					board,
-				}
-			})
+			.map(|row| self.prepare_brief_read(&board_scope, row))
 			.collect();
 
 		if requests.is_empty() {
@@ -1041,6 +976,7 @@ impl AgentSurface {
 									previous.source_thread == brief.source_thread
 								}) {
 								brief.retain_relations(previous);
+
 								if brief.board.is_none() {
 									brief.board = previous.board.clone();
 								}
@@ -1080,6 +1016,34 @@ impl AgentSurface {
 					cx.notify();
 				});
 		}));
+	}
+
+	fn prepare_brief_read(&self, board_scope: &BTreeSet<&str>, row: Row) -> BriefRead {
+		let stamp = self.brief_stamp(&row);
+		let previous_turn = self
+			.work_board
+			.briefs
+			.get(&row.key)
+			.filter(|b| b.source_thread == row.thread)
+			.and_then(|b| b.output.as_ref())
+			.and_then(|o| o.only_turn.map(|single| (o.turn.clone(), single)));
+		let board =
+			(row.thread.as_ref().is_some_and(|id| board_scope.contains(id.as_str()))).then(|| {
+				self.work_board
+					.briefs
+					.get(&row.key)
+					.filter(|b| b.source_thread == row.thread)
+					.and_then(|b| b.board.clone())
+					.unwrap_or_default()
+			});
+
+		BriefRead {
+			read_native_board: !row.native && self.selected.as_deref() == Some(&row.work),
+			row,
+			stamp,
+			previous_turn,
+			board,
+		}
 	}
 }
 
@@ -1130,6 +1094,42 @@ fn native_state(status: &str) -> (&'static str, u8, u32) {
 		"notLoaded" => ("Not running", 2, TEXT_MUTED),
 		_ => ("Unknown", 0, TEXT_MUTED),
 	}
+}
+
+// Read older native pages only for a terminal child whose latest page cannot establish
+// attribution. The brief retains the answer for this exact thread and turn.
+async fn single_turn_history(
+	client: &AgentClient,
+	owner: &EntityId,
+	thread: &EntityId,
+	turn: &str,
+	mut cursor: Option<String>,
+) -> Option<bool> {
+	while let Some(before) = cursor.take() {
+		let request = WireText::new(&before).ok()?;
+		let AgentTimelineResult::Available { work_id, page, .. } =
+			client.timeline(owner.clone(), thread.clone(), Some(request)).await.ok()?
+		else {
+			return None;
+		};
+
+		if work_id.as_str() != owner.as_str()
+			|| page.thread_id != thread.as_str()
+			|| page.next_cursor.as_ref() == Some(&before)
+		{
+			return None;
+		}
+
+		if let Some(single) =
+			activity::single_turn_page(&page.entries, turn, page.next_cursor.is_none())
+		{
+			return Some(single);
+		}
+
+		cursor = page.next_cursor;
+	}
+
+	None
 }
 
 #[cfg(test)]

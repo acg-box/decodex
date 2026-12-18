@@ -1,6 +1,11 @@
 //! Restore a suggestion for the latest completed visible turn on history refresh.
-use super::{AgentSurface, Context, EntityId};
-use crate::shell::agent_surface::native_timeline::Binding;
+use crate::{
+	shell::agent_surface::{
+		native_timeline::Binding,
+		sample::{AgentSurface, Context, EntityId},
+	},
+	ui_preferences,
+};
 use decodex_protocol::AgentTimelineContent;
 
 #[derive(Default)]
@@ -8,7 +13,6 @@ pub(super) struct Automatic {
 	owner: Option<(Option<EntityId>, Binding)>,
 	turn: Option<(String, bool)>,
 }
-
 impl Automatic {
 	fn observe(
 		&mut self,
@@ -23,9 +27,12 @@ impl Automatic {
 		{
 			return false;
 		}
+
 		let completed = turn.as_ref().is_some_and(|(_, complete)| *complete);
+
 		self.owner = Some(owner);
 		self.turn = turn;
+
 		completed && enabled
 	}
 }
@@ -35,6 +42,7 @@ impl AgentSurface {
 		if !self.command_connection_ready() || !self.can_open_sample() {
 			return;
 		}
+
 		let Some(work) = self.conversation_work().filter(|w| self.native_history_active(w)) else {
 			return;
 		};
@@ -53,19 +61,22 @@ impl AgentSurface {
 			(None, _) => boundary.as_ref().map(|(id, complete, _)| (id.clone(), *complete)),
 		};
 		let owner = (self.snapshot.as_ref().and_then(|s| s.runtime_source.clone()), binding);
+
 		if !self.sample.automatic.observe(
 			owner,
 			turn,
-			crate::ui_preferences::automatic_prompt_suggestions(None),
+			ui_preferences::automatic_prompt_suggestions(None),
 		) {
 			return;
 		}
+
 		let Some((turn, true, true)) = boundary else { return };
 		let has_answer = self.timeline.native.entries.iter().any(|entry| {
 			matches!(&entry.content, AgentTimelineContent::Item { turn_id, kind, text, phase, .. }
 				if turn_id == &turn && kind == "agentMessage" && !text.trim().is_empty()
 					&& phase.as_deref().is_none_or(|phase| phase == "final_answer"))
 		});
+
 		if has_answer
 			&& self.sample.work.is_none()
 			&& self.composer_manager.as_ref().is_none_or(|owner| owner == &work.id)
@@ -84,7 +95,7 @@ impl AgentSurface {
 
 #[cfg(test)]
 mod tests {
-	use super::{Automatic, Binding};
+	use crate::shell::agent_surface::sample::suggestions::{Automatic, Binding};
 
 	#[test]
 	fn current_answer_is_eligible_on_reopen_or_enable_but_not_while_running() {
@@ -93,6 +104,7 @@ mod tests {
 			Binding { work: "work".into(), thread: "thread".into(), account: "account".into() },
 		);
 		let mut automatic = Automatic::default();
+
 		assert!(automatic.observe(owner.clone(), Some(("old".into(), true)), true));
 		assert!(!automatic.observe(owner.clone(), Some(("new".into(), false)), false));
 		assert!(!automatic.observe(owner.clone(), Some(("new".into(), true)), false));

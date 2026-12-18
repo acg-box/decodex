@@ -1,5 +1,4 @@
 //! Select native skill references for the existing composer and draft owner.
-use crate::ui_theme::typography;
 use gpui::{AnyElement, AppContext as _};
 use tokio::runtime::Builder;
 
@@ -12,7 +11,7 @@ use crate::{
 		StatefulInteractiveElement, Styled, SubmitComposer, Task, WireText, ui_theme::TEXT_MUTED,
 	},
 	ui_feedback::Feedback,
-	ui_theme,
+	ui_theme::{self, typography},
 };
 use decodex_protocol::{
 	AgentAttachmentDto, AgentSkillDto, AgentSkillsResult, AgentSkillsTarget, AgentWorkKindDto,

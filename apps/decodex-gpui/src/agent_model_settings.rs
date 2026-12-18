@@ -1,5 +1,8 @@
 //! Source-checked native observations with explicit next-message choices kept separate.
-use std::collections::BTreeMap;
+use std::{
+	collections::BTreeMap,
+	time::{SystemTime, UNIX_EPOCH},
+};
 
 #[cfg(test)] use gpui::px;
 use gpui::{AnyElement, prelude::FluentBuilder as _};
@@ -16,6 +19,7 @@ use tokio::runtime::Builder;
 #[cfg(test)] use crate::shell::agent_surface::Window;
 #[cfg(test)] use crate::shell::agent_surface::WireText;
 use crate::{
+	session_settings::{self, Defaults},
 	shell::agent_surface::{
 		self, AgentClient, AgentSnapshotDto, AgentSurface, AgentWorkItemDto, Context, EntityId,
 		InteractiveElement, IntoElement, ParentElement, Styled, Task, mcp_forms,
@@ -71,18 +75,22 @@ impl AgentSurface {
 
 	pub(super) fn remember_composer_execution(&self, cx: &Context<Self>) {
 		let mut execution = self.composer_execution_defaults(cx);
+
 		execution.service_tier =
 			self.composer_speed(cx).map(|speed| speed.effective).or(execution.service_tier);
-		crate::session_settings::Defaults::remember_execution(execution);
+
+		Defaults::remember_execution(execution);
 	}
 
 	pub(super) fn composer_needs_model_default(&self, cx: &Context<Self>) -> bool {
 		if self.composer_reports_no_model() {
 			return true;
 		}
+
 		let Some(owner) = self.composer_manager.clone().or_else(|| self.root_id()) else {
 			return false;
 		};
+
 		if !matches!(
 			self.model_settings.observations.get(&owner),
 			Some(
@@ -91,12 +99,14 @@ impl AgentSurface {
 		) {
 			return false;
 		}
+
 		let Some(current) = self.composer_model_value(cx) else { return true };
 		let Some(models) = self.composer_models(cx) else { return false };
-		let now = std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
+		let now = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
 			.ok()
 			.and_then(|now| i64::try_from(now.as_secs()).ok());
+
 		models
 			.iter()
 			.find(|model| model.model.as_str() == current)
@@ -107,6 +117,7 @@ impl AgentSurface {
 		let Some(owner) = self.composer_manager.as_deref().or(self.selected.as_deref()) else {
 			return false;
 		};
+
 		matches!(
 			self.model_settings.observations.get(owner),
 			Some(
@@ -138,12 +149,14 @@ impl AgentSurface {
 		else {
 			return None;
 		};
+
 		(work_id.as_str() == selected && thread_id.as_str() == current_thread)
 			.then(|| (model_provider.clone(), current_model_provider.clone()))
 	}
 
 	pub(super) fn refresh_composer_model_settings(&mut self, cx: &mut Context<Self>) {
 		self.refresh_composer_permissions(false, cx);
+
 		if self.is_new_conversation() || self.sending || self.profile.is_none() {
 			return;
 		}
@@ -170,6 +183,7 @@ impl AgentSurface {
 			self.selected.as_deref().filter(|_| self.uses_initial_model_defaults())
 		{
 			let choice = self.draft_profiles.execution.choice(owner);
+
 			(
 				choice
 					.model
@@ -227,6 +241,7 @@ impl AgentSurface {
 				.selected_service_tier()
 				.or_else(|| self.service_tier.clone());
 		}
+
 		if let Some(owner) = self.composer_manager.clone().or_else(|| self.root_id()) {
 			self.draft_profiles.execution.choice(&owner).selected_service_tier().or_else(|| {
 				let AgentModelSettingsResult::Available { service_tier, .. } =
@@ -234,6 +249,7 @@ impl AgentSurface {
 				else {
 					return None;
 				};
+
 				// Native null means the standard tier, not an unknown selection.
 				Some(service_tier.as_ref().map_or_else(
 					decodex_protocol::ServiceTier::standard,
@@ -250,7 +266,7 @@ impl AgentSurface {
 
 	pub(super) fn composer_speed_label(&self, cx: &Context<Self>) -> String {
 		match self.composer_turn_speed(cx).as_ref().map(|s| s.selection.effective.as_str()) {
-			Some(value) => crate::session_settings::speed_label(value).into(),
+			Some(value) => session_settings::speed_label(value).into(),
 			None => "Standard".into(),
 		}
 	}
@@ -282,6 +298,7 @@ impl AgentSurface {
 			return;
 		};
 		let choice = self.draft_profiles.execution.choice(work);
+
 		if choice.reasoning_effort.is_none()
 			&& let Some(effort) = reasoning_effort
 			&& let Ok(effort) = serde_json::from_value(serde_json::json!(effort.as_str()))
@@ -538,9 +555,8 @@ fn settings_text(state: &AgentModelSettingsResult) -> String {
 }
 
 #[cfg(test)]
-#[path = "agent_model_settings_wire_tests.rs"]
-mod tests;
-
-#[cfg(test)]
 #[path = "agent_speed_tests.rs"]
 mod speed_tests;
+#[cfg(test)]
+#[path = "agent_model_settings_wire_tests.rs"]
+mod tests;

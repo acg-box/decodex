@@ -19,7 +19,13 @@ use std::{
 
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-use tokio::{sync::OwnedMutexGuard, task};
+use tokio::{
+	sync::{
+		OwnedMutexGuard, watch,
+		watch::{Receiver, Sender},
+	},
+	task,
+};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{
@@ -34,9 +40,9 @@ use decodex_core::{
 	AccountId, AccountLifecycleReadiness, AccountOperation, AccountOperationId,
 	AccountOperationKind, AccountOperationPhase, AccountProvider, AccountQuotaDisposition,
 	AccountQuotaObservationError, AccountQuotaWindow, AccountQuotaWindowObservation, AccountRecord,
-	AccountRoutingControl, AccountSelectionRecovery, AccountUsageObservation, CredentialBinding,
-	CredentialStoreSchemaVersion, CredentialVersion, ProcessGenerationAccountBinding,
-	ProcessGenerationId, ProcessGenerationState, ProviderIdentity,
+	AccountRoutingControl, AccountSelectionRecovery, AccountUsageObservation, BlobHash,
+	CredentialBinding, CredentialStoreSchemaVersion, CredentialVersion,
+	ProcessGenerationAccountBinding, ProcessGenerationId, ProcessGenerationState, ProviderIdentity,
 };
 use decodex_database::{
 	AccountAdministrationOutcome, AccountCommandReceiptLease, AccountEnrollmentResolution,
@@ -44,6 +50,7 @@ use decodex_database::{
 	AccountStoreObservation, CodexAccountCapabilityAttestation, RoutingControlOutcome, SqliteStore,
 	StoreError,
 };
+use deferred_switch::SwitchIntent;
 #[cfg(test)]
 use oauth::{
 	MAX_REFRESH_ERROR_BODY_BYTES, RefreshResponse, classify_refresh_http_failure,
@@ -231,7 +238,7 @@ pub struct AccountService {
 	account_locks: std::sync::Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
 	callback_ready: AtomicBool,
 	callback_profile_sha256: std::sync::Mutex<Option<String>>,
-	quota_changes: tokio::sync::watch::Sender<()>,
+	quota_changes: Sender<()>,
 }
 impl AccountService {
 	/// Assemble one coordinator from its three narrow infrastructure ports.
@@ -251,7 +258,7 @@ impl AccountService {
 			account_locks: std::sync::Mutex::new(HashMap::new()),
 			callback_ready: AtomicBool::new(false),
 			callback_profile_sha256: std::sync::Mutex::new(None),
-			quota_changes: tokio::sync::watch::channel(()).0,
+			quota_changes: watch::channel(()).0,
 		}
 	}
 
@@ -491,7 +498,6 @@ impl AccountService {
 			Ok(*source.credential),
 		)
 		.ok_or(AccountLifecycleError::CoordinatorUnavailable)?;
-
 		// Save the native successor even if the source no longer qualifies for new work.
 		let operation_id = refresh_journal_operation_id(source_account_id)?;
 		let target = refreshed_credential_target(
@@ -511,7 +517,9 @@ impl AccountService {
 			target: Some(target.clone()),
 			provider: binding.provider.clone(),
 		};
+
 		accepted_phase(self.store.prepare_account_operation(&preparation).await?)?;
+
 		if let Err(error) = self.rotate_prepared_credential(
 			source_account_id,
 			binding,
@@ -525,8 +533,10 @@ impl AccountService {
 				store_effect_may_be_ambiguous(error),
 			)
 			.await?;
+
 			return Err(error.into());
 		}
+
 		accepted_phase(
 			self.store
 				.advance_account_operation(
@@ -537,6 +547,7 @@ impl AccountService {
 				)
 				.await?,
 		)?;
+
 		self.commit_store_applied(&operation_id).await
 	}
 
@@ -558,7 +569,9 @@ impl AccountService {
 		let result = self
 			.switch_codex_account(lease, account_id, replace_shared_login, None, build_response)
 			.await;
+
 		self.deferred_switch_wake.notify_one();
+
 		result
 	}
 
@@ -567,7 +580,7 @@ impl AccountService {
 		lease: AccountCommandReceiptLease,
 		account_id: &AccountId,
 		replace_shared_login: Option<&str>,
-		deferred: Option<&deferred_switch::SwitchIntent>,
+		deferred: Option<&SwitchIntent>,
 		build_response: F,
 	) -> Result<Value, AccountLifecycleError>
 	where
@@ -593,7 +606,6 @@ impl AccountService {
 			},
 		};
 		let expected_account_revision = target_account.revision;
-
 		let command = CodexAccountSwitch {
 			lease,
 			account_id,
@@ -621,6 +633,7 @@ impl AccountService {
 		let target = projection_binding(&target_account, command.expected_account_revision)
 			.and_then(|binding| {
 				let stored = self.credentials.read_exact(command.account_id, binding)?;
+
 				Ok((binding, stored))
 			});
 		let (target_binding, target_credential) = match target {
@@ -630,6 +643,7 @@ impl AccountService {
 					.finish_codex_switch_error(command.lease, error, command.build_response)
 					.await,
 		};
+
 		if command.deferred.is_some_and(|intent| !intent.matches_target(&target_binding.provider)) {
 			return self
 				.finish_codex_switch_error(
@@ -639,15 +653,18 @@ impl AccountService {
 				)
 				.await;
 		}
+
 		let initial_auth = self.shared_auth.read_current_exact();
 		let already_current = initial_auth.as_ref().is_ok_and(|snapshot| {
 			shared_auth_matches(target_binding, &target_credential, snapshot)
 		});
+
 		drop(target_credential);
 
 		if command.replace_shared_login.is_none() && already_current {
 			let digest = codex_auth_projection_digest(&target_account, target_binding);
 			let revision = target_account.revision;
+
 			return self
 				.complete_codex_account_switch(command, target_account, revision, digest)
 				.await;
@@ -1071,7 +1088,9 @@ impl AccountService {
 			account: target_account,
 			projection_digest,
 		}))?;
+
 		self.store.complete_account_command(command.lease, &response).await?;
+
 		Ok(response)
 	}
 
@@ -1084,6 +1103,7 @@ impl AccountService {
 		let account = self.load_account(account_id).await?;
 		let binding = projection_binding(&account, expected_revision)?;
 		let stored = self.credentials.read_exact(account_id, binding)?;
+
 		if !shared_auth_matches(binding, &stored, snapshot) {
 			return Ok(None);
 		}
@@ -1136,10 +1156,10 @@ impl AccountService {
 		{
 			return Err(SharedAuthProjectionError::Rejected(AccountLifecycleError::StaleAccount));
 		}
-
 		if self.shared_auth.liveness() != CodexLiveness::Quiescent {
 			return Err(SharedAuthProjectionError::Rejected(AccountLifecycleError::CodexIsRunning));
 		}
+
 		match self.shared_auth.project_exact_source(
 			stored.bundle(),
 			binding.provider.account_id(),
@@ -2316,6 +2336,7 @@ impl AccountService {
 			self.credentials.compare_and_swap_rotate(account_id, current, target, bundle);
 		let target_is_exact =
 			rotation.is_err() && self.credentials.read_exact(account_id, target).is_ok();
+
 		resolve_reauthentication_store_effect(rotation, target_is_exact)
 	}
 
@@ -2333,7 +2354,6 @@ impl AccountService {
 			account_import::read_explicit_shared_codex_credential_file(source_descriptor),
 		)
 		.await?;
-
 		let target = reauthentication_target(&current, account_id, operation_id, &imported)?;
 
 		self.credentials.read_exact(account_id, &current)?;
@@ -3620,7 +3640,7 @@ impl AccountService {
 		Ok(())
 	}
 
-	pub(crate) fn quota_changes(&self) -> tokio::sync::watch::Receiver<()> {
+	pub(crate) fn quota_changes(&self) -> Receiver<()> {
 		self.quota_changes.subscribe()
 	}
 
@@ -3632,6 +3652,7 @@ impl AccountService {
 		windows: [Option<AccountQuotaWindowObservation>; 2],
 	) -> Result<bool, AccountLifecycleError> {
 		let accepted = self.store.observe_account_usage(account_id, observation, windows).await?;
+
 		if accepted {
 			self.quota_changes.send_replace(());
 		}
@@ -3785,7 +3806,6 @@ impl AccountService {
 			.into_iter()
 			.map(|account| (account.account_id.clone(), account))
 			.collect::<HashMap<_, _>>();
-
 		let mut first_failure = None;
 
 		for account_id in &control.order {
@@ -5103,11 +5123,10 @@ struct CodexAccountSwitch<'a, F> {
 	lease: AccountCommandReceiptLease,
 	account_id: &'a AccountId,
 	replace_shared_login: Option<&'a str>,
-	deferred: Option<&'a deferred_switch::SwitchIntent>,
+	deferred: Option<&'a SwitchIntent>,
 	expected_account_revision: i64,
 	build_response: F,
 }
-
 impl<F> CodexAccountSwitch<'_, F> {
 	fn confirm_source(
 		&self,
@@ -5122,11 +5141,12 @@ impl<F> CodexAccountSwitch<'_, F> {
 					self.expected_account_revision,
 					version,
 				);
-				let confirmation = decodex_core::BlobHash::digest(
+				let confirmation = BlobHash::digest(
 					&serde_json::to_vec(&evidence)
 						.expect("sign-in confirmation evidence is serializable"),
 				)
 				.to_hex();
+
 				match self.replace_shared_login {
 					None => Err(CodexAccountSwitchFailure::ReplaceSharedLogin {
 						source_label,
@@ -5144,12 +5164,6 @@ impl<F> CodexAccountSwitch<'_, F> {
 			CodexSwitchSource::Enrolled(source) => Ok(Some(source)),
 		}
 	}
-}
-
-enum CodexSwitchSource {
-	NoChatgptLogin,
-	Enrolled(CodexSwitchSourceAccount),
-	External(String),
 }
 
 struct CodexSwitchSourceAccount {
@@ -5316,6 +5330,12 @@ impl From<CredentialImportError> for AccountLifecycleError {
 	}
 }
 
+enum CodexSwitchSource {
+	NoChatgptLogin,
+	Enrolled(CodexSwitchSourceAccount),
+	External(String),
+}
+
 #[allow(clippy::large_enum_variant)] // The secret-bearing result is matched immediately and remains zeroizing in one owner.
 enum RefreshResolution {
 	Rotate { refreshed: CredentialRefreshResult, projected_source: Option<SharedCodexAuthVersion> },
@@ -5390,6 +5410,43 @@ pub(crate) fn rejected_refresh_recovery(account: &AccountRecord) -> Option<&Acco
 				)
 		})
 		.map(|operation| &operation.operation_id)
+}
+
+pub(crate) fn account_quota_exhausted(account: &AccountRecord, now: i64) -> bool {
+	match ordinary_request_permission(account, now) {
+		Ok(Some(allowed)) => return !allowed,
+		Err(_) => return false,
+		Ok(None) => {},
+	}
+
+	[&account.five_hour_quota, &account.seven_day_quota].iter().any(|window| {
+		window
+			.current()
+			.is_some_and(|fact| fact.used_percent >= 100 && fact.resets_at_unix_micros > now)
+	})
+}
+
+pub(crate) fn account_quota_observed_after(account: &AccountRecord, after: i64, now: i64) -> bool {
+	if ordinary_request_permission(account, now).is_err() {
+		return false;
+	}
+
+	if let Some(observation) = account.usage_observation
+		&& observation
+			.conditions
+			.ordinary_requests_allowed(observation.ordinary_usage_allowed)
+			.is_some()
+	{
+		return observation.observed_at_unix_micros > after;
+	}
+
+	[&account.five_hour_quota, &account.seven_day_quota].iter().all(|window| {
+		window.observed_at_unix_micros.is_some_and(|at| at > after && at <= now)
+			&& matches!(
+				window.disposition,
+				AccountQuotaDisposition::Current(_) | AccountQuotaDisposition::NotApplicable
+			)
+	})
 }
 
 fn codex_auth_projection_digest(account: &AccountRecord, binding: &CredentialBinding) -> String {
@@ -5485,41 +5542,6 @@ fn operation_id_from_digest(digest: &[u8]) -> Result<AccountOperationId, Account
 		bytes[15],
 	))
 	.map_err(|_| AccountLifecycleError::InvalidOperation)
-}
-
-pub(crate) fn account_quota_exhausted(account: &AccountRecord, now: i64) -> bool {
-	match ordinary_request_permission(account, now) {
-		Ok(Some(allowed)) => return !allowed,
-		Err(_) => return false,
-		Ok(None) => {},
-	}
-	[&account.five_hour_quota, &account.seven_day_quota].iter().any(|window| {
-		window
-			.current()
-			.is_some_and(|fact| fact.used_percent >= 100 && fact.resets_at_unix_micros > now)
-	})
-}
-
-pub(crate) fn account_quota_observed_after(account: &AccountRecord, after: i64, now: i64) -> bool {
-	if ordinary_request_permission(account, now).is_err() {
-		return false;
-	}
-	if let Some(observation) = account.usage_observation
-		&& observation
-			.conditions
-			.ordinary_requests_allowed(observation.ordinary_usage_allowed)
-			.is_some()
-	{
-		return observation.observed_at_unix_micros > after;
-	}
-
-	[&account.five_hour_quota, &account.seven_day_quota].iter().all(|window| {
-		window.observed_at_unix_micros.is_some_and(|at| at > after && at <= now)
-			&& matches!(
-				window.disposition,
-				AccountQuotaDisposition::Current(_) | AccountQuotaDisposition::NotApplicable
-			)
-	})
 }
 
 fn ordinary_request_permission(
@@ -6007,6 +6029,7 @@ mod tests {
 			CredentialRefreshResult, CredentialSecretBundle, CredentialStoreError,
 			HostCredentialStore, ImportedCredential, PROVIDER_REFRESH_OUTCOME_UNKNOWN,
 			PreparedRefreshReconciliation, ReauthenticationReplayDisposition, RefreshResponse,
+			deferred_switch::{self},
 		},
 		auth_projection::{
 			SharedCodexAuthFileStamp, SharedCodexAuthSnapshot, SharedCodexAuthVersion,
@@ -6034,8 +6057,9 @@ mod tests {
 		AgentWorkStatus, CommandIdentity, SqliteStore,
 	};
 	use decodex_protocol::{
-		AccountRecoveryAction, AccountRecoveryDestination, AccountRecoveryPreparation, EntityId,
-		EntityRevision,
+		AccountCommandRejectionDto, AccountRecoveryAction, AccountRecoveryDestination,
+		AccountRecoveryPreparation, DeferredCodexAccountSwitchState, EntityId, EntityRevision,
+		IdempotencyKey, ServerId,
 	};
 
 	type ObservationFixture =
@@ -6930,20 +6954,24 @@ mod tests {
 	#[test]
 	fn quota_failure_waits_for_new_valid_observations_before_dispatch_resumes() {
 		let mut account = projection_account(None);
+
 		account.five_hour_quota.observed_at_unix_micros = Some(950);
 		account.five_hour_quota.disposition = AccountQuotaDisposition::NotApplicable;
 		account.seven_day_quota.observed_at_unix_micros = Some(900);
 		account.seven_day_quota.disposition = AccountQuotaDisposition::Current(
 			AccountQuotaWindow::new(10_080, 100, i64::MAX).unwrap(),
 		);
+
 		assert!(!super::account_quota_observed_after(&account, 900, 1_000));
 
 		account.seven_day_quota.observed_at_unix_micros = Some(951);
+
 		assert!(super::account_quota_observed_after(&account, 900, 1_000));
 
 		account.seven_day_quota.disposition = AccountQuotaDisposition::Error(
 			decodex_core::AccountQuotaObservationError::ProviderUnavailable,
 		);
+
 		assert!(!super::account_quota_observed_after(&account, 900, 1_000));
 
 		let observation = AccountUsageObservation {
@@ -6952,14 +6980,19 @@ mod tests {
 			ordinary_usage_allowed: Some(false),
 			conditions: Default::default(),
 		};
+
 		account.usage_observation = Some(observation);
+
 		assert!(super::account_quota_observed_after(&account, 900, 1_000));
 		assert!(!super::account_quota_observed_after(&account, 952, 1_000));
 
 		account.usage_observation.as_mut().unwrap().account_revision += 1;
+
 		assert!(!super::account_quota_observed_after(&account, 900, 1_000));
+
 		account.usage_observation =
 			Some(AccountUsageObservation { ordinary_usage_allowed: Some(true), ..observation });
+
 		assert!(super::account_quota_observed_after(&account, 900, 1_000));
 		assert!(!super::account_quota_exhausted(&account, 1_000));
 	}
@@ -7051,8 +7084,8 @@ mod tests {
 
 		observation.conditions.spend_control_reached = Some(true);
 		account.usage_observation = Some(observation);
-		assert!(super::account_quota_exhausted(&account, 1_000));
 
+		assert!(super::account_quota_exhausted(&account, 1_000));
 		assert_eq!(
 			super::quota_selection_score(&account, 1_000),
 			Err(AccountSelectionRecovery::RefreshQuota)
@@ -7605,6 +7638,7 @@ mod tests {
 			}
 
 			assert_eq!(store.read_account_routing_control().await.unwrap(), routing);
+
 			if liveness == CodexLiveness::Quiescent {
 				assert_pat_route_readback(&service, target).await;
 			}
@@ -7613,16 +7647,12 @@ mod tests {
 
 	#[tokio::test]
 	async fn deferred_codex_switch_rechecks_liveness_and_source() {
-		use super::deferred_switch::pending_switch_at;
-		use decodex_protocol::{
-			AccountCommandRejectionDto, DeferredCodexAccountSwitchState, IdempotencyKey, ServerId,
-		};
-
 		struct RelaunchLiveness(AtomicUsize);
 
 		impl CodexLivenessPort for RelaunchLiveness {
 			fn observe(&self) -> CodexLivenessObservation {
 				let current = self.0.fetch_add(1, Ordering::Relaxed);
+
 				CodexLivenessObservation::from_state(if current == 4 {
 					CodexLiveness::MayBeRunning
 				} else {
@@ -7644,45 +7674,53 @@ mod tests {
 				Arc::new(UnusedCredentialRefresher),
 			)
 			.with_shared_auth_coordinator(test_coordinator_with_liveness(shared.clone(), liveness));
+
 			install_route_pat_account(&store, &service, 1).await;
+
 			let target = install_route_pat_account(&store, &service, 2).await;
+
 			install_route_pat_account(&store, &service, 3).await;
+
 			let fd = fs::File::open(directory.path()).unwrap();
 			let owner = ServerId::new("queue-test-daemon").unwrap();
 			let request = IdempotencyKey::new("deferred-1").unwrap();
 			let pending =
 				service.store_deferred_switch(&fd, &owner, &request, &target).await.unwrap();
-			assert_eq!(pending.state, DeferredCodexAccountSwitchState::Waiting);
 
+			assert_eq!(pending.state, DeferredCodexAccountSwitchState::Waiting);
 			// A native process relaunched between the daemon poll and the checked switch.
 			assert!(service.poll_deferred_switch_at(&fd, &owner).await.unwrap().is_some());
 			assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 0);
 			assert_eq!(
-				pending_switch_at(&fd, &owner).unwrap().state,
+				deferred_switch::pending_switch_at(&fd, &owner).unwrap().state,
 				DeferredCodexAccountSwitchState::Waiting
 			);
 
 			{
 				let mut auth = shared.state.lock().unwrap();
+
 				auth.sequence += 1;
+
 				if changed_identity {
 					auth.provider =
 						ProviderIdentity::new(AccountProvider::Chatgpt, "pat-provider-3").unwrap();
 					auth.bundle = route_pat_bundle(3);
 				}
 			}
+
 			service.poll_deferred_switch_at(&fd, &owner).await.unwrap();
+
 			if changed_identity {
 				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 0);
 				assert_eq!(
-					pending_switch_at(&fd, &owner).unwrap().state,
+					deferred_switch::pending_switch_at(&fd, &owner).unwrap().state,
 					DeferredCodexAccountSwitchState::Blocked {
 						reason: AccountCommandRejectionDto::AuthSourceAccountUnknown
 					}
 				);
 			} else {
 				assert_eq!(shared.project_attempts.load(Ordering::Relaxed), 1);
-				assert!(pending_switch_at(&fd, &owner).is_none());
+				assert!(deferred_switch::pending_switch_at(&fd, &owner).is_none());
 				assert_eq!(shared.state.lock().unwrap().bundle.access_token(), "synthetic-pat-2");
 			}
 		}
@@ -10271,7 +10309,9 @@ mod tests {
 				.account_id,
 			ids[0]
 		);
+
 		accounts[0].seven_day_quota.disposition = AccountQuotaDisposition::Unknown;
+
 		assert!(
 			service.agent_route_candidate(&accounts, &ids, Some(&ids[0]), 1_000).is_none(),
 			"refresh the retained account before moving an existing thread to another account"
@@ -10309,15 +10349,19 @@ mod tests {
 		assert!(service.agent_route_candidate(&accounts, &ids, Some(&ids[0]), 1_000).is_none());
 
 		let mut changes = service.quota_changes();
+
 		service
 			.observe_quota(&ids[0], AccountQuotaWindow::new(300, 100, 2_000_000).unwrap(), 1_000)
 			.await
 			.unwrap();
+
 		assert!(
 			changes.has_changed().unwrap(),
 			"publish the committed quota without waiting for a tick"
 		);
+
 		changes.borrow_and_update();
+
 		assert!(!changes.has_changed().unwrap());
 	}
 }

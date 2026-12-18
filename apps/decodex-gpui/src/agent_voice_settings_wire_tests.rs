@@ -16,8 +16,8 @@ use crate::shell::agent_surface::{
 	wire_test_support::{self, SERVER},
 };
 use decodex_protocol::{
-	CURRENT_VERSION, ClientMessage, CommandPayload, QueryPayload, QueryResultEnvelope,
-	QueryResultPayload, ServerId, ServerMessage,
+	AgentVoiceOption, CURRENT_VERSION, ClientMessage, CommandPayload, QueryPayload,
+	QueryResultEnvelope, QueryResultPayload, ServerId, ServerMessage,
 };
 
 struct VoicePanel(Entity<AgentSurface>);
@@ -208,7 +208,7 @@ async fn serve(listener: UnixListener) -> Vec<AgentActionDto> {
 			work_id: EntityId::new("root").unwrap(),
 			review_token: WireText::new(if index == 0 { "a" } else { "b" }.repeat(64)).unwrap(),
 			voices: [("juniper", "Juniper"), ("maple", "Maple")]
-				.map(|(voice, name)| decodex_protocol::AgentVoiceOption {
+				.map(|(voice, name)| AgentVoiceOption {
 					voice: WireText::new(voice).unwrap(),
 					name: WireText::new(name).unwrap(),
 				})

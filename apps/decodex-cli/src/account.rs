@@ -48,6 +48,12 @@ pub enum AccountCommand {
 	Recover(RecoverArgs),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum RecoveryAction {
+	Reconcile,
+	CancelBeforeEffect,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
 pub struct AccountIdentityArgs {
 	#[arg(long)]
@@ -122,11 +128,6 @@ pub struct SwitchCodexAccountArgs {
 	idempotency_key: String,
 }
 
-fn parse_sign_in_confirmation(value: &str) -> Result<decodex_protocol::Sha256Digest, &'static str> {
-	decodex_protocol::Sha256Digest::new(value)
-		.map_err(|_| "expected the confirmation from the previous switch attempt")
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
 pub struct AccountOrderArgs {
 	#[arg(long, value_delimiter = ',')]
@@ -135,12 +136,6 @@ pub struct AccountOrderArgs {
 	expected_revision: u64,
 	#[arg(long)]
 	idempotency_key: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
-pub enum RecoveryAction {
-	Reconcile,
-	CancelBeforeEffect,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Args)]
@@ -255,6 +250,11 @@ pub async fn execute(
 			return render_command(format, client.execute(payload, expected_revision, key).await);
 		},
 	}
+}
+
+fn parse_sign_in_confirmation(value: &str) -> Result<decodex_protocol::Sha256Digest, &'static str> {
+	decodex_protocol::Sha256Digest::new(value)
+		.map_err(|_| "expected the confirmation from the previous switch attempt")
 }
 
 fn prepare_command(command: AccountCommand) -> Result<PreparedCommand, InvalidInput> {
@@ -632,12 +632,14 @@ mod tests {
 			Command::Account(AccountCommand::SetAccountOrder(args))
 				if args.order == vec![ACCOUNT_ID.to_owned()]
 		));
+
 		for removed in ["route", "set-balanced-selection"] {
 			assert_eq!(
 				Cli::try_parse_from(["decodex", "account", removed]).unwrap_err().kind(),
 				clap::error::ErrorKind::InvalidSubcommand,
 			);
 		}
+
 		assert!(Cli::try_parse_from(["decodex", "account", "set-fixed-selection"]).is_err());
 	}
 

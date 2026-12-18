@@ -1,7 +1,18 @@
 //! The account summary has its own view identity and an intrinsic height independent of disclosure.
-use super::*;
-use gpui::{Entity, RenderOnce, StyleRefinement};
 use std::cell::Cell;
+
+use gpui::{AppContext as _, Entity, Render, RenderOnce, StyleRefinement};
+
+use crate::{
+	shell::menubar_panel::{
+		account::{self, QuotaDates, RowState},
+		rows::{
+			App, Context, EntityId, HashMap, IntoElement, ListLayout, MenuBarPanel, MenuColors,
+			ParentElement, Pixels, Rc, Shell, Styled, WeakEntity, Window,
+		},
+	},
+	ui_layout,
+};
 
 #[cfg(test)]
 thread_local! { pub(super) static BUILT: Cell<usize> = const {Cell::new(0)}; }
@@ -9,10 +20,9 @@ thread_local! { pub(super) static BUILT: Cell<usize> = const {Cell::new(0)}; }
 #[derive(Default)]
 pub(super) struct Summaries {
 	rows: HashMap<EntityId, Entity<Summary>>,
-	dates: Option<Rc<account::QuotaDates>>,
+	dates: Option<Rc<QuotaDates>>,
 	dirty: bool,
 }
-
 impl Summaries {
 	pub(super) fn invalidate(&mut self) {
 		self.dirty = true;
@@ -20,6 +30,7 @@ impl Summaries {
 
 	pub(super) fn prepare(&mut self, indices: &HashMap<&EntityId, usize>) {
 		self.rows.retain(|id, _| indices.contains_key(id));
+
 		if self.dirty {
 			self.dates = None;
 		}
@@ -32,7 +43,7 @@ impl Summaries {
 	pub(super) fn row(
 		&mut self,
 		id: &EntityId,
-		row: account::RowState,
+		row: RowState,
 		layout: &ListLayout<'_>,
 		cx: &mut Context<Shell>,
 	) -> impl IntoElement {
@@ -49,17 +60,21 @@ impl Summaries {
 				height: Rc::default(),
 			})
 		});
+
 		if self.dirty || view.read(cx).row != row {
 			view.update(cx, |view, cx| {
 				view.dates = dates;
 				view.colors = layout.colors;
 				view.row = row;
+
 				if self.dirty {
 					view.height.set(None);
 				}
+
 				cx.notify();
 			});
 		}
+
 		SummarySlot(view.clone(), layout.cache_summaries)
 	}
 }
@@ -68,24 +83,25 @@ struct Summary {
 	id: EntityId,
 	owner: WeakEntity<Shell>,
 	panel: WeakEntity<MenuBarPanel>,
-	dates: Rc<account::QuotaDates>,
+	dates: Rc<QuotaDates>,
 	colors: MenuColors,
-	row: account::RowState,
+	row: RowState,
 	height: Rc<Cell<Option<Pixels>>>,
 }
-
 impl Render for Summary {
 	fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		#[cfg(test)]
 		BUILT.update(|n| n + 1);
+
 		let content = self
 			.owner
 			.update(cx, |s, sx| {
 				let Some(account) =
 					s.accounts.accounts.get(self.row.index).filter(|a| a.account_id == self.id)
 				else {
-					return div().into_any_element();
+					return gpui::div().into_any_element();
 				};
+
 				account::summary(
 					s,
 					account,
@@ -97,9 +113,10 @@ impl Render for Summary {
 				)
 				.into_any_element()
 			})
-			.unwrap_or_else(|_| div().into_any_element());
+			.unwrap_or_else(|_| gpui::div().into_any_element());
 		let height = self.height.clone();
-		div().flex_none().w_full().flex().flex_col().child(content).on_children_prepainted(
+
+		gpui::div().flex_none().w_full().flex().flex_col().child(content).on_children_prepainted(
 			move |children, _, _| {
 				if let Some(bounds) = children.first() {
 					height.set(Some(bounds.size.height));
@@ -111,7 +128,6 @@ impl Render for Summary {
 
 #[derive(IntoElement)]
 struct SummarySlot(Entity<Summary>, bool);
-
 impl RenderOnce for SummarySlot {
 	fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
 		// GPUI's scene cache does not replay accessibility nodes. A fresh tree
@@ -124,9 +140,11 @@ impl RenderOnce for SummarySlot {
 			let view = self.0.cached(StyleRefinement::default().flex_none().w_full().h(height));
 			// A changing list height must not invalidate stationary summaries. Keeping the
 			// mask at the card's measured bounds also preserves viewport clipping on scroll.
-			let slot = div().flex_none().w_full().h(height).overflow_hidden().child(view);
-			return crate::ui_layout::visible(slot, |_, _| false).into_any_element();
+			let slot = gpui::div().flex_none().w_full().h(height).overflow_hidden().child(view);
+
+			return ui_layout::visible(slot, |_, _| false).into_any_element();
 		}
+
 		self.0.into_any_element()
 	}
 }

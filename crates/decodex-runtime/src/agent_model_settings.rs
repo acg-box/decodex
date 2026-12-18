@@ -33,9 +33,11 @@ where
 	{
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	}
+
 	let Ok(mismatch) = mismatch else {
 		return decodex_protocol::AgentModelSettingsResult::Unavailable;
 	};
+
 	if let Some(mismatch) = mismatch {
 		let (
 			Ok(work_id),
@@ -53,6 +55,7 @@ where
 		else {
 			return decodex_protocol::AgentModelSettingsResult::Unavailable;
 		};
+
 		return decodex_protocol::AgentModelSettingsResult::ProviderMismatch {
 			work_id,
 			thread_id,

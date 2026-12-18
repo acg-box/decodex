@@ -11,6 +11,7 @@
 use std::{
 	cell::{OnceCell, RefCell},
 	collections::HashMap,
+	mem,
 	ops::Range,
 	path::PathBuf,
 	rc::Rc,
@@ -19,37 +20,44 @@ use std::{
 	time::Duration,
 };
 
+use NodeContent::Block;
 use gpui::{
-	AnyElement, App, FontStyle, HighlightStyle, KeyDownEvent, RenderOnce, StrikethroughStyle,
+	AnyElement, App, Div, FontStyle, HighlightStyle, KeyDownEvent, Pixels, RenderOnce, Role,
+	ScrollHandle, StrikethroughStyle, TextStyle, WindowTextSystem,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use ui_theme::{
 	BLUE, LINE_STRONG, TEXT_MUTED,
-	foreground::{PRIMARY, READING_LINE_HEIGHT, READING_SIZE},
+	foreground::{BODY, PRIMARY, READING_LINE_HEIGHT, READING_SIZE},
+	material::Surface,
 	typography,
 };
-use unicode_segmentation::UnicodeSegmentation as _;
+use unicode_segmentation::UnicodeSegmentation;
 
-#[cfg(test)] use crate::shell::agent_surface::{ClipboardItem, Context};
+#[cfg(test)] use crate::shell::agent_surface::ClipboardItem;
 use crate::{
 	shell::{
 		agent_surface::{
 			FluentBuilder, FontWeight, InteractiveElement, IntoElement, ParentElement,
 			SharedString, StatefulInteractiveElement, Styled, Window, selectable_text,
-			selectable_text::SelectableText, ui_theme,
+			selectable_text::{AskSelection, SelectableText},
+			ui_theme,
+			ui_theme::{ACCENT, ColorScheme},
 		},
 		workspace_symbols::{self, Symbol},
 	},
 	ui_motion::{self, HoverHint as _, SmoothControl as _},
 };
-use decodex_protocol::local_markdown_path as link_path;
+use markdown_scroll::OVERFLOW_THRESHOLD;
 use math::MathMarkdown;
 
-const SURFACE_RADIUS: gpui::Pixels = gpui::px(9.);
-const TABLE_PANE_INSET: gpui::Pixels = gpui::px(4.);
-const TABLE_CELL_INSET: gpui::Pixels = gpui::px(9.);
-const TABLE_EDGE_INSET: gpui::Pixels = gpui::px(8.);
-const CODE_BLOCK_GAP: gpui::Pixels = gpui::px(18.);
+type Highlights = Vec<(Range<usize>, HighlightStyle)>;
+
+const SURFACE_RADIUS: Pixels = gpui::px(9.);
+const TABLE_PANE_INSET: Pixels = gpui::px(4.);
+const TABLE_CELL_INSET: Pixels = gpui::px(9.);
+const TABLE_EDGE_INSET: Pixels = gpui::px(8.);
+const CODE_BLOCK_GAP: Pixels = gpui::px(18.);
 
 #[derive(Clone, Debug)]
 enum Kind {
@@ -73,6 +81,20 @@ enum Kind {
 }
 
 #[derive(Clone, Debug)]
+enum NodeContent {
+	Text(String),
+	Block(Kind, Vec<Node>),
+	Rule,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum FenceRole {
+	Code,
+	Plain,
+	Output,
+}
+
+#[derive(Clone, Debug)]
 struct Node {
 	content: NodeContent,
 	source: Option<Range<usize>>,
@@ -93,14 +115,6 @@ impl Node {
 	}
 }
 
-#[derive(Clone, Debug)]
-enum NodeContent {
-	Text(String),
-	Block(Kind, Vec<Node>),
-	Rule,
-}
-
-type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 #[derive(Default)]
 struct Inline {
 	text: String,
@@ -132,6 +146,7 @@ impl RenderOnce for CopyButton {
 		let click_state = state.clone();
 		let click_text = self.text.clone();
 		let label = if copied { "Copied" } else { self.label };
+
 		ui_theme::inline_icon_button(self.key, label)
 			.hover_hint(label)
 			.on_click(move |_, _, cx| {
@@ -169,12 +184,240 @@ impl RenderOnce for CopyButton {
 	}
 }
 
+struct TableRow {
+	key: String,
+	header: bool,
+	cells: Vec<TableCell>,
+}
+
+struct TableCell {
+	text: SharedString,
+	code_spans: Vec<Range<usize>>,
+	element: AnyElement,
+}
+impl TableCell {
+	fn widths(
+		&self,
+		style: &TextStyle,
+		system: &WindowTextSystem,
+		size: Pixels,
+		code_family: &SharedString,
+		padding: Pixels,
+	) -> (Pixels, Pixels) {
+		let mut runs = Vec::new();
+		let mut longest = gpui::px(0.);
+		let mut measure = |text: &str, code: bool| {
+			if text.is_empty() {
+				return;
+			}
+
+			let mut run = style.to_run(text.len());
+
+			if code {
+				run.font.family = code_family.clone();
+			}
+
+			let mut measure_word = |word: &str| {
+				let mut word_run = run.clone();
+
+				word_run.len = word.len();
+
+				let width = system.shape_line(word.into(), size, &[word_run], None).width;
+
+				longest = longest.max(width);
+			};
+
+			if code {
+				text.split_whitespace().for_each(&mut measure_word);
+			} else {
+				text.unicode_words().for_each(&mut measure_word);
+			}
+
+			runs.push(run);
+		};
+		let mut start = 0;
+
+		for span in &self.code_spans {
+			measure(&self.text[start..span.start], false);
+			measure(&self.text[span.clone()], true);
+
+			start = span.end;
+		}
+
+		measure(&self.text[start..], false);
+
+		// Long unbroken text can wrap without setting the width of the entire table.
+		let minimum = longest.min(size * 12.).ceil() + padding + gpui::px(1.);
+		let measured = system.shape_line(self.text.clone(), size, &runs, None).width.ceil();
+		let preferred = (measured.min(size * 34.) + padding).max(minimum);
+
+		(minimum, preferred)
+	}
+}
+
+#[derive(IntoElement)]
+struct MarkdownTable {
+	key: String,
+	alignments: Vec<Alignment>,
+	rows: Vec<TableRow>,
+}
+impl MarkdownTable {
+	fn column_widths(&self, window: &Window) -> Vec<(Pixels, Pixels)> {
+		let column_count = self.alignments.len();
+		let mut widths: Vec<_> = (0..column_count)
+			.map(|i| {
+				let (leading, trailing) = table_cell_insets(i, column_count);
+				let empty = leading + trailing;
+
+				(empty, empty)
+			})
+			.collect();
+		let style = window.text_style();
+		let size = style.font_size.to_pixels(window.rem_size());
+		let system = window.text_system();
+		let code_family = typography::code_family();
+
+		for row in &self.rows {
+			let mut cell_style = style.clone();
+
+			if row.header {
+				cell_style.font_weight = FontWeight::SEMIBOLD;
+			}
+
+			for (i, (cell, (minimum, preferred))) in row.cells.iter().zip(&mut widths).enumerate() {
+				if cell.text.is_empty() {
+					continue;
+				}
+
+				let (leading, trailing) = table_cell_insets(i, column_count);
+				let (cell_min, cell_preferred) =
+					cell.widths(&cell_style, system, size, &code_family, leading + trailing);
+
+				*minimum = (*minimum).max(cell_min);
+				*preferred = (*preferred).max(cell_preferred);
+			}
+		}
+
+		widths
+	}
+}
+
+impl RenderOnce for MarkdownTable {
+	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+		let widths = self.column_widths(window);
+		let column_count = widths.len();
+		let minimum_width: Pixels = widths.iter().map(|(minimum, _)| *minimum).sum();
+		let preferred_width: Pixels = widths.iter().map(|(_, preferred)| *preferred).sum();
+		let row_count = self.rows.len();
+		let rule = ui_theme::rgb(TEXT_MUTED);
+		let table_id = format!("table-{}", self.key);
+		let viewport_id = SharedString::from(format!("table-viewport-{}", self.key));
+		let scroll = window
+			.use_keyed_state(viewport_id.clone(), cx, |_, _| ScrollHandle::new())
+			.read(cx)
+			.clone();
+		let overflows = scroll.max_offset().x > OVERFLOW_THRESHOLD;
+		let rows = gpui::div()
+			.id(viewport_id)
+			.w_full()
+			.min_w_0()
+			.flex()
+			.flex_col()
+			.overflow_x_scroll()
+			.restrict_scroll_to_axis()
+			.track_scroll(&scroll)
+			.children(self.rows.into_iter().enumerate().map(
+				|(index, TableRow { key, header, cells })| {
+					gpui::div()
+						.id(format!("row-{key}"))
+						.role(Role::Row)
+						.aria_row_index(index)
+						.flex()
+						.w_full()
+						.min_w(minimum_width)
+						.items_stretch()
+						.when(!header && index > 1, |row| {
+							row.border_t_1().border_color(rule.opacity(0.11))
+						})
+						.when(header, |row| {
+							row.rounded(gpui::px(5.))
+								.bg(rule.opacity(0.09))
+								.font_weight(FontWeight::SEMIBOLD)
+								.text_color(ui_theme::rgb(PRIMARY))
+						})
+						.children(cells.into_iter().zip(&widths).enumerate().map(
+							|(i, (cell, (minimum, preferred)))| {
+								let cell_id = format!("cell-{key}-{i}");
+								let (leading, trailing) = table_cell_insets(i, column_count);
+
+								gpui::div()
+									.id(cell_id.clone())
+									.debug_selector(move || cell_id.clone())
+									.role(if header { Role::ColumnHeader } else { Role::Cell })
+									.aria_column_index(i)
+									.w(*preferred)
+									.when(i + 1 == column_count, |cell| cell.flex_grow(1.))
+									.flex_shrink_1()
+									.min_w(*minimum)
+									.flex()
+									.items_start()
+									.pl(leading)
+									.pr(trailing)
+									.py(gpui::px(5.))
+									.map(|column| match self.alignments.get(i) {
+										Some(Alignment::Center) => column.justify_center(),
+										Some(Alignment::Right) => column.justify_end(),
+										_ => column,
+									})
+									// Move the text bounds so hit testing follows the painted text.
+									.child(gpui::div().min_w_0().max_w_full().child(cell.element))
+							},
+						))
+				},
+			));
+
+		gpui::div()
+			.w(preferred_width + TABLE_PANE_INSET * 2. + gpui::px(2.))
+			.max_w_full()
+			.min_w_0()
+			.relative()
+			.rounded(SURFACE_RADIUS)
+			.border_1()
+			.border_color(rule.opacity(0.16))
+			.bg(rule.opacity(0.025))
+			.p(TABLE_PANE_INSET)
+			.child(rows)
+			.when(overflows, |table| {
+				table.pb(TABLE_PANE_INSET + gpui::px(7.)).child(
+					markdown_scroll::horizontal_scrollbar(
+						format!("table-scrollbar-{}", self.key),
+						scroll.clone(),
+						TABLE_PANE_INSET + TABLE_EDGE_INSET,
+						"Scroll table horizontally",
+						window.current_view(),
+					),
+				)
+			})
+			.on_children_prepainted(move |_, window, _| {
+				if overflows != (scroll.max_offset().x > OVERFLOW_THRESHOLD) {
+					window.request_animation_frame();
+				}
+			})
+			.id(table_id.clone())
+			.debug_selector(move || table_id.clone())
+			.role(Role::Table)
+			.aria_row_count(row_count)
+			.aria_column_count(column_count)
+	}
+}
+
 /// A linked thumbnail uses its enclosing link for both navigation and citations.
 pub(super) fn referenced_files(source: &str) -> impl Iterator<Item = PathBuf> {
 	fn collect(nodes: &[Node], files: &mut Vec<PathBuf>) {
 		for node in nodes {
 			match &node.content {
-				NodeContent::Block(Kind::Link(target), _) => files.extend(link_path(target)),
+				NodeContent::Block(Kind::Link(target), _) =>
+					files.extend(decodex_protocol::local_markdown_path(target)),
 				NodeContent::Block(_, children) => collect(children, files),
 				_ => {},
 			}
@@ -183,7 +426,9 @@ pub(super) fn referenced_files(source: &str) -> impl Iterator<Item = PathBuf> {
 
 	let document = cache::document(source);
 	let mut files = Vec::new();
+
 	collect(message_nodes(&document, false), &mut files);
+
 	files.into_iter()
 }
 
@@ -201,14 +446,14 @@ pub(super) fn first_paragraph(source: &str) -> String {
 			Event::Text(text) | Event::Code(text) => paragraph.push_str(&text),
 			Event::SoftBreak | Event::HardBreak => paragraph.push(' '),
 			Event::End(TagEnd::Heading(_)) => {
-				fallback = std::mem::take(&mut paragraph);
+				fallback = mem::take(&mut paragraph);
 			},
 			Event::End(TagEnd::Paragraph | TagEnd::Item | TagEnd::CodeBlock) => {
 				if paragraph.trim().is_empty() {
 					continue;
 				}
 				if paragraph.trim_end().ends_with(':') {
-					fallback = std::mem::take(&mut paragraph);
+					fallback = mem::take(&mut paragraph);
 				} else {
 					break;
 				}
@@ -229,6 +474,7 @@ pub(super) fn after_repeated_title<'a>(source: &'a str, title: &str) -> &'a str 
 	let mut events =
 		Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH)
 			.into_offset_iter();
+
 	if matches!(events.next(), Some((Event::Start(Tag::Paragraph | Tag::Heading { .. }), _)))
 		&& let Some((Event::Text(line), _)) = events.next()
 		&& (line.as_ref() == title || source.lines().next() == Some(title))
@@ -241,6 +487,7 @@ pub(super) fn after_repeated_title<'a>(source: &'a str, title: &str) -> &'a str 
 	{
 		return source[end.end..].trim_start_matches(['\r', '\n']);
 	}
+
 	source
 }
 
@@ -252,13 +499,14 @@ pub(super) fn report_excerpt(text: &str) -> String {
 	if chars.next().is_none() {
 		return excerpt;
 	}
+
 	// Prefer a complete sentence when the next one would not fit.
-	let end =
-		unicode_segmentation::UnicodeSegmentation::split_sentence_bound_indices(plain.as_str())
-			.map(|(start, sentence)| start + sentence.len())
-			.take_while(|end| *end <= excerpt.len())
-			.last();
+	let end = UnicodeSegmentation::split_sentence_bound_indices(plain.as_str())
+		.map(|(start, sentence)| start + sentence.len())
+		.take_while(|end| *end <= excerpt.len())
+		.last();
 	let visible = end.map_or(excerpt.as_str(), |end| &plain[..end]);
+
 	format!("{}…", visible.trim_end())
 }
 
@@ -271,6 +519,7 @@ pub(super) fn match_prose(text: &str, matched: &Range<usize>) -> Option<(String,
 	let document = cache::document(text);
 	let nodes = document.nodes.get_or_init(|| parse(text));
 	let mut inline = Inline::default();
+
 	append_prose(
 		match_inline_nodes(nodes, matched)?,
 		HighlightStyle::default(),
@@ -278,41 +527,8 @@ pub(super) fn match_prose(text: &str, matched: &Range<usize>) -> Option<(String,
 		false,
 		&mut inline,
 	);
-	Some((inline.text, inline.highlights))
-}
 
-fn match_inline_nodes<'a>(nodes: &'a [Node], matched: &Range<usize>) -> Option<&'a [Node]> {
-	nodes.iter().find_map(|node| {
-		let source = node.source.as_ref()?;
-		if source.start > matched.start || source.end < matched.end {
-			return None;
-		}
-		let NodeContent::Block(kind, children) = &node.content else { return None };
-		match kind {
-			Kind::Paragraph | Kind::Heading(_) | Kind::Cell => Some(children.as_slice()),
-			Kind::Code { .. } | Kind::Mermaid { .. } => None,
-			Kind::Item => match_inline_nodes(children, matched).or_else(|| {
-				children
-					.iter()
-					.all(|child| {
-						matches!(
-							&child.content,
-							NodeContent::Text(_)
-								| NodeContent::Block(
-									Kind::Strong
-										| Kind::Emphasis
-										| Kind::Strike
-										| Kind::InlineCode
-										| Kind::Link(_),
-									_,
-								),
-						)
-					})
-					.then_some(children.as_slice())
-			}),
-			_ => match_inline_nodes(children, matched),
-		}
-	})
+	Some((inline.text, inline.highlights))
 }
 
 /// Text fallback for the observed weather widget. Keep the stored source intact.
@@ -404,13 +620,14 @@ pub(super) fn render_process(text: &str, key: &str) -> AnyElement {
 						Kind::Heading(level) => Some(*level),
 						_ => None,
 					};
+
 					gpui::div()
 						.id(format!("process-block-{key}"))
 						.when_some(heading, |row, level| {
-							row.role(gpui::Role::Heading)
+							row.role(Role::Heading)
 								.aria_level(usize::from(level))
 								.font_weight(FontWeight::SEMIBOLD)
-								.text_color(ui_theme::rgb(ui_theme::foreground::BODY))
+								.text_color(ui_theme::rgb(BODY))
 						})
 						.child({
 							let mut out = Inline::default();
@@ -441,17 +658,50 @@ pub(super) fn render(text: &str, key: &str) -> AnyElement {
 pub(super) fn render_with_selection_action(
 	text: &str,
 	key: &str,
-	ask: Option<selectable_text::AskSelection>,
+	ask: Option<AskSelection>,
 ) -> AnyElement {
 	render_message(text, key, ask, false)
 }
 
-pub(super) fn render_user_message(
-	text: &str,
-	key: &str,
-	ask: Option<selectable_text::AskSelection>,
-) -> AnyElement {
+pub(super) fn render_user_message(text: &str, key: &str, ask: Option<AskSelection>) -> AnyElement {
 	render_message(text, key, ask, true)
+}
+
+fn match_inline_nodes<'a>(nodes: &'a [Node], matched: &Range<usize>) -> Option<&'a [Node]> {
+	nodes.iter().find_map(|node| {
+		let source = node.source.as_ref()?;
+
+		if source.start > matched.start || source.end < matched.end {
+			return None;
+		}
+
+		let NodeContent::Block(kind, children) = &node.content else { return None };
+
+		match kind {
+			Kind::Paragraph | Kind::Heading(_) | Kind::Cell => Some(children.as_slice()),
+			Kind::Code { .. } | Kind::Mermaid { .. } => None,
+			Kind::Item => match_inline_nodes(children, matched).or_else(|| {
+				children
+					.iter()
+					.all(|child| {
+						matches!(
+							&child.content,
+							NodeContent::Text(_)
+								| NodeContent::Block(
+									Kind::Strong
+										| Kind::Emphasis
+										| Kind::Strike
+										| Kind::InlineCode
+										| Kind::Link(_),
+									_,
+								),
+						)
+					})
+					.then_some(children.as_slice())
+			}),
+			_ => match_inline_nodes(children, matched),
+		}
+	})
 }
 
 fn message_nodes(document: &cache::Document, preserve_line_breaks: bool) -> &[Node] {
@@ -465,7 +715,7 @@ fn message_nodes(document: &cache::Document, preserve_line_breaks: bool) -> &[No
 fn render_message(
 	text: &str,
 	key: &str,
-	ask: Option<selectable_text::AskSelection>,
+	ask: Option<AskSelection>,
 	preserve_line_breaks: bool,
 ) -> AnyElement {
 	let document = cache::document(text);
@@ -499,8 +749,7 @@ fn render_message(
 	selection.finish(key, content).into_any_element()
 }
 
-fn message_block_spacing(previous: &Node, node: &Node) -> gpui::Pixels {
-	use NodeContent::Block;
+fn message_block_spacing(previous: &Node, node: &Node) -> Pixels {
 	gpui::px(match (&previous.content, &node.content) {
 		(_, Block(Kind::Heading(_), _)) => 24.,
 		(Block(Kind::Heading(_), _), _) => 8.,
@@ -508,7 +757,7 @@ fn message_block_spacing(previous: &Node, node: &Node) -> gpui::Pixels {
 	})
 }
 
-fn with_block_gap(block: AnyElement, gap: gpui::Pixels) -> AnyElement {
+fn with_block_gap(block: AnyElement, gap: Pixels) -> AnyElement {
 	if gap == gpui::px(0.) {
 		block
 	} else {
@@ -516,15 +765,9 @@ fn with_block_gap(block: AnyElement, gap: gpui::Pixels) -> AnyElement {
 	}
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FenceRole {
-	Code,
-	Plain,
-	Output,
-}
-
 fn fence_role(node: &Node) -> Option<FenceRole> {
 	let NodeContent::Block(Kind::Code { language, .. }, _) = &node.content else { return None };
+
 	Some(match language.as_deref() {
 		Some(language) if language.eq_ignore_ascii_case("output") => FenceRole::Output,
 		None => FenceRole::Plain,
@@ -540,12 +783,15 @@ fn fence_role(node: &Node) -> Option<FenceRole> {
 fn output_label(node: &Node) -> bool {
 	let NodeContent::Block(Kind::Paragraph, children) = &node.content else { return false };
 	let mut label = Inline::default();
+
 	append_inline(children, HighlightStyle::default(), None, &mut label);
+
 	let label = label.text.trim().trim_end_matches([':', '：']).trim_end();
+
 	label.eq_ignore_ascii_case("output") || label == "输出"
 }
 
-fn block_gap(nodes: &[Node], index: usize, normal_gap: gpui::Pixels) -> gpui::Pixels {
+fn block_gap(nodes: &[Node], index: usize, normal_gap: Pixels) -> Pixels {
 	if index == 0 {
 		gpui::px(0.)
 	} else if fence_role(&nodes[index - 1]).is_some() && fence_role(&nodes[index]).is_some() {
@@ -555,11 +801,9 @@ fn block_gap(nodes: &[Node], index: usize, normal_gap: gpui::Pixels) -> gpui::Pi
 	}
 }
 
-fn code_frame() -> gpui::Div {
-	let fill = code::background(
-		ui_theme::ColorScheme::current(),
-		ui_theme::material::Surface::Window.material(),
-	);
+fn code_frame() -> Div {
+	let fill = code::background(ColorScheme::current(), Surface::Window.material());
+
 	gpui::div()
 		.w_full()
 		.min_w_0()
@@ -577,65 +821,74 @@ fn render_unit(
 	key: &str,
 	mut render: impl FnMut(usize, code::Context) -> AnyElement,
 ) -> (AnyElement, usize) {
-	use code::Context;
 	let Some(role) = fence_role(&nodes[index]) else {
-		return (render(index, Context::Independent), index);
+		return (render(index, code::Context::Independent), index);
 	};
+
 	if role != FenceRole::Output {
 		let next = nodes.get(index + 1);
 		let output = if next.and_then(fence_role) == Some(FenceRole::Output) {
-			Some((index + 1, Context::ExampleOutput))
+			Some((index + 1, code::Context::ExampleOutput))
 		} else if matches!(
 			nodes.get(index + 2).and_then(fence_role),
 			Some(FenceRole::Plain | FenceRole::Output)
 		) && next.is_some_and(output_label)
 		{
-			Some((index + 2, Context::LabeledOutput))
+			Some((index + 2, code::Context::LabeledOutput))
 		} else {
 			None
 		};
+
 		if let Some((last, context)) = output {
 			let id = format!("markdown-code-example-{key}-{index}");
-			let mut frame = code_frame().child(render(index, Context::ExampleSource)).child(
+			let mut frame = code_frame().child(render(index, code::Context::ExampleSource)).child(
 				gpui::div()
 					.mx(gpui::px(12.))
 					.h(gpui::px(1.))
 					.bg(ui_theme::rgb(TEXT_MUTED).opacity(0.18)),
 			);
+
 			if last == index + 2 {
 				frame = frame.child(
 					gpui::div()
 						.px(gpui::px(12.))
 						.pt(gpui::px(4.))
-						.child(render(index + 1, Context::Independent)),
+						.child(render(index + 1, code::Context::Independent)),
 				);
 			}
+
 			let example = frame
 				.child(render(last, context))
 				.id(id.clone())
 				.debug_selector(move || id.clone())
-				.role(gpui::Role::Group)
+				.role(Role::Group)
 				.aria_label("Code and output")
 				.into_any_element();
+
 			return (example, last);
 		}
 	}
-	(code_frame().child(render(index, Context::Independent)).into_any_element(), index)
+
+	(code_frame().child(render(index, code::Context::Independent)).into_any_element(), index)
 }
 
 fn render_units(
 	nodes: &[Node],
 	key: &str,
-	normal_gap: impl Fn(usize) -> gpui::Pixels,
+	normal_gap: impl Fn(usize) -> Pixels,
 	mut render: impl FnMut(usize, code::Context) -> AnyElement,
 ) -> Vec<AnyElement> {
 	let mut blocks = Vec::with_capacity(nodes.len());
 	let mut index = 0;
+
 	while index < nodes.len() {
 		let (block, last) = render_unit(nodes, index, key, &mut render);
+
 		blocks.push(with_block_gap(block, block_gap(nodes, index, normal_gap(index))));
+
 		index = last + 1;
 	}
+
 	blocks
 }
 
@@ -666,7 +919,8 @@ fn tag_kind(tag: Tag<'_>, range: Range<usize>) -> Kind {
 		Tag::Emphasis => Kind::Emphasis,
 		Tag::Strikethrough => Kind::Strike,
 		Tag::Link { dest_url, .. } => Kind::Link(dest_url.into_string()),
-		Tag::Image { dest_url, .. } if link_path(&dest_url).is_some() =>
+		Tag::Image { dest_url, .. }
+			if decodex_protocol::local_markdown_path(&dest_url).is_some() =>
 			Kind::Link(dest_url.into_string()),
 		_ => Kind::Group,
 	}
@@ -701,12 +955,11 @@ fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 					if tag == TagEnd::Image
 						&& children.is_empty()
 						&& let Kind::Link(target) = &kind
-						&& let Some(path) = link_path(target)
+						&& let Some(path) = decodex_protocol::local_markdown_path(target)
 						&& let Some(name) = path.file_name()
 					{
 						children.push(Node::text(name.to_string_lossy().into_owned()));
 					}
-
 					if matches!(kind, Kind::Paragraph)
 						&& let Some(comments) = code_comments::nodes(&text[range.clone()])
 					{
@@ -724,7 +977,6 @@ fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 					{
 						kind = Kind::Code { language: Some("mermaid".into()), closed: false };
 					}
-
 					if let Kind::Code { language: Some(_), closed } = &mut kind
 						&& let Some(content) = children.last().and_then(|node| node.source.as_ref())
 					{
@@ -775,8 +1027,8 @@ fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 					Event::FootnoteReference(text) => Node::text(format!("[{text}]")),
 					_ => continue,
 				};
-
 				let siblings = &mut stack.last_mut().expect("root").1;
+
 				if let Some(previous) = siblings.last_mut()
 					&& let (NodeContent::Text(before), NodeContent::Text(after)) =
 						(&mut previous.content, &node.content)
@@ -784,6 +1036,7 @@ fn parse_markdown(text: &str, preserve_line_breaks: bool) -> Vec<Node> {
 					&& source.end == range.start
 				{
 					before.push_str(after);
+
 					source.end = range.end;
 				} else {
 					siblings.push(node.located(range));
@@ -822,11 +1075,14 @@ fn append_prose(
 					out.links.push((range, link.into()));
 				} else if prose {
 					let mut cursor = start;
+
 					for (range, url) in selectable_text::web_links(text) {
 						let range = start + range.start..start + range.end;
+
 						if cursor < range.start {
 							out.highlights.push((cursor..range.start, style));
 						}
+
 						out.highlights.push((
 							range.clone(),
 							HighlightStyle {
@@ -834,9 +1090,12 @@ fn append_prose(
 								..style
 							},
 						));
+
 						cursor = range.end;
+
 						out.links.push((range, url));
 					}
+
 					if cursor < out.text.len() {
 						out.highlights.push((cursor..out.text.len(), style));
 					}
@@ -869,6 +1128,7 @@ fn append_prose(
 					prose && !matches!(kind, Kind::InlineCode | Kind::Math { .. }),
 					out,
 				);
+
 				if matches!(kind, Kind::InlineCode) && start < out.text.len() {
 					out.code_spans.push(start..out.text.len());
 				}
@@ -1013,9 +1273,10 @@ fn render_node_content(
 				3 => (14., READING_LINE_HEIGHT),
 				_ => (READING_SIZE, READING_LINE_HEIGHT),
 			};
+
 			gpui::div()
 				.id(format!("heading-{key}"))
-				.role(gpui::Role::Heading)
+				.role(Role::Heading)
 				.aria_level(usize::from(*level))
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_size(typography::text_size(size))
@@ -1044,7 +1305,7 @@ fn render_node_content(
 				d.relative()
 					.pl(gpui::px(13.))
 					.py(gpui::px(2.))
-					.text_color(ui_theme::rgb(ui_theme::foreground::BODY))
+					.text_color(ui_theme::rgb(BODY))
 					.child(
 						gpui::div()
 							.absolute()
@@ -1053,7 +1314,7 @@ fn render_node_content(
 							.bottom(gpui::px(3.))
 							.w(gpui::px(3.))
 							.rounded(gpui::px(2.))
-							.bg(ui_theme::rgb(ui_theme::ACCENT).opacity(0.43)),
+							.bg(ui_theme::rgb(ACCENT).opacity(0.43)),
 					)
 			})
 			.children(render_units(
@@ -1081,6 +1342,7 @@ fn render_table(
 ) -> AnyElement {
 	let rows = rows.iter().filter_map(|row| {
 		let NodeContent::Block(Kind::Row(header), cells) = &row.content else { return None };
+
 		Some((row, *header, cells))
 	});
 	let rows = rows
@@ -1089,6 +1351,7 @@ fn render_table(
 			if index > 0 {
 				selection.separate("\n");
 			}
+
 			let start = selection.checkpoint();
 			let key = format!("{key}-{index}");
 			let cells = cells
@@ -1098,6 +1361,7 @@ fn render_table(
 					if i > 0 {
 						selection.separate("\t");
 					}
+
 					let NodeContent::Block(Kind::Cell, children) = &cell.content else {
 						return TableCell {
 							text: SharedString::default(),
@@ -1107,237 +1371,33 @@ fn render_table(
 					};
 					let start = selection.checkpoint();
 					let mut out = Inline::default();
+
 					append_inline(children, HighlightStyle::default(), None, &mut out);
+
 					let text = out.text.replace('\n', " ").into();
 					let code_spans = out.code_spans.clone();
 					let element = selectable(out, &format!("{key}-{i}"), selection);
+
 					selection.mark(start, cell.source.clone());
+
 					TableCell { text, code_spans, element }
 				})
 				.collect();
+
 			selection.mark(start, row.source.clone());
+
 			TableRow { key, header, cells }
 		})
 		.collect();
+
 	MarkdownTable { key: key.into(), alignments: alignments.to_vec(), rows }.into_any_element()
 }
 
-struct TableRow {
-	key: String,
-	header: bool,
-	cells: Vec<TableCell>,
-}
-
-struct TableCell {
-	text: SharedString,
-	code_spans: Vec<Range<usize>>,
-	element: AnyElement,
-}
-
-fn table_cell_insets(index: usize, count: usize) -> (gpui::Pixels, gpui::Pixels) {
+fn table_cell_insets(index: usize, count: usize) -> (Pixels, Pixels) {
 	let leading = if index == 0 { TABLE_EDGE_INSET } else { TABLE_CELL_INSET };
 	let trailing = if index + 1 == count { TABLE_EDGE_INSET } else { TABLE_CELL_INSET };
+
 	(leading, trailing)
-}
-
-impl TableCell {
-	fn widths(
-		&self,
-		style: &gpui::TextStyle,
-		system: &gpui::WindowTextSystem,
-		size: gpui::Pixels,
-		code_family: &SharedString,
-		padding: gpui::Pixels,
-	) -> (gpui::Pixels, gpui::Pixels) {
-		let mut runs = Vec::new();
-		let mut longest = gpui::px(0.);
-		let mut measure = |text: &str, code: bool| {
-			if text.is_empty() {
-				return;
-			}
-			let mut run = style.to_run(text.len());
-			if code {
-				run.font.family = code_family.clone();
-			}
-			let mut measure_word = |word: &str| {
-				let mut word_run = run.clone();
-				word_run.len = word.len();
-				let width = system.shape_line(word.into(), size, &[word_run], None).width;
-				longest = longest.max(width);
-			};
-			if code {
-				text.split_whitespace().for_each(&mut measure_word);
-			} else {
-				text.unicode_words().for_each(&mut measure_word);
-			}
-			runs.push(run);
-		};
-		let mut start = 0;
-		for span in &self.code_spans {
-			measure(&self.text[start..span.start], false);
-			measure(&self.text[span.clone()], true);
-			start = span.end;
-		}
-		measure(&self.text[start..], false);
-
-		// Long unbroken text can wrap without setting the width of the entire table.
-		let minimum = longest.min(size * 12.).ceil() + padding + gpui::px(1.);
-		let measured = system.shape_line(self.text.clone(), size, &runs, None).width.ceil();
-		let preferred = (measured.min(size * 34.) + padding).max(minimum);
-		(minimum, preferred)
-	}
-}
-
-#[derive(IntoElement)]
-struct MarkdownTable {
-	key: String,
-	alignments: Vec<Alignment>,
-	rows: Vec<TableRow>,
-}
-
-impl MarkdownTable {
-	fn column_widths(&self, window: &Window) -> Vec<(gpui::Pixels, gpui::Pixels)> {
-		let column_count = self.alignments.len();
-		let mut widths: Vec<_> = (0..column_count)
-			.map(|i| {
-				let (leading, trailing) = table_cell_insets(i, column_count);
-				let empty = leading + trailing;
-				(empty, empty)
-			})
-			.collect();
-		let style = window.text_style();
-		let size = style.font_size.to_pixels(window.rem_size());
-		let system = window.text_system();
-		let code_family = typography::code_family();
-		for row in &self.rows {
-			let mut cell_style = style.clone();
-			if row.header {
-				cell_style.font_weight = FontWeight::SEMIBOLD;
-			}
-			for (i, (cell, (minimum, preferred))) in row.cells.iter().zip(&mut widths).enumerate() {
-				if cell.text.is_empty() {
-					continue;
-				}
-				let (leading, trailing) = table_cell_insets(i, column_count);
-				let (cell_min, cell_preferred) =
-					cell.widths(&cell_style, system, size, &code_family, leading + trailing);
-				*minimum = (*minimum).max(cell_min);
-				*preferred = (*preferred).max(cell_preferred);
-			}
-		}
-		widths
-	}
-}
-
-impl RenderOnce for MarkdownTable {
-	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let widths = self.column_widths(window);
-		let column_count = widths.len();
-		let minimum_width: gpui::Pixels = widths.iter().map(|(minimum, _)| *minimum).sum();
-		let preferred_width: gpui::Pixels = widths.iter().map(|(_, preferred)| *preferred).sum();
-		let row_count = self.rows.len();
-		let rule = ui_theme::rgb(TEXT_MUTED);
-		let table_id = format!("table-{}", self.key);
-		let viewport_id = SharedString::from(format!("table-viewport-{}", self.key));
-		let scroll = window
-			.use_keyed_state(viewport_id.clone(), cx, |_, _| gpui::ScrollHandle::new())
-			.read(cx)
-			.clone();
-		let overflows = scroll.max_offset().x > markdown_scroll::OVERFLOW_THRESHOLD;
-		let rows = gpui::div()
-			.id(viewport_id)
-			.w_full()
-			.min_w_0()
-			.flex()
-			.flex_col()
-			.overflow_x_scroll()
-			.restrict_scroll_to_axis()
-			.track_scroll(&scroll)
-			.children(self.rows.into_iter().enumerate().map(
-				|(index, TableRow { key, header, cells })| {
-					gpui::div()
-						.id(format!("row-{key}"))
-						.role(gpui::Role::Row)
-						.aria_row_index(index)
-						.flex()
-						.w_full()
-						.min_w(minimum_width)
-						.items_stretch()
-						.when(!header && index > 1, |row| {
-							row.border_t_1().border_color(rule.opacity(0.11))
-						})
-						.when(header, |row| {
-							row.rounded(gpui::px(5.))
-								.bg(rule.opacity(0.09))
-								.font_weight(FontWeight::SEMIBOLD)
-								.text_color(ui_theme::rgb(PRIMARY))
-						})
-						.children(cells.into_iter().zip(&widths).enumerate().map(
-							|(i, (cell, (minimum, preferred)))| {
-								let cell_id = format!("cell-{key}-{i}");
-								let (leading, trailing) = table_cell_insets(i, column_count);
-								gpui::div()
-									.id(cell_id.clone())
-									.debug_selector(move || cell_id.clone())
-									.role(if header {
-										gpui::Role::ColumnHeader
-									} else {
-										gpui::Role::Cell
-									})
-									.aria_column_index(i)
-									.w(*preferred)
-									.when(i + 1 == column_count, |cell| cell.flex_grow(1.))
-									.flex_shrink_1()
-									.min_w(*minimum)
-									.flex()
-									.items_start()
-									.pl(leading)
-									.pr(trailing)
-									.py(gpui::px(5.))
-									.map(|column| match self.alignments.get(i) {
-										Some(Alignment::Center) => column.justify_center(),
-										Some(Alignment::Right) => column.justify_end(),
-										_ => column,
-									})
-									// Move the text bounds so hit testing follows the painted text.
-									.child(gpui::div().min_w_0().max_w_full().child(cell.element))
-							},
-						))
-				},
-			));
-		gpui::div()
-			.w(preferred_width + TABLE_PANE_INSET * 2. + gpui::px(2.))
-			.max_w_full()
-			.min_w_0()
-			.relative()
-			.rounded(SURFACE_RADIUS)
-			.border_1()
-			.border_color(rule.opacity(0.16))
-			.bg(rule.opacity(0.025))
-			.p(TABLE_PANE_INSET)
-			.child(rows)
-			.when(overflows, |table| {
-				table.pb(TABLE_PANE_INSET + gpui::px(7.)).child(
-					markdown_scroll::horizontal_scrollbar(
-						format!("table-scrollbar-{}", self.key),
-						scroll.clone(),
-						TABLE_PANE_INSET + TABLE_EDGE_INSET,
-						"Scroll table horizontally",
-						window.current_view(),
-					),
-				)
-			})
-			.on_children_prepainted(move |_, window, _| {
-				if overflows != (scroll.max_offset().x > markdown_scroll::OVERFLOW_THRESHOLD) {
-					window.request_animation_frame();
-				}
-			})
-			.id(table_id.clone())
-			.debug_selector(move || table_id.clone())
-			.role(gpui::Role::Table)
-			.aria_row_count(row_count)
-			.aria_column_count(column_count)
-	}
 }
 
 fn render_list(
@@ -1435,6 +1495,7 @@ fn render_item(
 		) {
 			if start < index {
 				let text = inline(&nodes[start..index], &format!("{key}-text-{start}"), selection);
+
 				result.push(with_block_gap(
 					text,
 					if result.is_empty() { gpui::px(0.) } else { gpui::px(8.) },
@@ -1444,6 +1505,7 @@ fn render_item(
 			let (block, last) = render_unit(nodes, index, key, |i, context| {
 				render_node_with_context(&nodes[i], &format!("{key}-block-{i}"), selection, context)
 			});
+
 			result.push(with_block_gap(block, block_gap(nodes, index, gpui::px(8.))));
 
 			start = last + 1;
@@ -1455,6 +1517,7 @@ fn render_item(
 
 	if start < nodes.len() {
 		let text = inline(&nodes[start..], &format!("{key}-text-{start}"), selection);
+
 		result.push(with_block_gap(
 			text,
 			if result.is_empty() { gpui::px(0.) } else { gpui::px(8.) },
@@ -1481,50 +1544,8 @@ fn parse_plain_text(text: &str) -> String {
 mod tests {
 
 	use crate::shell::agent_surface::markdown::{
-		self, ClipboardItem, FontWeight, HighlightStyle, Inline, Kind, Node, NodeContent,
+		self, ClipboardItem, FontWeight, HighlightStyle, Inline, Kind, Node, NodeContent, cache,
 	};
-
-	#[test]
-	fn user_messages_keep_line_breaks_with_markdown_and_source_ranges() {
-		let source = "**Review** this\n[Next](https://example.test)\n中文";
-		let document = markdown::cache::document(source);
-		for (preserve, expected) in
-			[(true, "Review this\nNext\n中文"), (false, "Review this Next 中文")]
-		{
-			let mut rendered = Inline::default();
-			markdown::append_inline(
-				markdown::message_nodes(&document, preserve),
-				HighlightStyle::default(),
-				None,
-				&mut rendered,
-			);
-			assert_eq!(rendered.text, expected);
-			let [(range, target)] = rendered.links.as_slice() else { panic!("one link") };
-			assert_eq!(&rendered.text[range.clone()], "Next");
-			assert_eq!(target, "https://example.test");
-			if preserve {
-				assert!(rendered.sources.iter().any(|(view, original)| {
-					&rendered.text[view.clone()] == "\n中文"
-						&& &source[original.clone()] == "\n中文"
-				}));
-			}
-		}
-	}
-
-	#[test]
-	fn conversation_preview_keeps_markdown_after_its_title() {
-		for (source, title, expected) in [
-			("Review", "Review", ""),
-			("Review\r\nDetails", "Review", "Details"),
-			("# Review\n\n    code", "Review", "    code"),
-			("# Review\n\n- First", "# Review", "- First"),
-			("Review the plan", "Review…", "Review the plan"),
-			("[Review](a.md)\n\nDetails", "Review", "[Review](a.md)\n\nDetails"),
-			("```sh\nls\n```", "```sh", "```sh\nls\n```"),
-		] {
-			assert_eq!(markdown::after_repeated_title(source, title), expected);
-		}
-	}
 
 	struct CopyPreview {
 		text: String,
@@ -1557,6 +1578,54 @@ mod tests {
 				usage: None,
 				duration_ms: None,
 			})
+		}
+	}
+
+	#[test]
+	fn user_messages_keep_line_breaks_with_markdown_and_source_ranges() {
+		let source = "**Review** this\n[Next](https://example.test)\n中文";
+		let document = cache::document(source);
+
+		for (preserve, expected) in
+			[(true, "Review this\nNext\n中文"), (false, "Review this Next 中文")]
+		{
+			let mut rendered = Inline::default();
+
+			markdown::append_inline(
+				markdown::message_nodes(&document, preserve),
+				HighlightStyle::default(),
+				None,
+				&mut rendered,
+			);
+
+			assert_eq!(rendered.text, expected);
+
+			let [(range, target)] = rendered.links.as_slice() else { panic!("one link") };
+
+			assert_eq!(&rendered.text[range.clone()], "Next");
+			assert_eq!(target, "https://example.test");
+
+			if preserve {
+				assert!(rendered.sources.iter().any(|(view, original)| {
+					&rendered.text[view.clone()] == "\n中文"
+						&& &source[original.clone()] == "\n中文"
+				}));
+			}
+		}
+	}
+
+	#[test]
+	fn conversation_preview_keeps_markdown_after_its_title() {
+		for (source, title, expected) in [
+			("Review", "Review", ""),
+			("Review\r\nDetails", "Review", "Details"),
+			("# Review\n\n    code", "Review", "    code"),
+			("# Review\n\n- First", "# Review", "- First"),
+			("Review the plan", "Review…", "Review the plan"),
+			("[Review](a.md)\n\nDetails", "Review", "[Review](a.md)\n\nDetails"),
+			("```sh\nls\n```", "```sh", "```sh\nls\n```"),
+		] {
+			assert_eq!(markdown::after_repeated_title(source, title), expected);
 		}
 	}
 
@@ -1628,7 +1697,10 @@ mod tests {
 			("/tmp/a.rs:", "/tmp/a.rs:"),
 			("/tmp/a.rs:12x", "/tmp/a.rs:12x"),
 		] {
-			assert_eq!(markdown::link_path(target).unwrap(), std::path::Path::new(expected));
+			assert_eq!(
+				decodex_protocol::local_markdown_path(target).unwrap(),
+				std::path::Path::new(expected)
+			);
 		}
 
 		let mut out = Inline::default();
@@ -1651,6 +1723,7 @@ mod tests {
 		let source = "![**图**](</tmp/Photo 1.png>) ![](/tmp/地图.jpg) \
 			[![Play](/tmp/poster.png)](/tmp/demo.mp4)";
 		let mut out = Inline::default();
+
 		markdown::append_inline(
 			&markdown::parse(source),
 			HighlightStyle::default(),
@@ -1659,8 +1732,10 @@ mod tests {
 		);
 
 		assert_eq!(out.text, "图 地图.jpg Play");
+
 		let links: Vec<_> =
 			out.links.iter().map(|(range, url)| (&out.text[range.clone()], url.as_str())).collect();
+
 		assert_eq!(
 			links,
 			[("图", "/tmp/Photo 1.png"), ("地图.jpg", "/tmp/地图.jpg"), ("Play", "/tmp/demo.mp4"),]
@@ -1676,6 +1751,7 @@ mod tests {
 		let source = "![Remote](https://example.com/image.jpg) ![Host](//host/image.jpg) \
 			![Relative](image.jpg) `![Literal](/tmp/image.jpg)`";
 		let mut out = Inline::default();
+
 		markdown::append_inline(
 			&markdown::parse(source),
 			HighlightStyle::default(),
@@ -1791,6 +1867,7 @@ mod tests {
 	#[gpui::test]
 	fn message_text_can_be_selected_and_copied_without_editing(cx: &mut gpui::TestAppContext) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (_, visual) =
 			cx.add_window_view(|_, _| CopyPreview { text: "Read **中文** text".into() });
 

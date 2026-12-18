@@ -1,12 +1,15 @@
 //! Global discovery keeps navigation and draft ownership in their existing consumers.
-#[cfg(test)]
-#[path = "agent_command_palette_tests.rs"]
-mod tests;
 #[path = "agent_command_palette_view.rs"] mod view;
 
-use super::{AgentSurface, Context, Item, model};
-use crate::composer_input::{ComposerEvent, ComposerInput};
 use gpui::{App, AppContext as _, Focusable as _, KeyBinding, Window};
+
+use crate::{
+	composer_input::{Backspace, ComposerEvent, ComposerInput},
+	shell::{
+		ActivateSettings,
+		agent_surface::navigation_sidebar::{AgentSurface, Context, Item, Sort, model},
+	},
+};
 
 gpui::actions!(
 	decodex_command_palette,
@@ -36,7 +39,7 @@ enum Action {
 	Work(String),
 }
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Group {
 	Conversations,
 	Projects,
@@ -49,7 +52,6 @@ struct Command {
 	detail: String,
 	action: Action,
 }
-
 impl Command {
 	fn identity(&self) -> String {
 		match &self.action {
@@ -80,55 +82,11 @@ impl Command {
 	}
 }
 
-/// Prefer title matches to incidental owner or folder matches, keeping each group together.
-fn ranked(commands: Vec<Command>, query: &str) -> Vec<Command> {
-	let mut items: Vec<_> = commands
-		.into_iter()
-		.filter_map(|command| match_score(&command, query).map(|score| (score, command)))
-		.collect();
-	let mut groups = [u8::MAX; 4];
-	for (score, command) in &items {
-		let rank = &mut groups[command.group() as usize];
-		*rank = (*rank).min(*score);
-	}
-	items.sort_by_key(|(score, command)| {
-		(groups[command.group() as usize], command.group(), *score)
-	});
-	items.into_iter().map(|(_, command)| command).collect()
-}
-
-fn match_score(command: &Command, query: &str) -> Option<u8> {
-	let title = command.label.to_lowercase();
-	if query.is_empty() || title == query {
-		Some(0)
-	} else if title.starts_with(query) {
-		Some(1)
-	} else if title.contains(query) {
-		Some(2)
-	} else if model::matches(query, &title) {
-		Some(3)
-	} else {
-		model::matches(query, &format!("{title} {}", command.detail)).then_some(4)
-	}
-}
-
-/// Scroll indices include group labels; command indices never include them.
-fn display_index(commands: &[Command], selected: usize) -> usize {
-	let mut previous = None;
-	let mut headers = 0;
-	for command in commands.iter().take(selected + 1) {
-		if previous != Some(command.group()) {
-			headers += 1;
-			previous = Some(command.group());
-		}
-	}
-	selected + headers
-}
-
 impl AgentSurface {
 	/// Native text input resolves these bindings before ordinary editor navigation.
 	pub(crate) fn bind_command_keys(cx: &mut App) {
 		let context = Some("GlobalCommands > ComposerInput");
+
 		cx.bind_keys([
 			KeyBinding::new("up", PreviousResult, context),
 			KeyBinding::new("down", NextResult, context),
@@ -141,6 +99,7 @@ impl AgentSurface {
 
 	fn command_key(&mut self, key: CommandKey, window: &mut Window, cx: &mut Context<Self>) {
 		cx.stop_propagation();
+
 		if self
 			.workspace
 			.navigation
@@ -150,8 +109,10 @@ impl AgentSurface {
 		{
 			return;
 		}
+
 		let commands = self.global_commands(cx);
 		let length = commands.len();
+
 		match key {
 			CommandKey::Previous if length > 0 => self.select_global_command(
 				(self.workspace.navigation.command_index + length - 1) % length,
@@ -170,10 +131,10 @@ impl AgentSurface {
 				if self.workspace.navigation.choose_project
 					&& self.command_query(cx).is_empty() =>
 				self.reset_command_search(false, cx),
-			CommandKey::Erase =>
-				window.dispatch_action(Box::new(crate::composer_input::Backspace), cx),
+			CommandKey::Erase => window.dispatch_action(Box::new(Backspace), cx),
 			_ => {},
 		}
+
 		// The owner lives in the main window; repaint the native popup immediately.
 		window.refresh();
 		cx.notify();
@@ -182,17 +143,24 @@ impl AgentSurface {
 	pub(crate) fn open_global_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		if self.workspace.navigation.command_open {
 			self.workspace.navigation.command_open = false;
+
 			cx.notify();
+
 			return;
 		}
+
 		self.initialize_command_search(cx);
 		self.reset_command_search(false, cx);
+
 		let input = self.workspace.navigation.search.as_ref().expect("initialized search");
+
 		window.focus(&input.focus_handle(cx), cx);
+
 		self.workspace.navigation.command_open = true;
 		self.workspace.navigation.command_session += 1;
 		self.workspace.navigation.options = None;
 		self.workspace.navigation.confirm_delete = false;
+
 		self.load_navigation_archives(cx);
 		cx.notify();
 	}
@@ -206,11 +174,14 @@ impl AgentSurface {
 					cx,
 				)
 			});
+
 			cx.subscribe(&input, |s, _, event: &ComposerEvent, cx| {
 				if !matches!(event, ComposerEvent::Changed) {
 					return;
 				}
+
 				s.workspace.navigation.command_index = 0;
+
 				s.workspace
 					.navigation
 					.command_scroll
@@ -225,10 +196,12 @@ impl AgentSurface {
 	fn reset_command_search(&mut self, choose_project: bool, cx: &mut Context<Self>) {
 		self.workspace.navigation.choose_project = choose_project;
 		self.workspace.navigation.command_index = 0;
+
 		self.workspace
 			.navigation
 			.command_scroll
 			.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+
 		if let Some(input) = &self.workspace.navigation.search {
 			input.update(cx, |input, cx| {
 				input.clear(cx);
@@ -252,6 +225,7 @@ impl AgentSurface {
 	fn global_commands(&self, cx: &Context<Self>) -> Vec<Command> {
 		let query = self.command_query(cx);
 		let mut commands = Vec::new();
+
 		if self.workspace.navigation.choose_project {
 			self.project_commands(true, &mut commands);
 			commands.push(Command {
@@ -261,10 +235,13 @@ impl AgentSurface {
 			});
 		} else {
 			let mut items = self.navigation_items(cx);
+
 			if !query.is_empty() {
 				items.extend(self.navigation_archived_items());
 			}
-			model::sort(&mut items, super::Sort::Updated);
+
+			model::sort(&mut items, Sort::Updated);
+
 			for item in items.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 				commands.push(Command {
 					label: item.title.clone(),
@@ -287,8 +264,10 @@ impl AgentSurface {
 			] {
 				commands.push(Command { label: label.into(), detail: detail.into(), action });
 			}
+
 			if !query.is_empty() {
 				self.project_commands(false, &mut commands);
+
 				if let Some(snapshot) = &self.snapshot {
 					for work in &snapshot.portfolio.works {
 						commands.push(Command {
@@ -300,6 +279,7 @@ impl AgentSurface {
 				}
 			}
 		}
+
 		ranked(commands, &query)
 	}
 
@@ -321,6 +301,7 @@ impl AgentSurface {
 
 	fn select_global_command(&mut self, next: usize, commands: &[Command]) {
 		self.workspace.navigation.command_index = next;
+
 		self.workspace.navigation.command_scroll.scroll_to_item(display_index(commands, next));
 	}
 
@@ -329,12 +310,15 @@ impl AgentSurface {
 		else {
 			return;
 		};
+
 		self.workspace.navigation.command_open = false;
+
 		match action {
 			Action::Conversation(item) => {
 				if !item.archived {
 					self.reveal_navigation_conversation(&item.id, cx);
 				}
+
 				self.activate_navigation_item(&item, cx);
 			},
 			Action::Project(id) => self.reveal_navigation_project(&id, cx),
@@ -343,17 +327,18 @@ impl AgentSurface {
 			Action::NewChat => self.new_project_agent(None, cx),
 			Action::ChooseProject => {
 				self.workspace.navigation.command_open = true;
+
 				self.reset_command_search(true, cx);
 			},
 			Action::NewAgent(project) => self.new_project_agent(Some(&project), cx),
 			Action::CodexConversations => self.open_thread_registration(None, cx),
 			Action::Archives => self.open_archive_catalog(cx),
-			Action::Settings =>
-				window.dispatch_action(Box::new(crate::shell::ActivateSettings), cx),
+			Action::Settings => window.dispatch_action(Box::new(ActivateSettings), cx),
 			Action::Work(id) => {
 				self.open_portfolio_work(id, cx);
 			},
 		}
+
 		cx.notify();
 	}
 }
@@ -364,13 +349,16 @@ impl AgentSurface {
 		self.visual_navigation_hierarchy(false, cx);
 		self.initialize_command_search(cx);
 		self.reset_command_search(page == "commands-projects", cx);
+
 		self.workspace.navigation.command_open = true;
 		self.workspace.navigation.command_session += 1;
+
 		let query = match page {
 			"commands-search" => "Decodex",
 			"commands-empty" => "qzx-no-match",
 			_ => "",
 		};
+
 		self.workspace
 			.navigation
 			.search
@@ -380,3 +368,59 @@ impl AgentSurface {
 		cx.notify();
 	}
 }
+
+/// Prefer title matches to incidental owner or folder matches, keeping each group together.
+fn ranked(commands: Vec<Command>, query: &str) -> Vec<Command> {
+	let mut items: Vec<_> = commands
+		.into_iter()
+		.filter_map(|command| match_score(&command, query).map(|score| (score, command)))
+		.collect();
+	let mut groups = [u8::MAX; 4];
+
+	for (score, command) in &items {
+		let rank = &mut groups[command.group() as usize];
+
+		*rank = (*rank).min(*score);
+	}
+
+	items.sort_by_key(|(score, command)| {
+		(groups[command.group() as usize], command.group(), *score)
+	});
+
+	items.into_iter().map(|(_, command)| command).collect()
+}
+
+fn match_score(command: &Command, query: &str) -> Option<u8> {
+	let title = command.label.to_lowercase();
+
+	if query.is_empty() || title == query {
+		Some(0)
+	} else if title.starts_with(query) {
+		Some(1)
+	} else if title.contains(query) {
+		Some(2)
+	} else if model::matches(query, &title) {
+		Some(3)
+	} else {
+		model::matches(query, &format!("{title} {}", command.detail)).then_some(4)
+	}
+}
+
+/// Scroll indices include group labels; command indices never include them.
+fn display_index(commands: &[Command], selected: usize) -> usize {
+	let mut previous = None;
+	let mut headers = 0;
+
+	for command in commands.iter().take(selected + 1) {
+		if previous != Some(command.group()) {
+			headers += 1;
+			previous = Some(command.group());
+		}
+	}
+
+	selected + headers
+}
+
+#[cfg(test)]
+#[path = "agent_command_palette_tests.rs"]
+mod tests;

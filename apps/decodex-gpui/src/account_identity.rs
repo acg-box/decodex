@@ -31,8 +31,8 @@ impl Emails {
 
 		self.values.clear();
 		self.requested.clear();
-		self.profile = None;
 
+		self.profile = None;
 		self.task = None;
 	}
 }
@@ -66,10 +66,13 @@ impl Shell {
 
 	pub(super) fn refresh_visible_emails(&mut self, scope: EmailScope, cx: &mut Context<Self>) {
 		let state = scope.state(self);
+
 		if !state.visible {
 			return;
 		}
+
 		let profile = self.reset_cards.profile.as_ref();
+
 		if state.profile.as_ref() == profile
 			&& state.requested.iter().map(|(id, rev)| (id, *rev)).eq(self
 				.accounts
@@ -79,6 +82,7 @@ impl Shell {
 		{
 			return;
 		}
+
 		let profile = profile.cloned();
 		let accounts: Vec<_> = self
 			.accounts
@@ -87,17 +91,23 @@ impl Shell {
 			.map(|a| (a.account_id.clone(), a.account_revision))
 			.collect();
 		let state = scope.state_mut(self);
+
 		state.task = None;
 		state.epoch = state.epoch.wrapping_add(1);
+
 		let epoch = state.epoch;
+
 		if state.profile != profile {
 			state.values.clear();
 		}
+
 		state.profile = profile.clone();
 		state.requested = accounts;
+
 		state.values.retain(|id, (revision, _)| {
 			state.requested.iter().any(|(current, rev)| id == current && revision == rev)
 		});
+
 		let Some(profile) = profile else {
 			return;
 		};
@@ -107,9 +117,11 @@ impl Shell {
 			.filter(|(id, _)| !state.values.contains_key(id))
 			.cloned()
 			.collect();
+
 		if missing.is_empty() {
 			return;
 		}
+
 		state.task = Some(cx.spawn(async move |shell, cx| {
 			for (id, revision) in missing {
 				let profile = profile.clone();
@@ -118,15 +130,19 @@ impl Shell {
 					.background_executor()
 					.spawn(async move {
 						let runtime = Builder::new_current_thread().enable_all().build().ok()?;
+
 						runtime.block_on(AccountClient::new(profile).profile(query_id, true)).ok()
 					})
 					.await;
+
 				if shell
 					.update(cx, |shell, cx| {
 						let state = scope.state_mut(shell);
+
 						if !state.visible || state.epoch != epoch {
 							return false;
 						}
+
 						let email = match response {
 							Some(
 								AccountProfileResult::Current(p)
@@ -135,10 +151,12 @@ impl Shell {
 							Some(AccountProfileResult::Unavailable { email, .. }) => Some(email),
 							None => None,
 						};
+
 						if let Some(AccountProfileEmailDto::Visible(email)) = email {
 							state.values.insert(id, (revision, email.as_str().into()));
 							cx.notify();
 						}
+
 						true
 					})
 					.ok()

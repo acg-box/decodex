@@ -2,31 +2,33 @@
 #[path = "agent_text_links.rs"] mod links;
 #[path = "agent_text_selection.rs"] mod selection;
 
-pub(super) use links::web_links;
-
-pub(super) use selection::{AskSelection, Document};
+pub(super) use self::{
+	links::web_links,
+	selection::{AskSelection, Document},
+};
 
 use std::{cell::OnceCell, ops::Range, panic::Location, rc::Rc};
 
 use gpui::{
 	App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, HighlightStyle,
 	Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseMoveEvent,
-	Pixels, Point, RenderOnce, StyledText, TextAlign, TextLayout, px,
+	Pixels, Point, RenderOnce, StyledText, TextAlign, TextLayout, WrapBoundary,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
 #[cfg(test)] use crate::shell::agent_surface::{Context, FontWeight};
 use crate::{
 	shell::agent_surface::{
-		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, Role, SharedString,
+		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, SharedString,
 		StatefulInteractiveElement, Styled, Window, local_files,
 	},
-	ui_theme::{self, typography},
+	ui_motion,
+	ui_theme::{self, BLUE, TEXT_MUTED, typography},
 };
 use selection::Scope;
 
-const INLINE_CODE_PADDING_X: Pixels = px(2.5);
-const INLINE_CODE_INSET_Y: Pixels = px(2.5);
+const INLINE_CODE_PADDING_X: Pixels = gpui::px(2.5);
+const INLINE_CODE_INSET_Y: Pixels = gpui::px(2.5);
 
 #[derive(IntoElement)]
 pub(super) struct SelectableText {
@@ -44,12 +46,13 @@ impl SelectableText {
 				(
 					range.clone(),
 					HighlightStyle {
-						color: Some(ui_theme::rgb(ui_theme::BLUE).into()),
+						color: Some(ui_theme::rgb(BLUE).into()),
 						..Default::default()
 					},
 				)
 			})
 			.collect();
+
 		Self { key, text, highlights, links }
 	}
 }
@@ -73,7 +76,7 @@ struct TextBlock {
 }
 impl RenderOnce for TextBlock {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		let measuring = crate::ui_motion::measuring_disclosure();
+		let measuring = ui_motion::measuring_disclosure();
 		let highlights = if measuring {
 			self.text.highlights
 		} else {
@@ -81,6 +84,7 @@ impl RenderOnce for TextBlock {
 			let selected = scope.state.read(cx).range(&scope.text);
 			let local = selected.start.max(self.range.start).min(self.range.end) - self.range.start
 				..selected.end.max(self.range.start).min(self.range.end) - self.range.start;
+
 			selection_highlights(self.text.text.len(), self.text.highlights, local)
 		};
 		let batch =
@@ -88,16 +92,12 @@ impl RenderOnce for TextBlock {
 				&& window.text_style().underline.is_none()
 				&& window.text_style().strikethrough.is_none();
 		let text = SharedString::from(self.text.text);
-		let mut styled = StyledText::new(text.clone()).with_highlights(highlights);
-		if !self.code_spans.is_empty() {
-			let font = typography::font(typography::Role::Code);
-			styled = styled.with_font_family_overrides(
-				self.code_spans.iter().cloned().map(|range| (range, font.family.clone())),
-			);
-		}
+		let styled = styled_text(text.clone(), highlights, &self.code_spans);
+
 		if measuring {
 			return gpui::div().id(SharedString::from(self.text.key)).child(styled);
 		}
+
 		let scope = self.scope.get().expect("selection scope");
 		let layout = styled.layout().clone();
 		let down_state = scope.state.clone();
@@ -116,7 +116,7 @@ impl RenderOnce for TextBlock {
 		gpui::div()
 			.id(SharedString::from(self.text.key))
 			.debug_selector(move || selector.clone())
-			.role(Role::Label)
+			.role(crate::shell::agent_surface::Role::Label)
 			.aria_label(text.clone())
 			.cursor_text()
 			.on_mouse_down(MouseButton::Right, move |event, window, cx| {
@@ -128,21 +128,7 @@ impl RenderOnce for TextBlock {
 					.and_then(|(_, url)| decodex_protocol::local_markdown_path(url));
 				let ix = hit.unwrap_or_else(|ix| ix).min(right_text.len());
 
-				if !scope.state.read(cx).range(&scope.text).contains(&(start + ix)) {
-					scope.state.update(cx, |s, cx| {
-						s.focus.focus(window, cx);
-
-						if let Some((offset, word)) = right_text
-							.split_word_bound_indices()
-							.find(|(offset, word)| *offset <= ix && ix < offset + word.len())
-						{
-							s.anchor = start + offset;
-							s.head = s.anchor + word.len();
-						}
-
-						cx.notify();
-					});
-				}
+				select_context_word(scope, &right_text, start, ix, window, cx);
 
 				scope.context_menu(file, window, cx);
 				cx.stop_propagation();
@@ -191,6 +177,7 @@ impl RenderOnce for TextBlock {
 						click_links.iter().find(|(range, _)| range.contains(&ix))
 				{
 					local_files::open_link(url, window, cx);
+
 					cx.stop_propagation();
 				}
 			})
@@ -254,6 +241,7 @@ impl Element for TextLayer {
 			.layouts
 			.borrow_mut()
 			.push((self.range.clone(), self.styled.layout().clone()));
+
 		(!self.hover_links.is_empty()).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
 	}
 
@@ -271,12 +259,16 @@ impl Element for TextLayer {
 		if bounds.intersect(&window.content_mask().bounds).is_empty() {
 			return;
 		}
+
 		if let Some(hitbox) = hitbox {
 			let layout = self.styled.layout().clone();
 			let links = self.hover_links.clone();
 			let cursor = link_cursor(&layout, &links, window.mouse_position());
+
 			window.set_cursor_style(cursor, hitbox);
+
 			let hitbox = hitbox.clone();
+
 			window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
 				if phase == DispatchPhase::Bubble
 					&& hitbox.is_hovered(window)
@@ -286,14 +278,16 @@ impl Element for TextLayer {
 				}
 			});
 		}
+
 		if !self.code_spans.is_empty() {
-			let color = ui_theme::rgb(ui_theme::TEXT_MUTED).opacity(0.13);
+			let color = ui_theme::rgb(TEXT_MUTED).opacity(0.13);
+
 			for bounds in code_backgrounds(
 				self.styled.layout(),
 				&self.code_spans,
 				window.text_style().text_align,
 			) {
-				window.paint_quad(gpui::fill(bounds, color).corner_radii(px(3.)));
+				window.paint_quad(gpui::fill(bounds, color).corner_radii(gpui::px(3.)));
 			}
 		}
 		if self.batch {
@@ -305,6 +299,49 @@ impl Element for TextLayer {
 			self.styled.paint(None, None, bounds, &mut (), &mut (), window, cx);
 		}
 	}
+}
+
+fn select_context_word(
+	scope: &Scope,
+	text: &str,
+	start: usize,
+	ix: usize,
+	window: &mut Window,
+	cx: &mut App,
+) {
+	if !scope.state.read(cx).range(&scope.text).contains(&(start + ix)) {
+		scope.state.update(cx, |s, cx| {
+			s.focus.focus(window, cx);
+
+			if let Some((offset, word)) = text
+				.split_word_bound_indices()
+				.find(|(offset, word)| *offset <= ix && ix < offset + word.len())
+			{
+				s.anchor = start + offset;
+				s.head = s.anchor + word.len();
+			}
+
+			cx.notify();
+		});
+	}
+}
+
+fn styled_text(
+	text: SharedString,
+	highlights: Vec<(Range<usize>, HighlightStyle)>,
+	code_spans: &[Range<usize>],
+) -> StyledText {
+	let mut styled = StyledText::new(text).with_highlights(highlights);
+
+	if !code_spans.is_empty() {
+		let font = typography::font(typography::Role::Code);
+
+		styled = styled.with_font_family_overrides(
+			code_spans.iter().cloned().map(|range| (range, font.family.clone())),
+		);
+	}
+
+	styled
 }
 
 fn code_backgrounds(
@@ -320,9 +357,9 @@ fn code_backgrounds(
 
 	for line in layout.line_layouts() {
 		let unwrapped = &line.unwrapped_layout;
-		let mut row_left = px(0.);
+		let mut row_left = gpui::px(0.);
 		let mut breaks = line.wrap_boundaries().iter().peekable();
-		let boundary_x = |boundary: Option<&&gpui::WrapBoundary>| {
+		let boundary_x = |boundary: Option<&&WrapBoundary>| {
 			boundary.map_or(unwrapped.width, |at| {
 				unwrapped.runs[at.run_ix].glyphs[at.glyph_ix].position.x
 			})
@@ -333,12 +370,14 @@ fn code_backgrounds(
 			if end <= start {
 				return;
 			}
+
 			let remaining = bounds.size.width - (row_right - row_left);
 			let alignment = match align {
-				TextAlign::Left => px(0.),
+				TextAlign::Left => gpui::px(0.),
 				TextAlign::Center => remaining / 2.,
 				TextAlign::Right => remaining,
 			};
+
 			rectangles.push(Bounds::new(
 				gpui::point(
 					bounds.left() + alignment + start - row_left - INLINE_CODE_PADDING_X,
@@ -361,25 +400,31 @@ fn code_backgrounds(
 				let byte = offset + glyph.index;
 				let span = code_spans.partition_point(|range| range.end <= byte);
 				let code = code_spans.get(span).filter(|range| range.contains(&byte)).map(|_| span);
+
 				if let Some((active, start)) = fragment
 					&& (wrapped || code != Some(active))
 				{
 					add(start, x, row_left, row_right, y);
+
 					fragment = None;
 				}
+
 				if wrapped {
 					row_left = x;
 					row_right = boundary_x(breaks.peek());
 					y += height;
 				}
+
 				if let Some(span) = code {
 					fragment.get_or_insert((span, x));
 				}
 			}
 		}
+
 		if let Some((_, start)) = fragment {
 			add(start, unwrapped.width, row_left, row_right, y);
 		}
+
 		y += height;
 		offset += line.len() + 1;
 	}
@@ -404,10 +449,6 @@ fn link_cursor(
 		CursorStyle::IBeam
 	}
 }
-
-#[cfg(test)]
-#[path = "agent_text_link_hover_tests.rs"]
-mod link_hover_tests;
 
 fn selection_highlights(
 	length: usize,
@@ -445,12 +486,18 @@ fn selection_highlights(
 		})
 		.collect()
 }
+
+#[cfg(test)]
+#[path = "agent_text_link_hover_tests.rs"]
+mod link_hover_tests;
 #[cfg(test)]
 mod tests {
+	use std::slice;
+
 	use gpui::prelude::{ParentElement as _, Styled as _};
 
 	use crate::shell::agent_surface::selectable_text::{
-		self, ClipboardItem, Context, FontWeight, IntoElement, SelectableText, Window,
+		self, ClipboardItem, Context, FontWeight, IntoElement, SelectableText, Window, typography,
 	};
 
 	struct Preview {
@@ -491,7 +538,9 @@ mod tests {
 		struct PreviewCode {
 			layout: Option<gpui::TextLayout>,
 		}
+
 		const SOURCE: &str = "Try writing a short code phrase that wraps across lines. Done.";
+
 		impl gpui::Render for PreviewCode {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 				let code = 4..SOURCE.len() - " Done.".len();
@@ -499,9 +548,11 @@ mod tests {
 					.with_highlights([(code.clone(), gpui::HighlightStyle::default())])
 					.with_font_family_overrides([(
 						code,
-						super::typography::font(super::typography::Role::Code).family,
+						typography::font(super::typography::Role::Code).family,
 					)]);
+
 				self.layout = Some(text.layout().clone());
+
 				gpui::div()
 					.w(gpui::px(115.))
 					.text_size(gpui::px(13.))
@@ -511,12 +562,15 @@ mod tests {
 		}
 
 		let (view, visual) = cx.add_window_view(|_, _| PreviewCode { layout: None });
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		view.read_with(visual, |preview, _| {
 			let layout = preview.layout.as_ref().unwrap();
 			let span = 4..SOURCE.len() - " Done.".len();
 			let bands =
-				super::code_backgrounds(layout, std::slice::from_ref(&span), gpui::TextAlign::Left);
+				super::code_backgrounds(layout, slice::from_ref(&span), gpui::TextAlign::Left);
+
 			assert!(bands.len() > 1);
 			assert!(bands[0].left() > bands[1].left());
 			assert!(
@@ -532,6 +586,7 @@ mod tests {
 	#[gpui::test]
 	fn dragging_past_the_text_keeps_extending_the_selection(cx: &mut gpui::TestAppContext) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (_, visual) = cx.add_window_view(|_, _| Preview { text: "A calm reading day.".into() });
 
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -555,6 +610,7 @@ mod tests {
 	#[gpui::test]
 	fn copy_uses_the_visible_selection_after_unicode_text_changes(cx: &mut gpui::TestAppContext) {
 		cx.update(crate::composer_input::bind_keys);
+
 		let (preview, visual) = cx.add_window_view(|_, _| Preview { text: "abcd".into() });
 
 		visual.update(crate::ui_frame::draw_current_frame);

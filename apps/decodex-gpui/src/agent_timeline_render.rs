@@ -1,5 +1,4 @@
 //! Render native history without converting provider IDs into local inbox IDs.
-use crate::ui_theme::typography;
 use std::collections::BTreeMap;
 
 use gpui::{
@@ -14,120 +13,44 @@ use crate::{
 			native_timeline::{
 				AgentHistoryResult, AgentSurface, AgentTimelineContent, AgentTimelineEntry,
 				AgentWorkItemDto, Context, FluentBuilder, InteractiveElement, IntoElement,
-				ParentElement, SharedString, Styled, markdown, waits,
+				ParentElement, SharedString, Styled, TurnFooter, TurnNotice, TurnNoticeKind,
+				groups, markdown,
+				scroll::{HistoryRows, ROW_GAP},
+				waits,
 			},
 			response_metrics::ResponseMetrics,
 			text_reveal::StreamingText,
 			voice::{history, history::VoiceBlock},
 		},
 		workspace_symbols,
+		workspace_symbols::Symbol,
 	},
-	ui_feedback, ui_layout,
+	ui_feedback::{self, Tone},
+	ui_layout,
 	ui_theme::{
-		self, CAPTION_LINE_HEIGHT, HOVER_FILL, MESSAGE_GAP, METADATA_GAP, TEXT_MUTED,
-		USER_MESSAGE_ACTION_SIZE,
-		foreground::{METRIC_SIZE, PRIMARY, READING_LINE_HEIGHT, READING_SIZE, SECONDARY},
+		self, CAPTION_LINE_HEIGHT, CAPTION_SIZE, COMPACT_BODY_LINE_HEIGHT, COMPACT_BODY_SIZE,
+		ERROR, HOVER_FILL, LINE_STRONG, MESSAGE_GAP, METADATA_GAP, PROCESS_ICON_SIZE,
+		PROCESS_ROW_HEIGHT, PROCESS_STEP_GAP, TEXT_MUTED, USER_MESSAGE_ACTION_SIZE,
+		foreground::{BODY, METRIC_SIZE, PRIMARY, READING_LINE_HEIGHT, READING_SIZE, SECONDARY},
+		typography,
 	},
+	ui_time,
 };
 use decodex_protocol::{
 	AgentActivityDto, AgentCollaborationDto, AgentLiveMessageDto, AgentLiveMessageKind,
 	AgentTimelineAttachment, NativeAgentDto,
 };
 
-fn terminal_notice(notice: super::TurnNotice<'_>, deferred: bool, identity: &str) -> Div {
-	use super::TurnNoticeKind;
-
-	let selector = match (notice.reason.is_some(), deferred) {
-		(true, true) => "native-deferred-turn-error",
-		(true, false) => "native-physical-turn-error",
-		(false, true) => "native-deferred-turn-status",
-		(false, false) => "native-physical-turn-status",
-	};
-	let row = gpui::div().debug_selector(move || selector.into()).min_w_0();
-	let label = notice.kind.label();
-	if notice.kind == TurnNoticeKind::Interrupted {
-		return row
-			.text_size(typography::text_size(ui_theme::COMPACT_BODY_SIZE))
-			.line_height(typography::text_size(ui_theme::COMPACT_BODY_LINE_HEIGHT))
-			.text_color(ui_theme::rgb(TEXT_MUTED))
-			.child(label)
-			.children(
-				notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone())),
-			);
-	}
-
-	let (message, body) = failed_turn_text(notice);
-	failed_turn_notice(row, identity, message, body)
-}
-
-fn failed_turn_text(notice: super::TurnNotice<'_>) -> (&str, gpui::StyledText) {
-	let message = notice.reason.map_or(notice.kind.label(), |error| error.message.as_str());
-	// Reserve the icon and its gap only on the first line. Join the space to the message.
-	let body = gpui::StyledText::new(format!("\u{200e}\u{2003}\u{2002}\u{2060}{message}"));
-	(message, body)
-}
-
-fn failed_turn_notice(row: Div, identity: &str, message: &str, body: gpui::StyledText) -> Div {
-	let tone = ui_feedback::Tone::Error;
-	let horizontal_padding = gpui::px(8.);
-	let vertical_padding = gpui::px(4.);
-	row.relative()
-		.w_full()
-		.px(horizontal_padding)
-		.py(vertical_padding)
-		.rounded(gpui::px(4.))
-		.bg(ui_theme::rgb(ui_theme::ERROR).opacity(0.19))
-		.text_size(typography::text_size(READING_SIZE))
-		.font_weight(FontWeight::NORMAL)
-		.line_height(typography::text_size(READING_LINE_HEIGHT))
-		.text_color(ui_theme::rgb(PRIMARY))
-		.child(
-			gpui::div()
-				.debug_selector(|| "native-turn-failure-indicator".into())
-				.absolute()
-				.left(horizontal_padding)
-				.top(vertical_padding)
-				.flex()
-				.h(gpui::px(READING_LINE_HEIGHT))
-				.items_center()
-				.child(tone.icon()),
-		)
-		.child(
-			gpui::div()
-				.id(SharedString::from(format!("native-turn-failure-{identity}")))
-				.role(Role::Label)
-				.aria_label(message.to_owned())
-				.child(body),
-		)
-}
-
-pub(super) fn scheduled_followup_source() -> Div {
-	ui_theme::metric_text()
-		.debug_selector(|| "native-scheduled-followup-source".into())
-		.flex()
-		.flex_none()
-		.items_center()
-		.gap(gpui::px(4.))
-		.text_color(ui_theme::rgb(TEXT_MUTED))
-		.child(
-			gpui::svg()
-				.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11"><g fill="none" stroke="white" stroke-width="1"><circle cx="5.5" cy="5.5" r="4.25"/><path d="M5.5 2.5V5.5L7.5 6.5"/></g></svg>"#)
-				.size(gpui::px(ui_theme::PROCESS_ICON_SIZE))
-				.flex_none()
-				.text_color(ui_theme::rgb(TEXT_MUTED)),
-		)
-		.child("Scheduled follow-up")
-}
-
 impl AgentSurface {
 	pub(super) fn deferred_turn_footer(
 		&self,
 		work: &AgentWorkItemDto,
 		turn: &str,
-		notice: super::TurnNotice<'_>,
+		notice: TurnNotice<'_>,
 		metrics: Option<&AgentTimelineEntry>,
 	) -> Div {
 		let identity = serde_json::json!([work.id, work.codex_thread_id, turn]).to_string();
+
 		gpui::div()
 			.debug_selector(|| "native-deferred-turn-footer".into())
 			.min_w_0()
@@ -138,6 +61,7 @@ impl AgentSurface {
 			.children(metrics.map(|entry| {
 				let identity =
 					serde_json::json!([work.id, work.codex_thread_id, native_timeline::key(entry)]);
+
 				self.native_turn_metrics(&entry.content, &identity.to_string())
 			}))
 	}
@@ -158,6 +82,7 @@ impl AgentSurface {
 			.unwrap_or_default();
 		let live = self.streamed_output(work).unwrap_or(saved_live);
 		let mut rows = Vec::new();
+
 		for message in live {
 			if (message.text.trim().is_empty() && !message.truncated)
 				|| self.timeline.native.entries.iter().any(|entry| match &entry.content {
@@ -172,6 +97,7 @@ impl AgentSurface {
 
 			let key = output_key(work, &message.turn_id, &message.item_id);
 			let follows_process = preceding_process == Some(message.turn_id.as_str());
+
 			preceding_process = Some(message.turn_id.as_str());
 
 			self.timeline.native.arrivals.present_live(&message.turn_id, &message.item_id);
@@ -216,9 +142,7 @@ impl AgentSurface {
 					.id(SharedString::from(key))
 					.w_full()
 					// Keep adjacent process steps compact through native acknowledgement.
-					.when(follows_process, |row| {
-						row.mt(gpui::px(ui_theme::PROCESS_STEP_GAP - MESSAGE_GAP))
-					})
+					.when(follows_process, |row| row.mt(gpui::px(PROCESS_STEP_GAP - MESSAGE_GAP)))
 					.child(
 						body.debug_selector({
 							let selector = match message.kind {
@@ -247,15 +171,16 @@ impl AgentSurface {
 		previous: &AgentTimelineEntry,
 		current: &AgentTimelineEntry,
 	) -> f32 {
-		if let Some(turn) = super::groups::process_turn(previous)
+		if let Some(turn) = groups::process_turn(previous)
 			&& let AgentTimelineContent::Item { turn_id, item_id, kind, .. } = &current.content
 			&& turn == turn_id
 			&& self.native_item_draft(work, kind, turn_id, item_id).is_some()
 		{
 			// Preserve the streamed position until the completed response folds the process.
-			return ui_theme::PROCESS_STEP_GAP;
+			return PROCESS_STEP_GAP;
 		}
-		super::groups::row_gap(previous, current)
+
+		groups::row_gap(previous, current)
 	}
 
 	pub(super) fn native_summary_exchanges(
@@ -273,9 +198,11 @@ impl AgentSurface {
 				if let Some((key, previous)) = exchange.take() {
 					body = body.child(self.summary_exchange(key, previous, cx));
 				}
+
 				body = body.children(rows);
 				current_turn = None;
 			}
+
 			let Some(row) = self.native_summary_row(work, item, cx) else { continue };
 			let AgentTimelineContent::Item { turn_id, item_id, .. } = item else { continue };
 
@@ -350,13 +277,13 @@ impl AgentSurface {
 		else {
 			return None;
 		};
-
 		let label = match kind.as_str() {
 			"userMessage" => "You",
 			"agentInput" => "Task input",
 			"agentMessage" => "Assistant",
 			_ => return None,
 		};
+
 		if text.trim().is_empty() && !truncated && attachments.is_empty() {
 			return None;
 		}
@@ -406,6 +333,7 @@ impl AgentSurface {
 		}
 		if kind == "agentMessage" && !text.is_empty() {
 			let ask = self.side_chat_response_action(text, &identity, cx);
+
 			body = body.child(
 				ui_theme::inline_action_group()
 					.child(markdown::copy_button(
@@ -461,7 +389,7 @@ impl AgentSurface {
 			serde_json::json!([work.id, work.codex_thread_id, native_timeline::key(entry)])
 				.to_string();
 		let selector = format!("native-history-{identity}");
-		let gap_before = if gap_before < super::scroll::ROW_GAP {
+		let gap_before = if gap_before < ROW_GAP {
 			self.timeline.native.arrivals.leading_gap(entry, gap_before)
 		} else {
 			gap_before
@@ -480,7 +408,7 @@ impl AgentSurface {
 			}))
 			.w_full()
 			.min_w_0()
-			.mt(gpui::px(gap_before - super::scroll::ROW_GAP))
+			.mt(gpui::px(gap_before - ROW_GAP))
 			.child(content)
 			.into_any_element()
 	}
@@ -513,15 +441,11 @@ impl AgentSurface {
 					let viewport = &self.timeline.native.viewport;
 					let offset = scroll.offset().y.into();
 					let height = scroll.bounds().size.height.into();
+
 					if let Some(group) = process_group {
 						viewport.offscreen_process_height(group, entry, offset, height)
 					} else {
-						viewport.offscreen_height(
-							entry,
-							offset,
-							height,
-							super::scroll::HistoryRows::Transcript,
-						)
+						viewport.offscreen_height(entry, offset, height, HistoryRows::Transcript)
 					}
 				})
 			})
@@ -560,6 +484,7 @@ impl AgentSurface {
 		else {
 			return None;
 		};
+
 		Some(self.streamed_output(work).unwrap_or(live.as_slice()))
 	}
 
@@ -627,7 +552,7 @@ impl AgentSurface {
 		work: &AgentWorkItemDto,
 		entry: &AgentTimelineEntry,
 		archived: bool,
-		footer: Option<super::TurnFooter<'_>>,
+		footer: Option<TurnFooter<'_>>,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let identity =
@@ -641,13 +566,14 @@ impl AgentSurface {
 			.filter(|thread| Some(*thread) != work.codex_thread_id.as_ref())
 			.map(|thread| {
 				let mut origin = work.clone();
+
 				origin.codex_thread_id = Some(thread.clone());
+
 				origin
 			});
 		let archived = archived || origin.is_some();
 		let work = origin.as_ref().unwrap_or(work);
 		let row = gpui::div().w_full().min_w_0().flex().flex_col().gap_1();
-
 		let body = match &entry.content {
 			content @ AgentTimelineContent::Item { .. } =>
 				self.native_item_content(work, content, identity, archived, cx),
@@ -678,6 +604,7 @@ impl AgentSurface {
 			content @ AgentTimelineContent::Promotion { .. } =>
 				self.native_promotion(work, content, identity, cx),
 		};
+
 		self.find_result_row(
 			entry,
 			self.located_item_row(work.codex_thread_id.as_deref(), &entry.content, body),
@@ -752,38 +679,22 @@ impl AgentSurface {
 			})
 		});
 
-		if kind == "agentMessage" && !truncated && attachments.is_empty() {
-			if let Some(panel) = self.async_question_item_text(work, item_id) {
-				self.timeline.native.completions.output(turn_id, item_id).set(true);
+		if kind == "agentMessage"
+			&& !truncated
+			&& attachments.is_empty()
+			&& let Some(panel) = self
+				.async_question_item_text(work, item_id)
+				.or_else(|| text.is_empty().then(|| gpui::div().into_any_element()))
+		{
+			self.timeline.native.completions.output(turn_id, item_id).set(true);
 
-				return panel;
-			}
-
-			if text.is_empty() {
-				self.timeline.native.completions.output(turn_id, item_id).set(true);
-
-				return gpui::div().into_any_element();
-			}
+			return panel;
 		}
 		if kind == "userMessage"
 			&& attachments.is_empty()
-			&& self.covered_voice_handoff(&work.id, text)
+			&& let Some(panel) = self.native_voice_handoff(work, text, identity, cx)
 		{
-			return gpui::div().into_any_element();
-		}
-		if kind == "userMessage"
-			&& attachments.is_empty()
-			&& let Some(text) = history::handoff(text)
-		{
-			return VoiceBlock {
-				action: None,
-				presentation: None,
-				viewport: Some(self.voice_history_viewport(cx)),
-				key: identity.into(),
-				title: "Voice conversation".into(),
-				text,
-			}
-			.into_any_element();
+			return panel;
 		}
 		if archived
 			&& (kind == "reasoning"
@@ -853,6 +764,7 @@ impl AgentSurface {
 			if truncated {
 				body = body.child(agent_surface::muted("History preview shortened."));
 			}
+
 			return body.into_any_element();
 		}
 		if activity.is_some() && attachments.is_empty() {
@@ -860,6 +772,32 @@ impl AgentSurface {
 		}
 
 		self.native_item_text(work, content, identity, text, truncated, cx)
+	}
+
+	fn native_voice_handoff(
+		&self,
+		work: &AgentWorkItemDto,
+		text: &str,
+		identity: &str,
+		cx: &mut Context<Self>,
+	) -> Option<AnyElement> {
+		if self.covered_voice_handoff(&work.id, text) {
+			return Some(gpui::div().into_any_element());
+		}
+
+		let text = history::handoff(text)?;
+
+		Some(
+			VoiceBlock {
+				action: None,
+				presentation: None,
+				viewport: Some(self.voice_history_viewport(cx)),
+				key: identity.into(),
+				title: "Voice conversation".into(),
+				text,
+			}
+			.into_any_element(),
+		)
 	}
 
 	pub(super) fn native_item_draft(
@@ -1061,6 +999,7 @@ impl AgentSurface {
 			collaboration: None,
 		};
 		let identity = format!("observed-{}-{}-{}", work.id, activity.turn_id, activity.item_id);
+
 		self.native_activity_content(work, &content, &identity, false, cx)
 	}
 
@@ -1086,7 +1025,6 @@ impl AgentSurface {
 		let expanded = detail.as_ref().is_some_and(|(_, key)| {
 			self.activity_detail.value.as_ref().is_some_and(|(current, _)| current == key)
 		});
-		use workspace_symbols::Symbol;
 		let operation = match (kind.as_str(), activity.label.as_str()) {
 			("commandExecution", "File read" | "File listing") => Symbol::Document,
 			("commandExecution", "File search") | ("webSearch", _) => Symbol::ActivitySearch,
@@ -1101,7 +1039,7 @@ impl AgentSurface {
 			.flex()
 			.items_center()
 			.gap(gpui::px(8.))
-			.min_h(gpui::px(ui_theme::PROCESS_ROW_HEIGHT))
+			.min_h(gpui::px(PROCESS_ROW_HEIGHT))
 			.py(gpui::px(3.))
 			.rounded(gpui::px(6.))
 			.text_size(typography::text_size(12.))
@@ -1117,7 +1055,7 @@ impl AgentSurface {
 					.flex_1()
 					.min_w_0()
 					.text_ellipsis()
-					.text_color(ui_theme::rgb(ui_theme::foreground::BODY))
+					.text_color(ui_theme::rgb(BODY))
 					.child(label),
 			)
 			.when(
@@ -1125,7 +1063,7 @@ impl AgentSurface {
 				|row| {
 					row.child(
 						gpui::div()
-							.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+							.text_size(typography::text_size(CAPTION_SIZE))
 							.child(activity.detail.clone()),
 					)
 				},
@@ -1136,8 +1074,8 @@ impl AgentSurface {
 			.when_some(activity.duration_ms.filter(|_| kind != "sleep"), |d, ms| {
 				d.child(
 					gpui::div()
-						.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
-						.child(crate::ui_time::activity_elapsed(ms)),
+						.text_size(typography::text_size(CAPTION_SIZE))
+						.child(ui_time::activity_elapsed(ms)),
 				)
 			})
 			.when_some(
@@ -1148,7 +1086,7 @@ impl AgentSurface {
 				|row, count| {
 					row.child(
 						gpui::div()
-							.text_size(typography::text_size(ui_theme::CAPTION_SIZE))
+							.text_size(typography::text_size(CAPTION_SIZE))
 							.debug_selector(|| "hidden-output-lines".into())
 							.child(format!(
 								"{count} output {}",
@@ -1283,6 +1221,56 @@ impl AgentSurface {
 	}
 }
 
+pub(super) fn scheduled_followup_source() -> Div {
+	ui_theme::metric_text()
+		.debug_selector(|| "native-scheduled-followup-source".into())
+		.flex()
+		.flex_none()
+		.items_center()
+		.gap(gpui::px(4.))
+		.text_color(ui_theme::rgb(TEXT_MUTED))
+		.child(
+			gpui::svg()
+				.data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11"><g fill="none" stroke="white" stroke-width="1"><circle cx="5.5" cy="5.5" r="4.25"/><path d="M5.5 2.5V5.5L7.5 6.5"/></g></svg>"#)
+				.size(gpui::px(PROCESS_ICON_SIZE))
+				.flex_none()
+				.text_color(ui_theme::rgb(TEXT_MUTED)),
+		)
+		.child("Scheduled follow-up")
+}
+
+/// Only expanded, completed process records use the guide gutter.
+pub(super) fn process_indent(content: impl IntoElement) -> AnyElement {
+	gpui::div()
+		.debug_selector(|| "archived-process-content".into())
+		.w_full()
+		.min_w_0()
+		.pl(gpui::px(8.))
+		.child(
+			gpui::div()
+				.w_full()
+				.min_w_0()
+				.border_l_1()
+				.border_color(ui_theme::rgb(LINE_STRONG).opacity(0.45))
+				.pl(gpui::px(14.))
+				.child(content),
+		)
+		.into_any_element()
+}
+
+pub(super) fn attachment_caption(attachment: &AgentTimelineAttachment) -> String {
+	let kind = match attachment.kind.as_str() {
+		"image" | "localImage" | "imageView" | "imageGeneration" | "inputImage" => "Image",
+		"audio" | "localAudio" | "inputAudio" => "Audio",
+		"skill" => "Skill",
+		"mention" => "Mention",
+		"resource" | "resource_link" => "Resource",
+		_ => "Attachment",
+	};
+
+	if attachment.label == kind { kind.into() } else { format!("{kind}: {}", attachment.label) }
+}
+
 /// Use source identities for names; keep unknown tool names available verbatim.
 pub(in crate::shell::agent_surface) fn activity_label(
 	activity: &AgentActivityDto,
@@ -1352,36 +1340,73 @@ pub(in crate::shell::agent_surface) fn activity_label(
 	activity.label.clone()
 }
 
-/// Only expanded, completed process records use the guide gutter.
-pub(super) fn process_indent(content: impl IntoElement) -> AnyElement {
-	gpui::div()
-		.debug_selector(|| "archived-process-content".into())
-		.w_full()
-		.min_w_0()
-		.pl(gpui::px(8.))
-		.child(
-			gpui::div()
-				.w_full()
-				.min_w_0()
-				.border_l_1()
-				.border_color(ui_theme::rgb(ui_theme::LINE_STRONG).opacity(0.45))
-				.pl(gpui::px(14.))
-				.child(content),
-		)
-		.into_any_element()
+fn terminal_notice(notice: TurnNotice<'_>, deferred: bool, identity: &str) -> Div {
+	let selector = match (notice.reason.is_some(), deferred) {
+		(true, true) => "native-deferred-turn-error",
+		(true, false) => "native-physical-turn-error",
+		(false, true) => "native-deferred-turn-status",
+		(false, false) => "native-physical-turn-status",
+	};
+	let row = gpui::div().debug_selector(move || selector.into()).min_w_0();
+	let label = notice.kind.label();
+
+	if notice.kind == TurnNoticeKind::Interrupted {
+		return row
+			.text_size(typography::text_size(COMPACT_BODY_SIZE))
+			.line_height(typography::text_size(COMPACT_BODY_LINE_HEIGHT))
+			.text_color(ui_theme::rgb(TEXT_MUTED))
+			.child(label)
+			.children(
+				notice.reason.map(|error| gpui::div().min_w_0().child(error.message.clone())),
+			);
+	}
+
+	let (message, body) = failed_turn_text(notice);
+
+	failed_turn_notice(row, identity, message, body)
 }
 
-pub(super) fn attachment_caption(attachment: &AgentTimelineAttachment) -> String {
-	let kind = match attachment.kind.as_str() {
-		"image" | "localImage" | "imageView" | "imageGeneration" | "inputImage" => "Image",
-		"audio" | "localAudio" | "inputAudio" => "Audio",
-		"skill" => "Skill",
-		"mention" => "Mention",
-		"resource" | "resource_link" => "Resource",
-		_ => "Attachment",
-	};
+fn failed_turn_text(notice: TurnNotice<'_>) -> (&str, gpui::StyledText) {
+	let message = notice.reason.map_or(notice.kind.label(), |error| error.message.as_str());
+	// Reserve the icon and its gap only on the first line. Join the space to the message.
+	let body = gpui::StyledText::new(format!("\u{200e}\u{2003}\u{2002}\u{2060}{message}"));
 
-	if attachment.label == kind { kind.into() } else { format!("{kind}: {}", attachment.label) }
+	(message, body)
+}
+
+fn failed_turn_notice(row: Div, identity: &str, message: &str, body: gpui::StyledText) -> Div {
+	let tone = Tone::Error;
+	let horizontal_padding = gpui::px(8.);
+	let vertical_padding = gpui::px(4.);
+
+	row.relative()
+		.w_full()
+		.px(horizontal_padding)
+		.py(vertical_padding)
+		.rounded(gpui::px(4.))
+		.bg(ui_theme::rgb(ERROR).opacity(0.19))
+		.text_size(typography::text_size(READING_SIZE))
+		.font_weight(FontWeight::NORMAL)
+		.line_height(typography::text_size(READING_LINE_HEIGHT))
+		.text_color(ui_theme::rgb(PRIMARY))
+		.child(
+			gpui::div()
+				.debug_selector(|| "native-turn-failure-indicator".into())
+				.absolute()
+				.left(horizontal_padding)
+				.top(vertical_padding)
+				.flex()
+				.h(gpui::px(READING_LINE_HEIGHT))
+				.items_center()
+				.child(tone.icon()),
+		)
+		.child(
+			gpui::div()
+				.id(SharedString::from(format!("native-turn-failure-{identity}")))
+				.role(Role::Label)
+				.aria_label(message.to_owned())
+				.child(body),
+		)
 }
 
 fn output_key(work: &AgentWorkItemDto, turn: &str, item: &str) -> String {
@@ -1411,7 +1436,6 @@ mod tests {
 
 	use gpui::{
 		self, AppContext, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-		point, px,
 	};
 
 	use crate::{
@@ -1419,139 +1443,170 @@ mod tests {
 			self, Binding, Timeline,
 			render::{AgentSurface, AgentTimelineContent, AgentTimelineEntry, Context},
 		},
-		ui_frame,
+		ui_frame, ui_theme,
 	};
 	use decodex_protocol::{
 		AgentHistoryResult, AgentLiveMessageDto, AgentLiveMessageKind, AgentTimelineError,
 		AgentTimelinePage,
 	};
 
+	struct FailureCard {
+		error: AgentTimelineError,
+		layout: Option<gpui::TextLayout>,
+	}
+	impl gpui::Render for FailureCard {
+		fn render(
+			&mut self,
+			_: &mut gpui::Window,
+			_: &mut gpui::Context<Self>,
+		) -> impl IntoElement {
+			let notice = native_timeline::TurnNotice::new(Some("failed"), Some(&self.error));
+			let (message, text) = super::failed_turn_text(notice.unwrap());
+
+			self.layout = Some(text.layout().clone());
+
+			gpui::div().p(gpui::px(20.)).child(
+				gpui::div().debug_selector(|| "test-reply-lane".into()).w(gpui::px(210.)).child(
+					super::failed_turn_notice(
+						gpui::div().debug_selector(|| "test-failure-surface".into()),
+						"test-turn",
+						message,
+						text,
+					),
+				),
+			)
+		}
+	}
+
+	fn assert_accessible_body(window: &gpui::Window, expected: &str) {
+		let tree = window.debug_a11y_tree_json().expect("rendered accessibility tree");
+		let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+		let nodes = tree["nodes"].as_object().unwrap();
+		let mut labels = nodes.values().filter(|node| node["aria"]["role"] == "Label");
+
+		assert_eq!(labels.next().expect("failure body")["aria"]["label"], expected);
+		assert!(labels.next().is_none());
+	}
+
 	#[gpui::test]
 	fn terminal_notice_uses_one_reading_body_with_an_inline_failure_icon(
 		cx: &mut gpui::TestAppContext,
 	) {
-		struct FailureCard {
-			error: AgentTimelineError,
-			layout: Option<gpui::TextLayout>,
-		}
-
-		impl gpui::Render for FailureCard {
-			fn render(
-				&mut self,
-				_: &mut gpui::Window,
-				_: &mut gpui::Context<Self>,
-			) -> impl IntoElement {
-				let notice = native_timeline::TurnNotice::new(Some("failed"), Some(&self.error));
-				let (message, text) = super::failed_turn_text(notice.unwrap());
-				self.layout = Some(text.layout().clone());
-				gpui::div().p(px(20.)).child(
-					gpui::div().debug_selector(|| "test-reply-lane".into()).w(px(210.)).child(
-						super::failed_turn_notice(
-							gpui::div().debug_selector(|| "test-failure-surface".into()),
-							"test-turn",
-							message,
-							text,
-						),
-					),
-				)
-			}
-		}
-
-		let assert_accessible_body = |window: &gpui::Window, expected: &str| {
-			let tree = window.debug_a11y_tree_json().expect("rendered accessibility tree");
-			let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
-			let nodes = tree["nodes"].as_object().unwrap();
-			let mut labels = nodes.values().filter(|node| node["aria"]["role"] == "Label");
-			assert_eq!(labels.next().expect("failure body")["aria"]["label"], expected);
-			assert!(labels.next().is_none());
-		};
-
 		let message = "The provider could not complete this response within the current usage limit.\n\nPlease try again after the limit resets.";
 		let (fixture, visual) = cx.add_window_view(|_, _| FailureCard {
 			error: AgentTimelineError { message: message.into(), truncated: false },
 			layout: None,
 		});
+
 		visual.simulate_accessibility_activation();
+
 		let layout = visual.update(|window, cx| {
 			ui_frame::draw_current_frame(window, cx);
+
 			assert_accessible_body(window, message);
+
 			fixture.read(cx).layout.clone().unwrap()
 		});
-
 		let rendered = layout.text();
 		let provider_start = rendered.find(message).expect("the full provider error");
+
 		assert!(!rendered.contains("Response failed"));
+
 		let bounds = layout.bounds();
 		let lane = visual.debug_bounds("test-reply-lane").expect("reply lane");
 		let card = visual.debug_bounds("test-failure-surface").expect("failure surface");
+
 		assert_eq!(card.left(), lane.left());
 		assert_eq!(card.right(), lane.right());
-		assert_eq!(bounds.left(), card.left() + px(8.));
-		assert_eq!(bounds.right(), card.right() - px(8.));
-		assert_eq!(card.top(), bounds.top() - px(4.));
-		assert_eq!(card.bottom(), bounds.bottom() + px(4.));
+		assert_eq!(bounds.left(), card.left() + gpui::px(8.));
+		assert_eq!(bounds.right(), card.right() - gpui::px(8.));
+		assert_eq!(card.top(), bounds.top() - gpui::px(4.));
+		assert_eq!(card.bottom(), bounds.bottom() + gpui::px(4.));
+
 		visual.update(|window, _| {
-			let red = crate::ui_theme::rgb(crate::ui_theme::ERROR);
+			let red = ui_theme::rgb(crate::ui_theme::ERROR);
 			let scale = window.scale_factor();
 			let bounds = card.scale(scale);
 			let quads = window.painted_quads();
 			let mut surface = quads.iter().filter(|quad| quad.bounds == bounds);
+
 			// GPUI paints the rectangular interior and masks separate rounded edge strips.
-			assert!(
-				surface
-					.clone()
-					.any(|quad| { quad.corner_radii == gpui::Corners::all(px(4.).scale(scale)) })
-			);
+			assert!(surface.clone().any(|quad| {
+				quad.corner_radii == gpui::Corners::all(gpui::px(4.).scale(scale))
+			}));
 			assert!(surface.all(|quad| {
 				quad.background == gpui::Background::from(red.opacity(0.19))
-					&& quad.border_widths == gpui::Edges::all(px(0.).scale(scale))
+					&& quad.border_widths == gpui::Edges::all(gpui::px(0.).scale(scale))
 			}));
 		});
-		let line_height = px(super::READING_LINE_HEIGHT);
+
+		let line_height = gpui::px(super::READING_LINE_HEIGHT);
+
 		assert_eq!(layout.line_height(), line_height);
+
 		let first = layout.position_for_index(provider_start).expect("first glyph");
+
 		assert_eq!(first.y, bounds.top());
+
 		let icon = visual.debug_bounds("native-turn-failure-indicator").expect("inline icon");
+
 		assert_eq!(icon.origin, bounds.origin);
-		assert_eq!(icon.size.width, px(14.));
+		assert_eq!(icon.size.width, gpui::px(14.));
 		assert!(first.x > icon.right(), "the first glyph clears the icon");
 
 		let wrapped_start = layout.wrapped_text().split_once('\n').unwrap().0.len();
+
 		assert!(wrapped_start < provider_start + message.find('\n').unwrap());
-		let wrapped_line = point(bounds.left() + px(1.), bounds.top() + line_height + px(3.));
+
+		let wrapped_line =
+			gpui::point(bounds.left() + gpui::px(1.), bounds.top() + line_height + gpui::px(3.));
+
 		assert_eq!(layout.index_for_position(wrapped_line), Ok(wrapped_start));
 
 		let explicit_start = rendered.find("Please").unwrap();
 		let explicit = layout.position_for_index(explicit_start).expect("explicit line start");
 		let before_break = layout.position_for_index(rendered.find(".\n\n").unwrap()).unwrap();
+
 		assert_eq!(explicit.x, bounds.left());
 		assert_eq!(explicit.y - before_break.y, line_height * 2.);
 
 		let short_message = "Usage limit reached.";
+
 		fixture.update(visual, |fixture, cx| {
 			fixture.error.message = short_message.into();
+
 			cx.notify();
 		});
+
 		let short_layout = visual.update(|window, cx| {
 			ui_frame::draw_current_frame(window, cx);
+
 			assert_accessible_body(window, short_message);
+
 			fixture.read(cx).layout.clone().unwrap()
 		});
 		let short_card = visual.debug_bounds("test-failure-surface").expect("short surface");
+
 		assert_eq!(short_card.left(), card.left());
 		assert_eq!(short_card.right(), card.right());
-		assert_eq!(short_card.size.height, line_height + px(8.));
-		assert_eq!(short_layout.bounds().left(), short_card.left() + px(8.));
+		assert_eq!(short_card.size.height, line_height + gpui::px(8.));
+		assert_eq!(short_layout.bounds().left(), short_card.left() + gpui::px(8.));
+
 		let short_end = short_layout.position_for_index(short_layout.len()).unwrap();
+
 		assert!(short_end.x < lane.right());
 
 		fixture.update(visual, |fixture, cx| {
 			fixture.error.message = "\n ".into();
+
 			cx.notify();
 		});
+
 		visual.update(|window, cx| {
 			ui_frame::draw_current_frame(window, cx);
+
 			assert_accessible_body(window, "Response failed");
+
 			assert!(fixture.read(cx).layout.as_ref().unwrap().text().ends_with("Response failed"));
 		});
 	}
@@ -1725,25 +1780,34 @@ mod tests {
 		cx: &mut gpui::TestAppContext,
 	) {
 		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_400.)));
+
 		let message = surface.update(visual, |s, cx| {
 			prepare_footer_history(
 				s,
 				cx,
 				"The first command is complete. Checking the next result.",
 			);
+
 			let mut message = s.timeline.native.entries[0].clone();
+
 			if let AgentTimelineContent::Item { phase, .. } = &mut message.content {
 				*phase = Some("commentary".into());
 			}
+
 			let mut command = message.clone();
+
 			command.position = 0;
+
 			if let AgentTimelineContent::Item { kind, item_id, text, phase, activity, .. } =
 				&mut command.content
 			{
 				*kind = "commandExecution".into();
 				*item_id = "first-command".into();
+
 				text.clear();
+
 				*phase = None;
 				*activity = Some(
 					serde_json::from_value(serde_json::json!({
@@ -1753,32 +1817,48 @@ mod tests {
 					.unwrap(),
 				);
 			}
+
 			s.timeline.native.entries = vec![command];
+
 			cx.notify();
+
 			message
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(750));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(240));
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let streamed = visual.debug_bounds("native-live-output").unwrap();
+
 		surface.update(visual, |s, cx| {
 			s.timeline.native.entries.push(message);
 			cx.notify();
 		});
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let retained = visual.debug_bounds("native-promotion-content").unwrap();
+
 		assert_eq!(retained, streamed, "acknowledging a streamed step must not move it");
+
 		surface.update(visual, |s, cx| {
 			if let AgentTimelineContent::Item { phase, .. } =
 				&mut s.timeline.native.entries[1].content
 			{
 				*phase = Some("final_answer".into());
 			}
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert_eq!(
 			visual.debug_bounds("native-promotion-content").unwrap(),
 			streamed,
@@ -2384,13 +2464,18 @@ phase: None,
 		visual.simulate_mouse_move(details.center(), gpui::MouseButton::Left, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.run_until_parked();
+
 		assert!(visual.debug_bounds("native-turn-usage").is_none(), "passing over is not intent");
 
 		visual.executor().advance_clock(dwell / 2);
+
 		let away = gpui::point(gpui::px(1_390.), gpui::px(1_390.));
+
 		visual.simulate_mouse_move(away, gpui::MouseButton::Left, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		advance_metrics_hover(visual, dwell);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_none(),
 			"leaving cancels pending details"
@@ -2400,11 +2485,14 @@ phase: None,
 
 		visual.simulate_mouse_move(details.center(), gpui::MouseButton::Left, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		advance_metrics_hover(visual, dwell - tick);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_none(),
 			"details wait for a steady hover"
 		);
+
 		visual.executor().advance_clock(tick);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
@@ -2419,6 +2507,7 @@ phase: None,
 			visual.debug_bounds("observed-timing-details").is_none(),
 			"missing activity does not add filler rows"
 		);
+
 		let card = visual.debug_bounds("popover-surface").unwrap();
 		let gap = gpui::point(
 			(details.left().max(card.left()) + details.right().min(card.right())) / 2.,
@@ -2428,14 +2517,20 @@ phase: None,
 				(card.bottom() + details.top()) / 2.
 			},
 		);
+
 		assert!(!card.contains(&gap) && !details.contains(&gap));
+
 		visual.simulate_mouse_move(gap, gpui::MouseButton::Left, Default::default());
+
 		advance_metrics_hover(visual, dwell * 4);
+
 		let panel = visual.debug_bounds("native-turn-usage").unwrap();
+
 		visual.simulate_mouse_move(panel.center(), gpui::MouseButton::Left, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_some(),
 			"the pointer can enter details"
@@ -2447,30 +2542,37 @@ phase: None,
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("native-turn-usage").is_none(), "moving away closes details");
+
 		visual.simulate_click(details.center(), Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_some(),
 			"click opens without waiting for hover"
 		);
+
 		visual.simulate_mouse_move(away, gpui::MouseButton::Left, Default::default());
 		visual.run_until_parked();
 		visual.executor().advance_clock(std::time::Duration::from_millis(600));
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_some(),
 			"clicked details stay open for inspection"
 		);
+
 		visual.simulate_click(away, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		thread::sleep(std::time::Duration::from_millis(180));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_none(),
 			"outside click dismisses details"
 		);
-
 		assert_eq!(details, visual.debug_bounds("turn-metrics-hover").unwrap());
 	}
 
@@ -2505,6 +2607,7 @@ phase: None,
 		assert!(visual.debug_bounds("native-turn-usage").is_none());
 
 		assert_turn_metrics_hover(visual);
+
 		assert!(visual.debug_bounds("native-plan-content").is_some());
 		assert!(visual.debug_bounds("native-promotion-content").is_some());
 		assert!(visual.debug_bounds("native-reasoning-summary").is_some());

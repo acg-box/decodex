@@ -1,16 +1,19 @@
 use std::collections::BTreeSet;
 
+use rusqlite::Connection;
 use serde_json::Value;
+use tempfile::TempDir;
 
 use crate::{
 	AgentAutomationOutcome, AgentScheduledFollowupKind, SqliteStore,
 	agent::{AgentDispatchState, AgentWorkStatus, EnqueueAgentEvent, tests},
 };
 
-async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
+async fn scheduled_followup_store() -> (TempDir, SqliteStore) {
 	let directory = tempfile::tempdir().unwrap();
 	let path = directory.path().join("followup.sqlite3");
 	let store = SqliteStore::open_test(&path).unwrap();
+
 	store.create_agent_work_item(tests::item("agent", None)).await.unwrap();
 	store.create_agent_work_item(tests::item("child", Some("agent"))).await.unwrap();
 	store.create_agent_work_item(tests::item("foreign", None)).await.unwrap();
@@ -40,6 +43,7 @@ async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
 			} else {
 				(format!("{kind}:{turn}"), "{}".to_owned())
 			};
+
 			connection.execute(
 				"INSERT INTO agent_inbox_events(
 					source_event_id, work_item_id, event_kind, payload, created_at_micros,
@@ -64,12 +68,14 @@ async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
 				rusqlite::params![source,payload,turn],
 			).map_err(crate::error::sqlite_error)?;
 		}
+
 		connection.execute(
 			"INSERT INTO agent_capacity_retries(event_id,work_item_id,failed_turn_id,attempt,due_at_micros,state,retry_turn_id)
 			 VALUES((SELECT id FROM agent_inbox_events WHERE event_kind='followup_due' AND delivered_turn_id='retry'),
 				'agent','failed',1,1,'submitted','retry')",
 			[],
 		).map_err(crate::error::sqlite_error)?;
+
 		for (thread, turn, status) in [
 			("retired", "older", "failed"),
 			("thread", "own", "completed"),
@@ -86,6 +92,7 @@ async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
 				rusqlite::params![thread, turn, status],
 			).map_err(crate::error::sqlite_error)?;
 		}
+
 		connection.execute(
 			"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros)
 			 VALUES
@@ -98,6 +105,7 @@ async fn scheduled_followup_store() -> (tempfile::TempDir, SqliteStore) {
 				('cancelled-duty','agent','agent_internal_wake',json_object('id','task-own','value',NULL),3)",
 			[],
 		).map_err(crate::error::sqlite_error)?;
+
 		Ok(())
 	}).unwrap();
 
@@ -123,6 +131,7 @@ async fn scheduled_followup_sources_use_exact_deliveries_and_native_turns() {
 	.into_iter()
 	.map(str::to_owned)
 	.collect();
+
 	assert_eq!(
 		store
 			.read_agent_scheduled_followup_turns("agent".into(), "thread".into(), requested)
@@ -169,12 +178,14 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 		.unwrap()
 		.pop()
 		.unwrap();
+
 	assert_eq!(first.task_id.as_deref(), Some("task-own"));
 	assert_eq!(first.owner_id, "agent");
 	assert_eq!(first.kind, AgentScheduledFollowupKind::Agent);
 	assert_eq!(first.due_at_micros, 1);
-	assert_eq!(first.interval_seconds, Some(86400));
+	assert_eq!(first.interval_seconds, Some(86_400));
 	assert_eq!(first.instruction.as_deref(), Some("Check progress"));
+
 	let next = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -185,12 +196,14 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 		)
 		.await
 		.unwrap();
+
 	assert_eq!(next.len(), 1);
 	assert_eq!(next[0].task_id.as_deref(), Some("task-own"));
 	assert_eq!(next[0].owner_id, "agent");
 	assert_eq!(next[0].kind, AgentScheduledFollowupKind::Assistant);
 	assert!(next[0].interval_seconds.is_none());
 	assert!(next[0].occurrence_id > first.occurrence_id);
+
 	let routed = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -203,9 +216,11 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 		.unwrap()
 		.pop()
 		.unwrap();
+
 	assert_eq!(routed.task_id.as_deref(), Some("task-own"));
 	assert_eq!(routed.owner_id, "child");
 	assert_eq!(routed.kind, AgentScheduledFollowupKind::Agent);
+
 	let timed_check = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -218,10 +233,12 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 		.unwrap()
 		.pop()
 		.unwrap();
+
 	assert_eq!(timed_check.due_at_micros, 3);
 	assert_eq!(timed_check.owner_id, "agent");
 	assert_eq!(timed_check.kind, AgentScheduledFollowupKind::WorkCheck);
 	assert!(timed_check.task_id.is_none() && timed_check.instruction.is_none());
+
 	let wrong_thread = store
 		.read_agent_scheduled_followup_occurrences(
 			"agent".into(),
@@ -232,6 +249,7 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 		)
 		.await
 		.unwrap();
+
 	assert!(
 		wrong_thread.is_empty(),
 		"a current work binding cannot disclose an earlier thread's turn"
@@ -242,10 +260,13 @@ async fn followup_occurrences_keep_the_original_schedule_and_thread() {
 async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 	let (_directory, store) = scheduled_followup_store().await;
 	let mut history = store.read_agent_automation_history(None, 2).await.unwrap();
+
 	assert_eq!(history.len(), 2);
+
 	let before = history.last().unwrap().occurrence.occurrence_id;
 
 	history.extend(store.read_agent_automation_history(Some(before), 10).await.unwrap());
+
 	assert!(
 		history
 			.windows(2)
@@ -265,7 +286,7 @@ async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 		]
 	);
 	assert_eq!(history[3].occurrence.owner_id, "child");
-	assert_eq!(history[4].occurrence.interval_seconds, Some(86400));
+	assert_eq!(history[4].occurrence.interval_seconds, Some(86_400));
 	assert!(store.read_agent_automation_history(Some(0), 10).await.is_err());
 
 	let first = store
@@ -280,7 +301,9 @@ async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 		.unwrap()
 		.pop()
 		.unwrap();
+
 	assert_eq!((first.turn_id.as_str(), first.thread_id.as_str()), ("older", "retired"));
+
 	let older = store
 		.read_agent_automation_schedule_history(
 			AgentScheduledFollowupKind::Agent,
@@ -291,8 +314,10 @@ async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 		)
 		.await
 		.unwrap();
+
 	assert_eq!(older.len(), 1);
 	assert_eq!(older[0].turn_id, "own");
+
 	let original_owner = store
 		.read_agent_automation_schedule_history(
 			AgentScheduledFollowupKind::Agent,
@@ -303,9 +328,11 @@ async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 		)
 		.await
 		.unwrap();
+
 	assert_eq!(original_owner.len(), 1);
 	assert_eq!(original_owner[0].turn_id, "routed");
 	assert_eq!(original_owner[0].work_id, "agent");
+
 	let work_check = store
 		.read_agent_automation_schedule_history(
 			AgentScheduledFollowupKind::WorkCheck,
@@ -316,6 +343,7 @@ async fn automation_history_pages_by_occurrence_and_schedule_owner() {
 		)
 		.await
 		.unwrap();
+
 	assert_eq!(work_check.len(), 1);
 	assert_eq!(work_check[0].turn_id, "work-wait");
 }
@@ -384,10 +412,12 @@ async fn activity_is_idempotent_turn_bound_and_never_wakes_work() {
 
 	assert_eq!(events.len(), 1);
 	assert_eq!(events[0].event_kind, "activity_completed");
+
 	let observations = store
 		.read_agent_activity_observations("agent".into(), "thread".into(), vec!["turn".into()])
 		.await
 		.unwrap();
+
 	assert!(observations.is_empty(), "completed observations belong to native history");
 	assert!(
 		store
@@ -415,10 +445,12 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 	let directory = tempfile::tempdir().unwrap();
 	let path = directory.path().join("activity.sqlite3");
 	let store = SqliteStore::open_test(&path).unwrap();
+
 	store.create_agent_work_item(tests::item("agent", None)).await.unwrap();
 	store.bind_agent_thread("agent".into(), "thread".into()).await.unwrap();
 	store.begin_agent_dispatch("agent".into()).await.unwrap();
 	store.acknowledge_agent_dispatch("agent".into(), "turn".into()).await.unwrap();
+
 	for (item, measured, expected) in [("firecrawl", 0, 3_012), ("github", 620, 620)] {
 		for completed in [false, true] {
 			let value = serde_json::json!({
@@ -426,6 +458,7 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 				"turn_id":"turn", "item_id":item, "duration_ms":completed.then_some(measured),
 				"native_timestamp_ms":if completed { 4_012 } else { 1_000 }
 			});
+
 			store
 				.record_agent_activity(
 					"thread".into(),
@@ -437,6 +470,7 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 				.await
 				.unwrap();
 		}
+
 		let durations = store
 			.read_agent_activity_durations(
 				"agent".into(),
@@ -445,26 +479,35 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 			)
 			.await
 			.unwrap();
+
 		assert_eq!(durations, vec![("turn".into(), item.into(), expected)]);
 	}
+
 	drop(store);
+
 	// Recreate an immutable receipt written by a previous version.
-	let legacy = rusqlite::Connection::open(&path).unwrap();
+	let legacy = Connection::open(&path).unwrap();
 	let source =
 		serde_json::json!(["activity", "agent", "turn", "legacy", "completed"]).to_string();
+
 	for (stage, duration) in [("started", None), ("completed", Some(0))] {
 		let old = serde_json::json!(["activity", "agent", "turn", "firecrawl", stage]).to_string();
 		let new = serde_json::json!(["activity", "agent", "turn", "legacy", stage]).to_string();
+
 		assert_eq!(legacy.execute(
 			"INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id)
 			 SELECT ?2,work_item_id,event_kind,json_set(payload,'$.item_id','legacy','$.duration_ms',?3),created_at_micros,disposition,disposition_note,disposed_at_micros,delivery_work_item_id,delivered_turn_id
 			 FROM agent_inbox_events WHERE source_event_id=?1",rusqlite::params![old,new,duration]).unwrap(),1);
 	}
+
 	let store = SqliteStore::open_test(&path).unwrap();
 	let (events, _) = store.read_agent_transcript("agent".into(), None, 32).await.unwrap();
 	let done = events.iter().find(|event| event.source_event_id == source).unwrap();
+
 	assert_eq!(serde_json::from_str::<Value>(&done.payload).unwrap()["duration_ms"], 3_012);
+
 	let items = vec![("turn".into(), "legacy".into()), ("other-turn".into(), "legacy".into())];
+
 	assert!(
 		store
 			.read_agent_activity_durations("agent".into(), "other-thread".into(), items.clone())
@@ -476,6 +519,7 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 		store.read_agent_activity_durations("agent".into(), "thread".into(), items).await.unwrap(),
 		vec![("turn".into(), "legacy".into(), 3_012)]
 	);
+
 	let raw: i64 = legacy
 		.query_row(
 			"SELECT json_extract(payload,'$.duration_ms') FROM agent_inbox_events WHERE source_event_id=?1",
@@ -483,6 +527,7 @@ async fn failed_mcp_durations_survive_reopen_and_repair_legacy_reads() {
 			|row| row.get(0),
 		)
 		.unwrap();
+
 	assert_eq!(raw, 0);
 }
 

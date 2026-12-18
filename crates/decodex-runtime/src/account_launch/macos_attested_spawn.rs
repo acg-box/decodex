@@ -482,11 +482,14 @@ impl SpawnAttributes {
 		if unsafe { libc::sigemptyset(default_signals.as_mut_ptr()) } != 0 {
 			return Err(io::Error::last_os_error());
 		}
+
 		// A GUI worker may block SIGCHLD. The native host and all of its worker
 		// threads must start with an empty mask so asynchronous child waits wake.
 		let result =
 			unsafe { libc::posix_spawnattr_setsigmask(&mut self.0, default_signals.as_ptr()) };
+
 		spawn_configuration_result(result)?;
+
 		// SAFETY: the set was initialized above and SIGPIPE is a valid signal number.
 		if unsafe { libc::sigaddset(default_signals.as_mut_ptr(), SIGPIPE) } != 0 {
 			return Err(io::Error::last_os_error());
@@ -1108,11 +1111,13 @@ mod tests {
 		collections::BTreeMap,
 		fs,
 		io::{Read as _, Write as _},
+		mem,
 		os::{
 			fd::AsRawFd,
 			unix::{fs::PermissionsExt as _, process::ExitStatusExt as _},
 		},
 		process::Command,
+		ptr,
 	};
 
 	use libc::pid_t;
@@ -1345,12 +1350,14 @@ mod tests {
 	fn child_does_not_inherit_the_launching_threads_blocked_sigchld() {
 		let identity = system_identity("/usr/bin/python3");
 		let working = TempDir::new().unwrap();
-		let mut blocked = unsafe { std::mem::zeroed::<libc::sigset_t>() };
-		let mut previous = unsafe { std::mem::zeroed::<libc::sigset_t>() };
+		let mut blocked = unsafe { mem::zeroed::<libc::sigset_t>() };
+		let mut previous = unsafe { mem::zeroed::<libc::sigset_t>() };
+
 		// pthread_sigmask changes only this test's thread, not concurrent tests.
 		assert_eq!(unsafe { libc::sigemptyset(&mut blocked) }, 0);
 		assert_eq!(unsafe { libc::sigaddset(&mut blocked, libc::SIGCHLD) }, 0);
 		assert_eq!(unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut previous) }, 0);
+
 		let suspended = macos_attested_spawn::spawn_suspended(
 			&identity,
 			&[
@@ -1360,15 +1367,21 @@ mod tests {
 			working.path(),
 			working.path(),
 		);
+
 		// Restore the launcher before resuming the child or asserting spawn success.
 		assert_eq!(
-			unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut()) },
+			unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &previous, ptr::null_mut()) },
 			0
 		);
+
 		let mut spawned = suspended.unwrap().attest_and_resume(&identity).unwrap();
+
 		drop(spawned.stdin);
+
 		let mut output = String::new();
+
 		spawned.stdout.read_to_string(&mut output).unwrap();
+
 		assert!(spawned.child.wait().unwrap().success());
 		assert_eq!(output.trim(), "unblocked");
 	}

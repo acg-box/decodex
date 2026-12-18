@@ -5,10 +5,15 @@
 mod reference_fixture;
 
 pub(super) use collaboration::State as Collaboration;
+
+use gpui::AnyElement;
 #[cfg(test)] use gpui::IntoElement;
 
-use crate::shell::agent_surface::work_board::{AgentSurface, Context, ReferencePage, Row};
-use gpui::AnyElement;
+use crate::shell::{
+	agent_surface::work_board::{AgentSurface, Context, ReferencePage, Row},
+	workspace_symbols::Symbol,
+};
+use decodex_protocol::{AgentDispatchStateDto, AgentWorkStatusDto};
 
 struct Entry {
 	row: Row,
@@ -187,16 +192,22 @@ impl AgentSurface {
 
 		// Inspection alone is not a read receipt. Open conversation owns that transition.
 		self.handoffs.read_on_open = None;
+
 		self.open_collaboration_sidebar();
+
 		// A new graph selection replaces the previous inspection. Back returns to the chat scope.
 		if !matches!(self.work_board.reference, ReferencePage::Overview) {
 			let board = &mut self.work_board;
+
 			if let Some((_, scroll)) = board.reference_history.drain(..).next() {
 				board.reference_scroll = scroll;
 			}
+
 			board.reference = ReferencePage::Overview;
 		}
+
 		self.peek_conversation(key, cx);
+
 		self.work_board.view.picked_agent = Some(key.into());
 		self.work_board.view.picked_project = None;
 		self.work_board.view.edge = None;
@@ -262,9 +273,8 @@ impl AgentSurface {
 					needs_user: self.snapshot.as_ref().is_some_and(|snapshot| {
 						snapshot.work_items.iter().any(|work| {
 							work.id == item.work
-								&& work.status == decodex_protocol::AgentWorkStatusDto::UserDecision
-								&& work.dispatch_state
-									== decodex_protocol::AgentDispatchStateDto::Idle
+								&& work.status == AgentWorkStatusDto::UserDecision
+								&& work.dispatch_state == AgentDispatchStateDto::Idle
 						})
 					}),
 				});
@@ -308,11 +318,12 @@ impl AgentSurface {
 		);
 		let subtitle =
 			if entry.reason.is_empty() { entry.label.clone() } else { entry.reason.clone() };
+
 		self.reference_row(
 			action_key,
 			entry.row.title.clone(),
 			subtitle,
-			Some(crate::shell::workspace_symbols::Symbol::BellAttention),
+			Some(Symbol::BellAttention),
 			move |s, cx| {
 				let Some(row) = s.board_rows().into_iter().find(|row| row.key == key) else {
 					return;
@@ -327,7 +338,6 @@ impl AgentSurface {
 					}) {
 						return;
 					}
-
 					if !row
 						.thread
 						.as_deref()
@@ -335,8 +345,8 @@ impl AgentSurface {
 					{
 						return;
 					}
-					s.workspace.graph_expanded = false;
 
+					s.workspace.graph_expanded = false;
 					s.request = None;
 					s.request_task = None;
 

@@ -5,9 +5,10 @@ use futures_util::FutureExt as _;
 use tokio::{net::TcpListener, process::Command, sync::mpsc, time};
 
 use crate::agent::{
-	tests,
+	AgentError, tests,
 	tests::native_subagent_live::{self, AgentConfig, AppServerClient, ServerEvent, Value},
 };
+use decodex_codex::app_server_client::ClientError;
 
 fn mcp_response(body: &Value, serial: usize) -> Value {
 	if serial == 1 {
@@ -61,6 +62,7 @@ async fn qualify_cases(sharing: bool, late_discovery: bool) {
 				eprintln!(
 					"child MCP fixture failed with sharing={sharing}, interactive={interactive}"
 				);
+
 				failures += 1;
 			}
 		}
@@ -112,7 +114,7 @@ async fn qualify(marker: Value, interactive: bool, sharing: bool, late_discovery
 
 	let outcome=AssertUnwindSafe(time::timeout(Duration::from_secs(60),async{
  agent.initialize().await.expect("initialize");
- agent.start_agent("agent","ROOT_SPAWN").await.unwrap_or_else(|error| match error {crate::agent::AgentError::Transport(decodex_codex::app_server_client::ClientError::Remote(error))=>panic!("fixture start failed: {} {}",error.code,error.message),other=>panic!("fixture start failed: {other:?}")});
+ agent.start_agent("agent","ROOT_SPAWN").await.unwrap_or_else(|error| match error {AgentError::Transport(ClientError::Remote(error))=>panic!("fixture start failed: {} {}",error.code,error.message),other=>panic!("fixture start failed: {other:?}")});
 
  let root=agent.store.get_agent_work_item("agent".into()).await.expect("root").codex_thread_id.expect("root thread");
  let mut prompts=0;

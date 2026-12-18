@@ -1,7 +1,9 @@
 //! Explicit history confirmation waits for the existing local draft writer.
 use std::{
 	fs::{self, File},
+	io::Error,
 	path::Path,
+	thread::JoinHandle,
 	time::Duration,
 };
 
@@ -50,13 +52,9 @@ impl AgentSurface {
 			return;
 		};
 		let resuming = expected.confirmation_key.is_some();
-		let Some(mut pending) = pending_prompt_confirmation(&expected, boundary, resuming) else {
+		let Some(pending) = self.confirmation_draft(&expected, boundary, resuming) else {
 			return;
 		};
-		if !resuming && let Some(intent) = pending.fork.as_mut() {
-			intent.model_provider =
-				self.prompt_edit.branch_provider.as_ref().map(|(_, current)| current.clone());
-		}
 		let execution = self.draft_profiles.execution.choice(expected.work_id.as_str());
 		let expected_execution = execution.clone();
 		let worker_draft = pending.clone();
@@ -64,15 +62,14 @@ impl AgentSurface {
 		let (checked, check) = oneshot::channel();
 		let (permit, permitted) = oneshot::channel();
 		let (completed, completion) = oneshot::channel();
-		let started =
-			std::thread::Builder::new().name("prompt-confirm-io".into()).spawn(move || {
-				run_confirmation_worker(
-					profile,
-					worker_draft,
-					execution,
-					(checked, permitted, completed),
-				);
-			});
+		let started = start_prompt_confirmation_worker(
+			profile,
+			execution,
+			worker_draft,
+			checked,
+			permitted,
+			completed,
+		);
 
 		if started.is_err() {
 			self.prompt_edit.feedback = "Could not start history confirmation".into();
@@ -160,6 +157,22 @@ impl AgentSurface {
 		}));
 
 		cx.notify();
+	}
+
+	fn confirmation_draft(
+		&self,
+		expected: &DesktopPromptEditDraft,
+		boundary: Option<decodex_protocol::PromptForkBoundary>,
+		resuming: bool,
+	) -> Option<DesktopPromptEditDraft> {
+		let mut pending = pending_prompt_confirmation(expected, boundary, resuming)?;
+
+		if !resuming && let Some(intent) = pending.fork.as_mut() {
+			intent.model_provider =
+				self.prompt_edit.branch_provider.as_ref().map(|(_, current)| current.clone());
+		}
+
+		Some(pending)
 	}
 
 	fn apply_prompt_confirmation_reply(
@@ -325,6 +338,19 @@ pub(super) fn readable_local_media(input: &PromptDraft) -> Result<(), &'static s
 	}
 
 	Ok(())
+}
+
+fn start_prompt_confirmation_worker(
+	profile: ClientProfile,
+	execution: AgentExecutionOverrides,
+	worker_draft: DesktopPromptEditDraft,
+	checked: Sender<Result<(), &'static str>>,
+	permitted: Receiver<()>,
+	completed: Sender<Result<AgentCommandResponse, ClientFailure>>,
+) -> Result<JoinHandle<()>, Error> {
+	std::thread::Builder::new().name("prompt-confirm-io".into()).spawn(move || {
+		run_confirmation_worker(profile, worker_draft, execution, (checked, permitted, completed));
+	})
 }
 
 fn pending_prompt_confirmation(

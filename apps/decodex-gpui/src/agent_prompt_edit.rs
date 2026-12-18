@@ -3,27 +3,35 @@
 #[path = "agent_prompt_fork.rs"] mod fork;
 #[path = "agent_prompt_handback.rs"] mod handback;
 #[path = "agent_list_branch.rs"] mod list_branch;
+#[path = "agent_live_side_chat.rs"] mod live_side_chat;
 #[path = "agent_prompt_remove.rs"] mod removal;
-#[cfg(test)]
-#[path = "agent_prompt_review_wire_tests.rs"]
-mod review_tests;
 #[path = "agent_prompt_send.rs"] mod sending;
-
-use crate::{shell::workspace_symbols, ui_feedback};
 use gpui::{
 	AnyElement, AppContext as _, Div, InteractiveElement as _, Subscription,
 	prelude::FluentBuilder as _,
 };
+use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::shell::agent_surface::{
-	self, AgentActionDto, AgentClient, AgentCommandResponse, AgentHistoryResult, AgentSnapshotDto,
-	AgentSnapshotResult, AgentSurface, ClientProfile, ComposerInput, Context, Entity, EntityId,
-	IdempotencyKey, IntoElement, ParentElement, Styled, Task, WireText,
+use crate::{
+	shell::{
+		agent_surface::{
+			self, AgentActionDto, AgentClient, AgentCommandResponse, AgentHistoryResult,
+			AgentSnapshotDto, AgentSnapshotResult, AgentSurface, ClientProfile, ComposerInput,
+			Context, Entity, EntityId, IdempotencyKey, IntoElement, ParentElement, Styled, Task,
+			WireText, workspace::THREAD_LOCKED_MESSAGE,
+		},
+		workspace_symbols,
+		workspace_symbols::Symbol,
+	},
+	ui_feedback::{self, Tone},
+	ui_theme::CONVERSATION_INSET,
 };
-use decodex_protocol::{DesktopPromptEditDraft, PromptDraft, PromptEditPhase, PromptForkBoundary};
+use decodex_protocol::{
+	AgentTimelineContent, DesktopPromptEditDraft, PromptDraft, PromptEditPhase, PromptEditStatus,
+	PromptForkBoundary,
+};
 use removal::Removal;
-#[path = "agent_live_side_chat.rs"] mod live_side_chat;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -434,22 +442,24 @@ impl AgentSurface {
 	}
 
 	pub(super) fn locked_branch_source(&self) -> Option<(String, String, String, String)> {
-		if self.composer_unavailable_reason()
-			!= Some(agent_surface::workspace::THREAD_LOCKED_MESSAGE)
-		{
+		if self.composer_unavailable_reason() != Some(THREAD_LOCKED_MESSAGE) {
 			return None;
 		}
+
 		let work = self.conversation_work()?;
+
 		if !self.native_history_active(&work) {
 			return None;
 		}
+
 		let (turn, item) =
 			self.timeline.native.entries.iter().rev().find_map(|entry| match &entry.content {
-				decodex_protocol::AgentTimelineContent::Item { kind, turn_id, item_id, .. }
+				AgentTimelineContent::Item { kind, turn_id, item_id, .. }
 					if kind == "userMessage" =>
 					Some((turn_id, item_id)),
 				_ => None,
 			})?;
+
 		Some((work.id, work.codex_thread_id?, turn.clone(), item.clone()))
 	}
 
@@ -457,10 +467,13 @@ impl AgentSurface {
 		if self.prompt_edit.task.is_some() {
 			return;
 		}
+
 		let Some((work, thread, turn, item)) = self.locked_branch_source() else {
 			return;
 		};
+
 		self.review_prompt(&work, &thread, &turn, &item, cx);
+
 		self.prompt_edit.fork_requested = true;
 	}
 
@@ -474,6 +487,7 @@ impl AgentSurface {
 	) {
 		self.prompt_edit.branch_provider = None;
 		self.prompt_edit.fork_requested = false;
+
 		self.request_prompt_review((work, thread, turn, item), None, None, cx);
 	}
 
@@ -525,10 +539,12 @@ impl AgentSurface {
 			.then(|| self.prompt_edit.side_chat_reference.clone())
 			.flatten();
 		let key = self.begin_prompt_review(&profile, work, thread);
+
 		self.prompt_edit.branch_provider = provider;
 		self.prompt_edit.fork_requested = fork_requested;
 		self.prompt_edit.side_chat_reference = side_chat_reference;
 		self.prompt_edit.branch_choice = branch_choice.or(self.prompt_edit.branch_choice);
+
 		let (send, receive) = oneshot::channel();
 		let request_key = key.clone();
 		let started =
@@ -567,34 +583,8 @@ impl AgentSurface {
 							.prompt_edit(work_id, thread_id)
 							.await
 							.map_err(|_| "Original input could not be read")?;
-						let evidence = status.evidence.ok_or("This message cannot be edited")?;
 
-						if status.phase != PromptEditPhase::Review
-							|| evidence.before_turn_id != turn_id
-							|| evidence.item_id != item_id
-						{
-							return Err("This message cannot be edited".into());
-						}
-
-						let input = PromptDraft::new(content.ok_or("Original input is missing")?)?;
-
-						Ok((
-							DesktopPromptEditDraft {
-								work_id: status.work_id,
-								thread_id: status.thread_id,
-								before_turn_id: evidence.before_turn_id,
-								item_id: evidence.item_id,
-								original_hash: input.fingerprint()?,
-								review_token: evidence.review_token,
-								receipt_id: None,
-								handback_pending: false,
-								confirmation_key: None,
-								fork: None,
-								pending_send: None,
-								input,
-							},
-							evidence.removed_turns,
-						))
+						prepare_prompt_review(status, content, turn_id, item_id)
 					})
 				})();
 				let _ = send.send(result);
@@ -638,11 +628,14 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) {
 		self.profile = Some(profile.clone());
+
 		self.visual_side_chat_tabs("agent", cx);
 		self.begin_prompt_review(&profile, "agent", "source-agent");
+
 		self.prompt_edit.branch_choice = Some(PromptForkBoundary::TemporarySideChat);
 		self.prompt_edit.fork_requested = true;
 		self.prompt_edit.feedback = "Codex unavailable. Check Diagnostics.".into();
+
 		self.composer.update(cx, |input, cx| input.set_content("Keep this unsent input.", cx));
 	}
 
@@ -655,17 +648,22 @@ impl AgentSurface {
 	) {
 		if let Err(message) = self.apply_prompt_review(previous, draft, cx) {
 			self.prompt_edit.feedback = message.into();
+
 			return;
 		}
+
 		if self.prompt_edit.fork_requested {
 			if let (Some(draft), Some(boundary)) =
 				(self.prompt_edit.draft.clone(), self.prompt_edit.branch_choice)
 			{
 				self.prompt_edit.confirmation = Some(draft.clone());
+
 				self.confirm_prompt_branch(draft, boundary, cx);
 			}
+
 			return;
 		}
+
 		self.prompt_edit.feedback = match self.prompt_edit.branch_choice {
 			Some(choice) if choice.is_side_chat() =>
 				"Open a temporary side chat from this turn.".into(),
@@ -861,7 +859,7 @@ impl AgentSurface {
 				.debug_selector(|| "side-chat-status".into())
 				.flex_none()
 				.min_w_0()
-				.px(gpui::px(crate::ui_theme::CONVERSATION_INSET))
+				.px(gpui::px(CONVERSATION_INSET))
 				.py(gpui::px(6.))
 				.child(self.requested_fork_status(cx))
 				.into_any_element()
@@ -886,21 +884,24 @@ impl AgentSurface {
 					"Review unfinished edit".into(),
 					|s, cx| {
 						s.workspace.details_visible = true;
+
 						cx.notify();
 					},
 					cx,
 				)
 				.into_any_element();
 		}
-
 		if self.prompt_edit.branch_choice.is_some() {
 			if self.prompt_edit.fork_requested {
 				return self.requested_fork_status(cx);
 			}
+
 			let mut actions = gpui::div().min_w_0().flex().flex_wrap().gap_2();
+
 			if let Some(draft) = &self.prompt_edit.draft {
 				actions = self.branch_confirmation_action(actions, draft, cx);
 			}
+
 			return gpui::div()
 				.w_full()
 				.min_w_0()
@@ -909,10 +910,10 @@ impl AgentSurface {
 				.gap_2()
 				.child(ui_feedback::status_row(
 					"prompt-fork-review",
-					ui_feedback::Tone::Neutral,
+					Tone::Neutral,
 					"",
 					&self.prompt_edit.feedback,
-					workspace_symbols::icon_sized(workspace_symbols::Symbol::Fork, 14.),
+					workspace_symbols::icon_sized(Symbol::Fork, 14.),
 				))
 				.child(actions.child(self.prompt_close_action(cx)))
 				.into_any_element();
@@ -925,12 +926,15 @@ impl AgentSurface {
 			.flex_col()
 			.gap_2()
 			.child(self.prompt_edit.feedback.clone());
+
 		for (_, editor) in &self.prompt_edit.editors {
 			panel = panel.child(editor.clone());
 		}
+
 		if let Some(draft) = &self.prompt_edit.draft {
 			panel = self.prompt_edit_actions(panel, draft, cx);
 		}
+
 		panel
 			.child(self.prompt_removal_panel(cx))
 			.child(gpui::div().flex().child(self.prompt_close_action(cx)))
@@ -943,7 +947,7 @@ impl AgentSurface {
 			self.prompt_edit.branch_choice.is_some_and(PromptForkBoundary::is_side_chat);
 		let row = ui_feedback::status_row(
 			"prompt-fork-progress",
-			if busy { ui_feedback::Tone::Neutral } else { ui_feedback::Tone::Warning },
+			if busy { Tone::Neutral } else { Tone::Warning },
 			"",
 			if busy && side_chat {
 				"Opening side chat…"
@@ -952,24 +956,28 @@ impl AgentSurface {
 			} else {
 				&self.prompt_edit.feedback
 			},
-			workspace_symbols::icon_sized(workspace_symbols::Symbol::Fork, 14.),
+			workspace_symbols::icon_sized(Symbol::Fork, 14.),
 		)
 		.debug_selector(|| "prompt-fork-progress".into());
+
 		if busy {
 			return row.into_any_element();
 		}
+
 		if let Some(draft) = &self.prompt_edit.draft {
 			return row
 				.child(self.branch_confirmation_action(gpui::div().flex().flex_none(), draft, cx))
 				.when(side_chat, |row| row.child(self.prompt_close_action(cx)))
 				.into_any_element();
 		}
+
 		row.child(self.workspace_button(
 			"fork-retry".into(),
 			"Retry".into(),
 			|s, cx| {
 				if s.prompt_edit.branch_choice.is_some_and(PromptForkBoundary::is_side_chat) {
 					let reference = s.prompt_edit.side_chat_reference.clone();
+
 					s.start_side_chat(reference, cx);
 				} else if s.selected_provider_mismatch().is_some() {
 					s.review_provider_branch(cx);
@@ -999,6 +1007,7 @@ impl AgentSurface {
 		} else {
 			"Cancel edit"
 		};
+
 		self.workspace_button(
 			"prompt-review-close".into(),
 			label.into(),
@@ -1017,6 +1026,7 @@ impl AgentSurface {
 		let expected = draft.clone();
 		let pending = draft.fork.is_some();
 		let side_chat = boundary.is_side_chat();
+
 		panel.child(
 			self.workspace_button(
 				"locked-branch-confirm".into(),
@@ -1038,6 +1048,7 @@ impl AgentSurface {
 						&& s.prompt_edit.branch_choice == Some(boundary)
 					{
 						s.prompt_edit.confirmation = Some(expected.clone());
+
 						s.confirm_prompt_branch(expected.clone(), boundary, cx);
 					}
 				},
@@ -1255,6 +1266,45 @@ impl AgentSurface {
 	}
 }
 
+fn prepare_prompt_review(
+	status: PromptEditStatus,
+	content: Option<Vec<Value>>,
+	turn_id: WireText,
+	item_id: WireText,
+) -> Result<(DesktopPromptEditDraft, u32), String> {
+	let evidence = status.evidence.ok_or("This message cannot be edited")?;
+
+	if status.phase != PromptEditPhase::Review
+		|| evidence.before_turn_id != turn_id
+		|| evidence.item_id != item_id
+	{
+		return Err("This message cannot be edited".into());
+	}
+
+	let input = PromptDraft::new(content.ok_or("Original input is missing")?)?;
+
+	Ok((
+		DesktopPromptEditDraft {
+			work_id: status.work_id,
+			thread_id: status.thread_id,
+			before_turn_id: evidence.before_turn_id,
+			item_id: evidence.item_id,
+			original_hash: input.fingerprint()?,
+			review_token: evidence.review_token,
+			receipt_id: None,
+			handback_pending: false,
+			confirmation_key: None,
+			fork: None,
+			pending_send: None,
+			input,
+		},
+		evidence.removed_turns,
+	))
+}
+
+#[cfg(test)]
+#[path = "agent_prompt_review_wire_tests.rs"]
+mod review_tests;
 #[cfg(test)]
 mod tests {
 	use std::{
@@ -1272,109 +1322,6 @@ mod tests {
 			IdempotencyKey, Panel, PromptDraft, WireText,
 		},
 	};
-
-	#[gpui::test]
-	fn locked_conversation_offers_only_a_source_bound_branch(cx: &mut gpui::TestAppContext) {
-		let (_directory, profile, _) = tests::profiles();
-		let surface = cx.new(AgentSurface::new);
-		install_fixture_editor(&surface, profile.clone(), cx);
-		surface.update(cx, |s, cx| {
-			let work = s.selected.clone().unwrap();
-			s.history = None;
-			s.timeline.native.binding =
-				Some(crate::shell::agent_surface::native_timeline::Binding {
-					work: work.clone(),
-					thread: "thread".into(),
-					account: "account".into(),
-				});
-			s.timeline.native.entries = vec![decodex_protocol::AgentTimelineEntry {
-				position: 1,
-				content: decodex_protocol::AgentTimelineContent::Item {
-					turn_id: "turn".into(),
-					item_id: "item".into(),
-					kind: "userMessage".into(),
-					phase: None,
-					text: "Original".into(),
-					truncated: false,
-					activity: None,
-
-					attachments: vec![],
-					collaboration: None,
-				},
-			}];
-			assert!(s.locked_branch_source().is_none());
-			s.snapshot.as_mut().unwrap().pending_events =
-				vec![decodex_protocol::AgentPendingEventDto {
-					id: 99,
-					source_event_id: "external-lock".into(),
-					work_item_id: work.clone(),
-					event_kind: "thread_in_use_needs_attention".into(),
-					created_at_micros: 1,
-					delivery_claimed: false,
-				}];
-			assert_eq!(
-				s.locked_branch_source(),
-				Some((work.clone(), "thread".into(), "turn".into(), "item".into()))
-			);
-			s.timeline.native.binding.as_mut().unwrap().thread = "stale-thread".into();
-			assert!(s.locked_branch_source().is_none());
-			s.timeline.native.binding.as_mut().unwrap().thread = "thread".into();
-
-			s.begin_prompt_review(&profile, &work, "thread");
-			assert!(s.prompt_edit.branch_choice.is_some());
-			assert_eq!(s.composer.read(cx).content(), "Unrelated unsent input");
-		});
-	}
-
-	#[gpui::test]
-	fn cancel_edit_removes_only_unsubmitted_draft(cx: &mut gpui::TestAppContext) {
-		let (_directory, profile, _) = tests::profiles();
-		let surface = cx.new(AgentSurface::new);
-
-		install_fixture_editor(&surface, profile.clone(), cx);
-
-		surface.update(cx, |s, cx| {
-			let work = s.selected.clone().unwrap();
-
-			assert_eq!(s.saved_prompt_editors(&work).len(), 1);
-
-			s.close_prompt_editor(cx);
-
-			assert!(s.saved_prompt_editors(&work).is_empty());
-			assert!(s.prompt_edit.draft.is_none());
-			assert_eq!(s.composer.read(cx).content(), "Unrelated unsent input");
-		});
-
-		install_fixture_editor(&surface, profile, cx);
-
-		surface.update(cx, |s, cx| {
-			let work = s.selected.clone().unwrap();
-			let pending = s
-				.prompt_edit
-				.draft
-				.clone()
-				.unwrap()
-				.begin_confirmation(IdempotencyKey::new("pending-edit").unwrap())
-				.unwrap();
-
-			s.stage_prompt_editor(pending.clone(), cx).unwrap();
-
-			s.prompt_edit.draft = Some(pending.clone());
-
-			s.close_prompt_editor(cx);
-
-			assert_eq!(s.saved_prompt_editors(&work), vec![pending]);
-			assert!(s.prompt_edit.draft.is_none());
-		});
-	}
-
-	fn original_input() -> PromptDraft {
-		PromptDraft::new(vec![
-			serde_json::json!({"type":"text","text":"Original"}),
-			serde_json::json!({"type":"image","fileId":"native-image"}),
-		])
-		.unwrap()
-	}
 
 	pub(super) fn install_fixture_editor(
 		surface: &Entity<AgentSurface>,
@@ -1436,6 +1383,119 @@ mod tests {
 
 			s.prompt_edit.editors[0].1.clone()
 		})
+	}
+
+	#[gpui::test]
+	fn locked_conversation_offers_only_a_source_bound_branch(cx: &mut gpui::TestAppContext) {
+		let (_directory, profile, _) = tests::profiles();
+		let surface = cx.new(AgentSurface::new);
+
+		install_fixture_editor(&surface, profile.clone(), cx);
+
+		surface.update(cx, |s, cx| {
+			let work = s.selected.clone().unwrap();
+
+			s.history = None;
+			s.timeline.native.binding =
+				Some(crate::shell::agent_surface::native_timeline::Binding {
+					work: work.clone(),
+					thread: "thread".into(),
+					account: "account".into(),
+				});
+			s.timeline.native.entries = vec![decodex_protocol::AgentTimelineEntry {
+				position: 1,
+				content: decodex_protocol::AgentTimelineContent::Item {
+					turn_id: "turn".into(),
+					item_id: "item".into(),
+					kind: "userMessage".into(),
+					phase: None,
+					text: "Original".into(),
+					truncated: false,
+					activity: None,
+
+					attachments: vec![],
+					collaboration: None,
+				},
+			}];
+
+			assert!(s.locked_branch_source().is_none());
+
+			s.snapshot.as_mut().unwrap().pending_events =
+				vec![decodex_protocol::AgentPendingEventDto {
+					id: 99,
+					source_event_id: "external-lock".into(),
+					work_item_id: work.clone(),
+					event_kind: "thread_in_use_needs_attention".into(),
+					created_at_micros: 1,
+					delivery_claimed: false,
+				}];
+
+			assert_eq!(
+				s.locked_branch_source(),
+				Some((work.clone(), "thread".into(), "turn".into(), "item".into()))
+			);
+
+			s.timeline.native.binding.as_mut().unwrap().thread = "stale-thread".into();
+
+			assert!(s.locked_branch_source().is_none());
+
+			s.timeline.native.binding.as_mut().unwrap().thread = "thread".into();
+
+			s.begin_prompt_review(&profile, &work, "thread");
+
+			assert!(s.prompt_edit.branch_choice.is_some());
+			assert_eq!(s.composer.read(cx).content(), "Unrelated unsent input");
+		});
+	}
+
+	#[gpui::test]
+	fn cancel_edit_removes_only_unsubmitted_draft(cx: &mut gpui::TestAppContext) {
+		let (_directory, profile, _) = tests::profiles();
+		let surface = cx.new(AgentSurface::new);
+
+		install_fixture_editor(&surface, profile.clone(), cx);
+
+		surface.update(cx, |s, cx| {
+			let work = s.selected.clone().unwrap();
+
+			assert_eq!(s.saved_prompt_editors(&work).len(), 1);
+
+			s.close_prompt_editor(cx);
+
+			assert!(s.saved_prompt_editors(&work).is_empty());
+			assert!(s.prompt_edit.draft.is_none());
+			assert_eq!(s.composer.read(cx).content(), "Unrelated unsent input");
+		});
+
+		install_fixture_editor(&surface, profile, cx);
+
+		surface.update(cx, |s, cx| {
+			let work = s.selected.clone().unwrap();
+			let pending = s
+				.prompt_edit
+				.draft
+				.clone()
+				.unwrap()
+				.begin_confirmation(IdempotencyKey::new("pending-edit").unwrap())
+				.unwrap();
+
+			s.stage_prompt_editor(pending.clone(), cx).unwrap();
+
+			s.prompt_edit.draft = Some(pending.clone());
+
+			s.close_prompt_editor(cx);
+
+			assert_eq!(s.saved_prompt_editors(&work), vec![pending]);
+			assert!(s.prompt_edit.draft.is_none());
+		});
+	}
+
+	fn original_input() -> PromptDraft {
+		PromptDraft::new(vec![
+			serde_json::json!({"type":"text","text":"Original"}),
+			serde_json::json!({"type":"image","fileId":"native-image"}),
+		])
+		.unwrap()
 	}
 
 	fn qualify_saved_prompt_revisions(

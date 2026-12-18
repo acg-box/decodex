@@ -138,7 +138,6 @@ async fn installed_native_live_reviewer_changes_only_the_selected_turn() {
 	fs::write(home.path().join("config.toml"), format!("model = \"gpt-5.6-sol\"\nmodel_provider = \"fixture\"\ncli_auth_credentials_store = \"file\"\n[features]\nguardian_approval = true\nstep_model_switching = false\n[model_providers.fixture]\nname = \"Isolated reviewer fixture\"\nbase_url = \"http://{address}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\nsupports_websockets = false\n")).unwrap();
 
 	let mut session = NativeSession::start(&binary, home.path());
-
 	let (thread, turn, command) = time::timeout(Duration::from_secs(60), async {
 		let started = session.client.thread_start(serde_json::json!({"cwd":home.path(),"historyMode":"paginated","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandbox":"read-only","dynamicTools":[{"name":"pause_fixture","description":"Wait for fixture input","inputSchema":{"type":"object","properties":{}}}]})).await.unwrap();
 		let thread = started["thread"]["id"].as_str().unwrap();
@@ -196,10 +195,12 @@ async fn installed_native_live_reviewer_changes_only_the_selected_turn() {
 
 		assert_eq!(bodies.len(), 6);
 		assert_eq!(bodies.iter().filter(|body| body["client_metadata"]["x-openai-subagent"] == "guardian").count(), 1);
+
 		(thread.to_owned(), turn.to_owned(), command)
 	}).await.expect("native reviewer routing deadline");
 
 	drop(session);
+
 	backend.abort();
 
 	let reopened = NativeSession::start(&binary, home.path());

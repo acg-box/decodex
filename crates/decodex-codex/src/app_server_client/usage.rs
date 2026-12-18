@@ -137,9 +137,12 @@ mod tests {
 			(serde_json::json!({"nativeUsageUsdMicros":u64::MAX}), None),
 		] {
 			let mut raw = serde_json::json!({"threadId":"thread","estimatedUsageCreditsMicros":0,"groups":[]});
+
 			raw.as_object_mut().unwrap().extend(value.as_object().unwrap().clone());
+
 			let decoded =
 				usage::decode(&raw, "thread").ok().map(|usage| usage.native_usage_usd_micros);
+
 			assert_eq!(decoded, expected);
 		}
 	}

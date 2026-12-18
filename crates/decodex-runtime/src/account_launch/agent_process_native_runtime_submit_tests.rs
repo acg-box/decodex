@@ -2,6 +2,7 @@
 use std::{fs, path::Path};
 
 use crate::{
+	account_launch::agent_process::native_tests::cold_settings::recap_socket,
 	application::{Application, ProductStore, ServiceApplication},
 	conversation::{
 		ConversationCapability, ConversationOutcome, ConversationRuntime, CreateConversation,
@@ -17,14 +18,6 @@ use decodex_protocol::{
 	IdempotencyKey, MAX_HISTORY_PAGE_SIZE, QueryEnvelope, QueryId, QueryPayload,
 	QueryResultPayload, ServerId,
 };
-
-fn application(
-	runtime: &ConversationRuntime,
-	store: &SqliteStore,
-	home: &Path,
-) -> ServiceApplication {
-	application_for_server(runtime, store, home, ServerId::new("native-fixture").expect("server"))
-}
 
 pub(super) fn application_for_server(
 	runtime: &ConversationRuntime,
@@ -56,7 +49,7 @@ pub(super) fn application_for_server(
 }
 
 pub(super) async fn qualify(runtime: &ConversationRuntime, store: &SqliteStore, home: &Path) {
-	let directory = super::recap_socket::fixture_working_directory();
+	let directory = recap_socket::fixture_working_directory();
 	let conversation_id =
 		ConversationId::new("61000000-0000-4000-8000-000000000001").expect("conversation");
 	let instructions = home.join(".codex/AGENTS.md");
@@ -114,7 +107,7 @@ pub(super) async fn submit_inherited(
 	key: &str,
 	turn: &str,
 ) -> usize {
-	let directory = super::recap_socket::fixture_working_directory();
+	let directory = recap_socket::fixture_working_directory();
 	let id = ConversationId::new("61000000-0000-4000-8000-000000000001").expect("conversation");
 	let source = store
 		.read_ordinary_runtime_session_for_resume(&id)
@@ -250,6 +243,14 @@ pub(super) async fn archive(runtime: &ConversationRuntime, store: &SqliteStore, 
 	);
 }
 
+fn application(
+	runtime: &ConversationRuntime,
+	store: &SqliteStore,
+	home: &Path,
+) -> ServiceApplication {
+	application_for_server(runtime, store, home, ServerId::new("native-fixture").expect("server"))
+}
+
 async fn complete(runtime: &ConversationRuntime, store: &SqliteStore, home: &Path) -> usize {
 	let app = application(runtime, store, home);
 	let mut notices = 0;
@@ -265,9 +266,7 @@ async fn complete(runtime: &ConversationRuntime, store: &SqliteStore, home: &Pat
 				assert_eq!(observed.model_provider, "fixture");
 				assert_eq!(
 					observed.cwd,
-					super::recap_socket::fixture_working_directory()
-						.to_str()
-						.expect("owned checkout")
+					recap_socket::fixture_working_directory().to_str().expect("owned checkout")
 				);
 
 				return notices;

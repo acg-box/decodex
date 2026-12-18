@@ -7,9 +7,9 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use tokio::{net::TcpListener, time};
 
-use super::{SUMMARY, start_turn};
 use crate::account_launch::agent_process::native_tests::{
 	self, Arc, Duration, NativeSession, ServerEvent, Value,
+	compaction::{self, SUMMARY},
 };
 
 fn response_frames(serial: usize, compact: bool, event: &str, with_usage: bool) -> Vec<Value> {
@@ -80,15 +80,17 @@ async fn installed_unreported_reasoning_triggers_compaction_before_continuation(
 			let thread = started["thread"]["id"].as_str().unwrap().to_owned();
 
 			for (index, input) in ["INITIAL", "PARTIAL_ONE", "PARTIAL_TWO", "CONTINUE"].iter().enumerate() {
-				start_turn(&session.client, &thread, input).await;
+				compaction::start_turn(&session.client, &thread, input).await;
 
 				loop {
 					let ServerEvent::Notification { method, params } = session.events.recv().await.unwrap() else { continue };
+
 					if params["threadId"] != thread || method != "turn/completed" { continue; }
 
 					let expected = if matches!(index, 1 | 2) && event == "response.incomplete" { "failed" } else { "completed" };
 
 					assert_eq!(params["turn"]["status"], expected, "{event}, usage={with_usage}");
+
 					break;
 				}
 			}

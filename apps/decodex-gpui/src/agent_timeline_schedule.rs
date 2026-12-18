@@ -1,23 +1,29 @@
 //! Inspect the exact scheduled run from the transcript in Automations.
-use decodex_protocol::EntityId;
-use gpui::{AnyElement, Role, SharedString, Task, prelude::*};
-
-use super::{
-	AgentSurface, AgentTimelineContent, AgentTimelineEntry, AgentWorkItemDto, Binding, Context,
-	render,
+use gpui::{
+	AnyElement, Role, SharedString, Task,
+	prelude::{
+		InteractiveElement as _, IntoElement as _, ParentElement as _,
+		StatefulInteractiveElement as _, Styled as _,
+	},
 };
+
 use crate::{
-	shell::{agent_surface::automations::RunSource, workspace_symbols},
+	shell::{
+		agent_surface,
+		agent_surface::{
+			automations::RunSource,
+			native_timeline::{
+				AgentSurface, AgentTimelineContent, AgentTimelineEntry, AgentWorkItemDto, Binding,
+				Context, render,
+			},
+		},
+		workspace_symbols,
+		workspace_symbols::Symbol,
+	},
 	ui_motion::HoverHint as _,
-	ui_theme,
+	ui_theme::{self, HOVER_FILL},
 };
-
-#[derive(Clone, PartialEq, Eq)]
-struct Source {
-	binding: Binding,
-	conversation: Option<String>,
-	run: RunSource,
-}
+use decodex_protocol::EntityId;
 
 #[derive(Default)]
 pub(super) struct Markers {
@@ -25,9 +31,16 @@ pub(super) struct Markers {
 	unavailable: Vec<Source>,
 }
 
+#[derive(Clone, Eq, PartialEq)]
+struct Source {
+	binding: Binding,
+	conversation: Option<String>,
+	run: RunSource,
+}
 impl Source {
 	fn current(&self, surface: &AgentSurface) -> bool {
 		let native = &surface.timeline.native;
+
 		!surface.workspace.browsing
 			&& surface.conversation_page() == self.conversation
 			&& surface.selected.as_deref() == Some(self.run.work.as_str())
@@ -51,12 +64,14 @@ impl AgentSurface {
 
 	fn verify_automation_jump(&mut self, source: Source, cx: &mut Context<Self>) {
 		let markers = &self.timeline.native.schedule_markers;
+
 		if !source.current(self)
 			|| markers.unavailable.contains(&source)
 			|| markers.pending.as_ref().is_some_and(|(pending, _)| pending == &source)
 		{
 			return;
 		}
+
 		let read = source.run.read(None, cx);
 		let requested = source.clone();
 		let task = cx.spawn(async move |surface, cx| {
@@ -72,7 +87,9 @@ impl AgentSurface {
 				{
 					return;
 				}
+
 				surface.cancel_automation_jump();
+
 				if requested.current(surface)
 					&& let Some(result) = result
 				{
@@ -84,10 +101,13 @@ impl AgentSurface {
 						surface.timeline.native.schedule_markers.unavailable.push(requested);
 					}
 				}
+
 				cx.notify();
 			});
 		});
+
 		self.timeline.native.schedule_markers.pending = Some((source, task));
+
 		cx.notify();
 	}
 
@@ -98,9 +118,11 @@ impl AgentSurface {
 		entry: &AgentTimelineEntry,
 	) -> Option<Source> {
 		let binding = self.timeline.native.binding.as_ref()?;
+
 		if binding.work != work.id || self.selected.as_deref() != Some(work.id.as_str()) {
 			return None;
 		}
+
 		Some(Source {
 			binding: binding.clone(),
 			conversation: self.conversation_page(),
@@ -125,9 +147,11 @@ impl AgentSurface {
 			return gpui::div().flex().items_start().child(label).into_any_element();
 		};
 		let markers = &self.timeline.native.schedule_markers;
+
 		if markers.unavailable.contains(&source) {
 			return gpui::div().flex().items_start().child(label).into_any_element();
 		}
+
 		let key = serde_json::json!([source.run.work, source.run.thread, source.run.turn]);
 		let verifying = markers.pending.as_ref().is_some_and(|(pending, _)| pending == &source);
 		let marker = label
@@ -142,39 +166,54 @@ impl AgentSurface {
 			.relative()
 			.cursor_pointer()
 			.rounded(gpui::px(4.))
-			.child(workspace_symbols::icon_sized(workspace_symbols::Symbol::Forward, 9.))
-			.hover(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-			.focus(|style| style.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+			.child(workspace_symbols::icon_sized(Symbol::Forward, 9.))
+			.hover(|style| style.bg(ui_theme::rgba(HOVER_FILL)))
+			.focus(|style| style.bg(ui_theme::rgba(HOVER_FILL)))
 			.hover_hint(if verifying { "Checking scheduled run" } else { "Open in Automations" });
+
 		gpui::div()
 			.debug_selector(|| "native-scheduled-followup-link".into())
 			.flex()
 			.items_start()
-			.child(crate::shell::agent_surface::catalog_action(
-				marker,
-				cx,
-				move |surface, _, cx| {
-					surface.verify_automation_jump(source.clone(), cx);
-				},
-			))
+			.child(agent_surface::catalog_action(marker, cx, move |surface, _, cx| {
+				surface.verify_automation_jump(source.clone(), cx);
+			}))
 			.into_any_element()
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use decodex_protocol::{
-		AgentAutomationHistoryResult, AgentScheduledFollowupOccurrence,
-		AgentScheduledFollowupOrigin, AgentScheduledFollowupResult, AgentTimelinePage,
-		ClientMessage, QueryPayload, QueryResultPayload, WireText,
-	};
 	use futures_util::StreamExt as _;
 	use gpui::{InputEvent as _, MouseButton, MouseUpEvent, TestAppContext};
 	use tokio::{net::UnixListener, sync::oneshot};
 	use tokio_tungstenite::tungstenite::Message;
 
-	use super::*;
-	use crate::shell::agent_surface::{AgentLocation, wire_test_support};
+	use crate::{
+		shell::{
+			agent_surface::{
+				AgentLocation,
+				native_timeline::schedule::{
+					AgentTimelineContent, AgentTimelineEntry, Binding, EntityId,
+				},
+				wire_test_support,
+			},
+			tests,
+		},
+		ui_frame,
+	};
+	use decodex_protocol::{
+		AgentAutomationHistoryResult, AgentScheduledFollowupOccurrence,
+		AgentScheduledFollowupOrigin, AgentScheduledFollowupResult, AgentTimelinePage,
+		ClientMessage, QueryPayload, QueryResultPayload, WireText,
+	};
+
+	#[derive(Clone, Copy, Eq, PartialEq)]
+	enum Lookup {
+		Found,
+		Missing,
+		Stale,
+	}
 
 	#[gpui::test]
 	fn scheduled_followup_marker_opens_the_exact_archived_run_in_automations(
@@ -193,13 +232,6 @@ mod tests {
 		cx: &mut TestAppContext,
 	) {
 		exercise_scheduled_followup_marker(cx, Lookup::Stale);
-	}
-
-	#[derive(Clone, Copy, PartialEq, Eq)]
-	enum Lookup {
-		Found,
-		Missing,
-		Stale,
 	}
 
 	fn scheduled_followup_page() -> AgentTimelinePage {
@@ -253,13 +285,17 @@ mod tests {
 		let (release, response) = oneshot::channel();
 		let (_root, profile, server) =
 			wire_test_support::fixture(move |listener| serve(listener, response, lookup));
-		let (shell, visual) = crate::shell::tests::open_shell(cx);
+		let (shell, visual) = tests::open_shell(cx);
 		let surface = shell.read_with(visual, |shell, _| shell.agent.clone());
+
 		visual.update(|window, _| window.resize(gpui::size(gpui::px(1_000.), gpui::px(700.))));
+
 		let (work, source_chat) = surface.update(visual, |surface, cx| {
 			surface.visual_workspace_fixture(cx);
+
 			surface.workspace.graph_visible = false;
 			surface.profile = Some(profile);
+
 			let work = surface
 				.snapshot
 				.as_mut()
@@ -268,8 +304,11 @@ mod tests {
 				.iter_mut()
 				.find(|work| Some(&work.id) == surface.selected.as_ref())
 				.unwrap();
+
 			work.codex_thread_id = Some("selected-thread".into());
+
 			let work = work.id.clone();
+
 			assert!(surface.timeline.native.replace(
 				Binding {
 					work: work.clone(),
@@ -278,17 +317,95 @@ mod tests {
 				},
 				scheduled_followup_page(),
 			));
+
 			cx.notify();
+
 			(work, surface.navigation_location())
 		});
 
 		visual.update(crate::ui_frame::draw_current_frame);
+
+		verify_scheduled_fold_expansion(visual, &surface, &source_chat);
+
+		if lookup == Lookup::Stale {
+			surface.update(visual, |surface, cx| {
+				surface.snapshot.as_mut().unwrap().runtime_source =
+					Some(EntityId::new("another-runtime").unwrap());
+
+				cx.notify();
+			});
+		}
+
+		release.send(()).unwrap();
+		visual.run_until_parked();
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		if lookup != Lookup::Found {
+			shell.read_with(visual, |shell, cx| {
+				assert!(shell.overlay.is_none());
+				assert_eq!(shell.agent.read(cx).navigation_location(), source_chat);
+			});
+
+			assert!(visual.debug_bounds("automations-page").is_none());
+			assert!(visual.debug_bounds("native-scheduled-followup-source").is_some());
+			assert_eq!(
+				visual.debug_bounds("native-scheduled-followup-link").is_some(),
+				lookup == Lookup::Stale
+			);
+			assert_eq!(server.join().unwrap(), [work]);
+
+			return;
+		}
+
+		shell.read_with(visual, |shell, cx| {
+			assert!(shell.overlay.is_none());
+			assert_eq!(shell.agent.read(cx).navigation_location(), AgentLocation::Automations);
+		});
+
+		assert!(visual.debug_bounds("automations-page").is_some());
+		assert!(visual.debug_bounds("automations-run-details").is_some());
+		assert!(visual.debug_bounds("loading-feedback-Loading scheduled run").is_none());
+		assert!(visual.debug_bounds("automations-occurrence").is_some());
+
+		let more = visual.debug_bounds("automations-runs-more").expect("next receipt page");
+
+		visual.simulate_click(more.center(), Default::default());
+		visual.run_until_parked();
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert!(visual.debug_bounds("automations-runs-more").is_none());
+
+		visual.simulate_keystrokes("cmd-[");
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert!(visual.debug_bounds("automations-page").is_none());
+		assert!(visual.debug_bounds("native-scheduled-followup-source").is_some());
+
+		surface.read_with(visual, |surface, _| {
+			assert_eq!(surface.navigation_location(), source_chat);
+			assert!(surface.timeline.native.expanded_turns.is_empty());
+		});
+		visual.simulate_keystrokes("cmd-]");
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		assert!(visual.debug_bounds("automations-run-details").is_some());
+		assert_eq!(server.join().unwrap(), [work.clone(), work]);
+	}
+
+	fn verify_scheduled_fold_expansion(
+		visual: &mut gpui::VisualTestContext,
+		surface: &gpui::Entity<crate::shell::agent_surface::AgentSurface>,
+		source_chat: &AgentLocation,
+	) {
 		let marker =
 			visual.debug_bounds("native-scheduled-followup-source").expect("schedule marker");
 		let steps = visual.debug_bounds("turn-process-toggle").expect("Steps disclosure");
+
 		assert!(marker.bottom() <= steps.top());
+
 		visual.simulate_mouse_move(marker.center(), None, Default::default());
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("automations-page").is_none());
 
 		visual.simulate_mouse_down(marker.center(), MouseButton::Left, Default::default());
@@ -304,66 +421,18 @@ mod tests {
 				.to_platform_input(),
 				cx,
 			);
-			crate::ui_frame::draw_current_frame(window, cx);
+
+			ui_frame::draw_current_frame(window, cx);
 		});
+
 		assert!(visual.debug_bounds("automations-page").is_none());
 		assert!(visual.debug_bounds("native-scheduled-followup-link").is_some());
 		assert!(visual.debug_bounds("scheduled-followup-details").is_none());
+
 		surface.read_with(visual, |surface, _| {
-			assert_eq!(surface.navigation_location(), source_chat);
+			assert_eq!(surface.navigation_location(), *source_chat);
 			assert!(surface.timeline.native.expanded_turns.is_empty());
 		});
-
-		if lookup == Lookup::Stale {
-			surface.update(visual, |surface, cx| {
-				surface.snapshot.as_mut().unwrap().runtime_source =
-					Some(EntityId::new("another-runtime").unwrap());
-				cx.notify();
-			});
-		}
-		release.send(()).unwrap();
-		visual.run_until_parked();
-		visual.update(crate::ui_frame::draw_current_frame);
-		if lookup != Lookup::Found {
-			shell.read_with(visual, |shell, cx| {
-				assert!(shell.overlay.is_none());
-				assert_eq!(shell.agent.read(cx).navigation_location(), source_chat);
-			});
-			assert!(visual.debug_bounds("automations-page").is_none());
-			assert!(visual.debug_bounds("native-scheduled-followup-source").is_some());
-			assert_eq!(
-				visual.debug_bounds("native-scheduled-followup-link").is_some(),
-				lookup == Lookup::Stale
-			);
-			assert_eq!(server.join().unwrap(), [work]);
-			return;
-		}
-		shell.read_with(visual, |shell, cx| {
-			assert!(shell.overlay.is_none());
-			assert_eq!(shell.agent.read(cx).navigation_location(), AgentLocation::Automations);
-		});
-		assert!(visual.debug_bounds("automations-page").is_some());
-		assert!(visual.debug_bounds("automations-run-details").is_some());
-		assert!(visual.debug_bounds("loading-feedback-Loading scheduled run").is_none());
-		assert!(visual.debug_bounds("automations-occurrence").is_some());
-		let more = visual.debug_bounds("automations-runs-more").expect("next receipt page");
-		visual.simulate_click(more.center(), Default::default());
-		visual.run_until_parked();
-		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("automations-runs-more").is_none());
-
-		visual.simulate_keystrokes("cmd-[");
-		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("automations-page").is_none());
-		assert!(visual.debug_bounds("native-scheduled-followup-source").is_some());
-		surface.read_with(visual, |surface, _| {
-			assert_eq!(surface.navigation_location(), source_chat);
-			assert!(surface.timeline.native.expanded_turns.is_empty());
-		});
-		visual.simulate_keystrokes("cmd-]");
-		visual.update(crate::ui_frame::draw_current_frame);
-		assert!(visual.debug_bounds("automations-run-details").is_some());
-		assert_eq!(server.join().unwrap(), [work.clone(), work]);
 	}
 
 	async fn serve(
@@ -373,6 +442,7 @@ mod tests {
 	) -> Vec<String> {
 		let mut response = Some(response);
 		let mut requested = Vec::new();
+
 		while requested.len() < if lookup == Lookup::Found { 2 } else { 1 } {
 			let mut socket = wire_test_support::accept(&listener).await;
 			let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
@@ -394,23 +464,31 @@ mod tests {
 						),
 					)
 					.await;
+
 					continue;
 				},
 				QueryPayload::GetAgentScheduledFollowup { work_id, thread_id, turn_id, after } =>
 					(work_id, thread_id, turn_id, after),
 				_ => {
 					socket.close(None).await.unwrap();
+
 					continue;
 				},
 			};
+
 			assert_eq!(thread_id.as_str(), "recorded-thread");
 			assert_eq!(turn_id.as_str(), "follow-up");
+
 			let first = requested.is_empty();
+
 			assert_eq!(after, if first { None } else { Some(101) });
+
 			requested.push(work_id.as_str().to_owned());
+
 			if let Some(response) = response.take() {
 				response.await.unwrap();
 			}
+
 			wire_test_support::answer_query(
 				&mut socket,
 				query.query_id,
@@ -438,6 +516,7 @@ mod tests {
 			)
 			.await;
 		}
+
 		requested
 	}
 }

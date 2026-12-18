@@ -102,32 +102,9 @@ impl AgentSurface {
 									return;
 								}
 
-								let continuation = (boundary == PromptForkBoundary::AfterTurn
-									&& s.composer_manager.as_deref().or(s.selected.as_deref())
-										== Some(retained.work_id.as_str()))
-								.then(|| {
-									(
-										s.composer.read(cx).content().to_owned(),
-										s.attachments.clone(),
-										s.task_references.clone(),
-									)
-								});
-
-								let side_reference = boundary
-									.is_side_chat()
-									.then(|| s.prompt_edit.side_chat_reference.clone())
-									.flatten();
-								s.apply_result(Ok(snapshot));
-								s.open_page(work.as_str(), cx);
-								if let Some(reference) = side_reference {
-									s.stage_side_chat_reference(work.as_str(), &reference, cx);
-								}
-								if let Some((text, attachments, references)) = continuation {
-									s.composer.update(cx, |input, cx| input.set_content(&text, cx));
-									s.attachments = attachments;
-									s.task_references = references;
-									s.save_draft_document(cx);
-								}
+								restore_recovered_draft(
+									s, cx, &retained, &work, boundary, snapshot,
+								);
 
 								if boundary == PromptForkBoundary::BeforeInput {
 									s.prompt_edit = Panel {
@@ -155,6 +132,39 @@ impl AgentSurface {
 		}));
 
 		cx.notify();
+	}
+}
+
+fn restore_recovered_draft(
+	s: &mut AgentSurface,
+	cx: &mut Context<'_, AgentSurface>,
+	retained: &DesktopPromptEditDraft,
+	work: &EntityId,
+	boundary: PromptForkBoundary,
+	snapshot: AgentSnapshotResult,
+) {
+	let continuation = (boundary == PromptForkBoundary::AfterTurn
+		&& s.composer_manager.as_deref().or(s.selected.as_deref())
+			== Some(retained.work_id.as_str()))
+	.then(|| {
+		(s.composer.read(cx).content().to_owned(), s.attachments.clone(), s.task_references.clone())
+	});
+	let side_reference =
+		boundary.is_side_chat().then(|| s.prompt_edit.side_chat_reference.clone()).flatten();
+
+	s.apply_result(Ok(snapshot));
+	s.open_page(work.as_str(), cx);
+
+	if let Some(reference) = side_reference {
+		s.stage_side_chat_reference(work.as_str(), &reference, cx);
+	}
+	if let Some((text, attachments, references)) = continuation {
+		s.composer.update(cx, |input, cx| input.set_content(&text, cx));
+
+		s.attachments = attachments;
+		s.task_references = references;
+
+		s.save_draft_document(cx);
 	}
 }
 

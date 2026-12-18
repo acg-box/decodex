@@ -2,7 +2,7 @@
 use rusqlite::OptionalExtension as _;
 use serde_json::Value;
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError, error};
 
 // Results, native delivery proofs and acknowledged peer instructions identify exact turns.
 // Current Agent selection, latest output, titles and cumulative token samples do not.
@@ -72,7 +72,7 @@ impl SqliteStore {
 		id: String,
 	) -> Result<Option<UsageEvidence>, StoreError> {
 		self.run(move |c| {
-			let tx = c.transaction().map_err(sqlite_error)?;
+			let tx = c.transaction().map_err(error::sqlite_error)?;
 			let table = if agent_scope { "agents" } else { "works" };
 
 			if tx
@@ -80,7 +80,7 @@ impl SqliteStore {
 					r.get::<_, String>(0)
 				})
 				.optional()
-				.map_err(sqlite_error)?
+				.map_err(error::sqlite_error)?
 				.is_none()
 			{
 				return Ok(None);
@@ -89,20 +89,22 @@ impl SqliteStore {
 			let mut total = UsageEvidence::default();
 
 			{
-				let mut statement = tx.prepare(SOURCES).map_err(sqlite_error)?;
-				let mut rows =
-					statement.query(rusqlite::params![agent_scope, id]).map_err(sqlite_error)?;
+				let mut statement = tx.prepare(SOURCES).map_err(error::sqlite_error)?;
+				let mut rows = statement
+					.query(rusqlite::params![agent_scope, id])
+					.map_err(error::sqlite_error)?;
 
-				while let Some(row) = rows.next().map_err(sqlite_error)? {
-					let usage: Option<String> = row.get(4).map_err(sqlite_error)?;
+				while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+					let usage: Option<String> = row.get(4).map_err(error::sqlite_error)?;
 					let value = usage.and_then(|s| serde_json::from_str::<Value>(&s).ok());
 					let tokens = value.as_ref().and_then(|v| {
 						Some((v["input_tokens"].as_u64()?, v["output_tokens"].as_u64()?))
 					});
-					let duration: Option<i64> = row.get(5).map_err(sqlite_error)?;
+					let duration: Option<i64> = row.get(5).map_err(error::sqlite_error)?;
 					let duration = duration.and_then(|v| u64::try_from(v).ok());
-					let work_count = u64::try_from(row.get::<_, i64>(6).map_err(sqlite_error)?)
-						.map_err(|_| StoreError::InvalidInput("invalid attribution count"))?;
+					let work_count =
+						u64::try_from(row.get::<_, i64>(6).map_err(error::sqlite_error)?)
+							.map_err(|_| StoreError::InvalidInput("invalid attribution count"))?;
 
 					total.turns += 1;
 					total.shared_turns += u64::from(work_count > 1);
@@ -122,13 +124,13 @@ impl SqliteStore {
 						}
 					}
 					if total.sources.len() < 32 {
-						let work_json: String = row.get(7).map_err(sqlite_error)?;
+						let work_json: String = row.get(7).map_err(error::sqlite_error)?;
 
 						total.sources.push(UsageEvidenceSource {
-							event_id: row.get(0).map_err(sqlite_error)?,
-							agent_id: row.get(1).map_err(sqlite_error)?,
-							thread_id: row.get(2).map_err(sqlite_error)?,
-							turn_id: row.get(3).map_err(sqlite_error)?,
+							event_id: row.get(0).map_err(error::sqlite_error)?,
+							agent_id: row.get(1).map_err(error::sqlite_error)?,
+							thread_id: row.get(2).map_err(error::sqlite_error)?,
+							turn_id: row.get(3).map_err(error::sqlite_error)?,
 							work_ids: serde_json::from_str(&work_json).map_err(|_| {
 								StoreError::InvalidInput("invalid Work attribution")
 							})?,
@@ -141,7 +143,7 @@ impl SqliteStore {
 				}
 			}
 
-			tx.commit().map_err(sqlite_error)?;
+			tx.commit().map_err(error::sqlite_error)?;
 
 			Ok(Some(total))
 		})

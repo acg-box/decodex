@@ -1,5 +1,4 @@
 //! One compact work item, with source-backed changes revealed in place.
-use crate::shell::agent_surface::local_files;
 use std::collections::BTreeMap;
 
 use gpui::{
@@ -12,8 +11,9 @@ use gpui::{
 
 use crate::{
 	shell::{
-		agent_surface::deliveries::{
-			self, AgentDeliveryKind, DATE_HEIGHT, ENTRANCE, OpenDelivery, Panel,
+		agent_surface::{
+			deliveries::{self, AgentDeliveryKind, DATE_HEIGHT, ENTRANCE, OpenDelivery, Panel},
+			local_files,
 		},
 		workspace_symbols::{self, Symbol},
 	},
@@ -26,9 +26,6 @@ use decodex_protocol::{
 
 pub(super) const RAIL_WIDTH: f32 = 12.;
 pub(super) const CONTENT_GAP: f32 = 8.;
-pub(super) fn marker_y() -> f32 {
-	ROW_TOP + row_height(META_HEIGHT) / 2.
-}
 
 const ROW_TOP: f32 = 8.;
 const ROW_BOTTOM: f32 = 14.;
@@ -40,10 +37,6 @@ const SUMMARY_LINE: f32 = 16.;
 const UPDATE_LABEL_HEIGHT: f32 = 14.;
 const ARTIFACT_HEIGHT: f32 = 20.;
 const ARTIFACT_INSET: f32 = 5.;
-
-fn row_height(base: f32) -> f32 {
-	f32::from(typography::text_size(base)).max(base)
-}
 
 pub(super) struct Placement {
 	pub date: bool,
@@ -500,11 +493,13 @@ impl Panel {
 			)
 			.on_click(cx.listener(move |_, _, window, cx| {
 				cx.stop_propagation();
+
 				local_files::open_link(&target, window, cx);
 			}))
 			.on_key_down(cx.listener(move |_, e: &KeyDownEvent, window, cx| {
 				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
 					cx.stop_propagation();
+
 					local_files::open_link(&keyboard_target, window, cx);
 				}
 			}))
@@ -597,4 +592,12 @@ impl Panel {
 			.child(content)
 			.into_any_element()
 	}
+}
+
+pub(super) fn marker_y() -> f32 {
+	ROW_TOP + row_height(META_HEIGHT) / 2.
+}
+
+fn row_height(base: f32) -> f32 {
+	f32::from(typography::text_size(base)).max(base)
 }

@@ -70,7 +70,7 @@ fn catalog_refresh_preserves_explicit_effort_until_user_selects_model(cx: &mut T
 
 		let owner = s.root_id().unwrap();
 
-		s.capabilities = Some(catalog(vec![ConversationReasoningEffort::Low]));
+		s.capabilities.value = Some(catalog(vec![ConversationReasoningEffort::Low]));
 
 		assert_eq!(s.effort, ConversationReasoningEffort::High);
 		assert_eq!(
@@ -192,7 +192,7 @@ fn cold_creation_keeps_configured_effort_when_catalog_has_no_choices(cx: &mut Te
 		s.mark_effort_intent(cx);
 		s.mark_tier_intent();
 
-		s.capabilities = Some(catalog(vec![]));
+		s.capabilities.value = Some(catalog(vec![]));
 
 		assert!(s.model_efforts(cx).is_empty());
 
@@ -220,7 +220,7 @@ fn empty_effort_catalog_renders_configured_value_without_slider(cx: &mut TestApp
 		surface.update(cx, |s, cx| {
 			s.model.update(cx, |input, cx| input.set_content("configured-model", cx));
 
-			s.capabilities = Some(catalog(vec![]));
+			s.capabilities.value = Some(catalog(vec![]));
 		});
 
 		EffortView { surface }
@@ -253,7 +253,7 @@ fn new_chat_uses_the_same_reasoning_slider_and_sends_the_selected_value(cx: &mut
 		s.mark_model_intent(cx);
 		s.mark_tier_intent();
 
-		s.capabilities = Some(catalog(vec![
+		s.capabilities.value = Some(catalog(vec![
 			ConversationReasoningEffort::Low,
 			ConversationReasoningEffort::High,
 		]));
@@ -306,7 +306,7 @@ fn configured_defaults_reach_both_creation_fields_without_freezing_inherited_eff
 		s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
 		s.composer.update(cx, |input, cx| input.set_content("Use native defaults", cx));
 
-		s.capabilities = Some(catalog(vec![]));
+		s.capabilities.value = Some(catalog(vec![]));
 		s.creation_defaults = Some(InitialModelCatalogResult::Available {
 			account_id: EntityId::new("account").unwrap(),
 			account_revision: 1,

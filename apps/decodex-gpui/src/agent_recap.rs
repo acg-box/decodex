@@ -4,18 +4,20 @@
 
 pub(super) use automatic::Automatic;
 
-use crate::ui_theme::typography;
 use gpui::AnyElement;
 use tokio::sync::watch::{self, Sender};
 
-use crate::shell::agent_surface::{
-	AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto, AgentSnapshotDto,
-	AgentSurface, ClientProfile, Context, EntityId, IdempotencyKey, IntoElement, ParentElement,
-	Styled, Task, Window, WireText, markdown, mcp_forms, unique_command,
-};
 #[cfg(test)]
 use crate::shell::agent_surface::{
 	AgentSnapshotResult, AgentWorkItemDto, Entity, LoadState, Render,
+};
+use crate::{
+	shell::agent_surface::{
+		AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto, AgentSnapshotDto,
+		AgentSurface, ClientProfile, Context, EntityId, IdempotencyKey, IntoElement, ParentElement,
+		Styled, Task, Window, WireText, markdown, mcp_forms, unique_command,
+	},
+	ui_theme::typography,
 };
 use decodex_protocol::{TaskRecapPhase, TaskRecapStatus};
 
@@ -284,6 +286,7 @@ impl AgentSurface {
 impl AgentSurface {
 	pub(super) fn visual_recap(&mut self) {
 		let Some(work) = self.selected.clone() else { return };
+
 		self.workspace.details_visible = true;
 
 		if let Some(item) =

@@ -8,20 +8,9 @@ use gpui::{
 
 use crate::{
 	ui_cloudlet::{Indicator, State},
-	ui_loading, ui_theme,
+	ui_loading,
+	ui_theme::{self, CANVAS, FONT_FAMILY, TEXT},
 };
-
-pub(super) fn open(cx: &mut VisualTestAppContext) -> Result<AnyWindowHandle> {
-	let elapsed = env::var("DECODEX_VISUAL_LOADING_TIME")
-		.unwrap_or_else(|_| "0.75".into())
-		.parse::<f32>()
-		.map_err(|error| Error::other(format!("Invalid loading time: {error}")))?;
-	Ok(cx
-		.open_offscreen_window(gpui::size(gpui::px(640.), gpui::px(1_120.)), |_, cx| {
-			cx.new(|_| Gallery { elapsed })
-		})?
-		.into())
-}
 
 struct Gallery {
 	elapsed: f32,
@@ -38,11 +27,12 @@ impl Render for Gallery {
 			State::Attention,
 			State::Handoff,
 		];
+
 		gpui::div()
 			.size_full()
-			.bg(ui_theme::rgb(ui_theme::CANVAS))
-			.text_color(ui_theme::rgb(ui_theme::TEXT))
-			.font_family(ui_theme::FONT_FAMILY)
+			.bg(ui_theme::rgb(CANVAS))
+			.text_color(ui_theme::rgb(TEXT))
+			.font_family(FONT_FAMILY)
 			.text_size(gpui::px(12.))
 			.p(gpui::px(24.))
 			.flex()
@@ -97,4 +87,17 @@ impl Render for Gallery {
 			.child("Compact loading (16 pt)")
 			.child(ui_loading::loading("Loading earlier history"))
 	}
+}
+
+pub(super) fn open(cx: &mut VisualTestAppContext) -> Result<AnyWindowHandle> {
+	let elapsed = env::var("DECODEX_VISUAL_LOADING_TIME")
+		.unwrap_or_else(|_| "0.75".into())
+		.parse::<f32>()
+		.map_err(|error| Error::other(format!("Invalid loading time: {error}")))?;
+
+	Ok(cx
+		.open_offscreen_window(gpui::size(gpui::px(640.), gpui::px(1_120.)), |_, cx| {
+			cx.new(|_| Gallery { elapsed })
+		})?
+		.into())
 }

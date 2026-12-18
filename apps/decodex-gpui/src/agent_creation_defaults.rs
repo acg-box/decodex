@@ -6,9 +6,12 @@ use crate::shell::agent_surface::{
 };
 use crate::{
 	creation_defaults,
+	session_settings::Defaults,
 	shell::agent_surface::{AgentSurface, Context, ConversationModel},
 };
-use decodex_protocol::{InitialExecutionDefaults, InitialModelCatalogResult, ServiceTier};
+use decodex_protocol::{
+	AgentExecutionOverrides, InitialExecutionDefaults, InitialModelCatalogResult, ServiceTier,
+};
 
 impl AgentSurface {
 	pub(super) fn uses_initial_model_defaults(&self) -> bool {
@@ -63,6 +66,7 @@ impl AgentSurface {
 		let missing_native_model = self.composer_needs_model_default(cx);
 		let owner =
 			self.composer_manager.clone().or(self.selected.clone()).or_else(|| self.root_id());
+
 		if self.sending
 			|| self.uncertain
 			|| (!self.uses_initial_model_defaults()
@@ -92,6 +96,7 @@ impl AgentSurface {
 		{
 			return;
 		}
+
 		let current = self.composer_execution_defaults(cx);
 		let retained = !self.uses_initial_model_defaults() && current.model.is_some();
 		let pending = owner
@@ -99,6 +104,7 @@ impl AgentSurface {
 			.map(|owner| self.draft_profiles.execution.choice(owner))
 			.unwrap_or_default();
 		let mut intent = self.creation_intent.clone();
+
 		intent.model |= pending.model.is_some() || retained;
 		intent.reasoning |= pending.reasoning_effort.is_some() || retained;
 		intent.service_tier |= pending.service_tier.is_some() || retained;
@@ -115,7 +121,7 @@ impl AgentSurface {
 					.or_else(|| Some(ServiceTier::standard())),
 			},
 			models,
-			&crate::session_settings::Defaults::load().last_execution(),
+			&Defaults::load().last_execution(),
 		);
 
 		self.creation_defaults_applied = true;
@@ -138,12 +144,13 @@ impl AgentSurface {
 
 		// Retain the resolved group for this editor without starting a turn.
 		if let Some(owner) = owner {
-			let execution = decodex_protocol::AgentExecutionOverrides {
+			let execution = AgentExecutionOverrides {
 				model: ConversationModel::new(self.model.read(cx).content()).ok(),
 				reasoning_effort: self.creation_effort(),
 				service_tier: self.service_tier.clone(),
 				permission_mode: pending.permission_mode,
 			};
+
 			if self.draft_profiles.execution.choice(&owner) != execution {
 				self.draft_profiles.execution.change(owner, |choice| *choice = execution);
 			}
@@ -213,7 +220,7 @@ mod tests {
 			assert!(!s.creation_defaults_need_refresh(cx));
 
 			s.creation_intent = Default::default();
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: vec![],
 				memory_enabled: None,
 			});
@@ -241,7 +248,7 @@ mod tests {
 		let saved = surface.update(cx, |s, cx| {
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
 
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: vec![],
 				memory_enabled: None,
 			});
@@ -286,11 +293,12 @@ mod tests {
 	#[gpui::test]
 	fn missing_default_model_cannot_send(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
 
 			s.creation_intent = Default::default();
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: vec![],
 				memory_enabled: None,
 			});
@@ -349,19 +357,23 @@ mod tests {
 			upgrade: None,
 		};
 		let mut retired = model("old");
+
 		retired.upgrade = Some(decodex_protocol::AgentModelUpgradeDto {
 			model: ConversationModel::new("older-replacement").unwrap(),
 			notice: None,
 			retirement_at: Some(1),
 		});
+
 		let models = vec![retired, model("catalog")];
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
 			s.model.update(cx, |input, cx| input.set_content("old", cx));
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
 			s.creation_intent.model = true;
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: models.clone(),
 				memory_enabled: None,
 			});
@@ -372,7 +384,9 @@ mod tests {
 				models,
 				defaults: Some(Box::new(defaults())),
 			});
+
 			s.apply_creation_defaults(cx);
+
 			assert_eq!(s.model.read(cx).content(), "catalog");
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 			assert!(s.submission.command.is_none() && s.submission.waiting.is_none());
@@ -384,7 +398,7 @@ mod tests {
 		let surface = cx.new(AgentSurface::new);
 
 		surface.update(cx, |s, cx| {
-			s.capabilities = Some(decodex_protocol::AgentCapabilitiesResult::Available {
+			s.capabilities.value = Some(decodex_protocol::AgentCapabilitiesResult::Available {
 				models: vec![],
 				memory_enabled: None,
 			});

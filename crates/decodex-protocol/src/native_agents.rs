@@ -1,5 +1,8 @@
 //! Read-only native agent observations and source-bound input capability.
 use serde::{Deserialize, Serialize};
+
+use crate::PermissionMode;
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 /// One provider-observed spawned agent. No local execution authority is implied.
@@ -43,7 +46,7 @@ pub enum NativeAgentsResult {
 		/// Observed running turn for steering.
 		active_turn: Option<String>,
 		/// Observed child permissions, never inferred from its parent.
-		permission_mode: Option<crate::PermissionMode>,
+		permission_mode: Option<PermissionMode>,
 		/// Observed child service tier, absent when not reported.
 		service_tier: Option<String>,
 	},

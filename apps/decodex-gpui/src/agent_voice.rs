@@ -12,7 +12,8 @@ mod dictation_capture;
 #[path = "native_voice_transport.rs"]
 mod transport;
 
-use crate::ui_theme::typography;
+pub(crate) use microphone_test::{MicrophoneTest, MicrophoneTestUpdate};
+
 #[cfg(all(target_os = "macos", not(test)))] use std::os::unix::ffi::OsStrExt as _;
 use std::{
 	array,
@@ -20,7 +21,7 @@ use std::{
 	time::Duration,
 };
 
-use gpui::{AnyElement, Bounds, prelude::FluentBuilder as _};
+use gpui::{AnyElement, App, Bounds, WeakEntity, prelude::FluentBuilder as _};
 use raw_window_handle as _;
 use serde_json::Value;
 use tokio::runtime::Builder;
@@ -29,6 +30,7 @@ use ui_theme::{BLUE, TEXT_MUTED};
 #[cfg(test)] use crate::shell::agent_surface::{Entity, Render};
 #[cfg(all(target_os = "macos", not(test)))] use crate::ui_theme::native_bridge;
 use crate::{
+	frame_trace,
 	shell::{
 		agent_surface,
 		agent_surface::{
@@ -39,15 +41,15 @@ use crate::{
 	},
 	ui_feedback::Feedback,
 	ui_loading, ui_motion, ui_preferences,
-	ui_theme::{BODY_LINE_HEIGHT, MESSAGE_GAP},
+	ui_theme::{BODY_LINE_HEIGHT, MESSAGE_GAP, typography},
+	ui_time,
 };
 use decodex_protocol::{
-	AgentHistoryEntryDto, AgentTimelineContent, AgentTimelineEntry, AgentVoiceOptions,
-	AgentVoicePhase, AgentVoicePresentation, AgentVoiceRequest, AgentVoiceStatus, HistoryText,
-	VoiceSdp,
+	AgentHistoryEntryDto, AgentTimelineContent, AgentTimelineEntry, AgentVoiceDraft,
+	AgentVoiceOptions, AgentVoicePhase, AgentVoicePresentation, AgentVoiceRequest,
+	AgentVoiceStatus, ConversationModel, ConversationReasoningEffort, HistoryText, VoiceSdp,
 };
-
-pub(crate) use microphone_test::{MicrophoneTest, MicrophoneTestUpdate};
+use history::Conversation;
 
 pub(super) struct VoiceUi {
 	options: AgentVoiceOptions,
@@ -237,6 +239,7 @@ impl Media {
 		{
 			return Some(event);
 		}
+
 		self.poll_transport()
 	}
 
@@ -278,26 +281,6 @@ impl Media {
 	}
 }
 
-pub(crate) fn capture_inputs(window: &Window) -> Result<Vec<String>, String> {
-	const UNAVAILABLE: &str = "Could not list microphones. Reopen to try again.";
-	let unavailable = || UNAVAILABLE.to_owned();
-	let mut media = Media::new(window).map_err(|()| unavailable())?;
-
-	if !media.command(serde_json::json!({"operation":"devices"})) {
-		return Err(unavailable());
-	}
-
-	let event = media.poll().filter(|event| event["type"] == "devices").ok_or_else(unavailable)?;
-
-	if let Some(message) = event["message"].as_str() {
-		return Err(message.to_owned());
-	}
-
-	let inputs = event["inputs"].as_array().ok_or_else(unavailable)?;
-
-	Ok(inputs.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect())
-}
-
 #[cfg(all(target_os = "macos", not(test)))]
 impl Drop for Media {
 	fn drop(&mut self) {
@@ -316,17 +299,17 @@ pub(super) struct CaptionHistory {
 	matched_receipts: BTreeSet<i64>,
 }
 
+#[derive(Default)]
+pub(super) struct VoiceTimeline {
+	pub rows: BTreeMap<usize, Vec<AnyElement>>,
+	pub fallback_sessions: BTreeSet<String>,
+}
+
 struct CompletedVoice {
 	session: String,
 	at_micros: i64,
 	text: String,
 	presentation: Option<AgentVoicePresentation>,
-}
-
-#[derive(Default)]
-pub(super) struct VoiceTimeline {
-	pub rows: BTreeMap<usize, Vec<AnyElement>>,
-	pub fallback_sessions: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -336,13 +319,6 @@ struct Caption {
 	turn: String,
 	role: &'static str,
 	text: String,
-}
-
-fn microphone_meter_level(rms: f32) -> f32 {
-	// Display speech between -42 and -12 dBFS. This floor affects only the meter;
-	// captured PCM still reaches dictation unchanged.
-	let decibels = 20. * rms.max(0.000_001).log10();
-	((decibels + 42.) / 30.).clamp(0., 1.)
 }
 
 impl AgentSurface {
@@ -446,20 +422,26 @@ impl AgentSurface {
 	}
 
 	pub(super) fn start_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-		crate::frame_trace::voice_event("start_requested");
+		frame_trace::voice_event("start_requested");
+
 		if self.selected_is_archived() || self.composer_unavailable_reason().is_some() {
-			crate::frame_trace::voice_event("conversation_unavailable");
+			frame_trace::voice_event("conversation_unavailable");
+
 			return;
 		}
 		if self.voice.is_some() || self.voice_task.is_some() || self.dictation_task.is_some() {
-			crate::frame_trace::voice_event("media_busy");
+			frame_trace::voice_event("media_busy");
+
 			return;
 		}
 		if self.profile.is_none() {
 			self.feedback = Feedback::warning("Voice requires a service connection.");
+
 			cx.notify();
+
 			return;
 		}
+
 		let Some(work) = self
 			.composer_manager
 			.clone()
@@ -472,6 +454,7 @@ impl AgentSurface {
 
 			return;
 		};
+
 		// The actor checks policy before signaling. A voice-settings read requires
 		// an existing thread and must not prevent the first call in an empty topic.
 		self.start_allowed_voice(work, window, cx);
@@ -499,41 +482,14 @@ impl AgentSurface {
 				return;
 			},
 		};
-		if self.is_new_conversation() {
-			options.draft = Some(decodex_protocol::AgentVoiceDraft {
-				cwd: self.draft_chat_folder().cloned(),
-				project_id: self
-					.workspace
-					.new_conversation_workspace
-					.as_deref()
-					.map(EntityId::new)
-					.transpose()
-					.expect("saved Project identity"),
-			});
-		}
-		if options.draft.is_some()
-			|| self
-				.conversation_record(work.as_str())
-				.is_some_and(|item| item.codex_thread_id.is_none())
-		{
-			let mut execution = self.draft_profiles.execution.choice(work.as_str());
-			execution.model = self
-				.composer_model_value(cx)
-				.and_then(|value| decodex_protocol::ConversationModel::new(value).ok());
-			execution.reasoning_effort = self
-				.composer_effort_value(cx)
-				.and_then(|value| decodex_protocol::ConversationReasoningEffort::new(value).ok());
-			execution.service_tier = self.composer_speed(cx).map(|speed| speed.effective);
-			if options.draft.is_some() {
-				execution.permission_mode = Some(self.creation_permission_mode());
-			}
-			options.execution = Some(Box::new(execution));
-			self.remember_composer_execution(cx);
-		}
+
+		self.prepare_voice_execution(&work, cx, &mut options);
+
 		let mut media = match Media::new(window) {
 			Ok(media) => media,
 			Err(()) => {
-				crate::frame_trace::voice_event("host_create_failed");
+				frame_trace::voice_event("host_create_failed");
+
 				self.feedback = Feedback::error("Voice requires the current signed Decodex app.");
 
 				cx.notify();
@@ -541,11 +497,11 @@ impl AgentSurface {
 				return;
 			},
 		};
-
 		let input = ui_preferences::microphone_input(cx);
 
 		if !media.command(serde_json::json!({"operation":"start","input":input})) {
-			crate::frame_trace::voice_event("host_start_failed");
+			frame_trace::voice_event("host_start_failed");
+
 			self.feedback = Feedback::error("The audio host could not start.");
 
 			cx.notify();
@@ -557,12 +513,15 @@ impl AgentSurface {
 			EntityId::new(agent_surface::unique_command()).expect("bounded voice identity");
 
 		self.prepare_voice_ui(options, media, &session, work);
-		crate::frame_trace::voice_event("audio_preparing");
+
+		frame_trace::voice_event("audio_preparing");
 
 		let sleep =
 			cx.on_system_sleep(Self::voice_sleep_handler(cx.weak_entity(), session.clone()));
+
 		self.voice_task = Some(cx.spawn(async move |surface, cx| {
 			let _sleep = sleep;
+
 			loop {
 				let request = surface.update(cx, |s, cx| s.poll_voice_media(cx)).ok().flatten();
 				let Some(request) = request else {
@@ -615,10 +574,52 @@ impl AgentSurface {
 		cx.notify();
 	}
 
+	fn prepare_voice_execution(
+		&mut self,
+		work: &EntityId,
+		cx: &mut Context<'_, Self>,
+		options: &mut AgentVoiceOptions,
+	) {
+		if self.is_new_conversation() {
+			options.draft = Some(AgentVoiceDraft {
+				cwd: self.draft_chat_folder().cloned(),
+				project_id: self
+					.workspace
+					.new_conversation_workspace
+					.as_deref()
+					.map(EntityId::new)
+					.transpose()
+					.expect("saved Project identity"),
+			});
+		}
+		if options.draft.is_some()
+			|| self
+				.conversation_record(work.as_str())
+				.is_some_and(|item| item.codex_thread_id.is_none())
+		{
+			let mut execution = self.draft_profiles.execution.choice(work.as_str());
+
+			execution.model =
+				self.composer_model_value(cx).and_then(|value| ConversationModel::new(value).ok());
+			execution.reasoning_effort = self
+				.composer_effort_value(cx)
+				.and_then(|value| ConversationReasoningEffort::new(value).ok());
+			execution.service_tier = self.composer_speed(cx).map(|speed| speed.effective);
+
+			if options.draft.is_some() {
+				execution.permission_mode = Some(self.creation_permission_mode());
+			}
+
+			options.execution = Some(Box::new(execution));
+
+			self.remember_composer_execution(cx);
+		}
+	}
+
 	fn voice_sleep_handler(
-		owner: gpui::WeakEntity<Self>,
+		owner: WeakEntity<Self>,
 		session: EntityId,
-	) -> impl Fn(&mut gpui::App) + 'static {
+	) -> impl Fn(&mut App) + 'static {
 		move |cx| {
 			let _ = owner.update(cx, |s, cx| {
 				if !s.voice.as_ref().is_some_and(|voice| voice.session == session) {
@@ -627,6 +628,7 @@ impl AgentSurface {
 				if s.voice_on_current_conversation() {
 					s.feedback = Feedback::neutral("Live stopped because your Mac went to sleep.");
 				}
+
 				// Release local audio now. The call loop sends Stop for its own session.
 				s.retire_voice_media();
 				cx.notify();
@@ -668,7 +670,8 @@ impl AgentSurface {
 				},
 				Some("error" | "ended") => {
 					if event["type"] == "error" {
-						crate::frame_trace::voice_event("audio_failed");
+						frame_trace::voice_event("audio_failed");
+
 						self.feedback = Feedback::error(
 							event["message"].as_str().unwrap_or("Voice disconnected."),
 						);
@@ -785,9 +788,11 @@ impl AgentSurface {
 
 	pub(super) fn background_voice_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
 		let voice = self.voice.as_ref()?;
+
 		if self.voice_on_current_conversation() {
 			return None;
 		}
+
 		let work = voice.work.as_str();
 		let label = self
 			.snapshot
@@ -795,6 +800,7 @@ impl AgentSurface {
 			.and_then(|s| s.work_items.iter().find(|item| item.id == work))
 			.map(|item| self.work_label(item))
 			.unwrap_or_else(|| "Conversation".into());
+
 		Some(
 			gpui::div()
 				.id("background-voice")
@@ -831,6 +837,7 @@ impl AgentSurface {
 		if !self.voice_on_current_conversation() {
 			return None;
 		}
+
 		let voice = self.voice.as_ref()?;
 
 		if !voice.connected {
@@ -1025,7 +1032,7 @@ impl AgentSurface {
 					session: voice.session,
 					matched_receipts: voice.matched_receipts,
 					work: voice.work,
-					ended_at_micros: crate::ui_time::now(),
+					ended_at_micros: ui_time::now(),
 					captions: voice.captions,
 				});
 			}
@@ -1041,9 +1048,11 @@ impl AgentSurface {
 
 	pub(super) fn reconcile_voice_captions(&mut self, work: &str, history: &AgentHistoryResult) {
 		let AgentHistoryResult::Available { entries, .. } = history else { return };
+
 		if self.retired_voice_captions.is_empty() {
 			return;
 		}
+
 		let native = self.timeline.native.binding.as_ref().is_some_and(|b| b.work == work);
 		let groups = history::groups(&self.timeline.native.entries);
 		let ready = self.complete_native_voice_sessions(work, &groups);
@@ -1077,15 +1086,17 @@ impl AgentSurface {
 	fn complete_native_voice_sessions<'a>(
 		&self,
 		work: &str,
-		groups: &'a [history::Conversation],
+		groups: &'a [Conversation],
 	) -> BTreeSet<&'a str> {
 		if !self.timeline.native.binding.as_ref().is_some_and(|b| b.work == work) {
 			return BTreeSet::new();
 		}
+
 		groups
 			.iter()
 			.filter_map(|group| {
 				let first = &self.timeline.native.entries[group.indices[0]].content;
+
 				(group.ended
 					&& matches!(first, AgentTimelineContent::VoiceBoundary { kind, .. }
 				if kind == "realtimeSessionStarted"))
@@ -1115,18 +1126,22 @@ impl AgentSurface {
 		if !self.timeline.native.binding.as_ref().is_some_and(|b| b.work == work) {
 			return Vec::new();
 		}
+
 		history::saved_groups(entries)
 			.into_iter()
 			.filter_map(|(indices, text)| {
 				let first = entries[indices[0]];
 				let session = first.receipt.as_ref()?.voice_session_id.as_deref()?;
+
 				if complete.contains(session) {
 					return None;
 				}
+
 				let presentation = indices
 					.into_iter()
 					.filter_map(|index| entries[index].receipt.as_ref()?.voice.as_ref())
 					.find(|presentation| presentation.duration_ms.is_some())?;
+
 				Some(CompletedVoice {
 					session: session.into(),
 					at_micros: first.created_at_micros,
@@ -1142,6 +1157,7 @@ impl AgentSurface {
 			&& voice_tail(text).is_some_and(|tail| {
 				let groups = history::groups(&self.timeline.native.entries);
 				let entries = self.saved_delivery_entries(work).into_values().collect::<Vec<_>>();
+
 				self.completed_voice_records(work, &groups, &entries)
 					.iter()
 					.any(|record| normalized(&record.text).ends_with(&tail))
@@ -1157,7 +1173,7 @@ impl AgentSurface {
 	fn completed_voice_records(
 		&self,
 		work: &str,
-		groups: &[history::Conversation],
+		groups: &[Conversation],
 		entries: &[&AgentHistoryEntryDto],
 	) -> Vec<CompletedVoice> {
 		let complete = self.complete_native_voice_sessions(work, groups);
@@ -1188,8 +1204,10 @@ impl AgentSurface {
 					.find_map(|receipt| receipt.voice.clone()),
 			})
 			.collect::<Vec<_>>();
+
 		records.extend(retired);
 		records.sort_by_key(|record| record.at_micros);
+
 		records
 	}
 
@@ -1200,6 +1218,7 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> VoiceBlock {
 		let key = format!("saved-voice-{work}-{}", record.session);
+
 		VoiceBlock {
 			action: self.side_chat_response_action(&record.text, &key, cx),
 			viewport: Some(self.voice_history_viewport(cx)),
@@ -1215,28 +1234,34 @@ impl AgentSurface {
 		work: &str,
 		summary: &[AgentTimelineContent],
 		entries: &[AgentTimelineEntry],
-		groups: &[history::Conversation],
+		groups: &[Conversation],
 		cx: &mut Context<Self>,
 	) -> VoiceTimeline {
 		let mut voice = VoiceTimeline::default();
+
 		if self.native_agents.selected.is_some() {
 			return voice;
 		}
+
 		let saved = self.saved_delivery_entries(work).into_values().collect::<Vec<_>>();
 		let records = self.completed_voice_records(work, groups, &saved);
+
 		if records.is_empty() {
 			return voice;
 		}
+
 		let items =
 			summary.iter().chain(entries.iter().map(|entry| &entry.content)).collect::<Vec<_>>();
 		let mut turn_times = saved
 			.iter()
 			.filter_map(|entry| {
 				let receipt = entry.receipt.as_ref()?;
+
 				(receipt.event_kind == "user_message" && entry.created_at_micros > 0)
 					.then_some((receipt.delivered_turn_id.as_deref()?, entry.created_at_micros))
 			})
 			.collect::<BTreeMap<_, _>>();
+
 		for item in &items {
 			if let AgentTimelineContent::TurnBoundary {
 				turn_id, started_at_micros: Some(at), ..
@@ -1246,6 +1271,7 @@ impl AgentSurface {
 				turn_times.insert(turn_id, *at);
 			}
 		}
+
 		let transcripts: Vec<_> = records.iter().map(|record| normalized(&record.text)).collect();
 		let tails: Vec<_> = items
 			.iter()
@@ -1254,20 +1280,25 @@ impl AgentSurface {
 				let AgentTimelineContent::Item { kind, text, attachments, .. } = item else {
 					return None;
 				};
+
 				if kind != "userMessage" || !attachments.is_empty() {
 					return None;
 				}
+
 				let tail = voice_tail(text)?;
 				let mut matches = transcripts
 					.iter()
 					.enumerate()
 					.filter(|(_, transcript)| transcript.ends_with(&tail));
 				let (record, _) = matches.next()?;
+
 				matches.next().is_none().then_some((record, index))
 			})
 			.collect();
+
 		for (record_index, record) in records.into_iter().enumerate() {
 			voice.fallback_sessions.insert(record.session.clone());
+
 			let position = groups
 				.iter()
 				.find(|group| group.session == record.session)
@@ -1275,6 +1306,7 @@ impl AgentSurface {
 				.or_else(|| {
 					let mut positions = tails.iter().filter(|(owner, _)| *owner == record_index);
 					let (_, index) = positions.next()?;
+
 					positions.next().is_none().then_some(*index)
 				})
 				.or_else(|| {
@@ -1287,12 +1319,14 @@ impl AgentSurface {
 					})
 				})
 				.unwrap_or(items.len());
+
 			voice
 				.rows
 				.entry(position)
 				.or_default()
 				.push(self.completed_voice_block(work, record, cx).into_any_element());
 		}
+
 		voice
 	}
 
@@ -1305,6 +1339,7 @@ impl AgentSurface {
 			Vec::new()
 		} else {
 			let saved = self.saved_delivery_entries(work).into_values().collect::<Vec<_>>();
+
 			self.completed_voice_records(work, &[], &saved)
 		};
 		let captions = self
@@ -1428,6 +1463,35 @@ impl AgentSurface {
 	}
 }
 
+pub(crate) fn capture_inputs(window: &Window) -> Result<Vec<String>, String> {
+	const UNAVAILABLE: &str = "Could not list microphones. Reopen to try again.";
+
+	let unavailable = || UNAVAILABLE.to_owned();
+	let mut media = Media::new(window).map_err(|()| unavailable())?;
+
+	if !media.command(serde_json::json!({"operation":"devices"})) {
+		return Err(unavailable());
+	}
+
+	let event = media.poll().filter(|event| event["type"] == "devices").ok_or_else(unavailable)?;
+
+	if let Some(message) = event["message"].as_str() {
+		return Err(message.to_owned());
+	}
+
+	let inputs = event["inputs"].as_array().ok_or_else(unavailable)?;
+
+	Ok(inputs.iter().filter_map(|input| input.as_str().map(str::to_owned)).collect())
+}
+
+fn microphone_meter_level(rms: f32) -> f32 {
+	// Display speech between -42 and -12 dBFS. This floor affects only the meter;
+	// captured PCM still reaches dictation unchanged.
+	let decibels = 20. * rms.max(0.000_001).log10();
+
+	((decibels + 42.) / 30.).clamp(0., 1.)
+}
+
 fn normalized(text: &str) -> String {
 	text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -1436,7 +1500,9 @@ fn voice_tail(text: &str) -> Option<String> {
 	if history::delegation(text)?.source != "transcript_tail_flush" {
 		return None;
 	}
+
 	let tail = normalized(&history::handoff(text)?);
+
 	(!tail.is_empty()).then_some(tail)
 }
 
@@ -1705,148 +1771,22 @@ mod tests {
 		shell::{
 			agent_surface,
 			agent_surface::{
+				native_timeline,
 				native_timeline::{Binding, Timeline},
 				voice::{
 					self, AgentHistoryResult, AgentSurface, AgentVoicePhase, AgentVoiceRequest,
-					Caption, Context, EntityId, IntoElement, VoiceUi, Window,
+					Caption, Context, EntityId, IntoElement, VoiceUi, Window, history,
 				},
+				wire_test_support,
 			},
 		},
 		ui_feedback::Tone,
 	};
-
-	fn completed_records(surface: &AgentSurface) -> Vec<super::CompletedVoice> {
-		let entries = surface.saved_delivery_entries("agent").into_values().collect::<Vec<_>>();
-		let groups = super::history::groups(&surface.timeline.native.entries);
-		surface.completed_voice_records("agent", &groups, &entries)
-	}
+	use decodex_protocol::{AgentTimelineContent, AgentTimelineEntry, AgentVoicePresentation};
 
 	struct VoiceComposerView(Entity<AgentSurface>);
 
 	struct VoiceToolbarView(Entity<AgentSurface>);
-
-	#[test]
-	fn microphone_meter_ignores_quiet_noise_and_keeps_speech_dynamics() {
-		for rms in [0., 0.000_1, 0.001, 0.003, 0.007] {
-			assert_eq!(super::microphone_meter_level(rms), 0.);
-		}
-		let quiet = super::microphone_meter_level(0.02);
-		let normal = super::microphone_meter_level(0.06);
-		let loud = super::microphone_meter_level(0.15);
-		assert!(quiet > 0. && quiet < normal && normal < loud && loud < 1.);
-		assert_eq!(super::microphone_meter_level(1.), 1.);
-	}
-
-	#[gpui::test]
-	fn snapshot_refresh_keeps_unpublished_live_but_stops_removed_or_archived_owners(
-		cx: &mut gpui::TestAppContext,
-	) {
-		for transition in ["draft", "removed", "archived"] {
-			let surface = cx.new(AgentSurface::new);
-			surface.update(cx, |s, cx| {
-				s.visual_workspace_fixture(cx);
-				if transition == "draft" {
-					s.new_project_agent(None, cx);
-				}
-				let owner = s.selected.clone().unwrap();
-				s.prepare_voice_ui(
-					Default::default(),
-					Media,
-					&EntityId::new("snapshot-live").unwrap(),
-					EntityId::new(&owner).unwrap(),
-				);
-				let mut next = s.snapshot.clone().unwrap();
-				match transition {
-					"removed" => next.work_items.retain(|work| work.id != owner),
-					"archived" => {
-						next.archived_work_ids.insert(owner.clone());
-					},
-					_ => assert!(!next.work_items.iter().any(|work| work.id == owner)),
-				}
-				s.apply_refreshed_snapshot(
-					Ok(decodex_protocol::AgentSnapshotResult::Available(next)),
-					cx,
-				);
-				assert_eq!(s.voice_owner(), (transition == "draft").then_some(owner.as_str()));
-				if transition == "draft" {
-					let next = s.snapshot.clone().unwrap();
-					s.apply_refreshed_snapshot(
-						Ok(decodex_protocol::AgentSnapshotResult::Available(next)),
-						cx,
-					);
-					assert_eq!(s.voice_owner(), Some(owner.as_str()));
-				}
-				s.stop_voice(cx);
-			});
-		}
-	}
-
-	#[gpui::test]
-	fn first_voice_click_uses_the_selected_assistant_or_new_chat(cx: &mut gpui::TestAppContext) {
-		for (assistant, project) in [(true, None), (false, None), (false, Some("first-project"))] {
-			let (_root, profile, server) =
-				crate::shell::agent_surface::wire_test_support::fixture(|_| async {});
-			server.join().unwrap();
-			let (view, visual) =
-				cx.add_window_view(|_, cx| VoiceComposerView(cx.new(AgentSurface::new)));
-			let surface = view.read_with(visual, |view, _| view.0.clone());
-			let owner = surface.update(visual, |s, cx| {
-				s.visual_workspace_fixture(cx);
-				s.visual_personal_navigation(cx);
-				s.profile = Some(profile);
-				if assistant {
-					s.open_assistant(cx);
-				} else {
-					let snapshot = s.snapshot.as_mut().unwrap();
-					snapshot.work_items.clear();
-					snapshot.agents.clear();
-					*snapshot.assistant = Default::default();
-					s.selected = None;
-					s.composer_manager = None;
-					assert!(s.root_id().is_none());
-					s.new_project_agent(project, cx);
-					let action = s.build_submission("First input", cx).unwrap();
-					let decodex_protocol::AgentActionDto::NewConversation {
-						project_id,
-						work_id,
-						cwd,
-						..
-					} = action
-					else {
-						panic!("first text uses an ordinary chat draft")
-					};
-					assert_eq!(project_id.as_ref().map(EntityId::as_str), project);
-					assert_eq!(Some(work_id.as_str()), s.selected.as_deref());
-					assert_eq!(s.composer_manager, s.selected);
-					assert!(cwd.is_none());
-				}
-				cx.notify();
-				s.selected.clone().unwrap()
-			});
-			visual.update(crate::ui_frame::draw_current_frame);
-			let button = visual.debug_bounds("composer-send").expect("Live action");
-			visual.simulate_click(button.center(), Default::default());
-			surface.read_with(visual, |s, _| {
-				// The test has no signed media host. Its error proves the click reached Live.
-				assert_eq!(s.feedback.message, "Voice requires the current signed Decodex app.");
-				assert_eq!(s.selected.as_ref(), Some(&owner));
-				assert_eq!(owner == "agent", assistant);
-				assert_eq!(s.is_new_conversation(), !assistant);
-			});
-		}
-	}
-
-	impl Render for VoiceComposerView {
-		fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-			self.0.update(cx, |s, cx| s.render_composer_capsule(false, window, cx))
-		}
-	}
-
-	impl Render for VoiceToolbarView {
-		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-			self.0.update(cx, |s, cx| gpui::div().children(s.voice_toolbar(cx)))
-		}
-	}
 
 	struct VoiceHistoryView(Entity<AgentSurface>);
 	impl Render for VoiceHistoryView {
@@ -1870,6 +1810,164 @@ mod tests {
 		}
 	}
 
+	impl Render for VoiceComposerView {
+		fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+			self.0.update(cx, |s, cx| s.render_composer_capsule(false, window, cx))
+		}
+	}
+
+	impl Render for VoiceToolbarView {
+		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+			self.0.update(cx, |s, cx| gpui::div().children(s.voice_toolbar(cx)))
+		}
+	}
+
+	fn completed_records(surface: &AgentSurface) -> Vec<super::CompletedVoice> {
+		let entries = surface.saved_delivery_entries("agent").into_values().collect::<Vec<_>>();
+		let groups = history::groups(&surface.timeline.native.entries);
+
+		surface.completed_voice_records("agent", &groups, &entries)
+	}
+
+	#[test]
+	fn microphone_meter_ignores_quiet_noise_and_keeps_speech_dynamics() {
+		for rms in [0., 0.000_1, 0.001, 0.003, 0.007] {
+			assert_eq!(super::microphone_meter_level(rms), 0.);
+		}
+
+		let quiet = super::microphone_meter_level(0.02);
+		let normal = super::microphone_meter_level(0.06);
+		let loud = super::microphone_meter_level(0.15);
+
+		assert!(quiet > 0. && quiet < normal && normal < loud && loud < 1.);
+		assert_eq!(super::microphone_meter_level(1.), 1.);
+	}
+
+	#[gpui::test]
+	fn snapshot_refresh_keeps_unpublished_live_but_stops_removed_or_archived_owners(
+		cx: &mut gpui::TestAppContext,
+	) {
+		for transition in ["draft", "removed", "archived"] {
+			let surface = cx.new(AgentSurface::new);
+
+			surface.update(cx, |s, cx| {
+				s.visual_workspace_fixture(cx);
+
+				if transition == "draft" {
+					s.new_project_agent(None, cx);
+				}
+
+				let owner = s.selected.clone().unwrap();
+
+				s.prepare_voice_ui(
+					Default::default(),
+					Media,
+					&EntityId::new("snapshot-live").unwrap(),
+					EntityId::new(&owner).unwrap(),
+				);
+
+				let mut next = s.snapshot.clone().unwrap();
+
+				match transition {
+					"removed" => next.work_items.retain(|work| work.id != owner),
+					"archived" => {
+						next.archived_work_ids.insert(owner.clone());
+					},
+					_ => assert!(!next.work_items.iter().any(|work| work.id == owner)),
+				}
+
+				s.apply_refreshed_snapshot(
+					Ok(decodex_protocol::AgentSnapshotResult::Available(next)),
+					cx,
+				);
+
+				assert_eq!(s.voice_owner(), (transition == "draft").then_some(owner.as_str()));
+
+				if transition == "draft" {
+					let next = s.snapshot.clone().unwrap();
+
+					s.apply_refreshed_snapshot(
+						Ok(decodex_protocol::AgentSnapshotResult::Available(next)),
+						cx,
+					);
+
+					assert_eq!(s.voice_owner(), Some(owner.as_str()));
+				}
+
+				s.stop_voice(cx);
+			});
+		}
+	}
+
+	#[gpui::test]
+	fn first_voice_click_uses_the_selected_assistant_or_new_chat(cx: &mut gpui::TestAppContext) {
+		for (assistant, project) in [(true, None), (false, None), (false, Some("first-project"))] {
+			let (_root, profile, server) = wire_test_support::fixture(|_| async {});
+
+			server.join().unwrap();
+
+			let (view, visual) =
+				cx.add_window_view(|_, cx| VoiceComposerView(cx.new(AgentSurface::new)));
+			let surface = view.read_with(visual, |view, _| view.0.clone());
+			let owner = surface.update(visual, |s, cx| {
+				s.visual_workspace_fixture(cx);
+				s.visual_personal_navigation(cx);
+
+				s.profile = Some(profile);
+
+				if assistant {
+					s.open_assistant(cx);
+				} else {
+					let snapshot = s.snapshot.as_mut().unwrap();
+
+					snapshot.work_items.clear();
+					snapshot.agents.clear();
+
+					*snapshot.assistant = Default::default();
+					s.selected = None;
+					s.composer_manager = None;
+
+					assert!(s.root_id().is_none());
+
+					s.new_project_agent(project, cx);
+
+					let action = s.build_submission("First input", cx).unwrap();
+					let decodex_protocol::AgentActionDto::NewConversation {
+						project_id,
+						work_id,
+						cwd,
+						..
+					} = action
+					else {
+						panic!("first text uses an ordinary chat draft")
+					};
+
+					assert_eq!(project_id.as_ref().map(EntityId::as_str), project);
+					assert_eq!(Some(work_id.as_str()), s.selected.as_deref());
+					assert_eq!(s.composer_manager, s.selected);
+					assert!(cwd.is_none());
+				}
+
+				cx.notify();
+
+				s.selected.clone().unwrap()
+			});
+
+			visual.update(crate::ui_frame::draw_current_frame);
+
+			let button = visual.debug_bounds("composer-send").expect("Live action");
+
+			visual.simulate_click(button.center(), Default::default());
+			surface.read_with(visual, |s, _| {
+				// The test has no signed media host. Its error proves the click reached Live.
+				assert_eq!(s.feedback.message, "Voice requires the current signed Decodex app.");
+				assert_eq!(s.selected.as_ref(), Some(&owner));
+				assert_eq!(owner == "agent", assistant);
+				assert_eq!(s.is_new_conversation(), !assistant);
+			});
+		}
+	}
+
 	#[gpui::test]
 	fn connecting_voice_has_no_active_waveform_or_microphone_control(
 		cx: &mut gpui::TestAppContext,
@@ -1879,6 +1977,7 @@ mod tests {
 
 			surface.update(cx, |s, _| {
 				s.selected = Some("agent".into());
+
 				s.prepare_voice_ui(
 					Default::default(),
 					Media,
@@ -2280,7 +2379,6 @@ mod tests {
 				complete: false,
 				text: " \n\u{3000}".into(),
 			});
-
 			s.retire_voice_media();
 
 			assert!(s.retired_voice_captions.is_empty());
@@ -2825,17 +2923,22 @@ mod tests {
 		let first = EntityId::new("preparing").unwrap();
 		let sleep = surface.update(cx, |s, cx| {
 			s.selected = Some("agent".into());
+
 			s.prepare_voice_ui(Default::default(), Media, &first, EntityId::new("agent").unwrap());
+
 			AgentSurface::voice_sleep_handler(cx.weak_entity(), first.clone())
 		});
 
 		cx.update(&sleep);
 		surface.update(cx, |s, cx| {
 			assert!(s.poll_voice_media(cx).is_none(), "the call loop must send Stop");
+
 			s.apply_voice_response(&first, None, cx);
+
 			assert!(s.feedback.contains("went to sleep"));
 			assert_eq!(s.feedback.tone, Tone::Neutral);
 			assert!(s.retired_voice_captions.is_empty());
+
 			s.prepare_voice_ui(
 				Default::default(),
 				Media,
@@ -2843,7 +2946,6 @@ mod tests {
 				EntityId::new("agent").unwrap(),
 			);
 		});
-
 		cx.update(sleep);
 		surface.update(cx, |s, _| {
 			assert!(s.active_voice_owns_session("agent", "next"));
@@ -2856,6 +2958,7 @@ mod tests {
 		let surface = cx.new(AgentSurface::new);
 		let sleep = surface.update(cx, |s, cx| {
 			s.visual_workspace_fixture(cx);
+
 			let owner = s.selected.clone().unwrap();
 			let mut other = s
 				.snapshot
@@ -2866,12 +2969,17 @@ mod tests {
 				.find(|w| w.id == owner)
 				.unwrap()
 				.clone();
+
 			other.id = "other-voice-chat".into();
 			other.kind = decodex_protocol::AgentWorkKindDto::Manager;
 			other.codex_thread_id = Some("other-thread".into());
+
 			s.snapshot.as_mut().unwrap().work_items.push(other);
+
 			s.composer_manager = Some(owner.clone());
+
 			s.composer.update(cx, |input, cx| input.set_content("Call draft", cx));
+
 			s.voice = Some(VoiceUi {
 				options: Default::default(),
 				media: Media,
@@ -2888,19 +2996,28 @@ mod tests {
 				levels: Default::default(),
 				follow: true,
 			});
+
 			assert!(s.voice_on_current_conversation());
+
 			s.open_page("other-voice-chat", cx);
+
 			assert_eq!(s.voice_owner(), Some(owner.as_str()));
 			assert!(!s.voice_on_current_conversation());
 			assert!(s.background_voice_toolbar(cx).is_some());
 			assert!(s.live_chat_caption("other-voice-chat", cx).is_none());
+
 			s.composer.update(cx, |input, cx| input.set_content("Other draft", cx));
 			s.open_page(&owner, cx);
+
 			assert!(s.voice_on_current_conversation());
 			assert_eq!(s.composer.read(cx).content(), "Call draft");
+
 			s.open_page("other-voice-chat", cx);
+
 			assert_eq!(s.composer.read(cx).content(), "Other draft");
+
 			let voice = s.voice.as_mut().unwrap();
+
 			voice.captions.push(Caption {
 				key: "partial".into(),
 				complete: false,
@@ -2908,15 +3025,19 @@ mod tests {
 				role: "user",
 				text: "Before sleep".into(),
 			});
+
 			AgentSurface::voice_sleep_handler(cx.weak_entity(), voice.session.clone())
 		});
 
 		cx.update(sleep);
+
 		surface.update(cx, |s, cx| {
 			assert!(s.voice.is_none());
 			assert_eq!(s.composer.read(cx).content(), "Other draft");
 			assert!(!s.feedback.contains("went to sleep"));
+
 			let tail = &s.retired_voice_captions[0].captions[0];
+
 			assert!(tail.complete);
 			assert_eq!(tail.text, "Before sleep");
 		});
@@ -2931,6 +3052,7 @@ mod tests {
 
 			surface.update(cx, |s, cx| {
 				s.selected = Some("agent".into());
+
 				s.composer.update(cx, |input, cx| input.set_content("Draft", cx));
 
 				s.voice = Some(VoiceUi {
@@ -3030,11 +3152,10 @@ mod tests {
 
 	#[gpui::test]
 	fn completed_voice_history_stays_before_later_native_text(cx: &mut gpui::TestAppContext) {
-		use crate::shell::agent_surface::native_timeline;
-		use decodex_protocol::{AgentTimelineContent, AgentTimelineEntry, AgentVoicePresentation};
-
 		let (view, visual) = cx.add_window_view(voice_history_fixture);
+
 		visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(800.)));
+
 		let surface = view.read_with(visual, |view, _| view.0.clone());
 		let message = |position, turn: &str, text: &str| AgentTimelineEntry {
 			position,
@@ -3066,6 +3187,7 @@ mod tests {
 		let voice_block = "voice-history-block-saved-voice-agent-call";
 		let mut history = saved_voice_history(Some("call"));
 		let AgentHistoryResult::Available { entries, .. } = &mut history else { unreachable!() };
+
 		entries[0].receipt.as_mut().unwrap().voice =
 			Some(AgentVoicePresentation { spend: None, duration_ms: Some(9_000) });
 
@@ -3074,12 +3196,16 @@ mod tests {
 				s.voice = None;
 				s.history = Some(("agent".into(), history.clone()));
 				s.timeline.native.entries = vec![before.clone()];
+
 				if with_handoff {
 					s.timeline.native.entries.push(message(2, "tail", "<realtime_delegation><source>transcript_tail_flush</source><input>Internal</input><transcript_delta>user: Hello</transcript_delta></realtime_delegation>"));
 				}
+
 				cx.notify();
 			});
+
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			assert!(visual.debug_bounds(voice_block).is_some());
 
 			surface.update(visual, |s, cx| {
@@ -3099,13 +3225,16 @@ mod tests {
 						},
 					});
 				}
+
 				s.timeline.native.entries.push(after.clone());
 				cx.notify();
 			});
 			visual.update(crate::ui_frame::draw_current_frame);
+
 			let before = visual.debug_bounds(before_selector).unwrap();
 			let voice = visual.debug_bounds(voice_block).unwrap();
 			let after = visual.debug_bounds(after_selector).unwrap();
+
 			assert!(before.bottom() <= voice.top() && voice.bottom() <= after.top());
 			assert!(visual.debug_bounds("live-voice-captions").is_none());
 		}
@@ -3114,23 +3243,34 @@ mod tests {
 	#[gpui::test]
 	fn saved_tail_flush_replaces_retired_captions_by_call_identity(cx: &mut gpui::TestAppContext) {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx,|s,_cx| {
 			s.prepare_voice_ui(Default::default(),Media,&EntityId::new("call").unwrap(),EntityId::new("agent").unwrap());
+
 			voice::update_caption(&serde_json::json!({"type":"turn.done","turn":{"id":"speech","role":"user","transcript":"Hello"}}),&mut s.voice.as_mut().unwrap().captions);
+
 			s.retire_voice_media();
+
 			let mut history=saved_voice_history(Some("call"));
+
 			if let AgentHistoryResult::Available{entries,..}=&mut history {
-				entries[0].receipt.as_mut().unwrap().voice=Some(decodex_protocol::AgentVoicePresentation {spend:None,duration_ms:Some(9000)});
+				entries[0].receipt.as_mut().unwrap().voice=Some(decodex_protocol::AgentVoicePresentation {spend:None,duration_ms:Some(9_000)});
 			}
+
 			s.history=Some(("agent".into(),history.clone()));
 			s.timeline.native.binding=Some(crate::shell::agent_surface::native_timeline::Binding {work:"agent".into(),thread:"thread".into(),account:"account".into()});
+
 			assert!(!completed_records(s).is_empty());
+
 			s.timeline.native.entries.push(decodex_protocol::AgentTimelineEntry {position:0,content:decodex_protocol::AgentTimelineContent::Item {turn_id:"tail".into(),item_id:"handoff".into(),kind:"userMessage".into(),phase:None,text:"<realtime_delegation><source>transcript_tail_flush</source><input>Internal instruction</input><transcript_delta>user: Hello</transcript_delta></realtime_delegation>".into(),truncated:false,collaboration:None,attachments:vec![],activity:None}});
 			s.reconcile_voice_captions("agent",&history);
+
 			assert!(s.retired_voice_captions.is_empty(),"one complete call must render once");
+
             let records=completed_records(s);assert_eq!(records.len(),1);
+
             assert_eq!(records[0].text,"user: Hello");
-            assert_eq!(records[0].presentation.as_ref().and_then(|p| p.duration_ms),Some(9000));
+            assert_eq!(records[0].presentation.as_ref().and_then(|p| p.duration_ms),Some(9_000));
             assert!(s.covered_voice_handoff("agent","<realtime_delegation><source>transcript_tail_flush</source><input>Internal</input><transcript_delta>user: Hello</transcript_delta></realtime_delegation>"));
             assert!(!s.covered_voice_handoff("agent","<realtime_delegation><source>transcript_tail_flush</source><input>Internal</input><transcript_delta>user: New words</transcript_delta></realtime_delegation>"));
         });

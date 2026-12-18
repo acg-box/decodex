@@ -1,18 +1,20 @@
 //! Account activity uses the menu-bar label/value hierarchy within the Settings card.
-use crate::ui_theme::typography;
-use std::time::{Duration, Instant};
+use std::{
+	mem,
+	time::{Duration, Instant},
+};
 
-use crate::ui_motion::HoverHint as _;
 use gpui::{
-	self, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
-	StatefulInteractiveElement as _, Styled as _,
+	self, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+	SharedString, StatefulInteractiveElement as _, Styled as _,
 };
 
 use crate::{
 	account_profile::AccountProfileLoadState,
 	shell::{AccountProfileSnapshot, Shell, WB_TEXT_FAINT, WB_TEXT_MUTED, agent_surface},
 	ui_feedback::{self, Feedback},
-	ui_theme,
+	ui_motion::HoverHint as _,
+	ui_theme::{self, ColorScheme, SETTINGS_HELP_SIZE, TEXT, typography},
 };
 #[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AccountProfileEmailDto;
 use decodex_protocol::{
@@ -25,15 +27,15 @@ pub(super) struct AccountActivity {
 	pub(super) captured_at: Instant,
 	previous_usage: Option<(Box<AccountProfileDto>, Instant)>,
 }
-
 impl AccountActivity {
 	pub(super) fn new(snapshot: AccountProfileSnapshot) -> Self {
 		Self { snapshot, captured_at: Instant::now(), previous_usage: None }
 	}
 
 	pub(super) fn update(&mut self, snapshot: AccountProfileSnapshot) {
-		let previous = std::mem::replace(&mut self.snapshot, snapshot);
-		let captured_at = std::mem::replace(&mut self.captured_at, Instant::now());
+		let previous = mem::replace(&mut self.snapshot, snapshot);
+		let captured_at = mem::replace(&mut self.captured_at, Instant::now());
+
 		if Self::profile(&self.snapshot).is_some() {
 			self.previous_usage = None;
 		} else if previous.load == AccountProfileLoadState::Ready
@@ -90,6 +92,7 @@ impl AccountActivity {
 		} else {
 			Duration::from_secs(30)
 		};
+
 		now - self.captured_at >= interval
 	}
 
@@ -97,6 +100,7 @@ impl AccountActivity {
 		if snapshot.load != AccountProfileLoadState::Ready {
 			return None;
 		}
+
 		match snapshot.result.as_ref()? {
 			AccountProfileResult::Current(profile)
 			| AccountProfileResult::Cached { profile, .. } => Some(profile),
@@ -145,6 +149,7 @@ impl Shell {
 
 pub(super) fn panel(shell: &Shell, account: &AccountDto) -> AnyElement {
 	let snapshot = shell.account_activity.get(&account.account_id).and_then(|a| a.current(account));
+
 	render_panel(
 		account,
 		snapshot.and_then(AccountActivity::profile),
@@ -180,6 +185,7 @@ pub(super) fn panel_with_metrics(
 	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
 ) -> AnyElement {
 	let activity = shell.account_activity.get(&account.account_id);
+
 	render_panel(
 		account,
 		activity.and_then(AccountActivity::usage).map(|(profile, _)| profile),
@@ -189,83 +195,10 @@ pub(super) fn panel_with_metrics(
 	)
 }
 
-fn render_panel(
-	account: &AccountDto,
-	profile: Option<&AccountProfileDto>,
-	loading: bool,
-	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
-	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
-) -> AnyElement {
-	let account = &account.account_id;
-	let content = gpui::div()
-		.id(SharedString::from(format!("account-activity-{}", account.as_str())))
-		.debug_selector({
-			let account = account.clone();
-
-			move || format!("account-activity-{}", account.as_str())
-		})
-		.w_full()
-		.flex()
-		.flex_col()
-		.gap(gpui::px(8.))
-		.text_size(typography::text_size(ui_theme::SETTINGS_HELP_SIZE))
-		.line_height(typography::text_size(16.))
-		.text_color(ui_theme::rgb(WB_TEXT_MUTED));
-	let Some(profile) = profile else {
-		return if loading {
-			content
-				.children(ui_feedback::inline_feedback(
-					format!("account-activity-loading-{}", account.as_str()),
-					"",
-					&Feedback::info("Loading activity…"),
-				))
-				.into_any_element()
-		} else {
-			gpui::div().into_any_element()
-		};
-	};
-
-	content.child(grid(profile)).children(daily_chart(&profile.daily_usage)).into_any_element()
-}
-
-fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyElement {
-	let account = &account.account_id;
-	gpui::div()
-		.w_full()
-		.grid()
-		.grid_cols(2)
-		.gap_x(gpui::px(32.))
-		.gap_y(gpui::px(4.))
-		.children(metrics(profile).into_iter().enumerate().map(|(index, (label, value))| {
-			gpui::div()
-				.id(("account-activity-metric", index))
-				.debug_selector({
-					let account = account.clone();
-					move || format!("account-activity-metric-{}-{index}", account.as_str())
-				})
-				.role(gpui::Role::Label)
-				.aria_label(format!("{label}: {value}"))
-				.flex()
-				.min_w_0()
-				.items_center()
-				.justify_between()
-				.gap_3()
-				.whitespace_nowrap()
-				.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_MUTED)).child(label))
-				.child(
-					gpui::div()
-						.flex_none()
-						.text_color(ui_theme::rgb(ui_theme::TEXT))
-						.font_features(ui_theme::tabular_figures())
-						.child(value),
-				)
-		}))
-		.into_any_element()
-}
-
 pub(super) fn chart(records: &[AccountProfileDailyUsageDto]) -> Option<AnyElement> {
 	let peak = records.iter().map(|day| day.tokens).max()?.max(1);
-	let usage_ink = ui_theme::ColorScheme::current().usage_chart_ink();
+	let usage_ink = ColorScheme::current().usage_chart_ink();
+
 	Some(
 		gpui::div()
 			.id("account-activity-chart")
@@ -306,12 +239,14 @@ pub(super) fn metrics(profile: &AccountProfileDto) -> Vec<(&'static str, String)
 	if let Some(value) = profile.peak_daily_tokens {
 		metrics.push(("Daily peak", agent_surface::compact_tokens(value)));
 	}
+
 	let streak = match (profile.current_streak_days, profile.longest_streak_days) {
 		(Some(current), Some(longest)) => Some(format!("{current}d (best {longest}d)")),
 		(Some(current), None) => Some(format!("{current}d")),
 		(None, Some(longest)) => Some(format!("Best {longest}d")),
 		(None, None) => None,
 	};
+
 	if let Some(value) = streak {
 		metrics.push(("Streak", value));
 	}
@@ -331,13 +266,96 @@ pub(super) fn metrics(profile: &AccountProfileDto) -> Vec<(&'static str, String)
 	metrics
 }
 
+fn render_panel(
+	account: &AccountDto,
+	profile: Option<&AccountProfileDto>,
+	loading: bool,
+	grid: impl FnOnce(&AccountProfileDto) -> AnyElement,
+	daily_chart: impl FnOnce(&[AccountProfileDailyUsageDto]) -> Option<AnyElement>,
+) -> AnyElement {
+	let account = &account.account_id;
+	let content = gpui::div()
+		.id(SharedString::from(format!("account-activity-{}", account.as_str())))
+		.debug_selector({
+			let account = account.clone();
+
+			move || format!("account-activity-{}", account.as_str())
+		})
+		.w_full()
+		.flex()
+		.flex_col()
+		.gap(gpui::px(8.))
+		.text_size(typography::text_size(SETTINGS_HELP_SIZE))
+		.line_height(typography::text_size(16.))
+		.text_color(ui_theme::rgb(WB_TEXT_MUTED));
+	let Some(profile) = profile else {
+		return if loading {
+			content
+				.children(ui_feedback::inline_feedback(
+					format!("account-activity-loading-{}", account.as_str()),
+					"",
+					&Feedback::info("Loading activity…"),
+				))
+				.into_any_element()
+		} else {
+			gpui::div().into_any_element()
+		};
+	};
+
+	content.child(grid(profile)).children(daily_chart(&profile.daily_usage)).into_any_element()
+}
+
+fn settings_metrics(account: &AccountDto, profile: &AccountProfileDto) -> AnyElement {
+	let account = &account.account_id;
+
+	gpui::div()
+		.w_full()
+		.grid()
+		.grid_cols(2)
+		.gap_x(gpui::px(32.))
+		.gap_y(gpui::px(4.))
+		.children(metrics(profile).into_iter().enumerate().map(|(index, (label, value))| {
+			gpui::div()
+				.id(("account-activity-metric", index))
+				.debug_selector({
+					let account = account.clone();
+
+					move || format!("account-activity-metric-{}-{index}", account.as_str())
+				})
+				.role(Role::Label)
+				.aria_label(format!("{label}: {value}"))
+				.flex()
+				.min_w_0()
+				.items_center()
+				.justify_between()
+				.gap_3()
+				.whitespace_nowrap()
+				.child(gpui::div().text_color(ui_theme::rgb(WB_TEXT_MUTED)).child(label))
+				.child(
+					gpui::div()
+						.flex_none()
+						.text_color(ui_theme::rgb(TEXT))
+						.font_features(ui_theme::tabular_figures())
+						.child(value),
+				)
+		}))
+		.into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
+	use std::mem;
+
+	use futures_util::FutureExt as _;
 	use gpui::TestAppContext;
 
 	use crate::{
+		account_profile::AccountProfileLoadState,
 		client_lifecycle::ConnectionView,
 		shell::{Destination, Shell},
+	};
+	use decodex_protocol::{
+		CURRENT_VERSION, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId,
 	};
 
 	#[gpui::test]
@@ -346,48 +364,67 @@ mod tests {
 	) {
 		let (shell, visual) =
 			cx.add_window_view(|window, cx| Shell::new(window, cx, ConnectionView::Stopped));
+
 		shell.update(visual, |s, cx| s.open_settings(Destination::Accounts, cx));
+
 		let settings = &mut *visual;
+
 		shell.update(settings, |s, cx| {
 			s.visual_accounts_and_health();
 			cx.notify();
 		});
 		settings.update(crate::ui_frame::draw_current_frame);
+
 		let collapsed = settings.debug_bounds("account-card-1").unwrap();
 		let identity = settings.debug_bounds("account-identity-0").unwrap();
 
 		for _ in 0..3 {
 			settings.simulate_click(identity.center(), Default::default());
 			settings.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(settings.debug_bounds("account-card-1").unwrap(), collapsed);
+
 			settings.executor().advance_clock(std::time::Duration::from_millis(50));
 			settings.update(crate::ui_frame::draw_frame);
+
 			let opening = settings.debug_bounds("account-card-1").unwrap();
+
 			settings.executor().advance_clock(std::time::Duration::from_millis(150));
 			settings.update(crate::ui_frame::draw_frame);
+
 			let expanded = settings.debug_bounds("account-card-1").unwrap();
 			let activity = settings
 				.debug_bounds("account-activity-70000000-0000-4000-8000-000000000001")
 				.unwrap();
+
 			assert!(
 				expanded.top() > activity.bottom(),
 				"details must not overlap the next account"
 			);
 			assert!(opening.top() > collapsed.top() && opening.top() < expanded.top());
 			assert_eq!(settings.debug_bounds("account-identity-0").unwrap(), identity);
+
 			for _ in 0..3 {
 				settings.update(crate::ui_frame::draw_frame);
+
 				assert_eq!(settings.debug_bounds("account-card-1").unwrap(), expanded);
 			}
+
 			settings.simulate_click(identity.center(), Default::default());
 			settings.update(crate::ui_frame::draw_current_frame);
+
 			assert_eq!(settings.debug_bounds("account-card-1").unwrap(), expanded);
+
 			settings.executor().advance_clock(std::time::Duration::from_millis(50));
 			settings.update(crate::ui_frame::draw_frame);
+
 			let closing = settings.debug_bounds("account-card-1").unwrap();
+
 			assert!(closing.top() > collapsed.top() && closing.top() < expanded.top());
+
 			settings.executor().advance_clock(std::time::Duration::from_millis(150));
 			settings.update(crate::ui_frame::draw_frame);
+
 			assert_eq!(settings.debug_bounds("account-card-1").unwrap(), collapsed);
 			assert!(
 				settings
@@ -399,28 +436,32 @@ mod tests {
 
 	#[gpui::test]
 	fn startup_warms_the_hidden_menu_overview_once(cx: &mut TestAppContext) {
-		use crate::account_profile::AccountProfileLoadState;
-		use decodex_protocol::{
-			CURRENT_VERSION, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId,
-		};
-		use futures_util::FutureExt as _;
-
 		let server = ServerId::new("10000000-0000-4000-8000-000000000001").unwrap();
 		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
 		shell.update(w, |s, _| {
 			s.visual_accounts_and_health();
-			let mut fixtures = std::mem::take(&mut s.account_activity);
+
+			let mut fixtures = mem::take(&mut s.account_activity);
 			let roster = s.accounts.accounts.clone();
+
 			s.connection = ConnectionView::Online { generation: 1, applied: None };
+
 			let profiles = s.account_profile_controller.clone();
+
 			profiles.bind_session(1, server.clone());
+
 			assert!(!s.account_views_visible());
+
 			s.refresh_expanded_activity(false);
+
 			assert!(profiles.next_dispatch(1, &server).now_or_never().is_none());
 
 			for account in roster {
 				s.refresh_expanded_activity(true);
+
 				let query = profiles.next_dispatch(1, &server).now_or_never().unwrap();
+
 				assert_eq!(
 					query.payload,
 					QueryPayload::GetAccountProfile {
@@ -428,8 +469,10 @@ mod tests {
 						include_email: false,
 					}
 				);
+
 				let profile =
 					fixtures.remove(&account.account_id).unwrap().snapshot.result.unwrap();
+
 				profiles.route_result(
 					1,
 					&server,
@@ -440,18 +483,24 @@ mod tests {
 						payload: QueryResultPayload::AccountProfile(profile),
 					},
 				);
+
 				s.account_profile = profiles.snapshot();
+
 				s.record_account_activity(s.account_profile.clone());
 			}
 
 			s.refresh_expanded_activity(true);
+
 			assert_eq!(s.menu_accounts.overview_prepared_for, Some(1));
 			assert_eq!(s.account_activity.len(), s.accounts.accounts.len());
 			assert_eq!(profiles.snapshot().load, AccountProfileLoadState::Closed);
+
 			for activity in s.account_activity.values_mut() {
 				activity.captured_at -= std::time::Duration::from_secs(60);
 			}
+
 			s.refresh_expanded_activity(true);
+
 			assert!(profiles.next_dispatch(1, &server).now_or_never().is_none());
 		});
 	}
@@ -465,6 +514,7 @@ mod tests {
 			s.visual_accounts_and_health();
 
 			s.settings_selected = Destination::Accounts;
+
 			s.show_overlay(crate::shell::WorkspaceOverlay::Settings, cx);
 
 			let id = s.accounts.accounts[0].account_id.clone();
@@ -478,6 +528,7 @@ mod tests {
 				w.resize(gpui::size(gpui::px(width), gpui::px(height)));
 				w.draw(cx).clear(cx);
 			});
+
 			let cells = [
 				"account-activity-metric-70000000-0000-4000-8000-000000000001-0",
 				"account-activity-metric-70000000-0000-4000-8000-000000000001-1",
@@ -485,6 +536,7 @@ mod tests {
 				"account-activity-metric-70000000-0000-4000-8000-000000000001-3",
 			]
 			.map(|selector| visual.debug_bounds(selector).unwrap());
+
 			assert_eq!(cells[0].top(), cells[1].top());
 			assert_eq!(cells[2].top(), cells[3].top());
 			assert!(cells[0].right() < cells[1].left(), "metric columns have reading space");
@@ -523,12 +575,15 @@ mod tests {
 			visual.debug_bounds("account-activity-chart").is_some(),
 			"current-revision activity can be shown again"
 		);
+
 		let identity = visual.debug_bounds("account-identity-0").unwrap();
+
 		visual.simulate_click(identity.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
 		shell.read_with(visual, |s, _| assert!(s.expanded_accounts.is_empty()));
 		visual.simulate_click(identity.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
+
 		assert!(visual.debug_bounds("account-activity-chart").is_some());
 	}
 }

@@ -1,24 +1,34 @@
 //! Clickable Work associations and the single global review control.
 
 use futures_util::{SinkExt as _, StreamExt as _};
-use gpui::{AppContext as _, Entity, Render, TestAppContext, Window};
+use gpui::{
+	AppContext as _, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+	Window,
+};
 use tokio::net::UnixListener;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::shell::agent_surface::{
-	portfolio::{
-		AgentActionDto, AgentSurface, Context, EntityId, IntoElement, ResultSource, Work, WorkState,
+use crate::{
+	desktop_settings::DesktopSettingsController,
+	settings_surface::{SettingsCategory, SettingsSurface},
+	shell::agent_surface::{
+		Catalog,
+		portfolio::{
+			AgentActionDto, AgentSurface, Context, EntityId, IntoElement, ResultSource, Work,
+			WorkState,
+		},
+		wire_test_support::{self, SERVER},
 	},
-	wire_test_support::{self, SERVER},
+	ui_theme::MOTION_PANEL,
 };
 use decodex_protocol::{
 	AgentDispatchStateDto, AgentRequestResult, AgentRequestText, AgentSnapshotDto,
 	AgentSnapshotResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION,
-	ClientMessage, CommandPayload, ProjectDto, QueryPayload, QueryResultEnvelope,
+	ClientMessage, CommandPayload, NativeThreadPage, ProjectDto, QueryPayload, QueryResultEnvelope,
 	QueryResultPayload, ServerId, ServerMessage, WorkDetailResult,
 	work::{
 		Agent, CollaborationInstruction, CollaborationRequest, CollaborationState, Material,
-		WorkPortfolio, WorkRequirements, WorkResult,
+		ThreadRegistration, WorkPortfolio, WorkRequirements, WorkResult,
 	},
 };
 
@@ -41,11 +51,7 @@ impl Render for RegistrationView {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		self.0.update(cx, |s, cx| {
 			if s.workspace.registration.is_some() {
-				s.render_catalog(
-					crate::shell::agent_surface::Catalog::Codex,
-					window.viewport_size().width,
-					cx,
-				)
+				s.render_catalog(Catalog::Codex, window.viewport_size().width, cx)
 			} else {
 				s.workspace_sidebar(window, cx)
 			}
@@ -205,24 +211,31 @@ fn independent_agent_message_never_falls_back_to_another_agent(cx: &mut TestAppC
 #[gpui::test]
 fn thread_registration_routes_to_its_own_work_and_preserves_other_drafts(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 	surface.update(visual, |s, cx| {
 		let mut initial = snapshot();
+
 		initial.work_items.push(agent("ordinary"));
 		s.apply_result(Ok(AgentSnapshotResult::Available(initial)));
+
 		assert!(
 			s.project_conversation_pages().iter().any(|(id, _, _)| id == "ordinary"),
 			"a registered conversation stays in the normal directory before its first visit"
 		);
+
 		s.open_page("sage", cx);
 		s.composer.update(cx, |input, cx| input.set_content("Draft for Sage", cx));
 		s.open_page("ordinary", cx);
+
 		assert!(s.graph_has_composer());
 		assert_eq!(s.composer.read(cx).content(), "");
 		assert!(matches!(
 			s.build_submission("Continue the existing conversation", cx).unwrap(),
 			AgentActionDto::Send { root_id, .. } if root_id.as_str() == "ordinary"
 		));
+
 		s.open_page("sage", cx);
+
 		assert_eq!(s.composer.read(cx).content(), "Draft for Sage");
 	});
 }
@@ -232,12 +245,15 @@ fn thread_registration_cannot_change_the_owner_of_an_existing_conversation(
 	cx: &mut TestAppContext,
 ) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		let mut initial = snapshot();
+
 		initial.work_items.push(agent("ordinary"));
 		initial.agents[0].managed_conversation_ids.push("ordinary".into());
 		s.apply_result(Ok(AgentSnapshotResult::Available(initial)));
 		s.open_thread_registration(Some("ordinary"), cx);
+
 		assert!(s.workspace.registration.is_none());
 	});
 }
@@ -252,64 +268,41 @@ fn native_thread_candidate(title: String) -> decodex_protocol::NativeThreadCandi
 	}
 }
 
-async fn serve_thread_registration(listener: tokio::net::UnixListener) -> AgentActionDto {
-	use decodex_protocol::NativeThreadPage;
-	for (before, thread, next) in
-		[(None, "native-a", Some("page-b")), (Some("page-b"), "native-b", None)]
-	{
-		let mut socket = wire_test_support::accept(&listener).await;
-		let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-			panic!("page query")
-		};
-		let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
-			panic!("query")
-		};
-		assert!(
-			matches!(query.payload, QueryPayload::ListNativeThreads { cursor, search: None } if cursor.as_ref().map(|s|s.as_str()) == before)
-		);
-		let threads = if before.is_none() {
-			(0..24).map(|index| format!("thread-{index}")).chain([thread.to_owned()]).collect()
-		} else {
-			vec![thread.to_owned()]
-		};
-		wire_test_support::answer_query(
-			&mut socket,
-			query.query_id,
-			QueryResultPayload::NativeThreads(Some(NativeThreadPage {
-				threads: threads.into_iter().map(native_thread_candidate).collect(),
-				next_cursor: next.map(str::to_owned),
-			})),
-		)
-		.await;
-	}
-	let mut socket = wire_test_support::accept(&listener).await;
-	let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
-	let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
-		panic!("command")
-	};
-	let CommandPayload::Agent { action } = command.payload else { panic!("Agent command") };
-	*action
-}
-
 #[gpui::test]
 fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 	cx: &mut TestAppContext,
 ) {
-	use decodex_protocol::work::ThreadRegistration;
 	let (_home, profile, server) = wire_test_support::fixture(serve_thread_registration);
 	let surface = cx.new(AgentSurface::new);
 	let (_, visual) = cx.add_window_view(|_, cx| {
 		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 		RegistrationView(surface.clone())
 	});
+
 	surface.update(visual, |s, cx| {
 		s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
+
 		s.profile = Some(profile);
 		s.workspace.browsing = true;
+
 		cx.notify();
 	});
+
 	visual.simulate_resize(gpui::size(gpui::px(960.), gpui::px(450.)));
 	visual.update(crate::ui_frame::draw_frame);
+
+	verify_thread_actions(visual);
+
+	visual.run_until_parked();
+
+	assert!(matches!(server.join().unwrap(),
+		AgentActionDto::RegisterNativeThread { thread_id, relation:ThreadRegistration::Promote {}}
+		if thread_id.as_str() == "native-b"
+	));
+}
+
+fn verify_thread_actions(visual: &mut VisualTestContext) {
 	for selector in [
 		"codex-conversations",
 		"choose-thread-native-b",
@@ -320,59 +313,77 @@ fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 	] {
 		visual.run_until_parked();
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		if selector == "choose-thread-native-b" {
 			let viewport = visual.debug_bounds("registration-candidates").unwrap();
+
 			assert!(
 				visual.debug_bounds(selector).is_none(),
 				"second page requested before scrolling in {viewport:?}, last first-page row {:?}",
 				visual.debug_bounds("choose-thread-native-a")
 			);
-			let scroll_to_end = gpui::ScrollEvent {
+
+			let scroll_to_end = ScrollEvent {
 				position: viewport.center(),
-				delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2000.))),
+				delta: ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-2_000.))),
 				..Default::default()
 			};
+
 			visual.simulate_event(scroll_to_end.clone());
 			visual.update(crate::ui_frame::draw_frame);
 			visual.run_until_parked();
 			visual.update(crate::ui_frame::draw_frame);
 			visual.simulate_event(scroll_to_end);
 			visual.update(crate::ui_frame::draw_frame);
+
 			let row = visual.debug_bounds(selector).expect("next page").center();
+
 			assert!(viewport.contains(&row));
+
 			visual.simulate_mouse_move(row, None, Default::default());
+
 			continue;
 		}
 		if selector == "adopt-thread-native-b" {
-			visual.executor().advance_clock(crate::ui_theme::MOTION_PANEL);
+			visual.executor().advance_clock(MOTION_PANEL);
+
 			for (width, has_back_button) in [(960., false), (800., false), (360., true)] {
 				visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(840.)));
 				visual.update(crate::ui_frame::draw_frame);
+
 				let dialog = visual.debug_bounds("thread-registration").unwrap();
 				let article = visual.debug_bounds("catalog-preview-article").unwrap();
+
 				assert!(
 					(article.center().y - dialog.center().y).abs() <= gpui::px(1.),
 					"{article:?} in {dialog:?}"
 				);
+
 				let title = visual.debug_bounds("catalog-preview-title").unwrap();
 				let preview = visual.debug_bounds("registration-preview").unwrap();
 				let promote = visual.debug_bounds("adopt-thread-native-b").unwrap();
 				let id = visual.debug_bounds("catalog-thread-id").unwrap();
 				let copy = visual.debug_bounds("catalog-copy-id").unwrap();
+
 				assert!(title.bottom() <= preview.top() && preview.bottom() <= id.top());
 				assert!(copy.left() >= id.right() && copy.left() - id.right() <= gpui::px(4.));
 				assert!(copy.center().y >= id.top() && copy.center().y <= id.bottom());
 				assert!(preview.bottom() <= promote.top());
+
 				if !has_back_button {
 					let row = visual.debug_bounds("choose-thread-native-b").unwrap();
+
 					assert!(promote.left() > row.right());
 				}
+
 				assert!(promote.right() <= gpui::px(width));
 				assert!(visual.debug_bounds("registration-assign-iris").is_none());
 				assert_eq!(visual.debug_bounds("registration-back").is_some(), has_back_button);
 				assert!(visual.debug_bounds("registration-release").is_none());
 			}
+
 			let copy = visual.debug_bounds("catalog-copy-id").unwrap();
+
 			visual.simulate_click(copy.center(), Default::default());
 			visual.update(|_, cx| {
 				assert_eq!(
@@ -381,15 +392,13 @@ fn thread_registration_lists_native_pages_and_promotes_the_selected_thread(
 				)
 			});
 		}
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let target = visual.debug_bounds(selector).expect(selector);
+
 		visual.simulate_click(target.center(), Default::default());
 	}
-	visual.run_until_parked();
-	assert!(matches!(server.join().unwrap(),
-		AgentActionDto::RegisterNativeThread { thread_id, relation:ThreadRegistration::Promote {}}
-		if thread_id.as_str() == "native-b"
-	));
 }
 
 #[gpui::test]
@@ -518,7 +527,9 @@ fn two_projects_four_works_open_scoped_collaboration_material_and_result(cx: &mu
 	visual.update(crate::ui_frame::draw_current_frame);
 
 	assert!(visual.debug_bounds("result-file-venue-result").is_some());
+
 	let open = visual.debug_bounds("open-result-file-venue-result").expect("Open file");
+
 	visual.simulate_click(open.center(), Default::default());
 	visual.run_until_parked();
 	surface.read_with(visual, |s, _| {
@@ -542,17 +553,20 @@ fn review_details_click_does_not_change_execution_settings(cx: &mut TestAppConte
 		*action
 	});
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, _| {
 		s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
+
 		s.profile = Some(profile);
 	});
+
 	let (_settings, visual) = cx.add_window_view(|_, cx| {
-		let mut settings = crate::settings_surface::SettingsSurface::new(
-			crate::desktop_settings::DesktopSettingsController::production(),
-			cx,
-		);
-		settings.category = crate::settings_surface::SettingsCategory::Agents;
+		let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
+		settings.category = SettingsCategory::Agents;
+
 		settings.bind_agent(&surface, cx);
+
 		settings
 	});
 
@@ -582,15 +596,62 @@ fn review_details_click_does_not_change_execution_settings(cx: &mut TestAppConte
 fn guardian_history_has_no_settings_control(cx: &mut TestAppContext) {
 	let (_, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, _| {
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
 		});
+
 		PortfolioView { surface, guardian: true }
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("global-guardian-history").is_some());
 	assert!(visual.debug_bounds("guardian-history-empty").is_some());
 	assert!(visual.debug_bounds("guardian-review-details").is_none());
+}
+
+async fn serve_thread_registration(listener: UnixListener) -> AgentActionDto {
+	for (before, thread, next) in
+		[(None, "native-a", Some("page-b")), (Some("page-b"), "native-b", None)]
+	{
+		let mut socket = wire_test_support::accept(&listener).await;
+		let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+			panic!("page query")
+		};
+		let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
+			panic!("query")
+		};
+
+		assert!(
+			matches!(query.payload, QueryPayload::ListNativeThreads { cursor, search: None } if cursor.as_ref().map(|s|s.as_str()) == before)
+		);
+
+		let threads = if before.is_none() {
+			(0..24).map(|index| format!("thread-{index}")).chain([thread.to_owned()]).collect()
+		} else {
+			vec![thread.to_owned()]
+		};
+
+		wire_test_support::answer_query(
+			&mut socket,
+			query.query_id,
+			QueryResultPayload::NativeThreads(Some(NativeThreadPage {
+				threads: threads.into_iter().map(native_thread_candidate).collect(),
+				next_cursor: next.map(str::to_owned),
+			})),
+		)
+		.await;
+	}
+
+	let mut socket = wire_test_support::accept(&listener).await;
+	let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
+	let ClientMessage::Command(command) = serde_json::from_str(&text).unwrap() else {
+		panic!("command")
+	};
+	let CommandPayload::Agent { action } = command.payload else { panic!("Agent command") };
+
+	*action
 }
 
 async fn work_detail(listener: UnixListener) {

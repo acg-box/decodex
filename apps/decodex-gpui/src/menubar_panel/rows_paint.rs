@@ -1,6 +1,11 @@
 //! Clip each neighbor's foreground against the lifted material. Native glass stays visible.
-use super::*;
-use gpui::{BoxShadow, ContentMask, Point};
+use gpui::{BoxShadow, ContentMask, Display, FlexDirection, Length, Point};
+
+use crate::shell::menubar_panel::rows::{
+	AnyElement, App, Bounds, Element, ElementId, EntityId, GAP, GlobalElementId,
+	InspectorElementId, LayoutId, Location, MenuCard, Pixels, Position, Rc, RefCell, State, Style,
+	Window, ui_motion,
+};
 
 pub(super) type Duplicate = Box<dyn Fn(&EntityId, &mut App) -> AnyElement>;
 pub(super) struct Stack {
@@ -9,6 +14,65 @@ pub(super) struct Stack {
 	pub(super) duplicate: Option<Duplicate>,
 	pub(super) cards: Rc<RefCell<Vec<MenuCard>>>,
 	pub(super) state: Rc<RefCell<State>>,
+}
+impl Stack {
+	fn prepaint_raised_row(
+		&mut self,
+		w: &mut Window,
+		cx: &mut App,
+		mut placements: Vec<Placement>,
+		raised: Option<(usize, Bounds<Pixels>)>,
+	) -> Vec<Placement> {
+		if let Some((index, _)) = raised {
+			let top = placements.remove(index);
+
+			placements.push(top);
+		}
+
+		let viewport = w.content_mask().bounds;
+
+		for row in &mut placements {
+			self.cards.borrow_mut().push(MenuCard {
+				bounds: row.surface,
+				clip: viewport,
+				radius: 16.,
+				modal: false,
+				opacity: 1.,
+			});
+
+			let (id, child) = &mut self.rows[row.index];
+
+			if let Some((top, cover)) = raised
+				&& top != row.index
+			{
+				let (first, second) = visible_segments(row.frame, cover);
+
+				row.clip = first;
+
+				if let Some(lower) = second
+					&& !lower.intersect(&viewport).is_empty()
+					&& let Some(build) = &self.duplicate
+				{
+					// Only a taller row with visible content on *both* sides needs another
+					// paint pass. Its second strip has no separate accessibility semantics.
+					let mut copy = build(id, cx);
+
+					copy.layout_as_root(row.frame.size.into(), w, cx);
+					w.with_content_mask(Some(ContentMask { bounds: lower }), |w| {
+						copy.prepaint_at(row.frame.origin, w, cx)
+					});
+
+					row.lower = Some((lower, copy));
+				}
+			}
+
+			w.with_content_mask(row.clip.map(|bounds| ContentMask { bounds }), |w| {
+				w.with_element_offset(row.offset, |w| child.prepaint(w, cx))
+			});
+		}
+
+		placements
+	}
 }
 
 impl Element for Stack {
@@ -33,13 +97,14 @@ impl Element for Stack {
 		let children =
 			self.rows.iter_mut().map(|(_, child)| child.request_layout(w, cx)).collect::<Vec<_>>();
 		let style = Style {
-			display: gpui::Display::Flex,
-			flex_direction: gpui::FlexDirection::Column,
+			display: Display::Flex,
+			flex_direction: FlexDirection::Column,
 			flex_shrink: 0.,
-			size: gpui::size(gpui::relative(1.).into(), gpui::Length::Auto),
-			gap: gpui::size(px(0.).into(), px(GAP).into()),
+			size: gpui::size(gpui::relative(1.).into(), Length::Auto),
+			gap: gpui::size(gpui::px(0.).into(), gpui::px(GAP).into()),
 			..Default::default()
 		};
+
 		(w.request_layout(style, children.iter().copied(), cx), children)
 	}
 
@@ -54,12 +119,16 @@ impl Element for Stack {
 	) -> Vec<Placement> {
 		let now = cx.background_executor().now();
 		let mut state = self.state.borrow_mut();
+
 		state.origin_y = bounds.top();
+
 		if let Some(d) = &mut state.drag
 			&& d.moved
 		{
 			let previous = d.to;
+
 			d.update(d.pointer, bounds.top());
+
 			if d.to != previous {
 				ui_motion::request_frame(w, cx);
 			}
@@ -69,10 +138,13 @@ impl Element for Stack {
 		let mut raised = None;
 		let generation = state.order_generation;
 		let mut moving = false;
+
 		for (index, (id, _)) in self.rows.iter().enumerate() {
 			let origin = w.layout_bounds(layouts[index]);
 			let mut local = origin;
+
 			local.origin -= bounds.origin;
+
 			let held = state
 				.drag
 				.as_ref()
@@ -83,10 +155,14 @@ impl Element for Stack {
 				.entry(id.clone())
 				.or_insert_with(|| Position::new(generation, local));
 			let (dy, sliding) = position.translate(generation, local, held, now);
+
 			position.lift.target(f32::from(held.is_some()), now);
+
 			let lift = position.lift.sample(now);
+
 			moving |= sliding || position.lift.moving(now);
-			let offset = gpui::point(px(0.), dy);
+
+			let offset = gpui::point(gpui::px(0.), dy);
 			let frame = Bounds::new(origin.origin + offset, origin.size);
 			// Keep the native material elevated until the released card and its shadow settle.
 			let elevated =
@@ -96,9 +172,11 @@ impl Element for Stack {
 				frame.center(),
 				gpui::size(frame.size.width * scale, frame.size.height * scale),
 			);
+
 			if elevated {
 				raised = Some((index, surface));
 			}
+
 			placements.push(Placement {
 				index,
 				frame,
@@ -109,52 +187,18 @@ impl Element for Stack {
 				lower: None,
 			});
 		}
+
 		if raised.is_none() {
 			state.settling = None;
 		}
+
 		drop(state);
+
 		if moving {
 			ui_motion::request_frame(w, cx);
 		}
-		if let Some((index, _)) = raised {
-			let top = placements.remove(index);
-			placements.push(top);
-		}
 
-		let viewport = w.content_mask().bounds;
-		for row in &mut placements {
-			self.cards.borrow_mut().push(MenuCard {
-				bounds: row.surface,
-				clip: viewport,
-				radius: 16.,
-				modal: false,
-				opacity: 1.,
-			});
-			let (id, child) = &mut self.rows[row.index];
-			if let Some((top, cover)) = raised
-				&& top != row.index
-			{
-				let (first, second) = visible_segments(row.frame, cover);
-				row.clip = first;
-				if let Some(lower) = second
-					&& !lower.intersect(&viewport).is_empty()
-					&& let Some(build) = &self.duplicate
-				{
-					// Only a taller row with visible content on *both* sides needs another
-					// paint pass. Its second strip has no separate accessibility semantics.
-					let mut copy = build(id, cx);
-					copy.layout_as_root(row.frame.size.into(), w, cx);
-					w.with_content_mask(Some(ContentMask { bounds: lower }), |w| {
-						copy.prepaint_at(row.frame.origin, w, cx)
-					});
-					row.lower = Some((lower, copy));
-				}
-			}
-			w.with_content_mask(row.clip.map(|bounds| ContentMask { bounds }), |w| {
-				w.with_element_offset(row.offset, |w| child.prepaint(w, cx))
-			});
-		}
-		placements
+		self.prepaint_raised_row(w, cx, placements, raised)
 	}
 
 	fn paint(
@@ -169,13 +213,20 @@ impl Element for Stack {
 	) {
 		for row in rows {
 			if row.lift > 0. {
-				let shadow = BoxShadow::new(px(0.), px(3.), gpui::black().opacity(0.16 * row.lift))
-					.blur_radius(px(8.));
-				w.paint_drop_shadows(row.surface, px(16.).into(), &[shadow]);
+				let shadow = BoxShadow::new(
+					gpui::px(0.),
+					gpui::px(3.),
+					gpui::black().opacity(0.16 * row.lift),
+				)
+				.blur_radius(gpui::px(8.));
+
+				w.paint_drop_shadows(row.surface, gpui::px(16.).into(), &[shadow]);
 			}
+
 			w.with_content_mask(row.clip.map(|bounds| ContentMask { bounds }), |w| {
 				self.rows[row.index].1.paint(w, cx)
 			});
+
 			if let Some((bounds, copy)) = &mut row.lower {
 				w.with_content_mask(Some(ContentMask { bounds: *bounds }), |w| copy.paint(w, cx));
 			}
@@ -199,12 +250,15 @@ fn visible_segments(
 	cover: Bounds<Pixels>,
 ) -> (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
 	let overlap = frame.intersect(&cover);
+
 	if overlap.is_empty() {
 		return (None, None);
 	}
+
 	let upper = Bounds::from_corners(frame.origin, gpui::point(frame.right(), overlap.top()));
 	let lower =
 		Bounds::from_corners(gpui::point(frame.left(), overlap.bottom()), frame.bottom_right());
+
 	if upper.is_empty() {
 		(Some(lower), None)
 	} else {
@@ -214,8 +268,17 @@ fn visible_segments(
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use crate::ui_frame::draw_current_frame;
+	use gpui::{Context, IntoElement, ParentElement, Render, Styled};
+
+	use crate::{
+		shell::menubar_panel::rows::{
+			AccountDrag,
+			paint::{
+				AnyElement, Bounds, EntityId, MenuCard, Pixels, Rc, RefCell, Stack, State, Window,
+			},
+		},
+		ui_frame,
+	};
 
 	type Masks = Rc<RefCell<Vec<(&'static str, Bounds<Pixels>)>>>;
 
@@ -227,7 +290,7 @@ mod tests {
 			},
 		)
 		.w_full()
-		.h(px(height))
+		.h(gpui::px(height))
 		.into_any_element()
 	}
 
@@ -240,6 +303,7 @@ mod tests {
 			masks: Masks,
 			cards: Rc<RefCell<Vec<MenuCard>>>,
 		}
+
 		impl Render for Scene {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 				let state = self.state.borrow();
@@ -249,9 +313,11 @@ mod tests {
 				];
 				let raised = state.drag.as_ref().filter(|d| d.moved).map(|d| d.account.id.clone());
 				let masks = self.masks.clone();
+
 				self.cards.borrow_mut().clear();
 				self.masks.borrow_mut().clear();
-				div().w(px(274.)).child(Stack {
+
+				gpui::div().w(gpui::px(274.)).child(Stack {
 					rows,
 					state: self.state.clone(),
 					raised,
@@ -260,6 +326,7 @@ mod tests {
 				})
 			}
 		}
+
 		let lifted = EntityId::new("short").unwrap();
 		let state = Rc::new(RefCell::new(State {
 			order: vec![EntityId::new("expanded").unwrap(), lifted.clone()],
@@ -272,21 +339,30 @@ mod tests {
 			masks: masks.clone(),
 			cards: cards.clone(),
 		});
-		w.update(draw_current_frame);
+
+		w.update(ui_frame::draw_current_frame);
+
 		let pointer = cards.borrow()[1].bounds.center().y;
+
 		scene.update(w, |s, cx| {
 			let mut state = s.state.borrow_mut();
+
 			state.press(AccountDrag { id: lifted, revision: None, label: "Short".into() }, pointer);
+
 			let origin = state.origin_y;
-			state.drag.as_mut().unwrap().update(pointer - px(100.), origin);
+
+			state.drag.as_mut().unwrap().update(pointer - gpui::px(100.), origin);
 			cx.notify();
 		});
-		w.update(draw_current_frame);
+
+		w.update(ui_frame::draw_current_frame);
+
 		let frames = cards.borrow();
 		let stationary = frames[0].bounds;
 		let held = frames[1].bounds;
 		let painted = masks.borrow();
 		let segment = |id| painted.iter().find(|(name, _)| *name == id).unwrap().1;
+
 		assert_eq!(segment("upper").top(), stationary.top());
 		assert_eq!(segment("upper").bottom(), held.top());
 		assert_eq!(segment("lower").top(), held.bottom());

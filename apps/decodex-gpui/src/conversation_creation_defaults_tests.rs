@@ -7,8 +7,8 @@ use crate::conversations::{
 	QueryResultEnvelope, QueryResultPayload, ServerId,
 };
 use decodex_protocol::{
-	Channel, Cursor, InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
-	ServiceTier,
+	AgentModelDto, Channel, Cursor, InitialExecutionDefaults, InitialModelCatalogResult,
+	InitialModelDefaults, ServiceTier,
 };
 
 pub(super) fn install_defaults(
@@ -50,7 +50,7 @@ fn response(
 			working_directory: ConversationWorkingDirectory::new("/tmp").unwrap(),
 			models: ["managed-model", "configured-model"]
 				.into_iter()
-				.map(|model| decodex_protocol::AgentModelDto {
+				.map(|model| AgentModelDto {
 					model: ConversationModel::new(model).unwrap(),
 					name: model.into(),
 					efforts: vec![
@@ -211,7 +211,9 @@ fn fully_explicit_creation_does_not_require_native_defaults() {
 
 	conversations.begin_new();
 	conversations.ensure_initial_catalog();
+
 	let query = conversations.try_take_dispatch(1, &server).unwrap().query().unwrap().clone();
+
 	conversations.route_query_result(1, &server, &response(&server, query.query_id, None));
 	conversations.cycle_model();
 	conversations.cycle_reasoning_effort();

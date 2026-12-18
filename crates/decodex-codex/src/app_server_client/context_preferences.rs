@@ -94,6 +94,7 @@ impl AppServerClient {
 						.await
 						.map_err(|_| ClientError::Io)??;
 					}
+
 					// Catalog enablement can use another cwd. Only its native default fills
 					// an omitted value in the requested project's effective configuration.
 					native_defaults["data"]
@@ -135,12 +136,12 @@ impl AppServerClient {
 			.iter()
 			.position(|key| *key == feature)
 			.ok_or(ClientError::InvalidFrame)?;
-
 		let key = if index == 0 && observed.user_features[feature].is_object() {
 			"features.async_compaction.enabled".to_owned()
 		} else {
 			format!("features.{feature}")
 		};
+
 		self.write_native_default(observed, key, serde_json::json!(enabled)).await
 	}
 
@@ -239,6 +240,7 @@ fn mcp_startup(user: &Value, effective: &Value) -> Vec<(String, bool, Option<boo
 			if !app_link_settings::valid_identity(name) || !entry.is_object() {
 				return None;
 			}
+
 			let preference = catalog_readiness(&entry["startup_readiness"])?;
 			let effective = catalog_readiness(&effective[name]["startup_readiness"])?;
 

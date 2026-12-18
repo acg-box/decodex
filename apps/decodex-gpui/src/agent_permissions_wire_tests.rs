@@ -1,7 +1,6 @@
 //! Permission clicks cross the public socket; lost replies trigger reads, not retries.
 use std::thread::JoinHandle;
 
-use decodex_protocol::{AgentPermissionOutcome, AgentWorkItemDto};
 use futures_util::{SinkExt as _, StreamExt as _};
 use gpui::{
 	AppContext as _, TestAppContext,
@@ -11,16 +10,24 @@ use tempfile::TempDir;
 use tokio::net::UnixListener;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::shell::agent_surface::{
-	permissions::{
-		self, AgentActionDto, AgentDispatchStateDto, AgentPermissionState, AgentSnapshotDto,
-		AgentSnapshotResult, AgentSurface, AgentWorkStatusDto, ClientProfile, Context, Entity,
-		EntityId, IntoElement, Render, Window, WireText,
+use crate::{
+	shell::{
+		agent_surface::{
+			composer,
+			permissions::{
+				self, AgentActionDto, AgentDispatchStateDto, AgentPermissionState,
+				AgentSnapshotDto, AgentSnapshotResult, AgentSurface, AgentWorkStatusDto,
+				ClientProfile, Context, Entity, EntityId, IntoElement, Render, Window, WireText,
+			},
+			wire_test_support::{self, SERVER},
+		},
+		workspace_symbols::Symbol,
 	},
-	wire_test_support::{self, SERVER},
+	ui_theme::POPOVER_CONTENT_PADDING,
 };
 use decodex_protocol::{
-	AgentWorkKindDto, CURRENT_VERSION, ClientMessage, CommandPayload, QueryPayload,
+	AgentPermissionOutcome, AgentWorkItemDto, AgentWorkKindDto, CURRENT_VERSION, ClientMessage,
+	CommandPayload, ConversationReasoningEffort, HistoryText, PermissionMode, QueryPayload,
 	QueryResultEnvelope, QueryResultPayload, ServerId, ServerMessage,
 };
 
@@ -30,8 +37,8 @@ struct PermissionView {
 impl Render for PermissionView {
 	fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		gpui::div()
-			.w(gpui::px(super::super::composer::composer_menu_width(Some("permissions"))))
-			.p(gpui::px(crate::ui_theme::POPOVER_CONTENT_PADDING))
+			.w(gpui::px(composer::composer_menu_width(Some("permissions"))))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.child(self.surface.update(cx, |s, cx| s.permission_options(cx)))
 	}
 }
@@ -118,6 +125,7 @@ fn permission_click_sends_once_and_retains_unknown_after_lost_reply(cx: &mut Tes
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
 
 			s.profile = Some(profile);
+
 			s.refresh_composer_permissions(true, cx);
 		});
 
@@ -128,11 +136,10 @@ fn permission_click_sends_once_and_retains_unknown_after_lost_reply(cx: &mut Tes
 		w.resize(gpui::size(permissions::px(900.), permissions::px(700.)));
 		w.draw(cx).clear(cx);
 	});
-
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_current_frame);
-	assert!(visual.debug_bounds("permission-profiles-read").is_none());
 
+	assert!(visual.debug_bounds("permission-profiles-read").is_none());
 	assert!(
 		visual.debug_bounds("permission-profile-1").is_none(),
 		"policy-disabled profile must have no action"
@@ -176,34 +183,49 @@ fn permission_click_sends_once_and_retains_unknown_after_lost_reply(cx: &mut Tes
 fn permission_read_keeps_the_current_choice_and_menu_geometry(cx: &mut TestAppContext) {
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 		surface.update(cx, |s, _| {
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
+
 			s.permission_profiles.work = Some("root".into());
+
 			let mut state = available();
+
 			if let AgentPermissionState::Available { mode, .. } = &mut state {
-				*mode = Some(decodex_protocol::PermissionMode::ApproveForMe);
+				*mode = Some(PermissionMode::ApproveForMe);
 			}
+
 			s.permission_profiles.state = Some(state);
 			s.permission_profiles.reviewed = true;
 		});
+
 		PermissionView { surface }
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let before = visual.debug_bounds("permission-choice-1").unwrap();
 	let row = visual.debug_bounds("permission-choice-0").unwrap();
 	let description = visual.debug_bounds("permission-description-0").unwrap();
+
 	assert_eq!(row.size.height, gpui::px(38.));
 	assert!(row.left() <= description.left() && description.right() <= row.right());
 	assert!(row.top() < description.top() && description.bottom() < row.bottom());
 	assert_eq!(description.size.height, gpui::px(14.), "the short description fits one line");
+
 	let surface = view.read_with(visual, |v, _| v.surface.clone());
+
 	surface.update(visual, |s, cx| {
 		s.begin_permission_read("root", false);
+
 		assert_eq!(s.permission_label(), "Approve for me");
+
 		cx.notify();
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert_eq!(visual.debug_bounds("permission-choice-1"), Some(before));
 	assert!(visual.debug_bounds("permission-profiles-read").is_none());
 }
@@ -212,17 +234,24 @@ fn permission_read_keeps_the_current_choice_and_menu_geometry(cx: &mut TestAppCo
 fn dormant_conversation_keeps_choices_without_a_connect_action(cx: &mut TestAppContext) {
 	let (_view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, _| {
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
+
 			s.permission_profiles.work = Some("root".into());
 			s.permission_profiles.state = Some(AgentPermissionState::NotConnected);
+
 			assert_eq!(s.permission_label(), "Permissions");
 		});
+
 		PermissionView { surface }
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("permission-profiles-read").is_none());
 	assert!(visual.debug_bounds("permission-connect").is_none());
+
 	for id in
 		["permission-choice-0", "permission-choice-1", "permission-choice-2", "permission-choice-3"]
 	{
@@ -232,27 +261,35 @@ fn dormant_conversation_keeps_choices_without_a_connect_action(cx: &mut TestAppC
 
 #[gpui::test]
 fn dormant_permission_choice_is_local_and_carried_by_the_next_message(cx: &mut TestAppContext) {
-	use decodex_protocol::PermissionMode;
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 		surface.update(cx, |s, cx| {
 			s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
+
 			s.permission_profiles.work = Some("root".into());
 			s.permission_profiles.state = Some(AgentPermissionState::NotConnected);
+
 			s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
 		});
+
 		PermissionView { surface }
 	});
 	let surface = view.read_with(visual, |view, _| view.surface.clone());
+
 	for (selector, expected) in [
 		("permission-choice-0", PermissionMode::ReadOnly),
 		("permission-choice-2", PermissionMode::ApproveForMe),
 	] {
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let choice = visual.debug_bounds(selector).unwrap().center();
+
 		visual.simulate_click(choice, Default::default());
 		visual.run_until_parked();
+
 		surface.read_with(visual, |s, cx| {
 			assert!(matches!(
 				s.permission_profiles.state,
@@ -264,14 +301,16 @@ fn dormant_permission_choice_is_local_and_carried_by_the_next_message(cx: &mut T
 			);
 			assert_eq!(s.permission_label(), expected.label());
 			assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+
 			let action = s.configured_send(
 				EntityId::new("root").unwrap(),
-				decodex_protocol::HistoryText::new("Continue").unwrap(),
+				HistoryText::new("Continue").unwrap(),
 				vec![],
 			);
 			let AgentActionDto::SendConfigured { execution, .. } = action else {
 				panic!("configured send")
 			};
+
 			assert_eq!(execution.permission_mode, Some(expected));
 			assert!(
 				execution.model.is_none()
@@ -292,13 +331,14 @@ fn dormant_permission_choice_is_local_and_carried_by_the_next_message(cx: &mut T
 
 #[gpui::test]
 fn permission_shields_distinguish_modes_without_using_other_agents_state(cx: &mut TestAppContext) {
-	use crate::shell::workspace_symbols::Symbol;
-	use decodex_protocol::PermissionMode;
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		s.new_work_conversation(cx);
+
 		for mode in PermissionMode::ALL {
 			s.choose_permission_mode(mode, cx);
+
 			assert!(matches!(
 				(mode, s.permission_symbol()),
 				(PermissionMode::AskForApproval, Symbol::Shield)
@@ -307,10 +347,13 @@ fn permission_shields_distinguish_modes_without_using_other_agents_state(cx: &mu
 					| (PermissionMode::ReadOnly, Symbol::ShieldLock)
 			));
 		}
+
 		s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
 		s.open_page("root", cx);
+
 		s.permission_profiles.work = Some("other-agent".into());
 		s.permission_profiles.state = Some(available());
+
 		assert!(matches!(s.permission_symbol(), Symbol::Shield));
 	});
 }
@@ -318,28 +361,44 @@ fn permission_shields_distinguish_modes_without_using_other_agents_state(cx: &mu
 #[gpui::test]
 fn independent_agent_permissions_follow_the_composer_and_new_draft(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		let mut snapshot = snapshot();
 		let mut lead = work();
+
 		lead.id = "lead".into();
 		lead.codex_thread_id = Some("lead-thread".into());
+
 		snapshot.work_items.push(lead);
 		s.apply_result(Ok(AgentSnapshotResult::Available(snapshot)));
+
 		s.composer_manager = Some("lead".into());
 		s.selected = Some("lead".into());
+
 		assert_eq!(s.permission_owner().as_deref(), Some("lead"));
+
 		s.permission_profiles.work = Some("root".into());
 		s.permission_profiles.state = Some(available());
+
 		assert_eq!(s.permission_label(), "Permissions", "another Agent's facts are not current");
-		s.permission_mode = decodex_protocol::PermissionMode::FullAccess;
+
+		s.permission_mode = PermissionMode::FullAccess;
+
 		s.new_work_conversation(cx);
+
 		assert!(s.permission_owner().is_none());
 		assert_eq!(s.creation_permission_mode(), decodex_protocol::PermissionMode::AskForApproval);
-		s.choose_permission_mode(decodex_protocol::PermissionMode::ApproveForMe, cx);
+
+		s.choose_permission_mode(PermissionMode::ApproveForMe, cx);
+
 		assert_eq!(s.permission_label(), "Approve for me");
+
 		s.open_page("lead", cx);
+
 		assert_eq!(s.permission_owner().as_deref(), Some("lead"));
+
 		s.new_work_conversation(cx);
+
 		assert_eq!(s.permission_label(), "Approve for me", "reopening retains the draft choice");
 	});
 }
@@ -476,16 +535,18 @@ fn ordinary_refresh_keeps_permission_read_and_unknown_selection(cx: &mut TestApp
 		surface.update(cx, |s, cx| {
 			if saving {
 				s.draft_profiles.execution.change("root".into(), |choice| {
-					choice.permission_mode = Some(decodex_protocol::PermissionMode::ReadOnly);
-					choice.reasoning_effort =
-						Some(decodex_protocol::ConversationReasoningEffort::High);
+					choice.permission_mode = Some(PermissionMode::ReadOnly);
+					choice.reasoning_effort = Some(ConversationReasoningEffort::High);
 				});
 			}
+
 			s.update_permission_profiles("root".into(), selection, None, cx);
 
 			assert!(s.permission_profiles.task.is_some());
+
 			if saving {
 				let next = s.draft_profiles.execution.choice("root");
+
 				assert!(next.permission_mode.is_none(), "a live choice supersedes the dormant one");
 				assert!(next.reasoning_effort.is_some(), "other next-message choices are retained");
 			}

@@ -14,6 +14,7 @@ use crate::shell::agent_surface::model_settings::{
 	ConversationModel, ConversationReasoningEffort, Entity, Panel, Render, Window, WireText,
 };
 use crate::shell::agent_surface::{
+	drafts::tests,
 	model_settings::{
 		self, AgentModelSettingsResult, AgentSnapshotDto, AgentSurface, AgentWorkItemDto, Context,
 		EntityId, IntoElement,
@@ -22,7 +23,9 @@ use crate::shell::agent_surface::{
 };
 use decodex_protocol::{
 	AgentActionDto, AgentCapabilitiesResult, AgentModelDto, AgentWorkKindDto, CURRENT_VERSION,
-	ClientMessage, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId, ServerMessage,
+	ClientMessage, ConversationWorkingDirectory, HistoryText, InitialModelCatalogResult,
+	InitialModelDefaults, QueryPayload, QueryResultEnvelope, QueryResultPayload, ServerId,
+	ServerMessage,
 };
 
 struct SettingsView {
@@ -99,19 +102,26 @@ fn repeated_model_observations_only_invalidate_changed_values() {
 #[gpui::test]
 fn restored_topic_reads_its_last_model_without_replacing_the_draft(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		let mut snapshot = snapshot();
+
 		snapshot.work_items[0].codex_thread_id = None;
+
 		let mut topic = work();
+
 		topic.id = "topic".into();
 		topic.codex_thread_id = Some("topic-thread".into());
-		snapshot.work_items.push(topic);
-		s.selected = Some("topic".into());
-		s.composer.update(cx, |input, cx| input.set_content("Keep my draft", cx));
 
+		snapshot.work_items.push(topic);
+
+		s.selected = Some("topic".into());
+
+		s.composer.update(cx, |input, cx| input.set_content("Keep my draft", cx));
 		s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(snapshot)), cx);
 
 		assert_eq!(s.composer_manager.as_deref(), Some("topic"));
+
 		s.model_settings.observe(
 			"topic".into(),
 			AgentModelSettingsResult::Available {
@@ -124,6 +134,7 @@ fn restored_topic_reads_its_last_model_without_replacing_the_draft(cx: &mut Test
 				service_tier: None,
 			},
 		);
+
 		assert_eq!(s.composer_model_label(cx), "last-used-model");
 		assert_eq!(s.composer.read(cx).content(), "Keep my draft");
 		assert!(s.submission.command.is_none());
@@ -136,6 +147,7 @@ fn missing_models_use_defaults_and_supported_conversations_keep_their_choices(
 ) {
 	for native_model in [None, Some("removed"), Some("latest-model")] {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.apply_refreshed_snapshot(Ok(AgentSnapshotResult::Available(snapshot())), cx);
 			s.cwd.update(cx, |input, cx| input.set_content("/tmp", cx));
@@ -152,6 +164,7 @@ fn missing_models_use_defaults_and_supported_conversations_keep_their_choices(
 					service_tier: None,
 				},
 			);
+
 			let model = ConversationModel::new("latest-model").unwrap();
 			let models = vec![AgentModelDto {
 				model: model.clone(),
@@ -167,38 +180,44 @@ fn missing_models_use_defaults_and_supported_conversations_keep_their_choices(
 				availability: None,
 				upgrade: None,
 			}];
-			s.capabilities = Some(AgentCapabilitiesResult::Available {
+
+			s.capabilities.value = Some(AgentCapabilitiesResult::Available {
 				models: models.clone(),
 				memory_enabled: None,
 			});
-			s.creation_defaults = Some(decodex_protocol::InitialModelCatalogResult::Available {
+			s.creation_defaults = Some(InitialModelCatalogResult::Available {
 				account_id: EntityId::new("account").unwrap(),
 				account_revision: 1,
-				working_directory: decodex_protocol::ConversationWorkingDirectory::new("/tmp")
-					.unwrap(),
+				working_directory: ConversationWorkingDirectory::new("/tmp").unwrap(),
 				models,
-				defaults: Some(Box::new(decodex_protocol::InitialModelDefaults {
+				defaults: Some(Box::new(InitialModelDefaults {
 					configured: Default::default(),
 					managed: Default::default(),
 					catalog_model: Some(model),
 				})),
 			});
+
 			assert_eq!(s.composer_needs_model_default(cx), native_model != Some("latest-model"));
+
 			s.apply_creation_defaults(cx);
+
 			assert_eq!(s.composer_model_label(cx), "Latest model");
 			assert!(!s.creation_defaults_need_refresh(cx));
+
 			let send = s.configured_send(
 				EntityId::new("root").unwrap(),
-				decodex_protocol::HistoryText::new("Continue").unwrap(),
+				HistoryText::new("Continue").unwrap(),
 				vec![],
 			);
 			let AgentActionDto::SendConfigured { execution, .. } = send else {
 				panic!("configured send")
 			};
+
 			assert_eq!(
 				execution.model.as_ref().map(|model| model.as_str()),
 				(native_model != Some("latest-model")).then_some("latest-model")
 			);
+
 			if native_model != Some("latest-model") {
 				assert_eq!(execution.reasoning_effort, Some(ConversationReasoningEffort::Medium));
 				assert_eq!(execution.service_tier, Some(decodex_protocol::ServiceTier::standard()));
@@ -208,6 +227,7 @@ fn missing_models_use_defaults_and_supported_conversations_keep_their_choices(
 					"supported old conversations keep native configuration"
 				);
 			}
+
 			assert_eq!(s.composer.read(cx).content(), "Keep my draft");
 			assert!(s.submission.command.is_none());
 		});
@@ -218,13 +238,18 @@ fn missing_models_use_defaults_and_supported_conversations_keep_their_choices(
 fn provider_recovery_uses_shared_button_without_confirmation_and_keeps_the_draft(
 	cx: &mut TestAppContext,
 ) {
-	let (_dir, profile, _) = crate::shell::agent_surface::drafts::tests::profiles();
+	let (_dir, profile, _) = tests::profiles();
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 	surface.update(visual, |s, cx| {
 		s.bind_drafts(Some(&profile), cx);
+
 		s.profile = Some(profile);
+
 		s.visual_workspace_fixture(cx);
+
 		let work = s.selected.clone().unwrap();
+
 		s.snapshot
 			.as_mut()
 			.unwrap()
@@ -233,6 +258,7 @@ fn provider_recovery_uses_shared_button_without_confirmation_and_keeps_the_draft
 			.find(|item| item.id == work)
 			.unwrap()
 			.codex_thread_id = Some("thread".into());
+
 		s.composer.update(cx, |input, cx| input.set_content("Unrelated unsent input", cx));
 		s.model_settings.observe(
 			work.clone(),
@@ -244,18 +270,26 @@ fn provider_recovery_uses_shared_button_without_confirmation_and_keeps_the_draft
 				current_model_provider: WireText::new("current").unwrap(),
 			},
 		);
+
 		assert!(s.selected_provider_mismatch().is_some());
+
 		cx.notify();
 	});
+
 	visual.run_until_parked();
 	visual.update(|window, cx| {
-		window.resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+		window.resize(gpui::size(gpui::px(1_200.), gpui::px(900.)));
 		window.draw(cx).clear(cx);
 	});
+
 	let button = visual.debug_bounds("provider-create-branch").expect("provider recovery action");
+
 	assert_eq!(button.size.height, gpui::px(crate::ui_theme::SETTINGS_CONTROL_HEIGHT));
+
 	let input = visual.debug_bounds("composer-blocked").unwrap();
+
 	assert!(input.contains(&button.center()), "Fork recovery belongs inside the input bar");
+
 	visual.simulate_click(button.center(), Default::default());
 	surface.update(visual, |s, _| {
 		assert_eq!(
@@ -267,17 +301,23 @@ fn provider_recovery_uses_shared_button_without_confirmation_and_keeps_the_draft
 	visual.update(|window, cx| {
 		window.draw(cx).clear(cx);
 	});
+
 	assert!(visual.debug_bounds("prompt-review-close").is_none(), "no second confirmation");
 	assert!(visual.debug_bounds("locked-branch-confirm").is_none());
 	assert!(
 		visual.debug_bounds("conversation-unavailable").is_none(),
 		"the Fork operation owns its status; do not repeat the provider banner"
 	);
+
 	let status = visual.debug_bounds("prompt-fork-progress").expect("inline Fork status");
+
 	assert!(input.contains(&status.center()), "Fork status stays inside the disabled input");
+
 	surface.update(visual, |s, cx| {
 		assert_eq!(s.composer.read(cx).content(), "Unrelated unsent input");
+
 		let work = s.selected.clone().unwrap();
+
 		s.snapshot
 			.as_mut()
 			.unwrap()
@@ -286,6 +326,7 @@ fn provider_recovery_uses_shared_button_without_confirmation_and_keeps_the_draft
 			.find(|item| item.id == work)
 			.unwrap()
 			.codex_thread_id = Some("replacement".into());
+
 		assert!(
 			s.selected_provider_mismatch().is_none(),
 			"never reuse a refusal for another conversation"
@@ -438,11 +479,13 @@ fn main_and_other_chats_keep_their_models_across_navigation_and_turn_changes(
 		}
 
 		s.new_work_conversation(cx);
+
 		assert_eq!(
 			s.composer_model_value(cx),
 			None,
 			"a new editor must not borrow the window just inspected"
 		);
+
 		s.select_composer_option("model", "fresh-model", cx);
 		s.select_composer_option("effort", "high", cx);
 
@@ -559,17 +602,25 @@ fn failed_refresh_keeps_the_same_threads_last_native_model(cx: &mut TestAppConte
 #[gpui::test]
 fn new_conversation_model_does_not_depend_on_a_cold_existing_root(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		s.apply_result(Ok(AgentSnapshotResult::Available(snapshot())));
 		s.model.update(cx, |input, cx| input.set_content("gpt-6.1-sol", cx));
 		s.model_settings.observe("root".into(), AgentModelSettingsResult::Unavailable);
 		s.new_work_conversation(cx);
+
 		assert_eq!(s.composer_model_value(cx), None);
+
 		s.select_composer_option("model", "fresh-model", cx);
+
 		assert_eq!(s.composer_model_label(cx), "fresh-model");
+
 		s.open_page("root", cx);
+
 		assert_eq!(s.composer_model_label(cx), "-");
+
 		s.new_work_conversation(cx);
+
 		assert_eq!(s.composer_model_value(cx).as_deref(), Some("fresh-model"));
 	});
 }
@@ -582,7 +633,7 @@ fn model_default_reasoning_has_the_same_value_in_new_and_existing_chats(cx: &mut
 		s.model.update(cx, |input, cx| input.set_content("native-model", cx));
 
 		s.creation_inherit_effort = true;
-		s.capabilities = Some(AgentCapabilitiesResult::Available {
+		s.capabilities.value = Some(AgentCapabilitiesResult::Available {
 			memory_enabled: None,
 			models: vec![AgentModelDto {
 				model: ConversationModel::new("native-model").unwrap(),
@@ -646,6 +697,7 @@ fn observed_settings_do_not_replace_newer_manual_intent(cx: &mut TestAppContext)
 
 	surface.update(cx, |s, cx| {
 		s.visual_workspace_fixture(cx);
+
 		s.snapshot
 			.as_mut()
 			.unwrap()
@@ -717,7 +769,7 @@ fn a_new_explicit_model_uses_its_own_capabilities_not_the_observed_model(cx: &mu
 			},
 		);
 
-		s.capabilities = Some(AgentCapabilitiesResult::Available {
+		s.capabilities.value = Some(AgentCapabilitiesResult::Available {
 			memory_enabled: None,
 			models: [
 				("old-native-model", ConversationReasoningEffort::High),
@@ -758,6 +810,7 @@ fn inspecting_a_worker_does_not_replace_the_composers_model_observation(cx: &mut
 
 	surface.update(cx, |s, cx| {
 		s.visual_workspace_fixture(cx);
+
 		s.snapshot
 			.as_mut()
 			.unwrap()
@@ -766,7 +819,6 @@ fn inspecting_a_worker_does_not_replace_the_composers_model_observation(cx: &mut
 			.find(|w| w.id == "agent")
 			.unwrap()
 			.codex_thread_id = Some("native-thread".into());
-
 		s.composer_manager = Some("agent".into());
 		s.selected = Some("worker".into());
 

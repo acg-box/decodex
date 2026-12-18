@@ -4,6 +4,7 @@
 #[path = "client_request.rs"] mod request_pages;
 
 use std::{
+	collections::HashSet,
 	fmt::{Debug, Display, Formatter},
 	io::ErrorKind,
 	sync::atomic::{AtomicBool, Ordering},
@@ -41,16 +42,18 @@ use crate::{
 	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoiceRequest, AgentVoiceSettingsResult,
 	AgentVoiceStatus, CURRENT_VERSION, ClientCommandId, ClientHello, ClientMessage,
 	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
-	CommandResultEnvelope, CorrelationId, DeferredCodexAccountSwitchDto, DictationRequest,
-	DictationStatus, DoctorReport, EntityId, EntityRevision, IdempotencyKey,
-	InitialModelCatalogRequest, InitialModelCatalogResult, MAX_AGENT_APP_UI_BYTES,
-	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS,
-	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
-	NativeAgentsResult, PrivateReviewDetailsResult, PromptDraft, PromptEditStatus,
-	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
-	PromptInputUploadStatus, ProtocolVersion, QueryEnvelope, QueryId, QueryPayload,
-	QueryResultPayload, ReceiptDisposition, Refusal, RefusalEnvelope, ResetCardDescriptorDto,
-	ResetCardInventoryResult, ResetCardOperationResult, ResultPayload, RetainedSessionConfig,
+	CommandResultEnvelope, ConversationMatches, ConversationSearchOptions, CorrelationId,
+	DeferredCodexAccountSwitchDto, DictationRequest, DictationStatus, DoctorReport, EntityId,
+	EntityRevision, IdempotencyKey, InitialModelCatalogRequest, InitialModelCatalogResult,
+	ItemContextRequest, ItemContextResult, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
+	MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+	MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus, NativeAgentsResult, NativeBoardPage,
+	NativeThreadCandidate, NativeThreadPage, PrivateReviewDetailsResult, PromptDraft,
+	PromptEditStatus, PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus,
+	PromptInputUpload, PromptInputUploadStatus, ProtocolVersion, QueryEnvelope, QueryId,
+	QueryPayload, QueryResultPayload, ReceiptDisposition, Refusal, RefusalEnvelope,
+	ResetCardDescriptorDto, ResetCardInventoryResult, ResetCardOperationResult,
+	ResourceOwnersRequest, ResourceOwnersResult, ResultPayload, RetainedSessionConfig,
 	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
 	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
@@ -124,6 +127,7 @@ impl ClientProfile {
 	pub fn load(root: &std::path::Path, selected: Option<&str>) -> Result<Self, ClientFailure> {
 		let paths = DecodexRoot::new(root).map_err(map_root_error)?.paths();
 		let config = DecodexClientConfig::load(&paths).map_err(map_config_error)?;
+
 		Self::from_config(paths, &config, selected)
 	}
 
@@ -134,6 +138,7 @@ impl ClientProfile {
 		let paths = root.paths();
 		let config =
 			DecodexClientConfig::load_or_initialize_local(&paths).map_err(map_config_error)?;
+
 		Self::from_config(paths, &config, None)
 	}
 
@@ -1320,33 +1325,41 @@ impl AgentClient {
 		&self,
 		cursor: Option<String>,
 		search: Option<String>,
-	) -> Result<Option<crate::NativeThreadPage>, ClientFailure> {
+	) -> Result<Option<NativeThreadPage>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let cursor =
 			cursor.map(WireText::new).transpose().map_err(|_| ClientFailure::ProtocolMalformed)?;
 		let search =
 			search.map(WireText::new).transpose().map_err(|_| ClientFailure::ProtocolMalformed)?;
+
 		self.native_catalog_page(QueryPayload::ListNativeThreads { cursor, search }).await
 	}
 
 	/// Read all pages before publishing the new sidebar membership.
-	pub async fn pinned_threads(&self) -> Result<Vec<crate::NativeThreadCandidate>, ClientFailure> {
+	pub async fn pinned_threads(&self) -> Result<Vec<NativeThreadCandidate>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let mut threads = Vec::new();
-		let mut seen = std::collections::HashSet::new();
+		let mut seen = HashSet::new();
 		let mut cursor = None;
+
 		loop {
 			let page = self
 				.native_catalog_page(QueryPayload::ListPinnedThreads { cursor })
 				.await?
 				.ok_or(ClientFailure::ProtocolDisconnected)?;
+
 			threads.extend(page.threads);
+
 			let Some(next) = page.next_cursor else {
 				return Ok(threads);
 			};
+
 			if !seen.insert(next.clone()) {
 				return Err(ClientFailure::ProtocolMalformed);
 			}
+
 			cursor = Some(WireText::new(next).map_err(|_| ClientFailure::ProtocolMalformed)?);
 		}
 	}
@@ -1354,7 +1367,7 @@ impl AgentClient {
 	async fn native_catalog_page(
 		&self,
 		query: QueryPayload,
-	) -> Result<Option<crate::NativeThreadPage>, ClientFailure> {
+	) -> Result<Option<NativeThreadPage>, ClientFailure> {
 		let transport = ResetCardClient {
 			profile: self.transport.profile.clone(),
 			timeout: NATIVE_CATALOG_TIMEOUT,
@@ -1363,7 +1376,9 @@ impl AgentClient {
 			time::timeout(transport.timeout, transport.query_inner("native-threads", query))
 				.await
 				.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::NativeThreads(page) => Ok(page),
 			_ => Err(ClientFailure::ProtocolMalformed),
@@ -1376,8 +1391,9 @@ impl AgentClient {
 		work_id: EntityId,
 		root: EntityId,
 		after: i64,
-	) -> Result<Option<crate::NativeBoardPage>, ClientFailure> {
+	) -> Result<Option<NativeBoardPage>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let response = time::timeout(
 			CLIENT_TIMEOUT,
 			self.transport.query_inner(
@@ -1387,7 +1403,9 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(response.socket).await;
+
 		match response.value {
 			QueryResultPayload::NativeBoard(page)
 				if page.as_ref().is_none_or(|p| p.root == root.as_str() && p.after >= after) =>
@@ -1768,7 +1786,7 @@ impl AgentClient {
 		thread_id: EntityId,
 		term: WireText,
 		cursor: Option<WireText>,
-	) -> Result<Option<crate::ConversationMatches>, ClientFailure> {
+	) -> Result<Option<ConversationMatches>, ClientFailure> {
 		self.search_conversation_with_options(work_id, thread_id, term, Default::default(), cursor)
 			.await
 	}
@@ -1779,10 +1797,11 @@ impl AgentClient {
 		work_id: EntityId,
 		thread_id: EntityId,
 		term: WireText,
-		options: crate::ConversationSearchOptions,
+		options: ConversationSearchOptions,
 		cursor: Option<WireText>,
-	) -> Result<Option<crate::ConversationMatches>, ClientFailure> {
+	) -> Result<Option<ConversationMatches>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let completed = time::timeout(
 			Duration::from_secs(30),
 			self.transport.query_inner(
@@ -1792,7 +1811,9 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::ConversationMatches(page) => Ok(page),
 			_ => Err(ClientFailure::ProtocolMalformed),
@@ -1802,9 +1823,10 @@ impl AgentClient {
 	/// Read a bounded native window around a known item without resuming it.
 	pub async fn item_context(
 		&self,
-		request: crate::ItemContextRequest,
-	) -> Result<crate::ItemContextResult, ClientFailure> {
+		request: ItemContextRequest,
+	) -> Result<ItemContextResult, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let completed = time::timeout(
 			Duration::from_secs(30),
 			self.transport.query_inner(
@@ -1814,13 +1836,16 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::ItemContext(result) => {
-				if matches!(&result, crate::ItemContextResult::Available { request: actual, .. } if actual != &request)
+				if matches!(&result, ItemContextResult::Available{ request: actual, .. } if actual != &request)
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
+
 				Ok(result)
 			},
 			_ => Err(ClientFailure::ProtocolMalformed),
@@ -1830,9 +1855,10 @@ impl AgentClient {
 	/// Read one page of native resource associations without creating an executor.
 	pub async fn resource_owners(
 		&self,
-		request: crate::ResourceOwnersRequest,
-	) -> Result<crate::ResourceOwnersResult, ClientFailure> {
+		request: ResourceOwnersRequest,
+	) -> Result<ResourceOwnersResult, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let completed = time::timeout(
 			Duration::from_secs(30),
 			self.transport.query_inner(
@@ -1842,13 +1868,16 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::ResourceOwners(result) => {
-				if matches!(&result, crate::ResourceOwnersResult::Available { request: actual, .. } if actual != &request)
+				if matches!(&result, ResourceOwnersResult::Available{ request: actual, .. } if actual != &request)
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
+
 				Ok(result)
 			},
 			_ => Err(ClientFailure::ProtocolMalformed),
@@ -2429,9 +2458,11 @@ impl AgentClient {
 		after: Option<i64>,
 	) -> Result<AgentScheduledFollowupResult, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		if after.is_some_and(|id| id <= 0) {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+
 		let completed = time::timeout(
 			CLIENT_TIMEOUT,
 			self.transport.query_inner(
@@ -2446,11 +2477,13 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
 
 		let QueryResultPayload::AgentScheduledFollowup(result) = completed.value else {
 			return Err(ClientFailure::ProtocolMalformed);
 		};
+
 		if let AgentScheduledFollowupResult::Available {
 			work_id: actual_work,
 			thread_id: actual_thread,
@@ -2468,7 +2501,9 @@ impl AgentClient {
 				}) {
 				return Err(ClientFailure::ProtocolMalformed);
 			}
+
 			let mut previous = after.unwrap_or(0);
+
 			for occurrence in occurrences {
 				if occurrence.occurrence_id <= previous
 					|| occurrence.due_at_micros <= 0
@@ -2477,6 +2512,7 @@ impl AgentClient {
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
+
 				previous = occurrence.occurrence_id;
 			}
 		}
@@ -2501,6 +2537,7 @@ impl AgentClient {
 		if !schedule.is_valid() {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+
 		self.read_automation_history(before, Some(schedule)).await
 	}
 
@@ -2510,9 +2547,11 @@ impl AgentClient {
 		schedule: Option<AgentAutomationSchedule>,
 	) -> Result<AgentAutomationHistoryResult, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		if before.is_some_and(|id| id <= 0) {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+
 		let payload = match &schedule {
 			Some(schedule) => QueryPayload::GetAgentAutomationScheduleHistory {
 				schedule: schedule.clone(),
@@ -2526,11 +2565,13 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
 
 		let QueryResultPayload::AgentAutomationHistory(result) = completed.value else {
 			return Err(ClientFailure::ProtocolMalformed);
 		};
+
 		if let AgentAutomationHistoryResult::Available { runs, next_before } = &result {
 			if runs.len() > MAX_AUTOMATION_HISTORY_RUNS
 				|| next_before.is_some_and(|id| {
@@ -2538,9 +2579,12 @@ impl AgentClient {
 				}) {
 				return Err(ClientFailure::ProtocolMalformed);
 			}
+
 			let mut upper = before;
+
 			for run in runs {
 				let occurrence = &run.occurrence;
+
 				if occurrence.occurrence_id <= 0
 					|| upper.is_some_and(|id| occurrence.occurrence_id >= id)
 					|| occurrence.due_at_micros <= 0
@@ -2551,6 +2595,7 @@ impl AgentClient {
 					}) {
 					return Err(ClientFailure::ProtocolMalformed);
 				}
+
 				upper = Some(occurrence.occurrence_id);
 			}
 		}
@@ -3763,6 +3808,7 @@ impl AccountClient {
 		&self,
 	) -> Result<Option<DeferredCodexAccountSwitchDto>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let completed = time::timeout(
 			CLIENT_TIMEOUT,
 			self.transport.query_inner(
@@ -3772,7 +3818,9 @@ impl AccountClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::DeferredCodexAccountSwitch(result) => Ok(result),
 			_ => Err(ClientFailure::ProtocolMalformed),

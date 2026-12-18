@@ -1,12 +1,12 @@
 //! Closed fences, asynchronous image presentation, literal fallback and original source copy.
 use std::{mem, sync::Arc};
 
-use gpui::{Modifiers, Render, ScrollDelta, ScrollEvent, TestAppContext};
+use gpui::{Context, Modifiers, Render, ScrollDelta, ScrollEvent, TestAppContext};
 
 use crate::{
 	shell::agent_surface::markdown::{
 		self, Kind, Node, NodeContent, mermaid,
-		mermaid_view::{Context, IntoElement, Window},
+		mermaid_view::{IntoElement, Window},
 	},
 	ui_theme::{
 		ColorScheme, ColorTheme,

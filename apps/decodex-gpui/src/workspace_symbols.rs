@@ -6,7 +6,8 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gpui::{
-	self, AnyElement, App, ElementId, PathBuilder, RenderOnce, Transformation, Window,
+	self, AnyElement, App, Div, ElementId, Hsla, PathBuilder, RenderOnce, Svg, Transformation,
+	Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 	},
@@ -295,11 +296,7 @@ impl RenderOnce for SymbolIcon {
 	}
 }
 
-pub(super) fn icon_with_color(
-	symbol: Symbol,
-	size: f32,
-	color: impl Into<gpui::Hsla>,
-) -> gpui::Svg {
+pub(super) fn icon_with_color(symbol: Symbol, size: f32, color: impl Into<Hsla>) -> Svg {
 	gpui::svg()
 		.data(TEMPLATES[symbol as usize].as_bytes())
 		.text_color(color)
@@ -321,12 +318,12 @@ pub(super) fn disclosure_chevron(id: impl Into<ElementId>, expanded: bool) -> Di
 	DisclosureChevron { id: id.into(), expanded }
 }
 
-pub(crate) fn process_chevron(id: impl Into<ElementId>, expanded: bool) -> ProcessChevron {
-	ProcessChevron { id: id.into(), expanded }
-}
-
 pub(super) fn panel_expansion(id: &'static str, expanded: bool) -> PanelExpansion {
 	PanelExpansion { id, expanded }
+}
+
+pub(crate) fn process_chevron(id: impl Into<ElementId>, expanded: bool) -> ProcessChevron {
+	ProcessChevron { id: id.into(), expanded }
 }
 
 pub(crate) fn icon_sized(symbol: Symbol, size: f32) -> AnyElement {
@@ -334,7 +331,7 @@ pub(crate) fn icon_sized(symbol: Symbol, size: f32) -> AnyElement {
 }
 
 /// Reserve one selection slot so a check never shifts its menu label.
-pub(crate) fn menu_check(selected: bool) -> gpui::Div {
+pub(crate) fn menu_check(selected: bool) -> Div {
 	gpui::div()
 		.size(gpui::px(16.))
 		.flex_none()

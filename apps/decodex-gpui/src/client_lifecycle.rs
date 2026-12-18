@@ -15,7 +15,11 @@ use std::{
 };
 
 use tokio::{
-	sync::{Notify, mpsc},
+	sync::{
+		Notify, mpsc,
+		mpsc::{UnboundedReceiver, UnboundedSender},
+		watch::Receiver,
+	},
 	time,
 };
 
@@ -26,6 +30,7 @@ use crate::{
 		CacheAuthority, CacheError, CacheLimits, ClientCache, GenerationInspection,
 		ObjectCertainty, ObjectInput,
 	},
+	component_runtime::Snapshot,
 	conversations::{ConversationDispatch, ConversationRouteOutcome, Conversations},
 	desktop_settings::{
 		DesktopSettingsController, DesktopSettingsDispatch, DesktopSettingsRouteOutcome,
@@ -54,14 +59,6 @@ const PRODUCTION_CACHE_OBJECTS: usize = 2_048;
 const PRODUCTION_CACHE_GENERATIONS: usize = 16;
 const CLIENT_CACHE_SCHEMA_GENERATION: u64 = 1;
 const HISTORY_PAGE_CACHE_SCHEMA_GENERATION: u32 = 1;
-
-pub(crate) enum ServiceStartup {
-	Connecting,
-	Preparing {
-		failed: bool,
-		updates: tokio::sync::watch::Receiver<crate::component_runtime::Snapshot>,
-	},
-}
 
 pub(crate) trait LocalServiceLauncher: Send + Sync {
 	fn start(&mut self) -> ServiceStartup;
@@ -97,6 +94,11 @@ trait LifecycleIo {
 		delay: Duration,
 		cancellation: &LifecycleCancellation,
 	) -> Result<(), RetainedSessionFailure>;
+}
+
+pub(crate) enum ServiceStartup {
+	Connecting,
+	Preparing { failed: bool, updates: Receiver<Snapshot> },
 }
 
 /// State rendered by the later shell without exposing transport or cache internals.
@@ -254,7 +256,7 @@ pub(crate) struct ClientLifecycle {
 	quarantine: Option<Quarantine>,
 	connection_generation: u64,
 	view: ConnectionView,
-	view_observer: Option<mpsc::UnboundedSender<ConnectionView>>,
+	view_observer: Option<UnboundedSender<ConnectionView>>,
 	first_online: Option<Box<dyn FnOnce(u64) + Send>>,
 	cancellation: LifecycleCancellation,
 	service_launcher: Option<Box<dyn LocalServiceLauncher>>,
@@ -347,7 +349,7 @@ impl ClientLifecycle {
 	}
 
 	/// Observe every subsequent shell-facing state transition from one bounded run.
-	pub(crate) fn observe_views(&mut self) -> mpsc::UnboundedReceiver<ConnectionView> {
+	pub(crate) fn observe_views(&mut self) -> UnboundedReceiver<ConnectionView> {
 		let (sender, receiver) = mpsc::unbounded_channel();
 		let _ = sender.send(self.view());
 
@@ -401,14 +403,17 @@ impl ClientLifecycle {
 			self.service_launcher.as_mut().map(|launcher| launcher.start())
 		{
 			let view = ConnectionView::PreparingComponents { failed };
+
 			if self.view != view {
 				self.set_view(view);
 			}
+
 			tokio::select! {
 				() = self.cancellation.cancelled() => return false,
 				change = updates.changed() => if change.is_err() { return false; },
 			}
 		}
+
 		true
 	}
 
@@ -446,10 +451,10 @@ impl ClientLifecycle {
 
 					let local_endpoint =
 						failure == RetainedSessionFailure::LocalEndpointUnavailable;
+
 					if local_endpoint && !self.start_local_service().await {
 						return self.finish_shutdown().await;
 					}
-
 					if !self.retry(io, attempt, generation, local_endpoint).await {
 						return self.retry_terminal(attempt);
 					}
@@ -1175,11 +1180,13 @@ impl ClientLifecycle {
 		{
 			Some(bound) if local_endpoint => tokio::select! {
 				biased;
+
 				() = bound.notified() => !self.cancellation.is_cancelled(),
 				result = backoff => result.is_ok(),
 			},
 			_ => backoff.await.is_ok(),
 		};
+
 		proceed && self.ensure_generation(generation).is_ok()
 	}
 
@@ -1217,10 +1224,12 @@ impl ClientLifecycle {
 	fn set_view(&mut self, view: ConnectionView) {
 		if let ConnectionView::Online { generation, .. } = view {
 			crate::startup_once!("service-online");
+
 			if let Some(callback) = self.first_online.take() {
 				callback(generation);
 			}
 		}
+
 		self.view = view;
 
 		if let Some(observer) = &self.view_observer {

@@ -2,7 +2,7 @@
 
 use rusqlite::{self, Connection, TransactionBehavior};
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError, error};
 
 /// Complete persistent desktop settings projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,7 +32,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 			let current = read_desktop_settings(&transaction)?;
 
 			if current.revision != expected_revision {
@@ -54,7 +54,7 @@ impl SqliteStore {
 					 WHERE singleton = 1 AND revision = ?3",
 					rusqlite::params![auto_activate_quota, revision, expected_revision],
 				)
-				.map_err(sqlite_error)?;
+				.map_err(error::sqlite_error)?;
 
 			if changed != 1 {
 				return Err(StoreError::RevisionConflict {
@@ -64,7 +64,7 @@ impl SqliteStore {
 				});
 			}
 
-			transaction.commit().map_err(sqlite_error)?;
+			transaction.commit().map_err(error::sqlite_error)?;
 
 			Ok(DesktopSettings { auto_activate_quota, revision })
 		})
@@ -79,7 +79,7 @@ fn read_desktop_settings(connection: &Connection) -> Result<DesktopSettings, Sto
 			[],
 			|row| Ok(DesktopSettings { auto_activate_quota: row.get(0)?, revision: row.get(1)? }),
 		)
-		.map_err(sqlite_error)?)
+		.map_err(error::sqlite_error)?)
 }
 
 #[cfg(test)]
@@ -92,17 +92,23 @@ mod tests {
 		let path = directory.path().join("decodex.sqlite3");
 		let store = SqliteStore::open_test(&path).expect("initialize store");
 		let initial = store.read_desktop_settings().await.expect("default settings");
+
 		assert!(initial.auto_activate_quota);
+
 		let changed =
 			store.set_desktop_settings(initial.revision, false).await.expect("disable activation");
+
 		assert_eq!(changed.revision, initial.revision + 1);
 		assert!(!changed.auto_activate_quota);
 		assert!(matches!(
 			store.set_desktop_settings(initial.revision, true).await,
 			Err(StoreError::RevisionConflict { expected: Some(1), actual: Some(2), .. })
 		));
+
 		drop(store);
+
 		let reopened = SqliteStore::open_test(&path).expect("reopen store");
+
 		assert_eq!(reopened.read_desktop_settings().await.expect("persisted settings"), changed);
 	}
 }

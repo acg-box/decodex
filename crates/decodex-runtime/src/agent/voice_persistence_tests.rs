@@ -98,6 +98,7 @@ async fn closing_silent_voice_discards_the_call_and_whitespace_transcripts() {
 #[tokio::test]
 async fn call_timing_survives_reopen_and_late_speech_stays_readable() {
 	let (mut agent, mut sent, directory, _database) = fixture().await;
+
 	agent
 		.store
 		.record_agent_voice_transcript(
@@ -109,11 +110,13 @@ async fn call_timing_survives_reopen_and_late_speech_stays_readable() {
 		)
 		.await
 		.unwrap();
+
 	assert!(
 		agent.store.agent_voice_presentations("root".into()).await.unwrap()[0]
 			.duration_ms
 			.is_none()
 	);
+
 	agent
 		.voice_event(&ServerEvent::Notification {
 			method: "thread/realtime/closed".into(),
@@ -121,11 +124,14 @@ async fn call_timing_survives_reopen_and_late_speech_stays_readable() {
 		})
 		.await
 		.unwrap();
+
 	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("state")).unwrap();
 	let reopened = SqliteStore::open(&root.paths()).unwrap();
 	let call = reopened.agent_voice_presentations("root".into()).await.unwrap().remove(0);
+
 	assert_eq!(call.session, "voice");
 	assert!(call.duration_ms.is_some());
+
 	reopened
 		.record_agent_voice_transcript(
 			"voice".into(),
@@ -136,15 +142,18 @@ async fn call_timing_survives_reopen_and_late_speech_stays_readable() {
 		)
 		.await
 		.unwrap();
+
 	let (history, _) = reopened.read_agent_transcript("root".into(), None, 100).await.unwrap();
 	let speech = history
 		.iter()
 		.filter(|event| matches!(event.event_kind.as_str(), "voice_user" | "voice_assistant"))
 		.map(|event| {
 			let value: Value = serde_json::from_str(&event.payload).unwrap();
+
 			value["text"].as_str().unwrap().to_owned()
 		})
 		.collect::<Vec<_>>();
+
 	assert_eq!(speech, ["Discuss the divider", "Use the existing steps divider."]);
 	assert!(sent.try_recv().is_err(), "reading call metadata cannot submit native input");
 }

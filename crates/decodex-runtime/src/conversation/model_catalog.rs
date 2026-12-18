@@ -1,13 +1,15 @@
 //! One bounded account-bound metadata process, with the same owner as thread controls.
 use std::{
+	collections::HashSet,
 	sync::{Arc, Mutex},
 	time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use serde_json::Value;
 use tokio::{runtime::Handle, sync::oneshot, task, time};
 
 use crate::{
-	agent::AgentConfig,
+	agent::{AgentConfig, registration},
 	agent_capabilities::ModelCatalogPages,
 	conversation::{
 		self, AccountBinding, AccountId, AccountProcessCredential, AccountRefreshCallback,
@@ -21,21 +23,24 @@ use decodex_codex::app_server_client::NativeExecutionDefaults;
 use decodex_protocol::{
 	AgentModelDto, ConversationReasoningEffort, ConversationWorkingDirectory, EntityId,
 	InitialExecutionDefaults, InitialModelCatalogRequest, InitialModelCatalogResult,
-	InitialModelDefaults, ModelCatalogPurpose, ServiceTier,
+	InitialModelDefaults, ModelCatalogPurpose, NativeThreadCandidate, ServiceTier,
 };
 
 pub(crate) struct StoredThread {
 	pub(crate) account: AccountId,
-	pub(crate) candidate: decodex_protocol::NativeThreadCandidate,
-	pub(crate) row: serde_json::Value,
+	pub(crate) candidate: NativeThreadCandidate,
+	pub(crate) row: Value,
 	pub(crate) config: Option<AgentConfig>,
 }
 
 impl ConversationRuntime {
-	pub(crate) async fn thread_metadata<T: Send + 'static>(
+	pub(crate) async fn thread_metadata<T>(
 		&self,
 		read: impl FnOnce(&mut AttestedProcessChild, &str) -> Option<T> + Send + 'static,
-	) -> Option<(EntityId, T)> {
+	) -> Option<(EntityId, T)>
+	where
+		T: Send + 'static,
+	{
 		let directory = super::effective_user_home(unsafe { libc::geteuid() }).ok()?;
 		let request = InitialModelCatalogRequest {
 			working_directory: ConversationWorkingDirectory::new(directory.to_str()?).ok()?,
@@ -43,6 +48,7 @@ impl ConversationRuntime {
 			account_id: None,
 		};
 		let _permit = self.inner.initial_catalog.clone().lock_owned().await;
+
 		self.discover_initial_metadata("native-threads", request, read)
 			.await
 			.map(|(account, _, _, value)| (account, value))
@@ -51,8 +57,8 @@ impl ConversationRuntime {
 	pub(crate) async fn offline_catalog_request(
 		&self,
 		method: &'static str,
-		params: serde_json::Value,
-	) -> Option<serde_json::Value> {
+		params: Value,
+	) -> Option<Value> {
 		self.thread_metadata(move |child, _| child.catalog_request(method, params))
 			.await
 			.map(|(_, value)| value)
@@ -64,18 +70,21 @@ impl ConversationRuntime {
 		need_settings: bool,
 	) -> Result<StoredThread, &'static str> {
 		const UNAVAILABLE: &str = "This conversation is unavailable in the current account.";
+
 		let thread = thread.to_owned();
 		let (account, (candidate, row, config)) = self
 			.thread_metadata(move |child, _| {
 				let deadline = Instant::now() + Duration::from_secs(12);
-				let mut seen = std::collections::HashSet::new();
+				let mut seen = HashSet::new();
 				let mut cursor = None;
+
 				while Instant::now() < deadline {
 					let raw = child.catalog_request(
 						"thread/list",
-						crate::agent::registration::list_params(cursor.as_deref(), None, 100),
+						registration::list_params(cursor.as_deref(), None, 100),
 					)?;
-					let page = crate::agent::registration::page(&raw)?;
+					let page = registration::page(&raw)?;
+
 					if let Some(candidate) =
 						page.threads.into_iter().find(|c| c.thread_id == thread)
 					{
@@ -84,23 +93,31 @@ impl ConversationRuntime {
 							serde_json::json!({"threadId":thread}),
 						)?;
 						let row = raw.get_mut("thread")?.take();
-						if crate::agent::registration::candidate(&row)?.thread_id != thread {
+
+						if registration::candidate(&row)?.thread_id != thread {
 							return None;
 						}
+
 						let config =
 							need_settings.then(|| stored_thread_config(child, &row)).transpose();
+
 						return Some((candidate, row, config));
 					}
+
 					let next = page.next_cursor?;
+
 					if !seen.insert(next.clone()) {
 						break;
 					}
+
 					cursor = Some(next);
 				}
+
 				None
 			})
 			.await
 			.ok_or(UNAVAILABLE)?;
+
 		Ok(StoredThread {
 			account: AccountId::new(account.as_str()).map_err(|_| UNAVAILABLE)?,
 			candidate,
@@ -303,14 +320,17 @@ impl ConversationRuntime {
 
 fn stored_thread_config(
 	child: &mut AttestedProcessChild,
-	row: &serde_json::Value,
+	row: &Value,
 ) -> Result<AgentConfig, &'static str> {
 	const DIRECTORY: &str =
 		"The first conversation needs an accessible working directory under your home directory.";
 	const MODEL: &str = "The conversation's model settings are unavailable in the current account.";
+
 	let cwd = ConversationWorkingDirectory::new(row["cwd"].as_str().ok_or(DIRECTORY)?)
 		.map_err(|_| DIRECTORY)?;
+
 	SelectedWorkingDirectory::acquire(cwd.as_str()).map_err(|()| DIRECTORY)?;
+
 	let model = match row["model"].as_str() {
 		Some(model) => decodex_protocol::ConversationModel::new(model).map_err(|_| MODEL)?,
 		None => {
@@ -318,6 +338,7 @@ fn stored_thread_config(
 			// native defaults without starting, resuming, or changing the thread.
 			let (_, defaults) =
 				read_initial_defaults(child, cwd.as_str(), || false).ok_or(MODEL)?;
+
 			defaults
 				.managed
 				.model
@@ -326,6 +347,7 @@ fn stored_thread_config(
 				.ok_or(MODEL)?
 		},
 	};
+
 	Ok(AgentConfig::with_optional_effort(
 		model.as_str().into(),
 		row["reasoningEffort"].as_str().map(str::to_owned),
@@ -412,7 +434,10 @@ fn read_initial_defaults(
 #[cfg(test)]
 mod tests {
 
-	use crate::{account_launch::process::tests, conversation::model_catalog};
+	use crate::{
+		account_launch::process::tests,
+		conversation::{self, model_catalog},
+	};
 	use decodex_codex::app_server_client::NativeExecutionDefaults;
 
 	#[test]
@@ -487,22 +512,28 @@ mod tests {
 	#[test]
 	fn stored_thread_bootstrap_uses_native_defaults_only_when_the_model_is_absent() {
 		let (_temp, mut child) = tests::ordinary_catalog_child("stored-thread-defaults");
-		let cwd = crate::conversation::effective_user_home(unsafe { libc::geteuid() }).unwrap();
+		let cwd = conversation::effective_user_home(unsafe { libc::geteuid() }).unwrap();
 		let stored = serde_json::json!({"cwd":cwd,"model":"thread-model","reasoningEffort":"low"});
 		let config = super::stored_thread_config(&mut child, &stored).unwrap();
+
 		assert_eq!(config.model, "thread-model");
 		assert_eq!(config.agent_effort.as_deref(), Some("low"));
+
 		let config =
 			super::stored_thread_config(&mut child, &serde_json::json!({"cwd":cwd})).unwrap();
+
 		assert_eq!(config.model, "managed-model");
 		assert_eq!(config.cwd.as_deref(), cwd.to_str());
 		assert!(config.agent_effort.is_none());
+
 		let unavailable = serde_json::json!({"cwd":"/","model":"thread-model"});
+
 		assert!(
 			super::stored_thread_config(&mut child, &unavailable)
 				.unwrap_err()
 				.contains("working directory")
 		);
+
 		child.shutdown().unwrap();
 	}
 

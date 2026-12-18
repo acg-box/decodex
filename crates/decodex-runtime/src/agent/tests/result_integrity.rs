@@ -1,13 +1,37 @@
 use crate::agent::tests::{self, ClientError, ServerEvent, Value, result_messages};
 
+#[test]
+fn completion_summary_excludes_nonfinal_and_unscoped_items() {
+	let turn = serde_json::json!({"status":"completed","itemsView":"summary","items":[
+		{"type":"agentMessage","id":"valid","text":"Legacy final"},
+		{"type":"agentMessage","id":"comment","phase":"commentary","text":"Progress"},
+		{"type":"agentMessage","id":"empty","phase":"final_answer","text":" "},
+		{"type":"agentMessage","phase":"final_answer","text":"Missing identity"}
+	]});
+
+	assert_eq!(result_messages::completion_summary(&turn).unwrap()["id"], "valid");
+
+	for (field, value) in [("status", "failed"), ("itemsView", "notLoaded")] {
+		let mut invalid = turn.clone();
+
+		invalid[field] = serde_json::json!(value);
+
+		assert!(result_messages::completion_summary(&invalid).is_none());
+	}
+}
+
 #[tokio::test]
 async fn native_answer_display_clears_streamed_and_completed_results() {
 	let (mut agent, mut sent, _directory) = tests::fixture().await;
+
 	agent.start_agent("agent", "Coordinate").await.unwrap();
+
 	while sent.try_recv().is_ok() {}
+
 	let item = serde_json::json!({"type":"agentMessage","id":"answer","phase":"final_answer",
 		"text":"RESTRICTED_ANSWER","moderation":{"moderated":true,"display":{
 			"version":1,"mode":"block","reason":{"kind":"cyber","trustedAccess":false}}}});
+
 	agent.observe_live_text("item/agentMessage/delta", &serde_json::json!({
 		"threadId":"opaque thread/1","turnId":"opaque turn/1","itemId":"answer","delta":"RESTRICTED_ANSWER"
 	})).await.unwrap();
@@ -20,6 +44,7 @@ async fn native_answer_display_clears_streamed_and_completed_results() {
 		)
 		.await
 		.unwrap();
+
 	assert!(
 		agent
 			.store
@@ -29,7 +54,9 @@ async fn native_answer_display_clears_streamed_and_completed_results() {
 			.iter()
 			.all(|row| row.text.is_empty())
 	);
+
 	let turn = serde_json::json!({"status":"completed","itemsView":"summary","items":[item]});
+
 	assert_eq!(result_messages::completion_summary(&turn).unwrap()["text"], "");
 	assert!(
 		!serde_json::to_string(&result_messages::collect(Some(&turn)))
@@ -73,26 +100,6 @@ async fn live_transport_saves_observed_timings_for_the_exact_completed_turn() {
 			.unwrap()
 			.is_empty()
 	);
-}
-
-#[test]
-fn completion_summary_excludes_nonfinal_and_unscoped_items() {
-	let turn = serde_json::json!({"status":"completed","itemsView":"summary","items":[
-		{"type":"agentMessage","id":"valid","text":"Legacy final"},
-		{"type":"agentMessage","id":"comment","phase":"commentary","text":"Progress"},
-		{"type":"agentMessage","id":"empty","phase":"final_answer","text":" "},
-		{"type":"agentMessage","phase":"final_answer","text":"Missing identity"}
-	]});
-
-	assert_eq!(result_messages::completion_summary(&turn).unwrap()["id"], "valid");
-
-	for (field, value) in [("status", "failed"), ("itemsView", "notLoaded")] {
-		let mut invalid = turn.clone();
-
-		invalid[field] = serde_json::json!(value);
-
-		assert!(result_messages::completion_summary(&invalid).is_none());
-	}
 }
 
 #[tokio::test]

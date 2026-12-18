@@ -78,6 +78,7 @@ mod macos {
 					);
 					let hit =
 						root.hitTest(point).is_some_and(|target| std::ptr::eq(&*target, &**view));
+
 					crate::frame_trace::titlebar_hit(index, hit);
 				}
 			}

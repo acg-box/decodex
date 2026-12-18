@@ -9,7 +9,7 @@ use gpui::{AnyElement, Bounds, Entity, InteractiveElement as _, Pixels, Render, 
 use crate::{
 	frame_trace,
 	shell::agent_surface::work_board::relations::{
-		AgentSurface, Context, Graph, IntoElement, ParentElement, Styled, mascot::Scene,
+		AgentSurface, Context, Graph, IntoElement, ParentElement, Styled, ui_cloudlet::Scene,
 		visibility::Link,
 	},
 	ui_layout,

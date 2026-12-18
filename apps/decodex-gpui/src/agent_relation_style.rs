@@ -1,5 +1,4 @@
 //! One visual grammar for graph edges. Line patterns denote relation types, not certainty.
-use crate::ui_motion::HoverHint as _;
 use gpui::{KeyDownEvent, Pixels, Point, Window};
 
 use crate::{
@@ -12,7 +11,7 @@ use crate::{
 		workspace_symbols,
 		workspace_symbols::Symbol,
 	},
-	ui_motion::SmoothControl,
+	ui_motion::{HoverHint as _, SmoothControl},
 	ui_theme::{self, ERROR, INFO, typography},
 };
 
@@ -320,11 +319,13 @@ mod tests {
 					),
 				};
 				let mut paints = Vec::new();
+
 				gpui::PaintedPath::new(path, 1., mask, gpui::white().into()).append_to(
 					&mut paints,
 					&mut Vec::new(),
 					&mut Vec::new(),
 				);
+
 				paints[0].bounds.size.map(|dimension| gpui::px(dimension.0))
 			};
 			let normal = size(1.);

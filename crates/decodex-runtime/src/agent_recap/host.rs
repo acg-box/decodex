@@ -4,7 +4,7 @@ use tokio::sync::watch::Receiver;
 use crate::{
 	agent_host::{AgentHost, AgentHostError},
 	agent_recap,
-	agent_usage_estimate::Source,
+	agent_usage_estimate::{self, Source},
 };
 use decodex_database::{AgentVoiceHistory, AgentVoiceHistoryRevision};
 use decodex_protocol::{AgentActionDto, EntityId, TaskRecapPhase, TaskRecapStatus};
@@ -109,7 +109,7 @@ impl AgentHost {
 
 		self.owned_timeline_source(&source.key.work, &source.key.thread)
 			.await
-			.is_some_and(|current| crate::agent_usage_estimate::same_owner(source, &current))
+			.is_some_and(|current| agent_usage_estimate::same_owner(source, &current))
 	}
 
 	async fn run_recap(
@@ -131,7 +131,6 @@ impl AgentHost {
 
 			let temporary =
 				source.client.start_temporary_structured(prepared.options).await.ok()?;
-
 			let latest = source.client.thread_latest_turn_id(&source.key.thread).await;
 
 			if *cancelled.borrow()

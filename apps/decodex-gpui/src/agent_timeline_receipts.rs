@@ -3,12 +3,15 @@ use std::collections::BTreeMap;
 
 use gpui::{AnyElement, Div, InteractiveElement};
 
-use crate::shell::{
-	agent_surface,
-	agent_surface::native_timeline::{
-		self, AgentHistoryResult, AgentSurface, AgentTimelineContent, AgentWorkItemDto, Context,
-		IntoElement, ParentElement, Styled, inputs, markdown,
+use crate::{
+	shell::{
+		agent_surface,
+		agent_surface::native_timeline::{
+			self, AgentHistoryResult, AgentSurface, AgentTimelineContent, AgentWorkItemDto,
+			Context, IntoElement, ParentElement, Styled, inputs, markdown,
+		},
 	},
+	ui_theme::MESSAGE_GAP,
 };
 use decodex_protocol::{AgentHistoryEntryDto, AgentHistorySourceDto, AgentTimelineEntry};
 
@@ -70,13 +73,13 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) -> Option<AnyElement> {
 		let mut rows = self.saved_input_rows(work, cx);
-
 		let Some((_, AgentHistoryResult::Available { .. })) =
 			self.history.as_ref().filter(|(id, _)| id == &work.id)
 		else {
 			rows.push(
 				agent_surface::muted("Delivery records unavailable. Retrying…").into_any_element(),
 			);
+
 			return Some(receipt_group(rows));
 		};
 		let saved = self.saved_delivery_entries(&work.id);
@@ -189,7 +192,7 @@ fn partial_replaced(
 
 fn receipt_group(rows: Vec<AnyElement>) -> AnyElement {
 	gpui::div()
-		.mt(gpui::px(crate::ui_theme::MESSAGE_GAP))
+		.mt(gpui::px(MESSAGE_GAP))
 		.flex()
 		.flex_col()
 		.gap_2()

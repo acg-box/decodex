@@ -1,6 +1,5 @@
 //! Sample the shared microphone's input level without retaining or sending audio.
 use gpui::Window;
-
 #[cfg(all(target_os = "macos", not(test)))]
 use {
 	super::{
@@ -31,7 +30,6 @@ pub(crate) struct MicrophoneTest {
 	#[cfg(test)]
 	pub(crate) updates: std::collections::VecDeque<MicrophoneTestUpdate>,
 }
-
 #[cfg(all(target_os = "macos", not(test)))]
 impl MicrophoneTest {
 	pub(crate) fn start(window: &Window, input: &str) -> Result<Self, &'static str> {
@@ -114,7 +112,6 @@ struct LevelCapture {
 	events: Receiver<Result<Arc<State>, &'static str>>,
 	state: Option<Arc<State>>,
 }
-
 #[cfg(all(target_os = "macos", not(test)))]
 impl LevelCapture {
 	fn start(device: u32) -> Result<Self, AudioError> {
@@ -133,7 +130,6 @@ impl LevelCapture {
 						} else {
 							error.message()
 						};
-
 						let _ = events.try_send(Err(message));
 
 						return;

@@ -22,8 +22,9 @@ use decodex_protocol::{
 	Sha256Digest, WireText,
 };
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 const CODEX_SWITCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SharedLoginReplacement {
@@ -161,7 +162,9 @@ impl AccountsController {
 
 	pub(crate) fn snapshot(&self) -> AccountsSnapshot {
 		let mut state = self.lock();
+
 		state.expire_codex_switch(Instant::now());
+
 		state.snapshot()
 	}
 
@@ -204,6 +207,7 @@ impl AccountsController {
 		if !state.accounts.iter().any(|account| &account.account_id == account_id) {
 			return Err(AccountInputError::AccountMissing);
 		}
+
 		state.queue_command(
 			CommandPayload::SwitchCodexAccount {
 				account_id: account_id.clone(),
@@ -224,9 +228,11 @@ impl AccountsController {
 		account_id: &EntityId,
 	) -> Result<(), AccountInputError> {
 		let mut state = self.lock();
+
 		if !state.accounts.iter().any(|account| &account.account_id == account_id) {
 			return Err(AccountInputError::AccountMissing);
 		}
+
 		let payload = match state.deferred_codex_switch.as_ref() {
 			Some(pending) if pending.state == DeferredCodexAccountSwitchState::Applying =>
 				return Err(AccountInputError::Busy),
@@ -246,9 +252,13 @@ impl AccountsController {
 			},
 			_ => CommandPayload::DeferCodexAccountSwitch { account_id: account_id.clone() },
 		};
+
 		state.queue_command(payload, None)?;
+
 		drop(state);
+
 		self.inner.notify.notify_one();
+
 		Ok(())
 	}
 
@@ -261,14 +271,17 @@ impl AccountsController {
 		current: Option<&EntityId>,
 	) -> Option<bool> {
 		let mut state = self.lock();
+
 		if state.session.as_ref().is_none_or(|session| session.generation != generation)
 			|| state.codex_switch_event != observed_event
 			|| state.switch_target().is_some()
 		{
 			return None;
 		}
+
 		let confirmed = state.unconfirmed_deferred_switch.as_ref().is_some_and(|request| {
 			let observed = pending.as_ref().and_then(Option::as_ref);
+
 			match request {
 				UnconfirmedDeferredSwitch::Requested { request_id, target } =>
 					observed.is_some_and(|request| {
@@ -279,21 +292,26 @@ impl AccountsController {
 						&& observed.is_none_or(|request| &request.request_id != request_id),
 			}
 		});
+
 		if confirmed {
 			state.unconfirmed_deferred_switch = None;
 			state.command = AccountCommandState::Accepted;
 		}
+
 		if let Some(pending) = pending
 			&& state.deferred_codex_switch != pending
 		{
 			state.deferred_codex_switch = pending;
+
 			return Some(true);
 		}
+
 		Some(confirmed)
 	}
 
 	pub(crate) fn cancel_shared_login_replacement(&self) {
 		let mut state = self.lock();
+
 		if state.replacement.take().is_some() {
 			state.command = AccountCommandState::Idle;
 		}
@@ -369,6 +387,7 @@ impl AccountsController {
 		state.confirmed_codex_account = None;
 		state.deferred_codex_switch = None;
 		state.codex_switch_event = None;
+
 		state.latch_in_flight_outcome_unknown();
 		state.reset_query();
 
@@ -402,6 +421,7 @@ impl AccountsController {
 		state.latch_in_flight_outcome_unknown();
 
 		state.codex_switch_deadline = None;
+
 		if state.pending_command.take().is_some()
 			&& state.command != AccountCommandState::OutcomeUnknown
 		{
@@ -519,6 +539,7 @@ impl AccountsController {
 				state.upsert_account((**account).clone());
 
 				state.routing = Some(routing.clone());
+
 				state.sort_accounts();
 			},
 			EventPayload::CodexAccountSwitched { account, .. }
@@ -526,7 +547,9 @@ impl AccountsController {
 					&& account.account_revision == event.entity_revision =>
 			{
 				state.upsert_account((**account).clone());
+
 				state.codex_switch_event = Some(event.cursor);
+
 				// A broadcast can be historical. A different account needs fresh
 				// sign-in readback even when its credential revision did not change.
 				if state
@@ -670,7 +693,9 @@ impl AccountsController {
 
 		let in_flight =
 			state.in_flight_command.take().expect("matching account command remains in flight");
+
 		state.codex_switch_deadline = None;
+
 		let (outcome, query_queued) = match result.outcome {
 			CommandOutcome::Succeeded => {
 				state.rejection = None;
@@ -720,6 +745,7 @@ impl AccountsController {
 						confirmation: confirmation.clone(),
 					});
 				}
+
 				state.rejection = match result.error.as_ref() {
 					Some(CommandError::AccountCommandRejected { rejection, .. }) =>
 						Some(*rejection),
@@ -764,11 +790,6 @@ struct InFlightQuery {
 struct InFlightCommand {
 	envelope: CommandEnvelope,
 	binding: SessionBinding,
-}
-
-enum UnconfirmedDeferredSwitch {
-	Requested { request_id: IdempotencyKey, target: EntityId },
-	Cancelled { request_id: IdempotencyKey },
 }
 
 struct State {
@@ -918,13 +939,13 @@ impl State {
 			// A background read started before the command may contain older account data.
 			self.reset_query();
 		}
-
 		if matches!(payload, CommandPayload::SwitchCodexAccount { .. }) {
 			self.confirmed_codex_account = None;
 		}
 		if codex_switch_target(&payload).is_some() {
 			self.codex_switch_deadline = Some(Instant::now() + CODEX_SWITCH_TIMEOUT);
 		}
+
 		self.pending_command = Some(CommandEnvelope {
 			version: CURRENT_VERSION,
 			client_command_id: identity.client_command_id,
@@ -968,6 +989,7 @@ impl State {
 					Some(UnconfirmedDeferredSwitch::Cancelled { request_id: request_id.clone() }),
 			_ => return AccountCommandState::OutcomeUnknown,
 		}
+
 		AccountCommandState::CodexSwitchUnconfirmed
 	}
 
@@ -998,6 +1020,7 @@ impl State {
 				{
 					account.credits = existing.credits.take();
 				}
+
 				*existing = account;
 			}
 		} else {
@@ -1054,6 +1077,7 @@ impl State {
 				&& result.entity_revision == Some(account.account_revision) =>
 			{
 				self.upsert_account((**account).clone());
+
 				self.codex_switch_success_alias = Some(account.alias.as_str().to_owned());
 				self.confirmed_codex_account = Some(ConfirmedCodexAccount {
 					account_id: account.account_id.clone(),
@@ -1070,6 +1094,7 @@ impl State {
 				&& pending.request_id == command.idempotency_key =>
 			{
 				self.deferred_codex_switch = Some(pending.clone());
+
 				true
 			},
 			(
@@ -1081,6 +1106,7 @@ impl State {
 				}) {
 					self.deferred_codex_switch = None;
 				}
+
 				true
 			},
 			(
@@ -1095,15 +1121,6 @@ impl State {
 			},
 			_ => false,
 		}
-	}
-}
-
-fn codex_switch_target(payload: &CommandPayload) -> Option<&EntityId> {
-	match payload {
-		CommandPayload::SwitchCodexAccount { account_id, .. }
-		| CommandPayload::DeferCodexAccountSwitch { account_id }
-		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => Some(account_id),
-		_ => None,
 	}
 }
 
@@ -1175,6 +1192,11 @@ impl AccountDispatch {
 	}
 }
 
+enum UnconfirmedDeferredSwitch {
+	Requested { request_id: IdempotencyKey, target: EntityId },
+	Cancelled { request_id: IdempotencyKey },
+}
+
 pub(crate) fn canonical_uuid_v4() -> Result<String, AccountInputError> {
 	let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed);
 	let nanos = SystemTime::now()
@@ -1214,6 +1236,15 @@ pub(crate) fn canonical_uuid_v4() -> Result<String, AccountInputError> {
 	))
 }
 
+fn codex_switch_target(payload: &CommandPayload) -> Option<&EntityId> {
+	match payload {
+		CommandPayload::SwitchCodexAccount { account_id, .. }
+		| CommandPayload::DeferCodexAccountSwitch { account_id }
+		| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => Some(account_id),
+		_ => None,
+	}
+}
+
 fn command_identity() -> Result<CommandIdentity, AccountInputError> {
 	let value = canonical_uuid_v4()?;
 
@@ -1229,6 +1260,9 @@ fn command_identity() -> Result<CommandIdentity, AccountInputError> {
 
 #[cfg(test)]
 mod tests {
+	#[cfg(test)] use std::time::Instant;
+
+	#[cfg(test)] use crate::accounts::AccountCommandState;
 	use crate::accounts::{
 		AccountDispatch, AccountDto, AccountInputError, AccountRouteOutcome,
 		AccountRoutingControlDto, AccountSelectionModeDto, AccountsController, AccountsLoadState,
@@ -1274,9 +1308,12 @@ mod tests {
 		let controller = AccountsController::production();
 		let server = server();
 		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
+
 		controller.bind_session(2, server.clone());
+
 		{
 			let mut state = controller.lock();
+
 			state.active = true;
 			state.load = AccountsLoadState::Ready;
 			state.accounts = vec![first.clone()];
@@ -1285,8 +1322,10 @@ mod tests {
 		controller.refresh_observed_accounts();
 
 		assert!(controller.snapshot().can_manage);
+
 		let dispatch = controller.try_take_dispatch(2, &server).expect("account list refresh");
 		let query = dispatch.query().expect("account list query");
+
 		assert!(matches!(query.payload, QueryPayload::ListAccounts));
 
 		controller.set_enabled(&first.account_id, false).unwrap();
@@ -1445,6 +1484,7 @@ mod tests {
 			.expect("ready account can switch Codex sign-in");
 
 		let pending = controller.snapshot();
+
 		assert!(pending.codex_switch_pending(&second.account_id));
 		assert!(!pending.codex_switch_pending(&first.account_id));
 		assert!(pending.confirmed_codex_account.is_none());
@@ -1460,8 +1500,8 @@ mod tests {
 		));
 
 		controller.command_sent(&dispatch);
-		assert!(controller.snapshot().codex_switch_pending(&second.account_id));
 
+		assert!(controller.snapshot().codex_switch_pending(&second.account_id));
 		assert_eq!(
 			controller.route_command_result(
 				2,
@@ -1491,14 +1531,20 @@ mod tests {
 			Some(second.alias.as_str())
 		);
 		assert!(!routed_snapshot.codex_switch_pending(&second.account_id));
+
 		let proof = routed_snapshot.confirmed_codex_account.unwrap();
+
 		assert_eq!(proof.account_id, second.account_id);
 		assert_eq!(proof.account_revision, second.account_revision);
 
 		controller.switch_codex_account(&first.account_id, None).expect("another switch can start");
+
 		assert!(controller.snapshot().codex_switch_pending(&first.account_id));
+
 		controller.session_ended(2);
+
 		let disconnected = controller.snapshot();
+
 		assert!(disconnected.confirmed_codex_account.is_none());
 		assert!(!disconnected.codex_switch_pending(&first.account_id));
 	}
@@ -1509,16 +1555,22 @@ mod tests {
 		let server = server();
 		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
 		let second = account("10000000-0000-4000-8000-000000000002", "Reserve", true, 7);
+
 		controller.bind_session(2, server.clone());
+
 		{
 			let mut state = controller.lock();
+
 			state.load = AccountsLoadState::Ready;
 			state.accounts = vec![first.clone(), second.clone()];
 		}
+
 		let accept = |dispatch: &AccountDispatch,
 		              pending: Option<DeferredCodexAccountSwitchDto>| {
 			controller.command_sent(dispatch);
+
 			let command = dispatch.command().unwrap();
+
 			assert_eq!(
 				controller.route_command_result(
 					2,
@@ -1539,23 +1591,28 @@ mod tests {
 		};
 		let defer = |account_id: &EntityId| {
 			controller.toggle_deferred_codex_account_switch(account_id).unwrap();
+
 			let dispatch = controller.try_take_dispatch(2, &server).unwrap();
 			let command = dispatch.command().unwrap();
+
 			assert!(matches!(
 				&command.payload,
 				CommandPayload::DeferCodexAccountSwitch { account_id: target } if target == account_id
 			));
+
 			let pending = DeferredCodexAccountSwitchDto {
 				request_id: command.idempotency_key.clone(),
 				account_id: account_id.clone(),
 				state: DeferredCodexAccountSwitchState::Waiting,
 			};
+
 			accept(&dispatch, Some(pending.clone()));
+
 			pending
 		};
-
 		let first_request = defer(&first.account_id);
 		let waiting = controller.snapshot();
+
 		assert_eq!(waiting.deferred_codex_switch, Some(first_request.clone()));
 		assert!(waiting.can_manage);
 		assert!(waiting.can_switch_codex);
@@ -1572,6 +1629,7 @@ mod tests {
 			state: DeferredCodexAccountSwitchState::Applying,
 			..second_request.clone()
 		};
+
 		assert_eq!(
 			controller.apply_deferred_codex_account_switch(2, None, Some(Some(applying)), None),
 			Some(true),
@@ -1581,44 +1639,51 @@ mod tests {
 			Err(AccountInputError::Busy),
 		);
 		assert!(controller.snapshot().can_manage);
+
 		controller.apply_deferred_codex_account_switch(
 			2,
 			None,
 			Some(Some(second_request.clone())),
 			None,
 		);
-
 		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+
 		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 		assert!(matches!(
 			&dispatch.command().unwrap().payload,
 			CommandPayload::CancelDeferredCodexAccountSwitch { account_id, request_id }
 				if account_id == &second.account_id && request_id == &second_request.request_id
 		));
 		assert_eq!(controller.apply_deferred_codex_account_switch(2, None, Some(None), None), None);
+
 		accept(&dispatch, None);
+
 		assert!(controller.snapshot().deferred_codex_switch.is_none());
 	}
 
 	#[test]
 	fn ambiguous_deferred_switch_keeps_readback_until_the_service_confirms_it() {
-		use super::AccountCommandState;
-
 		let controller = AccountsController::production();
 		let server = server();
 		let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
 		let second = account("10000000-0000-4000-8000-000000000002", "Reserve", true, 7);
+
 		controller.bind_session(2, server.clone());
+
 		{
 			let mut state = controller.lock();
+
 			state.load = AccountsLoadState::Ready;
 			state.accounts = vec![first.clone(), second.clone()];
 		}
+
 		let first_request = DeferredCodexAccountSwitchDto {
 			request_id: super::IdempotencyKey::new("earlier-request").unwrap(),
 			account_id: first.account_id.clone(),
 			state: DeferredCodexAccountSwitchState::Waiting,
 		};
+
 		controller.apply_deferred_codex_account_switch(
 			2,
 			None,
@@ -1626,8 +1691,11 @@ mod tests {
 			None,
 		);
 		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+
 		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 		controller.command_send_failed(&dispatch);
+
 		assert_eq!(controller.snapshot().command, AccountCommandState::CodexSwitchUnconfirmed);
 		assert_eq!(
 			controller.apply_deferred_codex_account_switch(
@@ -1645,6 +1713,7 @@ mod tests {
 			account_id: second.account_id.clone(),
 			state: DeferredCodexAccountSwitchState::Waiting,
 		};
+
 		assert_eq!(
 			controller.apply_deferred_codex_account_switch(
 				2,
@@ -1657,8 +1726,11 @@ mod tests {
 		assert_eq!(controller.snapshot().command, AccountCommandState::Accepted);
 
 		controller.toggle_deferred_codex_account_switch(&second.account_id).unwrap();
+
 		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 		controller.command_send_failed(&dispatch);
+
 		assert_eq!(
 			controller.apply_deferred_codex_account_switch(2, None, None, None),
 			Some(false)
@@ -1677,9 +1749,12 @@ mod tests {
 		let controller = AccountsController::production();
 		let server = server();
 		let target = account("10000000-0000-4000-8000-000000000002", "Reserve", true, 7);
+
 		controller.bind_session(2, server.clone());
+
 		{
 			let mut state = controller.lock();
+
 			state.load = AccountsLoadState::Ready;
 			state.accounts = vec![target.clone()];
 			state.routing = Some(AccountRoutingControlDto {
@@ -1688,11 +1763,15 @@ mod tests {
 				order: vec![target.account_id.clone()],
 			});
 		}
+
 		let confirmation = Sha256Digest::new("a".repeat(64)).unwrap();
 		let request = || {
 			controller.switch_codex_account(&target.account_id, None).unwrap();
+
 			let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 			controller.command_sent(&dispatch);
+
 			let command = dispatch.command().unwrap();
 			let reply = CommandResultEnvelope {
 				version: CURRENT_VERSION,
@@ -1707,24 +1786,31 @@ mod tests {
 					confirmation: confirmation.clone(),
 				}),
 			};
+
 			assert_eq!(
 				controller.route_command_result(2, &server, &reply),
 				AccountRouteOutcome::Fresh
 			);
 			assert!(controller.try_take_dispatch(2, &server).is_none());
+
 			controller.snapshot().replacement.unwrap()
 		};
-
 		let prompt = request();
+
 		assert_eq!(prompt.target, target.account_id);
 		assert_eq!(prompt.source_label.as_str(), "Old");
+
 		controller.cancel_shared_login_replacement();
+
 		assert!(controller.snapshot().replacement.is_none());
 		assert!(controller.try_take_dispatch(2, &server).is_none());
 
 		let prompt = request();
+
 		controller.switch_codex_account(&prompt.target, Some(prompt.confirmation)).unwrap();
+
 		let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 		assert!(
 			matches!(&dispatch.command().unwrap().payload, CommandPayload::SwitchCodexAccount { account_id, replace_shared_login: Some(proof) } if account_id == &target.account_id && proof == &confirmation)
 		);
@@ -1733,26 +1819,32 @@ mod tests {
 
 	#[test]
 	fn a_codex_switch_can_be_retried_after_missing_confirmation() {
-		use std::time::Instant;
-
 		for timed_out in [false, true] {
 			let controller = AccountsController::production();
 			let server = server();
 			let first = account("10000000-0000-4000-8000-000000000001", "Primary", true, 3);
 			let second = account("10000000-0000-4000-8000-000000000002", "Reserve", false, 7);
+
 			controller.bind_session(2, server.clone());
+
 			{
 				let mut state = controller.lock();
+
 				state.load = AccountsLoadState::Ready;
 				state.accounts = vec![first.clone(), second.clone()];
 			}
+
 			controller.switch_codex_account(&second.account_id, None).unwrap();
+
 			let dispatch = controller.try_take_dispatch(2, &server).unwrap();
+
 			controller.command_sent(&dispatch);
+
 			assert_eq!(
 				controller.switch_codex_account(&first.account_id, None),
 				Err(AccountInputError::Busy)
 			);
+
 			let command = dispatch.command().unwrap();
 			let mut result = CommandResultEnvelope {
 				version: CURRENT_VERSION,
@@ -1764,6 +1856,7 @@ mod tests {
 				payload: None,
 				error: None,
 			};
+
 			if timed_out {
 				controller.lock().expire_codex_switch(Instant::now() + super::CODEX_SWITCH_TIMEOUT);
 			} else {
@@ -1772,21 +1865,27 @@ mod tests {
 					AccountRouteOutcome::Fresh
 				);
 			}
+
 			let after = controller.snapshot();
+
 			assert_eq!(after.command, super::AccountCommandState::CodexSwitchUnconfirmed);
 			assert!(!after.codex_switch_pending(&second.account_id));
 			assert!(after.can_switch_codex);
 			assert!(after.confirmed_codex_account.is_none());
 
 			controller.switch_codex_account(&first.account_id, None).unwrap();
+
 			let retry = controller.try_take_dispatch(2, &server).unwrap();
+
 			controller.command_sent(&retry);
+
 			result.outcome = CommandOutcome::Succeeded;
 			result.entity_revision = Some(second.account_revision);
 			result.payload = Some(ResultPayload::CodexAccountSwitched {
 				account: Box::new(second.clone()),
 				projection_digest: Sha256Digest::new("a".repeat(64)).unwrap(),
 			});
+
 			assert_eq!(
 				controller.route_command_result(2, &server, &result),
 				AccountRouteOutcome::Unmatched

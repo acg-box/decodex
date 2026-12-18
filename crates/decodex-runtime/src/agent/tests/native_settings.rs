@@ -20,12 +20,17 @@ async fn board_default_respects_native_selection_at_start_and_cold_resume() {
 		)
 		.await;
 		let thread = "opaque thread/1";
+
 		agent.start_agent("agent", "Start").await.unwrap();
+
 		tests::complete(&mut agent, "agent").await;
+
 		agent.loaded_threads.clear();
+
 		let resume = agent.resume_observer_params(thread, true).await.unwrap();
 		let start =
 			iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "thread/start").unwrap();
+
 		for params in [&start["params"], &resume] {
 			assert_eq!(
 				params["config"]["features.multi_agent_v2.enabled"].as_bool(),

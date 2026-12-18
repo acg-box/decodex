@@ -7,15 +7,16 @@ pub use self::delivery::{DesktopMessage, DesktopMessageState};
 use std::{
 	collections::{BTreeMap, BTreeSet},
 	io::{self, Error, Write},
+	iter,
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
 	AgentAttachmentDto, AgentExecutionOverrides, AgentSteerIdentity, AgentTaskReferenceDto,
-	ConversationReasoningEffort, DesktopOrdinaryDraft, DesktopPromptEditDraft, EntityId,
-	IdempotencyKey, MAX_CLIENT_DRAFT_BYTES, PermissionMode, ServiceTier, WireText,
-	desktop_ordinary_drafts,
+	ConversationReasoningEffort, ConversationWorkingDirectory, DesktopOrdinaryDraft,
+	DesktopPromptEditDraft, EntityId, IdempotencyKey, MAX_CLIENT_DRAFT_BYTES, PermissionMode,
+	ServiceTier, WireText, desktop_ordinary_drafts,
 };
 
 /// Versioned local file payload, keyed by the exact client profile's opaque scope.
@@ -110,7 +111,7 @@ pub struct DesktopProfileDraft {
 	pub new_conversation_workspace: Option<EntityId>,
 	/// Working folder selections keyed by their unsent conversation identities.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub chat_folders: BTreeMap<String, crate::ConversationWorkingDirectory>,
+	pub chat_folders: BTreeMap<String, ConversationWorkingDirectory>,
 	/// Permission choice for the unsent independent Agent, separate from existing chats.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub new_conversation_permissions: Option<PermissionMode>,
@@ -148,15 +149,18 @@ impl DesktopProfileDraft {
 			})
 			.map(|(id, _)| id.clone())
 			.collect();
+
 		for draft in self.prompt_edits.values().filter(|draft| draft.work_id.as_str() == work) {
 			removed.extend(draft.confirmation_key.iter().cloned());
 			removed.extend(draft.pending_send.iter().map(|pending| pending.command_key.clone()));
 		}
+
 		let removed_pending = self
 			.pending
 			.as_ref()
 			.and_then(|pending| pending.owner.as_ref())
 			.is_some_and(|owner| owner.as_str() == work);
+
 		self.messages.retain(|id, _| !removed.contains(id));
 		self.unconfirmed_commands.retain(|id| !removed.contains(id));
 		self.prompt_edits.retain(|_, draft| draft.work_id.as_str() != work);
@@ -164,12 +168,15 @@ impl DesktopProfileDraft {
 		self.execution.remove(work);
 		self.chat_folders.remove(work);
 		self.questions.retain(|draft| draft.work_id.as_str() != work);
+
 		if self.composer.work_id.as_ref().is_some_and(|owner| owner.as_str() == work) {
 			self.composer = Default::default();
 		}
-		for composer in std::iter::once(&mut self.composer).chain(self.parked.values_mut()) {
+
+		for composer in iter::once(&mut self.composer).chain(self.parked.values_mut()) {
 			composer.references.retain(|reference| reference.work_id.as_str() != work);
 		}
+
 		if self
 			.pending
 			.as_ref()
@@ -473,16 +480,26 @@ pub(super) fn validate_text(text: &str) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
+	use std::collections::BTreeMap;
+
+	use crate::{
+		AgentAttachmentDto, AgentExecutionOverrides, AgentSteerIdentity, AgentTaskReferenceDto,
+		DesktopComposerDraft, DesktopCreationSetup, DesktopDraftDocument, DesktopPendingDraft,
+		DesktopProfileDraft, DesktopQuestionDraft, EntityId, WireText,
+	};
+
 	#[test]
 	fn deleted_conversation_drafts_do_not_return_after_storage_roundtrip() {
 		let mut document = super::DesktopDraftDocument::default();
 		let scope = "a".repeat(64);
 		let profile = document.profiles.entry(scope.clone()).or_default();
+
 		profile.composer = super::DesktopComposerDraft {
 			work_id: Some(crate::EntityId::new("deleted").unwrap()),
 			text: "Deleted draft body".into(),
 			..Default::default()
 		};
+
 		profile.parked.insert(
 			"kept".into(),
 			super::DesktopComposerDraft {
@@ -492,19 +509,14 @@ mod tests {
 			},
 		);
 		profile.forget_conversation("deleted");
+
 		let encoded = document.encode().unwrap();
 		let restored = super::DesktopDraftDocument::decode(&encoded).unwrap();
+
 		assert!(restored.profiles[&scope].composer.text.is_empty());
 		assert_eq!(restored.profiles[&scope].parked["kept"].text, "Keep this draft");
 		assert!(!String::from_utf8(encoded).unwrap().contains("Deleted draft body"));
 	}
-	use std::collections::BTreeMap;
-
-	use crate::{
-		AgentAttachmentDto, AgentExecutionOverrides, AgentSteerIdentity, AgentTaskReferenceDto,
-		DesktopComposerDraft, DesktopCreationSetup, DesktopDraftDocument, DesktopPendingDraft,
-		DesktopProfileDraft, DesktopQuestionDraft, EntityId, WireText,
-	};
 
 	fn document() -> DesktopDraftDocument {
 		let mut profile = DesktopProfileDraft {

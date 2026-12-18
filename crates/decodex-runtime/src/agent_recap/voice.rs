@@ -1,7 +1,7 @@
 //! Keep voice provenance without inventing a total voice/native ordering.
 use crate::agent_recap::{
+	agent_message_history::{self, History, Message},
 	excerpts,
-	history::{self, History, Message},
 	prompt::{self, HISTORY_MAX_BYTES},
 };
 use decodex_database::AgentVoiceHistory;
@@ -33,7 +33,7 @@ pub(super) fn compose(native: &History, voice: &AgentVoiceHistory) -> Option<Str
 
 	messages.reverse();
 
-	let spoken = history::select(&messages);
+	let spoken = agent_message_history::select(&messages);
 
 	if native.exchanges.is_empty() && spoken.is_empty() {
 		return None;
@@ -65,7 +65,9 @@ pub(super) fn compose(native: &History, voice: &AgentVoiceHistory) -> Option<Str
 
 #[cfg(test)]
 mod tests {
-	use crate::agent_recap::voice::{self, AgentVoiceHistory, excerpts, history, prompt};
+	use crate::agent_recap::voice::{
+		self, AgentVoiceHistory, agent_message_history, excerpts, prompt,
+	};
 	use decodex_database::{
 		AgentVoiceHistoryRevision, AgentVoiceTranscript, AgentVoiceTranscriptCall,
 	};
@@ -87,7 +89,7 @@ mod tests {
 	}
 	#[test]
 	fn voice_and_native_sources_keep_provenance_corrections_and_utf8_budget() {
-		let native = history::History {
+		let native = agent_message_history::History {
 			latest_turn: Some("latest-native".into()),
 			exchanges: vec![excerpts::Exchange {
 				user: "Fix the issue".into(),
@@ -113,7 +115,7 @@ mod tests {
 	}
 	#[test]
 	fn voice_only_history_can_supply_the_recap_without_fabricating_native_messages() {
-		let native = history::History { latest_turn: None, exchanges: vec![] };
+		let native = agent_message_history::History { latest_turn: None, exchanges: vec![] };
 		let rendered =
 			voice::compose(&native, &snapshot("Summarize what we agreed in voice.".into()))
 				.expect("voice context");
@@ -124,11 +126,11 @@ mod tests {
 }
 #[cfg(test)]
 mod missing_tests {
-	use crate::agent_recap::voice::{self, AgentVoiceHistory, excerpts, history};
+	use crate::agent_recap::voice::{self, AgentVoiceHistory, agent_message_history, excerpts};
 
 	#[test]
 	fn missing_voice_transcript_is_disclosed_instead_of_inferred_empty() {
-		let native = history::History {
+		let native = agent_message_history::History {
 			latest_turn: Some("native".into()),
 			exchanges: vec![excerpts::Exchange {
 				user: "Validate the change".into(),

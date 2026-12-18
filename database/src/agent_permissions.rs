@@ -5,6 +5,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use crate::{SqliteStore, StoreError, agent_models, agent_process, agent_prompt_edit, error};
+use decodex_core::PermissionMode;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct AgentPermissionAttempt {
@@ -15,7 +16,7 @@ pub struct AgentPermissionAttempt {
 	pub profile: String,
 	/// Older retained profile-only attempts preserve their original target.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub mode: Option<decodex_core::PermissionMode>,
+	pub mode: Option<PermissionMode>,
 	pub review_token: String,
 	pub attempt_id: String,
 }
@@ -230,14 +231,21 @@ mod tests {
 		let store = tests::bound_agent_store(&dir.path().join("permissions.sqlite3")).await;
 		let first = facts(&store, Some(":workspace"), 'a').await;
 		let mut selected = attempt(first, 'a');
+
 		selected.profile = ":workspace".into();
 		selected.mode = Some(decodex_core::PermissionMode::ApproveForMe);
+
 		let id = store.reserve_agent_permission_selection(selected.clone()).await.unwrap().unwrap();
+
 		store.finish_agent_permission_selection(id, selected, "queued".into()).await.unwrap();
+
 		facts(&store, Some(":workspace"), 'b').await;
+
 		assert_eq!(receipt(&store).await.state, "queued");
+
 		store.record_agent_task_permissions_publication("thread".into(), None,
 			Some(serde_json::json!({"profileId":":workspace","cwd":"/native","approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"}}).to_string()), "c".repeat(64)).await.unwrap();
+
 		assert_eq!(receipt(&store).await.state, "target_observed");
 	}
 

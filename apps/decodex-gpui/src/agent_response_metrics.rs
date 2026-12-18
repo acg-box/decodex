@@ -1,27 +1,32 @@
 //! Compact response statistics with hover details, independent of transcript layout.
 
-use crate::ui_theme::typography;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
-	self, Anchor, AnyElement, App, Bounds, Context, Div, IntoElement, Pixels, RenderOnce, Role,
-	SharedString, Stateful, Window,
+	self, Anchor, AnyElement, AnyWindowHandle, App, Bounds, Context, Div, IntoElement, Pixels,
+	RenderOnce, Role, SharedString, Stateful, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
 	},
 };
 
-use super::conversation_metric::{Metric, duration_label};
 use crate::{
 	shell::agent_surface::{
-		self, markdown,
+		self,
+		conversation_metric::{self, Metric},
+		markdown,
 		ui_theme::{CAPTION_SIZE, TEXT, TEXT_MUTED},
 	},
-	ui_motion::{self, Tween},
-	ui_theme::{self, METADATA_GAP},
+	ui_motion::{self, HoverIntent, Tween},
+	ui_theme::{
+		self, ACTION_GROUP_GAP, METADATA_GAP, POPOVER_GAP, RESPONSE_FOOTER_EXTENT,
+		RESPONSE_FOOTER_HEIGHT, foreground::BODY, typography,
+	},
 };
-use decodex_protocol::{AgentHistoryEntryDto, AgentTurnTimingDto, AgentTurnUsageDto};
+use decodex_protocol::{
+	AgentHistoryEntryDto, AgentSpendDto, AgentTurnTimingDto, AgentTurnUsageDto,
+};
 
 const LEGACY_API_PRICE_EXPLANATION: &str = concat!(
 	"API price equivalent from recorded model, speed and token usage, including cached input. ",
@@ -56,6 +61,7 @@ impl RenderOnce for FinishedFooter {
 
 			(motion.sample(now), motion.moving(now))
 		});
+
 		if let Some(state) = &self.presentation {
 			state.progress.set(progress);
 		}
@@ -70,7 +76,7 @@ impl RenderOnce for FinishedFooter {
 			.flex_col()
 			.w_full()
 			.flex_none()
-			.h(gpui::px(ui_theme::RESPONSE_FOOTER_EXTENT * progress))
+			.h(gpui::px(RESPONSE_FOOTER_EXTENT * progress))
 			.when(progress == 0. || (self.presentation.is_none() && moving), |row| {
 				row.overflow_hidden()
 			})
@@ -82,7 +88,7 @@ impl RenderOnce for FinishedFooter {
 #[derive(IntoElement)]
 pub(super) struct ResponseMetrics {
 	pub key: String,
-	pub spend: Option<decodex_protocol::AgentSpendDto>,
+	pub spend: Option<AgentSpendDto>,
 	pub duration_ms: Option<u64>,
 	pub status: Option<String>,
 	pub usage: Option<AgentTurnUsageDto>,
@@ -99,13 +105,13 @@ impl RenderOnce for ResponseMetrics {
 		);
 		let (open, pinned, anchor) = state.update(cx, |state, _| {
 			state.observe_scroll(revision);
+
 			(state.open, state.pinned, state.anchor)
 		});
 		let details = open.then(|| MetricsDetails::new(&self));
-		let summary = if self.duration_ms.is_some() {
-			Metric::Duration(self.duration_ms)
-		} else {
-			self.status.map_or(Metric::Duration(None), Metric::Status)
+		let summary = match (self.duration_ms, self.status) {
+			(None, Some(status)) => Metric::Status(status),
+			(duration, _) => Metric::Duration(duration),
 		};
 		let hover = state.clone();
 		let leave = state.clone();
@@ -124,7 +130,7 @@ impl RenderOnce for ResponseMetrics {
 			.cursor_pointer()
 			.flex_none()
 			.whitespace_nowrap()
-			.h(gpui::px(ui_theme::RESPONSE_FOOTER_HEIGHT))
+			.h(gpui::px(RESPONSE_FOOTER_HEIGHT))
 			.flex()
 			.items_center()
 			.gap(gpui::px(6.))
@@ -146,8 +152,10 @@ impl RenderOnce for ResponseMetrics {
 			})
 			.on_click(move |_, _, cx| {
 				cx.stop_propagation();
+
 				click.update(cx, |state, cx| {
 					let pinned = state.pinned;
+
 					state.set_open(!pinned, !pinned, cx);
 				});
 			})
@@ -166,7 +174,7 @@ impl RenderOnce for ResponseMetrics {
 					gpui::anchored()
 						.anchor(Anchor::BottomLeft)
 						.position(anchor.origin)
-						.offset(gpui::point(gpui::px(0.), gpui::px(-ui_theme::POPOVER_GAP)))
+						.offset(gpui::point(gpui::px(0.), gpui::px(-POPOVER_GAP)))
 						.snap_to_window_with_margin(gpui::px(8.))
 						.child(
 							gpui::div().w(gpui::px(260.)).child(
@@ -175,6 +183,7 @@ impl RenderOnce for ResponseMetrics {
 										return gpui::div().into_any_element();
 									};
 									let outside = outside.clone();
+
 									details_panel(details)
 										.on_mouse_down_out(move |event, _, cx| {
 											outside.update(cx, |state, cx| {
@@ -188,6 +197,7 @@ impl RenderOnce for ResponseMetrics {
 								.hover_preview(260., !pinned)
 								.when(open && !pinned, |popover| {
 									let scroll_dismiss = state.downgrade();
+
 									popover.dismiss_on_anchor_scroll(move |cx| {
 										scroll_dismiss
 											.upgrade()
@@ -209,7 +219,7 @@ impl RenderOnce for ResponseMetrics {
 
 struct MetricsDetails {
 	key: String,
-	spend: Option<decodex_protocol::AgentSpendDto>,
+	spend: Option<AgentSpendDto>,
 	duration: Option<String>,
 	input: Option<u64>,
 	output: Option<u64>,
@@ -222,7 +232,7 @@ impl MetricsDetails {
 		Self {
 			key: metrics.key.clone(),
 			spend: metrics.spend.clone(),
-			duration: metrics.duration_ms.map(duration_label),
+			duration: metrics.duration_ms.map(conversation_metric::duration_label),
 			input: metrics.usage.as_ref().map(|usage| usage.input_tokens),
 			output: metrics.usage.as_ref().map(|usage| usage.output_tokens),
 			calls: metrics
@@ -240,7 +250,7 @@ impl MetricsDetails {
 struct MetricsPopover {
 	open: bool,
 	pinned: bool,
-	hover_intent: ui_motion::HoverIntent<()>,
+	hover_intent: HoverIntent<()>,
 	anchor: Bounds<Pixels>,
 	scroll_revision: u64,
 }
@@ -248,8 +258,10 @@ impl MetricsPopover {
 	fn observe_scroll(&mut self, revision: u64) {
 		if self.scroll_revision != revision {
 			self.scroll_revision = revision;
+
 			if !self.pinned {
 				self.hover_intent.cancel();
+
 				self.open = false;
 			}
 		}
@@ -258,6 +270,7 @@ impl MetricsPopover {
 	fn measure_anchor(&mut self, bounds: Bounds<Pixels>) {
 		if self.anchor != bounds {
 			self.anchor = bounds;
+
 			if !self.open {
 				self.hover_intent.cancel();
 			}
@@ -268,25 +281,34 @@ impl MetricsPopover {
 		if self.open != open || self.pinned != pinned {
 			ui_motion::begin_interaction();
 		}
+
 		self.hover_intent.cancel();
+
 		self.open = open;
 		self.pinned = pinned;
+
 		cx.notify();
 	}
 
-	fn hover(&mut self, parent: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
+	fn hover(&mut self, parent: AnyWindowHandle, cx: &mut Context<Self>) {
 		if self.open {
 			return;
 		}
+
 		let anchor = self.anchor;
 		let revision = ui_motion::anchor_scroll_revision(parent, cx);
+
 		self.hover_intent.update((), true, None, cx, move |state, next, cx| {
 			if state.anchor != anchor || ui_motion::anchor_scroll_revision(parent, cx) != revision {
 				state.hover_intent.cancel();
+
 				return;
 			}
+
 			state.hover_intent.settled();
+
 			state.open = next.is_some();
+
 			cx.notify();
 		});
 	}
@@ -327,7 +349,7 @@ pub(super) fn actions_footer(
 		.mt(gpui::px(METADATA_GAP))
 		.flex()
 		.items_center()
-		.gap(gpui::px(ui_theme::ACTION_GROUP_GAP))
+		.gap(gpui::px(ACTION_GROUP_GAP))
 		.child(metrics)
 		.when(copy.is_some() || action.is_some(), |row| {
 			row.child(
@@ -349,7 +371,7 @@ fn row(label: &'static str, value: impl Into<SharedString>) -> Div {
 		.justify_between()
 		.gap(gpui::px(12.))
 		.whitespace_nowrap()
-		.child(gpui::div().text_color(ui_theme::rgb(ui_theme::foreground::BODY)).child(label))
+		.child(gpui::div().text_color(ui_theme::rgb(BODY)).child(label))
 		.child(
 			gpui::div()
 				.debug_selector(move || format!("turn-metric-value-{label}"))
@@ -384,11 +406,13 @@ fn usage_rows(usage: &AgentTurnUsageDto) -> Vec<(&'static str, String)> {
 	let tokens = |value| format!("{} tok", agent_surface::compact_tokens(value));
 	let part = |value, total: Option<u64>| {
 		let value_label = tokens(value);
+
 		match total.filter(|total| *total > 0) {
 			Some(total) => format!("{value_label} ({:.0}%)", value as f64 / total as f64 * 100.),
 			None => value_label,
 		}
 	};
+
 	[
 		(
 			"Cached input",
@@ -420,9 +444,16 @@ fn timing_rows(timing: &AgentTurnTimingDto) -> Vec<(&'static str, String)> {
 	]
 	.into_iter()
 	.filter_map(|(label, value)| {
-		value
-			.filter(|ms| *ms > 0)
-			.map(|ms| (label, if ms < 1_000 { format!("{ms}ms") } else { duration_label(ms) }))
+		value.filter(|ms| *ms > 0).map(|ms| {
+			(
+				label,
+				if ms < 1_000 {
+					format!("{ms}ms")
+				} else {
+					conversation_metric::duration_label(ms)
+				},
+			)
+		})
 	})
 	.collect()
 }
@@ -479,6 +510,7 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 				.as_ref()
 				.filter(|spend| {
 					let explanation = spend.explanation.trim();
+
 					!explanation.is_empty() && explanation != LEGACY_API_PRICE_EXPLANATION
 				})
 				.map(|spend| {
@@ -505,13 +537,16 @@ fn details_panel(details: &MetricsDetails) -> Stateful<Div> {
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentTurnTimingDto, AgentTurnUsageDto, timing_rows, usage_rows};
 	use gpui::{ParentElement as _, Styled as _};
+
+	use crate::{
+		shell::agent_surface::response_metrics::{self, AgentTurnTimingDto, AgentTurnUsageDto},
+		ui_motion,
+	};
 
 	struct HoverFixture {
 		top: gpui::Pixels,
 	}
-
 	impl gpui::Render for HoverFixture {
 		fn render(
 			&mut self,
@@ -540,7 +575,9 @@ mod tests {
 		let (view, visual) = cx.add_window_view(|_, _| HoverFixture { top: gpui::px(100.) });
 		let hover = |visual: &mut gpui::VisualTestContext| {
 			visual.update(crate::ui_frame::draw_frame);
+
 			let trigger = visual.debug_bounds("turn-metrics-hover").unwrap();
+
 			visual.simulate_mouse_move(trigger.center(), None, Default::default());
 			visual.run_until_parked();
 		};
@@ -551,54 +588,67 @@ mod tests {
 		};
 		let wheel = |visual: &mut gpui::VisualTestContext| {
 			visual.update(|window, cx| {
-				crate::ui_motion::dismiss_anchored_hover_previews(window.window_handle(), cx);
+				ui_motion::dismiss_anchored_hover_previews(window.window_handle(), cx);
 			});
 			visual.update(crate::ui_frame::draw_frame);
 		};
 
 		hover(visual);
+
 		view.update(visual, |view, cx| {
 			view.top += gpui::px(5.);
+
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		settle(visual);
+
 		assert!(visual.debug_bounds("native-turn-usage").is_none(), "moving anchor cancels dwell");
 
 		hover(visual);
 		wheel(visual);
 		settle(visual);
+
 		assert!(visual.debug_bounds("native-turn-usage").is_none(), "wheel cancels pending dwell");
 
 		hover(visual);
 		settle(visual);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_some(),
 			"hover works again after scroll"
 		);
+
 		wheel(visual);
+
 		assert!(
 			visual.debug_bounds("native-turn-usage").is_none(),
 			"wheel dismisses transient hover"
 		);
 
 		let trigger = visual.debug_bounds("turn-metrics-hover").unwrap();
+
 		visual.simulate_click(trigger.center(), Default::default());
 		visual.update(crate::ui_frame::draw_frame);
+
 		wheel(visual);
+
 		assert!(visual.debug_bounds("native-turn-usage").is_some(), "click pin survives the wheel");
 	}
 
 	#[test]
 	fn details_omit_unobserved_and_zero_duration_activity() {
-		let rows = timing_rows(&AgentTurnTimingDto {
+		let rows = response_metrics::timing_rows(&AgentTurnTimingDto {
 			model_output_ms: Some(1_500),
 			tool_activity_ms: Some(0),
 			auto_review_ms: Some(42),
 			..Default::default()
 		});
+
 		assert_eq!(rows, vec![("Output activity", "1.5s".into()), ("Review", "42ms".into())]);
-		assert!(timing_rows(&Default::default()).is_empty());
+		assert!(response_metrics::timing_rows(&Default::default()).is_empty());
 	}
 
 	#[test]
@@ -616,20 +666,25 @@ mod tests {
 				..Default::default()
 			}),
 		};
+
 		assert_eq!(
-			usage_rows(&usage),
+			response_metrics::usage_rows(&usage),
 			vec![
 				("Cached input", "80 tok (80%)".into()),
 				("Reasoning output", "10 tok (25%)".into()),
 			]
 		);
+
 		usage.input_tokens = 100;
 		usage.output_tokens = 40;
+
 		let details = usage.details.as_mut().unwrap();
+
 		details.cached_input = Some(0);
 		details.reasoning_output = Some(0);
+
 		assert!(
-			usage_rows(&usage).is_empty(),
+			response_metrics::usage_rows(&usage).is_empty(),
 			"thread totals and context limits do not describe one turn"
 		);
 	}

@@ -1,63 +1,84 @@
 //! Check rolling metrics and keep Debug independent of full task tracing.
 use std::{thread, time::Duration};
 
-#[gpui::test]
-fn disabled_idle_overlay_does_not_start_background_interaction_motion(cx: &mut TestAppContext) {
-	ui_performance::preference(Some(false));
-	let (_, visual) = cx.add_window_view(|_, cx| PerformanceIsland::new(cx));
-	visual.update(crate::ui_frame::draw_current_frame);
-	visual.update(crate::ui_frame::draw_current_frame);
-	assert!(!crate::ui_frame::interaction_active());
-}
-
 use gpui::{
-	AppContext as _, Context, Entity, Render, TestAppContext, Window,
+	AppContext as _, Context, Entity, IntoElement, MouseExitEvent, Render, TestAppContext,
+	VisualTestContext, Window,
 	prelude::{ParentElement as _, Styled as _},
 	profiler,
 };
 
 use crate::{
+	ui_frame,
+	ui_live_activity::MORPH_DURATION,
+	ui_motion::HOVER_OPEN_DELAY,
 	ui_performance::{self, Activity, Expansion, Metrics, PerformanceIsland, host::HostSample},
 	ui_work_metrics::{Live, Sample, Summary},
 };
 use decodex_protocol::{AgentOutputRate, AgentThreadMetrics, AgentThreadTokenBreakdown};
 
 struct CenteredIsland(Entity<PerformanceIsland>);
-
 impl Render for CenteredIsland {
-	fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+	fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 		gpui::div().size_full().flex().justify_center().items_start().child(self.0.clone())
 	}
 }
 
 #[gpui::test]
+fn disabled_idle_overlay_does_not_start_background_interaction_motion(cx: &mut TestAppContext) {
+	ui_performance::preference(Some(false));
+
+	let (_, visual) = cx.add_window_view(|_, cx| PerformanceIsland::new(cx));
+
+	visual.update(crate::ui_frame::draw_current_frame);
+	visual.update(crate::ui_frame::draw_current_frame);
+
+	assert!(!ui_frame::interaction_active());
+}
+
+#[gpui::test]
 fn island_canvas_stays_fixed_while_its_visible_contour_morphs(cx: &mut TestAppContext) {
 	ui_performance::preference(Some(false));
+
 	let (root, visual) = cx.add_window_view(|_, cx| {
 		CenteredIsland(cx.new(|cx| {
 			let mut island = PerformanceIsland::new(cx);
+
 			island.work = Some(Summary {
 				samples: vec![Sample { tokens: Some(2_000), ..Default::default() }],
 				..Default::default()
 			});
+
 			island
 		}))
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let initial = visual.debug_bounds("activity-canvas-Work").unwrap();
 	let closed = visual.debug_bounds("activity-work-island").unwrap();
+
 	root.read_with(visual, |root, _| root.0.clone()).update(visual, |island, cx| {
 		island.expansion = Expansion::Clicked;
+
 		cx.notify();
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	thread::sleep(Duration::from_millis(110));
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let moving = visual.debug_bounds("activity-work-island").unwrap();
+
 	assert!(moving.size.width > closed.size.width && moving.size.height > closed.size.height);
 	assert_eq!(visual.debug_bounds("activity-canvas-Work").unwrap(), initial);
+
 	thread::sleep(Duration::from_millis(150));
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	assert_eq!(visual.debug_bounds("activity-canvas-Work").unwrap(), initial);
 }
 
@@ -87,10 +108,12 @@ fn expanding_either_capsule_keeps_the_other_in_place(cx: &mut TestAppContext) {
 
 	visual.simulate_mouse_move(toggle.center(), None, Default::default());
 	visual.run_until_parked();
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY);
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_frame);
+
 	thread::sleep(Duration::from_millis(70));
+
 	visual.update(crate::ui_frame::draw_frame);
 
 	let moving_work = visual.debug_bounds("activity-work-control").unwrap();
@@ -106,6 +129,7 @@ fn expanding_either_capsule_keeps_the_other_in_place(cx: &mut TestAppContext) {
 	);
 
 	thread::sleep(Duration::from_millis(180));
+
 	visual.update(crate::ui_frame::draw_frame);
 
 	let expanded_work = visual.debug_bounds("activity-work-control").unwrap();
@@ -125,10 +149,12 @@ fn expanding_either_capsule_keeps_the_other_in_place(cx: &mut TestAppContext) {
 
 	visual.simulate_mouse_move(work_toggle.center(), None, Default::default());
 	visual.run_until_parked();
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY);
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_frame);
+
 	thread::sleep(Duration::from_millis(250));
+
 	visual.update(crate::ui_frame::draw_frame);
 
 	let expanded_work = visual.debug_bounds("activity-work-control").unwrap();
@@ -148,28 +174,38 @@ fn paired_islands_expand_in_the_available_space_and_keep_their_details_visible(
 	cx: &mut TestAppContext,
 ) {
 	ui_performance::preference(Some(true));
+
 	let (root, visual) = cx.add_window_view(|_, cx| {
 		CenteredIsland(cx.new(|cx| {
 			let mut island = PerformanceIsland::new(cx);
+
 			island.set_available_width(420., cx);
+
 			island.work = Some(Summary {
 				samples: vec![Sample { tokens: Some(2_000), ..Default::default() }],
 				..Default::default()
 			});
+
 			island
 		}))
 	});
+
 	visual.simulate_resize(gpui::size(gpui::px(800.), gpui::px(620.)));
+
 	let island = root.read_with(visual, |root, _| root.0.clone());
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let work_anchor = visual.debug_bounds("activity-work-control").unwrap().right();
 	let debug_anchor = visual.debug_bounds("activity-debug-control").unwrap().left();
+
 	for (index, activity) in
 		[Activity::Debug, Activity::Work, Activity::Debug, Activity::Work].into_iter().enumerate()
 	{
 		island.update(visual, |s, cx| {
 			if index == 2 {
 				s.metrics.fps = 165.;
+
 				s.set_work(
 					Some(Summary {
 						samples: vec![Sample {
@@ -181,12 +217,17 @@ fn paired_islands_expand_in_the_available_space_and_keep_their_details_visible(
 					cx,
 				);
 			}
+
 			s.toggle(activity);
 			cx.notify();
 		});
+
 		visual.update(crate::ui_frame::draw_frame);
-		thread::sleep(crate::ui_live_activity::MORPH_DURATION + Duration::from_millis(30));
+
+		thread::sleep(MORPH_DURATION + Duration::from_millis(30));
+
 		visual.update(crate::ui_frame::draw_frame);
+
 		let (selected, other) = if activity == Activity::Debug {
 			("performance-island", "activity-work-island")
 		} else {
@@ -194,6 +235,7 @@ fn paired_islands_expand_in_the_available_space_and_keep_their_details_visible(
 		};
 		let panel = visual.debug_bounds(selected).unwrap();
 		let peer = visual.debug_bounds(other).unwrap();
+
 		assert!(panel.size.height > gpui::px(100.), "both islands must expose their full details");
 		assert!(panel.left() >= gpui::px(190.) && panel.right() <= gpui::px(610.));
 		assert!(panel.right() <= peer.left() || peer.right() <= panel.left());
@@ -206,6 +248,7 @@ fn paired_islands_expand_in_the_available_space_and_keep_their_details_visible(
 				<= gpui::px(0.5)
 		);
 	}
+
 	ui_performance::preference(Some(false));
 }
 
@@ -226,9 +269,11 @@ fn work_capsule_grows_and_shrinks_with_content_instead_of_the_agent_count(cx: &m
 
 	let before = visual.debug_bounds("activity-work-island").unwrap();
 	let label = visual.debug_bounds("activity-live-rate").unwrap();
+
 	assert!(visual.debug_bounds("performance-live-status").is_none());
 	assert!(visual.debug_bounds("performance-live-rate").is_none());
 	assert!(visual.debug_bounds("performance-live-total").is_some());
+
 	let debug = visual.debug_bounds("performance-island").unwrap();
 	let fps = visual.debug_bounds("performance-fps").unwrap();
 
@@ -238,7 +283,9 @@ fn work_capsule_grows_and_shrinks_with_content_instead_of_the_agent_count(cx: &m
 			< gpui::px(0.5),
 		"label {label:?}, island {before:?}"
 	);
+
 	let icon = visual.debug_bounds("activity-work-icon").unwrap();
+
 	assert!(icon.right() < label.left(), "the Work icon must not overlap its value");
 	assert!(
 		(label.center().y - before.center().y).abs() < gpui::px(0.5),
@@ -304,10 +351,14 @@ fn work_capsule_grows_and_shrinks_with_content_instead_of_the_agent_count(cx: &m
 
 	island.update(visual, |s, cx| {
 		s.expansion = Expansion::Clicked;
+
 		cx.notify();
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	thread::sleep(Duration::from_millis(250));
+
 	visual.update(crate::ui_frame::draw_frame);
 
 	assert!(visual.debug_bounds("activity-work-breakdown").is_some());
@@ -355,7 +406,9 @@ fn idle_capsule_shows_current_graph_usage_without_a_stale_rate(cx: &mut TestAppC
 			);
 		});
 		visual.update(crate::ui_frame::draw_frame);
+
 		thread::sleep(Duration::from_millis(250));
+
 		visual.update(crate::ui_frame::draw_frame);
 
 		assert!(visual.debug_bounds("performance-live-status").is_none());
@@ -425,12 +478,16 @@ fn work_statistics_fit_with_debug_and_with_more_than_ninety_agents(cx: &mut Test
 			"offscreen work is not rendered"
 		);
 		assert_eq!(pill.size.height, gpui::px(200.));
+
 		let total = visual.debug_bounds("activity-work-total").unwrap();
 		let rate = visual.debug_bounds("performance-work-rate").unwrap();
 
 		assert!(rate.right() < total.left() && total.right() < pill.right());
+
 		let breakdown = visual.debug_bounds("activity-work-breakdown").unwrap();
+
 		assert!(breakdown.right() <= pill.right() && breakdown.bottom() <= pill.bottom());
+
 		for id in [
 			"performance-work-input-row",
 			"performance-work-cached-row",
@@ -441,6 +498,7 @@ fn work_statistics_fit_with_debug_and_with_more_than_ninety_agents(cx: &mut Test
 
 			assert!(cell.left() >= breakdown.left() && cell.right() <= breakdown.right());
 		}
+
 		let input = visual.debug_bounds("performance-work-input-row").unwrap();
 		let cached = visual.debug_bounds("performance-work-cached-row").unwrap();
 		let output = visual.debug_bounds("performance-work-output-row").unwrap();
@@ -451,6 +509,7 @@ fn work_statistics_fit_with_debug_and_with_more_than_ninety_agents(cx: &mut Test
 		assert!(input.bottom() + gpui::px(8.) <= cached.top());
 		assert!(output.bottom() + gpui::px(8.) <= reasoning.top());
 		assert!(output.left() - input.right() >= gpui::px(16.));
+
 		for (unit, cell) in [
 			("performance-work-input-unit", "performance-work-input-row"),
 			("performance-work-output-unit", "performance-work-output-row"),
@@ -462,35 +521,44 @@ fn work_statistics_fit_with_debug_and_with_more_than_ninety_agents(cx: &mut Test
 
 			assert!(unit.left() >= cell.left() && unit.right() <= cell.right());
 		}
+
 		assert!(visual.debug_bounds("performance-needs-you").is_none());
 		assert!(visual.debug_bounds("performance-agent-time").is_none());
 		assert_eq!(island.read_with(visual, |s, _| s.expansion), Expansion::Clicked);
 
-		if debug {
-			assert!(visual.debug_bounds("performance-island-details").is_none());
-
-			let control = visual.debug_bounds("performance-island-toggle").unwrap();
-
-			visual.simulate_click(control.center(), Default::default());
-			visual.update(crate::ui_frame::draw_frame);
-
-			thread::sleep(Duration::from_millis(250));
-
-			visual.update(crate::ui_frame::draw_frame);
-
-			let details = visual.debug_bounds("performance-island-details").unwrap();
-			let debug_pill = visual.debug_bounds("performance-island").unwrap();
-
-			assert!(details.bottom() <= debug_pill.bottom(), "{details:?} outside {debug_pill:?}");
-			assert!(!island.read_with(visual, |s, _| s.expanded(Activity::Work)));
-			assert!(visual.debug_bounds("activity-work-details").is_none());
-		} else {
-			assert!(visual.debug_bounds("performance-island-details").is_none());
-			assert!(island.read_with(visual, |s, _| s.task.is_none()));
-		}
+		verify_statistics_layout(debug, island, visual);
 	}
 
 	ui_performance::preference(Some(false));
+}
+
+fn verify_statistics_layout(
+	debug: bool,
+	island: Entity<PerformanceIsland>,
+	visual: &mut VisualTestContext,
+) {
+	if debug {
+		assert!(visual.debug_bounds("performance-island-details").is_none());
+
+		let control = visual.debug_bounds("performance-island-toggle").unwrap();
+
+		visual.simulate_click(control.center(), Default::default());
+		visual.update(crate::ui_frame::draw_frame);
+
+		thread::sleep(Duration::from_millis(250));
+
+		visual.update(crate::ui_frame::draw_frame);
+
+		let details = visual.debug_bounds("performance-island-details").unwrap();
+		let debug_pill = visual.debug_bounds("performance-island").unwrap();
+
+		assert!(details.bottom() <= debug_pill.bottom(), "{details:?} outside {debug_pill:?}");
+		assert!(!island.read_with(visual, |s, _| s.expanded(Activity::Work)));
+		assert!(visual.debug_bounds("activity-work-details").is_none());
+	} else {
+		assert!(visual.debug_bounds("performance-island-details").is_none());
+		assert!(island.read_with(visual, |s, _| s.task.is_none()));
+	}
 }
 
 #[gpui::test]
@@ -517,30 +585,34 @@ fn hover_waits_for_dwell_cancels_on_exit_and_keeps_click_pinning(cx: &mut TestAp
 		visual.debug_bounds("performance-island").unwrap().size.width
 			>= gpui::px(crate::ui_live_activity::MIN_CAPSULE_WIDTH)
 	);
+
 	let icon = visual.debug_bounds("activity-performance-icon").unwrap();
+
 	assert!(icon.right() < fps.left(), "the icon has a dedicated slot before the value");
 	assert!(visual.debug_bounds("performance-gpu-label").is_none());
 
 	visual.simulate_mouse_move(toggle.center(), None, Default::default());
 	visual.run_until_parked();
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY / 2);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY / 2);
 	visual.run_until_parked();
+
 	assert!(!island.read_with(visual, |s, _| s.expansion.is_open()));
 
 	// Crossing the capsule briefly must not open it after the pointer leaves.
-	visual.simulate_event(gpui::MouseExitEvent {
+	visual.simulate_event(MouseExitEvent {
 		position: gpui::point(gpui::px(600.), gpui::px(400.)),
 		pressed_button: None,
 		modifiers: Default::default(),
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY);
 	visual.run_until_parked();
+
 	assert!(!island.read_with(visual, |s, _| s.expansion.is_open()));
 
 	visual.simulate_mouse_move(toggle.center(), None, Default::default());
 	visual.run_until_parked();
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY / 2);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY / 2);
 	visual.run_until_parked();
 	// Moving inside must not restart the timer; a stationary pointer also opens.
 	visual.simulate_mouse_move(
@@ -549,13 +621,13 @@ fn hover_waits_for_dwell_cancels_on_exit_and_keeps_click_pinning(cx: &mut TestAp
 		Default::default(),
 	);
 	visual.run_until_parked();
-	visual.executor().advance_clock(
-		crate::ui_motion::HOVER_OPEN_DELAY
-			- crate::ui_motion::HOVER_OPEN_DELAY / 2
-			- Duration::from_millis(1),
-	);
+	visual
+		.executor()
+		.advance_clock(HOVER_OPEN_DELAY - HOVER_OPEN_DELAY / 2 - Duration::from_millis(1));
 	visual.run_until_parked();
+
 	assert!(!island.read_with(visual, |s, _| s.expansion.is_open()));
+
 	visual.executor().advance_clock(Duration::from_millis(1));
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_current_frame);
@@ -573,20 +645,23 @@ fn hover_waits_for_dwell_cancels_on_exit_and_keeps_click_pinning(cx: &mut TestAp
 	assert!(visual.debug_bounds("performance-gpu").unwrap().right() < expanded.right());
 
 	// A native child can lose the pointer without one last MouseMove inside it.
-	visual.simulate_event(gpui::MouseExitEvent {
+	visual.simulate_event(MouseExitEvent {
 		position: gpui::point(gpui::px(600.), gpui::px(400.)),
 		pressed_button: None,
 		modifiers: Default::default(),
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
 	visual.run_until_parked();
+
 	assert!(!island.read_with(visual, |s, _| s.expansion.is_open()));
 
 	visual.simulate_mouse_move(toggle.center(), None, Default::default());
 	visual.simulate_click(toggle.center(), Default::default());
+
 	assert_eq!(island.read_with(visual, |s, _| s.expansion), Expansion::Clicked);
+
 	visual.run_until_parked();
-	visual.executor().advance_clock(crate::ui_motion::HOVER_OPEN_DELAY);
+	visual.executor().advance_clock(HOVER_OPEN_DELAY);
 	visual.run_until_parked();
 	visual.simulate_mouse_move(
 		gpui::point(gpui::px(600.), gpui::px(400.)),
@@ -643,12 +718,12 @@ fn expanded_details_and_chart_fit_inside_the_compact_capsule(cx: &mut TestAppCon
 		assert_eq!(pair[0].top(), pair[1].top());
 		assert!(pair[1].left() - pair[0].right() >= gpui::px(16.));
 	}
+
 	assert_eq!(cells[0].left(), cells[2].left());
 	assert_eq!(cells[1].right(), cells[3].right());
 	assert!(cells[2].top() - cells[0].bottom() >= gpui::px(8.));
 	assert!(draw.top() - cells[2].bottom() >= gpui::px(8.));
 	assert_eq!(cells[0].left(), draw.left());
-
 	assert_eq!(chart.top(), draw.top());
 	assert_eq!(chart.left() - draw.right(), gpui::px(16.));
 	assert!(chart.size.width >= gpui::px(64.));
@@ -660,6 +735,7 @@ fn expanded_details_and_chart_fit_inside_the_compact_capsule(cx: &mut TestAppCon
 		visual.debug_bounds("performance-fps-label").unwrap().right()
 			< visual.debug_bounds("performance-fps").unwrap().left()
 	);
+
 	for id in [
 		"performance-fps-unit",
 		"performance-gpu-unit",
@@ -672,6 +748,7 @@ fn expanded_details_and_chart_fit_inside_the_compact_capsule(cx: &mut TestAppCon
 
 		assert!(unit.left() >= capsule.left() && unit.right() <= capsule.right());
 	}
+
 	assert_eq!(capsule.size.height, gpui::px(140.));
 	assert!(
 		capsule.size.width <= gpui::px(240.),
@@ -810,17 +887,21 @@ fn metrics_use_only_the_new_histogram_samples(cx: &mut TestAppContext) {
 fn collapsed_debug_updates_only_for_changed_readouts(cx: &mut TestAppContext) {
 	cx.update(|cx| {
 		let island = cx.new(PerformanceIsland::new);
+
 		island.update(cx, |island, _| {
 			let host = |gpu_percent| HostSample { gpu_percent, ..Default::default() };
 			let frames = |fps| Metrics { fps, ..Default::default() };
+
 			assert!(island.record_sample(frames(60.1), host(Some(40.1)), Some(120.), 0.5));
 			assert!(!island.record_sample(frames(60.4), host(Some(40.4)), Some(60.), 0.5));
 			assert_eq!(island.metrics.fps, 60.4);
 			assert_eq!(island.display_hz, Some(60.));
 			assert!(island.record_sample(frames(60.4), host(None), Some(60.), 0.5));
 			assert!(island.record_sample(frames(0.), host(None), Some(60.), 0.5));
+
 			island.activity = Activity::Debug;
 			island.expansion = Expansion::Clicked;
+
 			assert!(island.record_sample(frames(0.), host(None), Some(60.), 0.5));
 		});
 	});

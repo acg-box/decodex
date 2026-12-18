@@ -4,11 +4,6 @@
 mod account_login;
 mod account_recovery;
 mod agent;
-pub use decodex_core::assistant::{
-	AgentTeam, AssistantCommand, AssistantSettings, AssistantSpeedGrant, AssistantSpeedPolicy,
-	AssistantSpeedScope, AssistantSpeedTier, AssistantState, AssistantWake, MemoryImportStatus,
-	RagflowConnection, TeamMember,
-};
 mod agent_app_exposure;
 mod agent_app_ui;
 mod agent_app_ui_call;
@@ -69,13 +64,6 @@ mod voice;
 mod weather;
 mod wire;
 mod work_portfolio;
-
-pub use conversation_search::{ConversationSearchMatcher, ConversationSearchOptions};
-pub use decodex_core::PermissionMode;
-pub use item_context::{
-	ConversationMatch, ConversationMatches, ItemContextRequest, ItemContextResult,
-};
-pub use resource_owners::{ResourceOwner, ResourceOwnersRequest, ResourceOwnersResult};
 
 pub use self::{
 	account_login::{
@@ -288,17 +276,28 @@ pub use agent_deliveries::{
 	AgentDeliveryKind, AgentDeliveryQuery, AgentDeliveryUpdate, AgentDeliveryUpdateKind,
 	local_markdown_path,
 };
+pub use conversation_search::{ConversationSearchMatcher, ConversationSearchOptions};
 /// Exact service-tier identity shared with the provider and persistence boundaries.
 pub use decodex_core::ServiceTier;
 pub use decodex_core::{
 	ClientDraftError, ClientDraftSnapshot, ClientDraftStore, MAX_CLIENT_DRAFT_BYTES,
-	assignment_preview, contains_credential_material, guardian, work,
+	PermissionMode, assignment_preview,
+	assistant::{
+		AgentTeam, AssistantCommand, AssistantSettings, AssistantSpeedGrant, AssistantSpeedPolicy,
+		AssistantSpeedScope, AssistantSpeedTier, AssistantState, AssistantWake, MemoryImportStatus,
+		RagflowConnection, TeamMember,
+	},
+	contains_credential_material, guardian, work,
 };
 /// Shared global client settings; these do not change thread execution settings.
 pub use decodex_core::{
 	CodexConfigError, codex_default_service_tier, global_fast_mode_enabled,
 	set_codex_default_service_tier, set_global_fast_mode_enabled,
 };
+pub use item_context::{
+	ConversationMatch, ConversationMatches, ItemContextRequest, ItemContextResult,
+};
+pub use resource_owners::{ResourceOwner, ResourceOwnersRequest, ResourceOwnersResult};
 pub use usage_evidence::{
 	UsageEvidenceResult, UsageEvidenceScope, UsageEvidenceSource, UsageEvidenceTotals,
 };

@@ -10,7 +10,7 @@ use sha2 as _;
 use tempfile as _;
 
 use decodex_codex as _;
-use decodex_components::{ComponentStore, InstallProgress, RuntimeLock};
+use decodex_components::{ComponentStore, InstallProgress, RuntimeLock, ragflow::Action};
 
 fn main() -> Result<(), String> {
 	let arguments = env::args().skip(1).collect::<Vec<_>>();
@@ -61,15 +61,14 @@ fn progress(phase: InstallProgress) {
 fn ragflow(operation: &str, store: ComponentStore) -> Result<(), String> {
 	match operation {
 		"update" => {
-			let result =
-				store.apply_ragflow(decodex_components::ragflow::Action::Update, "", |status| {
-					eprintln!("{status}")
-				})?;
+			let result = store.apply_ragflow(Action::Update, "", |status| eprintln!("{status}"))?;
+
 			if let Some(installed) = result.filter(|i| i.installed) {
 				println!("RAGFlow {}", installed.version);
 			} else {
 				println!("RAGFlow is not installed.");
 			}
+
 			Ok(())
 		},
 		"restore-previous" => store.restore_previous_ragflow(),

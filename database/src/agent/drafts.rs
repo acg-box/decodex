@@ -1,7 +1,7 @@
 //! Empty voice reservations are not saved conversation history.
 use rusqlite::{Connection, OptionalExtension as _};
 
-use crate::{AgentWorkItem, SqliteStore, StoreError, error};
+use crate::{AgentWorkItem, SqliteStore, StoreError, agent::AgentDispatchState, assistant, error};
 
 const CONTENT: &str = "SELECT EXISTS(
  SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind NOT IN (
@@ -15,31 +15,6 @@ const CONTENT: &str = "SELECT EXISTS(
  UNION ALL SELECT 1 FROM agent_prompt_input_chunks WHERE work_item_id=?1
  UNION ALL SELECT 1 FROM works WHERE owner_agent_id=?1
 )";
-
-fn is_unpublished(c: &Connection, work: &AgentWorkItem) -> Result<bool, StoreError> {
-	if work.active_turn_id.is_some() || work.next_check_at_micros.is_some() {
-		return Ok(false);
-	}
-	let reserved: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind='voice_conversation_draft')", [&work.id], |r| r.get(0)).map_err(error::sqlite_error)?;
-	if !reserved {
-		return Ok(false);
-	}
-	Ok(!c.query_row(CONTENT, [&work.id], |r| r.get::<_, bool>(0)).map_err(error::sqlite_error)?)
-}
-
-pub(super) fn is_empty(c: &Connection, work: &AgentWorkItem) -> Result<bool, StoreError> {
-	if work.dispatch_state != super::AgentDispatchState::Idle {
-		return Ok(false);
-	}
-	let active: bool = c
-		.query_row(
-			"SELECT EXISTS(SELECT 1 FROM agent_voice_calls WHERE work_id=?1 AND closed_at_micros IS NULL)",
-			[&work.id],
-			|r| r.get(0),
-		)
-		.map_err(error::sqlite_error)?;
-	Ok(!active && is_unpublished(c, work)?)
-}
 
 impl SqliteStore {
 	/// Publish received native history without enqueueing it as new user input.
@@ -58,17 +33,21 @@ impl SqliteStore {
 					|r| r.get(0),
 				)
 				.map_err(error::sqlite_error)?;
+
 			if !bound {
 				return Err(StoreError::InvalidInput("native content binding changed"));
 			}
-			crate::assistant::record(
+
+			assistant::record(
 				&tx,
 				&work,
 				&serde_json::json!(["native_conversation_content", thread, turn]).to_string(),
 				"native_conversation_content",
 				serde_json::json!({"threadId":thread,"turnId":turn}),
 			)?;
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -84,6 +63,7 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
 				.map_err(error::sqlite_error)?;
+
 			work.into_iter()
 				.filter_map(|work| match is_unpublished(c, &work) {
 					Ok(true) => Some(Ok(work.id)),
@@ -105,6 +85,7 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
 				.map_err(error::sqlite_error)?;
+
 			work.into_iter()
 				.filter_map(|work| match is_empty(c, &work) {
 					Ok(true) => Some(Ok(work)),
@@ -123,16 +104,51 @@ impl SqliteStore {
 				.query_row("SELECT * FROM agent_work_items WHERE id=?1", [&id], super::work_row)
 				.optional()
 				.map_err(error::sqlite_error)?;
+
 			work.as_ref().map_or(Ok(false), |work| is_empty(c, work))
 		})
 		.await
 	}
 }
 
+pub(super) fn is_empty(c: &Connection, work: &AgentWorkItem) -> Result<bool, StoreError> {
+	if work.dispatch_state != AgentDispatchState::Idle {
+		return Ok(false);
+	}
+
+	let active: bool = c
+		.query_row(
+			"SELECT EXISTS(SELECT 1 FROM agent_voice_calls WHERE work_id=?1 AND closed_at_micros IS NULL)",
+			[&work.id],
+			|r| r.get(0),
+		)
+		.map_err(error::sqlite_error)?;
+
+	Ok(!active && is_unpublished(c, work)?)
+}
+
+fn is_unpublished(c: &Connection, work: &AgentWorkItem) -> Result<bool, StoreError> {
+	if work.active_turn_id.is_some() || work.next_check_at_micros.is_some() {
+		return Ok(false);
+	}
+
+	let reserved: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE work_item_id=?1 AND event_kind='voice_conversation_draft')", [&work.id], |r| r.get(0)).map_err(error::sqlite_error)?;
+
+	if !reserved {
+		return Ok(false);
+	}
+
+	Ok(!c.query_row(CONTENT, [&work.id], |r| r.get::<_, bool>(0)).map_err(error::sqlite_error)?)
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use crate::{AgentDispatchState, AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent};
+
+	use crate::{
+		AgentDispatchState, AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent,
+		agent::drafts::{AgentWorkItem, SqliteStore, error},
+		assistant,
+	};
 
 	fn work(id: &str) -> AgentWorkItem {
 		AgentWorkItem {
@@ -155,16 +171,20 @@ mod tests {
 	async fn native_creation_fence_does_not_publish_or_allow_cleanup_of_a_voice_draft() {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("creation.sqlite3")).unwrap();
+
 		store.create_assistant(work("assistant")).await.unwrap();
 		store.reserve_agent_voice_draft(work("draft"), None, None).await.unwrap();
 		store.begin_agent_thread_creation("draft".into()).await.unwrap();
+
 		for uncertain in [false, true] {
 			if uncertain {
 				store.mark_agent_dispatch_unknown("draft".into()).await.unwrap();
 			}
+
 			assert_eq!(store.unpublished_agent_conversation_drafts().await.unwrap(), ["draft"]);
 			assert!(store.empty_agent_conversation_drafts().await.unwrap().is_empty());
 		}
+
 		store
 			.record_agent_observation(EnqueueAgentEvent {
 				source_event_id: "received-native-content".into(),
@@ -174,6 +194,7 @@ mod tests {
 			})
 			.await
 			.unwrap();
+
 		assert!(store.unpublished_agent_conversation_drafts().await.unwrap().is_empty());
 		assert!(store.empty_agent_conversation_drafts().await.unwrap().is_empty());
 	}
@@ -183,16 +204,22 @@ mod tests {
 		let directory = tempfile::tempdir().unwrap();
 		let path = directory.path().join("draft.sqlite3");
 		let store = SqliteStore::open_test(&path).unwrap();
+
 		store.create_assistant(work("assistant")).await.unwrap();
+
 		let input = EnqueueAgentEvent {
 			source_event_id: "first".into(),
 			work_item_id: "chat".into(),
 			event_kind: "user_message".into(),
 			payload: "{\"text\":\"First content\"}".into(),
 		};
+
 		store.create_agent_conversation(work("chat"), input, None).await.unwrap();
+
 		drop(store);
+
 		let reopened = SqliteStore::open_test(&path).unwrap();
+
 		assert!(reopened.assistant_settings("chat".into()).await.unwrap().is_none());
 		assert!(reopened.unpublished_agent_conversation_drafts().await.unwrap().is_empty());
 		assert_eq!(reopened.list_pending_agent_events(10).await.unwrap().len(), 1);
@@ -202,14 +229,17 @@ mod tests {
 	async fn voice_reservations_stay_unpublished_until_received_content_and_protect_real_agents() {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("voice.sqlite3")).unwrap();
+
 		store.create_assistant(work("assistant")).await.unwrap();
 		store.create_agent_manager(work("project-agent")).await.unwrap();
 		store.reserve_agent_voice_draft(work("empty"), None, None).await.unwrap();
 		store.reserve_agent_voice_draft(work("spoken"), None, None).await.unwrap();
+
 		store
 			.with_connection(|c| {
 				let tx = c.transaction().map_err(error::sqlite_error)?;
-				crate::assistant::record(
+
+				assistant::record(
 					&tx,
 					"spoken",
 					"voice-text",
@@ -217,12 +247,17 @@ mod tests {
 					serde_json::json!({"text":"Received speech"}),
 				)
 				.unwrap();
+
 				tx.commit().map_err(error::sqlite_error)?;
+
 				Ok(())
 			})
 			.unwrap();
+
 		assert_eq!(store.unpublished_agent_conversation_drafts().await.unwrap(), ["empty"]);
+
 		let (history, _) = store.read_agent_transcript("spoken".into(), None, 32).await.unwrap();
+
 		assert_eq!(
 			history.iter().map(|event| event.event_kind.as_str()).collect::<Vec<_>>(),
 			["voice_user"]
@@ -237,8 +272,11 @@ mod tests {
 				.collect::<Vec<_>>(),
 			["empty"]
 		);
+
 		store.discard_empty_agent_work("empty".into()).await.unwrap();
+
 		assert!(store.get_agent_work_item("empty".into()).await.is_err());
+
 		for id in ["assistant", "project-agent", "spoken"] {
 			assert!(store.discard_empty_agent_work(id.into()).await.is_err());
 			assert!(store.get_agent_work_item(id.into()).await.is_ok());

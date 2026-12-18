@@ -4,12 +4,12 @@ mod scoped;
 
 use std::time::Duration;
 
-use decodex_codex::app_server_client::AppServerClient;
 use reqwest::Url;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::time;
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem};
+use decodex_codex::app_server_client::AppServerClient;
 
 const PAGE_SIZE: usize = 20;
 const SOURCE_KINDS: &[&str] = &[
@@ -38,6 +38,7 @@ impl AgentCoordinator {
 			if !self.is_manager(&agent.id).await? {
 				return Err(AgentError::Invalid("history reading requires a manager".into()));
 			}
+
 			return self.search_work_history(agent, args).await;
 		}
 
@@ -48,7 +49,6 @@ impl AgentCoordinator {
 		let original = binding().await?.ok_or_else(|| {
 			AgentError::Invalid("Work or conversation unavailable. Refresh agent_list_work.".into())
 		})?;
-
 		let limit = args.get("turnLimit").map_or(Ok(3), |v| {
 			v.as_u64()
 				.filter(|v| (1..=5).contains(v))
@@ -65,7 +65,6 @@ impl AgentCoordinator {
 			Some(Value::Bool(value)) => *value,
 			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
 		};
-
 		let search = args.get("searchTerm").is_some();
 		let previous = if !search && original.owned {
 			self.store.agent_previous_threads(id.clone()).await?
@@ -77,14 +76,17 @@ impl AgentCoordinator {
 		} else {
 			self.client.thread_history_page(&expected, cursor, limit).await?
 		};
+
 		if binding().await?.as_ref() != Some(&original) {
 			return Err(AgentError::Invalid(
 				"Conversation access changed. Refresh agent_list_work.".into(),
 			));
 		}
 		if search {
-			return Ok(json!({"workId":id,"threadId":expected,"occurrences":native["data"],
-				"nextCursor":native["nextCursor"],"evidenceOnly":true,"sourceUrl":source_url(&expected)}));
+			return Ok(
+				serde_json::json!({"workId":id,"threadId":expected,"occurrences":native["data"],
+				"nextCursor":native["nextCursor"],"evidenceOnly":true,"sourceUrl":source_url(&expected)}),
+			);
 		}
 
 		let turns: Vec<_> = native["turns"]
@@ -130,7 +132,6 @@ impl AgentCoordinator {
 		})
 		.await
 		.map_err(|_| AgentError::Invalid("native search timed out".into()))??;
-
 		// A native hit grants no access. A transfer during the search cannot change
 		// the owner or grant a result outside the original set.
 		let current = self.store.agent_history_scope(agent.id.clone()).await?;
@@ -138,6 +139,7 @@ impl AgentCoordinator {
 
 		for row in page["data"].as_array().expect("validated search page") {
 			let thread = row["threadId"].as_str().expect("validated thread");
+
 			if let Some(work) = scope.get(thread).filter(|work| current.get(thread) == Some(*work))
 			{
 				matches
@@ -146,16 +148,33 @@ impl AgentCoordinator {
 			}
 		}
 
-		let result = json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
+		let result = serde_json::json!({"matches":matches,"nextCursor":page["nextCursor"],"evidenceOnly":true,
 			"scope":"current native connection; owned work and user-selected task references",
 			"pageMayBeEmptyAfterScopeFilter":true});
+
 		if result.to_string().len() > 64 * 1_024 {
 			return Err(AgentError::Invalid(
 				"work search result exceeds the history budget".into(),
 			));
 		}
+
 		Ok(result)
 	}
+}
+
+pub(crate) async fn native_history_search(
+	client: &AppServerClient,
+	args: &Value,
+	thread: &str,
+) -> Result<Value, AgentError> {
+	let (term, cursor) = search_input(args)?;
+
+	time::timeout(
+		Duration::from_secs(20),
+		native_page(client, term, cursor, Some(thread), false, PAGE_SIZE),
+	)
+	.await
+	.map_err(|_| AgentError::Invalid("native search timed out".into()))?
 }
 
 fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
@@ -168,82 +187,8 @@ fn search_input(args: &Value) -> Result<(&str, Option<&str>), AgentError> {
 		Some(Value::String(s)) if !s.is_empty() && s.len() <= 4_096 => Some(s.as_str()),
 		_ => return Err(AgentError::Invalid("invalid search cursor".into())),
 	};
+
 	Ok((query, cursor))
-}
-
-pub(crate) async fn native_history_search(
-	client: &AppServerClient,
-	args: &Value,
-	thread: &str,
-) -> Result<Value, AgentError> {
-	let (term, cursor) = search_input(args)?;
-	time::timeout(
-		Duration::from_secs(20),
-		native_page(client, term, cursor, Some(thread), false, PAGE_SIZE),
-	)
-	.await
-	.map_err(|_| AgentError::Invalid("native search timed out".into()))?
-}
-
-async fn native_page(
-	client: &AppServerClient,
-	query: &str,
-	cursor: Option<&str>,
-	thread: Option<&str>,
-	archived: bool,
-	limit: usize,
-) -> Result<Value, AgentError> {
-	let mut params = json!({"searchTerm":query,"cursor":cursor,"limit":limit});
-	let method = if let Some(thread) = thread {
-		params["threadId"] = json!(thread);
-		"thread/searchOccurrences"
-	} else {
-		params["archived"] = json!(archived);
-		params["sortKey"] = json!("recency_at");
-		params["sourceKinds"] = json!(SOURCE_KINDS);
-		"thread/search"
-	};
-	let page = client.request(method, params).await?;
-	let invalid = || AgentError::Invalid("invalid or oversized native search page".into());
-	let rows = page["data"].as_array().filter(|rows| rows.len() <= limit).ok_or_else(invalid)?;
-	let next = match page.get("nextCursor").ok_or_else(invalid)? {
-		Value::Null => Value::Null,
-		Value::String(next)
-			if !next.is_empty() && next.len() <= 4_096 && Some(next.as_str()) != cursor =>
-			serde_json::json!(next),
-		_ => return Err(invalid()),
-	};
-	let mut data = Vec::new();
-
-	for row in rows {
-		let snippet = row["snippet"].as_str().filter(|s| s.len() <= 8_192).ok_or_else(invalid)?;
-		let projected = if let Some(thread) = thread {
-			let turn = agent::exact(row, "/turnId")?;
-			let item = agent::exact(row, "/itemId")?;
-			let turn_cursor = row["turnCursor"]
-				.as_str()
-				.filter(|s| !s.is_empty() && s.len() <= 4_096)
-				.ok_or_else(invalid)?;
-
-			serde_json::json!({"threadId":thread,"turnId":turn,"itemId":item,"turnCursor":turn_cursor,"snippet":snippet,
-					"snippetMatchRange":row["snippetMatchRange"],"rangeEncoding":"utf16"})
-		} else {
-			let id = agent::exact(row, "/thread/id")?;
-			let title = row["thread"]["name"].as_str().filter(|s| s.len() <= 4_096);
-
-			serde_json::json!({"threadId":id,"title":title,"snippet":snippet})
-		};
-
-		data.push(projected);
-	}
-
-	let result = serde_json::json!({"data":data,"nextCursor":next});
-
-	if result.to_string().len() > 64 * 1_024 {
-		return Err(invalid());
-	}
-
-	Ok(result)
 }
 
 fn source_url(thread: &str) -> String {
@@ -351,6 +296,67 @@ fn bounded(value: &Value, depth: usize, truncated: &mut bool) -> Value {
 		},
 		_ => value.clone(),
 	}
+}
+
+async fn native_page(
+	client: &AppServerClient,
+	query: &str,
+	cursor: Option<&str>,
+	thread: Option<&str>,
+	archived: bool,
+	limit: usize,
+) -> Result<Value, AgentError> {
+	let mut params = serde_json::json!({"searchTerm":query,"cursor":cursor,"limit":limit});
+	let method = if let Some(thread) = thread {
+		params["threadId"] = serde_json::json!(thread);
+		"thread/searchOccurrences"
+	} else {
+		params["archived"] = serde_json::json!(archived);
+		params["sortKey"] = serde_json::json!("recency_at");
+		params["sourceKinds"] = serde_json::json!(SOURCE_KINDS);
+		"thread/search"
+	};
+	let page = client.request(method, params).await?;
+	let invalid = || AgentError::Invalid("invalid or oversized native search page".into());
+	let rows = page["data"].as_array().filter(|rows| rows.len() <= limit).ok_or_else(invalid)?;
+	let next = match page.get("nextCursor").ok_or_else(invalid)? {
+		Value::Null => Value::Null,
+		Value::String(next)
+			if !next.is_empty() && next.len() <= 4_096 && Some(next.as_str()) != cursor =>
+			serde_json::json!(next),
+		_ => return Err(invalid()),
+	};
+	let mut data = Vec::new();
+
+	for row in rows {
+		let snippet = row["snippet"].as_str().filter(|s| s.len() <= 8_192).ok_or_else(invalid)?;
+		let projected = if let Some(thread) = thread {
+			let turn = agent::exact(row, "/turnId")?;
+			let item = agent::exact(row, "/itemId")?;
+			let turn_cursor = row["turnCursor"]
+				.as_str()
+				.filter(|s| !s.is_empty() && s.len() <= 4_096)
+				.ok_or_else(invalid)?;
+
+			serde_json::json!({"threadId":thread,"turnId":turn,"itemId":item,"turnCursor":turn_cursor,"snippet":snippet,
+					"snippetMatchRange":row["snippetMatchRange"],"rangeEncoding":"utf16"})
+		} else {
+			let id = agent::exact(row, "/thread/id")?;
+			let title = row["thread"]["name"].as_str().filter(|s| s.len() <= 4_096);
+
+			serde_json::json!({"threadId":id,"title":title,"snippet":snippet})
+		};
+
+		data.push(projected);
+	}
+
+	let result = serde_json::json!({"data":data,"nextCursor":next});
+
+	if result.to_string().len() > 64 * 1_024 {
+		return Err(invalid());
+	}
+
+	Ok(result)
 }
 
 #[cfg(test)]

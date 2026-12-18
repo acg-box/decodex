@@ -193,6 +193,7 @@ mod tests {
 		}
 
 		tests::seed_execution_catalog(&conversations);
+
 		conversations.cycle_model();
 
 		let selected = conversations.snapshot().execution.model;
@@ -223,6 +224,7 @@ mod tests {
 		);
 
 		tests::seed_execution_catalog(&conversations);
+
 		conversations.cycle_reasoning_effort();
 
 		assert!(conversations.select_service_tier(ServiceTier::standard()));

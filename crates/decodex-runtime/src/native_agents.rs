@@ -26,8 +26,8 @@ pub(crate) async fn read(
             if verified.id != work { return None; }
 
             let value = client.thread_read(serde_json::json!({"threadId":thread,"includeTurns":true})).await.ok()?;
-
             let mut result = conversation(&value,thread)?;
+
             if let NativeAgentsResult::Conversation { permission_mode, service_tier, .. } = &mut result {
                 *permission_mode = client.configured_task_permissions(thread)
                     .filter(|(_, guard)| guard.is_live()).and_then(|(facts, _)| facts.mode());
@@ -35,6 +35,7 @@ pub(crate) async fn read(
                     .filter(|(_, guard)| guard.is_live())
                     .map(|(facts, _)| facts.service_tier.unwrap_or_else(|| "default".into()));
             }
+
             return Some(result);
         }
 
@@ -102,7 +103,6 @@ pub(crate) async fn prepare(
 				return Err("Could not verify this conversation.");
 			}
 		}
-
 		if owner.parent_goal_id.is_none()
 			&& own_conversation
 			&& !store
@@ -208,108 +208,21 @@ fn conversation(value: &Value, thread: &str) -> Option<NativeAgentsResult> {
 }
 #[cfg(test)]
 mod tests {
-	use crate::native_agents::{self, NativeAgentsResult};
+	use tokio::{
+		io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
+		sync::oneshot,
+		time,
+	};
 
-	#[tokio::test]
-	async fn reconnect_hydrates_and_attaches_only_the_saved_conversation() {
-		use crate::{agent_model_settings::tests::OwnedReviewer, agent_usage_estimate::Source};
-		use decodex_codex::app_server_client::AppServerClient;
-		use decodex_database::AgentDispatchState;
-		use decodex_protocol::AgentPermissionState;
-		use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-
-		let home = tempfile::tempdir().unwrap();
-		let (local, remote) = io::duplex(32_768);
-		let (r, w) = io::split(local);
-		let (client, _events) = AppServerClient::from_io(r, w);
-		let owner = OwnedReviewer::new(home.path(), &client, "main-thread", "main-turn").await;
-		let main = owner.store.get_agent_work_item("root".into()).await.unwrap();
-		let mut chat = main.clone();
-		chat.id = "saved".into();
-		chat.codex_thread_id = None;
-		chat.active_turn_id = None;
-		chat.dispatch_state = AgentDispatchState::Idle;
-		owner.store.create_agent_manager(chat).await.unwrap();
-		owner.store.bind_agent_thread("saved".into(), "saved-thread".into()).await.unwrap();
-		let mut key = owner.key.clone();
-		key.work = "saved".into();
-		key.thread = "saved-thread".into();
-		let source = || async { Some(Source { key: key.clone(), client: client.clone() }) };
-		assert_eq!(
-			crate::agent_permissions::read(&owner.store, source).await,
-			AgentPermissionState::NotConnected
-		);
-
-		let (release, released) = tokio::sync::oneshot::channel::<()>();
-		let server = tokio::spawn(async move {
-			let (r, mut w) = io::split(remote);
-			let mut wire = BufReader::new(r).lines();
-			for method in ["thread/read", "thread/resume", "permissionProfile/list", "thread/read"]
-			{
-				let request: serde_json::Value =
-					serde_json::from_str(&wire.next_line().await.unwrap().unwrap()).unwrap();
-				assert_eq!(request["method"], method);
-				let result = match method {
-					"thread/read" => {
-						assert_eq!(request["params"]["threadId"], "saved-thread");
-						serde_json::json!({"thread":{"id":"saved-thread","canAcceptDirectInput":true,"turns":[]}})
-					},
-					"thread/resume" => {
-						assert_eq!(
-							request["params"],
-							serde_json::json!({"threadId":"saved-thread","excludeTurns":true})
-						);
-						serde_json::json!({"thread":{"id":"saved-thread"},"cwd":"/fixture","approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"readOnly"},"activePermissionProfile":{"id":":read-only"}})
-					},
-					_ =>
-						serde_json::json!({"data":[{"id":":read-only","allowed":true}],"nextCursor":null}),
-				};
-				w.write_all(
-					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
-						.as_bytes(),
-				)
-				.await
-				.unwrap();
-			}
-			let _ = released.await;
-			assert!(
-				tokio::time::timeout(std::time::Duration::from_millis(20), wire.next_line())
-					.await
-					.is_err()
-			);
-		});
-		native_agents::prepare(
-			&owner.store,
-			&client,
-			"saved",
-			"saved-thread",
-			key.generation.as_str(),
-		)
-		.await
-		.unwrap();
-		assert!(matches!(
-			crate::agent_permissions::read(&owner.store, source).await,
-			AgentPermissionState::Available {
-				mode: Some(decodex_core::PermissionMode::ReadOnly),
-				can_update: true,
-				..
-			}
-		));
-		// Once connected, a second preparation reads without repeating native resume.
-		native_agents::prepare(
-			&owner.store,
-			&client,
-			"saved",
-			"saved-thread",
-			key.generation.as_str(),
-		)
-		.await
-		.unwrap();
-		assert_eq!(owner.store.get_agent_work_item("root".into()).await.unwrap(), main);
-		assert!(owner.store.list_pending_agent_events(100).await.unwrap().is_empty());
-		let _ = release.send(());
-		server.await.unwrap();
-	}
+	use crate::{
+		agent_model_settings::tests::OwnedReviewer,
+		agent_permissions,
+		agent_usage_estimate::Source,
+		native_agents::{self, NativeAgentsResult},
+	};
+	use decodex_codex::app_server_client::AppServerClient;
+	use decodex_database::AgentDispatchState;
+	use decodex_protocol::AgentPermissionState;
 
 	#[test]
 	fn native_input_metadata_keeps_turn_identity_and_does_not_guess_capability() {
@@ -326,17 +239,135 @@ mod tests {
 			native_agents::conversation(&v, "child"),
 			Some(NativeAgentsResult::Conversation { model: None, reasoning_effort: None, .. })
 		));
+
 		v["thread"]["model"] = serde_json::json!("child-model");
 		v["thread"]["reasoningEffort"] = serde_json::json!("medium");
+
 		assert!(
 			matches!(native_agents::conversation(&v, "child"),Some(NativeAgentsResult::Conversation { model:Some(model), reasoning_effort:Some(effort), .. }) if model == "child-model" && effort == "medium")
 		);
 		assert!(native_agents::conversation(&v, "other").is_none());
 	}
+
+	#[tokio::test]
+	async fn reconnect_hydrates_and_attaches_only_the_saved_conversation() {
+		let home = tempfile::tempdir().unwrap();
+		let (local, remote) = io::duplex(32_768);
+		let (r, w) = io::split(local);
+		let (client, _events) = AppServerClient::from_io(r, w);
+		let owner = OwnedReviewer::new(home.path(), &client, "main-thread", "main-turn").await;
+		let main = owner.store.get_agent_work_item("root".into()).await.unwrap();
+		let mut chat = main.clone();
+
+		chat.id = "saved".into();
+		chat.codex_thread_id = None;
+		chat.active_turn_id = None;
+		chat.dispatch_state = AgentDispatchState::Idle;
+
+		owner.store.create_agent_manager(chat).await.unwrap();
+		owner.store.bind_agent_thread("saved".into(), "saved-thread".into()).await.unwrap();
+
+		let mut key = owner.key.clone();
+
+		key.work = "saved".into();
+		key.thread = "saved-thread".into();
+
+		let source = || async { Some(Source { key: key.clone(), client: client.clone() }) };
+
+		assert_eq!(
+			agent_permissions::read(&owner.store, source).await,
+			AgentPermissionState::NotConnected
+		);
+
+		let (release, released) = oneshot::channel::<()>();
+		let server = tokio::spawn(async move {
+			let (r, mut w) = io::split(remote);
+			let mut wire = BufReader::new(r).lines();
+
+			for method in ["thread/read", "thread/resume", "permissionProfile/list", "thread/read"]
+			{
+				let request: serde_json::Value =
+					serde_json::from_str(&wire.next_line().await.unwrap().unwrap()).unwrap();
+
+				assert_eq!(request["method"], method);
+
+				let result = match method {
+					"thread/read" => {
+						assert_eq!(request["params"]["threadId"], "saved-thread");
+
+						serde_json::json!({"thread":{"id":"saved-thread","canAcceptDirectInput":true,"turns":[]}})
+					},
+					"thread/resume" => {
+						assert_eq!(
+							request["params"],
+							serde_json::json!({"threadId":"saved-thread","excludeTurns":true})
+						);
+
+						serde_json::json!({"thread":{"id":"saved-thread"},"cwd":"/fixture","approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"readOnly"},"activePermissionProfile":{"id":":read-only"}})
+					},
+					_ =>
+						serde_json::json!({"data":[{"id":":read-only","allowed":true}],"nextCursor":null}),
+				};
+
+				w.write_all(
+					format!("{}\n", serde_json::json!({"id":request["id"],"result":result}))
+						.as_bytes(),
+				)
+				.await
+				.unwrap();
+			}
+
+			let _ = released.await;
+
+			assert!(
+				time::timeout(std::time::Duration::from_millis(20), wire.next_line())
+					.await
+					.is_err()
+			);
+		});
+
+		native_agents::prepare(
+			&owner.store,
+			&client,
+			"saved",
+			"saved-thread",
+			key.generation.as_str(),
+		)
+		.await
+		.unwrap();
+
+		assert!(matches!(
+			agent_permissions::read(&owner.store, source).await,
+			AgentPermissionState::Available {
+				mode: Some(decodex_core::PermissionMode::ReadOnly),
+				can_update: true,
+				..
+			}
+		));
+
+		// Once connected, a second preparation reads without repeating native resume.
+		native_agents::prepare(
+			&owner.store,
+			&client,
+			"saved",
+			"saved-thread",
+			key.generation.as_str(),
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(owner.store.get_agent_work_item("root".into()).await.unwrap(), main);
+		assert!(owner.store.list_pending_agent_events(100).await.unwrap().is_empty());
+
+		let _ = release.send(());
+
+		server.await.unwrap();
+	}
 }
 #[cfg(test)]
 mod observation_tests {
 	use crate::native_agents::{self, Value};
+
 	#[test]
 	fn active_waiting_flags_are_not_running() {
 		for flag in ["waitingOnApproval", "waitingOnUserInput"] {

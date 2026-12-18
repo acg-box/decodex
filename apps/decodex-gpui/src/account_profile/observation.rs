@@ -105,6 +105,7 @@ impl AccountProfileController {
 				drop(state);
 
 				self.inner.notify.notify_one();
+
 				false
 			},
 		}

@@ -1,7 +1,7 @@
 //! Source-backed collaboration across chats, with the existing conversation owners.
 #[path = "agent_collaboration_cases.rs"] mod cases;
+#[path = "agent_reference_reader.rs"] mod reader;
 
-use crate::ui_theme::typography;
 use std::{
 	collections::{BTreeMap, BTreeSet},
 	rc::Rc,
@@ -23,7 +23,9 @@ use crate::{
 			AgentClient, AgentSurface, Context, markdown,
 			work_board::{
 				ReferencePage, Row, activity,
+				activity::{OutputRef, wording},
 				relations::{Edge, Kind},
+				workbench::Entry,
 			},
 			workspace,
 		},
@@ -34,11 +36,12 @@ use crate::{
 	ui_theme::{
 		self, BLUE, BODY_LINE_HEIGHT, CONTROL_SELECTED_FILL, HOVER_FILL, PRESSED_FILL,
 		foreground::{BODY, CAPTION_SIZE, METRIC_SIZE, PRIMARY, SECONDARY},
+		typography,
 	},
 };
 use decodex_protocol::{
-	AgentExchangeDto, AgentExchangeQuestionDto, AgentExchangesResult, AgentTimelineContent,
-	EntityId,
+	AgentExchangeDto, AgentExchangeQuestionDto, AgentExchangesResult, AgentReviewActivity,
+	AgentTimelineContent, EntityId,
 };
 
 #[derive(Default)]
@@ -97,6 +100,7 @@ impl AgentSurface {
 			if self.work_board.collaboration.source.is_some() {
 				self.reset_reference();
 			}
+
 			self.work_board.collaboration =
 				State { source: Some(source.clone()), ..Default::default() };
 		}
@@ -108,6 +112,7 @@ impl AgentSurface {
 		}
 
 		let (unresolved, work_ids) = self.missing_task_labels();
+
 		self.work_board.collaboration.read_at = Some(Instant::now());
 
 		let epoch = self.command_epoch;
@@ -118,6 +123,7 @@ impl AgentSurface {
 				let client = AgentClient::new(profile);
 				let exchanges = client.exchanges(None).await;
 				let labels = read_task_labels(&client, unresolved, work_ids).await;
+
 				(exchanges, labels)
 			}))
 		});
@@ -141,7 +147,9 @@ impl AgentSurface {
 					Err(()) => (None, BTreeMap::new()),
 				};
 				let labels_changed = !labels.is_empty();
+
 				state.task_labels.extend(labels);
+
 				let changed = match result {
 					Some(AgentExchangesResult::Available {
 						source: observed,
@@ -179,12 +187,15 @@ impl AgentSurface {
 
 	fn missing_task_labels(&self) -> (BTreeSet<String>, Vec<EntityId>) {
 		let mut unresolved = BTreeSet::new();
+
 		if !self.workspace.agent_tree_visible {
 			return (unresolved, Vec::new());
 		}
+
 		let Some(binding) = &self.timeline.native.binding else {
 			return (unresolved, Vec::new());
 		};
+
 		for entry in &self.timeline.native.entries {
 			if let AgentTimelineContent::Item {
 				activity: Some(activity),
@@ -200,6 +211,7 @@ impl AgentSurface {
 				unresolved.insert(name.to_owned());
 			}
 		}
+
 		let work_ids = self
 			.snapshot
 			.iter()
@@ -207,6 +219,7 @@ impl AgentSurface {
 			.filter(|work| !unresolved.is_empty() && work.owner_agent_id == binding.work)
 			.filter_map(|work| EntityId::new(&work.id).ok())
 			.collect();
+
 		(unresolved, work_ids)
 	}
 
@@ -221,6 +234,7 @@ impl AgentSurface {
 			if rebound { vec![] } else { state.entries.values().cloned().collect() };
 		let questions = if rebound { &[][..] } else { state.questions.as_slice() };
 		let mut cases = cases::exchanges(edges, rows, &records, questions);
+
 		self.append_review_cases(&mut cases, rows);
 
 		for row in rows
@@ -320,11 +334,13 @@ impl AgentSurface {
 				continue;
 			};
 			let Some(phase) = self.review_phase(row) else { continue };
+
 			// The reviewer entry already shows this handoff. Keep Lead entries for
 			// preparation, findings and decisions rather than repeating the same wait.
 			if role.is_none() && phase == "Waiting for review" {
 				continue;
 			}
+
 			// Keep the native question's reply authority and exact pending state.
 			if let Some(question) = cases.iter_mut().find(|case| {
 				case.question.as_ref().is_some_and(|q| {
@@ -332,38 +348,20 @@ impl AgentSurface {
 				})
 			}) {
 				question.title = "Review decision".into();
+
 				continue;
 			}
+
 			let parent = role.as_ref().and_then(|_| self.reviewer_parent(row, rows));
 			let output = self.work_output(row);
 			let completed =
 				output.as_ref().is_some_and(|output| self.work_output_complete(row, output.turn));
 			// The same native lifecycle is already represented by this review entry.
 			// Leave peer messages and managed Work receipts intact.
-			cases.retain(|case| {
-				!case.edge.as_ref().is_some_and(|edge| {
-					matches!(edge.kind, Kind::Returned | Kind::Wait)
-						&& (edge.from == row.key || edge.to == row.key)
-				})
-			});
-			let summary = output
-				.as_ref()
-				.map(|output| {
-					if role.is_some() {
-						review_excerpt(output.text)
-					} else {
-						activity::wording::message(output.text)
-					}
-				})
-				.filter(|text| !text.is_empty())
-				.unwrap_or_else(|| {
-					role.as_ref().map_or("Using the original EGM workflow.".into(), |role| {
-						format!("Independent {role} review in progress.")
-					})
-				});
+			let summary = review_case_summary(cases, row, &role, &output);
 			let summary = if role.is_none() && row.group != 1 {
 				match evidence.step {
-					decodex_protocol::AgentReviewActivity::Assess =>
+					AgentReviewActivity::Assess =>
 						"Open Lead to inspect the findings and choose the next step.",
 					_ => "Open Lead to inspect the review setup and continue.",
 				}
@@ -373,7 +371,7 @@ impl AgentSurface {
 			};
 			let title = self.reviewer_title(row).unwrap_or_else(|| {
 				match evidence.step {
-					decodex_protocol::AgentReviewActivity::Assess => "Review findings",
+					AgentReviewActivity::Assess => "Review findings",
 					_ => "Review setup",
 				}
 				.into()
@@ -382,12 +380,15 @@ impl AgentSurface {
 				|| "Original EGM instructions were read successfully.".into(),
 				|output| {
 					let mut text: String = output.text.chars().take(1_200).collect();
+
 					if output.truncated || output.text.chars().count() > 1_200 {
 						text.push('…');
 					}
+
 					text
 				},
 			);
+
 			cases.push(Exchange {
 				id: format!(
 					"review:{}:{}",
@@ -442,6 +443,7 @@ impl AgentSurface {
 			.get(&row.work)?
 			.iter()
 			.find(|agent| Some(&agent.thread_id) == row.thread.as_ref())?;
+
 		rows.iter().find(|parent| parent.thread.as_ref() == Some(&agent.parent_thread_id))
 	}
 
@@ -483,6 +485,7 @@ impl AgentSurface {
 			})
 			.on_click(cx.listener(move |s, _, window, cx| {
 				ui_motion::begin_interaction();
+
 				action(s, cx);
 
 				workspace::restore_shell_focus(window, cx);
@@ -490,6 +493,7 @@ impl AgentSurface {
 			.on_key_down(cx.listener(move |s, event: &KeyDownEvent, window, cx| {
 				if !event.is_held && ["enter", "space"].contains(&event.keystroke.key.as_str()) {
 					ui_motion::begin_interaction();
+
 					keyboard(s, cx);
 
 					workspace::restore_shell_focus(window, cx);
@@ -542,7 +546,7 @@ impl AgentSurface {
 			.into_any_element()
 	}
 
-	fn collaboration_entry_visible(&self, entry: &super::Entry, cases: &[Exchange]) -> bool {
+	fn collaboration_entry_visible(&self, entry: &Entry, cases: &[Exchange]) -> bool {
 		!entry.result
 			&& (entry.request.is_some() || self.review_phase(&entry.row).is_none())
 			&& (entry.request.is_some()
@@ -554,7 +558,31 @@ impl AgentSurface {
 	}
 }
 
-#[path = "agent_reference_reader.rs"] mod reader;
+fn review_case_summary(
+	cases: &mut Vec<Exchange>,
+	row: &Row,
+	role: &Option<String>,
+	output: &Option<OutputRef<'_>>,
+) -> String {
+	cases.retain(|case| {
+		!case.edge.as_ref().is_some_and(|edge| {
+			matches!(edge.kind, Kind::Returned | Kind::Wait)
+				&& (edge.from == row.key || edge.to == row.key)
+		})
+	});
+
+	output
+		.as_ref()
+		.map(|output| {
+			if role.is_some() { review_excerpt(output.text) } else { wording::message(output.text) }
+		})
+		.filter(|text| !text.is_empty())
+		.unwrap_or_else(|| {
+			role.as_ref().map_or("Using the original EGM workflow.".into(), |role| {
+				format!("Independent {role} review in progress.")
+			})
+		})
+}
 
 fn same_excerpt(a: &str, b: &str) -> bool {
 	a.split_whitespace().eq(b.split_whitespace())
@@ -566,17 +594,15 @@ fn review_excerpt(text: &str) -> String {
 		.split("\n\n")
 		.find(|paragraph| {
 			let lower = paragraph.to_ascii_lowercase();
+
 			["blocker", "major", "nit"].iter().any(|severity| {
 				lower.split(|c: char| !c.is_ascii_alphabetic()).any(|word| word == *severity)
 			})
 		})
 		.unwrap_or(text);
-	activity::wording::message(paragraph)
-}
 
-#[cfg(test)]
-#[path = "agent_collaboration_tests.rs"]
-mod tests;
+	wording::message(paragraph)
+}
 
 fn needs_user(case: &Exchange) -> bool {
 	!case.earlier
@@ -598,29 +624,38 @@ async fn read_task_labels(
 ) -> BTreeMap<String, String> {
 	let mut labels = BTreeMap::new();
 	let mut complete = !works.is_empty();
+
 	for id in works {
 		let Ok(detail) = client.work_detail(id).await else {
 			complete = false;
+
 			continue;
 		};
+
 		complete &= !detail.has_more;
+
 		for contribution in detail.native_contributions {
 			let name = contribution.native_task_name();
+
 			missing.remove(&name);
-			labels.insert(
-				name,
-				activity::wording::purpose(&contribution.id.replace(['_', '-'], " ")),
-			);
+			labels.insert(name, wording::purpose(&contribution.id.replace(['_', '-'], " ")));
 		}
+
 		if missing.is_empty() {
 			break;
 		}
 	}
+
 	if complete {
 		// An unregistered path can look like a managed task. Keep its number off the screen.
 		for name in missing {
 			labels.insert(name, String::new());
 		}
 	}
+
 	labels
 }
+
+#[cfg(test)]
+#[path = "agent_collaboration_tests.rs"]
+mod tests;

@@ -1,22 +1,37 @@
 //! Menu feedback animates the artwork inside a stationary accessible target.
-use super::*;
-use crate::ui_motion::{self, Tween};
-use gpui::{Element, Interactivity, MouseButton, RenderOnce, StyleRefinement};
-use std::time::Duration;
+use std::{
+	mem,
+	time::{Duration, Instant},
+};
+
+use Symbol::{AccountLogout, AccountSignIn, AccountSwitch, Close, Confirm, PowerOff, PowerOn};
+use gpui::{Element, Interactivity, MouseButton, RenderOnce, Rgba, StyleRefinement};
+
+use crate::{
+	shell::{
+		menubar_panel,
+		menubar_panel::{
+			AnyElement, App, Context, Div, FluentBuilder, FontWeight, InteractiveElement,
+			IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled,
+			Window, modal::Layer, notice::NOTICE_ICON, workspace_symbols,
+		},
+		workspace_symbols::Symbol,
+	},
+	ui_motion::{self, Tween},
+	ui_theme::{self, HOVER_FILL},
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum Artwork {
-	Symbol(Symbol, f32, Option<gpui::Rgba>),
-	Notice(gpui::Rgba),
+	Symbol(Symbol, f32, Option<Rgba>),
+	Notice(Rgba),
 	#[cfg(test)]
-	Swatch(gpui::Rgba),
+	Swatch(Rgba),
 }
-
 impl Artwork {
 	// Swift's compact account buttons brighten only their glyph. The header
 	// and notice buttons use a press effect and their ordinary hover hint.
 	fn interaction(self, hover: f32, press: f32) -> (f32, f32) {
-		use Symbol::*;
 		let (opacity, scale) = match self {
 			Self::Symbol(PowerOn | PowerOff | AccountSignIn | AccountLogout | Confirm, ..) =>
 				(0.85 + 0.15 * hover, 0.94),
@@ -26,10 +41,11 @@ impl Artwork {
 			Self::Symbol(Close, ..) => (1., 0.9),
 			Self::Symbol(..) => (0.9, 0.92),
 		};
+
 		(opacity * (1. - 0.3 * press), 1. - (1. - scale) * press)
 	}
 
-	pub(super) fn tint(self, color: gpui::Rgba) -> Self {
+	pub(super) fn tint(self, color: Rgba) -> Self {
 		match self {
 			Self::Symbol(s, size, _) => Self::Symbol(s, size, Some(color)),
 			Self::Notice(_) => Self::Notice(color),
@@ -54,10 +70,10 @@ impl Artwork {
 				workspace_symbols::icon_with_color(s, size * scale, color).into_any_element(),
 			Self::Symbol(s, size, None) => workspace_symbols::icon_sized(s, size * scale),
 			#[cfg(test)]
-			Self::Swatch(color) => div().size(px(12. * scale)).bg(color).into_any_element(),
+			Self::Swatch(color) => gpui::div().size(gpui::px(12. * scale)).bg(color).into_any_element(),
 			Self::Notice(color) => gpui::svg()
-				.data(super::notice::NOTICE_ICON)
-				.size(px(12. * scale))
+				.data(NOTICE_ICON)
+				.size(gpui::px(12. * scale))
 				.text_color(color)
 				.into_any_element(),
 		}
@@ -77,66 +93,17 @@ pub(super) struct Button {
 	base: Stateful<Div>,
 	enabled: bool,
 	pub(super) artwork: Option<Artwork>,
-	link: Option<gpui::Rgba>,
+	link: Option<Rgba>,
 }
-
 impl Button {
 	pub(super) fn new(base: Stateful<Div>, enabled: bool) -> Self {
 		Self { base, enabled, artwork: None, link: None }
 	}
 
-	pub(super) fn link(mut self, color: gpui::Rgba) -> Self {
+	pub(super) fn link(mut self, color: Rgba) -> Self {
 		self.link = Some(color);
+
 		self
-	}
-}
-
-impl Styled for Button {
-	fn style(&mut self) -> &mut StyleRefinement {
-		self.base.style()
-	}
-}
-impl InteractiveElement for Button {
-	fn interactivity(&mut self) -> &mut Interactivity {
-		self.base.interactivity()
-	}
-}
-impl StatefulInteractiveElement for Button {}
-impl ParentElement for Button {
-	fn extend(&mut self, children: impl IntoIterator<Item = AnyElement>) {
-		self.base.extend(children);
-	}
-}
-
-struct State {
-	hovered: bool,
-	pressed: bool,
-	hover: Tween,
-	press: Tween,
-	symbol: Option<Artwork>,
-	previous: Option<Artwork>,
-	replace: Tween,
-}
-
-impl State {
-	fn new(symbol: Option<Artwork>) -> Self {
-		Self {
-			hovered: false,
-			pressed: false,
-			hover: Tween::panel_width(0.).duration(Duration::from_millis(160)),
-			press: Tween::new(0.).duration(Duration::from_millis(80)),
-			symbol,
-			previous: None,
-			replace: Tween::new(1.),
-		}
-	}
-
-	fn set_pressed(&mut self, pressed: bool, cx: &mut Context<Self>) {
-		if self.pressed != pressed {
-			ui_motion::begin_interaction();
-			self.pressed = pressed;
-			cx.notify();
-		}
 	}
 }
 
@@ -146,23 +113,8 @@ impl RenderOnce for Button {
 		let state = window.use_keyed_state(id, cx, |_, _| State::new(self.artwork));
 		let now = cx.background_executor().now();
 		let (hover, press, replace, old, moving) = state.update(cx, |s, _| {
-			if !self.enabled {
-				s.hovered = false;
-				s.pressed = false;
-			}
-			s.hover.target(f32::from(s.hovered), now);
-			s.press.target(f32::from(s.pressed), now);
-			if let (Some(last), Some(next)) = (s.symbol, self.artwork)
-				&& !last.same_symbol(next)
-			{
-				s.previous = Some(last);
-				s.replace = Tween::panel_width(0.).duration(Duration::from_millis(160));
-			}
-			s.symbol = self.artwork;
-			s.replace.target(1., now);
-			if !s.replace.moving(now) {
-				s.previous = None;
-			}
+			s.retarget(self.enabled, self.artwork, now);
+
 			(
 				s.hover.sample(now),
 				s.press.sample(now),
@@ -171,15 +123,18 @@ impl RenderOnce for Button {
 				s.hover.moving(now) || s.press.moving(now) || s.replace.moving(now),
 			)
 		});
+
 		if moving {
 			ui_motion::request_frame(window, cx);
 		}
 
 		let mut button = self.base;
+
 		if let Some(art) = self.artwork {
 			let layer = |art: Artwork, opacity: f32| {
 				let (ink, scale) = art.interaction(hover, press);
-				div()
+
+				gpui::div()
 					.col_start(1)
 					.row_start(1)
 					.flex()
@@ -188,33 +143,37 @@ impl RenderOnce for Button {
 					.opacity(opacity * ink)
 					.child(art.draw(scale * (0.92 + 0.08 * opacity)))
 			};
+
 			button = button.child(
-				div()
+				gpui::div()
 					.grid()
 					.grid_cols(1)
 					.children(old.map(|art| layer(art, 1. - replace)))
 					.child(layer(art, replace)),
 			);
 		}
+
 		if !self.enabled {
 			return button;
 		}
+
 		let hover_state = state.clone();
 		let down = state.clone();
 		let up = state.clone();
 		let outside = state.clone();
 		let key_down = state.clone();
+
 		button
 			.when(self.artwork.is_none() && hover > 0., |b| {
 				if let Some(color) = self.link {
 					b.underline().text_decoration_color(color.opacity(hover))
 				} else {
 					b.relative().child(
-						div()
+						gpui::div()
 							.absolute()
 							.inset_0()
-							.rounded(px(5.))
-							.bg(ui_theme::rgba(ui_theme::HOVER_FILL).opacity(hover)),
+							.rounded(gpui::px(5.))
+							.bg(ui_theme::rgba(HOVER_FILL).opacity(hover)),
 					)
 				}
 			})
@@ -222,11 +181,14 @@ impl RenderOnce for Button {
 			.on_hover(move |hover, _, cx| {
 				if hover_state.read(cx).hovered != *hover {
 					ui_motion::begin_interaction();
+
 					hover_state.update(cx, |s, cx| {
 						s.hovered = *hover;
+
 						if !*hover {
 							s.pressed = false;
 						}
+
 						cx.notify();
 					});
 				}
@@ -261,8 +223,82 @@ impl RenderOnce for Button {
 	}
 }
 
-pub(super) fn identity(name: String, reveal_email: bool) -> impl IntoElement {
-	Identity { name: name.into(), reveal_email }
+impl Styled for Button {
+	fn style(&mut self) -> &mut StyleRefinement {
+		self.base.style()
+	}
+}
+
+impl InteractiveElement for Button {
+	fn interactivity(&mut self) -> &mut Interactivity {
+		self.base.interactivity()
+	}
+}
+
+impl StatefulInteractiveElement for Button {}
+
+impl ParentElement for Button {
+	fn extend(&mut self, children: impl IntoIterator<Item = AnyElement>) {
+		self.base.extend(children);
+	}
+}
+
+struct State {
+	hovered: bool,
+	pressed: bool,
+	hover: Tween,
+	press: Tween,
+	symbol: Option<Artwork>,
+	previous: Option<Artwork>,
+	replace: Tween,
+}
+impl State {
+	fn new(symbol: Option<Artwork>) -> Self {
+		Self {
+			hovered: false,
+			pressed: false,
+			hover: Tween::panel_width(0.).duration(Duration::from_millis(160)),
+			press: Tween::new(0.).duration(Duration::from_millis(80)),
+			symbol,
+			previous: None,
+			replace: Tween::new(1.),
+		}
+	}
+
+	fn retarget(&mut self, enabled: bool, artwork: Option<Artwork>, now: Instant) {
+		if !enabled {
+			self.hovered = false;
+			self.pressed = false;
+		}
+
+		self.hover.target(f32::from(self.hovered), now);
+		self.press.target(f32::from(self.pressed), now);
+
+		if let (Some(last), Some(next)) = (self.symbol, artwork)
+			&& !last.same_symbol(next)
+		{
+			self.previous = Some(last);
+			self.replace = Tween::panel_width(0.).duration(Duration::from_millis(160));
+		}
+
+		self.symbol = artwork;
+
+		self.replace.target(1., now);
+
+		if !self.replace.moving(now) {
+			self.previous = None;
+		}
+	}
+
+	fn set_pressed(&mut self, pressed: bool, cx: &mut Context<Self>) {
+		if self.pressed != pressed {
+			ui_motion::begin_interaction();
+
+			self.pressed = pressed;
+
+			cx.notify();
+		}
+	}
 }
 
 #[derive(IntoElement)]
@@ -270,31 +306,6 @@ struct Identity {
 	name: SharedString,
 	reveal_email: bool,
 }
-
-struct IdentityState {
-	current: SharedString,
-	outgoing: Option<SharedString>,
-	arrival: Tween,
-}
-
-impl IdentityState {
-	fn show(&mut self, name: SharedString, reveal_email: bool, now: std::time::Instant) {
-		if !reveal_email {
-			self.outgoing = None;
-		}
-		if self.current != name {
-			ui_motion::begin_interaction();
-			let previous = std::mem::replace(&mut self.current, name);
-			self.outgoing = reveal_email.then_some(previous);
-			self.arrival = Tween::panel_width(0.).duration(Duration::from_millis(200));
-		}
-		self.arrival.target(1., now);
-		if !self.arrival.moving(now) {
-			self.outgoing = None;
-		}
-	}
-}
-
 impl RenderOnce for Identity {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
 		let state = window.use_keyed_state("menu-identity-text", cx, |_, _| IdentityState {
@@ -305,18 +316,24 @@ impl RenderOnce for Identity {
 		let now = cx.background_executor().now();
 		let (old, opacity, moving) = state.update(cx, |s, _| {
 			s.show(self.name.clone(), self.reveal_email, now);
+
 			(s.outgoing.clone(), s.arrival.sample(now), s.arrival.moving(now))
 		});
+
 		if moving {
 			ui_motion::request_frame(window, cx);
 		}
-		let text = |name| label(name, 12.4).font_weight(FontWeight::SEMIBOLD).min_w_0().truncate();
-		div()
+
+		let text = |name| {
+			menubar_panel::label(name, 12.4).font_weight(FontWeight::SEMIBOLD).min_w_0().truncate()
+		};
+
+		gpui::div()
 			.relative()
 			.min_w_0()
 			.overflow_hidden()
 			.children(old.map(|old| {
-				super::modal::Layer::underlay(
+				Layer::underlay(
 					"menu-previous-identity",
 					true,
 					text(old).absolute().inset_0().opacity(1. - opacity),
@@ -326,66 +343,113 @@ impl RenderOnce for Identity {
 	}
 }
 
+struct IdentityState {
+	current: SharedString,
+	outgoing: Option<SharedString>,
+	arrival: Tween,
+}
+impl IdentityState {
+	fn show(&mut self, name: SharedString, reveal_email: bool, now: Instant) {
+		if !reveal_email {
+			self.outgoing = None;
+		}
+		if self.current != name {
+			ui_motion::begin_interaction();
+
+			let previous = mem::replace(&mut self.current, name);
+
+			self.outgoing = reveal_email.then_some(previous);
+			self.arrival = Tween::panel_width(0.).duration(Duration::from_millis(200));
+		}
+
+		self.arrival.target(1., now);
+
+		if !self.arrival.moving(now) {
+			self.outgoing = None;
+		}
+	}
+}
+
+pub(super) fn identity(name: String, reveal_email: bool) -> impl IntoElement {
+	Identity { name: name.into(), reveal_email }
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use std::{cell::Cell, rc::Rc};
+
+	use gpui::{AppContext as _, FocusHandle, Render};
+
+	use crate::{
+		shell::{
+			menubar_panel,
+			menubar_panel::controls::{
+				Artwork, Context, Duration, IdentityState, InteractiveElement, IntoElement,
+				MouseButton, ParentElement, StyleRefinement, Styled, Tween, Window,
+			},
+		},
+		ui_frame,
+	};
+
+	struct ControlFixture {
+		row: Rc<Cell<usize>>,
+		icon: Rc<Cell<usize>>,
+		focus: FocusHandle,
+	}
+	impl Render for ControlFixture {
+		fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+			let row = self.row.clone();
+			let icon = self.icon.clone();
+			let target = menubar_panel::action(
+				"child",
+				"Account action",
+				true,
+				Artwork::Swatch(gpui::rgb(0x00ff00)),
+				move |_, _| icon.update(|n| n + 1),
+			)
+			.debug_selector(|| "child".into());
+
+			menubar_panel::click_target(
+				gpui::div()
+					.id("row")
+					.debug_selector(|| "row".into())
+					.w(gpui::px(160.))
+					.h(gpui::px(38.))
+					.flex()
+					.items_center()
+					.bg(gpui::rgb(0x000088))
+					.child(gpui::div().flex_1())
+					.child(target),
+				"Activity",
+				true,
+				move |_, _| row.update(|n| n + 1),
+			)
+			.track_focus(&self.focus)
+		}
+	}
 
 	#[gpui::test]
 	fn disclosure_and_nested_icon_paint_only_the_activated_control(cx: &mut gpui::TestAppContext) {
-		use crate::ui_frame::{draw_current_frame, draw_frame};
-		struct Fixture {
-			row: Rc<Cell<usize>>,
-			icon: Rc<Cell<usize>>,
-			focus: FocusHandle,
-		}
-		impl Render for Fixture {
-			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-				let row = self.row.clone();
-				let icon = self.icon.clone();
-				let target = action(
-					"child",
-					"Account action",
-					true,
-					Artwork::Swatch(gpui::rgb(0x00ff00)),
-					move |_, _| icon.update(|n| n + 1),
-				)
-				.debug_selector(|| "child".into());
-				click_target(
-					div()
-						.id("row")
-						.debug_selector(|| "row".into())
-						.w(px(160.))
-						.h(px(38.))
-						.flex()
-						.items_center()
-						.bg(gpui::rgb(0x000088))
-						.child(div().flex_1())
-						.child(target),
-					"Activity",
-					true,
-					move |_, _| row.update(|n| n + 1),
-				)
-				.track_focus(&self.focus)
-			}
-		}
 		let row = Rc::new(Cell::new(0));
 		let icon = Rc::new(Cell::new(0));
-		let (view, w) = cx.add_window_view(|_, cx| Fixture {
+		let (view, w) = cx.add_window_view(|_, cx| ControlFixture {
 			row: row.clone(),
 			icon: icon.clone(),
 			focus: cx.focus_handle(),
 		});
 		let settle = |w: &mut gpui::VisualTestContext| {
-			w.update(draw_current_frame);
+			w.update(ui_frame::draw_current_frame);
 			w.executor().advance_clock(Duration::from_millis(170));
-			w.update(draw_frame);
+			w.update(ui_frame::draw_frame);
 		};
 		let ink = |w: &mut gpui::VisualTestContext| {
 			w.update(|w, _| {
 				let mut glyph = Vec::new();
 				let mut surfaces = Vec::new();
+
 				for q in w.painted_quads() {
 					let Some(color) = q.background.as_solid() else { continue };
+
 					if color.a <= 0. {
 						continue;
 					}
@@ -395,36 +459,54 @@ mod tests {
 						surfaces.push((q.bounds, color));
 					}
 				}
+
 				(surfaces, glyph)
 			})
 		};
-		w.update(draw_current_frame);
+
+		w.update(ui_frame::draw_current_frame);
+
 		let bounds = w.debug_bounds("row").unwrap();
 		let child = w.debug_bounds("child").unwrap().center();
 		let (rest, resting_icon) = ink(w);
+
 		assert_eq!(resting_icon, vec![1.]);
 
 		for pointer in [bounds.center(), child] {
 			w.simulate_mouse_move(pointer, None, Default::default());
+
 			settle(w);
+
 			assert_eq!(ink(w).0, rest, "hover paints no extra surface");
+
 			w.simulate_mouse_down(pointer, MouseButton::Left, Default::default());
+
 			settle(w);
+
 			let (surfaces, glyph) = ink(w);
+
 			assert_eq!(surfaces, rest, "press must not wash out the row");
+
 			let expected = if pointer == child { 0.7 } else { 1. };
+
 			assert_eq!(glyph.len(), 1);
 			assert!(glyph.iter().all(|alpha| (alpha - expected).abs() < 0.001));
+
 			w.simulate_mouse_up(pointer, MouseButton::Left, Default::default());
+
 			settle(w);
 		}
+
 		assert_eq!((row.get(), icon.get()), (1, 1));
+
 		let focus = view.read_with(w, |v, _| v.focus.clone());
+
 		w.update(|w, cx| w.focus(&focus, cx));
-		w.update(draw_current_frame);
+		w.update(ui_frame::draw_current_frame);
 		w.simulate_keystrokes("space");
 		w.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("space").unwrap() });
-		w.update(draw_current_frame);
+		w.update(ui_frame::draw_current_frame);
+
 		assert!(w.update(|w, _| w.last_input_was_keyboard() && focus.is_focused(w)));
 		assert_eq!(w.debug_bounds("row"), Some(bounds));
 		assert_eq!(ink(w).0, rest, "keyboard focus never fills the row with a highlight");
@@ -433,19 +515,20 @@ mod tests {
 
 	#[gpui::test]
 	fn hover_and_press_feedback_stays_with_its_row(cx: &mut gpui::TestAppContext) {
-		use crate::ui_frame::{draw_current_frame, draw_frame};
 		struct Row {
 			selector: &'static str,
 			color: gpui::Rgba,
 			renders: Rc<Cell<usize>>,
 		}
+
 		impl Render for Row {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
 				self.renders.update(|count| count + 1);
+
 				let selector = self.selector;
 
-				div().child(
-					action(
+				gpui::div().child(
+					menubar_panel::action(
 						"account-action",
 						"Account action",
 						true,
@@ -456,14 +539,18 @@ mod tests {
 				)
 			}
 		}
+
 		struct Menu([gpui::Entity<Row>; 2]);
+
 		impl Render for Menu {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-				div().flex().flex_col().children(self.0.iter().map(|row| {
-					row.clone().cached(StyleRefinement::default().w(px(160.)).h(px(24.)))
+				gpui::div().flex().flex_col().children(self.0.iter().map(|row| {
+					row.clone()
+						.cached(StyleRefinement::default().w(gpui::px(160.)).h(gpui::px(24.)))
 				}))
 			}
 		}
+
 		let clicked = Rc::new(Cell::new(0));
 		let sibling = Rc::new(Cell::new(0));
 		let (_, visual) = cx.add_window_view(|_, cx| {
@@ -481,30 +568,45 @@ mod tests {
 			])
 		});
 		let settle = |visual: &mut gpui::VisualTestContext| {
-			visual.update(draw_current_frame);
+			visual.update(ui_frame::draw_current_frame);
 			visual.executor().advance_clock(Duration::from_millis(170));
-			visual.update(draw_frame);
+			visual.update(ui_frame::draw_frame);
 		};
+
 		settle(visual);
-		visual.simulate_mouse_move(gpui::point(px(80.), px(12.)), None, Default::default());
+
+		visual.simulate_mouse_move(
+			gpui::point(gpui::px(80.), gpui::px(12.)),
+			None,
+			Default::default(),
+		);
+
 		settle(visual);
+
 		let target = visual.debug_bounds("first-account-action").unwrap().center();
 		let resting_renders = (clicked.get(), sibling.get());
+
 		visual.simulate_mouse_move(target, None, Default::default());
+
 		settle(visual);
+
 		assert!(clicked.get() > resting_renders.0);
 		assert_eq!(sibling.get(), resting_renders.1, "only the hovered row needs to draw");
 
 		visual.simulate_mouse_down(target, MouseButton::Left, Default::default());
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
+
 		let sibling_after_down = sibling.get();
+
 		visual.executor().advance_clock(Duration::from_millis(90));
-		visual.update(draw_frame);
+		visual.update(ui_frame::draw_frame);
+
 		assert_eq!(
 			sibling.get(),
 			sibling_after_down,
 			"the press animation leaves the other row cached"
 		);
+
 		visual.update(|window, _| {
 			let swatches: Vec<_> = window
 				.painted_quads()
@@ -512,6 +614,7 @@ mod tests {
 				.filter_map(|quad| quad.background.as_solid())
 				.filter(|color| color.s > 0.99)
 				.collect();
+
 			assert!(swatches.iter().any(|color| (color.h - 1. / 3.).abs() < 0.001 && (color.a - 0.7).abs() < 0.001));
 			assert!(swatches.iter().any(|color| color.h.abs() < 0.001 && color.a == 1.));
 		});
@@ -519,16 +622,16 @@ mod tests {
 
 	#[gpui::test]
 	fn a_text_link_paints_hover_and_press_inside_the_same_target(cx: &mut gpui::TestAppContext) {
-		use crate::ui_frame::{draw_current_frame, draw_frame};
 		struct Fixture;
+
 		impl Render for Fixture {
 			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-				accessible(
-					div()
+				menubar_panel::accessible(
+					gpui::div()
 						.id("link")
 						.debug_selector(|| "menu-test-link".into())
-						.w(px(88.))
-						.h(px(24.))
+						.w(gpui::px(88.))
+						.h(gpui::px(24.))
 						.bg(gpui::rgb(0x008800))
 						.child("Copy link"),
 					"Copy link",
@@ -538,8 +641,11 @@ mod tests {
 				.link(gpui::rgb(0x2299ff))
 			}
 		}
+
 		let (_, visual) = cx.add_window_view(|_, _| Fixture);
-		visual.update(draw_current_frame);
+
+		visual.update(ui_frame::draw_current_frame);
+
 		let bounds = visual.debug_bounds("menu-test-link").unwrap();
 		let alpha = |window: &Window| {
 			window
@@ -550,26 +656,36 @@ mod tests {
 				.unwrap()
 				.a
 		};
+
 		assert_eq!(visual.update(|w, _| alpha(w)), 1.);
+
 		visual.simulate_mouse_move(bounds.center(), None, Default::default());
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
 		visual.executor().advance_clock(Duration::from_millis(170));
-		visual.update(draw_frame);
+		visual.update(ui_frame::draw_frame);
+
 		assert!(!visual.update(|w, _| w.painted_underlines().is_empty()));
+
 		visual.simulate_mouse_down(bounds.center(), MouseButton::Left, Default::default());
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
 		visual.executor().advance_clock(Duration::from_millis(40));
-		visual.update(draw_frame);
+		visual.update(ui_frame::draw_frame);
+
 		let middle = visual.update(|w, _| alpha(w));
+
 		assert!(middle > 0.70 && middle < 1., "pressed opacity {middle}");
+
 		visual.executor().advance_clock(Duration::from_millis(45));
-		visual.update(draw_frame);
+		visual.update(ui_frame::draw_frame);
+
 		assert!((visual.update(|w, _| alpha(w)) - 0.7).abs() < 0.001);
 		assert_eq!(visual.debug_bounds("menu-test-link"), Some(bounds));
+
 		visual.simulate_mouse_up(bounds.center(), MouseButton::Left, Default::default());
-		visual.update(draw_current_frame);
+		visual.update(ui_frame::draw_current_frame);
 		visual.executor().advance_clock(Duration::from_millis(90));
-		visual.update(draw_frame);
+		visual.update(ui_frame::draw_frame);
+
 		assert_eq!(visual.update(|w, _| alpha(w)), 1.);
 	}
 
@@ -578,13 +694,19 @@ mod tests {
 		let now = std::time::Instant::now();
 		let mut state =
 			IdentityState { current: "Personal".into(), outgoing: None, arrival: Tween::new(1.) };
+
 		state.show("private@example.invalid".into(), true, now);
 		state.show("work@example.invalid".into(), true, now + Duration::from_millis(70));
+
 		assert_eq!(state.outgoing.as_deref(), Some("private@example.invalid"));
+
 		state.show("Personal".into(), false, now + Duration::from_millis(95));
+
 		assert_eq!(state.current.as_ref(), "Personal");
 		assert!(state.outgoing.is_none());
+
 		let middle = now + Duration::from_millis(195);
+
 		assert!(state.arrival.sample(middle) > 0. && state.arrival.sample(middle) < 1.);
 		assert_eq!(state.arrival.sample(now + Duration::from_millis(295)), 1.);
 	}

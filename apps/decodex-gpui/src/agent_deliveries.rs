@@ -28,7 +28,7 @@ use decodex_protocol::{
 	ClientProfile, EntityId,
 };
 use filters::TimeRange;
-use rows::{CONTENT_GAP, Placement, RAIL_WIDTH, marker_y};
+use rows::{CONTENT_GAP, Placement, RAIL_WIDTH};
 
 const LIMIT: u16 = 20;
 const DATE_HEIGHT: f32 = 26.;
@@ -270,7 +270,7 @@ impl Panel {
 				window,
 				cx,
 			);
-			let marker = position + if show { DATE_HEIGHT } else { 0. } + marker_y();
+			let marker = position + if show { DATE_HEIGHT } else { 0. } + rows::marker_y();
 
 			rail_start.get_or_insert(marker);
 

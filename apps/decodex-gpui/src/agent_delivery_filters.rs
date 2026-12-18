@@ -1,7 +1,6 @@
 //! Compact agent selection and explicit local-time bounds for the task timeline.
 #[path = "agent_delivery_slider.rs"] mod slider;
 
-use crate::ui_theme::typography;
 use std::{cell::Cell, iter, rc::Rc};
 
 use gpui::{
@@ -22,7 +21,7 @@ use crate::{
 	},
 	ui_motion::{self, SmoothControl},
 	ui_scroll::Scrollbar,
-	ui_theme,
+	ui_theme::{self, POPOVER_CONTENT_PADDING, typography},
 };
 use decodex_protocol::AgentDeliveryExtent;
 
@@ -271,6 +270,7 @@ impl Panel {
 	pub(super) fn filter_menu(&self, cx: &mut Context<Self>) -> AnyElement {
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
+
 		gpui::div()
 			.absolute()
 			.top(gpui::px(31.))
@@ -291,6 +291,7 @@ impl Panel {
 					let _ = dismiss.update(cx, |s, cx| {
 						s.filter.menu = false;
 						s.filter.time_menu = false;
+
 						cx.notify();
 					});
 				}),
@@ -306,10 +307,11 @@ impl Panel {
 		} else {
 			gpui::div().into_any_element()
 		};
+
 		gpui::div()
 			.id("delivery-filter-menu")
 			.occlude()
-			.p(gpui::px(ui_theme::POPOVER_CONTENT_PADDING))
+			.p(gpui::px(POPOVER_CONTENT_PADDING))
 			.on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
 				if event.keystroke.key == "escape" {
 					s.filter.menu = false;

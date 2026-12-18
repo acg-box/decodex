@@ -1,6 +1,6 @@
 //! One row per independent work item, with worker progress folded into its owner.
 
-use crate::{SqliteStore, StoreError, error::sqlite_error};
+use crate::{SqliteStore, StoreError};
 
 // One entry per conversation with real input or progress. Native archive visibility
 // supplies the same active work set used by the rest of the application. Child
@@ -118,21 +118,21 @@ impl SqliteStore {
 		let visible = visible.map(|ids| serde_json::to_string(&ids).expect("work IDs serialize"));
 
 		self.run(move |c| {
-			let tx = c.transaction().map_err(sqlite_error)?;
+			let tx = c.transaction().map_err(crate::error::sqlite_error)?;
 			let extent = tx
 				.query_row(
 					&format!("{DELIVERIES} SELECT min(changed),max(changed) FROM deliveries"),
 					rusqlite::params![agent, None::<i64>, None::<i64>, limit, visible],
 					|r| Ok(r.get::<_, Option<i64>>(0)?.zip(r.get::<_, Option<i64>>(1)?)),
 				)
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 			let entries = tx
 				.prepare(&format!(
 					"{DELIVERIES} SELECT * FROM deliveries
                 WHERE (?2 IS NULL OR changed>=?2) AND (?3 IS NULL OR changed<?3)
                 ORDER BY changed DESC,record_id DESC LIMIT ?4"
 				))
-				.map_err(sqlite_error)?
+				.map_err(crate::error::sqlite_error)?
 				.query_map(rusqlite::params![agent, after, before, limit, visible], |r| {
 					Ok(DeliveryRecord {
 						id: r.get("record_id")?,
@@ -154,11 +154,11 @@ impl SqliteStore {
 						updates: r.get("updates")?,
 					})
 				})
-				.map_err(sqlite_error)?
+				.map_err(crate::error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 
-			tx.commit().map_err(sqlite_error)?;
+			tx.commit().map_err(crate::error::sqlite_error)?;
 
 			Ok(DeliveryPage { entries, extent })
 		})
@@ -168,7 +168,7 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
-	use crate::agent_deliveries::{SqliteStore, sqlite_error};
+	use crate::agent_deliveries::SqliteStore;
 	#[tokio::test]
 	async fn conversations_include_plain_replies_fold_workers_and_ignore_tool_churn() {
 		let directory = tempfile::tempdir().unwrap();
@@ -176,19 +176,19 @@ mod tests {
 		let store = SqliteStore::open_test(&path).unwrap();
 
 		store.with_connection(|c| {
-   c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,status,created_at_micros,updated_at_micros) VALUES('main','goal','Main','Coordinate','open',1,9999)",[]).map_err(sqlite_error)?;
+   c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,status,created_at_micros,updated_at_micros) VALUES('main','goal','Main','Coordinate','open',1,9999)",[]).map_err(crate::error::sqlite_error)?;
 
    for id in ["chat","task","archived"] {
-    c.execute("INSERT INTO agent_work_items(id,parent_goal_id,kind,title,instructions,status,codex_thread_id,created_at_micros,updated_at_micros) VALUES(?1,'main','goal',?1,'Work','open',?1,10,9999)",[id]).map_err(sqlite_error)?;
+    c.execute("INSERT INTO agent_work_items(id,parent_goal_id,kind,title,instructions,status,codex_thread_id,created_at_micros,updated_at_micros) VALUES(?1,'main','goal',?1,'Work','open',?1,10,9999)",[id]).map_err(crate::error::sqlite_error)?;
    }
 
-   c.execute("INSERT INTO agent_work_items(id,parent_goal_id,kind,title,instructions,status,dispatch_state,active_turn_id,codex_thread_id,created_at_micros,updated_at_micros) VALUES('worker','task','task','Review','Check','open','running','turn','worker-thread',10,9999)",[]).map_err(sqlite_error)?;
+   c.execute("INSERT INTO agent_work_items(id,parent_goal_id,kind,title,instructions,status,dispatch_state,active_turn_id,codex_thread_id,created_at_micros,updated_at_micros) VALUES('worker','task','task','Review','Check','open','running','turn','worker-thread',10,9999)",[]).map_err(crate::error::sqlite_error)?;
 
    for (id,work,kind,at) in [("reply","chat","agent_turn_completed",100),("tool","chat","activity_completed",900),("plan","task","plan_updated",200),("old","archived","agent_turn_completed",800)] {
-    c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,?3,'{}',?4)",rusqlite::params![id,work,kind,at]).map_err(sqlite_error)?;
+    c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,?2,?3,'{}',?4)",rusqlite::params![id,work,kind,at]).map_err(crate::error::sqlite_error)?;
    }
 
-   c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('worker','worker-thread','turn','item','question','{}',400)",[]).map_err(sqlite_error)?;
+   c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('worker','worker-thread','turn','item','question','{}',400)",[]).map_err(crate::error::sqlite_error)?;
 
    Ok(())
   }).unwrap();
@@ -234,7 +234,7 @@ mod tests {
 		);
 
 		store.with_connection(|c| {
-			c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES('writer-lock','chat','thread_in_use_needs_attention','{}',450)", []).map_err(sqlite_error)?;
+			c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES('writer-lock','chat','thread_in_use_needs_attention','{}',450)", []).map_err(crate::error::sqlite_error)?;
 
 			Ok(())
 		}).unwrap();
@@ -244,7 +244,7 @@ mod tests {
 		assert!(page.entries.iter().find(|r| r.work_id == "chat").unwrap().blocked);
 
 		store.with_connection(|c| {
-			c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Writer released',disposed_at_micros=500 WHERE source_event_id='writer-lock'", []).map_err(sqlite_error)?;
+			c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Writer released',disposed_at_micros=500 WHERE source_event_id='writer-lock'", []).map_err(crate::error::sqlite_error)?;
 
 			Ok(())
 		}).unwrap();
@@ -269,9 +269,9 @@ mod tests {
 		let request = "Help me make a quiet reading plan, with every part of this question retained beyond the old title limit.";
 
 		store.with_connection(|c| {
-   c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,status,codex_thread_id,created_at_micros,updated_at_micros) VALUES('chat','goal','Chat','Talk','open','thread',1,9999)",[]).map_err(sqlite_error)?;
-   c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id) VALUES('input','chat','user_message',?1,2,'chat','first')",[serde_json::json!({"text":request}).to_string()]).map_err(sqlite_error)?;
-   c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('chat','thread','first','item','q','{}',3)",[]).map_err(sqlite_error)?;
+   c.execute("INSERT INTO agent_work_items(id,kind,title,instructions,status,codex_thread_id,created_at_micros,updated_at_micros) VALUES('chat','goal','Chat','Talk','open','thread',1,9999)",[]).map_err(crate::error::sqlite_error)?;
+   c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id) VALUES('input','chat','user_message',?1,2,'chat','first')",[serde_json::json!({"text":request}).to_string()]).map_err(crate::error::sqlite_error)?;
+   c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('chat','thread','first','item','q','{}',3)",[]).map_err(crate::error::sqlite_error)?;
 
    Ok(())
   }).unwrap();
@@ -285,7 +285,7 @@ mod tests {
 			store.with_connection(|c| {
     let payload=serde_json::json!({"terminal":{"turn":{"id":id,"status":"completed"}}}).to_string();
 
-    c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,'chat','agent_turn_completed',?2,?3)",rusqlite::params![id,payload,at]).map_err(sqlite_error)?;
+    c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros) VALUES(?1,'chat','agent_turn_completed',?2,?3)",rusqlite::params![id,payload,at]).map_err(crate::error::sqlite_error)?;
 
     Ok(())
    }).unwrap();
@@ -307,14 +307,14 @@ mod tests {
 		}
 
 		store.with_connection(|c| {
-			c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('chat','thread','native','native-item','native-question','{}',11)",[]).map_err(sqlite_error)?;
-			c.execute("INSERT INTO agent_async_answers(work_id,thread_id,question_id,created_at_micros) VALUES('chat','thread','native-question',999)",[]).map_err(sqlite_error)?;
+			c.execute("INSERT INTO agent_async_questions(work_id,thread_id,turn_id,item_id,question_id,question_json,created_at_micros) VALUES('chat','thread','native','native-item','native-question','{}',11)",[]).map_err(crate::error::sqlite_error)?;
+			c.execute("INSERT INTO agent_async_answers(work_id,thread_id,question_id,created_at_micros) VALUES('chat','thread','native-question',999)",[]).map_err(crate::error::sqlite_error)?;
 
 			for (id,kind,payload,at) in [
 				("native-answer","user_message",serde_json::json!({"text":"Reading","asyncQuestionId":"native-question","asyncQuestionReply":true}),12),
 				("native-result","agent_turn_completed",serde_json::json!({"terminal":{"turn":{"id":"native","status":"completed"}}}),13),
 			] {
-				c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'chat',?2,?3,?4,'chat','native')",rusqlite::params![id,kind,payload.to_string(),at]).map_err(sqlite_error)?;
+				c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id) VALUES(?1,'chat',?2,?3,?4,'chat','native')",rusqlite::params![id,kind,payload.to_string(),at]).map_err(crate::error::sqlite_error)?;
 			}
 
 			Ok(())

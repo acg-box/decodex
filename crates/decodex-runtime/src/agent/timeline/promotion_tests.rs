@@ -30,11 +30,13 @@ async fn off_page_references_share_one_native_read_and_keep_exact_media_indices(
 		{
 			let request: Value =
 				serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 			assert_eq!(request["method"], "thread/items/read");
 			assert_eq!(
 				request["params"],
 				serde_json::json!({"threadId":"thread","turnId":"old-turn","itemIds":["image","message"]})
 			);
+
 			let result = serde_json::json!({"data":[
 				{"turnId":"old-turn","item":{"type":"agentMessage","id":"message","text":"An older exact result"}},
 				{"turnId":"old-turn","item":{"type":"dynamicToolCall","id":"image","tool":"image","status":"completed","success":true,"contentItems":[{"type":"inputText","text":"private raw tool output"},{"type":"inputImage","imageUrl":"data:image/png;base64,PRIVATE"}]}}
@@ -160,11 +162,13 @@ async fn enriched_pages_shrink_on_same_cursor_and_recheck_source_after_reference
 						serde_json::json!({"data":data,"nextCursor":"older","activeRealtimeSessionAtPageStart":"voice"})
 					} else if step == 0 {
 						assert_eq!(request["method"], "thread/read");
+
 						serde_json::json!({"thread":{"id":"thread","historyMode":"legacy"}})
 					} else {
 						assert_eq!(request["method"], "thread/items/read");
 						assert_eq!(request["params"]["itemIds"], serde_json::json!(["message"]));
-						serde_json::json!({"data":[{"turnId":"old-turn","item":{"id":"message","type":"agentMessage","text":"x".repeat(8192)}}]})
+
+						serde_json::json!({"data":[{"turnId":"old-turn","item":{"id":"message","type":"agentMessage","text":"x".repeat(8_192)}}]})
 					};
 
 					writer

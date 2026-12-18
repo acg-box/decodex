@@ -1,13 +1,16 @@
 //! Search visible native messages in a manager's current scope.
-use std::collections::{BTreeMap, HashSet};
+use std::{
+	cmp::Reverse,
+	collections::{BTreeMap, HashSet},
+};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use futures_util::{StreamExt as _, stream::FuturesOrdered};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use super::{AgentError, PAGE_SIZE, SOURCE_KINDS, native_page};
+use crate::agent::task_history::{self, AgentError, PAGE_SIZE, SOURCE_KINDS};
+use decodex_codex::app_server_client::{AppServerClient, ClientError};
 
 const CURSOR_PREFIX: &str = "work-search-v1:";
 // ThreadListParams.includedThreadIds accepts up to 100 IDs. The service may also
@@ -20,6 +23,76 @@ struct Candidate {
 	id: String,
 	title: Option<String>,
 	recency: i64,
+}
+
+pub(super) async fn page(
+	client: &AppServerClient,
+	scope: &BTreeMap<String, String>,
+	manager: &str,
+	term: &str,
+	archived: bool,
+	cursor: Option<&str>,
+) -> Result<Option<Value>, AgentError> {
+	if cursor.is_some_and(|c| !c.starts_with(CURSOR_PREFIX)) {
+		return Ok(None);
+	}
+
+	let encode = |visited: &[u8]| {
+		let bits = URL_SAFE_NO_PAD.encode(visited);
+		let key = Sha256::digest(
+			serde_json::json!([manager, term, archived, scope, bits]).to_string().as_bytes(),
+		);
+
+		format!("{CURSOR_PREFIX}{}:{bits}", URL_SAFE_NO_PAD.encode(key))
+	};
+	let mut visited = progress(cursor, scope.len(), encode)?;
+	let Some(threads) = candidates(client, scope, archived, &visited).await? else {
+		return if cursor.is_some() { Err(changed()) } else { Ok(None) };
+	};
+	let mut data = Vec::new();
+	let mut remaining = threads.iter();
+	let mut reads = FuturesOrdered::new();
+
+	// Wait for the earliest outstanding match first. Even a page of hits must
+	// preserve recency order without queuing work for the next page.
+	while data.len() < PAGE_SIZE {
+		while reads.len() < PARALLEL_READS.min(PAGE_SIZE - data.len()) {
+			let Some(thread) = remaining.next() else { break };
+
+			reads.push_back(first_match(client, term, thread));
+		}
+
+		let Some(hit) = reads.next().await else { break };
+
+		match hit {
+			Ok(Some(row)) => data.push(row),
+			Ok(None) => {},
+			Err(AgentError::Transport(ClientError::Remote(error)))
+				if error.code == -32_601 && cursor.is_none() =>
+				return Ok(None),
+			Err(e) => return Err(e),
+		}
+	}
+
+	let next = if remaining.len() > 0 {
+		for row in &threads[..threads.len() - remaining.len()] {
+			visited[row.slot / 8] |= 1 << (row.slot % 8);
+		}
+
+		let cursor = encode(&visited);
+
+		if cursor.len() > 4_096 {
+			return Err(AgentError::Invalid(
+				"Work search cursor exceeds the history budget.".into(),
+			));
+		}
+
+		Some(cursor)
+	} else {
+		None
+	};
+
+	Ok(Some(serde_json::json!({"data":data,"nextCursor":next})))
 }
 
 fn changed() -> AgentError {
@@ -44,9 +117,11 @@ fn progress(
 	let Some(cursor) = cursor else { return Ok(vec![0; bytes]) };
 	let (_, bits) = cursor.rsplit_once(':').ok_or_else(changed)?;
 	let visited = URL_SAFE_NO_PAD.decode(bits).map_err(|_| changed())?;
+
 	if visited.len() != bytes || encode(&visited) != cursor {
 		return Err(changed());
 	}
+
 	Ok(visited)
 }
 
@@ -59,9 +134,10 @@ async fn candidates(
 	let ids: Vec<_> =
 		scope.keys().enumerate().filter(|(i, _)| visited[i / 8] & (1 << (i % 8)) == 0).collect();
 	let mut threads = Vec::new();
+
 	for batch in ids.chunks(ID_LIMIT) {
 		let requested: Vec<_> = batch.iter().map(|(_, id)| id.as_str()).collect();
-		let params = json!({
+		let params = serde_json::json!({
 			"includedThreadIds":requested, "archived":archived, "useStateDbOnly":true,
 			"modelProviders":[], "sourceKinds":SOURCE_KINDS, "sortKey":"recency_at",
 			"sortDirection":"desc", "limit":ID_LIMIT
@@ -69,13 +145,17 @@ async fn candidates(
 		let page = client.request("thread/list", params).await?;
 		let rows =
 			page["data"].as_array().filter(|rows| rows.len() <= batch.len()).ok_or_else(invalid)?;
+
 		if !page["nextCursor"].is_null() {
 			return Err(invalid());
 		}
+
 		let mut seen = HashSet::new();
+
 		for row in rows {
 			let id = row["id"].as_str().ok_or_else(invalid)?;
 			let index = requested.binary_search(&id).map_err(|_| invalid())?;
+
 			if !seen.insert(id) {
 				return Err(invalid());
 			}
@@ -84,10 +164,11 @@ async fn candidates(
 			if row["historyMode"] != "paginated" {
 				return Ok(None);
 			}
+
 			threads.push(Candidate {
 				slot: batch[index].0,
 				id: id.to_owned(),
-				title: row["name"].as_str().filter(|s| s.len() <= 4096).map(str::to_owned),
+				title: row["name"].as_str().filter(|s| s.len() <= 4_096).map(str::to_owned),
 				recency: row["recencyAt"]
 					.as_i64()
 					.or_else(|| row["updatedAt"].as_i64())
@@ -95,69 +176,13 @@ async fn candidates(
 			});
 		}
 	}
+
 	// Preserve native order for ties within each batch.
 	if ids.len() > ID_LIMIT {
-		threads.sort_by_key(|row| std::cmp::Reverse(row.recency));
+		threads.sort_by_key(|row| Reverse(row.recency));
 	}
-	Ok(Some(threads))
-}
 
-pub(super) async fn page(
-	client: &AppServerClient,
-	scope: &BTreeMap<String, String>,
-	manager: &str,
-	term: &str,
-	archived: bool,
-	cursor: Option<&str>,
-) -> Result<Option<Value>, AgentError> {
-	if cursor.is_some_and(|c| !c.starts_with(CURSOR_PREFIX)) {
-		return Ok(None);
-	}
-	let encode = |visited: &[u8]| {
-		let bits = URL_SAFE_NO_PAD.encode(visited);
-		let key =
-			Sha256::digest(json!([manager, term, archived, scope, bits]).to_string().as_bytes());
-		format!("{CURSOR_PREFIX}{}:{bits}", URL_SAFE_NO_PAD.encode(key))
-	};
-	let mut visited = progress(cursor, scope.len(), encode)?;
-	let Some(threads) = candidates(client, scope, archived, &visited).await? else {
-		return if cursor.is_some() { Err(changed()) } else { Ok(None) };
-	};
-	let mut data = Vec::new();
-	let mut remaining = threads.iter();
-	let mut reads = FuturesOrdered::new();
-	// Wait for the earliest outstanding match first. Even a page of hits must
-	// preserve recency order without queuing work for the next page.
-	while data.len() < PAGE_SIZE {
-		while reads.len() < PARALLEL_READS.min(PAGE_SIZE - data.len()) {
-			let Some(thread) = remaining.next() else { break };
-			reads.push_back(first_match(client, term, thread));
-		}
-		let Some(hit) = reads.next().await else { break };
-		match hit {
-			Ok(Some(row)) => data.push(row),
-			Ok(None) => {},
-			Err(AgentError::Transport(ClientError::Remote(error)))
-				if error.code == -32601 && cursor.is_none() =>
-				return Ok(None),
-			Err(e) => return Err(e),
-		}
-	}
-	let next = if remaining.len() > 0 {
-		for row in &threads[..threads.len() - remaining.len()] {
-			visited[row.slot / 8] |= 1 << (row.slot % 8);
-		}
-		let cursor = encode(&visited);
-		if cursor.len() > 4096 {
-			return Err(AgentError::Invalid(
-				"Work search cursor exceeds the history budget.".into(),
-			));
-		}
-		Some(cursor)
-	} else {
-		None
-	};
-	Ok(Some(json!({"data":data,"nextCursor":next})))
+	Ok(Some(threads))
 }
 
 async fn first_match(
@@ -165,8 +190,9 @@ async fn first_match(
 	term: &str,
 	thread: &Candidate,
 ) -> Result<Option<Value>, AgentError> {
-	let page = native_page(client, term, None, Some(&thread.id), false, 1).await?;
-	Ok(page["data"]
-		.get(0)
-		.map(|row| json!({"threadId":thread.id,"title":thread.title,"snippet":row["snippet"]})))
+	let page = task_history::native_page(client, term, None, Some(&thread.id), false, 1).await?;
+
+	Ok(page["data"].get(0).map(
+		|row| serde_json::json!({"threadId":thread.id,"title":thread.title,"snippet":row["snippet"]}),
+	))
 }

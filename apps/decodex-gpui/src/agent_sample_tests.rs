@@ -5,16 +5,21 @@ use gpui::{
 	AppContext as _, Entity, Focusable as _, InteractiveElement as _, IntoElement,
 	ParentElement as _, Render, TestAppContext, Window,
 };
-use tokio::runtime::Builder;
+use tokio::{runtime::Builder, sync::oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::shell::agent_surface::{
-	prompts,
-	sample::{
-		AgentSamplePhase, AgentSampleStatus, AgentSurface, Context, EntityId, NEXT_PROMPT,
-		WireText, request, watch,
+use crate::shell::{
+	FocusNext, FocusPrevious,
+	agent_surface::{
+		drafts::tests,
+		native_timeline::Binding,
+		prompts,
+		sample::{
+			AgentSamplePhase, AgentSampleStatus, AgentSurface, Context, EntityId, NEXT_PROMPT,
+			WireText, request, watch,
+		},
+		wire_test_support::{self, SERVER},
 	},
-	wire_test_support::{self, SERVER},
 };
 use decodex_protocol::{
 	AgentActionDto, AgentSampleAnswer, AgentTimelineContent, AgentTimelineEntry, CURRENT_VERSION,
@@ -28,26 +33,30 @@ impl Render for SuggestionPanel {
 		let body = self.0.update(cx, |s, cx| {
 			gpui::div().child(s.render_composer_capsule(false, window, cx)).child(s.model.clone())
 		});
-		body.on_action(cx.listener(|view, _: &crate::shell::FocusNext, window, cx| {
+
+		body.on_action(cx.listener(|view, _: &FocusNext, window, cx| {
 			view.1 += 1;
+
 			window.focus_next(cx);
 		}))
-		.on_action(
-			cx.listener(|_, _: &crate::shell::FocusPrevious, window, cx| window.focus_prev(cx)),
-		)
+		.on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
 	}
 }
 
 fn suggestion_fixture(s: &mut AgentSurface, cx: &mut Context<AgentSurface>) {
 	s.visual_workspace_fixture(cx);
+
 	let work = s.selected.clone().unwrap();
 	let item = s.snapshot.as_mut().unwrap().work_items.iter_mut().find(|w| w.id == work).unwrap();
+
 	item.parent_goal_id = None;
 	item.codex_thread_id = Some("parent".into());
 	item.active_turn_id = None;
 	s.composer_manager = Some(work.clone());
+
 	s.composer.update(cx, |input, cx| input.set_content("", cx));
 	s.open_prompt_suggestion(cx);
+
 	s.sample.state = Some(AgentSampleStatus {
 		work_id: EntityId::new(work).unwrap(),
 		thread_id: Some(WireText::new("parent").unwrap()),
@@ -67,12 +76,15 @@ fn suggestion_fixture(s: &mut AgentSurface, cx: &mut Context<AgentSurface>) {
 
 fn automatic_fixture(s: &mut AgentSurface, cx: &mut Context<AgentSurface>) {
 	suggestion_fixture(s, cx);
+
 	s.reset_sample();
-	s.timeline.native.binding = Some(crate::shell::agent_surface::native_timeline::Binding {
+
+	s.timeline.native.binding = Some(Binding {
 		work: s.selected.clone().unwrap(),
 		thread: "parent".into(),
 		account: "account".into(),
 	});
+
 	s.timeline.native.entries.clear();
 	s.observe_prompt_completion(cx);
 }
@@ -116,6 +128,7 @@ fn automatic_suggestion_sends_once_after_a_new_answer_and_never_sends_the_draft(
 	cx: &mut TestAppContext,
 ) {
 	cx.background_executor.allow_parking();
+
 	let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
 		let mut socket = wire_test_support::accept(&listener).await;
 		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("command") };
@@ -127,16 +140,21 @@ fn automatic_suggestion_sends_once_after_a_new_answer_and_never_sends_the_draft(
 		let AgentActionDto::GenerateSample { work_id, thread_id, prompt } = *action else {
 			panic!("no send action")
 		};
+
 		assert_eq!(thread_id.as_str(), "parent");
 		assert_eq!(prompt.as_str(), NEXT_PROMPT);
+
 		socket.close(None).await.unwrap();
+
 		let mut socket = wire_test_support::accept(&listener).await;
 		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("readback") };
 		let ClientMessage::Query(query) = serde_json::from_str::<ClientMessage>(&text).unwrap()
 		else {
 			panic!("no inference replay")
 		};
+
 		assert!(matches!(query.payload, QueryPayload::GetAgentSample { .. }));
+
 		let status = AgentSampleStatus {
 			work_id,
 			thread_id: Some(thread_id),
@@ -151,28 +169,38 @@ fn automatic_suggestion_sends_once_after_a_new_answer_and_never_sends_the_draft(
 			query_id: query.query_id,
 			payload: QueryResultPayload::AgentSample(status),
 		});
+
 		socket.send(Message::Text(serde_json::to_string(&result).unwrap().into())).await.unwrap();
 	});
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			automatic_fixture(s, cx);
+
 			s.profile = Some(profile);
 			s.timeline.native.entries = completed_answer("new-turn", "completed");
+
 			s.observe_prompt_completion(cx);
 			s.observe_prompt_completion(cx);
+
 			assert_eq!(s.composer.read(cx).content(), "");
 			assert!(!s.sending);
 		});
+
 		SuggestionPanel(surface, 0)
 	});
+
 	visual.run_until_parked();
 	server.join().unwrap();
+
 	let surface = view.read_with(visual, |view, _| view.0.clone());
+
 	surface.update(visual, |s, cx| {
 		s.reset_sample();
 		s.composer.update(cx, |input, cx| input.set_content("Already typing", cx));
 		s.observe_prompt_completion(cx);
+
 		assert!(s.sample.work.is_none(), "typing does not request another suggestion");
 		assert_eq!(s.composer.read(cx).content(), "Already typing");
 	});
@@ -184,13 +212,19 @@ fn automatic_suggestion_recovers_saved_history_and_waits_for_the_active_turn(
 ) {
 	cx.update(|cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			automatic_fixture(s, cx);
+
 			s.timeline.native.binding.as_mut().unwrap().account = "other-account".into();
 			s.timeline.native.entries = completed_answer("old", "completed");
+
 			s.observe_prompt_completion(cx);
+
 			assert!(s.sample.work.is_some(), "opening saved history restores its suggestion");
+
 			s.reset_sample();
+
 			let selected = s.selected.clone().unwrap();
 			let item = s
 				.snapshot
@@ -200,8 +234,11 @@ fn automatic_suggestion_recovers_saved_history_and_waits_for_the_active_turn(
 				.iter_mut()
 				.find(|w| w.id == selected)
 				.unwrap();
+
 			item.active_turn_id = Some("new".into());
+
 			s.observe_prompt_completion(cx);
+
 			s.snapshot
 				.as_mut()
 				.unwrap()
@@ -210,18 +247,26 @@ fn automatic_suggestion_recovers_saved_history_and_waits_for_the_active_turn(
 				.find(|w| w.id == selected)
 				.unwrap()
 				.active_turn_id = None;
+
 			s.observe_prompt_completion(cx);
+
 			assert!(
 				s.sample.work.is_none(),
 				"wait for the completed active turn, not an old history page"
 			);
+
 			s.timeline.native.entries = completed_answer("failed", "failed");
+
 			s.observe_prompt_completion(cx);
+
 			assert!(s.sample.work.is_none(), "failed turns do not produce suggestions");
+
 			s.snapshot.as_mut().unwrap().runtime_source =
 				Some(EntityId::new("replacement").unwrap());
 			s.timeline.native.entries = completed_answer("other-source", "completed");
+
 			s.observe_prompt_completion(cx);
+
 			assert!(s.sample.work.is_some(), "a new source can generate its own suggestion");
 		});
 	});
@@ -229,39 +274,51 @@ fn automatic_suggestion_recovers_saved_history_and_waits_for_the_active_turn(
 
 #[gpui::test]
 fn long_suggestion_wraps_and_quotes_appear_only_in_empty_new_chats(cx: &mut TestAppContext) {
-	let (_root, profile, _) = crate::shell::agent_surface::drafts::tests::profiles();
+	let (_root, profile, _) = tests::profiles();
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			s.bind_drafts(Some(&profile), cx);
+
 			suggestion_fixture(s, cx);
 		});
+
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |v, _| v.0.clone());
+
 	visual.simulate_resize(gpui::size(gpui::px(360.), gpui::px(800.)));
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let short = visual.debug_bounds("composer-editor-area").unwrap().size.height;
 	let refresh = visual.debug_bounds("composer-suggestion-refresh").unwrap();
 	let long = "请把刚才讨论的两个方案逐项比较，说明各自的维护成本、适用条件和风险，再给出下一步可以执行的建议。".repeat(3);
+
 	surface.update(visual, |s, cx| {
 		s.sample.state.as_mut().unwrap().answer.as_mut().unwrap().text = Some(long.clone());
+
 		cx.notify();
 	});
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("composer-editor-area").unwrap().size.height > short);
+
 	let wrapped_refresh = visual.debug_bounds("composer-suggestion-refresh").unwrap();
 	let editor = visual.debug_bounds("composer-editor-area").unwrap();
+
 	assert!(wrapped_refresh.top() > refresh.top());
 	assert!(wrapped_refresh.bottom() <= editor.bottom());
+
 	surface.update(visual, |s, cx| {
 		assert_eq!(s.composer.read(cx).placeholder(), long);
+
 		s.reset_sample();
 		cx.notify();
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
 	surface.read_with(visual, |s, cx| assert_eq!(s.composer.read(cx).placeholder(), "Message"));
-
 	surface.update(visual, AgentSurface::new_work_conversation);
 	visual.update(crate::ui_frame::draw_current_frame);
 	surface.read_with(visual, |s, cx| {
@@ -273,25 +330,35 @@ fn long_suggestion_wraps_and_quotes_appear_only_in_empty_new_chats(cx: &mut Test
 #[gpui::test]
 fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppContext) {
 	cx.update(crate::shell::bind_keys);
+
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, suggestion_fixture);
+
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |view, _| view.0.clone());
+
 	for width in [180., 280., 650.] {
 		visual.update(|window, cx| {
 			window.resize(gpui::size(gpui::px(width), gpui::px(700.)));
 			window.draw(cx).clear(cx);
 		});
+
 		let text = visual.debug_bounds("composer-input-text").expect("full-width composer");
 		let editor = visual.debug_bounds("composer-editor-area").unwrap();
+
 		assert!((text.size.width - editor.size.width).abs() < gpui::px(1.));
+
 		let accept = visual.debug_bounds("composer-suggestion-accept").unwrap();
 		let refresh = visual.debug_bounds("composer-suggestion-refresh").unwrap();
+
 		assert_eq!(accept.size.width, refresh.size.width);
 		assert_eq!(refresh.center().y, accept.center().y);
+
 		let group = visual.debug_bounds("composer-suggestion-surface").unwrap();
+
 		assert_eq!((group.left(), group.right()), (accept.left(), refresh.right()));
 		assert!(
 			accept.right() <= refresh.left() && refresh.left() - accept.right() <= gpui::px(1.)
@@ -299,9 +366,11 @@ fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppCon
 		assert!(group.top() > accept.top() && group.bottom() < accept.bottom());
 		assert!(accept.left() >= text.left() && refresh.right() <= text.right());
 		assert!(accept.top() >= editor.top() && accept.bottom() <= editor.bottom());
+
 		let capsule = visual.debug_bounds("agent-composer").unwrap();
 		let toolbar = visual.debug_bounds("composer-action-row").unwrap();
 		let attach = visual.debug_bounds("composer-attach").unwrap();
+
 		assert_eq!(editor.bottom(), toolbar.top());
 		assert_eq!(
 			capsule.bottom() - toolbar.bottom() - (attach.left() - capsule.left()),
@@ -312,12 +381,15 @@ fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppCon
 				.read_with(visual, |s, cx| s.composer.read(cx).placeholder_hint() == Some("Tab"))
 		);
 	}
+
 	surface.update(visual, |s, cx| {
 		assert!(s.composer.read(cx).content().is_empty());
 		assert_eq!(s.composer.read(cx).placeholder(), "Compare the two approaches.");
 		assert!(!s.sending);
 	});
+
 	assert!(visual.debug_bounds("sample-panel").is_none());
+
 	visual.update(|window, cx| window.focus(&surface.read(cx).composer.focus_handle(cx), cx));
 	visual.simulate_keystrokes("tab");
 	surface.update(visual, |s, cx| {
@@ -326,13 +398,16 @@ fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppCon
 		assert!(!s.sending);
 	});
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).placeholder_hint().is_none()));
 	assert!(visual.debug_bounds("composer-suggestion-surface").is_none());
 	assert_eq!(view.read_with(visual, |view, _| view.1), 0, "accept without moving focus");
+
 	visual.update(|window, cx| window.focus(&surface.read(cx).composer.focus_handle(cx), cx));
 	visual.simulate_keystrokes("cmd-z");
 	surface.update(visual, |s, cx| assert!(s.composer.read(cx).content().is_empty()));
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(visual.debug_bounds("composer-suggestion-accept").is_some());
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).placeholder()
 		== "Compare the two approaches."));
@@ -341,15 +416,21 @@ fn tab_accepts_prompt_suggestion_as_an_undoable_unsent_draft(cx: &mut TestAppCon
 #[gpui::test]
 fn clicking_tab_and_clearing_the_draft_restores_the_same_suggestion(cx: &mut TestAppContext) {
 	cx.update(crate::shell::bind_keys);
+
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, suggestion_fixture);
+
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |view, _| view.0.clone());
+
 	visual.simulate_resize(gpui::size(gpui::px(650.), gpui::px(700.)));
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let accept = visual.debug_bounds("composer-suggestion-accept").unwrap();
+
 	visual.simulate_click(accept.center(), Default::default());
 	surface.read_with(visual, |s, cx| {
 		assert_eq!(s.composer.read(cx).content(), "Compare the two approaches.");
@@ -366,99 +447,9 @@ fn clicking_tab_and_clearing_the_draft_restores_the_same_suggestion(cx: &mut Tes
 		);
 		assert!(!s.sending);
 	});
+
 	assert!(visual.debug_bounds("composer-suggestion-accept").is_some());
 	assert!(visual.debug_bounds("composer-suggestion-refresh").is_some());
-}
-
-#[gpui::test]
-async fn refresh_requests_one_different_suggestion_without_sending_a_chat_message(
-	cx: &mut TestAppContext,
-) {
-	cx.background_executor.allow_parking();
-	let (reply, ready) = tokio::sync::oneshot::channel();
-	let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
-		let mut socket = wire_test_support::accept(&listener).await;
-		let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-			panic!("generation")
-		};
-		let ClientMessage::Command(command) = serde_json::from_str::<ClientMessage>(&text).unwrap()
-		else {
-			panic!("generation command")
-		};
-		let CommandPayload::Agent { action } = command.payload else { panic!("agent command") };
-		let AgentActionDto::GenerateSample { work_id, thread_id, prompt } = *action else {
-			panic!("must not send a chat message")
-		};
-		assert_ne!(prompt.as_str(), NEXT_PROMPT);
-		assert!(prompt.as_str().contains("Compare the two approaches."));
-		assert!(prompt.as_str().contains("different suggestion"));
-		assert!(prompt.as_str().len() <= decodex_protocol::MAX_AGENT_SAMPLE_PROMPT_BYTES);
-		socket.close(None).await.unwrap();
-		let mut socket = wire_test_support::accept(&listener).await;
-		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("status") };
-		let ClientMessage::Query(query) = serde_json::from_str::<ClientMessage>(&text).unwrap()
-		else {
-			panic!("no duplicate generation")
-		};
-		assert!(matches!(query.payload, QueryPayload::GetAgentSample { .. }));
-		ready.await.unwrap();
-		let state = AgentSampleStatus {
-			work_id,
-			thread_id: Some(thread_id),
-			request_id: Some(WireText::new(command.idempotency_key.as_str()).unwrap()),
-			prompt: Some(prompt),
-			phase: AgentSamplePhase::Ready,
-			answer: Some(AgentSampleAnswer {
-				source_turn_id: WireText::new("finished-turn").unwrap(),
-				response_id: WireText::new("refreshed-response").unwrap(),
-				text: Some("Check the trade-offs next.".into()),
-				input_tokens: None,
-				cached_input_tokens: None,
-				output_tokens: None,
-			}),
-		};
-		wire_test_support::answer_query(
-			&mut socket,
-			query.query_id,
-			QueryResultPayload::AgentSample(state),
-		)
-		.await;
-	});
-	let (view, visual) = cx.add_window_view(|_, cx| {
-		let surface = cx.new(AgentSurface::new);
-		surface.update(cx, |s, cx| {
-			suggestion_fixture(s, cx);
-			s.profile = Some(profile);
-		});
-		SuggestionPanel(surface, 0)
-	});
-	let surface = view.read_with(visual, |view, _| view.0.clone());
-	visual.simulate_resize(gpui::size(gpui::px(650.), gpui::px(700.)));
-	visual.update(crate::ui_frame::draw_current_frame);
-	let refresh = visual.debug_bounds("composer-suggestion-refresh").unwrap();
-	visual.simulate_click(refresh.center(), Default::default());
-	visual.update(crate::ui_frame::draw_current_frame);
-	assert_eq!(visual.debug_bounds("composer-suggestion-refresh"), Some(refresh));
-	surface.update(visual, |s, cx| {
-		assert!(s.prompt_suggestion_busy());
-		assert_eq!(s.prompt_suggestion(cx), Some("Compare the two approaches."));
-		let epoch = s.sample.epoch;
-		s.refresh_prompt_suggestion(cx);
-		assert_eq!(s.sample.epoch, epoch, "ignore repeated refresh while busy");
-		s.accept_prompt_suggestion(cx);
-		assert_eq!(s.composer.read(cx).content(), "");
-	});
-	reply.send(()).unwrap();
-	visual
-		.condition(&surface, |s, _| s.suggested_prompt() == Some("Check the trade-offs next."))
-		.await;
-	server.join().unwrap();
-	surface.update(visual, |s, cx| {
-		assert_eq!(s.prompt_suggestion(cx), Some("Check the trade-offs next."));
-		assert_eq!(s.composer.read(cx).content(), "");
-		assert!(!s.sending);
-		s.reset_sample();
-	});
 }
 
 #[gpui::test]
@@ -466,39 +457,54 @@ fn tab_preserves_normal_focus_navigation_without_a_current_empty_draft_suggestio
 	cx: &mut TestAppContext,
 ) {
 	cx.update(crate::shell::bind_keys);
+
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, suggestion_fixture);
+
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |view, _| view.0.clone());
+
 	visual.update(|window, cx| {
 		window.resize(gpui::size(gpui::px(650.), gpui::px(700.)));
 		window.draw(cx).clear(cx);
 		window.focus(&surface.read(cx).composer.focus_handle(cx), cx);
 	});
 	visual.simulate_keystrokes("shift-tab");
+
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).content().is_empty()));
+
 	visual.update(|window, cx| window.focus(&surface.read(cx).model.focus_handle(cx), cx));
 	visual.simulate_keystrokes("tab");
+
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).content().is_empty()));
+
 	surface.update(visual, |s, cx| {
 		s.composer.update(cx, |input, cx| input.set_content("Keep typing", cx))
 	});
 	visual.update(|window, cx| window.focus(&surface.read(cx).composer.focus_handle(cx), cx));
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).placeholder_hint().is_none()));
+
 	visual.simulate_keystrokes("tab");
+
 	assert_eq!(
 		surface.read_with(visual, |s, cx| s.composer.read(cx).content().to_owned()),
 		"Keep typing"
 	);
+
 	surface.update(visual, |s, cx| {
 		s.composer.update(cx, |input, cx| input.set_content("", cx));
+
 		s.sample.state.as_mut().unwrap().phase = AgentSamplePhase::Obsolete;
 	});
+
 	visual.update(|window, cx| window.focus(&surface.read(cx).composer.focus_handle(cx), cx));
 	visual.simulate_keystrokes("tab");
+
 	assert_eq!(view.read_with(visual, |view, _| view.1), 3);
 	assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).content().is_empty()));
 }
@@ -509,26 +515,40 @@ fn prompt_suggestion_preserves_later_edits_and_rejects_stale_or_unrelated_result
 ) {
 	cx.update(|cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, |s, cx| {
 			suggestion_fixture(s, cx);
+
 			s.composer.update(cx, |input, cx| input.set_content("My newer draft", cx));
 			s.accept_prompt_suggestion(cx);
+
 			assert_eq!(s.composer.read(cx).content(), "My newer draft");
+
 			s.composer.update(cx, |input, cx| input.set_content("", cx));
+
 			s.sample.state.as_mut().unwrap().prompt =
 				Some(WireText::new("A separate question").unwrap());
+
 			s.accept_prompt_suggestion(cx);
+
 			assert!(s.composer.read(cx).content().is_empty());
+
 			s.sample.state.as_mut().unwrap().prompt = Some(WireText::new(NEXT_PROMPT).unwrap());
+
 			let mut next = s.snapshot.clone().unwrap();
+
 			next.work_items
 				.iter_mut()
 				.find(|w| Some(&w.id) == s.selected.as_ref())
 				.unwrap()
 				.codex_thread_id = Some("replacement".into());
+
 			s.invalidate_sample(&next);
+
 			s.snapshot = Some(next);
+
 			s.accept_prompt_suggestion(cx);
+
 			assert!(s.composer.read(cx).content().is_empty());
 			assert!(s.sample.work.is_none());
 		});
@@ -632,7 +652,9 @@ fn a_lost_sample_acknowledgement_is_read_back_without_another_model_command() {
 fn unfinished_or_unavailable_suggestions_leave_the_input_bar_quiet(cx: &mut TestAppContext) {
 	let (view, visual) = cx.add_window_view(|_, cx| {
 		let surface = cx.new(AgentSurface::new);
+
 		surface.update(cx, suggestion_fixture);
+
 		SuggestionPanel(surface, 0)
 	});
 	let surface = view.read_with(visual, |view, _| view.0.clone());
@@ -645,11 +667,127 @@ fn unfinished_or_unavailable_suggestions_leave_the_input_bar_quiet(cx: &mut Test
 		AgentSamplePhase::Obsolete,
 	] {
 		surface.update(visual, |s, _| s.sample.state.as_mut().unwrap().phase = phase);
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		assert!(visual.debug_bounds("sample-panel").is_none());
 		assert!(
 			surface.read_with(visual, |s, cx| s.composer.read(cx).placeholder_hint().is_none())
 		);
 		assert!(surface.read_with(visual, |s, cx| s.composer.read(cx).content().is_empty()));
 	}
+}
+
+#[gpui::test]
+async fn refresh_requests_one_different_suggestion_without_sending_a_chat_message(
+	cx: &mut TestAppContext,
+) {
+	cx.background_executor.allow_parking();
+
+	let (reply, ready) = oneshot::channel();
+	let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
+		let mut socket = wire_test_support::accept(&listener).await;
+		let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+			panic!("generation")
+		};
+		let ClientMessage::Command(command) = serde_json::from_str::<ClientMessage>(&text).unwrap()
+		else {
+			panic!("generation command")
+		};
+		let CommandPayload::Agent { action } = command.payload else { panic!("agent command") };
+		let AgentActionDto::GenerateSample { work_id, thread_id, prompt } = *action else {
+			panic!("must not send a chat message")
+		};
+
+		assert_ne!(prompt.as_str(), NEXT_PROMPT);
+		assert!(prompt.as_str().contains("Compare the two approaches."));
+		assert!(prompt.as_str().contains("different suggestion"));
+		assert!(prompt.as_str().len() <= decodex_protocol::MAX_AGENT_SAMPLE_PROMPT_BYTES);
+
+		socket.close(None).await.unwrap();
+
+		let mut socket = wire_test_support::accept(&listener).await;
+		let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("status") };
+		let ClientMessage::Query(query) = serde_json::from_str::<ClientMessage>(&text).unwrap()
+		else {
+			panic!("no duplicate generation")
+		};
+
+		assert!(matches!(query.payload, QueryPayload::GetAgentSample { .. }));
+
+		ready.await.unwrap();
+
+		let state = AgentSampleStatus {
+			work_id,
+			thread_id: Some(thread_id),
+			request_id: Some(WireText::new(command.idempotency_key.as_str()).unwrap()),
+			prompt: Some(prompt),
+			phase: AgentSamplePhase::Ready,
+			answer: Some(AgentSampleAnswer {
+				source_turn_id: WireText::new("finished-turn").unwrap(),
+				response_id: WireText::new("refreshed-response").unwrap(),
+				text: Some("Check the trade-offs next.".into()),
+				input_tokens: None,
+				cached_input_tokens: None,
+				output_tokens: None,
+			}),
+		};
+
+		wire_test_support::answer_query(
+			&mut socket,
+			query.query_id,
+			QueryResultPayload::AgentSample(state),
+		)
+		.await;
+	});
+	let (view, visual) = cx.add_window_view(|_, cx| {
+		let surface = cx.new(AgentSurface::new);
+
+		surface.update(cx, |s, cx| {
+			suggestion_fixture(s, cx);
+
+			s.profile = Some(profile);
+		});
+
+		SuggestionPanel(surface, 0)
+	});
+	let surface = view.read_with(visual, |view, _| view.0.clone());
+
+	visual.simulate_resize(gpui::size(gpui::px(650.), gpui::px(700.)));
+	visual.update(crate::ui_frame::draw_current_frame);
+
+	let refresh = visual.debug_bounds("composer-suggestion-refresh").unwrap();
+
+	visual.simulate_click(refresh.center(), Default::default());
+	visual.update(crate::ui_frame::draw_current_frame);
+
+	assert_eq!(visual.debug_bounds("composer-suggestion-refresh"), Some(refresh));
+
+	surface.update(visual, |s, cx| {
+		assert!(s.prompt_suggestion_busy());
+		assert_eq!(s.prompt_suggestion(cx), Some("Compare the two approaches."));
+
+		let epoch = s.sample.epoch;
+
+		s.refresh_prompt_suggestion(cx);
+
+		assert_eq!(s.sample.epoch, epoch, "ignore repeated refresh while busy");
+
+		s.accept_prompt_suggestion(cx);
+
+		assert_eq!(s.composer.read(cx).content(), "");
+	});
+
+	reply.send(()).unwrap();
+	visual
+		.condition(&surface, |s, _| s.suggested_prompt() == Some("Check the trade-offs next."))
+		.await;
+	server.join().unwrap();
+	surface.update(visual, |s, cx| {
+		assert_eq!(s.prompt_suggestion(cx), Some("Check the trade-offs next."));
+		assert_eq!(s.composer.read(cx).content(), "");
+		assert!(!s.sending);
+
+		s.reset_sample();
+	});
 }

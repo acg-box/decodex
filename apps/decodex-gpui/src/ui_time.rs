@@ -1,5 +1,12 @@
 //! Shared relative ages, elapsed durations and local timestamps for desktop surfaces.
 
+use std::{
+	mem::MaybeUninit,
+	time::{SystemTime, UNIX_EPOCH},
+};
+
+use libc::{time_t, tm};
+
 /// Display the observed elapsed time for one native tool or activity.
 pub(crate) fn activity_elapsed(ms: u64) -> String {
 	match ms {
@@ -18,6 +25,7 @@ pub(crate) fn duration(ms: u64) -> String {
 		format!("{}m {}s", ms / 60_000, ms % 60_000 / 1_000)
 	} else {
 		let seconds = format!("{:.1}", ms as f64 / 1_000.);
+
 		format!("{}s", seconds.trim_end_matches(".0"))
 	}
 }
@@ -30,7 +38,9 @@ pub(crate) fn relative_time(micros: i64, now: i64) -> String {
 	if micros <= 0 {
 		return "—".into();
 	}
+
 	let seconds = now.saturating_sub(micros).max(0) / 1_000_000;
+
 	for (unit, suffix) in [
 		(31_536_000, "y"),
 		(2_592_000, "m"),
@@ -47,8 +57,8 @@ pub(crate) fn relative_time(micros: i64, now: i64) -> String {
 }
 
 pub(crate) fn now() -> i64 {
-	std::time::SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
+	SystemTime::now()
+		.duration_since(UNIX_EPOCH)
 		.map_or(0, |d| d.as_micros().min(i64::MAX as u128) as i64)
 }
 
@@ -56,20 +66,23 @@ pub(crate) fn local_parts(micros: i64) -> (String, String) {
 	if micros <= 0 {
 		return ("Date unavailable".into(), "—".into());
 	}
-	let seconds = (micros / 1_000_000) as libc::time_t;
-	let mut local = std::mem::MaybeUninit::<libc::tm>::zeroed();
+
+	let seconds = (micros / 1_000_000) as time_t;
+	let mut local = MaybeUninit::<tm>::zeroed();
 	// SAFETY: localtime_r writes a tm into valid storage for the supplied timestamp.
 	let local = unsafe {
 		if libc::localtime_r(&seconds, local.as_mut_ptr()).is_null() {
 			return ("—".into(), "—".into());
 		}
+
 		local.assume_init()
 	};
 	let month =
 		["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 			[local.tm_mon as usize];
+
 	(
-		format!("{month} {}, {}", local.tm_mday, local.tm_year + 1900),
+		format!("{month} {}, {}", local.tm_mday, local.tm_year + 1_900),
 		format!("{:02}:{:02}", local.tm_hour, local.tm_min),
 	)
 }
@@ -78,7 +91,9 @@ pub(crate) fn timestamp(micros: i64) -> String {
 	if micros <= 0 {
 		return "—".into();
 	}
+
 	let (day, clock) = local_parts(micros);
+
 	format!("{day} {clock}")
 }
 
@@ -105,12 +120,14 @@ mod tests {
 			assert_eq!(super::duration(ms), expected);
 			assert_eq!(super::optional_duration(Some(ms)), expected);
 		}
+
 		assert_eq!(super::optional_duration(None), "—");
 	}
 
 	#[test]
 	fn relative_units_keep_minutes_and_months_distinct() {
 		let now = 40_000_000_000_000;
+
 		for (seconds, expected) in [
 			(0, "now"),
 			(60, "1min"),
@@ -122,6 +139,7 @@ mod tests {
 		] {
 			assert_eq!(super::relative_time(now - seconds * 1_000_000, now), expected);
 		}
+
 		assert_eq!(super::relative_time(0, now), "—");
 		assert_eq!(super::relative_time(now + 60_000_000, now), "now");
 	}

@@ -65,7 +65,9 @@ fn prepared_live_reserves_its_factory_without_starting_io() {
 	drop(session);
 
 	let (reply, ready) = mpsc::sync_channel(1);
+
 	owner.commands.send(Command::CheckPrepared(Mode::Live, reply)).unwrap();
+
 	assert!(!ready.recv_timeout(Duration::from_secs(5)).unwrap());
 }
 
@@ -269,6 +271,7 @@ fn prepared_dictation_starts_without_recording_during_preparation() {
 			ready.recv_timeout(Duration::from_secs(15)).unwrap(),
 			"preparation must not record"
 		);
+
 		assert_dictation_processing(&owner);
 
 		let requested = Instant::now();
@@ -298,7 +301,6 @@ fn prepared_dictation_starts_without_recording_during_preparation() {
 
 			thread::sleep(Duration::from_millis(2));
 		}
-
 		while session.parts().1.captured.pop().is_ok() {}
 
 		thread::sleep(Duration::from_millis(30));
@@ -356,6 +358,7 @@ fn default_dictation_keeps_warm_capture_and_does_not_pin_a_physical_device() {
 
 			while let Ok(sample) = pcm.captured.pop() {
 				assert!(sample.is_finite() && (-1. ..=1.).contains(&sample));
+
 				first_pcm.get_or_insert_with(|| requested.elapsed());
 
 				samples += 1;

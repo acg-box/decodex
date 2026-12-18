@@ -2,12 +2,16 @@
 use std::panic::Location;
 
 use gpui::{
-	AnyElement, App, Bounds, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
-	IntoElement, LayoutId, Pixels, Render, Size, Style, StyleRefinement, Window,
+	AnyElement, App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId,
+	InspectorElementId, IntoElement, LayoutId, Pixels, Position, Render, Size, Style,
+	StyleRefinement, Window,
 	prelude::{ParentElement as _, Styled as _},
 };
 
+use crate::ui_motion;
+
 type VisibilityGuard = dyn Fn(&Window, &App) -> bool;
+
 type Measured = dyn FnMut(Size<Pixels>, &mut Window, &mut App) -> Size<Pixels>;
 
 struct Intrinsic {
@@ -42,14 +46,15 @@ impl Element for Intrinsic {
 			cx,
 		);
 		let size = (self.measured)(size, window, cx);
+
 		(
 			window.request_layout(
 				Style {
 					size: size.map(Into::into),
 					position: if self.anchor.is_some() {
-						gpui::Position::Absolute
+						Position::Absolute
 					} else {
-						gpui::Position::Relative
+						Position::Relative
 					},
 					..Default::default()
 				},
@@ -69,14 +74,11 @@ impl Element for Intrinsic {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		let mask = self.clip.then_some(gpui::ContentMask { bounds });
+		let mask = self.clip.then_some(ContentMask { bounds });
 		let origin = self.anchor.map_or(bounds.origin, |anchor| {
-			crate::ui_motion::hover_origin(
-				anchor,
-				bounds.size,
-				crate::ui_motion::hover_viewport(window),
-			)
+			ui_motion::hover_origin(anchor, bounds.size, ui_motion::hover_viewport(window))
 		});
+
 		window.with_content_mask(mask, |window| self.child.prepaint_at(origin, window, cx));
 	}
 
@@ -90,52 +92,9 @@ impl Element for Intrinsic {
 		window: &mut Window,
 		cx: &mut App,
 	) {
-		let mask = self.clip.then_some(gpui::ContentMask { bounds });
+		let mask = self.clip.then_some(ContentMask { bounds });
+
 		window.with_content_mask(mask, |window| self.child.paint(window, cx));
-	}
-}
-
-/// Resolve a native panel's content size before its first paint and presentation.
-pub(crate) fn intrinsic(
-	width: Pixels,
-	child: impl IntoElement,
-	mut measured: impl FnMut(Size<Pixels>, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-	Intrinsic {
-		child: child.into_any_element(),
-		width: width.into(),
-		anchor: None,
-		measured: Box::new(move |size, window, cx| {
-			measured(size, window, cx);
-			size
-		}),
-		clip: false,
-	}
-}
-
-/// Measure a hover surface once and position its painted content outside its owner.
-pub(crate) fn hover_surface(anchor: Bounds<Pixels>, child: impl IntoElement) -> impl IntoElement {
-	Intrinsic {
-		child: child.into_any_element(),
-		width: gpui::AvailableSpace::MinContent,
-		anchor: Some(anchor),
-		measured: Box::new(|size, _, _| size),
-		clip: false,
-	}
-}
-
-/// Keep content at its measured size while its visible frame changes.
-pub(crate) fn resized(
-	width: Pixels,
-	child: impl IntoElement,
-	measured: impl FnMut(Size<Pixels>, &mut Window, &mut App) -> Size<Pixels> + 'static,
-) -> impl IntoElement {
-	Intrinsic {
-		child: gpui::div().w(width).flex().flex_col().child(child).into_any_element(),
-		width: width.into(),
-		anchor: None,
-		measured: Box::new(measured),
-		clip: true,
 	}
 }
 
@@ -257,6 +216,51 @@ impl Element for Panel {
 	}
 }
 
+/// Resolve a native panel's content size before its first paint and presentation.
+pub(crate) fn intrinsic(
+	width: Pixels,
+	child: impl IntoElement,
+	mut measured: impl FnMut(Size<Pixels>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+	Intrinsic {
+		child: child.into_any_element(),
+		width: width.into(),
+		anchor: None,
+		measured: Box::new(move |size, window, cx| {
+			measured(size, window, cx);
+
+			size
+		}),
+		clip: false,
+	}
+}
+
+/// Measure a hover surface once and position its painted content outside its owner.
+pub(crate) fn hover_surface(anchor: Bounds<Pixels>, child: impl IntoElement) -> impl IntoElement {
+	Intrinsic {
+		child: child.into_any_element(),
+		width: gpui::AvailableSpace::MinContent,
+		anchor: Some(anchor),
+		measured: Box::new(|size, _, _| size),
+		clip: false,
+	}
+}
+
+/// Keep content at its measured size while its visible frame changes.
+pub(crate) fn resized(
+	width: Pixels,
+	child: impl IntoElement,
+	measured: impl FnMut(Size<Pixels>, &mut Window, &mut App) -> Size<Pixels> + 'static,
+) -> impl IntoElement {
+	Intrinsic {
+		child: gpui::div().w(width).flex().flex_col().child(child).into_any_element(),
+		width: width.into(),
+		anchor: None,
+		measured: Box::new(measured),
+		clip: true,
+	}
+}
+
 /// The pinned GPUI cache does not replay accessibility nodes. Keep live semantic
 /// trees when assistive technology is active, with the same fixed layout bounds.
 pub(crate) fn pane<T>(view: Entity<T>, window: &Window) -> AnyElement
@@ -288,6 +292,8 @@ pub(crate) fn visible(
 
 #[cfg(test)]
 mod tests {
+	use std::{cell::Cell, rc::Rc};
+
 	use gpui::{
 		Context, Render,
 		prelude::{
@@ -297,50 +303,6 @@ mod tests {
 	};
 
 	use crate::ui_layout::{self, IntoElement, Window};
-
-	#[gpui::test]
-	fn intrinsic_panel_measures_new_content_before_its_first_paint(cx: &mut gpui::TestAppContext) {
-		use std::{cell::Cell, rc::Rc};
-		struct Menu {
-			size: gpui::Size<gpui::Pixels>,
-			measured: Rc<Cell<gpui::Size<gpui::Pixels>>>,
-		}
-		impl Render for Menu {
-			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-				let measured = self.measured.clone();
-				let painted = measured.clone();
-				let size = self.size;
-				ui_layout::intrinsic(
-					size.width,
-					gpui::div().w_full().h(size.height).child(
-						gpui::canvas(
-							|_, _, _| (),
-							move |bounds, _, _, _| {
-								assert_eq!(painted.get(), size);
-								assert_eq!(bounds.size, size);
-							},
-						)
-						.size_full(),
-					),
-					move |size, _, _| measured.set(size),
-				)
-			}
-		}
-		let measured = Rc::new(Cell::new(gpui::Size::default()));
-		let (menu, visual) = cx.add_window_view(|_, _| Menu {
-			size: gpui::size(gpui::px(248.), gpui::px(230.)),
-			measured: measured.clone(),
-		});
-		for (width, height) in [(248., 230.), (192., 128.), (280., 328.)] {
-			let size = gpui::size(gpui::px(width), gpui::px(height));
-			menu.update(visual, |menu, cx| {
-				menu.size = size;
-				cx.notify();
-			});
-			visual.update(crate::ui_frame::draw_current_frame);
-			assert_eq!(measured.get(), size);
-		}
-	}
 
 	struct ScrollFixture {
 		scroll: gpui::ScrollHandle,
@@ -397,6 +359,57 @@ mod tests {
 						.on_click(cx.listener(|s, _, _, _| s.clicked = true)),
 				),
 			)
+		}
+	}
+
+	#[gpui::test]
+	fn intrinsic_panel_measures_new_content_before_its_first_paint(cx: &mut gpui::TestAppContext) {
+		struct Menu {
+			size: gpui::Size<gpui::Pixels>,
+			measured: Rc<Cell<gpui::Size<gpui::Pixels>>>,
+		}
+
+		impl Render for Menu {
+			fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+				let measured = self.measured.clone();
+				let painted = measured.clone();
+				let size = self.size;
+
+				ui_layout::intrinsic(
+					size.width,
+					gpui::div().w_full().h(size.height).child(
+						gpui::canvas(
+							|_, _, _| (),
+							move |bounds, _, _, _| {
+								assert_eq!(painted.get(), size);
+								assert_eq!(bounds.size, size);
+							},
+						)
+						.size_full(),
+					),
+					move |size, _, _| measured.set(size),
+				)
+			}
+		}
+
+		let measured = Rc::new(Cell::new(gpui::Size::default()));
+		let (menu, visual) = cx.add_window_view(|_, _| Menu {
+			size: gpui::size(gpui::px(248.), gpui::px(230.)),
+			measured: measured.clone(),
+		});
+
+		for (width, height) in [(248., 230.), (192., 128.), (280., 328.)] {
+			let size = gpui::size(gpui::px(width), gpui::px(height));
+
+			menu.update(visual, |menu, cx| {
+				menu.size = size;
+
+				cx.notify();
+			});
+
+			visual.update(crate::ui_frame::draw_current_frame);
+
+			assert_eq!(measured.get(), size);
 		}
 	}
 

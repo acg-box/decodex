@@ -31,6 +31,7 @@ impl Updates {
 impl SettingsSurface {
 	fn check_app_update(&mut self, cx: &mut Context<Self>) {
 		self.updates.feedback = self.updates.native.check().err().map(Feedback::error);
+
 		cx.notify();
 	}
 

@@ -22,7 +22,7 @@ use objc2_avf_audio::{
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 
-use super::{Ports, capture_audio, route::Route};
+use crate::shell::agent_surface::voice::audio::{self, Ports, route::Route};
 
 pub(super) struct Input {
 	engine: Retained<AVAudioEngine>,
@@ -31,14 +31,13 @@ pub(super) struct Input {
 	configuration_changed: Arc<AtomicBool>,
 	observer: Retained<ProtocolObject<dyn NSObjectProtocol>>,
 }
-
 impl Input {
 	pub(super) fn new(route: &Route, sample_rate: f64, ports: Ports) -> Result<Self, ()> {
 		let capture = ports.captured;
 		let level = ports.level;
 		let receive = RcBlock::new(
 			move |_: NonNull<AudioTimeStamp>, count: u32, buffers: NonNull<AudioBufferList>| unsafe {
-				capture_audio(count, buffers, &capture, &level)
+				audio::capture_audio(count, buffers, &capture, &level)
 			},
 		);
 		let render = RcBlock::new(
@@ -51,6 +50,7 @@ impl Input {
 		unsafe {
 			let engine = AVAudioEngine::new();
 			let input = engine.inputNode();
+
 			// Bind an explicit input before Voice Processing combines the I/O units.
 			// Preserve Apple's aggregate for the default input, including Bluetooth routes.
 			if route.requested() != 0 && !route.is_default_input()? {
@@ -64,6 +64,7 @@ impl Input {
 			})?;
 			input.setVoiceProcessingBypassed(false);
 			input.setVoiceProcessingAGCEnabled(true);
+
 			if !input.isVoiceProcessingEnabled()
 				|| input.isVoiceProcessingBypassed()
 				|| !input.isVoiceProcessingAGCEnabled()
@@ -72,6 +73,7 @@ impl Input {
 
 				return Err(());
 			}
+
 			input.setVoiceProcessingOtherAudioDuckingConfiguration(
 				AVAudioVoiceProcessingOtherAudioDuckingConfiguration {
 					enableAdvancedDucking: Bool::NO,
@@ -89,6 +91,7 @@ impl Input {
 				AVAudioSinkNode::alloc(),
 				RcBlock::as_ptr(&receive),
 			);
+
 			engine.attachNode(&sink);
 			// Voice Processing I/O converts hardware audio to the 24 kHz mono client format.
 			engine.connect_to_format(&input, &sink, Some(&format));
@@ -100,6 +103,7 @@ impl Input {
 				&format,
 				RcBlock::as_ptr(&render),
 			);
+
 			engine.attachNode(&source);
 			engine.connect_to_format(&source, &engine.mainMixerNode(), Some(&format));
 			engine.connect_to_format(&engine.mainMixerNode(), &engine.outputNode(), Some(&format));
@@ -180,6 +184,7 @@ impl Drop for Input {
 	fn drop(&mut self) {
 		unsafe {
 			NSNotificationCenter::defaultCenter().removeObserver((*self.observer).as_ref());
+
 			self.engine.stop();
 			self.engine.disconnectNodeInput(&self.sink);
 			self.engine.disconnectNodeOutput(&self.source);

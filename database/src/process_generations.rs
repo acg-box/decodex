@@ -2,9 +2,7 @@
 
 use rusqlite::{self, Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
-use crate::{
-	FreshConversationProcessGeneration, SqliteStore, StoreError, account_lifecycle::sql_error,
-};
+use crate::{FreshConversationProcessGeneration, SqliteStore, StoreError, account_lifecycle};
 use decodex_core::{
 	AccountId, AccountOperationId, AccountProvider, BoundProcessGeneration, CredentialBinding,
 	CredentialFingerprint, CredentialStoreSchemaVersion, CredentialVersion,
@@ -86,7 +84,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let receipt_matches: bool = transaction
 				.query_row(
 					"SELECT EXISTS (
@@ -102,7 +100,7 @@ impl SqliteStore {
 					],
 					|row| row.get(0),
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			if !receipt_matches {
 				return Ok(PrepareProcessGenerationOutcome::Rejected {
@@ -119,7 +117,7 @@ impl SqliteStore {
 				Some(admission.idempotency_key()),
 			)?;
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(outcome)
 		})
@@ -198,7 +196,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let current = read_required_generation(&transaction, &generation_id)?;
 
 			if current.revision == expected_revision.saturating_add(1)
@@ -206,7 +204,7 @@ impl SqliteStore {
 			{
 				let result = ProcessGenerationMutationOutcome::Replayed(mutation(&current));
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(result);
 			}
@@ -237,8 +235,8 @@ impl SqliteStore {
 						generation_id.as_str()
 					],
 				)
-				.map_err(sql_error)?;
-			transaction.commit().map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProcessGenerationMutationOutcome::Applied(ProcessGenerationMutation {
 				revision,
@@ -311,7 +309,7 @@ impl SqliteStore {
 				"UPDATE process_generations SET state = 'death_unknown', authority_loss_reason = ?1,
 				 revision = ?2, updated_at_micros = ?3 WHERE generation_id = ?4",
 				rusqlite::params![reason.as_sql(), revision, now, current.generation_id.as_str()],
-			).map_err(sql_error)?;
+			).map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProcessGenerationMutationOutcome::Applied(ProcessGenerationMutation {
 				revision,
@@ -385,7 +383,7 @@ impl SqliteStore {
 						now
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			let revision = expected_revision + 1;
 
@@ -401,7 +399,7 @@ impl SqliteStore {
 						current.generation_id.as_str()
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProcessGenerationMutationOutcome::Applied(ProcessGenerationMutation {
 				revision,
@@ -424,7 +422,7 @@ impl SqliteStore {
 				 updated_at_micros = ?1 WHERE state NOT IN ('dead', 'death_unknown')",
 					rusqlite::params![now],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			u64::try_from(changed).map_err(|_| incompatible("generation projection count"))
 		})
@@ -464,7 +462,7 @@ impl SqliteStore {
 				 authority_loss_reason = NULL
 				 WHERE generation_id = ?4",
 				rusqlite::params![target_state.as_sql(), revision, now, current.generation_id.as_str()],
-			).map_err(sql_error)?;
+			).map_err(account_lifecycle::sql_error)?;
 
 			Ok(ProcessGenerationMutationOutcome::Applied(ProcessGenerationMutation {
 				revision,
@@ -492,7 +490,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let Some(current) = read_generation(&transaction, generation_id.as_str())? else {
 				return Ok(ProcessGenerationMutationOutcome::Rejected {
 					rejection: ProcessGenerationRejection::GenerationMissing,
@@ -502,7 +500,7 @@ impl SqliteStore {
 			let now = crate::unix_micros().map_err(StoreError::from)?;
 			let outcome = operation(&transaction, &current, now)?;
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(outcome)
 		})
@@ -585,7 +583,7 @@ pub(crate) fn prepare_bound_generation(
 			rusqlite::params![intent.account_id.as_str()],
 			|row| row.get(0),
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	if quarantined {
 		return Ok(PrepareProcessGenerationOutcome::Rejected {
@@ -605,7 +603,7 @@ pub(crate) fn prepare_bound_generation(
 				crate::unix_micros().map_err(StoreError::from)?,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	let epoch_digest: String = connection
 		.query_row(
@@ -614,7 +612,7 @@ pub(crate) fn prepare_bound_generation(
 			rusqlite::params![intent.execution_authorization.epoch_id.as_str()],
 			|row| row.get(0),
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	if epoch_digest != intent.execution_authorization.authorization_digest {
 		return Ok(PrepareProcessGenerationOutcome::Rejected {
@@ -661,7 +659,7 @@ pub(crate) fn prepare_bound_generation(
 				now,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(PrepareProcessGenerationOutcome::Fresh(FreshProcessGenerationFence {
 		generation_id: intent.generation_id.clone(),
@@ -706,7 +704,7 @@ pub(crate) fn read_generation(
 			},
 		)
 		.optional()
-		.map_err(sql_error)?
+		.map_err(account_lifecycle::sql_error)?
 		.map(parse_generation_row)
 		.transpose()
 }
@@ -756,7 +754,7 @@ fn account_authority(
 			},
 		)
 		.optional()
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let Some(row) = row else {
 		return Ok(Some(ProcessGenerationRejection::AccountMissing));
 	};
@@ -794,14 +792,14 @@ fn read_bound_page(
 		   AND (?3 IS NULL OR generation_id > ?3)
 		 ORDER BY generation_id LIMIT ?4",
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let ids = statement
 		.query_map(rusqlite::params![account_id, include_dead, after, i64::from(limit)], |row| {
 			row.get::<_, String>(0)
 		})
-		.map_err(sql_error)?
+		.map_err(account_lifecycle::sql_error)?
 		.collect::<Result<Vec<_>, _>>()
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	ids.into_iter()
 		.map(|id| {
@@ -887,7 +885,7 @@ fn read_generation_binding(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	if row.5 != "chatgpt" {
 		return Err(incompatible("credential provider"));

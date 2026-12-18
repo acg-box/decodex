@@ -6,7 +6,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
 	SqliteStore, StoreError, StoredRuntimeSession,
-	account_lifecycle::{self, sql_error},
+	account_lifecycle::{self},
 	runtime_sessions::{self},
 };
 use decodex_core::{
@@ -136,7 +136,7 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let request_sha = initial_request_sha(&request);
 
 			if let Some((stored_sha, plan_id)) = transaction
@@ -147,7 +147,7 @@ impl SqliteStore {
 					|row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
 				)
 				.optional()
-				.map_err(sql_error)?
+				.map_err(account_lifecycle::sql_error)?
 			{
 				if stored_sha != request_sha {
 					return Err(StoreError::IdempotencyConflict);
@@ -155,7 +155,7 @@ impl SqliteStore {
 
 				let effect = read_plan_effect(&transaction, &plan_id, None)?;
 
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(ContinuationCommandOutcome::Success(effect));
 			}
@@ -191,11 +191,11 @@ impl SqliteStore {
 						now,
 					],
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			let effect = read_plan_effect(&transaction, &request.plan_id, None)?;
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(ContinuationCommandOutcome::Success(effect))
 		})
@@ -241,13 +241,13 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let transaction = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 			let request_sha = continuation_request_sha(&request);
 
 			if let Some(effect) =
 				read_plan_replay(&transaction, &key, &request_sha, &blob_store, &fallback_pack)?
 			{
-				transaction.commit().map_err(sql_error)?;
+				transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 				return Ok(ContinuationCommandOutcome::Success(effect));
 			}
@@ -313,7 +313,7 @@ impl SqliteStore {
 
 			let effect = read_plan_effect(&transaction, &request.plan_id, Some(&blob_store))?;
 
-			transaction.commit().map_err(sql_error)?;
+			transaction.commit().map_err(account_lifecycle::sql_error)?;
 
 			Ok(ContinuationCommandOutcome::Success(effect))
 		})
@@ -342,7 +342,7 @@ fn insert_initial_session(
 			rusqlite::params![authority.account_id],
 			|row| row.get(0),
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let now = crate::unix_micros().map_err(StoreError::from)?;
 
 	transaction
@@ -376,7 +376,7 @@ fn insert_initial_session(
 				now,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(now)
 }
@@ -434,7 +434,7 @@ fn read_initial_continuation_authority(
 			},
 		)
 		.optional()
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn bind_fallback_turn(
@@ -456,7 +456,7 @@ fn bind_fallback_turn(
 				now,
 			],
 		)
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn end_fallback_source(
@@ -475,7 +475,7 @@ fn end_fallback_source(
 				now,
 			],
 		)
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn has_same_thread_evidence(authority: &ExistingContinuationAuthority) -> bool {
@@ -501,7 +501,7 @@ fn read_plan_replay(
 			|row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
 		)
 		.optional()
-		.map_err(sql_error)?
+		.map_err(account_lifecycle::sql_error)?
 	{
 		if stored_sha != request_sha {
 			return Err(StoreError::IdempotencyConflict);
@@ -607,7 +607,7 @@ fn read_continuation_authority(
 			},
 		)
 		.optional()
-		.map_err(sql_error)
+		.map_err(account_lifecycle::sql_error)
 }
 
 fn insert_same_thread_plan(
@@ -645,7 +645,7 @@ fn insert_same_thread_plan(
 				now,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(())
 }
@@ -690,7 +690,7 @@ fn insert_fallback_session(
 				now,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(())
 }
@@ -729,7 +729,7 @@ fn insert_fallback_plan(
 				now,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(())
 }
@@ -756,7 +756,7 @@ fn read_plan_kind(
 					rusqlite::params![attempt_id.as_str()],
 					|row| row.get(0),
 				)
-				.map_err(sql_error)?;
+				.map_err(account_lifecycle::sql_error)?;
 
 			(
 				ContinuationPlanKind::SameThread,
@@ -809,7 +809,7 @@ fn read_plan_effect(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let conversation_id =
 		ConversationId::new(row.2).map_err(|_| incompatible("Conversation identity"))?;
 	let turn_id = TurnId::new(row.3).map_err(|_| incompatible("Turn identity"))?;
@@ -857,7 +857,7 @@ fn read_plan_effect(
 				|row| row.get::<_, String>(0),
 			)
 			.optional()
-			.map_err(sql_error)?
+			.map_err(account_lifecycle::sql_error)?
 			.map(ProviderAttemptId::new)
 			.transpose()
 			.map_err(|_| incompatible("fallback predecessor attempt"))?
@@ -933,7 +933,7 @@ fn persist_context_pack(
 				created_at_micros,
 			],
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 
 	Ok(())
 }
@@ -967,7 +967,7 @@ fn read_context_pack(
 				))
 			},
 		)
-		.map_err(sql_error)?;
+		.map_err(account_lifecycle::sql_error)?;
 	let conversation_id =
 		ConversationId::new(row.0).map_err(|_| incompatible("Context Pack Conversation"))?;
 

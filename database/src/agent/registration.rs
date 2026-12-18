@@ -1,9 +1,15 @@
 //! Adopt a native conversation and retain its original Agent for its lifetime.
-use decodex_core::work::{AgentThreadCommand, ThreadRegistration};
-use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 
-use super::{AgentWorkItem, bounded, is_agent, read_work, work_exists};
-use crate::{DatabaseError, SqliteStore, StoreError, error::sqlite_error};
+use crate::{
+	DatabaseError, EnqueueAgentEvent, SqliteStore, StoreError,
+	agent::{self, AgentWorkItem, deletion},
+	agent_process, error, works,
+};
+use decodex_core::work::{AgentThreadCommand, ThreadRegistration};
+
+const STALE_INSTRUCTION: &str =
+	"Work assignment changed before delivery. A current instruction is required.";
 
 impl SqliteStore {
 	/// Commit a conversation command and its receipt under the caller's current Agent turn.
@@ -14,28 +20,42 @@ impl SqliteStore {
 		command_id: String,
 		command: AgentThreadCommand,
 	) -> Result<(), StoreError> {
-		bounded(&command_id, 512)?;
+		agent::bounded(&command_id, 512)?;
+
 		let json = serde_json::to_string(&command)
 			.map_err(|_| StoreError::InvalidInput("invalid conversation command"))?;
+
 		self.run(move |c| {
-			let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sqlite_error)?;
-			if crate::works::command_applied(&tx, &agent, &command_id, &json)? { return Ok(()); }
-			let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_work_items w ON w.id=a.id WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2)",params![agent,turn],|r|r.get(0)).map_err(sqlite_error)?;
+			let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(crate::error::sqlite_error)?;
+
+			if works::command_applied(&tx, &agent, &command_id, &json)? { return Ok(()); }
+
+			let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_work_items w ON w.id=a.id WHERE a.id=?1 AND w.dispatch_state='running' AND w.active_turn_id=?2)",rusqlite::params![agent,turn],|r|r.get(0)).map_err(crate::error::sqlite_error)?;
+
 			if !live { return Err(DatabaseError::Conflict.into()); }
+
 			let AgentThreadCommand::MessageThread { thread_id, text, work } = command;
-			bounded(&text,65_536)?;
+
+			agent::bounded(&text,65_536)?;
+
 			if let Some(scope) = &work {
-				let work = crate::works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
-				crate::works::active(&work)?;
+				let work = works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
+
+				works::active(&work)?;
+
 				if work.user_hold { return Err(DatabaseError::Conflict.into()); }
 			}
-			let target: String = tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",params![agent,thread_id],|r|r.get(0)).optional().map_err(sqlite_error)?.ok_or(DatabaseError::Conflict)?;
-			super::insert_event(&tx, crate::EnqueueAgentEvent{
+
+			let target: String = tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",rusqlite::params![agent,thread_id],|r|r.get(0)).optional().map_err(crate::error::sqlite_error)?.ok_or(DatabaseError::Conflict)?;
+
+			super::insert_event(&tx, EnqueueAgentEvent{
 				work_item_id:target, source_event_id:serde_json::json!(["managed_thread_message",agent,command_id]).to_string(), event_kind:"work_instruction".into(),
 				payload:serde_json::json!({"source":"agent","agentId":agent,"turnId":turn,"threadId":thread_id,"commandId":command_id,"work":work,"text":text}).to_string()
 			},false)?;
-			tx.execute("INSERT INTO work_commands(id,agent_id,command_json) VALUES(?1,?2,?3)",params![command_id,agent,json]).map_err(sqlite_error)?;
-			tx.commit().map_err(sqlite_error)?;
+
+			tx.execute("INSERT INTO work_commands(id,agent_id,command_json) VALUES(?1,?2,?3)",rusqlite::params![command_id,agent,json]).map_err(crate::error::sqlite_error)?;
+			tx.commit().map_err(crate::error::sqlite_error)?;
+
 			Ok(())
 		}).await
 	}
@@ -59,8 +79,8 @@ impl SqliteStore {
 				AND json_extract(cmd.command_json,'$.thread_id')=?2
 				AND json_extract(cmd.command_json,'$.work.work_id')=?4
 				AND json_extract(cmd.command_json,'$.work.requirements_id')=?5)",
-				params![agent,thread,turn,work,revision], |row| row.get(0),
-			).map_err(|error| sqlite_error(error).into())
+				rusqlite::params![agent,thread,turn,work,revision], |row| row.get(0),
+			).map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
 
@@ -85,12 +105,15 @@ impl SqliteStore {
 		self.run(move |connection| {
 			let tx = connection
 				.transaction_with_behavior(TransactionBehavior::Immediate)
-				.map_err(sqlite_error)?;
+				.map_err(crate::error::sqlite_error)?;
 			let result = register(&tx, &thread, &title, relation)?;
+
 			if let Some(settings) = root_settings {
-				crate::agent_process::save_root_settings(&tx, &result.id, &settings)?;
+				agent_process::save_root_settings(&tx, &result.id, &settings)?;
 			}
-			tx.commit().map_err(sqlite_error)?;
+
+			tx.commit().map_err(crate::error::sqlite_error)?;
+
 			Ok(result)
 		})
 		.await
@@ -103,19 +126,16 @@ impl SqliteStore {
 	) -> Result<Vec<String>, StoreError> {
 		self.run(move |connection| {
 			connection.prepare("SELECT conversation_id FROM agent_managed_conversations WHERE agent_id=?1 ORDER BY conversation_id")
-				.map_err(sqlite_error)?.query_map([agent_id], |row| row.get(0)).map_err(sqlite_error)?
-				.collect::<Result<Vec<_>, _>>().map_err(|error| sqlite_error(error).into())
+				.map_err(crate::error::sqlite_error)?.query_map([agent_id], |row| row.get(0)).map_err(crate::error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
 }
 
-const STALE_INSTRUCTION: &str =
-	"Work assignment changed before delivery. A current instruction is required.";
-
 /// Retire positively unsent instructions when the Work changes, or before the recipient claims
 /// input.
 pub(crate) fn retire_stale_instructions(
-	db: &rusqlite::Connection,
+	db: &Connection,
 	work: Option<&str>,
 	conversation: Option<&str>,
 ) -> Result<(), StoreError> {
@@ -132,8 +152,9 @@ pub(crate) fn retire_stale_instructions(
 		   WHERE w.id=json_extract(e.payload,'$.work.work_id') AND w.owner_agent_id=json_extract(e.payload,'$.agentId')
 		   AND w.requirements_id=json_extract(e.payload,'$.work.requirements_id') AND w.state='open' AND w.user_hold=0
 		 )",
-		params![work,conversation,STALE_INSTRUCTION,crate::unix_micros()?],
-	).map_err(sqlite_error)?;
+		rusqlite::params![work,conversation,STALE_INSTRUCTION,crate::unix_micros()?],
+	).map_err(crate::error::sqlite_error)?;
+
 	Ok(())
 }
 
@@ -145,14 +166,18 @@ pub(super) fn batch_contains_stale_instruction(
 	if events.is_empty() {
 		return Ok(false);
 	}
+
 	let ids = serde_json::json!(events).to_string();
 	// Ordinary user input and other event types do not need the managed Work check.
-	let scoped: bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND event_kind='work_instruction' AND json_valid(payload) AND json_type(payload,'$.work')='object')", params![ids,conversation], |r| r.get(0)).map_err(sqlite_error)?;
+	let scoped: bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND event_kind='work_instruction' AND json_valid(payload) AND json_type(payload,'$.work')='object')", rusqlite::params![ids,conversation], |r| r.get(0)).map_err(crate::error::sqlite_error)?;
+
 	if !scoped {
 		return Ok(false);
 	}
+
 	retire_stale_instructions(tx, None, Some(conversation))?;
-	tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND disposition_note=?3 AND delivered_turn_id IS NULL)", params![ids,conversation,STALE_INSTRUCTION], |r| r.get(0)).map_err(|e|sqlite_error(e).into())
+
+	tx.query_row("SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE id IN (SELECT value FROM json_each(?1)) AND work_item_id=?2 AND disposition_note=?3 AND delivered_turn_id IS NULL)", rusqlite::params![ids,conversation,STALE_INSTRUCTION], |r| r.get(0)).map_err(|e|error::sqlite_error(e).into())
 }
 
 fn register(
@@ -161,29 +186,34 @@ fn register(
 	title: &str,
 	relation: ThreadRegistration,
 ) -> Result<AgentWorkItem, StoreError> {
-	bounded(thread, 512)?;
-	bounded(title, 1024)?;
-	if super::deletion::pending(tx, thread)? || super::deletion::deleted(tx, thread)? {
+	agent::bounded(thread, 512)?;
+	agent::bounded(title, 1_024)?;
+
+	if deletion::pending(tx, thread)? || deletion::deleted(tx, thread)? {
 		return Err(StoreError::InvalidInput(
 			"This conversation is being deleted or has been deleted.",
 		));
 	}
+
 	let existing: Option<String> = tx
 		.query_row("SELECT id FROM agent_work_items WHERE codex_thread_id=?1", [&thread], |row| {
 			row.get(0)
 		})
 		.optional()
-		.map_err(sqlite_error)?;
+		.map_err(crate::error::sqlite_error)?;
+
 	if let Some(id) = existing {
 		let same = match &relation {
-			ThreadRegistration::Promote {} => is_agent(tx, &id)?,
+			ThreadRegistration::Promote {} => agent::is_agent(tx, &id)?,
 			ThreadRegistration::Assign { agent_id } => tx.query_row(
 				"SELECT EXISTS(SELECT 1 FROM agent_managed_conversations WHERE conversation_id=?1 AND agent_id=?2)",
-				params![id, agent_id], |row| row.get(0),
-			).map_err(sqlite_error)?,
+				rusqlite::params![id, agent_id], |row| row.get(0),
+			).map_err(crate::error::sqlite_error)?,
 		};
-		return if same { read_work(tx, &id) } else { Err(DatabaseError::Conflict.into()) };
+
+		return if same { agent::read_work(tx, &id) } else { Err(DatabaseError::Conflict.into()) };
 	}
+
 	let reserved: bool = tx
 		.query_row(
 			"SELECT EXISTS(SELECT 1 FROM agent_thread_revisions WHERE old_thread_id=?1
@@ -194,15 +224,18 @@ fn register(
 			[&thread],
 			|row| row.get(0),
 		)
-		.map_err(sqlite_error)?;
-	if reserved || work_exists(tx, thread)? {
+		.map_err(crate::error::sqlite_error)?;
+
+	if reserved || agent::work_exists(tx, thread)? {
 		return Err(DatabaseError::Conflict.into());
 	}
+
 	tx.execute(
 		"INSERT INTO agent_work_items(id,codex_thread_id,kind,title,instructions,status,created_at_micros,updated_at_micros)
 		 VALUES(?1,?1,'goal',?2,'Continue this conversation.','open',?3,?3)",
-		params![thread, title, crate::unix_micros()?],
-	).map_err(sqlite_error)?;
+		rusqlite::params![thread, title, crate::unix_micros()?],
+	).map_err(crate::error::sqlite_error)?;
+
 	match relation {
 		ThreadRegistration::Assign { agent_id } => {
 			let available: bool = tx.query_row(
@@ -210,17 +243,20 @@ fn register(
 				 WHERE a.id=?1 AND NOT EXISTS(SELECT 1 FROM agent_inbox_events e WHERE e.work_item_id=a.id AND e.event_kind='thread_delete_requested')
 				 AND NOT EXISTS(SELECT 1 FROM runtime_command_receipts r WHERE r.operation='native_thread_deleted' AND json_extract(r.response_json,'$.threadId')=w.codex_thread_id))",
 				[&agent_id], |row| row.get(0),
-			).map_err(sqlite_error)?;
+			).map_err(crate::error::sqlite_error)?;
+
 			if !available {
 				return Err(DatabaseError::NotFound.into());
 			}
+
 			tx.execute(
 				"INSERT INTO agent_managed_conversations(conversation_id,agent_id) VALUES(?1,?2)",
-				params![thread, agent_id],
+				rusqlite::params![thread, agent_id],
 			)
-			.map_err(sqlite_error)?;
+			.map_err(crate::error::sqlite_error)?;
 		},
 		ThreadRegistration::Promote {} => super::insert_new_agent(tx, thread, true, false)?,
 	}
-	read_work(tx, thread)
+
+	agent::read_work(tx, thread)
 }

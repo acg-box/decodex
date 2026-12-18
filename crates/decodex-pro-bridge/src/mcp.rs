@@ -136,7 +136,6 @@ pub async fn serve(root: &Path) -> Result<()> {
 fn call(bridge: &ProBridge, root: &Path, executable: &Path, params: &Value) -> Result<Value> {
 	let args = &params["arguments"];
 	let id = args["id"].as_str().ok_or("A saved request ID is required")?;
-
 	let mut images = Ok(Images::default());
 	let value = match params["name"].as_str() {
 		Some("pro_research") => {
@@ -184,10 +183,12 @@ fn output(mut value: Value, images: Result<Images>) -> Value {
 			for data in images {
 				if data.len() > budget {
 					omitted = omitted.saturating_add(1);
+
 					continue;
 				}
 
 				budget -= data.len();
+
 				content
 					.push(serde_json::json!({"type":"image","mimeType":"image/png","data":data}));
 			}
@@ -199,6 +200,7 @@ fn output(mut value: Value, images: Result<Images>) -> Value {
 	}
 
 	content.insert(0, serde_json::json!({"type":"text","text":value.to_string()}));
+
 	serde_json::json!({"content":content,"structuredContent":value,"isError":false})
 }
 
@@ -225,7 +227,7 @@ fn tools() -> Vec<Value> {
 mod tests {
 	use std::fs;
 
-	use serde_json::{Value, json};
+	use serde_json::Value;
 
 	use crate::{
 		Answer, Phase,
@@ -241,24 +243,25 @@ mod tests {
 			&catalog.iter().find(|tool| tool["name"] == "pro_result").unwrap()["inputSchema"];
 
 		assert_eq!(schema["properties"]["includeImages"]["default"], true);
-		assert_eq!(schema["required"], json!(["id"]));
+		assert_eq!(schema["required"], serde_json::json!(["id"]));
 
 		let root = tempfile::tempdir().unwrap();
 		let bridge = ProBridge::new(Config::default(), root.path()).unwrap();
 		let store = store::Store::open(root.path()).unwrap();
 		let input: Input =
-			serde_json::from_value(json!({"id":"one","prompt":"Check a chart."})).unwrap();
+			serde_json::from_value(serde_json::json!({"id":"one","prompt":"Check a chart."}))
+				.unwrap();
 		let mut record = store.prepare(input.request().unwrap()).unwrap();
 		let read = |args: Value| {
 			mcp::call(
 				&bridge,
 				root.path(),
 				root.path(),
-				&json!({"name":"pro_result","arguments":args}),
+				&serde_json::json!({"name":"pro_result","arguments":args}),
 			)
 		};
 
-		assert!(read(json!({"id":"one"})).is_err());
+		assert!(read(serde_json::json!({"id":"one"})).is_err());
 
 		record.receipt.phase = Phase::Complete;
 		record.answer = Some(Answer {
@@ -267,29 +270,30 @@ mod tests {
 			code_blocks: Vec::new(),
 			links: Vec::new(),
 		});
+
 		store.save(&record).unwrap();
 
-		let value = json!({"receipt":record.receipt,"answer":record.answer});
-		let expected = json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false});
+		let value = serde_json::json!({"receipt":record.receipt,"answer":record.answer});
+		let expected = serde_json::json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false});
 
-		assert_eq!(read(json!({"id":"one"})).unwrap(), expected);
-		assert_eq!(read(json!({"id":"one","includeImages":false})).unwrap(), expected);
-		assert!(read(json!({"id":"one","includeImages":"false"})).is_err());
+		assert_eq!(read(serde_json::json!({"id":"one"})).unwrap(), expected);
+		assert_eq!(read(serde_json::json!({"id":"one","includeImages":false})).unwrap(), expected);
+		assert!(read(serde_json::json!({"id":"one","includeImages":"false"})).is_err());
 	}
 
 	#[test]
 	fn mixed_result_keeps_images_out_of_the_answer_and_its_text_fallback() {
-		let value =
-			json!({"receipt":{"id":"one"},"answer":{"messageId":"reply","text":"A chart."}});
+		let value = serde_json::json!({"receipt":{"id":"one"},"answer":{"messageId":"reply","text":"A chart."}});
 		let images = Images { images: vec!["Zmlyc3Q=".into(), "c2Vjb25k".into()], omitted: 1 };
 		let result = mcp::output(value.clone(), Ok(images));
 		let mut expected = value;
 
-		expected["imageSummary"] = json!({"included":2,"omitted":1});
+		expected["imageSummary"] = serde_json::json!({"included":2,"omitted":1});
+
 		assert_eq!(result["structuredContent"], expected);
 		assert_eq!(
 			result["content"],
-			json!([
+			serde_json::json!([
 				{"type":"text","text":expected.to_string()},
 				{"type":"image","mimeType":"image/png","data":"Zmlyc3Q="},
 				{"type":"image","mimeType":"image/png","data":"c2Vjb25k"}
@@ -299,12 +303,15 @@ mod tests {
 
 	#[test]
 	fn image_failure_keeps_the_answer_without_exposing_diagnostics() {
-		let value = json!({"receipt":{"id":"one"},"answer":{"text":"Full answer"}});
+		let value = serde_json::json!({"receipt":{"id":"one"},"answer":{"text":"Full answer"}});
 		let result = mcp::output(value.clone(), Err("private-file-path".into()));
 
 		assert_eq!(result["isError"], false);
 		assert_eq!(result["structuredContent"]["answer"], value["answer"]);
-		assert_eq!(result["structuredContent"]["imageSummary"], json!({"unavailable":true}));
+		assert_eq!(
+			result["structuredContent"]["imageSummary"],
+			serde_json::json!({"unavailable":true})
+		);
 		assert_eq!(result["content"].as_array().unwrap().len(), 1);
 		assert_eq!(result["content"][0]["text"], result["structuredContent"].to_string());
 		assert!(!result.to_string().contains("private-file-path"));
@@ -313,12 +320,15 @@ mod tests {
 	#[test]
 	fn image_budget_counts_the_escaped_json_fallback_without_truncating_the_answer() {
 		let text = "\"".repeat(1_100_000);
-		let value = json!({"receipt":{"id":"one"},"answer":{"text":text}});
+		let value = serde_json::json!({"receipt":{"id":"one"},"answer":{"text":text}});
 		let images = Images { images: vec!["A".repeat(1_024 * 1_024)], omitted: 1 };
 		let result = mcp::output(value, Ok(images));
 
 		assert_eq!(result["structuredContent"]["answer"]["text"], text);
-		assert_eq!(result["structuredContent"]["imageSummary"], json!({"included":0,"omitted":2}));
+		assert_eq!(
+			result["structuredContent"]["imageSummary"],
+			serde_json::json!({"included":0,"omitted":2})
+		);
 		assert_eq!(result["content"].as_array().unwrap().len(), 1);
 		assert_eq!(result["content"][0]["text"], result["structuredContent"].to_string());
 	}

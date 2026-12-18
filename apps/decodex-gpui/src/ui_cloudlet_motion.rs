@@ -53,9 +53,11 @@ impl State {
 			blink: (2.05..2.20).contains(&blink) || (2.33..2.42).contains(&blink),
 			..Default::default()
 		};
+
 		if self.action_pose(seconds, held_right, &mut pose) {
 			return pose;
 		}
+
 		let Some((period, actor, hands)) = self.cycle(seconds, held_right, &mut pose) else {
 			return pose;
 		};
@@ -108,6 +110,7 @@ impl State {
 		match self {
 			Self::Opening => {
 				let t = seconds * TAU / 3.8;
+
 				pose.cloud[1] = -0.325 * (1. - t.cos());
 				pose.left[1] = pose.cloud[1] - 0.275 * (1. - t.cos());
 				pose.right[1] = pose.cloud[1] - 0.275 * (1. + t.cos());
@@ -116,6 +119,7 @@ impl State {
 				let t = ((seconds + 1.6) / 4.8).rem_euclid(1.);
 				let lift =
 					linear(t, &[(0., 0.), (0.12, 0.), (0.28, 1.), (0.72, 1.), (0.9, 0.), (1., 0.)]);
+
 				pose.right = [-lift, -3. * lift];
 				pose.eyes = [lift, -lift];
 			},
@@ -126,6 +130,7 @@ impl State {
 			},
 			Self::Writing => {
 				let t = (seconds / 0.9).rem_euclid(1.);
+
 				pose.right = [
 					linear(t, &[(0., 0.5), (0.25, 1.25), (0.5, 0.5), (0.75, 1.), (1., 0.5)]),
 					linear(t, &[(0., 0.), (0.25, -0.5), (0.5, -0.75), (0.75, 0.25), (1., 0.)]),
@@ -135,6 +140,7 @@ impl State {
 			Self::Inspecting => {
 				let t = ((seconds + 1.) / 3.2).rem_euclid(1.);
 				let sweep = linear(t, &[(0., 0.), (0.3, 1.), (0.7, 1.), (1., 0.)]);
+
 				pose.left = [sweep, -1. - sweep];
 				pose.eyes = [-1., -0.5];
 			},
@@ -142,6 +148,7 @@ impl State {
 			Self::Still => pose.blink = false,
 			_ => return false,
 		}
+
 		true
 	}
 
@@ -296,7 +303,7 @@ fn linear(t: f32, keys: &[(f32, f32)]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-	use super::State;
+	use crate::ui_cloudlet::motion::State;
 
 	#[test]
 	fn attention_keeps_the_held_hand_with_the_body_and_waves_the_free_hand() {

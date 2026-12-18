@@ -37,6 +37,8 @@ def clippy_command(package_name: str) -> list[str]:
 	return [
 		"cargo",
 		"clippy",
+		"--fix",
+		"--allow-dirty",
 		"--locked",
 		"--package",
 		package_name,

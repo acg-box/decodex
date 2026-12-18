@@ -1,7 +1,10 @@
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::{AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus, SqliteStore};
+use crate::{
+	AgentDispatchState, AgentStoreSnapshot, AgentWorkItem, AgentWorkKind, AgentWorkStatus,
+	SqliteStore,
+};
 use decodex_core::{
 	guardian::ReviewDetails,
 	work::{
@@ -140,20 +143,29 @@ async fn assigning_the_same_work_after_restart_wakes_its_owner_only_once() {
 	let root = tempfile::tempdir().unwrap();
 	let path = root.path().join("assign.db");
 	let store = SqliteStore::open_test(&path).unwrap();
+
 	agents(&store).await;
+
 	let command = WorkCommand::Assign { work: work("update-digest", "sage") };
+
 	assert!(
 		store
 			.apply_work_command("sage".into(), "review".into(), command.clone(), false)
 			.await
 			.is_err()
 	);
+
 	apply(&store, "sage", "review", command.clone()).await;
 	drop(store);
+
 	let store = SqliteStore::open_test(&path).unwrap();
+
 	apply(&store, "sage", "review", command).await;
+
 	assert_eq!(store.work_portfolio(None).await.unwrap().works.len(), 1);
+
 	let events = store.list_agent_wake_events("sage".into(), 10).await.unwrap();
+
 	assert_eq!(
 		events
 			.iter()
@@ -663,7 +675,9 @@ async fn review_observation_opt_out_survives_restart() {
 	store.set_review_details(1, true).await.unwrap();
 
 	drop(store);
+
 	let store = SqliteStore::open_test(&path).unwrap();
+
 	assert!(store.guardian_settings().await.unwrap().review_details);
 
 	let details = ReviewDetails {
@@ -737,19 +751,24 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 	.await;
 
 	let event = store.list_agent_wake_events("iris".into(), 100).await.unwrap()[0].id;
-
 	let previews = async || {
-		let crate::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+		let AgentStoreSnapshot::Complete { assignment_previews, .. } =
 			store.read_agent_snapshot(100, 100, 100).await.unwrap()
 		else {
 			panic!("snapshot")
 		};
+
 		assignment_previews
 	};
+
 	store.begin_agent_dispatch_with_events("iris".into(), vec![event]).await.unwrap();
+
 	assert!(previews().await.is_empty());
+
 	store.reconcile_agent_dispatch("iris".into(), "receiving-turn".into()).await.unwrap();
+
 	let delivered = previews().await;
+
 	assert_eq!(delivered.len(), 1);
 	assert_eq!(delivered["iris"], instruction("i1").text);
 
@@ -764,7 +783,9 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 		},
 	)
 	.await;
+
 	assert!(previews().await.is_empty(), "the approved instruction has changed");
+
 	apply(
 		&store,
 		"sage",

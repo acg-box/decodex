@@ -18,12 +18,16 @@ async fn native_project_delete_keeps_active_and_archived_conversation_history() 
 	}).await;
 	let outcome = time::timeout(Duration::from_secs(60), async {
 		let file = home.path().join("keep.txt");
+
 		fs::write(&file, "Keep project files").unwrap();
+
 		store
 			.register_project("market".into(), "Market".into(), home.path().display().to_string())
 			.await
 			.unwrap();
+
 		let mut threads = Vec::new();
+
 		for id in ["active", "archived"] {
 			AgentCoordinator::create_conversation(
 				&store,
@@ -38,24 +42,38 @@ async fn native_project_delete_keeps_active_and_archived_conversation_history() 
 			)
 			.await
 			.unwrap();
+
 			agent.wake_pending().await.unwrap();
+
 			let thread =
 				store.get_agent_work_item(id.into()).await.unwrap().codex_thread_id.unwrap();
+
 			project_work::finish(&mut session, &mut agent, &thread).await;
+
 			let before = session.client.thread_history_page(&thread, None, 20).await.unwrap();
+
 			assert!(!before["turns"].as_array().unwrap().is_empty());
+
 			threads.push((id, thread, before["turns"].clone()));
 		}
+
 		agent.archive_conversation("archived", &threads[1].1).await.unwrap();
+
 		let native = store.projects().await.unwrap()[0].native_project_id.clone().unwrap();
+
 		AgentCoordinator::delete_project(&store, None, "market").await.unwrap_err();
+
 		assert_eq!(store.projects().await.unwrap().len(), 1);
+
 		AgentCoordinator::delete_project(&store, Some(&session.client), "market").await.unwrap();
 		AgentCoordinator::delete_project(&store, Some(&session.client), "market").await.unwrap();
+
 		assert!(store.projects().await.unwrap().is_empty());
 		assert!(session.client.read_project(&native).await.is_err());
+
 		for (id, thread, history) in threads {
 			let after = session.client.thread_history_page(&thread, None, 20).await.unwrap();
+
 			assert!(after["thread"]["projectId"].is_null());
 			assert_eq!(after["turns"], history);
 			assert_eq!(
@@ -63,9 +81,11 @@ async fn native_project_delete_keeps_active_and_archived_conversation_history() 
 				Some(thread.as_str())
 			);
 		}
+
 		assert_eq!(fs::read_to_string(file).unwrap(), "Keep project files");
 	})
 	.await;
+
 	backend.abort();
 	outcome.unwrap();
 }

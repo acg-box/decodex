@@ -9,14 +9,19 @@ use std::{
 };
 
 use gpui::{
-	AnyElement, App, DispatchPhase, Div, Entity, IntoElement, KeyDownEvent, MouseButton,
-	MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderOnce, StatefulInteractiveElement as _,
-	TextLayout,
+	AnyElement, AnyWindowHandle, App, DispatchPhase, Div, Entity, IntoElement, KeyDownEvent,
+	MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce,
+	StatefulInteractiveElement as _, TextLayout, TextRun,
 };
 
-use crate::shell::agent_surface::selectable_text::{
-	ClipboardItem, FocusHandle, InteractiveElement, ParentElement, SelectableText, SharedString,
-	Styled, TextBlock, Window,
+use crate::{
+	composer_input::{Copy, SelectAll},
+	shell::agent_surface::selectable_text::{
+		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, SelectableText,
+		SharedString, Styled, TextBlock, Window,
+	},
+	ui_motion,
+	ui_theme::{self, COMPACT_BODY_SIZE, POPOVER_PADDING, typography},
 };
 
 pub(in crate::shell::agent_surface) type AskSelection = Rc<dyn Fn(String, &mut Window, &mut App)>;
@@ -35,6 +40,7 @@ impl Document {
 	pub(in crate::shell::agent_surface) fn on_ask(mut self, ask: Option<AskSelection>) -> Self {
 		self.ask = ask;
 		self.supports_ask = true;
+
 		self
 	}
 
@@ -120,36 +126,43 @@ impl Scope {
 		if !range.is_empty() {
 			#[cfg(all(target_os = "macos", not(test)))]
 			{
-				use crate::ui_native_menu::{self as menu, Item};
-
 				enum Choice {
 					Copy(String),
 					Ask(String),
 					Reveal(PathBuf),
 				}
+
 				let mut items = vec![
-					Item::bound(
+					crate::ui_native_menu::Item::bound(
 						"Copy Markdown",
 						&crate::composer_input::Copy,
 						cx,
 						true,
 						Choice::Copy(self.source.copy(&self.text, range.clone())),
 					),
-					Item::command(
+					crate::ui_native_menu::Item::command(
 						"Copy Text",
 						"",
 						true,
 						Choice::Copy(self.text[range.clone()].into()),
 					),
 				];
+
 				if let Some(path) = _file {
-					items.push(Item::Separator);
-					items.push(Item::command("Show in Finder", "", true, Choice::Reveal(path)));
+					items.push(crate::ui_native_menu::Item::Separator);
+					items.push(crate::ui_native_menu::Item::command(
+						"Show in Finder",
+						"",
+						true,
+						Choice::Reveal(path),
+					));
 				}
+
 				let ask = self.ask.clone();
+
 				if ask.is_some() {
-					items.push(Item::Separator);
-					items.push(Item::bound(
+					items.push(crate::ui_native_menu::Item::Separator);
+					items.push(crate::ui_native_menu::Item::bound(
 						"Ask in side chat",
 						&crate::shell::OpenSideChat,
 						cx,
@@ -157,8 +170,10 @@ impl Scope {
 						Choice::Ask(self.text[range].into()),
 					));
 				}
+
 				let parent = _window.window_handle();
-				menu::show(_window, cx, items, move |choice, cx| match choice {
+
+				crate::ui_native_menu::show(_window, cx, items, move |choice, cx| match choice {
 					Choice::Reveal(path) => cx.reveal_path(&path),
 					Choice::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
 					Choice::Ask(text) =>
@@ -220,12 +235,13 @@ struct DocumentView {
 }
 impl RenderOnce for DocumentView {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-		if crate::ui_motion::measuring_disclosure() {
+		if ui_motion::measuring_disclosure() {
 			return self
 				.child
 				.id(SharedString::from(format!("text-document-{}", self.key)))
 				.relative();
 		}
+
 		let parent = window.window_handle();
 		let popup_id = SharedString::from(format!("selection-action-{}", self.key));
 		let release_id = popup_id.clone();
@@ -234,7 +250,7 @@ impl RenderOnce for DocumentView {
 			cx,
 			|_, cx| {
 				cx.on_release(move |_: &mut Selection, cx| {
-					crate::ui_motion::dismiss_popover(parent, release_id.into(), cx);
+					ui_motion::dismiss_popover(parent, release_id.into(), cx);
 				})
 				.detach();
 				Selection {
@@ -252,13 +268,17 @@ impl RenderOnce for DocumentView {
 			let action = self.document.ask.clone().and_then(|ask| {
 				let selection = state.read(cx);
 				let range = selection.range(&self.document.text);
+
 				if range.is_empty() || selection.dragging || !focus.is_focused(window) {
 					return None;
 				}
+
 				let position = selection.action_position?;
 				let quote = self.document.text[range].to_owned();
+
 				Some((position, quote, ask))
 			});
+
 			selection_action(popup_id, action, parent, state.clone(), window)
 		});
 		let text: SharedString = self.document.text.into();
@@ -284,42 +304,38 @@ impl RenderOnce for DocumentView {
 				up.update(cx, |s, cx| {
 					if s.dragging {
 						s.dragging = false;
+
 						if has_ask {
 							s.action_position = Some(event.position);
+
 							cx.notify();
 						}
 					}
 				})
 			})
 			.on_mouse_up_out(MouseButton::Left, move |event, _, cx| {
-				outside.update(cx, |s, cx| {
-					if s.dragging {
-						s.dragging = false;
-						if has_ask {
-							s.action_position = Some(event.position);
-							cx.notify();
-						}
-					}
-				})
+				dismiss_outside_selection(has_ask, &outside, event, cx);
 			})
 			.on_mouse_down(MouseButton::Right, move |_, window, cx| {
 				menu.get().expect("selection scope").context_menu(None, window, cx);
 				cx.stop_propagation();
 			})
 			.key_context("MessageSelection")
-			.on_action(move |_: &crate::composer_input::Copy, _, cx| {
+			.on_action(move |_: &Copy, _, cx| {
 				keys.get().expect("selection scope").copy(cx);
 			})
-			.on_action(move |_: &crate::composer_input::SelectAll, _, cx| {
+			.on_action(move |_: &SelectAll, _, cx| {
 				state.update(cx, |s, cx| {
 					s.anchor = 0;
 					s.head = text.len();
+
 					cx.notify();
 				});
 			})
 			.on_action(move |_: &crate::shell::OpenSideChat, w, cx| {
 				let scope = ask_scope.get().expect("selection scope");
 				let range = scope.state.read(cx).range(&scope.text);
+
 				if let Some(ask) = &scope.ask
 					&& !range.is_empty()
 				{
@@ -333,33 +349,55 @@ impl RenderOnce for DocumentView {
 	}
 }
 
+fn dismiss_outside_selection(
+	has_ask: bool,
+	outside: &Entity<Selection>,
+	event: &MouseUpEvent,
+	cx: &mut App,
+) {
+	outside.update(cx, |s, cx| {
+		if s.dragging {
+			s.dragging = false;
+
+			if has_ask {
+				s.action_position = Some(event.position);
+
+				cx.notify();
+			}
+		}
+	})
+}
+
 fn selection_action(
 	id: SharedString,
 	action: Option<(Point<Pixels>, String, AskSelection)>,
-	parent: gpui::AnyWindowHandle,
+	parent: AnyWindowHandle,
 	state: Entity<Selection>,
 	window: &Window,
 ) -> impl IntoElement {
 	const LABEL: &str = "Ask in side chat";
+
 	let visible = action.is_some();
 	let width = if visible {
 		let line = window.text_system().shape_line(
 			LABEL.into(),
-			crate::ui_theme::typography::text_size(crate::ui_theme::COMPACT_BODY_SIZE),
-			&[gpui::TextRun {
+			typography::text_size(COMPACT_BODY_SIZE),
+			&[TextRun {
 				len: LABEL.len(),
-				font: gpui::font(crate::ui_theme::typography::text_family()),
+				font: gpui::font(typography::text_family()),
 				..Default::default()
 			}],
 			None,
 		);
+
 		// The one-row panel needs just the row insets and its half-point outline.
-		gpui::px(f32::from(line.width).ceil() + 2. * crate::ui_theme::POPOVER_PADDING + 1.)
+		gpui::px(f32::from(line.width).ceil() + 2. * POPOVER_PADDING + 1.)
 	} else {
 		gpui::px(0.)
 	};
 	let position = action.as_ref().map(|(position, _, _)| *position).unwrap_or_default();
 	let dismiss = state.downgrade();
+
 	gpui::deferred(
 		gpui::anchored()
 			.position(position)
@@ -367,7 +405,7 @@ fn selection_action(
 			.snap_to_window_with_margin(gpui::px(8.))
 			.child(
 				gpui::div().w(width).child(
-					crate::ui_motion::popover_lazy(id, visible, move |_, _| {
+					ui_motion::popover_lazy(id, visible, move |_, _| {
 						let Some((_, quote, ask)) = &action else {
 							return gpui::div().into_any_element();
 						};
@@ -375,18 +413,21 @@ fn selection_action(
 						let mouse_quote = quote.clone();
 						let key_ask = ask.clone();
 						let key_quote = quote.clone();
-						crate::ui_theme::menu_row("ask-selected-text", true)
+
+						ui_theme::menu_row("ask-selected-text", true)
 							.debug_selector(|| "ask-selected-text".into())
 							.aria_label(LABEL)
 							.whitespace_nowrap()
 							.child(LABEL)
 							.on_mouse_down(MouseButton::Left, move |_, window, cx| {
 								ask_from_selection(&mouse_ask, &mouse_quote, parent, window, cx);
+
 								cx.stop_propagation();
 							})
 							.on_key_down(move |event: &KeyDownEvent, window, cx| {
 								if ["enter", "space"].contains(&event.keystroke.key.as_str()) {
 									ask_from_selection(&key_ask, &key_quote, parent, window, cx);
+
 									cx.stop_propagation();
 								}
 							})
@@ -397,6 +438,7 @@ fn selection_action(
 					.on_dismiss(move |cx| {
 						let _ = dismiss.update(cx, |state, cx| {
 							state.action_position = None;
+
 							cx.notify();
 						});
 					}),
@@ -409,7 +451,7 @@ fn selection_action(
 fn ask_from_selection(
 	ask: &AskSelection,
 	quote: &str,
-	parent: gpui::AnyWindowHandle,
+	parent: AnyWindowHandle,
 	window: &mut Window,
 	cx: &mut App,
 ) {
@@ -480,7 +522,9 @@ mod tests {
 
 	use gpui::{AppContext as _, Context, Render};
 
-	use super::*;
+	use crate::shell::agent_surface::selectable_text::selection::{
+		self, AskSelection, IntoElement, Rc, Window,
+	};
 
 	struct Empty;
 	impl Render for Empty {
@@ -499,14 +543,17 @@ mod tests {
 		let observed_window = observed.clone();
 		let ask: AskSelection = Rc::new(move |quote, window, _| {
 			assert_eq!(quote, "selected excerpt");
+
 			observed_window.set(Some(window.window_handle().window_id()));
 		});
+
 		cx.update(|cx| {
 			popup.update(cx, |_, window, cx| {
-				ask_from_selection(&ask, "selected excerpt", parent.into(), window, cx);
+				selection::ask_from_selection(&ask, "selected excerpt", parent.into(), window, cx);
 			})
 		})
 		.unwrap();
+
 		assert_eq!(observed.get(), Some(parent.window_id()));
 	}
 }

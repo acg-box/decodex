@@ -12,10 +12,11 @@ use std::{
 
 use memchr::memmem::Finder;
 use reqwest::blocking::Response;
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tempfile::Builder;
 
-use crate::{Result, RuntimeLock, development::PREPARE_REQUIRED};
+use crate::{RuntimeLock, development::PREPARE_REQUIRED};
 use decodex_codex::schema::GeneratedSchemaEvidence;
 
 /// Current acquisition phase, shared by developer tools and the desktop.
@@ -70,7 +71,7 @@ impl ComponentStore {
 	}
 
 	/// Use the user's application-data directory without modifying the app bundle.
-	pub fn for_user() -> Result<Self> {
+	pub fn for_user() -> crate::Result<Self> {
 		let home = env::var_os("HOME")
 			.filter(|v| !v.is_empty())
 			.ok_or("The home directory is unavailable.")?;
@@ -84,7 +85,7 @@ impl ComponentStore {
 	}
 
 	/// Locate this build's runtime without downloading or selecting another version.
-	pub fn paths(&self, lock: &RuntimeLock) -> Result<InstalledRuntime> {
+	pub fn paths(&self, lock: &RuntimeLock) -> crate::Result<InstalledRuntime> {
 		let lock = self.resolve(lock)?.ok_or(PREPARE_REQUIRED)?;
 
 		self.resolved_paths(&lock)
@@ -95,15 +96,17 @@ impl ComponentStore {
 	pub fn publication_paths(&self, lock: &RuntimeLock) -> Vec<PathBuf> {
 		let mut paths: Vec<_> =
 			self.paths(lock).ok().map(|installed| installed.root).into_iter().collect();
+
 		if lock.source.is_some()
 			&& let Ok(directory) = self.development_directory(lock)
 		{
 			paths.push(directory.join("artifact.json"));
 		}
+
 		paths
 	}
 
-	fn resolved_paths(&self, lock: &RuntimeLock) -> Result<InstalledRuntime> {
+	fn resolved_paths(&self, lock: &RuntimeLock) -> crate::Result<InstalledRuntime> {
 		let root = lock.directory(&self.root)?;
 
 		Ok(InstalledRuntime {
@@ -114,7 +117,7 @@ impl ComponentStore {
 	}
 
 	/// Check this platform's receipt, signed executables, and protocol against the pin.
-	pub fn installed(&self, lock: &RuntimeLock) -> Result<Option<InstalledRuntime>> {
+	pub fn installed(&self, lock: &RuntimeLock) -> crate::Result<Option<InstalledRuntime>> {
 		Ok(self.installed_with_schema(lock)?.map(|(paths, _)| paths))
 	}
 
@@ -122,7 +125,7 @@ impl ComponentStore {
 	pub fn installed_with_schema(
 		&self,
 		lock: &RuntimeLock,
-	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
+	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		let Some(lock) = self.resolve(lock)? else {
 			return Ok(None);
 		};
@@ -136,11 +139,13 @@ impl ComponentStore {
 		&self,
 		requirement: &RuntimeLock,
 		snapshot_sha256: &str,
-	) -> Result<GeneratedSchemaEvidence> {
+	) -> crate::Result<GeneratedSchemaEvidence> {
 		let lock = self.resolve(requirement)?.ok_or(PREPARE_REQUIRED)?;
+
 		if lock.target()?.1.executable_sha256 != snapshot_sha256 {
 			return Err("The Codex executable changed during verification.".into());
 		}
+
 		let paths = self.resolved_paths(&lock)?;
 		let parent = paths.root.parent().ok_or("Invalid component directory.")?;
 		let lease = OpenOptions::new()
@@ -150,7 +155,9 @@ impl ComponentStore {
 			.truncate(false)
 			.open(parent.join("install.lock"))
 			.map_err(|e| e.to_string())?;
+
 		lease.lock_shared().map_err(|e| e.to_string())?;
+
 		self.installed_resolved(&lock, Some(&lease))?
 			.map(|(_, schema)| schema)
 			.ok_or_else(|| "The installed Codex component is unavailable.".into())
@@ -160,7 +167,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		lease: Option<&File>,
-	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
+	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		let paths = self.resolved_paths(lock)?;
 
 		match fs::symlink_metadata(&paths.root) {
@@ -182,7 +189,9 @@ impl ComponentStore {
 
 		let pinned_evidence = || {
 			let (digest, schemas) = package_evidence(&paths.root)?;
+
 			check_evidence(lock, &digest, &schemas.fingerprint)?;
+
 			Ok::<_, String>(schemas)
 		};
 		let (schemas, native) = if lease.is_some() {
@@ -194,11 +203,13 @@ impl ComponentStore {
 				let schemas = schemas?;
 				let native = checked
 					.map_err(|_| "The component verification did not complete.".to_owned())??;
+
 				Ok::<_, String>((schemas, native))
 			})?
 		} else {
 			(pinned_evidence()?, verify_package_members(lock, &paths.root)?)
 		};
+
 		verify_version(lock, &native)?;
 
 		Ok(Some((paths, schemas)))
@@ -209,7 +220,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		progress: impl FnMut(InstallProgress),
-	) -> Result<InstalledRuntime> {
+	) -> crate::Result<InstalledRuntime> {
 		self.install(lock, false, progress)
 	}
 
@@ -219,7 +230,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		progress: impl FnMut(InstallProgress),
-	) -> Result<InstalledRuntime> {
+	) -> crate::Result<InstalledRuntime> {
 		self.install(lock, true, progress)
 	}
 
@@ -228,7 +239,7 @@ impl ComponentStore {
 		lock: &RuntimeLock,
 		replace: bool,
 		progress: impl FnMut(InstallProgress),
-	) -> Result<InstalledRuntime> {
+	) -> crate::Result<InstalledRuntime> {
 		lock.validate()?;
 
 		if !cfg!(target_os = "macos") {
@@ -245,7 +256,7 @@ impl ComponentStore {
 		lock: &RuntimeLock,
 		replace: bool,
 		mut progress: impl FnMut(InstallProgress),
-	) -> Result<InstalledRuntime> {
+	) -> crate::Result<InstalledRuntime> {
 		let paths = self.resolved_paths(lock)?;
 		let parent = paths.root.parent().ok_or("Invalid component directory.")?;
 
@@ -303,7 +314,7 @@ pub(crate) fn prepare_package(
 	sha256: &str,
 	stage: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> Result<(String, String)> {
+) -> crate::Result<(String, String)> {
 	let archive = stage.join("package.tar.gz");
 
 	match input {
@@ -351,7 +362,7 @@ pub(crate) fn download(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> Result<()> {
+) -> crate::Result<()> {
 	let client = reqwest::blocking::Client::builder()
 		.https_only(true)
 		.connect_timeout(Duration::from_secs(20))
@@ -365,14 +376,7 @@ pub(crate) fn download(
 	download_once(&client, url, sha256, output, progress)
 }
 
-fn package_evidence(root: &Path) -> Result<(String, GeneratedSchemaEvidence)> {
-	let schemas = GeneratedSchemaEvidence::load(&root.join("decodex-schemas"))
-		.map_err(|missing| format!("The Codex protocol is incompatible: {}", missing.join(", ")))?;
-
-	Ok((digest(&root.join("CodexCLI.app/Contents/MacOS/codex"))?, schemas))
-}
-
-pub(crate) fn digest(path: &Path) -> Result<String> {
+pub(crate) fn digest(path: &Path) -> crate::Result<String> {
 	let mut file = File::open(path).map_err(|e| e.to_string())?;
 	let mut hash = Sha256::new();
 	let mut buffer = [0_u8; 128 * 1_024];
@@ -394,7 +398,7 @@ pub(crate) fn hash_text(bytes: &[u8]) -> String {
 	bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) fn run(command: &mut Command) -> Result<String> {
+pub(crate) fn run(command: &mut Command) -> crate::Result<String> {
 	let output = command.output().map_err(|e| e.to_string())?;
 
 	if !output.status.success() {
@@ -407,7 +411,14 @@ pub(crate) fn run(command: &mut Command) -> Result<String> {
 	String::from_utf8(output.stdout).map_err(|e| e.to_string())
 }
 
-fn publish_package(package: &Path, destination: &Path, replaced: &Path) -> Result<()> {
+fn package_evidence(root: &Path) -> crate::Result<(String, GeneratedSchemaEvidence)> {
+	let schemas = GeneratedSchemaEvidence::load(&root.join("decodex-schemas"))
+		.map_err(|missing| format!("The Codex protocol is incompatible: {}", missing.join(", ")))?;
+
+	Ok((digest(&root.join("CodexCLI.app/Contents/MacOS/codex"))?, schemas))
+}
+
+fn publish_package(package: &Path, destination: &Path, replaced: &Path) -> crate::Result<()> {
 	// Keep a damaged installation until its replacement is fully verified. Moving it
 	// inside the temporary directory also handles a file or symlink at the cache path.
 	let had_previous = match fs::rename(destination, replaced) {
@@ -435,7 +446,7 @@ fn download_once(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> Result<()> {
+) -> crate::Result<()> {
 	let result = download_with(client, url, sha256, output, progress);
 
 	if result.is_err() {
@@ -451,7 +462,7 @@ fn download_with(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> Result<()> {
+) -> crate::Result<()> {
 	let mut response =
 		client.get(url).send().and_then(Response::error_for_status).map_err(|e| e.to_string())?;
 	let total = response.content_length();
@@ -488,8 +499,8 @@ fn download_with(
 	Ok(())
 }
 
-fn packaged_executor(root: &Path) -> Result<PathBuf> {
-	let metadata: serde_json::Value = serde_json::from_slice(
+fn packaged_executor(root: &Path) -> crate::Result<PathBuf> {
+	let metadata: Value = serde_json::from_slice(
 		&fs::read(root.join("codex-package.json")).map_err(|e| e.to_string())?,
 	)
 	.map_err(|e| e.to_string())?;
@@ -508,12 +519,13 @@ fn packaged_executor(root: &Path) -> Result<PathBuf> {
 	}
 }
 
-fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
+fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> crate::Result<()> {
 	let native = verify_package_members(lock, root)?;
+
 	verify_version(lock, &native)
 }
 
-fn verify_package_members(lock: &RuntimeLock, root: &Path) -> Result<PathBuf> {
+fn verify_package_members(lock: &RuntimeLock, root: &Path) -> crate::Result<PathBuf> {
 	let native = root.join("CodexCLI.app/Contents/MacOS/codex");
 	let executor = packaged_executor(root)?;
 
@@ -573,7 +585,7 @@ fn verify_package_members(lock: &RuntimeLock, root: &Path) -> Result<PathBuf> {
 	Ok(native)
 }
 
-fn verify_version(lock: &RuntimeLock, native: &Path) -> Result<()> {
+fn verify_version(lock: &RuntimeLock, native: &Path) -> crate::Result<()> {
 	let reported = run(Command::new(native).arg("--version"))?;
 
 	if reported.trim() != format!("codex-cli {}", lock.version) {
@@ -586,7 +598,7 @@ fn verify_version(lock: &RuntimeLock, native: &Path) -> Result<()> {
 fn contains_commit(mut reader: impl Read, commit: &Finder<'_>) -> std::io::Result<bool> {
 	// Keep the suffix that can start a match in the next read.
 	let overlap = commit.needle().len() - 1;
-	let mut buffer = vec![0; 128 * 1024 + overlap];
+	let mut buffer = vec![0; 128 * 1_024 + overlap];
 	let mut retained = 0;
 
 	loop {
@@ -608,7 +620,7 @@ fn contains_commit(mut reader: impl Read, commit: &Finder<'_>) -> std::io::Resul
 	}
 }
 
-fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> Result<()> {
+fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> crate::Result<()> {
 	let target = lock.target()?.1;
 
 	if executable != target.executable_sha256 || schema != target.schema_sha256 {
@@ -632,11 +644,14 @@ mod tests {
 	#[test]
 	fn commit_search_handles_a_split_marker_and_a_partial_suffix() {
 		let commit = super::Finder::new(b"0123456789abcdef");
-		let mut bytes = vec![0; 128 * 1024];
+		let mut bytes = vec![0; 128 * 1_024];
 
 		bytes.extend_from_slice(commit.needle());
+
 		assert!(super::contains_commit(bytes.as_slice(), &commit).unwrap());
+
 		bytes.pop();
+
 		assert!(!super::contains_commit(bytes.as_slice(), &commit).unwrap());
 	}
 
@@ -646,14 +661,18 @@ mod tests {
 		let store = ComponentStore::new(temporary.path().into());
 		let lock = tests::release();
 		let digest = &lock.target().unwrap().1.executable_sha256;
+
 		assert!(
 			store
 				.installed_snapshot_schema(&lock, "another executable")
 				.unwrap_err()
 				.contains("changed")
 		);
+
 		let directory = store.paths(&lock).unwrap().root;
+
 		fs::create_dir_all(directory.parent().unwrap()).unwrap();
+
 		assert!(
 			store.installed_snapshot_schema(&lock, digest).unwrap_err().contains("unavailable")
 		);
@@ -667,16 +686,20 @@ mod tests {
 		let metadata = root.join("codex-package.json");
 
 		fs::write(&metadata, r#"{"layoutVersion":1}"#).expect("legacy metadata");
+
 		assert!(install::packaged_executor(root).is_err());
 
 		fs::write(&metadata, r#"{"execServer":"bin/codex-exec-server"}"#)
 			.expect("executor metadata");
+
 		assert!(install::packaged_executor(root).expect_err("missing helper").contains("missing"));
 
 		fs::create_dir(root.join("bin")).expect("binaries");
+
 		let executor = root.join("bin/codex-exec-server");
 
 		fs::write(&executor, "executor").expect("helper");
+
 		assert_eq!(install::packaged_executor(root).expect("new package"), executor);
 
 		for value in [serde_json::json!("../executor"), serde_json::Value::Null] {
@@ -685,6 +708,7 @@ mod tests {
 				serde_json::to_vec(&serde_json::json!({"execServer":value})).expect("JSON"),
 			)
 			.expect("invalid metadata");
+
 			assert!(
 				install::packaged_executor(root).expect_err("invalid path").contains("requires")
 			);

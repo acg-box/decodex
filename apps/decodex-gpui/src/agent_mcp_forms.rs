@@ -1,10 +1,10 @@
 //! Explicit typed replies to live MCP elicitation requests.
-use crate::ui_theme::typography;
 use std::{collections::BTreeMap, rc::Rc};
 
-use super::requests::{parameter_label, readable_value};
-
-use gpui::{AnyElement, AppContext as _, Div, KeyDownEvent, Stateful, prelude::FluentBuilder as _};
+use gpui::{
+	AnyElement, AppContext as _, Div, FontWeight, KeyDownEvent, Stateful,
+	prelude::FluentBuilder as _,
+};
 use reqwest::Url;
 use serde_json::Value;
 
@@ -14,13 +14,20 @@ use crate::shell::agent_surface::{
 	AgentWorkStatusDto,
 };
 use crate::{
-	shell::agent_surface::{
-		self, AgentRequestResult, AgentSurface, ComposerInput, Context, InteractiveElement,
-		IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
-		SubmitComposer,
+	shell::{
+		agent_surface::{
+			self, AgentRequestResult, AgentSurface, ComposerInput, Context, InteractiveElement,
+			IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled,
+			SubmitComposer,
+			requests::{self},
+		},
+		workspace_symbols,
 	},
 	ui_feedback::Feedback,
-	ui_theme,
+	ui_theme::{
+		self, ACCENT, CONTROL_SELECTED_FILL, HOVER_FILL, PANEL_DIVIDER, TEXT, TEXT_MUTED,
+		typography,
+	},
 };
 use decodex_protocol::McpFormField;
 
@@ -61,8 +68,10 @@ impl AgentSurface {
 
 		if let Ok(fields) = decodex_protocol::mcp_request_fields(&value) {
 			let session = session_settings_defaults(&value, &fields);
+
 			for field in fields {
 				let suggested = session.as_ref().and_then(|defaults| defaults.get(&field.id));
+
 				if field.choices.is_empty() {
 					let session_limit = session.is_some() && field.id == SUBAGENT_LIMIT;
 					let input = cx.new(|cx| {
@@ -72,11 +81,14 @@ impl AgentSurface {
 							("Your answer", "MCP form answer")
 						};
 						let mut input = ComposerInput::with_placeholder(40, placeholder, label, cx);
+
 						if let Some(suggested) = suggested {
 							input.set_content(&suggested.to_string(), cx);
 						}
+
 						input
 					});
+
 					self.mcp_inputs.insert(field.id, input);
 				} else if let Some(suggested) = suggested
 					&& field.id != "scope"
@@ -129,17 +141,20 @@ impl AgentSurface {
 			},
 		};
 		let is_session_settings = session_settings_defaults(&value, &fields).is_some();
+
 		if is_session_settings
 			&& let Some(limit) = fields.iter_mut().find(|field| field.id == SUBAGENT_LIMIT)
 		{
 			limit.title = LIMIT_TITLE.into();
 		}
+
 		let result = (|| -> Result<Value, String> {
 			if fields.is_empty() {
 				return Ok(Value::Null);
 			}
 
 			let mut answers = self.mcp_answers.clone();
+
 			if is_session_settings {
 				answers.insert("scope".into(), serde_json::json!("now"));
 			}
@@ -197,22 +212,26 @@ impl AgentSurface {
 	) -> AnyElement {
 		if value["_meta"]["codex_approval_kind"] == "tool_suggestion" {
 			let install = self.installation_panel(event, value, cx);
+
 			return gpui::div()
 				.child(install)
 				.children(large_request.map(|raw| self.large_request_panel(event, raw, cx)))
 				.into_any_element();
 		}
+
 		let fields =
 			if matches!(value["mode"].as_str(), Some("form" | "openai/form" | "openaiForm")) {
 				decodex_protocol::mcp_request_fields(value)
 			} else {
 				Err("This request needs another verification method.".into())
 			};
+
 		if let Ok(fields) = &fields
 			&& session_settings_defaults(value, fields).is_some()
 		{
 			return self.session_settings_panel(event, value, fields, cx);
 		}
+
 		let empty = fields.as_ref().is_ok_and(Vec::is_empty);
 		let tool = empty && value["_meta"]["codex_approval_kind"] == "mcp_tool_call";
 		let meta = &value["_meta"];
@@ -236,21 +255,24 @@ impl AgentSurface {
 			.p_3()
 			.rounded_md()
 			.border_1()
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.border_color(ui_theme::rgba(PANEL_DIVIDER))
 			.child(agent_surface::muted(format!("Request from {source}")));
+
 		if tool && let Some(title) = title {
 			panel = panel.child(
 				gpui::div()
 					.text_size(typography::text_size(13.))
-					.font_weight(gpui::FontWeight::SEMIBOLD)
+					.font_weight(FontWeight::SEMIBOLD)
 					.child(title.to_owned()),
 			);
 		}
+
 		let explanation = if tool && title.is_some() && standard_prompt {
 			meta["tool_description"].as_str().unwrap_or("")
 		} else {
 			message
 		};
+
 		if !explanation.is_empty() {
 			let text = if self.request_reader.details_open {
 				self.request_summary(explanation.into())
@@ -259,18 +281,22 @@ impl AgentSurface {
 			} else {
 				self.request_summary(explanation.into())
 			};
+
 			panel =
 				panel.child(agent_surface::selectable_prose(format!("mcp-message-{event}"), text));
 		}
 
 		panel = self.mcp_argument_details(panel, event, value, tool, large_request, cx);
 		panel = self.mcp_verification_link(panel, event, value, cx);
+
 		let mut actions = gpui::div().flex().flex_wrap().items_center().gap_2();
+
 		match fields {
 			Ok(fields) => {
 				for field in fields {
 					panel = panel.child(self.mcp_field_row(event, field, cx));
 				}
+
 				actions = actions.child(request_button(
 					"mcp-submit",
 					if empty { "Allow once" } else { "Submit response" },
@@ -284,7 +310,9 @@ impl AgentSurface {
 			},
 			_ => {},
 		}
+
 		panel = panel.child(self.mcp_decisions(actions, event, value, tool, empty, cx));
+
 		panel
 			.on_action(cx.listener(move |s, _: &SubmitComposer, _, cx| {
 				s.submit_mcp_form(event, cx);
@@ -312,12 +340,13 @@ impl AgentSurface {
 			.p_3()
 			.rounded_md()
 			.border_1()
-			.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER))
+			.border_color(ui_theme::rgba(PANEL_DIVIDER))
 			.child(
 				gpui::div()
-					.font_weight(gpui::FontWeight::SEMIBOLD)
+					.font_weight(FontWeight::SEMIBOLD)
 					.child("Change settings for this conversation?"),
 			);
+
 		if let Some(effort) = fields.iter().find(|field| field.id == EFFORT) {
 			let current =
 				setting_change(message, EFFORT_TITLE).map(|(current, _)| setting_label(current));
@@ -330,9 +359,10 @@ impl AgentSurface {
 				.role(Role::RadioButton)
 				.aria_selected(selected == Some(&choice.value))
 				.when(selected == Some(&choice.value), |button| {
-					button.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL))
+					button.bg(ui_theme::rgba(CONTROL_SELECTED_FILL))
 				});
 				let value = choice.value.clone();
+
 				on_activate(button, cx, move |s, cx| {
 					if s.mcp_request_is_current(event) && s.mcp_form_event == Some(event) {
 						s.mcp_answers.insert(EFFORT.into(), value.clone());
@@ -340,6 +370,7 @@ impl AgentSurface {
 					}
 				})
 			});
+
 			panel = panel.child(
 				gpui::div()
 					.flex()
@@ -361,6 +392,7 @@ impl AgentSurface {
 		if let Some(input) = self.mcp_inputs.get(SUBAGENT_LIMIT) {
 			let current =
 				setting_change(message, NATIVE_LIMIT_TITLE).map(|(current, _)| current.to_owned());
+
 			panel = panel.child(
 				gpui::div()
 					.flex()
@@ -373,6 +405,7 @@ impl AgentSurface {
 					.child(gpui::div().w(gpui::px(80.)).h(gpui::px(40.)).child(input.clone())),
 			);
 		}
+
 		panel
 			.child(
 				gpui::div()
@@ -421,18 +454,21 @@ impl AgentSurface {
 		let expanded = self.request_reader.details_open;
 		let full_fields = expanded && large_request.is_none();
 		let mut rows = params.iter().enumerate().collect::<Vec<_>>();
+
 		if !full_fields {
 			rows.sort_by_key(|(_, (key, _, _))| technical_id(key));
 			rows.truncate(3);
 		}
+
 		let shown = rows.len();
+
 		for (index, (_, label, v)) in rows {
 			let preview = match *v {
 				Value::String(s) if !full_fields => preview_text(s, 180),
 				Value::String(s) => s.clone(),
 				Value::Array(a) if !full_fields => format!("{} items", a.len()),
 				Value::Object(o) if !full_fields => format!("{} fields", o.len()),
-				v => readable_value(v),
+				v => requests::readable_value(v),
 			};
 
 			panel = panel.child(
@@ -446,7 +482,7 @@ impl AgentSurface {
 						gpui::div()
 							.w(gpui::px(96.))
 							.flex_none()
-							.child(agent_surface::muted(parameter_label(label))),
+							.child(agent_surface::muted(requests::parameter_label(label))),
 					)
 					.child(gpui::div().flex_1().min_w_0().child(agent_surface::selectable_prose(
 						format!("mcp-arg-{event}-{index}"),
@@ -454,6 +490,7 @@ impl AgentSurface {
 					))),
 			);
 		}
+
 		let extra = shown < params.len()
 			|| params.iter().any(|(_, _, v)| {
 				v.is_object()
@@ -461,12 +498,14 @@ impl AgentSurface {
 					|| v.as_str().is_some_and(|s| s.char_indices().nth(180).is_some())
 			});
 		let tool_name = tool.then(|| meta["tool_name"].as_str()).flatten();
+
 		if expanded && let Some(name) = tool_name {
 			panel = panel.child(agent_surface::selectable_prose(
 				format!("mcp-tool-{event}"),
 				format!("Tool: {name}"),
 			));
 		}
+
 		if let Some(account) = &account
 			&& (!tool || expanded)
 		{
@@ -476,6 +515,7 @@ impl AgentSurface {
 					.child(agent_surface::muted(account.clone())),
 			);
 		}
+
 		if large_request.is_some()
 			|| extra
 			|| tool_name.is_some()
@@ -490,15 +530,19 @@ impl AgentSurface {
 				move |s, cx| {
 					if s.mcp_request_is_current(event) {
 						s.request_reader.details_open = !s.request_reader.details_open;
+
 						cx.notify();
 					}
 				},
 			);
+
 			panel = panel.child(gpui::div().flex().child(detail));
+
 			if expanded && let Some(raw) = large_request {
 				panel = panel.child(self.large_request_panel(event, raw, cx));
 			}
 		}
+
 		panel
 	}
 
@@ -528,11 +572,13 @@ impl AgentSurface {
 				},
 			)
 		};
+
 		actions = actions.child(if tool {
 			cancel("cancel", "Cancel tool call", cx)
 		} else {
 			cancel("decline", "Decline", cx)
 		});
+
 		let scopes = [("session", "Allow for this session"), ("always", "Always allow")]
 			.into_iter()
 			.filter(|(scope, _)| {
@@ -544,8 +590,10 @@ impl AgentSurface {
 					.is_ok()
 			})
 			.collect::<Vec<_>>();
+
 		if !scopes.is_empty() {
 			let more = self.request_reader.options_open;
+
 			actions = actions.child(gpui::div().flex_1()).child(request_disclosure(
 				"mcp-more-options",
 				if more { "Fewer options" } else { "More options" },
@@ -554,11 +602,14 @@ impl AgentSurface {
 				move |s, cx| {
 					if s.mcp_request_is_current(event) {
 						s.request_reader.options_open = !s.request_reader.options_open;
+
 						cx.notify();
 					}
 				},
 			));
+
 			let mut group = gpui::div().flex().flex_col().gap_2().child(actions);
+
 			if more {
 				let mut options = gpui::div()
 					.flex()
@@ -567,7 +618,8 @@ impl AgentSurface {
 					.gap_2()
 					.pt_2()
 					.border_t_1()
-					.border_color(ui_theme::rgba(ui_theme::PANEL_DIVIDER));
+					.border_color(ui_theme::rgba(PANEL_DIVIDER));
+
 				for (scope, label) in scopes {
 					options = options.child(request_button(
 						format!("mcp-persist-{scope}"),
@@ -577,16 +629,20 @@ impl AgentSurface {
 						move |s, cx| s.submit_mcp_form_with_scope(event, Some(scope), cx),
 					));
 				}
+
 				if !tool {
 					options = options.child(cancel("cancel", "Cancel request", cx));
 				}
+
 				group = group.child(options);
 			}
+
 			return group;
 		}
 		if !tool {
 			actions = actions.child(cancel("cancel", "Cancel request", cx));
 		}
+
 		actions
 	}
 
@@ -714,6 +770,28 @@ impl AgentSurface {
 	}
 }
 
+pub(super) fn mcp_button(
+	id: String,
+	label: String,
+	selected: bool,
+	cx: &mut Context<AgentSurface>,
+	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
+) -> AnyElement {
+	let button = gpui::div()
+		.id(SharedString::from(id.clone()))
+		.debug_selector(move || id)
+		.role(Role::Button)
+		.tab_index(0)
+		.aria_label(label.clone())
+		.p_2()
+		.rounded(gpui::px(5.0))
+		.bg(ui_theme::rgba(if selected { 0xffffff18 } else { 0xffffff06 }))
+		.cursor_pointer()
+		.child(label);
+
+	on_activate(button, cx, action)
+}
+
 /// The pinned Codex settings tool has no MCP metadata and offers exactly the
 /// projected session choices. Suggested values are drafts for this form only.
 fn session_settings_defaults(
@@ -722,6 +800,7 @@ fn session_settings_defaults(
 ) -> Option<BTreeMap<String, Value>> {
 	let message = request["message"].as_str()?;
 	let changes = message.strip_prefix("Update my settings?\n\n")?;
+
 	if request["serverName"] != "codex_settings"
 		|| request["mode"] != "form"
 		|| !request["_meta"].is_null()
@@ -731,7 +810,9 @@ fn session_settings_defaults(
 	{
 		return None;
 	}
+
 	let scope = fields.iter().find(|field| field.id == "scope" && field.kind == "string")?;
+
 	if scope.choices.len() != 2 || scope.choices[0].value != "no" || scope.choices[1].value != "now"
 	{
 		return None;
@@ -739,10 +820,12 @@ fn session_settings_defaults(
 
 	let mut values = BTreeMap::from([("scope".into(), serde_json::json!("now"))]);
 	let properties = request.pointer("/requestedSchema/properties")?;
+
 	for field in fields.iter().filter(|field| field.id != "scope") {
 		let property = properties.get(&field.id)?;
 		let default = property.get("default")?;
 		let (_, proposed) = setting_change(changes, &field.title)?;
+
 		match field.id.as_str() {
 			EFFORT
 				if field.title == EFFORT_TITLE
@@ -756,15 +839,19 @@ fn session_settings_defaults(
 					&& default.as_u64() == Some(proposed.parse().ok()?) => {},
 			_ => return None,
 		}
+
 		values.insert(field.id.clone(), default.clone());
 	}
+
 	decodex_protocol::mcp_form_content(fields, &values).ok()?;
+
 	Some(values)
 }
 
 fn setting_change<'a>(message: &'a str, label: &str) -> Option<(&'a str, &'a str)> {
 	message.lines().find_map(|line| {
 		let change = line.strip_prefix(label)?.strip_prefix(" · ")?;
+
 		change.split_once(" → ")
 	})
 }
@@ -773,8 +860,10 @@ fn setting_label(value: &str) -> String {
 	if value == "xhigh" {
 		return "Extra high".into();
 	}
+
 	let mut chars = value.chars();
 	let Some(first) = chars.next() else { return String::new() };
+
 	format!("{}{}", first.to_uppercase(), chars.as_str())
 }
 
@@ -802,15 +891,19 @@ fn display_params(meta: &Value) -> Vec<(&str, &str, &Value)> {
 				.map(str::trim)
 				.filter(|s| !s.is_empty())
 				.unwrap_or(key);
+
 			if key.is_empty() {
 				return None;
 			}
+
 			Some((key, label, row.get("value")?))
 		})
 		.collect::<Vec<_>>();
+
 	if !display.is_empty() {
 		return display;
 	}
+
 	meta["tool_params"]
 		.as_object()
 		.into_iter()
@@ -818,17 +911,22 @@ fn display_params(meta: &Value) -> Vec<(&str, &str, &Value)> {
 		.map(|(k, v)| (k.as_str(), k.as_str(), v))
 		.collect()
 }
+
 fn technical_id(key: &str) -> bool {
 	key == "id" || key.ends_with("Id") || key.ends_with("ID") || key.ends_with("_id")
 }
+
 fn preview_text(text: &str, limit: usize) -> String {
 	let mut chars = text.chars();
 	let mut out = chars.by_ref().take(limit).collect::<String>();
+
 	if chars.next().is_some() {
 		out.push('…');
 	}
+
 	out
 }
+
 fn request_button(
 	id: impl Into<SharedString>,
 	label: &'static str,
@@ -842,6 +940,7 @@ fn request_button(
 	} else {
 		ui_theme::settings_button(id, label)
 	};
+
 	on_activate(button, cx, action)
 }
 
@@ -857,15 +956,14 @@ fn request_disclosure(
 		.gap_1()
 		.border_color(ui_theme::rgba(0))
 		.bg(ui_theme::rgba(0))
-		.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
-		.hover(|s| {
-			s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)).text_color(ui_theme::rgb(ui_theme::TEXT))
-		})
-		.focus_visible(|s| s.border_color(ui_theme::rgb(ui_theme::ACCENT)))
-		.child(crate::shell::workspace_symbols::process_chevron(
+		.text_color(ui_theme::rgb(TEXT_MUTED))
+		.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)).text_color(ui_theme::rgb(TEXT)))
+		.focus_visible(|s| s.border_color(ui_theme::rgb(ACCENT)))
+		.child(workspace_symbols::process_chevron(
 			SharedString::from(format!("{id}-chevron")),
 			expanded,
 		));
+
 	on_activate(button, cx, action)
 }
 
@@ -876,36 +974,17 @@ fn on_activate(
 ) -> AnyElement {
 	let action = Rc::new(action);
 	let click = action.clone();
+
 	button
 		.on_click(cx.listener(move |s, _, _, cx| click(s, cx)))
 		.on_key_down(cx.listener(move |s, key: &KeyDownEvent, _, cx| {
 			if !key.is_held && matches!(key.keystroke.key.as_str(), "enter" | "space") {
 				cx.stop_propagation();
+
 				action(s, cx);
 			}
 		}))
 		.into_any_element()
-}
-
-pub(super) fn mcp_button(
-	id: String,
-	label: String,
-	selected: bool,
-	cx: &mut Context<AgentSurface>,
-	action: impl Fn(&mut AgentSurface, &mut Context<AgentSurface>) + 'static,
-) -> AnyElement {
-	let button = gpui::div()
-		.id(SharedString::from(id.clone()))
-		.debug_selector(move || id)
-		.role(Role::Button)
-		.tab_index(0)
-		.aria_label(label.clone())
-		.p_2()
-		.rounded(gpui::px(5.0))
-		.bg(ui_theme::rgba(if selected { 0xffffff18 } else { 0xffffff06 }))
-		.cursor_pointer()
-		.child(label);
-	on_activate(button, cx, action)
 }
 
 fn mcp_account_label(value: &Value) -> Option<String> {
@@ -924,11 +1003,14 @@ fn mcp_account_label(value: &Value) -> Option<String> {
 mod tests {
 	use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window};
 
-	use crate::shell::agent_surface::mcp_forms::{self, AgentRequestResult, AgentSurface, Value};
 	#[cfg(test)]
 	use crate::shell::agent_surface::mcp_forms::{
 		AgentDispatchStateDto, AgentSnapshotDto, AgentSnapshotResult, AgentWorkItemDto,
 		AgentWorkStatusDto,
+	};
+	use crate::shell::agent_surface::{
+		mcp_forms::{self, AgentRequestResult, AgentSurface, Value},
+		requests,
 	};
 	use decodex_protocol::{AgentPendingEventDto, AgentWorkKindDto};
 
@@ -936,7 +1018,6 @@ mod tests {
 		surface: Entity<AgentSurface>,
 		form: Value,
 	}
-
 	impl Render for SettingsConfirmation {
 		fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 			self.surface.update(cx, |surface, cx| surface.mcp_form_panel(7, &self.form, None, cx))
@@ -970,44 +1051,63 @@ mod tests {
 		});
 		let (view, visual) = cx.add_window_view(|_, cx| {
 			let surface = cx.new(AgentSurface::new);
+
 			cx.observe(&surface, |_, _, cx| cx.notify()).detach();
+
 			surface.update(cx, |s, cx| {
 				let request = session_settings_request(7, &form);
+
 				s.prepare_mcp_inputs(&request, cx);
+
 				s.request = Some(request);
 				s.selected = Some("root".into());
+
 				assert_eq!(s.mcp_answers[mcp_forms::EFFORT], "high");
 				assert_eq!(s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT].read(cx).content(), "4");
 			});
+
 			SettingsConfirmation { surface, form: form.clone() }
 		});
 		let surface = view.update(visual, |view, _| view.surface.clone());
+
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let apply =
 			visual.debug_bounds("session-settings-apply").expect("apply to this conversation");
+
 		assert!(visual.debug_bounds("session-settings-keep").is_some());
+
 		for redundant in ["mcp-submit", "mcp-cancel", "mcp-decline", "mcp-7-scope-0"] {
 			assert!(visual.debug_bounds(redundant).is_none());
 		}
+
 		let low = visual.debug_bounds("session-settings-effort-0").expect("low reasoning");
+
 		visual.simulate_click(low.center(), gpui::Modifiers::default());
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.mcp_answers[mcp_forms::EFFORT], "low");
+
 			s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT]
 				.update(cx, |input, cx| input.set_content("", cx));
 		});
 		visual.simulate_click(apply.center(), gpui::Modifiers::default());
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.feedback.message, "Subagent limit is required.");
+
 			s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT]
 				.update(cx, |input, cx| input.set_content("5", cx));
 		});
 		visual.simulate_click(apply.center(), gpui::Modifiers::default());
+
 		surface.update(visual, |s, cx| {
 			assert_eq!(s.feedback.message, "No service profile is configured.");
+
 			let mut generic = form;
+
 			generic["serverName"] = serde_json::json!("other_server");
+
 			s.prepare_mcp_inputs(&session_settings_request(8, &generic), cx);
+
 			assert!(s.mcp_answers.is_empty());
 			assert!(s.mcp_inputs[mcp_forms::SUBAGENT_LIMIT].read(cx).content().is_empty());
 		});
@@ -1016,19 +1116,24 @@ mod tests {
 	#[test]
 	fn tool_arguments_prefer_native_display_values() {
 		let metadata = serde_json::json!({"tool_params":{"jobId":"raw-id","unlisted":"private"},"tool_params_display":[{"name":"jobId","display_name":"Job ID","value":"masked"}]});
+
 		assert_eq!(
 			mcp_forms::display_params(&metadata),
 			vec![("jobId", "Job ID", &serde_json::json!("masked"))]
 		);
+
 		let raw = serde_json::json!({"tool_params":{"jobId":"raw-id"}});
+
 		assert_eq!(
 			mcp_forms::display_params(&raw),
 			vec![("jobId", "jobId", &serde_json::json!("raw-id"))]
 		);
-		assert_eq!(mcp_forms::parameter_label("conversationId"), "Conversation ID");
+		assert_eq!(requests::parameter_label("conversationId"), "Conversation ID");
+
 		let grant = serde_json::json!({"fileSystem":{"read":["/tmp/Case Sensitive"]},"network":{"enabled":true}});
+
 		assert_eq!(
-			mcp_forms::readable_value(&grant),
+			requests::readable_value(&grant),
 			"File System\n  Read\n    • /tmp/Case Sensitive\nNetwork\n  Enabled  true"
 		);
 		assert_eq!(mcp_forms::preview_text("中文摘要", 3), "中文摘…");
@@ -1118,16 +1223,21 @@ connection_initializing: false,
 		assert!(visual.debug_bounds("mcp-cancel").is_some());
 		assert!(visual.debug_bounds("mcp-decline").is_none());
 		assert!(visual.debug_bounds("mcp-account-context").is_none());
+
 		let details = visual.debug_bounds("mcp-request-details").expect("tool details");
+
 		visual.simulate_click(details.center(), gpui::Modifiers::default());
 		visual.update(|window, cx| window.draw(cx).clear(cx));
+
 		assert!(visual.debug_bounds("mcp-account-context").is_some());
 		assert!(visual.debug_bounds("mcp-persist-always").is_none());
-
 		assert!(visual.debug_bounds("mcp-persist-session").is_none());
+
 		let more = visual.debug_bounds("mcp-more-options").expect("permission options");
+
 		visual.simulate_click(more.center(), gpui::Modifiers::default());
 		visual.update(|window, cx| window.draw(cx).clear(cx));
+
 		let bounds = visual.debug_bounds("mcp-persist-session").expect("offered session action");
 
 		visual.simulate_click(bounds.center(), gpui::Modifiers::default());

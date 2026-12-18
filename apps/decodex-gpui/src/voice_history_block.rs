@@ -10,28 +10,32 @@ pub(crate) use self::{
 use std::rc::Rc;
 
 use gpui::{
-	App, Div, IntoElement, KeyDownEvent, Pixels, RenderOnce, SharedString, Stateful, Window,
+	AnyElement, App, Div, IntoElement, KeyDownEvent, Pixels, RenderOnce, SharedString, Stateful,
+	Window,
 	prelude::{InteractiveElement, ParentElement, StatefulInteractiveElement, Styled},
 };
 
 use crate::{
 	shell::agent_surface::{
-		self, conversation_divider, markdown,
+		self, conversation_divider,
+		conversation_divider::Style,
+		markdown,
 		response_metrics::{self, ResponseMetrics},
 	},
 	ui_motion,
-	ui_theme::MESSAGE_GAP,
+	ui_theme::{MESSAGE_GAP, PROCESS_CONTENT_GAP},
 };
+use decodex_protocol::AgentVoicePresentation;
 use sticky::{Group, HEADER_HEIGHT, Toggle as _};
 
 #[derive(IntoElement)]
 pub(crate) struct VoiceBlock {
 	pub key: String,
-	pub action: Option<gpui::AnyElement>,
+	pub action: Option<AnyElement>,
 	pub title: String,
 	pub text: String,
 	pub viewport: Option<Viewport>,
-	pub presentation: Option<decodex_protocol::AgentVoicePresentation>,
+	pub presentation: Option<AgentVoicePresentation>,
 }
 impl RenderOnce for VoiceBlock {
 	fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -92,7 +96,7 @@ impl RenderOnce for VoiceBlock {
 						.debug_selector(move || {
 							format!("voice-history-transcript-{transcript_key}")
 						})
-						.pt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+						.pt(gpui::px(PROCESS_CONTENT_GAP))
 						.flex()
 						.flex_col()
 						.gap(gpui::px(MESSAGE_GAP))
@@ -112,7 +116,7 @@ impl RenderOnce for VoiceBlock {
 			.children((!open).then(|| {
 				gpui::div()
 					.debug_selector(|| "voice-history-preview".into())
-					.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+					.mt(gpui::px(PROCESS_CONTENT_GAP))
 					.child(agent_surface::selectable_prose(
 						format!("voice-preview-{}", self.key),
 						preview(&self.text),
@@ -141,7 +145,7 @@ impl RenderOnce for VoiceBlock {
 						.debug_selector(|| "voice-history-block".into())
 						.child(header)
 						.into_any_element(),
-					conversation_divider::Style::Section,
+					Style::Section,
 				)
 				.debug_selector(|| "voice-history-divider".into())
 				.into_any_element(),
@@ -150,6 +154,12 @@ impl RenderOnce for VoiceBlock {
 			position,
 		}
 	}
+}
+
+pub(crate) struct Delegation<'a> {
+	pub source: &'a str,
+	input: &'a str,
+	pub transcript: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -164,12 +174,6 @@ impl Expansion {
 		self.closing_shift = if self.open { header_top - group_top } else { gpui::px(0.) };
 		self.open = !self.open;
 	}
-}
-
-pub(crate) struct Delegation<'a> {
-	pub source: &'a str,
-	input: &'a str,
-	pub transcript: Option<&'a str>,
 }
 
 pub(crate) fn delegation(text: &str) -> Option<Delegation<'_>> {
@@ -196,6 +200,7 @@ pub(crate) fn delegation(text: &str) -> Option<Delegation<'_>> {
 	} else {
 		Some(rest.strip_prefix("<transcript_delta>")?.strip_suffix("</transcript_delta>")?.trim())
 	};
+
 	Some(Delegation { source, input: input.trim(), transcript })
 }
 
@@ -230,9 +235,11 @@ pub(crate) fn preview(text: &str) -> String {
 		.collect::<Vec<_>>()
 		.join(" ");
 	let mut excerpt = plain.chars().take(160).collect::<String>();
+
 	if plain.chars().count() > 160 {
 		excerpt.push('…')
 	}
+
 	excerpt
 }
 
@@ -265,13 +272,9 @@ fn transcript_turns(text: &str) -> Vec<(&str, String)> {
 
 fn voice_header(key: &str, title: String, open: bool) -> Stateful<Div> {
 	let selector = format!("voice-history-block-{key}");
-	conversation_divider::control(
-		format!("voice-block-toggle-{key}"),
-		title,
-		open,
-		conversation_divider::Style::Section,
-	)
-	.debug_selector(move || selector.clone())
+
+	conversation_divider::control(format!("voice-block-toggle-{key}"), title, open, Style::Section)
+		.debug_selector(move || selector.clone())
 }
 
 #[cfg(test)]
@@ -291,7 +294,7 @@ mod tests {
 			partial: false,
 			explanation: "Voice usage estimated from elapsed call time.".into(),
 		}),
-		duration_ms: Some(9000),
+		duration_ms: Some(9_000),
 	}),
 				key: "fixture".into(),
 				viewport: None,
@@ -309,6 +312,7 @@ mod tests {
 		assert!(visual.debug_bounds("voice-history-transcript-fixture").is_none());
 		assert!(visual.debug_bounds("voice-history-preview").is_some());
 		assert!(visual.debug_bounds("turn-metrics-hover").is_some());
+
 		for metric in [
 			"conversation-metric-Duration",
 			"conversation-metric-Input tokens",
@@ -317,7 +321,9 @@ mod tests {
 		] {
 			assert!(visual.debug_bounds(metric).is_some());
 		}
+
 		let copy = visual.debug_bounds("copy-response-voice-fixture").unwrap();
+
 		visual.simulate_click(copy.center(), Default::default());
 		visual.update(|_,cx|assert_eq!(cx.read_from_clipboard().and_then(|item|item.text()).as_deref(),Some("user: Hello\nassistant: Hi\nuser: Keep the entire call\nassistant: All four turns are retained")));
 
@@ -330,6 +336,7 @@ mod tests {
 		visual.update(crate::ui_frame::draw_current_frame);
 
 		assert!(visual.debug_bounds("voice-history-transcript-fixture").is_some());
+
 		for selector in [
 			"voice-transcript-turn-0",
 			"voice-transcript-turn-1",
@@ -338,7 +345,9 @@ mod tests {
 		] {
 			assert!(visual.debug_bounds(selector).is_some());
 		}
+
 		assert!(visual.debug_bounds("voice-history-preview").is_none());
+
 		for metric in [
 			"conversation-metric-Duration",
 			"conversation-metric-Input tokens",
@@ -347,10 +356,12 @@ mod tests {
 		] {
 			assert!(visual.debug_bounds(metric).is_some());
 		}
+
 		let divider = visual.debug_bounds("voice-history-divider").unwrap();
 		let first = visual.debug_bounds("voice-transcript-turn-0").unwrap();
 		let last = visual.debug_bounds("voice-transcript-turn-3").unwrap();
 		let metrics = visual.debug_bounds("turn-metrics-hover").unwrap();
+
 		assert_eq!(divider.size.height, gpui::px(super::HEADER_HEIGHT));
 		assert_eq!(first.top() - divider.bottom(), gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP));
 		assert_eq!(metrics.top() - last.bottom(), gpui::px(crate::ui_theme::METADATA_GAP));

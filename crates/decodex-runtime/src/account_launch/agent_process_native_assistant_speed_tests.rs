@@ -2,16 +2,19 @@
 use std::{
 	collections::VecDeque,
 	env, fs,
+	path::Path,
 	sync::{Arc, Mutex, atomic::AtomicUsize},
 	time::Duration,
 };
 
-use serde_json::{Value, json};
-use tokio::{net::TcpListener, time};
+use serde_json::Value;
+use tokio::{net::TcpListener, task::JoinHandle, time};
 
-use super::{NativeSession, project_work, serve_fixture};
 use crate::{
-	account_launch::process::{APP_SERVER_ARGS, native_control_tests::attested_profile},
+	account_launch::{
+		agent_process::native_tests::{self, NativeSession, project_work},
+		process::{APP_SERVER_ARGS, native_control_tests},
+	},
 	agent::{AgentConfig, AgentCoordinator},
 };
 use decodex_codex::app_server_client::InitializeCapabilities;
@@ -21,6 +24,12 @@ use decodex_core::{
 };
 use decodex_database::{EnqueueAgentEvent, SqliteStore};
 
+fn assert_last_tier(bodies: &Mutex<Vec<Value>>, expected: &str) {
+	let requests = bodies.lock().expect("captured provider requests");
+
+	assert_eq!(requests.last().expect("provider request")["service_tier"], expected);
+}
+
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; signed native Assistant and loopback provider"]
 async fn installed_assistant_speed_changes_only_eligible_future_turns() {
@@ -28,25 +37,26 @@ async fn installed_assistant_speed_changes_only_eligible_future_turns() {
 }
 
 async fn start_provider(
-	home: &std::path::Path,
+	home: &Path,
 	bodies: Arc<Mutex<Vec<Value>>>,
 	output: Arc<Mutex<VecDeque<Value>>>,
-) -> tokio::task::JoinHandle<()> {
+) -> JoinHandle<()> {
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("fixture provider");
 	let address = listener.local_addr().expect("fixture provider address");
-	let backend = tokio::spawn(serve_fixture(
+	let backend = tokio::spawn(native_tests::serve_fixture(
 		listener,
 		Arc::new(AtomicUsize::new(0)),
 		None,
 		Some(bodies),
-		Some(json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
+		Some(serde_json::json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
 		move |serial| {
 			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
-				json!({"type":"message","role":"assistant","id":format!("done-{serial}"),
+				serde_json::json!({"type":"message","role":"assistant","id":format!("done-{serial}"),
 					"content":[{"type":"output_text","text":"Done"}]})
 			})
 		},
 	));
+
 	fs::write(
 		home.join("config.toml"),
 		format!(
@@ -66,12 +76,8 @@ supports_websockets = false
 		),
 	)
 	.expect("write provider configuration");
-	backend
-}
 
-fn assert_last_tier(bodies: &Mutex<Vec<Value>>, expected: &str) {
-	let requests = bodies.lock().expect("captured provider requests");
-	assert_eq!(requests.last().expect("provider request")["service_tier"], expected);
+	backend
 }
 
 async fn grant_fast_mode(store: &SqliteStore, agent: &mut AgentCoordinator) -> String {
@@ -96,6 +102,7 @@ async fn grant_fast_mode(store: &SqliteStore, agent: &mut AgentCoordinator) -> S
 		)
 		.await
 		.expect("grant Fast mode");
+
 	store
 		.assistant_state()
 		.await
@@ -111,7 +118,7 @@ async fn qualify() {
 	let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
 	let scripted = Arc::new(Mutex::new(VecDeque::<Value>::new()));
 	let backend = start_provider(home.path(), bodies.clone(), scripted.clone()).await;
-	let _profile = attested_profile(&binary, home.path());
+	let _profile = native_control_tests::attested_profile(&binary, home.path());
 	let mut session = NativeSession::with_arguments(
 		&binary,
 		home.path(),
@@ -124,16 +131,18 @@ async fn qualify() {
 	let store = SqliteStore::open(&root.paths()).expect("open test store");
 	let mut config =
 		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.path().display().to_string());
+
 	config.sandbox = "read-only".into();
+
 	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config)
 		.expect("create agent coordinator");
 	let revision = grant_fast_mode(&store, &mut agent).await;
 
 	scripted.lock().expect("scripted provider responses").extend([
-		json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_read",
+		serde_json::json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_read",
 			"call_id":"read-speed","arguments":"{}"}),
-		json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_manage",
-			"call_id":"set-speed","arguments":json!({"commandId":"fast",
+		serde_json::json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_manage",
+			"call_id":"set-speed","arguments":serde_json::json!({"commandId":"fast",
 				"command":{"operation":"set_managed_speed","grant_revision":revision,"tier":"fast"}
 			}).to_string()}),
 	]);
@@ -141,8 +150,10 @@ async fn qualify() {
 		.enqueue_user_message("assistant", "set-speed", "Use Fast for my Agents.")
 		.await
 		.expect("queue speed request");
+
 	let assistant = finish_pending(&mut agent, &mut session, &store, "assistant").await;
 	let after_tool = bodies.lock().expect("captured provider requests").clone();
+
 	assert_eq!(after_tool.len(), 3, "read, change, then finish the same Assistant turn");
 	assert!(after_tool.iter().all(|body| body["service_tier"] == "flex"));
 	assert!(after_tool[1]["input"].to_string().contains(&revision));
@@ -160,15 +171,24 @@ async fn qualify() {
 		Some(AssistantSpeedTier::Fast)
 	);
 
-	let managed = finish_new(&mut agent, &mut session, &store, "managed", json!({})).await;
+	let managed =
+		finish_new(&mut agent, &mut session, &store, "managed", serde_json::json!({})).await;
+
 	assert_last_tier(&bodies, "priority");
 	assert_native_flex(&session, &managed).await;
 
-	let manual =
-		finish_new(&mut agent, &mut session, &store, "manual", json!({"service_tier":"flex"}))
-			.await;
+	let manual = finish_new(
+		&mut agent,
+		&mut session,
+		&store,
+		"manual",
+		serde_json::json!({"service_tier":"flex"}),
+	)
+	.await;
+
 	assert_last_tier(&bodies, "flex");
 	assert_native_flex(&session, &manual).await;
+
 	agent
 		.manage_assistant(
 			"assistant",
@@ -182,7 +202,9 @@ async fn qualify() {
 		.enqueue_user_message("manual", "locked", "Continue my manual conversation.")
 		.await
 		.expect("queue follow-up with manual speed");
+
 	assert_eq!(finish_pending(&mut agent, &mut session, &store, "manual").await, manual);
+
 	assert_last_tier(&bodies, "flex");
 
 	agent
@@ -198,10 +220,13 @@ async fn qualify() {
 		.enqueue_user_message("managed", "revoked", "Continue my original conversation.")
 		.await
 		.expect("queue follow-up after revocation");
+
 	assert_eq!(finish_pending(&mut agent, &mut session, &store, "managed").await, managed);
+
 	assert_last_tier(&bodies, "flex");
 	assert_native_flex(&session, &managed).await;
 	assert_native_flex(&session, &assistant).await;
+
 	backend.abort();
 }
 
@@ -216,18 +241,20 @@ async fn finish_new(
 		store,
 		id,
 		EnqueueAgentEvent {
-			source_event_id: json!(["user_message", id, "first"]).to_string(),
+			source_event_id: serde_json::json!(["user_message", id, "first"]).to_string(),
 			work_item_id: id.into(),
 			event_kind: "user_message".into(),
-			payload: json!({"text":"Start this conversation.","source":"user","options":{
-				"execution":execution,"attachments":[],"taskReferences":[]
-			}})
-			.to_string(),
+			payload:
+				serde_json::json!({"text":"Start this conversation.","source":"user","options":{
+					"execution":execution,"attachments":[],"taskReferences":[]
+				}})
+				.to_string(),
 		},
 		None,
 	)
 	.await
 	.expect("create test conversation");
+
 	finish_pending(agent, session, store, id).await
 }
 
@@ -238,13 +265,16 @@ async fn finish_pending(
 	id: &str,
 ) -> String {
 	agent.wake_pending().await.expect("wake the waiting agent");
+
 	let thread = store
 		.get_agent_work_item(id.into())
 		.await
 		.expect("load agent work item")
 		.codex_thread_id
 		.expect("native thread ID");
+
 	project_work::finish(session, agent, &thread).await;
+
 	thread
 }
 
@@ -257,5 +287,6 @@ async fn assert_native_flex(session: &NativeSession, thread: &str) {
 		.await
 		.expect("read native model settings")
 		.expect("native settings snapshot");
+
 	assert_eq!(native.service_tier.as_deref(), Some("flex"));
 }

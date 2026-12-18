@@ -1,19 +1,29 @@
-use crate::shell::agent_surface::work_board::ReferencePage;
-use std::{thread, time::Duration};
+use std::{fs, thread, time::Duration};
 
 use futures_util::{SinkExt as _, StreamExt as _};
-use gpui::{AppContext as _, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, Window};
+use gpui::{
+	AppContext as _, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+	Window,
+};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::shell::agent_surface::{
-	wire_test_support::{self, SERVER},
-	work_board::{
-		activity::Output,
-		workbench::collaboration::{
-			AgentExchangeDto, AgentExchangeQuestionDto, AgentExchangesResult, AgentSurface,
-			Context, EntityId, IntoElement, Kind, cases,
+use crate::{
+	shell::{
+		agent_surface::{
+			wire_test_support::{self, SERVER},
+			work_board::{
+				ReferencePage,
+				activity::Output,
+				review::Capture,
+				workbench::collaboration::{
+					AgentExchangeDto, AgentExchangeQuestionDto, AgentExchangesResult, AgentSurface,
+					Context, EntityId, IntoElement, Kind, cases,
+				},
+			},
 		},
+		tests,
 	},
+	ui_theme::MOTION_PANEL,
 };
 use decodex_protocol::{
 	AgentAsyncQuestionDto, AgentExchangeAssessment, AgentPeerExchangeDto, AgentQuestionAnswerDto,
@@ -31,12 +41,15 @@ impl Render for WireView {
 #[gpui::test]
 fn empty_collaboration_centers_the_whole_group_below_the_header(cx: &mut TestAppContext) {
 	let (_, visual) = cx.add_window_view(|_, cx| WireView(cx.new(AgentSurface::new)));
+
 	for height in [360., 720.] {
 		visual.simulate_resize(gpui::size(gpui::px(244.), gpui::px(height)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let pane = visual.debug_bounds("workbench-body").unwrap();
 		let icon = visual.debug_bounds("collaboration-empty-icon").unwrap();
 		let detail = visual.debug_bounds("collaboration-empty-description").unwrap();
+
 		assert!((icon.center().x - pane.center().x).abs() <= gpui::px(1.));
 		assert!(
 			((icon.top() + detail.bottom()) / 2. - pane.center().y).abs() <= gpui::px(1.),
@@ -48,32 +61,47 @@ fn empty_collaboration_centers_the_whole_group_below_the_header(cx: &mut TestApp
 #[gpui::test]
 fn choosing_subagent_speed_adds_to_the_current_draft_without_sending(cx: &mut TestAppContext) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		s.visual_workspace_fixture(cx);
 		s.visual_workbench_page("workbench", cx);
 		s.open_work_conversation("sage", None, cx);
+
 		assert_eq!(s.visible_composer_owner().as_deref(), Some("sage"));
+
 		s.composer.update(cx, |input, cx| input.set_content("Keep the other draft.", cx));
 		s.open_work_conversation("agent", None, cx);
 		s.composer.update(cx, |input, cx| input.set_content("Check the release notes.", cx));
 	});
+
 	let (_, visual) = cx.add_window_view(|_, _| WireView(surface.clone()));
+
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let entry = visual.debug_bounds("collaboration-subagent-speed").expect("speed entry");
+
 	visual.simulate_click(entry.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
+
 	let standard = visual.debug_bounds("subagent-speed-default").expect("Standard option");
+
 	visual.simulate_click(standard.center(), Default::default());
+
 	let expected = "Check the release notes.\n\nUse Standard speed (`service_tier` = `default`) for one new subagent working on this task.";
+
 	surface.update(visual, |s, cx| {
 		assert_eq!(s.composer.read(cx).content(), expected);
 		assert_eq!(s.service_tier.as_ref().map(|tier| tier.as_str()), Some("priority"));
 		assert!(!s.sending);
 		assert_eq!(s.work_board.reference, ReferencePage::Overview);
+
 		s.open_work_conversation("sage", None, cx);
+
 		assert_eq!(s.selected.as_deref(), Some("sage"));
 		assert_eq!(s.composer.read(cx).content(), "Keep the other draft.");
+
 		s.open_work_conversation("agent", None, cx);
+
 		assert_eq!(s.selected.as_deref(), Some("agent"));
 		assert_eq!(s.composer.read(cx).content(), expected);
 	});
@@ -82,21 +110,30 @@ fn choosing_subagent_speed_adds_to_the_current_draft_without_sending(cx: &mut Te
 #[gpui::test]
 fn composer_plus_opens_subagent_speed_with_collaboration_closed(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
 	visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_000.)));
+
 	surface.update(visual, |s, cx| {
 		s.visual_workspace_fixture(cx);
 		s.visual_workspace_page("composer", cx);
+
 		s.workspace.agent_tree_visible = false;
 		s.workspace.graph_expanded = false;
+
 		cx.notify();
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let plus = visual.debug_bounds("composer-attach").expect("composer plus button");
+
 	visual.simulate_click(plus.center(), Default::default());
 	visual.update(crate::ui_frame::draw_frame);
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_frame);
+
 	let speed = visual.debug_bounds("composer-subagent-speed").expect("subagent speed action");
+
 	visual.simulate_click(speed.center(), Default::default());
 	surface.read_with(visual, |s, _| {
 		assert_eq!(s.composer_menu, None);
@@ -110,15 +147,22 @@ fn reference_sidebar_starts_closed_and_peeking_leaves_the_active_chat_alone(
 	cx: &mut TestAppContext,
 ) {
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		assert!(!s.workspace.agent_tree_visible);
 		assert_eq!(s.workspace.agent_panel_width, s.workspace.sidebar_width);
+
 		s.visual_workspace_fixture(cx);
 		s.visual_workbench_page("workbench", cx);
+
 		let selected = s.selected.clone();
+
 		s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
 		s.workspace.chat_expanded = true;
+
 		s.peek_conversation("sage", cx);
+
 		assert!(!s.workspace.chat_expanded);
 		assert!(matches!(&s.work_board.reference,
 			ReferencePage::Conversation { key, thread, message: None } if key == "sage" && thread == "ref-sage"
@@ -134,47 +178,60 @@ fn opening_a_reference_replaces_floating_navigation_without_switching_chats(
 ) {
 	let (surface, visual) = cx.add_window_view(|_, cx| {
 		let mut s = AgentSurface::new(cx);
+
 		s.visual_workspace_fixture(cx);
 		s.visual_workbench_page("workbench", cx);
+
 		s
 	});
+
 	visual.simulate_resize(gpui::size(gpui::px(480.), gpui::px(620.)));
+
 	surface.update_in(visual, |s, window, cx| {
 		s.toggle_workspace_sidebar(window, cx);
+
 		let layout = s.workspace_panel_layout(window);
+
 		assert!(layout.left_floating);
 		assert_eq!(layout.right_width, 0.);
 
 		let chat = s.selected.clone();
+
 		s.peek_conversation("sage", cx);
+
 		assert_eq!(s.selected, chat);
 		assert!(s.workspace.graph_expanded);
 		assert!(matches!(&s.work_board.reference, ReferencePage::Conversation { thread, .. }
 			if thread == "ref-sage"));
 		assert!(s.workspace_panel_layout(window).right_floating);
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
-	thread::sleep(crate::ui_theme::MOTION_PANEL);
+
+	thread::sleep(MOTION_PANEL);
+
 	visual.update(crate::ui_frame::draw_frame);
+
 	let pane = visual.debug_bounds("workspace-activity-pane").unwrap();
 	let back = visual.debug_bounds("reference-back").expect("the selected reference is visible");
+
 	assert!(pane.contains(&back.center()));
 }
 
-fn review_capture(completed: bool) -> crate::shell::agent_surface::work_board::review::Capture {
-	use serde_json::json;
+fn review_capture(completed: bool) -> Capture {
 	let item = |turn: &str, id: &str, kind: &str, text: &str, review| {
-		json!({"position":1,"content":{
+		serde_json::json!({"position":1,"content":{
 			"type":"item","turn_id":turn,"item_id":id,"kind":kind,"phase":"final_answer","text":text,"truncated":false,"attachments":[],
-			"activity": if kind=="commandExecution" {json!({"turn_id":turn,"item_id":id,"kind":kind,"status":"completed","label":"File read","detail":"Exit code 0","review":review})} else {json!(null)}
+			"activity": if kind=="commandExecution" {serde_json::json!({"turn_id":turn,"item_id":id,"kind":kind,"status":"completed","label":"File read","detail":"Exit code 0","review":review})} else {serde_json::json!(null)}
 		}})
 	};
-	let boundary = |done| json!({"position":3,"content":{"type":"turn_boundary","turn_id":"review-turn","completed":done,"status":if done {Some("completed")} else {None}}});
-	serde_json::from_value(json!({
+	let boundary = |done| serde_json::json!({"position":3,"content":{"type":"turn_boundary","turn_id":"review-turn","completed":done,"status":if done {Some("completed")} else {None}}});
+
+	serde_json::from_value(serde_json::json!({
 		"thread":"lead-thread","agents":[{"thread_id":"reviewer-thread","parent_thread_id":"lead-thread","title":"Reviewer","task":"Check the implementation design","status":if completed {"idle"} else {"active"}}],
 		"pages":[
-			{"thread_id":"lead-thread","entries":[item("lead-turn","prepare","commandExecution","",json!({"kind":"prepare"}))],"next_cursor":null,"weather":{}},
-			{"thread_id":"reviewer-thread","entries":[item("review-turn","persona","commandExecution","",json!({"kind":"reviewer","role":"implementation_readiness"})),item("review-turn","report","agentMessage",if completed {"Read the original instructions.\n\nOne blocker: completion does not establish acceptance."} else {"Checking the current design."},json!(null)),boundary(completed)],"next_cursor":null,"weather":{}}
+			{"thread_id":"lead-thread","entries":[item("lead-turn","prepare","commandExecution","",serde_json::json!({"kind":"prepare"}))],"next_cursor":null,"weather":{}},
+			{"thread_id":"reviewer-thread","entries":[item("review-turn","persona","commandExecution","",serde_json::json!({"kind":"reviewer","role":"implementation_readiness"})),item("review-turn","report","agentMessage",if completed {"Read the original instructions.\n\nOne blocker: completion does not establish acceptance."} else {"Checking the current design."},serde_json::json!(null)),boundary(completed)],"next_cursor":null,"weather":{}}
 		]
 	})).expect("review fixture")
 }
@@ -183,35 +240,47 @@ fn review_capture(completed: bool) -> crate::shell::agent_surface::work_board::r
 fn review_events_share_graph_and_sidebar_without_claiming_acceptance(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| {
 		let mut surface = AgentSurface::new(cx);
+
 		surface.apply_review_capture(review_capture(false), cx);
+
 		surface
 	});
 
 	surface.read_with(visual, |s, _| {
 		let rows = s.factory_rows();
 		let reviewer = rows.iter().find(|row| row.native).unwrap();
+
 		assert_eq!(s.reviewer_role(reviewer).as_deref(), Some("implementation readiness"));
 		assert_eq!(s.review_phase(reviewer), Some("Reviewing"));
+
 		let cases = s.collaboration_cases(&s.relation_graph().edges, &rows);
+
 		assert!(
 			cases.iter().any(|case| case.state == "Reviewing" && case.from.key == reviewer.key)
 		);
 	});
 	surface.update(visual, |s, cx| {
 		s.native_agents.lists.get_mut("agent").unwrap()[0].status = "waitingOnApproval".into();
+
 		let pending = s.factory_rows().into_iter().find(|row| row.native).unwrap();
+
 		assert_eq!(s.review_phase(&pending), Some("Needs approval"));
+
 		s.apply_review_capture(review_capture(true), cx);
 		s.composer.update(cx, |input, cx| input.set_content("Keep this draft", cx));
+
 		let rows = s.factory_rows();
 		let cases = s.collaboration_cases(&s.relation_graph().edges, &rows);
 		let report = cases.iter().find(|case| case.state == "Report ready").unwrap();
+
 		assert!(report.summary.contains("blocker"));
 		assert!(!report.summary.contains("Read the original"));
 		assert_eq!(report.source_thread.as_deref(), Some("reviewer-thread"));
 		assert_eq!(report.source_turn.as_deref(), Some("review-turn"));
 		assert!(!cases.iter().any(|case| case.state == "Accepted"));
+
 		s.show_reference(ReferencePage::Exchange(report.id.clone()), cx);
+
 		assert_eq!(s.composer.read(cx).content(), "Keep this draft");
 		assert_ne!(
 			s.native_agents.selected.as_ref().map(|(_, thread)| thread.as_str()),
@@ -224,27 +293,45 @@ fn review_events_share_graph_and_sidebar_without_claiming_acceptance(cx: &mut Te
 fn ordinary_followup_and_rebound_threads_do_not_inherit_review_state(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| {
 		let mut surface = AgentSurface::new(cx);
+
 		surface.apply_review_capture(review_capture(true), cx);
+
 		surface
 	});
+
 	surface.update(visual, |s, _| {
 		let rows = s.factory_rows();
 		let lead = rows.iter().find(|row| !row.native).unwrap();
+
 		assert!(s.lead_review(lead).is_some());
+
 		s.snapshot.as_mut().unwrap().work_items[0].active_turn_id = Some("new-live-turn".into());
+
 		assert!(s.lead_review(lead).is_none(), "new native turn immediately retires the old phase");
+
 		s.snapshot.as_mut().unwrap().work_items[0].active_turn_id = None;
+
 		let brief = s.work_board.briefs.get_mut(&lead.key).unwrap();
+
 		brief.preview.as_mut().unwrap().turn = "ordinary-followup".into();
+
 		assert!(s.lead_review(lead).is_none());
+
 		let reviewer = rows.iter().find(|row| row.native).unwrap();
 		let brief = s.work_board.briefs.get_mut(&reviewer.key).unwrap();
+
 		brief.preview.as_mut().unwrap().turn = "ordinary-native-followup".into();
+
 		assert!(s.reviewer_role(reviewer).is_none());
+
 		let brief = s.work_board.briefs.get_mut(&reviewer.key).unwrap();
+
 		brief.preview.as_mut().unwrap().turn = "review-turn".into();
+
 		let brief = s.work_board.briefs.get_mut(&reviewer.key).unwrap();
+
 		brief.source_thread = Some("different-thread".into());
+
 		assert!(s.reviewer_role(reviewer).is_none());
 	});
 }
@@ -265,14 +352,22 @@ fn collaboration_lists_only_current_participants_and_preserves_the_draft(cx: &mu
 	visual.simulate_resize(gpui::size(gpui::px(1_536.), gpui::px(1_024.)));
 	surface.update_in(visual, |s, window, cx| {
 		s.open_work_conversation("sage", None, cx);
+
 		assert!(!s.workspace.agent_tree_visible);
+
 		s.toggle_agent_tree(window, cx);
 		s.new_work_conversation(cx);
+
 		assert!(!s.workspace.agent_tree_visible);
+
 		s.open_work_conversation("ravi", None, cx);
+
 		assert!(!s.workspace.agent_tree_visible);
+
 		s.open_work_conversation("sage", None, cx);
+
 		assert!(s.workspace.agent_tree_visible);
+
 		s.composer.update(cx, |input, cx| input.set_content("Keep the current draft", cx));
 	});
 	visual.update(crate::ui_frame::draw_frame);
@@ -300,14 +395,17 @@ fn collaboration_lists_only_current_participants_and_preserves_the_draft(cx: &mu
 	});
 
 	let exchange = surface.read_with(visual, |s, _| s.work_board.reference.clone());
+
 	surface.update(visual, |s, cx| {
 		let iris = s
 			.factory_rows()
 			.into_iter()
 			.find(|row| row.thread.as_deref() == Some("ref-iris"))
 			.unwrap();
+
 		s.peek_conversation(&iris.key, cx);
 	});
+
 	visual.update(crate::ui_frame::draw_frame);
 	surface.read_with(visual, |s, _| {
 		assert!(
@@ -315,7 +413,9 @@ fn collaboration_lists_only_current_participants_and_preserves_the_draft(cx: &mu
 		);
 		assert_eq!(s.selected.as_deref(), Some("sage"));
 	});
+
 	let back = visual.debug_bounds("reference-back").expect("agent activity offers a way back");
+
 	visual.simulate_click(back.center(), Default::default());
 	visual.update(crate::ui_frame::draw_frame);
 	surface.read_with(visual, |s, cx| {
@@ -326,12 +426,14 @@ fn collaboration_lists_only_current_participants_and_preserves_the_draft(cx: &mu
 
 	let back =
 		visual.debug_bounds("reference-back").expect("source reader exposes return navigation");
+
 	visual.simulate_click(back.center(), Default::default());
 	visual.update(crate::ui_frame::draw_frame);
 	surface.read_with(visual, |s, cx| {
 		assert_eq!(s.work_board.reference, ReferencePage::Overview);
 		assert_eq!(s.composer.read(cx).content(), "Keep the current draft");
 	});
+
 	assert!(
 		visual.debug_bounds("collaboration-call:ref-mira:request-mira-nora:ref-nora").is_none()
 	);
@@ -402,17 +504,22 @@ fn document_reader_switches_to_the_newest_selection_and_keeps_the_draft(cx: &mut
 	let tmp = tempfile::tempdir().unwrap();
 	let old = tmp.path().join("old.md");
 	let current = tmp.path().join("new.md");
-	std::fs::write(&old, "Outdated").unwrap();
-	std::fs::write(&current, "# Current report").unwrap();
+
+	fs::write(&old, "Outdated").unwrap();
+	fs::write(&current, "# Current report").unwrap();
+
 	let surface = cx.new(AgentSurface::new);
+
 	surface.update(cx, |s, cx| {
 		s.composer.update(cx, |input, cx| input.set_content("Continue writing", cx));
 		s.open_reference_report(old, cx);
 		s.open_reference_report(current.clone(), cx);
 	});
 	cx.run_until_parked();
+
 	surface.read_with(cx, |s, cx| {
 		let report = s.report.as_ref().unwrap();
+
 		assert_eq!(report.path, current);
 		assert_eq!(&**report.content.as_ref().unwrap().as_ref().unwrap(), "# Current report");
 		assert!(!s.workspace.agent_tree_visible);
@@ -445,31 +552,37 @@ fn receipt(id: i64, kind: decodex_protocol::AgentExchangeKind) -> AgentExchangeD
 
 #[gpui::test]
 fn long_report_scrolls_to_its_last_line_under_a_fixed_header(cx: &mut TestAppContext) {
-	let (shell, visual) = crate::shell::tests::open_shell(cx);
+	let (shell, visual) = tests::open_shell(cx);
 	let reader = shell.read_with(visual, |s, _| s.agent.clone());
-	visual.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(720.)));
+
+	visual.simulate_resize(gpui::size(gpui::px(1_280.), gpui::px(720.)));
+
 	let tmp = tempfile::tempdir().unwrap();
 	let path = tmp.path().join("report.md");
-	std::fs::write(
-		&path,
-		format!("# Report\n\n{}", "One paragraph from the report.\n\n".repeat(80)),
-	)
-	.unwrap();
+
+	fs::write(&path, format!("# Report\n\n{}", "One paragraph from the report.\n\n".repeat(80)))
+		.unwrap();
+
 	reader.update(visual, |s, cx| s.open_reference_report(path, cx));
 	visual.run_until_parked();
 	visual.update(crate::ui_frame::draw_frame);
 	visual.update(crate::ui_frame::draw_frame);
+
 	let viewport = visual.debug_bounds("document-viewport").expect("scrolling viewport");
 	let initial = visual.debug_bounds("document-content").expect("report content");
+
 	assert!(viewport.size.width > gpui::px(700.));
 	assert!(initial.bottom() > viewport.bottom() + gpui::px(400.));
+
 	visual.simulate_event(ScrollEvent {
 		position: viewport.center(),
 		delta: ScrollDelta::Pixels(gpui::point(gpui::px(0.), -initial.size.height)),
 		..Default::default()
 	});
 	visual.update(crate::ui_frame::draw_frame);
+
 	let end = visual.debug_bounds("document-content").expect("report at end");
+
 	assert_eq!(visual.debug_bounds("document-viewport"), Some(viewport));
 	assert!(end.bottom() <= viewport.bottom(), "report end {end:?} exceeds {viewport:?}");
 }
@@ -505,19 +618,26 @@ fn source_reference_fits_one_line_and_copies_its_exact_value(cx: &mut TestAppCon
 	visual.simulate_resize(gpui::size(gpui::px(1_536.), gpui::px(1_024.)));
 	visual.update(crate::ui_frame::draw_frame);
 	visual.update(crate::ui_frame::draw_frame);
-	let height = |visual: &mut gpui::VisualTestContext| {
+
+	let height = |visual: &mut VisualTestContext| {
 		visual.debug_bounds("reference-reading-content").unwrap().size.height
 	};
 	let closed = height(visual);
+
 	assert!(visual.debug_bounds("collaboration-reference-unsent:70-Thread").is_none());
+
 	let toggle = visual.debug_bounds("collaboration-source-unsent:70").unwrap();
+
 	visual.simulate_click(toggle.center(), Default::default());
 	visual.update(crate::ui_frame::draw_current_frame);
 	visual.executor().advance_clock(Duration::from_millis(50));
 	visual.update(crate::ui_frame::draw_frame);
+
 	let opening = height(visual);
+
 	visual.executor().advance_clock(Duration::from_millis(240));
 	visual.update(crate::ui_frame::draw_frame);
+
 	assert!(
 		closed < opening && opening < height(visual),
 		"source details expand through an intermediate height"

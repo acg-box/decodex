@@ -21,11 +21,12 @@ use crate::{
 	},
 	ui_loading, ui_theme,
 };
-use decodex_protocol::AgentResourcesResult;
+use decodex_protocol::{AgentResourceDto, AgentResourcesResult};
 
 impl AgentSurface {
 	pub(super) fn reset_resources(&mut self) {
 		self.reset_resource_owners();
+
 		let opened = self.resources.take().is_some();
 
 		self.resources_task = None;
@@ -101,6 +102,7 @@ impl AgentSurface {
 
 					for resource in resources {
 						list = list.child(self.resource_owner_rows(work, resource, cx));
+
 						let owner = work.to_owned();
 						let kind = resource.attachment_type.clone();
 						let key = resource.identity_key.clone();
@@ -120,18 +122,7 @@ impl AgentSurface {
 									&& url.password().is_none()
 							});
 
-						list = list.child(
-							gpui::div()
-								.p_2()
-								.rounded(gpui::px(6.))
-								.bg(ui_theme::rgba(0xffffff06))
-								.child(title)
-								.child(if resource.payload_omitted {
-									"Resource details unavailable.".into()
-								} else {
-									resource.payload_json.clone()
-								}),
-						);
+						list = append_resource_row(list, resource, title);
 
 						if let Some(link) = link {
 							list = list.child(resource_button(
@@ -376,6 +367,20 @@ impl AgentSurface {
 
 		cx.notify();
 	}
+}
+
+fn append_resource_row(mut list: Div, resource: &AgentResourceDto, title: String) -> Div {
+	list = list.child(
+		gpui::div().p_2().rounded(gpui::px(6.)).bg(ui_theme::rgba(0xffffff06)).child(title).child(
+			if resource.payload_omitted {
+				"Resource details unavailable.".into()
+			} else {
+				resource.payload_json.clone()
+			},
+		),
+	);
+
+	list
 }
 
 fn resource_change_observed(action: &AgentActionDto, result: &AgentResourcesResult) -> bool {

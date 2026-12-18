@@ -1,5 +1,4 @@
 //! Read only the token and model metadata needed for an API price equivalent.
-use rusqlite::params;
 
 use crate::{SqliteStore, StoreError, error};
 
@@ -28,14 +27,16 @@ impl SqliteStore {
 				)
 				.map_err(error::sqlite_error)?;
 			let mut rows = query
-				.query_map(params![work, thread], |row| {
+				.query_map(rusqlite::params![work, thread], |row| {
 					Ok(AgentCostObservation { kind: row.get(0)?, payload: row.get(1)? })
 				})
 				.map_err(error::sqlite_error)?
 				.collect::<Result<Vec<_>, _>>()
 				.map_err(error::sqlite_error)?;
 			let truncated = rows.len() > 10_000;
+
 			rows.truncate(10_000);
+
 			Ok((rows, truncated))
 		})
 		.await
@@ -44,15 +45,16 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
 	use crate::{
 		AgentDispatchState, AgentWorkItem, AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent,
+		agent_cost_observations::SqliteStore,
 	};
 
 	#[tokio::test]
 	async fn cost_observations_keep_order_and_exclude_text_and_other_threads() {
 		let directory = tempfile::tempdir().unwrap();
 		let store = SqliteStore::open_test(&directory.path().join("cost.sqlite3")).unwrap();
+
 		store
 			.create_agent_work_item(AgentWorkItem {
 				id: "root".into(),
@@ -72,6 +74,7 @@ mod tests {
 			.unwrap();
 		store.begin_agent_thread_creation("root".into()).await.unwrap();
 		store.acknowledge_agent_thread_creation("root".into(), "thread".into()).await.unwrap();
+
 		for (id, kind, thread) in [
 			("a", "native_task_models", "thread"),
 			("b", "token_usage", "other"),
@@ -83,8 +86,10 @@ mod tests {
 				payload:serde_json::json!({"threadId":thread,"text":"private message", "tokenUsage":{"last":{"inputTokens":1}}}).to_string(),
 			}).await.unwrap();
 		}
+
 		let (rows, truncated) =
 			store.read_agent_cost_observations("root".into(), "thread".into()).await.unwrap();
+
 		assert!(!truncated);
 		assert_eq!(
 			rows.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(),

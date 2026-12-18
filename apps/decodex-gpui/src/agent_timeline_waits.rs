@@ -1,5 +1,4 @@
 //! Coalesce adjacent native waits for display. Keep every source item and detail read intact.
-use crate::ui_theme::typography;
 use std::{collections::BTreeMap, mem};
 
 use gpui::{
@@ -19,7 +18,7 @@ use crate::{
 		workspace_symbols,
 	},
 	ui_feedback, ui_motion,
-	ui_theme::{self, HOVER_FILL, TEXT_MUTED},
+	ui_theme::{self, HOVER_FILL, TEXT_MUTED, typography},
 };
 use decodex_protocol::AgentActivityDto;
 

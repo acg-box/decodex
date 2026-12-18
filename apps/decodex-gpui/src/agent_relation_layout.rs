@@ -304,7 +304,6 @@ impl Input {
 
 		let mut blocks = Vec::new();
 		let mut directions = Vec::new();
-
 		let branch_groups = self.grouped_branches(branches);
 
 		for (index, group) in branch_groups.iter().enumerate() {

@@ -1,13 +1,19 @@
 //! Cached host-local presentation preferences.
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use gpui::{App, Global};
+#[cfg(all(target_os = "macos", not(test)))]
+use objc2::{
+	rc::Retained,
+	runtime::{AnyClass, AnyObject},
+};
+
 const MICROPHONE_INPUT_KEY: &str = "DecodexMicrophoneInput";
 
 struct MicrophoneInput(String);
+impl Global for MicrophoneInput {}
 
-impl gpui::Global for MicrophoneInput {}
-
-pub(crate) fn microphone_input(cx: &mut gpui::App) -> &str {
+pub(crate) fn microphone_input(cx: &mut App) -> &str {
 	if !cx.has_global::<MicrophoneInput>() {
 		let input = string(MICROPHONE_INPUT_KEY, None).unwrap_or_default();
 
@@ -17,7 +23,7 @@ pub(crate) fn microphone_input(cx: &mut gpui::App) -> &str {
 	&cx.global::<MicrophoneInput>().0
 }
 
-pub(crate) fn select_microphone_input(input: &str, cx: &mut gpui::App) {
+pub(crate) fn select_microphone_input(input: &str, cx: &mut App) {
 	string(MICROPHONE_INPUT_KEY, Some(input));
 
 	cx.set_global(MicrophoneInput(input.to_owned()));
@@ -28,12 +34,6 @@ pub(crate) fn automatic_prompt_suggestions(value: Option<bool>) -> bool {
 
 	boolean("DecodexAutomaticPromptSuggestions", &CACHE, value, true)
 }
-
-#[cfg(all(target_os = "macos", not(test)))]
-use objc2::{
-	rc::Retained,
-	runtime::{AnyClass, AnyObject},
-};
 
 pub(crate) fn boolean(key: &str, cache: &AtomicU8, value: Option<bool>, default: bool) -> bool {
 	if let Some(value) = value {

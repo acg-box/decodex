@@ -13,6 +13,8 @@ use std::{borrow::Cow, iter::Peekable, ops::Range, slice::Iter, vec::IntoIter};
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
+use render::MathMode;
+
 const MAX_MATH_BYTES: usize = 4_096;
 
 pub(super) struct MathMarkdown<'a> {
@@ -296,11 +298,11 @@ fn render_formula(
 	width: Option<usize>,
 ) -> String {
 	let mode = if !display {
-		render::MathMode::Inline
+		MathMode::Inline
 	} else if nested {
-		render::MathMode::NestedDisplay
+		MathMode::NestedDisplay
 	} else {
-		render::MathMode::Display
+		MathMode::Display
 	};
 	let rendered =
 		if formula.len() < MAX_MATH_BYTES { render::render(formula, mode) } else { None };

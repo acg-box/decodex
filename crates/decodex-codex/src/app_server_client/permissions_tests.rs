@@ -2,32 +2,30 @@ use std::collections::HashMap;
 
 use tokio::{
 	io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
-	sync::{mpsc, oneshot},
+	sync::{mpsc, mpsc::Sender, oneshot},
 	task::JoinHandle,
 	time,
 };
 
 use crate::app_server_client::{
-	self, PendingReply, PermissionHydration, RequestId, ServerEvent, ServerRequests,
+	self, EventRouter, PendingReply, PermissionHydration, RequestId, ServerEvent, ServerRequests,
 	permissions::{
 		self, AppServerClient, ClientError, NativeTaskPermissions, ThreadPermissionSelection, Value,
 	},
 };
+use decodex_core::PermissionMode;
 
 fn dispatch(
 	frame: Value,
 	pending: &mut HashMap<RequestId, PendingReply>,
-	events: &mpsc::Sender<ServerEvent>,
+	events: &Sender<ServerEvent>,
 	requests: &ServerRequests,
 ) -> Result<(), ClientError> {
 	app_server_client::dispatch(
 		frame,
 		pending,
 		events,
-		&app_server_client::EventRouter {
-			requests: requests.clone(),
-			temporary: Default::default(),
-		},
+		&EventRouter { requests: requests.clone(), temporary: Default::default() },
 	)
 }
 
@@ -53,9 +51,10 @@ fn selection_cannot_carry_unrelated_policy_or_configuration() {
 
 #[test]
 fn presets_publish_permissions_and_reviewer_together_and_keep_custom_modes_distinct() {
-	for mode in decodex_core::PermissionMode::ALL {
+	for mode in PermissionMode::ALL {
 		let selection = ThreadPermissionSelection::for_mode("thread", mode).unwrap();
 		let wire = serde_json::to_value(selection).unwrap();
+
 		assert_eq!(wire["permissions"], mode.profile());
 		assert_eq!(wire["approvalPolicy"], mode.approval_policy());
 		assert_eq!(wire["approvalsReviewer"], mode.reviewer());
@@ -68,6 +67,7 @@ fn presets_publish_permissions_and_reviewer_together_and_keep_custom_modes_disti
 			approvals_reviewer: mode.reviewer().into(),
 			sandbox_policy: serde_json::json!({"type":mode.sandbox()}),
 		};
+
 		assert_eq!(facts.mode(), Some(mode));
 		assert_eq!(
 			NativeTaskPermissions { profile_id: Some("custom".into()), ..facts }.mode(),
@@ -517,13 +517,16 @@ async fn newer_wire_settings_reject_permission_write_before_owner_drain() {
 
 #[tokio::test]
 async fn native_manual_rename_invalidates_pending_title_write_before_service_routing() {
-	let (local, mut remote) = io::duplex(4096);
+	let (local, mut remote) = io::duplex(4_096);
 	let (reader, writer) = io::split(local);
 	let (client, mut events) = AppServerClient::from_io(reader, writer);
 	let settings = client.thread_settings_guard("task").unwrap();
 	let guard = client.with_thread_name_guard("task", settings.clone()).unwrap();
+
 	remote.write_all(format!("{}\n",serde_json::json!({"method":"thread/name/updated","params":{"threadId":"task","threadName":"Manual title"}})).as_bytes()).await.unwrap();
+
 	let _queued = events.recv().await.unwrap();
+
 	assert!(!guard.is_live());
 	assert!(settings.is_live(), "a title is not a permission or model change");
 	assert!(client.name_thread_guarded("task", "Late generated title", guard).await.is_err());

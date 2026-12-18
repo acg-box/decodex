@@ -3,7 +3,6 @@
 #[cfg(unix)] mod parent_lifetime;
 
 use std::{
-	error::Error,
 	io::{self, Write as _},
 	path::Path,
 };
@@ -38,11 +37,14 @@ impl ShutdownSignals {
 			libc::sigemptyset(mask.as_mut_ptr());
 			libc::sigaddset(mask.as_mut_ptr(), libc::SIGINT);
 			libc::sigaddset(mask.as_mut_ptr(), libc::SIGTERM);
+
 			libc::pthread_sigmask(libc::SIG_UNBLOCK, mask.as_ptr(), std::ptr::null_mut())
 		};
+
 		if error != 0 {
 			return Err(io::Error::from_raw_os_error(error));
 		}
+
 		Ok(signals)
 	}
 
@@ -79,7 +81,7 @@ pub(crate) async fn serve(parent_fd: Option<i32>, root: Option<&Path>) -> Comman
 	command_result(serve_inner(parent_fd, root).await)
 }
 
-fn command_result(result: Result<(), Box<dyn Error>>) -> CommandOutput {
+fn command_result(result: Result<(), Box<dyn std::error::Error>>) -> CommandOutput {
 	match result {
 		Ok(()) => CommandOutput { text: String::new(), exit_code: 0, error_stream: false },
 		Err(error) => CommandOutput {
@@ -101,14 +103,17 @@ where
 
 		command(root).await?;
 
-		Ok::<(), Box<dyn Error>>(())
+		Ok::<(), Box<dyn std::error::Error>>(())
 	}
 	.await;
 
 	command_result(result)
 }
 
-async fn serve_inner(parent_fd: Option<i32>, root: Option<&Path>) -> Result<(), Box<dyn Error>> {
+async fn serve_inner(
+	parent_fd: Option<i32>,
+	root: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
 	let mut signals = ShutdownSignals::new()?;
 	#[cfg(unix)]
 	let mut parent_lifetime =
@@ -124,7 +129,6 @@ async fn serve_inner(parent_fd: Option<i32>, root: Option<&Path>) -> Result<(), 
 		None => ServiceComposition::bootstrap_default().await,
 	};
 	let mut bound = bootstrap.bind(ServerConfig::default()).await?;
-
 	// The desktop launcher uses the first stdout write as its bind notification.
 	// A launcher that exits before the bind must not terminate the independent service.
 	let _ = writeln!(
@@ -162,7 +166,7 @@ async fn serve_inner(parent_fd: Option<i32>, root: Option<&Path>) -> Result<(), 
 async fn wait_for_shutdown(
 	bound: &mut BoundServer,
 	signals: &mut ShutdownSignals,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<(), Box<dyn std::error::Error>> {
 	tokio::select! {
 		result = bound.wait() => {
 			result?;

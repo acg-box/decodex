@@ -1,12 +1,13 @@
 //! Application-wide animation cadence, independent of keyboard focus.
 use std::{
 	cell::Cell,
+	mem,
 	sync::atomic::AtomicU8,
 	time::{Duration, Instant},
 };
 
 use gpui::{
-	AnyElement, App, AppContext as _, Context, Entity, IntoElement, Render, Subscription,
+	AnyElement, App, AppContext as _, Context, Entity, Global, IntoElement, Render, Subscription,
 	WeakEntity, Window,
 };
 #[cfg(all(target_os = "macos", not(test)))]
@@ -19,20 +20,6 @@ use crate::ui_preferences;
 
 thread_local! {
 	static INTERACTION_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
-}
-
-/// Finish a finite user transition even when its visible window is not foreground.
-pub(crate) fn begin_interaction() {
-	begin_interaction_for(Duration::from_millis(400));
-}
-
-pub(crate) fn begin_interaction_for(duration: Duration) {
-	let until = Instant::now() + duration;
-	INTERACTION_UNTIL.update(|current| Some(current.map_or(until, |old| old.max(until))));
-}
-
-pub(crate) fn interaction_active() -> bool {
-	INTERACTION_UNTIL.get().is_some_and(|until| Instant::now() < until)
 }
 
 /// A model publishes state changes; its presentation owns animation frames.
@@ -60,6 +47,7 @@ where
 		})
 	}
 }
+
 impl<T> Render for Presentation<T>
 where
 	T: 'static,
@@ -69,6 +57,30 @@ where
 			.update(cx, |owner, cx| (self.render)(owner, window, cx))
 			.unwrap_or_else(|_| gpui::div().into_any_element())
 	}
+}
+
+struct Activation(bool);
+impl Default for Activation {
+	fn default() -> Self {
+		Self(application_active())
+	}
+}
+
+impl Global for Activation {}
+
+/// Finish a finite user transition even when its visible window is not foreground.
+pub(crate) fn begin_interaction() {
+	begin_interaction_for(Duration::from_millis(400));
+}
+
+pub(crate) fn begin_interaction_for(duration: Duration) {
+	let until = Instant::now() + duration;
+
+	INTERACTION_UNTIL.update(|current| Some(current.map_or(until, |old| old.max(until))));
+}
+
+pub(crate) fn interaction_active() -> bool {
+	INTERACTION_UNTIL.get().is_some_and(|until| Instant::now() < until)
 }
 
 /// Native focus selects the keyboard target, not the cadence of sibling windows.
@@ -81,9 +93,11 @@ where
 	T: 'static,
 {
 	let _ = cx.default_global::<Activation>();
+
 	cx.observe_window_activation(window, |_, _, cx| {
 		let active = application_active();
-		if std::mem::replace(&mut cx.default_global::<Activation>().0, active) != active {
+
+		if mem::replace(&mut cx.default_global::<Activation>().0, active) != active {
 			// App departure and return change every surface's animation policy.
 			cx.refresh_windows();
 		} else {
@@ -93,14 +107,6 @@ where
 	})
 	.detach();
 }
-
-struct Activation(bool);
-impl Default for Activation {
-	fn default() -> Self {
-		Self(application_active())
-	}
-}
-impl gpui::Global for Activation {}
 
 pub(crate) fn application_active() -> bool {
 	#[cfg(all(target_os = "macos", not(test)))]
@@ -179,6 +185,7 @@ mod tests {
 	use gpui::{AppContext as _, Entity, IntoElement, Render};
 
 	struct Motion(Entity<()>);
+
 	struct Counted(Rc<Cell<usize>>);
 	impl Render for Counted {
 		fn render(
@@ -187,9 +194,11 @@ mod tests {
 			_: &mut gpui::Context<Self>,
 		) -> impl IntoElement {
 			self.0.set(self.0.get() + 1);
+
 			gpui::div()
 		}
 	}
+
 	struct Cached(Entity<Counted>);
 	impl Render for Cached {
 		fn render(
@@ -200,6 +209,7 @@ mod tests {
 			self.0.clone().cached(gpui::StyleRefinement::default())
 		}
 	}
+
 	impl Render for Motion {
 		fn render(
 			&mut self,
@@ -241,19 +251,24 @@ mod tests {
 		let mut menu_cx = cx.clone();
 		let (_, main) = cx.add_window_view(|window, cx| {
 			super::observe_activation(window, cx);
+
 			Cached(cx.new(|_| Counted(renders.clone())))
 		});
 		let (_, composer) = composer_cx.add_window_view(|window, cx| {
 			super::observe_activation(window, cx);
+
 			Counted(Rc::new(Cell::new(0)))
 		});
 		let (_, menu) = menu_cx.add_window_view(|window, cx| {
 			super::observe_activation(window, cx);
+
 			Counted(Rc::new(Cell::new(0)))
 		});
+
 		composer.update(|window, _| window.activate_window());
 		main.run_until_parked();
 		main.update(super::draw_current_frame);
+
 		let before = renders.get();
 
 		for _ in 0..4 {
@@ -264,6 +279,7 @@ mod tests {
 			main.run_until_parked();
 			main.update(super::draw_current_frame);
 		}
+
 		assert!(before > 0);
 		assert_eq!(renders.get(), before, "changing the key window must not re-layout history");
 	}

@@ -1,7 +1,6 @@
 //! Review presentation from native instruction reads, children and question state.
+use crate::shell::agent_surface::work_board::{AgentSurface, Row};
 use decodex_protocol::{AgentReviewActivity, AgentTimelineContent, AgentTimelineEntry};
-
-use super::{AgentSurface, Row};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Evidence {
@@ -10,17 +9,13 @@ pub(super) struct Evidence {
 	pub item: String,
 }
 
-pub(super) fn latest(entries: &[AgentTimelineEntry]) -> Option<Evidence> {
-	entries.iter().rev().find_map(|entry| {
-		let AgentTimelineContent::Item { activity: Some(activity), .. } = &entry.content else {
-			return None;
-		};
-		Some(Evidence {
-			step: activity.review.clone()?,
-			turn: activity.turn_id.clone(),
-			item: activity.item_id.clone(),
-		})
-	})
+#[cfg(any(test, feature = "visual-capture"))]
+#[derive(serde::Deserialize)]
+pub(super) struct Capture {
+	pub thread: String,
+	pub expand: Option<String>,
+	pub agents: Vec<decodex_protocol::NativeAgentDto>,
+	pub pages: Vec<decodex_protocol::AgentTimelinePage>,
 }
 
 impl AgentSurface {
@@ -34,6 +29,7 @@ impl AgentSurface {
 				binding.work == row.work && row.thread.as_ref() == Some(&binding.thread)
 			})
 			.and_then(|_| latest(&self.timeline.native.entries));
+
 		current.or_else(|| {
 			self.work_board
 				.briefs
@@ -47,6 +43,7 @@ impl AgentSurface {
 		if !row.native {
 			return None;
 		}
+
 		match self.current_review(row)?.step {
 			AgentReviewActivity::Reviewer { role } => Some(role.replace('_', " ")),
 			_ => None,
@@ -57,6 +54,7 @@ impl AgentSurface {
 		let role = self.reviewer_role(row)?;
 		let mut chars = role.chars();
 		let title: String = chars.next()?.to_uppercase().chain(chars).collect();
+
 		Some(format!("{title} review"))
 	}
 
@@ -66,6 +64,7 @@ impl AgentSurface {
 		if row.native {
 			return None;
 		}
+
 		self.current_review(row)
 	}
 
@@ -95,6 +94,7 @@ impl AgentSurface {
 			.or_else(|| visible.as_ref().map(|(turn, _)| turn.as_str()))
 			.or_else(|| brief.preview.as_ref().map(|preview| preview.turn.as_str()))
 			.or_else(|| brief.outcome.as_ref().map(|(turn, _)| turn.as_str()))?;
+
 		(turn == evidence.turn).then_some(evidence)
 	}
 
@@ -106,6 +106,7 @@ impl AgentSurface {
 			if row.status == "Input needed" {
 				return Some("Needs your answer");
 			}
+
 			return Some(if row.group == 1 {
 				"Reviewing"
 			} else if self
@@ -117,13 +118,16 @@ impl AgentSurface {
 				"Review paused"
 			});
 		}
+
 		let evidence = self.lead_review(row)?;
+
 		if self.graph_question(row).is_some() {
 			return Some("Needs your decision");
 		}
 		if row.group != 1 {
 			return Some("Awaiting next step");
 		}
+
 		let reviewers: Vec<_> = self
 			.native_agents
 			.lists
@@ -142,24 +146,17 @@ impl AgentSurface {
 						})
 			})
 			.collect();
+
 		if reviewers.iter().any(|agent| agent.status == "active") {
 			return Some("Waiting for review");
 		}
+
 		Some(if !reviewers.is_empty() && matches!(evidence.step, AgentReviewActivity::Assess) {
 			"Assessing findings"
 		} else {
 			"Preparing review"
 		})
 	}
-}
-
-#[cfg(any(test, feature = "visual-capture"))]
-#[derive(serde::Deserialize)]
-pub(super) struct Capture {
-	pub thread: String,
-	pub expand: Option<String>,
-	pub agents: Vec<decodex_protocol::NativeAgentDto>,
-	pub pages: Vec<decodex_protocol::AgentTimelinePage>,
 }
 
 #[cfg(any(test, feature = "visual-capture"))]
@@ -173,19 +170,25 @@ impl AgentSurface {
 	) {
 		let data: Capture = serde_json::from_slice(&std::fs::read(path).expect("review capture"))
 			.expect("native review pages");
+
 		self.apply_review_capture(data, cx);
 	}
 
 	pub(super) fn apply_review_capture(&mut self, data: Capture, cx: &mut gpui::Context<Self>) {
 		self.visual_workspace_fixture(cx);
+
 		let snapshot = self.snapshot.as_mut().expect("fixture snapshot");
+
 		snapshot.work_items.retain(|work| work.id == "agent");
 		snapshot.dependencies.clear();
 		snapshot.context_references.clear();
+
 		let work = &mut snapshot.work_items[0];
+
 		work.codex_thread_id = Some(data.thread.clone());
 		work.title = "Review handoff design".into();
 		work.kind = decodex_protocol::AgentWorkKindDto::Manager;
+
 		if let Some(page) = data.pages.iter().find(|page| page.thread_id == data.thread)
 			&& let Some((turn, outcome)) = super::latest_outcome(&page.entries)
 			&& outcome == "inProgress"
@@ -193,23 +196,29 @@ impl AgentSurface {
 			work.active_turn_id = Some(turn);
 			work.dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
 		}
+
 		self.native_agents.lists.clear();
 		self.native_agents.lists.insert("agent".into(), data.agents);
 		self.work_board.briefs.clear();
+
 		self.work_board.collaboration = Default::default();
+
 		let slots = self
 			.factory_rows()
 			.into_iter()
 			.enumerate()
 			.map(|(index, row)| (row.key, index as u32))
 			.collect::<std::collections::BTreeMap<_, _>>();
+
 		*self.snapshot.as_mut().expect("capture snapshot").agent_slots = slots;
+
 		for row in self.factory_rows() {
 			let Some(page) =
 				data.pages.iter().find(|page| Some(&page.thread_id) == row.thread.as_ref())
 			else {
 				continue;
 			};
+
 			self.work_board.briefs.insert(
 				row.key.clone(),
 				super::Brief {
@@ -240,7 +249,9 @@ impl AgentSurface {
 				},
 			);
 		}
+
 		self.work_board.graph = true;
+
 		if let Some(thread) = data.expand
 			&& let Some(evidence) = self
 				.work_board
@@ -252,9 +263,25 @@ impl AgentSurface {
 			self.work_board.reference =
 				super::ReferencePage::Exchange(format!("review:{thread}:{}", evidence.turn));
 		}
+
 		self.workspace.graph_expanded = false;
 		self.workspace.agent_tree_visible = true;
 		self.workspace.agent_panel_width = 320.;
+
 		cx.notify();
 	}
+}
+
+pub(super) fn latest(entries: &[AgentTimelineEntry]) -> Option<Evidence> {
+	entries.iter().rev().find_map(|entry| {
+		let AgentTimelineContent::Item { activity: Some(activity), .. } = &entry.content else {
+			return None;
+		};
+
+		Some(Evidence {
+			step: activity.review.clone()?,
+			turn: activity.turn_id.clone(),
+			item: activity.item_id.clone(),
+		})
+	})
 }

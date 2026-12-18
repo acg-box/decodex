@@ -1,7 +1,6 @@
 //! A character speaks above its head; its stable identity stays at its feet.
 #[path = "agent_relation_rows.rs"] mod information_rows;
 
-use crate::ui_theme::typography;
 use gpui::{
 	AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
 	PathBuilder, RenderOnce, Role, SharedString, Stateful, Window, WindowTextSystem,
@@ -12,11 +11,11 @@ use crate::{
 	shell::agent_surface::work_board::relations::{
 		card,
 		card::{Interaction, Layout, PORTRAIT_HEIGHT, PORTRAIT_WIDTH},
-		mascot::Avatar,
 		stream::{self, Frame, LINE},
+		ui_cloudlet::Avatar,
 	},
 	ui_motion::{self, SmoothControl as _},
-	ui_theme::{self, BLUE, HOVER_FILL, foreground::SECONDARY},
+	ui_theme::{self, BLUE, HOVER_FILL, INFO, foreground::SECONDARY, typography},
 };
 
 #[derive(IntoElement)]
@@ -73,7 +72,7 @@ impl Header {
 				row.child(
 					gpui::div()
 						.text_size(gpui::px(layout.title_size()))
-						.text_color(ui_theme::rgb(ui_theme::INFO))
+						.text_color(ui_theme::rgb(INFO))
 						.child("Review"),
 				)
 			})

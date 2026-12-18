@@ -3,15 +3,16 @@
 use std::{
 	env,
 	path::{Path, PathBuf},
-	thread,
+	thread::Builder,
 };
-use tokio::sync::watch;
 
+use gpui::{App, Global};
+use tokio::sync::watch::{self, Receiver};
+
+use crate::frame_trace;
 use decodex_components::{
 	ComponentStore, InstallProgress, InstalledRuntime, NativePlugins, PluginAction, RuntimeLock,
-	archify_installation, egm_component, install_archify,
 };
-use gpui::{App, Global};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) enum PreparationState {
@@ -28,6 +29,12 @@ pub(crate) enum Action {
 	Reinstall,
 }
 
+pub(crate) enum StartupSetup {
+	Checking,
+	Install(RequiredComponents),
+	Ready,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Snapshot {
 	pub(crate) state: PreparationState,
@@ -36,6 +43,11 @@ pub(crate) struct Snapshot {
 	/// Only the verifier can set Ready or authorize a native action.
 	pub(crate) managed_directory_present: bool,
 	pub(crate) required: Option<RequiredComponents>,
+}
+impl Snapshot {
+	pub(crate) fn workspace_ready(&self) -> bool {
+		self.required.as_ref().is_some_and(RequiredComponents::ready)
+	}
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -46,7 +58,6 @@ pub(crate) struct RequiredComponents {
 	pub(crate) installing: bool,
 	pub(crate) error: Option<String>,
 }
-
 impl RequiredComponents {
 	pub(crate) fn ready(&self) -> bool {
 		self.codex.is_some()
@@ -57,31 +68,12 @@ impl RequiredComponents {
 	}
 }
 
-impl Snapshot {
-	pub(crate) fn workspace_ready(&self) -> bool {
-		self.required.as_ref().is_some_and(RequiredComponents::ready)
-	}
-}
-
-pub(crate) enum StartupSetup {
-	Checking,
-	Install(RequiredComponents),
-	Ready,
-}
-
 #[derive(Clone)]
 pub(crate) struct RuntimePreparation {
 	state: watch::Sender<Snapshot>,
 	requirement: Result<(ComponentStore, RuntimeLock), String>,
 	startup_gate: bool,
 }
-
-impl Default for RuntimePreparation {
-	fn default() -> Self {
-		Self::new(RuntimeLock::embedded().and_then(|lock| Ok((ComponentStore::for_user()?, lock))))
-	}
-}
-
 impl RuntimePreparation {
 	pub(crate) fn new(requirement: Result<(ComponentStore, RuntimeLock), String>) -> Self {
 		Self { state: watch::Sender::new(Default::default()), requirement, startup_gate: false }
@@ -90,7 +82,9 @@ impl RuntimePreparation {
 	/// Inspect the three required components without authorizing any acquisition.
 	pub(crate) fn for_startup() -> Self {
 		let preparation = Self { startup_gate: true, ..Self::default() };
+
 		preparation.run_required(false);
+
 		preparation
 	}
 
@@ -114,7 +108,7 @@ impl RuntimePreparation {
 		self.state.borrow().clone()
 	}
 
-	pub(crate) fn subscribe(&self) -> watch::Receiver<Snapshot> {
+	pub(crate) fn subscribe(&self) -> Receiver<Snapshot> {
 		self.state.subscribe()
 	}
 
@@ -130,34 +124,39 @@ impl RuntimePreparation {
 	pub(crate) fn install_required(&self) {
 		if !self.state.send_if_modified(|snapshot| {
 			let Some(required) = snapshot.required.as_mut() else { return false };
+
 			if required.installing || required.ready() {
 				return false;
 			}
+
 			required.installing = true;
 			required.error = None;
+
 			true
 		}) {
 			return;
 		}
+
 		self.run_required(true);
 	}
 
 	fn run_required(&self, install: bool) {
 		let shared = self.clone();
-		let spawned =
-			thread::Builder::new().name("decodex-required-setup".into()).spawn(move || {
-				let required = match (&shared.requirement, native_codex_home()) {
-					(Ok((store, lock)), Ok(home)) => setup_required(store, lock, &home, install),
-					(Err(error), _) =>
-						RequiredComponents { error: Some(error.clone()), ..Default::default() },
-					(_, Err(error)) =>
-						RequiredComponents { error: Some(error), ..Default::default() },
-				};
-				shared.finish_required(required);
-			});
+		let spawned = Builder::new().name("decodex-required-setup".into()).spawn(move || {
+			let required = match (&shared.requirement, native_codex_home()) {
+				(Ok((store, lock)), Ok(home)) => setup_required(store, lock, &home, install),
+				(Err(error), _) =>
+					RequiredComponents { error: Some(error.clone()), ..Default::default() },
+				(_, Err(error)) => RequiredComponents { error: Some(error), ..Default::default() },
+			};
+
+			shared.finish_required(required);
+		});
+
 		if let Err(error) = spawned {
 			self.state.send_modify(|snapshot| {
 				let required = snapshot.required.get_or_insert_with(RequiredComponents::default);
+
 				required.installing = false;
 				required.error = Some(error.to_string());
 			});
@@ -171,6 +170,7 @@ impl RuntimePreparation {
 				snapshot.action = Some(Action::Reinstall);
 				snapshot.managed_directory_present = true;
 			}
+
 			snapshot.required = Some(required);
 		});
 	}
@@ -193,10 +193,11 @@ impl RuntimePreparation {
 					return Err(error);
 				},
 			};
-
 			let root_metadata = paths.root.symlink_metadata().ok();
+
 			shared.send_modify(|snap| {
 				snap.managed_directory_present = root_metadata.as_ref().is_some_and(|m| m.is_dir());
+
 				snap.action = Some(if action == Action::Reinstall || root_metadata.is_some() {
 					Action::Reinstall
 				} else {
@@ -221,24 +222,27 @@ impl RuntimePreparation {
 			if matches!(snapshot.state, PreparationState::Preparing(_)) {
 				return false;
 			}
+
 			snapshot.state = PreparationState::Preparing(InstallProgress::Waiting);
 			snapshot.action = Some(action);
 			snapshot.managed_directory_present = false;
+
 			true
 		}) {
 			return;
 		}
 
 		let shared = self.clone();
-		let spawned =
-			thread::Builder::new().name("decodex-runtime-setup".into()).spawn(move || {
-				let result = prepare(&mut |progress| {
-					shared.state.send_modify(|snapshot| {
-						snapshot.state = PreparationState::Preparing(progress)
-					});
-				});
-				shared.finish(result);
+		let spawned = Builder::new().name("decodex-runtime-setup".into()).spawn(move || {
+			let result = prepare(&mut |progress| {
+				shared
+					.state
+					.send_modify(|snapshot| snapshot.state = PreparationState::Preparing(progress));
 			});
+
+			shared.finish(result);
+		});
+
 		if let Err(error) = spawned {
 			self.finish(Err(error.to_string()));
 		}
@@ -283,11 +287,12 @@ impl RuntimePreparation {
 	}
 
 	fn finish(&self, result: Result<(), String>) {
-		crate::frame_trace::startup_milestone(if result.is_ok() {
+		frame_trace::startup_milestone(if result.is_ok() {
 			"runtime-preparation-ready"
 		} else {
 			"runtime-preparation-failed"
 		});
+
 		self.state.send_modify(|state| {
 			state.state = match result {
 				Ok(()) => {
@@ -301,69 +306,10 @@ impl RuntimePreparation {
 	}
 }
 
-fn native_codex_home() -> Result<PathBuf, String> {
-	env::var_os("HOME")
-		.filter(|home| !home.is_empty())
-		.map(|home| PathBuf::from(home).join(".codex"))
-		.ok_or_else(|| "Home is unavailable.".into())
-}
-
-fn setup_required(
-	store: &ComponentStore,
-	lock: &RuntimeLock,
-	home: &Path,
-	install: bool,
-) -> RequiredComponents {
-	let mut required = RequiredComponents::default();
-	let mut errors = Vec::new();
-	match resolve_required_runtime(store, lock, install) {
-		Ok(Some(runtime)) => {
-			required.codex = Some(lock.version.clone());
-			if install || home.is_dir() {
-				let native = NativePlugins::new(runtime.executable, home.into());
-				match ensure_egm(&native, install) {
-					Ok(version) => required.egm = version,
-					Err(error) => errors.push(format!("EGM setup failed. {error}")),
-				}
-			}
-		},
-		Ok(None) => {},
-		Err(error) => errors.push(format!("Codex App Server setup failed. {error}")),
+impl Default for RuntimePreparation {
+	fn default() -> Self {
+		Self::new(RuntimeLock::embedded().and_then(|lock| Ok((ComponentStore::for_user()?, lock))))
 	}
-
-	match archify_installation(home) {
-		None if install => match install_archify(home) {
-			Ok(version) => required.archify = Some(version),
-			Err(error) => errors.push(format!("Archify setup failed. {error}")),
-		},
-		version => required.archify = version,
-	}
-	required.error = (!errors.is_empty()).then(|| errors.join("\n"));
-	required
-}
-
-fn resolve_required_runtime(
-	store: &ComponentStore,
-	lock: &RuntimeLock,
-	install: bool,
-) -> Result<Option<InstalledRuntime>, String> {
-	match store.installed(lock) {
-		Ok(None) if install => store.ensure(lock, |_| {}).map(Some),
-		Err(_) if install => store.reinstall(lock, |_| {}).map(Some),
-		result => result,
-	}
-}
-
-fn ensure_egm(native: &NativePlugins, install: bool) -> Result<Option<String>, String> {
-	let component = egm_component();
-	let current = native.apply(&component, PluginAction::Refresh)?;
-	let enabled = current.filter(|plugin| plugin.enabled);
-	let installed = if enabled.is_none() && install {
-		native.apply(&component, PluginAction::Reinstall)?
-	} else {
-		enabled
-	};
-	Ok(installed.map(|plugin| plugin.version))
 }
 
 struct PreparationGlobal(RuntimePreparation);
@@ -381,10 +327,80 @@ pub(crate) fn shared(cx: &mut App) -> RuntimePreparation {
 	cx.global::<PreparationGlobal>().0.clone()
 }
 
+fn native_codex_home() -> Result<PathBuf, String> {
+	env::var_os("HOME")
+		.filter(|home| !home.is_empty())
+		.map(|home| PathBuf::from(home).join(".codex"))
+		.ok_or_else(|| "Home is unavailable.".into())
+}
+
+fn setup_required(
+	store: &ComponentStore,
+	lock: &RuntimeLock,
+	home: &Path,
+	install: bool,
+) -> RequiredComponents {
+	let mut required = RequiredComponents::default();
+	let mut errors = Vec::new();
+
+	match resolve_required_runtime(store, lock, install) {
+		Ok(Some(runtime)) => {
+			required.codex = Some(lock.version.clone());
+
+			if install || home.is_dir() {
+				let native = NativePlugins::new(runtime.executable, home.into());
+
+				match ensure_egm(&native, install) {
+					Ok(version) => required.egm = version,
+					Err(error) => errors.push(format!("EGM setup failed. {error}")),
+				}
+			}
+		},
+		Ok(None) => {},
+		Err(error) => errors.push(format!("Codex App Server setup failed. {error}")),
+	}
+	match decodex_components::archify_installation(home) {
+		None if install => match decodex_components::install_archify(home) {
+			Ok(version) => required.archify = Some(version),
+			Err(error) => errors.push(format!("Archify setup failed. {error}")),
+		},
+		version => required.archify = version,
+	}
+
+	required.error = (!errors.is_empty()).then(|| errors.join("\n"));
+
+	required
+}
+
+fn resolve_required_runtime(
+	store: &ComponentStore,
+	lock: &RuntimeLock,
+	install: bool,
+) -> Result<Option<InstalledRuntime>, String> {
+	match store.installed(lock) {
+		Ok(None) if install => store.ensure(lock, |_| {}).map(Some),
+		Err(_) if install => store.reinstall(lock, |_| {}).map(Some),
+		result => result,
+	}
+}
+
+fn ensure_egm(native: &NativePlugins, install: bool) -> Result<Option<String>, String> {
+	let component = decodex_components::egm_component();
+	let current = native.apply(&component, PluginAction::Refresh)?;
+	let enabled = current.filter(|plugin| plugin.enabled);
+	let installed = if enabled.is_none() && install {
+		native.apply(&component, PluginAction::Reinstall)?
+	} else {
+		enabled
+	};
+
+	Ok(installed.map(|plugin| plugin.version))
+}
+
 #[cfg(test)]
 mod tests {
 	use std::{
-		fs,
+		env, fs,
 		sync::{
 			Arc,
 			atomic::{AtomicUsize, Ordering},
@@ -394,9 +410,8 @@ mod tests {
 		time::Duration,
 	};
 
-	use super::{
-		Action, PreparationState, RequiredComponents, RuntimePreparation, resolve_required_runtime,
-		setup_required,
+	use crate::component_runtime::{
+		self, Action, PreparationState, RequiredComponents, RuntimePreparation,
 	};
 	use decodex_components::{ComponentStore, RuntimeLock};
 
@@ -407,7 +422,7 @@ mod tests {
 		let home = temporary.path().join(".codex");
 		let store = ComponentStore::new(root.clone());
 		let lock = RuntimeLock::embedded().expect("runtime pin");
-		let required = setup_required(&store, &lock, &home, false);
+		let required = component_runtime::setup_required(&store, &lock, &home, false);
 
 		assert_eq!(required, RequiredComponents::default());
 		assert!(!root.exists());
@@ -418,8 +433,7 @@ mod tests {
 	#[ignore = "requires the qualified native artifact directory in DECODEX_TEST_COMPONENT_ARTIFACT"]
 	fn first_install_prepares_an_empty_isolated_store_from_the_qualified_artifact() {
 		let artifact = std::path::PathBuf::from(
-			std::env::var_os("DECODEX_TEST_COMPONENT_ARTIFACT")
-				.expect("qualified artifact directory"),
+			env::var_os("DECODEX_TEST_COMPONENT_ARTIFACT").expect("qualified artifact directory"),
 		);
 		let temporary = tempfile::tempdir().expect("isolated component root");
 		let store = ComponentStore::new(temporary.path().join("components"));
@@ -435,6 +449,7 @@ mod tests {
 
 		fs::create_dir_all(&directory).expect("private artifact cache");
 		fs::copy(artifact.join("artifact.json"), directory.join("artifact.json")).expect("receipt");
+
 		let digest = &resolved.targets[platform].sha256;
 
 		fs::copy(
@@ -442,7 +457,9 @@ mod tests {
 			directory.join(format!("{digest}.tar.gz")),
 		)
 		.expect("qualified archive");
+
 		assert!(store.installed(&lock).expect("empty store").is_none());
+
 		let preparation = RuntimePreparation {
 			state: tokio::sync::watch::Sender::new(Default::default()),
 			requirement: Ok((store.clone(), lock.clone())),
@@ -450,6 +467,7 @@ mod tests {
 		};
 
 		preparation.prepare();
+
 		let deadline = std::time::Instant::now() + Duration::from_secs(120);
 
 		loop {
@@ -458,7 +476,8 @@ mod tests {
 				PreparationState::Failed(error) => panic!("first install failed: {error}"),
 				_ => {
 					assert!(std::time::Instant::now() < deadline, "first install completes");
-					std::thread::sleep(Duration::from_millis(20));
+
+					thread::sleep(Duration::from_millis(20));
 				},
 			}
 		}
@@ -479,13 +498,15 @@ mod tests {
 		fs::write(&installed.executable, "damaged").expect("damaged private runtime");
 
 		assert!(
-			resolve_required_runtime(&store, &lock, false).is_err(),
+			component_runtime::resolve_required_runtime(&store, &lock, false).is_err(),
 			"startup must not silently repair a runtime"
 		);
 		assert_eq!(fs::read(&installed.executable).unwrap(), b"damaged");
-
-		assert!(resolve_required_runtime(&store, &lock, true).expect("explicit repair").is_some());
-
+		assert!(
+			component_runtime::resolve_required_runtime(&store, &lock, true)
+				.expect("explicit repair")
+				.is_some()
+		);
 		assert!(store.installed(&lock).expect("repaired installation").is_some());
 
 		fs::write(directory.join(format!("{digest}.tar.gz")), "incomplete").unwrap();
@@ -540,6 +561,7 @@ mod tests {
 			Ok(())
 		});
 		completed.recv_timeout(Duration::from_secs(2)).expect("retry starts");
+
 		let deadline = std::time::Instant::now() + Duration::from_secs(2);
 
 		while preparation.snapshot().state != PreparationState::Ready {

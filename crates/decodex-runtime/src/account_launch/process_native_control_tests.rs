@@ -29,7 +29,7 @@ impl CredentialVault for SyntheticVault {
 	) -> Result<AccountIdentity, CredentialVaultError> {
 		assert_eq!(account_id, &self.0);
 
-		let claims = serde_json::json!({"email":"fixture@example.test","exp":4102444800_u64,
+		let claims = serde_json::json!({"email":"fixture@example.test","exp":4_102_444_800_u64,
 			"https://api.openai.com/auth":{"chatgpt_account_id":"workspace-fixture",
 			"chatgpt_user_id":"user-fixture","chatgpt_plan_type":"team"}});
 		let token = format!(

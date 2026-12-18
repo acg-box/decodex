@@ -1,5 +1,4 @@
 //! Theme previews share the Settings page's single scroll area.
-use crate::ui_theme::typography;
 use gpui::{
 	Bounds, Context, Corners, Div, FontWeight, IntoElement, KeyDownEvent, Role, SharedString,
 	Stateful,
@@ -15,7 +14,7 @@ use crate::{
 	ui_theme::{
 		self, ACCENT, CANVAS, COMPOSER_MATERIAL, CONTENT_MATERIAL, ColorScheme, ColorTheme,
 		HOVER_FILL, MESSAGE_MATERIAL, PRESSED_FILL, PRIMARY_FILL, SELECTED_BORDER, SELECTED_FILL,
-		SIDEBAR_MATERIAL, TEXT, TEXT_MUTED,
+		SIDEBAR_MATERIAL, TEXT, TEXT_MUTED, appearance::Theme, typography,
 	},
 };
 
@@ -103,7 +102,7 @@ impl SettingsSurface {
 }
 
 fn preview(theme: ColorTheme) -> impl IntoElement {
-	let colors = ColorScheme::new(ui_theme::appearance::Theme::current(), theme);
+	let colors = ColorScheme::new(Theme::current(), theme);
 
 	gpui::canvas(
 		|_, _, _| (),
@@ -176,13 +175,20 @@ fn preview(theme: ColorTheme) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use gpui::{TestAppContext, VisualTestContext};
+
 	use crate::{
 		desktop_settings::DesktopSettingsController,
-		settings_surface::SettingsCategory,
+		settings_surface::{
+			SettingsCategory,
+			themes::{
+				CANVAS, COMPOSER_MATERIAL, ColorScheme, ColorTheme, SELECTED_BORDER, SELECTED_FILL,
+				SIDEBAR_MATERIAL, SettingsSurface, ui_theme,
+			},
+		},
+		ui_frame,
 		ui_theme::appearance::{Appearance, Theme},
 	};
-	use gpui::{TestAppContext, VisualTestContext};
 
 	fn assert_painted_card(
 		visual: &mut VisualTestContext,
@@ -191,15 +197,20 @@ mod tests {
 		selected: bool,
 	) {
 		let bounds = visual.debug_bounds(id).expect("visible theme card");
+
 		visual.update(|window, cx| {
-			crate::ui_frame::draw_frame(window, cx);
+			ui_frame::draw_frame(window, cx);
+
 			let quads = window.painted_quads();
 			let card = bounds.scale(window.scale_factor());
 			let label = gpui::point(bounds.center().x, bounds.bottom() - gpui::px(5.))
 				.scale(window.scale_factor());
+
 			assert!(!quads.iter().any(|q| q.bounds.contains(&label)
 				&& q.background == ui_theme::rgba(SELECTED_FILL).into()));
+
 			let outline = gpui::Hsla::from(ui_theme::rgba(SELECTED_BORDER));
+
 			assert_eq!(
 				quads
 					.iter()
@@ -207,10 +218,12 @@ mod tests {
 				selected,
 				"{id}"
 			);
+
 			for color in
 				[colors.rgb(CANVAS), colors.rgba(SIDEBAR_MATERIAL), colors.rgba(COMPOSER_MATERIAL)]
 			{
 				let fill = color.into();
+
 				assert!(
 					quads.iter().any(|q| card.contains(&q.bounds.center()) && q.background == fill),
 					"{id} must paint its own palette color {color:?}"
@@ -224,12 +237,17 @@ mod tests {
 		let (_, visual) = cx.add_window_view(|_, cx| {
 			ColorTheme::Decodex.apply(cx);
 			Appearance::Light.apply(cx);
+
 			let mut settings = SettingsSurface::new(DesktopSettingsController::production(), cx);
+
 			settings.category = SettingsCategory::Appearance;
+
 			settings
 		});
+
 		visual.simulate_resize(gpui::size(gpui::px(820.), gpui::px(900.)));
 		visual.update(crate::ui_frame::draw_frame);
+
 		let assert_cards = |visual: &mut VisualTestContext, appearance, selected| {
 			for family in [ColorTheme::Decodex, ColorTheme::Dracula] {
 				assert_painted_card(
@@ -240,10 +258,14 @@ mod tests {
 				);
 			}
 		};
+
 		assert_cards(visual, Theme::Light, ColorTheme::Decodex);
+
 		let button = visual.debug_bounds(ColorTheme::Dracula.id()).unwrap();
+
 		visual.simulate_click(button.center(), Default::default());
 		visual.simulate_mouse_move(Default::default(), None, Default::default());
+
 		assert_cards(visual, Theme::Light, ColorTheme::Dracula);
 
 		// GPUI’s test platform reports a light system appearance.
@@ -251,6 +273,7 @@ mod tests {
 			[(Appearance::Dark, Theme::Dark), (Appearance::System, Theme::Light)]
 		{
 			visual.update(|_, cx| appearance.apply(cx));
+
 			assert_cards(visual, expected, ColorTheme::Dracula);
 		}
 	}

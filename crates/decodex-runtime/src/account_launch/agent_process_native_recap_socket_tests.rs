@@ -1,8 +1,9 @@
 //! Real local socket, Agent host and installed Codex; only the model provider is synthetic.
+#[path = "agent_process_native_desktop_controls.rs"] pub(super) mod desktop_controls;
+
 #[path = "agent_process_native_account_rotation_tests.rs"] mod account_rotation;
 #[path = "agent_process_native_active_shutdown_tests.rs"] mod active_shutdown;
 #[path = "agent_process_native_desktop_acceptance.rs"] mod desktop;
-#[path = "agent_process_native_desktop_controls.rs"] pub(super) mod desktop_controls;
 #[path = "agent_process_native_fork_tests.rs"] mod fork;
 #[path = "agent_process_native_media_socket_tests.rs"] mod media;
 #[path = "agent_process_native_recap_reply_proxy.rs"] mod reply_proxy;
@@ -20,33 +21,58 @@ use std::{
 };
 
 use futures_util::FutureExt as _;
-use tokio::{net::TcpListener, process::Command, task, time};
+use tempfile::TempDir;
+use tokio::{
+	net::TcpListener,
+	process::Command,
+	task::{self, JoinHandle},
+	time,
+};
 
 use crate::{
-	ProtocolServer, ServerConfig,
+	AgentConfig, AgentCoordinator, ProtocolServer, ServerConfig,
 	account_launch::{
 		AttestedAppServerProfile,
 		agent_process::native_tests::{
-			cold_settings,
+			NativeSession, cold_settings,
 			cold_settings::{
 				AccountId, AccountService, Arc, ConversationRuntime, DecodexRoot, Duration,
-				NoRefresh, Ordering, SqliteCredentialStore, SqliteStore, effort, submit,
+				NoRefresh, Ordering, QuotaFault, SqliteCredentialStore, SqliteStore, effort,
+				submit,
 			},
 		},
+		process::{native_control_tests, tests},
 	},
 };
-use decodex_codex::app_server_client::AppServerClient;
-use decodex_core::{AccountQuotaWindow, LocalTrustPolicy};
-use decodex_database::AgentVoiceCall;
+use decodex_codex::app_server_client::{AppServerClient, ThreadArchiveState};
+use decodex_core::{AccountQuotaWindow, LocalTrustPolicy, work::ThreadRegistration};
+use decodex_database::{AgentVoiceCall, EnqueueAgentEvent};
 use decodex_protocol::{
-	AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto,
-	AgentExecutionOverrides, AgentSnapshotResult, AgentStartDto, AgentTimelineContent,
-	AgentTimelineResult, ClientProfile, ConversationModel, ConversationReasoningEffort,
-	ConversationWorkingDirectory, EntityId, HistoryText, IdempotencyKey, LocalTransportAuthority,
-	PermissionMode, PromptDraft, PromptEditStatus, PromptInputSend, PromptInputSendIdentity,
-	PromptInputUpload, ServerId, TaskRecapPhase, WireText,
+	AgentAccountQuotaRecovery, AgentActionDto, AgentClient, AgentCommandResponse,
+	AgentDispatchStateDto, AgentExecutionOverrides, AgentSnapshotResult, AgentStartDto,
+	AgentTimelineContent, AgentTimelineResult, AppServerCapability, ClientProfile,
+	CodexDiagnosticIssue, CommandError, ConversationModel, ConversationReasoningEffort,
+	ConversationWorkingDirectory, DoctorClient, DoctorComponent, DoctorStatus, EntityId,
+	HistoryText, IdempotencyKey, LocalTransportAuthority, NativeProcessDiagnostics, PermissionMode,
+	PromptDraft, PromptEditStatus, PromptInputSend, PromptInputSendIdentity, PromptInputUpload,
+	ServerId, TaskRecapPhase, WireText,
 };
 use reply_proxy::Proxy;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scenario {
+	Diagnostics,
+	Recap,
+	Rotation,
+	Registration,
+	CatalogManagement,
+}
+
+pub(super) fn fixture_working_directory() -> PathBuf {
+	// Account/config fixtures stay temporary. Execution authority follows the OS account,
+	// so every service mode uses the owned checkout instead of the overridden HOME.
+	env::current_dir().expect("owned test checkout")
+}
 
 fn prepare_service_client(root: &DecodexRoot) -> AgentClient {
 	let uid = unsafe { libc::geteuid() };
@@ -125,111 +151,6 @@ fn start_recap_parent(work: &EntityId, directory: &Path, account: &AccountId) ->
 	})
 }
 
-pub(super) fn fixture_working_directory() -> PathBuf {
-	// Account/config fixtures stay temporary. Execution authority follows the OS account,
-	// so every service mode uses the owned checkout instead of the overridden HOME.
-	env::current_dir().expect("owned test checkout")
-}
-
-#[tokio::test]
-async fn public_workspace_reports_unverified_quota_without_launching_agent() {
-	use crate::{AgentConfig, AgentCoordinator, account_launch::process::tests};
-	use decodex_protocol::AgentAccountQuotaRecovery;
-
-	let temp = tempfile::tempdir().expect("temporary workspace");
-	let home = temp.path().canonicalize().expect("fixture home");
-	let root = DecodexRoot::new(home.join("product")).expect("fixture product root");
-	root.paths().ensure_layout().expect("private layout");
-	let store = SqliteStore::open(&root.paths()).expect("workspace store");
-	let accounts = Arc::new(AccountService::new(
-		store.clone(),
-		Arc::new(SqliteCredentialStore::new(store.clone())),
-		Arc::new(NoRefresh),
-	));
-	let account = cold_settings::enroll(&store, &accounts, &home).await;
-	let config = AgentConfig::new(
-		"fixture-model".into(),
-		"medium".into(),
-		home.to_str().expect("fixture directory").into(),
-	);
-	let mut settings = serde_json::to_value(config).expect("saved Agent settings");
-	settings["account_id"] = serde_json::json!(account.as_str());
-
-	AgentCoordinator::reserve_root(&store, "agent", "Saved Agent").await.expect("reserve Agent");
-	store.bind_agent_root_settings("agent", &settings.to_string()).await.expect("persist settings");
-	store
-		.bind_agent_thread("agent".into(), "unconfirmed-thread".into())
-		.await
-		.expect("bind thread");
-
-	let profile = tests::ordinary_runtime_fixture_profile(&home);
-	accounts
-		.attest_callback_capability(profile.account_callback_attestation())
-		.await
-		.expect("fixture callback");
-	let runtime = cold_settings::runtime(&root, &store, accounts, profile).await;
-	let authority = LocalTransportAuthority::new(
-		root.paths(),
-		LocalTrustPolicy::SameUid,
-		Some(unsafe { libc::geteuid() }),
-	)
-	.expect("same-UID authority");
-	let client = prepare_service_client(&root);
-	let server_id =
-		ServerId::new("20000000-0000-4000-8000-000000000001").expect("fixture server ID");
-	let app = submit::application_for_server(&runtime, &store, &home, server_id.clone());
-	let mut server = ProtocolServer::new(server_id, app, ServerConfig::default())
-		.bind(authority)
-		.await
-		.expect("public local server");
-
-	let result = time::timeout(Duration::from_secs(3), async {
-		loop {
-			let result = client.query().await.expect("public workspace query");
-			if !matches!(&result, AgentSnapshotResult::Available(snapshot) if snapshot.connection_initializing) {
-				break result;
-			}
-			time::sleep(Duration::from_millis(10)).await;
-		}
-	})
-	.await
-	.expect("bounded workspace startup");
-
-	assert_eq!(
-		result,
-		AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable)
-	);
-	assert!(runtime.agent_catalog_client().is_none());
-	assert!(store.read_agent_process_binding("agent").await.expect("binding").is_none());
-	assert!(server.shutdown().await.expect("service shutdown").is_success());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "run alone with isolated HOME, DECODEX_TEST_ACCOUNT_HOME and DECODEX_TEST_CODEX_BINARY"]
-async fn installed_recap_public_socket_preserves_parent_and_exact_request_identity() {
-	let home = isolated_home();
-
-	let seconds = if env::var_os("DECODEX_TEST_DESKTOP_BACKGROUND_RECAP").is_some() {
-		2_520
-	} else if env::var_os("DECODEX_TEST_DESKTOP_APP").is_some() {
-		1_260
-	} else {
-		90
-	};
-
-	time::timeout(Duration::from_secs(seconds), qualify(&home, Scenario::Recap))
-		.await
-		.expect("bounded real service fixture");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires isolated HOME and the pinned Codex runtime"]
-async fn installed_diagnostics_with_saved_history_checks_read_only_capabilities() {
-	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::Diagnostics))
-		.await
-		.expect("bounded live diagnostics fixture");
-}
-
 fn isolated_home() -> PathBuf {
 	let home = PathBuf::from(env::var_os("DECODEX_TEST_ACCOUNT_HOME").expect("isolated home"))
 		.canonicalize()
@@ -245,50 +166,9 @@ fn isolated_home() -> PathBuf {
 	home
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires isolated HOME and the pinned Codex runtime"]
-async fn first_offline_registration_attaches_without_starting_a_turn() {
-	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::Registration))
-		.await
-		.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires isolated HOME and the pinned Codex runtime"]
-async fn manage_unclaimed_catalog_threads_through_the_public_service() {
-	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::CatalogManagement))
-		.await
-		.unwrap();
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Scenario {
-	Diagnostics,
-	Recap,
-	Rotation,
-	Registration,
-	CatalogManagement,
-}
-
-async fn observe_fixture_quota(accounts: &AccountService, account: &AccountId) {
-	let observed =
-		SystemTime::now().duration_since(UNIX_EPOCH).expect("fixture clock").as_micros() as i64;
-
-	for minutes in [300, 10_080] {
-		accounts
-			.observe_quota(
-				account,
-				AccountQuotaWindow::new(minutes, 0, observed + 3_600_000_000)
-					.expect("synthetic available quota"),
-				observed,
-			)
-			.await
-			.expect("fresh fixture quota");
-	}
-}
-
-fn prepare_native_configuration(native_home: &Path, address: std::net::SocketAddr) {
+fn prepare_native_configuration(native_home: &Path, address: SocketAddr) {
 	write_native_configuration(native_home, address);
+
 	if desktop_controls::enabled() {
 		desktop_controls::configure(native_home);
 	}
@@ -297,6 +177,7 @@ fn prepare_native_configuration(native_home: &Path, address: std::net::SocketAdd
 	{
 		let path = native_home.join("config.toml");
 		let current = fs::read_to_string(&path).expect("isolated native configuration");
+
 		fs::write(path, format!("thread_unload_delay_secs=0\n{current}"))
 			.expect("immediate idle unload for desktop rehearsal");
 	}
@@ -319,6 +200,141 @@ fn local_authority(root: &DecodexRoot) -> LocalTransportAuthority {
 	.expect("same-UID authority")
 }
 
+#[tokio::test]
+async fn public_workspace_reports_unverified_quota_without_launching_agent() {
+	let temp = tempfile::tempdir().expect("temporary workspace");
+	let home = temp.path().canonicalize().expect("fixture home");
+	let root = DecodexRoot::new(home.join("product")).expect("fixture product root");
+
+	root.paths().ensure_layout().expect("private layout");
+
+	let store = SqliteStore::open(&root.paths()).expect("workspace store");
+	let accounts = Arc::new(AccountService::new(
+		store.clone(),
+		Arc::new(SqliteCredentialStore::new(store.clone())),
+		Arc::new(NoRefresh),
+	));
+	let account = cold_settings::enroll(&store, &accounts, &home).await;
+	let config = AgentConfig::new(
+		"fixture-model".into(),
+		"medium".into(),
+		home.to_str().expect("fixture directory").into(),
+	);
+	let mut settings = serde_json::to_value(config).expect("saved Agent settings");
+
+	settings["account_id"] = serde_json::json!(account.as_str());
+
+	AgentCoordinator::reserve_root(&store, "agent", "Saved Agent").await.expect("reserve Agent");
+
+	store.bind_agent_root_settings("agent", &settings.to_string()).await.expect("persist settings");
+	store
+		.bind_agent_thread("agent".into(), "unconfirmed-thread".into())
+		.await
+		.expect("bind thread");
+
+	let profile = tests::ordinary_runtime_fixture_profile(&home);
+
+	accounts
+		.attest_callback_capability(profile.account_callback_attestation())
+		.await
+		.expect("fixture callback");
+
+	let runtime = cold_settings::runtime(&root, &store, accounts, profile).await;
+	let authority = LocalTransportAuthority::new(
+		root.paths(),
+		LocalTrustPolicy::SameUid,
+		Some(unsafe { libc::geteuid() }),
+	)
+	.expect("same-UID authority");
+	let client = prepare_service_client(&root);
+	let server_id =
+		ServerId::new("20000000-0000-4000-8000-000000000001").expect("fixture server ID");
+	let app = submit::application_for_server(&runtime, &store, &home, server_id.clone());
+	let mut server = ProtocolServer::new(server_id, app, ServerConfig::default())
+		.bind(authority)
+		.await
+		.expect("public local server");
+	let result = time::timeout(Duration::from_secs(3), async {
+		loop {
+			let result = client.query().await.expect("public workspace query");
+
+			if !matches!(&result, AgentSnapshotResult::Available(snapshot) if snapshot.connection_initializing) {
+				break result;
+			}
+
+			time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("bounded workspace startup");
+
+	assert_eq!(
+		result,
+		AgentSnapshotResult::AccountQuotaRecovery(AgentAccountQuotaRecovery::Unavailable)
+	);
+	assert!(runtime.agent_catalog_client().is_none());
+	assert!(store.read_agent_process_binding("agent").await.expect("binding").is_none());
+	assert!(server.shutdown().await.expect("service shutdown").is_success());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run alone with isolated HOME, DECODEX_TEST_ACCOUNT_HOME and DECODEX_TEST_CODEX_BINARY"]
+async fn installed_recap_public_socket_preserves_parent_and_exact_request_identity() {
+	let home = isolated_home();
+	let seconds = if env::var_os("DECODEX_TEST_DESKTOP_BACKGROUND_RECAP").is_some() {
+		2_520
+	} else if env::var_os("DECODEX_TEST_DESKTOP_APP").is_some() {
+		1_260
+	} else {
+		90
+	};
+
+	time::timeout(Duration::from_secs(seconds), qualify(&home, Scenario::Recap))
+		.await
+		.expect("bounded real service fixture");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires isolated HOME and the pinned Codex runtime"]
+async fn installed_diagnostics_with_saved_history_checks_read_only_capabilities() {
+	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::Diagnostics))
+		.await
+		.expect("bounded live diagnostics fixture");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires isolated HOME and the pinned Codex runtime"]
+async fn first_offline_registration_attaches_without_starting_a_turn() {
+	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::Registration))
+		.await
+		.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires isolated HOME and the pinned Codex runtime"]
+async fn manage_unclaimed_catalog_threads_through_the_public_service() {
+	time::timeout(Duration::from_secs(90), qualify(&isolated_home(), Scenario::CatalogManagement))
+		.await
+		.unwrap();
+}
+
+async fn observe_fixture_quota(accounts: &AccountService, account: &AccountId) {
+	let observed =
+		SystemTime::now().duration_since(UNIX_EPOCH).expect("fixture clock").as_micros() as i64;
+
+	for minutes in [300, 10_080] {
+		accounts
+			.observe_quota(
+				account,
+				AccountQuotaWindow::new(minutes, 0, observed + 3_600_000_000)
+					.expect("synthetic available quota"),
+				observed,
+			)
+			.await
+			.expect("fresh fixture quota");
+	}
+}
+
 async fn fixture_profile(
 	directory: PathBuf,
 	interactive: bool,
@@ -328,9 +344,8 @@ async fn fixture_profile(
 		if interactive || matches!(mode, Scenario::Registration | Scenario::CatalogManagement) {
 			let binary = env::var_os("DECODEX_TEST_CODEX_BINARY")
 				.expect("explicit desktop rehearsal executable");
-			Ok(crate::account_launch::process::native_control_tests::attested_profile(
-				&binary, &directory,
-			))
+
+			Ok(native_control_tests::attested_profile(&binary, &directory))
 		} else {
 			AttestedAppServerProfile::attest(directory, Duration::from_secs(15))
 		}
@@ -344,7 +359,7 @@ async fn record_legacy_attention(store: &SqliteStore) {
 	// A previous release recorded this diagnostic before the empty Assistant
 	// received input. Reopen the same database with a fresh host and process.
 	store
-		.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+		.enqueue_agent_event(EnqueueAgentEvent {
 			source_event_id: serde_json::json!([
 				"agent_host",
 				"idle-assistant",
@@ -370,10 +385,12 @@ async fn verify_registration_restart(
 ) {
 	let restarted_store = SqliteStore::open(&root.paths()).expect("reopen product database");
 	let restarted_accounts = fixture_accounts(&restarted_store);
+
 	restarted_accounts
 		.attest_callback_capability(profile.account_callback_attestation())
 		.await
 		.expect("register the callback capability");
+
 	let restarted =
 		cold_settings::runtime(root, &restarted_store, restarted_accounts, profile).await;
 	let app = submit::application_for_server(&restarted, &restarted_store, home, server_id.clone());
@@ -381,7 +398,9 @@ async fn verify_registration_restart(
 		.bind(local_authority(root))
 		.await
 		.expect("bind restarted agent server");
+
 	check_registered_ready(client, thread).await;
+
 	assert_eq!(requests.load(Ordering::Acquire), 1, "restart cannot dispatch a new turn");
 	assert!(server.shutdown().await.expect("shut down restarted server").is_success());
 }
@@ -394,25 +413,8 @@ async fn qualify(home: &Path, mode: Scenario) {
 
 	fs::create_dir(&native_home).expect("fixture native home");
 
-	let listener = TcpListener::bind("127.0.0.1:0").await.expect("loopback provider");
-	let address = listener.local_addr().expect("loopback address");
-	let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-	let metadata = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-	let quota_fault = rotation.then(|| Arc::new(cold_settings::QuotaFault::default()));
-	let backend = tokio::spawn(cold_settings::serve_with_quota_fault(
-		listener,
-		requests.clone(),
-		metadata,
-		(!rotation).then_some(if interactive || diagnostics {
-			"Isolated desktop acceptance. Reply briefly."
-		} else {
-			"Spoken fixture correction"
-		}),
-		quota_fault.clone(),
-	));
-
-	prepare_native_configuration(&native_home, address);
-
+	let (requests, quota_fault, backend) =
+		start_test_backend(rotation, interactive, diagnostics, native_home).await;
 	let root = DecodexRoot::new(home.join(if interactive { ".decodex" } else { "product" }))
 		.expect("fixture root");
 
@@ -485,6 +487,7 @@ async fn qualify(home: &Path, mode: Scenario) {
 				} else {
 					check(&client, &runtime, &store, home, &account, &requests).await;
 				}
+
 				None
 			},
 		))
@@ -499,6 +502,7 @@ async fn qualify(home: &Path, mode: Scenario) {
 		verify_registration_restart(home, &root, profile, server_id, &client, thread, &requests)
 			.await;
 	}
+
 	if !diagnostics {
 		active_shutdown::verify(home, &requests).await;
 	}
@@ -512,17 +516,40 @@ async fn qualify(home: &Path, mode: Scenario) {
 	outcome.expect("fixture assertions").expect("bounded command checks");
 }
 
+async fn start_test_backend(
+	rotation: bool,
+	interactive: bool,
+	diagnostics: bool,
+	native_home: PathBuf,
+) -> (Arc<std::sync::atomic::AtomicUsize>, Option<Arc<QuotaFault>>, JoinHandle<()>) {
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("loopback provider");
+	let address = listener.local_addr().expect("loopback address");
+	let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let metadata = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let quota_fault = rotation.then(|| Arc::new(QuotaFault::default()));
+	let backend = tokio::spawn(cold_settings::serve_with_quota_fault(
+		listener,
+		requests.clone(),
+		metadata,
+		(!rotation).then_some(if interactive || diagnostics {
+			"Isolated desktop acceptance. Reply briefly."
+		} else {
+			"Spoken fixture correction"
+		}),
+		quota_fault.clone(),
+	));
+
+	prepare_native_configuration(&native_home, address);
+
+	(requests, quota_fault, backend)
+}
+
 async fn check_diagnostics(
 	client: &AgentClient,
 	root: &DecodexRoot,
 	account: &AccountId,
 	requests: &std::sync::atomic::AtomicUsize,
 ) {
-	use decodex_protocol::{
-		AppServerCapability, CodexDiagnosticIssue, DoctorClient, DoctorComponent, DoctorStatus,
-		NativeProcessDiagnostics,
-	};
-
 	let profile = ClientProfile::load(root.as_path(), None).expect("isolated diagnostics profile");
 	let doctor = DoctorClient::new(profile);
 	let idle = doctor.query().await.expect("idle real service report");
@@ -531,10 +558,13 @@ async fn check_diagnostics(
 	assert_eq!(requests.load(Ordering::Acquire), 0);
 
 	desktop::seed_history(client, account).await;
+
 	assert_eq!(requests.load(Ordering::Acquire), 1);
 
 	let report = doctor.query().await.expect("active real service report");
+
 	assert!(matches!(report.native_process(), Some(NativeProcessDiagnostics::Available { .. })));
+
 	for capability in AppServerCapability::ALL {
 		let check = report
 			.check(DoctorComponent::AppServerCapability(capability))
@@ -550,6 +580,7 @@ async fn check_diagnostics(
 			assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
 			assert_eq!(check.codex_issue, None, "{check:?}");
 		}
+
 		println!("{}", serde_json::to_string(check).expect("typed redacted diagnostic outcome"));
 	}
 
@@ -557,57 +588,70 @@ async fn check_diagnostics(
 }
 
 async fn check_catalog_management(client: &AgentClient, home: &Path) {
-	use crate::account_launch::agent_process::native_tests::NativeSession;
-	use decodex_codex::app_server_client::ThreadArchiveState;
 	let native_home = home.join(".codex");
 	let config = native_home.join("config.toml");
 	let original = fs::read_to_string(&config).expect("read catalog configuration");
+
 	fs::write(&config, original.replace("requires_openai_auth=true", "requires_openai_auth=false"))
 		.expect("disable provider authentication for the fixture");
+
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 	let directory = fixture_working_directory();
 	let archive = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
 	let delete = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
+
 	fs::write(config, original).expect("restore catalog configuration");
+
 	let observer = NativeSession::start(&binary, &native_home);
 	let archive_id = EntityId::new(&archive).expect("archive thread ID");
 	let delete_id = EntityId::new(&delete).expect("delete thread ID");
+
 	accepted(
 		client,
 		AgentActionDto::ArchiveNativeThread { thread_id: archive_id.clone() },
 		"catalog-archive",
 	)
 	.await;
+
 	assert_eq!(
 		observer.client.thread_archive_state(&archive).await.expect("check archive status"),
 		ThreadArchiveState::Archived
 	);
+
 	accepted(client, AgentActionDto::DeleteNativeThread { thread_id: delete_id }, "catalog-delete")
 		.await;
+
 	assert!(
 		observer.client.archived_thread_absent(&delete).await.expect("check removal from archive")
 	);
+
 	let page = client
 		.native_threads(None, None)
 		.await
 		.expect("query native threads")
 		.expect("native thread catalog");
+
 	assert!(page.threads.iter().all(|t| t.thread_id != archive && t.thread_id != delete));
+
 	let AgentSnapshotResult::Available(s) = client.query().await.expect("query agent workspace")
 	else {
 		panic!("snapshot unavailable")
 	};
+
 	assert!(s.work_items.is_empty(), "management must not adopt any conversation");
+
 	observer.client.thread_unarchive(&archive).await.expect("restore archived thread");
+
 	accepted(
 		client,
 		AgentActionDto::RegisterNativeThread {
 			thread_id: archive_id.clone(),
-			relation: decodex_core::work::ThreadRegistration::Promote {},
+			relation: ThreadRegistration::Promote {},
 		},
 		"catalog-adopt",
 	)
 	.await;
+
 	assert!(matches!(
 		client
 			.execute(
@@ -628,27 +672,115 @@ async fn check_first_registration(
 	client: &AgentClient,
 	home: &Path,
 	requests: &std::sync::atomic::AtomicUsize,
-) -> (tempfile::TempDir, String) {
+) -> (TempDir, String) {
 	let native_home = home.join(".codex");
 	let path = native_home.join("config.toml");
 	let config = fs::read_to_string(&path).expect("read registration configuration");
+
 	fs::write(&path, config.replace("requires_openai_auth=true", "requires_openai_auth=false"))
 		.expect("disable provider authentication for the fixture");
+
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 	let project =
 		tempfile::tempdir_in(fixture_working_directory()).expect("isolated test directory");
 	let directory = project.path().join("working");
 	let moved_directory = project.path().join("moved");
+
 	fs::create_dir(&directory).expect("create working directory");
+
 	let thread = cold_settings::seed_native_thread(&binary, &native_home, &directory).await;
+
 	fs::write(path, config).expect("restore registration configuration");
+
 	let AgentSnapshotResult::Available(empty) =
 		client.query().await.expect("query agent workspace")
 	else {
 		panic!("initial workspace unavailable");
 	};
+
 	assert!(empty.work_items.is_empty());
 	assert!(!empty.connection_initializing);
+
+	verify_idle_assistant(client).await;
+
+	let AgentSnapshotResult::Available(local) =
+		client.query().await.expect("query agent workspace")
+	else {
+		panic!("an Assistant is usable before its first turn");
+	};
+
+	assert_eq!(local.work_items.len(), 1);
+	assert!(!local.connection_initializing);
+	assert!(local.runtime_source.is_none() && local.pending_events.is_empty());
+
+	let pages = client
+		.native_threads(None, None)
+		.await
+		.expect("list native threads")
+		.expect("available native thread page");
+
+	assert!(
+		pages.threads.iter().any(|row| row.thread_id == thread),
+		"existing session is visible before registration"
+	);
+
+	let register = AgentActionDto::RegisterNativeThread {
+		thread_id: EntityId::new(&thread).expect("native thread ID"),
+		relation: ThreadRegistration::Assign { agent_id: "idle-assistant".into() },
+	};
+
+	fs::rename(&directory, &moved_directory).expect("move the working directory");
+
+	let rejection = client
+		.execute(
+			register.clone(),
+			IdempotencyKey::new("directory-unavailable").expect("registration key"),
+		)
+		.await
+		.expect("attempt registration without the directory");
+	let AgentCommandResponse::Rejected { error: CommandError::ApplicationUnavailable { message } } =
+		rejection
+	else {
+		panic!("expected a working-directory rejection: {rejection:?}");
+	};
+
+	assert!(message.as_str().contains("working directory"));
+
+	let AgentSnapshotResult::Available(local) =
+		client.query().await.expect("query agent workspace")
+	else {
+		panic!("workspace unavailable after rejection");
+	};
+
+	assert_eq!(local.work_items.len(), 1);
+	assert!(local.work_items[0].codex_thread_id.is_none());
+
+	fs::rename(&moved_directory, &directory).expect("restore the working directory");
+
+	accepted(client, register, "first-registration").await;
+
+	let AgentSnapshotResult::Available(registered) =
+		client.query().await.expect("query agent workspace")
+	else {
+		panic!("workspace unavailable after registration");
+	};
+
+	assert!(
+		registered.work_items.iter().any(|item| item.codex_thread_id.as_deref() == Some(&thread))
+	);
+
+	check_registered_ready(client, &thread).await;
+
+	assert_eq!(
+		requests.load(Ordering::Acquire),
+		1,
+		"only the external fixture's history can infer"
+	);
+
+	(project, thread)
+}
+
+async fn verify_idle_assistant(client: &AgentClient) {
 	accepted(
 		client,
 		AgentActionDto::CreateAssistant {
@@ -657,6 +789,7 @@ async fn check_first_registration(
 		"create-idle-assistant",
 	)
 	.await;
+
 	let opened = accepted(
 		client,
 		AgentActionDto::CreateAssistant {
@@ -665,69 +798,8 @@ async fn check_first_registration(
 		"open-existing-assistant",
 	)
 	.await;
+
 	assert_eq!(opened.as_str(), "idle-assistant");
-	let AgentSnapshotResult::Available(local) =
-		client.query().await.expect("query agent workspace")
-	else {
-		panic!("an Assistant is usable before its first turn");
-	};
-	assert_eq!(local.work_items.len(), 1);
-	assert!(!local.connection_initializing);
-	assert!(local.runtime_source.is_none() && local.pending_events.is_empty());
-	let pages = client
-		.native_threads(None, None)
-		.await
-		.expect("list native threads")
-		.expect("available native thread page");
-	assert!(
-		pages.threads.iter().any(|row| row.thread_id == thread),
-		"existing session is visible before registration"
-	);
-	let register = AgentActionDto::RegisterNativeThread {
-		thread_id: EntityId::new(&thread).expect("native thread ID"),
-		relation: decodex_core::work::ThreadRegistration::Assign {
-			agent_id: "idle-assistant".into(),
-		},
-	};
-	fs::rename(&directory, &moved_directory).expect("move the working directory");
-	let rejection = client
-		.execute(
-			register.clone(),
-			IdempotencyKey::new("directory-unavailable").expect("registration key"),
-		)
-		.await
-		.expect("attempt registration without the directory");
-	let AgentCommandResponse::Rejected {
-		error: decodex_protocol::CommandError::ApplicationUnavailable { message },
-	} = rejection
-	else {
-		panic!("expected a working-directory rejection: {rejection:?}");
-	};
-	assert!(message.as_str().contains("working directory"));
-	let AgentSnapshotResult::Available(local) =
-		client.query().await.expect("query agent workspace")
-	else {
-		panic!("workspace unavailable after rejection");
-	};
-	assert_eq!(local.work_items.len(), 1);
-	assert!(local.work_items[0].codex_thread_id.is_none());
-	fs::rename(&moved_directory, &directory).expect("restore the working directory");
-	accepted(client, register, "first-registration").await;
-	let AgentSnapshotResult::Available(registered) =
-		client.query().await.expect("query agent workspace")
-	else {
-		panic!("workspace unavailable after registration");
-	};
-	assert!(
-		registered.work_items.iter().any(|item| item.codex_thread_id.as_deref() == Some(&thread))
-	);
-	check_registered_ready(client, &thread).await;
-	assert_eq!(
-		requests.load(Ordering::Acquire),
-		1,
-		"only the external fixture's history can infer"
-	);
-	(project, thread)
 }
 
 async fn check_registered_ready(client: &AgentClient, thread: &str) {
@@ -738,6 +810,7 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 			else {
 				panic!("registered snapshot unavailable")
 			};
+
 			if snapshot.runtime_source.is_some() && !snapshot.connection_initializing {
 				let task = snapshot
 					.work_items
@@ -749,6 +822,7 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 					.iter()
 					.find(|agent| agent.id == "idle-assistant")
 					.expect("idle Assistant");
+
 				assert_eq!(owner.managed_conversation_ids, vec![task.id.clone()]);
 				assert!(
 					snapshot
@@ -756,8 +830,10 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 						.iter()
 						.all(|event| event.event_kind != "configuration_needs_attention")
 				);
+
 				break EntityId::new(&task.id).expect("registered work ID");
 			}
+
 			time::sleep(Duration::from_millis(30)).await;
 		}
 	})
@@ -770,6 +846,7 @@ async fn check_registered_ready(client: &AgentClient, thread: &str) {
 	let AgentTimelineResult::Available { page, .. } = result else {
 		panic!("registered history unavailable: {result:?}");
 	};
+
 	assert_eq!(page.thread_id, thread);
 	assert!(page.entries.iter().any(|entry| matches!(
 		entry.content,
@@ -1118,10 +1195,10 @@ async fn accepted(client: &AgentClient, action: AgentActionDto, key: &str) -> En
 		.execute(action, IdempotencyKey::new(key).expect("command key"))
 		.await
 		.expect("public command response");
-
 	let AgentCommandResponse::Accepted { work_id } = response else {
 		panic!("expected public command acceptance, received {response:?}");
 	};
+
 	work_id
 }
 
@@ -1277,19 +1354,7 @@ async fn qualify_native_prompt_revert(
 	client: &AgentClient,
 	home: &Path,
 ) {
-	native
-		.request(
-			"thread/settings/update",
-			serde_json::json!({"threadId":thread,"approvalsReviewer":"auto_review"}),
-		)
-		.await
-		.expect("select the native reviewer before revert");
-	let before = native
-		.request("thread/resume", serde_json::json!({"threadId":thread,"excludeTurns":true}))
-		.await
-		.expect("native settings");
-	assert_eq!(before["approvalsReviewer"], "auto_review");
-
+	let before = inspect_prompt_permissions(native, thread).await;
 	let headers = native.thread_turns_since(thread, None).await.expect("all native turns");
 	let selected = headers.last().expect("last input")["id"].as_str().expect("turn id");
 	let items = native.thread_read_turn_items(thread, selected).await.expect("native input");
@@ -1395,6 +1460,25 @@ async fn qualify_native_prompt_revert(
 	assert_eq!(requests.load(Ordering::Acquire), count, "media directory queries do not infer");
 
 	qualify_canonical_prompt_send(client, native, work_id, thread_id, receipt_id, requests).await;
+}
+
+async fn inspect_prompt_permissions(native: &AppServerClient, thread: &str) -> serde_json::Value {
+	native
+		.request(
+			"thread/settings/update",
+			serde_json::json!({"threadId":thread,"approvalsReviewer":"auto_review"}),
+		)
+		.await
+		.expect("select the native reviewer before revert");
+
+	let before = native
+		.request("thread/resume", serde_json::json!({"threadId":thread,"excludeTurns":true}))
+		.await
+		.expect("native settings");
+
+	assert_eq!(before["approvalsReviewer"], "auto_review");
+
+	before
 }
 
 async fn qualify_prompt_acknowledgement(

@@ -1,8 +1,7 @@
 //! Share one anchored native popover for model, permission and speed choices.
-use crate::ui_theme::typography;
 use gpui::{
-	AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels, Render,
-	Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+	Action, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels,
+	Render, Size, Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
 	WindowOptions,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
@@ -10,13 +9,16 @@ use gpui::{
 };
 
 use crate::{
+	frame_trace,
 	shell::{
-		FocusNext, FocusPrevious, ToggleContentFullscreen,
+		self, FocusNext, FocusPrevious, NavigateBack, NavigateForward, ToggleContentFullscreen,
 		agent_surface::{AgentSurface, composer},
-		forward_shell_action,
+		navigation,
 	},
-	ui_motion,
-	ui_theme::{self, BODY_SIZE, TEXT, appearance, native_material_panel::MaterialPanel},
+	ui_layout, ui_motion,
+	ui_theme::{
+		self, BODY_SIZE, TEXT, appearance, native_material_panel::MaterialPanel, typography,
+	},
 };
 
 #[derive(Default)]
@@ -55,9 +57,10 @@ struct ComposerMenu {
 	_observation: Subscription,
 }
 impl ComposerMenu {
-	fn forward_navigation(&self, action: &dyn gpui::Action, cx: &mut App) {
+	fn forward_navigation(&self, action: &dyn Action, cx: &mut App) {
 		self.owner.update(cx, |s, cx| s.dismiss_composer_menu(cx));
-		forward_shell_action(self.parent, action, cx);
+
+		shell::forward_shell_action(self.parent, action, cx);
 	}
 
 	fn place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -79,17 +82,19 @@ impl Render for ComposerMenu {
 		let active = ui_motion::application_active();
 		let available = self.owner.read(cx).composer_unavailable_reason().is_none();
 		let open = active && available && self.open_menu.is_some();
-		crate::frame_trace::popup_event("render", self.open_menu, open);
+
+		frame_trace::popup_event("render", self.open_menu, open);
+
 		if !open && let Some(surface) = &mut self.surface {
 			surface.set_open(false);
 		}
+
 		let owner = self.owner.clone();
 		let parent = self.parent;
 		let menu = cx.entity().downgrade();
 		let content = owner.update(cx, |s, cx| {
 			s.composer_options(cx).unwrap_or_else(|| gpui::div().into_any_element())
 		});
-
 		let content = gpui::div()
 			.w_full()
 			.map(ui_theme::menu_outline)
@@ -97,19 +102,14 @@ impl Render for ComposerMenu {
 			.text_size(typography::text_size(BODY_SIZE))
 			.text_color(ui_theme::rgb(TEXT))
 			.capture_any_mouse_down(cx.listener(|menu, event, window, cx| {
-				if crate::shell::navigation::forward_mouse_navigation(
-					menu.parent,
-					event,
-					window,
-					cx,
-				) {
+				if navigation::forward_mouse_navigation(menu.parent, event, window, cx) {
 					menu.owner.update(cx, |s, cx| s.dismiss_composer_menu(cx));
 				}
 			}))
-			.on_action(cx.listener(|menu, action: &crate::shell::NavigateBack, _, cx| {
+			.on_action(cx.listener(|menu, action: &NavigateBack, _, cx| {
 				menu.forward_navigation(action, cx);
 			}))
-			.on_action(cx.listener(|menu, action: &crate::shell::NavigateForward, _, cx| {
+			.on_action(cx.listener(|menu, action: &NavigateForward, _, cx| {
 				menu.forward_navigation(action, cx);
 			}))
 			.on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
@@ -122,7 +122,8 @@ impl Render for ComposerMenu {
 						s.dismiss_composer_menu(cx);
 						s.focus_native_message(cx);
 					});
-					forward_shell_action(parent, action, cx);
+
+					shell::forward_shell_action(parent, action, cx);
 				}
 			})
 			.on_key_down({
@@ -148,20 +149,27 @@ impl Render for ComposerMenu {
 			.track_focus(&self.focus)
 			.child(content);
 		let width = self.placement.map_or(248., |placement| placement.width);
-		crate::ui_layout::intrinsic(gpui::px(width), content, move |size, window, cx| {
+
+		ui_layout::intrinsic(gpui::px(width), content, move |size, window, cx| {
 			let _ = menu.update(cx, |panel, cx| {
 				let height = f32::from(size.height).max(48.);
+
 				if (panel.height - height).abs() > 0.5
 					&& let Some(surface) = &mut panel.surface
 				{
 					surface.conceal_content();
 				}
+
 				panel.height = height;
+
 				panel.place(window, cx);
+
 				if open && let Some(surface) = &mut panel.surface {
 					surface.refresh_material();
 				}
-				crate::frame_trace::popup_event("prepared", panel.open_menu, open);
+
+				frame_trace::popup_event("prepared", panel.open_menu, open);
+
 				// The frame now has its final drawable size. Reveal it after paint,
 				// so a retained menu never stretches the previous menu's texture.
 				cx.defer_in(window, move |panel, window, cx| {
@@ -169,11 +177,15 @@ impl Render for ComposerMenu {
 						&& ui_motion::application_active()
 						&& panel.open_menu.is_some()
 						&& panel.placement.is_some();
+
 					if let Some(surface) = &mut panel.surface {
 						surface.set_open(open);
-						crate::frame_trace::popup_event("present", panel.open_menu, open);
+
+						frame_trace::popup_event("present", panel.open_menu, open);
+
 						if open && panel.focus_pending {
 							panel.focus_pending = false;
+
 							surface.focus_text();
 							window.focus(&panel.focus, cx);
 							window.activate_window();
@@ -220,6 +232,7 @@ impl AgentSurface {
 			&& !self.native_controls.composer.modal_background
 			&& composer::selection_menu(self.composer_menu)
 			&& anchor.is_some();
+
 		if let Some(child) = self.native_controls.menu.child {
 			let parent = window.window_handle();
 			let close = cx.entity().downgrade();
@@ -241,24 +254,33 @@ impl AgentSurface {
 						cx,
 					);
 				}
+
 				let _ = child.update(cx, |panel, window, cx| {
 					let selection = if open { menu } else { None };
+
 					if panel.open_menu != selection {
 						if let Some(surface) = &mut panel.surface {
 							surface.set_open(false);
 						}
+
 						panel.focus_pending = selection.is_some();
+
 						cx.notify();
 					}
+
 					panel.open_menu = selection;
+
 					if panel.placement != placement {
 						cx.notify();
 					}
+
 					panel.placement = placement;
+
 					if open {
 						// The native window must be on-screen to receive its layout
 						// frame. Its content remains transparent until that frame is ready.
 						panel.place(window, cx);
+
 						if let Some(surface) = &mut panel.surface {
 							surface.prepare_open();
 						}

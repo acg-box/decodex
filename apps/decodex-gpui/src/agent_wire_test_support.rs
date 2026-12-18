@@ -14,8 +14,8 @@ use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 
 use crate::shell::agent_surface::ClientProfile;
 use decodex_protocol::{
-	CURRENT_VERSION, Cursor, ReconnectMode, ServerId, ServerMessage, ServerWelcome,
-	SnapshotEnvelope,
+	CURRENT_VERSION, Cursor, QueryId, QueryResultEnvelope, QueryResultPayload, ReconnectMode,
+	ServerId, ServerMessage, ServerWelcome, SnapshotEnvelope,
 };
 
 pub(super) const SERVER: &str = "018f0f9e-7b6e-4a31-8f4c-1d2e3f405162";
@@ -93,15 +93,17 @@ pub(super) async fn accept(listener: &tokio::net::UnixListener) -> WebSocketStre
 /// Reply to one feature query and complete its ordinary one-shot close.
 pub(super) async fn answer_query(
 	socket: &mut WebSocketStream<UnixStream>,
-	query_id: decodex_protocol::QueryId,
-	payload: decodex_protocol::QueryResultPayload,
+	query_id: QueryId,
+	payload: QueryResultPayload,
 ) {
-	let response = ServerMessage::QueryResult(decodex_protocol::QueryResultEnvelope {
+	let response = ServerMessage::QueryResult(QueryResultEnvelope {
 		version: CURRENT_VERSION,
 		server_id: ServerId::new(SERVER).unwrap(),
 		query_id,
 		payload,
 	});
+
 	socket.send(Message::Text(serde_json::to_string(&response).unwrap().into())).await.unwrap();
+
 	let _ = socket.next().await;
 }

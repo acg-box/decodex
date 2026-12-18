@@ -290,10 +290,12 @@ impl SqliteStore {
 		provider: &ProviderIdentity,
 	) -> Result<Option<AccountRecord>, StoreError> {
 		let provider = provider.clone();
+
 		self.run(move |connection| {
 			let Some(account_id) = account_id_for_provider(connection, &provider)? else {
 				return Ok(None);
 			};
+
 			Ok(read_account_registry_sync(connection, Some(account_id.as_str()), 1)?
 				.into_iter()
 				.next())
@@ -592,6 +594,7 @@ impl SqliteStore {
 					[crate::unix_micros().map_err(StoreError::from)?],
 				)
 				.map_err(sql_error)?;
+
 			Ok(())
 		})
 		.await

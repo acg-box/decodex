@@ -101,6 +101,7 @@ fn continuation_rejects_changed_bytes_binding_and_out_of_range_offsets() {
 #[test]
 fn exact_item_indices_and_supported_payloads_are_required() {
 	let item = serde_json::json!({"id":"item","type":"userMessage","content":[{"type":"text","text":"literal"},{"type":"image","url":"data:image/png;base64,AQID"}]});
+
 	assert!(matches!(media::locate(&item, 1), Ok(Media::Uri("data:image/png;base64,AQID"))));
 	assert!(matches!(media::locate(&item, 0), Err(AgentMediaResult::Unsupported)));
 	assert!(matches!(media::locate(&item, 2), Err(AgentMediaResult::Unavailable)));

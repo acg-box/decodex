@@ -393,6 +393,7 @@ pub fn decode_account_api_usage(bytes: &[u8]) -> Result<AccountApiUsage, Account
 				.and_then(decode_credit_balance)
 				.map(|(micros, decimal)| (Some(micros), decimal))
 				.unwrap_or_default();
+
 			Some(AccountApiCreditBalance {
 				has_credits,
 				unlimited,
@@ -588,16 +589,20 @@ fn decode_usage_conditions(
 
 fn decode_credit_balance(value: &str) -> Option<(i64, Option<String>)> {
 	let value = value.trim();
+
 	if value.len() > 64 {
 		return None;
 	}
+
 	let (unsigned, sign) = value.strip_prefix('-').map_or((value, 1), |value| (value, -1));
 	let (whole, fractional) = unsigned
 		.split_once('.')
 		.map_or((unsigned, None), |(whole, fraction)| (whole, Some(fraction)));
+
 	if whole.is_empty() || !whole.bytes().all(|digit| digit.is_ascii_digit()) {
 		return None;
 	}
+
 	let whole = i128::from(whole.parse::<u64>().ok()?);
 	let exact = match fractional {
 		None => "",
@@ -613,6 +618,7 @@ fn decode_credit_balance(value: &str) -> Option<(i64, Option<String>)> {
 		first_six.parse::<i128>().ok()? * 10_i128.pow(6 - first_six.len() as u32)
 	};
 	let micros = i64::try_from(sign * (whole * 1_000_000 + fraction)).ok()?;
+
 	if exact.len() <= 6 {
 		return Some((micros, None));
 	}
@@ -620,6 +626,7 @@ fn decode_credit_balance(value: &str) -> Option<(i64, Option<String>)> {
 	if matches!(micros, i64::MIN | i64::MAX) {
 		return None;
 	}
+
 	let prefix = if sign < 0 { "-" } else { "" };
 
 	Some((micros, Some(format!("{prefix}{whole}.{exact}"))))
@@ -1206,23 +1213,28 @@ mod tests {
 		assert_eq!(usage.conditions_for("a", "other"), AccountUsageConditions::default());
 
 		body["rate_limit_reached_type"] = serde_json::json!({"type":"rate_limit_reached"});
+
 		assert_eq!(
 			read(&body).conditions_for("a", "u").ordinary_requests_allowed(Some(false)),
 			Some(true)
 		);
+
 		body["credits"]["has_credits"] = Value::Bool(false);
+
 		assert_eq!(
 			read(&body).conditions_for("a", "u").ordinary_requests_allowed(Some(false)),
 			Some(false)
 		);
+
 		body["credits"]["has_credits"] = Value::Bool(true);
 		body["rate_limit"]["allowed"] = Value::Null;
+
 		assert_eq!(
 			read(&body).conditions_for("a", "u").ordinary_requests_allowed(None),
 			Some(false)
 		);
-		body["rate_limit"]["allowed"] = Value::Bool(false);
 
+		body["rate_limit"]["allowed"] = Value::Bool(false);
 		body["spend_control"]["reached"] = serde_json::json!(true);
 
 		assert_eq!(
@@ -1260,7 +1272,9 @@ mod tests {
 			account_api::decode_account_api_usage(body.to_string().as_bytes()).unwrap()
 		};
 		let unknown = decode(&body).credit_balance_for("a", "u").unwrap();
+
 		assert_eq!((unknown.balance_micros, unknown.balance_decimal), (None, None));
+
 		for (value, micros, decimal) in [
 			(serde_json::json!("12.3456"), Some(12_345_600), None),
 			(serde_json::json!("-0.00000100"), Some(-1), None),
@@ -1283,8 +1297,10 @@ mod tests {
 			(Value::Null, None, None),
 		] {
 			body["credits"]["balance"] = value;
+
 			let usage = decode(&body);
 			let balance = usage.credit_balance_for("a", "u").unwrap();
+
 			assert_eq!(
 				(balance.balance_micros, balance.balance_decimal.as_deref()),
 				(micros, decimal)
@@ -1293,12 +1309,17 @@ mod tests {
 			assert_eq!(usage.credit_balance_for("other", "u"), None);
 			assert_eq!(usage.ordinary_usage_allowed_for("a", "u"), Some(false));
 		}
+
 		body["credits"] = serde_json::json!({"has_credits":false,"unlimited":false,"balance":"0"});
+
 		let balance = decode(&body).credit_balance_for("a", "u").unwrap();
+
 		assert_eq!(balance.balance_micros, Some(0));
 		assert!(!balance.has_credits);
 		assert!(!balance.unlimited);
+
 		body["credits"] = serde_json::json!({"has_credits":false,"balance":"0"});
+
 		assert_eq!(decode(&body).credit_balance_for("a", "u"), None);
 	}
 

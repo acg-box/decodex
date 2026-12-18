@@ -1,32 +1,42 @@
 //! Conversation lifecycle actions retain exact native ownership and deletion cleanup.
-use crate::{
-	shell::{
-		agent_surface::{AgentSurface, Context},
-		workspace_symbols::{self, Symbol},
-	},
-	ui_motion::{
-		HoverHint as _, {self},
-	},
-	ui_theme,
-	ui_theme::typography,
-};
-use decodex_protocol::{
-	AgentActionDto, AgentClient, AgentCommandResponse, EntityId, IdempotencyKey, WireText,
-};
+use std::{cell::Cell, rc::Rc, time::Instant};
+
 use gpui::{
-	AnyElement, Bounds, Pixels, Role, SharedString,
+	AnyElement, Bounds, KeyDownEvent, Pixels, Role, SharedString, Toggled, Window,
 	prelude::{
 		FluentBuilder as _, InteractiveElement as _, IntoElement as _, ParentElement as _,
 		StatefulInteractiveElement as _, Styled as _,
 	},
 };
-use std::{cell::Cell, rc::Rc};
 use tokio::runtime::Builder;
+
+use crate::{
+	shell::{
+		agent_surface::{
+			AgentSurface, Context,
+			catalog_browser::DELETE_CONVERSATION_QUESTION,
+			navigation_sidebar::{Icon, Item, RowFeedback, style},
+		},
+		workspace_symbols::{self, Symbol},
+	},
+	ui_feedback::Feedback,
+	ui_motion::{
+		ConfirmationNudge, HoverHint as _, {self},
+	},
+	ui_theme::{
+		self, CHROME_CONTROL_SIZE, HOVER_FILL, NAVIGATION_ACTION_SIZE, NAVIGATION_ICON_SIZE,
+		NAVIGATION_TITLE_SIZE, PANEL_DIVIDER, TEXT_MUTED, typography,
+	},
+};
+use decodex_protocol::{
+	AgentActionDto, AgentClient, AgentCommandResponse, AgentDispatchStateDto, AgentWorkStatusDto,
+	EntityId, IdempotencyKey, WireText,
+};
 
 impl AgentSurface {
 	pub(super) fn navigation_row_actions(
 		&self,
-		item: &super::Item,
+		item: &Item,
 		key: &str,
 		opacity: f32,
 		cx: &mut Context<Self>,
@@ -34,16 +44,18 @@ impl AgentSurface {
 		let mut row = ui_theme::inline_action_group()
 			.debug_selector({
 				let key = key.to_owned();
+
 				move || format!("navigation-actions-{key}")
 			})
 			.absolute()
 			.right(gpui::px(1.))
 			.top(gpui::px(2.))
-			.h(gpui::px(ui_theme::CHROME_CONTROL_SIZE))
+			.h(gpui::px(CHROME_CONTROL_SIZE))
 			.opacity(opacity)
 			.when(opacity == 0., |row| row.invisible());
 		let thread = self.item_thread(item);
 		let pinned = thread.and_then(|t| self.native_pin_state(t)) == Some(true);
+
 		for (action, label, glyph) in self.visible_navigation_actions(item, pinned) {
 			let target = item.clone();
 			let keyboard = target.clone();
@@ -58,8 +70,7 @@ impl AgentSurface {
 				.as_ref()
 				.and_then(|s| s.work_items.iter().find(|w| w.id == item.id))
 				.is_none_or(|w| {
-					w.active_turn_id.is_none()
-						&& w.dispatch_state == decodex_protocol::AgentDispatchStateDto::Idle
+					w.active_turn_id.is_none() && w.dispatch_state == AgentDispatchStateDto::Idle
 				});
 			let enabled = if action == "pin" {
 				self.pins_ready()
@@ -80,13 +91,13 @@ impl AgentSurface {
 				}
 				.to_owned()
 			} else if confirming && thread.is_some() {
-				crate::shell::agent_surface::catalog_browser::DELETE_CONVERSATION_QUESTION
-					.to_owned()
+				DELETE_CONVERSATION_QUESTION.to_owned()
 			} else if confirming {
 				"Permanently delete this draft?".to_owned()
 			} else {
 				label.to_owned()
 			};
+
 			row = row.child(
 				ui_theme::inline_action_slot()
 					.id(SharedString::from(debug.clone()))
@@ -103,29 +114,29 @@ impl AgentSurface {
 					.opacity(if enabled { 1. } else { 0.35 })
 					.when(enabled, |button| button.cursor_pointer())
 					.text_color(if action == "pin" && pinned {
-						super::style::section_color(super::Section::Pin)
+						style::section_color(super::Section::Pin)
 					} else {
-						ui_theme::rgb(ui_theme::TEXT_MUTED)
+						ui_theme::rgb(TEXT_MUTED)
 					})
-					.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-					.focus_visible(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+					.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
+					.focus_visible(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
 					.hover_hint(tip)
-					.child(ui_motion::ConfirmationNudge {
+					.child(ConfirmationNudge {
 						started: if confirming {
 							self.workspace.navigation.confirm_started
 						} else {
 							None
 						},
-						child: super::Icon { glyph, size: ui_theme::NAVIGATION_ACTION_SIZE }
-							.into_any_element(),
+						child: Icon { glyph, size: NAVIGATION_ACTION_SIZE }.into_any_element(),
 					})
 					.on_click(cx.listener(move |s, _, _, cx| {
 						cx.stop_propagation();
+
 						if enabled {
 							s.navigation_row_command(&target, &row_key, action, cx);
 						}
 					}))
-					.on_key_down(cx.listener(move |s, e: &gpui::KeyDownEvent, _, cx| {
+					.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
 						if enabled
 							&& !e.is_held
 							&& ["enter", "space"].contains(&e.keystroke.key.as_str())
@@ -136,16 +147,18 @@ impl AgentSurface {
 					})),
 			);
 		}
+
 		row.into_any_element()
 	}
 
 	pub(super) fn visible_navigation_actions(
 		&self,
-		item: &super::Item,
+		item: &Item,
 		pinned: bool,
 	) -> impl Iterator<Item = (&'static str, &'static str, super::Glyph)> {
 		let has_thread = self.item_thread(item).is_some();
 		let assistant = item.assistant;
+
 		row_commands(pinned).into_iter().filter(move |(action, _, _)| match *action {
 			"pin" => has_thread,
 			_ => !assistant,
@@ -154,7 +167,7 @@ impl AgentSurface {
 
 	fn navigation_row_command(
 		&mut self,
-		item: &super::Item,
+		item: &Item,
 		key: &str,
 		action: &str,
 		cx: &mut Context<Self>,
@@ -165,13 +178,17 @@ impl AgentSurface {
 		{
 			self.workspace.navigation.menu = Some(key.into());
 			self.workspace.navigation.confirm_delete = true;
-			self.workspace.navigation.confirm_started = Some(std::time::Instant::now());
+			self.workspace.navigation.confirm_started = Some(Instant::now());
+
 			cx.notify();
+
 			return;
 		}
+
 		self.workspace.navigation.confirm_delete = false;
 		self.workspace.navigation.confirm_started = None;
 		self.workspace.navigation.menu = None;
+
 		match action {
 			"pin" => {
 				if let Some(thread) = self.item_thread(item).map(str::to_owned)
@@ -184,6 +201,7 @@ impl AgentSurface {
 				self.mutate_navigation_conversation(item, key, action == "delete", cx),
 			_ => {},
 		}
+
 		cx.notify();
 	}
 
@@ -191,7 +209,7 @@ impl AgentSurface {
 		&self,
 		section: super::Section,
 		opacity: f32,
-		_window: &mut gpui::Window,
+		_window: &mut Window,
 		cx: &mut Context<Self>,
 	) -> AnyElement {
 		let open = self.workspace.navigation.options == Some(section);
@@ -199,6 +217,7 @@ impl AgentSurface {
 		let measured = bounds.clone();
 		let owner = cx.entity().downgrade();
 		let dismiss = owner.clone();
+
 		ui_theme::inline_action_slot()
 			.relative()
 			.child(
@@ -216,26 +235,26 @@ impl AgentSurface {
 					.items_center()
 					.justify_center()
 					.rounded(gpui::px(4.))
-					.text_color(ui_theme::rgb(ui_theme::TEXT_MUTED))
+					.text_color(ui_theme::rgb(TEXT_MUTED))
 					.cursor_pointer()
-					.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+					.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
 					.child(
 						gpui::canvas(move |b, _, _| measured.set(Some(b)), |_, _, _, _| {})
 							.absolute()
 							.inset_0(),
 					)
-					.child(super::Icon {
-						glyph: super::Glyph::Sort,
-						size: ui_theme::NAVIGATION_ICON_SIZE,
-					})
+					.child(Icon { glyph: super::Glyph::Sort, size: NAVIGATION_ICON_SIZE })
 					.on_click(cx.listener(move |s, _, _, cx| {
 						cx.stop_propagation();
+
 						s.workspace.navigation.options = if open { None } else { Some(section) };
+
 						cx.notify();
 					}))
-					.on_key_down(cx.listener(move |s, e: &gpui::KeyDownEvent, _, cx| {
+					.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
 						if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
 							s.workspace.navigation.options = Some(section);
+
 							cx.stop_propagation();
 							cx.notify();
 						}
@@ -257,6 +276,7 @@ impl AgentSurface {
 						.on_dismiss(move |cx| {
 							let _ = dismiss.update(cx, |s, cx| {
 								s.workspace.navigation.options = None;
+
 								cx.notify();
 							});
 						}),
@@ -277,7 +297,8 @@ impl AgentSurface {
 			.p(gpui::px(4.))
 			.flex()
 			.flex_col()
-			.text_size(typography::text_size(ui_theme::NAVIGATION_TITLE_SIZE));
+			.text_size(typography::text_size(NAVIGATION_TITLE_SIZE));
+
 		for (index, label, checked) in [
 			(0, "Last updated", pref.sort == super::Sort::Updated),
 			(1, "Alphabetical", pref.sort == super::Sort::Alphabetical),
@@ -289,31 +310,32 @@ impl AgentSurface {
 						.my(gpui::px(4.))
 						.mx(gpui::px(3.))
 						.h(gpui::px(1.))
-						.bg(ui_theme::rgba(ui_theme::PANEL_DIVIDER)),
+						.bg(ui_theme::rgba(PANEL_DIVIDER)),
 				);
 			}
+
 			menu = menu.child(
 				gpui::div()
 					.id(SharedString::from(format!("navigation-option-{}-{index}", section.key())))
 					.debug_selector(move || format!("navigation-option-{}-{index}", section.key()))
 					.role(if index == 2 { Role::MenuItemCheckBox } else { Role::MenuItemRadio })
 					.aria_label(label)
-					.aria_toggled(if checked { gpui::Toggled::True } else { gpui::Toggled::False })
+					.aria_toggled(if checked { Toggled::True } else { Toggled::False })
 					.tab_index(0)
 					.h(gpui::px(26.))
 					.px(gpui::px(7.))
 					.flex()
 					.items_center()
 					.rounded(gpui::px(3.))
-					.hover(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
-					.focus_visible(|s| s.bg(ui_theme::rgba(ui_theme::HOVER_FILL)))
+					.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
+					.focus_visible(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
 					.child(gpui::div().flex_1().child(label))
 					.when(checked, |s| s.child(workspace_symbols::icon_sized(Symbol::Confirm, 12.)))
 					.on_click(cx.listener(move |s, _, _, cx| {
 						s.select_navigation_preference(section, index, cx);
 						cx.stop_propagation();
 					}))
-					.on_key_down(cx.listener(move |s, e: &gpui::KeyDownEvent, window, cx| {
+					.on_key_down(cx.listener(move |s, e: &KeyDownEvent, window, cx| {
 						match e.keystroke.key.as_str() {
 							"enter" | "space" if !e.is_held =>
 								s.select_navigation_preference(section, index, cx),
@@ -321,14 +343,17 @@ impl AgentSurface {
 							"up" => window.focus_prev(cx),
 							"escape" => {
 								s.workspace.navigation.options = None;
+
 								cx.notify();
 							},
 							_ => return,
 						}
+
 						cx.stop_propagation();
 					})),
 			);
 		}
+
 		menu.into_any_element()
 	}
 
@@ -339,16 +364,20 @@ impl AgentSurface {
 		cx: &mut Context<Self>,
 	) {
 		let mut pref = self.workspace.navigation.preferences.section(section);
+
 		match index {
 			0 => pref.sort = super::Sort::Updated,
 			1 => pref.sort = super::Sort::Alphabetical,
 			_ => pref.auto_scroll = !pref.auto_scroll,
 		}
+
 		self.workspace.navigation.preferences.sections.insert(section, pref);
 		self.workspace.navigation.preferences.save();
+
 		if index < 2 {
 			self.workspace.navigation.options = None;
 		}
+
 		cx.notify();
 	}
 
@@ -363,24 +392,31 @@ impl AgentSurface {
 		if self.assistant_id().as_deref() == Some(id) {
 			return None;
 		}
+
 		let work = self.snapshot.as_ref()?.work_items.iter().find(|work| work.id == id)?;
+
 		if work.codex_thread_id.is_none()
-			&& (work.status != decodex_protocol::AgentWorkStatusDto::Wait
-				|| work.dispatch_state != decodex_protocol::AgentDispatchStateDto::Idle
+			&& (work.status != AgentWorkStatusDto::Wait
+				|| work.dispatch_state != AgentDispatchStateDto::Idle
 				|| !self.send_previews(id).is_empty())
 		{
-			self.workspace.navigation.feedback = Some(super::RowFeedback::error(
+			self.workspace.navigation.feedback = Some(RowFeedback::error(
 				key,
 				label,
 				"Wait for this conversation to finish starting.",
 			));
+
 			cx.notify();
+
 			return None;
 		}
+
 		let owner = EntityId::new(id).expect("saved conversation identity");
+
 		Some(match &work.codex_thread_id {
 			Some(thread) => {
 				let thread_id = WireText::new(thread.as_str()).expect("saved native identity");
+
 				if delete {
 					AgentActionDto::DeleteConversation { work_id: owner, thread_id }
 				} else {
@@ -394,7 +430,7 @@ impl AgentSurface {
 
 	fn mutate_navigation_conversation(
 		&mut self,
-		item: &super::Item,
+		item: &Item,
 		key: &str,
 		delete: bool,
 		cx: &mut Context<Self>,
@@ -402,10 +438,12 @@ impl AgentSurface {
 		if self.workspace.navigation.mutation.is_some() || item.assistant {
 			return;
 		}
+
 		let id = &item.id;
 		let label = if delete { "Delete conversation" } else { "Archive conversation" };
 		let action = if let Some(candidate) = &item.external {
 			let Ok(thread_id) = EntityId::new(candidate.thread_id.clone()) else { return };
+
 			if delete {
 				AgentActionDto::DeleteNativeThread { thread_id }
 			} else {
@@ -415,8 +453,10 @@ impl AgentSurface {
 			let Some(action) = self.local_navigation_mutation(id, key, label, delete, cx) else {
 				return;
 			};
+
 			action
 		};
+
 		self.submit_conversation_mutation(id, key, action, cx);
 	}
 
@@ -430,6 +470,7 @@ impl AgentSurface {
 		if self.conversation_mutation_pending() {
 			return;
 		}
+
 		let (label, delete, external) = match &action {
 			AgentActionDto::ArchiveConversation { .. } => ("Archive conversation", false, false),
 			AgentActionDto::ArchiveNativeThread { .. } => ("Archive conversation", false, true),
@@ -446,13 +487,16 @@ impl AgentSurface {
 		let epoch = self.command_epoch;
 		let id = id.to_owned();
 		let key = key.to_owned();
+
 		self.workspace.navigation.menu = None;
 		self.workspace.navigation.feedback = None;
+
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread()
 				.enable_all()
 				.build()
 				.map_err(|_| "Could not connect.".to_owned())?;
+
 			runtime
 				.block_on(
 					AgentClient::new(connection).execute(
@@ -463,21 +507,22 @@ impl AgentSurface {
 				)
 				.map_err(|e| e.to_string())
 		});
+
 		self.workspace.navigation.mutation = Some(cx.spawn(async move |surface, cx| {
 			let result = request.await;
 			let _ = surface.update(cx, |s, cx| {
 				if s.command_epoch != epoch || s.profile.as_ref() != Some(&profile) {
 					return;
 				}
+
 				s.workspace.navigation.mutation = None;
+
 				if matches!(result, Ok(AgentCommandResponse::Accepted { .. })) {
 					if archives_side_chat {
-						s.workspace.navigation.feedback = Some(super::RowFeedback {
+						s.workspace.navigation.feedback = Some(RowFeedback {
 							key: key.clone(),
 							action: "Side chat archived",
-							feedback: crate::ui_feedback::Feedback::success(
-								"Restore it from Archived.",
-							),
+							feedback: Feedback::success("Restore it from Archived."),
 						});
 					}
 					if external {
@@ -488,6 +533,7 @@ impl AgentSurface {
 						s.close_page(&id, cx);
 					} else {
 						s.workspace.pages.retain(|page| page != &id);
+
 						if s.selected.as_ref() == Some(&id) {
 							// Switch editors while the outgoing owner is still known.
 							s.new_work_conversation(cx);
@@ -496,24 +542,27 @@ impl AgentSurface {
 							s.forget_deleted_conversation(&id, cx);
 						}
 					}
+
 					s.refresh_navigation_pins(cx);
 					s.refresh(cx);
 				} else if let Ok(AgentCommandResponse::Rejected { error }) = result {
-					s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+					s.workspace.navigation.feedback = Some(RowFeedback::error(
 						&key,
 						label,
 						super::super::command_rejection_message(&error),
 					));
 				} else {
-					s.workspace.navigation.feedback = Some(super::RowFeedback::error(
+					s.workspace.navigation.feedback = Some(RowFeedback::error(
 						&key,
 						label,
 						"The change was not confirmed. Refresh the conversation before retrying.",
 					));
 				}
+
 				cx.notify();
 			});
 		}));
+
 		cx.notify();
 	}
 }

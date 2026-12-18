@@ -8,8 +8,9 @@
 mod menu;
 #[path = "composer_native.rs"] mod native;
 #[path = "composer_shortcuts.rs"] mod shortcuts;
-pub(crate) use shortcuts::shortcut_motion;
 #[path = "composer_text.rs"] mod text;
+
+pub(crate) use shortcuts::shortcut_motion;
 
 use std::{ops::Range, time::Instant};
 
@@ -17,21 +18,27 @@ use gpui::{
 	AccessibleAction, AnyElement, App, Bounds, ClipboardItem, Context, CursorStyle, Element,
 	ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
 	Focusable, GlobalElementId, InspectorElementId, IntoElement, KeyBinding, LayoutId, MouseButton,
-	MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction, Pixels, Point, Render, Role,
-	ScrollEvent, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
-	fill,
+	MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction, Pixels, Point, Render, ScrollEvent,
+	SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, fill,
 	prelude::{
 		FluentBuilder, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
 	},
 	relative,
 };
+#[cfg(target_os = "macos")] use objc2::AnyThread as _;
+#[cfg(target_os = "macos")] use objc2_app_kit::NSAttributedStringAppKitAdditions as _;
 #[cfg(target_os = "macos")] use objc2_app_kit::NSView;
+#[cfg(target_os = "macos")] use objc2_foundation::{NSAttributedString, NSString};
 #[cfg(target_os = "macos")] use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::{
 	ui_motion,
-	ui_theme::{self, BODY_SIZE, CONTROL_INSET, FIELD_MATERIAL, typography},
+	ui_theme::{
+		self, ACCENT, BODY_SIZE, COMPOSER_TEXT_BOTTOM_INSET, COMPOSER_TEXT_INSET,
+		COMPOSER_TEXT_TOP_INSET, CONTROL_INSET, FIELD_MATERIAL, PANEL_DIVIDER,
+		SETTINGS_CONTROL_RADIUS, TEXT, typography,
+	},
 };
 use cursor::Cursor;
 use decodex_protocol::PromptDraft;
@@ -83,7 +90,6 @@ enum ComposerAppearance {
 	Field,
 	Search,
 }
-
 impl ComposerAppearance {
 	fn multiline(self) -> bool {
 		matches!(self, Self::Message | Self::Workbench)
@@ -212,6 +218,7 @@ impl ComposerInput {
 
 	pub(crate) fn obscure(&mut self) {
 		self.secret = true;
+
 		self.deleted_text.clear();
 	}
 
@@ -242,6 +249,7 @@ impl ComposerInput {
 		if self.placeholder_hint != hint || self.placeholder_hint_busy != busy {
 			self.placeholder_hint = hint;
 			self.placeholder_hint_busy = busy;
+
 			cx.notify();
 		}
 	}
@@ -265,6 +273,7 @@ impl ComposerInput {
 
 	pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
 		self.deleted_text.clear();
+
 		if self.content.is_empty() && self.native_part.is_none() {
 			return;
 		}
@@ -276,8 +285,8 @@ impl ComposerInput {
 
 		self.undo.clear();
 		self.redo.clear();
-		self.edit_group = None;
 
+		self.edit_group = None;
 		self.selected_range = 0..0;
 		self.selection_reversed = false;
 		self.caret_after_wrap = false;
@@ -305,11 +314,15 @@ impl ComposerInput {
 	pub(crate) fn append_recovered_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
 		let separator = if self.content.is_empty() { "" } else { "\n\n" };
 		let appended = format!("{separator}{text}");
+
 		if self.native_part.is_some() || self.content.len() + appended.len() > MAX_COMPOSER_BYTES {
 			return false;
 		}
+
 		let end = self.content.len();
+
 		self.replace_bytes(end..end, &appended, Edit::Replace, cx);
+
 		true
 	}
 
@@ -356,6 +369,7 @@ impl ComposerInput {
 		} else {
 			self.selected_range.end
 		};
+
 		self.apply_caret((offset, true), false, cx);
 	}
 
@@ -371,6 +385,7 @@ impl ComposerInput {
 			};
 
 			self.apply_caret(caret, extend, cx);
+
 			self.vertical_x = Some(goal);
 		}
 	}
@@ -385,11 +400,13 @@ impl ComposerInput {
 
 	fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
 		self.set_selection(0, self.content.len(), cx);
+
 		self.scroll_manually = true;
 	}
 
 	fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
 		let previous = previous_boundary(&self.content, self.cursor_offset());
+
 		if !self.delete_to(previous, Some(EditGroup::Backspace), cx) {
 			window.play_system_bell();
 		}
@@ -397,6 +414,7 @@ impl ComposerInput {
 
 	fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
 		let next = next_boundary(&self.content, self.cursor_offset());
+
 		if !self.delete_to(next, Some(EditGroup::Delete), cx) {
 			window.play_system_bell();
 		}
@@ -412,10 +430,12 @@ impl ComposerInput {
 		let (range, edit) = if selection.is_empty() {
 			let cursor = selection.start;
 			let offset = self.content.floor_char_boundary(offset.min(self.content.len()));
+
 			(cursor.min(offset)..cursor.max(offset), group.map_or(Edit::Replace, Edit::Group))
 		} else {
 			(selection, Edit::Replace)
 		};
+
 		!range.is_empty() && self.replace_bytes(range, "", edit, cx)
 	}
 
@@ -480,6 +500,7 @@ impl ComposerInput {
 
 		let range = self.selected_range.clone();
 		let text = self.content[range.clone()].to_owned();
+
 		if self.replace_bytes(range, "", Edit::Replace, cx) {
 			cx.write_to_clipboard(ClipboardItem::new_string(text));
 		}
@@ -498,8 +519,10 @@ impl ComposerInput {
 		window.focus(&self.focus_handle, cx);
 
 		self.mouse_selection = Some(MouseSelection::Character);
+
 		if event.modifiers.shift {
 			self.apply_caret(self.caret_for_mouse_position(event.position), true, cx);
+
 			return;
 		}
 
@@ -508,11 +531,14 @@ impl ComposerInput {
 			3.. => SelectionUnit::Line,
 			_ => {
 				self.apply_caret(self.caret_for_mouse_position(event.position), false, cx);
+
 				return;
 			},
 		};
 		let anchor = self.mouse_selection_range(event.position, unit);
+
 		self.set_selection(anchor.start, anchor.end, cx);
+
 		self.mouse_selection = Some(MouseSelection::Unit { unit, anchor });
 	}
 
@@ -524,24 +550,30 @@ impl ComposerInput {
 	) {
 		#[cfg(target_os = "macos")]
 		claim_native_text_focus(window);
+
 		window.focus(&self.focus_handle, cx);
 		self.cursor.reset();
+
 		self.mouse_selection = None;
 		self.edit_group = None;
+
 		let glyph = self
 			.text_hit(event.position)
 			.and_then(|(lines, point)| text::character_at(lines, point));
+
 		if !glyph.is_some_and(|glyph| self.selected_range.contains(&glyph)) {
 			if self.secret {
 				self.move_to(self.index_for_mouse_position(event.position), cx);
 			} else {
 				let range = self.mouse_selection_range(event.position, SelectionUnit::Word);
+
 				self.set_selection(range.start, range.end, cx);
 			}
 		}
 
 		#[cfg(all(target_os = "macos", not(test)))]
 		menu::show(self, window, cx);
+
 		cx.stop_propagation();
 	}
 
@@ -552,11 +584,13 @@ impl ComposerInput {
 	fn on_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
 		if event.pressed_button != Some(MouseButton::Left) {
 			self.mouse_selection = None;
+
 			return;
 		}
 
 		let position = self.scroll_selection_drag(event.position);
 		let scrolled = position != event.position;
+
 		match &self.mouse_selection {
 			Some(MouseSelection::Character) =>
 				self.apply_caret(self.caret_for_mouse_position(position), true, cx),
@@ -567,10 +601,12 @@ impl ComposerInput {
 				} else {
 					(anchor.start, anchor.end.max(target.end))
 				};
+
 				self.set_selection(anchor, head, cx);
 			},
 			None => (),
 		}
+
 		if scrolled {
 			self.scroll_manually = true;
 		}
@@ -580,6 +616,7 @@ impl ComposerInput {
 		if let (Some(bounds), Some(lines)) = (self.last_bounds, &self.last_layout) {
 			let step = text::line_height(lines);
 			let max = (text::height(lines) - bounds.size.height).max(gpui::px(0.));
+
 			if position.y < bounds.top() && self.text_offset > gpui::px(0.) {
 				self.text_offset = (self.text_offset - step).max(gpui::px(0.));
 				position.y = bounds.top();
@@ -588,6 +625,7 @@ impl ComposerInput {
 				position.y = bounds.bottom() - gpui::px(1.);
 			}
 		}
+
 		position
 	}
 
@@ -602,12 +640,14 @@ impl ComposerInput {
 					.and_then(|index| word_at(&self.content, index)),
 				SelectionUnit::Line => text::row_range_at(lines, position),
 			};
+
 			if let Some(range) = range {
 				return range;
 			}
 		}
 
 		let offset = self.index_for_mouse_position(position);
+
 		offset..offset
 	}
 
@@ -626,6 +666,7 @@ impl ComposerInput {
 		} else {
 			self.move_to(offset, cx);
 		}
+
 		self.caret_after_wrap = after_wrap;
 	}
 
@@ -635,6 +676,7 @@ impl ComposerInput {
 		} else {
 			self.selected_range.start
 		};
+
 		self.set_selection(anchor, offset, cx);
 	}
 
@@ -642,6 +684,7 @@ impl ComposerInput {
 		let boundary =
 			|offset: usize| self.content.floor_char_boundary(offset.min(self.content.len()));
 		let (anchor, head) = (boundary(anchor), boundary(head));
+
 		self.selected_range = anchor.min(head)..anchor.max(head);
 		self.selection_reversed = head < anchor;
 		self.caret_after_wrap = false;
@@ -663,6 +706,7 @@ impl ComposerInput {
 
 	fn text_hit(&self, position: Point<Pixels>) -> Option<(&[WrappedLine], Point<Pixels>)> {
 		let bounds = self.last_bounds?;
+
 		(!self.content.is_empty() && position.y >= bounds.top() && position.y < bounds.bottom())
 			.then_some((self.last_layout.as_deref()?, self.text_position(position, bounds.origin)))
 	}
@@ -740,6 +784,7 @@ impl ComposerInput {
 		self.last_layout = None;
 
 		self.changed(cx);
+
 		true
 	}
 
@@ -775,7 +820,6 @@ impl ComposerInput {
 
 	fn render_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
 		self.update_text_reveal(window, cx);
-
 		self.update_cursor(window, cx);
 
 		let entity = cx.entity();
@@ -790,7 +834,7 @@ impl ComposerInput {
 				if multiline { "composer-input-text" } else { "field-input-text" }.into()
 			})
 			.key_context("ComposerInput")
-			.role(Role::TextInput)
+			.role(gpui::Role::TextInput)
 			.aria_label(if let Some(hint) = suggestion {
 				format!("{}. Press {hint} to use the suggestion.", self.aria_label).into()
 			} else {
@@ -845,16 +889,7 @@ impl ComposerInput {
 			.on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
 			.on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
 			.on_scroll(cx.listener(|s, e: &ScrollEvent, _, cx| {
-				if s.appearance.multiline() {
-					let line_height =
-						text::line_height(s.last_layout.as_deref().unwrap_or_default());
-					s.text_offset =
-						(s.text_offset - e.delta.pixel_delta(line_height).y).max(gpui::px(0.0));
-					s.scroll_manually = true;
-
-					cx.stop_propagation();
-					cx.notify();
-				}
+				scroll_multiline_input(s, e, cx);
 			}))
 			.cursor(CursorStyle::IBeam)
 			.w_full()
@@ -862,15 +897,15 @@ impl ComposerInput {
 			.px(gpui::px(if search { 0. } else { 8. }))
 			.py(gpui::px(if multiline { CONTROL_INSET } else { 1.5 }))
 			.when(self.appearance == ComposerAppearance::Message, |d| {
-				d.px(gpui::px(ui_theme::COMPOSER_TEXT_INSET))
-					.pt(gpui::px(ui_theme::COMPOSER_TEXT_TOP_INSET))
-					.pb(gpui::px(ui_theme::COMPOSER_TEXT_BOTTOM_INSET))
+				d.px(gpui::px(COMPOSER_TEXT_INSET))
+					.pt(gpui::px(COMPOSER_TEXT_TOP_INSET))
+					.pb(gpui::px(COMPOSER_TEXT_BOTTOM_INSET))
 			})
 			.flex()
 			.items_start()
 			.when(!multiline, |d| d.items_center())
 			.overflow_hidden()
-			.rounded(gpui::px(if multiline { 8.0 } else { ui_theme::SETTINGS_CONTROL_RADIUS }))
+			.rounded(gpui::px(if multiline { 8.0 } else { SETTINGS_CONTROL_RADIUS }))
 			.border(gpui::px(if search || self.appearance == ComposerAppearance::Message {
 				0.
 			} else if multiline {
@@ -881,9 +916,9 @@ impl ComposerInput {
 			.border_color(if multiline || search {
 				ui_theme::rgba(0x00000000)
 			} else if focus_handle.is_focused(window) {
-				ui_theme::rgb(ui_theme::ACCENT)
+				ui_theme::rgb(ACCENT)
 			} else {
-				ui_theme::rgba(ui_theme::PANEL_DIVIDER)
+				ui_theme::rgba(PANEL_DIVIDER)
 			})
 			.bg(if multiline || search {
 				ui_theme::rgba(0x00000000)
@@ -892,7 +927,7 @@ impl ComposerInput {
 			})
 			.font_family(typography::family(typography::Role::Text))
 			.text_size(typography::text_size(BODY_SIZE))
-			.text_color(ui_theme::rgb(if multiline { 0xeeeaf0 } else { ui_theme::TEXT }))
+			.text_color(ui_theme::rgb(if multiline { 0xeeeaf0 } else { TEXT }))
 			.child(ComposerTextElement { input: entity })
 			.into_any_element()
 	}
@@ -960,6 +995,7 @@ impl EntityInputHandler for ComposerInput {
 		} else {
 			Edit::Replace
 		};
+
 		self.replace_bytes(range, new_text, edit, cx);
 	}
 
@@ -1016,6 +1052,7 @@ impl EntityInputHandler for ComposerInput {
 		cx: &mut Context<Self>,
 	) {
 		let range = range_from_utf16(&self.content, &range_utf16);
+
 		self.set_selection(range.start, range.end, cx);
 	}
 
@@ -1091,6 +1128,22 @@ pub(crate) fn claim_native_text_focus(window: &Window) {
 	}
 }
 
+fn scroll_multiline_input(
+	s: &mut ComposerInput,
+	e: &ScrollEvent,
+	cx: &mut Context<'_, ComposerInput>,
+) {
+	if s.appearance.multiline() {
+		let line_height = text::line_height(s.last_layout.as_deref().unwrap_or_default());
+
+		s.text_offset = (s.text_offset - e.delta.pixel_delta(line_height).y).max(gpui::px(0.0));
+		s.scroll_manually = true;
+
+		cx.stop_propagation();
+		cx.notify();
+	}
+}
+
 fn previous_boundary(content: &str, offset: usize) -> usize {
 	content[..offset.min(content.len())]
 		.grapheme_indices(true)
@@ -1108,32 +1161,27 @@ fn next_boundary(content: &str, offset: usize) -> usize {
 }
 
 #[cfg(target_os = "macos")]
-fn native_word_text(content: &str) -> objc2::rc::Retained<objc2_foundation::NSAttributedString> {
-	use objc2::AnyThread as _;
-	use objc2_foundation::{NSAttributedString, NSString};
-
+fn native_word_text(content: &str) -> objc2::rc::Retained<NSAttributedString> {
 	NSAttributedString::initWithString(NSAttributedString::alloc(), &NSString::from_str(content))
 }
 
 #[cfg(target_os = "macos")]
 fn word_at(content: &str, offset: usize) -> Option<Range<usize>> {
-	use objc2_app_kit::NSAttributedStringAppKitAdditions as _;
-
 	if offset >= content.len() {
 		return None;
 	}
 
 	let text = native_word_text(content);
 	let range = text.doubleClickAtIndex(offset_to_utf16(content, offset));
+
 	Some(range_from_utf16(content, &(range.location..range.location + range.length)))
 }
 
 #[cfg(target_os = "macos")]
 fn word_boundary(content: &str, offset: usize, forward: bool) -> usize {
-	use objc2_app_kit::NSAttributedStringAppKitAdditions as _;
-
 	let index = native_word_text(content)
 		.nextWordFromIndex_forward(offset_to_utf16(content, offset), forward);
+
 	offset_from_utf16(content, index)
 }
 
@@ -1153,6 +1201,7 @@ fn word_boundary(content: &str, offset: usize, forward: bool) -> usize {
 fn word_at(content: &str, offset: usize) -> Option<Range<usize>> {
 	content.split_word_bound_indices().find_map(|(start, word)| {
 		let range = start..start + word.len();
+
 		range.contains(&offset).then_some(range)
 	})
 }
@@ -1231,22 +1280,32 @@ mod multiline_tests {
 		EntityInputHandler as _, Focusable as _, MouseButton, MouseDownEvent, Pixels, Point,
 		VisualTestContext,
 	};
+	use ui_theme::typography::{self, Role};
 
-	use crate::composer_input::{
-		self, ClipboardItem, ComposerInput, Edit, Paste, Redo, Undo, bind_keys, text, ui_theme,
+	use crate::{
+		composer_input::{
+			self, ClipboardItem, ComposerInput, Edit, Paste, Redo, Undo, text, ui_theme,
+		},
+		ui_frame,
 	};
 
 	#[gpui::test]
 	fn recovered_answers_append_as_one_undoable_edit(cx: &mut gpui::TestAppContext) {
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		visual.update(|window, cx| {
 			input.update(cx, |input, cx| {
 				input.set_content("Existing", cx);
+
 				assert!(input.append_recovered_text("First\n\nSecond", cx));
 				assert_eq!(input.content(), "Existing\n\nFirst\n\nSecond");
+
 				input.undo(&Undo, window, cx);
+
 				assert_eq!(input.content(), "Existing");
+
 				input.redo(&Redo, window, cx);
+
 				assert_eq!(input.content(), "Existing\n\nFirst\n\nSecond");
 			})
 		});
@@ -1254,7 +1313,7 @@ mod multiline_tests {
 
 	#[gpui::test]
 	fn pasted_tabs_preserve_indentation_and_undo(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
 
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 
@@ -1285,17 +1344,21 @@ mod multiline_tests {
 
 	#[gpui::test]
 	fn typing_cut_paste_and_undo_preserve_selection(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		input.update(visual, |input, cx| input.set_content("Some ", cx));
 		visual.update(|window, cx| {
 			window.focus(&input.focus_handle(cx), cx);
-			crate::ui_frame::draw_current_frame(window, cx);
+
+			ui_frame::draw_current_frame(window, cx);
 		});
 
 		for character in ["t", "e", "x", "t"] {
 			visual.simulate_input(character);
 		}
+
 		visual.simulate_keystrokes("cmd-z");
 		input.read_with(visual, |input, _| assert_eq!(input.content(), "Some "));
 		visual.simulate_keystrokes("cmd-shift-z alt-shift-left cmd-x");
@@ -1314,7 +1377,6 @@ mod multiline_tests {
 		});
 		visual.simulate_keystrokes("cmd-shift-z alt-cmd-shift-v");
 		input.read_with(visual, |input, _| assert_eq!(input.content(), "Some text"));
-
 		visual.simulate_keystrokes("backspace backspace cmd-z");
 		input.read_with(visual, |input, _| {
 			assert_eq!(input.content(), "Some text");
@@ -1324,7 +1386,7 @@ mod multiline_tests {
 
 	#[gpui::test]
 	fn ordinary_draft_preserves_composition_undo_and_redo(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
 
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 
@@ -1410,11 +1472,12 @@ mod multiline_tests {
 	fn global_text_size_reflows_the_composer_and_positions_native_input(
 		cx: &mut gpui::TestAppContext,
 	) {
-		use ui_theme::typography::{self, Role};
-
 		const DRAFT: &str = "First line 🍵\nSecond line 茶\nThird line";
-		cx.update(bind_keys);
+
+		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
+
 		visual.simulate_resize(gpui::size(gpui::px(460.), gpui::px(300.)));
 		input.update(visual, |input, cx| {
 			input.set_content(DRAFT, cx);
@@ -1422,12 +1485,14 @@ mod multiline_tests {
 		});
 		visual.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let original_height =
 			input.read_with(visual, |input, _| input.last_bounds.unwrap().size.height);
 
 		visual.update(|_, cx| typography::set_size(Role::Text, Some(18.), cx));
 		visual.update(crate::ui_frame::draw_current_frame);
 		visual.simulate_keystrokes("down");
+
 		visual.update(|window, cx| {
 			input.update(cx, |input, cx| {
 				let lines = input.last_layout.as_ref().unwrap();
@@ -1439,9 +1504,11 @@ mod multiline_tests {
 				assert_eq!(lines[0].unwrapped_layout.font_size, gpui::px(18.));
 				assert!(bounds.size.height > original_height);
 				assert_eq!(input.selected_range, second_line..second_line);
+
 				let candidate = input
 					.bounds_for_range(second_line_utf16..second_line_utf16, bounds, window, cx)
 					.expect("IME candidate anchor");
+
 				assert_eq!(candidate.top(), bounds.top() + line_height);
 				assert_eq!(candidate.size.height, line_height);
 				assert_eq!(
@@ -1449,6 +1516,7 @@ mod multiline_tests {
 					Some(second_line_utf16)
 				);
 			});
+
 			typography::set_size(Role::Text, None, cx);
 		});
 	}
@@ -1459,41 +1527,57 @@ mod multiline_tests {
 			cx.add_window_view(|_, cx| ComposerInput::message(0, "", "Message", cx));
 		let tail = "Compare all earlier options before choosing the next step.";
 		let draft = format!("{tail} {tail}\n{tail}");
+
 		input.update(visual, |input, cx| input.set_placeholder(draft, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let width = visual.update(|window, cx| {
 			let input = input.read(cx);
 			let inset = window.viewport_size().width - input.last_bounds.unwrap().size.width;
 			let last = input.last_layout.as_ref().unwrap().last().unwrap();
+
 			last.unwrapped_layout.width.ceil() + inset + gpui::px(12.)
 		});
+
 		visual.simulate_resize(gpui::size(width, gpui::px(300.)));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let (plain_width, first_wraps) = input.read_with(visual, |input, _| {
 			let lines = input.last_layout.as_ref().unwrap();
+
 			assert!(!lines[0].wrap_boundaries().is_empty());
 			assert!(lines[1].wrap_boundaries().is_empty());
+
 			(input.last_bounds.unwrap().size.width, lines[0].wrap_boundaries().to_vec())
 		});
 
 		input.update(visual, |input, cx| input.set_placeholder_hint(Some("Tab".into()), false, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let accept = visual.debug_bounds("composer-suggestion-accept").unwrap();
 		let actions = visual.debug_bounds("composer-suggestion-surface").unwrap();
+
 		input.read_with(visual, |input, _| {
 			let bounds = input.last_bounds.unwrap();
 			let lines = input.last_layout.as_ref().unwrap();
+
 			assert_eq!(bounds.size.width, plain_width);
 			assert_eq!(lines[0].wrap_boundaries(), first_wraps);
 			assert_eq!(lines.len(), 3, "only the trailing text needs another row");
+
 			let tail = &lines[2];
+
 			assert!(!tail.text.trim().is_empty());
 			assert!(tail.wrap_boundaries().is_empty());
+
 			let line_height = gpui::px(ui_theme::BODY_LINE_HEIGHT);
+
 			assert!(
 				(accept.center().y - (bounds.bottom() - line_height / 2.)).abs() <= gpui::px(1.)
 			);
+
 			let tail_end = bounds.left() + tail.unwrapped_layout.width;
+
 			assert!(
 				(actions.left() - tail_end - gpui::px(ui_theme::COMPOSER_SUGGESTION_GAP)).abs()
 					<= gpui::px(1.)
@@ -1503,7 +1587,8 @@ mod multiline_tests {
 
 	#[gpui::test]
 	fn select_all_highlight_covers_each_wrapped_row(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 		let draft = "这是需要自动换行的中文草稿，Wrap selection。";
 
@@ -1511,11 +1596,14 @@ mod multiline_tests {
 		input.update(visual, |input, cx| input.set_content(draft, cx));
 		visual.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
 		visual.simulate_keystrokes("cmd-a");
+
 		visual.update(|window, cx| {
-			crate::ui_frame::draw_current_frame(window, cx);
+			ui_frame::draw_current_frame(window, cx);
 
 			let input = input.read(cx);
+
 			assert_eq!(input.selected_range, 0..draft.len());
+
 			let lines = input.last_layout.as_ref().unwrap();
 			let [boundary] = lines[0].wrap_boundaries() else {
 				panic!("expected two visual rows in a single paragraph");
@@ -1525,13 +1613,13 @@ mod multiline_tests {
 			let origin = input.last_bounds.unwrap().origin;
 			let expected = [split, draft.len()].map(|end| {
 				let edge = text::position_at(lines, end);
+
 				gpui::Bounds::new(
 					origin + gpui::point(gpui::px(0.), edge.y),
 					gpui::size(edge.x, line_height),
 				)
 				.scale(window.scale_factor())
 			});
-
 			let paint = gpui::Background::from(ui_theme::rgba(0x60a5fa40));
 			let highlights: Vec<_> = window
 				.painted_quads()
@@ -1539,6 +1627,7 @@ mod multiline_tests {
 				.filter(|quad| quad.background == paint)
 				.map(|quad| quad.bounds)
 				.collect();
+
 			assert_eq!(highlights, expected);
 		});
 	}
@@ -1556,19 +1645,24 @@ mod multiline_tests {
 	#[cfg(target_os = "macos")]
 	#[gpui::test]
 	fn double_click_selects_native_words_and_drags_by_word(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
+
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 		let draft = "alpha 你好 e\u{301} 👩‍💻";
+
 		input.update(visual, |input, cx| input.set_content(draft, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let (alpha, chinese, emoji) = input.read_with(visual, |input, _| {
 			let lines = input.last_layout.as_ref().unwrap();
 			let origin = input.last_bounds.unwrap().origin;
 			let glyph = |start, end| {
 				let left = text::position_at(lines, start).x;
 				let right = text::position_at(lines, end).x;
+
 				origin + gpui::point(left + (right - left) * 0.75, gpui::px(5.))
 			};
+
 			(
 				glyph("alph".len(), "alpha".len()),
 				glyph("alpha 你".len(), "alpha 你好".len()),
@@ -1583,17 +1677,24 @@ mod multiline_tests {
 		};
 
 		visual.simulate_click(alpha, Default::default());
+
 		check_selection(visual, "", false);
 		press(visual, alpha, 2);
 		check_selection(visual, "alpha", false);
+
 		visual.simulate_mouse_up(alpha, MouseButton::Left, Default::default());
 
 		press(visual, chinese, 2);
 		check_selection(visual, "你好", false);
+
 		visual.simulate_mouse_move(alpha, MouseButton::Left, Default::default());
+
 		check_selection(visual, "alpha 你好", true);
+
 		visual.simulate_mouse_move(emoji, MouseButton::Left, Default::default());
+
 		check_selection(visual, "你好 e\u{301} 👩‍💻", false);
+
 		visual.simulate_mouse_up(emoji, MouseButton::Left, Default::default());
 		visual.simulate_mouse_move(alpha, None, Default::default());
 		visual.simulate_event(MouseDownEvent {
@@ -1603,7 +1704,9 @@ mod multiline_tests {
 			click_count: 1,
 			first_mouse: false,
 		});
+
 		check_selection(visual, "你好 e\u{301} 👩‍💻", false);
+
 		visual.simulate_keystrokes("cmd-c");
 		visual.update(|_, cx| {
 			assert_eq!(
@@ -1618,9 +1721,11 @@ mod multiline_tests {
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 		let first_line = "这是需要自动换行的中文草稿，Wrap selection。";
 		let draft = format!("{first_line}\nNext line");
+
 		visual.simulate_resize(gpui::size(gpui::px(205.), gpui::px(300.)));
 		input.update(visual, |input, cx| input.set_content(&draft, cx));
 		visual.update(crate::ui_frame::draw_current_frame);
+
 		let (points, split) = input.read_with(visual, |input, _| {
 			let bounds = input.last_bounds.unwrap();
 			let line = &input.last_layout.as_ref().unwrap()[0];
@@ -1634,23 +1739,31 @@ mod multiline_tests {
 					bounds.top() + gpui::px(ui_theme::BODY_LINE_HEIGHT * row),
 				)
 			});
+
 			(points, split)
 		});
 
 		press(visual, points[1], 3);
+
 		visual.update(|window, cx| {
-			crate::ui_frame::draw_current_frame(window, cx);
+			ui_frame::draw_current_frame(window, cx);
+
 			assert_eq!(input.read(cx).selected_range, split..first_line.len());
+
 			let paint = gpui::Background::from(ui_theme::rgba(0x60a5fa40));
 			let highlights: Vec<_> = window
 				.painted_quads()
 				.into_iter()
 				.filter(|quad| quad.background == paint)
 				.collect();
+
 			assert_eq!(highlights.len(), 1);
+
 			let center = points[1].y.scale(window.scale_factor());
+
 			assert!(highlights[0].bounds.top() < center && center < highlights[0].bounds.bottom());
 		});
+
 		visual.simulate_mouse_move(points[0], MouseButton::Left, Default::default());
 		input.read_with(visual, |input, _| {
 			assert_eq!(input.selected_range, 0..first_line.len());
@@ -1666,7 +1779,7 @@ mod multiline_tests {
 
 	#[gpui::test]
 	fn newline_wrap_and_native_caret_share_geometry(cx: &mut gpui::TestAppContext) {
-		cx.update(bind_keys);
+		cx.update(composer_input::bind_keys);
 
 		let (input, visual) = cx.add_window_view(|_, cx| ComposerInput::new(0, cx));
 

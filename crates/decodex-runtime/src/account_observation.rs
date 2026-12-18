@@ -197,12 +197,14 @@ impl AccountObservationService {
 		account_id: &AccountId,
 	) -> Result<ResetCardInventoryObservation, ResetCardServiceError> {
 		let inventory = self.state.read().await.reset_card_inventory(account_id);
+
 		if matches!(inventory, Err(ResetCardServiceError::ProviderUnavailable))
 			&& self.api.is_some()
 			&& self.initial_observation_pending.borrow().is_none()
 		{
 			self.request_refresh();
 		}
+
 		inventory
 	}
 
@@ -626,6 +628,7 @@ impl AccountObservationState {
 		revision: i64,
 	) -> Option<AccountApiCreditBalance> {
 		let (cached_revision, balance) = self.credit_balances.get(account)?;
+
 		(*cached_revision == revision).then(|| balance.clone())
 	}
 
@@ -663,12 +666,12 @@ impl AccountObservationState {
 		};
 		let credit_balance_changed = self.credit_balances.get(&observation.account_id)
 			!= observation.credit_balance.as_ref();
+
 		if let Some(balance) = observation.credit_balance.take() {
 			self.credit_balances.insert(observation.account_id.clone(), balance);
 		} else {
 			self.credit_balances.remove(&observation.account_id);
 		}
-
 		if let Some(next) = observation.reset_cards.take() {
 			observation.reset_cards = Some(
 				self.reset_cards
@@ -727,6 +730,13 @@ struct AccountObservationOutcome {
 	cache_generation: Arc<()>,
 	reset_cards: Option<Result<ResetCardInventoryObservation, ResetCardServiceError>>,
 	profile: Option<AccountProfileRefreshStatus>,
+}
+
+pub(super) fn account_observation_is_schedulable(account: &AccountRecord) -> bool {
+	!account.tombstoned
+		&& account.credential.is_some()
+		&& (account.unsettled_operation.is_none()
+			|| account_service::rejected_refresh_recovery(account).is_some())
 }
 
 fn has_optional_five_absence(windows: &[AccountApiQuotaWindow; 2], now: i64) -> bool {
@@ -970,13 +980,6 @@ fn profile_status_semantically_equal(
 					&& left.daily_usage == right.daily_usage,
 			_ => false,
 		}
-}
-
-pub(super) fn account_observation_is_schedulable(account: &AccountRecord) -> bool {
-	!account.tombstoned
-		&& account.credential.is_some()
-		&& (account.unsettled_operation.is_none()
-			|| account_service::rejected_refresh_recovery(account).is_some())
 }
 
 fn plan_observation_round<T>(
@@ -1465,25 +1468,30 @@ mod tests {
 			}
 		};
 		let generation = state.cache_generation(&account_id);
+
 		assert!(state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
 		assert!(!state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
 		assert_eq!(state.credit_balance(&account_id, 9), Some(balance.clone()));
+
 		let changed = decodex_codex::AccountApiCreditBalance {
 			balance_decimal: Some("12.00000002".into()),
 			..balance.clone()
 		};
+
 		assert!(state.insert(observation(Arc::clone(&generation), Some(changed.clone()))));
 		assert_eq!(state.credit_balance(&account_id, 9), Some(changed));
 		assert_eq!(state.credit_balance(&account_id, 10), None);
 		assert!(state.insert(observation(Arc::clone(&generation), None)));
 		assert_eq!(state.credit_balance(&account_id, 9), None);
-
 		assert!(state.insert(observation(Arc::clone(&generation), Some(balance.clone()))));
+
 		state.invalidate_account(&account_id);
+
 		assert!(!state.insert(observation(generation, Some(balance.clone()))));
 		assert_eq!(state.credit_balance(&account_id, 9), None);
 
 		let generation = state.cache_generation(&account_id);
+
 		assert!(state.insert(observation(generation, Some(balance))));
 		assert!(state.retain_current(&HashMap::from([(account_id.clone(), 10)])));
 		assert_eq!(state.credit_balance(&account_id, 9), None);

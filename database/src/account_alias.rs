@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use rusqlite::{self, Connection};
 
-use crate::{DatabaseError, error::sqlite_error};
+use crate::{DatabaseError, error};
 use decodex_core::{self, ProviderIdentity};
 
 pub(crate) fn for_enrollment(
@@ -14,14 +14,14 @@ pub(crate) fn for_enrollment(
 		.prepare(
 			"SELECT provider_account_id, display_label FROM accounts WHERE provider = 'chatgpt'",
 		)
-		.map_err(sqlite_error)?;
+		.map_err(error::sqlite_error)?;
 	let rows = statement
 		.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-		.map_err(sqlite_error)?;
+		.map_err(error::sqlite_error)?;
 	let mut used = HashSet::new();
 
 	for row in rows {
-		let (id, label) = row.map_err(sqlite_error)?;
+		let (id, label) = row.map_err(error::sqlite_error)?;
 
 		if id == provider.account_id() {
 			return Ok(label);

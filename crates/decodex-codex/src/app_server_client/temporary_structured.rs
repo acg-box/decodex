@@ -59,11 +59,14 @@ impl TemporaryStructuredThread {
 			Ok(events) => events,
 			Err(error) => {
 				let _ = self.cancel().await;
+
 				return Err(error);
 			},
 		};
 		let result = self.run(prompt, output_schema, effort, events, cancellation).await;
+
 		routes.remove(&id);
+
 		result
 	}
 
@@ -200,6 +203,23 @@ impl AppServerClient {
 	}
 }
 
+impl AppServerClient {
+	/// Release this connection's subscription to one exact thread.
+	pub async fn unsubscribe_thread(&self, thread: &str) -> Result<(), ClientError> {
+		let response = time::timeout(
+			DEADLINE,
+			self.request("thread/unsubscribe", serde_json::json!({"threadId":thread})),
+		)
+		.await
+		.map_err(|_| ClientError::Io)??;
+
+		match response["status"].as_str() {
+			Some("unsubscribed" | "notSubscribed" | "notLoaded") => Ok(()),
+			_ => Err(ClientError::InvalidFrame),
+		}
+	}
+}
+
 async fn collect(
 	events: &mut mpsc::Receiver<ServerEvent>,
 	thread: &str,
@@ -241,20 +261,3 @@ async fn collect(
 #[cfg(test)]
 #[path = "temporary_structured_tests.rs"]
 mod tests;
-
-impl AppServerClient {
-	/// Release this connection's subscription to one exact thread.
-	pub async fn unsubscribe_thread(&self, thread: &str) -> Result<(), ClientError> {
-		let response = time::timeout(
-			DEADLINE,
-			self.request("thread/unsubscribe", serde_json::json!({"threadId":thread})),
-		)
-		.await
-		.map_err(|_| ClientError::Io)??;
-
-		match response["status"].as_str() {
-			Some("unsubscribed" | "notSubscribed" | "notLoaded") => Ok(()),
-			_ => Err(ClientError::InvalidFrame),
-		}
-	}
-}

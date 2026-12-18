@@ -1,5 +1,8 @@
 use crate::agent_process::tests::{self, SqliteStore};
-use decodex_core::ProcessAuthorityLossReason;
+use decodex_core::{
+	ProcessAuthorityLossReason,
+	work::ThreadRegistration::{Assign, Promote},
+};
 
 #[tokio::test]
 async fn independent_native_attachment_requires_exact_thread_and_live_uncontested_process() {
@@ -120,7 +123,6 @@ async fn independent_native_attachment_requires_exact_thread_and_live_unconteste
 }
 
 async fn assert_ordinary_thread_can_attach(store: &SqliteStore, generation: &str) {
-	use decodex_core::work::ThreadRegistration::{Assign, Promote};
 	let owner =
 		store.register_native_thread("manager".into(), "Manager".into(), Promote {}).await.unwrap();
 	let ordinary = store
@@ -131,6 +133,7 @@ async fn assert_ordinary_thread_can_attach(store: &SqliteStore, generation: &str
 		)
 		.await
 		.unwrap();
+
 	assert!(!store.agent_manager_ids().await.unwrap().contains(&ordinary.id));
 	assert!(
 		store
