@@ -28,6 +28,7 @@ use decodex_protocol::{
 struct WorkRow {
 	id: String,
 	title: String,
+	assignment: Option<String>,
 	workspace: String,
 	status: String,
 	color: u32,
@@ -708,6 +709,33 @@ impl AgentSurface {
 		}
 	}
 
+	pub(super) fn conversation_assignment(
+		&self,
+		work: &decodex_protocol::AgentWorkItemDto,
+		title: &str,
+	) -> Option<String> {
+		let snapshot = self.snapshot.as_ref()?;
+		if self.is_assistant_conversation(&work.id)
+			|| snapshot.side_chat_sources.contains_key(&work.id)
+		{
+			return None;
+		}
+		let text = snapshot.assignment_previews.get(work.codex_thread_id.as_ref()?)?;
+		if let Some(agent) = snapshot.agents.iter().find(|a| a.id == work.id && a.name != title) {
+			return Some(if text == title {
+				agent.name.clone()
+			} else {
+				format!("{} — {text}", agent.name)
+			});
+		}
+		(text != title).then(|| text.clone())
+	}
+
+	pub(super) fn native_task_preview(agent: &decodex_protocol::NativeAgentDto) -> Option<String> {
+		decodex_protocol::assignment_preview(&agent.task)
+			.filter(|text| text != &agent.title && text != "[Private content omitted]")
+	}
+
 	fn browsable_work(&self, query: &str, selected_workspace: Option<&str>) -> Vec<WorkRow> {
 		let Some(snapshot) = &self.snapshot else {
 			return Vec::new();
@@ -720,9 +748,10 @@ impl AgentSurface {
 
 		let workspace_for =
 			|id: &str| snapshot.projects.iter().find(|p| p.agent_ids.iter().any(|work| work == id));
-		let matches = |title: &str, workspace: Option<&ProjectDto>| {
+		let matches = |title: &str, assignment: Option<&str>, workspace: Option<&ProjectDto>| {
 			!selected_workspace.is_some_and(|id| workspace.is_none_or(|p| p.id != id))
 				&& (query.is_empty()
+					|| assignment.is_some_and(|text| text.to_lowercase().contains(query))
 					|| format!("{title} {}", workspace.map(|p| p.name.as_str()).unwrap_or(""))
 						.to_lowercase()
 						.contains(query))
@@ -738,8 +767,9 @@ impl AgentSurface {
 
 			let workspace = workspace_for(&item.id);
 			let title = self.conversation_label(item);
+			let assignment = self.conversation_assignment(item, &title);
 
-			if !matches(&title, workspace) {
+			if !matches(&title, assignment.as_deref(), workspace) {
 				continue;
 			}
 
@@ -748,6 +778,7 @@ impl AgentSurface {
 			rows.push(WorkRow {
 				id: item.id.clone(),
 				title,
+				assignment,
 				workspace: workspace.map(|p| p.name.clone()).unwrap_or_default(),
 				status: status.to_owned(),
 				color,
@@ -761,14 +792,16 @@ impl AgentSurface {
 				}
 
 				let workspace = workspace_for(owner);
+				let assignment = Self::native_task_preview(agent);
 
-				if !matches(&agent.title, workspace) {
+				if !matches(&agent.title, assignment.as_deref(), workspace) {
 					continue;
 				}
 
 				rows.push(WorkRow {
 					id: format!("native:{owner}:{}", agent.thread_id),
 					title: agent.title.clone(),
+					assignment,
 					workspace: workspace.map(|p| p.name.clone()).unwrap_or_default(),
 					status: agent.status.clone(),
 					color: TEXT_MUTED,
@@ -816,6 +849,93 @@ impl AgentSurface {
 			.child(filters)
 	}
 
+	fn work_browser_row(&self, row: WorkRow, cx: &mut Context<Self>) -> Stateful<Div> {
+		let WorkRow { id, title, assignment, workspace, status, color, native } = row;
+		let keyboard = id.clone();
+		let native_keyboard = native.clone();
+		let branch = id.clone();
+		let selector = id.clone();
+		let can_branch = native.is_none()
+			&& self.snapshot.as_ref().is_some_and(|snapshot| {
+				snapshot
+					.work_items
+					.iter()
+					.any(|work| work.id == id && work.codex_thread_id.is_some())
+			});
+
+		gpui::div()
+			.id(SharedString::from(format!("browse-{id}")))
+			.debug_selector(move || format!("browse-{selector}"))
+			.role(Role::Button)
+			.aria_label(format!("Open {title}"))
+			.when_some(assignment.clone(), |row, text| row.aria_description(text))
+			.tab_index(0)
+			.w_full()
+			.min_w_0()
+			.h(typography::control_height(if assignment.is_some() { 50. } else { 36. }))
+			.flex_none()
+			.px_3()
+			.flex()
+			.items_center()
+			.gap_3()
+			.rounded(gpui::px(7.))
+			.cursor_pointer()
+			.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
+			.child(
+				gpui::div()
+					.flex_1()
+					.min_w_0()
+					.overflow_hidden()
+					.flex()
+					.flex_col()
+					.child(gpui::div().truncate().child(title))
+					.children(assignment.map(|text| {
+						let key = format!("browse-assignment-{id}");
+						gpui::div()
+							.debug_selector(move || key.clone())
+							.truncate()
+							.text_size(typography::text_size(11.))
+							.text_color(ui_theme::rgb(TEXT_MUTED))
+							.child(text)
+					})),
+			)
+			.child(
+				gpui::div()
+					.w(gpui::px(120.))
+					.overflow_hidden()
+					.text_ellipsis()
+					.text_size(typography::text_size(11.))
+					.text_color(ui_theme::rgb(TEXT_MUTED))
+					.child(workspace),
+			)
+			.child(
+				gpui::div()
+					.w(gpui::px(110.))
+					.text_size(typography::text_size(11.))
+					.text_color(ui_theme::rgb(color))
+					.child(status),
+			)
+			.children(self.adopt_conversation_entry(format!("browse-relationship-{id}"), &id, cx))
+			.children(can_branch.then(|| {
+				self.conversation_action_button(
+					format!("branch-{branch}"),
+					"Fork",
+					"Fork conversation",
+					cx,
+					move |s, _, cx| s.review_list_branch(&branch, cx),
+				)
+			}))
+			.on_click(cx.listener(move |s, _, _, cx| {
+				s.open_work_preview(&id, native.as_ref(), cx);
+			}))
+			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+				if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
+					s.open_work_preview(&keyboard, native_keyboard.as_ref(), cx);
+					cx.stop_propagation();
+				}
+			}))
+	}
+
 	pub(super) fn render_work_browser(&mut self, cx: &mut Context<Self>) -> AnyElement {
 		if self.workspace.guardian_open {
 			return self.render_global_guardian(cx);
@@ -842,91 +962,11 @@ impl AgentSurface {
 			.flex_col();
 		let mut count = 0;
 
-		for WorkRow { id, title, workspace: workspace_name, status, color, native } in
-			rows.into_iter().filter(|row| {
-				self.workspace
-					.list_status
-					.matches(super::list_status::View::Conversations, &row.status)
-			}) {
-			let keyboard = id.clone();
-			let native_keyboard = native.clone();
-			let branch = id.clone();
-			let selector = id.clone();
-			let can_branch = native.is_none()
-				&& self.snapshot.as_ref().is_some_and(|snapshot| {
-					snapshot
-						.work_items
-						.iter()
-						.any(|work| work.id == id && work.codex_thread_id.is_some())
-				});
-
+		for row in rows.into_iter().filter(|row| {
+			self.workspace.list_status.matches(super::list_status::View::Conversations, &row.status)
+		}) {
 			count += 1;
-			list = list.child(
-				gpui::div()
-					.id(SharedString::from(format!("browse-{id}")))
-					.debug_selector(move || format!("browse-{selector}"))
-					.role(Role::Button)
-					.aria_label(format!("Open {title}"))
-					.tab_index(0)
-					.w_full()
-					.min_w_0()
-					.h(gpui::px(36.))
-					.flex_none()
-					.px_3()
-					.flex()
-					.items_center()
-					.gap_3()
-					.rounded(gpui::px(7.))
-					.cursor_pointer()
-					.hover(|s| s.bg(ui_theme::rgba(HOVER_FILL)))
-					.child(
-						gpui::div()
-							.flex_1()
-							.min_w_0()
-							.overflow_hidden()
-							.text_ellipsis()
-							.child(title),
-					)
-					.child(
-						gpui::div()
-							.w(gpui::px(120.))
-							.overflow_hidden()
-							.text_ellipsis()
-							.text_size(typography::text_size(11.))
-							.text_color(ui_theme::rgb(TEXT_MUTED))
-							.child(workspace_name.to_owned()),
-					)
-					.child(
-						gpui::div()
-							.w(gpui::px(110.))
-							.text_size(typography::text_size(11.))
-							.text_color(ui_theme::rgb(color))
-							.child(status),
-					)
-					.children(self.adopt_conversation_entry(
-						format!("browse-relationship-{id}"),
-						&id,
-						cx,
-					))
-					.children(can_branch.then(|| {
-						self.conversation_action_button(
-							format!("branch-{branch}"),
-							"Fork",
-							"Fork conversation",
-							cx,
-							move |s, _, cx| s.review_list_branch(&branch, cx),
-						)
-					}))
-					.on_click(cx.listener(move |s, _, _, cx| {
-						s.open_work_preview(&id, native.as_ref(), cx);
-					}))
-					.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-						if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-							s.open_work_preview(&keyboard, native_keyboard.as_ref(), cx);
-							cx.stop_propagation();
-						}
-					})),
-			);
+			list = list.child(self.work_browser_row(row, cx));
 		}
 
 		if count == 0 {
@@ -1041,7 +1081,7 @@ mod tests {
 			let child = decodex_protocol::NativeAgentDto {
 				model: None,
 				reasoning_effort: None,
-				task: String::new(),
+				task: "Review\n vendor receipts".into(),
 				thread_id: "child-thread".into(),
 				parent_thread_id: "parent".into(),
 				title: "Native review".into(),
@@ -1052,6 +1092,9 @@ mod tests {
 			s.native_agents.lists.insert("release".into(), vec![child]);
 
 			assert_eq!(s.browsable_work("native review", None).len(), 1);
+			let matches = s.browsable_work("vendor", None);
+			assert_eq!(matches.len(), 1);
+			assert_eq!(matches[0].assignment.as_deref(), Some("Review vendor receipts"));
 
 			let rows = s.browsable_work("", None);
 

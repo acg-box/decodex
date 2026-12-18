@@ -266,6 +266,7 @@ async fn installed_native_tool_context_survives_restart_without_replay() {
 
 		for (work, thread, before) in histories {
 			assert_eq!(timeline(&reopened.client, &thread, &reopened_store, &work).await, before);
+			assert_task_summaries(&reopened.client, &thread, &work).await;
 		}
 
 		assert_eq!(requests.load(Ordering::Acquire), 6, "restart and reads must not replay work");
@@ -348,6 +349,32 @@ async fn timeline(
 	page["data"].as_array().expect("timeline items").clone()
 }
 
+async fn assert_task_summaries(client: &AppServerClient, thread: &str, work: &str) {
+	let summary = client.thread_history_summary(thread, 10).await.expect("native summary");
+	let mut assignments = Vec::new();
+	for turn in summary["turns"].as_array().unwrap() {
+		let items = turn["items"].as_array().unwrap();
+		for (index, item) in items.iter().enumerate() {
+			if item["type"] == "functionCallOutput" {
+				assert_eq!(index, 0);
+				assert_eq!(item["kind"], "delegation");
+				assert!(item.get("isSteer").is_none_or(|v| v == false));
+				assert_eq!(item["namespace"], "decodex");
+				assert_eq!(item["name"], "work_instruction");
+				assert_eq!(items.last().unwrap()["type"], "agentMessage");
+				assignments.push(item["output"].as_str().unwrap());
+			}
+		}
+	}
+	if work == "worker" {
+		assert_eq!(assignments, [DELEGATED, FOLLOWUP]);
+		let metadata = client.thread_read(serde_json::json!({"threadId":thread})).await.unwrap();
+		assert_eq!(metadata["thread"]["preview"], DELEGATED);
+	} else {
+		assert!(assignments.is_empty(), "a wake is not a delegated assignment");
+	}
+}
+
 async fn checked_histories(
 	client: &AppServerClient,
 	store: &SqliteStore,
@@ -364,6 +391,16 @@ async fn checked_histories(
 		let items = timeline(client, &thread, store, work).await;
 
 		assert_tool_authority(work, &items);
+		assert_task_summaries(client, &thread, work).await;
+		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+		else {
+			panic!("snapshot")
+		};
+		assert_eq!(
+			assignment_previews.get(&thread).map(String::as_str),
+			(work == "worker").then_some(FOLLOWUP)
+		);
 
 		histories.push((work.to_owned(), thread, items));
 	}

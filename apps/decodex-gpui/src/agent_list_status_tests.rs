@@ -41,6 +41,36 @@ fn project(id: &str, agents: Vec<String>) -> ProjectDto {
 }
 
 #[gpui::test]
+fn assignment_search_matches_the_receiving_chat_and_ignores_an_old_thread(
+	cx: &mut gpui::TestAppContext,
+) {
+	let (view, visual) = cx.add_window_view(|_, cx| fixture(cx));
+	let surface = view.read_with(visual, |v, _| v.surface.clone());
+	visual.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+	surface.update(visual, |s, cx| {
+		let snapshot = s.snapshot.as_mut().unwrap();
+		let work = snapshot.work_items.iter_mut().find(|w| w.id == "verify").unwrap();
+		work.codex_thread_id = Some("current".into());
+		snapshot.assignment_previews.insert("current".into(), "Check the invoice".into());
+		s.work_search.update(cx, |input, cx| input.set_content("Invoice", cx));
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_current_frame);
+	let row = visual.debug_bounds("browse-verify").unwrap();
+	let detail = visual.debug_bounds("browse-assignment-verify").unwrap();
+	assert!(detail.top() > row.top() && detail.bottom() <= row.bottom());
+	assert!(visual.debug_bounds("browse-improve").is_none());
+	surface.update(visual, |s, cx| {
+		let snapshot = s.snapshot.as_mut().unwrap();
+		let work = snapshot.work_items.iter_mut().find(|w| w.id == "verify").unwrap();
+		work.codex_thread_id = Some("replacement".into());
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_current_frame);
+	assert!(visual.debug_bounds("browse-verify").is_none());
+}
+
+#[gpui::test]
 fn conversation_status_filter_preserves_search_project_and_source_draft(
 	cx: &mut gpui::TestAppContext,
 ) {

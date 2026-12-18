@@ -1463,12 +1463,14 @@ impl AgentCoordinator {
 		let mut external = Vec::new();
 		let mut has_user_input = false;
 		let mut delegated_instruction = false;
+		let mut only_instructions = true;
 		let mut question_answer = false;
 		let mut automated = false;
 
 		for event_id in events {
 			let event = self.store.get_agent_inbox_event(*event_id).await?;
 
+			only_instructions &= event.event_kind == "work_instruction";
 			if event.event_kind == "user_message" {
 				has_user_input = true;
 
@@ -1550,6 +1552,15 @@ impl AgentCoordinator {
 			// and its retention budget own preservation; wakes and retries stay transient.
 			if name == "work_instruction" {
 				params["toolOutput"]["retain"] = serde_json::json!(true);
+
+				// Codex can publish the opening prompt in summaries and thread previews.
+				// A mixed batch carries a generic wake instead of the instructions.
+				if only_instructions
+					&& !prompt.trim().is_empty()
+					&& !decodex_core::contains_credential_material(prompt)
+				{
+					params["toolOutput"]["kind"] = serde_json::json!("delegation");
+				}
 			}
 		}
 

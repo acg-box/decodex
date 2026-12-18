@@ -189,9 +189,7 @@ pub(crate) fn retain_active(snapshot: &mut AgentSnapshotDto, archived: &HashSet<
 	}
 
 	snapshot.work_items.retain(|work| !inactive.contains(&work.id));
-	snapshot.conversation_titles.retain(|thread, _| {
-		snapshot.work_items.iter().any(|w| w.codex_thread_id.as_ref() == Some(thread))
-	});
+	snapshot.retain_conversation_labels();
 	snapshot.agents.retain(|agent| !inactive.contains(&agent.id));
 	for agent in snapshot.agents.iter_mut() {
 		agent.managed_conversation_ids.retain(|id| !inactive.contains(id));
@@ -263,6 +261,7 @@ mod tests {
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
+			assignment_previews: Default::default(),
 			context_references: vec![],
 			connection_initializing: false,
 			runtime_source: None,
@@ -332,7 +331,9 @@ mod tests {
 
 	#[test]
 	fn archive_removes_only_exact_nodes_and_incident_edges_without_hiding_live_descendants() {
-		let original = snapshot();
+		let mut original = snapshot();
+		original.assignment_previews.insert("thread-old".into(), "Earlier task".into());
+		original.assignment_previews.insert("thread-live".into(), "Current task".into());
 		let mut visible = original.clone();
 
 		agent_visibility::retain_active(&mut visible, &HashSet::from(["thread-old".into()]));
@@ -344,6 +345,8 @@ mod tests {
 		assert_eq!(visible.work_items[1].parent_goal_id, None);
 		assert_eq!(visible.projects[0].agent_ids, ["main", "live"]);
 		assert!(visible.dependencies.is_empty());
+		assert_eq!(visible.assignment_previews.len(), 1);
+		assert_eq!(visible.assignment_previews["thread-live"], "Current task");
 		assert!(visible.is_valid());
 		assert_eq!(original.work_items.len(), 3, "retained source is unchanged");
 

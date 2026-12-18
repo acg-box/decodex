@@ -128,19 +128,14 @@ impl AgentSurface {
 			.or_else(|| self.selected.clone())
 	}
 
-	pub(super) fn native_page_label(&self, id: &str) -> Option<String> {
+	pub(super) fn native_page_agent(&self, id: &str) -> Option<&NativeAgentDto> {
 		let (owner, thread) = self.native_agents.pages.get(id)?;
+		self.native_agents.lists.get(owner)?.iter().find(|a| &a.thread_id == thread)
+	}
 
-		Some(
-			self.native_agents
-				.lists
-				.get(owner)
-				.into_iter()
-				.flatten()
-				.find(|a| &a.thread_id == thread)
-				.map(|a| a.title.clone())
-				.unwrap_or_else(|| "Agent".into()),
-		)
+	pub(super) fn native_page_label(&self, id: &str) -> Option<String> {
+		self.native_agents.pages.get(id)?;
+		Some(self.native_page_agent(id).map(|a| a.title.clone()).unwrap_or_else(|| "Agent".into()))
 	}
 
 	pub(super) fn conversation_matches(&self, work: &str, thread: &str) -> bool {

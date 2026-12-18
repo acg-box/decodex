@@ -351,11 +351,13 @@ impl AgentSurface {
 			return None;
 		};
 
-		if matches!(kind.as_str(), "userMessage" | "agentMessage")
-			&& text.trim().is_empty()
-			&& !truncated
-			&& attachments.is_empty()
-		{
+		let label = match kind.as_str() {
+			"userMessage" => "You",
+			"agentInput" => "Task input",
+			"agentMessage" => "Assistant",
+			_ => return None,
+		};
+		if text.trim().is_empty() && !truncated && attachments.is_empty() {
 			return None;
 		}
 
@@ -386,9 +388,8 @@ impl AgentSurface {
 			);
 		}
 
-		let user = kind == "userMessage";
 		let ask = self.side_chat_selection_action(cx);
-		let rendered = if user {
+		let rendered = if kind != "agentMessage" {
 			markdown::render_user_message(text, &identity, ask)
 		} else {
 			markdown::render_with_selection_action(text, &identity, ask)
@@ -439,7 +440,7 @@ impl AgentSurface {
 				.id(SharedString::from(format!("summary-{identity}")))
 				.debug_selector(|| "native-summary-message".into())
 				.role(Role::Group)
-				.aria_label(if user { "You" } else { "Assistant" })
+				.aria_label(label)
 				.w_full()
 				.min_w_0()
 				.flex()

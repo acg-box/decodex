@@ -422,14 +422,18 @@ fn terminal_outcome(status: &Value, error: &Value) -> Option<AgentTimelineTurnOu
 	Some(AgentTimelineTurnOutcome { status: status.into(), error })
 }
 
+pub(super) fn is_work_instruction(item: &Value) -> bool {
+	item["type"] == "functionCallOutput"
+		&& item["namespace"] == "decodex"
+		&& item["name"] == "work_instruction"
+}
+
 pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 	let item = &row["item"];
 	let kind = id(&item["type"])?;
 	// Assigned instructions are visible context. Automatic wakeups stay in the
 	// execution details instead of adding synthetic chat messages.
-	let delegated_input = kind == "functionCallOutput"
-		&& item["namespace"] == "decodex"
-		&& item["name"] == "work_instruction";
+	let delegated_input = is_work_instruction(item);
 	let (attachments, omitted) = attachments::project(item);
 	let source = match kind.as_str() {
 		"agentMessage" => crate::agent_message_history::assistant_text(item)?.to_owned(),

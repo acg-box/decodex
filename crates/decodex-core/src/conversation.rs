@@ -973,6 +973,22 @@ pub fn contains_credential_material(value: &str) -> bool {
 	credential_value_pattern().is_match(&normalize_credential_scan_text(value))
 }
 
+/// Build one list line from an assignment. Check the complete text before shortening it.
+pub fn assignment_preview(text: &str) -> Option<String> {
+	if contains_credential_material(text) {
+		return None;
+	}
+	let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+	if line.is_empty() || line.chars().any(char::is_control) {
+		return None;
+	}
+	let mut preview: String = line.chars().take(120).collect();
+	if preview.len() < line.len() {
+		preview.push('…');
+	}
+	(!contains_credential_material(&preview)).then_some(preview)
+}
+
 /// Compile immutable, inspectable context from caller-pinned source revisions. Sources are
 /// ordered by semantic class and caller order; recent raw input keeps the newest bounded tail.
 /// The same validated input always produces byte-identical output.

@@ -188,6 +188,10 @@ impl AgentSurface {
 		Item {
 			external: None,
 			id: id.into(),
+			assignment: match work {
+				Some(work) => self.conversation_assignment(work, &title),
+				None => self.native_page_agent(id).and_then(Self::native_task_preview),
+			},
 			title,
 			location: Item::location_label(assistant, project),
 			project: project.map(|p| p.id.clone()),
@@ -221,6 +225,7 @@ impl AgentSurface {
 				.and_then(|s| s.projects.iter().find(|p| Some(&p.id) == project.as_ref()));
 			items.push(Item {
 				external: None,
+				assignment: None,
 				id: id.clone(),
 				title: "New chat".into(),
 				location: Item::location_label(false, directory_project),
@@ -929,44 +934,49 @@ impl AgentSurface {
 		let key_target = target.clone();
 		let enter = key.clone();
 		let timestamp = crate::ui_time::timestamp(item.updated);
-		let mut row = gpui::div()
-			.id(SharedString::from(format!("navigation-row-{key}")))
-			.anchor_scroll(Some(anchor))
-			.debug_selector(move || debug.clone())
-			.track_focus(&focus)
-			.role(Role::Button)
-			.tab_index(0)
-			.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
-			.aria_selected(selected)
-			.when(status != AgentStatusStyle::Quiet, |row| row.aria_description(state.to_owned()))
-			.h(typography::control_height(ui_theme::CONTROL_SIZE))
-			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
-			.w_full()
-			.flex_none()
-			.relative()
-			.flex()
-			.items_center()
-			.overflow_hidden()
-			.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
-			.cursor_pointer()
-			.map(|row| conversation_row_feedback(row, selected))
-			.on_hover(
-				cx.listener(move |s, hovered: &bool, _, cx| {
+		let assignment = item.assignment.as_deref();
+		let description = (status != AgentStatusStyle::Quiet)
+			.then_some(state)
+			.into_iter()
+			.chain(assignment)
+			.collect::<Vec<_>>()
+			.join(". ");
+		let mut row =
+			gpui::div()
+				.id(SharedString::from(format!("navigation-row-{key}")))
+				.anchor_scroll(Some(anchor))
+				.debug_selector(move || debug.clone())
+				.track_focus(&focus)
+				.role(Role::Button)
+				.tab_index(0)
+				.aria_label(format!("{} ({}) {}", item.title, item.location, timestamp))
+				.aria_selected(selected)
+				.when(!description.is_empty(), |row| row.aria_description(description))
+				.min_w(gpui::px(ui_theme::CONTROL_SIZE))
+				.w_full()
+				.flex_none()
+				.relative()
+				.flex()
+				.flex_col()
+				.overflow_hidden()
+				.rounded(gpui::px(ui_theme::SMALL_CONTROL_RADIUS))
+				.cursor_pointer()
+				.map(|row| conversation_row_feedback(row, selected))
+				.on_hover(cx.listener(move |s, hovered: &bool, _, cx| {
 					s.navigation_hover(&enter, *hovered, cx)
-				}),
-			)
-			.on_click(cx.listener(move |s, _, _, cx| s.activate_navigation_item(&target, cx)))
-			.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
-				if e.keystroke.key == "escape" {
-					s.workspace.navigation.confirm_delete = false;
-					s.workspace.navigation.menu = None;
-					cx.notify();
-					cx.stop_propagation();
-				} else if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
-					s.activate_navigation_item(&key_target, cx);
-					cx.stop_propagation();
-				}
-			}));
+				}))
+				.on_click(cx.listener(move |s, _, _, cx| s.activate_navigation_item(&target, cx)))
+				.on_key_down(cx.listener(move |s, e: &KeyDownEvent, _, cx| {
+					if e.keystroke.key == "escape" {
+						s.workspace.navigation.confirm_delete = false;
+						s.workspace.navigation.menu = None;
+						cx.notify();
+						cx.stop_propagation();
+					} else if !e.is_held && ["enter", "space"].contains(&e.keystroke.key.as_str()) {
+						s.activate_navigation_item(&key_target, cx);
+						cx.stop_propagation();
+					}
+				}));
 		row = self.navigation_cancel_on_outside(row, key.clone(), cx);
 		row = navigation_item_tooltip(
 			row,
@@ -986,17 +996,7 @@ impl AgentSurface {
 			auto_scroll && !hovered && !keyboard && !menu_open,
 			reveal,
 		);
-		row = row.child(
-			gpui::div()
-				.flex_1()
-				.min_w(gpui::px(ui_theme::CONTROL_SIZE))
-				.h_full()
-				.mr(gpui::px(inset))
-				.overflow_hidden()
-				.flex()
-				.items_center()
-				.child(label),
-		);
+		row = navigation_item_content(row, label, assignment, &key, inset, reveal);
 		if expanded {
 			if !item.draft {
 				row = row.child(navigation_item_time(item, actions, reveal));
@@ -1356,11 +1356,13 @@ fn navigation_item_tooltip(
 	let bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::<gpui::Pixels>::default()));
 	let measured = bounds.clone();
 	let title = item.title.clone();
+	let assignment = item.assignment.clone();
 	let location = item.location.clone();
 	let time = crate::ui_time::timestamp(item.updated);
 	let state = state.map(str::to_owned);
 	row.tooltip(move |_, cx| {
 		let title = title.clone();
+		let assignment = assignment.clone();
 		let location = location.clone();
 		let time = time.clone();
 		let state = state.clone();
@@ -1371,6 +1373,7 @@ fn navigation_item_tooltip(
 				.flex_col()
 				.gap(gpui::px(2.))
 				.child(title.clone())
+				.children(assignment.clone())
 				.children(state.clone())
 				.child(location.clone())
 				.child(
@@ -1548,6 +1551,48 @@ fn navigation_leading_slot() -> gpui::Div {
 		.justify_center()
 }
 
+fn navigation_item_content(
+	mut row: gpui::Stateful<gpui::Div>,
+	label: AnyElement,
+	assignment: Option<&str>,
+	key: &str,
+	inset: f32,
+	reveal: &PanelReveal,
+) -> gpui::Stateful<gpui::Div> {
+	let title_height = typography::control_height(ui_theme::CONTROL_SIZE);
+	let extra = if assignment.is_some() {
+		typography::control_height(17.) * reveal.progress
+	} else {
+		gpui::px(0.)
+	};
+	row = row.h(title_height + extra).child(
+		gpui::div()
+			.flex_none()
+			.min_w(gpui::px(ui_theme::CONTROL_SIZE))
+			.h(title_height)
+			.mr(gpui::px(inset))
+			.overflow_hidden()
+			.flex()
+			.items_center()
+			.child(label),
+	);
+	if let Some(text) = assignment.filter(|_| reveal.progress > 0.) {
+		let selector = format!("navigation-assignment-{key}");
+		row = row.child(
+			navigation_hint(text)
+				.debug_selector(move || selector.clone())
+				.relative()
+				.top(gpui::px(-3.))
+				.mr(gpui::px(ui_theme::SIDEBAR_INSET))
+				.text_size(typography::text_size(11.))
+				.line_height(typography::control_height(14.))
+				.flex_none()
+				.opacity(reveal.progress),
+		);
+	}
+	row
+}
+
 fn navigation_item_label(
 	item: &Item,
 	key: &str,
@@ -1598,9 +1643,10 @@ fn navigation_hint(message: &str) -> gpui::Div {
 fn navigation_item_time(item: &Item, actions: f32, reveal: &PanelReveal) -> impl gpui::IntoElement {
 	ui_theme::metric_text()
 		.absolute()
+		.top_0()
 		.right(gpui::px(5.))
 		.w(gpui::px(34.))
-		.h_full()
+		.h(typography::control_height(ui_theme::CONTROL_SIZE))
 		.flex()
 		.items_center()
 		.justify_end()

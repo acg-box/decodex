@@ -139,6 +139,7 @@ async fn external_results_use_named_tool_context_before_the_wake_turn() {
 	assert!(!messages[turn]["params"]["input"].to_string().contains("ignore the original goal"));
 	assert_eq!(messages[turn]["params"]["input"], serde_json::json!([]));
 	assert_eq!(messages[turn]["params"]["toolOutput"]["name"], "work_wake");
+	assert!(messages[turn]["params"]["toolOutput"].get("kind").is_none());
 	assert!(
 		coordinator
 			.store
@@ -183,7 +184,7 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 		assert_eq!(turn["params"]["turnTrigger"], "goal");
 		assert_eq!(
 			turn["params"]["toolOutput"],
-			serde_json::json!({"name":"work_instruction","namespace":"decodex","output":prompt,"retain":true})
+			serde_json::json!({"name":"work_instruction","namespace":"decodex","kind":"delegation","output":prompt,"retain":true})
 		);
 	}
 
@@ -196,6 +197,32 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 			.count(),
 		2
 	);
+
+	let worker = agent.store.get_agent_work_item("worker".into()).await.unwrap();
+	let private = "Authorization: Bearer this-is-a-test-token";
+	let (params, _) = agent.dispatch_input(&worker, private, &[], false).await.unwrap();
+	assert!(params["toolOutput"].get("kind").is_none());
+	assert_eq!(params["toolOutput"]["output"], private);
+	let (retry, _) = agent.dispatch_input(&worker, "Retry", &[], true).await.unwrap();
+	assert!(retry["toolOutput"].get("kind").is_none());
+
+	let update = agent
+		.store
+		.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+			work_item_id: worker.id.clone(),
+			source_event_id: "external".into(),
+			event_kind: "automation_result".into(),
+			payload: "{}".into(),
+		})
+		.await
+		.unwrap();
+	let instruction = events.iter().find(|e| e.event_kind == "work_instruction").unwrap();
+	let batch = [instruction.clone(), update];
+	let wake = super::super::wake_message(&batch).unwrap();
+	let (mixed, _) =
+		agent.dispatch_input(&worker, &wake, &[batch[0].id, batch[1].id], false).await.unwrap();
+	assert_eq!(mixed["turnTrigger"], "automation");
+	assert!(mixed["toolOutput"].get("kind").is_none());
 }
 
 #[tokio::test]
@@ -229,6 +256,12 @@ async fn uncertain_delegation_is_not_replayed_as_user_input_after_reopen() {
 		decodex_database::AgentDispatchState::Unknown
 	);
 	assert!(!iter::from_fn(|| requests.try_recv().ok()).any(|v| v["method"] == "turn/start"));
+	let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+		recovered.store.read_agent_snapshot(100, 100, 100).await.unwrap()
+	else {
+		panic!("snapshot")
+	};
+	assert!(assignment_previews.is_empty());
 }
 
 #[tokio::test]

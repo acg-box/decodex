@@ -129,6 +129,7 @@ pub enum AgentStoreSnapshot {
 		temporary_side_chats: std::collections::BTreeSet<String>,
 		projects: Vec<Project>,
 		conversation_titles: std::collections::BTreeMap<String, String>,
+		assignment_previews: std::collections::BTreeMap<String, String>,
 		work_items: Vec<AgentWorkItem>,
 		dependencies: Vec<AgentDependency>,
 		pending_events: Vec<AgentInboxEvent>,
@@ -321,11 +322,12 @@ impl SqliteStore {
             let managers=transaction.prepare("SELECT work_id FROM agent_managers").map_err(error::sqlite_error)?.query_map([],|row|row.get(0)).map_err(error::sqlite_error)?.collect::<Result<Vec<String>,_>>().map_err(error::sqlite_error)?;
             let projects=projects::read_projects(&transaction)?;
             let conversation_titles=crate::agent_titles::titles(&transaction)?;
+            let assignment_previews=collaboration::assignment_previews(&transaction)?;
             let (side_chat_sources, temporary_side_chats)=crate::agent_fork::side_chat_sources(&transaction)?;
 
             transaction.commit().map_err(error::sqlite_error)?;
 
-            Ok(AgentStoreSnapshot::Complete { managers,side_chat_sources,temporary_side_chats,projects,conversation_titles,work_items, dependencies, pending_events })
+            Ok(AgentStoreSnapshot::Complete { managers,side_chat_sources,temporary_side_chats,projects,conversation_titles,assignment_previews,work_items, dependencies, pending_events })
 		}).await
 	}
 
@@ -3236,6 +3238,58 @@ mod tests {
 			events.iter().filter(|event| event.event_kind == "event_processing_failed").count(),
 			2
 		);
+	}
+
+	#[tokio::test]
+	async fn assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text() {
+		let directory = tempfile::tempdir().unwrap();
+		let store = crate::tests::bound_agent_store(&directory.path().join("preview.db")).await;
+		let preview = async || {
+			let AgentStoreSnapshot::Complete { assignment_previews, .. } =
+				store.read_agent_snapshot(100, 100, 100).await.unwrap()
+			else {
+				panic!("snapshot")
+			};
+			assignment_previews.get("thread").cloned()
+		};
+		let deliver = async |id: &str, kind: &str, payload: String, turn: &str| {
+			let args = [id.into(), kind.into(), payload, turn.into()];
+			store.run(move |c| {
+				c.execute("INSERT INTO agent_inbox_events(source_event_id,work_item_id,event_kind,payload,created_at_micros,delivery_work_item_id,delivered_turn_id)
+					VALUES(?1,'work',?2,?3,1,'work',?4)", args).unwrap();
+				Ok(())
+			}).await.unwrap();
+		};
+		let task = |text: &str| {
+			serde_json::json!({"source":"agent","threadId":"thread","text":text}).to_string()
+		};
+
+		deliver("one", "work_instruction", task("Check\n  inventory"), "turn-1").await;
+		deliver("two", "work_instruction", task("Queued"), "").await;
+		deliver("wake", "automation_result", task("Reminder"), "turn-2").await;
+		deliver("answer", "user_message", r#"{"asyncQuestionReply":true}"#.into(), "turn-3").await;
+		assert_eq!(preview().await.as_deref(), Some("Check inventory"));
+		deliver("direct", "user_message", task("A different question"), "turn-4").await;
+		assert!(preview().await.is_none());
+
+		deliver("long", "work_instruction", task(&"查".repeat(121)), "turn-5").await;
+		assert_eq!(preview().await.unwrap(), format!("{}…", "查".repeat(120)));
+		for (id, payload) in [
+			(
+				"private",
+				task(&format!("{} Authorization: Bearer this-is-a-test-token", "x".repeat(140))),
+			),
+			("previous", r#"{"source":"agent","threadId":"old","text":"Stale"}"#.into()),
+			(
+				"root",
+				r#"{"source":"manager","threadId":"thread","text":"Direct user input"}"#.into(),
+			),
+			("blank", task("  ")),
+			("malformed", "broken".into()),
+		] {
+			deliver(id, "work_instruction", payload, id).await;
+			assert!(preview().await.is_none(), "{id}");
+		}
 	}
 
 	#[tokio::test]

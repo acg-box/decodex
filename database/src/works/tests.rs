@@ -738,8 +738,20 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 
 	let event = store.list_agent_wake_events("iris".into(), 100).await.unwrap()[0].id;
 
+	let previews = async || {
+		let crate::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+		else {
+			panic!("snapshot")
+		};
+		assignment_previews
+	};
 	store.begin_agent_dispatch_with_events("iris".into(), vec![event]).await.unwrap();
+	assert!(previews().await.is_empty());
 	store.reconcile_agent_dispatch("iris".into(), "receiving-turn".into()).await.unwrap();
+	let delivered = previews().await;
+	assert_eq!(delivered.len(), 1);
+	assert_eq!(delivered["iris"], instruction("i1").text);
 
 	apply(
 		&store,
@@ -752,6 +764,7 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 		},
 	)
 	.await;
+	assert!(previews().await.is_empty(), "the approved instruction has changed");
 	apply(
 		&store,
 		"sage",

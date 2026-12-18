@@ -523,6 +523,21 @@ impl AgentSurface {
 			.is_some_and(|(observed, status)| observed == turn && status == "completed")
 	}
 
+	fn local_assignment(&self, row: &Row) -> Option<&str> {
+		let snapshot = self.snapshot.as_ref()?;
+		let thread = row.thread.as_ref()?;
+		if row.native
+			|| self.work_is_archived(&row.work)
+			|| !snapshot
+				.work_items
+				.iter()
+				.any(|work| work.id == row.work && work.codex_thread_id.as_ref() == Some(thread))
+		{
+			return None;
+		}
+		snapshot.assignment_previews.get(thread).map(String::as_str)
+	}
+
 	fn graph_preview(&self, row: &Row) -> (String, String) {
 		if self.work_is_archived(&row.key) {
 			return (row.title.clone(), "Archived conversation".into());
@@ -560,9 +575,13 @@ impl AgentSurface {
 				.or_else(|| self.native_assignment(row))
 				.unwrap_or_default()
 		} else if !row.native {
-			preview
-				.filter(|preview| !preview.task.is_empty())
-				.map(|preview| preview.task.clone())
+			self.local_assignment(row)
+				.map(str::to_owned)
+				.or_else(|| {
+					preview
+						.filter(|preview| !preview.task.is_empty())
+						.map(|preview| preview.task.clone())
+				})
 				.unwrap_or_else(|| row.title.clone())
 		} else {
 			row.title.clone()
@@ -600,7 +619,8 @@ impl AgentSurface {
 		let input = self.graph_preview(row).0;
 		let source = if row.native {
 			self.native_assignment(row).unwrap_or(input)
-		} else if self.root_id().as_ref() == Some(&row.work)
+		} else if self.local_assignment(row).is_some()
+			|| self.root_id().as_ref() == Some(&row.work)
 			|| (row.title.chars().count() == 64
 				&& !wording::message(&row.title).ends_with(['.', '?', '!', '。', '？', '！'])
 				&& !input.is_empty())

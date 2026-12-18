@@ -269,11 +269,11 @@ impl AgentSurface {
 			for item in items.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 				commands.push(Command {
 					label: item.title.clone(),
-					detail: format!(
-						"{}{}",
-						item.location,
-						if item.archived { " (Archived)" } else { "" }
-					),
+					detail: match &item.assignment {
+						Some(text) => format!("{text} ({})", item.location),
+						None if item.archived => format!("{} (Archived)", item.location),
+						None => item.location.clone(),
+					},
 					action: Action::Conversation(item),
 				});
 			}

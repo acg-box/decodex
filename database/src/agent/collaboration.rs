@@ -1,7 +1,55 @@
 //! Read existing inbox facts without creating a collaboration ledger or wake.
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::agent::{self, AgentInboxEvent, SqliteStore, StoreError, error};
+
+/// A later delivered user prompt supersedes the assignment. Never substitute a wake,
+/// a pending request or a request from a previous binding of the same Agent.
+pub(super) fn assignment_previews(c: &Connection) -> Result<BTreeMap<String, String>, StoreError> {
+	let mut statement = c.prepare(
+		"SELECT w.codex_thread_id,
+		 CASE e.event_kind
+		   WHEN 'work_instruction' THEN json_extract(e.payload,'$.text')
+		   WHEN 'collaboration_request' THEN i.text
+		 END
+		 FROM agent_work_items w
+		 JOIN agent_inbox_events e ON e.id=(
+		   SELECT id FROM agent_inbox_events
+		   WHERE work_item_id=w.id AND delivery_work_item_id=w.id AND delivered_turn_id<>''
+		     AND event_kind IN ('work_instruction','user_message','collaboration_request')
+		     AND NOT (event_kind='user_message'
+		              AND CASE WHEN json_valid(payload) THEN coalesce(json_extract(payload,'$.asyncQuestionReply'),0) ELSE 0 END=1)
+		   ORDER BY id DESC LIMIT 1
+		 )
+		 LEFT JOIN collaboration_instructions i ON i.event_id=e.id
+		 LEFT JOIN collaboration_requests q ON q.id=i.request_id AND q.instruction_id=i.id
+		 LEFT JOIN agent_inbox_events d ON d.source_event_id=json_array('collaboration_delivery',e.id)
+		 WHERE w.codex_thread_id IS NOT NULL
+		   AND NOT EXISTS (SELECT 1 FROM agents WHERE id=w.id AND assistant=1)
+		   AND ((e.event_kind='work_instruction' AND json_valid(e.payload)
+		         AND (json_extract(e.payload,'$.source')='agent'
+		              OR (json_extract(e.payload,'$.source')='manager' AND w.parent_goal_id IS NOT NULL))
+		         AND json_type(e.payload,'$.text')='text'
+		         AND json_extract(e.payload,'$.threadId')=w.codex_thread_id)
+		     OR (e.event_kind='collaboration_request' AND q.recipient_agent_id=w.id AND q.state<>'closed'
+		         AND d.work_item_id=w.id AND d.event_kind='collaboration_delivery' AND json_valid(d.payload)
+		         AND json_extract(d.payload,'$.turnId')=e.delivered_turn_id
+		         AND json_extract(d.payload,'$.threadId')=w.codex_thread_id))"
+	).map_err(error::sqlite_error)?;
+	let rows = statement
+		.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+		.map_err(error::sqlite_error)?;
+	let mut previews = BTreeMap::new();
+	for row in rows {
+		let (thread, text) = row.map_err(error::sqlite_error)?;
+		if let Some(preview) = decodex_core::assignment_preview(&text) {
+			previews.insert(thread, preview);
+		}
+	}
+	Ok(previews)
+}
 
 pub struct AgentCollaborationRecord {
 	pub event: AgentInboxEvent,

@@ -154,6 +154,7 @@ impl AgentSurface {
 				}
 				Some(Item {
 					id: candidate.thread_id.clone(),
+					assignment: None,
 					title: candidate.title.clone(),
 					location: "Codex preview".into(),
 					project: None,

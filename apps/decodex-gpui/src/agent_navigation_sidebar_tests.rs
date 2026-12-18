@@ -9,6 +9,58 @@ fn settle(visual: &mut gpui::VisualTestContext) {
 }
 
 #[gpui::test]
+fn assignment_line_opens_the_same_chat_and_collapses_with_the_rail(cx: &mut TestAppContext) {
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1000.)));
+	surface.update(visual, |s, cx| {
+		s.visual_navigation_hierarchy(false, cx);
+		s.snapshot.as_mut().unwrap().assignment_previews.insert(
+			"fixture-navigation-project-0-agent-1".into(),
+			"Compare the invoices for the last quarter and check the tax rate".into(),
+		);
+	});
+	settle(visual);
+	let row = visual
+		.debug_bounds("navigation-project-navigation-project-0-navigation-project-0-agent-1")
+		.unwrap();
+	let detail = visual
+		.debug_bounds(
+			"navigation-assignment-project-navigation-project-0-navigation-project-0-agent-1",
+		)
+		.unwrap();
+	let title = visual
+		.debug_bounds(
+			"initial-navigation-project-navigation-project-0-navigation-project-0-agent-1",
+		)
+		.unwrap();
+	assert!(detail.top() >= title.bottom() && detail.bottom() <= row.bottom());
+	assert!(detail.left() >= row.left() && detail.right() <= row.right());
+	visual.simulate_click(detail.center(), Default::default());
+	settle(visual);
+	visual.simulate_mouse_move(
+		gpui::point(gpui::px(900.), gpui::px(650.)),
+		None,
+		Default::default(),
+	);
+	surface.update(visual, |s, cx| {
+		assert_eq!(s.selected.as_deref(), Some("navigation-project-0-agent-1"));
+		s.set_navigation_sidebar_open(false);
+		cx.notify();
+	});
+	visual.update(crate::ui_frame::draw_current_frame);
+	// The sidebar uses a real monotonic clock, independent of the GPUI test executor.
+	std::thread::sleep(std::time::Duration::from_millis(220));
+	visual.update(crate::ui_frame::draw_frame);
+	assert!(
+		visual
+			.debug_bounds(
+				"navigation-assignment-project-navigation-project-0-navigation-project-0-agent-1"
+			)
+			.is_none()
+	);
+}
+
+#[gpui::test]
 fn text_only_entries_use_the_row_inset_across_sections_and_states(cx: &mut TestAppContext) {
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
 	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1000.)));

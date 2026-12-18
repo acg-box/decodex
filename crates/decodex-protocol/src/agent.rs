@@ -1217,6 +1217,9 @@ pub struct AgentSnapshotDto {
 	/// Display titles keyed by native thread ID, separate from Agent identity.
 	/// An untitled Side chat has a numbered fallback.
 	pub conversation_titles: Box<BTreeMap<String, String>>,
+	/// Latest confirmed assignment for a native thread. This text conveys no execution status.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub assignment_previews: Box<BTreeMap<String, String>>,
 	/// Explicit selected context references, not inferred from prose.
 	pub context_references: Vec<AgentContextReferenceDto>,
 	/// The service is still checking its persisted connection after startup.
@@ -1234,6 +1237,15 @@ pub struct AgentSnapshotDto {
 	pub pending_events: Vec<AgentPendingEventDto>,
 }
 impl AgentSnapshotDto {
+	/// Discard labels for threads removed from the current view.
+	pub fn retain_conversation_labels(&mut self) {
+		let visible = |thread: &String, _: &mut String| {
+			self.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
+		};
+		self.conversation_titles.retain(visible);
+		self.assignment_previews.retain(visible);
+	}
+
 	/// Check count, text, relation, timestamp, and encoded-size bounds.
 	pub fn is_valid(&self) -> bool {
 		let text = |value: &str, limit| !value.is_empty() && value.len() <= limit;
@@ -1253,13 +1265,19 @@ impl AgentSnapshotDto {
 			})
 			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))
 			&& self.conversation_titles.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.conversation_titles.iter().all(|(thread, title)| {
-				text(thread, 512)
-					&& text(title, 1024)
-					&& !title.chars().any(char::is_control)
-					&& !decodex_core::contains_credential_material(title)
-					&& self.work_items.iter().any(|w| w.codex_thread_id.as_ref() == Some(thread))
-			})
+			&& self.assignment_previews.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
+				|(thread, title)| {
+					text(thread, 512)
+						&& text(title, 1024)
+						&& !title.chars().any(char::is_control)
+						&& !decodex_core::contains_credential_material(title)
+						&& self
+							.work_items
+							.iter()
+							.any(|w| w.codex_thread_id.as_ref() == Some(thread))
+				},
+			)
 			&& self.agent_slots.len() <= 1_024
 			&& self.agent_slots.keys().all(|key| text(key, 1_536))
 			&& self.agent_slots.values().collect::<HashSet<_>>().len() == self.agent_slots.len()
@@ -1578,6 +1596,7 @@ mod tests {
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
+				assignment_previews: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: vec![],
 				connection_initializing: false,
@@ -1610,6 +1629,7 @@ mod tests {
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
+				assignment_previews: Default::default(),
 				side_chat_sources: Default::default(),
 				context_references: vec![],
 				connection_initializing: false,

@@ -266,6 +266,7 @@ mod tests {
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
 			conversation_titles: Default::default(),
+			assignment_previews: Default::default(),
 			context_references: vec![],
 			connection_initializing: false,
 			runtime_source: None,

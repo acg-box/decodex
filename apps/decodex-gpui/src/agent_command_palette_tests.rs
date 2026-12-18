@@ -100,6 +100,46 @@ fn command_keyboard_selects_a_chat_without_submitting_chat(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
+fn task_search_opens_the_assigned_conversation_without_sending_or_losing_a_draft(
+	cx: &mut gpui::TestAppContext,
+) {
+	bind_commands(cx);
+	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+	visual.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1000.)));
+	let target = "navigation-project-0-agent-1";
+	let thread = format!("fixture-{target}");
+	surface.update(visual, |s, cx| {
+		s.visual_navigation_hierarchy(false, cx);
+		let data = s.snapshot.as_mut().unwrap();
+		data.agents.iter_mut().find(|a| a.id == target).unwrap().name = "Iris".into();
+		data.conversation_titles.insert(thread.clone(), "Supplier review".into());
+		data.assignment_previews.insert(thread, "Check inventory before Friday".into());
+		s.open_navigation_conversation("navigation-project-0-agent-0", cx);
+		s.composer.update(cx, |i, cx| i.set_content("Keep this draft", cx));
+	});
+	visual.update(|window, cx| surface.update(cx, |s, cx| s.open_global_commands(window, cx)));
+	surface.update(visual, |s, cx| {
+		s.workspace
+			.navigation
+			.search
+			.as_ref()
+			.unwrap()
+			.update(cx, |i, cx| i.set_content("inventory", cx));
+		let commands = s.global_commands(cx);
+		assert_eq!(commands[0].label, "Supplier review");
+		assert!(commands[0].detail.starts_with("Iris — Check inventory before Friday"));
+	});
+	visual.update(crate::ui_frame::draw_current_frame);
+	visual.simulate_keystrokes("enter");
+	surface.update(visual, |s, cx| {
+		assert_eq!(s.selected.as_deref(), Some(target));
+		assert!(!s.sending);
+		s.open_navigation_conversation("navigation-project-0-agent-0", cx);
+		assert_eq!(s.composer.read(cx).content(), "Keep this draft");
+	});
+}
+
+#[gpui::test]
 fn search_reveals_standalone_and_project_chats_independently(cx: &mut gpui::TestAppContext) {
 	bind_commands(cx);
 	let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));

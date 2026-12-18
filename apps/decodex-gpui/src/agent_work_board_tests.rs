@@ -1287,6 +1287,23 @@ fn graph_recovers_native_responsibility_from_exact_parent_assignment(cx: &mut Te
 }
 
 #[gpui::test]
+fn graph_uses_the_delivered_assignment_only_for_the_receiving_conversation(
+	cx: &mut TestAppContext,
+) {
+	let surface = cx.new(fixture);
+	surface.update(cx, |s, _| {
+		let mut row = s.board_rows().into_iter().find(|row| row.key == "release").unwrap();
+		let snapshot = s.snapshot.as_mut().unwrap();
+		snapshot.assignment_previews.insert("thread-release".into(), "Check inventory".into());
+		snapshot.assignment_previews.insert("thread-verify".into(), "Check invoices".into());
+		assert_eq!(s.graph_purpose(&row), "Check inventory");
+		assert_eq!(s.graph_preview(&row).0, "Check inventory");
+		row.thread = Some("thread-verify".into());
+		assert_eq!(s.graph_preview(&row).0, row.title);
+	});
+}
+
+#[gpui::test]
 fn graph_purposes_keep_manual_names_and_replace_only_incomplete_legacy_prefixes(
 	cx: &mut TestAppContext,
 ) {
