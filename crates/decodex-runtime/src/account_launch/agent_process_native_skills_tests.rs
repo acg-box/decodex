@@ -24,8 +24,8 @@ async fn installed_skill_picker_inventory_and_exact_input_use_native_skill_owner
 async fn qualify_skill_input() {
 	const MARKER: &str = "DECODEX_EXPLICIT_SKILL_BODY_91";
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit binary");
-	let temp = tempfile::tempdir().unwrap();
-	let home = temp.path().canonicalize().unwrap();
+	let temp = tempfile::tempdir().expect("isolated test directory");
+	let home = temp.path().canonicalize().expect("resolve skill fixture directory");
 	let roots = home.join("skills (fixture)");
 	let skill = roots.join("explicit-skill");
 	let unsupported = roots.join("tab\tpath");
@@ -33,14 +33,14 @@ async fn qualify_skill_input() {
 	for (directory, name, marker) in
 		[(&skill, "explicit-fixture", MARKER), (&unsupported, "tab-fixture", "UNSELECTABLE_SKILL")]
 	{
-		fs::create_dir_all(directory).unwrap();
+		fs::create_dir_all(directory).expect("create skill directory");
 		fs::write(directory.join("SKILL.md"), format!(
 			"---\nname: {name}\ndescription: Verify native skill invocation.\n---\nUse {marker} when replying.\n"
-		)).unwrap();
+		)).expect("write test skill");
 	}
 
-	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let address = listener.local_addr().unwrap();
+	let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind fixture provider");
+	let address = listener.local_addr().expect("fixture provider address");
 	let bodies = Arc::new(Mutex::new(Vec::new()));
 	let calls = Arc::new(AtomicUsize::new(0));
 	let backend = tokio::spawn(native_tests::serve_fixture(
@@ -69,33 +69,44 @@ supports_websockets = false
 "#
 		),
 	)
-	.unwrap();
+	.expect("write provider configuration");
 
 	let mut session = NativeSession::start(&binary, &home);
 
-	session.client.request("skills/extraRoots/set", json!({"extraRoots":[roots]})).await.unwrap();
+	session
+		.client
+		.request("skills/extraRoots/set", json!({"extraRoots":[roots]}))
+		.await
+		.expect("set extra skill roots");
 
 	let inventory = session
 		.client
 		.request("skills/list", json!({"cwds":[home],"forceReload":true}))
 		.await
-		.unwrap();
-	let page = agent_skills::project(&inventory, home.to_str().unwrap(), "fixture").unwrap();
-	let selected = page.skills.iter().find(|s| s.name.as_str() == "explicit-fixture").unwrap();
+		.expect("refresh skill inventory");
+	let page =
+		agent_skills::project(&inventory, home.to_str().expect("UTF-8 test home"), "fixture")
+			.expect("inventory for the fixture directory");
+	let selected = page
+		.skills
+		.iter()
+		.find(|s| s.name.as_str() == "explicit-fixture")
+		.expect("explicit fixture skill");
 
 	assert!(!page.skills.iter().any(|s| s.name.as_str() == "tab-fixture"));
 	assert_eq!(calls.load(Ordering::SeqCst), 0, "discovery must not start inference");
-	assert_eq!(selected.path.as_str(), skill.join("SKILL.md").to_str().unwrap());
+	assert_eq!(selected.path.as_str(), skill.join("SKILL.md").to_str().expect("UTF-8 skill path"));
 
 	let mut params = json!({"input":[{"type":"text","text":"Use the selected skill."}]});
 	let options = json!({"options":{"attachments":[{
 		"path":selected.path.as_str(),"image":false,"skill_name":selected.name.as_str()
 	}]}});
 
-	agent::apply_message_options(&mut params, &options.to_string()).unwrap();
+	agent::apply_message_options(&mut params, &options.to_string())
+		.expect("apply explicit skill selection");
 	send(&mut session, &home, params).await;
 
-	assert!(bodies.lock().unwrap()[0].to_string().contains(MARKER));
+	assert!(bodies.lock().expect("captured provider requests")[0].to_string().contains(MARKER));
 	assert_eq!(calls.load(Ordering::SeqCst), 1);
 
 	// Start fresh threads so an earlier skill injection cannot satisfy a later assertion.
@@ -110,14 +121,15 @@ supports_websockets = false
 			title: "Use $explicit-fixture?".into(),
 			options: Vec::new(),
 		};
-		let reply = agent_async_question_reply(&question, answer).unwrap();
+		let reply =
+			agent_async_question_reply(&question, answer).expect("serialize the selected reply");
 		let params = json!({"input":[{"type":"text","text":reply.as_str()}]});
-		let index = bodies.lock().unwrap().len();
+		let index = bodies.lock().expect("captured provider requests").len();
 
 		send(&mut session, &home, params).await;
 		assert_eq!(calls.load(Ordering::SeqCst), index + 1);
 		assert_eq!(
-			bodies.lock().unwrap()[index].to_string().contains(MARKER),
+			bodies.lock().expect("captured provider requests")[index].to_string().contains(MARKER),
 			inject,
 			"unexpected skill selection for {}",
 			reply.as_str()
@@ -130,10 +142,10 @@ supports_websockets = false
 
 async fn send(session: &mut NativeSession, home: &std::path::Path, mut params: Value) {
 	let start = json!({"cwd":home,"approvalPolicy":"never","sandbox":"read-only"});
-	let thread = session.client.thread_start(start).await.unwrap();
+	let thread = session.client.thread_start(start).await.expect("start skill test thread");
 
 	params["threadId"] = thread["thread"]["id"].clone();
-	session.client.turn_start(params).await.unwrap();
+	session.client.turn_start(params).await.expect("start skill test turn");
 	loop {
 		if let ServerEvent::Notification { method, params } =
 			session.events.recv().await.expect("native event")

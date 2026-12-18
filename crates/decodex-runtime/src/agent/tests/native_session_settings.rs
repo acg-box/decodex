@@ -15,6 +15,50 @@ use crate::{
 use decodex_codex::app_server_client::{AppServerClient, ServerEvent};
 use decodex_database::EnqueueAgentEvent;
 
+async fn serve_settings_requests(listener: TcpListener, provider_tx: mpsc::UnboundedSender<Value>) {
+	let mut serial = 0;
+
+	while let Ok((mut socket, _)) = listener.accept().await {
+		serial += 1;
+		provider_tx.send(read_http_body(&mut socket).await).unwrap();
+		let item = match serial {
+			1 =>
+				json!({"type":"custom_tool_call","name":"exec","call_id":"settings-fixture","input":r#"
+const result = await tools.codex_settings__update({reasoning_effort: "high", max_concurrent_subagents: 4});
+const current = await tools.codex_settings__list({});
+if (!result.updated || result.saved_as_default || current.reasoning_effort !== "low" || current.max_concurrent_subagents !== 5) {
+  throw new Error(JSON.stringify({result,current}));
+}
+text("SESSION_SETTINGS_VERIFIED");
+"#}),
+			3 =>
+				json!({"type":"custom_tool_call","name":"exec","call_id":"read-settings-fixture","input":r#"
+const current = await tools.codex_settings__list({});
+if (current.reasoning_effort !== "low" || current.max_concurrent_subagents !== 5) {
+  throw new Error(JSON.stringify(current));
+}
+text("LATER_SETTINGS_VERIFIED");
+"#}),
+			_ =>
+				json!({"type":"message","role":"assistant","id":format!("message-{serial}"),"content":[{"type":"output_text","text":"Done"}]}),
+		};
+		let response = format!("settings-{serial}");
+		let frames = [
+			json!({"type":"response.created","response":{"id":response}}),
+			json!({"type":"response.output_item.done","item":item}),
+			json!({"type":"response.completed","response":{"id":response,"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}),
+		];
+		let body = frames
+			.iter()
+			.map(|frame| format!("event: {}\ndata: {frame}\n\n", frame["type"].as_str().unwrap()))
+			.collect::<String>();
+		let reply = format!(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+			body.len()
+		);
+		socket.write_all(reply.as_bytes()).await.unwrap();
+	}
+}
 #[tokio::test]
 #[ignore = "requires DECODEX_NATIVE_BINARY and the packaged Code Mode host"]
 async fn native_settings_approval_changes_only_the_current_session() {
@@ -24,52 +68,7 @@ async fn native_settings_approval_changes_only_the_current_session() {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let address = listener.local_addr().unwrap();
 	let (provider_tx, mut provider_rx) = mpsc::unbounded_channel();
-	let backend = tokio::spawn(async move {
-		let mut serial = 0;
-
-		while let Ok((mut socket, _)) = listener.accept().await {
-			serial += 1;
-			provider_tx.send(read_http_body(&mut socket).await).unwrap();
-			let item = match serial {
-				1 =>
-					json!({"type":"custom_tool_call","name":"exec","call_id":"settings-fixture","input":r#"
-const result = await tools.codex_settings__update({reasoning_effort: "high", max_concurrent_subagents: 4});
-const current = await tools.codex_settings__list({});
-if (!result.updated || result.saved_as_default || current.reasoning_effort !== "low" || current.max_concurrent_subagents !== 5) {
-  throw new Error(JSON.stringify({result,current}));
-}
-text("SESSION_SETTINGS_VERIFIED");
-"#}),
-				3 =>
-					json!({"type":"custom_tool_call","name":"exec","call_id":"read-settings-fixture","input":r#"
-const current = await tools.codex_settings__list({});
-if (current.reasoning_effort !== "low" || current.max_concurrent_subagents !== 5) {
-  throw new Error(JSON.stringify(current));
-}
-text("LATER_SETTINGS_VERIFIED");
-"#}),
-				_ =>
-					json!({"type":"message","role":"assistant","id":format!("message-{serial}"),"content":[{"type":"output_text","text":"Done"}]}),
-			};
-			let response = format!("settings-{serial}");
-			let frames = [
-				json!({"type":"response.created","response":{"id":response}}),
-				json!({"type":"response.output_item.done","item":item}),
-				json!({"type":"response.completed","response":{"id":response,"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}),
-			];
-			let body = frames
-				.iter()
-				.map(|frame| {
-					format!("event: {}\ndata: {frame}\n\n", frame["type"].as_str().unwrap())
-				})
-				.collect::<String>();
-			let reply = format!(
-				"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-				body.len()
-			);
-			socket.write_all(reply.as_bytes()).await.unwrap();
-		}
-	});
+	let backend = tokio::spawn(serve_settings_requests(listener, provider_tx));
 	let config = format!(
 		r#"model = "gpt-5.6-sol"
 model_reasoning_effort = "medium"

@@ -32,7 +32,8 @@ fn coordinator(store: &SqliteStore, session: &NativeSession, home: &Path) -> Age
 	let mut config =
 		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.display().to_string());
 	config.sandbox = "read-only".into();
-	AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap()
+	AgentCoordinator::new(store.clone(), session.client.clone(), config)
+		.expect("create the registration coordinator")
 }
 
 fn create_call(id: &str, owner: &str, decision: i64, namespace: Option<&str>) -> Value {
@@ -58,18 +59,18 @@ fn read_work(actor: &str) -> Value {
 }
 
 async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value {
-	let history = session.client.thread_read_turn(thread, turn).await.unwrap();
+	let history = session.client.thread_read_turn(thread, turn).await.expect("read native turn");
 	history["thread"]["turns"]
 		.as_array()
-		.unwrap()
+		.expect("native turn list")
 		.iter()
 		.find(|row| row["id"] == turn)
-		.unwrap()
+		.expect("retained native turn")
 		.clone()
 }
 
 fn reopen(home: &Path) -> NativeSession {
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").unwrap();
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit native test executable");
 	NativeSession::with_capabilities(&binary, home, InitializeCapabilities::for_agent())
 }
 
@@ -79,7 +80,7 @@ async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHan
 	let requests = ModelRequests::default();
 	let (home, original, _, _, backend) =
 		project_work::setup_with_requests(Some(requests.clone()), move |serial| {
-			output.lock().unwrap().pop_front().unwrap_or_else(|| {
+			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
 				json!({"type":"message","role":"assistant",
 			"id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Fixture complete"}]})
 			})
@@ -97,15 +98,15 @@ async fn external_conversation(session: &mut NativeSession, home: &Path) -> (Str
 				"inputSchema":{"type":"object","properties":{}}}]
 		}))
 		.await
-		.unwrap();
-	let imported = old["thread"]["id"].as_str().unwrap();
+		.expect("start external conversation");
+	let imported = old["thread"]["id"].as_str().expect("native thread ID");
 	let response = session
 		.client
 		.turn_start(json!({"threadId":imported,
 			"input":[{"type":"text","text":"Historical user input"}]}))
 		.await
-		.unwrap();
-	let historical = response["turn"]["id"].as_str().unwrap();
+		.expect("submit original user turn");
+	let historical = response["turn"]["id"].as_str().expect("native turn ID");
 	while let Some(event) = session.events.recv().await {
 		if matches!(&event, ServerEvent::Notification { method, params }
 				if method == "turn/completed" && params["turn"]["id"] == historical)
@@ -116,6 +117,65 @@ async fn external_conversation(session: &mut NativeSession, home: &Path) -> (Str
 	(imported.to_owned(), historical.to_owned())
 }
 
+async fn hold_busy_input(agent: &mut AgentCoordinator, store: &SqliteStore, actor: &str) -> i64 {
+	agent
+		.enqueue_user_message(actor, "busy", "Hold this input until I resend it")
+		.await
+		.expect("queue input for a busy conversation");
+	agent.wake_pending().await.expect("check pending work");
+	let held = store
+		.read_agent_work_events(actor.to_owned(), 10)
+		.await
+		.expect("load held messages")
+		.into_iter()
+		.find(|event| event.event_kind == "user_message")
+		.expect("held user message");
+	assert_eq!(held.disposition, Some(AgentDisposition::UserDecision));
+	assert!(held.delivered_turn_id.is_none());
+	assert_eq!(
+		store.list_agent_thread_in_use_events().await.expect("list thread conflicts").len(),
+		1
+	);
+	held.id
+}
+
+async fn assert_thread_tools(session: &NativeSession, thread: &str, actor: &str) {
+	let catalog = session
+		.client
+		.request(
+			"mcpServerStatus/list",
+			json!({"threadId":thread,"serverName":"decodex","detail":"toolsAndAuthOnly"}),
+		)
+		.await
+		.expect("list thread tools");
+	let tools = catalog["data"][0]["tools"].as_object().expect("thread MCP tool catalog");
+	assert!(tools.contains_key("work_manage"));
+	for private in ["assistant_read", "assistant_manage", "assistant_memory"] {
+		assert_eq!(
+			tools.contains_key(private),
+			actor == "created",
+			"Personal Assistant tool {private}"
+		);
+	}
+}
+
+fn assert_work_commands(db: &Connection, registered: &str) {
+	let mut stmt = db
+		.prepare("SELECT id,agent_id FROM work_commands ORDER BY id")
+		.expect("prepare work command query");
+	let commands = stmt
+		.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+		.expect("read work commands")
+		.collect::<Result<Vec<_>, _>>()
+		.expect("decode work command owners");
+	assert_eq!(
+		commands,
+		vec![
+			("created-work".into(), "created".into()),
+			("registered-work".into(), registered.to_owned())
+		]
+	);
+}
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; native thread registration and real Work authority"]
 async fn registered_and_created_agents_create_work_after_cold_resume() {
@@ -133,21 +193,7 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 		assert_eq!(adopted.codex_thread_id.as_deref(), Some(imported));
 		assert!(adopted.active_turn_id.is_none());
 		assert!(store.read_agent_work_events(adopted.id.clone(), 10).await.unwrap().is_empty());
-		agent
-			.enqueue_user_message(&adopted.id, "busy", "Hold this input until I resend it")
-			.await
-			.unwrap();
-		agent.wake_pending().await.unwrap();
-		let held = store
-			.read_agent_work_events(adopted.id.clone(), 10)
-			.await
-			.unwrap()
-			.into_iter()
-			.find(|event| event.event_kind == "user_message")
-			.unwrap();
-		assert_eq!(held.disposition, Some(AgentDisposition::UserDecision));
-		assert!(held.delivered_turn_id.is_none());
-		assert_eq!(store.list_agent_thread_in_use_events().await.unwrap().len(), 1);
+		let held_id = hold_busy_input(&mut agent, &store, &adopted.id).await;
 		assert_eq!(native_turn(&original, imported, historical).await, retained);
 		drop(original);
 
@@ -189,23 +235,7 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			next.lock().unwrap().extend([read_work(actor), Value::Array(calls)]);
 			let history = deliver(&mut agent, &mut session, reopened, actor, thread).await;
 			assert_model_contract(&requests, &history, Some(actor), thread == imported);
-			let catalog = session
-				.client
-				.request(
-					"mcpServerStatus/list",
-					json!({"threadId":thread,"serverName":"decodex","detail":"toolsAndAuthOnly"}),
-				)
-				.await
-				.unwrap();
-			let tools = catalog["data"][0]["tools"].as_object().expect("thread MCP tool catalog");
-			assert!(tools.contains_key("work_manage"));
-			for private in ["assistant_read", "assistant_manage", "assistant_memory"] {
-				assert_eq!(
-					tools.contains_key(private),
-					actor == "created",
-					"Personal Assistant tool {private}"
-				);
-			}
+			assert_thread_tools(&session, thread, actor).await;
 			let items = history["items"].as_array().unwrap();
 			assert_mcp_call(items, work);
 			if thread == imported {
@@ -233,21 +263,9 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			assert_eq!(result.works[0].requirements.source, format!("event:{decision}"));
 		}
 		let db = Connection::open(root.paths().product_database_file()).unwrap();
-		let mut stmt = db.prepare("SELECT id,agent_id FROM work_commands ORDER BY id").unwrap();
-		let commands = stmt
-			.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-			.unwrap()
-			.collect::<Result<Vec<_>, _>>()
-			.unwrap();
-		assert_eq!(
-			commands,
-			vec![
-				("created-work".into(), "created".into()),
-				("registered-work".into(), adopted.id.clone())
-			]
-		);
+		assert_work_commands(&db, &adopted.id);
 		assert_eq!(reopened.work_portfolio(None).await.unwrap().works.len(), 2);
-		assert!(reopened.get_agent_inbox_event(held.id).await.unwrap().delivered_turn_id.is_none());
+		assert!(reopened.get_agent_inbox_event(held_id).await.unwrap().delivered_turn_id.is_none());
 		assert_eq!(native_turn(&session, imported, historical).await, retained);
 		let (result, assessment) = complete_registered_work(
 			&mut agent,
@@ -258,7 +276,6 @@ async fn registered_and_created_agents_create_work_after_cold_resume() {
 			imported,
 		)
 		.await;
-		drop(stmt);
 		drop(db);
 		drop(agent);
 		drop(session);
@@ -292,18 +309,18 @@ async fn complete_registered_work(
 			"Review the retained conversation and report one finding.",
 		)
 		.await
-		.unwrap();
+		.expect("queue history review");
 	next.lock()
-		.unwrap()
+		.expect("scripted provider responses")
 		.push_back(json!({"type":"message","role":"assistant","id":"history-finding",
 		"content":[{"type":"output_text","text":finding}]}));
 	let history = deliver(agent, session, store, actor, thread).await;
 	let item = history["items"]
 		.as_array()
-		.unwrap()
+		.expect("history items")
 		.iter()
 		.find(|i| i["type"] == "agentMessage" && i["text"] == finding)
-		.unwrap();
+		.expect("retained assistant message");
 	let result = WorkResult {
 		id: "history-result".into(),
 		work_id: "registered-work".into(),
@@ -314,8 +331,8 @@ async fn complete_registered_work(
 		summary: finding.into(),
 		source: ResultSource::NativeItem {
 			thread_id: thread.into(),
-			turn_id: history["id"].as_str().unwrap().into(),
-			item_id: item["id"].as_str().unwrap().into(),
+			turn_id: history["id"].as_str().expect("native turn ID").into(),
+			item_id: item["id"].as_str().expect("retained message ID").into(),
 		},
 		limits: "Local fixture history only".into(),
 	};
@@ -341,10 +358,14 @@ async fn complete_registered_work(
 			},
 		),
 	] {
-		agent.enqueue_user_message(actor, id, message).await.unwrap();
-		next.lock().unwrap().push_back(work_call(id, serde_json::to_value(command).unwrap(), MCP));
+		agent.enqueue_user_message(actor, id, message).await.expect("queue work command");
+		next.lock().expect("scripted provider responses").push_back(work_call(
+			id,
+			serde_json::to_value(command).expect("serialize work command"),
+			MCP,
+		));
 		let turn = deliver(agent, session, store, actor, thread).await;
-		assert_mcp_call(turn["items"].as_array().unwrap(), id);
+		assert_mcp_call(turn["items"].as_array().expect("work turn items"), id);
 	}
 	(result, assessment)
 }
@@ -355,14 +376,17 @@ async fn user_decision(
 	actor: &str,
 	work: &str,
 ) -> i64 {
-	agent.enqueue_user_message(actor, work, "Create a Work to review the fixture").await.unwrap();
+	agent
+		.enqueue_user_message(actor, work, "Create a Work to review the fixture")
+		.await
+		.expect("queue user decision");
 	store
 		.list_undelivered_agent_events(10)
 		.await
-		.unwrap()
+		.expect("list pending decisions")
 		.into_iter()
 		.find(|e| e.work_item_id == actor && e.event_kind == "user_message")
-		.unwrap()
+		.expect("pending decision for the actor")
 		.id
 }
 
@@ -373,8 +397,13 @@ async fn deliver(
 	actor: &str,
 	thread: &str,
 ) -> Value {
-	agent.wake_pending().await.unwrap();
-	let turn = store.get_agent_work_item(actor.into()).await.unwrap().active_turn_id.unwrap();
+	agent.wake_pending().await.expect("dispatch pending work");
+	let turn = store
+		.get_agent_work_item(actor.into())
+		.await
+		.expect("load agent work item")
+		.active_turn_id
+		.expect("active turn after dispatch");
 	project_work::finish(session, agent, thread).await;
 	native_turn(session, thread, &turn).await
 }
@@ -426,7 +455,10 @@ async fn loaded_managed_thread_keeps_its_original_agent() {
 		assert!(
 			agent.register_native_thread(&thread, ThreadRegistration::Promote {}).await.is_err()
 		);
-		assert_eq!(store.managed_conversation_ids(owner.id).await.unwrap(), [actor.to_owned()]);
+		assert_eq!(
+			store.managed_conversation_ids(owner.id).await.unwrap(),
+			std::slice::from_ref(actor)
+		);
 	})
 	.await
 	.expect("bounded native adoption");
@@ -439,7 +471,7 @@ fn assert_model_contract(
 	actor: Option<&str>,
 	external: bool,
 ) {
-	let requests = requests.lock().unwrap();
+	let requests = requests.lock().expect("captured provider requests");
 	let mut bodies = requests.iter().filter(|body| {
 		body["client_metadata"]["x-codex-turn-metadata"]
 			.as_str()
@@ -466,7 +498,7 @@ fn assert_model_contract(
 	if let Some(actor) = actor {
 		let call_id = format!("read-{actor}");
 		let output = bodies
-			.flat_map(|body| body["input"].as_array().unwrap())
+			.flat_map(|body| body["input"].as_array().expect("model input items"))
 			.find(|item| item["type"] == "function_call_output" && item["call_id"] == call_id)
 			.expect("real work_read reply delivered to the model");
 		let contract = output["output"].to_string();

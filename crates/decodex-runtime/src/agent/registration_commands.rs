@@ -31,6 +31,38 @@ mod tests {
 	use decodex_database::EnqueueAgentEvent;
 	use serde_json::json;
 
+	async fn deliver_work_instruction(coordinator: &mut super::AgentCoordinator) {
+		let store = coordinator.store.clone();
+		let mut messages = store.list_agent_wake_events("conversation-1".into(), 10).await.unwrap();
+		assert_eq!(messages.len(), 1);
+		let event = messages.pop().unwrap();
+		assert_eq!(event.event_kind, "work_instruction");
+		let payload: serde_json::Value = serde_json::from_str(&event.payload).unwrap();
+		assert_eq!(payload["source"], "agent");
+		assert_eq!(payload["agentId"], "actor");
+		assert_eq!(
+			super::super::wake_message(std::slice::from_ref(&event)).unwrap(),
+			"Check the failing test."
+		);
+		let target = store.get_agent_work_item("conversation-1".into()).await.unwrap();
+		let (params, _) = coordinator
+			.dispatch_input(&target, "Check the failing test.", &[event.id], false)
+			.await
+			.unwrap();
+		assert_eq!(params["input"], json!([]));
+		assert_eq!(params["toolOutput"]["name"], "work_instruction");
+		assert_eq!(params["toolOutput"]["kind"], "delegation");
+		store.begin_agent_dispatch_with_events(target.id.clone(), vec![event.id]).await.unwrap();
+		store.acknowledge_agent_dispatch(target.id.clone(), "target-turn".into()).await.unwrap();
+		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
+			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+		else {
+			panic!("snapshot")
+		};
+		assert_eq!(assignment_previews["conversation-1"], "Check the failing test.");
+		store.complete_agent_turn(target.id, "target-turn".into()).await.unwrap();
+	}
+
 	#[tokio::test]
 	async fn agent_can_message_only_its_adopted_thread_and_record_its_result() {
 		let thread = json!({"id":"conversation-1","ephemeral":false,"source":"cli","status":{"type":"idle"},"turns":[
@@ -94,34 +126,7 @@ mod tests {
 		for _ in 0..2 {
 			coordinator.work_tool(&agent, "work_manage", &message).await.unwrap();
 		}
-		let mut messages = store.list_agent_wake_events("conversation-1".into(), 10).await.unwrap();
-		assert_eq!(messages.len(), 1);
-		let event = messages.pop().unwrap();
-		assert_eq!(event.event_kind, "work_instruction");
-		let payload: serde_json::Value = serde_json::from_str(&event.payload).unwrap();
-		assert_eq!(payload["source"], "agent");
-		assert_eq!(payload["agentId"], "actor");
-		assert_eq!(
-			super::super::wake_message(std::slice::from_ref(&event)).unwrap(),
-			"Check the failing test."
-		);
-		let target = store.get_agent_work_item("conversation-1".into()).await.unwrap();
-		let (params, _) = coordinator
-			.dispatch_input(&target, "Check the failing test.", &[event.id], false)
-			.await
-			.unwrap();
-		assert_eq!(params["input"], json!([]));
-		assert_eq!(params["toolOutput"]["name"], "work_instruction");
-		assert_eq!(params["toolOutput"]["kind"], "delegation");
-		store.begin_agent_dispatch_with_events(target.id.clone(), vec![event.id]).await.unwrap();
-		store.acknowledge_agent_dispatch(target.id.clone(), "target-turn".into()).await.unwrap();
-		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
-			store.read_agent_snapshot(100, 100, 100).await.unwrap()
-		else {
-			panic!("snapshot")
-		};
-		assert_eq!(assignment_previews["conversation-1"], "Check the failing test.");
-		store.complete_agent_turn(target.id, "target-turn".into()).await.unwrap();
+		deliver_work_instruction(&mut coordinator).await;
 		for (actor, work, revision) in
 			[("actor", "other", "r1"), ("actor", "fix", "r2"), ("other", "fix", "r1")]
 		{

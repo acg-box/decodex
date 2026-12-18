@@ -27,29 +27,28 @@ async fn installed_assistant_speed_changes_only_eligible_future_turns() {
 	time::timeout(Duration::from_secs(90), qualify()).await.expect("native Assistant deadline");
 }
 
-async fn qualify() {
-	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit signed native binary");
-	let home = tempfile::tempdir().expect("isolated Codex home");
+async fn start_provider(
+	home: &std::path::Path,
+	bodies: Arc<Mutex<Vec<Value>>>,
+	output: Arc<Mutex<VecDeque<Value>>>,
+) -> tokio::task::JoinHandle<()> {
 	let listener = TcpListener::bind("127.0.0.1:0").await.expect("fixture provider");
-	let address = listener.local_addr().unwrap();
-	let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
-	let scripted = Arc::new(Mutex::new(VecDeque::<Value>::new()));
-	let output = scripted.clone();
+	let address = listener.local_addr().expect("fixture provider address");
 	let backend = tokio::spawn(serve_fixture(
 		listener,
 		Arc::new(AtomicUsize::new(0)),
 		None,
-		Some(bodies.clone()),
+		Some(bodies),
 		Some(json!({"input_tokens":1,"output_tokens":1,"total_tokens":2})),
 		move |serial| {
-			output.lock().unwrap().pop_front().unwrap_or_else(|| {
+			output.lock().expect("scripted provider responses").pop_front().unwrap_or_else(|| {
 				json!({"type":"message","role":"assistant","id":format!("done-{serial}"),
 					"content":[{"type":"output_text","text":"Done"}]})
 			})
 		},
 	));
 	fs::write(
-		home.path().join("config.toml"),
+		home.join("config.toml"),
 		format!(
 			r#"model = "gpt-5.6-sol"
 model_provider = "fixture"
@@ -66,24 +65,23 @@ supports_websockets = false
 "#
 		),
 	)
-	.unwrap();
-	let _profile = attested_profile(&binary, home.path());
-	let mut session = NativeSession::with_arguments(
-		&binary,
-		home.path(),
-		InitializeCapabilities::for_agent(),
-		&APP_SERVER_ARGS,
-	);
-	let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("data")).unwrap();
-	let store = SqliteStore::open(&root.paths()).unwrap();
-	let mut config =
-		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.path().display().to_string());
-	config.sandbox = "read-only".into();
-	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config).unwrap();
+	.expect("write provider configuration");
+	backend
+}
+
+fn assert_last_tier(bodies: &Mutex<Vec<Value>>, expected: &str) {
+	let requests = bodies.lock().expect("captured provider requests");
+	assert_eq!(requests.last().expect("provider request")["service_tier"], expected);
+}
+
+async fn grant_fast_mode(store: &SqliteStore, agent: &mut AgentCoordinator) -> String {
 	store
-		.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
+		.create_assistant(
+			AgentCoordinator::new_conversation_work("assistant")
+				.expect("build Assistant work item"),
+		)
 		.await
-		.unwrap();
+		.expect("create Assistant");
 	agent
 		.manage_assistant(
 			"assistant",
@@ -97,10 +95,41 @@ supports_websockets = false
 			true,
 		)
 		.await
-		.unwrap();
-	let revision = store.assistant_state().await.unwrap().speed_policy.unwrap().grant_revision;
+		.expect("grant Fast mode");
+	store
+		.assistant_state()
+		.await
+		.expect("read Assistant state")
+		.speed_policy
+		.expect("active speed policy")
+		.grant_revision
+}
 
-	scripted.lock().unwrap().extend([
+async fn qualify() {
+	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit signed native binary");
+	let home = tempfile::tempdir().expect("isolated Codex home");
+	let bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
+	let scripted = Arc::new(Mutex::new(VecDeque::<Value>::new()));
+	let backend = start_provider(home.path(), bodies.clone(), scripted.clone()).await;
+	let _profile = attested_profile(&binary, home.path());
+	let mut session = NativeSession::with_arguments(
+		&binary,
+		home.path(),
+		InitializeCapabilities::for_agent(),
+		&APP_SERVER_ARGS,
+	);
+	let root =
+		DecodexRoot::new(home.path().canonicalize().expect("resolve test home").join("data"))
+			.expect("create Decodex root");
+	let store = SqliteStore::open(&root.paths()).expect("open test store");
+	let mut config =
+		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.path().display().to_string());
+	config.sandbox = "read-only".into();
+	let mut agent = AgentCoordinator::new(store.clone(), session.client.clone(), config)
+		.expect("create agent coordinator");
+	let revision = grant_fast_mode(&store, &mut agent).await;
+
+	scripted.lock().expect("scripted provider responses").extend([
 		json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_read",
 			"call_id":"read-speed","arguments":"{}"}),
 		json!({"type":"function_call","namespace":"mcp__decodex","name":"assistant_manage",
@@ -108,9 +137,12 @@ supports_websockets = false
 				"command":{"operation":"set_managed_speed","grant_revision":revision,"tier":"fast"}
 			}).to_string()}),
 	]);
-	agent.enqueue_user_message("assistant", "set-speed", "Use Fast for my Agents.").await.unwrap();
+	agent
+		.enqueue_user_message("assistant", "set-speed", "Use Fast for my Agents.")
+		.await
+		.expect("queue speed request");
 	let assistant = finish_pending(&mut agent, &mut session, &store, "assistant").await;
-	let after_tool = bodies.lock().unwrap().clone();
+	let after_tool = bodies.lock().expect("captured provider requests").clone();
 	assert_eq!(after_tool.len(), 3, "read, change, then finish the same Assistant turn");
 	assert!(after_tool.iter().all(|body| body["service_tier"] == "flex"));
 	assert!(after_tool[1]["input"].to_string().contains(&revision));
@@ -118,18 +150,24 @@ supports_websockets = false
 		after_tool[2]["input"].to_string().contains("A manual speed selection takes precedence")
 	);
 	assert_eq!(
-		store.assistant_state().await.unwrap().speed_policy.unwrap().tier,
+		store
+			.assistant_state()
+			.await
+			.expect("read Assistant state")
+			.speed_policy
+			.expect("active speed policy")
+			.tier,
 		Some(AssistantSpeedTier::Fast)
 	);
 
 	let managed = finish_new(&mut agent, &mut session, &store, "managed", json!({})).await;
-	assert_eq!(bodies.lock().unwrap().last().unwrap()["service_tier"], "priority");
+	assert_last_tier(&bodies, "priority");
 	assert_native_flex(&session, &managed).await;
 
 	let manual =
 		finish_new(&mut agent, &mut session, &store, "manual", json!({"service_tier":"flex"}))
 			.await;
-	assert_eq!(bodies.lock().unwrap().last().unwrap()["service_tier"], "flex");
+	assert_last_tier(&bodies, "flex");
 	assert_native_flex(&session, &manual).await;
 	agent
 		.manage_assistant(
@@ -139,13 +177,13 @@ supports_websockets = false
 			true,
 		)
 		.await
-		.unwrap();
+		.expect("lock manual mode");
 	agent
 		.enqueue_user_message("manual", "locked", "Continue my manual conversation.")
 		.await
-		.unwrap();
+		.expect("queue follow-up with manual speed");
 	assert_eq!(finish_pending(&mut agent, &mut session, &store, "manual").await, manual);
-	assert_eq!(bodies.lock().unwrap().last().unwrap()["service_tier"], "flex");
+	assert_last_tier(&bodies, "flex");
 
 	agent
 		.manage_assistant(
@@ -155,13 +193,13 @@ supports_websockets = false
 			true,
 		)
 		.await
-		.unwrap();
+		.expect("revoke Fast mode");
 	agent
 		.enqueue_user_message("managed", "revoked", "Continue my original conversation.")
 		.await
-		.unwrap();
+		.expect("queue follow-up after revocation");
 	assert_eq!(finish_pending(&mut agent, &mut session, &store, "managed").await, managed);
-	assert_eq!(bodies.lock().unwrap().last().unwrap()["service_tier"], "flex");
+	assert_last_tier(&bodies, "flex");
 	assert_native_flex(&session, &managed).await;
 	assert_native_flex(&session, &assistant).await;
 	backend.abort();
@@ -189,7 +227,7 @@ async fn finish_new(
 		None,
 	)
 	.await
-	.unwrap();
+	.expect("create test conversation");
 	finish_pending(agent, session, store, id).await
 }
 
@@ -199,14 +237,25 @@ async fn finish_pending(
 	store: &SqliteStore,
 	id: &str,
 ) -> String {
-	agent.wake_pending().await.unwrap();
-	let thread = store.get_agent_work_item(id.into()).await.unwrap().codex_thread_id.unwrap();
+	agent.wake_pending().await.expect("wake the waiting agent");
+	let thread = store
+		.get_agent_work_item(id.into())
+		.await
+		.expect("load agent work item")
+		.codex_thread_id
+		.expect("native thread ID");
 	project_work::finish(session, agent, &thread).await;
 	thread
 }
 
 async fn assert_native_flex(session: &NativeSession, thread: &str) {
-	let guard = session.client.thread_settings_guard(thread).unwrap();
-	let native = session.client.thread_model_settings(thread, guard).await.unwrap().unwrap();
+	let guard =
+		session.client.thread_settings_guard(thread).expect("settings guard for active thread");
+	let native = session
+		.client
+		.thread_model_settings(thread, guard)
+		.await
+		.expect("read native model settings")
+		.expect("native settings snapshot");
 	assert_eq!(native.service_tier.as_deref(), Some("flex"));
 }

@@ -352,8 +352,8 @@ async fn timeline(
 async fn assert_task_summaries(client: &AppServerClient, thread: &str, work: &str) {
 	let summary = client.thread_history_summary(thread, 10).await.expect("native summary");
 	let mut assignments = Vec::new();
-	for turn in summary["turns"].as_array().unwrap() {
-		let items = turn["items"].as_array().unwrap();
+	for turn in summary["turns"].as_array().expect("summary turns") {
+		let items = turn["items"].as_array().expect("turn items");
 		for (index, item) in items.iter().enumerate() {
 			if item["type"] == "functionCallOutput" {
 				assert_eq!(index, 0);
@@ -361,14 +361,17 @@ async fn assert_task_summaries(client: &AppServerClient, thread: &str, work: &st
 				assert!(item.get("isSteer").is_none_or(|v| v == false));
 				assert_eq!(item["namespace"], "decodex");
 				assert_eq!(item["name"], "work_instruction");
-				assert_eq!(items.last().unwrap()["type"], "agentMessage");
-				assignments.push(item["output"].as_str().unwrap());
+				assert_eq!(items.last().expect("final turn item")["type"], "agentMessage");
+				assignments.push(item["output"].as_str().expect("tool output text"));
 			}
 		}
 	}
 	if work == "worker" {
 		assert_eq!(assignments, [DELEGATED, FOLLOWUP]);
-		let metadata = client.thread_read(serde_json::json!({"threadId":thread})).await.unwrap();
+		let metadata = client
+			.thread_read(serde_json::json!({"threadId":thread}))
+			.await
+			.expect("read thread after compaction");
 		assert_eq!(metadata["thread"]["preview"], DELEGATED);
 	} else {
 		assert!(assignments.is_empty(), "a wake is not a delegated assignment");
@@ -393,7 +396,7 @@ async fn checked_histories(
 		assert_tool_authority(work, &items);
 		assert_task_summaries(client, &thread, work).await;
 		let decodex_database::AgentStoreSnapshot::Complete { assignment_previews, .. } =
-			store.read_agent_snapshot(100, 100, 100).await.unwrap()
+			store.read_agent_snapshot(100, 100, 100).await.expect("read agent state")
 		else {
 			panic!("snapshot")
 		};
