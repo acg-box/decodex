@@ -403,6 +403,30 @@ impl AttestedAppServerProfile {
 		self.generated.contract()
 	}
 
+	/// Start only the attested app-server snapshot for an isolated, unauthenticated test.
+	/// The caller supplies a new private home and a loopback-only model configuration.
+	pub(crate) fn diagnostic_command(&self, home: &Path) -> Result<Command, SupervisionError> {
+		verify_executable(&self.command)?;
+
+		let mut command = Command::new(self.command.executable.execution_path());
+
+		command
+			.arg0(&self.command.program)
+			.arg("app-server")
+			.current_dir(home)
+			.env_clear()
+			.env("HOME", home)
+			.env("CFFIXED_USER_HOME", home)
+			.env("CODEX_HOME", home)
+			.env("TMPDIR", home)
+			.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::null());
+
+		Ok(command)
+	}
+
 	/// Existing attested control directory for account-only native operations.
 	pub(crate) fn control_working_directory(&self) -> PathBuf {
 		self.command.working_directory.clone()

@@ -1,0 +1,505 @@
+//! Run self-tests on throwaway data. No live client or user thread can enter these checks.
+
+mod model;
+
+use std::{fs, net::Ipv4Addr, path::Path, sync::Arc, time::Duration};
+
+use serde_json::Value;
+use tokio::{
+	net::TcpListener,
+	process::Command,
+	sync::{Semaphore, mpsc::Receiver},
+	task, time,
+};
+
+use crate::{
+	account_launch::AttestedAppServerProfile,
+	native_agents,
+	native_diagnostics::{
+		AppServerClient, ClientError, DoctorCheck, DoctorComponent, PreparationState,
+	},
+};
+use decodex_codex::{
+	Capability,
+	app_server_client::{ServerEvent, ThreadArchiveState},
+};
+use decodex_core::{BlobStore, DecodexRoot, StorageError};
+use decodex_protocol::{
+	AppServerCapability, CodexDiagnosticIssue, DoctorEvidence, DoctorIssue, DoctorStatus,
+};
+use model::{ARCHIVE, DELEGATE, PROVIDER, REPLY};
+
+type Outcome = Result<(), CodexDiagnosticIssue>;
+
+static NATIVE_TEST: Semaphore = Semaphore::const_new(1);
+
+pub(crate) struct SelfTests {
+	pub(crate) storage: Option<DoctorCheck>,
+	native: Option<NativeTests>,
+}
+impl SelfTests {
+	pub(crate) async fn run(
+		preparation: Option<&PreparationState>,
+		storage_available: bool,
+	) -> Self {
+		let (storage, native) =
+			tokio::join!(storage_check(storage_available), native_checks(preparation));
+
+		Self { storage, native }
+	}
+
+	pub(crate) fn result(&self, check: DoctorCheck) -> DoctorCheck {
+		let Some(results) = self.native else { return check };
+
+		// A successful simulation must never override a missing native capability.
+		if check.codex_issue != Some(CodexDiagnosticIssue::SchemaOnly) {
+			return check;
+		}
+
+		let outcome = match check.component {
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
+				results.archive,
+			DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration) =>
+				results.collaboration,
+			_ => return check,
+		};
+		let status = if outcome.is_ok() {
+			DoctorStatus::Ready
+		} else {
+			DoctorStatus::Unavailable(DoctorIssue::Simulation)
+		};
+
+		DoctorCheck::new(check.component, status)
+			.with_evidence(DoctorEvidence::Simulation)
+			.with_codex_issue(outcome.err())
+	}
+}
+
+#[derive(Clone, Copy)]
+struct NativeTests {
+	archive: Outcome,
+	collaboration: Outcome,
+}
+
+// Do not send any input if the host selected a different provider or project.
+fn sample_thread<'a>(thread: &'a Value, home: &Path) -> Option<&'a str> {
+	if thread["modelProvider"] != PROVIDER || Path::new(thread["cwd"].as_str()?) != home {
+		return None;
+	}
+
+	thread["thread"]["id"].as_str().filter(|id| !id.is_empty())
+}
+
+fn check_bytes() -> Option<()> {
+	let dir = tempfile::tempdir().ok()?;
+	let root = DecodexRoot::new(dir.path().canonicalize().ok()?.join("storage")).ok()?;
+	let store = BlobStore::open(root.paths()).ok()?;
+	let sample = b"Decodex storage sample";
+	let hash = store.put(sample).ok()?;
+
+	if store.read(hash).ok()? != sample {
+		return None;
+	}
+
+	fs::write(store.path_for(hash), b"Decodex storage change").ok()?;
+
+	matches!(store.read(hash), Err(StorageError::BlobIntegrityMismatch)).then_some(())
+}
+
+async fn storage_check(available: bool) -> Option<DoctorCheck> {
+	if !available {
+		return None;
+	}
+
+	let status =
+		match time::timeout(Duration::from_secs(2), task::spawn_blocking(check_bytes)).await {
+			Ok(Ok(Some(()))) => DoctorStatus::Ready,
+			_ => DoctorStatus::Unavailable(DoctorIssue::Simulation),
+		};
+
+	Some(
+		DoctorCheck::new(DoctorComponent::BlobIntegrity, status)
+			.with_evidence(DoctorEvidence::Simulation),
+	)
+}
+
+async fn native_checks(preparation: Option<&PreparationState>) -> Option<NativeTests> {
+	let Some(PreparationState::Ready(profile)) = preparation else { return None };
+	let schema = profile.diagnostic_schema();
+	let archive = schema.advertises_capability(Capability::ThreadArchive);
+	let collaboration = schema.advertises_capability(Capability::NativeCollaboration);
+
+	if !archive && !collaboration {
+		return None;
+	}
+
+	let run = async {
+		let _permit =
+			NATIVE_TEST.acquire().await.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
+
+		isolated(profile.clone(), archive, collaboration).await
+	};
+	let result = time::timeout(Duration::from_secs(9), run)
+		.await
+		.unwrap_or(Err(CodexDiagnosticIssue::CheckTimedOut));
+
+	Some(
+		result
+			.unwrap_or_else(|issue| NativeTests { archive: Err(issue), collaboration: Err(issue) }),
+	)
+}
+
+async fn isolated(
+	profile: Arc<AttestedAppServerProfile>,
+	archive: bool,
+	collaboration: bool,
+) -> Result<NativeTests, CodexDiagnosticIssue> {
+	let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+		.await
+		.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
+	let port =
+		listener.local_addr().map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?.port();
+	let (dir, home, command) = task::spawn_blocking(move || {
+		let dir = tempfile::tempdir().ok()?;
+		let home = dir.path().canonicalize().ok()?;
+
+		fs::write(home.join("config.toml"), model::config(port)).ok()?;
+
+		let command = profile.diagnostic_command(&home).ok()?;
+
+		Some((dir, home, command))
+	})
+	.await
+	.ok()
+	.flatten()
+	.ok_or(CodexDiagnosticIssue::ConnectionUnavailable)?;
+	let mut child = Command::from(command)
+		.kill_on_drop(true)
+		.spawn()
+		.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
+	let (client, mut events) = AppServerClient::from_io(
+		child.stdout.take().ok_or(CodexDiagnosticIssue::ConnectionUnavailable)?,
+		child.stdin.take().ok_or(CodexDiagnosticIssue::ConnectionUnavailable)?,
+	);
+	let result = tokio::select! {
+		_ = model::serve(listener) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
+		result = exercise(&client, &mut events, &home, archive, collaboration) => result,
+	};
+	// Reap this specific child before disposing of its home. Cancellation also
+	// kills the child, even if the caller leaves Diagnostics mid-request.
+	let _ = child.kill().await;
+
+	drop(dir);
+
+	result
+}
+
+async fn exercise(
+	client: &AppServerClient,
+	events: &mut Receiver<ServerEvent>,
+	home: &Path,
+	archive: bool,
+	collaboration: bool,
+) -> Result<NativeTests, CodexDiagnosticIssue> {
+	let response = client
+		.initialize(serde_json::json!({
+			"clientInfo":{"name":"decodex_diagnostics","version":env!("CARGO_PKG_VERSION")},
+			"capabilities":{"experimentalApi":true}
+		}))
+		.await
+		.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
+
+	if response["codexHome"].as_str().map(Path::new) != Some(home) {
+		return Err(CodexDiagnosticIssue::ResponseInvalid);
+	}
+
+	let archive = if archive {
+		bounded(archive_round_trip(client, events, home)).await
+	} else {
+		Err(CodexDiagnosticIssue::MethodUnsupported)
+	};
+	let collaboration = if collaboration {
+		bounded(delegated_reply(client, events, home)).await
+	} else {
+		Err(CodexDiagnosticIssue::MethodUnsupported)
+	};
+
+	Ok(NativeTests { archive, collaboration })
+}
+
+async fn bounded(test: impl Future<Output = Result<(), ClientError>>) -> Outcome {
+	match time::timeout(Duration::from_secs(3), test).await {
+		Ok(Ok(())) => Ok(()),
+		Ok(Err(ClientError::InvalidFrame)) => Err(CodexDiagnosticIssue::ResponseInvalid),
+		Ok(Err(_)) => Err(CodexDiagnosticIssue::CheckRejected),
+		Err(_) => Err(CodexDiagnosticIssue::CheckTimedOut),
+	}
+}
+
+async fn start(
+	client: &AppServerClient,
+	home: &Path,
+	input: &str,
+) -> Result<(String, String), ClientError> {
+	let thread = client
+		.thread_start(serde_json::json!({
+			"cwd": home,
+			"historyMode": "paginated",
+			"modelProvider": PROVIDER,
+			"approvalPolicy": "never",
+			"sandbox": "read-only"
+		}))
+		.await?;
+	let id = sample_thread(&thread, home).ok_or(ClientError::InvalidFrame)?;
+	let started = client
+		.turn_start(serde_json::json!({"threadId":id,"input":[{"type":"text","text":input}]}))
+		.await?;
+	let turn = started["turn"]["id"].as_str().ok_or(ClientError::InvalidFrame)?;
+
+	Ok((id.to_owned(), turn.to_owned()))
+}
+
+async fn archive_round_trip(
+	client: &AppServerClient,
+	events: &mut Receiver<ServerEvent>,
+	home: &Path,
+) -> Result<(), ClientError> {
+	let (id, turn) = start(client, home, ARCHIVE).await?;
+
+	wait_for_reply(events, &id, &turn, false).await?;
+
+	if client.thread_archive_state(&id).await? != ThreadArchiveState::Active {
+		return Err(ClientError::InvalidFrame);
+	}
+
+	client.request("thread/archive", serde_json::json!({"threadId":id})).await?;
+
+	if client.thread_archive_state(&id).await? != ThreadArchiveState::Archived {
+		return Err(ClientError::InvalidFrame);
+	}
+
+	client.thread_unarchive(&id).await?;
+
+	if client.thread_archive_state(&id).await? != ThreadArchiveState::Active {
+		return Err(ClientError::InvalidFrame);
+	}
+
+	Ok(())
+}
+
+async fn delegated_reply(
+	client: &AppServerClient,
+	events: &mut Receiver<ServerEvent>,
+	home: &Path,
+) -> Result<(), ClientError> {
+	let (id, turn) = start(client, home, DELEGATE).await?;
+	let child = wait_for_reply(events, &id, &turn, true).await?.ok_or(ClientError::InvalidFrame)?;
+	let list = client
+		.request(
+			"thread/list",
+			serde_json::json!({
+				"ancestorThreadId":id,
+				"sourceKinds":["subAgentThreadSpawn"],
+				"archived":false,
+				"modelProviders":[],
+				"limit":2,
+				"useStateDbOnly":true
+			}),
+		)
+		.await?;
+	let member = native_agents::observation(&list["data"][0]).ok_or(ClientError::InvalidFrame)?;
+
+	if member.thread_id != child || member.parent_thread_id != id || child == id {
+		return Err(ClientError::InvalidFrame);
+	}
+
+	Ok(())
+}
+
+// Parent and child completion notifications may arrive in either order.
+async fn wait_for_reply(
+	events: &mut Receiver<ServerEvent>,
+	root: &str,
+	turn: &str,
+	delegate: bool,
+) -> Result<Option<String>, ClientError> {
+	let mut parent_done = false;
+	let mut child = None;
+	let mut child_done = false;
+
+	while let Some(event) = events.recv().await {
+		let ServerEvent::Notification { method, params } = event else { continue };
+		let thread = &params["threadId"];
+
+		if delegate
+			&& child.is_none()
+			&& method == "item/completed"
+			&& thread != root
+			&& params["item"]["type"] == "agentMessage"
+			&& params["item"]["text"] == REPLY
+		{
+			child = Some((
+				thread.as_str().ok_or(ClientError::InvalidFrame)?.to_owned(),
+				params["turnId"].as_str().ok_or(ClientError::InvalidFrame)?.to_owned(),
+			));
+		}
+		if method != "turn/completed" {
+			continue;
+		}
+
+		let completed = &params["turn"];
+
+		if thread == root && completed["id"] == turn {
+			parent_done = true;
+		} else if child
+			.as_ref()
+			.is_some_and(|(id, child_turn)| thread == id && completed["id"] == *child_turn)
+		{
+			child_done = true;
+		} else {
+			continue;
+		}
+		if completed["status"] != "completed" {
+			return Err(ClientError::InvalidFrame);
+		}
+		if parent_done && (!delegate || child_done) {
+			return Ok(child.map(|(id, _)| id));
+		}
+	}
+
+	Err(ClientError::Closed)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::path::Path;
+
+	use serde_json::Value;
+	use tokio::sync::mpsc;
+
+	use crate::native_diagnostics::simulations::{
+		self, AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+		DoctorEvidence, DoctorIssue, DoctorStatus, NativeTests, SelfTests, ServerEvent, model,
+	};
+
+	#[test]
+	fn only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input() {
+		let home = Path::new("/fixture");
+		let mut reply = serde_json::json!({
+			"cwd": "/fixture", "modelProvider": "diagnostic", "thread": {"id":"sample"}
+		});
+
+		assert_eq!(simulations::sample_thread(&reply, home), Some("sample"));
+		assert!(simulations::sample_thread(&reply, Path::new("/other")).is_none());
+
+		reply["modelProvider"] = serde_json::json!("unexpected");
+
+		assert!(simulations::sample_thread(&reply, home).is_none());
+	}
+
+	#[test]
+	fn a_failed_test_leaves_other_results_and_missing_capabilities_intact() {
+		let tests = SelfTests {
+			storage: None,
+			native: Some(NativeTests {
+				archive: Err(CodexDiagnosticIssue::CheckTimedOut),
+				collaboration: Ok(()),
+			}),
+		};
+		let initial = |capability, issue| {
+			DoctorCheck::new(
+				DoctorComponent::AppServerCapability(capability),
+				DoctorStatus::Unknown(DoctorIssue::NotProbed),
+			)
+			.with_codex_issue(Some(issue))
+		};
+		let failed = tests
+			.result(initial(AppServerCapability::ThreadArchive, CodexDiagnosticIssue::SchemaOnly));
+
+		assert_eq!(failed.status, DoctorStatus::Unavailable(DoctorIssue::Simulation));
+		assert_eq!(failed.codex_issue, Some(CodexDiagnosticIssue::CheckTimedOut));
+
+		let child =
+			initial(AppServerCapability::NativeCollaboration, CodexDiagnosticIssue::SchemaOnly);
+
+		assert_eq!(tests.result(child).status, DoctorStatus::Ready);
+
+		let missing = initial(
+			AppServerCapability::NativeCollaboration,
+			CodexDiagnosticIssue::MethodUnsupported,
+		);
+
+		assert_eq!(tests.result(missing), missing);
+
+		let live = initial(AppServerCapability::ThreadSearch, CodexDiagnosticIssue::NoHistory);
+
+		assert_eq!(tests.result(live), live);
+	}
+
+	#[tokio::test]
+	async fn storage_sample_does_not_override_an_unavailable_store() {
+		let tests = SelfTests::run(None, true).await;
+
+		assert!(tests.native.is_none());
+		assert_eq!(
+			tests.storage,
+			Some(
+				DoctorCheck::new(DoctorComponent::BlobIntegrity, DoctorStatus::Ready)
+					.with_evidence(DoctorEvidence::Simulation)
+			)
+		);
+		assert!(SelfTests::run(None, false).await.storage.is_none());
+	}
+
+	#[tokio::test]
+	async fn collaboration_needs_the_matching_successful_child_turn_and_parent() {
+		let event = |method: &str, params: Value| ServerEvent::Notification {
+			method: method.to_owned(),
+			params,
+		};
+		let done = |thread: &str, turn: &str, status: &str| {
+			event(
+				"turn/completed",
+				serde_json::json!({"threadId":thread, "turn":{"id":turn, "status":status}}),
+			)
+		};
+		let reply = |thread: &str, text: &str| {
+			event(
+				"item/completed",
+				serde_json::json!({"threadId":thread,"turnId":"b","item":{"type":"agentMessage","text":text}}),
+			)
+		};
+
+		for (thread, text, turn, status, parent_first, valid) in [
+			("child", model::REPLY, "b", "completed", true, true),
+			("child", model::REPLY, "b", "completed", false, true),
+			("child", model::REPLY, "b", "failed", true, false),
+			("child", model::REPLY, "wrong", "completed", false, false),
+			("root", model::REPLY, "b", "completed", true, false),
+			("child", "wrong reply", "b", "completed", true, false),
+		] {
+			let (tx, mut rx) = mpsc::channel(4);
+
+			if parent_first {
+				tx.try_send(done("root", "a", "completed")).unwrap();
+			}
+
+			tx.try_send(reply(thread, text)).unwrap();
+			tx.try_send(done("child", turn, status)).unwrap();
+
+			if !parent_first {
+				tx.try_send(done("root", "a", "completed")).unwrap();
+			}
+
+			drop(tx);
+
+			let result = simulations::wait_for_reply(&mut rx, "root", "a", true).await;
+
+			assert_eq!(result.is_ok(), valid);
+
+			if valid {
+				assert_eq!(result.unwrap().as_deref(), Some("child"));
+			}
+		}
+	}
+}

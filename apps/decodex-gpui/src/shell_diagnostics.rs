@@ -13,10 +13,7 @@ use gpui::{
 
 use crate::{
 	client_lifecycle::{CompatibilityReason, ConnectionView, QuarantineReason, QuarantineRecovery},
-	shell::{
-		self, HEALTH_CORE_COMPONENTS, HEALTH_OPTIONAL_COMPONENTS, HealthLoadState, HealthSnapshot,
-		Shell,
-	},
+	shell::{self, HEALTH_CORE_COMPONENTS, HealthLoadState, HealthSnapshot, Shell},
 	ui_feedback::{self, Feedback, Tone},
 	ui_motion::SmoothControl as _,
 	ui_scroll::Scrollbar,
@@ -27,10 +24,18 @@ use crate::{
 };
 use decodex_protocol::{
 	AppServerCapability, CURRENT_VERSION, ClientFailure, CodexDiagnosticIssue, DoctorCheck,
-	DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, NativeProcessDiagnostics,
-	ProtocolVersion,
+	DoctorComponent, DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
+	NativeProcessDiagnostics, ProtocolVersion,
 };
 
+pub(super) const SIMULATIONS: [DoctorComponent; 3] = [
+	DoctorComponent::BlobIntegrity,
+	DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
+	DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
+];
+
+const SIMULATION_SCOPE: &str =
+	"These tests use temporary data and simulated replies. They do not use your account quota.";
 const SERVICE_CHECKS_UNAVAILABLE: &str = "The connected Decodex service does not provide Codex check results. Restart Decodex with the updated service, then run checks again.";
 
 #[derive(Default)]
@@ -160,8 +165,9 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 			("Local connection needs attention", "Restart to reconnect, then check again."),
 		DoctorIssue::UnsafeHostPath =>
 			("A required folder is unavailable", "Copy the report for file access troubleshooting."),
-		DoctorIssue::Plugin =>
-			("A required plugin is unavailable", "Copy the report for plugin troubleshooting."),
+		DoctorIssue::Plugin => ("EGM is unavailable", "Check the EGM plugin status below."),
+		DoctorIssue::Simulation =>
+			("A simulation failed", "Review the test results below and run checks again."),
 		DoctorIssue::NotProbed | DoctorIssue::Disabled => ("Check incomplete", "Check again."),
 	}
 }
@@ -316,7 +322,12 @@ fn report_content(shell: &Shell) -> AnyElement {
 				.debug_selector(|| "health-connection-panel".into()),
 		)
 		.when_some(snapshot.report.as_ref(), |sections, report| {
-			let codex = AppServerCapability::ALL.map(DoctorComponent::AppServerCapability);
+			let codex = AppServerCapability::ALL
+				.into_iter()
+				.map(DoctorComponent::AppServerCapability)
+				.filter(|component| !SIMULATIONS.contains(component))
+				.chain([DoctorComponent::PluginReadiness])
+				.collect::<Vec<_>>();
 
 			sections
 				.when(snapshot.load != HealthLoadState::Ready, |sections| {
@@ -336,17 +347,17 @@ fn report_content(shell: &Shell) -> AnyElement {
 					report,
 				))
 				.child(component_section(
-					"health-core-components",
-					"Local services",
+					"health-simulations",
+					"Simulations",
 					codex.len(),
-					&HEALTH_CORE_COMPONENTS,
+					&SIMULATIONS,
 					report,
 				))
 				.child(component_section(
-					"health-optional-components",
-					"Optional features",
-					codex.len() + HEALTH_CORE_COMPONENTS.len(),
-					&HEALTH_OPTIONAL_COMPONENTS,
+					"health-core-components",
+					"Local services",
+					codex.len() + SIMULATIONS.len(),
+					&HEALTH_CORE_COMPONENTS,
 					report,
 				))
 				.child(diagnostic_section(
@@ -471,13 +482,22 @@ fn service_did_not_report(check: &DoctorCheck) -> bool {
 		)
 }
 
-fn component_row(
-	index: usize,
-	component: DoctorComponent,
-	presentation: shell::HealthPresentation,
-) -> AnyElement {
+fn component_title(component: DoctorComponent, check: Option<&DoctorCheck>) -> SharedString {
 	let label = shell::component_label(component);
 
+	match check.and_then(|check| check.evidence) {
+		Some(DoctorEvidence::CodexPlugins { installed, enabled, partial: false, .. })
+			if installed > 0 =>
+			format!("{label} ({enabled} of {installed} enabled)").into(),
+		_ => label.into(),
+	}
+}
+
+fn component_row(
+	index: usize,
+	label: SharedString,
+	presentation: shell::HealthPresentation,
+) -> AnyElement {
 	ui_theme::settings_row()
 		.id(("health-component", index))
 		.debug_selector(move || format!("health-component-{index}"))
@@ -492,17 +512,80 @@ fn component_row(
 		.into_any_element()
 }
 
+fn simulation_presentation(check: &DoctorCheck) -> shell::HealthPresentation {
+	let (label, detail, tone) = if check.status == DoctorStatus::Ready {
+		let detail = match check.component {
+			DoctorComponent::BlobIntegrity =>
+				"Decodex read the sample and rejected the damaged copy.",
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
+				"Codex archived a test conversation and restored it.",
+			DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration) =>
+				"An Agent started a child Agent that completed its task and replied.",
+			_ => return shell::component_presentation(Some(check.status)),
+		};
+
+		("Passed", detail, Tone::Success)
+	} else if check.codex_issue == Some(CodexDiagnosticIssue::CheckTimedOut) {
+		("Timed out", "The simulation took too long. Run checks again.", Tone::Warning)
+	} else if check.codex_issue == Some(CodexDiagnosticIssue::ConnectionUnavailable) {
+		("Failed", "Decodex could not start the test session. Run checks again.", Tone::Error)
+	} else {
+		let detail = match check.component {
+			DoctorComponent::BlobIntegrity =>
+				"The temporary sample failed the storage test. Run checks again.",
+			DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive) =>
+				"Codex could not archive and restore the test conversation. Run checks again.",
+			_ => "Decodex could not verify the child Agent’s reply. Run checks again.",
+		};
+
+		("Failed", detail, Tone::Error)
+	};
+
+	shell::HealthPresentation { label, detail, tone }
+}
+
+fn plugin_presentation(egm: EgmStatus, partial: bool) -> shell::HealthPresentation {
+	let (label, detail, tone) = match egm {
+		EgmStatus::Enabled if partial =>
+			("EGM enabled", "Codex could not load the full plugin list.", Tone::Success),
+		EgmStatus::Enabled => ("Ready", "The required EGM plugin is enabled.", Tone::Success),
+		EgmStatus::Disabled =>
+			("EGM disabled", "Enable EGM in Codex, then run checks again.", Tone::Warning),
+		EgmStatus::Restricted =>
+			("EGM restricted", "Codex has blocked EGM. Check your plugin settings.", Tone::Warning),
+		EgmStatus::Missing =>
+			("EGM not installed", "Open Components to set up EGM.", Tone::Warning),
+		EgmStatus::Unconfirmed => (
+			"Not verified",
+			"Codex returned an incomplete plugin list. Run checks again.",
+			Tone::Warning,
+		),
+	};
+
+	shell::HealthPresentation { label, detail, tone }
+}
+
 fn check_presentation(
 	component: DoctorComponent,
 	check: Option<&DoctorCheck>,
 ) -> shell::HealthPresentation {
 	let status = check.map(|check| check.status);
 	let mut presentation = shell::component_presentation(status);
-	let DoctorComponent::AppServerCapability(capability) = component else { return presentation };
 
-	if let Some(issue) = check.and_then(|check| check.codex_issue) {
-		return codex_issue_presentation(capability, issue);
+	if let Some(check) = check {
+		match check.evidence {
+			Some(DoctorEvidence::Simulation) => return simulation_presentation(check),
+			Some(DoctorEvidence::CodexPlugins { egm, partial, .. }) =>
+				return plugin_presentation(egm, partial),
+			None => {},
+		}
+
+		if let Some(issue) = check.codex_issue {
+			return codex_issue_presentation(issue);
+		}
 	}
+
+	let DoctorComponent::AppServerCapability(capability) = component else { return presentation };
 
 	if check.is_some_and(service_did_not_report) {
 		return shell::HealthPresentation {
@@ -529,10 +612,7 @@ fn check_presentation(
 	presentation
 }
 
-fn codex_issue_presentation(
-	capability: AppServerCapability,
-	issue: CodexDiagnosticIssue,
-) -> shell::HealthPresentation {
+fn codex_issue_presentation(issue: CodexDiagnosticIssue) -> shell::HealthPresentation {
 	let (label, detail, tone) = match issue {
 		CodexDiagnosticIssue::RuntimePreparing =>
 			("Preparing", "Decodex is preparing the Codex runtime.", Tone::Info),
@@ -547,14 +627,8 @@ fn codex_issue_presentation(
 			Tone::Neutral,
 		),
 		CodexDiagnosticIssue::SchemaOnly => (
-			"Schema verified",
-			match capability {
-				AppServerCapability::ThreadArchive =>
-					"The installed schema includes archiving. A live check would archive a conversation.",
-				AppServerCapability::NativeCollaboration =>
-					"The installed schema includes collaboration events. A live check needs a multi-agent turn.",
-				_ => "The installed Codex schema includes this capability.",
-			},
+			"Not tested",
+			"Codex supports this feature. The simulation has not run.",
 			Tone::Neutral,
 		),
 		CodexDiagnosticIssue::NoActiveProcess =>
@@ -613,25 +687,29 @@ fn component_section(
 	components: &[DoctorComponent],
 	report: &DoctorReport,
 ) -> AnyElement {
-	let codex = matches!(components.first(), Some(DoctorComponent::AppServerCapability(_)));
+	let simulations = components == SIMULATIONS;
+	let codex = !simulations && components.contains(&DoctorComponent::PluginReadiness);
 	let no_live_results = codex
 		&& components
 			.iter()
+			.filter(|component| matches!(component, DoctorComponent::AppServerCapability(_)))
 			.all(|component| report.check(*component).is_some_and(service_did_not_report));
 	let rows = components
 		.iter()
 		.copied()
 		.enumerate()
 		.map(|(index, component)| {
-			let mut presentation = check_presentation(component, report.check(component));
+			let check = report.check(component);
+			let mut presentation = check_presentation(component, check);
 
-			if no_live_results
-				|| (!codex && !matches!(presentation.tone, Tone::Warning | Tone::Error))
+			if (no_live_results && component != DoctorComponent::PluginReadiness)
+				|| (components == HEALTH_CORE_COMPONENTS
+					&& !matches!(presentation.tone, Tone::Warning | Tone::Error))
 			{
 				presentation.detail = "";
 			}
 
-			component_row(index_offset + index, component, presentation)
+			component_row(index_offset + index, component_title(component, check), presentation)
 		})
 		.collect();
 	let list = ui_theme::settings_divided_rows(rows).id(id).role(Role::List).aria_label(title);
@@ -640,6 +718,15 @@ fn component_section(
 		id,
 		title,
 		ui_theme::settings_rows()
+			.when(simulations, |rows| {
+				rows.child(
+					ui_theme::settings_description(SIMULATION_SCOPE)
+						.id("health-simulation-scope")
+						.role(Role::Label)
+						.aria_label(SIMULATION_SCOPE)
+						.py(gpui::px(6.)),
+				)
+			})
 			.when(no_live_results, |rows| {
 				rows.child(
 					ui_theme::settings_description(SERVICE_CHECKS_UNAVAILABLE)
@@ -686,8 +773,8 @@ mod tests {
 		client_lifecycle::{CompatibilityReason, ConnectionView},
 		shell::diagnostics::{
 			self, AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
-			DoctorIssue, DoctorReport, DoctorStatus, HEALTH_CORE_COMPONENTS, HealthLoadState,
-			HealthSnapshot, Tone,
+			DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
+			HEALTH_CORE_COMPONENTS, HealthLoadState, HealthSnapshot, Tone,
 		},
 	};
 
@@ -779,10 +866,102 @@ mod tests {
 		assert_eq!(legacy.label, "Unavailable");
 		assert!(legacy.detail.contains("connected Decodex service"));
 		assert_eq!(passed.label, "Passed");
-		assert_eq!(archiving.label, "Schema verified");
-		assert!(archiving.detail.contains("would archive a conversation"));
+		assert_eq!(archiving.label, "Not tested");
+		assert!(archiving.detail.contains("has not run"));
 		assert_eq!(history.label, "Needs history");
 		assert!(history.detail.contains("saved turns"));
+	}
+
+	#[test]
+	fn plugin_totals_need_a_complete_list_and_session_errors_are_actionable() {
+		let component = DoctorComponent::PluginReadiness;
+
+		for (egm, partial, label) in [
+			(EgmStatus::Enabled, false, "Ready"),
+			(EgmStatus::Enabled, true, "EGM enabled"),
+			(EgmStatus::Disabled, false, "EGM disabled"),
+			(EgmStatus::Restricted, false, "EGM restricted"),
+			(EgmStatus::Missing, false, "EGM not installed"),
+			(EgmStatus::Unconfirmed, true, "Not verified"),
+		] {
+			let status = match egm {
+				EgmStatus::Enabled => DoctorStatus::Ready,
+				EgmStatus::Unconfirmed => DoctorStatus::Unknown(DoctorIssue::Plugin),
+				_ => DoctorStatus::Unavailable(DoctorIssue::Plugin),
+			};
+			let check =
+				DoctorCheck::new(component, status).with_evidence(DoctorEvidence::CodexPlugins {
+					installed: 4,
+					enabled: 2,
+					egm,
+					partial,
+				});
+
+			assert_eq!(
+				diagnostics::component_title(component, Some(&check)).contains("2 of 4 enabled"),
+				!partial
+			);
+
+			let state = diagnostics::check_presentation(component, Some(&check));
+
+			assert_eq!(state.label, label);
+			assert!(!state.detail.is_empty());
+		}
+
+		let check = DoctorCheck::new(component, DoctorStatus::Unknown(DoctorIssue::Plugin))
+			.with_codex_issue(Some(CodexDiagnosticIssue::NoActiveProcess));
+
+		assert_eq!(
+			diagnostics::check_presentation(component, Some(&check)).label,
+			"Needs a session"
+		);
+	}
+
+	#[test]
+	fn simulation_results_explain_the_sample_and_keep_the_source_when_copied() {
+		let mut checks = vec![];
+
+		for (component, detail) in
+			diagnostics::SIMULATIONS.into_iter().zip(["damaged copy", "restored it", "child Agent"])
+		{
+			let sample = DoctorCheck::new(component, DoctorStatus::Ready)
+				.with_evidence(DoctorEvidence::Simulation);
+			let state = diagnostics::check_presentation(component, Some(&sample));
+
+			assert_eq!(state.label, "Passed");
+			assert!(state.detail.contains(detail));
+
+			checks.push(sample);
+		}
+
+		let snapshot = HealthSnapshot {
+			load: HealthLoadState::Ready,
+			report: Some(
+				DoctorReport::new(
+					decodex_protocol::ServerId::new("sample-report").unwrap(),
+					decodex_protocol::CURRENT_VERSION,
+					checks,
+				)
+				.unwrap(),
+			),
+			can_refresh: true,
+		};
+		let text = diagnostics::report_text(
+			&snapshot,
+			ConnectionView::Online { generation: 1, applied: None },
+		);
+
+		assert_eq!(text.matches("simulation").count(), 3);
+
+		let component = DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive);
+		let failed =
+			DoctorCheck::new(component, DoctorStatus::Unavailable(DoctorIssue::Simulation))
+				.with_evidence(DoctorEvidence::Simulation)
+				.with_codex_issue(Some(CodexDiagnosticIssue::CheckTimedOut));
+		let presentation = diagnostics::check_presentation(component, Some(&failed));
+
+		assert_eq!(presentation.label, "Timed out");
+		assert!(presentation.detail.contains("simulation"));
 	}
 
 	#[test]

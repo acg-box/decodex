@@ -181,8 +181,6 @@ const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 	DoctorComponent::SharedCodexHome,
 	DoctorComponent::CredentialVault,
 ];
-const HEALTH_OPTIONAL_COMPONENTS: [DoctorComponent; 2] =
-	[DoctorComponent::BlobIntegrity, DoctorComponent::PluginReadiness];
 const WB_CANVAS: u32 = CANVAS;
 const WB_TEXT: u32 = TEXT;
 const WB_TEXT_MUTED: u32 = crate::ui_theme::TEXT_MUTED;
@@ -826,14 +824,20 @@ impl Shell {
 		let health_checks = DoctorComponent::ALL
 			.into_iter()
 			.map(|component| {
-				let status = match component {
-					DoctorComponent::AppServerCapability(_) | DoctorComponent::BlobIntegrity =>
-						DoctorStatus::Unknown(DoctorIssue::NotProbed),
-					DoctorComponent::PluginReadiness => DoctorStatus::Unknown(DoctorIssue::Plugin),
-					_ => DoctorStatus::Ready,
-				};
+				let check = decodex_protocol::DoctorCheck::new(component, DoctorStatus::Ready);
 
-				decodex_protocol::DoctorCheck::new(component, status)
+				if diagnostics::SIMULATIONS.contains(&component) {
+					check.with_evidence(decodex_protocol::DoctorEvidence::Simulation)
+				} else if component == DoctorComponent::PluginReadiness {
+					check.with_evidence(decodex_protocol::DoctorEvidence::CodexPlugins {
+						installed: 3,
+						enabled: 2,
+						partial: false,
+						egm: decodex_protocol::EgmStatus::Enabled,
+					})
+				} else {
+					check
+				}
 			})
 			.collect();
 
@@ -3793,9 +3797,9 @@ fn component_label(component: DoctorComponent) -> &'static str {
 			AppServerCapability::NativeCollaboration => "Multi-agent collaboration",
 			AppServerCapability::ThreadSearch => "Conversation search",
 		},
-		DoctorComponent::BlobIntegrity => "Blob integrity",
+		DoctorComponent::BlobIntegrity => "Storage integrity",
 		DoctorComponent::CredentialVault => "Credential vault",
-		DoctorComponent::PluginReadiness => "Plugin readiness",
+		DoctorComponent::PluginReadiness => "Codex plugins",
 	}
 }
 
@@ -3816,8 +3820,8 @@ fn component_presentation(status: Option<DoctorStatus>) -> HealthPresentation {
 			tone: Tone::Neutral,
 		},
 		Some(DoctorStatus::Unknown(DoctorIssue::Plugin)) => HealthPresentation {
-			label: "Not configured",
-			detail: "No required plugins configured.",
+			label: "Not checked",
+			detail: "Decodex could not read the Codex plugin list.",
 			tone: Tone::Neutral,
 		},
 		Some(DoctorStatus::Unavailable(issue)) => HealthPresentation {
@@ -3837,7 +3841,7 @@ fn component_presentation(status: Option<DoctorStatus>) -> HealthPresentation {
 fn doctor_issue_detail(issue: DoctorIssue) -> &'static str {
 	match issue {
 		DoctorIssue::Authentication => "Sign-in unconfirmed.",
-		DoctorIssue::Plugin => "Required plugins not ready.",
+		DoctorIssue::Plugin => "Codex could not confirm that EGM is enabled.",
 		DoctorIssue::ConfigurationMissing => "Configuration missing.",
 		DoctorIssue::ConfigurationMalformed => "Invalid configuration.",
 		DoctorIssue::ConfigurationVersion => "Configuration version unsupported.",
@@ -3852,6 +3856,7 @@ fn doctor_issue_detail(issue: DoctorIssue) -> &'static str {
 		DoctorIssue::ServerIdentityUnavailable => "Server identity unavailable.",
 		DoctorIssue::UnsafeHostPath => "Required path failed safety checks.",
 		DoctorIssue::Integrity => "Storage integrity unconfirmed.",
+		DoctorIssue::Simulation => "The test with temporary data failed.",
 		DoctorIssue::NotProbed => "No active check performed.",
 		DoctorIssue::Disabled => "Optional feature disabled.",
 	}
@@ -7400,7 +7405,7 @@ mod tests {
 		},
 		ui_performance,
 	};
-	use decodex_protocol::{AppServerCapability, Cursor};
+	use decodex_protocol::Cursor;
 
 	struct PanelControlView(Entity<Shell>);
 	impl Render for PanelControlView {
@@ -8466,7 +8471,7 @@ mod tests {
 		);
 		assert_eq!(
 			shell::component_presentation(Some(DoctorStatus::Unknown(DoctorIssue::Plugin))).label,
-			"Not configured"
+			"Not checked"
 		);
 		assert!(diagnostics::issues(&snapshot).is_empty());
 	}
@@ -8520,34 +8525,11 @@ mod tests {
 			s.visual_accounts_and_health();
 
 			s.health.report = s.health.report.take().map(|report| {
-				let checks = report
-					.checks()
-					.iter()
-					.cloned()
-					.map(|mut check| {
-						if check.component
-							== DoctorComponent::AppServerCapability(AppServerCapability::Initialize)
-						{
-							check.status = DoctorStatus::Ready;
-						}
-
-						check
-					})
-					.collect();
-
-				decodex_protocol::DoctorReport::new(
-					report.server_id().clone(),
-					report.version(),
-					checks,
-				)
-				.unwrap()
-				.with_native_process(
-					decodex_protocol::NativeProcessDiagnostics::Available {
-						process_id: 42,
-						resident_memory_bytes: Some(1_048_576),
-						physical_footprint_bytes: None,
-					},
-				)
+				report.with_native_process(decodex_protocol::NativeProcessDiagnostics::Available {
+					process_id: 42,
+					resident_memory_bytes: Some(1_048_576),
+					physical_footprint_bytes: None,
+				})
 			});
 			s.connection = super::ConnectionView::Online { generation: 1, applied: None };
 

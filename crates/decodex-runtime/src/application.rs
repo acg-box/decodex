@@ -858,12 +858,13 @@ impl ServiceApplication {
 			.expect("the closed doctor report includes the product store")
 			.status;
 		let preparation = self.native_preparation.as_ref().map(NativePreparation::state);
-		let (database, native) = tokio::join!(
+		let (database, native, tests) = tokio::join!(
 			self.store.database_status(previous_database),
 			native_diagnostics::read(
 				|| self.conversations.runtime().and_then(ConversationRuntime::agent_catalog_client),
 				preparation.as_ref(),
 			),
+			native_diagnostics::SelfTests::run(preparation.as_ref(), self.blob_store.is_some()),
 		);
 		let checks = self
 			.doctor
@@ -875,7 +876,10 @@ impl ServiceApplication {
 					check.component,
 					bootstrap::conversation_doctor(&self.conversations),
 				),
-				DoctorComponent::AppServerCapability(capability) => native.capability(capability),
+				DoctorComponent::PluginReadiness => native.plugins,
+				DoctorComponent::BlobIntegrity => tests.storage.unwrap_or(*check),
+				DoctorComponent::AppServerCapability(capability) =>
+					tests.result(native.capability(capability)),
 				_ => *check,
 			})
 			.collect();

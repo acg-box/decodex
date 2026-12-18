@@ -208,8 +208,8 @@ pub use self::{
 	},
 	doctor::{
 		AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
-		DoctorContractError, DoctorIssue, DoctorReport, DoctorStatus, MAX_DOCTOR_CHECKS,
-		NativeProcessDiagnostics,
+		DoctorContractError, DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
+		MAX_DOCTOR_CHECKS, NativeProcessDiagnostics,
 	},
 	local_transport::{
 		LocalTransportAuthority, LocalTransportListener, LocalTransportRefusal,
@@ -306,7 +306,7 @@ pub use work_portfolio::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDeta
 use serde::{Deserialize, Serialize};
 
 /// The only protocol generation and revision accepted by this build.
-pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 29 };
+pub const CURRENT_VERSION: ProtocolVersion = ProtocolVersion { major: 4, minor: 30 };
 
 /// A version of the Decodex application protocol.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]

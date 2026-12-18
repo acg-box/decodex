@@ -128,6 +128,41 @@ impl<'de> Deserialize<'de> for DoctorReport {
 	}
 }
 
+/// What a check verified. The absence of evidence is not a successful simulation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum DoctorEvidence {
+	/// Decodex exercised a temporary fixture, with no user content or paid inference.
+	Simulation,
+	/// A redacted summary of the native catalog. Optional plugin names stay private.
+	CodexPlugins {
+		/// Installed plugins, excluding install suggestions.
+		installed: u16,
+		/// Installed plugins reported as enabled by Codex.
+		enabled: u16,
+		/// Whether Codex failed to read one or more marketplaces.
+		partial: bool,
+		/// Status of the required EGM plugin.
+		egm: EgmStatus,
+	},
+}
+
+/// What the Codex plugin inventory establishes about EGM.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EgmStatus {
+	/// Codex reports the installed plugin as enabled.
+	Enabled,
+	/// The plugin is installed but switched off.
+	Disabled,
+	/// The plugin is unavailable under current policy.
+	Restricted,
+	/// A complete inventory has no installation.
+	Missing,
+	/// An incomplete inventory cannot establish the current state.
+	Unconfirmed,
+}
+
 /// A single bounded doctor observation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct DoctorCheck {
@@ -138,11 +173,21 @@ pub struct DoctorCheck {
 	/// Optional redacted detail for one Codex capability. Older services may omit it.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub codex_issue: Option<CodexDiagnosticIssue>,
+	/// The source and scope of the evidence, when available.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub evidence: Option<DoctorEvidence>,
 }
 impl DoctorCheck {
 	/// Construct one typed check.
 	pub const fn new(component: DoctorComponent, status: DoctorStatus) -> Self {
-		Self { component, status, codex_issue: None }
+		Self { component, status, codex_issue: None, evidence: None }
+	}
+
+	/// Keep the evidence with the result in desktop and command-line reports.
+	pub const fn with_evidence(mut self, evidence: DoctorEvidence) -> Self {
+		self.evidence = Some(evidence);
+
+		self
 	}
 
 	/// Attach a redacted Codex reason while retaining the existing readiness state.
@@ -339,6 +384,8 @@ pub enum DoctorIssue {
 	UnsafeHostPath,
 	/// Content or storage integrity could not be established.
 	Integrity,
+	/// The isolated sample did not pass. This is not evidence of damaged user data.
+	Simulation,
 	/// The owning boundary was intentionally not probed.
 	NotProbed,
 	/// The capability is intentionally disabled by an active gate.
@@ -346,7 +393,7 @@ pub enum DoctorIssue {
 }
 impl DoctorIssue {
 	/// Complete closed issue set in stable diagnostic order.
-	pub const ALL: [Self; 18] = [
+	pub const ALL: [Self; 19] = [
 		Self::Authentication,
 		Self::Plugin,
 		Self::ConfigurationMissing,
@@ -363,6 +410,7 @@ impl DoctorIssue {
 		Self::ServerIdentityUnavailable,
 		Self::UnsafeHostPath,
 		Self::Integrity,
+		Self::Simulation,
 		Self::NotProbed,
 		Self::Disabled,
 	];
@@ -422,6 +470,31 @@ mod tests {
 
 		assert_eq!(old_reader.component, component);
 		assert_eq!(old_reader.status, status);
+	}
+
+	#[test]
+	fn evidence_identifies_the_source_without_changing_older_checks() {
+		let check = DoctorCheck::new(DoctorComponent::BlobIntegrity, DoctorStatus::Ready);
+		let old = serde_json::to_value(check).unwrap();
+
+		assert!(old.get("evidence").is_none());
+		assert_eq!(serde_json::from_value::<DoctorCheck>(old).unwrap().evidence, None);
+
+		let sample = check.with_evidence(super::DoctorEvidence::Simulation);
+		let catalog = DoctorCheck::new(DoctorComponent::PluginReadiness, DoctorStatus::Ready)
+			.with_evidence(super::DoctorEvidence::CodexPlugins {
+				installed: 4,
+				enabled: 3,
+				partial: false,
+				egm: super::EgmStatus::Enabled,
+			});
+
+		for (check, source) in [(sample, "simulation"), (catalog, "codex_plugins")] {
+			let encoded = serde_json::to_value(check).unwrap();
+
+			assert_eq!(encoded["evidence"]["source"], source);
+			assert_eq!(serde_json::from_value::<DoctorCheck>(encoded).unwrap(), check);
+		}
 	}
 
 	#[test]
