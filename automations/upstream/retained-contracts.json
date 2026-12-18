@@ -66,6 +66,13 @@
       "tracking_issue": "https://github.com/acg-box/decodex/issues/2746",
       "decision_status": "The user approved opening local files, including images and media, from Decodex.",
       "evidence": "retained_presentation.local_file_viewers"
+    },
+    {
+      "id": "work-instructions-in-recovered-summaries",
+      "status": "approved_implemented",
+      "tracking_issue": "https://github.com/acg-box/decodex/issues/2756",
+      "decision_status": "Show delivered tasks in everyday multi-Agent views and preserve identified opening instructions during read-only history recovery.",
+      "evidence": "retained_behavior_contracts#work-instructions-in-recovered-summaries"
     }
   ],
   "retained_presentation": {
@@ -2589,6 +2596,34 @@
       ],
       "behavior_limits": "The GPUI tests invoke the sleep callback with synthetic media. They do not verify physical sleep, hardware audio or remote stop acknowledgment.",
       "delivery_reference": "https://github.com/acg-box/decodex/commit/7ad0ffba3e5ec4a3d01a64780db6199e3a5888ff"
+    },
+    {
+      "id": "work-instructions-in-recovered-summaries",
+      "contract": "Mark eligible opening decodex/work_instruction text as delegation without changing the tool authority, text or trigger. Display it as Task input when native summary recovery is necessary. Keep wakes, retries, steers, mixed batches and other tool output out of this path. Use confirmed local deliveries for task previews and search. Keep titles, status and Agent identity separate.",
+      "upstream_reference": "https://github.com/openai/codex/commit/bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
+      "source_symbols": [
+        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::dispatch_input",
+        "crates/decodex-runtime/src/agent/timeline/summary.rs#project",
+        "database/src/agent/collaboration.rs#assignment_previews",
+        "crates/decodex-protocol/src/agent.rs#AgentSnapshotDto",
+        "apps/decodex-gpui/src/agent_navigation_sidebar.rs#navigation_item_content",
+        "apps/decodex-gpui/src/agent_work_browser.rs#AgentSurface::browsable_work",
+        "apps/decodex-gpui/src/agent_work_board.rs#AgentSurface::graph_purpose",
+        "apps/decodex-gpui/src/agent_timeline_render.rs#AgentSurface::native_summary_row"
+      ],
+      "qualification_checks": [
+        "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#installed_native_tool_context_survives_restart_without_replay",
+        "crates/decodex-runtime/src/agent/tests/external_context.rs#delegated_instructions_keep_tool_authority_on_creation_and_followup",
+        "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_recovery_is_read_only_bounded_and_source_checked",
+        "crates/decodex-runtime/src/agent/timeline/summary.rs#summary_accepts_only_typed_opening_instructions_and_protects_sensitive_text",
+        "database/src/agent.rs#assignment_preview_requires_a_current_ack_and_never_falls_back_to_stale_text",
+        "database/src/works/tests.rs#collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sources",
+        "apps/decodex-gpui/src/agent_command_palette_tests.rs#task_search_opens_the_assigned_conversation_without_sending_or_losing_a_draft",
+        "apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs#assignment_line_opens_the_same_chat_and_collapses_with_the_rail",
+        "apps/decodex-gpui/src/agent_work_board_tests.rs#graph_uses_the_delivered_assignment_only_for_the_receiving_conversation"
+      ],
+      "behavior_limits": "Codex can show the first delegated prompt in its thread preview. The local list uses the latest eligible delivery for the current thread. A peer request needs its own delivery receipt and current instruction. A preview proves neither completion nor acceptance. Omit recognized credentials, unconfirmed input and CLI status excerpts. Never replay a task to fill missing history.",
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/2c631085ff70e618be03457581cab4c3e87c7150"
     }
   ],
   "retained_account_scope": {
