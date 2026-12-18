@@ -9,6 +9,33 @@ use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use decodex_database::SqliteStore;
 use decodex_protocol::{NATIVE_PARENT_RECONNECT_MESSAGE, NativeAgentDto, NativeAgentsResult};
 
+pub(crate) fn observation(item: &Value) -> Option<NativeAgentDto> {
+	let id = item["id"].as_str()?;
+	let parent = item["parentThreadId"].as_str()?;
+	let source = item.pointer("/source/subAgent/thread_spawn/parent_thread_id")?.as_str()?;
+
+	if parent != source || id.len() > 512 || parent.len() > 512 {
+		return None;
+	}
+
+	Some(NativeAgentDto {
+		model: native_setting(item, "model"),
+		reasoning_effort: native_setting(item, "reasoningEffort"),
+		thread_id: id.into(),
+		parent_thread_id: parent.into(),
+		title: clean(
+			item["name"]
+				.as_str()
+				.filter(|s| !s.is_empty())
+				.or(item["agentNickname"].as_str())
+				.unwrap_or("Agent"),
+			120,
+		),
+		task: clean(item["preview"].as_str().unwrap_or(""), 320),
+		status: observed_status(item),
+	})
+}
+
 pub(crate) async fn read(
 	store: &SqliteStore,
 	client: &AppServerClient,
@@ -117,33 +144,6 @@ pub(crate) async fn prepare(
 	})
 	.await
 	.unwrap_or(Err("Connecting took too long. Try again."))
-}
-
-fn observation(item: &Value) -> Option<NativeAgentDto> {
-	let id = item["id"].as_str()?;
-	let parent = item["parentThreadId"].as_str()?;
-	let source = item.pointer("/source/subAgent/thread_spawn/parent_thread_id")?.as_str()?;
-
-	if parent != source || id.len() > 512 || parent.len() > 512 {
-		return None;
-	}
-
-	Some(NativeAgentDto {
-		model: native_setting(item, "model"),
-		reasoning_effort: native_setting(item, "reasoningEffort"),
-		thread_id: id.into(),
-		parent_thread_id: parent.into(),
-		title: clean(
-			item["name"]
-				.as_str()
-				.filter(|s| !s.is_empty())
-				.or(item["agentNickname"].as_str())
-				.unwrap_or("Agent"),
-			120,
-		),
-		task: clean(item["preview"].as_str().unwrap_or(""), 320),
-		status: observed_status(item),
-	})
 }
 
 fn native_setting(value: &Value, key: &str) -> Option<String> {

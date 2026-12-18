@@ -52,10 +52,10 @@ use decodex_protocol::{
 	AgentDispatchStateDto, AgentExecutionOverrides, AgentSnapshotResult, AgentStartDto,
 	AgentTimelineContent, AgentTimelineResult, AppServerCapability, ClientProfile,
 	CodexDiagnosticIssue, CommandError, ConversationModel, ConversationReasoningEffort,
-	ConversationWorkingDirectory, DoctorClient, DoctorComponent, DoctorStatus, EntityId,
-	HistoryText, IdempotencyKey, LocalTransportAuthority, NativeProcessDiagnostics, PermissionMode,
-	PromptDraft, PromptEditStatus, PromptInputSend, PromptInputSendIdentity, PromptInputUpload,
-	ServerId, TaskRecapPhase, WireText,
+	ConversationWorkingDirectory, DoctorClient, DoctorComponent, DoctorEvidence, DoctorStatus,
+	EgmStatus, EntityId, HistoryText, IdempotencyKey, LocalTransportAuthority,
+	NativeProcessDiagnostics, PermissionMode, PromptDraft, PromptEditStatus, PromptInputSend,
+	PromptInputSendIdentity, PromptInputUpload, ServerId, TaskRecapPhase, WireText,
 };
 use reply_proxy::Proxy;
 
@@ -555,6 +555,23 @@ async fn check_diagnostics(
 	let idle = doctor.query().await.expect("idle real service report");
 
 	assert_eq!(idle.native_process(), Some(&NativeProcessDiagnostics::Inactive));
+
+	let plugins = idle.check(DoctorComponent::PluginReadiness).expect("idle plugin check");
+
+	assert_eq!(plugins.codex_issue, Some(CodexDiagnosticIssue::NoActiveProcess));
+	assert_eq!(plugins.evidence, None);
+
+	for component in [
+		DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
+		DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
+		DoctorComponent::BlobIntegrity,
+	] {
+		let check = idle.check(component).expect("idle simulation");
+
+		assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
+		assert_eq!(check.evidence, Some(DoctorEvidence::Simulation));
+	}
+
 	assert_eq!(requests.load(Ordering::Acquire), 0);
 
 	desktop::seed_history(client, account).await;
@@ -569,22 +586,36 @@ async fn check_diagnostics(
 		let check = report
 			.check(DoctorComponent::AppServerCapability(capability))
 			.expect("real service returns each capability");
-		let schema_only = matches!(
+		let simulated = matches!(
 			capability,
 			AppServerCapability::ThreadArchive | AppServerCapability::NativeCollaboration
 		);
 
-		if schema_only {
-			assert_eq!(check.codex_issue, Some(CodexDiagnosticIssue::SchemaOnly), "{check:?}");
-		} else {
-			assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
-			assert_eq!(check.codex_issue, None, "{check:?}");
-		}
-
+		assert_eq!(check.status, DoctorStatus::Ready, "{check:?}");
+		assert_eq!(check.codex_issue, None, "{check:?}");
+		assert_eq!(check.evidence, simulated.then_some(DoctorEvidence::Simulation), "{check:?}");
 		println!("{}", serde_json::to_string(check).expect("typed redacted diagnostic outcome"));
 	}
 
-	assert_eq!(requests.load(Ordering::Acquire), 1, "diagnostics must not start a model turn");
+	let storage = report.check(DoctorComponent::BlobIntegrity).expect("sample integrity test");
+
+	assert_eq!(storage.status, DoctorStatus::Ready);
+	assert_eq!(storage.evidence, Some(DoctorEvidence::Simulation));
+
+	let plugins = report.check(DoctorComponent::PluginReadiness).expect("active plugin check");
+
+	assert!(
+		matches!(
+			plugins.evidence,
+			Some(DoctorEvidence::CodexPlugins { egm: EgmStatus::Missing, .. })
+		),
+		"{plugins:?}"
+	);
+	assert_eq!(
+		requests.load(Ordering::Acquire),
+		1,
+		"the account provider received an extra request"
+	);
 }
 
 async fn check_catalog_management(client: &AgentClient, home: &Path) {

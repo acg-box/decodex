@@ -1,5 +1,9 @@
-//! Refresh-only native diagnostics from the existing supervised process.
+//! Keep observations of the supervised process separate from isolated self-tests.
 #[path = "native_capability_diagnostics.rs"] mod capabilities;
+mod plugins;
+mod simulations;
+
+pub(crate) use simulations::SelfTests;
 
 use std::time::Duration;
 
@@ -10,12 +14,16 @@ use tokio::time;
 use crate::native_preparation::PreparationState;
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use decodex_core::ProcessGenerationId;
-use decodex_protocol::{AppServerCapability, DoctorCheck, NativeProcessDiagnostics};
+use decodex_protocol::{
+	AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
+	NativeProcessDiagnostics,
+};
 
 const CHECK_BUDGET: Duration = Duration::from_secs(2);
 
 pub(crate) struct NativeDiagnostics {
 	pub(crate) process: NativeProcessDiagnostics,
+	pub(crate) plugins: DoctorCheck,
 	capabilities: capabilities::Capabilities,
 }
 impl NativeDiagnostics {
@@ -30,19 +38,34 @@ pub(crate) async fn read(
 ) -> NativeDiagnostics {
 	let mut capabilities = capabilities::Capabilities::installed(preparation);
 	let Some((generation, client)) = source() else {
-		return NativeDiagnostics { process: NativeProcessDiagnostics::Inactive, capabilities };
+		let plugins = plugins::unknown(match preparation {
+			Some(PreparationState::Ready(_)) => CodexDiagnosticIssue::NoActiveProcess,
+			Some(PreparationState::Pending) => CodexDiagnosticIssue::RuntimePreparing,
+			_ => CodexDiagnosticIssue::RuntimeUnavailable,
+		});
+
+		return NativeDiagnostics {
+			process: NativeProcessDiagnostics::Inactive,
+			plugins,
+			capabilities,
+		};
 	};
-	let (process, ()) = tokio::join!(sample(&client), capabilities.check(&client));
+	let (process, plugins, ()) =
+		tokio::join!(sample(&client), plugins::read(&client), capabilities.check(&client));
 
 	if source().is_none_or(|(current, _)| current != generation) {
 		capabilities = capabilities::Capabilities::installed(preparation);
 
 		capabilities.process_changed();
 
-		return NativeDiagnostics { process: NativeProcessDiagnostics::Unavailable, capabilities };
+		return NativeDiagnostics {
+			process: NativeProcessDiagnostics::Unavailable,
+			plugins: plugins::unknown(CodexDiagnosticIssue::ProcessChanged),
+			capabilities,
+		};
 	}
 
-	NativeDiagnostics { process, capabilities }
+	NativeDiagnostics { process, plugins, capabilities }
 }
 
 fn project(value: &Value) -> Option<NativeProcessDiagnostics> {
@@ -140,9 +163,9 @@ mod tests {
 			let mut methods = HashSet::new();
 			let mut delayed = None;
 			let request_count = match history {
-				History::MissingThread => 4,
-				History::MissingTurn => 6,
-				History::SavedTurn => 7,
+				History::MissingThread => 5,
+				History::MissingTurn => 7,
+				History::SavedTurn => 8,
 			};
 
 			for _ in 0..request_count {
@@ -177,6 +200,11 @@ mod tests {
 
 	fn mock_reply(history: History, method: &str, params: &Value) -> Value {
 		let result = match method {
+			"plugin/installed" => {
+				assert_eq!(params, &serde_json::json!({}));
+
+				serde_json::json!({"marketplaces":[{"plugins":[{"id":"egm@egm","name":"egm","enabled":true,"installed":true,"availability":"AVAILABLE"}]}]})
+			},
 			"server/diagnostics" => serde_json::json!({"process":{"id":17},"gauges":[]}),
 			"account/read" => {
 				assert_eq!(params, &serde_json::json!({"refreshToken":false}));
@@ -280,6 +308,7 @@ mod tests {
 			server.await.unwrap();
 
 			if state == "same" {
+				assert_eq!(result.plugins.status, DoctorStatus::Ready);
 				assert_eq!(
 					result.process,
 					NativeProcessDiagnostics::Available {
@@ -297,6 +326,8 @@ mod tests {
 					Some(CodexDiagnosticIssue::NoHistory)
 				);
 			} else {
+				assert_eq!(result.plugins.codex_issue, Some(CodexDiagnosticIssue::ProcessChanged));
+				assert!(result.plugins.evidence.is_none());
 				assert_eq!(result.process, NativeProcessDiagnostics::Unavailable);
 				assert_eq!(
 					result.capability(AppServerCapability::ThreadList).codex_issue,

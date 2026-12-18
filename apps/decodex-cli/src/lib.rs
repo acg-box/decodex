@@ -25,7 +25,7 @@ use crate::{
 #[cfg(test)] use decodex_database as _;
 use decodex_protocol::{
 	AppServerCapability, ClientFailure, ClientProfile, DoctorCheck, DoctorClient, DoctorComponent,
-	DoctorIssue, DoctorReport, DoctorStatus, ProfileKind, ServerId,
+	DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus, ProfileKind, ServerId,
 };
 
 const OUTPUT_SCHEMA: &str = "decodex/cli-diagnostics/1";
@@ -473,11 +473,31 @@ const fn capability_name(capability: AppServerCapability) -> &'static str {
 fn status_name(check: &DoctorCheck) -> String {
 	let reason =
 		|issue| check.codex_issue.map_or_else(|| issue_name(issue), |detail| detail.as_str());
-
-	match check.status {
+	let status = match check.status {
 		DoctorStatus::Ready => "ready".into(),
 		DoctorStatus::Unavailable(issue) => format!("unavailable({})", reason(issue)),
 		DoctorStatus::Unknown(issue) => format!("unknown({})", reason(issue)),
+	};
+
+	match check.evidence {
+		None => status,
+		Some(DoctorEvidence::Simulation) => format!("{status} (simulation)"),
+		Some(DoctorEvidence::CodexPlugins { installed, enabled, partial, egm }) => {
+			let egm = match egm {
+				EgmStatus::Enabled => "enabled",
+				EgmStatus::Disabled => "disabled",
+				EgmStatus::Missing => "not installed",
+				EgmStatus::Restricted => "restricted",
+				EgmStatus::Unconfirmed => "not verified",
+			};
+			let inventory = if partial {
+				"incomplete plugin list".to_owned()
+			} else {
+				format!("{enabled} of {installed} plugins enabled")
+			};
+
+			format!("{status} (Codex reports EGM {egm}, {inventory})")
+		},
 	}
 }
 
@@ -499,6 +519,7 @@ const fn issue_name(issue: DoctorIssue) -> &'static str {
 		DoctorIssue::ServerIdentityUnavailable => "server_identity_unavailable",
 		DoctorIssue::UnsafeHostPath => "unsafe_host_path",
 		DoctorIssue::Integrity => "integrity",
+		DoctorIssue::Simulation => "simulation_failed",
 		DoctorIssue::NotProbed => "not_probed",
 		DoctorIssue::Disabled => "disabled",
 	}
@@ -657,6 +678,32 @@ mod tests {
 				assert_eq!(human.exit_code(), 1);
 				assert_eq!(json.exit_code(), 1);
 			}
+		}
+	}
+
+	#[test]
+	fn doctor_human_keeps_simulations_and_codex_catalog_results_distinct() {
+		let check = DoctorCheck::new(DoctorComponent::BlobIntegrity, DoctorStatus::Ready)
+			.with_evidence(decodex_protocol::DoctorEvidence::Simulation);
+
+		assert_eq!(crate::status_name(&check), "ready (simulation)");
+
+		for partial in [false, true] {
+			let check = DoctorCheck::new(
+				DoctorComponent::PluginReadiness,
+				DoctorStatus::Unavailable(DoctorIssue::Plugin),
+			)
+			.with_evidence(decodex_protocol::DoctorEvidence::CodexPlugins {
+				installed: 2,
+				enabled: 1,
+				partial,
+				egm: decodex_protocol::EgmStatus::Disabled,
+			});
+			let label = crate::status_name(&check);
+
+			assert!(label.contains("Codex reports EGM disabled"));
+			assert_eq!(label.contains("1 of 2 plugins enabled"), !partial);
+			assert_eq!(label.contains("incomplete plugin list"), partial);
 		}
 	}
 

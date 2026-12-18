@@ -111,14 +111,17 @@ fn document(output: &Output) -> Value {
 	})
 }
 
-fn status<'a>(document: &'a Value, component: &str) -> &'a Value {
+fn check<'a>(document: &'a Value, component: &str) -> &'a Value {
 	document["report"]["checks"]
 		.as_array()
 		.expect("report checks")
 		.iter()
 		.find(|check| check["component"]["kind"] == component)
-		.map(|check| &check["status"])
 		.expect("typed component is present")
+}
+
+fn status<'a>(document: &'a Value, component: &str) -> &'a Value {
+	&check(document, component)["status"]
 }
 
 fn assert_redacted(fixture: &Fixture, output: &Output) {
@@ -206,10 +209,9 @@ async fn real_cli_and_server_cover_status_doctor_identity_and_disconnected_state
 			}),
 		);
 		assert_eq!(status(&document, "product_store"), &serde_json::json!({"state": "ready"}),);
-		assert_eq!(
-			status(&document, "blob_integrity"),
-			&serde_json::json!({"state": "unknown", "issue": "not_probed"}),
-		);
+		assert_eq!(status(&document, "blob_integrity"), &serde_json::json!({"state": "ready"}));
+		assert_eq!(check(&document, "blob_integrity")["evidence"]["source"], "simulation");
+		assert!(check(&document, "plugin_readiness").get("evidence").is_none());
 
 		let expected_vault = if cfg!(target_os = "macos") {
 			serde_json::json!({"state": "ready"})

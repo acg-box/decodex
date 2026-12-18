@@ -136,6 +136,25 @@ impl Capabilities {
 	}
 }
 
+pub(super) async fn request(
+	client: &AppServerClient,
+	method: &'static str,
+	params: Value,
+) -> Result<Value, CodexDiagnosticIssue> {
+	let budget = if method == "thread/search" { SEARCH_BUDGET } else { CHECK_BUDGET };
+
+	match time::timeout(budget, client.request(method, params)).await {
+		Ok(Ok(result)) => Ok(result),
+		Ok(Err(ClientError::Remote(error))) if error.code == -32_601 =>
+			Err(CodexDiagnosticIssue::MethodUnsupported),
+		Ok(Err(ClientError::Remote(_))) => Err(CodexDiagnosticIssue::CheckRejected),
+		Ok(Err(ClientError::InvalidFrame | ClientError::FrameTooLarge)) =>
+			Err(CodexDiagnosticIssue::ResponseInvalid),
+		Ok(Err(_)) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
+		Err(_) => Err(CodexDiagnosticIssue::CheckTimedOut),
+	}
+}
+
 fn index(capability: AppServerCapability) -> usize {
 	AppServerCapability::ALL
 		.iter()
@@ -188,25 +207,6 @@ fn id(value: &Value) -> Result<&str, CodexDiagnosticIssue> {
 		.as_str()
 		.filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
 		.ok_or(CodexDiagnosticIssue::ResponseInvalid)
-}
-
-async fn request(
-	client: &AppServerClient,
-	method: &'static str,
-	params: Value,
-) -> Result<Value, CodexDiagnosticIssue> {
-	let budget = if method == "thread/search" { SEARCH_BUDGET } else { CHECK_BUDGET };
-
-	match time::timeout(budget, client.request(method, params)).await {
-		Ok(Ok(result)) => Ok(result),
-		Ok(Err(ClientError::Remote(error))) if error.code == -32_601 =>
-			Err(CodexDiagnosticIssue::MethodUnsupported),
-		Ok(Err(ClientError::Remote(_))) => Err(CodexDiagnosticIssue::CheckRejected),
-		Ok(Err(ClientError::InvalidFrame | ClientError::FrameTooLarge)) =>
-			Err(CodexDiagnosticIssue::ResponseInvalid),
-		Ok(Err(_)) => Err(CodexDiagnosticIssue::ConnectionUnavailable),
-		Err(_) => Err(CodexDiagnosticIssue::CheckTimedOut),
-	}
 }
 
 async fn account(client: &AppServerClient) -> Result<(), CodexDiagnosticIssue> {
