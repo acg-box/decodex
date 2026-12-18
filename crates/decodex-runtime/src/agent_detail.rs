@@ -161,11 +161,21 @@ fn project_text(history: &Value, thread: &str, turn: &str, item: &str) -> Option
 				if let Some(kind) = change.pointer("/kind/type").and_then(Value::as_str) {
 					parts.push(format!("Change: {kind}"));
 				}
-				if let Some(path) = change.pointer("/kind/move_path").and_then(Value::as_str) {
+				let destination = change.pointer("/kind/move_path").and_then(Value::as_str);
+
+				if let Some(path) = destination {
 					parts.push(format!("Move destination: {path}"));
 				}
 				if let Some(diff) = change["diff"].as_str() {
-					parts.push(diff.into());
+					// Codex appends the destination for clients that only display the diff.
+					let body = destination
+						.and_then(|path| diff.strip_suffix(path))
+						.and_then(|rest| rest.strip_suffix("\n\nMoved to: "))
+						.unwrap_or(diff);
+
+					if !body.is_empty() {
+						parts.push(body.into());
+					}
 				}
 			},
 		"mcpToolCall" | "dynamicToolCall" => parts.extend(tool_detail::parts(item)),
@@ -452,6 +462,27 @@ mod tests {
 
 		assert!(!truncated);
 		assert_eq!(text, "界".repeat(10_000));
+	}
+
+	#[test]
+	fn file_changes_show_the_move_once_and_preserve_unrelated_diff_text() {
+		for (destination, diff, expected) in [
+			(Some("new.txt"), "+line\n\nMoved to: new.txt", "+line"),
+			(Some("new.txt"), "+line\n\nMoved to: other", "+line\n\nMoved to: other"),
+			(None, "+line\n\nMoved to: new.txt", "+line\n\nMoved to: new.txt"),
+		] {
+			let payload = serde_json::json!({
+				"method": "item/fileChange/requestApproval",
+				"params": {"threadId":"thread","turnId":"turn","itemId":"patch"},
+				"fileChange": {"type":"fileChange","id":"patch","changes":[{
+					"path":"old.txt","kind":{"type":"update","move_path":destination},"diff":diff
+				}]}
+			});
+			let text = agent_detail::saved_file_changes(&payload).expect("file changes");
+			let moved = if destination.is_some() { "Move destination: new.txt\n\n" } else { "" };
+
+			assert_eq!(text, format!("Path: old.txt\n\nChange: update\n\n{moved}{expected}"));
+		}
 	}
 
 	#[tokio::test]
