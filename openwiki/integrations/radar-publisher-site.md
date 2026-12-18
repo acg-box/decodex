@@ -31,10 +31,10 @@ sources:
     resource: repo://site/package-lock.json
   - id: openwiki-source-cb47fe9c0d47072a7555387e
     resource: repo://site/package.json
-generated: { by: "codex", at: "2026-12-18T09:51:51.891Z" }
+generated: { by: "codex", at: "2026-12-18T15:43:14.209Z" }
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T09:51:51.891Z
+    at: 2026-12-18T15:43:14.209Z
 ---
 
 > Current boundary rechecked: Radar and Publisher remain auxiliary CLIs in the Rust workspace. The retirement of built-in repository/PR orchestration does not remove these tools or grant them Chief product-state authority. Checked-in automation definitions are desired state, not proof that a host scheduler is running. See [Wiki maintenance](../operations/wiki-maintenance.md) for documentation freshness.
@@ -131,7 +131,7 @@ The static source under `site/` is retained. Website operation and daily content
 Use `site/src/`, `site/package.json`, and site tests/build output as authority for current behavior. Keep product claims consistent with runtime capability and OpenWiki summaries.
 
 Use the managed Node version in `site/.nvmrc` and the npm version in
-`site/package.json`. The site selects the Astro 7.4 minor series and TypeScript 6.
+`site/package.json`. The site selects Astro 7.5 and TypeScript 6.
 The selected official Astro checker supports TypeScript 5 or 6. Do not bypass its
 peer contract to select TypeScript 7. The manifest and lockfile define the current
 graph. Historical dependency execution is retained in the `workspace_dependencies`

@@ -304,10 +304,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-16T20:22:09.342Z" }
+generated: { by: "codex", at: "2026-12-18T15:43:14.209Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-16T20:22:09.342Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T15:43:14.209Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -436,7 +436,7 @@ Cross-process sharing requires its own qualification. See [Decodex issue #2524](
 
 ## TLS dependency qualification
 
-The locked HTTPS graph selects `rustls` 0.23.46, `rustls-webpki` 0.103.16 and `webpki-root-certs` 1.0.11. Account refresh and component downloads use `reqwest` clients. The selected dependencies include certificate-distrust updates. The historical `workspace_dependencies` receipt in the [original retained evidence](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) identifies its source, artifact checks and executed regressions. The current runtime qualification has a narrower scope. The [original TLS record](../../automations/upstream/retained-contracts.json) retains its earlier package identities and limits.
+The [workspace lockfile](../../Cargo.lock) selects `rustls` 0.23.49, `rustls-webpki` 0.103.17 and `webpki-root-certs` 1.0.12. Account refresh and component downloads use `reqwest` clients. The selected dependencies include certificate-distrust updates. The historical `workspace_dependencies` receipt in the [original retained evidence](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) identifies its source, artifact checks and executed regressions. The current runtime qualification has a narrower scope. The [original TLS record](../../automations/upstream/retained-contracts.json) retains its earlier package identities and limits.
 
 In the original macOS arm64 TLS batch, the baseline and candidate each passed a full workspace check and 36 account-login and component tests. The candidate passed 1,891 headless tests and strict lint for 11 packages. The official `rustls-webpki` source test `verify_cert::tests::distrusted_spki` executed once and passed with `ring` enabled. Earlier attempts with missing fixtures or no selected test remain separate from that pass. These checks do not qualify live HTTPS, other platforms, installation or release.
 
@@ -444,7 +444,7 @@ Four synthetic voice tests passed after the user handled the firewall prompt for
 
 ## WebRTC build archive
 
-The default macOS build routes `webrtc-sys-build` 0.3.21 through a Decodex guard and selects the `webrtc-a545de4` native release. Before extraction, the guard checks the complete ZIP against the pinned official SHA-256 and checks the local and central ZIP headers for consistency. A digest or header failure stops preparation before it replaces the existing build cache. The guard compares cached regular files with the verified archive, stages repairs and preserves the upstream owner-access behavior. An existing `LK_CUSTOM_WEBRTC` directory remains a developer-provided input; the official archive checks do not qualify it.
+The default macOS build routes `webrtc-sys-build` 0.3.22 through the [Decodex archive guard](../../crates/decodex-webrtc-build/src/lib.rs) and selects the `webrtc-a6e4448` native release. Before extraction, the guard checks the complete ZIP against the pinned official SHA-256 and checks the local and central ZIP headers for consistency. A digest or header failure stops preparation before it replaces the existing build cache. The guard compares cached regular files with the verified archive, stages repairs and preserves the upstream owner-access behavior. An existing `LK_CUSTOM_WEBRTC` directory remains a developer-provided input; the official archive checks do not qualify it.
 
 In the original guard qualification on macOS arm64, the default build retained the actual downloaded ZIP and checked its pinned digest. Its 38,722 extracted files matched that verified archive, and the static library matched the earlier qualified library. Both official macOS arm64 and x64 ZIPs passed their pinned digest and strict-header checks; native x64 execution was not tested. Six local guard tests passed, including incorrect digest, inconsistent headers, cache repair and file permissions. The full workspace check, strict lint for 13 packages and four synthetic voice tests passed. Two voice tests each passed 20 repeated executions. Every iteration and the final summary were inspected because the observed Nextest 0.9.143 can return zero after an earlier failure with fail-fast disabled.
 

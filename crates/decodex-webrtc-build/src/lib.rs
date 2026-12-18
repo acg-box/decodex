@@ -12,7 +12,7 @@ use std::{path::PathBuf, sync::OnceLock};
 
 use anyhow::{self, Context, Result};
 
-const RELEASE: &str = "webrtc-a545de4";
+const RELEASE: &str = "webrtc-a6e4448";
 
 static PREPARED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 
@@ -57,8 +57,8 @@ fn pinned_digest(triple: &str) -> Result<&'static str> {
 
 	match triple {
 		"mac-arm64-release" =>
-			Ok("153a1f1a268b812b4a501deda6505037f29481691efec52be817f560ff09e206"),
-		"mac-x64-release" => Ok("c53d7d20277f7729956854f1268c372360f08732520136b559034eedae0980a2"),
+			Ok("60a360bf5789ba95d3291b5f6686c4356cf64592f4bd41373ee59c6f45044546"),
+		"mac-x64-release" => Ok("201fcf2792e0a76bb8a33d3d64f455fbb1984b1da48dadb3ae812352966f229a"),
 		_ => Err(anyhow::anyhow!("no verified WebRTC archive is pinned for {triple}")),
 	}
 }

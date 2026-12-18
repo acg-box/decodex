@@ -18,43 +18,43 @@ font-kit = ["gpui_apple/font-kit"]
 screen-capture = ["gpui/screen-capture", "dep:objc2-core-media", "dep:objc2-screen-capture-kit"]
 
 [dependencies]
-gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
+gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df" }
 
 [target."cfg(target_os = \"macos\")".dependencies]
-accesskit = { version = "0.24.0", features = ["enumn"] }
-accesskit_macos = { version = "0.26.0" }
-anyhow = { version = "1.0.86" }
-block2 = { version = "0.6" }
-core-foundation = { version = "0.10" }
-core-foundation-sys = { version = "0.8.6" }
-core-graphics = { version = "0.24" }
-ctor = { version = "1.0.12" }
-dispatch2 = { version = "0.3", default-features = false, features = ["std", "block2", "objc2"] }
-foreign-types = { version = "0.5" }
-futures = { version = "0.3.34" }
-gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
-gpui_util = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
-image = { version = "0.25.1", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
-itertools = { version = "0.14.0" }
-log = { version = "0.4", default-features = false, features = ["std"] }
-objc2 = { version = "0.6" }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAlert", "NSAppearance", "NSApplication", "NSButton", "NSCell", "NSColor", "NSControl", "NSCursor", "NSDocumentController", "NSDragging", "NSDraggingItem", "NSEvent", "NSGraphics", "NSImage", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSScroller", "NSTrackingArea", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-quartz-core", "objc2-uniform-type-identifiers"] }
-objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGDirectDisplay", "CGColor", "objc2"] }
-objc2-core-media = { version = "=0.3.2", default-features = false, features = ["CMSampleBuffer", "objc2-core-video"], optional = true }
-objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVHostTime"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSArray", "NSAttributedString", "NSBundle", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSNotification", "NSNull", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue", "objc2-core-foundation", "std"] }
-objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["block2", "dispatch2", "objc2-core-graphics", "objc2-core-media", "SCShareableContent", "SCStream", "std"], optional = true }
-objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
-parking_lot = { version = "0.12.1" }
-raw-window-handle = { version = "0.6" }
-scheduler = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894" }
-semver = { version = "1.0", features = ["serde"] }
-serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
-smallvec = { version = "1.6", features = ["union", "const_new"] }
-strum = { version = "0.28", features = ["derive"] }
-uuid = { version = "1.1", features = ["serde"] }
+accesskit = { version = "~0.24", features = ["enumn"] }
+accesskit_macos = { version = "~0.26" }
+anyhow = { version = "~1.0" }
+block2 = { version = "~0.6" }
+core-foundation = { version = "~0.10" }
+core-foundation-sys = { version = "~0.8" }
+core-graphics = { version = "~0.24" }
+ctor = { version = "~1.0" }
+dispatch2 = { version = "~0.3", default-features = false, features = ["std", "block2", "objc2"] }
+foreign-types = { version = "~0.5" }
+futures = { version = "~0.3" }
+gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df" }
+gpui_util = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df" }
+image = { version = "~0.25", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
+itertools = { version = "~0.14" }
+log = { version = "~0.4", default-features = false, features = ["std"] }
+objc2 = { version = "~0.6" }
+objc2-app-kit = { version = "~0.3", default-features = false, features = ["NSAlert", "NSAppearance", "NSApplication", "NSButton", "NSCell", "NSColor", "NSControl", "NSCursor", "NSDocumentController", "NSDragging", "NSDraggingItem", "NSEvent", "NSGraphics", "NSImage", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSScroller", "NSTrackingArea", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-quartz-core", "objc2-uniform-type-identifiers"] }
+objc2-core-graphics = { version = "~0.3", default-features = false, features = ["CGDirectDisplay", "CGColor", "objc2"] }
+objc2-core-media = { version = "~0.3.2", default-features = false, features = ["CMSampleBuffer", "objc2-core-video"], optional = true }
+objc2-core-video = { version = "~0.3", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVHostTime"] }
+objc2-foundation = { version = "~0.3", default-features = false, features = ["NSArray", "NSAttributedString", "NSBundle", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSNotification", "NSNull", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue", "objc2-core-foundation", "std"] }
+objc2-screen-capture-kit = { version = "~0.3.2", default-features = false, features = ["block2", "dispatch2", "objc2-core-graphics", "objc2-core-media", "SCShareableContent", "SCStream", "std"], optional = true }
+objc2-uniform-type-identifiers = { version = "~0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
+objc2-user-notifications = { version = "~0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+parking_lot = { version = "~0.12" }
+raw-window-handle = { version = "~0.6" }
+scheduler = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df" }
+semver = { version = "~1.0", features = ["serde"] }
+serde_json = { version = "~1.0", features = ["preserve_order", "raw_value"] }
+smallvec = { version = "~1.16", features = ["union", "const_new"] }
+strum = { version = "~0.28", features = ["derive"] }
+uuid = { version = "~1.29", features = ["serde"] }
 
 [target."cfg(target_os = \"macos\")".dev-dependencies]
-gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }
-gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", features = ["test-support"] }
+gpui = { version = "~0.2", default-features = false, git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df", features = ["test-support"] }
+gpui_apple = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df", features = ["test-support"] }
