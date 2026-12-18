@@ -31,45 +31,23 @@ impl AgentCoordinator {
 		agent: &AgentWorkItem,
 		args: &Value,
 	) -> Result<Value, AgentError> {
-		if !self.is_manager(&agent.id).await? {
-			return Err(AgentError::Invalid("history reading requires a manager".into()));
-		}
 		if args.get("id").is_some() != args.get("threadId").is_some() {
 			return Err(AgentError::Invalid("id and threadId must be supplied together".into()));
 		}
 		if args.get("searchTerm").is_some() && args.get("id").is_none() {
+			if !self.is_manager(&agent.id).await? {
+				return Err(AgentError::Invalid("history reading requires a manager".into()));
+			}
 			return self.search_work_history(agent, args).await;
 		}
 
 		let id = agent::exact(args, "/id")?;
 		let expected = agent::exact(args, "/threadId")?;
-		let all = self.store.list_agent_work_items().await?;
-		let managers = self.store.agent_manager_ids().await?;
-		let work = all
-			.iter()
-			.find(|item| item.id == id)
-			.ok_or_else(|| AgentError::Invalid("referenced work is unavailable".into()))?;
-		let managed =
-			self.store.managed_conversation_ids(agent.id.clone()).await?.binary_search(&id).is_ok();
-		let owned = work.id == agent.id || agent::belongs_to(work, &agent.id, &all, &managers);
-		let granted = self
-			.store
-			.agent_has_task_reference(agent.id.clone(), id.clone(), expected.clone())
-			.await?;
-
-		if !owned && !managed && !granted {
-			return Err(AgentError::Invalid("work is outside this manager scope".into()));
-		}
-
-		let previous =
-			if owned { self.store.agent_previous_threads(id.clone()).await? } else { Vec::new() };
-
-		if !granted
-			&& work.codex_thread_id.as_deref() != Some(expected.as_str())
-			&& !previous.contains(&expected)
-		{
-			return Err(AgentError::Invalid("work thread changed; refresh agent_list_work".into()));
-		}
+		let binding =
+			|| self.store.agent_history_binding(agent.id.clone(), id.clone(), expected.clone());
+		let original = binding().await?.ok_or_else(|| {
+			AgentError::Invalid("Work or conversation unavailable. Refresh agent_list_work.".into())
+		})?;
 
 		let limit = args.get("turnLimit").map_or(Ok(3), |v| {
 			v.as_u64()
@@ -88,31 +66,25 @@ impl AgentCoordinator {
 			_ => return Err(AgentError::Invalid("includeOutputs must be boolean".into())),
 		};
 
-		if args.get("searchTerm").is_some() {
-			let page = native_history_search(&self.client, args, &expected).await?;
-			let current = self.store.get_agent_work_item(id.clone()).await?;
-
-			if current.codex_thread_id != work.codex_thread_id
-				|| (managed
-					&& !self.store.managed_conversation_ids(agent.id.clone()).await?.contains(&id))
-			{
-				return Err(AgentError::Invalid("work thread changed during search".into()));
-			}
-
-			return Ok(
-				serde_json::json!({"workId":id,"threadId":expected,"occurrences":page["data"],
-				"nextCursor":page["nextCursor"],"evidenceOnly":true,"sourceUrl":source_url(&expected)}),
-			);
+		let search = args.get("searchTerm").is_some();
+		let previous = if !search && original.owned {
+			self.store.agent_previous_threads(id.clone()).await?
+		} else {
+			Vec::new()
+		};
+		let native = if search {
+			native_history_search(&self.client, args, &expected).await?
+		} else {
+			self.client.thread_history_page(&expected, cursor, limit).await?
+		};
+		if binding().await?.as_ref() != Some(&original) {
+			return Err(AgentError::Invalid(
+				"Conversation access changed. Refresh agent_list_work.".into(),
+			));
 		}
-
-		let native = self.client.thread_history_page(&expected, cursor, limit).await?;
-		let current = self.store.get_agent_work_item(id.clone()).await?;
-
-		if current.codex_thread_id != work.codex_thread_id
-			|| (managed
-				&& !self.store.managed_conversation_ids(agent.id.clone()).await?.contains(&id))
-		{
-			return Err(AgentError::Invalid("work thread changed during history read".into()));
+		if search {
+			return Ok(json!({"workId":id,"threadId":expected,"occurrences":native["data"],
+				"nextCursor":native["nextCursor"],"evidenceOnly":true,"sourceUrl":source_url(&expected)}));
 		}
 
 		let turns: Vec<_> = native["turns"]

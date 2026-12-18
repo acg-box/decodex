@@ -22,6 +22,15 @@ const DELIVERED: &str = r#"
       AND json_extract(CASE WHEN json_valid(e.payload) THEN e.payload ELSE '{}' END, '$.source')='user'
 "#;
 
+/// The binding that must stay valid while the manager reads a native conversation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AgentHistoryBinding {
+	current_thread: Option<String>,
+	assigned: bool,
+	/// Only the owner can enumerate earlier thread revisions of this work.
+	pub owned: bool,
+}
+
 impl SqliteStore {
 	/// A delivered user message grants only the exact referenced work and thread.
 	pub async fn agent_has_task_reference(
@@ -59,6 +68,51 @@ impl SqliteStore {
 					[recipient, thread],
 					|row| row.get(0),
 				)
+				.optional()
+				.map_err(|error| error::sqlite_error(error).into())
+		})
+		.await
+	}
+
+	/// Check an exact thread by following the task's ancestors up to the first manager.
+	/// This is the reverse of the descent in `agent_history_scope`.
+	pub async fn agent_history_binding(
+		&self,
+		manager: String,
+		work: String,
+		thread: String,
+	) -> Result<Option<AgentHistoryBinding>, StoreError> {
+		self.run(move |connection| {
+			let sql = format!(
+				r#"
+				WITH RECURSIVE ancestors(id) AS (
+				    SELECT ?2
+				    UNION
+				    SELECT w.parent_goal_id FROM ancestors a JOIN agent_work_items w ON w.id=a.id
+				    WHERE w.parent_goal_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM agents WHERE id=a.id)
+				), binding AS (
+				    SELECT codex_thread_id,
+				           EXISTS (SELECT 1 FROM ancestors WHERE id=?1) AS owned,
+				           EXISTS (SELECT 1 FROM agent_managed_conversations
+				                   WHERE agent_id=?1 AND conversation_id=?2) AS assigned
+				    FROM agent_work_items WHERE id=?2 AND EXISTS (SELECT 1 FROM agents WHERE id=?1)
+				)
+				SELECT codex_thread_id,owned,assigned FROM binding
+				WHERE ((owned OR assigned) AND codex_thread_id=?3)
+				   OR (owned AND EXISTS (SELECT 1 FROM agent_thread_revisions
+				                         WHERE work_id=?2 AND old_thread_id=?3))
+				   OR EXISTS (SELECT 1 FROM ({DELIVERED}) WHERE work=?2 AND thread=?3)"#
+			);
+			connection
+				.prepare_cached(&sql)
+				.map_err(error::sqlite_error)?
+				.query_row([manager, work, thread], |row| {
+					Ok(AgentHistoryBinding {
+						current_thread: row.get(0)?,
+						owned: row.get(1)?,
+						assigned: row.get(2)?,
+					})
+				})
 				.optional()
 				.map_err(|error| error::sqlite_error(error).into())
 		})

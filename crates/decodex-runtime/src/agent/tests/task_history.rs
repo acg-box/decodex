@@ -339,8 +339,8 @@ async fn native_search_filters_foreign_work_and_preserves_cursor_and_exact_sourc
 		{"thread":{"id":"opaque thread/1","name":"Root"},"snippet":"matched body"},
 		{"thread":{"id":"foreign-thread","name":"PRIVATE_TITLE"},"snippet":"PRIVATE_BODY"}
 
-	],"nextCursor":"more"},"_occurrences":{"data":[{"turnId":"turn-hit","itemId":"item-hit",
-		"snippet":"matched body","snippetMatchRange":{"start":0,"end":7},"turnCursor":"exact-turn"}],"nextCursor":null}});
+	],"nextCursor":"more"},"_occurrences":{"opaque thread/1":{"data":[{"turnId":"turn-hit","itemId":"item-hit",
+		"snippet":"matched body","snippetMatchRange":{"start":0,"end":7},"turnCursor":"exact-turn"}],"nextCursor":null}}});
 	let (mut agent, mut sent, _directory) = tests::fixture_with_history(history).await;
 	let manager = agent.start_agent("agent", "Coordinate").await.unwrap();
 
@@ -447,7 +447,7 @@ async fn manager_search_checks_only_its_own_threads_before_reading_messages() {
 			{"id":"opaque thread/1","historyMode":"paginated","recencyAt":1}
 		],
 		"_search":{"data":[{"thread":{"id":"foreign","name":"PRIVATE"},"snippet":"PRIVATE"}],"nextCursor":"more"},
-		"_occurrencesByThread":{
+		"_occurrences":{
 			"opaque thread/2":{"data":[{"turnId":"turn","itemId":"message","turnCursor":"turn-here","snippet":"核对发票"}],"nextCursor":"more-in-same-thread"},
 			"opaque thread/1":{"data":[],"nextCursor":null}
 		}
@@ -540,6 +540,15 @@ async fn bulk_history_scope_stops_at_managers_and_keeps_exact_grants() {
 	agent.store.finish_agent_steer(event, true).await.unwrap();
 	permitted.insert(target.codex_thread_id.unwrap(), "foreign".into());
 	assert_eq!(scope().await.unwrap(), permitted);
+	for (thread, work) in permitted {
+		let binding = agent
+			.store
+			.agent_history_binding("lead".into(), work.clone(), thread)
+			.await
+			.unwrap()
+			.unwrap();
+		assert_eq!(binding.owned, matches!(work.as_str(), "lead" | "own"));
+	}
 }
 
 #[tokio::test]
@@ -692,4 +701,64 @@ async fn recheck_scope_if_the_thread_binding_changes_during_search() {
 	let query = json!({"searchTerm":"evidence"});
 	let (found, ()) = tokio::join!(agent.read_work_history(&manager, &query), provider);
 	assert_eq!(found.unwrap()["matches"], json!([]));
+}
+
+#[tokio::test]
+async fn exact_search_rechecks_the_delivered_reference_before_returning_evidence() {
+	use serde_json::json;
+	use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+	let (mut agent, _sent, directory) = tests::fixture().await;
+	let manager = agent.start_agent("lead", "Coordinate").await.unwrap();
+	agent.create_manager("lead", "other", "Manage").await.unwrap();
+	let target = agent.create_worker("other", "task", "Verify").await.unwrap();
+	let thread = target.codex_thread_id.unwrap();
+	let payload = json!({"text":"Review","source":"user","options":{"taskReferences":[
+		{"workId":"task","threadId":thread,"title":"Selected task"}
+	]}});
+	let event = agent
+		.store
+		.begin_agent_steer(
+			"lead".into(),
+			manager.active_turn_id.clone().unwrap(),
+			"ref".into(),
+			payload.to_string(),
+		)
+		.await
+		.unwrap();
+	agent.store.finish_agent_steer(event, true).await.unwrap();
+
+	let root = DecodexRoot::new(directory.path().canonicalize().unwrap().join("root")).unwrap();
+	let database = Connection::open(root.paths().product_database_file()).unwrap();
+	let (client, server) = tokio::io::duplex(4096);
+	let (r, w) = tokio::io::split(client);
+	let (client, _events) = tests::AppServerClient::from_io(r, w);
+	agent.client = client;
+	let provider = async {
+		let (r, mut w) = tokio::io::split(server);
+		let mut lines = BufReader::new(r).lines();
+		let request: Value =
+			serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+		assert_eq!(request["method"], "thread/searchOccurrences");
+		assert_eq!(request["params"]["threadId"], thread);
+		// The task and its native thread still exist. Only the grant disappeared.
+		assert_eq!(
+			database.execute("DELETE FROM agent_inbox_events WHERE event_kind='user_message' AND source_event_id=json_array('steer_receipt',?1)", [event]).unwrap(),
+			1
+		);
+		assert!(
+			!agent
+				.store
+				.agent_has_task_reference("lead".into(), "task".into(), thread.clone())
+				.await
+				.unwrap()
+		);
+		let response = json!({"id":request["id"],"result":{"data":[{
+			"turnId":"turn","itemId":"msg","turnCursor":"cursor","snippet":"STALE EVIDENCE"
+		}],"nextCursor":null}});
+		w.write_all(format!("{response}\n").as_bytes()).await.unwrap();
+	};
+	let query = json!({"id":"task","threadId":thread,"searchTerm":"evidence"});
+	let (result, ()) = tokio::join!(agent.read_work_history(&manager, &query), provider);
+	assert!(matches!(result, Err(AgentError::Invalid(_))), "Unexpected search result: {result:?}");
 }
