@@ -1084,77 +1084,79 @@ mod tests {
 	use super::*;
 	use crate::shell::agent_surface::wire_test_support;
 
+	async fn serve_automation_history(listener: tokio::net::UnixListener) {
+		let run = |occurrence_id, owner, status| AgentAutomationRun {
+			work_id: EntityId::new("preserved-work").unwrap(),
+			thread_id: EntityId::new("preserved-thread").unwrap(),
+			turn_id: EntityId::new(format!("turn-{occurrence_id}")).unwrap(),
+			occurrence: AgentScheduledFollowupOccurrence {
+				occurrence_id,
+				origin: AgentScheduledFollowupOrigin::Agent {
+					owner_id: EntityId::new(owner).unwrap(),
+				},
+				task_id: Some(WireText::new("Review queue").unwrap()),
+				due_at_micros: 1_765_000_000_000_000 + occurrence_id * 60_000_000,
+				interval_seconds: Some(60),
+				instruction: Some(WireText::new("Review the queue").unwrap()),
+				instruction_truncated: false,
+			},
+			status,
+		};
+		let recent = run(105, "known-agent", AgentAutomationRunStatus::Completed);
+		let other = run(104, "removed-agent", AgentAutomationRunStatus::Interrupted);
+		let older = run(101, "known-agent", AgentAutomationRunStatus::Failed);
+		for (scope, before, runs, next_before) in [
+			(None, None, vec![recent.clone(), other.clone()], None),
+			(Some("known-agent"), None, vec![recent], Some(105)),
+			(Some("known-agent"), Some(105), vec![older], None),
+			(Some("removed-agent"), None, vec![other], None),
+		] {
+			loop {
+				let mut socket = wire_test_support::accept(&listener).await;
+				let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+					panic!("text query")
+				};
+				let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
+					panic!("query")
+				};
+				match query.payload {
+					QueryPayload::GetAgentAutomationHistory { before: requested } => {
+						assert!(scope.is_none());
+						assert_eq!(requested, before);
+					},
+					QueryPayload::GetAgentAutomationScheduleHistory {
+						schedule,
+						before: requested,
+					} => {
+						assert_eq!(Some(schedule.origin.owner_id().as_str()), scope);
+						assert!(matches!(
+							schedule.origin,
+							AgentScheduledFollowupOrigin::Agent { .. }
+						));
+						assert_eq!(schedule.task_id.as_ref().unwrap().as_str(), "Review queue");
+						assert_eq!(requested, before);
+					},
+					_ => {
+						socket.close(None).await.unwrap();
+						continue;
+					},
+				}
+				wire_test_support::answer_query(
+					&mut socket,
+					query.query_id,
+					QueryResultPayload::AgentAutomationHistory(
+						AgentAutomationHistoryResult::Available { runs, next_before },
+					),
+				)
+				.await;
+				break;
+			}
+		}
+	}
+
 	#[gpui::test]
 	fn automations_groups_and_pages_runs_by_their_exact_schedule(cx: &mut gpui::TestAppContext) {
-		let (_root, profile, server) = wire_test_support::fixture(|listener| async move {
-			let run = |occurrence_id, owner, status| AgentAutomationRun {
-				work_id: EntityId::new("preserved-work").unwrap(),
-				thread_id: EntityId::new("preserved-thread").unwrap(),
-				turn_id: EntityId::new(format!("turn-{occurrence_id}")).unwrap(),
-				occurrence: AgentScheduledFollowupOccurrence {
-					occurrence_id,
-					origin: AgentScheduledFollowupOrigin::Agent {
-						owner_id: EntityId::new(owner).unwrap(),
-					},
-					task_id: Some(WireText::new("Review queue").unwrap()),
-					due_at_micros: 1_765_000_000_000_000 + occurrence_id * 60_000_000,
-					interval_seconds: Some(60),
-					instruction: Some(WireText::new("Review the queue").unwrap()),
-					instruction_truncated: false,
-				},
-				status,
-			};
-			let recent = run(105, "known-agent", AgentAutomationRunStatus::Completed);
-			let other = run(104, "removed-agent", AgentAutomationRunStatus::Interrupted);
-			let older = run(101, "known-agent", AgentAutomationRunStatus::Failed);
-			for (scope, before, runs, next_before) in [
-				(None, None, vec![recent.clone(), other.clone()], None),
-				(Some("known-agent"), None, vec![recent], Some(105)),
-				(Some("known-agent"), Some(105), vec![older], None),
-				(Some("removed-agent"), None, vec![other], None),
-			] {
-				loop {
-					let mut socket = wire_test_support::accept(&listener).await;
-					let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-						panic!("text query")
-					};
-					let ClientMessage::Query(query) = serde_json::from_str(&text).unwrap() else {
-						panic!("query")
-					};
-					match query.payload {
-						QueryPayload::GetAgentAutomationHistory { before: requested } => {
-							assert!(scope.is_none());
-							assert_eq!(requested, before);
-						},
-						QueryPayload::GetAgentAutomationScheduleHistory {
-							schedule,
-							before: requested,
-						} => {
-							assert_eq!(Some(schedule.origin.owner_id().as_str()), scope);
-							assert!(matches!(
-								schedule.origin,
-								AgentScheduledFollowupOrigin::Agent { .. }
-							));
-							assert_eq!(schedule.task_id.as_ref().unwrap().as_str(), "Review queue");
-							assert_eq!(requested, before);
-						},
-						_ => {
-							socket.close(None).await.unwrap();
-							continue;
-						},
-					}
-					wire_test_support::answer_query(
-						&mut socket,
-						query.query_id,
-						QueryResultPayload::AgentAutomationHistory(
-							AgentAutomationHistoryResult::Available { runs, next_before },
-						),
-					)
-					.await;
-					break;
-				}
-			}
-		});
+		let (_root, profile, server) = wire_test_support::fixture(serve_automation_history);
 		let (shell, visual) = crate::shell::tests::open_shell(cx);
 		let surface = shell.read_with(visual, |shell, _| shell.agent.clone());
 		visual.simulate_resize(gpui::size(gpui::px(1_280.), gpui::px(820.)));

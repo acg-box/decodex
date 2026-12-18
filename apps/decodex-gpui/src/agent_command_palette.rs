@@ -22,9 +22,8 @@ enum CommandKey {
 	Erase,
 }
 
-#[derive(Clone)]
 enum Action {
-	Conversation(Item),
+	Conversation(Box<Item>),
 	Project(String),
 	OpenAssistant,
 	NewChat,
@@ -274,7 +273,7 @@ impl AgentSurface {
 						None if item.archived => format!("{} (Archived)", item.location),
 						None => item.location.clone(),
 					},
-					action: Action::Conversation(item),
+					action: Action::Conversation(Box::new(item)),
 				});
 			}
 			for (label, detail, action) in [
@@ -326,7 +325,7 @@ impl AgentSurface {
 	}
 
 	fn run_global_command(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-		let Some(action) = self.global_commands(cx).get(index).map(|item| item.action.clone())
+		let Some(action) = self.global_commands(cx).into_iter().nth(index).map(|item| item.action)
 		else {
 			return;
 		};

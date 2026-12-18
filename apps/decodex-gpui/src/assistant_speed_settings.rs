@@ -109,124 +109,131 @@ impl AgentSurface {
 		self.assistant_speed_settings(cx)
 	}
 
+	fn assistant_speed_policy_rows(
+		&self,
+		policy: Option<&decodex_protocol::AssistantSpeedPolicy>,
+		editable: bool,
+		cx: &mut Context<Self>,
+	) -> Vec<AnyElement> {
+		let mut rows = Vec::new();
+		let edit = editable.then(|| {
+			speed_button(
+				if policy.is_some() {
+					ui_theme::settings_button("assistant-speed-edit", "Edit access")
+				} else {
+					ui_theme::settings_primary_button("assistant-speed-edit", "Set up access")
+				},
+				|s, cx| {
+					s.edit_speed_access(cx);
+				},
+				cx,
+			)
+		});
+		if let Some(policy) = policy {
+			let undo = (editable && (policy.tier.is_some() || policy.previous_tier.is_some()))
+				.then(|| {
+					let revision = policy.grant_revision.clone();
+					speed_button(
+						ui_theme::settings_button("assistant-speed-undo", "Undo speed change"),
+						move |s, cx| {
+							s.submit_speed_grant_command(
+								AssistantCommand::UndoManagedSpeed {
+									grant_revision: revision.clone(),
+								},
+								cx,
+							);
+						},
+						cx,
+					)
+				});
+			rows.extend([
+				ui_theme::settings_row()
+					.child(ui_theme::settings_label(
+						"Scope",
+						"Assistant can set the speed for future turns in this scope.",
+					))
+					.child(setting_value(self.assistant_speed_scope_label(&policy.grant.scope)))
+					.into_any_element(),
+				ui_theme::settings_row()
+					.child(ui_theme::settings_label("Assistant speed limit", ""))
+					.child(setting_value(speed_label(policy.grant.maximum)))
+					.into_any_element(),
+				ui_theme::settings_row()
+					.child(ui_theme::settings_label(
+						"Assistant’s speed choice",
+						if policy.tier.is_none() {
+							"Ask Assistant in chat to choose a speed."
+						} else {
+							"Applies to the next message in conversations you allow."
+						},
+					))
+					.child(setting_value(policy.tier.map_or("None yet", speed_label)))
+					.into_any_element(),
+			]);
+			if editable {
+				let open = policy.tier.is_none().then(|| {
+					speed_button(
+						ui_theme::settings_primary_button(
+							"assistant-speed-open",
+							"Open Assistant chat",
+						),
+						|_, cx| cx.emit(CatalogEvent::OpenAssistantChat),
+						cx,
+					)
+				});
+				let revoke = speed_button(
+					ui_theme::settings_button("assistant-speed-revoke", "Revoke access"),
+					|s, cx| {
+						s.submit_speed_grant_command(
+							AssistantCommand::ConfigureSpeedDelegation { grant: None },
+							cx,
+						);
+					},
+					cx,
+				);
+				rows.push(
+					ui_theme::settings_row()
+						.justify_between()
+						.child(revoke)
+						.child(
+							ui_theme::spaced_actions().children(open).children(undo).children(edit),
+						)
+						.into_any_element(),
+				);
+			}
+		} else {
+			rows.push(
+				ui_theme::settings_row()
+					.child(ui_theme::settings_label(
+						"Let Assistant choose chat speed",
+						"Choose which conversations Assistant can manage and set a speed limit.",
+					))
+					.children(edit)
+					.into_any_element(),
+			);
+		}
+		rows
+	}
+
 	fn assistant_speed_settings(&self, cx: &mut Context<Self>) -> AnyElement {
 		let state = self.snapshot.as_ref().map(|snapshot| &snapshot.assistant);
 		let panel = &self.assistant_settings.speed;
 		let policy = state.and_then(|state| state.speed_policy.as_ref());
 		let editable = self.speed_settings_ready() && panel.pending.is_none();
-		let mut rows = Vec::new();
-		if state.is_none() {
-			rows.push(
+		let mut rows = if state.is_none() {
+			vec![
 				ui_theme::settings_row()
 					.child(ui_theme::settings_label(
 						"Speed delegation",
 						"Connect to Codex to manage Assistant access.",
 					))
 					.into_any_element(),
-			);
+			]
 		} else if let Some(draft) = &panel.draft {
-			rows.extend(self.assistant_speed_grant_editor(draft, policy.map(|p| &p.grant), cx));
+			self.assistant_speed_grant_editor(draft, policy.map(|p| &p.grant), cx)
 		} else {
-			let edit = editable.then(|| {
-				speed_button(
-					if policy.is_some() {
-						ui_theme::settings_button("assistant-speed-edit", "Edit access")
-					} else {
-						ui_theme::settings_primary_button("assistant-speed-edit", "Set up access")
-					},
-					|s, cx| {
-						s.edit_speed_access(cx);
-					},
-					cx,
-				)
-			});
-			if let Some(policy) = policy {
-				let undo = (editable && (policy.tier.is_some() || policy.previous_tier.is_some()))
-					.then(|| {
-						let revision = policy.grant_revision.clone();
-						speed_button(
-							ui_theme::settings_button("assistant-speed-undo", "Undo speed change"),
-							move |s, cx| {
-								s.submit_speed_grant_command(
-									AssistantCommand::UndoManagedSpeed {
-										grant_revision: revision.clone(),
-									},
-									cx,
-								);
-							},
-							cx,
-						)
-					});
-				rows.extend([
-					ui_theme::settings_row()
-						.child(ui_theme::settings_label(
-							"Scope",
-							"Assistant can set the speed for future turns in this scope.",
-						))
-						.child(setting_value(self.assistant_speed_scope_label(&policy.grant.scope)))
-						.into_any_element(),
-					ui_theme::settings_row()
-						.child(ui_theme::settings_label("Assistant speed limit", ""))
-						.child(setting_value(speed_label(policy.grant.maximum)))
-						.into_any_element(),
-					ui_theme::settings_row()
-						.child(ui_theme::settings_label(
-							"Assistant’s speed choice",
-							if policy.tier.is_none() {
-								"Ask Assistant in chat to choose a speed."
-							} else {
-								"Applies to the next message in conversations you allow."
-							},
-						))
-						.child(setting_value(policy.tier.map_or("None yet", speed_label)))
-						.into_any_element(),
-				]);
-				if editable {
-					let open = policy.tier.is_none().then(|| {
-						speed_button(
-							ui_theme::settings_primary_button(
-								"assistant-speed-open",
-								"Open Assistant chat",
-							),
-							|_, cx| cx.emit(CatalogEvent::OpenAssistantChat),
-							cx,
-						)
-					});
-					let revoke = speed_button(
-						ui_theme::settings_button("assistant-speed-revoke", "Revoke access"),
-						|s, cx| {
-							s.submit_speed_grant_command(
-								AssistantCommand::ConfigureSpeedDelegation { grant: None },
-								cx,
-							);
-						},
-						cx,
-					);
-					rows.push(
-						ui_theme::settings_row()
-							.justify_between()
-							.child(revoke)
-							.child(
-								ui_theme::spaced_actions()
-									.children(open)
-									.children(undo)
-									.children(edit),
-							)
-							.into_any_element(),
-					);
-				}
-			} else {
-				rows.push(
-					ui_theme::settings_row()
-						.child(ui_theme::settings_label(
-							"Let Assistant choose chat speed",
-							"Choose which conversations Assistant can manage and set a speed limit.",
-						))
-						.children(edit)
-						.into_any_element(),
-				);
-			}
-		}
+			self.assistant_speed_policy_rows(policy, editable, cx)
+		};
 
 		let busy = if panel.preparing.is_some() {
 			Some(Feedback::loading("Starting Assistant…"))
@@ -351,57 +358,7 @@ impl AgentSurface {
 				.into_any_element(),
 		];
 		if draft.scope != Scope::All {
-			let label = match draft.scope {
-				Scope::Project => "Project",
-				_ => "Agent",
-			};
-			let picker = speed_button(
-				ui_theme::settings_button(
-					"assistant-speed-target",
-					selection.unwrap_or_else(|| format!("Select {label}")),
-				)
-				.max_w(gpui::px(240.)),
-				|s, cx| {
-					s.assistant_settings.speed.choosing_target ^= true;
-					cx.notify();
-				},
-				cx,
-			);
-			rows.push(
-				ui_theme::settings_row()
-					.child(ui_theme::settings_label(label, ""))
-					.child(picker)
-					.into_any_element(),
-			);
-			if self.assistant_settings.speed.choosing_target {
-				let empty = targets.is_empty();
-				let options = ui_theme::settings_rows()
-					.id("assistant-speed-targets")
-					.max_h(gpui::px(150.))
-					.overflow_y_scroll()
-					.when(empty, |row| {
-						row.child(ui_theme::settings_description(match draft.scope {
-							Scope::Project => "No available projects.",
-							_ => "No available Agents.",
-						}))
-					})
-					.children(targets.into_iter().map(|(target, label)| {
-						self.workspace_action(
-							format!("assistant-speed-choice-{target}"),
-							label,
-							move |s, cx| {
-								let panel = &mut s.assistant_settings.speed;
-								if let Some(draft) = &mut panel.draft {
-									draft.target = Some(target.clone());
-									panel.choosing_target = false;
-									cx.notify();
-								}
-							},
-							cx,
-						)
-					}));
-				rows.push(ui_theme::settings_detail(options).into_any_element());
-			}
+			rows.extend(self.assistant_speed_target_picker(draft.scope, selection, targets, cx));
 		}
 		rows.extend([
 			ui_theme::settings_row()
@@ -444,6 +401,68 @@ impl AgentSurface {
 				)
 				.into_any_element(),
 		]);
+		rows
+	}
+
+	fn assistant_speed_target_picker(
+		&self,
+		scope: Scope,
+		selection: Option<String>,
+		targets: Vec<(String, String)>,
+		cx: &mut Context<Self>,
+	) -> Vec<AnyElement> {
+		let mut rows = Vec::new();
+		let label = match scope {
+			Scope::Project => "Project",
+			_ => "Agent",
+		};
+		let picker = speed_button(
+			ui_theme::settings_button(
+				"assistant-speed-target",
+				selection.unwrap_or_else(|| format!("Select {label}")),
+			)
+			.max_w(gpui::px(240.)),
+			|s, cx| {
+				s.assistant_settings.speed.choosing_target ^= true;
+				cx.notify();
+			},
+			cx,
+		);
+		rows.push(
+			ui_theme::settings_row()
+				.child(ui_theme::settings_label(label, ""))
+				.child(picker)
+				.into_any_element(),
+		);
+		if self.assistant_settings.speed.choosing_target {
+			let empty = targets.is_empty();
+			let options = ui_theme::settings_rows()
+				.id("assistant-speed-targets")
+				.max_h(gpui::px(150.))
+				.overflow_y_scroll()
+				.when(empty, |row| {
+					row.child(ui_theme::settings_description(match scope {
+						Scope::Project => "No available projects.",
+						_ => "No available Agents.",
+					}))
+				})
+				.children(targets.into_iter().map(|(target, label)| {
+					self.workspace_action(
+						format!("assistant-speed-choice-{target}"),
+						label,
+						move |s, cx| {
+							let panel = &mut s.assistant_settings.speed;
+							if let Some(draft) = &mut panel.draft {
+								draft.target = Some(target.clone());
+								panel.choosing_target = false;
+								cx.notify();
+							}
+						},
+						cx,
+					)
+				}));
+			rows.push(ui_theme::settings_detail(options).into_any_element());
+		}
 		rows
 	}
 

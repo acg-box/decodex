@@ -1,5 +1,8 @@
 //! Draft an explicit native speed request for one subagent.
-use super::*;
+use super::{
+	AgentSurface, Context, Div, InteractiveElement, KeyDownEvent, ParentElement, ReferencePage,
+	SECONDARY, StatefulInteractiveElement, Styled, empty_collaboration, reading_body, ui_theme,
+};
 use decodex_protocol::ServiceTier;
 
 impl AgentSurface {

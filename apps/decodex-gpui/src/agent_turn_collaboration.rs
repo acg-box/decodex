@@ -1,5 +1,5 @@
 //! Read participation and board posts from the selected native turn.
-use super::*;
+use super::{AgentSurface, AgentTimelineContent, BTreeMap, Row, activity, participant_name};
 use crate::shell::agent_surface::work_board::board_topics;
 
 impl AgentSurface {
@@ -202,88 +202,7 @@ impl AgentSurface {
 				if let Some(at) = activity.as_ref().and_then(|a| a.native_timestamp_ms) {
 					member.timing.record(&call.tool, at);
 				}
-				if !call.prompt.trim().is_empty()
-					&& (member.task.is_empty()
-						|| matches!(
-							call.tool.as_str(),
-							"spawnAgent" | "followupTask" | "sendInput" | "sendMessage"
-						)) {
-					member.task.clone_from(&call.prompt);
-				}
-				// A thread-level status snapshot has no receiving turn identity. After a
-				// follow-up it can still contain the reply to the previous dispatch.
-				match call.tool.as_str() {
-					"spawnAgent" | "subAgentActivity/started" => member.spawned_here = true,
-					// Codex also emits an interaction when the lead steers a child before
-					// its first report. The child is still completing the original assignment.
-					"subAgentActivity/interacted"
-						if matches!(
-							member.state,
-							ParticipantState::Working | ParticipantState::Assigned
-						) => {},
-					"followupTask"
-					| "sendInput"
-					| "sendMessage"
-					| "subAgentActivity/interacted" => member.spawned_here = false,
-					_ => {},
-				}
-				match call.tool.as_str() {
-					"subAgentActivity/started"
-					| "subAgentActivity/interacted"
-					| "spawnAgent"
-					| "followupTask"
-					| "sendInput"
-					| "sendMessage" => {
-						member.state = if live {
-							ParticipantState::Working
-						} else {
-							ParticipantState::Assigned
-						};
-						member.reply.clear();
-					},
-					"subAgentActivity/completed" =>
-						if member.reply.is_empty() {
-							member.state = ParticipantState::Finished
-						},
-					"subAgentActivity/interrupted"
-						if matches!(
-							member.state,
-							ParticipantState::Working | ParticipantState::Assigned
-						) =>
-						member.state = ParticipantState::Stopped,
-					_ => {},
-				}
-				if member.spawned_here
-					&& let Some(result) = call.results.iter().find(|r| &r.thread_id == id)
-				{
-					match result.status.as_str() {
-						"completed" if !result.message.trim().is_empty() => {
-							member.state = ParticipantState::Replied;
-							member.reply.clone_from(&result.message);
-						},
-						"completed" if member.reply.is_empty() =>
-							member.state = ParticipantState::Finished,
-						"errored" | "failed" => {
-							member.state = ParticipantState::Failed;
-							member.reply.clone_from(&result.message);
-						},
-						"shutdown"
-							if matches!(
-								member.state,
-								ParticipantState::Assigned | ParticipantState::Working
-							) =>
-							member.state = ParticipantState::Finished,
-						"interrupted"
-							if matches!(
-								member.state,
-								ParticipantState::Assigned | ParticipantState::Working
-							) =>
-							member.state = ParticipantState::Stopped,
-						"running" | "pendingInit" if live =>
-							member.state = ParticipantState::Working,
-						_ => {},
-					}
-				}
+				member.apply_call(id, call, live);
 			}
 		}
 		// A fresh spawn with exactly one verified child turn is unambiguous. A reused
@@ -408,6 +327,80 @@ pub(super) struct Participant {
 	pub(super) reply: String,
 }
 
+impl Participant {
+	fn apply_call(&mut self, id: &str, call: &decodex_protocol::AgentCollaborationDto, live: bool) {
+		if !call.prompt.trim().is_empty()
+			&& (self.task.is_empty()
+				|| matches!(
+					call.tool.as_str(),
+					"spawnAgent" | "followupTask" | "sendInput" | "sendMessage"
+				)) {
+			self.task.clone_from(&call.prompt);
+		}
+		// A thread-level status snapshot has no receiving turn identity. After a
+		// follow-up it can still contain the reply to the previous dispatch.
+		match call.tool.as_str() {
+			"spawnAgent" | "subAgentActivity/started" => self.spawned_here = true,
+			// Codex also emits an interaction when the lead steers a child before
+			// its first report. The child is still completing the original assignment.
+			"subAgentActivity/interacted"
+				if matches!(self.state, ParticipantState::Working | ParticipantState::Assigned) => {},
+			"followupTask" | "sendInput" | "sendMessage" | "subAgentActivity/interacted" =>
+				self.spawned_here = false,
+			_ => {},
+		}
+		match call.tool.as_str() {
+			"subAgentActivity/started"
+			| "subAgentActivity/interacted"
+			| "spawnAgent"
+			| "followupTask"
+			| "sendInput"
+			| "sendMessage" => {
+				self.state =
+					if live { ParticipantState::Working } else { ParticipantState::Assigned };
+				self.reply.clear();
+			},
+			"subAgentActivity/completed" =>
+				if self.reply.is_empty() {
+					self.state = ParticipantState::Finished
+				},
+			"subAgentActivity/interrupted"
+				if matches!(self.state, ParticipantState::Working | ParticipantState::Assigned) =>
+				self.state = ParticipantState::Stopped,
+			_ => {},
+		}
+		if self.spawned_here
+			&& let Some(result) = call.results.iter().find(|r| r.thread_id == id)
+		{
+			match result.status.as_str() {
+				"completed" if !result.message.trim().is_empty() => {
+					self.state = ParticipantState::Replied;
+					self.reply.clone_from(&result.message);
+				},
+				"completed" if self.reply.is_empty() => self.state = ParticipantState::Finished,
+				"errored" | "failed" => {
+					self.state = ParticipantState::Failed;
+					self.reply.clone_from(&result.message);
+				},
+				"shutdown"
+					if matches!(
+						self.state,
+						ParticipantState::Assigned | ParticipantState::Working
+					) =>
+					self.state = ParticipantState::Finished,
+				"interrupted"
+					if matches!(
+						self.state,
+						ParticipantState::Assigned | ParticipantState::Working
+					) =>
+					self.state = ParticipantState::Stopped,
+				"running" | "pendingInit" if live => self.state = ParticipantState::Working,
+				_ => {},
+			}
+		}
+	}
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParticipantState {
 	NeedsInput,
@@ -436,7 +429,7 @@ impl ParticipantState {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use super::{super::ReferencePage, *};
 	use crate::shell::agent_surface::native_timeline::Binding;
 	use decodex_protocol::AgentTimelineEntry;
 	use gpui::{AppContext as _, TestAppContext};

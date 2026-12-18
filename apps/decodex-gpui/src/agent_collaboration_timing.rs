@@ -14,10 +14,10 @@ impl Timing {
 			"subAgentActivity/started" => {
 				self.start.get_or_insert(at);
 			},
-			"subAgentActivity/completed" | "subAgentActivity/interrupted" => {
-				if self.start.is_some_and(|start| at >= start) {
-					self.finish.get_or_insert(at);
-				}
+			"subAgentActivity/completed" | "subAgentActivity/interrupted"
+				if self.start.is_some_and(|start| at >= start) =>
+			{
+				self.finish.get_or_insert(at);
 			},
 			_ => {},
 		}
@@ -132,70 +132,15 @@ impl AgentSurface {
 					)
 				}),
 		);
-		for (id, member, (from, to)) in agents {
-			let duration = ui_time::duration(to - from);
-			let observed = if member.timing.finish.is_some() {
-				duration
-			} else {
-				format!("{duration} so far")
-			};
-			let offset = (from - start) as f64 / span;
-			let width = (to - from) as f64 / span;
-			let page = ReferencePage::Participant {
-				thread: thread.into(),
-				turn: turn.into(),
-				agent: id.clone(),
-			};
-			let label = format!("{} ({}). Open contribution", member.name, observed);
-			let track = gpui::div()
-				.relative()
-				.h(gpui::px(4.))
-				.w_full()
-				.rounded_full()
-				.bg(ui_theme::rgb(SECONDARY).opacity(0.14))
-				.child(
-					gpui::div()
-						.absolute()
-						.h_full()
-						.rounded_full()
-						.min_w(gpui::px(1.))
-						.left(gpui::relative(offset as f32))
-						.w(gpui::relative(width as f32))
-						.bg(ui_theme::rgb(BLUE).opacity(0.85)),
-				);
-			body = body.child(
-				self.reference_control(
-					format!("agent-timing-{turn}-{id}"),
-					label,
-					move |s, cx| s.show_reference(page.clone(), cx),
-					cx,
-				)
-				.w_full()
-				.flex_col()
-				.items_start()
-				.gap(gpui::px(3.))
-				.px(gpui::px(3.))
-				.py(gpui::px(4.))
-				.bg(gpui::transparent_black())
-				.child(
-					gpui::div()
-						.w_full()
-						.flex()
-						.items_center()
-						.justify_between()
-						.gap(gpui::px(4.))
-						.child(gpui::div().min_w_0().truncate().child(member.name.clone()))
-						.child(
-							gpui::div()
-								.flex_none()
-								.text_color(ui_theme::rgb(SECONDARY))
-								.child(observed),
-						),
-				)
-				.child(track)
-				.hover_hint("Open contribution")
-				.smooth(),
-			);
+		for (id, member, interval) in agents {
+			body = body.child(self.timing_row(
+				(thread, turn),
+				id,
+				member,
+				interval,
+				(start, span),
+				cx,
+			));
 		}
 		if intervals.len() > 1 {
 			let parallel = overlap(&intervals, bounds);
@@ -229,6 +174,73 @@ impl AgentSurface {
 			);
 		}
 		Some(body)
+	}
+
+	fn timing_row(
+		&self,
+		(thread, turn): (&str, &str),
+		id: &str,
+		member: &Participant,
+		(from, to): (u64, u64),
+		(start, span): (u64, f64),
+		cx: &mut Context<Self>,
+	) -> gpui::AnyElement {
+		let duration = ui_time::duration(to - from);
+		let observed =
+			if member.timing.finish.is_some() { duration } else { format!("{duration} so far") };
+		let offset = (from - start) as f64 / span;
+		let width = (to - from) as f64 / span;
+		let page = ReferencePage::Participant {
+			thread: thread.into(),
+			turn: turn.into(),
+			agent: id.into(),
+		};
+		let label = format!("{} ({}). Open contribution", member.name, observed);
+		let track = gpui::div()
+			.relative()
+			.h(gpui::px(4.))
+			.w_full()
+			.rounded_full()
+			.bg(ui_theme::rgb(SECONDARY).opacity(0.14))
+			.child(
+				gpui::div()
+					.absolute()
+					.h_full()
+					.rounded_full()
+					.min_w(gpui::px(1.))
+					.left(gpui::relative(offset as f32))
+					.w(gpui::relative(width as f32))
+					.bg(ui_theme::rgb(BLUE).opacity(0.85)),
+			);
+		self.reference_control(
+			format!("agent-timing-{turn}-{id}"),
+			label,
+			move |s, cx| s.show_reference(page.clone(), cx),
+			cx,
+		)
+		.w_full()
+		.flex_col()
+		.items_start()
+		.gap(gpui::px(3.))
+		.px(gpui::px(3.))
+		.py(gpui::px(4.))
+		.bg(gpui::transparent_black())
+		.child(
+			gpui::div()
+				.w_full()
+				.flex()
+				.items_center()
+				.justify_between()
+				.gap(gpui::px(4.))
+				.child(gpui::div().min_w_0().truncate().child(member.name.clone()))
+				.child(
+					gpui::div().flex_none().text_color(ui_theme::rgb(SECONDARY)).child(observed),
+				),
+		)
+		.child(track)
+		.hover_hint("Open contribution")
+		.smooth()
+		.into_any_element()
 	}
 }
 

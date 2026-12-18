@@ -1,5 +1,5 @@
 //! Topics from the native Board and receipts preserved in older conversations.
-use super::*;
+use super::{AgentClient, AgentTimelineEntry, AgentTimelineResult, BTreeMap, EntityId};
 use decodex_protocol::{AgentTimelineContent, AgentTimelinePage, WireText};
 
 pub(super) use decodex_protocol::NativeBoardPost as Post;

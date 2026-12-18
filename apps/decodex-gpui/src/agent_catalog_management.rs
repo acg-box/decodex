@@ -66,12 +66,11 @@ impl AgentSurface {
 	}
 
 	pub(super) fn toggle_catalog_row(&mut self, id: &str, extend: bool, cx: &mut Context<Self>) {
-		let Some(panel) = self.workspace.registration.as_ref() else { return };
+		let Some(panel) = self.workspace.registration.as_mut() else { return };
 		if !matches!(panel.source, Source::Codex) || panel.batch.running {
 			return;
 		}
-		let rows = self.registration_candidates(panel);
-		let panel = self.workspace.registration.as_mut().unwrap();
+		let rows = panel.candidates(self.snapshot.as_ref(), self.workspace.catalog_grouping);
 		panel.batch.loading_all = false;
 		panel.batch.confirm_delete = false;
 		panel.batch.feedback = None;
@@ -103,16 +102,15 @@ impl AgentSurface {
 	}
 
 	fn select_all_catalog_rows(&mut self, cx: &mut Context<Self>) {
-		let Some(panel) = self.workspace.registration.as_ref() else { return };
+		let Some(panel) = self.workspace.registration.as_mut() else { return };
 		if panel.batch.running || !matches!(panel.source, Source::Codex) {
 			return;
 		}
-		let rows = self.registration_candidates(panel);
+		let rows = panel.candidates(self.snapshot.as_ref(), self.workspace.catalog_grouping);
 		let all = panel.read.is_none()
 			&& panel.cursor.is_none()
 			&& panel.read_error.is_none()
 			&& rows.iter().all(|r| panel.batch.selection.ids.contains(&r.thread_id));
-		let panel = self.workspace.registration.as_mut().unwrap();
 		panel.batch.reset_selection();
 		panel.batch.selection.set(Default::default());
 		if !all {
@@ -127,31 +125,28 @@ impl AgentSurface {
 	}
 
 	pub(super) fn finish_select_all_pages(&mut self, cx: &mut Context<Self>) {
-		let Some(panel) = self.workspace.registration.as_ref() else { return };
+		let Some(panel) = self.workspace.registration.as_mut() else { return };
 		if !panel.batch.loading_all || panel.read.is_some() {
 			return;
 		}
 		if panel.read_error.is_some() {
-			let panel = self.workspace.registration.as_mut().unwrap();
 			panel.batch.reset_selection();
 			panel.batch.feedback =
 				Some("Could not load all matches. Retry loading the list, then select all.".into());
 		} else if panel.cursor.is_some() {
 			self.read_registration_page(cx);
 		} else {
-			let rows = self.registration_candidates(panel);
-			let panel = self.workspace.registration.as_mut().unwrap();
+			let rows = panel.candidates(self.snapshot.as_ref(), self.workspace.catalog_grouping);
 			panel.batch.selection.set(rows.into_iter().map(|r| r.thread_id).collect());
 			panel.batch.loading_all = false;
 		}
 	}
 
 	pub(super) fn catalog_batch_heading(
-		&self,
+		p: &super::Panel,
 		rows: &[NativeThreadCandidate],
 		cx: &Context<Self>,
 	) -> AnyElement {
-		let p = self.workspace.registration.as_ref().unwrap();
 		let batch = &p.batch;
 		let n = batch.selection.ids.len();
 		let all = !rows.is_empty()
