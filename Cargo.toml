@@ -33,7 +33,7 @@ decodex-pro-bridge    = { version = "~0.2", path = "crates/decodex-pro-bridge" }
 decodex-protocol      = { version = "~0.2", path = "crates/decodex-protocol" }
 decodex-runtime       = { version = "~0.2", path = "crates/decodex-runtime" }
 pulldown-cmark        = { version = "~0.13", default-features = false }
-rmcp                  = { version = "~3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rmcp                  = { version = "~3.14", default-features = false, features = ["server", "transport-streamable-http-server"] }
 unicode-width         = { version = "~0.2" }
 
 anyhow                 = { version = "~1.0" }
@@ -45,25 +45,25 @@ color-eyre             = { version = "~0.6" }
 core-foundation        = { version = "~0.10" }
 futures-util           = { version = "~0.3" }
 getrandom              = { version = "~0.4" }
-gpui                   = { version = "~0.2", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false, features = ["profiler"] }
-gpui_apple             = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false }
-gpui_platform          = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "0df3247a974614936f54feb8eab682ba61ced894", default-features = false, features = ["font-kit"] }
+gpui                   = { version = "~0.2", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df", default-features = false, features = ["profiler"] }
+gpui_apple             = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df", default-features = false }
+gpui_platform          = { version = "~0.1", git = "https://github.com/zed-industries/zed.git", rev = "b4711d491ef1b0e67d3b0a7fe36fb3d9ed5b24df", default-features = false, features = ["font-kit"] }
 httparse               = { version = "~1.10" }
 libc                   = { version = "~0.2" }
-libwebrtc              = { version = "~0.3" }
+libwebrtc              = { version = "~0.5" }
 memchr                 = { version = "~2.8" }
 objc2-audio-toolbox    = { version = "~0.3", default-features = false, features = ["AUComponent", "AudioComponent", "AudioUnitProperties", "objc2-core-audio-types", "std"] }
 objc2-avf-audio        = { version = "~0.3", default-features = false, features = ["AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioMixing", "AVAudioNode", "AVAudioSinkNode", "AVAudioSourceNode", "AVAudioTypes", "block2", "objc2-audio-toolbox", "objc2-core-audio-types", "std"] }
 objc2-core-audio-types = { version = "~0.3", default-features = false, features = ["CoreAudioBaseTypes", "std"] }
 objc2-core-foundation  = { version = "~0.3", default-features = false, features = ["CFString", "std"] }
-ondine                 = { version = "~0.0", package = "compiler", git = "https://github.com/wevm/ondine.git", rev = "0b589ec34481856b4153526f10a0a35558a201a8" }
+ondine                 = { version = "~0.0", package = "compiler", git = "https://github.com/wevm/ondine.git", rev = "51ba8db369fd8b355ba30fe517ce9e345c427a21" }
 percent-encoding       = { version = "~2.3" }
 png                    = { version = "~0.18" }
 regex                  = { version = "~1.13" }
 reqwest                = { version = "~0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 roxmltree              = { version = "~0.21" }
 rtrb                   = { version = "~0.4" }
-rusqlite               = { version = "~0.41", features = ["bundled"] }
+rusqlite               = { version = "~0.44", features = ["bundled"] }
 rustix                 = { version = "~1.1", features = ["fs"] }
 security-framework     = { version = "~3.7", default-features = false, features = ["OSX_10_15"] }
 semver                 = { version = "~1.0" }
@@ -75,14 +75,14 @@ tempfile               = { version = "~3.27" }
 time                   = { version = "~0.3", features = ["formatting"] }
 tokio                  = { version = "~1.54", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite      = { version = "~0.30" }
-toml                   = { version = "~1.1" }
+toml                   = { version = "~1.2" }
 toml_edit              = { version = "~0.25" }
 url                    = { version = "~2.5" }
 wait-timeout           = { version = "~0.2" }
-walkdir                = { version = "~2.5" }
-webrtc-upstream        = { version = "~0.3", package = "webrtc-sys-build", git = "https://github.com/livekit/rust-sdks.git", rev = "71219b95e402b720b5c2682496c50b6cc80b0888" }
+walkdir                = { version = "~3.1" }
+webrtc-upstream        = { version = "~0.3", package = "webrtc-sys-build", git = "https://github.com/livekit/rust-sdks.git", rev = "505e01afc625ccc18dd49ed6542d7afb8e74c772" }
 zeroize                = { version = "~1.9" }
-zip                    = { version = "~9.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip                    = { version = "~9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 objc2                    = { version = "~0.6" }
 objc2-app-kit            = { version = "~0.3", default-features = false, features = ["NSApplication", "NSButton", "NSControl", "NSImage", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSTrackingArea", "NSView", "NSVisualEffectView", "NSWindow", "block2", "objc2-core-foundation"] }
@@ -90,7 +90,7 @@ objc2-foundation         = { version = "~0.3", default-features = false, feature
 objc2-service-management = { version = "~0.3", default-features = false, features = ["SMAppService", "objc2", "objc2-foundation", "std"] }
 raw-window-handle        = { version = "~0.6" }
 unicode-properties       = { version = "~0.1", default-features = false, features = ["general-category"] }
-unicode-segmentation     = { version = "~1.13" }
+unicode-segmentation     = { version = "~1.14" }
 
 [profile.release]
 lto = "thin"

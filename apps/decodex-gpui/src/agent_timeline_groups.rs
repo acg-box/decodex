@@ -21,10 +21,9 @@ use crate::{
 	ui_motion,
 	ui_theme::{MESSAGE_GAP, PROCESS_STEP_GAP},
 };
-#[cfg(any(test, feature = "visual-capture"))] use decodex_protocol::AgentActivityDto;
-use decodex_protocol::AgentTimelineTurnOutcome;
 #[cfg(any(test, feature = "visual-capture"))]
 use decodex_protocol::{AgentActivityDetailResult, AgentTimelinePage};
+use decodex_protocol::{AgentActivityDto, AgentTimelineTurnOutcome};
 
 pub(super) const HEADER_HEIGHT: f32 = Style::Process.height();
 
