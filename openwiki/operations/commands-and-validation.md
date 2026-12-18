@@ -22,6 +22,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/native_voice_online_tests.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-5afd606185b0f01d8fc4f429
+    resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
   - id: openwiki-source-2f256c95c226c1326d164ad3
     resource: repo://apps/decodex-gpui/src/ui_feedback.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
@@ -50,6 +52,8 @@ sources:
     resource: repo://crates/decodex-core/src/assistant.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
+  - id: openwiki-source-700f9ad300afba85d33d6b28
+    resource: repo://crates/decodex-protocol/src/doctor.rs
   - id: openwiki-source-eac747e105c1c8d9e7e3c811
     resource: repo://crates/decodex-runtime/examples/clear_development_data.rs
   - id: openwiki-source-95a7168e447de14b4b758f16
@@ -70,6 +74,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-9976259de97569ef11093ba6
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
+  - id: openwiki-source-b2869e6da778a74cb6afc667
+    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1a6e9328d4cd6c8e5904f167
@@ -78,10 +84,18 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/capacity.rs
   - id: openwiki-source-24139c353e393a9759b0267a
     resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-49d961f160d9b2b4d4d9a2a8
     resource: repo://crates/decodex-runtime/src/native_capability_diagnostics.rs
   - id: openwiki-source-659fb6024d140e33214d8a50
     resource: repo://crates/decodex-runtime/src/native_diagnostics.rs
+  - id: openwiki-source-d1149e018fdb931f307f592a
+    resource: repo://crates/decodex-runtime/src/native_diagnostics/plugins.rs
+  - id: openwiki-source-98212dcfd1a30bdf21fc22f1
+    resource: repo://crates/decodex-runtime/src/native_diagnostics/simulations.rs
+  - id: openwiki-source-be1067dbad9ac216d4dd382b
+    resource: repo://crates/decodex-runtime/src/native_diagnostics/simulations/model.rs
   - id: openwiki-source-3edc2f094826ee56ddec6b73
     resource: repo://crates/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-275dc903aab820a109a196b4
@@ -146,10 +160,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T09:51:51.891Z" }
+generated: { by: "codex", at: "2026-12-18T15:30:17.792Z" }
 verified:
   - by: openwiki/0.10.0
-    at: 2026-12-18T09:51:51.891Z
+    at: 2026-12-18T15:30:17.792Z
 ---
 
 
@@ -543,7 +557,13 @@ scripts/macos/test_decodex_app_stage.sh
 
 Use `--output json doctor` to identify the check that timed out. The `status` and `doctor` commands use the same report. When a Codex process is active, Decodex checks a saved conversation as soon as it has a thread ID. It can read the conversation details and a page of history while the full content search is still running.
 
-The search has up to 10 seconds. Each of the other native requests has up to 2 seconds. If only `thread_search` reports `check_timed_out`, check `thread_read` and `paginated_history` separately. A ready result means that the sampled read succeeded. A search timeout alone gives no evidence of lost messages.
+The search has up to 10 seconds. Each other read on the active Codex session has up to 2 seconds. If only `thread_search` reports `check_timed_out`, check `thread_read` and `paginated_history` separately. A ready result means that the sampled read succeeded. A search timeout alone gives no evidence of lost messages.
+
+In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. Decodex checks the required EGM plugin. An optional plugin can be off. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
+
+The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
+
+In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
 
 A full Xcode installation and its Metal toolchain are required for GPUI. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the GPUI executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
 

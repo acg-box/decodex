@@ -100,11 +100,11 @@
       "completedRunId": "957e1b8b-b0a1-456e-be0a-b196c4e1a085"
     },
     "/openwiki/integrations/radar-publisher-site.md": {
+      "gitHead": "2dd048953223791a6f4b9c62775996dcb53434ef",
+      "sourceFingerprint": "sha256:05b4944632d12efda60d7ab1028e0caed52a0beacbb4fd81dad9e8b49b935239",
       "pageVersion": "sha256:74b0cbf8d67b4f5b2390788828fc0bcdf743a00dde774711282147dfd2177381",
       "completedBy": "codex",
-      "completedRunId": "451cf687-f5fa-4530-9ffb-10dbc0cfea11",
-      "gitHead": "2dd048953223791a6f4b9c62775996dcb53434ef",
-      "sourceFingerprint": "sha256:05b4944632d12efda60d7ab1028e0caed52a0beacbb4fd81dad9e8b49b935239"
+      "completedRunId": "451cf687-f5fa-4530-9ffb-10dbc0cfea11"
     },
     "/openwiki/integrations/subscription-voice.md": {
       "gitHead": "b64a157d1f7a4b6bdd260974e512cc3418c3d707",
@@ -135,11 +135,11 @@
       "completedRunId": "0df12911-2b7d-4597-b9a9-b446bd9d220a"
     },
     "/openwiki/operations/commands-and-validation.md": {
-      "pageVersion": "sha256:7b4a7faa0fce72bc34ca84f2cba064bb06725357ca2d1701ea5a945e6e6e97d0",
+      "pageVersion": "sha256:17c9fff30e04046eb848ad8971136554151508a3965c20748dfdb17c6ff5d8fd",
       "completedBy": "codex",
-      "completedRunId": "451cf687-f5fa-4530-9ffb-10dbc0cfea11",
-      "gitHead": "2dd048953223791a6f4b9c62775996dcb53434ef",
-      "sourceFingerprint": "sha256:05b4944632d12efda60d7ab1028e0caed52a0beacbb4fd81dad9e8b49b935239"
+      "completedRunId": "b31060d1-e17e-4ced-9510-2af48f48c0eb",
+      "gitHead": "e17f34c2ff82370dd59ca73115894ed1267ab478",
+      "sourceFingerprint": "sha256:ec8fc58f043a242fe7c127296df9b0f70ecd2b20e515d3a691abb507d0dbcc3a"
     },
     "/openwiki/operations/local-database.md": {
       "gitHead": "c8f860d25e17e29aceeb2d9db00c316b5e851791",
