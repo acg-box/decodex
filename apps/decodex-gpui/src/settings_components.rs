@@ -1010,10 +1010,11 @@ impl SettingsSurface {
 		self.components.details[3] = true;
 	}
 
-	fn ragflow_settings(&self, cx: &mut Context<Self>) -> AnyElement {
-		let state = self.native_agent.as_ref().map(|s| s.read(cx).ragflow_component_state());
-		let installed = state.as_ref().is_some_and(|s| s.installed);
-		let actions = match state.as_ref().map(|s| s.inspection) {
+	fn ragflow_installation_actions(
+		inspection: Option<RagflowInspection>,
+		installed: bool,
+	) -> ComponentActions {
+		match inspection {
 			Some(RagflowInspection::Failed) => ComponentActions {
 				entry: Some((
 					"components-ragflow-inspection-retry",
@@ -1038,7 +1039,14 @@ impl SettingsSurface {
 				},
 			),
 			_ => ComponentActions::default(),
-		};
+		}
+	}
+
+	fn ragflow_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+		let state = self.native_agent.as_ref().map(|s| s.read(cx).ragflow_component_state());
+		let installed = state.as_ref().is_some_and(|s| s.installed);
+		let actions =
+			Self::ragflow_installation_actions(state.as_ref().map(|s| s.inspection), installed);
 		let row = self.component_header(
 			3,
 			"components-ragflow-details",

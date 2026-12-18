@@ -352,37 +352,7 @@ impl Shell {
 		self.reset_ordinary_draft_binding(cx);
 	}
 
-	pub(crate) fn new(
-		window: &mut Window,
-		cx: &mut Context<Self>,
-		connection: ConnectionView,
-	) -> Self {
-		let workspace_visible = window.is_visible();
-		let (controller_poll_visible, _) = watch::channel(workspace_visible);
-		cx.observe_window_visibility(window, |shell, visibility, _, _| {
-			shell.workspace_visible = visibility.is_visible();
-			shell.update_controller_poll_visibility();
-		})
-		.detach();
-
-		let destination_focus = Destination::ALL
-			.iter()
-			.enumerate()
-			.map(|(index, _)| cx.focus_handle().tab_index(index as isize).tab_stop(true))
-			.collect::<Vec<_>>();
-		let refresh_focus =
-			cx.focus_handle().tab_index(Destination::ALL.len() as isize).tab_stop(true);
-		let root_focus = cx.focus_handle();
-		let composer = cx.new(|cx| ComposerInput::new(Destination::ALL.len() as isize + 1, cx));
-
-		cx.subscribe(&composer, |shell, _, _: &ComposerEvent, cx| {
-			shell.input_status = None;
-
-			shell.sync_ordinary_drafts(cx);
-			cx.notify();
-		})
-		.detach();
-
+	fn create_agent(cx: &mut Context<Self>) -> Entity<AgentSurface> {
 		let agent = cx.new(AgentSurface::new);
 		cx.subscribe(&agent, |shell, _, event: &agent_surface::CatalogEvent, cx| match *event {
 			agent_surface::CatalogEvent::Open(catalog) =>
@@ -411,6 +381,176 @@ impl Shell {
 			shell.show_overlay(WorkspaceOverlay::Report, cx);
 		})
 		.detach();
+		agent
+	}
+
+	fn create_composer(cx: &mut Context<Self>) -> Entity<ComposerInput> {
+		let composer = cx.new(|cx| ComposerInput::new(Destination::ALL.len() as isize + 1, cx));
+
+		cx.subscribe(&composer, |shell, _, _: &ComposerEvent, cx| {
+			shell.input_status = None;
+
+			shell.sync_ordinary_drafts(cx);
+			cx.notify();
+		})
+		.detach();
+		composer
+	}
+
+	fn create_settings(
+		settings_controller: DesktopSettingsController,
+		agent: &Entity<AgentSurface>,
+		cx: &mut Context<Self>,
+	) -> Entity<SettingsSurface> {
+		let settings = cx.new(|cx| SettingsSurface::new(settings_controller, cx));
+		cx.subscribe(&settings, |shell, _, review: &crate::settings_surface::OpenReview, cx| {
+			shell.close_overlay(cx);
+			shell.select_destination(Destination::Agent, cx);
+			shell.agent.update(cx, |agent, cx| agent.open_portfolio_work(review.0.clone(), cx));
+		})
+		.detach();
+		cx.observe(&settings, |shell, _, cx| {
+			shell.set_account_views_active(shell.account_views_visible(), cx);
+		})
+		.detach();
+		settings.update(cx, |settings, cx| {
+			settings.bind_native_agent(agent.clone(), cx);
+			settings.bind_agent(agent, cx);
+		});
+
+		settings
+	}
+
+	fn observe_startup(cx: &mut Context<Self>) {
+		let preparation = component_runtime::shared(cx);
+		let mut updates = preparation.subscribe();
+		if !matches!(preparation.startup_setup(), StartupSetup::Ready) {
+			cx.spawn(async move |shell, cx| {
+				while updates.changed().await.is_ok() {
+					let ready = updates.borrow_and_update().workspace_ready();
+					if shell.update(cx, |_, cx| cx.notify()).is_err() || ready {
+						break;
+					}
+				}
+			})
+			.detach();
+		}
+	}
+
+	fn bind_workspace_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+		root.when(self.overlay.is_some(), |root| {
+			root.on_action(cx.listener(|shell, _: &CloseWindow, _, cx| {
+				shell.close_overlay(cx);
+				cx.stop_propagation();
+			}))
+		})
+		.on_action(cx.listener(Self::dismiss_workspace_status))
+		.on_key_down(cx.listener(Self::interrupt_reply))
+		.capture_key_down(cx.listener(|shell, event: &KeyDownEvent, _, cx| {
+			if !event.is_held
+				&& shortcuts::matches(&InterruptReply, &event.keystroke, cx)
+				&& shell.dismiss_open_activity(cx)
+			{
+				cx.stop_propagation();
+			}
+		}))
+		.on_action(
+			cx.listener(|s, _: &NavigateBack, window, cx| s.navigate_history(false, window, cx)),
+		)
+		.on_action(
+			cx.listener(|s, _: &NavigateForward, window, cx| s.navigate_history(true, window, cx)),
+		)
+		.on_action(cx.listener(Self::activate_health))
+		.on_action(cx.listener(Self::activate_settings))
+		.when(self.overlay.is_none(), |root| {
+			root.key_context("Conversations")
+				.child(navigation::mouse_navigation(
+					cx.entity().downgrade(),
+					Self::navigate_history,
+				))
+				.on_action(cx.listener(Self::activate_conversations))
+				.on_action(cx.listener(Self::activate_agent))
+				.on_action(cx.listener(Self::toggle_sidebar))
+				.on_action(cx.listener(|s, _: &ShrinkPanel, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(-24.0, false, false, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(|s, _: &GrowPanel, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(24.0, false, false, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(|s, _: &ResetPanel, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(0.0, true, false, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(|s, _: &ShrinkPanels, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(-24.0, false, true, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(|s, _: &GrowPanels, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(24.0, false, true, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(|s, _: &ResetPanels, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |a, cx| a.resize_panel(0.0, true, true, window, cx));
+						cx.stop_propagation();
+					}
+				}))
+				.on_action(cx.listener(Self::toggle_inspector))
+				.on_action(cx.listener(Self::toggle_graph))
+				.on_action(cx.listener(Self::toggle_content_fullscreen))
+				.on_action(cx.listener(Self::select_previous_conversation))
+				.on_action(cx.listener(Self::select_next_conversation))
+				.on_action(cx.listener(Self::submit_composer))
+				.on_action(cx.listener(|s, _: &OpenSideChat, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent
+							.update(cx, |agent, cx| agent.open_side_chat_from_keyboard(window, cx));
+					}
+				}))
+				.on_action(cx.listener(|s, _: &FindConversation, window, cx| {
+					if s.selected == Destination::Agent {
+						s.agent.update(cx, |agent, cx| agent.open_conversation_find(window, cx));
+					}
+				}))
+		})
+	}
+
+	pub(crate) fn new(
+		window: &mut Window,
+		cx: &mut Context<Self>,
+		connection: ConnectionView,
+	) -> Self {
+		let workspace_visible = window.is_visible();
+		let (controller_poll_visible, _) = watch::channel(workspace_visible);
+		cx.observe_window_visibility(window, |shell, visibility, _, _| {
+			shell.workspace_visible = visibility.is_visible();
+			shell.update_controller_poll_visibility();
+		})
+		.detach();
+
+		let destination_focus = Destination::ALL
+			.iter()
+			.enumerate()
+			.map(|(index, _)| cx.focus_handle().tab_index(index as isize).tab_stop(true))
+			.collect::<Vec<_>>();
+		let refresh_focus =
+			cx.focus_handle().tab_index(Destination::ALL.len() as isize).tab_stop(true);
+		let root_focus = cx.focus_handle();
+		let composer = Self::create_composer(cx);
+
+		let agent = Self::create_agent(cx);
 		let titlebar = native_titlebar::Titlebar::default();
 		let performance = cx.new(|cx| {
 			crate::ui_performance::PerformanceIsland::new(cx).with_titlebar(titlebar.clone())
@@ -430,35 +570,8 @@ impl Shell {
 		let desktop_settings_snapshot = desktop_settings.snapshot();
 		let account_profile_controller = AccountProfileController::production();
 		let account_profile = account_profile_controller.snapshot();
-		let settings_controller = desktop_settings.clone();
-		let settings = cx.new(|cx| SettingsSurface::new(settings_controller, cx));
-		let preparation = component_runtime::shared(cx);
-		let mut updates = preparation.subscribe();
-		if !matches!(preparation.startup_setup(), StartupSetup::Ready) {
-			cx.spawn(async move |shell, cx| {
-				while updates.changed().await.is_ok() {
-					let ready = updates.borrow_and_update().workspace_ready();
-					if shell.update(cx, |_, cx| cx.notify()).is_err() || ready {
-						break;
-					}
-				}
-			})
-			.detach();
-		}
-		cx.subscribe(&settings, |shell, _, review: &crate::settings_surface::OpenReview, cx| {
-			shell.close_overlay(cx);
-			shell.select_destination(Destination::Agent, cx);
-			shell.agent.update(cx, |agent, cx| agent.open_portfolio_work(review.0.clone(), cx));
-		})
-		.detach();
-		cx.observe(&settings, |shell, _, cx| {
-			shell.set_account_views_active(shell.account_views_visible(), cx);
-		})
-		.detach();
-		settings.update(cx, |settings, cx| {
-			settings.bind_native_agent(agent.clone(), cx);
-			settings.bind_agent(&agent, cx);
-		});
+		let settings = Self::create_settings(desktop_settings.clone(), &agent, cx);
+		Self::observe_startup(cx);
 		let accounts_controller = AccountsController::production();
 		let accounts = accounts_controller.snapshot();
 		let health_query = HealthQuery::production();
@@ -1453,7 +1566,7 @@ impl Shell {
 					.iter()
 					.all(|account| self.account_activity[&account.account_id].usage_loaded(account))
 			{
-				crate::frame_trace::startup_once!("menu-overview-ready");
+				crate::startup_once!("menu-overview-ready");
 			}
 		}
 		let now = std::time::Instant::now();
@@ -2252,104 +2365,7 @@ impl Render for Shell {
 		}
 
 		self.capture_overlay_focus(window, cx);
-		let root = root
-			.when(self.overlay.is_some(), |root| {
-				root.on_action(cx.listener(|shell, _: &CloseWindow, _, cx| {
-					shell.close_overlay(cx);
-					cx.stop_propagation();
-				}))
-			})
-			.on_action(cx.listener(Self::dismiss_workspace_status))
-			.on_key_down(cx.listener(Self::interrupt_reply))
-			.capture_key_down(cx.listener(|shell, event: &KeyDownEvent, _, cx| {
-				if !event.is_held
-					&& shortcuts::matches(&InterruptReply, &event.keystroke, cx)
-					&& shell.dismiss_open_activity(cx)
-				{
-					cx.stop_propagation();
-				}
-			}))
-			.on_action(
-				cx.listener(|s, _: &NavigateBack, window, cx| {
-					s.navigate_history(false, window, cx)
-				}),
-			)
-			.on_action(cx.listener(|s, _: &NavigateForward, window, cx| {
-				s.navigate_history(true, window, cx)
-			}))
-			.on_action(cx.listener(Self::activate_health))
-			.on_action(cx.listener(Self::activate_settings))
-			.when(self.overlay.is_none(), |root| {
-				root.key_context("Conversations")
-					.child(navigation::mouse_navigation(
-						cx.entity().downgrade(),
-						Self::navigate_history,
-					))
-					.on_action(cx.listener(Self::activate_conversations))
-					.on_action(cx.listener(Self::activate_agent))
-					.on_action(cx.listener(Self::toggle_sidebar))
-					.on_action(cx.listener(|s, _: &ShrinkPanel, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent.update(cx, |a, cx| {
-								a.resize_panel(-24.0, false, false, window, cx)
-							});
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(|s, _: &GrowPanel, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent
-								.update(cx, |a, cx| a.resize_panel(24.0, false, false, window, cx));
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(|s, _: &ResetPanel, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent
-								.update(cx, |a, cx| a.resize_panel(0.0, true, false, window, cx));
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(|s, _: &ShrinkPanels, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent
-								.update(cx, |a, cx| a.resize_panel(-24.0, false, true, window, cx));
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(|s, _: &GrowPanels, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent
-								.update(cx, |a, cx| a.resize_panel(24.0, false, true, window, cx));
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(|s, _: &ResetPanels, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent.update(cx, |a, cx| a.resize_panel(0.0, true, true, window, cx));
-							cx.stop_propagation();
-						}
-					}))
-					.on_action(cx.listener(Self::toggle_inspector))
-					.on_action(cx.listener(Self::toggle_graph))
-					.on_action(cx.listener(Self::toggle_content_fullscreen))
-					.on_action(cx.listener(Self::select_previous_conversation))
-					.on_action(cx.listener(Self::select_next_conversation))
-					.on_action(cx.listener(Self::submit_composer))
-					.on_action(cx.listener(|s, _: &OpenSideChat, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent.update(cx, |agent, cx| {
-								agent.open_side_chat_from_keyboard(window, cx)
-							});
-						}
-					}))
-					.on_action(cx.listener(|s, _: &FindConversation, window, cx| {
-						if s.selected == Destination::Agent {
-							s.agent
-								.update(cx, |agent, cx| agent.open_conversation_find(window, cx));
-						}
-					}))
-			});
+		let root = self.bind_workspace_actions(root, cx);
 
 		#[cfg(all(target_os = "macos", not(test)))]
 		let root = root.capture_any_mouse_down(cx.listener(|s, event, _, cx| {
@@ -3170,7 +3186,7 @@ impl Shell {
 		if changed {
 			// All queued transitions participate in recovery. Read once for the final live state.
 			if let ConnectionView::Online { generation, .. } = self.connection {
-				crate::frame_trace::startup_once!("shell-online");
+				crate::startup_once!("shell-online");
 				self.agent.update(cx, |s, cx| s.refresh_online(generation, cx));
 			}
 			cx.notify();

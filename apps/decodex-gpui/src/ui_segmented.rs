@@ -90,6 +90,11 @@ struct Gesture {
 	moved: bool,
 }
 impl Gesture {
+	fn start(x: Pixels, left: Pixels, width: f32, last: usize) -> Self {
+		let origin = ((f32::from(x - left) - INSET) / width).floor().clamp(0., last as f32);
+		Self { start: x.into(), origin, value: origin, moved: false }
+	}
+
 	fn move_to(&mut self, x: f32, width: f32, last: usize) {
 		let delta = x - self.start;
 		self.moved |= delta.abs() >= 3.;
@@ -144,32 +149,13 @@ impl RenderOnce for Segmented {
 			.occlude()
 			.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
 				down.update(cx, |s, cx| {
-					let origin = ((f32::from(e.position.x - s.bounds.left()) - INSET) / width)
-						.floor()
-						.clamp(0., last as f32);
-					s.gesture = Some(Gesture {
-						start: e.position.x.into(),
-						origin,
-						value: origin,
-						moved: false,
-					});
+					s.gesture = Some(Gesture::start(e.position.x, s.bounds.left(), width, last));
 					cx.notify();
 				});
 				cx.stop_propagation();
 			})
 			.when(selected.is_some() || dragging, |control| {
-				control.child(
-					gpui::div()
-						.id(thumb.clone())
-						.debug_selector(move || thumb.to_string())
-						.absolute()
-						.left(gpui::px(INSET + position * width))
-						.top(gpui::px(INSET))
-						.w(gpui::px(width))
-						.h(gpui::px(height - INSET * 2.))
-						.rounded(gpui::px(8.))
-						.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL)),
-				)
+				control.child(selection_thumb(thumb.clone(), position, width, height))
 			})
 			.child(pointer_events(state.clone(), width, last, change.clone()));
 
@@ -235,6 +221,24 @@ impl RenderOnce for Segmented {
 		}
 		control
 	}
+}
+
+fn selection_thumb(
+	thumb: SharedString,
+	position: f32,
+	width: f32,
+	height: f32,
+) -> impl IntoElement {
+	gpui::div()
+		.id(thumb.clone())
+		.debug_selector(move || thumb.to_string())
+		.absolute()
+		.left(gpui::px(INSET + position * width))
+		.top(gpui::px(INSET))
+		.w(gpui::px(width))
+		.h(gpui::px(height - INSET * 2.))
+		.rounded(gpui::px(8.))
+		.bg(ui_theme::rgba(ui_theme::CONTROL_SELECTED_FILL))
 }
 
 fn choice_width(choices: &[Choice], font_size: Pixels, window: &Window) -> f32 {

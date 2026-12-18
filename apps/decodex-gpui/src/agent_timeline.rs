@@ -1320,14 +1320,11 @@ impl AgentSurface {
 			&& (kind != "agentMessage" || self.async_question_item_text(work, item_id).is_none())
 	}
 
-	fn append_native_history_rows(
-		&self,
-		mut panel: Div,
+	fn history_layout<'a>(
+		&'a self,
 		work: &AgentWorkItemDto,
-		voice: &mut VoiceTimeline,
-		groups: &HistoryGroups,
-		cx: &mut Context<Self>,
-	) -> (Div, Option<&str>) {
+		groups: &'a HistoryGroups,
+	) -> HistoryLayout<'a> {
 		let plan = self.response_render_plan(work.active_turn_id.as_deref());
 		let notices = DeferredTurnNotices::new(
 			&self.timeline.native.entries,
@@ -1381,52 +1378,159 @@ impl AgentSurface {
 			voice_headers.insert(group.indices[0], group);
 			voice_hidden.extend(group.indices.iter().skip(1).copied());
 		}
+
+		HistoryLayout {
+			work: Rc::new(work.clone()),
+			plan,
+			notices,
+			waits,
+			wait_hidden,
+			batches,
+			batch_hidden,
+			voice_headers,
+			voice_hidden,
+		}
+	}
+
+	fn history_notice(
+		&self,
+		layout: &HistoryLayout<'_>,
+		groups: &HistoryGroups,
+		index: usize,
+		previous: Option<usize>,
+	) -> Option<Div> {
+		let &DeferredTurnNotice { turn, notice, boundary } = layout.notices.before.get(&index)?;
+		let metrics = boundary.and_then(|index| {
+			let entry = &self.timeline.native.entries[index];
+			TurnFooter::for_boundary(
+				&entry.content,
+				&groups.replied_turns,
+				&groups.voice_tail_turns,
+			)
+			.filter(|footer| footer.metrics)
+			.map(|_| entry)
+		});
+		Some(self.deferred_turn_footer(&layout.work, turn, notice, metrics).when(
+			previous.is_some_and(|prior| {
+				layout.follows_output(&self.timeline.native.entries, prior, turn)
+			}),
+			|row| row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP)),
+		))
+	}
+
+	fn history_row_gap(
+		&self,
+		layout: &HistoryLayout<'_>,
+		index: usize,
+		previous: Option<usize>,
+		footer: Option<TurnFooter<'_>>,
+	) -> f32 {
+		let entry = &self.timeline.native.entries[index];
+		// Only a rendered neighbour can request a compact gap.
+		match previous {
+			Some(prior)
+				if footer.is_some_and(|footer| footer.notice.is_some())
+					&& matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, .. }
+						if layout.follows_output(&self.timeline.native.entries, prior, turn_id)) =>
+				crate::ui_theme::PROCESS_CONTENT_GAP,
+			Some(prior) => match layout.plan.header(prior) {
+				Some(group) if group.final_index == index => crate::ui_theme::PROCESS_CONTENT_GAP,
+				Some(_) => ROW_GAP,
+				None =>
+					self.native_row_gap(&layout.work, &self.timeline.native.entries[prior], entry),
+			},
+			None => ROW_GAP,
+		}
+	}
+
+	fn process_history_row(
+		&self,
+		layout: &HistoryLayout<'_>,
+		index: usize,
+		group: &groups::Group,
+		footer: Option<TurnFooter<'_>>,
+		gap: f32,
+		cx: &mut Context<Self>,
+	) -> AnyElement {
+		let work = &layout.work;
+		let entry = &self.timeline.native.entries[index];
+		let empty_boundary =
+			matches!(entry.content, AgentTimelineContent::TurnBoundary { .. }) && footer.is_none();
+		let body = self.process_history_body(work, &layout.plan, group, cx);
+		let body = if group.scheduled_followup {
+			gpui::div()
+				.flex()
+				.flex_col()
+				.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+				.child(self.scheduled_followup_marker(work, &group.turn, entry, cx))
+				.child(body)
+		} else {
+			body
+		};
+
+		let body = if group.indices.contains(&index) || empty_boundary {
+			if self.timeline.native.completions.get(group).is_none()
+				&& self
+					.timeline
+					.native
+					.arrivals
+					.tool_batch(&self.timeline.native.entries[index..])
+					.is_some()
+			{
+				return self.native_timeline_row_with_content(
+					work,
+					entry,
+					body.into_any_element(),
+					gap,
+					cx,
+				);
+			}
+			body.into_any_element()
+		} else {
+			let answer = self.native_timeline_content(work, entry, false, footer, cx);
+			gpui::div()
+				.w_full()
+				.flex()
+				.flex_col()
+				.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
+				.child(body)
+				.child(answer)
+				.into_any_element()
+		};
+		gpui::div()
+			.mt(gpui::px(gap - ROW_GAP))
+			.child(self.native_scroll_row(work, entry, body, cx))
+			.into_any_element()
+	}
+
+	fn append_native_history_rows(
+		&self,
+		mut panel: Div,
+		work: &AgentWorkItemDto,
+		voice: &mut VoiceTimeline,
+		groups: &HistoryGroups,
+		cx: &mut Context<Self>,
+	) -> (Div, Option<&str>) {
+		let layout = self.history_layout(work, groups);
+		let plan = &layout.plan;
 		let mut hidden = Vec::new();
 		let mut previous = None;
-		let process_work = Rc::new(work.clone());
-		let follows_output = |prior, turn| {
-			follows_turn_output(&self.timeline.native.entries[prior], plan.header(prior), turn)
-		};
-		let deferred_notice = |index, previous: Option<usize>| {
-			let &DeferredTurnNotice { turn, notice, boundary } = notices.before.get(&index)?;
-			let metrics = boundary.and_then(|index| {
-				let entry = &self.timeline.native.entries[index];
-				TurnFooter::for_boundary(
-					&entry.content,
-					&groups.replied_turns,
-					&groups.voice_tail_turns,
-				)
-				.filter(|footer| footer.metrics)
-				.map(|_| entry)
-			});
-			Some(
-				self.deferred_turn_footer(work, turn, notice, metrics)
-					.when(previous.is_some_and(|prior| follows_output(prior, turn)), |row| {
-						row.mt(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP - ROW_GAP))
-					}),
-			)
+		let deferred_notice =
+			|index, previous| self.history_notice(&layout, groups, index, previous);
+		let flush_hidden = |hidden: &mut Vec<_>| {
+			(!hidden.is_empty()).then(|| {
+				self.native_history_spacer(work, mem::take(hidden), HistoryRows::Transcript)
+			})
 		};
 
 		for (index, entry) in self.timeline.native.entries.iter().enumerate() {
 			if let Some(notice) = deferred_notice(index, previous) {
-				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(
-						work,
-						mem::take(&mut hidden),
-						HistoryRows::Transcript,
-					));
-				}
+				panel = panel.children(flush_hidden(&mut hidden));
 				panel = panel.child(notice);
 				previous = None;
 			}
 			if let Some(rows) = voice.rows.remove(&(self.timeline.native.summary.len() + index)) {
-				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(
-						work,
-						mem::take(&mut hidden),
-						HistoryRows::Transcript,
-					));
-				}
+				panel = panel.children(flush_hidden(&mut hidden));
 				previous = None;
 				if matches!(&entry.content, AgentTimelineContent::Item { kind, text, attachments, .. }
 					if kind == "userMessage" && attachments.is_empty() && self.covered_voice_handoff(&work.id, text))
@@ -1439,7 +1543,7 @@ impl AgentSurface {
 				}
 				panel = panel.children(rows);
 			}
-			if let Some(group) = voice_headers.get(&index) {
+			if let Some(group) = layout.voice_headers.get(&index) {
 				let entry = &self.timeline.native.entries
 					[group.anchor_index(&self.timeline.native.entries)];
 
@@ -1449,13 +1553,7 @@ impl AgentSurface {
 				{
 					continue;
 				}
-				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(
-						work,
-						mem::take(&mut hidden),
-						HistoryRows::Transcript,
-					));
-				}
+				panel = panel.children(flush_hidden(&mut hidden));
 
 				let body = self.native_voice_group_body(work, group, entry, cx);
 
@@ -1465,7 +1563,7 @@ impl AgentSurface {
 				continue;
 			}
 
-			if voice_hidden.contains(&index)
+			if layout.voice_hidden.contains(&index)
 				|| self.empty_native_text_row(work, entry)
 				|| matches!(
 					&entry.content,
@@ -1474,7 +1572,7 @@ impl AgentSurface {
 				continue;
 			}
 			let header = plan.header(index);
-			let footer = if notices.physical.contains(&index) {
+			let footer = if layout.notices.physical.contains(&index) {
 				None
 			} else {
 				TurnFooter::for_boundary(
@@ -1490,91 +1588,27 @@ impl AgentSurface {
 			}
 			if header.is_none()
 				&& (plan.collapsed.contains(&index)
-					|| wait_hidden.contains(&index)
-					|| batch_hidden.contains(&index))
+					|| layout.wait_hidden.contains(&index)
+					|| layout.batch_hidden.contains(&index))
 			{
 				continue;
 			}
-			// Only a rendered neighbour can request a compact gap.
-			let gap = match previous.replace(index) {
-				Some(prior)
-					if footer.is_some_and(|footer| footer.notice.is_some())
-						&& matches!(&entry.content, AgentTimelineContent::TurnBoundary { turn_id, .. }
-						if follows_output(prior, turn_id)) =>
-					crate::ui_theme::PROCESS_CONTENT_GAP,
-				Some(prior) => match plan.header(prior) {
-					Some(group) if group.final_index == index =>
-						crate::ui_theme::PROCESS_CONTENT_GAP,
-					Some(_) => ROW_GAP,
-					None => self.native_row_gap(work, &self.timeline.native.entries[prior], entry),
-				},
-				None => ROW_GAP,
-			};
+			let gap = self.history_row_gap(&layout, index, previous.replace(index), footer);
 			if let Some(group) = header {
-				if !hidden.is_empty() {
-					panel = panel.child(self.native_history_spacer(
-						work,
-						mem::take(&mut hidden),
-						HistoryRows::Transcript,
-					));
-				}
+				panel = panel.children(flush_hidden(&mut hidden));
 
-				let body = self.process_history_body(&process_work, &plan, group, cx);
-				let body = if group.scheduled_followup {
-					gpui::div()
-						.flex()
-						.flex_col()
-						.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
-						.child(self.scheduled_followup_marker(work, &group.turn, entry, cx))
-						.child(body)
-				} else {
-					body
-				};
-
-				let body = if group.indices.contains(&index) || empty_boundary {
-					if self.timeline.native.completions.get(group).is_none()
-						&& self
-							.timeline
-							.native
-							.arrivals
-							.tool_batch(&self.timeline.native.entries[index..])
-							.is_some()
-					{
-						panel = panel.child(self.native_timeline_row_with_content(
-							work,
-							entry,
-							body.into_any_element(),
-							gap,
-							cx,
-						));
-						continue;
-					}
-					body.into_any_element()
-				} else {
-					let answer = self.native_timeline_content(work, entry, false, footer, cx);
-					gpui::div()
-						.w_full()
-						.flex()
-						.flex_col()
-						.gap(gpui::px(crate::ui_theme::PROCESS_CONTENT_GAP))
-						.child(body)
-						.child(answer)
-						.into_any_element()
-				};
-
-				panel = panel.child(
-					gpui::div()
-						.mt(gpui::px(gap - ROW_GAP))
-						.child(self.native_scroll_row(work, entry, body, cx)),
-				);
-
+				panel =
+					panel.child(self.process_history_row(&layout, index, group, footer, gap, cx));
 				continue;
 			}
 
-			let group_body = if let Some(batch) = batches.get(&index) {
+			let group_body = if let Some(batch) = layout.batches.get(&index) {
 				Some(self.tool_batch_body(work, index, *batch, cx))
 			} else {
-				waits.get(&index).map(|group| self.native_wait_group(work, group, entry, false, cx))
+				layout
+					.waits
+					.get(&index)
+					.map(|group| self.native_wait_group(work, group, entry, false, cx))
 			};
 			if group_body.is_none()
 				&& let Some(height) = self.native_offscreen_height(work, entry, None)
@@ -1584,13 +1618,7 @@ impl AgentSurface {
 				continue;
 			}
 
-			if !hidden.is_empty() {
-				panel = panel.child(self.native_history_spacer(
-					work,
-					mem::take(&mut hidden),
-					HistoryRows::Transcript,
-				));
-			}
+			panel = panel.children(flush_hidden(&mut hidden));
 
 			let body = group_body
 				.unwrap_or_else(|| self.native_timeline_content(work, entry, false, footer, cx));
@@ -1602,9 +1630,7 @@ impl AgentSurface {
 			.and_then(|i| groups::process_turn(&self.timeline.native.entries[i]));
 		(
 			panel
-				.when(!hidden.is_empty(), |panel| {
-					panel.child(self.native_history_spacer(work, hidden, HistoryRows::Transcript))
-				})
+				.children(flush_hidden(&mut hidden))
 				.children(deferred_notice(self.timeline.native.entries.len(), previous)),
 			last_process,
 		)
@@ -1866,7 +1892,7 @@ impl AgentSurface {
 		} else if older {
 			crate::frame_trace::startup_milestone("history-older-request");
 		} else {
-			crate::frame_trace::startup_once!("native-history-request");
+			crate::startup_once!("native-history-request");
 		}
 		let request = cx.background_executor().spawn(async move {
 			let runtime = Builder::new_current_thread().enable_all().build().ok()?;
@@ -1879,7 +1905,7 @@ impl AgentSurface {
 				))
 				.ok();
 			if !older {
-				crate::frame_trace::startup_once!("native-history-response");
+				crate::startup_once!("native-history-response");
 			}
 			result
 		});
@@ -1889,7 +1915,7 @@ impl AgentSurface {
 			if fill_viewport {
 				crate::frame_trace::startup_milestone("history-viewport-fill-received");
 			} else if !older {
-				crate::frame_trace::startup_once!("native-history-received");
+				crate::startup_once!("native-history-received");
 			}
 			let _ = surface.update(cx, |s, cx| {
 				if s.timeline.native.epoch != epoch {
@@ -2091,6 +2117,24 @@ struct HistoryGroups {
 	waits: BTreeMap<usize, waits::Group>,
 	replied_turns: BTreeSet<String>,
 	voice_tail_turns: BTreeSet<String>,
+}
+
+struct HistoryLayout<'a> {
+	work: Rc<AgentWorkItemDto>,
+	plan: Rc<groups::RenderPlan>,
+	notices: DeferredTurnNotices<'a>,
+	waits: BTreeMap<usize, &'a waits::Group>,
+	wait_hidden: BTreeSet<usize>,
+	batches: BTreeMap<usize, ToolBatch>,
+	batch_hidden: BTreeSet<usize>,
+	voice_headers: BTreeMap<usize, &'a Conversation>,
+	voice_hidden: BTreeSet<usize>,
+}
+
+impl HistoryLayout<'_> {
+	fn follows_output(&self, entries: &[AgentTimelineEntry], prior: usize, turn: &str) -> bool {
+		follows_turn_output(&entries[prior], self.plan.header(prior), turn)
+	}
 }
 
 #[derive(Default)]

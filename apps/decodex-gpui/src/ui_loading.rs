@@ -211,7 +211,7 @@ impl RenderOnce for Content {
 		};
 
 		if history && self.ready && opacity >= 0.5 {
-			crate::frame_trace::startup_once!("history-revealed");
+			crate::startup_once!("history-revealed");
 		}
 		if feedback.as_ref().is_some_and(|f| {
 			(f.pending && (!reduced || f.feedback == 0.)) || (!f.pending && f.content < 1.)

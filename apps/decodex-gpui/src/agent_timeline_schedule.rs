@@ -202,6 +202,53 @@ mod tests {
 		Stale,
 	}
 
+	fn scheduled_followup_page() -> AgentTimelinePage {
+		AgentTimelinePage {
+			scheduled_followup_turns: ["follow-up".into()].into(),
+			terminal_turns: Default::default(),
+			source_threads: [(1, "recorded-thread".into()), (2, "recorded-thread".into())].into(),
+			thread_id: "selected-thread".into(),
+			entries: vec![
+				AgentTimelineEntry {
+					position: 1,
+					content: AgentTimelineContent::Item {
+						collaboration: None,
+						phase: None,
+						turn_id: "follow-up".into(),
+						item_id: "step".into(),
+						kind: "reasoning".into(),
+						text: "A recorded action".into(),
+						truncated: false,
+						activity: None,
+						attachments: Vec::new(),
+					},
+				},
+				AgentTimelineEntry {
+					position: 2,
+					content: AgentTimelineContent::TurnBoundary {
+						started_at_micros: None,
+						turn_id: "follow-up".into(),
+						completed: true,
+						status: Some("failed".into()),
+						duration_ms: None,
+						usage_summary: None,
+						usage: None,
+						timing: None,
+						error: None,
+					},
+				},
+			],
+			next_cursor: None,
+			weather: Default::default(),
+			thread_token_total: None,
+			thread_token_breakdown: None,
+			thread_metrics: None,
+			safety_buffering_turn_id: None,
+			observed_activities: Vec::new(),
+			active_realtime_session_at_page_start: None,
+		}
+	}
+
 	fn exercise_scheduled_followup_marker(cx: &mut TestAppContext, lookup: Lookup) {
 		let (release, response) = oneshot::channel();
 		let (_root, profile, server) =
@@ -229,51 +276,7 @@ mod tests {
 					thread: "selected-thread".into(),
 					account: "account".into()
 				},
-				AgentTimelinePage {
-					scheduled_followup_turns: ["follow-up".into()].into(),
-					terminal_turns: Default::default(),
-					source_threads:
-						[(1, "recorded-thread".into()), (2, "recorded-thread".into())].into(),
-					thread_id: "selected-thread".into(),
-					entries: vec![
-						AgentTimelineEntry {
-							position: 1,
-							content: AgentTimelineContent::Item {
-								collaboration: None,
-								phase: None,
-								turn_id: "follow-up".into(),
-								item_id: "step".into(),
-								kind: "reasoning".into(),
-								text: "A recorded action".into(),
-								truncated: false,
-								activity: None,
-								attachments: Vec::new(),
-							},
-						},
-						AgentTimelineEntry {
-							position: 2,
-							content: AgentTimelineContent::TurnBoundary {
-								started_at_micros: None,
-								turn_id: "follow-up".into(),
-								completed: true,
-								status: Some("failed".into()),
-								duration_ms: None,
-								usage_summary: None,
-								usage: None,
-								timing: None,
-								error: None,
-							},
-						},
-					],
-					next_cursor: None,
-					weather: Default::default(),
-					thread_token_total: None,
-					thread_token_breakdown: None,
-					thread_metrics: None,
-					safety_buffering_turn_id: None,
-					observed_activities: Vec::new(),
-					active_realtime_session_at_page_start: None,
-				},
+				scheduled_followup_page(),
 			));
 			cx.notify();
 			(work, surface.navigation_location())

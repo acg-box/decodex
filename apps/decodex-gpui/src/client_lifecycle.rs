@@ -1216,7 +1216,7 @@ impl ClientLifecycle {
 
 	fn set_view(&mut self, view: ConnectionView) {
 		if let ConnectionView::Online { generation, .. } = view {
-			crate::frame_trace::startup_once!("service-online");
+			crate::startup_once!("service-online");
 			if let Some(callback) = self.first_online.take() {
 				callback(generation);
 			}

@@ -15,7 +15,7 @@ use crate::{
 	ui_theme::{
 		self,
 		material::Surface,
-		native_material_panel::{self, InlineMaterial, MaterialPanel},
+		native_material_panel::{self, MaterialPanel, inline::InlineMaterial},
 	},
 };
 

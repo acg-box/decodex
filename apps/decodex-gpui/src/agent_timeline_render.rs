@@ -2376,38 +2376,9 @@ phase: None,
 		visual.update(crate::ui_frame::draw_current_frame);
 	}
 
-	#[gpui::test]
-	fn native_messages_and_promotions_render_with_distinct_provider_identities(
-		cx: &mut gpui::TestAppContext,
-	) {
+	fn assert_turn_metrics_hover(visual: &mut gpui::VisualTestContext) {
 		let dwell = crate::ui_motion::HOVER_OPEN_DELAY;
 		let tick = std::time::Duration::from_millis(1);
-		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
-
-		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_400.)));
-
-		let selectors = surface.update(visual, prepare_rendered_history);
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		// Settle the workspace's sidebar entrance before measuring the footer.
-		thread::sleep(std::time::Duration::from_millis(240));
-
-		visual.update(crate::ui_frame::draw_current_frame);
-
-		let bounds = selectors
-			.into_iter()
-			.map(|selector| {
-				visual
-					.debug_bounds(Box::leak(selector.clone().into_boxed_str()))
-					.unwrap_or_else(|| panic!("missing {selector}"))
-			})
-			.collect::<Vec<_>>();
-
-		assert!(bounds.iter().all(|bounds| bounds.size.height > gpui::px(0.)));
-		assert!(bounds.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
-		assert!(visual.debug_bounds("native-turn-usage").is_none());
-
 		let details = visual.debug_bounds("turn-metrics-hover").expect("compact details control");
 
 		visual.simulate_mouse_move(details.center(), gpui::MouseButton::Left, Default::default());
@@ -2501,6 +2472,39 @@ phase: None,
 		);
 
 		assert_eq!(details, visual.debug_bounds("turn-metrics-hover").unwrap());
+	}
+
+	#[gpui::test]
+	fn native_messages_and_promotions_render_with_distinct_provider_identities(
+		cx: &mut gpui::TestAppContext,
+	) {
+		let (surface, visual) = cx.add_window_view(|_, cx| AgentSurface::new(cx));
+
+		visual.simulate_resize(gpui::size(gpui::px(1_400.), gpui::px(1_400.)));
+
+		let selectors = surface.update(visual, prepare_rendered_history);
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		// Settle the workspace's sidebar entrance before measuring the footer.
+		thread::sleep(std::time::Duration::from_millis(240));
+
+		visual.update(crate::ui_frame::draw_current_frame);
+
+		let bounds = selectors
+			.into_iter()
+			.map(|selector| {
+				visual
+					.debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+					.unwrap_or_else(|| panic!("missing {selector}"))
+			})
+			.collect::<Vec<_>>();
+
+		assert!(bounds.iter().all(|bounds| bounds.size.height > gpui::px(0.)));
+		assert!(bounds.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
+		assert!(visual.debug_bounds("native-turn-usage").is_none());
+
+		assert_turn_metrics_hover(visual);
 		assert!(visual.debug_bounds("native-plan-content").is_some());
 		assert!(visual.debug_bounds("native-promotion-content").is_some());
 		assert!(visual.debug_bounds("native-reasoning-summary").is_some());
