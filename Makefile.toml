@@ -118,6 +118,11 @@ command      = "npm"
 cwd          = "site"
 dependencies = ["audit-node-lock"]
 
+[tasks.install]
+args        = ["-B", "-m", "scripts.macos.install_decodex_app"]
+command     = "python3"
+description = "Build, install and restart Decodex on this Mac when the service is idle."
+
 # Prepare the fixed development commit once, or import an explicitly supplied qualified runtime.
 [tasks.prepare-codex]
 args    = ["--experimental-strip-types", "scripts/macos/prepare_codex.mts"]
@@ -235,6 +240,7 @@ args = [
 	"tests/scripts/test_audit_node_lock.py",
 	"tests/scripts/test_cli_diagnostics_runner.py",
 	"tests/scripts/test_gate_contract.py",
+	"tests/scripts/test_install_decodex_app.py",
 	"tests/scripts/test_vstyle_audit.py",
 ]
 command = "python3"

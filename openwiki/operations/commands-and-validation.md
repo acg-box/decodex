@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-19T14:40:20.365Z
+    at: 2026-12-19T16:00:01.409Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -147,6 +147,10 @@ sources:
     resource: repo://scripts/macos/build_codex_source.test.mts
   - id: openwiki-source-8341ffcf9eaf781ab2d51b69
     resource: repo://scripts/macos/compile_decodex_app_icon.sh
+  - id: openwiki-source-73a7a799f8d3a33a42328576
+    resource: repo://scripts/macos/install_decodex_app_cli.py
+  - id: openwiki-source-e923f53df83917c7b5f1f895
+    resource: repo://scripts/macos/install_decodex_app.py
   - id: openwiki-source-58e225584250806d8658ea09
     resource: repo://scripts/macos/prepare_codex.mts
   - id: openwiki-source-90e2e66c4c17531650b4f54e
@@ -163,7 +167,9 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-19T14:40:20.365Z" }
+  - id: openwiki-source-1e980c12d6994c7aacbf3388
+    resource: repo://tests/scripts/test_install_decodex_app.py
+generated: { by: "codex", at: "2026-12-19T16:00:01.409Z" }
 ---
 
 
@@ -542,6 +548,14 @@ cargo +stable test --locked -p decodex-components
 ```
 
 The ignored tests in `tests/official_release.rs` download real official packages into a temporary store. The ignored development test requires `DECODEX_TEST_DEVELOPMENT_RUNTIME` to identify the qualified package. These tests cover failed downloads, wrong commits and hashes, offline reuse, failed import preservation and explicit cache recovery without installing the app. The development fixture checks that ordinary `ensure` rejects damaged CLI, schema and helper files. It then calls `reinstall` to restore the verified package from the local archive and checks that other versions remain available.
+
+## Install the macOS app locally
+
+From the repository root at the revision you want to use, run `cargo make install` as your normal macOS user. The command prepares the pinned Codex component, builds and signs the development app, installs it at `/Applications/Decodex.app` and starts the app and its local service. It checks that the service is ready and links `~/.local/bin/decodex` to the bundled CLI. To build a package only, use `scripts/macos/stage_decodex_app.sh`.
+
+Use the signing identity and team configured for staging. You can set `DECODEX_APP_SIGN_IDENTITY` and `DECODEX_APP_SIGN_TEAM_IDENTIFIER` for your Mac. Resolve any conflict with a standalone CLI or LaunchAgent before installation.
+
+If work is active or its status is uncertain, let it finish and retry. The installer checks again after the app quits. If the old service has already exited, installation can continue. If startup fails after an update, the installer tries to restore the previous app. If it cannot safely restore the app, it prints the location of the previous copy.
 
 ## Diagnostics and macOS packaging
 
