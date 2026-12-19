@@ -103,6 +103,7 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.as_str()
 			.filter(|id| !id.is_empty() && !decodex_core::contains_credential_material(id))
 			.map(|id| id.chars().filter(|c| !c.is_control()).take(160).collect()),
+		mcp_progress: None,
 		read_only_hint: if kind == "mcpToolCall" { item["readOnlyHint"].as_bool() } else { None },
 		native_timestamp_ms: if completed { end } else { start },
 		duration_ms: completed
@@ -176,6 +177,9 @@ fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static 
 		"imageView" => "Viewing image",
 		"imageGeneration" if image_generation::is_quota_failure(item) =>
 			"Image generation limit reached",
+		"imageGeneration" if completed && image_generation::inline_only(item) =>
+			"Image available in chat only",
+		"imageGeneration" if completed && item["status"] == "completed" => "Generated image",
 		"imageGeneration" => "Generating image",
 		_ => return None,
 	})
@@ -185,6 +189,22 @@ fn activity_label(item: &Value, kind: &str, completed: bool) -> Option<&'static 
 mod tests {
 
 	use crate::agent::activity;
+
+	#[test]
+	fn inline_image_without_a_save_receipt_does_not_claim_a_local_file() {
+		let mut params = serde_json::json!({"turnId":"t","item":{"id":"i","type":"imageGeneration","status":"completed","result":"iVBORw0KGgo="}});
+
+		assert_eq!(activity::project(&params, true).unwrap().label, "Image available in chat only");
+		assert_eq!(activity::project(&params, false).unwrap().label, "Generating image");
+
+		for key in ["savedPath", "savedPathUri", "savedPathDisplay", "fileId"] {
+			params["item"][key] = "executor-reference".into();
+
+			assert_eq!(activity::project(&params, true).unwrap().label, "Generated image");
+
+			params["item"][key] = serde_json::Value::Null;
+		}
+	}
 
 	#[test]
 	fn command_disclosure_counts_only_native_retained_output() {

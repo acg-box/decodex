@@ -44,6 +44,7 @@ impl Render for DetailView {
 					label: "Patch".into(),
 					detail: String::new(),
 					plugin_id: None,
+					mcp_progress: None,
 					read_only_hint: None,
 					native_timestamp_ms: None,
 					duration_ms: None,

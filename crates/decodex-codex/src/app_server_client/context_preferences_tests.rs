@@ -4,6 +4,57 @@ use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use crate::app_server_client::{AppServerClient, context_preferences};
 
 #[test]
+fn image_storage_resolves_the_exact_winning_layer_when_tools_omits_the_leaf() {
+	let mut read = serde_json::json!({
+		"config":{"tools":{"web_search":null}},
+		"origins":{"tools.image_generation.storage":{"name":{"type":"project"},"version":"p"}},
+		"layers":[
+			{"name":{"type":"user"},"version":"u","config":{"tools":{"image_generation":{"storage":"workspace"}}}},
+			{"name":{"type":"project"},"version":"p","config":{"tools":{"image_generation":{"storage":"codex_home"}}}}
+		]
+	});
+
+	assert_eq!(context_preferences::effective_image_storage(&read), Some(Some(false)));
+
+	read["layers"][1]["version"] = "other".into();
+
+	assert_eq!(context_preferences::effective_image_storage(&read), None);
+}
+
+#[test]
+fn image_storage_accepts_only_known_destinations_and_a_single_versioned_edit() {
+	let mut edit = serde_json::json!({"filePath":"/home/config.toml","expectedVersion":"v1","reloadUserConfig":false,"edits":[{"keyPath":"tools.image_generation.storage","value":"workspace","mergeStrategy":"replace"}]});
+
+	for (value, expected) in
+		[("workspace", Some(true)), ("codex_home", Some(false)), ("other", None)]
+	{
+		let config = serde_json::json!({"tools":{"image_generation":{"storage":value}}});
+
+		edit["edits"][0]["value"] = value.into();
+
+		assert_eq!(context_preferences::image_storage(&config), expected.map(Some));
+		assert_eq!(context_preferences::is_context_preference_write(&edit), expected.is_some());
+	}
+
+	assert_eq!(context_preferences::image_storage(&serde_json::json!({})), Some(None));
+	assert_eq!(
+		context_preferences::image_storage(
+			&serde_json::json!({"tools":{"image_generation":false}})
+		),
+		None
+	);
+
+	edit["edits"][0]["value"] = true.into();
+
+	assert!(!context_preferences::is_context_preference_write(&edit));
+
+	edit["edits"][0]["value"] = "workspace".into();
+	edit["edits"][0]["keyPath"] = "tools.image_generation".into();
+
+	assert!(!context_preferences::is_context_preference_write(&edit));
+}
+
+#[test]
 fn mcp_startup_projects_only_known_user_servers_and_never_credentials() {
 	let user = serde_json::json!({
 		"docs.v2":{"url":"http://localhost","bearer_token":"synthetic-secret"},

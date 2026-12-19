@@ -537,6 +537,7 @@ mod tests {
 					label: "Searching the web for a long query with several terms".into(),
 					detail: String::new(),
 					plugin_id: None,
+					mcp_progress: None,
 					read_only_hint: None,
 					native_timestamp_ms: None,
 					duration_ms: Some(12_345),

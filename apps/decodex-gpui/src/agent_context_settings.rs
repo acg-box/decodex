@@ -397,15 +397,14 @@ impl AgentSurface {
 			owner.codex_thread_id = Some("context-fixture".into());
 		}
 
-		let mut preferences: Vec<_> =
-			[AgentContextFeature::AsyncCompaction, AgentContextFeature::RetainClientToolOutputs]
-				.into_iter()
-				.map(|feature| AgentContextPreference {
-					feature,
-					effective: false,
-					preference: None,
-				})
-				.collect();
+		let mut preferences: Vec<_> = [
+			AgentContextFeature::AsyncCompaction,
+			AgentContextFeature::RetainClientToolOutputs,
+			AgentContextFeature::WorkspaceImages,
+		]
+		.into_iter()
+		.map(|feature| AgentContextPreference { feature, effective: false, preference: None })
+		.collect();
 
 		preferences.extend(
 			["xcode", "node_repl", "computer-use", "openwiki", "brave"].into_iter().map(|server| {
@@ -481,6 +480,7 @@ fn feature_key(feature: &AgentContextFeature) -> String {
 	match feature {
 		AgentContextFeature::AsyncCompaction => "async".into(),
 		AgentContextFeature::RetainClientToolOutputs => "retain".into(),
+		AgentContextFeature::WorkspaceImages => "images".into(),
 		AgentContextFeature::McpCatalogStartup { server } => format!("mcp-{}", server.as_str()),
 	}
 }
@@ -488,6 +488,8 @@ fn feature_label(feature: &AgentContextFeature) -> String {
 	match feature {
 		AgentContextFeature::AsyncCompaction => "Background compaction".into(),
 		AgentContextFeature::RetainClientToolOutputs => "Retain marked tool outputs".into(),
+		AgentContextFeature::WorkspaceImages =>
+			"Save generated images in the working folder".into(),
 		AgentContextFeature::McpCatalogStartup { server } => server.as_str().into(),
 	}
 }
@@ -497,6 +499,8 @@ fn feature_detail(feature: &AgentContextFeature) -> &'static str {
 			"Experimental. Prepare a summary before context fills. May use extra quota.",
 		AgentContextFeature::RetainClientToolOutputs =>
 			"Experimental. Keep client-marked outputs after compaction, within Codex limits.",
+		AgentContextFeature::WorkspaceImages =>
+			"Save in generated_images where the agent runs. This can add files to your project. In read-only folders, images stay in chat. Turn off to use the Codex folder.",
 		AgentContextFeature::McpCatalogStartup { .. } => "",
 	}
 }

@@ -1021,6 +1021,18 @@ impl AgentSurface {
 			collaboration.as_ref(),
 			self.native_agents.lists.get(&work.id).map(Vec::as_slice).unwrap_or_default(),
 		);
+		let show_detail = !native
+			&& activity.status != "unreported"
+			&& !activity.detail.is_empty()
+			&& activity.detail != label;
+		let label = with_live_progress(
+			activity,
+			label,
+			work.active_turn_id.as_deref(),
+			activity.mcp_progress.is_some()
+				&& self.read_connection_ready()
+				&& !self.current_turn_completed(work),
+		);
 		let detail = native.then(|| self.activity_detail_control(work, activity)).flatten();
 		let expanded = detail.as_ref().is_some_and(|(_, key)| {
 			self.activity_detail.value.as_ref().is_some_and(|(current, _)| current == key)
@@ -1058,16 +1070,13 @@ impl AgentSurface {
 					.text_color(ui_theme::rgb(BODY))
 					.child(label),
 			)
-			.when(
-				!native && activity.status != "unreported" && !activity.detail.is_empty(),
-				|row| {
-					row.child(
-						gpui::div()
-							.text_size(typography::text_size(CAPTION_SIZE))
-							.child(activity.detail.clone()),
-					)
-				},
-			)
+			.when(show_detail, |row| {
+				row.child(
+					gpui::div()
+						.text_size(typography::text_size(CAPTION_SIZE))
+						.child(activity.detail.clone()),
+				)
+			})
 			.when_some((kind == "sleep").then(|| waits::timing(activity)).flatten(), |d, time| {
 				d.child(time)
 			})
@@ -1269,6 +1278,24 @@ pub(super) fn attachment_caption(attachment: &AgentTimelineAttachment) -> String
 	};
 
 	if attachment.label == kind { kind.into() } else { format!("{kind}: {}", attachment.label) }
+}
+
+fn with_live_progress(
+	activity: &AgentActivityDto,
+	label: String,
+	turn: Option<&str>,
+	live: bool,
+) -> String {
+	if live
+		&& activity.kind == "mcpToolCall"
+		&& activity.status == "running"
+		&& turn == Some(activity.turn_id.as_str())
+		&& let Some(progress) = &activity.mcp_progress
+	{
+		return format!("{label} ({progress})");
+	}
+
+	label
 }
 
 /// Use source identities for names; keep unknown tool names available verbatim.
@@ -1659,7 +1686,38 @@ mod tests {
 
 		assert_eq!(super::activity_label(&activity, None, &[]), "docs/search");
 
+		activity.kind = "mcpToolCall".into();
+		activity.status = "running".into();
+		activity.mcp_progress = Some("Scanning 12 of 30 partitions".into());
+
+		let render = |turn, live| {
+			super::with_live_progress(
+				&activity,
+				super::activity_label(&activity, None, &[]),
+				turn,
+				live,
+			)
+		};
+
+		assert_eq!(
+			render(Some(&activity.turn_id), true),
+			"docs/search (Scanning 12 of 30 partitions)"
+		);
+		assert_eq!(render(Some(&activity.turn_id), false), "docs/search");
+		assert_eq!(render(Some("other"), true), "docs/search");
+
+		activity.status = "failed".into();
 		activity.label = "Sign-in required".into();
+
+		assert_eq!(
+			super::with_live_progress(
+				&activity,
+				activity.label.clone(),
+				Some(&activity.turn_id),
+				true
+			),
+			"Sign-in required"
+		);
 
 		assert_eq!(super::activity_label(&activity, None, &[]), "Sign-in required");
 	}

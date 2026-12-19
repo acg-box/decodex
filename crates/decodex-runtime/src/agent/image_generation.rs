@@ -1,6 +1,15 @@
-//! Image-only native quota feedback, separate from conversation capacity and account routing.
+//! Image storage and quota feedback from native generation results.
 use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+pub(crate) fn inline_only(item: &Value) -> bool {
+	item["type"] == "imageGeneration"
+		&& item["status"] == "completed"
+		&& item["result"].as_str().is_some_and(|data| !data.is_empty())
+		&& ["fileId", "savedPath", "savedPathUri", "savedPathDisplay"]
+			.iter()
+			.all(|key| item[key].is_null())
+}
 
 pub(super) fn is_quota_failure(item: &Value) -> bool {
 	item["type"] == "imageGeneration"

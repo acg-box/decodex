@@ -130,6 +130,9 @@ pub struct AgentActivityDto {
 	/// Native plugin attribution; this does not grant tool permissions.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub plugin_id: Option<String>,
+	/// Live MCP status from the active connection. Never completion or history evidence.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub mcp_progress: Option<String>,
 	/// Advisory MCP annotation, not an enforced sandbox or permission guarantee.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub read_only_hint: Option<bool>,

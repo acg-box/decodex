@@ -258,6 +258,7 @@ mod tests {
 					detail: "Up to 60s".into(),
 					duration_ms: Some(60_002),
 					plugin_id: None,
+					mcp_progress: None,
 					read_only_hint: None,
 					native_timestamp_ms: None,
 				}),

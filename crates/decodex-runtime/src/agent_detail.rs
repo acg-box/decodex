@@ -183,7 +183,16 @@ fn project_text(history: &Value, thread: &str, turn: &str, item: &str) -> Option
 		"imageGeneration" => {
 			parts.push(format!("Image generation: {}", item["status"].as_str()?));
 
-			if let Some(detail) = image_generation::quota_detail(item) {
+			if image_generation::inline_only(item) {
+				parts.push("The image is available in chat. Codex reported no saved file.".into());
+			} else if item["status"] == "completed"
+				&& let Some(path) =
+					item["savedPathDisplay"].as_str().or_else(|| item["savedPath"].as_str())
+				&& !path.is_empty()
+				&& !path.chars().any(char::is_control)
+			{
+				parts.push(format!("Saved in the execution environment at {path}"));
+			} else if let Some(detail) = image_generation::quota_detail(item) {
 				parts.push(detail);
 			}
 		},
@@ -377,6 +386,26 @@ mod tests {
 		agent_usage_estimate::{Source, SourceKey},
 	};
 	use decodex_core::{AccountId, ProcessGenerationId};
+
+	#[test]
+	fn generated_image_details_distinguish_executor_paths_from_inline_results() {
+		let item = serde_json::json!({"id":"image","type":"imageGeneration","status":"completed","result":"PRIVATE_BYTES"});
+		let mut history =
+			serde_json::json!({"thread":{"id":"thread","turns":[{"id":"turn","items":[item]}]}});
+		let detail = |history: &Value| {
+			agent_detail::project_text(history, "thread", "turn", "image").unwrap()
+		};
+
+		assert!(detail(&history).contains("no saved file"));
+
+		history["thread"]["turns"][0]["items"][0]["savedPathDisplay"] =
+			r"C:\project\generated_images\vase.png".into();
+
+		let saved = detail(&history);
+
+		assert!(saved.contains(r"execution environment at C:\project\generated_images\vase.png"));
+		assert!(!saved.contains("PRIVATE_BYTES") && !saved.contains("no saved file"));
+	}
 
 	#[test]
 	fn image_quota_is_visible_in_timeline_and_exact_activity_details() {
