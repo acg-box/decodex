@@ -40,12 +40,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-99e1051d423378c9417d6a88
-    resource: repo://automations/upstream/checkpoint.mts
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -54,8 +50,6 @@ sources:
     resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
-  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
-    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-091210eb4586f0ba4c9d751d
     resource: repo://crates/decodex-account-login/src/system_proxy.rs
   - id: openwiki-source-b1948e1beb6e361503aa2db1
@@ -304,10 +298,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T15:43:14.209Z" }
+generated: { by: "codex", at: "2026-12-19T20:32:55.731Z" }
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T15:43:14.209Z
+  - by: openwiki/0.10.1
+    at: 2026-12-19T20:32:55.731Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -337,7 +331,7 @@ Workflow-only maintenance uses the checkpoint and portfolio checks in `cargo +st
 
 Use the [source review](../../automations/upstream/current-review.json) to find the last reviewed upstream commit. The [development lock](../../codex-runtime.lock.json) identifies the source of the selected component. Review can advance beyond that source when the changes require no repair to a retained consumer.
 
-For the exact CLI, helpers, schema, executed tests and limits, read the [component qualification](../../automations/upstream/qualification.json). Its `source_validation.per_pull_request` link opens the review used for that qualification, even after the daily review advances. Delivery and installed acceptance have separate receipts.
+Read the [component qualification](../../automations/upstream/qualification.json) for the Decodex revision, signed CLI and helper hashes, generated schema, executed checks and limits. Compare its upstream source with the end of the [source review](../../automations/upstream/current-review.json). If the review has advanced, use Git history to open both records at the revision that selected the runtime. Check delivery and installed acceptance separately.
 
 The [macOS source builder](../../scripts/macos/build_codex_source.mts) uses the sandboxed V8 archive and Rust binding for the version that Codex locks. It checks both files against the upstream checksums before it builds the Code Mode host. The [builder test](../../scripts/macos/build_codex_source.test.mts) covers cache repair, a missing checksum and a download with an incorrect checksum.
 
@@ -397,7 +391,7 @@ The `installed_hook_settings_read_inherited_hooks_in_linked_worktree` fixture us
 
 The prompt-edit socket test selects an approvals reviewer, reverts the last turn of a paginated conversation, and checks the reviewer and restored draft. It resolves relative media paths from the conversation’s working directory. The signed CLI runs with a fixed policy. The [historical source test](https://github.com/acg-box/decodex/blob/7203631df0565accfadb7df01a333245dc920888/automations/upstream/qualification.json#prompt_revert) changed the reviewer allowlist during runtime replacement. See the [prompt-revert qualification](../../automations/upstream/qualification.json#prompt_revert).
 
-The provider-refusal follow-up resolves [the former compatibility blocker](https://github.com/acg-box/decodex/issues/2575) through the supported native fork. The original cohort remains historical evidence; it is not a freshly rerun matrix. The runtime lock selects the candidate only after the affected native consumer and component checks pass. When a required check fails, the lock keeps the previously qualified runtime and source review can advance independently. Earlier cohort results remain historical and are not counted as passes on a newer artifact. The current source-review record covers every commit through its fixed target. HumanCommand support is [user-deferred](https://github.com/acg-box/decodex/issues/2585), unsupported and unadvertised. Earlier worker-permission reload source tests retain their original source and helper limits. Read the current qualification for actual executions. Source tests are separate from signed production-artifact tests; no broad upstream suite is a daily gate.
+The supported native fork resolved [the provider recovery issue](https://github.com/acg-box/decodex/issues/2575). Keep the previous runtime when a required consumer or component check fails. Source review can continue independently. Earlier worker-permission tests apply only to their original source and helpers. Check the current qualification for tests that ran with the signed production artifact. The user [deferred HumanCommand support](https://github.com/acg-box/decodex/issues/2585). Decodex excludes this managed checkpoint from its advertised capabilities.
 
 The retired Codex startup-configuration diagnostic is absent from the current router. Its earlier execution remains historical proof. Valid named-permission defaults and an owned Recap working directory repair fixture admission without weakening existing behavior assertions. The exact-artifact development cache test also corrupts the required standalone executor, checks that ordinary preparation rejects it, and restores it through explicit reinstallation.
 
