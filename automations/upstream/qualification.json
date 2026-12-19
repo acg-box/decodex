@@ -1296,8 +1296,8 @@
     "scope": "Historical only. No separate execution of this group for this candidate."
   },
   "progress_and_image_storage": {
-    "scope": "User-approved follow-up to review entries 12 and 24. The source review baseline and original qualification stay unchanged.",
-    "source": "https://github.com/acg-box/decodex/commit/629e8a4e46e2ab600a8292ab30310d279f699449",
+    "scope": "Retained MCP progress and image delivery after removal of the destination switch. Native storage and Agent delivery are separate.",
+    "source": "https://github.com/acg-box/decodex/commit/6ee57a659248f46de5255e0a1eb1d577e5f354da",
     "runtime": "Use artifact and schema_identity in this file. Rechecked the launcher, four signed components and all 501 generated schema documents.",
     "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "build_commands": [
@@ -1306,18 +1306,17 @@
     ],
     "environment": "Use default features with CARGO_INCREMENTAL=0, CARGO_PROFILE_DEV_DEBUG=0 and CARGO_PROFILE_TEST_DEBUG=0. Use a disposable HOME, TMPDIR and CODEX_HOME for each case. Set DECODEX_TEST_CODEX_BINARY and DECODEX_NATIVE_BINARY to the signed bin/codex launcher and DECODEX_TEST_CODEX_EXEC_SERVER to bin/codex-exec-server.",
     "entrypoint": "List each compiled target with --list --format terse and also with --ignored. Require one match per selector. Run --exact <selector> --nocapture --test-threads=1. Append --ignored for the opt-in cases.",
-    "registered": 65,
-    "executed": 65,
-    "passed": 65,
+    "registered": 64,
+    "executed": 64,
+    "passed": 64,
     "failed": 0,
     "unmatched_selectors": [],
     "targets": {
       "decodex-gpui": {
-        "test_executable_sha256": "59f86e01441be6a5fad9d443942a56c9f91ef817e29f932385eb2a9f0cceaf28",
+        "test_executable_sha256": "950d4f902fe4cb9640711a8aee7d41cd47e7fcd893e3aed64660bf0de653b758",
         "selectors": [
           "shell::agent_surface::context_settings::tests::context_picker_sends_once_then_reads_effective_override_after_lost_reply",
           "shell::agent_surface::context_settings::tests::global_settings_mcp_switch_sends_only_its_reviewed_server",
-          "shell::agent_surface::context_settings::tests::image_storage_switch_reads_back_override_after_lost_reply",
           "shell::agent_surface::context_settings::tests::native_defaults_disclosure_tracks_servers_without_dispatching",
           "shell::agent_surface::native_timeline::groups::tests::observed_commands_stay_in_the_finished_process_until_native_history_contains_them",
           "shell::agent_surface::native_timeline::render::tests::activity_labels_name_agents_and_actions_without_masking_errors_or_unknown_tools"
@@ -1325,11 +1324,9 @@
         "opt_in_selectors": []
       },
       "decodex_codex": {
-        "test_executable_sha256": "54d1b15465680a78db7ccdf40f4d2439f1b9df4cd41f9c8af376a8b3874be2e6",
+        "test_executable_sha256": "ab2bb401167a92791ab236cb8e0aa8b274e464380d3042a6c28086defed92fde",
         "selectors": [
           "app_server_client::context_preferences::tests::context_write_admits_only_a_versioned_boolean_preference",
-          "app_server_client::context_preferences::tests::image_storage_accepts_only_known_destinations_and_a_single_versioned_edit",
-          "app_server_client::context_preferences::tests::image_storage_resolves_the_exact_winning_layer_when_tools_omits_the_leaf",
           "app_server_client::context_preferences::tests::mcp_startup_projects_only_known_user_servers_and_never_credentials",
           "app_server_client::context_preferences::tests::mcp_startup_write_changes_only_a_quoted_server_readiness_leaf",
           "app_server_client::context_preferences::tests::omitted_context_preferences_use_native_defaults_and_preserve_overrides",
@@ -1342,7 +1339,7 @@
         "opt_in_selectors": []
       },
       "decodex_protocol": {
-        "test_executable_sha256": "4fc0c55be9c7d15e1b882cb79a89c5089c8396e27622de6dc043bd0ec52aab00",
+        "test_executable_sha256": "76e22ae4f1b8bfc105db6e52342942cca73a3ed7cfdf4f15c955af19701f36ca",
         "selectors": [
           "agent_timeline::tests::assistant_source_threads_survive_the_tagged_timeline_wire_result",
           "tests::negotiation_accepts_only_the_current_major_and_minor"
@@ -1350,8 +1347,9 @@
         "opt_in_selectors": []
       },
       "decodex_runtime": {
-        "test_executable_sha256": "70cc2df3c0beedd843c4a3476a8192828735cce9434cf9292384ae444cf07a4e",
+        "test_executable_sha256": "53e2af13d4db4c2c08bc3d3119ba25c5b4cfeded4f20979b2c34235e41904eb4",
         "selectors": [
+          "account_launch::agent_process::tests::context_controls_cannot_change_native_image_storage",
           "account_launch::agent_process::tests::ordinary_text_preserves_json_escapes",
           "account_launch::agent_process::tests::refresh_callback_is_consumed_privately_before_event_conversion",
           "account_launch::process::tests::stdout_progress_bursts_leave_room_for_requests_and_completion",
@@ -1367,6 +1365,7 @@
           "agent::activity::tests::tool_projection_excludes_arguments_and_output",
           "agent::activity::tests::web_action_labels_do_not_expose_raw_parameters",
           "agent::image_generation::tests::image_quota_feedback_preserves_reset_without_classifying_other_failures",
+          "agent::tests::personal_assistant_tools_and_instructions_are_not_given_to_project_agents",
           "agent::timeline::attachments::tests::bounds_unknown_parts_and_generated_images_are_explicit",
           "agent::timeline::attachments::tests::dynamic_tool_media_preserves_native_indices_and_never_copies_payloads",
           "agent::timeline::attachments::tests::mcp_media_and_resources_are_described_without_raw_tool_output",
@@ -1388,7 +1387,6 @@
           "agent::timeline::tests::mcp_failures_prefer_measured_execution_then_exact_call_lifecycle",
           "agent_context_settings::tests::context_settings_bind_source_version_and_report_uncertain_readback",
           "agent_context_settings::tests::mcp_startup_preference_uses_the_reviewed_server_and_reports_an_override",
-          "agent_context_settings::tests::workspace_images_write_one_reviewed_leaf_and_preserve_project_override",
           "agent_detail::tests::generated_image_details_distinguish_executor_paths_from_inline_results",
           "agent_detail::tests::image_quota_is_visible_in_timeline_and_exact_activity_details"
         ],
@@ -1396,47 +1394,57 @@
           "account_launch::agent_process::native_tests::context::installed_native_stream_disconnect_recovers_the_same_turn_without_resending",
           "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
           "account_launch::agent_process::native_tests::file_image::installed_native_file_images_survive_cold_history",
-          "account_launch::agent_process::native_tests::image_storage::native_image_storage_respects_the_working_folder_and_read_only_denial",
+          "account_launch::agent_process::native_tests::image_storage::native_image_storage_follows_codex_defaults_and_existing_configuration",
           "account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
           "account_launch::agent_process::native_tests::mcp_progress::native_task_progress_updates_the_original_row_until_completion",
+          "account_launch::agent_process::native_tests::skills::installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
           "account_launch::process::context_preferences_native_tests::installed_native_context_preferences_share_config_and_preserve_thresholds"
         ]
       }
     },
     "fixture_source_sha256": {
-      "apps/decodex-gpui/src/agent_context_settings_wire_tests.rs": "a816bc2889f3a905d2160802000de6023b04a75dd73a3a7279431a6ec348d3bc",
+      "apps/decodex-gpui/src/agent_context_settings_wire_tests.rs": "70985af9c7781ac1e299f1ec17fe30fb503e071eb211ab0222217fdac1334b05",
       "apps/decodex-gpui/src/agent_timeline_groups.rs": "7b4e6a02ca42badaf4ea392694d10f89989a6ca7138c241bd535611588856359",
       "apps/decodex-gpui/src/agent_timeline_render.rs": "8de74266880829c3a69d9dcd39aab363e4a8709408d1dafe5d1e83008e497ec7",
       "crates/decodex-codex/src/app_server_client.rs": "468c6cec2f203b2feac8cf1f2834a0310d59c135f14c3aea1c935d6c889acf6f",
-      "crates/decodex-codex/src/app_server_client/context_preferences_tests.rs": "4339accd0fd067c19a0ce4d92c4c55c84acea647492709543472febc2cd52b08",
+      "crates/decodex-codex/src/app_server_client/context_preferences_tests.rs": "e55b281a5f4a6283fc7f981338238813f929a73c22c316902f8bd66876539b9f",
       "crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs": "08556a7ccc8923959093c2a456686f5d362afd843fdb3ea3b73b814ae3f1f49d",
       "crates/decodex-protocol/src/agent_timeline.rs": "cf24099cde1c5adf462295cce2403ce927faea6a4ff7fd348a14edafc2049a1b",
-      "crates/decodex-protocol/src/lib.rs": "81d0e97c37a2a5b4ccd19dfe4be886b80363e0fefa76dc5ee68926793e2da2b7",
-      "crates/decodex-runtime/src/account_launch/agent_process.rs": "d5893bb9f643d7162dfd5a66567b53401500251caf476d8eeda95066503b0536",
+      "crates/decodex-protocol/src/lib.rs": "31ab7a583470ff492aaaca5db1bfacc83c870000bd6dd730ddd8ae432f7c6450",
+      "crates/decodex-runtime/src/account_launch/agent_process.rs": "ffcf40e5e971ef693e34f18225af8f15e7fe2466a9609d52e0987bae70547a38",
       "crates/decodex-runtime/src/account_launch/agent_process_native_cold_settings_tests.rs": "638e80ca2e7f902a7b6c7cd1c375d2d8feaa64c86876aa0f53c3b1c9c3ff356f",
       "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs": "46ffad11b54bb1ea56d36ddd8a1ebde9e8e5101049160f1f41aa50a5c97952c3",
       "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs": "4a6af200db895f9b616dab864c2fd32b4b6b29ae68500853310b0cab5e86ef23",
       "crates/decodex-runtime/src/account_launch/agent_process_native_file_image_tests.rs": "3240e5051ff595c22585003d47394760313aca81e34d3ad909d1ee7fe9e053da",
-      "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs": "66b4d21e1e6a765af6503d88b611b8095f97608a0ce935545c8f22b9a883b5a7",
+      "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs": "e2e17fd356a6d41aa8f574bf1d832c38a4ccfd5df414688aeadfb56f89f79595",
       "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_output_tests.rs": "5e5a30f1481253752b2d482a26232e4ac8024bcefe5c3d7ba6d2964eead25656",
       "crates/decodex-runtime/src/account_launch/agent_process_native_mcp_progress_tests.rs": "cd81705012460e39f9c8226b2b5d1a4f9446e483d5d5ad063b4e3af111c9a41d",
+      "crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs": "a7ba7a6b69f5ba3e9a8dd3cc041b3d9dd51833ffa42fab2ba3fab8e3e1c5e54b",
       "crates/decodex-runtime/src/account_launch/agent_process_native_tests.rs": "8de897f67cce81ac72690d09fa429308214418bd4c79372290dba77994f1e6e2",
       "crates/decodex-runtime/src/account_launch/native_mcp_output.py": "be82176afd57f31308b24cab93a43b6a6f3ace4c19dffa8fc49bf8ff00d13f93",
       "crates/decodex-runtime/src/account_launch/process.rs": "9e08943787b16348c7bf82ed595632f5d793338b2bfc3a6cc616c20e8ecc1ffa",
       "crates/decodex-runtime/src/agent/activity.rs": "4a9bb0b855d764d9c8890fbae40813b430c69b5109206782493c91000a48490d",
       "crates/decodex-runtime/src/agent/image_generation.rs": "451a370d9cf5c192e251d1cb8e5bf711cea145e5cb4b4217ad71f7833fdd2147",
+      "crates/decodex-runtime/src/agent/skill_usage.md": "f791b8085c2866eff698268d126131cba0d28f14392383ff6c8de5f04449bd29",
+      "crates/decodex-runtime/src/agent/tests.rs": "446900260018064f51e56918574974455449e88c5173cfdb975737f07addc1e7",
       "crates/decodex-runtime/src/agent/timeline.rs": "180318808026a4b44741e135b668a5b6d61e0615e918432487707dcac360630a",
       "crates/decodex-runtime/src/agent/timeline/attachments.rs": "95082c5c80dc42072591c0ba04a14e05dab79161dd137427a6eb82a5bc5fa729",
       "crates/decodex-runtime/src/agent/timeline/media_tests.rs": "1f812db388936fa421c62e282fa3d0ee25621992754837d410b5b0d3f1971123",
       "crates/decodex-runtime/src/agent/timeline/observed.rs": "b32b607e28b220c8ad687ddd9db26688b912864affbcda3f1410084a5df4cc84",
-      "crates/decodex-runtime/src/agent_context_settings_native_tests.rs": "0bbed8d36fa3beef0dbcfcab8aeebdab088712ae3161eb4da086bbeb1654a389",
-      "crates/decodex-runtime/src/agent_context_settings_tests.rs": "c73a4be0afb61cba53d327831dd8907f9ce77ec176f28dd914d3e3a0b9d4adf7",
+      "crates/decodex-runtime/src/agent_context_settings_native_tests.rs": "e3d05e75bc6a0dfcb9a53899c285413c7d8246e1a61ff4e91ce545ef82d4ca84",
+      "crates/decodex-runtime/src/agent_context_settings_tests.rs": "f71870dc224a1f0be9b07bc95d79fac497f4e32568743d8908b60b0808884685",
       "crates/decodex-runtime/src/agent_detail.rs": "45868ae579ac53a8f81345cec3d6c0dfa8bfece1c2b17ebb0c17a2e037e01de6"
     },
     "observed": [
       "A loopback warehouse held its result until the same running tool row reported partition progress. Native completion removed the message.",
-      "The executor wrote matching PNG bytes under the working folder when enabled and under Codex home when disabled or omitted. A read-only workspace returned inline bytes and created no generated_images folder."
+      "The default and explicit codex_home wrote matching PNG bytes under Codex home. Explicit workspace storage used the executor directory. A read-only workspace returned inline bytes with no file fallback. Native configuration remained unchanged.",
+      "The Agent and Assistant receive the delivery guidance. The desktop omits the destination switch and the retained bridge rejects both storage edits. Other preference writes preserve existing image storage."
     ],
-    "limits": "The tests use loopback services, fixture data and a headless desktop test context. No production account, remote executor, installed app or release was tested."
+    "limits": "Loopback providers and headless UI checks verify storage, configuration boundaries and instruction delivery. These checks do not measure live model decisions, remote execution or installed app acceptance.",
+    "imagegen_skill": {
+      "source": "https://github.com/openai/codex/blob/e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc/codex-rs/skills/src/assets/samples/imagegen/SKILL.md",
+      "sha256": "681ddb4ad6d06a2acc78a3535b583f8d0c1ea800ecda3d56370d3310fd2cd4ba",
+      "verification": "The signed app-server listed imagegen as an enabled system skill in a disposable home. The installed skill matched the pinned source byte for byte."
+    }
   }
 }
