@@ -29,8 +29,8 @@ use crate::{
 use decodex_codex::app_server_client::{AppServerClient, ClientError};
 use decodex_database::SqliteStore;
 use decodex_protocol::{
-	AgentCollaborationResultDto, AgentTimelineContent, AgentTimelineEntry, AgentTimelineError,
-	AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId,
+	AgentActivityDto, AgentCollaborationResultDto, AgentTimelineContent, AgentTimelineEntry,
+	AgentTimelineError, AgentTimelinePage, AgentTimelineResult, AgentTimelineTurnOutcome, EntityId,
 };
 
 pub(crate) const MAX_TIMELINE_BYTES: usize = 60 * 1_024;
@@ -571,7 +571,37 @@ async fn project_native_page(
 		}
 	}
 
+	apply_mcp_progress(
+		client,
+		thread,
+		page.entries
+			.iter_mut()
+			.filter(|entry| page.source_threads.get(&entry.position).is_none_or(|id| id == thread))
+			.map(|entry| &mut entry.content),
+		&mut page.observed_activities,
+	);
+
 	Ok(page)
+}
+
+/// Enrich copies after native and observed items are reconciled. The store only sees boundaries.
+pub(crate) fn apply_mcp_progress<'a>(
+	client: &AppServerClient,
+	thread: &str,
+	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
+	observed: &'a mut [AgentActivityDto],
+) {
+	let native = contents.filter_map(|content| match content {
+		AgentTimelineContent::Item { activity, .. } => activity.as_mut(),
+		_ => None,
+	});
+
+	for activity in native.chain(observed) {
+		if activity.kind == "mcpToolCall" && activity.status == "running" {
+			activity.mcp_progress =
+				client.mcp_progress(thread, &activity.turn_id, &activity.item_id);
+		}
+	}
 }
 
 async fn scheduled_followup_turns<'a>(

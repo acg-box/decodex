@@ -161,6 +161,12 @@ struct Header<'a> {
 	method: Option<&'a str>,
 }
 
+pub(super) fn is_mcp_progress(frame: &[u8]) -> bool {
+	serde_json::from_slice::<Header<'_>>(frame).is_ok_and(|header| {
+		header.id.is_none() && header.method == Some(app_server_client::MCP_PROGRESS_METHOD)
+	})
+}
+
 fn finish_bridge(
 	writer: Box<dyn Write + Send>,
 	terminal: Sender<Result<Value, ClientError>>,
@@ -272,6 +278,14 @@ fn pump(
 				return Err(ClientError::InvalidFrame);
 			}
 
+			continue;
+		}
+
+		// Do not let advisory messages displace a result, request or tool boundary.
+		if header.id.is_none()
+			&& header.method == Some(app_server_client::MCP_PROGRESS_METHOD)
+			&& events.capacity() <= events.max_capacity() / 2
+		{
 			continue;
 		}
 

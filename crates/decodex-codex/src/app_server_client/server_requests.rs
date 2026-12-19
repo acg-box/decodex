@@ -15,6 +15,7 @@ use crate::{
 	app_server_client::{
 		ClientError, NativeProviderMismatch, RequestId, RpcError, ServerEvent,
 		live_reviews::{LiveReviewGuard, LiveReviews},
+		mcp_progress::McpProgress,
 		observed_timing::{ObservedTimings, ObservedTurnTiming},
 		output_rate::{ObservedOutputRate, OutputRates},
 		permission_observations::SettingsObservations,
@@ -40,6 +41,10 @@ pub(super) struct ServerRequests(
 	Arc<Observations>,
 );
 impl ServerRequests {
+	pub(super) fn mcp_progress(&self) -> &McpProgress {
+		&self.9.mcp_progress
+	}
+
 	pub(super) fn provider_mismatch(&self, thread: &str) -> Option<NativeProviderMismatch> {
 		self.9.providers.get(thread)
 	}
@@ -285,6 +290,7 @@ impl ServerRequests {
 		self.9.providers.clear();
 		self.9.names.clear();
 		self.9.timing.clear();
+		self.9.mcp_progress.clear();
 		self.9.output.clear();
 		self.8.clear();
 		self.7.clear();
@@ -429,6 +435,7 @@ impl ServerRequests {
 
 	pub(super) fn observe(&self, event: &ServerEvent) -> Result<(), ClientError> {
 		self.9.timing.observe(event);
+		self.9.mcp_progress.observe(event);
 		self.9.output.observe(event);
 		self.7.observe(event)?;
 		self.8.observe(event);
@@ -525,6 +532,7 @@ impl ServerRequestGuard {
 
 #[derive(Default)]
 struct Observations {
+	mcp_progress: McpProgress,
 	output: OutputRates,
 	timing: ObservedTimings,
 	providers: ProviderMismatches,

@@ -59,6 +59,8 @@ where
 	}
 
 	let result = match &feature {
+		AgentContextFeature::WorkspaceImages =>
+			before.client.write_workspace_images_preference(&settings, enabled).await,
 		AgentContextFeature::AsyncCompaction =>
 			before.client.write_context_preference(&settings, CONTEXT_FEATURES[0], enabled).await,
 		AgentContextFeature::RetainClientToolOutputs =>
@@ -98,6 +100,14 @@ fn project(
 			})
 			.collect();
 
+	if let Some((effective, preference)) = settings.workspace_images {
+		preferences.push(AgentContextPreference {
+			feature: AgentContextFeature::WorkspaceImages,
+			effective,
+			preference,
+		});
+	}
+
 	for (server, effective, preference) in settings.mcp_startup {
 		preferences.push(AgentContextPreference {
 			feature: AgentContextFeature::McpCatalogStartup { server: WireText::new(server).ok()? },
@@ -117,6 +127,7 @@ fn project(
 
 fn preference(settings: &NativeContextSettings, feature: &AgentContextFeature) -> Option<bool> {
 	match feature {
+		AgentContextFeature::WorkspaceImages => settings.workspace_images?.1,
 		AgentContextFeature::AsyncCompaction => settings.preference[0],
 		AgentContextFeature::RetainClientToolOutputs => settings.preference[1],
 		AgentContextFeature::McpCatalogStartup { server } => settings

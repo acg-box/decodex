@@ -300,6 +300,7 @@ impl AgentSurface {
 					detail: detail.into(),
 					status: status.into(),
 					plugin_id: None,
+					mcp_progress: None,
 					read_only_hint: None,
 					native_timestamp_ms: None,
 					duration_ms: (status == "completed").then_some(1_200),

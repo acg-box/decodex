@@ -37,8 +37,19 @@ fn source(client: AppServerClient, revision: usize) -> Source {
 fn fixture(
 	fail_readback: bool,
 	table: bool,
-	mcp: bool,
+	feature: &AgentContextFeature,
 ) -> (AppServerClient, Arc<AtomicUsize>, JoinHandle<()>) {
+	let mcp = matches!(feature, AgentContextFeature::McpCatalogStartup { .. });
+	let images = matches!(feature, AgentContextFeature::WorkspaceImages);
+	let (path, value) = if mcp {
+		(r#"mcp_servers."docs.v2".startup_readiness"#, serde_json::json!("catalog"))
+	} else if images {
+		("tools.image_generation.storage", serde_json::json!("workspace"))
+	} else if table {
+		("features.async_compaction.enabled", serde_json::json!(false))
+	} else {
+		("features.async_compaction", serde_json::json!(false))
+	};
 	let (local, remote) = io::duplex(8_192);
 	let (read, write) = io::split(local);
 	let (client, _events) = AppServerClient::from_io(read, write);
@@ -52,7 +63,7 @@ fn fixture(
 			let request: Value = serde_json::from_str(&line).unwrap();
 			let saved = count.load(Ordering::SeqCst) > 0;
 			let version = if saved { "v2" } else { "v1" };
-			let enabled = mcp || !saved;
+			let enabled = mcp || images || !saved;
 			let user = if table {
 				serde_json::json!({"enabled":enabled,"model_async_compact_threshold_percent":70})
 			} else {
@@ -63,17 +74,31 @@ fn fixture(
 					serde_json::json!({"result":{"thread":{"id":"thread","cwd":"/project"}}}),
 				"config/read" if saved && fail_readback =>
 					serde_json::json!({"error":{"code":-32_603,"message":"read unavailable"}}),
-				"config/read" =>
-					serde_json::json!({"result":{"config":{"mcp_servers":{"docs.v2":{"startup_readiness":"connection"}},"features":{"async_compaction":true,"retain_client_tool_outputs":false}},"layers":[{
+				"config/read" => serde_json::json!({"result":{
+					"config":{
+						"tools":{"web_search":null},
+						"mcp_servers":{"docs.v2":{"startup_readiness":"connection"}},
+						"features":{"async_compaction":true,"retain_client_tool_outputs":false}
+					},
+					"origins":{"tools.image_generation.storage":{"name":{"type":"project"},"version":"project"}},
+					"layers":[{
+						"name":{"type":"project"},"version":"project",
+						"config":{"tools":{"image_generation":{"storage":"codex_home"}}}
+					},{
 						"name":{"type":"user","file":"/home/config.toml"},"version":version,
-						"config":{"mcp_servers":{"docs.v2":{"startup_readiness":if mcp && saved {"catalog"} else {"connection"}}},"features":{"async_compaction":user,"retain_client_tool_outputs":false}}
-					}]}}),
+						"config":{
+							"tools":{"image_generation":{"storage":if images && saved {"workspace"} else {"codex_home"}}},
+							"mcp_servers":{"docs.v2":{"startup_readiness":if mcp && saved {"catalog"} else {"connection"}}},
+							"features":{"async_compaction":user,"retain_client_tool_outputs":false}
+						}
+					}]
+				}}),
 				"config/batchWrite" => {
 					assert_eq!(request["params"]["expectedVersion"], version);
 					assert_eq!(request["params"]["reloadUserConfig"], false);
 					assert_eq!(
 						request["params"]["edits"],
-						serde_json::json!([{"keyPath":if mcp {"mcp_servers.\"docs.v2\".startup_readiness"} else if table {"features.async_compaction.enabled"} else {"features.async_compaction"},"value":if mcp {serde_json::json!("catalog")} else {serde_json::json!(false)},"mergeStrategy":"replace"}])
+						serde_json::json!([{"keyPath":path,"value":value,"mergeStrategy":"replace"}])
 					);
 					assert!(app_server_client::is_context_preference_write(&request["params"]));
 
@@ -98,7 +123,8 @@ fn fixture(
 #[tokio::test]
 async fn context_settings_bind_source_version_and_report_uncertain_readback() {
 	for (fail_readback, table) in [(false, false), (false, true), (true, true)] {
-		let (client, writes, task) = fixture(fail_readback, table, false);
+		let (client, writes, task) =
+			fixture(fail_readback, table, &AgentContextFeature::AsyncCompaction);
 		let read_source = || future::ready(Some(source(client.clone(), 1)));
 		let AgentContextSettingsResult::Available { review_token, preferences, .. } =
 			agent_context_settings::read(read_source).await
@@ -159,17 +185,27 @@ async fn context_settings_bind_source_version_and_report_uncertain_readback() {
 
 #[tokio::test]
 async fn mcp_startup_preference_uses_the_reviewed_server_and_reports_an_override() {
-	let (client, writes, task) = fixture(false, false, true);
+	verify_override(AgentContextFeature::McpCatalogStartup {
+		server: WireText::new("docs.v2").unwrap(),
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn workspace_images_write_one_reviewed_leaf_and_preserve_project_override() {
+	verify_override(AgentContextFeature::WorkspaceImages).await;
+}
+
+async fn verify_override(feature: AgentContextFeature) {
+	let (client, writes, task) = fixture(false, false, &feature);
 	let read_source = || future::ready(Some(source(client.clone(), 1)));
 	let AgentContextSettingsResult::Available { review_token, preferences, .. } =
 		agent_context_settings::read(read_source).await
 	else {
 		panic!("settings")
 	};
-	let feature =
-		AgentContextFeature::McpCatalogStartup { server: WireText::new("docs.v2").unwrap() };
+	let index = preferences.iter().position(|row| row.feature == feature).expect("preference");
 
-	assert_eq!(preferences[2].feature, feature);
 	assert!(
 		agent_context_settings::write(
 			|| future::ready(Some(source(client.clone(), 2))),
@@ -193,8 +229,8 @@ async fn mcp_startup_preference_uses_the_reviewed_server_and_reports_an_override
 		panic!("readback")
 	};
 
-	assert!(!preferences[2].effective);
-	assert_eq!(preferences[2].preference, Some(true));
+	assert!(!preferences[index].effective);
+	assert_eq!(preferences[index].preference, Some(true));
 	assert_eq!(writes.load(Ordering::SeqCst), 1);
 
 	task.abort();

@@ -409,7 +409,7 @@
       "source_review_complete": true,
       "classification": "optional_decision",
       "behavior": "Task-backed MCP calls can emit bounded best-effort status changes on the original item, outside model output.",
-      "decodex_consumer": "agent/activity.rs shows Using tool and completion. No live status text is routed. The tested MCP 2026-07-28 feature defaults off. Defer #2766 until a supported server emits useful progress by default.",
+      "decodex_consumer": "At review time this was optional. After approval in #2766, Decodex implemented the mcp-task-live-progress contract. See retained-contracts.json and qualification.json#progress_and_image_storage.",
       "implementation_symbols": [
         "codex-rs/app-server-protocol/src/protocol/event_mapping.rs#item_event_to_server_notification",
         "codex-rs/core/src/mcp_tool_call.rs#truncate_mcp_progress_for_event"
@@ -430,9 +430,14 @@
       ],
       "tests_executed": [
         "account_launch::agent_process::native_tests::mcp_output::direct_mcp_preserves_the_image_and_one_copy_of_structured_content",
-        "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes"
+        "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
+        "account_launch::agent_process::native_tests::mcp_progress::native_task_progress_updates_the_original_row_until_completion",
+        "app_server_client::mcp_progress::tests::progress_is_public_single_line_and_bounded_before_display",
+        "app_server_client::mcp_progress::tests::bursts_update_only_the_started_call_and_never_displace_completion",
+        "account_launch::process::tests::stdout_progress_bursts_leave_room_for_requests_and_completion",
+        "shell::agent_surface::native_timeline::render::tests::activity_labels_name_agents_and_actions_without_masking_errors_or_unknown_tools"
       ],
-      "execution_result": "The listed Decodex boundary checks passed. They do not test the upstream implementation in isolation.",
+      "execution_result": "The listed Decodex checks passed, including a local fixture with the signed development runtime. The upstream test suite was read separately.",
       "upstream_ci": {
         "check": "rust-ci / CI results (required)",
         "url": "https://github.com/openai/codex/actions/runs/50179038596/job/154767237070",
@@ -440,7 +445,7 @@
         "head": "fb14bc4c0c2b1efced20db43222b42a312b6ad16"
       },
       "validation_limits": [
-        "Progress cannot establish completion or wake a research Agent. No transport activation."
+        "Progress can be skipped. It cannot complete a call, change history or wake an Agent. Only the isolated fixture opts into MCP 2026-07-28. Server support varies."
       ],
       "baseline_runtime_source": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
       "selected_runtime_source": "e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
@@ -846,7 +851,7 @@
       "source_review_complete": true,
       "classification": "optional_decision",
       "behavior": "Explicit workspace storage uses executor permissions. The default is Codex home and denied saves can return inline content without a saved path.",
-      "decodex_consumer": "agent/timeline/media.rs uses trusted result data and does not open arbitrary savedPath. No destination setting exists. Defer the workspace control in #2767.",
+      "decodex_consumer": "At review time this was optional. After approval in #2767, Decodex implemented the workspace-generated-image-destination contract. See retained-contracts.json and qualification.json#progress_and_image_storage.",
       "implementation_symbols": [
         "codex-rs/app-server/src/extensions.rs#thread_extensions",
         "codex-rs/config/src/config_toml.rs#ImageGenerationStorage"
@@ -873,9 +878,16 @@
       ],
       "tests_executed": [
         "account_launch::agent_process::native_tests::file_image::installed_native_file_images_survive_cold_history",
-        "agent::timeline::attachments::tests::bounds_unknown_parts_and_generated_images_are_explicit"
+        "agent::timeline::attachments::tests::bounds_unknown_parts_and_generated_images_are_explicit",
+        "account_launch::agent_process::native_tests::image_storage::native_image_storage_respects_the_working_folder_and_read_only_denial",
+        "account_launch::process::context_preferences_native_tests::installed_native_context_preferences_share_config_and_preserve_thresholds",
+        "agent_context_settings::tests::workspace_images_write_one_reviewed_leaf_and_preserve_project_override",
+        "shell::agent_surface::context_settings::tests::image_storage_switch_reads_back_override_after_lost_reply",
+        "app_server_client::context_preferences::tests::image_storage_resolves_the_exact_winning_layer_when_tools_omits_the_leaf",
+        "agent_detail::tests::generated_image_details_distinguish_executor_paths_from_inline_results",
+        "agent::timeline::media::tests::generated_image_uses_native_bytes_even_when_saved_path_exists"
       ],
-      "execution_result": "The listed Decodex boundary checks passed. They do not test the upstream implementation in isolation.",
+      "execution_result": "The listed Decodex checks passed, including a local fixture with the signed development runtime. The upstream test suite was read separately.",
       "upstream_ci": {
         "check": "rust-ci / CI results (required)",
         "url": "https://github.com/openai/codex/actions/runs/50195426082/job/154823951194",
@@ -883,7 +895,7 @@
         "head": "8e8df1473edf8e0f519aeb9bbea4176cd552a1b2"
       },
       "validation_limits": [
-        "No image generation service or new write policy."
+        "The choice grants no new write permission and moves no existing images. Local fixtures verify both destinations, the omitted default and read-only denial. Remote executors and real image providers were not exercised."
       ],
       "baseline_runtime_source": "bdf9511ddee7a8c9eeaa70f4510b1773ad9f33bd",
       "selected_runtime_source": "e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",

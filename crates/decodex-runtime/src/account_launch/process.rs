@@ -70,7 +70,7 @@ use serde::{
 use serde_json::{self};
 use sha2::{Digest as _, Sha256};
 use tempfile::{NamedTempFile, TempDir};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use zeroize::{Zeroize as _, Zeroizing};
 #[cfg(target_os = "macos")]
 use {
@@ -3420,6 +3420,7 @@ impl Drop for ZeroizingInboundBlock {
 
 /// Chunked inbound frame. Secret-bearing allocations never grow or reallocate.
 pub(super) struct InboundFrame {
+	progress_slot: Option<OwnedSemaphorePermit>,
 	blocks: Vec<ZeroizingInboundBlock>,
 	len: usize,
 }
@@ -3434,7 +3435,7 @@ impl InboundFrame {
 	}
 
 	fn new() -> Self {
-		Self { blocks: Vec::new(), len: 0 }
+		Self { blocks: Vec::new(), len: 0, progress_slot: None }
 	}
 
 	fn is_empty(&self) -> bool {
@@ -3465,7 +3466,30 @@ impl InboundFrame {
 		Ok(())
 	}
 
+	fn is_mcp_progress(&self) -> bool {
+		// The native writer puts the method before its parameters. Avoid parsing
+		// ordinary frames or moving credential callbacks out of zeroizing storage.
+		let Some(first) = self.blocks.first() else { return false };
+		let prefix = &first.bytes[..self.len.min(INBOUND_BLOCK_BYTES)];
+
+		let method = decodex_codex::app_server_client::MCP_PROGRESS_METHOD.as_bytes();
+
+		if !prefix[..prefix.len().min(128)].windows(method.len()).any(|part| part == method) {
+			return false;
+		}
+
+		if self.len <= INBOUND_BLOCK_BYTES {
+			super::agent_process::is_mcp_progress(prefix)
+		} else {
+			super::agent_process::is_mcp_progress(&self.contiguous())
+		}
+	}
+
 	pub(super) fn into_contiguous(self) -> Zeroizing<Vec<u8>> {
+		self.contiguous()
+	}
+
+	fn contiguous(&self) -> Zeroizing<Vec<u8>> {
 		let mut bytes = Vec::with_capacity(self.len);
 		let mut remaining = self.len;
 
@@ -5836,6 +5860,8 @@ fn pump_stdout(
 	ready: Option<&Notify>,
 	mut wait_for_data: impl FnMut() -> bool,
 ) {
+	// Reserve most of the queue for authoritative frames even when stdout outruns the bridge.
+	let progress_slots = Arc::new(Semaphore::new(PROTOCOL_QUEUE_CAPACITY / 4));
 	let mut read_buffer = ZeroizingInboundBlock::new();
 	let mut frame = InboundFrame::new();
 
@@ -5880,7 +5906,13 @@ fn pump_stdout(
 				&& frame.blocks.last().is_some_and(|block| {
 					block.bytes[(frame.len - 1) % INBOUND_BLOCK_BYTES] == b'\n'
 				}) {
-				let complete = mem::replace(&mut frame, InboundFrame::new());
+				let mut complete = mem::replace(&mut frame, InboundFrame::new());
+
+				if complete.is_mcp_progress() {
+					let Ok(slot) = progress_slots.clone().try_acquire_owned() else { continue };
+
+					complete.progress_slot = Some(slot);
+				}
 
 				if !send_inbound_frame(&sender, complete, &protocol_limit_exceeded, ready) {
 					return;
@@ -7666,6 +7698,43 @@ pub(crate) mod tests {
 		.unwrap_err();
 
 		assert_eq!(error, ProbeError::Supervision(SupervisionError::ProtocolLimitExceeded));
+	}
+
+	#[test]
+	fn stdout_progress_bursts_leave_room_for_requests_and_completion() {
+		let mut frames = r#"{"method":"item/mcpToolCall/progress","params":{}}
+"#
+		.repeat(PROTOCOL_QUEUE_CAPACITY * 4);
+
+		frames.push_str(
+			r#"{"id":1,"method":"item/mcpToolCall/progress","params":{}}
+{"method":"item/completed","params":{}}
+"#,
+		);
+
+		let (sender, receiver) = mpsc::sync_channel(PROTOCOL_QUEUE_CAPACITY);
+		let exceeded = Arc::new(AtomicBool::new(false));
+
+		process::pump_stdout(
+			Cursor::new(frames.into_bytes()),
+			sender,
+			Arc::clone(&exceeded),
+			&AtomicBool::new(false),
+			None,
+			None,
+			|| false,
+		);
+
+		assert!(!exceeded.load(Ordering::Acquire));
+
+		let frames: Vec<serde_json::Value> = receiver
+			.into_iter()
+			.map(|frame| serde_json::from_slice(&frame.into_contiguous()).unwrap())
+			.collect();
+
+		assert!(frames.len() > 2);
+		assert_eq!(frames[frames.len() - 2]["id"], 1);
+		assert_eq!(frames.last().unwrap()["method"], "item/completed");
 	}
 
 	#[test]

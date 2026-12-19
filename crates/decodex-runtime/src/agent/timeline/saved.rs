@@ -49,7 +49,7 @@ pub(super) async fn read(
 				.ok()?;
 		}
 
-		let observed_activities = if let Some(store) = store {
+		let mut observed_activities = if let Some(store) = store {
 			match observed::read(store, &source.key.work, &source.key.thread, items.iter()).await {
 				Ok(activities) => activities,
 				Err(ProjectionError::Capacity) => continue,
@@ -58,6 +58,13 @@ pub(super) async fn read(
 		} else {
 			vec![]
 		};
+		super::apply_mcp_progress(
+			&source.client,
+			&source.key.thread,
+			items.iter_mut(),
+			&mut observed_activities,
+		);
+
 		let next_cursor = value["nextCursor"]
 			.as_str()
 			.map(|cursor| format!("{PREFIX}{}", serde_json::json!([source.key.thread, cursor])));

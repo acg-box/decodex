@@ -10,6 +10,8 @@ use crate::app_server_client::{AppServerClient, ClientError, Outbound, app_link_
 /// Native context feature keys, in presentation order.
 pub const CONTEXT_FEATURES: [&str; 2] = ["async_compaction", "retain_client_tool_outputs"];
 
+const IMAGE_STORAGE: &str = "tools.image_generation.storage";
+
 /// Native user settings and effective project configuration from one observation.
 #[derive(Clone)]
 pub struct NativeContextSettings {
@@ -22,6 +24,8 @@ pub struct NativeContextSettings {
 	pub effective: [bool; 2],
 	/// Explicit user values; absent values use the native default.
 	pub preference: [Option<bool>; 2],
+	/// Effective workspace storage and explicit user choice, if both layers are understood.
+	pub workspace_images: Option<(bool, Option<bool>)>,
 	/// Startup defaults for existing user-configured MCP servers, without their credentials.
 	pub mcp_startup: Vec<(String, bool, Option<bool>)>,
 }
@@ -36,6 +40,7 @@ impl NativeContextSettings {
 				self.user_features,
 				self.effective,
 				self.preference,
+				self.workspace_images,
 				self.mcp_startup
 			])
 			.to_string()
@@ -117,6 +122,9 @@ impl AppServerClient {
 			user_features,
 			effective,
 			preference,
+			workspace_images: effective_image_storage(&config)
+				.zip(image_storage(&user["config"]))
+				.map(|(effective, saved)| (effective.unwrap_or(false), saved)),
 			mcp_startup: mcp_startup(
 				&user["config"]["mcp_servers"],
 				&config["config"]["mcp_servers"],
@@ -143,6 +151,24 @@ impl AppServerClient {
 		};
 
 		self.write_native_default(observed, key, serde_json::json!(enabled)).await
+	}
+
+	/// Change only the native image destination. The executor owns each file write.
+	pub async fn write_workspace_images_preference(
+		&self,
+		observed: &NativeContextSettings,
+		enabled: bool,
+	) -> Result<NativeContextSettings, ClientError> {
+		if observed.workspace_images.is_none() {
+			return Err(ClientError::InvalidFrame);
+		}
+
+		self.write_native_default(
+			observed,
+			IMAGE_STORAGE.into(),
+			serde_json::json!(if enabled { "workspace" } else { "codex_home" }),
+		)
+		.await
 	}
 
 	/// Save catalog readiness for one existing user-configured server, then read it back.
@@ -198,7 +224,7 @@ impl AppServerClient {
 	}
 }
 
-/// Permit one versioned edit for an exposed context or MCP startup preference.
+/// Permit one versioned edit for an exposed native preference.
 pub fn is_context_preference_write(params: &Value) -> bool {
 	params.as_object().is_some_and(|v| v.len() == 4)
 		&& params["reloadUserConfig"] == false
@@ -215,6 +241,10 @@ pub fn is_context_preference_write(params: &Value) -> bool {
 fn valid_preference_edit(edit: &Value) -> bool {
 	let Some(path) = edit["keyPath"].as_str() else { return false };
 
+	if path == IMAGE_STORAGE {
+		return matches!(edit["value"].as_str(), Some("workspace" | "codex_home"));
+	}
+
 	if matches!(
 		path,
 		"features.async_compaction"
@@ -229,6 +259,40 @@ fn valid_preference_edit(edit: &Value) -> bool {
 			app_link_settings::valid_identity(&server) && field == ".startup_readiness"
 		},
 	) && matches!(edit["value"].as_str(), Some("catalog" | "connection"))
+}
+
+// ToolsV2 projects web search only. Resolve this leaf from the origin that Codex
+// selected instead of treating a missing typed field as an effective default.
+fn effective_image_storage(read: &Value) -> Option<Option<bool>> {
+	let origin = &read["origins"][IMAGE_STORAGE];
+
+	if origin.is_null() {
+		return image_storage(&read["config"]);
+	}
+
+	let layer = read["layers"].as_array()?.iter().find(|layer| {
+		layer["name"] == origin["name"]
+			&& layer["version"] == origin["version"]
+			&& layer["disabledReason"].is_null()
+	})?;
+
+	image_storage(&layer["config"])?.map(Some)
+}
+
+fn image_storage(config: &Value) -> Option<Option<bool>> {
+	let tools = &config["tools"];
+	let image = &tools["image_generation"];
+
+	if !(tools.is_null() || tools.is_object()) || !(image.is_null() || image.is_object()) {
+		return None;
+	}
+
+	match &image["storage"] {
+		Value::Null => Some(None),
+		Value::String(value) if value == "workspace" => Some(Some(true)),
+		Value::String(value) if value == "codex_home" => Some(Some(false)),
+		_ => None,
+	}
 }
 
 fn mcp_startup(user: &Value, effective: &Value) -> Vec<(String, bool, Option<bool>)> {

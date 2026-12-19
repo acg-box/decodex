@@ -20,6 +20,7 @@ mod integrations;
 mod item_context;
 mod live_reviews;
 mod live_settings;
+mod mcp_progress;
 mod memory;
 mod model_defaults;
 mod model_recovery;
@@ -105,6 +106,7 @@ pub use self::{
 	usage::{ThreadUsageEstimate, ThreadUsageEstimateGroup},
 };
 pub use guardian_settings::is_thread_reviewer_selection;
+pub use mcp_progress::MCP_PROGRESS_METHOD;
 pub use memory::MAX_MEMORY_SUMMARY_BYTES;
 pub use projects::{
 	is_project_create, is_project_list, is_project_read, is_thread_name_selection,
@@ -937,6 +939,15 @@ fn dispatch(
 
 		ServerEvent::UnmatchedResponse { id, result }
 	};
+
+	// Progress has no delivery obligations. Only public item starts can open a slot.
+	if let ServerEvent::Notification { method, params } = &event
+		&& method == MCP_PROGRESS_METHOD
+	{
+		server_requests.mcp_progress().update(params);
+
+		return Ok(());
+	}
 
 	if !server_requests.admit(&event)? {
 		return Ok(());

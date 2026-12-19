@@ -147,6 +147,7 @@ fn step(turn: &str, id: &str, label: &str, status: &str) -> AgentTimelineContent
 			label: label.into(),
 			detail: String::new(),
 			plugin_id: None,
+			mcp_progress: None,
 			read_only_hint: None,
 			native_timestamp_ms: None,
 			duration_ms: Some(1_200),

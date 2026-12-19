@@ -687,6 +687,7 @@ fn process_preview_entries() -> Vec<AgentTimelineEntry> {
 			retained_output_lines: lines,
 			review: None,
 			plugin_id: None,
+			mcp_progress: None,
 			read_only_hint: None,
 			native_timestamp_ms: None,
 		};
