@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-19T15:50:45.275Z
+    at: 2026-12-19T16:04:48.314Z
 sources:
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
@@ -217,7 +217,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-19T15:50:45.275Z" }
+generated: { by: "codex", at: "2026-12-19T16:04:48.314Z" }
 ---
 
 # Model selection and settings ownership

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b8c4dbd5e3d0176a94504314f474c9084fc1bab9b911c6df20f10ce6b20b3d5b",
+  "pageVersion": "sha256:4204fe2bab6c1b82f915079e62d715a0f8d93688d0a8975887e79c0769b8f75d",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -1247,7 +1247,7 @@
       ]
     },
     {
-      "id": "claim_dabebcb0c6d14d88b0c2c10577c6d439",
+      "id": "claim_958e30273a394c78aa103604503022d3",
       "statement": "The Agent receives instructions to verify the delivered path and use a new filename if the destination is occupied, unless the user requests replacement. The generation record retains the executor's original path.",
       "evidence": [
         {
@@ -1267,6 +1267,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-19T15:50:45.275Z"
+    "at": "2026-12-19T16:04:48.314Z"
   }
 }

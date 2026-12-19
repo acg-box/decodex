@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:974c59c2e127f4e87e241df73e371d8b80faeae4ac669554381bbc2188fd3969",
+  "pageVersion": "sha256:58558dbc190f83fa12274b4974a6e3dc2ee732bc6d6f5237cc6eb693a66a0b99",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -1061,7 +1061,7 @@
       ]
     },
     {
-      "id": "claim_e44e8bc2296b4681b5b155ba784fd074",
+      "id": "claim_3e9f06ffdf3f4128971f5a54e10f5c09",
       "statement": "Decodex leaves native image storage unchanged. The default is Codex home. An existing workspace preference saves originals in generated_images under the executor working folder.",
       "evidence": [
         {
@@ -1083,7 +1083,7 @@
       ]
     },
     {
-      "id": "claim_ccca618fe0a640809d21a2473f06bf04",
+      "id": "claim_db6d5ad99d284521901674fa637515d5",
       "statement": "The native imagegen guidance directs the Agent to use a named destination first, deliver selected project assets to the workspace and show previews inline. It requires verification and preserves existing files unless replacement is requested.",
       "evidence": [
         {
@@ -1103,6 +1103,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-19T15:50:45.275Z"
+    "at": "2026-12-19T16:04:48.314Z"
   }
 }
