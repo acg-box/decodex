@@ -4,8 +4,8 @@ title: "Conversation input, history and recovery"
 description: "Explicit native branches, same-thread edits, canonical drafts, complete export and uncertain result recovery."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T20:22:54.793Z
+  - by: openwiki/0.10.1
+    at: 2026-12-19T15:00:07.282Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -117,6 +117,10 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-08977baecd43b927489f58e8
     resource: repo://crates/decodex-codex/src/app_server_client/item_context.rs
+  - id: openwiki-source-39451b0d34adbe432c6dac48
+    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress_tests.rs
+  - id: openwiki-source-5e5574d1e537eea39ad3b494
+    resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-830a575f82404942511da59b
     resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
   - id: openwiki-source-05eed4188305f36a07538b31
@@ -181,10 +185,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_visibility.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-4a97944ff4c701a054e27291
+    resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-052a4071b057633df77b1e21
     resource: repo://crates/decodex-runtime/src/agent/archive.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-25b711b5c98f4b49235a9888
+    resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
   - id: openwiki-source-acd129fd3a88516b785fc929
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
@@ -203,6 +211,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/tests/unsent_input.rs
   - id: openwiki-source-64d7588c1af50398568a792e
     resource: repo://crates/decodex-runtime/src/agent/timeline.rs
+  - id: openwiki-source-8d3e8e016f038e821f68dd0c
+    resource: repo://crates/decodex-runtime/src/agent/timeline/media.rs
   - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
     resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -229,7 +239,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-18T20:22:54.793Z" }
+generated: { by: "codex", at: "2026-12-19T15:00:07.282Z" }
 ---
 
 # Conversation input, history and recovery
@@ -387,6 +397,8 @@ A recovered **Task input** is an instruction from an Agent. For example, a reque
 
 Current native timeline readers preserve complete selected items through paging. Large approvals, long tool output, unfinished answers, native image references and public reasoning must not become fabricated complete text. Optional math, Mermaid, weather and rich previews keep source access and literal fallback. A historical opaque media reference does not prove the underlying media is currently available.
 
+An active MCP tool can show a message such as **Scanning 12 of 30 partitions** beside its name. Decodex shows the latest message it receives for that call. Some servers send no updates. A message can be skipped or shortened. Wait for the tool result to confirm completion. The message disappears when the call ends or the connection closes. It does not enter saved history or wake the Agent.
+
 Complete Markdown export reads the full native conversation through its history owner. The service transfers bounded chunks tied to the exact source and export token, then releases the temporary document. The desktop can save it to a file or copy it. **Loaded excerpt** is a distinct action and must not be described as a complete export when older history is not loaded.
 
 ### Find conversation text
@@ -426,6 +438,8 @@ Native history also keeps one nonempty item identity when a provider assistant m
 Task preferences shows the native read state for the current root conversation and explicit read/unread actions. Refresh does not acknowledge a result. A mark is bound to the reviewed source and native receipt revision; source drift, an unavailable receipt or a stale revision requires a fresh read rather than an automatic retry. Native child conversations and the Dock's local status are separate.
 
 Expanded tool and file details read the exact native history item through the current `thread/items/read` API. An unavailable read remains an error. This does not replace complete transcript export or add a bulk media loader.
+
+For a generated image, open the activity details to see the path that the execution environment reported. That path can be on another machine. Decodex uses the image data from the call for the preview. **Image available in chat only** means Codex returned the image without a saved file reference. See [image storage settings](models-and-settings.md#find-the-retained-switches) to choose a folder for new conversations.
 
 For a file move, approval and activity details show **Move destination** once. If Codex also puts the same destination at the end of the diff, Decodex omits that final line from the detail view. It keeps the full diff when the destinations differ or the item has no separate destination. The original history item stays unchanged.
 
