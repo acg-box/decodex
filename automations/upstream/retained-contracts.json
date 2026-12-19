@@ -85,7 +85,7 @@
       "id": "workspace-generated-image-destination",
       "status": "approved_implemented",
       "tracking_issue": "https://github.com/acg-box/decodex/issues/2767",
-      "decision_status": "Offer working-folder storage for new conversations. Keep Codex home as the default.",
+      "decision_status": "Follow the native imagegen delivery rules without a Decodex storage switch. Preserve existing Codex settings.",
       "evidence": "retained_behavior_contracts#workspace-generated-image-destination"
     }
   ],
@@ -2723,26 +2723,28 @@
     },
     {
       "id": "workspace-generated-image-destination",
-      "contract": "Save one versioned tools.image_generation.storage preference. Read the user value and the winning native layer separately. Workspace storage uses generated_images under the executor working directory. Keep inline output visible when a write is denied. Treat reported executor paths as display information.",
-      "behavior_limits": "The choice grants no new write permission and moves no existing images. Local fixtures verify both destinations, the omitted default and read-only denial. Remote executors and real image providers were not exercised.",
+      "contract": "Codex controls the initial save. Keep its storage setting out of Decodex preferences and configuration edits. Direct the Agent to deliver the selected result to a named destination, put final project assets in the workspace and show previews inline. Preserve existing files unless replacement is requested. Verify the delivered path or report the failure. Keep executor paths for display only.",
+      "behavior_limits": "The Agent selects final assets and uses existing filesystem permissions. The desktop does not copy every candidate or infer a local file from an executor path. With no override the native default remains Codex home. A denied workspace save can still return inline bytes.",
       "source_symbols": [
-        "crates/decodex-codex/src/app_server_client/context_preferences.rs#effective_image_storage",
-        "crates/decodex-runtime/src/agent_context_settings.rs#write",
-        "apps/decodex-gpui/src/agent_context_settings.rs#context_preference_row",
+        "crates/decodex-runtime/src/agent/skill_usage.md",
+        "crates/decodex-runtime/src/agent.rs#AgentCoordinator::turn_application_context",
+        "crates/decodex-codex/src/app_server_client/context_preferences.rs#valid_preference_edit",
         "crates/decodex-runtime/src/agent/image_generation.rs#inline_only",
         "crates/decodex-runtime/src/agent_detail.rs#project_text"
       ],
       "qualification_checks": [
-        "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs#native_image_storage_respects_the_working_folder_and_read_only_denial",
+        "crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs#native_image_storage_follows_codex_defaults_and_existing_configuration",
+        "crates/decodex-runtime/src/agent/tests.rs#personal_assistant_tools_and_instructions_are_not_given_to_project_agents",
+        "crates/decodex-runtime/src/account_launch/agent_process.rs#context_controls_cannot_change_native_image_storage",
+        "apps/decodex-gpui/src/agent_context_settings_wire_tests.rs#native_defaults_disclosure_tracks_servers_without_dispatching",
         "crates/decodex-runtime/src/agent_context_settings_native_tests.rs#installed_native_context_preferences_share_config_and_preserve_thresholds",
-        "crates/decodex-runtime/src/agent_context_settings_tests.rs#workspace_images_write_one_reviewed_leaf_and_preserve_project_override",
-        "apps/decodex-gpui/src/agent_context_settings_wire_tests.rs#image_storage_switch_reads_back_override_after_lost_reply",
-        "crates/decodex-codex/src/app_server_client/context_preferences_tests.rs#image_storage_resolves_the_exact_winning_layer_when_tools_omits_the_leaf",
+        "crates/decodex-runtime/src/account_launch/agent_process_native_skills_tests.rs#installed_skill_picker_inventory_and_exact_input_use_native_skill_owner",
         "crates/decodex-runtime/src/agent_detail.rs#generated_image_details_distinguish_executor_paths_from_inline_results",
-        "crates/decodex-runtime/src/agent/timeline/media_tests.rs#generated_image_uses_native_bytes_even_when_saved_path_exists"
+        "crates/decodex-runtime/src/agent/timeline/media_tests.rs#generated_image_uses_native_bytes_even_when_saved_path_exists",
+        "crates/decodex-runtime/src/agent/timeline/media_tests.rs#executor_image_path_cannot_read_a_same_named_host_file"
       ],
       "upstream_reference": "https://github.com/openai/codex/commit/8e8df1473edf8e0f519aeb9bbea4176cd552a1b2",
-      "delivery_reference": "https://github.com/acg-box/decodex/commit/629e8a4e46e2ab600a8292ab30310d279f699449"
+      "delivery_reference": "https://github.com/acg-box/decodex/commit/6ee57a659248f46de5255e0a1eb1d577e5f354da"
     }
   ],
   "retained_account_scope": {

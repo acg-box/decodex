@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1072452a2a5ecb2c27e5901902ef0399ae20bb593688178069a0ab4aec31d4e3",
+  "pageVersion": "sha256:4204fe2bab6c1b82f915079e62d715a0f8d93688d0a8975887e79c0769b8f75d",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -827,7 +827,7 @@
       "statement": "A changed default applies to new conversations; existing native conversations resume and continue on the saved configured provider. The existing Decodex provider-recovery flow requires an actual structured modelProviderMismatch on the live connection.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L5446-L5563",
+          "resource": "repo://automations/upstream/retained-contracts.json#L5448-L5565",
           "version": "repo-lines-v1:sha256:5ebd5a86cd8e6cc8b6655aaf69ca89bc13198bd8f8bdf86d3414f7a7c0823e22:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlYTU2NjE2NTQzZWIyZTllNjNhMDNmMDM0NTI3OWMzZmRmY2ZmZjk0ZTczNzAwMzE5ZTBjNmFkZjdlNmU4NTI4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjNjNkNTM1Y2UzODA2M2Q2YjRjNTFkOGMzODZhN2Y5YjNlNTgwYTE0YTEwYzA3YjE5OGRmYWYxOWM5M2EzYmZlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzZWY2ODg3MjBmZWVlOGMwZWMwNDI3NTEwM2ZiYjdiODNlYWRiNGI2Y2QxYjk5YjU5NjI4NzNhMjgwZTk0Nzc0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3MjM4MDcyZGU0NmJjZjkxYzE1ZTllZmFlOGU2ZDliYjA0MjU0ZmM0Y2ZlYjc0NDIwYWFhMDA2N2E0NjczMTQwIn0"
         },
         {
@@ -1245,10 +1245,28 @@
           "version": "repo-lines-v1:sha256:2d15e41b84583852d5886e9e101020de862573b913db1d0b63cecc4c1bde2750:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlZTlkNzdhNGJmYzg4ZmYwMmU1OGRlMDQ0MmQ4OTIwZjVlOTM4MTBiMzFmMjI0OTY3ZmQ1OWIzZWYzYTA0ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlZWM2ZmZmZDQxZTEyZDRhNWI4N2YyMTNhMTZiNGNlMDY3ZjJjM2Q2MjQ2OWMxMjdjOTIzZmRkODk4NDkwMWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzMWU2ODhhNzQ5NTRlMDY5Y2EzNWFmOGU3ZDRjOGQ2YjE5NzFkYWViMzkyOGQ0OWFmZTIwMzRmMmU3MWIxODQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmMmZiZjMwMWIzZTIyNGI0NTI5NjYzZDdmOGQ3ZjM3ODc1YTcyYzk1MTcyMmRkYjI0YWM3NGFmMDhjNjUwYjgifQ"
         }
       ]
+    },
+    {
+      "id": "claim_958e30273a394c78aa103604503022d3",
+      "statement": "The Agent receives instructions to verify the delivered path and use a new filename if the destination is occupied, unless the user requests replacement. The generation record retains the executor's original path.",
+      "evidence": [
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent.rs#L2826-L2844",
+          "version": "repo-lines-v1:sha256:50165f57607e0771d63a11eb97b599ec19ff7bd2933653b961edc6e3d79a4097:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4YzUxZmI2NTkyNTE3OGIwNDQ5ODVmM2YxNTdhYTA3ODU0ODY3ZTgwYjQ4Nzk5OTY4YWMwNGQwZmJkNTA5ZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEyYjE1MzgzY2NlN2JiNzM5ZjlmOGE5M2Q3YTNlM2NmOWIwNGYzODkwM2U1Y2MzY2M2MWQzZWJkYTA2MTlkZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI0NmJhNDZhYWU3ZWE0NzlkYmM2YjdmMTYyMmQ3NGEyOGE0Mzc4OWI4YjIyYWIzYTgxMTdjMzE1MmQ2YWFmMWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent/skill_usage.md#L7-L9",
+          "version": "repo-lines-v1:sha256:037b34ab7c7814f4c561ebbbcb794e8733eee5e0990615f5427660aca26e6893:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzdjZDAxMjJhNzFmZGVhZmNlOTUwNjBlNzVlZDVmMGY2NWM1NDNkMzAzYTdkMGExMmI5ODRhNWM4OTM2NWRjZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjhjODY3ZWEzMzcyOWM5YjIwNmFlMWQ4YTZiYzY1NWFjMzg3NWQ0NjRkM2U1Mjg1MGY3OTQ0MWY1YmQ1YjMyNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjU3ZTcxZjQ3OTgwOTg3ZTIxMDcxNDU4NzQyYWRhZDBiOGVjZGY4YjM5MTUzZmMzYmM2NTgxNjU0Njk0NDIxOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/agent_detail.rs#L183-L199",
+          "version": "repo-lines-v1:sha256:03273cba03ec359d138b293d13a4cc001bd01386b4f76dd8eeceda44701565fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlZTlkNzdhNGJmYzg4ZmYwMmU1OGRlMDQ0MmQ4OTIwZjVlOTM4MTBiMzFmMjI0OTY3ZmQ1OWIzZWYzYTA0ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmODM5N2NmMjBkZmQ0M2FlNDk3MWEzYzZjNzc4YzhhNGJkOWI0NDc0NWRkNDIxMDUwZjIzNTFhMTE5MzAwNWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzMWU2ODhhNzQ5NTRlMDY5Y2EzNWFmOGU3ZDRjOGQ2YjE5NzFkYWViMzkyOGQ0OWFmZTIwMzRmMmU3MWIxODQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmZmQ4NDUwMzU1YWFlOWFjNzk0Mzk4MjAyM2ViNTYxOTBhMmY1NDQ0ZjQ4YjVkMzMxNDY4MTBjM2ZkMmQ2MDQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-19T15:00:07.282Z"
+    "at": "2026-12-19T16:04:48.314Z"
   }
 }

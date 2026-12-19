@@ -47,11 +47,6 @@ fn context_picker_sends_once_then_reads_effective_override_after_lost_reply(
 }
 
 #[gpui::test]
-fn image_storage_switch_reads_back_override_after_lost_reply(cx: &mut TestAppContext) {
-	run_setting(cx, AgentContextFeature::WorkspaceImages, "context-choice-images");
-}
-
-#[gpui::test]
 fn global_settings_mcp_switch_sends_only_its_reviewed_server(cx: &mut TestAppContext) {
 	run_setting(
 		cx,
@@ -108,14 +103,7 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 		visual.update(crate::ui_frame::draw_current_frame);
 	}
 
-	let override_selector = match feature {
-		AgentContextFeature::WorkspaceImages => "context-override-images",
-		AgentContextFeature::McpCatalogStartup { .. } => "context-override-mcp-docs.v2",
-		AgentContextFeature::AsyncCompaction => "context-override-async",
-		AgentContextFeature::RetainClientToolOutputs => "context-override-retain",
-	};
-
-	assert!(visual.debug_bounds(override_selector).is_none());
+	assert!(visual.debug_bounds("context-override-async").is_none());
 
 	if context_settings::is_catalog(&feature) {
 		assert!(visual.debug_bounds(selector).is_none(), "server controls start collapsed");
@@ -136,6 +124,12 @@ fn run_setting(cx: &mut TestAppContext, feature: AgentContextFeature, selector: 
 	assert_eq!(server.join().unwrap().len(), 1);
 
 	visual.update(crate::ui_frame::draw_current_frame);
+
+	let override_selector = if context_settings::is_catalog(&feature) {
+		"context-override-mcp-docs.v2"
+	} else {
+		"context-override-async"
+	};
 
 	assert!(visual.debug_bounds(override_selector).is_some());
 
@@ -180,6 +174,7 @@ fn native_defaults_disclosure_tracks_servers_without_dispatching(cx: &mut TestAp
 	visual.simulate_resize(gpui::size(gpui::px(760.), gpui::px(1_600.)));
 	visual.update(crate::ui_frame::draw_current_frame);
 
+	assert!(visual.debug_bounds("context-choice-images").is_none());
 	assert!(visual.debug_bounds("context-choice-mcp-xcode").is_none());
 	assert!(visual.debug_bounds("context-override-async").is_none());
 	assert!(visual.debug_bounds("context-settings-refresh").is_none());
@@ -262,7 +257,7 @@ fn native_defaults_disclosure_tracks_servers_without_dispatching(cx: &mut TestAp
 		assert!(!s.context_settings.catalog_expanded);
 		assert!(s.context_settings.task.is_none(), "disclosure never starts a configuration request");
 		assert!(s.context_settings.feedback.is_empty());
-		assert!(matches!(&s.context_settings.state,Some(AgentContextSettingsResult::Available {preferences, ..}) if preferences.len() == 9));
+		assert!(matches!(&s.context_settings.state,Some(AgentContextSettingsResult::Available {preferences, ..}) if preferences.len() == 8));
 	});
 }
 
