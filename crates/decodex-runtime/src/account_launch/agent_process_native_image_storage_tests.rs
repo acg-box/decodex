@@ -38,20 +38,20 @@ fn response(serial: usize) -> String {
 
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; isolated native image destinations"]
-async fn native_image_storage_respects_the_working_folder_and_read_only_denial() {
-	for (sandbox, enabled) in [
+async fn native_image_storage_follows_codex_defaults_and_existing_configuration() {
+	for (sandbox, storage) in [
 		("workspace-write", None),
-		("workspace-write", Some(true)),
-		("read-only", Some(true)),
-		("workspace-write", Some(false)),
+		("workspace-write", Some("workspace")),
+		("read-only", Some("workspace")),
+		("workspace-write", Some("codex_home")),
 	] {
-		time::timeout(Duration::from_secs(45), verify_storage(sandbox, enabled))
+		time::timeout(Duration::from_secs(45), verify_storage(sandbox, storage))
 			.await
 			.expect("image turn timed out");
 	}
 }
 
-async fn verify_storage(sandbox: &str, enabled: Option<bool>) {
+async fn verify_storage(sandbox: &str, storage: Option<&str>) {
 	let home = tempfile::tempdir().expect("isolated Codex home");
 	let project = tempfile::tempdir().expect("isolated project");
 	let cwd = project.path().canonicalize().expect("project path");
@@ -71,10 +71,9 @@ async fn verify_storage(sandbox: &str, enabled: Option<bool>) {
 		);
 
 	cold_settings::write_fixture_credentials(&home.path().join("auth.json"), "image-fixture");
-	fs::write(
-		home.path().join("config.toml"),
-		format!(
-			r#"cli_auth_credentials_store="file"
+	let file = home.path().join("config.toml");
+	let mut config = format!(
+		r#"cli_auth_credentials_store="file"
 model="gpt-5.6-sol"
 model_provider="openai-custom"
 chatgpt_base_url="{url}"
@@ -88,30 +87,22 @@ supports_websockets=false
 code_mode=false
 enable_request_compression=false
 "#
-		),
-	)
-	.expect("write native configuration");
+	);
+
+	if let Some(value) = storage {
+		config.push_str(&format!("[tools.image_generation]\nstorage=\"{value}\"\n"));
+	}
+
+	fs::write(&file, &config).expect("write native configuration");
 
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("native binary");
 	let mut session =
 		NativeSession::with_arguments(&binary, home.path(), Default::default(), &APP_SERVER_ARGS);
-	let settings = session
+	session
 		.client
 		.context_settings(cwd.to_str().expect("UTF-8 working folder"))
 		.await
 		.expect("read native settings");
-
-	assert_eq!(settings.workspace_images, Some((false, None)));
-
-	if let Some(enabled) = enabled {
-		let saved = session
-			.client
-			.write_workspace_images_preference(&settings, enabled)
-			.await
-			.expect("save and verify image destination");
-
-		assert_eq!(saved.workspace_images, Some((enabled, Some(enabled))));
-	}
 
 	let params = generate(&mut session, &cwd, sandbox).await;
 	let item = &params["item"];
@@ -123,6 +114,7 @@ enable_request_compression=false
 		panic!("image row")
 	};
 
+	assert_eq!(fs::read_to_string(file).expect("native configuration"), config);
 	assert_eq!(item["status"], "completed");
 	assert_eq!(item["result"], PNG);
 	assert_eq!(attachments.len(), 1);
@@ -134,7 +126,7 @@ enable_request_compression=false
 		assert!(!local.exists() && !workspace.exists());
 	} else {
 		let (destination, other) =
-			if enabled == Some(true) { (workspace, local) } else { (local, workspace) };
+			if storage == Some("workspace") { (workspace, local) } else { (local, workspace) };
 		let path = std::path::Path::new(item["savedPath"].as_str().expect("native image path"));
 
 		assert!(path.starts_with(destination));

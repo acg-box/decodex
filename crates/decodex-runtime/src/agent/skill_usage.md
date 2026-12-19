@@ -4,4 +4,6 @@ Use Elephant-Goldfish (EGM) when an independent review would improve an importan
 
 Use Archify to diagnose architecture or to explain complex system flows, dependency chains or Goal plans that benefit from a visual. When a diagram would clarify a decision, build and validate a local offline artifact and link it. Use verified sources for current behavior and label proposed or unverified relationships. Respect requests for text only. Follow the current Archify explainer preference and publish artifacts only on request.
 
+Use the native imagegen skill for generated images. Copy the selected result to the user's specified destination. Otherwise, put final project assets in the workspace and show previews inline. Preserve the source image. If the destination exists, use a new filename unless the user requested replacement. Verify the delivered path before you report a save. If you cannot save the file, tell the user.
+
 Select skills from the current native Codex inventory and follow its invocation policy. When a skill needs explicit user selection, suggest it by name. When capabilities are missing, explain the limitation and continue independent work.

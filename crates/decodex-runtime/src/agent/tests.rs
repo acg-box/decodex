@@ -977,6 +977,14 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 	let skills = project_context["decodex_agent_skills"]["value"].as_str().unwrap();
 
 	assert!(skills.contains("Use Elephant-Goldfish (EGM)") && skills.contains("Use Archify"));
+	assert!(
+		skills.contains("imagegen") && skills.contains("final project assets in the workspace")
+	);
+	assert!(skills.contains("previews inline") && skills.contains("specified destination"));
+
+	for params in [&ordinary, &personal] {
+		assert!(params["config"].get("tools.image_generation.storage").is_none());
+	}
 
 	while sent.try_recv().is_ok() {}
 
@@ -1002,6 +1010,11 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 	assert_eq!(request["params"]["config"]["mcp_servers.decodex"]["disabled_tools"], private);
 	assert_eq!(request["params"]["developerInstructions"].as_str(), Some(common_instructions));
+
+	let turn =
+		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "turn/start").unwrap();
+
+	assert_eq!(turn["params"]["additionalContext"]["decodex_agent_skills"]["value"], skills);
 
 	let other = agent.store.get_agent_work_item("other-project".into()).await.unwrap();
 

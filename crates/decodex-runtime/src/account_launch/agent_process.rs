@@ -1097,6 +1097,21 @@ mod tests {
 	}
 
 	#[test]
+	fn context_controls_cannot_change_native_image_storage() {
+		for storage in ["workspace", "codex_home"] {
+			let request = serde_json::json!({"id":42,"method":"config/batchWrite","params":{
+				"filePath":"/home/config.toml","expectedVersion":"v1","reloadUserConfig":false,
+				"edits":[{"keyPath":"tools.image_generation.storage","value":storage,"mergeStrategy":"replace"}]
+			}});
+
+			assert!(matches!(
+				agent_process::validate_outbound(&request),
+				Err(ClientError::InvalidFrame)
+			));
+		}
+	}
+
+	#[test]
 	fn hook_config_writes_do_not_admit_other_config_or_file_targets() {
 		let params = serde_json::json!({"edits":[{"keyPath":"hooks.state.\"plugin.key\".enabled","value":false,"mergeStrategy":"replace"}],"expectedVersion":"reviewed-version","reloadUserConfig":true});
 		let mut request = serde_json::json!({"id":45,"method":"config/batchWrite","params":params});

@@ -18,7 +18,7 @@ async fn installed_native_context_preferences_share_config_and_preserve_threshol
 		fs::write(
 			&file,
 			format!(
-				"[features]\nasync_compaction={async_value}\nretain_client_tool_outputs=false\n[mcp_servers.\"docs.v2\"]\nurl=\"http://127.0.0.1:1/mcp\"\nenabled=false\n"
+				"[tools.image_generation]\nstorage=\"workspace\"\n[features]\nasync_compaction={async_value}\nretain_client_tool_outputs=false\n[mcp_servers.\"docs.v2\"]\nurl=\"http://127.0.0.1:1/mcp\"\nenabled=false\n"
 			),
 		)
 		.unwrap();
@@ -95,23 +95,10 @@ async fn installed_native_context_preferences_share_config_and_preserve_threshol
 
 		assert_eq!(saved.mcp_startup, vec![("docs.v2".into(), false, Some(false))]);
 
-		assert_eq!(saved.workspace_images, Some((false, None)));
-
-		let workspace = client.write_workspace_images_preference(&saved, true).await.unwrap();
-
-		assert_eq!(workspace.workspace_images, Some((true, Some(true))));
-		assert!(client.write_workspace_images_preference(&saved, false).await.is_err());
-
-		let saved = client.write_workspace_images_preference(&workspace, false).await.unwrap();
-
-		assert_eq!(saved.workspace_images, Some((false, Some(false))));
-		assert_eq!(saved.effective, [false, true]);
-		assert_eq!(saved.mcp_startup, vec![("docs.v2".into(), false, Some(false))]);
-		assert!(!home.path().join("generated_images").exists());
-
 		let content = fs::read_to_string(&file).unwrap();
 
 		assert!(content.contains("enabled=false"));
+		assert!(content.contains("[tools.image_generation]") && content.contains("\"workspace\""));
 		assert!(content.contains("http://127.0.0.1:1/mcp"));
 
 		// A manual config edit is the same owner as a UI write and invalidates its version.

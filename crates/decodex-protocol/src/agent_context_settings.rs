@@ -11,8 +11,6 @@ pub enum AgentContextFeature {
 	AsyncCompaction,
 	/// Preserve selected client tool instructions across compaction.
 	RetainClientToolOutputs,
-	/// Save generated images in the executor's working directory.
-	WorkspaceImages,
 	/// Use a valid cached catalog while this configured MCP server connects.
 	McpCatalogStartup {
 		/// Existing server in the writable native user configuration.
