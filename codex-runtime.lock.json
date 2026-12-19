@@ -1,9 +1,9 @@
 {
-  "version": "0.171.0+decodex.e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
-  "upstreamCommit": "e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
+  "version": "0.171.0+decodex.8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+  "upstreamCommit": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
   "source": {
-    "url": "https://codeload.github.com/openai/codex/tar.gz/e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
-    "sha256": "cbe049826b5287cf877d375d5ef6acdc61c41b8e0e9f918cef30a44ee742b0c5"
+    "url": "https://codeload.github.com/openai/codex/tar.gz/8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+    "sha256": "f89878f109c6f5a86eaf395dd7280f5ad64ad14d2c600078678c742e56e592e5"
   },
   "targets": {
     "aarch64-apple-darwin": {
