@@ -2,15 +2,17 @@
 
 mod model;
 
-use std::{fs, net::Ipv4Addr, path::Path, sync::Arc, time::Duration};
-
-use serde_json::Value;
-use tokio::{
-	net::TcpListener,
-	process::Command,
-	sync::{Semaphore, mpsc::Receiver},
-	task, time,
+use std::{
+	fs,
+	net::Ipv4Addr,
+	path::Path,
+	sync::{Arc, Mutex, PoisonError},
+	time::Duration,
 };
+
+use futures_util::future::{BoxFuture, FutureExt as _, Shared, WeakShared};
+use serde_json::Value;
+use tokio::{net::TcpListener, process::Command, sync::mpsc::Receiver, task, time};
 
 use crate::{
 	account_launch::AttestedAppServerProfile,
@@ -30,24 +32,59 @@ use decodex_protocol::{
 use model::{ARCHIVE, DELEGATE, REPLY};
 
 type Outcome = Result<(), CodexDiagnosticIssue>;
+type Run = BoxFuture<'static, SelfTests>;
 
-static NATIVE_TEST: Semaphore = Semaphore::const_new(1);
+/// Only readers own a run. The last reader to leave also drops the isolated child.
+#[derive(Default)]
+pub(crate) struct Simulations {
+	running: Mutex<Option<WeakShared<Run>>>,
+}
+impl Simulations {
+	pub(crate) async fn run(
+		&self,
+		preparation: Option<&PreparationState>,
+		storage_available: bool,
+	) -> SelfTests {
+		// A service has one immutable profile once prepared. A storage-only check
+		// during preparation must not suppress the first native run.
+		let Some(PreparationState::Ready(profile)) = preparation else {
+			return SelfTests { storage: storage_check(storage_available).await, native: None };
+		};
+		let profile = profile.clone();
 
+		self.share(async move {
+			let (storage, native) =
+				tokio::join!(storage_check(storage_available), native_checks(profile));
+
+			SelfTests { storage, native }
+		})
+		.await
+	}
+
+	fn share(&self, run: impl Future<Output = SelfTests> + Send + 'static) -> Shared<Run> {
+		let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+
+		// A slow reader can still hold a completed run. Refreshes need fresh results.
+		if let Some(current) = running.as_ref().and_then(WeakShared::upgrade)
+			&& current.peek().is_none()
+		{
+			return current;
+		}
+
+		let next = run.boxed().shared();
+
+		*running = next.downgrade();
+
+		next
+	}
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct SelfTests {
 	pub(crate) storage: Option<DoctorCheck>,
 	native: Option<NativeTests>,
 }
 impl SelfTests {
-	pub(crate) async fn run(
-		preparation: Option<&PreparationState>,
-		storage_available: bool,
-	) -> Self {
-		let (storage, native) =
-			tokio::join!(storage_check(storage_available), native_checks(preparation));
-
-		Self { storage, native }
-	}
-
 	pub(crate) fn result(&self, check: DoctorCheck) -> DoctorCheck {
 		let Some(results) = self.native else { return check };
 
@@ -123,8 +160,7 @@ async fn storage_check(available: bool) -> Option<DoctorCheck> {
 	)
 }
 
-async fn native_checks(preparation: Option<&PreparationState>) -> Option<NativeTests> {
-	let Some(PreparationState::Ready(profile)) = preparation else { return None };
+async fn native_checks(profile: Arc<AttestedAppServerProfile>) -> Option<NativeTests> {
 	let schema = profile.diagnostic_schema();
 	let archive = schema.advertises_capability(Capability::ThreadArchive);
 	let collaboration = schema.advertises_capability(Capability::NativeCollaboration);
@@ -133,13 +169,7 @@ async fn native_checks(preparation: Option<&PreparationState>) -> Option<NativeT
 		return None;
 	}
 
-	let run = async {
-		let _permit =
-			NATIVE_TEST.acquire().await.map_err(|_| CodexDiagnosticIssue::ConnectionUnavailable)?;
-
-		isolated(profile.clone(), archive, collaboration).await
-	};
-	let result = time::timeout(Duration::from_secs(9), run)
+	let result = time::timeout(Duration::from_secs(9), isolated(profile, archive, collaboration))
 		.await
 		.unwrap_or(Err(CodexDiagnosticIssue::CheckTimedOut));
 
@@ -378,11 +408,12 @@ mod tests {
 	use std::path::Path;
 
 	use serde_json::Value;
-	use tokio::sync::mpsc;
+	use tokio::sync::{mpsc, oneshot};
 
 	use crate::native_diagnostics::simulations::{
 		self, AppServerCapability, CodexDiagnosticIssue, DoctorCheck, DoctorComponent,
-		DoctorEvidence, DoctorIssue, DoctorStatus, NativeTests, SelfTests, ServerEvent, model,
+		DoctorEvidence, DoctorIssue, DoctorStatus, NativeTests, SelfTests, ServerEvent,
+		Simulations, model,
 	};
 
 	#[test]
@@ -440,8 +471,84 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn overlapping_reports_share_one_run_but_a_refresh_skips_completed_results() {
+		let simulations = Simulations::default();
+		let (finish, done) = oneshot::channel();
+		let mut first = simulations.share(async move {
+			done.await.expect("release the first simulation");
+
+			SelfTests {
+				storage: None,
+				native: Some(NativeTests {
+					archive: Ok(()),
+					collaboration: Err(CodexDiagnosticIssue::CheckTimedOut),
+				}),
+			}
+		});
+
+		assert!(futures_util::poll!(&mut first).is_pending());
+
+		let second = simulations.share(async { panic!("duplicate run") });
+		let slow = simulations.share(async { panic!("duplicate run") });
+
+		finish.send(()).expect("waiting for completion");
+
+		for report in [first.await, second.await] {
+			let native = report.native.expect("shared native results");
+
+			assert_eq!(native.archive, Ok(()));
+			assert_eq!(native.collaboration, Err(CodexDiagnosticIssue::CheckTimedOut));
+		}
+
+		// The slow reader has not consumed the first result yet.
+		let fresh = simulations
+			.share(async {
+				SelfTests {
+					storage: None,
+					native: Some(NativeTests { archive: Ok(()), collaboration: Ok(()) }),
+				}
+			})
+			.await;
+
+		assert_eq!(fresh.native.expect("new result").collaboration, Ok(()));
+		assert_eq!(
+			slow.await.native.expect("first result").collaboration,
+			Err(CodexDiagnosticIssue::CheckTimedOut)
+		);
+	}
+
+	#[tokio::test]
+	async fn dropping_one_reader_preserves_the_run_until_the_last_reader_leaves() {
+		let simulations = Simulations::default();
+		let (finish, done) = oneshot::channel::<()>();
+		let mut first = simulations.share(async move {
+			done.await.expect("finish simulation");
+
+			SelfTests { storage: None, native: None }
+		});
+
+		assert!(futures_util::poll!(&mut first).is_pending());
+
+		let mut second = simulations.share(async { panic!("duplicate run") });
+
+		drop(first);
+
+		assert!(!finish.is_closed());
+		assert!(futures_util::poll!(&mut second).is_pending());
+
+		drop(second);
+
+		assert!(finish.is_closed());
+
+		let retry = simulations.share(async { SelfTests { storage: None, native: None } }).await;
+
+		assert!(retry.native.is_none());
+	}
+
+	#[tokio::test]
 	async fn storage_sample_does_not_override_an_unavailable_store() {
-		let tests = SelfTests::run(None, true).await;
+		let simulations = Simulations::default();
+		let tests = simulations.run(None, true).await;
 
 		assert!(tests.native.is_none());
 		assert_eq!(
@@ -451,7 +558,7 @@ mod tests {
 					.with_evidence(DoctorEvidence::Simulation)
 			)
 		);
-		assert!(SelfTests::run(None, false).await.storage.is_none());
+		assert!(simulations.run(None, false).await.storage.is_none());
 	}
 
 	#[tokio::test]

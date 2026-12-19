@@ -578,8 +578,12 @@ async fn check_diagnostics(
 
 	assert_eq!(requests.load(Ordering::Acquire), 1);
 
-	let report = doctor.query().await.expect("active real service report");
+	// Use separate connections, as when the desktop and two CLI readers run checks together.
+	let (report, second, third) = tokio::try_join!(doctor.query(), doctor.query(), doctor.query())
+		.expect("concurrent real service reports");
 
+	assert_eq!(second.checks(), report.checks());
+	assert_eq!(third.checks(), report.checks());
 	assert!(matches!(report.native_process(), Some(NativeProcessDiagnostics::Available { .. })));
 
 	for capability in AppServerCapability::ALL {

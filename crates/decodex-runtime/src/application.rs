@@ -268,6 +268,7 @@ pub(crate) struct ServiceApplication {
 	account_login: Option<Arc<AccountLoginManager>>,
 	conversations: ConversationCapability,
 	doctor: DoctorReport,
+	simulations: native_diagnostics::Simulations,
 }
 impl ServiceApplication {
 	async fn query_native_inspection(&self, payload: &QueryPayload) -> QueryResultPayload {
@@ -790,6 +791,7 @@ impl ServiceApplication {
 			account_login: None,
 			conversations,
 			doctor,
+			simulations: native_diagnostics::Simulations::default(),
 		}
 	}
 
@@ -864,7 +866,7 @@ impl ServiceApplication {
 				|| self.conversations.runtime().and_then(ConversationRuntime::agent_catalog_client),
 				preparation.as_ref(),
 			),
-			native_diagnostics::SelfTests::run(preparation.as_ref(), self.blob_store.is_some()),
+			self.simulations.run(preparation.as_ref(), self.blob_store.is_some()),
 		);
 		let checks = self
 			.doctor
