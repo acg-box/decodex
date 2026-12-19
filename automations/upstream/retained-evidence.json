@@ -3,7 +3,7 @@
   "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "95c0f1d57c4dd31b9c9c27d6586c6d9da1b5af642f6a7887863a32b8d4e2861e"
+    "sha256": "0c470538c580d0301f0c378630c842a0d0058daea51cbbc0e529db2820a5a6f7"
   },
   "retained_contract_routes": {
     "behavior": "automations/upstream/retained-contracts.json#retained_behavior_contracts",
