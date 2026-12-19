@@ -21,6 +21,11 @@ When working in this repository, read the OpenWiki quickstart first, then follow
 
 - Do not create or apply GitHub labels in this repository.
 
+## Local macOS installation
+
+When the user requests a local installation and restart, run `cargo make install`
+at the requested revision. If Decodex reports active work, let it finish before retrying.
+
 ## UI copy
 
 - Apply this order to all interface text, including actions, menu items, options,
