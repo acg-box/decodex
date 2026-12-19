@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-19T15:00:07.282Z
+    at: 2026-12-19T15:50:45.275Z
 sources:
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
@@ -197,6 +197,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-fc1953f5b3c611122b91ca17
+    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
   - id: openwiki-source-631e27120327368f732ba4b7
     resource: repo://crates/decodex-runtime/src/agent/task_history.rs
   - id: openwiki-source-e464ca0bbad9eaab6ec7a754
@@ -239,7 +241,7 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-19T15:00:07.282Z" }
+generated: { by: "codex", at: "2026-12-19T15:50:45.275Z" }
 ---
 
 # Conversation input, history and recovery
@@ -439,7 +441,9 @@ Task preferences shows the native read state for the current root conversation a
 
 Expanded tool and file details read the exact native history item through the current `thread/items/read` API. An unavailable read remains an error. This does not replace complete transcript export or add a bulk media loader.
 
-For a generated image, open the activity details to see the path that the execution environment reported. That path can be on another machine. Decodex uses the image data from the call for the preview. **Image available in chat only** means Codex returned the image without a saved file reference. See [image storage settings](models-and-settings.md#find-the-retained-switches) to choose a folder for new conversations.
+For a generated image, open the activity details to see the path that the execution environment reported. That path can be on another machine. Decodex uses the image data from the call for the preview. **Image available in chat only** means Codex returned the image without a saved file reference.
+
+To use a generated image in a project, tell the Agent which result to keep. You can give a destination such as `assets/hero.png`. The Agent should verify the delivered file and use a new name if the file exists, unless you ask to replace it. The path in the generation details identifies the original image. See [generated image delivery](models-and-settings.md#generated-image-delivery).
 
 For a file move, approval and activity details show **Move destination** once. If Codex also puts the same destination at the end of the diff, Decodex omits that final line from the detail view. It keeps the full diff when the destinations differ or the item has no separate destination. The original history item stays unchanged.
 

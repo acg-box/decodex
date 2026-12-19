@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-19T15:00:07.282Z
+    at: 2026-12-19T15:50:45.275Z
 sources:
   - id: openwiki-source-b243cfb8ae3053f8047fdab0
     resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
@@ -159,8 +159,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-prices.json
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
-  - id: openwiki-source-fe4da151d2112b589ec8679c
-    resource: repo://crates/decodex-runtime/src/agent_context_settings_tests.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -195,6 +193,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
   - id: openwiki-source-1bebc823fa8b6426acb4d5e2
     resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
+  - id: openwiki-source-fc1953f5b3c611122b91ca17
+    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
+  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
+    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-76493de361f2a5f8a7730deb
@@ -215,7 +217,7 @@ sources:
     resource: repo://database/src/usage_evidence.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-19T15:00:07.282Z" }
+generated: { by: "codex", at: "2026-12-19T15:50:45.275Z" }
 ---
 
 # Model selection and settings ownership
@@ -261,7 +263,6 @@ In the **Permissions** menu, arrow keys cycle through the options. Escape closes
 | --- | --- |
 | Background compaction | Settings > Agents > Context defaults |
 | Retain marked tool outputs | Settings > Agents > Context defaults |
-| Save generated images in the working folder | Settings > Agents > Context defaults |
 | Cached MCP catalog, one switch per configured server | Settings > Agents > Context defaults |
 | Next-message suggestions | Settings > Agents > Assistance |
 | Automatic task recaps | Settings > General > Background |
@@ -279,10 +280,6 @@ Open Settings > Agents after selecting a connected Agent. The native section rea
 
 For background compaction and retention of marked tool outputs, an omitted effective value uses the matching native feature's `defaultEnabled` value. An explicit effective setting takes priority. The catalog's `enabled` value can reflect another working directory, so it is not the requested project's override. An absent saved user preference stays absent until an explicit edit.
 
-Turn on **Save generated images in the working folder** to save new images in `generated_images` under the folder where the Agent runs. This folder can differ from the project root. Images can appear as new files in your repository. The default is off. Turn the switch off to save new images under Codex home.
-
-The switch sets `tools.image_generation.storage` to `workspace` or `codex_home` for new conversations. It does not move existing files or grant write access. If the working folder is read-only, the image stays in chat. Codex does not save a second copy under Codex home. See [image details](conversations-and-recovery.md#read-state-and-exact-item-details).
-
 The cached-catalog switch writes only `startup_readiness` for an existing user-configured MCP server: on selects `catalog`, and off selects `connection`. Native Codex owns the cache and tool connection. A missing or invalid cache keeps normal discovery; a tool call still needs the live connection. Configure project-only and plugin servers in Codex.
 
 Tool catalog cache opens and closes with the shared 200 ms Settings disclosure animation. Current content is measured before sibling layout and clipped during motion. Agent preferences uses the same panel. Expansion, collapse and server-list refresh do not save configuration.
@@ -296,6 +293,12 @@ After an application restart, reading history does not mean that the native sour
 See [interface geometry and motion](../architecture/design-language.md) for shared suggestion wrapping, unknown-model display and activity-surface rules.
 
 The [retained settings evidence](../../automations/upstream/retained-evidence.json) separates the 23 targeted checks, 12 incidental unit checks and exact-artifact configuration roundtrip from installed-app acceptance. The remaining manual proposals are outside this settings audit.
+
+## Generated image delivery
+
+Tell the Agent where to put the selected image. If you specify a path, the Agent should copy the image there. Otherwise, it should put final project assets in the workspace and show previews in the conversation. Ask explicitly to replace an existing file. The Agent should verify the destination or tell you why it could not save the image.
+
+Codex controls the original file. Its default location is under Codex home. Decodex leaves existing Codex settings in place. If you configured `tools.image_generation.storage` as `workspace`, Codex uses `generated_images` in the executor's working folder. That folder can differ from the project root. If a read-only folder blocks the write, the image can remain in chat without a file in either location. See [image details](conversations-and-recovery.md#read-state-and-exact-item-details).
 
 ## Confirm a session settings change
 
