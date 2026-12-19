@@ -3,7 +3,7 @@
 mod plugins;
 mod simulations;
 
-pub(crate) use simulations::SelfTests;
+pub(crate) use simulations::Simulations;
 
 use std::time::Duration;
 

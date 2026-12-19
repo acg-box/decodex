@@ -3,6 +3,9 @@ type: Reference
 title: "Commands and validation"
 description: "Repository command authority and source, native and desktop acceptance boundaries."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.10.1
+    at: 2026-12-19T14:40:20.365Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
@@ -160,10 +163,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-18T16:21:03.155Z" }
-verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T16:21:03.155Z
+generated: { by: "codex", at: "2026-12-19T14:40:20.365Z" }
 ---
 
 
@@ -562,6 +562,10 @@ The search has up to 10 seconds. Each other read on the active Codex session has
 In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. Decodex checks the required EGM plugin. An optional plugin can be off. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
 
 The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. The local simulator selects a fixed reply from the test address and step. It does not read message text. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
+
+After the service prepares Codex, concurrent reports share the simulations that are in progress. Each report checks the live Codex session separately. If one reader disconnects, the other readers can still get the results. The service cancels the run when the last reader leaves. A request after completion starts new simulations, even if a slower reader still needs the previous results.
+
+To check this behavior, run `installed_diagnostics_with_saved_history_checks_read_only_capabilities` with the [native regression runner](#attached-branch-native-regression-fixtures). It checks three reports on separate connections with the same saved history. The three sets of checks must agree. The simulations must pass without sending an extra request to the account provider.
 
 In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
 
