@@ -2756,7 +2756,7 @@
     "decision": "All plans use the same ordinary account flow. An organization plan grants no administration features in Decodex.",
     "admission_contract": "Do not require a recognized plan for enrollment, credential import, reauthentication, refresh, account readiness, initial selection, Agent routing or shared login switching. Accept absent plan metadata where the credential format permits it. Keep identity, credential, account state and quota checks.",
     "retained_records": "Use saved credentials without requiring re-enrollment after a plan change. A recorded UnsupportedPlan rejection can replay for its original operation. New actions have no plan gate.",
-    "refresh_contract": "Save a valid rotated credential and replay the completed operation without another provider refresh. An account identity mismatch still prevents replacement.",
+    "refresh_contract": "Save valid rotated credentials and replay a completed operation without another provider refresh. Require a matching account and active process binding before returning an existing successor. A stopping process must receive a refusal without the new credential or an inference replay.",
     "recovery_contract": "Open personal usage and credit settings for all plans. Use plan metadata only to highlight the relevant pricing option in the pricing dialog. Drop administrator actions and request URLs without discarding blocked-model evidence, fallback suggestions or personal actions.",
     "administration": "Exclude custom managed configuration servers, managed human command checkpoints, workspace announcements, workspace billing and limits controls, owner emails and requests to raise spending limits. Keep native approvals, effective policy restrictions and provider denials.",
     "excluded_proposals": [
@@ -2783,7 +2783,10 @@
       "crates/decodex-codex/src/account_api.rs#decode_usage_conditions,#recovery_context_for",
       "crates/decodex-protocol/src/account_recovery.rs#AccountRecoveryPreparation::valid_for",
       "crates/decodex-protocol/src/wire.rs#AccountCommandRejectionDto",
-      "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_outbound"
+      "crates/decodex-runtime/src/account_launch/agent_process.rs#validate_outbound",
+      "crates/decodex-runtime/src/account_service.rs#require_active_callback_generation,#refresh_for_process",
+      "crates/decodex-runtime/src/conversation.rs#ConversationRefreshCallback",
+      "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs#installed_native_refresh_withholds_the_successor_from_a_stopping_generation"
     ],
     "upstream_reference": {
       "commit": "23c81d22fd95ea44e9ec608f60341d9668b34101",
@@ -2808,7 +2811,8 @@
         "account_service::tests::recovery_preparation_rechecks_current_account_revision_and_observation",
         "account_observation::recovery_actions::tests::all_plans_use_personal_usage_without_account_identity",
         "account_observation::recovery_actions::tests::pricing_preserves_personal_defaults_for_every_plan",
-        "account_launch::agent_process::tests::bridge_rejects_workspace_owner_notifications"
+        "account_launch::agent_process::tests::bridge_rejects_workspace_owner_notifications",
+        "account_launch::process::refresh_tests::native::installed_native_refresh_withholds_the_successor_from_a_stopping_generation"
       ],
       "decodex-codex": [
         "account_api_banner::tests::workspace_actions_and_request_urls_do_not_hide_model_recovery"

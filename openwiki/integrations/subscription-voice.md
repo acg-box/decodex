@@ -14,8 +14,6 @@ sources:
     resource: repo://apps/decodex-gpui/native/Sources/DecodexTransport/DictationStream.swift
   - id: openwiki-source-ab5c50abdda4d13b6e12291c
     resource: repo://apps/decodex-gpui/native/Tests/DecodexNativeTests/VoiceMediaHostTests.swift
-  - id: openwiki-source-ffd63d0b4dd014a8aaa9145f
-    resource: repo://apps/decodex-gpui/src/agent_composer_toolbar.rs
   - id: openwiki-source-7a380101e79db24d163b9af6
     resource: repo://apps/decodex-gpui/src/agent_dictation.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
@@ -26,8 +24,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_voice_settings.rs
   - id: openwiki-source-32bb36aae256aa57e6e82bd0
     resource: repo://apps/decodex-gpui/src/agent_voice.rs
-  - id: openwiki-source-5d032c6be684964aa2c401fa
-    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
   - id: openwiki-source-032278b78f4f6cac0e654ef0
     resource: repo://apps/decodex-gpui/src/native_audio_owner_tests.rs
   - id: openwiki-source-684fc3cac9c65ba3343eb51f
@@ -122,8 +118,8 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
 generated: { by: "codex", at: "2026-12-14T13:38:42.170Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-14T13:38:42.170Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Subscription dictation and live voice

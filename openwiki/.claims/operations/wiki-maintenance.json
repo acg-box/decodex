@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:97625c6b8fbc5fd71c9f457610b4cdeb2c1dcebcd4031c40fb64fba4b32dee2d",
+  "pageVersion": "sha256:fb00ba8da746bacbcfee46cccff071e2d58c947e20c9db51f17f3905f4bc9602",
   "claims": [
     {
       "id": "claim_07eac3dd8c6142068d996cdae3e4884c",
@@ -12,7 +12,7 @@
         },
         {
           "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:a56486557134cf6e720d5ec4bd3183a7b52e34a97d185f55016cbd7a32a7e462"
+          "version": "repo-file-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95"
         }
       ]
     },
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://AGENTS.md",
-          "version": "repo-file-v1:sha256:9a273e1ea7cec65bc7b1fa02d7a52ad25545cbb280adf0016b7ff698806fcefc"
+          "version": "repo-file-v1:sha256:f20ea6180fd212ec521f4469c0ac139577b2ddb25dc57aad2eb2a5cbe702169f"
         }
       ]
     },
@@ -38,7 +38,7 @@
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-03T18:23:39.894Z"
+    "by": "openwiki/0.10.1",
+    "at": "2026-12-20T03:00:36.006Z"
   }
 }

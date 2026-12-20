@@ -10,8 +10,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
 generated: { by: "codex", at: "2026-09-29T13:52:19.644Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-03T18:23:39.894Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Current scope

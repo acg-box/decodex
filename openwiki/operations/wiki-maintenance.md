@@ -12,8 +12,8 @@ sources:
     resource: repo://automations/portfolio.toml
 generated: { by: "codex", at: "2026-10-31T17:07:05.970Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-03T18:23:39.894Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Wiki maintenance

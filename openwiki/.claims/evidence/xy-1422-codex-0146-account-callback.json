@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a678357ff7c5832def13ba2b8c1d94b0be2a918e4af5d99757fe8a2d9ca0207e",
+  "pageVersion": "sha256:453c89433496818317bfffa4add6e45abb1a24f2cabb632680dcfe98231fa064",
   "claims": [
     {
       "id": "claim_a7bb59e2e7cb499c9824c3d07c49612c",
@@ -8,17 +8,17 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process.rs",
-          "version": "repo-file-v1:sha256:3af07a57f69c5f4280affb14bfe08ff9b56e8442c76270d7832ab2cd0884b5c8"
+          "version": "repo-file-v1:sha256:ffcf40e5e971ef693e34f18225af8f15e7fe2466a9609d52e0987bae70547a38"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/protocol.rs",
-          "version": "repo-file-v1:sha256:0b134d5d507643271197195fb74399266a6a26041049a7a60f5438f6207ef1b2"
+          "version": "repo-file-v1:sha256:fede40447db9134aa65e8ecdce7206785c056668c397e4f26d59d572e64fc5ea"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-05T14:56:49.835Z"
+    "by": "openwiki/0.10.1",
+    "at": "2026-12-20T03:00:36.006Z"
   }
 }

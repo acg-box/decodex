@@ -32,14 +32,12 @@ sources:
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
-  - id: openwiki-source-24139c353e393a9759b0267a
-    resource: repo://crates/decodex-runtime/src/agent/tests/native_permissions.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
 generated: { by: "codex", at: "2026-11-03T17:21:44.822Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-05T14:56:49.835Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Test quality and coverage

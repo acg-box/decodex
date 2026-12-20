@@ -1376,5 +1376,299 @@
   "source_builder_tests": {
     "previous_qualification": "https://github.com/acg-box/decodex/blob/abc7d6f32db0e637a35fbdc675dab546a0bcfd22/automations/upstream/qualification.json#source_builder_tests",
     "scope": "Historical coverage only. The current candidate did not repeat this group."
+  },
+  "consumer_audit": {
+    "code_revision": "https://github.com/acg-box/decodex/commit/9296d8240e74205f1db818e50aab8adbae96ad66",
+    "source_commit": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+    "history": {
+      "scope": "The original source run recorded 153 preserved tests. Its complete selector list was lost. The later reconciliation identified 181 distinct prior tests across runs. Those records cannot establish membership in the original set. Preserve its coverage as unknown.",
+      "reconciliation": "https://github.com/acg-box/decodex/blob/9e31b3db03695fff6d3a2df3c8af17db629294b5/automations/upstream/qualification.json",
+      "current_coverage": "The named Decodex cases below verify current consumers. No historical pass count or certified review range changes."
+    },
+    "artifact_reference": "qualification.json#artifact",
+    "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "features": "Default package features. CARGO_INCREMENTAL=0.",
+    "build_command": "cargo +stable test --locked --no-run --message-format=json -j 4 -p decodex-codex -p decodex-runtime --lib",
+    "registration": "List compiled tests with --list --format terse. Include --ignored for opt-in tests. Match each selector once and check each result count.",
+    "entrypoint": "Run the compiled target directly with --exact <selector> --nocapture --test-threads=1 and --ignored for opt-in tests.",
+    "environment": {
+      "HOME": "Disposable temporary directory per case, also used for CODEX_HOME and TMPDIR. Preserve host CARGO_HOME and RUSTUP_HOME.",
+      "DECODEX_TEST_CODEX_BINARY": "<signed package>/bin/codex",
+      "DECODEX_NATIVE_BINARY": "<signed package>/bin/codex",
+      "DECODEX_TEST_CODEX_EXEC_SERVER": "<signed package>/bin/codex-exec-server",
+      "PATH": "Prepend the signed package bin directory."
+    },
+    "fixture_sha256": {
+      "crates/decodex-runtime/src/account_service.rs": "01b4b4def87bf7d187677160c43101f994e809f978fa8891ad66c6213c67f8fe",
+      "crates/decodex-runtime/src/conversation.rs": "200cef1376cfdc301ea7ca36c21b4abc9769a3a1a00142785b83393d4cc64cd9",
+      "crates/decodex-runtime/src/account_launch/process.rs": "9e08943787b16348c7bf82ed595632f5d793338b2bfc3a6cc616c20e8ecc1ffa",
+      "crates/decodex-runtime/src/account_launch/process_refresh_tests.rs": "35cf4aeede9f65e58240c12b9653a6859f30bbda68470dcb5931f379a0815643",
+      "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs": "2b0fc57a44b61c6938659999e5eb6cf3660254288c5d99fbb033054d9cc5dc27",
+      "database/src/process_generations.rs": "80cb1a24ada2d5608d6f4fe9b6574035d8a931cd2bb4d96c478c34e03f3588e5"
+    },
+    "registered": 23,
+    "executed": 23,
+    "passed": 23,
+    "failed": 0,
+    "unmatched_selectors": [],
+    "cases": [
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::process::refresh_tests::native::installed_native_refresh_withholds_the_successor_from_a_stopping_generation",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs",
+        "source_sha256": "2b0fc57a44b61c6938659999e5eb6cf3660254288c5d99fbb033054d9cc5dc27",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::process::refresh_tests::native::installed_native_401_uses_production_refresh_reply_and_reauthenticates_after_restart",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs",
+        "source_sha256": "2b0fc57a44b61c6938659999e5eb6cf3660254288c5d99fbb033054d9cc5dc27",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::process::refresh_tests::native::installed_native_401_refresh_refusal_fails_without_replaying_inference",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs",
+        "source_sha256": "2b0fc57a44b61c6938659999e5eb6cf3660254288c5d99fbb033054d9cc5dc27",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::process::refresh_tests::pat_bound_child_cannot_invoke_the_oauth_refresh_owner",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/account_launch/process_refresh_tests.rs",
+        "source_sha256": "35cf4aeede9f65e58240c12b9653a6859f30bbda68470dcb5931f379a0815643",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::process::refresh_tests::refresh_owner_preserves_optional_fields_and_rejects_wrong_identity_before_reply",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/account_launch/process_refresh_tests.rs",
+        "source_sha256": "35cf4aeede9f65e58240c12b9653a6859f30bbda68470dcb5931f379a0815643",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_service::tests::live_process_rotates_twice_and_other_consumers_reuse_the_committed_successor",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/account_service.rs",
+        "source_sha256": "01b4b4def87bf7d187677160c43101f994e809f978fa8891ad66c6213c67f8fe",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "account_refresh",
+        "crate": "decodex_runtime",
+        "selector": "account_service::tests::independent_observation_refresh_rotates_only_the_target_account",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/account_service.rs",
+        "source_sha256": "01b4b4def87bf7d187677160c43101f994e809f978fa8891ad66c6213c67f8fe",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "recovery",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::history_recovery::installed_native_fork_history_recovers_from_intact_ancestor_copy",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs",
+        "source_sha256": "83ea395f73dcb92022b37f1768bcb40a7131850a11d39555a4aa28e81023184d",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "recovery",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::context::installed_native_stream_disconnect_recovers_the_same_turn_without_resending",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs",
+        "source_sha256": "46ffad11b54bb1ea56d36ddd8a1ebde9e8e5101049160f1f41aa50a5c97952c3",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "settings",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::models::installed_model_selection_changes_next_inference_and_survives_restart",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_model_tests.rs",
+        "source_sha256": "2ff55ec73f029f6516db1149e125e56e77eceea3e8b44b8ca1cd8c9c3bf38372",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "settings",
+        "crate": "decodex_runtime",
+        "selector": "agent::tests::native_session_settings::native_settings_approval_changes_only_the_current_session",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/agent/tests/native_session_settings.rs",
+        "source_sha256": "c767dc2b137264a918a286f7a2e4330c0f46d102718a26b3f09e866e22852deb",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "settings",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::reviewer::store::permission_owner_tests::installed_native_permission_switch_preserves_session_profiles_and_model",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_permission_tests.rs",
+        "source_sha256": "9b542ae938449ce2955986a6f59d4af8b0c26448212eb5846ffae8f5c0fc180b",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "approvals",
+        "crate": "decodex_runtime",
+        "selector": "agent::tests::native_subagent_live::native_child_approval_round_trip",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/agent/tests/native_subagent_live.rs",
+        "source_sha256": "3f6974ac86eeda8b9b1b225eae0fab3de258910aff25ab6e77dcccafe1a79eb8",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "approvals",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::file_approval::installed_native_file_approval_saves_live_diff_before_history_and_declines_once",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_file_approval_tests.rs",
+        "source_sha256": "82e164ef1f001147cfddda18bc4c98a0873bb73f04439f5da355eb650edd21ed",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "mcp",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::discovery::installed_native_mcp_inventory_retains_same_name_scopes",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs",
+        "source_sha256": "4a6af200db895f9b616dab864c2fd32b4b6b29ae68500853310b0cab5e86ef23",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "mcp",
+        "crate": "decodex_runtime",
+        "selector": "account_launch::agent_process::native_tests::discovery::installed_native_mcp_capabilities_survive_tool_discovery_failure",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/account_launch/agent_process_native_discovery_tests.rs",
+        "source_sha256": "4a6af200db895f9b616dab864c2fd32b4b6b29ae68500853310b0cab5e86ef23",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "mcp",
+        "crate": "decodex_runtime",
+        "selector": "agent::tests::native_mcp_forms::native_user_review_preserves_standard_form_and_url_requests",
+        "ignored": true,
+        "source": "crates/decodex-runtime/src/agent/tests/native_mcp_forms.rs",
+        "source_sha256": "669033335bebbbd7371a24bb9237319091e98e7b3bd3f9755e88827e11c3d204",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_runtime",
+        "selector": "native_diagnostics::plugins::tests::incomplete_inventory_does_not_imply_a_missing_plugin",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/native_diagnostics/plugins.rs",
+        "source_sha256": "df182f70e751f1aef0a7ddc8b32df168364be3d9b83f34808982baa89bca7331",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_runtime",
+        "selector": "native_diagnostics::plugins::tests::plugin_check_counts_installations_and_requires_the_exact_egm_entry",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/native_diagnostics/plugins.rs",
+        "source_sha256": "df182f70e751f1aef0a7ddc8b32df168364be3d9b83f34808982baa89bca7331",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_runtime",
+        "selector": "agent_integrations::tests::failed_discovery_and_plugin_policy_are_not_readiness",
+        "ignored": false,
+        "source": "crates/decodex-runtime/src/agent_integrations.rs",
+        "source_sha256": "0173744e567ce91a89135fa20d15ce9d4fe2a78505d440f453e15d04eced2d2b",
+        "test_executable_sha256": "2b59fab21779e5f613cf49281ff5ac9c0e7ad4cf2ee66cf66a700ea548fef2bb",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_codex",
+        "selector": "app_server_client::thread_plugins::tests::plugin_observations_distinguish_missing_invalid_and_empty_exclusions",
+        "ignored": false,
+        "source": "crates/decodex-codex/src/app_server_client/thread_plugins.rs",
+        "source_sha256": "376e33b6425b90194c5a357b2c004d24024b8e4fecf3726b8dc37bb4f8dd685b",
+        "test_executable_sha256": "3b02749754821b189a5ddf07a138e5d19dbe6b11f88328e3994399878a787e3d",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_codex",
+        "selector": "app_server_client::thread_plugins::tests::plugin_publications_invalidate_old_guards_and_do_not_revive_missing_facts",
+        "ignored": false,
+        "source": "crates/decodex-codex/src/app_server_client/thread_plugins.rs",
+        "source_sha256": "376e33b6425b90194c5a357b2c004d24024b8e4fecf3726b8dc37bb4f8dd685b",
+        "test_executable_sha256": "3b02749754821b189a5ddf07a138e5d19dbe6b11f88328e3994399878a787e3d",
+        "passed": true,
+        "exit_code": 0
+      },
+      {
+        "area": "plugins",
+        "crate": "decodex_codex",
+        "selector": "conversation::tests::current_plugin_metadata_accepts_lists_and_rejects_malformed_values",
+        "ignored": false,
+        "source": "crates/decodex-codex/src/conversation.rs",
+        "source_sha256": "8c2ffa15133416615ebf3e43e22731266d58164ee3e8978451b45e19b3d7d73a",
+        "test_executable_sha256": "3b02749754821b189a5ddf07a138e5d19dbe6b11f88328e3994399878a787e3d",
+        "passed": true,
+        "exit_code": 0
+      }
+    ],
+    "limits": [
+      "The callback fixture uses the signed app-server, a temporary registry, synthetic process identities, synthetic credentials and a loopback provider. It compares Ready and Stopping with the same provider and a newer stored credential.",
+      "Plugin assertions cover inventory, exclusion and policy projection. No marketplace changes, real accounts, installed desktop, or remote executors. These cases are separate from the original runtime qualification."
+    ]
   }
 }

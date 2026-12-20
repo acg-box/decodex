@@ -16,8 +16,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_navigation.rs
   - id: openwiki-source-12485bfdcdddb6dc17477b93
     resource: repo://apps/decodex-gpui/src/agent_timeline_schedule.rs
-  - id: openwiki-source-f5d4f5acdb41fe7c4e985337
-    resource: repo://automations/decodex/README.md
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
@@ -26,8 +24,6 @@ sources:
     resource: repo://crates/decodex-pro-bridge/src/events.rs
   - id: openwiki-source-e3c81936641ddff1a8714ac6
     resource: repo://crates/decodex-pro-bridge/src/lib.rs
-  - id: openwiki-source-268229e2b9f21dae93c32513
-    resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e9d609e612bb7e44111ec4b1
@@ -40,10 +36,10 @@ sources:
     resource: repo://database/src/agent_output.rs
   - id: openwiki-source-3f60f3a3aae45b3e3b355d3e
     resource: repo://database/src/assistant.rs
-generated: { by: "codex", at: "2026-12-09T09:25:08.001Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-09T09:25:08.001Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 
@@ -57,7 +53,7 @@ Plugin installation and connection configuration belong to Codex. Decodex retain
 
 ## Automation boundary
 
-`automations/portfolio.toml` defines desired configuration for one managed native role: the upstream Maintainer. It has an explicit `ACTIVE` override and retains its daily cadence. Pause it during manual catch-up; resume it only with explicit user authorization. The Content Manager and Xurl Publisher schedules and prompts are retired. These values do not establish live scheduler status. Desired configuration does not prove host registration or execution, and a documentation refresh must not resume a paused host task. The retired upstream Reviewer and Health roles are not active requirements. Agent follow-up events are a separate service behavior.
+`automations/portfolio.toml` defines one daily task, the upstream Maintainer. It inherits the `ACTIVE` status from the portfolio. Pause the task during manual source catch-up. Resume it only with explicit user authorization. The Content Manager and Xurl Publisher schedules and prompts are retired. Desired configuration does not prove host registration or execution, and a documentation refresh must not resume a paused host task. The retired upstream Reviewer and Health roles are not active requirements. Agent follow-up events are a separate service behavior.
 
 ```sh
 python3 automations/decodex/scripts/config/render_automation_plan.py --json

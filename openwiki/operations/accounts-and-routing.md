@@ -112,8 +112,8 @@ sources:
     resource: repo://scripts/macos/generate_workspace_symbols.swift
 generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T04:37:25.875Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Account routing and recovery

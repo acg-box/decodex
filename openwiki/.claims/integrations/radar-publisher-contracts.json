@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:091021eb4d9821bdd4f898ca66cbd2af16f55fd51c2dfeb7bd433eb5ab8c1381",
+  "pageVersion": "sha256:480dc27baf93e3e6eeaf4fb1886378c0cc5dd6b45aa1a1988e03b8cac0501673",
   "claims": [
     {
       "id": "claim_86c25cbab2c043ba9c7f55a2af5d3ca5",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://site/package.json",
-          "version": "repo-file-v1:sha256:d692d2ef71ff9c5af692adbd4adff51a08554e8b28a29ba26ed7235abe0153be"
+          "version": "repo-file-v1:sha256:72b35e1754c1f51b786683855cb33d2f3fbd5945d0c0329cd71d5265894d06a1"
         }
       ]
     },
@@ -48,13 +48,13 @@
         },
         {
           "resource": "repo://automations/portfolio.toml",
-          "version": "repo-file-v1:sha256:a56486557134cf6e720d5ec4bd3183a7b52e34a97d185f55016cbd7a32a7e462"
+          "version": "repo-file-v1:sha256:7d27e795b74bbc3bcc77de0efd8d1e273d1fa902bf2cb931eec26fe357b1fb95"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-03T18:23:39.894Z"
+    "by": "openwiki/0.10.1",
+    "at": "2026-12-20T03:00:36.006Z"
   }
 }

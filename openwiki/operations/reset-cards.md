@@ -18,8 +18,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/shell_menubar_accounts.rs
   - id: openwiki-source-4b6e253ef76717138b4dd66e
     resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-d99870a603f95fac1e865fb2
@@ -30,8 +28,8 @@ sources:
     resource: repo://database/src/reset_cards.rs
 generated: { by: "codex", at: "2026-12-08T17:22:34.926Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-08T17:22:34.926Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).

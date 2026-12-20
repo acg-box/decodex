@@ -4,17 +4,11 @@ title: Interface geometry and motion
 description: Reusable layout, activity-island motion, reading spacing and theme rules for the native Decodex desktop.
 tags: [desktop, design, motion, layout]
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-11-20T07:13:28.942Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-16fcd97a1a349ad4a3709dd7
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/HoverHint.swift
-  - id: openwiki-source-51c6a903a86b67bbf46fe288
-    resource: repo://apps/decodex-gpui/menubar/Sources/DecodexApp/ResetCardSectionView.swift
-  - id: openwiki-source-430d1da3c87d463391edfc47
-    resource: repo://apps/decodex-gpui/menubar/Tests/DecodexAppTests/HoverHintTests.swift
   - id: openwiki-source-2fc387fccf8dd1285437f49e
     resource: repo://apps/decodex-gpui/src/agent_activity.rs
   - id: openwiki-source-dac0b6b29f475a07a99ba3a4
@@ -83,6 +77,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/frame_trace.rs
   - id: openwiki-source-37f9a508a2aebf9382d3b23f
     resource: repo://apps/decodex-gpui/src/main.rs
+  - id: openwiki-source-e35edd5b1333ca6cac9d3365
+    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
+  - id: openwiki-source-80ec6f0056f9ccae9d3c912e
+    resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
+  - id: openwiki-source-d2fc486088ddfaa75d0aaece
+    resource: repo://apps/decodex-gpui/src/menubar_panel/usage_chart.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
     resource: repo://apps/decodex-gpui/src/native_material_panel.rs
   - id: openwiki-source-1291f5243fa6c9cb52149bda
@@ -123,21 +123,15 @@ sources:
     resource: repo://apps/decodex-gpui/src/ui_viewport_clip.rs
   - id: openwiki-source-8cb8ccb33352e11a3da74500
     resource: repo://apps/decodex-gpui/src/ui_work_metrics.rs
-  - id: openwiki-source-343d35c489d39a7a672412a2
-    resource: repo://apps/decodex-gpui/src/ui_working.rs
   - id: openwiki-source-5a4dfc4ce84de6c05c56d3fb
     resource: repo://apps/decodex-gpui/src/voice_history_block.rs
   - id: openwiki-source-8f413b540123b1fe73628c7d
     resource: repo://apps/decodex-gpui/src/window_chrome.rs
-  - id: openwiki-source-35beef376e748f87821e9639
-    resource: repo://apps/decodex-gpui/src/workspace_symbols.rs
   - id: openwiki-source-f02ae41e2bd15dda85dc86b9
     resource: repo://codex-runtime.lock.json
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
-    resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-11-20T07:13:28.942Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 ---
 
 # Interface geometry and motion
@@ -194,10 +188,10 @@ When Graph is hidden, an existing conversation with unfinished scoped work can s
 
 | Relationship | Space |
 | --- | --- |
-| Separate conversation messages | 20 points. |
+| Separate conversation messages | 24 points. |
 | Completed process header and its answer | 6 points. |
 | Reply content and working indicator | 4 points. |
-| Working indicator and composer | 20 points in total. |
+| Working indicator and composer | 24 points in total. |
 | Working indicator | 24-point status row. |
 
 The composer contributes 8 points to the lower reading gap. Count that contribution when you position a status row. When a reply finishes, crossfade from the working indicator to the response metrics on the same 24-point line. Show delivery records below that line. Keep the ordinary gap before the composer. Folding process details must preserve the final answer and its navigation identity.
@@ -206,7 +200,7 @@ Use `conversation_divider` for both process disclosures and complete Live sectio
 
 ## Conversation start
 
-New project Agent and an unstarted personal Assistant use a centered 20-point start heading above the composer when history is confirmed empty. The project Agent shows **What would you like to do?** with its project chooser. The personal Assistant shows **What’s next?** and **A new topic, with the same Assistant.** It has no project chooser. The empty composer keeps its quote placeholder.
+New project Agent and an unstarted personal Assistant use a centered 20-point start heading above the composer when history is confirmed empty. The project Agent shows **What would you like to do?** with its project chooser. The personal Assistant shows **What’s next?**. It has no project chooser. The empty composer keeps its quote placeholder.
 
 The start heading gives way to saved messages, a sending preview, or a retained failed or unconfirmed input. A running response, a question, or a misalignment also keeps the conversation presentation. Missing or unavailable history uses the existing loading or retry presentation. Do not use a passive first-message waiting label for an empty conversation.
 
@@ -225,7 +219,7 @@ In the expanded sidebar, running conversations show three dots with a repeating 
 | Project title | 12.5 points, normal weight, body color. |
 | Category title and Archived | 12.5 points, medium weight, primary color. |
 | Relative update time | Shared 10.5-point metric text, at the far right. |
-| Row corner radius | 5 points. |
+| Row corner radius | 8 points. |
 | Gap between adjacent conversation rows | 0 points. |
 | Gap after an open project group | 8 points. |
 | Gap after a closed project | 0 points. |
@@ -246,13 +240,13 @@ Project headers expose a **Delete project** icon beside the new-conversation act
 
 The directory and archive browser have separate retained scroll handles. Category and project expansion choices belong to the current window. The default closes Pin and opens Assistant and Projects. Opening a saved conversation reveals its required category and project. **Search and commands** also opens the required group and scrolls to the target without closing other projects. Project creation and conversation actions retain their existing service and draft ownership.
 
-Keep Search and commands in the same leading slot when the sidebar contracts. It opens the global command window, also available with Command-K. The compact rail retains category and utility symbols, plus the first complete grapheme for each project and conversation. A pointer dwell of 100 ms temporarily expands it as a full-height floating surface, including after automatic collapse. Uncovered Collaboration content stays visible and accepts input while the hover preview is open. Leaving starts a 220 ms close delay; returning cancels that close. Reuse the shared width transition and keep the leading symbols fixed. A category or project disclosure during a hover does not pin the sidebar. The explicit sidebar toggle controls persistent visibility and clears temporary hover state. Relative times and trailing actions do not add width or height to the compact rail.
+Keep Search and commands in the same leading slot when the sidebar contracts. It opens the global command window, also available with Command-K. The compact rail retains category and utility symbols, plus the first complete grapheme for each project and conversation. A pointer dwell of 80 ms temporarily expands it as a full-height floating surface, including after automatic collapse. Uncovered Collaboration content stays visible and accepts input while the hover preview is open. The preview closes when the pointer leaves. Reuse the shared width transition and keep the leading symbols fixed. A category or project disclosure during a hover does not pin the sidebar. The explicit sidebar toggle controls persistent visibility and clears temporary hover state. Relative times and trailing actions do not add width or height to the compact rail.
 
 The sidebar's outer width uses the shared interruptible 200 ms cubic ease-out. Its content retains the complete expanded canvas during opening, closing and a reversal; the outer panel clips that canvas. Keep titles and trailing controls at their final positions during the transition. Do not squeeze text into intermediate widths or remove labels as soon as the target changes. The settled compact rail exposes category symbols and project or conversation initials. Its 28-point symbol column is centered between two 6-point insets in the 40-point rail, so labels start at the clipping edge and no partial glyph remains visible.
 
 Keep the complete sidebar text at its final position and color. `ui_motion::Viewport` measures the actual pane bounds and clips the fixed content at the visible edge, including its shared inner padding. The edge reveals or covers the existing text. Do not give labels an opacity transition, character counter, normalized reveal fraction or separate clock. Category, project and conversation leading slots remain fixed. A reversal changes only the current clipping geometry. Reduced motion selects the target geometry directly.
 
-Use `ui_motion::HoverIntent` for surfaces revealed by pointer intent. The shared tokens set entry dwell to 100 ms and departure grace to 220 ms. Brief crossings cancel entry. Movement inside the same target does not restart its timer. Reentry cancels closing, and an exit from an older target cannot cancel a newer target. Explicit clicks, keyboard actions and dismissal cancel pending pointer work and retain their immediate behavior. The sidebar, Work and Debug islands, response-statistics popover and history previews use this owner. A history tick group and its card form one hover target: scrubbing changes the message immediately while retaining the surface and its arrival state. Ordinary hover ink, contextual row actions and native tooltip lifetime retain their own presentation roles.
+Use `ui_motion::HoverIntent` for surfaces revealed by pointer intent. Entry takes 80 ms. Departure takes effect in the same event cycle after adjacent controls receive their hover events. Brief crossings cancel entry. Movement inside the same target does not restart its timer. An exit from an older target cannot cancel a newer target. Explicit clicks, keyboard actions and dismissal cancel pending pointer work and retain their immediate behavior. The sidebar, Work and Debug islands, response-statistics popover and history previews use this owner. A history tick group and its card form one hover target: scrubbing changes the message immediately while retaining the surface and its arrival state. Ordinary hover ink, contextual row actions and native tooltip lifetime retain their own presentation roles.
 
 Keep the Timeline rail centered in the minimum 24-point gap between the message edge and the trailing workspace edge. Its center stays 12 points from the workspace edge as the window widens. The 16-point hit target extends into the workspace gutter, and the reading-plane mask clips any part that a floating panel covers.
 
@@ -282,9 +276,9 @@ Anchor each hint and detail preview to the complete trigger bounds. Movement ins
 
 Passive hints follow **Overlay material** and **Overlay glass style**, as do rich previews. The native GPUI host measures the hint in the framework tooltip slot and renders its foreground once in a passive material window. It retains one reusable hint host per parent, separate from interactive menus and attached controls. A hint does not take mouse input or keyboard focus. GPUI owns its 500 ms dwell and tooltip lifetime; leaving or removing the control releases it. Opening an explicit popup hides a previous hint. The shared native departure observer clears GPUI’s retained pointer position after `MouseExited`. Both tooltip anchors and interactive popup hosts use it, so a child window cannot retain a stale hover after the pointer leaves. The GPUI fallback uses the same content geometry and outline.
 
-The SwiftUI menu-bar adapter uses `hoverHint` and one reusable `HoverHint` panel with the same material preference keys and hint geometry. It also waits 500 ms and keeps pointer and keyboard input with its owner. A key menu-bar panel can show hints without activating the application. Departure, owner removal, focus loss, closing, scrolling and input cancel stale hints. Account quota values and already-visible Used or Using states do not add duplicate popups; hidden errors and reset-card confirmation instructions remain available.
+The menu bar shares the GPUI event loop and `HoverHint` implementation. Use hints to explain actions such as dragging an account to reorder it, or to show the value of a usage bar.
 
-Interactive history and metrics previews retain their existing `Popover` and `HoverIntent` owners, content widths, entry dwell and departure grace. The pointer can enter these previews to inspect their contents. Activity-island and navigation expansion retain the shared sizing and motion contracts. Ordinary hover ink and inline control feedback stay with the control.
+Interactive history and metrics previews retain their existing `Popover` and `HoverIntent` owners, content widths and entry dwell. The pointer can enter these previews to inspect their contents. Activity-island and navigation expansion retain the shared sizing and motion contracts. Ordinary hover ink and inline control feedback stay with the control.
 
 ## Recovery feedback
 

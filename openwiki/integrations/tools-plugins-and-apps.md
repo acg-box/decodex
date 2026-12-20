@@ -12,16 +12,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_integrations.rs
   - id: openwiki-source-01379a7fb49ab2d638863891
     resource: repo://apps/decodex-gpui/src/agent_skills.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-59ed67d26d1c310707a365e5
-    resource: repo://apps/decodex-gpui/src/component_plugins.rs
   - id: openwiki-source-e8596cc5aac62aa16bde932b
     resource: repo://apps/decodex-gpui/src/component_runtime.rs
   - id: openwiki-source-0813b2e35e2133631c0aa4db
     resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-3127fd4c7b2aefcc9cea7961
-    resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-434b5ae919e8291800ff43f2
     resource: repo://crates/decodex-codex/src/app_server_client/hooks.rs
   - id: openwiki-source-464d033c9eccea7feb8e422f
@@ -80,8 +74,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/ragflow.rs
 generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-17T20:36:51.372Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Native tools and connection ownership

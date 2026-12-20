@@ -1,14 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ea61d50663a2aa8ba7a53bbe0de9eb57cec9c91789242e5904243b3e80f49abf",
+  "pageVersion": "sha256:7a5bae5e28b53ab8750de315ba922dcfa2405fa7f9949efb6a514668522acfea",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
       "statement": "Weekly activation reserves an expired or observed floating seven-day window before sending, suppresses completed or ambiguous attempts for that window, and preserves floating-window reservations across restart until a real countdown starts.",
       "evidence": [
         {
+          "resource": "repo://database/src/quota_activation.rs#L173-L220",
+          "version": "repo-lines-v1:sha256:9c866d65f5a816ab96929d5ca8a278de0c2533e90cfec996b8f083f3f21836d8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0OGMxMGU0NzFhNTg3NGZjNzU4Zjg2NTJhN2M5MmEzODZkMzU5ZDFjZWZiODViYmY2YjBjMGRjNTJjMzUyOTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzNDM1ZjNmMzE1MjBiNDdlMjMwYWRkMWRjMDlkODc3MDhhMzFmOTJiMjFlODM5ZmEzNTc4MDY5ODUyODhkYzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU1YTZkZmMwYTAzMGQ2M2E1OGQ3YzUyYzc0NWY3YThlMmQyYWM4YmExNzU5MDM3MTI4ZGIwOGJkOWIyYmY1OTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwYzQ0NzVmOWFjZmQ0ZWE5NTRiMWI0MWNjYzJkZGE3MzQxN2Y1MTI3YzBhMDg1N2M4Y2ViZTI1YjljODVjNGQifQ"
+        },
+        {
           "resource": "repo://database/src/quota_activation.rs#L8-L149",
-          "version": "repo-lines-v1:sha256:cc37c95dc90951040ce392ac20b0f328896517d4104c5e6f35685d8982b3bb29:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1YmVlZGQ0MGU0NTk1N2U0N2Q3NmUyYWE1OTAwOTU0ZDgxMjcwN2NkNDU4ODYzMDJiYjc2MDIxNGE0YjJkNjk3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwNmU1ZmJkNGIzYzYxNGUxOWFkMDg1ZWVlNjI0MjA2YjZkNWY4MmU3N2EzM2RlMjgyZmQ0ZGFiYzllOWJiNzQ3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5N2EyZTgyZDYxY2FhNWRmMGE3NzMzNTcyNmQ0ZDM5ZTk0MDBiODA5MzRjNjQwMTJiNzQ0MWJjNjk0YzhmZjhlIn0"
+          "version": "repo-lines-v1:sha256:147d24d46fe10b27c8941e0c3a5e4cf5e2e26b0f3664eed1fa7bddde46a7522f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1YmVlZGQ0MGU0NTk1N2U0N2Q3NmUyYWE1OTAwOTU0ZDgxMjcwN2NkNDU4ODYzMDJiYjc2MDIxNGE0YjJkNjk3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2NmE5OWI0YmIzY2ExMDkwYmVhOWNlMjY5ZDA0MmM0MTM4NjU1NmFkZmQ2YTgxYzZlNzcwNzNkNTc1NjA3NTI1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyNzdmZGJmOTQwYjgyOTRlMjk0OTAxYjZiOTA0MTIwNTE3MjZiNTQ0ODgxZDUxNTlkOWI2ZGY5ZTg0ZjlmMDljIn0"
         }
       ]
     },
@@ -18,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-runtime/src/account_api/activation.rs",
-          "version": "repo-file-v1:sha256:55984d8e75bc44f78d97d8b24d18d900701a590fe5cf5a27946242e35ca4d868"
+          "version": "repo-file-v1:sha256:e78a91d58e0417d9880c0da5a0f7db52db0f91966994d987ad162ba3eee83f5c"
         }
       ]
     },
@@ -42,17 +46,17 @@
       "evidence": [
         {
           "resource": "repo://database/schema.sql",
-          "version": "repo-file-v1:sha256:28c90d266d603c1c224b7a50d33ab7edef68af48208ae665b01c2f59a23a253a"
+          "version": "repo-file-v1:sha256:927274701973950d5c01ad9e9c78a6047f014f695ec37ee469d5a5bd3bedb6df"
         },
         {
           "resource": "repo://database/src/schema.rs",
-          "version": "repo-file-v1:sha256:46e8425b3c155438a42c6e6c1c2432e9c36ad1eaef7330ef1a4e22be3724d502"
+          "version": "repo-file-v1:sha256:ce83cc1921b83f455f223bac424b59507df5b70f228d93587d8c48bfa12b4ef1"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.3",
-    "at": "2026-11-05T14:56:49.835Z"
+    "by": "openwiki/0.10.1",
+    "at": "2026-12-20T03:00:36.006Z"
   }
 }
