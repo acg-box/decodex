@@ -3,7 +3,7 @@
   "scope": "Current Decodex upstream review, selected development artifact and stable consumer contracts.",
   "retained_contracts": {
     "path": "automations/upstream/retained-contracts.json",
-    "sha256": "ba4daca4b1102726807921e5822f61662c361c2418a02df5a1af365f12e32194"
+    "sha256": "8c3af586a7d4d60ad57f54b994d9900b9b02ddaa7647b29ad55e2c88db00582a"
   },
   "retained_contract_routes": {
     "behavior": "automations/upstream/retained-contracts.json#retained_behavior_contracts",
@@ -82,7 +82,8 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/bf09ff3ce5866bca5b33e2ff078006fc4c1b4291"
+      "https://github.com/acg-box/decodex/commit/bf09ff3ce5866bca5b33e2ff078006fc4c1b4291",
+      "https://github.com/acg-box/decodex/commit/9296d8240e74205f1db818e50aab8adbae96ad66"
     ],
     "status": "See native receipts for final-head checks and merge observations."
   },
@@ -104,5 +105,6 @@
   "delegated_task_previews": "automations/upstream/qualification.json#delegated_task_previews",
   "manager_history_search": "automations/upstream/qualification.json#manager_history_search",
   "diagnostic_self_tests": "automations/upstream/qualification.json#diagnostic_self_tests",
-  "progress_and_image_storage": "automations/upstream/qualification.json#progress_and_image_storage"
+  "progress_and_image_storage": "automations/upstream/qualification.json#progress_and_image_storage",
+  "consumer_audit": "automations/upstream/qualification.json#consumer_audit"
 }
