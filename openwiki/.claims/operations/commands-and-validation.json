@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:72efe8dee5733f2f08c6ccd26363f4126f718649bfef29e8fa7aab0d28e610fc",
+  "pageVersion": "sha256:84b471772f1700f51950c6894e04da99dba39d24817895e4630cca4322fc4df8",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -157,12 +157,16 @@
       "statement": "The original source-cohort record retains its dev-small helper recipe and registered identities; the current qualification identifies the selected artifact and affected native checks. Nextest source helpers do not establish execution of the signed production CLI.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:0d4db9ae2d46855fdc11b65823db011217aa68780b8d5b7f18dbf545b2c2be43"
+          "resource": "repo://automations/upstream/README.md#L68-L81",
+          "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
-          "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:8c3af586a7d4d60ad57f54b994d9900b9b02ddaa7647b29ad55e2c88db00582a"
+          "resource": "repo://automations/upstream/prompts/maintainer.md#L11-L17",
+          "version": "repo-lines-v1:sha256:4083f915495cb8cd722e1bd07c25a72c40f48398a171f101cae6a6fd520e6b3e:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmJiNDg5YzIyMTM3OTY3NDhlYzRjNWI3ZGJlMWE1NTNiZWUxZTZmMTc0ZTNjZjU0MjA3NWU4OGI5MmZkMjRhMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGEzMWE5OWJkMTQxZGIwNjVlOTYyNTA5ZjY0YmM1MDY2ZTNkZDFmOGQ2YTlkYjdkMzVjZDA4YjIwY2Y4OWVhMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODI2YWMyODJmNmExOTA1Nzg0MWU0MzYyOWE5NDlmZjM0NGMwYjdhZjE1Y2FjNWQwY2Y2OWFjY2YyOTQzMDNhMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWNlMjRjYzE4NWNiZGZjNDIyZjg1OTZlNzNlOThhOGFkNjM3YWYzNjM0YTRiNjhjOGRkNDE3MTMzOTZiNjhmZiJ9"
+        },
+        {
+          "resource": "repo://automations/upstream/retained-contracts.json#L148-L201",
+          "version": "repo-lines-v1:sha256:ee156d4e93536b608ba23babde9ee03b24d39eb16f313d2227a4228cc31128d7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5ZDhjYzNkZTAzMTFmMGE4YmRhNTdjZjZiYzFkNjgzOTM1MTAzYjE2NmVmNWE5YjQ5MmI1MmExMTg1YjFjMGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiOWU2MTBjMWFjZGMxNjkyNmExMjFmYzgzYmExMGNkZjBmODUwYzE5MjRmZTJlNDk3MGFmNjBmYmQwMTY5MzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExNmMyZjdiZjM2ZmM5YzdiZDgyNzIwOGYyY2MxNzQ3ZGIzNTlhZGE4NjgyNjM1YTYyOGNiMzlhMTA5NjZmYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZjM5Nzc3NTVhMTQyZmVmNjZmOWYzZGNhYzVmNDljNTVhOWZjZWRmZWJhZjkzMThjZTEwNGRkMDdlYjkyYTIifQ"
         }
       ]
     },
@@ -317,16 +321,8 @@
       "statement": "The stable attached-fork catalog preserves the original native, backend, UI, workspace and repository-check results with overlapping-cohort, synthetic-provider and cleanup limits. The retired startup-configuration diagnostic creates no current regression obligation. Current qualification separately identifies the selected CLI and affected executions.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json#L1-L25",
-          "version": "repo-lines-v1:sha256:9d077fffcff1c691c63b553e0c5a2d0f98f7ce5cb417acf2362f178763306612:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNDMwN2E0YmM5MzdhNmY0MGM2YzI4MjBjNmUxZjA1NTRhMjVlZjUzMzkwN2RkMWQ3YjhkZTA2MWY2NWI3MTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5MDhlOGI0OWQwNzExZmRlYjRiMmNjM2E2MGI3M2JlMjk0YjM0ZjFiYTYyYTcyOWFlODY3Yzc4NDcxNzViNzUifQ"
-        },
-        {
-          "resource": "repo://automations/upstream/qualification.json#L253-L275",
-          "version": "repo-lines-v1:sha256:60e67762a4c5dc65d40af2b538098a9fc9ccadf29eebf505b1b0fb51f8341bc3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzZmFiNDdjZTU2NzcxMWJkYzJhZTEyODMyNGYzOTJhMGU1MzdkNDY2NmY3ZGUzNWM4ZGM0ZDNmZDZiN2MyMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4Y2ZmODcxNjFiOGE4ZjI3YTU2Yzk3ODRjY2I3OWFkNWQ1OTA5NWY5ZmNlNTM1MDg3YjI3MTMxYjY1ODBjOWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkZWY0YzMwZGE2NzUzODdkMmU5NWViMDUxYjU3N2RiZDhmMzdiZjQ3OTUwMGQyZmQwYTcwNzMxMjBjNTlkZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5YjBmNzU0N2Q5ZjZmY2QxYjljNjdmMzljMzM2YmQ5NWVjMzY5OWQ2YjI0ZTg5MmIwYmUwYmIyM2NiMTEzOWQifQ"
-        },
-        {
-          "resource": "repo://automations/upstream/qualification.json#L920-L928",
-          "version": "repo-lines-v1:sha256:c77f931328f9a57265e30fe9fa86dd65702b9a249708717c03fdb2218b5ef327:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2UwMTVhNDcxZTk4MDkxY2YzZGFjYTI4OWEzYzQ5MDNiODk4Njg1OTFjY2QyMDIxMDc5MzAwM2I0ZmNmZWUyNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjhjNDVjMDU0ZmYxYmZjODJkMDlkODY0NWE4YmFkZTVlZTA4MGZhM2E1OTkwNmJhNjAyN2NhZWVkYmRlYWJiMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODBhNzRjMWEzMjQyNDY3NDIyMWRiZDU5MTZlMTk0YmJlNGE5YmU2ZDIwZDBmYTdhNDA2OTkwNDMwNDQ2ZjNhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTIzMjM0ZDIzMTkxY2YyZjU1YTNhNTU3OWQ3MmY1NjVhNDhhOTUwYmQzNjNkZGU0Nzg3NmU1MzRmODBkMzA5MCJ9"
+          "resource": "repo://automations/upstream/README.md#L68-L81",
+          "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L4705-L4744",
@@ -447,8 +443,8 @@
       "statement": "Historical workspace dependency qualification keeps source and artifact identities, executed tests, residual constraints and the original style failure separate from current CLI qualification and installed-app acceptance.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:0d4db9ae2d46855fdc11b65823db011217aa68780b8d5b7f18dbf545b2c2be43"
+          "resource": "repo://automations/upstream/README.md#L68-L81",
+          "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L2293-L2429",
@@ -1059,6 +1055,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-20T20:33:30.612Z"
   }
 }

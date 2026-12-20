@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-20T20:33:30.612Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -127,8 +127,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/voice_history_block.rs
   - id: openwiki-source-8f413b540123b1fe73628c7d
     resource: repo://apps/decodex-gpui/src/window_chrome.rs
-  - id: openwiki-source-f02ae41e2bd15dda85dc86b9
-    resource: repo://codex-runtime.lock.json
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
 generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }

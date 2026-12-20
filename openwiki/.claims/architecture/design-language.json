@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:13478ef7089ee4918d480ce1b191e92908388c6276b607e7054aae73b7569e16",
+  "pageVersion": "sha256:bc4488f4ae6d73c7f7c98ebe31bdb5f548a60a1523515548bd884f8c039dcaf5",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -180,10 +180,6 @@
       "id": "claim_bfdb79c7ea1246cf8debf132b07bedf6",
       "statement": "The isolated native stream recovery test drops the first local SSE response before completion and proves that retry preserves the original running thread and turn, completes normally, and does not enqueue a duplicate input.",
       "evidence": [
-        {
-          "resource": "repo://codex-runtime.lock.json",
-          "version": "repo-file-v1:sha256:0e785f7a0c653d3ea63ff3a7258ca15ea395873a5f3f24d8dc2f09c2fce822f3"
-        },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#L79-L174",
           "version": "repo-lines-v1:sha256:f6869c6cf65471ad17dbec970d3f4feb83ba42ccab7d258d455ae94848a05d9c:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1YmIxYWY1MjFiZWNkNTVkNzA1NmE4YTlhMGRkMWViY2RhMWZjNzlmZjIzZjc0NTc3NmY0OTk1ODMzNTI5MjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjFmZGI3ODVkZmYxNThjZGFlNmVjMDU2OTZlMTMzNzY0MTY2YzE0Y2M3MWE4OTE3ZTEwODU0MjNjMGVmYTQifQ"
@@ -1181,6 +1177,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-20T20:33:30.612Z"
   }
 }

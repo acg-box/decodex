@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:897522e5668c2f6ecbc12cf779f2d0be8ec72965592381e33d9720049ad620ce",
+  "pageVersion": "sha256:8b10d4aba4ba4631d6d4d77fa34a53cc84a5d4cdfea379aeaf2ee04e8df08594",
   "claims": [
     {
       "id": "claim_820ae47a5a5d49aab10b5f306ac24685",
@@ -301,8 +301,12 @@
       "statement": "The original Project, Agent and Work qualification retains its own source and artifact identities; the development lock and current qualification identify a separate runtime and do not extend historical installed or live-provider acceptance.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json#L1-L16",
-          "version": "repo-lines-v1:sha256:f52e3106d81cdd497ca6284a7dd2222b92836119350fb02ace431ddaccf444f6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzMTc1NWVjZWYxMDUwZjRlZGM2MzU2ZGViZGI5ZjhlODg0NTQ5MTMxNGVhYmVhNjNiYjY3ZjkwZWRhNThjNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI3MDM3YjU3MTg1NjE4YmFlNGFlYjQ0Mzg5YjFhNmI3OTg4NWVjZjM3YzlkYTY4NDJhMWM4MGI2NmUxYmJmYzMifQ"
+          "resource": "repo://automations/upstream/README.md#L23-L27",
+          "version": "repo-lines-v1:sha256:b050b6736c5429fb920a7bafbe37fa8f70333c9877b223338bc5b0fb117085f8:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTAxYWI3YjFkOWU1MTY3OTU4ZTcxYzhjODgwNTI5OTlmOGFkMWVkOGM2OTUyZjZkMmExODFkMWVkYWY4MjQxNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2E4MTlhNmYxYTU4M2UwZDE4YjljODQwYzQ1NzZlNjM4ODdhZTgwMWJmZjJiZmJhOGQ2OTU5MzExNTNmYzAxNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWFjOGY4NDY2Mzc1ODg5OWFhZWNhNmMwMzM0YTBlYmRiNjU3YWYzMDZkMTkzOTlhZmViMDQzYTIwYTMwYTRkZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGFmOTUzNWQ1OTdmN2RhZGZiMWI3NjU3OWU3OTQwNjJlZTVkODY5ZTEwNjg3Y2EwOWVkYTgwMWFiZmFjN2MzMiJ9"
+        },
+        {
+          "resource": "repo://automations/upstream/README.md#L68-L81",
+          "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json#L2842-L2856",
@@ -377,6 +381,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-20T20:33:30.612Z"
   }
 }

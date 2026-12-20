@@ -56,8 +56,6 @@ sources:
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
     resource: repo://automations/upstream/duty.json
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -88,6 +86,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-ead7f3ba21ec266ad1e56243
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-f5d073da07bcb17ee416f3b5
@@ -140,10 +140,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-20T20:33:30.612Z
 ---
 
 # Product scope and native ownership
@@ -302,8 +302,8 @@ fixed upstream delta. The [qualification](../../automations/upstream/qualificati
 records the exact signed artifact and named retained consumers. The qualified native
 runtime enables same-process MCP sharing by default and honors its native setting.
 Decodex uses that setting for compatible connections and private legacy fallback.
-The qualification links to the earlier MCP checks. The latest task-preview checks
-cover a separate change and do not repeat those MCP tests.
+Check [MCP qualification](../../automations/upstream/qualification.json#local_mcp_sharing)
+for the selected artifact. Task-preview checks cover a separate contract.
 Cross-process sharing and Guardian V3 remain deferred at their existing decisions.
 
 ## Native compatibility maintenance

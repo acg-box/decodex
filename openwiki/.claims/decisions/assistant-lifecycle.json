@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:03032141b273e35db86af4b1ca4a5901851044d573a311708430d7113ddbde73",
+  "pageVersion": "sha256:939b8a43b3dea1b9d228071f6030cfb21f91fe9c626a299abc95cf2a235ab93a",
   "claims": [
     {
       "id": "claim_2f9fecf97f644372afb5684929656aac",
@@ -505,12 +505,20 @@
       "statement": "The current runtime lock and qualification identify the selected development artifact. Native qualification uses an explicit exact binary; upstream main is not a substitute for installed capability.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:0d4db9ae2d46855fdc11b65823db011217aa68780b8d5b7f18dbf545b2c2be43"
+          "resource": "repo://automations/upstream/README.md#L23-L27",
+          "version": "repo-lines-v1:sha256:b050b6736c5429fb920a7bafbe37fa8f70333c9877b223338bc5b0fb117085f8:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTAxYWI3YjFkOWU1MTY3OTU4ZTcxYzhjODgwNTI5OTlmOGFkMWVkOGM2OTUyZjZkMmExODFkMWVkYWY4MjQxNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2E4MTlhNmYxYTU4M2UwZDE4YjljODQwYzQ1NzZlNjM4ODdhZTgwMWJmZjJiZmJhOGQ2OTU5MzExNTNmYzAxNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWFjOGY4NDY2Mzc1ODg5OWFhZWNhNmMwMzM0YTBlYmRiNjU3YWYzMDZkMTkzOTlhZmViMDQzYTIwYTMwYTRkZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGFmOTUzNWQ1OTdmN2RhZGZiMWI3NjU3OWU3OTQwNjJlZTVkODY5ZTEwNjg3Y2EwOWVkYTgwMWFiZmFjN2MzMiJ9"
         },
         {
-          "resource": "repo://codex-runtime.lock.json",
-          "version": "repo-file-v1:sha256:0e785f7a0c653d3ea63ff3a7258ca15ea395873a5f3f24d8dc2f09c2fce822f3"
+          "resource": "repo://automations/upstream/README.md#L68-L81",
+          "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#L438-L447",
+          "version": "repo-lines-v1:sha256:e00eb57ed4c51d38227eb281d1544e1945260b5b9080c4c1045cfac54515b256:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzNTE4YzczMjVhZjdlMjRjMjMzNzIyNTEzMWRjZDZlNjc4YjIwMTkxYjc4Y2Q4MWVmNDJlZTcwZjZhNjlkZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwNWE3OGRmZDM0OGEwYTdjN2YwZTRjOGZhMDBiYzM2ZDEyNjc0MjU2OGU5YTc3NTQ0YTE1ODk2NjgyM2E3OGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmNThjNTJlMDg4MTYzM2M1MjY2MDg1ODQ1ZTMzYmQxNDVhYzM5MTUwYjE4MzJjZjUwYzBkZjg3NDhjYWYzMWEifQ"
+        },
+        {
+          "resource": "repo://scripts/macos/prepare_codex.mts#L9-L17",
+          "version": "repo-lines-v1:sha256:4d78c26afba903c0c8361f8c0299a41abc7b93e8a16b8e61a8eeece015ed8bb3:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjY1MGQzZmJlMzhlMmNmMzlhMzAyYjk2Mzc1YzNiY2RhZmExZmIwMTYwYTc3MDE5NDcwOTUzZWFmZWUyMTRiMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYThjMGU0YjNlMGExZGVkNzYwODExYWU0ZmEwODVjNTdmYjUwMDRlOTkxOTBmY2Q1MjdkZDRhYWZjZTllM2MzZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmVkZjc3YTU2NmNjNWRiOTJjZDhjNGMzYWE5ZGNlM2U1NDg2YTY0NjYxYmJhZTU1ZGYwMGU3YWEyMTAxNjU1MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
     },
@@ -709,6 +717,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-20T20:33:30.612Z"
   }
 }

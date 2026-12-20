@@ -11,6 +11,12 @@ from pathlib import Path
 from native_session import Session
 
 
+def assert_display(moderation, expected):
+    """Check the decision consumed by assistant_text independently of other metadata."""
+    assert moderation["moderated"] is True, moderation
+    assert moderation["display"] == expected, (moderation, expected)
+
+
 def qualify():
     displays = [
         {"version": 1, "mode": "show", "trustedContacts": "skip"},
@@ -75,8 +81,8 @@ def qualify():
                         if event.get("method") == "turn/completed":
                             assert event["params"]["turn"]["status"] == "completed", event
                             break
-                    expected = {"moderated": True, "display": display if display["version"] == 1 else None}
-                    assert moderation == expected, (moderation, expected)
+                    expected = display if display["version"] == 1 else None
+                    assert_display(moderation, expected)
                     saved.append((thread, expected))
             finally:
                 session.close()
@@ -85,7 +91,8 @@ def qualify():
                 for thread, expected in saved:
                     page = cold.call("thread/items/list", {"threadId": thread, "limit": 20})
                     answers = [row["item"] for row in page["data"] if row["item"]["type"] == "agentMessage"]
-                    assert len(answers) == 1 and answers[0]["moderation"] == expected, answers
+                    assert len(answers) == 1, answers
+                    assert_display(answers[0]["moderation"], expected)
             finally:
                 cold.close()
             assert len(requests) == len(displays)
