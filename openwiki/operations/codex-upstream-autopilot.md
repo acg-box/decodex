@@ -5,8 +5,8 @@ description: "Review Codex changes, qualify retained behavior and resume an inte
 tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-17T20:36:51.372Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md

@@ -80,6 +80,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/project.rs
   - id: openwiki-source-2a0e86d8a9789b05a13deccc
     resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
+  - id: openwiki-source-fc1953f5b3c611122b91ca17
+    resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
@@ -126,10 +128,10 @@ sources:
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-generated: { by: "codex", at: "2026-11-13T17:21:21.772Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-11-06T17:37:20.544Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Project, Agent and Work coordination
@@ -148,8 +150,7 @@ New Assistant Memory connections learn from completed public dialogue automatica
 
 The desktop sends typed commands to the service. SQLite owns Project membership, Agent responsibilities, Work requirements, holds, Results, assessments and Collaboration Requests. Codex owns native threads, turns, Subagents, messages, waits, context, Goals, permissions and enforcement. Work commands persist business decisions; they do not spawn or message native helpers.
 
-<!-- openwiki: broken internal link [../workflows/models-and-settings.md#native-model-retirement] heading anchor "native-model-retirement" does not exist in "../workflows/models-and-settings.md". Fix the href or restore the target, then delete this comment. -->
-A new independent conversation can derive its initial settings from its actual first pending user input. An Assistant is not required. Explicit model and compatible effort choices are retained. If the current native catalog gives the model a retirement deadline that has passed, creation uses that catalog's current default. The normal model workflow describes this [retirement policy](../workflows/models-and-settings.md#native-model-retirement). A bound conversation or uncertain native effect never uses this bootstrap path. After native creation, Decodex materializes the thread name before Project reconciliation.
+A new independent conversation can derive its initial settings from its actual first pending user input. An Assistant is not required. Explicit model and compatible effort choices are retained. If a complete catalog omits the selected model or shows an elapsed retirement deadline, creation uses its explicit default when available. The normal model workflow describes this [retirement policy](../workflows/models-and-settings.md#unavailable-models-and-speed). A bound conversation or uncertain native effect never uses this bootstrap path. After native creation, Decodex materializes the thread name before Project reconciliation.
 
 Several independent conversations can share one admitted native process. Each Agent attaches only after that process has created or resumed its exact native thread. The binding preserves the process account, generation and live-owner fences; Project membership alone grants no process authority.
 

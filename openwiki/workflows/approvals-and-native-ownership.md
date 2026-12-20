@@ -34,8 +34,8 @@ sources:
     resource: repo://database/src/guardian_settings.rs
 generated: { by: "codex", at: "2026-11-03T16:31:59.854Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-05T14:56:49.835Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 

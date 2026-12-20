@@ -42,6 +42,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_components.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
+  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
+    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -160,6 +162,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
   - id: openwiki-source-f5d073da07bcb17ee416f3b5
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_control_tests.rs
+  - id: openwiki-source-322084ad97a65cdd5246cbad
+    resource: repo://crates/decodex-runtime/src/account_launch/process_refresh_native_tests.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-ba9677fef0b3a23f71d07771
@@ -298,10 +302,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-19T20:32:55.731Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-19T20:32:55.731Z
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -569,6 +573,10 @@ The native provider is synthetic. Transport fixtures cover uncertain creation an
 
 ## Historical receipts
 
+The original source run retained a count of 153 tests. Its full list of names is unavailable. The later reconciliation found 181 distinct names across runs. Those names do not establish which tests ran in the original set. See the [historical reconciliation](https://github.com/acg-box/decodex/blob/9e31b3db03695fff6d3a2df3c8af17db629294b5/automations/upstream/qualification.json).
+
+The separate consumer audit checks account refresh, thread recovery, model and permission settings, approvals, MCP and plugin inventory. Its plugin checks cover local observations and policy. They do not change the marketplace or test a live account. See `consumer_audit` in the [qualification record](../../automations/upstream/qualification.json) for the artifact, test names, results and limits. Keep these results separate from the original run.
+
 Past experiments remain in Git history with their original revision and limitations. Do not repeat a dated test count as current validation or turn an old unresolved experiment into a new requirement. New acceptance reports must identify the checked artifact, inputs, observed outcome and remaining uncertainty.
 
 The embedded MCP HTML viewer and local plugin management are retired. Their old acceptance records do not require reintroducing those features. Voice still needs separate physical capture, subscription transport and transcript checks. See [current scope](../decisions/upstream-product-scope.md) and [subscription voice](../integrations/subscription-voice.md).
@@ -689,6 +697,8 @@ The last fixture requires `DECODEX_TEST_CODEX_BINARY` and is ignored by default.
 For native retention qualification, use the exact selected artifact and include disabled-feature and unselected-output controls, compaction, cold resume, tool provenance and duplicate-insertion checks. Native configuration, eligibility and budget still own preservation. For background compaction, also check reuse of prepared work, newer suffixes, cancellation and cold recovery. Keep these native behavior results separate from local configuration tests and real-provider latency or request-cost measurements. Record dated results and artifact identities in the native automation directory.
 
 ## Native branch and credential fixtures
+
+The native 401 fixture uses a signed app server, a temporary registry and a loopback provider. A ready process can use the saved successor. A stopping process receives a refusal without a second inference request. See [Account lifecycle](../specs/account-lifecycle-authority.md).
 
 The ignored local-socket fixture can select native branch qualification with `DECODEX_TEST_NATIVE_FORK`. It requires an explicitly selected native binary, matching isolated `HOME` and `DECODEX_TEST_ACCOUNT_HOME`, and its fixture marker. The provider and accounts are synthetic. It checks an empty branch before the first input, an inclusive branch after that turn, preserved source history, distinct native identities, repeated-command readback and canonical draft handback. It asserts that branch creation and recovery do not add model requests.
 

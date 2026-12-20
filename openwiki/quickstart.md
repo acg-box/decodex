@@ -4,8 +4,8 @@ title: "OpenWiki quickstart"
 description: "Task entrypoints for current native conversations, account routing, product scope and evidence."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T05:39:35.769Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -121,10 +121,14 @@ sources:
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
+  - id: openwiki-source-268229e2b9f21dae93c32513
+    resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
+  - id: openwiki-source-6834db450bf046fc2280bad7
+    resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
   - id: openwiki-source-098c6a9588eb0a1e1188f475
@@ -159,7 +163,7 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-18T05:39:35.769Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 ---
 
 # OpenWiki quickstart
@@ -266,10 +270,10 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 ## Current boundaries
 
 - `decodex serve` is the service and SQLite product-state owner. GPUI and CLI use typed local clients. The bundled helper is `decodex`, not `decodexd`.
-- The current local formats are protocol 4.29, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The current local formats are protocol 4.32, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
 - The Agent graph presents work relationships; the right Collaboration panel keeps recorded exchanges and pending response requests visible across chats. Expanding an exchange preserves the active chat and draft. Historical Factory diagrams do not define the current desktop.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
-- Account Route is synchronous and service-owned. Shared-auth liveness, exact source identity and readback govern completion. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
+- The service verifies the shared sign-in before it confirms a switch. A deferred switch waits for Codex clients to exit and can be cancelled by request ID. Decodex selects accounts for new conversations separately. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.
 - Codex owns skill selection and execution. The required setup uses its native plugin lifecycle for EGM and installs the verified official Archify skill. Decodex retains tool observations, native forms and readable history.
 - Codex upstream maintenance uses the Codex app's standalone daily cron. Each occurrence starts a new chat and assigned managed worktree; completed run chats can be archived independently of the schedule. The former Decodex wake remains cancelled. Manual catch-up and resumption require explicit ownership and user authorization. Declarations do not prove registration or execution. See [upstream maintenance](operations/codex-upstream-autopilot.md) for configuration, execution evidence and the shared checkpoint. The two content schedules remain retired.

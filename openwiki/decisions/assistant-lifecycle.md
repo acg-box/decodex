@@ -4,8 +4,8 @@ title: "Assistant delegation, memory and context lifecycle"
 description: "Personal Assistant ownership, context renewal, Memory boundaries and independent Agent duties."
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-09T07:01:10.279Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -15,8 +15,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_drafts.rs
   - id: openwiki-source-bc52712de094b4e96e7db7d5
     resource: repo://apps/decodex-gpui/src/agent_execution_intent.rs
-  - id: openwiki-source-3664c9b8790465805ef686fd
-    resource: repo://apps/decodex-gpui/src/agent_navigation_actions.rs
   - id: openwiki-source-c2592b96974e70b72f93f72b
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar_tests.rs
   - id: openwiki-source-541c96314da57ad5afa1835e

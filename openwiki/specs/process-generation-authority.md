@@ -13,8 +13,8 @@ sources:
     resource: repo://database/src/process_generations.rs
 generated: { by: "codex", at: "2026-09-28T02:19:36.307Z" }
 verified:
-  - by: openwiki/0.7.3
-    at: 2026-11-03T18:23:39.894Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 

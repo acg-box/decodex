@@ -36,16 +36,12 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_link_preview.rs
   - id: openwiki-source-77ad5024b567271a0f618fd7
     resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
-  - id: openwiki-source-d010bdbb1b3aa74e508f8e66
-    resource: repo://apps/decodex-gpui/src/agent_local_files.rs
   - id: openwiki-source-9cda3120e5cf6c9c303ec1d9
     resource: repo://apps/decodex-gpui/src/agent_markdown_selection_tests.rs
   - id: openwiki-source-2ee1164d01a09b38a208f1ac
     resource: repo://apps/decodex-gpui/src/agent_markdown.rs
   - id: openwiki-source-711411d5917ac189d9d28e37
     resource: repo://apps/decodex-gpui/src/agent_math_tests.rs
-  - id: openwiki-source-d69026af05a9b3138e4656f4
-    resource: repo://apps/decodex-gpui/src/agent_math.rs
   - id: openwiki-source-c8bd7105020177d668f6f845
     resource: repo://apps/decodex-gpui/src/agent_math/render.rs
   - id: openwiki-source-3cb0fdba7d0304893cb4f3a3
@@ -62,8 +58,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_native_composer.rs
   - id: openwiki-source-541c96314da57ad5afa1835e
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
-  - id: openwiki-source-6a1c55b61be8ac251a493046
-    resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
   - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
     resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
   - id: openwiki-source-b2084dffd07b4229957a0f94
@@ -90,14 +84,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-92ca1d78f1b4ce0789118f6f
     resource: repo://apps/decodex-gpui/src/agent_task_references.rs
-  - id: openwiki-source-04e81f339ea9d70e791f5b0e
-    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
   - id: openwiki-source-afe7c47e476800002dba8df3
     resource: repo://apps/decodex-gpui/src/agent_text_links.rs
   - id: openwiki-source-4247deee56f626d37a52d5b0
     resource: repo://apps/decodex-gpui/src/agent_text_reveal.rs
-  - id: openwiki-source-15ee466228bdb01892c9678b
-    resource: repo://apps/decodex-gpui/src/agent_text_selection.rs
   - id: openwiki-source-4afdbd3a615f5f042edb83aa
     resource: repo://apps/decodex-gpui/src/agent_timeline_completion.rs
   - id: openwiki-source-2fb9e466c6aafdf4f4950bc1
@@ -130,8 +120,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/conversation_divider.rs
   - id: openwiki-source-5e57622ca983ceeaf75882cb
     resource: repo://apps/decodex-gpui/src/local_file_viewer.rs
-  - id: openwiki-source-e35edd5b1333ca6cac9d3365
-    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
   - id: openwiki-source-99960c1a88801328af37da19
     resource: repo://apps/decodex-gpui/src/native_material_inline.rs
   - id: openwiki-source-fca3688e96d92c09b7ba015f
@@ -184,8 +172,6 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-e61069983d1f80f086a73408
     resource: repo://crates/decodex-codex/src/app_server_client/timeline.rs
-  - id: openwiki-source-cdfaf323630b2c19233cce54
-    resource: repo://crates/decodex-protocol/src/agent_deliveries.rs
   - id: openwiki-source-eccf08613126ff810078b520
     resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-c01ab8da738707861c64c143
@@ -244,8 +230,8 @@ sources:
     resource: repo://database/src/agent/drafts.rs
 generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-17T04:37:25.875Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 ---
 
 

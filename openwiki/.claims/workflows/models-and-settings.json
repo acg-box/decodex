@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:58558dbc190f83fa12274b4974a6e3dc2ee732bc6d6f5237cc6eb693a66a0b99",
+  "pageVersion": "sha256:a54771e0398bffb50cb0a6a7d4b7e42737a7361e8a78a7bf7944fd5369f003d0",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -56,7 +56,7 @@
       "evidence": [
         {
           "resource": "repo://codex-runtime.lock.json",
-          "version": "repo-file-v1:sha256:e07883f8a26abb504ee2a11988fcbb580176a35417698c69298c6be477d670e0"
+          "version": "repo-file-v1:sha256:0e785f7a0c653d3ea63ff3a7258ca15ea395873a5f3f24d8dc2f09c2fce822f3"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/process.rs#L136-L166",
@@ -88,11 +88,11 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:e262f61297a88f65017a326e4bf1b240702c0b6976173b293466b4a2188bf1db"
+          "version": "repo-file-v1:sha256:0d4db9ae2d46855fdc11b65823db011217aa68780b8d5b7f18dbf545b2c2be43"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:ba4daca4b1102726807921e5822f61662c361c2418a02df5a1af365f12e32194"
+          "version": "repo-file-v1:sha256:8c3af586a7d4d60ad57f54b994d9900b9b02ddaa7647b29ad55e2c88db00582a"
         },
         {
           "resource": "repo://crates/decodex-runtime/tests/native_qualification/large_catalog.py",
@@ -127,7 +127,7 @@
       "statement": "Native model metadata and configuration determine the helper backend; the qualified synthetic matrix uses V1 and V2 at Medium without Ultra and leaves model judgment unmeasured.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3034-L3037",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3038-L3041",
           "version": "repo-lines-v1:sha256:aaedcbe0210f0b5e0e5994f03ee807161def42add7beaaff0e0a2eacf287517a:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDJhOWVmYmZlZGM3Y2E1ZTcyN2EyNmY5NmY5ZmVhMmQ2ZGY0MGJkMmQyMTM3YWZkOGQxZTA2ZmI0NDdmMDU4NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjBmY2ViNTQ0ODFjM2IyNjAyZTIzNWIwMDlhNDY5NjQxODRiMzA2YzY1YjYzNmQyYjBlYzVkOGRkZmZiMDAzZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzg0NTY3ZWIwNmJhOGY2Mzc2OWRkMTMzY2M1ZWM1YzRjNjY1OWJhYjkxZmJlZDg4OTFiMzU3NGVkMGZiYmJlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTAyYTZiMzRmZmVhMjJmYmNkZGRiOTkxOTM2MjQ2MjZhZTQ2ZmExNjEzYzU1M2ExM2ViYmRkYzRkZmU2MTY2MiJ9"
         },
         {
@@ -178,11 +178,11 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/qualification.json",
-          "version": "repo-file-v1:sha256:e262f61297a88f65017a326e4bf1b240702c0b6976173b293466b4a2188bf1db"
+          "version": "repo-file-v1:sha256:0d4db9ae2d46855fdc11b65823db011217aa68780b8d5b7f18dbf545b2c2be43"
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:ba4daca4b1102726807921e5822f61662c361c2418a02df5a1af365f12e32194"
+          "version": "repo-file-v1:sha256:8c3af586a7d4d60ad57f54b994d9900b9b02ddaa7647b29ad55e2c88db00582a"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
@@ -217,7 +217,7 @@
       "statement": "An elapsed native retirement deadline or absence from a complete native catalog selects that catalog's current default for new Agent settings, new Agents in a shared process and loaded idle recovery, preserving shared configuration and the existing settings journal/readback. Upgrade suggestions, failed or empty catalog reads and quota responses alone do not establish removal. Original retirement qualification keeps its historical limits.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L4927-L4934",
+          "resource": "repo://automations/upstream/retained-contracts.json#L4931-L4938",
           "version": "repo-lines-v1:sha256:f0b327728b2f625400939c5963476468151f917b59a654211ab42cb5e423b41d:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmZmZTk3NzgxZTNmY2Y4NzkyMjc5NzhmNWYyMTk3MmYzMTJjMmNkYTg5Mjc5ZjE2MWQyNWFjMWFlNTk4NTE2ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzYzZDUzNWNlMzgwNjNkNmI0YzUxZDhjMzg2YTdmOWIzZTU4MGExNGExMGMwN2IxOThkZmFmMTljOTNhM2JmZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmIzM2U2YTJmN2ZkMTBmMTQ1ODAxMmU5NjJiYzZhNGJmOWVkMzVhZmUyNDMyZmY4Yjk2MDhmNzQ3MWE5YTAwNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmUyNmNjMmJiOTExNWFhMmMyZmRiY2Q1MTkzN2ZkNWQ3ZDFiY2Q2OGE2ZWI2YmYyMDk1Mzc2NmMyN2QxMjkyYiJ9"
         },
         {
@@ -976,7 +976,7 @@
       "evidence": [
         {
           "resource": "repo://codex-runtime.lock.json",
-          "version": "repo-file-v1:sha256:e07883f8a26abb504ee2a11988fcbb580176a35417698c69298c6be477d670e0"
+          "version": "repo-file-v1:sha256:0e785f7a0c653d3ea63ff3a7258ca15ea395873a5f3f24d8dc2f09c2fce822f3"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests/native_session_settings.rs",
@@ -990,7 +990,7 @@
       "evidence": [
         {
           "resource": "repo://codex-runtime.lock.json",
-          "version": "repo-file-v1:sha256:e07883f8a26abb504ee2a11988fcbb580176a35417698c69298c6be477d670e0"
+          "version": "repo-file-v1:sha256:0e785f7a0c653d3ea63ff3a7258ca15ea395873a5f3f24d8dc2f09c2fce822f3"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_child_model_tests.rs#L69-L184",
@@ -1103,6 +1103,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-19T16:04:48.314Z"
+    "at": "2026-12-20T03:00:36.006Z"
   }
 }

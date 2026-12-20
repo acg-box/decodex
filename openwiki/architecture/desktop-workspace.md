@@ -4,8 +4,8 @@ title: "Desktop workspace and native glass"
 description: "Workspace ownership, native menu focus, compositor motion, and consistent status presentation."
 tags: [decodex, architecture, desktop, presentation]
 verified:
-  - by: openwiki/0.9.0
-    at: 2026-12-09T06:12:56.540Z
+  - by: openwiki/0.10.1
+    at: 2026-12-20T03:00:36.006Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -13,8 +13,6 @@ sources:
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
   - id: openwiki-source-fecafeb22abda7dad3877372
     resource: repo://apps/decodex-gpui/src/account_feedback.rs
-  - id: openwiki-source-2fc387fccf8dd1285437f49e
-    resource: repo://apps/decodex-gpui/src/agent_activity.rs
   - id: openwiki-source-7ae74e50dfed52e1206b6e48
     resource: repo://apps/decodex-gpui/src/agent_archive_catalog.rs
   - id: openwiki-source-6512b631b67649d924c16ba3
@@ -75,8 +73,6 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_relation_layout.rs
   - id: openwiki-source-a94720ef223006f5ecee5f55
     resource: repo://apps/decodex-gpui/src/agent_relation_scopes.rs
-  - id: openwiki-source-15d320ea458ddf705d950ba9
-    resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-15ee466228bdb01892c9678b
@@ -221,7 +217,7 @@ sources:
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-09T06:08:50.642Z" }
+generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 ---
 
 # Desktop workspace and native glass
@@ -248,11 +244,11 @@ Archive and Delete use the native Codex thread operations. If another Codex clie
 
 Search and commands (Command-K) finds chats, projects, archived conversations and Work. Choose Open Assistant, New chat, New chat in project, New project, Codex conversations, Archived conversations or Settings. Return opens the selected result and preserves the composer draft. Selecting a Work opens its owner with scoped evidence.
 
-A 100 ms pointer dwell expands the compact rail temporarily, including when it was collapsed automatically. The temporary preview stays full height. Its moving edge clips only the overlapping part of Collaboration. Uncovered controls stay visible and accept input. Leaving starts a 220 ms close delay, and reentry cancels the pending close. The existing width transition retains the leading command and initial positions. Opening a section during a hover does not make the sidebar permanently visible. The explicit sidebar toggle controls persistent visibility and clears the temporary state. Clicking it on a compact rail opens a pinned full panel, floating above the composer when it cannot fit beside the conversation. Settings commands from a detached native popup route through the global action handler to the main Shell, which owns the centered Settings overlay; opening it preserves the selected conversation.
+An 80 ms pointer dwell expands the compact rail temporarily, including when it was collapsed automatically. The temporary preview stays full height. Its moving edge clips only the overlapping part of Collaboration. Uncovered controls stay visible and accept input. When the pointer leaves, the preview starts to close in the same event cycle. The existing width transition retains the leading command and initial positions. Opening a section during a hover does not make the sidebar permanently visible. The explicit sidebar toggle controls persistent visibility and clears the temporary state. Clicking it on a compact rail opens a pinned full panel, floating above the composer when it cannot fit beside the conversation. Settings commands from a detached native popup route through the global action handler to the main Shell, which owns the centered Settings overlay; opening it preserves the selected conversation.
 
 Sidebar content keeps its complete expanded canvas while the outer width opens, closes or reverses. The panel clips that canvas, so titles and trailing controls keep their final geometry instead of squeezing or disappearing at the first closing frame. The compact presentation mounts only after the rail reaches its settled width. The settled compact layout retains project and conversation initials. Empty explanations and project-group spacing apply only while expanded, so the compact rail has no blank rows for empty groups.
 
-The sidebar, Work and Debug activity islands, response-statistics popover and history-rail previews share `ui_motion::HoverIntent`. It owns the 100 ms entry dwell, 220 ms departure grace and pending-task cancellation. Brief crossings do not expand a surface, internal movement does not restart entry, and stale exit events cannot cancel the next hovered target. Reentry cancels closing. Explicit clicks, keyboard actions and dismissal keep their immediate behavior; click-pinned surfaces stay open when the pointer leaves. The history marks and their preview form one target. Moving across marks updates the retained card immediately, and returning during departure grace keeps it open. Ordinary hover ink and contextual row actions retain direct feedback.
+The sidebar, Work and Debug activity islands, response-statistics popover and history-rail previews share `ui_motion::HoverIntent`. It waits 80 ms for entry, handles departure after adjacent controls receive their hover events and cancels pending work. Brief crossings do not expand a surface, internal movement does not restart entry, and stale exit events cannot cancel the next hovered target. Explicit clicks, keyboard actions and dismissal keep their immediate behavior; click-pinned surfaces stay open when the pointer leaves. The history marks and their preview form one target. Moving across marks updates the retained card immediately. Ordinary hover ink and contextual row actions retain direct feedback.
 
 Committed pointer intent and explicit surface toggles permit 400 ms of finite motion even while the visible App is inactive. The background-rendering preference is unchanged, and the ordinary policy resumes after the interval. System reduced motion and VoiceOver remain authoritative. This separates animation of a user operation from continuous background activity.
 
@@ -400,7 +396,7 @@ The [Assistant lifecycle](../decisions/assistant-lifecycle.md) keeps one persona
 
 RAGFlow is an optional component with Install, Update, Uninstall and complete installed version readback. A reviewed update uses the exact platform image from the migration review. The image runs its own startup and database migrations against the retained volumes. It shares lifecycle buttons, busy state and inline feedback with the other components. Install checks the running Docker-compatible engine and Compose, then prepares RAGFlow, Infinity and the private account. Missing prerequisites use the shared notice; the App does not install or launch a container runtime. Successful installation opens model setup when no models are saved. Expand RAGFlow and select Set up models or Edit to enter one Base URL, an optional API key, an extraction model ID and an embedding model ID. Both models use that shared OpenAI-compatible connection. Save verifies the choices and initializes dedicated Memory without sending chat content. New Memory connections enable automatic learning from completed Assistant dialogue. The Automatic learning switch can stop future learning; existing saved choices remain unchanged on update.
 
-Navigation fixtures cover pinning without changing the active draft, independent Chat and Project draft reuse, two-click delete cancellation, fixed 28-point spacing, complete available topic rendering, hover expansion from the 40-point rail, delayed close cancellation and command selection without chat submission. The hover check verifies fixed leading marks and section disclosure without persistent expansion. A detached-window action test verifies that Settings opens through the main Shell without changing the conversation. Use GPUI tests in `agent_navigation_sidebar_tests.rs`, `agent_command_palette.rs`, `shell.rs`, `agent_workspace_size.rs`, `agent_workspace.rs`, `agent_activity.rs`, `agent_markdown.rs`, `agent_archive.rs` and `settings_surface.rs`. Real macOS acceptance must also check focus, typing, scrolling, panel transitions, and transparency in the signed app. A white or missing automation screenshot alone is not evidence that the user sees a blank window.
+Navigation fixtures cover pinning without changing the active draft, independent Chat and Project draft reuse, two-click delete cancellation, fixed 28-point spacing, complete available topic rendering, hover expansion from the 40-point rail, immediate close on departure and command selection without chat submission. The hover check verifies fixed leading marks and section disclosure without persistent expansion. A detached-window action test verifies that Settings opens through the main Shell without changing the conversation. Use GPUI tests in `agent_navigation_sidebar_tests.rs`, `agent_command_palette.rs`, `shell.rs`, `agent_workspace_size.rs`, `agent_workspace.rs`, `agent_activity.rs`, `agent_markdown.rs`, `agent_archive.rs` and `settings_surface.rs`. Real macOS acceptance must also check focus, typing, scrolling, panel transitions, and transparency in the signed app. A white or missing automation screenshot alone is not evidence that the user sees a blank window.
 
 The sidebar motion fixture checks intermediate closing and reopening frames, a reversal, fixed command bounds and leading marks, and the settled compact layout. The opt-in `DECODEX_FRAME_TRACE` report records the moving sidebar width beside its content-canvas width. Frame construction and submission timing do not prove GPU completion, display scanout or subjective motion quality.
 
@@ -410,7 +406,7 @@ The disabled idle-overlay fixture checks that repeated renders do not start an i
 
 The Work portfolio fixtures check Project grouping, scoped evidence, source-bound detail loading, global reviewer controls and explicit limits. The collaboration fixtures check cross-chat visibility, expansion without draft changes, participant location and the distinction between recorded messages, tool completion and context references. These checks do not replace signed-app interaction acceptance.
 
-`StatusPanelLifecycleTests` checks first-open and repeated menu focus, foreground application identity, hidden workspace visibility, and fixed-top resizing. `AccountPanelPresentationTests` checks synchronized row movement, clipping, interruption and reduced motion. The GPUI `account_feedback` tests check visible explanations beside the affected account, source revision matching and retention of account state. Its opt-in `DECODEX_MEASURE_ACCOUNT_MOTION=1` presentation sampling separates initial response delay from animation cadence; it does not prove sustained display FPS. `DECODEX_CAPTURE_ACCOUNT_MOTION` selects a screenshot directory for visual review.
+Check the first and subsequent openings of the menu on macOS. Verify that the foreground app and hidden workspace do not change. Check the top edge of the panel during resizing. The GPUI tests in `menubar_panel/rows.rs` check how adjacent rows move when a disclosure opens or reverses. The `account_feedback` tests check the explanation beside the affected account and the retention of account state.
 
 See [Conversation presentation and motion](conversation-presentation.md), [Agent coordination](chief-coordination.md) and [Commands and validation](../operations/commands-and-validation.md).
 
