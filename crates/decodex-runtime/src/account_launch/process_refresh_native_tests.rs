@@ -55,7 +55,8 @@ async fn turn(
 	thread: &str,
 	binding: &AccountBinding,
 	completed: bool,
-) {
+) -> usize {
+	let mut callbacks = 0;
 	let copy = client.clone();
 	let target = thread.to_owned();
 	let dispatch = tokio::spawn(async move {
@@ -72,14 +73,25 @@ async fn turn(
 
 				let RequestId::Number(number) = id else { panic!("native callback numeric id") };
 				let request = serde_json::json!({"id":number,"method":method,"params":params});
-				let response = refresh_tests::handle(
-					binding,
-					u64::try_from(number).expect("callback id"),
-					&method,
-					&request,
-				)
+				callbacks += 1;
+				let owner = binding.clone();
+				let response = tokio::task::spawn_blocking(move || {
+					refresh_tests::handle(
+						&owner,
+						u64::try_from(number).expect("callback id"),
+						&method,
+						&request,
+					)
+				})
+				.await
+				.expect("callback task")
 				.expect("production callback");
 				let response: Value = serde_json::from_slice(&response).expect("callback frame");
+
+				if !completed {
+					assert_eq!(response["error"]["code"], -32_001);
+					assert!(response.get("result").is_none());
+				}
 
 				if let Some(result) = response.get("result") {
 					client
@@ -112,19 +124,36 @@ async fn turn(
 	}
 
 	dispatch.await.expect("dispatch task").expect("turn accepted");
+	callbacks
 }
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; synthetic native401 refresh qualification"]
 async fn installed_native_401_uses_production_refresh_reply_and_reauthenticates_after_restart() {
-	time::timeout(Duration::from_secs(45), qualify(false)).await.expect("bounded native refresh");
+	time::timeout(Duration::from_secs(45), qualify(false, None))
+		.await
+		.expect("bounded native refresh");
 }
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; synthetic native refresh refusal"]
 async fn installed_native_401_refresh_refusal_fails_without_replaying_inference() {
-	time::timeout(Duration::from_secs(45), qualify(true)).await.expect("bounded refused fixture");
+	time::timeout(Duration::from_secs(45), qualify(true, None))
+		.await
+		.expect("bounded refused fixture");
 }
 
-async fn qualify(fail: bool) {
+#[tokio::test]
+#[ignore = "requires DECODEX_TEST_CODEX_BINARY and an isolated account registry"]
+async fn installed_native_refresh_withholds_the_successor_from_a_stopping_generation() {
+	for stopping in [false, true] {
+		let (_directory, binding) =
+			crate::account_service::generation_with_successor(PROVIDER, &token(2), stopping).await;
+		time::timeout(Duration::from_secs(45), qualify(stopping, Some(binding)))
+			.await
+			.expect("bounded generation callback");
+	}
+}
+
+async fn qualify(fail: bool, generation: Option<AccountBinding>) {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("explicit binary");
 
 	assert!(Path::new(&binary).is_absolute());
@@ -139,7 +168,13 @@ async fn qualify(fail: bool) {
 
 	fs::write(home.path().join("config.toml"),format!("model=\"gpt-5.6-sol\"\nmodel_provider=\"routing\"\ncli_auth_credentials_store=\"file\"\nchatgpt_base_url=\"http://{address}/backend-api\"\n[model_providers.routing]\nname=\"OpenAI\"\nbase_url=\"http://{address}/v1\"\nrequires_openai_auth=true\nsupports_websockets=false\nrequest_max_retries=0\nstream_max_retries=0\n")).expect("fixture config");
 
-	let (binding, calls) = refresh_tests::binding(&refreshed, PROVIDER, fail);
+	let (binding, calls) = match generation {
+		Some(binding) => (binding, None),
+		None => {
+			let (binding, calls) = refresh_tests::binding(&refreshed, PROVIDER, fail);
+			(binding, Some(calls))
+		},
+	};
 	let (client, mut events, mut child) = start(&binary, home.path()).await;
 
 	login(&client, &initial).await;
@@ -152,9 +187,10 @@ async fn qualify(fail: bool) {
 		.expect("start thread");
 	let thread = started["thread"]["id"].as_str().expect("thread").to_owned();
 
-	turn(&client, &mut events, &thread, &binding, !fail).await;
-
-	assert_eq!(calls.load(Ordering::SeqCst), 1);
+	assert_eq!(turn(&client, &mut events, &thread, &binding, !fail).await, 1);
+	if let Some(calls) = &calls {
+		assert_eq!(calls.load(Ordering::SeqCst), 1);
+	}
 
 	if fail {
 		assert_eq!(*seen.lock().expect("observations"), vec![false]);
@@ -181,9 +217,14 @@ async fn qualify(fail: bool) {
 		.await
 		.expect("resume exact thread");
 
-	turn(&client, &mut events, &thread, &binding, !fail).await;
-
-	assert_eq!(calls.load(Ordering::SeqCst), 1, "valid successor needs no further callback");
+	assert_eq!(
+		turn(&client, &mut events, &thread, &binding, true).await,
+		0,
+		"valid successor needs no further callback"
+	);
+	if let Some(calls) = calls {
+		assert_eq!(calls.load(Ordering::SeqCst), 1);
+	}
 	assert_eq!(*seen.lock().expect("observations"), vec![false, true, true]);
 
 	child.kill().await.expect("stop native");

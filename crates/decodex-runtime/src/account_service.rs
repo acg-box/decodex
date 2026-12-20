@@ -5992,6 +5992,8 @@ const fn store_error_observation(
 	}
 }
 
+#[cfg(test)] pub(crate) use tests::generation_with_successor;
+
 #[cfg(test)]
 mod tests {
 	mod plan_scope;
@@ -7885,6 +7887,14 @@ mod tests {
 		refresh: Result<CredentialRefreshResult, CredentialRefreshError>,
 		expiry: i64,
 	) -> ObservationFixture {
+		observation_service_for_provider(refresh, expiry, "observed-account").await
+	}
+
+	async fn observation_service_for_provider(
+		refresh: Result<CredentialRefreshResult, CredentialRefreshError>,
+		expiry: i64,
+		provider_id: &str,
+	) -> ObservationFixture {
 		let directory = tempfile::tempdir().expect("temporary product root");
 		let root = DecodexRoot::new(fs::canonicalize(directory.path()).expect("canonical root"))
 			.expect("typed product root");
@@ -7893,7 +7903,7 @@ mod tests {
 			Arc::new(SqliteCredentialStore::new(store.clone()));
 		let account_id =
 			AccountId::new("21000000-0000-4000-8000-000000000041").expect("account identity");
-		let provider = ProviderIdentity::new(AccountProvider::Chatgpt, "observed-account")
+		let provider = ProviderIdentity::new(AccountProvider::Chatgpt, provider_id)
 			.expect("provider identity");
 		let enrollment_id = AccountOperationId::new("22000000-0000-4000-8000-000000000041")
 			.expect("enrollment identity");
@@ -8260,6 +8270,68 @@ mod tests {
 		));
 
 		(generation, initial)
+	}
+
+	// Keep a newer credential available for both a live and a retiring process.
+	pub(crate) async fn generation_with_successor(
+		provider: &str,
+		successor: &str,
+		stopping: bool,
+	) -> (TempDir, crate::account_launch::process::AccountBinding) {
+		let refresh = CredentialRefreshResult {
+			returned_provider: ProviderIdentity::new(AccountProvider::Chatgpt, provider).unwrap(),
+			bundle: shared_bundle(provider, successor, i64::MAX),
+		};
+		let (directory, store, service, account_id, _) =
+			observation_service_for_provider(Ok(refresh), 1, provider).await;
+		let service = Arc::new(service.with_shared_auth_coordinator(test_coordinator(
+			Arc::new(UnmanagedSharedAuthFile),
+			CodexLiveness::Quiescent,
+		)));
+		let account = service.inspect(&account_id).await.unwrap().account;
+		let (generation, initial) = prepare_refresh_process(&store, &account).await;
+		let identity = decodex_core::ProcessIdentity::new(
+			ProcessBootIdentity::new("fixture-boot").unwrap(),
+			1_234,
+			decodex_core::ProcessStartIdentity::new("fixture-start").unwrap(),
+			1_234,
+			1_234,
+		)
+		.unwrap();
+		assert!(matches!(
+			store.bind_process_generation_identity(&generation, 1, &identity).await.unwrap(),
+			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+		));
+		assert!(matches!(
+			store.mark_process_generation_ready(&generation, 2).await.unwrap(),
+			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+		));
+		let binding = crate::account_launch::process::AccountBinding::shared_home_bound(
+			account_id.clone(),
+			initial.clone(),
+			crate::conversation::generation_refresh_callback(service.clone(), generation.clone()),
+		)
+		.unwrap();
+		let rotated = service
+			.refresh_for_process(
+				AccountOperationId::generate().unwrap(),
+				&account_id,
+				(&generation, &initial),
+				Some(provider),
+				&initial.credential,
+			)
+			.await
+			.unwrap();
+		assert_eq!(rotated.binding().version.get(), 2);
+
+		if stopping {
+			assert!(matches!(
+				store.mark_process_generation_stopping(&generation, 3).await.unwrap(),
+				decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+			));
+		}
+
+		(directory, binding)
 	}
 
 	#[tokio::test]

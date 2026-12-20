@@ -6560,6 +6560,19 @@ struct ConversationRefreshCallback {
 	// Launch evidence is immutable; this cursor tracks credentials supplied during its lifetime.
 	last_projected: std::sync::Mutex<Option<CredentialBinding>>,
 }
+#[cfg(test)]
+pub(crate) fn generation_refresh_callback(
+	accounts: Arc<AccountService>,
+	generation_id: ProcessGenerationId,
+) -> Arc<dyn AccountRefreshCallback> {
+	Arc::new(ConversationRefreshCallback {
+		accounts,
+		runtime: tokio::runtime::Handle::current(),
+		generation_id,
+		last_projected: std::sync::Mutex::new(None),
+	})
+}
+
 impl AccountRefreshCallback for ConversationRefreshCallback {
 	fn refresh(
 		&self,
