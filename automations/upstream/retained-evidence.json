@@ -19,54 +19,54 @@
     "answer_display": "automations/upstream/retained-contracts.json#retained_answer_display",
     "local_files": "automations/upstream/retained-contracts.json#retained_presentation.local_file_viewers"
   },
-  "source_baseline": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+  "source_baseline": "ff4ed7f65a865accb1f70167ef6b5f597f31b5ac",
   "source_review_evidence": "automations/upstream/current-review.json",
   "source_review_summary": {
-    "previous_cursor": "e9cc1a7d7f5bd5405e3c4b34112ea91f50fdcfbc",
-    "reviewed_commits": 31,
-    "reviewed_through": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+    "previous_cursor": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
+    "reviewed_commits": 20,
+    "reviewed_through": "ff4ed7f65a865accb1f70167ef6b5f597f31b5ac",
     "fixed_target_remaining": 0,
-    "selected_source": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e"
+    "selected_source": "ff4ed7f65a865accb1f70167ef6b5f597f31b5ac"
   },
   "qualification": "automations/upstream/qualification.json",
   "artifact": {
-    "source_commit": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
-    "source_archive_sha256": "f89878f109c6f5a86eaf395dd7280f5ad64ad14d2c600078678c742e56e592e5",
-    "schema_sha256": "a029712e98b4f038d90ba83ac4a9abb333dc695b26f206c086139b95037fc966",
+    "source_commit": "ff4ed7f65a865accb1f70167ef6b5f597f31b5ac",
+    "source_archive_sha256": "41f216aaef5189a3f6d3fa6b3224ca0eb9ad7b5927cb3a2945224f7d702243e1",
+    "schema_sha256": "258d590b8e07d7b410bc5c16223d5164bdaf2efd1e79eff1943f0da9f44bac5b",
     "components": [
       {
         "path": "CodexCLI.app/Contents/MacOS/codex",
-        "sha256": "bc8a77c2a7a09b33b9e8e96909816e43d60f0ef7a53d4ca44364bb333d43cb6d",
-        "bytes": 304379920,
+        "sha256": "b1d05e99d22f6285d90d28bf46d420108b7ddb61ec7d5909b9f2382f39a63682",
+        "bytes": 304747776,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-runtime",
-        "cdhash": "216400c79ff89057b791e9ca59310505b8a997dd",
+        "cdhash": "df53077301b36b4e63ff4bf1e47e7ac9640c7aab",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-code-mode-host",
-        "sha256": "7cfce32245a19e4accb5a027ce1f651b94d4b6f3cc52f72d72ebd8602dec6224",
-        "bytes": 59411568,
+        "sha256": "289380946df12ad191a3602bf117ef776753b47b730f1c628d5efa087e5c7b28",
+        "bytes": 59411856,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-code-mode-host",
-        "cdhash": "bfccd74440037ae060c82d978bb63005696b13da",
+        "cdhash": "728d32418648dc01296739cfb5200591db78a2f2",
         "matches_prior_signing_team": true
       },
       {
         "path": "bin/codex-exec-server",
-        "sha256": "2c7647c7a97fccae4a3dbc66919d083e47ec19213a674adf81817970af93ecd1",
-        "bytes": 70363040,
+        "sha256": "a6a0e6fc65b90b7b3a266430999c30de4fd4f420cb278eb68abafe38e31d1e69",
+        "bytes": 70429712,
         "strict_signature_verified": true,
         "pinned_commit_embedded": true,
         "signature_identifier": "box.acg.decodex.codex-exec-server",
-        "cdhash": "474a7dbf9901349e47aec2219ed94d4fce2e724a",
+        "cdhash": "22b8dfd8adb94bd039beeb37b084618d510d6d70",
         "matches_prior_signing_team": true
       },
       {
         "path": "codex-path/rg",
-        "sha256": "7df64fb82203fd9444363752166c1c86166203e9eb31bbe94c6e480e68532fa5",
+        "sha256": "9add04dab017e20b7ddec8ac99f7386606ef835f1aee50816e907c7b3384cf16",
         "bytes": 3829552,
         "strict_signature_verified": true,
         "pinned_commit_embedded": false,
@@ -82,13 +82,13 @@
   "validation": "automations/upstream/qualification.json#decodex_validation",
   "current_delivery": {
     "source_commit_references": [
-      "https://github.com/acg-box/decodex/commit/bf09ff3ce5866bca5b33e2ff078006fc4c1b4291",
-      "https://github.com/acg-box/decodex/commit/9296d8240e74205f1db818e50aab8adbae96ad66"
+      "https://github.com/acg-box/decodex/commit/193e0a1271def7f16ae09439cd11225944927d46",
+      "https://github.com/acg-box/decodex/commit/2d250aca9c37813291169ab016dac68a2e81a363"
     ],
     "status": "See native receipts for final-head checks and merge observations."
   },
   "historical_evidence": {
-    "reference": "https://github.com/acg-box/decodex/blob/abc7d6f32db0e637a35fbdc675dab546a0bcfd22/automations/upstream/retained-evidence.json",
+    "reference": "https://github.com/acg-box/decodex/blob/fed8ccd2dd9c9e986d2f41ccf7c898ad61a2a5bf/automations/upstream/retained-evidence.json",
     "limits": "Historical evidence qualifies only its original sources, fixtures and artifacts."
   },
   "prompt_revert": "automations/upstream/qualification.json#prompt_revert",
@@ -106,5 +106,6 @@
   "manager_history_search": "automations/upstream/qualification.json#manager_history_search",
   "diagnostic_self_tests": "automations/upstream/qualification.json#diagnostic_self_tests",
   "progress_and_image_storage": "automations/upstream/qualification.json#progress_and_image_storage",
-  "consumer_audit": "automations/upstream/qualification.json#consumer_audit"
+  "consumer_audit": "automations/upstream/qualification.json#consumer_audit",
+  "answer_display": "automations/upstream/qualification.json#answer_display"
 }
