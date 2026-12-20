@@ -10,8 +10,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_workspace.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
+  - id: openwiki-source-8b67a68a7ef89772aa8180d1
+    resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
@@ -64,10 +64,10 @@ sources:
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-20T20:33:30.612Z
 ---
 
 # Project, Agent and Work contract
@@ -290,7 +290,7 @@ A Project association is business scope. A native conversation still has one act
 
 ## Qualification and evidence limits
 
-The original architecture qualification used official Codex `970111f6cb62cc02fe36a82ea7d71b37a2889c97`. The [development lock](../../codex-runtime.lock.json) and [current qualification](../../automations/upstream/qualification.json) identify the separately qualified current runtime. Explicit `cargo +stable make prepare-codex` verifies the actual package, CLI, Code Mode helper, search helper, provenance and generated schema. This change keeps the selected runtime baseline; it does not advance the upstream review cursor or identify the installed application. Component hashes, retained regression identities, entrypoints and reproducible commands are in [retained evidence](../../automations/upstream/retained-contracts.json), under `retained_project_agent_work`.
+The original architecture qualification used official Codex `970111f6cb62cc02fe36a82ea7d71b37a2889c97`. The [development lock](../../codex-runtime.lock.json) and [current qualification](../../automations/upstream/qualification.json) identify the separately qualified current runtime. Explicit `cargo +stable make prepare-codex` verifies the actual package, CLI, Code Mode helper, search helper, provenance and generated schema. Preparation alone does not advance the review cursor or identify the installed application. The original component hashes, retained regression identities, entrypoints and reproducible commands are in [retained evidence](../../automations/upstream/retained-contracts.json), under `retained_project_agent_work`.
 
 Original architecture qualification, retained as historical evidence:
 

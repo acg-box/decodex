@@ -34,8 +34,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_updates.rs
   - id: openwiki-source-5afd606185b0f01d8fc4f429
     resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
+  - id: openwiki-source-7dcbb082d2502f1ec4386c39
+    resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -80,8 +80,12 @@ sources:
     resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-1f19769e3cb97a2389e92f82
     resource: repo://crates/decodex-runtime/src/account_launch.rs
+  - id: openwiki-source-1a964823f348372d89aa1920
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_code_mode_tests.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
+  - id: openwiki-source-8deed3df92ee012fa13bfea8
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_permission_tests.rs
   - id: openwiki-source-ddbcad5474bc4311e2556223
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_recap_service_tests.rs
   - id: openwiki-source-3d7045bfa872a564d938d3e2
@@ -191,7 +195,7 @@ sources:
 generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-20T20:33:30.612Z
 ---
 
 # Runtime Architecture

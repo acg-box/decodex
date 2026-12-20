@@ -302,10 +302,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-20T20:33:30.612Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -405,7 +405,7 @@ The default execution scope is affected Decodex consumers against the prepared a
 
 The original-symptom regressions are `native_answer_display_applies_to_history_and_recap` and `native_answer_display_clears_streamed_and_completed_results`. They check restricted and unsupported decisions, readable legacy and `show` output, history and Recap input, completion evidence and replacement of previously streamed text with empty text. The regressions failed before the shared projection repair. The `retained_answer_display` entry in the [contract catalog](../../automations/upstream/retained-contracts.json) preserves that original qualification.
 
-The reusable `answer_display.py` fixture uses the selected CLI and packaged helpers with a loopback provider and a disposable home. It checks native completion and cold item-history flags for `show`, `hide`, `block` and an unsupported version. Those flags and the local projection tests establish separate boundaries. Read the [current qualification](../../automations/upstream/qualification.json) for later executions and exact artifact identities. These checks do not establish replacement-card interaction, a trusted-contact workflow, live-provider behavior or installed-desktop acceptance.
+The reusable `answer_display.py` fixture uses the selected CLI and packaged helpers with a loopback provider and a disposable home. It checks native completion and cold item-history flags for `show`, `hide`, `block` and an unsupported version. The fixture compares the `moderated` flag and the complete `display` value in both reads. Other metadata can change independently. The local projection tests check how Decodex applies the decision to text. Read the [current qualification](../../automations/upstream/qualification.json) for later executions and exact artifact identities. These checks do not establish replacement-card interaction, a trusted-contact workflow, live-provider behavior or installed-desktop acceptance.
 
 ## Provider recovery qualification
 
@@ -573,9 +573,9 @@ The native provider is synthetic. Transport fixtures cover uncertain creation an
 
 ## Historical receipts
 
-The original source run retained a count of 153 tests. Its full list of names is unavailable. The later reconciliation found 181 distinct names across runs. Those names do not establish which tests ran in the original set. See the [historical reconciliation](https://github.com/acg-box/decodex/blob/9e31b3db03695fff6d3a2df3c8af17db629294b5/automations/upstream/qualification.json).
+The original source run retained a count of 153 tests. Its full list of names is unavailable. The later reconciliation found 181 distinct names across runs. Those names do not establish which tests ran in the original set. See the [historical reconciliation](https://github.com/acg-box/decodex/blob/fed8ccd2dd9c9e986d2f41ccf7c898ad61a2a5bf/automations/upstream/qualification.json#consumer_audit).
 
-The separate consumer audit checks account refresh, thread recovery, model and permission settings, approvals, MCP and plugin inventory. Its plugin checks cover local observations and policy. They do not change the marketplace or test a live account. See `consumer_audit` in the [qualification record](../../automations/upstream/qualification.json) for the artifact, test names, results and limits. Keep these results separate from the original run.
+The separate consumer audit checks account refresh, thread recovery, model and permission settings, approvals, MCP and plugin inventory. Its plugin checks cover local observations and policy. They do not change the marketplace or test a live account. See the [original audit](https://github.com/acg-box/decodex/blob/fed8ccd2dd9c9e986d2f41ccf7c898ad61a2a5bf/automations/upstream/qualification.json#consumer_audit) for the artifact, test names, results and limits. Keep these results separate from the original run.
 
 Past experiments remain in Git history with their original revision and limitations. Do not repeat a dated test count as current validation or turn an old unresolved experiment into a new requirement. New acceptance reports must identify the checked artifact, inputs, observed outcome and remaining uncertainty.
 

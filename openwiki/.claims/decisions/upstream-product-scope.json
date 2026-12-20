@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:eac35af6d38cc08b4c2a159466bb059cbf7dea9e6546dbbce4b054e11602093d",
+  "pageVersion": "sha256:cdc604c9b49fdcf627a06f7ee97810b7e205847241f1a2af5a528664a3cc0cbb",
   "claims": [
     {
       "id": "claim_8d60aaceeea74d6189e3d7b0b3ed21fe",
@@ -636,23 +636,19 @@
     },
     {
       "id": "claim_0b12506553c04fe9bd6e40f30ee97f6e",
-      "statement": "The fixed review, exact signed qualification and manual task-preview checks have separate scopes. Native same-process MCP sharing respects the native setting and private legacy fallback. The current report links to earlier MCP checks and cross-process sharing remains deferred.",
+      "statement": "The fixed review and signed qualification have separate scopes. The MCP fixture checks sharing within one process and private legacy fallback. A task preview does not establish cross-process sharing.",
       "evidence": [
         {
           "resource": "repo://automations/upstream/README.md#L66-L82",
           "version": "repo-lines-v1:sha256:73d145e7565417f6c49f73aef6107dd0482b8b98661fe180088ea4519304294f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxM2U5ODE0M2JiNjI2ZWJmZDFiOGVjZTI3ZDVlNmE5Yzg2YzIxMGQ5ZGFjNTE0YjFjY2YyMTQ0YzUwZGEyNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3NTcyZDRjNDIzZmNlNzAyODUyMzlmYzAwYTFmMjJmZmM4M2UyZTg0OThlMWQ3ZjllNWJiMTExYmQ1YjQ2ZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUwNmEwMjFmMmMyNDNjYTM2MzQ2YmYzMmI0MGNkY2M3ZGZkODZlNDczMjVkYzUzMjM2YTFjYjNhMTNmNjc3NzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMGQxYjQyNGRiMjc3ZmZlNDU4ODBmMWQxOWU1ODBjMzI0NGFmN2QwYWQ3NGM2NzQ5NTM3NDA2NTljZTNiNDYifQ"
         },
         {
-          "resource": "repo://automations/upstream/qualification.json#L1299-L1307",
-          "version": "repo-lines-v1:sha256:5e57e8292a32da0cba7e5331ef48a6d9fd3f11e60ecb3d193b2cb1fc29e0d9e1:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzUzNTlmNjAwYmVhMTMyMDhiYjM1Njc0NjNjZThhMTk3OTdkZWYzYWRkNmIxODNkN2I1N2NhNDYzZTE5ZDU5ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmFhNDljMjE0ZjYxNzMxZjc4ZTkwNzU2ODYyYmNhM2JmMTc2N2NlNjNmZmM5MzVhMWU4YmE5Y2I5NmEzNzllZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODQ1NTE5Yjg0MDM3ZWIwZGI0NjZkZTUzYTAwYmFiNzU3ZDc0ZDVjNzg1ZDFiMzFkYmJiMzBlODI2ZjhkMjkzMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWQ0NzYwYTUzMjU5M2I4NzBiN2Y0YzFmZTI4MGZmYzJiM2ZlYzAzNzk4MjM2MTUxODcyYzUwYzU2NGQ4ZDZmNiJ9"
-        },
-        {
-          "resource": "repo://automations/upstream/qualification.json#L1356-L1359",
-          "version": "repo-lines-v1:sha256:d40e32758ef66c0d24698335296d5666c051ce7dc92cd1407d4c6aa76dee023b:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDg0YzNkNDExYzMzYjJiYzg2YjkwZjg5NjY4OTQ1ZGNkNTI4NjY0NDBiMjJlOGUzNzA0ZTYyZjFmN2NhNzI2MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzZjMTA5MWY4ZTJlZGVlZDdiMjFmZGJhYzVjYzVhYTYzY2VhNzE0OTQyMTQyNDdhZTViNzdjZGM0NGUzYzFmMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTUxMmIxNGQ1NTg2NDkxNzQyZmFhZGY0NWZhNjI3MzNmM2M1ZmY5NmVlYzdjNjFmNTNmNGY2OWY5M2M3MjM2OCJ9"
-        },
-        {
           "resource": "repo://automations/upstream/retained-contracts.json#L1489-L1522",
           "version": "repo-lines-v1:sha256:64f5b16bcdaca7495b4c95a0a845dda9dd306c7e21ac99b470fffcb639b98bde:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4NzM5ZjE0OTFiNDUzZDljZTZiMzFhODNmOTg4ZTg4ZTU5ZTZlOWYyODQzNTNiNTkzYjc0MzA3OWIzZTI2MDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3MTFkY2ZjZWYwNmNkYjY2NzRlOWNhOGU2Yzc0MjZjMWI3Yjc4YjYzZTIyMTcwODhlMWM0Mjk4ZjIwMjgyYjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyZjRkODUwNzI1MGNlOTQyMDhiMGM4Y2ExNTM0MTU0N2MxNTYwMTZkYTUxYzJlNjUzNGQ0NTliNjJhZjViYzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5OTIzNGI3ZWQwMzFlOGNkMmQ2OTg4MjVhN2EyNTM4N2M1YjVlMGI3ODE1NjAwOGUzN2UxMDgwODg3MWY1MGUifQ"
+        },
+        {
+          "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs#L84-L135",
+          "version": "repo-lines-v1:sha256:33b0bddf187766cc8db93adca4d4b1577581d334605201ee325959a3d8426feb:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTMxMjk5ZWYzZWNiMDk0Zjk5MzMyZDEzOTUwNjBlZWU0NDg0NjdiNTNkNjIzMTk0MWUxMDg2MTY4MjkzY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5N2M1MDBjOTRlOTc2Yzk4MjNiMDU3NDcwNGVlOWRiNDc2Y2VkNGRmYzdiMDJkNjdlMzY2ZjNlZWE2NmE2ZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NTQ3NDRjOGFmMzU2ZjJjY2NhZTRhMzE5YWNmOGQwOTc0MTA5Zjg0NzNmN2JlMDVhZTMxOTJhYzBmYzRlNDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNmYTgwNWY0YzgwNmFiNzllZDhkZTRkZmU5YWQ5M2E1ZDA3ODY3NjVkM2I5OGI5YTJiMGI5M2I0MWJiNTZkYjEifQ"
         }
       ]
     },
@@ -731,6 +727,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-20T20:33:30.612Z"
   }
 }
