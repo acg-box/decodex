@@ -63,11 +63,11 @@ impl Menu {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Draft {
-	attachments: Vec<AgentAttachmentDto>,
-	references: Vec<AgentTaskReferenceDto>,
-	execution: AgentExecutionOverrides,
-	cwd: Option<String>,
+pub(crate) struct Draft {
+	pub(crate) attachments: Vec<AgentAttachmentDto>,
+	pub(crate) references: Vec<AgentTaskReferenceDto>,
+	pub(crate) execution: AgentExecutionOverrides,
+	pub(crate) cwd: Option<String>,
 }
 
 impl Draft {
@@ -137,7 +137,35 @@ impl State {
 			|| self.references.with(|items| !items.is_empty())
 	}
 
-	fn current(self) -> Draft {
+	pub(crate) fn is_composing(self) -> bool {
+		self.composing.get()
+	}
+
+	pub(crate) fn observed(self) -> Draft {
+		Draft {
+			attachments: self.attachments.get(),
+			references: self.references.get(),
+			execution: self.execution.get(),
+			cwd: self.cwd.get(),
+		}
+	}
+
+	pub(crate) fn parked(self, work: Option<String>, project: Option<String>) -> Draft {
+		self.drafts.with(|d| d.get(&(work, project)).cloned().unwrap_or_default())
+	}
+
+	pub(crate) fn restore_parked(
+		self,
+		work: Option<String>,
+		project: Option<String>,
+		draft: Draft,
+	) {
+		self.drafts.with(|d| {
+			d.entry((work, project)).or_insert(draft);
+		});
+	}
+
+	pub(crate) fn current(self) -> Draft {
 		Draft {
 			attachments: self.attachments.get_untracked(),
 			references: self.references.get_untracked(),
@@ -146,7 +174,7 @@ impl State {
 		}
 	}
 
-	fn restore(self, draft: Draft) {
+	pub(crate) fn restore(self, draft: Draft) {
 		batch(|| {
 			self.attachments.set(draft.attachments);
 			self.references.set(draft.references);
@@ -173,6 +201,18 @@ impl State {
 			drafts.remove(&work).unwrap_or_default()
 		});
 		self.restore(next);
+	}
+
+	pub(crate) fn detach(self, id: &str) {
+		self.drafts.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
+		self.sent.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
+		if self.active.get().0.as_deref() == Some(id) {
+			self.imports.reset();
+			self.menu.set(None);
+			self.armed.set(None);
+			self.composing.set(false);
+			self.restore(Draft::default());
+		}
 	}
 
 	pub(crate) fn accepted(self, work: Option<String>, project: Option<String>) {
@@ -404,7 +444,7 @@ fn draft(client: Client) -> AgentVoiceDraft {
 	}
 }
 
-fn execution(client: Client) -> AgentExecutionOverrides {
+pub(crate) fn execution(client: Client) -> AgentExecutionOverrides {
 	options::execution(client)
 }
 

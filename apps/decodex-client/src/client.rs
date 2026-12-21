@@ -55,6 +55,8 @@ struct Navigation {
 	back: Vec<Location>,
 	forward: Vec<Location>,
 	drafts: HashMap<Location, String>,
+	// Retain the original binding across a temporary disappearance from the catalog.
+	draft_threads: HashMap<String, String>,
 	revision: u64,
 	registration: Option<(Origin, String)>,
 	// A reconnect can publish an incomplete snapshot before the catalog is ready.
@@ -96,6 +98,8 @@ pub(crate) struct Client {
 	pub pending: Signal<Option<String>>,
 	pub composer: composer::State,
 	pub native: crate::work::transcript::Inputs,
+	pub book: crate::drafts::Book,
+	pub prompt: crate::prompt::State,
 	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
 	pub timeline_mode: Signal<crate::timeline::Mode>,
 	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
@@ -122,6 +126,8 @@ impl Client {
 		Self {
 			profile: stored(None),
 			native: crate::work::transcript::Inputs::new(),
+			book: crate::drafts::Book::new(),
+			prompt: crate::prompt::State::new(),
 			snapshot: signal(None),
 			selected: signal(None),
 			project: signal(None),
@@ -183,7 +189,8 @@ impl Client {
 				let connection = startup::connect()?;
 				let service =
 					Service::start(connection.profile.clone()).map_err(|e| e.to_string())?;
-				Ok::<_, String>((service, connection.profile))
+				let drafts = crate::drafts::open(&connection.profile);
+				Ok::<_, String>((service, connection.profile, drafts))
 			};
 			let _ = tx.send(connect());
 		});
@@ -196,7 +203,7 @@ impl Client {
 			let result =
 				rx.await.unwrap_or_else(|_| Err("The local service could not start.".into()));
 			self.connecting.set(false);
-			let (service, profile) = match result {
+			let (service, profile, drafts) = match result {
 				Ok(value) => value,
 				Err(err) => {
 					self.connection_error.set(Some(err));
@@ -207,6 +214,7 @@ impl Client {
 			let updates = service.updates();
 			self.service.replace(Some(service.clone()));
 			self.profile.replace(Some(profile.clone()));
+			self.book.attach(self, drafts);
 			self.connected.set(true);
 			menu::connected(Some(profile));
 			service.select(self.selected.get_untracked().as_deref());
@@ -240,6 +248,29 @@ impl Client {
 			self.pending.set(None);
 			self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
 		});
+	}
+
+	pub(crate) fn restore_chat(
+		self,
+		work: Option<String>,
+		project: Option<String>,
+		text: String,
+		draft: composer::Draft,
+	) {
+		let location = Location { work: work.clone(), project: project.clone() };
+		if location == self.location() {
+			if self.draft.get_untracked().is_empty()
+				&& self.composer.current() == composer::Draft::default()
+			{
+				self.draft.set(text);
+				self.composer.restore(draft);
+			}
+		} else if !self.navigation.with(|n| n.drafts.contains_key(&location)) {
+			if !text.is_empty() {
+				self.navigation.with(|n| n.drafts.insert(location, text));
+			}
+			self.composer.restore_parked(work, project, draft);
+		}
 	}
 
 	fn location(self) -> Location {
@@ -388,6 +419,45 @@ impl Client {
 		}
 	}
 
+	fn detach_rebound_drafts(self, snapshot: &AgentSnapshotDto) {
+		let current = self.selected.get_untracked();
+		let changed = self.navigation.with(|nav| {
+			let mut changed = Vec::new();
+			for item in &snapshot.work_items {
+				let previous = nav.draft_threads.get(&item.id);
+				if previous == item.codex_thread_id.as_ref() {
+					continue;
+				}
+				if previous.is_some() {
+					nav.drafts.retain(|location, _| location.work.as_ref() != Some(&item.id));
+					changed.push(&item.id);
+				}
+				if let Some(thread) = &item.codex_thread_id {
+					nav.draft_threads.insert(item.id.clone(), thread.clone());
+				} else {
+					nav.draft_threads.remove(&item.id);
+				}
+			}
+			changed
+		});
+		for id in changed {
+			self.composer.detach(id);
+			self.receipts.with(|receipts| {
+				for completion in receipts.values_mut() {
+					if matches!(completion, Completion::Sent(origin, _) if origin.work.as_ref() == Some(id))
+					{
+						*completion = Completion::Refresh;
+					}
+				}
+			});
+			if current.as_ref() == Some(id) {
+				composer::voice::cancel_dictation(self);
+				self.pending.set(None);
+				self.draft.set(String::new());
+			}
+		}
+	}
+
 	fn update_snapshot(self, snapshot: Rc<AgentSnapshotDto>) {
 		let current = self.location();
 		if let Some(old) = self.snapshot.get_untracked() {
@@ -402,10 +472,14 @@ impl Client {
 				self.clear_view();
 			}
 		}
+		if !snapshot.connection_initializing {
+			self.detach_rebound_drafts(&snapshot);
+		}
 		self.snapshot.set(Some(snapshot.clone()));
 		if snapshot.connection_initializing {
 			return;
 		}
+		self.book.restore(self, &snapshot);
 		let previous = self.navigation.with(|nav| nav.ready.replace(snapshot.clone()));
 		// Only a previously visible conversation can disappear. New work may be
 		// accepted while an older snapshot is already on the way to this window.
@@ -619,17 +693,20 @@ impl Client {
 								&& !work.is_empty()
 								&& self.section.get_untracked() == Section::Chat
 							{
+								self.book.record_current(self);
 								self.navigate(
 									Location { work: Some(work), project: origin.project },
 									true,
 								);
 							}
 						} else {
-							self.navigation.with(|nav| {
+							let text = self.navigation.with(|nav| {
 								if nav.drafts.get(&origin) == Some(&sent) {
 									nav.drafts.remove(&origin);
 								}
+								nav.drafts.get(&origin).cloned().unwrap_or_default()
 							});
+							self.book.parked(self, origin.work, origin.project, text);
 						}
 					},
 					Some(Completion::Open(source, quote))
@@ -942,6 +1019,44 @@ mod tests {
 			client.receive(Update::Snapshot(snapshot(&["second"])));
 			client.open("second".into());
 			assert_eq!(client.draft.get_untracked(), "Second draft");
+		});
+	}
+
+	#[test]
+	fn native_rebinding_isolates_open_and_parked_drafts_and_late_receipts() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["a", "b", "c"])));
+			for id in ["a", "b", "c"] {
+				client.open(id.into());
+				client.draft.set(format!("draft {id}"));
+				client.composer.restore(crate::composer::Draft {
+					cwd: Some("/tmp/notes".into()),
+					..Default::default()
+				});
+			}
+			let sent = Completion::Sent(client.location(), "draft c".into());
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			let mut reconnect = snapshot(&["a", "b", "c"]);
+			reconnect.connection_initializing = true;
+			reconnect.work_items[2].codex_thread_id = None;
+			client.receive(Update::Snapshot(reconnect));
+			assert_eq!(client.draft.get_untracked(), "draft c");
+			let mut next = snapshot(&["a", "b", "c"]);
+			for i in [0, 2] {
+				next.work_items[i].codex_thread_id = Some(format!("replacement-{i}"));
+			}
+			client.receive(Update::Snapshot(next));
+			assert!(client.draft.get_untracked().is_empty());
+			assert!(client.composer.current().cwd.is_none());
+			client.draft.set("draft c".into());
+			accept(client, "c");
+			assert_eq!(client.draft.get_untracked(), "draft c");
+			client.open("a".into());
+			assert!(client.draft.get_untracked().is_empty());
+			assert!(client.composer.current().cwd.is_none());
+			client.open("b".into());
+			assert_eq!(client.draft.get_untracked(), "draft b");
+			assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/notes"));
 		});
 	}
 

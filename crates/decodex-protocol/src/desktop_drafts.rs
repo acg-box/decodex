@@ -101,6 +101,9 @@ impl Default for DesktopDraftDocument {
 #[derive(Clone, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopProfileDraft {
+	/// Editors that do not have a work ID yet. The empty key is the project-free chat.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub new_chats: BTreeMap<String, DesktopNewChatDraft>,
 	/// Exact inputs still waiting for a service receipt or an explicit retry.
 	pub messages: BTreeMap<IdempotencyKey, DesktopMessage>,
 	/// Local new-conversation editor; no server work exists until the first send.
@@ -173,7 +176,10 @@ impl DesktopProfileDraft {
 			self.composer = Default::default();
 		}
 
-		for composer in iter::once(&mut self.composer).chain(self.parked.values_mut()) {
+		for composer in iter::once(&mut self.composer)
+			.chain(self.parked.values_mut())
+			.chain(self.new_chats.values_mut().map(|draft| &mut draft.composer))
+		{
 			composer.references.retain(|reference| reference.work_id.as_str() != work);
 		}
 
@@ -226,7 +232,18 @@ impl DesktopProfileDraft {
 		}
 
 		self.composer.validate()?;
-
+		if self.new_chats.len() + self.parked.len() > 256 {
+			return Err("Too many draft editors");
+		}
+		for (project, chat) in &self.new_chats {
+			if !project.is_empty() {
+				EntityId::new(project).map_err(|_| "Invalid draft project")?;
+			}
+			if chat.composer.work_id.is_some() {
+				return Err("A new chat cannot own an existing conversation");
+			}
+			chat.composer.validate()?;
+		}
 		if self.prompt_edits.len() > 64 {
 			return Err("Too many prompt editors");
 		}
@@ -256,7 +273,7 @@ impl DesktopProfileDraft {
 		{
 			return Err("Unconfirmed commands require a bounded delivery fence");
 		}
-		if self.parked.len() > 256 || self.execution.len() > 256 || self.questions.len() > 1_024 {
+		if self.execution.len() > 256 || self.questions.len() > 1_024 {
 			return Err("Too many draft editors");
 		}
 
@@ -333,6 +350,18 @@ impl DesktopProfileDraft {
 
 		Ok(())
 	}
+}
+
+/// Explicit choices and content before Codex creates a conversation.
+#[derive(Clone, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopNewChatDraft {
+	/// Unsent text and original attachments.
+	pub composer: DesktopComposerDraft,
+	/// Only the overrides the user selected in this composer.
+	pub execution: AgentExecutionOverrides,
+	/// Working folder chosen before the first send.
+	pub directory: Option<ConversationWorkingDirectory>,
 }
 
 /// Main composer state without runtime defaults or inferred authorization.

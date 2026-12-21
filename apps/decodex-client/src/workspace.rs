@@ -662,7 +662,8 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 					view()
 						.flex_none()
 						.on_layout(move |b: &Bounds<Points>| request_height.set(b.size.height.0))
-						.child(requests::panel(client)),
+						.child(requests::panel(client))
+						.child(crate::prompt::panel(client)),
 				)
 				.child(when(
 					move || !docked.get(),

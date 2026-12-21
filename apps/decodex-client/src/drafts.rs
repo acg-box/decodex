@@ -1,0 +1,273 @@
+//! Local desktop drafts. The service profile and the original native thread select
+//! the editor. Opening a draft never sends input.
+mod store;
+pub(crate) use store::{Loaded, Writer, open};
+
+use crate::{Client, composer::Draft};
+use decodex_protocol::{
+	AgentSnapshotDto, ConversationWorkingDirectory, DesktopComposerDraft as Content,
+	DesktopNewChatDraft, DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, EntityId,
+	WireText,
+};
+use nsh_core::{
+	element::desktop,
+	prelude::{Signal, Stored, computed, effect, signal, spawn, stored},
+};
+use std::{collections::BTreeMap, rc::Rc};
+
+#[derive(Clone, Default, PartialEq)]
+struct Chat {
+	project: Option<String>,
+	work: Option<String>,
+	thread: Option<String>,
+	text: String,
+	options: Draft,
+}
+
+impl Chat {
+	fn apply(self, profile: &mut Profile) {
+		let empty = self.text.is_empty() && self.options == Draft::default();
+		let work = self.work;
+		let content = Content {
+			work_id: work.as_ref().and_then(|v| EntityId::new(v).ok()),
+			thread_id: self.thread.and_then(|v| WireText::new(v).ok()),
+			creation: None,
+			text: self.text,
+			attachments: self.options.attachments,
+			references: self.options.references,
+		};
+		let directory = self.options.cwd.and_then(|v| ConversationWorkingDirectory::new(v).ok());
+		let execution = self.options.execution;
+		if let Some(id) = work {
+			if profile.composer.work_id.as_ref().is_some_and(|v| v.as_str() == id) {
+				profile.composer = Content::default();
+			}
+			if empty {
+				profile.parked.remove(&id);
+			} else {
+				profile.parked.insert(id.clone(), content);
+			}
+			if execution.is_empty() {
+				profile.execution.remove(&id);
+			} else if !profile.execution.get(&id).is_some_and(|(_, v)| v == &execution) {
+				profile.execution_revision = profile.execution_revision.saturating_add(1);
+				profile.execution.insert(id.clone(), (profile.execution_revision, execution));
+			}
+			if let Some(directory) = directory {
+				profile.chat_folders.insert(id, directory);
+			} else {
+				profile.chat_folders.remove(&id);
+			}
+		} else {
+			let project = self.project.unwrap_or_default();
+			if empty {
+				profile.new_chats.remove(&project);
+			} else {
+				profile.new_chats.insert(
+					project,
+					DesktopNewChatDraft { composer: content, directory, execution },
+				);
+			}
+		}
+	}
+
+	fn restored(content: Content, project: Option<String>, options: Draft) -> Self {
+		Self {
+			project,
+			work: content.work_id.map(|w| w.as_str().to_owned()),
+			thread: content.thread_id.map(|t| t.as_str().to_owned()),
+			text: content.text,
+			options: Draft {
+				attachments: content.attachments,
+				references: content.references,
+				..options
+			},
+		}
+	}
+}
+
+fn restore_chats(mut profile: Profile, snapshot: &AgentSnapshotDto) -> Vec<Chat> {
+	let mut chats = vec![];
+	for (project, chat) in profile.new_chats {
+		let project = (!project.is_empty()).then_some(project);
+		if project.as_ref().is_some_and(|id| !snapshot.projects.iter().any(|p| &p.id == id)) {
+			continue;
+		}
+		chats.push(Chat::restored(
+			chat.composer,
+			project,
+			Draft {
+				execution: chat.execution,
+				cwd: chat.directory.map(|v| v.as_str().to_owned()),
+				..Default::default()
+			},
+		));
+	}
+	if let Some(work) = &profile.composer.work_id {
+		profile.parked.insert(work.as_str().to_owned(), profile.composer);
+	}
+	for (id, content) in profile.parked {
+		let Some(owner) = snapshot.work_items.iter().find(|item| item.id == id) else { continue };
+		if content.thread_id.as_ref().map(WireText::as_str) != owner.codex_thread_id.as_deref() {
+			continue;
+		}
+		let project =
+			snapshot.projects.iter().find(|p| p.agent_ids.contains(&id)).map(|p| p.id.clone());
+		chats.push(Chat::restored(
+			content,
+			project,
+			Draft {
+				execution: profile.execution.remove(&id).map(|(_, v)| v).unwrap_or_default(),
+				cwd: profile.chat_folders.get(&id).map(|v| v.as_str().to_owned()),
+				..Default::default()
+			},
+		));
+	}
+	chats
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Book {
+	writer: Stored<Option<Writer>>,
+	loaded: Stored<Option<Profile>>,
+	ready: Signal<bool>,
+	pub edits: Signal<BTreeMap<String, Rc<Edit>>>,
+}
+impl Book {
+	pub(crate) fn writer(self) -> Option<Writer> {
+		self.writer.get()
+	}
+
+	pub(crate) fn new() -> Self {
+		Self {
+			writer: stored(None),
+			loaded: stored(None),
+			ready: signal(false),
+			edits: signal(BTreeMap::new()),
+		}
+	}
+
+	pub(crate) fn attach(self, client: Client, loaded: Loaded) {
+		match loaded {
+			Ok((writer, profile)) => {
+				self.ready.set(false);
+				self.writer.replace(Some(writer));
+				self.loaded.replace(Some(profile));
+			},
+			Err(message) => client.error(message.into()),
+		}
+	}
+
+	pub(crate) fn restore(self, client: Client, snapshot: &AgentSnapshotDto) {
+		let Some(mut profile) = self.loaded.replace(None) else { return };
+		self.edits.set(
+			std::mem::take(&mut profile.prompt_edits)
+				.into_iter()
+				.map(|(key, draft)| (key, Rc::new(draft)))
+				.collect(),
+		);
+		for chat in restore_chats(profile, snapshot) {
+			client.restore_chat(chat.work, chat.project, chat.text, chat.options);
+		}
+		self.ready.set(true);
+	}
+
+	pub(crate) fn observe(self, client: Client) {
+		let current = computed(move || {
+			if !self.ready.get() || client.composer.is_composing() {
+				return None;
+			}
+			let work = client.selected.get();
+			let thread = match &work {
+				Some(id) => client.snapshot.with(|s| {
+					Some(
+						s.as_ref()
+							.filter(|s| !s.connection_initializing)?
+							.work_items
+							.iter()
+							.find(|w| &w.id == id)?
+							.codex_thread_id
+							.clone(),
+					)
+				})?,
+				None => None,
+			};
+			Some(Chat {
+				work,
+				thread,
+				project: client.project.get(),
+				text: client.draft.get(),
+				options: client.composer.observed(),
+			})
+		});
+		let previous = stored(None::<Chat>);
+		effect(move || {
+			let Some(chat) = current.get() else { return };
+			let was = previous.replace(Some(chat.clone()));
+			// Loading or navigating to an empty editor is not a deletion.
+			let empty = chat.text.is_empty() && chat.options == Draft::default();
+			if empty
+				&& !was.is_some_and(|old| {
+					old.work == chat.work
+						&& old.thread == chat.thread
+						&& old.project == chat.project
+				}) {
+				return;
+			}
+			self.persist(client, chat);
+		});
+		desktop::on_app_quit(move || {
+			let pending = self.writer.get().map(|w| w.write(store::Change::Flush));
+			async move {
+				if let Some(reply) = pending {
+					let _ = reply.await;
+				}
+			}
+		});
+	}
+
+	pub(crate) fn record_current(self, client: Client) {
+		let work = client.selected.get_untracked();
+		let thread = work.as_ref().and_then(|id| {
+			client.snapshot.with_untracked(|s| {
+				s.as_ref()?.work_items.iter().find(|w| &w.id == id)?.codex_thread_id.clone()
+			})
+		});
+		self.persist(
+			client,
+			Chat {
+				work,
+				thread,
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			},
+		);
+	}
+
+	pub(crate) fn parked(
+		self,
+		client: Client,
+		work: Option<String>,
+		project: Option<String>,
+		text: String,
+	) {
+		let thread = work.as_ref().and_then(|id| {
+			client.snapshot.with_untracked(|s| {
+				s.as_ref()?.work_items.iter().find(|w| &w.id == id)?.codex_thread_id.clone()
+			})
+		});
+		let options = client.composer.parked(work.clone(), project.clone());
+		self.persist(client, Chat { work, project, thread, text, options });
+	}
+
+	fn persist(self, client: Client, chat: Chat) {
+		let Some(writer) = self.writer.get() else { return };
+		let reply = writer.write(store::Change::Chat(Box::new(chat)));
+		spawn(async move {
+			if let Err(message) = reply.await.unwrap_or(Err("Local draft storage stopped.")) {
+				client.error(message.into());
+			}
+		});
+	}
+}

@@ -4,9 +4,11 @@ mod catalog;
 mod client;
 mod cloudlet;
 mod composer;
+mod drafts;
 mod islands;
 mod menu;
 mod motion;
+mod prompt;
 mod requests;
 mod service;
 mod settings;
@@ -87,6 +89,7 @@ impl Component for Decodex {
 	fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
 		settings::restore();
 		let client = Client::new();
+		client.book.observe(client);
 		menu::install(client);
 		desktop::on_reopen(move || client.show_workspace());
 		client.connect(false);

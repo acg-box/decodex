@@ -13,6 +13,7 @@
 //! Add --fleet with --team to exercise the overview and shared references.
 //! Add --suggestions to return a canned native sample without a model call.
 
+#[path = "workspace/history.rs"] mod history;
 #[path = "workspace/recovery.rs"] mod recovery;
 #[path = "workspace/reviews.rs"] mod reviews;
 
@@ -317,6 +318,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	editing: history::Fixture,
 	reviews: reviews::Fixture,
 	native_ready: bool,
 	resources: HashMap<String, Vec<decodex_protocol::AgentResourceDto>>,
@@ -405,6 +407,7 @@ impl Workspace {
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
 		Self {
+			editing: history::Fixture::default(),
 			reviews: reviews::Fixture::default(),
 			native_ready: !std::env::args().any(|s| s == "--native-resume"),
 			resources: sample_resources(),
@@ -723,6 +726,10 @@ impl Workspace {
 				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(
 					self.snapshot.clone(),
 				)),
+			request @ (QueryPayload::GetAgentPromptEdit { .. }
+			| QueryPayload::GetAgentPromptFork { .. }
+			| QueryPayload::GetAgentPromptInputUpload { .. }
+			| QueryPayload::GetAgentPromptInputSend { .. }) => return self.editing.query(request),
 			payload => return self.automation_query(payload),
 		})
 	}
@@ -1047,7 +1054,7 @@ impl Workspace {
 			request @ (AgentActionDto::RetryInput { .. }
 			| AgentActionDto::CancelCapacityRetry { .. }
 			| AgentActionDto::ContinueMisalignment { .. }) => self.recovery.accept(request),
-			_ => None,
+			other => self.history_action(other, request),
 		}
 	}
 

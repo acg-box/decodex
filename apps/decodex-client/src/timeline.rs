@@ -310,6 +310,9 @@ fn empty(client: Client) -> View {
 			(None, _) if client.timeline.with(|pages| pages.is_empty()) => return area,
 			_ => {},
 		}
+		if crate::prompt::editing(client) {
+			return area;
+		}
 		let personal = client.snapshot.with(|snapshot| {
 			snapshot.as_ref().is_some_and(|s| s.assistant.agent_id.as_ref() == Some(&id))
 		});
@@ -588,7 +591,42 @@ fn message_body(
 	}
 	body = body
 		.child(when(move || item.with(|i| i.truncated), || caption("History preview shortened.")));
-	if user { view().self_end().max_w(relative(0.78)).child(body) } else { body }
+	if !user {
+		return body;
+	}
+	user_bubble(client, &initial, body)
+}
+
+fn user_bubble(client: Client, initial: &Item, body: View) -> View {
+	let mut bubble = view().self_end().max_w(relative(0.78));
+	if let Key::Native(turn, id) = &initial.key
+		&& initial.kind == Kind::User
+		&& !initial.streaming
+	{
+		let (turn, id) = (turn.clone(), id.clone());
+		bubble = bubble.child(
+			action("Edit message")
+				.size(px(22.))
+				.absolute()
+				.right(relative(1.))
+				.mr(px(4.))
+				.top(px(4.))
+				.opacity(0.)
+				.group_hover_named("reply", |s| s.opacity(1.))
+				.focus_visible(|s| s.opacity(1.))
+				.on_press(move || crate::prompt::open(client, &turn.thread, &turn.turn, &id))
+				.child(
+					nsh_core::prelude::canvas(|| {
+						nsh_core::prelude::Painter::new()
+							.stroke_color(rgb(muted()))
+							.line_width(1.1)
+							.stroke_svg("M2 9L9 2L12 5L5 12L1 13ZM7 4L10 7")
+					})
+					.size(px(14.)),
+				),
+		);
+	}
+	bubble.child(body)
 }
 
 fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> View {

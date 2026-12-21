@@ -197,8 +197,8 @@ pub use self::{
 	},
 	desktop_drafts::{
 		DesktopComposerDraft, DesktopCreationIntent, DesktopCreationSetup, DesktopDraftDocument,
-		DesktopMessage, DesktopMessageState, DesktopPendingDraft, DesktopProfileDraft,
-		DesktopQuestionDraft,
+		DesktopMessage, DesktopMessageState, DesktopNewChatDraft, DesktopPendingDraft,
+		DesktopProfileDraft, DesktopQuestionDraft,
 	},
 	desktop_ordinary_drafts::{DesktopOrdinaryComposerDraft, DesktopOrdinaryDraft},
 	dictation::{
