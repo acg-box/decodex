@@ -116,7 +116,7 @@ sources:
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-14T13:38:42.170Z" }
+generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
 verified:
   - by: openwiki/0.10.1
     at: 2026-12-21T05:39:46.595Z
@@ -203,6 +203,8 @@ Ending the call retires its media owner. Confirmed removal or archive of the cal
 
 When your Mac goes to sleep, Decodex stops Live even if the call is connecting or you are viewing another conversation. Received captions and unsent drafts stay with their conversations. After wake, select **Live** to start a new call.
 
+<!-- openwiki: broken internal link [../../apps/decodex-gpui/src/agent_voice.rs] file "../../apps/decodex-gpui/src/agent_voice.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
+<!-- openwiki: broken internal link [../../build-support/gpui-macos/src/platform.rs] file "../../build-support/gpui-macos/src/platform.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
 The [Live call handler](../../apps/decodex-gpui/src/agent_voice.rs) listens for [system sleep](../../build-support/gpui-macos/src/platform.rs) only during a call. Locking the screen or turning off the display alone does not end the call. **Settings > General > Background > Prevent system sleep** controls whether the Mac can sleep. Live does not read or change that setting.
 
 The handler checks the session ID and releases local audio. The existing call loop requests a stop for that session. The GPUI tests invoke the callback with simulated media. They do not verify physical sleep or confirmation of the remote stop.

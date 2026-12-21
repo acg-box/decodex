@@ -5,10 +5,14 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-21T14:31:23.415Z
+    at: 2026-12-21T15:16:35.274Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
+  - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
+    resource: repo://apps/decodex-client/Cargo.toml
+  - id: openwiki-source-82eabf80f5f4afad5a926220
+    resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
@@ -21,13 +25,15 @@ sources:
     resource: repo://crates/decodex-runtime/src/native_board.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
     resource: repo://database/schema.sql
+  - id: openwiki-source-7c3b932da49e58b50b150e50
+    resource: repo://database/src/development_reset.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-d09dfdea9b65815f3a76b46c
-    resource: repo://database/src/works/tests.rs
-generated: { by: "codex", at: "2026-12-21T14:31:23.415Z" }
+  - id: openwiki-source-3b57179b92b257bc3fff51a1
+    resource: repo://scripts/macos/stage_decodex_app.sh
+generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -38,7 +44,7 @@ This page defines the direction for the redesign. The examples are acceptance sc
 
 ## Client architecture and macOS cutover
 
-**Decision.** Use one Rust client built with [Longbridge Native Shell](https://nsh.dev/docs/rust/) (NSH). Use its AppKit backend directly. This gives us one component model for conversation lists, selectable text and streaming Markdown. Keep the platform code needed for window behavior, sound, accessibility and system materials. Do not ship a second GPUI client, a GPUI compatibility renderer, a JavaScript runtime or a separate SwiftUI implementation. This decision defines the target. It does not certify that a build has reached parity.
+**Decision.** Use one Rust client built with [Longbridge Native Shell](https://nsh.dev/docs/rust/) (NSH). Use its AppKit backend directly. This gives us one component model for conversation lists, selectable text and streaming Markdown. Keep the platform code needed for window behavior, sound, accessibility and system materials. Do not ship a second GPUI client, a GPUI compatibility renderer, a JavaScript runtime or a separate SwiftUI implementation. The active executable is `decodex-client`. It uses the Rust NSH crates and the macOS backend. See [Desktop workspace](../architecture/desktop-workspace.md) for layout ownership. The toolkit choice does not certify visual parity.
 
 Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients are future plans. Keep device-specific interaction separate from the service. The current service accepts local clients of the same OS user. A remote profile cannot open a session. Future device access needs its own pairing and authorization design.
 
@@ -56,6 +62,8 @@ The client and the CLI use the same service. Keep one execution path for direct 
 Keep SQLite. Separate durable account storage from resettable workspace state. The current credential records depend on account identities and credential write operations. A single shared Codex sign-in represents only one account. Preserve every account, credential, refresh association, selection policy and the current sign-in. Keep credentials in the service. A quota change does not grant access to another project's content.
 
 The development cutover can discard old Decodex conversations, Work, drafts, execution state and caches. It requires no general historical reader. Never clear the whole database to achieve this. Leave project files and unrelated native sessions intact. Verify the account set and usable sign-ins after restart before retiring the source store. If verification fails, retain the original and report the failed check. Use synthetic credentials for destructive tests.
+
+The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
 
 ### Release criteria for macOS
 
