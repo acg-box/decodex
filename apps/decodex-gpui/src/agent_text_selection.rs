@@ -35,6 +35,7 @@ pub(in crate::shell::agent_surface) struct Document {
 	source: source::Source,
 	ask: Option<AskSelection>,
 	supports_ask: bool,
+	pub(in crate::shell::agent_surface) preview_link_hosts: bool,
 }
 impl Document {
 	pub(in crate::shell::agent_surface) fn on_ask(mut self, ask: Option<AskSelection>) -> Self {
@@ -113,6 +114,7 @@ impl Document {
 }
 
 pub(super) struct Scope {
+	pub(super) preview_link_hosts: bool,
 	pub state: Entity<Selection>,
 	pub text: SharedString,
 	pub layouts: RefCell<Vec<(Range<usize>, TextLayout)>>,
@@ -284,6 +286,7 @@ impl RenderOnce for DocumentView {
 		let text: SharedString = self.document.text.into();
 		let scope = self.document.scope;
 		let _ = scope.set(Scope {
+			preview_link_hosts: self.document.preview_link_hosts,
 			state: state.clone(),
 			text: text.clone(),
 			layouts: RefCell::new(Vec::new()),

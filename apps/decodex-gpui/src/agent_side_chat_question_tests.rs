@@ -27,7 +27,7 @@ impl Render for Preview {
 				.relative()
 				.child(
 					gpui::div()
-						.child(markdown::render_with_selection_action(
+						.child(markdown::render_reply(
 							"Uses **cursor pagination**.",
 							"quick-ask-text",
 							s.side_chat_selection_action(cx),

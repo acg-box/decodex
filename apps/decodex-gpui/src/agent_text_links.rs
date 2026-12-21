@@ -1,8 +1,21 @@
 //! Web links in prose keep their visible source and byte ranges.
 use std::ops::Range;
 
+use gpui::SharedString;
 use pulldown_cmark::{Event, Parser, Tag};
 use reqwest::Url;
+
+pub(super) fn preview_host(label: &str, target: &str) -> Option<SharedString> {
+	if label == target {
+		return None;
+	}
+
+	let url = Url::parse(target).ok()?;
+	let host = url.host_str()?;
+
+	(matches!(url.scheme(), "http" | "https") && !label.trim().eq_ignore_ascii_case(host))
+		.then(|| host.to_owned().into())
+}
 
 pub(super) fn prose_links(text: &str) -> Vec<(Range<usize>, String)> {
 	let protected: Vec<_> = Parser::new(text)

@@ -7,12 +7,18 @@ pub(super) use self::{
 	selection::{AskSelection, Document},
 };
 
-use std::{cell::OnceCell, ops::Range, panic::Location, rc::Rc};
+use std::{
+	cell::{Cell, OnceCell},
+	ops::Range,
+	panic::Location,
+	rc::Rc,
+};
 
 use gpui::{
-	App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, HighlightStyle,
-	Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseMoveEvent,
-	Pixels, Point, RenderOnce, StyledText, TextAlign, TextLayout, WrapBoundary,
+	AnyTooltip, AnyView, App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, Entity,
+	GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement,
+	LayoutId, MouseButton, MouseMoveEvent, Pixels, Point, RenderOnce, StyledText, TextAlign,
+	TextLayout, WrapBoundary,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -22,7 +28,7 @@ use crate::{
 		ClipboardItem, FocusHandle, InteractiveElement, ParentElement, SharedString,
 		StatefulInteractiveElement, Styled, Window, local_files,
 	},
-	ui_motion,
+	ui_motion::{self, HoverIntent},
 	ui_theme::{self, BLUE, TEXT_MUTED, typography},
 };
 use selection::Scope;
@@ -176,6 +182,9 @@ impl RenderOnce for TextBlock {
 					&& let Some((_, url)) =
 						click_links.iter().find(|(range, _)| range.contains(&ix))
 				{
+					// A link consumes mouse-up before the document can finish the drag.
+					up_state.update(cx, |s, _| s.dragging = false);
+
 					local_files::open_link(url, window, cx);
 
 					cx.stop_propagation();
@@ -204,7 +213,7 @@ struct TextLayer {
 	hover_links: Rc<Vec<(Range<usize>, String)>>,
 }
 impl Element for TextLayer {
-	type PrepaintState = Option<Hitbox>;
+	type PrepaintState = Option<LinkHit>;
 	type RequestLayoutState = ();
 
 	fn id(&self) -> Option<ElementId> {
@@ -235,14 +244,42 @@ impl Element for TextLayer {
 		cx: &mut App,
 	) -> Self::PrepaintState {
 		self.styled.prepaint(id, inspector, bounds, state, window, cx);
-		self.scope
-			.get()
-			.expect("selection scope")
-			.layouts
-			.borrow_mut()
-			.push((self.range.clone(), self.styled.layout().clone()));
 
-		(!self.hover_links.is_empty()).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
+		let scope = self.scope.get().expect("selection scope");
+
+		scope.layouts.borrow_mut().push((self.range.clone(), self.styled.layout().clone()));
+
+		if self.hover_links.is_empty() {
+			return None;
+		}
+
+		let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+		let position = window.mouse_position();
+		let index = if bounds.contains(&position) && hitbox.content_mask.bounds.contains(&position)
+		{
+			link_at(self.styled.layout(), &self.hover_links, position)
+		} else {
+			None
+		};
+		let hint = index.filter(|_| scope.preview_link_hosts).and_then(|ix| {
+			let selection = scope.state.read(cx);
+
+			if selection.dragging
+				|| !selection.range(&scope.text).is_empty()
+				|| window.last_input_was_keyboard()
+				|| cx.has_active_drag()
+			{
+				return None;
+			}
+
+			let (range, url) = &self.hover_links[ix];
+			let label = &scope.text[self.range.clone()][range.clone()];
+			let host = links::preview_host(label, url)?;
+
+			Some(LinkHint::prepare(host, range.start, self.styled.layout(), window, cx))
+		});
+
+		Some(LinkHit { hitbox, index, hint })
 	}
 
 	fn paint(
@@ -260,21 +297,32 @@ impl Element for TextLayer {
 			return;
 		}
 
-		if let Some(hitbox) = hitbox {
+		if let Some(LinkHit { hitbox, index, hint }) = hitbox.take() {
 			let layout = self.styled.layout().clone();
 			let links = self.hover_links.clone();
-			let cursor = link_cursor(&layout, &links, window.mouse_position());
+			let hovered = hitbox.is_hovered(window);
+			let index = index.filter(|_| hovered);
 
-			window.set_cursor_style(cursor, hitbox);
+			window.set_cursor_style(link_cursor(index), &hitbox);
 
-			let hitbox = hitbox.clone();
+			if let Some(hint) = hint {
+				#[cfg(any(test, target_os = "macos"))]
+				ui_motion::observe_pointer_departure(window);
+
+				hint.update(cx, |hint, cx| hint.hover(hovered, cx));
+			}
 
 			window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
-				if phase == DispatchPhase::Bubble
-					&& hitbox.is_hovered(window)
-					&& link_cursor(&layout, &links, event.position) != cursor
-				{
-					window.refresh();
+				if phase == DispatchPhase::Capture {
+					let next = if hitbox.is_hovered(window) {
+						link_at(&layout, &links, event.position)
+					} else {
+						None
+					};
+
+					if next != index {
+						window.refresh();
+					}
 				}
 			});
 		}
@@ -297,6 +345,75 @@ impl Element for TextLayer {
 			});
 		} else {
 			self.styled.paint(None, None, bounds, &mut (), &mut (), window, cx);
+		}
+	}
+}
+
+struct LinkHit {
+	hitbox: Hitbox,
+	index: Option<usize>,
+	hint: Option<Entity<LinkHint>>,
+}
+
+struct LinkHint {
+	host: SharedString,
+	intent: HoverIntent<()>,
+	anchor: Rc<Cell<Bounds<Pixels>>>,
+	view: Option<AnyView>,
+}
+impl LinkHint {
+	fn prepare(
+		host: SharedString,
+		start: usize,
+		layout: &TextLayout,
+		window: &mut Window,
+		cx: &mut App,
+	) -> Entity<Self> {
+		// Only the current glyph target owns state. Reflow, scrolling or a new host
+		// can remove it even when the mouse does not move.
+		let owner = window.use_keyed_state((host.clone(), start), cx, |_, _| Self {
+			host,
+			intent: Default::default(),
+			anchor: Default::default(),
+			view: None,
+		});
+		let hint = owner.read(cx);
+
+		if let Some(view) = &hint.view {
+			let position = window.mouse_position();
+			let height = layout.line_height();
+			let top = layout.bounds().top();
+			let row = ((position.y - top) / height).floor();
+
+			hint.anchor.set(Bounds::new(
+				gpui::point(position.x, top + height * row),
+				gpui::size(gpui::px(0.), height),
+			));
+			window.set_tooltip(AnyTooltip {
+				view: view.clone(),
+				mouse_position: position,
+				check_visible_and_update: Rc::new(|_, _, _| true),
+			});
+		}
+
+		owner
+	}
+
+	fn hover(&mut self, inside: bool, cx: &mut gpui::Context<Self>) {
+		if !inside {
+			self.intent.cancel();
+
+			if self.view.take().is_some() {
+				cx.notify();
+			}
+		} else if self.intent.target().is_none() {
+			self.intent.update((), true, None, cx, |hint, _, cx| {
+				hint.intent.settled();
+
+				hint.view = Some(ui_motion::text_hint(cx, hint.anchor.clone(), hint.host.clone()));
+
+				cx.notify();
+			});
 		}
 	}
 }
@@ -432,22 +549,21 @@ fn code_backgrounds(
 	rectangles
 }
 
-fn link_cursor(
+fn link_at(
 	layout: &TextLayout,
 	links: &[(Range<usize>, String)],
 	position: Point<Pixels>,
-) -> CursorStyle {
-	if layout.index_for_position(position).is_ok_and(|ix| {
-		links.iter().any(|(range, url)| {
-			range.contains(&ix)
-				&& (local_files::is_url(url)
-					|| decodex_protocol::local_markdown_path(url).is_some())
-		})
-	}) {
-		CursorStyle::PointingHand
-	} else {
-		CursorStyle::IBeam
-	}
+) -> Option<usize> {
+	let ix = layout.index_for_position(position).ok()?;
+
+	links.iter().position(|(range, url)| {
+		range.contains(&ix)
+			&& (local_files::is_url(url) || decodex_protocol::local_markdown_path(url).is_some())
+	})
+}
+
+fn link_cursor(index: Option<usize>) -> CursorStyle {
+	if index.is_some() { CursorStyle::PointingHand } else { CursorStyle::IBeam }
 }
 
 fn selection_highlights(

@@ -94,6 +94,12 @@ enum FenceRole {
 	Output,
 }
 
+enum MessageKind {
+	Reply,
+	User,
+	Other,
+}
+
 #[derive(Clone, Debug)]
 struct Node {
 	content: NodeContent,
@@ -652,19 +658,15 @@ pub(super) fn render_process(text: &str, key: &str) -> AnyElement {
 }
 
 pub(super) fn render(text: &str, key: &str) -> AnyElement {
-	render_with_selection_action(text, key, None)
+	render_message(text, key, None, MessageKind::Other)
 }
 
-pub(super) fn render_with_selection_action(
-	text: &str,
-	key: &str,
-	ask: Option<AskSelection>,
-) -> AnyElement {
-	render_message(text, key, ask, false)
+pub(super) fn render_reply(text: &str, key: &str, ask: Option<AskSelection>) -> AnyElement {
+	render_message(text, key, ask, MessageKind::Reply)
 }
 
 pub(super) fn render_user_message(text: &str, key: &str, ask: Option<AskSelection>) -> AnyElement {
-	render_message(text, key, ask, true)
+	render_message(text, key, ask, MessageKind::User)
 }
 
 fn match_inline_nodes<'a>(nodes: &'a [Node], matched: &Range<usize>) -> Option<&'a [Node]> {
@@ -716,10 +718,14 @@ fn render_message(
 	text: &str,
 	key: &str,
 	ask: Option<AskSelection>,
-	preserve_line_breaks: bool,
+	kind: MessageKind,
 ) -> AnyElement {
+	let preserve_line_breaks = matches!(kind, MessageKind::User);
 	let document = cache::document(text);
 	let mut selection = selectable_text::Document::markdown(document.source.clone()).on_ask(ask);
+
+	selection.preview_link_hosts = matches!(kind, MessageKind::Reply);
+
 	let nodes = message_nodes(&document, preserve_line_breaks);
 	let content = gpui::div()
 		.flex()
@@ -1070,10 +1076,7 @@ fn append_prose(
 
 				let range = start..out.text.len();
 
-				if let Some(link) = link {
-					out.highlights.push((range.clone(), style));
-					out.links.push((range, link.into()));
-				} else if prose {
+				if link.is_none() && prose {
 					let mut cursor = start;
 
 					for (range, url) in selectable_text::web_links(text) {
@@ -1129,8 +1132,15 @@ fn append_prose(
 					out,
 				);
 
-				if matches!(kind, Kind::InlineCode) && start < out.text.len() {
-					out.code_spans.push(start..out.text.len());
+				// A formatted label can contain several text runs. It has one click
+				// and hover target, including when it wraps or contains an image.
+				if start < out.text.len() {
+					match kind {
+						Kind::Link(url) if link.is_none() =>
+							out.links.push((start..out.text.len(), url.clone())),
+						Kind::InlineCode => out.code_spans.push(start..out.text.len()),
+						_ => {},
+					}
 				}
 			},
 			NodeContent::Rule => {},
