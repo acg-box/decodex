@@ -1,8 +1,8 @@
-//! Per-turn usage. A last-call share has a different denominator from the footer totals.
+//! Display the same completed turn on the footer, hover surface and keyboard preview.
 
 use std::time::Duration;
 
-use decodex_protocol::{AgentSpendDto, AgentTurnTimingDto, AgentUsageDetailsDto};
+use decodex_protocol::{AgentSpendDto, AgentTurnTimingDto, AgentTurnUsageDto};
 use nsh_core::{
 	canvas::{LineCap, LineJoin},
 	prelude::{
@@ -23,15 +23,30 @@ const SPEND: &str =
 	"M2 3a3.5 1.5 0 1 1 7 0a3.5 1.5 0 1 1-7 0v4.5a3.5 1.5 0 0 0 7 0V3M2 5.25a3.5 1.5 0 0 0 7 0";
 
 pub(crate) fn duration(ms: u64) -> String {
-	if ms >= 86_400_000 {
-		format!("{}d {}h", ms / 86_400_000, ms % 86_400_000 / 3_600_000)
-	} else if ms >= 3_600_000 {
-		format!("{}h {}m", ms / 3_600_000, ms % 3_600_000 / 60_000)
-	} else if ms >= 60_000 {
-		format!("{}m {}s", ms / 60_000, ms % 60_000 / 1_000)
-	} else {
-		let seconds = format!("{:.1}", ms as f64 / 1_000.);
-		format!("{}s", seconds.trim_end_matches(".0"))
+	if ms == 0 { "0s".into() } else { activity_elapsed(ms) }
+}
+
+pub(super) fn activity_elapsed(ms: u64) -> String {
+	match ms {
+		0 => "<1ms".into(),
+		1..1_000 => format!("{ms}ms"),
+		1_000..60_000 => match (ms + 50) / 100 {
+			600 => "1m".into(),
+			tenths if tenths % 10 == 0 => format!("{}s", tenths / 10),
+			tenths => format!("{}.{}s", tenths / 10, tenths % 10),
+		},
+		_ => {
+			let (n, unit, remainder, next) = match ms {
+				60_000..3_600_000 => (ms / 60_000, "m", ms / 1_000 % 60, "s"),
+				3_600_000..86_400_000 => (ms / 3_600_000, "h", ms / 60_000 % 60, "m"),
+				_ => (ms / 86_400_000, "d", ms / 3_600_000 % 24, "h"),
+			};
+			if remainder == 0 {
+				format!("{n}{unit}")
+			} else {
+				format!("{n}{unit} {remainder}{next}")
+			}
+		},
 	}
 }
 
@@ -46,7 +61,7 @@ pub(crate) fn compact(value: u64) -> String {
 	format!("{}{unit}", number.trim_end_matches(".0"))
 }
 
-fn tokens(value: u64) -> String {
+fn grouped(value: u64) -> String {
 	let digits = value.to_string();
 	let mut label = String::new();
 	for (i, digit) in digits.chars().enumerate() {
@@ -55,10 +70,14 @@ fn tokens(value: u64) -> String {
 		}
 		label.push(digit);
 	}
-	format!("{label} tok")
+	label
 }
 
-fn price(spend: &AgentSpendDto) -> String {
+fn tokens(value: u64) -> String {
+	format!("{} tok", grouped(value))
+}
+
+fn amount(spend: &AgentSpendDto) -> String {
 	let micros = spend.usd_micros;
 	let amount = if (1..10_000).contains(&micros) {
 		"< $0.01".to_owned()
@@ -66,9 +85,13 @@ fn price(spend: &AgentSpendDto) -> String {
 		let cents = micros / 10_000 + u64::from(micros % 10_000 >= 5_000);
 		format!("${}.{:02}", cents / 100, cents % 100)
 	};
-	let estimate = if spend.estimated { "≈ " } else { "" };
 	let coverage = if spend.partial { "+" } else { "" };
-	format!("{estimate}{amount}{coverage}")
+	format!("{amount}{coverage}")
+}
+
+fn price(spend: &AgentSpendDto) -> String {
+	let value = amount(spend);
+	if spend.estimated && !value.starts_with('<') { format!("≈ {value}") } else { value }
 }
 
 fn reported<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
@@ -147,16 +170,15 @@ pub(crate) fn voice(duration_ms: Option<u64>, spend: Option<&AgentSpendDto>) -> 
 
 /// A transient hint follows the native pointer and keyboard dwell. Only a pinned preview
 /// participates in dismissal and receives presses.
-pub(super) fn summary(metrics: &Metrics) -> AnyElement {
-	let pinned = signal(false);
-	let anchor = element_ref();
+pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
+	let active = signal(None);
 	let usage = metrics.usage.as_ref();
 	let spend = usage.and_then(|u| u.details.as_ref()?.spend.as_ref());
 	let input = usage.map(|u| u.input_tokens);
 	let output = usage.map(|u| u.output_tokens);
 	let (glyph, title, elapsed) = match (metrics.duration_ms, &metrics.status) {
 		(None, Some(status)) => (STATUS, "Status", status.clone()),
-		(ms, _) => (CLOCK, "Time", reported(ms, duration)),
+		(ms, _) => (CLOCK, "Duration", reported(ms, duration)),
 	};
 	let cost = reported(spend, price);
 	let label = format!(
@@ -164,76 +186,128 @@ pub(super) fn summary(metrics: &Metrics) -> AnyElement {
 		reported(input, tokens),
 		reported(output, tokens)
 	);
-	let metrics = metrics.clone();
-
-	view()
-		.element_ref(&anchor)
-		.role(AccessibilityRole::Button)
-		.label(label)
-		.focusable(true)
-		.cursor_pointer()
-		.flex_row()
-		.items_center()
-		.h(px(24.))
-		.gap(px(6.))
-		.text_color(move || rgb(muted()))
-		.opacity(move || if pinned.get() { 1. } else { 0.85_f32 })
-		.hover(|style| style.opacity(1.))
-		.focus_visible(|style| style.opacity(1.))
-		.on_press(move || pinned.update(|value| *value = !*value))
+	let trigger = |end: bool, label: String, content: View| {
+		let metrics = metrics.clone();
+		let anchor = element_ref();
+		let pinned = move || active.get() == Some(end);
+		content
+			.element_ref(&anchor)
+			.role(AccessibilityRole::Button)
+			.label(label)
+			.focusable(true)
+			.cursor_pointer()
+			.flex_row()
+			.items_center()
+			.h(px(24.))
+			.gap(px(6.))
+			.text_color(move || rgb(muted()))
+			.opacity(move || if pinned() { 1. } else { 0.85_f32 })
+			.hover(|style| style.opacity(1.))
+			.focus_visible(|style| style.opacity(1.))
+			.on_press(move || active.update(|value| *value = (*value != Some(end)).then_some(end)))
+			.child(dynamic(move || {
+				let popup = overlay()
+					.anchor(&anchor)
+					.placement(Placement::Top)
+					.align(if end { Align::End } else { Align::Start })
+					.offset(px(8.))
+					.margin(px(8.));
+				if pinned() {
+					popup
+						.on_press_outside(move |_: &Point<Points>| active.set(None))
+						.on_cancel(move || active.set(None))
+						.child(details(&metrics))
+				} else {
+					let visible = signal(false);
+					let data = metrics.clone();
+					popup
+						.hint(Duration::from_millis(80))
+						.pointer_events(PointerEvents::None)
+						.on_hint_show(move |_: &HintReason| visible.set(true))
+						.on_hint_hide(move |_: &HintReason| visible.set(false))
+						.child(when(
+							move || visible.get() && active.get().is_none(),
+							move || details(&data),
+						))
+				}
+			}))
+	};
+	let totals = view()
 		.child(metric(glyph, elapsed))
 		.child(metric(INPUT, reported(input, compact)))
 		.child(metric(OUTPUT, reported(output, compact)))
-		.child(metric(SPEND, cost))
-		.child(dynamic(move || {
-			let popup = overlay()
-				.anchor(&anchor)
-				.placement(Placement::Top)
-				.align(Align::Start)
-				.offset(px(8.))
-				.margin(px(8.));
-			if pinned.get() {
-				popup
-					.on_press_outside(move |_: &Point<Points>| pinned.set(false))
-					.on_cancel(move || pinned.set(false))
-					.child(details(&metrics))
-			} else {
-				let visible = signal(false);
-				let data = metrics.clone();
-				popup
-					.hint(Duration::from_millis(80))
-					.pointer_events(PointerEvents::None)
-					.on_hint_show(move |_: &HintReason| visible.set(true))
-					.on_hint_hide(move |_: &HintReason| visible.set(false))
-					.child(when(visible, move || details(&data)))
-			}
-		}))
+		.child(metric(SPEND, cost));
+	let ended = metrics.completed_at_micros.and_then(|at| {
+		let clock = crate::catalog::reply_end(at, false)?;
+		let full = crate::catalog::reply_end(at, true)?;
+		Some(trigger(
+			true,
+			format!("Ended {full}"),
+			view().child(
+				text(clock)
+					.tabular_nums()
+					.text_size(px(10.5))
+					.line_height(px(14.))
+					.number_of_lines(1),
+			),
+		))
+	});
+	view()
+		.min_h(px(24.))
+		.flex_row()
+		.items_center()
+		.gap(px(6.))
+		.flex_wrap()
+		.child(trigger(false, label, totals))
+		.children(actions)
+		.children(ended)
 		.into_element()
 }
 
 type Row = (&'static str, String);
 
-fn shares(usage: &AgentUsageDetailsDto) -> Vec<Row> {
-	[
-		("Cached input", usage.cached_input, usage.last_input),
-		("Reasoning output", usage.reasoning_output, usage.last_output),
-	]
-	.into_iter()
-	.filter_map(|(label, part, total)| {
-		let value = part.filter(|n| *n > 0)?;
-		let count = compact(value);
-		let text = match total.filter(|total| *total > 0) {
-			Some(total) => format!("{count} tok ({:.0}%)", value as f64 / total as f64 * 100.),
-			None => format!("{count} tok"),
-		};
-		Some((label, text))
-	})
-	.collect()
+#[derive(Clone, Copy)]
+struct Share {
+	count: u64,
+	total: u64,
+}
+
+impl Share {
+	fn cached(usage: &AgentTurnUsageDto) -> Option<Self> {
+		Self::new(usage.details.as_ref()?.turn_cached_input?, usage.input_tokens)
+	}
+
+	fn reasoning(usage: &AgentTurnUsageDto) -> Option<Self> {
+		Self::new(usage.details.as_ref()?.turn_reasoning_output?, usage.output_tokens)
+	}
+
+	fn new(count: u64, total: u64) -> Option<Self> {
+		(total > 0 && count <= total).then_some(Self { count, total })
+	}
+
+	fn uncached(self) -> Self {
+		Self { count: self.total - self.count, ..self }
+	}
+
+	fn percent(self) -> String {
+		let tenths = (self.count as f64 * 1000. / self.total as f64).round() as u64;
+		match tenths {
+			0 if self.count > 0 => "<0.1%".into(),
+			1_000 if self.count < self.total => ">99.9%".into(),
+			_ => format!("{}%", tenths as f64 / 10.),
+		}
+	}
+
+	fn row(self, label: &'static str) -> View {
+		subrow(label)
+			.child(note(grouped(self.count)).tabular_nums())
+			.child(view().w(px(52.)).items_end().child(text(self.percent()).tabular_nums()))
+	}
 }
 
 fn activity(timing: &AgentTurnTimingDto) -> Vec<Row> {
 	[
-		("Output activity", timing.model_output_ms),
+		("Generating", timing.model_output_ms),
 		("Tools", timing.tool_activity_ms),
 		("Compaction", timing.compaction_ms),
 		("Review", timing.auto_review_ms),
@@ -242,7 +316,7 @@ fn activity(timing: &AgentTurnTimingDto) -> Vec<Row> {
 	.into_iter()
 	.filter_map(|(label, ms)| {
 		let ms = ms.filter(|ms| *ms > 0)?;
-		Some((label, if ms < 1_000 { format!("{ms}ms") } else { duration(ms) }))
+		Some((label, activity_elapsed(ms)))
 	})
 	.collect()
 }
@@ -262,34 +336,56 @@ fn note(value: impl Into<String>) -> Text {
 	text(value.into()).text_color(move || rgb(muted()))
 }
 
-fn section(title: &'static str, rows: Vec<Row>) -> Option<View> {
-	(!rows.is_empty()).then(|| {
-		view()
-			.child(note(title).text_size(px(11.)).line_height(px(14.)).mb(px(4.)))
-			.children(rows.into_iter().map(row))
-	})
+fn subrow(label: &'static str) -> View {
+	view()
+		.min_h(px(18.))
+		.flex_row()
+		.items_center()
+		.pl(px(10.))
+		.text_size(px(11.))
+		.child(text(label).flex_1())
 }
 
 fn details(metrics: &Metrics) -> View {
 	let usage = metrics.usage.as_ref();
-	let last = usage.and_then(|usage| usage.details.as_ref());
-	let spend = last.and_then(|details| details.spend.as_ref());
-	let mut totals = vec![
-		("Time", reported(metrics.duration_ms, duration)),
-		("Input", reported(usage.map(|usage| usage.input_tokens), tokens)),
-		("Output", reported(usage.map(|usage| usage.output_tokens), tokens)),
-		("Spend", reported(spend, price)),
-	];
-	if let Some(calls) = last.and_then(|details| details.responses) {
-		totals.push(("Model calls", calls.to_string()));
-	}
+	let measured = usage.and_then(|usage| usage.details.as_ref());
+	let spend = measured.and_then(|details| details.spend.as_ref());
+	let cached = usage.and_then(Share::cached);
+	let activity_rows = metrics
+		.timing
+		.iter()
+		.flat_map(activity)
+		.map(|(label, value)| subrow(label).child(text(value).tabular_nums()));
+	let totals = view()
+		.child(row(("Duration", reported(metrics.duration_ms, duration))))
+		.children(activity_rows)
+		.children(
+			measured
+				.and_then(|details| details.responses)
+				.map(|calls| row(("Model calls", calls.to_string()))),
+		)
+		.child(row(("Input", reported(usage.map(|u| u.input_tokens), tokens))))
+		.children(cached.map(|share| share.row("Cached")))
+		.children(cached.map(|share| share.uncached().row("Uncached")))
+		.child(row(("Output", reported(usage.map(|u| u.output_tokens), tokens))))
+		.children(usage.and_then(Share::reasoning).map(|share| share.row("Reasoning")))
+		.child(row((
+			if spend.is_some_and(|s| s.estimated) { "Estimated spend" } else { "Spend" },
+			reported(spend, amount),
+		)))
+		.children(
+			metrics
+				.completed_at_micros
+				.and_then(|at| crate::catalog::reply_end(at, true))
+				.map(|end| row(("Ended", end))),
+		);
 	let body = view()
 		.p(px(12.))
 		.gap(px(10.))
 		.text_size(px(12.))
 		.line_height(px(18.))
 		.text_color(move || rgb(ink()))
-		.child(view().children(totals.into_iter().map(row)))
+		.child(totals)
 		.when(usage.is_none(), |v| {
 			v.child(note("Token usage has not been reported for this record."))
 		})
@@ -300,11 +396,7 @@ fn details(metrics: &Metrics) -> View {
 						"The plus sign marks a partial amount. Some requests could not be priced.",
 					))
 				})
-		})
-		.children(last.and_then(|data| section("Last model call", shares(data))))
-		.children(
-			metrics.timing.as_ref().and_then(|t| section("Activity (may overlap)", activity(t))),
-		);
+		});
 
 	view()
 		.w(px(260.))
@@ -329,15 +421,18 @@ mod tests {
 		type Props = ();
 
 		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
-			super::summary(&super::Metrics {
-				duration_ms: Some(1_500),
-				usage: Some(decodex_protocol::AgentTurnUsageDto {
-					input_tokens: 1_280,
-					output_tokens: 17,
-					details: None,
-				}),
-				..Default::default()
-			})
+			super::summary(
+				&super::Metrics {
+					duration_ms: Some(1_500),
+					usage: Some(decodex_protocol::AgentTurnUsageDto {
+						input_tokens: 1_280,
+						output_tokens: 17,
+						details: None,
+					}),
+					..Default::default()
+				},
+				None,
+			)
 		}
 	}
 
@@ -386,26 +481,54 @@ mod tests {
 		assert_eq!(super::price(&spend), "$0.00");
 		spend.usd_micros = 7_500;
 		assert_eq!(super::price(&spend), "< $0.01");
-		spend.usd_micros = 307_838;
 		spend.estimated = true;
+		assert_eq!(super::price(&spend), "< $0.01");
+		spend.usd_micros = 307_838;
 		spend.partial = true;
 		assert_eq!(super::price(&spend), "≈ $0.31+");
 	}
 
 	#[test]
-	fn token_shares_use_only_the_last_call() {
-		let usage = AgentUsageDetailsDto {
-			last_input: Some(100),
-			cached_input: Some(80),
-			last_output: Some(40),
-			reasoning_output: Some(10),
-			thread_total: Some(99_000),
-			..Default::default()
+	fn shares_use_only_verified_turn_counters_and_keep_observed_zero() {
+		use super::Share;
+		let mut usage = decodex_protocol::AgentTurnUsageDto {
+			input_tokens: 1_250,
+			output_tokens: 200,
+			details: Some(AgentUsageDetailsDto {
+				last_input: Some(100),
+				cached_input: Some(80),
+				last_output: Some(40),
+				reasoning_output: Some(10),
+				..Default::default()
+			}),
 		};
-		assert_eq!(
-			super::shares(&usage),
-			[("Cached input", "80 tok (80%)".into()), ("Reasoning output", "10 tok (25%)".into())]
-		);
+		assert!(Share::cached(&usage).is_none() && Share::reasoning(&usage).is_none());
+		let details = usage.details.as_mut().unwrap();
+		details.turn_cached_input = Some(0);
+		details.turn_reasoning_output = Some(34);
+		assert_eq!(Share::cached(&usage).unwrap().percent(), "0%");
+		assert_eq!(Share::cached(&usage).unwrap().uncached().percent(), "100%");
+		assert_eq!(Share::reasoning(&usage).unwrap().percent(), "17%");
+		assert!(Share::new(1, 0).is_none() && Share::new(4, 3).is_none());
+		assert_eq!(Share::new(1, 1_000_000).unwrap().percent(), "<0.1%");
+		assert_eq!(Share::new(999_999, 1_000_000).unwrap().percent(), ">99.9%");
+	}
+	#[test]
+	fn elapsed_time_uses_short_accurate_units() {
+		for (ms, label) in [
+			(0, "<1ms"),
+			(9, "9ms"),
+			(999, "999ms"),
+			(1_000, "1s"),
+			(1_056, "1.1s"),
+			(59_980, "1m"),
+			(60_000, "1m"),
+			(96_742, "1m 36s"),
+			(3_600_003, "1h"),
+			(3_666_000, "1h 1m"),
+		] {
+			assert_eq!(super::activity_elapsed(ms), label);
+		}
 		assert_eq!(super::tokens(1_201_987), "1,201,987 tok");
 		assert_eq!(super::compact(999_950), "1M");
 	}
@@ -420,7 +543,7 @@ mod tests {
 		};
 		assert_eq!(
 			super::activity(&timing),
-			[("Output activity", "1.5s".into()), ("Review", "42ms".into())]
+			[("Generating", "1.5s".into()), ("Review", "42ms".into())]
 		);
 		assert_eq!(super::reported(None, super::duration), "—");
 		assert_eq!(super::duration(0), "0s");

@@ -28,6 +28,7 @@ fn done(turn: &str) -> Content {
 		duration_ms: Some(750),
 		usage: Some(AgentTurnUsageDto { input_tokens: 32, output_tokens: 8, details: None }),
 		started_at_micros: None,
+		completed_at_micros: None,
 		timing: None,
 		error: None,
 		usage_summary: None,
@@ -154,7 +155,7 @@ fn live_tool_bursts_collapse_without_hiding_a_running_action() {
 	let page = local_page("thread".into(), items);
 	let saved = Saved::read(&[page], None, None);
 	assert_eq!(saved.rows.len(), 2);
-	assert!(matches!(&saved.rows[0].body,Body::Steps(items) if items.len()==4));
+	assert!(matches!(&saved.rows[0].body,Body::Tools{items,..} if items.len()==4));
 	assert_eq!(shown(&saved.rows[1]).activity.as_ref().unwrap().status, "running");
 }
 

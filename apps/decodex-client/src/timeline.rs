@@ -15,7 +15,9 @@ mod process;
 mod rail;
 mod reveal;
 pub(crate) use pages::{Mode, completed_answer, latest_discussion, receive};
+mod batches;
 mod rich_text;
+mod step_labels;
 mod transition;
 
 use std::{collections::HashSet, rc::Rc, time::Duration};
@@ -424,13 +426,14 @@ fn reading_row(
 		})
 	});
 	let body = match &initial.body {
-		Body::Steps(_) =>
+		Body::Steps(_) | Body::Tools { .. } =>
 			container.child(process::group(client, row, expanded, selected_hit, track)),
 		Body::Message(_) => {
 			let item = computed(move || {
 				row.with(|r| match &r.body {
 					Body::Message(item) => item.clone(),
-					Body::Steps(_) => unreachable!("a process has its own key"),
+					Body::Steps(_) | Body::Tools { .. } =>
+						unreachable!("a process has its own key"),
 				})
 			});
 			container.child(message(client, item, expanded, selected_hit, track))
@@ -668,12 +671,6 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 				.child(icon("ask-side-chat", 16., muted))
 		},
 	);
-	view()
-		.min_h(px(24.))
-		.flex_row()
-		.items_center()
-		.gap(px(6.))
-		.flex_wrap()
-		.child(metrics::summary(metrics))
-		.child(view().flex_row().items_center().flex_none().child(copy).child(ask))
+	let actions = view().flex_row().items_center().flex_none().child(copy).child(ask);
+	view().child(metrics::summary(metrics, Some(actions)))
 }

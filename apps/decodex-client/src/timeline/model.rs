@@ -6,9 +6,9 @@ use std::{
 };
 
 use decodex_protocol::{
-	AgentActivityDto, AgentHistoryEntryDto, AgentHistoryResult, AgentLiveMessageDto,
-	AgentLiveMessageKind, AgentTimelineAttachment, AgentTimelineContent, AgentTimelinePage,
-	AgentTurnTimingDto, AgentTurnUsageDto,
+	AgentActivityDto, AgentCollaborationDto, AgentHistoryEntryDto, AgentHistoryResult,
+	AgentLiveMessageDto, AgentLiveMessageKind, AgentTimelineAttachment, AgentTimelineContent,
+	AgentTimelinePage, AgentTurnTimingDto, AgentTurnUsageDto,
 };
 
 use crate::composer::voice::history::{Conversation, Disposition, History, handoff};
@@ -49,6 +49,7 @@ pub(super) enum Kind {
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(super) struct Metrics {
 	pub started_at_micros: Option<i64>,
+	pub completed_at_micros: Option<i64>,
 	pub duration_ms: Option<u64>,
 	pub usage: Option<AgentTurnUsageDto>,
 	pub timing: Option<AgentTurnTimingDto>,
@@ -65,8 +66,24 @@ pub(super) struct Item {
 	pub label: String,
 	pub attachments: Vec<String>,
 	pub activity: Option<Box<AgentActivityDto>>,
+	pub collaboration: Option<Rc<AgentCollaborationDto>>,
+	pub separated: bool,
 	pub metrics: Option<Box<Metrics>>,
 	pub voice: Option<Rc<Conversation>>,
+}
+
+fn native_kind(kind: &str, phase: Option<&str>, has_activity: bool) -> Kind {
+	match kind {
+		"userMessage" => Kind::User,
+		"agentInput" => Kind::Task,
+		"agentMessage" if phase == Some("commentary") => Kind::Comment,
+		"agentMessage" => Kind::Answer,
+		"plan" => Kind::Plan,
+		"reasoning" => Kind::Reasoning,
+		"sleep" | "functionCallOutput" => Kind::Tool,
+		_ if has_activity => Kind::Tool,
+		_ => Kind::Notice,
+	}
 }
 
 impl Item {
@@ -80,6 +97,8 @@ impl Item {
 			label: String::new(),
 			attachments: Vec::new(),
 			activity: None,
+			collaboration: None,
+			separated: false,
 			metrics: None,
 			voice: None,
 		}
@@ -127,11 +146,11 @@ impl Item {
 		item
 	}
 
-	fn step(&self) -> bool {
+	pub(super) fn step(&self) -> bool {
 		matches!(self.kind, Kind::Tool | Kind::Plan | Kind::Reasoning | Kind::Comment)
 	}
 
-	fn quiet_tool(&self) -> Option<&Turn> {
+	pub(super) fn quiet_tool(&self) -> Option<&Turn> {
 		let Key::Native(turn, _) = &self.key else { return None };
 		let activity = self.activity.as_ref()?;
 		(self.kind == Kind::Tool
@@ -150,6 +169,7 @@ impl Item {
 pub(super) enum Body {
 	Message(Rc<Item>),
 	Steps(Vec<Rc<Item>>),
+	Tools { label: String, items: Vec<Rc<Item>> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +183,7 @@ impl Row {
 	fn message(item: Rc<Item>, previous: Option<&Self>) -> Self {
 		let compact = previous.is_some_and(|previous| match (&previous.body, &item.key) {
 			(Body::Steps(_), _) => item.kind == Kind::Answer,
+			(Body::Tools { .. }, _) => item.step(),
 			(Body::Message(prior), Key::Native(turn, _)) if prior.step() =>
 				matches!(&prior.key, Key::Native(previous, _) if previous == turn),
 			_ => false,
@@ -238,6 +259,7 @@ impl Native {
 					completed: true,
 					status,
 					started_at_micros,
+					completed_at_micros,
 					duration_ms,
 					usage,
 					timing,
@@ -258,6 +280,7 @@ impl Native {
 						Outcome {
 							metrics: Metrics {
 								started_at_micros: *started_at_micros,
+								completed_at_micros: *completed_at_micros,
 								duration_ms: *duration_ms,
 								usage: usage.clone(),
 								timing: timing.clone(),
@@ -277,20 +300,11 @@ impl Native {
 					truncated,
 					attachments,
 					activity,
+					collaboration,
 					..
 				} => {
 					let key = Key::Native(turn(turn_id), item_id.clone());
-					let role = match kind.as_str() {
-						"userMessage" => Kind::User,
-						"agentInput" => Kind::Task,
-						"agentMessage" if phase.as_deref() == Some("commentary") => Kind::Comment,
-						"agentMessage" => Kind::Answer,
-						"plan" => Kind::Plan,
-						"reasoning" => Kind::Reasoning,
-						"sleep" | "functionCallOutput" => Kind::Tool,
-						_ if activity.is_some() => Kind::Tool,
-						_ => Kind::Notice,
-					};
+					let role = native_kind(kind, phase.as_deref(), activity.is_some());
 					let mut item = Item::new(key, role, text);
 					if kind == "userMessage"
 						&& attachments.is_empty()
@@ -304,6 +318,7 @@ impl Native {
 						item.label = "Wait".into();
 					}
 					item.activity = activity.clone().map(Box::new);
+					item.collaboration = collaboration.clone().map(Rc::new);
 					item.truncated = *truncated;
 					item.media(attachments);
 					self.put(item);
@@ -393,23 +408,14 @@ impl Native {
 	fn finish(mut self) -> Saved {
 		let mut folded = HashSet::new();
 		let mut headers = HashMap::new();
-		// Only consecutive, finished operations from the same ongoing turn may collapse.
-		// An incomplete, failed or reviewable action always remains visible.
-		let mut first = 0;
-		for run in self
-			.items
-			.chunk_by(|a, b| a.quiet_tool().is_some_and(|turn| b.quiet_tool() == Some(turn)))
-		{
-			if run.len() >= 4
-				&& let Key::Native(turn, id) = &run[0].key
+		// Live rows and the saved process use the same native boundaries.
+		for (range, row) in super::batches::batches(&self.items) {
+			if let Key::Tools(turn, ..) = &row.key
 				&& !self.outcomes.contains_key(turn)
 			{
-				let key = Key::Tools(turn.clone(), id.clone());
-				let compact = first > 0 && self.items[first - 1].step();
-				headers.insert(first, Row { key, body: Body::Steps(run.to_vec()), compact });
-				folded.extend(first..first + run.len());
+				headers.insert(range.start, row);
+				folded.extend(range);
 			}
-			first += run.len();
 		}
 		for (owner, mut section) in self.sections() {
 			if let Some(answer) = section.answer {
@@ -424,7 +430,23 @@ impl Native {
 			section.steps.sort_unstable();
 			let first = section.steps[0];
 			let anchor = section.answer.map_or(first, |i| i.min(first));
-			let steps = section.steps.iter().map(|&i| self.items[i].clone()).collect();
+			let mut previous = None;
+			let steps = section
+				.steps
+				.iter()
+				.map(|&i| {
+					let mut item = self.items[i].clone();
+					if let Some(prev) = previous
+						&& prev + 1 != i
+					{
+						// A steer, attachment or other visible row must break a run,
+						// even though only the process items appear inside the header.
+						Rc::make_mut(&mut item).separated = true;
+					}
+					previous = Some(i);
+					item
+				})
+				.collect();
 			headers.insert(
 				anchor,
 				Row { key: Key::Process(owner), body: Body::Steps(steps), compact: false },

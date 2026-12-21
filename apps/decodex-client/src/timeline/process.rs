@@ -44,9 +44,11 @@ pub(super) fn group(
 	track: super::Track,
 ) -> View {
 	let key = row.with_untracked(|r| r.key.clone());
+	if matches!(key, Key::Tools(..)) {
+		return tools(client, row, expanded, selected_hit, track, true);
+	}
 	let closing = track.fold(&key);
-	let tools = matches!(key, Key::Tools(..));
-	let open = computed(move || expanded.with(|keys| row.with(|r| keys.contains(&r.key))));
+	let open = disclosed(row, expanded);
 	let steps = computed(move || {
 		row.with(|r| match &r.body {
 			Body::Steps(items) => items.clone(),
@@ -55,27 +57,11 @@ pub(super) fn group(
 	});
 	let label = move || {
 		let count = steps.with(Vec::len);
-		if tools {
-			format!("Tool calls ({count})")
-		} else if count == 1 {
-			"1 step".into()
-		} else {
-			format!("{count} steps")
-		}
+		if count == 1 { "1 step".into() } else { format!("{count} steps") }
 	};
-	let header = control("Process steps")
-		.label(move || format!("{} {}", if open.get() { "Hide" } else { "Show" }, label()))
-		.accessibility_state(move || AccessibilityState {
-			expanded: Some(open.get()),
-			..Default::default()
-		})
+	let header = heading(open, expanded, row, label)
 		.h(px(20.))
-		.gap(px(6.))
 		.py(px(3.))
-		.text_color(move || rgb(muted()))
-		.hover(|s| s.text_color(rgb(ink())))
-		.on_press(move || toggle(expanded, &key))
-		.child(arrow(open))
 		.child(text(label).text_size(px(11.)).line_height(px(14.)));
 	let header = view()
 		.w_full()
@@ -113,23 +99,131 @@ pub(super) fn group(
 			.border_l(px(1.))
 			.border_color(rgba(0x8090ab33))
 			.child(each(
-				move || steps.get(),
-				|item: &Rc<Item>| item.key.clone(),
-				move |item, _| {
-					message(client, computed(move || item.get()), expanded, selected_hit, track)
+				move || steps.with(|items| super::batches::nested(items)),
+				|item: &Rc<Row>| item.key.clone(),
+				move |entry, _| {
+					if entry.with_untracked(|r| matches!(r.body, Body::Tools { .. })) {
+						tools(client, entry, expanded, selected_hit, track, false)
+					} else {
+						let item = computed(move || {
+							entry.with(|r| match &r.body {
+								Body::Message(item) => item.clone(),
+								_ => unreachable!("messages have unique native keys"),
+							})
+						});
+						message(client, item, expanded, selected_hit, track)
+					}
 				},
 			))
 	}))
 }
 
-fn symbol(kind: &str, label: &str) -> &'static str {
-	match (kind, label) {
-		("commandExecution", "File read" | "File listing") => "document",
-		("commandExecution", "File search") | ("webSearch", _) => "activity-search",
-		("commandExecution", _) => "activity-command",
-		("fileChange", _) => "activity-edit",
-		("mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "subAgentActivity", _) =>
-			"agents",
+fn disclosed(row: ReadSignal<Rc<Row>>, expanded: Signal<HashSet<Key>>) -> Memo<bool> {
+	// Keep an actual detail the reader opened visible as the live batch
+	// becomes history. A batch opened on its own may close with the turn.
+	let showing = row.with_untracked(|row| {
+		let (Body::Steps(items) | Body::Tools { items, .. }) = &row.body else {
+			return None;
+		};
+		expanded
+			.with_untracked(|keys| items.iter().any(|item| keys.contains(&item.key)))
+			.then(|| row.key.clone())
+	});
+	if let Some(key) = showing {
+		expanded.update(|keys| {
+			keys.insert(key);
+		});
+	}
+	computed(move || expanded.with(|keys| row.with(|row| keys.contains(&row.key))))
+}
+
+// An explicit close also ends inspection of the nested output. Otherwise
+// scrolling this row out of the list and back would open it again.
+fn toggle_group(keys: &mut HashSet<Key>, row: &Row) {
+	if !keys.remove(&row.key) {
+		keys.insert(row.key.clone());
+		return;
+	}
+	let (Body::Tools { items, .. } | Body::Steps(items)) = &row.body else { return };
+	for item in items {
+		keys.remove(&item.key);
+		if let Key::Native(turn, id) = &item.key {
+			keys.remove(&Key::Tools(turn.clone(), id.clone()));
+		}
+	}
+}
+
+fn heading(
+	open: Memo<bool>,
+	expanded: Signal<HashSet<Key>>,
+	row: ReadSignal<Rc<Row>>,
+	label: impl Fn() -> String + 'static,
+) -> View {
+	control("Process steps")
+		.label(move || format!("{} {}", if open.get() { "Hide" } else { "Show" }, label()))
+		.accessibility_state(move || AccessibilityState {
+			expanded: Some(open.get()),
+			..Default::default()
+		})
+		.gap(px(6.))
+		.text_color(move || rgb(muted()))
+		.hover(|s| s.text_color(rgb(ink())))
+		.on_press(move || row.with_untracked(|r| expanded.update(|keys| toggle_group(keys, r))))
+		.child(arrow(open))
+}
+
+fn tools(
+	client: Client,
+	row: ReadSignal<Rc<Row>>,
+	expanded: Signal<HashSet<Key>>,
+	selected_hit: Memo<Option<Key>>,
+	track: super::Track,
+	live: bool,
+) -> View {
+	let key = row.with_untracked(|r| r.key.clone());
+	let open = disclosed(row, expanded);
+	let label = move || {
+		row.with(|r| match &r.body {
+			Body::Tools { label, .. } => label.clone(),
+			_ => String::new(),
+		})
+	};
+	let header = heading(open, expanded, row, label)
+		.min_w_0()
+		.h(px(24.))
+		.py(px(3.))
+		.child(text(label).min_w_0().truncate().text_size(px(12.)).line_height(px(18.)));
+	let content = reveal::disclosure(open, None, move || {
+		view().min_w_0().pl(px(18.)).gap(px(6.)).mt(px(6.)).child(each(
+			move || {
+				row.with(|row| match &row.body {
+					Body::Tools { items, .. } => items.clone(),
+					_ => Vec::new(),
+				})
+			},
+			|item: &Rc<Item>| item.key.clone(),
+			move |item, _| {
+				message(client, computed(move || item.get()), expanded, selected_hit, track)
+			},
+		))
+	});
+	let group = view().min_w_0().items_start().child(header).child(content);
+	if live {
+		track.merge(key, open, group, move |item| {
+			message(client, item, expanded, selected_hit, track)
+		})
+	} else {
+		group
+	}
+}
+
+fn symbol(activity: Option<&decodex_protocol::AgentActivityDto>) -> &'static str {
+	let Some(a) = activity else { return "document" };
+	match a.kind.as_str() {
+		"commandExecution" => super::step_labels::command_icon(a),
+		"webSearch" => "activity-search",
+		"fileChange" => "activity-edit",
+		"mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "subAgentActivity" => "agents",
 		_ => "document",
 	}
 }
@@ -139,6 +233,7 @@ fn readable_status(status: &str) -> &str {
 		"declined" => "Declined",
 		"failed" => "Failed",
 		"running" | "inProgress" => "Running",
+		"waiting" => "Waiting",
 		"exited" => "Exited",
 		"interrupted" => "Interrupted",
 		"completed" => "Completed",
@@ -152,20 +247,27 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let owner = key.clone();
 	let open = computed(move || expanded.with(|keys| keys.contains(&owner)));
 	let activity = item.activity.as_deref();
-	let label = match activity {
+	let named =
+		activity.and_then(|a| super::step_labels::subagent_label(a, item.collaboration.as_deref()));
+	let label = named.as_deref().unwrap_or_else(|| match activity {
 		Some(a) if a.label == "Using tool" && !a.detail.is_empty() => a.detail.as_str(),
 		Some(a) if !a.label.is_empty() => a.label.as_str(),
 		_ if !item.label.is_empty() => &item.label,
 		_ => "Tool result",
-	};
+	});
 	let status = activity.map_or("", |a| a.status.as_str());
 	let color =
 		if matches!(status, "failed" | "declined" | "interrupted") { warning() } else { muted() };
-	let running = matches!(status, "running" | "inProgress");
-	let glyph = symbol(activity.map_or("", |a| a.kind.as_str()), label);
+	let running = matches!(status, "running" | "inProgress" | "waiting");
+	let glyph = symbol(activity);
 	let mut details = Vec::<String>::new();
 	if let Some(a) = activity {
-		if !a.detail.is_empty() && a.detail != label && status != "unreported" {
+		if !a.detail.is_empty()
+			&& a.detail != label
+			&& status != "unreported"
+			&& named.is_none()
+			&& !(a.kind == "sleep" && a.duration_ms.is_some())
+		{
 			details.push(a.detail.clone());
 		}
 		if let Some(plugin) = &a.plugin_id {
@@ -214,14 +316,14 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 				.text_size(px(12.))
 				.line_height(px(18.)),
 		);
-	if !matches!(status, "completed" | "") {
+	if !matches!(status, "completed" | "recorded" | "") {
 		row = row.child(caption(readable_status(status)).text_color(rgb(color)));
 	}
 	if let Some(n) = lines {
 		row = row.child(when(move || !open.get(), move || caption(format!("Output lines ({n})"))));
 	}
 	if let Some(ms) = activity.and_then(|a| a.duration_ms) {
-		row = row.child(caption(metrics::duration(ms)).tabular_nums());
+		row = row.child(caption(metrics::activity_elapsed(ms)).tabular_nums());
 	}
 	if !expandable {
 		return row;
@@ -364,4 +466,30 @@ fn read_output(client: Client, (thread, turn, item): (String, WireText, WireText
 				),
 		}
 	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{
+		super::model::{Kind, Turn},
+		*,
+	};
+
+	#[test]
+	fn closing_a_group_stays_closed_after_list_recycling_without_touching_other_turns() {
+		let turn = Turn { thread: "alpha".into(), turn: "first".into() };
+		let id = Key::Native(turn.clone(), "one".into());
+		let batch = Key::Tools(turn.clone(), "one".into());
+		let other = Key::Native(Turn { turn: "next".into(), ..turn.clone() }, "one".into());
+		let group = Row {
+			key: Key::Process(turn),
+			compact: false,
+			body: Body::Steps(vec![Rc::new(Item::new(id.clone(), Kind::Tool, ""))]),
+		};
+		let mut keys = HashSet::from([group.key.clone(), batch, id, other.clone()]);
+		toggle_group(&mut keys, &group);
+		assert_eq!(keys, HashSet::from([other.clone()]));
+		toggle_group(&mut keys, &group);
+		assert_eq!(keys, HashSet::from([other, group.key]));
+	}
 }

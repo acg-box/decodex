@@ -10,6 +10,7 @@ use crate::tabs::find;
 struct Hit {
 	index: usize,
 	process: Option<Key>,
+	batch: Option<Key>,
 	item: Key,
 	open: bool,
 }
@@ -20,9 +21,19 @@ fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) ->
 	for (index, row) in rows.iter().enumerate() {
 		let (items, process): (&[Rc<Item>], _) = match &row.body {
 			Body::Message(item) => (std::slice::from_ref(item), None),
-			Body::Steps(items) => (items.as_slice(), Some(&row.key)),
+			Body::Steps(items) | Body::Tools { items, .. } => (items.as_slice(), Some(&row.key)),
 		};
-		for item in items {
+		let mut batches = if matches!(row.body, Body::Steps(_)) {
+			super::batches::batches(items)
+		} else {
+			vec![]
+		}
+		.into_iter()
+		.peekable();
+		for (position, item) in items.iter().enumerate() {
+			while batches.peek().is_some_and(|(span, _)| span.end <= position) {
+				batches.next();
+			}
 			if matcher.is_match(&item.text)
 				|| matcher.is_match(&item.label)
 				|| item.voice.as_ref().is_some_and(|call| matcher.is_match(&call.text))
@@ -35,6 +46,10 @@ fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) ->
 				hits.push(Hit {
 					index,
 					process: process.cloned(),
+					batch: batches
+						.peek()
+						.filter(|(span, _)| span.contains(&position))
+						.map(|(_, row)| row.key.clone()),
 					item: item.key.clone(),
 					open: item.kind == Kind::Tool || item.voice.is_some(),
 				});
@@ -67,6 +82,7 @@ pub(super) fn selected(
 		if hit.process.is_some() || hit.open {
 			expanded.update(|keys| {
 				keys.extend(hit.process);
+				keys.extend(hit.batch);
 				if hit.open {
 					keys.insert(hit.item);
 				}

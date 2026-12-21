@@ -109,7 +109,7 @@ pub(crate) fn row(label: impl Into<String>, selected: bool, action: impl Fn() + 
 }
 
 use time::{OffsetDateTime, UtcOffset};
-fn local_parts(micros: i64) -> Option<(String, String)> {
+fn local_date(micros: i64) -> Option<(OffsetDateTime, &'static str)> {
 	let Ok(utc) = OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * 1000) else {
 		return None;
 	};
@@ -117,9 +117,42 @@ fn local_parts(micros: i64) -> Option<(String, String)> {
 		Ok(zone) => (utc.to_offset(zone), ""),
 		Err(_) => (utc, " UTC"),
 	};
-	let month =
-		["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-			[usize::from(u8::from(date.month())) - 1];
+	Some((date, suffix))
+}
+fn month_name(date: OffsetDateTime) -> &'static str {
+	["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+		[usize::from(u8::from(date.month())) - 1]
+}
+
+pub(crate) fn reply_end(micros: i64, detailed: bool) -> Option<String> {
+	let (date, suffix) = local_date(micros)?;
+	let now = OffsetDateTime::now_utc();
+	let today =
+		if suffix.is_empty() { now.to_offset(UtcOffset::local_offset_at(now).ok()?) } else { now };
+	Some(reply_end_label(date, today, detailed, suffix))
+}
+
+fn reply_end_label(
+	end: OffsetDateTime,
+	today: OffsetDateTime,
+	detailed: bool,
+	suffix: &str,
+) -> String {
+	let clock = format!("{:02}:{:02}{suffix}", end.hour(), end.minute());
+	let month = month_name(end);
+	if end.year() != today.year() {
+		let date = format!("{month} {}, {}", end.day(), end.year());
+		if detailed { format!("{date} {clock}") } else { date }
+	} else if detailed || end.date() != today.date() {
+		format!("{month} {} {clock}", end.day())
+	} else {
+		clock
+	}
+}
+
+fn local_parts(micros: i64) -> Option<(String, String)> {
+	let (date, suffix) = local_date(micros)?;
+	let month = month_name(date);
 	Some((
 		format!("{month} {}, {}", date.day(), date.year()),
 		format!("{:02}:{:02}{suffix}", date.hour(), date.minute()),
@@ -130,4 +163,16 @@ pub(crate) fn day(micros: i64) -> String {
 }
 pub(crate) fn timestamp(micros: i64) -> String {
 	local_parts(micros).map_or_else(|| "—".into(), |(day, clock)| format!("{day} {clock}"))
+}
+
+#[test]
+fn reply_end_uses_calendar_days_instead_of_age_in_hours() {
+	let end = OffsetDateTime::from_unix_timestamp(1_704_067_140).unwrap();
+	let next_year = end + time::Duration::minutes(2);
+	let yesterday = end - time::Duration::days(1);
+	assert_eq!(reply_end_label(end, end, false, ""), "23:59");
+	assert_eq!(reply_end_label(end, end, true, ""), "Dec 31 23:59");
+	assert_eq!(reply_end_label(yesterday, end, false, ""), "Dec 30 23:59");
+	assert_eq!(reply_end_label(end, next_year, false, ""), "Dec 31, 2023");
+	assert_eq!(reply_end_label(end, next_year, true, " UTC"), "Dec 31, 2023 23:59 UTC");
 }

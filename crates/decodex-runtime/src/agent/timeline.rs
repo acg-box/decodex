@@ -349,14 +349,15 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 		(None, None)
 	};
 
+	let timestamp = |value: &Value| {
+		value.as_i64().filter(|time| *time > 0).and_then(|time| time.checked_mul(1_000_000))
+	};
 	Some(AgentTimelineContent::TurnBoundary {
 		turn_id: id(&row["turn_id"])?,
 		completed,
 		status,
-		started_at_micros: row["started_at"]
-			.as_i64()
-			.filter(|time| *time > 0)
-			.and_then(|time| time.checked_mul(1_000_000)),
+		started_at_micros: timestamp(&row["started_at"]),
+		completed_at_micros: if completed { timestamp(&row["completed_at"]) } else { None },
 		duration_ms: row["duration_ms"].as_u64(),
 		usage: None,
 		timing: None,
@@ -945,6 +946,26 @@ mod tests {
 	}
 
 	#[test]
+	fn command_activity_keeps_the_same_target_in_live_events_and_history() {
+		for (status, label) in
+			[("inProgress", "Reading Cargo.toml"), ("completed", "Read Cargo.toml")]
+		{
+			let row = serde_json::json!({"turnId":"turn","item":{"id":"read","type":"commandExecution",
+				"status":status,"command":"/bin/zsh -lc 'cat Cargo.toml'",
+				"commandActions":[{"type":"read","name":"Cargo.toml","path":"/repo/Cargo.toml","command":"cat Cargo.toml"}]}});
+			let live = super::activity::project(&row, status == "completed").unwrap();
+			let AgentTimelineContent::Item { activity: Some(history), text, .. } =
+				timeline::ordinary(&row).unwrap()
+			else {
+				panic!("native command")
+			};
+			assert!(text.is_empty());
+			assert_eq!(live.label, label);
+			assert_eq!(history, live);
+		}
+	}
+
+	#[test]
 	fn mcp_failures_prefer_measured_execution_then_exact_call_lifecycle() {
 		for (status, reported, start, end, expected) in [
 			("failed", 620, Some(1_000), Some(1_622), Some(620)),
@@ -1017,17 +1038,32 @@ mod tests {
 			timeline::entry(&row).unwrap().content,
 			AgentTimelineContent::TurnBoundary {
 				started_at_micros: Some(1_800_000_000_000_000),
+				completed_at_micros: Some(1_800_000_005_000_000),
 				duration_ms: Some(5_000),
 				..
 			}
 		));
-
-		for missing in [serde_json::Value::Null, serde_json::json!(0), serde_json::json!(-1)] {
-			row["started_at"] = missing;
-
+		row["type"] = serde_json::json!("turnStarted");
+		assert!(matches!(
+			timeline::entry(&row).unwrap().content,
+			AgentTimelineContent::TurnBoundary { completed_at_micros: None, .. }
+		));
+		row["type"] = serde_json::json!("turnCompleted");
+		for missing in [
+			serde_json::Value::Null,
+			serde_json::json!(0),
+			serde_json::json!(-1),
+			serde_json::json!(i64::MAX),
+		] {
+			row["started_at"] = missing.clone();
+			row["completed_at"] = missing;
 			assert!(matches!(
 				timeline::entry(&row).unwrap().content,
-				AgentTimelineContent::TurnBoundary { started_at_micros: None, .. }
+				AgentTimelineContent::TurnBoundary {
+					started_at_micros: None,
+					completed_at_micros: None,
+					..
+				}
 			));
 		}
 	}

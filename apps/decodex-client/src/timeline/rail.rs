@@ -168,7 +168,7 @@ fn preview(mark: &Mark, items: &[Rc<Row>]) -> View {
 	let mut answer = None;
 	for item in items {
 		match &item.body {
-			Body::Steps(group) => steps += group.len(),
+			Body::Steps(group) | Body::Tools { items: group, .. } => steps += group.len(),
 			Body::Message(item) => {
 				if matches!(item.kind, Kind::Answer | Kind::Error) {
 					answer = Some(item);

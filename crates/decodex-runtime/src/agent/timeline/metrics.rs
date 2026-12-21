@@ -6,7 +6,7 @@ use decodex_codex::ThreadTokenUsage;
 use decodex_database::{AgentResponseUsageSummary, AgentTurnMetrics, SqliteStore, StoreError};
 use decodex_protocol::{
 	AgentThreadTokenBreakdown, AgentTimelineContent, AgentTimelinePage, AgentTurnTimingDto,
-	AgentTurnUsageDto,
+	AgentTurnUsageDto, AgentUsageDetailsDto,
 };
 
 pub(crate) async fn enrich(
@@ -116,7 +116,8 @@ pub(crate) async fn enrich_contents<'a>(
 				});
 
 			if let Some(usage) = usage {
-				usage.details = Some(usage_details(
+				enrich_usage_details(
+					usage.details.get_or_insert_default(),
 					saved
 						.iter()
 						.find(|saved| &saved.turn_id == turn_id)
@@ -125,7 +126,7 @@ pub(crate) async fn enrich_contents<'a>(
 						.iter()
 						.find(|row| &row.turn_id == turn_id)
 						.map(|row| row.observed_count as u64),
-				));
+				);
 			}
 
 			let tokens = saved.iter().find(|saved| &saved.turn_id == turn_id).and_then(summary);
@@ -139,25 +140,28 @@ pub(crate) async fn enrich_contents<'a>(
 	Ok(())
 }
 
-fn usage_details(
+fn enrich_usage_details(
+	details: &mut AgentUsageDetailsDto,
 	observation: Option<&str>,
 	responses: Option<u64>,
-) -> decodex_protocol::AgentUsageDetailsDto {
-	let mut details = decodex_protocol::AgentUsageDetailsDto { responses, ..Default::default() };
+) {
+	details.responses = details.responses.or(responses);
 
 	if let Some(usage) = observation
 		.and_then(|json| serde_json::from_str::<ThreadTokenUsage>(json).ok())
 		.filter(|usage| usage.is_valid())
 	{
-		details.last_input = Some(usage.last.input_tokens);
-		details.cached_input = Some(usage.last.cached_input_tokens);
-		details.last_output = Some(usage.last.output_tokens);
-		details.reasoning_output = Some(usage.last.reasoning_output_tokens);
-		details.thread_total = Some(usage.total.total_tokens);
-		details.context_capacity = usage.model_context_window;
+		add_observation(details, &usage);
 	}
+}
 
-	details
+pub(crate) fn add_observation(details: &mut AgentUsageDetailsDto, usage: &ThreadTokenUsage) {
+	details.last_input.get_or_insert(usage.last.input_tokens);
+	details.cached_input.get_or_insert(usage.last.cached_input_tokens);
+	details.last_output.get_or_insert(usage.last.output_tokens);
+	details.reasoning_output.get_or_insert(usage.last.reasoning_output_tokens);
+	details.thread_total.get_or_insert(usage.total.total_tokens);
+	details.context_capacity = details.context_capacity.or(usage.model_context_window);
 }
 
 fn response_summary(rows: &[AgentResponseUsageSummary], turn: &str) -> Option<String> {
@@ -241,14 +245,16 @@ mod tests {
 
 	#[test]
 	fn structured_details_keep_response_totals_separate_and_missing_values_unknown() {
-		let missing = metrics::usage_details(None, Some(2));
+		let mut missing = Default::default();
+		metrics::enrich_usage_details(&mut missing, None, Some(2));
 
 		assert_eq!(missing.responses, Some(2));
 		assert_eq!(missing.last_input, None);
 
 		let counts = serde_json::json!({"totalTokens":63_197,"inputTokens":63_045,"cachedInputTokens":62_592,"outputTokens":152,"reasoningOutputTokens":85});
 		let value = serde_json::json!({"last":counts,"total":{"totalTokens":2_759_729,"inputTokens":2_700_000,"cachedInputTokens":2_000_000,"outputTokens":59_729,"reasoningOutputTokens":0},"modelContextWindow":380_000}).to_string();
-		let details = metrics::usage_details(Some(&value), Some(2));
+		let mut details = Default::default();
+		metrics::enrich_usage_details(&mut details, Some(&value), Some(2));
 
 		assert_eq!(details.last_input, Some(63_045));
 		assert_eq!(details.cached_input, Some(62_592));
@@ -256,7 +262,8 @@ mod tests {
 		assert_eq!(details.reasoning_output, Some(85));
 		assert_eq!(details.thread_total, Some(2_759_729));
 		assert_eq!(details.context_capacity, Some(380_000));
-		assert_eq!(metrics::usage_details(Some("{}"), None).last_output, None);
+		metrics::enrich_usage_details(&mut missing, Some("{}"), None);
+		assert_eq!(missing.last_output, None);
 	}
 
 	#[test]

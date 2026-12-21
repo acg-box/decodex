@@ -39,7 +39,7 @@ impl SideChatHistory {
 			if let Some(boundary) = super::turn_boundary(&serde_json::json!({
 				"type":if method=="turn/started" {"turnStarted"} else {"turnCompleted"},
 				"turn_id":turn["id"],"status":turn["status"],"duration_ms":turn["durationMs"],
-				"started_at":turn["startedAt"],"error":turn["error"]
+				"started_at":turn["startedAt"],"completed_at":turn["completedAt"],"error":turn["error"]
 			})) {
 				chat.items.push(boundary);
 			}
@@ -130,6 +130,19 @@ mod tests {
 		let page = history.page("side", None).unwrap().unwrap();
 
 		assert!(matches!(&page.items[..],[AgentTimelineContent::Item{text,..}] if text=="Answer"));
+		history.observe(
+			"turn/completed",
+			&serde_json::json!({"threadId":"side","turn":{"id":"turn","status":"completed","completedAt":1_800_000_005}}),
+		);
+		let page = history.page("side", None).unwrap().unwrap();
+		assert!(matches!(
+			page.items.last(),
+			Some(AgentTimelineContent::TurnBoundary {
+				completed_at_micros: Some(1_800_000_005_000_000),
+				duration_ms: None,
+				..
+			})
+		));
 		assert!(history.page("side", Some("side:other:1")).unwrap().is_err());
 
 		history.close("side");

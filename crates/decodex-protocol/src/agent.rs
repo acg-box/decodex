@@ -284,12 +284,18 @@ pub struct AgentTurnUsageDto {
 	pub output_tokens: u64,
 }
 
-/// Observed last-response counters, distinct from whole-turn and thread totals.
+/// Whole-turn measurements, last-response counters and thread totals have separate scopes.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub struct AgentUsageDetailsDto {
 	/// Spend for the complete exact turn, independent of last-response counters.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub spend: Option<AgentSpendDto>,
+	/// Cached input included in the complete turn's input count.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub turn_cached_input: Option<u64>,
+	/// Reasoning tokens included in the complete turn's output count.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub turn_reasoning_output: Option<u64>,
 	/// Last response input, including cached input.
 	pub last_input: Option<u64>,
 	/// Cached input, a subset of last response input.

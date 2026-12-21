@@ -11,6 +11,7 @@
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
 //! Add --long for a scrollable, multi-turn field notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
+//! Add --steps to compare the same read-only activity in active and saved conversations.
 //! Add --fleet with --team to exercise the overview and shared references.
 //! Add --suggestions to return a canned native sample without a model call.
 
@@ -18,6 +19,7 @@
 #[path = "workspace/history.rs"] mod history;
 #[path = "workspace/recovery.rs"] mod recovery;
 #[path = "workspace/reviews.rs"] mod reviews;
+#[path = "workspace/steps.rs"] mod steps;
 
 use std::{
 	collections::HashMap,
@@ -336,6 +338,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 			completed: true,
 			status: Some("completed".into()),
 			started_at_micros: None,
+			completed_at_micros: None,
 			duration_ms: Some(3248),
 			usage_summary: None,
 			usage: None,
@@ -417,16 +420,7 @@ impl Workspace {
             }
 		}
 		if std::env::args().any(|s| s == "--metrics") {
-			for (i, item) in saved.iter_mut().rev().enumerate() {
-				if let AgentTimelineContent::TurnBoundary { started_at_micros, usage, .. } = item {
-					*started_at_micros = Some(time - 420_000_000 - i as i64 * 60_000_000);
-					*usage = Some(decodex_protocol::AgentTurnUsageDto {
-						input_tokens: 1250 + i as u64 * 21,
-						output_tokens: 87 + i as u64,
-						details: None,
-					});
-				}
-			}
+			steps::metrics(&mut saved, time);
 		}
 		let mut live = exchange(
 			"turn-2",
@@ -435,6 +429,23 @@ impl Workspace {
 			and the arch on its north side leads straight into Baixa.",
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
+		if std::env::args().any(|s| s == "--steps") {
+			saved.splice(
+				1..1,
+				steps::sample(
+					"turn-1",
+					"chart.csv",
+					"stations.md",
+					"I checked the two source files for units and station names.",
+				),
+			);
+			live.extend(steps::sample(
+				"turn-live",
+				"route.md",
+				"landmarks.csv",
+				"I checked the route and the hilltop viewpoints within walking distance.",
+			));
+		}
 		Self {
 			accounts: accounts::Fixture::default(),
 			editing: history::Fixture::default(),
@@ -868,6 +879,12 @@ impl Workspace {
 
 	fn conversation_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
+			QueryPayload::GetAgentActivityDetail { work_id, turn_id, item_id, cursor: None } =>
+				QueryResultPayload::AgentActivityDetail(steps::output(
+					self.threads.get(work_id.as_str())?,
+					turn_id.as_str(),
+					item_id.as_str(),
+				)),
 			QueryPayload::GetAgentHistory { work_id, .. }
 				if self.threads.contains_key(work_id.as_str()) =>
 				QueryResultPayload::AgentHistory(AgentHistoryResult::Available {
