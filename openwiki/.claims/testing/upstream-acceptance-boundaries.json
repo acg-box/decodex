@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:83b8d8fa8bec2c19dcf7c33a9deee6656d2f4a72266352d98d7c1dc976d1923c",
+  "pageVersion": "sha256:82207fcd5209210c1f3b9be05016a7f3ea2abf4aab476a033b91d25d2ef9500b",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -876,7 +876,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -886,7 +886,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -906,7 +906,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_lookup_tests.rs",
@@ -952,7 +952,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -962,7 +962,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -980,7 +980,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -1092,7 +1092,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         }
       ]
     },
@@ -1106,7 +1106,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:cbcd3ab5f150f8aa36f329a8e845e3ba54aecf4cb1c925507eafa312a0c70b0e"
+          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs#L85-L134",
@@ -2049,8 +2049,8 @@
           "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
-          "resource": "repo://automations/upstream/qualification.json#L1348-L1354",
-          "version": "repo-lines-v1:sha256:bfa8cff22b1340347618dd880772988b8b6b784abd815fdef0e8414f5cf5f526:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUzODg3ZDYwZmZiMzU0ZThiODE1NjBkNWM2ZWM1YmIyYWNjZWFjYjM3Y2Q3ODE5NjM0ZDE3NDc4OWY1MWI5YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjM0YzU3NzI1OWI4ZGMyNmZjYjFiY2I4ZGJkZWVhMTFiZGNhYWIyZjRkMTYzY2ExZjQ2Y2E5Y2ZkNGMzMDE4NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjVlMGE5YWJjMGRiODg0ZTI5ZjdlMDYwMmE2YmY2MmY2ZDM2Yzc1NWRhMTRkMzIyYTBkNTMxODgzYmRmNzNlMiJ9"
+          "resource": "repo://automations/upstream/qualification.json#L1297-L1303",
+          "version": "repo-lines-v1:sha256:10ef64226173b9239e73cb5c07f431bd0283d591fad70bfb37afb79efb920c8c:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUzODg3ZDYwZmZiMzU0ZThiODE1NjBkNWM2ZWM1YmIyYWNjZWFjYjM3Y2Q3ODE5NjM0ZDE3NDc4OWY1MWI5YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmQ1ZGRiZjY5MDJmYzBkZmM0MDgwYmVhZDE1NjQ5Yjg5NTIxZWUyNWEyOTc0MDQ0OWRjMDM5YWUzNDAyOTE3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjVlMGE5YWJjMGRiODg0ZTI5ZjdlMDYwMmE2YmY2MmY2ZDM2Yzc1NWRhMTRkMzIyYTBkNTMxODgzYmRmNzNlMiJ9"
         }
       ]
     },
@@ -2063,8 +2063,8 @@
           "version": "repo-lines-v1:sha256:4d06d0f6afa5d9cf5773654234e146d6664c1ed0a5f5a72342f6154c45b957ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYzg1M2ZjMzM2ZmNmYjE1MDk5ZGJjZjhlMjVhMjI2MTk3NWFkYjVlMzAwODI1Nzc0M2M5YjU5ZTQ4NGM4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMzUwNDJhZWFkNDQ4Y2Q5MWNjNzQ4MTIzM2JmNTM2OTBkODZhZjFlOTJmYTk0ZjA2NzAxOGNmNDE0YWEyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiZDdkYjk3NDIwYzQ1MjhjNmZkNjRiYjFiN2U3ZjM5OTdjYWIxYmQxNzA0NGU4OTU4ZmQzNGRhMDAyMGFkMzEifQ"
         },
         {
-          "resource": "repo://automations/upstream/qualification.json#L1348-L1354",
-          "version": "repo-lines-v1:sha256:bfa8cff22b1340347618dd880772988b8b6b784abd815fdef0e8414f5cf5f526:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUzODg3ZDYwZmZiMzU0ZThiODE1NjBkNWM2ZWM1YmIyYWNjZWFjYjM3Y2Q3ODE5NjM0ZDE3NDc4OWY1MWI5YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjM0YzU3NzI1OWI4ZGMyNmZjYjFiY2I4ZGJkZWVhMTFiZGNhYWIyZjRkMTYzY2ExZjQ2Y2E5Y2ZkNGMzMDE4NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjVlMGE5YWJjMGRiODg0ZTI5ZjdlMDYwMmE2YmY2MmY2ZDM2Yzc1NWRhMTRkMzIyYTBkNTMxODgzYmRmNzNlMiJ9"
+          "resource": "repo://automations/upstream/qualification.json#L1297-L1303",
+          "version": "repo-lines-v1:sha256:10ef64226173b9239e73cb5c07f431bd0283d591fad70bfb37afb79efb920c8c:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUzODg3ZDYwZmZiMzU0ZThiODE1NjBkNWM2ZWM1YmIyYWNjZWFjYjM3Y2Q3ODE5NjM0ZDE3NDc4OWY1MWI5YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmQ1ZGRiZjY5MDJmYzBkZmM0MDgwYmVhZDE1NjQ5Yjg5NTIxZWUyNWEyOTc0MDQ0OWRjMDM5YWUzNDAyOTE3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjVlMGE5YWJjMGRiODg0ZTI5ZjdlMDYwMmE2YmY2MmY2ZDM2Yzc1NWRhMTRkMzIyYTBkNTMxODgzYmRmNzNlMiJ9"
         }
       ]
     },
@@ -2094,7 +2094,7 @@
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-21T05:39:46.595Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-21T20:47:33.442Z"
   }
 }
