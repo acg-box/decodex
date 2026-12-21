@@ -74,6 +74,7 @@ struct Thread {
 	active: bool,
 	native: bool,
 	slot: Option<u32>,
+	name: String,
 }
 
 fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thread> {
@@ -97,6 +98,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 				active: matches!(item.dispatch_state, Dispatch::Running | Dispatch::Dispatching),
 				native: false,
 				slot: snapshot.agent_slots.get(&item.id).copied(),
+				name: crate::work::actor_title(snapshot, item).trim().to_owned(),
 			})
 		})
 		.collect();
@@ -115,6 +117,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 				active: matches!(agent.status.as_str(), "active" | "running"),
 				native: true,
 				slot: snapshot.agent_slots.get(&agent.thread_id).copied(),
+				name: agent.title.trim().to_owned(),
 			});
 		}
 	}
@@ -135,10 +138,13 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 	let count = total(samples, 0);
 	let mut live = Vec::new();
 	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
-		let name = thread.slot.map_or_else(
-			|| if thread.native { "Subagent".into() } else { "Agent".into() },
-			|n| format!("Agent {n}"),
-		);
+		let name = match (thread.slot, thread.name.is_empty()) {
+			(Some(n), false) => format!("A{n}  {}", thread.name),
+			(Some(n), true) => format!("A{n}"),
+			(None, false) => thread.name.clone(),
+			(None, true) if thread.native => "Subagent".into(),
+			_ => "Agent".into(),
+		};
 		let action = match sample.metrics {
 			Some(m) if m.generating => "Generating",
 			Some(m) if m.active_ms.is_some() => "Working",
@@ -343,6 +349,7 @@ mod tests {
 			item("flight", Some("event")),
 		]);
 		state.archived_work_ids.insert("flight".into());
+		state.agent_slots.insert("bus".into(), 4);
 		let children = Children {
 			owner: "event".into(),
 			agents: vec![
@@ -362,6 +369,7 @@ mod tests {
 		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
 		let readout = summary(&rows, &[sample; 3], children.partial);
 		assert_eq!(readout.label, "Observed");
+		assert_eq!(readout.live, [("A4  Planner".into(), "Active".into())]);
 		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
 		assert_eq!(readout.value, "0.0 tok/s");
 		state.archived_work_ids.insert("event".into());

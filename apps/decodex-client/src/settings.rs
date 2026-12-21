@@ -33,11 +33,11 @@ use nsh_core::{
 	Checked,
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, AnyElement, ComponentBuilder, Element,
-		ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, Owner, ParentElement,
-		PointerEvents, PressEvent, Signal, SignalEquals, Stored, Styled, Text, View, batch,
-		dynamic, effect, element_ref, font_scale, global, measure_text, next_frame, on_key,
-		provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text, untracked,
-		use_context, view,
+		ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, KeyOptions, Owner,
+		ParentElement, PointerEvents, PressEvent, Signal, SignalEquals, Stored, Styled, Text, View,
+		batch, dynamic, effect, element_ref, font_scale, global, measure_text, next_frame,
+		on_key_with, provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text,
+		untracked, use_context, view,
 	},
 };
 use objc2_foundation::{NSString, NSUserDefaults};
@@ -259,11 +259,16 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 	untracked(select_account);
 	effect(select_account);
 	let first = targets[tab.get_untracked() as usize];
-	on_key("escape", move |_| {
-		if !shortcuts::cancel() && !client.search.get_untracked() && !crate::islands::dismiss() {
-			crate::workspace::close_settings(client);
-		}
-	});
+	on_key_with(
+		"escape",
+		KeyOptions { when: nsh_core::keymap::When::Always, ..KeyOptions::default() },
+		move |_| {
+			if !shortcuts::cancel() && !client.search.get_untracked() && !crate::islands::dismiss()
+			{
+				crate::workspace::close_settings(client);
+			}
+		},
+	);
 	spawn(async move {
 		next_frame().await;
 		first.focus();

@@ -6,7 +6,7 @@ use crate::{Client, Section};
 use decodex_protocol::{
 	AgentClient, DesktopPromptEditDraft as Edit, EntityId, PromptForkBoundary as Boundary, WireText,
 };
-use nsh_core::prelude::{Owner, Signal, batch, signal, spawn};
+use nsh_core::prelude::{Memo, Owner, Signal, batch, computed, signal, spawn};
 use std::rc::Rc;
 
 use jobs::{Task, Worker};
@@ -62,17 +62,20 @@ pub(crate) struct State {
 	active: Signal<Option<String>>,
 	removed: Signal<Option<u32>>,
 	status: Signal<Option<String>>,
-	busy: Signal<bool>,
+	pending: Signal<Option<Message>>,
+	busy: Memo<bool>,
 	revision: Signal<u64>,
 }
 impl State {
 	pub fn new() -> Self {
+		let pending = signal(None::<Message>);
 		Self {
 			owner: Owner::current(),
 			active: signal(None),
 			removed: signal(None),
 			status: signal(None),
-			busy: signal(false),
+			pending,
+			busy: computed(move || pending.with(Option::is_some)),
 			revision: signal(0),
 		}
 	}
@@ -149,7 +152,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 	};
 	let refresh = matches!(task, Task::Apply(_) | Task::Recover | Task::Send);
 	let revision = state.revision.get_untracked();
-	state.busy.set(true);
+	state.pending.set(Some(message.clone()));
 	state.status.set(None);
 	state.owner.run(move || {
 		spawn(async move {
@@ -158,7 +161,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 				(worker.draft, worker.target, worker.removed, result)
 			})
 			.await;
-			state.busy.set(false);
+			state.pending.set(None);
 			if client.profile.get().as_ref() != Some(&profile) {
 				return;
 			}

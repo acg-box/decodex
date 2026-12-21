@@ -75,7 +75,14 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		let mut saved = row();
 		let choices = available.get();
 		if choices.is_empty() {
-			return state.busy.get().then(|| surface(saved.child(label("Checking history…"))));
+			return state
+				.pending
+				.with(|target| {
+					target.as_ref().is_some_and(|message| {
+						selected(client, message.work.as_str(), message.thread.as_str())
+					})
+				})
+				.then(|| surface(saved.child(label("Checking history…"))));
 		}
 		for (i, (id, unresolved)) in choices.iter().enumerate() {
 			let mut name = if *unresolved {

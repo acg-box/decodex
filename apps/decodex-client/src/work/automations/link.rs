@@ -46,7 +46,7 @@ impl Binding {
 		&self,
 		history: &[super::AgentAutomationRun],
 		receipt: &Occurrence,
-	) -> Option<&'static str> {
+	) -> Option<super::AgentAutomationRunStatus> {
 		history
 			.iter()
 			.find(|run| {
@@ -57,7 +57,7 @@ impl Binding {
 					&& run.occurrence.origin == receipt.origin
 					&& run.occurrence.task_id == receipt.task_id
 			})
-			.map(|run| run_status(&run.status))
+			.map(|run| run.status)
 	}
 
 	async fn read(self, profile: ClientProfile, after: Option<i64>) -> Result<Delivery, String> {
@@ -221,8 +221,10 @@ impl Linked {
 				let key = schedule(receipt);
 				let title = title(&snapshot, &key);
 				let status = history.history.with(|h| data.binding.status(&h.runs, receipt));
-				let subtitle = status
-					.map_or_else(|| "Scheduled run".into(), |s| format!("Scheduled run ({s})"));
+				let subtitle = status.map_or_else(
+					|| "Scheduled run".into(),
+					|s| format!("Scheduled run ({})", run_status(&s)),
+				);
 				let mut section = view()
 					.gap(px(12.))
 					.when(multiple, |v| v.child(heading(title.clone()).selectable(true)))
@@ -240,10 +242,14 @@ impl Linked {
 				}
 				content = content.child(
 					section.child(
-						receipt_details(owner(&snapshot, &receipt.origin).to_owned(), receipt)
-							.py(px(8.))
-							.border_t_1()
-							.border_color(rgba(tint())),
+						receipt_details(
+							owner(&snapshot, &receipt.origin).to_owned(),
+							receipt,
+							status,
+						)
+						.py(px(8.))
+						.border_t_1()
+						.border_color(rgba(tint())),
 					),
 				);
 			}
@@ -302,8 +308,8 @@ mod tests {
 		let b = item(2, "report");
 		let runs = [run(a.clone(), Status::Failed), run(b.clone(), Status::Completed)];
 		assert_ne!(schedule(&a), schedule(&b));
-		assert_eq!(binding.status(&runs, &a), Some("Failed"));
-		assert_eq!(binding.status(&runs, &b), Some("Completed"));
+		assert_eq!(binding.status(&runs, &a), Some(Status::Failed));
+		assert_eq!(binding.status(&runs, &b), Some(Status::Completed));
 		assert_eq!(binding.status(&runs, &item(1, "report")), None);
 		assert_eq!(binding.status(&runs, &item(3, "report")), None);
 	}

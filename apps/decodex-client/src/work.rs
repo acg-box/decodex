@@ -216,7 +216,10 @@ fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a 
 		.map_or(&item.title, String::as_str)
 }
 
-fn actor_title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
+pub(crate) fn actor_title<'a>(
+	snapshot: &'a AgentSnapshotDto,
+	item: &'a AgentWorkItemDto,
+) -> &'a str {
 	snapshot
 		.agents
 		.iter()

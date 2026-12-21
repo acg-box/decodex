@@ -363,7 +363,7 @@ fn details(data: &Readout, layout: Layout) -> View {
 				.items_center()
 				.h(px(22.))
 				.gap(px(8.))
-				.child(caption(name.clone()).font_weight(FontWeight::MEDIUM))
+				.child(caption(name.clone()).font_weight(FontWeight::MEDIUM).flex_1().min_w_0())
 				.child(caption(action.clone()).text_color(move || rgb(muted())))
 		});
 		rows = rows.child(scroll().max_h(px(88.)).child(view().children(entries)));

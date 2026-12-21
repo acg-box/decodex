@@ -513,7 +513,22 @@ fn run_status(status: &AgentAutomationRunStatus) -> &'static str {
 		AgentAutomationRunStatus::Interrupted => "Interrupted",
 	}
 }
-fn receipt_details(owner: String, receipt: &Occurrence) -> View {
+fn recovery(status: Option<AgentAutomationRunStatus>) -> Option<&'static str> {
+	match status? {
+		AgentAutomationRunStatus::Failed => Some(
+			"The run record does not include an error message. Check the receiving chat for partial results before you try again.",
+		),
+		AgentAutomationRunStatus::Interrupted =>
+			Some("Check the receiving chat for partial results before you resume this task."),
+		AgentAutomationRunStatus::Delivered | AgentAutomationRunStatus::Completed => None,
+	}
+}
+
+fn receipt_details(
+	owner: String,
+	receipt: &Occurrence,
+	status: Option<AgentAutomationRunStatus>,
+) -> View {
 	let scheduled = timestamp(receipt.due_at_micros);
 	let instruction = receipt.instruction.as_ref().and_then(|s| display(s.as_str()));
 	let truncated = receipt.instruction_truncated;
@@ -523,6 +538,7 @@ fn receipt_details(owner: String, receipt: &Occurrence) -> View {
 		.gap(px(12.))
 		.child(field("Owner", owner))
 		.child(field("Scheduled for", scheduled))
+		.when_some(recovery(status), |v, message| v.child(note(message)))
 		.when_some(cadence, |v, interval| {
 			v.child(field("Repeat interval", frequency(Some(interval))))
 		})
@@ -537,7 +553,8 @@ fn run_row(
 	run: &AgentAutomationRun,
 	expanded: Signal<Option<i64>>,
 ) -> View {
-	let status = run_status(&run.status);
+	let outcome = run.status;
+	let status = run_status(&outcome);
 	let receipt = &run.occurrence;
 	let scheduled = timestamp(receipt.due_at_micros);
 	let owner = owner(snapshot, &receipt.origin).to_owned();
@@ -572,18 +589,31 @@ fn run_row(
 		None,
 		move || {
 			let chat = chat.clone();
-			receipt_details(owner.clone(), &receipt).px(px(16.)).py(px(8.)).when(can_open, |v| {
-				v.child(
-					actions()
-						.child(action("Open receiving chat", move || client.open(chat.clone()))),
-				)
-			})
+			receipt_details(owner.clone(), &receipt, Some(outcome)).px(px(16.)).py(px(8.)).when(
+				can_open,
+				|v| {
+					v.child(
+						actions().child(action("Open receiving chat", move || {
+							client.open(chat.clone())
+						})),
+					)
+				},
+			)
 		},
 	))
 }
 #[cfg(test)]
 mod tests {
-	use super::frequency;
+	use super::{AgentAutomationRunStatus as Status, frequency, recovery};
+
+	#[test]
+	fn only_confirmed_failures_and_interruptions_offer_recovery() {
+		assert!(recovery(Some(Status::Failed)).unwrap().contains("receiving chat"));
+		assert!(recovery(Some(Status::Interrupted)).unwrap().contains("partial results"));
+		for status in [None, Some(Status::Completed), Some(Status::Delivered)] {
+			assert_eq!(recovery(status), None);
+		}
+	}
 
 	#[test]
 	fn frequencies_keep_exact_intervals() {
