@@ -4,6 +4,7 @@
 //! Add --team for linked project work, recent activity and native subagents.
 //! With --team, add --parent-managed to make the subagent read-only or
 //! --native-resume to require a connection before sending a direct follow-up.
+//! Add --accounts for two synthetic profiles and cancellable, in-memory switches.
 //! Add --catalog for example schedules and paginated delivery records.
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
 //! Add --reviews for a two-page saved decision that cannot execute anything.
@@ -13,6 +14,7 @@
 //! Add --fleet with --team to exercise the overview and shared references.
 //! Add --suggestions to return a canned native sample without a model call.
 
+#[path = "workspace/accounts.rs"] mod accounts;
 #[path = "workspace/history.rs"] mod history;
 #[path = "workspace/recovery.rs"] mod recovery;
 #[path = "workspace/reviews.rs"] mod reviews;
@@ -27,12 +29,12 @@ use std::{
 
 use decodex_core::{DecodexClientConfig, DecodexRoot, LocalTrustPolicy};
 use decodex_protocol::{
-	AccountsResult, AgentActionDto, AgentCapabilitiesResult, AgentDispatchStateDto,
-	AgentHistoryResult, AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult,
-	AgentOutputResult, AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto,
-	AgentSnapshotResult, AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage,
-	AgentTimelineResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION,
-	ClientMessage, ClientProfile, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
+	AgentActionDto, AgentCapabilitiesResult, AgentDispatchStateDto, AgentHistoryResult,
+	AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult, AgentOutputResult,
+	AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto, AgentSnapshotResult,
+	AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult,
+	AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION, ClientMessage,
+	ClientProfile, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
 	CommandResultEnvelope, ConversationModel, ConversationReasoningEffort as Effort, Cursor,
 	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId,
 	EntityRevision, InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
@@ -85,6 +87,9 @@ async fn listen(
 	if std::env::args().any(|s| s == "--catalog") {
 		workspace.add_catalog();
 	}
+	if std::env::args().any(|s| s == "--accounts") {
+		workspace.accounts = accounts::Fixture::sample();
+	}
 	let state = Arc::new(Mutex::new(workspace));
 	loop {
 		let stream = match listener.accept().await {
@@ -103,6 +108,20 @@ async fn listen(
 async fn write(socket: &mut Socket, message: ServerMessage) -> Result<()> {
 	socket.send(Message::Text(serde_json::to_string(&message)?.into())).await?;
 	Ok(())
+}
+
+async fn wait_for_update(state: &Mutex<Workspace>, payload: &QueryPayload) {
+	if matches!(payload, QueryPayload::WaitForAgentOutput { after_revision: Some(_), .. }) {
+		tokio::time::sleep(Duration::from_secs(2)).await;
+	}
+	if let QueryPayload::WaitForAccountObservation { after_generation, .. } = payload {
+		for _ in 0..80 {
+			if state.lock().await.accounts.observe() != *after_generation {
+				break;
+			}
+			tokio::time::sleep(Duration::from_millis(250)).await;
+		}
+	}
 }
 
 async fn serve(
@@ -150,12 +169,7 @@ async fn serve(
 		}
 		match serde_json::from_str(frame.to_text()?)? {
 			ClientMessage::Query(query) => {
-				if matches!(
-					query.payload,
-					QueryPayload::WaitForAgentOutput { after_revision: Some(_), .. }
-				) {
-					tokio::time::sleep(Duration::from_secs(2)).await;
-				}
+				wait_for_update(&state, &query.payload).await;
 				let Some(payload) = state.lock().await.query(&id, query.payload) else { break };
 				write(
 					&mut socket,
@@ -169,8 +183,19 @@ async fn serve(
 				.await?;
 			},
 			ClientMessage::Command(command) => {
-				let accepted =
-					state.lock().await.send(command.payload, command.idempotency_key.as_str());
+				let accepted = {
+					let mut guard = state.lock().await;
+					match command.payload {
+						agent @ CommandPayload::Agent { .. } => guard
+							.send(agent, command.idempotency_key.as_str())
+							.map(|work_id| ResultPayload::AgentAccepted { work_id }),
+						other => guard.accounts.accept(
+							other,
+							command.idempotency_key.clone(),
+							command.expected_revision,
+						),
+					}
+				};
 				write(
 					&mut socket,
 					ServerMessage::CommandReceipt(CommandReceipt {
@@ -199,14 +224,17 @@ async fn serve(
 						} else {
 							CommandOutcome::Rejected
 						},
-						entity_revision: accepted.as_ref().map(|_| EntityRevision(1)),
+						entity_revision: accepted.as_ref().map(|p| match p {
+							ResultPayload::DesktopSettingsChanged { settings } => settings.revision,
+							_ => EntityRevision(1),
+						}),
 						error: accepted.is_none().then(|| CommandError::ApplicationUnavailable {
 							message: WireText::new(
 								"This example only supports text messages in idle chats.",
 							)
 							.expect("example error"),
 						}),
-						payload: accepted.map(|work_id| ResultPayload::AgentAccepted { work_id }),
+						payload: accepted,
 					}),
 				)
 				.await?;
@@ -318,6 +346,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	accounts: accounts::Fixture,
 	editing: history::Fixture,
 	reviews: reviews::Fixture,
 	native_ready: bool,
@@ -407,6 +436,7 @@ impl Workspace {
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
 		Self {
+			accounts: accounts::Fixture::default(),
 			editing: history::Fixture::default(),
 			reviews: reviews::Fixture::default(),
 			native_ready: !std::env::args().any(|s| s == "--native-resume"),
@@ -910,10 +940,6 @@ impl Workspace {
 
 	fn catalog_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
-			QueryPayload::ListAccounts => QueryResultPayload::Accounts(AccountsResult::Available {
-				accounts: vec![],
-				routing: None,
-			}),
 			QueryPayload::ListNativeThreads { search, .. } => {
 				let filter = search.map(|q| q.as_str().to_lowercase()).unwrap_or_default();
 				let mut threads = Vec::new();
@@ -995,7 +1021,7 @@ impl Workspace {
 					reasoning_effort: WireText::new("medium").ok(),
 					service_tier: None,
 				}),
-			_ => return None,
+			other => return self.accounts.query(other),
 		})
 	}
 

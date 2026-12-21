@@ -165,12 +165,33 @@ impl Controller {
 		this.reload();
 		this.run(async move {
 			let mut latest = 0;
+			let mut last_change = Instant::now();
 			loop {
 				let client = AccountClient::new(this.profile.get());
-				let observed =
-					background(async move { client.wait_for_observation(latest).await }).await;
+				// Reuse the same long poll. The daemon normally updates every 15 seconds.
+				let refresh = last_change.elapsed() >= Duration::from_secs(30)
+					&& this.state.with_untracked(|state| {
+						!state.accounts.is_empty()
+							&& !state.busy
+							&& !state.needs_refresh()
+							&& crate::menu::activity_visible(!state.expanded.is_empty())
+					});
+				if refresh {
+					last_change = Instant::now();
+				}
+				let observed = background(async move {
+					if refresh {
+						client.request_observation_refresh(latest).await
+					} else {
+						client.wait_for_observation(latest).await
+					}
+				})
+				.await;
 				match observed {
 					Ok(Ok(notification)) => {
+						if notification.generation != latest {
+							last_change = Instant::now();
+						}
 						latest = notification.generation;
 						this.reload();
 					},

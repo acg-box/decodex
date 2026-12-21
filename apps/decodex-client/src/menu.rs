@@ -85,6 +85,15 @@ struct Status {
 	client: Option<Client>,
 }
 
+pub(crate) fn activity_visible(expanded: bool) -> bool {
+	let status = global::<Status>().get_untracked();
+	status.popup.is_some()
+		|| (expanded
+			&& status.client.is_some_and(|client| {
+				client.visible.get_untracked() && crate::settings::accounts_visible(client)
+			}))
+}
+
 fn dismiss() -> bool {
 	let status = global::<Status>();
 	let active = status.get_untracked();
