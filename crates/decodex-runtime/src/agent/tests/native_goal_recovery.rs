@@ -170,7 +170,7 @@ async fn goal_recovery_hydrates_only_exact_active_unloaded_thread() {
 			if request["method"] == "thread/resume" {
 				resumes += 1;
 
-				tests::assert_agent_resume(&request["params"], "opaque thread/1", false, true);
+				tests::assert_agent_resume(&request["params"], "opaque thread/1", false);
 			}
 		}
 

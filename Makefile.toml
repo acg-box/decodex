@@ -102,7 +102,7 @@ args = [
 	"--all-targets",
 	"--workspace",
 	"--exclude",
-	"decodex-gpui",
+	"decodex-client",
 ]
 command = "cargo"
 
@@ -245,16 +245,13 @@ args = [
 ]
 command = "python3"
 
-# Keep test, example, and benchmark coverage without forcing diagnostic test harnesses.
 [tasks.test-rust]
 args = [
 	"nextest",
 	"run",
 	"--locked",
 	"--workspace",
-	"--tests",
-	"--examples",
-	"--benches",
+	"--all-targets",
 	"--all-features",
 ]
 command = "cargo"
@@ -265,12 +262,10 @@ args = [
 	"run",
 	"--locked",
 	"--workspace",
-	"--tests",
-	"--examples",
-	"--benches",
+	"--all-targets",
 	"--all-features",
 	"--exclude",
-	"decodex-gpui",
+	"decodex-client",
 ]
 command = "cargo"
 

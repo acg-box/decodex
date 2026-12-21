@@ -11,6 +11,16 @@ use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, nat
 use decodex_core::work::{ResultSource, WorkCommand, WorkResult};
 
 impl AgentCoordinator {
+	pub(super) async fn agent_directory(&self) -> Result<Vec<Value>, AgentError> {
+		Ok(self
+			.store
+			.persistent_agents()
+			.await?
+			.into_iter()
+			.map(|(id, name)| serde_json::json!({"id":id,"name":name}))
+			.collect())
+	}
+
 	pub(super) async fn work_tool(
 		&mut self,
 		agent: &AgentWorkItem,
@@ -23,12 +33,7 @@ impl AgentCoordinator {
 			}
 
 			let work = args["workId"].as_str().map(str::to_owned);
-			let mut agents = self.store.agents().await?;
-
-			for other in agents.iter_mut().filter(|other| other.id != agent.id) {
-				other.managed_conversation_ids.clear();
-			}
-
+			let agents = self.agent_directory().await?;
 			let portfolio = self.store.agent_work_portfolio(agent.id.clone(), work).await?;
 			let turn = agent
 				.active_turn_id
@@ -45,15 +50,16 @@ impl AgentCoordinator {
 
 		let command: WorkCommand = serde_json::from_value(args["command"].clone())
 			.map_err(|e| AgentError::Invalid(format!("invalid Work command: {e}")))?;
-		let native_prompt = match &command {
-			WorkCommand::PrepareSubagent { contribution } => Some(contribution.native_prompt()),
-			_ => None,
-		};
-		let native_task_name = match &command {
-			WorkCommand::PrepareSubagent { contribution } => Some(contribution.native_task_name()),
-			_ => None,
-		};
 		let command_id = agent::exact(args, "/commandId")?;
+		let mut receipt = serde_json::json!({
+			"recorded":true,
+			"completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."
+		});
+		if let WorkCommand::PrepareSubagent { contribution } = &command {
+			receipt["nativePrompt"] = contribution.native_prompt().into();
+			receipt["nativeTaskName"] = contribution.native_task_name().into();
+			receipt["nativeSpawnInstructions"] = "For a new native helper, use nativeTaskName as task_name and nativePrompt as message. Reuse the existing child for a follow-up. Never respawn for a missing binding.".into();
+		}
 
 		if !self
 			.store
@@ -64,9 +70,7 @@ impl AgentCoordinator {
 			self.store.apply_work_command(agent.id.clone(), command_id, command, false).await?;
 		}
 
-		Ok(
-			serde_json::json!({"recorded":true,"nativePrompt":native_prompt,"nativeTaskName":native_task_name,"nativeSpawnInstructions":"For a new native helper, use nativeTaskName as task_name and nativePrompt as message. Reuse the existing child for a follow-up; never respawn for missing binding.","completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."}),
-		)
+		Ok(receipt)
 	}
 
 	pub(crate) async fn verify_work_command(
@@ -551,7 +555,7 @@ impl AgentCoordinator {
 
 pub(super) fn tools() -> Vec<Value> {
 	vec![
-		serde_json::json!({"type":"function","name":"work_read","description":"Read your Agent identity, delivered inbox, current Works, and the commandContract for work_manage. Before assigning, recovering or assessing, read this current context. Other Agents expose only the bounded contribution and explicitly shared Materials, never their private conversation.","inputSchema":{"type":"object","properties":{"workId":{"type":"string"},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
+		serde_json::json!({"type":"function","name":"work_read","description":"Read Decodex Work, decisions, Agent identity and the work_manage contract for tracked outcomes or collaboration with persistent Agents. Use before assigning, recovering or assessing Work. Ordinary chat and native subagents do not require Work records.","inputSchema":{"type":"object","properties":{"workId":{"type":"string"},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
 		serde_json::json!({"type":"function","name":"work_manage","description":"Apply a Work command. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
 }

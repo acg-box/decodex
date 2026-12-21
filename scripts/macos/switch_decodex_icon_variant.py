@@ -15,9 +15,9 @@ def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def app_pids():
+def app_pids(client):
     listing = subprocess.check_output(["ps", "-axo", "pid=,comm="], text=True)
-    paths = {"/Applications/Decodex.app/Contents/MacOS/decodex-gpui", "/Applications/Decodex.app/Contents/Helpers/decodex"}
+    paths = {client, "/Applications/Decodex.app/Contents/Helpers/decodex"}
     return [(int(parts[0]), parts[1]) for line in listing.splitlines()
             if len(parts := line.strip().split(None, 1)) == 2 and parts[1] in paths]
 
@@ -40,18 +40,23 @@ def main():
     rollback = root / "last-installed.app"
     if rollback.exists():
         raise SystemExit("A previous switch needs recovery: last-installed.app exists")
+    installed_info = plistlib.loads((installed / "Contents/Info.plist").read_bytes())
+    executable = installed_info["CFBundleExecutable"]
+    if installed_info.get("CFBundleIdentifier") != "box.acg.decodex" or Path(executable).name != executable:
+        raise SystemExit("Unexpected installed app identity")
+    client = str(installed / "Contents/MacOS" / executable)
     run("ditto", source, staged)
     run("codesign", "--verify", "--deep", "--strict", staged)
-    for pid, path in app_pids():
-        if path.endswith("/MacOS/decodex-gpui"):
+    for pid, path in app_pids(client):
+        if path == client:
             try:
                 os.kill(pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
     deadline = time.monotonic() + 15
-    while app_pids() and time.monotonic() < deadline:
+    while app_pids(client) and time.monotonic() < deadline:
         time.sleep(0.2)
-    if app_pids():
+    if app_pids(client):
         raise SystemExit(f"Decodex did not close. No app was replaced. Prepared bundle: {staged}")
     installed.rename(rollback)
     try:

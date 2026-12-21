@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Render the native macOS SF Symbols used by the GPUI workspace toolbar.
+// Render the native macOS SF Symbols used by the Decodex workspace toolbar.
 import AppKit
 
 let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "assets/workspace-symbols", isDirectory: true)

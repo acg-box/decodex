@@ -1,0 +1,322 @@
+//! A reply is one selectable document. Keep the text view mounted as its Markdown grows.
+use nsh_base::text_view::{
+	Block, CustomNode, Inline, MarkdownOptions, MarkdownPlugin, MarkdownPlugins, ParseContext,
+	TextViewClasses, TextViewCodeAction, TextViewLinkPressEvent, TextViewPart as Part,
+	TextViewParts, mdast, text_view,
+};
+use nsh_core::{
+	element::desktop::MenuItem,
+	prelude::{
+		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Element, FontWeight, Interactive,
+		IntoElement, IntoReactive, ParentElement, SharedString, Styled, TextSelectionEvent, View,
+		open_url, provide_context, px, reveal_path, rgb, rgba, signal, spawn, stored, text, view,
+		when,
+	},
+};
+
+use crate::Client;
+use decodex_protocol::local_markdown_path;
+
+use crate::settings::{accent, accent_fill, ink, muted};
+
+pub(crate) fn response(value: &str) -> AnyElement {
+	reply(value.to_owned(), || options(false)).into_element()
+}
+
+pub(super) fn live_response(
+	markdown: impl Fn() -> String + 'static,
+	streaming: impl Fn() -> bool + 'static,
+	client: Client,
+) -> AnyElement {
+	let body = reply(move || Some(SharedString::from(markdown())), move || options(streaming()));
+	let Some(source) = client.selected.get_untracked() else { return body.into_element() };
+	let passage = stored(String::new());
+
+	// The outer selectable view owns the native menu. Let NSH retain its standard Copy action.
+	body.selectable(true)
+		.on_text_selection_change(move |selection: &TextSelectionEvent| {
+			if !selection.dragging {
+				passage.with(|value| value.clone_from(&selection.text));
+			}
+		})
+		.selection_menu(vec![MenuItem::new("Ask in side chat").on_select(move || {
+			let selected = client.selected.get_untracked();
+			let text = passage.get();
+
+			if selected.as_deref() == Some(source.as_str()) && !text.trim().is_empty() {
+				client.ask_in_side_chat(text);
+			}
+		})])
+		.into_element()
+}
+
+fn reply(
+	markdown: impl IntoReactive<Option<SharedString>>,
+	mode: impl IntoReactive<MarkdownOptions>,
+) -> View {
+	provide_context(typography());
+	provide_context(MarkdownPlugins::new().with(super::math::ReplyMath).with(ReplyLinks));
+
+	let notice = signal("");
+	let document = text_view()
+		.markdown(markdown.into_reactive())
+		.options(mode.into_reactive())
+		.selectable(true)
+		.classes(TextViewClasses {
+			// The column has a 14 pt gap. Allow 24 pt above a heading and 8 pt below.
+			heading: Some("mt-[10px] first:mt-0 -mb-[6px] last:mb-0".into()),
+			..Default::default()
+		})
+		.code_block_actions(vec![TextViewCodeAction::new("copy").with_label("Copy code")])
+		.on_link_press(move |event: &TextViewLinkPressEvent| {
+			let url = event.url.clone();
+
+			notice.set("");
+			spawn(async move {
+				if external(&url) {
+					if !open_url(url.to_string()).await {
+						notice.set("The link could not open. Right-click to copy its address.");
+					}
+				} else if let Some(path) = local_markdown_path(&url) {
+					if reveal_path(path).await.is_err() {
+						notice.set("Finder could not locate this file. Check the path.");
+					}
+				} else {
+					notice.set("This link cannot open here. Right-click to copy its address.");
+				}
+			});
+		});
+
+	view().w_full().min_w_0().child(document).child(when(
+		move || !notice.get().is_empty(),
+		move || {
+			text(move || notice.get())
+				.role(AccessibilityRole::Alert)
+				.mt(px(4.))
+				.text_size(px(12.))
+				.text_color(rgb(muted()))
+		},
+	))
+}
+
+fn options(streaming: bool) -> MarkdownOptions {
+	// Render raw HTML literally. Image labels are safe to display without a network request.
+	MarkdownOptions { math: true, html: false, images: false, streaming, ..Default::default() }
+}
+
+fn external(url: &str) -> bool {
+	url.starts_with("https://") || url.starts_with("http://") || url.starts_with("codex://threads/")
+}
+
+/// Preserve a clickable local illustration while remote and reference images stay plain text.
+/// NSH gives an enclosing link priority over the thumbnail's own destination.
+struct ReplyLinks;
+
+impl MarkdownPlugin for ReplyLinks {
+	fn name(&self) -> &'static str {
+		"Decodex replies"
+	}
+
+	fn block(&self, node: &mdast::Node, cx: &mut ParseContext<'_>) -> Option<Block> {
+		let mdast::Node::Code(code) = node else { return None };
+		if !code.lang.as_deref()?.split(',').next()?.eq_ignore_ascii_case("mermaid") {
+			return None;
+		}
+		// Keep an unfinished fence as selectable code while more lines are arriving.
+		let source = cx.node_source(node)?;
+		let mut lines = source.lines();
+		let first = lines.next()?.trim_start();
+		let marker = first.chars().next()?;
+		let count = first.chars().take_while(|&ch| ch == marker).count();
+		let last = lines.next_back()?.trim_matches([' ', '\t']);
+		if count < 3
+			|| !matches!(marker, '`' | '~')
+			|| last.len() < count
+			|| !last.chars().all(|ch| ch == marker)
+		{
+			return None;
+		}
+		Some(Block::Custom(CustomNode::new("mermaid").with_text(code.value.clone())))
+	}
+
+	fn render(&self, node: &CustomNode) -> Option<AnyElement> {
+		(node.name == "mermaid").then(|| super::mermaid::diagram(&node.text).into_element())
+	}
+
+	fn inline(&self, node: &mdast::Node, cx: &mut ParseContext<'_>) -> Option<Inline> {
+		match node {
+			mdast::Node::Image(image) => {
+				let path = local_markdown_path(&image.url)?;
+				let label = if image.alt.is_empty() {
+					path.file_name()?.to_string_lossy().into_owned()
+				} else {
+					image.alt.clone()
+				};
+
+				Some(Inline::Link {
+					url: image.url.clone(),
+					title: image.title.clone(),
+					content: vec![Inline::text(label)],
+				})
+			},
+			mdast::Node::Link(link)
+				if !external(&link.url) && local_markdown_path(&link.url).is_none() =>
+			{
+				let label =
+					cx.inlines(&link.children).iter().map(Inline::plain_text).collect::<String>();
+
+				Some(Inline::text(label))
+			},
+			_ => None,
+		}
+	}
+}
+
+fn typography() -> TextViewParts {
+	TextViewParts::new()
+		.part(Part::Root, |s| {
+			s.min_w_0().gap(px(14.)).text_size(px(12.5)).line_height(px(20.)).text_color(rgb(ink()))
+		})
+		.part(Part::Heading, |s| {
+			s.font_weight(FontWeight::SEMIBOLD)
+				.letter_spacing(px(0.))
+				.text_size(px(12.5))
+				.line_height(px(20.))
+		})
+		.part(Part::Heading1, |s| s.text_size(px(20.)).line_height(px(27.)))
+		.part(Part::Heading2, |s| s.text_size(px(16.)).line_height(px(23.)))
+		.part(Part::Heading3, |s| s.text_size(px(14.)))
+		.part(Part::Strong, |s| s.font_weight(FontWeight::MEDIUM))
+		.part(Part::Link, |s| s.text_color(rgb(accent())).no_underline().cursor_pointer())
+		.part(Part::ListMarker, |s| s.text_color(rgb(muted())).line_height(px(20.)))
+		.part(Part::Blockquote, |s| {
+			s.ps(px(13.))
+				.py(px(2.))
+				.border_s(px(3.))
+				.border_color(rgba(accent_fill(110)))
+				.text_color(rgb(muted()))
+		})
+		.part(Part::Code, |s| {
+			s.font_family(crate::settings::code_font_family())
+				.text_size(px(crate::settings::code_font_size()))
+				.bg(rgba((muted() << 8) | ((255_f32 * 0.1) as u32)))
+		})
+		.part(Part::CodeBlock, |s| {
+			s.rounded(px(9.))
+				.border_color(rgba((muted() << 8) | ((255_f32 * 0.19) as u32)))
+				.bg(AdaptiveColor::rgb(0xf0f2f6, 0x181e29))
+				.text_size(px(crate::settings::code_font_size()))
+				.line_height(px((crate::settings::code_font_size() * 1.5).max(20.)))
+		})
+		.part(Part::CodeBlockCode, |s| {
+			s.font_family(crate::settings::code_font_family()).px(px(12.)).py(px(10.))
+		})
+		.part(Part::TableCell, |s| {
+			s.px(px(9.))
+				.py(px(6.))
+				.text_size(px(12.5))
+				.line_height(px(19.))
+				.border_color(rgba((muted() << 8) | ((255_f32 * 0.16) as u32)))
+		})
+		.part(Part::TableHeaderCell, |s| {
+			s.text_color(rgb(ink()))
+				.font_weight(FontWeight::SEMIBOLD)
+				.bg(rgba((muted() << 8) | ((255_f32 * 0.09) as u32)))
+		})
+		.part(Part::Rule, |s| {
+			s.my(px(2.)).border_color(rgba((muted() << 8) | ((255_f32 * 0.22) as u32)))
+		})
+}
+
+#[cfg(test)]
+mod tests {
+	use nsh_base::text_view::{Block, Inline, MarkdownStream, Parser};
+
+	use super::{ReplyLinks, options};
+
+	fn parser(streaming: bool) -> Parser {
+		Parser::new()
+			.options(options(streaming))
+			.plugin(super::super::math::ReplyMath)
+			.plugin(ReplyLinks)
+	}
+
+	#[test]
+	fn a_streaming_diagram_remains_code_until_the_fence_closes() {
+		let mut reply = MarkdownStream::new(parser(true));
+		let source = "Dates\n\n```mermaid\nflowchart LR\nA --> B\n";
+		assert!(matches!(&reply.update(source).blocks[1], Block::CodeBlock(_)));
+		let complete = format!("{source}```\n\nMore");
+		let result = reply.update(complete.clone());
+		assert!(
+			matches!(&result.blocks[1],Block::Custom(block) if block.name=="mermaid" && block.text=="flowchart LR\nA --> B")
+		);
+		assert_eq!(result, parser(false).markdown(&complete));
+		assert!(matches!(
+			&parser(false).markdown("~~~~mermaid\nA\n~~~").blocks[0],
+			Block::CodeBlock(_)
+		));
+	}
+
+	#[test]
+	fn native_math_survives_streaming_and_keeps_code_literal() {
+		let source = "Travel $x^2$.\n\n$$\ny^2\n$$\n\n`$x^2$`";
+		let doc = parser(false).markdown(source);
+		assert!(
+			matches!(&doc.blocks[0], Block::Paragraph{content,..} if content.iter().any(|part|matches!(part,Inline::Math{tex} if tex=="x^2")))
+		);
+		assert!(matches!(&doc.blocks[1], Block::Math{tex} if tex=="y^2"));
+		assert!(
+			matches!(&doc.blocks[2], Block::Paragraph{content,..} if content[0].plain_text()=="$x^2$")
+		);
+		assert_eq!(doc, parser(true).markdown(source));
+	}
+
+	#[test]
+	fn a_streaming_link_and_code_keep_their_text_when_the_answer_is_saved() {
+		let mut reply = MarkdownStream::new(parser(true));
+		let partial = reply.update("See [the itinerary](https://exa");
+
+		assert_eq!(partial.plain_text(), "See the itinerary");
+
+		let complete =
+			"See [the itinerary](https://example.com/trip)\n\n```text\n09:30 **Train**\n```\n";
+		let document = reply.update(complete);
+
+		assert_eq!(document, parser(false).markdown(complete));
+		assert!(
+			matches!(&document.blocks[1], Block::CodeBlock(code) if code.code == "09:30 **Train**")
+		);
+	}
+
+	#[test]
+	fn images_never_load_and_the_outer_link_owns_a_thumbnail() {
+		let doc = parser(false).markdown(
+			"![Map](https://example.com/map.png)\n\n![](/tmp/Route%20A.png)\n\n[![Plan](/tmp/Plan.png)](https://example.com/plan)",
+		);
+		let single = |index: usize| {
+			let Block::Paragraph { content, .. } = &doc.blocks[index] else { panic!("paragraph") };
+			let [item] = content.as_slice() else { panic!("one label") };
+
+			item
+		};
+
+		assert!(matches!(single(0), Inline::Text { text } if text == "Map"));
+		assert!(matches!(single(1), Inline::Link { url, .. } if url == "/tmp/Route%20A.png"));
+		assert_eq!(single(1).plain_text(), "Route A.png");
+		assert!(matches!(single(2), Inline::Link { url, content, .. }
+			if url == "https://example.com/plan" && content == &[Inline::text("Plan")]));
+	}
+
+	#[test]
+	fn html_and_unsupported_links_are_literal_reading_content() {
+		let doc = parser(false)
+			.markdown("<b>Route</b> [notes](javascript:alert)\n\n`https://example.com`");
+
+		assert_eq!(doc.plain_text(), "<b>Route</b> notes\n\nhttps://example.com");
+		assert!(matches!(&doc.blocks[0], Block::Paragraph { content, .. }
+			if content.iter().all(|item| matches!(item, Inline::Text { .. }))));
+		assert!(matches!(&doc.blocks[1], Block::Paragraph { content, .. }
+			if matches!(content.as_slice(), [Inline::Code { .. }])));
+	}
+}

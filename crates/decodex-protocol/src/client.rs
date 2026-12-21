@@ -3603,6 +3603,29 @@ impl AccountClient {
 		Self { transport: ResetCardClient::new(profile) }
 	}
 
+	/// Read the service-owned preference for automatic weekly quota activation.
+	pub async fn desktop_settings(&self) -> Result<crate::DesktopSettingsResult, ClientFailure> {
+		self.transport.require_local_profile()?;
+
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport
+				.query_inner("decodex-desktop-settings", QueryPayload::GetDesktopSettings),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
+		close_one_shot_socket(completed.socket).await;
+
+		match completed.value {
+			QueryResultPayload::DesktopSettings(crate::DesktopSettingsResult::Available(
+				settings,
+			)) if !settings.is_valid() => Err(ClientFailure::ProtocolMalformed),
+			QueryResultPayload::DesktopSettings(result) => Ok(result),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read the canonical account skeleton and routing controls.
 	pub async fn list(&self) -> Result<AccountsResult, ClientFailure> {
 		self.transport.require_local_profile()?;
@@ -3921,10 +3944,16 @@ impl AccountClient {
 	) -> Result<AccountCommandResponse, ClientFailure> {
 		self.transport.require_local_profile()?;
 
+		if matches!(&payload, CommandPayload::SetDesktopSettings { .. })
+			&& expected_revision.is_none_or(|revision| revision.0 == 0)
+		{
+			return Err(ClientFailure::ProtocolMalformed);
+		}
 		if !matches!(
 			&payload,
 			CommandPayload::EnrollAccountFromSharedCodex { .. }
 				| CommandPayload::ImportAccountCredentialFile { .. }
+				| CommandPayload::SetDesktopSettings { .. }
 				| CommandPayload::SetAccountEnabled { .. }
 				| CommandPayload::LogoutAccount { .. }
 				| CommandPayload::SwitchCodexAccount { .. }
@@ -4235,6 +4264,13 @@ fn account_result_matches(
 
 	match (command, result) {
 		(
+			CommandPayload::SetDesktopSettings { auto_activate_quota },
+			ResultPayload::DesktopSettingsChanged { settings },
+		) =>
+			settings.is_valid()
+				&& settings.revision == entity_revision
+				&& settings.auto_activate_quota == *auto_activate_quota,
+		(
 			CommandPayload::EnrollAccountFromSharedCodex { account_id, .. },
 			ResultPayload::AccountChanged { account },
 		)
@@ -4492,6 +4528,21 @@ mod tests {
 	use decodex_core::{DecodexRoot, LocalTrustPolicy, ServerIdentity};
 
 	const SERVER_ID: &str = "018f0f9e-7b6e-4a31-8f4c-1d2e3f405162";
+
+	#[test]
+	fn weekly_activation_receipt_matches_the_requested_value_and_revision() {
+		let command = crate::CommandPayload::SetDesktopSettings { auto_activate_quota: true };
+		let result = |enabled| ResultPayload::DesktopSettingsChanged {
+			settings: crate::DesktopSettingsDto {
+				auto_activate_quota: enabled,
+				revision: EntityRevision(3),
+			},
+		};
+
+		assert!(super::account_result_matches(&command, EntityRevision(3), &result(true)));
+		assert!(!super::account_result_matches(&command, EntityRevision(2), &result(true)));
+		assert!(!super::account_result_matches(&command, EntityRevision(3), &result(false)));
+	}
 
 	fn typed(message: ServerMessage) -> Message {
 		Message::Text(serde_json::to_string(&message).expect("test operation must succeed").into())

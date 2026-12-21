@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 
 
-NATIVE_MATERIAL_ABI_VERSION = 2
 VOICE_MEDIA_ABI_VERSION = 4
 
 
@@ -101,9 +100,6 @@ def verify(
 		or app_info.get("DecodexBuildDirty") != identity["dirty"]
 	):
 		raise ContractError("application and service build identities differ")
-	material_abi = exported_u32(native_library_path, "decodex_native_material_abi_version")
-	if material_abi != NATIVE_MATERIAL_ABI_VERSION:
-		raise ContractError("material ABI does not match the app")
 	if exported_u32(native_library_path, "decodex_voice_media_abi_version") != VOICE_MEDIA_ABI_VERSION:
 		raise ContractError("voice media ABI does not match the app")
 

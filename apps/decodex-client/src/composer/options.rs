@@ -1,0 +1,867 @@
+//! Model and permission observations are scoped to the selected service, thread and folder.
+use std::{cmp::Reverse, env, rc::Rc, time::Duration};
+
+use decodex_protocol::{
+	AgentActionDto, AgentCapabilitiesResult, AgentClient, AgentExecutionOverrides, AgentModelDto,
+	AgentModelSettingsResult, AgentPermissionState, AgentSnapshotDto, AssistantCommand,
+	AssistantSpeedScope, ConversationModel, ConversationReasoningEffort,
+	ConversationWorkingDirectory, EntityId, InitialExecutionDefaults, InitialModelCatalogRequest,
+	InitialModelCatalogResult, ModelCatalogPurpose, PermissionMode, ServiceTier, WireText,
+};
+use nsh_base::{SliderValue, slider};
+use nsh_core::prelude::{
+	Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo, ParentElement,
+	SharedString, Signal, Styled, View, computed, dynamic, effect, measure_text, px, rgb, rgba,
+	scroll, signal, spawn, text, timer, view, window,
+};
+
+use super::{
+	Client, Menu, accent, button, creation_defaults, hint, icon, ink, muted, popup, row, separator,
+};
+
+#[derive(Clone, Copy)]
+pub(super) struct State {
+	catalog: Signal<Rc<Catalog>>,
+	permissions: Signal<Option<Rc<AgentPermissionState>>>,
+	review: Signal<u64>,
+	refresh: Signal<u64>,
+}
+
+impl State {
+	pub(super) fn new() -> Self {
+		Self {
+			catalog: signal(Rc::new(Catalog::default())),
+			permissions: signal(None),
+			review: signal(0),
+			refresh: signal(0),
+		}
+	}
+
+	pub(super) fn refresh_settings(self) {
+		self.refresh.update(|revision| *revision += 1);
+	}
+
+	pub(super) fn review(self) {
+		self.review.update(|revision| *revision += 1);
+	}
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Catalog {
+	initial: bool,
+	models: Vec<AgentModelDto>,
+	settings: InitialExecutionDefaults,
+}
+
+#[derive(Clone, PartialEq)]
+struct Source {
+	work: Option<String>,
+	thread: Option<String>,
+	runtime: Option<EntityId>,
+	initial: Option<InitialModelCatalogRequest>,
+}
+
+pub(super) fn initial_request(client: Client) -> Option<InitialModelCatalogRequest> {
+	let project_id = client.project.get();
+	let snapshot = client.snapshot.get()?;
+	let project = snapshot.projects.iter().find(|project| Some(&project.id) == project_id.as_ref());
+	let directory = client
+		.composer
+		.cwd
+		.get()
+		.or_else(|| project.map(|project| project.directory.clone()))
+		.or_else(|| env::var("HOME").ok())?;
+	Some(InitialModelCatalogRequest {
+		working_directory: ConversationWorkingDirectory::new(directory).ok()?,
+		purpose: ModelCatalogPurpose::Agent,
+		account_id: None,
+	})
+}
+
+fn source(client: Client) -> Option<Source> {
+	let snapshot = client.snapshot.get()?;
+	let work = client.selected.get();
+	let thread = if let Some(id) = &work {
+		snapshot.work_items.iter().find(|item| &item.id == id)?.codex_thread_id.clone()
+	} else {
+		None
+	};
+	let initial = if thread.is_none() { Some(initial_request(client)?) } else { None };
+	Some(Source { work, thread, runtime: snapshot.runtime_source.clone(), initial })
+}
+
+pub(super) fn observe(client: Client) {
+	let state = client.composer.options;
+	let context = computed(move || source(client));
+	// A new source cancels its predecessor's task. Unrelated snapshot refreshes retain the
+	// existing editor, catalog and native observations.
+	effect(move || {
+		context.get();
+		state.catalog.set(Rc::new(Catalog::default()));
+	});
+	effect(move || {
+		let selected = context.get();
+		let refresh = state.refresh.get();
+		let (Some(profile), Some(selected)) = (client.profile.get(), selected) else { return };
+		spawn(async move {
+			loop {
+				let source = selected.clone();
+				let service = AgentClient::new(profile.clone());
+				let remembered = if source.initial.is_some() {
+					creation_defaults::recent()
+				} else {
+					InitialExecutionDefaults::default()
+				};
+				let result =
+					crate::background(
+						async move { read_catalog(service, source, remembered).await },
+					)
+					.await;
+				if context.get() != Some(selected.clone()) || refresh != state.refresh.get() {
+					return;
+				}
+				let mut catalog = result.ok().flatten().unwrap_or_default();
+				if catalog.settings.model.is_none() {
+					catalog.settings = state.catalog.get().settings.clone();
+				}
+				let available = !catalog.models.is_empty();
+				state.catalog.set(Rc::new(catalog));
+				if !available && client.composer.menu.get() == Some(Menu::Model) {
+					client.composer.menu.set(None);
+				}
+				timer(Duration::from_secs(if available { 60 } else { 2 })).await;
+			}
+		});
+	});
+	let dispatch = computed(move || {
+		let id = client.selected.get()?;
+		let snapshot = client.snapshot.get()?;
+		let work = snapshot.work_items.iter().find(|work| work.id == id)?;
+		Some((work.dispatch_state, work.active_turn_id.clone()))
+	});
+	effect(move || {
+		let revision = state.review.get();
+		let status = dispatch.get();
+		let selected = context.get();
+		state.permissions.set(None);
+		if client.busy.get() {
+			return;
+		}
+		let Some(Source { work: Some(work), thread, .. }) = selected.as_ref() else { return };
+		let Some(thread) = thread.clone() else {
+			state.permissions.set(Some(Rc::new(AgentPermissionState::NotConnected)));
+			return;
+		};
+		let (Some(profile), Ok(work_id)) = (client.profile.get(), EntityId::new(work.clone()))
+		else {
+			return;
+		};
+		spawn(async move {
+			let result = crate::background(async move {
+				AgentClient::new(profile)
+					.permission_profiles(work_id.clone())
+					.await
+					.ok()
+					.filter(|state| permission_matches(state, &work_id, &thread))
+			})
+			.await;
+			if context.get() == selected
+				&& revision == state.review.get()
+				&& dispatch.get() == status
+			{
+				state.permissions.set(Some(Rc::new(
+					result.ok().flatten().unwrap_or(AgentPermissionState::Unavailable),
+				)));
+			}
+		});
+	});
+}
+
+async fn read_catalog(
+	service: AgentClient,
+	source: Source,
+	remembered: InitialExecutionDefaults,
+) -> Option<Catalog> {
+	let initial = source.initial.is_some();
+	let (mut models, settings) = if let Some(request) = source.initial {
+		let directory = request.working_directory.clone();
+		let InitialModelCatalogResult::Available {
+			defaults,
+			models,
+			account_revision,
+			working_directory,
+			..
+		} = service.initial_model_catalog(request).await.ok()?
+		else {
+			return None;
+		};
+		if working_directory != directory || account_revision <= 0 {
+			return None;
+		}
+		let settings = defaults.map_or_else(InitialExecutionDefaults::default, |defaults| {
+			creation_defaults::resolve(
+				&defaults,
+				&Default::default(),
+				InitialExecutionDefaults::default(),
+				&models,
+				&remembered,
+			)
+		});
+		(models, settings)
+	} else {
+		let id = EntityId::new(source.work?).ok()?;
+		let mut settings = InitialExecutionDefaults::default();
+		if let Ok(AgentModelSettingsResult::Available {
+			work_id,
+			thread_id,
+			model,
+			reasoning_effort,
+			service_tier,
+			..
+		}) = service.model_settings(id.clone()).await
+		{
+			if work_id != id || Some(thread_id.as_str()) != source.thread.as_deref() {
+				return None;
+			}
+			settings.model = model.and_then(|value| ConversationModel::new(value.as_str()).ok());
+			settings.reasoning_effort = reasoning_effort
+				.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok());
+			settings.service_tier = service_tier
+				.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
+				.or_else(|| Some(ServiceTier::standard()));
+		}
+		let models = match service.capabilities().await {
+			Ok(AgentCapabilitiesResult::Available { models, .. }) => models,
+			_ => vec![],
+		};
+		(models, settings)
+	};
+	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
+	Some(Catalog { initial, models, settings })
+}
+
+fn version(model: &str) -> Vec<u32> {
+	model
+		.strip_prefix("gpt-")
+		.unwrap_or_default()
+		.split('-')
+		.next()
+		.unwrap_or_default()
+		.split('.')
+		.map_while(|number| number.parse().ok())
+		.collect()
+}
+
+fn model(client: Client) -> Option<ConversationModel> {
+	client
+		.composer
+		.execution
+		.get()
+		.model
+		.or_else(|| client.composer.options.catalog.get().settings.model.clone())
+}
+
+fn selected_model(client: Client) -> Option<AgentModelDto> {
+	let id = model(client)?;
+	client
+		.composer
+		.options
+		.catalog
+		.with(|catalog| catalog.models.iter().find(|model| model.model == id).cloned())
+}
+
+fn effort(client: Client) -> Option<ConversationReasoningEffort> {
+	let selected = client
+		.composer
+		.execution
+		.get()
+		.reasoning_effort
+		.or_else(|| client.composer.options.catalog.get().settings.reasoning_effort.clone());
+	let Some(model) = selected_model(client) else { return selected };
+	selected.filter(|level| model.efforts.contains(level)).or(model.default_effort)
+}
+
+fn effort_label(level: &ConversationReasoningEffort) -> String {
+	match level {
+		ConversationReasoningEffort::XHigh => "XHigh".into(),
+		ConversationReasoningEffort::Custom(_) => level.as_str().into(),
+		_ => format!("{level:?}"),
+	}
+}
+
+fn choose_model(client: Client, model: &AgentModelDto) {
+	let level = effort(client)
+		.filter(|effort| model.efforts.contains(effort))
+		.or_else(|| model.default_effort.clone());
+	client.composer.execution.update(|choice| {
+		choice.model = Some(model.model.clone());
+		choice.reasoning_effort = level;
+	});
+}
+
+fn speed_target(snapshot: &AgentSnapshotDto, id: &str) -> bool {
+	!snapshot.archived_work_ids.contains(id)
+		&& !snapshot.assistant.temporary_side_chat_ids.iter().any(|chat| chat == id)
+		&& snapshot.agents.iter().any(|agent| agent.id == id)
+}
+
+fn manual_speed(client: Client) -> Option<View> {
+	let snapshot = client.snapshot.get()?;
+	let id = client.selected.get()?;
+	if !speed_target(&snapshot, &id) {
+		return None;
+	}
+	let owner = snapshot.assistant.agent_id.clone()?;
+	let locked = snapshot.assistant.manual_speed_agents.contains(&id);
+	let ready = client.connected.get()
+		&& !client.busy.get()
+		&& (locked || selected_model(client).is_some());
+	Some(
+		row("Choose speed myself", locked, move || {
+			let Some(current) = client.snapshot.get() else { return };
+			if current.assistant.agent_id.as_ref() != Some(&owner)
+				|| client.selected.get().as_ref() != Some(&id)
+				|| current.assistant.manual_speed_agents.contains(&id) != locked
+				|| !speed_target(&current, &id)
+				|| !ready
+			{
+				return;
+			}
+			if let Ok(agent_id) = EntityId::new(&owner) {
+				client.action(AgentActionDto::ManageAssistant {
+					agent_id,
+					command: AssistantCommand::SetManualSpeed {
+						agent_id: id.clone(),
+						enabled: !locked,
+					},
+				});
+			}
+		})
+		.disabled(!ready),
+	)
+}
+
+fn assistant_speed(client: Client, model: &AgentModelDto) -> Option<ServiceTier> {
+	let snapshot = client.snapshot.get()?;
+	let id = client.selected.get()?;
+	if !speed_target(&snapshot, &id) {
+		return None;
+	}
+	let policy = snapshot.assistant.speed_policy.as_ref()?;
+	let applies = match &policy.grant.scope {
+		AssistantSpeedScope::All => true,
+		AssistantSpeedScope::Agent { agent_id } => agent_id == &id,
+		AssistantSpeedScope::Project { project_id } => snapshot
+			.projects
+			.iter()
+			.any(|project| &project.id == project_id && project.agent_ids.contains(&id)),
+	};
+	if !applies || snapshot.assistant.manual_speed_agents.contains(&id) {
+		return None;
+	}
+	let speed = ServiceTier::new(policy.tier?.service_tier()).ok()?;
+	(speed == ServiceTier::standard()
+		|| model.service_tiers.iter().any(|available| available.id == speed))
+	.then_some(speed)
+}
+
+fn speed(client: Client) -> (ServiceTier, &'static str) {
+	if let Some(speed) = client.composer.execution.get().service_tier {
+		return (speed, "This message");
+	}
+	if let Some(speed) = selected_model(client).and_then(|model| assistant_speed(client, &model)) {
+		return (speed, "Assistant");
+	}
+	let current = client.composer.options.catalog.get().settings.service_tier.clone();
+	let label = if client.selected.get().is_some() && current.is_some() {
+		"Conversation setting"
+	} else {
+		"Default"
+	};
+	(current.unwrap_or_else(ServiceTier::standard), label)
+}
+
+fn speed_label(id: &str) -> &str {
+	match id {
+		"default" => "Standard",
+		"priority" => "Fast",
+		"ultrafast" => "Ultrafast",
+		_ => id,
+	}
+}
+
+pub(super) fn remember(client: Client) {
+	let Some(model) = selected_model(client) else { return };
+	let tier = client
+		.composer
+		.execution
+		.get()
+		.service_tier
+		.or_else(|| client.composer.options.catalog.get().settings.service_tier.clone())
+		.unwrap_or_else(ServiceTier::standard);
+	creation_defaults::remember(InitialExecutionDefaults {
+		model: Some(model.model.clone()),
+		reasoning_effort: effort(client),
+		service_tier: Some(model.effective_service_tier(&tier)),
+	});
+}
+
+pub(super) fn execution(client: Client) -> AgentExecutionOverrides {
+	let mut choice = client.composer.execution.get();
+	if let Some(model) = selected_model(client) {
+		let requested = speed(client).0;
+		let effective = model.effective_service_tier(&requested);
+		if client.composer.options.catalog.get().initial {
+			// Carry this draft's resolved settings into native creation, never into a resumed
+			// thread.
+			choice.model = Some(model.model);
+			choice.reasoning_effort = effort(client);
+			choice.service_tier = Some(effective);
+		} else if effective != requested {
+			choice.service_tier = Some(effective);
+		}
+	}
+	choice
+}
+
+fn model_label(client: Client) -> String {
+	selected_model(client)
+		.map(|model| model.name)
+		.or_else(|| model(client).map(|model| model.as_str().into()))
+		.unwrap_or_else(|| "-".into())
+}
+
+pub(super) fn model_width(client: Client) -> f32 {
+	let name = measure_text("12.5px system-ui", &model_label(client)).0.min(180.);
+	let effort = effort(client)
+		.map_or(0., |level| 6. + measure_text("12.5px system-ui", &effort_label(&level)).0);
+	let symbol =
+		if matches!(speed(client).0.as_str(), "priority" | "ultrafast") { 18. } else { 0. };
+	(8. + symbol + name + effort).clamp(24., 220.)
+}
+
+pub(super) fn model_button(client: Client, compact: Memo<bool>) -> impl IntoElement {
+	let available = move || !client.composer.options.catalog.get().models.is_empty();
+	let trigger = button("Model and reasoning for the next turn")
+		.test_id("composer-model")
+		.h(px(28.))
+		.min_w(px(24.))
+		.max_w(px(220.))
+		.px(px(4.))
+		.gap(px(6.))
+		.disabled(move || !available())
+		.opacity(move || if available() { 1.0f32 } else { 0.35f32 })
+		.label(move || format!("Model and reasoning: {}", model_label(client)))
+		.child(dynamic(move || {
+			if compact.get() {
+				return icon("settings", 16., muted());
+			}
+			let name = model_label(client);
+			let (tier, _) = speed(client);
+			let symbol = match tier.as_str() {
+				"priority" => Some("fast"),
+				"ultrafast" => Some("ultrafast"),
+				_ => None,
+			};
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(2.))
+				.min_w(px(0.))
+				.children(symbol.map(|name| icon(name, 14., accent())))
+				.child(
+					text(name)
+						.text_size(px(12.5))
+						.text_color(rgb(ink()))
+						.max_w(px(180.))
+						.truncate(),
+				)
+				.children(effort(client).filter(|_| available()).map(|level| {
+					text(effort_label(&level)).ml(px(4.)).text_size(px(12.5)).text_color(rgb(ink()))
+				}))
+				.into_element()
+		}));
+	popup(client, Menu::Model, trigger)
+}
+
+fn line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
+	view()
+		.flex_row()
+		.items_center()
+		.h(px(28.))
+		.justify_between()
+		.px(px(8.))
+		.child(text(label).text_size(px(12.)).text_color(rgb(muted())))
+		.child(text(value).text_size(px(12.)).text_color(rgb(ink())))
+}
+
+pub(super) fn model_menu(client: Client) -> impl IntoElement {
+	let selected = computed(move || model(client));
+	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(
+		view()
+			.test_id("model-options")
+			.gap(px(2.))
+			.child(scroll().max_h(px(240.)).child(dynamic(move || {
+				let models = client.composer.options.catalog.get();
+				let chosen = selected.get();
+				view().gap(px(2.)).children(models.models.iter().map(|entry| {
+					let checked = Some(&entry.model) == chosen.as_ref();
+					let name = match entry.specialty.as_deref() {
+						Some("cyber") => format!("{} (Cybersecurity)", entry.name),
+						Some(specialty) => format!("{} ({specialty})", entry.name),
+						None => entry.name.clone(),
+					};
+					let model = entry.clone();
+					row(name, checked, move || choose_model(client, &model))
+				}))
+			})))
+			.child(separator())
+			.child(dynamic(move || {
+				let (requested, source) = speed(client);
+				let model = selected_model(client);
+				let effective = model.as_ref().map_or_else(
+					|| requested.clone(),
+					|model| model.effective_service_tier(&requested),
+				);
+				let mut tiers = vec![ServiceTier::standard()];
+				if let Some(model) = model {
+					for tier in model.service_tiers {
+						if !tiers.contains(&tier.id) {
+							tiers.push(tier.id);
+						}
+					}
+				}
+				view()
+					.child(line("Speed", speed_label(effective.as_str()).to_owned()))
+					.child(view().flex_row().flex_wrap().gap(px(2.)).px(px(6.)).children(
+						tiers.into_iter().map(|tier| {
+							let label = speed_label(tier.as_str()).to_owned();
+							button(label.clone())
+								.px(px(6.))
+								.h(px(26.))
+								.rounded(px(6.))
+								.when(tier == requested, |choice| choice.bg(rgba(0x8090ab33)))
+								.on_press(move || {
+									client
+										.composer
+										.execution
+										.update(|choice| choice.service_tier = Some(tier.clone()))
+								})
+								.child(text(label).text_size(px(12.)).text_color(rgb(ink())))
+						}),
+					))
+					.child(line("Source", source))
+					.children(manual_speed(client))
+					.when(requested != effective, |menu| {
+						menu.child(note(format!(
+							"{} unavailable. Using {}.",
+							speed_label(requested.as_str()),
+							speed_label(effective.as_str())
+						)))
+					})
+			}))
+			.child(dynamic(move || {
+				let model = selected.get()?;
+				let catalog = client.composer.options.catalog.get();
+				let levels =
+					catalog.models.iter().find(|entry| entry.model == model)?.efforts.clone();
+				Some(reasoning(client, levels))
+			})),
+	)
+}
+
+fn reasoning(client: Client, levels: Vec<ConversationReasoningEffort>) -> View {
+	let value = levels.clone();
+	let label =
+		move || effort(client).as_ref().map(effort_label).unwrap_or_else(|| "Not reported".into());
+	view().child(separator()).child(line("Reasoning", label)).when(!levels.is_empty(), |group| {
+		group.child(
+			view().px(px(14.)).py(px(2.)).child(
+				slider()
+					.accessibility_label(move || Some(format!("Reasoning: {}", label()).into()))
+					.min(0.)
+					.max((levels.len() - 1) as f64)
+					.step(1.)
+					.value(move || {
+						Some(SliderValue::Single(
+							value
+								.iter()
+								.position(|level| Some(level) == effort(client).as_ref())
+								.unwrap_or(0) as f64,
+						))
+					})
+					.on_change(move |next: &SliderValue| {
+						if let Some(level) = levels.get(next.start() as usize) {
+							client
+								.composer
+								.execution
+								.update(|choice| choice.reasoning_effort = Some(level.clone()));
+						}
+					}),
+			),
+		)
+	})
+}
+
+fn note(message: impl Into<String>) -> impl IntoElement {
+	text(message.into())
+		.px(px(8.))
+		.py(px(4.))
+		.text_size(px(11.))
+		.line_height(px(16.))
+		.text_color(rgb(muted()))
+}
+
+fn permission_matches(review: &AgentPermissionState, work: &EntityId, thread: &str) -> bool {
+	!matches!(review, AgentPermissionState::Available { work_id, thread_id, .. } if work_id != work || thread_id.as_str() != thread)
+}
+
+fn current_permission(client: Client) -> Option<PermissionMode> {
+	client.composer.execution.get().permission_mode.or_else(|| {
+		if client.selected.get().is_none() {
+			Some(crate::settings::permissions())
+		} else if let Some(AgentPermissionState::Available { mode, .. }) =
+			client.composer.options.permissions.get().as_deref()
+		{
+			*mode
+		} else {
+			None
+		}
+	})
+}
+
+fn shield(mode: PermissionMode) -> &'static str {
+	match mode {
+		PermissionMode::AskForApproval => "shield",
+		PermissionMode::ApproveForMe => "shield-check",
+		PermissionMode::FullAccess => "shield-slash",
+		PermissionMode::ReadOnly => "shield-lock",
+	}
+}
+
+pub(super) fn permission_button(client: Client) -> impl IntoElement {
+	let label = move || {
+		current_permission(client).map_or_else(
+			|| "Permissions for this Agent".into(),
+			|mode| format!("Permissions: {}", mode.label()),
+		)
+	};
+	let trigger = button("Permissions")
+		.test_id("composer-permissions")
+		.size(px(24.))
+		.label(label)
+		.tooltip(hint(label))
+		.child(dynamic(move || {
+			icon(current_permission(client).map_or("shield", shield), 16., muted())
+		}));
+	popup(client, Menu::Permissions, trigger)
+}
+
+fn allowed(review: Option<&AgentPermissionState>, profile: &str) -> bool {
+	matches!(review,
+		Some(AgentPermissionState::Available { profiles, can_update: true, .. })
+		if profiles.iter().any(|entry| entry.id.as_str() == profile && entry.allowed && entry.can_select))
+}
+
+fn choose_permission(client: Client, profile: &str, mode: Option<PermissionMode>) {
+	let state = client.composer;
+	let review = state.options.permissions.get();
+	if client.selected.get().is_none()
+		|| matches!(review.as_deref(), Some(AgentPermissionState::NotConnected))
+	{
+		state.execution.update(|choice| choice.permission_mode = mode);
+	} else if let Some(AgentPermissionState::Available { work_id, thread_id, review_token, .. }) =
+		review.as_deref()
+		&& allowed(review.as_deref(), profile)
+		&& client.selected.get().as_deref() == Some(work_id.as_str())
+		&& source(client).and_then(|s| s.thread).as_deref() == Some(thread_id.as_str())
+		&& let Ok(profile_id) = WireText::new(profile)
+	{
+		state.execution.update(|choice| choice.permission_mode = None);
+		state.options.permissions.set(None);
+		client.action(AgentActionDto::SelectPermissions {
+			work_id: work_id.clone(),
+			thread_id: thread_id.clone(),
+			review_token: review_token.clone(),
+			profile_id,
+			mode,
+		});
+		// Acceptance of the queue request does not establish the new effective mode.
+		state.options.review();
+	}
+	state.menu.set(None);
+}
+
+pub(super) fn permissions(client: Client) -> impl IntoElement {
+	let review = client.composer.options.permissions.get();
+	let creating = client.selected.get().is_none();
+	let deferred = matches!(review.as_deref(), Some(AgentPermissionState::NotConnected));
+	let current = current_permission(client);
+	let mut menu = view().gap(px(2.));
+	for mode in PermissionMode::ALL {
+		let enabled = creating || deferred || allowed(review.as_deref(), mode.profile());
+		menu = menu.child(
+			button(mode.label())
+				.px(px(8.))
+				.py(px(5.))
+				.gap(px(8.))
+				.disabled(!enabled)
+				.opacity(if enabled { 1. } else { 0.55 })
+				.on_press(move || choose_permission(client, mode.profile(), Some(mode)))
+				.child(icon(shield(mode), 14., muted()))
+				.child(
+					view()
+						.flex_1()
+						.gap(px(2.))
+						.child(text(mode.label()).text_size(px(12.)).text_color(rgb(ink())))
+						.child(
+							text(mode.description())
+								.text_size(px(11.))
+								.line_height(px(15.))
+								.text_color(rgb(muted())),
+						),
+				)
+				.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink()))),
+		);
+	}
+	if !creating {
+		match review.as_deref() {
+			Some(AgentPermissionState::Available { profiles, profile_id, .. }) => {
+				for entry in profiles.iter().filter(|entry| {
+					!entry.id.as_str().starts_with(':')
+						&& allowed(review.as_deref(), entry.id.as_str())
+				}) {
+					let id = entry.id.clone();
+					menu = menu.child(row(
+						id.as_str().to_owned(),
+						profile_id.as_ref() == Some(&id),
+						move || choose_permission(client, id.as_str(), None),
+					));
+				}
+			},
+			Some(AgentPermissionState::NotConnected) =>
+				menu = menu.child(note("Your choice applies to the next message.")),
+			Some(AgentPermissionState::Unsupported) =>
+				menu = menu.child(note("This version of Codex cannot change permissions.")),
+			Some(AgentPermissionState::Pending { .. } | AgentPermissionState::Unavailable) => {
+				menu = menu.child(note("Could not confirm permissions.")).child(row(
+					"Retry",
+					false,
+					move || client.composer.options.review(),
+				));
+			},
+			None => menu = menu.child(note("Checking permissions…")),
+		}
+	}
+	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(menu)
+}
+
+fn subagent_instruction(tier: &ServiceTier, draft: &str) -> Option<String> {
+	let id = tier.as_str();
+	let label = speed_label(id);
+	let separator = if draft.is_empty() { "" } else { "\n\n" };
+	let result = format!(
+		"{draft}{separator}Use {label} speed (`service_tier` = `{id}`) for one new subagent working on this task."
+	);
+	(result.len() <= decodex_protocol::MAX_HISTORY_INLINE_BYTES).then_some(result)
+}
+
+pub(super) fn subagent_speed(client: Client) -> View {
+	let work = client.selected.get();
+	let supports = move |tier: &ServiceTier| {
+		*tier == ServiceTier::standard()
+			|| selected_model(client).is_some_and(|model| {
+				model.service_tiers.iter().any(|advertised| &advertised.id == tier)
+			})
+	};
+	view()
+		.gap(px(2.))
+		.child(note(
+			"Add a speed instruction for one new subagent. You can review it before sending your message.",
+		))
+		.children(
+			[
+				ServiceTier::standard(),
+				ServiceTier::priority(),
+				ServiceTier::new("ultrafast").expect("built-in service tier"),
+			]
+			.into_iter()
+			.filter(supports)
+			.map(|tier| {
+				let work = work.clone();
+				row(format!("Add {} instruction", speed_label(tier.as_str())), false, move || {
+					if work.is_none() || work != client.selected.get() || !supports(&tier) {
+						return;
+					}
+					if !client.composer.composing.get()
+						&& let Some(text) = subagent_instruction(&tier, &client.draft.get())
+					{
+						client.draft.set(text);
+						client.composer.menu.set(None);
+					} else {
+						client.error(
+							"Could not add the speed instruction. Your draft is still here.".into(),
+						);
+					}
+				})
+			}),
+		)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{allowed, permission_matches, subagent_instruction, version};
+	use decodex_protocol::{
+		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
+		ServiceTier, WireText,
+	};
+
+	#[test]
+	fn permission_choices_require_fresh_identity_and_native_policy() {
+		let id = EntityId::new("forecast").expect("work");
+		let wire = |value: &str| WireText::new(value).expect("fixture");
+		let review = AgentPermissionState::Available {
+			work_id: id.clone(),
+			thread_id: EntityId::new("original").expect("thread"),
+			review_token: wire("source"),
+			cwd: wire("/reports"),
+			profile_id: None,
+			approvals_reviewer: wire("user"),
+			mode: None,
+			profiles: [("ok", true, true), ("prohibited", false, true), ("busy", true, false)]
+				.into_iter()
+				.map(|(id, allowed, can_select)| AgentPermissionProfile {
+					id: wire(id),
+					allowed,
+					can_select,
+					description: None,
+				})
+				.collect(),
+			can_update: true,
+			last_outcome: None,
+		};
+		assert!(permission_matches(&review, &id, "original"));
+		assert!(!permission_matches(&review, &id, "replaced"));
+		assert!(allowed(Some(&review), "ok"));
+		assert!(!allowed(Some(&review), "prohibited"));
+		assert!(!allowed(Some(&review), "busy"));
+		assert!(!allowed(None, "ok"));
+	}
+
+	#[test]
+	fn subagent_speed_appends_a_reviewable_instruction_within_the_wire_limit() {
+		let tier = ServiceTier::priority();
+		let text = subagent_instruction(&tier, "Review sources").expect("fits");
+		assert_eq!(
+			text,
+			"Review sources\n\nUse Fast speed (`service_tier` = `priority`) for one new subagent working on this task."
+		);
+		assert!(subagent_instruction(&tier, &"x".repeat(MAX_HISTORY_INLINE_BYTES)).is_none());
+	}
+
+	#[test]
+	fn catalog_uses_numeric_model_versions() {
+		assert!(version("gpt-5.10") > version("gpt-5.9"));
+		assert_eq!(version("gpt-5.9-codex"), version("gpt-5.9"));
+	}
+}

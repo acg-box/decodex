@@ -46,7 +46,6 @@ exclude = [
 	"__pycache__",
 	"__pycache__/**",
 	"build",
-	"build-support/gpui-macos/**",
 	"build/**",
 	"coverage",
 	"coverage/**",

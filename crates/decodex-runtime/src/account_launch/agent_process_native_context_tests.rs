@@ -639,4 +639,10 @@ async fn qualify_independent_chat(
 	assert!(!body.contains("assistant_memory"));
 	assert!(!body.contains("do not publish"));
 	assert!(!body.contains("Original correction 0"));
+	assert!(!body.contains("decodex_agent_work"));
+	assert!(!body.contains("decodex_agent_skills"));
+	assert!(!body.contains("decodex_work_identity"));
+	assert!(!body.contains("For Decodex Work or collaboration"));
+	assert!(!body.contains("Use Elephant-Goldfish (EGM)"));
+	assert!(!body.contains("you are a persistent Agent with one current native conversation"));
 }

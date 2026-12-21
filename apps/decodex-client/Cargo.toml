@@ -1,0 +1,48 @@
+[package]
+authors.workspace    = true
+description          = "The Decodex desktop client for macOS."
+edition.workspace    = true
+homepage.workspace   = true
+license.workspace    = true
+name                 = "decodex-client"
+repository.workspace = true
+version.workspace    = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace                   = true
+block2.workspace                   = true
+decodex-components.workspace       = true
+decodex-core.workspace             = true
+decodex-pro-bridge.workspace       = true
+decodex-protocol.workspace         = true
+futures-util.workspace             = true
+libc.workspace                     = true
+libwebrtc.workspace                = true
+nsh-base                           = { version = "=0.10.0", default-features = false, features = ["math"] }
+nsh-core                           = { version = "=0.10.0", default-features = false }
+nsh-platform-macos                 = { version = "=0.10.0", default-features = false, features = ["svg"] }
+objc2.workspace                    = true
+objc2-app-kit                      = { workspace = true, features = ["NSAppearance", "NSColor", "NSFontManager", "NSToolbar", "NSWindow", "NSWindowController", "NSWorkspace"] }
+objc2-audio-toolbox                = { workspace = true, features = ["AUAudioUnit"] }
+objc2-avf-audio.workspace          = true
+objc2-core-audio-types.workspace   = true
+objc2-foundation                   = { workspace = true, features = ["NSArray", "NSDateFormatter", "NSDictionary", "NSFormatter", "NSLocale", "NSNotification", "NSOperation", "NSTimeZone", "NSURL", "NSUUID", "NSUserDefaults", "NSValue", "block2"] }
+objc2-service-management.workspace = true
+ondine.workspace                   = true
+pulldown-cmark.workspace           = true
+roxmltree.workspace                = true
+rtrb.workspace                     = true
+serde.workspace                    = true
+serde_json.workspace               = true
+sha2.workspace                     = true
+time                               = { workspace = true, features = ["formatting", "local-offset", "parsing"] }
+tokio                              = { workspace = true, features = ["io-util", "process"] }
+unicode-segmentation.workspace     = true
+url.workspace                      = true
+
+[dev-dependencies]
+tempfile.workspace          = true
+tokio-tungstenite.workspace = true

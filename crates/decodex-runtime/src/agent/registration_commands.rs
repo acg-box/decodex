@@ -54,14 +54,24 @@ mod tests {
 		);
 
 		let target = store.get_agent_work_item("conversation-1".into()).await.unwrap();
-		let (params, _) = coordinator
-			.dispatch_input(&target, "Check the failing test.", &[event.id], false)
+		let (params, external) = coordinator
+			.dispatch_input(&target, "Check the failing test.", slice::from_ref(&event), false)
 			.await
 			.unwrap();
 
 		assert_eq!(params["input"], serde_json::json!([]));
 		assert_eq!(params["toolOutput"]["name"], "work_instruction");
 		assert_eq!(params["toolOutput"]["kind"], "delegation");
+		assert!(external.is_empty());
+		assert_eq!(params.to_string().matches("Check the failing test.").count(), 1);
+
+		let metadata = &params["additionalContext"]["decodex_inbox_receipts"];
+		let receipts: serde_json::Value =
+			serde_json::from_str(metadata["value"].as_str().unwrap()).unwrap();
+
+		assert_eq!(metadata["kind"], "untrusted");
+		assert_eq!(receipts[0]["payload"]["agentId"], "actor");
+		assert_eq!(receipts[0]["payload"]["work"]["work_id"], "fix");
 
 		store.begin_agent_dispatch_with_events(target.id.clone(), vec![event.id]).await.unwrap();
 		store.acknowledge_agent_dispatch(target.id.clone(), "target-turn".into()).await.unwrap();

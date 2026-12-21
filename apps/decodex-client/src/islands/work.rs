@@ -1,0 +1,348 @@
+//! Aggregate only complete, native observations for the current nonarchived conversations.
+//! The selected conversation already has a live reader. Other reads keep only counters.
+use std::{
+	collections::{HashMap, HashSet},
+	time::{Duration, Instant},
+};
+
+use decodex_protocol::{
+	AgentClient, AgentDispatchStateDto as Dispatch, AgentSnapshotDto, AgentThreadMetrics,
+	AgentTimelineContent, AgentTimelinePage, AgentTimelineResult, EntityId,
+};
+use nsh_core::prelude::{Memo, computed, effect, signal, spawn, timer};
+
+use super::{
+	Readout,
+	progress::{Children, Roster},
+};
+use crate::{Client, timeline::compact};
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Sample {
+	counts: [Option<u64>; 5],
+	metrics: Option<AgentThreadMetrics>,
+}
+
+impl Sample {
+	fn read(page: &AgentTimelinePage) -> Self {
+		let total = page.thread_token_total.or_else(|| {
+			page.entries.iter().rev().find_map(|entry| {
+				let AgentTimelineContent::TurnBoundary { usage: Some(usage), .. } = &entry.content
+				else {
+					return None;
+				};
+				usage.details.as_ref()?.thread_total
+			})
+		});
+		let breakdown = page.thread_token_breakdown;
+		Self {
+			counts: [
+				total,
+				breakdown.map(|v| v.input_tokens),
+				breakdown.map(|v| v.output_tokens),
+				breakdown.map(|v| v.cached_input_tokens),
+				breakdown.map(|v| v.reasoning_output_tokens),
+			],
+			metrics: page.thread_metrics.as_deref().copied(),
+		}
+	}
+
+	fn generation(self) -> Option<f64> {
+		let metrics = self.metrics?;
+		if !metrics.generating {
+			return Some(0.);
+		}
+		let rate = metrics.rate?;
+		// Whole-turn averages include tool waits. Only generation intervals describe output.
+		(rate.estimated && rate.duration_ms > 0)
+			.then(|| rate.output_tokens as f64 * 1000. / rate.duration_ms as f64)
+	}
+}
+
+fn total(samples: &[Sample], index: usize) -> String {
+	let count = samples.iter().try_fold(0_u64, |acc, s| acc.checked_add(s.counts[index]?));
+	count.map_or_else(|| "—".into(), compact)
+}
+
+#[derive(Clone, PartialEq)]
+struct Thread {
+	work: String,
+	thread: String,
+	revision: i64,
+	active: bool,
+	native: bool,
+	slot: Option<u32>,
+}
+
+fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thread> {
+	if snapshot.connection_initializing {
+		return Vec::new();
+	}
+	let mut seen = HashSet::new();
+	let mut rows: Vec<_> = snapshot
+		.work_items
+		.iter()
+		.filter_map(|item| {
+			let thread = item.codex_thread_id.as_ref()?;
+			// Even an archived row owns its thread. A native list must not add it back.
+			if !seen.insert(thread) || snapshot.archived_work_ids.contains(&item.id) {
+				return None;
+			}
+			Some(Thread {
+				work: item.id.clone(),
+				thread: thread.clone(),
+				revision: item.updated_at_micros,
+				active: matches!(item.dispatch_state, Dispatch::Running | Dispatch::Dispatching),
+				native: false,
+				slot: snapshot.agent_slots.get(&item.id).copied(),
+			})
+		})
+		.collect();
+	if let Some(children) = children
+		&& let Some(owner) = rows.iter().find(|t| t.work == children.owner)
+	{
+		let revision = owner.revision;
+		for agent in &children.agents {
+			if !seen.insert(&agent.thread_id) {
+				continue;
+			}
+			rows.push(Thread {
+				work: children.owner.clone(),
+				thread: agent.thread_id.clone(),
+				revision,
+				active: matches!(agent.status.as_str(), "active" | "running"),
+				native: true,
+				slot: snapshot.agent_slots.get(&agent.thread_id).copied(),
+			});
+		}
+	}
+	rows.sort_by_key(|t| (!t.active, t.slot));
+	rows
+}
+
+fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
+	let count = format!("{} tok", total(samples, 0));
+	let mut live = Vec::new();
+	let mut rate = Some(0.);
+	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
+		let name = thread.slot.map_or_else(
+			|| if thread.native { "Subagent".into() } else { "Agent".into() },
+			|n| format!("Agent {n}"),
+		);
+		let action = match sample.metrics {
+			Some(m) if m.generating => "Generating",
+			Some(m) if m.active_ms.is_some() => "Working",
+			_ => "Active",
+		};
+		let action = sample
+			.metrics
+			.and_then(|m| m.active_ms)
+			.map_or_else(|| action.into(), |ms| format!("{action} ({}s)", ms / 1000));
+		live.push((name, action));
+		rate = rate.zip(sample.generation()).map(|(sum, v)| sum + v);
+	}
+	let scope = if partial { "Observed" } else { "Total" };
+	let (label, value) = if live.is_empty() {
+		(scope.into(), count)
+	} else {
+		let speed = match rate {
+			Some(v) if v > 0. => format!("≈{v:.1} tok/s"),
+			Some(_) => "0 tok/s".into(),
+			None => "— tok/s".into(),
+		};
+		(format!("{scope} {count}"), speed)
+	};
+	let fields = ["Input", "Output", "Cached input", "Reasoning"]
+		.into_iter()
+		.enumerate()
+		.map(|(i, name)| (name, total(samples, i + 1)))
+		.collect();
+
+	Readout { label, value, fields, live, history: vec![] }
+}
+
+#[derive(Clone, PartialEq)]
+struct Saved {
+	source: Thread,
+	read: Instant,
+	sample: Sample,
+}
+
+pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<Readout>> {
+	let scope = computed(move || {
+		if !client.connected.get() || !client.visible.get() {
+			return None;
+		}
+		Some((client.profile.get()?, client.snapshot.get()?.runtime_source.clone()?))
+	});
+	let rows = computed(move || {
+		client.snapshot.with(|s| {
+			s.as_deref()
+				.map(|snapshot| children.with(|roster| threads(snapshot, roster.as_ref())))
+				.unwrap_or_default()
+		})
+	});
+	let saved = signal(HashMap::<String, Saved>::new());
+	effect(move || {
+		saved.set(HashMap::new());
+		let Some((profile, _)) = scope.get() else { return };
+		spawn(async move {
+			let mut updated = HashMap::<String, Saved>::new();
+			loop {
+				let selected = client.selected.get_untracked();
+				let visible = rows.get_untracked();
+				let bound: HashSet<_> = visible.iter().map(|t| &t.thread).collect();
+				updated.retain(|key, _| bound.contains(key));
+				let mut queue: Vec<_> = visible
+					.iter()
+					.filter(|t| {
+						(t.native || Some(&t.work) != selected.as_ref())
+							&& updated.get(&t.thread).is_none_or(|last| {
+								last.source != **t
+									|| last.read.elapsed().as_secs()
+										>= if t.active { 4 } else { 30 }
+							})
+					})
+					.collect();
+				queue.sort_by_key(|t| updated.get(&t.thread).map(|s| s.read));
+				// Limit background read pressure and publish a complete batch together.
+				let mut requests = Vec::new();
+				for t in queue.into_iter().take(4) {
+					let (Ok(work), Ok(thread)) = (EntityId::new(&t.work), EntityId::new(&t.thread))
+					else {
+						continue;
+					};
+					requests.push((work, thread, t.clone()));
+				}
+				if !requests.is_empty() {
+					let profile = profile.clone();
+					let result = crate::background(async move {
+						let service = AgentClient::new(profile);
+						let mut batch = Vec::new();
+						for (work, thread, source) in requests {
+							let sample = match service.timeline(work, thread, None).await {
+								Ok(AgentTimelineResult::Available { work_id, page, .. })
+									if work_id.as_str() == source.work
+										&& page.thread_id == source.thread =>
+									Sample::read(&page),
+								_ => Sample::default(),
+							};
+							batch.push((
+								source.thread.clone(),
+								Saved { source, read: Instant::now(), sample },
+							));
+						}
+						batch
+					})
+					.await;
+					if let Ok(result) = result {
+						updated.extend(result);
+					}
+				}
+				if saved.with_untracked(|s| s != &updated) {
+					saved.set(updated.clone());
+				}
+				timer(Duration::from_secs(1)).await;
+			}
+		});
+	});
+	computed(move || {
+		scope.get()?;
+		let visible = rows.get();
+		if visible.is_empty() {
+			return None;
+		}
+		let selected = client.selected.get();
+		let page = client.timeline.get();
+		let samples: Vec<_> = saved.with(|cache| {
+			visible
+				.iter()
+				.map(|t| {
+					if !t.native && Some(&t.work) == selected.as_ref() {
+						return page
+							.last()
+							.filter(|p| p.thread_id == t.thread)
+							.map(Sample::read)
+							.unwrap_or_default();
+					}
+					cache
+						.get(&t.thread)
+						.filter(|s| s.source == *t)
+						.map(|s| s.sample)
+						.unwrap_or_default()
+				})
+				.collect()
+		});
+		let partial = children.with(|data| data.as_ref().is_some_and(|c| c.partial));
+		Some(summary(&visible, &samples, partial))
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Children, Sample, summary, threads, total};
+	use crate::islands::fixtures::{child, item, snapshot};
+	use decodex_protocol::{AgentOutputRate, AgentThreadMetrics};
+
+	#[test]
+	fn native_children_contribute_once_and_cannot_restore_an_archived_thread() {
+		let mut state = snapshot(vec![
+			item("event", None),
+			item("room", Some("event")),
+			item("flight", Some("event")),
+		]);
+		state.archived_work_ids.insert("flight".into());
+		let children = Children {
+			owner: "event".into(),
+			agents: vec![
+				child("room-thread", "active"),
+				child("bus", "active"),
+				child("bus", "active"),
+				child("flight-thread", "idle"),
+			],
+			partial: true,
+		};
+		let rows = threads(&state, Some(&children));
+		assert_eq!(rows.len(), 3);
+		assert_eq!(rows.iter().filter(|t| t.native).count(), 1);
+		assert_eq!(rows[0].work, "event");
+		assert_eq!(rows[0].thread, "bus");
+		assert!(rows[0].active);
+		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
+		let readout = summary(&rows, &[sample; 3], children.partial);
+		assert_eq!(readout.label, "Observed 6 tok");
+		assert_eq!(readout.value, "— tok/s");
+		state.archived_work_ids.insert("event".into());
+		assert_eq!(threads(&state, Some(&children)).len(), 1);
+	}
+
+	#[test]
+	fn totals_require_complete_counts_without_aliasing_overflow_to_zero() {
+		let mut sample = Sample { counts: [Some(0); 5], ..Default::default() };
+		assert_eq!(total(&[sample], 0), "0");
+		assert_eq!(total(&[sample, Sample::default()], 0), "—");
+		sample.counts[0] = Some(u64::MAX);
+		assert_eq!(total(&[sample, sample], 0), "—");
+	}
+
+	#[test]
+	fn generation_excludes_tool_waits_and_whole_turn_averages() {
+		let rate = AgentOutputRate {
+			estimated: true,
+			active: true,
+			output_tokens: 50,
+			duration_ms: 500,
+			started_at_ms: 0,
+			completed_at_ms: None,
+		};
+		let mut stats =
+			AgentThreadMetrics { rate: Some(rate), generating: true, ..Default::default() };
+		let measure = |m| Sample { metrics: Some(m), ..Default::default() }.generation();
+		assert_eq!(measure(stats), Some(100.));
+		stats.generating = false;
+		assert_eq!(measure(stats), Some(0.));
+		stats.generating = true;
+		stats.rate = Some(AgentOutputRate { estimated: false, ..rate });
+		assert_eq!(measure(stats), None);
+	}
+}

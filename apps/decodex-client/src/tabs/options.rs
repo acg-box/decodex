@@ -1,0 +1,382 @@
+//! Read conversation settings only when the user opens the corresponding section.
+#[path = "edits.rs"] mod edits;
+#[path = "transcript.rs"] mod transcript;
+
+use decodex_protocol::{
+	AgentActionDto as Action, AgentClient, AgentHistoryResult, AgentHookSettingsState,
+	AgentLiveReviewerState, AgentModelSelectionState, AgentNativeGoalResult, AgentReadStateResult,
+	AgentSearchSettingsResult, ClientProfile, EntityId,
+};
+use nsh_base::{PopoverEvent, popover};
+use nsh_core::prelude::{
+	AccessibilityState, Accessible, Align, FluentBuilder, FontWeight, Interactive, IntoElement,
+	Memo, Owner, ParentElement, Placement, Signal, Styled, Text, View, computed, deg, dynamic,
+	effect, px, resource, rgb, rgba, scroll, signal, text, view, when, window,
+};
+
+use super::{Client, caption, control, icon, ink, muted, visible};
+use crate::{composer, settings};
+
+#[derive(Clone, PartialEq)]
+struct Source {
+	work: EntityId,
+	thread: EntityId,
+	runtime: EntityId,
+}
+
+impl Source {
+	fn selected(client: Client) -> Option<Self> {
+		let item = client.selected.get()?;
+		let state = client.snapshot.get()?;
+		if !client.connected.get() || state.connection_initializing {
+			return None;
+		}
+		let work = visible(&state, &item)?;
+		Some(Self {
+			work: EntityId::new(item).ok()?,
+			thread: EntityId::new(work.codex_thread_id.as_deref()?).ok()?,
+			runtime: state.runtime_source.clone()?,
+		})
+	}
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+	Main,
+	Read,
+	Goal,
+	Search,
+	Models,
+	Live,
+	Hooks,
+	Transcript,
+}
+
+impl Page {
+	fn title(self) -> &'static str {
+		match self {
+			Self::Main => "Conversation settings",
+			Self::Read => "Read status",
+			Self::Goal => "Conversation goal",
+			Self::Search => "Web search",
+			Self::Models => "Model for future turns",
+			Self::Live => "Current turn",
+			Self::Hooks => "Hooks",
+			Self::Transcript => "Export transcript",
+		}
+	}
+}
+
+#[derive(Clone)]
+enum Review {
+	Read(AgentReadStateResult),
+	Goal(AgentNativeGoalResult),
+	Search(AgentSearchSettingsResult),
+	Models(Box<AgentModelSelectionState>),
+	Live(AgentLiveReviewerState),
+	Hooks(AgentHookSettingsState),
+	Transcript(String),
+}
+
+async fn load(profile: ClientProfile, page: Page, source: Source) -> Result<Review, ()> {
+	let client = AgentClient::new(profile);
+	let Source { work, thread, .. } = source;
+	(match page {
+		Page::Read => client.read_state(work, thread).await.map(Review::Read),
+		Page::Goal => client.native_goal(work, thread).await.map(Review::Goal),
+		Page::Search => client.search_settings(work).await.map(Review::Search),
+		Page::Models => client.model_selection(work).await.map(|v| Review::Models(Box::new(v))),
+		Page::Live => client.live_settings(work, true).await.map(Review::Live),
+		Page::Hooks => client.hook_settings(work).await.map(Review::Hooks),
+		Page::Transcript => client.transcript(work, thread).await.map(Review::Transcript),
+		Page::Main => return Err(()),
+	})
+	.map_err(|_| ())
+}
+
+#[derive(Clone, Copy)]
+struct Panel {
+	client: Client,
+	page: Signal<Page>,
+	open: Signal<bool>,
+	source: Memo<Option<Source>>,
+	owner: Owner,
+}
+
+pub(super) fn button(client: Client) -> impl IntoElement {
+	let source = computed(move || Source::selected(client));
+	let open = signal(false);
+	let page = signal(Page::Main);
+	let panel = Panel { client, source, page, open, owner: Owner::current() };
+	effect(move || {
+		source.get();
+		open.set(false);
+	});
+	popover()
+		.placement(Placement::Bottom)
+		.align(Align::End)
+		.offset(px(5.))
+		.margin(px(8.))
+		.popup_class("transition-opacity duration-150 ease-out")
+		.popup_starting_class("opacity-0")
+		.popup_ending_class("opacity-0")
+		.open(move || Some(open.get()))
+		.on_open_change(move |event: &PopoverEvent| {
+			if let PopoverEvent::OpenChange(shown, _) = event {
+				if *shown {
+					page.set(Page::Main);
+				}
+				open.set(*shown);
+			}
+		})
+		.trigger(
+			control("Conversation settings")
+				.size(px(24.))
+				.test_id("conversation-settings")
+				.accessibility_state(move || AccessibilityState {
+					expanded: Some(open.get()),
+					..Default::default()
+				})
+				.disabled(move || source.get().is_none())
+				.child(icon("settings", 14., muted())),
+		)
+		.child(when(move || open.get(), move || panel.contents()))
+}
+
+impl Panel {
+	fn contents(self) -> View {
+		let request = resource(
+			move || {
+				let page = self.page.get();
+				if page == Page::Main {
+					return None;
+				}
+				Some((self.client.profile.get()?, page, self.source.get()?))
+			},
+			|(profile, page, source), _| async move {
+				crate::background(load(profile, page, source)).await.map_err(|_| ())?
+			},
+		);
+		crate::material(
+			view().rounded(px(12.)),
+			settings::overlay_material(),
+			settings::overlay_clear_glass(),
+		)
+		.test_id("conversation-settings-popover")
+		.w(px(320.))
+		.p(px(8.))
+		.gap(px(4.))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(6.))
+				.h(px(28.))
+				.px(px(4.))
+				.child(when(
+					move || self.page.get() != Page::Main,
+					move || {
+						control("Back to conversation settings")
+							.size(px(22.))
+							.child(icon("chevron-left", 12., muted()))
+							.on_press(move || self.page.set(Page::Main))
+					},
+				))
+				.child(
+					text(move || self.page.get().title())
+						.text_size(px(13.))
+						.font_weight(FontWeight::MEDIUM)
+						.text_color(rgb(ink()))
+						.flex_1(),
+				)
+				.child(when(
+					move || self.page.get() != Page::Main,
+					move || {
+						control("Refresh")
+							.size(px(22.))
+							.child(icon("restore", 12., muted()))
+							.disabled(move || request.loading())
+							.on_press(move || request.refetch())
+					},
+				)),
+		)
+		.child(
+			scroll().max_h(move || px((window().height.0 - 165.).clamp(108., 480.))).child(
+				dynamic(move || {
+					if self.page.get() == Page::Main {
+						return self.overview();
+					}
+					if request.loading() {
+						return group().child(note("Loading…"));
+					}
+					if request.error().is_some() {
+						if self.page.get() == Page::Transcript {
+							return transcript::excerpt(self);
+						}
+						return group()
+							.child(note("Could not read this setting. Refresh to try again."));
+					}
+					let Some(source) = self.source.get() else { return unavailable() };
+					request.with(|v| {
+						v.as_ref().map_or_else(unavailable, |review| self.review(&source, review))
+					})
+				}),
+			),
+		)
+	}
+
+	fn overview(self) -> View {
+		let client = self.client;
+		let link = move |title: &'static str, go: fn(Client)| {
+			row(title, move || {
+				self.open.set(false);
+				go(client);
+			})
+		};
+		let mut menu = group().child(
+			link("Conversation details…", composer::open_details)
+				.disabled(move || composer::voice::active(client)),
+		);
+		for page in
+			[Page::Read, Page::Goal, Page::Models, Page::Live, Page::Hooks, Page::Transcript]
+		{
+			if page == Page::Live && self.turn().is_none() {
+				continue;
+			}
+			menu = menu.child(
+				row(page.title(), move || self.page.set(page))
+					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted()))),
+			);
+		}
+		menu.child(link("Conversation connections…", settings::open_connections))
+			.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
+			.child(caption("Defaults", 11., muted()).px(px(6.)))
+			.child(
+				row(Page::Search.title(), move || self.page.set(Page::Search))
+					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted()))),
+			)
+			.child(link("Agent and context settings…", settings::open_assistant_speed))
+			.child(link("Voice and microphone…", settings::open_general))
+			.child(link("Assistant memory…", settings::open_components))
+			.child(dynamic(move || {
+				let history = client.history.get()?;
+				let AgentHistoryResult::Available { usage: Some(usage), .. } = history.as_ref()
+				else {
+					return None;
+				};
+				Some(note(format!(
+					"Input tokens ({})\nOutput tokens ({})\nContext tokens ({})",
+					usage.input_tokens, usage.output_tokens, usage.context_tokens
+				)))
+			}))
+	}
+
+	fn turn(self) -> Option<String> {
+		let snapshot = self.client.snapshot.get()?;
+		visible(&snapshot, &self.client.selected.get()?)?.active_turn_id.clone()
+	}
+
+	fn submit(self, source: &Source, action: Action) {
+		if self.client.busy.get_untracked() || self.source.get_untracked().as_ref() != Some(source)
+		{
+			return;
+		}
+		self.open.set(false);
+		self.client.action(action);
+	}
+
+	fn command(self, source: &Source, label: impl Into<String>, action: Action) -> View {
+		let source = source.clone();
+		row(label, move || self.submit(&source, action.clone())).disabled(self.client.busy)
+	}
+
+	fn review(self, source: &Source, value: &Review) -> View {
+		match value {
+			Review::Read(AgentReadStateResult::Available {
+				work_id,
+				thread_id,
+				first_unread,
+				revision,
+				review_token,
+			}) if work_id == &source.work && thread_id == &source.thread => {
+				let read = first_unread.is_some();
+				group()
+					.child(note(if read {
+						"This conversation is unread."
+					} else {
+						"This conversation is marked as read."
+					}))
+					.child(self.command(
+						source,
+						if read { "Mark as read" } else { "Mark as unread" },
+						Action::SetThreadReadState {
+							work_id: work_id.clone(),
+							thread_id: thread_id.clone(),
+							read,
+							revision: revision.clone(),
+							review_token: review_token.clone(),
+						},
+					))
+			},
+			Review::Search(AgentSearchSettingsResult::Available {
+				work_id,
+				modes,
+				effective,
+				preference,
+				review_token,
+			}) if work_id == &source.work => group()
+				.child(note(
+					"This default applies to new conversations. Project settings can override it.",
+				))
+				.child(note(format!(
+					"Effective mode ({})",
+					effective.as_ref().map_or("Unknown", |v| v.as_str())
+				)))
+				.children(modes.iter().map(|mode| {
+					self.command(
+						source,
+						format!("Set default to {}", mode.as_str()),
+						Action::SetSearchPreference {
+							work_id: work_id.clone(),
+							review_token: review_token.clone(),
+							mode: mode.clone(),
+						},
+					)
+					.when(preference.as_ref() == Some(mode), |v| {
+						v.child(icon("confirm", 12., ink()))
+					})
+				})),
+			Review::Goal(state) => edits::goal(self, source, state),
+			Review::Models(state) => edits::models(self, source, state),
+			Review::Live(state) => edits::live(self, source, state),
+			Review::Hooks(state) => edits::hooks(self, source, state),
+			Review::Transcript(body) => transcript::export(self, body, false),
+			_ => unavailable(),
+		}
+	}
+}
+
+fn group() -> View {
+	view().w_full().gap(px(3.))
+}
+fn unavailable() -> View {
+	group().child(note("This setting is unavailable for the current conversation."))
+}
+fn note(value: impl Into<String>) -> Text {
+	text(value.into())
+		.text_size(px(11.5))
+		.line_height(px(16.))
+		.text_color(rgb(muted()))
+		.px(px(6.))
+		.py(px(3.))
+}
+fn row(label: impl Into<String>, press: impl Fn() + 'static) -> View {
+	let label = label.into();
+	control(label.clone())
+		.min_h(px(27.))
+		.w_full()
+		.px(px(6.))
+		.gap(px(6.))
+		.child(caption(&label, 12., ink()).truncate().flex_1())
+		.on_press(press)
+}

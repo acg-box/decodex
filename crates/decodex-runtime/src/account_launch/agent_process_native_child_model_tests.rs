@@ -43,7 +43,11 @@ fn catalog(home: &Path) -> String {
 }
 
 fn spawn_spec(body: &Value) -> &Value {
-	body["tools"]
+	let tools = body["input"]
+		.as_array()
+		.and_then(|items| items.iter().rfind(|item| item["type"] == "additional_tools"))
+		.unwrap_or(body);
+	tools["tools"]
 		.as_array()
 		.expect("outbound tools")
 		.iter()
@@ -98,7 +102,7 @@ model = "gpt-5.6-sol"
 model_provider = "fixture"
 service_tier = "default"
 [features]
-multi_agent_v2 = true
+multi_agent_v2 = {{ enabled = true, expose_spawn_agent_service_tier = true }}
 enable_request_compression = false
 [model_providers.fixture]
 name = "OpenAI"
@@ -154,6 +158,7 @@ supports_websockets = false
 	let captured = bodies.lock().expect("fixture requests");
 
 	assert!(completed.contains(root));
+	assert!(spawn_spec(&captured[0])["parameters"]["properties"].get("service_tier").is_some());
 	assert!(captured[0]["service_tier"].is_null());
 
 	let child_tier = |marker: &str| {

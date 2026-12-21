@@ -163,9 +163,8 @@ async fn qualify_defaults(selection: &str) {
 	assert_eq!(config["config"]["features"]["mcp_direct_call_mixed_output"], true);
 	assert_eq!(config["config"]["features"]["wake_on_agent_messages"], true);
 	assert_eq!(config["config"]["features"]["multi_agent_v2"]["preserve_fork_prefix"], true);
-	assert_eq!(
-		config["config"]["features"]["multi_agent_v2"]["expose_spawn_agent_service_tier"],
-		true
+	assert!(
+		config["config"]["features"]["multi_agent_v2"]["expose_spawn_agent_service_tier"].is_null()
 	);
 	assert_eq!(
 		config["config"]["features"]["multi_agent_v2"]["enabled"],

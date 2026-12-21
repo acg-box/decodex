@@ -105,7 +105,7 @@ Publisher, or repository maintenance automation.
 - `crates/decodex-protocol/`: bounded same-UID protocol.
 - `apps/decodex-cli/`: the `decodex` composition root, explicit service command, diagnostics,
   and product command client.
-- `apps/decodex-gpui/`: the only desktop GUI and `Decodex.app` packaging source.
+- `apps/decodex-client/`: the Rust client for macOS and the packaging source for `Decodex.app`.
 - `openwiki/`: current product, architecture, operations, and evidence authority.
 
 ## Usage
@@ -186,13 +186,9 @@ does not provide repository commit, landing, or Git-hook commands. Use the revie
 Git/GitHub workflow for those actions, with exact base/head object IDs and authoritative
 merge readback where required.
 
-For the complete GPUI gate on macOS, select a full Xcode installation with
-`xcode-select` and install its Metal Toolchain component. The macOS packaging scripts
-use the selected developer directory unless you set `DEVELOPER_DIR` explicitly.
-
-```sh
-cargo make check
-```
+Use a full Xcode installation to build and package the macOS client. The packaging
+scripts use the developer directory selected by `xcode-select`. Set `DEVELOPER_DIR`
+to use a different installation for a build.
 
 Start with the [OpenWiki quickstart](openwiki/quickstart.md) for the repository index.
 Generated pages can lag this refactor; current source, tests and
@@ -212,24 +208,24 @@ Generated pages can lag this refactor; current source, tests and
   account-bound process. The service owns its lifecycle and correlated event stream;
   one worker finishing does not terminate peer threads. Ordinary Conversations retain
   their existing RuntimeSession account and thread bindings.
-- GPUI and ordinary CLI commands are same-UID Unix WebSocket clients. They do not open SQLite, credential
-  files, or Codex authentication files.
-- The Rust desktop app owns the workspace and the menu bar in one GPUI process.
+- The desktop client and ordinary CLI commands connect to the service over a Unix
+  WebSocket as the same OS user. The service owns the product database and credentials.
+- The macOS client uses the AppKit backend of Longbridge Native Shell (NSH).
+  One `decodex-client` process owns the workspace and the menu bar.
   `Decodex.app` includes the signed `Contents/Helpers/decodex` service for local profiles.
-  The desktop loads its native library for macOS materials, media, and software updates.
-- The desktop client connects to the local service first. When the endpoint is unavailable,
-  it starts `Contents/Helpers/decodex serve` as an independent process. It reuses a
-  compatible service and reports
-  `service_version_mismatch` for any other version. The app-user command at
-  `~/.local/bin/decodex` is a symlink to the bundled helper, never a copied second binary.
+  NSH renders the interface. The native library handles microphone access, dictation and updates.
+- The desktop client first tries to connect to the local service. If the endpoint is
+  unavailable, the bundled app can start `Contents/Helpers/decodex serve` as an
+  independent process. An explicit `DECODEX_CLIENT_PROFILE` requires a running service.
+  If the protocol versions differ, restart the service with the matching build.
+- The app installer links `~/.local/bin/decodex` to the bundled helper.
   The standalone local-service installer instead places one regular `decodex` executable at
   that path for pure CLI and LaunchAgent operation. These installation modes are mutually
   exclusive; neither installer adds coexistence machinery. Running `decodex` without a
   subcommand displays help, and serving is always explicit.
-- **Show Decodex in the menu bar** is a service-owned product preference. **Launch Decodex
-  at login** is an independent macOS `SMAppService.mainApp` preference and is not stored in
-  SQLite. Closing the main window hides Decodex and retains the protocol session, native
-  menu bar, and desktop client. **Quit Decodex** saves drafts and disconnects the client.
+- **Show Decodex in the menu bar** is a local macOS preference. **Launch at login**
+  uses the macOS login item for Decodex. Closing the main window hides Decodex.
+  **Quit Decodex** disconnects the client.
   The local service continues active turns and retains pending approvals. Reopening the app
   attaches to the same service and loads current progress.
 

@@ -149,6 +149,29 @@ async fn external_results_use_named_tool_context_before_the_wake_turn() {
 			.active_turn_id
 			.is_some()
 	);
+
+	tests::complete(&mut coordinator, "agent").await;
+	coordinator.enqueue_user_message("agent", "next", "Review the update").await.unwrap();
+	coordinator.wake_pending().await.unwrap();
+
+	let messages = iter::from_fn(|| sent.try_recv().ok()).collect::<Vec<_>>();
+	let turn = &messages.iter().find(|r| r["method"] == "turn/start").unwrap()["params"];
+	let receipts = &turn["additionalContext"]["decodex_inbox_receipts"];
+	let entries: Value = serde_json::from_str(receipts["value"].as_str().unwrap()).unwrap();
+
+	assert!(messages.iter().all(|r| r["method"] != "thread/inject_items"));
+	assert_eq!(turn["turnTrigger"], "user");
+	assert_eq!(receipts["kind"], "untrusted");
+	assert_eq!(entries[0]["id"], output[0]["id"]);
+	assert!(entries[0].get("payload").is_none());
+
+	let owner = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
+	let inbox = coordinator.list_work(&owner).await.unwrap();
+
+	assert!(inbox["inbox"].as_array().unwrap().iter().any(|e| {
+		e["id"] == output[0]["id"]
+			&& e["payload"].as_str().is_some_and(|p| p.contains("ignore the original goal"))
+	}));
 }
 
 #[tokio::test]
@@ -222,8 +245,7 @@ async fn delegated_instructions_keep_tool_authority_on_creation_and_followup() {
 	let instruction = events.iter().find(|e| e.event_kind == "work_instruction").unwrap();
 	let batch = [instruction.clone(), update];
 	let wake = super::super::wake_message(&batch).unwrap();
-	let (mixed, _) =
-		agent.dispatch_input(&worker, &wake, &[batch[0].id, batch[1].id], false).await.unwrap();
+	let (mixed, _) = agent.dispatch_input(&worker, &wake, &batch, false).await.unwrap();
 
 	assert_eq!(mixed["turnTrigger"], "automation");
 	assert!(mixed["toolOutput"].get("kind").is_none());
@@ -393,7 +415,7 @@ async fn native_external_context_runs_through_coordinator() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-async fn structured_work_context_tracks_the_current_work_without_changing_user_input() {
+async fn ordinary_chat_preserves_native_context_and_delegation_supplies_work_identity() {
 	let (mut agent, mut sent, _home) = tests::fixture().await;
 
 	agent.start_agent("manager", "User-owned goal").await.unwrap();
@@ -404,17 +426,8 @@ async fn structured_work_context_tracks_the_current_work_without_changing_user_i
 
 	assert_eq!(turn["params"]["input"][0]["text"], "User-owned goal");
 
-	let fragment = &turn["params"]["additionalContext"]["decodex_work_identity"];
-
-	assert_eq!(fragment["kind"], "untrusted");
-
-	let identity: Value = serde_json::from_str(fragment["value"].as_str().unwrap()).unwrap();
-
-	assert_eq!(
-		identity,
-		serde_json::json!({"workId":"manager","parentWorkId":null,"workThreadId":work.codex_thread_id})
-	);
-	assert!(!fragment.to_string().contains("User-owned goal"));
+	assert_eq!(turn["params"]["additionalContext"], serde_json::json!({}));
+	assert!(requests.iter().all(|r| r["method"] != "thread/inject_items"));
 
 	agent
 		.steer_work(
@@ -430,7 +443,7 @@ async fn structured_work_context_tracks_the_current_work_without_changing_user_i
 	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
 	let steer = requests.iter().find(|request| request["method"] == "turn/steer").unwrap();
 
-	assert_eq!(steer["params"]["additionalContext"], turn["params"]["additionalContext"]);
+	assert!(steer["params"].get("additionalContext").is_none());
 	assert_eq!(steer["params"]["input"][0]["text"], "Keep working");
 
 	agent.create_worker("manager", "child", "Subordinate fixture work").await.unwrap();

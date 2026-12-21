@@ -11,14 +11,14 @@ export DEVELOPER_DIR
 mkdir -p "$OUTPUT"
 PARTIAL=$(mktemp "${TMPDIR:-/tmp}/decodex-icon-info.XXXXXX")
 trap 'rm -f "$PARTIAL"' EXIT
-MINIMUM=$(plutil -extract LSMinimumSystemVersion raw "$ROOT/apps/decodex-gpui/packaging/Info.plist")
+MINIMUM=$(plutil -extract LSMinimumSystemVersion raw "$ROOT/apps/decodex-client/packaging/Info.plist")
 xcrun actool "$SOURCE" \
   --compile "$OUTPUT" --output-format human-readable-text --notices --warnings \
   --output-partial-info-plist "$PARTIAL" --app-icon AppIcon \
   --include-all-app-icons --minimum-deployment-target "$MINIMUM" --platform macosx
 for key in CFBundleIconFile CFBundleIconName; do
   test "$(plutil -extract "$key" raw "$PARTIAL")" = \
-    "$(plutil -extract "$key" raw "$ROOT/apps/decodex-gpui/packaging/Info.plist")"
+    "$(plutil -extract "$key" raw "$ROOT/apps/decodex-client/packaging/Info.plist")"
 done
 test -s "$OUTPUT/Assets.car"
 test -s "$OUTPUT/AppIcon.icns"

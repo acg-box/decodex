@@ -23,7 +23,7 @@ const commands = [
   "decodex status",
   "decodex agent status",
   "decodex account list",
-  "cargo run -p decodex-gpui",
+  "cargo run -p decodex-client",
 ];
 
 const docs = [

@@ -1,0 +1,899 @@
+//! Presentation state for a single local service. Keep navigation independent of command
+//! completion.
+use crate::{
+	composer, menu, request_id,
+	service::{Event as Update, Message, Service},
+	settings, startup,
+};
+use decodex_protocol::{
+	AgentActionDto, AgentHistoryResult, AgentLiveMessageDto, AgentRequestResult, AgentSnapshotDto,
+	AgentTimelinePage, ClientProfile, EntityId, WireText,
+};
+use nsh_core::{
+	element::desktop,
+	prelude::{Signal, Stored, batch, signal, spawn, stored},
+};
+use std::{
+	collections::{HashMap, HashSet},
+	rc::Rc,
+	sync::mpsc::TryRecvError,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+	Chat,
+	Work,
+	Graph,
+	Projects,
+	Automations,
+	Settings,
+	Accounts,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Hash, Debug)]
+struct Location {
+	work: Option<String>,
+	project: Option<String>,
+}
+
+impl Location {
+	fn chat(id: String, snapshot: Option<&AgentSnapshotDto>) -> Self {
+		let project = snapshot
+			.and_then(|s| s.projects.iter().find(|p| p.agent_ids.contains(&id)))
+			.map(|p| p.id.clone());
+		Self { work: Some(id), project }
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Origin {
+	revision: u64,
+	section: Section,
+}
+
+#[derive(Default)]
+struct Navigation {
+	back: Vec<Location>,
+	forward: Vec<Location>,
+	drafts: HashMap<Location, String>,
+	revision: u64,
+	registration: Option<(Origin, String)>,
+	// A reconnect can publish an incomplete snapshot before the catalog is ready.
+	ready: Option<Rc<AgentSnapshotDto>>,
+}
+
+enum Completion {
+	Sent(Location, String),
+	Open(Origin, Option<String>),
+	Register(Origin),
+	CloseSideChat { work: String, parent: Option<String> },
+	Remove,
+	AddedProject(Origin),
+	Refresh,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Client {
+	pub profile: Stored<Option<ClientProfile>>,
+	pub snapshot: Signal<Option<Rc<AgentSnapshotDto>>>,
+	pub selected: Signal<Option<String>>,
+	pub project: Signal<Option<String>>,
+	pub section: Signal<Section>,
+	pub search: Signal<bool>,
+	pub browser: crate::sidebar::BrowserState,
+	pub collapsed: Signal<bool>,
+	pub compact: Signal<bool>,
+	pub work_detail: Signal<Option<String>>,
+	pub draft: Signal<String>,
+	pub pending: Signal<Option<String>>,
+	pub composer: composer::State,
+	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
+	pub timeline_mode: Signal<crate::timeline::Mode>,
+	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
+	pub live: Signal<Rc<Vec<AgentLiveMessageDto>>>,
+	pub request: Signal<Option<(i64, Rc<AgentRequestResult>)>>,
+	pub question_timers: Stored<crate::requests::Timers>,
+	pub busy: Signal<bool>,
+	pub connection_error: Signal<Option<String>>,
+	pub alert: Signal<Option<String>>,
+	pub connected: Signal<bool>,
+	pub connecting: Signal<bool>,
+	pub visible: Signal<bool>,
+	pub window: Stored<Option<desktop::WindowRef>>,
+	pub can_back: Signal<bool>,
+	pub can_forward: Signal<bool>,
+	navigation: Stored<Navigation>,
+	service: Stored<Option<Rc<Service>>>,
+	receipts: Stored<HashMap<String, Completion>>,
+	awaiting: Stored<Option<i64>>,
+}
+
+impl Client {
+	pub fn new() -> Self {
+		Self {
+			profile: stored(None),
+			snapshot: signal(None),
+			selected: signal(None),
+			project: signal(None),
+			section: signal(Section::Chat),
+			browser: crate::sidebar::BrowserState::new(),
+			search: signal(false),
+			collapsed: signal(
+				settings::preference("SidebarCollapsed", None).as_deref() == Some("true"),
+			),
+			compact: signal(false),
+			work_detail: signal(None),
+			draft: signal(String::new()),
+			pending: signal(None),
+			composer: composer::State::new(),
+			history: signal(None),
+			timeline: signal(Rc::default()),
+			timeline_mode: signal(crate::timeline::Mode::Native),
+			live: signal(Rc::default()),
+			request: signal(None),
+			question_timers: stored(Default::default()),
+			busy: signal(false),
+			connected: signal(false),
+			connecting: signal(false),
+			connection_error: signal(None),
+			alert: signal(None),
+			window: stored(None),
+			visible: signal(true),
+			can_back: signal(false),
+			can_forward: signal(false),
+			navigation: stored(Navigation::default()),
+			service: stored(None),
+			receipts: stored(HashMap::new()),
+			awaiting: stored(None),
+		}
+	}
+
+	pub fn show_workspace(self) {
+		self.visible.set(true);
+		if let Some(window) = self.window.get() {
+			window.show();
+			window.focus();
+		}
+	}
+
+	pub fn connect(self, install: bool) {
+		if self.connecting.get_untracked() || self.connected.get_untracked() {
+			return;
+		}
+		self.connecting.set(true);
+		self.connection_error.set(None);
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		let result = std::thread::Builder::new().name("decodex-startup".into()).spawn(move || {
+			let connect = || {
+				if install {
+					startup::install_codex()?;
+				}
+				let connection = startup::connect()?;
+				let service =
+					Service::start(connection.profile.clone()).map_err(|e| e.to_string())?;
+				Ok::<_, String>((service, connection.profile))
+			};
+			let _ = tx.send(connect());
+		});
+		if let Err(err) = result {
+			self.connection_error.set(Some(err.to_string()));
+			self.connecting.set(false);
+			return;
+		}
+		spawn(async move {
+			let result =
+				rx.await.unwrap_or_else(|_| Err("The local service could not start.".into()));
+			self.connecting.set(false);
+			let (service, profile) = match result {
+				Ok(value) => value,
+				Err(err) => {
+					self.connection_error.set(Some(err));
+					return;
+				},
+			};
+			let service = Rc::new(service);
+			let updates = service.updates();
+			self.service.replace(Some(service.clone()));
+			self.profile.replace(Some(profile.clone()));
+			self.connected.set(true);
+			menu::connected(Some(profile));
+			service.select(self.selected.get_untracked().as_deref());
+			loop {
+				updates.notified().await;
+				let closed = batch(|| {
+					loop {
+						match service.try_recv() {
+							Ok(event) => self.receive(event),
+							Err(TryRecvError::Empty) => return false,
+							Err(TryRecvError::Disconnected) => return true,
+						}
+					}
+				});
+				if closed {
+					break;
+				}
+			}
+			self.service.replace(None);
+			self.profile.replace(None);
+			self.connected.set(false);
+			menu::connected(None);
+			self.receipts.with(|map| map.clear());
+			self.navigation.with(|nav| nav.registration = None);
+			self.busy.set(false);
+			self.pending.set(None);
+			self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
+		});
+	}
+
+	fn location(self) -> Location {
+		Location { work: self.selected.get_untracked(), project: self.project.get_untracked() }
+	}
+
+	fn origin(self) -> Origin {
+		Origin {
+			revision: self.navigation.with(|n| n.revision),
+			section: self.section.get_untracked(),
+		}
+	}
+
+	pub fn open(self, id: String) {
+		let to = self.snapshot.with_untracked(|s| Location::chat(id, s.as_deref()));
+		self.navigate(to, true);
+	}
+
+	pub fn new_chat(self, project: Option<String>) {
+		self.navigate(Location { work: None, project }, true);
+	}
+
+	pub fn back_available(self) -> bool {
+		self.section.get() != Section::Chat || self.can_back.get()
+	}
+
+	pub fn travel(self, forward: bool) {
+		// Settings and other destinations sit over the current conversation.
+		if !forward && self.section.get_untracked() != Section::Chat {
+			self.section.set(Section::Chat);
+			self.search.set(false);
+			return;
+		}
+		let here = self.location();
+		let to = self.navigation.with(|nav| {
+			if forward {
+				let to = nav.forward.pop()?;
+				nav.back.push(here);
+				Some(to)
+			} else {
+				let to = nav.back.pop()?;
+				nav.forward.push(here);
+				Some(to)
+			}
+		});
+		if let Some(to) = to {
+			self.navigate(to, false)
+		}
+	}
+
+	fn navigate(self, to: Location, push: bool) {
+		self.section.set(Section::Chat);
+		self.search.set(false);
+		self.select_location(to, push);
+	}
+
+	fn select_location(self, to: Location, push: bool) {
+		self.navigation.with(|nav| {
+			nav.revision = nav.revision.wrapping_add(1);
+			nav.registration = None;
+		});
+		let from = self.location();
+		if from == to {
+			return;
+		}
+		composer::voice::cancel_dictation(self);
+		let draft = self.navigation.with(|nav| {
+			if push {
+				nav.forward.clear();
+				nav.back.push(from.clone());
+			}
+			self.can_forward.set(!nav.forward.is_empty());
+			self.can_back.set(!nav.back.is_empty());
+			let draft = self.draft.get_untracked();
+			if !draft.is_empty() {
+				nav.drafts.insert(from, draft);
+			}
+			nav.drafts.remove(&to).unwrap_or_default()
+		});
+		batch(|| {
+			self.alert.set(None);
+			self.clear_view();
+			self.composer.select(to.work.clone(), to.project.clone());
+			self.draft.set(draft);
+			self.project.set(to.project.clone());
+			self.selected.set(to.work.clone());
+			self.pending.set(self.receipts.with(|entries| {
+				entries.values().find_map(|c| match c {
+					Completion::Sent(origin, content) if origin == &to => Some(content.clone()),
+					_ => None,
+				})
+			}));
+		});
+		if let Some(service) = self.service.get() {
+			service.select(to.work.as_deref());
+		}
+	}
+
+	fn retire(self, unavailable: impl Fn(&Location) -> bool, parent: Option<Location>) {
+		let here = self.location();
+		let to = if unavailable(&here) { parent.unwrap_or_default() } else { here.clone() };
+		let (back, forward) = self.navigation.with(|nav| {
+			for stack in [&mut nav.back, &mut nav.forward] {
+				stack.retain(|entry| !unavailable(entry));
+				stack.dedup();
+				if stack.last() == Some(&to) {
+					stack.pop();
+				}
+			}
+			(!nav.back.is_empty(), !nav.forward.is_empty())
+		});
+		self.can_back.set(back);
+		self.can_forward.set(forward);
+		if here != to {
+			self.select_location(to, false);
+		}
+	}
+
+	fn resolve_registration(self) {
+		let origin = self.origin();
+		let target = self.navigation.with(|nav| {
+			let (source, thread) = nav.registration.as_ref()?;
+			if *source != origin {
+				nav.registration = None;
+				return None;
+			}
+			let snapshot = nav.ready.as_ref()?;
+			let work = snapshot.work_items.iter().find(|item| {
+				item.codex_thread_id.as_deref() == Some(thread.as_str())
+					&& !snapshot.archived_work_ids.contains(&item.id)
+			})?;
+			Some(work.id.clone())
+		});
+		if let Some(id) = target {
+			self.open(id);
+		}
+	}
+
+	fn update_snapshot(self, snapshot: Rc<AgentSnapshotDto>) {
+		let current = self.location();
+		if let Some(old) = self.snapshot.get_untracked() {
+			let thread = |snapshot: &AgentSnapshotDto| {
+				snapshot
+					.work_items
+					.iter()
+					.find(|item| current.work.as_ref() == Some(&item.id))
+					.and_then(|item| item.codex_thread_id.clone())
+			};
+			if old.runtime_source != snapshot.runtime_source || thread(&old) != thread(&snapshot) {
+				self.clear_view();
+			}
+		}
+		self.snapshot.set(Some(snapshot.clone()));
+		if snapshot.connection_initializing {
+			return;
+		}
+		let previous = self.navigation.with(|nav| nav.ready.replace(snapshot.clone()));
+		// Only a previously visible conversation can disappear. New work may be
+		// accepted while an older snapshot is already on the way to this window.
+		let visible: HashSet<_> = snapshot
+			.work_items
+			.iter()
+			.filter(|w| !snapshot.archived_work_ids.contains(&w.id))
+			.map(|w| &w.id)
+			.collect();
+		let mut removed: HashSet<_> = snapshot.archived_work_ids.iter().collect();
+		let mut removed_projects = HashSet::new();
+		if let Some(old) = previous.as_ref() {
+			removed.extend(old.work_items.iter().map(|w| &w.id).filter(|id| !visible.contains(id)));
+			let projects: HashSet<_> = snapshot.projects.iter().map(|p| &p.id).collect();
+			removed_projects
+				.extend(old.projects.iter().map(|p| &p.id).filter(|id| !projects.contains(id)));
+		}
+		if !removed.is_empty() || !removed_projects.is_empty() {
+			// A snapshot can confirm a close before its command reply arrives.
+			// An archived or missing chat otherwise returns to the blank draft.
+			let parent = self.receipts.with(|pending| {
+				pending.values().find_map(|receipt| match receipt {
+					Completion::CloseSideChat { work, parent: Some(parent) }
+						if current.work.as_ref() == Some(work) && visible.contains(parent) =>
+						Some(Location::chat(parent.clone(), Some(&snapshot))),
+					_ => None,
+				})
+			});
+			self.retire(
+				|entry| match &entry.work {
+					Some(id) => removed.contains(id),
+					None => entry.project.as_ref().is_some_and(|id| removed_projects.contains(id)),
+				},
+				parent,
+			);
+		}
+		self.resolve_registration();
+	}
+
+	pub fn refresh(self) {
+		if let Some(s) = self.service.get() {
+			s.refresh()
+		}
+	}
+
+	fn clear_view(self) {
+		self.timeline_mode.set(crate::timeline::Mode::Native);
+		self.timeline.set(Rc::default());
+		self.history.set(None);
+		self.live.set(Rc::default());
+		self.awaiting.replace(None);
+		self.request.set(None);
+	}
+
+	pub fn assistant(self) {
+		if let Some(id) = self.snapshot.with_untracked(|s| s.as_ref()?.assistant.agent_id.clone()) {
+			self.open(id);
+		} else if !self.busy.get_untracked() {
+			let id = request_id();
+			if let Ok(agent_id) = EntityId::new(&id) {
+				self.action(AgentActionDto::CreateAssistant { agent_id });
+			}
+		}
+	}
+
+	pub fn ask_in_side_chat(self, passage: String) {
+		let Some((owner, thread)) = self.snapshot.with_untracked(|s| {
+			let s = s.as_ref()?;
+			let selected = self.selected.get_untracked()?;
+			let id = s.side_chat_sources.get(&selected).unwrap_or(&selected);
+			let thread = s.work_items.iter().find(|w| w.id == *id)?.codex_thread_id.as_deref()?;
+			Some((EntityId::new(id.as_str()).ok()?, WireText::new(thread).ok()?))
+		}) else {
+			return self.error("The original conversation is unavailable.".into());
+		};
+		let target = request_id();
+		if let Ok(target_work_id) = EntityId::new(&target) {
+			self.submit(
+				|s| {
+					s.execute(AgentActionDto::OpenSideChat {
+						work_id: owner,
+						thread_id: thread,
+						target_work_id,
+					})
+				},
+				Completion::Open(self.origin(), Some(passage)),
+			);
+		}
+	}
+
+	fn submit(self, op: impl FnOnce(&Service) -> Result<String, String>, on_result: Completion) {
+		let Some(service) = self.service.get() else {
+			return self.error("Connect to the local service first.".into());
+		};
+		match op(&service) {
+			Err(message) => self.error(message),
+			Ok(key) => {
+				if let Completion::Sent(_, ref text) = on_result {
+					self.pending.set(Some(text.clone()))
+				}
+				self.receipts.with(|entries| entries.insert(key, on_result));
+				self.busy.set(true);
+				self.alert.set(None);
+			},
+		}
+	}
+
+	fn completion(self, action: &AgentActionDto) -> Completion {
+		match action {
+			AgentActionDto::RegisterNativeThread { .. } => Completion::Register(self.origin()),
+			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
+				Completion::Open(self.origin(), None),
+			AgentActionDto::CloseSideChat { work_id, .. } => Completion::CloseSideChat {
+				work: work_id.as_str().into(),
+				parent: self.snapshot.with_untracked(|s| {
+					s.as_ref()?.side_chat_sources.get(work_id.as_str()).cloned()
+				}),
+			},
+			AgentActionDto::ArchiveConversation { .. }
+			| AgentActionDto::DeleteConversation { .. }
+			| AgentActionDto::DiscardEmptyWork { .. } => Completion::Remove,
+			_ => Completion::Refresh,
+		}
+	}
+
+	pub fn action(self, action: AgentActionDto) {
+		let completion = self.completion(&action);
+		self.submit(|s| s.execute(action), completion)
+	}
+
+	pub fn send(self, mut message: Message) {
+		if self.pending.get_untracked().is_some() {
+			return;
+		}
+		if message.work.is_none() && message.permission_mode.is_none() {
+			message.permission_mode = Some(settings::permissions())
+		}
+		let sent = Completion::Sent(self.location(), message.text.clone());
+		self.submit(|s| s.send(message), sent);
+	}
+
+	pub fn stop(self) {
+		let current = self.selected.get_untracked();
+		if let Some((work, turn)) = self.snapshot.with_untracked(|s| {
+			let item =
+				s.as_ref()?.work_items.iter().find(|item| Some(&item.id) == current.as_ref())?;
+			Some((item.id.clone(), item.active_turn_id.clone()?))
+		}) {
+			self.submit(|s| s.stop(&work, &turn), Completion::Refresh)
+		}
+	}
+
+	pub fn add_project(self, directory: &str) {
+		self.submit(|s| s.add_project(directory), Completion::AddedProject(self.origin()))
+	}
+
+	pub fn error(self, message: String) {
+		self.alert.set(Some(message));
+	}
+
+	pub fn older(self, cursor: &str) {
+		if let Some(s) = self.service.get() {
+			s.older(cursor)
+		}
+	}
+
+	pub fn request(self, event_id: i64) {
+		self.awaiting.replace(Some(event_id));
+		if let Some(s) = self.service.get() {
+			s.request(event_id)
+		}
+	}
+
+	fn take_receipt(self, key: &str) -> Option<Completion> {
+		let (completion, waiting) = self.receipts.with(|map| (map.remove(key), !map.is_empty()));
+		self.busy.set(waiting);
+		if let Some(Completion::Sent(origin, _)) = &completion
+			&& self.location() == *origin
+		{
+			self.pending.set(None)
+		}
+		completion
+	}
+
+	fn receive(self, update: Update) {
+		let current = self.location();
+		match update {
+			Update::Snapshot(snapshot) => self.update_snapshot(Rc::from(snapshot)),
+			Update::Accepted { key, work } => {
+				match self.take_receipt(&key) {
+					Some(Completion::Sent(origin, sent)) => {
+						self.composer.accepted(origin.work.clone(), origin.project.clone());
+						if origin == current {
+							if self.draft.with_untracked(|draft| draft == &sent) {
+								self.draft.set(String::new());
+							}
+							if origin.work.is_none()
+								&& !work.is_empty()
+								&& self.section.get_untracked() == Section::Chat
+							{
+								self.navigate(
+									Location { work: Some(work), project: origin.project },
+									true,
+								);
+							}
+						} else {
+							self.navigation.with(|nav| {
+								if nav.drafts.get(&origin) == Some(&sent) {
+									nav.drafts.remove(&origin);
+								}
+							});
+						}
+					},
+					Some(Completion::Open(source, quote))
+						if source == self.origin() && !work.is_empty() =>
+					{
+						self.open(work);
+						if let Some(quoted) = quote.filter(|s| !s.is_empty()) {
+							let block = quoted
+								.lines()
+								.map(|s| format!("> {s}"))
+								.collect::<Vec<_>>()
+								.join("\n");
+							self.draft.update(|draft| draft.insert_str(0, &format!("{block}\n\n")));
+						}
+					},
+					Some(Completion::Register(source)) if source == self.origin() => {
+						// The receipt carries the native thread ID. Resolve its local binding.
+						self.navigation.with(|nav| nav.registration = Some((source, work)));
+						self.resolve_registration();
+					},
+					Some(Completion::Remove) =>
+						self.retire(|entry| entry.work.as_ref() == Some(&work), None),
+					Some(Completion::CloseSideChat { parent, .. }) => {
+						let target = self.snapshot.with_untracked(|s| {
+							let snapshot = s.as_ref()?;
+							let id = parent?;
+							(snapshot.work_items.iter().any(|w| w.id == id)
+								&& !snapshot.archived_work_ids.contains(&id))
+							.then(|| Location::chat(id, Some(snapshot)))
+						});
+						self.retire(|entry| entry.work.as_ref() == Some(&work), target);
+					},
+					Some(Completion::AddedProject(source))
+						if source == self.origin() && !work.is_empty() =>
+						self.new_chat(Some(work)),
+					_ => {},
+				}
+				if let Some(s) = self.service.get() {
+					s.refresh();
+				}
+			},
+			Update::Rejected { key, message } | Update::Unknown { key, message } => {
+				self.take_receipt(&key);
+				self.error(message);
+			},
+			Update::Request { event_id, result } if self.awaiting.get() == Some(event_id) => {
+				self.request.set(Some((event_id, Rc::from(result))));
+			},
+			Update::History { work, result } if current.work.as_ref() == Some(&work) =>
+				self.history.set(Some(Rc::from(result))),
+			Update::Output { work, messages } if current.work.as_ref() == Some(&work) => {
+				// Empty means the stream ended, not that the saved reply is already visible.
+				if !messages.is_empty() {
+					self.live.set(Rc::new(messages))
+				}
+			},
+			Update::Timeline { work, thread, cursor, result }
+				if current.work.as_ref() == Some(&work) =>
+			{
+				crate::timeline::receive(self, &work, &thread, cursor.as_deref(), *result);
+			},
+			Update::Error(message) => self.error(message),
+			_ => {},
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use decodex_protocol::{
+		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
+		AgentWorkKindDto, AgentWorkStatusDto, EntityId, WireText, work::ThreadRegistration,
+	};
+	use nsh_core::element::{Runtime, create_root};
+
+	use super::{Client, Completion, Location, Section, Update};
+
+	fn run(check: impl FnOnce(Client)) {
+		let runtime = Runtime::default();
+		let _entered = runtime.enter();
+		let (owner, client) = create_root(Client::new);
+		check(client);
+		owner.dispose();
+	}
+
+	fn snapshot(ids: &[&str]) -> Box<AgentSnapshotDto> {
+		Box::new(AgentSnapshotDto {
+			assistant: Default::default(),
+			agents: Default::default(),
+			guardian: Default::default(),
+			portfolio: Default::default(),
+			archived_work_ids: Default::default(),
+			side_chat_sources: Default::default(),
+			agent_slots: Default::default(),
+			conversation_titles: Default::default(),
+			assignment_previews: Default::default(),
+			context_references: Vec::new(),
+			connection_initializing: false,
+			runtime_source: Some(EntityId::new("runtime").unwrap()),
+			projects: Vec::new(),
+			dependencies: Vec::new(),
+			pending_events: Vec::new(),
+			work_items: ids
+				.iter()
+				.map(|id| AgentWorkItemDto {
+					id: (*id).into(),
+					parent_goal_id: None,
+					kind: AgentWorkKindDto::Goal,
+					title: (*id).into(),
+					codex_thread_id: Some(format!("thread-{id}")),
+					active_turn_id: None,
+					status: AgentWorkStatusDto::Open,
+					dispatch_state: AgentDispatchStateDto::Idle,
+					next_check_at_micros: None,
+					created_at_micros: 1,
+					updated_at_micros: 1,
+				})
+				.collect(),
+		})
+	}
+
+	fn submit(client: Client, action: AgentActionDto) {
+		let completion = client.completion(&action);
+		client.receipts.with(|entries| entries.insert("key".into(), completion));
+	}
+
+	fn accept(client: Client, work: &str) {
+		client.receive(Update::Accepted { key: "key".into(), work: work.into() });
+	}
+
+	fn register(client: Client) {
+		submit(
+			client,
+			AgentActionDto::RegisterNativeThread {
+				thread_id: EntityId::new("thread-imported").unwrap(),
+				relation: ThreadRegistration::Promote {},
+			},
+		);
+	}
+
+	#[test]
+	fn back_from_settings_preserves_the_conversation_and_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			client.open("start".into());
+			client.draft.set("How long will the walk take?".into());
+			client.section.set(Section::Settings);
+			assert!(client.back_available());
+			client.travel(false);
+			assert_eq!(client.section.get_untracked(), Section::Chat);
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+			assert_eq!(client.draft.get_untracked(), "How long will the walk take?");
+			client.travel(false);
+			assert!(client.selected.get_untracked().is_none());
+		});
+	}
+
+	#[test]
+	fn registration_resolves_the_native_thread_in_either_reply_order() {
+		for accepted_first in [false, true] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["start", "thread-imported"])));
+				client.open("start".into());
+				client.draft.set("Keep this".into());
+				register(client);
+				if accepted_first {
+					accept(client, "thread-imported");
+					client.receive(Update::Snapshot(snapshot(&["start", "thread-imported"])));
+					assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
+				}
+				client.receive(Update::Snapshot(snapshot(&[
+					"start",
+					"thread-imported",
+					"imported",
+				])));
+				if !accepted_first {
+					accept(client, "thread-imported");
+				}
+				assert_eq!(client.selected.get_untracked().as_deref(), Some("imported"));
+				client.travel(false);
+				assert_eq!(client.draft.get_untracked(), "Keep this");
+			});
+		}
+	}
+
+	#[test]
+	fn delayed_registration_does_not_override_new_navigation() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			register(client);
+			accept(client, "thread-imported");
+			client.open("start".into());
+			client.travel(false);
+			client.receive(Update::Snapshot(snapshot(&["start", "imported"])));
+			assert_eq!(client.location(), Location::default());
+		});
+	}
+
+	#[test]
+	fn assistant_uses_the_confirmed_id_while_snapshots_catch_up() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			submit(
+				client,
+				AgentActionDto::CreateAssistant { agent_id: EntityId::new("requested").unwrap() },
+			);
+			accept(client, "existing");
+			client.draft.set("Assistant draft".into());
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("existing"));
+			let mut ready = snapshot(&["existing"]);
+			ready.work_items[0].codex_thread_id = None;
+			client.receive(Update::Snapshot(ready));
+			assert_eq!(client.draft.get_untracked(), "Assistant draft");
+			let mut connecting = snapshot(&[]);
+			connecting.connection_initializing = true;
+			client.receive(Update::Snapshot(connecting));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("existing"));
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.location(), Location::default());
+			assert!(!client.can_back.get_untracked());
+		});
+	}
+
+	#[test]
+	fn closing_a_temporary_chat_restores_only_an_active_parent_and_its_draft() {
+		for (reply_first, active) in [(true, true), (false, true), (false, false)] {
+			run(|client| {
+				let mut family = snapshot(&["main", "side"]);
+				family.side_chat_sources.insert("side".into(), "main".into());
+				client.receive(Update::Snapshot(family));
+				client.draft.set("Blank draft".into());
+				client.open("main".into());
+				client.draft.set("Main draft".into());
+				client.open("side".into());
+				submit(
+					client,
+					AgentActionDto::CloseSideChat {
+						work_id: EntityId::new("side").unwrap(),
+						thread_id: WireText::new("thread-side").unwrap(),
+					},
+				);
+				if reply_first {
+					accept(client, "side");
+				}
+				let mut after = snapshot(&["main"]);
+				if !active {
+					after.archived_work_ids.insert("main".into());
+				}
+				client.receive(Update::Snapshot(after));
+				if !reply_first {
+					accept(client, "side");
+				}
+				assert_eq!(client.selected.get_untracked().as_deref(), active.then_some("main"));
+				assert_eq!(
+					client.draft.get_untracked(),
+					if active { "Main draft" } else { "Blank draft" }
+				);
+				client.travel(false);
+				assert_eq!(client.location(), Location::default());
+				assert_eq!(client.can_forward.get_untracked(), active);
+			});
+		}
+	}
+
+	#[test]
+	fn archive_and_disappearance_prune_both_history_stacks_without_discarding_drafts() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["first", "second", "third"])));
+			client.draft.set("Blank draft".into());
+			client.open("first".into());
+			client.open("second".into());
+			client.draft.set("Second draft".into());
+			client.open("third".into());
+			client.travel(false);
+			client.section.set(Section::Work);
+			let mut next = snapshot(&["second"]);
+			next.archived_work_ids.insert("second".into());
+			client.receive(Update::Snapshot(next));
+			assert_eq!(client.section.get_untracked(), Section::Work);
+			assert_eq!(client.draft.get_untracked(), "Blank draft");
+			assert!(!client.can_back.get_untracked());
+			assert!(!client.can_forward.get_untracked());
+			client.receive(Update::Snapshot(snapshot(&["second"])));
+			client.open("second".into());
+			assert_eq!(client.draft.get_untracked(), "Second draft");
+		});
+	}
+
+	#[test]
+	fn accepted_new_chat_survives_older_snapshots_and_preserves_unsent_edits() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			client.draft.set("New edits".into());
+			let sent = Completion::Sent(client.location(), "Sent text".into());
+			client.receipts.with(|entries| entries.insert("key".into(), sent));
+			accept(client, "accepted");
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+			client.travel(false);
+			assert_eq!(client.draft.get_untracked(), "New edits");
+			client.receive(Update::Snapshot(snapshot(&["accepted"])));
+			client.travel(true);
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+		});
+	}
+}

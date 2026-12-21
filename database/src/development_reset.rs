@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use rusqlite::TransactionBehavior;
 
-use crate::{SqliteStore, StoreError, error, schema};
+use crate::{SqliteStore, StoreError, account_lifecycle::ACCOUNT_COMMAND_PROTOCOL, error, schema};
 
 impl SqliteStore {
 	/// Read the exact native contexts registered by this product database.
@@ -18,7 +18,7 @@ impl SqliteStore {
 
 	/// Clear development conversations, Work, teams, duties and execution state.
 	/// The operator must stop the service and remove its native contexts first.
-	/// Preserve account credentials, account policy, model defaults and project folders.
+	/// Preserve accounts, their command receipts and policy, model defaults and project folders.
 	pub async fn clear_development_data(&self) -> Result<BTreeMap<String, usize>, StoreError> {
 		self.run(|c| {
 			let tx = c
@@ -56,9 +56,16 @@ impl SqliteStore {
 			let mut removed = BTreeMap::new();
 
 			for table in tables.into_iter().filter(|t| !retained(t)) {
-				let count = tx
-					.execute(&format!("DELETE FROM \"{}\"", table.replace('"', "\"\"")), [])
-					.map_err(error::sqlite_error)?;
+				let count = if table == "command_receipts" {
+					// A deferred sign-in switch may already have taken effect outside SQLite.
+					tx.execute(
+						"DELETE FROM command_receipts WHERE protocol <> ?1",
+						[ACCOUNT_COMMAND_PROTOCOL],
+					)
+				} else {
+					tx.execute(&format!("DELETE FROM \"{}\"", table.replace('"', "\"\"")), [])
+				}
+				.map_err(error::sqlite_error)?;
 
 				removed.insert(table, count);
 			}
@@ -166,3 +173,5 @@ mod tests {
 		assert!(store.clear_development_data().await.unwrap().values().all(|n| *n == 0));
 	}
 }
+
+#[cfg(test)] mod account_preservation;

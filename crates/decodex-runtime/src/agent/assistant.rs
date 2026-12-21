@@ -122,11 +122,12 @@ impl AgentCoordinator {
 
 		match name {
 			"assistant_read" => Ok(
-				serde_json::json!({"assistant":self.store.assistant_state().await?,"agents":self.store.agents().await?,"work":self.store.work_overview().await?,"authority":"Team membership is a responsibility, not access to another Agent's private history. Use existing Work and scoped Collaboration for assignments and results."}),
+				serde_json::json!({"assistant":self.store.assistant_state().await?,"agents":self.agent_directory().await?,"work":self.store.work_overview().await?,"authority":"Team membership is a responsibility, not access to another Agent's private history. Use existing Work and scoped Collaboration for assignments and results."}),
 			),
 			"assistant_manage" => {
 				let command = serde_json::from_value(args["command"].clone())
 					.map_err(|_| AgentError::Invalid("Invalid Assistant command".into()))?;
+				let creates_agent = matches!(command, AssistantCommand::CreateAgent { .. });
 				let requested_tier = match &command {
 					AssistantCommand::SetManagedSpeed { tier, .. } => Some(*tier),
 					_ => None,
@@ -151,9 +152,13 @@ impl AgentCoordinator {
 					}));
 				}
 
-				Ok(
-					serde_json::json!({"recorded":true,"execution":"Creation is queued through normal native admission. Inspect existing identities before another create. Work and Collaboration own execution and assessment."}),
-				)
+				if creates_agent {
+					return Ok(serde_json::json!({
+						"recorded":true,
+						"execution":"Creation is queued through normal native admission. Inspect existing identities before another create. Work and Collaboration own execution and assessment."
+					}));
+				}
+				Ok(serde_json::json!({"recorded":true}))
 			},
 			"assistant_memory" => {
 				let connection = settings
@@ -374,6 +379,9 @@ impl AgentCoordinator {
 		}
 
 		params["historyMode"] = serde_json::json!("paginated");
+		if self.use_board_default(&params, None).await {
+			params["config"]["features.multi_agent_v2.enabled"] = true.into();
+		}
 		params["sessionStartSource"] = serde_json::json!("clear");
 		params["threadSource"] = serde_json::json!(context_marker(&item.id, old));
 

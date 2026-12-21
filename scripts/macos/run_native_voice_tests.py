@@ -11,10 +11,11 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY_ID = "decodex-gpui::bin/decodex-gpui"
+CLIENT = "decodex-client"
+BINARY_ID = f"{CLIENT}::bin/{CLIENT}"
 IDENTIFIER = "box.acg.decodex.tests.native-voice"
 TEST_NAMES = {
-    f"shell::agent_surface::voice::transport::tests::{name}"
+    f"composer::voice::transport::tests::{name}"
     for name in (
         "native_call_exchanges_audio_captions_mutes_and_releases_buffers",
         "remote_channel_loss_reports_failure_and_releases_buffers",
@@ -71,7 +72,7 @@ def main():
         print("Use macOS and set DECODEX_APP_SIGN_IDENTITY to an existing development identity.", file=sys.stderr)
         return 2
     metadata = json.loads(subprocess.check_output(
-        NEXTEST + ["list", "--locked", "-p", "decodex-gpui", "--bin", "decodex-gpui",
+        NEXTEST + ["list", "--locked", "-p", CLIENT, "--bin", CLIENT,
                    "--all-features", "--list-type", "binaries-only", "--message-format", "json"],
         cwd=ROOT, text=True,
     ))

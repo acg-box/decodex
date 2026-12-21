@@ -1,0 +1,773 @@
+//! The conversation input. Native text editing stays mounted across toolbar and history updates.
+mod attachments;
+mod creation_defaults;
+mod details;
+mod options;
+mod usage;
+pub(crate) mod voice;
+mod welcome;
+
+use std::{
+	collections::HashMap,
+	time::{Duration, Instant},
+};
+
+use decodex_protocol::{
+	AgentAttachmentDto, AgentDispatchStateDto, AgentExecutionOverrides, AgentTaskReferenceDto,
+	AgentTimelineContent, AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
+};
+use nsh_base::{PopoverEvent, popover};
+use nsh_core::{
+	element::input,
+	prelude::{
+		AccessibilityRole, Accessible, Align, Bounds, Composition, FileDropEvent, FluentBuilder,
+		Hsla, Interactive, IntoElement, IntoReactive, KeyEvent, Owner, Painter, ParentElement,
+		PasteEvent, Placement, Points, SharedString, Signal, Stored, Styled, SubmitBehavior, View,
+		batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal, stored, text, view,
+		when, window,
+	},
+};
+
+use crate::{Client, icon, service::Message};
+use options::initial_request;
+pub(crate) use welcome::{empty, welcome};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Menu {
+	Project,
+	Actions,
+	References,
+	Skills,
+	SubagentSpeed,
+	Details,
+	Model,
+	Permissions,
+}
+
+impl Menu {
+	fn trigger(self) -> Self {
+		match self {
+			Self::References | Self::Skills | Self::SubagentSpeed | Self::Details => Self::Actions,
+			other => other,
+		}
+	}
+
+	fn width(self) -> f32 {
+		match self {
+			Self::Permissions => 260.,
+			Self::References | Self::Project => 280.,
+			Self::Skills | Self::SubagentSpeed | Self::Details => 320.,
+			_ => 224.,
+		}
+	}
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Draft {
+	attachments: Vec<AgentAttachmentDto>,
+	references: Vec<AgentTaskReferenceDto>,
+	execution: AgentExecutionOverrides,
+	cwd: Option<String>,
+}
+
+impl Draft {
+	// Input can change while the service is accepting an earlier message.
+	fn remove_sent(&mut self, sent: &Self) {
+		self.attachments.retain(|file| !sent.attachments.contains(file));
+		self.references.retain(|reference| !sent.references.contains(reference));
+		if self.execution == sent.execution {
+			self.execution = AgentExecutionOverrides::default();
+		}
+		if self.cwd == sent.cwd {
+			self.cwd = None;
+		}
+	}
+}
+
+type Location = (Option<String>, Option<String>);
+
+#[derive(Clone, Copy)]
+pub(crate) struct State {
+	owner: Owner,
+	menu: Signal<Option<Menu>>,
+	attachments: Signal<Vec<AgentAttachmentDto>>,
+	references: Signal<Vec<AgentTaskReferenceDto>>,
+	imports: attachments::Imports,
+	cwd: Signal<Option<String>>,
+	execution: Signal<AgentExecutionOverrides>,
+	options: options::State,
+	voice: voice::State,
+	steer: Signal<bool>,
+	armed: Signal<Option<(String, Instant)>>,
+	composing: Signal<bool>,
+	active: Stored<Location>,
+	drafts: Stored<HashMap<Location, Draft>>,
+	sent: Stored<HashMap<Location, Draft>>,
+}
+
+impl State {
+	pub(crate) fn new() -> Self {
+		Self {
+			owner: Owner::current(),
+			menu: signal(None),
+			attachments: signal(vec![]),
+			references: signal(vec![]),
+			imports: attachments::Imports::new(),
+			cwd: signal(None),
+			execution: signal(AgentExecutionOverrides::default()),
+			options: options::State::new(),
+			voice: voice::State::new(),
+			steer: signal(true),
+			armed: signal(None),
+			composing: signal(false),
+			active: stored((None, None)),
+			drafts: stored(HashMap::new()),
+			sent: stored(HashMap::new()),
+		}
+	}
+
+	pub(crate) fn has_attachments_or_references(self) -> bool {
+		self.attachments.with(|items| !items.is_empty())
+			|| self.references.with(|items| !items.is_empty())
+	}
+
+	fn current(self) -> Draft {
+		Draft {
+			attachments: self.attachments.get_untracked(),
+			references: self.references.get_untracked(),
+			execution: self.execution.get_untracked(),
+			cwd: self.cwd.get_untracked(),
+		}
+	}
+
+	fn restore(self, draft: Draft) {
+		batch(|| {
+			self.attachments.set(draft.attachments);
+			self.references.set(draft.references);
+			self.execution.set(draft.execution);
+			self.cwd.set(draft.cwd);
+		});
+	}
+
+	pub(crate) fn select(self, work: Option<String>, project: Option<String>) {
+		let work = (work, project);
+		let previous = self.active.replace(work.clone());
+		if previous == work {
+			return;
+		}
+		self.imports.reset();
+		self.menu.set(None);
+		self.armed.set(None);
+		self.composing.set(false);
+		let current = self.current();
+		let next = self.drafts.with(|drafts| {
+			if current != Draft::default() {
+				drafts.insert(previous, current);
+			}
+			drafts.remove(&work).unwrap_or_default()
+		});
+		self.restore(next);
+	}
+
+	pub(crate) fn accepted(self, work: Option<String>, project: Option<String>) {
+		let work = (work, project);
+		let Some(sent) = self.sent.with(|pending| pending.remove(&work)) else { return };
+		if work == self.active.get() {
+			if !sent.execution.is_empty() {
+				self.options.refresh_settings();
+			}
+			let mut current = self.current();
+			current.remove_sent(&sent);
+			self.restore(current);
+		} else {
+			self.drafts.with(|drafts| {
+				if let Some(draft) = drafts.get_mut(&work) {
+					draft.remove_sent(&sent);
+				}
+			});
+		}
+	}
+}
+
+use crate::settings::{accent, ink, muted};
+
+fn glass(radius: f32) -> View {
+	crate::material(
+		view().rounded(px(radius)),
+		crate::settings::overlay_material(),
+		crate::settings::overlay_clear_glass(),
+	)
+}
+
+fn motion_ms() -> f32 {
+	if crate::settings::reduced_motion() { 0. } else { 160. }
+}
+
+fn button(label: impl Into<String>) -> View {
+	view()
+		.role(AccessibilityRole::Button)
+		.label(label.into())
+		.focusable(true)
+		.cursor_pointer()
+		.flex_row()
+		.items_center()
+		.justify_center()
+		.rounded(px(8.))
+		.transition_colors()
+		.duration(motion_ms)
+		.ease_out()
+		.hover(|s| s.bg(rgba(if crate::dark() { 0xffffff0c } else { 0x252c3910 })))
+		.active(|s| s.bg(rgba(0x8090ab33)))
+		.focus_visible(|s| s.bg(rgba(0x8090ab33)))
+}
+
+fn hint(label: impl IntoReactive<SharedString>) -> View {
+	glass(10.)
+		.px(px(8.))
+		.py(px(6.))
+		.max_w(px(360.))
+		.child(text(label).text_size(px(12.)).line_height(px(18.)).text_color(rgb(ink())))
+}
+
+fn symbol_button(name: &str, label: &str, size: f32) -> View {
+	button(label).size(px(24.)).tooltip(hint(label.to_owned())).child(icon(name, size, muted()))
+}
+
+fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
+	let label = label.into();
+	button(label.clone())
+		.w_full()
+		.min_h(px(28.))
+		.px(px(8.))
+		.gap(px(6.))
+		.rounded(px(6.))
+		.on_press(action)
+		.child(
+			text(label)
+				.text_size(px(12.))
+				.line_height(px(18.))
+				.text_color(rgb(ink()))
+				.flex_1()
+				.truncate(),
+		)
+		.when(checked, |item| item.child(icon("confirm", 12., ink())))
+}
+
+fn separator() -> View {
+	view().h(px(0.5)).mx(px(6.)).my(px(4.)).bg(rgba(0x80879755))
+}
+
+fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
+	let state = client.composer;
+	let selection = move || state.menu.get().filter(|active| active.trigger() == menu);
+	let is_open = move || selection().is_some();
+	let project = menu == Menu::Project;
+	popover()
+		.placement(if project { Placement::Bottom } else { Placement::Top })
+		.align(if project { Align::Center } else { Align::Start })
+		.margin(px(8.))
+		.offset(px(4.))
+		.popup_class("transition-opacity duration-150 ease-out")
+		.popup_starting_class("opacity-0")
+		.popup_ending_class("opacity-0")
+		.open(move || Some(is_open()))
+		.on_open_change(move |event: &PopoverEvent| {
+			if let PopoverEvent::OpenChange(open, _) = event {
+				if *open {
+					state.armed.set(None);
+					state.menu.set(Some(menu));
+					if menu == Menu::Permissions {
+						state.options.review();
+					}
+				} else if is_open() {
+					state.menu.set(None);
+				}
+			}
+		})
+		.trigger(trigger)
+		.child(glass(12.).w(move || px(selection().unwrap_or(menu).width())).p(px(6.)).child(
+			dynamic(move || match selection().unwrap_or(menu) {
+				Menu::Project => welcome::projects(client).into_element(),
+				Menu::Actions => actions(client).into_element(),
+				Menu::Skills => attachments::skills(client).into_element(),
+				Menu::References => attachments::references(client).into_element(),
+				Menu::Details => details::panel(client).into_element(),
+				Menu::SubagentSpeed => options::subagent_speed(client).into_element(),
+				Menu::Model => options::model_menu(client).into_element(),
+				Menu::Permissions => options::permissions(client).into_element(),
+			}),
+		))
+}
+
+pub(crate) fn open_details(client: Client) {
+	if client.selected.get().is_some() && !welcome::blocked(client) && !voice::active(client) {
+		client.composer.menu.set(Some(Menu::Details));
+	}
+}
+
+fn actions(client: Client) -> View {
+	let state = client.composer;
+	fn item(name: &str, label: &str, action: impl Fn() + 'static) -> View {
+		button(label)
+			.h(px(28.))
+			.px(px(8.))
+			.gap(px(10.))
+			.on_press(action)
+			.child(icon(name, 14., ink()))
+			.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(rgb(ink())))
+	}
+	view()
+		.gap(px(2.))
+		.child(item("plus", "Add attachments…", move || attachments::pick(client)))
+		.child(separator())
+		.child(item("activity-command", "Use Skill…", move || state.menu.set(Some(Menu::Skills))))
+		.child(item("link", "Reference Conversation…", move || {
+			state.menu.set(Some(Menu::References))
+		}))
+		.child(separator())
+		.child(when(
+			move || client.selected.get().is_some(),
+			move || item("bell-info", "Conversation details", move || open_details(client)),
+		))
+		.child(item("navigation-assistant", "Manage Assistant speed…", move || {
+			state.menu.set(None);
+			crate::settings::open_assistant_speed(client);
+		}))
+		.child(when(
+			move || client.selected.get().is_some(),
+			move || {
+				item("activity-performance", "Subagent speed…", move || {
+					state.menu.set(Some(Menu::SubagentSpeed))
+				})
+			},
+		))
+		.child(separator())
+		.child(
+			button("Send mode")
+				.h(px(28.))
+				.px(px(8.))
+				.gap(px(10.))
+				.tooltip(hint(move || {
+					if state.steer.get() {
+						"Add to the current turn"
+					} else {
+						"Send after the current turn"
+					}
+				}))
+				.on_press(move || state.steer.update(|value| *value = !*value))
+				.child(icon("activity-handoff", 14., ink()))
+				.child(text("Send mode").flex_1().text_size(px(12.)).text_color(rgb(ink())))
+				.child(
+					text(move || if state.steer.get() { "Steer" } else { "Queue" })
+						.text_size(px(12.))
+						.text_color(rgb(ink())),
+				),
+		)
+}
+
+fn draft(client: Client) -> AgentVoiceDraft {
+	AgentVoiceDraft {
+		project_id: client.project.get().and_then(|id| EntityId::new(id).ok()),
+		cwd: client.composer.cwd.get().and_then(|cwd| ConversationWorkingDirectory::new(cwd).ok()),
+	}
+}
+
+fn execution(client: Client) -> AgentExecutionOverrides {
+	options::execution(client)
+}
+
+fn running_turn(client: Client) -> Option<String> {
+	let selected = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	let work = snapshot.work_items.iter().find(|item| item.id == selected)?;
+	let turn = work.active_turn_id.as_ref()?;
+	if work.dispatch_state != AgentDispatchStateDto::Running {
+		return None;
+	}
+	let completed = client.timeline.with(|pages| {
+		pages.iter().rev().any(|page| {
+			Some(&page.thread_id) == work.codex_thread_id.as_ref()
+				&& page.entries.iter().rev().any(|entry| {
+					matches!(
+						&entry.content, AgentTimelineContent::TurnBoundary {
+							turn_id, completed: true, ..
+						} if turn_id == turn
+					)
+				})
+		})
+	});
+	(!completed).then(|| turn.clone())
+}
+
+fn submit(client: Client, text: &str) {
+	let state = client.composer;
+	if state.composing.get() || client.pending.get().is_some() || welcome::blocked(client) {
+		return;
+	}
+	if state.imports.busy() {
+		client.error("Wait for attachments to finish loading.".into());
+		return;
+	}
+	let work = client.selected.get();
+	let current = state.current();
+	if text.trim().is_empty() && current.attachments.is_empty() && current.references.is_empty() {
+		return;
+	}
+	let steer_turn = if state.steer.get() { running_turn(client) } else { None };
+	let mut sent = current.clone();
+	if steer_turn.is_some() {
+		// Steering cannot change the active turn's settings. Keep them for the next one.
+		sent.execution = AgentExecutionOverrides::default();
+	} else {
+		options::remember(client);
+	}
+	state.sent.with(|pending| pending.insert((work.clone(), client.project.get()), sent));
+	state.menu.set(None);
+	state.armed.set(None);
+	client.send(Message {
+		project: client.project.get(),
+		cwd: current.cwd,
+		text: text.to_owned(),
+		steer_turn,
+		permission_mode: current.execution.permission_mode,
+		execution: execution(client),
+		attachments: current.attachments,
+		task_references: current.references,
+		work,
+	});
+}
+
+fn escape(client: Client) {
+	let state = client.composer;
+	if state.composing.get() {
+		return;
+	}
+	if state.menu.get().is_some() {
+		state.menu.set(None);
+	} else if voice::active(client) {
+		voice::dismiss(client);
+	} else if let Some(turn) = running_turn(client) {
+		if state.armed.with(|armed| {
+			armed
+				.as_ref()
+				.is_some_and(|(id, at)| *id == turn && at.elapsed() < Duration::from_secs(2))
+		}) {
+			state.armed.set(None);
+			client.stop();
+			return;
+		}
+		let at = Instant::now();
+		state.armed.set(Some((turn, at)));
+		set_timeout(Duration::from_secs(2), move || {
+			if state.armed.with(|armed| armed.as_ref().is_some_and(|(_, start)| *start == at)) {
+				state.armed.set(None);
+			}
+		});
+	}
+}
+
+fn editor(client: Client) -> impl IntoElement {
+	let state = client.composer;
+	crate::settings::composer_input(
+		input()
+			.font_family(crate::settings::font_family)
+			.test_id("composer-editor-area")
+			.label("Message")
+			.w_full()
+			.min_h(px(27.))
+			.max_h(move || px((window().height.0 * 0.35).min(260.)))
+			.px(px(9.))
+			.pt(px(5.))
+			.pb(px(3.))
+			.text_size(px(12.5))
+			.line_height(px(19.))
+			.text_color(rgb(ink()))
+			.multiline(true)
+			.auto_focus(true)
+			.auto_correct(false)
+			.placeholder(move || welcome::placeholder(client))
+			.placeholder_color(Hsla::from(rgb(muted())))
+			.value(client.draft)
+			.on_change(move |value: &str| {
+				state.armed.set(None);
+				client.draft.set(value.into());
+			})
+			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
+			.on_paste(move |event: &PasteEvent| attachments::paste(client, event))
+			.submit_behavior(SubmitBehavior::Submit)
+			.on_submit(move |value: &str| {
+				if voice::active(client) {
+					voice::submit(client);
+				} else {
+					submit(client, value);
+				}
+			}),
+	)
+}
+
+pub(crate) fn panel(client: Client) -> impl IntoElement {
+	options::observe(client);
+	view()
+		.w_full()
+		.flex_none()
+		.items_center()
+		.px(px(16.))
+		.pt(px(8.))
+		.pb(px(12.))
+		.child(when(
+			move || voice::in_background(client),
+			move || voice::background_controls(client),
+		))
+		.child(
+			crate::material(
+				view().rounded(px(14.)),
+				crate::settings::input_material(),
+				crate::settings::clear_glass(),
+			)
+			.test_id("agent-composer")
+			.w_full()
+			.max_w(px(880.))
+			.min_h(px(80.))
+			.p(px(8.))
+			.pb(px(15.))
+			.justify_end()
+			.on_file_drop(move |event: &FileDropEvent| attachments::drop_files(client, event))
+			.on_key_down(move |event: &KeyEvent| {
+				if !event.repeat && event.key.as_str() == "Escape" {
+					escape(client);
+				}
+			})
+			.child(
+				when(
+					move || welcome::blocked(client),
+					move || dynamic(move || welcome::notice(client)),
+				)
+				.otherwise(move || {
+					view()
+						.child(when(
+							move || !voice::live(client),
+							move || view().child(attachments::chips(client)).child(editor(client)),
+						))
+						.child(
+							when(move || voice::active(client), move || voice::controls(client))
+								.otherwise(move || toolbar(client)),
+						)
+				}),
+			),
+		)
+}
+
+fn toolbar(client: Client) -> impl IntoElement {
+	let width = signal(0.);
+	let label_width = computed(move || options::model_width(client));
+	// Three 24-point slots, a 28-point primary, group spacing and the trailing inset.
+	let available = computed(move || width.get() - (3. * 24. + 28. + 20. + 7.));
+	let compact = computed(move || available.get() < label_width.get());
+	let room = computed(move || available.get() - label_width.get());
+	view()
+		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+		.test_id("composer-action-row")
+		.flex_row()
+		.items_center()
+		.pr(px(7.))
+		.gap(px(4.))
+		.h(px(28.))
+		.child(popup(
+			client,
+			Menu::Actions,
+			symbol_button("plus", "Conversation actions", 16.).test_id("composer-attach"),
+		))
+		.child(options::model_button(client, compact))
+		.child(options::permission_button(client))
+		.child(view().flex_1())
+		.child(usage::line(client, room))
+		.child(
+			view()
+				.flex_row()
+				.items_center()
+				.gap(px(8.))
+				.child(
+					symbol_button("microphone", "Dictate into the draft", 18.)
+						.test_id("composer-dictation")
+						.on_press(move || voice::dictate(client)),
+				)
+				.child(primary(client)),
+		)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Primary {
+	Live,
+	Send,
+	Stop,
+	Starting,
+}
+
+impl Primary {
+	fn label(self) -> &'static str {
+		match self {
+			Self::Live => "Start voice chat",
+			Self::Send => "Send (Enter)",
+			Self::Stop => "Stop response (Esc twice)",
+			Self::Starting => "Starting response",
+		}
+	}
+}
+
+fn mode(client: Client) -> Primary {
+	let state = client.composer;
+	let empty = client.draft.with(|draft| draft.trim().is_empty())
+		&& !state.has_attachments_or_references()
+		&& !state.imports.busy();
+	let turn = running_turn(client);
+	if turn.is_some()
+		&& (empty
+			|| state.armed.with(|a| a.as_ref().is_some_and(|(id, _)| Some(id) == turn.as_ref())))
+	{
+		return Primary::Stop;
+	}
+	if client.pending.get().is_some()
+		|| client.snapshot.with(|snapshot| {
+			let selected = client.selected.get();
+			snapshot.as_ref().is_some_and(|snapshot| {
+				snapshot.work_items.iter().any(|work| {
+					Some(&work.id) == selected.as_ref()
+						&& work.dispatch_state == AgentDispatchStateDto::Dispatching
+				})
+			})
+		}) {
+		Primary::Starting
+	} else if empty {
+		Primary::Live
+	} else {
+		Primary::Send
+	}
+}
+
+fn primary(client: Client) -> impl IntoElement {
+	let current = computed(move || mode(client));
+	let layer = move |mode| {
+		view()
+			.absolute()
+			.inset_0()
+			.items_center()
+			.justify_center()
+			.transition_opacity()
+			.duration(motion_ms)
+			.ease_out()
+			.opacity(move || if current.get() == mode { 1.0f32 } else { 0.0f32 })
+	};
+	let waveform =
+		view().size(px(16.)).flex_row().gap(px(2.)).items_center().justify_center().children(
+			[4., 8., 12., 8., 4.]
+				.map(|height| view().w(px(1.5)).h(px(height)).rounded_full().bg(rgb(0xffffff))),
+		);
+	button("Send")
+		.test_id("composer-send")
+		.label(move || current.get().label())
+		.tooltip(hint(move || current.get().label()))
+		.size(px(28.))
+		.rounded_full()
+		.bg(rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 }))
+		.hover(|s| s.bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
+		.disabled(move || current.get() == Primary::Starting)
+		.on_press(move || match current.get() {
+			Primary::Live => voice::start(client),
+			Primary::Send => submit(client, &client.draft.get()),
+			Primary::Stop => {
+				client.composer.armed.set(None);
+				client.stop();
+			},
+			Primary::Starting => {},
+		})
+		.child(layer(Primary::Live).child(waveform))
+		.child(
+			layer(Primary::Send).child(
+				canvas(|| {
+					Painter::new()
+						.stroke_color(rgb(0xffffff))
+						.line_width(1.5f32)
+						.stroke_svg("M8 13V3 M3 8L8 3L13 8")
+				})
+				.size(px(16.)),
+			),
+		)
+		.child(
+			view()
+				.absolute()
+				.inset_0()
+				.items_center()
+				.justify_center()
+				.transition_opacity()
+				.duration(motion_ms)
+				.ease_out()
+				.opacity(move || match current.get() {
+					Primary::Stop => 0.9,
+					Primary::Starting => 0.55f32,
+					_ => 0.,
+				})
+				.child(
+					view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
+						move || {
+							rgb(if client.composer.armed.get().is_some() {
+								0xd6b99a
+							} else {
+								0xffffff
+							})
+						},
+					),
+				),
+		)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{
+		AgentAttachmentDto, AgentTaskReferenceDto, ConversationWorkingDirectory, EntityId, Menu,
+		State,
+	};
+	use decodex_protocol::{PermissionMode, WireText};
+	use nsh_core::element::{Runtime, create_root};
+
+	fn file(path: &str) -> AgentAttachmentDto {
+		AgentAttachmentDto {
+			path: ConversationWorkingDirectory::new(path).expect("fixture path"),
+			image: false,
+			skill_name: None,
+		}
+	}
+
+	#[test]
+	fn drafts_and_late_acceptance_are_scoped_to_the_originating_project() {
+		let runtime = Runtime::default();
+		let _entered = runtime.enter();
+		let (owner, state) = create_root(State::new);
+		let project = Some("forecast".to_owned());
+		state.select(None, project.clone());
+		state.cwd.set(Some("/reports".into()));
+		state.menu.set(Some(Menu::References));
+		state.attachments.set(vec![file("/quarter-1.csv")]);
+		state.references.set(vec![AgentTaskReferenceDto {
+			work_id: EntityId::new("review").expect("work"),
+			thread_id: WireText::new("review-1").expect("thread"),
+			title: WireText::new("Source review").expect("reference title"),
+		}]);
+		assert!(state.has_attachments_or_references());
+		state.sent.with(|pending| pending.insert(state.active.get(), state.current()));
+		state.attachments.update(|items| items.push(file("/quarter-2.csv")));
+		state.execution.update(|choice| choice.permission_mode = Some(PermissionMode::ReadOnly));
+		state.select(None, None);
+		assert!(!state.has_attachments_or_references());
+		assert!(state.menu.get().is_none());
+		assert_eq!(state.cwd.get(), None);
+		state.cwd.set(Some("/chats".into()));
+		state.accepted(None, project.clone());
+		assert_eq!(state.cwd.get().as_deref(), Some("/chats"));
+		state.select(None, project);
+		assert_eq!(state.cwd.get(), None);
+		assert_eq!(state.attachments.get(), [file("/quarter-2.csv")]);
+		assert!(state.references.get().is_empty());
+		assert_eq!(state.execution.get().permission_mode, Some(PermissionMode::ReadOnly));
+		owner.dispose();
+	}
+}

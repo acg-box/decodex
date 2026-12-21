@@ -219,10 +219,9 @@ mod tests {
 
 	#[test]
 	fn weather_and_forecast_aliases_attach_only_exact_assistant_references() {
-		let forecast = WeatherForecast::parse(include_str!(
-			"../../../apps/decodex-gpui/examples/fixtures/singapore-weather.txt"
-		))
-		.unwrap();
+		let forecast =
+			WeatherForecast::parse(include_str!("../tests/fixtures/singapore-weather.txt"))
+				.unwrap();
 		let weather = HashMap::from([("turn-a".into(), vec![forecast.clone()])]);
 		let mut entry = decodex_protocol::AgentHistoryEntryDto {
 			native_source: None,
@@ -255,8 +254,7 @@ mod tests {
 
 	#[test]
 	fn weather_history_is_bound_to_the_exact_thread_and_turn() {
-		let fixture =
-			include_str!("../../../apps/decodex-gpui/examples/fixtures/singapore-weather.txt");
+		let fixture = include_str!("../tests/fixtures/singapore-weather.txt");
 		let mut file = tempfile::NamedTempFile::new().unwrap();
 
 		for record in [

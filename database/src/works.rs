@@ -44,7 +44,12 @@ impl SqliteStore {
 		self.run(move |c| {
 			let tx = c.transaction().map_err(crate::error::sqlite_error)?;
 			let mut works = ids(&tx,
-				"SELECT w.id FROM works w WHERE (?1 IS NULL OR w.id=?1) AND (?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(SELECT 1 FROM collaboration_requests q WHERE q.work_id=w.id AND q.recipient_agent_id=?2)) ORDER BY CASE w.state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,w.id LIMIT 101",
+				"SELECT w.id FROM works w WHERE (?1 IS NULL OR w.id=?1)
+				 AND (?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(
+				    SELECT 1 FROM collaboration_requests q
+				    JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
+				    WHERE q.work_id=w.id AND q.recipient_agent_id=?2 AND i.requirements_id=w.requirements_id
+				 )) ORDER BY CASE w.state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,w.id LIMIT 101",
 				rusqlite::params![work_id, actor])?.into_iter().map(|id| read_work(&tx,&id)).collect::<Result<Vec<_>,_>>()?;
 			let work_has_more = works.len() > PAGE_SIZE;
 
@@ -83,42 +88,9 @@ impl SqliteStore {
 				.map_err(error::sqlite_error)?;
 			let mut rows =
 				statement.query([(PAGE_SIZE + 1) as i64]).map_err(error::sqlite_error)?;
-			let mut works = Vec::new();
-
-			while works.len() < PAGE_SIZE {
-				let Some(row) = rows.next().map_err(error::sqlite_error)? else { break };
-
-				works.push(Work {
-					id: row.get(0).map_err(error::sqlite_error)?,
-					project_id: row.get(1).map_err(error::sqlite_error)?,
-					owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
-					title: row.get(3).map_err(error::sqlite_error)?,
-					requirements: WorkRequirements {
-						id: row.get(4).map_err(error::sqlite_error)?,
-						goal: String::new(),
-						criteria: String::new(),
-						source: String::new(),
-					},
-					state: parse_work_state(
-						&row.get::<_, String>(5).map_err(error::sqlite_error)?,
-					)?,
-					user_hold: row.get(6).map_err(error::sqlite_error)?,
-					assessment: None,
-					reason: None,
-					resume_condition: None,
-				});
-			}
-
-			let has_more =
-				works.len() == PAGE_SIZE && rows.next().map_err(error::sqlite_error)?.is_some();
-
-			Ok(WorkPortfolio {
-				awaiting_assessment: assessment_pending(c, None)?,
-				works,
-				has_more,
-				summary_only: true,
-				..Default::default()
-			})
+			let mut overview = work_headers(&mut rows)?;
+			overview.awaiting_assessment = assessment_pending(c, None)?;
+			Ok(overview)
 		})
 		.await
 	}
@@ -174,6 +146,73 @@ impl SqliteStore {
 }
 
 impl SqliteStore {
+	/// Return the current assignments for this turn. A pending request enters the
+	/// recipient's overview on its own delivery, never on an earlier user turn.
+	pub async fn agent_turn_work(
+		&self,
+		agent: String,
+		events: &[i64],
+	) -> Result<Option<WorkPortfolio>, StoreError> {
+		// Apply the same delivery and revision rules before both page limits.
+		const INCOMING: &str = "WITH incoming AS (
+			SELECT q.id, q.work_id FROM collaboration_requests q
+			JOIN works w ON w.id=q.work_id
+			JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
+			JOIN agent_inbox_events e ON e.id=i.event_id
+			WHERE q.recipient_agent_id=?1 AND q.state IN ('pending','accepted')
+			  AND w.state IN ('open','blocked') AND i.requirements_id=w.requirements_id
+			  AND (e.delivered_turn_id<>'' OR e.id IN (SELECT value FROM json_each(?2)))
+		)";
+		let events = encode(&events)?;
+		self.run(move |c| {
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let mut statement = tx
+				.prepare(&format!(
+					"{INCOMING}
+				 SELECT id,project_id,owner_agent_id,title,requirements_id,state,user_hold
+				 FROM works WHERE (owner_agent_id=?1 AND state IN ('open','blocked'))
+				    OR id IN (SELECT work_id FROM incoming)
+				 ORDER BY CASE state WHEN 'open' THEN 0 ELSE 1 END,id LIMIT 101"
+				))
+				.map_err(error::sqlite_error)?;
+			let mut rows =
+				statement.query(rusqlite::params![agent, events]).map_err(error::sqlite_error)?;
+			let mut overview = work_headers(&mut rows)?;
+			if overview.works.is_empty() {
+				let assistant: bool = tx
+					.query_row(
+						"SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND assistant=1)",
+						[&agent],
+						|row| row.get(0),
+					)
+					.map_err(error::sqlite_error)?;
+				return Ok(assistant.then_some(overview));
+			}
+			let selected =
+				serde_json::json!(overview.works.iter().map(|w| &w.id).collect::<Vec<_>>())
+					.to_string();
+			overview.awaiting_assessment = assessment_pending(&tx, Some(&selected))?;
+			let mut requests = ids(
+				&tx,
+				&format!(
+					"{INCOMING}
+				 SELECT q.id FROM collaboration_requests q JOIN works w ON w.id=q.work_id
+				 WHERE q.state<>'closed' AND q.work_id IN (SELECT value FROM json_each(?3))
+				   AND (w.owner_agent_id=?1 OR q.id IN (SELECT id FROM incoming))
+				 ORDER BY q.id LIMIT 101"
+				),
+				rusqlite::params![agent, events, selected],
+			)?;
+			overview.has_more |= requests.len() > PAGE_SIZE;
+			requests.truncate(PAGE_SIZE);
+			overview.collaborations =
+				requests.iter().map(|id| request(&tx, id)).collect::<Result<_, _>>()?;
+			retain_owned_assessments(&mut overview, &agent);
+			Ok(Some(overview))
+		})
+		.await
+	}
+
 	/// Read only owned outcomes and current scoped requests. This grants no conversation history.
 	pub async fn agent_work_portfolio(
 		&self,
@@ -181,23 +220,7 @@ impl SqliteStore {
 		work_id: Option<String>,
 	) -> Result<WorkPortfolio, StoreError> {
 		let mut portfolio = self.scoped_work_portfolio(work_id, Some(agent_id.clone())).await?;
-		let owned: HashSet<_> = portfolio
-			.works
-			.iter()
-			.filter(|w| w.owner_agent_id == agent_id)
-			.map(|w| w.id.clone())
-			.collect();
-
-		portfolio.awaiting_assessment.retain(|id| owned.contains(id));
-
-		for work in &mut portfolio.works {
-			if !owned.contains(&work.id) {
-				work.assessment = None;
-				work.reason = None;
-				work.resume_condition = None;
-			}
-		}
-
+		retain_owned_assessments(&mut portfolio, &agent_id);
 		Ok(portfolio)
 	}
 
@@ -461,6 +484,50 @@ fn parse_work_state(value: &str) -> Result<WorkState, StoreError> {
 		"cancelled" => Ok(WorkState::Cancelled),
 		_ => Err(conflict()),
 	}
+}
+
+fn retain_owned_assessments(portfolio: &mut WorkPortfolio, agent: &str) {
+	let mut owned = HashSet::new();
+	for work in &mut portfolio.works {
+		if work.owner_agent_id == agent {
+			owned.insert(&work.id);
+		} else {
+			work.assessment = None;
+			work.reason = None;
+			work.resume_condition = None;
+		}
+	}
+	portfolio.awaiting_assessment.retain(|id| owned.contains(id));
+}
+
+fn work_headers(rows: &mut rusqlite::Rows<'_>) -> Result<WorkPortfolio, StoreError> {
+	let mut works = Vec::new();
+
+	while works.len() < PAGE_SIZE {
+		let Some(row) = rows.next().map_err(error::sqlite_error)? else { break };
+
+		works.push(Work {
+			id: row.get(0).map_err(error::sqlite_error)?,
+			project_id: row.get(1).map_err(error::sqlite_error)?,
+			owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
+			title: row.get(3).map_err(error::sqlite_error)?,
+			requirements: WorkRequirements {
+				id: row.get(4).map_err(error::sqlite_error)?,
+				goal: String::new(),
+				criteria: String::new(),
+				source: String::new(),
+			},
+			state: parse_work_state(&row.get::<_, String>(5).map_err(error::sqlite_error)?)?,
+			user_hold: row.get(6).map_err(error::sqlite_error)?,
+			assessment: None,
+			reason: None,
+			resume_condition: None,
+		});
+	}
+
+	let has_more = works.len() == PAGE_SIZE && rows.next().map_err(error::sqlite_error)?.is_some();
+
+	Ok(WorkPortfolio { works, has_more, summary_only: true, ..Default::default() })
 }
 
 fn read_work(c: &Connection, id: &str) -> Result<Work, StoreError> {

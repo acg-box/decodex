@@ -8,16 +8,22 @@ use decodex_core::DecodexRoot;
 
 #[tokio::test]
 async fn board_default_respects_native_selection_at_start_and_cold_resume() {
-	for (selection, supply_default) in [
-		(serde_json::json!({}), true),
-		(serde_json::json!({"message_board_in_memory":false}), true),
-		(serde_json::json!(false), false),
-		(serde_json::json!({"enabled":false}), false),
-		(serde_json::json!(true), false),
+	use serde_json::json;
+
+	for (version, selection, enabled, supply_default) in [
+		("v2", json!({"message_board_in_memory":false}), true, true),
+		("v2", json!({}), false, false),
+		("v1", json!({}), true, false),
+		("disabled", json!({}), true, false),
+		("v2", json!(false), true, false),
+		("v2", json!({"enabled":false}), true, false),
+		("v2", json!(true), true, false),
 	] {
-		let (mut agent, mut sent, _directory) = tests::fixture_with_history(
-			serde_json::json!({"_features":{"multi_agent_v2":selection}}),
-		)
+		let (mut agent, mut sent, _directory) = tests::fixture_with_history(json!({
+			"_features":{"agent_message_board":true,"multi_agent_v2":selection}, "_agents":{"enabled":enabled},
+			"_models":[{"model":"selected-model","displayName":"Test","multiAgentVersion":version,
+				"supportedReasoningEfforts":[{"reasoningEffort":"high"}]}]
+		}))
 		.await;
 		let thread = "opaque thread/1";
 
@@ -67,7 +73,7 @@ async fn cold_resume_preserves_task_selection_and_partial_user_changes() {
 	let requests: Vec<_> = iter::from_fn(|| sent.try_recv().ok()).collect();
 	let resume = requests.iter().find(|r| r["method"] == "thread/resume").unwrap();
 
-	tests::assert_agent_resume(&resume["params"], "opaque thread/1", true, true);
+	tests::assert_agent_resume(&resume["params"], "opaque thread/1", true);
 
 	let turn = requests.iter().find(|r| r["method"] == "turn/start").unwrap();
 

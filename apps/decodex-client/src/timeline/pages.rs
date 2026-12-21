@@ -1,0 +1,342 @@
+//! Apply selected reads without mixing native positions, local layout indices or account sources.
+use std::rc::Rc;
+
+use decodex_protocol::{
+	AgentClient, AgentHistoryResult, AgentLiveMessageDto, AgentTimelineContent as Content,
+	AgentTimelineEntry as Entry, AgentTimelinePage as Page, AgentTimelineResult as ResultPage,
+	EntityId,
+};
+use nsh_core::prelude::{
+	Interactive, Memo, ParentElement, Signal, Styled, View, computed, px, rgb, signal, spawn, text,
+};
+
+use crate::Client;
+
+type History = Option<Rc<AgentHistoryResult>>;
+
+// A local service cursor is an exclusive saved event ID. Keep the latest usage, live drafts
+// and questions on the fresh head. Reuse an older prefix only while there is no gap.
+fn extend(
+	older: &AgentHistoryResult,
+	mut head: Rc<AgentHistoryResult>,
+	before: Option<i64>,
+) -> Option<Rc<AgentHistoryResult>> {
+	let AgentHistoryResult::Available { entries: prefix, next_before, has_more, .. } = older else {
+		return None;
+	};
+	let AgentHistoryResult::Available { entries, next_before: cursor, has_more: limited, .. } =
+		Rc::make_mut(&mut head)
+	else {
+		return None;
+	};
+	let first = entries.first()?.id;
+	let keep = match before {
+		Some(before)
+			if Some(before) == *cursor
+				&& before == first
+				&& prefix.last().is_some_and(|item| item.id < before)
+				&& next_before.is_none_or(|next| next < before) =>
+			prefix.len(),
+		Some(_) => return None,
+		None => prefix.iter().position(|item| item.id == first)?,
+	};
+	entries.splice(..0, prefix[..keep].iter().cloned());
+	*cursor = *next_before;
+	*limited = *has_more;
+	Some(head)
+}
+
+pub(super) fn local_history(client: Client, older: Signal<History>) -> Memo<History> {
+	computed(move || {
+		let head = client.history.get()?;
+		if client.timeline.with(|pages| pages.is_empty())
+			&& let Some(prefix) = older.get()
+			&& let Some(joined) = extend(&prefix, head.clone(), None)
+		{
+			return Some(joined);
+		}
+		Some(head)
+	})
+}
+
+pub(super) fn local_button(client: Client, older: Signal<History>, head: History) -> Option<View> {
+	let head = head?;
+	let AgentHistoryResult::Available { next_before: Some(before), .. } = head.as_ref() else {
+		return None;
+	};
+	let before = *before;
+	let work = EntityId::new(client.selected.get()?).ok()?;
+	let loading = signal(false);
+	Some(
+		super::control("Show earlier messages")
+			.h(px(28.))
+			.px(px(10.))
+			.on_press(move || {
+				if loading.get_untracked() {
+					return;
+				}
+				let Some(profile) = client.profile.get() else {
+					client.error("Reconnect to load earlier messages.".into());
+					return;
+				};
+				loading.set(true);
+				let work = work.clone();
+				let head = head.clone();
+				spawn(async move {
+					let result = crate::background(async move {
+						AgentClient::new(profile).history_page(work, Some(before)).await
+					})
+					.await;
+					loading.set(false);
+					if let Ok(Ok(page)) = result
+						&& let Some(joined) = extend(&page, head, Some(before))
+					{
+						older.set(Some(joined));
+					} else {
+						client.error("Earlier messages could not load. Try again.".into());
+					}
+				});
+			})
+			.child(
+				text(move || {
+					if loading.get() {
+						"Loading earlier messages…"
+					} else {
+						"Show earlier messages"
+					}
+				})
+				.text_size(px(11.))
+				.text_color(rgb(super::muted())),
+			),
+	)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Mode {
+	#[default]
+	Native,
+	Timeline(EntityId),
+	Saved(EntityId),
+	Summary(EntityId),
+	Fallback(&'static str),
+}
+
+impl Mode {
+	pub(super) fn account(&self) -> Option<&EntityId> {
+		match self {
+			Self::Timeline(account) | Self::Saved(account) | Self::Summary(account) =>
+				Some(account),
+			Self::Native | Self::Fallback(_) => None,
+		}
+	}
+}
+
+fn local_page(thread_id: String, items: Vec<Content>) -> Page {
+	// These indices are solely for layout. Only the service's opaque cursor is returned to it.
+	let entries = items
+		.into_iter()
+		.enumerate()
+		.map(|(i, content)| Entry { position: i as u64, content })
+		.collect();
+	Page {
+		thread_id,
+		entries,
+		source_threads: Default::default(),
+		observed_activities: Vec::new(),
+		thread_token_total: None,
+		thread_token_breakdown: None,
+		thread_metrics: None,
+		safety_buffering_turn_id: None,
+		terminal_turns: Default::default(),
+		scheduled_followup_turns: Default::default(),
+		next_cursor: None,
+		weather: Default::default(),
+		active_realtime_session_at_page_start: None,
+	}
+}
+
+fn read(work: &str, thread: &str, result: ResultPage) -> Option<(Mode, Page)> {
+	match result {
+		ResultPage::Available { work_id, account_id, page }
+			if work_id.as_str() == work && page.thread_id == thread =>
+			Some((Mode::Timeline(account_id), page)),
+		ResultPage::Saved {
+			work_id,
+			account_id,
+			thread_id,
+			items,
+			observed_activities,
+			scheduled_followup_turns,
+			next_cursor,
+		} if work_id.as_str() == work && thread_id == thread => {
+			let mut page = local_page(thread_id, items);
+			page.observed_activities = observed_activities;
+			page.scheduled_followup_turns = scheduled_followup_turns;
+			page.next_cursor = next_cursor;
+			Some((Mode::Saved(account_id), page))
+		},
+		ResultPage::Summary { work_id, thread_id, account_id, mut items }
+			if work_id.as_str() == work && thread_id == thread =>
+		{
+			// A summary cannot establish completion or retire a live draft.
+			items.retain(|item| !matches!(item, Content::TurnBoundary { .. }));
+			Some((Mode::Summary(account_id), local_page(thread_id, items)))
+		},
+		_ => None,
+	}
+}
+
+fn identity(entry: &Entry) -> (u8, &str, &str) {
+	match &entry.content {
+		Content::Item { turn_id, item_id, .. } => (1, turn_id, item_id),
+		Content::TurnBoundary { turn_id, completed, .. } =>
+			(if *completed { 3 } else { 0 }, turn_id, ""),
+		Content::Speech { session_id, item_id, .. }
+		| Content::VoiceBoundary { session_id, item_id, .. }
+		| Content::Promotion { session_id, item_id, .. } => (2, session_id, item_id),
+	}
+}
+
+fn same_item(old: &Page, a: &Entry, new: &Page, b: &Entry, native: bool) -> bool {
+	identity(a) == identity(b)
+		&& (!native
+			|| a.position == b.position
+				&& old.source_threads.get(&a.position).unwrap_or(&old.thread_id)
+					== new.source_threads.get(&b.position).unwrap_or(&new.thread_id))
+}
+
+fn merge(pages: &mut Vec<Page>, cursor: Option<&str>, page: Page, native: bool) -> bool {
+	if let Some(cursor) = cursor {
+		let Some(first) = pages.first() else { return false };
+		if first.thread_id != page.thread_id
+			|| first.next_cursor.as_deref() != Some(cursor)
+			|| page
+				.next_cursor
+				.as_ref()
+				.is_some_and(|next| pages.iter().any(|p| p.next_cursor.as_ref() == Some(next)))
+			|| page.entries.is_empty() && page.next_cursor.is_some()
+			|| native
+				&& page
+					.entries
+					.last()
+					.zip(first.entries.first())
+					.is_some_and(|(a, b)| a.position > b.position)
+		{
+			return false;
+		}
+		pages.insert(0, page);
+		return true;
+	}
+
+	// Retain the loaded prefix only if the incoming page proves an unbroken overlap.
+	let overlap = pages.last().filter(|last| last.thread_id == page.thread_id).and_then(|last| {
+		let first = page.entries.first()?;
+		let at =
+			last.entries.iter().position(|item| same_item(last, item, &page, first, native))?;
+		let tail = &last.entries[at..];
+		(tail.len() <= page.entries.len()
+			&& tail.iter().zip(&page.entries).all(|(a, b)| same_item(last, a, &page, b, native)))
+		.then_some(at)
+	});
+	if let Some(at) = overlap {
+		if at == 0 {
+			pages.pop();
+		} else if let Some(last) = pages.last_mut() {
+			last.entries.truncate(at);
+		}
+	} else {
+		pages.clear();
+	}
+	pages.push(page);
+	true
+}
+
+fn retire(live: &mut Vec<AgentLiveMessageDto>, page: &Page) {
+	live.retain(|message| {
+		!page.terminal_turns.contains_key(&message.turn_id)
+			&& !page.entries.iter().any(|entry| {
+				matches!(&entry.content, Content::TurnBoundary { turn_id, completed: true, .. }
+					if *turn_id == message.turn_id && page.source_threads.get(&entry.position)
+						.is_none_or(|source| *source == page.thread_id))
+			})
+	});
+}
+
+pub(crate) fn receive(
+	client: Client,
+	work: &str,
+	thread: &str,
+	cursor: Option<&str>,
+	result: ResultPage,
+) {
+	let current = client.snapshot.with_untracked(|snapshot| {
+		snapshot.as_ref().is_some_and(|snapshot| {
+			snapshot
+				.work_items
+				.iter()
+				.any(|w| w.id == work && w.codex_thread_id.as_deref() == Some(thread))
+		})
+	});
+	if !current {
+		return;
+	}
+	let unavailable = match &result {
+		ResultPage::Unsupported => Some("This conversation supports local history only."),
+		ResultPage::CapacityExceeded =>
+			Some("The conversation is too large to load. Showing local history."),
+		ResultPage::Unavailable =>
+			Some("The full conversation is unavailable. Showing local history."),
+		_ => None,
+	};
+	let Some((mode, page)) = read(work, thread, result) else {
+		if cursor.is_some() {
+			client.error("Earlier messages could not load. Try again.".into());
+		} else if let Some(reason) = unavailable
+			&& client.timeline.with_untracked(|pages| pages.is_empty())
+		{
+			client.timeline_mode.set(Mode::Fallback(reason));
+		}
+		return;
+	};
+	let previous = client.timeline_mode.get_untracked();
+	let mut pages = client.timeline.get_untracked();
+	if previous != mode {
+		if cursor.is_some() {
+			return;
+		}
+		if matches!((&previous, &mode), (Mode::Timeline(a) | Mode::Saved(a), Mode::Summary(b)) if a == b)
+			&& !pages.is_empty()
+		{
+			return;
+		}
+		if previous.account().zip(mode.account()).is_some_and(|(a, b)| a != b) {
+			client.live.set(Rc::default());
+			client.history.set(None);
+			client.refresh();
+		}
+		pages = Rc::default();
+	}
+	if matches!(mode, Mode::Summary(_)) {
+		pages = Rc::default();
+	}
+	let native = matches!(mode, Mode::Timeline(_));
+	if !merge(Rc::make_mut(&mut pages), cursor, page, native) {
+		client.error("This history page is no longer available. Refresh the conversation.".into());
+		return;
+	}
+	if cursor.is_none()
+		&& let Some(page) = pages.last()
+	{
+		let mut live = client.live.get_untracked();
+		if !live.is_empty() {
+			retire(Rc::make_mut(&mut live), page);
+			client.live.set(live);
+		}
+	}
+	client.timeline_mode.set(mode);
+	client.timeline.set(pages);
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
