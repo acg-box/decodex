@@ -3,6 +3,7 @@ mod approvals;
 mod forms;
 mod history;
 mod recovery;
+mod reviews;
 pub(crate) use recovery::recovery;
 #[cfg(test)] mod tests;
 mod timeout;
@@ -92,50 +93,60 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		}
 	});
 
-	dynamic(move || {
-		let Some(target) = pending.get() else {
-			return question.get().map_or_else(
-				|| view().child(recovery::paused(client)),
-				|question| question.render(client, drafts),
-			);
-		};
-		let event = target.event.id;
-		let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
-			return surface(note("Loading the request…"));
-		};
-		let retry = || {
-			surface(
-				row()
-					.child(note("Request details are unavailable."))
-					.child(control("Retry", move || refresh(client, event))),
-			)
-		};
-		if !matches_event(&target.event, &details) {
-			return retry();
-		}
-		let AgentRequestResult::Available { method, request_json, .. } = &*details else {
-			return retry();
-		};
-		let Ok(params @ Value::Object(_)) = serde_json::from_str(request_json.as_str()) else {
-			return retry();
-		};
-		let sent = signal(false);
-		let form =
-			Request { client, target, details: Rc::clone(&details), params: Rc::new(params), sent };
-		let body = match method.as_str() {
-			QUESTION => forms::questions(form),
-			MCP => forms::elicitation(form),
-			_ => approvals::panel(form, method),
-		};
-		surface(view().gap(px(8.)).child(body).child(when(
-			move || sent.get() && !client.busy.get(),
-			move || {
-				row()
-					.child(note("Check that this request is still open before replying again."))
-					.child(control("Check request", move || refresh(client, event)))
-			},
-		)))
-	})
+	view()
+		.child(when(
+			move || pending.get().is_none() && question.get().is_none(),
+			move || reviews::panel(client),
+		))
+		.child(dynamic(move || {
+			let Some(target) = pending.get() else {
+				return question.get().map_or_else(
+					|| view().child(recovery::paused(client)),
+					|question| question.render(client, drafts),
+				);
+			};
+			let event = target.event.id;
+			let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
+				return surface(note("Loading the request…"));
+			};
+			let retry = || {
+				surface(
+					row()
+						.child(note("Request details are unavailable."))
+						.child(control("Retry", move || refresh(client, event))),
+				)
+			};
+			if !matches_event(&target.event, &details) {
+				return retry();
+			}
+			let AgentRequestResult::Available { method, request_json, .. } = &*details else {
+				return retry();
+			};
+			let Ok(params @ Value::Object(_)) = serde_json::from_str(request_json.as_str()) else {
+				return retry();
+			};
+			let sent = signal(false);
+			let form = Request {
+				client,
+				target,
+				details: Rc::clone(&details),
+				params: Rc::new(params),
+				sent,
+			};
+			let body = match method.as_str() {
+				QUESTION => forms::questions(form),
+				MCP => forms::elicitation(form),
+				_ => approvals::panel(form, method),
+			};
+			surface(view().gap(px(8.)).child(body).child(when(
+				move || sent.get() && !client.busy.get(),
+				move || {
+					row()
+						.child(note("Check that this request is still open before replying again."))
+						.child(control("Check request", move || refresh(client, event)))
+				},
+			)))
+		}))
 }
 
 fn refresh(client: Client, event: i64) {

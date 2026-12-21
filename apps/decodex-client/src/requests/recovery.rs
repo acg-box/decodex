@@ -11,14 +11,14 @@ use nsh_core::prelude::{
 use super::{Client, control, copy, heading, note, row, surface};
 
 #[derive(Clone, Debug, PartialEq)]
-struct Source {
-	work: EntityId,
+pub(super) struct Source {
+	pub(super) work: EntityId,
 	thread: Option<WireText>,
 	runtime: Option<EntityId>,
 	state: Dispatch,
 }
 
-fn selected(client: Client) -> Option<Source> {
+pub(super) fn selected(client: Client) -> Option<Source> {
 	if !client.connected.get() {
 		return None;
 	}

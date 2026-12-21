@@ -6,6 +6,7 @@
 //! --native-resume to require a connection before sending a direct follow-up.
 //! Add --catalog for example schedules and paginated delivery records.
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
+//! Add --reviews for a two-page saved decision that cannot execute anything.
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
 //! Add --long for a scrollable, multi-turn field notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
@@ -13,6 +14,7 @@
 //! Add --suggestions to return a canned native sample without a model call.
 
 #[path = "workspace/recovery.rs"] mod recovery;
+#[path = "workspace/reviews.rs"] mod reviews;
 
 use std::{
 	collections::HashMap,
@@ -315,6 +317,7 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	reviews: reviews::Fixture,
 	native_ready: bool,
 	resources: HashMap<String, Vec<decodex_protocol::AgentResourceDto>>,
 	recovery: recovery::Recovery,
@@ -402,6 +405,7 @@ impl Workspace {
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
 		Self {
+			reviews: reviews::Fixture::default(),
 			native_ready: !std::env::args().any(|s| s == "--native-resume"),
 			resources: sample_resources(),
 			snapshot,
@@ -760,13 +764,8 @@ impl Workspace {
 				return self.recorded(None, before),
 			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
 				return self.recorded(Some(schedule), before),
-			QueryPayload::GetAgentGuardianReviews { .. } =>
-				QueryResultPayload::AgentGuardianReviews(
-					decodex_protocol::AgentGuardianReviewsResult::Available {
-						reviews: vec![],
-						next_before: None,
-					},
-				),
+			request @ (QueryPayload::GetAgentGuardianReviews { .. }
+			| QueryPayload::GetAgentGuardianDetail { .. }) => return self.reviews.query(request),
 			QueryPayload::GetAgentDeliveries { .. } => QueryResultPayload::AgentDeliveries(
 				decodex_protocol::AgentDeliveriesResult::Available {
 					entries: vec![],
@@ -995,6 +994,7 @@ impl Workspace {
 
 	fn auxiliary(&mut self, action: AgentActionDto, request: &str) -> Option<EntityId> {
 		match action {
+			request @ AgentActionDto::ApproveGuardianDenial { .. } => self.reviews.accept(request),
 			AgentActionDto::PrepareNativeAgent { work_id, thread_id }
 				if work_id.as_str() == "lisbon"
 					&& thread_id.as_str() == "viewpoint-thread"
