@@ -205,8 +205,7 @@ impl Page {
 			if !self.wide.get_untracked() {
 				self.detail.set(false);
 			}
-			spawn(async move {
-				nsh_core::prelude::next_frame().await;
+			nsh_core::element::after_render(move || {
 				field.focus();
 				field.select_all();
 			});

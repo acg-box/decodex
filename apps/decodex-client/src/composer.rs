@@ -4,6 +4,7 @@ mod creation_defaults;
 mod details;
 mod options;
 pub(crate) mod suggestions;
+mod typeahead;
 mod usage;
 pub(crate) mod voice;
 mod welcome;
@@ -101,6 +102,8 @@ pub(crate) struct State {
 	steer: Signal<bool>,
 	armed: Signal<Option<(String, Instant)>>,
 	composing: Signal<bool>,
+	focused: Signal<bool>,
+	search_selection: Stored<Option<Selection>>,
 	active: Stored<Location>,
 	selections: Stored<HashMap<Location, Selection>>,
 	drafts: Stored<HashMap<Location, Draft>>,
@@ -123,6 +126,8 @@ impl State {
 			steer: signal(true),
 			armed: signal(None),
 			composing: signal(false),
+			focused: signal(false),
+			search_selection: stored(None),
 			active: stored((None, None)),
 			selections: stored(HashMap::new()),
 			drafts: stored(HashMap::new()),
@@ -192,6 +197,7 @@ impl State {
 			return;
 		}
 		self.imports.reset();
+		self.search_selection.replace(None);
 		self.menu.set(None);
 		self.armed.set(None);
 		self.composing.set(false);
@@ -206,7 +212,7 @@ impl State {
 	}
 
 	fn remember_selection(self, range: Selection) {
-		if !self.composing.get_untracked() {
+		if !self.composing.get_untracked() && self.search_selection.get().is_none() {
 			self.selections.with(|saved| saved.insert(self.active.get(), range));
 		}
 	}
@@ -509,7 +515,12 @@ fn running_turn(client: Client) -> Option<String> {
 
 fn submit(client: Client, text: &str) {
 	let state = client.composer;
-	if state.composing.get() || client.pending.get().is_some() || welcome::blocked(client) {
+	if client.search.get()
+		|| state.search_selection.get().is_some()
+		|| state.composing.get()
+		|| client.pending.get().is_some()
+		|| welcome::blocked(client)
+	{
 		return;
 	}
 	if state.imports.busy() {
@@ -617,8 +628,9 @@ fn editor(client: Client) -> View {
 		prelude::{Element, KeyOptions, clipboard_text, effect, on_key_with, spawn},
 	};
 	let state = client.composer;
-	let focused = signal(false);
+	let focused = state.focused;
 	let editor = nsh_core::prelude::element_ref();
+	let handoff = typeahead::Handoff::new(client, editor);
 	state.restore_selection(client, editor);
 	let hint = suggestions::Hint::new(client, focused, editor);
 	effect(move || {
@@ -695,11 +707,8 @@ fn editor(client: Client) -> View {
 				move || if hint.visible() { String::new() } else { welcome::placeholder(client) },
 			)
 			.placeholder_color(|| Hsla::from(rgb(muted())))
-			.value(client.draft)
-			.on_change(move |value: &str| {
-				state.armed.set(None);
-				client.draft.set(value.into());
-			})
+			.value(move || handoff.displayed())
+			.on_change(move |value: &str| handoff.change(value))
 			.on_composition_change(move |event: &Composition| state.composing.set(event.composing))
 			.on_paste(move |event: &PasteEvent| attachments::paste(client, event))
 			.submit_behavior(SubmitBehavior::Submit)

@@ -350,6 +350,7 @@ fn navigation(
 fn shell(client: Client) -> View {
 	islands::install(client);
 	panes::bind(client);
+	crate::menu::search_keys(client);
 	on_key("mod+2", move |_| {
 		client.search.set(false);
 		client.section.set(Section::Chat)

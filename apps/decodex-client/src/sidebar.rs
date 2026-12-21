@@ -39,6 +39,7 @@ pub(crate) use search::search;
 pub(crate) struct BrowserState {
 	archive: Signal<Option<catalog::Archived>>,
 	find: Signal<u64>,
+	adoption_sheet: Signal<bool>,
 	selection: Signal<Option<Browser>>,
 	reveal_project: Signal<Option<String>>,
 }
@@ -88,6 +89,7 @@ impl BrowserState {
 	pub(crate) fn new() -> Self {
 		Self {
 			find: signal(0),
+			adoption_sheet: signal(false),
 			archive: signal(None),
 			selection: signal(None),
 			reveal_project: signal(None),
@@ -430,7 +432,7 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 		.overflow_hidden()
 		.child(dynamic(move || {
 			utility(sidebar, false, "Search and commands", "activity-search", move || {
-				client.search.set(true)
+				crate::menu::open_commands(client)
 			})
 		}))
 		.child(view().h(px(12.)).flex_none())

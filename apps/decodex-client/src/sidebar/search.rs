@@ -1,8 +1,9 @@
 //! Keyboard navigation stays in the native command palette and leaves drafts intact.
 use nsh_base::{CommandElement, CommandEntry, CommandItem, command, dialog};
 use nsh_core::prelude::{
-	Accessible, AnyElement, FluentBuilder, FontWeight, Interactive, IntoElement, ModalAnimation,
-	Owner, ParentElement, SharedString, Signal, Styled, dynamic, px, rgb, rgba, signal, view,
+	Accessible, AnyElement, ComponentBuilder, FluentBuilder, FontWeight, Interactive, IntoElement,
+	ModalAnimation, Owner, ParentElement, SharedString, Signal, Styled, dynamic, px, rgb, rgba,
+	view,
 };
 
 use super::{
@@ -24,15 +25,26 @@ pub(crate) fn search(client: Client) -> impl IntoElement {
 }
 
 fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> AnyElement {
-	let query = signal(String::new());
+	let query = client.search_query;
+	nsh_core::prelude::cleanup(move || {
+		query.try_set(String::new());
+	});
 	let archived = catalog::searchable_archive(client);
 	let close = move || client.search.set(false);
+	let palette = nsh_core::prelude::component_ref::<nsh_base::Command>();
+	nsh_core::element::after_render(move || {
+		if let Some(api) = palette.api::<nsh_base::CommandApi>() {
+			api.focus();
+		}
+	});
 	let commands = quick_search(close)
-		.items(move || commands(client, &query.get().to_lowercase(), archived))
+		.component_ref(&palette)
+		.items(move || commands(client, &query.get().trim().to_lowercase(), archived))
 		.filterable(false)
-		.on_query_change(move |q: &SharedString| query.set(q.trim().to_owned()))
+		.query(move || Some(SharedString::from(query.get())))
+		.on_query_change(move |q: &SharedString| query.set(q.to_string()))
 		.on_select(move |id: &SharedString| {
-			let term = query.get_untracked();
+			let term = query.get_untracked().trim().to_owned();
 			let preview = id.strip_prefix("archived:").and_then(|id| {
 				archived.with_untracked(|rows| rows.iter().find(|chat| chat.id == id).cloned())
 			});
@@ -108,7 +120,7 @@ fn quick_search(close: impl Fn() + 'static) -> CommandElement {
 	command()
 		.flex_1()
 		.min_h(px(0.))
-		.auto_focus(true)
+		.auto_focus(false)
 		.placeholder("Search or jump to…")
 		.accessibility_label("Search and commands")
 		.search_bar_class("flex-row items-center px-[14px] gap-[12px] h-[44px]")

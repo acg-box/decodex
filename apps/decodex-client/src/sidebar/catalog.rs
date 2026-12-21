@@ -52,6 +52,7 @@ pub(super) fn browser(client: Client, selection: Selection) -> AnyElement {
 		if matches!(choice, Browser::Preview(..) | Browser::List(..) | Browser::SearchTitles(_)) {
 			nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
 				if !focused
+					&& !client.browser.adoption_sheet.get_untracked()
 					&& !nsh_core::element::desktop::window_state()
 						.is_some_and(|s| s.visible && s.focused)
 				{
@@ -343,6 +344,9 @@ fn confirm_adoption(client: Client, selection: Selection, chat: &Chat, agent: Op
 		)
 	};
 	let expected = selection.get_untracked();
+	// The native sheet temporarily becomes the key window. Preserve this
+	// list and its filter until the user confirms an actual transfer.
+	client.browser.adoption_sheet.set(true);
 	let answer = nsh_base::alert_dialog()
 		.title(title)
 		.description(description)
@@ -350,7 +354,9 @@ fn confirm_adoption(client: Client, selection: Selection, chat: &Chat, agent: Op
 		.action("confirm", action)
 		.show();
 	spawn(async move {
-		if !answer.await.is_ok_and(|r| r.action.as_deref() == Some("confirm"))
+		let choice = answer.await;
+		client.browser.adoption_sheet.set(false);
+		if !choice.is_ok_and(|r| r.action.as_deref() == Some("confirm"))
 			|| selection.get_untracked() != expected
 		{
 			return;

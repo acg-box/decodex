@@ -118,6 +118,33 @@ fn side_chat_available(client: Client) -> bool {
 		&& crate::tabs::can_create(client)
 }
 
+pub(crate) fn open_commands(client: Client) {
+	if !client.search.get_untracked() {
+		client.composer.begin_search();
+		client.search.set(true);
+	}
+}
+
+// Bind type-ahead destinations to the active window. The menu still handles
+// clicks and advertises the same shortcuts, including user overrides.
+pub(crate) fn search_keys(client: Client) {
+	use nsh_core::prelude::{KeyOptions, on_key_with};
+	effect(move || {
+		if client.search.get() || !client.visible.get() {
+			return;
+		}
+		let options = KeyOptions { when: nsh_core::keymap::When::Always, ..Default::default() };
+		let palette = crate::settings::shortcut("mod+k");
+		if !palette.is_empty() {
+			on_key_with(&palette, options, move |_| open_commands(client));
+		}
+		let find = crate::settings::shortcut("mod+f");
+		if !find.is_empty() && crate::tabs::find::available(client) {
+			on_key_with(&find, options, move |_| crate::tabs::find::open(client));
+		}
+	});
+}
+
 pub(crate) fn install(client: Client) {
 	let side_chat = computed(move || side_chat_available(client));
 	let can_find = computed(move || crate::tabs::find::available(client));
@@ -253,8 +280,10 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 				MenuItem::new("Search and Commands…")
 					.shortcut(&crate::settings::shortcut("mod+k"))
 					.on_select(move || {
-						client.show_workspace();
-						client.search.set(true);
+						if !client.visible.get_untracked() {
+							client.show_workspace();
+						}
+						open_commands(client);
 					}),
 				MenuItem::new(if title_search {
 					"Search Conversations…"

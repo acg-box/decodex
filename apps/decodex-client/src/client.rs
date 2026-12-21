@@ -89,6 +89,7 @@ pub(crate) struct Client {
 	pub section: Signal<Section>,
 	pub surface: Signal<Section>,
 	pub search: Signal<bool>,
+	pub search_query: Signal<String>,
 	pub browser: crate::sidebar::BrowserState,
 	pub delivery: Stored<Option<crate::work::Delivery>>,
 	pub collapsed: Signal<bool>,
@@ -136,6 +137,7 @@ impl Client {
 			browser: crate::sidebar::BrowserState::new(),
 			delivery: stored(None),
 			search: signal(false),
+			search_query: signal(String::new()),
 			collapsed: signal(
 				settings::preference("SidebarCollapsed", None).as_deref() == Some("true"),
 			),
@@ -872,6 +874,128 @@ mod tests {
 			client.search.set(true);
 			assert!(!find::available(client));
 		});
+	}
+
+	#[test]
+	fn find_and_command_palette_move_focus_in_the_first_mount_batch() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+		};
+		struct Search;
+		impl Component for Search {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let client = Client::new();
+				client.receive(Update::Snapshot(snapshot(&["active"])));
+				client.selected.set(Some("active".into()));
+				client.draft.set("🌊 old draft".to_owned());
+				view()
+					.size_full()
+					.child(crate::composer::panel(client))
+					.child(
+						view()
+							.role(AccessibilityRole::Button)
+							.label("Find")
+							.on_press(move || crate::tabs::find::open(client)),
+					)
+					.child(
+						view()
+							.role(AccessibilityRole::Button)
+							.label("Palette")
+							.on_press(move || crate::menu::open_commands(client)),
+					)
+					.child(crate::tabs::find::panel(client, |_| {}))
+					.child(crate::sidebar::search(client))
+			}
+		}
+		for command in ["Find", "Palette"] {
+			let mut core = Core::new(ApproxTextEngine, size(px(940.), px(780.)));
+			core.mount_root(&Root::new::<Search>(|| ()));
+			let initial = core.commit().unwrap();
+			let button = initial
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some(command) =>
+						Some(*id),
+					_ => None,
+				})
+				.unwrap();
+			let editor = initial
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::InputValue { id, text, .. } if text == "🌊 old draft" => Some(*id),
+					_ => None,
+				})
+				.expect("composer");
+			assert!(core.component_event(editor, EventKind::Focus, &EventPayload::None));
+			assert!(core.component_event(
+				editor,
+				EventKind::SelectionChange,
+				&EventPayload::Map(vec![
+					("start", PayloadValue::Number(3.0)),
+					("end", PayloadValue::Number(6.0))
+				])
+			));
+			core.commit().unwrap();
+			assert!(core.component_event(button, EventKind::Press, &EventPayload::None));
+			// The platform queued the edits before receiving the focus command.
+			for (count, typed) in [(1, "t"), (2, "ti"), (3, "tid"), (4, "tide潮汐")] {
+				let text = format!("🌊 {typed} draft");
+				core.input_changed(editor, &text, count);
+				assert!(core.component_event(
+					editor,
+					EventKind::ChangeText,
+					&EventPayload::Text { text, count }
+				));
+			}
+			let opening = core.commit().unwrap();
+			let input = opening
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Input { id, .. } => Some(*id),
+					_ => None,
+				})
+				.unwrap_or_else(|| panic!("{command} did not show an editor"));
+			assert!(
+				opening.items.iter().any(
+					|item| matches!(item,MountItem::Command{id,command:nsh_core::Command::Focus} if *id==input)
+				),
+				"{command} must not wait for a second frame to take keyboard input"
+			);
+			assert!(
+				!opening.items.iter().any(|item| matches!(item,
+					MountItem::Command{id,command:nsh_core::Command::SelectAll} if *id==input
+				)),
+				"typing the next character must not replace the start of {command}"
+			);
+			let value = |target| {
+				opening
+					.items
+					.iter()
+					.filter_map(|item| match item {
+						MountItem::InputValue { id, text, .. } if *id == target =>
+							Some(text.as_str()),
+						_ => None,
+					})
+					.next_back()
+			};
+			assert_eq!(
+				value(input),
+				Some("tide潮汐"),
+				"{command} must receive each character once"
+			);
+			assert_eq!(
+				value(editor),
+				Some("🌊 old draft"),
+				"opening {command} must repair the native editor before the frame is drawn"
+			);
+		}
 	}
 
 	#[test]

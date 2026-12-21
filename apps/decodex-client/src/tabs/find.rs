@@ -6,8 +6,8 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, Accessible, ComponentBuilder, Composition, Element, Hsla, Interactive,
 		IntoElement, KeyOptions, ParentElement, SharedString, Signal, Styled, cleanup, computed,
-		deg, dynamic, effect, element_ref, global, next_frame, on_key_with, px, rgb, rgba, signal,
-		spawn, text, untracked, view, when,
+		deg, dynamic, effect, element_ref, global, on_key_with, px, rgb, rgba, signal, text,
+		untracked, view, when,
 	},
 };
 
@@ -20,6 +20,7 @@ struct Find {
 	count: usize,
 	index: usize,
 	focus: u64,
+	select_query: bool,
 	options: ConversationSearchOptions,
 }
 
@@ -81,18 +82,28 @@ pub(crate) fn open(client: Client) {
 	if conversation_active(client)
 		&& let Some(target) = selection(client)
 	{
+		client.composer.begin_search();
 		global::<Find>().update(|state| {
 			if state.target.as_ref() != Some(&target) {
 				*state = Find::default();
 			}
 			state.target = Some(target);
 			state.focus = state.focus.wrapping_add(1);
+			state.select_query = !state.text.is_empty();
 		});
 	}
 }
 
 pub(crate) fn active(client: Client) -> bool {
 	global::<Find>().with(|state| state.target.is_some() && state.target == selection(client))
+}
+
+pub(crate) fn edit(text: &str) {
+	global::<Find>().update(|find| {
+		find.text = text.into();
+		find.select_query = false;
+		find.index = 0;
+	});
 }
 
 pub(crate) fn query(client: Client) -> String {
@@ -207,10 +218,15 @@ fn editor(client: Client, state: Signal<Find>) -> impl IntoElement {
 			field.blur();
 			return;
 		}
-		spawn(async move {
-			next_frame().await;
+		// NSH dispatches these with the first mount batch. Waiting for a draw lets
+		// type-ahead continue into the composer behind the find bar.
+		nsh_core::element::after_render(move || {
 			field.focus();
-			field.select_all();
+			// Select a previous match on repeat Find. Never select characters
+			// that arrived while this editor was taking focus.
+			if state.with_untracked(|find| find.select_query) {
+				field.select_all();
+			}
 		});
 	});
 	input()
@@ -230,12 +246,7 @@ fn editor(client: Client, state: Signal<Find>) -> impl IntoElement {
 		.min_w_0()
 		.h(px(26.))
 		.value(move || state.with(|f| f.text.clone()))
-		.on_change(move |text: &str| {
-			state.update(|find| {
-				find.text = text.into();
-				find.index = 0;
-			})
-		})
+		.on_change(edit)
 }
 
 fn navigation_button(client: Client, state: Signal<Find>, previous: bool) -> impl IntoElement {
