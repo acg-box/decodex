@@ -43,6 +43,7 @@ impl Source {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
 	Main,
+	Connections,
 	Read,
 	Goal,
 	Search,
@@ -56,6 +57,7 @@ impl Page {
 	fn title(self) -> &'static str {
 		match self {
 			Self::Main => "Conversation settings",
+			Self::Connections => "Conversation connections",
 			Self::Read => "Read status",
 			Self::Goal => "Conversation goal",
 			Self::Search => "Web search",
@@ -89,7 +91,7 @@ async fn load(profile: ClientProfile, page: Page, source: Source) -> Result<Revi
 		Page::Live => client.live_settings(work, true).await.map(Review::Live),
 		Page::Hooks => client.hook_settings(work).await.map(Review::Hooks),
 		Page::Transcript => client.transcript(work, thread).await.map(Review::Transcript),
-		Page::Main => return Err(()),
+		Page::Main | Page::Connections => return Err(()),
 	})
 	.map_err(|_| ())
 }
@@ -132,13 +134,15 @@ pub(super) fn button(client: Client) -> impl IntoElement {
 		.trigger(
 			control("Conversation settings")
 				.size(px(24.))
+				.flex_none()
+				.bg(move || if open.get() { super::hover() } else { rgba(0) })
 				.test_id("conversation-settings")
 				.accessibility_state(move || AccessibilityState {
 					expanded: Some(open.get()),
 					..Default::default()
 				})
 				.disabled(move || source.get().is_none())
-				.child(icon("settings", 14., muted())),
+				.child(icon("settings", 16., muted())),
 		)
 		.child(when(move || open.get(), move || panel.contents()))
 }
@@ -148,7 +152,7 @@ impl Panel {
 		let request = resource(
 			move || {
 				let page = self.page.get();
-				if page == Page::Main {
+				if matches!(page, Page::Main | Page::Connections) {
 					return None;
 				}
 				Some((self.client.profile.get()?, page, self.source.get()?))
@@ -163,7 +167,13 @@ impl Panel {
 			settings::overlay_clear_glass(),
 		)
 		.test_id("conversation-settings-popover")
-		.w(px(320.))
+		.w(move || {
+			px(if self.page.get() == Page::Connections {
+				(window().width.0 - 32.).min(520.)
+			} else {
+				320.
+			})
+		})
 		.p(px(8.))
 		.gap(px(4.))
 		.child(
@@ -190,7 +200,7 @@ impl Panel {
 						.flex_1(),
 				)
 				.child(when(
-					move || self.page.get() != Page::Main,
+					move || !matches!(self.page.get(), Page::Main | Page::Connections),
 					move || {
 						control("Refresh")
 							.size(px(22.))
@@ -203,8 +213,11 @@ impl Panel {
 		.child(
 			scroll().max_h(move || px((window().height.0 - 165.).clamp(108., 480.))).child(
 				dynamic(move || {
-					if self.page.get() == Page::Main {
-						return self.overview();
+					match self.page.get() {
+						Page::Main => return self.overview(),
+						Page::Connections =>
+							return settings::conversation_connections(self.client),
+						_ => {},
 					}
 					if request.loading() {
 						return group().child(note("Loading…"));
@@ -237,9 +250,15 @@ impl Panel {
 			link("Conversation details…", composer::open_details)
 				.disabled(move || composer::voice::active(client)),
 		);
-		for page in
-			[Page::Read, Page::Goal, Page::Models, Page::Live, Page::Hooks, Page::Transcript]
-		{
+		for page in [
+			Page::Connections,
+			Page::Read,
+			Page::Goal,
+			Page::Models,
+			Page::Live,
+			Page::Hooks,
+			Page::Transcript,
+		] {
 			if page == Page::Live && self.turn().is_none() {
 				continue;
 			}
@@ -248,8 +267,7 @@ impl Panel {
 					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted()))),
 			);
 		}
-		menu.child(link("Conversation connections…", settings::open_connections))
-			.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
+		menu.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
 			.child(caption("Defaults", 11., muted()).px(px(6.)))
 			.child(
 				row(Page::Search.title(), move || self.page.set(Page::Search))

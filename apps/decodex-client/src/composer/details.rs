@@ -109,14 +109,16 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 					Some(panel)
 				},
 			));
-			Some(content.child(separator()).child(row(
-				"Copy conversation reference",
-				false,
-				move || {
-					drop(set_clipboard_text(reference.clone()));
-					client.composer.menu.set(None);
-				},
-			)))
+			Some(
+				content
+					.child(separator())
+					.child(super::voice::account_preferences(client))
+					.child(separator())
+					.child(row("Copy conversation reference", false, move || {
+						drop(set_clipboard_text(reference.clone()));
+						client.composer.menu.set(None);
+					})),
+			)
 		},
 	))
 }
@@ -244,6 +246,7 @@ fn recap(client: Client, work: EntityId, thread: WireText) -> impl IntoElement {
 				},
 			));
 		}
+		crate::settings::record_recap(client, &status);
 		if let Some(recap) = status.recap {
 			panel = panel.child(body(recap.summary.as_str()));
 			if let Some(next) = recap.next_action {

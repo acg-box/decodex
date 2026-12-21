@@ -24,11 +24,11 @@ use nsh_core::{
 		Hsla, Interactive, IntoElement, IntoReactive, KeyEvent, Owner, Painter, ParentElement,
 		PasteEvent, Placement, Points, SharedString, Signal, Stored, Styled, SubmitBehavior, View,
 		batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal, stored, text, view,
-		when, window,
+		when,
 	},
 };
 
-use crate::{Client, icon, service::Message};
+use crate::{Client, icon, motion::extent, service::Message};
 use options::initial_request;
 pub(crate) use welcome::{empty, welcome};
 
@@ -199,8 +199,12 @@ fn glass(radius: f32) -> View {
 	)
 }
 
+const TRANSITION: f32 = 200.;
+const LINE_HEIGHT: f32 = 19.;
+const EDITOR_INSETS: f32 = 8.;
+
 fn motion_ms() -> f32 {
-	if crate::settings::reduced_motion() { 0. } else { 160. }
+	if crate::settings::reduced_motion() { 0. } else { TRANSITION }
 }
 
 fn button(label: impl Into<String>) -> View {
@@ -213,11 +217,12 @@ fn button(label: impl Into<String>) -> View {
 		.items_center()
 		.justify_center()
 		.rounded(px(8.))
-		.transition_colors()
+		.opacity(0.96)
+		.transition_all()
 		.duration(motion_ms)
 		.ease_out()
-		.hover(|s| s.bg(rgba(if crate::dark() { 0xffffff0c } else { 0x252c3910 })))
-		.active(|s| s.bg(rgba(0x8090ab33)))
+		.hover(|s| s.opacity(1.).bg(rgba(if crate::dark() { 0xffffff0c } else { 0x252c3910 })))
+		.active(|s| s.opacity(0.90).bg(rgba(0x8090ab33)))
 		.focus_visible(|s| s.bg(rgba(0x8090ab33)))
 }
 
@@ -262,12 +267,19 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 	let selection = move || state.menu.get().filter(|active| active.trigger() == menu);
 	let is_open = move || selection().is_some();
 	let project = menu == Menu::Project;
+	let width = extent(move || selection().unwrap_or(menu).width(), 160.);
 	popover()
 		.placement(if project { Placement::Bottom } else { Placement::Top })
 		.align(if project { Align::Center } else { Align::Start })
 		.margin(px(8.))
 		.offset(px(4.))
-		.popup_class("transition-opacity duration-150 ease-out")
+		.popup_class(move || {
+			Some(SharedString::from(if crate::settings::reduced_motion() {
+				"duration-0"
+			} else {
+				"transition-opacity duration-[160ms] ease-out"
+			}))
+		})
 		.popup_starting_class("opacity-0")
 		.popup_ending_class("opacity-0")
 		.open(move || Some(is_open()))
@@ -284,9 +296,9 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 				}
 			}
 		})
-		.trigger(trigger)
-		.child(glass(12.).w(move || px(selection().unwrap_or(menu).width())).p(px(6.)).child(
-			dynamic(move || match selection().unwrap_or(menu) {
+		.trigger(trigger.bg(move || rgba(if is_open() { 0x8090ab33 } else { 0 })))
+		.child(glass(12.).w(move || px(width.get())).p(px(6.)).child(dynamic(move || {
+			match selection().unwrap_or(menu) {
 				Menu::Project => welcome::projects(client).into_element(),
 				Menu::Actions => actions(client).into_element(),
 				Menu::Skills => attachments::skills(client).into_element(),
@@ -295,8 +307,8 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 				Menu::SubagentSpeed => options::subagent_speed(client).into_element(),
 				Menu::Model => options::model_menu(client).into_element(),
 				Menu::Permissions => options::permissions(client).into_element(),
-			}),
-		))
+			}
+		})))
 }
 
 pub(crate) fn open_details(client: Client) {
@@ -466,7 +478,7 @@ fn escape(client: Client) {
 	}
 }
 
-fn editor(client: Client) -> impl IntoElement {
+fn editor(client: Client) -> View {
 	let state = client.composer;
 	crate::settings::composer_input(
 		input()
@@ -474,19 +486,19 @@ fn editor(client: Client) -> impl IntoElement {
 			.test_id("composer-editor-area")
 			.label("Message")
 			.w_full()
-			.min_h(px(27.))
-			.max_h(move || px((window().height.0 * 0.35).min(260.)))
+			.min_h(px(LINE_HEIGHT + EDITOR_INSETS))
+			.max_h(px(6. * LINE_HEIGHT + EDITOR_INSETS))
 			.px(px(9.))
 			.pt(px(5.))
 			.pb(px(3.))
 			.text_size(px(12.5))
-			.line_height(px(19.))
-			.text_color(rgb(ink()))
+			.line_height(px(LINE_HEIGHT))
+			.text_color(|| rgb(ink()))
 			.multiline(true)
 			.auto_focus(true)
 			.auto_correct(false)
 			.placeholder(move || welcome::placeholder(client))
-			.placeholder_color(Hsla::from(rgb(muted())))
+			.placeholder_color(|| Hsla::from(rgb(muted())))
 			.value(client.draft)
 			.on_change(move |value: &str| {
 				state.armed.set(None);
@@ -505,6 +517,35 @@ fn editor(client: Client) -> impl IntoElement {
 	)
 }
 
+// Keep the native text view at its measured height. Animate only the surrounding
+// clip so line wrapping and insertion geometry do not feed back into the animation.
+fn draft_area(client: Client) -> View {
+	let height = signal(LINE_HEIGHT + EDITOR_INSETS);
+	let visible = extent(move || height.get(), TRANSITION);
+	view().w_full().flex_none().h(move || px(visible.get())).overflow_hidden().child(
+		view()
+			.flex_none()
+			.w_full()
+			.on_layout(move |bounds: &Bounds<Points>| {
+				height.set(bounds.size.height.0.max(LINE_HEIGHT + EDITOR_INSETS))
+			})
+			.child(attachments::chips(client))
+			.child(editor(client)),
+	)
+}
+
+fn input_surface() -> View {
+	// Window and overlay finishes have independent settings. The composer keeps
+	// regular adaptive glass and its editor stays mounted when the finish changes.
+	view().relative().rounded(px(14.)).overflow_hidden().child(dynamic(|| {
+		let kind = crate::settings::input_material();
+		if kind == crate::settings::Material::ClassicGlass {
+			return crate::workspace::classic(1).rounded(px(14.));
+		}
+		crate::material(view().absolute().inset_0().rounded(px(14.)), kind, false)
+	}))
+}
+
 pub(crate) fn panel(client: Client) -> impl IntoElement {
 	options::observe(client);
 	view()
@@ -513,85 +554,145 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		.items_center()
 		.px(px(16.))
 		.pt(px(8.))
-		.pb(px(12.))
+		.pb(px(20.))
 		.child(when(
 			move || voice::in_background(client),
 			move || voice::background_controls(client),
 		))
 		.child(
-			crate::material(
-				view().rounded(px(14.)),
-				crate::settings::input_material(),
-				crate::settings::clear_glass(),
-			)
-			.test_id("agent-composer")
-			.w_full()
-			.max_w(px(880.))
-			.min_h(px(80.))
-			.p(px(8.))
-			.pb(px(15.))
-			.justify_end()
-			.on_file_drop(move |event: &FileDropEvent| attachments::drop_files(client, event))
-			.on_key_down(move |event: &KeyEvent| {
-				if !event.repeat && event.key.as_str() == "Escape" {
-					escape(client);
-				}
-			})
-			.child(
-				when(
-					move || welcome::blocked(client),
-					move || dynamic(move || welcome::notice(client)),
-				)
-				.otherwise(move || {
-					view()
-						.child(when(
-							move || !voice::live(client),
-							move || view().child(attachments::chips(client)).child(editor(client)),
-						))
-						.child(
-							when(move || voice::active(client), move || voice::controls(client))
+			input_surface()
+				.test_id("agent-composer")
+				.w_full()
+				.max_w(px(880.))
+				.min_h(px(80.))
+				.p(px(8.))
+				.pb(px(15.))
+				.justify_end()
+				.on_file_drop(move |event: &FileDropEvent| attachments::drop_files(client, event))
+				.on_key_down(move |event: &KeyEvent| {
+					if !event.repeat && event.key.as_str() == "Escape" {
+						escape(client);
+					}
+				})
+				.child(
+					when(
+						move || welcome::blocked(client),
+						move || dynamic(move || welcome::notice(client)),
+					)
+					.otherwise(move || {
+						view()
+							.child(when(move || !voice::live(client), move || draft_area(client)))
+							.child(
+								when(
+									move || voice::active(client),
+									move || voice::controls(client),
+								)
 								.otherwise(move || toolbar(client)),
-						)
-				}),
-			),
+							)
+					}),
+				),
 		)
 }
 
-fn toolbar(client: Client) -> impl IntoElement {
-	let width = signal(0.);
-	let label_width = computed(move || options::model_width(client));
+#[derive(Clone, Copy, PartialEq)]
+struct ToolbarFit {
+	compact: bool,
+	wrapped: bool,
+	usage_space: f32,
+}
+
+fn toolbar_fit(width: f32, label_width: f32) -> ToolbarFit {
 	// Three 24-point slots, a 28-point primary, group spacing and the trailing inset.
-	let available = computed(move || width.get() - (3. * 24. + 28. + 20. + 7.));
-	let compact = computed(move || available.get() < label_width.get());
-	let room = computed(move || available.get() - label_width.get());
-	view()
-		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
-		.test_id("composer-action-row")
-		.flex_row()
-		.items_center()
-		.pr(px(7.))
-		.gap(px(4.))
-		.h(px(28.))
-		.child(popup(
+	let available = width - (3. * 24. + 28. + 20. + 7.);
+	ToolbarFit {
+		compact: available < label_width,
+		// The compact primary is also 24 points. Wrap only when all five icons no longer fit.
+		wrapped: width < 5. * 24. + 20. + 7.,
+		usage_space: available - label_width,
+	}
+}
+
+fn toolbar(client: Client) -> impl IntoElement {
+	let width = signal(880.);
+	let label_width = computed(move || options::model_width(client));
+	let fit = computed(move || toolbar_fit(width.get(), label_width.get()));
+	let compact = computed(move || fit.get().compact);
+	let wrapped = computed(move || fit.get().wrapped);
+	let room = computed(move || fit.get().usage_space);
+	let diameter = extent(move || if compact.get() { 24. } else { 28. }, TRANSITION);
+	let attach = move || {
+		popup(
 			client,
 			Menu::Actions,
 			symbol_button("plus", "Conversation actions", 16.).test_id("composer-attach"),
-		))
-		.child(options::model_button(client, compact))
-		.child(options::permission_button(client))
-		.child(view().flex_1())
-		.child(usage::line(client, room))
+		)
+	};
+	let dictate = move || {
+		symbol_button("microphone", "Dictate into the draft", 18.)
+			.test_id("composer-dictation")
+			.on_press(move || voice::dictate(client))
+	};
+	let model = move || options::model_button(client, compact, label_width, diameter);
+	view()
+		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+		.test_id("composer-action-row")
+		.w_full()
+		.pr(px(7.))
 		.child(
-			view()
-				.flex_row()
-				.items_center()
-				.gap(px(8.))
-				.child(
-					symbol_button("microphone", "Dictate into the draft", 18.)
-						.test_id("composer-dictation")
-						.on_press(move || voice::dictate(client)),
-				)
-				.child(primary(client)),
+			when(
+				move || wrapped.get(),
+				move || {
+					let row = || view().flex_row().flex_wrap().gap(px(4.)).items_center();
+					view()
+						.gap(px(4.))
+						.child(
+							row()
+								.justify_center()
+								.child(model())
+								.child(options::permission_button(client))
+								.child(dictate()),
+						)
+						.child(
+							row()
+								.justify_between()
+								.child(attach())
+								.child(primary(client, diameter)),
+						)
+				},
+			)
+			.otherwise(move || {
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap(px(4.))
+					.h(move || px(diameter.get()))
+					.child(
+						view()
+							.flex_row()
+							.items_center()
+							.gap(px(4.))
+							.child(attach())
+							.child(model())
+							.child(options::permission_button(client)),
+					)
+					.child(
+						view()
+							.flex_row()
+							.flex_none()
+							.items_center()
+							.gap(px(4.))
+							.child(usage::line(client, room))
+							.child(
+								view()
+									.flex_row()
+									.items_center()
+									.gap(px(8.))
+									.child(dictate())
+									.child(primary(client, diameter)),
+							),
+					)
+			}),
 		)
 }
 
@@ -644,18 +745,20 @@ fn mode(client: Client) -> Primary {
 	}
 }
 
-fn primary(client: Client) -> impl IntoElement {
+fn primary(client: Client, diameter: Signal<f32>) -> impl IntoElement {
 	let current = computed(move || mode(client));
+	// All three marks share one hit area. Reversals start from their current opacity.
 	let layer = move |mode| {
-		view()
-			.absolute()
-			.inset_0()
-			.items_center()
-			.justify_center()
-			.transition_opacity()
-			.duration(motion_ms)
-			.ease_out()
-			.opacity(move || if current.get() == mode { 1.0f32 } else { 0.0f32 })
+		let opacity = extent(
+			move || match (mode, current.get()) {
+				(Primary::Stop, Primary::Starting) => 0.55,
+				(Primary::Stop, Primary::Stop) => 0.9,
+				(target, current) if target == current => 1.,
+				_ => 0.,
+			},
+			TRANSITION,
+		);
+		view().absolute().inset_0().items_center().justify_center().opacity(opacity)
 	};
 	let waveform =
 		view().size(px(16.)).flex_row().gap(px(2.)).items_center().justify_center().children(
@@ -666,10 +769,12 @@ fn primary(client: Client) -> impl IntoElement {
 		.test_id("composer-send")
 		.label(move || current.get().label())
 		.tooltip(hint(move || current.get().label()))
-		.size(px(28.))
+		.size(move || px(diameter.get()))
 		.rounded_full()
-		.bg(rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 }))
-		.hover(|s| s.bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
+		.bg(|| rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 }))
+		.hover(|s| s.opacity(1.).bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
+		.focus_visible(|s| s.bg(rgb(if crate::dark() { 0x517bc4 } else { 0x5672be })))
+		.active(|s| s.opacity(0.90).bg(rgb(if crate::dark() { 0x426fbf } else { 0x4766b8 })))
 		.disabled(move || current.get() == Primary::Starting)
 		.on_press(move || match current.get() {
 			Primary::Live => voice::start(client),
@@ -692,32 +797,13 @@ fn primary(client: Client) -> impl IntoElement {
 				.size(px(16.)),
 			),
 		)
-		.child(
-			view()
-				.absolute()
-				.inset_0()
-				.items_center()
-				.justify_center()
-				.transition_opacity()
-				.duration(motion_ms)
-				.ease_out()
-				.opacity(move || match current.get() {
-					Primary::Stop => 0.9,
-					Primary::Starting => 0.55f32,
-					_ => 0.,
-				})
-				.child(
-					view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
-						move || {
-							rgb(if client.composer.armed.get().is_some() {
-								0xd6b99a
-							} else {
-								0xffffff
-							})
-						},
-					),
-				),
-		)
+		.child(layer(Primary::Stop).child(
+			view().size(px(9.)).rounded(px(2.)).transition_colors().duration(motion_ms).bg(
+				move || {
+					rgb(if client.composer.armed.get().is_some() { 0xd6b99a } else { 0xffffff })
+				},
+			),
+		))
 }
 
 #[cfg(test)]
@@ -728,6 +814,22 @@ mod tests {
 	};
 	use decodex_protocol::{PermissionMode, WireText};
 	use nsh_core::element::{Runtime, create_root};
+
+	#[test]
+	fn toolbar_keeps_the_primary_action_visible_as_the_column_narrows() {
+		for (width, compact, wrapped) in [
+			(500., false, false),
+			(300., false, false),
+			(170., true, false),
+			(147., true, false),
+			(146., true, true),
+			(95., true, true),
+		] {
+			let fit = super::toolbar_fit(width, 106.);
+			assert_eq!((fit.compact, fit.wrapped), (compact, wrapped));
+			assert_eq!(fit.usage_space >= 140., width == 500.);
+		}
+	}
 
 	fn file(path: &str) -> AgentAttachmentDto {
 		AgentAttachmentDto {

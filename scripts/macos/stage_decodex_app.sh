@@ -95,6 +95,7 @@ cp "$ROOT/assets/licenses/libwebrtc.txt" "$RESOURCES/ThirdPartyNotices/libwebrtc
 cp "$ROOT/assets/licenses/nsh-LICENSE-APACHE.txt" "$RESOURCES/ThirdPartyNotices/nsh-LICENSE-APACHE.txt"
 cp "$ROOT/assets/licenses/ondine.txt" "$RESOURCES/ThirdPartyNotices/ondine.txt"
 cp "$ROOT/assets/licenses/katex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/katex-LICENSE.txt"
+cp "$ROOT/assets/licenses/vscode-neovide-cursor.txt" "$RESOURCES/ThirdPartyNotices/vscode-neovide-cursor.txt"
 cp "$ROOT/assets/licenses/ratex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/ratex-LICENSE.txt"
 cp "$ROOT/assets/licenses/codex-LICENSE.txt" "$RESOURCES/ThirdPartyNotices/codex-LICENSE.txt"
 cp "$ROOT/assets/licenses/codex-NOTICE.txt" "$RESOURCES/ThirdPartyNotices/codex-NOTICE.txt"

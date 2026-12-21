@@ -5,18 +5,18 @@ use std::{cell::Cell, collections::HashSet};
 
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
-	AgentWorkKindDto, AttachedBranchesResult, EntityId, PromptForkBoundary, PromptForkPhase,
-	WireText,
+	AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, EntityId, PromptForkBoundary,
+	PromptForkPhase, WireText,
 };
 use nsh_base::{MenuButtonItem, menu_button};
 use nsh_core::{
 	RevealOptions, ScrollAlignment,
 	prelude::{
 		AccessibilityRole, AccessibilityState, Accessible, AnyElement, Bounds, ComponentBuilder,
-		Element, ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, Memo,
-		ParentElement, Points, Resource, Rgba, SharedString, Signal, Styled, Text, View, computed,
-		dynamic, effect, element_ref, global, px, resource, rgb, rgba, scroll, signal, text, view,
-		when,
+		Element, ElementRef, FluentBuilder, Interactive, IntoElement, Memo, ParentElement, Points,
+		ReadSignal, Resource, Rgba, SharedString, Signal, Styled, Text, View, computed, dynamic,
+		each, effect, element_ref, global, next_frame, px, resource, rgb, rgba, scroll, signal,
+		spawn, text, view, when,
 	},
 };
 
@@ -24,8 +24,12 @@ use crate::{
 	Client,
 	composer::voice,
 	icon,
-	settings::{ink, muted, shortcut_label},
+	motion::extent,
+	settings::{accent, ink, muted, reduced_motion, shortcut_label},
 };
+
+const MAX_TAB_WIDTH: f32 = 156.;
+const REVEAL_MS: f32 = 200.;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Target {
@@ -124,6 +128,7 @@ struct Tab {
 	label: String,
 	active: bool,
 	running: bool,
+	status: Option<&'static str>,
 	visible: bool,
 	kind: Kind,
 }
@@ -157,6 +162,25 @@ impl Tab {
 				.unwrap_or(&item.title)
 				.clone(),
 		};
+		let status = match item.dispatch_state {
+			AgentDispatchStateDto::Dispatching => Some("Starting"),
+			AgentDispatchStateDto::Running => Some("Running"),
+			AgentDispatchStateDto::Unknown => Some("Needs attention"),
+			AgentDispatchStateDto::Idle if item.status == AgentWorkStatusDto::Resolved => None,
+			AgentDispatchStateDto::Idle
+				if snapshot.dependencies.iter().any(|link| {
+					link.work_item_id == item.id
+						&& snapshot.work_items.iter().any(|other| {
+							other.id == link.depends_on_id
+								&& (other.dispatch_state != AgentDispatchStateDto::Idle
+									|| other.status != AgentWorkStatusDto::Resolved)
+						})
+				}) =>
+				Some("Blocked"),
+			AgentDispatchStateDto::Idle if item.status == AgentWorkStatusDto::UserDecision =>
+				Some("Needs you"),
+			AgentDispatchStateDto::Idle => None,
+		};
 		Some(Self {
 			runtime: snapshot.runtime_source.clone()?,
 			target: target.clone(),
@@ -164,6 +188,7 @@ impl Tab {
 			active: item.id == selected,
 			running: item.active_turn_id.is_some()
 				|| item.dispatch_state != AgentDispatchStateDto::Idle,
+			status,
 			visible: kind != Kind::Saved || item.id == selected || open.contains(&item.id),
 			kind,
 		})
@@ -283,15 +308,11 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		result
 	});
 	let strip = Strip { client, family, tabs, open, branches, ready, opening };
-	header(strip, client, family, tabs)
+	header(strip)
 }
 
-fn header(
-	strip: Strip,
-	client: Client,
-	family: Memo<Option<Family>>,
-	tabs: Memo<Vec<Tab>>,
-) -> impl IntoElement {
+fn header(strip: Strip) -> impl IntoElement {
+	let client = strip.client;
 	let compact = signal(false);
 	let target = computed(move || {
 		let selected = client.selected.get()?;
@@ -314,81 +335,98 @@ fn header(
 				view()
 					.test_id("conversation-header")
 					.w_full()
-					.h(px(36.))
+					.h(px(40.))
+					.pt(px(4.))
 					.px(px(16.))
 					.flex_none()
 					.flex_row()
 					.items_center()
 					.gap(px(8.))
-					.border_b(px(0.5))
-					.border_color(rgba(if crate::dark() { 0xffffff16 } else { 0x27384c1a }))
-					.child(
-						view()
-							.flex_1()
-							.min_w_0()
-							.on_layout(move |frame: &Bounds<Points>| {
-								compact.set(frame.size.width < px(252.))
-							})
-							.child(dynamic(move || {
-								let tabs = tabs.get();
-								(!tabs.is_empty()).then(|| strip.bar(tabs, compact.get()))
-							})),
-					)
-					.child(
-						view()
-							.flex_row()
-							.flex_none()
-							.items_center()
-							.gap(px(8.))
-							.child(dynamic(move || adopt.get().map(|id| adoption(client, id))))
-							.child(when(
-								move || family.get().is_some(),
-								move || options::button(client),
-							))
-							.child(dynamic(move || {
-								let active = find::active(client);
-								control(format!(
-									"Find in conversation ({})",
-									shortcut_label("mod+f")
-								))
-								.test_id("conversation-find-open")
-								.size(px(24.))
-								.accessibility_state(AccessibilityState {
-									expanded: Some(active),
-									..Default::default()
-								})
-								.when(active, |v| v.bg(hover()))
-								.on_press(move || find::open(client))
-								.child(icon(
-									"activity-search",
-									14.,
-									muted(),
-								))
-							}))
-							.child(dynamic(move || {
-								let expanded = crate::workspace::chat_expanded();
-								control(if expanded {
-									"Restore layout"
-								} else {
-									"Expand conversation"
-								})
-								.test_id("chat-expand")
-								.size(px(24.))
-								.accessibility_state(AccessibilityState {
-									expanded: Some(expanded),
-									..Default::default()
-								})
-								.on_press(move || crate::workspace::toggle_chat_expansion(client))
-								.child(icon(
-									if expanded { "fit" } else { "expand" },
-									14.,
-									muted(),
-								))
-							})),
-					)
+					.border_b(px(1.))
+					.border_color(divider)
+					.on_layout(move |frame: &Bounds<Points>| {
+						compact.set(frame.size.width < px(320.))
+					})
+					.child(view().flex_1().min_w_0().child(when(
+						move || strip.tabs.with(|tabs| !tabs.is_empty()),
+						move || strip.bar(compact),
+					)))
+					.child(dynamic(move || adopt.get().map(|id| adoption(client, id))))
+					.child(when(
+						move || strip.family.get().is_some(),
+						move || options::button(client),
+					))
+					.child(panel_controls(client))
 			},
 		))
 		.child(find::panel(client))
+}
+
+fn divider() -> Rgba {
+	rgba(if crate::dark() { 0xffffff10 } else { 0x252c3910 })
+}
+
+fn panel_controls(client: Client) -> View {
+	let expanded = computed(crate::workspace::chat_expanded);
+	let phase = extent(move || if expanded.get() { 1. } else { 0. }, REVEAL_MS);
+	let active = computed(move || find::active(client));
+	let button = |title: String| {
+		control(title)
+			.size(px(24.))
+			.flex_none()
+			.opacity(0.96_f32)
+			.transition_opacity()
+			.duration(|| if reduced_motion() { 0. } else { REVEAL_MS })
+			.ease_out()
+			.hover(|v| v.opacity(1.).bg(hover()))
+			.active(|v| v.opacity(0.90))
+	};
+	view()
+		.test_id("conversation-pane-controls")
+		.flex_row()
+		.flex_none()
+		.items_center()
+		.h(px(28.))
+		.gap(px(6.))
+		.child(dynamic(move || {
+			button(format!("Find in conversation ({})", shortcut_label("mod+f")))
+				.test_id("conversation-find-open")
+				.accessibility_state(move || AccessibilityState {
+					expanded: Some(active.get()),
+					..Default::default()
+				})
+				.on_press(move || find::open(client))
+				.child(icon("activity-search", 16., muted()))
+		}))
+		.child(dynamic(move || {
+			let label = if expanded.get() { "Restore layout" } else { "Expand conversation" };
+			button(label.into())
+				.test_id("chat-expand")
+				.accessibility_state(AccessibilityState {
+					expanded: Some(expanded.get()),
+					..Default::default()
+				})
+				.on_press(move || crate::workspace::toggle_chat_expansion(client))
+				.child(
+					view()
+						.relative()
+						.size(px(16.))
+						.child(
+							view()
+								.absolute()
+								.inset_0()
+								.opacity(move || 1_f32 - phase.get())
+								.child(icon("expand", 16., muted())),
+						)
+						.child(
+							view().absolute().inset_0().opacity(move || phase.get()).child(icon(
+								"restore",
+								16.,
+								muted(),
+							)),
+						),
+				)
+		}))
 }
 
 fn can_adopt(snapshot: &AgentSnapshotDto, work: &str) -> bool {
@@ -403,11 +441,11 @@ fn adoption(client: Client, id: String) -> View {
 		.h(px(24.))
 		.px(px(8.))
 		.rounded(px(5.))
-		.bg(rgba(0x8090ab0d))
+		.bg(rgba((ink() << 8) | 0x06))
 		.border(px(0.5))
-		.border_color(rgba(0x8090ab30))
+		.border_color(divider)
 		.on_press(move || crate::sidebar::adopt(client, id.clone()))
-		.child(caption("Adopt", 11.5, ink()).font_weight(FontWeight::MEDIUM))
+		.child(caption("Adopt", 11.5, ink()))
 }
 
 impl Strip {
@@ -435,65 +473,129 @@ impl Strip {
 		}
 	}
 
-	fn bar(self, tabs: Vec<Tab>, compact: bool) -> View {
-		let ready = self.ready.get();
+	fn bar(self, compact: Signal<bool>) -> View {
 		let selected = element_ref();
 		let width = Cell::new(None);
-		let visible = tabs.iter().filter(|tab| tab.visible);
-		let opening = self.opening.get();
-		let label_new = opening || !compact && visible.clone().count() == 1;
 		let strip = scroll()
+			.test_id("conversation-tabs")
 			.horizontal()
 			.scrollbar(false)
-			.min_w(px(0.))
+			.min_w_0()
 			.flex_shrink(1.)
-			.h(px(27.))
+			.h(px(35.))
 			.on_layout(move |frame: &Bounds<Points>| {
 				let next = frame.size.width;
 				if width.replace(Some(next)).is_none_or(|before| next < before) {
-					selected.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest));
+					reveal(selected);
 				}
 			})
 			.child(
 				view()
 					.flex_row()
 					.items_center()
+					.h(px(35.))
 					.gap(px(2.))
 					.role(AccessibilityRole::Tablist)
 					.label("Conversation and side chats")
-					.children(visible.cloned().map(|tab| self.tab(tab, selected, ready))),
+					.child(each(
+						move || self.tabs.get(),
+						|tab: &Tab| {
+							(
+								tab.runtime.clone(),
+								tab.target.work.clone(),
+								tab.target.thread.clone(),
+							)
+						},
+						move |tab, _| self.revealing_tab(tab, selected),
+					)),
 			);
-		let add = format!("New temporary side chat ({})", shortcut_label("mod+alt+s"));
 		view()
 			.flex_row()
 			.items_center()
-			.min_w(px(0.))
+			.min_w_0()
 			.h(px(35.))
 			.gap(px(5.))
 			.child(strip)
-			.child(
-				control(add)
-					.test_id("new-side-chat")
-					.h(px(27.))
-					.px(px(6.))
-					.gap(px(3.))
-					.disabled(!ready)
-					.opacity(if ready { 1. } else { 0.4 })
-					.on_press(move || {
-						if self.ready.get() {
-							self.client.ask_in_side_chat(String::new());
-							self.opening.set(self.client.busy.get_untracked());
-						}
-					})
-					.child(icon("plus", 12., muted()))
-					.when(label_new, |v| {
-						v.child(caption(if opening { "Opening…" } else { "New" }, 11.5, muted()))
-					}),
-			)
-			.child(self.menu(tabs, compact, ready))
+			.child(dynamic(move || self.actions(compact.get())))
 	}
 
-	fn tab(self, tab: Tab, selected: ElementRef, ready: bool) -> View {
+	fn actions(self, compact: bool) -> View {
+		let ready = self.ready.get();
+		let opening = self.opening.get();
+		let tabs = self.tabs.get();
+		let label_new = opening || !compact && tabs.iter().filter(|t| t.visible).count() <= 1;
+		let show_menu = ready || tabs.len() > 1 || self.branches.error().is_some();
+		view()
+			.flex_row()
+			.flex_none()
+			.items_center()
+			.when(ready || opening, |group| {
+				group.child(
+					control(format!("New temporary side chat ({})", shortcut_label("mod+alt+s")))
+						.test_id("new-side-chat")
+						.h(px(24.))
+						.flex_none()
+						.when(label_new, |v| v.px(px(6.)))
+						.when(!label_new, |v| v.w(px(24.)))
+						.gap(px(3.))
+						.disabled(!ready)
+						.opacity(if ready { 1_f32 } else { 0.35 })
+						.on_press(move || {
+							if self.ready.get() {
+								self.client.ask_in_side_chat(String::new());
+								self.opening.set(self.client.busy.get_untracked());
+							}
+						})
+						.child(icon("plus", 12., muted()))
+						.when(label_new, |v| {
+							v.child(caption(
+								if opening { "Opening…" } else { "New" },
+								11.5,
+								muted(),
+							))
+						}),
+				)
+			})
+			.when(show_menu, |group| group.child(self.menu(tabs, compact, ready)))
+	}
+
+	// Keep the clip keyed by the attachment. Selection, title and status changes must
+	// not restart the reveal, and a reopened saved tab can reverse a pending close.
+	fn revealing_tab(self, row: ReadSignal<Tab>, selected: ElementRef) -> impl IntoElement {
+		let main = row.with_untracked(|tab| tab.kind == Kind::Main);
+		let visible = signal(main);
+		let width = extent(move || if visible.get() { MAX_TAB_WIDTH } else { 0. }, REVEAL_MS);
+		effect(move || {
+			let tab = row.get();
+			visible.set(tab.visible);
+			if tab.active {
+				spawn(async move {
+					next_frame().await;
+					reveal(selected);
+				});
+			}
+		});
+		when(
+			move || visible.get() || width.get() > 0.,
+			move || {
+				view()
+					.h(px(35.))
+					.flex_none()
+					.flex_row()
+					.items_center()
+					.overflow_hidden()
+					.max_w(move || px(width.get()))
+					.on_layout(move |_: &Bounds<Points>| {
+						if row.with_untracked(|tab| tab.active) {
+							reveal(selected);
+						}
+					})
+					.child(dynamic(move || self.tab(row.get(), selected)))
+			},
+		)
+	}
+
+	fn tab(self, tab: Tab, selected: ElementRef) -> View {
 		let id = tab.target.work.as_str().to_owned();
 		let temporary = tab.kind == Kind::Temporary;
 		let close = tab.kind != Kind::Main;
@@ -502,51 +604,56 @@ impl Strip {
 			.role(AccessibilityRole::Tab)
 			.test_id(&format!("conversation-tab-{id}"))
 			.accessibility_state(AccessibilityState { selected: active, ..Default::default() })
-			.min_w(px(0.))
+			.rounded(px(7.))
+			.min_w_0()
 			.flex_shrink(1.)
 			.h(px(27.))
 			.pl(px(8.))
-			.pr(px(if close { 4. } else { 8. }))
-			.gap(px(5.))
+			.pr(px(if close { 7. } else { 8. }))
+			.gap(px(7.))
 			.on_press(move || self.client.open(id.clone()));
 		if temporary {
 			button = button.child(caption("Temporary", 10.5, muted()).flex_none());
 		}
-		if tab.running {
-			button = button.child(view().size(px(5.)).rounded_full().flex_none().bg(rgb(0x6591c8)));
+		let title = view()
+			.min_w_0()
+			.flex_shrink(1.)
+			.flex_row()
+			.items_center()
+			.gap(px(4.))
+			.child(tab.status.map(indicator))
+			.child(
+				caption(&tab.label, 10.5, if active { ink() } else { muted() })
+					.test_id(&format!("tab-title-header-{}", tab.target.work.as_str()))
+					.min_w_0()
+					.flex_shrink(1.)
+					.truncate(),
+			);
+		if let Some(status) = tab.status {
+			button = button.label(format!("{} ({status})", tab.title()));
 		}
 		let mut result = view()
 			.flex_row()
 			.items_center()
-			.max_w(px(156.))
+			.max_w(px(MAX_TAB_WIDTH))
 			.flex_none()
 			.rounded(px(7.))
-			.when(active, |v| {
-				v.element_ref(&selected).bg(rgba(if crate::dark() {
-					0xffffff18
-				} else {
-					0x34466114
-				}))
-			})
-			.child(
-				button.child(
-					caption(&tab.label, 12., if active { ink() } else { muted() })
-						.flex_shrink(1.)
-						.truncate(),
-				),
-			);
+			.when(active, |v| v.element_ref(&selected).bg(selected_fill()))
+			.child(button.child(title));
 		if close {
 			let action = if temporary { "Discard temporary side chat" } else { "Hide tab" };
 			result = result.child(
 				control(format!("{action} ({})", tab.label))
 					.test_id(&format!("conversation-close-{}", tab.target.work.as_str()))
 					.size(px(16.))
-					.mr(px(6.))
+					.mr(px(8.))
 					.rounded(px(4.))
 					.flex_none()
-					.disabled(temporary && !ready)
+					.opacity(if active { 0.7_f32 } else { 0.4 })
+					.hover(|s| s.opacity(1.).bg(hover()))
+					.disabled(move || temporary && !self.ready.get())
 					.on_press(move || self.hide(&tab))
-					.child(icon("close", 10., muted())),
+					.child(icon("close", 10., if active { ink() } else { muted() })),
 			);
 		}
 		result
@@ -589,10 +696,12 @@ impl Strip {
 			.flex_row()
 			.items_center()
 			.flex_none()
-			.h(px(27.))
-			.px(px(6.))
+			.h(px(24.))
+			.justify_center()
+			.when(!compact, |v| v.px(px(6.)))
+			.when(compact, |v| v.w(px(24.)))
 			.gap(px(3.))
-			.rounded(px(7.))
+			.rounded(px(5.))
 			.cursor_pointer()
 			.hover(|s| s.bg(hover()))
 			.focus_visible(|s| s.bg(hover()))
@@ -618,6 +727,36 @@ impl Strip {
 	}
 }
 
+fn reveal(tab: ElementRef) {
+	tab.reveal(RevealOptions::default().horizontal(ScrollAlignment::Nearest));
+}
+
+fn selected_fill() -> Rgba {
+	rgba(if crate::dark() && ink() == 0xdee2ea { 0x9faec638 } else { (ink() << 8) | 0x18 })
+}
+
+fn indicator(status: &'static str) -> View {
+	let dot = view().size(px(5.)).rounded_full().flex_none();
+	if !matches!(status, "Starting" | "Running") {
+		return dot.bg(rgb(if crate::dark() { 0xd6b99a } else { 0x845823 }));
+	}
+	let intensity = signal(1_f32);
+	effect(move || {
+		if reduced_motion() {
+			intensity.set(1.);
+			return;
+		}
+		spawn(async move {
+			let start = std::time::Instant::now();
+			loop {
+				let seconds = next_frame().await.saturating_duration_since(start).as_secs_f32();
+				intensity.set(0.82 + 0.18 * (seconds * std::f32::consts::TAU / 2.4).cos());
+			}
+		});
+	});
+	dot.bg(rgb(if crate::dark() { 0x9eb8df } else { accent() })).opacity(move || intensity.get())
+}
+
 fn control(label: impl Into<String>) -> View {
 	let label = label.into();
 	view()
@@ -628,7 +767,7 @@ fn control(label: impl Into<String>) -> View {
 		.flex_row()
 		.items_center()
 		.justify_center()
-		.rounded(px(7.))
+		.rounded(px(5.))
 		.tooltip(view().px(px(8.)).py(px(5.)).max_w(px(340.)).child(caption(&label, 12., ink())))
 		.hover(|s| s.bg(hover()))
 		.focus_visible(|s| s.bg(hover()))
@@ -644,15 +783,15 @@ fn caption(label: &str, size: f32, color: u32) -> Text {
 }
 
 fn hover() -> Rgba {
-	rgba(if crate::dark() { 0xffffff10 } else { 0x252c390f })
+	rgba(if crate::dark() { 0xffffff0c } else { 0x252c390c })
 }
 #[cfg(test)]
 mod tests {
 	use super::{Family, Kind, Tab, Target};
 	use decodex_protocol::{
-		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
-		AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, EntityId, PromptForkBoundary,
-		PromptForkPhase, PromptForkStatus, WireText,
+		AgentActionDto, AgentDependencyDto, AgentDispatchStateDto, AgentSnapshotDto,
+		AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, AttachedBranchesResult, EntityId,
+		PromptForkBoundary, PromptForkPhase, PromptForkStatus, WireText,
 	};
 
 	fn snapshot() -> AgentSnapshotDto {
@@ -687,6 +826,28 @@ mod tests {
 			dependencies: vec![],
 			pending_events: vec![],
 		}
+	}
+
+	#[test]
+	fn idle_tabs_reserve_the_status_dot_only_for_attention() {
+		let mut snapshot = snapshot();
+		let source = Target::of(&snapshot.work_items[0]).unwrap();
+		let status = |snapshot: &AgentSnapshotDto| {
+			Tab::new(snapshot, &source, Kind::Main, "source", &Default::default()).unwrap().status
+		};
+		snapshot.work_items[0].active_turn_id = Some("previous".into());
+		assert_eq!(status(&snapshot), None);
+		snapshot.dependencies.push(AgentDependencyDto {
+			work_item_id: "source".into(),
+			depends_on_id: "side".into(),
+		});
+		assert_eq!(status(&snapshot), Some("Blocked"));
+		snapshot.work_items[1].status = AgentWorkStatusDto::Resolved;
+		assert_eq!(status(&snapshot), None);
+		snapshot.work_items[0].status = AgentWorkStatusDto::UserDecision;
+		assert_eq!(status(&snapshot), Some("Needs you"));
+		snapshot.work_items[0].dispatch_state = AgentDispatchStateDto::Running;
+		assert_eq!(status(&snapshot), Some("Running"));
 	}
 
 	#[test]

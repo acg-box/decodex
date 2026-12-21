@@ -15,6 +15,7 @@ pub(crate) use exchanges::collaboration;
 pub(crate) use graph::native_descendants;
 pub(crate) use projects::add_project;
 
+use crate::motion::scroll;
 use decodex_protocol::{
 	AgentSnapshotDto, AgentWorkItemDto, ClientProfile, EntityId,
 	work::{Work, WorkState},
@@ -23,7 +24,7 @@ use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
 	Accessible, AnyElement, ComponentBuilder, FluentBuilder, FontWeight, Input, IntoElement, Memo,
 	ParentElement, Scroll, SharedString, Signal, Styled, Text, View, batch, computed, dynamic, px,
-	rgb, rgba, scroll, signal, text, view, when,
+	rgb, rgba, signal, text, view, when,
 };
 
 use crate::{Client, Section, icon};

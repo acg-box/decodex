@@ -22,7 +22,7 @@ use captions::{
 pub(crate) use controls::{background_controls, controls};
 use decodex_protocol::{AgentHistoryResult, ClientProfile, EntityId, HistoryText};
 use nsh_core::prelude::{Signal, Stored, signal, spawn, stored};
-pub(crate) use preferences::preferences;
+pub(crate) use preferences::{account_preferences, preferences};
 
 #[derive(Clone, Copy)]
 pub(crate) struct State {

@@ -7,6 +7,7 @@ mod timeout;
 
 use std::rc::Rc;
 
+use crate::motion::scroll;
 use decodex_protocol::{
 	AgentActionDto, AgentPendingEventDto, AgentRequestResult, AgentRequestedDecision,
 	ClientProfile, EntityId, HistoryText,
@@ -14,7 +15,7 @@ use decodex_protocol::{
 use nsh_base::{ButtonElement, button, input};
 use nsh_core::prelude::{
 	Accessible, ComponentBuilder, FontWeight, Input, IntoElement, ParentElement, Signal, Styled,
-	Text, View, computed, dynamic, effect, px, rgb, rgba, scroll, signal, text, view, when,
+	Text, View, computed, dynamic, effect, px, rgb, rgba, signal, text, view, when,
 };
 use serde_json::Value;
 

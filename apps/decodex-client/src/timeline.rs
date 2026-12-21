@@ -5,10 +5,13 @@ mod math;
 mod mermaid;
 pub(crate) mod metrics;
 mod model;
+mod pacing;
 mod pages;
 mod process;
+mod reveal;
 pub(crate) use pages::{Mode, receive};
 mod rich_text;
+mod transition;
 
 use std::{collections::HashSet, rc::Rc, time::Duration};
 
@@ -17,8 +20,7 @@ use nsh_core::prelude::{
 	AccessibilityRole, Accessible, ClipboardWrite, Element, FluentBuilder, FontWeight, Interactive,
 	IntoElement, ListLayout, Memo, ParentElement, ReadSignal, ScrollEvent, Scrollable, Signal,
 	Styled, Text, View, computed, dynamic, each, element_ref, list, px, relative, rgb, rgba,
-	screen_reader, set_clipboard_text, set_interval, set_timeout, signal, spawn, text, untracked,
-	view, when,
+	set_clipboard_text, set_interval, set_timeout, signal, spawn, text, untracked, view, when,
 };
 
 use crate::{
@@ -30,6 +32,7 @@ use crate::{
 pub(crate) use metrics::compact;
 use model::{Body, Item, Key, Kind, Row, Saved, Turn};
 pub(crate) use rich_text::response;
+use transition::Track;
 
 fn warning() -> u32 {
 	if crate::dark() { 0xffab9f } else { 0xae3326 }
@@ -63,8 +66,12 @@ fn control(label: &str) -> View {
 
 fn action(label: &'static str) -> View {
 	control(label)
-		.w(px(20.))
-		.h(px(24.))
+		.size(px(24.))
+		.flex_none()
+		.rounded(px(5.))
+		.border(px(0.5))
+		.border_color(rgba(0))
+		.focus_visible(|style| style.border_color(rgb(crate::settings::accent())))
 		.tooltip(view().px(px(8.)).py(px(5.)).child(text(label).text_size(px(12.))))
 }
 
@@ -192,6 +199,7 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 	});
 	let rows = projected(client, saved, source, thread);
 	let busy = status(client, saved, source);
+	let track = Track::new(rows, busy, source);
 	let expanded = signal(HashSet::<Key>::new());
 	let speech = computed(move || voice::captions(client));
 	let tail = computed(move || busy.get().is_some() || speech.with(|lines| !lines.is_empty()));
@@ -214,7 +222,9 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 					},
 					|row: &Rc<Row>| row.key.clone(),
 					move |row, _| {
-						reading_row(client, row, expanded, selected_hit, move || at.index() == 0)
+						reading_row(client, row, expanded, selected_hit, track, move || {
+							at.index() == 0
+						})
 					},
 				))
 				// The native footer slot mounts before virtualized cells. A keyed final row keeps
@@ -225,7 +235,7 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 						view()
 							.w_full()
 							.items_center()
-							.child(dynamic(move || captions(speech.get())))
+							.child(captions(speech))
 							.child(dynamic(move || busy.get().map(working)))
 					},
 				))
@@ -235,6 +245,7 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 	.min_h_0()
 	.min_w_0()
 	.element_ref(&target)
+	.smooth_wheel(crate::settings::smooth_wheel)
 	.initial_scroll_at_end()
 	.follow_end(px(24.))
 	.follow_end_animated(move || !crate::settings::reduced_motion())
@@ -337,10 +348,18 @@ fn header(client: Client, saved: &Saved) -> View {
 	}
 }
 
-fn captions(lines: Vec<(String, &'static str, String)>) -> Vec<View> {
-	lines
-		.into_iter()
-		.map(|(key, role, value)| {
+type Caption = (String, &'static str, String);
+
+fn captions(lines: Memo<Vec<Caption>>) -> impl IntoElement {
+	each(
+		move || lines.get(),
+		|line: &Caption| line.0.clone(),
+		move |line, _| {
+			let (key, role, _) = line.get_untracked();
+			let end = reveal::prefix(
+				move || line.with(|line| (line.2.clone(), false)),
+				reveal::Start::Caption,
+			);
 			let user = role == "user";
 			view()
 				.key(key)
@@ -349,9 +368,16 @@ fn captions(lines: Vec<(String, &'static str, String)>) -> Vec<View> {
 				.mt(px(20.))
 				.gap(px(4.))
 				.child(caption(if user { "You" } else { "Assistant" }))
-				.child(text(value).text_size(px(12.5)).line_height(px(20.)).text_color(rgb(ink())))
-		})
-		.collect()
+				.child(
+					text(move || {
+						line.with(|line| line.2.get(..end.get()).unwrap_or(&line.2).to_owned())
+					})
+					.text_size(px(12.5))
+					.line_height(px(20.))
+					.text_color(rgb(ink())),
+				)
+		},
+	)
 }
 
 fn working((status, started): (&'static str, Option<i64>)) -> View {
@@ -363,11 +389,11 @@ fn working((status, started): (&'static str, Option<i64>)) -> View {
 		.max_w(px(880.))
 		.min_h(px(24.))
 		.mt(px(4.))
-		.gap(px(6.))
+		.gap(px(5.))
 		.flex_row()
 		.items_center()
 		.child(cloudlet::indicator())
-		.child(text(status).text_size(px(12.)).line_height(px(18.)).text_color(rgb(muted())))
+		.child(cloudlet::label(status))
 		.when_some(started, |row, started| {
 			let elapsed = move || {
 				let now = std::time::SystemTime::now()
@@ -393,6 +419,7 @@ fn reading_row(
 	row: ReadSignal<Rc<Row>>,
 	expanded: Signal<HashSet<Key>>,
 	selected_hit: Memo<Option<Key>>,
+	track: Track,
 	first: impl Fn() -> bool + 'static,
 ) -> View {
 	let initial = row.get_untracked();
@@ -405,8 +432,9 @@ fn reading_row(
 			24.
 		})
 	});
-	match &initial.body {
-		Body::Steps(_) => container.child(process::group(client, row, expanded, selected_hit)),
+	let body = match &initial.body {
+		Body::Steps(_) =>
+			container.child(process::group(client, row, expanded, selected_hit, track)),
 		Body::Message(_) => {
 			let item = computed(move || {
 				row.with(|r| match &r.body {
@@ -414,8 +442,13 @@ fn reading_row(
 					Body::Steps(_) => unreachable!("a process has its own key"),
 				})
 			});
-			container.child(message(client, item, expanded, selected_hit))
+			container.child(message(client, item, expanded, selected_hit, track))
 		},
+	};
+	if let Some(fraction) = track.arrival(&initial.key) {
+		view().w_full().max_w(px(880.)).child(reveal::clip(move || fraction.get(), body))
+	} else {
+		body
 	}
 }
 
@@ -424,16 +457,22 @@ fn message(
 	item: Memo<Rc<Item>>,
 	expanded: Signal<HashSet<Key>>,
 	selected_hit: Memo<Option<Key>>,
+	track: Track,
 ) -> View {
 	let highlight = move || selected_hit.with(|hit| item.with(|i| Some(&i.key) == hit.as_ref()));
 	view()
 		.min_w_0()
 		.rounded(px(6.))
 		.bg(move || rgba(if highlight() { 0xffbc4240 } else { 0x00000000 }))
-		.child(message_body(client, item, expanded))
+		.child(message_body(client, item, expanded, track))
 }
 
-fn message_body(client: Client, item: Memo<Rc<Item>>, expanded: Signal<HashSet<Key>>) -> View {
+fn message_body(
+	client: Client,
+	item: Memo<Rc<Item>>,
+	expanded: Signal<HashSet<Key>>,
+	track: Track,
+) -> View {
 	let initial = item.get_untracked();
 	if initial.voice.is_some() {
 		return view().child(dynamic(move || {
@@ -454,7 +493,7 @@ fn message_body(client: Client, item: Memo<Rc<Item>>, expanded: Signal<HashSet<K
 			.px(px(14.))
 			.py(px(7.))
 			.rounded(px(14.))
-			.bg(rgba(if crate::dark() { 0x394654ff } else { 0x486da015 }))
+			.bg(move || rgba(if crate::dark() { 0x3a4452ff } else { 0xdbdfe6ff }))
 	});
 	if initial.kind == Kind::Task {
 		body = body.child(caption("Task input"));
@@ -491,11 +530,7 @@ fn message_body(client: Client, item: Memo<Rc<Item>>, expanded: Signal<HashSet<K
 				.text_color(rgb(ink())),
 		),
 		Kind::Answer | Kind::Plan | Kind::Reasoning | Kind::Comment =>
-			body.child(rich_text::live_response(
-				move || item.with(|i| i.text.clone()),
-				move || item.with(|i| i.streaming),
-				client,
-			)),
+			body.pt(px(2.)).child(reveal::reply(item, client, track)),
 		Kind::Tool => body.child(dynamic(move || process::activity(client, &item.get(), expanded))),
 		Kind::Notice | Kind::Error => body.selectable(true).child(
 			text(move || item.with(|i| i.text.clone()))
@@ -504,12 +539,55 @@ fn message_body(client: Client, item: Memo<Rc<Item>>, expanded: Signal<HashSet<K
 				.text_color(rgb(if initial.kind == Kind::Error { warning() } else { muted() })),
 		),
 	};
-	body = body
-		.child(when(move || item.with(|i| i.truncated), || caption("History preview shortened.")));
 	if initial.kind == Kind::Answer {
 		let metrics = computed(move || item.with(|item| item.metrics.clone()));
-		body = body.child(dynamic(move || metrics.get().map(|m| footer(client, item, &m))));
+		body = body.child(dynamic(move || {
+			metrics.get().map(|m| {
+				let footer = footer(client, item, &m);
+				let Some((status, phase)) = item.with_untracked(|item| track.footer(&item.key))
+				else {
+					return footer;
+				};
+				// The status and the new metrics share the same 24 pt baseline. Only
+				// their ink changes, so the bottom of the transcript stays still.
+				view().relative().child(footer.opacity(move || phase.get())).child(when(
+					move || phase.get() < 1.,
+					move || {
+						working(status)
+							.mt(px(0.))
+							.absolute()
+							.top(px(0.))
+							.left(px(0.))
+							.opacity(move || 1. - phase.get())
+					},
+				))
+			})
+		}));
+		body = body.child(when(
+			move || voice::can_read(client) && item.with(|i| !i.text.trim().is_empty()),
+			move || {
+				let label = move || {
+					if item.with(|i| i.truncated || i.streaming) {
+						"Read shown text"
+					} else {
+						"Read aloud"
+					}
+				};
+				control(label())
+					.label(label)
+					.self_start()
+					.px(px(8.))
+					.py(px(4.))
+					.rounded(px(8.))
+					.on_press(move || voice::read(client, &item.get_untracked().text))
+					.child(
+						text(label).text_size(px(12.5)).line_height(px(19.)).text_color(rgb(ink())),
+					)
+			},
+		));
 	}
+	body = body
+		.child(when(move || item.with(|i| i.truncated), || caption("History preview shortened.")));
 	if user { view().self_end().max_w(relative(0.78)).child(body) } else { body }
 }
 
@@ -517,13 +595,14 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 	let copied = signal(false);
 	let owner = client.selected.get_untracked();
 	let copy = action("Copy response")
+		.label(move || if copied.get() { "Copied" } else { "Copy response" })
 		.on_press(move || {
 			let value = item.with_untracked(|i| i.text.clone());
 			spawn(async move {
 				match set_clipboard_text(value).await {
 					ClipboardWrite::Written => {
 						copied.set(true);
-						set_timeout(Duration::from_millis(1400), move || copied.set(false));
+						set_timeout(Duration::from_millis(1200), move || copied.set(false));
 					},
 					ClipboardWrite::Failed =>
 						client.error("Could not copy the response. Try again.".into()),
@@ -531,14 +610,26 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 				}
 			});
 		})
-		.child(dynamic(move || icon(if copied.get() { "confirm" } else { "copy" }, 12., muted())));
-	let ask = action("Ask in side chat")
-		.on_press(move || {
-			if client.selected.get_untracked() == owner {
-				client.ask_in_side_chat(item.with_untracked(|i| i.text.clone()));
+		.child(dynamic(move || {
+			if copied.get() {
+				icon("confirm", 14., crate::settings::accent())
+			} else {
+				icon("copy", 14., muted())
 			}
-		})
-		.child(icon("ask-side-chat", 13., muted()));
+		}));
+	let ask = when(
+		move || crate::tabs::can_create(client),
+		move || {
+			let owner = owner.clone();
+			action("Ask in side chat")
+				.on_press(move || {
+					if client.selected.get_untracked() == owner && crate::tabs::can_create(client) {
+						client.ask_in_side_chat(item.with_untracked(|i| i.text.clone()));
+					}
+				})
+				.child(icon("ask-side-chat", 16., muted()))
+		},
+	);
 	view()
 		.min_h(px(24.))
 		.flex_row()
@@ -546,25 +637,5 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 		.gap(px(6.))
 		.flex_wrap()
 		.child(metrics::summary(metrics))
-		.child(
-			view()
-				.flex_row()
-				.items_center()
-				.gap(px(4.))
-				.opacity(move || if screen_reader() { 1_f32 } else { 0_f32 })
-				.transition_opacity()
-				.duration(motion_ms)
-				.group_hover_named("reply", |s| s.opacity(1.))
-				.group_focus_within_named("reply", |s| s.opacity(1.))
-				.child(copy)
-				.child(ask)
-				.child(when(
-					move || voice::can_read(client),
-					move || {
-						action("Read aloud")
-							.on_press(move || voice::read(client, &item.get_untracked().text))
-							.child(icon("waveform", 13., muted()))
-					},
-				)),
-		)
+		.child(view().flex_row().items_center().flex_none().child(copy).child(ask))
 }

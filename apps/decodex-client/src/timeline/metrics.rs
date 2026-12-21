@@ -3,11 +3,14 @@
 use std::time::Duration;
 
 use decodex_protocol::{AgentSpendDto, AgentTurnTimingDto, AgentUsageDetailsDto};
-use nsh_core::prelude::{
-	AccessibilityRole, Accessible, Align, AnyElement, Element, FluentBuilder, HintReason,
-	Interactive, IntoElement, MacOsBackdrop, Painter, ParentElement, Placement, Point,
-	PointerEvents, Points, Styled, Text, View, canvas, dynamic, element_ref, overlay, px, rgb,
-	rgba, scroll, signal, text, view, when, window,
+use nsh_core::{
+	canvas::{LineCap, LineJoin},
+	prelude::{
+		AccessibilityRole, Accessible, Align, AnyElement, Element, FluentBuilder, HintReason,
+		Interactive, IntoElement, MacOsBackdrop, Painter, ParentElement, Placement, Point,
+		PointerEvents, Points, Styled, Text, View, canvas, dynamic, element_ref, overlay, px, rgb,
+		rgba, scroll, signal, text, view, when, window,
+	},
 };
 
 use super::{ink, model::Metrics, muted};
@@ -73,17 +76,34 @@ fn reported<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
 }
 
 fn metric(path: &'static str, value: String) -> View {
+	// Round the unavailable value up to one full icon cell. Fractional
+	// advances otherwise pull each subsequent counter slightly to the left.
+	let minimum = if value == "—" { 11. } else { 0. };
 	view()
+		.flex_none()
 		.flex_row()
 		.items_center()
 		.gap(px(3.))
 		.child(
-			canvas(move || Painter::new().stroke_color(rgb(muted())).stroke_svg(path))
-				.size(px(11.))
-				.flex_none(),
+			canvas(move || {
+				let pen = Painter::new().stroke_color(rgb(muted()));
+				let pen = if matches!(path, INPUT | OUTPUT) {
+					pen.line_cap(LineCap::Round).line_join(LineJoin::Round)
+				} else {
+					pen
+				};
+				pen.stroke_svg(path)
+			})
+			.size(px(11.))
+			.flex_none(),
 		)
 		.child(
-			text(value).tabular_nums().text_size(px(10.5)).line_height(px(14.)).number_of_lines(1),
+			text(value)
+				.min_w(px(minimum))
+				.tabular_nums()
+				.text_size(px(10.5))
+				.line_height(px(14.))
+				.number_of_lines(1),
 		)
 }
 

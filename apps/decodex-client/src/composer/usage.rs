@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use decodex_protocol::{AgentClient, AgentHistoryResult, AgentUsageEstimateResult, EntityId};
 use nsh_core::prelude::{
 	Accessible, Interactive, IntoElement, Memo, Painter, ParentElement, Signal, Styled, canvas,
-	computed, dynamic, effect, measure_text, px, rgb, rgba, signal, spawn, text, view,
+	computed, dynamic, effect, font_scale, measure_text, px, rgb, rgba, signal, spawn, text, view,
 };
 use time::OffsetDateTime;
 
@@ -100,14 +100,14 @@ fn context_ring(fraction: f32) -> impl IntoElement {
 			.line_width(1.6f32)
 			.stroke_color(rgba(0x8090ab44))
 			.begin_path()
-			.arc(7., 7., 5.7, 0., TAU)
+			.arc(8., 8., 5.7, 0., TAU)
 			.stroke()
 			.stroke_color(rgb(color))
 			.begin_path()
-			.arc(7., 7., 5.7, -FRAC_PI_2, TAU * fraction - FRAC_PI_2)
+			.arc(8., 8., 5.7, -FRAC_PI_2, TAU * fraction - FRAC_PI_2)
 			.stroke()
 	})
-	.size(px(14.))
+	.size(px(16.))
 }
 
 pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
@@ -164,15 +164,19 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 		if tokens.is_none() && cost.is_none() {
 			return None;
 		}
-		let width = |label: &str| measure_text("11px system-ui", label).0;
-		let needed = tokens.as_ref().map_or(0., |(label, _, _)| width(label) + 18.)
+		let font = format!("{}px {}", 11. * font_scale(), crate::settings::font_family());
+		let width = |label: &str| measure_text(&font, label).0.ceil();
+		// The ring and its gap occupy 20 points. Include the gap between the metrics only
+		// when both are present, plus 12 points of padding and 4 before dictation.
+		let needed = tokens.as_ref().map_or(0., |(label, _, _)| width(label) + 20.)
 			+ cost.as_ref().map_or(0., |(_, value)| width(&value.label))
-			+ 20.;
+			+ if tokens.is_some() && cost.is_some() { 24. } else { 16. };
 		if room.get() < needed {
 			return None;
 		}
 		Some(
 			view()
+				.test_id("composer-usage-line")
 				.flex_row()
 				.items_center()
 				.gap(px(8.))

@@ -4,6 +4,7 @@ mod client;
 mod composer;
 mod islands;
 mod menu;
+mod motion;
 mod requests;
 mod service;
 mod settings;

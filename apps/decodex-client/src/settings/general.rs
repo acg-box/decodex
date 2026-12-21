@@ -1,13 +1,13 @@
 //! Local macOS controls and NSH rendering preferences.
 use nsh_core::prelude::{
-	Appearance, FluentBuilder, IntoElement, ParentElement, Styled, View, dynamic, fps_enabled,
-	global, px, run_on_main_thread, set_color_scheme, set_fps_enabled, signal, view,
+	Appearance, FluentBuilder, IntoElement, ParentElement, Styled, View, dynamic, global, px, rgb,
+	rgba, run_on_main_thread, set_color_scheme, signal, view,
 };
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 use super::{
-	Client, HiddenMenuBar, Request, action, actions, choice_button, column, divided, group,
-	menu_bar_visible, preference, row, toggle, updates, worker,
+	Client, HiddenMenuBar, Request, action, actions, body, card, column, divided, group,
+	menu_bar_visible, muted, preference, row, segmented, toggle, updates, worker,
 };
 
 pub(super) fn panel(client: Client) -> View {
@@ -19,32 +19,6 @@ pub(super) fn panel(client: Client) -> View {
 	}
 	column()
 		.child(startup(isolated))
-		.child(super::shortcuts::panel())
-		.child(group("Microphone", crate::composer::voice::preferences(client)))
-		.when(!isolated, |v| {
-			v.child(group(
-				"Background",
-				dynamic(move || {
-					let current = power.data.get();
-					view()
-						.child(toggle(
-							"Prevent system sleep",
-							"Changes your Mac’s sleep setting on battery and external power, even after Decodex quits.",
-							current.unwrap_or_default(),
-							!power.active() && current.is_some(),
-							move |on| read_sleep(power, Some(on)),
-						))
-						.child(power.feedback())
-						.when(power.error.get().is_some(), |v| {
-							v.child(
-								actions()
-									.pb(px(8.))
-									.child(action("Retry", move || read_sleep(power, None))),
-							)
-						})
-				}),
-			))
-		})
 		.child(group(
 			"Notifications",
 			dynamic(|| {
@@ -59,8 +33,8 @@ pub(super) fn panel(client: Client) -> View {
 					)
 					.into_element(),
 					toggle(
-						"Notify when a conversation needs input",
-						"",
+						"Agent questions",
+						"Show a notice when an agent asks a new question in the selected conversation.",
 						status::show_questions(),
 						true,
 						status::set_show_questions,
@@ -69,16 +43,14 @@ pub(super) fn panel(client: Client) -> View {
 				])
 			}),
 		))
+		.child(group("Audio", crate::composer::voice::preferences(client)))
 		.child(group(
-			"Diagnostics",
-			dynamic(|| {
-				toggle(
-					"Debug mode",
-					"Show the performance gauge in the title bar.",
-					crate::islands::debug_enabled(),
-					true,
-					crate::islands::set_debug,
-				)
+			"Background",
+			dynamic(move || {
+				divided(vec![
+					super::recaps::control().into_element(),
+					power_item(power, isolated).into_element(),
+				])
 			}),
 		))
 		.child(group(
@@ -98,65 +70,110 @@ pub(super) fn panel(client: Client) -> View {
 		))
 }
 
+fn power_item(power: Request<bool>, isolated: bool) -> View {
+	let current = power.data.get();
+	view()
+		.child(toggle(
+			"Prevent system sleep",
+			"Changes your Mac’s sleep setting on battery and external power, even after Decodex quits.",
+			current.unwrap_or_default(),
+			!isolated && !power.active() && current.is_some(),
+			move |on| read_sleep(power, Some(on)),
+		))
+		.when(isolated, |v| {
+			v.child(notice("System power settings are unavailable in an isolated profile.", false))
+		})
+		.children(power.busy.get().map(|message| super::note(message).pb(px(8.))))
+		.children(power.error.get().map(|message| {
+			notice(message, true).child(action("Retry", move || read_sleep(power, None)))
+		}))
+}
+
+fn notice(message: impl Into<String>, error: bool) -> View {
+	let (symbol, color, fill) = if error {
+		("bell-error", 0xee9799, 0xee97990c)
+	} else {
+		("account-warning-amber", 0xe0bc88, 0xe0bc880c)
+	};
+	actions()
+		.w_full()
+		.gap(px(10.))
+		.min_h(px(36.))
+		.content_center()
+		.mb(px(8.))
+		.px(px(8.))
+		.py(px(6.))
+		.rounded(px(4.))
+		.bg(rgba(fill))
+		.child(crate::icon(symbol, 13., color))
+		.child(view().flex_1().min_w(px(110.)).child(body(message).text_color(|| rgb(muted()))))
+}
+
 fn startup(isolated: bool) -> View {
-	let login = (!isolated && updates::bundled_library().is_some()).then(|| {
-		let request = Request::new();
-		read_login(request, None);
-		request
-	});
+	let login = Request::new();
+	let description = if isolated {
+		"Login items are unavailable in an isolated profile."
+	} else if updates::bundled_library().is_none() {
+		"Open the installed Decodex app to change its login item."
+	} else {
+		read_login(login, None);
+		""
+	};
 	group(
 		"Startup",
 		dynamic(move || {
-			let mut rows = Vec::new();
-			if let Some(login) = login {
-				rows.push(login_item(login).into_element());
-			}
-			rows.push(
-				toggle("Show Decodex in the menu bar", "", menu_bar_visible(), true, |on| {
+			divided(vec![
+				login_item(login, description).into_element(),
+				toggle("Show in menu bar", "", menu_bar_visible(), true, |on| {
 					preference("DecodexMenuBarVisible", Some(if on { "shown" } else { "hidden" }));
 					global::<HiddenMenuBar>().set(HiddenMenuBar(!on));
 				})
 				.into_element(),
-			);
-			divided(rows)
+			])
 		}),
 	)
 }
 
-fn login_item(login: Request<Login>) -> View {
+fn login_item(login: Request<Login>, description: &str) -> View {
 	let current = login.data.get();
-	let description = if current == Some(Login::Approval) {
-		"Allow Decodex in System Settings to finish setup."
-	} else {
-		"Open Decodex when you sign in to your Mac."
+	let message = match current {
+		Some(Login::Approval) => Some("Allow in System Settings > General > Login Items."),
+		Some(Login::Missing) => Some("macOS could not find Decodex’s login item."),
+		_ => None,
 	};
 	view()
 		.child(toggle(
 			"Launch at login",
-			description,
-			current.is_some_and(|s| s != Login::Off),
-			!login.active() && current.is_some(),
+			"",
+			matches!(current, Some(Login::On | Login::Approval)),
+			!login.active() && matches!(current, Some(Login::On | Login::Off | Login::Approval)),
 			move |on| read_login(login, Some(on)),
 		))
-		.child(login.feedback())
-		.when(current == Some(Login::Approval), |v| {
-			v.child(
-				actions()
-					.pb(px(8.))
+		.when(!description.is_empty(), |v| v.child(notice(description, false)))
+		.children(login.busy.get().map(|message| super::note(message).pb(px(8.))))
+		.children(login.error.get().map(|message| {
+			notice(message, true).child(action("Retry", move || read_login(login, None)))
+		}))
+		.children(message.filter(|_| !login.active() && login.error.get().is_none()).map(
+			|message| {
+				notice(message, false)
 					.child(action("Open Login Items", || {
 						drop(run_on_main_thread(|| unsafe {
 							SMAppService::openSystemSettingsLoginItems()
 						}));
 					}))
-					.child(action("Check again", move || read_login(login, None))),
-			)
-		})
+					.when(current == Some(Login::Approval), |v| {
+						v.child(action("Check again", move || read_login(login, None)))
+					})
+			},
+		))
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Login {
 	Off,
 	On,
+	Missing,
 	Approval,
 }
 
@@ -181,6 +198,7 @@ fn read_login(request: Request<Login>, desired: Option<bool>) {
 				SMAppServiceStatus::Enabled => Ok(Login::On),
 				SMAppServiceStatus::NotRegistered => Ok(Login::Off),
 				SMAppServiceStatus::RequiresApproval => Ok(Login::Approval),
+				SMAppServiceStatus::NotFound => Ok(Login::Missing),
 				_ => Err("macOS could not find the Decodex login item.".to_owned()),
 			}
 		})
@@ -203,56 +221,48 @@ fn scheme() -> Appearance {
 
 pub(super) fn apply_appearance() {
 	set_color_scheme(scheme());
-	set_fps_enabled(preference("DecodexFrameRate", None).as_deref() == Some("shown"));
 }
 
 pub(super) fn appearance() -> View {
 	let current = signal(scheme());
 	column()
-		.child(group(
-			"Display",
-			dynamic(move || {
-				divided(vec![
-					row(
-						"Color scheme",
-						"System follows your Mac’s appearance.",
-						actions().children(
-							[
-								(Appearance::System, "System"),
-								(Appearance::Light, "Light"),
-								(Appearance::Dark, "Dark"),
-							]
-							.map(|(value, label)| {
-								choice_button(
-									label,
-									format!("Color scheme ({label})"),
-									current.get() == value,
-									move || {
-										preference("appearance", Some(&label.to_ascii_lowercase()));
-										current.set(value);
-										set_color_scheme(value);
-									},
-								)
-							}),
-						),
-					)
-					.into_element(),
-					super::appearance::motion().into_element(),
-				])
-			}),
-		))
-		.child(super::appearance::themes())
+		.child(card(dynamic(move || {
+			row(
+				"Color scheme",
+				"System follows your Mac’s appearance.",
+				segmented(
+					"Color scheme",
+					&[
+						(Appearance::System, "System"),
+						(Appearance::Light, "Light"),
+						(Appearance::Dark, "Dark"),
+					],
+					current.get(),
+					None,
+					move |value, label| {
+						preference("appearance", Some(&label.to_ascii_lowercase()));
+						current.set(value);
+						set_color_scheme(value);
+					},
+				),
+			)
+		})))
 		.child(super::appearance::fonts())
-		.child(super::cursor::controls())
-		.child(super::appearance::panels())
+		.child(super::appearance::themes())
 		.child(group("Materials", dynamic(materials)))
+		.child(super::appearance::panels())
+		.child(super::cursor::controls())
+		.child(group("Motion", dynamic(super::appearance::motion)))
 		.child(group(
-			"Rendering",
+			"Advanced rendering",
 			dynamic(|| {
-				toggle("Show frame rate", "", fps_enabled(), true, |enabled| {
-					preference("DecodexFrameRate", Some(if enabled { "shown" } else { "hidden" }));
-					set_fps_enabled(enabled);
-				})
+				toggle(
+					"Show frame rate and GPU usage",
+					"",
+					crate::islands::debug_enabled(),
+					true,
+					crate::islands::set_debug,
+				)
 			}),
 		))
 }
@@ -331,63 +341,117 @@ fn set(_: bool) -> Result<bool, String> {
 }
 
 fn materials() -> View {
-	use super::{ClearGlass, GLASS, MENU_MATERIAL, Material, Materials, SURFACES};
+	use super::{Material, Materials, SURFACES};
 	let values = global::<Materials>();
-	let mut rows = Vec::new();
+	let mut rows = vec![
+		view()
+			.min_h(px(40.))
+			.justify_center()
+			.child(super::note("Clear shows more of the background. Soft uses less blur."))
+			.into_element(),
+	];
+	let options = [
+		(Material::Thin, "Thin"),
+		(Material::ClassicGlass, "Classic Glass"),
+		(Material::LiquidGlass, "Liquid Glass"),
+	];
+	let menu = [options[0], options[2]];
 	for (index, (label, key)) in SURFACES.into_iter().enumerate() {
+		let (description, finish) = match index {
+			0 => ("Background behind the main workspace.", Some(0)),
+			1 => ("Background behind the conversation input.", None),
+			2 => ("For workspace dialogs, menus, previews, and activity islands.", Some(1)),
+			_ => ("For the card that opens from the menu bar.", Some(2)),
+		};
+		let choices = if key == super::MENU_MATERIAL { &menu[..] } else { &options[..] };
+		let selected = values.get().0[index];
 		rows.push(
 			row(
 				label,
-				"",
-				actions().children(
-					[
-						(Material::Thin, "Thin"),
-						(Material::LiquidGlass, "Liquid Glass"),
-						(Material::ClassicGlass, "Classic Glass"),
-					]
-					.into_iter()
-					.filter(|(kind, _)| key != MENU_MATERIAL || *kind != Material::ClassicGlass)
-					.map(|(kind, name)| {
-						choice_button(
-							name,
-							format!("{label} ({name})"),
-							values.get().0[index] == kind,
-							move || {
-								preference(key, Some(kind.saved()));
-								values.update(|v| v.0[index] = kind);
-							},
-						)
-					}),
-				),
+				description,
+				segmented(label, choices, selected, None, move |kind, _| {
+					preference(key, Some(kind.saved()));
+					values.update(|v| v.0[index] = kind);
+				}),
 			)
 			.into_element(),
 		);
-	}
-	let styles = global::<ClearGlass>();
-	for (index, (label, key)) in GLASS.into_iter().enumerate() {
-		rows.push(
-			toggle(
-				label,
-				"Show more of the background through Liquid Glass.",
-				styles.get().0[index],
-				true,
-				move |clear| {
-					if !super::isolated() {
-						objc2_foundation::NSUserDefaults::standardUserDefaults()
-							.setBool_forKey(clear, &objc2_foundation::NSString::from_str(key));
-					}
-					styles.update(|v| v.0[index] = clear);
-				},
-			)
-			.into_element(),
-		);
+		if show_finish(finish, selected) {
+			rows.push(glass_finish(index, finish, selected).into_element());
+		}
 	}
 	divided(rows)
 }
 
+// The input bar has no independent Liquid Glass finish. Only Classic Glass offers blur.
+fn show_finish(scope: Option<usize>, material: super::Material) -> bool {
+	scope.is_some() || material == super::Material::ClassicGlass
+}
+
+fn glass_finish(surface: usize, scope: Option<usize>, material: super::Material) -> View {
+	use super::{ClearGlass, FROST_KEYS, GLASS, Material, SoftFrost};
+	let label = scope.map_or("Input bar blur", |i| GLASS[i].0);
+	let frost = material == Material::ClassicGlass && surface < FROST_KEYS.len();
+	let (options, key, current) = if frost {
+		(
+			[(true, "Soft"), (false, "Frosted")],
+			FROST_KEYS[surface],
+			global::<SoftFrost>().get().0[surface],
+		)
+	} else if material == Material::LiquidGlass
+		&& let Some(index) = scope
+	{
+		(
+			[(false, "Regular"), (true, "Clear")],
+			GLASS[index].1,
+			global::<ClearGlass>().get().0[index],
+		)
+	} else {
+		let value = if material == Material::Thin { "Matte" } else { "Regular" };
+		return row(
+			label,
+			"",
+			view()
+				.w(px(134.))
+				.h(px(28.))
+				.flex_row()
+				.items_center()
+				.justify_end()
+				.child(super::note(value)),
+		);
+	};
+	row(
+		label,
+		"",
+		segmented(label, &options, current, Some(64.), move |value, _| {
+			if !super::isolated() {
+				objc2_foundation::NSUserDefaults::standardUserDefaults()
+					.setBool_forKey(value, &objc2_foundation::NSString::from_str(key));
+			}
+			if frost {
+				global::<SoftFrost>().update(|v| v.0[surface] = value);
+			} else if let Some(index) = scope {
+				global::<ClearGlass>().update(|v| v.0[index] = value);
+			}
+		}),
+	)
+}
+
 #[cfg(test)]
 mod tests {
-	use super::parse_sleep_disabled;
+	use super::{parse_sleep_disabled, show_finish};
+	use crate::settings::Material;
+
+	#[test]
+	fn only_classic_glass_adds_a_finish_row_to_the_input_bar() {
+		assert!(show_finish(None, Material::ClassicGlass));
+		for material in [Material::Thin, Material::LiquidGlass] {
+			assert!(!show_finish(None, material));
+			for scope in 0..3 {
+				assert!(show_finish(Some(scope), material));
+			}
+		}
+	}
 
 	#[test]
 	fn reads_only_the_global_sleep_policy() {

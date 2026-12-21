@@ -2,32 +2,41 @@
 //! and the service confirms Assistant and Guardian changes through its snapshot.
 mod agents;
 mod appearance;
-mod cursor;
-mod shortcuts;
-
-pub(crate) use appearance::{
-	accent, accent_fill, canvas, code_font_family, code_font_size, font_family, ink, muted,
-	reduced_motion,
-};
-pub(crate) use cursor::composer_input;
-pub(crate) use shortcuts::{shortcut, shortcut_label};
 mod components;
 mod connections;
+mod cursor;
+mod diagnostics;
 mod general;
 mod memory;
+mod recaps;
 mod research;
+mod shortcuts;
 mod updates;
 mod visibility;
 
+pub(crate) use appearance::{
+	accent, accent_fill, canvas, code_font_family, code_font_size, font_family, ink, muted,
+	reduced_motion, smooth_wheel,
+};
+pub(crate) use cursor::composer_input;
+pub(crate) use recaps::{observe_recaps, record_recap};
+pub(crate) use shortcuts::{shortcut, shortcut_label};
+
 use std::future::Future;
 
+use crate::motion::scroll;
 use decodex_protocol::PermissionMode;
-use nsh_base::{ButtonElement, button, switch};
-use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, AnyElement, ComponentBuilder, Element,
-	FluentBuilder, FontWeight, Interactive, IntoElement, Owner, ParentElement, PressEvent, Signal,
-	SignalEquals, Styled, Text, View, batch, dynamic, element_ref, global, next_frame, on_key, px,
-	rgb, rgba, scroll, signal, signal_with, spawn, text, untracked, view,
+use nsh_base::{ButtonElement, button};
+use nsh_core::{
+	Checked,
+	prelude::{
+		AccessibilityRole, AccessibilityState, Accessible, AnyElement, ComponentBuilder, Element,
+		ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, Owner, ParentElement,
+		PointerEvents, PressEvent, Signal, SignalEquals, Stored, Styled, Text, View, batch,
+		dynamic, effect, element_ref, font_scale, global, measure_text, next_frame, on_key,
+		provide_context, px, rgb, rgba, signal, signal_with, spawn, stored, text, untracked,
+		use_context, view,
+	},
 };
 use objc2_foundation::{NSString, NSUserDefaults};
 
@@ -37,31 +46,34 @@ use crate::Client;
 enum Tab {
 	#[default]
 	General,
+	Accounts,
 	Agents,
 	Appearance,
-	Accounts,
+	Shortcuts,
 	Components,
-	Connections,
+	Diagnostics,
 }
 
 impl Tab {
-	const ALL: [Self; 6] = [
+	const ALL: [Self; 7] = [
 		Self::General,
+		Self::Accounts,
 		Self::Agents,
 		Self::Appearance,
-		Self::Accounts,
+		Self::Shortcuts,
 		Self::Components,
-		Self::Connections,
+		Self::Diagnostics,
 	];
 
-	fn name(self) -> &'static str {
+	fn label(self) -> (&'static str, &'static str) {
 		match self {
-			Self::General => "General",
-			Self::Agents => "Agents",
-			Self::Appearance => "Appearance",
-			Self::Accounts => "Accounts",
-			Self::Components => "Components",
-			Self::Connections => "Connections",
+			Self::General => ("General", "settings"),
+			Self::Accounts => ("Accounts", "team-members"),
+			Self::Agents => ("Agents", "agents"),
+			Self::Appearance => ("Appearance", "eye"),
+			Self::Shortcuts => ("Shortcuts", "keyboard"),
+			Self::Components => ("Components", "graph"),
+			Self::Diagnostics => ("Diagnostics", "waveform"),
 		}
 	}
 }
@@ -69,10 +81,19 @@ impl Tab {
 #[derive(Clone, Default)]
 struct HiddenMenuBar(bool);
 
+const FROST_KEYS: [&str; 3] =
+	["DecodexWindowClassicSoft", "DecodexInputBarClassicSoft", "DecodexPopoverClassicSoft"];
+#[derive(Clone, Copy, Default)]
+struct SoftFrost([bool; FROST_KEYS.len()]);
+
+pub(crate) fn frost_opacity(surface: usize) -> f32 {
+	if global::<SoftFrost>().get().0[surface] { 0.7 } else { 1. }
+}
+
 const GLASS: [(&str, &str); 3] = [
-	("Clear window glass", "DecodexGlassClear"),
-	("Clear overlay glass", "DecodexPopoverGlassClear"),
-	("Clear menu bar glass", "DecodexMenuBarGlassClear"),
+	("Window finish", "DecodexGlassClear"),
+	("Overlay finish", "DecodexPopoverGlassClear"),
+	("Menu bar finish", "DecodexMenuBarGlassClear"),
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -108,9 +129,8 @@ pub(crate) fn open_components(client: Client) {
 	client.section.set(crate::Section::Settings);
 }
 
-pub(crate) fn open_connections(client: Client) {
-	global::<Tab>().set(Tab::Connections);
-	client.section.set(crate::Section::Settings);
+pub(crate) fn conversation_connections(client: Client) -> View {
+	connections::panel(client)
 }
 
 pub(crate) fn open_assistant_speed(client: Client) {
@@ -174,6 +194,8 @@ pub(crate) fn restore() {
 	})));
 	if !isolated() {
 		let prefs = NSUserDefaults::standardUserDefaults();
+		global::<SoftFrost>()
+			.set(SoftFrost(FROST_KEYS.map(|key| prefs.boolForKey(&NSString::from_str(key)))));
 		global::<ClearGlass>()
 			.set(ClearGlass(GLASS.map(|(_, key)| prefs.boolForKey(&NSString::from_str(key)))));
 	}
@@ -219,102 +241,206 @@ pub(crate) fn permissions() -> PermissionMode {
 
 pub(crate) fn panel(client: Client) -> impl IntoElement {
 	let tab = global::<Tab>();
-	let first = element_ref();
-	if client.section.get_untracked() == crate::Section::Accounts {
-		tab.set(Tab::Accounts);
-	}
-	let current = tab.get_untracked();
+	let targets = Tab::ALL.map(|_| element_ref());
+	let opened = stored(false);
+	let select_account = move || {
+		if client.section.get() == crate::Section::Accounts && tab.get_untracked() != Tab::Accounts
+		{
+			tab.set(Tab::Accounts);
+		}
+	};
+	untracked(select_account);
+	effect(select_account);
+	let first = targets[tab.get_untracked() as usize];
 	on_key("escape", move |_| {
 		if !shortcuts::cancel() && !client.search.get_untracked() && !crate::islands::dismiss() {
-			client.section.set(crate::Section::Chat);
+			crate::workspace::close_settings(client);
 		}
 	});
 	spawn(async move {
 		next_frame().await;
 		first.focus();
 	});
+	let position = crate::motion::extent(move || tab.get() as usize as f32 * 33., 200.);
 	view()
-		.flex_1()
+		.flex_row()
+		.w_full()
+		.h_full()
 		.min_w(px(0.))
 		.min_h(px(0.))
-		.gap(px(8.))
 		.child(
-			view()
-				.px(px(16.))
-				.pt(px(14.))
-				.gap(px(10.))
+			scroll()
+				.flex_none()
+				.h_full()
+				.w(px(176.))
+				.border_r(px(1.))
+				.border_color(|| rgba(tint()))
 				.child(
-					text("Settings")
-						.font_weight(FontWeight::SEMIBOLD)
-						.text_size(px(18.))
-						.text_color(|| rgb(ink())),
-				)
-				.child(actions().role(AccessibilityRole::Group).label("Settings").children(
-					Tab::ALL.map(|choice| {
+					view().w_full().p(px(16.)).child(
 						view()
-							.role(AccessibilityRole::Button)
-							.label(choice.name())
-							.focusable(true)
-							.when(choice == current, |v| v.element_ref(&first))
-							.accessibility_state(move || AccessibilityState {
-								selected: tab.get() == choice,
-								..Default::default()
-							})
-							.cursor_pointer()
-							.min_h(px(28.))
-							.px(px(8.))
-							.py(px(4.))
-							.rounded(px(6.))
-							.justify_center()
-							.bg(move || {
-								rgba(if tab.get() == choice { accent_fill(0x38) } else { tint() })
-							})
-							.hover(|s| s.bg(rgba(accent_fill(0x30))))
-							.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
-							.active(|s| s.opacity(0.7))
-							.on_press(move |_: &PressEvent| {
-								if tab.get_untracked() != choice {
-									tab.set(choice);
-									// Re-arm Accounts entry points if navigation started there.
-									if client.section.get_untracked() == crate::Section::Accounts {
-										client.section.set(crate::Section::Settings);
-									}
-								}
-							})
-							.child(body(choice.name()))
-					}),
-				)),
+							.role(AccessibilityRole::Group)
+							.label("Settings")
+							.relative()
+							.gap(px(3.))
+							.child(
+								view()
+									.absolute()
+									.left(px(0.))
+									.top(move || px(position.get()))
+									.w_full()
+									.h(px(30.))
+									.rounded(px(6.))
+									.bg(move || {
+										rgba(if crate::dark() && tab.get() != Tab::Accounts {
+											0x2e4568e8
+										} else {
+											accent_fill(0x24)
+										})
+									})
+									.pointer_events(PointerEvents::None),
+							)
+							.children(Tab::ALL.map(|choice| {
+								category(client, tab, choice, targets[choice as usize])
+							})),
+					),
+				),
 		)
 		.child(dynamic(move || {
 			let selected = tab.get();
-			if selected == Tab::Accounts {
-				return crate::accounts::panel(client.profile.get()).into_element();
-			}
-			let content = match selected {
-				Tab::General => general::panel(client),
-				Tab::Agents => agents::panel(client),
-				Tab::Appearance => untracked(general::appearance),
-				Tab::Components => components::panel(client),
-				Tab::Connections => connections::panel(client),
-				Tab::Accounts => unreachable!(),
-			};
-			scroll()
-				.flex_1()
-				.min_h(px(0.))
-				.child(
-					view()
-						.w_full()
-						.px(px(18.))
-						.py(px(16.))
-						.items_center()
-						.child(content.w_full().max_w(px(620.))),
-				)
-				.into_element()
+			untracked(move || page(client, selected, opened.replace(true)))
 		}))
 }
 
-fn tint() -> u32 {
-	if crate::dark() { 0xffffff14 } else { 0x2619300e }
+fn hover_duration() -> f32 {
+	if reduced_motion() { 0. } else { 150. }
+}
+
+fn category(client: Client, tab: Signal<Tab>, choice: Tab, target: ElementRef) -> View {
+	let (name, icon) = choice.label();
+	view()
+		.element_ref(&target)
+		.role(AccessibilityRole::Button)
+		.label(name)
+		.focusable(true)
+		.accessibility_state(move || AccessibilityState {
+			selected: tab.get() == choice,
+			..Default::default()
+		})
+		.cursor_pointer()
+		.h(px(30.))
+		.px(px(8.))
+		.rounded(px(6.))
+		.flex_row()
+		.items_center()
+		.gap(px(8.))
+		.transition_colors()
+		.duration(hover_duration)
+		.ease_out()
+		.hover(|s| s.bg(rgba(tint())))
+		.focus_visible(|s| {
+			s.bg(move || rgba(if tab.get() == choice { 0 } else { accent_fill(0x38) }))
+		})
+		.active(|s| s.opacity(0.7))
+		.on_press(move |_: &PressEvent| {
+			// An accessibility press does not move AppKit keyboard focus on its own.
+			target.focus();
+			if tab.get_untracked() != choice {
+				tab.set(choice);
+				// Re-arm Accounts entry points if navigation started there.
+				if client.section.get_untracked() == crate::Section::Accounts {
+					client.section.set(crate::Section::Settings);
+				}
+			}
+		})
+		.child(dynamic(move || crate::icon(icon, 13., ink())))
+		.child(body(name))
+}
+
+fn page_title(selected: Tab) -> Text {
+	body(selected.label().0).text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM)
+}
+
+fn page(client: Client, selected: Tab, animate: bool) -> View {
+	provide_context(Controls { owner: Owner::current(), positions: stored(Default::default()) });
+	let target = signal(if animate && !reduced_motion() { 0.4 } else { 1. });
+	let opacity = crate::motion::extent(move || target.get(), 200.);
+	if animate {
+		spawn(async move {
+			next_frame().await;
+			target.set(1.);
+		});
+	}
+	let page = view()
+		.flex_1()
+		.min_h(px(0.))
+		.min_w(px(0.))
+		.h_full()
+		.overflow_hidden()
+		.opacity(move || opacity.get());
+	let content = match selected {
+		Tab::General => general::panel(client),
+		Tab::Accounts =>
+			return page
+				.child(
+					view()
+						.w_full()
+						.flex_none()
+						.px(px(24.))
+						.pt(px(16.))
+						.items_center()
+						.child(view().w_full().max_w(px(620.)).child(page_title(selected))),
+				)
+				.child(crate::accounts::panel(client.profile.get())),
+		Tab::Agents => agents::panel(client),
+		Tab::Appearance => general::appearance(),
+		Tab::Shortcuts => shortcuts::panel(),
+		Tab::Components => components::panel(client),
+		Tab::Diagnostics => return page.child(diagnostics::panel(client)),
+	};
+	page.child(
+		scroll().flex_1().min_h(px(0.)).child(
+			view()
+				.w_full()
+				.px(px(24.))
+				.pt(px(16.))
+				.pb(px(24.))
+				.items_center()
+				.child(column().max_w(px(620.)).child(page_title(selected)).child(content)),
+		),
+	)
+}
+
+// A preferences change rebuilds its row. Retain movement for that control until its page closes.
+#[derive(Clone, Copy)]
+struct Controls {
+	owner: Owner,
+	positions: Stored<std::collections::HashMap<String, Position>>,
+}
+
+#[derive(Clone, Copy)]
+struct Position {
+	target: Signal<f32>,
+	visible: Signal<f32>,
+}
+
+fn position(key: &str, target: f32) -> Signal<f32> {
+	let Some(controls) = use_context::<Controls>() else {
+		return signal(target);
+	};
+	let position = controls.positions.with(|positions| {
+		*positions.entry(key.to_owned()).or_insert_with(|| {
+			controls.owner.run(|| {
+				let target = signal(target);
+				Position { target, visible: crate::motion::extent(move || target.get(), 200.) }
+			})
+		})
+	});
+	position.target.set(target);
+	position.visible
+}
+
+pub(crate) fn tint() -> u32 {
+	if crate::dark() { 0xffffff10 } else { 0x2619300e }
 }
 
 fn column() -> View {
@@ -328,15 +454,16 @@ fn actions() -> View {
 fn body(title: impl Into<String>) -> Text {
 	text(title.into())
 		.font_family(font_family)
-		.text_size(px(12.5))
+		.text_size(px(11.5))
 		.line_height(px(18.))
+		.translate_y(px(0.5))
 		.text_color(|| rgb(ink()))
 }
 
 fn note(detail: impl Into<String>) -> Text {
 	text(detail.into())
 		.font_family(font_family)
-		.text_size(px(11.5))
+		.text_size(px(10.5))
 		.line_height(px(16.5))
 		.text_color(|| rgb(muted()))
 }
@@ -345,24 +472,26 @@ fn group(title: impl Into<String>, content: impl IntoElement) -> View {
 	view()
 		.w_full()
 		.min_w(px(0.))
-		.gap(px(6.))
-		.child(body(title).font_weight(FontWeight::MEDIUM).text_color(|| rgb(muted())).px(px(12.)))
-		.child(
-			view()
-				.w_full()
-				.min_w(px(0.))
-				.px(px(12.))
-				.rounded(px(8.))
-				.border(px(0.5))
-				.border_color(|| rgba(tint()))
-				.bg(|| rgba(if crate::dark() { 0xffffff07 } else { 0x26193004 }))
-				.child(content),
-		)
+		.gap(px(8.))
+		.child(body(title).text_size(px(12.)).text_color(|| rgb(muted())).px(px(12.)))
+		.child(card(content))
 }
 
-fn divided(rows: Vec<AnyElement>) -> View {
+fn card(content: impl IntoElement) -> View {
+	view()
+		.w_full()
+		.min_w(px(0.))
+		.px(px(12.))
+		.rounded(px(8.))
+		.border(px(0.5))
+		.border_color(|| rgba(tint()))
+		.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0x26193008 }))
+		.child(content)
+}
+
+pub(crate) fn divided(rows: Vec<AnyElement>) -> View {
 	view().w_full().children(rows.into_iter().enumerate().map(|(i, item)| {
-		view().when(i > 0, |row| row.border_t(px(0.5)).border_color(|| rgba(tint()))).child(item)
+		view().when(i > 0, |row| row.border_t(px(1.)).border_color(|| rgba(tint()))).child(item)
 	}))
 }
 
@@ -371,12 +500,13 @@ fn label(title: impl Into<String>, description: impl Into<String>) -> View {
 	view()
 		.flex_1()
 		.min_w(px(110.))
-		.gap(px(2.))
+		// NSH rounds the help line up to 17 points. Keep the original 36.5-point label stack.
+		.gap(px(1.5))
 		.child(body(title))
 		.when(!description.is_empty(), |v| v.child(note(description)))
 }
 
-fn row(
+pub(crate) fn row(
 	title: impl Into<String>,
 	description: impl Into<String>,
 	control: impl IntoElement,
@@ -384,7 +514,9 @@ fn row(
 	actions()
 		.w_full()
 		.min_h(px(40.))
-		.py(px(7.))
+		.py(px(6.))
+		.gap_x(px(16.))
+		.content_center()
 		.justify_between()
 		.child(label(title, description))
 		.child(control)
@@ -400,22 +532,104 @@ fn choice_button(
 		.accessibility_label(name.into())
 		.selected(selected)
 		.cursor_pointer()
-		.min_h(px(28.))
-		.px(px(9.))
-		.py(px(4.))
-		.rounded(px(6.))
+		.min_h(px(24.))
+		.px(px(8.))
+		.py(px(3.))
+		.rounded(px(5.))
+		.border(px(0.5))
+		.border_color(|| rgba(tint()))
+		.transition_colors()
+		.duration(hover_duration)
+		.ease_out()
 		.justify_center()
-		.bg(rgba(if selected { accent_fill(0x38) } else { tint() }))
+		.bg(rgba(if selected {
+			accent_fill(0x38)
+		} else if crate::dark() {
+			0xffffff08
+		} else {
+			0xffffff80
+		}))
 		.hover(|s| s.bg(rgba(accent_fill(0x30))))
 		.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
 		.active(|s| s.opacity(0.7))
 		.disabled_style(|s| s.opacity(0.48))
-		.child(body(label).when(selected, |label| label.font_weight(FontWeight::MEDIUM)))
+		.child(
+			body(label)
+				.line_height(px(16.))
+				.when(selected, |label| label.font_weight(FontWeight::MEDIUM)),
+		)
 		.on_press(press)
 }
 
-fn action(title: &'static str, press: impl Fn() + 'static) -> ButtonElement {
+pub(crate) fn action(title: &'static str, press: impl Fn() + 'static) -> ButtonElement {
 	choice_button(title, title, false, press)
+}
+
+fn segmented<T: Copy + PartialEq + 'static>(
+	title: &'static str,
+	options: &[(T, &'static str)],
+	current: T,
+	fixed_width: Option<f32>,
+	change: impl Fn(T, &'static str) + Copy + 'static,
+) -> View {
+	let selected = options.iter().position(|(option, _)| current == *option).unwrap_or_default();
+	let font_size = 11.5 * font_scale();
+	let width = fixed_width.unwrap_or_else(|| {
+		let face = format!("{font_size}px {}", font_family());
+		options.iter().map(|(_, label)| measure_text(&face, label).0 + 16.).fold(44., f32::max)
+	});
+	let height = (font_size + 12.).max(28.) - 6.;
+	let slide = position(title, selected as f32);
+	view()
+		.flex_row()
+		.relative()
+		.flex_none()
+		.p(px(2.))
+		.rounded(px(10.))
+		.border(px(1.))
+		.border_color(rgba(0))
+		.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0x26193008 }))
+		.child(
+			view()
+				.absolute()
+				.left(move || px(2. + slide.get() * width))
+				.top(px(2.))
+				.w(px(width))
+				.h(px(height))
+				.rounded(px(8.))
+				.bg(|| rgba(if crate::dark() { 0xf2f1f418 } else { 0xffffffed }))
+				.pointer_events(PointerEvents::None),
+		)
+		.children(options.iter().map(|&(option, name)| {
+			view()
+				.role(AccessibilityRole::Button)
+				.label(format!("{title} ({name})"))
+				.accessibility_state(AccessibilityState {
+					selected: current == option,
+					..Default::default()
+				})
+				.focusable(true)
+				.cursor_pointer()
+				.w(px(width))
+				.h(px(height))
+				.rounded(px(8.))
+				.items_center()
+				.justify_center()
+				.transition_colors()
+				.duration(hover_duration)
+				.ease_out()
+				.hover(|s| s.bg(rgba(tint())))
+				.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
+				.on_press(move |_: &PressEvent| {
+					if current != option {
+						change(option, name);
+					}
+				})
+				.child(
+					body(name)
+						.text_color(move || rgb(if current == option { ink() } else { muted() })),
+				)
+		}))
 }
 
 fn toggle(
@@ -426,22 +640,62 @@ fn toggle(
 	change: impl Fn(bool) + 'static,
 ) -> View {
 	let title = title.into();
-	row(
-		title.clone(),
-		description,
-		switch()
-			.accessibility_label(title)
-			.checked(value)
-			.disabled(!enabled)
-			.cursor_pointer()
-			.opacity(if enabled { 1. } else { 0.5 })
-			.track_class("w-8 h-[19px] p-[2px] rounded-full bg-zinc-400 checked:bg-blue-500")
-			.thumb_class(
-				"w-[15px] h-[15px] rounded-full bg-white checked:translate-x-[13px] transition-transform",
-			)
-			.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
-			.on_change(move |v: &bool| change(*v)),
-	)
+	let slide = position(&title, if value { 1. } else { 0. });
+	let switch = view()
+		.role(AccessibilityRole::Switch)
+		.label(title.clone())
+		.accessibility_state(AccessibilityState {
+			checked: Some(if value { Checked::True } else { Checked::False }),
+			..Default::default()
+		})
+		.disabled(!enabled)
+		.focusable(enabled)
+		.cursor_pointer()
+		.flex_none()
+		.w(px(34.))
+		.h(px(24.))
+		.rounded(px(5.))
+		.items_center()
+		.justify_center()
+		.opacity(if enabled { 1. } else { 0.45 })
+		.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
+		.on_press(move |_: &PressEvent| change(!value))
+		.child(
+			view()
+				.relative()
+				.w(px(30.))
+				.h(px(18.))
+				.rounded(px(9.))
+				.bg(|| rgb(if crate::dark() { 0x47556c } else { 0xb7c2d2 }))
+				.child(
+					view()
+						.absolute()
+						.left(px(0.))
+						.top(px(0.))
+						.w_full()
+						.h_full()
+						.rounded(px(9.))
+						.bg(|| rgb(if crate::dark() { 0x54698e } else { 0x4766b8 }))
+						.opacity(move || slide.get()),
+				)
+				.child(
+					view()
+						.absolute()
+						.top(px(2.))
+						.left(move || px(2. + slide.get() * 12.))
+						.size(px(14.))
+						.rounded(px(7.))
+						.bg(|| rgb(if crate::dark() { ink() } else { 0xffffff }))
+						.child(
+							view()
+								.size_full()
+								.rounded(px(7.))
+								.bg(rgb(0xffffff))
+								.opacity(move || slide.get()),
+						),
+				),
+		);
+	row(title, description, switch)
 }
 
 /// Bind work to the page rather than its individual button. The button is replaced

@@ -1,10 +1,8 @@
 //! Keep the shared navigation preferences, including drafts and unknown fields, intact.
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Align, Animation, AnyElement, Bounds,
-	Cursor, Easing, Element, FluentBuilder, Interactive, IntoElement, ParentElement, Placement,
-	Points, Signal, Styled, Timing, animated_value, cleanup, effect, measure_text, px, rgb, signal,
-	view,
+	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, FluentBuilder, Interactive,
+	IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
 };
 use serde_json::Value;
 
@@ -81,7 +79,7 @@ impl Sidebar {
 			.test_id(&format!("navigation-options-{}", group.key()))
 			.role(AccessibilityRole::Button)
 			.label(format!("{} options", group.info().0))
-			.w(px(20.))
+			.w(px(24.))
 			.h(px(24.))
 			.rounded(px(5.))
 			.items_center()
@@ -136,48 +134,11 @@ impl Sidebar {
 			.trigger(trigger)
 			.child(menu)
 	}
-
-	pub(super) fn title(self, group: Group, title: &str) -> AnyElement {
-		let title = title.replace(['\n', '\r'], " ");
-		if !self.preferences.get()[group as usize].auto_scroll || settings::reduced_motion() {
-			return label(title, ink()).flex_shrink(1.).into_element();
-		}
-		// The compositor owns the loop. Short labels need no animation.
-		let width = measure_text(&format!("12.5px {}", settings::font_family()), &title).0.ceil();
-		let visible = signal(width);
-		let offset = animated_value(0.);
-		effect(move || {
-			let distance = width - visible.get();
-			offset.set(0.);
-			if distance <= 1. {
-				return;
-			}
-			let travel = Timing::new((distance * 1000. / 28.).max(700.), Easing::EaseInOut);
-			let repeat = Animation::sequence([
-				Animation::timing(&offset, -distance, travel),
-				Animation::delay(1200.),
-				Animation::timing(&offset, 0., travel),
-				Animation::delay(1200.),
-			])
-			.looped(None);
-			let run = Animation::sequence([Animation::delay(500.), repeat]);
-			run.start();
-			cleanup(move || run.stop());
-		});
-		view()
-			.w(px(width))
-			.min_w_0()
-			.flex_shrink(1.)
-			.overflow_hidden()
-			.on_layout(move |bounds: &Bounds<Points>| visible.set(bounds.size.width.0))
-			.child(label(title, ink()).w(px(width)).bind_translate_x(&offset))
-			.into_element()
-	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use super::{Group, Preference, apply};
 
 	#[test]
 	fn changing_sort_keeps_existing_drafts_and_other_preferences() {

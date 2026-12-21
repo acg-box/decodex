@@ -15,24 +15,26 @@ use super::{Client, Request, action, actions, body, column, divided, group, note
 pub(super) struct Source {
 	pub profile: ClientProfile,
 	pub work: EntityId,
-	thread: String,
+	pub(super) thread: String,
 	runtime: EntityId,
 }
 
 pub(super) fn source(client: Client) -> Memo<Option<Source>> {
-	computed(move || {
-		if !client.connected.get() {
-			return None;
-		}
-		let selected = client.selected.get()?;
-		let snapshot = client.snapshot.get()?;
-		let item = snapshot.work_items.iter().find(|w| w.id == selected)?;
-		Some(Source {
-			profile: client.profile.get()?,
-			work: EntityId::new(selected).ok()?,
-			thread: item.codex_thread_id.clone()?,
-			runtime: snapshot.runtime_source.clone()?,
-		})
+	computed(move || selected(client))
+}
+
+pub(super) fn selected(client: Client) -> Option<Source> {
+	if !client.connected.get() {
+		return None;
+	}
+	let selected = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	let item = snapshot.work_items.iter().find(|w| w.id == selected)?;
+	Some(Source {
+		profile: client.profile.get()?,
+		work: EntityId::new(selected).ok()?,
+		thread: item.codex_thread_id.clone()?,
+		runtime: snapshot.runtime_source.clone()?,
 	})
 }
 

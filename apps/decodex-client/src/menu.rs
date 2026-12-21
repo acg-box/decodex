@@ -16,10 +16,9 @@ use nsh_core::{
 		desktop::{self, MenuItem, TrayClickEvent, WindowRef},
 	},
 	prelude::{
-		AccessibilityRole, Accessible, Bounds, Cursor, FontWeight, Interactive, MacOsBackdrop,
-		MacOsBackdropBlending, Owner, ParentElement, Points, Styled, View, cleanup, computed,
-		dynamic, effect, global, image, point, px, rgb, rgba, scroll, set_timeout, size, stored,
-		text, view,
+		AccessibilityRole, Accessible, Bounds, Cursor, FontWeight, Interactive, Owner,
+		ParentElement, Points, Styled, View, cleanup, computed, dynamic, effect, global, image,
+		point, px, rgb, rgba, set_timeout, size, stored, text, view,
 	},
 };
 
@@ -27,10 +26,11 @@ use crate::{
 	Client, Section,
 	accounts::service::{Controller, Surface},
 };
-pub(crate) use activity::metrics;
+pub(crate) use activity::{empty_overview, metrics};
 
 const WIDTH: f32 = 288.;
 const EDGE: f32 = 8.;
+const SCREEN_MARGIN: f32 = 44.;
 const STARTUP_WAIT: Duration = Duration::from_millis(350);
 
 // The service connection owns account work. Closing a window must not cancel a sign-in or
@@ -198,7 +198,6 @@ fn application_menu(client: Client, side_chat: bool) {
 					.shortcut(&crate::settings::shortcut("mod+,")),
 				destination("Accounts…", Section::Accounts, client),
 				settings("Components…", crate::settings::open_components),
-				settings("Connections…", crate::settings::open_connections),
 				MenuItem::separator(),
 				MenuItem::role(MenuRole::Hide),
 				MenuItem::role(MenuRole::HideOthers),
@@ -294,26 +293,27 @@ fn application_menu(client: Client, side_chat: bool) {
 	]);
 }
 
-fn place(anchor: Option<Bounds<Points>>, displays: &[Display]) -> (WindowPosition, Points) {
-	let Some(item) = anchor else { return (WindowPosition::Center, px(640.)) };
+fn place(anchor: Option<Bounds<Points>>, displays: &[Display]) -> (WindowPosition, Points, Points) {
+	let fallback = px(800. - SCREEN_MARGIN);
+	let Some(item) = anchor else { return (WindowPosition::Center, px(WIDTH), fallback) };
 	let center = item.center();
-	let mut x = center.x - px(WIDTH / 2.);
-	let mut y = item.bottom() + px(4.);
-	let mut room = px(640.);
-
-	if let Some(screen) = displays.iter().find(|display| display.bounds.contains(&center)) {
-		let visible = screen.visible_bounds;
-
-		x = x.min(visible.right() - px(WIDTH + EDGE)).max(visible.left() + px(EDGE));
-		y = y.max(visible.top() + px(4.));
-		room = (visible.bottom() - y - px(EDGE)).max(px(1.));
-	}
-	(WindowPosition::At(point(x, y)), room)
+	let top = item.bottom() + px(4.);
+	let Some(screen) = displays.iter().find(|display| display.bounds.contains(&center)) else {
+		return (WindowPosition::At(point(center.x - px(WIDTH / 2.), top)), px(WIDTH), fallback);
+	};
+	let visible = screen.visible_bounds;
+	let width = px(WIDTH).min((visible.size.width - px(2. * EDGE)).max(px(1.)));
+	let left = visible.left() + px(EDGE);
+	let x = (center.x - px(width.0 / 2.)).min(visible.right() - px(EDGE) - width).max(left);
+	let y = top.max(visible.top() + px(EDGE));
+	let room =
+		(visible.size.height - px(SCREEN_MARGIN)).min(visible.bottom() - y - px(EDGE)).max(px(1.));
+	(WindowPosition::At(point(x, y)), width, room)
 }
 
 fn open(event: TrayClickEvent) {
 	let status = global::<Status>();
-	let (position, room) = place(event.bounds, &desktop::displays());
+	let (position, width, room) = place(event.bounds, &desktop::displays());
 	let mut attributes = WindowAttributes::default();
 
 	attributes.transparent = Some(true);
@@ -325,7 +325,7 @@ fn open(event: TrayClickEvent) {
 			.kind(WindowKind::Popup)
 			.title("Decodex Accounts".to_owned())
 			.default_position(position)
-			.default_size(size(px(WIDTH), px(101.)))
+			.default_size(size(width, px(101.).min(room)))
 			.attributes(attributes)
 			.on_open_change(move |_| {
 				let controller =
@@ -341,7 +341,7 @@ fn open(event: TrayClickEvent) {
 					controller.hide_emails();
 				}
 			})
-			.content(move || panel(room)),
+			.content(move || panel(width, room)),
 	);
 	let opened = popup.is_some();
 
@@ -355,57 +355,47 @@ fn open(event: TrayClickEvent) {
 	}
 }
 
-fn panel(room: Points) -> View {
-	let mut material = MacOsBackdrop::default();
+fn panel(width: Points, room: Points) -> View {
+	// The spaces around and between cards belong to the transparent status window.
+	view().w(width).max_h(room).overflow_hidden().child(dynamic(move || {
+		let Some(controller) = active_accounts() else {
+			let loading = global::<Status>()
+				.get_untracked()
+				.client
+				.is_some_and(|client| client.connecting.get());
+			return crate::accounts::menu(None, None, room, loading);
+		};
 
-	material.blending = MacOsBackdropBlending::BehindWindow;
-	view().w(px(WIDTH)).rounded(px(18.)).macos_backdrop(Some(material)).overflow_hidden().child(
-		scroll().max_h(room).child(view().w_full().p(px(6.)).child(dynamic(|| {
-			let Some(controller) = active_accounts() else {
-				let loading = global::<Status>()
-					.get_untracked()
-					.client
-					.is_some_and(|client| client.connecting.get());
-				return view()
-					.gap(px(6.))
-					.p(px(6.))
-					.child(view().flex_row().child(heading()))
-					.child(
-						text(if loading {
-							"Loading accounts…"
-						} else {
-							"Open Decodex to check the local connection."
-						})
-						.text_size(px(12.))
-						.text_color(rgb(if crate::dark() {
-							0xeeeaf0
-						} else {
-							0x26232c
-						})),
-					);
-			};
+		if global::<Status>().get_untracked().show_emails {
+			controller.state.update(|state| state.emails = Some(Surface::Menu));
+		}
+		controller.reload();
+		// A late first total must not move a row under the pointer.
+		let overview = stored(controller.state.with_untracked(activity::Overview::at_open));
+		view().max_h(room).child(dynamic(move || {
+			let summary = overview.with(|cache| {
+				cache.as_mut().map(|cache| controller.state.with(|s| cache.render(s)))
+			});
+			crate::accounts::menu(Some(controller), summary, room, false)
+		}))
+	}))
+}
 
-			if global::<Status>().get_untracked().show_emails {
-				controller.state.update(|state| state.emails = Some(Surface::Menu));
-			}
-			controller.reload();
-			// A late first total must not move a row under the pointer.
-			let overview = stored(controller.state.with_untracked(activity::Overview::at_open));
+pub(crate) fn open_workspace() {
+	let client = global::<Status>().get_untracked().client;
+	dismiss();
+	if let Some(client) = client {
+		client.show_workspace();
+	}
+}
 
-			view().child(dynamic(move || {
-				let summary = overview.with(|cache| {
-					cache.as_mut().map(|cache| controller.state.with(|s| cache.render(s)))
-				});
-
-				crate::accounts::content(controller, Some(summary.unwrap_or_else(view)))
-			}))
-		}))),
-	)
+pub(crate) fn menu_accent() -> u32 {
+	if crate::dark() { 0x89b2f7 } else { 0x2d62a6 }
 }
 
 pub(crate) fn heading() -> View {
 	let dark = crate::dark();
-	let accent = if dark { 0x8baaf7 } else { 0x416c9b };
+	let accent = menu_accent();
 
 	view()
 		.flex_row()
@@ -433,16 +423,9 @@ pub(crate) fn heading() -> View {
 			text("Decodex")
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_size(px(14.2))
-				.text_color(rgb(if dark { 0xeeeaf0 } else { 0x26232c })),
+				.text_color(rgb(if dark { 0xffffff } else { 0x000000 })),
 		)
-		.on_press(|| {
-			let client = global::<Status>().get_untracked().client;
-
-			dismiss();
-			if let Some(client) = client {
-				client.show_workspace();
-			}
-		})
+		.on_press(open_workspace)
 }
 
 // NSH marks SVG status images as templates. Keep the bundle's hand-fitted PNG inside
@@ -559,7 +542,10 @@ mod tests {
 			}
 		}
 		let popup = window.expect("NSH status popup");
-		assert!(height.is_some_and(|h| h > px(40.) && h <= px(640.)), "height {height:?}");
+		assert!(
+			height.is_some_and(|h| h > px(40.) && h <= px(800. - SCREEN_MARGIN)),
+			"height {height:?}"
+		);
 		assert!(core.component_event(ROOT_ID, EventKind::Menu, &event));
 		let closed = core.commit().expect("second click");
 
@@ -600,7 +586,7 @@ mod tests {
 		for (origin, expected) in [(-1024., -1016.), (-700., -833.), (-22., -296.)] {
 			assert_eq!(
 				place(Some(item(origin)), &screens),
-				(WindowPosition::At(point(px(expected), px(29.))), px(698.))
+				(WindowPosition::At(point(px(expected), px(33.))), px(288.), px(666.))
 			);
 		}
 	}

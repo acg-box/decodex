@@ -104,6 +104,7 @@ fn close(kind: Kind) {
 struct Readout {
 	value: String,
 	label: String,
+	live_total: Option<String>,
 	fields: Vec<(&'static str, String)>,
 	live: Vec<(String, String)>,
 	history: Vec<f32>,
@@ -226,7 +227,10 @@ fn pill(
 				.focusable(true)
 				.cursor_pointer()
 				.label(move || {
-					content.with(|data| format!("{name}. {} {}", data.label, data.value))
+					content.with(|data| match &data.live_total {
+						Some(total) => format!("{name}. {}. {} {total}", data.value, data.label),
+						None => format!("{name}. {} {}", data.label, data.value),
+					})
 				})
 				.accessibility_state(move || AccessibilityState {
 					expanded: Some(expanded.get()),
@@ -242,7 +246,7 @@ fn pill(
 						.left(move || px(((frame.get().width - 14.) / 2.).min(9.)))
 						.child(dynamic(move || crate::icon(symbol, 14., accent()))),
 				)
-				.child(header(content, layout, frame)),
+				.child(header(kind, content, layout, frame)),
 		)
 		.child(when(
 			move || frame.get().height > HEIGHT,
@@ -258,16 +262,26 @@ fn pill(
 		))
 }
 
-fn header(content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) -> View {
-	let value_left = computed(move || {
-		let width = frame.get().width;
-		let geometry = layout.get();
-		let start = (width + 20. - geometry.value) * 0.5;
-		let end = width - 12. - geometry.value;
-		let t = ((width - geometry.minimal) / (geometry.compact - geometry.minimal).max(1.))
-			.clamp(0., 1.);
-		start + (end - start) * t
-	});
+fn parts(value: &str) -> (&str, f32, &str) {
+	match value.rsplit_once(' ') {
+		Some((n, "tok")) => (n, 3., "tok"),
+		Some((n, unit)) => (n, 4., unit),
+		None => (value, 0., ""),
+	}
+}
+
+fn measurement(value: &str) -> View {
+	let (number, gap, unit) = parts(value);
+	view()
+		.flex_row()
+		.items_center()
+		.gap(px(gap))
+		.child(caption(number.to_owned()).font_weight(FontWeight::MEDIUM))
+		.child(caption(unit.to_owned()).text_color(|| rgb(muted())))
+}
+
+fn header(kind: Kind, content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) -> View {
+	let slots = computed(move || layout.get().header(kind, frame.get().width));
 	view()
 		.absolute()
 		.inset_0()
@@ -275,12 +289,10 @@ fn header(content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) ->
 		.child(
 			view()
 				.absolute()
-				.left(px(32.))
+				.left(move || px(slots.get().label))
 				.h(px(HEIGHT))
 				.justify_center()
-				.opacity(move || {
-					((value_left.get() - 32. - layout.get().label - 4.) / 4.).clamp(0., 1.)
-				})
+				.opacity(move || slots.get().opacity)
 				.child(
 					caption(move || content.with(|d| d.label.clone()))
 						.text_color(move || rgb(muted())),
@@ -289,14 +301,24 @@ fn header(content: Memo<Readout>, layout: Memo<Layout>, frame: Signal<Frame>) ->
 		.child(
 			view()
 				.absolute()
-				.left(move || px(value_left.get()))
+				.left(move || px(slots.get().value))
 				.h(px(HEIGHT))
 				.justify_center()
-				.child(
-					caption(move || content.with(|d| d.value.clone()))
-						.font_weight(FontWeight::MEDIUM),
-				),
+				.child(dynamic(move || content.with(|d| measurement(&d.value)))),
 		)
+		.child(dynamic(move || {
+			content.with(|data| {
+				data.live_total.as_deref().map(|total| {
+					view()
+						.absolute()
+						.right(px(13.))
+						.h(px(HEIGHT))
+						.justify_center()
+						.opacity(move || slots.get().opacity)
+						.child(measurement(total))
+				})
+			})
+		}))
 }
 
 fn caption(label: impl IntoReactive<SharedString>) -> Text {
@@ -360,6 +382,13 @@ mod tests {
 		Expansion,
 		Kind::{Debug, Work},
 	};
+
+	#[test]
+	fn token_totals_and_speed_keep_distinct_unit_spacing() {
+		assert_eq!(super::parts("12 tok"), ("12", 3., "tok"));
+		assert_eq!(super::parts("0.0 tok/s"), ("0.0", 4., "tok/s"));
+		assert_eq!(super::parts("—"), ("—", 0., ""));
+	}
 
 	#[test]
 	fn stale_exit_and_clicks_do_not_reopen_the_other_island() {

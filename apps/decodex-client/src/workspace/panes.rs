@@ -3,8 +3,8 @@ use super::{RAIL, motion, settings};
 use nsh_core::{
 	Cursor,
 	prelude::{
-		Accessible, Interactive, MouseButton, MouseEvent, PressEvent, Signal, Styled, View,
-		computed, effect, global, next_frame, px, rgba, signal, spawn, view, window,
+		Accessible, Interactive, KeyEvent, MouseButton, MouseEvent, ParentElement, PressEvent,
+		Signal, Styled, View, global, px, rgba, view, window,
 	},
 };
 
@@ -38,7 +38,7 @@ impl Default for Panels {
 		Self {
 			left: width,
 			right: width,
-			bottom: ((saved >> 16) as f32).clamp(120., 480.),
+			bottom: ((saved >> 16) as f32).clamp(320., 640.),
 			show_right: false,
 			show_bottom: false,
 			expanded: false,
@@ -67,8 +67,8 @@ impl Panels {
 
 	fn resize(&mut self, x: f32, y: f32, w: f32, h: f32) {
 		match self.dragging {
-			Some(Pane::Navigation) => self.left = (x - 12.).clamp(160., 480.),
-			Some(Pane::Collaboration) => self.right = (w - x - 12.).clamp(160., 480.),
+			Some(Pane::Navigation) => self.left = (x - 4.).clamp(160., 480.),
+			Some(Pane::Collaboration) => self.right = (w - x - 4.).clamp(160., 480.),
 			Some(Pane::Dock) => self.bottom = (h - y - 12.).clamp(120., 640.),
 			None => {},
 		}
@@ -91,7 +91,7 @@ pub(super) fn track_drag(event: &MouseEvent) {
 	})
 }
 
-pub(super) fn divider(pane: Pane) -> View {
+pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 	let panels = global::<Panels>();
 	let horizontal = pane == Pane::Dock;
 	let label = match pane {
@@ -104,7 +104,32 @@ pub(super) fn divider(pane: Pane) -> View {
 		.label(label)
 		.rounded(px(4.))
 		.cursor(if horizontal { Cursor::RowResize } else { Cursor::ColResize })
+		.items_center()
+		.justify_center()
+		.focusable(true)
+		.on_key_down(move |event: &KeyEvent| {
+			let delta = match (horizontal, event.key.as_str()) {
+				(false, "ArrowRight") | (true, "ArrowDown") => 16.,
+				(false, "ArrowLeft") | (true, "ArrowUp") => -16.,
+				_ => return,
+			};
+			panels.update(|p| match pane {
+				Pane::Navigation => p.left = (p.left + delta).clamp(160., 480.),
+				Pane::Collaboration => p.right = (p.right - delta).clamp(160., 480.),
+				Pane::Dock => p.bottom = (p.bottom - delta).clamp(120., 640.),
+			});
+		})
+		.transition_colors()
+		.duration(motion)
 		.hover(|v| v.bg(rgba(0x8090aa42)))
+		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
+		.child(
+			view()
+				.w(px(if horizontal { 28. } else { 2. }))
+				.h(px(if horizontal { 2. } else { 28. }))
+				.rounded_full()
+				.bg(rgba(0x80889824)),
+		)
 		.on_press_down(move |e: &PressEvent| {
 			if e.clicks == 2 {
 				let defaults = Panels::default();
@@ -119,45 +144,35 @@ pub(super) fn divider(pane: Pane) -> View {
 		})
 		.on_press_up(move || panels.update(|p| p.dragging = None));
 	match pane {
-		Pane::Navigation =>
-			v.top(px(8.)).bottom(px(8.)).w(px(8.)).left(move || px(panels.get().left + 8.)),
+		Pane::Navigation => v.top(px(8.)).bottom(px(8.)).w(px(8.)).left(move || px(visible.get())),
 		Pane::Collaboration =>
-			v.top(px(8.)).bottom(px(8.)).w(px(8.)).right(move || px(panels.get().right + 8.)),
+			v.top(px(8.)).bottom(px(8.)).w(px(8.)).right(move || px(visible.get())),
 		Pane::Dock => v.left(px(0.)).right(px(0.)).top(px(0.)).h(px(8.)),
 	}
 }
 
-// NSH style transitions do not include dimensions or margins. Drive the outer clip and
-// the reserved space from the same display frames. Effect cleanup cancels a reversed run.
 pub(super) fn extent(target: impl Fn() -> f32 + 'static) -> Signal<f32> {
-	let target = computed(target);
-	let current = signal(target.get_untracked());
-	let duration = computed(|| global::<Panels>().get().duration());
-	effect(move || {
-		let to = target.get();
-		let from = current.get_untracked();
-		let seconds = duration.get() / 1000.;
-		if seconds == 0. || from == to {
-			current.set(to);
-			return;
-		}
-		let start = std::time::Instant::now();
-		spawn(async move {
-			loop {
-				let elapsed = next_frame().await.saturating_duration_since(start).as_secs_f32();
-				if elapsed >= seconds {
-					current.set(to);
-					break;
-				}
-				current.set(interpolate(from, to, elapsed / seconds));
-			}
-		});
-	});
-	current
+	crate::motion::panel(target, || global::<Panels>().get().duration())
 }
 
-fn interpolate(from: f32, to: f32, t: f32) -> f32 {
-	to + (from - to) * (1. - t).powi(3)
+// A resize can consume more room than a closing panel can release in one frame.
+pub(super) fn reserved(width: f32, left: f32, right: f32) -> (f32, f32) {
+	let available = (width - MIN_CHAT).max(2. * GUTTER);
+	let left = left.min(available - GUTTER);
+	(left, right.min(available - left))
+}
+
+pub(super) fn dock_height(window: f32, requested: f32, composer: f32) -> f32 {
+	let available = (window - 44. - GUTTER).max(0.);
+	let minimum = (composer + 36. + 160.).max(240.);
+	requested.clamp(120., 640.).min((available - minimum).max(38.)).min(available)
+}
+
+// Keep the reading column centered in the window until a pane reaches its inset.
+// An overlay only clips the canvas and never displaces the conversation.
+pub(super) fn column_inset(width: f32, left: f32, right: f32) -> f32 {
+	let slack = (width - left - right - 880. - 2. * 16.).max(0.);
+	(left - right).clamp(-slack, slack)
 }
 
 #[cfg(test)]
@@ -165,11 +180,20 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn a_reversal_uses_the_visible_edge() {
-		let edge = interpolate(40., 240., 0.5);
-		assert_eq!(edge, 215.);
-		assert_eq!(interpolate(edge, 40., 0.), edge);
-		assert_eq!(interpolate(edge, 40., 1.), 40.);
+	fn resizing_preserves_the_editor_and_the_reading_area() {
+		assert_eq!(reserved(480., 256., 256.), (112., 8.));
+		assert_eq!(reserved(760., 256., 256.), (256., 144.));
+		assert_eq!(dock_height(1050., 320., 108.), 320.);
+		assert_eq!(dock_height(600., 320., 108.), 244.);
+		assert_eq!(dock_height(360., 320., 180.), 38.);
+	}
+	#[test]
+	fn conversation_and_input_share_the_window_center_until_a_pane_intersects() {
+		assert_eq!(column_inset(1280., 56., 8.), 48.);
+		assert_eq!(column_inset(1280., 256., 8.), 104.);
+		assert_eq!(column_inset(1280., 56., 256.), -56.);
+		assert_eq!(column_inset(854., 56., 8.), 0.);
+		assert_eq!(column_inset(1920., 256., 8.), 248.);
 	}
 	#[test]
 	fn navigation_keeps_the_reading_area_and_collaboration_floats_before_it_can_fit() {
@@ -184,9 +208,9 @@ mod tests {
 	fn drag_does_not_resize_neighbors() {
 		let mut p = Panels { dragging: Some(Pane::Navigation), ..Default::default() };
 		p.resize(300., 600., 1200., 900.);
-		assert_eq!((p.left, p.right, p.bottom), (288., 240., 240.));
+		assert_eq!((p.left, p.right, p.bottom), (296., 240., 320.));
 		p.dragging = Some(Pane::Dock);
 		p.resize(500., 200., 1200., 900.);
-		assert_eq!((p.left, p.right, p.bottom), (288., 240., 640.));
+		assert_eq!((p.left, p.right, p.bottom), (296., 240., 640.));
 	}
 }

@@ -1,10 +1,11 @@
 //! Work attribution is based on recorded turns. Do not extrapolate missing usage.
+use crate::motion::scroll;
 use decodex_protocol::{
 	AgentClient, EntityId, UsageEvidenceResult, UsageEvidenceScope, UsageEvidenceSource,
 	UsageEvidenceTotals, work::Work,
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Styled, Text, View, dynamic, px, resource, scroll,
+	Element, FluentBuilder, ParentElement, Styled, Text, View, dynamic, px, resource,
 	set_clipboard_text, signal, view, when,
 };
 

@@ -339,6 +339,7 @@ fn bell(notices: Memo<Vec<Notice>>) -> View {
 		})
 	})
 	.relative()
+	.rounded(px(5.))
 	.w(px(24.))
 	.h(px(24.))
 	.window_drag(false)
@@ -352,7 +353,7 @@ fn bell(notices: Memo<Vec<Notice>>) -> View {
 			Some(Tone::Info) => "bell-info",
 		};
 		let color = tone.map_or_else(muted, Tone::color);
-		let mut glyph = view().size(px(14.)).relative().child(icon(name, 14., color));
+		let mut glyph = view().size(px(16.)).relative().child(icon(name, 16., color));
 		if show_count() && count > 0 {
 			let label = if count > 99 { "99+".into() } else { count.to_string() };
 			glyph = glyph.child(

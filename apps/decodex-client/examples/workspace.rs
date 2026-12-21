@@ -18,12 +18,12 @@ use decodex_protocol::{
 	AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult, AgentWorkItemDto, AgentWorkKindDto,
 	AgentWorkStatusDto, CURRENT_VERSION, ClientMessage, ClientProfile, CommandError,
 	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, ConversationModel,
-	ConversationReasoningEffort as Effort, Cursor, EntityId, EntityRevision,
-	InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
-	LocalTransportAuthority, LocalTransportListener, LocalTransportStream, NativeThreadPage,
-	ProjectDto, QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition,
-	ReconnectMode, ResultPayload, ServerId, ServerInstanceId, ServerMessage, ServerWelcome,
-	SnapshotEnvelope, WireText,
+	ConversationReasoningEffort as Effort, Cursor, DoctorCheck, DoctorComponent, DoctorIssue,
+	DoctorReport, DoctorStatus, EntityId, EntityRevision, InitialExecutionDefaults,
+	InitialModelCatalogResult, InitialModelDefaults, LocalTransportAuthority,
+	LocalTransportListener, LocalTransportStream, NativeThreadPage, ProjectDto, QueryPayload,
+	QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, ResultPayload,
+	ServerId, ServerInstanceId, ServerMessage, ServerWelcome, SnapshotEnvelope, WireText,
 };
 use futures_util::{SinkExt as _, StreamExt as _};
 use tempfile::TempDir;
@@ -64,7 +64,11 @@ async fn listen(
 	fs::create_dir(&project)?;
 	let state = Arc::new(Mutex::new(Workspace::new(project.display().to_string())));
 	loop {
-		let stream = listener.accept().await?;
+		let stream = match listener.accept().await {
+			Ok(stream) => stream,
+			Err(err) if !err.invalidates_listener() => continue,
+			Err(err) => return Err(err.into()),
+		};
 		let state = Arc::clone(&state);
 		let id = profile.expected_server_id().clone();
 		tokio::spawn(async move {
@@ -129,7 +133,7 @@ async fn serve(
 				) {
 					tokio::time::sleep(Duration::from_secs(2)).await;
 				}
-				let Some(payload) = state.lock().await.query(query.payload) else { break };
+				let Some(payload) = state.lock().await.query(&id, query.payload) else { break };
 				write(
 					&mut socket,
 					ServerMessage::QueryResult(QueryResultEnvelope {
@@ -369,8 +373,27 @@ impl Workspace {
 		})
 	}
 
-	fn query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
+	fn query(&self, server_id: &ServerId, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
+			QueryPayload::GetDoctorStatus => QueryResultPayload::DoctorStatus(
+				DoctorReport::new(
+					server_id.clone(),
+					CURRENT_VERSION,
+					DoctorComponent::ALL
+						.into_iter()
+						.map(|kind| {
+							let status = match kind {
+								DoctorComponent::Protocol
+								| DoctorComponent::ProtocolVersion
+								| DoctorComponent::ServerIdentity => DoctorStatus::Ready,
+								_ => DoctorStatus::Unknown(DoctorIssue::NotProbed),
+							};
+							DoctorCheck::new(kind, status)
+						})
+						.collect(),
+				)
+				.ok()?,
+			),
 			QueryPayload::GetAgentSnapshot => QueryResultPayload::AgentSnapshot(
 				AgentSnapshotResult::Available(self.snapshot.clone()),
 			),
@@ -522,6 +545,9 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 	let desktop = async {
 		let config = profile.retained_session_config()?;
 		RetainedSession::connect(config, None, SessionCancellation::new()).await?.close().await?;
+		let report = decodex_protocol::DoctorClient::new(profile.clone()).query().await?;
+		assert!(report.has_current_component_set());
+		assert_eq!(report.checks().iter().filter(|c| c.status == DoctorStatus::Ready).count(), 3);
 		let client = AgentClient::new(profile);
 		assert!(matches!(client.query().await?, AgentSnapshotResult::Available(snapshot)
 			if snapshot.work_items.len() == 2 && snapshot.projects.len() == 1));

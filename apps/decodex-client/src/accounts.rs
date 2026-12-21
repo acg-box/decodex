@@ -5,6 +5,7 @@ mod login;
 pub(crate) mod service;
 pub(crate) use activity::warning_for;
 
+use crate::motion::scroll;
 use decodex_protocol::{
 	AccountCommandRejectionDto, AccountDto, AccountLifecycleReadinessDto, AccountLoginMethod,
 	AccountProfileEmailDto, AccountProfileResult, ClientProfile, CommandPayload,
@@ -15,8 +16,8 @@ use nsh_core::{
 	LayoutAnimation, LayoutCurve, LayoutTransition,
 	prelude::{
 		AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
-		FluentBuilder, FontWeight, Interactive, IntoElement, ParentElement, Styled, Text, View,
-		animate_layout, cleanup, dynamic, open_url, px, reduce_motion, rgb, rgba, scroll,
+		FluentBuilder, FontWeight, Interactive, IntoElement, ParentElement, Points, Styled, Text,
+		View, animate_layout, cleanup, dynamic, open_url, px, reduce_motion, rgb, rgba,
 		set_clipboard_text, text, view,
 	},
 };
@@ -31,25 +32,19 @@ pub(crate) fn panel(profile: Option<ClientProfile>) -> impl IntoElement {
 		let controller = crate::menu::accounts(profile);
 		controller.reload();
 		cleanup(move || controller.hide_emails());
-		dynamic(move || content(controller, None))
+		dynamic(move || content(controller))
 	} else {
 		note("The local service is unavailable. Reconnect to manage accounts.").into_element()
 	};
-	scroll().flex_1().min_h(px(0.)).child(
-		view().w_full().items_center().px(px(18.)).py(px(16.)).child(
-			view()
-				.w_full()
-				.max_w(px(620.))
-				.gap(px(12.))
-				.child(
-					text("Accounts")
-						.font_weight(FontWeight::SEMIBOLD)
-						.text_size(px(15.))
-						.text_color(rgb(ink())),
-				)
-				.child(inner),
-		),
-	)
+	view()
+		.w_full()
+		.flex_1()
+		.min_h(px(0.))
+		.items_center()
+		.px(px(24.))
+		.pt(px(16.))
+		.pb(px(24.))
+		.child(view().w_full().max_w(px(620.)).min_h_0().flex_1().child(inner))
 }
 
 fn ink() -> u32 {
@@ -137,46 +132,116 @@ fn icon_button(
 		.hover(|s| s.bg(rgba(tint())))
 		.focus_visible(|s| s.bg(rgba(0x719ada60)))
 		.active(|s| s.opacity(0.6))
-		.child(crate::icon(name, 14., color))
+		.child(crate::icon(
+			name,
+			match name {
+				"eye" | "eye-slash" => 19.,
+				"plus" => 14.5,
+				_ => 14.,
+			},
+			color,
+		))
 		.on_press(press)
 }
 
-fn compact_card(body: View) -> View {
+fn compact_card(body: View, radius: f32) -> View {
 	crate::material(
-		body.rounded(px(12.)),
+		body.rounded(px(radius)),
 		crate::settings::menu_material(),
 		crate::settings::menu_clear_glass(),
 	)
 }
 
-/// The menu has a combined status and action card above its compact account list.
-pub(crate) fn content(c: Controller, overview: Option<View>) -> View {
-	let s = c.state.get();
-	let compact = overview.is_some();
-	let mut root = view().w_full().min_w(px(0.)).gap(px(if compact { 8. } else { 12. }));
-	if let Some(overview) = overview {
-		let mut card = view().px(px(9.)).py(px(7.)).gap(px(6.)).child(toolbar(c, &s, true));
-		if s.loaded && !s.offline && !s.accounts.is_empty() {
-			card = card.child(overview);
+/// Keep the account actions and pooled usage visible when the roster exceeds the display.
+pub(crate) fn menu(
+	c: Option<Controller>,
+	overview: Option<View>,
+	room: Points,
+	loading: bool,
+) -> View {
+	let s = c.map(|c| c.state.get()).unwrap_or_default();
+	let mut card = view().flex_none().px(px(10.)).py(px(8.)).gap(px(6.)).child(menu_toolbar(c, &s));
+	let panel = view().w_full().min_w_0().max_h(room).p(px(6.)).gap(px(8.));
+	if let Some(controller) = c
+		&& s.loaded
+		&& !s.offline
+		&& !s.accounts.is_empty()
+	{
+		card = card.child(overview);
+		let list = rows(controller, &s, true);
+		return panel
+			.child(compact_card(card, 18.))
+			.child(scroll().min_h_0().flex_shrink(1.).child(list));
+	}
+	let title = if loading || (c.is_some() && !s.loaded) {
+		"Loading accounts…"
+	} else if c.is_none() {
+		"Accounts unavailable"
+	} else if s.offline {
+		"Couldn’t load accounts"
+	} else {
+		"No accounts yet"
+	};
+	let mut empty = view().items_center().px(px(10.)).py(px(8.)).gap(px(4.)).child(
+		text(title)
+			.text_size(px(12.))
+			.line_height(px(15.))
+			.text_color(rgb(ink()))
+			.opacity(0.78_f32),
+	);
+	if let Some(controller) = c {
+		if s.offline {
+			empty = empty.child(action("Reload accounts", false, move || controller.reload()));
 		}
-		root = root.child(compact_card(card));
+	} else if !loading {
+		empty = empty.child(action("Open Decodex", false, crate::menu::open_workspace));
 	}
-	if !s.loaded {
-		return root.child(note("Loading accounts…"));
+	card = card.child(crate::menu::empty_overview()).child(empty);
+	panel.child(compact_card(card, 18.))
+}
+
+fn menu_toolbar(c: Option<Controller>, s: &State) -> View {
+	let available = c.is_some() && s.loaded && !s.offline && !s.busy;
+	let visible = s.emails == Some(Surface::Menu);
+	let title = if visible { "Hide email addresses" } else { "Show email addresses" };
+	let bar = view()
+		.flex_row()
+		.items_center()
+		.min_h(px(24.))
+		.child(crate::menu::heading())
+		.child(icon_button(
+			if visible { "eye" } else { "eye-slash" },
+			title,
+			(available && !s.accounts.is_empty()) || visible,
+			crate::menu::menu_accent(),
+			move || {
+				if let Some(c) = c {
+					c.toggle_emails(Surface::Menu);
+				}
+			},
+		))
+		.child(icon_button(
+			"plus",
+			"Add account",
+			available,
+			crate::menu::menu_accent(),
+			move || {
+				if let Some(c) = c {
+					c.state.update(|s| s.show_login_choices = !s.show_login_choices);
+				}
+			},
+		));
+	let mut controls = view().gap(px(6.)).child(bar);
+	if let Some(c) = c {
+		if (available && s.show_login_choices) || s.login.is_some() {
+			controls = controls.child(login_controls(c, s));
+		}
+		controls = feedback(controls, s);
 	}
-	if s.offline {
-		return root
-			.child(note("Could not load accounts. Check the local service."))
-			.child(actions().child(action("Retry", false, move || c.reload())));
-	}
-	if !compact {
-		root = root.child(
-            view()
-                .gap(px(2.))
-                .child(label("Codex sign-in").font_weight(FontWeight::MEDIUM))
-                .child(note("Use the arrows beside an account to switch Codex. Decodex chooses an enabled account automatically.")),
-        ).child(toolbar(c, &s, false));
-	}
+	controls
+}
+
+fn feedback(mut root: View, s: &State) -> View {
 	if let Some(message) = &s.message {
 		root = root.child(note(message));
 	}
@@ -186,62 +251,81 @@ pub(crate) fn content(c: Controller, overview: Option<View>) -> View {
 				.font_weight(FontWeight::SEMIBOLD),
 		);
 	}
-	if s.accounts.is_empty() {
-		root = root.child(note("Add a Codex account to start a conversation."));
-		return if compact { root } else { root.child(weekly_quota(c, &s)) };
-	}
-	let mut list = if compact { view().gap(px(6.)) } else { group() };
-	for (i, row) in s.accounts.iter().enumerate() {
-		let mut item = account_row(c, &s, row, compact);
-		if compact {
-			item = compact_card(item);
-		} else if i > 0 {
-			item = item.border_t(px(0.5)).border_color(rgba(tint()));
-		}
-		list = list.child(item);
-	}
-	root = root.child(list);
-	if !compact {
-		root = root.child(weekly_quota(c, &s));
-	}
 	root
 }
 
-fn toolbar(c: Controller, s: &State, compact: bool) -> View {
-	if compact {
-		let available = s.loaded && !s.offline && !s.busy;
-		let visible = s.emails == Some(Surface::Menu);
-		let title = if visible { "Hide emails" } else { "Show emails" };
-		let bar = actions()
-			.child(crate::menu::heading())
-			.child(icon_button(
-				if visible { "eye-slash" } else { "eye" },
-				title,
-				(available && !s.accounts.is_empty()) || visible,
-				ink(),
-				move || c.toggle_emails(Surface::Menu),
-			))
-			.child(icon_button("plus", "Add account", available, ink(), move || {
-				c.state.update(|s| s.show_login_choices = !s.show_login_choices)
-			}));
-		return view()
-			.gap(px(6.))
-			.child(bar)
-			.when((available && s.show_login_choices) || s.login.is_some(), |v| {
-				v.child(login_controls(c, s))
-			});
+fn content(c: Controller) -> View {
+	let s = c.state.get();
+	let mut root = view().w_full().flex_1().min_h_0().min_w_0().gap(px(16.));
+	if !s.loaded {
+		return root.child(note("Loading accounts…"));
 	}
-	let mut bar = actions().justify_between();
-	if !s.accounts.is_empty() {
-		let visible = s.emails == Some(Surface::Settings);
-		bar = bar.child(
+	if s.offline {
+		return root
+			.child(note("Could not load accounts. Check the local service."))
+			.child(actions().child(action("Retry", false, move || c.reload())));
+	}
+	if s.accounts.is_empty() {
+		let empty = group()
+			.min_h(px(40.))
+			.px(px(12.))
+			.py(px(6.))
+			.flex_row()
+			.items_center()
+			.flex_wrap()
+			.gap(px(8.))
+			.child(crate::icon("team-members", 14., crate::settings::muted()))
+			.child(label("No accounts added").flex_1().min_w(px(110.)))
+			.child(login_controls(c, &s));
+		return root.child(
+			scroll().flex_1().min_h_0().child(feedback(view().gap(px(16.)).child(empty), &s)),
+		);
+	}
+	let visible = s.emails == Some(Surface::Settings);
+	let bar = actions()
+		.justify_between()
+		.gap(px(12.))
+		.child(
 			action(if visible { "Hide emails" } else { "Show emails" }, false, move || {
 				c.toggle_emails(Surface::Settings)
 			})
+			.accessibility_label(if visible {
+				"Hide email addresses"
+			} else {
+				"Show email addresses"
+			})
 			.disabled(s.busy && !visible),
-		);
+		)
+		.child(login_controls(c, &s));
+	root = root.child(group().flex_none().gap(px(2.)).px(px(12.)).py(px(6.))
+        .child(label("Codex sign-in").font_weight(FontWeight::MEDIUM))
+        .child(note("Use the arrows beside an account to switch Codex. Decodex chooses an enabled account automatically.")))
+        .child(bar.flex_none());
+	root = feedback(root, &s);
+	let roster = rows(c, &s, false);
+	let quota = weekly_quota(c, &s);
+	// Keep all controls reachable when wrapping leaves no room for an independent roster.
+	if nsh_core::element::window().height.0 < 550. || nsh_core::element::window().width.0 < 700. {
+		return view()
+			.flex_1()
+			.min_h_0()
+			.child(scroll().flex_1().min_h_0().child(root.flex_none().child(roster).child(quota)));
 	}
-	bar.child(login_controls(c, s))
+	root.child(scroll().min_h_0().flex_shrink(1.).child(roster)).child(quota.flex_none())
+}
+
+fn rows(c: Controller, s: &State, compact: bool) -> View {
+	let mut list = view().w_full().gap(px(8.));
+	for row in &s.accounts {
+		let mut item = account_row(c, s, row, compact);
+		if compact {
+			item = compact_card(item, 16.);
+		} else {
+			item = group().child(item);
+		}
+		list = list.child(item);
+	}
+	list
 }
 
 fn login_controls(c: Controller, s: &State) -> View {
@@ -332,7 +416,10 @@ fn account_row(c: Controller, s: &State, row: &AccountDto, compact: bool) -> Vie
 	let details = s.details.get(&id);
 	let expanded = s.expanded.contains(&id);
 	let needs_login = account_needs_login(row);
-	let mut summary = actions().min_h(px(27.)).child(identity(c, s, row, expanded, compact));
+	let mut summary = actions()
+		.min_h(px(if compact { 24. } else { 27. }))
+		.when(compact, |v| v.gap(px(2.)))
+		.child(identity(c, s, row, expanded, compact));
 	if let Some(routing) = &s.routing
 		&& routing.order.len() > 1
 		&& !s.busy
@@ -353,8 +440,8 @@ fn account_row(c: Controller, s: &State, row: &AccountDto, compact: bool) -> Vie
 	let mut item = view()
 		.key(id.as_str().to_owned())
 		.min_w(px(0.))
-		.px(px(if compact { 9. } else { 12. }))
-		.py(px(7.))
+		.px(px(if compact { 10. } else { 12. }))
+		.py(px(if compact { 8. } else { 7. }))
 		.gap(px(4.))
 		.child(summary)
 		.can_drop(CanDrop::new(|v| v.downcast_ref::<Reorder>().is_some()))

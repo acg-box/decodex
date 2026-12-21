@@ -1,13 +1,14 @@
 //! Native catalog reads are explicit. Selecting a preview never starts a turn.
 use std::time::Duration;
 
+use crate::motion::scroll;
 use decodex_protocol::{
 	AgentActionDto as Action, AgentClient, AgentSnapshotResult, AgentTimelineContent,
 	AgentTimelineResult, EntityId, WireText, work::ThreadRegistration,
 };
 use nsh_core::prelude::{
 	AnyElement, FontWeight, IntoElement, Owner, ParentElement, SharedString, Signal, Stored,
-	Styled, View, dynamic, effect, px, rgb, scroll, signal, spawn, stored, text, timer, view,
+	Styled, View, dynamic, effect, px, rgb, signal, spawn, stored, text, timer, view,
 };
 
 use super::{

@@ -79,6 +79,7 @@ pub(crate) struct Client {
 	pub selected: Signal<Option<String>>,
 	pub project: Signal<Option<String>>,
 	pub section: Signal<Section>,
+	pub surface: Signal<Section>,
 	pub search: Signal<bool>,
 	pub browser: crate::sidebar::BrowserState,
 	pub collapsed: Signal<bool>,
@@ -116,6 +117,7 @@ impl Client {
 			selected: signal(None),
 			project: signal(None),
 			section: signal(Section::Chat),
+			surface: signal(Section::Chat),
 			browser: crate::sidebar::BrowserState::new(),
 			search: signal(false),
 			collapsed: signal(
@@ -251,6 +253,11 @@ impl Client {
 
 	pub fn travel(self, forward: bool) {
 		// Settings and other destinations sit over the current conversation.
+		if !forward && matches!(self.section.get_untracked(), Section::Accounts | Section::Settings)
+		{
+			crate::workspace::close_settings(self);
+			return;
+		}
 		if !forward && self.section.get_untracked() != Section::Chat {
 			self.section.set(Section::Chat);
 			self.search.set(false);

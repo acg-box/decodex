@@ -5,8 +5,10 @@ use std::{
 };
 
 use nsh_core::prelude::{
-	IntoElement, Painter, Styled, canvas, dynamic, pixel_ratio, px, rgba, set_interval, signal,
+	IntoElement, Painter, ParentElement, Styled, canvas, dynamic, next_frame, pixel_ratio, px, rgb,
+	rgba, set_interval, set_timeout, signal, spawn, text,
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy)]
 enum Layer {
@@ -161,5 +163,48 @@ pub(super) fn indicator() -> impl IntoElement {
 			});
 		}
 		canvas(move || draw(seconds.get(), still)).w(px(22.5)).h(px(18.)).flex_none()
+	})
+}
+
+/// Keep one shaped line while the highlight moves across its glyphs. No
+/// display frames are requested during the quiet part of the 3.2 s cycle.
+pub(super) fn label(status: &'static str) -> impl IntoElement {
+	dynamic(move || {
+		let line = text("")
+			.text_size(px(12.))
+			.line_height(px(18.))
+			.text_color(move || rgb(super::muted()));
+		if crate::settings::reduced_motion()
+			|| !matches!(status, "Working" | "Checking the response…")
+		{
+			return line.child(status);
+		}
+		let sweep = signal(-1_f32);
+		let animate = move || {
+			let started = Instant::now();
+			spawn(async move {
+				loop {
+					let t =
+						next_frame().await.saturating_duration_since(started).as_secs_f32() / 1.15;
+					if t >= 1. {
+						sweep.set(-1.);
+						break;
+					}
+					sweep.set(t * 1.5 - 0.25);
+				}
+			});
+		};
+		set_timeout(Duration::from_millis(700), move || {
+			animate();
+			set_interval(Duration::from_millis(3200), animate);
+		});
+		let count = status.graphemes(true).count() as f32;
+		line.children(status.graphemes(true).enumerate().map(move |(index, letter)| {
+			let center = (index as f32 + 0.5) / count;
+			text(letter).text_color(move || {
+				let light = (1. - (center - sweep.get()).abs() / 0.26).clamp(0., 1.);
+				rgb(super::muted()).blend(rgb(super::ink()).alpha(light * 0.9))
+			})
+		}))
 	})
 }

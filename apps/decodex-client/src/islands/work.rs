@@ -48,10 +48,9 @@ impl Sample {
 	}
 
 	fn generation(self) -> Option<f64> {
-		let metrics = self.metrics?;
-		if !metrics.generating {
+		let Some(metrics) = self.metrics.filter(|m| m.generating) else {
 			return Some(0.);
-		}
+		};
 		let rate = metrics.rate?;
 		// Whole-turn averages include tool waits. Only generation intervals describe output.
 		(rate.estimated && rate.duration_ms > 0)
@@ -120,10 +119,18 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 	rows
 }
 
+fn speed(samples: &[Sample]) -> String {
+	let rate = samples.iter().try_fold(0., |sum, sample| Some(sum + sample.generation()?));
+	match rate {
+		Some(v) if v >= 1_000. => format!("{:.1}K tok/s", v / 1_000.),
+		Some(v) => format!("{v:.1} tok/s"),
+		None => "— tok/s".into(),
+	}
+}
+
 fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
-	let count = format!("{} tok", total(samples, 0));
+	let count = total(samples, 0);
 	let mut live = Vec::new();
-	let mut rate = Some(0.);
 	for (thread, sample) in rows.iter().zip(samples).filter(|(t, _)| t.active) {
 		let name = thread.slot.map_or_else(
 			|| if thread.native { "Subagent".into() } else { "Agent".into() },
@@ -139,18 +146,13 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 			.and_then(|m| m.active_ms)
 			.map_or_else(|| action.into(), |ms| format!("{action} ({}s)", ms / 1000));
 		live.push((name, action));
-		rate = rate.zip(sample.generation()).map(|(sum, v)| sum + v);
 	}
-	let scope = if partial { "Observed" } else { "Total" };
-	let (label, value) = if live.is_empty() {
-		(scope.into(), count)
+	let label = if partial { "Observed" } else { "Total" }.into();
+	let (value, live_total) = if live.is_empty() {
+		(format!("{count} tok"), None)
 	} else {
-		let speed = match rate {
-			Some(v) if v > 0. => format!("≈{v:.1} tok/s"),
-			Some(_) => "0 tok/s".into(),
-			None => "— tok/s".into(),
-		};
-		(format!("{scope} {count}"), speed)
+		let tokens = if count == "—" { count } else { format!("{count} tok") };
+		(speed(samples), Some(tokens))
 	};
 	let fields = ["Input", "Output", "Cached input", "Reasoning"]
 		.into_iter()
@@ -158,7 +160,7 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 		.map(|(i, name)| (name, total(samples, i + 1)))
 		.collect();
 
-	Readout { label, value, fields, live, history: vec![] }
+	Readout { label, value, live_total, fields, live, history: vec![] }
 }
 
 #[derive(Clone, PartialEq)]
@@ -280,7 +282,7 @@ pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<R
 
 #[cfg(test)]
 mod tests {
-	use super::{Children, Sample, summary, threads, total};
+	use super::{Children, Sample, speed, summary, threads, total};
 	use crate::islands::fixtures::{child, item, snapshot};
 	use decodex_protocol::{AgentOutputRate, AgentThreadMetrics};
 
@@ -310,8 +312,9 @@ mod tests {
 		assert!(rows[0].active);
 		let sample = Sample { counts: [Some(2); 5], ..Default::default() };
 		let readout = summary(&rows, &[sample; 3], children.partial);
-		assert_eq!(readout.label, "Observed 6 tok");
-		assert_eq!(readout.value, "— tok/s");
+		assert_eq!(readout.label, "Observed");
+		assert_eq!(readout.live_total.as_deref(), Some("6 tok"));
+		assert_eq!(readout.value, "0.0 tok/s");
 		state.archived_work_ids.insert("event".into());
 		assert_eq!(threads(&state, Some(&children)).len(), 1);
 	}
@@ -338,6 +341,11 @@ mod tests {
 		let mut stats =
 			AgentThreadMetrics { rate: Some(rate), generating: true, ..Default::default() };
 		let measure = |m| Sample { metrics: Some(m), ..Default::default() }.generation();
+		let sample = |m| Sample { metrics: Some(m), ..Default::default() };
+		assert_eq!(speed(&[Sample::default()]), "0.0 tok/s");
+		assert_eq!(speed(&[sample(stats), Sample::default()]), "100.0 tok/s");
+		assert_eq!(speed(&[sample(stats); 12]), "1.2K tok/s");
+		assert_eq!(speed(&[sample(AgentThreadMetrics { rate: None, ..stats })]), "— tok/s");
 		assert_eq!(measure(stats), Some(100.));
 		stats.generating = false;
 		assert_eq!(measure(stats), Some(0.));

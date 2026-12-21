@@ -11,8 +11,8 @@ use decodex_protocol::{
 use nsh_base::{SliderValue, slider};
 use nsh_core::prelude::{
 	Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo, ParentElement,
-	SharedString, Signal, Styled, View, computed, dynamic, effect, measure_text, px, rgb, rgba,
-	scroll, signal, spawn, text, timer, view, window,
+	SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale, measure_text, px,
+	rgb, rgba, scroll, signal, spawn, text, timer, view, window,
 };
 
 use super::{
@@ -432,21 +432,33 @@ fn model_label(client: Client) -> String {
 }
 
 pub(super) fn model_width(client: Client) -> f32 {
-	let name = measure_text("12.5px system-ui", &model_label(client)).0.min(180.);
+	let font = format!("{}px {}", 12.5 * font_scale(), crate::settings::font_family());
+	let name = measure_text(&font, &model_label(client)).0.ceil().min(180.);
 	let effort = effort(client)
-		.map_or(0., |level| 6. + measure_text("12.5px system-ui", &effort_label(&level)).0);
+		.filter(|_| !client.composer.options.catalog.get().models.is_empty())
+		.map_or(0., |level| 6. + measure_text(&font, &effort_label(&level)).0.ceil());
 	let symbol =
 		if matches!(speed(client).0.as_str(), "priority" | "ultrafast") { 18. } else { 0. };
 	(8. + symbol + name + effort).clamp(24., 220.)
 }
 
-pub(super) fn model_button(client: Client, compact: Memo<bool>) -> impl IntoElement {
+pub(super) fn model_button(
+	client: Client,
+	compact: Memo<bool>,
+	label_width: Memo<f32>,
+	diameter: Signal<f32>,
+) -> impl IntoElement {
+	let width = crate::motion::extent(
+		move || if compact.get() { 24. } else { label_width.get() },
+		super::TRANSITION,
+	);
 	let available = move || !client.composer.options.catalog.get().models.is_empty();
 	let trigger = button("Model and reasoning for the next turn")
 		.test_id("composer-model")
-		.h(px(28.))
+		.h(move || px(diameter.get()))
 		.min_w(px(24.))
-		.max_w(px(220.))
+		.w(move || px(width.get()))
+		.overflow_hidden()
 		.px(px(4.))
 		.gap(px(6.))
 		.disabled(move || !available())
@@ -477,7 +489,11 @@ pub(super) fn model_button(client: Client, compact: Memo<bool>) -> impl IntoElem
 						.truncate(),
 				)
 				.children(effort(client).filter(|_| available()).map(|level| {
-					text(effort_label(&level)).ml(px(4.)).text_size(px(12.5)).text_color(rgb(ink()))
+					text(effort_label(&level))
+						.flex_none()
+						.ml(px(4.))
+						.text_size(px(12.5))
+						.text_color(|| rgb(ink()))
 				}))
 				.into_element()
 		}));

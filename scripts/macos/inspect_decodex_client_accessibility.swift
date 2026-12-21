@@ -8,7 +8,7 @@ import Foundation
 
 let expectedBundleIdentifier = "box.acg.decodex"
 let expectedWindowTitle = "Decodex"
-let settingsSections = ["General", "Agents", "Appearance", "Accounts", "Components", "Connections"]
+let settingsSections = ["General", "Accounts", "Agents", "Appearance", "Shortcuts", "Components", "Diagnostics"]
 let axMessagingTimeout: Float = 1.0
 let phasePollInterval = 0.05
 let maximumTreeNodes = 256
@@ -683,7 +683,7 @@ do {
 		let first = try waitForFocused("General", root: root, recorder: ax, operation: "settings.initial_focus")
 		guard first.role == kAXButtonRole else { throw DiagnosticFailure.message("expected a Settings button") }
 		let values = try selectedSection("General", group: settings, recorder: ax)
-		return (settings, ["workspace_count": 1, "presentation": "inline",
+		return (settings, ["workspace_count": 1, "presentation": "overlay",
 			"section_native_values": values])
 	}
 

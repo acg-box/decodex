@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use nsh_core::{
 	GlassEffect,
-	desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes},
+	desktop::{CloseReason, TitleBarOptions, TitleBarStyle, WindowAttributes},
 	element::desktop,
 	prelude::{
-		AccessibilityRole, Accessible, Element, Interactive, IntoElement, MacOsBackdrop,
-		MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent, ParentElement, Signal,
-		Styled, View, computed, dark, dynamic, effect, global, on_key, px, rgb, rgba, set_timeout,
-		signal, size, text, untracked, view, when,
+		AccessibilityRole, Accessible, Bounds, Element, Interactive, IntoElement, MacOsBackdrop,
+		MacOsBackdropBlending, MacOsBackdropMaterial, Memo, MouseEvent, ParentElement, Points,
+		Signal, Styled, View, computed, dark, dynamic, effect, global, on_key, point, px, rgb,
+		rgba, set_timeout, signal, size, text, untracked, view, when,
 	},
 };
 
@@ -26,6 +26,9 @@ const RAIL: f32 = 40.;
 const MOTION: u64 = 200;
 
 pub(crate) fn material(surface: View, kind: Material, clear: bool) -> View {
+	if kind == Material::ClassicGlass {
+		return surface.overflow_hidden().child(classic(2));
+	}
 	let mut fallback = MacOsBackdrop::default();
 	fallback.material = match kind {
 		Material::Thin => MacOsBackdropMaterial::Sidebar,
@@ -42,6 +45,23 @@ pub(crate) fn material(surface: View, kind: Material, clear: bool) -> View {
 	}
 }
 
+// Tint only the material. Text, selection, and controls keep their normal opacity.
+pub(crate) fn classic(surface: usize) -> View {
+	let mut backdrop = MacOsBackdrop::default();
+	backdrop.material = if surface == 0 {
+		MacOsBackdropMaterial::UnderWindowBackground
+	} else {
+		MacOsBackdropMaterial::Popover
+	};
+	backdrop.blending = MacOsBackdropBlending::BehindWindow;
+	backdrop.state = nsh_core::MacOsBackdropState::Active;
+	view()
+		.absolute()
+		.inset_0()
+		.macos_backdrop(Some(backdrop))
+		.opacity(move || settings::frost_opacity(surface))
+}
+
 fn reduced() -> bool {
 	settings::reduced_motion()
 }
@@ -53,10 +73,12 @@ pub(crate) fn window(client: Client) -> impl IntoElement {
 	let mut title = TitleBarOptions::default();
 	title.style = TitleBarStyle::Hidden;
 	title.height = Some(px(40.));
+	title.controls_offset = Some(point(px(13.), px(13.)));
 	let mut attributes = WindowAttributes::default();
 	attributes.title_bar = Some(title);
 	attributes.min_size = Some(Some(size(px(480.), px(360.))));
 	attributes.transparent = Some(true);
+	attributes.close_on_press = Some(false);
 	desktop::window()
 		.id("workspace")
 		.title("Decodex".to_owned())
@@ -64,6 +86,15 @@ pub(crate) fn window(client: Client) -> impl IntoElement {
 		.restore_bounds(std::env::var_os("DECODEX_CLIENT_PROFILE").is_none())
 		.attributes(attributes)
 		.open(client.visible)
+		.on_close_press(move |reason| {
+			if reason == CloseReason::Shortcut && is_settings(client.section.get_untracked()) {
+				close_settings(client)
+			} else {
+				composer::voice::stop(client);
+				client.visible.set(false);
+				client.window.replace(None);
+			}
+		})
 		.on_open_change(move |e| {
 			client.visible.set(e.open);
 			if !e.open {
@@ -116,28 +147,83 @@ pub(crate) fn toggle_sidebar(client: Client) {
 	}
 }
 
-fn shell(client: Client) -> View {
-	let preview = signal(false);
-	let hovering = signal(false);
-	let panels = global::<Panels>();
-	let width = move || nsh_core::element::window().width.0;
-	let left = move || panels.get().left.min(width() - 16.);
-	let narrow = computed(move || panels.get().narrow(width()));
-	let expanded = computed(move || client.section.get() == Section::Chat && chat_expanded());
-	let right = computed(move || {
-		!expanded.get() && client.section.get() == Section::Chat && panels.get().show_right
-	});
+fn is_settings(section: Section) -> bool {
+	matches!(section, Section::Settings | Section::Accounts)
+}
 
-	let docked = computed(move || !client.collapsed.get() && !narrow.get());
+pub(crate) fn close_settings(client: Client) {
+	if is_settings(client.section.get_untracked()) {
+		client.section.set(client.surface.get_untracked());
+	}
+}
+
+fn settings_dialog(client: Client) -> impl IntoElement {
+	when(
+		move || is_settings(client.section.get()),
+		move || {
+			nsh_core::element::modal()
+				.animation(|| {
+					if reduced() {
+						nsh_core::ModalAnimation::None
+					} else {
+						nsh_core::ModalAnimation::Fade
+					}
+				})
+				.close_on_escape(false)
+				.child(
+					view()
+						.size_full()
+						.items_center()
+						.justify_center()
+						.child(
+							view()
+								.absolute()
+								.inset_0()
+								.bg(|| {
+									rgba(if dark() {
+										(settings::canvas() << 8) | 0x52
+									} else {
+										(settings::ink() << 8) | 0x1f
+									})
+								})
+								.on_press(move || close_settings(client)),
+						)
+						.child(
+							view()
+								.w(|| px((nsh_core::element::window().width.0 - 48.).min(1000.)))
+								.h(|| px((nsh_core::element::window().height.0 - 72.).min(720.)))
+								.rounded(px(18.))
+								.overflow_hidden()
+								.child(dynamic(|| {
+									material(
+										view().absolute().inset_0().rounded(px(18.)),
+										settings::overlay_material(),
+										settings::overlay_clear_glass(),
+									)
+								}))
+								.child(
+									view()
+										.absolute()
+										.inset_0()
+										.bg(|| rgba(if dark() { 0x293446c0 } else { 0xf4f6fab0 })),
+								)
+								.child(settings::panel(client)),
+						),
+				)
+		},
+	)
+}
+
+fn bind_preview(
+	client: Client,
+	preview: Signal<bool>,
+	hovering: Signal<bool>,
+	docked: Memo<bool>,
+	expanded: Memo<bool>,
+) {
 	let pinned = global::<NarrowPreview>();
-	let right_slot =
-		computed(
-			move || if right.get() { panels.get().right_slot(width(), docked.get()) } else { 0. },
-		);
-	let floating = computed(move || preview.get() || (narrow.get() && pinned.get().0));
-	let open = computed(move || docked.get() || floating.get());
 	on_key("escape", move |_| {
-		if !islands::dismiss() {
+		if !is_settings(client.section.get_untracked()) && !islands::dismiss() {
 			if expanded.get_untracked() {
 				toggle_chat_expansion(client);
 			}
@@ -162,6 +248,58 @@ fn shell(client: Client) -> View {
 			preview.set(false)
 		}
 	});
+}
+
+// Closing releases the layout slot immediately. Keep the glass finish until the
+// visible panel reaches its resting edge, including during a reversed transition.
+fn floating_finish(
+	open: Memo<bool>,
+	floating: impl Fn() -> bool + 'static,
+	width: Signal<f32>,
+	base: f32,
+) -> Signal<bool> {
+	let finish = signal(false);
+	effect(move || {
+		if open.get() {
+			finish.set(floating());
+		} else if width.get() <= base {
+			finish.set(false);
+		}
+	});
+	finish
+}
+
+fn shell(client: Client) -> View {
+	settings::observe_recaps(client);
+	effect(move || {
+		let selected = client.section.get();
+		if !is_settings(selected) && client.surface.get_untracked() != selected {
+			client.surface.set(selected);
+		}
+	});
+	let preview = signal(false);
+	let hovering = signal(false);
+	let panels = global::<Panels>();
+	let width = move || nsh_core::element::window().width.0;
+	let left = move || panels.get().left.min(width() - 16.);
+	let narrow = computed(move || panels.get().narrow(width()));
+	let expanded = computed(move || client.surface.get() == Section::Chat && chat_expanded());
+	let pinned = global::<NarrowPreview>();
+	let docked = computed(move || !client.collapsed.get() && !narrow.get());
+	let right = computed(move || {
+		let forced = narrow.get() && pinned.get().0 && !preview.get();
+		!expanded.get()
+			&& client.surface.get() == Section::Chat
+			&& panels.get().show_right
+			&& !(forced && panels.get().right_slot(width(), docked.get()) == 0.)
+	});
+	let right_slot =
+		computed(
+			move || if right.get() { panels.get().right_slot(width(), docked.get()) } else { 0. },
+		);
+	let floating = computed(move || preview.get() || (narrow.get() && pinned.get().0));
+	let open = computed(move || docked.get() || floating.get());
+	bind_preview(client, preview, hovering, docked, expanded);
 	let sidebar_width = extent(move || {
 		if expanded.get() {
 			0.
@@ -171,7 +309,7 @@ fn shell(client: Client) -> View {
 			RAIL
 		}
 	});
-	let left_space = extent(move || {
+	let left_slot = extent(move || {
 		if expanded.get() {
 			8.
 		} else if docked.get() {
@@ -182,10 +320,15 @@ fn shell(client: Client) -> View {
 	});
 	let right_width =
 		extent(move || if right.get() { panels.get().right.min(width() - 16.) } else { 0. });
-	let right_space = extent(move || right_slot.get() + 8.);
+	let right_reserve = extent(move || right_slot.get() + 8.);
+	let slots = computed(move || panes::reserved(width(), left_slot.get(), right_reserve.get()));
+	let left_space = computed(move || slots.get().0);
+	let right_space = computed(move || slots.get().1);
 	let compact = computed(move || !open.get() && sidebar_width.get() <= RAIL);
 	effect(move || client.compact.set(compact.get()));
 	let toggle = move || toggle_sidebar(client);
+	let finish =
+		floating_finish(open, move || floating.get() && !docked.get(), sidebar_width, RAIL);
 	let panel = view()
 		.absolute()
 		.top(px(4.))
@@ -197,20 +340,18 @@ fn shell(client: Client) -> View {
 		.on_mouse_enter(move |_: &MouseEvent| hovering.set(true))
 		.on_mouse_leave(move |_: &MouseEvent| hovering.set(false))
 		.child(dynamic(move || {
-			let overlay = floating.get() && !docked.get();
+			let overlay = finish.get();
 			let v = view().absolute().inset_0().rounded(px(16.));
 			if overlay {
 				material(v, settings::overlay_material(), settings::overlay_clear_glass())
 			} else {
-				v.bg(rgba(if dark() { 0x19212d90 } else { 0xf0f2f658 }))
+				v.bg(rgba(if dark() { 0xffffff07 } else { 0xf0f2f658 }))
 			}
 		}))
-		.child(
-			view()
-				.h_full()
-				.w(move || px(if client.compact.get() { RAIL } else { left() }))
-				.child(sidebar::panel(client)),
-		);
+		.child(view().h_full().w(move || px(left())).child(sidebar::panel(
+			client,
+			computed(move || ((sidebar_width.get() - RAIL) / (left() - RAIL)).clamp(0., 1.)),
+		)));
 
 	let content = destination(client, left_space, right_space);
 	let collaboration = inspector(client, right, right_slot, right_width);
@@ -231,14 +372,18 @@ fn shell(client: Client) -> View {
 				.relative()
 				.child(content)
 				.child(collaboration)
-				.child(when(move || right.get(), || divider(Pane::Collaboration)))
+				.child(when(move || right.get(), move || divider(Pane::Collaboration, right_width)))
 				.child(panel)
-				.child(when(move || !expanded.get() && docked.get(), || divider(Pane::Navigation))),
+				.child(when(
+					move || !expanded.get() && docked.get(),
+					move || divider(Pane::Navigation, sidebar_width),
+				)),
 		)
+		.child(settings_dialog(client))
 		.child(sidebar::search(client))
 }
 
-fn destination(client: Client, left_space: Signal<f32>, right_space: Signal<f32>) -> View {
+fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) -> View {
 	view()
 		.flex_1()
 		.min_h_0()
@@ -247,14 +392,13 @@ fn destination(client: Client, left_space: Signal<f32>, right_space: Signal<f32>
 		.mr(move || px(right_space.get()))
 		.child(alerts(client))
 		.child(when(
-			move || client.section.get() != Section::Chat && composer::voice::in_background(client),
+			move || client.surface.get() != Section::Chat && composer::voice::in_background(client),
 			move || composer::voice::background_controls(client),
 		))
 		.child(dynamic(move || {
-			let section = client.section.get();
+			let section = client.surface.get();
 			untracked(move || match section {
-				Section::Chat => chat(client).into_element(),
-				Section::Settings | Section::Accounts => settings::panel(client).into_element(),
+				Section::Chat => chat(client, left_space, right_space).into_element(),
 				section => work::panel(client, section).into_element(),
 			})
 		}))
@@ -268,6 +412,7 @@ fn inspector(
 ) -> View {
 	let panels = global::<Panels>();
 	let width = move || nsh_core::element::window().width.0;
+	let finish = floating_finish(right, move || right_slot.get() == 0., right_width, 0.);
 	view()
 		.absolute()
 		.top(px(4.))
@@ -284,7 +429,7 @@ fn inspector(
 					.w(move || px(panels.get().right.min(width() - 16.)))
 					.child(dynamic(move || {
 						let surface = view().absolute().inset_0().rounded(px(16.));
-						if right_slot.get() == 0. {
+						if finish.get() {
 							material(
 								surface,
 								settings::overlay_material(),
@@ -319,12 +464,12 @@ fn backdrop() -> View {
 					backdrop.material = MacOsBackdropMaterial::Sidebar;
 					v.macos_backdrop(Some(backdrop))
 				},
-				Material::ClassicGlass => v.macos_backdrop(Some(backdrop)),
+				Material::ClassicGlass => classic(0),
 			}
 		}))
 		.child(view().absolute().inset_0().bg(|| {
 			let color = match settings::canvas() {
-				0x141a24 => 0x181e29,
+				0x141a24 => 0x182130,
 				0xf6f7f9 | 0xf5f6f9 => 0xeef1f6,
 				color => color,
 			};
@@ -333,12 +478,21 @@ fn backdrop() -> View {
 		}))
 }
 
-fn chat(client: Client) -> View {
+fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
+	let offset = computed(move || {
+		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
+	});
 	let empty = computed(move || composer::empty(client));
 	let panels = global::<Panels>();
 	let docked = computed(move || panels.get().show_bottom && !chat_expanded());
-	let bottom =
-		move || panels.get().bottom.min((nsh_core::element::window().height.0 - 260.).max(96.));
+	let clearance = signal(108_f32);
+	let bottom = move || {
+		panes::dock_height(
+			nsh_core::element::window().height.0,
+			panels.get().bottom,
+			clearance.get(),
+		)
+	};
 	let dock_height = extent(move || if docked.get() { bottom() + 16. } else { 0. });
 	view()
 		.flex_1()
@@ -346,12 +500,28 @@ fn chat(client: Client) -> View {
 		.min_h_0()
 		.child(tabs::panel(client))
 		.child(
-			when(move || empty.get(), move || composer::welcome(client))
-				.otherwise(move || timeline::panel(client)),
+			view()
+				.flex_1()
+				.min_w_0()
+				.min_h_0()
+				.mr(move || px(offset.get().max(0.)))
+				.ml(move || px((-offset.get()).max(0.)))
+				.child(
+					when(move || empty.get(), move || composer::welcome(client))
+						.otherwise(move || timeline::panel(client)),
+				)
+				.child(
+					view()
+						.w_full()
+						.flex_none()
+						.on_layout(move |bounds: &Bounds<Points>| {
+							clearance.set(bounds.size.height.0)
+						})
+						.child(requests::panel(client))
+						.child(islands::progress(client))
+						.child(composer::panel(client)),
+				),
 		)
-		.child(requests::panel(client))
-		.child(islands::progress(client))
-		.child(composer::panel(client))
 		.child(
 			view()
 				.flex_none()
@@ -370,11 +540,12 @@ fn chat(client: Client) -> View {
 							.child(work::dock(client))
 					},
 				))
-				.child(divider(Pane::Dock)),
+				.child(divider(Pane::Dock, dock_height)),
 		)
 }
 
 fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> View {
+	let size = if matches!(name, "sidebar" | "graph" | "agents") { 20. } else { 16. };
 	view()
 		.w(px(24.))
 		.h(px(24.))
@@ -385,13 +556,13 @@ fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> 
 		.focusable(true)
 		.tooltip(view().px(px(8.)).py(px(6.)).child(text(label).text_size(px(12.))))
 		.cursor_pointer()
-		.rounded(px(6.))
+		.rounded(px(5.))
 		.transition_colors()
 		.duration(motion)
 		.ease_out()
 		.hover(|v| v.bg(rgba(0x8897ad35)))
 		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
-		.child(dynamic(move || icon(name, 14., settings::muted())))
+		.child(dynamic(move || icon(name, size, settings::muted())))
 		.on_press(click)
 }
 
@@ -405,8 +576,8 @@ fn group() -> View {
 		.gap(px(4.))
 		.rounded(px(8.))
 		.bg(|| rgba(if dark() { 0x1c2431ff } else { 0xf0f2f6ff }))
-		.border(px(0.5))
-		.border_color(rgba(0x80889830))
+		.border(px(1.))
+		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
 }
 
 pub(crate) fn toggle_collaboration(client: Client) {
@@ -426,42 +597,67 @@ pub(crate) fn toggle_dock(client: Client) {
 }
 
 fn header(client: Client, toggle: impl Fn() + 'static) -> View {
-	let enabled = |can: Signal<bool>| move || if can.get() { 1. } else { 0.35_f32 };
+	let enabled = |can: Signal<bool>| move || if can.get() { 1. } else { 0.25_f32 };
 	let status = signal(false);
+	let panels = global::<Panels>();
+	let navigation = move || !chat_expanded() && !client.compact.get();
+	let collaboration = move || !chat_expanded() && panels.get().show_right;
+	let selected = || rgba(if dark() { 0xffffff0c } else { 0x0000000c });
 	view()
 		.h(px(40.))
 		.flex_none()
 		.flex_row()
 		.items_center()
-		.pl(px(78.))
-		.pr(px(10.))
+		.pl(px(4.))
+		.pr(px(8.))
 		.window_drag(true)
 		.z_index(20)
 		.child(
 			group()
-				.child(tile("sidebar", "Toggle sidebar", toggle))
+				.pl(px(78.))
+				.gap(px(0.))
+				.child(
+					tile("sidebar", "Toggle sidebar", toggle)
+						.mr(px(6.))
+						.bg(move || if navigation() { selected() } else { rgba(0) })
+						.opacity(move || if navigation() { 1_f32 } else { 0.55 }),
+				)
 				.child(
 					tile("back", "Back", move || client.travel(false))
-						.opacity(move || if client.back_available() { 1. } else { 0.35_f32 }),
+						.opacity(move || if client.back_available() { 1. } else { 0.25_f32 }),
 				)
 				.child(
 					tile("forward", "Forward", move || client.travel(true))
 						.opacity(enabled(client.can_forward)),
 				),
 		)
-		.child(islands::title(client))
+		.child(
+			view()
+				.flex_1()
+				.min_w_0()
+				.h_full()
+				.ml(px(12.))
+				.mr(px(47.))
+				.child(islands::title(client)),
+		)
 		.child(
 			group()
-				.child(tile("graph", "Toggle Dock", move || toggle_dock(client)))
-				.child(tile("agents", "Toggle collaboration", move || toggle_collaboration(client)))
-				.child(view().w(px(1.)).h(px(12.)).bg(rgba(0x80889860)))
+				.child(tile("graph", "Toggle Dock", move || toggle_dock(client)).opacity(
+					move || if panels.get().show_bottom && !chat_expanded() { 1_f32 } else { 0.55 },
+				))
+				.child(
+					tile("agents", "Toggle collaboration", move || toggle_collaboration(client))
+						.bg(move || if collaboration() { selected() } else { rgba(0) })
+						.opacity(move || if collaboration() { 1_f32 } else { 0.55 }),
+				)
+				.child(view().w(px(1.)).h(px(12.)).bg(|| rgba(settings::ink() << 8 | 0x29)))
 				.child(islands::status::panel(client, status))
 				.child(tile("settings", "Open settings", move || {
 					if matches!(
 						client.section.get_untracked(),
 						Section::Settings | Section::Accounts
 					) {
-						client.section.set(Section::Chat)
+						close_settings(client)
 					} else {
 						settings::open_general(client)
 					}

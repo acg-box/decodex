@@ -15,6 +15,7 @@ const DURATION: f32 = 0.240;
 pub(super) struct Layout {
 	pub value: f32,
 	pub label: f32,
+	pub live_total: f32,
 	pub minimal: f32,
 	pub compact: f32,
 	pub expanded: f32,
@@ -26,14 +27,40 @@ fn snap(width: f32) -> f32 {
 	(width.max(72.) / 8.).ceil() * 8.
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Header {
+	pub value: f32,
+	pub label: f32,
+	pub opacity: f32,
+}
+
 impl Layout {
 	pub(super) fn measure(data: &Readout, kind: Kind) -> Self {
 		let font = format!("500 11px {}", crate::settings::font_family());
 		let width = |s: &str| measure_text(&font, s).0.ceil();
-		let value = width(&data.value);
-		let label = width(&data.label);
+		let regular = format!("400 11px {}", crate::settings::font_family());
+		let normal = |s: &str| {
+			if kind == Kind::Work { measure_text(&regular, s).0.ceil() } else { width(s) }
+		};
+		let measurement = |s: &str| {
+			let (number, gap, unit) = super::parts(s);
+			width(number) + gap + normal(unit)
+		};
+		let value = measurement(&data.value);
+		let live_total = data.live_total.as_deref().map_or(0., measurement);
+		let label = normal(&data.label);
 		let minimal = snap(42. + value);
-		let compact = snap(52. + value + label);
+		let compact = snap(
+			value
+				+ label
+				+ if kind == Kind::Debug {
+					52.
+				} else if data.live_total.is_some() {
+					66. + live_total
+				} else {
+					50.
+				},
+		);
 		let mut columns = [0_f32; 2];
 		for (i, (name, count)) in data.fields.iter().enumerate() {
 			columns[i % 2] = columns[i % 2].max(width(name)).max(width(count));
@@ -51,7 +78,28 @@ impl Layout {
 			8. + 22. * data.live.len().min(4) as f32
 		};
 		let height = HEIGHT + 12. + 36. * rows - 8. + extra;
-		Self { value, label, minimal, compact, expanded, columns, height }
+		Self { value, label, live_total, minimal, compact, expanded, columns, height }
+	}
+
+	pub(super) fn header(self, kind: Kind, width: f32) -> Header {
+		let t = ((width - self.minimal) / (self.compact - self.minimal).max(1.)).clamp(0., 1.);
+		let start = (width + 20. - self.value) * 0.5;
+		// Preserve the visible number while the new fields fade into their own slots.
+		if kind == Kind::Debug {
+			let value = start + (width - 12. - self.value - start) * t;
+			return Header {
+				value,
+				label: 32.,
+				opacity: ((value - 36. - self.label) / 4.).clamp(0., 1.),
+			};
+		}
+		let live = self.live_total > 0.;
+		let end = if live { 33. } else { width - 13. - self.value };
+		let value = start + (end - start) * t;
+		let total = if live { width - 13. - self.live_total } else { value };
+		let label = total - 4. - self.label;
+		let gap = label - if live { value + self.value + 16. } else { 33. };
+		Header { value, label, opacity: t * (1. + gap / 2.).clamp(0., 1.) }
 	}
 
 	pub(super) fn target(self, slot: f32, open: bool) -> Frame {
@@ -134,6 +182,29 @@ pub(super) fn animate(target: Memo<Frame>) -> Signal<Frame> {
 #[cfg(test)]
 mod tests {
 	use super::{Frame, HEIGHT, Kind, Layout, left, slot, snap};
+	#[test]
+	fn active_header_keeps_rate_on_left_and_total_on_right() {
+		let layout = Layout {
+			minimal: 96.,
+			compact: 176.,
+			value: 51.,
+			label: 25.,
+			live_total: 34.,
+			..Default::default()
+		};
+		let closed = layout.header(Kind::Work, 96.);
+		assert_eq!(closed.value, 32.5);
+		assert_eq!(closed.opacity, 0.);
+		assert_eq!(layout.header(Kind::Work, layout.compact).opacity, 1.);
+		let open = layout.header(Kind::Work, 200.);
+		assert_eq!(open.value, 33.);
+		assert_eq!(open.label, 124.);
+		assert_eq!(open.opacity, 1.);
+		let idle = Layout { live_total: 0., ..layout }.header(Kind::Work, 200.);
+		assert_eq!(idle.value, 136.);
+		assert_eq!(idle.label, 107.);
+	}
+
 	#[test]
 	fn expansion_respects_the_slot_and_keeps_inner_edges_fixed() {
 		let layout = Layout {

@@ -3,6 +3,8 @@ mod actions;
 mod catalog;
 mod model;
 mod options;
+mod rail;
+mod receipts;
 mod search;
 
 use std::{
@@ -11,12 +13,14 @@ use std::{
 	time::Duration,
 };
 
+use crate::motion::scroll;
 use decodex_protocol::{ClientProfile, EntityId, NativeThreadCandidate, ProjectDto};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Cursor, Element, ElementRef, FluentBuilder,
-	FontWeight, Interactive, IntoElement, Memo, Owner, ParentElement, RevealOptions, Rgba,
-	ScrollAlignment, Signal, Styled, Text, View, computed, deg, dynamic, effect, element_ref, px,
-	request_animation_frame, rgb, rgba, scroll, set_interval, signal, text, view,
+	AccessibilityRole, AccessibilityState, Accessible, Bounds, Cursor, Element, ElementRef,
+	FluentBuilder, FontWeight, Interactive, IntoElement, Memo, Owner, Painter, ParentElement,
+	Points, RevealOptions, Rgba, ScrollAlignment, Signal, Styled, Text, View, canvas, computed,
+	deg, dynamic, effect, element_ref, px, request_animation_frame, rgb, rgba, set_interval,
+	signal, text, view,
 };
 
 use crate::{
@@ -25,6 +29,7 @@ use crate::{
 };
 use catalog::{Browser, Origin};
 use model::Chat;
+use rail::{Disclosure, RowActions};
 pub(crate) use search::search;
 
 #[derive(Clone, Copy)]
@@ -62,12 +67,15 @@ pub(crate) fn archive(client: Client) {
 
 #[derive(Clone, Copy)]
 struct Sidebar {
+	reveal: Memo<f32>,
+	canvas_width: Signal<f32>,
 	client: Client,
 	owner: Owner,
 	current: ElementRef,
 	current_pin: ElementRef,
 	project_target: ElementRef,
 	source: Memo<Option<(ClientProfile, Option<EntityId>)>>,
+	receipts: receipts::Receipts,
 	clock: Signal<i64>,
 	pinned: Signal<Option<Result<Rc<Vec<NativeThreadCandidate>>, String>>>,
 	draft: Memo<bool>,
@@ -89,16 +97,34 @@ impl Group {
 
 	fn info(self) -> (&'static str, &'static str, u32, &'static str) {
 		match self {
-			Self::Pinned => ("Pinned", "navigation-pin", tone(0x796541, 0xc8b68f), "No pins yet."),
+			Self::Pinned => ("Pinned", "navigation-pin", tone(0x796541, 0xc7b591), "No pins yet."),
 			Self::Projects =>
-				("Projects", "navigation-projects", tone(0x476d6d, 0x93c0bb), "No projects yet."),
-			Self::Chats => ("Chats", "navigation-chats", tone(0x596949, 0xb6c09f), "No chats yet."),
+				("Projects", "navigation-projects", tone(0x476d6c, 0x93bfbb), "No projects yet."),
+			Self::Chats => ("Chats", "navigation-chats", tone(0x586847, 0xb5c0a3), "No chats yet."),
 		}
 	}
 }
 
 fn tone(light: u32, dark: u32) -> u32 {
 	if crate::dark() { dark } else { light }
+}
+
+fn selection_fill(hovered: bool) -> Rgba {
+	rgba(match ink() {
+		0xdee2ea =>
+			if hovered {
+				0x39567aed
+			} else {
+				0x2e4568e8
+			},
+		0x252c39 =>
+			if hovered {
+				0x2e63c230
+			} else {
+				0x2e63c224
+			},
+		_ => settings::accent_fill(if hovered { 0x30 } else { 0x24 }),
+	})
 }
 
 fn hover() -> Rgba {
@@ -116,7 +142,7 @@ fn tip(label: impl Into<String>) -> View {
 }
 
 fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) -> View {
-	let over = if selected { rgba(settings::accent_fill(0x30)) } else { hover() };
+	let over = if selected { selection_fill(true) } else { hover() };
 	view()
 		.group()
 		.role(AccessibilityRole::Button)
@@ -130,10 +156,10 @@ fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) 
 		.rounded(px(5.))
 		.overflow_hidden()
 		.cursor(Cursor::Pointer)
-		.when(selected, |v| v.bg(rgba(settings::accent_fill(0x24))))
+		.when(selected, |v| v.bg(selection_fill(false)))
 		.hover(|v| v.bg(over))
 		.focus_visible(|v| v.bg(over))
-		.active(|v| v.bg(rgba(tone(0x252c3918, 0xffffff18))))
+		.active(|v| v.bg(if selected { over } else { rgba(tone(0x252c3918, 0xffffff18)) }))
 		.on_press(activate)
 }
 
@@ -151,7 +177,7 @@ fn slot() -> View {
 }
 
 fn utility(
-	compact: bool,
+	sidebar: Sidebar,
 	selected: bool,
 	title: &'static str,
 	glyph: &'static str,
@@ -161,7 +187,14 @@ fn utility(
 	let shortcut = search.then(|| settings::shortcut_label("mod+k")).filter(|key| !key.is_empty());
 	let description =
 		shortcut.as_ref().map_or_else(|| title.to_owned(), |key| format!("{title} ({key})"));
-	row(selected, description.clone(), activate)
+	sidebar
+		.entry(selected, description.clone(), activate)
+		.opacity(0.96)
+		.transition_opacity()
+		.duration(|| if settings::reduced_motion() { 0. } else { 200_f32 })
+		.ease_out()
+		.hover(|s| s.opacity(1.))
+		.active(|s| s.opacity(0.9))
 		.test_id(match title {
 			"Search and commands" => "navigation-command-entry",
 			"Automations" => "navigation-automations",
@@ -170,15 +203,14 @@ fn utility(
 			_ => "navigation-utility",
 		})
 		.child(slot().child(icon(glyph, 16., muted())))
-		.when(compact, |v| v.tooltip(tip(description)))
-		.when(!compact, |v| {
-			v.child(
-				label(title, if search { muted() } else { ink() })
-					.when(!search, |t| t.font_weight(FontWeight::MEDIUM))
-					.flex_1(),
-			)
-			.when_some(shortcut, |v, key| v.child(caption(key).pr(px(4.))))
-		})
+		.tooltip(tip(description))
+		.child(
+			label(title, if search { muted() } else { ink() })
+				.font_weight(if search { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+				.flex_1()
+				.clip_path(move || sidebar.text_clip(0.)),
+		)
+		.when_some(shortcut, |v, key| v.child(caption(key).pr(px(4.))))
 }
 
 fn caption(value: impl Into<String>) -> Text {
@@ -190,27 +222,29 @@ fn caption(value: impl Into<String>) -> Text {
 		.truncate()
 }
 
-fn chevron(open: bool) -> View {
+fn chevron(progress: Signal<f32>) -> View {
 	view()
 		.size(px(24.))
 		.flex_none()
 		.justify_center()
 		.items_center()
-		.rotate(if open { deg(0.) } else { deg(-90.) })
-		.child(icon("chevron-down", 12., muted()))
+		.rotate(move || deg(90. * progress.get()))
+		.child(
+			canvas(|| {
+				Painter::new()
+					.stroke_color(rgb(muted()))
+					.line_width(1.4f32)
+					.stroke_svg("M4 2.5L7.5 6L4 9.5")
+			})
+			.size(px(12.)),
+		)
 }
 
 fn controls() -> View {
-	view()
-		.flex_row()
-		.flex_none()
-		.items_center()
-		.hidden()
-		.group_hover(|v| v.flex())
-		.group_focus_within(|v| v.flex())
+	view().flex_row().flex_none().items_center()
 }
 
-fn reveal(target: ElementRef) {
+fn reveal_row(target: ElementRef) {
 	target.reveal(
 		RevealOptions::default()
 			.vertical(ScrollAlignment::Nearest)
@@ -231,14 +265,18 @@ fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
 	})
 }
 
-pub(crate) fn panel(client: Client) -> impl IntoElement {
+fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
+	let source = source(client);
 	let sidebar = Sidebar {
+		reveal,
+		canvas_width: signal(40.),
 		client,
 		owner: Owner::current(),
 		current: element_ref(),
 		current_pin: element_ref(),
 		project_target: element_ref(),
-		source: source(client),
+		source,
+		receipts: receipts::Receipts::observe(client, source),
 		clock: signal(model::now()),
 		pinned: signal(None),
 		saving_pin: signal(false),
@@ -268,7 +306,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		});
 		request_animation_frame(move |_| {
 			if client.browser.reveal_project.get_untracked().as_ref() == Some(&id) {
-				reveal(sidebar.project_target);
+				reveal_row(sidebar.project_target);
 				client.browser.reveal_project.set(None);
 			}
 		});
@@ -303,7 +341,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 				} else {
 					sidebar.current
 				};
-				reveal(target);
+				reveal_row(target);
 			});
 		}
 	});
@@ -313,34 +351,38 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 			sidebar.pins(None);
 		}
 	});
+	sidebar
+}
+
+pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
+	let sidebar = setup(client, reveal);
+	let sections =
+		Group::ALL.map(|group| Disclosure::new(move || sidebar.open.get()[group as usize]));
 	let destination = |title: &'static str, glyph: &'static str, kind: Browser| {
 		dynamic(move || {
 			let kind = kind.clone();
-			utility(client.compact.get(), false, title, glyph, move || {
+			utility(sidebar, false, title, glyph, move || {
 				client.browser.selection.set(Some(kind.clone()));
 			})
 		})
 	};
 	view()
 		.test_id("navigation-content-canvas")
+		.on_layout(move |bounds: &Bounds<Points>| sidebar.canvas_width.set(bounds.size.width.0))
 		.size_full()
 		.px(px(6.))
 		.py(px(4.))
 		.overflow_hidden()
 		.child(dynamic(move || {
-			utility(
-				client.compact.get(),
-				false,
-				"Search and commands",
-				"activity-search",
-				move || client.search.set(true),
-			)
+			utility(sidebar, false, "Search and commands", "activity-search", move || {
+				client.search.set(true)
+			})
 		}))
 		.child(view().h(px(12.)).flex_none())
 		.child(dynamic(move || sidebar.assistant()))
 		.child(dynamic(move || {
 			utility(
-				client.compact.get(),
+				sidebar,
 				matches!(client.section.get(), Section::Automations),
 				"Automations",
 				"light/timeline",
@@ -348,13 +390,31 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 			)
 		}))
 		.child(
-			scroll().flex_1().min_h(px(0.)).my(px(12.)).child(dynamic(move || sidebar.directory())),
+			scroll()
+				.flex_1()
+				.min_h(px(0.))
+				.my(px(12.))
+				.child(dynamic(move || sidebar.directory(sections))),
 		)
 		.child(destination("Codex conversations", "document", Browser::List(Origin::Native)))
 		.child(destination("Archived", "archive", Browser::List(Origin::Archive)))
 }
 
 impl Sidebar {
+	// Reserve one stable row per entry. Only the rounded mask moves. The rail and the full
+	// list share the same focus targets, measured titles and current scroll position.
+	fn entry(
+		self,
+		selected: bool,
+		label: impl Into<String>,
+		activate: impl Fn() + 'static,
+	) -> View {
+		row(selected, label, activate).clip_path(move || {
+			let hidden = (self.canvas_width.get() - 40.).max(0.) * (1. - self.reveal.get());
+			nsh_core::ClipInset::new().right(px(hidden)).rounded(px(5.))
+		})
+	}
+
 	fn selected(self, id: &str) -> bool {
 		let Some(current) = self.client.selected.get() else { return false };
 		matches!(self.client.section.get(), Section::Chat)
@@ -368,35 +428,41 @@ impl Sidebar {
 		let client = self.client;
 		let snapshot = client.snapshot.get();
 		let id = snapshot.as_ref().and_then(|s| s.assistant.agent_id.as_deref());
-		let mut v =
-			row(id.is_some_and(|id| self.selected(id)), "Assistant", move || client.assistant())
-				.test_id("navigation-section-assistant")
-				.child(slot().child(icon("navigation-assistant", 16., tone(0x436187, 0x9fb8d8))));
-		if client.compact.get() {
-			return v.tooltip(tip("Assistant"));
-		}
-		v = v.child(label("Assistant", ink()).font_weight(FontWeight::MEDIUM).flex_1());
+		let mut v = self
+			.entry(id.is_some_and(|id| self.selected(id)), "Assistant", move || client.assistant())
+			.test_id("navigation-section-assistant")
+			.child(slot().child(icon("navigation-assistant", 16., tone(0x436081, 0x9eb8d7))));
+		v = v.tooltip(tip("Assistant"));
+		v = v.child(
+			label("Assistant", ink())
+				.font_weight(FontWeight::MEDIUM)
+				.flex_1()
+				.clip_path(move || self.text_clip(0.)),
+		);
 		if let (Some(id), Some(s)) = (id, &snapshot)
 			&& let Some(thread) =
 				s.work_items.iter().find(|w| w.id == id).and_then(|w| w.codex_thread_id.as_deref())
 			&& let Some(pin) = self.pin_control(thread, "Assistant")
 		{
-			v = v.child(controls().child(pin));
+			let actions = RowActions::new(self.client.compact);
+			v = actions.track(v).child(actions.strip(1, controls().child(pin)));
 		}
 		v
 	}
 
-	fn directory(self) -> View {
+	fn directory(self, sections: [Disclosure; 3]) -> View {
 		let snapshot = self.client.snapshot.get();
 		let chats = snapshot.as_deref().map(model::conversations).unwrap_or_default();
 		let draft = self.draft.get() && self.client.project.get().is_none();
 		let mut list = view().w_full();
 		for group in Group::ALL {
-			let open = self.open.get()[group as usize];
+			let disclosure = sections[group as usize];
 			let alpha = self.preferences.get()[group as usize].alphabetical;
 			let mut entries = Vec::new();
 			let mut hint = group.info().3;
-			if open && let Some(s) = snapshot.as_ref() {
+			if disclosure.present.get()
+				&& let Some(s) = snapshot.as_ref()
+			{
 				match group {
 					Group::Projects => entries = self.project_rows(&s.projects, &chats, alpha),
 					Group::Pinned => match self.pinned.get() {
@@ -432,37 +498,34 @@ impl Sidebar {
 					},
 				}
 			}
-			let empty = open && entries.is_empty() && snapshot.is_some();
-			list = list.child(self.heading(group, open, empty.then_some(hint))).children(entries);
+			let empty = disclosure.open.get() && entries.is_empty() && snapshot.is_some();
+			list = list.child(self.heading(group, disclosure, empty.then_some(hint)));
+			if !entries.is_empty() {
+				list = list.child(disclosure.clip(view().w_full().flex_none().children(entries)));
+			}
 		}
 		list
 	}
 
-	fn heading(self, group: Group, open: bool, hint: Option<&str>) -> View {
+	fn heading(self, group: Group, disclosure: Disclosure, hint: Option<&str>) -> View {
 		let (title, symbol, color, _) = group.info();
+		let open = disclosure.open.get();
 		let index = group as usize;
 		let client = self.client;
-		let row = row(false, title, move || {
-			self.open.update(|s| s[index] = !s[index]);
-			if group == Group::Pinned && !open {
-				self.pins(None);
-			}
-		})
-		.test_id(&format!("navigation-section-{}", group.key()))
-		.accessibility_state(AccessibilityState { expanded: Some(open), ..Default::default() })
-		.child(slot().child(icon(symbol, 16., color)));
-		if client.compact.get() {
-			return row.tooltip(tip(title));
-		}
-		let options_open = signal(false);
-		let actions = view()
-			.flex_row()
-			.flex_none()
-			.items_center()
-			.opacity(move || if options_open.get() { 1_f32 } else { 0_f32 })
-			.group_hover(|v| v.opacity(1.))
-			.group_focus_within(|v| v.opacity(1.))
-			.child(self.options(group, options_open));
+		let row = self
+			.entry(false, title, move || {
+				self.open.update(|s| s[index] = !s[index]);
+				if group == Group::Pinned && !open {
+					self.pins(None);
+				}
+			})
+			.test_id(&format!("navigation-section-{}", group.key()))
+			.accessibility_state(AccessibilityState { expanded: Some(open), ..Default::default() })
+			.child(slot().child(icon(symbol, 16., color)));
+		let row = row.tooltip(tip(title));
+		let motion = RowActions::new(self.client.compact);
+		let row = motion.track(row);
+		let actions = controls().child(self.options(group, motion.menu));
 		let actions = match group {
 			Group::Pinned => actions,
 			Group::Chats => actions.child(
@@ -480,28 +543,26 @@ impl Sidebar {
 				.test_id("navigation-create-projects"),
 			),
 		};
-		row.child(label(title, muted()).font_weight(FontWeight::MEDIUM).flex_none())
-			.child(
-				view()
-					.flex_1()
-					.min_w(px(0.))
-					.when_some(hint, |v, h| v.child(caption(h).ml(px(6.)))),
-			)
-			.child(actions)
-			.child(chevron(open))
+		row.child(
+			label(title, muted())
+				.font_weight(FontWeight::MEDIUM)
+				.flex_none()
+				.clip_path(move || self.text_clip(0.)),
+		)
+		.child(view().flex_1().min_w(px(0.)).when_some(hint, |v, h| v.child(caption(h).ml(px(6.)))))
+		.child(motion.strip(if group == Group::Pinned { 1 } else { 2 }, actions))
+		.child(chevron(disclosure.progress))
 	}
 
 	fn new_draft(self) -> View {
-		let draft =
-			row(self.client.section.get() == Section::Chat, "New chat (draft)", move || {
+		let draft = self
+			.entry(self.client.section.get() == Section::Chat, "New chat (draft)", move || {
 				self.client.section.set(Section::Chat);
 			})
 			.element_ref(&self.current);
-		if self.client.compact.get() {
-			draft.child(slot().child(label("N", muted()))).tooltip(tip("New chat (draft)"))
-		} else {
-			draft.child(label("New chat", ink()).pl(px(9.)))
-		}
+		draft
+			.child(self.title(Group::Chats, "New chat", Some("Open"), None))
+			.tooltip(tip("New chat (draft)"))
 	}
 
 	fn project_rows(self, folders: &[ProjectDto], chats: &[Chat], alpha: bool) -> Vec<View> {
@@ -519,49 +580,63 @@ impl Sidebar {
 		});
 		let mut rows = Vec::new();
 		for p in folders {
-			let open = self.projects.with(|set| set.contains(&p.id));
+			let project = p.id.clone();
+			let disclosure =
+				Disclosure::new(move || self.projects.with(|set| set.contains(&project)));
 			let draft = self.draft.get() && self.client.project.get().as_ref() == Some(&p.id);
 			let mut chats = members.remove(p.id.as_str()).unwrap_or_default();
 			let id = p.id.clone();
-			let compact = self.client.compact.get();
-			let mut folder = row(false, format!("{} project", p.name), move || {
-				self.projects.update(|set| {
-					if !set.remove(&id) {
-						set.insert(id.clone());
-					}
+
+			let folder = self
+				.entry(false, format!("{} project", p.name), move || {
+					self.projects.update(|set| {
+						if !set.remove(&id) {
+							set.insert(id.clone());
+						}
+					});
+				})
+				.when(
+					self.client
+						.browser
+						.reveal_project
+						.with(|target| target.as_ref() == Some(&p.id)),
+					|v| v.element_ref(&self.project_target),
+				)
+				.test_id(&format!("project-header-{}", p.id))
+				.key(format!("project-{}", p.id))
+				.tooltip(tip(&p.directory))
+				.accessibility_state(move || AccessibilityState {
+					expanded: Some(disclosure.open.get()),
+					..Default::default()
 				});
-			})
-			.when(
-				self.client.browser.reveal_project.with(|target| target.as_ref() == Some(&p.id)),
-				|v| v.element_ref(&self.project_target),
-			)
-			.test_id(&format!("project-header-{}", p.id))
-			.key(format!("project-{}", p.id))
-			.tooltip(tip(if compact { &p.name } else { &p.directory }))
-			.accessibility_state(AccessibilityState { expanded: Some(open), ..Default::default() });
-			if compact {
-				folder = folder.child(slot().child(label(model::initial(&p.name), ink())));
-			} else {
-				folder = folder
-					.child(slot().child(icon("navigation-folder", 16., muted())))
-					.child(
-						view()
-							.flex_1()
-							.min_w_0()
-							.flex_row()
-							.child(self.title(Group::Projects, &p.name)),
-					)
-					.when(open && !draft && chats.is_empty(), |v| v.child(caption("No chats yet.")))
-					.child(self.project_actions(p))
-					.child(chevron(open));
-			}
+			let folder = {
+				let motion = RowActions::new(self.client.compact);
+				motion
+					.track(folder)
+					.child(self.title(Group::Projects, &p.name, None, Some(motion)))
+					.when(!draft && chats.is_empty(), |v| {
+						v.child(dynamic(move || {
+							disclosure.open.get().then(|| caption("No chats yet."))
+						}))
+					})
+					.child(motion.strip(2, self.project_actions(p)))
+					.child(chevron(disclosure.progress))
+			};
 			rows.push(folder);
-			if open {
-				if draft {
-					rows.push(self.new_draft());
-				}
+			if draft || !chats.is_empty() {
+				let name = p.name.clone();
 				Chat::sort(&mut chats, alpha);
-				rows.extend(chats.into_iter().map(|c| self.chat(c, Group::Projects, &p.name)));
+				rows.push(disclosure.clip(dynamic(move || {
+					disclosure.present.get().then(|| {
+						view()
+							.w_full()
+							.flex_none()
+							.when(draft, |v| v.child(self.new_draft()))
+							.children(
+								chats.iter().cloned().map(|c| self.chat(c, Group::Projects, &name)),
+							)
+					})
+				})));
 			}
 		}
 		rows

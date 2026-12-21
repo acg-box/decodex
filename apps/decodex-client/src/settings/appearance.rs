@@ -3,16 +3,17 @@ use super::{
 	Request, action, actions, body, choice_button, divided, group, note, preference, row, toggle,
 };
 use nsh_core::prelude::{
-	Accessible, AnyElement, ComponentBuilder, IntoElement, ParentElement, SharedString, Styled,
-	View, dynamic, global, px, reduce_motion, rgb, rgba, run_on_main_thread, screen_reader,
-	set_font_scale, signal, text, view,
+	Accessible, AnyElement, Bounds, ComponentBuilder, FluentBuilder, FontWeight, Interactive,
+	IntoElement, Painter, ParentElement, Points, SharedString, Styled, View, dynamic, global,
+	point, px, reduce_motion, relative, rgb, rgba, run_on_main_thread, screen_reader,
+	set_font_scale, signal, size, text, view,
 };
 use serde::{Deserialize, Serialize};
 
 const THEME: &str = "DecodexColorTheme";
 const FONTS: &str = "DecodexTypography";
 const PANELS: &str = "DecodexPanelDefaults";
-const REDUCE: &str = "DecodexReduceMotion";
+const SMOOTH: &str = "DecodexSmoothScrolling";
 
 #[derive(Clone, Copy, Default)]
 struct Theme(usize);
@@ -126,21 +127,32 @@ pub(crate) fn accent_fill(alpha: u8) -> u32 {
 	(accent() << 8) | u32::from(alpha)
 }
 
-#[derive(Clone, Copy, Default)]
-struct Reduced(bool);
 pub(crate) fn reduced_motion() -> bool {
-	reduce_motion() || screen_reader() || global::<Reduced>().get().0
+	reduce_motion() || screen_reader()
+}
+
+#[derive(Clone, Copy)]
+struct SmoothWheel(bool);
+
+impl Default for SmoothWheel {
+	fn default() -> Self {
+		Self(!matches!(preference(SMOOTH, None).as_deref(), Some("false" | "NO" | "0")))
+	}
+}
+
+pub(crate) fn smooth_wheel() -> bool {
+	global::<SmoothWheel>().get().0 && !reduced_motion()
 }
 
 pub(super) fn motion() -> View {
 	toggle(
-		"Reduce motion",
-		"Limit animations in Decodex. macOS accessibility preferences still apply.",
-		global::<Reduced>().get().0,
+		"Smooth scrolling",
+		"Animate mouse-wheel scrolling. Trackpad gestures stay direct.",
+		global::<SmoothWheel>().get().0,
 		true,
 		|on| {
-			preference(REDUCE, Some(if on { "true" } else { "false" }));
-			global::<Reduced>().set(Reduced(on));
+			preference(SMOOTH, Some(if on { "true" } else { "false" }));
+			global::<SmoothWheel>().set(SmoothWheel(on));
 		},
 	)
 }
@@ -151,40 +163,111 @@ pub(super) fn themes() -> View {
 		"Color theme",
 		dynamic(move || {
 			let active = selected.get().0;
-			actions().py(px(10.)).children(PRESETS.iter().enumerate().map(
-				|(index, &(id, name, dark, light))| {
-					let [background, foreground, _, mark] =
-						if crate::dark() { dark } else { light };
+			view().w_full().flex_row().flex_wrap().gap_y(px(8.)).py(px(8.)).children(
+				PRESETS.iter().enumerate().map(|(index, &(id, name, dark, light))| {
+					let checked = active == index;
+					let colors = if crate::dark() { dark } else { light };
 					nsh_base::button()
 						.accessibility_label(format!("Color theme ({name})"))
-						.selected(active == index)
+						.selected(checked)
 						.cursor_pointer()
-						.rounded(px(7.))
-						.flex_row()
-						.items_center()
-						.gap(px(7.))
-						.px(px(8.))
-						.py(px(6.))
-						.w(px(140.))
-						.bg(rgb(background))
-						.border(px(1.5))
-						.border_color(rgba(if active == index {
-							accent_fill(255)
-						} else {
-							super::tint()
-						}))
-						.hover(|s| s.border_color(rgb(mark)))
-						.focus_visible(|s| s.border_color(rgb(mark)))
-						.child(view().size(px(10.)).rounded(px(5.)).bg(rgb(mark)))
-						.child(body(name).text_color(rgb(foreground)))
+						.rounded(px(8.))
+						.flex_col()
+						.flex_none()
+						.gap(px(4.))
+						.px(px(4.))
+						.py(px(2.))
+						.w(relative(0.2))
+						.min_w(px(96.))
+						.border(px(1.))
+						.border_color(rgba(0))
+						.transition_colors()
+						.duration(super::hover_duration)
+						.ease_out()
+						.hover(|s| s.bg(rgba(super::tint())))
+						.active(|s| s.bg(rgba(accent_fill(0x30))))
+						.focus_visible(|s| s.border_color(rgb(accent())))
+						.child(preview(colors, checked))
+						.child(
+							view()
+								.flex_row()
+								.items_center()
+								.gap(px(4.))
+								.min_w(px(0.))
+								.px(px(3.))
+								.child(
+									body(name)
+										.number_of_lines(1)
+										.line_height(px(15.))
+										.font_weight(FontWeight::MEDIUM),
+								)
+								.when(checked, |v| {
+									v.child(
+										body("✓").line_height(px(15.)).text_color(rgb(accent())),
+									)
+								}),
+						)
 						.on_press(move || {
 							preference(THEME, Some(id));
 							selected.set(Theme(index));
 						})
-				},
-			))
+				}),
+			)
 		}),
 	)
+}
+
+// Use the same miniature workspace proportions for all palettes, including at narrow widths.
+fn preview([background, foreground, muted, accent]: [u32; 4], checked: bool) -> View {
+	let width = signal(108.);
+	let foreground = foreground << 8;
+	let muted = muted << 8;
+	let accent = accent << 8;
+	view()
+		.w_full()
+		.h(px(36.))
+		.flex_none()
+		.rounded(px(6.))
+		.overflow_hidden()
+		.border(px(1.))
+		.border_color(rgba(if checked { accent | 0xff } else { super::tint() }))
+		.bg(rgb(background))
+		.child(
+			nsh_core::element::canvas(move || {
+				let mut painter = Painter::new();
+				let unit = width.get() / 160.;
+				for (x, y, w, h, radius, color) in [
+					(0., 0., 34., 80., 0., muted | 0x1c),
+					(34., 0., 126., 80., 0., foreground | 0x05),
+					(5., 23., 24., 10., 2., accent | 0x48),
+					(98., 20., 51., 13., 3., muted | 0x36),
+					(43., 60., 107., 15., 4., foreground | 0x18),
+					(135., 64., 8., 8., 3., accent | 0xff),
+					(9., 10., 18., 2., 1., muted | 0xff),
+					(9., 27., 16., 2., 1., foreground | 0xff),
+					(9., 40., 14., 2., 1., muted | 0xff),
+					(44., 9., 43., 2., 1., foreground | 0xff),
+					(104., 26., 34., 2., 1., foreground | 0xff),
+					(44., 40., 92., 2., 1., foreground | 0xff),
+					(44., 47., 66., 2., 1., muted | 0xff),
+					(48., 66., 47., 2., 1., muted | 0xff),
+				] {
+					let rect = Bounds::new(
+						point(px(x * unit), px(y * 34. / 80.)),
+						size(px(w * unit), px(h * 34. / 80.)),
+					);
+					painter = painter
+						.begin_path()
+						.fill_color(rgba(color))
+						.round_rect(rect, px(radius))
+						.fill();
+				}
+				painter
+			})
+			.w_full()
+			.h_full()
+			.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)),
+		)
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -236,8 +319,6 @@ pub(super) fn restore() {
 	let id = preference(THEME, None);
 	let index = PRESETS.iter().position(|p| Some(p.0) == id.as_deref()).unwrap_or(0);
 	global::<Theme>().set(Theme(index));
-	global::<Reduced>()
-		.set(Reduced(matches!(preference(REDUCE, None).as_deref(), Some("true" | "YES" | "1"))));
 	let mut fonts = preference(FONTS, None)
 		.and_then(|s| serde_json::from_str::<Fonts>(&s).ok())
 		.unwrap_or_default();
@@ -343,11 +424,11 @@ fn family_search(code: bool) -> AnyElement {
 			.on_change(move |s: &str| query.set(s.to_owned()))
 			.flex_1()
 			.px(px(8.))
-			.h(px(28.))
-			.rounded(px(6.))
+			.h(px(24.))
+			.rounded(px(5.))
 			.bg(rgba(super::tint()))
 			.text_color(rgb(ink()))
-			.text_size(px(12.5));
+			.text_size(px(11.5));
 		view()
 			.gap(px(6.))
 			.child(actions().child(field).child(action("Close", move || open.set(false))))
@@ -432,7 +513,7 @@ pub(super) fn panels() -> View {
 		crate::workspace::apply_panel_defaults(next.sidebar, next.dock);
 	};
 	group(
-		"Panel sizes",
+		"Panel layout",
 		dynamic(move || {
 			let sizes = current.get();
 			let mut rows = Vec::new();

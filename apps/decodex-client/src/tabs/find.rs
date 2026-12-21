@@ -105,11 +105,19 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 	menu_button()
 		.test_id("find-options")
 		.accessibility_label("Find options")
-		.size(px(24.))
+		.w(px(20.))
+		.h(px(24.))
 		.flex_none()
 		.items_center()
 		.justify_center()
-		.rounded(px(6.))
+		.rounded(px(5.))
+		.bg(move || {
+			if state.with(|s| s.options.case_sensitive || s.options.whole_word) {
+				rgba(crate::settings::accent_fill(0x24))
+			} else {
+				rgba(0)
+			}
+		})
 		.cursor_pointer()
 		.hover(|v| v.bg(super::hover()))
 		.focus_visible(|v| v.bg(super::hover()))
@@ -131,7 +139,10 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 				find.index = 0;
 			})
 		})
-		.child(icon("settings", 14., muted()))
+		.child(dynamic(move || {
+			let active = state.with(|s| s.options.case_sensitive || s.options.whole_word);
+			icon("settings", 14., if active { crate::settings::accent() } else { muted() })
+		}))
 }
 
 fn editor(state: Signal<Find>) -> impl IntoElement {
@@ -139,6 +150,10 @@ fn editor(state: Signal<Find>) -> impl IntoElement {
 	let focus = computed(move || state.with(|f| f.focus));
 	effect(move || {
 		focus.get();
+		if state.with_untracked(|s| s.target.is_none()) {
+			field.blur();
+			return;
+		}
 		spawn(async move {
 			next_frame().await;
 			field.focus();
@@ -167,6 +182,37 @@ fn editor(state: Signal<Find>) -> impl IntoElement {
 		})
 }
 
+fn navigation_button(client: Client, state: Signal<Find>, previous: bool) -> impl IntoElement {
+	let can_step = move || state.with(|f| f.count != 0);
+
+	control(if previous { "Previous match" } else { "Next match" })
+		.test_id(if previous { "find-previous" } else { "find-next" })
+		.size(px(24.))
+		.flex_none()
+		.disabled(move || !can_step())
+		.opacity(move || if can_step() { 1. } else { 0.4_f32 })
+		.on_press(move || step(client, previous))
+		.child(view().rotate(deg(if previous { 180. } else { 0. })).child(icon(
+			"chevron-down",
+			12.,
+			muted(),
+		)))
+}
+
+fn match_count(state: Signal<Find>) -> impl IntoElement {
+	let can_step = move || state.with(|f| f.count != 0);
+	text(move || state.with(Find::status))
+		.test_id("conversation-find-status")
+		.role(AccessibilityRole::Status)
+		.text_size(px(12.))
+		.text_color(move || rgb(if can_step() { ink() } else { muted() }))
+		.rounded(px(5.))
+		.px(px(4.))
+		.bg(move || if can_step() { rgba(crate::settings::accent_fill(0x24)) } else { rgba(0) })
+		.max_w(px(104.))
+		.truncate()
+}
+
 pub(super) fn panel(client: Client) -> impl IntoElement {
 	let state = global::<Find>();
 	let owner = computed(move || selection(client));
@@ -178,29 +224,19 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 	});
 	cleanup(move || state.set(Find::default()));
 	let showing = computed(move || active(client));
-	when(
-		move || showing.get(),
+	// Reserve the second row even if no older activity is available. A page response
+	// must not move the editor or the currently highlighted result.
+	let height =
+		crate::motion::extent(move || if showing.get() { 78. } else { 0. }, super::REVEAL_MS);
+	view().flex_none().w_full().h(move || px(height.get())).overflow_hidden().child(when(
+		move || showing.get() || height.get() > 0.,
 		move || {
-			let can_step = move || state.with(|f| f.count != 0);
-			let nav = move |previous| {
-				control(if previous { "Previous match" } else { "Next match" })
-					.test_id(if previous { "find-previous" } else { "find-next" })
-					.size(px(24.))
-					.flex_none()
-					.disabled(move || !can_step())
-					.opacity(move || if can_step() { 1. } else { 0.4_f32 })
-					.on_press(move || step(client, previous))
-					.child(view().rotate(deg(if previous { 180. } else { 0. })).child(icon(
-						"chevron-down",
-						12.,
-						muted(),
-					)))
-			};
 			let row = view()
+				.test_id("conversation-find-header")
 				.flex_row()
 				.items_center()
 				.w_full()
-				.gap(px(4.))
+				.gap(px(6.))
 				.on_key_down(move |e: &KeyEvent| match e.key.as_str() {
 					"Escape" => state.set(Find::default()),
 					"Enter" => step(client, e.modifiers.shift),
@@ -215,26 +251,34 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 						.h(px(32.))
 						.pl(px(9.))
 						.pr(px(4.))
-						.gap(px(4.))
+						.gap(px(6.))
 						.rounded(px(8.))
 						.border(px(1.))
-						.border_color(rgba(0x7b839849))
-						.bg(rgba(0x828fa411))
-						.focus_within(|v| v.border_color(rgba(0x6699ddaa)))
+						.border_color(rgba((muted() << 8) | 0x42))
+						.bg(rgba((ink() << 8) | 0x08))
+						.focus_within(|v| v.border_color(rgba(crate::settings::accent_fill(0x9e))))
 						.child(icon("activity-search", 14., muted()))
 						.child(editor(state))
 						.child(
-							text(move || state.with(Find::status))
-								.test_id("conversation-find-status")
-								.role(AccessibilityRole::Status)
-								.text_size(px(12.))
-								.text_color(rgb(muted()))
-								.max_w(px(104.))
-								.truncate(),
+							view()
+								.w(px(104.))
+								.h(px(20.))
+								.flex_none()
+								.flex_row()
+								.items_center()
+								.justify_end()
+								.child(match_count(state)),
 						)
-						.child(view().w(px(1.)).h(px(14.)).bg(rgba(0x7b839849)))
-						.child(nav(true))
-						.child(nav(false)),
+						.child(
+							view().flex_none().w(px(1.)).h(px(14.)).bg(rgba((muted() << 8) | 0x42)),
+						)
+						.child(
+							view()
+								.flex_none()
+								.flex_row()
+								.child(navigation_button(client, state, true))
+								.child(navigation_button(client, state, false)),
+						),
 				)
 				.child(options_menu(state))
 				.child(
@@ -245,28 +289,37 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 						.on_press(move || state.set(Find::default()))
 						.child(icon("close", 12., muted())),
 				);
-			view().w_full().flex_none().items_center().px(px(16.)).pt(px(6.)).pb(px(8.)).child(
-				view()
-					.test_id("conversation-find")
-					.w_full()
-					.max_w(px(880.))
-					.gap(px(4.))
-					.child(row)
-					.child(dynamic(move || {
-						let cursor =
-							client.timeline.with(|pages| pages.first()?.next_cursor.clone())?;
-						Some(
-							control("Search earlier activity")
-								.h(px(24.))
-								.px(px(6.))
-								.self_start()
-								.child(caption("Search earlier activity", 11.5, muted()))
-								.on_press(move || client.older(&cursor)),
-						)
-					})),
-			)
+			view()
+				.w_full()
+				.h(px(78.))
+				.flex_none()
+				.items_center()
+				.px(px(16.))
+				.pt(px(6.))
+				.pb(px(8.))
+				.child(
+					view()
+						.test_id("conversation-find")
+						.w_full()
+						.max_w(px(880.))
+						.gap(px(4.))
+						.child(row)
+						.child(view().h(px(28.)).justify_center().child(dynamic(move || {
+							let cursor =
+								client.timeline.with(|pages| pages.first()?.next_cursor.clone())?;
+							Some(
+								control("Search earlier activity")
+									.test_id("find-earlier")
+									.h(px(24.))
+									.px(px(6.))
+									.self_start()
+									.child(caption("Search earlier activity", 11.5, muted()))
+									.on_press(move || client.older(&cursor)),
+							)
+						}))),
+				)
 		},
-	)
+	))
 }
 
 #[cfg(test)]

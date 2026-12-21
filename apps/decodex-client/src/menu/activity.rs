@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use decodex_protocol::{AccountProfileDto, AccountProfileResult, EntityId};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, FontWeight, Interactive, ParentElement, Styled, View, px, rgb,
-	text, view,
+	rgba, text, view,
 };
 use time::{Date, Duration, format_description::well_known::Iso8601};
 
@@ -27,7 +27,7 @@ pub(crate) fn metrics(profile: &AccountProfileDto) -> View {
 	let mut activity = Activity::default();
 
 	activity.add(profile);
-	activity.render()
+	activity.render(false)
 }
 
 pub(super) struct Overview {
@@ -59,7 +59,7 @@ impl Overview {
 
 	pub(super) fn render(&mut self, state: &State) -> View {
 		self.refresh(state);
-		self.activity.render()
+		self.activity.render(true)
 	}
 }
 
@@ -133,37 +133,57 @@ impl Activity {
 		.collect()
 	}
 
-	fn render(&self) -> View {
-		let (ink, muted) = if crate::dark() { (0xf5f5f7, 0xb9bdc6) } else { (0x202126, 0x565d6a) };
+	fn render(&self, overview: bool) -> View {
 		let fields = self.fields();
-		let mut grid = view().w_full().flex_col().gap(px(4.));
-
-		for pair in fields.chunks(2) {
-			let row = view().flex_row().flex_wrap().gap_x(px(10.)).gap_y(px(4.)).children(
-				pair.iter().map(|(label, value)| {
-					view()
-						.flex_row()
-						.items_center()
-						.flex_grow(1.)
-						.gap(px(3.))
-						.justify_between()
-						.child(text(*label).text_size(px(9.8)).text_color(rgb(muted)))
-						.child(
-							text(value.clone())
-								.text_size(px(10.4))
-								.font_weight(FontWeight::MEDIUM)
-								.tabular_nums()
-								.text_color(rgb(ink)),
-						)
-				}),
-			);
-
-			grid = grid.child(row);
+		let fields = if overview {
+			["Total tokens", "Daily peak", "Streak", "Longest task"]
+				.map(|name| {
+					fields
+						.iter()
+						.find(|(key, _)| *key == name)
+						.cloned()
+						.unwrap_or_else(|| (name, "—".into()))
+				})
+				.to_vec()
+		} else {
+			fields
+		};
+		let (ink, muted) = if crate::dark() { (0xdee2ea, 0xa7b1c0) } else { (0x252c39, 0x556378) };
+		let mut grid =
+			view().w_full().flex_row().flex_wrap().justify_between().gap_x(px(12.)).gap_y(px(4.));
+		for offset in 0..fields.len().min(2) {
+			let cells = fields.iter().skip(offset).step_by(2).map(|(label, value)| {
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.gap(px(2.))
+					.label(format!("{label} ({value})"))
+					.child(
+						text(*label)
+							.flex_none()
+							.text_size(px(9.8))
+							.line_height(px(13.))
+							.text_color(rgb(muted)),
+					)
+					.child(
+						text(value.clone())
+							.flex_none()
+							.text_size(px(10.4))
+							.line_height(px(13.))
+							.font_weight(FontWeight::MEDIUM)
+							.tabular_nums()
+							.text_color(rgb(ink)),
+					)
+			});
+			grid = grid.child(view().flex_none().gap(px(4.)).children(cells));
 		}
+		let mut content =
+			view().w_full().px(px(if overview { 2. } else { 0. })).gap(px(4.)).child(grid);
 		if let Some((first, bars)) = self.bars() {
-			grid = grid.child(chart(first, bars));
+			content = content.child(chart(first, bars));
 		}
-		grid
+		content
 	}
 
 	fn bars(&self) -> Option<(Date, [u64; DAYS])> {
@@ -178,16 +198,33 @@ impl Activity {
 	}
 }
 
+pub(crate) fn empty_overview() -> View {
+	Activity::default().render(true).child(
+		view().h(px(0.5)).mt(px(2.)).bg(rgba(if crate::dark() { 0xffffff1f } else { 0x0000001f })),
+	)
+}
+
 fn chart(first: Date, bars: [u64; DAYS]) -> View {
 	let peak = bars.iter().copied().max().unwrap_or(0);
 	let total = bars.iter().copied().fold(0_u64, u64::saturating_add);
 	let last = first + Duration::days((DAYS - 1) as i64);
-	let (color, low, high) =
-		if crate::dark() { (0x8baaf7, 0.30, 0.65) } else { (0x6495ed, 0.36, 0.86) };
+	let color = super::menu_accent();
+	let (low, high) = if crate::dark() { (0.30, 0.65) } else { (0.36, 0.86) };
 
 	view()
 		.w_full()
 		.h(px(HEIGHT))
+		.flex_none()
+		.relative()
+		.child(
+			view()
+				.absolute()
+				.left(px(0.))
+				.bottom(px(0.))
+				.w_full()
+				.h(px(0.5))
+				.bg(rgba(if crate::dark() { 0xffffff16 } else { 0x0000001c })),
+		)
 		.flex_row()
 		.items_end()
 		.gap(px(1.5))

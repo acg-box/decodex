@@ -4,26 +4,19 @@ use std::{collections::HashSet, rc::Rc};
 use decodex_protocol::{
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentClient, EntityId, WireText,
 };
-use nsh_core::{
-	element::{LayoutAnimation, LayoutCurve, LayoutTransition},
-	prelude::{
-		Accessible, AnyElement, Element, FluentBuilder, Interactive, Memo, ParentElement,
-		ReadSignal, Signal, Styled, View, animate_layout, computed, deg, dynamic, each, px,
-		resource, rgb, rgba, signal, text, view, when,
-	},
+use nsh_core::prelude::{
+	AccessibilityState, Accessible, AnyElement, Element, FluentBuilder, Interactive, Memo,
+	ParentElement, ReadSignal, Signal, Styled, View, computed, deg, dynamic, each, px, resource,
+	rgb, rgba, signal, text, view, when,
 };
 
 use super::{
 	Client, caption, control, icon, ink, message, metrics,
 	model::{Body, Item, Key, Row},
-	motion_ms, muted, warning,
+	motion_ms, muted, reveal, warning,
 };
 
 pub(super) fn toggle(expanded: Signal<HashSet<Key>>, key: &Key) {
-	let duration = motion_ms();
-	if duration > 0. {
-		animate_layout(LayoutAnimation::all(LayoutTransition::new(LayoutCurve::EaseOut, duration)));
-	}
 	expanded.update(|keys| {
 		if !keys.remove(key) {
 			keys.insert(key.clone());
@@ -48,8 +41,10 @@ pub(super) fn group(
 	row: ReadSignal<Rc<Row>>,
 	expanded: Signal<HashSet<Key>>,
 	selected_hit: Memo<Option<Key>>,
+	track: super::Track,
 ) -> View {
 	let key = row.with_untracked(|r| r.key.clone());
+	let closing = track.fold(&key);
 	let tools = matches!(key, Key::Tools(..));
 	let open = computed(move || expanded.with(|keys| row.with(|r| keys.contains(&r.key))));
 	let steps = computed(move || {
@@ -70,16 +65,49 @@ pub(super) fn group(
 	};
 	let header = control("Process steps")
 		.label(move || format!("{} {}", if open.get() { "Hide" } else { "Show" }, label()))
+		.accessibility_state(move || AccessibilityState {
+			expanded: Some(open.get()),
+			..Default::default()
+		})
 		.h(px(20.))
-		.gap(px(5.))
-		.self_start()
+		.gap(px(6.))
+		.py(px(3.))
+		.text_color(move || rgb(muted()))
+		.hover(|s| s.text_color(rgb(ink())))
 		.on_press(move || toggle(expanded, &key))
 		.child(arrow(open))
-		.child(text(label).text_size(px(11.)).line_height(px(16.)).text_color(rgb(muted())))
-		.child(view().w(px(52.)).h(px(0.5)).ml(px(3.)).bg(rgba(0x8090ab44)));
-	view().min_w_0().gap(px(6.)).child(header).child(when(open, move || {
+		.child(text(label).text_size(px(11.)).line_height(px(14.)));
+	let header = view()
+		.w_full()
+		.min_w_0()
+		.h(px(20.))
+		.flex_row()
+		.items_center()
+		.gap(px(12.))
+		.child(header)
+		.child(
+			view()
+				.flex_1()
+				.min_w_0()
+				.max_w(px(160.))
+				.h(px(1.))
+				.bg_linear_to_r()
+				.gradient_from(move || rgb(ink()).alpha(0.17))
+				.gradient_to(move || rgb(ink()).alpha(0.)),
+		);
+	let header = if let Some(phase) = closing {
+		view()
+			.h(move || px(20. * phase.get()))
+			.opacity(move || phase.get())
+			.overflow_hidden()
+			.child(header.flex_none())
+	} else {
+		header
+	};
+	view().min_w_0().child(header).child(reveal::disclosure(open, closing, move || {
 		view()
 			.min_w_0()
+			.mt(px(6.))
 			.pl(px(15.))
 			.gap(px(6.))
 			.border_l(px(1.))
@@ -88,7 +116,7 @@ pub(super) fn group(
 				move || steps.get(),
 				|item: &Rc<Item>| item.key.clone(),
 				move |item, _| {
-					message(client, computed(move || item.get()), expanded, selected_hit)
+					message(client, computed(move || item.get()), expanded, selected_hit, track)
 				},
 			))
 	}))
@@ -156,7 +184,12 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let mut row = if !expandable {
 		view().flex_row().items_center()
 	} else {
-		control(label).on_press(move || toggle(expanded, &key))
+		control(label)
+			.accessibility_state(move || AccessibilityState {
+				expanded: Some(open.get()),
+				..Default::default()
+			})
+			.on_press(move || toggle(expanded, &key))
 	};
 	row = row
 		.w_full()
@@ -194,17 +227,21 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 		return row;
 	}
 	let detail = details.join("\n");
-	view().min_w_0().child(row.child(arrow(open))).child(when(open, move || {
-		view()
-			.ml(px(24.))
-			.mt(px(4.))
-			.p(px(9.))
-			.gap(px(6.))
-			.rounded(px(8.))
-			.bg(rgba(0x8090ab12))
-			.when(!detail.is_empty(), |body| body.child(output(detail.clone())))
-			.when_some(source.clone(), |body, source| body.child(read_output(client, source)))
-	}))
+	view().min_w_0().child(row.child(arrow(open))).child(reveal::disclosure(
+		open,
+		None,
+		move || {
+			view()
+				.ml(px(24.))
+				.mt(px(4.))
+				.p(px(9.))
+				.gap(px(6.))
+				.rounded(px(8.))
+				.bg(rgba(0x8090ab12))
+				.when(!detail.is_empty(), |body| body.child(output(detail.clone())))
+				.when_some(source.clone(), |body, source| body.child(read_output(client, source)))
+		},
+	))
 }
 
 fn output(value: String) -> View {

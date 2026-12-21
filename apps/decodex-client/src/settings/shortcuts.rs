@@ -197,27 +197,13 @@ fn stroke(event: &KeyEvent) -> Option<String> {
 }
 
 pub(super) fn panel() -> View {
-	let expanded = signal(false);
 	let recording = global::<Recording>();
 	cleanup(|| {
 		cancel();
 	});
 	group(
-		"Keyboard shortcuts",
-		view().child(dynamic(move || {
-			let open = expanded.get();
-			let header = row(
-				"Menu commands",
-				"Choose a shortcut to record a replacement.",
-				action(if open { "Hide" } else { "Show" }, move || {
-					cancel();
-					expanded.set(!open);
-				}),
-			);
-			let mut panel = view().child(header);
-			if !open {
-				return panel;
-			}
+		"Menu commands",
+		dynamic(move || {
 			let active = recording.get().0;
 			let mut rows = Vec::new();
 			for (default, _, title) in COMMANDS {
@@ -234,9 +220,8 @@ pub(super) fn panel() -> View {
 				);
 				rows.push(row(title, "", change).into_element());
 			}
-			panel = panel.child(divided(rows));
-			panel
-		})),
+			divided(rows)
+		}),
 	)
 }
 
@@ -292,7 +277,11 @@ fn recorder(default: &'static str, title: &'static str) -> View {
 						},
 				})
 				.child(
-					text(move || message.get()).text_color(rgb(super::ink())).text_size(px(12.5)),
+					text(move || message.get())
+						.text_color(rgb(super::ink()))
+						.text_size(px(11.5))
+						.line_height(px(18.))
+						.font_family(super::font_family),
 				),
 		)
 		.child(

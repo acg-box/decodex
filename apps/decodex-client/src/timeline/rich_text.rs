@@ -62,7 +62,10 @@ fn reply(
 		.markdown(markdown.into_reactive())
 		.options(mode.into_reactive())
 		.selectable(true)
-		.classes(TextViewClasses {
+		.classes(move || TextViewClasses {
+			// NSH also binds a reactive system foreground on the text view. Resolve
+			// the app's ink at the class layer so it wins on appearance changes.
+			root: Some(format!("text-[#{:06x}]", ink()).into()),
 			// The column has a 14 pt gap. Allow 24 pt above a heading and 8 pt below.
 			heading: Some("mt-[10px] first:mt-0 -mb-[6px] last:mb-0".into()),
 			..Default::default()
@@ -188,6 +191,9 @@ fn typography() -> TextViewParts {
 		.part(Part::Heading3, |s| s.text_size(px(14.)))
 		.part(Part::Strong, |s| s.font_weight(FontWeight::MEDIUM))
 		.part(Part::Link, |s| s.text_color(rgb(accent())).no_underline().cursor_pointer())
+		.part(Part::List, |s| s.gap(px(3.)))
+		.part(Part::ListItem, |s| s.ps(px(14.)))
+		.part(Part::OrderedList, |s| s.ps(px(6.)))
 		.part(Part::ListMarker, |s| s.text_color(rgb(muted())).line_height(px(20.)))
 		.part(Part::Blockquote, |s| {
 			s.ps(px(13.))

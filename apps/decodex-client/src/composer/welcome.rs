@@ -10,7 +10,8 @@ use nsh_core::{
 	file_dialog::OpenDialog,
 	prelude::{
 		AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, ParentElement,
-		Styled, View, dynamic, pick_paths, px, rgb, scroll, signal, spawn, text, view, when,
+		Styled, View, dynamic, pick_paths, px, request_animation_frame, rgb, scroll, signal, spawn,
+		text, view, when,
 	},
 };
 
@@ -68,12 +69,21 @@ fn verified_empty(history: Option<&AgentHistoryResult>) -> bool {
 }
 
 pub(super) fn placeholder(client: Client) -> String {
-	if empty(client) { QUOTE.clone() } else { "Message".into() }
+	if client.draft.with(String::is_empty) && client.alert.with(Option::is_none) && empty(client) {
+		QUOTE.clone()
+	} else {
+		"Message".into()
+	}
 }
 
 pub(crate) fn welcome(client: Client) -> impl IntoElement {
+	let arrived = signal(crate::settings::reduced_motion());
+	let opacity =
+		crate::motion::extent(move || if arrived.get() { 1. } else { 0. }, super::TRANSITION);
+	request_animation_frame(move |_| arrived.set(true));
 	view()
 		.test_id("conversation-start")
+		.opacity(opacity)
 		.flex_1()
 		.w_full()
 		.items_center()
@@ -92,7 +102,7 @@ pub(crate) fn welcome(client: Client) -> impl IntoElement {
 			.test_id("conversation-start-heading")
 			.role(AccessibilityRole::Header)
 			.text_size(px(20.))
-			.text_color(rgb(ink())),
+			.text_color(|| rgb(ink())),
 		)
 		.child(when(
 			move || client.selected.get().is_none(),
@@ -117,7 +127,7 @@ pub(crate) fn welcome(client: Client) -> impl IntoElement {
 									.max_w(px(160.))
 									.truncate()
 									.text_size(px(12.5))
-									.text_color(rgb(ink())),
+									.text_color(|| rgb(ink())),
 							)
 							.child(icon("chevron-down", 12., ink())),
 					))
@@ -165,7 +175,10 @@ fn folder_controls(client: Client) -> View {
 				.on_press(move || choose_folder(client, Choice::Draft))
 				.child(icon("navigation-folder", 13., muted()))
 				.child(
-					text(label.to_owned()).text_size(px(12.)).text_color(rgb(muted())).truncate(),
+					text(label.to_owned())
+						.text_size(px(12.))
+						.text_color(|| rgb(muted()))
+						.truncate(),
 				),
 		)
 		.when(custom.is_some(), |controls| {
@@ -176,7 +189,7 @@ fn folder_controls(client: Client) -> View {
 					.h(px(28.))
 					.px(px(6.))
 					.on_press(move || client.composer.cwd.set(None))
-					.child(text(reset).text_size(px(12.)).text_color(rgb(ink()))),
+					.child(text(reset).text_size(px(12.)).text_color(|| rgb(ink()))),
 			)
 		})
 }
@@ -257,7 +270,7 @@ pub(super) fn notice(client: Client) -> View {
 			.child(
 				text("Working folder is unavailable. Restore it to continue.")
 					.text_size(px(12.5))
-					.text_color(rgb(ink())),
+					.text_color(|| rgb(ink())),
 			)
 			.child(
 				button("Choose working folder")
@@ -276,7 +289,7 @@ pub(super) fn notice(client: Client) -> View {
 		notice.child(
 			text("Restore this archived conversation to send a message.")
 				.text_size(px(12.5))
-				.text_color(rgb(ink())),
+				.text_color(|| rgb(ink())),
 		)
 	}
 }
@@ -296,7 +309,7 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 				.placeholder("Search projects")
 				.auto_focus(true)
 				.text_size(px(12.5))
-				.text_color(rgb(ink()))
+				.text_color(|| rgb(ink()))
 				.px(px(8.))
 				.h(px(28.))
 				.value(query)
@@ -333,14 +346,14 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 											.text_size(px(12.))
 											.line_height(px(16.))
 											.truncate()
-											.text_color(rgb(ink())),
+											.text_color(|| rgb(ink())),
 									)
 									.child(
 										text(project.directory.clone())
 											.text_size(px(11.))
 											.line_height(px(14.))
 											.truncate()
-											.text_color(rgb(muted())),
+											.text_color(|| rgb(muted())),
 									),
 							)
 							.when(checked, |item| item.child(icon("confirm", 12., ink()))),
@@ -349,7 +362,7 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 			}
 			list.when(!any && !filter.is_empty(), |list| {
 				list.child(
-					text("No matching projects.").text_size(px(12.)).text_color(rgb(muted())),
+					text("No matching projects.").text_size(px(12.)).text_color(|| rgb(muted())),
 				)
 			})
 		})))
@@ -361,7 +374,7 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 				.gap(px(8.))
 				.on_press(move || choose_folder(client, Choice::Project))
 				.child(icon("plus", 16., ink()))
-				.child(text("Add project…").text_size(px(12.)).text_color(rgb(ink())).flex_1()),
+				.child(text("Add project…").text_size(px(12.)).text_color(|| rgb(ink())).flex_1()),
 		)
 }
 

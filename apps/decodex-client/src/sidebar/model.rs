@@ -41,18 +41,27 @@ impl Chat {
 			assignment,
 			project: None,
 			updated: w.updated_at_micros,
-			status: match w.dispatch_state {
-				Dispatch::Running => "Running",
-				Dispatch::Dispatching => "Starting",
-				Dispatch::Unknown => "Needs attention",
-				Dispatch::Idle => match w.status {
-					Status::UserDecision => "Needs you",
-					Status::Wait => "Waiting",
-					Status::Resolved => "Resolved",
-					Status::FollowUp => "Follow-up",
-					Status::Open => "Open",
-				},
-			},
+			status: s
+				.pending_events
+				.iter()
+				.filter(|event| event.work_item_id == w.id)
+				.find_map(|event| match event.event_kind.as_str() {
+					"permission_pending" => Some("Permission needed"),
+					"user_input_pending" | "server_request_pending" => Some("Answer needed"),
+					_ => None,
+				})
+				.unwrap_or(match w.dispatch_state {
+					Dispatch::Running => "Running",
+					Dispatch::Dispatching => "Starting",
+					Dispatch::Unknown => "Needs attention",
+					Dispatch::Idle => match w.status {
+						Status::UserDecision => "Needs you",
+						Status::Wait => "Waiting",
+						Status::Resolved => "Resolved",
+						Status::FollowUp => "Follow-up",
+						Status::Open => "Open",
+					},
+				}),
 			idle: w.active_turn_id.is_none() && w.dispatch_state == Dispatch::Idle,
 			external: false,
 		}
@@ -118,7 +127,13 @@ pub(super) fn conversations(s: &AgentSnapshotDto) -> Vec<Chat> {
 			}
 			let mut row = Chat::saved(s, w, name);
 			row.project = projects.get(&w.id).copied().cloned();
-			if row.idle && w.status != Status::Resolved && blocked.contains(&w.id) {
+			if row.idle
+				&& !matches!(
+					row.status,
+					"Permission needed" | "Answer needed" | "Needs you" | "Resolved"
+				)
+				&& blocked.contains(&w.id)
+			{
 				row.status = "Blocked";
 			}
 			Some(row)
@@ -172,8 +187,8 @@ pub(super) fn relative_time(micros: i64, now: i64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-	use decodex_protocol::{ProjectDto, work::Agent};
+pub(super) mod tests {
+	use decodex_protocol::{AgentPendingEventDto, ProjectDto, work::Agent};
 
 	use super::{
 		AgentSnapshotDto, AgentWorkItemDto, AgentWorkKindDto, Chat, Dispatch, Status,
@@ -196,7 +211,7 @@ mod tests {
 		}
 	}
 
-	fn fixture() -> AgentSnapshotDto {
+	pub(in crate::sidebar) fn fixture() -> AgentSnapshotDto {
 		let mut snapshot = AgentSnapshotDto {
 			assistant: Default::default(),
 			agents: Default::default(),
@@ -266,6 +281,26 @@ mod tests {
 		assert_eq!(chats[1].project.as_deref(), Some("meeting"));
 		assert_eq!(chats[1].title, "Venue options");
 		assert_eq!(chats[1].assignment.as_deref(), Some("Planner — Find room for 80 people"));
+	}
+
+	#[test]
+	fn an_open_request_takes_priority_over_running_dots() {
+		let mut s = fixture();
+		s.work_items[2].dispatch_state = Dispatch::Running;
+		s.pending_events.push(AgentPendingEventDto {
+			id: 1,
+			source_event_id: "request".into(),
+			work_item_id: "venue".into(),
+			event_kind: "permission_pending".into(),
+			created_at_micros: 1,
+			delivery_claimed: true,
+		});
+		let status = |s: &AgentSnapshotDto| Chat::saved(s, &s.work_items[2], None).status;
+		assert_eq!(status(&s), "Permission needed");
+		s.pending_events[0].event_kind = "user_input_pending".into();
+		assert_eq!(status(&s), "Answer needed");
+		s.pending_events.clear();
+		assert_eq!(status(&s), "Running");
 	}
 
 	#[test]

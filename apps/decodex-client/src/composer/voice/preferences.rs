@@ -11,10 +11,10 @@ use nsh_core::{
 	element::input,
 	platform::Lifecycle,
 	prelude::{
-		AccessibilityRole, Accessible, Align, Interactive, IntoElement, IntoReactive, Owner,
-		ParentElement, Placement, SharedString, Signal, Styled, Text, View, computed, dynamic,
-		lifecycle, px, relative, rgb, rgba, scroll, signal, spawn, text, timer, untracked, view,
-		when,
+		AccessibilityRole, Accessible, Align, ComponentBuilder, Interactive, IntoElement,
+		IntoReactive, Owner, ParentElement, Placement, SharedString, Signal, Styled, Text, View,
+		computed, dynamic, lifecycle, px, relative, rgb, rgba, scroll, signal, spawn, text, timer,
+		untracked, view, when,
 	},
 };
 
@@ -26,7 +26,7 @@ use crate::{
 	Client,
 	composer::{accent, button, glass, ink, muted, row},
 	icon,
-	settings::preference,
+	settings::{self, preference},
 };
 
 const INPUT: &str = "DecodexMicrophoneInput";
@@ -41,19 +41,6 @@ fn device_label(input: &str) -> &str {
 
 fn note(value: impl IntoReactive<SharedString>) -> Text {
 	text(value).text_size(px(11.5)).line_height(px(16.5)).text_color(rgb(muted()))
-}
-
-fn line() -> View {
-	view().w_full().min_h(px(40.)).py(px(7.)).flex_row().flex_wrap().items_center().gap(px(6.))
-}
-
-fn label(title: &'static str, detail: impl IntoReactive<SharedString>) -> View {
-	view()
-		.flex_1()
-		.min_w(px(110.))
-		.gap(px(2.))
-		.child(text(title).text_size(px(12.5)).line_height(px(18.)).text_color(rgb(ink())))
-		.child(note(detail))
 }
 
 fn action(title: impl Into<String>, press: impl Fn() + 'static) -> View {
@@ -170,17 +157,21 @@ fn microphone_picker(test: Test) -> impl IntoElement {
 			button("Microphone")
 				.test_id("settings-microphone-picker")
 				.w(px(190.))
-				.h(px(28.))
-				.px(px(9.))
+				.h(px(24.))
+				.px(px(8.))
 				.gap(px(8.))
-				.bg(rgba(0x8087971c))
+				.rounded(px(5.))
+				.border(px(0.5))
+				.border_color(|| rgba(settings::tint()))
+				.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0xffffff80 }))
 				.label(move || format!("Microphone: {}", active_input()))
 				.child(
 					text(active_input)
 						.flex_1()
 						.truncate()
-						.text_size(px(12.5))
-						.text_color(rgb(ink())),
+						.text_size(px(11.5))
+						.line_height(px(18.))
+						.text_color(|| rgb(ink())),
 				)
 				.child(icon("chevron-down", 10., muted())),
 		)
@@ -216,73 +207,68 @@ pub(crate) fn preferences(client: Client) -> impl IntoElement {
 		level: signal(None),
 		notice: signal(None),
 	};
-	let identity = computed(move || target(client));
 	let testing = move || test.session.get().is_some();
 	let listening = computed(move || test.level.get().is_some());
-	view()
-		.child(
-			line()
-				.child(label("Microphone", "Used for dictation and live voice."))
-				.child(microphone_picker(test)),
-		)
-		.child(
-			line()
-				.border_t(px(0.5))
-				.border_color(rgba(0x80879733))
-				.child(label("Input level", move || {
-					if listening.get() {
-						"Speak to check the input level."
-					} else if testing() {
-						"Starting microphone…"
-					} else {
-						"Check the selected microphone on this Mac."
-					}
-				}))
+	let input_level = dynamic(move || {
+		let detail = if listening.get() {
+			"Speak to check the input level."
+		} else if testing() {
+			"Starting microphone…"
+		} else {
+			"Check the selected microphone on this Mac."
+		};
+		settings::row(
+			"Input level",
+			detail,
+			view()
+				.w(px(190.))
+				.flex_row()
+				.items_center()
+				.gap(px(8.))
 				.child(
 					view()
-						.w(px(190.))
-						.flex_row()
-						.items_center()
-						.gap(px(8.))
-						.child(
-							view()
-								.test_id("settings-microphone-level")
-								.role(AccessibilityRole::Progressbar)
-								.label(move || {
-									format!(
-										"Microphone input level: {}%",
-										test.level.get().unwrap_or_default()
-									)
-								})
-								.flex_1()
-								.h(px(5.))
-								.rounded_full()
-								.bg(rgba(0x80879733))
-								.child(view().rounded_full().h_full().bg(rgb(accent())).w(
-									move || {
-										relative(
-											f32::from(test.level.get().unwrap_or_default()) / 100.,
-										)
-									},
-								)),
-						)
-						.child(dynamic(move || {
-							action(
-								if testing() { "Stop test" } else { "Test microphone" },
-								move || test.toggle(client),
+						.test_id("settings-microphone-level")
+						.role(AccessibilityRole::Progressbar)
+						.label(move || {
+							format!(
+								"Microphone input level: {}%",
+								test.level.get().unwrap_or_default()
 							)
-							.test_id("settings-microphone-test")
-							.w(px(110.))
+						})
+						.flex_1()
+						.h(px(5.))
+						.rounded_full()
+						.bg(rgba(0x80879733))
+						.child(view().rounded_full().h_full().bg(|| rgb(accent())).w(move || {
+							relative(f32::from(test.level.get().unwrap_or_default()) / 100.)
 						})),
+				)
+				.child(
+					settings::action(
+						if testing() { "Stop test" } else { "Test microphone" },
+						move || test.toggle(client),
+					)
+					.test_id("settings-microphone-test")
+					.w(px(110.)),
 				),
 		)
-		.child(dynamic(move || {
-			view().children(test.notice.get().map(|message| note(message).pb(px(8.))))
-		}))
-		.child(dynamic(move || {
-			let Some(target) = identity.get() else { return view() };
-			untracked(move || voice_settings(client, target))
-		}))
+	});
+	settings::divided(vec![
+		settings::row("Microphone", "Used for dictation and live voice.", microphone_picker(test))
+			.into_element(),
+		view()
+			.child(input_level)
+			.child(dynamic(move || test.notice.get().map(|message| note(message).pb(px(8.)))))
+			.into_element(),
+	])
+}
+
+pub(crate) fn account_preferences(client: Client) -> impl IntoElement {
+	let identity = computed(move || target(client));
+	dynamic(move || {
+		let account = identity.get()?;
+		Some(untracked(move || voice_settings(client, account)))
+	})
 }
 
 #[derive(Clone, PartialEq)]
