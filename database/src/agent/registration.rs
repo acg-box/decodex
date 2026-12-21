@@ -42,8 +42,6 @@ impl SqliteStore {
 				let work = works::owner(&tx, &scope.work_id, &agent, &scope.requirements_id)?;
 
 				works::active(&work)?;
-
-				if work.user_hold { return Err(DatabaseError::Conflict.into()); }
 			}
 
 			let target: String = tx.query_row("SELECT w.id FROM agent_managed_conversations m JOIN agent_work_items w ON w.id=m.conversation_id WHERE m.agent_id=?1 AND w.codex_thread_id=?2",rusqlite::params![agent,thread_id],|r|r.get(0)).optional().map_err(crate::error::sqlite_error)?.ok_or(DatabaseError::Conflict)?;

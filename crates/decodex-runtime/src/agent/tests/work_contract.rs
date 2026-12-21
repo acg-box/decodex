@@ -125,7 +125,6 @@ async fn first_user_message_can_start_work_and_closed_work_does_not_reactivate_i
 			state: WorkState::Cancelled,
 			reason: Some("No longer required".into()),
 			resume_condition: None,
-			user_hold: false,
 		},
 	)
 	.await

@@ -104,7 +104,7 @@ fn contents(client: Client, work: &Work, portfolio: &WorkPortfolio) -> View {
 			.disabled(move || client.busy.get()),
 		);
 		page = page.child(note(
-			"Pausing blocks new contributions and completion. Running actions continue.",
+			"Pausing stops new assignments and completion. Running actions can still return results.",
 		));
 	}
 	page = page.child(controls).child(usage::recorded(client, work));
@@ -198,13 +198,10 @@ fn hold_action(work: &Work) -> Option<AgentActionDto> {
 	let pause = !work.user_hold;
 	Some(AgentActionDto::ManageWork {
 		agent_id: EntityId::new(&work.owner_agent_id).ok()?,
-		command: WorkCommand::SetState {
+		command: WorkCommand::SetHold {
 			work_id: work.id.clone(),
 			expected_requirements: work.requirements.id.clone(),
-			state: if pause { WorkState::Blocked } else { WorkState::Open },
-			reason: pause.then(|| "User paused this Work".into()),
-			resume_condition: pause.then(|| "Explicit user release".into()),
-			user_hold: pause,
+			held: pause,
 		},
 	})
 }
@@ -359,7 +356,7 @@ mod tests {
 		};
 		let Some(AgentActionDto::ManageWork {
 			agent_id,
-			command: WorkCommand::SetState { work_id, expected_requirements, state, user_hold, .. },
+			command: WorkCommand::SetHold { work_id, expected_requirements, held },
 		}) = hold_action(&work)
 		else {
 			panic!("expected a user hold")
@@ -367,14 +364,13 @@ mod tests {
 		assert_eq!(agent_id.as_str(), "organizer");
 		assert_eq!(work_id, "venue");
 		assert_eq!(expected_requirements, "capacity-80");
-		assert_eq!(state, WorkState::Blocked);
-		assert!(user_hold);
+		assert!(held);
 		work.user_hold = true;
 		work.state = WorkState::Blocked;
 		assert!(matches!(
 			hold_action(&work),
 			Some(AgentActionDto::ManageWork {
-				command: WorkCommand::SetState { state: WorkState::Open, user_hold: false, .. },
+				command: WorkCommand::SetHold { held: false, .. },
 				..
 			})
 		));

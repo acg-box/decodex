@@ -56,6 +56,21 @@ pub(super) fn apply(
 		},
 		WorkCommand::Revise { work_id, expected_requirements, requirements: r } =>
 			revise(c, actor, work_id, expected_requirements, r, user),
+		WorkCommand::SetHold { work_id, expected_requirements, held } => {
+			if !user {
+				return Err(works::invalid("Only the user can pause or release Work"));
+			}
+			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
+			if !matches!(w.state, WorkState::Open | WorkState::Blocked) || w.user_hold == held {
+				return Err(works::conflict());
+			}
+			c.execute(
+				"UPDATE works SET user_hold=?2 WHERE id=?1",
+				rusqlite::params![work_id, held],
+			)
+			.map_err(crate::error::sqlite_error)?;
+			Ok(())
+		},
 		command @ WorkCommand::SetState { .. } => set_state(c, actor, command, user),
 		WorkCommand::AddMaterial { material } => add_material(c, actor, material),
 		WorkCommand::RecordResult { result } => record_result(c, actor, result),
@@ -151,7 +166,7 @@ fn revise(
 	works::requirements(c, &work_id, &r)?;
 
 	c.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Requirements changed before admission; owner must issue a current instruction',disposed_at_micros=max(created_at_micros,?2) WHERE disposition IS NULL AND delivered_turn_id IS NULL AND id IN(SELECT i.event_id FROM collaboration_instructions i JOIN collaboration_requests q ON q.id=i.request_id WHERE q.work_id=?1)",rusqlite::params![work_id,crate::unix_micros()?]).map_err(error::sqlite_error)?;
-	c.execute("UPDATE works SET requirements_id=?2,state=CASE WHEN user_hold=1 THEN 'blocked' ELSE 'open' END,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(error::sqlite_error)?;
+	c.execute("UPDATE works SET requirements_id=?2,state='open',reason=NULL,resume_condition=NULL,assessment_json=NULL WHERE id=?1",rusqlite::params![work_id,r.id]).map_err(error::sqlite_error)?;
 
 	Ok(())
 }
@@ -162,14 +177,8 @@ fn set_state(
 	command: WorkCommand,
 	user: bool,
 ) -> Result<(), StoreError> {
-	let WorkCommand::SetState {
-		work_id,
-		expected_requirements,
-		state,
-		reason,
-		resume_condition,
-		user_hold,
-	} = command
+	let WorkCommand::SetState { work_id, expected_requirements, state, reason, resume_condition } =
+		command
 	else {
 		return Err(works::invalid("expected state change"));
 	};
@@ -183,8 +192,11 @@ fn set_state(
 			"completion needs an assessment; reopening needs authorized requirements",
 		));
 	}
-	if (w.user_hold && !user) || (user_hold && !user) {
+	if w.user_hold && !(user && state == WorkState::Cancelled) {
 		return Err(works::invalid("a user hold requires explicit user release"));
+	}
+	if state == WorkState::Open && (reason.is_some() || resume_condition.is_some()) {
+		return Err(works::invalid("Open Work cannot have a blocker"));
 	}
 	if state == WorkState::Blocked {
 		works::text(reason.as_deref().unwrap_or_default(), 4_096)?;
@@ -196,8 +208,8 @@ fn set_state(
 	}
 
 	c.execute(
-		"UPDATE works SET state=?2,reason=?3,resume_condition=?4,user_hold=?5 WHERE id=?1",
-		rusqlite::params![work_id, works::state_name(state), reason, resume_condition, user_hold],
+		"UPDATE works SET state=?2,reason=?3,resume_condition=?4,user_hold=0 WHERE id=?1",
+		rusqlite::params![work_id, works::state_name(state), reason, resume_condition],
 	)
 	.map_err(error::sqlite_error)?;
 

@@ -14,6 +14,7 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 		WorkCommand::Create { .. }
 			| WorkCommand::Revise { .. }
 			| WorkCommand::SetState { .. }
+			| WorkCommand::SetHold { .. }
 			| WorkCommand::AddMaterial { .. }
 			| WorkCommand::ReuseResult { .. }
 	)

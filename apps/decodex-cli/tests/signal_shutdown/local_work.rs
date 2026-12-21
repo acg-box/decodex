@@ -56,10 +56,15 @@ fn local_work_survives_restart_without_a_model_or_account() {
 		save("create", create.clone());
 		save("create", create);
 		save(
-			"pause",
+			"block",
 			json!({"operation":"set_state","work_id":"field-trip",
-            "expected_requirements":"r1","state":"blocked","user_hold":true,
+            "expected_requirements":"r1","state":"blocked",
             "reason":"The head count changed.","resume_condition":"Confirm the new capacity."}),
+		);
+		save(
+			"pause",
+			json!({"operation":"set_hold","work_id":"field-trip",
+            "expected_requirements":"r1","held":true}),
 		);
 	});
 	assert!(!socket.exists());
@@ -73,9 +78,10 @@ fn local_work_survives_restart_without_a_model_or_account() {
 		assert!(!agent(&home, &["status"]).to_string().contains("Check field trip capacity"));
 		save(
 			"resume",
-			json!({"operation":"set_state","work_id":"field-trip",
-            "expected_requirements":"r1","state":"open","user_hold":false}),
+			json!({"operation":"set_hold","work_id":"field-trip","expected_requirements":"r1","held":false}),
 		);
+		let blocked = agent(&home, &["work", "--filter", "blocked"]);
+		assert_eq!(blocked["works"][0]["resume_condition"], "Confirm the new capacity.");
 		assert_eq!(agent(&home, &["work", "--filter", "paused"])["works"], json!([]));
 	});
 	assert!(!socket.exists());

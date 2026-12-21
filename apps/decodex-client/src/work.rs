@@ -246,7 +246,7 @@ fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
 
 fn state(work: &Work) -> &'static str {
 	match work.state {
-		WorkState::Blocked if work.user_hold => "Paused",
+		WorkState::Open | WorkState::Blocked if work.user_hold => "Paused",
 		WorkState::Blocked => "Blocked",
 		WorkState::Open => "Open",
 		WorkState::Completed => "Completed",

@@ -520,7 +520,6 @@ async fn busy_request_and_lost_ack_survive_restart_without_false_acceptance() {
 			state: WorkState::Cancelled,
 			reason: Some("User cancelled venue research".into()),
 			resume_condition: None,
-			user_hold: false,
 		},
 	)
 	.await;
@@ -592,13 +591,10 @@ async fn user_holds_and_scoped_materials_do_not_grant_private_history() {
 		&store,
 		"sage",
 		"hold",
-		WorkCommand::SetState {
+		WorkCommand::SetHold {
 			work_id: "venue".into(),
 			expected_requirements: "r1".into(),
-			state: WorkState::Blocked,
-			reason: Some("User paused".into()),
-			resume_condition: Some("Explicit user release".into()),
-			user_hold: true,
+			held: true,
 		},
 	)
 	.await;
@@ -615,7 +611,6 @@ async fn user_holds_and_scoped_materials_do_not_grant_private_history() {
 					state: WorkState::Open,
 					reason: None,
 					resume_condition: None,
-					user_hold: false
 				},
 				false
 			)
@@ -902,14 +897,24 @@ async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
 	apply(
 		&store,
 		"sage",
-		"hold",
+		"block",
 		WorkCommand::SetState {
 			work_id: "z-festival".into(),
 			expected_requirements: "r1".into(),
 			state: WorkState::Blocked,
 			reason: Some("The city moved the date.".into()),
 			resume_condition: Some("Confirm the new venue.".into()),
-			user_hold: true,
+		},
+	)
+	.await;
+	apply(
+		&store,
+		"sage",
+		"hold",
+		WorkCommand::SetHold {
+			work_id: "z-festival".into(),
+			expected_requirements: "r1".into(),
+			held: true,
 		},
 	)
 	.await;
@@ -1004,4 +1009,135 @@ async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruct
 	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
 	assert_eq!(owner.collaborations.len(), 2);
 	assert_eq!(owner.materials.len(), 1);
+}
+
+#[tokio::test]
+async fn pausing_a_selected_assignment_fences_dispatch_and_keeps_the_external_blocker() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "start", WorkCommand::Assign { work: work("venue", "sage") }).await;
+	let pending = || store.list_agent_wake_events("sage".into(), 10);
+	let id = pending().await.unwrap()[0].id;
+	let hold = |held| WorkCommand::SetHold {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		held,
+	};
+	apply(&store, "sage", "pause", hold(true)).await;
+	assert!(pending().await.unwrap().is_empty());
+	assert!(store.begin_agent_dispatch_with_events("sage".into(), vec![id]).await.is_err());
+	assert!(
+		store
+			.apply_work_command("sage".into(), "agent-release".into(), hold(false), false)
+			.await
+			.is_err()
+	);
+	// An in-flight receipt can return during a pause. It cannot complete the Work.
+	apply(
+		&store,
+		"sage",
+		"returned",
+		WorkCommand::RecordResult { result: result("booking", "venue", "r1", "sage", None) },
+	)
+	.await;
+	assert_eq!(
+		store.work_page(WorkQuery::default()).await.unwrap().works[0].next,
+		WorkNext::Paused
+	);
+	assert!(
+		store
+			.apply_work_command(
+				"sage".into(),
+				"new-result".into(),
+				WorkCommand::Complete {
+					work_id: "venue".into(),
+					expected_requirements: "r1".into(),
+					assessment: assessment("r1", &["booking"]),
+				},
+				true
+			)
+			.await
+			.is_err()
+	);
+	apply(&store, "sage", "resume", hold(false)).await;
+	assert_eq!(pending().await.unwrap()[0].id, id);
+	apply(
+		&store,
+		"sage",
+		"block",
+		WorkCommand::SetState {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			state: WorkState::Blocked,
+			reason: Some("Venue limit is 60".into()),
+			resume_condition: Some("Confirm seats for 80".into()),
+		},
+	)
+	.await;
+	apply(&store, "sage", "pause-blocked", hold(true)).await;
+	apply(&store, "sage", "release-blocked", hold(false)).await;
+	let current = store.work_page(WorkQuery::default()).await.unwrap().works.remove(0);
+	assert_eq!(current.next, WorkNext::Blocked);
+	assert_eq!(current.reason.as_deref(), Some("Venue limit is 60"));
+	assert_eq!(current.resume_condition.as_deref(), Some("Confirm seats for 80"));
+	assert!(pending().await.unwrap().is_empty());
+	apply(
+		&store,
+		"sage",
+		"revise",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: requirements("r2"),
+		},
+	)
+	.await;
+	assert!(pending().await.unwrap().is_empty());
+	assert!(
+		store
+			.apply_work_command("sage".into(), "stale-hold".into(), hold(true), true)
+			.await
+			.is_err()
+	);
+	let revised = store.work_page(WorkQuery::default()).await.unwrap().works.remove(0);
+	assert_eq!(revised.next, WorkNext::Ready);
+	assert!(revised.reason.is_none() && revised.resume_condition.is_none());
+}
+
+#[tokio::test]
+async fn a_late_collaboration_receipt_stays_visible_without_waking_a_paused_owner() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(&store, "sage", "request", transport_request()).await;
+	let pending = |id: &str| store.list_agent_wake_events(id.to_owned(), 10);
+	let id = pending("iris").await.unwrap()[0].id;
+	let hold = |held| WorkCommand::SetHold {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		held,
+	};
+	apply(&store, "sage", "pause", hold(true)).await;
+	assert!(pending("iris").await.unwrap().is_empty());
+	assert!(store.begin_agent_dispatch_with_events("iris".into(), vec![id]).await.is_err());
+	apply(&store, "sage", "resume", hold(false)).await;
+	store.begin_agent_dispatch_with_events("iris".into(), vec![id]).await.unwrap();
+	store.reconcile_agent_dispatch("iris".into(), "routes-turn".into()).await.unwrap();
+	apply(&store, "sage", "pause-again", hold(true)).await;
+	apply(
+		&store,
+		"iris",
+		"returned",
+		WorkCommand::RecordResult { result: result("routes", "venue", "r1", "iris", Some("i1")) },
+	)
+	.await;
+	assert!(pending("sage").await.unwrap().is_empty());
+	assert_eq!(store.work_result("venue".into(), "routes".into()).await.unwrap().id, "routes");
+	apply(&store, "sage", "release", hold(false)).await;
+	let events = pending("sage").await.unwrap();
+	assert_eq!(events.len(), 1);
+	apply(&store, "sage", "pause-owner", hold(true)).await;
+	assert!(
+		store.begin_agent_dispatch_with_events("sage".into(), vec![events[0].id]).await.is_err()
+	);
 }

@@ -390,6 +390,16 @@ pub enum WorkCommand {
 		/// New immutable authorized requirements revision.
 		requirements: WorkRequirements,
 	},
+	/// Pause or release Work without changing its independent business state. Only the user can do
+	/// this.
+	SetHold {
+		/// Exact existing Work identity.
+		work_id: String,
+		/// Reject an action on superseded requirements.
+		expected_requirements: String,
+		/// Preserve the blocker and its release condition while paused.
+		held: bool,
+	},
 	/// Set a blocker, cancel, or resume an authorized current Work.
 	SetState {
 		/// Exact existing Work identity.
@@ -398,12 +408,10 @@ pub enum WorkCommand {
 		expected_requirements: String,
 		/// Requested business state; completion uses an assessment.
 		state: WorkState,
-		/// Concrete blocker, hold or cancellation explanation.
+		/// Concrete blocker or cancellation explanation.
 		reason: Option<String>,
-		/// Condition or explicit user release needed to continue.
+		/// Condition needed to clear a blocker.
 		resume_condition: Option<String>,
-		/// An explicit user hold, which only the user can release.
-		user_hold: bool,
 	},
 	/// Add one authorized reference; does not grant whole-conversation access.
 	AddMaterial {
