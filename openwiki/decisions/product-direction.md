@@ -1,32 +1,67 @@
 ---
 type: Decision
-title: "Product direction and feedback across iterations"
-description: "How the Assistant helps people manage ongoing work, revisit decisions and test improvements across projects and accounts."
-tags: [decodex, product, assistant, work, feedback, research, forecasting]
+title: "Product direction, client architecture and feedback across iterations"
+description: "The Rust and NSH client decision, macOS cutover, account preservation and feedback across projects and accounts."
+tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-21T13:15:44.108Z
+    at: 2026-12-21T14:31:23.415Z
 sources:
+  - id: openwiki-source-33ae8d32cc179d343274671d
+    resource: repo://apps/decodex-cli/src/service.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-82e4f987f46e34e31621081e
+    resource: repo://crates/decodex-runtime/src/auth_projection.rs
   - id: openwiki-source-e159160ccb74d828d08c541f
     resource: repo://crates/decodex-runtime/src/native_board.rs
+  - id: openwiki-source-003f00974f49a9f106bbcbea
+    resource: repo://database/schema.sql
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
-generated: { by: "codex", at: "2026-12-21T13:15:44.108Z" }
+generated: { by: "codex", at: "2026-12-21T14:31:23.415Z" }
 ---
 
-# Product direction and feedback across iterations
+# Product direction, client architecture and feedback across iterations
 
 Decodex should help people manage ongoing work across projects and accounts. A person who returns after months away should be able to answer three questions. What changed? What needs my decision? What can continue with the evidence we already have?
 
 This page defines the direction for the redesign. The examples are acceptance scenarios for future work. The [Work contract](project-agent-work.md), [Assistant lifecycle](assistant-lifecycle.md) and [native integration scope](upstream-product-scope.md) describe current behavior.
+
+## Client architecture and macOS cutover
+
+**Decision.** Use one Rust client built with [Longbridge Native Shell](https://nsh.dev/docs/rust/) (NSH). Use its AppKit backend directly. This gives us one component model for conversation lists, selectable text and streaming Markdown. Keep the platform code needed for window behavior, sound, accessibility and system materials. Do not ship a second GPUI client, a GPUI compatibility renderer, a JavaScript runtime or a separate SwiftUI implementation. This decision defines the target. It does not certify that a build has reached parity.
+
+Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients are future plans. Keep device-specific interaction separate from the service. The current service accepts local clients of the same OS user. A remote profile cannot open a session. Future device access needs its own pairing and authorization design.
+
+| Owner | Responsibility |
+| --- | --- |
+| NSH client | Render the desktop, menu bar, conversation and Work views. Preserve selection, drafts, input composition, scroll position and animation continuity. Send typed requests and consume live revisions and saved history. |
+| Local Rust service | Own account selection, credentials, access decisions, schedules, Work and external action receipts. Use one authorized query for each view and Assistant tool. Apply access rules before sorting, paging, counting or generating a summary. |
+| Codex adapter | Check the installed runtime and use supported app-server operations. Keep native thread, turn and item identities. Reconcile uncertain sends before retrying them. |
+| Codex | Own ordinary conversations, language, context, execution, approvals, temporary helpers and supported messaging. Add coordination context only for an active assignment or an explicit Assistant responsibility. |
+
+The client and the CLI use the same service. Keep one execution path for direct chat and managed work. Store outcomes and their dependencies independently of the thread tree. A completed turn alone cannot release an input that needs a decision. Retire superseded UI, dependencies, build patches and unused dispatch paths when their responsibilities have moved. Keep working integrations and their regression checks.
+
+### Account preservation
+
+Keep SQLite. Separate durable account storage from resettable workspace state. The current credential records depend on account identities and credential write operations. A single shared Codex sign-in represents only one account. Preserve every account, credential, refresh association, selection policy and the current sign-in. Keep credentials in the service. A quota change does not grant access to another project's content.
+
+The development cutover can discard old Decodex conversations, Work, drafts, execution state and caches. It requires no general historical reader. Never clear the whole database to achieve this. Leave project files and unrelated native sessions intact. Verify the account set and usable sign-ins after restart before retiring the source store. If verification fails, retain the original and report the failed check. Use synthetic credentials for destructive tests.
+
+### Release criteria for macOS
+
+Use the last desktop before the port as the visual reference. Match [interface geometry and motion](../architecture/design-language.md) in light and dark appearances at the same bounds, display scale and content. Use native Liquid Glass on supported systems. Check the material against moving content, its mask, tint, corners, vibrancy, window focus and hit testing. Preserve the existing fallback and system accessibility settings.
+
+Compare frames during sidebar, panel, activity island, composer and step transitions. Reverse each transition before it settles. Check hover dwell, keyboard focus, reduced motion, scrolling during output, selectable error text and live-to-history handoff. Verify a long conversation, a user decision, a multi-step tool run, the menu bar and account switching. A successful build or a still image alone cannot establish parity.
 
 ## What to build on
 
