@@ -1,3 +1,4 @@
+use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -238,7 +239,7 @@ async fn agent_scope_precedes_work_and_material_page_limits() {
 	)
 	.await;
 
-	let overview = store.work_overview().await.unwrap();
+	let overview = super::overview::headers(store.work_page(Default::default()).await.unwrap());
 
 	assert!(overview.summary_only && overview.has_more);
 	assert_eq!(overview.works.len(), 100);
@@ -885,4 +886,122 @@ async fn collaboration_history_keeps_repair_cycles_and_exact_native_delivery_sou
 		store.read_agent_collaboration(vec!["iris".into()], Some(current.event.id)).await.unwrap();
 
 	assert_eq!(older[0].event.id, earlier.event.id);
+}
+
+#[tokio::test]
+async fn focus_and_search_precede_paging_and_each_page_rechecks_the_viewer() {
+	let (_home, store) = persistent_store();
+	agents(&store).await;
+	for i in 0..103 {
+		let id = format!("open-{i:03}");
+		apply(&store, "sage", &id, WorkCommand::Create { work: work(&id, "sage") }).await;
+	}
+	let mut goal = work("z-festival", "sage");
+	goal.title = "夏季计划 München".into();
+	apply(&store, "sage", "festival", WorkCommand::Create { work: goal }).await;
+	apply(
+		&store,
+		"sage",
+		"hold",
+		WorkCommand::SetState {
+			work_id: "z-festival".into(),
+			expected_requirements: "r1".into(),
+			state: WorkState::Blocked,
+			reason: Some("The city moved the date.".into()),
+			resume_condition: Some("Confirm the new venue.".into()),
+			user_hold: true,
+		},
+	)
+	.await;
+	apply(
+		&store,
+		"sage",
+		"review",
+		WorkCommand::RecordResult { result: result("report", "open-102", "r1", "sage", None) },
+	)
+	.await;
+	let first = store.work_page(Default::default()).await.unwrap();
+	assert_eq!(first.works.len(), 100);
+	assert_eq!(first.works[0].next, WorkNext::Paused);
+	assert_eq!(first.works[0].resume_condition.as_deref(), Some("Confirm the new venue."));
+	assert_eq!(first.works[1].next, WorkNext::Review);
+	assert_eq!(first.works[1].result_id.as_deref(), Some("report"));
+	let query = WorkQuery { after: first.next_after.clone(), ..Default::default() };
+	let second = store.work_page(query.clone()).await.unwrap();
+	assert!(second.next_after.is_none());
+	assert_eq!(second.works.len(), 4);
+	assert!(second.works.iter().all(|row| !first.works.contains(row)));
+	assert!(store.agent_work_page("iris".into(), query).await.is_err());
+	let search = WorkQuery { search: "计划 MÜNCHEN".into(), ..Default::default() };
+	assert_eq!(store.work_page(search.clone()).await.unwrap().works, [first.works[0].clone()]);
+	assert_eq!(store.agent_work_page("iris".into(), search).await.unwrap(), Default::default());
+	let query =
+		WorkQuery { filter: WorkFilter::Ready, search: "open-101".into(), ..Default::default() };
+	assert_eq!(store.work_page(query).await.unwrap().works[0].id, "open-101");
+	let overview = store.agent_turn_work("sage".into(), &[]).await.unwrap().unwrap();
+	assert_eq!(overview.awaiting_assessment, ["open-102"]);
+	assert!(overview.works.iter().all(|w| w.reason.is_none() && w.resume_condition.is_none()));
+}
+
+#[tokio::test]
+async fn a_second_request_never_restores_a_revoked_material_or_a_closed_instruction() {
+	let (home, store) = persistent_store();
+	agents(&store).await;
+	apply(&store, "sage", "venue", WorkCommand::Create { work: work("venue", "sage") }).await;
+	apply(
+		&store,
+		"sage",
+		"quote",
+		WorkCommand::AddMaterial {
+			material: Material {
+				id: "quote".into(),
+				work_id: "venue".into(),
+				title: "Supplier quote".into(),
+				reference: "https://example.org/offer".into(),
+				sha256: None,
+			},
+		},
+	)
+	.await;
+	let WorkCommand::Request { mut request } = transport_request() else { unreachable!() };
+	request.instruction.material_ids = vec!["quote".into()];
+	apply(&store, "sage", "grant", WorkCommand::Request { request }).await;
+	let read = |store: SqliteStore| async move {
+		store.agent_work_portfolio("iris".into(), Some("venue".into())).await.unwrap()
+	};
+	let p = read(store.clone()).await;
+	assert_eq!(p.materials.len(), 1);
+	let event = p.collaborations[0].instruction.event_id.unwrap();
+	apply(
+		&store,
+		"sage",
+		"withdraw",
+		WorkCommand::CloseRequest {
+			request_id: "transport".into(),
+			instruction_id: "i1".into(),
+			outcome: "cancelled".into(),
+			note: "New supplier".into(),
+		},
+	)
+	.await;
+	drop(store);
+	let store = SqliteStore::open_test(&home.path().join("work.db")).unwrap();
+	assert_eq!(
+		store.agent_work_page("iris".into(), Default::default()).await.unwrap(),
+		Default::default()
+	);
+	assert!(read(store.clone()).await.works.is_empty());
+	assert!(store.agent_turn_work("iris".into(), &[event]).await.unwrap().is_none());
+	let WorkCommand::Request { mut request } = transport_request() else { unreachable!() };
+	request.id = "seating".into();
+	request.instruction.id = "i2".into();
+	apply(&store, "sage", "new-grant", WorkCommand::Request { request }).await;
+	let p = read(store.clone()).await;
+	assert_eq!(p.works.len(), 1);
+	assert_eq!(p.collaborations.len(), 1);
+	assert_eq!(p.collaborations[0].id, "seating");
+	assert!(p.materials.is_empty());
+	let owner = store.agent_work_portfolio("sage".into(), Some("venue".into())).await.unwrap();
+	assert_eq!(owner.collaborations.len(), 2);
+	assert_eq!(owner.materials.len(), 1);
 }

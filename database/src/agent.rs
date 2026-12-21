@@ -1563,19 +1563,30 @@ impl SqliteStore {
 		}).await
 	}
 
-	/// Read this exact turn's undisposed delivery receipts before applying the page bound.
+	/// Read only the named receiver's exact turn, including deliveries for its managed work.
 	pub async fn list_agent_events_for_turn(
 		&self,
+		receiver: String,
 		turn_id: String,
 		limit: usize,
 	) -> Result<Vec<AgentInboxEvent>, StoreError> {
+		bounded(&receiver, 512)?;
 		bounded(&turn_id, 512)?;
-
 		let limit = page_limit(limit)?;
-
 		self.run(move |connection| {
-			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id = ?1 ORDER BY id LIMIT ?2").map_err(error::sqlite_error)?.query_map(rusqlite::params![turn_id, limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
-		}).await
+			connection
+				.prepare(
+					"SELECT * FROM agent_inbox_events
+				WHERE disposition IS NULL AND delivery_work_item_id=?1 AND delivered_turn_id=?2
+				ORDER BY id LIMIT ?3",
+				)
+				.map_err(error::sqlite_error)?
+				.query_map(rusqlite::params![receiver, turn_id, limit], event_row)
+				.map_err(error::sqlite_error)?
+				.collect::<Result<Vec<_>, _>>()
+				.map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
 	}
 
 	/// Read every unresolved external-writer notice, independent of unrelated inbox pages.
@@ -3668,7 +3679,8 @@ mod tests {
 
 		assert!(store.list_undelivered_agent_events(1).await.unwrap().is_empty());
 		assert_eq!(
-			store.list_agent_events_for_turn("turn-1".into(), 1).await.unwrap()[0].id,
+			store.list_agent_events_for_turn("agent".into(), "turn-1".into(), 1).await.unwrap()[0]
+				.id,
 			event.id
 		);
 

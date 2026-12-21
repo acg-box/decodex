@@ -90,7 +90,7 @@ use decodex_protocol::{
 	AccountQuotaErrorDto, AccountQuotaStateDto, AccountQuotaWindowDto, AccountRecoveryAction,
 	AccountRecoveryPreparation, AccountRecoveryState, AccountResetCardOperationResult,
 	AccountRoutingControlDto, AccountSelectionModeDto, AccountSelectionRecoveryDto,
-	AccountUnsettledOperationDto, AccountsResult, AgentActivityDetailCursor,
+	AccountUnsettledOperationDto, AccountsResult, AgentActionDto, AgentActivityDetailCursor,
 	AgentAppExposureResult, AgentAppUiCallReview, AgentAppUiReceiptResult, AgentAppUiResult,
 	AgentArchiveResult, AgentAsyncQuestionDto, AgentAutomationHistoryResult,
 	AgentAutomationSchedule, AgentCapabilitiesResult, AgentContextSettingsResult,
@@ -543,6 +543,35 @@ impl ServiceApplication {
 		};
 
 		QueryResultPayload::AgentMessageReceived(received)
+	}
+
+	async fn submit_agent_action(
+		&self,
+		key: String,
+		action: AgentActionDto,
+	) -> Result<String, AgentHostError> {
+		let ProductStore::Available(store) = &self.store else {
+			return Err("Local product storage is unavailable".into());
+		};
+		match action {
+			AgentActionDto::CreateAssistant { agent_id } => {
+				let now = application_unix_micros().ok_or("Clock is unavailable")?;
+				let assistant = store.create_assistant(AgentWorkItem {
+					id: agent_id.as_str().into(), parent_goal_id: None,
+					kind: AgentWorkKind::Goal, title: "Assistant".into(),
+					instructions: "Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into(),
+					codex_thread_id: None, status: AgentWorkStatus::Wait,
+					dispatch_state: AgentDispatchState::Idle, active_turn_id: None,
+					next_check_at_micros: None, created_at_micros: now, updated_at_micros: now,
+				}).await.map_err(|_| "Assistant could not be set up")?;
+
+				Ok(assistant.id)
+			},
+			AgentActionDto::ManageWork { agent_id, command } if work_portfolio::local(&command) =>
+				work_portfolio::save(store, agent_id.as_str(), key, command).await,
+			action =>
+				self.agent.as_ref().ok_or("Agent service is unavailable")?.submit(key, action).await,
+		}
 	}
 
 	async fn query_agent_snapshot(&self, archived: bool) -> QueryResultPayload {
@@ -2856,12 +2885,8 @@ impl Application for ServiceApplication {
 			| CommandPayload::CancelDeferredCodexAccountSwitch { .. } =>
 				self.execute_account_command(command).await,
 			CommandPayload::Agent { action } => {
-				let agent = self
-					.agent
-					.as_ref()
-					.ok_or_else(|| application_unavailable("Agent service is unavailable"))?;
-				let id = agent
-					.submit(command.idempotency_key.as_str().into(), *action.clone())
+				let id = self
+					.submit_agent_action(command.idempotency_key.as_str().into(), *action.clone())
 					.await
 					.map_err(|error| match error {
 						AgentHostError::Rejected(reason) => application_unavailable(reason),
@@ -3061,7 +3086,9 @@ impl Application for ServiceApplication {
 				self.query_native_agents(work_id, thread_id.as_ref(), cursor.as_ref()).await,
 			QueryPayload::GetAgentArchiveState { .. }
 			| QueryPayload::GetAgentInstallState { .. } => self.query_native_lifecycle(&query.payload).await,
-			QueryPayload::GetWorkDetail { .. } | QueryPayload::GetPrivateReviewDetails { .. } =>
+			QueryPayload::ListWork(_)
+			| QueryPayload::GetWorkDetail { .. }
+			| QueryPayload::GetPrivateReviewDetails { .. } =>
 				query_work_evidence(&self.store, &query.payload).await,
 			QueryPayload::GetAgentGuardianReviews { .. }
 			| QueryPayload::GetAgentGuardianDetail { .. } => self.query_guardian(&query.payload).await,
@@ -6007,6 +6034,10 @@ async fn query_agent_usage(store: &SqliteStore, id: &str) -> Option<AgentUsageDt
 
 async fn query_work_evidence(store: &ProductStore, query: &QueryPayload) -> QueryResultPayload {
 	match query {
+		QueryPayload::ListWork(query) => QueryResultPayload::WorkPage(match store {
+			ProductStore::Available(store) => store.work_page(query.clone()).await.ok(),
+			ProductStore::Unavailable(_) => None,
+		}),
 		QueryPayload::GetWorkDetail { work_id, digest, offset } => {
 			let result = match store {
 				ProductStore::Available(store) =>
@@ -6101,8 +6132,8 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	let Some(context_references) = query_agent_context_references(store).await else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let (Ok(agents), Ok(guardian), Ok(portfolio)) =
-		(store.agents().await, store.guardian_state().await, store.work_overview().await)
+	let (Ok(agents), Ok(guardian), Ok(work_revision)) =
+		(store.agents().await, store.guardian_state().await, store.work_revision().await)
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
@@ -6113,7 +6144,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			Err(_) => return decodex_protocol::AgentSnapshotResult::Unavailable,
 		},
 		guardian: Box::new(guardian),
-		portfolio: Box::new(portfolio),
+		work_revision,
 		archived_work_ids: Default::default(),
 		side_chat_sources: Box::new(side_chat_sources),
 		agent_slots: Default::default(),

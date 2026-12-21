@@ -367,7 +367,7 @@ impl Workspace {
 			assistant: Default::default(),
 			agents: Default::default(),
 			guardian: Default::default(),
-			portfolio: Default::default(),
+			work_revision: 0,
 			archived_work_ids: Default::default(),
 			side_chat_sources: Default::default(),
 			agent_slots: Default::default(),
@@ -763,6 +763,7 @@ impl Workspace {
 					.cloned()
 					.unwrap_or_else(|| AgentSampleStatus::idle(work_id)),
 			),
+			QueryPayload::ListWork(_) => QueryResultPayload::WorkPage(Some(Default::default())),
 			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot =>
 				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(
 					self.snapshot.clone(),

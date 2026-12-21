@@ -6,6 +6,8 @@ Example create arguments (replace the example values with current identities and
 
 Cite source as event:<id> for the actual current user_message or confirmed user answer in work_read.inbox. An own delivered assistant_instruction can authorize initial Work through its linked original user decision; cite its event:<id> with its application provenance. Other Agent suggestions are not user decisions.
 
+Use work_read with query to list current Work. Use workId for the selected Work, its evidence and your recent output references. A listing does not grant access to source conversations. Use native Codex helpers for temporary tasks.
+
 Supported operations and their command fields
 
 - message_thread requires thread_id and text. Use it to queue your instruction in a conversation you manage. The instruction keeps your Agent identity. For an assignment on your current Work, include work:{work_id,requirements_id}. You can cite a public item from the exact turn that received this assignment in a record_result for that revision. Use agent_list_work to list your managedConversations and agent_read_work with its id and threadId to read the reply.

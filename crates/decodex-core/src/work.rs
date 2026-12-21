@@ -1,4 +1,7 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
+mod overview;
+
+pub use overview::{WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

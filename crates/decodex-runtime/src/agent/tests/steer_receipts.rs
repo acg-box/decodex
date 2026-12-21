@@ -24,7 +24,7 @@ async fn lost_steer_reply_is_resolved_by_exact_live_or_cold_receipt_without_repl
 
 		let pending = agent
 			.store
-			.list_agent_events_for_turn("opaque turn/1".into(), 100)
+			.list_agent_events_for_turn("agent".into(), "opaque turn/1".into(), 100)
 			.await
 			.unwrap()
 			.into_iter()

@@ -16,7 +16,7 @@ use decodex_core::{
 	agent_schedule::AgentWake,
 	assistant::{AssistantCommand, AssistantState},
 	guardian::GuardianState,
-	work::{Agent, ThreadRegistration, WorkCommand, WorkPortfolio},
+	work::{Agent, ThreadRegistration, WorkCommand},
 };
 
 /// Maximum work records in one complete snapshot.
@@ -1224,8 +1224,8 @@ pub struct AgentSnapshotDto {
 	pub agents: Box<Vec<Agent>>,
 	/// Global desired review preference and actual source readback.
 	pub guardian: Box<GuardianState>,
-	/// Business outcomes and exact contribution evidence, separate from native conversations.
-	pub portfolio: Box<WorkPortfolio>,
+	/// Local Work change counter. Fetch authorized Work only when its view is open.
+	pub work_revision: i64,
 	/// Confirmed native archives included in an explicit archive catalog.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
 	pub archived_work_ids: Box<BTreeSet<String>>,
@@ -1616,7 +1616,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				portfolio: Default::default(),
+				work_revision: 0,
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
@@ -1649,7 +1649,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				portfolio: Default::default(),
+				work_revision: 0,
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),

@@ -1,0 +1,282 @@
+//! Apply the viewer and the current assignment before ranking, searching or paging Work.
+use decodex_core::work::{
+	Work, WorkCard, WorkNext, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements,
+};
+use rusqlite::{Connection, params};
+
+use super::{PAGE_SIZE, SqliteStore, StoreError, error, invalid, parse_work_state};
+
+impl SqliteStore {
+	/// Read a local user's Work without opening any native conversations.
+	pub async fn work_page(&self, query: WorkQuery) -> Result<WorkPage, StoreError> {
+		self.run(move |c| page(c, &query, None, None, None)).await
+	}
+
+	/// Only owned Work and current grants are visible to an Agent.
+	pub async fn agent_work_page(
+		&self,
+		actor: String,
+		query: WorkQuery,
+	) -> Result<WorkPage, StoreError> {
+		self.run(move |c| page(c, &query, Some(&actor), None, None)).await
+	}
+
+	/// Cheap invalidation for local list and detail readers. No content travels in the chat
+	/// snapshot.
+	pub async fn work_revision(&self) -> Result<i64, StoreError> {
+		self.run(|c| {
+			c.query_row("SELECT coalesce(max(rowid),0) FROM work_commands", [], |row| row.get(0))
+				.map_err(|e| error::sqlite_error(e).into())
+		})
+		.await
+	}
+}
+
+// These parameters have the same meaning in each child query. A manual read may inspect a
+// pending request. A native turn sees it only after admission of its exact delivery event.
+pub(super) const GRANTS: &str = "WITH grants AS (
+	SELECT q.id, q.work_id, q.instruction_id, i.material_ids_json
+	FROM collaboration_requests q
+	JOIN works w ON w.id=q.work_id
+	JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
+	JOIN agent_inbox_events e ON e.id=i.event_id
+	WHERE q.recipient_agent_id=?2 AND q.state<>'closed'
+	AND w.state IN ('open','blocked') AND i.requirements_id=w.requirements_id
+	AND (?3 IS NULL OR (q.state IN ('pending','accepted')
+		AND (e.delivered_turn_id<>'' OR e.id IN (SELECT value FROM json_each(?3)))))
+)";
+
+pub(super) fn page(
+	c: &Connection,
+	query: &WorkQuery,
+	actor: Option<&str>,
+	exact: Option<&str>,
+	events: Option<&str>,
+) -> Result<WorkPage, StoreError> {
+	if !query.is_valid() {
+		return Err(invalid("invalid Work list query"));
+	}
+	// Keep private reasons and evidence out of a contributor's projection. The
+	// same ordered stream supplies the Work list, detail IDs and turn context.
+	let sql = format!(
+		"{GRANTS},
+	visible AS (
+		SELECT w.*, (?2 IS NULL OR w.owner_agent_id=?2) AS owned
+		FROM works w
+		WHERE (?1 IS NULL OR w.id=?1) AND (?4 IS NULL OR w.project_id=?4)
+		  AND (?3 IS NULL OR w.state IN ('open','blocked'))
+		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants))
+	), evidence AS (
+		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,
+		  CASE WHEN owned THEN substr(w.reason,1,193) END AS reason,
+		  CASE WHEN owned THEN substr(w.resume_condition,1,193) END AS resume_condition,
+		  CASE WHEN owned AND w.state='open' THEN (
+			SELECT r.id FROM work_results r WHERE r.work_id=w.id AND (
+				r.requirements_id=w.requirements_id OR EXISTS(
+					SELECT 1 FROM work_result_reuse u WHERE u.work_id=w.id
+					AND u.requirements_id=w.requirements_id AND u.result_id=r.id
+				)
+			) ORDER BY r.rowid DESC LIMIT 1
+		  ) END AS result_id,
+		  owned AND EXISTS(SELECT 1 FROM collaboration_requests q
+			WHERE q.work_id=w.id AND q.required=1 AND q.state<>'closed') AS waiting
+		FROM visible w
+	)
+	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,result_id,
+	  CASE WHEN state IN ('completed','cancelled') THEN 5
+	       WHEN user_hold THEN 0
+	       WHEN state='blocked' THEN 2
+	       WHEN result_id IS NOT NULL THEN 1
+	       WHEN waiting THEN 4 ELSE 3 END AS priority
+	FROM evidence ORDER BY priority,id"
+	);
+	let mut statement = c.prepare(&sql).map_err(error::sqlite_error)?;
+	let mut rows = statement
+		.query(params![exact, actor, events, query.project_id])
+		.map_err(error::sqlite_error)?;
+	let mut page = WorkPage::default();
+	let mut started = query.after.is_none();
+	let search = query.search.trim().to_lowercase();
+	// Fold Unicode titles in Rust. SQLite's built-in lower() covers ASCII only.
+	// Stop after one extra authorized match, before loading any evidence bodies.
+	while let Some(row) = rows.next().map_err(error::sqlite_error)? {
+		let card = card(row)?;
+		if !query.filter.matches(&card)
+			|| (!search.is_empty() && !card.title.to_lowercase().contains(&search))
+		{
+			continue;
+		}
+		if !started {
+			started = query.after.as_ref() == Some(&card.id);
+			continue;
+		}
+		if page.works.len() == PAGE_SIZE {
+			page.next_after = page.works.last().map(|w| w.id.clone());
+			break;
+		}
+		page.works.push(card);
+	}
+	if !started {
+		return Err(invalid("Work list changed. Start with the first page."));
+	}
+	Ok(page)
+}
+
+fn excerpt(text: Option<String>) -> Option<String> {
+	text.map(|text| {
+		if text.chars().count() > 192 {
+			text.chars().take(191).chain(['…']).collect()
+		} else {
+			text
+		}
+	})
+}
+
+fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
+	Ok(WorkCard {
+		id: row.get(0).map_err(error::sqlite_error)?,
+		project_id: row.get(1).map_err(error::sqlite_error)?,
+		owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
+		title: row.get(3).map_err(error::sqlite_error)?,
+		requirements_id: row.get(4).map_err(error::sqlite_error)?,
+		state: parse_work_state(&row.get::<_, String>(5).map_err(error::sqlite_error)?)?,
+		reason: excerpt(row.get(6).map_err(error::sqlite_error)?),
+		resume_condition: excerpt(row.get(7).map_err(error::sqlite_error)?),
+		result_id: row.get(8).map_err(error::sqlite_error)?,
+		next: match row.get::<_, i32>(9).map_err(error::sqlite_error)? {
+			0 => WorkNext::Paused,
+			1 => WorkNext::Review,
+			2 => WorkNext::Blocked,
+			3 => WorkNext::Ready,
+			4 => WorkNext::Waiting,
+			5 => WorkNext::Finished,
+			_ => return Err(super::conflict()),
+		},
+	})
+}
+
+pub(super) fn headers(page: WorkPage) -> WorkPortfolio {
+	let mut result = WorkPortfolio {
+		has_more: page.next_after.is_some(),
+		summary_only: true,
+		..Default::default()
+	};
+	for w in page.works {
+		if w.next == WorkNext::Review {
+			result.awaiting_assessment.push(w.id.clone());
+		}
+		result.works.push(Work {
+			id: w.id,
+			project_id: w.project_id,
+			owner_agent_id: w.owner_agent_id,
+			title: w.title,
+			requirements: WorkRequirements {
+				id: w.requirements_id,
+				goal: String::new(),
+				criteria: String::new(),
+				source: String::new(),
+			},
+			state: w.state,
+			user_hold: w.next == WorkNext::Paused,
+			assessment: None,
+			reason: None,
+			resume_condition: None,
+		});
+	}
+	result
+}
+
+pub(super) fn selected(p: &WorkPortfolio) -> Result<String, StoreError> {
+	serde_json::to_string(&p.works.iter().map(|w| &w.id).collect::<Vec<_>>())
+		.map_err(|_| invalid("invalid Work selection"))
+}
+
+fn cap<T>(items: &mut Vec<T>, has_more: &mut bool) {
+	*has_more |= items.len() > PAGE_SIZE;
+	items.truncate(PAGE_SIZE);
+}
+
+pub(super) fn requests(
+	c: &Connection,
+	p: &mut WorkPortfolio,
+	actor: Option<&str>,
+	events: Option<&str>,
+) -> Result<(), StoreError> {
+	let selected = selected(p)?;
+	let sql = format!(
+		"{GRANTS}
+		SELECT q.id FROM collaboration_requests q JOIN works w ON w.id=q.work_id
+		WHERE q.work_id IN (SELECT value FROM json_each(?1))
+		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR q.id IN (SELECT id FROM grants))
+		  AND (?3 IS NULL OR q.state<>'closed')
+		ORDER BY CASE q.state WHEN 'closed' THEN 1 ELSE 0 END,q.id LIMIT ?4"
+	);
+	let mut ids = super::ids(c, &sql, params![selected, actor, events, PAGE_SIZE as i64 + 1])?;
+	cap(&mut ids, &mut p.has_more);
+	p.collaborations = ids.iter().map(|id| super::request(c, id)).collect::<Result<_, _>>()?;
+	Ok(())
+}
+
+pub(super) fn details(
+	c: &Connection,
+	p: &mut WorkPortfolio,
+	actor: Option<&str>,
+) -> Result<(), StoreError> {
+	let selected = selected(p)?;
+	for header in &mut p.works {
+		if actor.is_none_or(|agent| agent == header.owner_agent_id) {
+			*header = super::read_work(c, &header.id)?;
+		} else {
+			// A current instruction authorizes its requirements. The owner's assessment
+			// and reasons for blocking the Work are private.
+			let requirements = &mut header.requirements;
+			(requirements.goal, requirements.criteria, requirements.source) = c
+				.query_row(
+					"SELECT goal,criteria,source FROM work_requirements WHERE work_id=?1 AND id=?2",
+					params![header.id, requirements.id],
+					|r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+				)
+				.map_err(error::sqlite_error)?;
+		}
+	}
+	requests(c, p, actor, None)?;
+	let bindings = params![selected, actor, None::<String>, PAGE_SIZE as i64 + 1];
+	p.results = super::json_rows(
+		c,
+		&format!(
+			"{GRANTS}
+		SELECT r.record_json FROM work_results r JOIN works w ON w.id=r.work_id
+		WHERE r.work_id IN (SELECT value FROM json_each(?1)) AND (
+			?2 IS NULL OR w.owner_agent_id=?2 OR (r.agent_id=?2 AND r.instruction_id IN (
+				SELECT instruction_id FROM grants WHERE work_id=r.work_id)))
+		ORDER BY r.rowid DESC LIMIT ?4"
+		),
+		bindings,
+	)?;
+	p.materials = super::json_rows(
+		c,
+		&format!(
+			"{GRANTS}
+		SELECT m.record_json FROM work_materials m JOIN works w ON w.id=m.work_id
+		WHERE m.work_id IN (SELECT value FROM json_each(?1)) AND (
+			?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(
+				SELECT 1 FROM grants g JOIN json_each(g.material_ids_json) ids
+				WHERE g.work_id=m.work_id AND ids.value=m.id))
+		ORDER BY m.rowid DESC LIMIT ?4"
+		),
+		bindings,
+	)?;
+	p.native_contributions=c.prepare(
+		"SELECT n.id,n.work_id,n.requirements_id,n.instruction,n.child_thread_id,n.parent_turn_id,n.parent_item_id
+		FROM native_work_contributions n JOIN works w ON w.id=n.work_id
+		WHERE n.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
+		ORDER BY n.rowid DESC LIMIT ?3").map_err(error::sqlite_error)?
+		.query_map(params![selected,actor,PAGE_SIZE as i64 + 1],|r|Ok(decodex_core::work::NativeContribution{
+			id:r.get(0)?,work_id:r.get(1)?,requirements_id:r.get(2)?,instruction:r.get(3)?,
+			child_thread_id:r.get(4)?,parent_turn_id:r.get(5)?,parent_item_id:r.get(6)?,
+		})).map_err(error::sqlite_error)?.collect::<Result<_,_>>().map_err(error::sqlite_error)?;
+	cap(&mut p.results, &mut p.has_more);
+	cap(&mut p.materials, &mut p.has_more);
+	cap(&mut p.native_contributions, &mut p.has_more);
+	Ok(())
+}

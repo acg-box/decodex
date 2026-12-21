@@ -259,7 +259,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 				assistant: Default::default(),
 				agents: Default::default(),
 				guardian: Default::default(),
-				portfolio: Default::default(),
+				work_revision: 0,
 				archived_work_ids: Default::default(),
 				side_chat_sources: Default::default(),
 				agent_slots: Default::default(),

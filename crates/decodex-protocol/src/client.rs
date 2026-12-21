@@ -57,7 +57,7 @@ use crate::{
 	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
 	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
-	work::WorkPortfolio,
+	work::{WorkPage, WorkPortfolio, WorkQuery},
 };
 use decodex_core::{
 	BlobHash, ConfigError, DecodexClientConfig, DecodexPaths, DecodexRoot,
@@ -1638,6 +1638,27 @@ impl AgentClient {
 		}
 	}
 
+	/// Read a bounded local Work list. A missing page requires a fresh query.
+	pub async fn work_page(&self, query: WorkQuery) -> Result<Option<WorkPage>, ClientFailure> {
+		self.transport.require_local_profile()?;
+		if !query.is_valid() {
+			return Err(ClientFailure::ProtocolMalformed);
+		}
+		let completed = time::timeout(
+			CLIENT_TIMEOUT,
+			self.transport.query_inner("decodex-work-list", QueryPayload::ListWork(query.clone())),
+		)
+		.await
+		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+		close_one_shot_socket(completed.socket).await;
+		match completed.value {
+			QueryResultPayload::WorkPage(page)
+				if page.as_ref().is_none_or(|p| p.matches_query(&query)) =>
+				Ok(page),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read a complete selected Work with digest-bound paging. Does not resume an Agent.
 	pub async fn work_detail(&self, work_id: EntityId) -> Result<WorkPortfolio, ClientFailure> {
 		self.transport.require_local_profile()?;
@@ -1686,8 +1707,21 @@ impl AgentClient {
 			if let Some(next) = next_offset {
 				offset = next;
 			} else {
-				return serde_json::from_str(&complete)
-					.map_err(|_| ClientFailure::ProtocolMalformed);
+				let view: WorkPortfolio = serde_json::from_str(&complete)
+					.map_err(|_| ClientFailure::ProtocolMalformed)?;
+				let expected = work_id.as_str();
+				if view.summary_only
+					|| view.works.len() != 1
+					|| view.works[0].id != expected
+					|| view.results.iter().any(|row| row.work_id != expected)
+					|| view.materials.iter().any(|row| row.work_id != expected)
+					|| view.collaborations.iter().any(|row| row.work_id != expected)
+					|| view.native_contributions.iter().any(|row| row.work_id != expected)
+					|| view.awaiting_assessment.iter().any(|row| row != expected)
+				{
+					return Err(ClientFailure::ProtocolMalformed);
+				}
+				return Ok(view);
 			}
 		}
 	}

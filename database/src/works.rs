@@ -2,7 +2,7 @@
 mod collaboration;
 mod commands;
 
-use std::collections::HashSet;
+mod overview;
 
 use rusqlite::{Connection, OptionalExtension as _, Params, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
@@ -13,7 +13,7 @@ use decodex_core::work::{
 	NativeWorkDelivery, Work, WorkCommand, WorkPortfolio, WorkRequirements, WorkResult, WorkState,
 };
 
-const PAGE_SIZE: usize = 100;
+use decodex_core::work::{WORK_PAGE_SIZE as PAGE_SIZE, WorkQuery};
 
 impl SqliteStore {
 	/// Read an exact committed business receipt before repeating external evidence checks.
@@ -42,55 +42,16 @@ impl SqliteStore {
 		actor: Option<String>,
 	) -> Result<WorkPortfolio, StoreError> {
 		self.run(move |c| {
-			let tx = c.transaction().map_err(crate::error::sqlite_error)?;
-			let mut works = ids(&tx,
-				"SELECT w.id FROM works w WHERE (?1 IS NULL OR w.id=?1)
-				 AND (?2 IS NULL OR w.owner_agent_id=?2 OR EXISTS(
-				    SELECT 1 FROM collaboration_requests q
-				    JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
-				    WHERE q.work_id=w.id AND q.recipient_agent_id=?2 AND i.requirements_id=w.requirements_id
-				 )) ORDER BY CASE w.state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,w.id LIMIT 101",
-				rusqlite::params![work_id, actor])?.into_iter().map(|id| read_work(&tx,&id)).collect::<Result<Vec<_>,_>>()?;
-			let work_has_more = works.len() > PAGE_SIZE;
-
-			works.truncate(PAGE_SIZE);
-
-			let selected = serde_json::to_string(&works.iter().map(|w| &w.id).collect::<Vec<_>>()).map_err(|_| invalid("invalid Work selection"))?;
-			let collaborations = ids(&tx,
-				"SELECT id FROM collaboration_requests WHERE work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR recipient_agent_id=?2 OR work_id IN(SELECT id FROM works WHERE owner_agent_id=?2)) ORDER BY CASE state WHEN 'closed' THEN 1 ELSE 0 END,id LIMIT 101",
-				rusqlite::params![selected, actor])?.into_iter().map(|id|request(&tx,&id)).collect::<Result<Vec<_>,_>>()?;
-			let results = json_rows(&tx,
-				"SELECT record_json FROM work_results WHERE work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR agent_id=?2 OR work_id IN(SELECT id FROM works WHERE owner_agent_id=?2)) ORDER BY rowid DESC LIMIT 101",
-				rusqlite::params![selected, actor])?;
-			let materials = json_rows(&tx,
-				"SELECT m.record_json FROM work_materials m WHERE m.work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR m.work_id IN(SELECT id FROM works WHERE owner_agent_id=?2) OR EXISTS(SELECT 1 FROM collaboration_requests q JOIN collaboration_instructions i ON i.id=q.instruction_id JOIN json_each(i.material_ids_json) g ON g.value=m.id WHERE q.work_id=m.work_id AND q.recipient_agent_id=?2)) ORDER BY m.rowid DESC LIMIT 101",
-				rusqlite::params![selected, actor])?;
-			let native_contributions=tx.prepare("SELECT id,work_id,requirements_id,instruction,child_thread_id,parent_turn_id,parent_item_id FROM native_work_contributions WHERE work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR work_id IN(SELECT id FROM works WHERE owner_agent_id=?2)) ORDER BY rowid DESC LIMIT 101").map_err(crate::error::sqlite_error)?.query_map(rusqlite::params![selected, actor],|r|Ok(decodex_core::work::NativeContribution{id:r.get(0)?,work_id:r.get(1)?,requirements_id:r.get(2)?,instruction:r.get(3)?,child_thread_id:r.get(4)?,parent_turn_id:r.get(5)?,parent_item_id:r.get(6)?})).map_err(crate::error::sqlite_error)?.collect::<Result<_,_>>().map_err(crate::error::sqlite_error)?;
-			let mut result=WorkPortfolio{awaiting_assessment:assessment_pending(&tx,Some(&selected))?,summary_only:false,native_contributions,works,collaborations,results,materials,has_more:work_has_more};
-
-			result.has_more |= [result.collaborations.len(),result.results.len(),result.materials.len(),result.native_contributions.len()].iter().any(|n|*n>PAGE_SIZE);
-
-			result.collaborations.truncate(PAGE_SIZE);result.results.truncate(PAGE_SIZE);result.materials.truncate(PAGE_SIZE);result.native_contributions.truncate(PAGE_SIZE);
-
-			tx.commit().map_err(crate::error::sqlite_error)?;Ok(result)
-		}).await
-	}
-
-	/// Read bounded Work headers without loading Materials, Results or private conversation text.
-	pub async fn work_overview(&self) -> Result<WorkPortfolio, StoreError> {
-		self.run(move |c| {
-			let mut statement = c
-				.prepare(
-					"SELECT id,project_id,owner_agent_id,title,requirements_id,state,user_hold
-				 FROM works ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END,id
-				 LIMIT ?1",
-				)
-				.map_err(error::sqlite_error)?;
-			let mut rows =
-				statement.query([(PAGE_SIZE + 1) as i64]).map_err(error::sqlite_error)?;
-			let mut overview = work_headers(&mut rows)?;
-			overview.awaiting_assessment = assessment_pending(c, None)?;
-			Ok(overview)
+			let tx = c.transaction().map_err(error::sqlite_error)?;
+			let actor = actor.as_deref();
+			let page = overview::page(&tx, &WorkQuery::default(), actor, work_id.as_deref(), None)?;
+			let mut p = overview::headers(page);
+			p.summary_only = false;
+			if !p.works.is_empty() {
+				overview::details(&tx, &mut p, actor)?;
+			}
+			tx.commit().map_err(error::sqlite_error)?;
+			Ok(p)
 		})
 		.await
 	}
@@ -153,31 +114,12 @@ impl SqliteStore {
 		agent: String,
 		events: &[i64],
 	) -> Result<Option<WorkPortfolio>, StoreError> {
-		// Apply the same delivery and revision rules before both page limits.
-		const INCOMING: &str = "WITH incoming AS (
-			SELECT q.id, q.work_id FROM collaboration_requests q
-			JOIN works w ON w.id=q.work_id
-			JOIN collaboration_instructions i ON i.request_id=q.id AND i.id=q.instruction_id
-			JOIN agent_inbox_events e ON e.id=i.event_id
-			WHERE q.recipient_agent_id=?1 AND q.state IN ('pending','accepted')
-			  AND w.state IN ('open','blocked') AND i.requirements_id=w.requirements_id
-			  AND (e.delivered_turn_id<>'' OR e.id IN (SELECT value FROM json_each(?2)))
-		)";
 		let events = encode(&events)?;
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
-			let mut statement = tx
-				.prepare(&format!(
-					"{INCOMING}
-				 SELECT id,project_id,owner_agent_id,title,requirements_id,state,user_hold
-				 FROM works WHERE (owner_agent_id=?1 AND state IN ('open','blocked'))
-				    OR id IN (SELECT work_id FROM incoming)
-				 ORDER BY CASE state WHEN 'open' THEN 0 ELSE 1 END,id LIMIT 101"
-				))
-				.map_err(error::sqlite_error)?;
-			let mut rows =
-				statement.query(rusqlite::params![agent, events]).map_err(error::sqlite_error)?;
-			let mut overview = work_headers(&mut rows)?;
+			let page =
+				overview::page(&tx, &WorkQuery::default(), Some(&agent), None, Some(&events))?;
+			let mut overview = overview::headers(page);
 			if overview.works.is_empty() {
 				let assistant: bool = tx
 					.query_row(
@@ -188,26 +130,7 @@ impl SqliteStore {
 					.map_err(error::sqlite_error)?;
 				return Ok(assistant.then_some(overview));
 			}
-			let selected =
-				serde_json::json!(overview.works.iter().map(|w| &w.id).collect::<Vec<_>>())
-					.to_string();
-			overview.awaiting_assessment = assessment_pending(&tx, Some(&selected))?;
-			let mut requests = ids(
-				&tx,
-				&format!(
-					"{INCOMING}
-				 SELECT q.id FROM collaboration_requests q JOIN works w ON w.id=q.work_id
-				 WHERE q.state<>'closed' AND q.work_id IN (SELECT value FROM json_each(?3))
-				   AND (w.owner_agent_id=?1 OR q.id IN (SELECT id FROM incoming))
-				 ORDER BY q.id LIMIT 101"
-				),
-				rusqlite::params![agent, events, selected],
-			)?;
-			overview.has_more |= requests.len() > PAGE_SIZE;
-			requests.truncate(PAGE_SIZE);
-			overview.collaborations =
-				requests.iter().map(|id| request(&tx, id)).collect::<Result<_, _>>()?;
-			retain_owned_assessments(&mut overview, &agent);
+			overview::requests(&tx, &mut overview, Some(&agent), Some(&events))?;
 			Ok(Some(overview))
 		})
 		.await
@@ -219,9 +142,7 @@ impl SqliteStore {
 		agent_id: String,
 		work_id: Option<String>,
 	) -> Result<WorkPortfolio, StoreError> {
-		let mut portfolio = self.scoped_work_portfolio(work_id, Some(agent_id.clone())).await?;
-		retain_owned_assessments(&mut portfolio, &agent_id);
-		Ok(portfolio)
+		self.scoped_work_portfolio(work_id, Some(agent_id)).await
 	}
 
 	/// Existing persistent collaborators. Native Subagents have separate execution ownership.
@@ -486,50 +407,6 @@ fn parse_work_state(value: &str) -> Result<WorkState, StoreError> {
 	}
 }
 
-fn retain_owned_assessments(portfolio: &mut WorkPortfolio, agent: &str) {
-	let mut owned = HashSet::new();
-	for work in &mut portfolio.works {
-		if work.owner_agent_id == agent {
-			owned.insert(&work.id);
-		} else {
-			work.assessment = None;
-			work.reason = None;
-			work.resume_condition = None;
-		}
-	}
-	portfolio.awaiting_assessment.retain(|id| owned.contains(id));
-}
-
-fn work_headers(rows: &mut rusqlite::Rows<'_>) -> Result<WorkPortfolio, StoreError> {
-	let mut works = Vec::new();
-
-	while works.len() < PAGE_SIZE {
-		let Some(row) = rows.next().map_err(error::sqlite_error)? else { break };
-
-		works.push(Work {
-			id: row.get(0).map_err(error::sqlite_error)?,
-			project_id: row.get(1).map_err(error::sqlite_error)?,
-			owner_agent_id: row.get(2).map_err(error::sqlite_error)?,
-			title: row.get(3).map_err(error::sqlite_error)?,
-			requirements: WorkRequirements {
-				id: row.get(4).map_err(error::sqlite_error)?,
-				goal: String::new(),
-				criteria: String::new(),
-				source: String::new(),
-			},
-			state: parse_work_state(&row.get::<_, String>(5).map_err(error::sqlite_error)?)?,
-			user_hold: row.get(6).map_err(error::sqlite_error)?,
-			assessment: None,
-			reason: None,
-			resume_condition: None,
-		});
-	}
-
-	let has_more = works.len() == PAGE_SIZE && rows.next().map_err(error::sqlite_error)?.is_some();
-
-	Ok(WorkPortfolio { works, has_more, summary_only: true, ..Default::default() })
-}
-
 fn read_work(c: &Connection, id: &str) -> Result<Work, StoreError> {
 	let row=c.query_row("SELECT w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.reason,w.resume_condition,w.user_hold,w.assessment_json,r.goal,r.criteria,r.source FROM works w JOIN work_requirements r ON r.work_id=w.id AND r.id=w.requirements_id WHERE w.id=?1",[id],|r| Ok((r.get::<_,Option<String>>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,Option<String>>(6)?,r.get::<_,bool>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,String>(9)?,r.get::<_,String>(10)?,r.get::<_,String>(11)?))).map_err(crate::error::sqlite_error)?;
 
@@ -633,14 +510,6 @@ where
 	T: DeserializeOwned,
 {
 	ids(c, sql, values)?.into_iter().map(decode).collect()
-}
-
-fn assessment_pending(c: &Connection, work: Option<&str>) -> Result<Vec<String>, StoreError> {
-	ids(
-		c,
-		"SELECT w.id FROM works w WHERE (?1 IS NULL OR w.id IN(SELECT value FROM json_each(?1))) AND w.state='open' AND EXISTS(SELECT 1 FROM work_results r WHERE r.work_id=w.id AND (r.requirements_id=w.requirements_id OR EXISTS(SELECT 1 FROM work_result_reuse u WHERE u.work_id=w.id AND u.requirements_id=w.requirements_id AND u.result_id=r.id))) ORDER BY w.id LIMIT 100",
-		[work],
-	)
 }
 
 #[cfg(test)] mod tests;

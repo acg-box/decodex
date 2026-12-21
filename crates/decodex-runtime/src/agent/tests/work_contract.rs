@@ -172,6 +172,7 @@ async fn four_works_in_two_projects_share_an_agent_without_sharing_results() {
 	let decision = agent
 		.store
 		.list_agent_events_for_turn(
+			"sage".into(),
 			agent
 				.store
 				.get_agent_work_item("sage".into())

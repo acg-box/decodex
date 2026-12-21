@@ -1,8 +1,34 @@
 //! Selected Work evidence is read independently from the small chat snapshot.
 use sha2::{Digest as _, Sha256};
 
+use crate::agent_host::AgentHostError;
+use decodex_core::work::WorkCommand;
 use decodex_database::SqliteStore;
 use decodex_protocol::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDetailResult};
+
+/// A user can maintain local records without activating a model or dispatching inbox events.
+/// Commands that need native evidence or schedule delivery stay on the Agent host.
+pub(crate) fn local(command: &WorkCommand) -> bool {
+	matches!(
+		command,
+		WorkCommand::Create { .. }
+			| WorkCommand::Revise { .. }
+			| WorkCommand::SetState { .. }
+			| WorkCommand::AddMaterial { .. }
+			| WorkCommand::ReuseResult { .. }
+	)
+}
+
+pub(crate) async fn save(
+	store: &SqliteStore,
+	agent_id: &str,
+	key: String,
+	command: WorkCommand,
+) -> Result<String, AgentHostError> {
+	store.apply_work_command(agent_id.into(),key,command,true).await
+      .map_err(|_| AgentHostError::Rejected("Work changed or the requested transition is invalid. Refresh its current requirements and evidence."))?;
+	Ok(agent_id.into())
+}
 
 pub(crate) async fn read(
 	store: &SqliteStore,
@@ -13,6 +39,9 @@ pub(crate) async fn read(
 	let Ok(portfolio) = store.work_portfolio(Some(id.into())).await else {
 		return WorkDetailResult::Unavailable;
 	};
+	if portfolio.works.len() != 1 || portfolio.works[0].id != id {
+		return WorkDetailResult::Unavailable;
+	}
 	let Ok(text) = serde_json::to_string(&portfolio) else {
 		return WorkDetailResult::Unavailable;
 	};
@@ -131,8 +160,11 @@ mod tests {
 			WorkDetailResult::Unavailable
 		);
 
-		let overview = store.work_overview().await.expect("Work fixture");
-
-		assert!(overview.summary_only && overview.works[0].requirements.goal.is_empty());
+		let overview = store.work_page(Default::default()).await.expect("Work fixture");
+		assert_eq!(overview.works.len(), 1);
+		assert_eq!(
+			work_portfolio::read(&store, "missing", None, 0).await,
+			WorkDetailResult::Unavailable
+		);
 	}
 }

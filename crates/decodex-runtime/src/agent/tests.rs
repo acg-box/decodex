@@ -2193,7 +2193,7 @@ async fn resolving_prerequisite_releases_authorized_unbound_worker_once() {
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -2247,7 +2247,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let event = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -2267,7 +2267,7 @@ async fn explicit_user_reply_resolves_worker_decision_without_rewriting_old_evid
 	let agent = coordinator.store.get_agent_work_item("agent".into()).await.unwrap();
 	let user = coordinator
 		.store
-		.list_agent_events_for_turn(agent.active_turn_id.clone().unwrap(), 100)
+		.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().unwrap(), 100)
 		.await
 		.unwrap()
 		.into_iter()
@@ -3191,7 +3191,8 @@ async fn steer_uses_exact_running_turn_and_never_starts_a_second_turn() {
 	assert!(agent.steer_work("agent", &turn, "steer-command", "Supplement", &[]).await.is_err());
 	assert!(sent.try_recv().is_err());
 
-	let receipts = agent.store.list_agent_events_for_turn(turn.clone(), 100).await.unwrap();
+	let receipts =
+		agent.store.list_agent_events_for_turn("agent".into(), turn.clone(), 100).await.unwrap();
 
 	assert!(
 		receipts.iter().any(|e| e.event_kind == "user_message" && e.payload.contains("Supplement"))

@@ -18,23 +18,17 @@ use crate::Client;
 
 pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl IntoElement {
 	let session = source(client);
+
 	let selection = computed(move || {
-		let id = selected.get()?;
-		let snapshot = client.snapshot.get()?;
-		let work = snapshot.portfolio.works.iter().find(|w| w.id == id)?;
-		let waiting = snapshot.portfolio.awaiting_assessment.contains(&id);
 		Some((
-			id,
-			work.owner_agent_id.clone(),
-			work.requirements.id.clone(),
-			work.state,
-			work.user_hold,
-			waiting,
+			session.get()?,
+			selected.get()?,
+			client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?,
 		))
 	});
 	let detail = resource(
-		move || Some((session.get()?.0, selection.get()?.0)),
-		|(profile, id), _| async move {
+		move || selection.get(),
+		|((profile, _), id, _), _| async move {
 			let id = EntityId::new(id).map_err(|_| "The Work identity is unavailable.")?;
 			crate::background(async move { AgentClient::new(profile).work_detail(id).await })
 				.await
@@ -54,12 +48,9 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 						.child(action("Refresh Work", move || detail.refetch())),
 				)
 				.child(rows(dynamic(move || {
-					let Some((id, owner, revision, status, held, _)) = selection.get() else {
-						return view().child(note("This Work is no longer in the current list."));
-					};
-					if session.get().is_none() {
+					let Some((_, id, _)) = selection.get() else {
 						return view().child(note("Connect to read Work."));
-					}
+					};
 					if detail.loading() {
 						return view().child(note("Reading Work…"));
 					}
@@ -68,13 +59,8 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 					}
 					detail.with(|portfolio| {
 						if let Some(portfolio) = portfolio
-							&& let Some(work) = portfolio.works.iter().find(|work| {
-								work.id == id
-									&& work.owner_agent_id == owner
-									&& work.requirements.id == revision
-									&& work.state == status
-									&& work.user_hold == held
-							}) {
+							&& let Some(work) = portfolio.works.iter().find(|work| work.id == id)
+						{
 							return contents(client, work, portfolio);
 						}
 						view()

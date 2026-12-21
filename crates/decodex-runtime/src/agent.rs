@@ -2380,7 +2380,7 @@ impl AgentCoordinator {
 			.collect();
 
 		Ok(
-			serde_json::json!({"work":work,"managedConversations":managed,"dependencies":edges,"inbox":self.store.list_agent_events_for_turn(agent.active_turn_id.clone().ok_or_else(||AgentError::Invalid("Agent has no active turn".into()))?,1_000).await?}),
+			serde_json::json!({"work":work,"managedConversations":managed,"dependencies":edges,"inbox":self.store.list_agent_events_for_turn(agent.id.clone(), agent.active_turn_id.clone().ok_or_else(||AgentError::Invalid("Agent has no active turn".into()))?,1_000).await?}),
 		)
 	}
 
@@ -2477,6 +2477,7 @@ impl AgentCoordinator {
 		let pending = self
 			.store
 			.list_agent_events_for_turn(
+				agent.id.clone(),
 				agent
 					.active_turn_id
 					.clone()

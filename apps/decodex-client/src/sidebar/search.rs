@@ -30,6 +30,11 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 		query.try_set(String::new());
 	});
 	let archived = catalog::searchable_archive(client);
+	let work = crate::work::work_pages(client, move || {
+		let search = query.get().trim().to_owned();
+		(!search.is_empty())
+			.then_some(decodex_protocol::work::WorkQuery { search, ..Default::default() })
+	});
 	let close = move || client.search.set(false);
 	let palette = nsh_core::prelude::component_ref::<nsh_base::Command>();
 	nsh_core::element::after_render(move || {
@@ -39,7 +44,19 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 	});
 	let commands = quick_search(close)
 		.component_ref(&palette)
-		.items(move || commands(client, &query.get().trim().to_lowercase(), archived))
+		.items(move || {
+			let query = query.get().trim().to_lowercase();
+			work.with(|page| {
+				commands(
+					client,
+					&query,
+					archived,
+					page.filter(|_| {
+						!work.loading() && work.error().is_none() && client.connected.get()
+					}),
+				)
+			})
+		})
 		.filterable(false)
 		.query(move || Some(SharedString::from(query.get())))
 		.on_query_change(move |q: &SharedString| query.set(q.to_string()))
@@ -177,7 +194,12 @@ fn quick_search(close: impl Fn() + 'static) -> CommandElement {
 		.on_cancel(close)
 }
 
-fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<CommandItem> {
+fn commands(
+	client: Client,
+	query: &str,
+	archived: Signal<Vec<Chat>>,
+	work: Option<&decodex_protocol::work::WorkPage>,
+) -> Vec<CommandItem> {
 	let mut choices = Vec::new();
 	let snapshot = client.snapshot.get();
 	if let Some(s) = snapshot.as_ref() {
@@ -218,7 +240,7 @@ fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<Com
 			)
 		});
 		if let Some(s) = snapshot.as_ref() {
-			for work in &s.portfolio.works {
+			for work in work.into_iter().flat_map(|page| &page.works) {
 				choices.push(entry(format!("work:{}", work.id), work.title.clone(), "Work"));
 			}
 			for p in &s.projects {

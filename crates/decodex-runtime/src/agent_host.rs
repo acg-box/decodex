@@ -67,8 +67,8 @@ use decodex_core::{
 };
 use decodex_database::{
 	AgentAutomationOutcome, AgentAutomationRunReceipt, AgentDispatchState, AgentMisalignment,
-	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkItem,
-	AgentWorkKind, AgentWorkStatus, EnqueueAgentEvent, SqliteStore, StoreError,
+	AgentRecoveryKind, AgentScheduledFollowupKind, AgentScheduledFollowupReceipt, AgentWorkStatus,
+	EnqueueAgentEvent, SqliteStore, StoreError,
 };
 use decodex_protocol::{
 	AgentAccountQuotaRecovery, AgentActionDto, AgentActivityDetailCursor, AgentAppExposureResult,
@@ -1710,7 +1710,7 @@ impl AgentHost {
 					},
 					request = requests.recv() => {
 						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::CreateAssistant{..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+						let defer_dispatch = matches!(&request.action,AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
 						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_exhausted(&mut active).await; }
 
@@ -2540,13 +2540,7 @@ impl AgentHost {
 					)?;
 				}
 
-				self.store.apply_work_command(agent_id.as_str().into(), key, command, true).await.map_err(|_| AgentHostError::Rejected("Work changed or the requested transition is invalid. Refresh its current requirements and evidence."))?;
-
-				if let Some((_, coordinator, _)) = active.as_mut() {
-					let _ = coordinator.wake_pending().await;
-				}
-
-				Ok(agent_id.as_str().into())
+				crate::work_portfolio::save(&self.store, agent_id.as_str(), key, command).await
 			},
 			_ => Err("Unsupported Work action".into()),
 		}
@@ -2642,6 +2636,8 @@ impl AgentHost {
 		let (action, input_options) = normalize_input(action)?;
 
 		match action {
+			AgentActionDto::CreateAssistant { .. } =>
+				Err("Create the Assistant through the local service".into()),
 			action @ (AgentActionDto::ScheduleWake { .. }
 			| AgentActionDto::CancelWake { .. }
 			| AgentActionDto::ManageAssistant { .. }
@@ -2654,8 +2650,7 @@ impl AgentHost {
 				self.handle_sample(&key, action, active.as_mut().map(|(_, agent, _)| agent)).await,
 			AgentActionDto::RestoreChatFolder { work_id, missing, cwd } =>
 				Self::restore_chat_folder(work_id.as_str(), &missing, cwd.as_str(), active).await,
-			action @ (AgentActionDto::CreateAssistant { .. }
-			| AgentActionDto::AddProject { .. }
+			action @ (AgentActionDto::AddProject { .. }
 			| AgentActionDto::DeleteProject { .. }
 			| AgentActionDto::DiscardEmptyWork { .. }
 			| AgentActionDto::NewConversation { .. }) =>
@@ -2926,19 +2921,6 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		match action {
-			AgentActionDto::CreateAssistant { agent_id } => {
-				let now = now();
-				let assistant = self.store.create_assistant(AgentWorkItem {
-					id: agent_id.as_str().into(), parent_goal_id: None,
-					kind: AgentWorkKind::Goal, title: "Assistant".into(),
-					instructions: "Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into(),
-					codex_thread_id: None, status: AgentWorkStatus::Wait,
-					dispatch_state: AgentDispatchState::Idle, active_turn_id: None,
-					next_check_at_micros: None, created_at_micros: now, updated_at_micros: now,
-				}).await.map_err(|_| "Assistant could not be set up")?;
-
-				Ok(assistant.id)
-			},
 			AgentActionDto::DiscardEmptyWork { work_id } => {
 				self.store
 					.discard_empty_agent_work(work_id.as_str().into())

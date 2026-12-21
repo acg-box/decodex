@@ -3,6 +3,8 @@ mod automations;
 pub(crate) use automations::link::{Delivery, marker as schedule_marker};
 mod context;
 mod evidence;
+mod list;
+pub(crate) use list::work_pages;
 mod exchanges;
 mod files;
 mod graph;
@@ -21,7 +23,7 @@ pub(crate) use projects::add_project;
 use crate::motion::scroll;
 use decodex_protocol::{
 	AgentSnapshotDto, AgentWorkItemDto, ClientProfile, EntityId,
-	work::{Work, WorkState},
+	work::{Work, WorkFilter, WorkQuery, WorkState},
 };
 use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
@@ -270,6 +272,12 @@ fn portfolio(client: Client) -> View {
 	);
 	let project_filter = signal(None::<String>);
 	let detail = evidence::reader(client, selected);
+	let filter = computed(move || WorkQuery {
+		project_id: project_filter.get(),
+		search: query.get().trim().to_owned(),
+		filter: status_filter(status.get()),
+		after: None,
+	});
 	page("Work")
 		.child(when(
 			move || selected.get().is_none() && !reviews.get(),
@@ -282,24 +290,7 @@ fn portfolio(client: Client) -> View {
 						filters(client, status, project_filter)
 							.child(action("Guardian history", move || reviews.set(true))),
 					)
-					.child(rows(dynamic(move || {
-						let Some(snapshot) = client.snapshot.get() else {
-							return view().child(note("Connect to read Work."));
-						};
-						let project = project_filter.get();
-						view()
-							.gap(px(12.))
-							.child(work_list(
-								&snapshot,
-								&query.get().trim().to_lowercase(),
-								status.get(),
-								project.as_deref(),
-								selected,
-							))
-							.when(snapshot.assistant.agent_id.is_some(), |v| {
-								v.child(assistant_summary(client, &snapshot))
-							})
-					})))
+					.child(list::panel(client, filter, selected))
 			},
 		))
 		.child(when(
@@ -310,7 +301,31 @@ fn portfolio(client: Client) -> View {
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";
-const STATUSES: [&str; 6] = ["All statuses", "Open", "Blocked", "Paused", "Completed", "Cancelled"];
+const STATUSES: [&str; 9] = [
+	"All statuses",
+	"Open",
+	"Blocked",
+	"Paused",
+	"Completed",
+	"Cancelled",
+	"Awaiting assessment",
+	"Ready",
+	"Waiting",
+];
+
+fn status_filter(label: &str) -> WorkFilter {
+	match label {
+		"Open" => WorkFilter::Open,
+		"Blocked" => WorkFilter::Blocked,
+		"Paused" => WorkFilter::Paused,
+		"Completed" => WorkFilter::Completed,
+		"Cancelled" => WorkFilter::Cancelled,
+		"Awaiting assessment" => WorkFilter::Review,
+		"Ready" => WorkFilter::Ready,
+		"Waiting" => WorkFilter::Waiting,
+		_ => WorkFilter::All,
+	}
+}
 
 fn filters(client: Client, status: Signal<&'static str>, project: Signal<Option<String>>) -> View {
 	actions()
@@ -401,78 +416,4 @@ fn assistant_summary(client: Client, snapshot: &AgentSnapshotDto) -> View {
 				"Context refresh is pending confirmation. You can continue in the current conversation.",
 			))
 		})
-}
-
-fn work_list(
-	snapshot: &AgentSnapshotDto,
-	query: &str,
-	status: &str,
-	project_filter: Option<&str>,
-	selected: Signal<Option<String>>,
-) -> View {
-	let mut list = view().gap(px(12.));
-	let mut count = 0;
-	for project in snapshot.projects.iter().map(Some).chain(std::iter::once(None)) {
-		if project_filter.is_some() && project_filter != project.map(|p| p.id.as_str()) {
-			continue;
-		}
-		let mut section =
-			view().gap(px(4.)).child(heading(project.map_or("No Project", |p| &p.name)));
-		let mut empty = true;
-		for work in &snapshot.portfolio.works {
-			if work.project_id.as_deref() != project.map(|p| p.id.as_str())
-				|| status != "All statuses" && status != state(work)
-				|| !work.title.to_lowercase().contains(query)
-			{
-				continue;
-			}
-			count += 1;
-			empty = false;
-			let id = work.id.clone();
-			let owner = agent_name(snapshot, &work.owner_agent_id);
-			let waiting = snapshot.portfolio.awaiting_assessment.contains(&id);
-			let status = if waiting { "Open (awaiting assessment)" } else { state(work) };
-			section = section.child(
-				control(format!("{} ({status})", work.title), move || {
-					selected.set(Some(id.clone()))
-				})
-				.child(
-					view()
-						.flex_row()
-						.items_center()
-						.gap(px(10.))
-						.child(icon("activity-work", 15., muted))
-						.child(
-							view()
-								.flex_1()
-								.min_w(px(0.))
-								.gap(px(2.))
-								.child(body(work.title.clone()).font_weight(FontWeight::MEDIUM))
-								.child(note(format!("Owner: {owner}"))),
-						)
-						.child(
-							note(status).when(waiting || work.state == WorkState::Blocked, |t| {
-								t.text_color(|| rgb(accent()))
-							}),
-						)
-						.child(icon("forward", 12., muted)),
-				),
-			);
-		}
-		if !empty {
-			list = list.child(section);
-		}
-	}
-
-	if count == 0 {
-		let message = if snapshot.portfolio.works.is_empty() {
-			"Discuss your goal with an Agent to create Work."
-		} else {
-			"No matching Work in this list."
-		};
-		list = list.child(note(message));
-	}
-	list.when(snapshot.portfolio.has_more, |v| {
-		v.child(note("More Work and evidence are available in storage."))
-	})
 }

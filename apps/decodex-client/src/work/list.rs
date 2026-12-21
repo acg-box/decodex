@@ -1,0 +1,179 @@
+//! Work and the command palette use the same authorized, revision-bound list.
+use decodex_protocol::{
+	AgentClient, AgentSnapshotDto,
+	work::{WorkCard, WorkNext, WorkPage, WorkQuery, WorkState},
+};
+use nsh_core::prelude::{
+	FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Resource, Signal, Styled, View,
+	computed, dynamic, effect, px, resource, rgb, signal, view,
+};
+
+use super::{
+	accent, action, actions, agent_name, assistant_summary, body, control, heading, icon, muted,
+	note, rows, source,
+};
+use crate::Client;
+
+pub(crate) fn work_pages(
+	client: Client,
+	query: impl Fn() -> Option<WorkQuery> + 'static,
+) -> Resource<WorkPage, &'static str> {
+	let session = source(client);
+	let key = computed(move || {
+		Some((
+			session.get()?,
+			client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?,
+			query()?,
+		))
+	});
+	resource(
+		move || key.get(),
+		|((profile, _), _, query), _| async move {
+			if !query.is_valid() {
+				return Err("Shorten the search and try again.");
+			}
+			crate::background(async move { AgentClient::new(profile).work_page(query).await })
+				.await
+				.ok()
+				.and_then(Result::ok)
+				.flatten()
+				.ok_or("Work changed or is unavailable. Refresh to try again.")
+		},
+	)
+}
+
+pub(super) fn panel(
+	client: Client,
+	filter: Memo<WorkQuery>,
+	selected: Signal<Option<String>>,
+) -> impl IntoElement {
+	let cursors = signal(Vec::<String>::new());
+	let session = source(client);
+	effect(move || {
+		filter.get();
+		session.get();
+		cursors.set(Vec::new());
+	});
+	let results = work_pages(client, move || {
+		Some(WorkQuery { after: cursors.with(|stack| stack.last().cloned()), ..filter.get() })
+	});
+	rows(dynamic(move || {
+		let Some(snapshot) = client.snapshot.get().filter(|_| session.get().is_some()) else {
+			return view().child(note("Connect to read Work."));
+		};
+		if results.loading() {
+			return view().child(note("Reading Work…"));
+		}
+		if let Some(error) = results.error() {
+			return view().gap(px(8.)).child(note(error)).child(actions().child(action(
+				"Refresh Work",
+				move || {
+					cursors.set(Vec::new());
+					results.refetch();
+				},
+			)));
+		}
+		results.with(|page| {
+			let Some(page) = page else { return view() };
+			let more = page.next_after.clone();
+			let back = cursors.with(|items| !items.is_empty());
+			view()
+				.gap(px(12.))
+				.when(back || more.is_some(), |v| {
+					v.child(
+						actions()
+							.when(back, |line| {
+								line.child(action("Previous page", move || {
+									cursors.update(|items| {
+										items.pop();
+									})
+								}))
+							})
+							.when_some(more, |line, next| {
+								line.child(action("Next page", move || {
+									cursors.update(|items| items.push(next.clone()))
+								}))
+							}),
+					)
+				})
+				.child(work_list(&snapshot, page, filter.get() != WorkQuery::default(), selected))
+				.when(snapshot.assistant.agent_id.is_some(), |v| {
+					v.child(assistant_summary(client, &snapshot))
+				})
+		})
+	}))
+}
+
+fn status(card: &WorkCard) -> &'static str {
+	match card.next {
+		WorkNext::Paused => "Paused",
+		WorkNext::Review => "Open (awaiting assessment)",
+		WorkNext::Blocked => "Blocked",
+		WorkNext::Waiting => "Waiting for a contribution",
+		WorkNext::Ready => "Ready",
+		WorkNext::Finished if card.state == WorkState::Completed => "Completed",
+		WorkNext::Finished => "Cancelled",
+	}
+}
+
+fn work_list(
+	snapshot: &AgentSnapshotDto,
+	page: &WorkPage,
+	filtered: bool,
+	selected: Signal<Option<String>>,
+) -> View {
+	let mut list = view().gap(px(12.));
+	if page.works.is_empty() {
+		return list.child(note(if filtered {
+			"No matching Work."
+		} else {
+			"Discuss your goal with an Agent to create Work."
+		}));
+	}
+	// Order project sections by their first result. A missing project name must not hide a Work.
+	let mut seen = std::collections::HashSet::new();
+	for first in &page.works {
+		let project = first.project_id.as_deref();
+		if !seen.insert(project) {
+			continue;
+		}
+		let name = project.map_or("No Project", |id| {
+			snapshot.projects.iter().find(|p| p.id == id).map_or("Unavailable project", |p| &p.name)
+		});
+		let mut section = view().gap(px(4.)).child(heading(name));
+		for work in page.works.iter().filter(|w| w.project_id.as_deref() == project) {
+			let id = work.id.clone();
+			let owner = agent_name(snapshot, &work.owner_agent_id);
+			let status = status(work);
+			let attention =
+				matches!(work.next, WorkNext::Review | WorkNext::Blocked | WorkNext::Paused);
+			section = section.child(
+				control(format!("{} ({status})", work.title), move || {
+					selected.set(Some(id.clone()))
+				})
+				.child(
+					view()
+						.flex_row()
+						.items_center()
+						.gap(px(10.))
+						.child(icon("activity-work", 15., muted))
+						.child(
+							view()
+								.flex_1()
+								.min_w(px(0.))
+								.gap(px(2.))
+								.child(body(work.title.clone()).font_weight(FontWeight::MEDIUM))
+								.child(note(format!("Owner: {owner}")))
+								.when_some(work.reason.as_ref(), |v, reason| {
+									v.child(note(reason).number_of_lines(2))
+								}),
+						)
+						.child(note(status).when(attention, |t| t.text_color(|| rgb(accent()))))
+						.child(icon("forward", 12., muted)),
+				),
+			);
+		}
+		list = list.child(section);
+	}
+	list
+}

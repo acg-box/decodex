@@ -446,9 +446,7 @@ fn detail(client: Client, snapshot: &AgentSnapshotDto, entry: &AgentExchangeDto)
 				v.child(note(format!("Outcome: {outcome}")))
 			})
 			.when_some(peer.note.as_ref(), |v, n| v.child(body(n).selectable(true)))
-			.when(snapshot.portfolio.works.iter().any(|w| w.id == id), |v| {
-				v.child(actions().child(action("Open Work", move || open_work(client, id.clone()))))
-			});
+			.child(actions().child(action("Open Work", move || open_work(client, id.clone()))));
 	}
 	if let (Some(thread), Some(turn), Some(item)) =
 		(&entry.thread_id, &entry.turn_id, &entry.item_id)
