@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+    at: 2026-12-21T13:15:44.108Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -163,7 +163,7 @@ sources:
     resource: repo://database/src/schema.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-21T13:15:44.108Z" }
 ---
 
 # OpenWiki quickstart
@@ -246,6 +246,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 
 | Task | Read first |
 | --- | --- |
+| Design how people revisit decisions, check outcomes and improve methods across projects and accounts | [Product direction and feedback across iterations](decisions/product-direction.md) (redesign goals and scenarios) |
 | Configure the Assistant, teams, external Memory or context renewal | [Assistant lifecycle](decisions/assistant-lifecycle.md) |
 | Change Project/Agent/Work contracts, recovery, global Guardian or canonical names | [Project, Agent and Work contract](decisions/project-agent-work.md) |
 | Understand service, clients and storage | [Runtime architecture](architecture/runtime-architecture.md) |
@@ -265,7 +266,7 @@ The app version and **Check for updates** are in **Settings > General > Updates*
 | Review an upstream change | [Upstream maintenance](operations/codex-upstream-autopilot.md) |
 | Choose checks and understand their limits | [Commands](operations/commands-and-validation.md), [acceptance boundaries](testing/upstream-acceptance-boundaries.md) |
 | Improve tests without weakening contracts | [Test quality](testing/test-quality.md) |
-| Maintain documentation | [Wiki maintenance](operations/wiki-maintenance.md) |
+| Choose between `AGENTS.md`, a product decision and a regression check | [Wiki maintenance](operations/wiki-maintenance.md#choose-where-a-change-belongs) |
 
 ## Current boundaries
 

@@ -10,15 +10,26 @@ sources:
     resource: repo://automations/decodex/README.md
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
-generated: { by: "codex", at: "2026-10-31T17:07:05.970Z" }
+generated: { by: "codex", at: "2026-12-21T13:15:44.108Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-21T13:15:44.108Z
 ---
 
 # Wiki maintenance
 
-`openwiki/` is the only maintained project documentation tree. Source and tests define implemented behavior. Organize pages around reader tasks and system ownership, not source folders, individual commits or the number of retired documents.
+`openwiki/` is the only maintained project documentation tree. Organize pages by reader task and system responsibility.
+
+## Choose where a change belongs
+
+| Question | Where to keep the answer |
+| --- | --- |
+| How should a contributor work in this part of the repository? | Put recurring instructions in the nearest `AGENTS.md`. Link to the decision when it affects the task. |
+| What should Decodex do for the user, and why? | Keep the rationale and acceptance scenarios in the owning OpenWiki decision. Use [Product direction](../decisions/product-direction.md) for goals that span several features. Label future behavior explicitly. |
+| What does this version do? | Check the implementation and its [tests](../testing/test-quality.md). Describe confirmed behavior and limits in the relevant contract or workflow. |
+| How can someone find the answer? | Add a task link to the [quickstart](../quickstart.md). Keep the decision in one place. |
+
+When revisiting a feature, recover the original user scenario and reproduce it against the current version. Check which assumptions still hold. A change to the intended behavior belongs in the decision. If the intent still holds and the implementation fails, keep the expected behavior and add a regression check. Preserve the check when the implementation changes.
 
 ## Generate and consolidate
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fb00ba8da746bacbcfee46cccff071e2d58c947e20c9db51f17f3905f4bc9602",
+  "pageVersion": "sha256:793e2cdaf46c72197fc80c73a6809b8cb87e5a8cd4f6ede4286d79f85fc8ea2b",
   "claims": [
     {
       "id": "claim_07eac3dd8c6142068d996cdae3e4884c",
@@ -22,23 +22,33 @@
       "evidence": [
         {
           "resource": "repo://AGENTS.md",
-          "version": "repo-file-v1:sha256:f20ea6180fd212ec521f4469c0ac139577b2ddb25dc57aad2eb2a5cbe702169f"
+          "version": "repo-file-v1:sha256:486d72d8fd376447516b0cfe453ef742c3ae5277bd9a80eca5f9657c2f050d54"
         }
       ]
     },
     {
       "id": "claim_65e9d744408946448717cbfea1cbbe23",
-      "statement": "Project documentation is maintained only through OpenWiki, consolidated by system responsibility and reader task; retired plans and revision-specific records remain in Git history rather than a copied docs tree.",
+      "statement": "Recurring contributor instructions belong in the nearest AGENTS.md. OpenWiki owns the project documentation, including each product decision and its rationale on one page.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L1-L12",
-          "version": "repo-lines-v1:sha256:b23ff053bc2972d005819bcaeaea1990e8edfe96ec1cce00f43a4c0b4ec89d9c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0ODM2ZWQ3ZTAwNTM3NzVhMGE5NjZjZTg2MTM0YjIzNDdkODUxYTdiMDJmNDgxMmJlYjJjNTlkMWM2OGQ1MjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkYTVjYTdkNTJiYjc2N2JjMDI3ZWY0ZWFiNDdhMmJkNjRmZTQzMTdkZjJkYTQ1ZWE4NzE3ZTA5YTI1ZjA3MmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViY2U1ZmFiYTExMGU0NTk1YTYxNGVmMTNiM2M3NWZjN2QzZWUxYjY3MDE1ZGNmMTFmZTgwZWM0OGY2MmJjMWMifQ"
+          "resource": "repo://AGENTS.md#L1-L9",
+          "version": "repo-lines-v1:sha256:a962928346be7014e15d326208617c4ac0bec5f6f9fd6f51e7bfaccb197f30bf:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTllYzhhMmM0YmZhZmQ5OGQ0ZWNhYTYyNTYwZDdlY2E1NzdhMDM1OTBkNGE2YzJjYTE1NDE3NzQ1NmE2MGJhZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzQwM2U5MGU5MmVlZTgxMGEzZjRhZjAzYTMyNTlhMTRhMWQzNzI0NTA2MDBhODYyYzU2MWZkMDE3NTQ5N2JkZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTQwMzllYWE3NWY2MDA0MTBhMGNlMzEyNzkxMjliMjRmMjhmZmYzMmNlNThiMjkyMTg5NWVmMzdhZTNiOGJjYyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c956dc100c014d0e858a137a875e00ef",
+      "statement": "Contributors revisiting a feature must reproduce its scenario, check prior assumptions, preserve a repeatable check and update the owning page when the decision or its limits change.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L10-L13",
+          "version": "repo-lines-v1:sha256:6b76f44dae7b2f072da4162b622fffc84dbcfc727178d39a3a2f573a6d124449:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmYxYmNlYjg5YTViZWNkMTM1M2ZjMzA5M2VjNTZjNWY2ODY2MDRlNjJiN2NmMmY0ZGYxZmMwMTU4ZDdmYmFhYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzUxNTI3YmY0YmM1ZGEwMDViZGQ0MTJhYTQ1MTZkYjA1ZGFiMTI1NTRiZDhkYmU0ODBjY2FkMjhlNDk4NTdhZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzAzMzYxMDg5ZjFiMzAyZWM3ODdjZmZlZmI0MjdlMmJmZTVkMzFlNzMwNDE3MDM3MmNjODNiYTAwMDAwNmZmMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2QxZjdiNzRmNTMzOTJkZjM5YWNjNzYxMzQ4ZDRjODgxZDI1ZGQxMDZlY2Y2ZTQ2YzNjYTBkNWQwZTg1OTNmNSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-21T13:15:44.108Z"
   }
 }
