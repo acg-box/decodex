@@ -2,6 +2,7 @@
 //! and the service confirms Assistant and Guardian changes through its snapshot.
 mod agents;
 mod appearance;
+pub(crate) mod colors;
 mod components;
 mod connections;
 mod cursor;
@@ -15,12 +16,13 @@ mod updates;
 mod visibility;
 
 pub(crate) use appearance::{
-	accent, accent_fill, canvas, code_font_family, code_font_size, font_family, ink, muted,
-	reduced_motion, smooth_wheel,
+	accent, accent_fill, canvas, code_block_size, code_font_family, code_font_size, font_family,
+	ink, muted, palette, reduced_motion, smooth_wheel,
 };
+pub(crate) use connections::{Source as ConversationSource, selected as selected_source};
 pub(crate) use cursor::composer_input;
 pub(crate) use recaps::{observe_recaps, record_recap};
-pub(crate) use shortcuts::{shortcut, shortcut_label};
+pub(crate) use shortcuts::{account_step, shortcut, shortcut_label};
 
 use std::future::Future;
 
@@ -122,6 +124,11 @@ pub(crate) fn accounts_visible(client: Client) -> bool {
 		crate::Section::Settings => global::<Tab>().get() == Tab::Accounts,
 		_ => false,
 	}
+}
+
+pub(crate) fn open_diagnostics(client: Client) {
+	global::<Tab>().set(Tab::Diagnostics);
+	client.section.set(crate::Section::Settings);
 }
 
 pub(crate) fn open_components(client: Client) {
@@ -261,7 +268,8 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		next_frame().await;
 		first.focus();
 	});
-	let position = crate::motion::extent(move || tab.get() as usize as f32 * 33., 200.);
+	let position =
+		crate::motion::extent(move || tab.get() as usize as f32 * (control_size(30.) + 3.), 200.);
 	view()
 		.flex_row()
 		.w_full()
@@ -272,7 +280,10 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 			scroll()
 				.flex_none()
 				.h_full()
-				.w(px(176.))
+				.w(|| {
+					px((176. + 85. * (font_scale() - 1.).max(0.))
+						.min(nsh_core::element::window().width.0 * 0.36))
+				})
 				.border_r(px(1.))
 				.border_color(|| rgba(tint()))
 				.child(
@@ -288,7 +299,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 									.left(px(0.))
 									.top(move || px(position.get()))
 									.w_full()
-									.h(px(30.))
+									.h(|| px(control_size(30.)))
 									.rounded(px(6.))
 									.bg(move || {
 										rgba(if crate::dark() && tab.get() != Tab::Accounts {
@@ -311,6 +322,12 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 		}))
 }
 
+/// Larger text grows the control and its hit area together. Reducing the
+/// text size must not shrink the original pointer target.
+pub(crate) fn control_size(base: f32) -> f32 {
+	base * font_scale().max(1.)
+}
+
 fn hover_duration() -> f32 {
 	if reduced_motion() { 0. } else { 150. }
 }
@@ -327,7 +344,7 @@ fn category(client: Client, tab: Signal<Tab>, choice: Tab, target: ElementRef) -
 			..Default::default()
 		})
 		.cursor_pointer()
-		.h(px(30.))
+		.h(|| px(control_size(30.)))
 		.px(px(8.))
 		.rounded(px(6.))
 		.flex_row()
@@ -352,8 +369,8 @@ fn category(client: Client, tab: Signal<Tab>, choice: Tab, target: ElementRef) -
 				}
 			}
 		})
-		.child(dynamic(move || crate::icon(icon, 13., ink())))
-		.child(body(name))
+		.child(dynamic(move || crate::icon(icon, 13., ink)))
+		.child(body(name).number_of_lines(1).min_w_0())
 }
 
 fn page_title(selected: Tab) -> Text {
@@ -361,7 +378,7 @@ fn page_title(selected: Tab) -> Text {
 }
 
 fn page(client: Client, selected: Tab, animate: bool) -> View {
-	provide_context(Controls { owner: Owner::current(), positions: stored(Default::default()) });
+	retain_controls();
 	let target = signal(if animate && !reduced_motion() { 0.4 } else { 1. });
 	let opacity = crate::motion::extent(move || target.get(), 200.);
 	if animate {
@@ -421,6 +438,10 @@ struct Controls {
 struct Position {
 	target: Signal<f32>,
 	visible: Signal<f32>,
+}
+
+pub(crate) fn retain_controls() {
+	provide_context(Controls { owner: Owner::current(), positions: stored(Default::default()) });
 }
 
 fn position(key: &str, target: f32) -> Signal<f32> {
@@ -555,6 +576,7 @@ fn choice_button(
 		.disabled_style(|s| s.opacity(0.48))
 		.child(
 			body(label)
+				.number_of_lines(1)
 				.line_height(px(16.))
 				.when(selected, |label| label.font_weight(FontWeight::MEDIUM)),
 		)
@@ -565,7 +587,28 @@ pub(crate) fn action(title: &'static str, press: impl Fn() + 'static) -> ButtonE
 	choice_button(title, title, false, press)
 }
 
-fn segmented<T: Copy + PartialEq + 'static>(
+#[derive(Clone, Copy, PartialEq)]
+struct SegmentDrag {
+	start: f32,
+	origin: usize,
+	value: f32,
+	moved: bool,
+}
+impl SegmentDrag {
+	fn new(start: f32, index: usize) -> Self {
+		Self { start, origin: index, value: index as f32, moved: false }
+	}
+
+	fn place(&mut self, x: f32, width: f32, last: usize) {
+		let delta = x - self.start;
+		self.moved |= delta.abs() >= 3.;
+		if self.moved {
+			self.value = (self.origin as f32 + delta / width).clamp(0., last as f32);
+		}
+	}
+}
+
+pub(crate) fn segmented<T: Copy + PartialEq + 'static>(
 	title: &'static str,
 	options: &[(T, &'static str)],
 	current: T,
@@ -574,13 +617,34 @@ fn segmented<T: Copy + PartialEq + 'static>(
 ) -> View {
 	let selected = options.iter().position(|(option, _)| current == *option).unwrap_or_default();
 	let font_size = 11.5 * font_scale();
-	let width = fixed_width.unwrap_or_else(|| {
+	let width = fixed_width.map(control_size).unwrap_or_else(|| {
 		let face = format!("{font_size}px {}", font_family());
 		options.iter().map(|(_, label)| measure_text(&face, label).0 + 16.).fold(44., f32::max)
 	});
-	let height = (font_size + 12.).max(28.) - 6.;
+	let height = control_size(22.);
 	let slide = position(title, selected as f32);
+	let drag = signal(None::<SegmentDrag>);
+	let choices = stored(options.to_vec());
+	let last = options.len().saturating_sub(1);
+	let choose = move |i: usize| {
+		if let Some((option, name)) = choices.with(|v| v.get(i).copied())
+			&& current != option
+		{
+			change(option, name);
+		}
+	};
+	let skip_click = stored(false);
 	view()
+		.on_mouse_move(move |event: &nsh_core::prelude::MouseEvent| {
+			if let Some(mut state) = drag.get_untracked() {
+				if event.pressed_button == Some(nsh_core::prelude::MouseButton::Left) {
+					state.place(event.page_position.x.0, width, last);
+					drag.set(Some(state));
+				} else {
+					drag.set(None);
+				}
+			}
+		})
 		.flex_row()
 		.relative()
 		.flex_none()
@@ -592,7 +656,11 @@ fn segmented<T: Copy + PartialEq + 'static>(
 		.child(
 			view()
 				.absolute()
-				.left(move || px(2. + slide.get() * width))
+				.left(move || {
+					px(2.
+						+ drag.get().filter(|s| s.moved).map_or_else(|| slide.get(), |s| s.value)
+							* width)
+				})
 				.top(px(2.))
 				.w(px(width))
 				.h(px(height))
@@ -600,7 +668,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
 				.bg(|| rgba(if crate::dark() { 0xf2f1f418 } else { 0xffffffed }))
 				.pointer_events(PointerEvents::None),
 		)
-		.children(options.iter().map(|&(option, name)| {
+		.children(options.iter().enumerate().map(|(index, &(option, name))| {
 			view()
 				.role(AccessibilityRole::Button)
 				.label(format!("{title} ({name})"))
@@ -620,10 +688,37 @@ fn segmented<T: Copy + PartialEq + 'static>(
 				.ease_out()
 				.hover(|s| s.bg(rgba(tint())))
 				.focus_visible(|s| s.bg(rgba(accent_fill(0x50))))
-				.on_press(move |_: &PressEvent| {
-					if current != option {
-						change(option, name);
+				.on_press_down(move |event: &PressEvent| {
+					skip_click.replace(false);
+					if event.clicks > 0 {
+						drag.set(Some(SegmentDrag::new(event.page_position.x.0, index)));
 					}
+				})
+				.on_press_up(move |event: &PressEvent| {
+					if let Some(mut gesture) = drag.get_untracked() {
+						drag.set(None);
+						gesture.place(event.page_position.x.0, width, last);
+						if gesture.moved {
+							skip_click.replace(true);
+							choose(gesture.value.round() as usize);
+						}
+					}
+				})
+				.on_press(move |event: &PressEvent| {
+					if event.clicks == 0 || !skip_click.replace(false) {
+						choose(index);
+					}
+				})
+				.on_key_down(move |event: &nsh_core::prelude::KeyEvent| match event.key.as_str() {
+					"ArrowLeft" => choose(selected.saturating_sub(1)),
+					"ArrowRight" => choose((selected + 1).min(last)),
+					"Home" => choose(0),
+					"End" => choose(last),
+					"Escape" => {
+						skip_click.replace(true);
+						drag.set(None);
+					},
+					_ => {},
 				})
 				.child(
 					body(name)
@@ -632,7 +727,7 @@ fn segmented<T: Copy + PartialEq + 'static>(
 		}))
 }
 
-fn toggle(
+pub(crate) fn toggle(
 	title: impl Into<String>,
 	description: impl Into<String>,
 	value: bool,
@@ -731,7 +826,7 @@ impl<T> Request<T> {
 	fn feedback(self) -> View {
 		view().children(self.busy.get().map(|s| note(s).py(px(6.)))).children(self.error.get().map(
 			|message| {
-				note(message).py(px(6.)).text_color(rgb(if crate::dark() {
+				note(message).selectable(true).py(px(6.)).text_color(rgb(if crate::dark() {
 					0xffa199
 				} else {
 					0xb23727
@@ -778,4 +873,23 @@ async fn worker<T: Send + 'static>(
 
 fn isolated() -> bool {
 	cfg!(test) || std::env::var_os("DECODEX_CLIENT_PROFILE").is_some()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::SegmentDrag;
+	#[test]
+	fn segment_drag_follows_the_initial_choice_after_the_pointer_moves_three_points() {
+		let mut drag = SegmentDrag::new(112., 1);
+		drag.place(114., 48., 2);
+		assert!(!drag.moved);
+		assert_eq!(drag.value, 1.);
+		drag.place(128., 48., 2);
+		assert!(drag.moved);
+		assert!((drag.value - 4. / 3.).abs() < 0.001);
+		drag.place(240., 48., 2);
+		assert_eq!(drag.value, 2.);
+		drag.place(-1., 48., 2);
+		assert_eq!(drag.value, 0.);
+	}
 }

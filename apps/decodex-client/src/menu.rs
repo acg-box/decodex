@@ -177,16 +177,18 @@ fn destination(title: &'static str, section: Section, client: Client) -> MenuIte
 	})
 }
 
+fn settings_item(client: Client, title: &'static str, open: fn(Client)) -> MenuItem {
+	MenuItem::new(title).on_select(move || {
+		dismiss();
+		client.show_workspace();
+		client.search.set(false);
+		open(client);
+	})
+}
+
 fn application_menu(client: Client, side_chat: bool) {
 	let visible = client.visible.get();
-	let settings = move |title: &'static str, open: fn(Client)| {
-		MenuItem::new(title).on_select(move || {
-			dismiss();
-			client.show_workspace();
-			client.search.set(false);
-			open(client);
-		})
-	};
+
 	// NSH supplies the native Edit menu, including text-field shortcuts.
 	desktop::set_application_menu(vec![
 		MenuItem::submenu(
@@ -197,7 +199,9 @@ fn application_menu(client: Client, side_chat: bool) {
 				destination("Settings…", Section::Settings, client)
 					.shortcut(&crate::settings::shortcut("mod+,")),
 				destination("Accounts…", Section::Accounts, client),
-				settings("Components…", crate::settings::open_components),
+				settings_item(client, "Components…", crate::settings::open_components),
+				settings_item(client, "Diagnostics…", crate::settings::open_diagnostics)
+					.shortcut(&crate::settings::shortcut("mod+3")),
 				MenuItem::separator(),
 				MenuItem::role(MenuRole::Hide),
 				MenuItem::role(MenuRole::HideOthers),
@@ -277,7 +281,15 @@ fn application_menu(client: Client, side_chat: bool) {
 				destination("Projects", Section::Projects, client),
 				destination("Work", Section::Work, client),
 				destination("Automations", Section::Automations, client),
-				destination("Agent Graph", Section::Graph, client),
+				MenuItem::new("Reload Workspace")
+					.shortcut(&crate::settings::shortcut("mod+shift+r"))
+					.disabled(!visible)
+					.on_select(move || client.refresh()),
+				MenuItem::new("Agent Graph").on_select(move || {
+					client.show_workspace();
+					client.search.set(false);
+					crate::workspace::show_graph(client);
+				}),
 			],
 		),
 		MenuItem::submenu(

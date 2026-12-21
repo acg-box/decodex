@@ -33,7 +33,7 @@ fn arrow(open: Memo<bool>) -> View {
 		.ease_out()
 		.duration(motion_ms)
 		.rotate(move || deg(if open.get() { 0. } else { -90. }))
-		.child(icon("chevron-down", 10., muted()))
+		.child(icon("chevron-down", 10., muted))
 }
 
 pub(super) fn group(
@@ -210,7 +210,7 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 				.flex_1()
 				.min_w_0()
 				.truncate()
-				.text_color(rgb(ink()))
+				.text_color(|| rgb(ink()))
 				.text_size(px(12.))
 				.line_height(px(18.)),
 		);
@@ -248,9 +248,10 @@ fn output(value: String) -> View {
 	view().selectable(true).child(
 		text(value)
 			.font_family(crate::settings::code_font_family)
+			.allow_font_scaling(false)
 			.text_size(move || px(crate::settings::code_font_size()))
 			.line_height(move || px((crate::settings::code_font_size() * 1.5).max(18.)))
-			.text_color(rgb(ink())),
+			.text_color(|| rgb(ink())),
 	)
 }
 

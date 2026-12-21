@@ -189,7 +189,8 @@ impl Sidebar {
 		let weight = if folder { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD };
 		let font = settings::font_family();
 		let face = weight.0;
-		let width = measure_text(&format!("{face} 12.5px {font}"), &initial).0;
+		let size = 12.5 * nsh_core::prelude::font_scale();
+		let width = measure_text(&format!("{face} {size}px {font}"), &initial).0;
 		let initial = text(initial)
 			.font_family(settings::font_family)
 			.text_size(px(12.5))
@@ -216,7 +217,7 @@ impl Sidebar {
 					view()
 						.absolute()
 						.left(px(2.))
-						.top(px(2.))
+						.top(|| px((settings::control_size(28.) - 24.) / 2.))
 						.size(px(24.))
 						.rounded(px(5.))
 						.bg(rgb(color))
@@ -242,7 +243,7 @@ impl Sidebar {
 		let mut clip =
 			view().flex_1().min_w_0().overflow_hidden().clip_path(move || self.text_clip(centered));
 		if scroll && let Some(actions) = actions {
-			let width = measure_text(&format!("{} 12.5px {font}", weight.0), suffix).0.ceil();
+			let width = measure_text(&format!("{} {size}px {font}", weight.0), suffix).0.ceil();
 			clip = scrolling_suffix(clip, tail, width, actions, reveal);
 		} else {
 			clip = clip.child(tail);

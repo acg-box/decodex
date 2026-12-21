@@ -48,6 +48,7 @@ pub(super) enum Kind {
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(super) struct Metrics {
+	pub started_at_micros: Option<i64>,
 	pub duration_ms: Option<u64>,
 	pub usage: Option<AgentTurnUsageDto>,
 	pub timing: Option<AgentTurnTimingDto>,
@@ -101,7 +102,7 @@ impl Item {
 			None => Key::Local(entry.id),
 		};
 		let kind = match entry.kind.as_str() {
-			"user" => Kind::User,
+			"user" | "unsent_input" => Kind::User,
 			"instruction" => Kind::Task,
 			"assistant" | "partial_answer" => Kind::Answer,
 			"partial_plan" => Kind::Plan,
@@ -118,6 +119,7 @@ impl Item {
 					..Metrics::default()
 				}));
 			},
+			"capacity_retry_pending" => item.label = "Automatic retry".into(),
 			"partial_answer" => item.label = "Unfinished response".into(),
 			"partial_plan" => item.label = "Unfinished plan".into(),
 			_ => {},
@@ -235,6 +237,7 @@ impl Native {
 					turn_id,
 					completed: true,
 					status,
+					started_at_micros,
 					duration_ms,
 					usage,
 					timing,
@@ -254,6 +257,7 @@ impl Native {
 						turn,
 						Outcome {
 							metrics: Metrics {
+								started_at_micros: *started_at_micros,
 								duration_ms: *duration_ms,
 								usage: usage.clone(),
 								timing: timing.clone(),
@@ -515,7 +519,11 @@ impl Saved {
 					entry.receipt.as_ref().and_then(|receipt| receipt.unsent_reason.as_deref());
 				let item = match voice.saved(entry) {
 					Disposition::Show(call) => Some(Item::conversation(Key::Local(entry.id), call)),
-					Disposition::Normal if fallback || unsent.is_some() => {
+					Disposition::Normal
+						if fallback
+							|| unsent.is_some()
+							|| entry.kind == "capacity_retry_pending" =>
+					{
 						// Local saved replies have a turn receipt but no native item ID.
 						if fallback
 							&& entry.kind == "assistant"
@@ -537,7 +545,11 @@ impl Saved {
 						Kind::Error,
 						&format!("Message not sent. {reason}"),
 					));
-					saved.rows.push(Rc::new(Row::message(item, None)));
+					saved.rows.push(Rc::new(Row {
+						key: item.key.clone(),
+						body: Body::Message(item),
+						compact: true,
+					}));
 				}
 			}
 		}

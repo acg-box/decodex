@@ -90,10 +90,9 @@ pub(super) fn controls() -> View {
 	)
 }
 
-pub(crate) fn composer_input(input: Input) -> View {
+pub(crate) fn composer_input(focused: Signal<bool>, input: Input) -> View {
 	let caret = signal((0, Bounds::<Points>::default()));
 	let width = signal(px(0.));
-	let focused = signal(false);
 	let collapsed = signal(true);
 	let logical = stored(0);
 	let active = computed(move || {
@@ -195,7 +194,7 @@ fn cursor_bounds(cell: Bounds<Points>, shape: Shape, scale: f32) -> Bounds<Point
 	let width = px((cell.size.height.0 * 0.5).max(4.));
 	let target = match shape {
 		Shape::Bar => {
-			let height = cell.size.height.min(px(12.5));
+			let height = cell.size.height.min(px(12.5 * nsh_core::prelude::font_scale()));
 			Bounds::new(
 				point(cell.left(), cell.top() + (cell.size.height - height) / 2.),
 				size(px(2.), height),

@@ -335,7 +335,7 @@ fn header(strip: Strip) -> impl IntoElement {
 				view()
 					.test_id("conversation-header")
 					.w_full()
-					.h(px(40.))
+					.h(|| px(crate::settings::control_size(35.) + 5.))
 					.pt(px(4.))
 					.px(px(16.))
 					.flex_none()
@@ -396,7 +396,7 @@ fn panel_controls(client: Client) -> View {
 					..Default::default()
 				})
 				.on_press(move || find::open(client))
-				.child(icon("activity-search", 16., muted()))
+				.child(icon("activity-search", 16., muted))
 		}))
 		.child(dynamic(move || {
 			let label = if expanded.get() { "Restore layout" } else { "Expand conversation" };
@@ -416,7 +416,7 @@ fn panel_controls(client: Client) -> View {
 								.absolute()
 								.inset_0()
 								.opacity(move || 1_f32 - phase.get())
-								.child(icon("expand", 16., muted())),
+								.child(icon("expand", 16., muted)),
 						)
 						.child(
 							view().absolute().inset_0().opacity(move || phase.get()).child(icon(
@@ -438,7 +438,7 @@ fn can_adopt(snapshot: &AgentSnapshotDto, work: &str) -> bool {
 fn adoption(client: Client, id: String) -> View {
 	control("Choose a conversation for this agent to manage")
 		.test_id("conversation-thread-relationship")
-		.h(px(24.))
+		.h(|| px(crate::settings::control_size(24.)))
 		.px(px(8.))
 		.rounded(px(5.))
 		.bg(rgba((ink() << 8) | 0x06))
@@ -482,7 +482,7 @@ impl Strip {
 			.scrollbar(false)
 			.min_w_0()
 			.flex_shrink(1.)
-			.h(px(35.))
+			.h(|| px(crate::settings::control_size(35.)))
 			.on_layout(move |frame: &Bounds<Points>| {
 				let next = frame.size.width;
 				if width.replace(Some(next)).is_none_or(|before| next < before) {
@@ -493,7 +493,7 @@ impl Strip {
 				view()
 					.flex_row()
 					.items_center()
-					.h(px(35.))
+					.h(|| px(crate::settings::control_size(35.)))
 					.gap(px(2.))
 					.role(AccessibilityRole::Tablist)
 					.label("Conversation and side chats")
@@ -513,7 +513,7 @@ impl Strip {
 			.flex_row()
 			.items_center()
 			.min_w_0()
-			.h(px(35.))
+			.h(|| px(crate::settings::control_size(35.)))
 			.gap(px(5.))
 			.child(strip)
 			.child(dynamic(move || self.actions(compact.get())))
@@ -533,7 +533,7 @@ impl Strip {
 				group.child(
 					control(format!("New temporary side chat ({})", shortcut_label("mod+alt+s")))
 						.test_id("new-side-chat")
-						.h(px(24.))
+						.h(|| px(crate::settings::control_size(24.)))
 						.flex_none()
 						.when(label_new, |v| v.px(px(6.)))
 						.when(!label_new, |v| v.w(px(24.)))
@@ -546,7 +546,7 @@ impl Strip {
 								self.opening.set(self.client.busy.get_untracked());
 							}
 						})
-						.child(icon("plus", 12., muted()))
+						.child(icon("plus", 12., muted))
 						.when(label_new, |v| {
 							v.child(caption(
 								if opening { "Opening…" } else { "New" },
@@ -579,7 +579,7 @@ impl Strip {
 			move || visible.get() || width.get() > 0.,
 			move || {
 				view()
-					.h(px(35.))
+					.h(|| px(crate::settings::control_size(35.)))
 					.flex_none()
 					.flex_row()
 					.items_center()
@@ -607,7 +607,7 @@ impl Strip {
 			.rounded(px(7.))
 			.min_w_0()
 			.flex_shrink(1.)
-			.h(px(27.))
+			.h(|| px(crate::settings::control_size(27.)))
 			.pl(px(8.))
 			.pr(px(if close { 7. } else { 8. }))
 			.gap(px(7.))
@@ -696,7 +696,7 @@ impl Strip {
 			.flex_row()
 			.items_center()
 			.flex_none()
-			.h(px(24.))
+			.h(|| px(crate::settings::control_size(24.)))
 			.justify_center()
 			.when(!compact, |v| v.px(px(6.)))
 			.when(compact, |v| v.w(px(24.)))
@@ -706,7 +706,7 @@ impl Strip {
 			.hover(|s| s.bg(hover()))
 			.focus_visible(|s| s.bg(hover()))
 			.when(!compact, |v| v.child(caption("Side chats", 11.5, muted())))
-			.child(icon(if compact { "navigation-chats" } else { "chevron-down" }, 12., muted()))
+			.child(icon(if compact { "navigation-chats" } else { "chevron-down" }, 12., muted))
 			.on_select(move |id: &SharedString| {
 				if id == "browse" {
 					return crate::sidebar::archive(self.client);

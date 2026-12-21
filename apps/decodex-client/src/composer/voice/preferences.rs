@@ -40,7 +40,7 @@ fn device_label(input: &str) -> &str {
 }
 
 fn note(value: impl IntoReactive<SharedString>) -> Text {
-	text(value).text_size(px(11.5)).line_height(px(16.5)).text_color(rgb(muted()))
+	text(value).text_size(px(11.5)).line_height(px(16.5)).text_color(|| rgb(muted()))
 }
 
 fn action(title: impl Into<String>, press: impl Fn() + 'static) -> View {
@@ -51,7 +51,7 @@ fn action(title: impl Into<String>, press: impl Fn() + 'static) -> View {
 		.rounded(px(6.))
 		.bg(rgba(0x8087971c))
 		.on_press(press)
-		.child(text(title).text_size(px(12.5)).text_color(rgb(ink())))
+		.child(text(title).text_size(px(12.5)).text_color(|| rgb(ink())))
 }
 
 #[derive(Clone, Copy)]
@@ -173,7 +173,7 @@ fn microphone_picker(test: Test) -> impl IntoElement {
 						.line_height(px(18.))
 						.text_color(|| rgb(ink())),
 				)
-				.child(icon("chevron-down", 10., muted())),
+				.child(icon("chevron-down", 10., muted)),
 		)
 		.child(glass(12.).w(px(252.)).p(px(6.)).child(dynamic(move || {
 			let selected_name = selected.get();
@@ -528,7 +528,7 @@ fn call_options(client: Client, account: &Account, advanced: Signal<bool>) -> Vi
 					.h(px(if index == 0 { 28. } else { 90. }))
 					.px(px(8.))
 					.text_size(px(12.5))
-					.text_color(rgb(ink()))
+					.text_color(|| rgb(ink()))
 					.rounded(px(6.))
 					.bg(rgba(0x8087971c)),
 			);

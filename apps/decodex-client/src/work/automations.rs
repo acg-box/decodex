@@ -1,27 +1,32 @@
 //! Upcoming schedules and recorded native deliveries use separate identities.
+pub(crate) mod link;
+use crate::catalog::timestamp;
 use decodex_protocol::{
 	AgentActionDto, AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
-	AgentAutomationSchedule as Schedule, AgentClient, AgentScheduledFollowupOrigin as Origin,
-	AgentSnapshotDto, AgentWorkStatusDto, AssistantCommand, AssistantWake, EntityId, WireText,
-	contains_credential_material,
+	AgentAutomationSchedule as Schedule, AgentClient,
+	AgentScheduledFollowupOccurrence as Occurrence, AgentScheduledFollowupOrigin as Origin,
+	AgentSnapshotDto, AgentWorkStatusDto, AssistantCommand, AssistantWake, ClientProfile, EntityId,
+	WireText, contains_credential_material,
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, px, resource, signal,
-	view, when,
+	AccessibilityState, Accessible, Element, FluentBuilder, FontWeight, Interactive, Memo, Painter,
+	ParentElement, Signal, Styled, Text, View, canvas, computed, dynamic, effect, px, rgb, rgba,
+	signal, spawn, untracked, view,
 };
-use time::{OffsetDateTime, UtcOffset};
 
-use super::{action, actions, agent_name, body, control, group, heading, note, page, rows, source};
-use crate::Client;
+use super::{action, actions, agent_name, body, heading, muted, note, source, tint};
+use crate::{Client, catalog, motion::scroll};
 
-struct Upcoming<'a> {
+#[derive(Clone, PartialEq)]
+struct Task {
 	key: Schedule,
-	due: i64,
+	due: Option<i64>,
 	interval: Option<u32>,
-	instruction: Option<&'a str>,
+	instruction: Option<String>,
+	truncated: bool,
 }
 
-fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Upcoming<'_>> {
+fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Task> {
 	let mut items = Vec::new();
 	if let Some(owner_id) =
 		snapshot.assistant.agent_id.as_ref().and_then(|id| EntityId::new(id).ok())
@@ -39,9 +44,10 @@ fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Upcoming<'_>> {
 			&& let Some(due) = item.next_check_at_micros
 			&& let Ok(owner_id) = EntityId::new(&item.id)
 		{
-			items.push(Upcoming {
+			items.push(Task {
 				key: Schedule { origin: Origin::WorkCheck { owner_id }, task_id: None },
-				due,
+				due: Some(due),
+				truncated: false,
 				interval: None,
 				instruction: None,
 			});
@@ -51,37 +57,20 @@ fn upcoming(snapshot: &AgentSnapshotDto) -> Vec<Upcoming<'_>> {
 	items
 }
 
-fn append<'a>(items: &mut Vec<Upcoming<'a>>, origin: Origin, wakes: &'a [AssistantWake]) {
+fn append(items: &mut Vec<Task>, origin: Origin, wakes: &[AssistantWake]) {
 	for wake in wakes {
 		if let Some(due) = wake.due_at_micros
 			&& let Ok(task_id) = WireText::new(&wake.id)
 		{
-			items.push(Upcoming {
+			items.push(Task {
 				key: Schedule { origin: origin.clone(), task_id: Some(task_id) },
-				due,
+				due: Some(due),
+				truncated: false,
 				interval: wake.interval_seconds,
-				instruction: Some(&wake.instruction),
+				instruction: display(&wake.instruction),
 			});
 		}
 	}
-}
-
-fn timestamp(micros: i64) -> String {
-	let Ok(utc) = OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * 1_000) else {
-		return "Unknown".into();
-	};
-	let (date, zone) = match UtcOffset::local_offset_at(utc) {
-		Ok(offset) => (utc.to_offset(offset), "local time"),
-		Err(_) => (utc, "UTC"),
-	};
-	format!(
-		"{:04}-{:02}-{:02} {:02}:{:02} ({zone})",
-		date.year(),
-		u8::from(date.month()),
-		date.day(),
-		date.hour(),
-		date.minute()
-	)
 }
 
 fn frequency(interval: Option<u32>) -> String {
@@ -91,16 +80,9 @@ fn frequency(interval: Option<u32>) -> String {
 		.find(|(unit, _)| seconds.is_multiple_of(*unit))
 		.unwrap_or((1, "second"));
 	match seconds / unit {
-		1 => format!("Every {label}"),
+		1 => format!("Every 1 {label}"),
 		count => format!("Every {count} {label}s"),
 	}
-}
-
-fn name(task_id: Option<&WireText>) -> &str {
-	task_id
-		.map(WireText::as_str)
-		.filter(|s| !s.trim().is_empty() && !contains_credential_material(s))
-		.unwrap_or(if task_id.is_none() { "Scheduled check" } else { "Scheduled task" })
 }
 
 fn owner<'a>(snapshot: &'a AgentSnapshotDto, origin: &'a Origin) -> &'a str {
@@ -116,156 +98,398 @@ fn owner<'a>(snapshot: &'a AgentSnapshotDto, origin: &'a Origin) -> &'a str {
 	}
 }
 
-#[derive(Clone, Default, Eq, PartialEq)]
+fn display(value: &str) -> Option<String> {
+	let text = value.trim();
+	(!text.is_empty() && !contains_credential_material(text)).then(|| text.to_owned())
+}
+
+fn catalog_entries(
+	snapshot: &AgentSnapshotDto,
+	runs: &[AgentAutomationRun],
+	linked: &[Occurrence],
+) -> Vec<Task> {
+	let mut tasks = upcoming(snapshot);
+	for receipt in linked.iter().chain(runs.iter().map(|run| &run.occurrence)) {
+		let key = Schedule { origin: receipt.origin.clone(), task_id: receipt.task_id.clone() };
+		if !key.is_valid() || tasks.iter().any(|t| t.key == key) {
+			continue;
+		}
+		tasks.push(Task {
+			key,
+			due: None,
+			interval: receipt.interval_seconds,
+			instruction: receipt.instruction.as_ref().and_then(|s| display(s.as_str())),
+			truncated: receipt.instruction_truncated,
+		});
+	}
+	tasks
+}
+
+fn title(snapshot: &AgentSnapshotDto, key: &Schedule) -> String {
+	key.task_id
+		.as_ref()
+		.and_then(|v| display(v.as_str()))
+		.unwrap_or_else(|| owner(snapshot, &key.origin).to_owned())
+}
+
+#[derive(Clone, Default, PartialEq)]
 struct History {
-	schedule: Option<Schedule>,
-	cursors: Vec<i64>,
+	runs: Vec<AgentAutomationRun>,
+	next: Option<i64>,
+	failed: bool,
+	loading: bool,
+}
+
+/// Each list owns its own cursor. Replacing a source or schedule drops its
+/// in-flight page. A failed page leaves earlier results in the same order.
+#[derive(Clone, Copy, PartialEq)]
+struct RunDetails {
+	reader: Reader,
+	open: Signal<Option<i64>>,
+	expanded: Signal<bool>,
+	confirm: Signal<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Reader {
+	history: Signal<History>,
+	request: Signal<usize>,
+}
+
+impl Reader {
+	fn new(profile: ClientProfile, schedule: Option<Schedule>) -> Self {
+		let history = signal(History::default());
+		let request = signal(0_usize);
+		effect(move || {
+			request.get();
+			let profile = profile.clone();
+			let schedule = schedule.clone();
+			let before = history.with_untracked(|h| h.next);
+			history.update(|h| {
+				h.loading = true;
+				h.failed = false;
+			});
+			spawn(async move {
+				let result = crate::background(async move {
+					let service = AgentClient::new(profile);
+					let page = match schedule {
+						Some(key) => service.automation_schedule_history(key, before).await,
+						None => service.automation_history(before).await,
+					};
+					page.map_err(|_| "Could not load schedules.".to_string())
+				})
+				.await;
+				history.update(move |h| {
+					h.loading = false;
+					if let Ok(Ok(AgentAutomationHistoryResult::Available { runs, next_before })) =
+						result
+					{
+						h.runs.extend(runs);
+						h.next = next_before;
+					} else {
+						h.failed = true;
+					}
+				});
+			});
+		});
+		Self { history, request }
+	}
+
+	fn footer(self, listing: bool, empty: bool) -> View {
+		let mut v = view().gap(px(4.));
+		let (loading, failed, more) =
+			self.history.with(|h| (h.loading, h.failed, h.next.is_some()));
+		if loading {
+			return v.child(note(if listing { "Loading schedules…" } else { "Loading runs…" }));
+		}
+		if failed {
+			v = v.child(
+				note(if listing {
+					"Could not load past schedules."
+				} else {
+					"Could not load runs for this schedule."
+				})
+				.selectable(true),
+			);
+		} else if empty {
+			v = v.child(note(if listing {
+				"No schedules yet."
+			} else {
+				"No runs recorded for this schedule."
+			}));
+		}
+		if failed || more {
+			let label = if failed {
+				"Retry"
+			} else if listing {
+				"Find older schedules"
+			} else {
+				"Show older runs"
+			};
+			v = v.child(actions().child(action(label, move || self.request.update(|n| *n += 1))));
+		}
+		v
+	}
 }
 
 pub(super) fn panel(client: Client) -> View {
-	let history = signal(History::default());
 	let session = source(client);
-	let runs = resource(
-		move || Some((session.get()?.0, history.get())),
-		|(profile, scope), _| async move {
-			crate::background(async move {
-				let service = AgentClient::new(profile);
-				let before = scope.cursors.last().copied();
-				let result = match scope.schedule {
-					Some(key) => service.automation_schedule_history(key, before).await,
-					None => service.automation_history(before).await,
-				};
-				match result {
-					Ok(AgentAutomationHistoryResult::Available { runs, next_before }) =>
-						Ok((runs, next_before)),
-					_ => Err(()),
-				}
+	view().flex_1().min_w_0().min_h_0().child(dynamic(move || {
+		let Some((profile, _)) = session.get() else {
+			return view().p(px(16.)).child(note("Connect to Decodex to view schedules."));
+		};
+		nsh_core::prelude::untracked(move || browser(client, profile))
+	}))
+}
+
+fn browser(client: Client, profile: ClientProfile) -> View {
+	let wide = signal(false);
+	let linked = link::Linked::new(client, profile.clone());
+	let picked = signal(linked.key());
+	let list = Reader::new(profile.clone(), None);
+	let tasks = computed(move || {
+		let Some(snapshot) = client.snapshot.get() else { return Vec::new() };
+		linked.with_items(|items| list.history.with(|h| catalog_entries(&snapshot, &h.runs, items)))
+	});
+	let selected = computed(move || {
+		let choice = picked.get();
+		tasks.with(|items| {
+			items
+				.iter()
+				.find(|v| Some(&v.key) == choice.as_ref())
+				.or_else(|| items.first().filter(|_| wide.get()))
+				.map(|t| t.key.clone())
+		})
+	});
+	// Keep the scoped read and disclosures alive across width changes. Only changing
+	// the schedule disposes this request and its cursor.
+	let pane = signal(None);
+	effect(move || {
+		let key = selected.get();
+		if linked.visible.get() {
+			return;
+		}
+		// The initial wide preview becomes the current schedule too. Otherwise shrinking
+		// the window forgets its loaded history before the user has clicked the title.
+		if key.is_some() && picked.get_untracked() != key {
+			picked.set(key.clone());
+		}
+		pane.set(key.map(|key| RunDetails {
+			reader: Reader::new(profile.clone(), Some(key)),
+			open: signal(None),
+			expanded: signal(false),
+			confirm: signal(false),
+		}));
+	});
+	let split = computed(move || (wide.get(), selected.get().is_some(), linked.visible.get()));
+	catalog::frame(wide).test_id("automations-page").child(dynamic(move || {
+		let (wide, has_detail, exact) = split.get();
+		let has_detail = has_detail || exact;
+		let show_list = wide || !has_detail;
+		let header = if show_list {
+			let clock = canvas(|| {
+				Painter::new()
+					.stroke_color(rgb(muted()))
+					.stroke_svg("M7 1.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11M7 3v4l2 1")
 			})
-			.await
-			.map_err(|_| ())?
+			.size(px(14.));
+			catalog::heading(clock, "Automations")
+		} else {
+			actions().child(action("‹ Back to schedules", move || {
+				linked.visible.set(false);
+				picked.set(None)
+			}))
+		};
+		let listing = show_list.then(|| {
+			view().flex_1().min_h_0().child(scroll().flex_1().min_h_0().child(dynamic(move || {
+				let selected = selected.get();
+				let mut group = None;
+				let mut rows = view().min_w_0();
+				let Some(snapshot) = client.snapshot.get() else { return rows };
+				for task in tasks.get() {
+					let upcoming = task.due.is_some();
+					if group != Some(upcoming) {
+						group = Some(upcoming);
+						rows = rows.child(catalog::section(if upcoming {
+							"Scheduled"
+						} else {
+							"Past schedules"
+						}));
+					}
+					let key = task.key;
+					let title = title(&snapshot, &key);
+					let owner = owner(&snapshot, &key.origin).to_string();
+					let label =
+						if owner == title { title.clone() } else { format!("{title}, {owner}") };
+					let current = selected.as_ref() == Some(&key);
+					rows = rows.child(
+						catalog::row(label, current, move || {
+							linked.visible.set(false);
+							picked.set(Some(key.clone()))
+						})
+						.min_h(px(38.))
+						.py(px(4.))
+						.gap(px(0.))
+						.child(body(title.clone()).number_of_lines(1))
+						.when(title != owner, |v| v.child(caption(owner).number_of_lines(1))),
+					);
+				}
+				rows.child(list.footer(true, group.is_none()).px(px(8.)).mt(px(4.)))
+			})))
+		});
+		let detail = has_detail.then(|| {
+			if exact {
+				return linked.panel(client, list, picked, wide);
+			}
+			view().flex_1().min_h_0().child(dynamic(move || {
+				let Some(key) = selected.get() else { return view() };
+				let Some(pane) = pane.get() else { return view() };
+				untracked(move || details(client, pane, tasks, key, wide))
+			}))
+		});
+		view().flex_1().min_h_0().gap(px(12.)).child(header).child(catalog::panes(listing, detail))
+	}))
+}
+
+fn caption(label: impl Into<String>) -> Text {
+	note(label).text_size(px(10.5)).line_height(px(15.))
+}
+
+fn field(label: &'static str, value: String) -> View {
+	view().min_w_0().gap(px(4.)).child(caption(label)).child(body(value).selectable(true))
+}
+
+fn excerpt(value: &str) -> Option<usize> {
+	value
+		.char_indices()
+		.nth(320)
+		.map(|(i, _)| i)
+		.into_iter()
+		.chain(value.match_indices('\n').nth(3).map(|(i, _)| i))
+		.min()
+}
+
+fn instruction(task: &Task, expanded: Signal<bool>) -> View {
+	let title = if task.due.is_none() && task.instruction.is_some() {
+		"Last recorded instructions"
+	} else {
+		"Instructions"
+	};
+	let text = task.instruction.as_deref().unwrap_or(
+		if matches!(task.key.origin, Origin::WorkCheck { .. }) {
+			"Check in on this work at the scheduled time."
+		} else {
+			"No instructions available."
 		},
 	);
-	let confirm = signal(None::<Schedule>);
-	let expanded = signal(None::<i64>);
-	page("Automations").child(rows(dynamic(move || {
-		let Some(snapshot) = client.snapshot.get() else {
-			return view().child(note("Connect to see automations."));
-		};
-		let scope = history.get();
-		let mut contents = view().gap(px(8.));
-		let tasks = upcoming(&snapshot);
-		if let Some(selected) = &scope.schedule {
-			contents = contents.child(actions().child(action("All automations", move || {
-				confirm.set(None);
-				history.set(History::default());
-			})));
-			if let Some(task) = tasks.iter().find(|t| t.key == *selected) {
-				contents = contents.child(schedule_detail(client, &snapshot, task, confirm));
-			} else {
-				contents = contents
-					.child(heading(name(selected.task_id.as_ref())))
-					.child(note("No upcoming run is listed for this schedule."));
-			}
-		} else {
-			contents = contents
-				.child(heading(format!("Upcoming ({})", tasks.len())))
-				.when(tasks.is_empty(), |v| {
-					v.child(note("No upcoming tasks. Ask an Agent to schedule a follow-up."))
-				});
-			for task in tasks {
-				let title = name(task.key.task_id.as_ref()).to_owned();
-				let subtitle = format!(
-					"Owner: {}\nNext run: {}\nFrequency: {}",
-					owner(&snapshot, &task.key.origin),
-					timestamp(task.due),
-					frequency(task.interval)
-				);
-				contents = contents.child(
-					control(format!("{title}\n{subtitle}"), move || {
-						history
-							.set(History { schedule: Some(task.key.clone()), cursors: Vec::new() });
-					})
-					.child(body(title))
-					.child(note(subtitle)),
-				);
-			}
-		}
-		contents = contents.child(
-			group().child(
-				actions()
-					.child(heading("Run history"))
-					.child(action("Refresh", move || runs.refetch()))
-					.when(!scope.cursors.is_empty(), |v| {
-						v.child(action("Newer runs", move || {
-							history.update(|h| {
-								h.cursors.pop();
-							})
-						}))
-					}),
-			),
-		);
-		if session.get().is_none() {
-			return contents.child(note("Connect to read delivery history."));
-		}
-		if runs.loading() {
-			return contents.child(note("Reading recorded deliveries…"));
-		}
-		if runs.error().is_some() {
-			return contents.child(note("Delivery history is unavailable. Refresh to try again."));
-		}
-		runs.with(|data| {
-			let Some((page, next)) = data else { return contents };
-			contents
-				.when(page.is_empty(), |v| v.child(note("No recorded deliveries.")))
-				.children(page.iter().map(|run| run_row(client, &snapshot, run, expanded)))
-				.when_some(*next, |v, cursor| {
-					v.child(actions().child(action("Older runs", move || {
-						history.update(|h| h.cursors.push(cursor));
-					})))
-				})
+	let end = excerpt(text);
+	let short = !expanded.get() && end.is_some();
+	let shown = match end {
+		Some(index) if short => format!("{}…", text[..index].trim_end()),
+		_ => text.to_string(),
+	};
+	field(title, shown)
+		.when(end.is_some(), |v| {
+			v.child(actions().child(action(
+				if short { "Show full instructions" } else { "Show less" },
+				move || expanded.set(short),
+			)))
 		})
-	})))
+		.when(!short && task.truncated, |v| {
+			v.child(caption("The saved run includes only part of these instructions."))
+		})
 }
 
-fn schedule_detail(
+fn details(
 	client: Client,
-	snapshot: &AgentSnapshotDto,
-	task: &Upcoming<'_>,
-	confirm: Signal<Option<Schedule>>,
+	pane: RunDetails,
+	tasks: Memo<Vec<Task>>,
+	key: Schedule,
+	wide: bool,
 ) -> View {
-	let chat = task.key.origin.owner_id().as_str().to_owned();
-	let mut panel = group()
-		.child(heading(name(task.key.task_id.as_ref())))
-		.child(note(format!(
-			"Owner: {}\nNext run: {}\nFrequency: {}",
-			owner(snapshot, &task.key.origin),
-			timestamp(task.due),
-			frequency(task.interval)
-		)))
-		.when_some(
-			task.instruction.filter(|s| !contains_credential_material(s)),
-			|v, instruction| v.child(body(instruction).selectable(true)),
-		);
-	let mut buttons = actions().child(action("Open chat", move || client.open(chat.clone())));
-	if let Some(cancel) = cancel_action(&task.key) {
-		if confirm.get().as_ref() == Some(&task.key) {
-			panel = panel
-				.child(note("Cancelling stops future runs. Actions already underway continue."));
-			buttons = buttons.child(action("Keep schedule", move || confirm.set(None))).child(
-				action("Confirm cancellation", move || {
-					confirm.set(None);
-					client.action(cancel.clone());
-				}),
-			);
-		} else {
-			let key = task.key.clone();
-			buttons =
-				buttons.child(action("Cancel schedule", move || confirm.set(Some(key.clone()))));
-		}
-	}
-	panel.child(buttons)
+	let RunDetails { reader, open, expanded, confirm } = pane;
+	let task = computed(move || tasks.with(|items| items.iter().find(|t| t.key == key).cloned()));
+	view()
+		.flex_1()
+		.min_h_0()
+		.child(dynamic(move || {
+			let task = task.get()?;
+			let snapshot = client.snapshot.get()?;
+			Some(catalog::article(wide, title(&snapshot, &task.key)))
+		}))
+		.child(
+			scroll().flex_1().min_h_0().child(
+				view()
+					.gap(px(16.))
+					.pb(px(12.))
+					.when(wide, |v| v.pl(px(8.)).pr(px(28.)))
+					.child(dynamic(move || {
+						let task = task.get()?;
+						let snapshot = client.snapshot.get()?;
+						let next = task.due.map_or_else(|| "No upcoming run".into(), timestamp);
+						let fields = actions()
+							.gap_x(px(16.))
+							.gap_y(px(8.))
+							.child(field(
+								if matches!(task.key.origin, Origin::WorkCheck { .. }) {
+									"Work"
+								} else {
+									"Owner"
+								},
+								owner(&snapshot, &task.key.origin).to_string(),
+							))
+							.child(field("Frequency", frequency(task.interval)))
+							.child(field("Next run", next));
+						Some(view().gap(px(16.)).child(instruction(&task, expanded)).child(fields))
+					}))
+					.child(
+						view()
+							.border_t_1()
+							.border_color(rgba(tint()))
+							.pt(px(12.))
+							.gap(px(4.))
+							.child(heading("Runs").font_weight(FontWeight::SEMIBOLD))
+							.child(dynamic(move || {
+								let Some(snapshot) = client.snapshot.get() else { return view() };
+								reader.history.with(|h| {
+									view()
+										.gap(px(4.))
+										.children(
+											h.runs
+												.iter()
+												.map(|r| run_row(client, &snapshot, r, open)),
+										)
+										.child(reader.footer(false, h.runs.is_empty()))
+								})
+							})),
+					)
+					.child(dynamic(move || {
+						let task = task.get()?;
+						let cancel = task.due.and_then(|_| cancel_action(&task.key))?;
+						Some(if confirm.get() {
+							view()
+								.gap(px(6.))
+								.child(note(
+									"Cancelling stops future runs. Actions already underway continue.",
+								))
+								.child(
+									actions()
+										.child(action("Keep schedule", move || confirm.set(false)))
+										.child(
+											action("Confirm cancellation", move || {
+												confirm.set(false);
+												client.action(cancel.clone());
+											})
+											.disabled(client.busy.get()),
+										),
+								)
+						} else {
+							actions().child(action("Cancel schedule", move || confirm.set(true)))
+						})
+					})),
+			),
+		)
 }
-
 fn cancel_action(key: &Schedule) -> Option<AgentActionDto> {
 	let wake_id = key.task_id.as_ref()?.as_str();
 	match &key.origin {
@@ -281,68 +505,82 @@ fn cancel_action(key: &Schedule) -> Option<AgentActionDto> {
 	}
 }
 
+fn run_status(status: &AgentAutomationRunStatus) -> &'static str {
+	match status {
+		AgentAutomationRunStatus::Delivered => "Delivered",
+		AgentAutomationRunStatus::Completed => "Completed",
+		AgentAutomationRunStatus::Failed => "Failed",
+		AgentAutomationRunStatus::Interrupted => "Interrupted",
+	}
+}
+fn receipt_details(owner: String, receipt: &Occurrence) -> View {
+	let scheduled = timestamp(receipt.due_at_micros);
+	let instruction = receipt.instruction.as_ref().and_then(|s| display(s.as_str()));
+	let truncated = receipt.instruction_truncated;
+	let cadence = receipt.interval_seconds;
+
+	view()
+		.gap(px(12.))
+		.child(field("Owner", owner))
+		.child(field("Scheduled for", scheduled))
+		.when_some(cadence, |v, interval| {
+			v.child(field("Repeat interval", frequency(Some(interval))))
+		})
+		.when_some(instruction, |v, value| v.child(field("Instructions", value)))
+		.when(truncated, |v| {
+			v.child(note("The saved run includes only part of these instructions."))
+		})
+}
 fn run_row(
 	client: Client,
 	snapshot: &AgentSnapshotDto,
 	run: &AgentAutomationRun,
 	expanded: Signal<Option<i64>>,
 ) -> View {
-	let status = match run.status {
-		AgentAutomationRunStatus::Delivered => "Delivered",
-		AgentAutomationRunStatus::Completed => "Completed",
-		AgentAutomationRunStatus::Failed => "Failed",
-		AgentAutomationRunStatus::Interrupted => "Interrupted",
-	};
+	let status = run_status(&run.status);
 	let receipt = &run.occurrence;
-	let name = name(receipt.task_id.as_ref());
+	let scheduled = timestamp(receipt.due_at_micros);
+	let owner = owner(snapshot, &receipt.origin).to_owned();
+	let receipt = receipt.clone();
+	let id = receipt.occurrence_id;
 	let chat = run.work_id.as_str().to_owned();
 	let can_open = snapshot.work_items.iter().any(|w| w.id == chat);
-	let receipt_id = format!(
-		"Receipt: {}\nThread: {}\nTurn: {}",
-		receipt.occurrence_id,
-		run.thread_id.as_str(),
-		run.turn_id.as_str()
-	);
-	let instruction = receipt
-		.instruction
-		.as_ref()
-		.filter(|s| !contains_credential_material(s.as_str()))
-		.map(|v| v.as_str().to_owned());
-	let truncated = receipt.instruction_truncated;
-	let id = receipt.occurrence_id;
-	view()
+	let header =
+		catalog::row(format!("Run scheduled for {scheduled}, {status}"), false, move || {
+			expanded.update(|value| *value = (*value != Some(id)).then_some(id));
+		})
+		.accessibility_state(move || AccessibilityState {
+			expanded: Some(expanded.get() == Some(id)),
+			..Default::default()
+		})
+		.flex_row()
+		.items_center()
+		.min_h(|| px(crate::settings::control_size(28.)))
+		.child(body(scheduled.clone()).flex_1().min_w_0().number_of_lines(1))
+		.child(caption(status))
 		.child(
-			control(format!("{name} ({status})"), move || {
-				expanded.update(|open| *open = (*open != Some(id)).then_some(id))
+			view()
+				.transition_transform()
+				.duration(|| if crate::settings::reduced_motion() { 0. } else { 180_f32 })
+				.rotate(move || {
+					nsh_core::prelude::deg(if expanded.get() == Some(id) { 180. } else { 0. })
+				})
+				.child(crate::icon("chevron-down", 10., muted)),
+		);
+	view().key(format!("delivery-{id}")).child(header).child(crate::motion::disclosure(
+		computed(move || expanded.get() == Some(id)),
+		None,
+		move || {
+			let chat = chat.clone();
+			receipt_details(owner.clone(), &receipt).px(px(16.)).py(px(8.)).when(can_open, |v| {
+				v.child(
+					actions()
+						.child(action("Open receiving chat", move || client.open(chat.clone()))),
+				)
 			})
-			.expanded(move || Some(expanded.get() == Some(id)))
-			.child(body(format!("{name} ({status})")))
-			.child(note(format!(
-				"Owner: {}\nScheduled for: {}",
-				owner(snapshot, &receipt.origin),
-				timestamp(receipt.due_at_micros)
-			))),
-		)
-		.child(when(
-			move || expanded.get() == Some(id),
-			move || {
-				let chat = chat.clone();
-				view()
-					.gap(px(4.))
-					.child(note(receipt_id.clone()).selectable(true))
-					.when_some(instruction.as_ref(), |v, instruction| {
-						v.child(body(instruction).selectable(true))
-					})
-					.when(truncated, |v| v.child(note("The instruction preview is incomplete.")))
-					.when(can_open, |v| {
-						v.child(actions().child(action("Open receiving chat", move || {
-							client.open(chat.clone())
-						})))
-					})
-			},
-		))
+		},
+	))
 }
-
 #[cfg(test)]
 mod tests {
 	use super::frequency;
@@ -350,7 +588,7 @@ mod tests {
 	#[test]
 	fn frequencies_keep_exact_intervals() {
 		assert_eq!(frequency(None), "Once");
-		assert_eq!(frequency(Some(86_400)), "Every day");
+		assert_eq!(frequency(Some(86_400)), "Every 1 day");
 		assert_eq!(frequency(Some(5_400)), "Every 90 minutes");
 		assert_eq!(frequency(Some(61)), "Every 61 seconds");
 	}

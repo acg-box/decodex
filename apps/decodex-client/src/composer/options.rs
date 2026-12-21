@@ -466,7 +466,7 @@ pub(super) fn model_button(
 		.label(move || format!("Model and reasoning: {}", model_label(client)))
 		.child(dynamic(move || {
 			if compact.get() {
-				return icon("settings", 16., muted());
+				return icon("settings", 16., muted);
 			}
 			let name = model_label(client);
 			let (tier, _) = speed(client);
@@ -480,11 +480,11 @@ pub(super) fn model_button(
 				.items_center()
 				.gap(px(2.))
 				.min_w(px(0.))
-				.children(symbol.map(|name| icon(name, 14., accent())))
+				.children(symbol.map(|name| icon(name, 14., accent)))
 				.child(
 					text(name)
 						.text_size(px(12.5))
-						.text_color(rgb(ink()))
+						.text_color(|| rgb(ink()))
 						.max_w(px(180.))
 						.truncate(),
 				)
@@ -507,8 +507,8 @@ fn line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
 		.h(px(28.))
 		.justify_between()
 		.px(px(8.))
-		.child(text(label).text_size(px(12.)).text_color(rgb(muted())))
-		.child(text(value).text_size(px(12.)).text_color(rgb(ink())))
+		.child(text(label).text_size(px(12.)).text_color(|| rgb(muted())))
+		.child(text(value).text_size(px(12.)).text_color(|| rgb(ink())))
 }
 
 pub(super) fn model_menu(client: Client) -> impl IntoElement {
@@ -563,7 +563,7 @@ pub(super) fn model_menu(client: Client) -> impl IntoElement {
 										.execution
 										.update(|choice| choice.service_tier = Some(tier.clone()))
 								})
-								.child(text(label).text_size(px(12.)).text_color(rgb(ink())))
+								.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())))
 						}),
 					))
 					.child(line("Source", source))
@@ -625,7 +625,7 @@ fn note(message: impl Into<String>) -> impl IntoElement {
 		.py(px(4.))
 		.text_size(px(11.))
 		.line_height(px(16.))
-		.text_color(rgb(muted()))
+		.text_color(|| rgb(muted()))
 }
 
 fn permission_matches(review: &AgentPermissionState, work: &EntityId, thread: &str) -> bool {
@@ -668,7 +668,7 @@ pub(super) fn permission_button(client: Client) -> impl IntoElement {
 		.label(label)
 		.tooltip(hint(label))
 		.child(dynamic(move || {
-			icon(current_permission(client).map_or("shield", shield), 16., muted())
+			icon(current_permission(client).map_or("shield", shield), 16., muted)
 		}));
 	popup(client, Menu::Permissions, trigger)
 }
@@ -724,20 +724,20 @@ pub(super) fn permissions(client: Client) -> impl IntoElement {
 				.disabled(!enabled)
 				.opacity(if enabled { 1. } else { 0.55 })
 				.on_press(move || choose_permission(client, mode.profile(), Some(mode)))
-				.child(icon(shield(mode), 14., muted()))
+				.child(icon(shield(mode), 14., muted))
 				.child(
 					view()
 						.flex_1()
 						.gap(px(2.))
-						.child(text(mode.label()).text_size(px(12.)).text_color(rgb(ink())))
+						.child(text(mode.label()).text_size(px(12.)).text_color(|| rgb(ink())))
 						.child(
 							text(mode.description())
 								.text_size(px(11.))
 								.line_height(px(15.))
-								.text_color(rgb(muted())),
+								.text_color(|| rgb(muted())),
 						),
 				)
-				.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink()))),
+				.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink))),
 		);
 	}
 	if !creating {
@@ -806,14 +806,15 @@ pub(super) fn subagent_speed(client: Client) -> View {
 			.map(|tier| {
 				let work = work.clone();
 				row(format!("Add {} instruction", speed_label(tier.as_str())), false, move || {
-					if work.is_none() || work != client.selected.get() || !supports(&tier) {
+					if work.is_none() || work != super::speed_target(client) || !supports(&tier) {
 						return;
 					}
 					if !client.composer.composing.get()
 						&& let Some(text) = subagent_instruction(&tier, &client.draft.get())
 					{
 						client.draft.set(text);
-						client.composer.menu.set(None);
+						crate::work::reset_inspector();
+						client.composer.focus();
 					} else {
 						client.error(
 							"Could not add the speed instruction. Your draft is still here.".into(),

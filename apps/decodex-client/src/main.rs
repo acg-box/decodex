@@ -1,6 +1,8 @@
 //! Decodex for macOS. The NSH engine owns UI state and the local service owns execution.
 mod accounts;
+mod catalog;
 mod client;
+mod cloudlet;
 mod composer;
 mod islands;
 mod menu;
@@ -20,7 +22,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nsh_core::{
 	element::{Root, desktop},
 	prelude::{
-		AnyElement, Component, IntoElement, NoEvent, Scope, Styled, dark, image, px, rgb, text,
+		AnyElement, Component, IntoElement, NoEvent, ParentElement, Scope, Styled, dark, image, px,
+		rgb, text,
 	},
 };
 use nsh_platform_macos::{AppOptions, AppSource, run_app};
@@ -30,9 +33,15 @@ use client::{Client, Section};
 
 include!(concat!(env!("OUT_DIR"), "/symbols.rs"));
 
-fn icon(name: &str, size: f32, color: u32) -> AnyElement {
+fn icon(name: &str, size: f32, color: impl nsh_core::element::IntoReactive<u32>) -> AnyElement {
 	thread_local! { static CACHE:RefCell<HashMap<String,String>>=RefCell::new(HashMap::new()); }
 	let key = name.trim_end_matches(".png");
+	if key == "chevron-right" {
+		return nsh_core::prelude::view()
+			.scale_x(-1.)
+			.child(icon("chevron-left", size, color))
+			.into_element();
+	}
 	let uri = CACHE.with(|cache| {
 		let mut cache = cache.borrow_mut();
 		if let Some(uri) = cache.get(key) {
@@ -43,9 +52,10 @@ fn icon(name: &str, size: f32, color: u32) -> AnyElement {
 		cache.insert(key.to_string(), uri.clone());
 		Some(uri)
 	});
+	let color = color.into_reactive().map(|hex| nsh_core::element::AdaptiveColor::from(rgb(hex)));
 	match uri {
-		Some(uri) => image(uri).w(px(size)).h(px(size)).tint_color(rgb(color)).into_element(),
-		None => text("…").text_size(px(size)).text_color(rgb(color)).into_element(),
+		Some(uri) => image(uri).w(px(size)).h(px(size)).tint_color(color).into_element(),
+		None => text("…").text_size(px(size)).text_color(color).into_element(),
 	}
 }
 

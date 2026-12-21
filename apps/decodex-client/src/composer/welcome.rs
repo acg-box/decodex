@@ -129,7 +129,7 @@ pub(crate) fn welcome(client: Client) -> impl IntoElement {
 									.text_size(px(12.5))
 									.text_color(|| rgb(ink())),
 							)
-							.child(icon("chevron-down", 12., ink())),
+							.child(icon("chevron-down", 12., ink)),
 					))
 					.child(dynamic(move || folder_controls(client)))
 			},
@@ -173,7 +173,7 @@ fn folder_controls(client: Client) -> View {
 				.gap(px(4.))
 				.tooltip(hint(format!("Choose working folder…\n{folder}")))
 				.on_press(move || choose_folder(client, Choice::Draft))
-				.child(icon("navigation-folder", 13., muted()))
+				.child(icon("navigation-folder", 13., muted))
 				.child(
 					text(label.to_owned())
 						.text_size(px(12.))
@@ -282,7 +282,7 @@ pub(super) fn notice(client: Client) -> View {
 					.child(
 						text("Choose working folder…")
 							.text_size(px(12.))
-							.text_color(rgb(super::accent())),
+							.text_color(|| rgb(super::accent())),
 					),
 			)
 	} else {
@@ -356,7 +356,7 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 											.text_color(|| rgb(muted())),
 									),
 							)
-							.when(checked, |item| item.child(icon("confirm", 12., ink()))),
+							.when(checked, |item| item.child(icon("confirm", 12., ink))),
 					);
 				}
 			}
@@ -373,7 +373,7 @@ pub(super) fn projects(client: Client) -> impl IntoElement {
 				.px(px(8.))
 				.gap(px(8.))
 				.on_press(move || choose_folder(client, Choice::Project))
-				.child(icon("plus", 16., ink()))
+				.child(icon("plus", 16., ink))
 				.child(text("Add project…").text_size(px(12.)).text_color(|| rgb(ink())).flex_1()),
 		)
 }

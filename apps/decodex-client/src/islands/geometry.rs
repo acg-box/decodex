@@ -36,9 +36,17 @@ pub(super) struct Header {
 
 impl Layout {
 	pub(super) fn measure(data: &Readout, kind: Kind) -> Self {
-		let font = format!("500 11px {}", crate::settings::font_family());
+		let font = format!(
+			"500 {}px {}",
+			11. * nsh_core::prelude::font_scale(),
+			crate::settings::font_family()
+		);
 		let width = |s: &str| measure_text(&font, s).0.ceil();
-		let regular = format!("400 11px {}", crate::settings::font_family());
+		let regular = format!(
+			"400 {}px {}",
+			11. * nsh_core::prelude::font_scale(),
+			crate::settings::font_family()
+		);
 		let normal = |s: &str| {
 			if kind == Kind::Work { measure_text(&regular, s).0.ceil() } else { width(s) }
 		};

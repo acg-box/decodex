@@ -142,7 +142,7 @@ pub(super) fn button(client: Client) -> impl IntoElement {
 					..Default::default()
 				})
 				.disabled(move || source.get().is_none())
-				.child(icon("settings", 16., muted())),
+				.child(icon("settings", 16., muted)),
 		)
 		.child(when(move || open.get(), move || panel.contents()))
 }
@@ -188,7 +188,7 @@ impl Panel {
 					move || {
 						control("Back to conversation settings")
 							.size(px(22.))
-							.child(icon("chevron-left", 12., muted()))
+							.child(icon("chevron-left", 12., muted))
 							.on_press(move || self.page.set(Page::Main))
 					},
 				))
@@ -196,7 +196,7 @@ impl Panel {
 					text(move || self.page.get().title())
 						.text_size(px(13.))
 						.font_weight(FontWeight::MEDIUM)
-						.text_color(rgb(ink()))
+						.text_color(|| rgb(ink()))
 						.flex_1(),
 				)
 				.child(when(
@@ -204,7 +204,7 @@ impl Panel {
 					move || {
 						control("Refresh")
 							.size(px(22.))
-							.child(icon("restore", 12., muted()))
+							.child(icon("restore", 12., muted))
 							.disabled(move || request.loading())
 							.on_press(move || request.refetch())
 					},
@@ -264,14 +264,14 @@ impl Panel {
 			}
 			menu = menu.child(
 				row(page.title(), move || self.page.set(page))
-					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted()))),
+					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted))),
 			);
 		}
 		menu.child(view().h(px(0.5)).bg(rgba(0x80879744)).my(px(6.)))
 			.child(caption("Defaults", 11., muted()).px(px(6.)))
 			.child(
 				row(Page::Search.title(), move || self.page.set(Page::Search))
-					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted()))),
+					.child(view().rotate(deg(180.)).child(icon("chevron-left", 10., muted))),
 			)
 			.child(link("Agent and context settings…", settings::open_assistant_speed))
 			.child(link("Voice and microphone…", settings::open_general))
@@ -360,9 +360,7 @@ impl Panel {
 							mode: mode.clone(),
 						},
 					)
-					.when(preference.as_ref() == Some(mode), |v| {
-						v.child(icon("confirm", 12., ink()))
-					})
+					.when(preference.as_ref() == Some(mode), |v| v.child(icon("confirm", 12., ink)))
 				})),
 			Review::Goal(state) => edits::goal(self, source, state),
 			Review::Models(state) => edits::models(self, source, state),
@@ -384,7 +382,7 @@ fn note(value: impl Into<String>) -> Text {
 	text(value.into())
 		.text_size(px(11.5))
 		.line_height(px(16.))
-		.text_color(rgb(muted()))
+		.text_color(|| rgb(muted()))
 		.px(px(6.))
 		.py(px(3.))
 }

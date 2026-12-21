@@ -20,7 +20,8 @@ use crate::{
 	Client,
 	settings::{self, accent, ink, muted},
 };
-pub(crate) use progress::progress;
+pub(crate) use progress::{Roster, progress};
+pub(crate) use work::Observations;
 
 #[derive(Clone, Copy)]
 struct DebugMode(bool);
@@ -110,13 +111,22 @@ struct Readout {
 	history: Vec<f32>,
 }
 
+#[derive(Clone, Copy)]
+struct Aggregate(Memo<Option<Readout>>);
+
+pub(crate) fn install(client: Client) {
+	let roster = progress::observe(client);
+	provide_context(roster);
+	provide_context(Aggregate(work::observe(client, roster)));
+}
+
 pub(crate) fn title(client: Client) -> impl IntoElement {
 	let room = signal(0_f32);
 	let minima = signal([0_f32; 2]);
-	// The title bar and the composer share one read of the selected conversation's children.
-	let roster = progress::observe(client);
-	provide_context(roster);
-	let work = work::observe(client, roster);
+	let Aggregate(work) = nsh_core::prelude::use_context().unwrap_or_else(|| {
+		install(client);
+		nsh_core::prelude::use_context().expect("title observations")
+	});
 	let present = computed(move || work.with(Option::is_some));
 	let paired = computed(move || present.get() && debug_enabled());
 
@@ -244,7 +254,7 @@ fn pill(
 						.absolute()
 						.top(px(7.))
 						.left(move || px(((frame.get().width - 14.) / 2.).min(9.)))
-						.child(dynamic(move || crate::icon(symbol, 14., accent()))),
+						.child(dynamic(move || crate::icon(symbol, 14., accent))),
 				)
 				.child(header(kind, content, layout, frame)),
 		)

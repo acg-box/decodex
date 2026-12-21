@@ -253,7 +253,13 @@ impl Editor {
 		})
 		.disabled(busy);
 		let mut content = view()
-			.child(header("RAGFlow", status, self.expanded, button))
+			.child(header(
+				"RAGFlow",
+				status,
+				installed.as_ref().is_some_and(|s| s.running),
+				self.expanded,
+				button,
+			))
 			.child(self.current.feedback());
 		if !self.expanded.get() {
 			return content;
@@ -421,7 +427,7 @@ impl Editor {
 					.on_change(move |text: &str| value.set(text.to_owned()))
 					.readonly(busy)
 					.auto_correct(false)
-					.text_color(rgb(super::ink()))
+					.text_color(|| rgb(super::ink()))
 					.text_size(px(12.5))
 					.h(px(28.))
 					.px(px(8.))

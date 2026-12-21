@@ -23,7 +23,6 @@ use std::{
 pub(crate) enum Section {
 	Chat,
 	Work,
-	Graph,
 	Projects,
 	Automations,
 	Settings,
@@ -82,6 +81,7 @@ pub(crate) struct Client {
 	pub surface: Signal<Section>,
 	pub search: Signal<bool>,
 	pub browser: crate::sidebar::BrowserState,
+	pub delivery: Stored<Option<crate::work::Delivery>>,
 	pub collapsed: Signal<bool>,
 	pub compact: Signal<bool>,
 	pub work_detail: Signal<Option<String>>,
@@ -119,6 +119,7 @@ impl Client {
 			section: signal(Section::Chat),
 			surface: signal(Section::Chat),
 			browser: crate::sidebar::BrowserState::new(),
+			delivery: stored(None),
 			search: signal(false),
 			collapsed: signal(
 				settings::preference("SidebarCollapsed", None).as_deref() == Some("true"),
@@ -248,7 +249,7 @@ impl Client {
 	}
 
 	pub fn back_available(self) -> bool {
-		self.section.get() != Section::Chat || self.can_back.get()
+		self.section.get() != Section::Chat || self.browser.reading() || self.can_back.get()
 	}
 
 	pub fn travel(self, forward: bool) {
@@ -261,6 +262,9 @@ impl Client {
 		if !forward && self.section.get_untracked() != Section::Chat {
 			self.section.set(Section::Chat);
 			self.search.set(false);
+			return;
+		}
+		if !forward && self.browser.dismiss_archive() {
 			return;
 		}
 		let here = self.location();
@@ -281,6 +285,7 @@ impl Client {
 	}
 
 	fn navigate(self, to: Location, push: bool) {
+		self.browser.dismiss_archive();
 		self.section.set(Section::Chat);
 		self.search.set(false);
 		self.select_location(to, push);
@@ -315,6 +320,7 @@ impl Client {
 			self.composer.select(to.work.clone(), to.project.clone());
 			self.draft.set(draft);
 			self.project.set(to.project.clone());
+			crate::work::reset_inspector();
 			self.selected.set(to.work.clone());
 			self.pending.set(self.receipts.with(|entries| {
 				entries.values().find_map(|c| match c {
@@ -496,6 +502,12 @@ impl Client {
 	fn completion(self, action: &AgentActionDto) -> Completion {
 		match action {
 			AgentActionDto::RegisterNativeThread { .. } => Completion::Register(self.origin()),
+			AgentActionDto::CreateAssistant { .. }
+				if matches!(
+					self.section.get_untracked(),
+					Section::Settings | Section::Accounts
+				) =>
+				Completion::Refresh,
 			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
 				Completion::Open(self.origin(), None),
 			AgentActionDto::CloseSideChat { work_id, .. } => Completion::CloseSideChat {
@@ -792,6 +804,24 @@ mod tests {
 			client.travel(false);
 			client.receive(Update::Snapshot(snapshot(&["start", "imported"])));
 			assert_eq!(client.location(), Location::default());
+		});
+	}
+
+	#[test]
+	fn setting_up_assistant_does_not_navigate_or_replace_the_open_draft() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["start"])));
+			client.open("start".into());
+			client.draft.set("Unsaved outline".into());
+			client.section.set(Section::Settings);
+			submit(
+				client,
+				AgentActionDto::CreateAssistant { agent_id: EntityId::new("setup").unwrap() },
+			);
+			accept(client, "setup");
+			assert_eq!(client.section.get_untracked(), Section::Settings);
+			assert_eq!(client.draft.get_untracked(), "Unsaved outline");
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("start"));
 		});
 	}
 

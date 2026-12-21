@@ -78,7 +78,7 @@ pub(crate) fn background_controls(client: Client) -> impl IntoElement {
 					.child(
 						text(format!("Voice: {label}"))
 							.text_size(px(12.))
-							.text_color(rgb(ink()))
+							.text_color(|| rgb(ink()))
 							.truncate(),
 					),
 			)
@@ -93,7 +93,7 @@ fn label_button(label: &'static str, tip: &'static str, action: impl Fn() + 'sta
 		.h(px(26.))
 		.px(px(6.))
 		.on_press(action)
-		.child(text(label).text_size(px(12.)).text_color(rgb(ink())))
+		.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())))
 }
 
 fn toolbar(client: Client, panel: &Panel) -> View {
@@ -117,7 +117,7 @@ fn toolbar(client: Client, panel: &Panel) -> View {
 				.role(AccessibilityRole::Status)
 				.label(status.to_owned())
 				.when(panel.connected && panel.muted, |v| {
-					v.child(text(status.to_owned()).text_size(px(11.)).text_color(rgb(muted())))
+					v.child(text(status.to_owned()).text_size(px(11.)).text_color(|| rgb(muted())))
 				}),
 		)
 		.when(panel.connected, |v| {
@@ -163,7 +163,7 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 				v.child(
 					text(panel.status.clone())
 						.text_size(px(11.))
-						.text_color(rgb(muted()))
+						.text_color(|| rgb(muted()))
 						.truncate(),
 				)
 			})
@@ -189,7 +189,7 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 					control("Cancel dictation and restore the draft")
 						.test_id("composer-dictation-cancel")
 						.on_press(move || cancel_dictation(client))
-						.child(icon("close", 14., muted())),
+						.child(icon("close", 14., muted)),
 				)
 				.child(if panel.finishing {
 					view()
@@ -212,7 +212,7 @@ fn dictation_controls(client: Client, panel: &Panel) -> View {
 							control("Finish dictation and keep the draft")
 								.test_id("composer-dictation-finish")
 								.on_press(move || dictation::finish(client, false))
-								.child(icon("confirm", 14., muted())),
+								.child(icon("confirm", 14., muted)),
 						)
 						.child(
 							control("Finish dictation and send (Enter)")

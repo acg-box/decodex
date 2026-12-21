@@ -18,12 +18,12 @@ fn body(value: impl Into<String>) -> Text {
 	text(value.into())
 		.text_size(px(12.))
 		.line_height(px(18.))
-		.text_color(rgb(ink()))
+		.text_color(|| rgb(ink()))
 		.selectable(true)
 }
 
 fn note(value: impl Into<String>) -> Text {
-	body(value).text_color(rgb(muted()))
+	body(value).text_color(|| rgb(muted()))
 }
 
 pub(super) fn panel(client: Client) -> impl IntoElement {

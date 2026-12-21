@@ -293,7 +293,7 @@ fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 					done("visit"),
 				],
 			)]));
-			crate::timeline::panel(client)
+			crate::timeline::panel(client, nsh_core::prelude::computed(|| 0.))
 		}
 	}
 
@@ -448,4 +448,66 @@ fn a_saved_local_reply_replaces_only_its_exact_turn() {
 	assert_eq!(shown(&rows[0]).text, shown(&rows[1]).text);
 	assert!(shown(&rows[0]).metrics.is_some());
 	assert!(shown(&rows[1]).streaming);
+}
+
+#[test]
+fn a_suggestion_belongs_only_to_the_latest_complete_answer_in_this_thread() {
+	let mut page = local_page(
+		"chat".into(),
+		vec![message("a", "reply", "agentMessage", "Here is a route."), done("a")],
+	);
+	let eligible = |page: &_| super::completed_answer(std::slice::from_ref(page), "chat");
+	assert_eq!(eligible(&page).as_deref(), Some("a"));
+	page.source_threads.insert(0, "parent".into());
+	assert!(eligible(&page).is_none());
+	page.source_threads.clear();
+	if let Content::Item { phase, .. } = &mut page.entries[0].content {
+		*phase = Some("commentary".into());
+	}
+	assert!(eligible(&page).is_none());
+	page.entries[0].content = message("a", "reply", "agentMessage", "A");
+	if let Content::TurnBoundary { status, .. } = &mut page.entries[1].content {
+		*status = Some("failed".into());
+	}
+	assert!(eligible(&page).is_none());
+	page.entries[1].content = done("a");
+	page.entries
+		.push(super::Entry { position: 2, content: message("b", "q", "userMessage", "Add more") });
+	assert!(eligible(&page).is_none());
+	assert!(super::completed_answer(&[page], "unrelated").is_none());
+}
+
+#[test]
+fn progress_and_collaboration_share_only_the_current_participants() {
+	let call = |turn: &str, sender: &str, recipient: &str| {
+		let mut content = message(turn, recipient, "collabAgentToolCall", "");
+		if let Content::Item { collaboration, .. } = &mut content {
+			*collaboration = Some(decodex_protocol::AgentCollaborationDto {
+				sender_thread_id: sender.into(),
+				receiver_thread_ids: vec![recipient.into()],
+				model: None,
+				reasoning_effort: None,
+				tool: "spawnAgent".into(),
+				status: "completed".into(),
+				prompt: "Read".into(),
+				results: vec![],
+			});
+		}
+		content
+	};
+	let mut page = local_page(
+		"main".into(),
+		vec![
+			call("a", "main", "old"),
+			call("b", "main", "first"),
+			call("b", "main", "second"),
+			call("b", "child", "nested"),
+			call("c", "main", "inherited"),
+		],
+	);
+	page.source_threads.insert(4, "parent".into());
+	let shown = super::latest_discussion(&[page])
+		.flat_map(|call| call.receiver_thread_ids.clone())
+		.collect::<Vec<_>>();
+	assert_eq!(shown, ["second", "first"]);
 }

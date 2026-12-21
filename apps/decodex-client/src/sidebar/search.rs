@@ -27,11 +27,12 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 	let query = signal(String::new());
 	let archived = catalog::searchable_archive(client);
 	let close = move || client.search.set(false);
-	let commands = chooser("Search or jump to…", close)
-		.items(move || commands(client, &query.get(), archived))
+	let commands = quick_search(close)
+		.items(move || commands(client, &query.get().to_lowercase(), archived))
 		.filterable(false)
-		.on_query_change(move |q: &SharedString| query.set(q.trim().to_lowercase()))
+		.on_query_change(move |q: &SharedString| query.set(q.trim().to_owned()))
 		.on_select(move |id: &SharedString| {
+			let term = query.get_untracked();
 			let preview = id.strip_prefix("archived:").and_then(|id| {
 				archived.with_untracked(|rows| rows.iter().find(|chat| chat.id == id).cloned())
 			});
@@ -46,6 +47,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"new" => client.new_chat(None),
 					"project-chat" => catalog.set(Some(Browser::Project)),
 					"add-project" => crate::work::add_project(client),
+					"native-search" => catalog.set(Some(Browser::SearchTitles(term))),
 					"native" => catalog.set(Some(Browser::List(Origin::Native))),
 					"archive" => catalog.set(Some(Browser::List(Origin::Archive))),
 					"settings" => client.section.set(Section::Settings),
@@ -53,7 +55,7 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"projects" => client.section.set(Section::Projects),
 					"work" => client.section.set(Section::Work),
 					"automations" => client.section.set(Section::Automations),
-					"graph" => client.section.set(Section::Graph),
+					"graph" => crate::workspace::show_graph(client),
 					_ =>
 						if let Some(id) = id.strip_prefix("chat:") {
 							client.open(id.to_owned());
@@ -65,7 +67,102 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 				}
 			});
 		});
-	sheet("Search and commands", commands, close)
+	crate::workspace::dialog(
+		"Search and commands",
+		crate::workspace::Dialog::Palette,
+		close,
+		view().size_full().font_family(settings::font_family).child(commands),
+	)
+	.into_element()
+}
+
+fn quick_search(close: impl Fn() + 'static) -> CommandElement {
+	let hint = |key: &'static str| {
+		view()
+			.items_center()
+			.justify_center()
+			.min_w(px(18.))
+			.px(px(5.))
+			.h(px(19.))
+			.rounded(px(5.))
+			.bg(rgba(settings::tint()))
+			.border(px(1.))
+			.border_color(rgb(muted()).alpha(0.16))
+			.child(caption(key))
+	};
+	let footer = view()
+		.flex_row()
+		.gap(px(5.))
+		.items_center()
+		.px(px(12.))
+		.h(px(29.))
+		.flex_none()
+		.border_t(px(1.))
+		.border_color(rgb(muted()).alpha(0.1))
+		.child(hint("↑"))
+		.child(hint("↓"))
+		.child(caption("Navigate"))
+		.child(view().flex_1())
+		.child(caption("Open"))
+		.child(hint("↵"));
+	command()
+		.flex_1()
+		.min_h(px(0.))
+		.auto_focus(true)
+		.placeholder("Search or jump to…")
+		.accessibility_label("Search and commands")
+		.search_bar_class("flex-row items-center px-[14px] gap-[12px] h-[44px]")
+		.search_prefix(icon("activity-search", 14., muted))
+		.search_suffix(hint("esc"))
+		.search_class(format!(
+			"text-[#{:06x}] placeholder:text-[#{:06x}] text-[12.5px] h-[36px] flex-1",
+			ink(),
+			muted()
+		))
+		.list_class("my-[4px] mx-[6px] flex-1")
+		.separator(false)
+		.group_class("justify-center h-[24px] px-[6px]")
+		.render_group(|section: &nsh_base::CommandGroup| {
+			view().justify_center().child(caption(section.heading.to_string()))
+		})
+		.item_class(format!(
+			"cursor-pointer justify-center rounded-[6px] px-[12px] h-[32px] focus:bg-[#{:08x}]",
+			settings::tint()
+		))
+		.render_item(|item: &CommandEntry| {
+			let id = item.id.as_ref();
+			let symbol = match id {
+				"assistant" => "navigation-assistant",
+				"project-chat" | "new" => "navigation-chats",
+				"add-project" | "projects" => "navigation-folder",
+				"native" | "native-search" => "document",
+				"archive" => "archive",
+				"settings" => "settings",
+				"accounts" => "account-switch",
+				"graph" => "graph",
+				"work" => "all-work",
+				"automations" => "activity-performance",
+				_ if id.starts_with("work:") => "activity-work",
+				_ if id.starts_with("project:") => "navigation-folder",
+				_ if id.starts_with("archived:") => "archive",
+				_ => "navigation-chats",
+			};
+			view()
+				.flex_row()
+				.items_center()
+				.min_w_0()
+				.gap(px(12.))
+				.child(icon(symbol, 13., muted))
+				.child(label(item.label.to_string(), ink()).min_w_0().flex_1())
+				.when(id.contains(':'), |row| {
+					row.when_some(item.keywords.first(), |v, location| {
+						v.child(caption(location.to_string()).max_w(px(190.)))
+					})
+				})
+		})
+		.empty(view().p(px(12.)).child(label("No matches.", muted())))
+		.footer(footer)
+		.on_cancel(close)
 }
 
 fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<CommandItem> {
@@ -76,11 +173,12 @@ fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<Com
 		Chat::sort(&mut rows, false);
 		for chat in rows.into_iter().take(if query.is_empty() { 6 } else { usize::MAX }) {
 			let project = s.projects.iter().find(|p| Some(&p.id) == chat.project.as_ref());
-			let location = project.map_or("Chats", |p| p.name.as_str());
+			let location =
+				project.map_or_else(|| "Chats".into(), |p| format!("Project: {}", p.name));
 			let detail = chat
 				.assignment
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));
-			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail));
+			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail).group("Recent"));
 		}
 	}
 	for (id, title, detail) in [
@@ -97,7 +195,7 @@ fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<Com
 		("automations", "Automations", "Schedules and runs"),
 		("graph", "Graph", "Agent relationships"),
 	] {
-		choices.push(entry(id, title, detail));
+		choices.push(entry(id, title, detail).group("Commands"));
 	}
 	if !query.is_empty() {
 		archived.with(|rows| {
@@ -127,7 +225,18 @@ fn commands(client: Client, query: &str, archived: Signal<Vec<Chat>>) -> Vec<Com
 			})
 			.collect();
 		matches.sort_by_key(|(rank, _)| *rank);
-		choices = matches.into_iter().map(|(_, entry)| entry).collect();
+		choices = matches
+			.into_iter()
+			.map(|(_, mut entry)| {
+				entry.group = None;
+				entry
+			})
+			.collect();
+		// The palette searches this workspace. Only send a title query to the native
+		// catalog after its own explicit user action.
+		if choices.is_empty() && client.connected.get() {
+			choices.push(entry("native-search", "Search Codex titles", "No matches in Decodex"));
+		}
 	}
 	choices
 }
@@ -172,7 +281,7 @@ pub(super) fn chooser(placeholder: &'static str, close: impl Fn() + 'static) -> 
 		.placeholder(placeholder)
 		.accessibility_label(placeholder)
 		.search_bar_class("flex-row items-center px-[8px] gap-[8px] h-[40px]")
-		.search_prefix(icon("activity-search", 16., muted()))
+		.search_prefix(icon("activity-search", 16., muted))
 		.search_class(colors)
 		.list_class("mt-[4px] flex-1")
 		.item_class(format!(

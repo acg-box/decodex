@@ -1,6 +1,16 @@
 //! In-memory service for manual desktop validation. Run
 //! `cargo +stable run --offline -p decodex-client --example workspace` and pass the
 //! printed DECODEX_CLIENT_PROFILE to the desktop process. Ctrl-C removes the profile.
+//! Add --team for linked project work, recent activity and native subagents.
+//! Add --catalog for example schedules and paginated delivery records.
+//! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
+//! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
+//! Add --long for a scrollable, multi-turn field notebook.
+//! Add --metrics to populate a mix of recorded counter values and unknowns.
+//! Add --fleet with --team to exercise the overview and shared references.
+//! Add --suggestions to return a canned native sample without a model call.
+
+#[path = "workspace/recovery.rs"] mod recovery;
 
 use std::{
 	collections::HashMap,
@@ -14,16 +24,17 @@ use decodex_core::{DecodexClientConfig, DecodexRoot, LocalTrustPolicy};
 use decodex_protocol::{
 	AccountsResult, AgentActionDto, AgentCapabilitiesResult, AgentDispatchStateDto,
 	AgentHistoryResult, AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult,
-	AgentOutputResult, AgentSnapshotDto, AgentSnapshotResult, AgentTimelineContent,
-	AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult, AgentWorkItemDto, AgentWorkKindDto,
-	AgentWorkStatusDto, CURRENT_VERSION, ClientMessage, ClientProfile, CommandError,
-	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, ConversationModel,
-	ConversationReasoningEffort as Effort, Cursor, DoctorCheck, DoctorComponent, DoctorIssue,
-	DoctorReport, DoctorStatus, EntityId, EntityRevision, InitialExecutionDefaults,
-	InitialModelCatalogResult, InitialModelDefaults, LocalTransportAuthority,
-	LocalTransportListener, LocalTransportStream, NativeThreadPage, ProjectDto, QueryPayload,
-	QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, ResultPayload,
-	ServerId, ServerInstanceId, ServerMessage, ServerWelcome, SnapshotEnvelope, WireText,
+	AgentOutputResult, AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto,
+	AgentSnapshotResult, AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage,
+	AgentTimelineResult, AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION,
+	ClientMessage, ClientProfile, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
+	CommandResultEnvelope, ConversationModel, ConversationReasoningEffort as Effort, Cursor,
+	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId,
+	EntityRevision, InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
+	LocalTransportAuthority, LocalTransportListener, LocalTransportStream, NativeThreadPage,
+	ProjectDto, QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition,
+	ReconnectMode, ResultPayload, ServerId, ServerInstanceId, ServerMessage, ServerWelcome,
+	SnapshotEnvelope, WireText,
 };
 use futures_util::{SinkExt as _, StreamExt as _};
 use tempfile::TempDir;
@@ -62,7 +73,14 @@ async fn listen(
 ) -> Result<()> {
 	let project = home.path().join("Field Notes");
 	fs::create_dir(&project)?;
-	let state = Arc::new(Mutex::new(Workspace::new(project.display().to_string())));
+	let mut workspace = Workspace::new(project.display().to_string());
+	if std::env::args().any(|a| a == "--team") {
+		workspace.add_team();
+	}
+	if std::env::args().any(|s| s == "--catalog") {
+		workspace.add_catalog();
+	}
+	let state = Arc::new(Mutex::new(workspace));
 	loop {
 		let stream = match listener.accept().await {
 			Ok(stream) => stream,
@@ -146,7 +164,8 @@ async fn serve(
 				.await?;
 			},
 			ClientMessage::Command(command) => {
-				let accepted = state.lock().await.send(command.payload);
+				let accepted =
+					state.lock().await.send(command.payload, command.idempotency_key.as_str());
 				write(
 					&mut socket,
 					ServerMessage::CommandReceipt(CommandReceipt {
@@ -272,6 +291,8 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	recovery: recovery::Recovery,
+	samples: Option<HashMap<String, AgentSampleStatus>>,
 	snapshot: AgentSnapshotDto,
 	threads: HashMap<String, Vec<AgentTimelineContent>>,
 }
@@ -307,7 +328,7 @@ impl Workspace {
 			dependencies: vec![],
 			pending_events: vec![],
 		};
-		let saved = exchange(
+		let mut saved = exchange(
 			"turn-1",
 			"Draft a short guide to reading a tide chart for the field notebook.",
 			"## Reading a tide chart\n\n\
@@ -319,6 +340,34 @@ impl Workspace {
 			### A worked example\n\n\
 			If high tide reaches 3.2 m and low tide falls to 0.8 m, the tidal range is **2.4 m**.",
 		);
+		if std::env::args().any(|s| s == "--long") {
+			for (i,(question,answer)) in [
+                ("What does the zero line represent?", "It is the **chart datum**, the reference for all plotted water levels. Check the legend for the local convention."),
+                ("Which station should I use?", "Choose a station near the site and on the same body of water. A headland or a narrow inlet can change the timing."),
+                ("How do I compare measurements?", "Record the time, station, unit and chart datum alongside every observation. Keep the original measurement if you convert units."),
+                ("Can the chart show currents?", "Height and current are different readings. A current table reports direction and speed. Mark these separately in the notebook."),
+                ("What can shift the observed water level?", "Wind and atmospheric pressure can move the observed level away from the astronomical prediction. Note the conditions at the site."),
+                ("Give me a short checklist.", "1. Find the chart station.\n2. Confirm the date, time zone and units.\n3. Write down each observed height with its timestamp."),
+                ("Add a sample line.", "**09:20** — East pier, 1.4 m above chart datum. Overcast. Light wind from the west."),
+                ("What do I record for the next visit?", "Keep the reference point, instrument and sampling interval the same. Photograph the gauge from the marked position."),
+                ("How should I label the photographs?", "Use a short station name, date and time, for example `east-pier_0920.jpg`. Add the time zone to the notebook index."),
+                ("Summarize the changes to the notebook.", "The first page now identifies the station and datum. The log has columns for observed height, local time, weather and a photograph reference."),
+            ].into_iter().enumerate() {
+                saved.extend(exchange(&format!("entry-{i}"),question,answer));
+            }
+		}
+		if std::env::args().any(|s| s == "--metrics") {
+			for (i, item) in saved.iter_mut().rev().enumerate() {
+				if let AgentTimelineContent::TurnBoundary { started_at_micros, usage, .. } = item {
+					*started_at_micros = Some(time - 420_000_000 - i as i64 * 60_000_000);
+					*usage = Some(decodex_protocol::AgentTurnUsageDto {
+						input_tokens: 1250 + i as u64 * 21,
+						output_tokens: 87 + i as u64,
+						details: None,
+					});
+				}
+			}
+		}
 		let mut live = exchange(
 			"turn-2",
 			"Where should I start a walking tour of Lisbon?",
@@ -328,12 +377,181 @@ impl Workspace {
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
 		Self {
 			snapshot,
+			recovery: if std::env::args().any(|arg| arg == "--recovery") {
+				recovery::Recovery::sample()
+			} else {
+				recovery::Recovery::default()
+			},
+			samples: std::env::args().any(|arg| arg == "--suggestions").then(HashMap::new),
 			threads: HashMap::from([("tides".into(), saved), ("lisbon".into(), live)]),
 		}
 	}
 
+	fn add_catalog(&mut self) {
+		let time = self.snapshot.work_items[0].created_at_micros;
+		for (id, title, summary) in [
+			(
+				"shores",
+				"A guide to coastal birds",
+				"Record wing shape, bill length and behavior before assigning a species.",
+			),
+			(
+				"seasons",
+				"Spring observations",
+				"The first nesting pairs arrived in the second week of March.",
+			),
+		] {
+			self.snapshot.work_items.push(chat(id, title, time - 86_400_000_000, false));
+			self.snapshot.archived_work_ids.insert(id.into());
+			self.threads.insert(id.into(), exchange("archived", title, summary));
+		}
+		self.snapshot.agents.push(decodex_protocol::work::Agent {
+			id: "tides".into(),
+			name: "Field Notes".into(),
+			native_thread_id: Some("tides-thread".into()),
+			assistant: false,
+			managed_conversation_ids: vec![],
+			scheduled_wakes: vec![decodex_protocol::AssistantWake {
+				id: "tide-summary".into(),
+				instruction: "Compare the latest tide observations and update the field notebook."
+					.into(),
+				authority_event_id: 1,
+				due_at_micros: Some(time + 86_400_000_000),
+				interval_seconds: Some(86_400),
+			}],
+		});
+		assert!(self.snapshot.is_valid());
+	}
+
+	fn recorded(
+		&self,
+		filter: Option<decodex_protocol::AgentAutomationSchedule>,
+		before: Option<i64>,
+	) -> Option<QueryResultPayload> {
+		use decodex_protocol::{
+			AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus as Status,
+			AgentScheduledFollowupOccurrence as Receipt, AgentScheduledFollowupOrigin,
+		};
+		let mut runs = Vec::new();
+		let mut next_before = None;
+		if std::env::args().any(|s| s == "--catalog") {
+			let time = self.snapshot.work_items[0].created_at_micros;
+			for (id, task, status) in [
+				(8, "tide-summary", Status::Completed),
+				(7, "station-review", Status::Failed),
+				(6, "tide-summary", Status::Completed),
+				(5, "field-visit", Status::Interrupted),
+				(4, "tide-summary", Status::Completed),
+				(3, "station-review", Status::Completed),
+				(2, "tide-summary", Status::Completed),
+			] {
+				let origin =
+					AgentScheduledFollowupOrigin::Agent { owner_id: EntityId::new("tides").ok()? };
+				let task_id = Some(decodex_protocol::WireText::new(task).ok()?);
+				if before.is_some_and(|bound| id >= bound)
+					|| filter.as_ref().is_some_and(|s| s.task_id != task_id || s.origin != origin)
+				{
+					continue;
+				}
+				if runs.len() == 3 {
+					next_before =
+						runs.last().map(|r: &AgentAutomationRun| r.occurrence.occurrence_id);
+					break;
+				}
+				runs.push(AgentAutomationRun {
+					work_id: EntityId::new("tides").ok()?,
+					thread_id: EntityId::new("tides-thread").ok()?,
+					turn_id: EntityId::new("turn-1").ok()?,
+					status,
+					occurrence: Receipt {
+						occurrence_id: id,
+						origin,
+						task_id,
+						due_at_micros: time - (8 - id) * 43_200_000_000,
+						interval_seconds: Some(86400),
+						instruction: Some(
+							decodex_protocol::WireText::new(match task {
+								"tide-summary" =>
+									"Compare the latest tide observations and update the field notebook.",
+								"station-review" => "Check whether the station reports local time.",
+								_ => "Write a summary of the field visit.",
+							})
+							.ok()?,
+						),
+						instruction_truncated: false,
+					},
+				})
+			}
+		}
+		Some(QueryResultPayload::AgentAutomationHistory(AgentAutomationHistoryResult::Available {
+			runs,
+			next_before,
+		}))
+	}
+
+	fn add_team(&mut self) {
+		let s = &mut self.snapshot;
+		let project = &mut s.projects[0];
+		project.lead_agent_id = Some("tides".into());
+		let start = s.work_items[0].created_at_micros;
+		for (id, title, assignment, reply, active) in [
+			(
+				"stations",
+				"Station data",
+				"Check nearby tide stations.",
+				"The harbor and coast stations both report local time.",
+				false,
+			),
+			(
+				"examples",
+				"Worked examples",
+				"Compare high and low water.",
+				"The 2.4 m range matches the station chart.",
+				true,
+			),
+			(
+				"proof",
+				"Fact check",
+				"Verify the field guide.",
+				"I will review the final numbers once the examples are ready.",
+				false,
+			),
+		] {
+			let mut row = chat(id, title, start, active);
+			row.parent_goal_id = Some("tides".into());
+			row.kind = AgentWorkKindDto::Task;
+			project.agent_ids.push(id.into());
+			s.assignment_previews.insert(format!("{id}-thread"), assignment.into());
+			s.work_items.push(row);
+			self.threads.insert(id.into(), exchange("first", assignment, reply));
+		}
+		if std::env::args().any(|arg| arg == "--fleet") {
+			for n in 1..=30 {
+				let id = format!("observation-{n}");
+				let title = format!("Field observation {n}");
+				let mut task = chat(&id, &title, start, false);
+				task.parent_goal_id = Some(["stations", "examples", "proof"][n % 3].into());
+				task.kind = AgentWorkKindDto::Task;
+				project.agent_ids.push(id.clone());
+				s.work_items.push(task);
+				self.threads.insert(id, exchange("visit", &title, "Added to the field notebook."));
+			}
+		}
+		for (i, row) in s.work_items.iter().enumerate() {
+			s.agent_slots.insert(row.id.clone(), (i + 1) as u32);
+		}
+		s.dependencies.push(decodex_protocol::AgentDependencyDto {
+			work_item_id: "proof".into(),
+			depends_on_id: "examples".into(),
+		});
+		assert!(s.is_valid());
+	}
+
 	fn timeline(&self, work_id: EntityId, thread_id: String) -> Option<AgentTimelineResult> {
 		let items = self.threads.get(work_id.as_str())?.clone();
+		let scale = std::env::args()
+			.any(|s| s == "--metrics")
+			.then(|| self.snapshot.agent_slots.get(work_id.as_str()).copied().unwrap_or(1) as u64);
 		let account_id = EntityId::new("example").expect("synthetic owner");
 
 		Some(if work_id.as_str() == "tides" {
@@ -343,7 +561,11 @@ impl Workspace {
 				thread_id,
 				items,
 				observed_activities: vec![],
-				scheduled_followup_turns: Default::default(),
+				scheduled_followup_turns: if std::env::args().any(|s| s == "--scheduled") {
+					["turn-1".into()].into()
+				} else {
+					Default::default()
+				},
 				next_cursor: None,
 			}
 		} else {
@@ -359,9 +581,21 @@ impl Workspace {
 						.collect(),
 					observed_activities: vec![],
 					source_threads: Default::default(),
-					thread_token_total: None,
-					thread_token_breakdown: None,
-					thread_metrics: None,
+					thread_token_total: scale.map(|v| v * 525),
+					thread_token_breakdown: scale.map(|v| {
+						decodex_protocol::AgentThreadTokenBreakdown {
+							input_tokens: v * 500,
+							cached_input_tokens: v * 300,
+							output_tokens: v * 25,
+							reasoning_output_tokens: v * 10,
+						}
+					}),
+					thread_metrics: scale.map(|n| {
+						Box::new(decodex_protocol::AgentThreadMetrics {
+							completed_ms: Some((n + 1) * 1480),
+							..Default::default()
+						})
+					}),
 					safety_buffering_turn_id: None,
 					terminal_turns: Default::default(),
 					scheduled_followup_turns: Default::default(),
@@ -394,9 +628,132 @@ impl Workspace {
 				)
 				.ok()?,
 			),
-			QueryPayload::GetAgentSnapshot => QueryResultPayload::AgentSnapshot(
-				AgentSnapshotResult::Available(self.snapshot.clone()),
+			QueryPayload::GetAgentResources { work_id } => {
+				let resources = if matches!(work_id.as_str(), "stations" | "tides")
+					&& std::env::args().any(|arg| arg == "--fleet")
+				{
+					vec![decodex_protocol::AgentResourceDto {
+						id: format!("table-{}", work_id.as_str()),
+						attachment_type: "table".into(),
+						identity_key: "chart".into(),
+						payload_json: r#"{"title":"Station readings"}"#.into(),
+						payload_omitted: false,
+						created_at: 1700000000,
+					}]
+				} else {
+					vec![]
+				};
+				QueryResultPayload::AgentResources(
+					decodex_protocol::AgentResourcesResult::Available { resources },
+				)
+			},
+			QueryPayload::GetAgentSample { work_id } => QueryResultPayload::AgentSample(
+				self.samples
+					.as_ref()?
+					.get(work_id.as_str())
+					.cloned()
+					.unwrap_or_else(|| AgentSampleStatus::idle(work_id)),
 			),
+			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot =>
+				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(
+					self.snapshot.clone(),
+				)),
+			payload => return self.automation_query(payload),
+		})
+	}
+
+	fn automation_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
+		Some(match payload {
+			QueryPayload::GetAgentScheduledFollowup { work_id, thread_id, turn_id, after }
+				if work_id.as_str() == "tides"
+					&& thread_id.as_str() == "tides-thread"
+					&& turn_id.as_str() == "turn-1" =>
+			{
+				use decodex_protocol::{
+					AgentAutomationHistoryResult, AgentScheduledFollowupResult,
+				};
+				let QueryResultPayload::AgentAutomationHistory(
+					AgentAutomationHistoryResult::Available { runs, .. },
+				) = self.recorded(None, None)?
+				else {
+					return None;
+				};
+				let page =
+					runs.into_iter().rev().map(|r| r.occurrence).find(|v| {
+						v.occurrence_id >= 7 && v.occurrence_id > after.unwrap_or_default()
+					});
+				QueryResultPayload::AgentScheduledFollowup(if let Some(item) = page {
+					let next_after = (item.occurrence_id == 7).then_some(7);
+					AgentScheduledFollowupResult::Available {
+						work_id,
+						thread_id,
+						turn_id,
+						occurrences: vec![item],
+						next_after,
+					}
+				} else {
+					AgentScheduledFollowupResult::Unavailable
+				})
+			},
+			QueryPayload::GetAgentAutomationHistory { before } =>
+				return self.recorded(None, before),
+			QueryPayload::GetAgentAutomationScheduleHistory { schedule, before } =>
+				return self.recorded(Some(schedule), before),
+			QueryPayload::GetAgentGuardianReviews { .. } =>
+				QueryResultPayload::AgentGuardianReviews(
+					decodex_protocol::AgentGuardianReviewsResult::Available {
+						reviews: vec![],
+						next_before: None,
+					},
+				),
+			QueryPayload::GetAgentDeliveries { .. } => QueryResultPayload::AgentDeliveries(
+				decodex_protocol::AgentDeliveriesResult::Available {
+					entries: vec![],
+					extent: None,
+				},
+			),
+			QueryPayload::GetAgentExchanges { .. } => QueryResultPayload::AgentExchanges(
+				decodex_protocol::AgentExchangesResult::Available {
+					source: EntityId::new("example").ok()?,
+					entries: vec![],
+					questions: vec![],
+					questions_truncated: false,
+					next_before: None,
+				},
+			),
+			QueryPayload::GetNativeBoard { root, after, .. } =>
+				QueryResultPayload::NativeBoard(Some(decodex_protocol::NativeBoardPage {
+					root: root.as_str().into(),
+					after,
+					more: false,
+					posts: vec![],
+				})),
+			QueryPayload::GetNativeAgents { work_id, thread_id: None, .. } => {
+				let agents =
+					if work_id.as_str() == "lisbon" && self.threads.contains_key("examples") {
+						vec![decodex_protocol::NativeAgentDto {
+							thread_id: "viewpoint-thread".into(),
+							parent_thread_id: "lisbon-thread".into(),
+							title: "Viewpoint access".into(),
+							task: "Check the approach on foot.".into(),
+							status: "running".into(),
+							model: Some(SAMPLE_MODEL.into()),
+							reasoning_effort: Some("low".into()),
+						}]
+					} else {
+						vec![]
+					};
+				QueryResultPayload::NativeAgents(decodex_protocol::NativeAgentsResult::Available {
+					agents,
+					next_cursor: None,
+				})
+			},
+			payload => return self.conversation_query(payload),
+		})
+	}
+
+	fn conversation_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
+		Some(match payload {
 			QueryPayload::GetAgentHistory { work_id, .. }
 				if self.threads.contains_key(work_id.as_str()) =>
 				QueryResultPayload::AgentHistory(AgentHistoryResult::Available {
@@ -405,9 +762,17 @@ impl Workspace {
 					expired_question_ids: vec![],
 					questions_truncated: false,
 					questions_recovering: false,
-					misalignment: None,
+					misalignment: self
+						.recovery
+						.paused
+						.clone()
+						.filter(|_| work_id.as_str() == "tides"),
 					usage: None,
-					entries: vec![],
+					entries: if work_id.as_str() == "tides" {
+						self.recovery.saved.clone()
+					} else {
+						vec![]
+					},
 					has_more: false,
 					next_before: None,
 					live: vec![],
@@ -437,11 +802,78 @@ impl Workspace {
 					messages,
 				})
 			},
+			QueryPayload::GetAgentInputReceipts { work_id, after } => {
+				let mut items =
+					self.recovery.pending.iter().filter(|e| {
+						work_id.as_str() == "tides" && e.id > after.unwrap_or_default()
+					});
+				let entries: Vec<_> = items.next().cloned().into_iter().collect();
+				let next_after = items.next().and_then(|_| entries.first().map(|e| e.id));
+				QueryResultPayload::AgentInputReceipts(
+					decodex_protocol::AgentInputReceiptsResult::Available {
+						work_id,
+						entries,
+						next_after,
+						shortened: false,
+					},
+				)
+			},
+			payload => return self.catalog_query(payload),
+		})
+	}
+
+	fn catalog_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
+		Some(match payload {
 			QueryPayload::ListAccounts => QueryResultPayload::Accounts(AccountsResult::Available {
 				accounts: vec![],
 				routing: None,
 			}),
-			QueryPayload::ListPinnedThreads { .. } | QueryPayload::ListNativeThreads { .. } =>
+			QueryPayload::ListNativeThreads { search, .. } => {
+				let filter = search.map(|q| q.as_str().to_lowercase()).unwrap_or_default();
+				let mut threads = Vec::new();
+				if std::env::args().any(|s| s == "--catalog") {
+					for (index, (id, title, subtitle)) in [
+						(
+							"notes",
+							"Compare two coastal routes",
+							"Compare the cliff path with the inland route for a half-day walk.",
+						),
+						(
+							"map",
+							"Map the shoreline",
+							"Mark the public access paths and tide gauges on the map.",
+						),
+						(
+							"books",
+							"Books about navigation",
+							"Pick three introductory books on navigation for next month.",
+						),
+					]
+					.into_iter()
+					.enumerate()
+					{
+						if !title.to_lowercase().contains(&filter) {
+							continue;
+						}
+						threads.push(decodex_protocol::NativeThreadCandidate {
+							thread_id: format!("example-{id}"),
+							title: title.into(),
+							preview: Some(subtitle.into()),
+							updated_at_micros: self.snapshot.work_items[0].created_at_micros
+								- (index as i64 + 1) * 3_600_000_000,
+							project: (index != 2).then(|| decodex_protocol::NativeThreadProject {
+								id: "notes".into(),
+								name: "Coastal notes".into(),
+							}),
+						})
+					}
+				}
+				QueryResultPayload::NativeThreads(Some(NativeThreadPage {
+					threads,
+					next_cursor: None,
+				}))
+			},
+			QueryPayload::ListPinnedThreads { .. } =>
 				QueryResultPayload::NativeThreads(Some(NativeThreadPage {
 					threads: vec![],
 					next_cursor: None,
@@ -481,9 +913,47 @@ impl Workspace {
 		})
 	}
 
-	fn send(&mut self, payload: CommandPayload) -> Option<EntityId> {
+	fn send(&mut self, payload: CommandPayload, request: &str) -> Option<EntityId> {
 		let CommandPayload::Agent { action } = payload else { return None };
 		let (id, text) = match *action {
+			request @ (AgentActionDto::RetryInput { .. }
+			| AgentActionDto::CancelCapacityRetry { .. }
+			| AgentActionDto::ContinueMisalignment { .. }) => return self.recovery.accept(request),
+			AgentActionDto::GenerateSample { work_id, thread_id, prompt } => {
+				let turn =
+					self.threads.get(work_id.as_str())?.iter().rev().find_map(
+						|item| match item {
+							AgentTimelineContent::TurnBoundary {
+								turn_id, completed: true, ..
+							} => Some(turn_id),
+							_ => None,
+						},
+					)?;
+				let text = if prompt.as_str().contains("different suggestion") {
+					"Write a checklist for preparing a coastal walk."
+				} else {
+					"Give me a field example to go with these notes."
+				};
+				self.samples.as_mut()?.insert(
+					work_id.as_str().into(),
+					AgentSampleStatus {
+						work_id: work_id.clone(),
+						thread_id: Some(thread_id),
+						prompt: Some(prompt),
+						request_id: Some(WireText::new(request).ok()?),
+						phase: AgentSamplePhase::Ready,
+						answer: Some(AgentSampleAnswer {
+							source_turn_id: WireText::new(turn).ok()?,
+							response_id: WireText::new("sample").ok()?,
+							text: Some(text.into()),
+							input_tokens: None,
+							cached_input_tokens: None,
+							output_tokens: None,
+						}),
+					},
+				);
+				return Some(work_id);
+			},
 			AgentActionDto::NewConversation {
 				work_id,
 				project_id,

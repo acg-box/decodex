@@ -2,7 +2,7 @@
 //! immediately.
 use std::collections::BTreeMap;
 
-use super::{action, actions, body, choice_button, divided, group, preference, row};
+use super::{action, actions, body, choice_button, note, preference};
 use nsh_core::{
 	desktop::Shortcut,
 	keymap::Keystroke,
@@ -15,20 +15,35 @@ use nsh_core::{
 };
 
 const STORAGE: &str = "DecodexKeyboardShortcuts";
-const COMMANDS: [(&str, &str, &str); 13] = [
-	("mod+,", "ActivateSettings", "Open Settings"),
-	("mod+n", "NewChat", "New chat"),
-	("mod+alt+s", "OpenSideChat", "New temporary side chat"),
+// System menu commands remain visible in the read-only macOS section.
+const COMMANDS: [(&str, &str, &str); 17] = [
+	("ctrl+alt+shift+=", "GrowPanels", "Enlarge all visible panels"),
+	("ctrl+alt+=", "GrowPanel", "Enlarge focused panel"),
+	("alt+down", "MoveAccountDown", "Move account down"),
+	("alt+up", "MoveAccountUp", "Move account up"),
+	("mod+alt+s", "OpenSideChat", "New side chat"),
+	("mod+3", "ActivateHealth", "Open diagnostics"),
+	("mod+1", "ActivateAgent", "Open workspace"),
+	("mod+shift+r", "ReloadWorkspace", "Reload workspace"),
+	("ctrl+alt+shift+0", "ResetPanels", "Reset all visible panel sizes"),
+	("ctrl+alt+0", "ResetPanel", "Reset focused panel size"),
 	("mod+k", "OpenGlobalCommands", "Search and commands"),
-	("mod+f", "FindInConversation", "Find in conversation"),
-	("mod+g", "FindNext", "Find next"),
-	("mod+shift+g", "FindPrevious", "Find previous"),
-	("mod+e", "ToggleSidebar", "Toggle sidebar"),
+	("ctrl+alt+shift+-", "ShrinkPanels", "Shrink all visible panels"),
+	("ctrl+alt+-", "ShrinkPanel", "Shrink focused panel"),
 	("mod+j", "ToggleGraph", "Toggle Dock"),
 	("mod+b", "ToggleInspector", "Toggle collaboration"),
-	("mod+[", "GoBack", "Back"),
-	("mod+]", "GoForward", "Forward"),
-	("mod+1", "ActivateAgent", "Open chat"),
+	("shift+escape", "ToggleContentFullscreen", "Toggle content fullscreen"),
+	("mod+e", "ToggleSidebar", "Toggle sidebar"),
+];
+
+const MENU: &[(&str, &str)] = &[
+	("mod+,", "Open Settings"),
+	("mod+n", "New chat"),
+	("mod+f", "Find in conversation"),
+	("mod+g", "Find next"),
+	("mod+shift+g", "Find previous"),
+	("mod+[", "Back"),
+	("mod+]", "Forward"),
 ];
 
 #[derive(Clone, Default)]
@@ -49,7 +64,8 @@ fn validate(text: &str) -> Result<Shortcut, &'static str> {
 	let key =
 		Shortcut::parse(text, true).map_err(|_| "Choose a letter, number or punctuation key.")?;
 	let stroke = Keystroke::parse(text, Os::MacOs).map_err(|_| "Choose another shortcut.")?;
-	if stroke.reserved(Os::MacOs).is_some()
+	if MENU.iter().any(|(s, _)| Shortcut::parse(s, true) == Ok(key))
+		|| stroke.reserved(Os::MacOs).is_some()
 		|| [
 			"mod+w",
 			"mod+a",
@@ -61,14 +77,20 @@ fn validate(text: &str) -> Result<Shortcut, &'static str> {
 			"mod+space",
 			"mod+tab",
 			"mod+shift+v",
+			"mod+alt+shift+v",
+			"mod+2",
+			"mod+enter",
+			"mod+delete",
+			"ctrl+enter",
 		]
 		.iter()
 		.any(|s| Shortcut::parse(s, true) == Ok(key))
 	{
 		return Err("This shortcut belongs to macOS or text editing.");
 	}
-	if !(key.meta || key.ctrl)
-		|| !matches!(key.key, nsh_core::desktop::Key::Char(_) | nsh_core::desktop::Key::F(_))
+	if !matches!(text, "shift+escape" | "alt+up" | "alt+down")
+		&& (!(key.meta || key.ctrl)
+			|| !matches!(key.key, nsh_core::desktop::Key::Char(_) | nsh_core::desktop::Key::F(_)))
 	{
 		return Err("Hold Command or Control with a letter, number or punctuation key.");
 	}
@@ -167,6 +189,8 @@ fn stroke(event: &KeyEvent) -> Option<String> {
 		return None;
 	}
 	let key = match event.code.as_ref() {
+		"ArrowUp" => "up",
+		"ArrowDown" => "down",
 		"Comma" => ",",
 		"Period" => ".",
 		"BracketLeft" => "[",
@@ -196,33 +220,174 @@ fn stroke(event: &KeyEvent) -> Option<String> {
 	Some(value)
 }
 
+pub(crate) fn account_step(event: &KeyEvent) -> Option<isize> {
+	let pressed = Shortcut::parse(&stroke(event)?, true).ok()?;
+	[("alt+up", -1), ("alt+down", 1)]
+		.into_iter()
+		.find_map(|(s, step)| (Shortcut::parse(&shortcut(s), true) == Ok(pressed)).then_some(step))
+}
+
+// AppKit owns the editing commands and handles marked text before the composer.
+const STANDARD: &[(&str, &str)] = &[
+	("Send message", "↩ / ⌘↩"),
+	("Insert newline", "⇧↩ / ⌥↩ / ⌃↩"),
+	("Use prompt suggestion", "⇥"),
+	("Insert tab", "⌥⇥"),
+	("Dismiss or interrupt reply", "⎋"),
+	("Undo", "⌘Z"),
+	("Redo", "⇧⌘Z"),
+	("Select all", "⌘A"),
+	("Cut", "⌘X"),
+	("Copy", "⌘C"),
+	("Paste", "⌘V"),
+	("Paste as plain text", "⇧⌘V / ⌥⇧⌘V"),
+	("Move one character", "← / → / ⌃B / ⌃F"),
+	("Move one word", "⌥← / ⌥→ / ⌃⌥B / ⌃⌥F"),
+	("Move to line boundary", "⌘← / ⌘→"),
+	("Move to paragraph boundary", "⌃A / ⌃E"),
+	("Move to document boundary", "⌘↑ / ⌘↓"),
+	("Extend selection by word", "⌥⇧← / ⌥⇧→"),
+	("Extend selection to line boundary", "⇧⌘← / ⇧⌘→"),
+	("Extend selection to document boundary", "⇧⌘↑ / ⇧⌘↓"),
+	("Delete backward or forward", "⌃H / ⌃D"),
+	("Delete previous word", "⌥⌫"),
+	("Delete to start of line", "⌘⌫"),
+	("Delete to end of paragraph", "⌃K"),
+	("Paste deleted text", "⌃Y"),
+	("Transpose characters", "⌃T"),
+	("Insert newline before caret", "⌃O"),
+	("Center insertion point", "⌃L"),
+	("Previous or next line", "⌃P / ⌃N"),
+	("Emoji and symbols", "⌃⌘Space"),
+	("Delete to end of line", "⌘⌦"),
+	("Delete next word", "⌥⌦"),
+	("Select to paragraph boundary", "⌃⇧A / ⌃⇧E"),
+	("Select one line", "⌃⇧P / ⌃⇧N"),
+	("Move by paragraph", "⌥↑ / ⌥↓"),
+	("Scroll to document boundary", "Home / End"),
+	("Scroll by page", "Page Up / Page Down"),
+	("Move by page", "⌥Page Up / ⌥Page Down"),
+];
+
+fn matches(title: &str, display: &str, key: &str, query: &str) -> bool {
+	let search = format!("{title} {display} {key}").to_lowercase().replace("mod+", "cmd+");
+	query.split_whitespace().all(|word| search.contains(word))
+}
+fn shortcut_row(title: &'static str, control: impl IntoElement) -> View {
+	view()
+		.min_h(|| px(super::control_size(32.)))
+		.px(px(6.))
+		.flex_row()
+		.items_center()
+		.gap(px(8.))
+		.child(body(title).flex_1().min_w_0())
+		.child(control)
+}
 pub(super) fn panel() -> View {
 	let recording = global::<Recording>();
 	cleanup(|| {
 		cancel();
 	});
-	group(
-		"Menu commands",
-		dynamic(move || {
+	let query = signal(String::new());
+	let standard = signal(false);
+	let field = nsh_core::element::input()
+		.label("Search commands or shortcuts")
+		.placeholder("Search commands or shortcuts")
+		.auto_correct(false)
+		.value(query)
+		.on_change(move |s: &str| {
+			query.set(s.trim_start().to_owned());
+		})
+		.flex_1()
+		.text_size(px(12.5))
+		.text_color(|| rgb(super::ink()));
+	view()
+		.gap(px(8.))
+		.child(
+			view()
+				.flex_row()
+				.gap(px(6.))
+				.items_center()
+				.min_h(|| px(super::control_size(32.)))
+				.px(px(8.))
+				.rounded(px(6.))
+				.border(px(0.5))
+				.border_color(rgba(super::tint()))
+				.bg(rgba(super::tint()))
+				.child(crate::icon("activity-search", 13., super::muted))
+				.child(field)
+				.child(crate::icon("keyboard", 13., super::muted)),
+		)
+		.child(dynamic(move || {
+			let filter = query.get().to_lowercase();
 			let active = recording.get().0;
 			let mut rows = Vec::new();
 			for (default, _, title) in COMMANDS {
+				let key = shortcut(default);
+				let mut display = label(&key);
+				if default == "mod+1" {
+					display = format!("⌘2 / {display}");
+				} else if key == default && default.ends_with("+=") {
+					let plus = display.replace('=', "+");
+					if plus != display {
+						display = format!("{display} / {plus}");
+					}
+				}
+				if !matches(title, &display, &key, &filter) {
+					continue;
+				}
 				if active == Some(default) {
 					rows.push(recorder(default, title).into_element());
 					continue;
 				}
-				let current = shortcut(default);
 				let change = choice_button(
-					label(&current),
+					display,
 					format!("Record shortcut for {title}"),
 					false,
 					move || recording.set(Recording(Some(default))),
 				);
-				rows.push(row(title, "", change).into_element());
+				rows.push(shortcut_row(title, change).into_element());
 			}
-			divided(rows)
-		}),
-	)
+			let mut content = view().gap(px(4.));
+			let app = !rows.is_empty();
+			if app {
+				content = content
+					.child(body("App shortcuts").text_color(|| rgb(super::muted())))
+					.child(view().children(rows));
+			}
+			let fixed: Vec<_> = MENU
+				.iter()
+				.map(|(key, title)| (*title, label(key), *key))
+				.chain(STANDARD.iter().map(|(title, keys)| (*title, (*keys).to_owned(), "")))
+				.filter(|(title, display, key)| matches(title, display, key, &filter))
+				.collect();
+			if fixed.is_empty() {
+				return if app { content } else { content.child(note("No matching shortcuts.")) };
+			}
+			let expanded = !filter.is_empty() || standard.get();
+			let toggle = nsh_base::button()
+				.accessibility_label("macOS shortcuts (read-only)")
+				.expanded(expanded)
+				.cursor_pointer()
+				.flex_row()
+				.gap(px(6.))
+				.items_center()
+				.min_h(|| px(super::control_size(30.)))
+				.child(crate::icon(
+					if expanded { "chevron-down" } else { "chevron-right" },
+					11.,
+					super::muted(),
+				))
+				.child(body("macOS shortcuts (read-only)").text_color(|| rgb(super::muted())))
+				.on_press(move || standard.update(|show| *show = !*show));
+			content = content.child(toggle);
+			if expanded {
+				content = content.child(view().children(
+					fixed.into_iter().map(|(title, keys, _)| shortcut_row(title, body(keys))),
+				));
+			}
+			content
+		}))
 }
 
 fn recorder(default: &'static str, title: &'static str) -> View {
@@ -278,7 +443,7 @@ fn recorder(default: &'static str, title: &'static str) -> View {
 				})
 				.child(
 					text(move || message.get())
-						.text_color(rgb(super::ink()))
+						.text_color(|| rgb(super::ink()))
 						.text_size(px(11.5))
 						.line_height(px(18.))
 						.font_family(super::font_family),
@@ -307,7 +472,9 @@ mod tests {
 		for (command, _, _) in COMMANDS {
 			assert!(validate(command).is_ok());
 		}
-		for rejected in ["mod+q", "cmd+w", "mod+c", "mod+k", "n", "cmd+n mod+k"] {
+		for rejected in
+			["mod+q", "cmd+w", "mod+c", "mod+k", "n", "cmd+n mod+k", "mod+n", "mod+f", "mod+delete"]
+		{
 			assert!(state.assign("mod+e", rejected.to_owned()).is_err());
 		}
 		assert_eq!(state.keys["mod+e"], "mod+e");

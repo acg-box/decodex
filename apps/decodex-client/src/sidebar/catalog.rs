@@ -1,20 +1,20 @@
 //! Native catalog reads are explicit. Selecting a preview never starts a turn.
 use std::time::Duration;
 
-use crate::motion::scroll;
+mod page;
 use decodex_protocol::{
-	AgentActionDto as Action, AgentClient, AgentSnapshotResult, AgentTimelineContent,
-	AgentTimelineResult, EntityId, WireText, work::ThreadRegistration,
+	AgentActionDto as Action, AgentClient, AgentSnapshotDto, AgentSnapshotResult,
+	AgentTimelineContent, AgentTimelineResult, EntityId, WireText, work::ThreadRegistration,
 };
 use nsh_core::prelude::{
-	AnyElement, FontWeight, IntoElement, Owner, ParentElement, SharedString, Signal, Stored,
-	Styled, View, dynamic, effect, px, rgb, signal, spawn, stored, text, timer, view,
+	AnyElement, Element, FontWeight, IntoElement, Owner, ParentElement, SharedString, Signal,
+	Stored, Styled, View, dynamic, effect, px, rgb, signal, spawn, stored, text, timer, view,
 };
+use page::listing;
+use std::rc::Rc;
 
 use super::{
-	Chat,
-	actions::confirm,
-	caption, ink, label, muted, row,
+	Chat, caption, ink, label, muted,
 	search::{chooser, entry, sheet},
 };
 use crate::Client;
@@ -29,6 +29,7 @@ pub(super) enum Origin {
 #[derive(Clone, Eq, PartialEq)]
 pub(super) enum Browser {
 	List(Origin),
+	SearchTitles(String),
 	Project,
 	Preview(Origin, Chat),
 	Assign(Chat),
@@ -48,6 +49,16 @@ pub(super) fn browser(client: Client, selection: Selection) -> AnyElement {
 		let present = source.get();
 		let before = initial.with(|s| s.get_or_insert_with(|| present.clone()).clone());
 		let close = move || selection.set(None);
+		if matches!(choice, Browser::Preview(..) | Browser::List(..) | Browser::SearchTitles(_)) {
+			nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
+				if !focused
+					&& !nsh_core::element::desktop::window_state()
+						.is_some_and(|s| s.visible && s.focused)
+				{
+					close();
+				}
+			});
+		}
 		if present.is_none() || before != present {
 			return Some(sheet(
 				"Conversations",
@@ -56,9 +67,11 @@ pub(super) fn browser(client: Client, selection: Selection) -> AnyElement {
 			));
 		}
 		Some(match choice {
-			Browser::List(origin) => listing(client, selection, origin),
+			Browser::List(origin) => listing(client, selection, origin, None, None),
+			Browser::SearchTitles(query) =>
+				listing(client, selection, Origin::Native, None, Some(query)),
 			Browser::Project => projects(client, selection, owner),
-			Browser::Preview(origin, chat) => preview(client, selection, chat, origin),
+			Browser::Preview(origin, chat) => listing(client, selection, origin, Some(chat), None),
 			Browser::Assign(chat) => assign(client, selection, chat),
 		})
 	})
@@ -96,6 +109,7 @@ struct Catalog {
 	client: Client,
 	archived: bool,
 	rows: Signal<Vec<Chat>>,
+	saved: Stored<Option<Rc<AgentSnapshotDto>>>,
 	next: Signal<Option<String>>,
 	loading: Signal<bool>,
 	error: Signal<Option<String>>,
@@ -123,6 +137,7 @@ impl Catalog {
 			client,
 			archived,
 			rows: signal(Vec::new()),
+			saved: stored(None),
 			next: signal(None),
 			loading: signal(false),
 			error: signal(None),
@@ -170,14 +185,47 @@ impl Catalog {
 						.work_items
 						.iter()
 						.filter(|item| snapshot.archived_work_ids.contains(&item.id))
-						.map(|item| Chat::saved(&snapshot, item, None))
+						.map(|item| {
+							let mut chat = Chat::saved(&snapshot, item, None);
+							chat.project = snapshot
+								.projects
+								.iter()
+								.find(|p| p.agent_ids.contains(&item.id))
+								.map(|p| p.name.clone());
+							chat.assignment =
+								snapshot.side_chat_sources.get(&item.id).map(|source| {
+									snapshot
+										.work_items
+										.iter()
+										.find(|w| &w.id == source)
+										.map_or_else(
+											|| "Source conversation unavailable".into(),
+											|w| {
+												format!(
+													"From {}",
+													Chat::saved(&snapshot, w, None).title
+												)
+											},
+										)
+								});
+							chat
+						})
 						.collect();
 					Chat::sort(&mut chats, false);
-					Some((chats, None))
+					Some((chats, None, Some(snapshot)))
 				} else {
 					let page = service.native_threads(cursor, filter).await.ok()??;
-					let chats = page.threads.iter().map(Chat::native).collect();
-					Some((chats, page.next_cursor))
+					let chats = page
+						.threads
+						.iter()
+						.map(|candidate| {
+							let mut chat = Chat::native(candidate);
+							chat.project =
+								candidate.project.as_ref().map(|project| project.name.clone());
+							chat
+						})
+						.collect();
+					Some((chats, page.next_cursor, None))
 				}
 			})
 			.await;
@@ -185,7 +233,8 @@ impl Catalog {
 				return;
 			}
 			self.loading.set(false);
-			if let Ok(Some((rows, cursor))) = result {
+			if let Ok(Some((rows, cursor, data))) = result {
+				self.saved.replace(data.map(Rc::new));
 				self.next.set(cursor);
 				self.rows.update(|saved| {
 					let mut seen: std::collections::HashSet<_> =
@@ -196,77 +245,6 @@ impl Catalog {
 				self.error.set(Some("The conversation list could not be loaded.".into()));
 			}
 		});
-	}
-}
-
-fn listing(client: Client, selection: Selection, origin: Origin) -> AnyElement {
-	let archived = origin == Origin::Archive;
-	let target = match &origin {
-		Origin::Agent(id) => Some(id.clone()),
-		_ => None,
-	};
-	let catalog = Catalog::new(client, archived);
-	catalog.fetch(false);
-	let close = move || selection.set(None);
-	let title = if archived { "Archived" } else { "Codex conversations" };
-	let list = chooser("Search conversations…", close)
-		.filterable(archived)
-		.on_query_change(move |query: &SharedString| {
-			if !archived && query.as_ref() != catalog.search.get_untracked() {
-				catalog.search.set(query.to_string());
-				catalog.fetch(false);
-			}
-		})
-		.items(move || {
-			let mut entries: Vec<_> = catalog.rows.with(|rows| {
-				rows.iter()
-					.map(|chat| {
-						entry(
-							format!("chat:{}", chat.id),
-							chat.title.clone(),
-							chat.assignment.clone().unwrap_or_else(|| title.into()),
-						)
-					})
-					.collect()
-			});
-			if let Some(error) = catalog.error.get() {
-				entries.push(entry("retry", "Try again", error));
-			} else if catalog.loading.get() {
-				entries.push(entry("busy", "Loading…", title).disabled(true));
-			} else if catalog.next.get().is_some() {
-				entries.push(entry("more", "Load more", title));
-			}
-			entries
-		})
-		.on_select(move |id: &SharedString| {
-			if id == "more" || id == "retry" {
-				catalog.fetch(catalog.next.get_untracked().is_some());
-			} else if let Some(id) = id.strip_prefix("chat:")
-				&& let Some(chat) =
-					catalog.rows.with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned())
-			{
-				selection.set(Some(Browser::Preview(origin.clone(), chat)));
-			}
-		});
-	if let Some(id) = target {
-		let destination = text(move || {
-			agent_name(client, &id).map_or_else(
-				|| "This agent is no longer available.".to_string(),
-				|name| format!("Choose a conversation for {name}."),
-			)
-		})
-		.text_color(rgb(ink()))
-		.font_family(crate::settings::font_family)
-		.text_size(px(13.))
-		.truncate()
-		.mx(px(8.));
-		sheet(
-			"Adopt a conversation",
-			view().flex_1().min_h_0().child(destination).child(list),
-			close,
-		)
-	} else {
-		sheet(title, list, close)
 	}
 }
 
@@ -305,8 +283,10 @@ fn archive_excerpt(client: Client, chat: &Chat) -> AnyElement {
 	});
 	text(move || excerpt.get())
 		.font_family(crate::settings::font_family)
-		.text_size(px(13.))
-		.text_color(rgb(ink()))
+		.text_size(px(12.5))
+		.line_height(px(19.))
+		.selectable(true)
+		.text_color(|| rgb(ink()))
 		.into_element()
 }
 
@@ -328,113 +308,6 @@ fn message_excerpt(items: impl DoubleEndedIterator<Item = AgentTimelineContent>)
 	}
 
 	Some(excerpt)
-}
-
-fn preview(client: Client, selection: Selection, chat: Chat, origin: Origin) -> AnyElement {
-	let archived = origin == Origin::Archive;
-	let close = move || selection.set(None);
-	let title = if archived { "Archived conversation" } else { "Codex conversation" };
-	let mut body = view()
-		.gap(px(8.))
-		.p(px(8.))
-		.flex_1()
-		.min_h(px(0.))
-		.child(
-			text(chat.title.clone())
-				.font_family(crate::settings::font_family)
-				.text_size(px(16.))
-				.font_weight(FontWeight::MEDIUM)
-				.text_color(rgb(ink())),
-		)
-		.child(scroll().min_h(px(0.)).flex_1().child(if archived {
-			archive_excerpt(client, &chat)
-		} else {
-			text(chat.assignment.clone().unwrap_or_default())
-				.font_family(crate::settings::font_family)
-				.text_size(px(13.))
-				.text_color(rgb(ink()))
-				.into_element()
-		}));
-	if archived {
-		if let Ok(work_id) = EntityId::new(&chat.id)
-			&& let Some(thread_id) = chat.thread.as_ref().and_then(|id| WireText::new(id).ok())
-		{
-			let restore = Action::RestoreArchivedThread {
-				work_id: work_id.clone(),
-				thread_id: thread_id.clone(),
-			};
-			let delete = Action::DeleteArchivedThread { work_id, thread_id };
-			body = body
-				.child(choice("Restore", move || {
-					client.action(restore.clone());
-					close();
-				}))
-				.child(choice("Delete permanently", move || {
-					let title = format!("Delete “{}”?", chat.title);
-					let delete = delete.clone();
-					spawn(async move {
-						if confirm(
-							title,
-							"This permanently deletes the conversation and any subagents.",
-							"Delete",
-						)
-						.await
-						{
-							client.action(delete);
-							close();
-						}
-					});
-				}));
-		}
-	} else if EntityId::new(&chat.id).is_ok() {
-		let local = client.snapshot.with(|s| {
-			s.as_ref()?
-				.work_items
-				.iter()
-				.find(|w| w.codex_thread_id.as_deref() == Some(&chat.id))
-				.map(|w| w.id.clone())
-		});
-		if let Some(id) = local {
-			body = body.child(choice("Open chat", move || {
-				client.open(id.clone());
-				close();
-			}));
-		} else if let Origin::Agent(id) = &origin {
-			if let Some(name) = agent_name(client, id) {
-				let agent = id.clone();
-				body = body
-					.child(caption(format!("{name} will permanently manage this conversation.")))
-					.child(choice("Assign to agent", move || {
-						confirm_adoption(client, selection, &chat, Some(agent.clone()));
-					}));
-			} else {
-				body = body.child(caption("This agent is no longer available."));
-			}
-		} else {
-			let promote = chat.clone();
-			body = body
-				.child(caption(
-					"The conversation keeps its history and folder. Ownership is permanent.",
-				))
-				.child(choice("Add to Chats", move || {
-					confirm_adoption(client, selection, &promote, None);
-				}))
-				.child(choice("Assign to an agent…", move || {
-					selection.set(Some(Browser::Assign(chat.clone())))
-				}));
-		}
-	}
-	sheet(
-		title,
-		body.child(choice("Back to conversations", move || {
-			selection.set(Some(Browser::List(origin.clone())));
-		})),
-		close,
-	)
-}
-
-fn choice(name: &'static str, press: impl Fn() + 'static) -> View {
-	row(false, name, press).px(px(8.)).child(label(name, ink()))
 }
 
 fn agent_name(client: Client, id: &str) -> Option<String> {
@@ -516,6 +389,101 @@ fn assign(client: Client, selection: Selection, chat: Chat) -> AnyElement {
 			confirm_adoption(client, selection, &chat, Some(id.to_string()))
 		});
 	sheet("Assign to an agent", list, close)
+}
+
+pub(super) type Archived = (Chat, Rc<AgentSnapshotDto>);
+
+pub(super) fn read(client: Client, chat: Chat, data: Rc<AgentSnapshotDto>) -> View {
+	use super::actions::button;
+	use nsh_core::prelude::{FluentBuilder, computed};
+	let source = super::source(client);
+	let requested = source.get_untracked();
+	effect(move || {
+		if source.get() != requested || client.surface.get() != crate::Section::Chat {
+			client.browser.dismiss_archive();
+		}
+	});
+	let done = move || {
+		client.browser.dismiss_archive();
+	};
+	let confirm = signal(false);
+	let notice = computed(move || {
+		if confirm.get() {
+			"Delete this conversation and any subagents permanently?"
+		} else {
+			"Unarchive to reply."
+		}
+	});
+	let restore = page::restore(&chat);
+	let delete = page::delete(&chat);
+	let buttons = view()
+		.flex_row()
+		.items_center()
+		.gap(px(4.))
+		.when_some(restore, |row, op| {
+			row.child(button("Unarchive", "unarchive", muted(), move || {
+				client.action(op.clone());
+				done();
+			}))
+		})
+		.when_some(delete, |row, op| {
+			row.child(dynamic(move || {
+				let op = op.clone();
+				if confirm.get() {
+					view()
+						.flex_row()
+						.child(crate::settings::action("Cancel", move || confirm.set(false)))
+						.child(crate::settings::action("Delete", move || {
+							client.action(op.clone());
+							done();
+						}))
+				} else {
+					button("Delete conversation", "trash", muted(), move || confirm.set(true))
+				}
+			}))
+		});
+	let title = view()
+		.flex_row()
+		.items_center()
+		.gap(px(8.))
+		.h(px(40.))
+		.px(px(16.))
+		.flex_none()
+		.child(button("Back to chat", "chevron-left", muted(), done))
+		.child(label(chat.title, ink()).font_weight(FontWeight::MEDIUM).flex_1())
+		.child(button("View archive", "archive", muted(), move || super::archive(client)));
+	let footer =
+		crate::composer::input_surface()
+			.w_full()
+			.max_w(px(880.))
+			.min_h(px(56.))
+			.px(px(14.))
+			.py(px(8.))
+			.flex_row()
+			.items_center()
+			.gap(px(8.))
+			.child(crate::icon("archive", 14., muted))
+			.child(
+				view().flex_1().min_w_0().child(label("Archived", ink())).child(
+					text(move || notice.get()).text_size(px(11.5)).text_color(|| rgb(muted())),
+				),
+			)
+			.child(buttons);
+	let transcript = match chat.thread {
+		Some(thread) => crate::timeline::archived(client, data, chat.id, thread),
+		None => view()
+			.flex_1()
+			.items_center()
+			.justify_center()
+			.child(caption("There is no saved thread to display.")),
+	};
+	view()
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.child(title)
+		.child(transcript)
+		.child(view().items_center().flex_none().px(px(16.)).pt(px(8.)).pb(px(20.)).child(footer))
 }
 
 #[cfg(test)]

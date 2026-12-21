@@ -5,28 +5,63 @@ use std::{collections::BTreeSet, time::Duration};
 use decodex_protocol::{
 	AgentClient, AgentExchangeAssessment as Assessment, AgentExchangeDto,
 	AgentExchangeKind as Kind, AgentExchangeQuestionDto, AgentExchangesResult, AgentSnapshotDto,
-	AgentTimelineContent,
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Resource, Signal, Styled, View, dynamic, effect, px,
-	resource, set_interval, signal, view, when,
+	Element, FluentBuilder, FontWeight, Memo, ParentElement, Resource, Signal, Styled, View,
+	computed, dynamic, effect, px, resource, rgb, rgba, set_interval, signal, text, view, when,
 };
 
 use super::{
-	action, actions, agent_name, body, control, evidence, group, heading, note, open_work, rows,
-	source, title,
+	action, actions, agent_name, body, control, evidence, group, heading, ink, muted, note,
+	open_work, reference_header, rows, source, tint, title,
 };
-use crate::Client;
+use crate::{Client, icon};
 
-pub(crate) fn collaboration(client: Client) -> View {
-	let session = source(client);
-	let cursors = signal(Vec::<i64>::new());
-	let chosen = signal(None::<(i64, String)>);
-	effect(move || {
-		session.get();
-		cursors.set(Vec::new());
-		chosen.set(None);
-	});
+pub(super) fn empty(title: &'static str, detail: Option<&'static str>) -> View {
+	view()
+		.flex_1()
+		.min_h_0()
+		.items_center()
+		.justify_center()
+		.text_center()
+		.px(px(28.))
+		.py(px(8.))
+		.gap(px(4.))
+		.child(view().mb(px(4.)).child(icon("team-members", 28., ink)))
+		.child(
+			text(title)
+				.font_weight(FontWeight::MEDIUM)
+				.text_size(px(12.5))
+				.line_height(px(19.))
+				.text_color(|| rgb(ink()))
+				.text_center(),
+		)
+		.when_some(detail, |v, caption| {
+			v.child(
+				text(caption)
+					.max_w(px(176.))
+					.text_size(px(10.5))
+					.line_height(px(16.))
+					.text_color(|| rgb(muted()))
+					.text_center(),
+			)
+		})
+}
+
+fn request_reason(kind: &str) -> Option<&'static str> {
+	match kind {
+		"permission_pending" => Some("Permission needed"),
+		"user_input_pending" | "server_request_pending" => Some("Answer needed"),
+		_ => None,
+	}
+}
+
+fn exchanges(
+	client: Client,
+	session: Memo<Option<(decodex_protocol::ClientProfile, Option<decodex_protocol::EntityId>)>>,
+	cursors: Signal<Vec<i64>>,
+	chosen: Signal<Option<(i64, String)>>,
+) -> Resource<(Option<i64>, AgentExchangesResult), ()> {
 	let records = resource(
 		move || {
 			let (profile, runtime) = session.get()?;
@@ -55,43 +90,113 @@ pub(crate) fn collaboration(client: Client) -> View {
 			records.refetch();
 		}
 	});
-	let header = actions()
-		.child(heading("Collaboration").flex_1())
-		.child(action("Refresh", move || records.refetch()));
+	records
+}
+
+pub(crate) fn collaboration(client: Client) -> View {
+	let session = source(client);
+	let cursors = signal(Vec::<i64>::new());
+	let chosen = signal(None::<(i64, String)>);
+	effect(move || {
+		session.get();
+		cursors.set(Vec::new());
+		chosen.set(None);
+	});
+	let records = exchanges(client, session, cursors, chosen);
+	let overview = computed(move || chosen.get().is_none() && cursors.get().is_empty());
+	let no_items = computed(move || {
+		if !overview.get() || records.error().is_some() || !client.connected.get() {
+			return false;
+		}
+		let Some((_, Some(runtime))) = session.get() else { return false };
+		let idle = records.with(|saved| {
+			matches!(saved,Some((None, AgentExchangesResult::Available {
+            source,entries,questions,questions_truncated:false,next_before:None,
+        })) if *source==runtime && entries.is_empty() && questions.is_empty())
+		});
+		idle && client.snapshot.with(|snapshot| {
+			snapshot.as_ref().is_some_and(|s| {
+				!s.pending_events.iter().any(|e| request_reason(&e.event_kind).is_some())
+			})
+		}) && client
+			.timeline
+			.with(|pages| crate::timeline::latest_discussion(pages).next().is_none())
+	});
 	view()
 		.flex_1()
 		.min_h_0()
 		.min_w_0()
 		.overflow_hidden()
-		.p(px(10.))
-		.gap(px(6.))
-		.child(header)
-		.child(rows(
-			view()
-				.gap(px(6.))
-				.child(when(
-					move || {
-						chosen.get().is_none() && cursors.get().is_empty() && client.connected.get()
-					},
-					move || {
-						view()
-							.gap(px(4.))
-							.child(dynamic(move || {
-								client.snapshot.get().map(|snapshot| requests(client, &snapshot))
-							}))
-							.child(dynamic(move || native_calls(client)))
-					},
-				))
-				.child(dynamic(move || {
-					let Some(snapshot) = client.snapshot.get() else {
-						return view().child(note("Connect to see collaboration."));
-					};
-					let Some((_, Some(runtime))) = session.get() else {
-						return view().child(note("Waiting for the current service."));
-					};
-					exchange_page(client, &snapshot, &runtime, cursors, chosen, records)
-				})),
+		.child(dynamic(move || {
+			if chosen.get().is_some() {
+				reference_header("Exchange", Some(move || chosen.set(None)))
+			} else {
+				reference_header("Collaboration", None::<fn()>)
+			}
+		}))
+		.child(when(
+			move || overview.get() && crate::composer::speed_target(client).is_some(),
+			move || {
+				view().px(px(16.)).child(
+					control("Subagent speed…", move || super::open_speed(client))
+						.min_h(px(26.))
+						.flex_row()
+						.items_center()
+						.px(px(9.))
+						.py(px(4.))
+						.gap(px(7.))
+						.bg(rgba(tint()))
+						.child(icon("activity-performance", 12., ink))
+						.child(
+							text("Subagent speed…")
+								.flex_1()
+								.text_size(px(11.5))
+								.line_height(px(17.))
+								.text_color(|| rgb(ink())),
+						),
+				)
+			},
 		))
+		.child(
+			when(
+				move || no_items.get(),
+				|| {
+					empty(
+						"No collaboration yet",
+						Some("Agent discussions and cited files appear here."),
+					)
+				},
+			)
+			.otherwise(move || {
+				view().flex_1().min_h_0().px(px(16.)).py(px(5.)).child(rows(
+					view()
+						.gap(px(6.))
+						.child(when(
+							move || overview.get() && client.connected.get(),
+							move || {
+								view()
+									.gap(px(4.))
+									.child(dynamic(move || {
+										client
+											.snapshot
+											.get()
+											.map(|snapshot| requests(client, &snapshot))
+									}))
+									.child(dynamic(move || native_calls(client)))
+							},
+						))
+						.child(dynamic(move || {
+							let Some(snapshot) = client.snapshot.get() else {
+								return view().child(note("Connect to see collaboration."));
+							};
+							let Some((_, Some(runtime))) = session.get() else {
+								return view().child(note("Waiting for the current service."));
+							};
+							exchange_page(client, &snapshot, &runtime, cursors, chosen, records)
+						})),
+				))
+			}),
+		)
 }
 
 fn exchange_page(
@@ -105,7 +210,9 @@ fn exchange_page(
 	let history = cursors.get();
 	let mut page = view().gap(px(6.));
 	if records.error().is_some() {
-		page = page.child(note("Refresh failed. Previously loaded details may be outdated."));
+		page = page
+			.child(note("Refresh failed. Previously loaded details may be outdated."))
+			.child(actions().child(action("Refresh", move || records.refetch())));
 	}
 	records.with(|value| {
 		let Some((
@@ -129,7 +236,6 @@ fn exchange_page(
 			}));
 		};
 		if let Some((id, key)) = chosen.get() {
-			page = page.child(actions().child(action("Back", move || chosen.set(None))));
 			let Some(entry) = entries.iter().find(|e| e.event_id == id && e.source_event_id == key)
 			else {
 				return page.child(note("This receipt is no longer on the current page."));
@@ -150,7 +256,9 @@ fn exchange_page(
 				page = page.child(note("Open the original chats for earlier questions."));
 			}
 		}
-		page = page.child(heading(format!("Exchanges ({})", entries.len())));
+		if !entries.is_empty() {
+			page = page.child(heading("Exchanges"));
+		}
 		for entry in entries {
 			let key = (entry.event_id, entry.source_event_id.clone());
 			let label = format!("{} ({})", name(snapshot, &entry.work_id), state(entry));
@@ -160,14 +268,13 @@ fn exchange_page(
 					.child(note(&entry.excerpt).number_of_lines(2)),
 			);
 		}
-		page.when(entries.is_empty(), |v| v.child(note("No recorded exchanges."))).when_some(
-			*next_before,
-			|v, cursor| {
-				v.child(actions().child(action("Older exchanges", move || {
+		page.when_some(*next_before, |v, cursor| {
+			v.child(
+				actions().child(action("Older exchanges", move || {
 					cursors.update(|list| list.push(cursor))
-				})))
-			},
-		)
+				})),
+			)
+		})
 	})
 }
 
@@ -183,10 +290,8 @@ fn requests(client: Client, snapshot: &AgentSnapshotDto) -> View {
 	let mut panel = view().gap(px(4.));
 	let mut seen = BTreeSet::new();
 	for event in &snapshot.pending_events {
-		let reason = match event.event_kind.as_str() {
-			"permission_pending" => "Permission needed",
-			"user_input_pending" | "server_request_pending" => "Answer needed",
-			_ => continue,
+		let Some(reason) = request_reason(&event.event_kind) else {
+			continue;
 		};
 		// The selected conversation presents its first unanswered request.
 		if !seen.insert(&event.work_item_id) {
@@ -233,53 +338,42 @@ fn question_row(
 fn native_calls(client: Client) -> View {
 	let timeline = client.timeline.get();
 	let mut list = view().gap(px(4.));
-	let mut count = 0;
-	for page in timeline.iter() {
-		for entry in page.entries.iter().rev() {
-			let AgentTimelineContent::Item { collaboration: Some(call), .. } = &entry.content
-			else {
-				continue;
-			};
-			if count == 0 {
-				list = list.child(heading("In this chat"));
-			}
-			count += 1;
-			let show = signal(false);
-			let label = format!("{} ({})", call.tool, call.status);
-			let value = call.clone();
-			list = list
-				.child(
-					control(label.clone(), move || show.update(|s| *s = !*s))
-						.child(body(label))
-						.child(note(&call.prompt).number_of_lines(2)),
-				)
-				.child(when(
-					move || show.get(),
-					move || {
-						view()
-							.gap(px(4.))
-							.child(
-								note(format!(
-									"Sender: {}\nRecipients: {}",
-									value.sender_thread_id,
-									value.receiver_thread_ids.join(", ")
-								))
-								.selectable(true),
-							)
-							.child(body(&value.prompt).selectable(true))
-							.children(value.results.iter().map(|result| {
-								note(format!(
-									"{} ({})\n{}",
-									result.thread_id, result.status, result.message
-								))
-								.selectable(true)
-							}))
-					},
-				));
-			if count == 8 {
-				return list;
-			}
+	for (index, call) in crate::timeline::latest_discussion(&timeline).enumerate() {
+		if index == 0 {
+			list = list.child(heading("In this chat"));
 		}
+		let show = signal(false);
+		let label = format!("{} ({})", call.tool, call.status);
+		let value = call.clone();
+		list = list
+			.child(
+				control(label.clone(), move || show.update(|s| *s = !*s))
+					.child(body(label))
+					.child(note(&call.prompt).number_of_lines(2)),
+			)
+			.child(when(
+				move || show.get(),
+				move || {
+					view()
+						.gap(px(4.))
+						.child(
+							note(format!(
+								"Sender: {}\nRecipients: {}",
+								value.sender_thread_id,
+								value.receiver_thread_ids.join(", ")
+							))
+							.selectable(true),
+						)
+						.child(body(&value.prompt).selectable(true))
+						.children(value.results.iter().map(|result| {
+							note(format!(
+								"{} ({})\n{}",
+								result.thread_id, result.status, result.message
+							))
+							.selectable(true)
+						}))
+				},
+			));
 	}
 	list
 }

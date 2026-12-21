@@ -156,7 +156,7 @@ fn fallback(source: &str, message: &'static str) -> View {
 			text(message)
 				.role(AccessibilityRole::Status)
 				.text_size(px(11.))
-				.text_color(rgb(super::muted())),
+				.text_color(|| rgb(super::muted())),
 		)
 		.child(
 			text_view()
@@ -204,7 +204,9 @@ fn frame(source: Arc<str>, diagram: Option<Diagram>) -> AnyElement {
 						});
 					})
 					.child(
-						text(move || copy.get()).text_size(px(11.)).text_color(rgb(super::muted())),
+						text(move || copy.get())
+							.text_size(px(11.))
+							.text_color(|| rgb(super::muted())),
 					),
 			),
 		)

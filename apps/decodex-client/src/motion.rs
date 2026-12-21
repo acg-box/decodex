@@ -1,9 +1,56 @@
 //! Frame-driven layout changes keep a fixed inner content size during a reveal.
-use nsh_core::prelude::{Scroll, Scrollable, Signal, computed, effect, next_frame, signal, spawn};
+use nsh_core::{
+	element::{LayoutCurve, LayoutTransition},
+	prelude::{
+		Bounds, Element, Interactive, IntoElement, Memo, ParentElement, Points, Scroll, Scrollable,
+		Signal, Styled, View, auto, computed, effect, element_ref, next_frame, px, signal, spawn,
+		stored, view, when,
+	},
+};
 
 /// NSH interpolates physical mouse wheel steps. Trackpad deltas keep native momentum.
 pub(crate) fn scroll() -> Scroll {
 	nsh_core::prelude::scroll().smooth_wheel(crate::settings::smooth_wheel)
+}
+
+pub(crate) fn disclosure(
+	open: Memo<bool>,
+	closing: Option<Memo<f32>>,
+	body: impl Fn() -> View + 'static,
+) -> View {
+	let fraction = extent(move || if open.get() { 1. } else { 0. }, 200.);
+	let visible = move || fraction.get().max(closing.map_or(0., |phase| 1. - phase.get()));
+	let mounted = computed(move || open.get() || visible() > 0.);
+	let region = element_ref();
+	let previous = stored(fraction.get_untracked());
+	effect(move || {
+		let current = fraction.get();
+		if current > previous.replace(current) {
+			// A scoped reveal tells the list to hold the clicked header, even
+			// at the end. The measured clip already interpolates each frame.
+			region.animate_layout(LayoutTransition::new(LayoutCurve::Linear, 0.));
+		}
+	});
+	clip(visible, when(mounted, body)).element_ref(&region)
+}
+
+pub(crate) fn clip(fraction: impl Fn() -> f32 + Copy + 'static, body: impl IntoElement) -> View {
+	let natural = signal(0_f32);
+	view()
+		.w_full()
+		.min_w_0()
+		.flex_none()
+		.overflow_hidden()
+		.h(move || if fraction() >= 1. { auto() } else { px(natural.get() * fraction()).into() })
+		.opacity(fraction)
+		.child(
+			view()
+				.w_full()
+				.min_w_0()
+				.flex_none()
+				.on_layout(move |bounds: &Bounds<Points>| natural.set(bounds.size.height.0))
+				.child(body),
+		)
 }
 
 pub(crate) fn extent(target: impl Fn() -> f32 + 'static, ms: f32) -> Signal<f32> {

@@ -404,7 +404,7 @@ fn row(
 				)
 				.child(
 					control(format!("Dismiss {}", notice.title))
-						.child(icon("close", 10., muted()))
+						.child(icon("close", 10., muted))
 						.on_press(move || {
 							dismissed.update(|set| {
 								set.insert(key.clone());
@@ -415,7 +415,7 @@ fn row(
 		.child(
 			text(notice.detail)
 				.selectable(true)
-				.text_color(rgb(ink()))
+				.text_color(|| rgb(ink()))
 				.text_size(px(12.))
 				.line_height(px(17.)),
 		);
@@ -430,7 +430,7 @@ fn row(
 		view().flex_row().child(
 			control(label)
 				.px(px(4.))
-				.child(text(label).text_size(px(12.)).text_color(rgb(accent())))
+				.child(text(label).text_size(px(12.)).text_color(|| rgb(accent())))
 				.on_press(move || {
 					open.set(false);
 					match &notice.action {
@@ -487,7 +487,7 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 			let mut header = view().flex_row().items_center().gap(px(4.)).child(
 				text("Notifications")
 					.text_size(px(12.))
-					.text_color(rgb(ink()))
+					.text_color(|| rgb(ink()))
 					.font_weight(FontWeight::SEMIBOLD)
 					.flex_1(),
 			);
@@ -496,7 +496,7 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 				header = header.child(
 					control("Clear all notifications")
 						.px(px(4.))
-						.child(text("Clear all").text_size(px(11.)).text_color(rgb(muted())))
+						.child(text("Clear all").text_size(px(11.)).text_color(|| rgb(muted())))
 						.on_press(move || {
 							dismissed.update(|keys| {
 								keys.extend(notices.get_untracked().iter().map(Notice::key))
@@ -506,23 +506,23 @@ pub(crate) fn panel(client: Client, status: Signal<bool>) -> impl IntoElement {
 			}
 			header = header
 				.child(
-					control("Notification settings")
-						.child(icon("settings", 13., muted()))
-						.on_press(move || {
+					control("Notification settings").child(icon("settings", 13., muted)).on_press(
+						move || {
 							status.set(false);
 							settings::open_general(client);
-						}),
+						},
+					),
 				)
 				.child(
 					control("Close notifications")
-						.child(icon("close", 12., muted()))
+						.child(icon("close", 12., muted))
 						.on_press(move || status.set(false)),
 				);
 			let card =
 				material(card, settings::overlay_material(), settings::overlay_clear_glass())
 					.child(header);
 			if rows.is_empty() {
-				card.child(text("No notifications.").text_size(px(12.)).text_color(rgb(muted())))
+				card.child(text("No notifications.").text_size(px(12.)).text_color(|| rgb(muted())))
 			} else {
 				card.child(
 					scroll().max_h(move || px((window().height.0 - 136.).clamp(100., 340.))).child(

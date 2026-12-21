@@ -87,7 +87,7 @@ impl Sidebar {
 			.cursor(Cursor::Pointer)
 			.hover(|v| v.bg(hover()))
 			.focus_visible(|v| v.bg(hover()))
-			.child(icon("navigation-sort", 14., muted()));
+			.child(icon("navigation-sort", 14., muted));
 		let mut menu = view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
 		for (name, checked, value) in [
 			(
@@ -117,7 +117,7 @@ impl Sidebar {
 				.px(px(7.))
 				.accessibility_state(AccessibilityState { selected: checked, ..Default::default() })
 				.child(label(name, ink()).flex_1())
-				.when(checked, |v| v.child(icon("confirm", 12., ink()))),
+				.when(checked, |v| v.child(icon("confirm", 12., ink))),
 			);
 		}
 		popover()

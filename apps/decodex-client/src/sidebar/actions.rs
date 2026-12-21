@@ -50,7 +50,7 @@ fn disabled_action(title: String, symbol: &'static str, hint: &str) -> View {
 		.justify_center()
 		.opacity(0.35)
 		.tooltip(tip(hint))
-		.child(icon(symbol, 14., muted()))
+		.child(icon(symbol, 14., muted))
 }
 
 pub(super) async fn confirm(title: String, message: &'static str, action: &'static str) -> bool {
@@ -295,8 +295,8 @@ impl Sidebar {
 			.absolute()
 			.top_0()
 			.right(px(5.))
-			.w(px(34.))
-			.h(px(28.))
+			.w(|| px(settings::control_size(34.)))
+			.h(|| px(settings::control_size(28.)))
 			.flex_row()
 			.items_center()
 			.justify_end()
@@ -305,8 +305,9 @@ impl Sidebar {
 				text(move || model::relative_time(timestamp, self.clock.get()))
 					.font_family(settings::font_family)
 					.tabular_nums()
-					.text_color(rgb(muted()))
+					.text_color(|| rgb(muted()))
 					.text_size(px(10.5))
+					.number_of_lines(1)
 					.line_height(px(14.)),
 			);
 		let base = if chat.thread.is_some() { 44. } else { 0. };
@@ -314,11 +315,14 @@ impl Sidebar {
 		let line = view()
 			.flex_none()
 			.w_full()
-			.h(px(28.))
+			.h(|| px(settings::control_size(28.)))
 			.flex_row()
 			.items_center()
 			.overflow_hidden()
-			.pr(move || px(base + (action_space - base) * motion.progress.get()))
+			.pr(move || {
+				let space = settings::control_size(base);
+				px(space + (action_space - space) * motion.progress.get())
+			})
 			.child(self.title(group, &chat.title, Some(chat.status), Some(motion)))
 			.children(rail::mark(chat.status, reveal));
 		let extra = if chat.assignment.is_some() { 17. } else { 0. };
@@ -326,7 +330,7 @@ impl Sidebar {
 			.track(root)
 			.relative()
 			.flex_col()
-			.h(move || px(28. + extra * reveal.get()))
+			.h(move || px(settings::control_size(28. + extra * reveal.get())))
 			.child(line)
 			.when_some(chat.assignment, |v, detail| {
 				v.child(
@@ -341,7 +345,13 @@ impl Sidebar {
 			})
 			.when(chat.thread.is_some(), |v| v.child(time))
 			.when(count > 0, |v| {
-				v.child(motion.strip(count, buttons).absolute().top(px(2.)).right(px(1.)))
+				v.child(
+					motion
+						.strip(count, buttons)
+						.absolute()
+						.top(|| px((settings::control_size(28.) - 24.) / 2.))
+						.right(px(1.)),
+				)
 			})
 	}
 }

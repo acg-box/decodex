@@ -3,6 +3,7 @@ mod attachments;
 mod creation_defaults;
 mod details;
 mod options;
+pub(crate) mod suggestions;
 mod usage;
 pub(crate) mod voice;
 mod welcome;
@@ -38,7 +39,6 @@ enum Menu {
 	Actions,
 	References,
 	Skills,
-	SubagentSpeed,
 	Details,
 	Model,
 	Permissions,
@@ -47,7 +47,7 @@ enum Menu {
 impl Menu {
 	fn trigger(self) -> Self {
 		match self {
-			Self::References | Self::Skills | Self::SubagentSpeed | Self::Details => Self::Actions,
+			Self::References | Self::Skills | Self::Details => Self::Actions,
 			other => other,
 		}
 	}
@@ -56,7 +56,7 @@ impl Menu {
 		match self {
 			Self::Permissions => 260.,
 			Self::References | Self::Project => 280.,
-			Self::Skills | Self::SubagentSpeed | Self::Details => 320.,
+			Self::Skills | Self::Details => 320.,
 			_ => 224.,
 		}
 	}
@@ -89,6 +89,7 @@ type Location = (Option<String>, Option<String>);
 #[derive(Clone, Copy)]
 pub(crate) struct State {
 	owner: Owner,
+	refocus: Signal<u64>,
 	menu: Signal<Option<Menu>>,
 	attachments: Signal<Vec<AgentAttachmentDto>>,
 	references: Signal<Vec<AgentTaskReferenceDto>>,
@@ -109,6 +110,7 @@ impl State {
 	pub(crate) fn new() -> Self {
 		Self {
 			owner: Owner::current(),
+			refocus: signal(0),
 			menu: signal(None),
 			attachments: signal(vec![]),
 			references: signal(vec![]),
@@ -124,6 +126,10 @@ impl State {
 			drafts: stored(HashMap::new()),
 			sent: stored(HashMap::new()),
 		}
+	}
+
+	pub(crate) fn focus(self) {
+		self.refocus.update(|generation| *generation = generation.wrapping_add(1).max(1));
 	}
 
 	pub(crate) fn has_attachments_or_references(self) -> bool {
@@ -231,11 +237,11 @@ fn hint(label: impl IntoReactive<SharedString>) -> View {
 		.px(px(8.))
 		.py(px(6.))
 		.max_w(px(360.))
-		.child(text(label).text_size(px(12.)).line_height(px(18.)).text_color(rgb(ink())))
+		.child(text(label).text_size(px(12.)).line_height(px(18.)).text_color(|| rgb(ink())))
 }
 
 fn symbol_button(name: &str, label: &str, size: f32) -> View {
-	button(label).size(px(24.)).tooltip(hint(label.to_owned())).child(icon(name, size, muted()))
+	button(label).size(px(24.)).tooltip(hint(label.to_owned())).child(icon(name, size, muted))
 }
 
 fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
@@ -251,11 +257,11 @@ fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> 
 			text(label)
 				.text_size(px(12.))
 				.line_height(px(18.))
-				.text_color(rgb(ink()))
+				.text_color(|| rgb(ink()))
 				.flex_1()
 				.truncate(),
 		)
-		.when(checked, |item| item.child(icon("confirm", 12., ink())))
+		.when(checked, |item| item.child(icon("confirm", 12., ink)))
 }
 
 fn separator() -> View {
@@ -304,7 +310,6 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 				Menu::Skills => attachments::skills(client).into_element(),
 				Menu::References => attachments::references(client).into_element(),
 				Menu::Details => details::panel(client).into_element(),
-				Menu::SubagentSpeed => options::subagent_speed(client).into_element(),
 				Menu::Model => options::model_menu(client).into_element(),
 				Menu::Permissions => options::permissions(client).into_element(),
 			}
@@ -317,16 +322,26 @@ pub(crate) fn open_details(client: Client) {
 	}
 }
 
+pub(crate) fn speed_target(client: Client) -> Option<String> {
+	(client.connected.get() && !voice::live(client) && !welcome::blocked(client))
+		.then(|| client.selected.get())
+		.flatten()
+}
+
+pub(crate) fn speed_panel(client: Client) -> View {
+	options::subagent_speed(client)
+}
+
 fn actions(client: Client) -> View {
 	let state = client.composer;
 	fn item(name: &str, label: &str, action: impl Fn() + 'static) -> View {
 		button(label)
-			.h(px(28.))
+			.h(|| px(crate::settings::control_size(28.)))
 			.px(px(8.))
 			.gap(px(10.))
 			.on_press(action)
-			.child(icon(name, 14., ink()))
-			.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(rgb(ink())))
+			.child(icon(name, 14., ink))
+			.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
 	}
 	view()
 		.gap(px(2.))
@@ -346,17 +361,18 @@ fn actions(client: Client) -> View {
 			crate::settings::open_assistant_speed(client);
 		}))
 		.child(when(
-			move || client.selected.get().is_some(),
+			move || speed_target(client).is_some(),
 			move || {
 				item("activity-performance", "Subagent speed…", move || {
-					state.menu.set(Some(Menu::SubagentSpeed))
+					state.menu.set(None);
+					crate::work::open_speed(client)
 				})
 			},
 		))
 		.child(separator())
 		.child(
 			button("Send mode")
-				.h(px(28.))
+				.h(|| px(crate::settings::control_size(28.)))
 				.px(px(8.))
 				.gap(px(10.))
 				.tooltip(hint(move || {
@@ -367,12 +383,12 @@ fn actions(client: Client) -> View {
 					}
 				}))
 				.on_press(move || state.steer.update(|value| *value = !*value))
-				.child(icon("activity-handoff", 14., ink()))
-				.child(text("Send mode").flex_1().text_size(px(12.)).text_color(rgb(ink())))
+				.child(icon("activity-handoff", 14., ink))
+				.child(text("Send mode").flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
 				.child(
 					text(move || if state.steer.get() { "Steer" } else { "Queue" })
 						.text_size(px(12.))
-						.text_color(rgb(ink())),
+						.text_color(|| rgb(ink())),
 				),
 		)
 }
@@ -478,16 +494,97 @@ fn escape(client: Client) {
 	}
 }
 
+// AppKit has an editing action for forward deletion to the visual end of the
+// line but no default Command + Forward Delete binding. Let the first responder
+// own wrapping, selections, marked text and its undo stack.
+fn delete_to_end_of_line() {
+	use objc2::MainThreadMarker;
+	use objc2_app_kit::{
+		NSApplication, NSStandardKeyBindingResponding, NSTextInputClient, NSTextView,
+	};
+	drop(nsh_core::prelude::run_on_main_thread(|| {
+		let Some(mtm) = MainThreadMarker::new() else { return };
+		let Some(responder) =
+			NSApplication::sharedApplication(mtm).keyWindow().and_then(|w| w.firstResponder())
+		else {
+			return;
+		};
+		let Some(view) = responder.downcast_ref::<NSTextView>() else { return };
+		if view.isEditable() && !view.isFieldEditor() && !view.hasMarkedText() {
+			// SAFETY: The command is sent on the main thread to the live, focused
+			// NSTextView. A keyboard command has no sender.
+			unsafe { view.deleteToEndOfLine(None) };
+		}
+	}));
+}
+
 fn editor(client: Client) -> View {
+	use nsh_core::{
+		keymap::When,
+		prelude::{Element, KeyOptions, clipboard_text, effect, on_key_with, spawn},
+	};
 	let state = client.composer;
-	crate::settings::composer_input(
+	let focused = signal(false);
+	let editor = nsh_core::prelude::element_ref();
+	let hint = suggestions::Hint::new(client, focused, editor);
+	effect(move || {
+		if state.refocus.get() != 0 {
+			editor.focus();
+		}
+	});
+
+	effect(move || {
+		if !focused.get()
+			|| state.composing.get()
+			|| client.section.get() != crate::Section::Chat
+			|| client.search.get()
+			|| state.menu.get().is_some()
+		{
+			return;
+		}
+		let keys = || KeyOptions { when: When::Always, for_focus: true, ..Default::default() };
+		for shortcut in ["mod+shift+v", "mod+alt+shift+v"] {
+			on_key_with(shortcut, keys(), move |_| {
+				let location = state.active.get();
+				spawn(async move {
+					let text = clipboard_text().await;
+					if !text.is_empty()
+						&& focused.get_untracked()
+						&& !state.composing.get_untracked()
+						&& state.active.get() == location
+					{
+						editor.insert_text(text);
+					}
+				});
+			});
+		}
+		let mut forward = keys();
+		forward.repeat = true;
+		on_key_with("mod+delete", forward, move |_| delete_to_end_of_line());
+		for shortcut in ["ctrl+enter", "alt+enter"] {
+			on_key_with(shortcut, keys(), move |_| editor.insert_text("\n"));
+		}
+		on_key_with("mod+enter", keys(), move |_| {
+			if voice::active(client) {
+				voice::submit(client);
+			} else {
+				submit(client, &client.draft.get_untracked());
+			}
+		});
+	});
+	let input = crate::settings::composer_input(
+		focused,
 		input()
+			.element_ref(&editor)
 			.font_family(crate::settings::font_family)
 			.test_id("composer-editor-area")
 			.label("Message")
 			.w_full()
-			.min_h(px(LINE_HEIGHT + EDITOR_INSETS))
-			.max_h(px(6. * LINE_HEIGHT + EDITOR_INSETS))
+			.min_h(move || {
+				px((LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS)
+					.max(hint.height()))
+			})
+			.max_h(move || px(6. * LINE_HEIGHT * nsh_core::prelude::font_scale() + EDITOR_INSETS))
 			.px(px(9.))
 			.pt(px(5.))
 			.pb(px(3.))
@@ -497,7 +594,9 @@ fn editor(client: Client) -> View {
 			.multiline(true)
 			.auto_focus(true)
 			.auto_correct(false)
-			.placeholder(move || welcome::placeholder(client))
+			.placeholder(
+				move || if hint.visible() { String::new() } else { welcome::placeholder(client) },
+			)
 			.placeholder_color(|| Hsla::from(rgb(muted())))
 			.value(client.draft)
 			.on_change(move |value: &str| {
@@ -514,7 +613,8 @@ fn editor(client: Client) -> View {
 					submit(client, value);
 				}
 			}),
-	)
+	);
+	hint.overlay(input)
 }
 
 // Keep the native text view at its measured height. Animate only the surrounding
@@ -534,7 +634,7 @@ fn draft_area(client: Client) -> View {
 	)
 }
 
-fn input_surface() -> View {
+pub(crate) fn input_surface() -> View {
 	// Window and overlay finishes have independent settings. The composer keeps
 	// regular adaptive glass and its editor stays mounted when the finish changes.
 	view().relative().rounded(px(14.)).overflow_hidden().child(dynamic(|| {

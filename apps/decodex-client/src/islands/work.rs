@@ -1,5 +1,6 @@
 //! Aggregate only complete, native observations for the current nonarchived conversations.
-//! The selected conversation already has a live reader. Other reads keep only counters.
+//! The selected conversation already has a live reader. Other reads keep counters and a bounded
+//! graph excerpt.
 use std::{
 	collections::{HashMap, HashSet},
 	time::{Duration, Instant},
@@ -15,11 +16,12 @@ use super::{
 	Readout,
 	progress::{Children, Roster},
 };
-use crate::{Client, timeline::compact};
+use crate::{Client, timeline::compact, work::Brief};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Sample {
 	counts: [Option<u64>; 5],
+	breakdown: Option<decodex_protocol::AgentThreadTokenBreakdown>,
 	metrics: Option<AgentThreadMetrics>,
 }
 
@@ -36,6 +38,7 @@ impl Sample {
 		});
 		let breakdown = page.thread_token_breakdown;
 		Self {
+			breakdown,
 			counts: [
 				total,
 				breakdown.map(|v| v.input_tokens),
@@ -168,6 +171,47 @@ struct Saved {
 	source: Thread,
 	read: Instant,
 	sample: Sample,
+	brief: Brief,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Observations(pub Memo<HashMap<String, Brief>>);
+
+fn provide_observations(
+	client: Client,
+	rows: Memo<Vec<Thread>>,
+	saved: nsh_core::prelude::Signal<HashMap<String, Saved>>,
+) {
+	nsh_core::prelude::provide_context(Observations(computed(move || {
+		let visible = rows.get();
+		let selected = client.selected.get();
+		let active = client.timeline.get();
+		let mut observations = HashMap::new();
+		saved.with(|cache| {
+			for t in &visible {
+				if !t.native && Some(&t.work) == selected.as_ref() {
+					if let Some(page) = active.last().filter(|p| p.thread_id == t.thread) {
+						let mut brief = Brief::read(page.entries.iter().map(|e| &e.content));
+						brief.breakdown = page.thread_token_breakdown;
+						brief.metrics(
+							Sample::read(page).counts[0],
+							page.thread_metrics.as_deref().copied(),
+						);
+						observations.insert(t.thread.clone(), brief);
+					}
+				} else if let Some(data) = cache.get(&t.thread).filter(|d| d.source == *t) {
+					let mut brief = data.brief.clone();
+					brief.metrics(data.sample.counts[0], data.sample.metrics);
+					brief.breakdown = data.sample.breakdown;
+					if t.active {
+						brief.read_at = Some(data.read);
+					}
+					observations.insert(t.thread.clone(), brief);
+				}
+			}
+		});
+		observations
+	})));
 }
 
 pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<Readout>> {
@@ -222,16 +266,20 @@ pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<R
 						let service = AgentClient::new(profile);
 						let mut batch = Vec::new();
 						for (work, thread, source) in requests {
-							let sample = match service.timeline(work, thread, None).await {
+							let (sample, brief) = match service.timeline(work, thread, None).await {
 								Ok(AgentTimelineResult::Available { work_id, page, .. })
 									if work_id.as_str() == source.work
 										&& page.thread_id == source.thread =>
-									Sample::read(&page),
-								_ => Sample::default(),
+									(
+										Sample::read(&page),
+										Brief::read(page.entries.iter().map(|e| &e.content)),
+									),
+								// An offline summary is not a live native observation.
+								_ => Default::default(),
 							};
 							batch.push((
 								source.thread.clone(),
-								Saved { source, read: Instant::now(), sample },
+								Saved { source, read: Instant::now(), sample, brief },
 							));
 						}
 						batch
@@ -248,6 +296,7 @@ pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<R
 			}
 		});
 	});
+	provide_observations(client, rows, saved);
 	computed(move || {
 		scope.get()?;
 		let visible = rows.get();

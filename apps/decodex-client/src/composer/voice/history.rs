@@ -192,7 +192,7 @@ pub(crate) fn block(
 				.px(px(6.))
 				.gap(px(4.))
 				.on_press(toggle)
-				.child(text(title).text_size(px(11.5)).text_color(rgb(muted())))
+				.child(text(title).text_size(px(11.5)).text_color(|| rgb(muted())))
 				.label(move || {
 					format!("{} voice transcript", if expanded() { "Hide" } else { "Show" })
 				})
@@ -203,7 +203,7 @@ pub(crate) fn block(
 						.ease_out()
 						.duration(crate::composer::motion_ms)
 						.rotate(move || deg(if expanded() { 0. } else { -90. }))
-						.child(icon("chevron-down", 10., muted())),
+						.child(icon("chevron-down", 10., muted)),
 				),
 		)
 		.child(divider());
@@ -224,7 +224,7 @@ pub(crate) fn block(
 				text(preview(&detail.text))
 					.text_size(px(12.5))
 					.line_height(px(20.))
-					.text_color(rgb(ink())),
+					.text_color(|| rgb(ink())),
 			);
 		}
 		view().test_id("voice-history-transcript").gap(px(16.)).children(
@@ -264,7 +264,7 @@ pub(crate) fn block(
 					});
 				})
 				.child(dynamic(move || {
-					icon(if copied.get() { "confirm" } else { "copy" }, 12., muted())
+					icon(if copied.get() { "confirm" } else { "copy" }, 12., muted)
 				})),
 		),
 	)

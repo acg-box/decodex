@@ -160,21 +160,31 @@ fn rows(snapshot: &AgentSnapshotDto, current: &str, native: &[NativeAgentDto]) -
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Children {
+pub(crate) struct Children {
 	pub owner: String,
 	pub agents: Vec<NativeAgentDto>,
 	pub partial: bool,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Roster(pub Memo<Option<Children>>);
+pub(crate) struct Roster(pub Memo<Option<Children>>);
 
 pub(super) fn observe(client: Client) -> Roster {
 	let selected = computed(move || {
 		(client.visible.get() && client.connected.get()).then(|| client.selected.get()).flatten()
 	});
+	// Opening the graph, agent inspector or browser requests the roster. Keep
+	// known children visible when the reader returns to this conversation.
+	let inspecting = computed(move || crate::workspace::inspecting_agents(client));
+	let requested = signal(None);
+	effect(move || {
+		let owner = selected.get();
+		if inspecting.get() || requested.get_untracked() != owner {
+			requested.set(owner.filter(|_| inspecting.get()));
+		}
+	});
 	let source = computed(move || {
-		let id = selected.get()?;
+		let id = requested.get()?;
 		let snapshot = client.snapshot.get()?;
 		let item = snapshot.work_items.iter().find(|w| w.id == id)?;
 		if snapshot.connection_initializing || snapshot.archived_work_ids.contains(&id) {
@@ -200,7 +210,7 @@ pub(super) fn observe(client: Client) -> Roster {
 		},
 	);
 
-	// One read on selection or a turn change. Poll only while the parent or a child has work.
+	// Poll an open inspector during a turn, or follow already visible active children.
 	effect(move || {
 		let Some(key) = source.get() else { return };
 		if native.loading() {
@@ -217,7 +227,7 @@ pub(super) fn observe(client: Client) -> Roster {
 					})
 			})
 		});
-		if key.4.is_some() || pending {
+		if (inspecting.get() && key.4.is_some()) || pending {
 			spawn(async move {
 				timer(Duration::from_secs(4)).await;
 				native.refetch();
@@ -250,7 +260,16 @@ fn progress_rows(client: Client) -> Memo<Vec<Row>> {
 				.as_ref()
 				.filter(|c| c.owner == current)
 				.map_or(&[][..], |c| c.agents.as_slice());
-			rows(&snapshot, &current, active)
+			let mut visible = rows(&snapshot, &current, active);
+			if visible.iter().any(|r| r.native) {
+				client.timeline.with(|pages| {
+					let in_discussion = crate::timeline::latest_discussion(pages)
+						.flat_map(|call| call.receiver_thread_ids.iter())
+						.collect::<HashSet<_>>();
+					visible.retain(|r| !r.native || !in_discussion.contains(&r.id));
+				});
+			}
+			visible
 		})
 	})
 }
@@ -284,7 +303,7 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		.on_press(move || {
 			let r = row.get_untracked();
 			if r.native {
-				client.section.set(Section::Graph);
+				crate::workspace::show_graph(client);
 			} else {
 				client.open(r.id);
 			}
@@ -300,7 +319,7 @@ fn detail(client: Client, row: ReadSignal<Row>) -> ButtonElement {
 		.child(
 			text(move || row.with(|r| r.status))
 				.number_of_lines(1)
-				.text_color(rgb(muted()))
+				.text_color(|| rgb(muted()))
 				.max_w(px(180.)),
 		)
 }
@@ -317,10 +336,10 @@ pub(crate) fn progress(client: Client) -> impl IntoElement {
 				.mx(px(16.))
 				.mb(px(8.))
 				.rounded(px(8.))
-				.bg(rgba(if crate::dark() { 0xffffff0e } else { 0x2619300a }))
+				.bg(|| rgb(crate::settings::canvas()).blend(rgb(ink()).alpha(0.02)).alpha(0.96))
 				.text_size(px(11.))
 				.line_height(px(16.))
-				.text_color(rgb(ink()))
+				.text_color(|| rgb(ink()))
 				.child(
 					control()
 						.px(px(8.))
@@ -338,14 +357,16 @@ pub(crate) fn progress(client: Client) -> impl IntoElement {
 							}
 							expanded.update(|open| *open = !*open);
 						})
-						.child(icon("activity-work", 14., accent()))
+						.child(icon("activity-work", 14., accent))
 						.child(
 							text("Work in progress")
 								.font_weight(FontWeight::MEDIUM)
 								.flex_1()
 								.number_of_lines(1),
 						)
-						.child(text(move || format!("({})", count.get())).text_color(rgb(muted())))
+						.child(
+							text(move || format!("({})", count.get())).text_color(|| rgb(muted())),
+						)
 						.child(
 							view()
 								.size(px(12.))
@@ -354,8 +375,8 @@ pub(crate) fn progress(client: Client) -> impl IntoElement {
 								.transition_transform()
 								.ease_out()
 								.duration(motion_ms)
-								.rotate(move || deg(if expanded.get() { 0. } else { -90. }))
-								.child(icon("chevron-down", 10., muted())),
+								.rotate(move || deg(if expanded.get() { 180. } else { 0. }))
+								.child(icon("chevron-down", 10., muted)),
 						),
 				)
 				.child(when(expanded, move || {

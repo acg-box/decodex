@@ -22,7 +22,7 @@ const OUTPUT: &str = "M5.5 2v7M2.5 6l3 3 3-3";
 const SPEND: &str =
 	"M2 3a3.5 1.5 0 1 1 7 0a3.5 1.5 0 1 1-7 0v4.5a3.5 1.5 0 0 0 7 0V3M2 5.25a3.5 1.5 0 0 0 7 0";
 
-pub(super) fn duration(ms: u64) -> String {
+pub(crate) fn duration(ms: u64) -> String {
 	if ms >= 86_400_000 {
 		format!("{}d {}h", ms / 86_400_000, ms % 86_400_000 / 3_600_000)
 	} else if ms >= 3_600_000 {
@@ -105,6 +105,25 @@ fn metric(path: &'static str, value: String) -> View {
 				.line_height(px(14.))
 				.number_of_lines(1),
 		)
+}
+
+pub(super) fn preview(metrics: Option<&Metrics>, steps: usize) -> View {
+	let usage = metrics.and_then(|m| m.usage.as_ref());
+	let cells = [
+		(
+			"M5.5 1.25a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5M5.5 3v2.5H3",
+			reported(metrics.and_then(|m| m.started_at_micros), crate::sidebar::age),
+		),
+		(CLOCK, reported(metrics.and_then(|m| m.duration_ms), duration)),
+		("M1 2h9M1 5.5h9M1 9h9", steps.to_string()),
+		(INPUT, reported(usage.map(|u| u.input_tokens), compact)),
+		(OUTPUT, reported(usage.map(|u| u.output_tokens), compact)),
+	];
+	view().flex_row().w_full().mt(px(8.)).text_color(|| rgb(muted())).children(
+		cells.into_iter().map(|(glyph, value)| {
+			view().flex_1().min_w_0().items_center().child(metric(glyph, value))
+		}),
+	)
 }
 
 pub(crate) fn voice(duration_ms: Option<u64>, spend: Option<&AgentSpendDto>) -> View {

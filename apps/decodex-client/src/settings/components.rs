@@ -6,12 +6,12 @@ use decodex_components::{
 	install_archify,
 };
 use nsh_core::prelude::{
-	AnyElement, ComponentBuilder, FluentBuilder, IntoElement, ParentElement, Signal, Styled, View,
-	dynamic, open_url, px, rgba, signal, view,
+	AnyElement, ComponentBuilder, Element, FluentBuilder, IntoElement, ParentElement, Signal,
+	Styled, View, dynamic, open_url, px, rgba, signal, view,
 };
 
 use super::{
-	Client, Request, action, actions, column, group, isolated, memory, note, research, row, worker,
+	Client, Request, action, actions, column, isolated, memory, note, research, row, worker,
 };
 
 #[derive(Clone, Copy)]
@@ -60,41 +60,75 @@ enum Operation {
 }
 
 pub(super) fn panel(client: Client) -> View {
-	if isolated() {
-		return column().child(group("Components", note("This profile only connects to a running service. Use the default profile to manage local components.").py(px(10.))));
+	let mut rows = Vec::new();
+	for package in [Package::Codex, Package::Egm, Package::Archify] {
+		if isolated() {
+			let version = if matches!(package, Package::Codex) {
+				RuntimeLock::embedded()
+					.ok()
+					.map(|lock| format!("Required version {}", lock.version))
+			} else {
+				None
+			};
+			rows.push(connected(package.title(), version, package.details().0));
+		} else {
+			rows.push(required(package));
+		}
 	}
-	column()
-		.child(group(
-			"Required components",
-			super::divided(
-				[Package::Codex, Package::Egm, Package::Archify]
-					.map(|package| required(package).into_element())
-					.into(),
-			),
+	if isolated() {
+		rows.push(connected(
+			"Decodex Pro Research",
+			None,
+			"The optional Chrome helper connects research tools to your ChatGPT Pro account.",
+		));
+		rows.push(connected(
+			"RAGFlow",
+			None,
+			"Optional Assistant Memory runs on this Mac and requires Docker Compose.",
+		));
+	} else {
+		rows.push(research::panel());
+		rows.push(memory::panel(client));
+	}
+	column().child(super::card(super::divided(rows)))
+}
+
+// A connection profile can inspect this build, but does not manage the local component store.
+fn connected(title: &'static str, version: Option<String>, help: &'static str) -> AnyElement {
+	let expanded = signal(false);
+	let status = version.unwrap_or_else(|| "Not checked".to_owned());
+	view()
+		.child(header(title, status, false, expanded, view()))
+		.child(crate::motion::disclosure(
+			nsh_core::prelude::computed(move || expanded.get()),
+			None,
+			move || {
+				view()
+					.pl(px(18.))
+					.pb(px(8.))
+					.gap(px(4.))
+					.child(note(help))
+					.child(note("Use the default profile to check or manage local components."))
+			},
 		))
-		.child(group(
-			"Optional components",
-			super::divided(vec![
-				research::panel().into_element(),
-				memory::panel(client).into_element(),
-			]),
-		))
+		.into_element()
 }
 
 pub(super) fn header(
 	title: &'static str,
 	detail: String,
+	installed: bool,
 	expanded: Signal<bool>,
 	control: impl IntoElement,
 ) -> View {
-	let open = expanded.get();
+	let detail = if detail.is_empty() { "Not checked".into() } else { detail };
 	actions()
 		.py(px(8.))
 		.justify_between()
 		.child(
 			nsh_base::button()
 				.accessibility_label(title)
-				.expanded(open)
+				.expanded(move || expanded.get())
 				.cursor_pointer()
 				.flex_1()
 				.min_w(px(160.))
@@ -102,16 +136,40 @@ pub(super) fn header(
 				.items_center()
 				.gap(px(7.))
 				.rounded(px(5.))
-				.py(px(2.))
+				.py(px(0.))
 				.hover(|s| s.bg(rgba(super::tint())))
 				.focus_visible(|s| s.bg(rgba(0xe49a7030)))
 				.on_press(move || expanded.update(|v| *v = !*v))
-				.child(crate::icon(
-					if open { "chevron-down" } else { "forward" },
-					11.,
-					super::muted(),
-				))
-				.child(super::label(title, detail)),
+				.child(
+					view()
+						.transition_transform()
+						.duration(|| if super::reduced_motion() { 0. } else { 160_f32 })
+						.rotate(move || {
+							nsh_core::prelude::deg(if expanded.get() { 90. } else { 0. })
+						})
+						.child(crate::icon("chevron-right", 11., super::muted)),
+				)
+				.child(
+					view()
+						.flex_1()
+						.min_w(px(0.))
+						.gap(px(1.5))
+						.child(
+							view()
+								.flex_row()
+								.items_center()
+								.gap(px(6.))
+								.child(super::body(title))
+								.child(view().size(px(6.)).rounded(px(3.)).bg(
+									nsh_core::prelude::rgb(if installed {
+										0x71ad86
+									} else {
+										super::muted()
+									}),
+								)),
+						)
+						.child(note(detail).selectable(true)),
+				),
 		)
 		.child(control)
 }
@@ -145,7 +203,7 @@ fn required(package: Package) -> AnyElement {
 		};
 		let (help, publisher, link) = package.details();
 		let mut v = view()
-			.child(header(package.title(), status, expanded, entry.disabled(busy)))
+			.child(header(package.title(), status, installed, expanded, entry.disabled(busy)))
 			.child(request.feedback());
 		if expanded.get() {
 			v = v.child(row(

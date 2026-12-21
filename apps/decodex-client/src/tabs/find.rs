@@ -4,9 +4,10 @@ use nsh_base::{MenuButtonItem, menu_button};
 use nsh_core::{
 	element::input,
 	prelude::{
-		AccessibilityRole, Accessible, ComponentBuilder, Element, Hsla, Interactive, IntoElement,
-		KeyEvent, ParentElement, SharedString, Signal, Styled, cleanup, computed, deg, dynamic,
-		effect, element_ref, global, next_frame, px, rgb, rgba, spawn, text, untracked, view, when,
+		AccessibilityRole, Accessible, ComponentBuilder, Composition, Element, Hsla, Interactive,
+		IntoElement, KeyOptions, ParentElement, SharedString, Signal, Styled, cleanup, computed,
+		deg, dynamic, effect, element_ref, global, next_frame, on_key_with, px, rgb, rgba, signal,
+		spawn, text, untracked, view, when,
 	},
 };
 
@@ -145,8 +146,30 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 		}))
 }
 
-fn editor(state: Signal<Find>) -> impl IntoElement {
+fn close(client: Client, state: Signal<Find>) {
+	state.set(Find::default());
+	client.composer.focus();
+}
+
+fn editor(client: Client, state: Signal<Find>) -> impl IntoElement {
 	let field = element_ref();
+	let focused = signal(false);
+	let composing = signal(false);
+	// NSTextView handles Return and Escape before they bubble to the row. Bind only
+	// while Find owns the editor. Leave candidate confirmation to the input method.
+	effect(move || {
+		if focused.get() && !composing.get() && state.with(|f| f.target.is_some()) {
+			let options = || KeyOptions {
+				when: nsh_core::keymap::When::Always,
+				for_focus: true,
+				..Default::default()
+			};
+			for (key, previous) in [("enter", false), ("shift+enter", true)] {
+				on_key_with(key, options(), move |_| state.update(|s| s.step(previous)));
+			}
+			on_key_with("escape", options(), move |_| close(client, state));
+		}
+	});
 	let focus = computed(move || state.with(|f| f.focus));
 	effect(move || {
 		focus.get();
@@ -167,8 +190,11 @@ fn editor(state: Signal<Find>) -> impl IntoElement {
 		.placeholder("Find in conversation")
 		.placeholder_color(Hsla::from(rgb(muted())))
 		.auto_correct(false)
+		.on_focus(move || focused.set(true))
+		.on_blur(move || focused.set(false))
+		.on_composition_change(move |event: &Composition| composing.set(event.composing))
 		.text_size(px(12.5))
-		.text_color(rgb(ink()))
+		.text_color(|| rgb(ink()))
 		.line_height(px(18.))
 		.flex_1()
 		.min_w_0()
@@ -195,7 +221,7 @@ fn navigation_button(client: Client, state: Signal<Find>, previous: bool) -> imp
 		.child(view().rotate(deg(if previous { 180. } else { 0. })).child(icon(
 			"chevron-down",
 			12.,
-			muted(),
+			muted,
 		)))
 }
 
@@ -237,11 +263,6 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 				.items_center()
 				.w_full()
 				.gap(px(6.))
-				.on_key_down(move |e: &KeyEvent| match e.key.as_str() {
-					"Escape" => state.set(Find::default()),
-					"Enter" => step(client, e.modifiers.shift),
-					_ => {},
-				})
 				.child(
 					view()
 						.flex_row()
@@ -257,8 +278,8 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 						.border_color(rgba((muted() << 8) | 0x42))
 						.bg(rgba((ink() << 8) | 0x08))
 						.focus_within(|v| v.border_color(rgba(crate::settings::accent_fill(0x9e))))
-						.child(icon("activity-search", 14., muted()))
-						.child(editor(state))
+						.child(icon("activity-search", 14., muted))
+						.child(editor(client, state))
 						.child(
 							view()
 								.w(px(104.))
@@ -286,8 +307,8 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 						.test_id("find-close")
 						.size(px(24.))
 						.flex_none()
-						.on_press(move || state.set(Find::default()))
-						.child(icon("close", 12., muted())),
+						.on_press(move || close(client, state))
+						.child(icon("close", 12., muted)),
 				);
 			view()
 				.w_full()

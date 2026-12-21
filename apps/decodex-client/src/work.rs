@@ -1,10 +1,13 @@
 //! Views of saved outcomes, conversations and scheduled deliveries.
 mod automations;
-mod canvas;
+pub(crate) use automations::link::{Delivery, marker as schedule_marker};
+mod context;
 mod evidence;
 mod exchanges;
 mod files;
 mod graph;
+mod relations;
+pub(crate) use relations::{Inspection, data::Brief};
 mod guardian;
 mod projects;
 mod transcript;
@@ -22,9 +25,9 @@ use decodex_protocol::{
 };
 use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
-	Accessible, AnyElement, ComponentBuilder, FluentBuilder, FontWeight, Input, IntoElement, Memo,
-	ParentElement, Scroll, SharedString, Signal, Styled, Text, View, batch, computed, dynamic, px,
-	rgb, rgba, signal, text, view, when,
+	Accessible, AnyElement, ComponentBuilder, Element, FluentBuilder, FontWeight, Input,
+	IntoElement, Memo, ParentElement, Scroll, SharedString, Signal, Styled, Text, View, batch,
+	computed, dynamic, px, rgb, rgba, signal, text, view, when,
 };
 
 use crate::{Client, Section, icon};
@@ -34,21 +37,87 @@ pub(crate) fn panel(client: Client, section: Section) -> impl IntoElement {
 		Section::Work => portfolio(client),
 		Section::Projects => projects::panel(client),
 		Section::Automations => automations::panel(client),
-		Section::Graph => graph::panel(client),
 		_ => view(),
 	}
 }
 
-/// Inspect dependencies below the current chat without changing its recipient.
-pub(crate) fn dock(client: Client) -> View {
-	view().flex_1().min_h_0().min_w_0().p(px(6.)).child(dynamic(move || {
-		let focus = signal(client.selected.get());
-		let show = signal(false);
-		view().flex_1().min_h_0().child(
-			when(move || show.get(), move || graph::dock_children(client, focus, show))
-				.otherwise(move || canvas::dependency_graph(client, focus, Some(show))),
+pub(crate) fn reset_inspector() {
+	nsh_core::prelude::global::<Inspection>().set(Inspection::Overview);
+}
+
+pub(crate) fn open_speed(client: Client) {
+	if let Some(id) = crate::composer::speed_target(client) {
+		nsh_core::prelude::global::<Inspection>().set(Inspection::SubagentSpeed(id));
+		crate::workspace::examine_graph();
+	}
+}
+
+fn reference_header(title: impl Into<String>, back: Option<impl Fn() + 'static>) -> View {
+	view()
+		.flex_none()
+		.flex_row()
+		.items_center()
+		.min_h(px(36.))
+		.py(px(5.))
+		.px(px(16.))
+		.gap(px(4.))
+		.when_some(back, |header, back| {
+			header.child(
+				control("Back to collaboration", back)
+					.flex_row()
+					.items_center()
+					.gap(px(6.))
+					.min_h(px(26.))
+					.px(px(4.))
+					.child(icon("chevron-left", 14., ink))
+					.child(
+						text("Back")
+							.text_size(px(11.))
+							.line_height(px(18.))
+							.font_weight(FontWeight::MEDIUM)
+							.text_color(|| rgb(ink())),
+					),
+			)
+		})
+		.child(
+			text(title.into())
+				.flex_1()
+				.min_w_0()
+				.font_weight(FontWeight::MEDIUM)
+				.text_size(px(13.))
+				.line_height(px(19.))
+				.text_color(|| rgb(ink()))
+				.truncate(),
 		)
+}
+
+pub(crate) fn inspector(client: Client) -> View {
+	let picked = nsh_core::prelude::global::<Inspection>();
+	view().flex_1().min_h_0().min_w_0().overflow_hidden().child(dynamic(move || {
+		let content = |title: String| {
+			view().flex_1().min_h_0().child(reference_header(title, Some(reset_inspector)))
+		};
+		let pane = || view().flex_1().min_h_0().pl(px(16.)).pr(px(17.)).py(px(5.)).gap(px(8.));
+		match picked.get() {
+			Inspection::Overview => collaboration(client),
+			Inspection::SubagentSpeed(work) => {
+				let panel = content("Subagent speed".into());
+				if crate::composer::speed_target(client).as_ref() != Some(&work) {
+					return panel
+						.child(exchanges::empty("This chat’s draft is unavailable.", None));
+				}
+				panel.child(pane().child(rows(crate::composer::speed_panel(client))))
+			},
+			Inspection::Edge { title, detail, .. } =>
+				content(title).child(pane().child(rows(body(detail).selectable(true)))),
+			Inspection::Actor { key, work: id, native } => content("Agent context".into())
+				.child(pane().child(rows(context::panel(client, key, id, native.as_deref())))),
+		}
 	}))
+}
+
+pub(crate) fn dock(client: Client) -> View {
+	relations::panel(client)
 }
 
 fn ink() -> u32 {
@@ -69,7 +138,11 @@ fn tint() -> u32 {
 
 fn page(title: &'static str) -> View {
 	view().flex_1().min_w(px(0.)).min_h(px(0.)).p(px(16.)).gap(px(12.)).child(
-		text(title).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ink())),
+		text(title)
+			.text_size(px(15.))
+			.line_height(px(22.))
+			.font_weight(FontWeight::SEMIBOLD)
+			.text_color(|| rgb(ink())),
 	)
 }
 
@@ -86,15 +159,19 @@ fn group() -> View {
 }
 
 fn heading(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ink()))
+	text(value.into())
+		.text_size(px(12.5))
+		.line_height(px(19.))
+		.font_weight(FontWeight::MEDIUM)
+		.text_color(|| rgb(ink()))
 }
 
 fn body(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(13.)).line_height(px(19.)).text_color(rgb(ink()))
+	text(value.into()).text_size(px(12.5)).line_height(px(19.)).text_color(|| rgb(ink()))
 }
 
 fn note(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(12.)).line_height(px(17.)).text_color(rgb(muted()))
+	text(value.into()).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(muted()))
 }
 
 fn control(name: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement {
@@ -113,7 +190,9 @@ fn control(name: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement
 }
 
 fn action(label: &'static str, press: impl Fn() + 'static) -> ButtonElement {
-	control(label, press).bg(rgba(tint())).child(body(label))
+	control(label, press)
+		.bg(rgba(tint()))
+		.child(text(label).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(ink())))
 }
 
 fn search(label: &'static str, query: Signal<String>) -> Input {
@@ -124,8 +203,8 @@ fn search(label: &'static str, query: Signal<String>) -> Input {
 		.on_change(move |value: &str| query.set(value.to_owned()))
 		.h(px(30.))
 		.px(px(9.))
-		.text_size(px(13.))
-		.text_color(rgb(ink()))
+		.text_size(px(12.5))
+		.text_color(|| rgb(ink()))
 		.bg(rgba(tint()))
 		.rounded(px(7.))
 }
@@ -135,6 +214,14 @@ fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a 
 		.as_ref()
 		.and_then(|id| snapshot.conversation_titles.get(id))
 		.map_or(&item.title, String::as_str)
+}
+
+fn actor_title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
+	snapshot
+		.agents
+		.iter()
+		.find(|a| a.id == item.id)
+		.map_or_else(|| title(snapshot, item), |a| &a.name)
 }
 
 fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
@@ -285,7 +372,7 @@ fn filter_menu(
 		.gap(px(6.))
 		.items_center()
 		.child(body(label).number_of_lines(1).flex_shrink(1.))
-		.child(icon("chevron-down", 10., muted()))
+		.child(icon("chevron-down", 10., muted))
 		.on_select(move |id: &SharedString| select(id))
 		.into_element()
 }
@@ -351,7 +438,7 @@ fn work_list(
 						.flex_row()
 						.items_center()
 						.gap(px(10.))
-						.child(icon("activity-work", 15., muted()))
+						.child(icon("activity-work", 15., muted))
 						.child(
 							view()
 								.flex_1()
@@ -362,10 +449,10 @@ fn work_list(
 						)
 						.child(
 							note(status).when(waiting || work.state == WorkState::Blocked, |t| {
-								t.text_color(rgb(accent()))
+								t.text_color(|| rgb(accent()))
 							}),
 						)
-						.child(icon("forward", 12., muted())),
+						.child(icon("forward", 12., muted)),
 				),
 			);
 		}

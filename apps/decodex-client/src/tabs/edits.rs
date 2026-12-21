@@ -103,7 +103,7 @@ pub(super) fn goal(panel: Panel, source: &Source, state: &AgentNativeGoalResult)
 		.when(!create, |v| {
 			v.child(
 				row("Remove token budget", move || reset.update(|v| *v = !*v))
-					.child(when(move || reset.get(), || crate::icon("confirm", 12., ink()))),
+					.child(when(move || reset.get(), || crate::icon("confirm", 12., ink))),
 			)
 		})
 		.child(dynamic(move || edit(false).err().map(note)))
@@ -188,7 +188,7 @@ fn field(label: &'static str, value: Signal<String>) -> impl IntoElement {
 		.value(value)
 		.h(px(30.))
 		.px(px(6.))
-		.text_color(rgb(ink()))
+		.text_color(|| rgb(ink()))
 		.placeholder_color(Hsla::from(rgb(muted())))
 		.text_size(px(12.))
 		.bg(rgba(0x80879714))

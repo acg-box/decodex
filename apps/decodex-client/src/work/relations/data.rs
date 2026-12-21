@@ -1,0 +1,611 @@
+//! Use the selected timeline and the title bar's existing observations. Only the
+//! child lists of the other conversations need discovery while the dock is open.
+use super::{
+	Edge, Kind,
+	stream::{Operation, OperationKind},
+	wording,
+};
+use crate::{
+	Client,
+	islands::{Observations, Roster},
+	settings,
+};
+use decodex_protocol::{
+	AgentClient, AgentDispatchStateDto as Dispatch, AgentResourceDto, AgentResourcesResult,
+	AgentSnapshotDto, AgentThreadMetrics, AgentTimelineContent as Content,
+	AgentWorkStatusDto as Status, EntityId, NativeAgentDto,
+};
+use nsh_core::prelude::{Memo, computed, effect, signal, spawn, timer, use_context};
+use std::{
+	collections::{BTreeMap, BTreeSet, HashMap},
+	rc::Rc,
+	time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Brief {
+	pub(super) tokens: Option<u64>,
+	pub(crate) breakdown: Option<decodex_protocol::AgentThreadTokenBreakdown>,
+	pub(crate) citations: Vec<std::path::PathBuf>,
+	pub(super) stats: Option<AgentThreadMetrics>,
+	pub(crate) read_at: Option<Instant>,
+	turn: String,
+	task: String,
+	operation: Option<Operation>,
+	calls: Vec<Call>,
+}
+#[derive(Clone, Debug, PartialEq)]
+struct Call {
+	source: String,
+	target: String,
+	tool: String,
+	running: bool,
+	prompt: String,
+}
+impl Brief {
+	pub(crate) fn read<'a>(entries: impl IntoIterator<Item = &'a Content>) -> Self {
+		let mut brief = Self::default();
+		let mut final_message = None;
+		let mut answer = None;
+		for entry in entries {
+			match entry {
+				Content::Item {
+					turn_id,
+					item_id,
+					kind,
+					phase,
+					text,
+					activity,
+					collaboration,
+					..
+				} => {
+					if let Some(call) = collaboration {
+						for target in &call.receiver_thread_ids {
+							brief.calls.push(Call {
+								source: call.sender_thread_id.clone(),
+								target: target.clone(),
+								tool: call.tool.clone(),
+								running: matches!(call.status.as_str(), "running" | "inProgress"),
+								prompt: wording::message(&call.prompt),
+							});
+						}
+					}
+					if turn_id != &brief.turn {
+						brief.turn.clone_from(turn_id);
+						brief.operation = None;
+						answer = None;
+						final_message = None;
+					}
+					if kind == "userMessage" {
+						brief.task = wording::purpose(text);
+					} else if let Some(a) = activity {
+						if !a.label.trim().is_empty() {
+							brief.operation = Some(Operation {
+								id: item_id.clone(),
+								text: a.label.clone(),
+								kind: OperationKind::Action,
+							});
+						}
+					} else if kind == "agentMessage" && !text.trim().is_empty() {
+						let message = Operation {
+							id: item_id.clone(),
+							text: wording::message(text),
+							kind: OperationKind::Message,
+						};
+						if phase.as_deref() == Some("commentary") {
+							brief.operation = Some(message);
+						} else {
+							answer = Some(message);
+							final_message = Some(text);
+						}
+					}
+				},
+				Content::TurnBoundary { turn_id, completed: true, status, .. }
+					if turn_id == &brief.turn && status.as_deref() == Some("completed") =>
+				{
+					if let Some(op) = &mut answer {
+						op.kind = OperationKind::Result;
+					}
+				},
+				_ => {},
+			}
+		}
+		if let Some(answer) = answer {
+			brief.operation = Some(answer);
+			if let Some(text) = final_message {
+				brief.citations = super::super::context::citations(text);
+			}
+		}
+		brief
+	}
+
+	pub(crate) fn metrics(&mut self, tokens: Option<u64>, stats: Option<AgentThreadMetrics>) {
+		self.tokens = tokens;
+		self.stats = stats;
+	}
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Row {
+	pub key: String,
+	pub work: String,
+	pub workspace: Option<String>,
+	pub thread: Option<String>,
+	pub title: String,
+	pub number: String,
+	pub status: String,
+	pub native: Option<NativeAgentDto>,
+	pub task: String,
+	pub scope: String,
+	pub brief: Brief,
+}
+impl Row {
+	pub fn color(&self) -> u32 {
+		let palette = settings::palette();
+		match self.status.as_str() {
+			"Running" | "Starting" => palette.blue,
+			"Needs you" | "Waiting" | "Paused" => palette.status_warning,
+			"Failed" | "Stopped" => palette.status_error,
+			"Marked complete" => palette.status_success,
+			_ => palette.text_muted,
+		}
+	}
+
+	pub fn operations(&self) -> &[Operation] {
+		self.brief.operation.as_slice()
+	}
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Source {
+	pub rows: Vec<Row>,
+	pub resources: BTreeMap<String, Vec<AgentResourceDto>>,
+	pub edges: Vec<Edge>,
+	pub projects: Vec<decodex_protocol::ProjectDto>,
+}
+fn status(dispatch: Dispatch, state: Status) -> &'static str {
+	match dispatch {
+		Dispatch::Running => "Running",
+		Dispatch::Dispatching => "Starting",
+		Dispatch::Unknown => "Needs you",
+		Dispatch::Idle => match state {
+			Status::Resolved => "Marked complete",
+			Status::UserDecision => "Needs you",
+			Status::Wait => "Waiting",
+			_ => "Idle",
+		},
+	}
+}
+
+fn project(
+	snapshot: &AgentSnapshotDto,
+	children: &BTreeMap<String, Vec<NativeAgentDto>>,
+	briefs: &HashMap<String, Brief>,
+) -> Source {
+	let mut rows = Vec::new();
+	let mut edges = Vec::new();
+	let mut seen: BTreeSet<_> =
+		snapshot.work_items.iter().filter_map(|w| w.codex_thread_id.clone()).collect();
+	let slot = |key: &str| {
+		snapshot.agent_slots.get(key).map_or_else(|| "—".to_string(), |slot| format!("A{slot}"))
+	};
+	let mut owner = BTreeMap::new();
+	for agent in snapshot.agents.iter() {
+		for id in &agent.managed_conversation_ids {
+			owner.insert(id, &agent.id);
+		}
+	}
+	for w in &snapshot.work_items {
+		if snapshot.archived_work_ids.contains(&w.id) {
+			continue;
+		}
+		let workspace = snapshot
+			.projects
+			.iter()
+			.find(|p| p.agent_ids.contains(&w.id) || p.lead_agent_id.as_ref() == Some(&w.id))
+			.map(|p| p.id.clone());
+		let thread = w.codex_thread_id.as_deref().unwrap_or(&w.id);
+		let mut brief = briefs.get(thread).cloned().unwrap_or_default();
+		if w.active_turn_id.as_ref().is_some_and(|turn| turn != &brief.turn) {
+			brief.operation = None;
+			brief.turn = w.active_turn_id.clone().unwrap_or_default();
+		}
+		let scope = format!("{thread}:{}", brief.turn);
+		let number = slot(&w.id);
+		let title = super::super::actor_title(snapshot, w).to_owned();
+		let purpose = snapshot
+			.assignment_previews
+			.get(thread)
+			.map(|t| wording::purpose(t))
+			.or_else(|| {
+				(w.parent_goal_id.is_some() && !brief.task.is_empty()).then(|| brief.task.clone())
+			})
+			.unwrap_or_else(|| wording::purpose(&w.title));
+		let task = if purpose == number || purpose == title && w.parent_goal_id.is_some() {
+			String::new()
+		} else {
+			purpose
+		};
+		let state = if snapshot.pending_events.iter().any(|e| e.work_item_id == w.id) {
+			"Needs you"
+		} else {
+			status(w.dispatch_state, w.status)
+		};
+		rows.push(Row {
+			key: w.id.clone(),
+			work: w.id.clone(),
+			workspace: workspace.clone(),
+			thread: w.codex_thread_id.clone(),
+			title,
+			number,
+			status: state.into(),
+			native: None,
+			task,
+			scope,
+			brief,
+		});
+		if !snapshot.agents.iter().any(|a| a.id == w.id)
+			&& let Some(parent) = owner.get(&w.id).copied().or(w.parent_goal_id.as_ref())
+		{
+			let title = if owner.contains_key(&w.id) { "Responsible Agent" } else { "Owner" };
+			edges.push(Edge::new(parent, &w.id, Kind::Assigned, title, &w.title));
+		}
+		for child in children.get(&w.id).into_iter().flatten() {
+			if !seen.insert(child.thread_id.clone()) {
+				continue;
+			}
+			let id = format!("native:{}:{}", w.id, child.thread_id);
+			let brief = briefs.get(&child.thread_id).cloned().unwrap_or_default();
+			let state = match child.status.as_str() {
+				"running" | "active" | "inProgress" => "Running",
+				"failed" | "error" => "Failed",
+				"stopped" | "cancelled" | "interrupted" => "Stopped",
+				"waiting" | "pendingInit" => "Waiting",
+				"completed" => "Marked complete",
+				_ => "Idle",
+			};
+			rows.push(Row {
+				number: slot(&id),
+				scope: format!("{}:{}", child.thread_id, brief.turn),
+				key: id,
+				work: w.id.clone(),
+				workspace: workspace.clone(),
+				thread: Some(child.thread_id.clone()),
+				title: child.title.clone(),
+				status: state.into(),
+				task: wording::purpose(&child.task),
+				native: Some(child.clone()),
+				brief,
+			});
+		}
+	}
+	connect(snapshot, &rows, &mut edges);
+	Source { rows, edges, projects: snapshot.projects.clone(), resources: BTreeMap::new() }
+}
+
+fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
+	let keys: BTreeSet<_> = rows.iter().map(|r| &r.key).collect();
+	let threads: BTreeMap<_, _> =
+		rows.iter().filter_map(|r| Some((r.thread.as_ref()?, &r.key))).collect();
+	for row in rows {
+		if let Some(child) = &row.native
+			&& let Some(from) = threads.get(&child.parent_thread_id)
+		{
+			edges.push(Edge::new(from, &row.key, Kind::Spawned, "Spawned", &child.task));
+		}
+		for call in &row.brief.calls {
+			let (Some(from), Some(to)) = (threads.get(&call.source), threads.get(&call.target))
+			else {
+				continue;
+			};
+			let (kind, label) = match call.tool.as_str() {
+				"wait" => (Kind::Wait, "Wait"),
+				"spawnAgent" => (Kind::Spawned, "Spawned"),
+				"sendInput" | "subAgentActivity/interacted" => (Kind::Message, "Message"),
+				"resumeAgent" => (Kind::Control, "Resume"),
+				"closeAgent" => (Kind::Control, "Close"),
+				_ => (Kind::Returned, "Result"),
+			};
+			let mut edge = Edge::new(from, to, kind, label, &call.prompt);
+			edge.in_progress = call.running;
+			edges.push(edge);
+		}
+	}
+	for e in &snapshot.context_references {
+		if threads.get(&e.source_thread_id).is_some_and(|k| *k == &e.source_work_id) {
+			edges.push(Edge::new(
+				&e.source_work_id,
+				&e.recipient_work_id,
+				Kind::Context,
+				"Context",
+				"Shared conversation context",
+			));
+		}
+	}
+	for e in &snapshot.dependencies {
+		let complete = snapshot
+			.work_items
+			.iter()
+			.find(|w| w.id == e.depends_on_id)
+			.is_some_and(|item| super::super::graph::ready(item.dispatch_state, item.status));
+		let detail = if complete {
+			"The prerequisite is complete."
+		} else {
+			"The prerequisite must finish before this task can start."
+		};
+		// A blocked prerequisite is not a running Codex call.
+		edges.push(Edge::new(
+			&e.depends_on_id,
+			&e.work_item_id,
+			Kind::Dependency,
+			"Requires",
+			detail,
+		));
+	}
+	let spawned: BTreeSet<_> = edges
+		.iter()
+		.filter(|e| e.kind == Kind::Spawned)
+		.map(|e| (e.from.clone(), e.to.clone()))
+		.collect();
+	let mut ids = BTreeSet::new();
+	edges.retain(|e| {
+		e.from != e.to
+			&& keys.contains(&e.from)
+			&& keys.contains(&e.to)
+			&& (e.kind != Kind::Assigned || !spawned.contains(&(e.from.clone(), e.to.clone())))
+			&& ids.insert(e.id.clone())
+	});
+}
+
+impl Edge {
+	fn new(from: &str, to: &str, kind: Kind, label: &str, detail: &str) -> Self {
+		Self {
+			id: format!("{from}:{label}:{to}"),
+			from: from.into(),
+			to: to.into(),
+			kind,
+			color: kind.color(),
+			in_progress: false,
+			label: label.into(),
+			detail: detail.into(),
+		}
+	}
+}
+
+#[derive(Clone, PartialEq)]
+struct Discovery {
+	thread: String,
+	stamp: i64,
+	agents: Vec<NativeAgentDto>,
+	resources: Vec<AgentResourceDto>,
+}
+
+fn discover(
+	client: Client,
+	has_roster: bool,
+) -> nsh_core::prelude::Signal<BTreeMap<String, Discovery>> {
+	let session = super::super::source(client);
+	let discovered = signal(BTreeMap::<String, Discovery>::new());
+	effect(move || {
+		session.get();
+		discovered.set(BTreeMap::new());
+	});
+	let bound = computed(move || {
+		if !client.visible.get() {
+			return None;
+		}
+		let snapshot = client.snapshot.get()?;
+		let owners = snapshot
+			.work_items
+			.iter()
+			.filter_map(|w| {
+				if snapshot.archived_work_ids.contains(&w.id) {
+					return None;
+				}
+				Some((
+					w.id.clone(),
+					w.codex_thread_id.clone()?,
+					w.active_turn_id.clone(),
+					w.updated_at_micros,
+				))
+			})
+			.collect::<Vec<_>>();
+		Some((session.get()?, owners))
+	});
+	effect(move || {
+		let Some(((profile, _), owners)) = bound.get() else {
+			discovered.set(BTreeMap::new());
+			return;
+		};
+		discovered.update(|map| {
+			map.retain(|id, data| {
+				owners.iter().any(|(work, thread, _, _)| work == id && thread == &data.thread)
+			});
+		});
+		// A new service snapshot invalidates the affected owner only. While
+		// a turn runs, read its native children on a bounded cadence.
+		spawn(async move {
+			let mut initial = true;
+			loop {
+				let mut updates = Vec::new();
+				for (owner, thread, turn, stamp) in &owners {
+					let cached = discovered.with_untracked(|map| map.get(owner).cloned());
+					let changed = cached.as_ref().is_none_or(|v| v.stamp != *stamp);
+					if !changed && (turn.is_none() || initial) {
+						continue;
+					}
+					let Ok(work) = EntityId::new(owner) else { continue };
+					let read_agents =
+						!has_roster || client.selected.get_untracked().as_ref() != Some(owner);
+					let profile = profile.clone();
+					let Ok((agents, resources)) = crate::background(async move {
+						let agents = if read_agents {
+							super::super::native_descendants(profile.clone(), work.clone())
+								.await
+								.ok()
+								.map(|(agents, _)| agents)
+						} else {
+							None
+						};
+						let resources = if changed {
+							match AgentClient::new(profile).resources(work).await {
+								Ok(AgentResourcesResult::Available { resources }) =>
+									Some(resources),
+								_ => None,
+							}
+						} else {
+							None
+						};
+						(agents, resources)
+					})
+					.await
+					else {
+						continue;
+					};
+					let mut data = cached.unwrap_or_else(|| Discovery {
+						thread: thread.clone(),
+						stamp: *stamp,
+						agents: Vec::new(),
+						resources: Vec::new(),
+					});
+					data.stamp = *stamp;
+					if let Some(agents) = agents {
+						data.agents = agents;
+					}
+					if let Some(resources) = resources {
+						data.resources = resources;
+					}
+					updates.push((owner.clone(), data));
+					if updates.len() == 4 {
+						discovered.update(|map| map.extend(std::mem::take(&mut updates)));
+						timer(Duration::from_millis(110)).await;
+					}
+				}
+				if !updates.is_empty() {
+					discovered.update(|map| map.extend(updates));
+				}
+				if !owners.iter().any(|(_, _, active, _)| active.is_some()) {
+					break;
+				}
+				initial = false;
+				timer(Duration::from_secs(10)).await;
+			}
+		});
+	});
+	discovered
+}
+
+pub(super) fn observe(client: Client) -> Memo<Rc<Source>> {
+	let observations = use_context::<Observations>();
+	let roster = use_context::<Roster>();
+	let discovered = discover(client, roster.is_some());
+	computed(move || {
+		let Some(snapshot) = client.snapshot.get() else {
+			return Rc::default();
+		};
+		let mut children: BTreeMap<_, _> = discovered.with(|source| {
+			source.iter().map(|(id, data)| (id.clone(), data.agents.clone())).collect()
+		});
+		if let Some(current) = roster.and_then(|r| r.0.get()) {
+			children.insert(current.owner, current.agents);
+		}
+		let mut briefs = observations.map(|o| o.0.get()).unwrap_or_default();
+		if let Some(selected) = client.selected.get()
+			&& let Some(work) = snapshot.work_items.iter().find(|w| w.id == selected)
+			&& let Some(thread) = &work.codex_thread_id
+		{
+			let brief = briefs.entry(thread.clone()).or_default();
+			if client.request.with(|r|r.as_ref().is_some_and(|(_,req)|matches!(req.as_ref(),decodex_protocol::AgentRequestResult::Available{work_id,..} if work_id==&selected))){
+                brief.operation=Some(Operation{id:"question".into(),text:"Input needed".into(),kind:OperationKind::Question});
+            }
+		}
+		let mut source = project(&snapshot, &children, &briefs);
+		source.resources = discovered.with(|saved| {
+			saved
+				.iter()
+				.filter(|(_, d)| !d.resources.is_empty())
+				.map(|(id, d)| (id.clone(), d.resources.clone()))
+				.collect()
+		});
+		Rc::new(source)
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use decodex_protocol::{AgentDependencyDto, AgentWorkItemDto, AgentWorkKindDto};
+
+	fn snapshot() -> AgentSnapshotDto {
+		let work_items = ["owner", "source", "result", "finished", "other"]
+			.into_iter()
+			.map(|id| AgentWorkItemDto {
+				id: id.to_owned(),
+				parent_goal_id: (!matches!(id, "owner" | "other")).then(|| "owner".into()),
+				kind: AgentWorkKindDto::Task,
+				title: id.to_owned(),
+				codex_thread_id: None,
+				active_turn_id: None,
+				dispatch_state: Dispatch::Idle,
+				status: if matches!(id, "source" | "finished") {
+					Status::Resolved
+				} else {
+					Status::Open
+				},
+				next_check_at_micros: None,
+				created_at_micros: 0,
+				updated_at_micros: 0,
+			})
+			.collect();
+		AgentSnapshotDto {
+			assistant: Default::default(),
+			agents: Default::default(),
+			guardian: Default::default(),
+			portfolio: Default::default(),
+			archived_work_ids: Default::default(),
+			side_chat_sources: Default::default(),
+			agent_slots: Default::default(),
+			conversation_titles: Default::default(),
+			assignment_previews: Default::default(),
+			context_references: vec![],
+			connection_initializing: false,
+			runtime_source: None,
+			projects: vec![],
+			work_items,
+			dependencies: vec![edge("source", "result")],
+			pending_events: vec![],
+		}
+	}
+	fn edge(from: &str, to: &str) -> AgentDependencyDto {
+		AgentDependencyDto { depends_on_id: from.into(), work_item_id: to.into() }
+	}
+
+	#[test]
+	fn relationships_keep_prerequisites_distinct_from_ownership_and_survive_cycles() {
+		let mut data = snapshot();
+		let make = |s: &AgentSnapshotDto| project(s, &BTreeMap::new(), &HashMap::new());
+		let first = make(&data);
+		assert_eq!(first.rows.len(), 5);
+		assert!(first.edges.iter().any(|e| e.kind == Kind::Dependency
+			&& e.from == "source"
+			&& e.to == "result"
+			&& !e.in_progress));
+		assert!(
+			first
+				.edges
+				.iter()
+				.any(|e| e.kind == Kind::Assigned && e.from == "owner" && e.to == "result")
+		);
+		data.work_items[1].dispatch_state = Dispatch::Unknown;
+		data.dependencies.push(edge("result", "source"));
+		let cycle = make(&data);
+		assert!(cycle.edges.iter().any(|e| e.kind == Kind::Dependency
+			&& e.from == "source"
+			&& !e.in_progress
+			&& e.detail.contains("must finish")));
+		assert_eq!(cycle.edges.iter().filter(|e| e.kind == Kind::Dependency).count(), 2);
+		data.archived_work_ids.insert("source".into());
+		let archived = make(&data);
+		assert!(archived.edges.iter().all(|e| e.from != "source" && e.to != "source"));
+	}
+}

@@ -1,0 +1,97 @@
+//! An archive has a separate read cursor and no service handle for sending or editing.
+use super::{
+	Client, ParentElement, Rc, Signal, Styled, View, caption, computed, conversation, px, receive,
+	signal, spawn, view, when,
+};
+use decodex_protocol::{AgentClient, AgentSnapshotDto, EntityId, WireText};
+use nsh_core::prelude::{Owner, Stored, stored};
+
+#[derive(Clone, Copy)]
+pub(super) struct Reader {
+	owner: Owner,
+	client: Client,
+	work: Stored<String>,
+	thread: Stored<String>,
+	loading: Signal<bool>,
+	failed: Signal<bool>,
+}
+
+impl Reader {
+	pub fn fetch(self, cursor: Option<String>) {
+		if self.loading.get_untracked() {
+			return;
+		}
+		let client = self.client;
+		let work = self.work.get();
+		let thread = self.thread.get();
+		let (Some(profile), Ok(work_id), Ok(thread_id)) =
+			(client.profile.get(), EntityId::new(&work), EntityId::new(&thread))
+		else {
+			self.failed.set(true);
+			return;
+		};
+		self.loading.set(true);
+		self.failed.set(false);
+		self.owner.run(|| {
+			spawn(async move {
+				let before = cursor.as_ref().and_then(|c| WireText::new(c).ok());
+				let previous = client.timeline.get_untracked();
+				let response = crate::background(async move {
+					AgentClient::new(profile).timeline(work_id, thread_id, before).await
+				})
+				.await;
+				if let Ok(Ok(result)) = response {
+					receive(client, &work, &thread, cursor.as_deref(), result);
+				}
+				self.loading.set(false);
+				self.failed.set(client.timeline.with_untracked(|next| Rc::ptr_eq(next, &previous)));
+			})
+		});
+	}
+}
+
+pub(crate) fn archived(
+	main: Client,
+	snapshot: Rc<AgentSnapshotDto>,
+	work: String,
+	thread: String,
+) -> View {
+	// Reuse native page validation and activity details, without changing the active chat.
+	let mut client = Client::new();
+	client.profile = main.profile;
+	client.alert = main.alert;
+	client.snapshot.set(Some(snapshot));
+	client.selected.set(Some(work.clone()));
+	let reader = Reader {
+		client,
+		work: stored(work.clone()),
+		thread: stored(thread),
+		owner: Owner::current(),
+		loading: signal(false),
+		failed: signal(false),
+	};
+	reader.fetch(None);
+	view()
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.child(when(
+			move || reader.failed.get(),
+			move || {
+				view()
+					.gap(px(8.))
+					.p(px(16.))
+					.items_center()
+					.child(caption("Could not load archived messages."))
+					.child(crate::settings::action("Try again", move || {
+						reader.fetch(client.timeline.with_untracked(|pages| {
+							pages.first().and_then(|p| p.next_cursor.clone())
+						}));
+					}))
+			},
+		))
+		.child(when(
+			move || !reader.failed.get() || client.timeline.with(|p| !p.is_empty()),
+			move || conversation(client, Some(work.clone()), computed(|| 0.), Some(reader)),
+		))
+}

@@ -12,10 +12,10 @@ use nsh_core::prelude::{
 use super::{Client, Request, action, actions, body, column, divided, group, note, row};
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Source {
+pub(crate) struct Source {
 	pub profile: ClientProfile,
 	pub work: EntityId,
-	pub(super) thread: String,
+	pub(crate) thread: String,
 	runtime: EntityId,
 }
 
@@ -23,7 +23,7 @@ pub(super) fn source(client: Client) -> Memo<Option<Source>> {
 	computed(move || selected(client))
 }
 
-pub(super) fn selected(client: Client) -> Option<Source> {
+pub(crate) fn selected(client: Client) -> Option<Source> {
 	if !client.connected.get() {
 		return None;
 	}

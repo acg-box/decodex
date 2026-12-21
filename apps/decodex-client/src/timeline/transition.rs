@@ -15,7 +15,7 @@ use super::{
 };
 use crate::settings::reduced_motion;
 
-pub(super) type Status = (&'static str, Option<i64>);
+use super::activity::Status;
 const ARRIVAL: Duration = Duration::from_millis(260);
 const FINISH: Duration = Duration::from_millis(280);
 

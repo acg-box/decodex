@@ -192,7 +192,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 						.child(context_ring(fraction))
 						.child(
 							text(label)
-								.text_color(rgb(muted()))
+								.text_color(|| rgb(muted()))
 								.text_size(px(11.))
 								.line_height(px(16.)),
 						)
@@ -206,7 +206,7 @@ pub(super) fn line(client: Client, room: Memo<f32>) -> impl IntoElement {
 							text(value.label)
 								.text_size(px(11.))
 								.line_height(px(16.))
-								.text_color(rgb(ink())),
+								.text_color(|| rgb(ink())),
 						)
 				})),
 		)

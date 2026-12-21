@@ -2,11 +2,12 @@
 use super::{
 	Request, action, actions, body, choice_button, divided, group, note, preference, row, toggle,
 };
+use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	Accessible, AnyElement, Bounds, ComponentBuilder, FluentBuilder, FontWeight, Interactive,
-	IntoElement, Painter, ParentElement, Points, SharedString, Styled, View, dynamic, global,
-	point, px, reduce_motion, relative, rgb, rgba, run_on_main_thread, screen_reader,
-	set_font_scale, signal, size, text, view,
+	AccessibilityRole, Accessible, Align, AnyElement, Bounds, ComponentBuilder, FluentBuilder,
+	FontWeight, Interactive, IntoElement, Painter, ParentElement, Placement, Points, SharedString,
+	Signal, Styled, View, dynamic, font_scale, global, point, px, reduce_motion, relative, rgb,
+	rgba, run_on_main_thread, screen_reader, set_font_scale, signal, size, view, when,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,110 +19,23 @@ const SMOOTH: &str = "DecodexSmoothScrolling";
 #[derive(Clone, Copy, Default)]
 struct Theme(usize);
 
-// Each preset keeps its original dark and light canvas, text, secondary text and accent.
-type Palette = [u32; 4];
-const PRESETS: [(&str, &str, Palette, Palette); 14] = [
-	(
-		"decodex",
-		"Decodex",
-		[0x141a24, 0xdee2ea, 0xa7b1c0, 0x89b2f7],
-		[0xf6f7f9, 0x252c39, 0x556378, 0x2b5eb8],
-	),
-	(
-		"tokyo-night",
-		"Tokyo Night",
-		[0x1a1b26, 0xc0caf5, 0xa9b1d6, 0xbb9af7],
-		[0xe1e2e7, 0x274386, 0x495684, 0x6c40aa],
-	),
-	(
-		"nightfox",
-		"Nightfox",
-		[0x192330, 0xcdcecf, 0xaeafb0, 0x719cd6],
-		[0xf6f2ee, 0x3d2b5a, 0x643f61, 0x2848a9],
-	),
-	(
-		"catppuccin-mocha",
-		"Catppuccin",
-		[0x1e1e2e, 0xcdd6f4, 0xa6adc8, 0xcba6f7],
-		[0xeff1f5, 0x4c4f69, 0x5c5f77, 0x7a33d7],
-	),
-	(
-		"dracula",
-		"Dracula",
-		[0x282a36, 0xf8f8f2, 0xbfc1d6, 0xbd93f9],
-		[0xfffbeb, 0x1f1f1f, 0x6c664b, 0x644ac9],
-	),
-	(
-		"nord",
-		"Nord",
-		[0x2e3440, 0xeceff4, 0xd8dee9, 0x88c0d0],
-		[0xeceff4, 0x2e3440, 0x4c566a, 0x0b6875],
-	),
-	(
-		"gruvbox-dark",
-		"Gruvbox",
-		[0x282828, 0xebdbb2, 0xbdae93, 0xfe8019],
-		[0xfbf1c7, 0x3c3836, 0x665c54, 0xa63703],
-	),
-	(
-		"one-dark",
-		"Atom One",
-		[0x282c34, 0xabb2bf, 0x9da5b4, 0xc678dd],
-		[0xfafafa, 0x383a42, 0x5f616b, 0xa626a4],
-	),
-	(
-		"ayu-dark",
-		"Ayu",
-		[0x10141c, 0xbfbdb6, 0x8a9199, 0xe6b450],
-		[0xfcfcfc, 0x575f65, 0x626a73, 0x915b0e],
-	),
-	(
-		"rose-pine",
-		"Rosé Pine",
-		[0x191724, 0xe0def4, 0x9996b1, 0xc4a7e7],
-		[0xfaf4ed, 0x464261, 0x67637d, 0x6c5c7f],
-	),
-	(
-		"kanagawa",
-		"Kanagawa",
-		[0x1f1f28, 0xdcd7ba, 0xc8c093, 0x957fb8],
-		[0xf2ecbc, 0x4c4c4c, 0x605e52, 0x624c83],
-	),
-	(
-		"everforest",
-		"Everforest",
-		[0x272e33, 0xd3c6aa, 0x9da9a0, 0xa7c080],
-		[0xfffbef, 0x4e5a61, 0x626d61, 0x637101],
-	),
-	(
-		"solarized-dark",
-		"Solarized",
-		[0x002b36, 0xeee8d5, 0x98a5a5, 0x2aa198],
-		[0xfdf6e3, 0x46585e, 0x56696f, 0x1d716a],
-	),
-	(
-		"github-dark",
-		"GitHub",
-		[0x0d1117, 0xe6edf3, 0x8b949e, 0xa371f7],
-		[0xffffff, 0x24292f, 0x57606a, 0x8250df],
-	),
-];
+use super::colors::{PRESETS, Palette};
 
-fn palette() -> Palette {
+pub(crate) fn palette() -> &'static Palette {
 	let (_, _, dark, light) = PRESETS[global::<Theme>().get().0];
 	if crate::dark() { dark } else { light }
 }
 pub(crate) fn canvas() -> u32 {
-	palette()[0]
+	palette().canvas
 }
 pub(crate) fn ink() -> u32 {
-	palette()[1]
+	palette().text
 }
 pub(crate) fn muted() -> u32 {
-	palette()[2]
+	palette().text_muted
 }
 pub(crate) fn accent() -> u32 {
-	palette()[3]
+	palette().accent
 }
 pub(crate) fn accent_fill(alpha: u8) -> u32 {
 	(accent() << 8) | u32::from(alpha)
@@ -203,7 +117,7 @@ pub(super) fn themes() -> View {
 								)
 								.when(checked, |v| {
 									v.child(
-										body("✓").line_height(px(15.)).text_color(rgb(accent())),
+										body("✓").line_height(px(15.)).text_color(|| rgb(accent())),
 									)
 								}),
 						)
@@ -218,7 +132,9 @@ pub(super) fn themes() -> View {
 }
 
 // Use the same miniature workspace proportions for all palettes, including at narrow widths.
-fn preview([background, foreground, muted, accent]: [u32; 4], checked: bool) -> View {
+fn preview(palette: &Palette, checked: bool) -> View {
+	let (background, foreground, muted, accent) =
+		(palette.canvas, palette.text, palette.text_muted, palette.accent);
 	let width = signal(108.);
 	let foreground = foreground << 8;
 	let muted = muted << 8;
@@ -315,6 +231,12 @@ pub(crate) fn code_font_size() -> f32 {
 	global::<Fonts>().with(|v| v.code.size.filter(|s| (8.0..=36.0).contains(s)).unwrap_or(12.5))
 }
 
+/// NSH scales Markdown spans with the paragraph. Code blocks use their own
+/// point size, while inline code inherits the size of its surrounding text.
+pub(crate) fn code_block_size() -> f32 {
+	code_font_size() / font_scale()
+}
+
 pub(super) fn restore() {
 	let id = preference(THEME, None);
 	let index = PRESETS.iter().position(|p| Some(p.0) == id.as_deref()).unwrap_or(0);
@@ -328,61 +250,222 @@ pub(super) fn restore() {
 	global::<Fonts>().set(fonts);
 }
 
-fn font_options(code: bool) -> View {
-	let title = if code { "Code font" } else { "Text font" };
-	let choices = if code {
-		["PT Mono", "Menlo", "Monaco", "Courier New"]
-	} else {
-		["System", "Avenir Next", "Helvetica Neue", "Georgia"]
-	};
-	let current = global::<Fonts>().get();
-	let family = if code { code_font_family() } else { font_family() };
-	let size = if code { code_font_size() } else { current.text.size.unwrap_or(12.5) };
-	let (min, max) = if code { (8., 36.) } else { (9., 20.) };
-	let adjust = move |delta: f32| {
-		let mut value = global::<Fonts>().get_untracked();
-		let font = if code { &mut value.code } else { &mut value.text };
-		font.size = Some((size + delta).clamp(min, max));
-		value.save();
-	};
-	let sample = if code { "fn main() {}" } else { "The quick brown fox" };
-	let selected = if family.as_ref() == "system-ui" { "System" } else { family.as_ref() };
-	view()
-		.py(px(9.))
-		.gap(px(6.))
-		.child(row(
-			title,
-			format!("{selected} ({size} pt)"),
-			actions()
-				.child(
-					choice_button("−", format!("Decrease {title} size"), false, move || {
-						adjust(-0.5)
-					})
-					.disabled(size <= min),
+#[derive(Clone, Copy, PartialEq)]
+enum FontRole {
+	Text,
+	Code,
+}
+impl FontRole {
+	fn title(self) -> &'static str {
+		match self {
+			Self::Text => "Text font",
+			Self::Code => "Code font",
+		}
+	}
+
+	fn label(self, name: &str) -> String {
+		match name {
+			".SystemUIFont" | "system-ui" => "System font".into(),
+			"PT Mono" if self == Self::Code => "PT Mono (Default)".into(),
+			_ => name.to_string(),
+		}
+	}
+
+	fn range(self) -> std::ops::RangeInclusive<f32> {
+		match self {
+			Self::Text => 9.0..=20.,
+			Self::Code => 8.0..=36.,
+		}
+	}
+
+	fn size(self) -> f32 {
+		match self {
+			Self::Text => global::<Fonts>()
+				.with(|fonts| fonts.text.size.filter(|v| self.range().contains(v)).unwrap_or(12.5)),
+			Self::Code => code_font_size(),
+		}
+	}
+
+	fn update(self, change: impl FnOnce(&mut Font)) {
+		let mut fonts = global::<Fonts>().get_untracked();
+		change(match self {
+			Self::Text => &mut fonts.text,
+			Self::Code => &mut fonts.code,
+		});
+		fonts.save();
+	}
+
+	fn parse(self, text: &str) -> Result<Option<f32>, ()> {
+		let text = text.trim();
+		if text.is_empty() {
+			return Ok(None);
+		}
+		text.parse::<f32>().ok().filter(|v| self.range().contains(v)).map(Some).ok_or(())
+	}
+}
+
+fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
+	settings_popup(open, trigger, 260., show)
+}
+
+pub(super) fn settings_popup(
+	open: Signal<bool>,
+	trigger: View,
+	width: f32,
+	show: impl Fn() -> View + 'static,
+) -> AnyElement {
+	popover()
+		.placement(Placement::Bottom)
+		.align(Align::End)
+		.margin(px(8.))
+		.offset(px(4.))
+		.popup_class(|| {
+			Some(SharedString::from(if reduced_motion() {
+				"duration-0"
+			} else {
+				"transition-opacity duration-[160ms] ease-out"
+			}))
+		})
+		.popup_starting_class("opacity-0")
+		.popup_ending_class("opacity-0")
+		.open(move || Some(open.get()))
+		.on_open_change(move |event: &PopoverEvent| {
+			if let PopoverEvent::OpenChange(value, _) = event {
+				open.set(*value)
+			}
+		})
+		.trigger(trigger)
+		.child(when(
+			move || open.get(),
+			move || {
+				crate::material(
+					view()
+						.rounded(px(12.))
+						.w(px(width))
+						.max_w(|| px((nsh_core::element::window().width.0 - 16.).max(100.)))
+						.p(px(8.))
+						.gap(px(6.)),
+					super::menu_material(),
+					super::menu_clear_glass(),
 				)
-				.child(
-					choice_button("+", format!("Increase {title} size"), false, move || {
-						adjust(0.5)
-					})
-					.disabled(size >= max),
-				),
+				.child(show())
+			},
 		))
-		.child(actions().children(choices.into_iter().enumerate().map(|(index, name)| {
-			choice_button(name, format!("{title} ({name})"), name == selected, move || {
-				let mut value = global::<Fonts>().get_untracked();
-				let font = if code { &mut value.code } else { &mut value.text };
-				font.family = (index != 0).then(|| name.to_owned());
-				value.save();
+		.into_element()
+}
+
+pub(super) fn trigger(label: String, open: Signal<bool>) -> View {
+	view()
+		.role(AccessibilityRole::Button)
+		.focusable(true)
+		.label(label)
+		.rounded(px(5.))
+		.min_h(px(26.))
+		.border(px(0.5))
+		.border_color(|| rgba(super::tint()))
+		.px(px(6.))
+		.cursor_pointer()
+		.items_center()
+		.justify_center()
+		.flex_row()
+		.gap(px(4.))
+		.transition_colors()
+		.duration(super::hover_duration)
+		.ease_out()
+		.bg(move || rgba(if open.get() { accent_fill(0x32) } else { super::tint() }))
+		.hover(|s| s.bg(rgba(accent_fill(0x30))))
+		.focus_visible(|s| s.border_color(rgb(accent())))
+}
+
+fn size_field(role: FontRole) -> AnyElement {
+	let size = role.size();
+	let open = signal(false);
+	let label = format!("{size} pt");
+	let button = trigger(format!("{} size: {label}", role.title()), open)
+		.w(px(52. * font_scale().max(1.)))
+		.child(body(label));
+	popup(open, button, move || {
+		let value = signal(size.to_string());
+		let invalid = signal(false);
+		let apply = move |raw: &str| match role.parse(raw) {
+			Ok(size) => {
+				open.set(false);
+				role.update(|font| font.size = size);
+			},
+			Err(()) => invalid.set(true),
+		};
+		let range = role.range();
+		let field = nsh_core::element::input()
+			.label(format!("{} size in points", role.title()))
+			.auto_focus(true)
+			.auto_correct(false)
+			.value(value)
+			.on_change(move |s: &str| {
+				value.set(s.into());
+				invalid.set(false);
 			})
-		})))
-		.child(family_search(code))
-		.child(
-			text(sample)
-				.allow_font_scaling(false)
-				.font_family(family)
-				.text_size(px(size))
-				.text_color(rgb(ink())),
-		)
+			.on_submit(apply)
+			.rounded(px(5.))
+			.bg(rgba(super::tint()))
+			.text_size(px(11.5))
+			.text_color(|| rgb(ink()))
+			.px(px(8.))
+			.h(px(28.));
+		view()
+			.gap(px(6.))
+			.child(body(format!("{} size", role.title())))
+			.child(field)
+			.child(dynamic(move || {
+				if invalid.get() {
+					note(format!("Enter {}–{} points.", range.start(), range.end()))
+						.text_color(rgb(palette().status_warning))
+				} else {
+					note(format!("{}–{} points", range.start(), range.end()))
+				}
+			}))
+			.child(
+				actions()
+					.child(action("Use default", move || apply("")))
+					.child(view().flex_1())
+					.child(action("Apply", move || apply(&value.get_untracked()))),
+			)
+	})
+}
+
+fn font_options(role: FontRole) -> View {
+	let title = role.title();
+	let description = match role {
+		FontRole::Text => "Used for regular text throughout the app.",
+		FontRole::Code => "Inline code uses this font at the surrounding text size.",
+	};
+	let step = move |label: &'static str, name: &'static str, delta: f32| {
+		let range = role.range();
+		let value = role.size();
+		let next = (value + delta).clamp(*range.start(), *range.end());
+		choice_button(label, format!("{name} {title} size"), false, move || {
+			role.update(|font| font.size = Some(next))
+		})
+		.w(px(26.))
+		.px(px(0.))
+		.items_center()
+		.disabled(value == next)
+	};
+	row(
+		title,
+		description,
+		actions()
+			.w(px(250. * font_scale().max(1.)))
+			.max_w(relative(1.))
+			.gap(px(8.))
+			.child(family_search(role))
+			.child(
+				actions()
+					.gap(px(4.))
+					.child(step("−", "Decrease", -0.5))
+					.child(size_field(role))
+					.child(step("+", "Increase", 0.5)),
+			),
+	)
 }
 
 async fn installed_families() -> Result<Vec<String>, String> {
@@ -403,18 +486,23 @@ async fn installed_families() -> Result<Vec<String>, String> {
 	.map_err(|e| e.to_string())?
 }
 
-fn family_search(code: bool) -> AnyElement {
-	let request = Request::<Vec<String>>::new();
-	let query = signal(String::new());
+fn family_search(role: FontRole) -> AnyElement {
+	let is_code = role == FontRole::Code;
+	let current = if is_code { code_font_family() } else { font_family() };
+	let label = role.label(&current);
 	let open = signal(false);
-	let title = if code { "Search code fonts" } else { "Search text fonts" };
-	dynamic(move || {
-		if !open.get() {
-			return actions().child(choice_button("More fonts…", title, false, move || {
-				open.set(true);
-				request.run("Reading installed fonts…", installed_families());
-			}));
+	let trigger = trigger(format!("{}: {label}", role.title()), open)
+		.min_w(px(108.))
+		.flex_1()
+		.child(view().flex_1().items_center().child(body(label).truncate()))
+		.child(crate::icon("chevron-down", 11., muted));
+	let request = Request::<Vec<String>>::new();
+	popup(open, trigger, move || {
+		let query = signal(String::new());
+		if request.data.get_untracked().is_none() {
+			request.run("Reading installed fonts…", installed_families());
 		}
+		let title = if is_code { "Search code fonts" } else { "Search text fonts" };
 		let field = nsh_core::element::input()
 			.label(title)
 			.placeholder("Search installed fonts")
@@ -422,42 +510,51 @@ fn family_search(code: bool) -> AnyElement {
 			.auto_correct(false)
 			.value(query)
 			.on_change(move |s: &str| query.set(s.to_owned()))
-			.flex_1()
 			.px(px(8.))
-			.h(px(24.))
+			.h(px(28.))
 			.rounded(px(5.))
 			.bg(rgba(super::tint()))
-			.text_color(rgb(ink()))
+			.text_color(|| rgb(ink()))
 			.text_size(px(11.5));
-		view()
-			.gap(px(6.))
-			.child(actions().child(field).child(action("Close", move || open.set(false))))
-			.child(dynamic(move || {
-				let filter = query.get().to_lowercase();
-				let Some(families) = request.data.get() else {
-					return request.feedback();
-				};
-				let mut filtered = families
-					.into_iter()
-					.filter(|name| name.to_lowercase().contains(&filter))
-					.peekable();
-				if filtered.peek().is_none() {
-					return view().child(note("No matching fonts."));
+		let current = current.clone();
+		view().gap(px(6.)).child(field).child(crate::motion::scroll().max_h(px(270.)).child(
+			dynamic(move || {
+				let Some(families) = request.data.get() else { return request.feedback() };
+				let filter = query.get().trim().to_lowercase();
+				let default = if is_code { "PT Mono" } else { "system-ui" };
+				let entries = std::iter::once(default.to_owned())
+					.chain(families.into_iter().filter(|name| name != default))
+					.filter(|name| role.label(name).to_lowercase().contains(&filter))
+					.collect::<Vec<_>>();
+				if entries.is_empty() {
+					return view().p(px(8.)).child(note("No matching fonts."));
 				}
-				let mut results = actions().children(filtered.by_ref().take(12).map(|name| {
-					choice_button(name.clone(), format!("Select {name}"), false, move || {
-						let mut fonts = global::<Fonts>().get_untracked();
-						let role = if code { &mut fonts.code } else { &mut fonts.text };
-						role.family = Some(name.clone());
-						fonts.save();
-					})
-				}));
-				if filtered.next().is_some() {
-					results =
-						results.child(note("Showing 12 matches. Type more to narrow the list."));
-				}
-				results
-			}))
+				view().gap(px(2.)).children(entries.into_iter().map(|name| {
+					let caption = role.label(&name);
+					let checked = current.as_ref() == name;
+					nsh_base::button()
+						.accessibility_label(format!("Select {caption}"))
+						.cursor_pointer()
+						.selected(checked)
+						.px(px(8.))
+						.min_h(px(26.))
+						.rounded(px(5.))
+						.flex_row()
+						.items_center()
+						.bg(rgba(if checked { accent_fill(0x32) } else { 0 }))
+						.hover(|s| s.bg(rgba(accent_fill(0x30))))
+						.focus_visible(|s| s.bg(rgba(accent_fill(0x40))))
+						.child(body(caption).flex_1().truncate())
+						.when(checked, |v| v.child(crate::icon("confirm", 12., ink)))
+						.on_press(move || {
+							open.set(false);
+							role.update(|font| {
+								font.family = (name != default).then(|| name.clone())
+							})
+						})
+				}))
+			}),
+		))
 	})
 }
 
@@ -466,8 +563,8 @@ pub(super) fn fonts() -> View {
 		"Fonts",
 		dynamic(|| {
 			divided(vec![
-				font_options(false).into_element(),
-				font_options(true).into_element(),
+				font_options(FontRole::Text).into_element(),
+				font_options(FontRole::Code).into_element(),
 				actions()
 					.py(px(8.))
 					.justify_end()
@@ -560,7 +657,7 @@ pub(super) fn panels() -> View {
 
 #[cfg(test)]
 mod tests {
-	use super::{Dimensions, Fonts, PRESETS};
+	use super::{Dimensions, Fonts, PRESETS, rgb, rgba};
 	#[test]
 	fn saved_panel_dimensions_preserve_the_original_packed_format() {
 		let sizes = Dimensions { sidebar: 180, dock: 408 };
@@ -572,6 +669,16 @@ mod tests {
 	fn themes_retain_distinct_saved_names() {
 		let ids = PRESETS.iter().map(|entry| entry.0).collect::<std::collections::BTreeSet<_>>();
 		assert_eq!(ids.len(), 14);
+	}
+	#[test]
+	fn user_messages_keep_readable_ink_in_every_theme() {
+		for &(id, _, dark, light) in &PRESETS {
+			for p in [dark, light] {
+				let background = rgba(p.message_material).to_hsla();
+				let contrast = rgb(p.text).to_hsla().contrast_ratio(background);
+				assert!(contrast >= 4.5, "{id} message contrast was {contrast}");
+			}
+		}
 	}
 	#[test]
 	fn legacy_text_size_is_independent_of_code_font() {

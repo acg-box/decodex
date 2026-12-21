@@ -1,0 +1,310 @@
+//! A turn may contain several scheduled deliveries. Read by its original thread and turn.
+//! The normal history catalog is paged separately and need not contain this run.
+use super::{
+	Accessible, AgentClient, Client, ClientProfile, EntityId, FluentBuilder, Interactive,
+	ParentElement, Reader, Schedule, Signal, Styled, View, action, actions, caption, catalog,
+	dynamic, heading, muted, note, owner, px, receipt_details, rgb, rgba, run_status, scroll,
+	signal, source, spawn, tint, title, view,
+};
+use crate::Section;
+use decodex_protocol::{
+	AgentScheduledFollowupOccurrence as Occurrence, AgentScheduledFollowupResult,
+};
+use nsh_core::prelude::{AccessibilityRole, Element, Owner, Stored, stored, text};
+
+#[derive(Clone, PartialEq)]
+struct Binding {
+	work: EntityId,
+	thread: EntityId,
+	turn: EntityId,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Delivery {
+	binding: Binding,
+	items: Vec<Occurrence>,
+	after: Option<i64>,
+}
+
+impl Delivery {
+	pub(super) fn first(&self) -> &Occurrence {
+		&self.items[0]
+	}
+
+	pub(super) fn key(&self) -> Option<Schedule> {
+		let key = schedule(self.first());
+		key.is_valid().then_some(key)
+	}
+}
+
+fn schedule(receipt: &Occurrence) -> Schedule {
+	Schedule { origin: receipt.origin.clone(), task_id: receipt.task_id.clone() }
+}
+
+impl Binding {
+	fn status(
+		&self,
+		history: &[super::AgentAutomationRun],
+		receipt: &Occurrence,
+	) -> Option<&'static str> {
+		history
+			.iter()
+			.find(|run| {
+				run.work_id == self.work
+					&& run.thread_id == self.thread
+					&& run.turn_id == self.turn
+					&& run.occurrence.occurrence_id == receipt.occurrence_id
+					&& run.occurrence.origin == receipt.origin
+					&& run.occurrence.task_id == receipt.task_id
+			})
+			.map(|run| run_status(&run.status))
+	}
+
+	async fn read(self, profile: ClientProfile, after: Option<i64>) -> Result<Delivery, String> {
+		// AgentClient validates all three identities, result bounds and the receipt cursor.
+		let Self { work, thread, turn } = self.clone();
+		let result = crate::background(async move {
+			AgentClient::new(profile).scheduled_followup(work, thread, turn, after).await
+		})
+		.await;
+		match result {
+			Ok(Ok(AgentScheduledFollowupResult::Available { occurrences, next_after, .. }))
+				if !occurrences.is_empty() =>
+				Ok(Delivery { binding: self, items: occurrences, after: next_after }),
+			Ok(Ok(_)) => Err("No scheduled run is available for this turn.".into()),
+			_ => Err("Could not read the scheduled run. Try again.".into()),
+		}
+	}
+}
+
+pub(crate) fn marker(client: Client, thread: &str, turn: &str) -> View {
+	let binding = client.selected.get_untracked().and_then(|work| {
+		Some(Binding {
+			work: EntityId::new(work).ok()?,
+			thread: EntityId::new(thread).ok()?,
+			turn: EntityId::new(turn).ok()?,
+		})
+	});
+	let session = source(client);
+	let busy = signal(false);
+	let label =
+		move || if busy.get() { "Checking scheduled run…" } else { "Scheduled follow-up" };
+	let row = view()
+		.self_start()
+		.flex_row()
+		.items_center()
+		.gap(px(6.))
+		.px(px(4.))
+		.rounded(px(5.))
+		.child(crate::icon("activity-performance", 12., muted))
+		.child(text(label).text_color(|| rgb(muted())).text_size(px(12.)).line_height(px(19.)));
+	let Some(binding) = binding.filter(|_| client.connected.get_untracked()) else {
+		return row;
+	};
+	row.role(AccessibilityRole::Button)
+		.label("View scheduled run")
+		.focusable(true)
+		.hover(|v| v.bg(rgba(tint())))
+		.focus_visible(|v| v.bg(rgba(tint())))
+		.cursor_pointer()
+		.on_press(move || {
+			if busy.get_untracked() {
+				return;
+			}
+			let Some((profile, runtime)) = session.get_untracked() else {
+				return;
+			};
+			busy.set(true);
+			let request = binding.clone();
+			spawn(async move {
+				let result = request.clone().read(profile.clone(), None).await;
+				busy.set(false);
+				if session.get_untracked() != Some((profile, runtime))
+					|| client.selected.get_untracked().as_deref() != Some(request.work.as_str())
+					|| client.section.get_untracked() != Section::Chat
+					|| !client.timeline.with_untracked(|pages| {
+						pages
+							.iter()
+							.any(|p| p.scheduled_followup_turns.contains(request.turn.as_str()))
+					}) {
+					return;
+				}
+				match result {
+					Ok(run) => {
+						client.delivery.replace(Some(run));
+						client.section.set(Section::Automations);
+					},
+					Err(message) => client.error(message),
+				}
+			});
+		})
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Linked {
+	pub(super) visible: Signal<bool>,
+	data: Signal<Option<Delivery>>,
+	loading: Signal<bool>,
+	failed: Signal<bool>,
+	profile: Stored<ClientProfile>,
+	owner: Owner,
+}
+
+impl Linked {
+	pub(super) fn new(client: Client, profile: ClientProfile) -> Self {
+		let delivery = client.delivery.replace(None);
+		Self {
+			visible: signal(delivery.is_some()),
+			data: signal(delivery),
+			loading: signal(false),
+			failed: signal(false),
+			profile: stored(profile),
+			owner: Owner::current(),
+		}
+	}
+
+	pub(super) fn with_items<T>(self, read: impl FnOnce(&[Occurrence]) -> T) -> T {
+		self.data.with(|d| read(d.as_ref().map_or(&[], |x| x.items.as_slice())))
+	}
+
+	pub(super) fn key(self) -> Option<Schedule> {
+		self.data.with_untracked(|d| d.as_ref().and_then(Delivery::key))
+	}
+
+	fn next(self) {
+		if self.loading.get_untracked() {
+			return;
+		}
+		let Some((binding, after)) = self.data.with_untracked(|d| {
+			d.as_ref().and_then(|delivery| Some((delivery.binding.clone(), delivery.after?)))
+		}) else {
+			return;
+		};
+		self.loading.set(true);
+		self.failed.set(false);
+		self.owner.run(|| {
+			spawn(async move {
+				let result = binding.read(self.profile.get(), Some(after)).await;
+				self.loading.set(false);
+				match result {
+					Err(_) => self.failed.set(true),
+					Ok(page) => self.data.update(|d| {
+						if let Some(current) = d {
+							current.items.extend(page.items);
+							current.after = page.after;
+						}
+					}),
+				}
+			})
+		});
+	}
+
+	pub(super) fn panel(
+		self,
+		client: Client,
+		history: Reader,
+		picked: Signal<Option<Schedule>>,
+		wide: bool,
+	) -> View {
+		view().flex_1().min_h_0().child(dynamic(move || {
+			let data = self.data.get()?;
+			let snapshot = client.snapshot.get()?;
+			let multiple = data.items.len() > 1;
+			let name = if multiple {
+				"Scheduled follow-ups".to_owned()
+			} else {
+				title(&snapshot, &schedule(data.first()))
+			};
+			let mut content =
+				view().gap(px(12.)).pb(px(12.)).when(wide, |v| v.pl(px(8.)).pr(px(28.)));
+			for receipt in &data.items {
+				let key = schedule(receipt);
+				let title = title(&snapshot, &key);
+				let status = history.history.with(|h| data.binding.status(&h.runs, receipt));
+				let subtitle = status
+					.map_or_else(|| "Scheduled run".into(), |s| format!("Scheduled run ({s})"));
+				let mut section = view()
+					.gap(px(12.))
+					.when(multiple, |v| v.child(heading(title.clone()).selectable(true)))
+					.child(caption(subtitle));
+				if key.is_valid() {
+					section = section.child(
+						actions().child(
+							action("View schedule", move || {
+								picked.set(Some(key.clone()));
+								self.visible.set(false);
+							})
+							.accessibility_label(format!("View schedule ({title})")),
+						),
+					);
+				}
+				content = content.child(
+					section.child(
+						receipt_details(owner(&snapshot, &receipt.origin).to_owned(), receipt)
+							.py(px(8.))
+							.border_t_1()
+							.border_color(rgba(tint())),
+					),
+				);
+			}
+			if self.loading.get() {
+				content = content.child(caption("Loading…"));
+			} else if data.after.is_some() {
+				let failed = self.failed.get();
+				content =
+					content
+						.when(failed, |v| v.child(note("Could not load the rest of this run.")))
+						.child(actions().child(action(
+							if failed { "Retry" } else { "Show more" },
+							move || self.next(),
+						)));
+			}
+			Some(
+				view()
+					.flex_1()
+					.min_h_0()
+					.child(catalog::article(wide, name))
+					.child(scroll().flex_1().min_h_0().child(content)),
+			)
+		}))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Binding, EntityId, Occurrence, schedule};
+	use decodex_protocol::{
+		AgentAutomationRun as Run, AgentAutomationRunStatus as Status,
+		AgentScheduledFollowupOrigin as Origin, WireText,
+	};
+
+	#[test]
+	fn a_shared_turn_does_not_share_the_first_schedule_or_status() {
+		let id = |s: &str| EntityId::new(s).unwrap();
+		let binding = Binding { work: id("a"), thread: id("chat"), turn: id("turn") };
+		let item = |occurrence_id, name: &str| Occurrence {
+			occurrence_id,
+			origin: Origin::Agent { owner_id: id("a") },
+			task_id: Some(WireText::new(name).unwrap()),
+			due_at_micros: 100,
+			interval_seconds: None,
+			instruction: None,
+			instruction_truncated: false,
+		};
+		let run = |occurrence: Occurrence, status| Run {
+			work_id: binding.work.clone(),
+			thread_id: binding.thread.clone(),
+			turn_id: binding.turn.clone(),
+			occurrence,
+			status,
+		};
+		let a = item(1, "review");
+		let b = item(2, "report");
+		let runs = [run(a.clone(), Status::Failed), run(b.clone(), Status::Completed)];
+		assert_ne!(schedule(&a), schedule(&b));
+		assert_eq!(binding.status(&runs, &a), Some("Failed"));
+		assert_eq!(binding.status(&runs, &b), Some("Completed"));
+		assert_eq!(binding.status(&runs, &item(1, "report")), None);
+		assert_eq!(binding.status(&runs, &item(3, "report")), None);
+	}
+}

@@ -6,8 +6,9 @@ use decodex_protocol::{
 	PermissionMode, ServiceTier, codex_default_service_tier, set_codex_default_service_tier,
 };
 use nsh_core::prelude::{
-	AnyElement, FluentBuilder, IntoElement, ParentElement, Signal, Styled, View, computed, dynamic,
-	effect, px, rgba, signal, view,
+	AccessibilityRole, Accessible, AnyElement, Element, FluentBuilder, Interactive, IntoElement,
+	ParentElement, Signal, Styled, View, computed, dynamic, effect, font_scale, px, rgb, rgba,
+	signal, view,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,52 @@ fn save_permission(value: PermissionMode) {
 	preference(DEFAULTS, Some(&document.to_string()));
 }
 
+fn permission_picker(current: Signal<PermissionMode>) -> AnyElement {
+	dynamic(move || {
+		let open = signal(false);
+		let mode = current.get();
+		let trigger =
+			super::appearance::trigger(format!("Default permissions ({})", mode.label()), open)
+				.w(px(174. * font_scale().max(1.)))
+				.child(body(mode.label()).flex_1().number_of_lines(1))
+				.child(crate::icon("chevron-down", 10., super::muted));
+		super::appearance::settings_popup(open, trigger, 350., move || {
+			view().gap(px(3.)).children(PermissionMode::ALL.map(|value| {
+				let row = view()
+					.role(AccessibilityRole::Button)
+					.label(format!("Default permissions ({})", value.label()))
+					.focusable(true)
+					.cursor_pointer()
+					.rounded(px(7.))
+					.px(px(8.))
+					.py(px(6.))
+					.gap(px(2.))
+					.bg(rgba(if value == mode { super::accent_fill(0x21) } else { 0 }))
+					.hover(|s| s.bg(rgba(super::accent_fill(0x30))))
+					.focus_visible(|s| s.bg(rgba(super::accent_fill(0x50))))
+					.on_press(move || {
+						if mode != value {
+							save_permission(value);
+							current.set(permissions());
+						}
+						open.set(false);
+					});
+				row.child(
+					view()
+						.flex_row()
+						.items_center()
+						.child(body(value.label()).flex_1())
+						.when(mode == value, |line| {
+							line.child(crate::icon("confirm", 12., super::accent))
+						}),
+				)
+				.child(note(value.description()))
+			}))
+		})
+	})
+	.into_element()
+}
+
 pub(super) fn panel(client: Client) -> View {
 	let current = signal(permissions());
 	let identity = computed(move || {
@@ -47,35 +94,26 @@ pub(super) fn panel(client: Client) -> View {
 		))
 	});
 	let editor = signal(None::<Draft>);
+	let preparing = signal(None::<String>);
 	effect(move || {
-		identity.get();
-		editor.set(None);
+		let owner = identity.get().and_then(|(_, id, _)| id);
+		let expected = preparing.get_untracked();
+		preparing.set(None);
+		if expected.is_none() || expected != owner {
+			editor.set(None);
+		}
 	});
 	let source = super::connections::source(client);
 	column()
 		.child(group(
 			"New conversations",
 			view()
-				.child(dynamic(move || {
-					let mode = current.get();
-					view()
-						.py(px(8.))
-						.gap(px(6.))
-						.child(body("Permissions"))
-						.child(actions().children(PermissionMode::ALL.map(|value| {
-							choice_button(
-								value.label(),
-								format!("Default permissions ({})", value.label()),
-								value == mode,
-								move || {
-									save_permission(value);
-									current.set(permissions());
-								},
-							)
-						})))
-						.child(note(mode.description()))
-				}))
-				.when(!isolated(), |view| view.child(speed())),
+				.child(row(
+					"Permissions",
+					"Choose what Codex can do without asking you.",
+					permission_picker(current),
+				))
+				.child(speed()),
 		))
 		.child(group(
 			"Assistant",
@@ -83,13 +121,10 @@ pub(super) fn panel(client: Client) -> View {
 				let Some(snapshot) = client.snapshot.get() else {
 					return view().child(note("Connect to read Assistant settings.").py(px(8.)));
 				};
-				if snapshot.assistant.agent_id.is_none() {
-					return setup(client);
-				}
 				if let Some(draft) = editor.get() {
 					return speed_editor(client, &snapshot, editor, draft);
 				}
-				delegation(client, &snapshot, editor)
+				delegation(client, &snapshot, editor, preparing)
 			}),
 		))
 		.child(group(
@@ -105,79 +140,93 @@ pub(super) fn panel(client: Client) -> View {
 		))
 		.child(group(
 			"Assistance",
-			dynamic(move || {
-				let Some(snapshot) = client.snapshot.get() else {
-					return view().child(note("Connect to read Guardian settings.").py(px(8.)));
-				};
-				let settings = &snapshot.guardian.settings;
-				let revision = settings.revision;
-				toggle(
-					"Save Guardian review details",
-					"Keep a local record of Codex’s automatic approval reviews.",
-					settings.review_details,
-					!client.busy.get() && client.connected.get(),
-					move |review_details| {
-						client.action(AgentActionDto::SetReviewDetails {
-							settings_id: EntityId::new("guardian-global")
-								.expect("global settings identity"),
-							expected_revision: revision,
-							review_details,
-						});
-					},
-				)
-			}),
+			view().child(crate::composer::suggestions::preference_row()).child(dynamic(
+				move || {
+					let Some(snapshot) = client.snapshot.get() else {
+						return view().child(note("Connect to read Guardian settings.").py(px(8.)));
+					};
+					let settings = &snapshot.guardian.settings;
+					let revision = settings.revision;
+					toggle(
+						"Save Guardian review details",
+						"Keep a local record of Codex’s automatic approval reviews.",
+						settings.review_details,
+						!client.busy.get() && client.connected.get(),
+						move |review_details| {
+							client.action(AgentActionDto::SetReviewDetails {
+								settings_id: EntityId::new("guardian-global")
+									.expect("global settings identity"),
+								expected_revision: revision,
+								review_details,
+							});
+						},
+					)
+				},
+			)),
 		))
 }
 
 fn speed() -> AnyElement {
 	let request = Request::new();
-	request.run(
-		"Reading speed…",
-		worker(|| {
-			codex_default_service_tier()
-				.map_err(|e| format!("Could not read the default speed. {e}."))
-		}),
-	);
+	let local = isolated();
+	if local {
+		// Test profiles do not own the user's shared Codex configuration.
+		request.data.set(ServiceTier::new("default").ok());
+	} else {
+		request.run(
+			"Reading speed…",
+			worker(|| {
+				codex_default_service_tier()
+					.map_err(|e| format!("Could not read the default speed. {e}."))
+			}),
+		);
+	}
 	dynamic(move || {
 		let tier = request.data.get();
 		let saved = tier.as_ref().map(ServiceTier::as_str);
 		let help = match saved {
 			Some("priority") => "Shared with Codex (included usage 2.5×, credits 2×).".to_owned(),
 			Some("ultrafast") => "Shared with Codex (included usage 8×, credits 6×).".to_owned(),
-			Some("default") | None => "Shared with Codex.".to_owned(),
+			Some("default") => "Shared with Codex (included usage 1×, credits 1×).".to_owned(),
+			None => "Shared with Codex.".to_owned(),
 			Some(other) => format!("Codex currently uses {other}."),
 		};
+		let current = SPEEDS
+			.iter()
+			.find(|(value, _)| Some(value.service_tier()) == saved)
+			.map_or(AssistantSpeedTier::Standard, |(value, _)| *value);
+		let blocked = local || request.active();
+		let choices =
+			super::segmented("Default speed", &SPEEDS, current, Some(56.), move |value, _| {
+				if blocked {
+					return;
+				}
+				let id = value.service_tier();
+				request.run(
+					"Saving speed…",
+					worker(move || {
+						let tier = ServiceTier::new(id).expect("built-in speed");
+						set_codex_default_service_tier(&tier)
+							.map_err(|e| format!("Could not save the default speed. {e}."))?;
+						codex_default_service_tier()
+							.map_err(|e| format!("Could not verify the speed. {e}."))
+					}),
+				);
+			})
+			.when(blocked, |v| v.disabled(true).opacity(0.65));
 		view()
 			.border_t(px(0.5))
 			.border_color(rgba(super::tint()))
-			.child(row(
-				"Default speed",
-				help,
-				actions().children(SPEEDS.map(|(value, name)| {
-					let id = value.service_tier();
-					choice_button(
-						name,
-						format!("Default speed ({name})"),
-						saved == Some(id),
-						move || {
-							request.run(
-								"Saving speed…",
-								worker(move || {
-									let tier = ServiceTier::new(id).expect("built-in speed");
-									set_codex_default_service_tier(&tier).map_err(|e| {
-										format!("Could not save the default speed. {e}.")
-									})?;
-									codex_default_service_tier()
-										.map_err(|e| format!("Could not verify the speed. {e}."))
-								}),
-							);
-						},
-					)
-					.disabled(request.active())
-				})),
-			))
+			.child(row("Default speed", help, choices))
 			.child(request.feedback())
 	})
+}
+
+fn create_assistant(client: Client) -> String {
+	let id = format!("assistant-{}", crate::request_id());
+	let agent_id = EntityId::new(id.clone()).expect("generated Agent ID");
+	client.action(AgentActionDto::CreateAssistant { agent_id });
+	id
 }
 
 pub(super) fn setup(client: Client) -> View {
@@ -185,9 +234,7 @@ pub(super) fn setup(client: Client) -> View {
 		"Set up Assistant",
 		"Create an idle personal Agent without sending a message.",
 		action("Set up Assistant", move || {
-			let agent_id = EntityId::new(format!("assistant-{}", crate::request_id()))
-				.expect("generated Agent ID");
-			client.action(AgentActionDto::CreateAssistant { agent_id });
+			create_assistant(client);
 		})
 		.disabled(client.busy.get() || !client.connected.get()),
 	)
@@ -209,13 +256,26 @@ fn speed_name(tier: AssistantSpeedTier) -> &'static str {
 	SPEEDS.iter().find(|(choice, _)| *choice == tier).map_or("Unavailable", |(_, label)| label)
 }
 
-fn delegation(client: Client, snapshot: &AgentSnapshotDto, editor: Signal<Option<Draft>>) -> View {
+fn delegation(
+	client: Client,
+	snapshot: &AgentSnapshotDto,
+	editor: Signal<Option<Draft>>,
+	preparing: Signal<Option<String>>,
+) -> View {
 	let busy = client.busy.get() || !client.connected.get();
 	let Some(policy) = &snapshot.assistant.speed_policy else {
+		let needs_setup = snapshot.assistant.agent_id.is_none();
 		return row(
 			"Let Assistant choose chat speed",
 			"Choose which conversations Assistant can manage and set a speed limit.",
-			action("Set up access", move || editor.set(Some(Draft::new(None)))).disabled(busy),
+			action("Set up access", move || {
+				editor.set(Some(Draft::new(None)));
+				if needs_setup {
+					preparing.set(Some(create_assistant(client)));
+				}
+			})
+			.bg(rgb(super::accent()))
+			.disabled(busy),
 		);
 	};
 	let saved = policy.grant.clone();
@@ -337,38 +397,40 @@ fn speed_editor(
 	let owner = snapshot.assistant.agent_id.clone().unwrap_or_default();
 	let current = snapshot.assistant.speed_policy.as_ref().map(|p| &p.grant);
 	let grant = draft.grant(&targets).filter(|g| Some(g) != current);
-	let disabled = grant.is_none() || client.busy.get() || !client.connected.get();
-	let mut rows = vec![
-		row(
-			"Scope",
-			"Choose which conversations Assistant can manage.",
-			actions().children(
-				[
-					(ScopeChoice::All, "All"),
-					(ScopeChoice::Project, "Project"),
-					(ScopeChoice::Agent, "Agent"),
-				]
-				.map(|(kind, label)| {
-					choice_button(
-						label,
-						format!("Scope ({label})"),
-						draft.kind == kind,
-						move || {
-							editor.update(|state| {
-								if let Some(item) = state
-									&& item.kind != kind
-								{
-									item.kind = kind;
-									item.id = None;
-								}
-							});
-						},
-					)
-				}),
-			),
-		)
-		.into_element(),
-	];
+	let disabled =
+		owner.is_empty() || grant.is_none() || client.busy.get() || !client.connected.get();
+	let mut rows = Vec::new();
+	if owner.is_empty() {
+		rows.push(if client.busy.get() {
+			note("Starting Assistant…").py(px(8.)).into_element()
+		} else {
+			setup(client).into_element()
+		});
+	}
+	rows.extend([row(
+		"Scope",
+		"Choose which conversations Assistant can manage.",
+		actions().children(
+			[
+				(ScopeChoice::All, "All"),
+				(ScopeChoice::Project, "Project"),
+				(ScopeChoice::Agent, "Agent"),
+			]
+			.map(|(kind, label)| {
+				choice_button(label, format!("Scope ({label})"), draft.kind == kind, move || {
+					editor.update(|state| {
+						if let Some(item) = state
+							&& item.kind != kind
+						{
+							item.kind = kind;
+							item.id = None;
+						}
+					});
+				})
+			}),
+		),
+	)
+	.into_element()]);
 	if draft.kind != ScopeChoice::All {
 		let list = if targets.is_empty() {
 			view().child(note("No eligible choices are available."))
@@ -495,17 +557,32 @@ fn context(profile: ClientProfile, work: EntityId) -> View {
 	let expanded = signal(false);
 	view().child(dynamic(move || {
 		let refresh = load.clone();
-		let header = row(
-			"Codex defaults",
-			"These settings apply only to new conversations.",
-			action("Refresh", move || refresh(None)).disabled(request.active()),
-		);
-		let panel = view().child(header).child(request.feedback());
+		let panel =
+			view().pt(px(6.)).child(note("These defaults apply only to new Codex conversations."));
 		let Some(AgentContextSettingsResult::Available { preferences, review_token, .. }) =
 			request.data.get()
 		else {
-			return panel;
+			if request.active() {
+				return panel.child(request.feedback());
+			}
+			let message =
+				request.error.get().unwrap_or_else(|| "Could not load Codex defaults.".into());
+			return panel.child(
+				actions()
+					.w_full()
+					.gap(px(8.))
+					.py(px(6.))
+					.child(
+						view()
+							.min_w_0()
+							.flex_1()
+							.child(body("Preferences unavailable"))
+							.child(note(message).selectable(true)),
+					)
+					.child(action("Retry", move || refresh(None))),
+			);
 		};
+		let panel = panel.child(request.feedback());
 		let mut rows = Vec::new();
 		let mut catalogs = Vec::new();
 		let enabled = !request.active() && request.error.get().is_none();

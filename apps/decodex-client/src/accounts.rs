@@ -16,9 +16,9 @@ use nsh_core::{
 	LayoutAnimation, LayoutCurve, LayoutTransition,
 	prelude::{
 		AccessibilityRole, Accessible, CanDrop, ComponentBuilder, DragEvent, DragValue, Element,
-		FluentBuilder, FontWeight, Interactive, IntoElement, ParentElement, Points, Styled, Text,
-		View, animate_layout, cleanup, dynamic, open_url, px, reduce_motion, rgb, rgba,
-		set_clipboard_text, text, view,
+		FluentBuilder, FontWeight, Interactive, IntoElement, KeyEvent, ParentElement, Points,
+		Styled, Text, View, animate_layout, cleanup, dynamic, open_url, px, reduce_motion, rgb,
+		rgba, set_clipboard_text, text, view,
 	},
 };
 
@@ -64,11 +64,11 @@ fn warning() -> u32 {
 }
 
 fn note(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(11.5)).line_height(px(16.5)).text_color(rgb(muted()))
+	text(value.into()).text_size(px(11.5)).line_height(px(16.5)).text_color(|| rgb(muted()))
 }
 
 fn label(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(12.5)).line_height(px(18.)).text_color(rgb(ink()))
+	text(value.into()).text_size(px(12.5)).line_height(px(18.)).text_color(|| rgb(ink()))
 }
 
 fn actions() -> View {
@@ -186,7 +186,7 @@ pub(crate) fn menu(
 		text(title)
 			.text_size(px(12.))
 			.line_height(px(15.))
-			.text_color(rgb(ink()))
+			.text_color(|| rgb(ink()))
 			.opacity(0.78_f32),
 	);
 	if let Some(controller) = c {
@@ -274,7 +274,7 @@ fn content(c: Controller) -> View {
 			.items_center()
 			.flex_wrap()
 			.gap(px(8.))
-			.child(crate::icon("team-members", 14., crate::settings::muted()))
+			.child(crate::icon("team-members", 14., crate::settings::muted))
 			.child(label("No accounts added").flex_1().min_w(px(110.)))
 			.child(login_controls(c, &s));
 		return root.child(
@@ -431,8 +431,23 @@ fn account_row(c: Controller, s: &State, row: &AccountDto, compact: bool) -> Vie
 				.items_center()
 				.justify_center()
 				.drag_value(DragValue::new(Reorder(id.clone(), routing.revision)))
-				.label("Drag to reorder account")
-				.child(crate::icon("account-reorder", 13., muted())),
+				.label("Reorder account")
+				.focusable(true)
+				.focus_visible(|s| s.bg(rgba(0x719ada45)))
+				.on_key_down({
+					let from = id.clone();
+					let order = routing.order.clone();
+					let revision = routing.revision;
+					move |event: &KeyEvent| {
+						let Some(delta) = crate::settings::account_step(event) else { return };
+						let Some(i) = order.iter().position(|v| v == &from) else { return };
+						let dest = i.checked_add_signed(delta);
+						if let Some(to) = dest.and_then(|v| order.get(v)) {
+							c.move_to(&from, to, revision);
+						}
+					}
+				})
+				.child(crate::icon("account-reorder", 13., muted)),
 		);
 	}
 	summary = summary.child(management(c, s, row));
@@ -456,11 +471,11 @@ fn account_row(c: Controller, s: &State, row: &AccountDto, compact: bool) -> Vie
 		} else {
 			"Sign in again."
 		};
-		item = item.child(note(status).text_color(rgb(warning())));
+		item = item.child(note(status).text_color(|| rgb(warning())));
 	} else {
 		item = item.child(activity::quota(row, compact));
 		if let Some(problem) = warning_for(row, details) {
-			item = item.child(note(problem).text_color(rgb(warning())));
+			item = item.child(note(problem).text_color(|| rgb(warning())));
 		}
 	}
 	if let Some(pending) = s.switch_for(&id) {
@@ -504,7 +519,7 @@ fn identity(c: Controller, s: &State, row: &AccountDto, expanded: bool, compact:
 		label(display)
 			.truncate()
 			.font_weight(FontWeight::MEDIUM)
-			.when(!row.enabled, |t| t.text_color(rgb(muted()))),
+			.when(!row.enabled, |t| t.text_color(|| rgb(muted()))),
 	);
 	if let Some(plan) = plan {
 		header = header.child(note(plan.as_str()));

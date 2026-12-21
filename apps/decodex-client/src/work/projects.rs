@@ -60,7 +60,7 @@ pub(super) fn panel(client: Client) -> View {
 										.flex_row()
 										.items_center()
 										.gap(px(6.))
-										.child(icon("navigation-chats", 14., muted()))
+										.child(icon("navigation-chats", 14., muted))
 										.child(super::body(name).flex_1()),
 								),
 						);
@@ -114,9 +114,7 @@ fn project_header(
 	let confirming = current.as_ref() == Some(&remove);
 	let name = project.lead_agent_id.as_ref().map(|id| super::agent_name(snapshot, id));
 	let panel = group()
-		.child(
-			actions().child(icon("navigation-folder", 16., muted())).child(heading(&project.name)),
-		)
+		.child(actions().child(icon("navigation-folder", 16., muted)).child(heading(&project.name)))
 		.child(note(&project.directory).selectable(true))
 		.when_some(name, |v, name| v.child(note(format!("Project Lead: {name}"))))
 		.child(

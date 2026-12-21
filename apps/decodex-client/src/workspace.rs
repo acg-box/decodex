@@ -119,13 +119,28 @@ pub(crate) fn apply_panel_defaults(sidebar: u16, dock: u16) {
 	});
 }
 
+pub(crate) fn inspecting_agents(client: Client) -> bool {
+	let panels = global::<Panels>().get();
+	match client.surface.get() {
+		Section::Work => true,
+		Section::Chat =>
+			!panels.expanded
+				&& (panels.show_right || panels.show_bottom || client.browser.is_browsing()),
+		_ => false,
+	}
+}
+
 pub(crate) fn chat_expanded() -> bool {
 	global::<Panels>().get().expanded
 }
 
 pub(crate) fn toggle_chat_expansion(client: Client) {
 	if client.section.get_untracked() == Section::Chat {
-		global::<Panels>().update(|p| p.expanded = !p.expanded)
+		global::<Panels>().update(|p| {
+			p.expanded = !p.expanded;
+			p.dock_expanded = false;
+			p.focused = None;
+		})
 	}
 }
 
@@ -161,57 +176,87 @@ fn settings_dialog(client: Client) -> impl IntoElement {
 	when(
 		move || is_settings(client.section.get()),
 		move || {
-			nsh_core::element::modal()
-				.animation(|| {
-					if reduced() {
-						nsh_core::ModalAnimation::None
-					} else {
-						nsh_core::ModalAnimation::Fade
-					}
-				})
-				.close_on_escape(false)
+			dialog(
+				"Settings",
+				Dialog::Settings,
+				move || close_settings(client),
+				settings::panel(client),
+			)
+		},
+	)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Dialog {
+	Settings,
+	Catalog,
+	Palette,
+}
+
+pub(crate) fn dialog(
+	title: &'static str,
+	size: Dialog,
+	close: impl Fn() + Copy + 'static,
+	content: impl IntoElement,
+) -> impl IntoElement {
+	let radius = if matches!(size, Dialog::Palette) { 12. } else { 18. };
+	nsh_core::element::modal()
+		.animation(|| {
+			if reduced() { nsh_core::ModalAnimation::None } else { nsh_core::ModalAnimation::Fade }
+		})
+		.label(title)
+		.close_on_escape(!matches!(size, Dialog::Settings))
+		.on_cancel(close)
+		.child(
+			view()
+				.size_full()
+				.items_center()
+				.justify_center()
 				.child(
 					view()
-						.size_full()
-						.items_center()
-						.justify_center()
+						.absolute()
+						.inset_0()
+						.bg(|| {
+							rgba(if dark() {
+								(settings::canvas() << 8) | 0x52
+							} else {
+								(settings::ink() << 8) | 0x1f
+							})
+						})
+						.on_press(close),
+				)
+				.child(
+					view()
+						.w(move || {
+							px((nsh_core::element::window().width.0 - 48.)
+								.min(if matches!(size, Dialog::Palette) { 544. } else { 1000. }))
+						})
+						.h(move || {
+							let height = nsh_core::element::window().height.0;
+							px((height - 72.).min(match size {
+								Dialog::Settings => 720.,
+								Dialog::Catalog => (height * 0.62).clamp(352., 480.),
+								Dialog::Palette => 420.,
+							}))
+						})
+						.rounded(px(radius))
+						.overflow_hidden()
+						.child(dynamic(move || {
+							material(
+								view().absolute().inset_0().rounded(px(radius)),
+								settings::overlay_material(),
+								settings::overlay_clear_glass(),
+							)
+						}))
 						.child(
 							view()
 								.absolute()
 								.inset_0()
-								.bg(|| {
-									rgba(if dark() {
-										(settings::canvas() << 8) | 0x52
-									} else {
-										(settings::ink() << 8) | 0x1f
-									})
-								})
-								.on_press(move || close_settings(client)),
+								.bg(|| rgba(if dark() { 0x293446c0 } else { 0xf4f6fab0 })),
 						)
-						.child(
-							view()
-								.w(|| px((nsh_core::element::window().width.0 - 48.).min(1000.)))
-								.h(|| px((nsh_core::element::window().height.0 - 72.).min(720.)))
-								.rounded(px(18.))
-								.overflow_hidden()
-								.child(dynamic(|| {
-									material(
-										view().absolute().inset_0().rounded(px(18.)),
-										settings::overlay_material(),
-										settings::overlay_clear_glass(),
-									)
-								}))
-								.child(
-									view()
-										.absolute()
-										.inset_0()
-										.bg(|| rgba(if dark() { 0x293446c0 } else { 0xf4f6fab0 })),
-								)
-								.child(settings::panel(client)),
-						),
-				)
-		},
-	)
+						.child(content),
+				),
+		)
 }
 
 fn bind_preview(
@@ -269,7 +314,46 @@ fn floating_finish(
 	finish
 }
 
+fn navigation(
+	client: Client,
+	sidebar_width: Signal<f32>,
+	finish: Signal<bool>,
+	hovering: Signal<bool>,
+	left: impl Fn() -> f32 + Copy + 'static,
+) -> View {
+	view()
+		.absolute()
+		.top(px(4.))
+		.bottom(px(8.))
+		.left(px(8.))
+		.rounded(px(16.))
+		.w(move || px(sidebar_width.get()))
+		.overflow_hidden()
+		.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Navigation)))
+		.on_mouse_enter(move |_: &MouseEvent| hovering.set(true))
+		.on_mouse_leave(move |_: &MouseEvent| hovering.set(false))
+		.child(dynamic(move || {
+			let overlay = finish.get();
+			let v = view().absolute().inset_0().rounded(px(16.));
+			if overlay {
+				material(v, settings::overlay_material(), settings::overlay_clear_glass())
+			} else {
+				v.bg(rgba(if dark() { 0xffffff07 } else { 0x38405109 }))
+			}
+		}))
+		.child(view().h_full().w(move || px(left())).child(sidebar::panel(
+			client,
+			computed(move || ((sidebar_width.get() - RAIL) / (left() - RAIL)).clamp(0., 1.)),
+		)))
+}
+
 fn shell(client: Client) -> View {
+	islands::install(client);
+	panes::bind(client);
+	on_key("mod+2", move |_| {
+		client.search.set(false);
+		client.section.set(Section::Chat)
+	});
 	settings::observe_recaps(client);
 	effect(move || {
 		let selected = client.section.get();
@@ -329,56 +413,49 @@ fn shell(client: Client) -> View {
 	let toggle = move || toggle_sidebar(client);
 	let finish =
 		floating_finish(open, move || floating.get() && !docked.get(), sidebar_width, RAIL);
-	let panel = view()
-		.absolute()
-		.top(px(4.))
-		.bottom(px(8.))
-		.left(px(8.))
-		.rounded(px(16.))
-		.w(move || px(sidebar_width.get()))
-		.overflow_hidden()
-		.on_mouse_enter(move |_: &MouseEvent| hovering.set(true))
-		.on_mouse_leave(move |_: &MouseEvent| hovering.set(false))
-		.child(dynamic(move || {
-			let overlay = finish.get();
-			let v = view().absolute().inset_0().rounded(px(16.));
-			if overlay {
-				material(v, settings::overlay_material(), settings::overlay_clear_glass())
-			} else {
-				v.bg(rgba(if dark() { 0xffffff07 } else { 0xf0f2f658 }))
-			}
-		}))
-		.child(view().h_full().w(move || px(left())).child(sidebar::panel(
-			client,
-			computed(move || ((sidebar_width.get() - RAIL) / (left() - RAIL)).clamp(0., 1.)),
-		)));
+	let panel = navigation(client, sidebar_width, finish, hovering, left);
 
+	let arrival = crate::cloudlet::Arrival::new(true, move || {
+		client.snapshot.with(Option::is_none)
+			&& (client.connecting.get() || client.connected.get())
+			&& client.connection_error.with(Option::is_none)
+			&& client.alert.with(Option::is_none)
+	});
 	let content = destination(client, left_space, right_space);
 	let collaboration = inspector(client, right, right_slot, right_width);
 	view()
 		.size_full()
 		.font_family(settings::font_family)
+		.text_size(px(12.5))
+		.line_height(px(19.))
 		.text_color(|| rgb(settings::ink()))
 		.relative()
 		.overflow_hidden()
 		.on_mouse_move(panes::track_drag)
 		.child(backdrop())
-		.child(header(client, toggle))
 		.child(
-			view()
-				.flex_row()
-				.flex_1()
-				.min_h_0()
-				.relative()
-				.child(content)
-				.child(collaboration)
-				.child(when(move || right.get(), move || divider(Pane::Collaboration, right_width)))
-				.child(panel)
-				.child(when(
-					move || !expanded.get() && docked.get(),
-					move || divider(Pane::Navigation, sidebar_width),
-				)),
+			arrival.reveal(
+				view().flex_1().min_h_0().child(header(client, toggle)).child(
+					view()
+						.flex_row()
+						.flex_1()
+						.min_h_0()
+						.relative()
+						.child(content)
+						.child(collaboration)
+						.child(when(
+							move || right.get(),
+							move || divider(Pane::Collaboration, right_width),
+						))
+						.child(panel)
+						.child(when(
+							move || !expanded.get() && docked.get(),
+							move || divider(Pane::Navigation, sidebar_width),
+						)),
+				),
+			),
 		)
+		.child(arrival.feedback())
 		.child(settings_dialog(client))
 		.child(sidebar::search(client))
 }
@@ -397,6 +474,11 @@ fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) ->
 		))
 		.child(dynamic(move || {
 			let section = client.surface.get();
+			if section == Section::Chat
+				&& let Some(reader) = client.browser.reader(client)
+			{
+				return reader;
+			}
 			untracked(move || match section {
 				Section::Chat => chat(client, left_space, right_space).into_element(),
 				section => work::panel(client, section).into_element(),
@@ -439,7 +521,8 @@ fn inspector(
 							surface.bg(rgba(if dark() { 0xffffff09 } else { 0x38405109 }))
 						}
 					}))
-					.child(work::collaboration(client))
+					.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Collaboration)))
+					.child(work::inspector(client))
 			},
 		))
 }
@@ -468,13 +551,17 @@ fn backdrop() -> View {
 			}
 		}))
 		.child(view().absolute().inset_0().bg(|| {
-			let color = match settings::canvas() {
-				0x141a24 => 0x182130,
-				0xf6f7f9 | 0xf5f6f9 => 0xeef1f6,
-				color => color,
-			};
-			let alpha = if dark() { 0xb0 } else { 0x59 };
-			rgba(color << 8 | alpha)
+			let colors = settings::palette();
+			let tint = rgba(colors.shell_material);
+			match settings::window_material() {
+				Material::Thin => rgb(colors.canvas).blend(tint),
+				// NSGlassEffectView supplies the backdrop. Only tint the
+				// glass, keeping the reading plane and control ink separate.
+				Material::LiquidGlass if !dark() && !settings::clear_glass() => tint.alpha(0.57),
+				_ if dark() && colors.canvas == 0x141a24 => rgba(0x1b2231b0),
+				_ if dark() => tint.alpha(0.69),
+				_ => tint.alpha(0.35),
+			}
 		}))
 }
 
@@ -486,42 +573,49 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 	let panels = global::<Panels>();
 	let docked = computed(move || panels.get().show_bottom && !chat_expanded());
 	let clearance = signal(108_f32);
+	let progress_height = signal(0_f32);
+	let request_height = signal(0_f32);
 	let bottom = move || {
 		panes::dock_height(
 			nsh_core::element::window().height.0,
 			panels.get().bottom,
-			clearance.get(),
+			clearance.get()
+				+ if docked.get() { 0. } else { progress_height.get() }
+				+ request_height.get(),
 		)
 	};
-	let dock_height = extent(move || if docked.get() { bottom() + 16. } else { 0. });
+	let available = signal(0_f32);
+	let full = computed(move || docked.get() && dock_expanded());
+	let dock_size = move || {
+		if full.get() {
+			(available.get() - clearance.get() - request_height.get()).max(0.)
+		} else {
+			bottom()
+		}
+	};
+	let dock_height = extent(move || if docked.get() { dock_size() } else { 0. });
+	let column = move || {
+		view()
+			.min_w_0()
+			.mr(move || px(offset.get().max(0.)))
+			.ml(move || px((-offset.get()).max(0.)))
+	};
 	view()
 		.flex_1()
 		.min_w_0()
 		.min_h_0()
-		.child(tabs::panel(client))
-		.child(
-			view()
-				.flex_1()
-				.min_w_0()
-				.min_h_0()
-				.mr(move || px(offset.get().max(0.)))
-				.ml(move || px((-offset.get()).max(0.)))
-				.child(
-					when(move || empty.get(), move || composer::welcome(client))
-						.otherwise(move || timeline::panel(client)),
-				)
-				.child(
-					view()
-						.w_full()
-						.flex_none()
-						.on_layout(move |bounds: &Bounds<Points>| {
-							clearance.set(bounds.size.height.0)
-						})
-						.child(requests::panel(client))
-						.child(islands::progress(client))
-						.child(composer::panel(client)),
-				),
-		)
+		.overflow_hidden()
+		.bg(|| {
+			let colors = settings::palette();
+			match settings::window_material() {
+				Material::Thin if dark() && colors.canvas == 0x141a24 =>
+					rgba(colors.content_material),
+				Material::Thin if dark() => rgba(0xffffff06),
+				Material::Thin => rgba(colors.surface_overlay_material).alpha(0.69),
+				_ => rgba(colors.agent_chat_overlay).alpha(0.055),
+			}
+		})
+		.on_layout(move |bounds: &Bounds<Points>| available.set(bounds.size.height.0))
 		.child(
 			view()
 				.flex_none()
@@ -533,14 +627,60 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 					move || {
 						view()
 							.w_full()
-							.h(move || px(bottom()))
-							.mt(px(8.))
-							.rounded(px(16.))
-							.bg(|| rgba(if dark() { 0xffffff09 } else { 0x38405109 }))
+							.flex_none()
+							.h(move || px(dock_size()))
+							.pt(px(4.))
+							.pb(move || px(if full.get() { 0. } else { 4. }))
+							.on_mouse_up(|_: &MouseEvent| panes::focus(Some(Pane::Dock)))
 							.child(work::dock(client))
 					},
 				))
-				.child(divider(Pane::Dock, dock_height)),
+				.child(when(move || !full.get(), move || divider(Pane::Dock, dock_height))),
+		)
+		.child(
+			view()
+				.flex_1()
+				.min_h_0()
+				.overflow_hidden()
+				.on_mouse_up(|_: &MouseEvent| panes::focus(None))
+				.child(tabs::panel(client))
+				.child(
+					view().flex_1().min_h_0().overflow_hidden().child(
+						when(
+							move || empty.get(),
+							move || column().flex_1().child(composer::welcome(client)),
+						)
+						.otherwise(move || timeline::panel(client, offset)),
+					),
+				),
+		)
+		.child(
+			column()
+				.flex_none()
+				.on_mouse_up(|_: &MouseEvent| panes::focus(None))
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| request_height.set(b.size.height.0))
+						.child(requests::panel(client)),
+				)
+				.child(when(
+					move || !docked.get(),
+					move || {
+						view()
+							.flex_none()
+							.on_layout(move |b: &Bounds<Points>| {
+								progress_height.set(b.size.height.0)
+							})
+							.child(islands::progress(client))
+					},
+				))
+				.child(
+					view()
+						.flex_none()
+						.on_layout(move |b: &Bounds<Points>| clearance.set(b.size.height.0))
+						.child(composer::panel(client)),
+				),
 		)
 }
 
@@ -562,7 +702,7 @@ fn tile(name: &'static str, label: &'static str, click: impl Fn() + 'static) -> 
 		.ease_out()
 		.hover(|v| v.bg(rgba(0x8897ad35)))
 		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
-		.child(dynamic(move || icon(name, size, settings::muted())))
+		.child(dynamic(move || icon(name, size, settings::muted)))
 		.on_press(click)
 }
 
@@ -581,6 +721,9 @@ fn group() -> View {
 }
 
 pub(crate) fn toggle_collaboration(client: Client) {
+	if !global::<Panels>().get_untracked().show_right {
+		work::reset_inspector();
+	}
 	client.section.set(Section::Chat);
 	global::<Panels>().update(|p| {
 		p.expanded = false;
@@ -588,10 +731,36 @@ pub(crate) fn toggle_collaboration(client: Client) {
 	})
 }
 
+pub(crate) fn dock_expanded() -> bool {
+	global::<Panels>().get().dock_expanded
+}
+pub(crate) fn expand_dock() {
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_bottom = true;
+		p.dock_expanded = !p.dock_expanded;
+	})
+}
+pub(crate) fn show_graph(client: Client) {
+	client.section.set(Section::Chat);
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_bottom = true;
+		p.dock_expanded = true;
+	});
+}
+
+pub(crate) fn examine_graph() {
+	global::<Panels>().update(|p| {
+		p.expanded = false;
+		p.show_right = true;
+	})
+}
 pub(crate) fn toggle_dock(client: Client) {
 	client.section.set(Section::Chat);
 	global::<Panels>().update(|p| {
 		p.expanded = false;
+		p.dock_expanded = false;
 		p.show_bottom = !p.show_bottom
 	})
 }

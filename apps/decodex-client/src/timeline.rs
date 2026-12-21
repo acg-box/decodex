@@ -1,5 +1,9 @@
 //! Virtualized reading plane. NSH owns end following, row measurement and text selection.
-mod cloudlet;
+mod activity;
+mod archive;
+mod delivery;
+use crate::cloudlet;
+pub(crate) use archive::archived;
 mod find;
 mod math;
 mod mermaid;
@@ -8,8 +12,9 @@ mod model;
 mod pacing;
 mod pages;
 mod process;
+mod rail;
 mod reveal;
-pub(crate) use pages::{Mode, receive};
+pub(crate) use pages::{Mode, completed_answer, latest_discussion, receive};
 mod rich_text;
 mod transition;
 
@@ -20,7 +25,7 @@ use nsh_core::prelude::{
 	AccessibilityRole, Accessible, ClipboardWrite, Element, FluentBuilder, FontWeight, Interactive,
 	IntoElement, ListLayout, Memo, ParentElement, ReadSignal, ScrollEvent, Scrollable, Signal,
 	Styled, Text, View, computed, dynamic, each, element_ref, list, px, relative, rgb, rgba,
-	set_clipboard_text, set_interval, set_timeout, signal, spawn, text, untracked, view, when,
+	set_clipboard_text, set_timeout, signal, spawn, text, untracked, view, when,
 };
 
 use crate::{
@@ -43,7 +48,7 @@ fn motion_ms() -> f32 {
 }
 
 fn caption(label: impl Into<String>) -> Text {
-	text(label.into()).text_size(px(11.)).line_height(px(16.)).text_color(rgb(muted()))
+	text(label.into()).text_size(px(11.)).line_height(px(16.)).text_color(|| rgb(muted()))
 }
 
 fn control(label: &str) -> View {
@@ -75,7 +80,7 @@ fn action(label: &'static str) -> View {
 		.tooltip(view().px(px(8.)).py(px(5.)).child(text(label).text_size(px(12.))))
 }
 
-pub(crate) fn panel(client: Client) -> impl IntoElement {
+pub(crate) fn panel(client: Client, offset: Memo<f32>) -> impl IntoElement {
 	// Disclosure state, selections and tool detail reads belong to an exact source.
 	let owner = computed(move || {
 		let selected = client.selected.get();
@@ -94,7 +99,7 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 	view().flex_1().min_h_0().min_w_0().child(dynamic(move || {
 		let (selected, ..) = owner.get();
 		let key = selected.clone().unwrap_or_default();
-		untracked(move || conversation(client, selected).key(key))
+		untracked(move || conversation(client, selected, offset, None).key(key))
 	}))
 }
 
@@ -129,62 +134,7 @@ fn projected(
 	})
 }
 
-fn status(
-	client: Client,
-	saved: Memo<Rc<Saved>>,
-	source: Memo<Current>,
-) -> Memo<Option<(&'static str, Option<i64>)>> {
-	computed(move || {
-		let (thread, dispatch, active) = source.get()?;
-		match dispatch {
-			AgentDispatchStateDto::Dispatching => Some(("Sending…", None)),
-			AgentDispatchStateDto::Unknown =>
-				Some(("Delivery is unconfirmed. Check the conversation before resending.", None)),
-			AgentDispatchStateDto::Running => {
-				if let (Some(thread), Some(turn)) = (thread, active.clone())
-					&& saved.with(|saved| saved.closed.contains(&Turn { thread, turn }))
-				{
-					return None;
-				}
-				let buffering = client.timeline.with(|pages| {
-					pages.last().is_some_and(|page| page.safety_buffering_turn_id.is_some())
-				});
-				let start = client.timeline.with(|pages| {
-					let turn = active.as_deref()?;
-					pages.iter().rev().find_map(|page| {
-						page.entries.iter().rev().find_map(|entry| match &entry.content {
-							decodex_protocol::AgentTimelineContent::TurnBoundary {
-								turn_id,
-								started_at_micros: Some(t),
-								..
-							} if turn_id == turn
-								&& *t > 0
-								&& page
-									.source_threads
-									.get(&entry.position)
-									.is_none_or(|thread| thread == &page.thread_id) =>
-								Some(*t),
-							_ => None,
-						})
-					})
-				});
-				Some((if buffering { "Checking the response…" } else { "Working" }, start))
-			},
-			AgentDispatchStateDto::Idle => None,
-		}
-	})
-}
-
-fn conversation(client: Client, selected: Option<String>) -> View {
-	let older = signal(None);
-	let history = pages::local_history(client, older);
-	let saved = computed(move || {
-		Rc::new(Saved::read(
-			&client.timeline.get(),
-			history.get().as_deref(),
-			voice::active_session(client).as_deref(),
-		))
-	});
+fn reading_source(client: Client, selected: Option<String>) -> (Memo<Current>, Memo<String>) {
 	let source = computed(move || {
 		let snapshot = client.snapshot.get()?;
 		let work = snapshot.work_items.iter().find(|work| Some(&work.id) == selected.as_ref())?;
@@ -197,15 +147,63 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 			.or_else(|| source.get().and_then(|(thread, _, _)| thread))
 			.unwrap_or_default()
 	});
+	(source, thread)
+}
+
+fn jump_to_latest(offset: Memo<f32>, target: nsh_core::prelude::ElementRef) -> View {
+	control("Jump to latest message")
+		.translate_x(move || px(-offset.get() / 2.))
+		.absolute()
+		.self_center()
+		.bottom(px(8.))
+		.size(px(30.))
+		.rounded_full()
+		.shadow_sm()
+		.bg(rgba(if crate::dark() { 0x343944f6 } else { 0xfffffff6 }))
+		.border(px(0.5))
+		.border_color(rgba(0x8090ab44))
+		.on_press(move || target.scroll_to_end(!crate::settings::reduced_motion()))
+		.child(icon("arrow-down", 14., ink))
+}
+
+fn conversation(
+	client: Client,
+	selected: Option<String>,
+	offset: Memo<f32>,
+	archive: Option<archive::Reader>,
+) -> View {
+	let older = signal(None);
+	let history = pages::local_history(client, older);
+	let saved = computed(move || {
+		Rc::new(Saved::read(
+			&client.timeline.get(),
+			history.get().as_deref(),
+			voice::active_session(client).as_deref(),
+		))
+	});
+	let (source, thread) = reading_source(client, selected);
 	let rows = projected(client, saved, source, thread);
-	let busy = status(client, saved, source);
+	let busy = activity::status(client, saved, source);
 	let track = Track::new(rows, busy, source);
 	let expanded = signal(HashSet::<Key>::new());
 	let speech = computed(move || voice::captions(client));
-	let tail = computed(move || busy.get().is_some() || speech.with(|lines| !lines.is_empty()));
+	let receipts = delivery::Delivery::new(client, archive.is_some());
+	let tail = computed(move || {
+		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing()
+	});
 	let target = element_ref();
 	let selected_hit = find::selected(client, rows, expanded, target);
 	let away = signal(false);
+	let visible = signal(None);
+	let arrival = cloudlet::Arrival::new(false, move || {
+		client.selected.with(Option::is_some)
+			&& client.history.with(Option::is_none)
+			&& client.timeline.with(|pages| pages.is_empty())
+			&& rows.with(Vec::is_empty)
+			&& !tail.get()
+			&& !voice::live(client)
+			&& client.connection_error.with(Option::is_none)
+	});
 	let transcript = list(
 		move || rows.with(Vec::len) + usize::from(tail.get()),
 		move |at| {
@@ -237,6 +235,7 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 							.items_center()
 							.child(captions(speech))
 							.child(dynamic(move || busy.get().map(working)))
+							.child(receipts.panel(client))
 					},
 				))
 		},
@@ -255,6 +254,9 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 	.key_at(move |index| {
 		rows.with(|items| items.get(index).map_or(Key::LiveStatus, |item| item.key.clone()))
 	})
+	.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
+		visible.set(items.viewable)
+	})
 	.on_scroll(move |scroll: &ScrollEvent| {
 		away.set(scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0 > 60.);
 	})
@@ -264,7 +266,7 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 		{
 			view().items_center().child(button)
 		} else {
-			header(client, &saved.get())
+			header(client, &saved.get(), archive)
 		}
 	}));
 	view()
@@ -272,25 +274,24 @@ fn conversation(client: Client, selected: Option<String>) -> View {
 		.min_h_0()
 		.min_w_0()
 		.relative()
-		.child(transcript)
+		.child(
+			arrival.reveal(
+				view()
+					.flex_1()
+					.min_h_0()
+					.min_w_0()
+					.mr(move || px(offset.get().max(0.)))
+					.ml(move || px((-offset.get()).max(0.)))
+					.child(transcript),
+			),
+		)
+		.child(arrival.feedback())
+		.child(rail::navigation(rows, visible, busy, target))
 		.child(when(
 			move || rows.with(Vec::is_empty) && !tail.get() && !voice::live(client),
 			move || dynamic(move || empty(client)),
 		))
-		.child(when(away, move || {
-			control("Jump to latest message")
-				.absolute()
-				.self_center()
-				.bottom(px(8.))
-				.size(px(30.))
-				.rounded_full()
-				.shadow_sm()
-				.bg(rgba(if crate::dark() { 0x343944f6 } else { 0xfffffff6 }))
-				.border(px(0.5))
-				.border_color(rgba(0x8090ab44))
-				.on_press(move || target.scroll_to_end(!crate::settings::reduced_motion()))
-				.child(icon("arrow-down", 14., ink()))
-		}))
+		.child(when(away, move || jump_to_latest(offset, target)))
 }
 
 fn empty(client: Client) -> View {
@@ -303,11 +304,10 @@ fn empty(client: Client) -> View {
 						.px(px(10.))
 						.h(px(26.))
 						.on_press(move || client.refresh())
-						.child(text("Try again").text_size(px(12.)).text_color(rgb(ink()))),
+						.child(text("Try again").text_size(px(12.)).text_color(|| rgb(ink()))),
 				);
 			},
-			(None, _) if client.timeline.with(|pages| pages.is_empty()) =>
-				return area.child(caption("Loading conversation…")),
+			(None, _) if client.timeline.with(|pages| pages.is_empty()) => return area,
 			_ => {},
 		}
 		let personal = client.snapshot.with(|snapshot| {
@@ -317,13 +317,13 @@ fn empty(client: Client) -> View {
 			text(if personal { "What’s next?" } else { "What would you like to do?" })
 				.font_weight(FontWeight::SEMIBOLD)
 				.text_size(px(20.))
-				.text_color(rgb(ink())),
+				.text_color(|| rgb(ink())),
 		);
 	}
 	area
 }
 
-fn header(client: Client, saved: &Saved) -> View {
+fn header(client: Client, saved: &Saved, archive: Option<archive::Reader>) -> View {
 	let row = view().items_center();
 	if let Some(cursor) = saved.cursor.clone() {
 		row.child(
@@ -331,8 +331,14 @@ fn header(client: Client, saved: &Saved) -> View {
 				.h(px(28.))
 				.px(px(10.))
 				.gap(px(6.))
-				.on_press(move || client.older(&cursor))
-				.child(icon("restore", 12., muted()))
+				.on_press(move || {
+					if let Some(archive) = archive {
+						archive.fetch(Some(cursor.clone()))
+					} else {
+						client.older(&cursor)
+					}
+				})
+				.child(icon("restore", 12., muted))
 				.child(caption("Show earlier messages")),
 		)
 	} else if matches!(client.timeline_mode.get(), Mode::Summary(_)) {
@@ -374,44 +380,26 @@ fn captions(lines: Memo<Vec<Caption>>) -> impl IntoElement {
 					})
 					.text_size(px(12.5))
 					.line_height(px(20.))
-					.text_color(rgb(ink())),
+					.text_color(|| rgb(ink())),
 				)
 		},
 	)
 }
 
-fn working((status, started): (&'static str, Option<i64>)) -> View {
+fn working(status: activity::Status) -> View {
 	view()
 		.test_id("pixel-work-status")
 		.role(AccessibilityRole::Status)
-		.label(status)
+		.label(status.label)
 		.w_full()
 		.max_w(px(880.))
-		.min_h(px(24.))
+		.h(|| px(crate::settings::control_size(24.)))
 		.mt(px(4.))
 		.gap(px(5.))
 		.flex_row()
 		.items_center()
-		.child(cloudlet::indicator())
-		.child(cloudlet::label(status))
-		.when_some(started, |row, started| {
-			let elapsed = move || {
-				let now = std::time::SystemTime::now()
-					.duration_since(std::time::UNIX_EPOCH)
-					.unwrap_or_default();
-				let seconds = now.saturating_sub(Duration::from_micros(started as u64)).as_secs();
-				metrics::duration(seconds.saturating_mul(1000))
-			};
-			let value = signal(elapsed());
-			set_interval(Duration::from_secs(1), move || value.set(elapsed()));
-			row.child(
-				text(move || value.get())
-					.tabular_nums()
-					.text_size(px(12.))
-					.line_height(px(18.))
-					.text_color(rgb(muted())),
-			)
-		})
+		.child(cloudlet::indicator(status.action, status.pose, status.started, 18.))
+		.child(cloudlet::label(status.label, status.started, status.sweeps()))
 }
 
 fn reading_row(
@@ -467,6 +455,25 @@ fn message(
 		.child(message_body(client, item, expanded, track))
 }
 
+fn attachments(item: Memo<Rc<Item>>) -> impl IntoElement {
+	let attachments = computed(move || item.with(|i| i.attachments.clone()));
+	dynamic(move || {
+		attachments
+			.get()
+			.into_iter()
+			.map(|name| {
+				view()
+					.flex_row()
+					.items_center()
+					.gap(px(6.))
+					.min_h(px(24.))
+					.child(icon("document", 13., muted))
+					.child(caption(name))
+			})
+			.collect::<Vec<_>>()
+	})
+}
+
 fn message_body(
 	client: Client,
 	item: Memo<Rc<Item>>,
@@ -474,6 +481,12 @@ fn message_body(
 	track: Track,
 ) -> View {
 	let initial = item.get_untracked();
+	if let Key::Scheduled(turn) = &initial.key {
+		return crate::work::schedule_marker(client, &turn.thread, &turn.turn);
+	}
+	if let Key::Unsent(id) = initial.key {
+		return delivery::refused(client, id, item);
+	}
 	if initial.voice.is_some() {
 		return view().child(dynamic(move || {
 			let call = item.get().voice.clone()?;
@@ -487,14 +500,8 @@ fn message_body(
 		}));
 	}
 	let user = matches!(initial.kind, Kind::User | Kind::Task);
-	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| {
-		v.self_end()
-			.max_w(px(520.))
-			.px(px(14.))
-			.py(px(7.))
-			.rounded(px(14.))
-			.bg(move || rgba(if crate::dark() { 0x3a4452ff } else { 0xdbdfe6ff }))
-	});
+	let error = initial.kind == Kind::Error;
+	let mut body = view().min_w_0().gap(px(4.)).when(user, |v| delivery::surface(v.self_end()));
 	if initial.kind == Kind::Task {
 		body = body.child(caption("Task input"));
 	} else if initial.kind == Kind::Plan {
@@ -506,28 +513,13 @@ fn message_body(
 	} else if !initial.label.is_empty() && initial.kind != Kind::Tool {
 		body = body.child(caption(&initial.label));
 	}
-	let attachments = computed(move || item.with(|i| i.attachments.clone()));
-	body = body.child(dynamic(move || {
-		attachments
-			.get()
-			.into_iter()
-			.map(|name| {
-				view()
-					.flex_row()
-					.items_center()
-					.gap(px(6.))
-					.min_h(px(24.))
-					.child(icon("document", 13., muted()))
-					.child(caption(name))
-			})
-			.collect::<Vec<_>>()
-	}));
+	body = body.child(attachments(item));
 	body = match initial.kind {
 		Kind::User | Kind::Task => body.selectable(true).child(
 			text(move || item.with(|i| i.text.clone()))
 				.text_size(px(12.5))
 				.line_height(px(20.))
-				.text_color(rgb(ink())),
+				.text_color(|| rgb(ink())),
 		),
 		Kind::Answer | Kind::Plan | Kind::Reasoning | Kind::Comment =>
 			body.pt(px(2.)).child(reveal::reply(item, client, track)),
@@ -536,9 +528,14 @@ fn message_body(
 			text(move || item.with(|i| i.text.clone()))
 				.text_size(px(12.))
 				.line_height(px(18.))
-				.text_color(rgb(if initial.kind == Kind::Error { warning() } else { muted() })),
+				.text_color(move || rgb(if error { warning() } else { muted() })),
 		),
 	};
+	if let Key::Local(id) = initial.key
+		&& matches!(initial.kind, Kind::Notice | Kind::Error)
+	{
+		body = body.child(crate::requests::recovery(client, id));
+	}
 	if initial.kind == Kind::Answer {
 		let metrics = computed(move || item.with(|item| item.metrics.clone()));
 		body = body.child(dynamic(move || {
@@ -581,7 +578,10 @@ fn message_body(
 					.rounded(px(8.))
 					.on_press(move || voice::read(client, &item.get_untracked().text))
 					.child(
-						text(label).text_size(px(12.5)).line_height(px(19.)).text_color(rgb(ink())),
+						text(label)
+							.text_size(px(12.5))
+							.line_height(px(19.))
+							.text_color(|| rgb(ink())),
 					)
 			},
 		));
@@ -612,9 +612,9 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 		})
 		.child(dynamic(move || {
 			if copied.get() {
-				icon("confirm", 14., crate::settings::accent())
+				icon("confirm", 14., crate::settings::accent)
 			} else {
-				icon("copy", 14., muted())
+				icon("copy", 14., muted)
 			}
 		}));
 	let ask = when(
@@ -627,7 +627,7 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 						client.ask_in_side_chat(item.with_untracked(|i| i.text.clone()));
 					}
 				})
-				.child(icon("ask-side-chat", 16., muted()))
+				.child(icon("ask-side-chat", 16., muted))
 		},
 	);
 	view()

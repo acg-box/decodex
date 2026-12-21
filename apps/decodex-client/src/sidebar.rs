@@ -16,11 +16,11 @@ use std::{
 use crate::motion::scroll;
 use decodex_protocol::{ClientProfile, EntityId, NativeThreadCandidate, ProjectDto};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Bounds, Cursor, Element, ElementRef,
-	FluentBuilder, FontWeight, Interactive, IntoElement, Memo, Owner, Painter, ParentElement,
-	Points, RevealOptions, Rgba, ScrollAlignment, Signal, Styled, Text, View, canvas, computed,
-	deg, dynamic, effect, element_ref, px, request_animation_frame, rgb, rgba, set_interval,
-	signal, text, view,
+	AccessibilityRole, AccessibilityState, Accessible, AnyElement, Bounds, Cursor, Element,
+	ElementRef, FluentBuilder, FontWeight, Interactive, IntoElement, Memo, Owner, Painter,
+	ParentElement, Points, RevealOptions, Rgba, ScrollAlignment, Signal, Styled, Text, View,
+	canvas, computed, deg, dynamic, effect, element_ref, px, request_animation_frame, rgb, rgba,
+	set_interval, signal, text, view,
 };
 
 use crate::{
@@ -29,18 +29,43 @@ use crate::{
 };
 use catalog::{Browser, Origin};
 use model::Chat;
+pub(crate) fn age(micros: i64) -> String {
+	model::relative_time(micros, model::now())
+}
 use rail::{Disclosure, RowActions};
 pub(crate) use search::search;
 
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserState {
+	archive: Signal<Option<catalog::Archived>>,
 	selection: Signal<Option<Browser>>,
 	reveal_project: Signal<Option<String>>,
 }
 
 impl BrowserState {
+	pub(crate) fn dismiss_archive(self) -> bool {
+		let current = self.archive.with_untracked(Option::is_some);
+		if current {
+			self.archive.set(None);
+		}
+		current
+	}
+
+	pub(crate) fn reader(self, client: Client) -> Option<AnyElement> {
+		let (chat, data) = self.archive.get()?;
+		Some(nsh_core::prelude::untracked(|| catalog::read(client, chat, data).into_element()))
+	}
+
+	pub(crate) fn reading(self) -> bool {
+		self.archive.with(Option::is_some)
+	}
+
+	pub(crate) fn is_browsing(self) -> bool {
+		self.selection.with(Option::is_some)
+	}
+
 	pub(crate) fn new() -> Self {
-		Self { selection: signal(None), reveal_project: signal(None) }
+		Self { archive: signal(None), selection: signal(None), reveal_project: signal(None) }
 	}
 }
 
@@ -60,6 +85,10 @@ pub(crate) fn adopt(client: Client, agent: String) {
 	client.browser.selection.set(Some(Browser::List(Origin::Agent(agent))));
 }
 
+pub(crate) fn native_browser(client: Client) {
+	client.search.set(false);
+	client.browser.selection.set(Some(Browser::List(Origin::Native)));
+}
 pub(crate) fn archive(client: Client) {
 	client.search.set(false);
 	client.browser.selection.set(Some(Browser::List(Origin::Archive)));
@@ -136,7 +165,7 @@ fn tip(label: impl Into<String>) -> View {
 		text(label.into())
 			.font_family(settings::font_family)
 			.text_size(px(12.))
-			.text_color(rgb(ink()))
+			.text_color(|| rgb(ink()))
 			.number_of_lines(6),
 	)
 }
@@ -151,7 +180,7 @@ fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) 
 		.flex_row()
 		.items_center()
 		.w_full()
-		.h(px(28.))
+		.h(|| px(settings::control_size(28.)))
 		.flex_none()
 		.rounded(px(5.))
 		.overflow_hidden()
@@ -202,7 +231,7 @@ fn utility(
 			"Archived" => "archive-browser",
 			_ => "navigation-utility",
 		})
-		.child(slot().child(icon(glyph, 16., muted())))
+		.child(slot().child(icon(glyph, 16., muted)))
 		.tooltip(tip(description))
 		.child(
 			label(title, if search { muted() } else { ink() })
@@ -216,7 +245,7 @@ fn utility(
 fn caption(value: impl Into<String>) -> Text {
 	text(value.into())
 		.font_family(settings::font_family)
-		.text_color(rgb(muted()))
+		.text_color(|| rgb(muted()))
 		.text_size(px(10.5))
 		.line_height(px(14.))
 		.truncate()

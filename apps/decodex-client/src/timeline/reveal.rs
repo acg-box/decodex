@@ -2,13 +2,9 @@
 //! reveal, so a line wrap or an expanded tool can never move it by a full row at once.
 use std::{rc::Rc, time::Instant};
 
-use nsh_core::{
-	element::{LayoutCurve, LayoutTransition},
-	prelude::{
-		Bounds, Element, Interactive, IntoElement, Memo, ParentElement, Points, Signal, Styled,
-		View, auto, cleanup, computed, effect, element_ref, next_frame, px, signal, spawn, stored,
-		view, when,
-	},
+use nsh_core::prelude::{
+	Bounds, Interactive, Memo, ParentElement, Points, Signal, Styled, View, auto, cleanup,
+	computed, effect, next_frame, px, signal, spawn, stored, view,
 };
 
 use super::{
@@ -18,45 +14,7 @@ use super::{
 };
 use crate::{motion, settings::reduced_motion};
 
-pub(super) fn disclosure(
-	open: Memo<bool>,
-	closing: Option<Memo<f32>>,
-	body: impl Fn() -> View + 'static,
-) -> View {
-	let fraction = motion::extent(move || if open.get() { 1. } else { 0. }, 200.);
-	let visible = move || fraction.get().max(closing.map_or(0., |phase| 1. - phase.get()));
-	let mounted = computed(move || open.get() || visible() > 0.);
-	let region = element_ref();
-	let previous = stored(fraction.get_untracked());
-	effect(move || {
-		let current = fraction.get();
-		if current > previous.replace(current) {
-			// A scoped reveal tells the list to hold the clicked header, even
-			// at the end. The measured clip already interpolates each frame.
-			region.animate_layout(LayoutTransition::new(LayoutCurve::Linear, 0.));
-		}
-	});
-	clip(visible, when(mounted, body)).element_ref(&region)
-}
-
-pub(super) fn clip(fraction: impl Fn() -> f32 + Copy + 'static, body: impl IntoElement) -> View {
-	let natural = signal(0_f32);
-	view()
-		.w_full()
-		.min_w_0()
-		.flex_none()
-		.overflow_hidden()
-		.h(move || if fraction() >= 1. { auto() } else { px(natural.get() * fraction()).into() })
-		.opacity(fraction)
-		.child(
-			view()
-				.w_full()
-				.min_w_0()
-				.flex_none()
-				.on_layout(move |bounds: &Bounds<Points>| natural.set(bounds.size.height.0))
-				.child(body),
-		)
-}
+pub(super) use crate::motion::{clip, disclosure};
 
 #[derive(Clone, Copy)]
 pub(super) enum Start {

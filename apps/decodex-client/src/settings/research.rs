@@ -83,7 +83,7 @@ pub(super) fn panel() -> AnyElement {
 			|s| format!("Version {s}"),
 		);
 		let mut body = view()
-			.child(header("Decodex Pro Research", status, expanded, entry))
+			.child(header("Decodex Pro Research", status, installed, expanded, entry))
 			.child(request.feedback());
 		if !expanded.get() {
 			return body;

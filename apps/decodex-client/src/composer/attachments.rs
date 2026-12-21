@@ -247,8 +247,8 @@ fn chip(
 			}
 		})
 		.children(preview.map(|src| image(src).size(px(20.)).rounded(px(4.)).flex_none()))
-		.child(text(label).text_color(rgb(ink())).text_size(px(11.)).flex_shrink(1.).truncate())
-		.child(text("×").text_color(rgb(muted())).text_size(px(12.)).flex_none())
+		.child(text(label).text_color(|| rgb(ink())).text_size(px(11.)).flex_shrink(1.).truncate())
+		.child(text("×").text_color(|| rgb(muted())).text_size(px(12.)).flex_none())
 }
 
 pub(super) fn chips(client: Client) -> impl IntoElement {
@@ -293,7 +293,7 @@ pub(super) fn chips(client: Client) -> impl IntoElement {
 }
 
 fn note(label: impl Into<String>) -> Text {
-	text(label.into()).text_size(px(11.)).line_height(px(16.)).text_color(rgb(muted()))
+	text(label.into()).text_size(px(11.)).line_height(px(16.)).text_color(|| rgb(muted()))
 }
 
 fn search(label: &'static str, query: Signal<String>) -> Input {
@@ -309,7 +309,7 @@ fn search(label: &'static str, query: Signal<String>) -> Input {
 		.rounded(px(6.))
 		.bg(rgba(tint()))
 		.text_size(px(12.5))
-		.text_color(rgb(ink()))
+		.text_color(|| rgb(ink()))
 }
 
 fn option(
@@ -326,7 +326,7 @@ fn option(
 		.py(px(5.))
 		.rounded(px(6.))
 		.on_press(select)
-		.child(text(title).text_size(px(12.)).text_color(rgb(ink())).truncate())
+		.child(text(title).text_size(px(12.)).text_color(|| rgb(ink())).truncate())
 		.children(description.map(|value| note(value).number_of_lines(3)))
 		.child(note(detail))
 }

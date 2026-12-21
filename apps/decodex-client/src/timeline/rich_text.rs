@@ -204,18 +204,21 @@ fn typography() -> TextViewParts {
 		})
 		.part(Part::Code, |s| {
 			s.font_family(crate::settings::code_font_family())
-				.text_size(px(crate::settings::code_font_size()))
+				.text_size(px(12.5))
 				.bg(rgba((muted() << 8) | ((255_f32 * 0.1) as u32)))
 		})
 		.part(Part::CodeBlock, |s| {
 			s.rounded(px(9.))
 				.border_color(rgba((muted() << 8) | ((255_f32 * 0.19) as u32)))
 				.bg(AdaptiveColor::rgb(0xf0f2f6, 0x181e29))
-				.text_size(px(crate::settings::code_font_size()))
-				.line_height(px((crate::settings::code_font_size() * 1.5).max(20.)))
 		})
 		.part(Part::CodeBlockCode, |s| {
-			s.font_family(crate::settings::code_font_family()).px(px(12.)).py(px(10.))
+			let size = crate::settings::code_block_size();
+			s.font_family(crate::settings::code_font_family())
+				.text_size(px(size))
+				.line_height(px(size * 20. / 12.5))
+				.px(px(12.))
+				.py(px(10.))
 		})
 		.part(Part::TableCell, |s| {
 			s.px(px(9.))

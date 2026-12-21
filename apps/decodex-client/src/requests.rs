@@ -2,6 +2,8 @@
 mod approvals;
 mod forms;
 mod history;
+mod recovery;
+pub(crate) use recovery::recovery;
 #[cfg(test)] mod tests;
 mod timeout;
 
@@ -92,7 +94,10 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 
 	dynamic(move || {
 		let Some(target) = pending.get() else {
-			return question.get().map_or_else(view, |question| question.render(client, drafts));
+			return question.get().map_or_else(
+				|| view().child(recovery::paused(client)),
+				|question| question.render(client, drafts),
+			);
 		};
 		let event = target.event.id;
 		let Some((_, details)) = client.request.get().filter(|(id, _)| *id == event) else {
@@ -238,7 +243,7 @@ fn surface(content: impl IntoElement) -> View {
 }
 
 fn copy(value: impl Into<String>) -> Text {
-	text(value.into()).text_size(px(13.)).line_height(px(19.)).text_color(rgb(ink()))
+	text(value.into()).text_size(px(13.)).line_height(px(19.)).text_color(|| rgb(ink()))
 }
 
 fn heading(value: impl Into<String>) -> Text {
@@ -246,7 +251,7 @@ fn heading(value: impl Into<String>) -> Text {
 }
 
 fn note(value: impl Into<String>) -> Text {
-	copy(value).text_size(px(12.)).text_color(rgb(if crate::dark() { 0xc4bdca } else { 0x686372 }))
+	copy(value).text_size(px(12.)).text_color(|| rgb(crate::settings::muted()))
 }
 
 fn control(label: impl Into<String>, press: impl Fn() + 'static) -> ButtonElement {
@@ -277,7 +282,7 @@ fn field(title: &str, answer: Signal<String>, secret: bool) -> Input {
 		.h(px(32.))
 		.px(px(8.))
 		.text_size(px(13.))
-		.text_color(rgb(ink()))
+		.text_color(|| rgb(ink()))
 		.rounded(px(7.))
 		.bg(rgba(tint()))
 }

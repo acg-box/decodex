@@ -25,8 +25,10 @@ pub(super) struct Panels {
 	pub bottom: f32,
 	pub show_right: bool,
 	pub show_bottom: bool,
+	pub dock_expanded: bool,
 	pub expanded: bool,
 	pub dragging: Option<Pane>,
+	pub focused: Option<Pane>,
 }
 
 impl Default for Panels {
@@ -41,8 +43,10 @@ impl Default for Panels {
 			bottom: ((saved >> 16) as f32).clamp(320., 640.),
 			show_right: false,
 			show_bottom: false,
+			dock_expanded: false,
 			expanded: false,
 			dragging: None,
+			focused: None,
 		}
 	}
 }
@@ -65,14 +69,78 @@ impl Panels {
 		if self.dragging.is_some() { 0. } else { motion() }
 	}
 
-	fn resize(&mut self, x: f32, y: f32, w: f32, h: f32) {
+	fn resize(&mut self, x: f32, y: f32, w: f32, _h: f32) {
 		match self.dragging {
 			Some(Pane::Navigation) => self.left = (x - 4.).clamp(160., 480.),
 			Some(Pane::Collaboration) => self.right = (w - x - 4.).clamp(160., 480.),
-			Some(Pane::Dock) => self.bottom = (h - y - 12.).clamp(120., 640.),
+			Some(Pane::Dock) => self.bottom = (y - 40.).clamp(120., 640.),
 			None => {},
 		}
 	}
+}
+
+pub(super) fn focus(pane: Option<Pane>) {
+	let panels = global::<Panels>();
+	if panels.get_untracked().focused != pane {
+		panels.update(|p| p.focused = pane);
+	}
+}
+
+fn adjust(p: &mut Panels, left: bool, all: bool, delta: f32, defaults: Panels) {
+	let applies = |pane| all || p.focused == Some(pane);
+	let value =
+		|old: f32, reset, min, max| if delta == 0. { reset } else { (old + delta).clamp(min, max) };
+	if !p.expanded && left && applies(Pane::Navigation) {
+		p.left = value(p.left, defaults.left, 160., 480.);
+	}
+	if !p.expanded && p.show_right && applies(Pane::Collaboration) {
+		p.right = value(p.right, defaults.right, 160., 480.);
+	}
+	if !p.expanded && p.show_bottom && !p.dock_expanded && applies(Pane::Dock) {
+		p.bottom = value(p.bottom, defaults.bottom, 120., 640.);
+	}
+}
+
+pub(super) fn bind(client: crate::Client) {
+	use nsh_core::{
+		keymap::When,
+		prelude::{KeyOptions, effect, on_key_with},
+	};
+	let active = move || {
+		client.section.get() == crate::Section::Chat && !client.search.get() && client.visible.get()
+	};
+	effect(move || {
+		if !active() {
+			return;
+		}
+		let options = || KeyOptions { when: When::Always, ..Default::default() };
+		on_key_with(&settings::shortcut("shift+escape"), options(), move |_| {
+			let state = global::<Panels>().get_untracked();
+			if state.dock_expanded
+				|| (!state.expanded && state.show_bottom && state.focused == Some(Pane::Dock))
+			{
+				super::expand_dock();
+			} else {
+				super::toggle_chat_expansion(client);
+			}
+		});
+		for (binding, all, delta) in [
+			("ctrl+alt+-", false, -24.),
+			("ctrl+alt+=", false, 24.),
+			("ctrl+alt+0", false, 0.),
+			("ctrl+alt+shift+-", true, -24.),
+			("ctrl+alt+shift+=", true, 24.),
+			("ctrl+alt+shift+0", true, 0.),
+		] {
+			let mut key = options();
+			key.repeat = delta != 0.;
+			on_key_with(&settings::shortcut(binding), key, move |_| {
+				let defaults = Panels::default();
+				let left = !client.collapsed.get_untracked();
+				global::<Panels>().update(|p| adjust(p, left, all, delta, defaults));
+			});
+		}
+	});
 }
 
 pub(super) fn track_drag(event: &MouseEvent) {
@@ -108,6 +176,7 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 		.justify_center()
 		.focusable(true)
 		.on_key_down(move |event: &KeyEvent| {
+			focus(Some(pane));
 			let delta = match (horizontal, event.key.as_str()) {
 				(false, "ArrowRight") | (true, "ArrowDown") => 16.,
 				(false, "ArrowLeft") | (true, "ArrowUp") => -16.,
@@ -116,7 +185,7 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 			panels.update(|p| match pane {
 				Pane::Navigation => p.left = (p.left + delta).clamp(160., 480.),
 				Pane::Collaboration => p.right = (p.right - delta).clamp(160., 480.),
-				Pane::Dock => p.bottom = (p.bottom - delta).clamp(120., 640.),
+				Pane::Dock => p.bottom = (p.bottom + delta).clamp(120., 640.),
 			});
 		})
 		.transition_colors()
@@ -125,12 +194,13 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 		.focus_visible(|v| v.bg(rgba(0x719bdf60)))
 		.child(
 			view()
-				.w(px(if horizontal { 28. } else { 2. }))
-				.h(px(if horizontal { 2. } else { 28. }))
+				.w(px(if horizontal { 32. } else { 2. }))
+				.h(px(if horizontal { 3. } else { 28. }))
 				.rounded_full()
 				.bg(rgba(0x80889824)),
 		)
 		.on_press_down(move |e: &PressEvent| {
+			focus(Some(pane));
 			if e.clicks == 2 {
 				let defaults = Panels::default();
 				panels.update(|p| match pane {
@@ -147,7 +217,7 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 		Pane::Navigation => v.top(px(8.)).bottom(px(8.)).w(px(8.)).left(move || px(visible.get())),
 		Pane::Collaboration =>
 			v.top(px(8.)).bottom(px(8.)).w(px(8.)).right(move || px(visible.get())),
-		Pane::Dock => v.left(px(0.)).right(px(0.)).top(px(0.)).h(px(8.)),
+		Pane::Dock => v.left(px(0.)).right(px(0.)).bottom(px(0.)).h(px(8.)),
 	}
 }
 
@@ -211,6 +281,6 @@ mod tests {
 		assert_eq!((p.left, p.right, p.bottom), (296., 240., 320.));
 		p.dragging = Some(Pane::Dock);
 		p.resize(500., 200., 1200., 900.);
-		assert_eq!((p.left, p.right, p.bottom), (296., 240., 640.));
+		assert_eq!((p.left, p.right, p.bottom), (296., 240., 160.));
 	}
 }

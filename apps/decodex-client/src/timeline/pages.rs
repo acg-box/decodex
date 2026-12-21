@@ -106,7 +106,7 @@ pub(super) fn local_button(client: Client, older: Signal<History>, head: History
 					}
 				})
 				.text_size(px(11.))
-				.text_color(rgb(super::muted())),
+				.text_color(|| rgb(super::muted())),
 			),
 	)
 }
@@ -153,6 +153,57 @@ fn local_page(thread_id: String, items: Vec<Content>) -> Page {
 		weather: Default::default(),
 		active_realtime_session_at_page_start: None,
 	}
+}
+
+// Pages can start with items inherited from the parent of a native fork.
+// Progress, the collaboration pane and suggestions all refer to this chat.
+fn own_entries<'a>(
+	pages: &'a [Page],
+	thread: &'a str,
+) -> impl DoubleEndedIterator<Item = &'a Content> {
+	pages.iter().filter(move |page| page.thread_id == thread).flat_map(move |page| {
+		page.entries
+			.iter()
+			.filter(move |e| page.source_threads.get(&e.position).is_none_or(|id| id == thread))
+			.map(|e| &e.content)
+	})
+}
+
+pub(crate) fn latest_discussion(
+	pages: &[Page],
+) -> impl Iterator<Item = &decodex_protocol::AgentCollaborationDto> {
+	let thread = pages.last().map_or("", |p| p.thread_id.as_str());
+	let calls = move || {
+		own_entries(pages, thread).rev().filter_map(move |content| {
+			let Content::Item { turn_id, collaboration: Some(call), .. } = content else {
+				return None;
+			};
+			(call.sender_thread_id == thread && !call.receiver_thread_ids.is_empty())
+				.then_some((turn_id, call))
+		})
+	};
+	let latest = calls().next().map(|(turn, _)| turn);
+	calls().take_while(move |(turn, _)| Some(*turn) == latest).map(|(_, call)| call)
+}
+
+pub(crate) fn completed_answer(pages: &[Page], thread: &str) -> Option<String> {
+	let mut recent = own_entries(pages, thread).rev();
+	let Content::TurnBoundary { turn_id: id, completed: true, status, .. } = recent.next()? else {
+		return None;
+	};
+	if status.as_deref() != Some("completed") {
+		return None;
+	}
+	let final_text = recent.take_while(|e| !matches!(e, Content::TurnBoundary { .. })).any(|e| {
+		let Content::Item { turn_id, kind, text, phase, .. } = e else {
+			return false;
+		};
+		turn_id == id
+			&& kind == "agentMessage"
+			&& phase.as_deref().is_none_or(|p| p == "final_answer")
+			&& !text.trim().is_empty()
+	});
+	final_text.then(|| id.clone())
 }
 
 fn read(work: &str, thread: &str, result: ResultPage) -> Option<(Mode, Page)> {
