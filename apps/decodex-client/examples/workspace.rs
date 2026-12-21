@@ -2,6 +2,8 @@
 //! `cargo +stable run --offline -p decodex-client --example workspace` and pass the
 //! printed DECODEX_CLIENT_PROFILE to the desktop process. Ctrl-C removes the profile.
 //! Add --team for linked project work, recent activity and native subagents.
+//! With --team, add --parent-managed to make the subagent read-only or
+//! --native-resume to require a connection before sending a direct follow-up.
 //! Add --catalog for example schedules and paginated delivery records.
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
@@ -238,6 +240,28 @@ fn models() -> Vec<AgentModelDto> {
 		.collect()
 }
 
+fn sample_resources() -> HashMap<String, Vec<decodex_protocol::AgentResourceDto>> {
+	if !std::env::args().any(|arg| arg == "--fleet") {
+		return HashMap::new();
+	}
+	["stations", "tides"]
+		.into_iter()
+		.map(|id| {
+			(
+				id.to_owned(),
+				vec![decodex_protocol::AgentResourceDto {
+					id: format!("table-{id}"),
+					attachment_type: "table".into(),
+					identity_key: "chart".into(),
+					payload_json: r#"{"title":"Station readings"}"#.into(),
+					payload_omitted: false,
+					created_at: 1700000000,
+				}],
+			)
+		})
+		.collect()
+}
+
 fn chat(id: &str, title: &str, micros: i64, live: bool) -> AgentWorkItemDto {
 	AgentWorkItemDto {
 		id: id.into(),
@@ -291,6 +315,8 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	native_ready: bool,
+	resources: HashMap<String, Vec<decodex_protocol::AgentResourceDto>>,
 	recovery: recovery::Recovery,
 	samples: Option<HashMap<String, AgentSampleStatus>>,
 	snapshot: AgentSnapshotDto,
@@ -376,6 +402,8 @@ impl Workspace {
 		);
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
 		Self {
+			native_ready: !std::env::args().any(|s| s == "--native-resume"),
+			resources: sample_resources(),
 			snapshot,
 			recovery: if std::env::args().any(|arg| arg == "--recovery") {
 				recovery::Recovery::sample()
@@ -490,6 +518,14 @@ impl Workspace {
 	}
 
 	fn add_team(&mut self) {
+		self.threads.insert(
+			"viewpoint".into(),
+			exchange(
+				"approach",
+				"Check the approach on foot.",
+				"The lane climbs steeply. I am checking the ramp.",
+			),
+		);
 		let s = &mut self.snapshot;
 		let project = &mut s.projects[0];
 		project.lead_agent_id = Some("tides".into());
@@ -548,7 +584,12 @@ impl Workspace {
 	}
 
 	fn timeline(&self, work_id: EntityId, thread_id: String) -> Option<AgentTimelineResult> {
-		let items = self.threads.get(work_id.as_str())?.clone();
+		let key = if thread_id == "viewpoint-thread" && work_id.as_str() == "lisbon" {
+			"viewpoint"
+		} else {
+			work_id.as_str()
+		};
+		let items = self.threads.get(key)?.clone();
 		let scale = std::env::args()
 			.any(|s| s == "--metrics")
 			.then(|| self.snapshot.agent_slots.get(work_id.as_str()).copied().unwrap_or(1) as u64);
@@ -628,23 +669,43 @@ impl Workspace {
 				)
 				.ok()?,
 			),
-			QueryPayload::GetAgentResources { work_id } => {
-				let resources = if matches!(work_id.as_str(), "stations" | "tides")
-					&& std::env::args().any(|arg| arg == "--fleet")
-				{
-					vec![decodex_protocol::AgentResourceDto {
-						id: format!("table-{}", work_id.as_str()),
-						attachment_type: "table".into(),
-						identity_key: "chart".into(),
-						payload_json: r#"{"title":"Station readings"}"#.into(),
-						payload_omitted: false,
-						created_at: 1700000000,
-					}]
-				} else {
-					vec![]
-				};
-				QueryResultPayload::AgentResources(
-					decodex_protocol::AgentResourcesResult::Available { resources },
+
+			QueryPayload::GetAgentResources { work_id } => QueryResultPayload::AgentResources(
+				decodex_protocol::AgentResourcesResult::Available {
+					resources: self.resources.get(work_id.as_str()).cloned().unwrap_or_default(),
+				},
+			),
+			QueryPayload::GetResourceOwners { request } => {
+				let owners = self
+					.snapshot
+					.work_items
+					.iter()
+					.filter(|w| {
+						request.archived != Some(true)
+							&& self.resources.get(&w.id).is_some_and(|list| {
+								list.iter().any(|r| {
+									r.identity_key == request.identity_key.as_str()
+										&& r.attachment_type == request.attachment_type.as_str()
+								})
+							})
+					})
+					.filter_map(|w| {
+						Some(decodex_protocol::ResourceOwner {
+							thread_id: WireText::new(w.codex_thread_id.as_ref()?).ok()?,
+							archived: false,
+							work_id: EntityId::new(w.id.clone()).ok(),
+							title: w.title.clone(),
+							account_id: None,
+						})
+					})
+					.collect();
+				QueryResultPayload::ResourceOwners(
+					decodex_protocol::ResourceOwnersResult::Available {
+						request,
+						source: EntityId::new("example").ok()?,
+						owners,
+						next_cursor: None,
+					},
 				)
 			},
 			QueryPayload::GetAgentSample { work_id } => QueryResultPayload::AgentSample(
@@ -728,6 +789,23 @@ impl Workspace {
 					more: false,
 					posts: vec![],
 				})),
+			QueryPayload::GetNativeAgents { work_id, thread_id: Some(thread_id), .. }
+				if work_id.as_str() == "lisbon"
+					&& thread_id.as_str() == "viewpoint-thread"
+					&& self.threads.contains_key("viewpoint") =>
+				QueryResultPayload::NativeAgents(
+					decodex_protocol::NativeAgentsResult::Conversation {
+						thread_id: thread_id.as_str().into(),
+						model: Some(SAMPLE_MODEL.into()),
+						reasoning_effort: Some("low".into()),
+						can_input: self
+							.native_ready
+							.then(|| !std::env::args().any(|s| s == "--parent-managed")),
+						active_turn: Some("ramp".into()),
+						permission_mode: None,
+						service_tier: None,
+					},
+				),
 			QueryPayload::GetNativeAgents { work_id, thread_id: None, .. } => {
 				let agents =
 					if work_id.as_str() == "lisbon" && self.threads.contains_key("examples") {
@@ -778,7 +856,9 @@ impl Workspace {
 					live: vec![],
 				}),
 			QueryPayload::GetAgentTimeline { work_id, thread_id, cursor: None }
-				if thread_id.as_str() == format!("{}-thread", work_id.as_str()) =>
+				if thread_id.as_str() == format!("{}-thread", work_id.as_str())
+					|| (work_id.as_str() == "lisbon"
+						&& thread_id.as_str() == "viewpoint-thread") =>
 				QueryResultPayload::AgentTimeline(
 					self.timeline(work_id, thread_id.as_str().to_owned())?,
 				),
@@ -913,12 +993,67 @@ impl Workspace {
 		})
 	}
 
+	fn auxiliary(&mut self, action: AgentActionDto, request: &str) -> Option<EntityId> {
+		match action {
+			AgentActionDto::PrepareNativeAgent { work_id, thread_id }
+				if work_id.as_str() == "lisbon"
+					&& thread_id.as_str() == "viewpoint-thread"
+					&& self.threads.contains_key("viewpoint") =>
+			{
+				self.native_ready = true;
+				Some(work_id)
+			},
+			AgentActionDto::NativeAgentInput {
+				work_id,
+				thread_id,
+				text,
+				expected_turn: Some(turn),
+			} if self.native_ready
+				&& !std::env::args().any(|arg| arg == "--parent-managed")
+				&& work_id.as_str() == "lisbon"
+				&& thread_id.as_str() == "viewpoint-thread"
+				&& turn.as_str() == "ramp" =>
+			{
+				self.threads.get_mut("viewpoint")?.extend(exchange(
+					request,
+					text.as_str(),
+					"I added the ramp to the route notes.",
+				));
+				Some(work_id)
+			},
+			AgentActionDto::AddResourceLink { work_id, title, url } => {
+				let list = self.resources.entry(work_id.as_str().to_owned()).or_default();
+				if !list.iter().any(|r| r.identity_key == url.as_str()) {
+					list.push(decodex_protocol::AgentResourceDto {
+						id: request.into(),
+						attachment_type: "decodex.link".into(),
+						identity_key: url.as_str().into(),
+						payload_json:
+							serde_json::json!({"title":title.as_str(),"url":url.as_str()})
+								.to_string(),
+						payload_omitted: false,
+						created_at: 1700000000,
+					});
+				}
+				Some(work_id)
+			},
+			AgentActionDto::RemoveResource { work_id, attachment_type, identity_key } => {
+				self.resources.get_mut(work_id.as_str())?.retain(|r| {
+					r.identity_key != identity_key.as_str()
+						|| r.attachment_type != attachment_type.as_str()
+				});
+				Some(work_id)
+			},
+			request @ (AgentActionDto::RetryInput { .. }
+			| AgentActionDto::CancelCapacityRetry { .. }
+			| AgentActionDto::ContinueMisalignment { .. }) => self.recovery.accept(request),
+			_ => None,
+		}
+	}
+
 	fn send(&mut self, payload: CommandPayload, request: &str) -> Option<EntityId> {
 		let CommandPayload::Agent { action } = payload else { return None };
 		let (id, text) = match *action {
-			request @ (AgentActionDto::RetryInput { .. }
-			| AgentActionDto::CancelCapacityRetry { .. }
-			| AgentActionDto::ContinueMisalignment { .. }) => return self.recovery.accept(request),
 			AgentActionDto::GenerateSample { work_id, thread_id, prompt } => {
 				let turn =
 					self.threads.get(work_id.as_str())?.iter().rev().find_map(
@@ -985,7 +1120,7 @@ impl Workspace {
 			AgentActionDto::SendConfigured {
 				root_id, text, attachments, task_references, ..
 			} if attachments.is_empty() && task_references.is_empty() => (root_id, text),
-			_ => return None,
+			other => return self.auxiliary(other, request),
 		};
 		let work = self
 			.snapshot

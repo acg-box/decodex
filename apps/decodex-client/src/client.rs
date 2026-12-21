@@ -61,7 +61,14 @@ struct Navigation {
 	ready: Option<Rc<AgentSnapshotDto>>,
 }
 
+pub(crate) enum ActionResult {
+	Accepted(String),
+	Rejected,
+	Unknown,
+}
+
 enum Completion {
+	Tracked(Box<dyn FnOnce(ActionResult)>),
 	Sent(Location, String),
 	Open(Origin, Option<String>),
 	Register(Origin),
@@ -88,6 +95,7 @@ pub(crate) struct Client {
 	pub draft: Signal<String>,
 	pub pending: Signal<Option<String>>,
 	pub composer: composer::State,
+	pub native: crate::work::transcript::Inputs,
 	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
 	pub timeline_mode: Signal<crate::timeline::Mode>,
 	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
@@ -113,6 +121,7 @@ impl Client {
 	pub fn new() -> Self {
 		Self {
 			profile: stored(None),
+			native: crate::work::transcript::Inputs::new(),
 			snapshot: signal(None),
 			selected: signal(None),
 			project: signal(None),
@@ -220,7 +229,12 @@ impl Client {
 			self.profile.replace(None);
 			self.connected.set(false);
 			menu::connected(None);
-			self.receipts.with(|map| map.clear());
+			let abandoned = self.receipts.with(std::mem::take);
+			for (_, completion) in abandoned {
+				if let Completion::Tracked(done) = completion {
+					done(ActionResult::Unknown);
+				}
+			}
 			self.navigation.with(|nav| nav.registration = None);
 			self.busy.set(false);
 			self.pending.set(None);
@@ -523,6 +537,12 @@ impl Client {
 		}
 	}
 
+	/// Receipts outlive the view where the user submitted the command. Handlers update
+	/// client-owned state only, keyed to the submitted target.
+	pub fn track(self, action: AgentActionDto, done: impl FnOnce(ActionResult) + 'static) {
+		self.submit(|s| s.execute(action), Completion::Tracked(Box::new(done)));
+	}
+
 	pub fn action(self, action: AgentActionDto) {
 		let completion = self.completion(&action);
 		self.submit(|s| s.execute(action), completion)
@@ -588,6 +608,7 @@ impl Client {
 			Update::Snapshot(snapshot) => self.update_snapshot(Rc::from(snapshot)),
 			Update::Accepted { key, work } => {
 				match self.take_receipt(&key) {
+					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
 					Some(Completion::Sent(origin, sent)) => {
 						self.composer.accepted(origin.work.clone(), origin.project.clone());
 						if origin == current {
@@ -650,8 +671,16 @@ impl Client {
 					s.refresh();
 				}
 			},
-			Update::Rejected { key, message } | Update::Unknown { key, message } => {
-				self.take_receipt(&key);
+			Update::Rejected { key, message } => {
+				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
+					done(ActionResult::Rejected);
+				}
+				self.error(message);
+			},
+			Update::Unknown { key, message } => {
+				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
+					done(ActionResult::Unknown);
+				}
 				self.error(message);
 			},
 			Update::Request { event_id, result } if self.awaiting.get() == Some(event_id) => {

@@ -10,7 +10,7 @@ mod relations;
 pub(crate) use relations::{Inspection, data::Brief};
 mod guardian;
 mod projects;
-mod transcript;
+pub(crate) mod transcript;
 mod usage;
 mod viewer;
 

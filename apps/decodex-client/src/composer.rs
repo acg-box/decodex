@@ -17,7 +17,7 @@ use decodex_protocol::{
 	AgentAttachmentDto, AgentDispatchStateDto, AgentExecutionOverrides, AgentTaskReferenceDto,
 	AgentTimelineContent, AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
 };
-use nsh_base::{PopoverEvent, popover};
+use nsh_base::{OpenChangeReason, PopoverEvent, popover};
 use nsh_core::{
 	element::input,
 	prelude::{
@@ -290,7 +290,7 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 		.popup_ending_class("opacity-0")
 		.open(move || Some(is_open()))
 		.on_open_change(move |event: &PopoverEvent| {
-			if let PopoverEvent::OpenChange(open, _) = event {
+			if let PopoverEvent::OpenChange(open, reason) = event {
 				if *open {
 					state.armed.set(None);
 					state.menu.set(Some(menu));
@@ -298,7 +298,11 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 						state.options.review();
 					}
 				} else if is_open() {
-					state.menu.set(None);
+					if *reason == OpenChangeReason::Cancel {
+						dismiss_menu(client);
+					} else {
+						state.menu.set(None);
+					}
 				}
 			}
 		})
@@ -465,13 +469,26 @@ fn submit(client: Client, text: &str) {
 	});
 }
 
+fn dismiss_menu(client: Client) {
+	client.composer.menu.set(None);
+	// Let the popover finish returning keyboard focus before the editor takes it.
+	set_timeout(Duration::ZERO, move || {
+		if client.composer.menu.get().is_none()
+			&& !client.search.get()
+			&& client.section.get() == crate::Section::Chat
+		{
+			client.composer.focus();
+		}
+	});
+}
+
 fn escape(client: Client) {
 	let state = client.composer;
 	if state.composing.get() {
 		return;
 	}
 	if state.menu.get().is_some() {
-		state.menu.set(None);
+		dismiss_menu(client);
 	} else if voice::active(client) {
 		voice::dismiss(client);
 	} else if let Some(turn) = running_turn(client) {

@@ -1,16 +1,17 @@
 //! Inspect the current conversation without changing transcript layout or starting inference.
+mod resources;
+
 use std::time::Duration;
 
 use decodex_protocol::{
-	AgentActionDto, AgentClient, AgentDispatchStateDto, AgentResourcesResult, AgentWorkStatusDto,
-	EntityId, TaskRecapPhase, TaskRecapStatus, WireText,
+	AgentActionDto, AgentClient, AgentDispatchStateDto, AgentWorkStatusDto, EntityId,
+	TaskRecapPhase, TaskRecapStatus, WireText,
 };
 use nsh_core::prelude::{
 	Accessible, Element, Interactive, IntoElement, ParentElement, Styled, Text, View, computed,
-	dynamic, effect, open_url, px, resource, rgb, scroll, set_clipboard_text, set_timeout, text,
-	view, window,
+	dynamic, effect, px, resource, rgb, scroll, set_clipboard_text, set_timeout, text, view,
+	window,
 };
-use url::Url;
 
 use super::{Client, ink, muted, row, separator};
 
@@ -51,64 +52,12 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 			let Some(thread) = thread.and_then(|id| WireText::new(id).ok()) else {
 				return Some(content.child(note("Start a conversation to generate a recap.")));
 			};
-			let work_id = work.clone();
-			let resources = resource(
-				move || client.profile.get().map(|profile| (profile, work_id.clone())),
-				|(profile, work), _| async move {
-					crate::background(async move {
-						AgentClient::new(profile)
-							.resources(work)
-							.await
-							.unwrap_or(AgentResourcesResult::Unavailable)
-					})
-					.await
-				},
-			);
 			let reference = format!("Work: {}\nThread: {}", work.as_str(), thread.as_str());
-			content = content.child(separator()).child(recap(client, work, thread)).child(dynamic(
-				move || {
-					if resources.error().is_some() {
-						return Some(view().child(note("Records are unavailable.")));
-					}
-					let mut panel = view().gap(px(2.));
-					match resources.get()? {
-						AgentResourcesResult::Available { resources } if !resources.is_empty() => {
-							panel = panel.child(note("Records"));
-							for resource in resources {
-								let payload = serde_json::from_str::<serde_json::Value>(
-									&resource.payload_json,
-								)
-								.unwrap_or_default();
-								let title = payload["title"]
-									.as_str()
-									.or_else(|| payload["name"].as_str())
-									.unwrap_or(&resource.identity_key);
-								let url = payload["url"]
-									.as_str()
-									.and_then(|v| Url::parse(v).ok())
-									.filter(|u| {
-										matches!(u.scheme(), "https" | "http")
-											&& u.username().is_empty()
-											&& u.password().is_none()
-									});
-								if let Some(url) = url {
-									panel = panel.child(row(title, false, move || {
-										drop(open_url(url.to_string()));
-									}));
-								} else {
-									panel = panel.child(body(title));
-								}
-							}
-						},
-						AgentResourcesResult::Unavailable
-						| AgentResourcesResult::CapacityExceeded => {
-							panel = panel.child(note("Records are unavailable."));
-						},
-						_ => return None,
-					}
-					Some(panel)
-				},
-			));
+			content = content
+				.child(separator())
+				.child(recap(client, work.clone(), thread))
+				.child(separator())
+				.child(resources::panel(client, work));
 			Some(
 				content
 					.child(separator())

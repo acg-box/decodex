@@ -1,10 +1,14 @@
 //! Inspect one native descendant without changing the selected conversation or its draft.
+mod followup;
+pub(crate) use followup::Inputs;
+
 use decodex_protocol::{
 	AgentClient, AgentTimelineContent as Content, AgentTimelineResult as Timeline, EntityId,
 	NativeAgentDto, WireText,
 };
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Styled, View, dynamic, px, resource, signal, view, when,
+	Element, FluentBuilder, Memo, ParentElement, Styled, View, computed, dynamic, px, resource,
+	signal, view, when,
 };
 
 use super::{action, actions, body, group, heading, note, source};
@@ -25,13 +29,26 @@ pub(super) fn reader(client: Client, owner: &EntityId, agent: &NativeAgentDto) -
 }
 
 fn pages(client: Client, owner: EntityId, thread: EntityId) -> View {
+	let inspect = followup::target(client, owner.clone(), thread.clone());
+	let revision = computed(move || client.native.revision(inspect.get().as_ref()));
+	let messages = messages(client, owner, thread, revision);
+	group().child(messages).child(followup::editor(client, inspect, revision))
+}
+
+fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u64>) -> View {
 	let session = source(client);
 	let cursors = signal(Vec::<(EntityId, WireText)>::new());
 	let request = resource(
 		move || {
-			Some((session.get()?.0, owner.clone(), thread.clone(), cursors.get().last().cloned()))
+			Some((
+				session.get()?.0,
+				owner.clone(),
+				thread.clone(),
+				cursors.get().last().cloned(),
+				revision.get(),
+			))
 		},
-		|(profile, owner, thread, cursor), _| async move {
+		|(profile, owner, thread, cursor, _), _| async move {
 			let account = cursor.as_ref().map(|(id, _)| id.clone());
 			let result = crate::background(async move {
 				AgentClient::new(profile)
@@ -108,7 +125,11 @@ fn pages(client: Client, owner: EntityId, thread: EntityId) -> View {
 							result = result
 								.child(heading(label))
 								.when(!text.is_empty(), |v| {
-									v.child(crate::timeline::response(text))
+									if kind == "userMessage" {
+										v.child(body(text).selectable(true))
+									} else {
+										v.child(crate::timeline::response(text))
+									}
 								})
 								.when_some(activity.as_ref(), |v, a| {
 									v.child(
