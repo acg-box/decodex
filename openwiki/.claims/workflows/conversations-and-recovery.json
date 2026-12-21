@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4204fe2bab6c1b82f915079e62d715a0f8d93688d0a8975887e79c0769b8f75d",
+  "pageVersion": "sha256:88a4d4c6c3403d74a158818dadcc4e9caa25233f3151abebc3ddc3be276aa185",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -446,7 +446,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5c54a31e7162e4beedc434bcdddceeaf49a55569790fa61db903d207f5cdcd43"
+          "version": "repo-file-v1:sha256:f9a55d820f095fc045ff85a2e2903018e00741680a5c77a8aee3cc151c4b7581"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_workspace.rs",
@@ -827,7 +827,7 @@
       "statement": "A changed default applies to new conversations; existing native conversations resume and continue on the saved configured provider. The existing Decodex provider-recovery flow requires an actual structured modelProviderMismatch on the live connection.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L5448-L5565",
+          "resource": "repo://automations/upstream/retained-contracts.json#L5473-L5590",
           "version": "repo-lines-v1:sha256:5ebd5a86cd8e6cc8b6655aaf69ca89bc13198bd8f8bdf86d3414f7a7c0823e22:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlYTU2NjE2NTQzZWIyZTllNjNhMDNmMDM0NTI3OWMzZmRmY2ZmZjk0ZTczNzAwMzE5ZTBjNmFkZjdlNmU4NTI4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjNjNkNTM1Y2UzODA2M2Q2YjRjNTFkOGMzODZhN2Y5YjNlNTgwYTE0YTEwYzA3YjE5OGRmYWYxOWM5M2EzYmZlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzZWY2ODg3MjBmZWVlOGMwZWMwNDI3NTEwM2ZiYjdiODNlYWRiNGI2Y2QxYjk5YjU5NjI4NzNhMjgwZTk0Nzc0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3MjM4MDcyZGU0NmJjZjkxYzE1ZTllZmFlOGU2ZDliYjA0MjU0ZmM0Y2ZlYjc0NDIwYWFhMDA2N2E0NjczMTQwIn0"
         },
         {
@@ -965,7 +965,7 @@
       "statement": "Each title and recap uses explicit instructions and an empty tool catalog. The isolated request excludes project, home and configured instructions while leaving managed hook policy to Codex.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L1162-L1180",
+          "resource": "repo://automations/upstream/retained-contracts.json#L1183-L1201",
           "version": "repo-lines-v1:sha256:949783c46b91fb67b9abbb0fc2d87a7d0b665bfd578e5661cec0cbc5a148f482:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMzZmM2FjZTkyYTNiZGM1MWFjZjJlMzNhODFjZjRhZjdiMThjMGUyMGVjZGYzOTkxNDE1OWMwZDJmOTMwMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0ZmFlYjEzMTgxNWM4YTEzYWFiNjZjYWQ1Zjc3NGEzOWNkNzY0ZGI3YTFjMWE2MjE0MDMwYzBhZjkwZDkzN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYzBmOGQ2ZjMxMjYxYWIzOTFhMDliN2Q5MTY4OWJmNzMzMGY4MGZjYTY1ODRlMGMwY2QzODkwZTY4OGU0YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ4NzAwMGZkZGY2NWU5NjdhMDcxYTVmNjc5YWIzZTczODc2MmFiY2I3MTQyZjg3OGEyYTU1YTJmYjY1YmUxZWUifQ"
         },
         {
@@ -1080,7 +1080,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_timeline_render.rs#L268-L372",
-          "version": "repo-lines-v1:sha256:2bdd672840a2796c2d2fb6b27c8462533e0302f64d726153125115f006d2f735:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiMTZhMTUwMDFiZWMxYmQ3NWRhYWNhMjI4ODY4ZDhmNzhmODNhYzdlNGMxNTI3ZjNmZWI1NzAxNDdlMDM4YjU1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkMTI0MjJmMWRkMGZiMmNjNzU2NzQ5MmIzZmE2NjM3M2UxMTM1NGM0ODI0OGE0MWE5ZDdhYjdlZjkwZDI2YzJmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiZjBlNzg1NjY4ZWE3ZDBjN2VjMWExOWM3OTM3MTFlNDVkZGI3MmVhZmI4ZDdhMGM1YTViZWZkM2FhODlhN2ZmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5ZmU3NTBlODM4NGMwMzdjN2JmOTQxYzJjMjBiN2JjODUwMTA4MDNhMzdiZmQxYjkwNzNkYzEzMzVmYWZkZDdhIn0"
+          "version": "repo-lines-v1:sha256:c82025619c4dcf2ddacd4684129fca3d7d4255c07ce66477c153325aa1515ba4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiMTZhMTUwMDFiZWMxYmQ3NWRhYWNhMjI4ODY4ZDhmNzhmODNhYzdlNGMxNTI3ZjNmZWI1NzAxNDdlMDM4YjU1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkMTI0MjJmMWRkMGZiMmNjNzU2NzQ5MmIzZmE2NjM3M2UxMTM1NGM0ODI0OGE0MWE5ZDdhYjdlZjkwZDI2YzJmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiZjBlNzg1NjY4ZWE3ZDBjN2VjMWExOWM3OTM3MTFlNDVkZGI3MmVhZmI4ZDdhMGM1YTViZWZkM2FhODlhN2ZmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5ZmU3NTBlODM4NGMwMzdjN2JmOTQxYzJjMjBiN2JjODUwMTA4MDNhMzdiZmQxYjkwNzNkYzEzMzVmYWZkZDdhIn0"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs#L277-L291",
@@ -1203,7 +1203,7 @@
       "statement": "The running MCP row can display the latest bounded message for its exact connection, thread, turn and item. Completion and disconnect clear progress. A progress notification cannot wake the Agent, complete an item or enter stored history.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/agent_timeline_render.rs#L1283-L1299",
+          "resource": "repo://apps/decodex-gpui/src/agent_timeline_render.rs#L1352-L1368",
           "version": "repo-lines-v1:sha256:fe60097220de3b821dd4b2b1e1c275c2db2f12f4163569a54bf4ead7590dcddb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzMGViMTg4MTRmOGMyNTdjMDA1MTU2NTJiMTQyYTkwZTllMTFkZDkwZWQzZGUxMzY5OGRlYjhmMzJmYTczMTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmNDg2MzkxNjA3YzA3YmIwYTBjZTM3YWFmMDAzNjJiMDliNGJkMWQzMTc2OGRlMDY0MzNlNzRjNTM0OWI4MGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0N2RhYzU3M2IwMDNjYzdiYzRhNzEwMThmYjI2ZmEwNjI5ODQwODQ0MWE1YjdiMWQ4ODBmNTI5MTZmYzg2ZjgifQ"
         },
         {
@@ -1267,6 +1267,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-19T16:04:48.314Z"
+    "at": "2026-12-21T05:39:46.595Z"
   }
 }

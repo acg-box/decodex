@@ -402,7 +402,7 @@
       "source_review_complete": true,
       "classification": "optional_decision",
       "behavior": "Show a link destination in available footer space on pointer hover, recompute it on repaint, omit URL credentials and prioritize the host when space is tight.",
-      "decodex_consumer": "apps/decodex-gpui/src/agent_selectable_text.rs#link_cursor changes the pointer above a clickable Markdown label. A click opens its destination. Hover does not reveal a hidden host. Offer a local host preview as a separate product decision.",
+      "decodex_consumer": "At the reviewed baseline, a hand pointer indicated a clickable link. The user subsequently approved a host-only hint for labelled reply links. See retained_presentation.reply_link_host_preview in the contract catalog.",
       "implementation_symbols": [
         "codex-rs/tui/src/app/link_hover.rs#paint_hover",
         "codex-rs/tui/src/bottom_pane/mod.rs#can_preview_link"
@@ -415,8 +415,13 @@
           "body_read": true
         }
       ],
-      "tests_executed": [],
-      "execution_result": "No separate Decodex test for this change. See the upstream check status and limits separately.",
+      "tests_executed": [
+        "shell::agent_surface::selectable_text::link_hover_tests::reply_hint_tracks_replacements_and_scrolling_without_opening_a_url",
+        "shell::agent_surface::selectable_text::link_hover_tests::preview_exposes_only_the_parsed_web_host",
+        "shell::agent_surface::selectable_text::link_hover_tests::hint_uses_one_formatted_reply_label_and_yields_to_selection_and_click",
+        "shell::agent_surface::selectable_text::link_hover_tests::adjacent_links_restart_dwell_and_window_exit_clears_the_hint"
+      ],
+      "execution_result": "The subsequent desktop implementation passed these GPUI and host parser checks. See qualification.json#reply_link_host_preview for the full selection and limits.",
       "upstream_ci": {
         "check": "rust-ci / CI results (required)",
         "url": "https://github.com/openai/codex/actions/runs/50589779349/job/156109560989",
@@ -424,7 +429,7 @@
         "head": "da12e6345b41db623b20b8b1256df4de1f6aa61c"
       },
       "validation_limits": [
-        "No hover UI change. The TUI footer cannot be reused by the desktop."
+        "The original review did not exercise a desktop hint. The later local presentation uses the shared GPUI hint."
       ],
       "baseline_runtime_source": "8aedba0c4f5e0f52abb8e49388d9cc8b1f84ec1e",
       "selected_runtime_source": "ff4ed7f65a865accb1f70167ef6b5f597f31b5ac",

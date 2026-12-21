@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9a8cc64e1167801f3dded610cc39ce8fec85b0c38b38650e8bb969567373af7e",
+  "pageVersion": "sha256:b62e3e2254eecffebcde7af56a8473b6301f03ef7c79ed82c7890d2c21dee1d3",
   "claims": [
     {
       "id": "claim_43786e7afb4249548ed4fab09e0e4afa",
@@ -126,7 +126,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5c54a31e7162e4beedc434bcdddceeaf49a55569790fa61db903d207f5cdcd43"
+          "version": "repo-file-v1:sha256:f9a55d820f095fc045ff85a2e2903018e00741680a5c77a8aee3cc151c4b7581"
         }
       ]
     },
@@ -261,7 +261,7 @@
       "statement": "Native V2 continuation and V1 waits retain native ownership without Ultra; V1 nested Work attribution and V2 nesting explicitly permitted by native configuration are qualified while the V2 default remains direct-only.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3172-L3177",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3193-L3198",
           "version": "repo-lines-v1:sha256:6d3d1b45b5c7c121f34e0db1209c3c7cd5a04e94598d1207e38fea7b1d5d6d87:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE5OWM5MWVkOGY4ZmNkZTc4OTYyMDZmZDM5Y2RlNmYxNDc1OWQ3N2U2OGE1N2NmOGNkY2JiMGI3MTUxZmQwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2VkYWU2MWRhNTgzMGYzNDY3Njg3ODg2MWE2MTVlMWNlYmUwYjU5ZjNhZmZlMWY3NmRkZWUyYTBmNzM4MTcwMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTk5ZTU3NjZlOGI0Mjk2NjY0ZjAxOWI1NTA2NjQxZmYzM2VkNDIyNzc5YTFjNTA4ZjRiMDM2MjQ1N2RmNjVmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM5MjIzZDJkZWJlZTc1N2YwYzlmNzkzMWUzNWU4NTYyNjUyNjdkYjYyNTU4ZTRlOGFjNGUyOWY4OGQxYWUxZCJ9"
         },
         {
@@ -357,7 +357,7 @@
       "statement": "The control acceptance follow-up verified native owner links and exact encrypted delivery for the old venue and lodging helpers. Their own returned messages identified the expected contributions, but prepared-plaintext proof remained unavailable and no inferred Work binding was written.",
       "evidence": [
         {
-          "resource": "repo://automations/upstream/retained-contracts.json#L3865-L3917",
+          "resource": "repo://automations/upstream/retained-contracts.json#L3886-L3938",
           "version": "repo-lines-v1:sha256:482a3cd124f141c018411af1c9b15b63413a068a7097b33ea3cc47cff6c592ec:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZTBhYWIxMWFmZWMyN2I0NTg4YmY2ODFmOTEzZjNhZjgwNzQwYTY4NGY5YzI0MzdkZmFhNGVjNGQ2NDRkYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmZWEwMmExM2E5ZDAwMmVjZWUxM2ZkMTMzNzNiMWQ2NWZlNWEwYzRiOTI0Mzk4M2UxN2ZkZTEzNDUzYTIyOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZDdlY2Q5ZGUxOTU4OTVlOTcwYWM3ZDIzZWMwOTViYjFhZDEwYTc4YjYwNmI5ODRmYzAzNmE3ZmY1NmNlNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjMjU5MzBjZDdjZWVhODkxMWRmYjRkZTE3MmE5OTgwMjI2YzhlZmNmNTU5MTk1OGVjZmVlMDU0NmU0ZWU4ZjQifQ"
         }
       ]
@@ -629,6 +629,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-21T05:39:46.595Z"
   }
 }

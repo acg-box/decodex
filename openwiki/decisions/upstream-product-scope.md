@@ -36,6 +36,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_side_chat_question.rs
   - id: openwiki-source-01379a7fb49ab2d638863891
     resource: repo://apps/decodex-gpui/src/agent_skills.rs
+  - id: openwiki-source-04e81f339ea9d70e791f5b0e
+    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
   - id: openwiki-source-5492b1cbc68c3bd377b618c8
     resource: repo://apps/decodex-gpui/src/agent_timeline_media.rs
   - id: openwiki-source-5606e779f593d160176b0a27
@@ -140,10 +142,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
+generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+    at: 2026-12-21T05:39:46.595Z
 ---
 
 # Product scope and native ownership
@@ -203,6 +205,8 @@ The native `thread/sample` API remains for next-message suggestions. It produces
 Decodex provides the same user controls for every verified account. Organization administration is outside the product scope. This excludes a [custom managed configuration server](https://github.com/acg-box/decodex/issues/2564) (item 6), [workspace announcements](https://github.com/acg-box/decodex/issues/2747), administrator billing, workspace usage dashboards and email requests to an owner. Codex still enforces applicable configuration and permissions.
 
 [Local file viewing](https://github.com/acg-box/decodex/issues/2746) is supported. Decodex keeps its text reader and inline attachment previews. An explicit action can open supported local documents and media in a trusted macOS application. See [Open a local file](../architecture/conversation-presentation.md#open-a-local-file).
+
+Decodex owns the [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas). Show only the host of a labelled HTTP or HTTPS destination on hover. Keep navigation explicit. Do not request the destination, resolve redirects or add a runtime setting.
 
 ## Approved desktop refinements
 

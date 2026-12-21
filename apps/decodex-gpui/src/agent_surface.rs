@@ -2488,15 +2488,15 @@ impl AgentSurface {
 					let identity =
 						format!("live-{}-{}-{}", work.id, message.turn_id, message.item_id);
 					let answer = message.kind == AgentLiveMessageKind::AgentMessage;
-					let streamed = StreamingText::output(
-						if answer {
-							markdown::response_text(&message.text)
-						} else {
-							message.text.clone()
-						},
-						identity.clone(),
-						false,
-					)
+					let streamed = if answer {
+						StreamingText::output(
+							markdown::response_text(&message.text),
+							identity.clone(),
+							false,
+						)
+					} else {
+						StreamingText::other(message.text.clone(), identity.clone())
+					}
 					.into_any_element();
 					let body = if answer {
 						speech_bubble("assistant", &message.text, &identity, Some(streamed))
@@ -3594,15 +3594,14 @@ fn history_entry_presented(
 	const USER_MESSAGE_MAX_WIDTH: f32 = 520.;
 
 	if matches!(entry.kind.as_str(), "partial_plan" | "partial_answer") {
-		return gpui::div()
-			.w_full()
-			.py_2()
-			.child(muted(if entry.kind == "partial_plan" {
-				"Unfinished plan"
-			} else {
-				"Unfinished response"
-			}))
-			.child(markdown::render(&entry.text, &format!("partial-{}", entry.id)));
+		let key = format!("partial-{}", entry.id);
+		let (title, body) = if entry.kind == "partial_answer" {
+			("Unfinished response", markdown::render_reply(&entry.text, &key, None))
+		} else {
+			("Unfinished plan", markdown::render(&entry.text, &key))
+		};
+
+		return gpui::div().w_full().py_2().child(muted(title)).child(body);
 	}
 	if entry.kind == "user"
 		&& let Some(text) = history::handoff(&entry.text)
@@ -3673,10 +3672,10 @@ fn history_entry_presented(
 				.child(streamed_body.unwrap_or_else(|| {
 					let key = format!("message-{identity}");
 
-					if entry.kind == "user" {
-						markdown::render_user_message(&visible_text, &key, None)
-					} else {
-						markdown::render(&visible_text, &key)
+					match entry.kind.as_str() {
+						"user" => markdown::render_user_message(&visible_text, &key, None),
+						"assistant" => markdown::render_reply(&visible_text, &key, None),
+						_ => markdown::render(&visible_text, &key),
 					}
 				}))
 				.children(

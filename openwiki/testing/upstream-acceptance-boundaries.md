@@ -28,6 +28,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_reconnect_queue_tests.rs
   - id: openwiki-source-ff9ae5d5274ad341f8658d86
     resource: repo://apps/decodex-gpui/src/agent_side_chat_question_tests.rs
+  - id: openwiki-source-04e81f339ea9d70e791f5b0e
+    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
   - id: openwiki-source-f339a4d1910db63ca305c2df
     resource: repo://apps/decodex-gpui/src/assistant_settings.rs
   - id: openwiki-source-c1d5f763b821a11957a8c33b
@@ -302,10 +304,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
+generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+    at: 2026-12-21T05:39:46.595Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -522,6 +524,8 @@ The default application build, strict GPUI Clippy across all targets and feature
 This presentation reuses the retained attached-fork runtime qualification. No native or upstream test was executed for this batch, and no runtime artifact, helper, schema or review cursor changed. The selected upstream protocol, processor and two attached-thread test bodies were read. Neither these reads nor the offscreen captures establish live-provider, physical-keyboard, installed-app, latency or performance acceptance. No application installation or release was performed.
 
 ## Current desktop feedback qualification
+
+The [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas) has separate host parsing and GPUI checks. They cover target replacement under a stationary pointer, scrolling, entry delay, selection and explicit opening. See `reply_link_host_preview` in [current qualification](../../automations/upstream/qualification.json) for the exact tests. This scope excludes installed macOS window behavior and the final destination after a redirect.
 
 `desktop_feedback_scope` in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) qualifies the selected conversation changes at source `cfa54c6f2689cf5b2f4e1f09afbcc1664396eb31`. The cohort executed 25 distinct Decodex tests: 19 GPUI and six runtime projection tests, with no unmatched selector. Four upstream test functions were read; no upstream suite was executed. A function-level comparison with the original dispatcher reproduces the reconnect waiting failure, and the repaired source passes with the original key, pending-approval pause and later-edit preservation.
 

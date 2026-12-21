@@ -319,7 +319,7 @@ impl AgentSurface {
 		let rendered = if kind != "agentMessage" {
 			markdown::render_user_message(text, &identity, ask)
 		} else {
-			markdown::render_with_selection_action(text, &identity, ask)
+			markdown::render_reply(text, &identity, ask)
 		};
 		let mut body =
 			gpui::div().min_w_0().flex().flex_col().gap(gpui::px(METADATA_GAP)).child(rendered);
@@ -1280,24 +1280,6 @@ pub(super) fn attachment_caption(attachment: &AgentTimelineAttachment) -> String
 	if attachment.label == kind { kind.into() } else { format!("{kind}: {}", attachment.label) }
 }
 
-fn with_live_progress(
-	activity: &AgentActivityDto,
-	label: String,
-	turn: Option<&str>,
-	live: bool,
-) -> String {
-	if live
-		&& activity.kind == "mcpToolCall"
-		&& activity.status == "running"
-		&& turn == Some(activity.turn_id.as_str())
-		&& let Some(progress) = &activity.mcp_progress
-	{
-		return format!("{label} ({progress})");
-	}
-
-	label
-}
-
 /// Use source identities for names; keep unknown tool names available verbatim.
 pub(in crate::shell::agent_surface) fn activity_label(
 	activity: &AgentActivityDto,
@@ -1365,6 +1347,24 @@ pub(in crate::shell::agent_surface) fn activity_label(
 	}
 
 	activity.label.clone()
+}
+
+fn with_live_progress(
+	activity: &AgentActivityDto,
+	label: String,
+	turn: Option<&str>,
+	live: bool,
+) -> String {
+	if live
+		&& activity.kind == "mcpToolCall"
+		&& activity.status == "running"
+		&& turn == Some(activity.turn_id.as_str())
+		&& let Some(progress) = &activity.mcp_progress
+	{
+		return format!("{label} ({progress})");
+	}
+
+	label
 }
 
 fn terminal_notice(notice: TurnNotice<'_>, deferred: bool, identity: &str) -> Div {
@@ -1718,7 +1718,6 @@ mod tests {
 			),
 			"Sign-in required"
 		);
-
 		assert_eq!(super::activity_label(&activity, None, &[]), "Sign-in required");
 	}
 

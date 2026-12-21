@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:bc4488f4ae6d73c7f7c98ebe31bdb5f548a60a1523515548bd884f8c039dcaf5",
+  "pageVersion": "sha256:48d8e369d85231b6401348bdaba813e3421015a6dccbceaf537e789b98519ec9",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -295,11 +295,11 @@
           "version": "repo-lines-v1:sha256:d8c0f399aaf215b6d256ba08ca3ac2f86bbfdc63fb8cc2845368a59a6b08f993:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4MzAxMGQ3ZDAzNmUwZGZlZWE2YTc2MTU1MjkxYmM4MmQyYjE4ZjdjNzgzNTY5NzU4MWY1NzQ0MmU2NWIyYWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0Y2MwNDcxYjJkYzMwNGI2ZjM2NzgzNDU4YjRmYWUyOGQ3ZmVmM2NkMDdhNTE2MGVjZWU4OWZkZGVjYTk4YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhjNzg0Y2IxN2QzMGNiNGVjNWYwNzg4MGRmYTY2ZTk3MzMwZDJiOTk1YTNjNGVhM2E5OTc2ODcyMTI2YTBhNjgifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_motion.rs#L825-L860",
+          "resource": "repo://apps/decodex-gpui/src/ui_motion.rs#L829-L864",
           "version": "repo-lines-v1:sha256:f6511edec30ea413b548599e18fe4e8047bc63f0a078e4b75f88aa79eb99b190:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3ZmYxNWRlOTJhNWRkODZiZTQ2MzAyMzE2ODEzYWI2OWMzNzJmZWRjZWE4YTY4MGMzNTJlODc0ZTcxNmU5ZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyZmY1Njg0ZDkzZjdmODU0ODQ5MWZjN2ZmMDRiOTI1MzY5Y2QyMDQyZGRhMDVkNDk5YWY4YzVjZGFlMzdjMTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyNmE2MDdhZTgyNGU4NzBlM2JmODBmMmQ1ZmJlN2JlMWE2YTQzODViYWU5MDAxNGZiYjY2NGNlMDZjNTU3Y2YifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L122-L155",
+          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L125-L158",
           "version": "repo-lines-v1:sha256:f6677f67df52e2fe8222198fd98246a183f23fac2f31fc9975deeeeeee619bbb:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlODQ0Y2NkZjAxYjhlZDY4YzZiOTBmZWQ5NTljMzZjYmFlYTJlN2M1OTA4NDlhMDJjODQ3ZGMzZjczNTQ2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzZTk5Y2Y1NDYzMzM3ODBkMTgzMjc0YWRmODQ5NWYwMGEyYzAyYTIwNWY3MDIwNWZlZmYzNmZhN2E2ZTI1ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhNDViZTBkNDc3NzM2MThhOGZjYTEwN2JhZGRhODc2Y2JhZjlmNjBmMjIxYTQzYmFhMTE2MjUwMzkzOTNlNmIifQ"
         }
       ]
@@ -368,7 +368,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_viewport_clip.rs",
@@ -574,7 +574,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         }
       ]
     },
@@ -682,7 +682,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         }
       ]
     },
@@ -796,7 +796,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_native_popover.rs",
@@ -844,7 +844,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_native_popover.rs",
@@ -908,19 +908,35 @@
     },
     {
       "id": "claim_bfc8011912884a16a68dfbc28163a98f",
-      "statement": "GPUI text callers use HoverHint::hover_hint and anchored metadata uses tooltip_at. The common builder owns interface typography at 12/18 points, horizontal/vertical insets of 8/6 points, a 360-point maximum width, a 10-point corner radius and the shared half-point outline. Text hints fit the smallest width that preserves the line count at maximum width, removing unused trailing space without adding lines or changing text. Callers supply content without separate feature chrome.",
+      "statement": "GPUI controls use HoverHint::hover_hint. Reply links use the same text_hint builder anchored to the current row. Anchored metadata uses tooltip_at. The common builder owns interface typography at 12/18 points, horizontal/vertical insets of 8/6 points, a 360-point maximum width, a 10-point corner radius and the shared half-point outline. Text hints fit the smallest width that preserves the line count at maximum width, removing unused trailing space without adding lines or changing text. Callers supply content without separate feature chrome.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_layout.rs",
-          "version": "repo-file-v1:sha256:7c783aa8fecb6e629e32536fd46eaaeb4cf91cc3e9bf15ae37c916af9891299c"
+          "resource": "repo://apps/decodex-gpui/src/agent_selectable_text.rs#L358-L418",
+          "version": "repo-lines-v1:sha256:325c4098058b0f19e3443d1703295f8b557ad074b7efeba5192c29b4c610259f:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ZGI5YThjYjE3ODk5ODdjOTU3YzA2ODQ0OGY2NTVmYTI3YjMyZDJiN2QxZTc2OWIwZTYxNTZmYzA5OTI1NWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU3MDBlNjBmNmY1YzJjMTNhY2JiMGZhZTg4NDU4NGYzOTIwN2ZjYTUzN2IzN2FkNmZiOGVlYTE0YTU5OTc3MDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwYTI4NWEyMTdkYWQ5ZmFkMDliODI2MmEyZGIxMDZmZjlmZjFiYjBjODJkY2ZhMGVmZGYwODZiOTRmYzJiOTgifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
-          "version": "repo-file-v1:sha256:3ffd514469fd2b09fb61e5ad39d9eb8211eccafd5a6b0963a05f986c60f91f1f"
+          "resource": "repo://apps/decodex-gpui/src/ui_layout.rs#L239-L247",
+          "version": "repo-lines-v1:sha256:cad65a7feb482f93a115114ef088d8b874828e8507055ef202957f1ce194648c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2YyNzI0NDJmNTg1MDUxNTkyZDRiZTY2ZTdlMzcyNmM2NzQxZjllNTY1YTUwNzJlYTc0ODc4YzM2NTExMWVjNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTIwZWRkNWZhZTAyMTNiMTFhMGU0MjhhZjhlMjdkNThlMjdlOTdmZTE5ZTBmYTI3OWYwNzJkZDkyNmVjNjBlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWNiNjJkNGQ3NjM1MDMzYzE5MzM3NzQwOGVmNmNjODE2MGRmZWNjNjc1MDVkYjk2MTc2MDE4ZDBjNzg3NDRiYiJ9"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs",
-          "version": "repo-file-v1:sha256:fee89405fc3ab3866c422c934fee8e96527e2427213e053a987b3e025e9adf34"
+          "resource": "repo://apps/decodex-gpui/src/ui_theme.rs#L313-L327",
+          "version": "repo-lines-v1:sha256:3bbc63a0688f2c8e06282ab306943df30b00c0e98e731548bc0ceee8f7590238:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNjBiMzBkNjU3M2I2YzA2OTA3OTA4NjE0ZTI0MTFhOTY3Y2NhYmQ0NzBkMTllMGRhYWQ3ZjQ3YjVjMDUxYTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5MmQ4MjUwZDJlZWMzZWJmZWQ0OTdlNjQ4MTZmMDdhYjAxNzRkNGRmZWFjM2E4YWQwNTA5NjIyZGM3YjFkMGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc2NDdlYWIyNDRiZDY3Yzk5OGViNTcwNGY3YTU4MWE0ZjI3ZjEzMjUxYmJiODdkMTg1YjIxMWJmMTMyMDk0MTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhOTU0NzNlZjg3NWQzYjZhZWQ5OGY3ZGZmOTg5NzBiODJjZGRmYjE2MjJlMTVkNThhYzlhYjk5MzY1MGMxYzEifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/ui_theme.rs#L57-L58",
+          "version": "repo-lines-v1:sha256:bc6e7d464440b7b7031e32f1fc56e9f3054c4a9a05487ac83ef26cd2ee893350:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODBmNzg3YWYzODBiOTllNTIyNjk0MzUxMjQxZjliNDA2YzM3YTNkMGI3YWQ2ODA2ZTkyZTliMmM5OWQwZTU1NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODRhY2E3MDA1OTAzNWI1MmJkOWJlOTNlMDU2NWIyNDYxM2ExNDE4MTk5NTQ3MDIxNzc4ZDE5ZmM5ZDRiYjhiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGJjMmU2ZTgyNmYxZDIwYjk2NzhkNWM4YzA3NjRmN2E0NzQ0NjczMmVlZWJjNzc2ZDQxZTkxOWJlMDZhMWUzNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODE5NThkZjA4NzAyNWJjMDlmMGZiZmU0OTU0MTI0Y2MwY2U5MzQ5ZjIxMDY0NzA5YmJhMzliZmFhNTNiYjkxMyJ9"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/ui_theme.rs#L93-L93",
+          "version": "repo-lines-v1:sha256:4cbc5bc9cd571a20e79accc558aff7bf50bbbbf4ec7b82106aecf42998837669:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGNiYzViYzljZDU3MWEyMGU3OWFjY2M1NThhZmY3YmY1MGJiYmJmNGVjN2I4MjEwNmFlY2Y0Mjk5ODgzNzY2OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGNiYzViYzljZDU3MWEyMGU3OWFjY2M1NThhZmY3YmY1MGJiYmJmNGVjN2I4MjEwNmFlY2Y0Mjk5ODgzNzY2OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTA0Mzk5ZDBmYzZlYmEwNWU2ZjRkNzdiMDk1MGNhNmM5NDI3MzAyMjYzODFmNTBjMTY5ZjliNTM2NjIzMTc2MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjNiYTYxYjBiNTY3Y2M0ZDc2MTM2OWNjNGE0MThiNzBiN2M0NzhhYTY3MDM3MGYwNzljM2U5ODYwOTZkYzdmMCJ9"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L18-L82",
+          "version": "repo-lines-v1:sha256:f4fa924f6d29dab1a849e22f8a7b2cd61c02d1f365f3932be9b70331038004e7:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkYjgyZjJkN2EwZWZjM2Y4YTM3MmY1MmE2MjkwODRiMjRjYmIwNzYzOWQ3YTMyYzJkMTNjNTYyNGZmYTEwZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkMDY0NzY3ZjczZWM5NzA4MWE4MTY4YjYzZGU1ZWRmMzJmY2QyMWFkYTY2MGUwOGU3NjI1YzkwODE1YmFhYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMxMjU4NWZmMmU4NWZjODNmNjI0OWE3OGQ3NmQ1Y2IzN2Q5YzExMWQ1MTBkNzE0NTMwYzcxZDQ1OTI1YmYyYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmZGNmOGI0MmMyYWQxNDY0ODUwYTdlOGE0Y2EyMzg3NTExYTZiN2I2MjU2M2NlODM5YzE5ZGEwZjU0MTk1OTkifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L84-L169",
+          "version": "repo-lines-v1:sha256:c41ad78565b1084b779eb915be9a019f7fc44b2e5361ff0358061f4bd7973b49:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3MmI5MmU0NTE4YWNmNTEyMjJiNzZlY2VjZTU2ZDRhOTkxNjdkYTVjNjNkNGQzY2E0YzYzNThhNGMwOWViYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5ZDVmOTc3ZTc4YWJjNDlmMGRjYWJhZjljOGQ1MWZiNzZkMmZhNWJiNDZkNDYzYmUwMjM5MmQ2Y2Q4MzFiMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
         }
       ]
     },
@@ -934,7 +950,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_native_popover.rs",
@@ -942,7 +958,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs",
-          "version": "repo-file-v1:sha256:fee89405fc3ab3866c422c934fee8e96527e2427213e053a987b3e025e9adf34"
+          "version": "repo-file-v1:sha256:16389a6d762f14b88765548c7dbe1f0f536a0423b0a6096beacc05bf8f4482df"
         }
       ]
     },
@@ -963,8 +979,8 @@
           "version": "repo-lines-v1:sha256:3386c32dde8bcbb8c684d0151c7d96cc40f2324da4f9c810334b5f349517a478:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MWQzMGU2MzI5YTQ5ZDAzZTRiZTY0Y2ZkZjM4YzgyODFjYmI4NjZhNDQyYWFhMTU1NzFhZDJlM2EzMjUzMTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNjMxYWYyOTA0YTI4MzIyNzFjNzBhNDA4ZjVjY2RiNmMwYmM5YTE0ZTkzNWNkYWIzZTlkMDQyMWE5YWVjMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OWFiYjhkOWQ0NjFkMmI0NjQ5ODc2ZGZjNTYxOWIxYzI3OGMwMDAwOWQzOTBjNTg2MWVmNTkwNGZiMzRlNjMifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L18-L47",
-          "version": "repo-lines-v1:sha256:029ab041bc7e0d467ab299228f2452e5f6fb48d3087239d59498987a0ba83dac:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkYjgyZjJkN2EwZWZjM2Y4YTM3MmY1MmE2MjkwODRiMjRjYmIwNzYzOWQ3YTMyYzJkMTNjNTYyNGZmYTEwZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmOWNhNTVmYmZkNWM4M2E5MWE0NDdiYzU2ZjI1YzRiZDgwMDg4ZjM1MjI0NDU2NzRkNTVjMzJhMDE5ZDc4NzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMxMjU4NWZmMmU4NWZjODNmNjI0OWE3OGQ3NmQ1Y2IzN2Q5YzExMWQ1MTBkNzE0NTMwYzcxZDQ1OTI1YmYyYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1OTNlZDdiZTljNjQ4YzU0NzA4ODBhNTc2NWIzNzJiNGIxYTViODM5ODJkYTg5ZDMyMjk1NGUxYjJkNDNiYTQifQ"
+          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L18-L39",
+          "version": "repo-lines-v1:sha256:77025a6cd2a1f9a776616e601690cf66cfe8547052a715a650aefe94237bc066:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkYjgyZjJkN2EwZWZjM2Y4YTM3MmY1MmE2MjkwODRiMjRjYmIwNzYzOWQ3YTMyYzJkMTNjNTYyNGZmYTEwZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1MzlkZGFkNDJjNDhiMDY2Mjk0MGJiN2Y5MGFkOWQ1YzBjZGNkODlkMmIyMWZiMWYyMzViM2ZhZDcyNTY3NTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMxMjU4NWZmMmU4NWZjODNmNjI0OWE3OGQ3NmQ1Y2IzN2Q5YzExMWQ1MTBkNzE0NTMwYzcxZDQ1OTI1YmYyYWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllOTgxMmQ4YzUwNDFjNGIxNGY4MGYwMWEyMmY1NDhjNzM3OWE4Y2UyMzNmZGJiMzIzMmRmM2YzNjU5NjE1YzMifQ"
         }
       ]
     },
@@ -977,7 +993,7 @@
           "version": "repo-lines-v1:sha256:421252552c8ece565c1a632f62273b6c1a6a8f7d7fc0eaea0333dcceb62e80e2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViNDk5ODg1MDQ2NjM3ZTE4MWEwNGE3ODVkNDkyNTRhNmU5MTcwYzcxNTRkODlhZTVhZmExMzZhNWYzZmQwYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4NTMwYzVmMTRjYjg4NDM3NmI5ODI2ZWE0ZjMyMDNhZDMxYzY3NmViOGE5ZDM3MzllZGUzNjE3ZDU0ZDNhOTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiN2FkOWVkMDI2NjNlNjg0ODcwOGJlNGY5NTI2NjY1N2M2YmM5YWU2MDdjMTA2OWE4MTRjZGMwNWYxODMzNmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwYjRjZDk0MDE3Y2I2ODdlOGMxNTYwODE3ODEwY2E1NGFmNjEyNjkxMzdmY2EyZDRmMWMxNzBjOTliNmFhMGQifQ"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_motion.rs#L825-L868",
+          "resource": "repo://apps/decodex-gpui/src/ui_motion.rs#L829-L872",
           "version": "repo-lines-v1:sha256:2de27cd28f22b01a06e6f2265829099aa454c8b9da3c57f09da8e6c9d4fadc8e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3ZmYxNWRlOTJhNWRkODZiZTQ2MzAyMzE2ODEzYWI2OWMzNzJmZWRjZWE4YTY4MGMzNTJlODc0ZTcxNmU5ZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MzdiMDJhOWY4ZmQzOTkwNjA0NmNiMjRkYTczNTNiM2VlMDlmYWZjNDE0MjJiMTQ4MjVkNjk0MDhmNmM4ODAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyZmY1Njg0ZDkzZjdmODU0ODQ5MWZjN2ZmMDRiOTI1MzY5Y2QyMDQyZGRhMDVkNDk5YWY4YzVjZGFlMzdjMTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiZWQyMTdkZDMwOTBkZmE4NDFhMzU0MGMzNjg4ZjNhNTUxYjYxMjkxYTA1YzgzMzU3YmE4MjE5MzhiODc2ZTAifQ"
         },
         {
@@ -985,7 +1001,7 @@
           "version": "repo-lines-v1:sha256:a4efc280430b8b6d9e13f07b89700c9c257b0e76f80c920e8d883493d4f8fcf1:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzk2NTE2YjIyOWQ4MzVhZDg5MGVlNjlkMjM3YTAzMmFlMmZhNzNjNzJlMmFkNzlhZjhmMmM0OWJhZWI3ZDZhOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDkwMTQzNzE1NGFmMTU3ZTM3MDA2YTBmMjc5OGE1Y2U3NjY5NDk1MTNjNGRjNTExNjZmMDhlNzljYTc2ZDQwMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzY3NGRlNmYwNTlmMTdhOTBjYjM4MmMzNTlkMTE0MDRiYTE4YjAzMDE5OTgwZGE0YzU4OGRhNDVhNDg3ZmU4MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzdjYWFiMTliN2VmNWU4M2Q0OGUxZjFiMTUxYjRjZDMxNTA1NmEwNWJmZWY2ODJjMjI1MzE5MzZiYjM1YWIyZiJ9"
         },
         {
-          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L122-L158",
+          "resource": "repo://apps/decodex-gpui/src/ui_tooltip.rs#L125-L161",
           "version": "repo-lines-v1:sha256:44138fc383ada3552b6078814312a44ca6106bb11ab8a52d54ea90d2220ed6df:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlODQ0Y2NkZjAxYjhlZDY4YzZiOTBmZWQ5NTljMzZjYmFlYTJlN2M1OTA4NDlhMDJjODQ3ZGMzZjczNTQ2ODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjNTg2MzJjNzU2YjFjNGI0YmNiMTI1NjkzZWU1ZDkyYjY5NzFiYzk4ZmM3YzU3NDMzZDIyMzg1YTRhYTEwOTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ODc0NWQyYmNkYmUwNTY0ZmI4MjQ3NjkyZmE5YjlmZTlmYTAzMGFlMjc1ZTAxY2ZhMWZkMzdlYmZhODhjY2MifQ"
         }
       ]
@@ -1177,6 +1193,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T20:33:30.612Z"
+    "at": "2026-12-21T05:39:46.595Z"
   }
 }

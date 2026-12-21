@@ -24,7 +24,7 @@ pub(crate) use overflow_label::{HoverOverflowLabel, OverflowLabel};
 pub(crate) use rail_label::{RailIdentity, RailLabel};
 pub(crate) use segmented::{Choice, Segmented};
 pub(crate) use text_reveal::TextReveal;
-pub(crate) use tooltip::{HoverHint, tooltip_at};
+pub(crate) use tooltip::{HoverHint, text_hint, tooltip_at};
 pub(crate) use viewport_clip::{Viewport, center_in_reading_area, reveal_vertically};
 
 use std::{
@@ -595,6 +595,7 @@ pub(crate) struct MaterialGeometry {
 	pub clip: Option<Bounds<Pixels>>,
 	pub opacity: f32,
 }
+
 #[derive(Clone)]
 pub(crate) struct Tween {
 	from: f32,
@@ -670,6 +671,7 @@ impl Tween {
 		self.from != self.to && now.duration_since(self.started) < self.duration && !reduced()
 	}
 }
+
 /// Reserve room for status only while a tab needs attention or has an active turn.
 #[derive(IntoElement)]
 pub(crate) struct ConversationTabLabel {
@@ -719,9 +721,11 @@ impl RenderOnce for ConversationTabLabel {
 			)
 	}
 }
+
 #[derive(Default)]
 struct AnchorScrollRevisions(HashMap<WindowId, u64>);
 impl Global for AnchorScrollRevisions {}
+
 struct Feedback {
 	hovered: bool,
 	pressed: bool,
@@ -1114,6 +1118,31 @@ pub(crate) fn popover_lazy(
 	}
 }
 
+/// GPUI retains its last in-window position on MouseExited. Clear it before
+/// the next hover pass, so a child material window cannot retain a stale hover.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn observe_pointer_departure(window: &mut Window) {
+	window.on_mouse_event(|event: &MouseExitEvent, phase, window, cx| {
+		if !phase.capture() {
+			return;
+		}
+
+		let handle = window.window_handle();
+		let event = gpui::MouseMoveEvent {
+			position: gpui::point(gpui::px(-1.), gpui::px(-1.)),
+			pressed_button: event.pressed_button,
+			modifiers: event.modifiers,
+		};
+
+		cx.defer(move |cx| {
+			let _ = handle.update(cx, |_, window, cx| {
+				window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+				window.refresh();
+			});
+		});
+	});
+}
+
 /// The visible gap is part of the path between a preview and its trigger.
 fn inside_hover_preview(
 	trigger: Bounds<Pixels>,
@@ -1147,31 +1176,6 @@ fn observe_preview_pointer(
 		{
 			moved(event.position, cx);
 		}
-	});
-}
-
-/// GPUI retains its last in-window position on MouseExited. Clear it before
-/// the next hover pass, so a child material window cannot retain a stale hover.
-#[cfg(any(test, target_os = "macos"))]
-fn observe_pointer_departure(window: &mut Window) {
-	window.on_mouse_event(|event: &MouseExitEvent, phase, window, cx| {
-		if !phase.capture() {
-			return;
-		}
-
-		let handle = window.window_handle();
-		let event = gpui::MouseMoveEvent {
-			position: gpui::point(gpui::px(-1.), gpui::px(-1.)),
-			pressed_button: event.pressed_button,
-			modifiers: event.modifiers,
-		};
-
-		cx.defer(move |cx| {
-			let _ = handle.update(cx, |_, window, cx| {
-				window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
-				window.refresh();
-			});
-		});
 	});
 }
 

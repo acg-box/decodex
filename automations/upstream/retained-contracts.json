@@ -90,6 +90,27 @@
     }
   ],
   "retained_presentation": {
+    "reply_link_host_preview": {
+      "id": "reply-link-host-preview",
+      "upstream_reference": "da12e6345b41db623b20b8b1256df4de1f6aa61c",
+      "source_implementation": "https://github.com/acg-box/decodex/commit/a142f5dfe0632ed03d7b00bce492a45cbdfefc28",
+      "behavior": "In an assistant reply, pause on a labelled HTTP or HTTPS link to see its parsed host. Keep the original click destination and show no user information, port, path, query or fragment. Do not fetch the URL. Skip bare URLs, host labels, user messages, files and native thread links.",
+      "interaction": "Use the shared hover delay and hint. Recheck the visible glyph and host on layout changes. A formatted label is one target. Changing targets restarts the delay. Selection and departure dismiss the hint.",
+      "source_symbols": [
+        "apps/decodex-gpui/src/agent_markdown.rs#render_reply,#append_prose",
+        "apps/decodex-gpui/src/agent_text_reveal.rs#StreamingText::render",
+        "apps/decodex-gpui/src/agent_text_links.rs#preview_host",
+        "apps/decodex-gpui/src/agent_selectable_text.rs#TextLayer::prepaint,#link_at,#LinkHint",
+        "apps/decodex-gpui/src/ui_tooltip.rs#text_hint"
+      ],
+      "test_identities_or_selectors": [
+        "shell::agent_surface::selectable_text::link_hover_tests::reply_hint_tracks_replacements_and_scrolling_without_opening_a_url",
+        "shell::agent_surface::selectable_text::link_hover_tests::preview_exposes_only_the_parsed_web_host",
+        "shell::agent_surface::selectable_text::link_hover_tests::hint_uses_one_formatted_reply_label_and_yields_to_selection_and_click",
+        "shell::agent_surface::selectable_text::link_hover_tests::adjacent_links_restart_dwell_and_window_exit_clears_the_hint"
+      ],
+      "limits": "The preview is the host in the original destination. A redirect can lead elsewhere. GPUI tests cover local interaction. They do not establish installed macOS window behavior."
+    },
     "mermaid_multiline_flowchart_nodes": {
       "upstream_commit": "9fcb1f5ed49c938b6fa5a9b4c8f897f3ddfd734c",
       "scope": "Exact <br>, <br/> and <br /> forms in quoted/unquoted flowchart node labels. Forty display cells per visible line; decision marker only on first line. Other markup, edge line breaks and unsupported punctuation keep complete-source fallback.",

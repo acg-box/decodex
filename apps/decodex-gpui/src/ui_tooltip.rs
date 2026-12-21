@@ -28,12 +28,7 @@ where
 		let anchor = Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
 		let measured = anchor.clone();
 
-		self.tooltip(move |_, cx| {
-			let text = text.clone();
-
-			build_hint(cx, anchor.clone(), move |_, _| HintText(text.clone()).into_any_element())
-		})
-		.child(
+		self.tooltip(move |_, cx| text_hint(cx, anchor.clone(), text.clone())).child(
 			gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
 				.absolute()
 				.inset_0(),
@@ -117,6 +112,14 @@ impl Render for Hint {
 
 		ui_layout::hover_surface(self.anchor.get(), hint).into_any_element()
 	}
+}
+
+pub(crate) fn text_hint(
+	cx: &mut App,
+	anchor: Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
+	text: SharedString,
+) -> AnyView {
+	build_hint(cx, anchor, move |_, _| HintText(text.clone()).into_any_element())
 }
 
 pub(crate) fn tooltip_at(

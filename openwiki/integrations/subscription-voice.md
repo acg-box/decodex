@@ -119,7 +119,7 @@ sources:
 generated: { by: "codex", at: "2026-12-14T13:38:42.170Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-21T05:39:46.595Z
 ---
 
 # Subscription dictation and live voice
