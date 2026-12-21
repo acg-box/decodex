@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:988c90efa251a17be511918bc67ddb8adbb9b91b27e99748a088cad49404f5f3",
+  "pageVersion": "sha256:b4c6d9ee8b9a1e3efcb1e5051d1b2a3534d9bb613e91cf0d48ff2dca49cbe1c1",
   "claims": [
     {
       "id": "claim_41c9eba720934771bd6b671a7aeb8b6e",
@@ -54,11 +54,11 @@
       "evidence": [
         {
           "resource": "repo://apps/decodex-gpui/src/agent_markdown.rs",
-          "version": "repo-file-v1:sha256:29978ac1412cbff6a19658d2f71cd89a26b9735480f45238daa22263784f7a12"
+          "version": "repo-file-v1:sha256:8cf738f36db71bc642a912ee7c6b1a27cfcdf0986adb6845f2e076dc78a2ab09"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_text_selection.rs",
-          "version": "repo-file-v1:sha256:22dda665a46f06a0fdebea2d1ea414eb311ce1ee89be3fd38fd782d2cbc396b9"
+          "version": "repo-file-v1:sha256:5b877eea48fd36a07f22b8a64b4f076161af8157bdc652f5646f672a2c2cfd15"
         }
       ]
     },
@@ -186,7 +186,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5c54a31e7162e4beedc434bcdddceeaf49a55569790fa61db903d207f5cdcd43"
+          "version": "repo-file-v1:sha256:f9a55d820f095fc045ff85a2e2903018e00741680a5c77a8aee3cc151c4b7581"
         }
       ]
     },
@@ -752,7 +752,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/agent_surface.rs",
-          "version": "repo-file-v1:sha256:5c54a31e7162e4beedc434bcdddceeaf49a55569790fa61db903d207f5cdcd43"
+          "version": "repo-file-v1:sha256:f9a55d820f095fc045ff85a2e2903018e00741680a5c77a8aee3cc151c4b7581"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/shell.rs",
@@ -950,7 +950,7 @@
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_motion.rs",
-          "version": "repo-file-v1:sha256:bc2b59d694b35da615ac72a04c8036ca1a5f2f3aa46df92c081245312a22e862"
+          "version": "repo-file-v1:sha256:e74fbf854822757f2a5f7d90b01bf3995e5a665b21e6974783ddf4dcfd3ae4a4"
         },
         {
           "resource": "repo://apps/decodex-gpui/src/ui_theme.rs",
@@ -1443,6 +1443,6 @@
   ],
   "verification": {
     "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "at": "2026-12-21T05:39:46.595Z"
   }
 }

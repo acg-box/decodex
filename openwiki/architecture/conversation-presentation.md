@@ -84,6 +84,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-92ca1d78f1b4ce0789118f6f
     resource: repo://apps/decodex-gpui/src/agent_task_references.rs
+  - id: openwiki-source-04e81f339ea9d70e791f5b0e
+    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
   - id: openwiki-source-afe7c47e476800002dba8df3
     resource: repo://apps/decodex-gpui/src/agent_text_links.rs
   - id: openwiki-source-4247deee56f626d37a52d5b0
@@ -228,10 +230,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-c9f290c212ee80724ccf643a
     resource: repo://database/src/agent/drafts.rs
-generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
+generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+    at: 2026-12-21T05:39:46.595Z
 ---
 
 
@@ -394,6 +396,8 @@ After a native provider mismatch, a read-only notice above the composer identifi
 HTTP and HTTPS URLs in prose are clickable in messages, question titles, approval explanations, MCP descriptions and feedback. Link ranges preserve the complete destination, including Unicode paths and balanced parentheses. Code spans and blocks stay literal; explicit Markdown links keep their authored destinations. Selecting text does not open a link.
 
 Selectable text shows a hand pointer over an actionable link. Ordinary text, empty space and unsupported destinations keep the text cursor. Hover and click use the current shaped text positions. Each paint recomputes the hover target, so reflow and scrolling do not retain an old link position. Drag selection and copy keep their existing behavior.
+
+To check a link such as **Download report** in an assistant reply, hold the pointer over the label. After the shared hover delay, Decodex shows only the HTTP or HTTPS host, for example `files.example.com`. It makes no request. A redirect after you click can lead to a different host. Bare URLs, labels that match the host, local files and conversation links need no hint. Selecting text hides the hint. The same rules apply while a reply streams.
 
 The bounded Unicode math renderer supports aligned equations, boxed models, grouped scripts, parenthesized matrices, display annotations and inline zero. `\widetilde` puts an accent above one grapheme. In display math, `\underbrace{expression}_{label}` shows a brace and label below a single-line expression. Unsupported notation and layouts that exceed the available width retain their TeX source. Conversion is limited to 4,096 input bytes, 16 rows and 256 columns, with a shared parser-depth limit. Copy retains the original source.
 

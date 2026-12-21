@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+    at: 2026-12-21T05:39:46.595Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -47,6 +47,8 @@ sources:
     resource: repo://apps/decodex-gpui/src/agent_navigation_sidebar.rs
   - id: openwiki-source-15d320ea458ddf705d950ba9
     resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
+  - id: openwiki-source-77f7f96f348908c8779b5df6
+    resource: repo://apps/decodex-gpui/src/agent_selectable_text.rs
   - id: openwiki-source-5da2f5dd568514f1f464d177
     resource: repo://apps/decodex-gpui/src/agent_surface.rs
   - id: openwiki-source-691432bb61082c358b6f9c24
@@ -129,7 +131,7 @@ sources:
     resource: repo://apps/decodex-gpui/src/window_chrome.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
+generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 ---
 
 # Interface geometry and motion
@@ -268,7 +270,7 @@ Use restrained warm emphasis for requests that need the user. Derive this state 
 
 A hover hint must add useful information. Keep the action name for an icon-only control, a shortcut, a hidden value, a failure reason or the inputs behind an estimate. Remove a hint when it repeats a visible label or explanation. Use short action names and explicit value labels. Keep accessibility names when a visible hint is removed. Expanded navigation utilities, ordinary recorded step counts, visible answer options and Live Mute, Unmute, End and Cancel controls do not need duplicate explanations. A project hint can show its hidden directory. A conversation hint includes the owner, update time and active status when available. The compact hint also includes its title.
 
-GPUI callers attach text with `ui_motion::HoverHint::hover_hint` or use `tooltip_at` for anchored metadata. The common owner supplies the complete surface. It uses the interface font at 12 points, an 18-point line height, 8-point horizontal and 6-point vertical insets, a 360-point maximum width, a 10-point corner radius and the shared 0.5-point outline. Feature callers supply content, not another background or shadow. Text can wrap. Fit a text hint to the smallest width that preserves its line count at the maximum width. This removes unused trailing space without adding lines or changing the text. Cost explanations use short labelled lines for precise amount, observed responses and the price-check date.
+GPUI controls attach text with `ui_motion::HoverHint::hover_hint`. A [reply link](conversation-presentation.md#prose-links-and-formulas) uses `text_hint` with its current text row as the anchor. Use `tooltip_at` for anchored metadata. The common owner supplies the complete surface. It uses the interface font at 12 points, an 18-point line height, 8-point horizontal and 6-point vertical insets, a 360-point maximum width, a 10-point corner radius and the shared 0.5-point outline. Feature callers supply content, not another background or shadow. Text can wrap. Fit a text hint to the smallest width that preserves its line count at the maximum width. This removes unused trailing space without adding lines or changing the text. Cost explanations use short labelled lines for precise amount, observed responses and the price-check date.
 
 Anchor each hint and detail preview to the complete trigger bounds. Movement inside that control must not move the surface. Keep an 8-point gap from the trigger and 8-point clearance from the available area. Try below, then above, then the right and left sides. Fit each candidate to the area and use the first that clears the trigger and its gap. Native windows use the screen’s visible bounds; a hint from the input bar can therefore extend above that small native window. The GPUI fallback uses its window bounds. Features must use this shared calculation instead of cursor offsets or separate placement code. The SwiftUI adapter applies the same rule in screen coordinates.
 
