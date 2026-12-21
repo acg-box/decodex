@@ -1,13 +1,16 @@
-## OpenWiki
+## Working on Decodex
 
-Maintain project documentation only in `openwiki/` through the OpenWiki generation lifecycle. Do not create a separate `docs/` tree or copy old documents into the wiki one for one. Consolidate by current system responsibilities and reader tasks. Git history retains retired plans and revision-specific records; link an exact historical revision only when it is necessary evidence. Keep root entrypoints concise.
-
-Start here:
-- [OpenWiki quickstart](openwiki/quickstart.md)
-
-OpenWiki includes repository overview, architecture notes, workflows, domain concepts, operations, integrations, testing guidance, and source maps.
-
-When working in this repository, read the OpenWiki quickstart first, then follow its links to the relevant architecture, workflow, domain, operation, and testing notes.
+- Keep recurring contributor instructions in the nearest `AGENTS.md`. Maintain
+  project documentation only in `openwiki/` through the OpenWiki lifecycle.
+  Record each product decision and its rationale once on the page that owns it.
+- Start with the [quickstart](openwiki/quickstart.md) when you need project context.
+  For design decisions, consult the [product direction](openwiki/decisions/product-direction.md)
+  and the relevant contract. Check shared features with a scenario outside
+  software development.
+- When revisiting a feature, reproduce the user scenario and check the earlier
+  assumptions against current evidence. Preserve a repeatable check across
+  rewrites. Update the owning page if the decision or its limits change.
+  Link to a historical revision only when its evidence matters.
 
 ## Rust toolchain
 
