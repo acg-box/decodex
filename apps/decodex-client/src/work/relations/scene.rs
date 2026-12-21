@@ -365,10 +365,11 @@ impl Stage {
 		let next = (bounds.size.width.0, bounds.size.height.0);
 		let previous = self.viewport.get_untracked();
 		let expanded = crate::workspace::dock_expanded();
-		if previous != next && self.expanded.replace(expanded) != expanded {
+		// Expanding an untouched Dock still uses automatic framing. Only a
+		// camera the user moved needs its anchor held across the resize.
+		if previous != next && self.expanded.replace(expanded) != expanded && self.fixed.get() {
 			let graph = self.picture.get_untracked();
 			if let Some(node) = self.anchor(&graph.0, previous, false) {
-				self.fixed.replace(true);
 				self.camera.update(|camera| {
 					camera.center((node.x + node.width() / 2., node.y + node.height() / 2.), next)
 				});
@@ -685,7 +686,8 @@ pub(super) fn panel(client: Client) -> View {
 				_ => {},
 			}
 		})
-		.child(paint::layers(stage, time));
+		.child(paint::layers(stage, time))
+		.child(controls::legend(stage));
 	view()
 		.flex_1()
 		.min_h_0()
@@ -697,5 +699,4 @@ pub(super) fn panel(client: Client) -> View {
 		.child(paint::selection(stage))
 		.child(super::minimap::panel(stage))
 		.child(when(move || !stage.options.get().usage, move || super::usage::distribution(stage)))
-		.child(when(move || stage.options.get().legend, move || controls::legend(stage)))
 }

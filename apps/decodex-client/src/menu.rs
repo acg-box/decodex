@@ -109,14 +109,19 @@ fn dismiss() -> bool {
 	false
 }
 
-pub(crate) fn install(client: Client) {
-	let side_chat = computed(move || {
-		client.visible.get()
-			&& client.section.get() == Section::Chat
-			&& crate::tabs::can_create(client)
-	});
+fn side_chat_available(client: Client) -> bool {
+	client.visible.get()
+		&& client.section.get() == Section::Chat
+		&& !client.search.get()
+		&& !client.browser.reading()
+		&& !client.browser.is_browsing()
+		&& crate::tabs::can_create(client)
+}
 
-	effect(move || application_menu(client, side_chat.get()));
+pub(crate) fn install(client: Client) {
+	let side_chat = computed(move || side_chat_available(client));
+	let can_find = computed(move || crate::tabs::find::available(client));
+	effect(move || application_menu(client, side_chat.get(), can_find.get()));
 	let status = global::<Status>();
 
 	status.update(move |state| state.client = Some(client));
@@ -195,8 +200,10 @@ fn settings_item(client: Client, title: &'static str, open: fn(Client)) -> MenuI
 	})
 }
 
-fn application_menu(client: Client, side_chat: bool) {
+fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 	let visible = client.visible.get();
+	let title_search = client.browser.searchable();
+	let next = visible && can_find && !title_search;
 
 	// NSH supplies the native Edit menu, including text-field shortcuts.
 	desktop::set_application_menu(vec![
@@ -232,9 +239,7 @@ fn application_menu(client: Client, side_chat: bool) {
 					.shortcut(&crate::settings::shortcut("mod+alt+s"))
 					.disabled(!side_chat)
 					.on_select(move || {
-						if client.section.get_untracked() == Section::Chat
-							&& crate::tabs::can_create(client)
-						{
+						if side_chat_available(client) {
 							client.ask_in_side_chat(String::new());
 						}
 					}),
@@ -251,17 +256,21 @@ fn application_menu(client: Client, side_chat: bool) {
 						client.show_workspace();
 						client.search.set(true);
 					}),
-				MenuItem::new("Find in Conversation…")
-					.shortcut(&crate::settings::shortcut("mod+f"))
-					.disabled(!visible || client.section.get() != Section::Chat)
-					.on_select(move || crate::tabs::find::open(client)),
+				MenuItem::new(if title_search {
+					"Search Conversations…"
+				} else {
+					"Find in Conversation…"
+				})
+				.shortcut(&crate::settings::shortcut("mod+f"))
+				.disabled(!visible || !can_find)
+				.on_select(move || crate::tabs::find::open(client)),
 				MenuItem::new("Find Next")
 					.shortcut(&crate::settings::shortcut("mod+g"))
-					.disabled(!visible || client.section.get() != Section::Chat)
+					.disabled(!next)
 					.on_select(move || crate::tabs::find::step(client, false)),
 				MenuItem::new("Find Previous")
 					.shortcut(&crate::settings::shortcut("mod+shift+g"))
-					.disabled(!visible || client.section.get() != Section::Chat)
+					.disabled(!next)
 					.on_select(move || crate::tabs::find::step(client, true)),
 				MenuItem::new(if client.compact.get() { "Show Sidebar" } else { "Hide Sidebar" })
 					.shortcut(&crate::settings::shortcut("mod+e"))

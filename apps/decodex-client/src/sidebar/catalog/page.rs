@@ -149,17 +149,7 @@ pub(super) fn listing(
 	};
 	catalog.fetch(false);
 	let title = if archived { "Archived" } else { "Codex conversations" };
-	let close = move || {
-		if !page.confirming.get_untracked().is_empty() {
-			page.confirming.set(Vec::new());
-		} else if !wide.get_untracked() && detail.get_untracked() {
-			detail.set(false);
-		} else if !page.picked.with_untracked(|p| p.ids.is_empty()) {
-			page.picked.set(Picked::default());
-		} else {
-			selection.set(None);
-		}
-	};
+	let close = move || page.close();
 	dialog(
 		title,
 		Dialog::Catalog,
@@ -189,13 +179,51 @@ fn list_width() -> f32 {
 }
 
 impl Page {
+	fn close(self) {
+		if !self.confirming.get_untracked().is_empty() {
+			self.confirming.set(Vec::new());
+		} else if !self.wide.get_untracked() && self.detail.get_untracked() {
+			self.detail.set(false);
+		} else if !self.picked.with_untracked(|p| p.ids.is_empty()) {
+			self.picked.set(Picked::default());
+		} else {
+			self.selection.set(None);
+		}
+	}
+
 	fn search(self, archived: bool) -> View {
 		let hint =
 			if archived { "Search by title, source or project" } else { "Search conversations" };
+		let field = element_ref();
+		let requests = self.catalog.client.browser.find;
+		let initial = requests.get_untracked();
+		effect(move || {
+			let next = requests.get();
+			if initial == next {
+				return;
+			}
+			if !self.wide.get_untracked() {
+				self.detail.set(false);
+			}
+			spawn(async move {
+				nsh_core::prelude::next_frame().await;
+				field.focus();
+				field.select_all();
+			});
+		});
 		let focused = signal(false);
 		let composing = signal(false);
 		effect(move || {
 			if focused.get() && !composing.get() {
+				on_key_with(
+					"escape",
+					KeyOptions {
+						when: nsh_core::keymap::When::Always,
+						for_focus: true,
+						..Default::default()
+					},
+					move |_| self.close(),
+				);
 				for (key, forward) in [("up", false), ("down", true)] {
 					on_key_with(
 						key,
@@ -211,6 +239,7 @@ impl Page {
 			}
 		});
 		let search = nsh_core::element::input()
+			.element_ref(&field)
 			.auto_focus(true)
 			.auto_correct(false)
 			.label(hint)

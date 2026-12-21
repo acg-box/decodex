@@ -359,7 +359,7 @@ fn header(strip: Strip) -> impl IntoElement {
 					.child(panel_controls(client))
 			},
 		))
-		.child(find::panel(client))
+		.child(find::panel(client, move |cursor| client.older(&cursor)))
 }
 
 fn divider() -> Rgba {

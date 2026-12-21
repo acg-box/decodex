@@ -38,6 +38,7 @@ pub(crate) use search::search;
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserState {
 	archive: Signal<Option<catalog::Archived>>,
+	find: Signal<u64>,
 	selection: Signal<Option<Browser>>,
 	reveal_project: Signal<Option<String>>,
 }
@@ -60,12 +61,37 @@ impl BrowserState {
 		self.archive.with(Option::is_some)
 	}
 
+	pub(crate) fn archived_thread(self) -> Option<(String, String)> {
+		self.archive.with(|open| {
+			let chat = &open.as_ref()?.0;
+			Some((chat.id.clone(), chat.thread.clone()?))
+		})
+	}
+
+	pub(crate) fn searchable(self) -> bool {
+		self.selection.with(|current| {
+			matches!(
+				current,
+				Some(Browser::List(_) | Browser::Preview(..) | Browser::SearchTitles(_))
+			)
+		})
+	}
+
+	pub(crate) fn focus_search(self) {
+		self.find.update(|pulse| *pulse = pulse.wrapping_add(1));
+	}
+
 	pub(crate) fn is_browsing(self) -> bool {
 		self.selection.with(Option::is_some)
 	}
 
 	pub(crate) fn new() -> Self {
-		Self { archive: signal(None), selection: signal(None), reveal_project: signal(None) }
+		Self {
+			find: signal(0),
+			archive: signal(None),
+			selection: signal(None),
+			reveal_project: signal(None),
+		}
 	}
 }
 

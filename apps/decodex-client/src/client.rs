@@ -856,6 +856,25 @@ mod tests {
 	}
 
 	#[test]
+	fn title_search_and_command_palette_cannot_open_find_in_a_hidden_conversation() {
+		use crate::tabs::find;
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["active"])));
+			client.open("active".into());
+			assert!(find::available(client));
+			for show in [crate::sidebar::native_browser, crate::sidebar::archive] {
+				show(client);
+				assert!(client.browser.searchable());
+				assert!(find::available(client));
+				find::open(client);
+				assert!(!find::active(client));
+			}
+			client.search.set(true);
+			assert!(!find::available(client));
+		});
+	}
+
+	#[test]
 	fn back_from_settings_preserves_the_conversation_and_draft() {
 		run(|client| {
 			client.receive(Update::Snapshot(snapshot(&["start"])));

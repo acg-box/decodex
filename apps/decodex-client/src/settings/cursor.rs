@@ -90,7 +90,11 @@ pub(super) fn controls() -> View {
 	)
 }
 
-pub(crate) fn composer_input(focused: Signal<bool>, input: Input) -> View {
+pub(crate) fn composer_input(
+	focused: Signal<bool>,
+	remember: impl Fn(Selection) + 'static,
+	input: Input,
+) -> View {
 	let caret = signal((0, Bounds::<Points>::default()));
 	let width = signal(px(0.));
 	let collapsed = signal(true);
@@ -110,6 +114,7 @@ pub(crate) fn composer_input(focused: Signal<bool>, input: Input) -> View {
 		.on_focus(move || focused.set(true))
 		.on_blur(move || focused.set(false))
 		.on_selection_change(move |s: &Selection| {
+			remember(*s);
 			logical.replace(s.end as usize);
 			collapsed.set(s.start == s.end);
 		})

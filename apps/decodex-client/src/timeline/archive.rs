@@ -59,6 +59,7 @@ pub(crate) fn archived(
 	// Reuse native page validation and activity details, without changing the active chat.
 	let mut client = Client::new();
 	client.profile = main.profile;
+	client.browser = main.browser;
 	client.alert = main.alert;
 	client.snapshot.set(Some(snapshot));
 	client.selected.set(Some(work.clone()));
@@ -75,6 +76,7 @@ pub(crate) fn archived(
 		.flex_1()
 		.min_h_0()
 		.min_w_0()
+		.child(crate::tabs::find::panel(client, move |cursor| reader.fetch(Some(cursor))))
 		.child(when(
 			move || reader.failed.get(),
 			move || {

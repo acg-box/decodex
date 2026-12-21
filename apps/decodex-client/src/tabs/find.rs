@@ -47,12 +47,40 @@ impl Find {
 }
 
 fn selection(client: Client) -> Option<Target> {
+	if client.browser.reading() {
+		let (id, thread) = client.browser.archived_thread()?;
+		return Some(Target {
+			work: decodex_protocol::EntityId::new(id).ok()?,
+			thread: decodex_protocol::WireText::new(thread).ok()?,
+		});
+	}
 	let selected = client.selected.get()?;
 	Target::of(visible(client.snapshot.get()?.as_ref(), &selected)?)
 }
 
+fn conversation_active(client: Client) -> bool {
+	!client.search.get()
+		&& !client.browser.is_browsing()
+		&& client.section.get() == crate::Section::Chat
+}
+
+pub(crate) fn available(client: Client) -> bool {
+	!client.search.get()
+		&& (client.browser.searchable()
+			|| (conversation_active(client) && selection(client).is_some()))
+}
+
 pub(crate) fn open(client: Client) {
-	if let Some(target) = selection(client) {
+	if client.search.get() {
+		return;
+	}
+	if client.browser.searchable() {
+		client.browser.focus_search();
+		return;
+	}
+	if conversation_active(client)
+		&& let Some(target) = selection(client)
+	{
 		global::<Find>().update(|state| {
 			if state.target.as_ref() != Some(&target) {
 				*state = Find::default();
@@ -63,7 +91,7 @@ pub(crate) fn open(client: Client) {
 	}
 }
 
-pub(super) fn active(client: Client) -> bool {
+pub(crate) fn active(client: Client) -> bool {
 	global::<Find>().with(|state| state.target.is_some() && state.target == selection(client))
 }
 
@@ -97,7 +125,7 @@ pub(crate) fn set_count(client: Client, count: usize) {
 }
 
 pub(crate) fn step(client: Client, previous: bool) {
-	if active(client) {
+	if conversation_active(client) && active(client) {
 		global::<Find>().update(|find| find.step(previous));
 	}
 }
@@ -148,7 +176,9 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 
 fn close(client: Client, state: Signal<Find>) {
 	state.set(Find::default());
-	client.composer.focus();
+	if !client.browser.reading() && conversation_active(client) {
+		client.composer.focus();
+	}
 }
 
 fn editor(client: Client, state: Signal<Find>) -> impl IntoElement {
@@ -239,7 +269,10 @@ fn match_count(state: Signal<Find>) -> impl IntoElement {
 		.truncate()
 }
 
-pub(super) fn panel(client: Client) -> impl IntoElement {
+pub(crate) fn panel(
+	client: Client,
+	load_earlier: impl Fn(String) + Copy + 'static,
+) -> impl IntoElement {
 	let state = global::<Find>();
 	let owner = computed(move || selection(client));
 	effect(move || {
@@ -335,7 +368,7 @@ pub(super) fn panel(client: Client) -> impl IntoElement {
 									.px(px(6.))
 									.self_start()
 									.child(caption("Search earlier activity", 11.5, muted()))
-									.on_press(move || client.older(&cursor)),
+									.on_press(move || load_earlier(cursor.clone())),
 							)
 						}))),
 				)

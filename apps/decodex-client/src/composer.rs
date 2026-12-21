@@ -23,9 +23,9 @@ use nsh_core::{
 	prelude::{
 		AccessibilityRole, Accessible, Align, Bounds, Composition, FileDropEvent, FluentBuilder,
 		Hsla, Interactive, IntoElement, IntoReactive, KeyEvent, Owner, Painter, ParentElement,
-		PasteEvent, Placement, Points, SharedString, Signal, Stored, Styled, SubmitBehavior, View,
-		batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal, stored, text, view,
-		when,
+		PasteEvent, Placement, Points, Selection, SharedString, Signal, Stored, Styled,
+		SubmitBehavior, View, batch, canvas, computed, dynamic, px, rgb, rgba, set_timeout, signal,
+		stored, text, view, when,
 	},
 };
 
@@ -102,6 +102,7 @@ pub(crate) struct State {
 	armed: Signal<Option<(String, Instant)>>,
 	composing: Signal<bool>,
 	active: Stored<Location>,
+	selections: Stored<HashMap<Location, Selection>>,
 	drafts: Stored<HashMap<Location, Draft>>,
 	sent: Stored<HashMap<Location, Draft>>,
 }
@@ -123,6 +124,7 @@ impl State {
 			armed: signal(None),
 			composing: signal(false),
 			active: stored((None, None)),
+			selections: stored(HashMap::new()),
 			drafts: stored(HashMap::new()),
 			sent: stored(HashMap::new()),
 		}
@@ -203,7 +205,41 @@ impl State {
 		self.restore(next);
 	}
 
+	fn remember_selection(self, range: Selection) {
+		if !self.composing.get_untracked() {
+			self.selections.with(|saved| saved.insert(self.active.get(), range));
+		}
+	}
+
+	fn restore_selection(self, client: Client, editor: nsh_core::prelude::ElementRef) {
+		use nsh_core::prelude::{effect, next_frame, spawn};
+		// NSH reports native UTF-16 offsets. Apply a saved selection only after
+		// the new editor value arrives. Never drive the selection while typing.
+		effect(move || {
+			let key = (client.selected.get(), client.project.get());
+			let Some(range) = self.selections.with(|saved| saved.get(&key).copied()) else {
+				return;
+			};
+			let value = client.draft.get_untracked();
+			if value.is_empty() || range.end as usize > value.encode_utf16().count() {
+				self.selections.with(|saved| saved.remove(&key));
+				return;
+			}
+			spawn(async move {
+				next_frame().await;
+				if self.active.get() == key
+					&& !self.composing.get_untracked()
+					&& self.selections.with(|saved| saved.get(&key) == Some(&range))
+					&& client.draft.with_untracked(|text| *text == value)
+				{
+					editor.set_selection(range.start, range.end);
+				}
+			});
+		});
+	}
+
 	pub(crate) fn detach(self, id: &str) {
+		self.selections.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		self.drafts.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		self.sent.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		if self.active.get().0.as_deref() == Some(id) {
@@ -583,6 +619,7 @@ fn editor(client: Client) -> View {
 	let state = client.composer;
 	let focused = signal(false);
 	let editor = nsh_core::prelude::element_ref();
+	state.restore_selection(client, editor);
 	let hint = suggestions::Hint::new(client, focused, editor);
 	effect(move || {
 		if state.refocus.get() != 0 {
@@ -595,6 +632,8 @@ fn editor(client: Client) -> View {
 			|| state.composing.get()
 			|| client.section.get() != crate::Section::Chat
 			|| client.search.get()
+			|| client.browser.is_browsing()
+			|| client.browser.reading()
 			|| state.menu.get().is_some()
 		{
 			return;
@@ -631,6 +670,7 @@ fn editor(client: Client) -> View {
 	});
 	let input = crate::settings::composer_input(
 		focused,
+		move |range| state.remember_selection(range),
 		input()
 			.element_ref(&editor)
 			.font_family(crate::settings::font_family)
