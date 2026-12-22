@@ -13,6 +13,7 @@ use super::{Chat, Edit};
 pub(super) enum Change {
 	Chat(Box<Chat>),
 	Edit { old: Option<String>, new: Option<Box<Edit>>, barrier: bool },
+	Forget { work: String, thread: Option<String> },
 	Flush,
 }
 
@@ -47,12 +48,24 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 		.name("decodex-drafts".into())
 		.spawn(move || {
 			let mut dirty = false;
+			let mut deleted_threads = std::collections::HashSet::new();
 			while let Ok(job) = receiver.recv() {
 				let mut waiting = Vec::new();
 				let mut rollback = None;
 				let mut next = job;
 				loop {
 					let (change, reply) = next;
+					// An edit worker can finish after its conversation was deleted.
+					// The queue orders it after the deletion. Never recreate that draft.
+					let thread = match &change {
+						Change::Chat(chat) => chat.thread.as_deref(),
+						Change::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
+						_ => None,
+					};
+					if thread.is_some_and(|id| deleted_threads.contains(id)) {
+						let _ = reply.send(Err("This conversation has been deleted."));
+						break;
+					}
 					waiting.push(reply);
 					let defer =
 						matches!(change, Change::Chat(_) | Change::Edit { barrier: false, .. });
@@ -79,6 +92,13 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 								edits.insert(new.review_token.as_str().to_owned(), *new);
 							}
 							dirty = true;
+						},
+						Change::Forget { work, thread } => {
+							deleted_threads.extend(thread);
+							if let Some(profile) = document.profiles.get_mut(&scope) {
+								profile.forget_conversation(&work);
+								dirty = true;
+							}
 						},
 						Change::Flush => {},
 					}
@@ -142,6 +162,55 @@ mod tests {
 			text: text.into(),
 			..Default::default()
 		}))
+	}
+
+	#[tokio::test]
+	async fn deletion_survives_restart_and_late_writes_only_in_the_owning_profile() {
+		use decodex_protocol::{AgentTaskReferenceDto, EntityId, WireText};
+		let dir = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::from_home(dir.path().canonicalize().unwrap()).unwrap();
+		let load = |account: &str| {
+			start(ClientDraftStore::open_at(root.as_path()).unwrap(), account.repeat(64))
+				.ok()
+				.unwrap()
+		};
+		let original = |text: &str| {
+			Change::Chat(Box::new(Chat {
+				work: Some("old".into()),
+				thread: Some("native-old".into()),
+				text: text.into(),
+				..Default::default()
+			}))
+		};
+		let (other, _) = load("b");
+		drop(other.write(original("Independent")));
+		other.write(Change::Flush).await.unwrap().unwrap();
+		let (writer, _) = load("a");
+		let mut current = Chat { text: "保留输入内容".into(), ..Default::default() };
+		current.options.references.push(AgentTaskReferenceDto {
+			work_id: EntityId::new("old").unwrap(),
+			thread_id: WireText::new("native-old").unwrap(),
+			title: WireText::new("Remove only this reference").unwrap(),
+		});
+		drop(writer.write(original("Unsent private note")));
+		drop(writer.write(Change::Chat(Box::new(current))));
+		writer.write(Change::Flush).await.unwrap().unwrap();
+		let before = load("a").1;
+		assert!(before.parked.contains_key("old"));
+		assert_eq!(before.new_chats[""].composer.references.len(), 1);
+		drop(writer.write(original("Typing before the receipt")));
+		writer
+			.write(Change::Forget { work: "old".into(), thread: Some("native-old".into()) })
+			.await
+			.unwrap()
+			.unwrap();
+		assert!(writer.write(original("Late save")).await.unwrap().is_err());
+		writer.write(Change::Flush).await.unwrap().unwrap();
+		let after = load("a").1;
+		assert!(!after.parked.contains_key("old"));
+		assert_eq!(after.new_chats[""].composer.text, "保留输入内容");
+		assert!(after.new_chats[""].composer.references.is_empty());
+		assert_eq!(load("b").1.parked["old"].text, "Independent");
 	}
 
 	#[tokio::test]

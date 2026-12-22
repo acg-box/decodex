@@ -162,7 +162,9 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 			})
 			.await;
 			state.pending.set(None);
-			if client.profile.get().as_ref() != Some(&profile) {
+			if client.profile.get().as_ref() != Some(&profile)
+				|| !client.bound_draft(message.work.as_str(), message.thread.as_str())
+			{
 				return;
 			}
 			let Ok((draft, target, count, result)) = outcome else {

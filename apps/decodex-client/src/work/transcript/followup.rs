@@ -85,6 +85,10 @@ impl Inputs {
 		Self { drafts: stored(HashMap::new()), changed: signal(0) }
 	}
 
+	pub(crate) fn forget(self, work: &str) {
+		self.drafts.with(|drafts| drafts.retain(|key, _| key.work.as_str() != work));
+	}
+
 	pub(super) fn revision(self, target: Option<&Target>) -> u64 {
 		self.changed.get();
 		self.drafts.with(|drafts| target.and_then(|t| drafts.get(t)).map_or(0, |d| d.revision))

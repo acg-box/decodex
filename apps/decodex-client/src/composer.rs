@@ -258,6 +258,18 @@ impl State {
 		}
 	}
 
+	pub(crate) fn forget_references(self, id: &str) {
+		let keep = |reference: &AgentTaskReferenceDto| reference.work_id.as_str() != id;
+		self.references.update(|items| items.retain(keep));
+		for edits in [self.drafts, self.sent] {
+			edits.with(|edits| {
+				for draft in edits.values_mut() {
+					draft.references.retain(keep);
+				}
+			});
+		}
+	}
+
 	pub(crate) fn accepted(self, work: Option<String>, project: Option<String>) {
 		let work = (work, project);
 		let Some(sent) = self.sent.with(|pending| pending.remove(&work)) else { return };

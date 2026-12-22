@@ -74,8 +74,7 @@ enum Completion {
 	Sent(Location, String),
 	Open(Origin, Option<String>),
 	Register(Origin),
-	CloseSideChat { work: String, parent: Option<String> },
-	Remove,
+	Remove { work: String, thread: Option<String>, parent: Option<String>, permanent: bool },
 	AddedProject(Origin),
 	Refresh,
 }
@@ -420,6 +419,51 @@ impl Client {
 		}
 	}
 
+	pub(crate) fn bound_draft(self, work: &str, thread: &str) -> bool {
+		self.navigation.with(|nav| nav.draft_threads.get(work).is_some_and(|t| t == thread))
+	}
+
+	fn removed(
+		self,
+		work: String,
+		thread: Option<String>,
+		parent: Option<String>,
+		permanent: bool,
+	) {
+		// The service can publish a removal before the receipt, or bind
+		// this owner to another thread while the request is in flight.
+		let changed = self.navigation.with(|nav| {
+			if let Some(item) =
+				nav.ready.as_ref().and_then(|s| s.work_items.iter().find(|w| w.id == work))
+			{
+				return item.codex_thread_id != thread;
+			}
+			nav.draft_threads.get(&work).is_some_and(|t| Some(t) != thread.as_ref())
+		});
+		if changed {
+			return;
+		}
+		let target = self.snapshot.with_untracked(|s| {
+			let snapshot = s.as_ref()?;
+			let id = parent?;
+			(snapshot.work_items.iter().any(|w| w.id == id)
+				&& !snapshot.archived_work_ids.contains(&id))
+			.then(|| Location::chat(id, Some(snapshot)))
+		});
+		// Navigation parks the editor that it leaves. Forget it only afterwards.
+		self.retire(|entry| entry.work.as_ref() == Some(&work), target);
+		if permanent {
+			self.navigation.with(|nav| {
+				nav.draft_threads.remove(&work);
+				nav.drafts.retain(|loc, _| loc.work.as_ref() != Some(&work));
+			});
+			self.detach(&work);
+			self.composer.forget_references(&work);
+			self.native.forget(&work);
+			self.book.forget(self, work, thread);
+		}
+	}
+
 	fn resolve_registration(self) {
 		let origin = self.origin();
 		let target = self.navigation.with(|nav| {
@@ -462,21 +506,25 @@ impl Client {
 			changed
 		});
 		for id in changed {
-			self.composer.detach(id);
-			self.receipts.with(|receipts| {
-				for completion in receipts.values_mut() {
-					if matches!(completion, Completion::Sent(origin, _) if origin.work.as_ref() == Some(id))
-					{
-						*completion = Completion::Refresh;
-					}
-				}
-			});
+			self.detach(id);
 			if current.as_ref() == Some(id) {
 				composer::voice::cancel_dictation(self);
 				self.pending.set(None);
 				self.draft.set(String::new());
 			}
 		}
+	}
+
+	fn detach(self, id: &str) {
+		self.composer.detach(id);
+		self.receipts.with(|receipts| {
+			for completion in receipts.values_mut() {
+				if matches!(completion, Completion::Sent(origin, _) if origin.work.as_deref() == Some(id))
+				{
+					*completion = Completion::Refresh;
+				}
+			}
+		});
 	}
 
 	fn update_snapshot(self, snapshot: Rc<AgentSnapshotDto>) {
@@ -523,7 +571,7 @@ impl Client {
 			// An archived or missing chat otherwise returns to the blank draft.
 			let parent = self.receipts.with(|pending| {
 				pending.values().find_map(|receipt| match receipt {
-					Completion::CloseSideChat { work, parent: Some(parent) }
+					Completion::Remove { work, parent: Some(parent), .. }
 						if current.work.as_ref() == Some(work) && visible.contains(parent) =>
 						Some(Location::chat(parent.clone(), Some(&snapshot))),
 					_ => None,
@@ -619,15 +667,27 @@ impl Client {
 				Completion::Refresh,
 			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
 				Completion::Open(self.origin(), None),
-			AgentActionDto::CloseSideChat { work_id, .. } => Completion::CloseSideChat {
+			AgentActionDto::ArchiveConversation { work_id, thread_id }
+			| AgentActionDto::CloseSideChat { work_id, thread_id }
+			| AgentActionDto::DeleteConversation { work_id, thread_id }
+			| AgentActionDto::DeleteArchivedThread { work_id, thread_id } => Completion::Remove {
 				work: work_id.as_str().into(),
-				parent: self.snapshot.with_untracked(|s| {
-					s.as_ref()?.side_chat_sources.get(work_id.as_str()).cloned()
-				}),
+				thread: Some(thread_id.as_str().into()),
+				parent: if matches!(action, AgentActionDto::CloseSideChat { .. }) {
+					self.snapshot.with_untracked(|s| {
+						s.as_ref()?.side_chat_sources.get(work_id.as_str()).cloned()
+					})
+				} else {
+					None
+				},
+				permanent: !matches!(action, AgentActionDto::ArchiveConversation { .. }),
 			},
-			AgentActionDto::ArchiveConversation { .. }
-			| AgentActionDto::DeleteConversation { .. }
-			| AgentActionDto::DiscardEmptyWork { .. } => Completion::Remove,
+			AgentActionDto::DiscardEmptyWork { work_id } => Completion::Remove {
+				work: work_id.as_str().into(),
+				thread: None,
+				parent: None,
+				permanent: true,
+			},
 			_ => Completion::Refresh,
 		}
 	}
@@ -772,17 +832,10 @@ impl Client {
 						self.navigation.with(|nav| nav.registration = Some((source, work)));
 						self.resolve_registration();
 					},
-					Some(Completion::Remove) =>
-						self.retire(|entry| entry.work.as_ref() == Some(&work), None),
-					Some(Completion::CloseSideChat { parent, .. }) => {
-						let target = self.snapshot.with_untracked(|s| {
-							let snapshot = s.as_ref()?;
-							let id = parent?;
-							(snapshot.work_items.iter().any(|w| w.id == id)
-								&& !snapshot.archived_work_ids.contains(&id))
-							.then(|| Location::chat(id, Some(snapshot)))
-						});
-						self.retire(|entry| entry.work.as_ref() == Some(&work), target);
+					Some(Completion::Remove { work: expected, thread, parent, permanent })
+						if expected == work =>
+					{
+						self.removed(work, thread, parent, permanent);
 					},
 					Some(Completion::AddedProject(source))
 						if source == self.origin() && !work.is_empty() =>
@@ -1224,6 +1277,7 @@ mod tests {
 				client.open("main".into());
 				client.draft.set("Main draft".into());
 				client.open("side".into());
+				client.draft.set("Discard this side chat".into());
 				submit(
 					client,
 					AgentActionDto::CloseSideChat {
@@ -1243,6 +1297,12 @@ mod tests {
 					accept(client, "side");
 				}
 				assert_eq!(client.selected.get_untracked().as_deref(), active.then_some("main"));
+				assert!(
+					client.navigation.with(|nav| !nav
+						.drafts
+						.keys()
+						.any(|key| key.work.as_deref() == Some("side")))
+				);
 				assert_eq!(
 					client.draft.get_untracked(),
 					if active { "Main draft" } else { "Blank draft" }
@@ -1252,6 +1312,133 @@ mod tests {
 				assert_eq!(client.can_forward.get_untracked(), active);
 			});
 		}
+	}
+
+	#[test]
+	fn deletion_only_retires_the_confirmed_thread_and_its_references() {
+		use decodex_protocol::AgentTaskReferenceDto;
+		for (archived, snapshot_first) in
+			[(false, false), (false, true), (true, false), (true, true)]
+		{
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["keep", "remove", "other"])));
+				let work_id = EntityId::new("remove").unwrap();
+				let thread_id = WireText::new("thread-remove").unwrap();
+				let refs = crate::composer::Draft {
+					references: vec![AgentTaskReferenceDto {
+						work_id: work_id.clone(),
+						thread_id: thread_id.clone(),
+						title: WireText::new("Deleted source").unwrap(),
+					}],
+					cwd: Some("/tmp/plan".into()),
+					..Default::default()
+				};
+				client.open("keep".into());
+				client.draft.set("Keep this text".into());
+				client.composer.restore(refs.clone());
+				client.open("remove".into());
+				client.draft.set("Delete this draft".into());
+				client.composer.restore(crate::composer::Draft {
+					cwd: Some("/tmp/deleted".into()),
+					..Default::default()
+				});
+				if archived {
+					submit(
+						client,
+						AgentActionDto::ArchiveConversation {
+							work_id: work_id.clone(),
+							thread_id: thread_id.clone(),
+						},
+					);
+					accept(client, "remove");
+					assert!(
+						client
+							.navigation
+							.with(|n| n.drafts.values().any(|s| s == "Delete this draft"))
+					);
+				}
+				client.open("other".into());
+				client.draft.set("Keep my new selection".into());
+				client.composer.restore(refs);
+				submit(
+					client,
+					if archived {
+						AgentActionDto::DeleteArchivedThread { work_id, thread_id }
+					} else {
+						AgentActionDto::DeleteConversation { work_id, thread_id }
+					},
+				);
+				if snapshot_first {
+					client.receive(Update::Snapshot(snapshot(&["keep", "other"])));
+				}
+				accept(client, "remove");
+				assert!(client.navigation.with(|n| !n.draft_threads.contains_key("remove")
+					&& n.drafts.values().all(|s| s != "Delete this draft")));
+				assert!(client.composer.parked(Some("remove".into()), None).cwd.is_none());
+				assert!(client.composer.current().references.is_empty());
+				assert_eq!(client.draft.get_untracked(), "Keep my new selection");
+				client.open("keep".into());
+				assert_eq!(client.draft.get_untracked(), "Keep this text");
+				assert!(client.composer.current().references.is_empty());
+				assert_eq!(client.composer.current().cwd.as_deref(), Some("/tmp/plan"));
+			});
+		}
+	}
+
+	#[test]
+	fn an_unconfirmed_or_late_deletion_keeps_the_current_draft() {
+		for receipt in ["rejected", "unknown", "wrong", "rebound"] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["a", "b"])));
+				client.open("a".into());
+				client.draft.set("Retain me".into());
+				submit(
+					client,
+					AgentActionDto::DeleteConversation {
+						work_id: EntityId::new("a").unwrap(),
+						thread_id: WireText::new("thread-a").unwrap(),
+					},
+				);
+				match receipt {
+					"rejected" =>
+						client.receive(Update::Rejected { key: "key".into(), message: "No".into() }),
+					"unknown" => client
+						.receive(Update::Unknown { key: "key".into(), message: "Unknown".into() }),
+					"wrong" => {
+						client.open("b".into());
+						client.draft.set("Retain me".into());
+						accept(client, "b");
+					},
+					_ => {
+						let mut next = snapshot(&["a", "b"]);
+						next.work_items[0].codex_thread_id = Some("replacement".into());
+						client.receive(Update::Snapshot(next));
+						client.draft.set("Retain me".into());
+						accept(client, "a");
+					},
+				}
+				assert_eq!(client.draft.get_untracked(), "Retain me", "{receipt}");
+			})
+		}
+	}
+
+	#[test]
+	fn an_accepted_empty_draft_deletion_forgets_the_active_draft() {
+		run(|client| {
+			let mut data = snapshot(&["empty"]);
+			data.work_items[0].codex_thread_id = None;
+			client.receive(Update::Snapshot(data));
+			client.draft.set("New chat".into());
+			client.open("empty".into());
+			client.draft.set("Remove".into());
+			submit(
+				client,
+				AgentActionDto::DiscardEmptyWork { work_id: EntityId::new("empty").unwrap() },
+			);
+			accept(client, "empty");
+			assert_eq!(client.draft.get_untracked(), "New chat");
+			assert!(client.navigation.with(|nav| nav.drafts.is_empty()));
+		});
 	}
 
 	#[test]

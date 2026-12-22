@@ -261,9 +261,23 @@ impl Book {
 		self.persist(client, Chat { work, project, thread, text, options });
 	}
 
+	pub(crate) fn forget(self, client: Client, work: String, thread: Option<String>) {
+		self.edits.update(|edits| edits.retain(|_, e| e.work_id.as_str() != work));
+		self.loaded.with(|profile| {
+			if let Some(p) = profile {
+				p.forget_conversation(&work);
+			}
+		});
+		self.write(client, store::Change::Forget { work, thread });
+	}
+
 	fn persist(self, client: Client, chat: Chat) {
+		self.write(client, store::Change::Chat(Box::new(chat)));
+	}
+
+	fn write(self, client: Client, change: store::Change) {
 		let Some(writer) = self.writer.get() else { return };
-		let reply = writer.write(store::Change::Chat(Box::new(chat)));
+		let reply = writer.write(change);
 		spawn(async move {
 			if let Err(message) = reply.await.unwrap_or(Err("Local draft storage stopped.")) {
 				client.error(message.into());
