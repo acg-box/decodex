@@ -74,7 +74,9 @@ pub(super) fn latest(
 	let working = computed(move || busy.get().is_some_and(Status::sweeps));
 	let opacity = extent(move || if away.get() { 1. } else { 0. }, 200.);
 	let progress = extent(move || if working.get() { 1. } else { 0. }, 200.);
-	when(
+	// Keep the centered glass button in its own space. Let the list reclaim
+	// the space as the button fades out at the end of the conversation.
+	view().flex_none().h(move || px(LATEST_CLEARANCE * opacity.get())).child(when(
 		move || opacity.get() > 0.001,
 		move || {
 			let surface = super::control("Jump to latest message")
@@ -108,7 +110,7 @@ pub(super) fn latest(
 				))
 				.child(crate::icon("arrow-down", 14., ink))
 		},
-	)
+	))
 }
 
 fn dots() -> View {
@@ -285,6 +287,49 @@ fn preview(mark: &Mark, items: &[Rc<Row>]) -> View {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn the_latest_button_makes_room_only_while_visible() {
+		use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+		struct Reader<const AWAY: bool>;
+		impl<const AWAY: bool> Component for Reader<AWAY> {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let list = element_ref();
+				view()
+					.flex_1()
+					.child(view().flex_1().element_ref(&list).label("Reading area"))
+					.child(super::latest(computed(|| 0.), list, signal(AWAY), computed(|| None)))
+			}
+		}
+		fn height<const AWAY: bool>() -> f32 {
+			let mut core = Core::new(ApproxTextEngine, size(px(480.), px(300.)));
+			core.mount_root(&Root::new::<Reader<AWAY>>(|| ()));
+			let batch = core.commit().expect("reading area");
+			let reader = batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props }
+						if props.accessibility.label.as_deref() == Some("Reading area") =>
+						Some(*id),
+					_ => None,
+				})
+				.expect("reader");
+			batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::Frame { id, frame } if *id == reader => Some(frame.size.height.0),
+					_ => None,
+				})
+				.expect("bounds")
+		}
+		assert_eq!(height::<false>(), 300.);
+		assert_eq!(height::<true>(), 300. - LATEST_CLEARANCE);
+	}
+
 	#[test]
 	fn tall_answers_and_multiple_visible_questions_keep_their_ticks() {
 		let questions = [2, 5, 8].map(|row| Mark { row, title: String::new() });
