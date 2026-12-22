@@ -217,6 +217,7 @@ fn commands(
 			let detail = chat
 				.assignment
 				.map_or_else(|| location.to_string(), |v| format!("{v} ({location})"));
+			let detail = chat_detail(query, &chat.title, detail, chat.status);
 			choices.push(entry(format!("chat:{}", chat.id), chat.title, detail).group("Recent"));
 		}
 	}
@@ -283,6 +284,16 @@ fn commands(
 		}
 	}
 	choices
+}
+
+// A status search should tell the reader why a chat matched. Preserve the
+// usual project and assignment preview for recent chats and title searches.
+fn chat_detail(query: &str, title: &str, detail: String, status: &str) -> String {
+	if !query.is_empty() && match_score(query, title, &detail).is_none() {
+		format!("{status} ({detail})")
+	} else {
+		detail
+	}
 }
 
 fn match_score(query: &str, title: &str, detail: &str) -> Option<u8> {
@@ -395,6 +406,17 @@ pub(super) fn sheet(
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn combine_status_with_topic_without_changing_the_default_preview() {
+		let details = |q| super::chat_detail(q, "Survey", "Project: Field Notes".into(), "Running");
+		assert_eq!(details(""), "Project: Field Notes");
+		assert_eq!(details("survey"), "Project: Field Notes");
+		assert_eq!(details("running"), "Running (Project: Field Notes)");
+		let q = "running survey field";
+		assert_eq!(super::match_score(q, "Survey", &details(q)), Some(4));
+		assert_eq!(super::match_score("waiting survey", "Survey", &details(q)), None);
+	}
+
 	#[test]
 	fn titles_rank_ahead_of_assignment_and_location_matches() {
 		use super::match_score;
