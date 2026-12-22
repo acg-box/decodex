@@ -8,12 +8,14 @@ const CURRENT_WORK_EVENT: &str = r#"
         JOIN collaboration_requests cq ON cq.id=ci.request_id
         JOIN works cw ON cw.id=cq.work_id
         WHERE ci.event_id=e.id AND (cw.state<>'open' OR cw.user_hold=1
+            OR EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=cw.id AND i.status IN('review','waiting'))
             OR cq.state='closed' OR cq.instruction_id<>ci.id OR cw.requirements_id<>ci.requirements_id)
     ) AND CASE WHEN e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
         THEN CASE WHEN json_valid(e.payload) THEN EXISTS (
             SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.workId')
             AND w.requirements_id=json_extract(e.payload,'$.requirementsId')
             AND w.owner_agent_id=e.work_item_id AND w.state='open' AND w.user_hold=0
+            AND NOT EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=w.id AND i.status IN('review','waiting'))
         ) ELSE 0 END
         WHEN e.event_kind='collaboration_result' THEN CASE WHEN json_valid(e.payload) THEN EXISTS(
             SELECT 1 FROM collaboration_requests q JOIN works w ON w.id=q.work_id

@@ -16,6 +16,9 @@ pub(super) fn apply(
 	user: bool,
 ) -> Result<(), StoreError> {
 	match command {
+		command @ (WorkCommand::LinkInput { .. }
+		| WorkCommand::CheckInput { .. }
+		| WorkCommand::UnlinkInput { .. }) => works::inputs::apply(c, actor, command, user),
 		WorkCommand::KeepResponse { response } => keep_response(c, actor, response, user),
 		WorkCommand::ShareOverview { work_id, expected_requirements, assistant_id, shared } => {
 			let w = works::owner(c, &work_id, actor, &expected_requirements)?;
@@ -334,6 +337,7 @@ fn complete(
 
 	works::active(&w)?;
 
+	works::inputs::verify(c, &w, &assessment.input_check_ids)?;
 	if works::review::pending(c, &w)? {
 		return Err(works::invalid("A current decision still needs the user"));
 	}

@@ -8,7 +8,9 @@ use std::{
 use sha2::{Digest as _, Sha256};
 
 use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
-use decodex_core::work::{KeptResponse, ResultSource, WorkCommand, WorkQuery, WorkResult};
+use decodex_core::work::{
+	InputEvidence, InputState, KeptResponse, ResultSource, WorkCommand, WorkQuery, WorkResult,
+};
 
 pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
 	match args.get("query") {
@@ -26,7 +28,7 @@ pub(super) fn list_schema() -> Value {
 		"properties":{
 			"search":{"type":"string"},"project_id":{"type":"string"},
 			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
-			"filter":{"type":"string","enum":["all","decision","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
+			"filter":{"type":"string","enum":["all","decision","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
 		}
 	})
 }
@@ -107,6 +109,9 @@ impl AgentCoordinator {
 		if matches!(
 			command,
 			WorkCommand::KeepResponse { .. }
+				| WorkCommand::LinkInput { .. }
+				| WorkCommand::UnlinkInput { .. }
+				| WorkCommand::CheckInput { .. }
 				| WorkCommand::AnswerDecision { .. }
 				| WorkCommand::SetHold { .. }
 				| WorkCommand::ShareOverview { .. }
@@ -134,6 +139,42 @@ impl AgentCoordinator {
 		Ok(receipt)
 	}
 
+	async fn verify_input(&self, actor: &str, command: &WorkCommand) -> Result<(), AgentError> {
+		if let WorkCommand::CheckInput {
+			work_id,
+			expected_requirements,
+			link_id,
+			expected_input_requirements,
+			evidence: InputEvidence::Result { id },
+			..
+		} = command
+		{
+			// Only an explicit local choice reaches this path. A model cannot follow a private
+			// link.
+			let consumer = self.store.work_portfolio(Some(work_id.clone())).await?;
+			if !consumer
+				.works
+				.iter()
+				.any(|w| w.owner_agent_id == actor && w.requirements.id == *expected_requirements)
+			{
+				return Err(AgentError::Rejected("The consumer has changed".into()));
+			}
+			let input = consumer
+				.links
+				.iter()
+				.find(|l| {
+					l.id == *link_id
+						&& !l.downstream
+						&& l.state == InputState::Review
+						&& l.related_requirements_id == *expected_input_requirements
+				})
+				.ok_or_else(|| AgentError::Rejected("The input has changed".into()))?;
+			let result = self.store.work_result(input.related_work_id.clone(), id.clone()).await?;
+			self.verify_work_result(&result.agent_id, &result).await?;
+		}
+		Ok(())
+	}
+
 	pub(crate) async fn verify_work_command(
 		&self,
 		actor: &str,
@@ -152,15 +193,24 @@ impl AgentCoordinator {
 				));
 			}
 		}
-		if let WorkCommand::Complete { work_id, assessment, .. } = command {
-			let portfolio =
-				self.store.agent_work_portfolio(actor.into(), Some(work_id.clone())).await?;
-
-			if !portfolio.works.iter().any(|w| w.owner_agent_id == actor) {
-				return Err(AgentError::Rejected("Work belongs to another owner".into()));
-			}
+		if matches!(command, WorkCommand::CheckInput { .. }) {
+			return self.verify_input(actor, command).await;
+		}
+		if let WorkCommand::Complete { work_id, expected_requirements, assessment } = command {
 			if assessment.result_ids.is_empty() || assessment.result_ids.len() > 100 {
 				return Err(AgentError::Invalid("Select related current Result evidence".into()));
+			}
+			let inputs = self
+				.store
+				.work_input_results(
+					actor.into(),
+					work_id.clone(),
+					expected_requirements.clone(),
+					assessment.input_check_ids.clone(),
+				)
+				.await?;
+			for result in inputs {
+				self.verify_work_result(&result.agent_id, &result).await?;
 			}
 
 			for id in &assessment.result_ids {

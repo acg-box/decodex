@@ -91,6 +91,10 @@ pub(super) fn page(
 		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
 	), evidence AS (
 		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,
+          CASE WHEN (owned OR shared) THEN (
+              SELECT min(CASE i.status WHEN 'review' THEN 1 ELSE 2 END) FROM active_work_inputs i
+              WHERE i.work_id=w.id AND i.status IN('review','waiting')
+          ) END AS needs_input,
           CASE WHEN (owned OR shared) AND w.state IN ('open','blocked') THEN (
             SELECT substr(d.question,1,193) FROM work_decisions d WHERE d.work_id=w.id
               AND d.requirements_id=w.requirements_id AND d.answer IS NULL ORDER BY d.rowid DESC LIMIT 1
@@ -110,10 +114,14 @@ pub(super) fn page(
 		FROM visible w
 	)
 	SELECT id,project_id,owner_agent_id,title,requirements_id,state,reason,resume_condition,CASE WHEN owned THEN result_id END,
-	  CASE WHEN state IN ('completed','cancelled') THEN 5
+	  CASE WHEN state='cancelled' THEN 5
+           WHEN state='completed' AND needs_input IS NOT NULL THEN -2
+           WHEN state='completed' THEN 5
 	       WHEN user_hold THEN 0
             WHEN pending_question IS NOT NULL THEN -1
 	       WHEN state='blocked' THEN 2
+           WHEN needs_input=1 THEN -2
+           WHEN needs_input=2 THEN 4
 	       WHEN result_id IS NOT NULL THEN 1
 	       WHEN waiting THEN 4 ELSE 3 END AS priority,CASE WHEN owned THEN pending_question END
 	FROM evidence ORDER BY priority,id"
@@ -173,6 +181,7 @@ fn card(row: &rusqlite::Row<'_>) -> Result<WorkCard, StoreError> {
 		resume_condition: excerpt(row.get(7).map_err(error::sqlite_error)?),
 		result_id: row.get(8).map_err(error::sqlite_error)?,
 		next: match row.get::<_, i32>(9).map_err(error::sqlite_error)? {
+			-2 => WorkNext::Inputs,
 			-1 => WorkNext::Decision,
 			0 => WorkNext::Paused,
 			1 => WorkNext::Review,
@@ -254,6 +263,7 @@ pub(super) fn details(
 ) -> Result<(), StoreError> {
 	let selected = selected(p)?;
 	super::review::read(c, p, actor, &selected)?;
+	super::inputs::read(c, p, actor, &selected)?;
 	for header in &mut p.works {
 		if actor.is_none_or(|agent| agent == header.owner_agent_id) {
 			*header = super::read_work(c, &header.id)?;

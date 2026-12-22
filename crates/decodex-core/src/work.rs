@@ -1,5 +1,7 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
+mod inputs;
 mod overview;
+pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
 mod review;
 pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
@@ -189,6 +191,9 @@ pub struct WorkResult {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkAssessment {
+	/// Current required input checks. A change before commit invalidates this assessment.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_check_ids: Vec<String>,
 	/// Requirements being assessed.
 	pub requirements_id: String,
 	/// Exact Results, including explicitly rechecked older Results.
@@ -334,6 +339,15 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Private relationships touching the selected Work.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub links: Vec<WorkLink>,
+	/// Private input history of the selected consumer.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_checks: Vec<WorkInputCheck>,
+	/// Current checks required for completion, with no private upstream details.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub input_gates: Vec<WorkInputGate>,
 	/// Accepted deliveries in reverse order. The user and the owner can read these.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub acceptances: Vec<WorkAcceptance>,
@@ -369,6 +383,45 @@ pub struct WorkPortfolio {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkCommand {
+	/// Link a source to a consumer. Linking does not authorize a new action or grant access.
+	LinkInput {
+		/// New link identity.
+		id: String,
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Supplier.
+		input_work_id: String,
+		/// Current supplier revision.
+		expected_input_requirements: String,
+		/// False for a reference.
+		required: bool,
+	},
+	/// Remove a particular link from an unfinished Work.
+	UnlinkInput {
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Active link identity.
+		link_id: String,
+	},
+	/// Check evidence without altering the accepted delivery or dispatching an Agent.
+	CheckInput {
+		/// Consumer.
+		work_id: String,
+		/// Current consumer revision.
+		expected_requirements: String,
+		/// Active link identity.
+		link_id: String,
+		/// Current supplier revision.
+		expected_input_requirements: String,
+		/// Exact accepted upstream Result or answer.
+		evidence: InputEvidence,
+		/// Why this evidence applies.
+		assessment: String,
+	},
 	/// Keep a selected completed reply. This is an explicit user operation.
 	KeepResponse {
 		/// Verified native source and the user's goal.

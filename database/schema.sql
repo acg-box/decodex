@@ -1401,3 +1401,59 @@ CREATE TABLE work_acceptances (
  PRIMARY KEY(work_id,requirements_id),
  FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
 ) STRICT;
+
+CREATE TABLE work_links (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ input_work_id TEXT NOT NULL,
+ required INTEGER NOT NULL CHECK(required IN (0,1)),
+ requirements_id TEXT NOT NULL,
+ input_requirements_id TEXT NOT NULL,
+ linked_at_micros INTEGER NOT NULL CHECK(linked_at_micros>0),
+ removed_at_micros INTEGER CHECK(removed_at_micros>=linked_at_micros),
+ CHECK(input_work_id<>work_id),
+ UNIQUE(id,work_id,input_work_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id),
+ FOREIGN KEY(input_work_id,input_requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE UNIQUE INDEX work_active_link ON work_links(work_id,input_work_id) WHERE removed_at_micros IS NULL;
+CREATE INDEX work_active_consumers ON work_links(input_work_id) WHERE removed_at_micros IS NULL;
+
+CREATE TABLE work_input_checks (
+ id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+ link_id TEXT NOT NULL,
+ work_id TEXT NOT NULL,
+ input_work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ input_requirements_id TEXT NOT NULL,
+ result_id TEXT REFERENCES work_results(id),
+ decision_id TEXT REFERENCES work_decisions(id),
+ assessment TEXT NOT NULL,
+ checked_at_micros INTEGER NOT NULL CHECK(checked_at_micros>0),
+ CHECK((result_id IS NULL)<>(decision_id IS NULL)),
+ UNIQUE(link_id,requirements_id,input_requirements_id),
+ FOREIGN KEY(link_id,work_id,input_work_id) REFERENCES work_links(id,work_id,input_work_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id),
+ FOREIGN KEY(input_work_id,input_requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE INDEX work_input_history ON work_input_checks(work_id);
+
+-- Direct consumers recheck a changed delivery. A review does not change their own outputs.
+CREATE VIEW active_work_inputs AS
+ SELECT l.id,l.work_id,l.input_work_id,l.required,
+        w.requirements_id,s.requirements_id AS input_requirements_id,
+        k.id AS check_id,k.result_id,k.decision_id,
+        CASE WHEN NOT l.required THEN 'reference'
+             WHEN s.user_hold OR s.state='cancelled' THEN 'waiting'
+             WHEN k.id IS NOT NULL THEN 'checked'
+             WHEN s.state='completed' OR EXISTS (
+                 SELECT 1 FROM work_decisions d
+                 WHERE d.work_id=s.id AND d.requirements_id=s.requirements_id AND d.answer IS NOT NULL
+             ) THEN 'review'
+             ELSE 'waiting' END AS status
+ FROM work_links l JOIN works w ON w.id=l.work_id JOIN works s ON s.id=l.input_work_id
+ LEFT JOIN work_input_checks k ON k.link_id=l.id
+     AND k.requirements_id=w.requirements_id AND k.input_requirements_id=s.requirements_id
+ WHERE l.removed_at_micros IS NULL;

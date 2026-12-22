@@ -34,6 +34,8 @@ impl WorkQuery {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkFilter {
+	/// Check an input that can affect the current outcome.
+	Inputs,
 	/// Only current decisions that need the user.
 	Decision,
 	/// All visible outcomes.
@@ -61,6 +63,8 @@ pub enum WorkFilter {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkNext {
+	/// Review a new or changed prerequisite.
+	Inputs,
 	/// The user must answer one or more questions.
 	Decision,
 	/// An explicit user hold remains in effect.
@@ -111,6 +115,7 @@ impl WorkFilter {
 	pub fn matches(self, row: &WorkCard) -> bool {
 		match self {
 			Self::All => true,
+			Self::Inputs => row.next == WorkNext::Inputs,
 			Self::Decision => row.next == WorkNext::Decision,
 			Self::Open => row.state == WorkState::Open && row.next != WorkNext::Paused,
 			Self::Blocked => row.next == WorkNext::Blocked,

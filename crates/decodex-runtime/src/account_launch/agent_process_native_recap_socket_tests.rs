@@ -1116,7 +1116,7 @@ async fn qualify_kept_response(
 		AgentCommandResponse::Rejected { .. }
 	));
 	accepted(client, command.clone(), "keep-saved-response").await;
-	accepted(client, command, "keep-saved-response").await;
+	accepted(client, command.clone(), "keep-saved-response").await;
 	let view = client
 		.work_page(WorkQuery {
 			search: "Review trip options".into(),
@@ -1154,11 +1154,84 @@ async fn qualify_kept_response(
 		panic!("original item window is unavailable")
 	};
 	assert!(items.iter().any(|i|matches!(i,AgentTimelineContent::Item{turn_id:t,item_id:id,text,..} if t==&turn_id && id==&item_id && KeptResponse::excerpt(text)==excerpt)));
+	qualify_input_check(client, agent, command).await;
 	assert_eq!(
 		requests.load(Ordering::Acquire),
 		count,
-		"capture and reopening must not prompt the model"
+		"capture, checks and acceptance must not prompt the model"
 	);
+}
+
+async fn qualify_input_check(client: &AgentClient, agent: &EntityId, mut source: AgentActionDto) {
+	use decodex_core::work::{InputEvidence, InputState, WorkAssessment, WorkCommand, WorkState};
+	let AgentActionDto::ManageWork { command: WorkCommand::KeepResponse { response }, .. } =
+		&mut source
+	else {
+		panic!("expected a saved response")
+	};
+	response.id = "check-source".into();
+	response.title = "Verify trip source".into();
+	accepted(client, source, "capture-source").await;
+	let manage = |command| AgentActionDto::ManageWork { agent_id: agent.clone(), command };
+	let finish = |work: &str, input_check_ids: Vec<String>| {
+		manage(WorkCommand::Complete {
+			work_id: work.into(),
+			expected_requirements: "r1".into(),
+			assessment: WorkAssessment {
+				requirements_id: "r1".into(),
+				result_ids: vec![work.into()],
+				input_check_ids,
+				summary: "Confirmed the exact source.".into(),
+				limits: "Planning only".into(),
+			},
+		})
+	};
+	accepted(
+		client,
+		manage(WorkCommand::LinkInput {
+			id: "needs-source".into(),
+			work_id: "review-trip".into(),
+			input_work_id: "check-source".into(),
+			expected_requirements: "r1".into(),
+			expected_input_requirements: "r1".into(),
+			required: true,
+		}),
+		"require-source",
+	)
+	.await;
+	accepted(client, finish("check-source", vec![]), "accept-source").await;
+	let id = EntityId::new("review-trip").expect("consumer id");
+	let detail = client.work_detail(id.clone()).await.expect("pending input");
+	assert_eq!(detail.links[0].state, InputState::Review);
+	assert!(detail.input_gates[0].check_id.is_none());
+	let command = manage(WorkCommand::CheckInput {
+		work_id: "review-trip".into(),
+		link_id: "needs-source".into(),
+		expected_requirements: "r1".into(),
+		expected_input_requirements: "r1".into(),
+		evidence: InputEvidence::Result { id: "check-source".into() },
+		assessment: "I checked the original trip source.".into(),
+	});
+	accepted(client, command.clone(), "use-source").await;
+	accepted(client, command, "use-source").await;
+	let detail = client.work_detail(id.clone()).await.expect("checked input");
+	assert_eq!(detail.input_checks.len(), 1);
+	assert_eq!(detail.links[0].state, InputState::Checked);
+	let check = detail.input_checks[0].id.clone();
+	assert!(matches!(
+		client
+			.execute(
+				finish("review-trip", vec![]),
+				IdempotencyKey::new("missing-check").expect("test key")
+			)
+			.await
+			.expect("stale form"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, finish("review-trip", vec![check.clone()]), "accept-trip").await;
+	let detail = client.work_detail(id).await.expect("accepted outcome");
+	assert_eq!(detail.works[0].state, WorkState::Completed);
+	assert_eq!(detail.acceptances[0].assessment.input_check_ids, vec![check]);
 }
 
 async fn qualify_prompt_selection(

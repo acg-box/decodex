@@ -1713,6 +1713,15 @@ impl AgentClient {
 				if view.summary_only
 					|| view.works.len() != 1
 					|| view.works[0].id != expected
+					|| view
+						.links
+						.iter()
+						.any(|row| row.work_id != expected || row.related_work_id == expected)
+					|| view
+						.input_checks
+						.iter()
+						.any(|row| row.work_id != expected || row.input_work_id == expected)
+					|| view.input_gates.iter().any(|row| row.work_id != expected)
 					|| view.decisions.iter().any(|row| row.work_id != expected)
 					|| view.acceptances.iter().any(|row| {
 						row.work_id != expected

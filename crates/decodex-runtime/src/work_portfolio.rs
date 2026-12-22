@@ -2,8 +2,8 @@
 use sha2::{Digest as _, Sha256};
 
 use crate::agent_host::AgentHostError;
-use decodex_core::work::WorkCommand;
-use decodex_database::SqliteStore;
+use decodex_core::work::{InputEvidence, WorkCommand};
+use decodex_database::{SqliteStore, StoreError};
 use decodex_protocol::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDetailResult};
 
 /// A user can maintain local records without activating a model or dispatching inbox events.
@@ -12,6 +12,9 @@ pub(crate) fn local(command: &WorkCommand) -> bool {
 	matches!(
 		command,
 		WorkCommand::Create { .. }
+			| WorkCommand::LinkInput { .. }
+			| WorkCommand::UnlinkInput { .. }
+			| WorkCommand::CheckInput { evidence: InputEvidence::Decision { .. }, .. }
 			| WorkCommand::ShareOverview { .. }
 			| WorkCommand::AskDecision { .. }
 			| WorkCommand::AnswerDecision { .. }
@@ -29,8 +32,13 @@ pub(crate) async fn save(
 	key: String,
 	command: WorkCommand,
 ) -> Result<String, AgentHostError> {
-	store.apply_work_command(agent_id.into(),key,command,true).await
-      .map_err(|_| AgentHostError::Rejected("Work changed or the requested transition is invalid. Refresh its current requirements and evidence."))?;
+	store.apply_work_command(agent_id.into(),key,command,true).await.map_err(|error| {
+        let reason = match error {
+            StoreError::InvalidInput(reason) => reason,
+            _ => "Work changed or the requested transition is invalid. Refresh its current requirements and evidence.",
+        };
+        AgentHostError::Rejected(reason)
+    })?;
 	Ok(agent_id.into())
 }
 

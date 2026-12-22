@@ -109,10 +109,11 @@ pub(super) fn panel(
 fn status(card: &WorkCard) -> &'static str {
 	match card.next {
 		WorkNext::Decision => "Needs your decision",
+		WorkNext::Inputs => "Review inputs",
 		WorkNext::Paused => "Paused",
 		WorkNext::Review => "Open (awaiting assessment)",
 		WorkNext::Blocked => "Blocked",
-		WorkNext::Waiting => "Waiting for a contribution",
+		WorkNext::Waiting => "Waiting",
 		WorkNext::Ready => "Ready",
 		WorkNext::Finished if card.state == WorkState::Completed => "Completed",
 		WorkNext::Finished => "Cancelled",
@@ -150,7 +151,11 @@ fn work_list(
 			let status = status(work);
 			let attention = matches!(
 				work.next,
-				WorkNext::Decision | WorkNext::Review | WorkNext::Blocked | WorkNext::Paused
+				WorkNext::Decision
+					| WorkNext::Inputs
+					| WorkNext::Review
+					| WorkNext::Blocked
+					| WorkNext::Paused
 			);
 			section = section.child(
 				control(format!("{} ({status})", work.title), move || {

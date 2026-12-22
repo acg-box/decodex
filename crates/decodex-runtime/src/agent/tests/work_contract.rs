@@ -324,6 +324,7 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 				work_id: "hotel".into(),
 				expected_requirements: "hotel-r1".into(),
 				assessment: WorkAssessment {
+					input_check_ids: vec![],
 					requirements_id: "hotel-r1".into(),
 					result_ids: vec!["venue-result".into()],
 					summary: "Wrongly reused venue".into(),
@@ -345,6 +346,7 @@ async fn qualify_result_isolation(agent: &mut AgentCoordinator, home: &Path) {
 			work_id: "venue".into(),
 			expected_requirements: "venue-r1".into(),
 			assessment: WorkAssessment {
+				input_check_ids: vec![],
 				requirements_id: "venue-r1".into(),
 				result_ids: vec!["venue-result".into()],
 				summary: "Venue research meets the request".into(),

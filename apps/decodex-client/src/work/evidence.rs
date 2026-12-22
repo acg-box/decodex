@@ -18,6 +18,19 @@ use super::{
 };
 use crate::Client;
 
+pub(super) async fn load(
+	profile: decodex_protocol::ClientProfile,
+	id: String,
+) -> Result<Arc<WorkPortfolio>, &'static str> {
+	let id = EntityId::new(id).map_err(|_| "The Work identity is unavailable.")?;
+	let reader = AgentClient::new(profile);
+	let value = crate::background(async move { reader.work_detail(id).await })
+		.await
+		.map_err(|_| "Work could not be loaded.")?
+		.map_err(|_| "Work changed or is unavailable. Refresh to try again.")?;
+	Ok(Arc::new(value))
+}
+
 pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl IntoElement {
 	let session = source(client);
 	let drafts = super::review::Drafts::new(session, selected);
@@ -29,13 +42,8 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 		},
 		|(key, _), _| async move {
 			let ((profile, _), id) = &key;
-			let id = EntityId::new(id).map_err(|_| "The Work identity is unavailable.")?;
-			let reader = AgentClient::new(profile.clone());
-			let value = crate::background(async move { reader.work_detail(id).await })
-				.await
-				.map_err(|_| "Work could not be loaded.")?
-				.map_err(|_| "Work changed or is unavailable. Refresh to try again.")?;
-			Ok((key, Arc::new(value)))
+			let data = load(profile.clone(), id.clone()).await?;
+			Ok((key, data))
 		},
 	);
 	// Keep the mounted editor when another outcome changes. Never show a previous
@@ -110,6 +118,9 @@ fn contents(
 		));
 	}
 	page = page.child(controls);
+	if let Some(panel) = super::inputs::panel(client, work, portfolio) {
+		page = page.child(panel);
+	}
 	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {
 		page = page.child(panel);
 	}

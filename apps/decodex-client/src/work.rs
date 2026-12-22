@@ -14,6 +14,7 @@ mod graph;
 mod relations;
 pub(crate) use relations::{Inspection, data::Brief};
 mod guardian;
+mod inputs;
 mod projects;
 pub(crate) mod transcript;
 mod usage;
@@ -304,9 +305,10 @@ fn portfolio(client: Client) -> View {
 }
 
 const STATUS_KEY: &str = "DecodexWorkListStatus";
-const STATUSES: [&str; 10] = [
+const STATUSES: [&str; 11] = [
 	"All statuses",
 	"Needs your decision",
+	"Review inputs",
 	"Open",
 	"Blocked",
 	"Paused",
@@ -320,6 +322,7 @@ const STATUSES: [&str; 10] = [
 fn status_filter(label: &str) -> WorkFilter {
 	match label {
 		"Needs your decision" => WorkFilter::Decision,
+		"Review inputs" => WorkFilter::Inputs,
 		"Open" => WorkFilter::Open,
 		"Blocked" => WorkFilter::Blocked,
 		"Paused" => WorkFilter::Paused,

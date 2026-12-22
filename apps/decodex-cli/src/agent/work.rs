@@ -14,7 +14,7 @@ pub struct Lookup {
 	/// Limit the list to this project ID.
 	#[arg(long)]
 	project: Option<String>,
-	/// Select all, decision, open, blocked, paused, completed, cancelled, review, ready or
+	/// Select all, decision, inputs, open, blocked, paused, completed, cancelled, review, ready or
 	/// waiting.
 	#[arg(long, value_parser=parse_filter)]
 	filter: Option<WorkFilter>,
@@ -71,6 +71,28 @@ fn detail(p: &WorkPortfolio) -> String {
 		plain(&work.owner_agent_id),
 		plain(&work.requirements.id)
 	);
+	for link in &p.links {
+		let direction = if link.downstream { "Used by" } else { "Input" };
+		let _ = write!(
+			text,
+			"\n{}  {} ({:?})  {}",
+			direction,
+			plain(&link.related_title),
+			link.state,
+			plain(&link.id)
+		);
+	}
+	for gate in &p.input_gates {
+		let _ = write!(
+			text,
+			"\nRequired check  {}",
+			gate.check_id.as_deref().map(plain).unwrap_or_else(|| "Pending".into())
+		);
+	}
+	for checked in &p.input_checks {
+		let _ =
+			write!(text, "\nInput check {}  {}", plain(&checked.id), plain(&checked.assessment));
+	}
 	for choice in &p.decisions {
 		let _ = write!(
 			text,

@@ -488,6 +488,7 @@ async fn complete_registered_work(
 		limits: "Local fixture history only".into(),
 	};
 	let assessment = WorkAssessment {
+		input_check_ids: vec![],
 		requirements_id: result.requirements_id.clone(),
 		result_ids: vec![result.id.clone()],
 		summary: "The retained turn supplies the requested finding.".into(),

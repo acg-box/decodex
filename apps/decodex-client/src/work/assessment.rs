@@ -207,6 +207,17 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 	if options.is_empty() {
 		return None;
 	}
+	let Some(checks) = p
+		.input_gates
+		.iter()
+		.filter(|g| g.work_id == w.id)
+		.map(|g| g.check_id.clone())
+		.collect::<Option<Vec<_>>>()
+	else {
+		return Some(
+			view().child(note("Check the required inputs before accepting these results.")),
+		);
+	};
 	if p.decisions
 		.iter()
 		.any(|q| q.work_id == w.id && q.requirements_id == w.requirements.id && q.answer.is_none())
@@ -237,6 +248,7 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 	let panel = move || {
 		let target = target.clone();
 		let initial = initial.clone();
+		let input_check_ids = checks.clone();
 		let mut form = group().child(heading("Accept delivery")).child(note(
 			"Select the evidence you checked. This records delivery without authorizing any other action.",
 		));
@@ -248,6 +260,7 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 				return;
 			}
 			let assessment = WorkAssessment {
+				input_check_ids: input_check_ids.clone(),
 				requirements_id: target.revision.clone(),
 				result_ids: chosen.get_untracked().into_iter().collect(),
 				summary: summary.get_untracked().trim().into(),

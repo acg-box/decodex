@@ -1,3 +1,4 @@
+mod inputs;
 mod review;
 
 use decodex_core::work::{WorkFilter, WorkNext, WorkQuery};
@@ -67,6 +68,7 @@ fn result(
 
 fn assessment(revision: &str, ids: &[&str]) -> WorkAssessment {
 	WorkAssessment {
+		input_check_ids: vec![],
 		requirements_id: revision.into(),
 		result_ids: ids.iter().map(|s| (*s).into()).collect(),
 		summary: "The current criteria are met".into(),
