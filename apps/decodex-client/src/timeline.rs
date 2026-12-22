@@ -15,6 +15,8 @@ mod pages;
 mod process;
 pub(crate) use process::{participant_links, read_output};
 mod rail;
+mod reading;
+pub(crate) use reading::Bookmark;
 mod reveal;
 pub(crate) use pages::{
 	Mode, completed_answer, latest_discussion, latest_input, own_entries, receive, renew,
@@ -30,9 +32,9 @@ use std::{collections::HashSet, rc::Rc, time::Duration};
 use decodex_protocol::{AgentDispatchStateDto, AgentHistoryResult};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, ClipboardWrite, Element, FluentBuilder, FontWeight, Interactive,
-	IntoElement, ListLayout, Memo, ParentElement, ReadSignal, ScrollEvent, Scrollable, Signal,
-	Styled, Text, View, computed, dynamic, each, element_ref, list, px, relative, rgb, rgba,
-	set_clipboard_text, set_timeout, signal, spawn, text, untracked, view, when,
+	IntoElement, ListLayout, Memo, ParentElement, ReadSignal, Scrollable, Signal, Styled, Text,
+	View, computed, dynamic, each, element_ref, list, px, relative, rgb, rgba, set_clipboard_text,
+	set_timeout, signal, spawn, text, untracked, view, when,
 };
 
 use crate::{
@@ -95,8 +97,9 @@ pub(crate) fn panel(client: Client, offset: Memo<f32>) -> impl IntoElement {
 		(client.selected.get(), client.reading_view.get(), account)
 	});
 	view().flex_1().min_h_0().min_w_0().child(dynamic(move || {
-		let (selected, ..) = owner.get();
-		let key = selected.clone().unwrap_or_default();
+		let (selected, reader, account) = owner.get();
+		// Mount a fresh list when a loading view gives way to its bound thread.
+		let key = format!("{reader}:{}", account.as_ref().map_or("", |id| id.as_str()));
 		untracked(move || conversation(client, selected, offset, None).key(key))
 	}))
 }
@@ -167,11 +170,12 @@ fn conversation(
 			voice::active_session(client).as_deref(),
 		))
 	});
+	let reading = reading::Reading::open(client, selected.as_deref().filter(|_| archive.is_none()));
 	let (source, thread) = reading_source(client, selected);
 	let rows = projected(client, saved, source, thread);
 	let busy = activity::status(client, saved, source);
 	let track = Track::new(rows, busy, source);
-	let expanded = signal(HashSet::<Key>::new());
+	let expanded = reading.expanded();
 	let speech = computed(move || voice::captions(client));
 	let receipts = delivery::Delivery::new(client, archive.is_some());
 	let tail = computed(move || {
@@ -232,7 +236,6 @@ fn conversation(
 	.min_w_0()
 	.element_ref(&target)
 	.smooth_wheel(crate::settings::smooth_wheel)
-	.initial_scroll_at_end()
 	.follow_end(px(24.))
 	.follow_end_animated(move || !crate::settings::reduced_motion())
 	.estimated_item_size(px(88.))
@@ -240,12 +243,6 @@ fn conversation(
 	.content_padding_y(px(16.))
 	.key_at(move |index| {
 		rows.with(|items| items.get(index).map_or(Key::LiveStatus, |item| item.key.clone()))
-	})
-	.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
-		visible.set(items.viewable)
-	})
-	.on_scroll(move |scroll: &ScrollEvent| {
-		away.set(scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0 > 48.);
 	})
 	.header(dynamic(move || {
 		if client.timeline.with(|pages| pages.is_empty())
@@ -256,6 +253,7 @@ fn conversation(
 			header(client, &saved.get(), archive)
 		}
 	}));
+	let transcript = reading.attach(transcript, rows, target, visible, away);
 	let original = view()
 		.flex_1()
 		.min_h_0()

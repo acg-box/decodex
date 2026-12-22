@@ -328,6 +328,36 @@ fn saved_cursor_and_summary_limits_are_scoped_to_the_correct_conversation() {
 }
 
 #[test]
+fn returning_to_a_thread_recovers_only_its_own_disclosures() {
+	use crate::timeline::{Turn, reading::Reading};
+	use std::rc::Rc;
+
+	crate::client::tests::run(|client| {
+		let open = |work: &str, thread: &str, account: &str| {
+			client.timeline_mode.set(Mode::Timeline(EntityId::new(account).unwrap()));
+			client.timeline.set(Rc::new(vec![local_page(thread.into(), vec![])]));
+			Reading::open(client, Some(work)).expanded()
+		};
+		let turn = Turn { thread: "station".into(), turn: "visit".into() };
+		let keys = [
+			Key::Process(turn.clone()),
+			Key::Tools(turn.clone(), "read".into()),
+			Key::Native(turn, "read".into()),
+		];
+		open("field", "station", "first").update(|set| set.extend(keys.clone()));
+		assert!(open("route", "station", "first").get().is_empty());
+		let restored = open("field", "station", "first");
+		assert!(keys.iter().all(|key| restored.get().contains(key)));
+		restored.update(|set| set.clear());
+		assert!(open("field", "station", "first").get().is_empty());
+		restored.update(|set| set.extend(keys.clone()));
+		assert!(open("field", "station", "second").get().is_empty());
+		open("field", "station", "second").update(|set| set.extend(keys));
+		assert!(open("field", "replacement", "second").get().is_empty());
+	});
+}
+
+#[test]
 fn the_native_list_expands_steps_without_remounting_the_reply_actions() {
 	use std::rc::Rc;
 

@@ -137,6 +137,7 @@ pub(crate) struct Client {
 	pub history: Signal<Option<Rc<AgentHistoryResult>>>,
 	pub timeline_mode: Signal<crate::timeline::Mode>,
 	pub reading_view: Signal<u64>,
+	pub bookmarks: Stored<HashMap<String, crate::timeline::Bookmark>>,
 	pub timeline: Signal<Rc<Vec<AgentTimelinePage>>>,
 	pub live: Signal<Rc<Vec<AgentLiveMessageDto>>>,
 	pub request: Signal<Option<(i64, Rc<AgentRequestResult>)>>,
@@ -190,6 +191,7 @@ impl Client {
 			timeline: signal(Rc::default()),
 			timeline_mode: signal(crate::timeline::Mode::Native),
 			reading_view: signal(0),
+			bookmarks: stored(HashMap::new()),
 			live: signal(Rc::default()),
 			request: signal(None),
 			question_timers: stored(Default::default()),
@@ -660,6 +662,7 @@ impl Client {
 			.filter(|w| !snapshot.archived_work_ids.contains(&w.id))
 			.map(|w| &w.id)
 			.collect();
+		self.bookmarks.with(|views| views.retain(|work, _| same_runtime && visible.contains(work)));
 		let mut removed: HashSet<_> = snapshot.archived_work_ids.iter().collect();
 		let mut removed_projects = HashSet::new();
 		if let Some(old) = previous.as_ref() {
