@@ -1,26 +1,14 @@
 //! Project saved native and local speech once per call. A stable closing
 //! boundary keeps the disclosure open when an older page is prepended.
-use crate::{
-	Client,
-	composer::{button, hint, ink, muted},
-	icon,
-	timeline::metrics,
-};
 use decodex_protocol::{
 	AgentHistoryEntryDto, AgentHistoryResult, AgentTimelineContent, AgentTimelineEntry,
 	AgentTimelinePage, AgentVoicePresentation,
 };
 use nsh_base::text_view::Parser;
-use nsh_core::prelude::{
-	Accessible, ClipboardWrite, Element, FluentBuilder, Interactive, ParentElement, Styled, View,
-	deg, dynamic, px, relative, rgb, rgba, set_clipboard_text, set_timeout, signal, spawn, text,
-	view,
-};
 use std::{
 	borrow::Borrow,
 	collections::{BTreeMap, HashMap, HashSet},
 	rc::Rc,
-	time::Duration,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +22,8 @@ pub(crate) enum Disposition {
 pub(crate) struct Conversation {
 	pub session: String,
 	pub text: String,
-	presentation: Option<AgentVoicePresentation>,
-	failed: bool,
+	pub(crate) presentation: Option<AgentVoicePresentation>,
+	pub(crate) failed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -165,109 +153,6 @@ impl<'a> History<'a> {
 		}
 		index
 	}
-}
-
-pub(crate) fn block(
-	client: Client,
-	call: Rc<Conversation>,
-	expanded: impl Fn() -> bool + Copy + 'static,
-	toggle: impl Fn() + 'static,
-) -> View {
-	let title = if call.failed {
-		"Voice conversation failed"
-	} else if call.text.is_empty() {
-		"Voice conversation (awaiting transcript)"
-	} else {
-		"Voice conversation"
-	};
-	let divider = || view().flex_1().h(px(0.5)).bg(rgba(0x80879755));
-	let header = view()
-		.flex_row()
-		.items_center()
-		.gap(px(8.))
-		.child(divider())
-		.child(
-			button(title)
-				.h(px(24.))
-				.px(px(6.))
-				.gap(px(4.))
-				.on_press(toggle)
-				.child(text(title).text_size(px(11.5)).text_color(|| rgb(muted())))
-				.label(move || {
-					format!("{} voice transcript", if expanded() { "Hide" } else { "Show" })
-				})
-				.child(
-					view()
-						.size(px(10.))
-						.transition_transform()
-						.ease_out()
-						.duration(crate::composer::motion_ms)
-						.rotate(move || deg(if expanded() { 0. } else { -90. }))
-						.child(icon("chevron-down", 10., muted)),
-				),
-		)
-		.child(divider());
-	let mut body = view().test_id("voice-history-block").w_full().gap(px(6.)).child(header);
-	if call.text.is_empty() {
-		return body;
-	}
-	let copied = signal(false);
-	let detail = call.clone();
-	let presentation = call.presentation.as_ref();
-	let summary = metrics::voice(
-		presentation.and_then(|v| v.duration_ms),
-		presentation.and_then(|v| v.spend.as_ref()),
-	);
-	body = body.child(dynamic(move || {
-		if !expanded() {
-			return view().test_id("voice-history-preview").selectable(true).child(
-				text(preview(&detail.text))
-					.text_size(px(12.5))
-					.line_height(px(20.))
-					.text_color(|| rgb(ink())),
-			);
-		}
-		view().test_id("voice-history-transcript").gap(px(16.)).children(
-			transcript_turns(&detail.text).into_iter().map(|(role, text)| {
-				let user = role == "user";
-				view()
-					.selectable(true)
-					.when(user, |v| {
-						v.self_end()
-							.max_w(relative(0.78))
-							.px(px(14.))
-							.py(px(7.))
-							.rounded(px(14.))
-							.bg(rgba(if crate::dark() { 0x323e5394 } else { 0x486da015 }))
-					})
-					.child(crate::timeline::response(&text))
-			}),
-		)
-	}));
-	body.child(
-		view().flex_row().items_center().flex_wrap().gap(px(6.)).child(summary).child(
-			button("Copy voice transcript")
-				.size(px(24.))
-				.tooltip(hint("Copy voice transcript"))
-				.on_press(move || {
-					let content = call.text.clone();
-					spawn(async move {
-						match set_clipboard_text(content).await {
-							ClipboardWrite::Written => {
-								copied.set(true);
-								set_timeout(Duration::from_millis(1400), move || copied.set(false));
-							},
-							ClipboardWrite::Failed =>
-								client.error("Could not copy the transcript. Try again.".into()),
-							ClipboardWrite::Requested => {},
-						}
-					});
-				})
-				.child(dynamic(move || {
-					icon(if copied.get() { "confirm" } else { "copy" }, 12., muted)
-				})),
-		),
-	)
 }
 
 struct Group {
@@ -508,7 +393,7 @@ pub(crate) fn preview(text: &str) -> String {
 	excerpt
 }
 
-fn transcript_turns(text: &str) -> Vec<(&str, String)> {
+pub(crate) fn transcript_turns(text: &str) -> Vec<(&str, String)> {
 	let mut turns: Vec<(&str, String)> = Vec::new();
 
 	for line in text.lines() {

@@ -4,10 +4,11 @@ use crate::{
 	composer, menu, request_id,
 	service::{Event as Update, Message, Service, SnapshotFailure, connection_error},
 	settings, startup,
+	tabs::SideChatSource,
 };
 use decodex_protocol::{
 	AgentActionDto, AgentHistoryResult, AgentLiveMessageDto, AgentRequestResult, AgentSnapshotDto,
-	AgentTimelinePage, ClientProfile, EntityId, WireText,
+	AgentTimelinePage, ClientProfile, EntityId, MAX_HISTORY_INLINE_BYTES,
 };
 use nsh_core::{
 	element::desktop,
@@ -72,11 +73,32 @@ pub(crate) enum ActionResult {
 enum Completion {
 	Tracked(Box<dyn FnOnce(ActionResult)>),
 	Sent(Location, String),
-	Open(Origin, Option<String>),
+	Open(Origin),
+	SideChat(Origin, Box<SideChatSource>, String),
 	Register(Origin),
 	Remove { work: String, thread: Option<String>, parent: Option<String>, permanent: bool },
 	AddedProject(Origin),
 	Refresh,
+}
+
+// Keep room for the question. Large transcripts must also fit while a fork is pending.
+fn quoted_passage(passage: &str) -> String {
+	const LIMIT: usize = MAX_HISTORY_INLINE_BYTES / 2;
+	let mut quote = String::new();
+	for line in passage.lines() {
+		quote.push_str("> ");
+		quote.push_str(&line[..line.floor_char_boundary(LIMIT.min(line.len()))]);
+		quote.push('\n');
+		if quote.len() > LIMIT {
+			quote.truncate(quote.floor_char_boundary(LIMIT));
+			quote.push_str("\n> … (excerpt)\n");
+			break;
+		}
+	}
+	if !quote.is_empty() {
+		quote.push('\n');
+	}
+	quote
 }
 
 type ConnectionResult = Result<(Service, ClientProfile, crate::drafts::Loaded), String>;
@@ -619,29 +641,30 @@ impl Client {
 		}
 	}
 
-	pub fn ask_in_side_chat(self, passage: String) {
-		let Some((owner, thread)) = self.snapshot.with_untracked(|s| {
-			let s = s.as_ref()?;
-			let selected = self.selected.get_untracked()?;
-			let id = s.side_chat_sources.get(&selected).unwrap_or(&selected);
-			let thread = s.work_items.iter().find(|w| w.id == *id)?.codex_thread_id.as_deref()?;
-			Some((EntityId::new(id.as_str()).ok()?, WireText::new(thread).ok()?))
-		}) else {
-			return self.error("The original conversation is unavailable.".into());
-		};
-		let target = request_id();
-		if let Ok(target_work_id) = EntityId::new(&target) {
-			self.submit(
-				|s| {
-					s.execute(AgentActionDto::OpenSideChat {
-						work_id: owner,
-						thread_id: thread,
-						target_work_id,
-					})
-				},
-				Completion::Open(self.origin(), Some(passage)),
-			);
+	pub fn ask_in_side_chat(self, passage: &str) {
+		let Some(source) = crate::tabs::creation_source(self) else { return };
+		let Ok(target) = EntityId::new(request_id()) else { return };
+		let action = source.action(target);
+		self.submit(
+			|s| s.execute(action),
+			Completion::SideChat(self.origin(), Box::new(source), quoted_passage(passage)),
+		);
+	}
+
+	fn open_side_chat(self, work: String, quote: &str) {
+		self.open(work);
+		if !quote.is_empty() {
+			let mut draft = self.draft.get_untracked();
+			let separator = if draft.is_empty() { "" } else { "\n\n" };
+			if draft.len() + separator.len() + quote.len() <= MAX_HISTORY_INLINE_BYTES {
+				draft.push_str(separator);
+				draft.push_str(quote);
+				self.draft.set(draft);
+			} else {
+				self.error("Could not add the passage. Your current draft is kept.".into());
+			}
 		}
+		self.composer.focus();
 	}
 
 	fn submit(self, op: impl FnOnce(&Service) -> Result<String, String>, on_result: Completion) {
@@ -671,7 +694,7 @@ impl Client {
 				) =>
 				Completion::Refresh,
 			AgentActionDto::CreateAssistant { .. } | AgentActionDto::OpenSideChat { .. } =>
-				Completion::Open(self.origin(), None),
+				Completion::Open(self.origin()),
 			AgentActionDto::ArchiveConversation { work_id, thread_id }
 			| AgentActionDto::CloseSideChat { work_id, thread_id }
 			| AgentActionDto::DeleteConversation { work_id, thread_id }
@@ -819,19 +842,14 @@ impl Client {
 							self.book.parked(self, origin.work, origin.project, text);
 						}
 					},
-					Some(Completion::Open(source, quote))
+					Some(Completion::Open(source))
 						if source == self.origin() && !work.is_empty() =>
-					{
-						self.open(work);
-						if let Some(quoted) = quote.filter(|s| !s.is_empty()) {
-							let block = quoted
-								.lines()
-								.map(|s| format!("> {s}"))
-								.collect::<Vec<_>>()
-								.join("\n");
-							self.draft.update(|draft| draft.insert_str(0, &format!("{block}\n\n")));
-						}
-					},
+						self.open(work),
+					Some(Completion::SideChat(origin, source, quote))
+						if origin == self.origin()
+							&& !work.is_empty()
+							&& SideChatSource::current(self).as_ref() == Some(&source) =>
+						self.open_side_chat(work, &quote),
 					Some(Completion::Register(source)) if source == self.origin() => {
 						// The receipt carries the native thread ID. Resolve its local binding.
 						self.navigation.with(|nav| nav.registration = Some((source, work)));
@@ -889,11 +907,12 @@ impl Client {
 mod tests {
 	use decodex_protocol::{
 		AgentActionDto, AgentDispatchStateDto, AgentSnapshotDto, AgentWorkItemDto,
-		AgentWorkKindDto, AgentWorkStatusDto, EntityId, WireText, work::ThreadRegistration,
+		AgentWorkKindDto, AgentWorkStatusDto, EntityId, MAX_HISTORY_INLINE_BYTES, WireText,
+		work::ThreadRegistration,
 	};
 	use nsh_core::element::{Runtime, create_root};
 
-	use super::{Client, Completion, Location, Section, Update};
+	use super::{Client, Completion, Location, Section, SideChatSource, Update, quoted_passage};
 
 	fn run(check: impl FnOnce(Client)) {
 		let runtime = Runtime::default();
@@ -1026,6 +1045,71 @@ mod tests {
 				relation: ThreadRegistration::Promote {},
 			},
 		);
+	}
+
+	#[test]
+	fn side_chat_quotes_leave_space_for_a_question_and_preserve_utf8_and_blank_lines() {
+		assert!(quoted_passage("").is_empty());
+		assert_eq!(quoted_passage("A\r\n\r\n答案\n"), "> A\n> \n> 答案\n\n");
+		let quote = quoted_passage(&"📗".repeat(MAX_HISTORY_INLINE_BYTES));
+		assert_eq!(
+			quote,
+			format!("> {}\n> … (excerpt)\n\n", "📗".repeat((MAX_HISTORY_INLINE_BYTES / 2 - 2) / 4))
+		);
+		assert!(
+			quoted_passage(&"\n".repeat(MAX_HISTORY_INLINE_BYTES)).ends_with("> … (excerpt)\n\n")
+		);
+	}
+
+	fn pending_passage(client: Client) {
+		let source = SideChatSource::current(client).unwrap();
+		let pending =
+			Completion::SideChat(client.origin(), Box::new(source), quoted_passage("quoted"));
+		client.receipts.with(|entries| entries.insert("key".into(), pending));
+	}
+
+	#[test]
+	fn a_side_chat_quote_never_replaces_a_draft_or_sends_it() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["main", "side"])));
+			client.open("side".into());
+			client.draft.set("first".into());
+			client.open("main".into());
+			client.draft.set("main draft".into());
+			pending_passage(client);
+			accept(client, "side");
+			assert_eq!(client.draft.get(), "first\n\n> quoted\n\n");
+			assert!(client.pending.get().is_none());
+			client.draft.set("x".repeat(MAX_HISTORY_INLINE_BYTES));
+			client.open("main".into());
+			assert_eq!(client.draft.get(), "main draft");
+			pending_passage(client);
+			accept(client, "side");
+			assert_eq!(client.draft.get(), "x".repeat(MAX_HISTORY_INLINE_BYTES));
+			assert!(client.alert.get().unwrap().contains("draft is kept"));
+		});
+	}
+
+	#[test]
+	fn late_side_chat_quotes_cannot_follow_navigation_or_a_rebound_native_thread() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["main", "other"])));
+			client.open("main".into());
+			pending_passage(client);
+			client.open("other".into());
+			accept(client, "side");
+			assert_eq!(client.selected.get().as_deref(), Some("other"));
+			client.open("main".into());
+			pending_passage(client);
+			let mut new = snapshot(&["main", "other"]);
+			new.work_items[0].codex_thread_id = Some("unrelated".into());
+			client.receive(Update::Snapshot(new));
+			accept(client, "side");
+			assert_eq!(client.selected.get().as_deref(), Some("main"));
+			assert!(client.draft.get().is_empty());
+			client.connected.set(false);
+			assert!(!crate::tabs::can_create(client));
+		});
 	}
 
 	#[test]

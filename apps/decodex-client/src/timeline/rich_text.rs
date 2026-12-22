@@ -56,16 +56,20 @@ pub(super) fn live_response(
 			}
 		})
 		.selection_menu(move || {
-			let origin = source.clone();
-			let mut menu = vec![MenuItem::new("Ask in side chat").on_select(move || {
-				let text = passage.get();
-				if client.selected.get_untracked().as_deref() == Some(origin.as_str())
-					&& !text.trim().is_empty()
-				{
-					client.ask_in_side_chat(text);
-				}
-			})];
-			if let Some((turn, id)) = completed.get() {
+			let mut menu = Vec::new();
+			if let Some(origin) = crate::tabs::creation_source(client) {
+				menu.push(MenuItem::new("Ask in side chat").on_select(move || {
+					let text = passage.get();
+					if crate::tabs::SideChatSource::current(client).as_ref() == Some(&origin)
+						&& !text.trim().is_empty()
+					{
+						client.ask_in_side_chat(&text);
+					}
+				}));
+			}
+			if client.connected.get()
+				&& let Some((turn, id)) = completed.get()
+			{
 				let origin = source.clone();
 				menu.push(MenuItem::new("Save response as Work…").on_select(move || {
 					if client.selected.get_untracked().as_ref() == Some(&origin) {

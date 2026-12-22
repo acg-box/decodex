@@ -24,7 +24,7 @@ pub(super) fn toggle(expanded: Signal<HashSet<Key>>, key: &Key) {
 	});
 }
 
-fn arrow(open: Memo<bool>) -> View {
+pub(super) fn arrow(open: Memo<bool>) -> View {
 	view()
 		.size(px(12.))
 		.items_center()
@@ -34,6 +34,19 @@ fn arrow(open: Memo<bool>) -> View {
 		.duration(motion_ms)
 		.rotate(move || deg(if open.get() { 0. } else { -90. }))
 		.child(icon("chevron-down", 10., muted))
+}
+
+pub(super) fn divider(header: View) -> View {
+	view().w_full().min_w_0().flex_row().items_center().gap(px(12.)).child(header).child(
+		view()
+			.flex_1()
+			.min_w_0()
+			.max_w(px(160.))
+			.h(px(1.))
+			.bg_linear_to_r()
+			.gradient_from(move || rgb(ink()).alpha(0.17))
+			.gradient_to(move || rgb(ink()).alpha(0.)),
+	)
 }
 
 pub(super) fn group(
@@ -63,24 +76,7 @@ pub(super) fn group(
 		.h(px(20.))
 		.py(px(3.))
 		.child(text(label).text_size(px(11.)).line_height(px(14.)));
-	let header = view()
-		.w_full()
-		.min_w_0()
-		.h(px(20.))
-		.flex_row()
-		.items_center()
-		.gap(px(12.))
-		.child(header)
-		.child(
-			view()
-				.flex_1()
-				.min_w_0()
-				.max_w(px(160.))
-				.h(px(1.))
-				.bg_linear_to_r()
-				.gradient_from(move || rgb(ink()).alpha(0.17))
-				.gradient_to(move || rgb(ink()).alpha(0.)),
-		);
+	let header = divider(header);
 	let header = if let Some(phase) = closing {
 		view()
 			.h(move || px(20. * phase.get()))

@@ -276,7 +276,7 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 					.disabled(!side_chat)
 					.on_select(move || {
 						if side_chat_available(client) {
-							client.ask_in_side_chat(String::new());
+							client.ask_in_side_chat("");
 						}
 					}),
 				MenuItem::separator(),

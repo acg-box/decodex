@@ -1,6 +1,7 @@
 //! Virtualized reading plane. NSH owns end following, row measurement and text selection.
 mod activity;
 mod archive;
+mod call;
 mod delivery;
 use crate::cloudlet;
 pub(crate) use archive::archived;
@@ -152,22 +153,6 @@ fn reading_source(client: Client, selected: Option<String>) -> (Memo<Current>, M
 	(source, thread)
 }
 
-fn jump_to_latest(offset: Memo<f32>, target: nsh_core::prelude::ElementRef) -> View {
-	control("Jump to latest message")
-		.translate_x(move || px(-offset.get() / 2.))
-		.absolute()
-		.self_center()
-		.bottom(px(8.))
-		.size(px(30.))
-		.rounded_full()
-		.shadow_sm()
-		.bg(rgba(if crate::dark() { 0x343944f6 } else { 0xfffffff6 }))
-		.border(px(0.5))
-		.border_color(rgba(0x8090ab44))
-		.on_press(move || target.scroll_to_end(!crate::settings::reduced_motion()))
-		.child(icon("arrow-down", 14., ink))
-}
-
 fn conversation(
 	client: Client,
 	selected: Option<String>,
@@ -260,7 +245,7 @@ fn conversation(
 		visible.set(items.viewable)
 	})
 	.on_scroll(move |scroll: &ScrollEvent| {
-		away.set(scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0 > 60.);
+		away.set(scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0 > 48.);
 	})
 	.header(dynamic(move || {
 		if client.timeline.with(|pages| pages.is_empty())
@@ -293,7 +278,7 @@ fn conversation(
 			move || rows.with(Vec::is_empty) && !tail.get() && !voice::live(client),
 			move || dynamic(move || empty(client)),
 		))
-		.child(when(away, move || jump_to_latest(offset, target)));
+		.child(rail::latest(offset, target, away, busy));
 	find::reader(client, indexed, offset, original)
 }
 
@@ -498,12 +483,7 @@ fn message_body(
 		return view().child(dynamic(move || {
 			let call = item.get().voice.clone()?;
 			let key = item.with_untracked(|i| i.key.clone());
-			Some(voice::history::block(
-				client,
-				call,
-				move || expanded.with(|keys| item.with(|i| keys.contains(&i.key))),
-				move || process::toggle(expanded, &key),
-			))
+			Some(call::block(client, call, key, expanded))
 		}));
 	}
 	let user = matches!(initial.kind, Kind::User | Kind::Task);
@@ -634,12 +614,23 @@ fn user_bubble(client: Client, initial: &Item, body: View) -> View {
 }
 
 fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> View {
+	let actions =
+		footer_actions(client, "Copy response", move || item.with_untracked(|i| i.text.clone()));
+	view().child(metrics::summary(metrics, Some(actions)))
+}
+
+fn footer_actions(
+	client: Client,
+	label: &'static str,
+	content: impl Fn() -> String + Clone + 'static,
+) -> View {
 	let copied = signal(false);
-	let owner = client.selected.get_untracked();
-	let copy = action("Copy response")
-		.label(move || if copied.get() { "Copied" } else { "Copy response" })
+	let owner = untracked(move || crate::tabs::SideChatSource::current(client));
+	let value = content.clone();
+	let copy = action(label)
+		.label(move || if copied.get() { "Copied" } else { label })
 		.on_press(move || {
-			let value = item.with_untracked(|i| i.text.clone());
+			let value = value();
 			spawn(async move {
 				match set_clipboard_text(value).await {
 					ClipboardWrite::Written => {
@@ -663,15 +654,15 @@ fn footer(client: Client, item: Memo<Rc<Item>>, metrics: &model::Metrics) -> Vie
 		move || crate::tabs::can_create(client),
 		move || {
 			let owner = owner.clone();
+			let content = content.clone();
 			action("Ask in side chat")
 				.on_press(move || {
-					if client.selected.get_untracked() == owner && crate::tabs::can_create(client) {
-						client.ask_in_side_chat(item.with_untracked(|i| i.text.clone()));
+					if crate::tabs::SideChatSource::current(client) == owner {
+						client.ask_in_side_chat(&content());
 					}
 				})
 				.child(icon("ask-side-chat", 16., muted))
 		},
 	);
-	let actions = view().flex_row().items_center().flex_none().child(copy).child(ask);
-	view().child(metrics::summary(metrics, Some(actions)))
+	view().flex_row().items_center().flex_none().child(copy).child(ask)
 }

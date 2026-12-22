@@ -247,16 +247,46 @@ struct OpenTabs {
 	ids: HashSet<String>,
 }
 
-pub(crate) fn can_create(client: Client) -> bool {
-	if !client.connected.get() || client.busy.get() || voice::active(client) {
-		return false;
+/// Keep the selected tab and its parent bound to the same native threads until the fork returns.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct SideChatSource {
+	runtime: EntityId,
+	selected: Target,
+	main: Target,
+}
+
+impl SideChatSource {
+	pub(crate) fn current(client: Client) -> Option<Self> {
+		let snapshot = client.snapshot.get()?;
+		let selected = client.selected.get()?;
+		if snapshot.connection_initializing {
+			return None;
+		}
+		Some(Self {
+			runtime: snapshot.runtime_source.clone()?,
+			selected: Target::of(visible(&snapshot, &selected)?)?,
+			main: Family::source(&snapshot, &selected)?,
+		})
 	}
-	let (Some(snapshot), Some(selected)) = (client.snapshot.get(), client.selected.get()) else {
-		return false;
-	};
-	!snapshot.connection_initializing
-		&& snapshot.runtime_source.is_some()
-		&& Family::source(&snapshot, &selected).is_some()
+
+	pub(crate) fn action(&self, target_work_id: EntityId) -> AgentActionDto {
+		AgentActionDto::OpenSideChat {
+			work_id: self.main.work.clone(),
+			thread_id: self.main.thread.clone(),
+			target_work_id,
+		}
+	}
+}
+
+pub(crate) fn creation_source(client: Client) -> Option<SideChatSource> {
+	if !client.connected.get() || client.busy.get() || voice::active(client) {
+		return None;
+	}
+	SideChatSource::current(client)
+}
+
+pub(crate) fn can_create(client: Client) -> bool {
+	creation_source(client).is_some()
 }
 
 #[derive(Clone, Copy)]
@@ -592,7 +622,7 @@ impl Strip {
 						.opacity(if ready { 1_f32 } else { 0.35 })
 						.on_press(move || {
 							if self.ready.get() {
-								self.client.ask_in_side_chat(String::new());
+								self.client.ask_in_side_chat("");
 								self.opening.set(self.client.busy.get_untracked());
 							}
 						})

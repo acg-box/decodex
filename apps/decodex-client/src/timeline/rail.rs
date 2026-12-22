@@ -1,13 +1,21 @@
 //! Jump among questions in the loaded transcript. A single native hover
 //! surface stays mounted while the reader moves between adjacent ticks.
 use super::{Body, Kind, Row, activity::Status, metrics};
-use crate::settings::{accent, ink, muted, reduced_motion};
+use crate::{
+	material,
+	motion::extent,
+	settings::{self, accent, ink, muted, reduced_motion},
+};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, Element, ElementRef, FontWeight, HintReason, Interactive,
 	IntoElement, Memo, MouseEvent, ParentElement, Percentage, Placement, PointerEvents, Signal,
-	Styled, View, computed, dynamic, element_ref, overlay, px, rgb, rgba, signal, text, view, when,
+	Styled, View, computed, dynamic, element_ref, next_frame, overlay, px, rgb, rgba, signal,
+	spawn, text, view, when,
 };
-use std::{rc::Rc, time::Duration};
+use std::{
+	rc::Rc,
+	time::{Duration, Instant},
+};
 
 type Range = Option<(usize, usize)>;
 
@@ -53,6 +61,76 @@ fn highlight(marks: &[Mark], visible: Range) -> Range {
 
 fn influence(index: usize, hover: Option<usize>) -> f32 {
 	hover.map_or(0., |pos| (1. - index.abs_diff(pos) as f32 / 3.).max(0.).powi(2))
+}
+
+/// Mount the material only while it is visible. The working indicator owns its frame loop.
+pub(super) fn latest(
+	offset: Memo<f32>,
+	target: ElementRef,
+	away: Signal<bool>,
+	busy: Memo<Option<Status>>,
+) -> impl IntoElement {
+	let working = computed(move || busy.get().is_some_and(Status::sweeps));
+	let opacity = extent(move || if away.get() { 1. } else { 0. }, 200.);
+	let progress = extent(move || if working.get() { 1. } else { 0. }, 200.);
+	when(
+		move || opacity.get() > 0.001,
+		move || {
+			let surface = super::control("Jump to latest message")
+				.test_id("jump-to-latest")
+				.label(move || {
+					if working.get() {
+						"Working. Jump to latest message"
+					} else {
+						"Jump to latest message"
+					}
+				})
+				.translate_x(move || px(-offset.get() / 2.))
+				.absolute()
+				.self_center()
+				.bottom(px(8.))
+				.w(move || px(28. * (1. + progress.get())))
+				.h(px(28.))
+				.rounded(px(14.))
+				.opacity(opacity)
+				.on_press(move || target.scroll_to_end(!reduced_motion()));
+			material(surface, settings::overlay_material(), settings::overlay_clear_glass())
+				.child(when(
+					move || progress.get() > 0.001,
+					move || {
+						view()
+							.w(move || px(18. * progress.get()))
+							.overflow_hidden()
+							.opacity(progress)
+							.child(dynamic(dots))
+					},
+				))
+				.child(crate::icon("arrow-down", 14., ink))
+		},
+	)
+}
+
+fn dots() -> View {
+	let phase = signal(0.);
+	let reduced = reduced_motion();
+	if !reduced {
+		let started = Instant::now();
+		spawn(async move {
+			loop {
+				let elapsed = next_frame().await.saturating_duration_since(started);
+				phase.set(elapsed.as_secs_f32() * 4.);
+			}
+		});
+	}
+	view().flex_row().items_center().gap(px(2.)).children((0..3).map(move |index| {
+		view().flex_none().size(px(3.)).rounded_full().bg(|| rgb(accent())).opacity(move || {
+			if reduced {
+				1.
+			} else {
+				0.35 + 0.65 * ((phase.get() - index as f32 * 0.7).sin() + 1.) / 2.
+			}
+		})
+	}))
 }
 
 pub(super) fn navigation(
@@ -142,7 +220,7 @@ pub(super) fn navigation(
 					.placement(Placement::Left)
 					.margin(px(8.))
 					.offset(px(6.))
-					.hint(Duration::from_millis(280))
+					.hint(Duration::from_millis(80))
 					.pointer_events(PointerEvents::None)
 					.on_hint_show(move |_: &HintReason| showing.set(true))
 					.on_hint_hide(move |_: &HintReason| showing.set(false))

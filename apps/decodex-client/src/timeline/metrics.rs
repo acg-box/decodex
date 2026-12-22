@@ -149,31 +149,31 @@ pub(super) fn preview(metrics: Option<&Metrics>, steps: usize) -> View {
 	)
 }
 
-pub(crate) fn voice(duration_ms: Option<u64>, spend: Option<&AgentSpendDto>) -> View {
-	let elapsed = reported(duration_ms, duration);
-	let cost = reported(spend, price);
-	view()
-		.label(format!("Voice call. Time {elapsed}. Spend {cost}."))
-		.flex_row()
-		.items_center()
-		.h(px(24.))
-		.gap(px(6.))
-		.text_color(move || rgb(muted()))
-		.child(metric(CLOCK, elapsed))
-		.child(metric(SPEND, cost))
-		.when_some(spend.filter(|s| !s.explanation.is_empty()), |v, s| {
-			v.tooltip(
-				view().max_w(px(264.)).p(px(8.)).child(note(&s.explanation).text_size(px(12.))),
-			)
-		})
+pub(super) fn voice(
+	presentation: Option<&decodex_protocol::AgentVoicePresentation>,
+	actions: View,
+) -> AnyElement {
+	// A call has its own elapsed-time estimate and no reported text-token counts.
+	let metrics =
+		Metrics { duration_ms: presentation.and_then(|p| p.duration_ms), ..Default::default() };
+	record(&metrics, Some(actions), "Voice call", presentation.and_then(|p| p.spend.as_ref()))
+}
+
+pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
+	let spend = metrics.usage.as_ref().and_then(|u| u.details.as_ref()?.spend.as_ref());
+	record(metrics, actions, "Turn metrics", spend)
 }
 
 /// A transient hint follows the native pointer and keyboard dwell. Only a pinned preview
 /// participates in dismissal and receives presses.
-pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
+fn record(
+	metrics: &Metrics,
+	actions: Option<View>,
+	source: &str,
+	spend: Option<&AgentSpendDto>,
+) -> AnyElement {
 	let active = signal(None);
 	let usage = metrics.usage.as_ref();
-	let spend = usage.and_then(|u| u.details.as_ref()?.spend.as_ref());
 	let input = usage.map(|u| u.input_tokens);
 	let output = usage.map(|u| u.output_tokens);
 	let (glyph, title, elapsed) = match (metrics.duration_ms, &metrics.status) {
@@ -182,12 +182,13 @@ pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
 	};
 	let cost = reported(spend, price);
 	let label = format!(
-		"Turn metrics. {title} {elapsed}. Input {}. Output {}. Spend {cost}.",
+		"{source}. {title} {elapsed}. Input {}. Output {}. Spend {cost}.",
 		reported(input, tokens),
 		reported(output, tokens)
 	);
 	let trigger = |end: bool, label: String, content: View| {
 		let metrics = metrics.clone();
+		let spend = spend.cloned();
 		let anchor = element_ref();
 		let pinned = move || active.get() == Some(end);
 		content
@@ -216,10 +217,11 @@ pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
 					popup
 						.on_press_outside(move |_: &Point<Points>| active.set(None))
 						.on_cancel(move || active.set(None))
-						.child(details(&metrics))
+						.child(details(&metrics, spend.as_ref()))
 				} else {
 					let visible = signal(false);
 					let data = metrics.clone();
+					let spend = spend.clone();
 					popup
 						.hint(Duration::from_millis(80))
 						.pointer_events(PointerEvents::None)
@@ -227,7 +229,7 @@ pub(super) fn summary(metrics: &Metrics, actions: Option<View>) -> AnyElement {
 						.on_hint_hide(move |_: &HintReason| visible.set(false))
 						.child(when(
 							move || visible.get() && active.get().is_none(),
-							move || details(&data),
+							move || details(&data, spend.as_ref()),
 						))
 				}
 			}))
@@ -346,10 +348,9 @@ fn subrow(label: &'static str) -> View {
 		.child(text(label).flex_1())
 }
 
-fn details(metrics: &Metrics) -> View {
+fn details(metrics: &Metrics, spend: Option<&AgentSpendDto>) -> View {
 	let usage = metrics.usage.as_ref();
 	let measured = usage.and_then(|usage| usage.details.as_ref());
-	let spend = measured.and_then(|details| details.spend.as_ref());
 	let cached = usage.and_then(Share::cached);
 	let activity_rows = metrics
 		.timing
