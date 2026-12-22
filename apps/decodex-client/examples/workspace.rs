@@ -711,6 +711,8 @@ impl Workspace {
 		for (i, row) in s.work_items.iter().enumerate() {
 			s.agent_slots.insert(row.id.clone(), (i + 1) as u32);
 		}
+		s.agent_slots
+			.insert("native:lisbon:viewpoint-thread".into(), (s.work_items.len() + 1) as u32);
 		s.dependencies.push(decodex_protocol::AgentDependencyDto {
 			work_item_id: "proof".into(),
 			depends_on_id: "examples".into(),

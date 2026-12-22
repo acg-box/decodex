@@ -116,7 +116,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 				revision,
 				active: matches!(agent.status.as_str(), "active" | "running"),
 				native: true,
-				slot: snapshot.agent_slots.get(&agent.thread_id).copied(),
+				slot: snapshot.agent_slots.get(&agent.display_slot_key(&children.owner)).copied(),
 				name: agent.title.trim().to_owned(),
 			});
 		}
@@ -347,7 +347,8 @@ mod tests {
 			item("flight", Some("event")),
 		]);
 		state.archived_work_ids.insert("flight".into());
-		state.agent_slots.insert("bus".into(), 4);
+		state.agent_slots.insert("bus".into(), 8);
+		state.agent_slots.insert("native:event:bus".into(), 4);
 		let children = Children {
 			owner: "event".into(),
 			agents: vec![

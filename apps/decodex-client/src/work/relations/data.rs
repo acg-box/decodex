@@ -278,7 +278,7 @@ fn project(
 			if !seen.insert(child.thread_id.clone()) {
 				continue;
 			}
-			let id = native_key(&w.id, &child.thread_id);
+			let id = child.display_slot_key(&w.id);
 			let brief = briefs.get(&child.thread_id).cloned().unwrap_or_default();
 			let state = match child.status.as_str() {
 				"running" | "active" | "inProgress" => "Running",
@@ -525,10 +525,6 @@ fn discover(
 		});
 	});
 	discovered
-}
-
-pub(in crate::work) fn native_key(work: &str, thread: &str) -> String {
-	format!("native:{work}:{thread}")
 }
 
 fn has_request(client: Client, id: &str) -> bool {

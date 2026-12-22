@@ -1577,7 +1577,7 @@ impl AgentHost {
 					})
 					.map(|agent| {
 						(
-							format!("native:{work}:{}", agent.thread_id),
+							agent.display_slot_key(work),
 							work.to_owned(),
 							Some(agent.thread_id.clone()),
 						)

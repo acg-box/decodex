@@ -22,6 +22,15 @@ pub struct NativeAgentDto {
 	/// Native configured or latest saved effort; this is not per-turn telemetry.
 	pub reasoning_effort: Option<String>,
 }
+
+impl NativeAgentDto {
+	/// The service and all desktop views use the same owner-scoped display
+	/// slot. The slot number is never a thread identifier.
+	pub fn display_slot_key(&self, owner: &str) -> String {
+		format!("native:{owner}:{}", self.thread_id)
+	}
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 /// Native inspection result; missing observations are not an empty list.

@@ -54,7 +54,7 @@ pub(crate) fn reset_inspector() {
 
 pub(crate) fn open_child(work: String, child: decodex_protocol::NativeAgentDto) {
 	nsh_core::prelude::global::<Inspection>().set(Inspection::Actor {
-		key: relations::data::native_key(&work, &child.thread_id),
+		key: child.display_slot_key(&work),
 		work,
 		native: Some(Box::new(child)),
 	});
