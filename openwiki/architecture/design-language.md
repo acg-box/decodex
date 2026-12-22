@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-22T20:10:53.889Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -45,7 +45,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-22T20:10:53.889Z" }
 ---
 
 # Interface geometry and motion
@@ -62,9 +62,9 @@ Only one activity expands at a time. Entering the target starts an 80 ms dwell. 
 
 The default window is 1280 by 850 points. Its minimum is 480 by 360. The hidden system title bar reserves 40 points. NSH positions the native controls with a 13-point offset on both axes. Keep the history buttons together and preserve space for the title activities.
 
-The panel allocator reserves 360 points for conversation content and uses 8-point gutters. The default side width is 240 points. The narrow layout keeps a 40-point navigation rail. The right overview consumes a layout slot only when it fits. A floating preview keeps the main column in place.
+The panel allocator reserves 360 points for conversation content and uses 8-point gutters. The default side width is 240 points. When both full sidebars cannot fit, use the 40-point navigation rail. If necessary, reduce the overview to a minimum of 160 points. Below 592 points of window width, show the overview as an overlay. These temporary changes preserve the preferred widths. A floating navigation preview keeps the main column in place.
 
-During resizing the divider follows the pointer without a transition. Other reveals can reverse while in progress. Clip the retained sidebar and preserve its material through the last visible frame. Check both edges at narrow widths and during a rapid reversal. Cover the window during an opening or closing transition. A timer lets the transition finish if macOS suspends frame delivery. Reversing the transition cancels the earlier wait.
+During resizing the divider follows the pointer without a transition. Keep the navigation divider available until release, even if the drag crosses the threshold for the rail. Other reveals can reverse while in progress. Clip the retained sidebar and preserve its material through the last visible frame. Check both edges at narrow widths and during a rapid reversal. Cover the window during an opening or closing transition. A timer lets the transition finish if macOS suspends frame delivery. Reversing the transition cancels the earlier wait.
 
 ## Reading rhythm
 

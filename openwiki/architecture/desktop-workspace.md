@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T19:47:51.271Z
+    at: 2026-12-22T20:10:53.889Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -131,7 +131,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
+generated: { by: "codex", at: "2026-12-22T20:10:53.889Z" }
 ---
 
 # Desktop workspace and native glass
@@ -167,7 +167,9 @@ Settings opens above the retained workspace. Its centered panel has a maximum si
 
 ## Reading and input
 
-The main window has a minimum size of 480 by 360 points. Reserve a 40-point rail and a 360-point reading area. Allocate navigation first. Float the right overview if it cannot fit. Keep the user's pinned preference when the window contracts.
+The main window has a minimum size of 480 by 360 points. Reserve a 360-point reading area. If the two sidebars cannot fit beside it, navigation temporarily uses the 40-point rail. The overview can narrow to 160 points before it floats. Closing the overview or widening the window restores the preferred layout.
+
+In a chat at 854 points of window width, open the Work map and the overview with the default side widths. The map, input controls and overview must remain visible together. At 872 points both full sidebars fit. Check a drag across this boundary and release it before checking the final position. See [Interface geometry and motion](design-language.md).
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
