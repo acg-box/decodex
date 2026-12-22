@@ -307,7 +307,7 @@ sources:
 generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-21T20:47:33.442Z
+    at: 2026-12-22T06:26:05.223Z
 ---
 
 # Upstream integration acceptance boundaries

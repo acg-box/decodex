@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:82207fcd5209210c1f3b9be05016a7f3ea2abf4aab476a033b91d25d2ef9500b",
+  "pageVersion": "sha256:a8ac91d862e958778e3efedb93b0bacc1beef5e39c07003a722248c0e2df31db",
   "claims": [
     {
       "id": "claim_2dd4ad01dd984b80a22d9cb9c9bfd397",
@@ -648,7 +648,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:09ff8af7d2dc6e4e192fd0d16132304059ad42e39068632f3d2246603b3b8fb7"
+          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs",
@@ -686,7 +686,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:09ff8af7d2dc6e4e192fd0d16132304059ad42e39068632f3d2246603b3b8fb7"
+          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs",
@@ -876,7 +876,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -886,7 +886,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -906,7 +906,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_lookup_tests.rs",
@@ -952,7 +952,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -962,7 +962,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -980,7 +980,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -1060,7 +1060,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:09ff8af7d2dc6e4e192fd0d16132304059ad42e39068632f3d2246603b3b8fb7"
+          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/account_launch/agent_process_native_unreported_usage_tests.rs",
@@ -1092,7 +1092,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         }
       ]
     },
@@ -1106,7 +1106,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-evidence.json",
-          "version": "repo-file-v1:sha256:965e44dccdde7a2878c657a454f5884dfc23fd081e881479b6df6c3abef37f64"
+          "version": "repo-file-v1:sha256:320cd8e2c30c85fc3cd55041d69ed1f0c9bb9545111ff2b32c6fbc902be9000c"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/thread_fork.rs#L85-L134",
@@ -1280,7 +1280,7 @@
       "evidence": [
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:09ff8af7d2dc6e4e192fd0d16132304059ad42e39068632f3d2246603b3b8fb7"
+          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
         },
         {
           "resource": "repo://crates/decodex-runtime/src/agent/tests/result_integrity.rs",
@@ -2095,6 +2095,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-21T20:47:33.442Z"
+    "at": "2026-12-22T06:26:05.223Z"
   }
 }
