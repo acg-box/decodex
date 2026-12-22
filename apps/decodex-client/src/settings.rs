@@ -307,9 +307,9 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 									})
 									.pointer_events(PointerEvents::None),
 							)
-							.children(Tab::ALL.map(|choice| {
-								category(client, tab, choice, targets[choice as usize])
-							})),
+							.children(
+								Tab::ALL.map(|choice| category(client, tab, choice, targets)),
+							),
 					),
 				),
 		)
@@ -329,8 +329,33 @@ fn hover_duration() -> f32 {
 	if reduced_motion() { 0. } else { 150. }
 }
 
-fn category(client: Client, tab: Signal<Tab>, choice: Tab, target: ElementRef) -> View {
+fn category(
+	client: Client,
+	tab: Signal<Tab>,
+	choice: Tab,
+	targets: [ElementRef; Tab::ALL.len()],
+) -> View {
 	let (name, icon) = choice.label();
+	let target = targets[choice as usize];
+	// AppKit can send more than one key before the next control receives focus.
+	let cursor = stored(choice as usize);
+	let select = move |selected: Tab| {
+		// Accessibility presses do not move AppKit keyboard focus by themselves.
+		let next = targets[selected as usize];
+		next.focus();
+		next.reveal(
+			nsh_core::prelude::RevealOptions::default()
+				.vertical(nsh_core::prelude::ScrollAlignment::Nearest)
+				.animated(false),
+		);
+		if tab.get_untracked() != selected {
+			tab.set(selected);
+			// Re-arm Accounts entry points if navigation started there.
+			if client.section.get_untracked() == crate::Section::Accounts {
+				client.section.set(crate::Section::Settings);
+			}
+		}
+	};
 	view()
 		.element_ref(&target)
 		.role(AccessibilityRole::Button)
@@ -355,16 +380,25 @@ fn category(client: Client, tab: Signal<Tab>, choice: Tab, target: ElementRef) -
 			s.bg(move || rgba(if tab.get() == choice { 0 } else { accent_fill(0x38) }))
 		})
 		.active(|s| s.opacity(0.7))
-		.on_press(move |_: &PressEvent| {
-			// An accessibility press does not move AppKit keyboard focus on its own.
-			target.focus();
-			if tab.get_untracked() != choice {
-				tab.set(choice);
-				// Re-arm Accounts entry points if navigation started there.
-				if client.section.get_untracked() == crate::Section::Accounts {
-					client.section.set(crate::Section::Settings);
-				}
+		.on_press(move |_: &PressEvent| select(choice))
+		.on_focus(move || {
+			cursor.replace(choice as usize);
+		})
+		.on_key_down(move |event: &nsh_core::prelude::KeyEvent| {
+			if event.modifiers != Default::default() {
+				return;
 			}
+			let index = cursor.with(|at| *at);
+			let last = Tab::ALL.len() - 1;
+			let next = match event.key.as_str() {
+				"ArrowUp" => index.saturating_sub(1),
+				"ArrowDown" => (index + 1).min(last),
+				"Home" => 0,
+				"End" => last,
+				_ => return,
+			};
+			cursor.replace(next);
+			select(Tab::ALL[next]);
 		})
 		.child(dynamic(move || crate::icon(icon, 13., ink)))
 		.child(body(name).number_of_lines(1).min_w_0())
