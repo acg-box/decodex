@@ -740,10 +740,20 @@ pub(crate) fn toggle(
 	change: impl Fn(bool) + 'static,
 ) -> View {
 	let title = title.into();
-	let slide = position(&title, if value { 1. } else { 0. });
-	let switch = view()
+	let control = switch(&title, value, enabled, change);
+	row(title, description, control)
+}
+
+pub(crate) fn switch(
+	title: &str,
+	value: bool,
+	enabled: bool,
+	change: impl Fn(bool) + 'static,
+) -> View {
+	let slide = position(title, if value { 1. } else { 0. });
+	view()
 		.role(AccessibilityRole::Switch)
-		.label(title.clone())
+		.label(title.to_owned())
 		.accessibility_state(AccessibilityState {
 			checked: Some(if value { Checked::True } else { Checked::False }),
 			..Default::default()
@@ -794,8 +804,7 @@ pub(crate) fn toggle(
 								.opacity(move || slide.get()),
 						),
 				),
-		);
-	row(title, description, switch)
+		)
 }
 
 /// Bind work to the page rather than its individual button. The button is replaced

@@ -10,9 +10,9 @@ use decodex_protocol::{
 };
 use nsh_base::{SliderValue, slider};
 use nsh_core::prelude::{
-	Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo, ParentElement,
-	SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale, measure_text, px,
-	rgb, rgba, scroll, signal, spawn, text, timer, view, window,
+	AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, IntoReactive, Memo,
+	ParentElement, SharedString, Signal, Styled, View, computed, dynamic, effect, font_scale,
+	measure_text, px, rgb, rgba, scroll, signal, spawn, text, timer, view, window,
 };
 
 use super::{
@@ -342,32 +342,74 @@ fn manual_speed(client: Client) -> Option<View> {
 	}
 	let owner = snapshot.assistant.agent_id.clone()?;
 	let locked = snapshot.assistant.manual_speed_agents.contains(&id);
-	let ready = client.connected.get()
-		&& !client.busy.get()
-		&& (locked || selected_model(client).is_some());
+	let preview = personal_speed(client, selected_model(client).as_ref());
+	let ready = client.connected.get() && !client.busy.get() && (locked || preview.is_some());
+	let label = "Choose speed myself";
+	let control = crate::settings::switch(label, locked, ready, move |enabled| {
+		let Some(current) = client.snapshot.get() else { return };
+		if current.assistant.agent_id.as_ref() != Some(&owner)
+			|| client.selected.get().as_ref() != Some(&id)
+			|| current.assistant.manual_speed_agents.contains(&id) != locked
+			|| !speed_target(&current, &id)
+			|| !client.connected.get()
+			|| client.busy.get()
+			|| (enabled && personal_speed(client, selected_model(client).as_ref()).is_none())
+		{
+			return;
+		}
+		if let Ok(agent_id) = EntityId::new(&owner) {
+			client.action(AgentActionDto::ManageAssistant {
+				agent_id,
+				command: AssistantCommand::SetManualSpeed { agent_id: id.clone(), enabled },
+			});
+		}
+	});
 	Some(
-		row("Choose speed myself", locked, move || {
-			let Some(current) = client.snapshot.get() else { return };
-			if current.assistant.agent_id.as_ref() != Some(&owner)
-				|| client.selected.get().as_ref() != Some(&id)
-				|| current.assistant.manual_speed_agents.contains(&id) != locked
-				|| !speed_target(&current, &id)
-				|| !ready
-			{
-				return;
-			}
-			if let Ok(agent_id) = EntityId::new(&owner) {
-				client.action(AgentActionDto::ManageAssistant {
-					agent_id,
-					command: AssistantCommand::SetManualSpeed {
-						agent_id: id.clone(),
-						enabled: !locked,
-					},
-				});
-			}
-		})
-		.disabled(!ready),
+		view()
+			.px(px(8.))
+			.child(
+				view()
+					.flex_row()
+					.items_center()
+					.justify_between()
+					.h(px(28.))
+					.gap(px(6.))
+					.child(text(label).text_size(px(12.)).text_color(|| rgb(ink())))
+					.child(control),
+			)
+			.when(!locked, |row| {
+				let message = preview.as_ref().map_or_else(
+					|| "Checking this chat’s speed…".to_owned(),
+					|tier| format!("If on, next message: {}", speed_label(tier.as_str())),
+				);
+				row.child(
+					view()
+						.role(AccessibilityRole::Status)
+						.label(message.clone())
+						.test_id("manual-speed-preview")
+						.child(
+							text(message)
+								.text_size(px(12.))
+								.line_height(px(17.))
+								.text_color(|| rgb(muted())),
+						),
+				)
+			}),
 	)
+}
+
+// The manual preview and the next conversation default both exclude delegated speed.
+fn personal_speed(client: Client, model: Option<&AgentModelDto>) -> Option<ServiceTier> {
+	let tier = client
+		.composer
+		.execution
+		.get()
+		.service_tier
+		.or_else(|| client.composer.options.catalog.get().settings.service_tier.clone())?;
+	Some(match model {
+		Some(model) => model.effective_service_tier(&tier),
+		None => tier,
+	})
 }
 
 fn assistant_speed(client: Client, model: &AgentModelDto) -> Option<ServiceTier> {
@@ -421,17 +463,11 @@ pub(crate) fn speed_label(id: &str) -> &str {
 
 pub(super) fn remember(client: Client) {
 	let Some(model) = selected_model(client) else { return };
-	let tier = client
-		.composer
-		.execution
-		.get()
-		.service_tier
-		.or_else(|| client.composer.options.catalog.get().settings.service_tier.clone())
-		.unwrap_or_else(ServiceTier::standard);
+	let tier = personal_speed(client, Some(&model)).unwrap_or_else(ServiceTier::standard);
 	creation_defaults::remember(InitialExecutionDefaults {
 		model: Some(model.model.clone()),
 		reasoning_effort: effort(client),
-		service_tier: Some(model.effective_service_tier(&tier)),
+		service_tier: Some(tier),
 	});
 }
 
@@ -541,6 +577,7 @@ fn line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
 }
 
 pub(super) fn model_menu(client: Client) -> impl IntoElement {
+	crate::settings::retain_controls();
 	let selected = computed(move || model(client));
 	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(
 		view()
@@ -861,6 +898,61 @@ mod tests {
 		AgentPermissionProfile, AgentPermissionState, EntityId, MAX_HISTORY_INLINE_BYTES,
 		ServiceTier, WireText,
 	};
+
+	#[test]
+	fn manual_speed_previews_the_users_supported_choice_without_the_delegated_tier() {
+		use crate::{
+			client::tests::{run, snapshot},
+			composer::creation_defaults::tests::catalog_model,
+		};
+		use decodex_protocol::{
+			AssistantSpeedGrant, AssistantSpeedPolicy, AssistantSpeedScope, AssistantSpeedTier,
+			work::Agent,
+		};
+		run(|client| {
+			let mut state = snapshot(&["personal"]);
+			state.assistant.agent_id = Some("personal".into());
+			state.agents.push(Agent {
+				id: "personal".into(),
+				name: "Assistant".into(),
+				assistant: true,
+				native_thread_id: Some("thread-personal".into()),
+				managed_conversation_ids: vec![],
+				scheduled_wakes: vec![],
+			});
+			state.assistant.speed_policy = Some(AssistantSpeedPolicy {
+				grant: AssistantSpeedGrant {
+					scope: AssistantSpeedScope::All,
+					maximum: AssistantSpeedTier::Fast,
+				},
+				grant_revision: "confirmed".into(),
+				tier: Some(AssistantSpeedTier::Fast),
+				previous_tier: None,
+			});
+			client.snapshot.set(Some(state.into()));
+			client.selected.set(Some("personal".into()));
+			let model = catalog_model("example");
+			let preview = || super::personal_speed(client, Some(&model));
+			assert!(preview().is_none());
+			let mut catalog = super::Catalog::default();
+			catalog.models.push(model.clone());
+			catalog.settings.model = Some(model.model.clone());
+			catalog.settings.service_tier = Some(ServiceTier::standard());
+			client.composer.options.catalog.set(catalog.into());
+			assert_eq!(super::speed(client), (ServiceTier::priority(), "Assistant"));
+			assert_eq!(preview(), Some(ServiceTier::standard()));
+			client
+				.composer
+				.execution
+				.update(|option| option.service_tier = Some(ServiceTier::priority()));
+			assert_eq!(preview(), Some(ServiceTier::priority()));
+			assert_eq!(super::speed(client).1, "This message");
+			client.composer.execution.update(|option| {
+				option.service_tier = Some(ServiceTier::new("ultrafast").unwrap())
+			});
+			assert_eq!(preview(), Some(ServiceTier::standard()));
+		});
+	}
 
 	#[test]
 	fn permission_choices_require_fresh_identity_and_native_policy() {

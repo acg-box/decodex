@@ -124,7 +124,7 @@ pub(super) fn resolve(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
 	use crate::composer::creation_defaults::{
 		self, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
 	};
@@ -188,7 +188,7 @@ mod tests {
 		assert_eq!(explicit.model.unwrap().as_str(), "explicit-choice");
 	}
 
-	fn catalog_model(id: &str) -> decodex_protocol::AgentModelDto {
+	pub(in crate::composer) fn catalog_model(id: &str) -> decodex_protocol::AgentModelDto {
 		decodex_protocol::AgentModelDto {
 			model: ConversationModel::new(id).unwrap(),
 			name: id.into(),
