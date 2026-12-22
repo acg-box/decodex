@@ -44,7 +44,11 @@ impl Delivery {
 		let after = signal(None);
 		// Only query after a turn settles. A live input is already in the transcript.
 		let ready = computed(move || {
-			if archived || !client.connected.get() || client.pending.get().is_some() {
+			if archived
+				|| !client.connected.get()
+				|| client.pending.get().is_some()
+				|| client.input_preview().is_some()
+			{
 				return None;
 			}
 			let id = client.selected.get()?;

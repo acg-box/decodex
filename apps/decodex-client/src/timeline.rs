@@ -111,7 +111,7 @@ fn projected(
 ) -> Memo<Vec<Rc<Row>>> {
 	computed(move || {
 		let history = client.history.get();
-		let pending = client.pending.get();
+		let pending = client.input_preview();
 		let fallback = match history.as_deref() {
 			Some(AgentHistoryResult::Available { live, .. }) => live.as_slice(),
 			_ => &[],

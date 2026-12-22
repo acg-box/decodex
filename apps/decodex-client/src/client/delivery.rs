@@ -16,6 +16,52 @@ use std::rc::Rc;
 pub(crate) struct PendingInput {
 	pub(crate) text: String,
 	source: Submission,
+	before: InputHead,
+}
+
+// The command receipt can arrive before the first snapshot that shows dispatch.
+// Keep the same row until the reading surface has a newer user item of its own.
+// This is a display boundary only. A new item never confirms a submission.
+#[derive(Default, Clone, PartialEq)]
+struct InputHead {
+	native: Option<(String, String, String)>,
+	local: Option<i64>,
+	visible_local: Option<i64>,
+}
+
+impl InputHead {
+	fn read(client: Client) -> Self {
+		use decodex_protocol::{AgentHistoryResult, AgentTimelineContent};
+		let native = client.timeline.with(|pages| {
+			let thread = &pages.last()?.thread_id;
+			crate::timeline::own_entries(pages, thread).rev().find_map(|entry| match entry {
+				AgentTimelineContent::Item { turn_id, item_id, kind, .. }
+					if kind == "userMessage" =>
+					Some((thread.clone(), turn_id.clone(), item_id.clone())),
+				_ => None,
+			})
+		});
+		let fallback = client.timeline.with(|pages| pages.is_empty());
+		let (local, visible_local) = client
+			.history
+			.with(|history| {
+				let AgentHistoryResult::Available { entries, .. } = history.as_deref()? else {
+					return None;
+				};
+				let last = |visible: bool| {
+					entries
+						.iter()
+						.rev()
+						.find(|e| {
+							e.kind == "unsent_input" || e.kind == "user" && (fallback || !visible)
+						})
+						.map(|e| e.id)
+				};
+				Some((last(false), last(true)))
+			})
+			.unwrap_or_default();
+		Self { native, local, visible_local }
+	}
 }
 
 #[derive(Clone, PartialEq)]
@@ -25,8 +71,12 @@ enum Submission {
 }
 
 impl PendingInput {
-	pub(super) fn new(text: String, origin: Origin, retry: Option<Key>) -> Rc<Self> {
-		Rc::new(Self { text, source: retry.map_or(Submission::Fresh(origin), Submission::Retry) })
+	pub(super) fn new(text: String, client: Client, retry: Option<Key>) -> Rc<Self> {
+		Rc::new(Self {
+			text,
+			source: retry.map_or(Submission::Fresh(client.origin()), Submission::Retry),
+			before: nsh_core::prelude::untracked(|| InputHead::read(client)),
+		})
 	}
 
 	pub(super) fn fresh(&self) -> Option<Origin> {
@@ -78,6 +128,38 @@ pub(crate) fn preview(input: &Input) -> String {
 }
 
 impl Client {
+	pub(crate) fn input_preview(self) -> Option<Rc<PendingInput>> {
+		let input = self.pending.get().or_else(|| self.posted.get())?;
+		let now = InputHead::read(self);
+		if now.native.is_some() && now.native != input.before.native
+			|| now.visible_local > input.before.local
+		{
+			return None;
+		}
+		Some(input)
+	}
+
+	// The reading surface owns the preview. Never hold the composer, change a receipt
+	// or retry a send while waiting for the service to publish the new history.
+	pub(crate) fn observe_preview(self) {
+		use nsh_core::prelude::{effect, set_timeout};
+		effect(move || {
+			if self.posted.get().is_some() && self.input_preview().is_none() {
+				self.posted.set(None);
+			}
+		});
+		effect(move || {
+			let Some(input) = self.posted.get() else { return };
+			// If reads stall, release the existing recovery UI even without another snapshot.
+			set_timeout(std::time::Duration::from_secs(8), move || {
+				if self.posted.with_untracked(|v| v.as_ref().is_some_and(|p| Rc::ptr_eq(p, &input)))
+				{
+					self.posted.set(None);
+				}
+			});
+		});
+	}
+
 	pub(crate) fn local_inputs(self) -> Vec<(Key, Rc<Input>)> {
 		let work = self.selected.get();
 		let project = self.project.get();
@@ -183,7 +265,7 @@ impl Client {
 			}
 			(draft, self.composer.selection())
 		});
-		let pending = PendingInput::new(preview(&input), self.origin(), previous.clone());
+		let pending = PendingInput::new(preview(&input), self, previous.clone());
 		self.receipts.with(|entries| {
 			entries.insert(
 				key.as_str().to_owned(),
@@ -193,6 +275,7 @@ impl Client {
 		self.busy.set(true);
 		self.alert.set(None);
 		self.confirmed_input.set(None);
+		self.posted.set(None);
 		self.pending.set(Some(pending));
 		// Keep ownership at the window. Unmounting a row or changing tabs cannot cancel a send.
 		self.owner.run(|| {
@@ -451,6 +534,79 @@ mod tests {
 		assert!(!belongs(&ordinary, Some("other"), None));
 	}
 
+	fn page(client: Client, turn: &str, item: &str) {
+		let entry = serde_json::json!({"position":1, "content":{"type":"item","kind":"userMessage",
+			"turn_id":turn,"item_id":item,"text":"Again","attachments":[],"truncated":false}});
+		let page = serde_json::from_value(serde_json::json!({
+			"thread_id":"thread-tides","entries":[entry],"weather":{}
+		}))
+		.unwrap();
+		client.timeline.set(Rc::new(vec![page]));
+	}
+
+	fn stage_preview(client: Client) {
+		let input = PendingInput::new("Again".into(), client, None);
+		client.pending.set(Some(input.clone()));
+		client.receipts.with(|m| {
+			m.insert("submitted".into(), Completion::Sent { from: client.location(), input })
+		});
+	}
+
+	#[test]
+	fn the_bubble_outlives_the_receipt_until_a_new_native_item_replaces_it_in_either_order() {
+		for ack_first in [true, false] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["tides"])));
+				client.open("tides".into());
+				page(client, "one", "original");
+				stage_preview(client);
+				assert!(client.input_preview().is_some());
+				let accept = || {
+					client
+						.receive(Update::Accepted { key: "submitted".into(), work: "tides".into() })
+				};
+				if ack_first {
+					accept();
+					assert!(client.pending.get().is_none());
+					page(client, "one", "original");
+					assert_eq!(client.input_preview().unwrap().text, "Again");
+				}
+				page(client, "two", "next");
+				assert!(client.input_preview().is_none());
+				if !ack_first {
+					accept();
+					assert!(client.input_preview().is_none());
+				}
+				stage_preview(client);
+				assert!(client.input_preview().is_some());
+				page(client, "two", "steered");
+				assert!(client.input_preview().is_none());
+			});
+		}
+	}
+
+	#[test]
+	fn a_real_delivery_problem_or_navigation_releases_the_accepted_preview() {
+		for leave in [true, false] {
+			run(|client| {
+				let mut state = snapshot(&["tides", "chart"]);
+				client.receive(Update::Snapshot(state.clone()));
+				client.open("tides".into());
+				stage_preview(client);
+				client.receive(Update::Accepted { key: "submitted".into(), work: "tides".into() });
+				assert!(client.input_preview().is_some());
+				if leave {
+					client.open("chart".into());
+				} else {
+					state.work_items[0].dispatch_state =
+						decodex_protocol::AgentDispatchStateDto::Unknown;
+					client.receive(Update::Snapshot(state));
+				}
+				assert!(client.input_preview().is_none());
+			});
+		}
+	}
+
 	#[test]
 	fn retry_replaces_only_the_exact_failed_row_until_the_local_write_finishes() {
 		run(|client| {
@@ -463,7 +619,7 @@ mod tests {
 				all.insert(first.clone(), input.clone());
 				all.insert(second.clone(), input.clone());
 			});
-			let pending = PendingInput::new(input.text.clone(), client.origin(), Some(first));
+			let pending = PendingInput::new(input.text.clone(), client, Some(first));
 			client.pending.set(Some(pending));
 			let remaining = client.local_inputs();
 			assert_eq!(remaining.len(), 1);

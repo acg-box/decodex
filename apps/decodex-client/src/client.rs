@@ -127,6 +127,7 @@ pub(crate) struct Client {
 	pub draft: Signal<String>,
 	pub parked_new_chats: Signal<HashSet<Option<String>>>,
 	pub pending: Signal<Option<Rc<PendingInput>>>,
+	posted: Signal<Option<Rc<PendingInput>>>,
 	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
 	pub confirmed_input: Signal<Option<Confirmation>>,
 	pub composer: composer::State,
@@ -181,6 +182,7 @@ impl Client {
 			draft: signal(String::new()),
 			parked_new_chats: signal(HashSet::new()),
 			pending: signal(None),
+			posted: signal(None),
 			checking: signal(HashSet::new()),
 			confirmed_input: signal(None),
 			composer: composer::State::new(),
@@ -306,6 +308,7 @@ impl Client {
 			}
 		}
 		self.navigation.with(|nav| nav.registration = None);
+		self.posted.set(None);
 		self.busy.set(false);
 		self.pending.set(None);
 		self.connection_error.set(Some("The service stopped. Check conversation history before sending a pending message again.".into()));
@@ -442,6 +445,7 @@ impl Client {
 		batch(|| {
 			self.alert.set(None);
 			self.confirmed_input.set(None);
+			self.posted.set(None);
 			self.clear_view();
 			if follow {
 				self.composer.bind_new_chat(to.work.clone(), to.project.clone());
@@ -624,6 +628,9 @@ impl Client {
 			};
 			let (prior, current) = (thread(old), thread(&snapshot));
 			if !same_runtime || prior != current {
+				if !same_runtime || prior.is_some() {
+					self.posted.set(None);
+				}
 				if same_runtime
 					&& let (Some(id), Some(prior), Some(current)) = (&selected, &prior, &current)
 					&& crate::drafts::continuation(&snapshot, id, prior, Some(current))
@@ -634,6 +641,12 @@ impl Client {
 					self.clear_view();
 				}
 			}
+		}
+		if snapshot.work_items.iter().any(|w| {
+			Some(&w.id) == selected.as_ref()
+				&& w.dispatch_state == decodex_protocol::AgentDispatchStateDto::Unknown
+		}) {
+			self.posted.set(None);
 		}
 		self.detach_rebound_drafts(&snapshot, same_runtime);
 		self.snapshot.set(Some(snapshot.clone()));
@@ -879,10 +892,16 @@ impl Client {
 					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
 					Some(Completion::Sent { from, input })
 						if from == current
-							&& from.work.is_none()
 							&& !work.is_empty()
 							&& self.section.get_untracked() == Section::Chat =>
-						self.created_chat(key, work, input.fresh()),
+					{
+						if from.work.is_none() {
+							self.created_chat(key, work.clone(), input.fresh());
+						}
+						if self.selected.get_untracked().as_ref() == Some(&work) {
+							self.posted.set(Some(input));
+						}
+					},
 					Some(Completion::Open(source))
 						if source == self.origin() && !work.is_empty() =>
 						self.open(work),
@@ -1804,7 +1823,7 @@ pub(crate) mod tests {
 			});
 			let sent = Completion::Sent {
 				from: client.location(),
-				input: super::PendingInput::new(text.into(), client.origin(), None),
+				input: super::PendingInput::new(text.into(), client, None),
 			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			let page: AgentTimelinePage = serde_json::from_value(json!({
@@ -1893,7 +1912,7 @@ pub(crate) mod tests {
 			}
 			let sent = Completion::Sent {
 				from: client.location(),
-				input: super::PendingInput::new("draft c".into(), client.origin(), None),
+				input: super::PendingInput::new("draft c".into(), client, None),
 			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			let mut reconnect = snapshot(&["a", "b", "c"]);
@@ -1990,7 +2009,7 @@ pub(crate) mod tests {
 			client.draft.set("New edits".into());
 			let sent = Completion::Sent {
 				from: client.location(),
-				input: super::PendingInput::new("Sent text".into(), client.origin(), None),
+				input: super::PendingInput::new("Sent text".into(), client, None),
 			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			accept(client, "accepted");

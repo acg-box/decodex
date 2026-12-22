@@ -91,6 +91,7 @@ impl Component for Decodex {
 		settings::restore();
 		let client = Client::new();
 		client.book.observe(client);
+		client.observe_preview();
 		menu::install(client);
 		desktop::on_reopen(move || client.show_workspace());
 		client.connect(false);
