@@ -188,6 +188,10 @@ fn tip(label: impl Into<String>) -> View {
 }
 
 fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) -> View {
+	row_body(selected, label).on_press(activate)
+}
+
+fn row_body(selected: bool, label: impl Into<String>) -> View {
 	let over = if selected { rgba(settings::palette().selection_hover) } else { hover() };
 	view()
 		.group()
@@ -206,7 +210,6 @@ fn row(selected: bool, label: impl Into<String>, activate: impl Fn() + 'static) 
 		.hover(|v| v.bg(over))
 		.focus_visible(|v| v.bg(over))
 		.active(|v| v.bg(if selected { over } else { rgba(settings::palette().pressed_fill()) }))
-		.on_press(activate)
 }
 
 fn label(title: impl Into<String>, color: u32) -> Text {

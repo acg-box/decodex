@@ -2,7 +2,9 @@
 use super::{
 	Request, action, actions, body, choice_button, divided, group, note, preference, row, toggle,
 };
-use nsh_base::{PopoverEvent, popover};
+use nsh_base::{
+	PopoverEvent, SelectElement, SelectEntry, SelectEvent, SelectItem, SelectValue, popover, select,
+};
 use nsh_core::prelude::{
 	AccessibilityRole, Accessible, Align, AnyElement, Bounds, ComponentBuilder, FluentBuilder,
 	FontWeight, Interactive, IntoElement, Painter, ParentElement, Placement, Points, SharedString,
@@ -304,17 +306,73 @@ impl FontRole {
 	}
 }
 
-fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
-	settings_popup(open, trigger, 260., None, show)
+// NSH owns pointer and keyboard selection, typeahead, scrolling and focus return.
+pub(crate) fn choices(open: Signal<bool>, trigger: View, width: f32) -> SelectElement {
+	use nsh_core::{
+		GlassEffect,
+		prelude::{MacOsBackdrop, MacOsBackdropMaterial, MacOsViewProps},
+	};
+	let material = super::overlay_material();
+	let backdrop = match material {
+		super::Material::LiquidGlass => MacOsViewProps::default(),
+		super::Material::Thin => {
+			let mut fallback = MacOsBackdrop::default();
+			fallback.material = MacOsBackdropMaterial::Sidebar;
+			MacOsViewProps::default().backdrop(fallback)
+		},
+		super::Material::ClassicGlass =>
+			MacOsViewProps::default().backdrop(MacOsBackdrop::default()),
+	};
+	let glass =
+		if super::overlay_clear_glass() { GlassEffect::Clear } else { GlassEffect::Regular };
+	select()
+		.cover(false)
+		.placement(Placement::Bottom)
+		.align(Align::End)
+		.offset(px(4.))
+		.margin(px(8.))
+		.popup_macos(backdrop)
+		.popup_style(move |s| {
+			let s = s.min_w(px(width)).rounded(px(12.)).p(px(6.)).gap(px(6.));
+			match material {
+				super::Material::LiquidGlass => s.backdrop_blur(px(20.)).glass_effect(glass),
+				_ => s,
+			}
+		})
+		.popup_class(|| Some(SharedString::from(if reduced_motion() {
+			"duration-0"
+		} else {
+			"transition-opacity duration-[160ms] ease-out"
+		})))
+		.popup_starting_class("opacity-0")
+		.popup_ending_class("opacity-0")
+		.open(move || Some(open.get()))
+		.on_open_change(move |event: &SelectEvent| {
+			if let SelectEvent::OpenChange(value, _) = event {
+				open.set(*value)
+			}
+		})
+		.item_class(format!(
+			"cursor-pointer justify-center rounded-[5px] selected:bg-[#{:08x}] focus:bg-[#{:08x}] hover:bg-[#{:08x}]",
+			accent_fill(0x21), accent_fill(0x50), accent_fill(0x30),
+		))
+		.trigger(trigger)
 }
 
-pub(super) fn settings_popup(
-	open: Signal<bool>,
-	trigger: View,
-	width: f32,
-	first: Option<nsh_core::prelude::ElementRef>,
-	show: impl Fn() -> View + 'static,
-) -> AnyElement {
+pub(crate) fn choice_label(name: impl Into<String>, checked: bool) -> View {
+	view()
+		.min_w_0()
+		.flex_row()
+		.items_center()
+		.px(px(8.))
+		.min_h(px(26.))
+		.gap(px(6.))
+		.child(body(name.into()).flex_1().truncate())
+		.when(checked, |v| v.child(crate::icon("confirm", 12., ink)))
+}
+
+fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
+	let width = 260.;
 	popover()
 		.placement(Placement::Bottom)
 		.align(Align::End)
@@ -330,11 +388,6 @@ pub(super) fn settings_popup(
 		.popup_starting_class("opacity-0")
 		.popup_ending_class("opacity-0")
 		.open(move || Some(open.get()))
-		.on_open(move || {
-			if let Some(first) = first {
-				first.focus()
-			}
-		})
 		.on_open_change(move |event: &PopoverEvent| {
 			if let PopoverEvent::OpenChange(value, _) = event {
 				open.set(*value)
@@ -351,8 +404,8 @@ pub(super) fn settings_popup(
 						.max_w(|| px((nsh_core::element::window().width.0 - 16.).max(100.)))
 						.p(px(8.))
 						.gap(px(6.)),
-					super::menu_material(),
-					super::menu_clear_glass(),
+					super::overlay_material(),
+					super::overlay_clear_glass(),
 				)
 				.child(show())
 			},
@@ -503,65 +556,37 @@ fn family_search(role: FontRole) -> AnyElement {
 		.child(view().flex_1().items_center().child(body(label).truncate()))
 		.child(crate::icon("chevron-down", 11., muted));
 	let request = Request::<Vec<String>>::new();
-	popup(open, trigger, move || {
-		let query = signal(String::new());
-		if request.data.get_untracked().is_none() {
-			request.run("Reading installed fonts…", installed_families());
-		}
-		let title = if is_code { "Search code fonts" } else { "Search text fonts" };
-		let field = nsh_core::element::input()
-			.label(title)
-			.placeholder("Search installed fonts")
-			.auto_focus(true)
-			.auto_correct(false)
-			.value(query)
-			.on_change(move |s: &str| query.set(s.to_owned()))
-			.px(px(8.))
-			.h(px(28.))
-			.rounded(px(5.))
-			.bg(rgba(super::tint()))
-			.text_color(|| rgb(ink()))
-			.text_size(px(11.5));
-		let current = current.clone();
-		view().gap(px(6.)).child(field).child(crate::motion::scroll().max_h(px(270.)).child(
-			dynamic(move || {
-				let Some(families) = request.data.get() else { return request.feedback() };
-				let filter = query.get().trim().to_lowercase();
-				let default = if is_code { "PT Mono" } else { "system-ui" };
-				let entries = std::iter::once(default.to_owned())
-					.chain(families.into_iter().filter(|name| name != default))
-					.filter(|name| role.label(name).to_lowercase().contains(&filter))
-					.collect::<Vec<_>>();
-				if entries.is_empty() {
-					return view().p(px(8.)).child(note("No matching fonts."));
-				}
-				view().gap(px(2.)).children(entries.into_iter().map(|name| {
-					let caption = role.label(&name);
-					let checked = current.as_ref() == name;
-					nsh_base::button()
-						.accessibility_label(format!("Select {caption}"))
-						.cursor_pointer()
-						.selected(checked)
-						.px(px(8.))
-						.min_h(px(26.))
-						.rounded(px(5.))
-						.flex_row()
-						.items_center()
-						.bg(rgba(if checked { accent_fill(0x32) } else { 0 }))
-						.hover(|s| s.bg(rgba(accent_fill(0x30))))
-						.focus_visible(|s| s.bg(rgba(accent_fill(0x40))))
-						.child(body(caption).flex_1().truncate())
-						.when(checked, |v| v.child(crate::icon("confirm", 12., ink)))
-						.on_press(move || {
-							open.set(false);
-							role.update(|font| {
-								font.family = (name != default).then(|| name.clone())
-							})
-						})
-				}))
-			}),
-		))
-	})
+	let title = if is_code { "Search code fonts" } else { "Search text fonts" };
+	let default = if is_code { "PT Mono" } else { "system-ui" };
+	let chosen = current.clone();
+	choices(open, trigger, 260.)
+		.accessibility_label(format!("{}: {}",role.title(),role.label(&current)))
+		.searchable(true)
+		.search_placeholder("Search installed fonts")
+		.search_accessibility_label(title)
+		.search_class(format!("h-[28px] px-[8px] rounded-[5px] bg-[#{:08x}] text-[#{:06x}] placeholder:text-[#{:06x}] text-[11.5px]",super::tint(),ink(),muted()))
+		.list_class("max-h-[270px]")
+		.on_open(move || {
+			if request.data.get_untracked().is_none() && request.busy.get_untracked().is_none() {
+				request.run("Reading installed fonts…", installed_families());
+			}
+		})
+		.value(SelectValue::from(current))
+		.items(move || {
+			let Some(families) = request.data.get() else { return Vec::new() };
+			std::iter::once(default.to_owned()).chain(families.into_iter().filter(|name|name != default))
+				.map(|name| SelectItem::new(name.clone(),role.label(&name))).collect::<Vec<_>>()
+		})
+		.render_item(move |e:&SelectEntry| choice_label(e.title.to_string(),e.value == chosen))
+		.empty(dynamic(move || {
+			if request.data.with(|d| d.is_some()) { view().p(px(8.)).child(note("No matching fonts.")) }
+			else { request.feedback() }
+		}))
+		.on_change(move |value:&Option<SharedString>| {
+			let Some(name) = value.as_ref() else { return };
+			role.update(|font| font.family = (name.as_ref() != default).then(|| name.to_string()));
+		})
+		.into_element()
 }
 
 pub(super) fn fonts() -> View {

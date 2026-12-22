@@ -16,8 +16,8 @@ mod updates;
 mod visibility;
 
 pub(crate) use appearance::{
-	accent, accent_fill, canvas, code_block_size, code_font_family, code_font_size, font_family,
-	ink, muted, palette, reduced_motion, smooth_wheel,
+	accent, accent_fill, canvas, choice_label, choices, code_block_size, code_font_family,
+	code_font_size, font_family, ink, muted, palette, reduced_motion, smooth_wheel,
 };
 pub(crate) use connections::{Source as ConversationSource, selected as selected_source};
 pub(crate) use cursor::composer_input;

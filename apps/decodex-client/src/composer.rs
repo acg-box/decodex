@@ -380,6 +380,10 @@ fn symbol_button(name: &str, label: &str, size: f32) -> View {
 }
 
 fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> View {
+	choice(label, checked).on_press(action)
+}
+
+fn choice(label: impl Into<String>, checked: bool) -> View {
 	let label = label.into();
 	button(label.clone())
 		.w_full()
@@ -387,7 +391,6 @@ fn row(label: impl Into<String>, checked: bool, action: impl Fn() + 'static) -> 
 		.px(px(8.))
 		.gap(px(6.))
 		.rounded(px(6.))
-		.on_press(action)
 		.child(
 			text(label)
 				.text_size(px(12.))
@@ -409,6 +412,7 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 	let is_open = move || selection().is_some();
 	let project = menu == Menu::Project;
 	let panel = nsh_core::prelude::element_ref();
+	let initial = nsh_core::prelude::element_ref();
 	let width = extent(move || selection().unwrap_or(menu).width(), 160.);
 	popover()
 		.placement(if project { Placement::Bottom } else { Placement::Top })
@@ -432,6 +436,7 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 				Some(Menu::Actions | Menu::Permissions | Menu::Model | Menu::Details)
 			) {
 				panel.focus();
+				initial.focus();
 			}
 		})
 		.on_open_change(move |event: &PopoverEvent| {
@@ -460,12 +465,12 @@ fn popup(client: Client, menu: Menu, trigger: View) -> impl IntoElement {
 				.p(px(6.))
 				.child(dynamic(move || match selection().unwrap_or(menu) {
 					Menu::Project => welcome::projects(client).into_element(),
-					Menu::Actions => actions(client, panel).into_element(),
+					Menu::Actions => actions(client, panel, initial).into_element(),
 					Menu::Skills => attachments::skills(client).into_element(),
 					Menu::References => attachments::references(client).into_element(),
 					Menu::Details => details::panel(client).into_element(),
-					Menu::Model => options::model_menu(client).into_element(),
-					Menu::Permissions => options::permissions(client).into_element(),
+					Menu::Model => options::model_menu(client, initial).into_element(),
+					Menu::Permissions => options::permissions(client, initial).into_element(),
 				})),
 		)
 }
@@ -486,72 +491,97 @@ pub(crate) fn speed_panel(client: Client) -> View {
 	options::subagent_speed(client)
 }
 
-fn actions(client: Client, panel: ElementRef) -> View {
-	let state = client.composer;
-	fn item(name: &str, label: &str, action: impl Fn() + 'static) -> View {
-		button(label)
-			.h(|| px(crate::settings::control_size(28.)))
-			.px(px(8.))
-			.gap(px(10.))
-			.on_press(action)
-			.child(icon(name, 14., ink))
-			.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
-	}
-	view()
-		.gap(px(2.))
-		.child(item("plus", "Add attachments…", move || attachments::pick(client)))
-		.child(separator())
-		.child(item("activity-command", "Use Skill…", move || state.menu.set(Some(Menu::Skills))))
-		.child(item("link", "Reference Conversation…", move || {
-			state.menu.set(Some(Menu::References))
-		}))
-		.child(separator())
-		.child(when(
-			move || client.selected.get().is_some(),
-			move || {
-				item("bell-info", "Conversation details", move || {
-					// The same popover stays open as the focused action leaves.
-					open_details(client);
-					panel.focus();
-				})
-				.disabled(move || welcome::blocked(client) || voice::active(client))
-			},
-		))
-		.child(item("navigation-assistant", "Manage Assistant speed…", move || {
-			state.menu.set(None);
-			crate::settings::open_assistant_speed(client);
-		}))
-		.child(when(
-			move || speed_target(client).is_some(),
-			move || {
-				item("activity-performance", "Subagent speed…", move || {
-					state.menu.set(None);
-					crate::work::open_speed(client)
-				})
-			},
-		))
-		.child(separator())
-		.child(
-			button("Send mode")
+fn actions(client: Client, panel: ElementRef, initial: ElementRef) -> impl IntoElement {
+	// A live conversation updates its snapshot while the user moves through this list.
+	// Only replace the buttons when their availability actually changes.
+	let availability = computed(move || {
+		let details = client.selected.get().is_some();
+		let blocked = details && (welcome::blocked(client) || voice::active(client));
+		(details, blocked, speed_target(client).is_some())
+	});
+	dynamic(move || {
+		let (details, blocked, speed) = availability.get();
+
+		let keys = crate::option_keys::OptionKeys::new(initial);
+		let state = client.composer;
+		fn item(name: &str, label: &str) -> View {
+			button(label)
 				.h(|| px(crate::settings::control_size(28.)))
 				.px(px(8.))
 				.gap(px(10.))
-				.tooltip(hint(move || {
-					if state.steer.get() {
-						"Add to the current turn"
-					} else {
-						"Send after the current turn"
-					}
-				}))
-				.on_press(move || state.steer.update(|value| *value = !*value))
-				.child(icon("activity-handoff", 14., ink))
-				.child(text("Send mode").flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
-				.child(
-					text(move || if state.steer.get() { "Steer" } else { "Queue" })
-						.text_size(px(12.))
-						.text_color(|| rgb(ink())),
+				.child(icon(name, 14., ink))
+				.child(text(label.to_owned()).flex_1().text_size(px(12.)).text_color(|| rgb(ink())))
+		}
+		view()
+			.gap(px(2.))
+			.child(keys.attach(item("plus", "Add attachments…"), true, move || {
+				attachments::pick(client)
+			}))
+			.child(separator())
+			.child(keys.attach(item("activity-command", "Use Skill…"), false, move || {
+				state.menu.set(Some(Menu::Skills))
+			}))
+			.child(keys.attach(item("link", "Reference Conversation…"), false, move || {
+				state.menu.set(Some(Menu::References))
+			}))
+			.child(separator())
+			.when(details, |v| {
+				let button = item("bell-info", "Conversation details");
+				v.child(if blocked {
+					button.disabled(true)
+				} else {
+					keys.attach(button, false, move || {
+						open_details(client);
+						panel.focus();
+					})
+				})
+			})
+			.child(keys.attach(
+				item("navigation-assistant", "Manage Assistant speed…"),
+				false,
+				move || {
+					state.menu.set(None);
+					crate::settings::open_assistant_speed(client);
+				},
+			))
+			.when(speed, |v| {
+				v.child(keys.attach(
+					item("activity-performance", "Subagent speed…"),
+					false,
+					move || {
+						state.menu.set(None);
+						crate::work::open_speed(client)
+					},
+				))
+			})
+			.child(separator())
+			.child(
+				keys.attach(
+					button("Send mode")
+						.h(|| px(crate::settings::control_size(28.)))
+						.px(px(8.))
+						.gap(px(10.))
+						.tooltip(hint(move || {
+							if state.steer.get() {
+								"Add to the current turn"
+							} else {
+								"Send after the current turn"
+							}
+						}))
+						.child(icon("activity-handoff", 14., ink))
+						.child(
+							text("Send mode").flex_1().text_size(px(12.)).text_color(|| rgb(ink())),
+						)
+						.child(
+							text(move || if state.steer.get() { "Steer" } else { "Queue" })
+								.text_size(px(12.))
+								.text_color(|| rgb(ink())),
+						),
+					false,
+					move || state.steer.update(|value| *value = !*value),
 				),
-		)
+			)
+	})
 }
 
 fn draft(client: Client) -> AgentVoiceDraft {

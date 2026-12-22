@@ -7,9 +7,8 @@ use decodex_protocol::{
 	PermissionMode, ServiceTier, codex_default_service_tier, set_codex_default_service_tier,
 };
 use nsh_core::prelude::{
-	AccessibilityRole, Accessible, AnyElement, Element, FluentBuilder, Interactive, IntoElement,
-	ParentElement, Signal, Styled, View, computed, dynamic, effect, font_scale, px, rgb, rgba,
-	signal, view,
+	AnyElement, Element, FluentBuilder, Interactive, IntoElement, ParentElement, Signal, Styled,
+	View, computed, dynamic, effect, font_scale, px, rgb, rgba, signal, view,
 };
 
 use super::{
@@ -24,50 +23,45 @@ const SPEEDS: [(AssistantSpeedTier, &str); 3] = [
 ];
 
 fn permission_picker() -> AnyElement {
-	dynamic(move || {
-		let open = signal(false);
-		let mode = permissions();
-		let trigger =
-			super::appearance::trigger(format!("Default permissions ({})", mode.label()), open)
-				.w(px(174. * font_scale().max(1.)))
-				.child(body(mode.label()).flex_1().number_of_lines(1))
-				.child(crate::icon("chevron-down", 10., super::muted));
-		let target = nsh_core::prelude::element_ref();
-		super::appearance::settings_popup(open, trigger, 350., Some(target), move || {
-			view().gap(px(3.)).children(PermissionMode::ALL.map(|value| {
-				let row = view()
-					.role(AccessibilityRole::Button)
-					.label(format!("Default permissions ({})", value.label()))
-					.when(mode == value, |item| item.element_ref(&target))
-					.focusable(true)
-					.cursor_pointer()
-					.rounded(px(7.))
-					.px(px(8.))
-					.py(px(6.))
-					.gap(px(2.))
-					.bg(rgba(if value == mode { super::accent_fill(0x21) } else { 0 }))
-					.hover(|s| s.bg(rgba(super::accent_fill(0x30))))
-					.focus_visible(|s| s.bg(rgba(super::accent_fill(0x50))))
-					.on_press(move || {
-						if mode != value {
-							save_permission(value);
-						}
-						open.set(false);
-					});
-				row.child(
-					view()
-						.flex_row()
-						.items_center()
-						.child(body(value.label()).flex_1())
-						.when(mode == value, |line| {
-							line.child(crate::icon("confirm", 12., super::accent))
-						}),
-				)
+	use nsh_base::{SelectEntry, SelectItem, SelectValue};
+	use nsh_core::prelude::{SharedString, when};
+
+	let open = signal(false);
+	let label = || format!("Default permissions ({})", permissions().label());
+	let trigger = super::appearance::trigger("Default permissions".into(), open)
+		.w(|| px(174. * font_scale().max(1.)))
+		.child(view().flex_1().child(dynamic(|| body(permissions().label()).number_of_lines(1))))
+		.child(crate::icon("chevron-down", 10., super::muted));
+
+	super::choices(open, trigger, 350.)
+		.accessibility_label(move || Some(SharedString::from(label())))
+		.items(PermissionMode::ALL.map(|p| SelectItem::new(p.label(), p.label())).to_vec())
+		.value(|| SelectValue::from(permissions().label()))
+		.render_item(move |entry: &SelectEntry| {
+			let value = PermissionMode::ALL[entry.index as usize];
+			view()
+				.gap(px(2.))
+				.py(px(6.))
+				.px(px(8.))
+				.child(view().flex_row().items_center().child(body(value.label()).flex_1()).child(
+					when(
+						move || permissions() == value,
+						|| crate::icon("confirm", 12., super::accent),
+					),
+				))
 				.child(note(value.description()))
-			}))
 		})
-	})
-	.into_element()
+		.on_change(move |choice: &Option<SharedString>| {
+			// A closed select also receives typeahead. Never change permissions from a stray key.
+			if open.get_untracked()
+				&& let Some(value) =
+					PermissionMode::ALL.into_iter().find(|p| Some(p.label()) == choice.as_deref())
+				&& value != permissions()
+			{
+				save_permission(value);
+			}
+		})
+		.into_element()
 }
 
 pub(super) fn panel(client: Client) -> View {

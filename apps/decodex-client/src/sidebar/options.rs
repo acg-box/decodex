@@ -1,12 +1,12 @@
 //! Keep the shared navigation preferences, including drafts and unknown fields, intact.
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::prelude::{
-	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, Element, FluentBuilder,
-	Interactive, IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
+	AccessibilityRole, AccessibilityState, Accessible, Align, Cursor, FluentBuilder, Interactive,
+	IntoElement, ParentElement, Placement, Signal, Styled, px, rgb, view,
 };
 use serde_json::Value;
 
-use super::{Group, Sidebar, hover, icon, ink, label, muted, row, settings};
+use super::{Group, Sidebar, hover, icon, ink, label, muted, row_body, settings};
 
 const KEY: &str = "DecodexNavigation";
 
@@ -89,6 +89,7 @@ impl Sidebar {
 			.focus_visible(|v| v.bg(hover()))
 			.child(icon("navigation-sort", 14., muted));
 		let first = nsh_core::prelude::element_ref();
+		let keys = crate::option_keys::OptionKeys::new(first);
 		let mut menu = view().w(px(176.)).p(px(4.)).rounded(px(9.)).bg(rgb(settings::canvas()));
 		for (name, checked, value) in [
 			(
@@ -111,14 +112,15 @@ impl Sidebar {
 				menu = menu.child(view().mx(px(4.)).my(px(3.)).h(px(1.)).bg(hover()));
 			}
 			menu = menu.child(
-				row(false, name, move || {
-					open.set(false);
-					self.set_preference(group, value);
-				})
+				keys.attach(
+					row_body(false, name),
+					checked && value.auto_scroll == preference.auto_scroll,
+					move || {
+						open.set(false);
+						self.set_preference(group, value);
+					},
+				)
 				.px(px(7.))
-				.when(checked && value.auto_scroll == preference.auto_scroll, |item| {
-					item.element_ref(&first)
-				})
 				.accessibility_state(AccessibilityState { selected: checked, ..Default::default() })
 				.child(label(name, ink()).flex_1())
 				.when(checked, |v| v.child(icon("confirm", 12., ink))),

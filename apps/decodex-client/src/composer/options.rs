@@ -579,7 +579,10 @@ fn line(label: &'static str, value: impl IntoReactive<SharedString>) -> View {
 		.child(text(value).text_size(px(12.)).text_color(|| rgb(ink())))
 }
 
-pub(super) fn model_menu(client: Client) -> impl IntoElement {
+pub(super) fn model_menu(
+	client: Client,
+	initial: nsh_core::prelude::ElementRef,
+) -> impl IntoElement {
 	crate::settings::retain_controls();
 	let selected = computed(move || model(client));
 	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(
@@ -589,16 +592,31 @@ pub(super) fn model_menu(client: Client) -> impl IntoElement {
 			.child(scroll().max_h(px(240.)).child(dynamic(move || {
 				let models = client.composer.options.catalog.get();
 				let chosen = selected.get();
-				view().gap(px(2.)).children(models.models.iter().map(|entry| {
-					let checked = Some(&entry.model) == chosen.as_ref();
-					let name = match entry.specialty.as_deref() {
-						Some("cyber") => format!("{} (Cybersecurity)", entry.name),
-						Some(specialty) => format!("{} ({specialty})", entry.name),
-						None => entry.name.clone(),
-					};
-					let model = entry.clone();
-					row(name, checked, move || choose_model(client, &model))
-				}))
+				let keys = crate::option_keys::OptionKeys::new(initial);
+				let active = models
+					.models
+					.iter()
+					.position(|entry| Some(&entry.model) == chosen.as_ref())
+					.unwrap_or(0);
+				view().gap(px(2.)).children(models.models.iter().enumerate().map(
+					|(index, entry)| {
+						let checked = Some(&entry.model) == chosen.as_ref();
+						let name = match entry.specialty.as_deref() {
+							Some("cyber") => format!("{} (Cybersecurity)", entry.name),
+							Some(specialty) => format!("{} ({specialty})", entry.name),
+							None => entry.name.clone(),
+						};
+						let model = entry.clone();
+						keys.attach(super::choice(name, checked), index == active, move || {
+							choose_model(client, &model);
+							nsh_core::element::after_render(move || {
+								if client.composer.menu.get() == Some(Menu::Model) {
+									initial.focus();
+								}
+							});
+						})
+					},
+				))
 			})))
 			.child(separator())
 			.child(dynamic(move || {
@@ -795,68 +813,116 @@ fn choose_permission(client: Client, profile: &str, mode: Option<PermissionMode>
 	state.menu.set(None);
 }
 
-pub(super) fn permissions(client: Client) -> impl IntoElement {
-	let review = client.composer.options.permissions.get();
-	let creating = uses_creation_defaults(client);
-	let deferred = matches!(review.as_deref(), Some(AgentPermissionState::NotConnected));
-	let current = current_permission(client);
-	let mut menu = view().gap(px(2.));
-	for mode in PermissionMode::ALL {
-		let enabled = creating || deferred || allowed(review.as_deref(), mode.profile());
-		menu = menu.child(
-			button(mode.label())
-				.px(px(8.))
-				.py(px(5.))
-				.gap(px(8.))
-				.disabled(!enabled)
-				.opacity(if enabled { 1. } else { 0.55 })
-				.on_press(move || choose_permission(client, mode.profile(), Some(mode)))
-				.child(icon(shield(mode), 14., muted))
-				.child(
-					view()
-						.flex_1()
-						.gap(px(2.))
-						.child(text(mode.label()).text_size(px(12.)).text_color(|| rgb(ink())))
-						.child(
-							text(mode.description())
-								.text_size(px(11.))
-								.line_height(px(15.))
-								.text_color(|| rgb(muted())),
-						),
-				)
-				.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink))),
-		);
+fn permission_focus(
+	review: Option<&AgentPermissionState>,
+	draft: bool,
+	current: Option<PermissionMode>,
+) -> (Option<PermissionMode>, Option<&WireText>) {
+	if draft {
+		return (current.or_else(|| PermissionMode::ALL.first().copied()), None);
 	}
-	if !creating {
-		match review.as_deref() {
-			Some(AgentPermissionState::Available { profiles, profile_id, .. }) => {
-				for entry in profiles.iter().filter(|entry| {
-					!entry.id.as_str().starts_with(':')
-						&& allowed(review.as_deref(), entry.id.as_str())
-				}) {
-					let id = entry.id.clone();
-					menu = menu.child(row(
-						id.as_str().to_owned(),
-						profile_id.as_ref() == Some(&id),
-						move || choose_permission(client, id.as_str(), None),
-					));
+	let Some(AgentPermissionState::Available { profiles, profile_id, .. }) = review else {
+		return (None, None);
+	};
+	let mut custom = profiles
+		.iter()
+		.filter(|p| !p.id.as_str().starts_with(':') && allowed(review, p.id.as_str()));
+	if let Some(selected) = custom.clone().find(|p| Some(&p.id) == profile_id.as_ref()) {
+		return (None, Some(&selected.id));
+	}
+	let builtin =
+		current.into_iter().chain(PermissionMode::ALL).find(|mode| allowed(review, mode.profile()));
+	match builtin {
+		Some(mode) => (Some(mode), None),
+		None => (None, custom.next().map(|p| &p.id)),
+	}
+}
+
+pub(super) fn permissions(
+	client: Client,
+	initial: nsh_core::prelude::ElementRef,
+) -> impl IntoElement {
+	let selection = computed(move || (uses_creation_defaults(client), current_permission(client)));
+	dynamic(move || {
+		let keys = crate::option_keys::OptionKeys::new(initial);
+		let (creating, current) = selection.get();
+		let review = client.composer.options.permissions.get();
+		let deferred = matches!(review.as_deref(), Some(AgentPermissionState::NotConnected));
+		// A live thread must wait for Codex to report which profiles can be selected.
+		if !creating && review.is_some() {
+			nsh_core::element::after_render(move || {
+				if client.composer.menu.get() == Some(Menu::Permissions) {
+					initial.focus();
 				}
-			},
-			Some(AgentPermissionState::NotConnected) =>
-				menu = menu.child(note("Your choice applies to the next message.")),
-			Some(AgentPermissionState::Unsupported) =>
-				menu = menu.child(note("This version of Codex cannot change permissions.")),
-			Some(AgentPermissionState::Pending { .. } | AgentPermissionState::Unavailable) => {
-				menu = menu.child(note("Could not confirm permissions.")).child(row(
-					"Retry",
-					false,
-					move || client.composer.options.review(),
-				));
-			},
-			None => menu = menu.child(note("Checking permissions…")),
+			});
 		}
-	}
-	scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(menu)
+		let mut menu = view().gap(px(2.));
+		let allowed_mode = |mode: PermissionMode| {
+			creating || deferred || allowed(review.as_deref(), mode.profile())
+		};
+		let (active, custom) = permission_focus(review.as_deref(), creating || deferred, current);
+		for mode in PermissionMode::ALL {
+			let enabled = allowed_mode(mode);
+			menu = menu.child(
+				button(mode.label())
+					.px(px(8.))
+					.py(px(5.))
+					.gap(px(8.))
+					.disabled(!enabled)
+					.when(enabled, |item| {
+						keys.attach(item, active == Some(mode), move || {
+							choose_permission(client, mode.profile(), Some(mode))
+						})
+					})
+					.opacity(if enabled { 1. } else { 0.55 })
+					.child(icon(shield(mode), 14., muted))
+					.child(
+						view()
+							.flex_1()
+							.gap(px(2.))
+							.child(text(mode.label()).text_size(px(12.)).text_color(|| rgb(ink())))
+							.child(
+								text(mode.description())
+									.text_size(px(11.))
+									.line_height(px(15.))
+									.text_color(|| rgb(muted())),
+							),
+					)
+					.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink))),
+			);
+		}
+		if !creating {
+			match review.as_deref() {
+				Some(AgentPermissionState::Available { profiles, profile_id, .. }) => {
+					for entry in profiles.iter().filter(|entry| {
+						!entry.id.as_str().starts_with(':')
+							&& allowed(review.as_deref(), entry.id.as_str())
+					}) {
+						let id = entry.id.clone();
+						let focused = custom == Some(&id);
+						menu = menu.child(keys.attach(
+							super::choice(id.as_str().to_owned(), profile_id.as_ref() == Some(&id)),
+							focused,
+							move || choose_permission(client, id.as_str(), None),
+						));
+					}
+				},
+				Some(AgentPermissionState::NotConnected) =>
+					menu = menu.child(note("Your choice applies to the next message.")),
+				Some(AgentPermissionState::Unsupported) =>
+					menu = menu.child(note("This version of Codex cannot change permissions.")),
+				Some(AgentPermissionState::Pending { .. } | AgentPermissionState::Unavailable) => {
+					menu = menu.child(note("Could not confirm permissions.")).child(keys.attach(
+						super::choice("Retry", false),
+						true,
+						move || client.composer.options.review(),
+					));
+				},
+				None => menu = menu.child(note("Checking permissions…")),
+			}
+		}
+		scroll().max_h(move || px((window().height.0 - 90.).clamp(170., 480.))).child(menu)
+	})
 }
 
 fn subagent_instruction(tier: &ServiceTier, draft: &str) -> Option<String> {
@@ -1056,6 +1122,24 @@ mod tests {
 		assert!(!allowed(Some(&review), "prohibited"));
 		assert!(!allowed(Some(&review), "busy"));
 		assert!(!allowed(None, "ok"));
+		assert_eq!(super::permission_focus(Some(&review), false, None), (None, Some(&wire("ok"))));
+		let mut choices = review;
+		if let AgentPermissionState::Available { profiles, profile_id, .. } = &mut choices {
+			*profile_id = Some(wire("custom"));
+			let mut profile = profiles[0].clone();
+			profile.id = wire(":workspace");
+			profiles.push(profile.clone());
+			profile.id = wire("custom");
+			profiles.push(profile);
+		}
+		assert_eq!(
+			super::permission_focus(
+				Some(&choices),
+				false,
+				Some(super::PermissionMode::AskForApproval)
+			),
+			(None, Some(&wire("custom")))
+		);
 	}
 
 	#[test]

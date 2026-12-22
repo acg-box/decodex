@@ -6,15 +6,14 @@ use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, AgentVoiceOptions, AgentVoiceSettingsResult,
 	ClientFailure, EntityId, HistoryText, IdempotencyKey, WireText,
 };
-use nsh_base::{PopoverEvent, popover};
+use nsh_base::{SelectEntry, SelectItem, SelectValue};
 use nsh_core::{
 	element::input,
 	platform::Lifecycle,
 	prelude::{
-		AccessibilityRole, Accessible, Align, ComponentBuilder, Element, Interactive, IntoElement,
-		IntoReactive, Owner, ParentElement, Placement, SharedString, Signal, Styled, Text, View,
-		computed, dynamic, lifecycle, px, relative, rgb, rgba, scroll, signal, spawn, text, timer,
-		untracked, view, when,
+		AccessibilityRole, Accessible, ComponentBuilder, Interactive, IntoElement, IntoReactive,
+		Owner, ParentElement, SharedString, Signal, Styled, Text, View, computed, dynamic,
+		lifecycle, px, relative, rgb, rgba, signal, spawn, text, timer, untracked, view, when,
 	},
 };
 
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::{
 	Client,
-	composer::{accent, button, glass, ink, muted, row},
+	composer::{accent, button, ink, muted},
 	icon,
 	settings::{self, preference},
 };
@@ -136,78 +135,76 @@ fn microphone_picker(test: Test) -> impl IntoElement {
 	let active_input = move || device_label(&selected.get()).to_owned();
 	let opened = signal(false);
 	let inputs = signal(None::<Result<Vec<String>, String>>);
-	let panel = nsh_core::prelude::element_ref();
-	popover()
-		.placement(Placement::Bottom)
-		.align(Align::End)
-		.offset(px(4.))
-		.margin(px(8.))
-		.open(move || Some(opened.get()))
-		.on_open(move || panel.focus())
-		.on_open_change(move |event: &PopoverEvent| {
-			if let PopoverEvent::OpenChange(open, _) = event {
-				opened.set(*open);
-				if *open {
-					inputs.set(None);
-					test.owner.run(|| {
-						spawn(async move { inputs.set(Some(platform::inputs().await)) });
-					});
-				}
+	let trigger = button("Microphone")
+		.test_id("settings-microphone-picker")
+		.w(px(190.))
+		.h(px(24.))
+		.px(px(8.))
+		.gap(px(8.))
+		.rounded(px(5.))
+		.border(px(0.5))
+		.border_color(|| rgba(settings::tint()))
+		.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0xffffff80 }))
+		.child(
+			text(active_input)
+				.flex_1()
+				.truncate()
+				.text_size(px(11.5))
+				.line_height(px(18.))
+				.text_color(|| rgb(ink())),
+		)
+		.child(icon("chevron-down", 10., muted));
+	settings::choices(opened, trigger, 252.)
+		.accessibility_label(move || {
+			Some(SharedString::from(format!("Microphone: {}", active_input())))
+		})
+		.list_class("max-h-[168px]")
+		.on_open(move || {
+			inputs.set(None);
+			test.owner.run(|| spawn(async move { inputs.set(Some(platform::inputs().await)) }));
+		})
+		.value(move || SelectValue::from(selected.get()))
+		.items(move || {
+			let mut devices = vec![SelectItem::new("", "System default")];
+			let message = match inputs.get() {
+				None => Some("Checking microphones…".to_owned()),
+				Some(Err(error)) => Some(error),
+				Some(Ok(names)) => {
+					let selection = selected.get();
+					let missing = !selection.is_empty() && !names.contains(&selection);
+					devices.extend(
+						names
+							.into_iter()
+							.filter(|name| !name.is_empty())
+							.map(|name| SelectItem::new(name.clone(), name)),
+					);
+					missing.then(|| "The selected microphone is unavailable.".to_owned())
+				},
+			};
+			if let Some(message) = message {
+				devices.push(SelectItem::new(message.clone(), message).disabled(true));
+			}
+			devices
+		})
+		.render_item(move |entry: &SelectEntry| {
+			if entry.disabled {
+				view().p(px(6.)).child(note(entry.title.clone()))
+			} else {
+				settings::choice_label(
+					entry.title.to_string(),
+					entry.value.as_ref() == selected.get(),
+				)
 			}
 		})
-		.trigger(
-			button("Microphone")
-				.test_id("settings-microphone-picker")
-				.w(px(190.))
-				.h(px(24.))
-				.px(px(8.))
-				.gap(px(8.))
-				.rounded(px(5.))
-				.border(px(0.5))
-				.border_color(|| rgba(settings::tint()))
-				.bg(|| rgba(if crate::dark() { 0xffffff08 } else { 0xffffff80 }))
-				.label(move || format!("Microphone: {}", active_input()))
-				.child(
-					text(active_input)
-						.flex_1()
-						.truncate()
-						.text_size(px(11.5))
-						.line_height(px(18.))
-						.text_color(|| rgb(ink())),
-				)
-				.child(icon("chevron-down", 10., muted)),
-		)
-		.child(
-			glass(12.)
-				.element_ref(&panel)
-				.focusable(true)
-				.label("Microphone inputs")
-				.w(px(252.))
-				.p(px(6.))
-				.child(dynamic(move || {
-					let selected_name = selected.get();
-					let mut devices = vec![String::new()];
-					let message = match inputs.get() {
-						None => Some("Checking microphones…".to_owned()),
-						Some(Err(error)) => Some(error),
-						Some(Ok(available)) => {
-							devices.extend(available);
-							(!devices.contains(&selected_name))
-								.then(|| "The selected microphone is unavailable.".to_owned())
-						},
-					};
-					view().children(message.map(|m| note(m).p(px(6.)))).child(
-						scroll().max_h(px(168.)).children(devices.into_iter().map(|name| {
-							row(device_label(&name).to_owned(), name == selected_name, move || {
-								test.stop();
-								preference(INPUT, Some(&name));
-								selected.set(name.clone());
-								opened.set(false);
-							})
-						})),
-					)
-				})),
-		)
+		.on_change(move |choice: &Option<SharedString>| {
+			if let Some(value) = choice
+				&& selected.get_untracked() != value.as_ref()
+			{
+				test.stop();
+				preference(INPUT, Some(value.as_ref()));
+				selected.set(value.to_string());
+			}
+		})
 }
 
 pub(crate) fn preferences(client: Client) -> impl IntoElement {

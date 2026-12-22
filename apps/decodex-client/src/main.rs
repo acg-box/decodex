@@ -8,6 +8,7 @@ mod drafts;
 mod islands;
 mod menu;
 mod motion;
+mod option_keys;
 mod prompt;
 mod requests;
 mod service;
