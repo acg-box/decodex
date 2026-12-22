@@ -567,6 +567,58 @@ impl ServiceApplication {
 
 				Ok(assistant.id)
 			},
+			AgentActionDto::DiscardEmptyWork { work_id } => {
+				store.discard_empty_agent_work(work_id.as_str().into()).await.map_err(|error| {
+					match error {
+						StoreError::InvalidInput(_) => AgentHostError::Rejected(
+							"This draft contains work and cannot be deleted.",
+						),
+						_ => AgentHostError::Unknown(
+							"Draft deletion could not be confirmed. Refresh before trying again.",
+						),
+					}
+				})?;
+
+				Ok(work_id.as_str().into())
+			},
+
+			AgentActionDto::AddProject { project_id, directory } =>
+				crate::agent::AgentCoordinator::register_project(
+					store,
+					project_id.as_str(),
+					directory.as_str(),
+				)
+				.await
+				.map_err(|_| {
+					AgentHostError::Rejected(
+						"Workspace folder could not be added. Check that the folder is available.",
+					)
+				}),
+			AgentActionDto::SetProjectLead { project_id, agent_id } => {
+				store
+					.set_project_lead(project_id.as_str().into(), agent_id.as_str().into())
+					.await
+					.map_err(|_| {
+						AgentHostError::Rejected("Select an existing Project and Agent")
+					})?;
+
+				Ok(project_id.as_str().into())
+			},
+			// When Codex is unavailable, only an unbound project can be removed.
+			// A native binding still requires a confirmed deletion through the host.
+			AgentActionDto::DeleteProject { project_id } if self.agent.is_none() => {
+				crate::agent::AgentCoordinator::delete_project(store, None, project_id.as_str())
+					.await
+					.map_err(|error| match error {
+						crate::AgentError::Rejected(_) => AgentHostError::Rejected(
+							"Connect to Codex before removing this project.",
+						),
+						_ => AgentHostError::Unknown(
+							"Project deletion could not be confirmed. Refresh before trying again.",
+						),
+					})?;
+				Ok(project_id.as_str().into())
+			},
 			AgentActionDto::ManageWork { agent_id, command } if work_portfolio::local(&command) =>
 				work_portfolio::save(store, agent_id.as_str(), key, command).await,
 			action =>
@@ -7108,6 +7160,97 @@ mod tests {
 		visibility.project_view(&mut full, false);
 
 		assert_eq!(full.conversation_titles.get("first").unwrap(), "Side chat 1");
+	}
+
+	#[tokio::test]
+	async fn local_workspace_changes_do_not_need_a_codex_process_or_touch_native_bindings() {
+		use crate::{agent::AgentCoordinator, conversation::ConversationCapability};
+		use decodex_protocol::{
+			AgentActionDto as Action, CURRENT_VERSION, ConversationUnavailableReason, DoctorCheck,
+			DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId, ServerId, WireText,
+		};
+
+		let directory = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
+		let store = SqliteStore::open(&root.paths()).unwrap();
+		let report = DoctorReport::new(
+			ServerId::new("20000000-0000-4000-8000-000000000002").unwrap(),
+			CURRENT_VERSION,
+			DoctorComponent::ALL
+				.into_iter()
+				.map(|component| {
+					DoctorCheck::new(component, DoctorStatus::Unavailable(DoctorIssue::NotProbed))
+				})
+				.collect(),
+		)
+		.unwrap();
+		let app = super::ServiceApplication::new(
+			ProductStore::Available(store.clone()),
+			None,
+			None,
+			None,
+			ConversationCapability::Unavailable(ConversationUnavailableReason::AccountService),
+			report,
+		);
+		let id = |value: &str| EntityId::new(value).unwrap();
+		let discard = |key: &str| Action::DiscardEmptyWork { work_id: id(key) };
+		store
+			.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
+			.await
+			.unwrap();
+		for owner in ["empty", "bound"] {
+			store
+				.reserve_agent_voice_draft(
+					AgentCoordinator::new_conversation_work(owner).unwrap(),
+					None,
+					None,
+				)
+				.await
+				.unwrap();
+		}
+		store.bind_agent_thread("bound".into(), "native-thread".into()).await.unwrap();
+		assert_eq!(
+			app.submit_agent_action("remove".into(), discard("empty")).await.unwrap(),
+			"empty"
+		);
+		assert!(store.get_agent_work_item("empty".into()).await.is_err());
+		for owner in ["assistant", "bound"] {
+			assert!(
+				app.submit_agent_action(format!("keep-{owner}"), discard(owner)).await.is_err()
+			);
+			assert!(store.get_agent_work_item(owner.into()).await.is_ok());
+		}
+		let path = directory.path().join("trips");
+		fs::create_dir(&path).unwrap();
+		let add = |name: &str| Action::AddProject {
+			project_id: id(name),
+			directory: WireText::new(path.to_str().unwrap()).unwrap(),
+		};
+		let remove = |name: &str| Action::DeleteProject { project_id: id(name) };
+		assert_eq!(app.submit_agent_action("add".into(), add("trips")).await.unwrap(), "trips");
+		app.submit_agent_action(
+			"lead".into(),
+			Action::SetProjectLead { project_id: id("trips"), agent_id: id("assistant") },
+		)
+		.await
+		.unwrap();
+		assert_eq!(store.projects().await.unwrap()[0].lead_agent_id.as_deref(), Some("assistant"));
+		assert_eq!(
+			app.submit_agent_action("delete".into(), remove("trips")).await.unwrap(),
+			"trips"
+		);
+		assert!(store.projects().await.unwrap().is_empty());
+		assert!(path.exists());
+		app.submit_agent_action("linked".into(), add("linked")).await.unwrap();
+		store
+			.bind_native_project("linked".into(), "native-project".into(), "Trips".into())
+			.await
+			.unwrap();
+		assert!(app.submit_agent_action("preserve".into(), remove("linked")).await.is_err());
+		assert_eq!(
+			store.projects().await.unwrap()[0].native_project_id.as_deref(),
+			Some("native-project")
+		);
 	}
 
 	#[tokio::test]

@@ -1710,7 +1710,7 @@ impl AgentHost {
 					},
 					request = requests.recv() => {
 						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::KeepResponse{..}|WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DiscardEmptyWork{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::KeepResponse{..}|WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
 						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_exhausted(&mut active).await; }
 
@@ -2497,16 +2497,6 @@ impl AgentHost {
 
 				Ok(agent_id.as_str().into())
 			},
-			AgentActionDto::SetProjectLead { project_id, agent_id } => {
-				self.store
-					.set_project_lead(project_id.as_str().into(), agent_id.as_str().into())
-					.await
-					.map_err(|_| {
-						AgentHostError::Rejected("Select an existing Project and Agent")
-					})?;
-
-				Ok(project_id.as_str().into())
-			},
 			AgentActionDto::SetReviewDetails { settings_id, expected_revision, review_details } => {
 				if settings_id.as_str() != "guardian-global" {
 					return Err("Invalid global settings identity".into());
@@ -2649,12 +2639,14 @@ impl AgentHost {
 		let (action, input_options) = normalize_input(action)?;
 
 		match action {
-			AgentActionDto::CreateAssistant { .. } =>
-				Err("Create the Assistant through the local service".into()),
+			AgentActionDto::CreateAssistant { .. }
+			| AgentActionDto::AddProject { .. }
+			| AgentActionDto::SetProjectLead { .. }
+			| AgentActionDto::DiscardEmptyWork { .. } =>
+				Err("Change local records through the local service.".into()),
 			action @ (AgentActionDto::ScheduleWake { .. }
 			| AgentActionDto::CancelWake { .. }
 			| AgentActionDto::ManageAssistant { .. }
-			| AgentActionDto::SetProjectLead { .. }
 			| AgentActionDto::SetReviewDetails { .. }
 			| AgentActionDto::ManageWork { .. }) => self.handle_work_action(key, action, active).await,
 
@@ -2663,9 +2655,7 @@ impl AgentHost {
 				self.handle_sample(&key, action, active.as_mut().map(|(_, agent, _)| agent)).await,
 			AgentActionDto::RestoreChatFolder { work_id, missing, cwd } =>
 				Self::restore_chat_folder(work_id.as_str(), &missing, cwd.as_str(), active).await,
-			action @ (AgentActionDto::AddProject { .. }
-			| AgentActionDto::DeleteProject { .. }
-			| AgentActionDto::DiscardEmptyWork { .. }
+			action @ (AgentActionDto::DeleteProject { .. }
 			| AgentActionDto::NewConversation { .. }) =>
 				self.handle_workspace_action(&key, action, active).await,
 			action @ AgentActionDto::SendPromptInput { .. } =>
@@ -2934,27 +2924,6 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		match action {
-			AgentActionDto::DiscardEmptyWork { work_id } => {
-				self.store
-					.discard_empty_agent_work(work_id.as_str().into())
-					.await
-					.map_err(|_| "The draft contains work and cannot be discarded")?;
-
-				Ok(work_id.as_str().into())
-			},
-
-			AgentActionDto::AddProject { project_id, directory } =>
-				AgentCoordinator::register_project(
-					&self.store,
-					project_id.as_str(),
-					directory.as_str(),
-				)
-				.await
-				.map_err(|_| {
-					AgentHostError::Rejected(
-						"Workspace folder could not be added. Check that the folder is available.",
-					)
-				}),
 			AgentActionDto::DeleteProject { project_id } => {
 				let client = self.runtime.agent_catalog_client().map(|(_, client)| client);
 
