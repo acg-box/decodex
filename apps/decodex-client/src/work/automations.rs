@@ -9,9 +9,10 @@ use decodex_protocol::{
 	WireText, contains_credential_material,
 };
 use nsh_core::prelude::{
-	AccessibilityState, Accessible, Element, FluentBuilder, FontWeight, Interactive, Memo, Painter,
-	ParentElement, Signal, Styled, Text, View, canvas, computed, dynamic, effect, px, rgb, rgba,
-	signal, spawn, untracked, view,
+	AccessibilityState, Accessible, Element, FluentBuilder, FontWeight, Interactive, Memo, Owner,
+	Painter, ParentElement, Points, Scroll, ScrollEvent, Scrollable, Signal, Styled, Text, View,
+	canvas, computed, dynamic, effect, point, px, rgb, rgba, signal, spawn, stored, untracked,
+	view,
 };
 
 use super::{action, actions, agent_name, body, heading, muted, note, source, tint};
@@ -140,14 +141,21 @@ struct History {
 	loading: bool,
 }
 
-/// Each list owns its own cursor. Replacing a source or schedule drops its
-/// in-flight page. A failed page leaves earlier results in the same order.
+/// Each schedule keeps its own cursor and reading position for this service session.
+/// Switching schedules does not discard an in-flight page.
 #[derive(Clone, Copy, PartialEq)]
 struct RunDetails {
 	reader: Reader,
 	open: Signal<Option<i64>>,
 	expanded: Signal<bool>,
 	confirm: Signal<bool>,
+	position: Signal<Points>,
+}
+
+fn reading_scroll(position: Signal<Points>) -> Scroll {
+	scroll()
+		.content_offset(point(px(0.), position.get_untracked()))
+		.on_scroll(move |event: &ScrollEvent| position.set(event.offset.y))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -242,6 +250,47 @@ pub(super) fn panel(client: Client) -> View {
 	}))
 }
 
+fn schedule_pages(
+	picked: Signal<Option<Schedule>>,
+	selected: Memo<Option<Schedule>>,
+	exact: Signal<bool>,
+	load: impl Fn(&Schedule) -> Reader + 'static,
+) -> Signal<Option<RunDetails>> {
+	let owner_scope = Owner::current();
+	let pages = stored(std::collections::HashMap::<Schedule, RunDetails>::new());
+	let pane = signal(None::<RunDetails>);
+	effect(move || {
+		let key = selected.get();
+		if let Some(previous) = pane.get_untracked() {
+			// A pending cancellation must never follow a navigation.
+			previous.confirm.set(false);
+		}
+		if exact.get() {
+			pane.set(None);
+			return;
+		}
+		// The initial wide preview becomes the current schedule too. Otherwise shrinking
+		// the window forgets its loaded history before the user has clicked the title.
+		if key.is_some() && picked.get_untracked() != key {
+			picked.set(key.clone());
+		}
+		pane.set(key.map(|key| {
+			pages.with(|pages| {
+				*pages.entry(key).or_insert_with_key(|key| {
+					owner_scope.run(|| RunDetails {
+						reader: load(key),
+						open: signal(None),
+						expanded: signal(false),
+						confirm: signal(false),
+						position: signal(px(0.)),
+					})
+				})
+			})
+		}));
+	});
+	pane
+}
+
 fn browser(client: Client, profile: ClientProfile) -> View {
 	let wide = signal(false);
 	let linked = link::Linked::new(client, profile.clone());
@@ -261,25 +310,9 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 				.map(|t| t.key.clone())
 		})
 	});
-	// Keep the scoped read and disclosures alive across width changes. Only changing
-	// the schedule disposes this request and its cursor.
-	let pane = signal(None);
-	effect(move || {
-		let key = selected.get();
-		if linked.visible.get() {
-			return;
-		}
-		// The initial wide preview becomes the current schedule too. Otherwise shrinking
-		// the window forgets its loaded history before the user has clicked the title.
-		if key.is_some() && picked.get_untracked() != key {
-			picked.set(key.clone());
-		}
-		pane.set(key.map(|key| RunDetails {
-			reader: Reader::new(profile.clone(), Some(key)),
-			open: signal(None),
-			expanded: signal(false),
-			confirm: signal(false),
-		}));
+	let list_position = signal(px(0.));
+	let pane = schedule_pages(picked, selected, linked.visible, move |key| {
+		Reader::new(profile.clone(), Some(key.clone()))
 	});
 	let split = computed(move || (wide.get(), selected.get().is_some(), linked.visible.get()));
 	catalog::frame(wide).test_id("automations-page").child(dynamic(move || {
@@ -301,44 +334,52 @@ fn browser(client: Client, profile: ClientProfile) -> View {
 			}))
 		};
 		let listing = show_list.then(|| {
-			view().flex_1().min_h_0().child(scroll().flex_1().min_h_0().child(dynamic(move || {
-				let selected = selected.get();
-				let mut group = None;
-				let mut rows = view().min_w_0();
-				let Some(snapshot) = client.snapshot.get() else { return rows };
-				for task in tasks.get() {
-					let upcoming = task.due.is_some();
-					if group != Some(upcoming) {
-						group = Some(upcoming);
-						rows = rows.child(catalog::section(if upcoming {
-							"Scheduled"
+			view().flex_1().min_h_0().child(reading_scroll(list_position).flex_1().min_h_0().child(
+				dynamic(move || {
+					let selected = selected.get();
+					let mut group = None;
+					let mut rows = view().min_w_0();
+					let Some(snapshot) = client.snapshot.get() else { return rows };
+					for task in tasks.get() {
+						let upcoming = task.due.is_some();
+						if group != Some(upcoming) {
+							group = Some(upcoming);
+							rows = rows.child(catalog::section(if upcoming {
+								"Scheduled"
+							} else {
+								"Past schedules"
+							}));
+						}
+						let key = task.key;
+						let title = title(&snapshot, &key);
+						let owner = owner(&snapshot, &key.origin).to_string();
+						let label = if owner == title {
+							title.clone()
 						} else {
-							"Past schedules"
-						}));
+							format!("{title}, {owner}")
+						};
+						let current = selected.as_ref() == Some(&key);
+						rows = rows.child(
+							catalog::row(label, current, move || {
+								linked.visible.set(false);
+								picked.set(Some(key.clone()))
+							})
+							.when_some(task.due, |row, next| {
+								row.accessibility_description(format!(
+									"Next run {}",
+									timestamp(next)
+								))
+							})
+							.min_h(px(38.))
+							.py(px(4.))
+							.gap(px(0.))
+							.child(body(title.clone()).number_of_lines(1))
+							.when(title != owner, |v| v.child(caption(owner).number_of_lines(1))),
+						);
 					}
-					let key = task.key;
-					let title = title(&snapshot, &key);
-					let owner = owner(&snapshot, &key.origin).to_string();
-					let label =
-						if owner == title { title.clone() } else { format!("{title}, {owner}") };
-					let current = selected.as_ref() == Some(&key);
-					rows = rows.child(
-						catalog::row(label, current, move || {
-							linked.visible.set(false);
-							picked.set(Some(key.clone()))
-						})
-						.when_some(task.due, |row, next| {
-							row.accessibility_description(format!("Next run {}", timestamp(next)))
-						})
-						.min_h(px(38.))
-						.py(px(4.))
-						.gap(px(0.))
-						.child(body(title.clone()).number_of_lines(1))
-						.when(title != owner, |v| v.child(caption(owner).number_of_lines(1))),
-					);
-				}
-				rows.child(list.footer(true, group.is_none()).px(px(8.)).mt(px(4.)))
-			})))
+					rows.child(list.footer(true, group.is_none()).px(px(8.)).mt(px(4.)))
+				}),
+			))
 		});
 		let detail = has_detail.then(|| {
 			if exact {
@@ -410,7 +451,7 @@ fn details(
 	key: Schedule,
 	wide: bool,
 ) -> View {
-	let RunDetails { reader, open, expanded, confirm } = pane;
+	let RunDetails { reader, open, expanded, confirm, position } = pane;
 	let task = computed(move || tasks.with(|items| items.iter().find(|t| t.key == key).cloned()));
 	view()
 		.flex_1()
@@ -421,7 +462,7 @@ fn details(
 			Some(catalog::article(wide, title(&snapshot, &task.key)))
 		}))
 		.child(
-			scroll().flex_1().min_h_0().child(
+			reading_scroll(position).flex_1().min_h_0().child(
 				view()
 					.gap(px(16.))
 					.pb(px(12.))
@@ -616,6 +657,55 @@ mod tests {
 		for status in [None, Some(Status::Completed), Some(Status::Delivered)] {
 			assert_eq!(recovery(status), None);
 		}
+	}
+
+	#[test]
+	fn revisiting_a_schedule_restores_the_page_and_run_but_never_a_cancellation() {
+		use super::{
+			History, Origin, Reader, Schedule, WireText, computed, px, schedule_pages, signal,
+		};
+		let runtime = nsh_core::element::Runtime::default();
+		let _entered = runtime.enter();
+		let schedule = |name| {
+			Some(Schedule {
+				origin: Origin::Agent { owner_id: super::EntityId::new("coast").unwrap() },
+				task_id: Some(WireText::new(name).unwrap()),
+			})
+		};
+		let (scope, (page, picked, exact)) = nsh_core::element::create_root(|| {
+			let picked = signal(schedule("tides"));
+			let exact = signal(false);
+			let page = schedule_pages(picked, computed(move || picked.get()), exact, |_| Reader {
+				history: signal(History::default()),
+				request: signal(0),
+			});
+			(page, picked, exact)
+		});
+		let current = page.get().unwrap();
+		current.reader.history.update(|h| h.next = Some(19));
+		current.position.set(px(83.));
+		current.open.set(Some(23));
+		current.expanded.set(true);
+		current.confirm.set(true);
+		picked.set(schedule("weather"));
+		let other = page.get().unwrap();
+		assert!(other.open.get().is_none());
+		assert_eq!(other.position.get(), px(0.));
+		assert!(other.reader.history.get().next.is_none());
+		// A page that finishes in the background belongs to the original schedule.
+		current.reader.history.update(|h| h.next = Some(5));
+		picked.set(schedule("tides"));
+		let restored = page.get().unwrap();
+		assert_eq!(restored.open.get(), Some(23));
+		assert_eq!(restored.position.get(), px(83.));
+		assert_eq!(restored.reader.history.get().next, Some(5));
+		assert!(restored.expanded.get() && !restored.confirm.get());
+		restored.confirm.set(true);
+		exact.set(true);
+		assert!(page.get().is_none());
+		exact.set(false);
+		assert!(!page.get().unwrap().confirm.get());
+		scope.dispose();
 	}
 
 	#[test]
