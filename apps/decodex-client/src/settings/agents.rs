@@ -28,7 +28,7 @@ fn permission_picker() -> AnyElement {
 
 	let open = signal(false);
 	let label = || format!("Default permissions ({})", permissions().label());
-	let trigger = super::appearance::trigger("Default permissions".into(), open)
+	let trigger = super::appearance::trigger(label, open)
 		.w(|| px(174. * font_scale().max(1.)))
 		.child(view().flex_1().child(dynamic(|| body(permissions().label()).number_of_lines(1))))
 		.child(crate::icon("chevron-down", 10., super::muted));

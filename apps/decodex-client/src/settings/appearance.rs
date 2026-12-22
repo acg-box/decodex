@@ -413,7 +413,7 @@ fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -
 		.into_element()
 }
 
-pub(super) fn trigger(label: String, open: Signal<bool>) -> View {
+pub(super) fn trigger(label: impl Fn() -> String + 'static, open: Signal<bool>) -> View {
 	view()
 		.role(AccessibilityRole::Button)
 		.focusable(true)
@@ -437,14 +437,13 @@ pub(super) fn trigger(label: String, open: Signal<bool>) -> View {
 }
 
 fn size_field(role: FontRole) -> AnyElement {
-	let size = role.size();
 	let open = signal(false);
-	let label = format!("{size} pt");
-	let button = trigger(format!("{} size: {label}", role.title()), open)
-		.w(px(52. * font_scale().max(1.)))
-		.child(body(label));
+	let label = move || format!("{} pt", role.size());
+	let button = trigger(move || format!("{} size: {}", role.title(), label()), open)
+		.w(|| px(52. * font_scale().max(1.)))
+		.child(dynamic(move || body(label())));
 	popup(open, button, move || {
-		let value = signal(size.to_string());
+		let value = signal(role.size().to_string());
 		let invalid = signal(false);
 		let apply = move |raw: &str| match role.parse(raw) {
 			Ok(size) => {
@@ -498,22 +497,23 @@ fn font_options(role: FontRole) -> View {
 		FontRole::Code => "Inline code uses this font at the surrounding text size.",
 	};
 	let step = move |label: &'static str, name: &'static str, delta: f32| {
-		let range = role.range();
-		let value = role.size();
-		let next = (value + delta).clamp(*range.start(), *range.end());
+		let next = move || {
+			let range = role.range();
+			(role.size() + delta).clamp(*range.start(), *range.end())
+		};
 		choice_button(label, format!("{name} {title} size"), false, move || {
-			role.update(|font| font.size = Some(next))
+			role.update(|font| font.size = Some(next()))
 		})
 		.w(px(26.))
 		.px(px(0.))
 		.items_center()
-		.disabled(value == next)
+		.disabled(move || role.size() == next())
 	};
 	row(
 		title,
 		description,
 		actions()
-			.w(px(250. * font_scale().max(1.)))
+			.w(|| px(250. * font_scale().max(1.)))
 			.max_w(relative(1.))
 			.gap(px(8.))
 			.child(family_search(role))
@@ -547,20 +547,57 @@ async fn installed_families() -> Result<Vec<String>, String> {
 
 fn family_search(role: FontRole) -> AnyElement {
 	let is_code = role == FontRole::Code;
-	let current = if is_code { code_font_family() } else { font_family() };
-	let label = role.label(&current);
+	let current = move || if is_code { code_font_family() } else { font_family() };
+	let label = move || format!("{}: {}", role.title(), role.label(&current()));
 	let open = signal(false);
-	let trigger = trigger(format!("{}: {label}", role.title()), open)
+	let trigger = trigger(label, open)
 		.min_w(px(108.))
 		.flex_1()
-		.child(view().flex_1().items_center().child(body(label).truncate()))
+		.child(view().min_w_0().flex_1().items_center().child(dynamic(move || {
+			let name = current();
+			// Keep the default marker in the menu and accessible label.
+			let displayed = if is_code { name.to_string() } else { role.label(&name) };
+			body(displayed).truncate()
+		})))
 		.child(crate::icon("chevron-down", 11., muted));
 	let request = Request::<Vec<String>>::new();
 	let title = if is_code { "Search code fonts" } else { "Search text fonts" };
 	let default = if is_code { "PT Mono" } else { "system-ui" };
-	let chosen = current.clone();
+	// A letter can follow Down before the popup's editor has keyboard focus.
+	// NSH delivers these characters only while no text editor or IME is active.
+	let query = signal(String::new());
+	let focused = signal(false);
+	let trigger = trigger.on_focus(move || focused.set(true)).on_blur(move || focused.set(false));
+	let visible = signal(false);
+	nsh_core::prelude::effect(move || {
+		if open.get() {
+			// Mount with the query from the opening event batch. Once the
+			// field has focus, all edits and selection belong to NSH.
+			nsh_core::prelude::request_animation_frame(move |_| visible.set(true));
+		} else {
+			visible.set(false);
+			query.set(String::new());
+		}
+	});
+	nsh_core::prelude::effect(move || {
+		if !focused.get() {
+			return;
+		}
+		let owner = nsh_core::prelude::Owner::current();
+		nsh_core::element::after_render(move || {
+			owner.run(move || {
+				nsh_core::prelude::on_key_char(Default::default(), move |text| {
+					open.set(true);
+					query.update(|value| value.push_str(text));
+				});
+			})
+		});
+	});
 	choices(open, trigger, 260.)
-		.accessibility_label(format!("{}: {}",role.title(),role.label(&current)))
+		.open(move || Some(visible.get()))
+		.query(move || Some(SharedString::from(query.get())))
+		.on_query_change(move |value: &SharedString| query.set(value.to_string()))
+		.accessibility_label(move || Some(SharedString::from(label())))
 		.searchable(true)
 		.search_placeholder("Search installed fonts")
 		.search_accessibility_label(title)
@@ -571,13 +608,13 @@ fn family_search(role: FontRole) -> AnyElement {
 				request.run("Reading installed fonts…", installed_families());
 			}
 		})
-		.value(SelectValue::from(current))
+		.value(move || SelectValue::from(current()))
 		.items(move || {
 			let Some(families) = request.data.get() else { return Vec::new() };
 			std::iter::once(default.to_owned()).chain(families.into_iter().filter(|name|name != default))
 				.map(|name| SelectItem::new(name.clone(),role.label(&name))).collect::<Vec<_>>()
 		})
-		.render_item(move |e:&SelectEntry| choice_label(e.title.to_string(),e.value == chosen))
+		.render_item(move |e:&SelectEntry| choice_label(e.title.to_string(),e.value == current()))
 		.empty(dynamic(move || {
 			if request.data.with(|d| d.is_some()) { view().p(px(8.)).child(note("No matching fonts.")) }
 			else { request.feedback() }
@@ -592,17 +629,16 @@ fn family_search(role: FontRole) -> AnyElement {
 pub(super) fn fonts() -> View {
 	group(
 		"Fonts",
-		dynamic(|| {
-			divided(vec![
-				font_options(FontRole::Text).into_element(),
-				font_options(FontRole::Code).into_element(),
-				actions()
-					.py(px(8.))
-					.justify_end()
-					.child(action("Reset fonts", || Fonts::default().save()))
-					.into_element(),
-			])
-		}),
+		// Keep controls mounted so the native picker can restore keyboard focus.
+		divided(vec![
+			font_options(FontRole::Text).into_element(),
+			font_options(FontRole::Code).into_element(),
+			actions()
+				.py(px(8.))
+				.justify_end()
+				.child(action("Reset fonts", || Fonts::default().save()))
+				.into_element(),
+		]),
 	)
 }
 

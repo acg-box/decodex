@@ -891,7 +891,9 @@ pub(super) fn permissions(
 					.when(current == Some(mode), |choice| choice.child(icon("confirm", 12., ink))),
 			);
 		}
-		if !creating {
+		if creating {
+			menu = menu.child(note("This choice applies only to this draft."));
+		} else {
 			match review.as_deref() {
 				Some(AgentPermissionState::Available { profiles, profile_id, .. }) => {
 					for entry in profiles.iter().filter(|entry| {
