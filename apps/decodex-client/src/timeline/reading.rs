@@ -3,7 +3,8 @@
 use super::{Client, Key, Row};
 use decodex_protocol::EntityId;
 use nsh_core::prelude::{
-	ElementRef, List, Memo, ScrollEvent, Scrollable, Signal, effect, px, signal,
+	Bounds, ElementRef, Interactive, List, Memo, Points, ScrollEvent, Scrollable, Signal, Size,
+	effect, px, signal,
 };
 use std::{
 	cell::{Cell, RefCell},
@@ -104,18 +105,31 @@ impl Reading {
 			None => (list.initial_scroll_at_end(), None),
 		};
 		let restore = Cell::new(offset);
+		// Opening a command or a pane can move the end without a scroll event.
+		let position = signal(ScrollEvent::default());
+		effect(move || {
+			let scroll = position.get();
+			if scroll.size.height.0 <= 0. {
+				return;
+			}
+			let distance = scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0;
+			away.set(distance > 48.);
+			self.remember(&scroll, rows, visible.get_untracked(), distance > 24.);
+		});
 		list.on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
 			visible.set(items.viewable)
 		})
+		.on_layout(move |frame: &Bounds<Points>| position.update(|p| p.size = frame.size))
+		.on_content_size_change(move |size: &Size<Points>| {
+			position.update(|p| p.content_size = *size)
+		})
 		.on_scroll(move |scroll: &ScrollEvent| {
-			let distance = scroll.content_size.height.0 - scroll.size.height.0 - scroll.offset.y.0;
-			away.set(distance > 48.);
+			position.set(*scroll);
 			// NSH resolves the initial row first. Apply the position within it
 			// only after the list has measured its expanded content.
 			if let Some(offset) = restore.take() {
 				target.scroll_to_offset(px(offset), false);
 			}
-			self.remember(scroll, rows, visible.get_untracked(), distance > 24.);
 		})
 	}
 
@@ -134,6 +148,68 @@ impl Reading {
 mod tests {
 	use super::*;
 	use nsh_core::prelude::{computed, point};
+
+	#[test]
+	fn expanding_a_command_can_reveal_the_jump_button_without_scrolling() {
+		use nsh_core::{
+			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+		};
+		struct Reader;
+		impl Component for Reader {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let away = signal(false);
+				let target = element_ref();
+				let list = list(1usize, |_| view().h(px(60.)))
+					.label("Conversation")
+					.flex_1()
+					.element_ref(&target);
+				view()
+					.flex_1()
+					.child(Reading::default().attach(
+						list,
+						computed(Vec::new),
+						target,
+						signal(None),
+						away,
+					))
+					.child(text(move || if away.get() { "Jump" } else { "Latest" }))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(480.), px(400.)));
+		core.mount_root(&Root::new::<Reader>(|| ()));
+		let first = core.commit().expect("conversation");
+		let list = first
+			.items
+			.iter()
+			.find_map(|m| match m {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some("Conversation") =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap();
+		let layout =
+			EventPayload::Layout(Bounds::new(point(px(0.), px(0.)), size(px(480.), px(380.))));
+		assert!(core.component_event(list, EventKind::Layout, &layout));
+		core.commit();
+		for (height, title) in [(640., "Jump"), (240., "Latest")] {
+			let size = EventPayload::Map(vec![
+				("width", PayloadValue::Number(480.)),
+				("height", PayloadValue::Number(height)),
+			]);
+			assert!(core.component_event(list, EventKind::ContentSizeChange, &size));
+			let batch = core.commit().expect("new content size");
+			assert!(
+				batch
+					.items
+					.iter()
+					.any(|item| matches!(item,MountItem::Text{text,..} if text.text==title))
+			);
+		}
+	}
 
 	#[test]
 	fn return_to_the_same_row_without_replaying_a_stale_offset() {

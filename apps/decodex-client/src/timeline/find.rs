@@ -108,6 +108,7 @@ impl Matches {
 #[derive(Clone, Copy)]
 pub(super) struct Selection {
 	pub key: Signal<Option<Key>>,
+	pub viewport: ElementRef,
 	group: Option<ElementRef>,
 	pending: Stored<Option<u32>>,
 	list: ElementRef,
@@ -132,15 +133,18 @@ impl Selection {
 			}
 			let Some(index) = self.pending.replace(None) else { return };
 			spawn(async move {
-				let list = self.list.measure();
+				// Use the whole reading area. The list already excludes any part
+				// of the latest-message button that is currently visible.
+				let viewport = self.viewport.measure();
 				let row = group.measure();
 				let child = item.measure();
-				let (Some(list), Some(row), Some(child)) = (list.await, row.await, child.await)
+				let (Some(viewport), Some(row), Some(child)) =
+					(viewport.await, row.await, child.await)
 				else {
 					return;
 				};
 				let offset = child_offset(
-					list.frame.size.height.0,
+					viewport.frame.size.height.0,
 					child.page.y.0 - row.page.y.0,
 					child.frame.size.height.0,
 				);
@@ -249,7 +253,7 @@ pub(super) fn selected(
 		// Publish the selection after the row can claim the pending jump.
 		key.set(Some(hit.item));
 	});
-	(Selection { key, group: None, pending, list: target }, reader)
+	(Selection { key, viewport: element_ref(), group: None, pending, list: target }, reader)
 }
 
 #[cfg(test)]

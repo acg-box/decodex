@@ -236,6 +236,7 @@ fn conversation(
 	.min_w_0()
 	.element_ref(&target)
 	.smooth_wheel(crate::settings::smooth_wheel)
+	.fading_edge_length(|| nsh_core::FadingEdge { start: px(0.), end: px(14.) })
 	.follow_end(px(24.))
 	.follow_end_animated(move || !crate::settings::reduced_motion())
 	.estimated_item_size(px(88.))
@@ -255,6 +256,7 @@ fn conversation(
 	}));
 	let transcript = reading.attach(transcript, rows, target, visible, away);
 	let original = view()
+		.element_ref(&selected_hit.viewport)
 		.flex_1()
 		.min_h_0()
 		.min_w_0()

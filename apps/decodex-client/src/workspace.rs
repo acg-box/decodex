@@ -683,6 +683,7 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 				.flex_1()
 				.min_h_0()
 				.overflow_hidden()
+				.accessibility_elements_hidden(full)
 				.on_mouse_up(|_: &MouseEvent| panes::focus(None))
 				.child(tabs::panel(client))
 				.child(
