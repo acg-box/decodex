@@ -9,11 +9,12 @@ use decodex_protocol::{
 };
 use serde_json::Value;
 
-use super::{Boundary, Edit, Message};
+use super::{Boundary, Edit, Message, ProviderChange};
 use crate::{drafts::Writer, request_id};
 
 pub(super) enum Task {
 	Read(Message),
+	Continue(Message, Option<Box<ProviderChange>>),
 	Check,
 	Apply(Option<Boundary>),
 	Recover,
@@ -91,8 +92,29 @@ fn check_files(input: &PromptDraft) -> Result<()> {
 
 impl Worker {
 	pub async fn run(&mut self, task: Task) -> Result<&'static str> {
-		if let Task::Read(message) = task {
-			return self.prepare(message).await;
+		match task {
+			Task::Read(message) => {
+				let draft = self.prepare(message).await?;
+				self.save(Some(draft)).await?;
+				return Ok("Edited draft saved locally.");
+			},
+			Task::Continue(message, change) => {
+				let provider = if let Some(change) = change {
+					let state = self.api.model_settings(message.work.clone()).await.ok();
+					if !change.matches(state.as_ref())
+						|| change.work_id != message.work
+						|| change.thread_id.as_str() != message.thread.as_str()
+					{
+						return Err("The provider changed. Check the conversation and try again.");
+					}
+					Some(change.current_model_provider)
+				} else {
+					None
+				};
+				let draft = self.prepare(message).await?;
+				return self.confirm(draft, Some(Boundary::AfterTurn), provider).await;
+			},
+			_ => {},
 		}
 		let mut draft = self.draft.clone().ok_or("Reopen the message to edit it.")?;
 		if draft.pending_send.is_some() {
@@ -118,7 +140,8 @@ impl Worker {
 				self.save(None).await?;
 				Ok("Draft removed.")
 			},
-			Task::Apply(choice) if draft.receipt_id.is_none() => self.confirm(draft, choice).await,
+			Task::Apply(choice) if draft.receipt_id.is_none() =>
+				self.confirm(draft, choice, None).await,
 			Task::Send if draft.receipt_id.is_some() => self.send(draft).await,
 			_ => Err("The draft changed. Reopen it and check its status."),
 		}
@@ -131,7 +154,7 @@ impl Worker {
 		Ok(())
 	}
 
-	async fn prepare(&mut self, message: Message) -> Result<&'static str> {
+	async fn prepare(&mut self, message: Message) -> Result<Edit> {
 		let response = self
 			.api
 			.execute(
@@ -158,9 +181,8 @@ impl Worker {
 		if let Some(prior) = &self.draft {
 			draft = prior.refresh_review(&draft)?;
 		}
-		self.save(Some(draft)).await?;
 		self.removed = Some(removed);
-		Ok("Edited draft saved locally.")
+		Ok(draft)
 	}
 
 	async fn check(&self, draft: &mut Edit) -> Result<()> {
@@ -182,7 +204,12 @@ impl Worker {
 			.map_err(|_| "Could not check input and settings. Nothing was sent.")
 	}
 
-	async fn confirm(&mut self, mut draft: Edit, choice: Option<Boundary>) -> Result<&'static str> {
+	async fn confirm(
+		&mut self,
+		mut draft: Edit,
+		choice: Option<Boundary>,
+		model_provider: Option<decodex_protocol::WireText>,
+	) -> Result<&'static str> {
 		if choice.is_none() || choice == Some(Boundary::BeforeInput) {
 			self.check(&mut draft).await?;
 		}
@@ -194,7 +221,7 @@ impl Worker {
 			pending.fork = Some(PromptForkIntent {
 				target_work_id: target_work_id.clone(),
 				boundary,
-				model_provider: None,
+				model_provider: model_provider.clone(),
 			});
 			Action::ForkPromptEdit {
 				work_id: draft.work_id.clone(),
@@ -202,7 +229,7 @@ impl Worker {
 				review_token: draft.review_token.clone(),
 				target_work_id,
 				boundary,
-				model_provider: None,
+				model_provider,
 			}
 		} else {
 			Action::ConfirmPromptEdit {
@@ -214,12 +241,20 @@ impl Worker {
 		self.save(Some(pending.clone())).await?;
 		let reply = self.api.execute(action, id).await;
 		if reply.as_ref().is_ok_and(confirmed_rejection) {
-			self.save(Some(draft)).await?;
+			self.restore_after_fork(draft, choice).await?;
 			return Err(
 				"The service rejected the request. Recheck the original history before trying again.",
 			);
 		}
 		self.recover(pending, false).await
+	}
+
+	// Continuing from a reply does not create a second copy of its original input.
+	// Preserve any edits made before the fork, including after recovery at startup.
+	async fn restore_after_fork(&mut self, draft: Edit, boundary: Option<Boundary>) -> Result<()> {
+		let unchanged = boundary == Some(Boundary::AfterTurn)
+			&& draft.input.fingerprint()? == draft.original_hash;
+		self.save((!unchanged).then_some(draft)).await
 	}
 
 	async fn recover(&mut self, draft: Edit, request: bool) -> Result<&'static str> {
@@ -269,7 +304,7 @@ impl Worker {
 			ForkPhase::Uncertain | ForkPhase::Acknowledged =>
 				return Err("The fork is not ready. Check its status again."),
 			ForkPhase::Rejected => {
-				self.save(Some(draft)).await?;
+				self.restore_after_fork(draft, Some(status.boundary)).await?;
 				return Err("Fork rejected. The original draft is still available.");
 			},
 			ForkPhase::Forked => {},
@@ -288,7 +323,7 @@ impl Worker {
 			let receipt = status.edit_receipt_id.ok_or("The copied draft is not ready yet.")?;
 			self.readback(draft, Some(receipt)).await?;
 		} else {
-			self.save(Some(draft)).await?;
+			self.restore_after_fork(draft, Some(status.boundary)).await?;
 		}
 		self.target = Some((target.as_str().to_owned(), status.boundary));
 		Ok("Conversation created. Nothing was sent.")

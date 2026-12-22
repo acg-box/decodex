@@ -9,9 +9,9 @@ use nsh_core::{
 	element::input,
 	file_dialog::OpenDialog,
 	prelude::{
-		AccessibilityRole, Accessible, FluentBuilder, Interactive, IntoElement, ParentElement,
-		Styled, View, dynamic, pick_paths, px, request_animation_frame, rgb, scroll, signal, spawn,
-		text, view, when,
+		AccessibilityRole, Accessible, Element, FluentBuilder, Interactive, IntoElement,
+		ParentElement, Styled, View, dynamic, pick_paths, px, request_animation_frame, rgb, scroll,
+		signal, spawn, text, view, when,
 	},
 };
 
@@ -255,43 +255,183 @@ fn missing_folder(client: Client) -> Option<MissingChatFolder> {
 	.then(|| missing.as_ref().clone())
 }
 
-pub(super) fn blocked(client: Client) -> bool {
-	client.selected.get().is_some_and(|work| {
-		client.snapshot.get().is_some_and(|snapshot| snapshot.archived_work_ids.contains(&work))
-	}) || missing_folder(client).is_some()
+#[derive(Clone, PartialEq, Eq)]
+enum Block {
+	Archived,
+	Folder(MissingChatFolder),
+	Provider(crate::prompt::ProviderChange),
+	ProviderUnavailable(String),
+	InUse(String, Option<String>),
+	Notice(&'static str, Option<String>),
 }
 
-pub(super) fn notice(client: Client) -> View {
-	let notice = view().test_id("composer-blocked").items_center().gap(px(4.));
-	if let Some(missing) = missing_folder(client)
-		&& let Some(work_id) = client.selected.get().and_then(|id| EntityId::new(id).ok())
-	{
-		notice
-			.child(
-				text("Working folder is unavailable. Restore it to continue.")
-					.text_size(px(12.5))
-					.text_color(|| rgb(ink())),
-			)
-			.child(
-				button("Choose working folder")
-					.px(px(8.))
-					.h(px(28.))
-					.on_press(move || {
-						choose_folder(client, Choice::Restore(work_id.clone(), missing.clone()))
-					})
-					.child(
-						text("Choose working folder…")
-							.text_size(px(12.))
-							.text_color(|| rgb(super::accent())),
-					),
-			)
-	} else {
-		notice.child(
-			text("Restore this archived conversation to send a message.")
-				.text_size(px(12.5))
-				.text_color(|| rgb(ink())),
-		)
+fn block(client: Client) -> Option<Block> {
+	let work = client.selected.get()?;
+	let snapshot = client.snapshot.get()?;
+	if snapshot.archived_work_ids.contains(&work) {
+		return Some(Block::Archived);
 	}
+	let item = snapshot.work_items.iter().find(|w| w.id == work)?;
+	if let Some(folder) = missing_folder(client) {
+		return Some(Block::Folder(folder));
+	}
+	if let Some(observation) = super::options::provider_refusal(client) {
+		use decodex_protocol::AgentModelSettingsResult as Observation;
+		let selected = |id: &EntityId, thread: &EntityId| {
+			id.as_str() == work && Some(thread.as_str()) == item.codex_thread_id.as_deref()
+		};
+		match observation {
+			Observation::ProviderMismatch {
+				work_id,
+				thread_id,
+				account_id,
+				model_provider,
+				current_model_provider,
+			} if selected(&work_id, &thread_id) => {
+				return Some(Block::Provider(crate::prompt::ProviderChange {
+					work_id,
+					thread_id,
+					account_id,
+					model_provider,
+					current_model_provider,
+				}));
+			},
+			Observation::ProviderUnavailable {
+				work_id,
+				thread_id,
+				model_provider,
+				required_model_provider,
+				..
+			} if selected(&work_id, &thread_id) => {
+				let saved = model_provider.as_str();
+				let detail = match required_model_provider {
+					None =>
+						format!("Restore the configuration for “{saved}” to continue this chat."),
+					Some(ref required) if required.as_str() != saved => format!(
+						"This chat uses “{saved}”. Your organization requires “{}”. Start a new chat or contact your administrator.",
+						required.as_str()
+					),
+					Some(_) => format!(
+						"Your organization changed the requirements for “{saved}”. Start a new chat or contact your administrator."
+					),
+				};
+				return Some(Block::ProviderUnavailable(detail));
+			},
+			_ => {},
+		}
+	}
+	for event in snapshot.pending_events.iter().rev().filter(|event| event.work_item_id == work) {
+		let reason = match event.event_kind.as_str() {
+			"thread_in_use_needs_attention" =>
+				return Some(Block::InUse(work, item.codex_thread_id.clone())),
+			"reconnection_needs_attention" => "Reconnecting to Codex…",
+			"configuration_needs_attention" => "The agent configuration is unavailable.",
+			"recovery_needs_attention" | "wake_failed" => "Could not resume this conversation.",
+			_ => continue,
+		};
+		let detail = client.history.with(|history| {
+			let AgentHistoryResult::Available { entries, .. } = history.as_deref()? else {
+				return None;
+			};
+			entries
+				.iter()
+				.find(|e| e.id == event.id && e.kind == "system")
+				.map(|e| e.text.clone())
+				.filter(|text| !text.trim().is_empty())
+		});
+		return Some(Block::Notice(reason, detail));
+	}
+	(item.dispatch_state == AgentDispatchStateDto::Unknown)
+		.then_some(Block::Notice("Connection interrupted. Checking delivery…", None))
+}
+
+fn account_guidance(detail: &str) -> Option<&'static str> {
+	Some(match detail.strip_prefix("Agent account requires recovery: ") {
+		Some("RefreshQuota") => "Account status is unknown. Check Accounts.",
+		Some("ConfigureFixedAccount") => "Review accounts in Settings.",
+		Some("EnableAccount") => "Enable the selected account.",
+		Some("EnrollCredentials" | "RestoreProviderAgreement") => "Sign in again in Accounts.",
+		Some("ResolveCredentialOperation" | "RepairCredentialStore") =>
+			"Check account setup in Accounts.",
+		Some("UpgradeCodex") => "Update Codex to use this account.",
+		_ if detail.contains("account has reached its usage limit") =>
+			"Check Accounts for the usage limit reset time.",
+		_ => return None,
+	})
+}
+
+pub(crate) fn blocked(client: Client) -> bool {
+	block(client).is_some()
+}
+
+pub(super) fn notice(client: Client) -> impl IntoElement {
+	let current = nsh_core::prelude::computed(move || block(client));
+	dynamic(move || {
+		let notice = view().test_id("composer-blocked").w_full().items_center().gap(px(4.));
+		let message = |content: String| {
+			text(content).text_size(px(12.5)).text_color(|| rgb(ink())).selectable(true)
+		};
+		let action = |content: &'static str| {
+			button(content)
+				.px(px(8.))
+				.h(px(28.))
+				.child(text(content).text_size(px(12.)).text_color(|| rgb(super::accent())))
+		};
+		let body = match current.get()? {
+			Block::Folder(missing) => {
+				let work_id = EntityId::new(client.selected.get()?).ok()?;
+				notice
+					.child(message("Working folder is unavailable. Restore it to continue.".into()))
+					.child(action("Choose working folder…").on_press(move || {
+						choose_folder(client, Choice::Restore(work_id.clone(), missing.clone()))
+					}))
+			},
+			Block::Archived => notice
+				.child(message("Restore this archived conversation to send a message.".into())),
+			Block::Provider(change) =>
+				notice.child(crate::prompt::fork_notice(client, Some(change))),
+			Block::InUse(..) => notice.child(crate::prompt::fork_notice(client, None)),
+			Block::ProviderUnavailable(detail) => notice
+				.child(message(detail))
+				.child(action("New chat").on_press(move || client.new_chat(client.project.get()))),
+			Block::Notice(reason, detail) => {
+				let reveal = signal(false);
+				let guidance = detail.as_deref().and_then(account_guidance);
+				let mut controls = view()
+					.flex_row()
+					.flex_wrap()
+					.gap(px(6.))
+					.items_center()
+					.child(message(guidance.unwrap_or(reason).into()));
+				controls = if guidance.is_some() {
+					controls.child(
+						action("Accounts")
+							.on_press(move || client.section.set(crate::Section::Accounts)),
+					)
+				} else {
+					controls.child(action("Refresh").on_press(move || {
+						client.refresh();
+						client.composer.refresh_settings();
+					}))
+				};
+				if detail.is_some() {
+					controls = controls.child(
+						action("Technical details")
+							.on_press(move || reveal.update(|open| *open = !*open)),
+					);
+				}
+				notice.child(controls).child(when(reveal, move || {
+					crate::motion::scroll()
+						.max_h(px(118.))
+						.child(message(detail.clone().unwrap_or_default()))
+				}))
+			},
+		};
+		Some(body.child(when(
+			move || super::voice::active(client),
+			move || action("Stop recording").on_press(move || super::voice::dismiss(client)),
+		)))
+	})
 }
 
 pub(super) fn projects(client: Client) -> impl IntoElement {

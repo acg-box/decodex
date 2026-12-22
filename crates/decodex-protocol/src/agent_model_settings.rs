@@ -20,6 +20,19 @@ pub enum AgentModelSettingsResult {
 		/// Current native provider; a new branch may use it after explicit confirmation.
 		current_model_provider: WireText,
 	},
+	/// Codex refused the saved provider. No route change is authorized.
+	ProviderUnavailable {
+		/// Exact local conversation.
+		work_id: EntityId,
+		/// Exact native thread.
+		thread_id: EntityId,
+		/// Native process owner.
+		account_id: EntityId,
+		/// Saved provider.
+		model_provider: WireText,
+		/// A managed requirement, if Codex reported one.
+		required_model_provider: Option<WireText>,
+	},
 	/// Native read completed under the same source ownership.
 	Available {
 		/// Exact local task.

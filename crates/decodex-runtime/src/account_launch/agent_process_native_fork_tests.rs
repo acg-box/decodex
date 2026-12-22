@@ -338,7 +338,7 @@ async fn verify_restarted_provider(
 		.expect("resume on the saved provider after changing the default");
 
 	assert_eq!(resumed["modelProvider"], "original");
-	assert!(session.client.provider_mismatch(source).is_none());
+	assert!(session.client.provider_refusal(source).is_none());
 	assert_eq!(counts[0].load(Ordering::Acquire), 1, "resume must not infer");
 	assert_eq!(counts[1].load(Ordering::Acquire), 0);
 
@@ -381,7 +381,7 @@ async fn verify_restarted_provider(
 	assert!(
 		session
 			.client
-			.refresh_provider_mismatch(source)
+			.provider_recovery(source)
 			.await
 			.expect("refresh the provider mismatch")
 			.is_none()

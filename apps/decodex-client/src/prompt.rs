@@ -1,5 +1,7 @@
 //! Edit a native user message in a separate, recoverable composer.
 mod jobs;
+mod recovery;
+pub(crate) use recovery::{ProviderChange, fork_notice};
 mod view;
 
 use crate::{Client, Section};
@@ -132,7 +134,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 		return client.error("Local draft storage is unavailable.".into());
 	};
 	let message = match &task {
-		Task::Read(m) => m.clone(),
+		Task::Read(m) | Task::Continue(m, _) => m.clone(),
 		_ => {
 			let Some(draft) = &existing else { return };
 			Message::from(draft.as_ref())
@@ -150,7 +152,7 @@ fn run(client: Client, task: Task, existing: Option<Rc<Edit>>) {
 		target: None,
 		removed: state.removed.get_untracked(),
 	};
-	let refresh = matches!(task, Task::Apply(_) | Task::Recover | Task::Send);
+	let refresh = matches!(task, Task::Apply(_) | Task::Continue(..) | Task::Recover | Task::Send);
 	let revision = state.revision.get_untracked();
 	state.pending.set(Some(message.clone()));
 	state.status.set(None);

@@ -33,7 +33,7 @@ use nsh_core::{
 use crate::{Client, icon, motion::extent, service::Message};
 use options::initial_request;
 pub(crate) use options::{memory_enabled, speed_label};
-pub(crate) use welcome::{empty, welcome};
+pub(crate) use welcome::{blocked, empty, welcome};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
@@ -134,6 +134,10 @@ impl State {
 			drafts: stored(HashMap::new()),
 			sent: stored(HashMap::new()),
 		}
+	}
+
+	pub(crate) fn refresh_settings(self) {
+		self.options.refresh_settings();
 	}
 
 	pub(crate) fn focus(self) {
@@ -816,21 +820,21 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 					}
 				})
 				.child(
-					when(
-						move || welcome::blocked(client),
-						move || dynamic(move || welcome::notice(client)),
-					)
-					.otherwise(move || {
-						view()
-							.child(when(move || !voice::live(client), move || draft_area(client)))
-							.child(
-								when(
-									move || voice::active(client),
-									move || voice::controls(client),
+					when(move || welcome::blocked(client), move || welcome::notice(client))
+						.otherwise(move || {
+							view()
+								.child(when(
+									move || !voice::live(client),
+									move || draft_area(client),
+								))
+								.child(
+									when(
+										move || voice::active(client),
+										move || voice::controls(client),
+									)
+									.otherwise(move || toolbar(client)),
 								)
-								.otherwise(move || toolbar(client)),
-							)
-					}),
+						}),
 				),
 		)
 }

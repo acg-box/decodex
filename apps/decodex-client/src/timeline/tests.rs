@@ -35,6 +35,28 @@ fn done(turn: &str) -> Content {
 	}
 }
 
+#[test]
+fn latest_fork_source_requires_a_completed_turn_and_its_own_native_input() {
+	let question = message("visit", "prompt", "userMessage", "question");
+	let parent = message("inherited", "old", "userMessage", "parent");
+	let prefix = local_page("thread".into(), vec![question]);
+	let mut tail = local_page(
+		"thread".into(),
+		vec![
+			done("visit"),
+			parent,
+			done("inherited"),
+			message("next", "running", "userMessage", "still running"),
+		],
+	);
+	tail.source_threads.insert(1, "parent".into());
+	tail.source_threads.insert(2, "parent".into());
+	assert!(super::latest_input(std::slice::from_ref(&tail), "thread").is_none());
+	let pages = [prefix, tail];
+	assert_eq!(super::latest_input(&pages, "thread"), Some(("visit", "prompt")));
+	assert!(super::latest_input(&pages, "another").is_none());
+}
+
 fn draft(value: &str) -> AgentLiveMessageDto {
 	AgentLiveMessageDto {
 		kind: AgentLiveMessageKind::AgentMessage,

@@ -49,6 +49,7 @@ impl State {
 #[derive(Clone, Default, PartialEq)]
 struct Catalog {
 	initial: bool,
+	provider_refusal: Option<AgentModelSettingsResult>,
 	memory_enabled: Option<bool>,
 	models: Vec<AgentModelDto>,
 	settings: InitialExecutionDefaults,
@@ -59,6 +60,7 @@ struct Source {
 	work: Option<String>,
 	thread: Option<String>,
 	runtime: Option<EntityId>,
+	account: Option<EntityId>,
 	initial: Option<InitialModelCatalogRequest>,
 }
 
@@ -88,7 +90,8 @@ fn source(client: Client) -> Option<Source> {
 		None
 	};
 	let initial = if thread.is_none() { Some(initial_request(client)?) } else { None };
-	Some(Source { work, thread, runtime: snapshot.runtime_source.clone(), initial })
+	let account = thread.as_ref().and_then(|_| client.timeline_mode.get().account().cloned());
+	Some(Source { work, thread, runtime: snapshot.runtime_source.clone(), account, initial })
 }
 
 pub(super) fn observe(client: Client) {
@@ -113,19 +116,25 @@ pub(super) fn observe(client: Client) {
 				} else {
 					InitialExecutionDefaults::default()
 				};
-				let result =
-					crate::background(
-						async move { read_catalog(service, source, remembered).await },
-					)
-					.await;
+				let refused = state.catalog.with(|v| v.provider_refusal.is_some());
+				let result = crate::background(async move {
+					read_catalog(service, source, remembered, refused).await
+				})
+				.await;
 				if context.get() != Some(selected.clone()) || refresh != state.refresh.get() {
 					return;
 				}
-				let mut catalog = result.ok().flatten().unwrap_or_default();
+				let result = result.ok().flatten();
+				// A transient read failure on the same account must not re-enable the editor.
+				if result.is_none() && refused {
+					timer(Duration::from_secs(2)).await;
+					continue;
+				}
+				let mut catalog = result.unwrap_or_default();
 				if catalog.settings.model.is_none() {
 					catalog.settings = state.catalog.get().settings.clone();
 				}
-				let available = !catalog.models.is_empty();
+				let available = !catalog.models.is_empty() && catalog.provider_refusal.is_none();
 				state.catalog.set(Rc::new(catalog));
 				if !available && client.composer.menu.get() == Some(Menu::Model) {
 					client.composer.menu.set(None);
@@ -182,8 +191,10 @@ async fn read_catalog(
 	service: AgentClient,
 	source: Source,
 	remembered: InitialExecutionDefaults,
+	refused: bool,
 ) -> Option<Catalog> {
 	let initial = source.initial.is_some();
+	let mut provider_refusal = None;
 	let (mut models, settings, memory_enabled) = if let Some(request) = source.initial {
 		let directory = request.working_directory.clone();
 		let InitialModelCatalogResult::Available {
@@ -212,24 +223,32 @@ async fn read_catalog(
 	} else {
 		let id = EntityId::new(source.work?).ok()?;
 		let mut settings = InitialExecutionDefaults::default();
-		if let Ok(AgentModelSettingsResult::Available {
-			work_id,
-			thread_id,
-			model,
-			reasoning_effort,
-			service_tier,
-			..
-		}) = service.model_settings(id.clone()).await
-		{
-			if work_id != id || Some(thread_id.as_str()) != source.thread.as_deref() {
-				return None;
-			}
-			settings.model = model.and_then(|value| ConversationModel::new(value.as_str()).ok());
-			settings.reasoning_effort = reasoning_effort
-				.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok());
-			settings.service_tier = service_tier
-				.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
-				.or_else(|| Some(ServiceTier::standard()));
+		match service.model_settings(id.clone()).await {
+			Ok(
+				observation @ (AgentModelSettingsResult::ProviderMismatch { .. }
+				| AgentModelSettingsResult::ProviderUnavailable { .. }),
+			) => provider_refusal = Some(observation),
+			Ok(AgentModelSettingsResult::Available {
+				work_id,
+				thread_id,
+				model,
+				reasoning_effort,
+				service_tier,
+				..
+			}) => {
+				if work_id != id || Some(thread_id.as_str()) != source.thread.as_deref() {
+					return None;
+				}
+				settings.model =
+					model.and_then(|value| ConversationModel::new(value.as_str()).ok());
+				settings.reasoning_effort = reasoning_effort
+					.and_then(|value| ConversationReasoningEffort::new(value.as_str()).ok());
+				settings.service_tier = service_tier
+					.and_then(|tier| ServiceTier::new(tier.as_str()).ok())
+					.or_else(|| Some(ServiceTier::standard()));
+			},
+			Ok(AgentModelSettingsResult::Unavailable) | Err(_) if refused => return None,
+			_ => {},
 		}
 		let (models, memory_enabled) = match service.capabilities().await {
 			Ok(AgentCapabilitiesResult::Available { models, memory_enabled }) =>
@@ -239,7 +258,11 @@ async fn read_catalog(
 		(models, settings, memory_enabled)
 	};
 	models.sort_by_key(|entry| Reverse(version(entry.model.as_str())));
-	Some(Catalog { initial, models, settings, memory_enabled })
+	Some(Catalog { initial, provider_refusal, models, settings, memory_enabled })
+}
+
+pub(super) fn provider_refusal(client: Client) -> Option<AgentModelSettingsResult> {
+	client.composer.options.catalog.with(|catalog| catalog.provider_refusal.clone())
 }
 
 pub(crate) fn memory_enabled(client: Client) -> Option<bool> {

@@ -562,11 +562,7 @@ impl Saved {
 					saved.rows.push(Rc::new(Row::message(item, saved.rows.last().map(Rc::as_ref))));
 				}
 				if let Some(reason) = unsent {
-					let item = Rc::new(Item::new(
-						Key::Unsent(entry.id),
-						Kind::Error,
-						&format!("Message not sent. {reason}"),
-					));
+					let item = Rc::new(Item::new(Key::Unsent(entry.id), Kind::Error, reason));
 					saved.rows.push(Rc::new(Row {
 						key: item.key.clone(),
 						body: Body::Message(item),

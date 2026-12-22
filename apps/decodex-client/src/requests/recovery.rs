@@ -141,6 +141,9 @@ fn available(client: Client, id: i64) -> Option<(Source, &'static str, Action)> 
 	};
 	let entry = entries.iter().find(|entry| entry.id == id)?;
 	let (label, action) = retry(&source, entry)?;
+	if matches!(action, Action::RetryInput { .. }) && crate::composer::blocked(client) {
+		return None;
+	}
 	Some((source, label, action))
 }
 

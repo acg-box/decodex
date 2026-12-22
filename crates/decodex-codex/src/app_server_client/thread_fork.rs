@@ -101,14 +101,12 @@ impl AppServerClient {
 		let settings = self.published_thread_model_settings(source, &guard).unwrap_or(settings);
 		let provider = settings.model_provider.as_ref().ok_or(ClientError::StaleHistory)?;
 		let provider = if let Some(target) = current_provider {
-			let mismatch = self.provider_mismatch(source).ok_or(ClientError::StaleHistory)?;
-
-			if &mismatch.model_provider != provider || mismatch.current_model_provider != target {
+			let Some(super::ProviderRecovery::Fork { model_provider, current_model_provider }) =
+				self.provider_recovery(source).await?
+			else {
 				return Err(ClientError::StaleHistory);
-			}
-			if !self.provider_matches_configuration(source, target).await?
-				|| self.provider_mismatch(source).as_ref() != Some(&mismatch)
-			{
+			};
+			if &model_provider != provider || current_model_provider != target {
 				return Err(ClientError::StaleHistory);
 			}
 

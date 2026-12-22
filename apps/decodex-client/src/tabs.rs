@@ -279,7 +279,11 @@ impl SideChatSource {
 }
 
 pub(crate) fn creation_source(client: Client) -> Option<SideChatSource> {
-	if !client.connected.get() || client.busy.get() || voice::active(client) {
+	if !client.connected.get()
+		|| client.busy.get()
+		|| voice::active(client)
+		|| crate::composer::blocked(client)
+	{
 		return None;
 	}
 	SideChatSource::current(client)

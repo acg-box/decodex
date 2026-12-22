@@ -58,8 +58,8 @@ use crate::{
 	ragflow, startup_trace::Phase,
 };
 use decodex_codex::app_server_client::{
-	self, AppServerClient, ClientError, HistoryGuard, NativeDispatchRefusal,
-	NativeProviderMismatch, RequestId, ServerEvent,
+	self, AppServerClient, ClientError, HistoryGuard, NativeDispatchRefusal, NativeProviderRefusal,
+	RequestId, ServerEvent,
 };
 use decodex_core::{PermissionMode, ProcessGenerationId, work::WorkPortfolio};
 use decodex_database::{
@@ -2779,8 +2779,19 @@ impl AgentCoordinator {
 						)
 						.await?;
 				},
-				Err(AgentError::ProviderMismatch { .. }) => {
-					self.store.hold_agent_unsent_input_with_reason(agent.id.clone(), "Not sent: this conversation uses a different provider. Switch back to that provider or Fork before sending again.".into()).await?;
+				Err(AgentError::ProviderMismatch { refusal, .. }) => {
+					let reason = match refusal {
+						NativeProviderRefusal::PolicyConflict { .. } =>
+							"Your organization requires other model provider settings. Check with your administrator.",
+						_ =>
+							"This conversation uses a different provider. Restore that provider or create a fork before sending again.",
+					};
+					self.store
+						.hold_agent_unsent_input_with_reason(
+							agent.id.clone(),
+							format!("Not sent. {reason}"),
+						)
+						.await?;
 				},
 				Err(error @ AgentError::ThreadOwnedElsewhere { .. }) => {
 					self.store.hold_agent_unsent_input(agent.id.clone()).await?;
@@ -2902,6 +2913,8 @@ pub enum AgentError {
 	ProviderMismatch {
 		/// Exact native chat; other conversations can continue independently.
 		thread_id: String,
+		/// Original typed error. The policy case cannot authorize a different provider.
+		refusal: NativeProviderRefusal,
 	},
 	/// Exact native resume refused because the selected session is archived.
 	ThreadArchived,
@@ -3055,9 +3068,9 @@ fn append_attachments(input: &mut Vec<Value>, files: &[AgentAttachmentDto]) {
 
 fn resume_error(error: ClientError, thread: &str) -> AgentError {
 	if let ClientError::Remote(remote) = &error
-		&& NativeProviderMismatch::from_error(remote).is_some()
+		&& let Some(refusal) = NativeProviderRefusal::from_error(remote)
 	{
-		return AgentError::ProviderMismatch { thread_id: thread.into() };
+		return AgentError::ProviderMismatch { thread_id: thread.into(), refusal };
 	}
 	if let ClientError::Remote(remote) = &error
 		&& remote.code == -32_600

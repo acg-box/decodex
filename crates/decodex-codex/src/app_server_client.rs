@@ -85,7 +85,7 @@ pub use self::{
 	},
 	prediction::{NativePredictionThread, is_prediction_fork},
 	prompt_edit::PromptEditCandidate,
-	provider_recovery::NativeProviderMismatch,
+	provider_recovery::{NativeProviderRefusal, ProviderRecovery},
 	read_state::{NativeReadState, NativeUnreadPosition, is_thread_read_state_update},
 	realtime_preferences::{NativeVoiceOption, NativeVoiceSettings},
 	recovery_auth::NativeRecoveryAuth,

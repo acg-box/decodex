@@ -51,8 +51,35 @@ struct Target {
 	turn: String,
 }
 
+// An undelivered follow-up already occupies the next turn. Reopening the editor
+// after a writer lock must not sample a suggestion for the preceding answer.
+fn awaiting_input(history: Option<&decodex_protocol::AgentHistoryResult>) -> bool {
+	let Some(decodex_protocol::AgentHistoryResult::Available { entries, .. }) = history else {
+		return false;
+	};
+	awaiting_action(entries)
+}
+fn awaiting_action(entries: &[decodex_protocol::AgentHistoryEntryDto]) -> bool {
+	entries
+		.iter()
+		.rev()
+		.find(|entry| {
+			matches!(
+				entry.kind.as_str(),
+				"assistant" | "user" | "unsent_input" | "capacity_retry_pending"
+			)
+		})
+		.is_some_and(|entry| {
+			matches!(entry.kind.as_str(), "unsent_input" | "capacity_retry_pending")
+		})
+}
+
 fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
-	if !global::<Enabled>().get().0 || client.pending.get().is_some() {
+	if !global::<Enabled>().get().0
+		|| client.pending.get().is_some()
+		|| super::blocked(client)
+		|| client.history.with(|h| awaiting_input(h.as_deref()))
+	{
 		return None;
 	}
 	let owner = settings::selected_source(client)?;
@@ -367,6 +394,29 @@ impl Hint {
 mod tests {
 	use super::*;
 	use decodex_protocol::{AgentSampleAnswer, EntityId};
+
+	#[test]
+	fn a_system_notice_after_unsent_input_does_not_request_a_suggestion() {
+		let message = |kind: &str| decodex_protocol::AgentHistoryEntryDto {
+			id: 1,
+			native_source: None,
+			turn_id: None,
+			weather: vec![],
+			receipt: None,
+			activity: None,
+			usage: None,
+			duration_ms: None,
+			kind: kind.into(),
+			text: "read".into(),
+			created_at_micros: 1,
+		};
+		let mut entries = vec![message("assistant"), message("unsent_input"), message("system")];
+		assert!(super::awaiting_action(&entries));
+		entries.push(message("assistant"));
+		assert!(!super::awaiting_action(&entries));
+		entries.push(message("capacity_retry_pending"));
+		assert!(super::awaiting_action(&entries));
+	}
 
 	#[test]
 	fn refresh_bounds_and_quotes_the_previous_suggestion() {

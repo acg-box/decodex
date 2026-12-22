@@ -122,7 +122,7 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-	pub(super) fn account(&self) -> Option<&EntityId> {
+	pub(crate) fn account(&self) -> Option<&EntityId> {
 		match self {
 			Self::Timeline(account) | Self::Saved(account) | Self::Summary(account) =>
 				Some(account),
@@ -166,6 +166,21 @@ fn own_entries<'a>(
 			.iter()
 			.filter(move |e| page.source_threads.get(&e.position).is_none_or(|id| id == thread))
 			.map(|e| &e.content)
+	})
+}
+
+/// A fork can continue through a completed turn in this conversation only.
+/// The oldest loaded page can end in the middle of that turn.
+pub(crate) fn latest_input<'a>(pages: &'a [Page], thread: &'a str) -> Option<(&'a str, &'a str)> {
+	let turn = own_entries(pages, thread).rev().find_map(|entry| match entry {
+		Content::TurnBoundary { turn_id, completed: true, .. } => Some(turn_id),
+		_ => None,
+	})?;
+	own_entries(pages, thread).find_map(|entry| match entry {
+		Content::Item { turn_id, item_id, kind, .. }
+			if turn_id == turn && kind == "userMessage" =>
+			Some((turn_id.as_str(), item_id.as_str())),
+		_ => None,
 	})
 }
 

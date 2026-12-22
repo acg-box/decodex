@@ -17,7 +17,7 @@ use crate::{
 	settings::{ink, muted},
 };
 
-fn action(name: impl Into<String>, f: impl Fn() + 'static) -> ButtonElement {
+pub(super) fn action(name: impl Into<String>, f: impl Fn() + 'static) -> ButtonElement {
 	let name = name.into();
 	button()
 		.accessibility_label(name.clone())
@@ -33,10 +33,10 @@ fn action(name: impl Into<String>, f: impl Fn() + 'static) -> ButtonElement {
 		.child(label(name).text_color(|| rgb(ink())))
 }
 
-fn label(s: impl Into<String>) -> Text {
+pub(super) fn label(s: impl Into<String>) -> Text {
 	text(s.into()).text_size(px(12.)).line_height(px(18.)).text_color(|| rgb(muted()))
 }
-fn row() -> View {
+pub(super) fn row() -> View {
 	view().flex_wrap().flex_row().gap(px(6.)).items_center()
 }
 fn surface(content: View) -> View {

@@ -870,8 +870,11 @@ impl Client {
 				}
 			},
 			Update::Rejected { key, message } => {
-				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
-					done(ActionResult::Rejected);
+				match self.take_receipt(&key) {
+					Some(Completion::Tracked(done)) => done(ActionResult::Rejected),
+					Some(Completion::Sent(origin, _)) if origin == current =>
+						self.composer.refresh_settings(),
+					_ => {},
 				}
 				self.error(message);
 			},
@@ -1066,6 +1069,34 @@ mod tests {
 		let pending =
 			Completion::SideChat(client.origin(), Box::new(source), quoted_passage("quoted"));
 		client.receipts.with(|entries| entries.insert("key".into(), pending));
+	}
+
+	#[test]
+	fn a_native_writer_lock_blocks_only_its_conversation_and_leaves_the_draft_intact() {
+		run(|client| {
+			let mut locked = snapshot(&["locked", "idle"]);
+			locked.pending_events.push(decodex_protocol::AgentPendingEventDto {
+				id: 7,
+				source_event_id: "lock".into(),
+				work_item_id: "locked".into(),
+				event_kind: "thread_in_use_needs_attention".into(),
+				created_at_micros: 1,
+				delivery_claimed: false,
+			});
+			client.receive(Update::Snapshot(locked));
+			client.open("locked".into());
+			client.draft.set("Keep this draft".into());
+			assert!(crate::composer::blocked(client));
+			assert!(!crate::tabs::can_create(client));
+			client.open("idle".into());
+			assert!(!crate::composer::blocked(client));
+			assert!(crate::tabs::can_create(client));
+			client.open("locked".into());
+			client.receive(Update::Snapshot(snapshot(&["locked", "idle"])));
+			assert!(!crate::composer::blocked(client));
+			assert_eq!(client.draft.get(), "Keep this draft");
+			assert!(client.pending.get().is_none());
+		});
 	}
 
 	#[test]

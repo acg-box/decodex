@@ -13,13 +13,13 @@ use sha2::{Digest as _, Sha256};
 use crate::{
 	ThreadTokenUsage,
 	app_server_client::{
-		ClientError, NativeProviderMismatch, RequestId, RpcError, ServerEvent,
+		ClientError, NativeProviderRefusal, RequestId, RpcError, ServerEvent,
 		live_reviews::{LiveReviewGuard, LiveReviews},
 		mcp_progress::McpProgress,
 		observed_timing::{ObservedTimings, ObservedTurnTiming},
 		output_rate::{ObservedOutputRate, OutputRates},
 		permission_observations::SettingsObservations,
-		provider_recovery::ProviderMismatches,
+		provider_recovery::ProviderRefusals,
 		provider_wait::ProviderWait,
 		settings_guard::SettingsRevisions,
 	},
@@ -45,7 +45,7 @@ impl ServerRequests {
 		&self.9.mcp_progress
 	}
 
-	pub(super) fn provider_mismatch(&self, thread: &str) -> Option<NativeProviderMismatch> {
+	pub(super) fn provider_refusal(&self, thread: &str) -> Option<NativeProviderRefusal> {
 		self.9.providers.get(thread)
 	}
 
@@ -53,7 +53,7 @@ impl ServerRequests {
 		self.9.providers.observe(thread, result);
 	}
 
-	pub(super) fn clear_provider_mismatch(&self, thread: &str, expected: &NativeProviderMismatch) {
+	pub(super) fn clear_provider_refusal(&self, thread: &str, expected: &NativeProviderRefusal) {
 		self.9.providers.clear_if(thread, expected);
 	}
 
@@ -535,7 +535,7 @@ struct Observations {
 	mcp_progress: McpProgress,
 	output: OutputRates,
 	timing: ObservedTimings,
-	providers: ProviderMismatches,
+	providers: ProviderRefusals,
 	names: SettingsRevisions,
 }
 
