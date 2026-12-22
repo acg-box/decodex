@@ -270,7 +270,7 @@ impl Reader {
 									command("Cancel locating", move || locating.set(false))
 								} else {
 									navigation(
-										"Show in conversation",
+										"Jump to this item",
 										"Jump to this item in the full conversation.",
 										move || {
 											seen.set(HashSet::new());

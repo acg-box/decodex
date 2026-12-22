@@ -710,12 +710,18 @@ mod tests {
 		let spawn = edges.iter().find(|e| e.kind == Kind::Spawned).unwrap();
 		assert_eq!(spawn.label, "Started agent");
 		assert!(!spawn.detail.contains("subAgentActivity"));
-		let source = spawn.source.as_deref().unwrap();
+		let source = &spawn.source.as_deref().unwrap().text;
 		assert!(source.contains("subAgentActivity/started") && source.contains("one"));
 		let messages: Vec<_> = edges.iter().filter(|e| e.kind == Kind::Message).collect();
 		assert_eq!(messages[0].detail, "Check numerator");
 		assert_eq!(messages[1].detail, "Check denominator");
-		assert_ne!(messages[0].source, messages[1].source);
+		assert!(messages[0].source != messages[1].source);
+		let latest =
+			edges.iter().filter_map(|e| e.source.as_ref()?.latest.as_ref()).collect::<Vec<_>>();
+		assert_eq!(latest.len(), 1);
+		assert_eq!(latest[0].work, "owner");
+		let (thread, turn, item) = &latest[0].source;
+		assert_eq!((thread.as_str(), turn.as_str(), item.as_str()), ("main", "turn", "five"));
 		for part in ["saved model", "creation model", "Verify counts.", "unknown"] {
 			assert!(spawn.detail.contains(part), "{}", spawn.detail);
 		}

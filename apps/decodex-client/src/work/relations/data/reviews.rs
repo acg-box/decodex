@@ -77,6 +77,13 @@ fn child_phase(child: &NativeAgentDto, brief: &Brief) -> Phase {
 	}
 }
 
+pub(in crate::work) fn assignment(
+	child: &NativeAgentDto,
+	brief: &Brief,
+) -> Option<(String, &'static str)> {
+	Some((title(brief.review.as_ref()?, true)?, child_phase(child, brief).label()))
+}
+
 fn lead_phase(
 	thread: &str,
 	step: &Step,
@@ -158,7 +165,7 @@ pub(in crate::work) fn current(client: Client) -> Memo<Vec<Entry>> {
 		facts.with(|briefs| {
 			for agent in &agents {
 				let Some(brief) = briefs.get(&agent.thread_id) else { continue };
-				let Some(title) = brief.review.as_ref().and_then(|step| title(step, true)) else {
+				let Some((title, phase)) = assignment(agent, brief) else {
 					continue;
 				};
 				let summary = brief
@@ -169,7 +176,7 @@ pub(in crate::work) fn current(client: Client) -> Memo<Vec<Entry>> {
 				rows.push(Entry {
 					work: id.clone(),
 					title,
-					phase: child_phase(agent, brief).label(),
+					phase,
 					agent: Some(agent.clone()),
 					summary,
 				});

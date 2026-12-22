@@ -112,7 +112,7 @@ pub(crate) struct Record {
 	direction: String,
 	label: String,
 	detail: String,
-	source: Option<std::rc::Rc<str>>,
+	source: Option<std::rc::Rc<graph::EventSource>>,
 }
 
 pub(crate) fn inspector(client: Client) -> View {
@@ -126,9 +126,11 @@ pub(crate) fn inspector(client: Client) -> View {
 		})
 	});
 	let show = signal(false);
+	let reply = signal(false);
 	nsh_core::prelude::effect(move || {
 		pair.get();
 		show.set(false);
+		reply.set(false);
 	});
 	view().flex_1().min_h_0().min_w_0().overflow_hidden().child(dynamic(move || {
 		let content = |title: String| {
@@ -151,7 +153,12 @@ pub(crate) fn inspector(client: Client) -> View {
 				} else {
 					format!("Relationship records ({})", records.len())
 				};
+				// A pair can have several completions. Never repeat one latest reply under each
+				// event.
+				let latest = records.iter().rev().find_map(|r| r.source.as_ref()?.latest.clone());
 				let details = view()
+					.gap(px(5.))
+					.when_some(latest, |v, source| v.child(source.disclosure(client, reply)))
 					.when(records.iter().any(|r| r.source.is_some()), |v| {
 						v.child(actions().child(action(
 							move || if show.get() { "Hide sources" } else { "Show sources" },
@@ -168,7 +175,7 @@ pub(crate) fn inspector(client: Client) -> View {
 							.when_some(r.source.clone(), |v, s| {
 								v.child(when(
 									move || show.get(),
-									move || note(s.to_string()).selectable(true),
+									move || note(&s.text).selectable(true),
 								))
 							})
 					}));
@@ -501,7 +508,10 @@ fn sources_stay_visible_while_the_same_connection_gets_another_event() {
 					direction: format!("{from} → Reader"),
 					label: "Sent a message".into(),
 					detail: String::new(),
-					source: Some(format!("Source item  {i}").into()),
+					source: Some(std::rc::Rc::new(graph::EventSource {
+						text: format!("Source item  {i}"),
+						latest: None,
+					})),
 				})
 				.collect(),
 		}

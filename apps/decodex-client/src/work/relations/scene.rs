@@ -231,13 +231,9 @@ impl Stage {
 		});
 	}
 
-	fn bind_layout(self) {
+	fn observe_connection(self) {
 		let stage = self;
 		let source = stage.source;
-		let modes = computed(move || stage.options.with(|p| (p.mode, p.presentation)));
-		let zoom = computed(move || stage.camera.get().zoom);
-		let presence = crate::motion::extent(move || Layout::new(zoom.get()).card_presence(), 200.);
-		stage.bind_actors();
 		effect(move || {
 			let current = source.get();
 			let Inspection::Connection { from, to, .. } = stage.picked.get_untracked() else {
@@ -253,11 +249,24 @@ impl Stage {
 				let title = |key: &str| {
 					current.rows.iter().find(|r| r.key == key).map_or("Agent", |r| r.title.as_str())
 				};
-				stage.picked.set(super::links::inspect(&current.edges, edge, title));
+				let updated = super::links::inspect(&current.edges, edge, title);
+				if stage.picked.with_untracked(|last| last != &updated) {
+					stage.picked.set(updated);
+				}
 			} else if !current.rows.is_empty() && !to.starts_with("resource:") {
 				stage.picked.set(Inspection::Overview);
 			}
 		});
+	}
+
+	fn bind_layout(self) {
+		let stage = self;
+		let source = stage.source;
+		let modes = computed(move || stage.options.with(|p| (p.mode, p.presentation)));
+		let zoom = computed(move || stage.camera.get().zoom);
+		let presence = crate::motion::extent(move || Layout::new(zoom.get()).card_presence(), 200.);
+		stage.bind_actors();
+		stage.observe_connection();
 		effect(move || {
 			let source = source.get();
 			let viewport = stage.viewport.get();

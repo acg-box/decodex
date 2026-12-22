@@ -169,8 +169,7 @@ pub(super) fn output(
 		"turn-live-locations" => "Miradouro de Santa Luzia\nLargo das Portas do Sol",
 		"viewpoint-1" => "Agent: /root/viewpoint\n\nEvent: started",
 		"viewpoint-2" | "viewpoint-4" => "Agent: /root/viewpoint\n\nEvent: interacted",
-		"viewpoint-3" =>
-			"Agent: /root/viewpoint\n\nEvent: completed\n\nThe lane climbs steeply. I am checking the ramp.",
+		"viewpoint-3" => "**Latest reply**\n\nThe lane climbs steeply. I am checking the ramp.",
 		"turn-1-files" | "turn-1-search" => "chart.csv\nstations.md",
 		"turn-live-files" | "turn-live-search" => "route.md\nlandmarks.csv",
 		_ => return AgentActivityDetailResult::Unavailable,

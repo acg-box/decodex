@@ -85,6 +85,24 @@ fn topics(posts: &[NativeBoardPost], thread: &str) -> View {
 	result
 }
 
+fn header(key: String, name: String, slot: Option<u32>) -> View {
+	view().gap(px(4.)).child(
+		view()
+			.flex_row()
+			.gap(px(7.))
+			.items_center()
+			.child(cloudlet::portrait(key, 24.))
+			.child(
+				heading(name)
+					.font_weight(FontWeight::SEMIBOLD)
+					.py(px(5.))
+					.flex_1()
+					.selectable(true),
+			)
+			.when_some(slot, |v, slot| v.child(note(format!("A{slot}")))),
+	)
+}
+
 pub(super) fn panel(
 	client: Client,
 	key: String,
@@ -102,32 +120,26 @@ pub(super) fn panel(
 		|n| format!("{} ({})", n.title, n.status),
 	);
 	let slot = snapshot.agent_slots.get(&key).copied();
-	let mut reader = view().gap(px(4.)).child(
-		view()
-			.flex_row()
-			.gap(px(7.))
-			.items_center()
-			.child(cloudlet::portrait(key, 24.))
-			.child(
-				heading(name)
-					.font_weight(FontWeight::SEMIBOLD)
-					.py(px(5.))
-					.flex_1()
-					.selectable(true),
-			)
-			.when_some(slot, |v, slot| v.child(note(format!("A{slot}")))),
-	);
+	let observations = use_context::<Observations>();
+	let mut reader = header(key, name, slot);
 	let Some(root) = item.codex_thread_id.clone() else {
 		return reader;
 	};
 	if let Some(child) = native {
-		reader = reader.child(note(super::graph::child_detail(child)).selectable(true));
+		let agent = child.clone();
+		reader = reader
+			.child(dynamic(move || {
+				let (title, phase) = observations?.0.with(|map| {
+					super::relations::data::reviews::assignment(&agent, map.get(&agent.thread_id)?)
+				})?;
+				Some(note(format!("{title} ({phase})")).selectable(true))
+			}))
+			.child(note(super::graph::child_detail(child)).selectable(true));
 	}
 	let thread = native.map_or_else(|| root.clone(), |n| n.thread_id.clone());
 	let Ok(owner) = EntityId::new(&work) else {
 		return reader;
 	};
-	let observations = use_context::<Observations>();
 	let session = source(client);
 	let binding = owner.clone();
 	let board = resource(

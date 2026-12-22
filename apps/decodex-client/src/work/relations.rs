@@ -52,7 +52,7 @@ pub(super) struct Edge {
 	pub(super) in_progress: bool,
 	pub(super) label: String,
 	pub(super) detail: String,
-	pub(super) source: Option<std::rc::Rc<str>>,
+	pub(super) source: Option<std::rc::Rc<super::graph::EventSource>>,
 }
 impl Edge {
 	fn executing(&self, target: &Node, connected: bool) -> bool {

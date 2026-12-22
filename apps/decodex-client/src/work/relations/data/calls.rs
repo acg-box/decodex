@@ -4,7 +4,7 @@ use decodex_protocol::AgentCollaborationDto;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 use super::{Edge, Kind, Row};
-use crate::work::graph::{child_detail, creation_label, message_note};
+use crate::work::graph::{EventSource, LatestReply, child_detail, creation_label, message_note};
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Call {
@@ -90,14 +90,20 @@ pub(super) fn connect(rows: &[Row], edges: &mut Vec<Edge>) {
 			let (from, to) = if kind == Kind::Returned { (child, sender) } else { (sender, child) };
 			let mut edge = Edge::new(&from.key, &to.key, kind, label, &call.detail(kind, child));
 			edge.id = format!("call:{key}");
-			let source: Rc<str> = format!(
+			let source = format!(
 				"Event  {}\nTurn  {}\nSource item  {}",
 				Call::event(c),
 				call.turn,
 				call.item
-			)
-			.into();
-			edge.source = Some(source.clone());
+			);
+			let latest = if sender.native.is_none()
+				&& child.native.as_ref().is_some_and(|a| a.parent_thread_id == c.sender_thread_id)
+			{
+				LatestReply::for_event(&sender.work, &call.turn, &call.item, c)
+			} else {
+				None
+			};
+			edge.source = Some(Rc::new(EventSource { text: source.clone(), latest }));
 			edge.in_progress = matches!(c.status.as_str(), "running" | "inProgress");
 			edges.push(edge);
 			if let Some(result) = c
@@ -114,7 +120,10 @@ pub(super) fn connect(rows: &[Row], edges: &mut Vec<Edge>) {
 					label,
 					&format!("{}\n\nThis reply may belong to an earlier turn.", result.message),
 				);
-				reply.source = Some(format!("{source}\nObserved state  {}", result.status).into());
+				reply.source = Some(Rc::new(EventSource {
+					text: format!("{source}\nObserved state  {}", result.status),
+					latest: None,
+				}));
 				reply.id = format!("reply:{key}");
 				edges.push(reply);
 			}

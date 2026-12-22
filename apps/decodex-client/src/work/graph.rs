@@ -29,13 +29,76 @@ pub(crate) async fn native_descendants(
 	Ok((list, true))
 }
 
-/// A creation event records resolved settings. A collaboration request can only
-/// describe what the caller asked for. Neither is the child's current configuration.
+// Native activity links identify a child, not its exact response. A read returns
+// the most recent public reply from the verified child without resuming the thread.
+#[derive(Clone, PartialEq)]
+pub(super) struct LatestReply {
+	pub(super) work: String,
+	pub(super) source: (String, WireText, WireText),
+}
+
+impl LatestReply {
+	pub(super) fn for_event(
+		work: &str,
+		turn: &str,
+		item: &str,
+		call: &decodex_protocol::AgentCollaborationDto,
+	) -> Option<Self> {
+		if call.tool != "subAgentActivity/completed" || call.receiver_thread_ids.len() != 1 {
+			return None;
+		}
+		Some(Self {
+			work: work.to_string(),
+			source: (
+				call.sender_thread_id.clone(),
+				WireText::new(turn).ok()?,
+				WireText::new(item).ok()?,
+			),
+		})
+	}
+
+	pub(super) fn disclosure(
+		self,
+		client: crate::Client,
+		open: nsh_core::prelude::Signal<bool>,
+	) -> nsh_core::prelude::View {
+		use nsh_core::prelude::{ParentElement, Styled, px, view, when};
+		view()
+			.gap(px(5.))
+			.child(super::actions().child(super::action(
+				move || if open.get() { "Hide latest reply" } else { "Show latest reply" },
+				move || open.update(|v| *v = !*v),
+			)))
+			.child(when(
+				move || open.get(),
+				move || {
+					view()
+						.gap(px(4.))
+						.child(super::note("This reply can come from a different turn."))
+						.child(crate::timeline::read_output(
+							client,
+							Some(self.work.clone()),
+							self.source.clone(),
+							true,
+						))
+				},
+			))
+	}
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct EventSource {
+	pub(super) text: String,
+	pub(super) latest: Option<LatestReply>,
+}
+
 pub(crate) fn message_note(call: &decodex_protocol::AgentCollaborationDto) -> Option<&'static str> {
 	(call.tool == "subAgentActivity/interacted" && call.prompt.is_empty())
 		.then_some("Codex did not include the message text in this event.")
 }
 
+/// A creation event records resolved settings. A collaboration request can only
+/// describe what the caller asked for. Neither is the child's current configuration.
 pub(crate) fn creation_label(call: &decodex_protocol::AgentCollaborationDto) -> Option<String> {
 	if call.model.is_none() && call.reasoning_effort.is_none() {
 		return None;

@@ -368,7 +368,7 @@ fn tool_detail(
 					.gap(px(8.))
 					.when(!detail.is_empty(), |body| body.child(output(detail.clone())))
 					.when_some(source.clone(), |body, source| {
-						body.child(read_output(client, source.clone(), markdown)).when_some(
+						body.child(read_output(client, None, source.clone(), markdown)).when_some(
 							metadata.clone(),
 							|body, data| {
 								body.child(details::references(client, source, &data, &recipients))
@@ -415,8 +415,9 @@ fn detail_source(item: &Item) -> Option<(String, WireText, WireText)> {
 	Some((turn.thread.clone(), WireText::new(&turn.turn).ok()?, WireText::new(id).ok()?))
 }
 
-fn read_output(
+pub(crate) fn read_output(
 	client: Client,
+	owner: Option<String>,
 	(thread, turn, item): (String, WireText, WireText),
 	markdown: bool,
 ) -> AnyElement {
@@ -424,7 +425,7 @@ fn read_output(
 	// The disclosure owns this read. Closing it or recycling the cell disposes the subscription.
 	let cursors = signal(Vec::<AgentActivityDetailCursor>::new());
 	let binding = computed(move || {
-		let work = client.selected.get()?;
+		let work = owner.clone().or_else(|| client.selected.get())?;
 		let snapshot = client.snapshot.get()?;
 		let active = snapshot.work_items.iter().find(|w| w.id == work)?;
 		if !client.connected.get() || active.codex_thread_id.as_ref() != Some(&thread) {

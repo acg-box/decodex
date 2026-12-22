@@ -372,6 +372,11 @@ fn native_calls(client: Client, open: Signal<BTreeSet<(String, String, String)>>
 		let key = (call.sender_thread_id.clone(), turn.to_owned(), item.to_owned());
 		let read = key.clone();
 		let show = computed(move || open.with(|keys| keys.contains(&read)));
+		let reply = client
+			.selected
+			.get_untracked()
+			.and_then(|id| super::graph::LatestReply::for_event(&id, turn, item, call));
+		let expanded = signal(false);
 		let label = super::relations::data::native_label(call).to_owned();
 		let value = call.clone();
 		list = list
@@ -396,6 +401,9 @@ fn native_calls(client: Client, open: Signal<BTreeSet<(String, String, String)>>
 							&value.sender_thread_id,
 							&value.receiver_thread_ids,
 						))
+						.when_some(reply.clone(), |v, source| {
+							v.child(source.disclosure(client, expanded))
+						})
 						.child(note(super::relations::data::native_source(&value)).selectable(true))
 						.when_some(super::message_note(&value), |v, text| {
 							v.child(note(text).selectable(true))
