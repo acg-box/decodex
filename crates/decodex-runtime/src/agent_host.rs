@@ -2458,57 +2458,19 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		match action {
-			AgentActionDto::ScheduleWake { agent_id, wake } => {
-				self.store.schedule_agent_wake(agent_id.as_str().into(), key, wake).await.map_err(
-					|_| {
-						AgentHostError::Rejected(
-							"Could not save the duty. Select an existing Agent and a future time.",
-						)
-					},
-				)?;
-
-				Ok(agent_id.as_str().into())
-			},
-			AgentActionDto::CancelWake { agent_id, wake_id } => {
-				self.store
-					.cancel_agent_wake(agent_id.as_str().into(), key, wake_id.as_str().into())
+			AgentActionDto::ManageAssistant { agent_id, command } => {
+				let (_, coordinator, _) =
+					active.as_mut().ok_or("Connect the Assistant before creating an Agent.")?;
+				coordinator
+					.manage_assistant(agent_id.as_str(), &key, command, true)
 					.await
 					.map_err(|_| {
-						AgentHostError::Rejected("Could not cancel the scheduled duty.")
+						AgentHostError::Rejected(
+							"Could not create an Agent. Check the current Assistant and delegation.",
+						)
 					})?;
 
 				Ok(agent_id.as_str().into())
-			},
-			AgentActionDto::ManageAssistant { agent_id, command } => {
-				if let Some((_, coordinator, _)) = active.as_mut() {
-					coordinator.manage_assistant(agent_id.as_str(),&key,command,true).await.map_err(|_|AgentHostError::Rejected("Assistant settings or command could not be saved. Refresh current state and check the selected scopes."))?;
-				} else {
-					self.store
-						.apply_assistant_command(agent_id.as_str().into(), key, command, true)
-						.await
-						.map_err(|_| {
-							AgentHostError::Rejected(
-								"Connect the Assistant before creating an Agent; check settings and selected scopes.",
-							)
-						})?;
-				}
-
-				Ok(agent_id.as_str().into())
-			},
-			AgentActionDto::SetReviewDetails { settings_id, expected_revision, review_details } => {
-				if settings_id.as_str() != "guardian-global" {
-					return Err("Invalid global settings identity".into());
-				}
-
-				self.store.set_review_details(expected_revision, review_details).await.map_err(
-					|_| {
-						AgentHostError::Rejected(
-							"Review record settings changed. Refresh before saving.",
-						)
-					},
-				)?;
-
-				Ok("guardian-global".into())
 			},
 			AgentActionDto::ManageWork { agent_id, command } => {
 				if self
@@ -2640,12 +2602,12 @@ impl AgentHost {
 			AgentActionDto::CreateAssistant { .. }
 			| AgentActionDto::AddProject { .. }
 			| AgentActionDto::SetProjectLead { .. }
-			| AgentActionDto::DiscardEmptyWork { .. } =>
-				Err("Change local records through the local service.".into()),
-			action @ (AgentActionDto::ScheduleWake { .. }
+			| AgentActionDto::DiscardEmptyWork { .. }
+			| AgentActionDto::ScheduleWake { .. }
 			| AgentActionDto::CancelWake { .. }
-			| AgentActionDto::ManageAssistant { .. }
-			| AgentActionDto::SetReviewDetails { .. }
+			| AgentActionDto::SetReviewDetails { .. } =>
+				Err("Change local records through the local service.".into()),
+			action @ (AgentActionDto::ManageAssistant { .. }
 			| AgentActionDto::ManageWork { .. }) => self.handle_work_action(key, action, active).await,
 
 			action @ (AgentActionDto::GenerateSample { .. }

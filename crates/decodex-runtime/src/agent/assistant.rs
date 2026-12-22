@@ -98,15 +98,26 @@ impl AgentCoordinator {
 				payload:serde_json::json!({"source":"assistant","delegatedBy":owner,"authorityEventId":authority_event_id,"text":instructions,"creation":command,"options":{"execution":{"model":self.config.model,"reasoning_effort":self.config.worker_effort}}}).to_string(),
 			},project_id.clone()).await?;
 		} else {
-			if let AssistantCommand::Configure { settings } = &command
-				&& let Some(connection) = &settings.ragflow
-			{
-				ragflow::validate(connection)?;
-			}
-
-			self.store.apply_assistant_command(owner.into(), key.into(), command, user).await?;
+			Self::save_assistant_command(&self.store, owner, key, command, user).await?;
 		}
 
+		Ok(())
+	}
+
+	/// Apply a journal change through the same validation path for user and tool requests.
+	pub(crate) async fn save_assistant_command(
+		store: &decodex_database::SqliteStore,
+		owner: &str,
+		key: &str,
+		command: AssistantCommand,
+		user: bool,
+	) -> Result<(), AgentError> {
+		if let AssistantCommand::Configure { settings } = &command
+			&& let Some(connection) = &settings.ragflow
+		{
+			ragflow::validate(connection)?;
+		}
+		store.apply_assistant_command(owner.into(), key.into(), command, user).await?;
 		Ok(())
 	}
 
