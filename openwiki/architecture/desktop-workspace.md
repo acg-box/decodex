@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T17:50:49.257Z
+    at: 2026-12-22T18:00:52.355Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -71,6 +71,8 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-2c3d8796cca8357bf6d0be34
+    resource: repo://apps/decodex-client/src/work/exchanges.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-2abe084d20cbd637b45a6b3f
@@ -85,8 +87,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/camera.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
     resource: repo://apps/decodex-client/src/work/relations/controls.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-966c6f45ebfd665507e5d3e7
     resource: repo://apps/decodex-client/src/work/relations/links.rs
+  - id: openwiki-source-5d44ed29e7888587b4195dfe
+    resource: repo://apps/decodex-client/src/work/relations/routing.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-b4ed5751d63cafcaf979a896
@@ -105,7 +111,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T17:50:49.257Z" }
+generated: { by: "codex", at: "2026-12-22T18:00:52.355Z" }
 ---
 
 # Desktop workspace and native glass
@@ -116,7 +122,9 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 Use Assistant for personal work. Search, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
 
-The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Use **Show latest reply** on a completion to read the answer separately from a sent message. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
+The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. **No exchanges yet** means the panel has no discussion or request to show. Assigned tasks can still appear in **Work in progress**. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Use **Show latest reply** on a completion to read the answer separately from a sent message. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
+
+Select a dependency to see which task must finish first. The connection runs from the prerequisite to the task that depends on it. For example, if A5 depends on A4, A4 must finish before A5 can start.
 
 Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
 

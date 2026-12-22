@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T17:50:49.257Z
+    at: 2026-12-22T18:00:52.355Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -123,7 +123,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-22T17:50:49.257Z" }
+generated: { by: "codex", at: "2026-12-22T18:00:52.355Z" }
 ---
 
 # Conversation presentation and motion
@@ -158,7 +158,7 @@ When the service confirms a new native context for the same Assistant, the reade
 
 ## Find in retained history
 
-Use **Find in conversation** to step through matches. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation. The rail highlights visible exchanges and shows a 320-point preview on hover. **Jump to latest message** returns to the end. Three moving dots indicate an active turn.
+Use **Find in conversation** to step through matches. Search can combine loaded activity and native message pages. When a native page is unavailable, the result stays incomplete. Load earlier records to inspect more of the conversation. The rail highlights visible exchanges and shows a 320-point preview on hover. **Jump to latest message** returns to the end. The reading area makes room for the button only while it is visible. Three moving dots indicate an active turn.
 
 ## Side chat tabs
 

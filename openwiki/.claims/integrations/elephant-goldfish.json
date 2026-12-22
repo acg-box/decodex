@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fb975baf95c412aa9bc891f19ab0a0ab2abb2ebc8cff5e10f00ed4e4ae4ad1b0",
+  "pageVersion": "sha256:6e5bd167f1c7edf92689d5458f5af58fc7170532df1364a8c7d8f0cb971bfa19",
   "claims": [
     {
       "id": "claim_95da7355536d42fb9ba017dae9558113",
@@ -51,7 +51,7 @@
       "statement": "Component requests run outside the UI thread and ignore repeats while busy. An error keeps the last successful observation until the user checks again.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings.rs#L878-L910",
+          "resource": "repo://apps/decodex-client/src/settings.rs#L875-L907",
           "version": "repo-lines-v1:sha256:4325afca80b7f5891035bbef12f3f5e14d46b2df73c6df27ddf253a3a7a44070:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2ZDRjNzk5N2M0YzAzYzhiYjg5YWEyOWE3Y2UyMjE4ZmM4M2FmYmIwYjhlYmJlODU5MmVkNDQwZDM0MjhiYTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3YTliNWU5MDE5YzhkYjg3ODNlYzljM2ZlYmIwYTJjOTg2MmY2MWEwNWMzMDhmZTg5NWU0YTliZWQwM2VkYjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1MmUzZWFkMjQzZTEzNzJhZjViZjkwYTBjMGQ2ZDViM2UyY2RhNzEzZjI1NDU4MmVkNjY5MmM5ZDVjZGRjNDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiZjI3YzYzN2Y1NDJiZWRjMjk4YTQ2OGJiNzZlYmMxYTUzZWEyOTU3MDE2ZmZkODUxOTkyZmEzY2E4MWY4ZjEifQ"
         },
         {
@@ -111,8 +111,8 @@
           "version": "repo-lines-v1:sha256:f344142167c633e6b8892e049923c84ef6e4e5f0a93b28e8634b0f124a424ac6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc2YThhZWM5MTkyNDk5OWZkYjU2MGIwZjUwNzlkYTE5NWQ2MGQwNTdiZmFjZDk4OGZhOTkwOTc4ODIwMDNlODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiYjVkMGNhNTk3YjI1MmVlM2NmMjg0OGM5OGY0NWRiNDNmY2M2NjdiZjRmY2QwZGFmMmJhZGY4ZjczZGVhYWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/work/relations/data.rs#L323-L389",
-          "version": "repo-lines-v1:sha256:e8aa118495e13528cd79870843405d1ff6d05b7886406515cd1c19f913fb8f08:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NmJjMzcxMmRlMGViMTllZjgxN2FjODBhZGZiOWJlZWIxZTVkMDhmYTRhZjA1NmY2NTgxZTQwYzMzNWU5N2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0ZTZhYTcyMWY1N2NlYThmODFmYjY4NzRkMWI3MzYxZDkyMDU3ZDU3Y2YzMWNkMzJlN2E1YjFhMjM1Mjk0MzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmMDAzNTY2YmQ0NmU5NzUyMTE2YWRlNmE0MGE3MGE1MDc3YjJlMGEzY2U3Mjc5ODdmMTgzNmZkYmI2YWI4NjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NzFmYTE5YmY5YzZkYWQ2Yjg1YTQzYTNjN2JjNzRmMWZiMmY5MDkxNjZiYjU5ODhhZmZmYmEwNmU1ZmZiMWQifQ"
+          "resource": "repo://apps/decodex-client/src/work/relations/data.rs#L323-L392",
+          "version": "repo-lines-v1:sha256:7788eb61d02aeaa3410b69367d44d724f26d5ca94d7f83578eaa1e35515dadab:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NmJjMzcxMmRlMGViMTllZjgxN2FjODBhZGZiOWJlZWIxZTVkMDhmYTRhZjA1NmY2NTgxZTQwYzMzNWU5N2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0ZTZhYTcyMWY1N2NlYThmODFmYjY4NzRkMWI3MzYxZDkyMDU3ZDU3Y2YzMWNkMzJlN2E1YjFhMjM1Mjk0MzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmMDAzNTY2YmQ0NmU5NzUyMTE2YWRlNmE0MGE3MGE1MDc3YjJlMGEzY2U3Mjc5ODdmMTgzNmZkYmI2YWI4NjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NzFmYTE5YmY5YzZkYWQ2Yjg1YTQzYTNjN2JjNzRmMWZiMmY5MDkxNjZiYjU5ODhhZmZmYmEwNmU1ZmZiMWQifQ"
         }
       ]
     },
@@ -173,6 +173,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T09:51:36.151Z"
+    "at": "2026-12-22T18:00:52.355Z"
   }
 }

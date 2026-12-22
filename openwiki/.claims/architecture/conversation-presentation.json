@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:36a367c5ce2042d774bf9a2479ab14371f6fb4554dc6d53123b542386a515d1e",
+  "pageVersion": "sha256:77b2d2a74675e8cf54296f22f971577fbbe4e7a35144bd2dc3f0793bc8fc833b",
   "claims": [
     {
       "id": "claim_36b9a49ffa87416e8add8befc7d10efe",
@@ -439,12 +439,12 @@
       "statement": "The history rail marks visible exchanges, previews a selected question at 320 points and provides a jump to the latest message with a busy indicator.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L177-L276",
+          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L179-L278",
           "version": "repo-lines-v1:sha256:c218c8455c22d9ed823c4d243d2337c0877840d2be04f94d896d98da6a68b574:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1YWRiMTc5NDMzMjllMjdhNGM4MmMxMTAyY2ZjOGEyOTRmZDgyNTM5NDdkZmZiMGQ4NDAwYmZhYjJjNGI5NmZlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5MDAxNzEzZWNkNDRiMGM5MWIzMjAzMGU4MDYyNDVhNjYwNGYzYTlhMmZjMjFiODQ4Yzc3ZWQ2MTVhZThjNmMxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1NTg3ZDFmYjExOTA2NWU1YmFhODI0ZWY3ZjE2ZjY2MjMwMmRjMDhjZjUyOTNmZWNhYmVlZmIzZGI2MGZmMzk4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5MjI4NDVjNDNiOThjZGYxYTY3MjUwMTdjZmRlNmY4YTkwMGVmOTE5NDlkZThmZDIxNmIwODI4YWM5Y2QyMmExIn0"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L24-L137",
-          "version": "repo-lines-v1:sha256:f6e98518a3477b14d3842e07e445c093850368e1aac8b42d72897e9147a565fd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjZGE5YmRkNzNmM2JkNGQxYTU0ZmUzOTczNWY4MTZhZmU1ODg4YWZkZTAwZmFiZTBlYzU1YzQ1MmU4MzBiNDU5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4YTk2MzBmNWEwODRhNGZiODAwZDM3OTY4NWI1YzgzOTA2ZTZlZDYzYTRkYWUyMjBkMjFhNjE4MDM1YTA5YWIyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmOGMxNDEyZTcyNDI5NmI5ODA5NmVlODgxYmVhZmNlY2E1MzM0MWZiMzQ3YTBlOTk5YzVlZTA3YmFjYjMzOGE2In0"
+          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L24-L139",
+          "version": "repo-lines-v1:sha256:628ba8d33a1f5c442faf50ddbfdc80c3c51c9359e78775b4ef6f0252efc42db1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjZGE5YmRkNzNmM2JkNGQxYTU0ZmUzOTczNWY4MTZhZmU1ODg4YWZkZTAwZmFiZTBlYzU1YzQ1MmU4MzBiNDU5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4YTk2MzBmNWEwODRhNGZiODAwZDM3OTY4NWI1YzgzOTA2ZTZlZDYzYTRkYWUyMjBkMjFhNjE4MDM1YTA5YWIyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmOGMxNDEyZTcyNDI5NmI5ODA5NmVlODgxYmVhZmNlY2E1MzM0MWZiMzQ3YTBlOTk5YzVlZTA3YmFjYjMzOGE2In0"
         }
       ]
     },
@@ -670,7 +670,7 @@
     },
     {
       "id": "claim_93a6253a27084f219b504abbfaa6b275",
-      "statement": "A jump into a nested command expands its enclosing groups and positions the measured item with clearance for the jump to the latest message.",
+      "statement": "A jump into a nested command expands its enclosing groups and positions the measured item. The latest-message button takes space only while it is visible.",
       "evidence": [
         {
           "resource": "repo://apps/decodex-client/src/timeline/find.rs#L105-L156",
@@ -681,8 +681,12 @@
           "version": "repo-lines-v1:sha256:a15e05ae4323013ecd88950c42a7449790c10108d0eb047df1c2f2a9937c1899:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYmU5OGQ4YjkwZjRlMDI3ZTEwZDQxMDMzMjJmNWViNTJlOTFjZGI0MWM5Yzk4OTBlNjU1MmVkZWJiODU5ZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5YjYyOGI4OWVjYzRlOWUyMzMyMTdmMWE5OTkxMmRlMWJlNjQ5ODMzNjgxNGE5MDM2MTU5ODc2YTYwZTE5NGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4NjA4NzZmZWMxODc0OTYwNTVjZjRlYzBlYTIxYjZjNGUwYTIxMDc5NWRhYWNiOWZmODdhZTkzYjI5NGE1ZDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0MWM4ZTRiMjFlNWUyNWJmODgxMTQzOTMwYmZiNzllNjg0MTBhZGNmNzkwYjkwMmI0MTk1MTM4NzY4OTljMjUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L61-L99",
-          "version": "repo-lines-v1:sha256:5ab9f67f3483e0c8e11b6d6d84bbaef725986d74e82b6c9502c6a52121d71c49:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNmRmZjRlM2M1MmY2ZjkyNjc3MjI3YTkyMGI5M2ZhMzBhZDE2MWQwMDNhYzBmMzkxMDczNGI3MGJiN2ZhMmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiYmVlODZlYjhiNDliNjRlM2NmOWRmMmEyZjA3Y2NhMGE2YTE0ZjE4YmM1ZDE0NTlhYjQzNjAyZjNhYzc1MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwNjM1MGI4OGE1ODgwNGMzMDVlOWNkZWRjY2FjMGMxYzM4MzIyN2FmMTRhM2E1NDE1OTUwZTFhYmY1MjZkYzYifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L290-L331",
+          "version": "repo-lines-v1:sha256:5bea96da2ad40c1679b26adb19787fd1acce512dee055e80750235eea1222d3e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmZDZhM2I2Mzk3NTM3ZWQ3ZmM3MTMyOWIwNDUyNjg5MzMyY2ViZTMyOWFlMmJkN2IxN2UwNWYzZTlmMjFjZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkMzhiZGM1YmVkYmQ1NWEzYjk2YTM0OWI3YWM5ZjU2ZDI3MDg5YmNmMmIzODMzOGE5N2Q1MzQyZjQ3YTA1MGIifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/timeline/rail.rs#L63-L114",
+          "version": "repo-lines-v1:sha256:52b7684136e331bba88b24bd4d60207d979dd5b003a46e0ef5b84948c79be355:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNDRjODU4NmFhNjI1NWE4NzRkOWI5YmU5MTdkYzRlMTE4MWQ4ZjVjYjMzMjBlNmQyZTc1MDQ2OTI0NWViZGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxZmY4NWU3Mjc5MTlhZWI1ODJlNmIzNmRiMGQxNjExZTMyZjdjY2RiZmEwMDNjNGI4YzRlZWQzMDEzODUxYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFjOGEwZjEyZTYzYjcwZDg5ODFmMTRjY2I1MGQxZTQ0NWI2ZDQzNGI5NzJmYzVjZjNiOTc2ZTZmY2E1MWM2ODgifQ"
         }
       ]
     },
@@ -711,6 +715,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T17:50:49.257Z"
+    "at": "2026-12-22T18:00:52.355Z"
   }
 }
