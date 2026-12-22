@@ -5,6 +5,7 @@ mod details;
 mod options;
 pub(crate) mod suggestions;
 mod typeahead;
+pub(crate) use typeahead::after_submit;
 mod usage;
 pub(crate) mod voice;
 mod welcome;

@@ -141,7 +141,7 @@ impl Client {
 			if matches!(input.action, Action::Steer { .. }) {
 				draft.execution = Default::default();
 			}
-			draft
+			(draft, self.composer.selection())
 		});
 		let content = preview(&input);
 		self.receipts.with(|entries| {
@@ -171,8 +171,8 @@ impl Client {
 						self.take_receipt(key.as_str());
 						return;
 					}
-					if let Some(editor) = editor {
-						self.consume_editor(&origin, &input.text, &editor);
+					if let Some((editor, selection)) = editor {
+						self.consume_editor(&origin, &input.text, &editor, selection);
 					}
 					let input = Rc::new(input);
 					self.book.messages.update(|messages| {
@@ -189,18 +189,26 @@ impl Client {
 		});
 	}
 
-	fn consume_editor(self, origin: &Location, sent: &str, options: &composer::Draft) {
+	fn consume_editor(
+		self,
+		origin: &Location,
+		sent: &str,
+		options: &composer::Draft,
+		selection: nsh_core::prelude::Selection,
+	) {
 		self.composer.consume(origin.work.clone(), origin.project.clone(), options);
 		if &self.location() == origin {
-			if self.draft.with_untracked(|draft| draft == sent) {
-				self.draft.set(String::new());
-			}
+			let next =
+				self.draft.with_untracked(|draft| composer::after_submit(sent, draft, selection));
+			self.draft.set(next);
 		} else {
 			let text = self.navigation.with(|nav| {
-				if nav.drafts.get(origin).is_some_and(|text| text == sent) {
-					nav.drafts.remove(origin);
+				let Some(value) = nav.drafts.remove(origin) else { return String::new() };
+				let next = composer::after_submit(sent, &value, selection);
+				if !next.is_empty() {
+					nav.drafts.insert(origin.clone(), next.clone());
 				}
-				nav.drafts.get(origin).cloned().unwrap_or_default()
+				next
 			});
 			self.book.parked(self, origin.work.clone(), origin.project.clone(), text);
 			self.refresh_parked();
@@ -316,6 +324,20 @@ mod tests {
 			owner: Some(work),
 			thread_id: Some(WireText::new("thread-tides").unwrap()),
 		}
+	}
+
+	#[test]
+	fn another_editor_can_open_before_the_previous_message_is_saved() {
+		run(|client| {
+			let origin = client.location();
+			client.draft.set("First.Next draft.".into());
+			client.open("another".into());
+			client.draft.set("First.Keep this whole draft.".into());
+			client.consume_editor(&origin, "First.", &Default::default(), Default::default());
+			assert_eq!(client.draft.get(), "First.Keep this whole draft.");
+			client.new_chat(None);
+			assert_eq!(client.draft.get(), "Next draft.");
+		});
 	}
 
 	#[test]
