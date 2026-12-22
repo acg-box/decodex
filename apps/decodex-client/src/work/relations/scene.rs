@@ -52,6 +52,15 @@ pub(crate) enum Inspection {
 	},
 }
 impl Inspection {
+	/// A link can focus one endpoint, but only an inspected actor has a
+	/// separate row of interactive controls in place of the painted name.
+	pub(super) fn actor_key(&self) -> Option<&str> {
+		match self {
+			Self::Actor { key, .. } => Some(key),
+			_ => None,
+		}
+	}
+
 	pub fn key(&self) -> &str {
 		match self {
 			Self::Actor { key, .. } => key,

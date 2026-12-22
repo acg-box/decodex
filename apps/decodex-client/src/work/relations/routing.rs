@@ -1061,6 +1061,11 @@ mod tests {
 		assert!(line.contains(camera, x, y));
 		assert!(!line.contains(camera, x, y + 14.));
 		let picked = graph.inspect(line.base);
+		assert_eq!(picked.key(), line.base.to);
+		assert_eq!(picked.actor_key(), None, "a selected link must keep both painted names");
+		let actor =
+			Inspection::Actor { work: "parent".into(), key: line.base.to.clone(), native: None };
+		assert_eq!(actor.actor_key(), Some(actor.key()));
 		let Inspection::Connection { records, .. } = &picked else {
 			panic!("expected a selected connection")
 		};

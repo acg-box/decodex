@@ -124,8 +124,8 @@ fn foreground(stage: Stage) -> Painter {
 	let cam = stage.camera.get();
 	let mut p = Painter::new();
 	let graph = stage.picture.get().0;
-	let picked = stage.picked.get().key().to_owned();
-	let focus = stage.hover.get().unwrap_or_else(|| picked.clone());
+	let picked = stage.picked.get();
+	let focus = stage.hover.get().unwrap_or_else(|| picked.key().to_owned());
 	let density = pixel_ratio().max(1.);
 	let l = graph.layout.on_display(density);
 	let (w, h) = stage.viewport.get();
@@ -159,7 +159,7 @@ fn foreground(stage: Stage) -> Painter {
 			}
 			continue;
 		};
-		let selected = node.key == picked;
+		let selected = node.key == picked.key();
 		let hovered = node.key == focus;
 		let [a, b, c, d] = node.connection_bounds();
 		let center = (a + c) * scale / 2. + pan.0;
@@ -194,7 +194,9 @@ fn foreground(stage: Stage) -> Painter {
 		if !l.overview() {
 			p = counters(p, &row.brief, l, center, top);
 		}
-		if !selected && let Some([_, y, _, _]) = node.identity {
+		if picked.actor_key() != Some(node.key.as_str())
+			&& let Some([_, y, _, _]) = node.identity
+		{
 			let y = rect.y + y * scale + l.title_line() / 2.;
 			let captions = if l.activity_visible() {
 				lines(&node.assignment, l.caption_width(), l.activity_size())
@@ -546,7 +548,7 @@ pub(super) fn selection(stage: Stage) -> View {
 		.overflow_hidden()
 		.pointer_events(PointerEvents::BoxNone)
 		.child(dynamic(move || {
-			let super::Inspection::Actor { key, .. } = stage.picked.get() else {
+			let Some(key) = stage.picked.get().actor_key().map(str::to_owned) else {
 				return view();
 			};
 			let graph = stage.picture.get().0;

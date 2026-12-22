@@ -9,9 +9,9 @@ use decodex_protocol::{
 use nsh_core::{
 	RevealOptions, ScrollAlignment,
 	prelude::{
-		Element, FluentBuilder, Interactive, IntoElement, Memo, ParentElement, Signal, Styled,
-		View, computed, dynamic, each, effect, element_ref, on_key, provide_context, px, resource,
-		rgb, set_timeout, signal, text, untracked, use_context, view, when,
+		Accessible, Element, FluentBuilder, Interactive, IntoElement, Memo, ParentElement, Signal,
+		Styled, View, computed, dynamic, each, effect, element_ref, on_key, provide_context, px,
+		resource, rgb, set_timeout, signal, text, untracked, use_context, view, when,
 	},
 };
 
@@ -32,7 +32,17 @@ pub(in crate::timeline) fn show_context(hit: Reference) -> Option<View> {
 		return None;
 	}
 	let Direct(direct) = use_context()?;
-	Some(command("Show in conversation", move || direct.set(Some(hit.clone()))))
+	Some(navigation(
+		"Show in conversation",
+		"Read this step with the rest of its turn.",
+		move || direct.set(Some(hit.clone())),
+	))
+}
+
+fn navigation(label: &'static str, help: &'static str, action: impl Fn() + 'static) -> View {
+	command(label, action)
+		.accessibility_description(help)
+		.tooltip(view().px(px(8.)).py(px(6.)).child(text(help).text_size(px(12.))))
 }
 
 fn command(label: &'static str, action: impl Fn() + 'static) -> View {
@@ -259,14 +269,22 @@ impl Reader {
 								if locating.get() {
 									command("Cancel locating", move || locating.set(false))
 								} else {
-									command("Show in conversation", move || {
-										seen.set(HashSet::new());
-										failed.set(false);
-										locating.set(true);
-									})
+									navigation(
+										"Show in conversation",
+										"Jump to this item in the full conversation.",
+										move || {
+											seen.set(HashSet::new());
+											failed.set(false);
+											locating.set(true);
+										},
+									)
 								}
 							}))
-							.child(command("Return to conversation", move || self.close(client))),
+							.child(navigation(
+								"Return to conversation",
+								"Go back to your previous reading position.",
+								move || self.close(client),
+							)),
 					),
 			)
 	}
