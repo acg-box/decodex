@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -15,14 +15,18 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
     resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-7846d0d33dc64e48f7eae691
+    resource: repo://apps/decodex-client/src/work/overview/flow.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
     resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
     resource: repo://crates/decodex-core/src/assistant.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
@@ -75,7 +79,7 @@ sources:
     resource: repo://scripts/macos/verify_decodex_bundle_contracts.py
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Local database operations
@@ -102,7 +106,9 @@ Ordinary input resumes its original native context and recorded tool declaration
 
 Global Guardian stores the Review Details opt-in and private review records. Conversation permission settings have a separate owner. Private records are deduplicated by reviewer thread, turn and item. Records are bounded to 64 KiB and the newest 128; small snapshot previews and exact selected reads stay separate. These records do not grant execution authority or complete Work.
 
-Local clients and service must agree on exact protocol 4.34. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
+The Work map reads existing Work records and active inputs in one read transaction. A scoped page can omit links. If `more_links` is true, open the selected Work to inspect its inputs. The map uses schema 63 without an extra table or a stored graph.
+
+Local clients and service must agree on exact protocol 4.35. Publication-instance and command receipts preserve reconnect and idempotent recovery. Exact native bundle ABI checks remain a separate verification boundary. See [commands](commands-and-validation.md) and [the canonical contract](../decisions/project-agent-work.md).
 
 ## Authority and paths
 

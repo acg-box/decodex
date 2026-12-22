@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T17:50:49.257Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -39,6 +39,10 @@ sources:
     resource: repo://apps/decodex-client/src/work/exchanges.rs
   - id: openwiki-source-2abe084d20cbd637b45a6b3f
     resource: repo://apps/decodex-client/src/work/graph.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-18f223c7492649048835802f
@@ -147,7 +151,7 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -244,7 +248,7 @@ The reader orders native pages by update time and stops when it finds every requ
 
 Archive observations refresh in the background on a five-second interval. Only one refresh runs at a time within a native process generation; a changed set of bindings can request an earlier refresh. Work snapshots use confirmed observations without waiting for the native read. A new process starts with no inherited observations, and a late result from an earlier process cannot replace them. The service does not write a second archive flag into SQLite.
 
-The active snapshot supplies the work list and relationship graph. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
+The active snapshot supplies the conversation list and the Agents graph. The [Work map](desktop-workspace.md) reads saved goals and their required inputs separately, on demand. Every positively confirmed archived conversation is hidden, including root Agents. Filtering removes incident relationships, pending-event entries and context references from the view. Hidden conversation records leave the active Project view. Live children of a hidden parent remain visible as independent roots in this projection. Stored work and the original hierarchy remain intact. A later positive active observation restores visibility without an application restart.
 
 A confirmed archive ends local pending interactions. The service discards user input that never reached dispatch, cancels pending capacity retries, retires old questions and notices, and clears scheduled checks. It retains sent history, claimed delivery receipts and Work records. Native notifications, positive catalog observations and an archived resume rejection use the same cleanup. Restoring a conversation does not resend discarded input. The desktop removes the archived conversation from active navigation, hides retry controls and ends voice capture owned by that conversation. Archive preserves its saved draft.
 

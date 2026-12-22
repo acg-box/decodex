@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T18:06:00.684Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -69,22 +69,40 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/transition.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-158b4da4b910f6b084cab207
+    resource: repo://apps/decodex-client/src/work/drafts.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-e4a47fe3dc5e0a337002a867
+    resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
   - id: openwiki-source-2abe084d20cbd637b45a6b3f
     resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-8811e47b715d35f9ee4cea9d
     resource: repo://apps/decodex-client/src/work/inputs.rs
+  - id: openwiki-source-6164356d78f6413d105e67d0
+    resource: repo://apps/decodex-client/src/work/inputs/check.rs
+  - id: openwiki-source-985001fb00276d882feeb29a
+    resource: repo://apps/decodex-client/src/work/inputs/picker.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
-  - id: openwiki-source-9d80d5aa12f2762d95b52f59
-    resource: repo://apps/decodex-client/src/work/relations/camera.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-7846d0d33dc64e48f7eae691
+    resource: repo://apps/decodex-client/src/work/overview/flow.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-8a460625c5629bcdcf173026
+    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-6de6a0e6f206034e40aaa90f
+    resource: repo://apps/decodex-client/src/work/overview/tests.rs
   - id: openwiki-source-efd36d51d8ea105486b0b857
     resource: repo://apps/decodex-client/src/work/relations/controls.rs
   - id: openwiki-source-d3150ae619c8c781abd42785
@@ -97,6 +115,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-b4ed5751d63cafcaf979a896
     resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
+  - id: openwiki-source-d4e968c1024860db46d0974a
+    resource: repo://apps/decodex-client/src/work/review.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
@@ -111,7 +131,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T18:06:00.684Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Desktop workspace and native glass
@@ -120,15 +140,24 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 ## Information hierarchy
 
-Use Assistant for personal work. Search, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
+Use Assistant for personal work. Search, Assistant, Automations and Work stay above the scrolling directory, even before you save a goal. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
 
-The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. **No exchanges yet** means the panel has no discussion or request to show. Assigned tasks can still appear in **Work in progress**. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Use **Show latest reply** on a completion to read the answer separately from a sent message. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
+Press Command-B to open the right overview. Start with **Needs you**. Inspect a decision, an input check or a review that is due. Use **Waiting** to see what still needs an answer. **Ready** shows work that can proceed. **Agent activity** lists execution tasks independently of saved goals and exchanges.
+
+The Assistant view covers the local user's work. In a project, the overview follows the project. A child conversation uses its recorded manager or parent to find the scope. Other chats use their owner. In Work, the project filter sets the scope. Switching scope clears the selection and returns to the first page. A global view for the user does not grant the Assistant access to more evidence.
+
+Press Command-J to open the Dock. Choose a view.
+
+- **Work** shows required inputs in order. It groups parallel tasks and separates independent goals. A reference is available in the details and does not impose an order. A narrow map uses vertical space. Select a goal to inspect it in the right sidebar of a chat or below the map in Work.
+- **Agents** shows execution and communication. Select an Agent or a connection to inspect activity without moving the composer. Open **Collaboration** from the overview for requests and exchanges. **No exchanges yet** applies to this list. Use **Show latest reply** on a completion to read the answer separately from a sent message. Open the owning conversation to reply. See [Agent coordination](chief-coordination.md).
+
+The Dock initially shows Work when the scope contains saved goals or the Work page is open. A chat with no saved goals opens on Agents. The overview and Work map share one page. **Next** and **Previous** update both. Open **Work list** to search beyond the page.
 
 Select a dependency to see which task must finish first. The connection runs from the prerequisite to the task that depends on it. For example, if A5 depends on A4, A4 must finish before A5 can start.
 
 Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
 
-Command-J reopens the split Dock. The window keeps your zoom and manual placements. The **Work in progress** panel returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the hidden conversation controls.
+Command-J reopens the split Dock. The Agents graph keeps your zoom and manual placements. The task disclosure above the composer returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the covered controls and keep the composer accessible.
 
 ## Material and focus ownership
 
@@ -138,11 +167,11 @@ Settings opens above the retained workspace. Its centered panel has a maximum si
 
 ## Reading and input
 
-The main window has a minimum size of 480 by 360 points. Reserve a 40-point rail and a 360-point reading area. Allocate navigation first. Float Collaboration if it cannot fit. Keep the user's pinned preference when the window contracts.
+The main window has a minimum size of 480 by 360 points. Reserve a 40-point rail and a 360-point reading area. Allocate navigation first. Float the right overview if it cannot fit. Keep the user's pinned preference when the window contracts.
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
-The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Use its input diagram to review required inputs and references. The Agent graph shows execution relationships separately. To keep a result from a chat, choose **Save last response as Work** and check the goal and completion criteria before saving. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
+The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Choose **New Work…** to record a goal, an owner and completion criteria. To keep an answer from a chat, choose **Save last response as Work…**. From a goal, use **Add input…** for a prerequisite or a reference. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
 ## Retained presentation and drafts
 
@@ -154,7 +183,9 @@ Use the timeline for live output and saved history. Reveal new output progressiv
 
 Choose a local Markdown or text link to read it above the conversation. The reader accepts UTF-8 text up to 2 MiB. Select text to copy it. If the file is missing, restore it and choose **Try again**. Escape returns to the conversation. See [Open a local file](conversation-presentation.md#open-a-local-file).
 
-Keep the draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F.
+Work forms keep unfinished text in memory for the current service session, goal, requirements and form. Return to resume a decision or comparison. A successful receipt clears the submitted text only if it is unchanged. Check the evidence again before confirming. Switching service sessions or quitting the app ends this recovery.
+
+Keep the chat draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F.
 
 Choose **Settings → Agents → New conversations → Permissions** to change the starting permission for a blank chat or an idle Assistant with no native thread. The shield reflects the new setting immediately. A choice in the composer belongs to that draft, even before you type. The hint identifies it as a draft choice. Changing the default leaves that choice and active native conversations intact.
 

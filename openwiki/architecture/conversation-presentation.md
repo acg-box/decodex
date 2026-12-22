@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T18:12:18.558Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs

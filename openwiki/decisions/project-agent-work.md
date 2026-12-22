@@ -5,7 +5,7 @@ description: "Accepted architecture, shared English vocabulary, minimum Work and
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -19,6 +19,8 @@ sources:
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
     resource: repo://apps/decodex-client/src/service.rs
+  - id: openwiki-source-2048a7c98ac2a88b4366b88b
+    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-388832889562de53e30a3c5e
@@ -27,6 +29,12 @@ sources:
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
@@ -91,7 +99,7 @@ sources:
     resource: repo://database/src/works/tests.rs
   - id: openwiki-source-e66b948862932de268e5c57b
     resource: repo://database/src/works/tests/inputs.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Project, Agent and Work contract
@@ -293,7 +301,7 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.34 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.35 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 
@@ -316,6 +324,8 @@ Ordinary input retains its native context and tool set. A newer local tool revis
 A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Pause Work blocks new assignments and completion. Use native controls for actions, Goals and children that are already running. These limits are visible in the UI.
 
 ### Find Work from a fresh session
+
+In the right overview (Command-B), choose a goal that needs attention. Use the Dock (Command-J) to follow a required input from the source to the affected goal. A reference stays in the details. The two views share the local user's selection of all Work, a project or an owner. They include only links with both endpoints on the current page. If the map omits links, inspect the selected goal before acting. The Assistant still needs its own access to each header or item of evidence.
 
 Open Work or use Command-K to search by title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
 

@@ -5,7 +5,7 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T10:10:52.073Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -17,6 +17,18 @@ sources:
     resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
     resource: repo://apps/decodex-client/src/work/keep.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-8a460625c5629bcdcf173026
+    resource: repo://apps/decodex-client/src/work/overview/tasks.rs
+  - id: openwiki-source-6de6a0e6f206034e40aaa90f
+    resource: repo://apps/decodex-client/src/work/overview/tests.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
@@ -47,11 +59,11 @@ sources:
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
-  - id: openwiki-source-e66b948862932de268e5c57b
-    resource: repo://database/src/works/tests/inputs.rs
+  - id: openwiki-source-a62707ee597411e930158c97
+    resource: repo://database/src/works/tests/inputs/observations.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -100,6 +112,13 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 - Decodex reads local Codex Board posts for the relevant conversation tree. Codex owns the posts. A discussion can inform a decision. It cannot by itself complete Work or authorize an action.
 
 ## What the redesign should make easier
+
+Use two complementary views in the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy).
+
+- **The right overview answers “What needs me now?”** Show the pending question or the changed input where the user can act on it. Name the goal that is waiting. Keep active Agent tasks and their latest replies available independently of saved goals. A reply alone cannot establish that the goal is complete.
+- **The Dock answers “What depends on this?”** Start with the required inputs of saved Work. Leave references in the details so they cannot look like blockers. Let the user switch to Agents to inspect responsibility and execution. With no saved goals, a chat can open directly on Agents.
+
+Both views read the same scoped page on demand. They help the user follow a chain of work without requiring a team, a second copy of the conversation or a model call to open the view.
 
 **Decide where to focus.** Give the user one personal Assistant for an overview of authorized work. Distinguish decisions that need the user from waits for other people or data. Identify the account and project before the user acts. Preserve each account's access rules, including for summaries. Let the user open a direct chat without involving the Assistant.
 

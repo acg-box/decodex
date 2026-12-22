@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-b032e47ce96e8ebdaa9da888
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
@@ -65,6 +67,10 @@ sources:
     resource: repo://crates/decodex-components/src/ragflow_service.rs
   - id: openwiki-source-24182b11ff4140201a4ec1d9
     resource: repo://crates/decodex-core/src/config.rs
+  - id: openwiki-source-34bcccb1e50edcd6c9ca45c3
+    resource: repo://crates/decodex-core/src/work/map.rs
+  - id: openwiki-source-f7f97e67288b00b697ac053c
+    resource: repo://crates/decodex-core/src/work/overview.rs
   - id: openwiki-source-7b1ea099e84e7191515be6f9
     resource: repo://crates/decodex-protocol/src/agent_model_settings.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
@@ -197,7 +203,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Runtime Architecture
@@ -247,7 +253,9 @@ The accepted [Assistant lifecycle design](../decisions/assistant-lifecycle.md) k
 
 Project and Work are durable business records. A persistent Agent owns one current native conversation and can own several Works. Assistant and Project Lead select responsibilities of existing Agents. `work_read` and `work_manage` expose scoped evidence and atomic decisions. They do not create an execution engine. Native helpers use native spawn, messages, waits and continuation. Independent Agents exchange scoped Collaboration Requests through the existing inbox.
 
-The Work list returns scoped headers. Read evidence for one selected outcome in bounded pages. Each continuation must match the same digest. A local decision can be recorded when no Codex account is available. Work that requires a native operation still needs its verified owner.
+The desktop requests `GetWorkMap` when the right overview or Dock needs saved Work. The service reads a page and its active links in one SQLite transaction. It applies the user's choice of all Work, a project or an owner before pagination. A page contains up to 100 headers and 200 links. Both endpoints must be on that page. The `more_links` flag tells the client when the view omits a link. The client checks the scope, page and link identities before display.
+
+This user query does not change the Assistant's grants or add the map to the ordinary chat snapshot. The Work list returns scoped headers. Read evidence for one selected outcome in bounded pages. Each continuation must match the same digest. A local decision can be recorded when no Codex account is available. Work that requires a native operation still needs its verified owner.
 
 An accepted outcome binds its requirements and result. Link another outcome as a required input or a reference. A reference is informational. A required dependency must have current evidence before assignment or completion. Record a later observation against the accepted version. A correction can make a directly dependent decision require review. Keep the original acceptance and the new observation separate. See [Project, Agent and Work](../decisions/project-agent-work.md).
 
@@ -381,9 +389,9 @@ Production staging selects a separate official Release requirement. Release pinn
 
 ## Protocol and safety
 
-The development build requires SQLite schema 63, desktop draft format 12 and local protocol 4.34. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
+The development build requires SQLite schema 63, desktop draft format 12 and local protocol 4.35. Execution settings carry a single `service_tier`. A per-turn change requires explicit override intent. The application opens only the current schema. For an offline schema 62 store, the [database procedure](../operations/local-database.md) prepares and verifies a separate copy. The source and sign-in records stay intact.
 
-Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.34 carries Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
+Clients use same-UID local transport and exact protocol and artifact compatibility. Version 4.35 adds the local Work map query and carries Project, Agent, Work, Guardian, attached-branch and provider-recovery observations. A pending account profile can show saved activity while the daemon completes the first observation. Publication-instance receipts support reconnect and idempotent recovery. Normal product views exclude credentials. Revisions and stable command identities guard mutations. Read back an unknown outcome before deciding whether to retry.
 
 The current protocol lets the desktop request, inspect and cancel a pending shared Codex sign-in change. The service stores one pending request in the shared Codex directory and resumes it after a service restart. The request identifies the source and target accounts without storing credentials. The service waits for native app and CLI processes to stop, then applies the normal sign-in checks. If an attempt was already in progress when the service stopped, the service checks the current sign-in to resolve the attempt. [Account routing and recovery](../operations/accounts-and-routing.md)
 

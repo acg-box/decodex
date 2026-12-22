@@ -5,22 +5,30 @@ description: "Set up optional native components and use the original design, ind
 tags: ["components", "egm", "plugins", "review"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T18:00:52.355Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
   - id: openwiki-source-85be06543fe6608d138fce3b
     resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-2048a7c98ac2a88b4366b88b
+    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-1071c6747d038a87dcaa7704
     resource: repo://apps/decodex-client/src/startup/tests.rs
   - id: openwiki-source-bae864a5cc75b28cccb23c25
     resource: repo://apps/decodex-client/src/timeline/batches.rs
+  - id: openwiki-source-ebf3e73ff3bc2c3e321e6795
+    resource: repo://apps/decodex-client/src/work/context.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
-  - id: openwiki-source-d3150ae619c8c781abd42785
-    resource: repo://apps/decodex-client/src/work/relations/data.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
+  - id: openwiki-source-6a49e92963dfdd9773ae23eb
+    resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
   - id: openwiki-source-391187cccb682abbbe41cf12
     resource: repo://crates/decodex-components/src/archify.rs
   - id: openwiki-source-fac913afc0144f630680095f
@@ -37,7 +45,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Elephant–Goldfish and Archify
@@ -60,7 +68,7 @@ The coordinating Agent reads the original EGM resources, gives Goldfish the curr
 
 ## Follow a review in the workspace
 
-Use **⌘J** and the Collaboration panel to inspect the native reviewer, source conversation, exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
+Press Command-J and choose **Agents** to inspect the native reviewer and source conversation. For exchanges and returned findings, open **Collaboration** in the right overview (Command-B). A finished Subagent has ended its turn. The owner must still check the findings against the task.
 
 The adapter recognizes supported successful reads of installed EGM instructions, including a limited plain multi-file `cat` command. A launch, a failed read or a message containing the skill name cannot establish a review. The timeline keeps classified review activity out of ordinary command batches.
 

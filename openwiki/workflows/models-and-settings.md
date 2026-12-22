@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -51,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-86484951f673922b6bf72d8a
+    resource: repo://apps/decodex-client/src/work/overview/inspector.rs
   - id: openwiki-source-3c793186ffb048f2ac143ef8
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
@@ -143,7 +145,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Model selection and settings ownership
@@ -198,7 +200,7 @@ The Permissions menu shows each mode and its scope. Check the selected mode befo
 | App version and application updates | Settings > General > Updates |
 | Permissions and speed for new Agents | Settings > Agents |
 | Assistant speed access | Settings > Agents > Assistant |
-| Speed instruction for one new Subagent | Composer + > Subagent speed… or Collaboration > Subagent speed… |
+| Speed instruction for one new Subagent | Composer + > Subagent speed… or right overview > Collaboration > Subagent speed… |
 | Conversation model, Web search, memory, read status and Goal | Conversation settings |
 | Codex App Server and optional components | Settings > Components |
 
@@ -290,7 +292,7 @@ Native model metadata and configuration select V1 or V2 helper behavior. The sel
 
 An eligible native V2 `spawn_agent` call can select a service tier for the Subagent it creates. Omitting the tier lets the Subagent inherit its parent's tier. Native Codex validates the choice. The loopback fixture observes the explicit tier on one Subagent's request and the parent's tier on the root and a sibling without an explicit tier.
 
-From a conversation with an available composer, open **+ > Subagent speed…** in the composer or **Collaboration > Subagent speed…**. Choose **Add Standard instruction**, **Add Fast instruction** or **Add Ultrafast instruction**. Fast and Ultrafast are offered when the selected model supports them. The action adds editable text to your current draft for one new Subagent. Review the instruction, add the Subagent's task, and send when ready. Adding the instruction sends no message and does not change a running Subagent.
+From a conversation with an available composer, open **+ > Subagent speed…** in the composer or press Command-B and choose **Collaboration > Subagent speed…** in the overview. Choose **Add Standard instruction**, **Add Fast instruction** or **Add Ultrafast instruction**. Fast and Ultrafast are offered when the selected model supports them. The action adds editable text to your current draft for one new Subagent. Review the instruction, add the Subagent's task, and send when ready. Adding the instruction sends no message and does not change a running Subagent.
 
 To let the personal Assistant select a speed for eligible later conversation turns, [set up Assistant speed access](../decisions/assistant-lifecycle.md#delegate-conversation-speed).
 

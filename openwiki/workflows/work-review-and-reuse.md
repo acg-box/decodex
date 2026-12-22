@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -15,6 +15,10 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-5bbcc0170452662735337e0b
     resource: repo://apps/decodex-client/src/work/assessment.rs
+  - id: openwiki-source-158b4da4b910f6b084cab207
+    resource: repo://apps/decodex-client/src/work/drafts.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-e4a47fe3dc5e0a337002a867
     resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-f0b374235867dce696e3a5f4
@@ -29,6 +33,10 @@ sources:
     resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-5c6a67850ae4e9439aabbf3f
+    resource: repo://apps/decodex-client/src/work/overview.rs
+  - id: openwiki-source-23291ec1d6fd44bed7d670fd
+    resource: repo://apps/decodex-client/src/work/overview/flow/layout.rs
   - id: openwiki-source-d4e968c1024860db46d0974a
     resource: repo://apps/decodex-client/src/work/review.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
@@ -43,16 +51,26 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-50473e60e84bcfcf735ccfab
     resource: repo://database/src/works/tests/feedback.rs
+  - id: openwiki-source-e66b948862932de268e5c57b
+    resource: repo://database/src/works/tests/inputs.rs
   - id: openwiki-source-a62707ee597411e930158c97
     resource: repo://database/src/works/tests/inputs/observations.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Review and reuse Work
 
 Use Work when an answer needs a decision, evidence or a later check. For example, an event plan predicts that 80% of registered guests will attend. You can accept a well-supported forecast today and still need to check it after the event.
+
+## Start with a goal
+
+1. Open **Work** in the sidebar or press Command-K. Choose **New Work…**. To keep a goal in a project, select that project in Work before you create the goal.
+2. Check the owner. If two Agents have the same name, match the number with the Agents graph. In an empty profile, use **Set up Assistant**. You can enter the goal and completion criteria before setup.
+3. Choose **Save Work**. This creates a local record without starting a task. To capture a choice, open the goal and select **Add decision**. Enter the question and choose **Save question**.
+
+Press Command-B to see **Needs you**. Select the question, enter the decision and choose **Record answer**. To switch tasks before finishing, return to the same goal in this session. **Hide question** keeps unfinished text available through **Resume question**. Quitting the app or switching service sessions ends this recovery.
 
 ## Keep a response
 
@@ -65,7 +83,7 @@ A decision records a choice. It does not authorize a purchase, a message or anot
 
 ## Check an input before relying on it
 
-Open the dependent Work, such as the catering budget. Choose **Link Work…** and find the attendance forecast.
+Open the dependent Work, such as the catering budget. Choose **Add input…** and find the attendance forecast. Select it and choose the effect.
 
 | Choice | Effect |
 | --- | --- |
@@ -74,13 +92,15 @@ Open the dependent Work, such as the catering budget. Choose **Link Work…** an
 
 Open the input, select the current decision or accepted result, record why it applies and choose **Confirm input**. Check the source again if its requirements change. Previously authorized assignments can continue when all required inputs are ready. Removing a link retains the two Works and earlier checks.
 
-Use **Review inputs** to find affected outcomes. Open the [Agent graph](../architecture/desktop-workspace.md) with Command-J to see who exchanged information. **Show latest reply** can help you find a completed agent’s answer. A more recent reply can belong to another turn. Open the source before you rely on it. Only an explicit Work input links the outcomes.
+Select **Check inputs** in the Work status filter to find affected goals. Press Command-J and choose **Work** to follow a required input to its consumers. If the venue and the caterer both need the final attendance, check the recorded number for each one. Confirming the room capacity leaves the catering check open.
+
+Choose **Agents** in the same [Dock](../architecture/desktop-workspace.md#information-hierarchy) to see who exchanged information. **Show latest reply** can help you find an Agent's public answer. A more recent reply can belong to another turn. Open the source before you rely on it. Only an explicit Work input links the outcomes.
 
 ## Compare a result with later evidence
 
 On the accepted result, choose **Plan review…**. Enter an expected outcome and date. For example, compare checked-in attendees with registrations for the same event. A due review appears under **Review due** in Work. No Agent starts automatically. You can cancel a planned review without deleting the delivery.
 
-Choose **Compare outcome…** and record the observation date, finding and source. Only the user can record this feedback.
+Choose **Compare outcome…** and record the observation date, finding and source. If you leave the form, use **Resume comparison…** in the same session to recover the text. Check the choice before you select **Save comparison**. Only the user can record this feedback.
 
 | Observation | Choice |
 | --- | --- |

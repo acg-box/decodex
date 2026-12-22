@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T19:47:51.271Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -127,6 +127,10 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
+  - id: openwiki-source-e66b948862932de268e5c57b
+    resource: repo://database/src/works/tests/inputs.rs
+  - id: openwiki-source-a62707ee597411e930158c97
+    resource: repo://database/src/works/tests/inputs/observations.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
@@ -159,7 +163,7 @@ sources:
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T19:47:51.271Z" }
 ---
 
 # Commands and validation
@@ -421,6 +425,12 @@ cargo +stable nextest run --locked --workspace --all-targets --all-features --no
 The original architecture qualification passed workspace checking, strict lint for 13 packages, formatting and the schema56/89-table local database gate. The database suite executed 188 tests successfully. The native selected matrix executed 13 successfully, excluding 985. The transport/receipt selection executed 28 successfully, excluding 970. Focused UI/runtime checks passed 6; Python checks passed 40; CLI diagnostics passed 2. Selected tests had zero unmatched identities. These cohorts overlap.
 
 The original complete workspace run executed 2918 tests: 2916 passed, including one leaky pass, and two native audio ICE connection tests failed; 1154 were skipped. Preserve that failed receipt. The separate `native_media_followup` records a later current-main full run with 2918 passed, 1154 skipped and no leaky pass. Both media tests also passed 20 repetitions on current main and on the pre-change baseline, 40 executions per source with zero retries. Matching source and feature graphs plus historical firewall events support an external admission cause. Recovered lock and firewall history places the failures during locking; the known-allow package-only baseline passed in that interval. A new controlled lock or firewall-denial experiment was not run. Use the [native media timeout procedure](../integrations/subscription-voice.md#diagnose-native-media-ice-timeouts) before changing audio code or test deadlines.
+
+### Check the overview and Work map
+
+Use the [Mac workspace](../architecture/desktop-workspace.md#information-hierarchy) with a disposable profile. Create one decision and two goals that require the answer. Open the right overview and the Work map together. Supply the answer and confirm it for one goal. Check that only this goal becomes ready. Reopen the profile and verify that the other check is still outstanding. A goal with only a reference can proceed independently.
+
+The native socket test `installed_recap_public_socket_preserves_parent_and_exact_request_identity` also saves a completed answer. It compares the review list entry with the owner’s Work map and checks the Result against the exact native item. Use the [native regression runner](#attached-branch-native-regression-fixtures) with the selected runtime for this check. The socket test does not exercise the desktop controls.
 
 ### Native Project and nested Work follow-up
 
