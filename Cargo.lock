@@ -830,7 +830,6 @@ dependencies = [
  "nsh-platform-macos",
  "objc2",
  "objc2-app-kit",
- "objc2-audio-toolbox",
  "objc2-avf-audio",
  "objc2-core-audio-types",
  "objc2-foundation",
@@ -2432,7 +2431,6 @@ dependencies = [
  "bitflags 2.13.2",
  "block2",
  "objc2",
- "objc2-core-audio-types",
  "objc2-foundation",
 ]
 
