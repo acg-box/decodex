@@ -117,26 +117,12 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 						Content::Item { kind, text, activity, truncated, .. }
 							if !text.is_empty() || activity.is_some() =>
 						{
-							let label = match kind.as_str() {
-								"agentMessage" => "Subagent",
-								"userMessage" => "Input",
-								_ => kind,
-							};
-							result = result
-								.child(heading(label))
-								.when(!text.is_empty(), |v| {
-									if kind == "userMessage" {
-										v.child(body(text).selectable(true))
-									} else {
-										v.child(crate::timeline::response(text))
-									}
-								})
-								.when_some(activity.as_ref(), |v, a| {
-									v.child(
-										note(format!("{}\n{}", a.label, a.detail)).selectable(true),
-									)
-								})
-								.when(*truncated, |v| v.child(note("This item is incomplete.")));
+							result = result.child(transcript_item(
+								kind,
+								text,
+								activity.as_ref(),
+								*truncated,
+							));
 						},
 						Content::Speech { role, text, .. } =>
 							result = result.child(heading(role)).child(body(text).selectable(true)),
@@ -149,4 +135,45 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 				result.when(empty, |v| v.child(note("No text is available on this page.")))
 			})
 		}))
+}
+
+fn transcript_item(
+	kind: &str,
+	text: &str,
+	activity: Option<&decodex_protocol::AgentActivityDto>,
+	truncated: bool,
+) -> View {
+	let label = match kind {
+		"agentMessage" => "Subagent",
+		"userMessage" => "Input",
+		_ => activity.map(|a| a.label.trim()).filter(|s| !s.is_empty()).unwrap_or("Activity"),
+	};
+	view()
+		.gap(px(6.))
+		.child(
+			view()
+				.flex_row()
+				.gap(px(7.))
+				.items_start()
+				.child(heading(label).min_w_0().flex_1().selectable(true))
+				.when_some(activity.and_then(|a| a.duration_ms), |v, ms| {
+					v.child(note(crate::timeline::metrics::activity_elapsed(ms)).flex_none())
+				}),
+		)
+		.when(!text.is_empty(), |v| {
+			if kind == "userMessage" {
+				v.child(body(text).selectable(true))
+			} else {
+				v.child(crate::timeline::response(text))
+			}
+		})
+		.when_some(activity, |v, a| {
+			let detail = if a.label.trim() == label {
+				a.detail.clone()
+			} else {
+				format!("{}\n{}", a.label, a.detail)
+			};
+			v.when(!detail.trim().is_empty(), |v| v.child(note(detail.trim()).selectable(true)))
+		})
+		.when(truncated, |v| v.child(note("This item is incomplete.")))
 }

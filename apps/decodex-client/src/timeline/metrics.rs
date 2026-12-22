@@ -24,7 +24,7 @@ pub(crate) fn duration(ms: u64) -> String {
 	if ms == 0 { "0s".into() } else { activity_elapsed(ms) }
 }
 
-pub(super) fn activity_elapsed(ms: u64) -> String {
+pub(crate) fn activity_elapsed(ms: u64) -> String {
 	match ms {
 		0 => "<1ms".into(),
 		1..1_000 => format!("{ms}ms"),

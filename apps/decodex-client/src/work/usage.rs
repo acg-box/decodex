@@ -113,8 +113,8 @@ fn source_row(row: &UsageEvidenceSource) -> Text {
 	let more = if row.work_count > row.work_ids.len() as u64 { "…" } else { "" };
 	let receipt = row.event_id.map_or_else(|| "Not retained".to_owned(), |id| id.to_string());
 	note(format!(
-        "Agent: {}\nThread: {}\nTurn: {}\nWork: {work}{more}\nReceipt: {receipt}\nInput tokens: {}\nOutput tokens: {}\nDuration (ms): {}",
-        row.agent_id, row.thread_id, row.turn_id, count(row.input_tokens), count(row.output_tokens), count(row.duration_ms)
+        "Agent: {}\nThread: {}\nTurn: {}\nWork: {work}{more}\nReceipt: {receipt}\nInput tokens: {}\nOutput tokens: {}\nDuration: {}",
+        row.agent_id, row.thread_id, row.turn_id, count(row.input_tokens), count(row.output_tokens), elapsed(row.duration_ms)
     )).selectable(true)
 }
 
@@ -122,28 +122,36 @@ fn count(amount: Option<u64>) -> String {
 	amount.map_or_else(|| "Unknown".into(), |n| n.to_string())
 }
 
+fn elapsed(ms: Option<u64>) -> String {
+	ms.map_or_else(|| "Unknown".into(), crate::timeline::metrics::duration)
+}
+
 fn summary(totals: &UsageEvidenceTotals) -> String {
 	let tokens = (totals.token_turns > 0).then_some((totals.input_tokens, totals.output_tokens));
 	let duration = (totals.duration_turns > 0).then_some(totals.duration_ms);
 	format!(
-		"Recorded turns: {}\nShared turns: {}\nInput tokens: {}\nOutput tokens: {}\nTurns with token counts: {}\nDuration (ms): {}\nTurns with duration: {}",
+		"Recorded turns: {}\nShared turns: {}\nInput tokens: {}\nOutput tokens: {}\nTurns with token counts: {}\nDuration: {}\nTurns with duration: {}",
 		totals.turns,
 		totals.shared_turns,
 		count(tokens.map(|t| t.0)),
 		count(tokens.map(|t| t.1)),
 		totals.token_turns,
-		count(duration),
+		elapsed(duration),
 		totals.duration_turns
 	)
 }
 
 #[cfg(test)]
 mod tests {
-	use super::count;
+	use super::{count, elapsed};
 
 	#[test]
 	fn missing_usage_differs_from_measured_zero() {
 		assert_eq!(count(None), "Unknown");
 		assert_eq!(count(Some(0)), "0");
+		assert_eq!(elapsed(None), "Unknown");
+		assert_eq!(elapsed(Some(0)), "0s");
+		assert_eq!(elapsed(Some(32)), "32ms");
+		assert_eq!(elapsed(Some(96_000)), "1m 36s");
 	}
 }

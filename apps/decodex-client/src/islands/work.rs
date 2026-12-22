@@ -150,10 +150,10 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 			Some(m) if m.active_ms.is_some() => "Working",
 			_ => "Active",
 		};
-		let action = sample
-			.metrics
-			.and_then(|m| m.active_ms)
-			.map_or_else(|| action.into(), |ms| format!("{action} ({}s)", ms / 1000));
+		let action = sample.metrics.and_then(|m| m.active_ms).map_or_else(
+			|| action.into(),
+			|ms| format!("{action} ({})", crate::timeline::metrics::duration(ms)),
+		);
 		live.push((name, action));
 	}
 	let label = if partial { "Observed" } else { "Total" }.into();
