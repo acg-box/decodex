@@ -67,7 +67,7 @@ fn metadata(data: &AgentActivityDto) -> String {
 	fields.join("\n")
 }
 
-fn agents(client: Client, thread: &str, recipients: &[String]) -> View {
+pub(crate) fn agents(client: Client, thread: &str, recipients: &[String]) -> View {
 	let Some(owner) = client.selected.get_untracked() else { return view() };
 	let Some(roster) = use_context::<Roster>() else { return view() };
 	if !client.snapshot.with_untracked(|snapshot| {

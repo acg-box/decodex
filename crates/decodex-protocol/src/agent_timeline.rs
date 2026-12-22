@@ -535,9 +535,9 @@ pub struct AgentCollaborationDto {
 	pub reasoning_effort: Option<String>,
 	/// Target states returned by the native call.
 	pub results: Vec<AgentCollaborationResultDto>,
-	/// Native thread that made the call.
+	/// Calling thread, or the parent that recorded a child completion.
 	pub sender_thread_id: String,
-	/// Explicit native recipients of the call.
+	/// Target threads, or the child whose turn ended for a completion event.
 	pub receiver_thread_ids: Vec<String>,
 	/// Native collaboration tool name.
 	pub tool: String,

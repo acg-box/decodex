@@ -42,6 +42,17 @@ pub(in crate::work) fn native_label(call: &decodex_protocol::AgentCollaborationD
 	calls::Call::kind(call).1
 }
 
+pub(in crate::work) fn native_source(call: &decodex_protocol::AgentCollaborationDto) -> String {
+	let observer = &call.sender_thread_id;
+	let others = call.receiver_thread_ids.join(", ");
+	let participants = if calls::Call::kind(call).0 == Kind::Returned {
+		format!("Completed by  {others}\nReported to  {observer}")
+	} else {
+		format!("Sender  {observer}\nRecipients  {others}")
+	};
+	format!("Event  {}\n{participants}", calls::Call::event(call))
+}
+
 impl Brief {
 	// A fork can inherit entries from another owner. They remain readable in history,
 	// but cannot establish the current Agent’s role, task or collaboration events.
@@ -675,6 +686,7 @@ mod tests {
 			call("four", "wait", ""),
 			call("five", "subAgentActivity/completed", ""),
 			call("six", "subAgentActivity/interrupted", ""),
+			call("seven", "subAgentActivity/interacted", ""),
 		];
 		let data = project(
 			&s,
@@ -686,7 +698,15 @@ mod tests {
 			.iter()
 			.filter(|e| e.from.starts_with("native:") || e.to.starts_with("native:"))
 			.collect();
-		assert_eq!(edges.len(), 7);
+		assert_eq!(edges.len(), 8);
+		let Content::Item { collaboration: Some(completed), .. } =
+			call("five", "subAgentActivity/completed", "")
+		else {
+			unreachable!()
+		};
+		let source = super::native_source(&completed);
+		assert!(source.contains("Completed by  worker") && source.contains("Reported to  main"));
+		assert!(!source.contains("Sender") && !source.contains("(completed)"));
 		let spawn = edges.iter().find(|e| e.kind == Kind::Spawned).unwrap();
 		assert_eq!(spawn.label, "Started agent");
 		assert!(!spawn.detail.contains("subAgentActivity"));
@@ -699,7 +719,9 @@ mod tests {
 		for part in ["saved model", "creation model", "Verify counts.", "unknown"] {
 			assert!(spawn.detail.contains(part), "{}", spawn.detail);
 		}
-		assert_eq!(edges.iter().filter(|e| e.kind == Kind::Message).count(), 2);
+		assert_eq!(messages.len(), 3);
+		assert_eq!(messages[2].label, "Sent a message");
+		assert!(messages[2].detail.contains("did not include the message text"));
 		assert!(edges.iter().any(|e| e.kind == Kind::Control && e.label == "Interrupted"));
 		let returned: Vec<_> = edges.iter().filter(|e| e.kind == Kind::Returned).collect();
 		assert_eq!(returned.len(), 2);

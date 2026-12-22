@@ -22,7 +22,7 @@ mod usage;
 mod viewer;
 
 pub(crate) use exchanges::collaboration;
-pub(crate) use graph::{creation_label, native_descendants};
+pub(crate) use graph::{creation_label, message_note, native_descendants};
 pub(crate) use projects::add_project;
 
 use crate::motion::scroll;
@@ -117,6 +117,19 @@ pub(crate) struct Record {
 
 pub(crate) fn inspector(client: Client) -> View {
 	let picked = nsh_core::prelude::global::<Inspection>();
+	// New observations can replace the records without changing the selected link.
+	let pair = computed(move || {
+		picked.with(|inspection| match inspection {
+			Inspection::Connection { from, to, .. } =>
+				Some((from.min(to).clone(), from.max(to).clone())),
+			_ => None,
+		})
+	});
+	let show = signal(false);
+	nsh_core::prelude::effect(move || {
+		pair.get();
+		show.set(false);
+	});
 	view().flex_1().min_h_0().min_w_0().overflow_hidden().child(dynamic(move || {
 		let content = |title: String| {
 			view().flex_1().min_h_0().child(reference_header(title, Some(reset_inspector)))
@@ -138,7 +151,6 @@ pub(crate) fn inspector(client: Client) -> View {
 				} else {
 					format!("Relationship records ({})", records.len())
 				};
-				let show = signal(false);
 				let details = view()
 					.when(records.iter().any(|r| r.source.is_some()), |v| {
 						v.child(actions().child(action(
@@ -473,4 +485,66 @@ fn assistant_summary(client: Client, snapshot: &AgentSnapshotDto) -> View {
 				"Context refresh is pending confirmation. You can continue in the current conversation.",
 			))
 		})
+}
+
+#[cfg(test)]
+#[test]
+fn sources_stay_visible_while_the_same_connection_gets_another_event() {
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+	struct Inspect;
+	fn connection(from: &str, events: usize) -> Inspection {
+		Inspection::Connection {
+			from: from.into(),
+			to: "reader".into(),
+			records: (0..events)
+				.map(|i| Record {
+					direction: format!("{from} → Reader"),
+					label: "Sent a message".into(),
+					detail: String::new(),
+					source: Some(format!("Source item  {i}").into()),
+				})
+				.collect(),
+		}
+	}
+	impl Component for Inspect {
+		type Event = NoEvent;
+		type Props = ();
+
+		fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+			let picked = global::<Inspection>();
+			picked.set(connection("Route", 1));
+			view()
+				.w(px(480.))
+				.h(px(540.))
+				.child(control("Receive", move || picked.set(connection("Route", 2))))
+				.child(control("Select another", move || picked.set(connection("Chart", 2))))
+				.child(inspector(Client::new()))
+		}
+	}
+	let mut core = Core::new(ApproxTextEngine, size(px(480.), px(540.)));
+	core.mount_root(&Root::new::<Inspect>(|| ()));
+	let closed = core.commit().expect("relationship");
+	let press = |core: &mut Core<ApproxTextEngine>, name: &str| {
+		let target = closed
+			.items
+			.iter()
+			.find_map(|i| match i {
+				MountItem::ViewProps { id, props, .. }
+					if props.accessibility.label.as_deref() == Some(name) =>
+					Some(*id),
+				_ => None,
+			})
+			.unwrap_or_else(|| panic!("missing {name}"));
+		assert!(core.component_event(target, EventKind::Press, &EventPayload::None));
+		core.commit().expect("changed relationship")
+	};
+	let has = |batch: &nsh_core::MountBatch, value: &str| {
+		batch.items.iter().any(|i| matches!(i,MountItem::Text{text,..} if text.text==value))
+	};
+	let shown = press(&mut core, "Show sources");
+	assert!(has(&shown, "Source item  0"));
+	let added = press(&mut core, "Receive");
+	assert!(has(&added, "Source item  1"));
+	let switched = press(&mut core, "Select another");
+	assert!(has(&switched, "Show sources") && !has(&switched, "Source item  0"));
 }

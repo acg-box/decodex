@@ -31,6 +31,11 @@ pub(crate) async fn native_descendants(
 
 /// A creation event records resolved settings. A collaboration request can only
 /// describe what the caller asked for. Neither is the child's current configuration.
+pub(crate) fn message_note(call: &decodex_protocol::AgentCollaborationDto) -> Option<&'static str> {
+	(call.tool == "subAgentActivity/interacted" && call.prompt.is_empty())
+		.then_some("Codex did not include the message text in this event.")
+}
+
 pub(crate) fn creation_label(call: &decodex_protocol::AgentCollaborationDto) -> Option<String> {
 	if call.model.is_none() && call.reasoning_effort.is_none() {
 		return None;

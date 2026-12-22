@@ -179,6 +179,12 @@ pub(crate) fn collaboration(client: Client) -> View {
 						.child(when(
 							move || overview.get() && client.connected.get(),
 							move || {
+								let open = signal(BTreeSet::new());
+								effect(move || {
+									client.selected.get();
+									session.get();
+									open.set(BTreeSet::new());
+								});
 								view()
 									.gap(px(4.))
 									.child(dynamic(move || {
@@ -188,7 +194,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 											.map(|snapshot| requests(client, &snapshot))
 									}))
 									.child(dynamic(move || review_entries(client, reviews.get())))
-									.child(dynamic(move || native_calls(client)))
+									.child(dynamic(move || native_calls(client, open)))
 							},
 						))
 						.child(dynamic(move || {
@@ -356,39 +362,44 @@ fn review_entries(client: Client, reviews: Vec<super::relations::data::reviews::
 	}))
 }
 
-fn native_calls(client: Client) -> View {
+fn native_calls(client: Client, open: Signal<BTreeSet<(String, String, String)>>) -> View {
 	let timeline = client.timeline.get();
 	let mut list = view().gap(px(4.));
-	for (index, call) in crate::timeline::latest_discussion(&timeline).enumerate() {
+	for (index, (turn, item, call)) in crate::timeline::latest_discussion(&timeline).enumerate() {
 		if index == 0 {
 			list = list.child(heading("In this chat"));
 		}
-		let show = signal(false);
+		let key = (call.sender_thread_id.clone(), turn.to_owned(), item.to_owned());
+		let read = key.clone();
+		let show = computed(move || open.with(|keys| keys.contains(&read)));
 		let label = super::relations::data::native_label(call).to_owned();
 		let value = call.clone();
 		list = list
 			.child(
-				control(label.clone(), move || show.update(|s| *s = !*s))
-					.child(body(label))
-					.when(!call.prompt.is_empty(), |v| {
-						v.child(note(&call.prompt).number_of_lines(2))
-					}),
+				control(label.clone(), move || {
+					open.update(|keys| {
+						if !keys.remove(&key) {
+							keys.insert(key.clone());
+						}
+					})
+				})
+				.child(body(label))
+				.when(!call.prompt.is_empty(), |v| v.child(note(&call.prompt).number_of_lines(2))),
 			)
 			.child(when(
 				move || show.get(),
 				move || {
 					view()
 						.gap(px(4.))
-						.child(
-							note(format!(
-								"Event  {} ({})\nSender  {}\nRecipients  {}",
-								value.tool,
-								value.status,
-								value.sender_thread_id,
-								value.receiver_thread_ids.join(", ")
-							))
-							.selectable(true),
-						)
+						.child(crate::timeline::participant_links(
+							client,
+							&value.sender_thread_id,
+							&value.receiver_thread_ids,
+						))
+						.child(note(super::relations::data::native_source(&value)).selectable(true))
+						.when_some(super::message_note(&value), |v, text| {
+							v.child(note(text).selectable(true))
+						})
 						.when_some(super::creation_label(&value), |v, text| {
 							v.child(note(text).selectable(true))
 						})

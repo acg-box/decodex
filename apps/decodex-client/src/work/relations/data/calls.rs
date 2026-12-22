@@ -4,7 +4,7 @@ use decodex_protocol::AgentCollaborationDto;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 use super::{Edge, Kind, Row};
-use crate::work::graph::{child_detail, creation_label};
+use crate::work::graph::{child_detail, creation_label, message_note};
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Call {
@@ -17,11 +17,19 @@ impl Call {
 		Arc::new(Self { turn: turn.into(), item: item.into(), record: record.clone() })
 	}
 
+	pub(super) fn event(record: &AgentCollaborationDto) -> String {
+		if record.tool.strip_prefix("subAgentActivity/") == Some(record.status.as_str()) {
+			record.tool.clone()
+		} else {
+			format!("{} ({})", record.tool, record.status)
+		}
+	}
+
 	pub(super) fn kind(record: &AgentCollaborationDto) -> (Kind, &str) {
 		let tool = record.tool.as_str();
 		let (kind, label) = match tool {
 			"subAgentActivity/started" | "spawnAgent" => (Kind::Spawned, "Started agent"),
-			"subAgentActivity/interacted" => (Kind::Message, "Interacted"),
+			"subAgentActivity/interacted" => (Kind::Message, "Sent a message"),
 			"subAgentActivity/completed" => (Kind::Returned, "Turn completed"),
 			"subAgentActivity/interrupted" => (Kind::Control, "Interrupted"),
 			"sendInput" | "sendMessage" | "followupTask" => (Kind::Message, "Sent input"),
@@ -59,6 +67,7 @@ impl Call {
 		if let Some(settings) = creation_label(c) {
 			parts.push(settings);
 		}
+		parts.extend(message_note(c).map(str::to_owned));
 		if !c.prompt.is_empty() && !parts.iter().any(|s| s.ends_with(&c.prompt)) {
 			parts.push(c.prompt.clone());
 		}
@@ -82,8 +91,10 @@ pub(super) fn connect(rows: &[Row], edges: &mut Vec<Edge>) {
 			let mut edge = Edge::new(&from.key, &to.key, kind, label, &call.detail(kind, child));
 			edge.id = format!("call:{key}");
 			let source: Rc<str> = format!(
-				"Event  {} ({})\nTurn  {}\nSource item  {}",
-				c.tool, c.status, call.turn, call.item
+				"Event  {}\nTurn  {}\nSource item  {}",
+				Call::event(c),
+				call.turn,
+				call.item
 			)
 			.into();
 			edge.source = Some(source.clone());

@@ -278,7 +278,7 @@ fn progress_rows(client: Client) -> Memo<Vec<Row>> {
 			if visible.iter().any(|r| r.native) {
 				client.timeline.with(|pages| {
 					let in_discussion = crate::timeline::latest_discussion(pages)
-						.flat_map(|call| call.receiver_thread_ids.iter())
+						.flat_map(|(_, _, call)| call.receiver_thread_ids.iter())
 						.collect::<HashSet<_>>();
 					visible.retain(|r| !r.native || !in_discussion.contains(&r.id));
 				});

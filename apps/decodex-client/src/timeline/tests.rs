@@ -604,7 +604,7 @@ fn progress_and_collaboration_share_only_the_current_participants() {
 	);
 	page.source_threads.insert(4, "parent".into());
 	let shown = super::latest_discussion(&[page])
-		.flat_map(|call| call.receiver_thread_ids.clone())
+		.flat_map(|(_, _, call)| call.receiver_thread_ids.clone())
 		.collect::<Vec<_>>();
 	assert_eq!(shown, ["second", "first"]);
 }

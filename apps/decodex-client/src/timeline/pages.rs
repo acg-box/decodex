@@ -216,19 +216,21 @@ pub(crate) fn latest_input<'a>(pages: &'a [Page], thread: &'a str) -> Option<(&'
 
 pub(crate) fn latest_discussion(
 	pages: &[Page],
-) -> impl Iterator<Item = &decodex_protocol::AgentCollaborationDto> {
+) -> impl Iterator<Item = (&str, &str, &decodex_protocol::AgentCollaborationDto)> {
 	let thread = pages.last().map_or("", |p| p.thread_id.as_str());
-	let calls = move || {
-		own_entries(pages, thread).rev().filter_map(move |content| {
-			let Content::Item { turn_id, collaboration: Some(call), .. } = content else {
-				return None;
-			};
-			(call.sender_thread_id == thread && !call.receiver_thread_ids.is_empty())
-				.then_some((turn_id, call))
-		})
-	};
-	let latest = calls().next().map(|(turn, _)| turn);
-	calls().take_while(move |(turn, _)| Some(*turn) == latest).map(|(_, call)| call)
+	let calls =
+		move || {
+			own_entries(pages, thread).rev().filter_map(move |content| {
+				let Content::Item { turn_id, item_id, collaboration: Some(call), .. } = content
+				else {
+					return None;
+				};
+				(call.sender_thread_id == thread && !call.receiver_thread_ids.is_empty())
+					.then_some((turn_id.as_str(), item_id.as_str(), call))
+			})
+		};
+	let latest = calls().next().map(|(turn, ..)| turn);
+	calls().take_while(move |(turn, ..)| Some(*turn) == latest)
 }
 
 pub(crate) fn completed_answer(pages: &[Page], thread: &str) -> Option<String> {

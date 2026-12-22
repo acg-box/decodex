@@ -5,6 +5,7 @@ mod details;
 use decodex_protocol::{
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentClient, EntityId, WireText,
 };
+pub(crate) use details::agents as participant_links;
 use nsh_core::prelude::{
 	AccessibilityState, Accessible, AnyElement, Element, FluentBuilder, Interactive, IntoElement,
 	Memo, ParentElement, ReadSignal, Signal, Styled, View, computed, deg, dynamic, each, px,
@@ -258,8 +259,9 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	let running = matches!(status, "running" | "inProgress" | "waiting");
 	let glyph = symbol(activity);
 	let mut details = Vec::<String>::new();
-	if let Some(creation) = item.collaboration.as_deref().and_then(crate::work::creation_label) {
-		details.push(creation);
+	if let Some(call) = item.collaboration.as_deref() {
+		details.extend(crate::work::creation_label(call));
+		details.extend(crate::work::message_note(call).map(str::to_owned));
 	}
 	if let Some(a) = activity {
 		if !a.detail.is_empty()

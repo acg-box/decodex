@@ -13,6 +13,7 @@ mod model;
 mod pacing;
 mod pages;
 mod process;
+pub(crate) use process::participant_links;
 mod rail;
 mod reveal;
 pub(crate) use pages::{
