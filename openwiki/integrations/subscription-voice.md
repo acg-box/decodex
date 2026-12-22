@@ -118,8 +118,8 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
 generated: { by: "codex", at: "2026-12-14T13:38:42.170Z" }
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T06:26:05.223Z
 ---
 
 # Subscription dictation and live voice

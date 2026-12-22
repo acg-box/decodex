@@ -62,6 +62,8 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
+  - id: openwiki-source-b1948e1beb6e361503aa2db1
+    resource: repo://crates/decodex-codex/src/app_server_client.rs
   - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
   - id: openwiki-source-2b08587e9b26e203156110c8
@@ -142,10 +144,10 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
+generated: { by: "codex", at: "2026-12-22T06:26:05.223Z" }
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T06:26:05.223Z
 ---
 
 # Product scope and native ownership
@@ -163,6 +165,8 @@ Native permissions and private Review Details are selected product scope. Each c
 The default coordination surface uses `work_read` and `work_manage`. Users create persistent Agents directly. The selected Assistant can also create them under an exact delivered user delegation. Native Subagents own temporary execution. Managed-worker/manager creation and old goal/dependency tools are absent from tool descriptors and dispatch. Unsupported names receive the ordinary unknown-tool refusal. Native history and recorded tool declarations stay bound to their original conversations.
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
+
+Codex app-server owns project trust when a conversation starts. Decodex [follows the server default](../../automations/upstream/retained-contracts.json) and omits `disableImplicitProjectTrust` on `thread/start`. This keeps the trust decision with the service that applies the project configuration. Decodex adds no separate trust prompt.
 
 The current schema and protocol 4.32 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
