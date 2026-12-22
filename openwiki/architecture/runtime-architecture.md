@@ -195,7 +195,7 @@ sources:
 generated: { by: "codex", at: "2026-12-20T03:00:36.006Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T06:26:05.223Z
+    at: 2026-12-22T06:52:11.872Z
 ---
 
 # Runtime Architecture

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b6bb975fbcf92c1b7d3cd70223bc272f3af219b218cf30c233187ce08311c3a5",
+  "pageVersion": "sha256:5d7996725ab3226a005bed8cfaa930e39f739426e29770c24da5d55c23217047",
   "claims": [
     {
       "id": "claim_613df7e7c10d49d28b26d6db94c525e5",
@@ -510,7 +510,7 @@
         },
         {
           "resource": "repo://automations/upstream/retained-contracts.json",
-          "version": "repo-file-v1:sha256:2bb94a0b044b4c9c739e3f331dd86770ded238621eb0f3f60d0490fbfd5bc483"
+          "version": "repo-file-v1:sha256:33a8c55d20837884c596e81cc728349bac96631b867fba9667219dee8c9de5ea"
         },
         {
           "resource": "repo://crates/decodex-protocol/src/wire.rs",
@@ -1015,6 +1015,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T06:26:05.223Z"
+    "at": "2026-12-22T06:52:11.872Z"
   }
 }
