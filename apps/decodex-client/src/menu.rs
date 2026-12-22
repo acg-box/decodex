@@ -318,10 +318,10 @@ fn application_menu(client: Client, side_chat: bool, can_find: bool) {
 					.shortcut(&crate::settings::shortcut("mod+j"))
 					.disabled(!visible)
 					.on_select(move || crate::workspace::toggle_dock(client)),
-				MenuItem::new("Toggle Collaboration")
+				MenuItem::new("Toggle Overview")
 					.shortcut(&crate::settings::shortcut("mod+b"))
 					.disabled(!visible)
-					.on_select(move || crate::workspace::toggle_collaboration(client)),
+					.on_select(move || crate::workspace::toggle_overview(client)),
 				MenuItem::separator(),
 				MenuItem::new("Back")
 					.shortcut(&crate::settings::shortcut("mod+["))

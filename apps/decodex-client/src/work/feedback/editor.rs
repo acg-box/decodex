@@ -1,5 +1,8 @@
 use super::{
-	super::{filter_menu, search},
+	super::{
+		drafts::{Draft, Form},
+		filter_menu, response, search,
+	},
 	Client, Comparison, FeedbackKind, ReviewPoint, Target, WorkCommand, WorkFeedback, action,
 	actions, body, heading, note, verdict,
 };
@@ -72,16 +75,18 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 	if !schedule {
 		return observation(client, target, None, close);
 	}
-	let expected = signal(String::new());
-	let date = signal(today(client));
+	let draft = Draft::new(&target.work_id, &target.revision, Form::Plan(target.result.clone()));
+	let expected = draft.field("expected", String::new());
+	let date = draft.field("date", today(client));
 	let invalid_date = move || date.with(|s| !calendar(s.trim()));
 	let blocked = move || client.busy.get() || invalid_date() || invalid(expected);
 	let save = action("Save review", move || {
 		if blocked() {
 			return;
 		}
-		target.submit(
+		draft.submit(
 			client,
+			&target.owner,
 			WorkCommand::PlanReview {
 				point: ReviewPoint {
 					id: crate::request_id(),
@@ -98,7 +103,7 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 	view()
 		.gap(px(5.))
 		.child(heading("Expected outcome"))
-		.child(search("What should happen, and how will you check?", expected))
+		.child(response("What should happen, and how will you check?", expected))
 		.child(heading("Review date"))
 		.child(search("Review date (YYYY-MM-DD)", date))
 		.child(when(invalid_date, || note("Enter a valid date (YYYY-MM-DD).")))
@@ -109,7 +114,10 @@ fn form(client: Client, target: Target, schedule: bool, close: impl Fn() + Copy 
 		.child(note(
 			"A reminder will appear in Work. You can compare the evidence yourself. No Agent will start.",
 		))
-		.child(actions().child(save).child(action("Cancel", close)))
+		.child(actions().child(save).child(action("Cancel", move || {
+			draft.discard();
+			close()
+		})))
 }
 
 pub(super) fn compare(
@@ -180,9 +188,10 @@ fn observation(
 	close: impl Fn() + Copy + 'static,
 ) -> View {
 	let day = today(client);
-	let date = signal(day.clone());
-	let finding = signal(String::new());
-	let source = signal(String::new());
+	let draft = target.draft(review.clone());
+	let date = draft.field("date", day.clone());
+	let finding = draft.field("finding", String::new());
+	let source = draft.field("source", String::new());
 	let choice = signal(None::<Kind>);
 	let comparison = review.is_some();
 	let selected = computed(move || match choice.get()? {
@@ -212,8 +221,9 @@ fn observation(
 		}
 		let Some(feedback) = selected.get_untracked() else { return };
 		let source = source.get_untracked().trim().to_owned();
-		target.submit(
+		draft.submit(
 			client,
+			&target.owner,
 			WorkCommand::RecordFeedback {
 				entry: WorkFeedback {
 					id: crate::request_id(),
@@ -240,7 +250,7 @@ fn observation(
 		.child(heading("Observation date"))
 		.child(search("Observation date (YYYY-MM-DD)", date))
 		.child(when(error, || note("Enter a valid date on or before today (YYYY-MM-DD).")))
-		.child(search(
+		.child(response(
 			if comparison { "What did you find?" } else { "What should change?" },
 			finding,
 		))
@@ -258,7 +268,7 @@ fn observation(
 				"This keeps the original delivery unchanged. You and the Work owner can read the feedback."
 			})
 		}))
-		.child(actions().child(save).child(action("Cancel", close)))
+		.child(actions().child(save).child(action("Cancel", move || { draft.discard(); close() })))
 }
 
 #[cfg(test)]

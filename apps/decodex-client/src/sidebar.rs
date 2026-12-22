@@ -420,9 +420,6 @@ fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
 
 pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 	let sidebar = setup(client, reveal);
-	let has_work = computed(move || {
-		client.snapshot.with(|s| s.as_ref().is_some_and(|s| s.work_status.revision > 0))
-	});
 	let sections =
 		Group::ALL.map(|group| Disclosure::new(move || sidebar.open.get()[group as usize]));
 	let destination = |title: &'static str, glyph: &'static str, kind: Browser| {
@@ -457,20 +454,13 @@ pub(crate) fn panel(client: Client, reveal: Memo<f32>) -> impl IntoElement {
 			)
 		}))
 		.child(dynamic(move || {
-			has_work.get().then(|| {
-				utility(
-					sidebar,
-					client.section.get() == Section::Work,
-					"Work",
-					"activity-work",
-					move || {
-						nsh_core::prelude::batch(|| {
-							client.work_detail.set(None);
-							client.section.set(Section::Work);
-						})
-					},
-				)
-			})
+			utility(
+				sidebar,
+				client.section.get() == Section::Work,
+				"Work",
+				"activity-work",
+				move || crate::work::open_list(client),
+			)
 		}))
 		.child(
 			scroll()

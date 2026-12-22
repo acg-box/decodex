@@ -3,10 +3,12 @@ mod automations;
 pub(crate) use automations::link::{Delivery, marker as schedule_marker};
 mod assessment;
 mod context;
+mod drafts;
 mod evidence;
 mod feedback;
 pub(crate) mod keep;
 mod list;
+pub(crate) mod overview;
 mod review;
 pub(crate) use list::work_pages;
 mod exchanges;
@@ -79,7 +81,7 @@ fn reference_header(title: impl Into<String>, back: Option<impl Fn() + 'static>)
 		.gap(px(4.))
 		.when_some(back, |header, back| {
 			header.child(
-				control("Back to collaboration", back)
+				control("Back to overview", back)
 					.flex_row()
 					.items_center()
 					.gap(px(6.))
@@ -138,7 +140,9 @@ pub(crate) fn inspector(client: Client) -> View {
 		};
 		let pane = || view().flex_1().min_h_0().pl(px(16.)).pr(px(17.)).py(px(5.)).gap(px(8.));
 		match picked.get() {
-			Inspection::Overview => collaboration(client),
+			Inspection::Overview => overview::overview(client),
+			Inspection::Collaboration => collaboration(client),
+			Inspection::Outcome(id) => overview::selected(client, id),
 			Inspection::SubagentSpeed(work) => {
 				let panel = content("Subagent speed".into());
 				if crate::composer::speed_target(client).as_ref() != Some(&work) {
@@ -190,7 +194,7 @@ pub(crate) fn inspector(client: Client) -> View {
 }
 
 pub(crate) fn dock(client: Client) -> View {
-	relations::panel(client)
+	overview::dock(client)
 }
 
 fn ink() -> u32 {
@@ -271,18 +275,30 @@ fn action(
 		.child(text(label).text_size(px(11.5)).line_height(px(16.)).text_color(|| rgb(ink())))
 }
 
-fn search(label: &'static str, query: Signal<String>) -> Input {
+fn field(label: &'static str, query: Signal<String>) -> Input {
 	input()
 		.label(label)
 		.placeholder(label)
 		.value(move || query.get())
 		.on_change(move |value: &str| query.set(value.to_owned()))
-		.h(px(30.))
 		.px(px(9.))
 		.text_size(px(12.5))
 		.text_color(|| rgb(ink()))
 		.bg(rgba(tint()))
 		.rounded(px(7.))
+}
+
+fn search(label: &'static str, query: Signal<String>) -> Input {
+	field(label, query).h(px(30.))
+}
+
+fn response(label: &'static str, value: Signal<String>) -> Input {
+	field(label, value)
+		.multiline(true)
+		.py(px(6.))
+		.min_h(px(50.))
+		.max_h(px(132.))
+		.line_height(px(18.))
 }
 
 fn title<'a>(snapshot: &'a AgentSnapshotDto, item: &'a AgentWorkItemDto) -> &'a str {
@@ -307,6 +323,18 @@ fn agent_name<'a>(snapshot: &'a AgentSnapshotDto, id: &'a str) -> &'a str {
 	snapshot.agents.iter().find(|agent| agent.id == id).map_or(id, |agent| &agent.name)
 }
 
+fn owner_label(snapshot: &AgentSnapshotDto, id: &str) -> String {
+	let name = agent_name(snapshot, id);
+	if snapshot.agents.iter().any(|agent| agent.id != id && agent.name == name) {
+		// Use the same display slot as the Agents graph. Commands always use the exact ID.
+		return match snapshot.agent_slots.get(id) {
+			Some(slot) => format!("{name} (A{slot})"),
+			None => format!("{name} ({id})"),
+		};
+	}
+	name.into()
+}
+
 /// A daemon change invalidates open readers even when the same ID is still selected.
 fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
 	computed(move || {
@@ -324,9 +352,23 @@ fn version(client: Client) -> Option<(i64, String)> {
 		.with(|s| s.as_ref().map(|s| (s.work_status.revision, s.work_status.local_day.clone())))
 }
 
+pub(crate) fn open_list(client: Client) {
+	batch(|| {
+		if client.surface.get_untracked() == Section::Work {
+			crate::workspace::reveal_work();
+		}
+		client.work_detail.set(None);
+		client.section.set(Section::Work);
+		client.search.set(false);
+	});
+}
+
 pub(crate) fn open_work(client: Client, id: String) {
 	batch(|| {
 		client.work_detail.set(Some(id));
+		if client.surface.get_untracked() == Section::Work {
+			crate::workspace::reveal_work();
+		}
 		client.section.set(Section::Work);
 		client.search.set(false);
 	});
@@ -340,7 +382,7 @@ fn portfolio(client: Client) -> View {
 	let status = signal(
 		STATUSES.into_iter().find(|s| Some(*s) == saved.as_deref()).unwrap_or("All statuses"),
 	);
-	let project_filter = signal(None::<String>);
+	let project_filter = overview::project_filter();
 	let detail = evidence::reader(client, selected);
 	let filter = computed(move || WorkQuery {
 		project_id: project_filter.get(),
@@ -358,6 +400,7 @@ fn portfolio(client: Client) -> View {
 					.child(search("Search Work", query))
 					.child(
 						filters(client, status, project_filter)
+							.child(action("New Work…", move || keep::create(client)))
 							.child(action("Guardian history", move || reviews.set(true))),
 					)
 					.child(list::panel(client, filter, selected))
@@ -375,7 +418,7 @@ const STATUSES: [&str; 12] = [
 	"All statuses",
 	"Needs your decision",
 	"Review due",
-	"Review inputs",
+	"Check inputs",
 	"Open",
 	"Blocked",
 	"Paused",
@@ -390,7 +433,7 @@ fn status_filter(label: &str) -> WorkFilter {
 	match label {
 		"Needs your decision" => WorkFilter::Decision,
 		"Review due" => WorkFilter::Due,
-		"Review inputs" => WorkFilter::Inputs,
+		"Check inputs" => WorkFilter::Inputs,
 		"Open" => WorkFilter::Open,
 		"Blocked" => WorkFilter::Blocked,
 		"Paused" => WorkFilter::Paused,

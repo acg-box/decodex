@@ -23,6 +23,14 @@ struct Target {
 	result: String,
 }
 impl Target {
+	fn draft(&self, review: Option<String>) -> super::drafts::Draft {
+		super::drafts::Draft::new(
+			&self.work_id,
+			&self.revision,
+			super::drafts::Form::Feedback { result: self.result.clone(), review },
+		)
+	}
+
 	fn submit(&self, client: Client, command: WorkCommand) {
 		client.action(AgentActionDto::ManageWork { agent_id: self.owner.clone(), command });
 	}
@@ -187,61 +195,72 @@ fn check(client: Client, target: Target, point: ReviewPoint, open: Signal<Option
 	let cancel = id.clone();
 	let confirming = signal(false);
 	let save = target.clone();
+	let draft = target.draft(Some(id.clone()));
+	let editing = nsh_core::prelude::computed(move || open.with(|key| key.as_ref() == Some(&id)));
 	view()
 		.gap(px(4.))
-		.child(
-			actions()
-				.child(action("Compare outcome…", move || {
-					confirming.set(false);
-					open.set(Some(toggle.clone()));
-				}))
-				.child(action("Cancel review…", move || {
-					confirming.set(true);
-					open.set(Some(cancel.clone()));
-				})),
-		)
 		.child(when(
-			move || open.with(|key| key.as_ref() == Some(&id)),
+			move || !editing.get(),
 			move || {
-				let target = target.clone();
-				let save = save.clone();
-				let review_id = point.id.clone();
-				let close = move || open.set(None);
-				let edit = point.clone();
-				view()
-					.child(when(
-						move || !confirming.get(),
-						move || editor::compare(client, target.clone(), edit.clone(), close),
-					))
-					.child(when(
-						move || confirming.get(),
+				let toggle = toggle.clone();
+				let cancel = cancel.clone();
+				actions()
+					.child(action(
+						if draft.has_text() {
+							"Resume comparison…"
+						} else {
+							"Compare outcome…"
+						},
 						move || {
-							let save = save.clone();
-							let review_id = review_id.clone();
-							view()
-								.gap(px(5.))
-								.child(note(
-									"This removes the reminder and keeps the original expectation on record.",
-								))
-								.child(
-									actions().child(action("Keep review", close)).child(
-										action("Cancel review", move || {
-											save.submit(
-												client,
-												WorkCommand::CancelReview {
-													work_id: save.work_id.clone(),
-													requirements_id: save.revision.clone(),
-													review_id: review_id.clone(),
-												},
-											)
-										})
-										.disabled(move || client.busy.get()),
-									),
-								)
+							confirming.set(false);
+							open.set(Some(toggle.clone()));
 						},
 					))
+					.child(action("Cancel review…", move || {
+						confirming.set(true);
+						open.set(Some(cancel.clone()));
+					}))
 			},
 		))
+		.child(when(editing, move || {
+			let target = target.clone();
+			let save = save.clone();
+			let review_id = point.id.clone();
+			let close = move || open.set(None);
+			let edit = point.clone();
+			view()
+				.child(when(
+					move || !confirming.get(),
+					move || editor::compare(client, target.clone(), edit.clone(), close),
+				))
+				.child(when(
+					move || confirming.get(),
+					move || {
+						let save = save.clone();
+						let review_id = review_id.clone();
+						view()
+							.gap(px(5.))
+							.child(note(
+								"This removes the reminder and keeps the original expectation on record.",
+							))
+							.child(
+								actions().child(action("Keep review", close)).child(
+									action("Cancel review", move || {
+										save.submit(
+											client,
+											WorkCommand::CancelReview {
+												work_id: save.work_id.clone(),
+												requirements_id: save.revision.clone(),
+												review_id: review_id.clone(),
+											},
+										)
+									})
+									.disabled(move || client.busy.get()),
+								),
+							)
+					},
+				))
+		}))
 }
 
 #[cfg(test)]

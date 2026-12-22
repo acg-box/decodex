@@ -9,7 +9,7 @@ use nsh_core::prelude::{
 	Signal, Styled, View, canvas, computed, dynamic, px, rgb, rgba, text, view, when,
 };
 
-pub(super) fn button(label: &'static str, click: impl Fn() + 'static) -> View {
+pub(in crate::work) fn button(label: &'static str, click: impl Fn() + 'static) -> View {
 	view()
 		.flex_none()
 		.size(px(24.))
@@ -76,8 +76,9 @@ pub(super) fn toolbar(s: Stage) -> View {
 	let width = computed(move || s.viewport.get().0);
 	// Keep Frame agents and zoom within reach. Move only the segmented
 	// controls that cannot fit into the existing settings popover.
-	let wide = computed(move || width.get() >= 354. + settings::control_size(300.));
-	let show_layout = computed(move || width.get() >= 300. + settings::control_size(180.));
+	let tabbed = computed(move || width.get() >= 296. + settings::control_size(108.));
+	let wide = computed(move || width.get() >= 368. + settings::control_size(408.));
+	let show_layout = computed(move || width.get() >= 320. + settings::control_size(288.));
 	let client = s.client;
 	view()
 		.w_full()
@@ -88,10 +89,14 @@ pub(super) fn toolbar(s: Stage) -> View {
 		.gap(move || px(if wide.get() { 8. } else { 6. }))
 		.px(px(8.))
 		.test_id("relations-toolbar")
+		.child(
+			when(tabbed, || crate::work::overview::tabs(true))
+				.otherwise(crate::work::overview::compact_switch),
+		)
 		.child(when(show_layout, move || layout(s)))
 		.child(when(wide, move || presentation(s)))
 		.child(when(
-			move || width.get() >= 392. + settings::control_size(300.),
+			move || width.get() >= 406. + settings::control_size(408.),
 			move || {
 				dynamic(move || {
 					let picked = s.picked.get();
@@ -105,10 +110,11 @@ pub(super) fn toolbar(s: Stage) -> View {
 							tile("link", "Adopt a conversation for this Agent", move || {
 								crate::sidebar::adopt(client, work.clone())
 							}),
-						super::Inspection::SubagentSpeed(_) | super::Inspection::Overview =>
-							tile("link", "Add a Codex conversation", move || {
-								crate::sidebar::native_browser(client)
-							}),
+						super::Inspection::SubagentSpeed(_)
+						| super::Inspection::Overview
+						| super::Inspection::Collaboration => tile("link", "Add a Codex conversation", move || {
+							crate::sidebar::native_browser(client)
+						}),
 						_ => view(),
 					}
 				})
@@ -147,6 +153,15 @@ pub(super) fn toolbar(s: Stage) -> View {
 						.child(text("+").text_size(px(12.)).text_color(|| rgb(ink()))),
 				),
 		)
+		.child(dock_actions(client))
+}
+
+pub(in crate::work) fn dock_actions(client: crate::Client) -> View {
+	view()
+		.flex_row()
+		.items_center()
+		.gap(px(6.))
+		.flex_none()
 		.child(dynamic(|| {
 			if workspace::dock_expanded() {
 				tile("restore", "Restore Dock", workspace::expand_dock)

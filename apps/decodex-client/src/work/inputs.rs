@@ -22,12 +22,28 @@ struct Target {
 	checkable: bool,
 }
 impl Target {
+	fn new(work: &Work) -> Option<Self> {
+		Some(Self {
+			owner: EntityId::new(&work.owner_agent_id).ok()?,
+			id: work.id.clone(),
+			revision: work.requirements.id.clone(),
+			editable: !work.user_hold && matches!(work.state, WorkState::Open | WorkState::Blocked),
+			checkable: !work.user_hold && work.state != WorkState::Cancelled,
+		})
+	}
+
 	fn submit(&self, client: Client, command: WorkCommand) {
 		client.action(AgentActionDto::ManageWork { agent_id: self.owner.clone(), command });
 	}
 }
 
-fn status(link: &WorkLink) -> &'static str {
+pub(super) fn review(client: Client, work: &Work, link: &WorkLink) -> Option<View> {
+	let target = Target::new(work)?;
+	(!link.downstream && link.state == InputState::Review && target.checkable)
+		.then(|| check::review(client, &target, link.clone()))
+}
+
+pub(super) fn status(link: &WorkLink) -> &'static str {
 	match (link.downstream, link.state) {
 		(_, InputState::Reference) => "Reference",
 		(true, InputState::Checked) => "Using this input",
@@ -35,7 +51,7 @@ fn status(link: &WorkLink) -> &'static str {
 		(true, InputState::Review) if link.changed_feedback_id.is_some() =>
 			"Needs to recheck this result",
 		(true, InputState::Review) => "Needs to check this input",
-		(false, InputState::Waiting) => "Waiting for an answer or a result",
+		(false, InputState::Waiting) => "Waiting for an answer or an accepted result",
 		(false, InputState::Review) if link.changed_feedback_id.is_some() => "Check new evidence",
 		(false, InputState::Review) => "Check input",
 		(false, InputState::Checked) => "Checked",
@@ -58,20 +74,53 @@ impl Disclosure {
 		});
 		Self { expanded, active }
 	}
+
+	fn selected(self, links: &[WorkLink]) -> nsh_core::prelude::Memo<Option<String>> {
+		let pending = pending(links);
+		computed(
+			move || {
+				if self.expanded.get().is_none() { pending.clone() } else { self.active.get() }
+			},
+		)
+	}
 }
+
+pub(super) fn pending(links: &[WorkLink]) -> Option<String> {
+	links.iter().find(|l| !l.downstream && l.state == InputState::Review).map(|l| l.id.clone())
+}
+
+fn picker(
+	client: Client,
+	target: Target,
+	links: &[WorkLink],
+	add: Signal<bool>,
+) -> impl nsh_core::prelude::IntoElement {
+	let used = links
+		.iter()
+		.filter(|l| !l.downstream)
+		.map(|l| l.related_work_id.clone())
+		.collect::<Vec<_>>();
+	when(move || add.get(), move || picker::panel(client, target.clone(), used.clone(), add))
+}
+
+pub(super) fn add_input(client: Client, work: &Work, data: &WorkPortfolio) -> Option<View> {
+	let target = Target::new(work)?;
+	let add = signal(false);
+	target.editable.then(|| {
+		view()
+			.gap(px(6.))
+			.child(actions().child(action("Add input…", move || add.update(|v| *v = !*v))))
+			.child(picker(client, target, &data.links, add))
+	})
+}
+
 pub(super) fn panel(
 	client: Client,
 	work: &Work,
 	p: &WorkPortfolio,
 	disclosure: Disclosure,
 ) -> Option<View> {
-	let target = Target {
-		owner: EntityId::new(&work.owner_agent_id).ok()?,
-		id: work.id.clone(),
-		revision: work.requirements.id.clone(),
-		editable: !work.user_hold && matches!(work.state, WorkState::Open | WorkState::Blocked),
-		checkable: !work.user_hold && work.state != WorkState::Cancelled,
-	};
+	let target = Target::new(work)?;
 	let links = p.links.clone();
 	if !target.editable && links.is_empty() {
 		return None;
@@ -81,7 +130,7 @@ pub(super) fn panel(
 		.any(|l| !l.downstream && matches!(l.state, InputState::Waiting | InputState::Review));
 	let expanded = computed(move || disclosure.expanded.get().unwrap_or(blocked));
 	let add = signal(false);
-	let active = disclosure.active;
+	let active = disclosure.selected(&links);
 	let mut row = actions();
 	if !links.is_empty() {
 		row = row.child(dynamic(move || {
@@ -92,23 +141,14 @@ pub(super) fn panel(
 		}));
 	}
 	if target.editable {
-		row = row.child(action("Link Work…", move || {
+		row = row.child(action("Add input…", move || {
 			disclosure.expanded.set(Some(true));
 			add.update(|open| *open = !*open);
 		}));
 	}
 	let mut panel = view().gap(px(6.)).child(row);
 	if target.editable {
-		let t = target.clone();
-		let used = links
-			.iter()
-			.filter(|l| !l.downstream)
-			.map(|l| l.related_work_id.clone())
-			.collect::<Vec<_>>();
-		panel = panel.child(when(
-			move || add.get(),
-			move || picker::panel(client, t.clone(), used.clone(), add),
-		));
+		panel = panel.child(picker(client, target.clone(), &links, add));
 	}
 	if !links.is_empty() {
 		let title = work.title.clone();
@@ -178,16 +218,18 @@ fn column(links: &[WorkLink], downstream: bool, disclosure: Disclosure, horizont
 		.gap(px(5.))
 		.when(horizontal, |v| v.flex_1())
 		.child(heading(if downstream { "Used by" } else { "Inputs" }));
+	let active = disclosure.selected(links);
 	for link in links.iter().filter(|l| l.downstream == downstream) {
 		let id = link.id.clone();
 		let key = id.clone();
-		let selected = computed(move || disclosure.active.with(|s| s.as_ref() == Some(&key)));
+		let selected = computed(move || active.with(|s| s.as_ref() == Some(&key)));
 		let label = status(link);
 		let tile = control(format!("{} ({label})", link.related_title), move || {
 			// A reader opened this link, even when an outstanding check opened
 			// the diagram first. Keep the receipt visible after confirmation.
+			let open = selected.get_untracked();
+			disclosure.active.set(if open { None } else { Some(id.clone()) });
 			disclosure.expanded.set(Some(true));
-			disclosure.active.set(if selected.get_untracked() { None } else { Some(id.clone()) });
 		})
 		.min_w(px(0.))
 		.gap(px(2.))

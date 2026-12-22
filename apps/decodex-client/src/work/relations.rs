@@ -15,6 +15,7 @@ mod usage;
 mod wording;
 pub(crate) use scene::Inspection;
 mod controls;
+pub(super) use controls::{button as dock_button, dock_actions};
 mod geometry;
 mod paint;
 mod scene;

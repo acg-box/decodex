@@ -1,11 +1,15 @@
 //! Review the exact evidence before accepting delivery or changing the criteria.
-use super::{action, actions, body, group, heading, note, search};
+use super::{
+	action, actions, body,
+	drafts::{Draft, Form},
+	group, heading, note, search,
+};
 use crate::Client;
 use decodex_protocol::{
-	AgentActionDto, EntityId,
+	EntityId,
 	work::{
-		CollaborationState, Work, WorkAssessment, WorkCommand, WorkPortfolio, WorkRequirements,
-		WorkResult, WorkState,
+		CollaborationState, Work, WorkAssessment, WorkCommand, WorkNext, WorkPortfolio,
+		WorkRequirements, WorkResult, WorkState,
 	},
 };
 use nsh_core::prelude::{
@@ -27,10 +31,6 @@ impl Target {
 			revision: work.requirements.id.clone(),
 		})
 	}
-
-	fn submit(&self, client: Client, command: WorkCommand) {
-		client.action(AgentActionDto::ManageWork { agent_id: self.owner.clone(), command });
-	}
 }
 
 fn too_long(value: Signal<String>) -> bool {
@@ -47,9 +47,10 @@ pub(super) fn revise(client: Client, work: &Work) -> Option<View> {
 	}
 	let target = Target::new(work)?;
 	let previous = work.requirements.clone();
-	let edit = signal(false);
-	let goal = signal(previous.goal.clone());
-	let criteria = signal(previous.criteria.clone());
+	let draft = Draft::new(&work.id, &previous.id, Form::Requirements);
+	let edit = signal(draft.has_text());
+	let goal = draft.field("goal", previous.goal.clone());
+	let criteria = draft.field("criteria", previous.criteria.clone());
 	let original = previous.clone();
 	let blocked = move || {
 		client.busy.get()
@@ -75,8 +76,9 @@ pub(super) fn revise(client: Client, work: &Work) -> Option<View> {
 				criteria: criteria.get_untracked().trim().into(),
 				source: "user".into(),
 			};
-			target.submit(
+			draft.submit(
 				client,
+				&target.owner,
 				WorkCommand::Revise {
 					work_id: target.work_id.clone(),
 					expected_requirements: target.revision.clone(),
@@ -124,6 +126,52 @@ fn active(w: &Work) -> bool {
 	w.state == WorkState::Open && !w.user_hold
 }
 
+/// Keep delivery and later observations separate. Never present a rejected draft
+/// or a result from an earlier revision as the accepted evidence.
+pub(super) fn preview(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View> {
+	if active(w) && p.next == Some(WorkNext::Review) {
+		let result = p.results.iter().find(|r| applies(w, p, r))?;
+		return Some(
+			group()
+				.child(heading("Result to review"))
+				.child(body(&result.summary).number_of_lines(5).selectable(true))
+				.when(!result.limits.is_empty(), |v| {
+					v.child(
+						note(format!("Limits: {}", result.limits))
+							.number_of_lines(3)
+							.selectable(true),
+					)
+				}),
+		);
+	}
+	let accepted = w
+		.assessment
+		.as_ref()
+		.filter(|a| w.state == WorkState::Completed && a.requirements_id == w.requirements.id)?;
+	let entry = p.feedback.iter().find(|f| {
+		f.work_id == w.id
+			&& f.requirements_id == accepted.requirements_id
+			&& accepted.result_ids.contains(&f.result_id)
+	});
+	Some(
+		group()
+			.child(heading("Accepted delivery"))
+			.child(body(&accepted.summary).number_of_lines(5).selectable(true))
+			.when(!accepted.limits.is_empty(), |v| {
+				v.child(
+					note(format!("Limits: {}", accepted.limits))
+						.number_of_lines(3)
+						.selectable(true),
+				)
+			})
+			.when_some(entry, |v, f| {
+				let original =
+					p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&f.id));
+				v.child(super::feedback::outcome(client, f, original.map(|r| &r.point)))
+			}),
+	)
+}
+
 pub(super) fn earlier(
 	client: Client,
 	work: &Work,
@@ -146,8 +194,9 @@ pub(super) fn earlier(
 	}
 	let target = Target::new(work)?;
 	let id = r.id.clone();
-	let show = signal(false);
-	let reason = signal(String::new());
+	let draft = Draft::new(&work.id, &work.requirements.id, Form::Reuse(r.id.clone()));
+	let show = signal(draft.has_text());
+	let reason = draft.field("reason", String::new());
 	let blocked = move || client.busy.get() || empty(reason) || too_long(reason);
 	Some(
 		label
@@ -171,8 +220,9 @@ pub(super) fn earlier(
 										if blocked() {
 											return;
 										}
-										target.submit(
+										draft.submit(
 											client,
+											&target.owner,
 											WorkCommand::ReuseResult {
 												work_id: target.work_id.clone(),
 												expected_requirements: target.revision.clone(),
@@ -232,9 +282,10 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 			view().child(note("Review the required contributions before accepting these results.")),
 		);
 	}
-	let edit = signal(false);
-	let summary = signal(String::new());
-	let limits = signal(String::new());
+	let draft = Draft::new(&w.id, &w.requirements.id, Form::Acceptance(checks.clone()));
+	let edit = signal(draft.has_text());
+	let summary = draft.field("summary", String::new());
+	let limits = draft.field("limits", String::new());
 	let initial: BTreeSet<_> =
 		if options.len() == 1 { BTreeSet::from([options[0].0.clone()]) } else { BTreeSet::new() };
 	let chosen = signal(initial.clone());
@@ -266,8 +317,9 @@ pub(super) fn review(client: Client, w: &Work, p: &WorkPortfolio) -> Option<View
 				summary: summary.get_untracked().trim().into(),
 				limits: limits.get_untracked().trim().into(),
 			};
-			target.submit(
+			draft.submit(
 				client,
+				&target.owner,
 				WorkCommand::Complete {
 					work_id: target.work_id.clone(),
 					expected_requirements: target.revision.clone(),

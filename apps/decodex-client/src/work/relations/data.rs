@@ -147,6 +147,14 @@ impl Brief {
 		brief
 	}
 
+	/// A completed native reply is useful even if the task is still open.
+	pub(in crate::work) fn reply(&self) -> Option<&str> {
+		self.operation
+			.as_ref()
+			.filter(|op| op.kind == OperationKind::Result)
+			.map(|op| op.text.as_str())
+	}
+
 	fn has_question(&self) -> bool {
 		self.operation.as_ref().is_some_and(|op| op.kind == OperationKind::Question)
 	}
@@ -261,10 +269,11 @@ fn project(
 		} else {
 			purpose
 		};
-		let state = if snapshot.pending_events.iter().any(|e| e.work_item_id == w.id) {
-			"Needs you"
-		} else {
-			status(w.dispatch_state, w.status)
+		let state = match crate::islands::progress::task_state(snapshot, w) {
+			Some((_, "Waiting on work" | "Scheduled check")) => "Waiting",
+			Some((_, "Not running")) if brief.reply().is_some() => "Reply received",
+			Some((_, "Not running")) | None => status(w.dispatch_state, w.status),
+			Some((_, label)) => label,
 		};
 		rows.push(Row {
 			key: w.id.clone(),

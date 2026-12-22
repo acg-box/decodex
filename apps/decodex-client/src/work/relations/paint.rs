@@ -482,6 +482,53 @@ pub(super) fn layers(stage: Stage, clock: Signal<Instant>) -> View {
 		.child(layer(Box::new(move || actors(stage, clock))))
 		.child(layer(Box::new(move || foreground(stage))))
 		.child(targets(stage))
+		.child(dynamic(move || compact_name(stage)))
+}
+
+// At overview scale, reveal one readable name without changing any node
+// footprint or intercepting pan, click or drag on the canvas.
+fn compact_name(stage: Stage) -> Option<View> {
+	let key = stage.hover.get()?;
+	let graph = stage.picture.get().0;
+	if graph.layout.activity_visible() {
+		return None;
+	}
+	let node = graph.nodes.iter().find(|n| n.key == key)?;
+	let row = node.row.as_ref()?;
+	let camera = stage.camera.get();
+	let (w, h) = stage.viewport.get();
+	if w < 80. || h < 36. {
+		return None;
+	}
+	let label = format!("{} ({})", row.title, row.status);
+	let width = (width(&label, 11.5) + 20.).clamp(70., 320.).min(w - 8.);
+	let [l, t, r, b] = node.actor_bounds();
+	let x = (l + r) * 0.5 * camera.zoom + camera.pan.0;
+	let y = t * camera.zoom + camera.pan.1;
+	let top = if y >= 36. { y - 32. } else { b * camera.zoom + camera.pan.1 + 6. };
+	Some(
+		view()
+			.absolute()
+			.pointer_events(PointerEvents::None)
+			.left(px((x - width * 0.5).clamp(4., w - width - 4.)))
+			.top(px(top.clamp(4., h - 30.)))
+			.w(px(width))
+			.h(px(26.))
+			.px(px(8.))
+			.rounded(px(7.))
+			.justify_center()
+			.bg(rgba(palette().surface_overlay_material))
+			.border_1()
+			.border_color(rgba(muted() << 8 | 0x40))
+			.child(
+				nsh_core::prelude::text(label)
+					.allow_font_scaling(false)
+					.text_color(rgb(ink()))
+					.text_size(px(11.5))
+					.line_height(px(16.))
+					.truncate(),
+			),
+	)
 }
 
 // These are native accessibility targets for the pixels on the canvas. The

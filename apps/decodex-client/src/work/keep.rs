@@ -1,9 +1,10 @@
-//! Keep a selected native response without creating a new conversation or starting another turn.
-use super::{action, actions, body, heading, note, rows, search};
+//! Save a goal or keep a native response without starting a turn.
+use super::{action, actions, body, heading, note, response, rows, search};
 use crate::{Client, Section, client::ActionResult, workspace};
 use decodex_protocol::{
-	AgentActionDto, AgentTimelineContent as Entry, AgentTimelinePage, EntityId,
-	work::{KeptResponse, WorkCommand},
+	AgentActionDto, AgentSnapshotDto, AgentTimelineContent as Entry, AgentTimelinePage,
+	ClientProfile, EntityId,
+	work::{KeptResponse, Work, WorkCommand, WorkRequirements, WorkScope, WorkState},
 };
 use nsh_core::prelude::{
 	Element, IntoElement, ParentElement, Signal, Styled, dynamic, px, signal, view,
@@ -11,11 +12,69 @@ use nsh_core::prelude::{
 use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Capture {
-	owner: EntityId,
+pub(crate) struct Draft {
+	id: String,
+	profile: Option<ClientProfile>,
 	runtime: Option<EntityId>,
-	project: Option<String>,
-	response: KeptResponse,
+	scope: WorkScope,
+	owner: Option<String>,
+	reply: Option<KeptResponse>,
+}
+
+fn eligible(snapshot: &AgentSnapshotDto, scope: &WorkScope) -> Vec<(String, String)> {
+	snapshot
+		.agents
+		.iter()
+		.filter(|agent| {
+			!snapshot.archived_work_ids.contains(&agent.id)
+				&& match scope {
+					WorkScope::All => true,
+					WorkScope::Owner(id) => &agent.id == id,
+					WorkScope::Project(id) => snapshot.projects.iter().any(|p| {
+						p.id == *id
+							&& (p.lead_agent_id.as_ref() == Some(&agent.id)
+								|| p.agent_ids.contains(&agent.id))
+					}),
+				}
+		})
+		.map(|a| (a.id.clone(), super::owner_label(snapshot, &a.id)))
+		.collect()
+}
+
+fn preferred(
+	snapshot: &AgentSnapshotDto,
+	scope: &WorkScope,
+	choices: &[(String, String)],
+) -> Option<String> {
+	if let [(only, _)] = choices {
+		return Some(only.clone());
+	}
+	let preferred = match scope {
+		WorkScope::All => snapshot.assistant.agent_id.as_ref(),
+		WorkScope::Project(key) =>
+			snapshot.projects.iter().find(|p| &p.id == key)?.lead_agent_id.as_ref(),
+		WorkScope::Owner(id) => Some(id),
+	}?;
+	choices.iter().any(|(id, _)| id == preferred).then(|| preferred.clone())
+}
+
+pub(crate) fn create(client: Client) {
+	let Some(snapshot) =
+		client.snapshot.get_untracked().filter(|_| client.connected.get_untracked())
+	else {
+		client.error("Connect before creating Work.".into());
+		return;
+	};
+	let scope = super::overview::current_scope();
+	let choices = eligible(&snapshot, &scope);
+	client.work_draft.set(Some(Draft {
+		id: crate::request_id(),
+		profile: client.profile.get_untracked(),
+		runtime: snapshot.runtime_source.clone(),
+		owner: preferred(&snapshot, &scope, &choices),
+		scope,
+		reply: None,
+	}));
 }
 
 fn title(value: &str) -> String {
@@ -73,11 +132,28 @@ fn answer<'a>(
 	None
 }
 
+pub(super) fn can_capture(client: Client) -> bool {
+	if client.section.get() != Section::Chat || !client.connected.get() {
+		return false;
+	}
+	let Some(id) = client.selected.get() else { return false };
+	client.snapshot.with(|data| {
+		let Some(thread) = data
+			.as_ref()
+			.and_then(|s| s.agents.iter().find(|a| a.id == id))
+			.and_then(|a| a.native_thread_id.as_deref())
+		else {
+			return false;
+		};
+		client.timeline.with(|pages| answer(pages, thread, None).is_some())
+	})
+}
+
 pub(crate) fn capture(
 	client: Client,
 	exact: Option<(&str, &str, &str)>,
 	passage: &str,
-) -> Option<Capture> {
+) -> Option<Draft> {
 	if client.section.get_untracked() != Section::Chat || !client.connected.get_untracked() {
 		return None;
 	}
@@ -88,15 +164,24 @@ pub(crate) fn capture(
 	if exact.is_some_and(|(id, _, _)| id != thread) {
 		return None;
 	}
-	let project = snapshot.projects.iter().find(|p| p.agent_ids.contains(&owner));
+	let project = snapshot
+		.projects
+		.iter()
+		.find(|p| p.agent_ids.contains(&owner) || p.lead_agent_id.as_ref() == Some(&owner));
 	client.timeline.with_untracked(|pages| {
 		let (turn, item, text) = answer(pages, thread, exact.map(|(_, turn, item)| (turn, item)))?;
-		Some(Capture {
-			owner: EntityId::new(owner).ok()?,
+		let id = crate::request_id();
+		Some(Draft {
+			id: id.clone(),
+			profile: client.profile.get_untracked(),
+			scope: project.map_or_else(
+				|| WorkScope::Owner(owner.clone()),
+				|p| WorkScope::Project(p.id.clone()),
+			),
+			owner: Some(owner),
 			runtime: snapshot.runtime_source.clone(),
-			project: project.map(|p| p.name.clone()),
-			response: KeptResponse {
-				id: crate::request_id(),
+			reply: Some(KeptResponse {
+				id,
 				project_id: project.map(|p| p.id.clone()),
 				title: title(if passage.trim().is_empty() { text } else { passage }),
 				criteria: String::new(),
@@ -104,14 +189,14 @@ pub(crate) fn capture(
 				turn_id: turn.into(),
 				item_id: item.into(),
 				excerpt: KeptResponse::excerpt(text),
-			},
+			}),
 		})
 	})
 }
 
 pub(crate) fn selected(client: Client, thread: &str, turn: &str, item: &str, passage: &str) {
 	if let Some(source) = capture(client, Some((thread, turn, item)), passage) {
-		client.keep_response.set(Some(source));
+		client.work_draft.set(Some(source));
 	} else {
 		client.error(
 			"Open the completed response in its original conversation and try again.".into(),
@@ -119,48 +204,146 @@ pub(crate) fn selected(client: Client, thread: &str, turn: &str, item: &str, pas
 	}
 }
 
+fn owner_menu(choices: &[(String, String)], choice: Signal<Option<String>>) -> impl IntoElement {
+	let choices = choices.to_vec();
+	dynamic(move || {
+		let current = choice.get();
+		let label = choices
+			.iter()
+			.find(|(id, _)| Some(id) == current.as_ref())
+			.map_or("Choose an Agent", |(_, name)| name.as_str());
+		if choices.len() == 1 {
+			return note(format!("Owner: {label}")).into_element();
+		}
+		let items = choices
+			.iter()
+			.map(|(id, name)| {
+				super::MenuButtonItem::new(id.clone(), name.clone())
+					.checked(Some(id) == current.as_ref())
+			})
+			.collect();
+		super::filter_menu("Owner", label, items, move |id| choice.set(Some(id.into())))
+	})
+}
+
+fn set_up_owner(
+	client: Client,
+	choice: Signal<Option<String>>,
+	feedback: Signal<Option<&'static str>>,
+) -> impl IntoElement {
+	// Keep the new goal mounted until the service reports the new Assistant.
+	let available = nsh_core::prelude::computed(move || {
+		client.snapshot.with(|snapshot| {
+			let snapshot = snapshot.as_ref()?;
+			let id = snapshot.assistant.agent_id.as_ref()?;
+			snapshot
+				.agents
+				.iter()
+				.find(|a| a.id == *id)
+				.map(|a| (a.id.clone(), super::owner_label(snapshot, &a.id)))
+		})
+	});
+	nsh_core::prelude::effect(move || {
+		choice.set(available.get().map(|(id, _)| id));
+	});
+	dynamic(move || {
+		if let Some((_, name)) = available.get() {
+			return view().child(note(format!("Owner: {name}")));
+		}
+		let create = action("Set up Assistant", move || {
+			if client.busy.get_untracked() {
+				return;
+			}
+			let Ok(agent_id) = EntityId::new(crate::request_id()) else { return };
+			feedback.set(None);
+			client.track(AgentActionDto::CreateAssistant { agent_id }, move |result| {
+				if !matches!(result, ActionResult::Accepted(_)) {
+					feedback.try_set(Some("Check the Assistant setup before saving this goal."));
+				}
+			});
+		})
+		.disabled(move || client.busy.get() || !client.connected.get());
+		view()
+			.gap(px(5.))
+			.child(note("Set up a local Assistant to own this goal."))
+			.child(actions().child(create))
+	})
+}
+
 pub(crate) fn dialog(client: Client) -> impl IntoElement {
 	dynamic(move || {
-		let source = client.keep_response.get()?;
-		let close = move || client.keep_response.set(None);
-		let title = signal(source.response.title.clone());
+		let source = client.work_draft.get()?;
+		let close = move || client.work_draft.set(None);
+		let snapshot = client.snapshot.get_untracked()?;
+		let name = if source.reply.is_some() { "Save response as Work" } else { "New Work" };
+		let subtitle = source
+			.scope
+			.project_id()
+			.and_then(|id| snapshot.projects.iter().find(|p| p.id == id))
+			.map_or_else(|| "No project".into(), |p| format!("Project: {}", p.name));
+		let choices = eligible(&snapshot, &source.scope);
+		let setup = choices.is_empty()
+			&& source.scope == WorkScope::All
+			&& snapshot.assistant.agent_id.is_none();
+		if source.reply.is_none() && choices.is_empty() && !setup {
+			let content = view()
+				.size_full()
+				.p(px(18.))
+				.gap(px(10.))
+				.child(heading(name))
+				.child(note(subtitle))
+				.child(body("This view has no available Agent. Choose a project with an Agent or create a goal from All Work."))
+				.child(actions().child(action("Cancel", close)).child(action("All Work", move || {
+					close();
+					super::overview::project_filter().set(None);
+					super::open_list(client);
+				})));
+			return Some(workspace::dialog(name, workspace::Dialog::Notice, close, content));
+		}
+		let owner = signal(source.owner.clone());
+		let title = signal(source.reply.as_ref().map(|r| r.title.clone()).unwrap_or_default());
 		let criteria = signal(String::new());
 		let feedback = signal(None);
 		let disabled = move || {
 			!client.connected.get()
 				|| client.busy.get()
+				|| owner.with(Option::is_none)
 				|| !valid(title, 120)
 				|| !valid(criteria, 16_384)
 		};
-		let subtitle = source
-			.project
-			.clone()
-			.map_or_else(|| "Current conversation".into(), |project| format!("Project: {project}"));
+		let help = if source.reply.is_some() {
+			"Saves an excerpt and a link to the original response. This does not assign a task or start a new turn."
+		} else {
+			"Creating Work records the goal and its owner. The Agent will not start a task."
+		};
+		let mut fields = view().gap(px(8.)).child(note(subtitle));
+		if let Some(reply) = &source.reply {
+			fields = fields.child(body(&reply.excerpt).number_of_lines(3).selectable(true));
+		} else if setup {
+			fields = fields.child(set_up_owner(client, owner, feedback));
+		} else {
+			fields = fields.child(owner_menu(&choices, owner));
+		}
 		let content = view()
 			.size_full()
 			.p(px(18.))
 			.gap(px(10.))
-			.child(heading("Save response as Work"))
+			.child(heading(name))
 			.child(rows(
-				view()
-					.gap(px(8.))
-					.child(note(subtitle))
-					.child(body(&source.response.excerpt).number_of_lines(3).selectable(true))
+				fields
 					.child(heading("Goal"))
 					.child(search("Goal", title).auto_focus(true))
 					.child(heading("Completion criteria"))
-					.child(search("What will you check?", criteria))
+					.child(response("What will you check?", criteria))
 					.child(dynamic(move || {
 						if !client.connected.get() {
-							note("Reconnect before saving this response.")
+							note("Reconnect before saving Work.")
 						} else if title.with(|s| s.trim().len() > 120) {
 							note("Shorten the goal to fit the Work title.")
 						} else if criteria.with(|s| s.trim().len() > 16_384) {
 							note("Shorten the completion criteria to 16 KiB or less.")
 						} else {
-							note(feedback.get().unwrap_or(
-								"Saves an excerpt and a link to the original response. This does not assign a task or start a new turn.",
-							))
+							note(feedback.get().unwrap_or(help))
 						}
 					})),
 			))
@@ -170,9 +353,11 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 						if disabled() {
 							return;
 						}
+						let Some(chosen) = owner.get_untracked() else { return };
 						feedback.set(None);
 						source.clone().save(
 							client,
+							chosen,
 							title.get_untracked(),
 							criteria.get_untracked(),
 							feedback,
@@ -181,7 +366,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 					.disabled(disabled),
 				),
 			);
-		Some(workspace::dialog("Save response as Work", workspace::Dialog::Palette, close, content))
+		Some(workspace::dialog(name, workspace::Dialog::Palette, close, content))
 	})
 }
 
@@ -189,68 +374,142 @@ fn valid(field: Signal<String>, limit: usize) -> bool {
 	field.with(|s| !s.trim().is_empty() && s.trim().len() <= limit)
 }
 
-impl Capture {
+impl Draft {
 	fn save(
-		mut self,
+		self,
 		client: Client,
+		agent: String,
 		title: String,
 		criteria: String,
 		feedback: Signal<Option<&'static str>>,
 	) {
-		self.response.title = title.trim().into();
-		self.response.criteria = criteria.trim().into();
-		let work = self.response.id.clone();
-		let agent = self.owner.as_str().to_owned();
-		if client.section.get_untracked() != Section::Chat
-			|| client.selected.get_untracked().as_ref() != Some(&agent)
-			|| !client
-				.snapshot
-				.with_untracked(|s| s.as_ref().is_some_and(|s| s.runtime_source == self.runtime))
-		{
-			feedback.set(Some("Return to the original conversation before saving."));
+		let Ok(agent_id) = EntityId::new(&agent) else { return };
+		let from_reply = self.reply.is_some();
+		let original = || {
+			client.section.get_untracked() == Section::Chat
+				&& client.selected.get_untracked().as_ref() == Some(&agent)
+		};
+		if (from_reply && (!original() || self.owner.as_ref() != Some(&agent)))
+			|| self.profile != client.profile.get_untracked()
+			|| !client.snapshot.with_untracked(|s| {
+				s.as_ref().is_some_and(|s| {
+					s.runtime_source == self.runtime
+						&& eligible(s, &self.scope).iter().any(|(id, _)| id == &agent)
+				})
+			}) {
+			feedback.set(Some("The workspace changed. Open the original view and try again."));
 			return;
 		}
-		client.track(
-			AgentActionDto::ManageWork {
-				agent_id: self.owner,
-				command: WorkCommand::KeepResponse { response: self.response },
-			},
-			move |result| {
-				if !client
-					.keep_response
-					.with_untracked(|c| c.as_ref().is_some_and(|c| c.response.id == work))
-				{
-					return;
-				}
-				match result {
-					ActionResult::Accepted(_) => {
-						client.keep_response.set(None);
-						if client.section.get_untracked() == Section::Chat
-							&& client.selected.get_untracked().as_ref() == Some(&agent)
-						{
-							super::open_work(client, work);
-						}
+		let title = title.trim().to_owned();
+		let criteria = criteria.trim().to_owned();
+		let work = self.id;
+		let command = if let Some(mut response) = self.reply {
+			response.title = title;
+			response.criteria = criteria;
+			WorkCommand::KeepResponse { response }
+		} else {
+			WorkCommand::Create {
+				work: Work {
+					id: work.clone(),
+					project_id: self.scope.project_id().map(str::to_owned),
+					owner_agent_id: agent.clone(),
+					title: title.clone(),
+					requirements: WorkRequirements {
+						id: crate::request_id(),
+						goal: title,
+						criteria,
+						source: "user".into(),
 					},
-					ActionResult::Rejected => {
-						feedback.try_set(Some(
-							"Could not save this response. Refresh the chat and try again.",
-						));
-					},
-					ActionResult::Unknown => {
-						feedback.try_set(Some(
-							"Save status is unknown. Check Work before trying again.",
-						));
-					},
-				}
-			},
-		);
+					state: WorkState::Open,
+					reason: None,
+					resume_condition: None,
+					user_hold: false,
+					assessment: None,
+				},
+			}
+		};
+		client.track(AgentActionDto::ManageWork { agent_id, command }, move |result| {
+			if !client.work_draft.with_untracked(|v| v.as_ref().is_some_and(|d| d.id == work)) {
+				return;
+			}
+			match result {
+				ActionResult::Accepted(_) => {
+					client.work_draft.set(None);
+					if !from_reply {
+						super::overview::created(client, work);
+					} else if client.section.get_untracked() == Section::Chat
+						&& client.selected.get_untracked().as_ref() == Some(&agent)
+					{
+						super::open_work(client, work);
+					}
+				},
+				ActionResult::Rejected => {
+					feedback
+						.try_set(Some("Could not save Work. Refresh the workspace and try again."));
+				},
+				ActionResult::Unknown => {
+					feedback
+						.try_set(Some("Save status is unknown. Check Work before trying again."));
+				},
+			}
+		});
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{AgentTimelinePage, answer, title};
+	use super::{AgentTimelinePage, WorkScope, answer, eligible, preferred, title};
 	use serde_json::{Value, json};
+
+	#[test]
+	fn new_goals_use_only_available_owners_in_the_original_scope() {
+		let mut snapshot = crate::client::tests::snapshot(&[]);
+		snapshot.assistant.agent_id = Some("home".into());
+		for id in ["home", "lead", "analyst", "editor"] {
+			snapshot.agents.push(decodex_protocol::work::Agent {
+				id: id.into(),
+				name: id.into(),
+				native_thread_id: None,
+				assistant: id == "home",
+				managed_conversation_ids: vec![],
+				scheduled_wakes: vec![],
+			});
+		}
+		snapshot.projects.push(decodex_protocol::ProjectDto {
+			id: "survey".into(),
+			name: "Survey".into(),
+			directory: "/survey".into(),
+			native_project_id: None,
+			lead_agent_id: Some("lead".into()),
+			agent_ids: vec!["analyst".into(), "editor".into()],
+		});
+		let project = WorkScope::Project("survey".into());
+		let default = |scope| preferred(&snapshot, &scope, &eligible(&snapshot, &scope));
+		assert_eq!(default(WorkScope::All).as_deref(), Some("home"));
+		assert_eq!(default(project.clone()).as_deref(), Some("lead"));
+		assert_eq!(default(WorkScope::Owner("editor".into())).as_deref(), Some("editor"));
+		snapshot.archived_work_ids.insert("lead".into());
+		assert!(eligible(&snapshot, &WorkScope::Owner("lead".into())).is_empty());
+		let available = eligible(&snapshot, &project);
+		assert_eq!(available.len(), 2);
+		assert_eq!(preferred(&snapshot, &project, &available), None);
+		snapshot.agents[2].name = "Morgan".into();
+		snapshot.agents[3].name = "Morgan".into();
+		snapshot.agent_slots.insert("analyst".into(), 12);
+		snapshot.agent_slots.insert("editor".into(), 6);
+		assert_eq!(
+			eligible(&snapshot, &project),
+			[
+				("analyst".to_owned(), "Morgan (A12)".to_owned()),
+				("editor".to_owned(), "Morgan (A6)".to_owned()),
+			]
+		);
+		snapshot.archived_work_ids.insert("editor".into());
+		assert_eq!(
+			preferred(&snapshot, &project, &eligible(&snapshot, &project)).as_deref(),
+			Some("analyst")
+		);
+	}
 
 	fn page(thread: &str, entries: Value) -> AgentTimelinePage {
 		serde_json::from_value(json!({"thread_id":thread,"weather":{},"entries":entries})).unwrap()

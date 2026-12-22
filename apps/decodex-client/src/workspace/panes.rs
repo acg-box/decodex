@@ -106,8 +106,28 @@ pub(super) fn bind(client: crate::Client) {
 		keymap::When,
 		prelude::{KeyOptions, effect, on_key_with},
 	};
+	// Work and Chat share the dividers but remember their own open panels.
+	// Opening a Work detail must never hide the editor behind a maximized Dock.
+	let in_work = nsh_core::prelude::computed(move || client.surface.get() == crate::Section::Work);
+	let parked = stored((false, false));
+	let current = stored(in_work.get_untracked());
+	effect(move || {
+		let active = in_work.get();
+		if current.replace(active) == active {
+			return;
+		}
+		global::<Panels>().update(|p| {
+			(p.show_bottom, p.show_right) = parked.replace((p.show_bottom, p.show_right));
+			p.expanded = false;
+			p.dock_expanded = false;
+			p.focused = None;
+		});
+		crate::work::reset_inspector();
+	});
 	let active = move || {
-		client.section.get() == crate::Section::Chat && !client.search.get() && client.visible.get()
+		matches!(client.section.get(), crate::Section::Chat | crate::Section::Work)
+			&& !client.search.get()
+			&& client.visible.get()
 	};
 	effect(move || {
 		if !active() {
@@ -156,7 +176,7 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 	};
 	let label = match pane {
 		Pane::Navigation => "Resize sidebar",
-		Pane::Collaboration => "Resize Collaboration",
+		Pane::Collaboration => "Resize overview",
 		Pane::Dock => "Resize Dock",
 	};
 	let v = view()

@@ -2,7 +2,10 @@
 use super::{InputState, Target, WorkLink, action, actions, body, heading, note};
 use crate::{
 	Client,
-	work::{evidence, feedback, open_work, search, source, version},
+	work::{
+		drafts::{Draft, Form},
+		evidence, feedback, open_work, response, source, version,
+	},
 };
 use decodex_protocol::work::{
 	InputEvidence, WorkCommand, WorkInputCheck, WorkPortfolio, WorkState,
@@ -58,34 +61,38 @@ pub(super) fn panel(
 	}
 	panel = panel.child(controls);
 	if !link.downstream && link.state == InputState::Review && target.checkable {
-		let input = link.related_work_id.clone();
-		let target = target.clone();
-		let session = source(client);
-		let related = resource(
-			move || Some((session.get()?, input.clone(), version(client)?)),
-			|((profile, _), id, _), _| evidence::load(profile, id),
-		);
-		// Keep the editor mounted across updates to unrelated Work. Refresh its
-		// choices when new evidence changes the result the user is checking.
-		let visible = computed(move || {
-			if let Some(error) = related.error() {
-				return Err(error);
-			}
-			related.with(|p| p.cloned().ok_or("Reading the current evidence…"))
-		});
-		panel = panel.child(dynamic(move || match visible.get() {
-			Err(message) => view().child(note(message)),
-			Ok(p) if p.works[0].requirements.id != link.related_requirements_id =>
-				view().child(note("The source changed. Refresh Work to review the new evidence.")),
-			Ok(p) => check(client, &target, &link, &p),
-		}));
+		panel = panel.child(review(client, target, link));
 	}
 	panel
 }
 
+pub(super) fn review(client: Client, target: &Target, link: WorkLink) -> View {
+	let input = link.related_work_id.clone();
+	let target = target.clone();
+	let session = source(client);
+	let related = resource(
+		move || Some((session.get()?, input.clone(), version(client)?)),
+		|((profile, _), id, _), _| evidence::load(profile, id),
+	);
+	// Keep the editor mounted across updates to unrelated Work. Refresh its
+	// choices when new evidence changes the result the user is checking.
+	let visible = computed(move || {
+		if let Some(error) = related.error() {
+			return Err(error);
+		}
+		related.with(|p| p.cloned().ok_or("Reading the current evidence…"))
+	});
+	view().child(dynamic(move || match visible.get() {
+		Err(message) => view().child(note(message)),
+		Ok(p) if p.works[0].requirements.id != link.related_requirements_id =>
+			view().child(note("The source changed. Refresh Work to review the new evidence.")),
+		Ok(p) => check(client, &target, &link, &p),
+	}))
+}
+
 fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) -> View {
 	let chosen = signal(None::<InputEvidence>);
-	let mut panel = view().gap(px(6.)).child(heading("Check the input"));
+	let mut panel = view().gap(px(6.));
 	let source = &p.works[0];
 	let mut options = Vec::new();
 	if source.state == WorkState::Completed
@@ -124,7 +131,9 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			options.push((
 				InputEvidence::Decision { id: item.id.clone() },
 				view()
-					.child(body(format!("{}\nDecision: {answer}", item.question)).selectable(true)),
+					.gap(px(4.))
+					.child(note(&item.question).selectable(true))
+					.child(body(answer).selectable(true)),
 			));
 		}
 	}
@@ -133,6 +142,15 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			"No current answer or accepted result is available. Refresh Work and check the source.",
 		));
 	}
+	let draft = Draft::new(
+		&target.id,
+		&target.revision,
+		Form::Input {
+			link: link.id.clone(),
+			source_revision: link.related_requirements_id.clone(),
+			evidence: options.iter().map(|(evidence, _)| evidence.clone()).collect(),
+		},
+	);
 	let single = options.len() == 1;
 	for (evidence, content) in options {
 		if single {
@@ -142,7 +160,7 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			panel = panel.child(option(evidence, content, chosen));
 		}
 	}
-	let reason = signal(String::new());
+	let reason = draft.field("reason", String::new());
 	let over = move || reason.with(|s| s.trim().len() > 4096);
 	let blocked = move || {
 		client.busy.get()
@@ -157,8 +175,9 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			return;
 		}
 		if let Some(evidence) = chosen.get_untracked() {
-			target.submit(
+			draft.submit(
 				client,
+				&target.owner,
 				WorkCommand::CheckInput {
 					work_id: target.id.clone(),
 					expected_requirements: target.revision.clone(),
@@ -175,7 +194,7 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 		note("Previously authorized assignments can continue when all required inputs are ready.");
 	let limit = when(over, || note("Shorten the check to 4,096 bytes or less."));
 	panel
-		.child(search("Why does this input apply?", reason))
+		.child(response("Why does this input apply?", reason))
 		.child(limit)
 		.child(hint)
 		.child(actions().child(confirm))

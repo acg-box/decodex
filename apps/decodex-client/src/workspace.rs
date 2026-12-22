@@ -191,6 +191,7 @@ pub(crate) enum Dialog {
 	Report,
 	Catalog,
 	Palette,
+	Notice,
 }
 
 pub(crate) fn dialog(
@@ -204,7 +205,7 @@ pub(crate) fn dialog(
 	if !matches!(size, Dialog::Settings) {
 		on_key("escape", move |_| close());
 	}
-	let radius = if matches!(size, Dialog::Palette) { 12. } else { 18. };
+	let radius = if matches!(size, Dialog::Palette | Dialog::Notice) { 12. } else { 18. };
 	nsh_core::element::modal()
 		.animation(|| {
 			if reduced() { nsh_core::ModalAnimation::None } else { nsh_core::ModalAnimation::Fade }
@@ -233,8 +234,13 @@ pub(crate) fn dialog(
 				.child(
 					view()
 						.w(move || {
-							px((nsh_core::element::window().width.0 - 48.)
-								.min(if matches!(size, Dialog::Palette) { 544. } else { 1000. }))
+							px((nsh_core::element::window().width.0 - 48.).min(
+								if matches!(size, Dialog::Palette | Dialog::Notice) {
+									544.
+								} else {
+									1000.
+								},
+							))
 						})
 						.h(move || {
 							let height = nsh_core::element::window().height.0;
@@ -242,6 +248,7 @@ pub(crate) fn dialog(
 								Dialog::Settings | Dialog::Report => 720.,
 								Dialog::Catalog => (height * 0.62).clamp(352., 480.),
 								Dialog::Palette => 420.,
+								Dialog::Notice => 200.,
 							}))
 						})
 						.rounded(px(radius))
@@ -352,6 +359,17 @@ fn navigation(
 		)))
 }
 
+pub(crate) fn dock_visible(client: Client) -> bool {
+	let state = global::<Panels>().get();
+	state.show_bottom
+		&& !state.expanded
+		&& match client.surface.get() {
+			Section::Work => true,
+			Section::Chat => !client.browser.reading(),
+			_ => false,
+		}
+}
+
 fn shell(client: Client) -> View {
 	let reports = crate::work::files::Reader::install();
 	islands::install(client);
@@ -377,13 +395,16 @@ fn shell(client: Client) -> View {
 	let expanded = computed(move || client.surface.get() == Section::Chat && chat_expanded());
 	let pinned = global::<NarrowPreview>();
 	let docked = computed(move || !client.collapsed.get() && !narrow.get());
+	let has_panels =
+		computed(move || matches!(client.surface.get(), Section::Chat | Section::Work));
 	let right = computed(move || {
 		let forced = narrow.get() && pinned.get().0 && !preview.get();
 		!expanded.get()
-			&& client.surface.get() == Section::Chat
+			&& has_panels.get()
 			&& panels.get().show_right
 			&& !(forced && panels.get().right_slot(width(), docked.get()) == 0.)
 	});
+	work::overview::install(client, computed(move || right.get() || dock_visible(client)));
 	let right_slot =
 		computed(
 			move || if right.get() { panels.get().right_slot(width(), docked.get()) } else { 0. },
@@ -488,7 +509,8 @@ fn destination(client: Client, left_space: Memo<f32>, right_space: Memo<f32>) ->
 				return reader;
 			}
 			untracked(move || match section {
-				Section::Chat => chat(client, left_space, right_space).into_element(),
+				Section::Chat | Section::Work =>
+					split(client, section, left_space, right_space).into_element(),
 				section => work::panel(client, section).into_element(),
 			})
 		}))
@@ -603,14 +625,10 @@ fn work_progress(
 	)
 }
 
-fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
-	let offset = computed(move || {
-		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
-	});
-	let empty = computed(move || composer::empty(client));
+fn split(client: Client, section: Section, left: Memo<f32>, right: Memo<f32>) -> View {
 	let panels = global::<Panels>();
-	let docked = computed(move || panels.get().show_bottom && !chat_expanded());
-	let clearance = signal(108_f32);
+	let docked = computed(move || dock_visible(client));
+	let clearance = signal(if section == Section::Work { 0. } else { 108_f32 });
 	let progress_height = signal(0_f32);
 	let request_height = signal(0_f32);
 	let bottom = move || {
@@ -632,16 +650,7 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 		}
 	};
 	let dock_height = extent(move || if docked.get() { dock_size() } else { 0. });
-	// Clip progress as the Dock opens. Hiding it first would briefly grow the
-	// list, putting a reader near the end back into automatic end following.
-	let progress = extent(move || if docked.get() { 0. } else { 1. });
-	let column = move || {
-		view()
-			.min_w_0()
-			.mr(move || px(offset.get().max(0.)))
-			.ml(move || px((-offset.get()).max(0.)))
-	};
-	view()
+	let frame = view()
 		.flex_1()
 		.min_w_0()
 		.min_h_0()
@@ -677,24 +686,41 @@ fn chat(client: Client, left: Memo<f32>, right: Memo<f32>) -> View {
 					},
 				))
 				.child(when(move || !full.get(), move || divider(Pane::Dock, dock_height))),
-		)
+		);
+	let reader = view()
+		.flex_1()
+		.min_h_0()
+		.min_w_0()
+		.overflow_hidden()
+		.accessibility_elements_hidden(full)
+		.on_mouse_up(|_: &MouseEvent| panes::focus(None));
+	if section == Section::Work {
+		return frame.child(reader.child(work::panel(client, section)));
+	}
+	let offset = computed(move || {
+		panes::column_inset(nsh_core::element::window().width.0, left.get(), right.get())
+	});
+	let empty = computed(move || composer::empty(client));
+	// Clip progress as the Dock opens. Hiding it first would briefly grow the
+	// list, putting a reader near the end back into automatic end following.
+	let progress = extent(move || if docked.get() { 0. } else { 1. });
+	let column = move || {
+		view()
+			.min_w_0()
+			.mr(move || px(offset.get().max(0.)))
+			.ml(move || px((-offset.get()).max(0.)))
+	};
+	frame
 		.child(
-			view()
-				.flex_1()
-				.min_h_0()
-				.overflow_hidden()
-				.accessibility_elements_hidden(full)
-				.on_mouse_up(|_: &MouseEvent| panes::focus(None))
-				.child(tabs::panel(client))
-				.child(
-					view().flex_1().min_h_0().overflow_hidden().child(
-						when(
-							move || empty.get(),
-							move || column().flex_1().child(composer::welcome(client)),
-						)
-						.otherwise(move || timeline::panel(client, offset)),
-					),
+			reader.child(tabs::panel(client)).child(
+				view().flex_1().min_h_0().overflow_hidden().child(
+					when(
+						move || empty.get(),
+						move || column().flex_1().child(composer::welcome(client)),
+					)
+					.otherwise(move || timeline::panel(client, offset)),
 				),
+			),
 		)
 		.child(
 			column()
@@ -753,11 +779,21 @@ fn group() -> View {
 		.border_color(|| rgba(if dark() { 0xffffff12 } else { 0x00000012 }))
 }
 
-pub(crate) fn toggle_collaboration(client: Client) {
-	if !global::<Panels>().get_untracked().show_right {
-		work::reset_inspector();
+fn panel_surface(client: Client) {
+	if client.surface.get_untracked() != Section::Work {
+		client.section.set(Section::Chat);
+	} else {
+		client.section.set(Section::Work);
 	}
-	client.section.set(Section::Chat);
+}
+
+pub(crate) fn reveal_work() {
+	global::<Panels>().update(|p| p.dock_expanded = false);
+}
+
+pub(crate) fn toggle_overview(client: Client) {
+	work::reset_inspector();
+	panel_surface(client);
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.show_right = !p.show_right
@@ -775,7 +811,8 @@ pub(crate) fn expand_dock() {
 	})
 }
 pub(crate) fn show_graph(client: Client) {
-	client.section.set(Section::Chat);
+	panel_surface(client);
+	work::overview::agents();
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.show_bottom = true;
@@ -790,7 +827,7 @@ pub(crate) fn examine_graph() {
 	})
 }
 pub(crate) fn toggle_dock(client: Client) {
-	client.section.set(Section::Chat);
+	panel_surface(client);
 	global::<Panels>().update(|p| {
 		p.expanded = false;
 		p.dock_expanded = false;
@@ -848,7 +885,7 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 					move || if panels.get().show_bottom && !chat_expanded() { 1_f32 } else { 0.55 },
 				))
 				.child(
-					tile("agents", "Toggle collaboration", move || toggle_collaboration(client))
+					tile("agents", "Toggle overview", move || toggle_overview(client))
 						.bg(move || if collaboration() { selected() } else { rgba(0) })
 						.opacity(move || if collaboration() { 1_f32 } else { 0.55 }),
 				)

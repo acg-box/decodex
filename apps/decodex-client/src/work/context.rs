@@ -122,6 +122,9 @@ pub(super) fn panel(
 	let slot = snapshot.agent_slots.get(&key).copied();
 	let observations = use_context::<Observations>();
 	let mut reader = header(key, name, slot);
+	if native.is_none() {
+		reader = reader.child(super::overview::relationships(client, &snapshot, item));
+	}
 	let Some(root) = item.codex_thread_id.clone() else {
 		return reader;
 	};

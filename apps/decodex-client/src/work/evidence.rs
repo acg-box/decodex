@@ -13,7 +13,8 @@ use nsh_core::prelude::{
 use std::sync::Arc;
 
 use super::{
-	action, actions, agent_name, assessment, body, files, group, heading, note, rows, source, usage,
+	action, actions, assessment, body, files, group, heading, note, owner_label, rows, source,
+	usage,
 };
 use crate::Client;
 
@@ -31,8 +32,15 @@ pub(super) async fn load(
 }
 
 pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl IntoElement {
+	read(client, selected, false)
+}
+
+pub(super) fn preview(client: Client, id: String) -> impl IntoElement {
+	read(client, signal(Some(id)), true)
+}
+
+fn read(client: Client, selected: Signal<Option<String>>, compact: bool) -> impl IntoElement {
 	let session = source(client);
-	let drafts = super::review::Drafts::new(session, selected);
 
 	let selection = computed(move || Some((session.get()?, selected.get()?)));
 	let disclosure = super::inputs::Disclosure::new(move || {
@@ -66,15 +74,25 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 			view()
 				.flex_1()
 				.gap(px(8.))
-				.child(
-					actions()
-						.child(action("Back to Work", move || selected.set(None)))
-						.child(action("Refresh Work", move || detail.refetch())),
-				)
+				.child(when(
+					move || !compact,
+					move || {
+						actions()
+							.child(action("Back to Work", move || selected.set(None)))
+							.child(action("Refresh Work", move || detail.refetch()))
+					},
+				))
 				.child(rows(dynamic(move || match visible.get() {
-					Ok(portfolio) =>
-						contents(client, &portfolio.works[0], &portfolio, drafts, disclosure),
-					Err(message) => view().child(note(message)),
+					Ok(portfolio) if compact => super::overview::preview(client, &portfolio),
+					Ok(portfolio) => contents(client, &portfolio.works[0], &portfolio, disclosure),
+					Err(message) => view().child(note(message)).when(
+						compact && message != "Reading Work…",
+						|v| {
+							v.child(
+								actions().child(action("Refresh Work", move || detail.refetch())),
+							)
+						},
+					),
 				})))
 		},
 	)
@@ -84,12 +102,12 @@ fn contents(
 	client: Client,
 	work: &Work,
 	portfolio: &WorkPortfolio,
-	drafts: super::review::Drafts,
 	disclosure: super::inputs::Disclosure,
 ) -> View {
 	let owner = work.owner_agent_id.clone();
 	let snapshot = client.snapshot.get_untracked();
-	let display = |id: &str| snapshot.as_ref().map(|s| agent_name(s, id)).unwrap_or(id).to_owned();
+	let display =
+		|id: &str| snapshot.as_ref().map_or_else(|| id.to_owned(), |s| owner_label(s, id));
 	let mut controls =
 		actions().child(action("Discuss with owner", move || client.open(owner.clone())));
 	let mut page = view()
@@ -133,7 +151,7 @@ fn contents(
 	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
 		page = page.child(panel);
 	}
-	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {
+	if let Some(panel) = super::review::panel(client, work, portfolio) {
 		page = page.child(panel);
 	}
 	if let Some(history) = assessment::delivery(client, work, portfolio) {

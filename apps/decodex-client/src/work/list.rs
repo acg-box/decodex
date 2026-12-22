@@ -9,8 +9,8 @@ use nsh_core::prelude::{
 };
 
 use super::{
-	accent, action, actions, agent_name, assistant_summary, body, control, heading, icon, muted,
-	note, rows, source,
+	accent, action, actions, assistant_summary, body, control, heading, icon, muted, note,
+	owner_label, rows, source,
 };
 use crate::Client;
 
@@ -103,7 +103,7 @@ pub(super) fn panel(
 pub(super) fn status(next: WorkNext, state: WorkState) -> &'static str {
 	match next {
 		WorkNext::Decision => "Needs your decision",
-		WorkNext::Inputs => "Review inputs",
+		WorkNext::Inputs => "Check inputs",
 		WorkNext::Paused => "Paused",
 		WorkNext::Review => "Open (awaiting assessment)",
 		WorkNext::Blocked => "Blocked",
@@ -125,7 +125,7 @@ fn work_list(
 		return list.child(note(if filtered {
 			"No matching Work."
 		} else {
-			"Use ⌘K in a chat to save a completed response as Work."
+			"Create a goal here or use ⌘K in a chat to save a completed reply."
 		}));
 	}
 	// Order project sections by their first result. A missing project name must not hide a Work.
@@ -141,7 +141,7 @@ fn work_list(
 		let mut section = view().gap(px(4.)).child(heading(name));
 		for work in page.works.iter().filter(|w| w.project_id.as_deref() == project) {
 			let id = work.id.clone();
-			let owner = agent_name(snapshot, &work.owner_agent_id);
+			let owner = owner_label(snapshot, &work.owner_agent_id);
 			let status = status(work.next, work.state);
 			let label = match work.review_due_on.as_ref() {
 				Some(date) => format!("{} ({status}) Review due {date}", work.title),

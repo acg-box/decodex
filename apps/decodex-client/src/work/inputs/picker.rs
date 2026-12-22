@@ -2,11 +2,11 @@
 use super::{Target, action, actions, body, control, heading, note};
 use crate::{
 	Client,
-	work::{agent_name, search, work_pages},
+	work::{owner_label, search, work_pages},
 };
 use decodex_protocol::work::{WorkCard, WorkCommand, WorkQuery, WorkState};
 use nsh_core::prelude::{
-	FluentBuilder, ParentElement, Signal, Styled, View, dynamic, effect, px, signal, view,
+	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, effect, px, signal, view,
 };
 
 pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Signal<bool>) -> View {
@@ -41,6 +41,12 @@ pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Sig
 			let Some(page) = page else {
 				return view();
 			};
+			if let Some(id) = pick.get()
+				&& let Some(card) = page.works.iter().find(|w| w.id == id && !used.contains(&w.id))
+			{
+				return choices(client, &target, card)
+					.child(actions().child(action("Choose another", move || pick.set(None))));
+			}
 			let mut list = view().gap(px(5.));
 			let mut included = 0;
 			let mut next = page.next_after.clone();
@@ -56,24 +62,14 @@ pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Sig
 					.project_id
 					.as_ref()
 					.and_then(|id| snapshot.projects.iter().find(|p| &p.id == id));
-				let owner = agent_name(&snapshot, &card.owner_agent_id);
-				let label = project.map_or_else(
-					|| format!("Owner: {owner}"),
-					|p| format!("Project: {}\nOwner: {owner}", p.name),
-				);
+				let owner = owner_label(&snapshot, &card.owner_agent_id);
 				let id = card.id.clone();
-				let select =
+				list = list.child(
 					control(format!("Select {}", card.title), move || pick.set(Some(id.clone())))
 						.child(body(&card.title))
-						.child(note(label));
-				let t = target.clone();
-				let card = card.clone();
-				list = list.child(select).child(dynamic(move || {
-					if pick.with(|s| s.as_ref() != Some(&card.id)) {
-						return None;
-					}
-					Some(choices(client, &t, &card))
-				}));
+						.when_some(project, |v, p| v.child(note(format!("Project: {}", p.name))))
+						.child(note(format!("Owner: {owner}"))),
+				);
 			}
 			if included == 0 {
 				list = list.child(note("No other matching Work on this page."));
@@ -99,8 +95,11 @@ pub(super) fn panel(client: Client, target: Target, used: Vec<String>, show: Sig
 	});
 	view()
 		.gap(px(6.))
-		.child(heading("Link Work"))
-		.child(search("Search for a source", value).auto_focus(true))
+		.child(heading("Add an input"))
+		.child(note(
+			"Choose saved Work. Require its result or decision to proceed, or keep it as a reference.",
+		))
+		.child(search("Search Work by title", value).auto_focus(true))
 		.child(actions().child(action("Cancel link", move || show.set(false))))
 		.child(results)
 }
@@ -123,12 +122,16 @@ fn choices(client: Client, target: &Target, card: &WorkCard) -> View {
 	};
 	let required = card.state != WorkState::Cancelled;
 	let explanation = if required {
-		"A required input pauses new assignments and completion until you check a result or decision. A reference does not block progress."
+		"To proceed, you must check a recorded answer or an accepted result. A reference does not block progress."
 	} else {
 		"Cancelled Work is available as a reference only."
 	};
+	let reached = nsh_core::prelude::element_ref();
+	nsh_core::element::after_render(move || reached.reveal(nsh_core::RevealOptions::default()));
 	view()
+		.element_ref(&reached)
 		.gap(px(4.))
+		.child(heading(&card.title))
 		.child(note(explanation))
 		.child(actions().when(required, |v| v.child(save(true))).child(save(false)))
 }

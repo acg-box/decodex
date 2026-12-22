@@ -34,6 +34,8 @@ impl PartialEq for Frame {
 pub(crate) enum Inspection {
 	#[default]
 	Overview,
+	Collaboration,
+	Outcome(String),
 	SubagentSpeed(String),
 	Actor {
 		work: String,

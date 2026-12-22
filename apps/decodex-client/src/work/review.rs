@@ -1,63 +1,27 @@
 //! Decisions are local user records. Recording an answer never launches the owner.
-use super::{action, actions, body, group, heading, note, search};
+use super::{
+	action, actions, body,
+	drafts::{Draft, Form},
+	group, heading, note, response,
+};
 use crate::Client;
 use decodex_protocol::{
-	AgentActionDto, ClientProfile, EntityId,
+	AgentActionDto, EntityId,
 	work::{Work, WorkCommand, WorkPortfolio, WorkState},
 };
-use nsh_core::prelude::{
-	Element, Memo, ParentElement, Signal, Styled, View, effect, px, signal, view, when,
-};
-use std::collections::BTreeMap;
-
-#[derive(Clone, Copy)]
-pub(super) struct Drafts {
-	answers: Signal<BTreeMap<(String, String), String>>,
-}
-impl Drafts {
-	pub(super) fn new(
-		session: Memo<Option<(ClientProfile, Option<EntityId>)>>,
-		selected: Signal<Option<String>>,
-	) -> Self {
-		let answers = signal(BTreeMap::new());
-		// A refresh of another Work must not clear an answer that the user is typing.
-		effect(move || {
-			session.get();
-			selected.get();
-			answers.set(BTreeMap::new());
-		});
-		Self { answers }
-	}
-
-	fn answer(self, revision: &str, question: &str) -> Signal<String> {
-		let key = (revision.to_owned(), question.to_owned());
-		let value = signal(
-			self.answers.with_untracked(|fields| fields.get(&key).cloned().unwrap_or_default()),
-		);
-		effect(move || {
-			let updated = value.get();
-			self.answers.update(|fields| {
-				if updated.is_empty() {
-					fields.remove(&key);
-				} else {
-					fields.insert(key.clone(), updated);
-				}
-			});
-		});
-		value
-	}
-}
-
+use nsh_core::prelude::{Element, ParentElement, Styled, View, px, signal, view, when};
 fn submit(client: Client, owner: &EntityId, command: WorkCommand) {
 	client.action(AgentActionDto::ManageWork { agent_id: owner.clone(), command });
 }
 
-fn form(client: Client, work: &Work, answer_to: Option<String>, value: Signal<String>) -> View {
+fn form(client: Client, work: &Work, answer_to: Option<String>) -> View {
 	let (Ok(owner), work_id, expected_requirements) =
 		(EntityId::new(&work.owner_agent_id), work.id.clone(), work.requirements.id.clone())
 	else {
 		return view();
 	};
+	let draft = Draft::new(&work_id, &expected_requirements, Form::Decision(answer_to.clone()));
+	let value = draft.field("text", String::new());
 	let (label, save) = if answer_to.is_some() {
 		("Your decision", "Record answer")
 	} else {
@@ -68,7 +32,7 @@ fn form(client: Client, work: &Work, answer_to: Option<String>, value: Signal<St
 	let request = crate::request_id();
 	view()
 		.gap(px(4.))
-		.child(search(label, value))
+		.child(response(label, value))
 		.child(when(over_limit, || note("Shorten this entry to 4,096 bytes or fewer.")))
 		.child(
 			actions().child(
@@ -91,19 +55,42 @@ fn form(client: Client, work: &Work, answer_to: Option<String>, value: Signal<St
 							question: text,
 						},
 					};
-					submit(client, &owner, command);
+					draft.submit(client, &owner, command);
 				})
 				.disabled(blocked),
 			),
 		)
 }
 
-pub(super) fn panel(
-	client: Client,
-	work: &Work,
-	portfolio: &WorkPortfolio,
-	drafts: Drafts,
-) -> Option<View> {
+pub(super) fn current(client: Client, work: &Work, portfolio: &WorkPortfolio) -> Option<View> {
+	let mut panel = view().gap(px(8.));
+	let open = matches!(work.state, WorkState::Open | WorkState::Blocked);
+	let mut any = false;
+	for item in portfolio.decisions.iter().filter(|d| d.requirements_id == work.requirements.id) {
+		if let Some(answer) = &item.answer {
+			panel = panel.child(
+				group()
+					.child(heading("Recorded decision"))
+					.child(note(&item.question).selectable(true))
+					.child(body(answer).selectable(true)),
+			);
+		} else if open {
+			panel = panel.child(
+				view()
+					.gap(px(4.))
+					.child(body(&item.question).selectable(true))
+					.child(form(client, work, Some(item.id.clone())))
+					.child(note("This saves your choice. It does not run or approve an action.")),
+			);
+		} else {
+			continue;
+		}
+		any = true;
+	}
+	any.then_some(panel)
+}
+
+pub(super) fn panel(client: Client, work: &Work, portfolio: &WorkPortfolio) -> Option<View> {
 	let owner = EntityId::new(&work.owner_agent_id).ok()?;
 	let current = matches!(work.state, WorkState::Open | WorkState::Blocked);
 	let ask = current && !work.user_hold;
@@ -133,17 +120,27 @@ pub(super) fn panel(
 		if let Some(answer) = &item.answer {
 			panel = panel.child(body(answer).selectable(true));
 		} else if active {
-			let answer = drafts.answer(&item.requirements_id, &item.id);
 			panel = panel
-				.child(form(client, work, Some(item.id.clone()), answer))
+				.child(form(client, work, Some(item.id.clone())))
 				.child(note("This saves your choice. It does not run or approve an action."));
 		}
 	}
-	let add = signal(false);
+	let question = Draft::new(&work.id, &work.requirements.id, Form::Decision(None));
+	let add = signal(ask && question.has_text());
 	let mut controls = actions();
 	if ask {
-		controls =
-			controls.child(action("Add decision", move || add.update(|open| *open = !*open)));
+		controls = controls.child(action(
+			move || {
+				if add.get() {
+					"Hide question"
+				} else if question.has_text() {
+					"Resume question"
+				} else {
+					"Add decision"
+				}
+			},
+			move || add.update(|open| *open = !*open),
+		));
 	}
 	let confirm = signal(false);
 	if let Some(assistant_id) = assistant {
@@ -181,10 +178,7 @@ pub(super) fn panel(
 	panel = panel.child(controls);
 	if ask {
 		let work = work.clone();
-		panel = panel.child(when(
-			move || add.get(),
-			move || form(client, &work, None, signal(String::new())),
-		));
+		panel = panel.child(when(move || add.get(), move || form(client, &work, None)));
 	}
 	Some(panel)
 }

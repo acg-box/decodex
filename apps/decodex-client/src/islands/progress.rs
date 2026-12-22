@@ -22,19 +22,19 @@ use super::{HEIGHT, accent, ink, muted};
 use crate::{Client, Section, icon};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Group {
+pub(crate) enum Group {
 	Attention,
 	Active,
 	Waiting,
 }
 
 #[derive(Clone, PartialEq)]
-struct Row {
-	id: String,
-	title: String,
-	status: &'static str,
-	group: Group,
-	native: bool,
+pub(crate) struct Row {
+	pub id: String,
+	pub title: String,
+	pub status: &'static str,
+	pub group: Group,
+	pub native: bool,
 }
 
 fn native_state(status: &str) -> Option<(Group, &'static str)> {
@@ -48,7 +48,7 @@ fn native_state(status: &str) -> Option<(Group, &'static str)> {
 	})
 }
 
-fn task_state(
+pub(crate) fn task_state(
 	snapshot: &AgentSnapshotDto,
 	item: &AgentWorkItemDto,
 ) -> Option<(Group, &'static str)> {
@@ -92,16 +92,36 @@ fn task_state(
 	Some((Group::Waiting, status))
 }
 
-fn rows(snapshot: &AgentSnapshotDto, current: &str, native: &[NativeAgentDto]) -> Vec<Row> {
+pub(crate) fn rows(
+	snapshot: &AgentSnapshotDto,
+	current: &str,
+	native: &[NativeAgentDto],
+) -> Vec<Row> {
 	if snapshot.archived_work_ids.contains(current)
 		|| !snapshot.work_items.iter().any(|w| w.id == current)
 	{
 		return Vec::new();
 	}
 
+	let mut tasks = rows_from(snapshot, native, |item| item.id == current);
+	tasks.retain(|row| row.native || row.id != current);
+	tasks
+}
+
+/// Collect each selected root and its descendants once, even if several
+/// project members are also part of the same task tree.
+pub(crate) fn rows_from(
+	snapshot: &AgentSnapshotDto,
+	native: &[NativeAgentDto],
+	include: impl Fn(&AgentWorkItemDto) -> bool,
+) -> Vec<Row> {
 	let mut children = HashMap::<&str, Vec<&AgentWorkItemDto>>::new();
 	let mut threads = HashSet::new();
+	let mut stack = Vec::new();
 	for item in &snapshot.work_items {
+		if include(item) && !snapshot.archived_work_ids.contains(&item.id) {
+			stack.push(item);
+		}
 		if let Some(parent) = &item.parent_goal_id {
 			children.entry(parent).or_default().push(item);
 		}
@@ -109,37 +129,33 @@ fn rows(snapshot: &AgentSnapshotDto, current: &str, native: &[NativeAgentDto]) -
 			threads.insert(thread.as_str());
 		}
 	}
-	let mut stack = vec![current];
-	let mut seen = HashSet::from([current]);
+	let mut seen = HashSet::new();
 	let mut result = Vec::new();
-	while let Some(parent) = stack.pop() {
-		for item in children.remove(parent).unwrap_or_default() {
-			if !seen.insert(&item.id) {
-				continue;
-			}
-			stack.push(&item.id);
-			if snapshot.archived_work_ids.contains(&item.id) {
-				continue;
-			}
-			let Some((group, status)) = task_state(snapshot, item) else { continue };
-			let title = item
-				.codex_thread_id
-				.as_ref()
-				.and_then(|t| {
-					snapshot
-						.assignment_previews
-						.get(t)
-						.or_else(|| snapshot.conversation_titles.get(t))
-				})
-				.unwrap_or(&item.title);
-			result.push(Row {
-				id: item.id.clone(),
-				title: title.clone(),
-				group,
-				status,
-				native: false,
-			});
+	while let Some(item) = stack.pop() {
+		if !seen.insert(&item.id) {
+			continue;
 		}
+		if let Some(items) = children.remove(item.id.as_str()) {
+			stack.extend(items);
+		}
+		if snapshot.archived_work_ids.contains(&item.id) {
+			continue;
+		}
+		let Some((group, status)) = task_state(snapshot, item) else { continue };
+		let title = item
+			.codex_thread_id
+			.as_ref()
+			.and_then(|t| {
+				snapshot.assignment_previews.get(t).or_else(|| snapshot.conversation_titles.get(t))
+			})
+			.unwrap_or(&item.title);
+		result.push(Row {
+			id: item.id.clone(),
+			title: title.clone(),
+			group,
+			status,
+			native: false,
+		});
 	}
 	for agent in native {
 		let Some((group, status)) = native_state(&agent.status) else { continue };
@@ -357,7 +373,7 @@ pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoEleme
 					control()
 						.px(px(8.))
 						.accessibility_label(move || {
-							Some(format!("Work in progress ({})", count.get()).into())
+							Some(format!("Agent tasks ({})", count.get()).into())
 						})
 						.expanded(move || Some(expanded.get()))
 						.on_press(move || {
@@ -372,7 +388,7 @@ pub(crate) fn progress(client: Client, expanded: Signal<bool>) -> impl IntoEleme
 						})
 						.child(icon("activity-work", 14., accent))
 						.child(
-							text("Work in progress")
+							text("Agent tasks")
 								.font_weight(FontWeight::MEDIUM)
 								.flex_1()
 								.number_of_lines(1),

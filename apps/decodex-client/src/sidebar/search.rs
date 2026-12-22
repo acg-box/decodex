@@ -86,7 +86,8 @@ fn palette(client: Client, owner: Owner, catalog: Signal<Option<Browser>>) -> An
 					"accounts" => client.section.set(Section::Accounts),
 					"projects" => client.section.set(Section::Projects),
 					"work" => client.section.set(Section::Work),
-					"keep-response" => client.keep_response.set(keep.clone()),
+					"new-work" => crate::work::keep::create(client),
+					"keep-response" => client.work_draft.set(keep.clone()),
 					"automations" => client.section.set(Section::Automations),
 					"graph" => crate::workspace::show_graph(client),
 					_ =>
@@ -232,6 +233,7 @@ fn commands(
 		("accounts", "Accounts", "Settings"),
 		("projects", "Projects", "Project folders and chats"),
 		("work", "Work", "Outcomes and evidence"),
+		("new-work", "New Work…", "Set a goal and completion criteria"),
 		("automations", "Automations", "Schedules and runs"),
 		("graph", "Graph", "Agent relationships"),
 	] {

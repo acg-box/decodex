@@ -99,14 +99,20 @@ fn animate(
 		}
 		let start = std::time::Instant::now();
 		spawn(async move {
-			loop {
-				let elapsed = next_frame().await.saturating_duration_since(start).as_secs_f32();
+			// macOS can stop sending display frames to a covered window. A single
+			// deadline also finishes the transition before the next interaction.
+			// A reversal disposes this effect, cancelling both waits together.
+			use futures_util::future::{Either, select};
+			let finish = nsh_core::prelude::timer(std::time::Duration::from_secs_f32(seconds));
+			let mut finish = std::pin::pin!(finish);
+			while let Either::Left((now, _)) = select(next_frame(), finish.as_mut()).await {
+				let elapsed = now.saturating_duration_since(start).as_secs_f32();
 				if elapsed >= seconds {
-					current.set(to);
 					break;
 				}
 				current.set(curve(from, to, elapsed / seconds));
 			}
+			current.set(to);
 		});
 	});
 	current

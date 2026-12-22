@@ -48,7 +48,7 @@ pub(super) fn empty(title: &'static str, detail: Option<&'static str>) -> View {
 		})
 }
 
-fn request_reason(kind: &str) -> Option<&'static str> {
+pub(super) fn request_reason(kind: &str) -> Option<&'static str> {
 	match kind {
 		"permission_pending" => Some("Permission needed"),
 		"user_input_pending" | "server_request_pending" => Some("Answer needed"),
@@ -136,7 +136,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 			if chosen.get().is_some() {
 				reference_header("Exchange", Some(move || chosen.set(None)))
 			} else {
-				reference_header("Collaboration", None::<fn()>)
+				reference_header("Collaboration", Some(super::reset_inspector))
 			}
 		}))
 		.child(when(

@@ -31,7 +31,7 @@ const COMMANDS: [(&str, &str, &str); 17] = [
 	("ctrl+alt+shift+-", "ShrinkPanels", "Shrink all visible panels"),
 	("ctrl+alt+-", "ShrinkPanel", "Shrink focused panel"),
 	("mod+j", "ToggleGraph", "Toggle Dock"),
-	("mod+b", "ToggleInspector", "Toggle collaboration"),
+	("mod+b", "ToggleInspector", "Toggle overview"),
 	("shift+escape", "ToggleContentFullscreen", "Toggle content fullscreen"),
 	("mod+e", "ToggleSidebar", "Toggle sidebar"),
 ];
