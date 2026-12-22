@@ -149,12 +149,12 @@ pub(crate) fn toggle_sidebar(client: Client) {
 		client.collapsed.set(false);
 		return;
 	}
-	if client
-		.window
-		.get()
-		.and_then(|w| w.state())
-		.is_some_and(|s| global::<Panels>().get_untracked().narrow(s.content_bounds.size.width.0))
-	{
+	if client.window.get().and_then(|w| w.state()).is_some_and(|s| {
+		global::<Panels>().get_untracked().narrow(
+			s.content_bounds.size.width.0,
+			matches!(client.surface.get_untracked(), Section::Chat | Section::Work),
+		)
+	}) {
 		global::<NarrowPreview>().update(|v| v.0 = !v.0);
 	} else {
 		client.collapsed.update(|value| *value = !*value);
@@ -391,12 +391,12 @@ fn shell(client: Client) -> View {
 	let panels = global::<Panels>();
 	let width = move || nsh_core::element::window().width.0;
 	let left = move || panels.get().left.min(width() - 16.);
-	let narrow = computed(move || panels.get().narrow(width()));
+	let has_panels =
+		computed(move || matches!(client.surface.get(), Section::Chat | Section::Work));
+	let narrow = computed(move || panels.get().narrow(width(), has_panels.get()));
 	let expanded = computed(move || client.surface.get() == Section::Chat && chat_expanded());
 	let pinned = global::<NarrowPreview>();
 	let docked = computed(move || !client.collapsed.get() && !narrow.get());
-	let has_panels =
-		computed(move || matches!(client.surface.get(), Section::Chat | Section::Work));
 	let right = computed(move || {
 		let forced = narrow.get() && pinned.get().0 && !preview.get();
 		!expanded.get()
@@ -431,7 +431,7 @@ fn shell(client: Client) -> View {
 		}
 	});
 	let right_width =
-		extent(move || if right.get() { panels.get().right.min(width() - 16.) } else { 0. });
+		extent(move || if right.get() { panels.get().overview_width(width()) } else { 0. });
 	let right_reserve = extent(move || right_slot.get() + 8.);
 	let slots = computed(move || panes::reserved(width(), left_slot.get(), right_reserve.get()));
 	let left_space = computed(move || slots.get().0);
@@ -538,7 +538,7 @@ fn inspector(
 			move || {
 				view()
 					.h_full()
-					.w(move || px(panels.get().right.min(width() - 16.)))
+					.w(move || px(panels.get().overview_width(width())))
 					.child(dynamic(move || {
 						let surface = view().absolute().inset_0().rounded(px(16.));
 						if finish.get() {

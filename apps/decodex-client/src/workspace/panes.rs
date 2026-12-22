@@ -10,6 +10,7 @@ use nsh_core::{
 
 const GUTTER: f32 = 8.;
 const MIN_CHAT: f32 = 360.;
+const MIN_SIDE: f32 = 160.;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Pane {
@@ -36,7 +37,7 @@ impl Default for Panels {
 		let saved = settings::preference("DecodexPanelDefaults", None)
 			.and_then(|s| s.parse::<u32>().ok())
 			.unwrap_or(240 | (240 << 16));
-		let width = ((saved & 65535) as f32).clamp(160., 480.);
+		let width = ((saved & 65535) as f32).clamp(MIN_SIDE, 480.);
 		Self {
 			left: width,
 			right: width,
@@ -52,14 +53,32 @@ impl Default for Panels {
 }
 
 impl Panels {
-	pub(super) fn narrow(self, width: f32) -> bool {
-		width < MIN_CHAT + 3. * GUTTER + self.left
+	pub(super) fn narrow(self, width: f32, has_panels: bool) -> bool {
+		// Unmounting the divider during a drag loses its remaining pointer events.
+		if self.dragging == Some(Pane::Navigation) {
+			return false;
+		}
+		// A tiled window may be just too narrow for both full sidebars.
+		// Use the existing rail before covering the map or composer.
+		let extra = if has_panels && self.show_right { self.right + GUTTER } else { 0. };
+		width < MIN_CHAT + 3. * GUTTER + self.left + extra
+	}
+
+	pub(super) fn overview_width(self, width: f32) -> f32 {
+		let beside_rail = width - RAIL - 4. * GUTTER - MIN_CHAT;
+		if beside_rail >= MIN_SIDE {
+			self.right.min(beside_rail)
+		} else {
+			// A true overlay can use the preferred width.
+			self.right.min(width - 2. * GUTTER)
+		}
 	}
 
 	pub(super) fn right_slot(self, width: f32, expanded: bool) -> f32 {
 		let left = if expanded { self.left } else { RAIL };
-		if self.show_right && width >= left + 4. * GUTTER + MIN_CHAT + self.right {
-			self.right + GUTTER
+		let right = self.overview_width(width);
+		if self.show_right && width >= left + 4. * GUTTER + MIN_CHAT + right {
+			right + GUTTER
 		} else {
 			0.
 		}
@@ -71,8 +90,8 @@ impl Panels {
 
 	fn resize(&mut self, start: f32, dx: f32, dy: f32) {
 		match self.dragging {
-			Some(Pane::Navigation) => self.left = (start + dx).clamp(160., 480.),
-			Some(Pane::Collaboration) => self.right = (start - dx).clamp(160., 480.),
+			Some(Pane::Navigation) => self.left = (start + dx).clamp(MIN_SIDE, 480.),
+			Some(Pane::Collaboration) => self.right = (start - dx).clamp(MIN_SIDE, 480.),
 			Some(Pane::Dock) => self.bottom = (start + dy).clamp(120., 640.),
 			None => {},
 		}
@@ -91,10 +110,10 @@ fn adjust(p: &mut Panels, left: bool, all: bool, delta: f32, defaults: Panels) {
 	let value =
 		|old: f32, reset, min, max| if delta == 0. { reset } else { (old + delta).clamp(min, max) };
 	if !p.expanded && left && applies(Pane::Navigation) {
-		p.left = value(p.left, defaults.left, 160., 480.);
+		p.left = value(p.left, defaults.left, MIN_SIDE, 480.);
 	}
 	if !p.expanded && p.show_right && applies(Pane::Collaboration) {
-		p.right = value(p.right, defaults.right, 160., 480.);
+		p.right = value(p.right, defaults.right, MIN_SIDE, 480.);
 	}
 	if !p.expanded && p.show_bottom && !p.dock_expanded && applies(Pane::Dock) {
 		p.bottom = value(p.bottom, defaults.bottom, 120., 640.);
@@ -195,8 +214,8 @@ pub(super) fn divider(pane: Pane, visible: Signal<f32>) -> View {
 				_ => return,
 			};
 			panels.update(|p| match pane {
-				Pane::Navigation => p.left = (p.left + delta).clamp(160., 480.),
-				Pane::Collaboration => p.right = (p.right - delta).clamp(160., 480.),
+				Pane::Navigation => p.left = (p.left + delta).clamp(MIN_SIDE, 480.),
+				Pane::Collaboration => p.right = (p.right - delta).clamp(MIN_SIDE, 480.),
 				Pane::Dock => p.bottom = (p.bottom + delta).clamp(120., 640.),
 			});
 		})
@@ -290,51 +309,96 @@ mod tests {
 		assert_eq!(column_inset(1920., 256., 8.), 248.);
 	}
 	#[test]
-	fn navigation_keeps_the_reading_area_and_collaboration_floats_before_it_can_fit() {
+	fn the_overview_uses_the_rail_before_covering_work_in_a_tiled_window() {
 		let p = Panels { show_right: true, ..Default::default() };
-		assert!(p.narrow(623.));
-		assert!(!p.narrow(624.));
-		assert_eq!(p.right_slot(871., true), 0.);
+		assert!(p.narrow(623., false));
+		assert!(!p.narrow(624., false));
+		assert!(!Panels::default().narrow(854., true));
+		assert!(!p.narrow(854., false));
+		assert!(p.narrow(854., true));
+		assert_eq!(p.right_slot(854., false), 248.);
+		assert!(p.narrow(871., true));
+		assert!(!p.narrow(872., true));
 		assert_eq!(p.right_slot(872., true), 248.);
 		assert_eq!(p.right_slot(672., false), 248.);
+		assert_eq!(p.overview_width(640.), 208.);
+		assert_eq!(p.right_slot(640., false), 216.);
+		assert_eq!(p.right_slot(592., false), 168.);
+		assert_eq!(p.right_slot(591., false), 0.);
+		assert_eq!(p.overview_width(591.), 240.);
+		assert_eq!(p.overview_width(1280.), 240.);
+	}
+
+	#[test]
+	fn resizing_reserves_the_whole_overview_while_it_can_fit_beside_the_rail() {
+		for (left, right) in [(160., 160.), (240., 240.), (480., 480.), (280., 340.)] {
+			let p = Panels { show_right: true, left, right, ..Default::default() };
+			for w in 480..=1440 {
+				let w = w as f32;
+				let expanded = !p.narrow(w, true);
+				let nav = if expanded { p.left } else { RAIL };
+				let slot = p.right_slot(w, expanded);
+				if w >= RAIL + MIN_CHAT + MIN_SIDE + 4. * GUTTER {
+					assert_eq!(slot, p.overview_width(w) + GUTTER);
+				} else {
+					assert_eq!(slot, 0.);
+				}
+				assert!(w - nav - slot - 3. * GUTTER >= MIN_CHAT);
+			}
+		}
 	}
 	#[test]
-	fn a_dock_drag_uses_the_release_position_outside_the_handle() {
+	fn pane_drags_keep_the_handle_until_release_and_use_the_release_position() {
 		use nsh_core::{
 			ApproxTextEngine, Core, MountItem, PointerType, ROOT_ID, TouchEvent, TouchPhase,
 			TouchPoint, element::Root, prelude::*,
 		};
-		struct Dock;
-		impl Component for Dock {
+		struct Layout;
+		impl Component for Layout {
 			type Event = NoEvent;
 			type Props = ();
 
 			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
 				let panels = global::<Panels>();
-				view().child(divider(Pane::Dock, signal(320.))).child(text(move || {
-					let p = panels.get();
-					format!("{} {:?}", p.bottom, p.dragging)
-				}))
+				panels.update(|p| p.show_right = true);
+				view()
+					.child(divider(Pane::Dock, signal(320.)))
+					.child(when(
+						move || !panels.get().narrow(900., true),
+						|| divider(Pane::Navigation, signal(240.)),
+					))
+					.child(text(move || {
+						let p = panels.get();
+						format!("{} {} {:?} {}", p.bottom, p.left, p.dragging, p.narrow(900., true))
+					}))
 			}
 		}
 		let mut core = Core::new(ApproxTextEngine, size(px(900.), px(650.)));
-		core.mount_root(&Root::new::<Dock>(|| ()));
-		let batch = core.commit().expect("mounted Dock");
-		let target = batch
-			.items
-			.iter()
-			.find_map(|item| match item {
-				MountItem::ViewProps { id, props, .. }
-					if props.accessibility.label.as_deref() == Some("Resize Dock") =>
-					Some(*id),
-				_ => None,
-			})
-			.expect("Dock divider");
-		for (phase, dt, dy, expected) in [
-			(TouchPhase::Start, 0., 0., "320 Some(Dock)"),
-			(TouchPhase::Move, 15., -27., "293 Some(Dock)"),
-			(TouchPhase::Move, 30., -60., "260 Some(Dock)"),
-			(TouchPhase::End, 45., -70., "250 None"),
+		core.mount_root(&Root::new::<Layout>(|| ()));
+		let batch = core.commit().expect("mounted dividers");
+		let find = |name: &str| {
+			batch
+				.items
+				.iter()
+				.find_map(|item| match item {
+					MountItem::ViewProps { id, props, .. }
+						if props.accessibility.label.as_deref() == Some(name) =>
+						Some(*id),
+					_ => None,
+				})
+				.expect("divider")
+		};
+		let dock = find("Resize Dock");
+		let left = find("Resize sidebar");
+		for (target, phase, dt, dx, dy, expected) in [
+			(dock, TouchPhase::Start, 0., 0., 0., "320 240 Some(Dock) false"),
+			(dock, TouchPhase::Move, 15., 0., -27., "293 240 Some(Dock) false"),
+			(dock, TouchPhase::Move, 30., 0., -60., "260 240 Some(Dock) false"),
+			(dock, TouchPhase::End, 45., 0., -70., "250 240 None false"),
+			(left, TouchPhase::Start, 60., 0., 0., "250 240 Some(Navigation) false"),
+			(left, TouchPhase::Move, 75., 35., 0., "250 275 Some(Navigation) false"),
+			(left, TouchPhase::Move, 90., 70., 0., "250 310 Some(Navigation) false"),
+			(left, TouchPhase::End, 105., 81., 0., "250 321 None true"),
 		] {
 			let touch = TouchEvent {
 				phase,
@@ -345,8 +409,8 @@ mod tests {
 					id: 1,
 					target,
 					path: if phase == TouchPhase::Start { vec![target] } else { vec![] },
-					page: point(px(450.), px(356. + dy)),
-					location: point(px(450.), px(4. + dy)),
+					page: point(px(244. + dx), px(356. + dy)),
+					location: point(px(4. + dx), px(4. + dy)),
 					changed: true,
 					pointer_type: PointerType::Mouse,
 					pressure: 0.5,
