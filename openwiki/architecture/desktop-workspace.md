@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T17:50:49.257Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -27,6 +27,8 @@ sources:
     resource: repo://apps/decodex-client/src/composer/typeahead.rs
   - id: openwiki-source-089416ff3a3d14ee079fa032
     resource: repo://apps/decodex-client/src/drafts.rs
+  - id: openwiki-source-a303e583deb226f4fb761e85
+    resource: repo://apps/decodex-client/src/islands/progress.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -81,10 +83,14 @@ sources:
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-9d80d5aa12f2762d95b52f59
     resource: repo://apps/decodex-client/src/work/relations/camera.rs
+  - id: openwiki-source-efd36d51d8ea105486b0b857
+    resource: repo://apps/decodex-client/src/work/relations/controls.rs
   - id: openwiki-source-966c6f45ebfd665507e5d3e7
     resource: repo://apps/decodex-client/src/work/relations/links.rs
   - id: openwiki-source-ff8a789414eb0a20a4031ce6
     resource: repo://apps/decodex-client/src/work/relations/scene.rs
+  - id: openwiki-source-b4ed5751d63cafcaf979a896
+    resource: repo://apps/decodex-client/src/work/relations/scene/tests.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
@@ -99,7 +105,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T17:50:49.257Z" }
 ---
 
 # Desktop workspace and native glass
@@ -110,7 +116,11 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 Use Assistant for personal work. Search, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
 
-The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Use **Show latest reply** on a completion to read the answer separately from a sent message. Zoom around a point or fit the graph to the available viewport. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
+The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Use **Show latest reply** on a completion to read the answer separately from a sent message. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
+
+Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
+
+Command-J reopens the split Dock. The window keeps your zoom and manual placements. The **Work in progress** panel returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition.
 
 ## Material and focus ownership
 

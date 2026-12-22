@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T09:51:36.151Z
+    at: 2026-12-22T17:50:49.257Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
@@ -71,6 +71,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/process/details.rs
   - id: openwiki-source-94549f01718b469c9a72b323
     resource: repo://apps/decodex-client/src/timeline/rail.rs
+  - id: openwiki-source-e9ccd43e1b1b17ef1e2164eb
+    resource: repo://apps/decodex-client/src/timeline/reading.rs
   - id: openwiki-source-6d566beb651dcc5e503d72fd
     resource: repo://apps/decodex-client/src/timeline/reveal.rs
   - id: openwiki-source-6cff318b5b56d90e89d4c014
@@ -121,7 +123,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
+generated: { by: "codex", at: "2026-12-22T17:50:49.257Z" }
 ---
 
 # Conversation presentation and motion
@@ -136,7 +138,9 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 
 During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event.
 
-Choose **Show in conversation** to read an item in the surrounding turn. **Jump to this item** moves to the item in the full conversation. **Return to conversation** goes back to the previous reading position. For a completed subagent, **Latest reply** shows the latest available answer. A compact activity record can omit the sent message. A later reply cannot recover it.
+Choose **Show in conversation** to read an item in the surrounding turn. **Jump to this item** opens the enclosing steps and moves to the item in the full conversation. The list leaves room for the button that jumps to the latest message. **Return to conversation** goes back to the previous reading position. For a completed subagent, **Latest reply** shows the latest available answer. A compact activity record can omit the sent message. A later reply cannot recover it.
+
+When you open another task and go back, the window remembers open steps and the first visible row for the same task, account and Codex thread. It restores the offset if the row is still at the same index. If the row is absent from the loaded page or you were at the end, the list opens at the latest message. The window keeps row identifiers and display state. It reads the conversation from the source again.
 
 When the answer is ready, the process moves under a step count and a horizontal rule above the answer. A turn with no answer keeps the activity visible unless it has a failure to show. Closing the group clears the expansion of its children. An inspected item can keep the group open when it becomes history. Saved turns do not replay arrival animations. Normal motion uses 260 ms for an arrival, 280 ms for completion and 200 ms for an interactive disclosure. Reduce Motion skips these transitions.
 
