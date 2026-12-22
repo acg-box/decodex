@@ -147,6 +147,20 @@ impl SqliteStore {
 		let events = encode(&events)?;
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+			// Avoid the full Work query on an unrelated chat turn.
+			let (assistant, assigned): (bool, bool) = tx
+				.query_row(
+					"SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND assistant=1),
+					 EXISTS(SELECT 1 FROM works WHERE owner_agent_id=?1 AND state IN('open','blocked'))
+					 OR EXISTS(SELECT 1 FROM collaboration_requests
+					  WHERE recipient_agent_id=?1 AND state IN('pending','accepted'))",
+					[&agent],
+					|r| Ok((r.get(0)?, r.get(1)?)),
+				)
+				.map_err(error::sqlite_error)?;
+			if !assigned {
+				return Ok(assistant.then(|| overview::headers(Default::default())));
+			}
 			let page = overview::page(
 				&tx,
 				&WorkQuery::default(),
@@ -155,13 +169,6 @@ impl SqliteStore {
 			)?;
 			let mut overview = overview::headers(page);
 			if overview.works.is_empty() {
-				let assistant: bool = tx
-					.query_row(
-						"SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND assistant=1)",
-						[&agent],
-						|row| row.get(0),
-					)
-					.map_err(error::sqlite_error)?;
 				return Ok(assistant.then_some(overview));
 			}
 			overview::requests(&tx, &mut overview, Some(&agent), Some(&events))?;

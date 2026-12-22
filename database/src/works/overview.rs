@@ -105,6 +105,14 @@ pub(super) fn page(
             AND g.assistant_id=?2 AND EXISTS(SELECT 1 FROM agents a WHERE a.id=?2 AND a.assistant=1)
 		WHERE (?1 IS NULL OR w.id=?1) AND (?4 IS NULL OR w.project_id=?4)
 		  AND (?3 IS NULL OR w.state IN ('open','blocked'))
+          AND (?3 IS NULL OR w.owner_agent_id<>?2 OR NOT EXISTS(
+              SELECT 1 FROM work_commands c WHERE json_extract(c.command_json,'$.operation')='keep_response'
+              AND CAST(json_extract(c.command_json,'$.response.id') AS TEXT)=w.id
+          ) OR EXISTS(
+              SELECT 1 FROM collaboration_requests q WHERE q.work_id=w.id AND q.state<>'closed'
+          ) OR EXISTS(
+              SELECT 1 FROM native_work_contributions n WHERE n.work_id=w.id AND n.requirements_id=w.requirements_id
+          ))
 		  AND (?2 IS NULL OR w.owner_agent_id=?2 OR w.id IN (SELECT work_id FROM grants) OR g.assistant_id IS NOT NULL)
 	), evidence AS (
 		SELECT w.id,w.project_id,w.owner_agent_id,w.title,w.requirements_id,w.state,w.user_hold,owned,

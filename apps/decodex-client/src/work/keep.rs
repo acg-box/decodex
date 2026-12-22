@@ -157,7 +157,7 @@ pub(crate) fn dialog(client: Client) -> impl IntoElement {
 							note("Shorten the completion criteria to 16 KiB or less.")
 						} else {
 							note(feedback.get().unwrap_or(
-								"Saves a reference to the original response and a short excerpt. No new turn will start.",
+								"Saves an excerpt and a link to the original response. This does not assign a task or start a new turn.",
 							))
 						}
 					})),

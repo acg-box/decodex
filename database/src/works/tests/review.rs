@@ -260,6 +260,20 @@ async fn keeping_a_response_is_user_only_atomic_and_never_dispatches() {
 			.is_err()
 	);
 	assert!(store.work_portfolio(Some("occupied".into())).await.unwrap().works.is_empty());
+	assert!(store.agent_turn_work("sage".into(), &[]).await.unwrap().is_none());
+	// The record is still a valid target when the user explicitly requests collaboration.
+	let WorkCommand::Request { mut request } = transport_request() else { unreachable!() };
+	request.work_id = "response".into();
+	apply(&store, "sage", "delegate", WorkCommand::Request { request }).await;
+	let owner = store.agent_turn_work("sage".into(), &[]).await.unwrap().unwrap();
+	assert_eq!(owner.works[0].id, "response");
+	assert!(owner.results.is_empty());
+	assert!(store.agent_turn_work("iris".into(), &[]).await.unwrap().is_none());
+	let event = store.list_agent_wake_events("iris".into(), 10).await.unwrap()[0].id;
+	let recipient = store.agent_turn_work("iris".into(), &[event]).await.unwrap().unwrap();
+	assert_eq!(recipient.collaborations[0].id, "transport");
+	assert_eq!(recipient.works[0].id, "response");
+	assert!(recipient.results.is_empty());
 }
 
 #[tokio::test]

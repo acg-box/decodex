@@ -489,7 +489,7 @@ impl AgentCoordinator {
 	}
 
 	async fn is_manager(&self, id: &str) -> Result<bool, AgentError> {
-		Ok(self.store.agent_manager_ids().await?.iter().any(|manager| manager == id))
+		Ok(self.store.is_agent_manager(id.into()).await?)
 	}
 
 	async fn work_thread_params(&self, item: &AgentWorkItem) -> Result<Value, AgentError> {
@@ -2431,7 +2431,6 @@ impl AgentCoordinator {
 	}
 
 	async fn tool(&mut self, agent: &AgentWorkItem, params: &Value) -> Result<Value, AgentError> {
-		let managers = self.store.agent_manager_ids().await?;
 		let args = &params["arguments"];
 		let name = exact(params, "/tool")?;
 
@@ -2442,16 +2441,18 @@ impl AgentCoordinator {
 			return self.assistant_tool(agent, &name, args).await;
 		}
 
-		match exact(params, "/tool")?.as_str() {
+		match name.as_str() {
 			"agent_read_work" => self.read_work_history(agent, args).await,
 			"agent_background_commands" => self.background_terminals(agent, args).await,
 			"agent_resolve_decision" => {
-				self.validate_decision_scope(agent, args, &managers).await?;
+				self.validate_decision_scope(agent, args, &self.store.agent_manager_ids().await?)
+					.await?;
 
 				self.resolve_decision(agent, args).await
 			},
 			"agent_list_work" => self.list_work(agent).await,
-			"agent_disposition" => self.dispose_work_events(agent, args, &managers).await,
+			"agent_disposition" =>
+				self.dispose_work_events(agent, args, &self.store.agent_manager_ids().await?).await,
 			_ => Err(AgentError::Invalid("unknown Agent tool".into())),
 		}
 	}

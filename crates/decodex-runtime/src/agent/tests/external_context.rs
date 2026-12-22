@@ -465,3 +465,43 @@ async fn ordinary_chat_preserves_native_context_and_delegation_supplies_work_ide
 	assert_eq!(child_turn["params"]["input"], serde_json::json!([]));
 	assert_eq!(child_turn["params"]["toolOutput"]["name"], "work_instruction");
 }
+
+#[tokio::test]
+async fn saving_a_reply_does_not_turn_later_user_messages_into_work_assignments() {
+	use decodex_core::work::{KeptResponse, WorkCommand};
+	let (mut coordinator, _sent, _home) = tests::fixture().await;
+	coordinator.start_agent("reader", "Read this report").await.unwrap();
+	tests::complete(&mut coordinator, "reader").await;
+	let chat = coordinator.store.get_agent_work_item("reader".into()).await.unwrap();
+	let prompt = "下周去哪里玩？";
+	let before = coordinator.dispatch_input(&chat, prompt, &[], false).await.unwrap();
+	assert_eq!(before.0["additionalContext"], serde_json::json!({}));
+	let response = KeptResponse {
+		id: "report".into(),
+		project_id: None,
+		title: "Q2 report".into(),
+		criteria: "Keep the original figures".into(),
+		thread_id: chat.codex_thread_id.clone().unwrap(),
+		turn_id: "finished".into(),
+		item_id: "answer".into(),
+		excerpt: "Original figures".into(),
+	};
+	coordinator
+		.store
+		.apply_work_command(
+			chat.id.clone(),
+			"save".into(),
+			WorkCommand::KeepResponse { response },
+			true,
+		)
+		.await
+		.unwrap();
+	let explicit = coordinator
+		.store
+		.agent_work_portfolio(chat.id.clone(), Some("report".into()))
+		.await
+		.unwrap();
+	assert_eq!(explicit.results[0].summary, "Original figures");
+	let after = coordinator.dispatch_input(&chat, prompt, &[], false).await.unwrap();
+	assert_eq!(after, before);
+}

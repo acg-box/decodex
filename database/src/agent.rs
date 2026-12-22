@@ -303,6 +303,11 @@ impl SqliteStore {
         }).await
 	}
 
+	/// Test one conversation without reading the full directory on each turn.
+	pub async fn is_agent_manager(&self, id: String) -> Result<bool, StoreError> {
+		self.run(move |c| is_agent(c, &id)).await
+	}
+
 	/// Return executable manager identities, including the original root.
 	pub async fn agent_manager_ids(&self) -> Result<Vec<String>, StoreError> {
 		self.run(|connection| {

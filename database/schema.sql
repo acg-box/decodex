@@ -1369,6 +1369,10 @@ INSERT INTO "guardian_settings" VALUES(1,'user',0,1);
 INSERT INTO "role_profiles" VALUES('task',2,'gpt-5.4','high','default','Follow the user request for this task.',2);
 
 -- Current Work coordination records
+-- An explicit save keeps a reference without assigning the next chat turn.
+CREATE INDEX work_saved_reply ON work_commands(CAST(json_extract(command_json,'$.response.id') AS TEXT))
+ WHERE json_extract(command_json,'$.operation')='keep_response';
+
 CREATE TABLE work_overview_grants (
  work_id TEXT NOT NULL,
  requirements_id TEXT NOT NULL,
