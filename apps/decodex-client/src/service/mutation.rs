@@ -62,7 +62,29 @@ impl Receipt {
 		}
 	}
 
-	async fn confirmed(self, client: &AgentClient, key: IdempotencyKey) -> Option<EntityId> {
+	// The active turn may have ended before we reconnect. Use the original thread and turn.
+	pub(super) fn saved(message: &decodex_protocol::DesktopMessage, key: &IdempotencyKey) -> Self {
+		match &message.action {
+			AgentActionDto::SendConfigured { root_id, .. }
+			| AgentActionDto::NewConversation { work_id: root_id, .. } => Self::Message(root_id.clone()),
+			AgentActionDto::Steer { work_id, turn_id, .. } => {
+				let Some(thread_id) = message.thread_id.clone() else { return Self::None };
+				Self::Steer(AgentSteerIdentity {
+					work_id: work_id.clone(),
+					thread_id,
+					turn_id: turn_id.clone(),
+					submission_id: key.clone(),
+				})
+			},
+			_ => Self::None,
+		}
+	}
+
+	pub(super) async fn confirmed(
+		self,
+		client: &AgentClient,
+		key: IdempotencyKey,
+	) -> Option<EntityId> {
 		match self {
 			Self::Message(work) =>
 				client.message_received(work.clone(), key).await.ok()?.then_some(work),

@@ -169,7 +169,7 @@ fn conversation(
 	let speech = computed(move || voice::captions(client));
 	let receipts = delivery::Delivery::new(client, archive.is_some());
 	let tail = computed(move || {
-		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing()
+		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing(client)
 	});
 	let target = element_ref();
 	let (selected_hit, indexed) = find::selected(client, rows, expanded, target);

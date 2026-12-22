@@ -9,6 +9,8 @@
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
 //! Add --reviews for a two-page saved decision that cannot execute anything.
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
+//! Add --refuse-once to refuse the first text message.
+//! Add --late-receipt to drop the first reply and confirm it only on a later receipt read.
 //! Add --long for a scrollable, multi-turn field notebook.
 //! Add --reports for local Markdown, text and missing file links in the notebook.
 //! Add --metrics to populate a mix of recorded counter values and unknowns.
@@ -152,21 +154,16 @@ async fn wait_for_update(state: &Mutex<Workspace>, payload: &QueryPayload) {
 	}
 }
 
-async fn serve(
-	stream: LocalTransportStream,
-	id: ServerId,
-	state: Arc<Mutex<Workspace>>,
-) -> Result<()> {
-	let mut socket = tokio_tungstenite::accept_async(stream).await?;
-	let Some(frame) = socket.next().await else { return Ok(()) };
+async fn welcome(socket: &mut Socket, id: &ServerId) -> Result<bool> {
+	let Some(frame) = socket.next().await else { return Ok(false) };
 	let ClientMessage::Hello(hello) = serde_json::from_str(frame?.to_text()?)? else {
-		return Ok(());
+		return Ok(false);
 	};
-	if hello.version != CURRENT_VERSION || hello.expected_server_id.as_ref() != Some(&id) {
-		return Ok(());
+	if hello.version != CURRENT_VERSION || hello.expected_server_id.as_ref() != Some(id) {
+		return Ok(false);
 	}
 	write(
-		&mut socket,
+		socket,
 		ServerMessage::Welcome(ServerWelcome {
 			version: CURRENT_VERSION,
 			server_id: id.clone(),
@@ -177,7 +174,7 @@ async fn serve(
 	)
 	.await?;
 	write(
-		&mut socket,
+		socket,
 		ServerMessage::Snapshot(SnapshotEnvelope {
 			version: CURRENT_VERSION,
 			server_id: id.clone(),
@@ -186,6 +183,18 @@ async fn serve(
 		}),
 	)
 	.await?;
+	Ok(true)
+}
+
+async fn serve(
+	stream: LocalTransportStream,
+	id: ServerId,
+	state: Arc<Mutex<Workspace>>,
+) -> Result<()> {
+	let mut socket = tokio_tungstenite::accept_async(stream).await?;
+	if !welcome(&mut socket, &id).await? {
+		return Ok(());
+	}
 	while let Some(frame) = socket.next().await {
 		let frame = frame?;
 		if frame.is_close() {
@@ -211,17 +220,32 @@ async fn serve(
 				.await?;
 			},
 			ClientMessage::Command(command) => {
+				let mut refused = false;
 				let accepted = {
 					let mut guard = state.lock().await;
-					match command.payload {
-						agent @ CommandPayload::Agent { .. } => guard
-							.send(agent, command.idempotency_key.as_str())
-							.map(|work_id| ResultPayload::AgentAccepted { work_id }),
-						other => guard.accounts.accept(
-							other,
-							command.idempotency_key.clone(),
-							command.expected_revision,
-						),
+					let input = matches!(&command.payload, CommandPayload::Agent { action } if matches!(action.as_ref(),
+						AgentActionDto::NewConversation { .. } | AgentActionDto::SendConfigured { .. }));
+					if input && std::mem::take(&mut guard.refuse) {
+						refused = true;
+						None
+					} else if input && std::mem::take(&mut guard.defer) {
+						guard.delayed = Some((
+							command.idempotency_key.as_str().to_owned(),
+							command.payload,
+							false,
+						));
+						return Ok(());
+					} else {
+						match command.payload {
+							agent @ CommandPayload::Agent { .. } => guard
+								.send(agent, command.idempotency_key.as_str())
+								.map(|work_id| ResultPayload::AgentAccepted { work_id }),
+							other => guard.accounts.accept(
+								other,
+								command.idempotency_key.clone(),
+								command.expected_revision,
+							),
+						}
 					}
 				};
 				write(
@@ -257,9 +281,11 @@ async fn serve(
 							_ => EntityRevision(1),
 						}),
 						error: accepted.is_none().then(|| CommandError::ApplicationUnavailable {
-							message: WireText::new(
-								"This example only supports text messages in idle chats.",
-							)
+							message: WireText::new(if refused {
+								"The local service was busy. Try again."
+							} else {
+								"This example only supports text messages in idle chats."
+							})
 							.expect("example error"),
 						}),
 						payload: accepted,
@@ -375,6 +401,9 @@ fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> 
 }
 
 struct Workspace {
+	refuse: bool,
+	defer: bool,
+	delayed: Option<(String, CommandPayload, bool)>,
 	accounts: accounts::Fixture,
 	editing: history::Fixture,
 	reviews: reviews::Fixture,
@@ -476,6 +505,9 @@ impl Workspace {
 			));
 		}
 		Self {
+			refuse: std::env::args().any(|arg| arg == "--refuse-once"),
+			defer: std::env::args().any(|arg| arg == "--late-receipt"),
+			delayed: None,
 			accounts: accounts::Fixture::default(),
 			editing: history::Fixture::default(),
 			reviews: reviews::Fixture::default(),
@@ -725,8 +757,27 @@ impl Workspace {
 		})
 	}
 
-	fn query(&self, server_id: &ServerId, payload: QueryPayload) -> Option<QueryResultPayload> {
+	fn query(&mut self, server_id: &ServerId, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
+			QueryPayload::GetAgentMessageReceipt { work_id, key } => {
+				let (expected, command, seen) = self.delayed.as_mut()?;
+				let CommandPayload::Agent { action } = command else { return None };
+				let target = match action.as_ref() {
+					AgentActionDto::NewConversation { work_id, .. }
+					| AgentActionDto::SendConfigured { root_id: work_id, .. } => work_id,
+					_ => return None,
+				};
+				let received = if key.as_str() == expected
+					&& target == &work_id
+					&& std::mem::replace(seen, true)
+				{
+					let (id, command, _) = self.delayed.take()?;
+					self.send(command, &id).is_some()
+				} else {
+					false
+				};
+				QueryResultPayload::AgentMessageReceived(received)
+			},
 			QueryPayload::GetDoctorStatus => QueryResultPayload::DoctorStatus(
 				DoctorReport::new(
 					server_id.clone(),

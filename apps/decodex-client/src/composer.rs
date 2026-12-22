@@ -108,7 +108,6 @@ pub(crate) struct State {
 	active: Stored<Location>,
 	selections: Stored<HashMap<Location, Selection>>,
 	drafts: Stored<HashMap<Location, Draft>>,
-	sent: Stored<HashMap<Location, Draft>>,
 }
 
 impl State {
@@ -132,7 +131,6 @@ impl State {
 			active: stored((None, None)),
 			selections: stored(HashMap::new()),
 			drafts: stored(HashMap::new()),
-			sent: stored(HashMap::new()),
 		}
 	}
 
@@ -250,7 +248,6 @@ impl State {
 	}
 
 	pub(crate) fn detach(self, id: &str, keep_draft: bool) {
-		self.sent.with(|d| d.retain(|(owner, _), _| owner.as_deref() != Some(id)));
 		if keep_draft {
 			return;
 		}
@@ -268,29 +265,26 @@ impl State {
 	pub(crate) fn forget_references(self, id: &str) {
 		let keep = |reference: &AgentTaskReferenceDto| reference.work_id.as_str() != id;
 		self.references.update(|items| items.retain(keep));
-		for edits in [self.drafts, self.sent] {
-			edits.with(|edits| {
-				for draft in edits.values_mut() {
-					draft.references.retain(keep);
-				}
-			});
-		}
+		self.drafts.with(|edits| {
+			for draft in edits.values_mut() {
+				draft.references.retain(keep);
+			}
+		});
 	}
 
-	pub(crate) fn accepted(self, work: Option<String>, project: Option<String>) {
+	pub(crate) fn consume(self, work: Option<String>, project: Option<String>, sent: &Draft) {
 		let work = (work, project);
-		let Some(sent) = self.sent.with(|pending| pending.remove(&work)) else { return };
 		if work == self.active.get() {
 			if !sent.execution.is_empty() {
 				self.options.refresh_settings();
 			}
 			let mut current = self.current();
-			current.remove_sent(&sent);
+			current.remove_sent(sent);
 			self.restore(current);
 		} else {
 			self.drafts.with(|drafts| {
 				if let Some(draft) = drafts.get_mut(&work) {
-					draft.remove_sent(&sent);
+					draft.remove_sent(sent);
 				}
 			});
 		}
@@ -569,14 +563,9 @@ fn submit(client: Client, text: &str) {
 		return;
 	}
 	let steer_turn = if state.steer.get() { running_turn(client) } else { None };
-	let mut sent = current.clone();
-	if steer_turn.is_some() {
-		// Steering cannot change the active turn's settings. Keep them for the next one.
-		sent.execution = AgentExecutionOverrides::default();
-	} else {
+	if steer_turn.is_none() {
 		options::remember(client);
 	}
-	state.sent.with(|pending| pending.insert((work.clone(), client.project.get()), sent));
 	state.menu.set(None);
 	state.armed.set(None);
 	client.send(Message {
@@ -1127,7 +1116,7 @@ mod tests {
 			title: WireText::new("Source review").expect("reference title"),
 		}]);
 		assert!(state.has_attachments_or_references());
-		state.sent.with(|pending| pending.insert(state.active.get(), state.current()));
+		let sent = state.current();
 		state.attachments.update(|items| items.push(file("/quarter-2.csv")));
 		state.execution.update(|choice| choice.permission_mode = Some(PermissionMode::ReadOnly));
 		state.select(None, None);
@@ -1135,7 +1124,7 @@ mod tests {
 		assert!(state.menu.get().is_none());
 		assert_eq!(state.cwd.get(), None);
 		state.cwd.set(Some("/chats".into()));
-		state.accepted(None, project.clone());
+		state.consume(None, project.clone(), &sent);
 		assert_eq!(state.cwd.get().as_deref(), Some("/chats"));
 		state.select(None, project);
 		assert_eq!(state.cwd.get(), None);

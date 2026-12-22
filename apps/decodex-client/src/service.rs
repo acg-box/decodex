@@ -15,8 +15,8 @@ use crate::request_id;
 use decodex_protocol::{
 	AgentActionDto, AgentAttachmentDto, AgentExecutionOverrides, AgentHistoryResult,
 	AgentLiveMessageDto, AgentRequestResult, AgentSnapshotDto, AgentTaskReferenceDto,
-	AgentTimelineResult, ClientProfile, ConversationWorkingDirectory, EntityId, HistoryText,
-	IdempotencyKey, WireText,
+	AgentTimelineResult, ClientProfile, ConversationWorkingDirectory, DesktopMessage, EntityId,
+	HistoryText, IdempotencyKey, WireText,
 };
 use tokio::sync::{Notify, mpsc as async_mpsc};
 
@@ -55,6 +55,10 @@ pub enum Event {
 		key: String,
 		message: String,
 	},
+	Checked {
+		key: String,
+		work: Option<String>,
+	},
 	Error(String),
 }
 
@@ -71,12 +75,53 @@ pub struct Message {
 	pub task_references: Vec<AgentTaskReferenceDto>,
 }
 
+/// Validate the original target a second time after the draft write.
+struct Destination {
+	runtime: Option<EntityId>,
+	thread: Option<WireText>,
+}
+
+impl Destination {
+	fn matches(&self, action: &AgentActionDto, snapshot: &AgentSnapshotDto) -> bool {
+		self.runtime == snapshot.runtime_source
+			&& target_matches(action, self.thread.as_ref(), snapshot)
+	}
+}
+
+pub(crate) fn target_matches(
+	action: &AgentActionDto,
+	thread: Option<&WireText>,
+	snapshot: &AgentSnapshotDto,
+) -> bool {
+	if snapshot.connection_initializing {
+		return false;
+	}
+	let (work, turn) = match action {
+		AgentActionDto::NewConversation { project_id, work_id, .. } =>
+			return thread.is_none()
+				&& !snapshot.work_items.iter().any(|w| w.id == work_id.as_str())
+				&& project_id
+					.as_ref()
+					.is_none_or(|id| snapshot.projects.iter().any(|p| p.id == id.as_str())),
+		AgentActionDto::SendConfigured { root_id, .. } => (root_id, None),
+		AgentActionDto::Steer { work_id, turn_id, .. } => (work_id, Some(turn_id)),
+		_ => return false,
+	};
+	!snapshot.archived_work_ids.contains(work.as_str())
+		&& snapshot.work_items.iter().any(|item| {
+			item.id == work.as_str()
+				&& item.codex_thread_id.as_deref() == thread.map(WireText::as_str)
+				&& turn.is_none_or(|id| item.active_turn_id.as_deref() == Some(id.as_str()))
+		})
+}
+
 enum Command {
 	Select(Option<String>, u64),
 	Refresh,
 	Older(String),
 	Request(i64),
-	Execute(Box<AgentActionDto>, IdempotencyKey),
+	Execute(Box<AgentActionDto>, IdempotencyKey, Option<Destination>),
+	Check(mutation::Receipt, IdempotencyKey),
 }
 
 struct Delivery {
@@ -202,13 +247,32 @@ impl Service {
 		let key = IdempotencyKey::new(request_id()).map_err(|_| "Invalid command identity.")?;
 		let id = key.as_str().to_owned();
 		self.commands
-			.send(Command::Execute(Box::new(action), key))
+			.send(Command::Execute(Box::new(action), key, None))
 			.map_err(|_| "The service client stopped. Reconnect before trying again.")?;
 		Ok(id)
 	}
 
-	pub fn send(&self, message: Message) -> Result<String, String> {
-		self.execute(message.into_action()?)
+	pub(crate) fn deliver(
+		&self,
+		message: &DesktopMessage,
+		key: IdempotencyKey,
+		runtime: Option<EntityId>,
+	) -> Result<(), String> {
+		let destination = Destination { runtime, thread: message.thread_id.clone() };
+		self.commands
+			.send(Command::Execute(Box::new(message.action.clone()), key, Some(destination)))
+			.map_err(|_| "The service client stopped. Reconnect before trying again.".into())
+	}
+
+	pub(crate) fn check(
+		&self,
+		message: &DesktopMessage,
+		key: IdempotencyKey,
+	) -> Result<(), String> {
+		let receipt = mutation::Receipt::saved(message, &key);
+		self.commands
+			.send(Command::Check(receipt, key))
+			.map_err(|_| "Reconnect to check delivery.".into())
 	}
 
 	pub fn stop(&self, work: &str, turn: &str) -> Result<String, String> {
@@ -227,7 +291,7 @@ impl Service {
 }
 
 impl Message {
-	fn into_action(self) -> Result<AgentActionDto, String> {
+	pub(crate) fn into_action(self) -> Result<AgentActionDto, String> {
 		if self.text.trim().is_empty()
 			&& self.attachments.is_empty()
 			&& self.task_references.is_empty()

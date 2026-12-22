@@ -1,8 +1,11 @@
 //! Presentation state for a single local service. Keep navigation independent of command
 //! completion.
+mod delivery;
+pub(crate) use delivery::preview;
+
 use crate::{
 	composer, menu, request_id,
-	service::{Event as Update, Message, Service, SnapshotFailure, connection_error},
+	service::{Event as Update, Service, SnapshotFailure, connection_error},
 	settings, startup,
 	tabs::SideChatSource,
 };
@@ -123,6 +126,8 @@ pub(crate) struct Client {
 	pub keep_response: Signal<Option<crate::work::keep::Capture>>,
 	pub draft: Signal<String>,
 	pub pending: Signal<Option<String>>,
+	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
+	pub confirmed_input: Signal<Option<(String, String)>>,
 	pub composer: composer::State,
 	pub native: crate::work::transcript::Inputs,
 	pub book: crate::drafts::Book,
@@ -174,6 +179,8 @@ impl Client {
 			keep_response: signal(None),
 			draft: signal(String::new()),
 			pending: signal(None),
+			checking: signal(HashSet::new()),
+			confirmed_input: signal(None),
 			composer: composer::State::new(),
 			history: signal(None),
 			timeline: signal(Rc::default()),
@@ -282,6 +289,9 @@ impl Client {
 			}
 		}
 		self.service.replace(None);
+		self.checking.set(HashSet::new());
+		self.confirmed_input.set(None);
+		self.lost_deliveries();
 		batch(|| {
 			self.profile.set(None);
 			self.connected.set(false);
@@ -410,6 +420,7 @@ impl Client {
 		});
 		batch(|| {
 			self.alert.set(None);
+			self.confirmed_input.set(None);
 			self.clear_view();
 			self.composer.select(to.work.clone(), to.project.clone());
 			self.draft.set(draft);
@@ -703,9 +714,6 @@ impl Client {
 		match op(&service) {
 			Err(message) => self.error(message),
 			Ok(key) => {
-				if let Completion::Sent(_, ref text) = on_result {
-					self.pending.set(Some(text.clone()))
-				}
 				self.receipts.with(|entries| entries.insert(key, on_result));
 				self.busy.set(true);
 				self.alert.set(None);
@@ -760,14 +768,6 @@ impl Client {
 		self.submit(|s| s.execute(action), completion)
 	}
 
-	pub fn send(self, message: Message) {
-		if self.pending.get_untracked().is_some() {
-			return;
-		}
-		let sent = Completion::Sent(self.location(), message.text.clone());
-		self.submit(|s| s.send(message), sent);
-	}
-
 	pub fn stop(self) {
 		let current = self.selected.get_untracked();
 		if let Some((work, turn)) = self.snapshot.with_untracked(|s| {
@@ -819,6 +819,7 @@ impl Client {
 		if !self.connected.get_untracked() {
 			self.connected.set(true);
 			self.connection_error.set(None);
+			self.check_restored_inputs();
 		}
 	}
 
@@ -839,33 +840,22 @@ impl Client {
 				self.reachable();
 				self.error(message.to_owned());
 			},
+			Update::Checked { key, work } => self.checked(&key, work),
 			Update::Accepted { key, work } => {
+				self.book.resolve(self, &key, None);
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
-					Some(Completion::Sent(origin, sent)) => {
-						self.composer.accepted(origin.work.clone(), origin.project.clone());
-						if origin == current {
-							if self.draft.with_untracked(|draft| draft == &sent) {
-								self.draft.set(String::new());
-							}
-							if origin.work.is_none()
-								&& !work.is_empty()
-								&& self.section.get_untracked() == Section::Chat
-							{
-								self.book.record_current(self);
-								self.navigate(
-									Location { work: Some(work), project: origin.project },
-									true,
-								);
-							}
-						} else {
-							let text = self.navigation.with(|nav| {
-								if nav.drafts.get(&origin) == Some(&sent) {
-									nav.drafts.remove(&origin);
-								}
-								nav.drafts.get(&origin).cloned().unwrap_or_default()
-							});
-							self.book.parked(self, origin.work, origin.project, text);
+					Some(Completion::Sent(origin, _)) => {
+						if origin == current
+							&& origin.work.is_none()
+							&& !work.is_empty()
+							&& self.section.get_untracked() == Section::Chat
+						{
+							self.book.record_current(self);
+							self.navigate(
+								Location { work: Some(work), project: origin.project },
+								true,
+							);
 						}
 					},
 					Some(Completion::Open(source))
@@ -896,19 +886,36 @@ impl Client {
 				}
 			},
 			Update::Rejected { key, message } => {
+				let saved = self.book.resolve(
+					self,
+					&key,
+					Some((decodex_protocol::DesktopMessageState::Failed, message.clone())),
+				);
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(done)) => done(ActionResult::Rejected),
 					Some(Completion::Sent(origin, _)) if origin == current =>
 						self.composer.refresh_settings(),
 					_ => {},
 				}
-				self.error(message);
+				if !saved {
+					self.error(message);
+				}
 			},
 			Update::Unknown { key, message } => {
 				if let Some(Completion::Tracked(done)) = self.take_receipt(&key) {
 					done(ActionResult::Unknown);
 				}
-				self.error(message);
+				if !self.book.resolve(
+					self,
+					&key,
+					Some((
+						decodex_protocol::DesktopMessageState::Unconfirmed,
+						"No receipt yet. Check delivery before sending the same message again."
+							.into(),
+					)),
+				) {
+					self.error(message);
+				}
 			},
 			Update::Request { event_id, result } if self.awaiting.get() == Some(event_id) => {
 				self.request.set(Some((event_id, Rc::from(result))));

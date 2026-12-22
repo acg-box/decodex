@@ -77,6 +77,7 @@ fn awaiting_action(entries: &[decodex_protocol::AgentHistoryEntryDto]) -> bool {
 fn target(client: Client, waiting: Stored<Option<Target>>) -> Option<Target> {
 	if !global::<Enabled>().get().0
 		|| client.pending.get().is_some()
+		|| client.has_local_input()
 		|| super::blocked(client)
 		|| client.history.with(|h| awaiting_input(h.as_deref()))
 	{

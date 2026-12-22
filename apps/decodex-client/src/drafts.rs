@@ -6,8 +6,9 @@ pub(crate) use store::{Loaded, Writer, open};
 use crate::{Client, composer::Draft};
 use decodex_protocol::{
 	AgentSnapshotDto, ConversationWorkingDirectory, DesktopComposerDraft as Content,
-	DesktopNewChatDraft, DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, EntityId,
-	WireText,
+	DesktopMessage, DesktopMessageState as State, DesktopNewChatDraft,
+	DesktopProfileDraft as Profile, DesktopPromptEditDraft as Edit, EntityId,
+	IdempotencyKey as Key, WireText,
 };
 use nsh_core::{
 	element::desktop,
@@ -152,6 +153,7 @@ pub(crate) struct Book {
 	loaded: Stored<Option<Profile>>,
 	ready: Signal<bool>,
 	pub edits: Signal<BTreeMap<String, Rc<Edit>>>,
+	pub messages: Signal<BTreeMap<Key, Rc<DesktopMessage>>>,
 }
 impl Book {
 	pub(crate) fn writer(self) -> Option<Writer> {
@@ -164,13 +166,18 @@ impl Book {
 			loaded: stored(None),
 			ready: signal(false),
 			edits: signal(BTreeMap::new()),
+			messages: signal(BTreeMap::new()),
 		}
 	}
 
 	pub(crate) fn attach(self, client: Client, loaded: Loaded) {
+		self.ready.set(false);
+		self.writer.replace(None);
+		self.loaded.replace(None);
+		self.messages.set(BTreeMap::new());
+		self.edits.set(BTreeMap::new());
 		match loaded {
 			Ok((writer, profile)) => {
-				self.ready.set(false);
 				self.writer.replace(Some(writer));
 				self.loaded.replace(Some(profile));
 			},
@@ -186,10 +193,81 @@ impl Book {
 				.map(|(key, draft)| (key, Rc::new(draft)))
 				.collect(),
 		);
+		let messages = std::mem::take(&mut profile.messages);
+		self.messages.set(
+			messages
+				.into_iter()
+				.map(|(key, mut message)| {
+					// A crash between persistence and the reply leaves delivery uncertain.
+					if message.state == State::Sending {
+						message.state = State::Unconfirmed;
+					}
+					(key, Rc::new(message))
+				})
+				.collect(),
+		);
 		for chat in restore_chats(profile, snapshot) {
 			client.restore_chat(chat.work, chat.project, chat.text, chat.options);
 		}
 		self.ready.set(true);
+		client.check_restored_inputs();
+	}
+
+	pub(crate) fn stage(
+		self,
+		client: Client,
+		key: Key,
+		message: DesktopMessage,
+		previous: Option<Key>,
+	) -> Result<tokio::sync::oneshot::Receiver<Result<(), &'static str>>, &'static str> {
+		let writer = self
+			.writer()
+			.filter(|_| self.ready.get_untracked())
+			.ok_or("Local drafts are unavailable. Reconnect before sending.")?;
+		let editor = previous.is_none().then(|| {
+			let mut options = Draft::default();
+			if matches!(message.action, decodex_protocol::AgentActionDto::Steer { .. }) {
+				options.execution = client.composer.current().execution;
+			}
+			Chat {
+				work: client.selected.get_untracked(),
+				project: client.project.get_untracked(),
+				thread: message.thread_id.as_ref().map(|thread| thread.as_str().to_owned()),
+				text: String::new(),
+				options,
+			}
+		});
+		Ok(writer.write(store::Change::Stage(Box::new(store::Submission {
+			key,
+			message,
+			previous,
+			editor,
+		}))))
+	}
+
+	pub(crate) fn resolve(
+		self,
+		client: Client,
+		key: &str,
+		failure: Option<(State, String)>,
+	) -> bool {
+		let Ok(key) = Key::new(key) else { return false };
+		if !self.messages.with_untracked(|all| all.contains_key(&key)) {
+			return false;
+		}
+		self.messages.update(|messages| {
+			if let Some((state, reason)) = &failure {
+				if let Some(entry) = messages.get_mut(&key) {
+					let message = Rc::make_mut(entry);
+					message.state = *state;
+					message.error = Some(reason.clone());
+				}
+			} else {
+				messages.remove(&key);
+			}
+		});
+		self.write(client, store::Change::Resolve { key, failure });
+		true
 	}
 
 	pub(crate) fn observe(self, client: Client) {
@@ -283,6 +361,9 @@ impl Book {
 
 	pub(crate) fn forget(self, client: Client, work: String, thread: Option<String>) {
 		self.edits.update(|edits| edits.retain(|_, e| e.work_id.as_str() != work));
+		self.messages.update(|messages| {
+			messages.retain(|_, m| m.owner.as_ref().is_none_or(|id| id.as_str() != work))
+		});
 		self.loaded.with(|profile| {
 			if let Some(p) = profile {
 				p.forget_conversation(&work);

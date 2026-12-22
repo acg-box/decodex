@@ -847,7 +847,39 @@ fn header(client: Client, toggle: impl Fn() + 'static) -> View {
 fn alerts(client: Client) -> impl IntoElement {
 	dynamic(move || {
 		let offline = client.connection_error.get();
-		let Some(message) = offline.clone().or_else(|| client.alert.get()) else { return view() };
+		let Some(message) = offline.clone().or_else(|| client.alert.get()) else {
+			let Some((_, work)) = client.confirmed_input.get() else { return view() };
+			let mut row = view()
+				.flex_none()
+				.flex_row()
+				.items_center()
+				.justify_center()
+				.gap(px(8.))
+				.p(px(6.))
+				.child(
+					text("Delivery confirmed.")
+						.text_size(px(12.))
+						.text_color(|| rgb(settings::ink())),
+				);
+			if client.selected.get().is_none() {
+				row = row.child(
+					view()
+						.role(AccessibilityRole::Button)
+						.focusable(true)
+						.cursor_pointer()
+						.label("Open conversation")
+						.child(
+							text("Open conversation")
+								.text_size(px(12.))
+								.text_color(|| rgb(settings::accent())),
+						)
+						.on_press(move || client.open(work.clone())),
+				);
+			}
+			return row.child(tile("close", "Dismiss confirmation", move || {
+				client.confirmed_input.set(None)
+			}));
+		};
 		let recovery = startup::recovery(&message);
 		let mut banner = view()
 			.flex_none()

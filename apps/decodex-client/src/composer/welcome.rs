@@ -42,7 +42,7 @@ pub(super) fn idle_unbound(snapshot: &decodex_protocol::AgentSnapshotDto, id: &s
 }
 
 pub(crate) fn empty(client: Client) -> bool {
-	if client.pending.get().is_some() || super::voice::live(client) {
+	if client.pending.get().is_some() || client.has_local_input() || super::voice::live(client) {
 		return false;
 	}
 	let Some(id) = client.selected.get() else { return true };

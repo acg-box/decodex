@@ -3,7 +3,8 @@ use super::{Client, caption, control};
 use crate::settings::{ink, palette};
 use decodex_protocol::{
 	AgentClient, AgentDispatchStateDto as State, AgentHistoryEntryDto as Entry,
-	AgentHistoryResult as History, AgentInputReceiptsResult as Receipts, EntityId,
+	AgentHistoryResult as History, AgentInputReceiptsResult as Receipts,
+	DesktopMessageState as DeliveryState, EntityId,
 };
 use nsh_core::prelude::{
 	Element, Interactive, IntoElement, Memo, ParentElement, Resource, Signal, Styled, View,
@@ -32,6 +33,7 @@ fn unconfirmed(entry: &Entry) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) struct Delivery {
+	archived: bool,
 	after: Signal<Option<i64>>,
 	ready: Memo<Option<EntityId>>,
 	rows: Resource<Page, ()>,
@@ -85,24 +87,65 @@ impl Delivery {
 				})
 			},
 		);
-		Self { after, ready, rows }
+		Self { archived, after, ready, rows }
 	}
 
-	pub fn showing(self) -> bool {
-		self.ready.get().is_some()
-			&& (self.after.get().is_some()
-				|| self.rows.error().is_some()
-				|| self
-					.rows
-					.with(|page| page.is_some_and(|p| !p.entries.is_empty() || p.next.is_some())))
+	pub fn showing(self, client: Client) -> bool {
+		(!self.archived && client.has_local_input())
+			|| self.ready.get().is_some()
+				&& (self.after.get().is_some()
+					|| self.rows.error().is_some()
+					|| self.rows.with(|page| {
+						page.is_some_and(|p| !p.entries.is_empty() || p.next.is_some())
+					}))
 	}
 
 	pub fn panel(self, client: Client) -> impl IntoElement {
 		dynamic(move || {
-			if !self.showing() {
+			if !self.showing(client) {
 				return view();
 			}
 			let mut group = view().w_full().max_w(px(880.)).gap(px(6.)).mt(px(16.)).items_end();
+			for (key, input) in client.local_inputs() {
+				let failed = input.state == DeliveryState::Failed;
+				let title = if failed { "Not sent" } else { "Delivery unconfirmed" };
+				let mut status = view()
+					.flex_row()
+					.items_center()
+					.flex_wrap()
+					.justify_end()
+					.gap(px(4.))
+					.child(caption(title).text_color(|| rgb(super::warning())));
+				if failed {
+					if client.can_resend(&input) {
+						let id = key.clone();
+						status = status.child(button("Resend", move || client.resend(&id)));
+					}
+					if client.pending.get().is_none() {
+						status = status.child(button("Dismiss", move || {
+							if client.pending.get_untracked().is_none()
+								&& client.book.messages.with_untracked(|all| {
+									all.get(&key)
+										.is_some_and(|input| input.state == DeliveryState::Failed)
+								}) {
+								client.book.resolve(client, key.as_str(), None);
+							}
+						}));
+					}
+				} else if client.checking.with(|set| set.contains(&key)) {
+					status = status.child(caption("Checking…"));
+				} else if client.connected.get() {
+					status = status.child(button("Check status", move || client.check_input(&key)));
+				}
+				group = group.child(bubble(crate::client::preview(&input))).child(status);
+				if let Some(error) = &input.error {
+					group = group
+						.child(view().max_w(relative(0.78)).child(caption(error).selectable(true)));
+				}
+			}
+			if self.ready.get().is_none() {
+				return group;
+			}
 			if self.after.get().is_some() {
 				group =
 					group.child(button("First unconfirmed inputs", move || self.after.set(None)));

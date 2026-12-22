@@ -89,7 +89,16 @@ pub(super) async fn run(
 						events.publish(Event::Request { event_id, result: Box::new(result) });
 					});
 				},
-				Some(Command::Execute(action, key)) => {
+				Some(Command::Check(receipt, key)) => {
+					let client = client.clone();
+					let events = events.clone();
+					tasks.spawn(async move {
+						let id = key.as_str().to_owned();
+						let work = receipt.confirmed(&client, key).await.map(|w| w.as_str().to_owned());
+						events.publish(Event::Checked { key: id, work });
+					});
+				},
+				Some(Command::Execute(action, key, target)) => {
 					let Some(current) = snapshot.as_ref().filter(|s| !s.connection_initializing) else {
 						events.publish(Event::Rejected {
 							key: key.as_str().to_owned(),
@@ -97,6 +106,13 @@ pub(super) async fn run(
 						});
 						continue;
 					};
+					if target.is_some_and(|expected| !expected.matches(&action, current)) {
+						events.publish(Event::Rejected {
+							key: key.as_str().to_owned(),
+							message: "The conversation changed. Check the original conversation before sending.".into(),
+						});
+						continue;
+					}
 					let receipt = mutation::Receipt::capture(&action, &key, current);
 					let client = client.clone();
 					let events = events.clone();

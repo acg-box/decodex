@@ -3,18 +3,97 @@
 use std::{path::PathBuf, sync::mpsc, thread, time::Duration};
 
 use decodex_protocol::{
-	ClientDraftStore, ClientProfile, DesktopDraftDocument as Document,
-	DesktopProfileDraft as Profile,
+	ClientDraftStore, ClientProfile, DesktopDraftDocument as Document, DesktopMessage,
+	DesktopMessageState, DesktopProfileDraft as Profile, IdempotencyKey,
 };
 use tokio::sync::oneshot;
 
 use super::{Chat, Edit};
 
+pub(super) struct Submission {
+	pub key: IdempotencyKey,
+	pub message: DesktopMessage,
+	pub previous: Option<IdempotencyKey>,
+	pub editor: Option<Chat>,
+}
+
+impl Submission {
+	fn apply(self, profile: &mut Profile) -> Result<(), &'static str> {
+		if profile.messages.contains_key(&self.key) {
+			return Err("This message is already saved.");
+		}
+		if let Some(previous) = self.previous {
+			if !profile.messages.get(&previous).is_some_and(|prior| {
+				prior.state == DesktopMessageState::Failed
+					&& prior.action == self.message.action
+					&& prior.owner == self.message.owner
+					&& prior.thread_id == self.message.thread_id
+			}) {
+				return Err("The original message changed. Check its delivery status.");
+			}
+			profile.messages.remove(&previous);
+		}
+		if let Some(editor) = self.editor {
+			editor.apply(profile);
+		}
+		profile.messages.insert(self.key, self.message);
+		Ok(())
+	}
+}
+
 pub(super) enum Change {
+	Stage(Box<Submission>),
+	Resolve { key: IdempotencyKey, failure: Option<(DesktopMessageState, String)> },
 	Chat(Box<Chat>),
 	Edit { old: Option<String>, new: Option<Box<Edit>>, barrier: bool },
 	Forget { work: String, thread: Option<String> },
 	Flush,
+}
+
+impl Change {
+	fn apply(
+		self,
+		profile: &mut Profile,
+		deleted: &mut std::collections::HashSet<String>,
+	) -> Result<bool, &'static str> {
+		let thread = match &self {
+			Self::Chat(chat) => chat.thread.as_deref(),
+			Self::Stage(job) => job.message.thread_id.as_ref().map(|t| t.as_str()),
+			Self::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
+			_ => None,
+		};
+		// A late edit must never recreate a deleted draft.
+		if thread.is_some_and(|id| deleted.contains(id)) {
+			return Err("This conversation has been deleted.");
+		}
+		match self {
+			Self::Stage(job) => job.apply(profile)?,
+			Self::Resolve { key, failure } => {
+				let Some(saved) = profile.messages.get_mut(&key) else { return Ok(false) };
+				if let Some((state, reason)) = failure {
+					saved.state = state;
+					saved.error = Some(reason);
+				} else {
+					profile.messages.remove(&key);
+				}
+			},
+			Self::Chat(chat) => chat.apply(profile),
+			Self::Edit { old, new, .. } => {
+				if let Some(old) = old {
+					profile.prompt_edits.remove(&old);
+				}
+				if let Some(new) = new {
+					profile.prompt_edits.insert(new.review_token.as_str().to_owned(), *new);
+				}
+			},
+			Self::Forget { work, thread } => {
+				deleted.extend(thread);
+				profile.forget_conversation(&work);
+			},
+			Self::Flush => return Ok(false),
+		}
+		Ok(true)
+	}
 }
 
 type Saved = Result<(), &'static str>;
@@ -55,52 +134,23 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 				let mut next = job;
 				loop {
 					let (change, reply) = next;
-					// An edit worker can finish after its conversation was deleted.
-					// The queue orders it after the deletion. Never recreate that draft.
-					let thread = match &change {
-						Change::Chat(chat) => chat.thread.as_deref(),
-						Change::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
-						_ => None,
-					};
-					if thread.is_some_and(|id| deleted_threads.contains(id)) {
-						let _ = reply.send(Err("This conversation has been deleted."));
-						break;
-					}
-					waiting.push(reply);
+					let profile = document.profiles.entry(scope.clone()).or_default();
 					let defer =
 						matches!(change, Change::Chat(_) | Change::Edit { barrier: false, .. });
-					match change {
-						Change::Chat(chat) => {
-							chat.apply(document.profiles.entry(scope.clone()).or_default());
-							dirty = true;
+					// A failed confirmation must not be committed by a later autosave.
+					// A barrier ends the batch. Keep all preceding edits on rollback.
+					if matches!(change, Change::Stage(_) | Change::Edit { barrier: true, .. }) {
+						rollback = Some((profile.clone(), dirty));
+					}
+					match change.apply(profile, &mut deleted_threads) {
+						Ok(changed) => {
+							waiting.push(reply);
+							dirty |= changed;
 						},
-						Change::Edit { old, new, barrier } => {
-							let edits = &mut document
-								.profiles
-								.entry(scope.clone())
-								.or_default()
-								.prompt_edits;
-							// A failed confirmation must not be committed by a later autosave.
-							// The barrier always ends the batch. Keep the preceding typing.
-							if barrier {
-								rollback = Some((edits.clone(), dirty));
-							}
-							if let Some(old) = old {
-								edits.remove(&old);
-							}
-							if let Some(new) = new {
-								edits.insert(new.review_token.as_str().to_owned(), *new);
-							}
-							dirty = true;
+						Err(reason) => {
+							let _ = reply.send(Err(reason));
+							break;
 						},
-						Change::Forget { work, thread } => {
-							deleted_threads.extend(thread);
-							if let Some(profile) = document.profiles.get_mut(&scope) {
-								profile.forget_conversation(&work);
-								dirty = true;
-							}
-						},
-						Change::Flush => {},
 					}
 					if !defer || waiting.len() >= 32 {
 						break;
@@ -120,9 +170,9 @@ fn start(store: ClientDraftStore, scope: String) -> Loaded {
 					Ok(())
 				};
 				if result.is_err()
-					&& let Some((edits, was_dirty)) = rollback
+					&& let Some((profile, was_dirty)) = rollback
 				{
-					document.profiles.entry(scope.clone()).or_default().prompt_edits = edits;
+					document.profiles.insert(scope.clone(), profile);
 					dirty = was_dirty;
 				}
 				for reply in waiting {
@@ -162,6 +212,103 @@ mod tests {
 			text: text.into(),
 			..Default::default()
 		}))
+	}
+
+	fn staged(key: &str, previous: Option<&str>, input: &DesktopMessage) -> Change {
+		Change::Stage(Box::new(Submission {
+			key: IdempotencyKey::new(key).unwrap(),
+			previous: previous.map(|k| IdempotencyKey::new(k).unwrap()),
+			message: input.clone(),
+			editor: previous.is_none().then(Chat::default),
+		}))
+	}
+
+	fn message() -> DesktopMessage {
+		let text = "Compare both tide estimates.".to_owned();
+		let action = crate::service::Message {
+			text: text.clone(),
+			attachments: vec![decodex_protocol::AgentAttachmentDto {
+				path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/note.md").unwrap(),
+				image: false,
+				skill_name: None,
+			}],
+			..Default::default()
+		}
+		.into_action()
+		.unwrap();
+		DesktopMessage {
+			action,
+			text,
+			owner: None,
+			thread_id: None,
+			error: None,
+			state: DesktopMessageState::Sending,
+		}
+	}
+
+	#[tokio::test]
+	async fn the_receipt_owns_the_sent_editor_and_a_retry_never_owns_the_next_one() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::from_home(dir.path().canonicalize().unwrap()).unwrap();
+		let load = || {
+			start(ClientDraftStore::open_at(root.as_path()).unwrap(), "a".repeat(64)).ok().unwrap()
+		};
+		let (writer, _) = load();
+		let message = message();
+		let first = IdempotencyKey::new("first").unwrap();
+		drop(writer.write(chat(None, &message.text)));
+		writer.write(staged("first", None, &message)).await.unwrap().unwrap();
+		let stored = load().1;
+		assert_eq!(stored.messages[&first], message);
+		assert!(!stored.new_chats.contains_key(""));
+		drop(writer.write(chat(None, "Newer text")));
+		for state in [DesktopMessageState::Unconfirmed, DesktopMessageState::Failed] {
+			writer
+				.write(Change::Resolve {
+					key: first.clone(),
+					failure: Some((state, "Check the service".into())),
+				})
+				.await
+				.unwrap()
+				.unwrap();
+			let retry = writer.write(staged("second", Some("first"), &message)).await.unwrap();
+			assert_eq!(retry.is_ok(), state == DesktopMessageState::Failed);
+			assert_eq!(load().1.new_chats[""].composer.text, "Newer text");
+		}
+		let second = IdempotencyKey::new("second").unwrap();
+		let stored = load().1;
+		assert_eq!(stored.messages.len(), 1);
+		assert_eq!(stored.messages[&second], message);
+		writer
+			.write(Change::Resolve {
+				key: first,
+				failure: Some((DesktopMessageState::Failed, "Late refusal".into())),
+			})
+			.await
+			.unwrap()
+			.unwrap();
+		writer.write(Change::Resolve { key: second, failure: None }).await.unwrap().unwrap();
+		let stored = load().1;
+		assert!(stored.messages.is_empty());
+		assert_eq!(stored.new_chats[""].composer.text, "Newer text");
+	}
+
+	#[tokio::test]
+	async fn a_failed_barrier_restores_the_editor_without_leaving_a_phantom_message() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = DecodexRoot::from_home(dir.path().canonicalize().unwrap()).unwrap();
+		let load = || {
+			start(ClientDraftStore::open_at(root.as_path()).unwrap(), "f".repeat(64)).ok().unwrap()
+		};
+		let (writer, _) = load();
+		let mut input = message();
+		drop(writer.write(chat(None, &input.text)));
+		input.error = Some("!".repeat(32 * 1024));
+		assert!(writer.write(staged("invalid", None, &input)).await.unwrap().is_err());
+		writer.write(Change::Flush).await.unwrap().unwrap();
+		let saved = load().1;
+		assert!(saved.messages.is_empty());
+		assert_eq!(saved.new_chats[""].composer.text, input.text);
 	}
 
 	#[tokio::test]

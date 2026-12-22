@@ -1,0 +1,400 @@
+//! A submitted message belongs to the original editor even while the user navigates.
+//! Persist it before dispatch. Only a refusal permits a new command.
+use super::{Client, Completion, Location, Update, composer};
+use crate::{
+	request_id,
+	service::{self, Message},
+};
+use decodex_protocol::{
+	AgentActionDto as Action, DesktopMessage as Input, DesktopMessageState as State, EntityId,
+	IdempotencyKey as Key, WireText,
+};
+use nsh_core::prelude::{batch, spawn};
+use std::rc::Rc;
+
+fn belongs(input: &Input, work: Option<&str>, project: Option<&str>) -> bool {
+	match &input.action {
+		Action::NewConversation { project_id, .. } =>
+			work.is_none()
+				&& input.owner.is_none()
+				&& project == project_id.as_ref().map(EntityId::as_str),
+		Action::SendConfigured { root_id, .. } | Action::Steer { work_id: root_id, .. } =>
+			input.owner.as_ref() == Some(root_id) && work == Some(root_id.as_str()),
+		_ => false,
+	}
+}
+
+pub(crate) fn preview(input: &Input) -> String {
+	let (attachments, references) = match &input.action {
+		Action::NewConversation { attachments, task_references, .. }
+		| Action::SendConfigured { attachments, task_references, .. }
+		| Action::Steer { attachments, task_references, .. } => (attachments, task_references),
+		_ => return input.text.clone(),
+	};
+	let mut lines = Vec::new();
+	if !input.text.is_empty() {
+		lines.push(input.text.as_str());
+	}
+	for file in attachments {
+		let path = std::path::Path::new(file.path.as_str());
+		lines.push(path.file_name().and_then(|p| p.to_str()).unwrap_or(file.path.as_str()));
+	}
+	for reference in references {
+		lines.push(reference.title.as_str());
+	}
+	lines.join("\n")
+}
+
+impl Client {
+	pub(crate) fn local_inputs(self) -> Vec<(Key, Rc<Input>)> {
+		let work = self.selected.get();
+		let project = self.project.get();
+		self.book.messages.with(|messages| {
+			messages
+				.iter()
+				.filter(|(_, input)| {
+					input.state != State::Sending
+						&& belongs(input, work.as_deref(), project.as_deref())
+				})
+				.map(|(k, input)| (k.clone(), input.clone()))
+				.collect()
+		})
+	}
+
+	pub(crate) fn has_local_input(self) -> bool {
+		!self.local_inputs().is_empty()
+	}
+
+	pub(crate) fn send(self, message: Message) {
+		if self.pending.get_untracked().is_some() {
+			return;
+		}
+		let thread = self.snapshot.with_untracked(|s| {
+			let work = message.work.as_deref()?;
+			s.as_ref()?.work_items.iter().find(|w| w.id == work)?.codex_thread_id.clone()
+		});
+		let text = message.text.clone();
+		let owner = message.work.as_deref().and_then(|id| EntityId::new(id).ok());
+		let action = match message.into_action() {
+			Ok(action) => action,
+			Err(error) => return self.error(error),
+		};
+		let thread_id = match thread.map(WireText::new).transpose() {
+			Ok(id) => id,
+			Err(_) => return self.error("Check the conversation before sending.".into()),
+		};
+		self.stage_input(
+			Input { action, owner, thread_id, text, state: State::Sending, error: None },
+			None,
+		);
+	}
+
+	pub(crate) fn can_resend(self, input: &Input) -> bool {
+		input.state == State::Failed
+			&& self.connected.get()
+			&& self.pending.get().is_none()
+			&& !composer::blocked(self)
+			&& !composer::voice::active(self)
+			&& belongs(input, self.selected.get().as_deref(), self.project.get().as_deref())
+			&& self.snapshot.with(|s| {
+				s.as_ref().is_some_and(|s| {
+					service::target_matches(&input.action, input.thread_id.as_ref(), s)
+				})
+			})
+			&& !self.local_inputs().iter().any(|(_, m)| m.state == State::Unconfirmed)
+	}
+
+	pub(crate) fn resend(self, key: &Key) {
+		let Some(message) = self.book.messages.with_untracked(|m| m.get(key).cloned()) else {
+			return;
+		};
+		if !self.can_resend(&message) {
+			return;
+		}
+		let mut input = (*message).clone();
+		input.state = State::Sending;
+		input.error = None;
+		self.stage_input(input, Some(key.clone()));
+	}
+
+	fn stage_input(self, input: Input, previous: Option<Key>) {
+		let Some(service) = self.service.get().filter(|_| self.connected.get_untracked()) else {
+			return self.error("Reconnect to send this message.".into());
+		};
+		let Some(snapshot) = self.snapshot.get_untracked() else { return };
+		let origin = self.location();
+		if !belongs(&input, origin.work.as_deref(), origin.project.as_deref())
+			|| !service::target_matches(&input.action, input.thread_id.as_ref(), &snapshot)
+		{
+			return self
+				.error("The conversation changed. Check the conversation before sending.".into());
+		}
+		let runtime = snapshot.runtime_source.clone();
+		let key = Key::new(request_id()).expect("UUID is a command identity");
+		let reply = match self.book.stage(self, key.clone(), input.clone(), previous.clone()) {
+			Ok(reply) => reply,
+			Err(reason) => return self.error(reason.into()),
+		};
+		let editor = previous.is_none().then(|| {
+			let mut draft = self.composer.current();
+			// Steering does not consume the options for the next turn.
+			if matches!(input.action, Action::Steer { .. }) {
+				draft.execution = Default::default();
+			}
+			draft
+		});
+		let content = preview(&input);
+		self.receipts.with(|entries| {
+			entries
+				.insert(key.as_str().to_owned(), Completion::Sent(origin.clone(), content.clone()))
+		});
+		self.busy.set(true);
+		self.alert.set(None);
+		self.confirmed_input.set(None);
+		self.pending.set(Some(content));
+		// Keep ownership at the window. Unmounting a row or changing tabs cannot cancel a send.
+		self.owner.run(|| {
+			drop(spawn(async move {
+				let saved = reply.await.unwrap_or(Err("Local draft storage stopped."));
+				batch(|| {
+					if !self.service.get().is_some_and(|current| Rc::ptr_eq(&current, &service)) {
+						return;
+					}
+					if let Err(error) = saved {
+						self.take_receipt(key.as_str());
+						self.error(error.into());
+						return;
+					}
+					if !self.receipts.with(|entries| {
+						matches!(entries.get(key.as_str()), Some(Completion::Sent(..)))
+					}) {
+						self.take_receipt(key.as_str());
+						return;
+					}
+					if let Some(editor) = editor {
+						self.consume_editor(&origin, &input.text, &editor);
+					}
+					let input = Rc::new(input);
+					self.book.messages.update(|messages| {
+						if let Some(previous) = previous {
+							messages.remove(&previous);
+						}
+						messages.insert(key.clone(), input.clone());
+					});
+					if let Err(message) = service.deliver(&input, key.clone(), runtime) {
+						self.receive(Update::Rejected { key: key.as_str().into(), message });
+					}
+				});
+			}))
+		});
+	}
+
+	fn consume_editor(self, origin: &Location, sent: &str, options: &composer::Draft) {
+		self.composer.consume(origin.work.clone(), origin.project.clone(), options);
+		if &self.location() == origin {
+			if self.draft.with_untracked(|draft| draft == sent) {
+				self.draft.set(String::new());
+			}
+		} else {
+			let text = self.navigation.with(|nav| {
+				if nav.drafts.get(origin).is_some_and(|text| text == sent) {
+					nav.drafts.remove(origin);
+				}
+				nav.drafts.get(origin).cloned().unwrap_or_default()
+			});
+			self.book.parked(self, origin.work.clone(), origin.project.clone(), text);
+		}
+	}
+
+	pub(crate) fn check_input(self, key: &Key) {
+		let Some(service) = self.service.get().filter(|_| self.connected.get_untracked()) else {
+			return;
+		};
+		let Some(input) = self.book.messages.with_untracked(|m| m.get(key).cloned()) else {
+			return;
+		};
+		if input.state != State::Unconfirmed
+			|| self.checking.with_untracked(|set| set.contains(key))
+		{
+			return;
+		}
+		match service.check(&input, key.clone()) {
+			Ok(()) => self.checking.update(|set| {
+				set.insert(key.clone());
+			}),
+			Err(message) => self.error(message),
+		}
+	}
+
+	pub(crate) fn check_restored_inputs(self) {
+		let keys = self.book.messages.with_untracked(|all| {
+			all.iter()
+				.filter_map(|(key, input)| {
+					(input.state == State::Unconfirmed).then_some(key.clone())
+				})
+				.collect::<Vec<_>>()
+		});
+		for key in keys {
+			self.check_input(&key);
+		}
+	}
+
+	pub(super) fn checked(self, key: &str, work: Option<String>) {
+		let Ok(id) = Key::new(key) else { return };
+		if !self.checking.with_untracked(|set| set.contains(&id)) {
+			return;
+		}
+		self.checking.update(|set| {
+			set.remove(&id);
+		});
+		let Some(input) = self.book.messages.with_untracked(|m| m.get(&id).cloned()) else {
+			return;
+		};
+		if input.state != State::Unconfirmed {
+			return;
+		}
+		let Some(work) = work else {
+			let note = "No matching receipt yet. Check again before sending the same message.";
+			if input.error.as_deref() != Some(note) {
+				self.book.resolve(self, key, Some((State::Unconfirmed, note.into())));
+			}
+			return;
+		};
+		let target = match &input.action {
+			Action::NewConversation { work_id, .. }
+			| Action::Steer { work_id, .. }
+			| Action::SendConfigured { root_id: work_id, .. } => work_id,
+			_ => return,
+		};
+		if target.as_str() != work {
+			return;
+		}
+		self.book.resolve(self, key, None);
+		let current = self.location();
+		if belongs(&input, current.work.as_deref(), current.project.as_deref()) {
+			let notice = (key.to_owned(), work);
+			self.confirmed_input.set(Some(notice.clone()));
+			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(8), move || {
+				if self.confirmed_input.get_untracked().as_ref() == Some(&notice) {
+					self.confirmed_input.set(None);
+				}
+			});
+		}
+		self.refresh();
+	}
+
+	pub(super) fn lost_deliveries(self) {
+		self.book.messages.update(|messages| {
+			for input in messages.values_mut().filter(|m| m.state == State::Sending) {
+				Rc::make_mut(input).state = State::Unconfirmed;
+			}
+		});
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::client::tests::{run, snapshot};
+
+	fn original(steer: bool) -> Input {
+		let work = EntityId::new("tides").unwrap();
+		let text = "Compare both estimates.".to_owned();
+		Input {
+			action: Message {
+				work: Some(work.as_str().into()),
+				text: text.clone(),
+				steer_turn: steer.then(|| "original".into()),
+				..Default::default()
+			}
+			.into_action()
+			.unwrap(),
+			state: State::Failed,
+			error: None,
+			text,
+			owner: Some(work),
+			thread_id: Some(WireText::new("thread-tides").unwrap()),
+		}
+	}
+
+	#[test]
+	fn a_retry_requires_the_original_owner_thread_and_turn() {
+		let mut current = snapshot(&["tides", "other"]);
+		let target = |s: &decodex_protocol::AgentSnapshotDto, message: &Input| {
+			service::target_matches(&message.action, message.thread_id.as_ref(), s)
+		};
+		let ordinary = original(false);
+		let steering = original(true);
+		assert!(target(&current, &ordinary));
+		assert!(!target(&current, &steering));
+		current.work_items[0].active_turn_id = Some("original".into());
+		assert!(target(&current, &steering));
+		current.work_items[0].active_turn_id = Some("later".into());
+		assert!(!target(&current, &steering));
+		current.archived_work_ids.insert("tides".into());
+		assert!(!target(&current, &ordinary));
+		current.archived_work_ids.clear();
+		current.work_items[0].codex_thread_id = Some("unrelated".into());
+		assert!(!target(&current, &ordinary));
+		assert!(!belongs(&ordinary, Some("other"), None));
+	}
+
+	#[test]
+	fn unconfirmed_input_cannot_be_retried_and_late_confirmation_leaves_the_editor_alone() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["tides", "other"])));
+			client.open("tides".into());
+			let key = Key::new("original").unwrap();
+			let input = original(false);
+			assert!(client.can_resend(&input));
+			let input = Rc::new(Input { state: State::Sending, ..input });
+			client.book.messages.update(|all| {
+				all.insert(key.clone(), input);
+			});
+			assert!(!client.has_local_input());
+			client.lost_deliveries();
+			assert!(client.has_local_input());
+			let unknown = client.local_inputs()[0].1.clone();
+			assert_eq!(unknown.state, State::Unconfirmed);
+			assert!(!client.can_resend(&unknown));
+			client.open("other".into());
+			assert!(!client.has_local_input());
+			client.draft.set("Compare both estimates.".into());
+			for work in ["wrong", "tides"] {
+				client.checking.update(|set| {
+					set.insert(key.clone());
+				});
+				client.checked(key.as_str(), Some(work.into()));
+				assert_eq!(client.book.messages.get().is_empty(), work == "tides");
+			}
+			assert_eq!(client.selected.get().as_deref(), Some("other"));
+			assert_eq!(client.draft.get(), "Compare both estimates.");
+		});
+	}
+
+	#[test]
+	fn a_new_chat_input_stays_with_its_project_and_names_attachment_only_requests() {
+		let message = Input {
+			action: Message {
+				project: Some("coast".into()),
+				attachments: vec![decodex_protocol::AgentAttachmentDto {
+					path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/report.md")
+						.unwrap(),
+					image: false,
+					skill_name: None,
+				}],
+				..Default::default()
+			}
+			.into_action()
+			.unwrap(),
+			text: String::new(),
+			owner: None,
+			thread_id: None,
+			..original(false)
+		};
+		assert_eq!(preview(&message), "report.md");
+		assert!(belongs(&message, None, Some("coast")));
+		assert!(!belongs(&message, None, None));
+		assert!(!belongs(&message, Some("tides"), Some("coast")));
+	}
+}
