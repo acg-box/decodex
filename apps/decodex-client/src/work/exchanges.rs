@@ -167,7 +167,7 @@ pub(crate) fn collaboration(client: Client) -> View {
 				move || no_items.get(),
 				|| {
 					empty(
-						"No collaboration yet",
+						"No exchanges yet",
 						Some("Agent discussions and cited files appear here."),
 					)
 				},

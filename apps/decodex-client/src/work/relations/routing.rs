@@ -1024,6 +1024,25 @@ mod tests {
 	}
 
 	#[test]
+	fn a_dependency_names_the_task_that_waits_in_the_button_and_inspector() {
+		use crate::work::relations::{Graph, Inspection, Layout};
+		let mut prerequisite = edge("Comparison", "Review");
+		prerequisite.kind = Kind::Dependency;
+		let graph = Graph {
+			layout: Layout::new(1.),
+			nodes: vec![node("Comparison", 0., 0.), node("Review", 320., 0.)],
+			edges: vec![prerequisite.clone()],
+			paths: Default::default(),
+			scopes: vec![],
+		};
+		assert_eq!(graph.describe(&prerequisite), "Review depends on Comparison");
+		let Inspection::Connection { records, .. } = graph.inspect(&prerequisite) else {
+			unreachable!()
+		};
+		assert_eq!(records[0].direction, "Review depends on Comparison");
+	}
+
+	#[test]
 	fn one_route_exposes_both_directions_and_its_entire_click_target() {
 		use crate::work::relations::{Camera, Graph, Inspection, Layout, Presentation};
 		let camera = Camera { zoom: 0.85, pan: (32., 16.) };

@@ -370,18 +370,21 @@ fn connect(snapshot: &AgentSnapshotDto, rows: &[Row], edges: &mut Vec<Edge>) {
 			.iter()
 			.find(|w| w.id == e.depends_on_id)
 			.is_some_and(|item| super::super::graph::ready(item.dispatch_state, item.status));
-		let detail = if complete {
-			"The prerequisite is complete."
-		} else {
-			"The prerequisite must finish before this task can start."
+		let source = snapshot.agent_slots.get(&e.depends_on_id);
+		let target = snapshot.agent_slots.get(&e.work_item_id);
+		let detail = match (complete, source, target) {
+			(true, Some(a), _) => format!("A{a} has finished."),
+			(true, None, _) => "The prerequisite is complete.".to_owned(),
+			(false, Some(a), Some(b)) => format!("A{a} must finish before A{b} can start."),
+			(false, _, _) => "The prerequisite must finish before this task can start.".to_owned(),
 		};
 		// A blocked prerequisite is not a running Codex call.
 		edges.push(Edge::new(
 			&e.depends_on_id,
 			&e.work_item_id,
 			Kind::Dependency,
-			"Requires",
-			detail,
+			"Dependency",
+			&detail,
 		));
 	}
 	let spawned: BTreeSet<_> = edges
@@ -739,6 +742,8 @@ mod tests {
 	fn relationships_keep_prerequisites_distinct_from_ownership_and_survive_cycles() {
 		let mut data = snapshot();
 		let make = |s: &AgentSnapshotDto| project(s, &BTreeMap::new(), &HashMap::new());
+		data.agent_slots.insert("source".into(), 4);
+		data.agent_slots.insert("result".into(), 5);
 		let first = make(&data);
 		assert_eq!(first.rows.len(), 5);
 		assert!(first.edges.iter().any(|e| e.kind == Kind::Dependency
@@ -758,6 +763,9 @@ mod tests {
 			&& e.from == "source"
 			&& !e.in_progress
 			&& e.detail.contains("must finish")));
+		assert!(cycle.edges.iter().any(|e| e.kind == Kind::Dependency
+			&& e.from == "source"
+			&& e.detail == "A4 must finish before A5 can start."));
 		assert_eq!(cycle.edges.iter().filter(|e| e.kind == Kind::Dependency).count(), 2);
 		data.archived_work_ids.insert("source".into());
 		let archived = make(&data);

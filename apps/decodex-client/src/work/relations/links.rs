@@ -1,6 +1,6 @@
 //! Use the same visible route and caption for painting, keyboard access and pointer hits.
 use super::{
-	Camera, ConnectionLabel, Edge, Graph, Inspection, Presentation, Route, card::Rect, groups,
+	Camera, ConnectionLabel, Edge, Graph, Inspection, Kind, Presentation, Route, card::Rect, groups,
 };
 
 pub(super) struct Link<'a> {
@@ -119,6 +119,8 @@ impl Graph {
 		let (a, b) = (self.title_for(&edge.from), self.title_for(&edge.to));
 		if count > 1 {
 			format!("Relationship records for {a} and {b} ({count})")
+		} else if edge.kind == Kind::Dependency {
+			dependency(a, b)
 		} else {
 			format!("{} from {a} to {b}", edge.label)
 		}
@@ -127,6 +129,11 @@ impl Graph {
 	pub(super) fn inspect(&self, edge: &Edge) -> Inspection {
 		inspect(&self.edges, edge, |key| self.title_for(key))
 	}
+}
+
+// A dependency points from the prerequisite to the dependent task.
+fn dependency(prerequisite: &str, dependent: &str) -> String {
+	format!("{dependent} depends on {prerequisite}")
 }
 
 pub(super) fn inspect<'a>(
@@ -138,7 +145,11 @@ pub(super) fn inspect<'a>(
 		.iter()
 		.filter(|e| e.same_pair(edge))
 		.map(|e| super::super::Record {
-			direction: format!("{} → {}", title(&e.from), title(&e.to)),
+			direction: if e.kind == Kind::Dependency {
+				dependency(title(&e.from), title(&e.to))
+			} else {
+				format!("{} → {}", title(&e.from), title(&e.to))
+			},
 			label: e.label.clone(),
 			detail: e.detail.clone(),
 			source: e.source.clone(),
