@@ -89,6 +89,7 @@ enum Action {
 	Install,
 	Accounts,
 	Open(String),
+	Work(String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -220,6 +221,19 @@ fn requests(
 		notices.push(
 			Notice::new("Question", detail, Tone::Warning, Action::Open(id))
 				.identified(questions.identity.clone()),
+		);
+	}
+	if enabled && let Some(decision) = &snapshot.work_status.decision {
+		let key = serde_json::json!([snapshot.runtime_source, decision.work_id, decision.sequence])
+			.to_string();
+		notices.push(
+			Notice::new(
+				"Work",
+				"A question needs your decision.",
+				Tone::Warning,
+				Action::Work(decision.work_id.clone()),
+			)
+			.identified(key),
 		);
 	}
 	for event in &snapshot.pending_events {
@@ -425,6 +439,7 @@ fn row(
 		Action::Install => startup::INSTALL_CODEX,
 		Action::Accounts => "Accounts",
 		Action::Open(_) => "Open conversation",
+		Action::Work(_) => "Review decision",
 	};
 	item = item.child(
 		view().flex_row().child(
@@ -439,6 +454,7 @@ fn row(
 						Action::Install => client.connect(true),
 						Action::Accounts => client.section.set(Section::Accounts),
 						Action::Open(work) => client.open(work.clone()),
+						Action::Work(id) => crate::work::open_work(client, id.clone()),
 					}
 				}),
 		),

@@ -1,6 +1,7 @@
 //! Apply the viewer and the current assignment before ranking, searching or paging Work.
 use decodex_core::work::{
-	Work, WorkCard, WorkNext, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements,
+	Work, WorkCard, WorkNext, WorkNotice, WorkPage, WorkPortfolio, WorkQuery, WorkRequirements,
+	WorkStatus,
 };
 use rusqlite::{Connection, params};
 
@@ -37,14 +38,26 @@ impl SqliteStore {
 		self.run(move |c| page(c, &query, Viewer::Assistant(&actor), None)).await
 	}
 
-	/// Cheap invalidation for local list and detail readers. No content travels in the chat
-	/// snapshot.
-	pub async fn work_revision(&self) -> Result<i64, StoreError> {
+	/// Read one navigation target and the Work change counter together, without evidence bodies.
+	pub async fn work_status(&self) -> Result<WorkStatus, StoreError> {
 		self.run(|c| {
-			c.query_row("SELECT coalesce(max(rowid),0) FROM work_commands", [], |row| row.get(0))
-				.map_err(|e| error::sqlite_error(e).into())
-		})
-		.await
+            c.query_row(
+                "SELECT rev.value,d.work_id,d.rowid FROM (SELECT coalesce(max(rowid),0) AS value FROM work_commands) rev
+                 LEFT JOIN work_decisions d ON d.rowid=(
+                    SELECT q.rowid FROM work_decisions q JOIN works w ON w.id=q.work_id
+                    WHERE q.answer IS NULL AND q.requirements_id=w.requirements_id
+                      AND w.state IN ('open','blocked') AND NOT w.user_hold
+                    ORDER BY q.rowid DESC LIMIT 1
+                 )",[],|row|{
+                    let sequence:Option<i64>=row.get(2)?;
+                    let notice=match sequence {
+                        Some(sequence)=>Some(WorkNotice{work_id:row.get(1)?,sequence}),
+                        None=>None
+                    };
+                    Ok(WorkStatus{revision:row.get(0)?,decision:notice})
+                },
+            ).map_err(|e|error::sqlite_error(e).into())
+        }).await
 	}
 }
 

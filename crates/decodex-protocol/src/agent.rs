@@ -1224,8 +1224,8 @@ pub struct AgentSnapshotDto {
 	pub agents: Box<Vec<Agent>>,
 	/// Global desired review preference and actual source readback.
 	pub guardian: Box<GuardianState>,
-	/// Local Work change counter. Fetch authorized Work only when its view is open.
-	pub work_revision: i64,
+	/// Work change counter and notification targets, with no private content.
+	pub work_status: Box<decodex_core::work::WorkStatus>,
 	/// Confirmed native archives included in an explicit archive catalog.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
 	pub archived_work_ids: Box<BTreeSet<String>>,
@@ -1274,7 +1274,13 @@ impl AgentSnapshotDto {
 			|value: &Option<String>| value.as_deref().is_none_or(|value| text(value, 512));
 		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
 
-		self.projects.len() <= MAX_AGENT_WORK_ITEMS
+		self.work_status.revision >= 0
+			&& self
+				.work_status
+				.decision
+				.as_ref()
+				.is_none_or(|n| n.sequence > 0 && text(&n.work_id, 512))
+			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
 			&& self.agents.iter().all(|agent| {
 				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS
 					&& agent.scheduled_wakes.iter().all(|wake| {
@@ -1616,7 +1622,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				work_revision: 0,
+				work_status: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),
@@ -1649,7 +1655,7 @@ mod tests {
 				agents: Default::default(),
 				assistant: Default::default(),
 				guardian: Default::default(),
-				work_revision: 0,
+				work_status: Default::default(),
 				archived_work_ids: Default::default(),
 				agent_slots: Default::default(),
 				conversation_titles: Default::default(),

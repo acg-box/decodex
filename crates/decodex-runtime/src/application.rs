@@ -6132,8 +6132,8 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 	let Some(context_references) = query_agent_context_references(store).await else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
-	let (Ok(agents), Ok(guardian), Ok(work_revision)) =
-		(store.agents().await, store.guardian_state().await, store.work_revision().await)
+	let (Ok(agents), Ok(guardian), Ok(work_status)) =
+		(store.agents().await, store.guardian_state().await, store.work_status().await)
 	else {
 		return decodex_protocol::AgentSnapshotResult::Unavailable;
 	};
@@ -6144,7 +6144,7 @@ async fn query_agent_snapshot(store: &ProductStore) -> decodex_protocol::AgentSn
 			Err(_) => return decodex_protocol::AgentSnapshotResult::Unavailable,
 		},
 		guardian: Box::new(guardian),
-		work_revision,
+		work_status: Box::new(work_status),
 		archived_work_ids: Default::default(),
 		side_chat_sources: Box::new(side_chat_sources),
 		agent_slots: Default::default(),

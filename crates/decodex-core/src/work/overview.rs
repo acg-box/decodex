@@ -30,6 +30,27 @@ impl WorkQuery {
 	}
 }
 
+/// A lightweight read for the local client. No titles or question text enter ordinary chat.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkStatus {
+	/// Last committed Work command.
+	pub revision: i64,
+	/// The newest unanswered question on active Work.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub decision: Option<WorkNotice>,
+}
+
+/// A local navigation target for the notification center. The snapshot carries no Work text.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkNotice {
+	/// Open this Work to read the current question.
+	pub work_id: String,
+	/// Local row identity so dismissing a question does not hide a new one.
+	pub sequence: i64,
+}
+
 /// Status and next-action choices available to list readers.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

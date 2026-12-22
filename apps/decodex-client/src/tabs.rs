@@ -812,7 +812,7 @@ mod tests {
 			assistant: Default::default(),
 			agents: Default::default(),
 			guardian: Default::default(),
-			work_revision: 0,
+			work_status: Default::default(),
 			archived_work_ids: Default::default(),
 			side_chat_sources: Box::new([("side".into(), "source".into())].into()),
 			agent_slots: Default::default(),

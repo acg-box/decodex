@@ -1711,6 +1711,7 @@ impl AgentClient {
 					.map_err(|_| ClientFailure::ProtocolMalformed)?;
 				let expected = work_id.as_str();
 				if view.summary_only
+					|| view.next.is_none()
 					|| view.works.len() != 1
 					|| view.works[0].id != expected
 					|| view

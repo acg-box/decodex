@@ -39,7 +39,29 @@ fn status(link: &WorkLink) -> &'static str {
 	}
 }
 
-pub(super) fn panel(client: Client, work: &Work, p: &WorkPortfolio) -> Option<View> {
+#[derive(Clone, Copy)]
+pub(super) struct Disclosure {
+	expanded: Signal<Option<bool>>,
+	active: Signal<Option<String>>,
+}
+impl Disclosure {
+	pub(super) fn new(selection: impl Fn() + 'static) -> Self {
+		let expanded = signal(None);
+		let active = signal(None);
+		nsh_core::prelude::effect(move || {
+			selection();
+			expanded.set(None);
+			active.set(None);
+		});
+		Self { expanded, active }
+	}
+}
+pub(super) fn panel(
+	client: Client,
+	work: &Work,
+	p: &WorkPortfolio,
+	disclosure: Disclosure,
+) -> Option<View> {
 	let target = Target {
 		owner: EntityId::new(&work.owner_agent_id).ok()?,
 		id: work.id.clone(),
@@ -54,20 +76,23 @@ pub(super) fn panel(client: Client, work: &Work, p: &WorkPortfolio) -> Option<Vi
 	let blocked = links
 		.iter()
 		.any(|l| !l.downstream && matches!(l.state, InputState::Waiting | InputState::Review));
-	let expanded = signal(blocked);
+	let expanded = computed(move || disclosure.expanded.get().unwrap_or(blocked));
 	let add = signal(false);
-	let active = signal(None::<String>);
+	let active = disclosure.active;
 	let mut row = actions();
 	if !links.is_empty() {
 		row = row.child(dynamic(move || {
 			action(
 				if expanded.get() { "Hide dependencies" } else { "Show dependencies" },
-				move || expanded.update(|v| *v = !*v),
+				move || disclosure.expanded.set(Some(!expanded.get_untracked())),
 			)
 		}));
 	}
 	if target.editable {
-		row = row.child(action("Link Work…", move || add.update(|v| *v = !*v)));
+		row = row.child(action("Link Work…", move || {
+			disclosure.expanded.set(Some(true));
+			add.update(|open| *open = !*open);
+		}));
 	}
 	let mut panel = view().gap(px(6.)).child(row);
 	if target.editable {

@@ -94,7 +94,7 @@ fn snapshot(ids: &[String]) -> AgentSnapshotDto {
 		agents: Default::default(),
 		assistant: Default::default(),
 		guardian: Default::default(),
-		work_revision: 0,
+		work_status: Default::default(),
 		archived_work_ids: Default::default(),
 		side_chat_sources: Default::default(),
 		agent_slots: Default::default(),

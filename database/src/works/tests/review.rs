@@ -235,6 +235,7 @@ async fn keeping_a_response_is_user_only_atomic_and_never_dispatches() {
 	assert_eq!(view.works.len(), 1);
 	assert_eq!(view.results.len(), 1);
 	assert_eq!(view.awaiting_assessment, ["response"]);
+	assert_eq!(view.next, Some(decodex_core::work::WorkNext::Review));
 	assert_eq!(view.results[0].summary, source.excerpt);
 	assert!(store.list_agent_wake_events("sage".into(), 10).await.unwrap().is_empty());
 	// Force a Result ID collision after the Work insert. The insert must roll back too.
@@ -349,4 +350,48 @@ async fn keep_the_original_acceptance_when_criteria_change_and_only_reuse_checke
 	assert!(!latest.acceptances[0].by_user);
 	assert_eq!(latest.acceptances[0].requirements, revised);
 	assert_eq!(latest.acceptances[1], w.acceptances[0]);
+}
+
+#[tokio::test]
+async fn work_notices_follow_the_current_question_and_skip_paused_or_replaced_requirements() {
+	let (_home, s) = persistent_store();
+	agents(&s).await;
+	apply(&s, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
+	assert_eq!(s.work_status().await.unwrap().revision, 1);
+	assert!(s.work_status().await.unwrap().decision.is_none());
+	apply(&s, "sage", "ask", ask()).await;
+	let decodex_core::work::WorkStatus { revision, decision: notice, .. } =
+		s.work_status().await.unwrap();
+	let first = notice.unwrap();
+	assert_eq!(first.work_id, "venue");
+	assert_eq!(revision, 2);
+	let hold = |held| WorkCommand::SetHold {
+		work_id: "venue".into(),
+		expected_requirements: "r1".into(),
+		held,
+	};
+	apply(&s, "sage", "hold", hold(true)).await;
+	assert!(s.work_status().await.unwrap().decision.is_none());
+	apply(&s, "sage", "release", hold(false)).await;
+	assert_eq!(s.work_status().await.unwrap().decision, Some(first.clone()));
+	apply(&s, "sage", "answer", answer()).await;
+	assert!(s.work_status().await.unwrap().decision.is_none());
+	let mut new_question = ask();
+	if let WorkCommand::AskDecision { id, .. } = &mut new_question {
+		*id = "another-question".into();
+	}
+	apply(&s, "sage", "ask-again", new_question).await;
+	assert!(s.work_status().await.unwrap().decision.unwrap().sequence > first.sequence);
+	apply(
+		&s,
+		"sage",
+		"change",
+		WorkCommand::Revise {
+			work_id: "venue".into(),
+			expected_requirements: "r1".into(),
+			requirements: requirements("r2"),
+		},
+	)
+	.await;
+	assert!(s.work_status().await.unwrap().decision.is_none());
 }

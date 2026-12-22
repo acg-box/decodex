@@ -1,7 +1,7 @@
 //! Work and the command palette use the same authorized, revision-bound list.
 use decodex_protocol::{
 	AgentClient, AgentSnapshotDto,
-	work::{WorkCard, WorkNext, WorkPage, WorkQuery, WorkState},
+	work::{WorkNext, WorkPage, WorkQuery, WorkState},
 };
 use nsh_core::prelude::{
 	FluentBuilder, FontWeight, IntoElement, Memo, ParentElement, Resource, Signal, Styled, View,
@@ -22,7 +22,7 @@ pub(crate) fn work_pages(
 	let key = computed(move || {
 		Some((
 			session.get()?,
-			client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?,
+			client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision))?,
 			query()?,
 		))
 	});
@@ -49,7 +49,8 @@ pub(super) fn panel(
 ) -> impl IntoElement {
 	let cursors = signal(Vec::<String>::new());
 	let session = source(client);
-	let revision = computed(move || client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision)));
+	let revision =
+		computed(move || client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision)));
 	effect(move || {
 		revision.get();
 		filter.get();
@@ -106,8 +107,8 @@ pub(super) fn panel(
 	}))
 }
 
-fn status(card: &WorkCard) -> &'static str {
-	match card.next {
+pub(super) fn status(next: WorkNext, state: WorkState) -> &'static str {
+	match next {
 		WorkNext::Decision => "Needs your decision",
 		WorkNext::Inputs => "Review inputs",
 		WorkNext::Paused => "Paused",
@@ -115,7 +116,7 @@ fn status(card: &WorkCard) -> &'static str {
 		WorkNext::Blocked => "Blocked",
 		WorkNext::Waiting => "Waiting",
 		WorkNext::Ready => "Ready",
-		WorkNext::Finished if card.state == WorkState::Completed => "Completed",
+		WorkNext::Finished if state == WorkState::Completed => "Completed",
 		WorkNext::Finished => "Cancelled",
 	}
 }
@@ -148,7 +149,7 @@ fn work_list(
 		for work in page.works.iter().filter(|w| w.project_id.as_deref() == project) {
 			let id = work.id.clone();
 			let owner = agent_name(snapshot, &work.owner_agent_id);
-			let status = status(work);
+			let status = status(work.next, work.state);
 			let attention = matches!(
 				work.next,
 				WorkNext::Decision

@@ -5,7 +5,9 @@ pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkL
 mod review;
 pub use review::{KeptResponse, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
-pub use overview::{WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkPage, WorkQuery};
+pub use overview::{
+	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkPage, WorkQuery, WorkStatus,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -339,6 +341,9 @@ impl NativeAssignmentProof {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkPortfolio {
+	/// Current action from the same authorized projection as the list. Only for exact reads.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub next: Option<WorkNext>,
 	/// Private relationships touching the selected Work.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub links: Vec<WorkLink>,

@@ -51,7 +51,9 @@ impl SqliteStore {
 				actor.map_or(overview::Viewer::User, overview::Viewer::Agent),
 				work_id.as_deref(),
 			)?;
+			let next = work_id.and_then(|_| page.works.first().map(|w| w.next));
 			let mut p = overview::headers(page);
+			p.next = next;
 			p.summary_only = false;
 			if !p.works.is_empty() {
 				overview::details(&tx, &mut p, actor)?;

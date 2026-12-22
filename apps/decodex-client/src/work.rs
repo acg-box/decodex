@@ -27,7 +27,7 @@ pub(crate) use projects::add_project;
 use crate::motion::scroll;
 use decodex_protocol::{
 	AgentSnapshotDto, AgentWorkItemDto, ClientProfile, EntityId,
-	work::{Work, WorkFilter, WorkQuery, WorkState},
+	work::{WorkFilter, WorkQuery},
 };
 use nsh_base::{ButtonElement, MenuButtonItem, button, input, menu_button};
 use nsh_core::prelude::{
@@ -246,16 +246,6 @@ fn source(client: Client) -> Memo<Option<(ClientProfile, Option<EntityId>)>> {
 		let snapshot = client.snapshot.get()?;
 		Some((client.profile.get()?, snapshot.runtime_source.clone()))
 	})
-}
-
-fn state(work: &Work) -> &'static str {
-	match work.state {
-		WorkState::Open | WorkState::Blocked if work.user_hold => "Paused",
-		WorkState::Blocked => "Blocked",
-		WorkState::Open => "Open",
-		WorkState::Completed => "Completed",
-		WorkState::Cancelled => "Cancelled",
-	}
 }
 
 pub(crate) fn open_work(client: Client, id: String) {

@@ -13,8 +13,7 @@ use nsh_core::prelude::{
 use std::sync::Arc;
 
 use super::{
-	action, actions, agent_name, assessment, body, files, group, heading, note, rows, source,
-	state, usage,
+	action, actions, agent_name, assessment, body, files, group, heading, note, rows, source, usage,
 };
 use crate::Client;
 
@@ -36,9 +35,15 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 	let drafts = super::review::Drafts::new(session, selected);
 
 	let selection = computed(move || Some((session.get()?, selected.get()?)));
+	let disclosure = super::inputs::Disclosure::new(move || {
+		selection.get();
+	});
 	let detail = resource(
 		move || {
-			Some((selection.get()?, client.snapshot.with(|s| s.as_ref().map(|s| s.work_revision))?))
+			Some((
+				selection.get()?,
+				client.snapshot.with(|s| s.as_ref().map(|s| s.work_status.revision))?,
+			))
 		},
 		|(key, _), _| async move {
 			let ((profile, _), id) = &key;
@@ -72,7 +77,8 @@ pub(super) fn reader(client: Client, selected: Signal<Option<String>>) -> impl I
 						.child(action("Refresh Work", move || detail.refetch())),
 				)
 				.child(rows(dynamic(move || match visible.get() {
-					Ok(portfolio) => contents(client, &portfolio.works[0], &portfolio, drafts),
+					Ok(portfolio) =>
+						contents(client, &portfolio.works[0], &portfolio, drafts, disclosure),
 					Err(message) => view().child(note(message)),
 				})))
 		},
@@ -84,6 +90,7 @@ fn contents(
 	work: &Work,
 	portfolio: &WorkPortfolio,
 	drafts: super::review::Drafts,
+	disclosure: super::inputs::Disclosure,
 ) -> View {
 	let owner = work.owner_agent_id.clone();
 	let snapshot = client.snapshot.get_untracked();
@@ -92,7 +99,14 @@ fn contents(
 		actions().child(action("Discuss with owner", move || client.open(owner.clone())));
 	let mut page = view()
 		.gap(px(8.))
-		.child(heading(format!("{} ({})", work.title, state(work))))
+		.child(heading(format!(
+			"{} ({})",
+			work.title,
+			portfolio
+				.next
+				.map(|next| super::list::status(next, work.state))
+				.unwrap_or("Status unavailable")
+		)))
 		.child(note(format!("Owner: {}", display(&work.owner_agent_id))))
 		.when(work.requirements.goal != work.title, |v| {
 			v.child(body(&work.requirements.goal).selectable(true))
@@ -118,7 +132,7 @@ fn contents(
 		));
 	}
 	page = page.child(controls);
-	if let Some(panel) = super::inputs::panel(client, work, portfolio) {
+	if let Some(panel) = super::inputs::panel(client, work, portfolio, disclosure) {
 		page = page.child(panel);
 	}
 	if let Some(panel) = super::review::panel(client, work, portfolio, drafts) {

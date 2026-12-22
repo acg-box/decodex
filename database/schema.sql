@@ -1390,6 +1390,7 @@ CREATE TABLE work_decisions (
  FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
 ) STRICT;
 
+CREATE INDEX work_unanswered ON work_decisions(answer) WHERE answer IS NULL;
 CREATE INDEX work_decisions_by_revision ON work_decisions(work_id,requirements_id,answered_at_micros);
 
 CREATE TABLE work_acceptances (
