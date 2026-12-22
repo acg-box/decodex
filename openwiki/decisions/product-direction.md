@@ -5,35 +5,43 @@ description: "The Rust and NSH client decision, macOS cutover, account preservat
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-21T15:16:35.274Z
+    at: 2026-12-21T23:58:51.673Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
+  - id: openwiki-source-e60692d6afa5e7546549b70f
+    resource: repo://apps/decodex-cli/tests/signal_shutdown/local_work.rs
   - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
     resource: repo://apps/decodex-client/Cargo.toml
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-82e4f987f46e34e31621081e
     resource: repo://crates/decodex-runtime/src/auth_projection.rs
   - id: openwiki-source-e159160ccb74d828d08c541f
     resource: repo://crates/decodex-runtime/src/native_board.rs
+  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
+    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
     resource: repo://database/schema.sql
   - id: openwiki-source-7c3b932da49e58b50b150e50
     resource: repo://database/src/development_reset.rs
-  - id: openwiki-source-28af4781ad8d9558410630da
-    resource: repo://database/src/works.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-  - id: openwiki-source-3b57179b92b257bc3fff51a1
-    resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-d09dfdea9b65815f3a76b46c
+    resource: repo://database/src/works/tests.rs
+generated: { by: "codex", at: "2026-12-21T23:58:51.673Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -74,7 +82,9 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 ## What to build on
 
 - Each Work has a stable identity, one accountable Agent and a current set of requirements. A Result identifies its source and the requirements it used. Completion requires the owner's assessment. The owner can reuse an older Result for the same Work after checking it against the current requirements.
-- The personal Assistant can read a limited Work overview. When it renews its context, it receives the current mandate, teams and scheduled duties. The original decisions retain their authority.
+- The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies project, status and title filters before the page limit. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.
+- The local user can set up the Assistant and maintain Work records without launching a model. Dispatch and native evidence checks still require the Agent service. A user pause prevents new assignments and completion. Release preserves a separate blocker.
+- The personal Assistant can read a limited Work overview under its own access. A team role alone cannot expose a colleague's private history. When it renews its context, it receives the current mandate, teams and scheduled duties. The original decisions retain their authority.
 - Decodex reads local Codex Board posts for the relevant conversation tree. Codex owns the posts. A discussion can inform a decision. It cannot by itself complete Work or authorize an action.
 
 ## What the redesign should make easier

@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.10.1
-    at: 2026-12-21T16:04:59.505Z
+    at: 2026-12-21T23:58:51.673Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -13,10 +13,16 @@ sources:
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
+  - id: openwiki-source-3116b26d06b5bb98e4445960
+    resource: repo://apps/decodex-client/examples/workspace/steps.rs
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-a90e716cf31a48de270bbf04
+    resource: repo://apps/decodex-client/src/composer/typeahead.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -35,8 +41,12 @@ sources:
     resource: repo://apps/decodex-client/src/sidebar.rs
   - id: openwiki-source-917798e768ff58f17ff9484f
     resource: repo://apps/decodex-client/src/sidebar/rail.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-b76d5e856dde6839194b9f78
+    resource: repo://apps/decodex-client/src/tabs/find.rs
   - id: openwiki-source-633426c21cddfc21a460d82c
     resource: repo://apps/decodex-client/src/tabs/options.rs
   - id: openwiki-source-8e87f3d266951e874ea0e094
@@ -49,10 +59,14 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/transition.rs
   - id: openwiki-source-471604eaa6ea219a765af16a
     resource: repo://apps/decodex-client/src/work.rs
-  - id: openwiki-source-807d0fa38db9ee1e92814b2f
-    resource: repo://apps/decodex-client/src/work/canvas.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
+  - id: openwiki-source-69ba46c538946493545e3d8e
+    resource: repo://apps/decodex-client/src/work/relations.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
@@ -67,7 +81,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-21T16:04:59.505Z" }
+generated: { by: "codex", at: "2026-12-21T23:58:51.673Z" }
 ---
 
 # Desktop workspace and native glass
@@ -84,13 +98,15 @@ The right Collaboration panel shows requests and exchanges. Open the owning conv
 
 NSH lays out controls and handles interaction. AppKit provides the glass or visual effect behind them. Keep the input on regular adaptive glass when Liquid Glass is selected. Window, overlay and menu bar have separate finish choices. Classic Glass can vary the opacity of the effect behind the window, input or overlay. Keep controls and text at full opacity.
 
-Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. The navigation column is 176 points wide. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
+Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. At normal text size, the navigation column is 176 points wide. It can grow with the font scale, up to 36% of the window width. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
 
 ## Reading and input
 
 The main window has a minimum size of 480 by 360 points. Reserve a 40-point rail and a 360-point reading area. Allocate navigation first. Float Collaboration if it cannot fit. Keep the user's pinned preference when the window contracts.
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
+
+The Work page and the command palette use the same service query. A search can locate an outcome beyond the current page. Select the outcome to load its evidence. Keep the Agent graph in the Dock independent of this list.
 
 ## Retained presentation and drafts
 
@@ -99,6 +115,8 @@ Keep rows mounted while the sidebar opens or closes. Each icon or initial has a 
 Use the Smooth scrolling setting in Appearance to animate mouse wheel steps. NSH handles precise trackpad motion. The system setting to reduce motion takes precedence.
 
 Use the timeline for live output and saved history. Reveal new output progressively. Expand a tool at its measured height and keep its header in place. Finish the process disclosure and metrics transition together. Do not animate old messages as new output.
+
+Keep the draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F.
 
 ## Menu focus and account motion
 
@@ -112,4 +130,4 @@ Service behavior still applies to desktop actions. An idle, exactly bound conver
 
 ## Verification
 
-Run the client tests and the [packaging checks](../quickstart.md#build-and-evidence). The temporary workspace example supplies saved and running chats without a real login. Use matching window bounds, appearance, display scale, focus and content for comparison. Check compact, pinned and floating states, a direction change during motion, a growing draft, Settings dismissal and a narrow window. Inspect moving edges in a recording as well as the final frame. This procedure does not certify live Codex, audio or complete visual parity.
+Run the client tests and the [packaging checks](../quickstart.md#build-and-evidence). The temporary workspace example supplies saved and running chats without a real login. Use its `--steps` option to compare activity during a turn and after reload. Use matching window bounds, appearance, display scale, focus and content for comparison. Check compact, pinned and floating states, a direction change during motion, a growing draft, a search during editing, Settings dismissal and a narrow window. Inspect moving edges in a recording as well as the final frame. This procedure does not certify live Codex, audio or complete visual parity.

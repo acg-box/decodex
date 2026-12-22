@@ -3,13 +3,26 @@ type: Decision
 title: "Project, Agent and Work contract"
 description: "Accepted architecture, shared English vocabulary, minimum Work and Collaboration contracts, recovery, and global Guardian controls."
 tags: ["decodex", "architecture", "agents", "contracts", "guardian"]
+verified:
+  - by: openwiki/0.10.1
+    at: 2026-12-21T23:58:51.673Z
 sources:
-  - id: openwiki-source-1b7747f8ae67c32e5670817d
-    resource: repo://apps/decodex-gpui/src/agent_portfolio_tests.rs
-  - id: openwiki-source-5d032c6be684964aa2c401fa
-    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
+  - id: openwiki-source-9f74f8cc21d2fa33e52b5171
+    resource: repo://apps/decodex-cli/src/agent/work.rs
+  - id: openwiki-source-e60692d6afa5e7546549b70f
+    resource: repo://apps/decodex-cli/tests/signal_shutdown/local_work.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-66b800d93c5373e8e2dd2b23
+    resource: repo://apps/decodex-client/src/requests.rs
+  - id: openwiki-source-ca3614b6b603cc3c5850241e
+    resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
+  - id: openwiki-source-7c62754dd8954a85c75c4d47
+    resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-9ae6e89df547eb5a4aad9f27
+    resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -20,6 +33,8 @@ sources:
     resource: repo://crates/decodex-core/src/permissions.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
+  - id: openwiki-source-6230c010baca677fa60c32c1
+    resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-cc0439b23243c3697ba49199
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-1b314e86ab2f1adbc0ede4c8
@@ -46,6 +61,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
   - id: openwiki-source-b1dd4c8ab85f342314daa6f1
     resource: repo://crates/decodex-runtime/src/agent/work.rs
+  - id: openwiki-source-a09c082db4ad1473c4d1e557
+    resource: repo://crates/decodex-runtime/src/application.rs
+  - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
+    resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
     resource: repo://database/schema.sql
   - id: openwiki-source-3030ced79067a3721a08b107
@@ -64,10 +83,11 @@ sources:
     resource: repo://database/src/works/collaboration.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
-generated: { by: "codex", at: "2026-12-20T20:33:30.612Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+  - id: openwiki-source-993fc7fa9d6870e54b748c0b
+    resource: repo://database/src/works/overview.rs
+  - id: openwiki-source-d09dfdea9b65815f3a76b46c
+    resource: repo://database/src/works/tests.rs
+generated: { by: "codex", at: "2026-12-21T23:58:51.673Z" }
 ---
 
 # Project, Agent and Work contract
@@ -128,7 +148,7 @@ Each Work retains:
 
 - Stable identity, Project association and one accountable Agent.
 - Goal, current requirements, completion criteria and the source of authoritative decisions.
-- Business state, blocker or hold reason, and the event or dependency needed to continue.
+- Business state, user pause, blocker and condition needed to continue.
 - Relevant Materials, Results, assessments and their limits.
 
 Every contribution retains its Work reference, the instruction actually issued, the requirements it used, its target and its return route. A Collaboration Request also has its own stable identity. Instructions can use existing immutable event references; a separate global version service is not required.
@@ -145,11 +165,13 @@ The minimum Work states are Open, Blocked, Completed and Cancelled. A pending Re
 
 | Transition | Authority and condition |
 | --- | --- |
-| Open -> Blocked | The owner records a concrete missing decision, permission, dependency, unavailable source or hold. |
-| Blocked -> Open | The recorded condition is satisfied and continuation remains authorized. A user hold requires explicit release. |
+| Open -> Blocked | The owner records a concrete missing decision, permission, dependency or unavailable source. |
+| Blocked -> Open | The recorded condition is satisfied and continuation remains authorized. |
 | Open -> Completed | The current owner supplies an assessment against current requirements and exact Result evidence. |
 | Open or Blocked -> Cancelled | An authorized cancellation records the affected scope and stops new related admission. |
 | Completed -> Open | A new authorized requirement or explicit reassignment reopens the Work. Late old receipts cannot do this. |
+
+A user pause is independent of the Work state. A user can pause Open or Blocked Work. Only the user can release the pause. For example, if a venue still needs to confirm 80 seats, releasing a pause keeps that blocker and the condition to clear it. A new requirements revision clears the obsolete blocker and retains the pause. The queue and the dispatch transaction both check the pause. A receipt from an action already in progress stays available for review. It cannot complete paused Work.
 
 A Collaboration Request progresses through Pending, Accepted, Returned and Closed. A Closed request retains its outcome, such as contribution used, not used, declined, cancelled or failed. Repair appends a new instruction to the same request and starts another assessment cycle. Preserve earlier instructions and Results.
 
@@ -266,7 +288,7 @@ This example illustrates the contract. The places, amounts and outcomes are assu
 
 ## Current implementation and persistence
 
-The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.32 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
+The current schema stores Project membership, persistent Agent responsibilities and separate Work directly. Protocol 4.33 accepts one exact revision. The service does not carry a second business-name API, historical migration chain or Program model. Native identities, inbox receipts and recorded history remain distinct from current Result qualification.
 
 Immutable native child-input receipts preserve exact delivery identity. Several independently owned native conversations can share an admitted account process. Received assignment proof records plaintext or native task identity. These records neither grant another Agent's private history nor invent missing input.
 
@@ -286,7 +308,15 @@ The default tool revision advertises `work_read` and `work_manage`. Managed temp
 
 Ordinary input retains its native context and tool set. A newer local tool revision does not replace the conversation. The selected Assistant can renew at a safe input boundary through a fresh native thread. Exact creation receipts and the existing thread-revision relationship preserve its identity and history. Unknown native effects require readback; previous native history alone grants no input authority.
 
-A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Work Pause blocks new Decodex contributions and completion; already-running native actions, Goals and children require native control. These limits are visible in the UI.
+A Project association is business scope. A native conversation still has one actual execution directory, Project and permission boundary. Work association does not switch them. Pause Work blocks new assignments and completion. Use native controls for actions, Goals and children that are already running. These limits are visible in the UI.
+
+### Find Work from a fresh session
+
+Open Work or use Command-K to search by title. In the CLI, use `decodex agent work --search venue --filter blocked`. Use `--id` for evidence or `--after` with the continuation from the previous page. The overview shows the owner, state and next step. For the local user it can also show the reason, resume condition and current Result reference. The list is separate from the ordinary chat snapshot. The client reloads it when the service session, Work revision or query changes.
+
+The service first selects the Work visible to the caller. It applies project, title and status filters before the 100-row page limit. An Agent can inspect its own outcomes and current collaboration grants. A contributor cannot read an owner's private reason, unrelated Results or other instructions. In a native turn, a new request enters context only with the matching delivery. A closed instruction or a new requirements revision withdraws the previous grant. Retain the original receipts for the owner.
+
+Use `work_read` to inspect a page or select one `workId` for evidence. Local setup, record changes and pause controls do not require a running model. A command that dispatches work or needs native evidence must use the Agent host. If a selection becomes stale, read the list again before acting.
 
 ## Qualification and evidence limits
 
