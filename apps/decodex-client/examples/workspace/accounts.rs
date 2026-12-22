@@ -19,6 +19,8 @@ pub(super) struct Fixture {
 	generation: u64,
 	auto_activate: bool,
 	settings_revision: u64,
+	routing_revision: u64,
+	first_card_read: std::sync::OnceLock<Instant>,
 }
 
 impl Fixture {
@@ -59,7 +61,7 @@ impl Fixture {
 				}
 			})
 			.collect();
-		Self { rows, generation: 1, settings_revision: 1, ..Self::default() }
+		Self { rows, generation: 1, settings_revision: 1, routing_revision: 1, ..Self::default() }
 	}
 
 	pub(super) fn observe(&mut self) -> u64 {
@@ -81,6 +83,14 @@ impl Fixture {
 		}
 	}
 
+	fn routing(&self) -> decodex_protocol::AccountRoutingControlDto {
+		decodex_protocol::AccountRoutingControlDto {
+			revision: EntityRevision(self.routing_revision),
+			mode: decodex_protocol::AccountSelectionModeDto::Balanced,
+			order: self.rows.iter().map(|r| r.account_id.clone()).collect(),
+		}
+	}
+
 	pub(super) fn query(&self, request: Query) -> Option<Reply> {
 		Some(match request {
 			Query::GetDesktopSettings => Reply::DesktopSettings(
@@ -88,7 +98,7 @@ impl Fixture {
 			),
 			Query::ListAccounts => Reply::Accounts(AccountsResult::Available {
 				accounts: self.rows.clone(),
-				routing: None,
+				routing: (!self.rows.is_empty()).then(|| self.routing()),
 			}),
 			Query::GetCodexAuthProjection => {
 				let row = self.rows.get(self.active)?;
@@ -116,6 +126,46 @@ impl Fixture {
 					daily_usage: vec![],
 				})))
 			},
+			Query::GetResetCards { account_id } => {
+				use decodex_protocol::{
+					ResetCardDescriptorDto, ResetCardInventoryResult, ResetCardObservationDto,
+				};
+				let row = self.rows.iter().find(|r| r.account_id == account_id)?;
+				if std::env::args().any(|s| s == "--cold-cards")
+					&& self.first_card_read.get_or_init(Instant::now).elapsed()
+						< Duration::from_secs(3)
+				{
+					return Some(Reply::ResetCards(ResetCardInventoryResult::Unavailable {
+						error: decodex_protocol::ResetCardError::ProviderUnavailable,
+					}));
+				}
+				let observed = row.five_hour_quota.observed_at_unix_micros? / 1_000_000;
+				let cards = if std::env::args().any(|s| s == "--cards") {
+					(0..4)
+						.map(|day| ResetCardObservationDto {
+							descriptor: ResetCardDescriptorDto::new(
+								observed - day,
+								Some(observed + 86400 * (day + 1)),
+							)
+							.expect("fixture card"),
+						})
+						.collect::<Vec<_>>()
+				} else {
+					vec![]
+				};
+				Reply::ResetCards(ResetCardInventoryResult::Available {
+					account_id,
+					account_revision: row.account_revision,
+					reported_available_count: Some(cards.len() as u64),
+					details_complete: true,
+					cards,
+					five_hour_quota: row.five_hour_quota,
+					seven_day_quota: row.seven_day_quota,
+				})
+			},
+			Query::GetAccountResetCardOperation { .. } => Reply::AccountResetCardOperation(
+				decodex_protocol::AccountResetCardOperationResult::NotFound,
+			),
 			Query::GetDeferredCodexAccountSwitch =>
 				Reply::DeferredCodexAccountSwitch(self.pending.as_ref().map(|(p, _)| p.clone())),
 			Query::WaitForAccountObservation { .. } =>
@@ -132,6 +182,18 @@ impl Fixture {
 	) -> Option<ResultPayload> {
 		self.observe();
 		match command {
+			Command::SetAccountOrder { order }
+				if expected == Some(EntityRevision(self.routing_revision))
+					&& order.len() == self.rows.len()
+					&& self.rows.iter().all(|a| order.contains(&a.account_id)) =>
+			{
+				let active = self.rows[self.active].account_id.clone();
+				self.rows.sort_by_key(|a| order.iter().position(|id| id == &a.account_id));
+				self.active = self.rows.iter().position(|item| item.account_id == active)?;
+				self.routing_revision += 1;
+				self.generation += 1;
+				return Some(ResultPayload::AccountRoutingChanged { routing: self.routing() });
+			},
 			Command::SetDesktopSettings { auto_activate_quota }
 				if expected == Some(self.settings().revision) =>
 			{

@@ -10,8 +10,8 @@ use decodex_protocol::{
 	AccountLoginStatus, AccountProfileErrorDto, AccountProfileResult, AccountRoutingControlDto,
 	AccountsResult, ClientFailure, ClientProfile, CodexAuthProjectionResult, CommandError,
 	CommandPayload, DeferredCodexAccountSwitchDto, DeferredCodexAccountSwitchState, EntityId,
-	EntityRevision, IdempotencyKey, ResetCardClient, ResetCardDescriptorDto,
-	ResetCardInventoryResult, ResetCardOperationResult, Sha256Digest,
+	EntityRevision, IdempotencyKey, ResetCardClient, ResetCardInventoryResult,
+	ResetCardOperationResult, Sha256Digest,
 };
 use futures_util::{StreamExt as _, stream};
 use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
@@ -20,14 +20,14 @@ use nsh_core::prelude::{Owner, Signal, Stored, signal, spawn, stored, timer};
 pub(crate) enum Review {
 	Remove,
 	Replace { source: String, confirmation: Sha256Digest },
-	Redeem(ResetCardDescriptorDto),
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Details {
 	pub profile: Option<AccountProfileResult>,
 	pub cards: Option<ResetCardInventoryResult>,
-	pub operation: Option<ResetCardOperationResult>,
+	pub receipt: super::activity::Receipt,
+	pub waiting_since: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -100,6 +100,8 @@ pub(crate) struct State {
 	pub login: Option<AccountLoginStatus>,
 	pub cancelling: bool,
 	pub message: Option<String>,
+	pub target: Option<EntityId>,
+	pub resetting: Option<decodex_protocol::ResetCardDescriptorDto>,
 	pub accounts: Vec<AccountDto>,
 	pub weekly: Option<decodex_protocol::DesktopSettingsDto>,
 	pub routing: Option<AccountRoutingControlDto>,
@@ -113,6 +115,7 @@ pub(crate) struct State {
 	pub review_deadline: Option<Instant>,
 	pub review: Option<(EntityId, EntityRevision, Review)>,
 	pub show_login_choices: bool,
+	pub opening_menu: bool,
 }
 
 impl State {
@@ -126,7 +129,8 @@ impl State {
 			)
 		}) || self.details.iter().any(|(id, d)| {
 			self.expanded.contains(id)
-				&& (matches!(d.operation, Some(ResetCardOperationResult::Prepared))
+				&& (d.warming(Instant::now())
+					|| matches!(d.receipt.state(), Some(ResetCardOperationResult::Prepared))
 					|| matches!(
 						d.profile.as_ref(),
 						Some(
@@ -179,6 +183,7 @@ pub(crate) struct Controller {
 	owner: Owner,
 	pub profile: Stored<ClientProfile>,
 	pub state: Signal<State>,
+	pub(super) armed: Signal<Option<super::cards::Confirmation>>,
 	generation: Stored<u64>,
 }
 
@@ -188,8 +193,10 @@ impl Controller {
 			owner: Owner::current(),
 			profile: stored(profile),
 			state: signal(State::default()),
+			armed: signal(None),
 			generation: stored(0),
 		};
+		this.observe_cards();
 		this.reload();
 		this.run(async move {
 			let mut latest = 0;
@@ -246,7 +253,7 @@ impl Controller {
 		})
 	}
 
-	pub fn begin(self, message: &str) -> bool {
+	pub fn begin(self, message: &str, target: Option<&EntityId>) -> bool {
 		if self.state.with_untracked(|s| s.busy || s.load != Load::Ready) {
 			return false;
 		}
@@ -257,6 +264,8 @@ impl Controller {
 			s.unconfirmed_switch = None;
 			s.show_login_choices = false;
 			s.review = None;
+			s.target = target.cloned();
+			s.resetting = None;
 			s.message = Some(message.to_owned());
 		});
 		true
@@ -267,6 +276,7 @@ impl Controller {
 			s.readback = true;
 			s.cancelling = false;
 			s.login = None;
+			s.resetting = None;
 			s.message = message.map(str::to_owned);
 		});
 		self.reload();
@@ -310,6 +320,7 @@ impl Controller {
 		if visible {
 			self.advance();
 		}
+		self.armed.set(None);
 		self.state.update(State::hide_emails);
 		if visible {
 			self.reload();
@@ -423,14 +434,14 @@ impl Controller {
 				let id = a.account_id;
 				let client = AccountClient::new(profile.clone());
 				let cards = ResetCardClient::new(profile.clone());
-				let (activity, inventory, operation) = tokio::join!(
+				let (activity, inventory, receipt) = tokio::join!(
 					client.profile(id.clone(), snapshot.emails.is_some()),
 					async { if expanded { cards.list(id.clone()).await.ok() } else { None } },
 					async {
 						if expanded {
 							super::activity::previous_reset(&profile, &id).await
 						} else {
-							None
+							super::activity::Receipt::Unchecked
 						}
 					}
 				);
@@ -439,7 +450,7 @@ impl Controller {
 					| AccountProfileResult::Cached { profile: p, .. } => p.account_revision == a.account_revision,
 					AccountProfileResult::Unavailable { .. } => true,
 				});
-				(id, Details { profile, cards: inventory, operation })
+				(id, Details { profile, cards: inventory, receipt, waiting_since: None })
 			}
 		});
 		let details =
@@ -447,16 +458,34 @@ impl Controller {
 		if self.generation.get() == generation
 			&& let Ok(details) = details
 		{
-			self.state.update(|s| s.details.extend(details));
+			self.state.update(|s| {
+				s.opening_menu = false;
+				let now = Instant::now();
+				for (id, mut next) in details {
+					next.observe(s.details.get(&id), now);
+					s.details.insert(id, next);
+				}
+			});
 		}
 	}
 
 	pub fn execute(self, payload: CommandPayload, revision: Option<EntityRevision>) {
 		let Ok(key) = command_key() else {
-			self.state.update(|s| s.message = Some(IDENTITY_ERROR.into()));
+			self.state.update(|s| {
+				s.target = None;
+				s.message = Some(IDENTITY_ERROR.into());
+			});
 			return;
 		};
-		if !self.begin("Updating accounts…") {
+		let target = match &payload {
+			CommandPayload::SetAccountEnabled { account_id, .. }
+			| CommandPayload::LogoutAccount { account_id, .. }
+			| CommandPayload::SwitchCodexAccount { account_id, .. }
+			| CommandPayload::DeferCodexAccountSwitch { account_id }
+			| CommandPayload::CancelDeferredCodexAccountSwitch { account_id, .. } => Some(account_id),
+			_ => None,
+		};
+		if !self.begin("Updating accounts…", target) {
 			return;
 		}
 		let unconfirmed = match &payload {

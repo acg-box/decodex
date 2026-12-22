@@ -5,6 +5,8 @@
 //! With --team, add --parent-managed to make the subagent read-only or
 //! --native-resume to require a connection before sending a direct follow-up.
 //! Add --accounts for two synthetic profiles and cancellable, in-memory switches.
+//! Add --cards with --accounts for four synthetic reset cards. Redemption is refused.
+//! Add --cold-cards to start with a temporary inventory failure.
 //! Add --catalog for example schedules and paginated delivery records.
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
 //! Add --reviews for a two-page saved decision that cannot execute anything.
@@ -282,6 +284,7 @@ async fn serve(
 						},
 						entity_revision: accepted.as_ref().map(|p| match p {
 							ResultPayload::DesktopSettingsChanged { settings } => settings.revision,
+							ResultPayload::AccountRoutingChanged { routing } => routing.revision,
 							_ => EntityRevision(1),
 						}),
 						error: accepted.is_none().then(|| CommandError::ApplicationUnavailable {

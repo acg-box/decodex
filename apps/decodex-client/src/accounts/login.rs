@@ -82,11 +82,14 @@ impl Controller {
 		let start = match prepare(method, existing) {
 			Ok(start) => start,
 			Err(message) => {
-				self.state.update(|s| s.message = Some(message.to_owned()));
+				self.state.update(|s| {
+					s.target = existing.map(|row| row.account_id.clone());
+					s.message = Some(message.to_owned());
+				});
 				return;
 			},
 		};
-		if !self.begin("Starting sign-in…") {
+		if !self.begin("Starting sign-in…", existing.map(|row| &row.account_id)) {
 			return;
 		}
 		let profile = self.profile.get();

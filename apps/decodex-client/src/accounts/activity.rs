@@ -3,16 +3,17 @@ use decodex_protocol::{
 	AccountCreditsDto, AccountDto, AccountObservedStateDto, AccountProfileErrorDto,
 	AccountProfileResult, AccountQuotaStateDto, AccountQuotaWindowDto,
 	AccountResetCardOperationResult, ClientProfile, EntityId, IdempotencyKey, ResetCardClient,
-	ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardInventoryResult,
-	ResetCardOperationResult, ResetCardOutcome,
+	ResetCardConsumeResponse, ResetCardDescriptorDto, ResetCardOperationResult, ResetCardOutcome,
 };
-use nsh_core::prelude::{Accessible, ParentElement, Styled, View, px, relative, rgb, rgba, view};
+use nsh_core::prelude::{
+	Accessible, Interactive, ParentElement, Styled, View, px, relative, rgb, rgba, view,
+};
 use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSString, NSTimeZone};
 use std::path::PathBuf;
 
 use super::{
-	accent, action, actions, journal, muted, note,
-	service::{Controller, Details, Review, State},
+	accent, journal, muted, note,
+	service::{Controller, Details, State},
 	warning,
 };
 
@@ -89,7 +90,8 @@ fn meter(name: &'static str, window: AccountQuotaWindowDto, compact: bool) -> Vi
 		.flex_row()
 		.items_center()
 		.gap(px(if compact { 4. } else { 8. }))
-		.label(description)
+		.label(description.clone())
+		.tooltip(super::hint(description))
 		.child(note(name).w(px(18.)).text_size(px(size)))
 		.child(
 			view()
@@ -198,41 +200,17 @@ fn format_local_date_time(
 	(!result.is_empty()).then_some(result)
 }
 
-pub(super) fn expiry(card: ResetCardDescriptorDto) -> String {
-	match card.expires_at_unix_seconds() {
-		Some(seconds) => local_date_time(seconds)
-			.map_or_else(|| "Unknown expiry".to_owned(), |date| format!("Expires {date}")),
-		None => "No expiry".to_owned(),
-	}
-}
-
 pub(super) fn details(
 	c: Controller,
 	state: &State,
 	row: &AccountDto,
 	details: Option<&Details>,
+	compact: bool,
 ) -> View {
-	let mut body = view().gap(px(6.)).py(px(5.));
-	if let Some(routing) = &state.routing
-		&& routing.order.len() > 1
-		&& let Some(index) = routing.order.iter().position(|id| *id == row.account_id)
-	{
-		let mut controls = actions();
-		for (title, offset) in [("Move up", -1), ("Move down", 1)] {
-			if let Some(target) =
-				index.checked_add_signed(offset).and_then(|i| routing.order.get(i))
-			{
-				let id = row.account_id.clone();
-				let target = target.clone();
-				let revision = routing.revision;
-				controls = controls.child(
-					action(title, false, move || c.move_to(&id, &target, revision))
-						.disabled(state.busy),
-				);
-			}
-		}
-		body = body.child(controls);
-	}
+	let mut body = view()
+		.gap(px(if compact { 6. } else { 8. }))
+		.pt(px(if compact { 8. } else { 6. }))
+		.pb(px(if compact { 0. } else { 3. }));
 	let Some(details) = details else { return body.child(note("Loading activity…")) };
 	match &details.profile {
 		Some(AccountProfileResult::Current(p)) => body = body.child(crate::menu::metrics(p)),
@@ -248,45 +226,7 @@ pub(super) fn details(
 		}) => body = body.child(note("Loading activity…")),
 		_ => body = body.child(note("Account activity is unavailable.")),
 	}
-	if let Some(ResetCardInventoryResult::Available {
-		account_revision,
-		details_complete,
-		cards,
-		reported_available_count,
-		..
-	}) = &details.cards
-		&& *account_revision == row.account_revision
-	{
-		let allowed = !state.busy
-			&& matches!(
-				details.operation,
-				Some(ResetCardOperationResult::NotFound)
-					| Some(
-						ResetCardOperationResult::Completed { .. }
-							| ResetCardOperationResult::FailedBeforeEffect { .. }
-					)
-			);
-		if *details_complete && !cards.is_empty() {
-			let mut strip = actions().child(note("Reset cards"));
-			for card in cards {
-				let descriptor = card.descriptor;
-				let selected = row.clone();
-				strip = strip.child(
-					action(expiry(descriptor), false, move || {
-						c.review(&selected, Review::Redeem(descriptor))
-					})
-					.disabled(!allowed),
-				);
-			}
-			body = body.child(strip);
-		} else if reported_available_count.is_some_and(|n| n > 0) {
-			body = body.child(note("Reset Card details are unavailable. Check again later."));
-		}
-	}
-	if details.cards.is_some() && details.operation != Some(ResetCardOperationResult::NotFound) {
-		body = body.child(note(reset_message(details.operation)));
-	}
-	body
+	super::cards::append(body, c, state, row, details, compact)
 }
 
 fn journal_path() -> Option<PathBuf> {
@@ -298,7 +238,7 @@ fn journal_path() -> Option<PathBuf> {
 		.map(|home| home.join("Library/Application Support/Decodex/reset-card-pending-v1.json"))
 }
 
-fn terminal(state: ResetCardOperationResult) -> bool {
+pub(super) fn terminal(state: ResetCardOperationResult) -> bool {
 	matches!(
 		state,
 		ResetCardOperationResult::Completed { .. }
@@ -306,7 +246,7 @@ fn terminal(state: ResetCardOperationResult) -> bool {
 	)
 }
 
-fn reset_message(state: Option<ResetCardOperationResult>) -> &'static str {
+pub(super) fn reset_message(state: Option<ResetCardOperationResult>) -> &'static str {
 	match state {
 		Some(ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset }) =>
 			"Limits reset. Card used.",
@@ -326,33 +266,68 @@ fn reset_message(state: Option<ResetCardOperationResult>) -> &'static str {
 	}
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Receipt {
+	#[default]
+	Unchecked,
+	Idle,
+	Unavailable,
+	Unconfirmed,
+	Known(ResetCardDescriptorDto, ResetCardOperationResult),
+}
+
+impl Receipt {
+	pub(super) fn state(self) -> Option<ResetCardOperationResult> {
+		match self {
+			Self::Known(_, op) => Some(op),
+			Self::Idle => Some(ResetCardOperationResult::NotFound),
+			_ => None,
+		}
+	}
+
+	pub(super) fn spent(self, card: ResetCardDescriptorDto) -> bool {
+		matches!(self, Self::Known(
+			used,
+			ResetCardOperationResult::Completed {
+				outcome: ResetCardOutcome::Reset | ResetCardOutcome::AlreadyRedeemed,
+			},
+		) if used == card)
+	}
+
+	pub(super) fn permits(self, card: ResetCardDescriptorDto) -> bool {
+		match self {
+			Self::Idle => true,
+			Self::Known(_, state) => terminal(state) && !self.spent(card),
+			_ => false,
+		}
+	}
+}
+
 /// A saved request has priority over the account's latest operation. Never replay a consume.
-pub(super) async fn previous_reset(
-	profile: &ClientProfile,
-	id: &EntityId,
-) -> Option<ResetCardOperationResult> {
-	let path = journal_path()?;
+pub(super) async fn previous_reset(profile: &ClientProfile, id: &EntityId) -> Receipt {
+	let Some(path) = journal_path() else { return Receipt::Unconfirmed };
 	let journal = journal::load(&path);
 	let client = ResetCardClient::new(profile.clone());
 	if let Some(saved) =
 		journal.attempts.iter().find(|a| a.belongs_to(profile) && a.account_id() == id.as_str())
 	{
-		let observed = client.status(saved.key()).await.ok()?;
-		if journal.blocked || observed == ResetCardOperationResult::NotFound {
-			return None;
+		let Ok(observed) = client.status(saved.key()).await else { return Receipt::Unconfirmed };
+		if journal.blocked
+			|| observed == ResetCardOperationResult::NotFound
+			|| (terminal(observed) && saved.retire(&path).is_none())
+		{
+			return Receipt::Unconfirmed;
 		}
-		if terminal(observed) {
-			saved.retire(&path)?;
-		}
-		return Some(observed);
+		return Receipt::Known(saved.descriptor(), observed);
 	}
 	if journal.blocked {
-		return None;
+		return Receipt::Unconfirmed;
 	}
-	match client.latest_operation(id.clone()).await.ok()? {
-		AccountResetCardOperationResult::Found(operation) => Some(operation.state),
-		AccountResetCardOperationResult::NotFound => Some(ResetCardOperationResult::NotFound),
-		AccountResetCardOperationResult::Unavailable { .. } => None,
+	match client.latest_operation(id.clone()).await {
+		Ok(AccountResetCardOperationResult::Found(op)) if &op.account_id == id =>
+			Receipt::Known(op.descriptor, op.state),
+		Ok(AccountResetCardOperationResult::NotFound) => Receipt::Idle,
+		_ => Receipt::Unavailable,
 	}
 }
 
@@ -361,35 +336,14 @@ impl Controller {
 		let profile = self.profile.get();
 		let account = row.account_id.clone();
 		let revision = row.account_revision;
-		if !self.begin("Checking the Reset Card…") {
+		if !self.begin("Checking the Reset Card…", Some(&account)) {
 			return;
 		}
-		let valid = self.state.with_untracked(|s| {
-			let Some(detail) = s.details.get(&account) else { return false };
-			let Some(ResetCardInventoryResult::Available {
-				account_revision,
-				details_complete: true,
-				cards,
-				..
-			}) = &detail.cards
-			else {
-				return false;
-			};
-			*account_revision == revision
-				&& cards.iter().any(|card| card.descriptor == descriptor)
-				&& detail
-					.operation
-					.is_some_and(|s| s == ResetCardOperationResult::NotFound || terminal(s))
-		});
-		if !valid {
-			self.finish(Some("The card or account changed. Check its current status."));
-			return;
-		}
-		// A new confirmation requires both a fresh inventory and the latest operation receipt.
+		// Keep the row and its dates fixed while the service reconciles this attempt.
 		self.state.update(|s| {
+			s.resetting = Some(descriptor);
 			if let Some(detail) = s.details.get_mut(&account) {
-				detail.cards = None;
-				detail.operation = None;
+				detail.receipt = Receipt::Unchecked;
 			}
 		});
 		let Ok(key) = IdempotencyKey::new(crate::request_id()) else {
@@ -418,7 +372,7 @@ impl Controller {
 				}
 				drop(dispatch);
 				// The account row tracks pending receipts until a definitive result is available.
-				match previous_reset(&profile, &account).await {
+				match previous_reset(&profile, &account).await.state() {
 					Some(ResetCardOperationResult::Prepared) => None,
 					status => Some(reset_message(status)),
 				}

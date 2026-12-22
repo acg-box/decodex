@@ -73,6 +73,12 @@ impl Attempt {
 		&self.target.account
 	}
 
+	pub fn descriptor(&self) -> ResetCardDescriptorDto {
+		let saved = &self.target.descriptor;
+		ResetCardDescriptorDto::new(saved.granted, saved.expires)
+			.expect("validated journal descriptor")
+	}
+
 	pub fn key(&self) -> IdempotencyKey {
 		IdempotencyKey::new(self.key.clone()).expect("validated journal key")
 	}

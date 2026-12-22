@@ -437,12 +437,19 @@ fn panel(width: Points, room: Points) -> View {
 		if status.show_emails {
 			controller.state.update(|state| state.emails = Some(Surface::Menu));
 		}
+		controller.state.update(|s| s.opening_menu = true);
 		controller.reload();
 		// A late first total must not move a row under the pointer.
 		let overview = stored(controller.state.with_untracked(activity::Overview::at_open));
+		let status = computed(move || controller.state.with(|s| (s.load, s.accounts.is_empty())));
 		view().max_h(room).child(dynamic(move || {
-			let summary = overview.with(|cache| {
-				cache.as_mut().map(|cache| controller.state.with(|s| cache.render(s)))
+			status.get();
+			let summary = overview.with(|cache| cache.is_some()).then(|| {
+				view().child(dynamic(move || {
+					overview.with(|cache| {
+						cache.as_mut().map(|cache| controller.state.with(|s| cache.render(s)))
+					})
+				}))
 			});
 			crate::accounts::menu(Some(controller), summary, room, false)
 		}))
