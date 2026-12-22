@@ -596,34 +596,47 @@ fn context(profile: ClientProfile, work: EntityId) -> View {
 			}
 			let save = load.clone();
 			let token = review_token.clone();
-			let item = toggle(
-				name.to_owned(),
-				detail,
-				p.preference.unwrap_or(p.effective),
-				enabled,
-				move |value| save(Some((token.clone(), p.feature.clone(), value))),
-			);
+			let name = name.to_owned();
+			let item = move || {
+				let save = save.clone();
+				let token = token.clone();
+				let feature = p.feature.clone();
+				toggle(
+					name.clone(),
+					detail.clone(),
+					p.preference.unwrap_or(p.effective),
+					enabled,
+					move |value| save(Some((token.clone(), feature.clone(), value))),
+				)
+				.into_element()
+			};
 			if catalog {
-				catalogs.push(item.into_element());
+				catalogs.push(item);
 			} else {
-				rows.push(item.into_element());
+				rows.push(item());
 			}
 		}
 		if !catalogs.is_empty() {
-			let open = expanded.get();
-			let toggle_catalogs =
-				action(if open { "Hide" } else { "Show" }, move || expanded.set(!open));
-			rows.push(
-				row(
-					format!("Tool catalog cache ({})", catalogs.len()),
-					"Use a valid cached list while servers connect. Calls require a live connection.",
-					toggle_catalogs,
-				)
-				.into_element(),
+			let header = row(
+				format!("Tool catalog cache ({})", catalogs.len()),
+				"Use a valid cached list while servers connect. Calls require a live connection.",
+				dynamic(move || {
+					let open = expanded.get();
+					action(if open { "Hide" } else { "Show" }, move || expanded.set(!open))
+						.accessibility_label(if open {
+							"Hide tool catalog cache"
+						} else {
+							"Show tool catalog cache"
+						})
+				}),
 			);
-			if open {
-				rows.extend(catalogs);
-			}
+			let contents =
+				crate::motion::disclosure(computed(move || expanded.get()), None, move || {
+					divided(catalogs.iter().map(|item| item()).collect())
+						.border_t(px(1.))
+						.border_color(|| rgba(super::tint()))
+				});
+			rows.push(view().child(header).child(contents).into_element());
 		}
 		panel.child(divided(rows))
 	}))
