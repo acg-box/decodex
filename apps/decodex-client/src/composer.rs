@@ -148,6 +148,18 @@ impl State {
 			|| self.references.with(|items| !items.is_empty())
 	}
 
+	pub(crate) fn importing(self) -> bool {
+		self.imports.busy()
+	}
+
+	pub(crate) fn editing(self, client: Client) -> bool {
+		!client.draft.with_untracked(String::is_empty)
+			|| self.current() != Draft::default()
+			|| self.is_composing()
+			|| self.importing()
+			|| voice::active(client)
+	}
+
 	pub(crate) fn is_composing(self) -> bool {
 		self.composing.get()
 	}
@@ -206,6 +218,17 @@ impl State {
 			self.references.set(draft.references);
 			self.execution.set(draft.execution);
 			self.cwd.set(draft.cwd);
+		});
+	}
+
+	// The editor stays mounted when its own first message gets a conversation ID.
+	pub(crate) fn bind_new_chat(self, work: Option<String>, project: Option<String>) {
+		let next = (work, project);
+		let before = self.active.replace(next.clone());
+		self.selections.with(|saved| {
+			if let Some(range) = saved.remove(&before) {
+				saved.insert(next, range);
+			}
 		});
 	}
 

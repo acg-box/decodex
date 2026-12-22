@@ -366,6 +366,19 @@ impl Book {
 		});
 	}
 
+	pub(crate) fn bind_new_chat(self, client: Client, work: String, thread: String) {
+		self.write(
+			client,
+			store::Change::BindNew(Box::new(Chat {
+				work: Some(work),
+				thread: Some(thread),
+				project: client.project.get_untracked(),
+				text: client.draft.get_untracked(),
+				options: client.composer.current(),
+			})),
+		);
+	}
+
 	pub(crate) fn record_current(self, client: Client) {
 		let work = client.selected.get_untracked();
 		let thread = work.as_ref().and_then(|id| {

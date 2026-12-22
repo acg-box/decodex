@@ -48,6 +48,7 @@ pub(super) enum Change {
 		failure: Option<(DesktopMessageState, String)>,
 	},
 	Chat(Box<Chat>),
+	BindNew(Box<Chat>),
 	Answers {
 		work: String,
 		thread: String,
@@ -73,7 +74,7 @@ impl Change {
 		deleted: &mut std::collections::HashSet<String>,
 	) -> Result<bool, &'static str> {
 		let thread = match &self {
-			Self::Chat(chat) => chat.thread.as_deref(),
+			Self::Chat(chat) | Self::BindNew(chat) => chat.thread.as_deref(),
 			Self::Answers { thread, .. } => Some(thread.as_str()),
 			Self::Stage(job) => job.message.thread_id.as_ref().map(|t| t.as_str()),
 			Self::Edit { new: Some(d), .. } => Some(d.thread_id.as_str()),
@@ -95,6 +96,11 @@ impl Change {
 				}
 			},
 			Self::Chat(chat) => chat.apply(profile),
+			Self::BindNew(chat) => {
+				// Remove the project slot and save the bound editor in the same write.
+				profile.new_chats.remove(chat.project.as_deref().unwrap_or_default());
+				chat.apply(profile);
+			},
 			Self::Answers { work, thread, answers, editor } => {
 				profile.questions.retain(|item| {
 					item.work_id.as_str() != work || item.thread_id.as_str() != thread
@@ -242,6 +248,32 @@ mod tests {
 			text: text.into(),
 			..Default::default()
 		}))
+	}
+
+	#[test]
+	fn binding_the_editor_moves_only_the_exact_project_in_one_write() {
+		let mut profile = Profile::default();
+		let mut deleted = Default::default();
+		chat(None, "Other").apply(&mut profile, &mut deleted).unwrap();
+		chat(Some("coast"), "Next").apply(&mut profile, &mut deleted).unwrap();
+		let bind = || {
+			Change::BindNew(Box::new(Chat {
+				project: Some("coast".into()),
+				work: Some("new".into()),
+				thread: Some("new-thread".into()),
+				text: "Next sentence".into(),
+				..Default::default()
+			}))
+		};
+		let mut tombstones = std::collections::HashSet::from(["new-thread".to_owned()]);
+		assert!(bind().apply(&mut profile, &mut tombstones).is_err());
+		assert_eq!(profile.new_chats["coast"].composer.text, "Next");
+		assert!(bind().apply(&mut profile, &mut deleted).unwrap());
+		assert_eq!(profile.new_chats[""].composer.text, "Other");
+		assert!(!profile.new_chats.contains_key("coast"));
+		let saved = &profile.parked["new"];
+		assert_eq!(saved.text, "Next sentence");
+		assert_eq!(saved.thread_id.as_ref().unwrap().as_str(), "new-thread");
 	}
 
 	fn staged(key: &str, previous: Option<&str>, input: &DesktopMessage) -> Change {

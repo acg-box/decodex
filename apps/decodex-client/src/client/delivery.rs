@@ -1,6 +1,6 @@
 //! A submitted message belongs to the original editor even while the user navigates.
 //! Persist it before dispatch. Only a refusal permits a new command.
-use super::{Client, Completion, Location, Update, composer};
+use super::{Client, Completion, Location, Origin, Update, composer};
 use crate::{
 	request_id,
 	service::{self, Message},
@@ -11,6 +11,38 @@ use decodex_protocol::{
 };
 use nsh_core::prelude::{batch, spawn};
 use std::rc::Rc;
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct PendingInput {
+	pub(crate) text: String,
+	source: Submission,
+}
+
+#[derive(Clone, PartialEq)]
+enum Submission {
+	Fresh(Origin),
+	Retry(Key),
+}
+
+impl PendingInput {
+	pub(super) fn new(text: String, origin: Origin, retry: Option<Key>) -> Rc<Self> {
+		Rc::new(Self { text, source: retry.map_or(Submission::Fresh(origin), Submission::Retry) })
+	}
+
+	pub(super) fn fresh(&self) -> Option<Origin> {
+		match self.source {
+			Submission::Fresh(source) => Some(source),
+			Submission::Retry(_) => None,
+		}
+	}
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Confirmation {
+	key: String,
+	pub(crate) work: String,
+	fresh: Option<Origin>,
+}
 
 fn belongs(input: &Input, work: Option<&str>, project: Option<&str>) -> bool {
 	match &input.action {
@@ -49,11 +81,19 @@ impl Client {
 	pub(crate) fn local_inputs(self) -> Vec<(Key, Rc<Input>)> {
 		let work = self.selected.get();
 		let project = self.project.get();
+		// The optimistic bubble takes the place of the failed row immediately.
+		// A refused local write restores that exact row, even for identical text.
+		let pending = self.pending.get();
+		let replaced = pending.as_deref().and_then(|p| match &p.source {
+			Submission::Retry(id) => Some(id),
+			Submission::Fresh(_) => None,
+		});
 		self.book.messages.with(|messages| {
 			messages
 				.iter()
-				.filter(|(_, input)| {
-					input.state != State::Sending
+				.filter(|(key, input)| {
+					Some(*key) != replaced
+						&& input.state != State::Sending
 						&& belongs(input, work.as_deref(), project.as_deref())
 				})
 				.map(|(k, input)| (k.clone(), input.clone()))
@@ -143,15 +183,17 @@ impl Client {
 			}
 			(draft, self.composer.selection())
 		});
-		let content = preview(&input);
+		let pending = PendingInput::new(preview(&input), self.origin(), previous.clone());
 		self.receipts.with(|entries| {
-			entries
-				.insert(key.as_str().to_owned(), Completion::Sent(origin.clone(), content.clone()))
+			entries.insert(
+				key.as_str().to_owned(),
+				Completion::Sent { from: origin.clone(), input: pending.clone() },
+			)
 		});
 		self.busy.set(true);
 		self.alert.set(None);
 		self.confirmed_input.set(None);
-		self.pending.set(Some(content));
+		self.pending.set(Some(pending));
 		// Keep ownership at the window. Unmounting a row or changing tabs cannot cancel a send.
 		self.owner.run(|| {
 			drop(spawn(async move {
@@ -166,7 +208,7 @@ impl Client {
 						return;
 					}
 					if !self.receipts.with(|entries| {
-						matches!(entries.get(key.as_str()), Some(Completion::Sent(..)))
+						matches!(entries.get(key.as_str()), Some(Completion::Sent { .. }))
 					}) {
 						self.take_receipt(key.as_str());
 						return;
@@ -281,15 +323,62 @@ impl Client {
 		self.book.resolve(self, key, None);
 		let current = self.location();
 		if belongs(&input, current.work.as_deref(), current.project.as_deref()) {
-			let notice = (key.to_owned(), work);
-			self.confirmed_input.set(Some(notice.clone()));
-			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(8), move || {
-				if self.confirmed_input.get_untracked().as_ref() == Some(&notice) {
-					self.confirmed_input.set(None);
-				}
-			});
+			self.confirmed_input.set(Some(Confirmation { key: key.to_owned(), work, fresh: None }));
 		}
 		self.refresh();
+	}
+
+	pub(super) fn created_chat(self, key: String, work: String, fresh: Option<Origin>) {
+		let project = self.project.get_untracked();
+		// Retrying an older message must never take an unrelated draft with it.
+		if !self.composer.editing(self) && fresh.is_none_or(|source| source == self.origin()) {
+			self.book.record_current(self);
+			self.navigate(Location { work: Some(work), project }, true);
+			return;
+		}
+		self.confirmed_input.set(Some(Confirmation { key, work, fresh }));
+		self.follow_created_chat();
+	}
+
+	// The command receipt can precede the snapshot with the new native thread.
+	// Until both agree, the next sentence stays in its original draft.
+	pub(super) fn follow_created_chat(self) {
+		let Some(Confirmation { work, fresh: Some(origin), .. }) =
+			self.confirmed_input.get_untracked()
+		else {
+			return;
+		};
+		if self.origin() != origin
+			|| self.selected.get_untracked().is_some()
+			|| self.composer.is_composing()
+			|| self.composer.importing()
+			|| composer::voice::active(self)
+		{
+			return;
+		}
+		let Some(snapshot) = self.snapshot.get_untracked().filter(|s| !s.connection_initializing)
+		else {
+			return;
+		};
+		let target = Location::chat(work.clone(), Some(&snapshot));
+		if self.project.get_untracked() != target.project
+			|| snapshot.archived_work_ids.contains(&work)
+			|| self.navigation.with(|nav| nav.drafts.contains_key(&target))
+			|| self.composer.parked(target.work.clone(), target.project.clone())
+				!= Default::default()
+		{
+			return;
+		}
+		let Some(thread) = snapshot
+			.work_items
+			.iter()
+			.find(|w| w.id == work)
+			.and_then(|w| w.codex_thread_id.clone())
+		else {
+			return;
+		};
+		self.book.bind_new_chat(self, work, thread);
+		self.select_location(target, true, true);
 	}
 
 	pub(super) fn lost_deliveries(self) {
@@ -360,6 +449,28 @@ mod tests {
 		current.work_items[0].codex_thread_id = Some("unrelated".into());
 		assert!(!target(&current, &ordinary));
 		assert!(!belongs(&ordinary, Some("other"), None));
+	}
+
+	#[test]
+	fn retry_replaces_only_the_exact_failed_row_until_the_local_write_finishes() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&["tides"])));
+			client.open("tides".into());
+			let first = Key::new("first").unwrap();
+			let second = Key::new("second").unwrap();
+			let input = Rc::new(original(false));
+			client.book.messages.update(|all| {
+				all.insert(first.clone(), input.clone());
+				all.insert(second.clone(), input.clone());
+			});
+			let pending = PendingInput::new(input.text.clone(), client.origin(), Some(first));
+			client.pending.set(Some(pending));
+			let remaining = client.local_inputs();
+			assert_eq!(remaining.len(), 1);
+			assert_eq!(remaining[0].0, second);
+			client.pending.set(None);
+			assert_eq!(client.local_inputs().len(), 2);
+		});
 	}
 
 	#[test]

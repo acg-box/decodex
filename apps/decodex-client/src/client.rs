@@ -1,7 +1,7 @@
 //! Presentation state for a single local service. Keep navigation independent of command
 //! completion.
 mod delivery;
-pub(crate) use delivery::preview;
+pub(crate) use delivery::{Confirmation, PendingInput, preview};
 
 use crate::{
 	composer, menu, request_id,
@@ -75,7 +75,7 @@ pub(crate) enum ActionResult {
 
 enum Completion {
 	Tracked(Box<dyn FnOnce(ActionResult)>),
-	Sent(Location, String),
+	Sent { from: Location, input: Rc<PendingInput> },
 	Open(Origin),
 	SideChat(Origin, Box<SideChatSource>, String),
 	Register(Origin),
@@ -126,9 +126,9 @@ pub(crate) struct Client {
 	pub keep_response: Signal<Option<crate::work::keep::Capture>>,
 	pub draft: Signal<String>,
 	pub parked_new_chats: Signal<HashSet<Option<String>>>,
-	pub pending: Signal<Option<String>>,
+	pub pending: Signal<Option<Rc<PendingInput>>>,
 	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
-	pub confirmed_input: Signal<Option<(String, String)>>,
+	pub confirmed_input: Signal<Option<Confirmation>>,
 	pub composer: composer::State,
 	pub native: crate::work::transcript::Inputs,
 	pub book: crate::drafts::Book,
@@ -410,10 +410,10 @@ impl Client {
 		self.browser.dismiss_archive();
 		self.section.set(Section::Chat);
 		self.search.set(false);
-		self.select_location(to, push);
+		self.select_location(to, push, false);
 	}
 
-	fn select_location(self, to: Location, push: bool) {
+	fn select_location(self, to: Location, push: bool, follow: bool) {
 		self.navigation.with(|nav| {
 			nav.revision = nav.revision.wrapping_add(1);
 			nav.registration = None;
@@ -431,6 +431,9 @@ impl Client {
 			self.can_forward.set(!nav.forward.is_empty());
 			self.can_back.set(!nav.back.is_empty());
 			let draft = self.draft.get_untracked();
+			if follow {
+				return draft;
+			}
 			if !draft.is_empty() {
 				nav.drafts.insert(from, draft);
 			}
@@ -440,7 +443,11 @@ impl Client {
 			self.alert.set(None);
 			self.confirmed_input.set(None);
 			self.clear_view();
-			self.composer.select(to.work.clone(), to.project.clone());
+			if follow {
+				self.composer.bind_new_chat(to.work.clone(), to.project.clone());
+			} else {
+				self.composer.select(to.work.clone(), to.project.clone());
+			}
 			self.refresh_parked();
 			self.draft.set(draft);
 			self.project.set(to.project.clone());
@@ -448,7 +455,7 @@ impl Client {
 			self.selected.set(to.work.clone());
 			self.pending.set(self.receipts.with(|entries| {
 				entries.values().find_map(|c| match c {
-					Completion::Sent(origin, content) if origin == &to => Some(content.clone()),
+					Completion::Sent { from, input } if from == &to => Some(input.clone()),
 					_ => None,
 				})
 			}));
@@ -474,7 +481,7 @@ impl Client {
 		self.can_back.set(back);
 		self.can_forward.set(forward);
 		if here != to {
-			self.select_location(to, false);
+			self.select_location(to, false, false);
 		}
 	}
 
@@ -591,7 +598,7 @@ impl Client {
 		self.composer.detach(id, keep_draft);
 		self.receipts.with(|receipts| {
 			for completion in receipts.values_mut() {
-				if matches!(completion, Completion::Sent(origin, _) if origin.work.as_deref() == Some(id))
+				if matches!(completion, Completion::Sent { from, .. } if from.work.as_deref() == Some(id))
 				{
 					*completion = Completion::Refresh;
 				}
@@ -668,6 +675,11 @@ impl Client {
 			);
 		}
 		self.resolve_registration();
+		if same_runtime {
+			self.follow_created_chat();
+		} else {
+			self.confirmed_input.set(None);
+		}
 	}
 
 	pub fn refresh(self) {
@@ -823,8 +835,8 @@ impl Client {
 	fn take_receipt(self, key: &str) -> Option<Completion> {
 		let (completion, waiting) = self.receipts.with(|map| (map.remove(key), !map.is_empty()));
 		self.busy.set(waiting);
-		if let Some(Completion::Sent(origin, _)) = &completion
-			&& self.location() == *origin
+		if let Some(Completion::Sent { from, .. }) = &completion
+			&& self.location() == *from
 		{
 			self.pending.set(None)
 		}
@@ -865,19 +877,12 @@ impl Client {
 				self.book.resolve(self, &key, None);
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(done)) => done(ActionResult::Accepted(work)),
-					Some(Completion::Sent(origin, _)) => {
-						if origin == current
-							&& origin.work.is_none()
+					Some(Completion::Sent { from, input })
+						if from == current
+							&& from.work.is_none()
 							&& !work.is_empty()
-							&& self.section.get_untracked() == Section::Chat
-						{
-							self.book.record_current(self);
-							self.navigate(
-								Location { work: Some(work), project: origin.project },
-								true,
-							);
-						}
-					},
+							&& self.section.get_untracked() == Section::Chat =>
+						self.created_chat(key, work, input.fresh()),
 					Some(Completion::Open(source))
 						if source == self.origin() && !work.is_empty() =>
 						self.open(work),
@@ -913,7 +918,7 @@ impl Client {
 				);
 				match self.take_receipt(&key) {
 					Some(Completion::Tracked(done)) => done(ActionResult::Rejected),
-					Some(Completion::Sent(origin, _)) if origin == current =>
+					Some(Completion::Sent { from, .. }) if from == current =>
 						self.composer.refresh_settings(),
 					_ => {},
 				}
@@ -1797,7 +1802,10 @@ pub(crate) mod tests {
 				cwd: Some("/tmp/notes".into()),
 				..Default::default()
 			});
-			let sent = Completion::Sent(client.location(), text.into());
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new(text.into(), client.origin(), None),
+			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			let page: AgentTimelinePage = serde_json::from_value(json!({
 				"thread_id":"thread-personal","next_cursor":"original-page","thread_token_total":421,
@@ -1883,7 +1891,10 @@ pub(crate) mod tests {
 					..Default::default()
 				});
 			}
-			let sent = Completion::Sent(client.location(), "draft c".into());
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new("draft c".into(), client.origin(), None),
+			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			let mut reconnect = snapshot(&["a", "b", "c"]);
 			reconnect.connection_initializing = true;
@@ -1938,21 +1949,62 @@ pub(crate) mod tests {
 	}
 
 	#[test]
+	fn empty_editor_opens_the_new_chat_even_if_the_catalog_lags() {
+		run(|client| {
+			client.receive(Update::Snapshot(snapshot(&[])));
+			client.created_chat("key".into(), "accepted".into(), Some(client.origin()));
+			client.receive(Update::Snapshot(snapshot(&[])));
+			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+		});
+	}
+
+	#[test]
+	fn retrying_another_message_or_returning_to_the_editor_does_not_move_a_draft() {
+		for retry in [true, false] {
+			run(|client| {
+				client.receive(Update::Snapshot(snapshot(&["accepted"])));
+				let fresh = (!retry).then(|| client.origin());
+				if !retry {
+					client.open("accepted".into());
+					client.new_chat(None);
+				}
+				client.draft.set("My separate draft".into());
+				client.created_chat("key".into(), "accepted".into(), fresh);
+				client.receive(Update::Snapshot(snapshot(&["accepted"])));
+				assert!(client.selected.get().is_none());
+				assert_eq!(client.draft.get(), "My separate draft");
+				let delivered = client.confirmed_input.get().unwrap();
+				assert_eq!(delivered.work, "accepted");
+				client.open(delivered.work);
+				assert!(client.draft.get().is_empty());
+				client.travel(false);
+				assert_eq!(client.draft.get(), "My separate draft");
+			});
+		}
+	}
+
+	#[test]
 	fn accepted_new_chat_survives_older_snapshots_and_preserves_unsent_edits() {
 		run(|client| {
 			client.receive(Update::Snapshot(snapshot(&[])));
 			client.draft.set("New edits".into());
-			let sent = Completion::Sent(client.location(), "Sent text".into());
+			let sent = Completion::Sent {
+				from: client.location(),
+				input: super::PendingInput::new("Sent text".into(), client.origin(), None),
+			};
 			client.receipts.with(|entries| entries.insert("key".into(), sent));
 			accept(client, "accepted");
 			client.receive(Update::Snapshot(snapshot(&[])));
-			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
-			assert!(client.parked_new_chats.get().contains(&None));
-			client.travel(false);
+			assert!(client.selected.get_untracked().is_none());
 			assert_eq!(client.draft.get_untracked(), "New edits");
 			client.receive(Update::Snapshot(snapshot(&["accepted"])));
-			client.travel(true);
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+			assert!(client.parked_new_chats.get().is_empty());
+			assert_eq!(client.draft.get_untracked(), "New edits");
+			client.travel(false);
+			assert!(client.draft.get_untracked().is_empty());
+			client.travel(true);
+			assert_eq!(client.draft.get_untracked(), "New edits");
 		});
 	}
 }

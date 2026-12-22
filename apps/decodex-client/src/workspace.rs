@@ -848,7 +848,13 @@ fn alerts(client: Client) -> impl IntoElement {
 	dynamic(move || {
 		let offline = client.connection_error.get();
 		let Some(message) = offline.clone().or_else(|| client.alert.get()) else {
-			let Some((_, work)) = client.confirmed_input.get() else { return view() };
+			let Some(notice) = client.confirmed_input.get() else { return view() };
+			// Expire only the visible confirmation. NSH cancels the timer when the
+			// banner is dismissed, replaced, or the conversation opens.
+			nsh_core::prelude::set_timeout(std::time::Duration::from_secs(8), move || {
+				client.confirmed_input.set(None);
+			});
+			let work = notice.work;
 			let mut row = view()
 				.flex_none()
 				.flex_row()

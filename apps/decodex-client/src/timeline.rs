@@ -126,7 +126,11 @@ fn projected(
 		} else {
 			live.as_slice()
 		};
-		saved.get().project(&thread.get(), drafts, pending.as_deref())
+		saved.get().project(
+			&thread.get(),
+			drafts,
+			pending.as_ref().map(|input| input.text.as_str()),
+		)
 	})
 }
 
