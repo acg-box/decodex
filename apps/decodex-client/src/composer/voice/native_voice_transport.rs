@@ -776,14 +776,57 @@ mod tests {
 		.expect("the replacement call also releases both audio endpoints");
 	}
 
+	// The test owns both native peers. Their host candidates can include VPN and
+	// other interfaces that cannot send datagrams to themselves. Offer each peer a
+	// passive ICE-TCP endpoint on localhost. Forward the wire bytes unchanged.
+	fn local_description(sdp: &str, port: u16) -> String {
+		let mut result = String::with_capacity(sdp.len());
+		let mut inserted = false;
+		let mut sections = 0;
+		for line in sdp.lines() {
+			if line.starts_with("m=") {
+				inserted = false;
+			}
+			if line.starts_with("a=candidate:") {
+				if inserted {
+					continue;
+				}
+				result.push_str(&format!(
+					"a=candidate:1 1 tcp 1518280447 127.0.0.1 {port} typ host tcptype passive"
+				));
+				inserted = true;
+				sections += 1;
+			} else {
+				result.push_str(line);
+			}
+			result.push_str("\r\n");
+		}
+		assert!(sections > 0, "the native peer must gather ICE candidates");
+		result
+	}
+
 	async fn connect_fixture_peer(peer: &Peer, transport: &Transport) {
+		use tokio::net::TcpListener;
+
 		let offer = event(transport, "offer").await;
 		let sdp = offer["sdp"].as_str().unwrap();
-
-		// Exercise the same native ICE selection as a call. Candidate order does
-		// not establish reachability, especially with virtual network adapters.
+		let client = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let client_port = client.local_addr().unwrap().port();
+		let server_port = server.local_addr().unwrap().port();
+		tokio::spawn(async move {
+			let ((mut a, _), (mut b, _)) =
+				tokio::try_join!(client.accept(), server.accept()).unwrap();
+			drop((client, server));
+			a.set_nodelay(true).unwrap();
+			b.set_nodelay(true).unwrap();
+			// Either peer can end the call by closing its connection.
+			let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+		});
+		SessionDescription::parse(sdp, SdpType::Offer).expect("valid native offer");
+		let offer = local_description(sdp, server_port);
 		peer.0
-			.set_remote_description(SessionDescription::parse(sdp, SdpType::Offer).unwrap())
+			.set_remote_description(SessionDescription::parse(&offer, SdpType::Offer).unwrap())
 			.await
 			.unwrap();
 		peer.0
@@ -795,10 +838,10 @@ mod tests {
 			time::sleep(Duration::from_millis(10)).await;
 		}
 
-		assert!(
-			transport
-				.command(Command::Answer(peer.0.current_local_description().unwrap().to_string()))
-		);
+		assert!(transport.command(Command::Answer(local_description(
+			&peer.0.current_local_description().unwrap().to_string(),
+			client_port
+		))));
 
 		event(transport, "connected").await;
 	}
