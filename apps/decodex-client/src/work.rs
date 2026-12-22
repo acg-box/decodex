@@ -52,6 +52,15 @@ pub(crate) fn reset_inspector() {
 	nsh_core::prelude::global::<Inspection>().set(Inspection::Overview);
 }
 
+pub(crate) fn open_child(work: String, child: decodex_protocol::NativeAgentDto) {
+	nsh_core::prelude::global::<Inspection>().set(Inspection::Actor {
+		key: relations::data::native_key(&work, &child.thread_id),
+		work,
+		native: Some(Box::new(child)),
+	});
+	crate::workspace::examine_graph();
+}
+
 pub(crate) fn open_speed(client: Client) {
 	if let Some(id) = crate::composer::speed_target(client) {
 		nsh_core::prelude::global::<Inspection>().set(Inspection::SubagentSpeed(id));

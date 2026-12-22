@@ -117,6 +117,28 @@ pub(super) fn sample(
 	]
 }
 
+pub(super) fn context(
+	thread: &str,
+	items: &[AgentTimelineContent],
+	request: decodex_protocol::ItemContextRequest,
+) -> decodex_protocol::ItemContextResult {
+	use decodex_protocol::ItemContextResult;
+	let same_turn = items
+		.iter()
+		.filter(|row| matches!(row, AgentTimelineContent::Item { turn_id, .. } if turn_id == request.turn_id.as_str()))
+		.cloned().collect::<Vec<_>>();
+	if thread != request.thread_id.as_str() || request.cursor.is_some() ||
+		!same_turn.iter().any(|row| matches!(row, AgentTimelineContent::Item { item_id, .. } if item_id == request.item_id.as_str())) {
+		return ItemContextResult::Unavailable;
+	}
+	ItemContextResult::Available {
+		request,
+		items: same_turn,
+		previous_cursor: None,
+		next_cursor: None,
+	}
+}
+
 pub(super) fn output(
 	items: &[AgentTimelineContent],
 	turn: &str,
@@ -130,6 +152,10 @@ pub(super) fn output(
 		"turn-1-locations" => "Chart station 12\nHeights in metres, times at the station",
 		"turn-live-table" => "Start at Praça do Comércio\nWalk east to Alfama",
 		"turn-live-locations" => "Miradouro de Santa Luzia\nLargo das Portas do Sol",
+		"viewpoint-1" => "Agent: /root/viewpoint\n\nEvent: started",
+		"viewpoint-2" | "viewpoint-4" => "Agent: /root/viewpoint\n\nEvent: interacted",
+		"viewpoint-3" =>
+			"Agent: /root/viewpoint\n\nEvent: completed\n\nThe lane climbs steeply. I am checking the ramp.",
 		"turn-1-files" | "turn-1-search" => "chart.csv\nstations.md",
 		"turn-live-files" | "turn-live-search" => "route.md\nlandmarks.csv",
 		_ => return AgentActivityDetailResult::Unavailable,

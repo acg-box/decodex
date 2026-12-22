@@ -215,6 +215,10 @@ fn options_menu(state: Signal<Find>) -> impl IntoElement {
 		}))
 }
 
+pub(crate) fn dismiss(client: Client) {
+	close(client, global::<Find>());
+}
+
 fn close(client: Client, state: Signal<Find>) {
 	state.set(Find::default());
 	if !client.browser.reading() && conversation_active(client) {

@@ -1,13 +1,14 @@
 //! Keep the final answer outside the process disclosure, even through a cold history read.
 use std::{collections::HashSet, rc::Rc};
 
+mod details;
 use decodex_protocol::{
 	AgentActivityDetailCursor, AgentActivityDetailResult, AgentClient, EntityId, WireText,
 };
 use nsh_core::prelude::{
-	AccessibilityState, Accessible, AnyElement, Element, FluentBuilder, Interactive, Memo,
-	ParentElement, ReadSignal, Signal, Styled, View, computed, deg, dynamic, each, px, resource,
-	rgb, rgba, signal, text, view, when,
+	AccessibilityState, Accessible, AnyElement, Element, FluentBuilder, Interactive, IntoElement,
+	Memo, ParentElement, ReadSignal, Signal, Styled, View, computed, deg, dynamic, each, px,
+	resource, rgb, rgba, signal, text, view, when,
 };
 
 use super::{
@@ -327,22 +328,51 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	if !expandable {
 		return row;
 	}
-	let detail = details.join("\n");
-	view().min_w_0().child(row.child(arrow(open))).child(reveal::disclosure(
+	view().min_w_0().child(row.child(arrow(open))).child(tool_detail(
+		client,
+		item,
 		open,
-		None,
-		move || {
-			view()
-				.ml(px(24.))
-				.mt(px(4.))
-				.p(px(9.))
-				.gap(px(6.))
-				.rounded(px(8.))
-				.bg(rgba(0x8090ab12))
-				.when(!detail.is_empty(), |body| body.child(output(detail.clone())))
-				.when_some(source.clone(), |body, source| body.child(read_output(client, source)))
-		},
+		source,
+		details.join("\n"),
 	))
+}
+
+fn tool_detail(
+	client: Client,
+	item: &Item,
+	open: Memo<bool>,
+	source: Option<(String, WireText, WireText)>,
+	detail: String,
+) -> View {
+	let metadata = item.activity.clone();
+	let recipients = item
+		.collaboration
+		.as_ref()
+		.map(|call| call.receiver_thread_ids.clone())
+		.unwrap_or_default();
+	reveal::disclosure(open, None, move || {
+		let markdown = metadata
+			.as_ref()
+			.is_some_and(|a| matches!(a.kind.as_str(), "subAgentActivity" | "collabAgentToolCall"));
+		view().ml(px(24.)).mt(px(4.)).rounded(px(8.)).bg(rgba(0x8090ab12)).child(
+			crate::motion::scroll().max_h(px(280.)).child(
+				view()
+					.min_w_0()
+					.w_full()
+					.p(px(10.))
+					.gap(px(8.))
+					.when(!detail.is_empty(), |body| body.child(output(detail.clone())))
+					.when_some(source.clone(), |body, source| {
+						body.child(read_output(client, source.clone(), markdown)).when_some(
+							metadata.clone(),
+							|body, data| {
+								body.child(details::references(client, source, &data, &recipients))
+							},
+						)
+					}),
+			),
+		)
+	})
 }
 
 fn output(value: String) -> View {
@@ -380,7 +410,11 @@ fn detail_source(item: &Item) -> Option<(String, WireText, WireText)> {
 	Some((turn.thread.clone(), WireText::new(&turn.turn).ok()?, WireText::new(id).ok()?))
 }
 
-fn read_output(client: Client, (thread, turn, item): (String, WireText, WireText)) -> AnyElement {
+fn read_output(
+	client: Client,
+	(thread, turn, item): (String, WireText, WireText),
+	markdown: bool,
+) -> AnyElement {
 	// The service owns item lookup and validates each cursor against the exact filtered text.
 	// The disclosure owns this read. Closing it or recycling the cell disposes the subscription.
 	let cursors = signal(Vec::<AgentActivityDetailCursor>::new());
@@ -449,7 +483,9 @@ fn read_output(client: Client, (thread, turn, item): (String, WireText, WireText
 							.child(caption("Next output")),
 					);
 				}
-				view().gap(px(4.)).child(output(text)).child(buttons)
+				let content =
+					if markdown { super::response(&text) } else { output(text).into_element() };
+				view().gap(px(4.)).child(content).child(buttons)
 			},
 			_ => view()
 				.flex_row()

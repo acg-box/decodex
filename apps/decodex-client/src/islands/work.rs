@@ -220,7 +220,8 @@ fn provide_observations(
 	})));
 }
 
-pub(super) fn observe(client: Client, Roster(children): Roster) -> Memo<Option<Readout>> {
+pub(super) fn observe(client: Client, roster: Roster) -> Memo<Option<Readout>> {
+	let children = roster.0;
 	let scope = computed(move || {
 		if !client.connected.get() || !client.visible.get() {
 			return None;

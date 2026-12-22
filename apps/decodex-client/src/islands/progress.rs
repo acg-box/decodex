@@ -167,7 +167,15 @@ pub(crate) struct Children {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Roster(pub Memo<Option<Children>>);
+pub(crate) struct Roster(pub Memo<Option<Children>>, nsh_core::prelude::Signal<Option<String>>);
+
+impl Roster {
+	pub(crate) fn request(self, owner: String) {
+		if self.1.get_untracked().as_ref() != Some(&owner) {
+			self.1.set(Some(owner));
+		}
+	}
+}
 
 pub(super) fn observe(client: Client) -> Roster {
 	let selected = computed(move || {
@@ -235,19 +243,22 @@ pub(super) fn observe(client: Client) -> Roster {
 		}
 	});
 
-	Roster(computed(move || {
-		// NSH retains the preceding value during a reload. Never show it under another owner.
-		native.with(|data| {
-			data.filter(|(owner, _)| {
-				source.with(|key| key.as_ref() == Some(owner)) && native.error().is_none()
+	Roster(
+		computed(move || {
+			// NSH retains the preceding value during a reload. Never show it under another owner.
+			native.with(|data| {
+				data.filter(|(owner, _)| {
+					source.with(|key| key.as_ref() == Some(owner)) && native.error().is_none()
+				})
+				.map(|(_, children)| children.clone())
 			})
-			.map(|(_, children)| children.clone())
-		})
-	}))
+		}),
+		requested,
+	)
 }
 
 fn progress_rows(client: Client) -> Memo<Vec<Row>> {
-	let Roster(children) = use_context().unwrap_or_else(|| observe(client));
+	let Roster(children, _) = use_context().unwrap_or_else(|| observe(client));
 	computed(move || {
 		if !client.connected.get() || !client.visible.get() || client.section.get() != Section::Chat
 		{

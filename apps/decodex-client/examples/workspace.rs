@@ -984,6 +984,16 @@ impl Workspace {
 
 	fn conversation_query(&self, payload: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match payload {
+			QueryPayload::GetItemContext { request } => {
+				let owner =
+					self.snapshot.work_items.iter().find(|w| w.id == request.work_id.as_str())?;
+				let items = self.threads.get(request.work_id.as_str())?;
+				QueryResultPayload::ItemContext(steps::context(
+					owner.codex_thread_id.as_deref()?,
+					items,
+					request,
+				))
+			},
 			QueryPayload::GetAgentActivityDetail { work_id, turn_id, item_id, cursor: None } =>
 				QueryResultPayload::AgentActivityDetail(steps::output(
 					self.threads.get(work_id.as_str())?,

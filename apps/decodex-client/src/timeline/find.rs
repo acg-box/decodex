@@ -1,7 +1,7 @@
 //! Loaded messages (including closed disclosures) come first. Native matches can refer to an
 //! older context that has never been loaded into this viewport.
 mod context;
-pub(super) use context::reader;
+pub(super) use context::show_context;
 use decodex_protocol::{ConversationMatch, ConversationSearchMatcher, ConversationSearchOptions};
 use nsh_core::prelude::{
 	ElementRef, Memo, Percentage, Signal, computed, effect, px, stored, untracked,
@@ -22,6 +22,20 @@ struct Hit {
 
 fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) -> Vec<Hit> {
 	let matcher = ConversationSearchMatcher::new(query, options);
+	matching_items(rows, |item| {
+		matcher.is_match(&item.text)
+			|| matcher.is_match(&item.label)
+			|| item.voice.as_ref().is_some_and(|call| matcher.is_match(&call.text))
+			|| item
+				.activity
+				.as_ref()
+				.is_some_and(|a| matcher.is_match(&a.label) || matcher.is_match(&a.detail))
+			|| item.attachments.iter().any(|label| matcher.is_match(label))
+	})
+}
+
+// Search and direct references must open the same nested group for the same native item.
+fn matching_items(rows: &[Rc<Row>], matches: impl Fn(&Item) -> bool) -> Vec<Hit> {
 	let mut hits = Vec::new();
 	for (index, row) in rows.iter().enumerate() {
 		let (items, process): (&[Rc<Item>], _) = match &row.body {
@@ -39,15 +53,7 @@ fn matches(query: &str, options: ConversationSearchOptions, rows: &[Rc<Row>]) ->
 			while batches.peek().is_some_and(|(span, _)| span.end <= position) {
 				batches.next();
 			}
-			if matcher.is_match(&item.text)
-				|| matcher.is_match(&item.label)
-				|| item.voice.as_ref().is_some_and(|call| matcher.is_match(&call.text))
-				|| item
-					.activity
-					.as_ref()
-					.is_some_and(|a| matcher.is_match(&a.label) || matcher.is_match(&a.detail))
-				|| item.attachments.iter().any(|label| matcher.is_match(label))
-			{
+			if matches(item) {
 				hits.push(Hit {
 					index,
 					process: process.cloned(),
@@ -101,7 +107,8 @@ pub(super) fn selected(
 	rows: Memo<Vec<Rc<Row>>>,
 	expanded: Signal<HashSet<Key>>,
 	target: ElementRef,
-) -> (Memo<Option<Key>>, Memo<Option<Rc<ConversationMatch>>>) {
+	cursor: Memo<Option<String>>,
+) -> (Memo<Option<Key>>, context::Reader) {
 	let terms = computed(move || (find::query(client), find::options(client)));
 	let local = computed(move || {
 		let (query, options) = terms.get();
@@ -138,8 +145,17 @@ pub(super) fn selected(
 			all.indexed.get(index).cloned()
 		})
 	});
+	let reader = context::Reader::new(client, remote, cursor);
+	let located = reader.located;
+	let focused = computed(move || {
+		if let Some(wanted) = located.get() {
+			return rows
+				.with(|all| matching_items(all, |item| item.key == wanted).into_iter().next());
+		}
+		current.get()
+	});
 	effect(move || {
-		let Some(hit) = current.get() else { return };
+		let Some(hit) = focused.get() else { return };
 		if hit.process.is_some() || hit.open {
 			expanded.update(|keys| {
 				keys.extend(hit.process);
@@ -156,7 +172,7 @@ pub(super) fn selected(
 			!crate::settings::reduced_motion(),
 		);
 	});
-	(computed(move || current.get().map(|hit| hit.item)), remote)
+	(computed(move || focused.get().map(|hit| hit.item)), reader)
 }
 
 #[cfg(test)]
@@ -186,6 +202,30 @@ mod tests {
 		assert_eq!(hits.len(), 1);
 		assert_eq!(hits[0].process, Some(key));
 		assert_eq!(hits[0].item, step.key);
+	}
+
+	#[test]
+	fn a_tool_reference_opens_only_the_requested_branch_and_turn() {
+		let row = |thread: &str, turn: &str| {
+			let turn = super::super::Turn { thread: thread.into(), turn: turn.into() };
+			Rc::new(Row {
+				key: Key::Process(turn.clone()),
+				body: Body::Steps(vec![Rc::new(Item::new(
+					Key::Native(turn, "read".into()),
+					Kind::Tool,
+					"Read chart.csv",
+				))]),
+				compact: false,
+			})
+		};
+		let rows = [row("retired", "one"), row("new", "one"), row("new", "two")];
+		let turn = super::super::Turn { thread: "new".into(), turn: "one".into() };
+		let wanted = Key::Native(turn.clone(), "read".into());
+		let hits = matching_items(&rows, |item| item.key == wanted);
+		assert_eq!(hits.len(), 1);
+		assert_eq!(hits[0].index, 1);
+		assert_eq!(hits[0].process, Some(Key::Process(turn)));
+		assert!(hits[0].open);
 	}
 
 	#[test]

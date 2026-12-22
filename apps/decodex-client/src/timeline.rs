@@ -176,7 +176,8 @@ fn conversation(
 		busy.get().is_some() || speech.with(|lines| !lines.is_empty()) || receipts.showing(client)
 	});
 	let target = element_ref();
-	let (selected_hit, indexed) = find::selected(client, rows, expanded, target);
+	let cursor = computed(move || saved.with(|saved| saved.cursor.clone()));
+	let (selected_hit, contexts) = find::selected(client, rows, expanded, target, cursor);
 	let away = signal(false);
 	let visible = signal(None);
 	let arrival = cloudlet::Arrival::new(false, move || {
@@ -276,7 +277,7 @@ fn conversation(
 			move || dynamic(move || empty(client)),
 		))
 		.child(rail::latest(offset, target, away, busy));
-	find::reader(client, indexed, offset, original)
+	contexts.reader(client, rows, offset, original)
 }
 
 fn empty(client: Client) -> View {
@@ -439,8 +440,9 @@ fn message(
 	let highlight = move || selected_hit.with(|hit| item.with(|i| Some(&i.key) == hit.as_ref()));
 	view()
 		.min_w_0()
-		.rounded(px(6.))
-		.bg(move || rgba(if highlight() { 0xffbc4240 } else { 0x00000000 }))
+		.border_l(move || px(if highlight() { 2. } else { 0. }))
+		.pl(move || px(if highlight() { 8. } else { 0. }))
+		.border_color(|| rgb(crate::settings::palette().blue))
 		.child(message_body(client, item, expanded, track))
 }
 
