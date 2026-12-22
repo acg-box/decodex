@@ -4,25 +4,27 @@ title: "Product direction, client architecture and feedback across iterations"
 description: "The Rust and NSH client decision, macOS cutover, account preservation and feedback across projects and accounts."
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T23:58:51.673Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
-  - id: openwiki-source-e60692d6afa5e7546549b70f
-    resource: repo://apps/decodex-cli/tests/signal_shutdown/local_work.rs
   - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
     resource: repo://apps/decodex-client/Cargo.toml
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-991553c8d747a54ecf5a9376
     resource: repo://crates/decodex-core/src/work.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
     resource: repo://crates/decodex-protocol/src/client.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-1c07102453cc988039a8b045
+    resource: repo://crates/decodex-runtime/src/application_workspace.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
     resource: repo://crates/decodex-runtime/src/application.rs
   - id: openwiki-source-82e4f987f46e34e31621081e
@@ -37,18 +39,26 @@ sources:
     resource: repo://database/src/development_reset.rs
   - id: openwiki-source-c0eb738b42368debe7ef7545
     resource: repo://database/src/works/commands.rs
+  - id: openwiki-source-a81d734fe9cb41496b391d70
+    resource: repo://database/src/works/feedback.rs
+  - id: openwiki-source-0e690ee673d43111221d6483
+    resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
   - id: openwiki-source-d09dfdea9b65815f3a76b46c
     resource: repo://database/src/works/tests.rs
-generated: { by: "codex", at: "2026-12-21T23:58:51.673Z" }
+  - id: openwiki-source-e66b948862932de268e5c57b
+    resource: repo://database/src/works/tests/inputs.rs
+  - id: openwiki-source-7faaeeb00336bbb1dab06dfd
+    resource: repo://scripts/vnext/prepare_work_store.py
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
 
 Decodex should help people manage ongoing work across projects and accounts. A person who returns after months away should be able to answer three questions. What changed? What needs my decision? What can continue with the evidence we already have?
 
-This page defines the direction for the redesign. The examples are acceptance scenarios for future work. The [Work contract](project-agent-work.md), [Assistant lifecycle](assistant-lifecycle.md) and [native integration scope](upstream-product-scope.md) describe current behavior.
+The ownership and workflow sections describe the current implementation. The transfer checks and acceptance scenarios describe how to evaluate future improvements. See the [Work contract](project-agent-work.md), [Assistant lifecycle](assistant-lifecycle.md) and [native integration scope](upstream-product-scope.md).
 
 ## Client architecture and macOS cutover
 
@@ -67,11 +77,13 @@ The client and the CLI use the same service. Keep one execution path for direct 
 
 ### Account preservation
 
-Keep SQLite. Separate durable account storage from resettable workspace state. The current credential records depend on account identities and credential write operations. A single shared Codex sign-in represents only one account. Preserve every account, credential, refresh association, selection policy and the current sign-in. Keep credentials in the service. A quota change does not grant access to another project's content.
+Keep SQLite. Separate the account lifecycle from resettable workspace state in the same store. The current credential records depend on account identities and credential write operations. A single shared Codex sign-in represents only one account. Preserve every account, credential, refresh association, selection policy and the current sign-in. Keep credentials in the service. A quota change does not grant access to another project's content.
 
 The development cutover can discard old Decodex conversations, Work, drafts, execution state and caches. It requires no general historical reader. Never clear the whole database to achieve this. Leave project files and unrelated native sessions intact. Verify the account set and usable sign-ins after restart before retiring the source store. If verification fails, retain the original and report the failed check. Use synthetic credentials for destructive tests.
 
 The development reset checks for active turns in a transaction. It retains account records, command receipts, account policy, settings and project registrations. Installing or testing the desktop does not require this reset.
+
+For a schema 62 development database, [prepare a separate schema 63 copy](../operations/local-database.md). The tool opens the source read-only, rejects active turns and existing destinations, checks the schema and compares all original rows. Keep the original file until the user has verified the copy.
 
 ### Release criteria for macOS
 
@@ -83,7 +95,7 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 - Each Work has a stable identity, one accountable Agent and a current set of requirements. A Result identifies its source and the requirements it used. Completion requires the owner's assessment. The owner can reuse an older Result for the same Work after checking it against the current requirements.
 - The service reads the Work list on demand. It checks visibility before it ranks outcomes. It applies project, status and title filters before the page limit. Open one Work to read its evidence. This keeps the ordinary chat snapshot small and makes later decisions searchable.
-- The local user can set up the Assistant and maintain Work records without launching a model. Dispatch and native evidence checks still require the Agent service. A user pause prevents new assignments and completion. Release preserves a separate blocker.
+- The local user can initialize the Assistant, change settings, schedule duties and maintain Work records without a running model. Dispatch and native evidence checks require the Agent host. A pause prevents new assignments and completion. Resuming leaves a separate blocker intact.
 - The personal Assistant can read a limited Work overview under its own access. A team role alone cannot expose a colleague's private history. When it renews its context, it receives the current mandate, teams and scheduled duties. The original decisions retain their authority.
 - Decodex reads local Codex Board posts for the relevant conversation tree. Codex owns the posts. A discussion can inform a decision. It cannot by itself complete Work or authorize an action.
 
@@ -97,11 +109,11 @@ Compare frames during sidebar, panel, activity island, composer and step transit
 
 ## Revisit a decision when evidence changes
 
-Use this process for forecasts, recurring tasks and decisions that may change with new evidence.
+Use [Review and reuse Work](../workflows/work-review-and-reuse.md) for forecasts, recurring tasks and decisions that can change. The user can keep a completed native answer, plan a dated review and classify a later report as a preference, correction or observed outcome. The date makes a review due. It does not launch a model or perform an external action.
 
 1. **Preserve the starting point.** Keep the goal, success criteria, dated sources, assumptions and uncertainty with the original Result. Record what could change the conclusion and which observation, event or date would make a check useful. A suggested check requires user authority before the Assistant schedules it.
 2. **Separate delivery from later effects.** A report can meet its delivery criteria today while a prediction remains unverified. Compare later observations with the original criteria. Distinguish a user preference, a factual correction and an observed outcome. If the evidence is missing or incomparable, leave the effect unknown.
-3. **Show the impact.** Keep the original judgment visible. Identify what changed, what still holds, which downstream decisions need review and why. Reassess affected Results. A review alone cannot reopen completed Work, change the goal or repeat an external action.
+3. **Show the impact.** Keep the original judgment visible. A correction or missed comparison makes direct consumers check the affected required Result again. A reference stays informative. Other outcomes and accepted deliveries stay intact. A review alone cannot reopen completed Work, change a goal or repeat an external action.
 
 ## Check whether a better method transfers
 

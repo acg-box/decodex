@@ -3,15 +3,20 @@ type: Reference
 tags: [decodex, architecture]
 title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
-  - id: openwiki-source-c6ac7d6b2fdeb458faab2c3a
-    resource: repo://apps/decodex-gpui/src/agent_permissions.rs
-  - id: openwiki-source-6a1c55b61be8ac251a493046
-    resource: repo://apps/decodex-gpui/src/agent_portfolio.rs
+  - id: openwiki-source-02d3ae9f81df3d07c13f659c
+    resource: repo://apps/decodex-client/src/composer/creation_defaults.rs
+  - id: openwiki-source-85bda217d74cf8d41aad24cc
+    resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-213a313c7b1a4ae120f9a3fb
+    resource: repo://apps/decodex-client/src/work/guardian.rs
   - id: openwiki-source-40db4dc21bafde1429326458
     resource: repo://crates/decodex-core/src/permissions.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
     resource: repo://crates/decodex-runtime/src/agent_permissions.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -32,12 +37,8 @@ sources:
     resource: repo://database/src/assistant.rs
   - id: openwiki-source-d1279ad243eb550afec4d0e6
     resource: repo://database/src/guardian_settings.rs
-generated: { by: "codex", at: "2026-11-03T16:31:59.854Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
-
 
 # Approvals and native request ownership
 
@@ -57,7 +58,7 @@ Guardian evidence is durable and can contain conflicts. It does not wake work or
 
 ## Conversation permissions
 
-Settings > Agents defines defaults for new conversations. The composer shield controls the selected conversation. Both use the same native presets: Ask for approval, Approve for me, Full access and Read-only. Speed stays in the model menu. Changing defaults does not rewrite existing conversations.
+**Settings > Agents > Default permissions** applies to new conversations and the first turn of an unbound Assistant. The composer shield follows that default until you make a choice for the draft. An explicit draft choice survives reopening and takes priority over later changes to the default. The shield offers Ask for approval, Approve for me, Full access and Read-only. Speed is a separate model option.
 
 Ask for approval sends eligible native requests to the human. An Agent cannot impersonate the answer. Approve for me routes eligible requests to the native reviewer, which can allow or deny the action. Full access selects the native unrestricted profile; Read-only selects the inspection profile. Native filesystem, network, tool and managed policy remain authoritative.
 
@@ -71,7 +72,7 @@ Global Guardian controls only optional Review Details. It does not overwrite con
 
 The selected runtime exposes private reviewer records without adding them to parent canonical history. The observer verifies the private Guardian source, exact reviewer thread/turn and owned parent ancestry. It retains only native assistant output and item-free terminal metadata. Raw reasoning frames are excluded.
 
-The runtime does not expose an exact action Review ID for those private records. The UI states Action association unavailable and never associates the latest action by timing. A record does not grant permission, complete Work, clear the parent's active turn, start a turn or replay an action. A private interruption remains private lifecycle evidence.
+The runtime does not expose an exact action Review ID for those private records. The UI states **No confirmed action association** and never associates the latest action by timing. A record does not grant permission, complete Work, clear the parent's active turn, start a turn or replay an action. A private interruption remains private lifecycle evidence.
 
 Retention is bounded to 128 records at 64 KiB each. The snapshot includes the newest 32 short previews; the exact selected record is read separately. Raw-event configuration takes effect when a native source loads. The selected protocol cannot enable a raw subscription through resume. After a completed review, the service can instead recover exposed output from native history: it checks up to 32 same-directory private candidates and five turns each, verifies the parent, and retains no raw reasoning. Reconnect gaps remain explicit. Turning observation off stops new records without deleting saved review history or deciding approvals. Review Details is diagnostic output, not a complete private reasoning transcript.
 

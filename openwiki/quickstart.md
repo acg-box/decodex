@@ -4,13 +4,15 @@ title: "OpenWiki quickstart"
 description: "Task entrypoints for current native conversations, account routing, product scope and evidence."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T16:04:59.505Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -27,6 +29,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
     resource: repo://apps/decodex-client/src/sidebar.rs
+  - id: openwiki-source-388832889562de53e30a3c5e
+    resource: repo://apps/decodex-client/src/sidebar/search.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
     resource: repo://apps/decodex-client/src/startup.rs
   - id: openwiki-source-35e85a1805673e76fe8570af
@@ -43,8 +47,14 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-2c3d8796cca8357bf6d0be34
     resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-f0b374235867dce696e3a5f4
+    resource: repo://apps/decodex-client/src/work/feedback/editor.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-8811e47b715d35f9ee4cea9d
+    resource: repo://apps/decodex-client/src/work/inputs.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
@@ -63,23 +73,25 @@ sources:
     resource: repo://crates/decodex-protocol/src/wire.rs
   - id: openwiki-source-4a57fba4bea69171318c6323
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
-  - id: openwiki-source-b2869e6da778a74cb6afc667
-    resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-6834db450bf046fc2280bad7
     resource: repo://crates/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
+  - id: openwiki-source-dbc533dc306a3f520c4241e0
+    resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-1c25f1eb2ea8f33c9b46e78e
+    resource: repo://crates/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-a67672a943dfe221574b2501
     resource: repo://crates/decodex-runtime/src/shared_auth_coordinator.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
-  - id: openwiki-source-c0eb738b42368debe7ef7545
-    resource: repo://database/src/works/commands.rs
+  - id: openwiki-source-28af4781ad8d9558410630da
+    resource: repo://database/src/works.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-21T16:04:59.505Z" }
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # OpenWiki quickstart
@@ -88,13 +100,15 @@ Start with the [product direction](decisions/product-direction.md) and [desktop 
 
 ## Project, Agent and Work
 
-A Project groups related work. A persistent Agent can own Work with its own requirements and Results. Native Codex executes the conversation. Use the personal Assistant to coordinate across work that needs your attention. Use the directory to select a project or an independent chat.
+A Project groups related work. Each Work records an outcome, requirements and evidence. An Agent can own multiple outcomes. Codex runs the conversation. Use the personal Assistant to follow the status you have shared and the decisions that need your attention.
+
+To keep a finished answer, press Command-K and choose **Save last response as Work…**. Set a goal and completion criteria. In Work, you can check results, link an input or plan a review for later. See [Review and reuse Work](workflows/work-review-and-reuse.md).
 
 ## Memory, collaboration and usage views
 
 Use **Settings > Components** for managed components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Toggle the Dock with Command-J to inspect dependencies. Command-B shows Collaboration, including requests and exchanges. Open the owning conversation to reply. Use turn metrics to inspect a reply. Account activity in the menu bar has a different scope.
+Use Command-J for the Dock and its relationship graph. Command-B opens Collaboration with requests and exchanges. Open the owning conversation to reply. Use **Work** for required inputs and outcome reviews. Turn metrics describe a reply. The menu bar shows daily account activity.
 
 ## Open files from a reply
 
@@ -117,6 +131,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 | Task | Read first |
 | --- | --- |
 | Design how people revisit decisions, check outcomes and improve methods across projects and accounts | [Product direction and feedback across iterations](decisions/product-direction.md) (redesign goals and scenarios) |
+| Keep an answer, link required evidence and compare a forecast with a later outcome | [Review and reuse Work](workflows/work-review-and-reuse.md) |
 | Configure the Assistant, teams, external Memory or context renewal | [Assistant lifecycle](decisions/assistant-lifecycle.md) |
 | Change Project/Agent/Work contracts, recovery, global Guardian or canonical names | [Project, Agent and Work contract](decisions/project-agent-work.md) |
 | Understand service, clients and storage | [Runtime architecture](architecture/runtime-architecture.md) |
@@ -141,7 +156,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 ## Current boundaries
 
 - The NSH client and CLI use the local protocol. The bundle includes `decodex` for `decodex serve`.
-- The current local formats are protocol 4.32, SQLite schema 62 and desktop draft format 12. New stores start with the current schema. Operators convert retained data outside the application.
+- The local formats are protocol 4.34, SQLite schema 63 and desktop draft format 12. Startup verifies the current layout. See [Local database operations](operations/local-database.md) for the separate offline copy check.
 - All verified plans use the same account controls. OAuth and imported PAT credentials retain native identity, quota and entitlement checks. Decodex excludes organization administration. See [Accounts](operations/accounts-and-routing.md).
 - The service verifies the shared sign-in before it confirms a switch. A deferred switch waits for Codex clients to exit and can be cancelled by request ID. Decodex selects accounts for new conversations separately. Same-account refresh adopts a valid non-older native winner instead of restoring a losing token.
 - Unknown submission outcomes require exact receipts or native history. They do not authorize replay. Unavailable conversations keep readable history.

@@ -1,29 +1,26 @@
 ---
 type: Integration
 title: "Elephant–Goldfish and Archify"
-description: "Prepare the required Codex components, then use the original design, independent review and architecture skills in Decodex."
+description: "Set up optional native components and use the original design, independent review and architecture skills in Decodex."
 tags: ["components", "egm", "plugins", "review"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
-  - id: openwiki-source-3708e6cf9324a8ff1f6c39ae
-    resource: repo://apps/decodex-gpui/src/agent_collaboration_tests.rs
-  - id: openwiki-source-2a6989c7fa25b9681df71f95
-    resource: repo://apps/decodex-gpui/src/agent_collaboration.rs
-  - id: openwiki-source-a1250bcb34986a02a14e8466
-    resource: repo://apps/decodex-gpui/src/agent_relation_header.rs
-  - id: openwiki-source-02d96e83c5e4b010bd8b2fe7
-    resource: repo://apps/decodex-gpui/src/agent_review.rs
-  - id: openwiki-source-59ed67d26d1c310707a365e5
-    resource: repo://apps/decodex-gpui/src/component_plugins.rs
-  - id: openwiki-source-e8596cc5aac62aa16bde932b
-    resource: repo://apps/decodex-gpui/src/component_runtime.rs
-  - id: openwiki-source-37f9a508a2aebf9382d3b23f
-    resource: repo://apps/decodex-gpui/src/main.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-cfb92e5db8b3a39d51f6a057
-    resource: repo://apps/decodex-gpui/src/settings_updates.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
+  - id: openwiki-source-0065b7ba52ef388a466ae5a2
+    resource: repo://apps/decodex-client/src/settings.rs
+  - id: openwiki-source-85be06543fe6608d138fce3b
+    resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-802da11858733f8575cc8ecf
+    resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-1071c6747d038a87dcaa7704
+    resource: repo://apps/decodex-client/src/startup/tests.rs
+  - id: openwiki-source-bae864a5cc75b28cccb23c25
+    resource: repo://apps/decodex-client/src/timeline/batches.rs
+  - id: openwiki-source-2c3d8796cca8357bf6d0be34
+    resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-d3150ae619c8c781abd42785
+    resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-391187cccb682abbbe41cf12
     resource: repo://crates/decodex-components/src/archify.rs
   - id: openwiki-source-fac913afc0144f630680095f
@@ -34,41 +31,38 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process_native_component_tests.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
+  - id: openwiki-source-4a97944ff4c701a054e27291
+    resource: repo://crates/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-f20a9fcd74237051ab396266
     resource: repo://crates/decodex-runtime/src/agent/review_activity.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
-generated: { by: "codex", at: "2026-12-08T07:03:57.842Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Elephant–Goldfish and Archify
 
-Elephant–Goldfish (EGM) is a required [Google plugin](https://github.com/google/elephant-goldfish-model). Its skills guide design work and coordinate fresh-context Goldfish reviewers with the persistent Elephant conversation. [Archify](https://github.com/tt-a1i/archify) is a required Codex skill for architecture diagnosis, diagrams and visual explanations.
+[Elephant–Goldfish (EGM)](https://github.com/google/elephant-goldfish-model) is a Google plugin for design and independent review. Its skills coordinate fresh-context reviewers with the continuing conversation. [Archify](https://github.com/tt-a1i/archify) is a Codex skill for architecture diagnosis, diagrams and visual explanations.
 
 ## Install and use
 
-1. Start Decodex. **Required components** lists Codex App Server, EGM, and Archify when any component needs installation.
-2. Select a publisher link to open its upstream GitHub repository. Select **Install required components** to prepare the missing packages and check all three. A failure keeps setup available for retry.
-3. When setup succeeds, Decodex opens the workspace. It prepares the local profile for a fresh bundled installation. Use the appropriate enabled skill from the native inventory. Native EGM names can include a plugin prefix, such as `egm:egm-review-loop`.
+1. Start Decodex. The bundled local service checks the selected Codex App Server. If setup offers to install or repair it, use the explicit action.
+2. Open **Settings → Components**. Expand **Elephant–Goldfish (EGM)** or **Archify**. Choose **View source** to inspect the publisher. Choose **Install** for a missing component.
+3. Check the version. Start a new conversation after an update so native skill discovery can see the current installation. Use the enabled skill that matches the task.
 
 Use the original brainstorm, drafting, review or resolution skill that fits the task. The plugin's [Codex integration guide](https://github.com/google/elephant-goldfish-model/blob/main/docs/codex.md) defines resource lookup, fresh reviewers and human decision gates. Start a new conversation after an update to load the current plugin. Archify uses the Node.js runtime available to Codex for rendering and validation.
 
 ## Choose a skill
 
-Decodex gives the personal Assistant and persistent Agents skill-selection guidance through Codex application context when it starts a turn. The guidance applies to direct requests and authorized scheduled follow-ups, including turns in existing conversations. It prompts the Agent to select the smallest original EGM workflow for significant design and independent review. It also prompts use of Archify for architecture diagnosis and for complex goals and dependencies that benefit from an offline diagram. Codex owns skill availability and invocation policy. Native Subagents follow their assigned work through Codex.
+Ordinary chat uses the native inventory and invocation policy. For a turn with a relevant assignment or coordination event, Decodex can include application guidance for the persistent owner. It recommends EGM when independent review helps, and Archify for a complex system or dependency diagram. Follow the skill's user decision points.
 
 The coordinating Agent reads the original EGM resources, gives Goldfish the current artifact and bounded materials in fresh context, waits for their findings, and follows the original human decision gates. A completed review requires the actual findings.
 
 ## Follow a review in the workspace
 
-The existing Graph marks an observed native EGM reviewer with `Review`. The existing Collaboration panel shows its relation to the Lead, current activity and report excerpt. Expand the entry to open the original report conversation or the Lead. Report excerpts prefer the original severity paragraph. A completed report remains distinct from an accepted result.
+Use **⌘J** and the Collaboration panel to inspect the native reviewer, source conversation, exchanges and returned findings. A finished Subagent has ended its turn. The owner must still check the findings against the task.
 
-The adapter observes successful reads of installed EGM instructions through native read actions or a limited plain multi-file `cat` command. It does not infer a review from message keywords, a failed read or a launch alone. Unsupported read forms remain ordinary activity. The current native thread and turn bound the marker; an ordinary later turn retires the previous phase. Recorded task labels can identify review passes, but the UI does not infer round numbers from the number of children.
+The adapter recognizes supported successful reads of installed EGM instructions, including a limited plain multi-file `cat` command. A launch, a failed read or a message containing the skill name cannot establish a review. The timeline keeps classified review activity out of ordinary command batches.
 
 Native pending questions and approvals retain their existing controls and owners. Text-only EGM checkpoints remain in the Lead conversation; the panel offers that conversation rather than fabricating a native question. No new panel, scheduler, review database or EGM modification is required.
 
@@ -76,26 +70,26 @@ Native pending questions and approvals retain their existing controls and owners
 
 | Control | Effect |
 | --- | --- |
-| Refresh | Read native installed version and enabled state. |
-| Install required components | Prepare the pinned Codex App Server, install or enable `egm@egm` from the original Google marketplace, and verify and install the pinned official Archify archive. Reuse components that pass the check. |
+| Check status | Read the enabled native installation and report its version. |
+| Install | Ask native Codex to prepare the original Google plugin or install the pinned Archify skill, depending on the selected row. |
 | Update | Refresh its Git marketplace, then reinstall the plugin. A marketplace refresh alone does not update the installed payload. |
-| Retry | Repeat the selected failed action after its cause is resolved. |
+| Reinstall | Ask the selected runtime or plugin owner to prepare its files again. |
 
-The EGM row shares component version labels, status lights, lifecycle buttons, disclosure and inline feedback with Pro Research and RAGFlow. Native EGM state selects Install, Enable or Update. Its light uses the selected theme’s success tone when enabled, warning when disabled, muted before inspection or when absent, information during an operation, and error after a failed check. Passive refresh retains the previous light.
+The EGM row uses the same disclosure, version and operation feedback as the other component rows. Only an enabled EGM installation supplies a visible version. Expand an installed EGM row to update it.
 
-Codex owns marketplace configuration, package materialization, the plugin cache and enabled state. `NativePlugins` is a narrow CLI adapter. `PluginOperations` runs an action outside the UI thread, coalesces repeated input while busy and reads native state after failure as well as success. An action error remains visible beside the observed state. Decodex adds no second installed-version database or plugin download cache.
+Codex owns the marketplace, plugin cache and enabled state. The desktop runs `NativePlugins` on a background worker. The request ignores repeat presses while busy. On failure, it displays the error and retains the last successful observation. Choose **Check status** for a fresh observation.
 
-The displayed version and enabled flag report native configuration. They do not prove that all installed files are intact. A missing marketplace can leave cache and configuration behind; an empty catalog is not proof of cleanup. Removal therefore calls native uninstall even when the marketplace is absent, retaining unrelated plugins and user work.
+A version identifies the configured installation. It does not verify every file. The native adapter can remove an orphaned installation independently of the desktop controls.
 
-The app download contains the installer and its source and integrity references. The required components are acquired during setup. In **Settings > Components**, expand a required component to open its upstream repository. Use the same panel for Codex and EGM maintenance. The app's required installer selects the pinned Archify package. Sparkle application updates remain in **Settings > General > Updates**. See [runtime architecture](../architecture/runtime-architecture.md#components-and-app-updates).
+The desktop points to the original repositories for Codex App Server, EGM and Archify. The [runtime architecture](../architecture/runtime-architecture.md) describes acquisition and verification.
 
 General plugin and connection setup remains native. The generic Agent app-server bridge still rejects plugin-management methods. The explicit Component controls use the native CLI and do not reopen that bridge.
 
 ## Isolated qualification
 
-The focused fixtures cover these different boundaries:
+Use focused fixtures to check each boundary separately.
 
-- An empty component store prepares the qualified runtime, then the owned service starts. Failure and retry preserve the connection retry budget.
+- A missing Codex component offers explicit setup. Inspection alone leaves the component directory untouched.
 - The native plugin adapter tests installation, same-version payload updates, failed-update preservation and removal. It also covers incomplete orphan installations, repeated cleanup and preservation of unrelated files and another installed plugin in a shared marketplace.
 - The optional-component worker exercises the original Google Git install, update and uninstall path in a private native home.
 - The opt-in native EGM fixture discovers the original skill suite, compares installed skills, personas, standards and documentation with the marketplace source, and uses the existing app-server client for real model turns. The first review leaves the target unchanged at the decision gate. A separate approval permits repairs; another explicit message starts a second fresh-context review of Revision 2. The fixture retains both target versions, reports and native events, then explicitly halts the loop. It verifies actual reviewer completion and source reads rather than accepting the parent's summary.

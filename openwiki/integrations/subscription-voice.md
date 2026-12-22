@@ -3,79 +3,62 @@ type: Reference
 title: "Subscription dictation and live voice"
 description: "Native subscription audio ownership, per-call voice settings and on-demand WebRTC media hosting."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
-  - id: openwiki-source-759ed0025679548e066b427b
-    resource: repo://apps/decodex-gpui/build.rs
-  - id: openwiki-source-35781de2a81d1bac447bff57
-    resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/VoiceMediaHost.swift
-  - id: openwiki-source-8d90fb83c6dde69ecff8083a
-    resource: repo://apps/decodex-gpui/native/Sources/DecodexTransport/DictationStream.swift
-  - id: openwiki-source-ab5c50abdda4d13b6e12291c
-    resource: repo://apps/decodex-gpui/native/Tests/DecodexNativeTests/VoiceMediaHostTests.swift
-  - id: openwiki-source-7a380101e79db24d163b9af6
-    resource: repo://apps/decodex-gpui/src/agent_dictation.rs
-  - id: openwiki-source-15d320ea458ddf705d950ba9
-    resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
-  - id: openwiki-source-5da2f5dd568514f1f464d177
-    resource: repo://apps/decodex-gpui/src/agent_surface.rs
-  - id: openwiki-source-e8d0929bc0eb570f21e8bf45
-    resource: repo://apps/decodex-gpui/src/agent_voice_settings.rs
-  - id: openwiki-source-32bb36aae256aa57e6e82bd0
-    resource: repo://apps/decodex-gpui/src/agent_voice.rs
-  - id: openwiki-source-032278b78f4f6cac0e654ef0
-    resource: repo://apps/decodex-gpui/src/native_audio_owner_tests.rs
-  - id: openwiki-source-684fc3cac9c65ba3343eb51f
-    resource: repo://apps/decodex-gpui/src/native_audio_owner.rs
-  - id: openwiki-source-bad2d1d628fcf7393964c766
-    resource: repo://apps/decodex-gpui/src/native_audio_route.rs
-  - id: openwiki-source-edba7179ea148b6abe727c00
-    resource: repo://apps/decodex-gpui/src/native_dictation_audio.rs
-  - id: openwiki-source-7bc7ef970363495451bd9aac
-    resource: repo://apps/decodex-gpui/src/native_dictation_capture.rs
-  - id: openwiki-source-95412047c2ed776dd7116977
-    resource: repo://apps/decodex-gpui/src/native_live_audio.rs
-  - id: openwiki-source-637c7bca2d6081d13843487a
-    resource: repo://apps/decodex-gpui/src/native_microphone_test.rs
-  - id: openwiki-source-7647aba6b390035d3777c2b5
-    resource: repo://apps/decodex-gpui/src/native_voice_audio.rs
-  - id: openwiki-source-ca95ba5564216bb4898c8392
-    resource: repo://apps/decodex-gpui/src/native_voice_online_tests.rs
-  - id: openwiki-source-d1f06f7b22d0c2eec328d95f
-    resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
-  - id: openwiki-source-30ae6d657b720dfc3d7ff69a
-    resource: repo://apps/decodex-gpui/src/settings_microphone.rs
-  - id: openwiki-source-de666753614ba03227181179
-    resource: repo://apps/decodex-gpui/src/settings_power.rs
-  - id: openwiki-source-a16804a567889414868e5d67
-    resource: repo://apps/decodex-gpui/src/settings_surface.rs
-  - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
-    resource: repo://apps/decodex-gpui/src/shell_overlay.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-546812ff3637690f4a184b89
-    resource: repo://apps/decodex-gpui/src/ui_preferences.rs
-  - id: openwiki-source-5a4dfc4ce84de6c05c56d3fb
-    resource: repo://apps/decodex-gpui/src/voice_history_block.rs
+  - id: openwiki-source-82315522275551b82700db0b
+    resource: repo://apps/decodex-client/build.rs
+  - id: openwiki-source-20a6780571c94389a1dde443
+    resource: repo://apps/decodex-client/native/Sources/DecodexNative/VoiceMediaHost.swift
+  - id: openwiki-source-9574a61e9a6b1d69d5371b49
+    resource: repo://apps/decodex-client/native/Sources/DecodexTransport/DictationStream.swift
+  - id: openwiki-source-aaad73c239fc171e8ea938fb
+    resource: repo://apps/decodex-client/src/composer/voice.rs
+  - id: openwiki-source-236c61f91ad89fa0ddf3c611
+    resource: repo://apps/decodex-client/src/composer/voice/controls.rs
+  - id: openwiki-source-a8bc65fca7416267d020474e
+    resource: repo://apps/decodex-client/src/composer/voice/dictation.rs
+  - id: openwiki-source-c075b0ab612a3422c41c1b08
+    resource: repo://apps/decodex-client/src/composer/voice/exchange.rs
+  - id: openwiki-source-f2bcfedd8f5feda3c04a1444
+    resource: repo://apps/decodex-client/src/composer/voice/history.rs
+  - id: openwiki-source-37558e60946cba6ea26fab51
+    resource: repo://apps/decodex-client/src/composer/voice/live.rs
+  - id: openwiki-source-2798b59b49af3994b760784c
+    resource: repo://apps/decodex-client/src/composer/voice/native_audio_owner_tests.rs
+  - id: openwiki-source-4c727cb4c644b4e681556e18
+    resource: repo://apps/decodex-client/src/composer/voice/native_audio_owner.rs
+  - id: openwiki-source-511e593071c869c6a182d173
+    resource: repo://apps/decodex-client/src/composer/voice/native_audio_route.rs
+  - id: openwiki-source-6f57fcf62f724717b4074e59
+    resource: repo://apps/decodex-client/src/composer/voice/native_dictation_audio.rs
+  - id: openwiki-source-3849bfac6eed454de424a8b4
+    resource: repo://apps/decodex-client/src/composer/voice/native_dictation_capture.rs
+  - id: openwiki-source-5a029f26934476d4ab3c943a
+    resource: repo://apps/decodex-client/src/composer/voice/native_live_audio.rs
+  - id: openwiki-source-52cac235adcf527f1046fac8
+    resource: repo://apps/decodex-client/src/composer/voice/native_microphone_test.rs
+  - id: openwiki-source-648e2b0fc142f6c5925300f0
+    resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
+  - id: openwiki-source-ad76cc1af84934f7c13ddf60
+    resource: repo://apps/decodex-client/src/composer/voice/native_voice_transport.rs
+  - id: openwiki-source-e99475cb24ec107e080f1738
+    resource: repo://apps/decodex-client/src/composer/voice/platform.rs
+  - id: openwiki-source-e396f23040ea5ac8ca84986e
+    resource: repo://apps/decodex-client/src/composer/voice/preferences.rs
+  - id: openwiki-source-3bb4965dc3909b76a20a0abe
+    resource: repo://apps/decodex-client/src/timeline/call.rs
+  - id: openwiki-source-b032e47ce96e8ebdaa9da888
+    resource: repo://apps/decodex-client/src/timeline/metrics.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-040774cb27d9bf9d14f57c22
-    resource: repo://build-support/gpui-macos/src/platform.rs
-  - id: openwiki-source-d0b9aaf952250307abc4342e
-    resource: repo://crates/decodex-codex/src/app_server_client/archive.rs
   - id: openwiki-source-c990afbb3dfa828de42edbc3
     resource: repo://crates/decodex-codex/src/app_server_client/realtime_preferences.rs
-  - id: openwiki-source-a1e6000f0ad7db6c298cf17c
-    resource: repo://crates/decodex-protocol/src/agent_voice_settings.rs
-  - id: openwiki-source-eccf08613126ff810078b520
-    resource: repo://crates/decodex-protocol/src/agent.rs
-  - id: openwiki-source-d7ed9b56d246c61c91fd95a4
-    resource: repo://crates/decodex-protocol/src/voice.rs
   - id: openwiki-source-a9a90ca34e6ca9f516d3d482
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_voice_settings_start_tests.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-2446905cd66169ccfd107760
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-a11095ee2d127564345b4574
@@ -100,26 +83,17 @@ sources:
     resource: repo://crates/decodex-webrtc-build/tests/trust_roots.json
   - id: openwiki-source-e1fc2e0e81623c7dd7ff5417
     resource: repo://database/src/agent_process.rs
-  - id: openwiki-source-f580db3132c852bedbf0155b
-    resource: repo://database/src/agent_voice_presentation.rs
   - id: openwiki-source-bffc76f9844e337b0c8df764
     resource: repo://database/src/agent_voice.rs
-  - id: openwiki-source-6197a876b2effbe992b1e2ec
-    resource: repo://database/src/agent.rs
   - id: openwiki-source-c9f290c212ee80724ccf643a
     resource: repo://database/src/agent/drafts.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
-  - id: openwiki-source-90e2e66c4c17531650b4f54e
-    resource: repo://scripts/macos/prepare_voice_acceptance.py
   - id: openwiki-source-2fc96071d03c8f12c8c6fb3a
     resource: repo://scripts/macos/run_native_voice_tests.py
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Subscription dictation and live voice
@@ -167,7 +141,7 @@ The Live factory selects the requested input and default output without starting
 
 Closing the Rust media owner cancels its capture and peer connection worker. The shared owner stops the hardware independently of peer teardown. It retires the Live factory when the session releases it. The next call requests a new factory. Provider findings can retire local microphone authority even if stop acknowledgment is lost. Unknown native stop outcomes must not be treated as a guaranteed remote stop.
 
-The native media ABI is version 4. The static libwebrtc archive needs the Objective-C linker flag in the GPUI build script. Bundles include its license notices under `Resources/ThirdPartyNotices`. Subscription voice does not switch to API-key billing.
+The native media ABI is version 4. The static libwebrtc archive needs the Objective-C linker flag in the client build script. Bundles include its license notices under `Resources/ThirdPartyNotices`. Subscription voice does not switch to API-key billing.
 
 Default macOS acquisition uses the Decodex archive guard with the selected official
 WebRTC release. The guard checks the complete ZIP digest and strict header layout
@@ -182,7 +156,6 @@ that a known control root remains. This artifact check complements the real WebR
 transport tests; it does not execute a TURN/TLS handshake or qualify a live
 provider. See the [archive procedure](../operations/commands-and-validation.md#qualify-native-dependency-artifacts).
 
-
 ## Call previews
 
 A folded Live record shows a preview of its original transcript. The desktop uses the first nonempty user utterance, or the first available speech when no user utterance exists. It converts Markdown to plain text, normalizes whitespace and retains at most 160 characters with an ellipsis for shortened text. The spoken wording and language stay intact. A call containing only **Mm-hmm.** previews **Mm-hmm.**.
@@ -191,7 +164,7 @@ The preview is available directly from the loaded transcript. Opening the record
 
 Live uses the same Time, Input, Output and Spend footer as ordinary replies in either disclosure state, with shared details and transcript copy. Time is the local authorization-to-closure interval. Spend estimates this interval at the [published desktop Voice rate](https://learn.chatgpt.com/docs/pricing#how-much-does-voice-cost) of $0.05 per minute, checked November 14, 2026. It uses integer USD millionths and displays the shared estimate mark. Backend model work has separate token-based pricing. The detail text identifies this scope and elapsed-time basis. The interval is an estimate rather than a provider-reported billed duration.
 
-The current call projection has no independent token receipts, so Input and Output stay unknown and the common details explain why. Task-turn counts, thread totals and transcript character counts do not fill those fields. Database checks cover timing after reopen and retained late speech. The rendered four-turn fixture checks all four fields in both disclosure states, folded copy, complete expanded speaker turns, the 6-point divider content gap and the standard response footer gap. These checks do not establish physical microphone quality or installed-window visual acceptance.
+The current call projection has no independent token receipts, so Input and Output stay unknown and the common details explain why. Task-turn counts, thread totals and transcript character counts do not fill those fields. Database checks cover timing after reopen and retained late speech. Verify folded copy and the expanded speakers in the client. This check does not establish physical microphone quality.
 
 ## Call ownership while navigating
 
@@ -203,21 +176,19 @@ Ending the call retires its media owner. Confirmed removal or archive of the cal
 
 When your Mac goes to sleep, Decodex stops Live even if the call is connecting or you are viewing another conversation. Received captions and unsent drafts stay with their conversations. After wake, select **Live** to start a new call.
 
-<!-- openwiki: broken internal link [../../apps/decodex-gpui/src/agent_voice.rs] file "../../apps/decodex-gpui/src/agent_voice.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
-<!-- openwiki: broken internal link [../../build-support/gpui-macos/src/platform.rs] file "../../build-support/gpui-macos/src/platform.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
-The [Live call handler](../../apps/decodex-gpui/src/agent_voice.rs) listens for [system sleep](../../build-support/gpui-macos/src/platform.rs) only during a call. Locking the screen or turning off the display alone does not end the call. **Settings > General > Background > Prevent system sleep** controls whether the Mac can sleep. Live does not read or change that setting.
+The [Live call handler](../../apps/decodex-client/src/composer/voice.rs) listens for [system sleep](../../apps/decodex-client/src/composer/voice/platform.rs) only during a call. Locking the screen or turning off the display alone does not end the call. **Settings > General > Background > Prevent system sleep** controls whether the Mac can sleep. Live does not read or change that setting.
 
-The handler checks the session ID and releases local audio. The existing call loop requests a stop for that session. The GPUI tests invoke the callback with simulated media. They do not verify physical sleep or confirmation of the remote stop.
+The [call loop](../../apps/decodex-client/src/composer/voice/live.rs) checks the active session and stops media when that session ends. Synthetic tests do not verify physical sleep or confirmation of a remote stop.
 
 ## UI and verification
 
-Open **Settings > General > Audio > Microphone** to choose an input. The menu refreshes each time you open it. Select **System default** to follow your Mac’s input, or select a microphone by name. Long device lists scroll inside the menu while the Audio rows stay in place. Use the arrow keys to move, Return to select, or Escape to close the menu. Decodex saves this choice on your Mac and uses it when you start dictation or live voice.
+Open **Settings > General > Audio > Microphone** to choose an input. The menu refreshes each time you open it. Select **System default** to follow your Mac’s input, or select a microphone by name. Long device lists scroll inside the menu while the Audio rows stay in place. Decodex saves this choice on your Mac and uses it when you start dictation or live voice.
 
 Select **Test microphone** under **Input level** and speak while you watch the meter. Allow microphone access if macOS asks. Decodex measures the level on your Mac and discards the audio samples. Select **Stop test** to stop early. The test also stops after 30 seconds of capture, when you change microphones, when you leave Audio, or when Settings loses focus during capture. If the microphone is busy or unavailable, Audio shows a message.
 
-The normal composer receives dictation text. The conversation that owns a Live call shows its waveform in that area. Settings tests exercise device selection without moving the Audio rows, simulated input levels, meter reset on stop, and recovery after failure.
+Dictation writes to the active draft. During a Live call, the owning conversation shows a waveform. Check the device picker, input level, stop action and failure recovery separately.
 
-Focused tests live in the Rust dictation/voice modules and Swift `VoiceMediaHostTests`. Rust capture tests cover PCM conversion and terminal delivery, while composer tests cover early audio buffering, continued capture feedback during a pending network request, and draining audio before Finish. Rust `dictation_transcript.rs` tests cover segment order, stale revisions, final corrections and transcript limits. The native transport loopback test covers offer/answer, bidirectional audio, captions, mute before negotiation, subsequent mute changes and buffer release. Opt-in tests in `native_audio_owner_tests.rs` exercise hardware capture, playback, mode changes, preparation and route changes. Dictation hardware checks read back the 24 kHz mono format, enabled and non-bypassed Voice Processing, and enabled automatic gain. They also check repeated startup, valid PCM and no further samples after the final buffer is drained. These test definitions do not establish speech-recognition accuracy, audible quality, echo cancellation quality or provider entitlement. Live acceptance separately requires microphone permission, selected-device capture, partial text, final correction, and both live transcript roles. Unit tests do not establish provider entitlement or network latency.
+Focused tests live in the Rust dictation/voice modules and Swift `VoiceMediaHostTests`. Rust capture tests cover PCM conversion and terminal delivery, and composer tests cover draft revisions, cancellation and draining audio before Finish. Rust `dictation_transcript.rs` tests cover segment order, stale revisions, final corrections and transcript limits. The native transport loopback test covers offer/answer, bidirectional audio, captions, mute before negotiation, subsequent mute changes and buffer release. Opt-in tests in `native_audio_owner_tests.rs` exercise hardware capture, playback, mode changes, preparation and route changes. Dictation hardware checks read back the 24 kHz mono format, enabled and non-bypassed Voice Processing, and enabled automatic gain. They also check repeated startup, valid PCM and no further samples after the final buffer is drained. These test definitions do not establish speech-recognition accuracy, audible quality, echo cancellation quality or provider entitlement. Live acceptance separately requires microphone permission, selected-device capture, partial text, final correction, and both live transcript roles. Unit tests do not establish provider entitlement or network latency.
 
 ### Run native WebRTC tests with a development signature
 
@@ -227,7 +198,7 @@ On macOS, select an existing development certificate in the local Keychain. Set 
 DECODEX_APP_SIGN_IDENTITY="$EXISTING_DEVELOPMENT_IDENTITY" cargo +stable make test-native-voice
 ```
 
-The task builds the locked GPUI test target with all features. It signs a separate copy at `target/native-voice-tests/decodex-native-voice-tests` with the fixed identifier `box.acg.decodex.tests.native-voice`, then uses Nextest build metadata to run the four retained transport tests. Cargo's original executable stays unchanged. The task serializes the signed copy, verifies its signature, and fails if a selected test is missing or ignored. A missing identity or ad hoc `-` identity is rejected before the build. General workspace test commands keep their existing behavior.
+The task builds the locked `decodex-client` test target with all features. It signs a separate copy at `target/native-voice-tests/decodex-native-voice-tests` with the fixed identifier `box.acg.decodex.tests.native-voice`, then uses Nextest build metadata to run the four retained transport tests. Cargo's original executable stays unchanged. The task serializes the signed copy, verifies its signature, and fails if a selected test is missing or ignored. A missing identity or ad hoc `-` identity is rejected before the build. General workspace test commands keep their existing behavior.
 
 First execution can require an explicit system firewall allow. In the bounded signing qualification, the first pre-consent run failed while waiting for `connected`. After the user allowed it, the original and a genuinely rebuilt executable each passed all four tests. Their code hashes differed and their designated signing requirements matched. Each test window contained 28 known allow events, with no queued or prompt events. Two additional task runs passed all four tests, for 16 post-consent executions. The initial failure remains a separate result in the [retained qualification](../../automations/upstream/retained-contracts.json).
 
@@ -241,7 +212,7 @@ Run the exact workspace feature combination:
 
 ```sh
 cargo +stable nextest run --locked --workspace --all-targets --all-features \
-  -E 'binary_id(decodex-gpui::bin/decodex-gpui) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))' \
+  -E 'binary_id(decodex-client::bin/decodex-client) and (test(native_call_exchanges_audio_captions_mutes_and_releases_buffers) or test(remote_channel_loss_reports_failure_and_releases_buffers))' \
   --stress-count 20 --retries 0 --no-fail-fast
 ```
 
@@ -255,14 +226,14 @@ For a lock correlation, include the preceding lock and subsequent unlock in the 
 
 ### Authorized local hardware checks
 
-The later `media_hardware_followup` record in the [retained evidence](../../automations/upstream/retained-contracts.json) qualifies one host's current physical USB input. With explicit microphone permission, three existing opt-in tests passed: deferred Live capture, repeated dictation/Live capture with release before transport teardown, and native device PCM delivery to a local peer across dictation. The two synthetic ICE/media tests also passed separately. No retries, saved microphone audio, uploads or system route changes were used.
+The later `media_hardware_followup` record in the [retained evidence](../../automations/upstream/retained-contracts.json) qualifies one host's physical USB input at the time of that check. With explicit microphone permission, three existing opt-in tests passed: deferred Live capture, repeated dictation/Live capture with release before transport teardown, and native device PCM delivery to a local peer across dictation. The two synthetic ICE/media tests also passed separately. No retries, saved microphone audio, uploads or system route changes were used.
 
 Resolve the input ID locally and set `DECODEX_AUDIO_TEST_DEVICE_ID` before running:
 
 ```sh
 cargo +stable nextest run --locked --workspace --all-targets --all-features \
   --run-ignored only --test-threads 1 --retries 0 --no-fail-fast \
-  -E 'binary_id(decodex-gpui::bin/decodex-gpui) and (test(prepared_live_reserves_its_factory_without_starting_io) or test(production_owner_captures_across_modes_and_stops_before_transport_teardown) or test(native_device_calls_use_prewarmed_dsp_across_dictation))'
+  -E 'binary_id(decodex-client::bin/decodex-client) and (test(prepared_live_reserves_its_factory_without_starting_io) or test(production_owner_captures_across_modes_and_stops_before_transport_teardown) or test(native_device_calls_use_prewarmed_dsp_across_dictation))'
 ```
 
 The current output was a virtual route. These checks establish capture, local PCM flow and device lifecycle; they do not establish physical-speaker output, speech intelligibility or audible quality. The full workspace suite was not repeated. No controlled lock experiment, provider voice session, installed-app test, installation or release occurred. The complete temporary acceptance directory and its exact-owned helper processes were removed after private database and source receipts were preserved.
@@ -279,7 +250,7 @@ The later `online_voice_acceptance` entry in the [retained index](../../automati
 | Native V3 WebRTC voice | Final assistant-role text and nonzero decoded speech returned. Explicit Stop reached Ended, with no active call, Agent turn or new Work left. |
 | Separate local playback | The user heard an actual reply and reported low volume. The test player used 0.5 gain and then 1.0; system volume and routing stayed unchanged. |
 
-The two explicit online tests passed with 1023 skipped, no unmatched selector, retry or LEAK. Strict lint for 13 packages and formatting passed. The [reusable input generator](../../scripts/macos/prepare_voice_acceptance.py) creates mono PCM16 at 24 kHz and 48 kHz. The ignored tests use the production service and manual PCM media branch with device recording and playout disabled. They never open a microphone. See [commands and prerequisites](../operations/commands-and-validation.md#synthetic-online-voice-acceptance).
+In the retained pre-cutover check, the two explicit online tests passed with 1023 skipped, no unmatched selector, retry or LEAK. Strict lint for 13 packages and formatting passed. The [reusable input generator](../../scripts/macos/prepare_voice_acceptance.py) creates mono PCM16 at 24 kHz and 48 kHz. The ignored tests use the production service and manual PCM media branch with device recording and playout disabled. They never open a microphone. See [commands and prerequisites](../operations/commands-and-validation.md#synthetic-online-voice-acceptance).
 
 This is a bounded synthetic sample. Separate playback through the current virtual bridge does not qualify the installed UI's microphone-to-device-ADM path, all downstream devices, broad loudness, intelligibility or echo cancellation. No microphone audio was saved or uploaded. Temporary homes, credentials, components and audio were removed after private domain/history evidence was saved. One initial synthetic trial in the normal native home is confirmed archived; its inactive history remains native-owned. Official Codex Project presentation remains unobserved. No installation or release was needed for this follow-up.
 

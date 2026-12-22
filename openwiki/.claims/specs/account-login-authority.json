@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b8b3cdfa303a66250e3cb285536e9a355e8a9e128cca2317e32f6a5a32a8c272",
+  "pageVersion": "sha256:4be338c296cea4d9b177e91bb15039d12316f2435e41a0b7cd79c21b7aedd15a",
   "claims": [
     {
       "id": "claim_a3c49fc4897341d8af55579dc54de44e",
@@ -8,11 +8,11 @@
       "evidence": [
         {
           "resource": "repo://crates/decodex-protocol/src/client.rs",
-          "version": "repo-file-v1:sha256:92aa588ffd9ad67b81f5169bd53ab4b8bc24fb933ffc13befe5f64ea3b3304d3"
+          "version": "repo-file-v1:sha256:b07991979246a4f17c281f70b2844705dea330abe6f6b02ccf03b5b93db68db5"
         },
         {
           "resource": "repo://crates/decodex-protocol/src/lib.rs",
-          "version": "repo-file-v1:sha256:31ab7a583470ff492aaaca5db1bfacc83c870000bd6dd730ddd8ae432f7c6450"
+          "version": "repo-file-v1:sha256:f16604e19d05ce896dcbb08f2f626c67c9374889b45962ac74ae0663958db056"
         }
       ]
     },
@@ -29,10 +29,24 @@
           "version": "repo-file-v1:sha256:8ca36f297412939d95bb5fe99a3049f5d365905d38f7133e0a5cb2b037047076"
         }
       ]
+    },
+    {
+      "id": "claim_95249abdf5c94d86be9084514008f5bf",
+      "statement": "Browser and device login use the service-issued session for subsequent status and cancellation.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L8-L47",
+          "version": "repo-lines-v1:sha256:742853211cf7b71dcd02ef993a2b5552f0f3a2136d2646a20f6040287f50829c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5YTFlZDQyMmRhYTM2MGM1NmI5M2JlNTVmY2NkZDBmMGE5YjEyMTI4NmE4Mzg3OTNkODdiZjhiYWZhODA0NjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiZjNhODI1ZjIyYWZiMWY4NGU5Yzc1YTA2YWI4ODE0OGY4NjBiYmY1ZjE1ODI2Nzg0ZGViZGQ3YWVkMzhhMzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwYzk1MjVjMzVjNjEzYzJlNTY3ZTMwNTc2ZWE2MGMwNTdjYzQ0OTk0MjVkZGFjNmIxOTI3YmFhYmViZWFlNmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzMTk3NTc2MzQyMjliMmUzMDQwNGRjMWQyOTViYWRmNWJkZTFhMjgzODNiNDVjMjgzYzhjZGFjZTY0ODA5ODkifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/accounts/login.rs#L81-L134",
+          "version": "repo-lines-v1:sha256:570acbbc20e3945703e0ba91aa77ea7bd6368d4fa8313cc595fd68978a97e861:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczNjJmYmE0ZTM1MmVjYmNhODM0ZGU5OGFkNjA3OTA2OGRiMDY1ZTRiY2FkODZlMWJiMTA2ZmM2OTkyZGYxZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1ZTk4YWVmYTNiODcxZGNiZTExMWFkMGM1ODIyZGM2NWRlODJmN2IzMzRlMzZlMjQzMWE1NzA5NTRmNzEzYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyNjZjOGI0OWM1MjYzYWRkNTI0YTgxNDJkNzY0MGViNmY3NDEzNTE2ODlkY2ZjYWZkYzdhODA3NDVhMTJiMzEifQ"
+        }
+      ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T02:12:50.580Z"
   }
 }

@@ -3,45 +3,30 @@ type: Reference
 title: "Upstream integration acceptance boundaries"
 description: "Source, native fixture, signed desktop, installation and physical voice evidence boundaries."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
-  - id: openwiki-source-95772fa38252ded838ec3a2f
-    resource: repo://.config/nextest.toml
-  - id: openwiki-source-0a61b25348131fe1bb6e1d12
-    resource: repo://apps/decodex-gpui/src/agent_context_settings_wire_tests.rs
-  - id: openwiki-source-d56ea7499f2ed784b1b6c970
-    resource: repo://apps/decodex-gpui/src/agent_conversation_tab_tests.rs
-  - id: openwiki-source-85ab533d66ee904d83d8a21a
-    resource: repo://apps/decodex-gpui/src/agent_item_context_tests.rs
-  - id: openwiki-source-77ad5024b567271a0f618fd7
-    resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
-  - id: openwiki-source-89a6e0bcef9377afc01425eb
-    resource: repo://apps/decodex-gpui/src/agent_list_status_tests.rs
-  - id: openwiki-source-1b7747f8ae67c32e5670817d
-    resource: repo://apps/decodex-gpui/src/agent_portfolio_tests.rs
-  - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
-  - id: openwiki-source-1fce7fb96d5047e0528f5301
-    resource: repo://apps/decodex-gpui/src/agent_prompt_fork_wire_tests.rs
-  - id: openwiki-source-56b561d7e6dd906d218aa9d1
-    resource: repo://apps/decodex-gpui/src/agent_read_state.rs
-  - id: openwiki-source-218f7834832fc84c2fbc7cf7
-    resource: repo://apps/decodex-gpui/src/agent_reconnect_queue_tests.rs
-  - id: openwiki-source-ff9ae5d5274ad341f8658d86
-    resource: repo://apps/decodex-gpui/src/agent_side_chat_question_tests.rs
-  - id: openwiki-source-04e81f339ea9d70e791f5b0e
-    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-c1d5f763b821a11957a8c33b
-    resource: repo://apps/decodex-gpui/src/client_lifecycle.rs
-  - id: openwiki-source-032278b78f4f6cac0e654ef0
-    resource: repo://apps/decodex-gpui/src/native_audio_owner_tests.rs
-  - id: openwiki-source-ca95ba5564216bb4898c8392
-    resource: repo://apps/decodex-gpui/src/native_voice_online_tests.rs
-  - id: openwiki-source-d1f06f7b22d0c2eec328d95f
-    resource: repo://apps/decodex-gpui/src/native_voice_transport.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
+  - id: openwiki-source-586227b5591e5f24cdfe6427
+    resource: repo://apps/decodex-cli/src/agent.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-2798b59b49af3994b760784c
+    resource: repo://apps/decodex-client/src/composer/voice/native_audio_owner_tests.rs
+  - id: openwiki-source-648e2b0fc142f6c5925300f0
+    resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
+  - id: openwiki-source-ad76cc1af84934f7c13ddf60
+    resource: repo://apps/decodex-client/src/composer/voice/native_voice_transport.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-35e85a1805673e76fe8570af
+    resource: repo://apps/decodex-client/src/tabs.rs
+  - id: openwiki-source-633426c21cddfc21a460d82c
+    resource: repo://apps/decodex-client/src/tabs/options.rs
+  - id: openwiki-source-6a9ce9ff937109b829e63617
+    resource: repo://apps/decodex-client/src/timeline/find/context.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
   - id: openwiki-source-f580b10e16f1d25ebfea3bf8
@@ -66,14 +51,10 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/history_summary.rs
   - id: openwiki-source-464d033c9eccea7feb8e422f
     resource: repo://crates/decodex-codex/src/app_server_client/integrations.rs
-  - id: openwiki-source-3a4ade0e41a5f18ea8eb1bf2
-    resource: repo://crates/decodex-codex/src/app_server_client/permissions_tests.rs
   - id: openwiki-source-3c78560ba13e524a7178c600
     resource: repo://crates/decodex-codex/src/app_server_client/provider_wait.rs
   - id: openwiki-source-f13eb50e9ef32ef30a001558
     resource: repo://crates/decodex-codex/src/app_server_client/server_requests.rs
-  - id: openwiki-source-70cef05a60580eb56e0ed4e5
-    resource: repo://crates/decodex-codex/src/app_server_client/temporary_events.rs
   - id: openwiki-source-3532fc064ea22bda5b58a8c3
     resource: repo://crates/decodex-codex/src/app_server_client/temporary_structured_tests.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -86,10 +67,6 @@ sources:
     resource: repo://crates/decodex-codex/src/schema.rs
   - id: openwiki-source-0d4c68456f2e50c6fc7ad5eb
     resource: repo://crates/decodex-components/src/install.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-8bbd4ba0cf275fa1b4da9acf
     resource: repo://crates/decodex-components/tests/development.rs
   - id: openwiki-source-08dbb31668b58707418687d2
@@ -172,8 +149,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
   - id: openwiki-source-4e8482c0f2dbe370858a1b11
     resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
-  - id: openwiki-source-fe4da151d2112b589ec8679c
-    resource: repo://crates/decodex-runtime/src/agent_context_settings_tests.rs
   - id: openwiki-source-e9d609e612bb7e44111ec4b1
     resource: repo://crates/decodex-runtime/src/agent_integrations.rs
   - id: openwiki-source-8a155c93f55f20176452e149
@@ -304,15 +279,16 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-21T15:16:35.274Z" }
-verified:
-  - by: openwiki/0.11.0
-    at: 2026-12-21T20:47:33.442Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Upstream integration acceptance boundaries
 
 The current qualification covers only its named CLI, helpers and affected consumers. All other execution counts and artifact identities below are historical receipts with their original limits. This documentation refresh does not rerun those checks.
+
+## Desktop cutover checks
+
+The GPUI counts below record behavior before the macOS cutover. Use [the current client checks](../operations/commands-and-validation.md#focused-checks) for NSH. Verify the same user outcome in the app with a separate profile. Record the client revision, runtime identity and provider type separately. A loopback provider exercises the transport but cannot establish model quality, entitlement or provider billing.
 
 ## Separate evidence levels
 
@@ -479,7 +455,7 @@ The approved views add native memory inspection, collaboration reply/contributio
 | Exact-artifact usage fixture | Two controlled responses across native process restart retain input 30/output 6 and two native durations without counting cumulative usage twice. This does not measure live-provider billing. |
 | Local collaboration regressions | Saved local answers use exact Agent/thread/question identity. Delivery, receiving-turn completion and resolution stay distinct. Independent request repair cycles retain their own immutable instruction and assessment. Unknown external answer bodies remain unknown. |
 | Local usage regressions | Exact Agent/thread/turn identities deduplicate retained totals after store reopen. Missing usage remains unknown; turns linked to several Works are excluded from Work totals. Preview limits do not limit aggregate totals. |
-| GPUI regressions | Four selected tests check exact memory copy, draft preservation and binding invalidation, answered-question sources, separate repair cycles and usage labels/limits. They establish fixture interaction, not installed-app acceptance. |
+| Historical GPUI regressions | Four selected tests check exact memory copy, draft preservation and binding invalidation, answered-question sources, separate repair cycles and usage labels/limits. They establish fixture interaction, not installed-app acceptance. |
 
 The full workspace run passed 2,998 tests and skipped 1,222. It preceded one added memory copy/display test; the later four-test UI cohort includes that test. Two exact-artifact native tests, four selected UI tests and 28 Python tests passed, with zero unmatched native/UI selectors. Strict Clippy passed for five changed packages; formatting and the schema59/90-table database gate passed. The gate inventory was repaired to match the existing canonical migration ledger; no migration was added.
 
@@ -497,7 +473,7 @@ That historical build used `gpui_platform/runtime_shaders` because the host lack
 
 ## Side chat question actions
 
-Current GPUI question-action fixtures check response and selected-text references, source replacement, bounded Unicode excerpts and preservation of the main draft. The creation wire fixture checks automatic attached-fork submission after source preparation without a second confirmation. The recovery fixture checks that the quoted passage enters only the verified target draft and survives navigation without sending. These are synthetic presentation and loopback checks. They do not establish installed-app interaction, live inference, latency or provider cost. Native sampling remains covered separately for next-message suggestions.
+Current client checks cover Unicode excerpts, preservation of existing drafts and a change of source before the side chat is ready. Check the selected text and destination again after navigation. The earlier GPUI and loopback-wire fixtures do not establish installed NSH behavior, live inference, latency or provider cost. Native sampling has separate tests.
 
 The [original Side chat question-entry receipt](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json#side_chat_question_entry) records a separate real-provider check in an isolated, signed debug preview. Response and selection actions staged unsent references. A child answered a source-only marker, then retained a child-only marker through continued questions, tab closure and a GUI restart. The retained child reopened from the Side chats list. The source draft remained intact. The header plus opened an empty child with no model turn.
 
@@ -509,7 +485,7 @@ Affected tests, strict lint, formatting and checkpoint checks passed. The option
 
 Title regressions cover bounded Unicode metadata, credential rejection, recent-message prompt bounds, duplicate completion coalescing and cancellation of older jobs. The shared message reader excludes raw tool and reasoning frames; title reads also exclude explicit commentary. Database checks retain the title through reopen, count completed user exchanges, reject foreign bindings, preserve Agent identity, and keep title observations out of transcript pages.
 
-GPUI checks keep Main fixed, share topics with the browser and sidebar, update Side chat labels after a new topic, and preserve Agent identity. The native adapter checks private event routing, overflow, cancellation, cleanup and manual-name invalidation before a guarded write. A private user-message frame must leave a foreground question guard live, while foreground events still reach the public stream. The opt-in native recap fixture exercises the shared structured path with both legacy and paginated history. It performs a guarded native rename, verifies that settings and the completed Recap remain current, then verifies that new user input invalidates the Recap. These tests do not judge title quality for every model or language.
+The historical GPUI checks kept Main fixed, shared topics with the browser and sidebar, updated Side chat labels after a new topic, and preserved Agent identity. The native adapter checks private event routing, overflow, cancellation, cleanup and manual-name invalidation before a guarded write. A private user-message frame must leave a foreground question guard live, while foreground events still reach the public stream. The opt-in native recap fixture exercises the shared structured path with both legacy and paginated history. It performs a guarded native rename, verifies that settings and the completed Recap remain current, then verifies that new user input invalidates the Recap. These tests do not judge title quality for every model or language.
 
 For fresh model-quality acceptance, use an isolated product and native home with a supported account. Complete one user exchange and inspect the generated native title. Complete seven exchanges on the same topic and verify that a successful review keeps it. Complete seven exchanges on a sustained new topic and verify that the next successful review changes it. Reopen the service and verify persistence, unchanged Agent identity, fifteen source turns and no unresolved title events. Keep real-provider results and artifact identities in the delivery receipt, separately from synthetic checks.
 
@@ -525,7 +501,7 @@ This presentation reuses the retained attached-fork runtime qualification. No na
 
 ## Current desktop feedback qualification
 
-The [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas) has separate host parsing and GPUI checks. They cover target replacement under a stationary pointer, scrolling, entry delay, selection and explicit opening. See `reply_link_host_preview` in [current qualification](../../automations/upstream/qualification.json) for the exact tests. This scope excludes installed macOS window behavior and the final destination after a redirect.
+The [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas) had separate pre-cutover host parsing and GPUI checks. They cover target replacement under a stationary pointer, scrolling, entry delay, selection and explicit opening. See `reply_link_host_preview` in [the retained qualification](../../automations/upstream/qualification.json) for the exact tests. This scope excludes installed macOS window behavior and the final destination after a redirect.
 
 `desktop_feedback_scope` in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) qualifies the selected conversation changes at source `cfa54c6f2689cf5b2f4e1f09afbcc1664396eb31`. The cohort executed 25 distinct Decodex tests: 19 GPUI and six runtime projection tests, with no unmatched selector. Four upstream test functions were read; no upstream suite was executed. A function-level comparison with the original dispatcher reproduces the reconnect waiting failure, and the repaired source passes with the original key, pending-approval pause and later-edit preservation.
 
@@ -537,7 +513,7 @@ The standalone Codex startup-configuration diagnostic capability and its dedicat
 
 ## Conversation-list branch qualification
 
-The list entry is delivered in [PR #2559](https://github.com/acg-box/decodex/pull/2559). The `conversation_list_branch` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5f2fbffac0a5590affd76dcdc3bc73ff83b3cefe` to eight executed GPUI tests with zero unmatched selectors. They check the latest completed turn, its own user input, exact source identity, unmanaged-row refusal, draft preservation, cancellation and the existing explicit native branch confirmation without sending input. Strict GPUI Clippy and nightly formatting passed.
+The original list entry was delivered in [PR #2559](https://github.com/acg-box/decodex/pull/2559). The `conversation_list_branch` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `5f2fbffac0a5590affd76dcdc3bc73ff83b3cefe` to eight executed GPUI tests with zero unmatched selectors. They check the latest completed turn, its own user input, exact source identity, unmanaged-row refusal, draft preservation, cancellation and the existing explicit native branch confirmation without sending input. Strict GPUI Clippy and nightly formatting passed.
 
 This change adds a Decodex entry and reuses the retained native fork contract within its recorded limits. Relevant upstream protocol and implementation were read; the active-turn rejection test was inspected only in part. No upstream tests or exact-artifact native tests ran in this batch. The runtime selection and source-review cursor did not change. Physical keyboard behavior, app startup, installed-app and live-provider acceptance remain unmeasured. No installation, release or schedule activation occurred.
 
@@ -559,7 +535,7 @@ At that qualification, the selected native source was `33d306d457a4632b22bebf214
 
 The `history_anchor_navigation` entry in the [original portable evidence index](https://github.com/acg-box/decodex/blob/6c61ec327fab0c3e5abe904b7a8751dc6bc4eac0/automations/upstream/retained-evidence.json) binds source `af989d83632b50adc83c420ddc60778cfd7b0885` to 19 executed GPUI checks: six item-navigation cases, four existing Find cases and nine viewport cases. All passed, 1134 tests were skipped, and each of the three selectors matched. The ordinary-message button regression first failed on the completed main baseline with only the new test overlaid, then passed after repair. Strict GPUI Clippy with all features and targets, nightly format and whitespace checks passed.
 
-Rendered and same-UID wire fixtures cover direct loaded-item location and temporary unfolding, exact unloaded turn/item reads in the main transcript, native continuation cursors, failed-page retention, a fixed return action, the prior scroll offset, retained drafts, selected-child identity and late-source rejection. The reusable cases are in `apps/decodex-gpui/src/agent_item_context_tests.rs`. Item pages remain bounded and separate from canonical timeline ordinals. Find and Latest return to the ordinary conversation.
+Rendered and same-UID wire fixtures cover direct loaded-item location and temporary unfolding, exact unloaded turn/item reads in the main transcript, native continuation cursors, failed-page retention, a fixed return action, the prior scroll offset, retained drafts, selected-child identity and late-source rejection. For the current client, check the [context reader](../../apps/decodex-client/src/timeline/find/context.rs) and the original draft separately. Item pages remain bounded and separate from canonical timeline ordinals. Find and Latest return to the ordinary conversation.
 
 This is a presentation repair of the existing item reader. The selected native runtime, helpers and schema are unchanged, and their earlier qualification retains its original limits. One upstream paging test body was read; no upstream or native artifact test was executed for this repair. Installed-app, live-account, physical display, provider and performance acceptance remain unmeasured. No installation, release, review-cursor advance or schedule activation is implied.
 
@@ -691,7 +667,7 @@ Settings tests cover the shared configuration contract, not a separate local com
 | --- | --- |
 | `context_preferences_tests` | Omitted values use native `defaultEnabled`; explicit effective configuration wins; a threshold-only async table does not itself enable the feature; only a versioned boolean edit for the two supported preferences is admitted |
 | `context_settings_bind_source_version_and_report_uncertain_readback` | A changed source or stale review cannot write; async tables retain their threshold; saved user off remains distinct from an effective project override; failed readback does not trigger another write |
-| `context_picker_sends_once_then_reads_effective_override_after_lost_reply` | A GPUI click dispatches once; the lost reply leads to a settings read and uncertain feedback instead of automatic replay |
+| `context_picker_sends_once_then_reads_effective_override_after_lost_reply` | The legacy GPUI check sent once. The lost reply led to a settings read and uncertain feedback instead of automatic replay |
 | `installed_native_context_preferences_share_config_and_preserve_thresholds` | The named native binary, production launch arguments and an isolated home share one config file; omitted values match the native catalog; explicit off, boolean/table forms, threshold preservation and stale manual-edit refusal are checked |
 
 The last fixture requires `DECODEX_TEST_CODEX_BINARY` and is ignored by default. Its name does not establish installed-app acceptance. It reads and writes only its system-temporary configuration. The preferences apply to new conversations; loaded conversations keep their settings. No configuration fixture establishes a real-provider speed or cost benefit.
@@ -714,8 +690,7 @@ PAT tests separately cover versioned import, native identity hydration, optional
 
 The [native read-state tests](../../crates/decodex-runtime/src/account_launch/agent_process_native_read_state_tests.rs) use the same checks for durable user conversations and standalone chats that an Agent creates (`agent_created_thread`). For each source, the tests require a receipt notification before the turn completes. They check that a new result changes the revision, a stale mark fails, and an explicit unread mark survives a cold restart. Reading the receipt leaves it unchanged and sends no model request. An ephemeral thread has no receipt.
 
-<!-- openwiki: broken internal link [../../apps/decodex-gpui/src/agent_read_state.rs] file "../../apps/decodex-gpui/src/agent_read_state.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
-The [read status panel](../../apps/decodex-gpui/src/agent_read_state.rs) offers **Mark as read** or **Mark as unread** only when the connected root conversation has a native receipt. A native Subagent does not qualify. The [runtime](../../crates/decodex-runtime/src/agent_read_state.rs) checks the conversation source and revision before it sends the mark. The isolated tests cover the bridge. They do not exercise the installed desktop controls.
+The [read status panel](../../apps/decodex-client/src/tabs/options.rs) offers **Mark as read** or **Mark as unread** only when the connected root conversation has a native receipt. A native Subagent does not qualify. The [runtime](../../crates/decodex-runtime/src/agent_read_state.rs) checks the conversation source and revision before it sends the mark. The isolated tests cover the bridge. They do not exercise the installed desktop controls.
 
 The ignored prediction fixture checks parent context and tool-catalog inheritance, cancellation before inference, cleanup, absence from durable history and unchanged parent metadata. Prediction inherits tools and permissions; it is not the isolated recap path. This capability does not add automatic suggestions or a new product entrypoint.
 
@@ -840,8 +815,7 @@ This is one bounded real-provider scenario, not general model-quality acceptance
 
 The separate `online_voice_acceptance` entry binds the ignored tests at source `4497c626c` to the unchanged installed service and selected native artifact. The final run used fresh product and native homes. Explicit preparation reached Ready, and actual CLI, Code Mode helper and search-helper bytes matched the retained identities. The production transport body was unchanged; only a test module was added.
 
-<!-- openwiki: broken internal link [../../apps/decodex-gpui/src/native_voice_online_tests.rs] file "../../apps/decodex-gpui/src/native_voice_online_tests.rs" does not exist. Fix the href or restore the target, then delete this comment. -->
-Both online tests passed with 1023 skipped and no unmatched selector, retry or LEAK. Subscription dictation returned the expected synthetic words without changing Agent history. Native WebRTC returned final assistant-role text and nonzero decoded audio, and explicit Stop reached Ended. The final fixture had no open call, active Agent turn or Work. Strict lint passed for 13 packages and formatting passed. The [input generator](../../scripts/macos/prepare_voice_acceptance.py) and [test implementation](../../apps/decodex-gpui/src/native_voice_online_tests.rs) retain the reusable fixture; see the [entrypoint and prerequisites](../operations/commands-and-validation.md#synthetic-online-voice-acceptance).
+Both pre-cutover online tests passed with 1023 skipped and no unmatched selector, retry or LEAK. Subscription dictation returned the expected synthetic words without changing Agent history. Native WebRTC returned final assistant-role text and nonzero decoded audio, and explicit Stop reached Ended. The final fixture had no open call, active Agent turn or Work. Strict lint passed for 13 packages and formatting passed. The [input generator](../../scripts/macos/prepare_voice_acceptance.py) and [test implementation](../../apps/decodex-client/src/composer/voice/native_voice_online_tests.rs) retain the reusable fixture; see the [entrypoint and prerequisites](../operations/commands-and-validation.md#synthetic-online-voice-acceptance).
 
 The user separately heard an actual reply played through the current output route and reported low volume. The route used a virtual bridge. The test player used 0.5 and then 1.0 gain, while system volume and routing stayed unchanged. This observes audibility; it does not identify every downstream device or qualify broad loudness, intelligibility, echo cancellation or the installed UI's microphone-to-device-ADM path. No real microphone audio was saved or uploaded. One tested connection is not an entitlement guarantee for other accounts.
 

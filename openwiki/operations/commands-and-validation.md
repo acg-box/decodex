@@ -4,31 +4,27 @@ title: "Commands and validation"
 description: "Repository command authority and source, native and desktop acceptance boundaries."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
-  - id: openwiki-source-95772fa38252ded838ec3a2f
-    resource: repo://.config/nextest.toml
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
-  - id: openwiki-source-0e5cb49b120c4b27b4b6412c
-    resource: repo://apps/decodex-gpui/native/Package.swift
-  - id: openwiki-source-0eea3c2bab20e4a9d8e3d80a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_confirm_wire_tests.rs
-  - id: openwiki-source-b2084dffd07b4229957a0f94
-    resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-ca95ba5564216bb4898c8392
-    resource: repo://apps/decodex-gpui/src/native_voice_online_tests.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-5afd606185b0f01d8fc4f429
-    resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
-  - id: openwiki-source-2f256c95c226c1326d164ad3
-    resource: repo://apps/decodex-gpui/src/ui_feedback.rs
+  - id: openwiki-source-3c5e1a0ed2740513f09c215a
+    resource: repo://apps/decodex-client/native/Package.swift
+  - id: openwiki-source-648e2b0fc142f6c5925300f0
+    resource: repo://apps/decodex-client/src/composer/voice/native_voice_online_tests.rs
+  - id: openwiki-source-64277aeed315f914a96a92a9
+    resource: repo://apps/decodex-client/src/prompt/jobs.rs
+  - id: openwiki-source-a3724d960bbabd58038454ae
+    resource: repo://apps/decodex-client/src/prompt/recovery.rs
+  - id: openwiki-source-6b9f815602ec204b34e0bf05
+    resource: repo://apps/decodex-client/src/prompt/view.rs
+  - id: openwiki-source-5943824c572191e1173db2d0
+    resource: repo://apps/decodex-client/src/settings/diagnostics.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
@@ -41,10 +37,6 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-2d990e4e2bc233a95b4894b9
     resource: repo://crates/decodex-components/src/pin.rs
-  - id: openwiki-source-69e9fd7efd8c3cd616184e27
-    resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-8bbd4ba0cf275fa1b4da9acf
     resource: repo://crates/decodex-components/tests/development.rs
   - id: openwiki-source-b07ecdcdf742d9917cba472c
@@ -167,9 +159,8 @@ sources:
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-19T16:00:01.409Z" }
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
-
 
 # Commands and validation
 
@@ -186,7 +177,7 @@ Choose the smallest check that covers the change. Include related tests for shar
 | `decodex-runtime` | Service application, account effects, conversations and Agent |
 | `decodex-protocol` | Exact typed local wire contract and clients |
 | `apps/decodex-cli` | Unified `decodex` commands and `serve` |
-| `apps/decodex-gpui` | GPUI app, native Swift libraries and UI tests |
+| `apps/decodex-client` | NSH app, native Swift libraries and UI tests |
 | `apps/radar`, `apps/decodex-publisher` | Independent research/publication tools |
 | `site/` | Static Astro product site |
 
@@ -199,7 +190,7 @@ cargo +stable test -p decodex-database --lib
 cargo +stable test -p decodex-protocol --lib
 cargo +stable test -p decodex-runtime --lib
 cargo +stable test -p decodex-codex --lib
-cargo +stable test -p decodex-gpui --bin decodex-gpui
+cargo +stable test -p decodex-client --bin decodex-client
 cargo +stable test -p decodex-cli --all-targets
 python3 scripts/vnext/local_database_gate.py
 python3 -m unittest tests/scripts/test_vnext_architecture.py
@@ -210,18 +201,18 @@ The database gate uses an isolated owner-private root. It is not permission to r
 
 ## Assistant commands and checks
 
-Initialize the built-in Assistant without a message with `decodex agent assistant-init --agent-id assistant`. Select an existing Agent with `decodex agent assistant-role --agent-id ID`. Use `--remove` to remove that role. `decodex agent assistant --agent-id ID --command-file /absolute/path/command.json --idempotency-key KEY` sends one typed command through the same service owner as the desktop. The command file contains an AssistantCommand, such as `{"operation":"refresh_context"}`. Do not put a RAGFlow API key in that file; Configure stores a private component credential reference bound to the RAGFlow origin.
+Initialize the built-in Assistant without sending input with `decodex agent assistant-init --agent-id assistant`. Send one typed Assistant command through the service with `decodex agent assistant --agent-id ID --command-file /absolute/path/command.json --idempotency-key KEY`. The command file can contain `{"operation":"refresh_context"}`. Keep credentials out of the command file.
 
-Assistant is built in and available from the sidebar by default. Its first use initializes an idle Agent; it has no Enable control in Components. Continuing instructions, teams and duties stay in chat. See [the lifecycle](../decisions/assistant-lifecycle.md) for supported operations and ownership.
+Assistant is built in and available from the sidebar by default. Its first use initializes an idle Agent. It has no Enable control in Components. Continuing instructions, teams and duties stay in chat. See [the lifecycle](../decisions/assistant-lifecycle.md) for supported operations and ownership.
 
-With Docker running, choose Install for RAGFlow in Settings > Components. The component prepares the nightly service, compatible Infinity and its private account, then reads the actual installed version. Expand installed RAGFlow and choose Edit in the saved model summary, or Set up models when setup is incomplete. The editor has one shared OpenAI-compatible Base URL, an optional API key and the exact extraction and embedding model IDs. Save verifies both models and initializes dedicated Memory automatically. It derives the scopes and internal service credential without a Connect step or service-account form. No model runtime or model weights are installed. New managed Memory connections enable Automatic learning. Update and Reset Memory preserve an existing saved choice. Uninstall stops the owned project, clears its Assistant connection and retains data for reinstall. RAGFlow owns migrations in its service database; the Decodex SQLite schema does not change.
+With Docker running, choose Install for RAGFlow in Settings > Components. The component prepares the configured service image, compatible Infinity and its private account, then reads the actual installed version. Expand installed RAGFlow and choose Edit in the saved model summary, or Set up models when setup is incomplete. The editor has one shared OpenAI-compatible Base URL, an optional API key and the exact extraction and embedding model IDs. Save verifies both models and initializes dedicated Memory automatically. It derives the scopes and internal service credential without a Connect step or service-account form. No model runtime or model weights are installed. New managed Memory connections enable Automatic learning. Update and Reset Memory preserve an existing saved choice. Uninstall stops the owned project, clears its Assistant connection and retains data for reinstall. RAGFlow owns migrations in its service database; the Decodex SQLite schema does not change.
 
 Use isolated test processes for the backend fixture suite:
 
 ```sh
 cargo +stable nextest run --locked -p decodex-components -p decodex-database -p decodex-protocol -p decodex-runtime --lib
 cargo +stable test --locked -p decodex-cli --all-targets
-cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui -E 'test(assistant) or test(settings_surface::components) or test(agent_drafts) or test(native_timeline::media::)'
+cargo +stable nextest run --locked -p decodex-client --bin decodex-client -E 'test(assistant) or test(settings::memory) or test(draft)'
 ```
 
 Set `DECODEX_TEST_CODEX_BINARY` to the selected pinned component executable for the opt-in native lifecycle test, then run:
@@ -278,7 +269,7 @@ On macOS, set `DECODEX_APP_SIGN_IDENTITY` to the name or fingerprint of an exist
 DECODEX_APP_SIGN_IDENTITY="$EXISTING_DEVELOPMENT_IDENTITY" cargo +stable make test-native-voice
 ```
 
-This explicit task builds the locked GPUI test target with all features, signs a separate test copy at a stable target path and uses Nextest build reuse to run four exact transport tests. A missing or ignored test fails selection. An unavailable signature stops execution. Cargo's original artifact, general test commands, native WebRTC packet flow, assertions and zero-retry policy stay intact. The signed copy is serialized so another invocation cannot replace it during a test run.
+This explicit task builds the locked NSH test target with all features, signs a separate test copy at a stable target path and uses Nextest build reuse to run four exact transport tests. A missing or ignored test fails selection. An unavailable signature stops execution. Cargo's original artifact, general test commands, native WebRTC packet flow, assertions and zero-retry policy stay intact. The signed copy is serialized so another invocation cannot replace it during a test run.
 
 Allow the first system firewall prompt for `decodex-native-voice-tests`, then rerun the command. The measured certificate and path retained their allow decision across different compiled code versions. Other certificates, paths, systems and firewall policies remain outside that qualification. The tests use synthetic PCM with hardware I/O disabled; separate physical-device and online-provider prerequisites still apply. See [the signing evidence and limits](../integrations/subscription-voice.md#run-native-webrtc-tests-with-a-development-signature).
 
@@ -345,7 +336,7 @@ The focused regression checks are:
 cargo +stable test --locked -p decodex-database discard_empty_work
 cargo +stable test --locked -p decodex-runtime --lib agent_visibility
 cargo +stable test --locked -p decodex-codex archive_catalog
-cargo +stable test --locked -p decodex-gpui --bin decodex-gpui native_list_removes_retired_tabs
+cargo +stable test --locked -p decodex-client --bin decodex-client archive_and_disappearance
 ```
 
 ## Native archive refresh qualification
@@ -358,7 +349,7 @@ DECODEX_TEST_CODEX_BINARY=/absolute/path/to/codex cargo +stable nextest run --lo
 
 The test creates a private native home and a loopback Responses fixture. It adds 10,300 unrelated archive records, then runs two archive and unarchive cycles through two retained native processes. It checks exact identity, active descendants, restored hierarchy and the absence of additional model turns. Neither process restarts during those cycles. The command does not install a runtime or use the user's conversation store.
 
-The GPUI `archived_selection_parks_exact_draft_and_restores_it_on_unarchive` check covers the list projection, relationship graph and original draft, including attachments and references. These checks support the source build; they do not prove that an older installed app contains the change. Use a freshly built app for interactive acceptance and keep installation separate.
+The client regression checks that archive and disappearance prune navigation history without discarding drafts. Check the relationship graph and saved attachments in the running client.
 
 ## Qualify retained native behavior
 
@@ -401,14 +392,14 @@ Read the [original source-cohort record](https://github.com/acg-box/decodex/blob
 ```sh
 DECODEX_CODEX_DEVELOPMENT_RUNTIME=<qualified-runtime-directory> cargo make prepare-codex
 DECODEX_TEST_CODEX_BINARY=<prepared-cli> cargo +stable nextest run --locked   -p decodex-runtime --lib --all-features --run-ignored only   -E 'test(installed_native_memory_view_selects_versions_without_model_calls_or_fallback) | test(installed_native_usage_restores_agent_baseline_after_cold_resume)'   --test-threads 1 --no-fail-fast
-cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features   -E 'test(memory_view_copies) | test(answered_question) | test(independent_repair_cycles) | test(usage_labels)'   --test-threads 1 --no-fail-fast
+cargo +stable nextest run --locked -p decodex-client --bin decodex-client --all-features -E 'test(tabs::memory) or test(work::usage) or test(work::relations) or test(work::exchanges)' --test-threads 1
 cargo +stable nextest run --locked --workspace --all-targets --all-features   --test-threads 4 --no-fail-fast
 python3 -m unittest tests/scripts/test_vnext_architecture.py tests/scripts/test_account_login_architecture.py tests/scripts/test_gate_contract.py tests/scripts/test_vstyle_audit.py
 python3 scripts/vnext/local_database_gate.py
 cargo make fmt
 ```
 
-The qualification passed 2,998 workspace tests with 1,222 skipped, two exact-artifact native tests, four selected UI tests and 28 Python tests. The workspace run preceded one added memory copy/display test; the later four-test UI selection includes that test. Both selected native and UI cohorts had zero unmatched selectors. Strict Clippy passed for the five changed packages with the repository warning policy. Formatting passed. The database gate passed schema59 with 90 tables after its inventory was aligned with the existing Rust migration ledger; this change adds no migration.
+The counts in the retained catalog describe the pre-cutover qualification. Record the current client and fixture results separately.
 
 The native memory fixture checks version selection, disabled/missing/blank states and an unstarted thread with zero model requests. The usage fixture checks retained totals across a native process restart. These tests use temporary homes and a local Responses server. Upstream memory test bodies were read; upstream Rust tests were not executed in this qualification. The full `python3 scripts/vstyle_audit.py` run failed with 16,517 findings at implementation commit `1beae0c0415c28ef45d8afaa1bd8117832c62c25`. No exemption or all-inherited classification is recorded. Keep that result separate from the passed checks and the independent repository-wide style cleanup.
 
@@ -452,7 +443,7 @@ These checks do not install or start the product, spend real account capacity or
 
 ### Source-built Project and Guardian acceptance
 
-`retained_project_agent_work.live_acceptance` records the later lifecycle repairs and their exact selectors. The final complete workspace run passed 2924 tests with 1159 skipped and no LEAK. Nine exact-artifact native tests, strict lint for 13 packages, formatting and the schema59 integrity checks passed. The two earlier leaky passes were unchanged tests; both passed in isolation. Their original marker cause remains unknown.
+`retained_project_agent_work.live_acceptance` records the later lifecycle repairs and their exact selectors. The historical workspace run passed 2924 tests with 1159 skipped and no LEAK. Nine exact-artifact native tests, strict lint for 13 packages, formatting and the schema59 integrity checks passed. The two earlier leaky passes were unchanged tests; both passed in isolation. Their original marker cause remains unknown.
 
 Use `crates/decodex-runtime/tests/fixtures/project_work_acceptance.json` for the reusable live scenario. It supplies material data, discussion and assignment prompts, the requirement change and expected arithmetic. Use an isolated app data root, a model returned by the selected runtime's catalog, and caller-owned permitted material directories. Keep authentication and detailed receipts outside Git. The source-built scenario used two Projects, two Agents and four Works, including same-request repair, restart and global Guardian.
 
@@ -490,9 +481,9 @@ Set `DECODEX_VOICE_ACCEPTANCE_ROOT` to that isolated product root. Set `VOICE_FI
 printf '%s\n' 'Decodex synthetic voice acceptance' > "$DECODEX_VOICE_ACCEPTANCE_ROOT/synthetic-voice-fixture"
 python3 scripts/macos/prepare_voice_acceptance.py "$VOICE_FIXTURE_INPUT"
 export DECODEX_VOICE_ACCEPTANCE_INPUT="$VOICE_FIXTURE_INPUT"
-cargo +stable nextest list --locked -p decodex-gpui --bin decodex-gpui --all-features \
+cargo +stable nextest list --locked -p decodex-client --bin decodex-client --all-features \
   --run-ignored only -E 'test(online_synthetic_)'
-cargo +stable nextest run --locked -p decodex-gpui --bin decodex-gpui --all-features \
+cargo +stable nextest run --locked -p decodex-client --bin decodex-client --all-features \
   --run-ignored only -E 'test(online_synthetic_)' --test-threads 1 --retries 0 --no-fail-fast
 ```
 
@@ -519,15 +510,15 @@ The native provider is synthetic. The original checks did not install or launch 
 Build the desktop executable, then reuse the native public-socket fixture with an explicitly prepared candidate runtime and its matching lock:
 
 ```sh
-cargo +stable build --locked -p decodex-gpui --bin decodex-gpui
+cargo +stable build --locked -p decodex-client --bin decodex-client
 python3 scripts/vnext/run_native_regression.py \
   --runtime "$CANDIDATE_RUNTIME" --lock "$CANDIDATE_LOCK" \
-  --desktop "$BUILT_DECODEX_GPUI" --provider-recovery
+  --desktop "$BUILT_DECODEX_CLIENT" --provider-recovery
 ```
 
 Use absolute paths for the three inputs. This historical refusal rehearsal requires a CLI that emits a structured `modelProviderMismatch` after the configured default changes. The current native saved-provider behavior continues the existing conversation on its saved route, so a changed default does not produce that refusal. The runner verifies components in temporary storage and uses existing executable attestation before starting the isolated Decodex window and service with synthetic account data. The two provider names share a loopback backend. The current saved-provider and fork regressions use the exact CLI and separate loopback servers; read [current qualification](../../automations/upstream/qualification.json#retained_consumers) for their executed identities and limits.
 
-Check the destination provider in the feedback band above the composer, then choose **Fork** once. It creates and opens the branch without a second confirmation or sending a message. Send only when ready to continue the branch. Quit the rehearsal window to end the fixture and remove its temporary profile. The runner does not install the app, select a runtime for the normal profile, or modify the automation schedule. Passing this fixture's setup is separate from a user's UI acceptance.
+When Codex reports a structured provider refusal, check the named destination, choose **Fork** and review the prepared source. **Cancel** leaves the source intact. **Create fork** opens a separate conversation without sending input. Inspect the draft before sending. A successful native resume does not require a fork.
 
 ## Prepare Codex components
 
@@ -581,7 +572,7 @@ To check this behavior, run `installed_diagnostics_with_saved_history_checks_rea
 
 In the JSON report, inspect `evidence.source` on each of these checks. The value `codex_plugins` identifies the plugin inventory. The value `simulation` identifies a test with temporary data. Check `status` for the result. A simulation failure alone gives no evidence of damage to user data.
 
-A full Xcode installation and its Metal toolchain are required for GPUI. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the GPUI executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
+Use the selected Xcode toolchain to build the macOS client, Swift libraries and application icon. The scripts use the selected developer directory unless `DEVELOPER_DIR` is set. No Beta-specific path is required. The canonical stage script requires valid configured signing authority and rejects ad-hoc signing. It packages the GPUI executable, the Decodex and Pro bridge helpers, the Swift native library and Sparkle. It embeds a runtime requirement, not the Codex binary or schemas. Neither staging nor application startup compiles Codex. Development staging uses `codex-runtime.lock.json`; set `DECODEX_BUILD_CHANNEL=release` for official Release staging, which requires `codex-runtime.release.lock.json` to cover the current baseline. Staging does not install the app. `DECODEX_SPARKLE_PUBLIC_KEY` supplies the public update key when configuring a distributable app; the private signing key is not an app input.
 
 The staging test verifies payload counts, Info.plist, signatures, team identity, native ABI and a deliberately mismatched ABI fixture. Python reads piped entitlement bytes explicitly for compatibility. A passing package test is not live UI, speech, release notarization or installation acceptance.
 
@@ -601,7 +592,7 @@ The native plugin adapter and component worker separately test installation, upd
 
 ## Native macOS tests
 
-Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decodex-gpui/native`. The script passes arguments such as `--filter` to `swift test`. Run the staging checks separately to verify the packaged native library.
+Run `scripts/macos/test_native_app.sh` to test the Swift package in `apps/decodex-client/native`. The script passes arguments such as `--filter` to `swift test`. Run the staging checks separately to verify the packaged native library.
 
 ## Repository and auxiliary checks
 
@@ -631,7 +622,7 @@ A `LEAK` marker can accompany a passed test when its captured output remains ope
 
 For documentation consolidation, validate page Claims, retained subject coverage, relative links and source paths. Do not rebuild the desktop or launch provider fixtures solely for a Markdown move. Keep historical test counts attached to their original revision. System-temporary fixtures must be cleaned after use; HOME is not a test-output directory.
 
-The disabled-input and direct-Fork regressions cover wrapping, contained actions, direct provider-fork submission after source preparation, durable intent, retained recovery, parent-managed drafts, archive, failed startup and queued reconnect behavior. Input-bar Fork has no second confirmation or Cancel control. The `retained_provider_recovery` entry in the [stable contract catalog](../../automations/upstream/retained-contracts.json) preserves the source symbols, regressions and original qualification limits. The earlier overflow reproduction remains historical evidence in PR 2583. Those local checks do not qualify a new native artifact.
+The historical direct-Fork results describe the retired client. For the current [provider recovery rehearsal](#rehearse-provider-recovery), exercise Cancel and Create fork separately. Verify the original thread and check that no model request was sent.
 
 ## Explicit development reset
 

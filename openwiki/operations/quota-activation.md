@@ -3,7 +3,12 @@ type: Reference
 title: "Weekly quota activation"
 description: "Weekly quota activation"
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
+  - id: openwiki-source-660e888c9c52a31c6c8dcd72
+    resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-b52eea0658a5f27f944ae338
     resource: repo://crates/decodex-runtime/src/account_api/activation.rs
   - id: openwiki-source-6c8d2efdbf89ccf02451df41
@@ -14,12 +19,8 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-dc8958560b1230967470835f
     resource: repo://database/src/schema.rs
-generated: { by: "codex", at: "2026-10-26T15:20:45.937Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
-
 
 # Weekly quota activation
 
@@ -37,6 +38,6 @@ The request is intentionally minimal and non-persistent. It uses subscription qu
 
 ## Controls and tests
 
-General settings exposes the opt-out; settings changes remain revision-guarded service state. `database/schema.sql` owns `account_quota_activation`; startup verifies the exact current schema without an upgrade ledger. Tests in `database/src/quota_activation.rs` cover reset progression, duplicate suppression and preference fences. Runtime tests cover the minimal request and outcome classification without spending a real account's quota.
+Use **Settings > Accounts > Auto-activate weekly quota** to change the preference. Changes remain revision-guarded service state. `database/schema.sql` owns `account_quota_activation`; startup verifies the exact current schema without an upgrade ledger. Tests in `database/src/quota_activation.rs` cover reset progression, duplicate suppression and preference fences. Runtime tests cover the minimal request and outcome classification without spending a real account's quota.
 
 See [Reset Cards](reset-cards.md) and [Local database operations](local-database.md).

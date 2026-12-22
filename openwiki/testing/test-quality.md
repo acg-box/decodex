@@ -3,23 +3,20 @@ type: Guide
 title: Test quality and coverage
 description: Behavior-first test ownership, useful architecture checks, and the limits of cleanup and visual evidence.
 tags: [testing, maintenance]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
-  - id: openwiki-source-30634b029f7a214a4cfa8636
-    resource: repo://apps/decodex-gpui/Cargo.toml
-  - id: openwiki-source-9e6b2fcb5c2b3d17fcfda57b
-    resource: repo://apps/decodex-gpui/src/agent_drafts.rs
-  - id: openwiki-source-1b7747f8ae67c32e5670817d
-    resource: repo://apps/decodex-gpui/src/agent_portfolio_tests.rs
-  - id: openwiki-source-81428eaea331210561f63f66
-    resource: repo://apps/decodex-gpui/src/bin/native_glass_probe.rs
-  - id: openwiki-source-1bc5c8a6672bb09ef7b2d30f
-    resource: repo://apps/decodex-gpui/src/bin/workbench_visual_capture.rs
-  - id: openwiki-source-5c72291df76e3033136ad050
-    resource: repo://apps/decodex-gpui/src/bin/workbench_visual_capture/send.rs
-  - id: openwiki-source-37f9a508a2aebf9382d3b23f
-    resource: repo://apps/decodex-gpui/src/main.rs
+  - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
+    resource: repo://apps/decodex-client/Cargo.toml
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-6b21da5bb6efaf63c2d410b5
+    resource: repo://apps/decodex-client/src/motion.rs
+  - id: openwiki-source-added8a8a6668440f9e62256
+    resource: repo://apps/decodex-client/src/timeline/tests.rs
   - id: openwiki-source-f7ecbc6c02d8c1b7873858d6
     resource: repo://automations/upstream/checkpoint.test.mts
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
@@ -34,10 +31,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
-generated: { by: "codex", at: "2026-11-03T17:21:44.822Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Test quality and coverage
@@ -65,11 +59,11 @@ The checkpoint regressions protect observable state publication: a completed pre
 
 ## Avoid duplicate execution
 
-The main application owns the shared application tests. The visual-capture and native-glass diagnostic binaries disable their test and benchmark targets and exclude their bodies from test builds. The three capture-send tests use the same helper as the capture binary and run in the main application test target. Workspace test tasks select tests, examples and benchmarks without forcing the diagnostic binaries into empty test harnesses. Explicit `--all-targets` runs also produce no duplicate diagnostic tests. The diagnostic executables remain buildable, and independent targets such as the weather preview remain in the test set.
+Run the client suite in `decodex-client`. Check the drawable behavior in the running application. Pair deterministic interpolation and reversal checks with normal-speed input, resizing, interruption, focus changes and restored history.
 
 Process fixtures have a separate serialized test group. CLI shutdown fixtures reserve the available test threads so unrelated heavy work does not consume their bounded startup window. These scheduling rules protect test reliability; they are not performance acceptance.
 
-The native-media group also runs one exchange at a time. Its packet-flow tests and the wall-clock collaboration-disclosure fixture reserve the runner's test threads while they check timing-sensitive behavior. The same reservation covers `parent_managed_composer_shares_lock_geometry_and_keeps_both_drafts` and `compaction_status_remains_visible_while_sending`, which click a moving control or sample a short exit frame. Keep their assertions, deadlines and default selection intact. This reservation does not establish frame rate or production latency.
+The native-media group runs one exchange at a time. Packet-flow checks reserve the available test threads for their wall-clock deadlines. These settings do not qualify a physical microphone or provider.
 
 ## Share setup only when it helps
 
@@ -89,10 +83,10 @@ Earlier cleanup reports remain in Git history. They do not establish exhaustive 
 
 The separate retained Project/Work qualification records actual native and local test cohorts. Its original complete workspace run has 2918 executed, 2916 passed, two native audio ICE timeout failures and 1154 skipped. A passed appearance-fade test has a LEAK marker with unknown cause. Keep that original failed output. The separate media follow-up records a fresh current-main full run with all 2918 passed and no LEAK, plus 40 media executions on each of current main and the pre-change baseline, all passed without retries. The source and feature comparison and macOS firewall events support an external admission cause for the ICE stalls. Lock state was recovered retrospectively. The already-allowed package-only baseline passed while locked; after unlock, the workspace binary received a prompt and allow verdict. No new controlled lock or firewall-denial comparison was run. These later passes do not explain the earlier LEAK or replace its receipt. Use the stable contract catalog for exact identities, qualification limits and overlapping counts; use the [native media procedure](../integrations/subscription-voice.md#diagnose-native-media-ice-timeouts) for another ICE timeout.
 
-The later native Project and nested Work follow-up retains a separate initial full run with 2918 passed, three failures and one passed-test LEAK. Two failures were the unchanged frame samples named above; the same test executable passed each sample five times in isolation. The other failure was an old native fixture missing `projectId`, now corrected to match the real response. The final full run passed 2921 tests with 1157 skipped and no LEAK. The first follow-up LEAK was in the native resume test and has no established cause. These later passes do not replace its receipt or prove a general scheduler defect. The index retains the original identities, the artifact digest, source comparisons and the ten isolated executions.
+The later native Project and nested Work follow-up retains a separate initial full run with 2918 passed, three failures and one passed-test LEAK. Two failures were historical frame samples; the same test executable passed each sample five times in isolation. The other failure was an old native fixture missing `projectId`, now corrected to match the real response. The final full run passed 2921 tests with 1157 skipped and no LEAK. The first follow-up LEAK was in the native resume test and has no established cause. These later passes do not replace its receipt or prove a general scheduler defect. The index retains the original identities, the artifact digest, source comparisons and the ten isolated executions.
 
 The later source-built lifecycle acceptance records another distinct result: its final full run passed 2924 tests with 1159 skipped and no LEAK. An earlier run passed all assertions but marked two tests as leaky; both unchanged tests passed in isolation. That clean result does not explain the earlier markers. The current source, native artifact, selectors and limits are under `retained_project_agent_work.live_acceptance` in the [stable contract catalog](../../automations/upstream/retained-contracts.json).
 
 The control follow-up keeps its setup failures separate from product behavior. One native permission test first lacked its documented binary environment variable. It then exposed a stale fixture assumption: a per-thread automatic reviewer was expected to survive the persisted global Ask Me setting. That historical run set global Automatic Review and passed three native permission tests and one database hold test. Live UI and real-provider probes separately verified Pause/Resume and Full Access. The full workspace suite was not repeated for that test-only change. The current fixture uses conversation-owned permission settings and verifies that the separate Review Details preference does not change them; it retains the profile, policy, directory and request-count assertions.
 
-The installed development follow-up adds two symptom regressions for independent-Agent conversation controls and input routing. Both failed before their fixes. Its complete UI package runs passed 1025 tests with 1031 skipped, but retained cleanup markers across three unchanged tests. Two isolated controls passed together and the third passed separately, without markers and with no unmatched selectors. The cause remains unknown. No assertions, deadlines or runner policy were weakened, and these package runs do not repeat the earlier full-workspace qualification. Exact identities and artifact limits are in `retained_project_agent_work.installed_acceptance`.
+The historical pre-cutover development follow-up adds two symptom regressions for independent-Agent conversation controls and input routing. Both failed before their fixes. Its complete UI package runs passed 1025 tests with 1031 skipped, but retained cleanup markers across three unchanged tests. Two isolated controls passed together and the third passed separately, without markers and with no unmatched selectors. The cause remains unknown. No assertions, deadlines or runner policy were weakened, and these package runs do not repeat the earlier full-workspace qualification. Exact identities and artifact limits are in `retained_project_agent_work.installed_acceptance`.

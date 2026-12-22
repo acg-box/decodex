@@ -3,57 +3,62 @@ type: Reference
 title: "Retained upstream product capabilities"
 description: "Current native integration, account and conversation scope, with excluded duplicate surfaces."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
-  - id: openwiki-source-bf03f317e64cfefd11f6ea83
-    resource: repo://apps/decodex-gpui/src/agent_attached_branches.rs
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
-  - id: openwiki-source-1bf529ea3f1649ac9a28334a
-    resource: repo://apps/decodex-gpui/src/agent_conversation_tabs.rs
-  - id: openwiki-source-77ad5024b567271a0f618fd7
-    resource: repo://apps/decodex-gpui/src/agent_list_branch.rs
-  - id: openwiki-source-02f8a02cdfa0616877cdad62
-    resource: repo://apps/decodex-gpui/src/agent_list_status.rs
-  - id: openwiki-source-2c7bc314483bf44378b72882
-    resource: repo://apps/decodex-gpui/src/agent_live_side_chat.rs
-  - id: openwiki-source-d010bdbb1b3aa74e508f8e66
-    resource: repo://apps/decodex-gpui/src/agent_local_files.rs
-  - id: openwiki-source-b2084dffd07b4229957a0f94
-    resource: repo://apps/decodex-gpui/src/agent_prompt_edit.rs
-  - id: openwiki-source-5e245e8cc4db92f2dbe2ba47
-    resource: repo://apps/decodex-gpui/src/agent_prompt_fork.rs
-  - id: openwiki-source-0f9840ddf9e841a062aa905a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_suggestions.rs
-  - id: openwiki-source-56b561d7e6dd906d218aa9d1
-    resource: repo://apps/decodex-gpui/src/agent_read_state.rs
-  - id: openwiki-source-296a92a9cefecb19f0fc1f95
-    resource: repo://apps/decodex-gpui/src/agent_sample_tests.rs
-  - id: openwiki-source-912dbe8f46e7ec6026887bbe
-    resource: repo://apps/decodex-gpui/src/agent_sample.rs
-  - id: openwiki-source-012d0a3289dff03dd84a5971
-    resource: repo://apps/decodex-gpui/src/agent_side_chat_question.rs
-  - id: openwiki-source-01379a7fb49ab2d638863891
-    resource: repo://apps/decodex-gpui/src/agent_skills.rs
-  - id: openwiki-source-04e81f339ea9d70e791f5b0e
-    resource: repo://apps/decodex-gpui/src/agent_text_link_hover_tests.rs
-  - id: openwiki-source-5492b1cbc68c3bd377b618c8
-    resource: repo://apps/decodex-gpui/src/agent_timeline_media.rs
-  - id: openwiki-source-5606e779f593d160176b0a27
-    resource: repo://apps/decodex-gpui/src/agent_transcript.rs
-  - id: openwiki-source-40c9c6a55485557343853517
-    resource: repo://apps/decodex-gpui/src/agent_usage_estimates.rs
-  - id: openwiki-source-3fa6d6c49e3542409542045b
-    resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
-  - id: openwiki-source-59ed67d26d1c310707a365e5
-    resource: repo://apps/decodex-gpui/src/component_plugins.rs
-  - id: openwiki-source-a16804a567889414868e5d67
-    resource: repo://apps/decodex-gpui/src/settings_surface.rs
-  - id: openwiki-source-5afd606185b0f01d8fc4f429
-    resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
-  - id: openwiki-source-2986b39185cca5c00a29ad1d
-    resource: repo://apps/decodex-gpui/src/shell_status.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-44aa55887b54590ecc5f8adc
+    resource: repo://apps/decodex-client/src/composer/attachments.rs
+  - id: openwiki-source-1a68a5d329c6103a6cd7f239
+    resource: repo://apps/decodex-client/src/composer/details/resources.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
+  - id: openwiki-source-b1483c83d4b69a58308453be
+    resource: repo://apps/decodex-client/src/composer/usage.rs
+  - id: openwiki-source-6cd357ac4689faa2d8166501
+    resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-eb88c17a8448e5b1e983d1fb
+    resource: repo://apps/decodex-client/src/prompt.rs
+  - id: openwiki-source-64277aeed315f914a96a92a9
+    resource: repo://apps/decodex-client/src/prompt/jobs.rs
+  - id: openwiki-source-a3724d960bbabd58038454ae
+    resource: repo://apps/decodex-client/src/prompt/recovery.rs
+  - id: openwiki-source-6b9f815602ec204b34e0bf05
+    resource: repo://apps/decodex-client/src/prompt/view.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-85be06543fe6608d138fce3b
+    resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-5943824c572191e1173db2d0
+    resource: repo://apps/decodex-client/src/settings/diagnostics.rs
+  - id: openwiki-source-4e0b0cb63b5a53af88a53255
+    resource: repo://apps/decodex-client/src/sidebar/catalog/page.rs
+  - id: openwiki-source-35e85a1805673e76fe8570af
+    resource: repo://apps/decodex-client/src/tabs.rs
+  - id: openwiki-source-a11ce5a0ea72d45f43e8ab7f
+    resource: repo://apps/decodex-client/src/tabs/memory.rs
+  - id: openwiki-source-633426c21cddfc21a460d82c
+    resource: repo://apps/decodex-client/src/tabs/options.rs
+  - id: openwiki-source-6a9ce9ff937109b829e63617
+    resource: repo://apps/decodex-client/src/timeline/find/context.rs
+  - id: openwiki-source-adbdf2b821428f511bc84beb
+    resource: repo://apps/decodex-client/src/timeline/pages.rs
+  - id: openwiki-source-784acef896096825c555f092
+    resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-6cff318b5b56d90e89d4c014
+    resource: repo://apps/decodex-client/src/timeline/rich_text.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
+  - id: openwiki-source-28aeae6362f62ed0a6720dbe
+    resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-69ba46c538946493545e3d8e
+    resource: repo://apps/decodex-client/src/work/relations.rs
+  - id: openwiki-source-3c793186ffb048f2ac143ef8
+    resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
   - id: openwiki-source-ac3a52e89a6632ea457c56b7
@@ -62,14 +67,14 @@ sources:
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-02bd3cfc9d4db9d1d1d8fd59
-    resource: repo://crates/decodex-codex/src/app_server_client/context_preferences_tests.rs
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-ecdf4586908bb6226955607a
     resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-830a575f82404942511da59b
     resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
+  - id: openwiki-source-05eed4188305f36a07538b31
+    resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-38991dd5f5687970bfc48ba1
     resource: repo://crates/decodex-codex/src/app_server_client/sample.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
@@ -98,8 +103,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-e2f4e298ab0a4c683b92158d
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
-  - id: openwiki-source-4e8482c0f2dbe370858a1b11
-    resource: repo://crates/decodex-runtime/src/agent_context_settings_native_tests.rs
   - id: openwiki-source-720a745d503e0e60ebcad0c5
     resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-5bc08ad67fcdb104dfcde7bf
@@ -110,6 +113,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_read_state.rs
   - id: openwiki-source-8b32cad13ab2428dd54bd986
     resource: repo://crates/decodex-runtime/src/agent_skills.rs
+  - id: openwiki-source-c6a513f4a72008998a474ca0
+    resource: repo://crates/decodex-runtime/src/agent_titles.rs
+  - id: openwiki-source-7111b71a47931c3e55d3ff6f
+    resource: repo://crates/decodex-runtime/src/agent_titles/host.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
     resource: repo://crates/decodex-runtime/src/agent.rs
   - id: openwiki-source-13f64682e8d77fd2c031de39
@@ -120,16 +127,14 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-419a87794b421322302c7d9e
     resource: repo://crates/decodex-runtime/src/agent/project.rs
-  - id: openwiki-source-2a0e86d8a9789b05a13deccc
-    resource: repo://crates/decodex-runtime/src/agent/prompt_edit.rs
   - id: openwiki-source-e32adebfd6d3bf27dc186bad
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-30c7edf894a639091ecbafc6
     resource: repo://crates/decodex-runtime/src/agent/tests/external_context.rs
-  - id: openwiki-source-88f0c8f25b91c6fdaa9933ae
-    resource: repo://crates/decodex-runtime/src/agent/timeline/summary.rs
   - id: openwiki-source-4f59431f3f6264a65208bdcb
     resource: repo://crates/decodex-runtime/src/agent/work_delivery.rs
+  - id: openwiki-source-b1dd4c8ab85f342314daa6f1
+    resource: repo://crates/decodex-runtime/src/agent/work.rs
   - id: openwiki-source-2da6601c3f30e806c504e991
     resource: repo://crates/decodex-runtime/src/host_credentials.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
@@ -142,10 +147,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Product scope and native ownership
@@ -164,7 +166,7 @@ The default coordination surface uses `work_read` and `work_manage`. Users creat
 
 Permission changes use the selected native conversation's supported profile and reviewer settings. Existing child captures and pending human approvals retain native ownership. Optional private details retain bounded assistant output and terminal metadata without raw reasoning. Exact action associations are unavailable in the selected runtime and remain explicit. This does not select the separate native Guardian V3 experiment.
 
-The current schema and protocol 4.32 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
+The current schema and protocol 4.34 store the business model directly. Native Projects provide catalog identity and directory context; Decodex retains Work and responsibility associations. A native Project entry does not prove synchronization with desktop saved Projects. Work association is not a new execution sandbox or automatic directory switch.
 
 The retained-conversation repair reconciles unassigned native Project membership before input and preserves conflicts for inspection. The current schema retains actual native child-input receipts for Work attribution when native configuration permits nested V2 Code Mode. Recovery joins exact evidence without replay. V1 nesting remains supported; V2 keeps its direct-only default. These are repairs to retained integration contracts. Native Project identity and membership and Decodex Project presentation passed in the separate installed qualification. Official desktop saved-Project/sidebar presentation remains unobserved. See the [canonical contract](project-agent-work.md#qualification-and-evidence-limits).
 
@@ -178,7 +180,7 @@ The selected scope includes three views in the existing desktop:
 - **Collaboration history:** Retain exact local question replies, their delivery and receiving-turn outcome, plus independent contribution cycles and explicit owner assessments. A reply or returned contribution does not establish resolution or complete Work. Missing external reply bodies remain unknown.
 - **Actual usage:** Read known whole-turn token deltas and recorded duration for a persistent Agent or retained Work references. Shared Work references, missing counters and unobserved child usage remain explicit. Linked turns can contain other activity; recorded duration is not Work elapsed time and these values are not a bill.
 
-These views are available through local protocol 4.32 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
+These views are available through local protocol 4.34 and the same source owners. Their reusable regression identities, exact-artifact checks and limits are in `selected_read_views` in the [stable retained contract catalog](../../automations/upstream/retained-contracts.json). Installed-app acceptance remains separate.
 
 ### Delegated task previews
 
@@ -206,7 +208,7 @@ Decodex provides the same user controls for every verified account. Organization
 
 [Local file viewing](https://github.com/acg-box/decodex/issues/2746) is supported. Decodex keeps its text reader and inline attachment previews. An explicit action can open supported local documents and media in a trusted macOS application. See [Open a local file](../architecture/conversation-presentation.md#open-a-local-file).
 
-Decodex owns the [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas). Show only the host of a labelled HTTP or HTTPS destination on hover. Keep navigation explicit. Do not request the destination, resolve redirects or add a runtime setting.
+Use the [reply link hint](../architecture/conversation-presentation.md#prose-links-and-formulas) to inspect a destination. The design calls for a host-only hint on labelled web links. The current NSH text view supplies its own destination hint. Opening a web address requires a press. Hovering must not send a request.
 
 ## Approved desktop refinements
 
@@ -237,7 +239,7 @@ Diagnostic-log upload (**original item 24**) is excluded at the user's request t
 
 ## Next-message suggestions and current choices
 
-The user selected **original item 26** with automatic generation, controlled by **Settings > Agents > Assistance > Next-message suggestions**: a newly completed answer in the selected independent root conversation requests one suggestion when its composer is empty. The latest eligible visible answer can be considered after reopening or enabling suggestions. An existing draft prevents automatic generation. The composer menu retains **Suggest next message…** for an explicit request. Press **Tab** in the focused empty message field to place the current suggestion in the composer as one undoable edit. Other fields, Shift-Tab and nonempty drafts keep normal focus navigation. Later edits are preserved, and acceptance does not send a message. The switch defaults on. Disabling prevents automatic requests. The feature uses the existing native sampler and conversation refresh; it adds no separate poller. See [the suggestion workflow](../workflows/conversations-and-recovery.md#next-message-suggestions) and `retained_prompt_suggestions` in the [retained contracts](../../automations/upstream/retained-contracts.json).
+**Item 26** covers optional next-message suggestions. Set **Next-message suggestions** in **Settings → Agents**. The focused empty composer can display a follow-up for the latest eligible completed answer. The desktop checks the saved sample before requesting one. **Tab** inserts the current suggestion into the editor. You choose whether to send it. Existing drafts and pending input suppress automatic sampling.
 
 **Original items 19 and 69**, authenticated remote execution, remain deferred in [issue 1693](https://github.com/acg-box/decodex/issues/1693). **Item 21** retains Decodex account management: independent account observations and reset-credit requests use the existing account API client. This decision does not make those operations inherit native `application.network` policy.
 
@@ -274,9 +276,9 @@ The manual proposal records have current dispositions. Deferred research does no
 
 ## Conversation list and remaining manual scope
 
-**Item 59 is delivered** in [PR 2559](https://github.com/acg-box/decodex/pull/2559). A locally managed conversation row offers **Fork**. The action opens that exact source, reads its latest completed native turn and reuses the existing explicit after-turn confirmation. Source and unrelated drafts survive navigation and cancellation. Creation sends no input. Native inventory rows without a local managed source gain no adoption path. The focused client checks do not establish installed-app or live-provider acceptance.
+**Item 59** specifies a Fork action on managed conversation rows. Its original [qualification](https://github.com/acg-box/decodex/pull/2559) predates the NSH client. In the current client, choose **Fork after turn** from the message actions. The provider recovery banner also uses the latest completed turn. The external Codex catalog is for preview and adoption.
 
-**Item 74 is implemented** as independent status filters in the existing conversation browser and Project-grouped Work list. Each view saves its selection through the existing host-local presentation preference owner and offers **All statuses** to clear it. The filter reuses displayed status facts and combines with Project and search filters. Exact row opening, source drafts and Work details retain their existing owners. It adds no model grouping, command center, execution policy or native runtime change. The [retained contract](../../automations/upstream/retained-contracts.json) records the source and original qualification limits. Physical app restart, installed UI and live-provider acceptance remain separate, and native maintenance state owns merge reconciliation.
+**Item 74** calls for independent conversation and Work filters. The Work list stores its own selection. Use **All statuses** to clear it. The external Codex browser has its own title search and ordering. It does not supply local Agent status.
 
 The following native options remain deferred research:
 
@@ -326,7 +328,7 @@ Items 45 and 48 also retain native ownership. These decisions select no replacem
 
 ## Current integration boundary
 
-Native Codex resumes and continues an existing conversation on its saved configured provider after the default changes; new conversations use the new default. The existing user-approved recovery action requires an actual structured `modelProviderMismatch` on the live native connection. Clicking **Fork** in the input bar creates and opens the branch without a second confirmation or Cancel control. Decodex retains the existing completed-turn source preparation and durable fork receipt. Creation keeps the original conversation and draft and sends no message. The next explicit send shares inherited context with that provider. Ordinary branches and Side chats still retain their source provider. This decision adds no automatic service switch or native policy bypass. See [provider recovery](../workflows/conversations-and-recovery.md#continue-after-a-provider-change) and the [retained contract](../../automations/upstream/retained-contracts.json).
+Codex can continue a saved conversation on its configured provider when the default changes. If the live connection reports a structured `modelProviderMismatch` or `modelProviderNotConfigured`, Decodex checks the original and current providers and the exact thread. Choose **Fork** to review the destination. **Cancel** leaves the original draft in place. **Create fork** creates a separate branch without sending input. A later explicit send uses the new provider. Ordinary branches and Side chats retain the source provider. See [provider recovery](../workflows/conversations-and-recovery.md).
 
 | Area | Decodex responsibility |
 | --- | --- |
@@ -354,7 +356,7 @@ The client also exposes a bounded, explicitly invoked ephemeral prediction fork.
 
 Native launch policy requests full-fork prefix preservation, model-specific subagent context defaults and Agent message wakeups. Tool ordering stays native-owned; the removed description-first feature is not requested. The pinned native CLI uses gRPC over standard input and output for the packaged Code Mode host.
 
-Background compaction and retention of marked client tool outputs are configurable native additions. Settings > Agents > Context defaults Native and Agent preferences > Context defaults read and write the same native configuration used by manual `config.toml` edits. An omitted value follows the native feature default; explicit effective project configuration takes priority. Explicit off values remain valid, and saving a default does not restart loaded conversations. The panel distinguishes saved user and effective project values. This preserves the existing controls when native defaults change.
+**Settings → Agents → Context defaults** uses the same native configuration as manual `config.toml` edits. An omitted value follows the native default. Project configuration can override a saved user value. Explicit off remains valid. Changing a default does not restart a loaded thread. The panel displays effective values and any differing saved values.
 
 Recorded instruction delivery requests retention only for `work_instruction` outputs. This covers initial delegation and explicit follow-up instructions while keeping application tool authority. Wakes, capacity retries and arbitrary external results remain unselected. Codex owns the retention decision and budget.
 

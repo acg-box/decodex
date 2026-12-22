@@ -1,8 +1,9 @@
 {
-  "updatedAt": "2026-12-22T00:02:34.199Z",
+  "updatedAt": "2026-12-22T06:36:00.893Z",
   "command": "update",
-  "gitHead": "9ab3a3a62de66dd0f8172931a622f9455223777d",
+  "gitHead": "0deb86edc961864904ee21125ed23258f3de7925",
   "model": "host-agent/codex",
-  "status": "interrupted",
+  "status": "complete",
+  "layoutFingerprint": "c236c0373a2d7afcc04d8a28e1141bc39cd465c9171bf7b026bb9b2ac700c322",
   "language": "en"
 }

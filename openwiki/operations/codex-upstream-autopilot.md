@@ -5,13 +5,13 @@ description: "Review Codex changes, qualify retained behavior and resume an inte
 tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T20:33:30.612Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-0f5f4ec32e280e80bc22af49
     resource: repo://automations/decodex/scripts/config/evaluate_automations.py
   - id: openwiki-source-fbc6868bdb4a02595051a16e
@@ -76,10 +76,8 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-17T20:36:51.372Z" }
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
-
-
 
 # Codex upstream maintenance
 
@@ -259,7 +257,7 @@ Validate selected retention against the exact native artifact. Check compaction 
 
 ## Configure native context defaults
 
-Settings > Agents > Context defaults, Agent preferences > Context defaults and manual `config.toml` edits use the same native configuration. The two settings are `features.async_compaction` and `features.retain_client_tool_outputs`. An omitted effective value uses `defaultEnabled` from the native feature catalog. An explicit project value takes priority, and the catalog's `enabled` value does not replace another working directory's configuration. A configured preference does not bypass native runtime eligibility or capacity limits.
+Settings > Agents > Context defaults and manual `config.toml` edits use the same native configuration. The two settings are `features.async_compaction` and `features.retain_client_tool_outputs`. An omitted effective value uses `defaultEnabled` from the native feature catalog. An explicit project value takes priority, and the catalog's `enabled` value does not replace another working directory's configuration. A configured preference does not bypass native runtime eligibility or capacity limits.
 
 The settings owner reads the user layer and effective project configuration, then writes one versioned boolean through native `config/batchWrite`. It preserves an existing async threshold table and distinguishes the saved user value from a higher-priority override. The write does not reload the configuration of loaded conversations; it changes defaults for new conversations. A lost reply requires readback, not automatic replay.
 

@@ -4,105 +4,55 @@ title: "Model selection and settings ownership"
 description: "Native model, Goal and search settings, source-bound writes and memory observation."
 tags: ["decodex", "architecture"]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T05:39:46.595Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
-  - id: openwiki-source-b243cfb8ae3053f8047fdab0
-    resource: repo://apps/decodex-gpui/src/agent_capabilities.rs
-  - id: openwiki-source-84fd1e57414f48af7e0f0f5e
-    resource: repo://apps/decodex-gpui/src/agent_composer_controls.rs
-  - id: openwiki-source-48758ba7d154c82885281d2c
-    resource: repo://apps/decodex-gpui/src/agent_composer.rs
-  - id: openwiki-source-0a61b25348131fe1bb6e1d12
-    resource: repo://apps/decodex-gpui/src/agent_context_settings_wire_tests.rs
-  - id: openwiki-source-c76550e85b25876b339f9255
-    resource: repo://apps/decodex-gpui/src/agent_context_settings.rs
-  - id: openwiki-source-d612b37045ad3a6800cad8c7
-    resource: repo://apps/decodex-gpui/src/agent_creation_defaults.rs
-  - id: openwiki-source-f1af15e83185d3b1f12d8331
-    resource: repo://apps/decodex-gpui/src/agent_creation_setup.rs
-  - id: openwiki-source-bc52712de094b4e96e7db7d5
-    resource: repo://apps/decodex-gpui/src/agent_execution_intent.rs
-  - id: openwiki-source-4773cce62251f9a3d0caa6b0
-    resource: repo://apps/decodex-gpui/src/agent_mcp_forms.rs
-  - id: openwiki-source-9c68c30b2ff24ddf9a764d74
-    resource: repo://apps/decodex-gpui/src/agent_memory.rs
-  - id: openwiki-source-09a2c045309673f306153f39
-    resource: repo://apps/decodex-gpui/src/agent_model_settings_wire_tests.rs
-  - id: openwiki-source-079a15445a0295f222af8069
-    resource: repo://apps/decodex-gpui/src/agent_model_settings.rs
-  - id: openwiki-source-e59b6fade5576eca54cd30f7
-    resource: repo://apps/decodex-gpui/src/agent_native_menu.rs
-  - id: openwiki-source-c6ac7d6b2fdeb458faab2c3a
-    resource: repo://apps/decodex-gpui/src/agent_permissions.rs
-  - id: openwiki-source-0f9840ddf9e841a062aa905a
-    resource: repo://apps/decodex-gpui/src/agent_prompt_suggestions.rs
-  - id: openwiki-source-5a8dc90f0ef71bb0e29946cb
-    resource: repo://apps/decodex-gpui/src/agent_reference_reader.rs
-  - id: openwiki-source-15d320ea458ddf705d950ba9
-    resource: repo://apps/decodex-gpui/src/agent_response_metrics.rs
-  - id: openwiki-source-296a92a9cefecb19f0fc1f95
-    resource: repo://apps/decodex-gpui/src/agent_sample_tests.rs
-  - id: openwiki-source-e17c54dbfafcd157cd611626
-    resource: repo://apps/decodex-gpui/src/agent_speed_tests.rs
-  - id: openwiki-source-a909d8bec005d446da08462a
-    resource: repo://apps/decodex-gpui/src/agent_speed.rs
-  - id: openwiki-source-91d3ee17fb2af169ec5aa7b0
-    resource: repo://apps/decodex-gpui/src/agent_subagent_speed.rs
-  - id: openwiki-source-5da2f5dd568514f1f464d177
-    resource: repo://apps/decodex-gpui/src/agent_surface.rs
-  - id: openwiki-source-40c9c6a55485557343853517
-    resource: repo://apps/decodex-gpui/src/agent_usage_estimates.rs
-  - id: openwiki-source-0d053d4de2f668168f982629
-    resource: repo://apps/decodex-gpui/src/agent_usage_evidence.rs
-  - id: openwiki-source-3fa6d6c49e3542409542045b
-    resource: repo://apps/decodex-gpui/src/agent_work_browser.rs
-  - id: openwiki-source-f339a4d1910db63ca305c2df
-    resource: repo://apps/decodex-gpui/src/assistant_settings.rs
-  - id: openwiki-source-228adc7da503957d5d762a2a
-    resource: repo://apps/decodex-gpui/src/assistant_speed_settings.rs
-  - id: openwiki-source-e8596cc5aac62aa16bde932b
-    resource: repo://apps/decodex-gpui/src/component_runtime.rs
-  - id: openwiki-source-7a7e7b3407a8222085c2d27e
-    resource: repo://apps/decodex-gpui/src/composer_input.rs
-  - id: openwiki-source-682f90c6d08ed3207257f1d5
-    resource: repo://apps/decodex-gpui/src/conversations.rs
-  - id: openwiki-source-0e4cbbd4351dea10ac5960fc
-    resource: repo://apps/decodex-gpui/src/creation_defaults.rs
-  - id: openwiki-source-ade4d2e52af67f3b8534ec9f
-    resource: repo://apps/decodex-gpui/src/desktop_settings.rs
-  - id: openwiki-source-fca3688e96d92c09b7ba015f
-    resource: repo://apps/decodex-gpui/src/native_material_panel.rs
-  - id: openwiki-source-a2f254020dd8eaabd6366c91
-    resource: repo://apps/decodex-gpui/src/session_settings.rs
-  - id: openwiki-source-0813b2e35e2133631c0aa4db
-    resource: repo://apps/decodex-gpui/src/settings_components.rs
-  - id: openwiki-source-30ae6d657b720dfc3d7ff69a
-    resource: repo://apps/decodex-gpui/src/settings_microphone.rs
-  - id: openwiki-source-37be5bb3dc64279420e57b31
-    resource: repo://apps/decodex-gpui/src/settings_native.rs
-  - id: openwiki-source-a16804a567889414868e5d67
-    resource: repo://apps/decodex-gpui/src/settings_surface.rs
-  - id: openwiki-source-175eb5a6c5aac2391d3a3716
-    resource: repo://apps/decodex-gpui/src/settings_themes.rs
-  - id: openwiki-source-cfb92e5db8b3a39d51f6a057
-    resource: repo://apps/decodex-gpui/src/settings_updates.rs
-  - id: openwiki-source-2dfc8cb7dbdb75c07469c4c3
-    resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
-  - id: openwiki-source-5afd606185b0f01d8fc4f429
-    resource: repo://apps/decodex-gpui/src/shell_diagnostics.rs
-  - id: openwiki-source-fd0cf685c94c2b0b4e780d3d
-    resource: repo://apps/decodex-gpui/src/shell_overlay.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-fe671b38d0336d4630edcd46
-    resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
-  - id: openwiki-source-2316e3cffd10487b54cd63f4
-    resource: repo://apps/decodex-gpui/src/ui_material.rs
-  - id: openwiki-source-546812ff3637690f4a184b89
-    resource: repo://apps/decodex-gpui/src/ui_preferences.rs
-  - id: openwiki-source-570564020f98df7a4d6d0b61
-    resource: repo://apps/decodex-gpui/src/ui_theme.rs
+  - id: openwiki-source-660e888c9c52a31c6c8dcd72
+    resource: repo://apps/decodex-client/src/accounts.rs
+  - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
+    resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-02d3ae9f81df3d07c13f659c
+    resource: repo://apps/decodex-client/src/composer/creation_defaults.rs
+  - id: openwiki-source-85bda217d74cf8d41aad24cc
+    resource: repo://apps/decodex-client/src/composer/options.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
+  - id: openwiki-source-b1483c83d4b69a58308453be
+    resource: repo://apps/decodex-client/src/composer/usage.rs
+  - id: openwiki-source-e396f23040ea5ac8ca84986e
+    resource: repo://apps/decodex-client/src/composer/voice/preferences.rs
+  - id: openwiki-source-a36a5dec1722b98088801a8a
+    resource: repo://apps/decodex-client/src/requests/forms.rs
+  - id: openwiki-source-0065b7ba52ef388a466ae5a2
+    resource: repo://apps/decodex-client/src/settings.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
+  - id: openwiki-source-a1a8ee0986fb229c02750b56
+    resource: repo://apps/decodex-client/src/settings/appearance.rs
+  - id: openwiki-source-85be06543fe6608d138fce3b
+    resource: repo://apps/decodex-client/src/settings/components.rs
+  - id: openwiki-source-1331fe651a07e4582a41e69c
+    resource: repo://apps/decodex-client/src/settings/general.rs
+  - id: openwiki-source-f1814041f71d2891eea4256e
+    resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-d37bbd710dfcf123ed91af8d
+    resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-10516289c521e749d100e8c4
+    resource: repo://apps/decodex-client/src/settings/updates.rs
+  - id: openwiki-source-802da11858733f8575cc8ecf
+    resource: repo://apps/decodex-client/src/startup.rs
+  - id: openwiki-source-a11ce5a0ea72d45f43e8ab7f
+    resource: repo://apps/decodex-client/src/tabs/memory.rs
+  - id: openwiki-source-633426c21cddfc21a460d82c
+    resource: repo://apps/decodex-client/src/tabs/options.rs
+  - id: openwiki-source-b032e47ce96e8ebdaa9da888
+    resource: repo://apps/decodex-client/src/timeline/metrics.rs
+  - id: openwiki-source-2c3d8796cca8357bf6d0be34
+    resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-3c793186ffb048f2ac143ef8
+    resource: repo://apps/decodex-client/src/work/usage.rs
+  - id: openwiki-source-d569fad38b6d7da93f10dc87
+    resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -111,8 +61,6 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-f2483b817a8847254a871b51
     resource: repo://crates/decodex-codex/src/app_server_client/goals.rs
-  - id: openwiki-source-9819ced71ede01a1ddc5af56
-    resource: repo://crates/decodex-codex/src/app_server_client/memory.rs
   - id: openwiki-source-05eed4188305f36a07538b31
     resource: repo://crates/decodex-codex/src/app_server_client/provider_recovery.rs
   - id: openwiki-source-3515e2ff1d1ef96caaa97617
@@ -125,16 +73,10 @@ sources:
     resource: repo://crates/decodex-codex/src/conversation.rs
   - id: openwiki-source-69e9fd7efd8c3cd616184e27
     resource: repo://crates/decodex-components/src/ragflow_service.rs
-  - id: openwiki-source-9ecfe8c96199e765ca2b4e1b
-    resource: repo://crates/decodex-components/src/ragflow.rs
   - id: openwiki-source-62c1273bf1b2ac5041d1e920
     resource: repo://crates/decodex-core/src/assistant.rs
-  - id: openwiki-source-2b219778c5ca3b655ff1bb83
-    resource: repo://crates/decodex-core/src/service_tier.rs
   - id: openwiki-source-caeefdea0805519b59a469aa
     resource: repo://crates/decodex-protocol/src/desktop_drafts.rs
-  - id: openwiki-source-cc0439b23243c3697ba49199
-    resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-0d29990b5fd295fa89a495ad
     resource: repo://crates/decodex-protocol/src/model_catalog.rs
   - id: openwiki-source-5ec5f51533e87dbd0793dba9
@@ -143,10 +85,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-0e358270c96d169f6749e8c8
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_image_storage_tests.rs
-  - id: openwiki-source-e5be8be8499e6ccee0cf7ad0
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_memory_tests.rs
-  - id: openwiki-source-a0063c7b07a1bc990ee9af6c
-    resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-b2869e6da778a74cb6afc667
     resource: repo://crates/decodex-runtime/src/account_launch/process.rs
   - id: openwiki-source-f4a9f4bcee102e076f5c5398
@@ -157,8 +95,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_api_pricing/official-prices.json
   - id: openwiki-source-ba9677fef0b3a23f71d07771
     resource: repo://crates/decodex-runtime/src/agent_capabilities.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
     resource: repo://crates/decodex-runtime/src/agent_initial_settings.rs
   - id: openwiki-source-098c6a9588eb0a1e1188f475
@@ -179,8 +115,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent_sample_loading_tests.rs
   - id: openwiki-source-d28152527a1218d5afb307f7
     resource: repo://crates/decodex-runtime/src/agent_search_settings.rs
-  - id: openwiki-source-98241e88a283d90105e672a7
-    resource: repo://crates/decodex-runtime/src/agent_spend.rs
   - id: openwiki-source-2446905cd66169ccfd107760
     resource: repo://crates/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-dbc533dc306a3f520c4241e0
@@ -189,12 +123,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-25b711b5c98f4b49235a9888
     resource: repo://crates/decodex-runtime/src/agent/image_generation.rs
-  - id: openwiki-source-1bebc823fa8b6426acb4d5e2
-    resource: repo://crates/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-fc1953f5b3c611122b91ca17
     resource: repo://crates/decodex-runtime/src/agent/skill_usage.md
-  - id: openwiki-source-1a6e9328d4cd6c8e5904f167
-    resource: repo://crates/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-a7b97dd347fbe2f630692d12
     resource: repo://crates/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-76493de361f2a5f8a7730deb
@@ -211,11 +141,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-  - id: openwiki-source-8c78df4b382026886ac50894
-    resource: repo://database/src/usage_evidence.rs
-  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
-    resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-19T16:04:48.314Z" }
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Model selection and settings ownership
@@ -245,9 +171,9 @@ From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agen
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 
-Decodex checks Codex App Server, EGM and Archify at startup. The workspace opens when all three checks pass. If setup is required, select **Install required components** to authorize installation. The setup page shows progress and any installation error. Select **Retry installation** after a failure. **Settings > Components** shows the required components and the available maintenance actions. An installed private Codex runtime offers **Reinstall**.
+Startup checks Codex App Server. If the runtime is missing, use the setup action to install it. In **Settings > Components**, install EGM, Archify or RAGFlow when needed. These optional components do not block ordinary chat.
 
-In **Settings > Agents > New conversations**, **Permissions** shows the selected mode. Open the menu for the four explanations and the Subagent inheritance rule. **Speed** uses the shared Standard, Fast and Ultrafast segmented control, with relative included usage and credits for the selected speed visible in its row. Codex uses this same speed default. These remain two compact setting rows with visible explanations.
+In **Settings > Agents > New conversations**, choose **Permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. The **Speed** setting provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
 
 Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width and can truncate long names. Each theme has a light and dark palette. Selecting a theme keeps the selected **Color scheme**. **System** follows your Mac’s appearance.
 
@@ -255,7 +181,7 @@ In **Appearance > Materials**, choose **Thin**, **Classic Glass** or **Liquid Gl
 
 Use Escape, Command-W or a click outside the Settings overlay to close it and return to the workspace.
 
-In the **Permissions** menu, arrow keys cycle through the options. Escape closes the menu and returns focus to **Permissions**. Tab and Shift-Tab close the menu and continue navigation.
+The Permissions menu shows each mode and its scope. Check the selected mode before sending the first text or starting Live.
 
 | Control | Location |
 | --- | --- |
@@ -269,8 +195,8 @@ In the **Permissions** menu, arrow keys cycle through the options. Escape closes
 | Permissions and speed for new Agents | Settings > Agents |
 | Assistant speed access | Settings > Agents > Assistant |
 | Speed instruction for one new Subagent | Composer + > Subagent speed… or Collaboration > Subagent speed… |
-| Model, reasoning, search, voice and Goal for the selected Agent | Composer and Agent preferences |
-| Required Codex App Server, EGM and Archify components | Settings > Components |
+| Conversation model, Web search, memory, read status and Goal | Conversation settings |
+| Codex App Server and optional components | Settings > Components |
 
 **Test microphone** shows the selected input’s level on your Mac. See [Subscription voice](../integrations/subscription-voice.md#ui-and-verification) for device selection, permission and test controls.
 
@@ -280,7 +206,7 @@ For background compaction and retention of marked tool outputs, an omitted effec
 
 The cached-catalog switch writes only `startup_readiness` for an existing user-configured MCP server: on selects `catalog`, and off selects `connection`. Native Codex owns the cache and tool connection. A missing or invalid cache keeps normal discovery; a tool call still needs the live connection. Configure project-only and plugin servers in Codex.
 
-Tool catalog cache opens and closes with the shared 200 ms Settings disclosure animation. Current content is measured before sibling layout and clipped during motion. Agent preferences uses the same panel. Expansion, collapse and server-list refresh do not save configuration.
+Open **Tool catalog cache** to see individual servers. Expanding this section does not modify the configuration. A server still needs a live connection to run a tool.
 
 Menu-bar visibility and automatic task recaps are App-local preferences. The service owns quota activation settings. No service snapshot imports a second copy of menu-bar or recap state.
 
@@ -300,7 +226,7 @@ Codex controls the original file. Its default location is under Codex home. Deco
 
 ## Confirm a session settings change
 
-In an eligible root conversation using Code Mode, Codex can show **Change settings for this conversation?**. Review or edit the offered **Reasoning effort** and **Subagent limit** values. The limit is the maximum number of Subagents that can run at once. Choose **Apply to this conversation** to use those values in the current native session, or choose **Keep current settings**. Decodex checks the exact pending native request and keeps the settings scoped to the current native session.
+Codex can ask to change reasoning effort or the limit for concurrent Subagents in this conversation. Review the exact request before accepting. The service limits a recognized settings form to its current-session options. A request without supported fields can be declined or cancelled.
 
 The signed-runtime fixture for the Codex revision in the [runtime lock](../../codex-runtime.lock.json) proposes High reasoning effort and four concurrent Subagents. It changes the form to Low and five, verifies both effective values in the same session, and checks that the configuration file is unchanged.
 
@@ -318,25 +244,25 @@ An exact native provider mismatch is shown with the source and current provider 
 
 Plugin installation and selection are configured in Codex. Maintenance of the current model controls does not authorize a new editor for every upstream setting.
 
-Settings labels and control text use 11.5-point text, help uses 10.5-point text, section headings use 12-point text and page titles use 14-point text. Expanded account metrics use muted keys and primary-color values. Fast uses one lightning bolt; Ultrafast uses two overlapping bolts in the composer and shared speed controls.
+Settings uses 11.5-point labels and control text, 10.5-point help, 12-point section headings and 14-point page titles.
 
-Accounts separates account selection from list actions. The New conversations row explains automatic selection or names the selected account. Choose automatically returns to automatic selection. Show emails is a text action beside the account-list controls.
+In **Accounts**, the arrows change the shared Codex sign-in. Decodex account routing and the order of enabled accounts are separate. **Show emails** and **Add account** appear in the account toolbar.
 
 Context defaults shows a quiet connection explanation before a conversation has a native binding. It does not issue a doomed read or show a Retry warning in that state. Once connected, a read failure uses one setting row with its explanation and adjacent Retry action.
 
-Native model popovers stay transparent until their final bounds and drawable are ready. A content-height change hides the previous drawable until the replacement frame is prepared. The double-bolt icon uses the supplied Codex silhouette and the current Decodex theme accent color.
+The composer measures the model and reasoning text at the current font scale. It can collapse the control to preserve space for primary actions in a narrow column.
 
 ## Model catalog and startup
 
-The desktop preloads the Agent catalog after the connection is ready. It reads `model/list` from the current native connection and reuses a nonempty catalog for 60 seconds. An unsuccessful or empty read permits another attempt after two seconds through the existing snapshot poll. Account, directory and process changes invalidate the observation. Model and effort cycling require that catalog; an unavailable read does not provide a fixed fallback list.
+The client reads the catalog for the selected source. A populated catalog refreshes after 60 seconds. An unavailable catalog permits a retry after two seconds. Changing the source invalidates earlier replies.
 
 The composer model menu opens only when the current catalog contains models. Opening it does not start another metadata read. A known model stays visible while its catalog refreshes or is unavailable. Without a known model, the closed control shows `-`. Initialization does not ask the user to select a model. The popover contains model choices instead of a loading or empty-state layout.
 
 An idle Assistant without a native thread uses the existing initial model-catalog query. Its local Agent record does not imply a running Codex connection. The desktop remembers the most recently selected or submitted model, reasoning level and speed as one group in host-local session preferences. Reading metadata or opening an old conversation does not change this group. A new conversation uses its own draft choices first, then the remembered group, then native defaults. Without a remembered model, it uses the current native catalog default. The catalog default comes from native `isDefault` metadata; the desktop does not guess a release from model names. Native configuration supplies a fallback when the provider reports no catalog default. These preferences do not rewrite native global configuration or a supported retained conversation's saved settings. Existing windows and drafts keep their own choices.
 
-A retained Live thread can report no model before its first ordinary message. That observation requests initial model discovery and applies the same last-model and catalog-default policy. The desktop places the resolved model, reasoning level and speed in the next-message choices; it does not start a turn or send a message. It keeps compatible pending choices. A retained thread whose model is absent from the complete catalog uses its own compatible reasoning and speed when it changes to the native default.
+A Live call can exist before the first text message. Do not assume that a voice record supplies the effective text model. Review the model and permissions before sending.
 
-On the first snapshot after restart, the restored editor binds to its selected independent topic before reading model settings. This retains that topic's last native model and keeps its unsent draft. A change in the thread or runtime invalidates old observations. If a command is busy when creation defaults arrive, the next snapshot after that command finishes applies the pending defaults. Metadata reads and automatic defaults do not send input.
+When the selected native thread changes, Decodex reloads its settings. Existing conversations use their own native settings. Opening one does not update the recent-model preference.
 
 ## Unavailable models and speed
 
@@ -384,13 +310,13 @@ New Memory connections enable **Automatic learning**. Existing connections keep 
 
 ## Read a native memory summary
 
-Open **Agent preferences > Memory summary (read-only)** for the selected Agent conversation. The first open and **Refresh** explicitly read native `thread/memory/read`. Native Codex selects its configured memory version; Decodex does not choose a fallback file or merge versions. Disabled, missing, null or blank memory produces an empty state. An unsupported method, unloaded context or changed source remains unavailable. Open the conversation normally before trying again; inspection does not resume it implicitly.
+Open **Conversation settings > Memory summary (read-only)** for the selected Agent conversation. Decodex requests the exact loaded thread. It does not start a dormant thread to read memory.
 
 The view preserves the returned summary text. **Copy** copies it only after a click, without changing the composer draft or treating summary text as instructions. Closing the panel clears the view. A replaced Agent/thread/runtime binding discards the old summary. The service bounds the read to 1 MiB and transfers digest-bound 8 KiB UTF-8 pages tied to the exact account, process, native connection and history revision.
 
 Only the native read method is admitted through the retained bridge. This view does not write memory, generate a summary, change feature configuration or add distillation, retention or cleanup policy. The exact-artifact fixture checks native versions and empty states, including an unstarted thread, with zero model requests. The UI regression checks original copy text, draft preservation and source invalidation. See [Selected read-only views](../testing/upstream-acceptance-boundaries.md#selected-read-only-views) for the exact artifact and unmeasured installed-app limits.
 
-**Actual usage** in Agent preferences and Work details reads retained native turn receipts. It reports known token deltas and native duration with source coverage. Work totals include only exactly linked, unshared turns; missing child/history evidence remains unknown. These totals do not establish billing, complete Work cost or elapsed time. The view adds no execution or automatic allocation policy.
+**Conversation settings** shows native token counts from the selected conversation when available. Work details aggregate only the turns linked to the selected outcome. Missing evidence stays unknown.
 
 ## Conversation cost estimates
 
@@ -408,7 +334,7 @@ A source-bound background read refreshes the amount after an idle conversation u
 
 ## Native launch defaults
 
-The attested app-server launch requests native child context limits, Agent message wakeups, `config_tools` and `step_model_switching`. It requests fork-prefix preservation and per-spawn service tier through dotted Multi-Agent V2 options, which preserve the user's existing multi-agent enablement. Native Codex owns tool ordering.
+The app-server launch enables native child context limits, Agent message wakeups, `config_tools`, `step_model_switching`, mixed direct MCP output and fork-prefix preservation. It uses the native disk-backed Agent message board so the same tree can reopen it after a restart. Native configuration controls the spawn parameters and helper version. Decodex does not install a replacement tool router.
 
 Native Codex retains transport selection. The integration does not force shared gRPC hosting or a global tool-output retention setting. Fork-prefix preservation and child context limits have bounded compatibility evidence; they do not establish provider cache savings, latency improvements or better model answers. Follow [acceptance boundaries](../testing/upstream-acceptance-boundaries.md) when evaluating those effects.
 

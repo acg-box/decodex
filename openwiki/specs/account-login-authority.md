@@ -3,7 +3,12 @@ type: Reference
 title: "Service-owned account login"
 description: "Transient login sessions, exact protocol compatibility and service-owned credential installation."
 tags: ["decodex", "architecture"]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
+  - id: openwiki-source-82b21b1ee61c8eb3377d290e
+    resource: repo://apps/decodex-client/src/accounts/login.rs
   - id: openwiki-source-c740d34a4e6c4e581873e50e
     resource: repo://crates/decodex-account-login/src/lib.rs
   - id: openwiki-source-6230c010baca677fa60c32c1
@@ -12,10 +17,7 @@ sources:
     resource: repo://crates/decodex-protocol/src/lib.rs
   - id: openwiki-source-f803d54b7400ecfa8c7f5247
     resource: repo://crates/decodex-runtime/src/account_login.rs
-generated: { by: "codex", at: "2026-10-26T14:39:55.302Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Service-owned account login
@@ -38,12 +40,13 @@ Provider work runs outside the async request task. Cancel, replacement and shutd
 
 ## Client and tests
 
-GPUI's `AccountLoginController` uses `AccountLoginClient`. It opens the returned authorization URL or presents a device code, and retains the session identity needed for subsequent status/cancel requests. Normal account projections are credential-negative.
+The macOS client's `AccountLoginController` uses `AccountLoginClient`. It opens the returned authorization URL or presents a device code, and retains the session identity needed for subsequent status/cancel requests. Normal account projections are credential-negative.
 
 ```sh
 python3 -m unittest tests/scripts/test_account_login_architecture.py
 cargo +stable test -p decodex-protocol account_login
 cargo +stable test -p decodex-runtime account_login
+cargo +stable test -p decodex-client --bin decodex-client accounts::login
 ```
 
 Keep authorization URLs, device codes, tokens and raw auth documents out of durable examples. Use [Account lifecycle](account-lifecycle-authority.md) for refresh and Route, and [Runtime architecture](../architecture/runtime-architecture.md) for process ownership.

@@ -3,61 +3,28 @@ type: Reference
 title: "Account routing and recovery"
 description: "Service-owned account routing, usage credits, quota recovery, and account display in Settings and Menu Bar."
 tags: [decodex, accounts, operations, presentation]
+verified:
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
-  - id: openwiki-source-ea5c495b3334e74cf07d3c18
-    resource: repo://apps/decodex-gpui/native/Sources/DecodexNative/MenuCardMaterialView.swift
-  - id: openwiki-source-fecafeb22abda7dad3877372
-    resource: repo://apps/decodex-gpui/src/account_feedback.rs
-  - id: openwiki-source-3731a3f9aaef59e0a19b9956
-    resource: repo://apps/decodex-gpui/src/account_profile.rs
-  - id: openwiki-source-908a5db3d10ae203eae98753
-    resource: repo://apps/decodex-gpui/src/account_profile/observation.rs
-  - id: openwiki-source-acf49c93c3e80379f0023c71
-    resource: repo://apps/decodex-gpui/src/accounts.rs
-  - id: openwiki-source-5da2f5dd568514f1f464d177
-    resource: repo://apps/decodex-gpui/src/agent_surface.rs
-  - id: openwiki-source-5d032c6be684964aa2c401fa
-    resource: repo://apps/decodex-gpui/src/agent_workspace.rs
-  - id: openwiki-source-c1d5f763b821a11957a8c33b
-    resource: repo://apps/decodex-gpui/src/client_lifecycle.rs
-  - id: openwiki-source-f250864583b1a67d7955dbad
-    resource: repo://apps/decodex-gpui/src/menubar_controller.rs
-  - id: openwiki-source-e35edd5b1333ca6cac9d3365
-    resource: repo://apps/decodex-gpui/src/menubar_panel.rs
-  - id: openwiki-source-80ec6f0056f9ccae9d3c912e
-    resource: repo://apps/decodex-gpui/src/menubar_panel/account.rs
-  - id: openwiki-source-82e058ba45a135505b66cd12
-    resource: repo://apps/decodex-gpui/src/menubar_panel/controls.rs
-  - id: openwiki-source-494b57dc3d8d67907c8bc8c2
-    resource: repo://apps/decodex-gpui/src/menubar_panel/notice.rs
-  - id: openwiki-source-e2dbe9d7ac8f3e9f641dacbd
-    resource: repo://apps/decodex-gpui/src/menubar_panel/overview.rs
-  - id: openwiki-source-e562da3de3c1f2b6b787d166
-    resource: repo://apps/decodex-gpui/src/menubar_panel/rows.rs
-  - id: openwiki-source-d2fc486088ddfaa75d0aaece
-    resource: repo://apps/decodex-gpui/src/menubar_panel/usage_chart.rs
-  - id: openwiki-source-9d711254570d577c97c88bbf
-    resource: repo://apps/decodex-gpui/src/quota_meter.rs
-  - id: openwiki-source-a16804a567889414868e5d67
-    resource: repo://apps/decodex-gpui/src/settings_surface.rs
-  - id: openwiki-source-2dfc8cb7dbdb75c07469c4c3
-    resource: repo://apps/decodex-gpui/src/shell_account_activity.rs
-  - id: openwiki-source-6d95774294f027cf4ca31b69
-    resource: repo://apps/decodex-gpui/src/shell_menubar_accounts.rs
-  - id: openwiki-source-4b6e253ef76717138b4dd66e
-    resource: repo://apps/decodex-gpui/src/shell_reset_cards.rs
-  - id: openwiki-source-1291f5243fa6c9cb52149bda
-    resource: repo://apps/decodex-gpui/src/shell.rs
-  - id: openwiki-source-09b3beef4edae7dd8ae45261
-    resource: repo://apps/decodex-gpui/src/status_item_host.rs
-  - id: openwiki-source-fe671b38d0336d4630edcd46
-    resource: repo://apps/decodex-gpui/src/ui_disclosure.rs
-  - id: openwiki-source-1b1f8653954117c3fd5fc77c
-    resource: repo://apps/decodex-gpui/src/ui_palette.rs
+  - id: openwiki-source-660e888c9c52a31c6c8dcd72
+    resource: repo://apps/decodex-client/src/accounts.rs
+  - id: openwiki-source-468a746529736fa47323a49d
+    resource: repo://apps/decodex-client/src/accounts/activity.rs
+  - id: openwiki-source-9b3f5b35f07158742ee02291
+    resource: repo://apps/decodex-client/src/accounts/service.rs
+  - id: openwiki-source-10d75baaa70fb73da48a3517
+    resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-11b45efed81072ca9b970974
+    resource: repo://apps/decodex-client/src/menu.rs
+  - id: openwiki-source-c30500a5d892c38cf45a897b
+    resource: repo://apps/decodex-client/src/menu/activity.rs
+  - id: openwiki-source-3b9c0cb292d18736307c4d76
+    resource: repo://apps/decodex-client/src/service/actor.rs
   - id: openwiki-source-2ef958201f21653cb495a5a4
     resource: repo://crates/decodex-codex/src/account_api_banner.rs
   - id: openwiki-source-07160a5020b6489730edb024
@@ -84,8 +51,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-8f628f6d964746bdfc702cb3
     resource: repo://crates/decodex-runtime/src/account_observation/recovery_actions.rs
-  - id: openwiki-source-57928e4d9e699a0f6a5fd722
-    resource: repo://crates/decodex-runtime/src/account_profile.rs
   - id: openwiki-source-f4724776aade804ebf838e2e
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-6834db450bf046fc2280bad7
@@ -94,8 +59,6 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service/personal_access_token.rs
   - id: openwiki-source-ff8abff5a675874c627f1969
     resource: repo://crates/decodex-runtime/src/account_service/tests/plan_scope.rs
-  - id: openwiki-source-c75093d19a3bc72db5836102
-    resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-e32adebfd6d3bf27dc186bad
     resource: repo://crates/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-a09c082db4ad1473c4d1e557
@@ -108,12 +71,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-  - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
-    resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-17T04:37:25.875Z" }
-verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-20T03:00:36.006Z
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Account routing and recovery
@@ -174,23 +132,23 @@ While Accounts is open in Settings or Menu Bar, the desktop waits for the servic
 
 The same row includes the approximate US dollar usage value in parentheses. A row can read `Credits 123 (≈ $4.93)`. The estimate uses the full reported balance at $0.04 per credit, based on the paired Codex Standard token rates. The account’s checkout shows the purchase price for its plan and currency. [Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates) [Buying usage credits](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
 
-If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Select **Open Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
+If Decodex cannot restore the native Agent connection because of account quota, it distinguishes a confirmed usage limit from usage limits it could not verify. Open **Settings > Accounts** to check the account. A workspace that already has a confirmed snapshot stays available for reading, and sending pauses. At cold startup, Decodex waits for native archive confirmation before it displays the saved history. The draft stays saved as the service retries the connection. Other connection failures on the opening screen offer **Open Diagnostics**.
 
 The public local socket regression checks that a cold workspace with unverified quota returns the account recovery response without an Agent client or a process binding.
 
 ## Account rows and details
 
-The macOS status item opens an independent GPUI window on the desktop app’s main event loop. Rust owns the account rows, actions and keyboard focus. Swift supplies the native Thin Material and Liquid Glass card backgrounds. The menu and Settings share the same Rust account controller, login session and reset-card operations. Opening the menu refreshes account details as needed. Closing it clears displayed email addresses. The menu retains the existing email visibility preference for its next opening. Registering the status item does not load the Swift library. Opening the account panel requests the native card style.
+The macOS status item opens an NSH popup in the desktop process. Settings and Menu Bar use the same account controller, sign-in sessions, quota meters and Reset Card operations. Account cards use the selected native material.
 
 If Decodex is still reading the account list during startup, the first click waits for up to 350 ms. Click the status item again to cancel the opening. A ready list opens immediately. If the read takes longer, the panel shows a loading state. The unavailable message indicates a failed read or connection. When Menu Bar is enabled, a background read prepares the current sign-in highlight for the first opening.
 
-Before the native menu opens, Decodex measures the cards, positions the hidden panel and redraws GPUI with the actual viewport. Cards that fit are visible on the first frame. If the list is taller than the available space, scroll the account list to reach the remaining cards.
+The popup uses the visible display area below the status item. The toolbar stays available when you scroll a long account list.
 
 Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
-Each account has independent expanded state. Opening one account does not close another. Details contain the saved activity metrics, usage graph and Reset Cards. Settings uses the shared 200 ms disclosure animation for expansion and collapse. Each moving frame measures current content before placing the next account and clips the visible area. It does not reuse a previous frame's content height. Already open details use their full height on first entry. Do not add a second Reset Cards disclosure or duplicate logout control. The GPUI account hover covers the row.
+Each account has independent expanded state. Opening one account does not close another. Details include the saved activity metrics, usage graph and Reset Cards when available.
 
-GPUI places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
+The client places the compact divided list in one shared Settings panel. The header uses a primary Add account action. Each summary aligns the account identity with its controls. The short `5h` and `7d` quota meters appear below the summary, with a **Credits** row when the provider reports a positive balance. Labels, percentages and local reset timestamps retain stable columns. A not-applicable window has no row, matching Menu Bar. Unknown usage retains its row with a placeholder; it does not become a fake zero-percent value. Both views show the local reset date and time and pad single-digit calendar days with a digit-width space. On macOS, Foundation supplies the system hour-cycle preference, locale and time zone for quota reset and Reset Card expiry labels. Quoted locale words stay literal. This changes presentation only; it does not change the native reset instant or quota evidence.
 
 Settings and Menu Bar share the usage chart’s blue-gray for affirmative account controls and healthy quota meters. Both views use the same color for their usage charts. Warning and critical quota states retain their own colors.
 
@@ -198,27 +156,27 @@ During sign-in, the toolbar shows **Cancel**. When a link or device code becomes
 
 The **Sign in again** control shows a person with a plus sign. **Switch Codex to this account** uses opposing arrows in every state. The current account shows blue-gray arrows on a highlighted background. When a switch is pending, its target gets a lighter background and the current account keeps its highlight. The stronger highlight moves when the service confirms the new sign-in. A missing command response releases the command lock at its deadline. The desktop checks the service for the pending request and current sign-in.
 
-A temporary command lock pauses related account actions. Available controls, reorder handles and Reset Card chips keep their ordinary appearance during the lock. Menu Bar applies press feedback to the selected control and refreshes its owning view.
+A temporary command lock pauses related account actions. Wait for the server result before starting another change.
 
 Expanded activity in Settings uses a two-column grid of labels and values. Total tokens, Daily peak, Streak and Longest task remain separate metrics. Streak combines the current and best values. Labels use muted text. Values use the primary text color and tabular figures at the same text size. The daily chart uses a subdued accent, and Reset cards has its own divided area. Missing metrics stay absent. Activity remains bound to the current account revision.
 
-When Menu Bar is enabled, Decodex starts preparing the overview in the background after the service connects and the account list is ready. It reads saved account profiles with email addresses hidden.
+When Menu Bar is enabled, Decodex prepares the overview after the service connects. It reads saved account profiles with email addresses hidden by default.
 
 The overview adds the daily token counts from the latest readable profiles in the account pool. A ready total appears on the first frame of the menu. If the initial reads are still in progress, the total can appear the next time the menu opens, so the account rows stay in place as those reads finish. Once the total appears, the overview keeps it visible while usage reloads for the same profile and account pool. A different profile or account pool requires a new total. Open an account to see its own usage. Each chart covers the 36 calendar days through its latest record. A short mark indicates a day with zero or missing usage. Hover over a bar to see its date and exact token count. A profile without daily records has no chart.
 
-Run `cargo +stable test --locked -p decodex-gpui --bin decodex-gpui shell::menubar_panel::` to check the Rust menu. The chart test inspects the bars that GPUI painted in both locations. It also checks the header geometry when data arrives after the menu opens and on the first frame after reopening. The menu tests check that the overview stays in place while the same pool reloads, clears when the pool changes, and keeps the individual chart scales and sparse days.
+Run `cargo +stable test --locked -p decodex-client --bin decodex-client menu::`. Verify popup sizing, placement on each display, sparse usage days and changes to the account pool. Check first opening and reopening with the native status item.
 
 ## Saved activity status
 
 On the first read, the daemon can report that the account observation is pending. The desktop uses any readable saved activity while it waits. A visible account with a pending result is eligible for another cache read after two seconds. The daemon schedules the provider request. Account activity warnings appear when an observation reports a failure.
 
-Cached activity remains readable after refresh fails. GPUI shows shared inline feedback beside the affected account, with a severity icon and readable explanation. Menu Bar shows a compact feedback icon. Select it to read the explanation. Clicking outside closes the explanation without clearing the underlying warning.
+Cached activity remains readable after refresh fails. Settings and Menu Bar show the account warning with the affected account.
 
-This pattern also covers account availability, lifecycle warnings and a sign-in switch that needs review. Settings places the explanation with the affected account. Menu Bar keeps it in the compact feedback control. Native usage diagnostics appear in the account explanation. A loading indicator can remain while Decodex reads the activity. Sign-in, removal and the shared Codex switch each have their own controls.
+A switch that needs review shows the available action. Check the current Codex sign-in before confirming replacement.
 
 The explanation does not change authentication authority. A rejected or ambiguous refresh, unauthorized access, or rejection after refresh requires another login. A busy or temporarily unavailable credential does not by itself establish that the user must log in again. The native row's existing login-recovery state also controls its warning and action group.
 
-For presentation validation, run the GPUI menu, account controller and account disclosure tests. Check a normal account, an unavailable quota window, a cached provider failure, and a rejected refresh. Inspect the signed app to verify account layout, GPUI inline explanations, menu feedback dismissal, first-click focus and independent expanded accounts.
+Check the signed app with a normal account, an unavailable quota window, a cached provider failure and a rejected refresh. Verify disclosure, first-click focus, sign-in feedback and the controls at minimum width.
 
 ## Retired provider recovery recording
 

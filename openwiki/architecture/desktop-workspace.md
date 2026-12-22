@@ -4,8 +4,8 @@ title: "Desktop workspace and native glass"
 description: "NSH presentation, macOS layout, panel motion, and parity checks for the Decodex desktop."
 tags: [decodex, architecture, desktop, presentation]
 verified:
-  - by: openwiki/0.10.1
-    at: 2026-12-21T23:58:51.673Z
+  - by: openwiki/0.11.0
+    at: 2026-12-22T02:12:50.580Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -13,16 +13,20 @@ sources:
     resource: repo://apps/decodex-cli/tests/signal_shutdown.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
-  - id: openwiki-source-3116b26d06b5bb98e4445960
-    resource: repo://apps/decodex-client/examples/workspace/steps.rs
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
+  - id: openwiki-source-02d3ae9f81df3d07c13f659c
+    resource: repo://apps/decodex-client/src/composer/creation_defaults.rs
+  - id: openwiki-source-85bda217d74cf8d41aad24cc
+    resource: repo://apps/decodex-client/src/composer/options.rs
   - id: openwiki-source-a90e716cf31a48de270bbf04
     resource: repo://apps/decodex-client/src/composer/typeahead.rs
+  - id: openwiki-source-089416ff3a3d14ee079fa032
+    resource: repo://apps/decodex-client/src/drafts.rs
   - id: openwiki-source-82eabf80f5f4afad5a926220
     resource: repo://apps/decodex-client/src/main.rs
   - id: openwiki-source-11b45efed81072ca9b970974
@@ -31,6 +35,8 @@ sources:
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
     resource: repo://apps/decodex-client/src/settings.rs
+  - id: openwiki-source-db677a1a49d79aa582cd4f1f
+    resource: repo://apps/decodex-client/src/settings/agents.rs
   - id: openwiki-source-a1a8ee0986fb229c02750b56
     resource: repo://apps/decodex-client/src/settings/appearance.rs
   - id: openwiki-source-5943824c572191e1173db2d0
@@ -61,12 +67,20 @@ sources:
     resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
     resource: repo://apps/decodex-client/src/work/evidence.rs
-  - id: openwiki-source-2c3d8796cca8357bf6d0be34
-    resource: repo://apps/decodex-client/src/work/exchanges.rs
+  - id: openwiki-source-28aeae6362f62ed0a6720dbe
+    resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-8811e47b715d35f9ee4cea9d
+    resource: repo://apps/decodex-client/src/work/inputs.rs
+  - id: openwiki-source-4901f461c0c4082c91c7cb5b
+    resource: repo://apps/decodex-client/src/work/keep.rs
   - id: openwiki-source-9ae6e89df547eb5a4aad9f27
     resource: repo://apps/decodex-client/src/work/list.rs
-  - id: openwiki-source-69ba46c538946493545e3d8e
-    resource: repo://apps/decodex-client/src/work/relations.rs
+  - id: openwiki-source-9d80d5aa12f2762d95b52f59
+    resource: repo://apps/decodex-client/src/work/relations/camera.rs
+  - id: openwiki-source-966c6f45ebfd665507e5d3e7
+    resource: repo://apps/decodex-client/src/work/relations/links.rs
+  - id: openwiki-source-ff8a789414eb0a20a4031ce6
+    resource: repo://apps/decodex-client/src/work/relations/scene.rs
   - id: openwiki-source-d569fad38b6d7da93f10dc87
     resource: repo://apps/decodex-client/src/workspace.rs
   - id: openwiki-source-c6e0e4cd68ea12207ac54b8a
@@ -81,7 +95,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-21T23:58:51.673Z" }
+generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 ---
 
 # Desktop workspace and native glass
@@ -92,7 +106,7 @@ The macOS client uses the Rust NSH API and its AppKit backend. One application o
 
 Use Assistant for personal work. Search, Assistant and Automations stay above the scrolling directory. Pinned, Projects and Chats share that directory. Codex conversations and Archived stay below it. Conversation tabs belong to the selected chat.
 
-The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. The bottom Dock can show dependencies below the current conversation. Inspecting another node in the Dock does not redirect the composer. See [Agent coordination](chief-coordination.md).
+The right Collaboration panel shows requests and exchanges. Open the owning conversation to reply. Command-J toggles the Dock. Use the Agent graph to inspect a relationship and the exchange records behind it. Zoom around a point or fit the graph to the available viewport. Inspecting a node keeps the current composer in place. See [Agent coordination](chief-coordination.md).
 
 ## Material and focus ownership
 
@@ -106,7 +120,7 @@ The main window has a minimum size of 480 by 360 points. Reserve a 40-point rail
 
 Center the reading column and composer on the window. Clamp them to the available pane with 16-point side insets. The maximum content width is 880 points. In a 1280-point window with 240-point navigation and no inspector, the column starts at 272. With a compact rail it starts at 200. The Dock must leave room for the measured input and pending requests.
 
-The Work page and the command palette use the same service query. A search can locate an outcome beyond the current page. Select the outcome to load its evidence. Keep the Agent graph in the Dock independent of this list.
+The Work page and command palette use the same service query. A search can locate an outcome beyond the current page. Select an outcome to load its evidence. Use its input diagram to review required inputs and references. The Agent graph shows execution relationships separately. To keep a result from a chat, choose **Save last response as Work** and check the goal and completion criteria before saving. See [Review and reuse Work](../workflows/work-review-and-reuse.md).
 
 ## Retained presentation and drafts
 
@@ -116,7 +130,11 @@ Use the Smooth scrolling setting in Appearance to animate mouse wheel steps. NSH
 
 Use the timeline for live output and saved history. Reveal new output progressively. Expand a tool at its measured height and keep its header in place. Finish the process disclosure and metrics transition together. Do not animate old messages as new output.
 
+Choose a local Markdown or text link to read it above the conversation. The reader accepts UTF-8 text up to 2 MiB. Select text to copy it. If the file is missing, restore it and choose **Try again**. Escape returns to the conversation. See [Open a local file](conversation-presentation.md#open-a-local-file).
+
 Keep the draft with its originating conversation or project. When a search shortcut fires, route typing to the new search field. If the native editor still has focus during the transition, use its original selection to separate the search text from the draft. Do not save the search text as a draft. Check a selection next to an emoji, an empty draft and immediate typing after Command-K or Command-F.
+
+Choose **Settings → Agents → New conversations → Permissions** to change the starting permission for a blank chat or an idle Assistant with no native thread. The shield reflects the new setting immediately. A choice in the composer belongs to that draft, even before you type. The hint identifies it as a draft choice. Changing the default leaves that choice and active native conversations intact.
 
 ## Menu focus and account motion
 
@@ -130,4 +148,4 @@ Service behavior still applies to desktop actions. An idle, exactly bound conver
 
 ## Verification
 
-Run the client tests and the [packaging checks](../quickstart.md#build-and-evidence). The temporary workspace example supplies saved and running chats without a real login. Use its `--steps` option to compare activity during a turn and after reload. Use matching window bounds, appearance, display scale, focus and content for comparison. Check compact, pinned and floating states, a direction change during motion, a growing draft, a search during editing, Settings dismissal and a narrow window. Inspect moving edges in a recording as well as the final frame. This procedure does not certify live Codex, audio or complete visual parity.
+Run the client tests and the [packaging checks](../quickstart.md#build-and-evidence). The temporary workspace example supplies saved and running chats without a real login. Use its `--steps` option to compare activity during a turn and after reload. Use `--reports` for document reading and `--team --exchanges` for multiple records on one relationship. Use matching window bounds, appearance, display scale, focus and content for comparison. Check compact, pinned and floating states, a direction change during motion, a growing draft, a search during editing, Settings dismissal and a narrow window. Inspect moving edges in a recording as well as the final frame. This procedure does not certify live Codex, audio or complete visual parity.

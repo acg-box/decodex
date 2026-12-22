@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7a5bae5e28b53ab8750de315ba922dcfa2405fa7f9949efb6a514668522acfea",
+  "pageVersion": "sha256:1f937afc348f767f1ad019c38398335085f0efd23fccae31b854e5ee80f7a3e2",
   "claims": [
     {
       "id": "claim_0cb251fa04a54e8d8923b6e334a500f9",
@@ -45,18 +45,28 @@
       "statement": "The current SQLite schema defines quota activation state and startup verifies that exact schema without an upgrade ledger.",
       "evidence": [
         {
-          "resource": "repo://database/schema.sql",
-          "version": "repo-file-v1:sha256:927274701973950d5c01ad9e9c78a6047f014f695ec37ee469d5a5bd3bedb6df"
+          "resource": "repo://database/schema.sql#L113-L125",
+          "version": "repo-lines-v1:sha256:f1b5a47d45fcf3f99b53472964a8206b742c83c0f7ed72dd81ae38a4e22e7cf6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3Y2ZhMDdhNmFhNWQ4YTFkOTA2NjRkNmZjZGZjZDY3NjNmMjQ0Y2ZiYWJiYWIwN2M5ZDAxMWYxMzk2NDg0YTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkM2FkNGY0OTk4ZDQ2OWQ1ZTVkZTliOGUzNjE1ZTdhYTI1ZjIzMmUzNTQ1OTlkOTI0M2Q3NDRiYTU2MzQzMjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxYjE4YjhlNjEyMDNmOTFhYzZhODM5MzA5YTE3ZTA2YWU2MTUzMDg2MWY4NTlkYjhhZjU3YTU4ZGM4NWIyOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwODhiYzM4YTRjODI2YjQwZDkyNzYwYjExNTAyNTNiMzM5ZDJlMTQ3Y2ZlNTg3MWU2NzNmZWYxZTRhMThiZWIifQ"
         },
         {
-          "resource": "repo://database/src/schema.rs",
-          "version": "repo-file-v1:sha256:ce83cc1921b83f455f223bac424b59507df5b70f228d93587d8c48bfa12b4ef1"
+          "resource": "repo://database/src/schema.rs#L7-L84",
+          "version": "repo-lines-v1:sha256:e4b62a59632ba5299956fe8f3ee717c2bd85b9de134ff4ba7ad0e3c2bdf46dfa:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNkZmJjYzUzZmJhM2RkYjJjMzM3OTBhZmNmOGRiZTFmZWI4MDAxMTczOWYzNTI2ZGFiN2FjN2JkZjNhOGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYjVmYmNhZTE3MjYwM2E5YTk0ZWRmZDRmOTNhNDlmNzM4NWJlNjU5YjBiNmY1MDc5ZjIyYmE4Y2QxZTYyNDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwMWE4NGM5NzRiMTAzZWJlMTdkMzRlNmI4MzFmMThhOGNiNDIzODllZGYxMWE3MjQwNDMxZDViYTI2NDIwMjUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_765f60b83a7a4a11b1f0a09d2aa664a8",
+      "statement": "Settings > Accounts exposes the Auto-activate weekly quota control.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/accounts.rs#L443-L472",
+          "version": "repo-lines-v1:sha256:fae14674ef733d909364169ebe5f58814fcaee2734e754d5b4e86ef72413e886:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMjVmYjQ0N2I5NjAwNmZlMmQ5ZTcxNTg0NTFjODhhNjE4NDI5MDU2NThkYzQ3YjYxZmJjNDJiNmI2YmVmN2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OGIwZDc4NjQyMTIwOWNjYzA5YmQwMjU1YjM1MDZiNWU4MjNkZDIzN2MyYWZlN2M2MTdhNjMxODFhZDAwOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMmU5Mzg3NTlkY2E5NDAwODA0Mjg1NTdiNWQyOWViNDZiOWViZGI1MTc1NjI3NzRjMjNhYTUyMjlkMzczYzcifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.10.1",
-    "at": "2026-12-20T03:00:36.006Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-22T02:12:50.580Z"
   }
 }
