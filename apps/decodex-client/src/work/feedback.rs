@@ -64,7 +64,11 @@ fn preference(client: Client, value: String) -> View {
 		.child(note("Saved for this result only. Paste it into a future request to reuse it."))
 }
 
-fn outcome(client: Client, entry: &WorkFeedback, original: Option<&ReviewPoint>) -> View {
+pub(super) fn outcome(
+	client: Client,
+	entry: &WorkFeedback,
+	original: Option<&ReviewPoint>,
+) -> View {
 	let label = match entry.feedback {
 		FeedbackKind::Outcome { comparison, .. } => verdict(comparison),
 		FeedbackKind::Correction => "Factual correction",

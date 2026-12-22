@@ -5,7 +5,8 @@ use super::{
 };
 use nsh_base::MenuButtonItem;
 use nsh_core::prelude::{
-	Element, FluentBuilder, ParentElement, Signal, Styled, View, dynamic, px, signal, view, when,
+	Element, FluentBuilder, ParentElement, Signal, Styled, View, computed, dynamic, px, signal,
+	view, when,
 };
 use time::{Date, format_description::well_known::Iso8601};
 
@@ -184,6 +185,12 @@ fn observation(
 	let source = signal(String::new());
 	let choice = signal(None::<Kind>);
 	let comparison = review.is_some();
+	let selected = computed(move || match choice.get()? {
+		Kind::Correction => Some(FeedbackKind::Correction),
+		Kind::Preference => Some(FeedbackKind::Preference),
+		Kind::Outcome(comparison) =>
+			Some(FeedbackKind::Outcome { review_id: review.clone()?, comparison }),
+	});
 	let invalid_date = move || date.with(|s| !calendar(s.trim()) || s.trim() > day.as_str());
 	let error = invalid_date.clone();
 	let needs_source = move || choice.get().is_some_and(Kind::needs_source);
@@ -191,7 +198,7 @@ fn observation(
 		move || finding.with(|s| s.trim().len() > 16_384) || source.with(|s| s.trim().len() > 4096);
 	let blocked = move || {
 		client.busy.get()
-			|| choice.get().is_none()
+			|| selected.get().is_none()
 			|| invalid_date()
 			|| invalid(finding)
 			|| too_long()
@@ -203,15 +210,7 @@ fn observation(
 		if blocked() {
 			return;
 		}
-		let feedback = match choice.get_untracked() {
-			Some(Kind::Correction) => FeedbackKind::Correction,
-			Some(Kind::Preference) => FeedbackKind::Preference,
-			Some(Kind::Outcome(comparison)) => {
-				let Some(review_id) = review.clone() else { return };
-				FeedbackKind::Outcome { review_id, comparison }
-			},
-			None => return,
-		};
+		let Some(feedback) = selected.get_untracked() else { return };
 		let source = source.get_untracked().trim().to_owned();
 		target.submit(
 			client,
@@ -251,7 +250,9 @@ fn observation(
 		.child(search("Source or reference", source))
 		.child(when(too_long, || note("Limit the finding to 16 KiB and the source to 4 KiB.")))
 		.child(dynamic(move || {
-			note(if choice.get() == Some(Kind::Preference) {
+			note(if selected.get().as_ref().is_some_and(FeedbackKind::requires_input_review) {
+                "Work that relies on this result will need a new input check. Completed Work stays complete. You and the Work owner can read the feedback."
+            } else if choice.get() == Some(Kind::Preference) {
 				"This saves a note for you and the Work owner. It does not change future instructions."
 			} else {
 				"This keeps the original delivery unchanged. You and the Work owner can read the feedback."

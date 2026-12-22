@@ -1204,16 +1204,21 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId, mut source:
 	let detail = client.work_detail(id.clone()).await.expect("pending input");
 	assert_eq!(detail.links[0].state, InputState::Review);
 	assert!(detail.input_gates[0].check_id.is_none());
-	let command = manage(WorkCommand::CheckInput {
-		work_id: "review-trip".into(),
-		link_id: "needs-source".into(),
-		expected_requirements: "r1".into(),
-		expected_input_requirements: "r1".into(),
-		evidence: InputEvidence::Result { id: "check-source".into() },
-		assessment: "I checked the original trip source.".into(),
-	});
-	accepted(client, command.clone(), "use-source").await;
-	accepted(client, command, "use-source").await;
+	let command = |feedback_id: Option<&str>| {
+		manage(WorkCommand::CheckInput {
+			work_id: "review-trip".into(),
+			link_id: "needs-source".into(),
+			expected_requirements: "r1".into(),
+			expected_input_requirements: "r1".into(),
+			evidence: InputEvidence::Result {
+				id: "check-source".into(),
+				feedback_id: feedback_id.map(str::to_owned),
+			},
+			assessment: "I checked the original trip source.".into(),
+		})
+	};
+	accepted(client, command(None), "use-source").await;
+	accepted(client, command(None), "use-source").await;
 	let detail = client.work_detail(id.clone()).await.expect("checked input");
 	assert_eq!(detail.input_checks.len(), 1);
 	assert_eq!(detail.links[0].state, InputState::Checked);
@@ -1229,9 +1234,45 @@ async fn qualify_input_check(client: &AgentClient, agent: &EntityId, mut source:
 		AgentCommandResponse::Rejected { .. }
 	));
 	accepted(client, finish("review-trip", vec![check.clone()]), "accept-trip").await;
-	let detail = client.work_detail(id).await.expect("accepted outcome");
+	let detail = client.work_detail(id.clone()).await.expect("accepted outcome");
 	assert_eq!(detail.works[0].state, WorkState::Completed);
-	assert_eq!(detail.acceptances[0].assessment.input_check_ids, vec![check]);
+	assert_eq!(detail.acceptances[0].assessment.input_check_ids, vec![check.clone()]);
+	use decodex_core::work::{FeedbackKind, WorkFeedback};
+	let correction = WorkFeedback {
+		id: "new-timetable".into(),
+		work_id: "check-source".into(),
+		requirements_id: "r1".into(),
+		result_id: "check-source".into(),
+		observed_on: "2024-07-10".into(),
+		finding: "The last departure is at 18:00.".into(),
+		source: Some("Revised timetable".into()),
+		feedback: FeedbackKind::Correction,
+	};
+	accepted(
+		client,
+		manage(WorkCommand::RecordFeedback { entry: correction }),
+		"correct-timetable",
+	)
+	.await;
+	let pending = client.work_detail(id.clone()).await.expect("corrected input");
+	assert_eq!(pending.links[0].state, InputState::Review);
+	assert_eq!(pending.links[0].changed_feedback_id.as_deref(), Some("new-timetable"));
+	assert_eq!(pending.acceptances, detail.acceptances);
+	assert!(matches!(
+		client
+			.execute(command(None), IdempotencyKey::new("old-timetable").expect("test key"))
+			.await
+			.expect("unchecked correction"),
+		AgentCommandResponse::Rejected { .. }
+	));
+	accepted(client, command(Some("new-timetable")), "recheck-source").await;
+	let updated = client.work_detail(id).await.expect("confirmed correction");
+	assert_eq!(updated.works[0].state, WorkState::Completed);
+	assert_eq!(updated.acceptances, detail.acceptances);
+	assert_eq!(updated.links[0].state, InputState::Checked);
+	assert_eq!(updated.input_checks.len(), 2);
+	assert_ne!(updated.input_checks[0].id, check);
+	assert_eq!(updated.input_checks[1].id, check);
 }
 
 async fn qualify_prompt_selection(

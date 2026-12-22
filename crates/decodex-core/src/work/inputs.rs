@@ -9,6 +9,9 @@ pub enum InputEvidence {
 	Result {
 		/// Exact Result identity.
 		id: String,
+		/// The latest correction or missed expectation visible at confirmation.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		feedback_id: Option<String>,
 	},
 	/// A recorded user decision. The user can apply it before the upstream Work finishes.
 	Decision {
@@ -49,6 +52,9 @@ pub struct WorkLink {
 	pub related_requirements_id: String,
 	/// Status of the input for the consumer.
 	pub state: InputState,
+	/// A correction or missed expectation recorded since the last check.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub changed_feedback_id: Option<String>,
 }
 
 /// Immutable reason for using a particular upstream Result or answer.

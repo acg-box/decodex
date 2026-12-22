@@ -1,7 +1,7 @@
 use super::*;
 use decodex_core::work::{Comparison, FeedbackKind, ReviewPoint, WorkFeedback};
 
-async fn delivered() -> (TempDir, SqliteStore) {
+pub(super) async fn delivered() -> (TempDir, SqliteStore) {
 	let (home, store) = persistent_store();
 	agents(&store).await;
 	apply(&store, "sage", "create", WorkCommand::Create { work: work("venue", "sage") }).await;
@@ -27,7 +27,7 @@ async fn delivered() -> (TempDir, SqliteStore) {
 	.await;
 	(home, store)
 }
-fn point(id: &str, on: &str) -> ReviewPoint {
+pub(super) fn point(id: &str, on: &str) -> ReviewPoint {
 	ReviewPoint {
 		id: id.into(),
 		work_id: "venue".into(),
@@ -37,10 +37,10 @@ fn point(id: &str, on: &str) -> ReviewPoint {
 		expected: "At least 20% growth in subscriptions in the same quarter.".into(),
 	}
 }
-fn check(id: &str, verdict: Comparison) -> FeedbackKind {
+pub(super) fn check(id: &str, verdict: Comparison) -> FeedbackKind {
 	FeedbackKind::Outcome { review_id: id.into(), comparison: verdict }
 }
-fn finding(id: &str, kind: FeedbackKind) -> WorkFeedback {
+pub(super) fn finding(id: &str, kind: FeedbackKind) -> WorkFeedback {
 	WorkFeedback {
 		id: id.into(),
 		work_id: "venue".into(),

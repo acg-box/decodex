@@ -120,9 +120,9 @@ fn record(c: &Connection, actor: &str, entry: WorkFeedback) -> Result<(), StoreE
 		None
 	};
 	c.execute(
-        "INSERT INTO work_feedback(id,work_id,requirements_id,result_id,review_id,record_json,recorded_at_micros)
-         VALUES(?1,?2,?3,?4,?5,?6,?7)",
-        params![entry.id,entry.work_id,entry.requirements_id,entry.result_id,review,encode(&entry)?,crate::unix_micros()?])
+        "INSERT INTO work_feedback(id,work_id,requirements_id,result_id,review_id,record_json,recorded_at_micros,requires_review)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![entry.id,entry.work_id,entry.requirements_id,entry.result_id,review,encode(&entry)?,crate::unix_micros()?,entry.feedback.requires_input_review()])
         .map_err(error::sqlite_error)?;
 	Ok(())
 }
@@ -164,13 +164,18 @@ pub(super) fn read(
 		.collect::<Result<_, _>>()
 		.map_err(error::sqlite_error)?;
 	overview::cap(&mut p.review_points, &mut p.has_more);
-	p.feedback = super::json_rows(
-		c,
-		"SELECT f.record_json FROM work_feedback f JOIN works w ON w.id=f.work_id
+	// Reserve space for the latest negative finding per current result before
+	// applying the history limit. Then restore receipt order for the timeline.
+	let mut entries:Vec<(i64,WorkFeedback)> = super::json_rows(
+        c,
+        "SELECT json_array(f.rowid,json(f.record_json)) FROM work_feedback f JOIN works w ON w.id=f.work_id
+         LEFT JOIN current_result_reviews n ON n.id=f.id AND n.requirements_id=w.requirements_id
          WHERE f.work_id IN(SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
-         ORDER BY f.rowid DESC LIMIT ?3",
-		bindings,
-	)?;
-	overview::cap(&mut p.feedback, &mut p.has_more);
+         ORDER BY n.id IS NOT NULL DESC,f.rowid DESC LIMIT ?3",
+        bindings,
+    )?;
+	overview::cap(&mut entries, &mut p.has_more);
+	entries.sort_unstable_by_key(|(sequence, _)| std::cmp::Reverse(*sequence));
+	p.feedback = entries.into_iter().map(|(_, entry)| entry).collect();
 	Ok(())
 }

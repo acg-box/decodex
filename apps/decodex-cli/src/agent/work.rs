@@ -84,6 +84,9 @@ fn detail(p: &WorkPortfolio) -> String {
 			link.state,
 			plain(&link.id)
 		);
+		if let Some(feedback_id) = &link.changed_feedback_id {
+			let _ = write!(text, "\nReview new evidence  {}", plain(feedback_id));
+		}
 	}
 	for gate in &p.input_gates {
 		let _ = write!(
@@ -149,8 +152,9 @@ fn detail(p: &WorkPortfolio) -> String {
 		};
 		let _ = write!(
 			text,
-			"\n{label}  {}\nRequirements {}  Result {}\nFinding  {}",
+			"\n{label}  {}\nFeedback {}  Requirements {}  Result {}\nFinding  {}",
 			plain(&f.observed_on),
+			plain(&f.id),
 			plain(&f.requirements_id),
 			plain(&f.result_id),
 			plain(&f.finding)

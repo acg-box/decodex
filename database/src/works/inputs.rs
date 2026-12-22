@@ -115,8 +115,8 @@ fn confirm(c: &Connection, actor: &str, command: WorkCommand) -> Result<(), Stor
 		.optional()
 		.map_err(error::sqlite_error)?
 		.ok_or_else(conflict)?;
-	let (result, decision) = match evidence {
-		InputEvidence::Result { id } => {
+	let (result, decision, feedback) = match evidence {
+		InputEvidence::Result { id, feedback_id } => {
 			let upstream = read_work(c, &source)?;
 			if upstream.state != WorkState::Completed
 				|| !upstream.assessment.is_some_and(|a| {
@@ -124,7 +124,16 @@ fn confirm(c: &Connection, actor: &str, command: WorkCommand) -> Result<(), Stor
 				}) {
 				return Err(invalid("Select an accepted result from the current requirements."));
 			}
-			(Some(id), None)
+			let current:Option<String>=c.query_row(
+                "SELECT id FROM current_result_reviews WHERE work_id=?1 AND requirements_id=?2 AND result_id=?3",
+                params![source, expected_input_requirements, id], |r| r.get(0)
+            ).optional().map_err(error::sqlite_error)?;
+			if current != feedback_id {
+				return Err(invalid(
+					"The evidence changed. Refresh the source and check it again.",
+				));
+			}
+			(Some(id), None, feedback_id)
 		},
 		InputEvidence::Decision { id } => {
 			let confirmed: bool = c
@@ -138,14 +147,14 @@ fn confirm(c: &Connection, actor: &str, command: WorkCommand) -> Result<(), Stor
 			if !confirmed {
 				return Err(invalid("Select a recorded answer from the current requirements."));
 			}
-			(None, Some(id))
+			(None, Some(id), None)
 		},
 	};
 	let now = crate::unix_micros()?;
 	c.execute(
 		"INSERT INTO work_input_checks(link_id,work_id,input_work_id,requirements_id,
-                    input_requirements_id,result_id,decision_id,assessment,checked_at_micros)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    input_requirements_id,result_id,decision_id,assessment,checked_at_micros,feedback_id)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
 		params![
 			link_id,
 			work_id,
@@ -155,7 +164,8 @@ fn confirm(c: &Connection, actor: &str, command: WorkCommand) -> Result<(), Stor
 			result,
 			decision,
 			assessment,
-			now
+			now,
+			feedback
 		],
 	)
 	.map_err(error::sqlite_error)?;
@@ -253,21 +263,22 @@ pub(super) fn read(
 	// Show incoming edges first so fan-out cannot obscure a required input.
 	p.links=super::json_rows(c,
         "WITH edges AS (
-            SELECT i.work_id,i.input_work_id AS related,i.id,i.status,0 AS downstream
+            SELECT i.work_id,i.input_work_id AS related,i.id,i.status,i.changed_feedback_id,0 AS downstream
               FROM active_work_inputs i WHERE i.work_id IN(SELECT value FROM json_each(?1))
             UNION ALL
-            SELECT i.input_work_id,i.work_id,i.id,i.status,1 AS downstream
+            SELECT i.input_work_id,i.work_id,i.id,i.status,i.changed_feedback_id,1 AS downstream
               FROM active_work_inputs i WHERE i.input_work_id IN(SELECT value FROM json_each(?1))
         )
         SELECT json_object('work_id',e.work_id,'id',e.id,'downstream',json(iif(e.downstream,'true','false')),
-            'related_work_id',w.id,'related_title',w.title,'related_requirements_id',w.requirements_id,'state',e.status)
+            'related_work_id',w.id,'related_title',w.title,'related_requirements_id',w.requirements_id,'state',e.status,'changed_feedback_id',e.changed_feedback_id)
         FROM edges e JOIN works w ON w.id=e.related
         ORDER BY e.downstream,e.status='reference',w.title,e.id LIMIT ?2",params![selected,PAGE_SIZE as i64+1])?;
 	overview::cap(&mut p.links, &mut p.has_more);
 	p.input_checks=super::json_rows(c,
         "SELECT json_object('work_id',k.work_id,'id',k.id,'link_id',k.link_id,'requirements_id',k.requirements_id,
             'input_work_id',k.input_work_id,'input_requirements_id',k.input_requirements_id,'checked_at_micros',k.checked_at_micros,
-            'evidence',json_object('kind',iif(k.result_id IS NULL,'decision','result'),'id',coalesce(k.result_id,k.decision_id)),
+            'evidence',CASE WHEN k.result_id IS NULL THEN json_object('kind','decision','id',k.decision_id)
+                          ELSE json_object('kind','result','id',k.result_id,'feedback_id',k.feedback_id) END,
             'assessment',k.assessment)
          FROM work_input_checks k LEFT JOIN active_work_inputs i ON i.id=k.link_id AND i.check_id=k.id
          WHERE k.work_id IN (SELECT value FROM json_each(?1))

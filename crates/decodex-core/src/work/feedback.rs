@@ -66,6 +66,13 @@ pub enum FeedbackKind {
 	Preference,
 }
 
+impl FeedbackKind {
+	/// Recheck only downstream choices that relied on this particular delivery.
+	pub fn requires_input_review(&self) -> bool {
+		matches!(self, Self::Correction | Self::Outcome { comparison: Comparison::Missed, .. })
+	}
+}
+
 /// New evidence about a specific delivery. Adding a note does not edit or reopen the Work.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

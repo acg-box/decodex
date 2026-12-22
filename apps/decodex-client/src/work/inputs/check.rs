@@ -2,13 +2,14 @@
 use super::{InputState, Target, WorkLink, action, actions, body, heading, note};
 use crate::{
 	Client,
-	work::{evidence, open_work, search, source},
+	work::{evidence, feedback, open_work, search, source, version},
 };
 use decodex_protocol::work::{
 	InputEvidence, WorkCommand, WorkInputCheck, WorkPortfolio, WorkState,
 };
 use nsh_core::prelude::{
-	Element, ParentElement, Signal, Styled, View, dynamic, px, resource, signal, view, when,
+	Element, ParentElement, Signal, Styled, View, computed, dynamic, px, resource, signal, view,
+	when,
 };
 
 pub(super) fn panel(
@@ -61,27 +62,22 @@ pub(super) fn panel(
 		let target = target.clone();
 		let session = source(client);
 		let related = resource(
-			move || Some((session.get()?, input.clone())),
-			|((profile, _), id), _| evidence::load(profile, id),
+			move || Some((session.get()?, input.clone(), version(client)?)),
+			|((profile, _), id, _), _| evidence::load(profile, id),
 		);
-		panel = panel.child(dynamic(move || {
-			if related.loading() {
-				return view().child(note("Reading the current evidence…"));
-			}
+		// Keep the editor mounted across updates to unrelated Work. Refresh its
+		// choices when new evidence changes the result the user is checking.
+		let visible = computed(move || {
 			if let Some(error) = related.error() {
-				return view().child(note(error));
+				return Err(error);
 			}
-			related.with(|value| {
-				let Some(p) = value else {
-					return view();
-				};
-				if p.works[0].requirements.id != link.related_requirements_id {
-					return view().child(note(
-						"The source changed. Refresh Work to review the new evidence.",
-					));
-				}
-				check(client, &target, &link, p)
-			})
+			related.with(|p| p.cloned().ok_or("Reading the current evidence…"))
+		});
+		panel = panel.child(dynamic(move || match visible.get() {
+			Err(message) => view().child(note(message)),
+			Ok(p) if p.works[0].requirements.id != link.related_requirements_id =>
+				view().child(note("The source changed. Refresh Work to review the new evidence.")),
+			Ok(p) => check(client, &target, &link, &p),
 		}));
 	}
 	panel
@@ -92,9 +88,6 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 	let mut panel = view().gap(px(6.)).child(heading("Check the input"));
 	let source = &p.works[0];
 	let mut options = Vec::new();
-	let mut add = |evidence: InputEvidence, label: String| {
-		options.push((evidence, label));
-	};
 	if source.state == WorkState::Completed
 		&& let Some(accepted) = &source.assessment
 	{
@@ -104,15 +97,35 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 			} else {
 				format!("{}\nLimits: {}", result.summary, result.limits)
 			};
-			add(InputEvidence::Result { id: result.id.clone() }, format!("Result: {summary}"));
+			let mut content =
+				view().gap(px(4.)).child(body(format!("Result: {summary}")).selectable(true));
+			let latest = p.feedback.iter().find(|f| {
+				f.requirements_id == source.requirements.id
+					&& f.result_id == result.id
+					&& f.feedback.requires_input_review()
+			});
+			if let Some(entry) = latest {
+				let original =
+					p.review_points.iter().find(|r| r.feedback_id.as_ref() == Some(&entry.id));
+				content =
+					content.child(feedback::outcome(client, entry, original.map(|r| &r.point)));
+			}
+			options.push((
+				InputEvidence::Result {
+					id: result.id.clone(),
+					feedback_id: latest.map(|f| f.id.clone()),
+				},
+				content,
+			));
 		}
 	}
 	for item in p.decisions.iter().filter(|d| d.requirements_id == source.requirements.id) {
 		if let Some(answer) = &item.answer {
-			add(
+			options.push((
 				InputEvidence::Decision { id: item.id.clone() },
-				format!("{}\nDecision: {answer}", item.question),
-			);
+				view()
+					.child(body(format!("{}\nDecision: {answer}", item.question)).selectable(true)),
+			));
 		}
 	}
 	if options.is_empty() {
@@ -121,12 +134,12 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 		));
 	}
 	let single = options.len() == 1;
-	for (evidence, label) in options {
+	for (evidence, content) in options {
 		if single {
 			chosen.set(Some(evidence));
-			panel = panel.child(body(label).selectable(true));
+			panel = panel.child(content);
 		} else {
-			panel = panel.child(option(evidence, label, chosen));
+			panel = panel.child(option(evidence, content, chosen));
 		}
 	}
 	let reason = signal(String::new());
@@ -168,8 +181,8 @@ fn check(client: Client, target: &Target, link: &WorkLink, p: &WorkPortfolio) ->
 		.child(actions().child(confirm))
 }
 
-fn option(evidence: InputEvidence, label: String, chosen: Signal<Option<InputEvidence>>) -> View {
-	view().gap(px(3.)).child(body(label).selectable(true)).child(dynamic(move || {
+fn option(evidence: InputEvidence, content: View, chosen: Signal<Option<InputEvidence>>) -> View {
+	view().gap(px(3.)).child(content).child(dynamic(move || {
 		let selected = chosen.with(|v| v.as_ref() == Some(&evidence));
 		let value = evidence.clone();
 		actions().child(

@@ -32,8 +32,11 @@ fn status(link: &WorkLink) -> &'static str {
 		(_, InputState::Reference) => "Reference",
 		(true, InputState::Checked) => "Using this input",
 		(true, InputState::Waiting) => "Waiting for this input",
+		(true, InputState::Review) if link.changed_feedback_id.is_some() =>
+			"Needs to recheck this result",
 		(true, InputState::Review) => "Needs to check this input",
 		(false, InputState::Waiting) => "Waiting for an answer or a result",
+		(false, InputState::Review) if link.changed_feedback_id.is_some() => "Check new evidence",
 		(false, InputState::Review) => "Check input",
 		(false, InputState::Checked) => "Checked",
 	}
@@ -116,7 +119,7 @@ pub(super) fn panel(
 				let related = links.clone();
 				let target = target.clone();
 				let checks = checks.clone();
-				group().child(diagram(title.clone(), links.clone(), active)).child(dynamic(
+				group().child(diagram(title.clone(), links.clone(), disclosure)).child(dynamic(
 					move || {
 						let id = active.get()?;
 						let link = related.iter().find(|l| l.id == id)?.clone();
@@ -129,7 +132,7 @@ pub(super) fn panel(
 	Some(panel)
 }
 
-fn diagram(title: String, links: Vec<WorkLink>, selection: Signal<Option<String>>) -> View {
+fn diagram(title: String, links: Vec<WorkLink>, disclosure: Disclosure) -> View {
 	let wide = signal(false);
 	view()
 		.on_layout(move |b: &Bounds<Points>| {
@@ -150,7 +153,7 @@ fn diagram(title: String, links: Vec<WorkLink>, selection: Signal<Option<String>
 				))
 			};
 			if links.iter().any(|l| !l.downstream) {
-				map = map.child(column(&links, false, selection, horizontal)).child(arrow());
+				map = map.child(column(&links, false, disclosure, horizontal)).child(arrow());
 			}
 			let center = view()
 				.min_w(px(0.))
@@ -163,18 +166,13 @@ fn diagram(title: String, links: Vec<WorkLink>, selection: Signal<Option<String>
 				.child(heading(&title));
 			map = map.child(center);
 			if links.iter().any(|l| l.downstream) {
-				map = map.child(arrow()).child(column(&links, true, selection, horizontal));
+				map = map.child(arrow()).child(column(&links, true, disclosure, horizontal));
 			}
 			map
 		}))
 }
 
-fn column(
-	links: &[WorkLink],
-	downstream: bool,
-	selection: Signal<Option<String>>,
-	horizontal: bool,
-) -> View {
+fn column(links: &[WorkLink], downstream: bool, disclosure: Disclosure, horizontal: bool) -> View {
 	let mut column = view()
 		.min_w(px(0.))
 		.gap(px(5.))
@@ -183,10 +181,13 @@ fn column(
 	for link in links.iter().filter(|l| l.downstream == downstream) {
 		let id = link.id.clone();
 		let key = id.clone();
-		let selected = computed(move || selection.with(|s| s.as_ref() == Some(&key)));
+		let selected = computed(move || disclosure.active.with(|s| s.as_ref() == Some(&key)));
 		let label = status(link);
 		let tile = control(format!("{} ({label})", link.related_title), move || {
-			selection.set(if selected.get_untracked() { None } else { Some(id.clone()) });
+			// A reader opened this link, even when an outstanding check opened
+			// the diagram first. Keep the receipt visible after confirmation.
+			disclosure.expanded.set(Some(true));
+			disclosure.active.set(if selected.get_untracked() { None } else { Some(id.clone()) });
 		})
 		.min_w(px(0.))
 		.gap(px(2.))
@@ -199,4 +200,52 @@ fn column(
 		column = column.child(tile);
 	}
 	column
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Disclosure, InputState, WorkLink, diagram};
+	use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root, prelude::*};
+
+	#[test]
+	fn inspecting_an_automatic_input_prompt_keeps_it_open_after_the_check() {
+		struct Probe;
+		impl Component for Probe {
+			type Event = NoEvent;
+			type Props = ();
+
+			fn view(_: (), _: Scope<NoEvent>) -> impl IntoElement {
+				let disclosure = Disclosure::new(|| {});
+				let link = WorkLink {
+					work_id: "budget".into(),
+					id: "link".into(),
+					downstream: false,
+					related_work_id: "survey".into(),
+					related_title: "Survey".into(),
+					related_requirements_id: "r1".into(),
+					state: InputState::Review,
+					changed_feedback_id: Some("f1".into()),
+				};
+				view().child(diagram("Budget".into(), vec![link], disclosure)).child(when(
+					move || disclosure.expanded.get().unwrap_or(false),
+					|| view().label("reader kept open"),
+				))
+			}
+		}
+		let mut core = Core::new(ApproxTextEngine, size(px(512.), px(510.)));
+		core.mount_root(&Root::new::<Probe>(|| ()));
+		let label = |batch: &nsh_core::MountBatch, name: &str| {
+			batch.items.iter().find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props.accessibility.label.as_deref() == Some(name) =>
+					Some(*id),
+				_ => None,
+			})
+		};
+		let initial = core.commit().unwrap();
+		assert!(label(&initial, "reader kept open").is_none());
+		let tile = label(&initial, "Survey (Check new evidence)").unwrap();
+		assert!(core.component_event(tile, EventKind::Press, &EventPayload::None));
+		assert!(label(&core.commit().unwrap(), "reader kept open").is_some());
+	}
 }

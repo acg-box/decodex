@@ -1,3 +1,5 @@
+mod observations;
+
 use super::*;
 use decodex_core::work::{InputEvidence, InputState};
 
@@ -22,7 +24,7 @@ fn check(target: &str, source: &str, revision: &str, evidence: InputEvidence) ->
 	}
 }
 fn used(id: &str) -> InputEvidence {
-	InputEvidence::Result { id: id.into() }
+	InputEvidence::Result { id: id.into(), feedback_id: None }
 }
 fn finish(id: &str, revision: &str, checks: Vec<String>) -> WorkCommand {
 	let mut a = assessment(revision, &[&format!("{id}-{revision}")]);

@@ -148,7 +148,7 @@ impl AgentCoordinator {
 			expected_requirements,
 			link_id,
 			expected_input_requirements,
-			evidence: InputEvidence::Result { id },
+			evidence: InputEvidence::Result { id, .. },
 			..
 		} = command
 		{
