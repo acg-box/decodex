@@ -1367,3 +1367,27 @@ INSERT INTO "desktop_settings" VALUES(1,1,1);
 INSERT INTO "guardian_settings" VALUES(1,'user',0,1);
 
 INSERT INTO "role_profiles" VALUES('task',2,'gpt-5.4','high','default','Follow the user request for this task.',2);
+
+-- Current Work coordination records
+CREATE TABLE work_overview_grants (
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ assistant_id TEXT NOT NULL REFERENCES agents(id),
+ granted_at_micros INTEGER NOT NULL CHECK(granted_at_micros>0),
+ PRIMARY KEY(work_id,requirements_id,assistant_id),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE TABLE work_decisions (
+ id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 1 AND 512),
+ work_id TEXT NOT NULL,
+ requirements_id TEXT NOT NULL,
+ question TEXT NOT NULL CHECK(length(question) BETWEEN 1 AND 4096),
+ requested_at_micros INTEGER NOT NULL CHECK(requested_at_micros>0),
+ answer TEXT CHECK(length(answer) BETWEEN 1 AND 4096),
+ answered_at_micros INTEGER CHECK(answered_at_micros>=requested_at_micros),
+ CHECK((answer IS NULL)=(answered_at_micros IS NULL)),
+ FOREIGN KEY(work_id,requirements_id) REFERENCES work_requirements(work_id,id)
+) STRICT;
+
+CREATE INDEX work_decisions_by_revision ON work_decisions(work_id,requirements_id,answered_at_micros);
