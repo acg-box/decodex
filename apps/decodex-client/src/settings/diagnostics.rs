@@ -261,7 +261,10 @@ fn issues(report: &DoctorReport) -> Vec<(&'static str, &'static str)> {
 			DoctorStatus::Ready
 			| DoctorStatus::Unknown(DoctorIssue::NotProbed | DoctorIssue::Disabled)
 			| DoctorStatus::Unavailable(DoctorIssue::NotProbed | DoctorIssue::Disabled) => continue,
+			// Optional EGM availability belongs in the plugin details, not the
+			// list of failures that require intervention to restore service.
 			DoctorStatus::Unknown(DoctorIssue::Plugin)
+			| DoctorStatus::Unavailable(DoctorIssue::Plugin)
 				if check.component == DoctorComponent::PluginReadiness =>
 				continue,
 			DoctorStatus::Unknown(issue) | DoctorStatus::Unavailable(issue) =>
@@ -509,13 +512,19 @@ fn plugin_presentation(egm: EgmStatus, partial: bool) -> HealthPresentation {
 	let (label, detail, tone) = match egm {
 		EgmStatus::Enabled if partial =>
 			("EGM enabled", "Codex could not load the full plugin list.", Tone::Success),
-		EgmStatus::Enabled => ("Ready", "The required EGM plugin is enabled.", Tone::Success),
-		EgmStatus::Disabled =>
-			("EGM disabled", "Enable EGM in Codex, then run checks again.", Tone::Warning),
+		EgmStatus::Enabled => ("Ready", "EGM is available for design and review.", Tone::Success),
+		EgmStatus::Disabled => (
+			"EGM disabled",
+			"Enable EGM in Codex to use its design and review tools.",
+			Tone::Neutral,
+		),
 		EgmStatus::Restricted =>
-			("EGM restricted", "Codex has blocked EGM. Check your plugin settings.", Tone::Warning),
-		EgmStatus::Missing =>
-			("EGM not installed", "Open Components to set up EGM.", Tone::Warning),
+			("EGM restricted", "Codex policy blocks this optional plugin.", Tone::Info),
+		EgmStatus::Missing => (
+			"EGM not installed",
+			"You can install EGM in Components for design and review.",
+			Tone::Neutral,
+		),
 		EgmStatus::Unconfirmed => (
 			"Not verified",
 			"Codex returned an incomplete plugin list. Run checks again.",
@@ -756,6 +765,17 @@ mod tests {
 
 			assert_eq!(state.label, label);
 			assert!(!state.detail.is_empty());
+			assert!(!state.detail.contains("required"));
+			if matches!(egm, EgmStatus::Disabled | EgmStatus::Missing) {
+				assert!(matches!(state.tone, Tone::Neutral));
+			}
+			let report = DoctorReport::new(
+				decodex_protocol::ServerId::new("plugins").unwrap(),
+				CURRENT_VERSION,
+				vec![check],
+			)
+			.unwrap();
+			assert!(issues(&report).is_empty());
 		}
 
 		let check = DoctorCheck::new(component, DoctorStatus::Unknown(DoctorIssue::Plugin))
