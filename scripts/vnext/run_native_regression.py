@@ -37,7 +37,8 @@ def main() -> int:
     environment = os.environ.copy()
     environment["CARGO_HOME"] = environment.get("CARGO_HOME", str(Path.home() / ".cargo"))
     environment["RUSTUP_HOME"] = environment.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
-    environment.pop("CODEX_HOME", None)
+    for key in ("CODEX_HOME", "CODEX_SQLITE_HOME", "CODEX_LOG_DIR"):
+        environment.pop(key, None)
 
     # Darwin local sockets need a short canonical path. Use system temporary storage.
     with tempfile.TemporaryDirectory(prefix="dx-native-", dir="/tmp") as directory:
@@ -45,10 +46,13 @@ def main() -> int:
         (fixture / ".decodex-recap-fixture").write_text("isolated-recap\n")
         (fixture / ".decodex-cold-settings-fixture").write_text("isolated-native-settings\n")
         (fixture / ".decodex-startup-config-fixture").write_text("isolated-native\n")
+        binary = str(runtime / "CodexCLI.app/Contents/MacOS/codex")
         environment.update(
             HOME=str(fixture),
             DECODEX_TEST_ACCOUNT_HOME=str(fixture),
-            DECODEX_TEST_CODEX_BINARY=str(runtime / "CodexCLI.app/Contents/MacOS/codex"),
+            DECODEX_TEST_CODEX_BINARY=binary,
+            DECODEX_NATIVE_BINARY=binary,
+            DECODEX_TEST_CODEX_EXEC_SERVER=str(runtime / "bin/codex-exec-server"),
             DECODEX_CODEX_DEVELOPMENT_RUNTIME=str(runtime),
         )
         preparation = environment | {"CODEX_HOME": str(fixture / "preparation-native-home")}
@@ -73,7 +77,7 @@ def main() -> int:
             [
                 "cargo", "+stable", "nextest", "run", "--locked", "-p", "decodex-runtime",
                 "--lib", "--all-features", "--run-ignored", "only", "-E", selector,
-                "--test-threads", "1",
+                "--test-threads", "1", "--no-fail-fast",
             ],
             cwd=ROOT,
             env=environment,
