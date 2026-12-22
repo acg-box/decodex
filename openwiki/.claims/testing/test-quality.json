@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f0225e8571d281f017e15c6fcde0948b758a8a88728560c986712b6d8f9e59f3",
+  "pageVersion": "sha256:6e2b61b93661c303699a334de8f327ba9ada626da00d2585d9afa4d06076e42d",
   "claims": [
     {
       "id": "claim_070657bf065541118dc7ae41cdeffc2c",
@@ -143,8 +143,8 @@
       "statement": "Assistant renewal checks require an editable draft, verified lineage, source-specific history and a round trip through the tagged timeline result.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/client.rs#L1756-L1838",
-          "version": "repo-lines-v1:sha256:e4ec0719fe806bb5def12200e3818ab49bfbb382e797add547e1ea5a10aff1fb:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYjNkM2JhNWExNmNkMDY2ZjY1MTk1MTRmZWQwMmE2YzhjYTE2ZWQzNjdiMWRlYTM0MjgwYmUyYTU3NGY3ZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ZWMxZGU2OTg3MTAzYjZlNTkwYThlNjdiY2IyMmVhNTNiNmYwMzFiMDJkZWRhNDRhMjYwYzQzMGZiZDI0MjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkOTRjOTM3N2U4ODFmZTk0M2QyYzhiY2U0MDU4MmRlMGUyZDEzMjI4MDkzYzhlODFkZjJhYWQxZTcxZWM2OGYifQ"
+          "resource": "repo://apps/decodex-client/src/client.rs#L1807-L1892",
+          "version": "repo-lines-v1:sha256:08e7600046cf874ab7d29cb98bd41c72b5a5ba53f19f8c5a7d492d98381010af:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYjNkM2JhNWExNmNkMDY2ZjY1MTk1MTRmZWQwMmE2YzhjYTE2ZWQzNjdiMWRlYTM0MjgwYmUyYTU3NGY3ZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ZWMxZGU2OTg3MTAzYjZlNTkwYThlNjdiY2IyMmVhNTNiNmYwMzFiMDJkZWRhNDRhMjYwYzQzMGZiZDI0MjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkOTRjOTM3N2U4ODFmZTk0M2QyYzhiY2U0MDU4MmRlMGUyZDEzMjI4MDkzYzhlODFkZjJhYWQxZTcxZWM2OGYifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/timeline/tests.rs#L114-L164",
@@ -155,10 +155,46 @@
           "version": "repo-lines-v1:sha256:ac47fe53998160322192f958eefd561f40a60df6faefe8e869e930a31cf5238a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjNDA2YjhlNWQwNzRmODhkNTZmYzU1MWMyZWQ5MzY3MTkyYjgxNWUwMzcxZTEzNTVkMzc1YzI0ZmUzZDY3ODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhYjQ2YTg1ZDMyNzZhYTY2YzUzNzQyYmVjOTM2MzA3ZDRjMmQyZmE1NzRkNWY1NTkzYzJhMGY0OTg0ZmIxNjcifQ"
         }
       ]
+    },
+    {
+      "id": "claim_5c2f9ce92a184cca99d311e9efdea1c3",
+      "statement": "The client tests both orders of native item arrival and command acceptance. Failure and navigation release the preview. Suggestions use a separate sample path.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-client/src/client/delivery.rs#L547-L611",
+          "version": "repo-lines-v1:sha256:54f2a0c6a72e72457db21990240471c2a5bed65111667548e137891eab2b5d30:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkZWU0NjdjYTQzOWYwYmQzMTAwNmY4YTM3NmEzMDhiYTk5YTkwNDEyZmJkZDk3MjgyYmNkZjczMzk0MjRkOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzMmY1NjlkNTAzZDZhMmQwODg3MGIxYjMyMzZkYzk5ZDI0NmI4M2EzODllMzdlN2Y1NWMyYTU1MGY4OTY1NTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFjOWMwYmI2MWE4YzQ2OGE5NDJkODMzZWNmYTEwZThiYzBiMWU4MTIzZWZjYWEyOTMxZjFlZWQ2ZDcxZjM1N2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkNDU1M2Y1YWU4MzdhNjU2ZjFlM2E1NWExZWU5MzkzMTkwYjk5NTg0ZGJmOTQwZjgzNjQxMWU3MjJmMDdlOTcifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/composer/suggestions.rs#L157-L200",
+          "version": "repo-lines-v1:sha256:eb7f1f1bc67c67bd5eb02be3683058d16b87e4e1c76da8a7a03da67b7d5f2957:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3MTMwYjcwYmQ3MzNkM2QyNzZmZDdkOWZjNDkyYTQ4OTliNmVmYjMxMGUxN2M2YWQ0NzNmMGQzMmY4ZjkwMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzZDdlNWZhMjk2MDQxMWI4Y2YzOTM0Zjc2ODI0NjdkNDJmNzQ4NDNlZDg5ODU4Yjk0OTc3Y2ZkNjAyM2VkODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwZjJiODg5NmU2MTY4MWZlYmNmZmM4Yjc1MmMwNzE1N2FmNmZhMzA5Y2IzZjZhOGFkNzI5N2ExM2Y1ODJkNjUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6726d8d6e4e24011bf8144f040eb2117",
+      "statement": "The local database check builds and runs the default CLI. Account routing process tests need the executable built with the process fixture enabled.",
+      "evidence": [
+        {
+          "resource": "repo://apps/decodex-cli/Cargo.toml#L25-L31",
+          "version": "repo-lines-v1:sha256:751beb5b64a2216a35e3e5edb578c893629205a74e69db71da0bbace5b0f00e4:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjVjZjE2ODA0YWU2Njc2ZDc2MDJkMDQ3MjA2YWYxNDA4MzM4MzNhODIzZTdmODVlNjZmNjRhMjNiZGFmOWRlOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDBhMDEwZWYxMzQ5M2VjZGMyMWUxNjg3ZmU5MTRiYzljOTg5MGQ0NTA5MTdlNWY0ZDZmYmM0NjVjYzE1NTJmYyJ9"
+        },
+        {
+          "resource": "repo://apps/decodex-cli/tests/account_route_process.rs#L1-L8",
+          "version": "repo-lines-v1:sha256:4c01a64d368c6a6a8557dd778e93a71afc062a233d03d303c17a3e8c9bf9e7f5:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjczNWFkYmI3ZjQ0NDA4Yzg5YWM5MzkzNjEyZDUxY2UxNGU1MDJmNDQ4NzYzMjIyOGQyZDJiMTVkZGU1NGNmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDcwYTQyOGMwNjVmNmQxOGU4ZWMzZTI3MTdjYzdiNDk1MjE1MzcyMTYxMmYxNmMzOTI1Yzk3M2FiZDVjZDE3NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmFkNGYwMDIwZjQxNmJlOTNiYTE3NmFhNDA0Y2Y3ODU4YmMzYzMyZmRlNmU4ZWVjMTlmOTM2NmEwMjhiOTllNyJ9"
+        },
+        {
+          "resource": "repo://apps/decodex-cli/tests/account_route_process.rs#L393-L410",
+          "version": "repo-lines-v1:sha256:15ed3d2a73597d26b975cda0b5249962c51d8b408b70ebd3df1a57f1f662a835:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYjc1OWFlZWQ5NDYxNWU1YWM5NGMwYmRjM2U2MDg5ZWE0NWJiZWZjYzdjNzVkZWRhOGM3YmNkNTc3YTk0ZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmY2RmYzZhODc3NzU4OGE0OTQ4NGQ0ZDYzNDFiNWFjOWEzNTQyYWNiOWE1ZjUwYmI4OTA4M2Y3MDIxMjI5NjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1ZTI3M2U1Y2VjYzAwYzBmZDM1MjY0NDkyY2JiMTZlZTJjYjc3NTg2MjYzZjJkMDI0ZjJjNzNjNmYxZTI0MmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1MTgyMmM0OTc3MWE4ZWMwODliZDVkNWY5N2QxMDg2ZDEzM2NiZWNhZjBlZDQxM2UyYmEzMjQyNGVlMjRlMTIifQ"
+        },
+        {
+          "resource": "repo://scripts/vnext/local_database_gate.py#L239-L276",
+          "version": "repo-lines-v1:sha256:b110b83ff066d1c456d72c800e61c3cdc348fcc2bd36b4acef6cd48377fbef27:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZTNiZmI5YmJjMTBhYmFhMjczMzAxYTc0OGNkMGQ5ZDc3N2Y5Y2U3MmRlYzIxZGYyNmM5Y2JmZjgzZTJiZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmYmQwMDkzMTRiYzI3MDg0MTY3MzRhMDJhZTVmZjM5YTFlNDhhMDUwYmU5MWY0M2IyZmFhOTIwMDJjNjJiZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjYTEzMTU5MzZmNmQ1ZDA4ODBlZDU0YjI5ZTAwMGZlOTQ0ZWYwMTBjOTk0ZDYyNzc3NjBkZDliZTI2NmRhYjUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T02:12:50.580Z"
+    "at": "2026-12-22T09:51:36.151Z"
   }
 }

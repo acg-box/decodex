@@ -5,12 +5,14 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
   - id: openwiki-source-468a746529736fa47323a49d
     resource: repo://apps/decodex-client/src/accounts/activity.rs
+  - id: openwiki-source-7c6f8b66f25c1483741cc782
+    resource: repo://apps/decodex-client/src/accounts/cards.rs
   - id: openwiki-source-1beccff93448effe69dc3a47
     resource: repo://apps/decodex-client/src/accounts/journal.rs
   - id: openwiki-source-9b3f5b35f07158742ee02291
@@ -23,7 +25,7 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_observation.rs
   - id: openwiki-source-b931569075c8af059aefa4d2
     resource: repo://database/src/reset_cards.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 > Current scope: Reset Card redemption is available in Accounts and the explicit CLI, with durable account-scoped recovery. The embedded schema owns the redemption ledger and separate weekly activation records. The source/release comparison below is a version-bound implementation receipt, not a statement of the currently installed Codex version. Quota refill animation displays confirmed results; it does not redeem a card. See [Weekly activation](quota-activation.md).
@@ -37,11 +39,11 @@ Managed Repository or GitHub effect layers.
 
 Select an account name in Settings or Menu Bar to see its activity and Reset Cards. You can open multiple accounts. The drag handle changes account order.
 
-Each card shows its expiry in local time. Select the card, check the account and expiry, then choose **Use Reset Card** within five seconds. Redemption cannot be undone. The client checks eligibility again before it sends the request.
+Check the account and local expiry. Select the card once. The same card now shows **Use card** and the seconds left. Press it again in the same panel before the five seconds expire. To cancel, let the countdown expire. The client checks the account revision, card and eligibility again. You cannot undo redemption.
 
-There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`; `use` requires an explicit account revision, descriptor, and request key.
+There is no separate Reset Cards expand button or manual refresh button in the compact account details. Inventory and operation-state reads remain service-backed. The CLI offers `reset-card list`, `use`, and `status`. The `use` command requires an explicit account revision, descriptor, and request key.
 
-Expanding an account requests its inventory and latest operation through the service. Observation changes trigger a refresh. An unresolved prior request can block use even when inventory is available.
+Expanding an account requests its inventory and latest operation through the service. Observation changes trigger a refresh. An unresolved prior request can block use even when inventory is available. **Checking reset cards…** can appear while the client checks the inventory. The initial check can retry for up to 20 seconds. An incomplete inventory and an unavailable prior result have separate messages.
 
 Check the account details for incomplete inventory and pending operations. Closing a view does not change the service receipt.
 

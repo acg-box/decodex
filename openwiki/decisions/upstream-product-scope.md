@@ -5,7 +5,7 @@ description: "Current native integration, account and conversation scope, with e
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -69,8 +69,6 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-2b08587e9b26e203156110c8
     resource: repo://crates/decodex-codex/src/app_server_client/context_preferences.rs
-  - id: openwiki-source-ecdf4586908bb6226955607a
-    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-830a575f82404942511da59b
     resource: repo://crates/decodex-codex/src/app_server_client/prediction.rs
   - id: openwiki-source-05eed4188305f36a07538b31
@@ -79,6 +77,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/sample.rs
   - id: openwiki-source-787f8ad27b8519fbed2bd039
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
+  - id: openwiki-source-7a438b090d3a7042aebaf269
+    resource: repo://crates/decodex-codex/src/conversation.rs
   - id: openwiki-source-e379b8a714d71f87371ae328
     resource: repo://crates/decodex-components/src/plugins.rs
   - id: openwiki-source-3f3906c6a18399735bd2c213
@@ -95,6 +95,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_fork_tests.rs
   - id: openwiki-source-ead7f3ba21ec266ad1e56243
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_sharing_tests.rs
+  - id: openwiki-source-19796bbb5939eefbc15bb222
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_mcp_socket_tests.rs
   - id: openwiki-source-a0063c7b07a1bc990ee9af6c
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process.rs
   - id: openwiki-source-f5d073da07bcb17ee416f3b5
@@ -147,7 +149,7 @@ sources:
     resource: repo://database/src/agent.rs
   - id: openwiki-source-7c1fe4a0f054521cb1d94e08
     resource: repo://database/src/agent/collaboration.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Product scope and native ownership
@@ -239,7 +241,7 @@ Diagnostic-log upload (**original item 24**) is excluded at the user's request t
 
 ## Next-message suggestions and current choices
 
-**Item 26** covers optional next-message suggestions. Set **Next-message suggestions** in **Settings → Agents**. The focused empty composer can display a follow-up for the latest eligible completed answer. The desktop checks the saved sample before requesting one. **Tab** inserts the current suggestion into the editor. You choose whether to send it. Existing drafts and pending input suppress automatic sampling.
+**Item 26** covers optional next-message suggestions. Set **Next-message suggestions** in **Settings → Agents**. Suggestions are on by default and can use quota. Opening a conversation without a current sample can start a separate request. The focused empty composer can display a follow-up for the latest eligible completed answer. The desktop checks the saved sample before requesting one. **Tab** inserts the current suggestion into the editor. You choose whether to send it. Existing drafts and pending input suppress automatic sampling.
 
 **Original items 19 and 69**, authenticated remote execution, remain deferred in [issue 1693](https://github.com/acg-box/decodex/issues/1693). **Item 21** retains Decodex account management: independent account observations and reset-credit requests use the existing account API client. This decision does not make those operations inherit native `application.network` policy.
 
@@ -312,6 +314,8 @@ Check [MCP qualification](../../automations/upstream/qualification.json#local_mc
 for the selected artifact. Task-preview checks cover a separate contract.
 Cross-process sharing and Guardian V3 remain deferred at their existing decisions.
 
+Keep the test for an explicit legacy helper under the experimental 2026-07-28 MCP protocol separate from the default connection-sharing tests. An explicit 2025-06-18 version can be rejected at thread start. Do not use the result of a default-mode test to qualify the mixed configuration.
+
 ## Native compatibility maintenance
 
 Keep native execution, enforcement and algorithms in Codex. Decodex maintains its actual launch, configuration, custom-tool routing, authorization, protocol and presentation consumers. Native source inclusion alone does not establish configured activation, supported client behavior or artifact qualification.
@@ -327,6 +331,8 @@ Keep native execution, enforcement and algorithms in Codex. Decodex maintains it
 Items 45 and 48 also retain native ownership. These decisions select no replacement executor or search algorithm and enable no experiment. Source inspection has not reproduced an item-76 defect; retain the narrow caller-attribution check without claiming scenario qualification. Run affected Decodex checks when a concrete integration change requires proof.
 
 ## Current integration boundary
+
+Decodex omits `disableImplicitProjectTrust` on `thread/start`. The Codex app-server applies its default without a separate Decodex prompt. Project trust can change which configuration Codex loads. [Confirm each proposed change with the user](../../automations/upstream/retained-contracts.json) after you explain which projects it affects and what Codex would trust. This includes changes to the server default.
 
 Codex can continue a saved conversation on its configured provider when the default changes. If the live connection reports a structured `modelProviderMismatch` or `modelProviderNotConfigured`, Decodex checks the original and current providers and the exact thread. Choose **Fork** to review the destination. **Cancel** leaves the original draft in place. **Create fork** creates a separate branch without sending input. A later explicit send uses the new provider. Ordinary branches and Side chats retain the source provider. See [provider recovery](../workflows/conversations-and-recovery.md).
 

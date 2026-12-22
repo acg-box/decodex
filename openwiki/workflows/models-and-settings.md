@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-660e888c9c52a31c6c8dcd72
     resource: repo://apps/decodex-client/src/accounts.rs
@@ -37,6 +37,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/memory.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
     resource: repo://apps/decodex-client/src/settings/recaps.rs
+  - id: openwiki-source-2048a7c98ac2a88b4366b88b
+    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-10516289c521e749d100e8c4
     resource: repo://apps/decodex-client/src/settings/updates.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
@@ -141,7 +143,7 @@ sources:
     resource: repo://database/schema.sql
   - id: openwiki-source-1095606bf12a2569abd1159f
     resource: repo://database/src/agent_cost_observations.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Model selection and settings ownership
@@ -168,6 +170,8 @@ Codex owns the effective model catalog, task configuration, provider admission a
 ## Find the retained switches
 
 From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agents**, **Appearance**, **Shortcuts**, **Components** and **Diagnostics**. The content column is up to 620 points wide and uses compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts uses one card per account, with identity and actions above the quota meters. See [Accounts and routing](../operations/accounts-and-routing.md#account-rows-and-details). Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use inset content with distinct headings, normal control text and secondary guidance. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
+
+Open **Shortcuts** to change application bindings or look up macOS editing commands. The macOS list is read-only. In the composer, Return or Command-Return sends the message. Shift-Return, Option-Return and Control-Return insert a line break. Option-Tab inserts a tab. Tab accepts an available suggestion. Finish an active input method composition before sending.
 
 When the service is online and checks are healthy, the Diagnostics status panel shows a single **Service connection** row with **Online**. In other states, it also shows the check status and any recovery information. When a report is available, **Codex capabilities**, **Local services**, **Optional features** and **Agent process** show their results directly, in that order. **Versions and identity** follows these sections and shows app information before the first report. Each section heading sits above its panel and aligns with the panel’s left edge. When a process sample is available, **Agent process** lists **Process ID**, **Resident memory** and **Physical footprint** in separate rows with right-aligned values. If an older service returns only placeholders for Codex checks, those rows show **Unavailable** with one shared explanation. Restart Decodex with the updated service, then select **Run checks** again.
 

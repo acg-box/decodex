@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
@@ -51,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/feedback/editor.rs
   - id: openwiki-source-28aeae6362f62ed0a6720dbe
     resource: repo://apps/decodex-client/src/work/files.rs
+  - id: openwiki-source-2abe084d20cbd637b45a6b3f
+    resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-8811e47b715d35f9ee4cea9d
     resource: repo://apps/decodex-client/src/work/inputs.rs
   - id: openwiki-source-4901f461c0c4082c91c7cb5b
@@ -91,7 +93,7 @@ sources:
     resource: repo://database/src/works.rs
   - id: openwiki-source-3b57179b92b257bc3fff51a1
     resource: repo://scripts/macos/stage_decodex_app.sh
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # OpenWiki quickstart
@@ -108,7 +110,7 @@ To keep a finished answer, press Command-K and choose **Save last response as Wo
 
 Use **Settings > Components** for managed components. The bundled app probes the local service first and checks Codex before launching a missing service. Use **Settings > Agents** for native context preferences and **Settings > General** for the app version and update action.
 
-Use Command-J for the Dock and its relationship graph. Command-B opens Collaboration with requests and exchanges. Open the owning conversation to reply. Use **Work** for required inputs and outcome reviews. Turn metrics describe a reply. The menu bar shows daily account activity.
+Use Command-J for the Dock and the Agent graph. Inspect a connection to see the original activity and, when available, the latest reply. Command-B opens Collaboration with requests and exchanges. Open the owning conversation to reply. Use **Work** for required inputs and outcome reviews. Turn metrics describe a reply. The menu bar shows daily account activity.
 
 ## Open files from a reply
 

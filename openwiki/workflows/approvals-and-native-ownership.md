@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-02d3ae9f81df3d07c13f659c
     resource: repo://apps/decodex-client/src/composer/creation_defaults.rs

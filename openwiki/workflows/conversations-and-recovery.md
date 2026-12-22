@@ -5,10 +5,12 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
   - id: openwiki-source-44aa55887b54590ecc5f8adc
@@ -65,6 +67,8 @@ sources:
     resource: repo://apps/decodex-client/src/tabs/options.rs
   - id: openwiki-source-6783c8d63e108129564421e4
     resource: repo://apps/decodex-client/src/tabs/transcript.rs
+  - id: openwiki-source-50df2bd2763e6d30f1a5eb4b
+    resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-a5c30940b519dce06b7f964b
     resource: repo://apps/decodex-client/src/timeline/find.rs
   - id: openwiki-source-6a9ce9ff937109b829e63617
@@ -81,8 +85,6 @@ sources:
     resource: repo://automations/upstream/retained-contracts.json
   - id: openwiki-source-b1948e1beb6e361503aa2db1
     resource: repo://crates/decodex-codex/src/app_server_client.rs
-  - id: openwiki-source-ecdf4586908bb6226955607a
-    resource: repo://crates/decodex-codex/src/app_server_client/history_item.rs
   - id: openwiki-source-5e5574d1e537eea39ad3b494
     resource: repo://crates/decodex-codex/src/app_server_client/mcp_progress.rs
   - id: openwiki-source-830a575f82404942511da59b
@@ -187,7 +189,7 @@ sources:
     resource: repo://database/src/agent/deletion.rs
   - id: openwiki-source-28af4781ad8d9558410630da
     resource: repo://database/src/works.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Conversation input, history and recovery
@@ -210,7 +212,7 @@ Work Results and command receipts are separate from the conversation's latest re
 
 ### Find an Agent by assignment
 
-In the expanded sidebar, look below the conversation title for the current assignment. Search matches the assignment as well as the title. **Relationships** also shows the task on the corresponding card.
+In the expanded sidebar, look below the conversation title for the current assignment. In Command-K, search by title, assignment or project. Combine a status with a topic to narrow the list. A match that depends on status includes it in the preview. The Agent graph also shows the assignment.
 
 For local assignments, Decodex uses the latest confirmed delivery to the current conversation. It skips unconfirmed sends. A later ordinary user prompt clears the earlier assignment from the preview. Peer requests require a matching delivery and current instruction. Native Subagents can show their first native input. A Codex thread preview can therefore differ from the most recent local task.
 
@@ -220,9 +222,9 @@ The list shows up to 120 characters of task text. Decodex omits recognized crede
 
 A saved draft belongs to its profile, project and conversation. Its contents include the editable text, attachments, references and explicit setup choices. A confirmed continuation of the same Assistant can retain the editor on the next native thread. An unrelated thread cannot inherit the draft.
 
-While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact.
+While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible until the new history item arrives. If the service stops responding, the temporary preview expires after eight seconds. It does not send anything again.
 
-If the service rejects the request, read the error and check the draft before trying again. If the result is uncertain, check recent activity first. Sending the same text again can create a duplicate.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Reconnect a saved send
 
@@ -355,7 +357,7 @@ Find includes folded activities. Choose **Search earlier activity** for retained
 
 When a retained match has an exact native item, inspect its nearby messages. The context reader checks the anchor and scrolls to the match. It keeps a separate cursor in each direction.
 
-Use **Show earlier context** or **Show later context** for adjacent records. A read failure offers **Retry**.
+Use **Show earlier context** or **Show later context** for adjacent records. A read failure offers **Retry**. Choose **Jump to this item** to find it in the full conversation, or **Return to conversation** to go back to where you were reading.
 
 This read starts no inference and adds no history store, global search or cross-turn reconstruction. Shortened text and unavailable source data remain explicit. See [the presentation qualification](../testing/upstream-acceptance-boundaries.md#native-item-navigation-presentation-repair) for the executed fixtures and unmeasured installed-app limits.
 
@@ -431,7 +433,7 @@ The former manual **Ask separately** popover and composer entry are removed. Nat
 
 ## Next-message suggestions
 
-With **Next-message suggestions** enabled in Settings, an eligible completed answer in an idle root conversation can trigger native sampling. The client checks for an existing request before starting another.
+With **Next-message suggestions** enabled in Settings, an eligible completed answer in an idle root conversation can trigger native sampling. The client checks for an existing request before starting another. The setting is on by default. Opening a conversation without a current suggestion can use quota for a separate sample.
 
 An inline suggestion wraps in the empty message field. Press **Tab** or select **Use suggestion** to put it in the draft. **Refresh suggestion** asks for another. Acceptance does not send the text.
 

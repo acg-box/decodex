@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8bbe5438c2f42a8bb6dfc920aecf18b369e43a44d6a7a74e2c82a727677d0351",
+  "pageVersion": "sha256:c420dbb794ab41a90a81085ae1194219e70f5eb42325c1ddac36590efb81e6f2",
   "claims": [
     {
       "id": "claim_b6c6b65984924f69970e7f0410d50903",
@@ -169,12 +169,12 @@
       "statement": "Context defaults and manual config edits share native user configuration. Omitted features use native defaultEnabled; explicit effective values win. Versioned boolean writes preserve async threshold tables, expose project overrides and do not restart loaded conversations.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L109-L127",
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L103-L121",
           "version": "repo-lines-v1:sha256:cdddf76184cecd60c2fc0ee3e0b68473c99978352cb977e06dc1c431b6d01790:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZWEyNTRkN2M4NTc3MjY5OGQ3MzgwZTY5NjA0NzE1MmJhNjRhOTI3MTA4YzI1NjljZmExZTlkYzg3Njk4NTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzZjliMGE0YmY5OGE3MjM1MGFlYWZlNjRlNmIyN2ZlNDA4MTliN2NlMzE5YTY4MzZmNmE5ZDFiZmY1ZGFmODQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4MWNmODg0YjdlNzk2YmI4NDNhNzVlYTljMzIxMjEzYzMxNDQwNmQ0ZDgwYTNjN2U0NzAwNWRkMDg1ZWY4YzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3OTZkNDJhOGE3YjA5ZWY1ZjM3OGYwZjk2YmIyNGY5M2YzYTI2ODdiZDM0N2U2YWY2YTAyOWEyYzhkNTEyYTEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L487-L608",
-          "version": "repo-lines-v1:sha256:25ef8dcfaf9a8348267892b82e0e969d161a49612ec400e79555127ce890ea2d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZmJkMWJjYzY3NjYzNmUyM2U3MzljYzFhMzVlZWQzNzY3ZGE3YjNjYjgwYzg5OTAxZWE1OWUyMmIxYzk5ZDQxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwZDdkMGE1Y2VmYzdjZDVjNDhhYTYwMjk4OGI3ZWEyMmZjMWYxMDBiNGIxZjVhNTEyM2IxZjA3MWJhNDU1YzUwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjAyOGU4ZGZiZjZkNGE4YzgwYjQ2M2U3MWMyN2EzOGQ5ZmUwODkyZjdjZWEwNTJmZDhjNDg0ODc2OTUzMzFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4MzFkYWMwYTg4ZDJkNzhiNWFiOTExZGVjMmI2NTBmOGY4MjRmYTllMDI1OWZmYTkwYjFiOWZkYTYyYjlhYWZlIn0"
+          "resource": "repo://apps/decodex-client/src/settings/agents.rs#L481-L609",
+          "version": "repo-lines-v1:sha256:47862b505b4edb210121d59a8e89349fda88f08929f0fe0321954e684ee78b6b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ZmJkMWJjYzY3NjYzNmUyM2U3MzljYzFhMzVlZWQzNzY3ZGE3YjNjYjgwYzg5OTAxZWE1OWUyMmIxYzk5ZDQxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwZDdkMGE1Y2VmYzdjZDVjNDhhYTYwMjk4OGI3ZWEyMmZjMWYxMDBiNGIxZjVhNTEyM2IxZjA3MWJhNDU1YzUwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjAyOGU4ZGZiZjZkNGE4YzgwYjQ2M2U3MWMyN2EzOGQ5ZmUwODkyZjdjZWEwNTJmZDhjNDg0ODc2OTUzMzFlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjYWNhMTE4ZDM4YTE2ZDRjY2NmZmQyMmU2MDJlZDMyZmY0OTU3NjYxY2Q2MGM4MTVjNjVlYzRhMWJiNWVlZDdiIn0"
         },
         {
           "resource": "repo://crates/decodex-codex/src/app_server_client/context_preferences.rs#L128-L146",
@@ -407,8 +407,8 @@
           "version": "repo-lines-v1:sha256:042405a9bba52ead6c9b5e51173415a04273498bd98cdcb9fe8f1e14d5088010:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjg5YjFhMGU0OTgyNWE5MWZmZDQ1MDdkYjI2YTNlMTU5OWNmM2QxMzlkMDRjNGY5YTA0ZWYyN2IwOTU1YjYyMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FlNzE3Y2JmYmM1Y2VjZGUwZDIzYzkyZjRjNTU1YTQyNmNhYmEyZDU5ODVhZTgxMjgyMmUyM2I5NDI3OTIyMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWM0NDJkMmE3NjEwNzRlNzBiMzc0ZDI1ODI2MDA5MzYxZGVlYWQ4ZjU0YTJjY2E4MTkyYWE1Y2QzNmU0NTdiNCJ9"
         },
         {
-          "resource": "repo://scripts/vnext/run_native_regression.py#L38-L58",
-          "version": "repo-lines-v1:sha256:72526d36e9e0f8aab9586e9aeef41b03a1263d26a58fd27688a51108ab6271c1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1MDZiNDNjNWZjZGMwYjNiYTk3OWQwYjZjMjhkMzkwZTIzNjU2MzU2MWQ3M2JjNjA3OWYwZjA3ZDUwZmZiMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYzA0ODJhYzhmZjA0MDE5ZTgxYjc5ODk4YmI4YjczM2VjZGUyYTZkODVmYjI2NDk5MzZmMzJlZTFmYjA4NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkYjBhYTBjZTRkNGZhZjdjNjE2MjJlNWIzZWE1OWYyNzdlNWE0Mzk5MWRlOTc1MzI4ZTUzZTc2NDZkMmFlNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmMGUzMzFiNzZkMTNiZTlhNmY2MjYzY2QwYzA5OWIwOGZmMzcxMjVhMTczMTFiM2MwM2I4OGU1NGQ0OWY3ZWQifQ"
+          "resource": "repo://scripts/vnext/run_native_regression.py#L38-L62",
+          "version": "repo-lines-v1:sha256:adfa3553a0cfd652842fe554a9a88767427a7586dc28e82485082c269e577690:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1MDZiNDNjNWZjZGMwYjNiYTk3OWQwYjZjMjhkMzkwZTIzNjU2MzU2MWQ3M2JjNjA3OWYwZjA3ZDUwZmZiMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViYzA0ODJhYzhmZjA0MDE5ZTgxYjc5ODk4YmI4YjczM2VjZGUyYTZkODVmYjI2NDk5MzZmMzJlZTFmYjA4NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkYjBhYTBjZTRkNGZhZjdjNjE2MjJlNWIzZWE1OWYyNzdlNWE0Mzk5MWRlOTc1MzI4ZTUzZTc2NDZkMmFlNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmMGUzMzFiNzZkMTNiZTlhNmY2MjYzY2QwYzA5OWIwOGZmMzcxMjVhMTczMTFiM2MwM2I4OGU1NGQ0OWY3ZWQifQ"
         }
       ]
     },
@@ -563,10 +563,24 @@
           "version": "repo-lines-v1:sha256:a40cc6eeeef549894a9a357769b0e570701996084823debdc0ba0bdbb9b959f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGI3ODhmZmExMWMzY2RkMjk3YzM3ZGRhZTc5ZTI2MTFjZDU1MDJlYmE1ODdkOWMzODJlNTE5MTRjZGYzNTM5NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDk3MDYyM2ExMTMzMzBhMzJiNDk3YzcyMDEzY2E0MDVjM2I4MjczZGM4MDY3NDIzYjVkZDdhNGRhY2E3Y2M3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTI0Yjk0YWFkMWY0YWRkOWQ0ZmQ0NWZiZDRmMDNkMWMyOTM4NzEwODY0YzY4M2Y2NDY2NTFhMWJhMjczNDBlYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_e5be34acf16c4f5fa265badd1ffd35bf",
+      "statement": "The native regression runner binds both Codex executable variables and the execution server to the selected artifact. It runs opt-in tests serially.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/vnext/run_native_regression.py#L34-L58",
+          "version": "repo-lines-v1:sha256:bc2fdcebb34525e8d8cfbb5d8ea04ad8f9599dc68a4596e25b7a547a777e7096:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3YTI4YWQzNGZmMDVhMGE0MGVhOTM0NWNjMjg3NWVhYzBmMTAxYTliZWIyNTg4YzdkMTg2YmRjOTM5NTc4OGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMzcwNWYxMTM3NDMyN2U5MDZkMTg5MWI0NDYzMDc5MGJhYjMwY2MzZDZhMTk1ZTMzN2NlODI1N2NmNjhkNWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmYzY2OTQ4NTc4YjI5NjA1MWUyODEzYjk3ZDIxMjBkYjI1ZmEwZDA4Zjk3NjQ3MmE3ZmU1YTgwMGE5YjMxNWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcyMTQ5NTIxNGUxYWVlNWI1YWI5ZDJkODUyMjRmOWI3MzQ0NTI3ZTNlZGJmYTg3NjMyNzU1NTNiYzdmMTNjNGMifQ"
+        },
+        {
+          "resource": "repo://scripts/vnext/run_native_regression.py#L68-L86",
+          "version": "repo-lines-v1:sha256:4e7cb9ae2b26ce1e12aaf7455cf13bd6cd36fc6e98ed9bc7b4f3a83cfeb30af0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1YjMzZjhjZDJkZWZmZDI3Y2YxM2RhNjZmZThkN2QwYTIxNGE1ZjJmMTQwMDM5ZTM3NTczMzViNTJkZTQ0YjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyNmI0Mjk3MGFlMjRiMzM3NjFhMDUzMTQ3MmM5ZDFiNGI4MDFhZjNlMjU1ZWY0ZDI5ZTEzZTRjZGRjYjI5MmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5MWQzYjcxNzRmZjRiNDEzYTFiNWM4MTBmZGFhMDI2YTdjODY2MDQ5MjllOTFmOWJlYjYyYzA5OGM1MWQ5YWMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T02:12:50.580Z"
+    "at": "2026-12-22T09:51:36.151Z"
   }
 }

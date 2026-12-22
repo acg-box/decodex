@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -76,7 +76,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Codex upstream maintenance
@@ -172,7 +172,9 @@ Register exact selectors and check the executed count and unmatched selectors. N
 
 Use the binary variable declared by each fixture. Some native tests require `DECODEX_NATIVE_BINARY`; other compiled tests use `DECODEX_TEST_CODEX_BINARY`. The completion-mail fixture uses `QUALIFIED_CODEX_BINARY` and the packaged helpers. It checks unsampled native `FINAL_ANSWER` messages through repeated manual compaction and cold continuation in both history modes and compaction routes. Its loopback-provider proof does not establish live-provider behavior or mid-turn preemption.
 
-For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures use a system-temporary HOME; working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
+For a source build, set `DECODEX_APP_SIGN_IDENTITY` to an existing valid local signing identity before `cargo +stable make prepare-codex`. Keep certificate identities out of repository evidence. Import an existing signed artifact with `DECODEX_CODEX_DEVELOPMENT_RUNTIME="<qualified-runtime>" cargo +stable make prepare-codex`. Native account and cache fixtures use a system-temporary HOME. Working-directory authority still follows the OS account, so reuse the owned-checkout fixture for execution.
+
+To run a selected native test in isolation, use `scripts/vnext/run_native_regression.py` with the runtime, lock and exact filter. The runner points both Codex binary variables and `DECODEX_TEST_CODEX_EXEC_SERVER` at the same runtime. It runs the selected ignored tests one at a time.
 
 ## Publish a checkpoint
 

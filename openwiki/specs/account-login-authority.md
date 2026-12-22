@@ -5,7 +5,7 @@ description: "Transient login sessions, exact protocol compatibility and service
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-82b21b1ee61c8eb3377d290e
     resource: repo://apps/decodex-client/src/accounts/login.rs

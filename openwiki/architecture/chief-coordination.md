@@ -5,7 +5,7 @@ description: "Local work ownership, native conversation dispatch, explicit branc
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-471604eaa6ea219a765af16a
+    resource: repo://apps/decodex-client/src/work.rs
   - id: openwiki-source-ebf3e73ff3bc2c3e321e6795
     resource: repo://apps/decodex-client/src/work/context.rs
   - id: openwiki-source-7c62754dd8954a85c75c4d47
@@ -41,6 +43,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/relations/data.rs
   - id: openwiki-source-18f223c7492649048835802f
     resource: repo://apps/decodex-client/src/work/relations/data/calls.rs
+  - id: openwiki-source-6a49e92963dfdd9773ae23eb
+    resource: repo://apps/decodex-client/src/work/relations/data/reviews.rs
   - id: openwiki-source-3c793186ffb048f2ac143ef8
     resource: repo://apps/decodex-client/src/work/usage.rs
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
@@ -65,6 +69,10 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_sync_tests.rs
   - id: openwiki-source-725813d500ec103482924456
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_project_work_tests.rs
+  - id: openwiki-source-e0466f2ae5f26ee2e692aa61
+    resource: repo://crates/decodex-runtime/src/agent_collaboration_detail.rs
+  - id: openwiki-source-720a745d503e0e60ebcad0c5
+    resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-c75093d19a3bc72db5836102
     resource: repo://crates/decodex-runtime/src/agent_host.rs
   - id: openwiki-source-1477615a268800361379ce21
@@ -139,7 +147,7 @@ sources:
     resource: repo://database/src/works/inputs.rs
   - id: openwiki-source-993fc7fa9d6870e54b748c0b
     resource: repo://database/src/works/overview.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Project, Agent and Work coordination
@@ -194,11 +202,13 @@ Questions first stay within the assignment and existing authority. A Subagent us
 
 ## Native child model metadata
 
-Select a native child in the graph or its context view to inspect its last reported model and reasoning effort. Missing values stay unknown. These are thread settings. They cannot establish what ran on a particular turn.
+Select a native child in the graph or its context view to inspect its last reported model and reasoning effort. Missing values stay unknown. These are thread settings. They cannot establish what ran on a particular turn. The context panel shows the current review assignment next to the child’s thread name. Use the same agent number in the graph to match the two.
 
 Native activity detail keeps a separate creation record. `subAgentActivity` model and effort are resolved creation settings and use **Created with**. Legacy collaboration metadata describes requested settings and uses **Spawn requested**. This presentation preserves native permission and speed ownership and adds no execution request. The retained contract and qualification limits are in `retained_desktop_feedback.child_model_metadata` in the [contract catalog](../../automations/upstream/retained-contracts.json).
 
 ## Read-only collaboration evidence and usage
+
+Select a connection to see each interaction in order. **Show sources** gives the native event, turn and item. A completed turn points from the child back to the parent. A compact send can omit the message text. **Show latest reply** reads the verified child’s most recent public reply on demand. It can come from a different turn. The client never uses it to fill in a missing sent message.
 
 Open collaboration history to inspect a retained question and its answer. The join uses the Agent, native thread and question ID. The UI distinguishes saved answers and delivery. A receipt or a finished receiving turn cannot establish resolution. An answer from another client can leave a question without a locally recorded body.
 

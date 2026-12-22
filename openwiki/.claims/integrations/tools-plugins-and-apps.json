@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c30438c3feb1a6b65e642ca022cfcb5ab80184c08153b661631f0e460a1f1cf0",
+  "pageVersion": "sha256:758090263a106af8cf7f22963884b492414ff7d18e69131c42433adcb819a114",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -197,8 +197,12 @@
       "statement": "Use Skill in the composer + menu opens the existing native skill picker. It filters enabled skills from the selected workspace and account by name or description and adds the exact name and absolute path to the draft without sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L461-L476",
-          "version": "repo-lines-v1:sha256:d4e3687904c4c91ead5581dd50bb6bf776e0b2d7d0cfcda4e0a045b41d54b63c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhNGM3YTI2Y2NkNGEyZTU5MmRjOGE1M2RlN2NjMzliNzEzOGMzODFmMTE2ODFjOTkxZDU0M2ZjMTJmYjkyMzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkOWFkZTZhZTVlZGM0NzVmYWYxZWVmOWViYmI1M2I1ZDkxNTcwMTYxYzM3ZWU5NWZhMDY3YTQ2NjM4OWRjMTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmMTUxZDk0ZGM3NzI3YjMzZTI0ZWZmM2YwY2Q5MTgzOWRlNWVkMDJiNDYzYzljMDhjM2ZhOTUxNDM3Y2Q4ZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiZjIyYjAzOWRhZTYzZjllNWQwOThhYjBlMmU1ZGIwNGI3YTJmZDc1ZWE2OWRlNzIwNDZlZGZjYmFlNmZlMDUifQ"
+          "resource": "repo://apps/decodex-client/src/composer.rs#L494-L508",
+          "version": "repo-lines-v1:sha256:8f7e74942db61d5ca70b9df3b8443d94bd818b4cfc29f702a21f7d87ee728bf2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2ExOGJmMTNiNzBlYzgyNGRmNmE3YzBmMmFiNDdkMzRhOWNjYjlhZTYwMmMxM2I2MTFjYWI5NmFmN2I3ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzYTQ1OTQ1MGQzZjRhM2ViOGViZjU3NmUzOGFjYTRhM2MxNmNmOWRmOGJjZDI4NzllNTIwOTk3ZjFmMzk0NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWUxMzllNWZlMmEzODlhZDBhNTBiZDZhOTcxYTRhOGUxZWE2NTJjZTRmNjNmNDJiYTA1ODQ0NDc3MmNiNWEifQ"
+        },
+        {
+          "resource": "repo://apps/decodex-client/src/composer.rs#L514-L529",
+          "version": "repo-lines-v1:sha256:97b04e0d16b804bf9d1c38bd6f7072759353fc5ac19d3d716629104b2c13468c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhY2M4YjA2N2ZmMzhiZTU5ZTYwZGY3ODg3MGM0NDA5MmQ1N2FhYTYwYmExZDJjMjZmZTc2NDJjNjI5Y2Y2MTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4MjYwNDI3ZTBmYTVjYTUxMWQyYWMxMzBhZWFjMTc4NTZlYmM4NzAyYTlmNWU3NGU3ZmY0YWFkYjZlZWRjNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1MjFmMGYyMzEyNDkwZjIyNDViYmJhNDk3MDI1Mzk2YTdiNDVlYjg3NzM5NjZkZDJlMjdjZTZlNTAzYWU2YTQifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/composer/attachments.rs#L409-L494",
@@ -285,6 +289,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T02:12:50.580Z"
+    "at": "2026-12-22T09:51:36.151Z"
   }
 }

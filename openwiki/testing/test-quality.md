@@ -5,14 +5,22 @@ description: Behavior-first test ownership, useful architecture checks, and the 
 tags: [testing, maintenance]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-95772fa38252ded838ec3a2f
     resource: repo://.config/nextest.toml
+  - id: openwiki-source-b699f80d2ba1267a6634819d
+    resource: repo://apps/decodex-cli/Cargo.toml
+  - id: openwiki-source-230c7c1843682509316cd745
+    resource: repo://apps/decodex-cli/tests/account_route_process.rs
   - id: openwiki-source-bb00b4ac55e7582d5a15e8a4
     resource: repo://apps/decodex-client/Cargo.toml
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
+  - id: openwiki-source-712aec84cbf36be653d4f0ee
+    resource: repo://apps/decodex-client/src/composer/suggestions.rs
   - id: openwiki-source-6b21da5bb6efaf63c2d410b5
     resource: repo://apps/decodex-client/src/motion.rs
   - id: openwiki-source-added8a8a6668440f9e62256
@@ -31,7 +39,9 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_service.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+  - id: openwiki-source-5b64299c5e2f5b3bebd5f240
+    resource: repo://scripts/vnext/local_database_gate.py
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Test quality and coverage
@@ -39,6 +49,8 @@ generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
 Keep a test when it can detect a meaningful change in supported behavior. Exact wire values, persisted identities, permissions and duplicate-effect prevention are contracts. A copied color, helper name, source statement or current catalog length usually is not.
 
 Assistant renewal regressions check that a retained draft can still be edited and submitted after a verified successor or restart. Retaining its text alone does not prove that the input bar is usable. History tests round-trip nonempty native-source maps through the tagged wire response; a page-only fixture does not cover that decoder path.
+
+Test both orders of the send receipt and the first history update. An accepted message should stay visible. A real failure must release the preview so the user can recover. Reopen the same conversation and check the provider request count. A suggestion may add its own request after a reply.
 
 ## Choose the owner
 
@@ -64,6 +76,8 @@ Run the client suite in `decodex-client`. Check the drawable behavior in the run
 Process fixtures have a separate serialized test group. CLI shutdown fixtures reserve the available test threads so unrelated heavy work does not consume their bounded startup window. These scheduling rules protect test reliability; they are not performance acceptance.
 
 The native-media group runs one exchange at a time. Packet-flow checks reserve the available test threads for their wall-clock deadlines. These settings do not qualify a physical microphone or provider.
+
+Run the local database gate and the full process acceptance tests in sequence when they share a Cargo target directory. The database check runs the default CLI build. The account routing tests launch the same executable path with the process fixture enabled. Concurrent runs can replace the executable before a test starts.
 
 ## Share setup only when it helps
 

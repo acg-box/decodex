@@ -5,7 +5,7 @@ description: "Source, native fixture, signed desktop, installation and physical 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -279,7 +279,7 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Upstream integration acceptance boundaries
@@ -406,6 +406,8 @@ for unmarked legacy helpers, and distinct environment identities for same-name
 MCP registrations. For a change to sharing policy, read the feature state in an
 isolated home and exercise `mcp_connection_sharing = false` as a private control.
 See [current qualification](../../automations/upstream/qualification.json#local_mcp_sharing).
+
+Check the protocol switch separately. The mixed test forces `mcp_2026_07_28` and requests a server with an explicit legacy protocol. Record a refusal at thread startup as a failure of that configuration. Do not infer that the default protocol failed, or that a result from a modified research binary applies to the selected product binary.
 
 The two-proxy socket cases cover one app-server and one synthetic account home.
 Cross-process sharing requires its own qualification. See [Decodex issue #2524](https://github.com/acg-box/decodex/issues/2524).

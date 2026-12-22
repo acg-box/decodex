@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -45,7 +45,7 @@ sources:
     resource: repo://apps/decodex-client/src/workspace/panes.rs
   - id: openwiki-source-a490ea3fbcddb9c007caf196
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Interface geometry and motion
@@ -72,7 +72,9 @@ Use 12.5-point primary labels, 10.5-point supporting labels and 28-point navigat
 
 ## Conversation start
 
-Show the 20-point start prompt only when the selected conversation is empty. The personal Assistant asks “What’s next?” Other conversations ask “What would you like to do?” Saved history and an incomplete read must take precedence. When a selected folder disappears, show the recovery action before allowing a send.
+Show the 20-point start prompt only when the selected conversation is empty. The personal Assistant asks “What’s next?” Other conversations ask “What would you like to do?” Saved history, a pending input and an incomplete read must take precedence. When a selected folder disappears, show the recovery action before allowing a send.
+
+A held first message stays under **New chat (draft)** in its original project or the Chats group. Keep the draft visible when the reader visits a different conversation.
 
 ## Navigation and attention
 

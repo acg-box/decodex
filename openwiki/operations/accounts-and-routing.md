@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -25,6 +25,8 @@ sources:
     resource: repo://apps/decodex-client/src/menu/activity.rs
   - id: openwiki-source-3b9c0cb292d18736307c4d76
     resource: repo://apps/decodex-client/src/service/actor.rs
+  - id: openwiki-source-2048a7c98ac2a88b4366b88b
+    resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-2ef958201f21653cb495a5a4
     resource: repo://crates/decodex-codex/src/account_api_banner.rs
   - id: openwiki-source-07160a5020b6489730edb024
@@ -71,7 +73,7 @@ sources:
     resource: repo://database/src/quota_activation.rs
   - id: openwiki-source-c149198a5b43c9fffa1c7640
     resource: repo://database/tests/conversation_restart.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Account routing and recovery
@@ -100,7 +102,7 @@ In the CLI, run `decodex account switch-codex-account --account-id <TARGET> --id
 
 ## Remove an account after a rejected refresh
 
-Select **Remove account from Decodex** to remove the account and its saved sign-in. You can remove an account after a rejected refresh without signing in again. The service checks the account revision and credential binding, marks that refresh failure as superseded and keeps its original reason. A repeat of the same removal command returns its saved result.
+Select **Remove account from Decodex**. Check the account name in the confirmation. Select **Remove account** to delete that account and its saved sign-in from Decodex, or select **Cancel** to keep them. You can remove an account after a rejected refresh without signing in again. The service checks the account revision and credential binding, marks that refresh failure as superseded and keeps its original reason. A repeat of the same removal command returns its saved result.
 
 A pending operation or an ambiguous provider result blocks removal. Resolve that operation through its existing recovery flow. The shared Codex sign-in stays in place until you switch accounts.
 
@@ -144,7 +146,7 @@ If Decodex is still reading the account list during startup, the first click wai
 
 The popup uses the visible display area below the status item. The toolbar stays available when you scroll a long account list.
 
-Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts or click the summary to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
+Settings and Menu Bar show controls to switch the Codex sign-in, enable or disable the account in Decodex, or remove the account. When an account requires a new login, its row shows a red warning and actions to sign in or remove the account. The row uses the space normally reserved for usage bars. Drag the handle to reorder accounts. With the handle focused, use Option-Up or Option-Down by default. Click the account identity to toggle details. In Settings, the hand cursor belongs to that summary. Expanded metrics and the chart use the normal cursor, and clicking them keeps the account open.
 
 Each account has independent expanded state. Opening one account does not close another. Details include the saved activity metrics, usage graph and Reset Cards when available.
 

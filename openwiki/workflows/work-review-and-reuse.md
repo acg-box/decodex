@@ -5,7 +5,7 @@ description: "Keep an answer, check what other decisions depend on it and compar
 tags: [decodex, work, feedback]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-9f74f8cc21d2fa33e52b5171
     resource: repo://apps/decodex-cli/src/agent/work.rs
@@ -19,6 +19,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/feedback.rs
   - id: openwiki-source-f0b374235867dce696e3a5f4
     resource: repo://apps/decodex-client/src/work/feedback/editor.rs
+  - id: openwiki-source-2abe084d20cbd637b45a6b3f
+    resource: repo://apps/decodex-client/src/work/graph.rs
   - id: openwiki-source-6164356d78f6413d105e67d0
     resource: repo://apps/decodex-client/src/work/inputs/check.rs
   - id: openwiki-source-985001fb00276d882feeb29a
@@ -29,6 +31,8 @@ sources:
     resource: repo://apps/decodex-client/src/work/list.rs
   - id: openwiki-source-d4e968c1024860db46d0974a
     resource: repo://apps/decodex-client/src/work/review.rs
+  - id: openwiki-source-720a745d503e0e60ebcad0c5
+    resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-6085af9603cb7ac0ff3ef1cf
     resource: repo://crates/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-003f00974f49a9f106bbcbea
@@ -43,7 +47,7 @@ sources:
     resource: repo://database/src/works/tests/inputs/observations.rs
   - id: openwiki-source-b9dc16f5ca1e68d38439c3e1
     resource: repo://database/src/works/tests/review.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Review and reuse Work
@@ -70,7 +74,7 @@ Open the dependent Work, such as the catering budget. Choose **Link Work…** an
 
 Open the input, select the current decision or accepted result, record why it applies and choose **Confirm input**. Check the source again if its requirements change. Previously authorized assignments can continue when all required inputs are ready. Removing a link retains the two Works and earlier checks.
 
-Use **Review inputs** to find affected outcomes. The [relationship graph](../architecture/desktop-workspace.md) shows conversations and collaboration. An exchange between Agents does not create a dependency between outcomes.
+Use **Review inputs** to find affected outcomes. Open the [Agent graph](../architecture/desktop-workspace.md) with Command-J to see who exchanged information. **Show latest reply** can help you find a completed agent’s answer. A more recent reply can belong to another turn. Open the source before you rely on it. Only an explicit Work input links the outcomes.
 
 ## Compare a result with later evidence
 

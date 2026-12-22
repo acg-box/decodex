@@ -5,12 +5,14 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-084dda009fcdfaf0e961968c
     resource: repo://apps/decodex-client/src/catalog.rs
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
+  - id: openwiki-source-87579f563b92dea38decb6e8
+    resource: repo://apps/decodex-client/src/client/delivery.rs
   - id: openwiki-source-de14c6c71c4b00022d360313
     resource: repo://apps/decodex-client/src/cloudlet.rs
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
@@ -49,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/delivery.rs
   - id: openwiki-source-a5c30940b519dce06b7f964b
     resource: repo://apps/decodex-client/src/timeline/find.rs
+  - id: openwiki-source-6a9ce9ff937109b829e63617
+    resource: repo://apps/decodex-client/src/timeline/find/context.rs
   - id: openwiki-source-33d2f0b20775e0c89d729fe0
     resource: repo://apps/decodex-client/src/timeline/math.rs
   - id: openwiki-source-f3c678f0889b1a3dfe78951f
@@ -63,6 +67,8 @@ sources:
     resource: repo://apps/decodex-client/src/timeline/pages.rs
   - id: openwiki-source-784acef896096825c555f092
     resource: repo://apps/decodex-client/src/timeline/process.rs
+  - id: openwiki-source-88d2449d45d7fc5544a4c85b
+    resource: repo://apps/decodex-client/src/timeline/process/details.rs
   - id: openwiki-source-94549f01718b469c9a72b323
     resource: repo://apps/decodex-client/src/timeline/rail.rs
   - id: openwiki-source-6d566beb651dcc5e503d72fd
@@ -87,6 +93,8 @@ sources:
     resource: repo://crates/decodex-codex/src/app_server_client/thread_fork.rs
   - id: openwiki-source-8b27f0ff96b57583d8d59731
     resource: repo://crates/decodex-protocol/src/agent_timeline.rs
+  - id: openwiki-source-720a745d503e0e60ebcad0c5
+    resource: repo://crates/decodex-runtime/src/agent_detail.rs
   - id: openwiki-source-98241e88a283d90105e672a7
     resource: repo://crates/decodex-runtime/src/agent_spend.rs
   - id: openwiki-source-c6a513f4a72008998a474ca0
@@ -113,7 +121,7 @@ sources:
     resource: repo://database/src/agent_titles.rs
   - id: openwiki-source-6197a876b2effbe992b1e2ec
     resource: repo://database/src/agent.rs
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Conversation presentation and motion
@@ -128,11 +136,13 @@ A native item belongs to a thread and turn. The client uses its identity to reco
 
 During a turn, read progress in order. A single tool action shows its operation. Adjacent operations can share a row. A command group can show command text from the activity record. Open it to inspect the individual actions, status, duration and retained output. A separate intervening item breaks the group. Only a matching adjacent wait belongs with a collaboration event.
 
+Choose **Show in conversation** to read an item in the surrounding turn. **Jump to this item** moves to the item in the full conversation. **Return to conversation** goes back to the previous reading position. For a completed subagent, **Latest reply** shows the latest available answer. A compact activity record can omit the sent message. A later reply cannot recover it.
+
 When the answer is ready, the process moves under a step count and a horizontal rule above the answer. A turn with no answer keeps the activity visible unless it has a failure to show. Closing the group clears the expansion of its children. An inspected item can keep the group open when it becomes history. Saved turns do not replay arrival animations. Normal motion uses 260 ms for an arrival, 280 ms for completion and 200 ms for an interactive disclosure. Reduce Motion skips these transitions.
 
 ### Observed turn activity
 
-The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. Missing values stay unknown.
+The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. Missing values stay unknown. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
 The cached share uses cached input divided by total input for the turn. The reasoning share uses reasoning output divided by total output for the turn. A single response count cannot fill either gap. Incomplete coverage or a counter reset can leave these details unavailable. The reply estimate uses API-equivalent prices. Live voice uses its own elapsed-time estimate.
 
@@ -162,7 +172,7 @@ The reading column has an 880-point maximum and 16-point horizontal insets. Ordi
 
 ## Empty editors and saved conversations
 
-A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact.
+A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact. The message stays in place between command acceptance and the first history update. The editor remains available. If the read stalls for eight seconds, the temporary preview expires. This does not retry the send.
 
 ## Voice history and pagination
 

@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T02:12:50.580Z
+    at: 2026-12-22T09:51:36.151Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -159,7 +159,7 @@ sources:
     resource: repo://scripts/vnext/run_native_regression.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-22T02:12:50.580Z" }
+generated: { by: "codex", at: "2026-12-22T09:51:36.151Z" }
 ---
 
 # Commands and validation
@@ -493,7 +493,7 @@ The final recorded cohort passed two tests, skipped 1023 and had no unmatched se
 
 ## Attached-branch native regression fixtures
 
-Use `scripts/vnext/run_native_regression.py` with an explicit qualified runtime directory and one exact fixture selector per invocation. It creates a short canonical system-temporary HOME, preserves host Cargo and Rustup locations, runs the explicit component preparation command, and removes the fixture afterward. Preparation uses a separate native home so that it cannot populate the account fixture. Every Recap public-socket mode uses the owned checkout as its working directory because execution authority follows the actual OS account, not the overridden HOME. Account, configuration and socket fixtures stay temporary; product directory checks remain active.
+Use `scripts/vnext/run_native_regression.py` with an explicit qualified runtime directory and one exact fixture selector per invocation. It creates a short canonical system-temporary HOME, preserves host Cargo and Rustup locations, runs the explicit component preparation command, and removes the fixture afterward. It sets both binary variables and the execution server path from the selected artifact. Preparation uses a separate native home so that it cannot populate the account fixture. Every Recap public-socket mode uses the owned checkout as its working directory because execution authority follows the actual OS account, not the overridden HOME. Account, configuration and socket fixtures stay temporary; product directory checks remain active.
 
 ```sh
 DECODEX_TEST_NATIVE_FORK=1 python3 scripts/vnext/run_native_regression.py \
@@ -562,7 +562,7 @@ Use `--output json doctor` to identify the check that timed out. The `status` an
 
 The search has up to 10 seconds. Each other read on the active Codex session has up to 2 seconds. If only `thread_search` reports `check_timed_out`, check `thread_read` and `paginated_history` separately. A ready result means that the sampled read succeeded. A search timeout alone gives no evidence of lost messages.
 
-In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. Decodex checks the required EGM plugin. An optional plugin can be off. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
+In **Settings > Diagnostics**, use **Run checks** to get a new report. **Codex plugins** reads `plugin/installed` from the active Codex session. A complete list shows how many installed plugins are enabled. EGM is optional. A disabled, restricted or missing EGM installation appears in the plugin details and does not count as a service outage. If there is no session, open an Agent conversation and run the checks again. If the list is incomplete, an absent entry cannot prove that EGM is missing.
 
 The checks under **Simulations** use temporary data. The storage test reads a sample and checks that the store rejects it after a change to its contents. The other two tests run a separate instance of the installed Codex runtime with a temporary home and local simulated replies. The local simulator selects a fixed reply from the test address and step. It does not read message text. One test archives and restores a test conversation. The other checks the reply from a child Agent, its parent and the completion of both turns. These tests use no account quota. They do not check existing files, change saved conversations or test a remote model.
 
