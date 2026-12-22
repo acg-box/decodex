@@ -203,6 +203,7 @@ impl Client {
 				nav.drafts.get(origin).cloned().unwrap_or_default()
 			});
 			self.book.parked(self, origin.work.clone(), origin.project.clone(), text);
+			self.refresh_parked();
 		}
 	}
 

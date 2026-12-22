@@ -125,6 +125,7 @@ pub(crate) struct Client {
 	pub work_detail: Signal<Option<String>>,
 	pub keep_response: Signal<Option<crate::work::keep::Capture>>,
 	pub draft: Signal<String>,
+	pub parked_new_chats: Signal<HashSet<Option<String>>>,
 	pub pending: Signal<Option<String>>,
 	pub checking: Signal<HashSet<decodex_protocol::IdempotencyKey>>,
 	pub confirmed_input: Signal<Option<(String, String)>>,
@@ -178,6 +179,7 @@ impl Client {
 			work_detail: signal(None),
 			keep_response: signal(None),
 			draft: signal(String::new()),
+			parked_new_chats: signal(HashSet::new()),
 			pending: signal(None),
 			checking: signal(HashSet::new()),
 			confirmed_input: signal(None),
@@ -332,6 +334,22 @@ impl Client {
 		}
 	}
 
+	// Inactive editors are stored outside the reactive tree. Publish only their
+	// locations when they change, never the contents of private drafts.
+	pub(crate) fn refresh_parked(self) {
+		let mut projects = self.navigation.with(|nav| {
+			nav.drafts
+				.iter()
+				.filter(|(location, text)| location.work.is_none() && !text.is_empty())
+				.map(|(location, _)| location.project.clone())
+				.collect::<HashSet<_>>()
+		});
+		self.composer.add_parked_projects(&mut projects);
+		if self.parked_new_chats.with_untracked(|shown| shown != &projects) {
+			self.parked_new_chats.set(projects);
+		}
+	}
+
 	fn location(self) -> Location {
 		Location { work: self.selected.get_untracked(), project: self.project.get_untracked() }
 	}
@@ -423,6 +441,7 @@ impl Client {
 			self.confirmed_input.set(None);
 			self.clear_view();
 			self.composer.select(to.work.clone(), to.project.clone());
+			self.refresh_parked();
 			self.draft.set(draft);
 			self.project.set(to.project.clone());
 			crate::work::reset_inspector();
@@ -499,6 +518,7 @@ impl Client {
 			});
 			self.detach(&work, false);
 			self.composer.forget_references(&work);
+			self.refresh_parked();
 			self.native.forget(&work);
 			self.book.forget(self, work, thread);
 		}
@@ -1890,6 +1910,34 @@ pub(crate) mod tests {
 	}
 
 	#[test]
+	fn parked_new_chats_retain_their_own_text_and_attachment_entries() {
+		run(|client| {
+			let project = Some("survey".to_owned());
+			client.draft.set("Separate unsent draft".into());
+			client.new_chat(project.clone());
+			assert!(client.parked_new_chats.get().contains(&None));
+			let mut draft = crate::composer::Draft::default();
+			draft.attachments.push(decodex_protocol::AgentAttachmentDto {
+				path: decodex_protocol::ConversationWorkingDirectory::new("/tmp/photo.png")
+					.unwrap(),
+				image: true,
+				skill_name: None,
+			});
+			client.composer.restore(draft);
+			client.open("tides".into());
+			assert_eq!(client.parked_new_chats.get().len(), 2);
+			client.new_chat(None);
+			assert_eq!(client.draft.get(), "Separate unsent draft");
+			assert!(!client.composer.has_attachments_or_references());
+			client.draft.set(String::new());
+			client.new_chat(project);
+			assert!(client.draft.get().is_empty());
+			assert!(client.composer.has_attachments_or_references());
+			assert!(client.parked_new_chats.get().is_empty());
+		});
+	}
+
+	#[test]
 	fn accepted_new_chat_survives_older_snapshots_and_preserves_unsent_edits() {
 		run(|client| {
 			client.receive(Update::Snapshot(snapshot(&[])));
@@ -1899,6 +1947,7 @@ pub(crate) mod tests {
 			accept(client, "accepted");
 			client.receive(Update::Snapshot(snapshot(&[])));
 			assert_eq!(client.selected.get_untracked().as_deref(), Some("accepted"));
+			assert!(client.parked_new_chats.get().contains(&None));
 			client.travel(false);
 			assert_eq!(client.draft.get_untracked(), "New edits");
 			client.receive(Update::Snapshot(snapshot(&["accepted"])));

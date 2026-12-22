@@ -164,6 +164,21 @@ impl State {
 		self.drafts.with(|d| d.get(&(work, project)).cloned().unwrap_or_default())
 	}
 
+	pub(crate) fn add_parked_projects(
+		self,
+		projects: &mut std::collections::HashSet<Option<String>>,
+	) {
+		self.drafts.with(|drafts| {
+			for ((owner, project), draft) in drafts.iter() {
+				if owner.is_none()
+					&& (!draft.attachments.is_empty() || !draft.references.is_empty())
+				{
+					projects.insert(project.clone());
+				}
+			}
+		});
+	}
+
 	pub(crate) fn restore_parked(
 		self,
 		work: Option<String>,

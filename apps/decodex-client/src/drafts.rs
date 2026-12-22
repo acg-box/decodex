@@ -209,6 +209,7 @@ impl Book {
 		for chat in restore_chats(profile, snapshot) {
 			client.restore_chat(chat.work, chat.project, chat.text, chat.options);
 		}
+		client.refresh_parked();
 		self.ready.set(true);
 		client.check_restored_inputs();
 	}

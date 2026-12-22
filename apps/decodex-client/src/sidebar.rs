@@ -136,6 +136,7 @@ struct Sidebar {
 	clock: Signal<i64>,
 	pinned: Signal<Option<Result<Rc<Vec<NativeThreadCandidate>>, String>>>,
 	draft: Memo<bool>,
+	parked: Memo<HashSet<Option<String>>>,
 	saving_pin: Signal<bool>,
 	projects: Signal<HashSet<String>>,
 	open: Signal<[bool; 3]>,
@@ -329,6 +330,20 @@ fn setup(client: Client, reveal: Memo<f32>) -> Sidebar {
 		projects: signal(HashSet::new()),
 		open: signal([false, true, true]),
 		preferences: signal(options::load()),
+		parked: computed(move || {
+			let mut drafts = client.parked_new_chats.get();
+			client.book.messages.with(|messages| {
+				for message in messages.values() {
+					if let decodex_protocol::AgentActionDto::NewConversation { project_id, .. } =
+						&message.action
+						&& message.state != decodex_protocol::DesktopMessageState::Sending
+					{
+						drafts.insert(project_id.as_ref().map(|id| id.as_str().to_owned()));
+					}
+				}
+			});
+			drafts
+		}),
 		draft: computed(move || {
 			client.selected.get().is_none()
 				&& (client.draft.with(|d| !d.is_empty())
@@ -520,7 +535,7 @@ impl Sidebar {
 	fn directory(self, sections: [Disclosure; 3]) -> View {
 		let snapshot = self.client.snapshot.get();
 		let chats = snapshot.as_deref().map(model::conversations).unwrap_or_default();
-		let draft = self.draft.get() && self.client.project.get().is_none();
+		let draft = self.has_draft(None);
 		let mut list = view().w_full();
 		for group in Group::ALL {
 			let disclosure = sections[group as usize];
@@ -556,7 +571,7 @@ impl Sidebar {
 					},
 					Group::Chats => {
 						if draft {
-							entries.push(self.new_draft());
+							entries.push(self.new_draft(None));
 						}
 						let mut rows: Vec<_> =
 							chats.iter().filter(|c| c.project.is_none()).cloned().collect();
@@ -621,15 +636,21 @@ impl Sidebar {
 		.child(chevron(disclosure.progress))
 	}
 
-	fn new_draft(self) -> View {
-		let draft = self
-			.entry(self.client.section.get() == Section::Chat, "New chat (draft)", move || {
-				self.client.section.set(Section::Chat);
-			})
-			.element_ref(&self.current);
-		draft
-			.child(self.title(Group::Chats, "New chat", Some("Open"), None))
-			.tooltip(tip("New chat (draft)"))
+	fn has_draft(self, project: Option<&String>) -> bool {
+		self.parked.with(|all| all.contains(&project.cloned()))
+			|| (self.draft.get() && self.client.project.get().as_ref() == project)
+	}
+
+	fn new_draft(self, project: Option<String>) -> View {
+		let selected = self.client.section.get() == Section::Chat
+			&& self.client.selected.get().is_none()
+			&& self.client.project.get() == project;
+		let group = if project.is_some() { Group::Projects } else { Group::Chats };
+		let label = "New chat (draft)";
+		self.entry(selected, label, move || self.client.new_chat(project.clone()))
+			.when(selected, |row| row.element_ref(&self.current))
+			.child(self.title(group, label, Some("Open"), None))
+			.tooltip(tip(label))
 	}
 
 	fn project_rows(self, folders: &[ProjectDto], chats: &[Chat], alpha: bool) -> Vec<View> {
@@ -650,7 +671,7 @@ impl Sidebar {
 			let project = p.id.clone();
 			let disclosure =
 				Disclosure::new(move || self.projects.with(|set| set.contains(&project)));
-			let draft = self.draft.get() && self.client.project.get().as_ref() == Some(&p.id);
+			let draft = self.has_draft(Some(&p.id));
 			let mut chats = members.remove(p.id.as_str()).unwrap_or_default();
 			let id = p.id.clone();
 
@@ -692,13 +713,14 @@ impl Sidebar {
 			rows.push(folder);
 			if draft || !chats.is_empty() {
 				let name = p.name.clone();
+				let target = Some(p.id.clone());
 				Chat::sort(&mut chats, alpha);
 				rows.push(disclosure.clip(dynamic(move || {
 					disclosure.present.get().then(|| {
 						view()
 							.w_full()
 							.flex_none()
-							.when(draft, |v| v.child(self.new_draft()))
+							.when(draft, |v| v.child(self.new_draft(target.clone())))
 							.children(
 								chats.iter().cloned().map(|c| self.chat(c, Group::Projects, &name)),
 							)
