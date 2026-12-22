@@ -2266,13 +2266,18 @@ impl Shell {
 		cx.notify();
 	}
 
-	fn leave_settings_section(&self, cx: &mut Context<Self>) {
+	fn leave_settings_section(&mut self, cx: &mut Context<Self>) {
 		self.settings.update(cx, SettingsSurface::close_settings_controls);
 
 		match self.settings_selected {
 			Destination::Health => self.health_query.deactivate(),
-			Destination::Accounts if !self.menu_accounts.visible =>
-				self.set_account_views_active(false, cx),
+			Destination::Accounts => {
+				self.reset_cards.cancel_confirmation();
+
+				if !self.menu_accounts.visible {
+					self.set_account_views_active(false, cx);
+				}
+			},
 			_ => {},
 		}
 	}

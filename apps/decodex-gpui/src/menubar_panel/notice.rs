@@ -150,7 +150,6 @@ impl RenderOnce for NoticeButton {
 			.child(
 				gpui::canvas(move |b, _, _| measure.set(b), |_, _, _, _| {}).absolute().inset_0(),
 			);
-		let keyboard = panel.clone();
 		let mut control = menubar_panel::accessible(button, title, true, move |_, cx| {
 			let _ = panel.update(cx, |p, cx| {
 				p.notice = if p.notice.as_ref().is_some_and(|n| n.id == id) {
@@ -168,19 +167,6 @@ impl RenderOnce for NoticeButton {
 			});
 		})
 		.aria_expanded(expanded)
-		.when(expanded, |b| {
-			b.on_key_down(move |e, _, cx| {
-				if e.keystroke.key == "escape" {
-					cx.stop_propagation();
-
-					let _ = keyboard.update(cx, |p, cx| {
-						p.notice = None;
-
-						cx.notify();
-					});
-				}
-			})
-		})
 		.when(!expanded, |b| b.status_hint(hint));
 
 		control.artwork = Some(artwork);

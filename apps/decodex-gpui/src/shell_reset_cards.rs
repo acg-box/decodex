@@ -65,8 +65,8 @@ impl ResetCardsPanel {
 		}
 	}
 
-	pub(super) fn cancel_confirmation(&mut self) {
-		self.confirmation = None;
+	pub(super) fn cancel_confirmation(&mut self) -> bool {
+		self.confirmation.take().is_some()
 	}
 
 	pub(super) fn cancel_confirmation_for(&mut self, account: &EntityId) -> bool {
@@ -641,13 +641,6 @@ impl CardRowView<'_> {
 				}
 			}))
 			.on_key_down(cx.listener(move |shell, event: &KeyDownEvent, _, cx| {
-				if phase == ChipPhase::Armed && event.keystroke.key == "escape" {
-					cx.stop_propagation();
-					shell.reset_cards.cancel_confirmation();
-					cx.notify();
-
-					return;
-				}
 				if enabled
 					&& !event.is_held
 					&& ["enter", "space"].contains(&event.keystroke.key.as_str())
@@ -2081,7 +2074,52 @@ mod render_tests {
 	}
 
 	#[gpui::test]
+	fn escape_after_tab_cancels_the_card_before_dismissing_settings(cx: &mut TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+
+		let (shell, w) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
+
+		shell.update(w, |s, cx| {
+			s.open_settings(Destination::Accounts, cx);
+			s.visual_accounts_and_health();
+			s.expanded_accounts.insert(s.accounts.accounts[0].account_id.clone());
+			cx.notify();
+		});
+		w.simulate_resize(gpui::size(gpui::px(1_200.), gpui::px(900.)));
+
+		settle(w);
+
+		let card = w.debug_bounds("reset-card-70000000-0000-4000-8000-000000000001-0").unwrap();
+
+		w.simulate_click(card.center(), Default::default());
+		w.simulate_keystrokes("tab");
+
+		settle(w);
+
+		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_some()));
+
+		w.simulate_keystrokes("escape");
+
+		settle(w);
+
+		assert!(
+			shell.read_with(w, |s, _| s.settings_open() && s.reset_cards.confirmation.is_none())
+		);
+
+		w.simulate_click(card.center(), Default::default());
+		shell.update(w, |s, cx| {
+			assert!(s.reset_cards.confirmation.is_some());
+
+			s.close_overlay(cx);
+
+			assert!(s.reset_cards.confirmation.is_none());
+		});
+	}
+
+	#[gpui::test]
 	fn menu_progress_keeps_the_chip_and_next_account_in_place(cx: &mut TestAppContext) {
+		cx.update(crate::shell::bind_keys);
+
 		let (shell, _) = cx.add_window_view(|w, cx| Shell::new(w, cx, ConnectionView::Stopped));
 		let frames = Rc::new(RefCell::new(Vec::new()));
 		let record = frames.clone();
@@ -2119,7 +2157,7 @@ mod render_tests {
 		assert!(shell.read_with(w, |s, _| s.reset_cards.confirmation.is_some()));
 		assert_eq!(w.debug_bounds(selector), Some(chip));
 
-		w.simulate_keystrokes("escape");
+		w.simulate_keystrokes("shift-tab escape");
 
 		settle(w);
 
@@ -2228,6 +2266,20 @@ mod render_tests {
 		let popup = w.debug_bounds("menu-notice-detail").expect("folded reset warning");
 
 		assert!(popup.bottom() <= warning.top(), "leave the notice button visible");
+
+		w.simulate_keystrokes("tab escape");
+
+		settle(w);
+
+		assert!(w.debug_bounds("menu-notice-detail").is_none());
+
+		let warning = w.debug_bounds(trigger).expect("dismissing a notice keeps its source");
+
+		w.simulate_click(warning.center(), Default::default());
+
+		settle(w);
+
+		assert!(w.debug_bounds("menu-notice-detail").is_some());
 
 		shell.update(w, |s, cx| {
 			let id = &s.accounts.accounts[0].account_id;

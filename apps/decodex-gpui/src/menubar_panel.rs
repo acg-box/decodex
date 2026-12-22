@@ -206,6 +206,26 @@ impl MenuBarPanel {
 		cx.notify();
 	}
 
+	// Tab can move focus off the card or notice before the user presses Escape.
+	fn escape_feedback(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+		if e.keystroke.key != "escape" || e.keystroke.modifiers.modified() || e.is_held {
+			return;
+		}
+		if self.notice.take().is_some() {
+			cx.stop_propagation();
+			cx.notify();
+
+			return;
+		}
+
+		let _ = self.shell.update(cx, |shell, cx| {
+			if shell.reset_cards.cancel_confirmation() {
+				cx.stop_propagation();
+				cx.notify();
+			}
+		});
+	}
+
 	pub(crate) fn set_available_height(&mut self, height: f32, cx: &mut Context<Self>) {
 		self.quota_dates = Default::default();
 		self.appearance = None;
@@ -820,6 +840,7 @@ impl Render for MenuBarPanel {
 			.when(!blocked, |root| {
 				root.on_action(|_: &FocusNext, w, cx| w.focus_next(cx))
 					.on_action(|_: &FocusPrevious, w, cx| w.focus_prev(cx))
+					.on_key_down(cx.listener(Self::escape_feedback))
 			})
 			.capture_any_mouse_down(|_, _, _| ui_motion::begin_interaction())
 			.capture_key_down(|_, _, _| ui_motion::begin_interaction())
