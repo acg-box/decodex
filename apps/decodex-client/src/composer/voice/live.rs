@@ -34,11 +34,7 @@ pub(super) fn options(client: Client, work: Option<&str>) -> Result<AgentVoiceOp
 			.any(|item| Some(item.id.as_str()) == work && item.codex_thread_id.is_some())
 	});
 	if !existing_thread {
-		let mut execution = super::super::execution(client);
-		if work.is_none() && execution.permission_mode.is_none() {
-			execution.permission_mode = Some(crate::settings::permissions());
-		}
-		options.execution = Some(Box::new(execution));
+		options.execution = Some(Box::new(super::super::execution(client)));
 	}
 	Ok(options)
 }

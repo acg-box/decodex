@@ -31,19 +31,23 @@ static QUOTE: LazyLock<String> = LazyLock::new(|| {
 	format!("{} — {}", quote.q, quote.a)
 });
 
-pub(crate) fn empty(client: Client) -> bool {
-	if client.pending.get().is_some() || super::voice::live(client) {
-		return false;
-	}
-	let Some(id) = client.selected.get() else { return true };
-	let Some(snapshot) = client.snapshot.get() else { return false };
-	!snapshot.archived_work_ids.contains(&id)
+pub(super) fn idle_unbound(snapshot: &decodex_protocol::AgentSnapshotDto, id: &str) -> bool {
+	!snapshot.archived_work_ids.contains(id)
 		&& snapshot.work_items.iter().any(|work| {
 			work.id == id
 				&& work.codex_thread_id.is_none()
 				&& work.dispatch_state == AgentDispatchStateDto::Idle
 				&& work.active_turn_id.is_none()
 		})
+}
+
+pub(crate) fn empty(client: Client) -> bool {
+	if client.pending.get().is_some() || super::voice::live(client) {
+		return false;
+	}
+	let Some(id) = client.selected.get() else { return true };
+	let Some(snapshot) = client.snapshot.get() else { return false };
+	idle_unbound(&snapshot, &id)
 		&& client.live.get().is_empty()
 		&& client.request.get().is_none()
 		&& verified_empty(client.history.get().as_deref())

@@ -1,4 +1,5 @@
 //! Conversation defaults and grants for the personal Assistant.
+use crate::composer::creation_defaults::{permissions, save_permission};
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, AgentContextFeature,
 	AgentContextSettingsResult, AgentSnapshotDto, AssistantCommand, AssistantSpeedGrant,
@@ -10,37 +11,22 @@ use nsh_core::prelude::{
 	ParentElement, Signal, Styled, View, computed, dynamic, effect, font_scale, px, rgb, rgba,
 	signal, view,
 };
-use serde_json::{Value, json};
 
 use super::{
 	Client, Request, action, actions, body, choice_button, column, divided, group, isolated, note,
-	permissions, preference, row, toggle, worker,
+	row, toggle, worker,
 };
 
-const DEFAULTS: &str = "DecodexSessionDefaults";
 const SPEEDS: [(AssistantSpeedTier, &str); 3] = [
 	(AssistantSpeedTier::Standard, "Standard"),
 	(AssistantSpeedTier::Fast, "Fast"),
 	(AssistantSpeedTier::Ultrafast, "Ultrafast"),
 ];
 
-pub(super) fn defaults() -> Value {
-	preference(DEFAULTS, None)
-		.and_then(|s| serde_json::from_str::<Value>(&s).ok())
-		.filter(Value::is_object)
-		.unwrap_or_else(|| json!({}))
-}
-
-fn save_permission(value: PermissionMode) {
-	let mut document = defaults();
-	document["permissions"] = json!(value);
-	preference(DEFAULTS, Some(&document.to_string()));
-}
-
-fn permission_picker(current: Signal<PermissionMode>) -> AnyElement {
+fn permission_picker() -> AnyElement {
 	dynamic(move || {
 		let open = signal(false);
-		let mode = current.get();
+		let mode = permissions();
 		let trigger =
 			super::appearance::trigger(format!("Default permissions ({})", mode.label()), open)
 				.w(px(174. * font_scale().max(1.)))
@@ -65,7 +51,6 @@ fn permission_picker(current: Signal<PermissionMode>) -> AnyElement {
 					.on_press(move || {
 						if mode != value {
 							save_permission(value);
-							current.set(permissions());
 						}
 						open.set(false);
 					});
@@ -86,7 +71,6 @@ fn permission_picker(current: Signal<PermissionMode>) -> AnyElement {
 }
 
 pub(super) fn panel(client: Client) -> View {
-	let current = signal(permissions());
 	let identity = computed(move || {
 		let snapshot = client.snapshot.get()?;
 		Some((
@@ -113,7 +97,7 @@ pub(super) fn panel(client: Client) -> View {
 				.child(row(
 					"Permissions",
 					"Choose what Codex can do without asking you.",
-					permission_picker(current),
+					permission_picker(),
 				))
 				.child(speed()),
 		))
@@ -648,17 +632,6 @@ fn context(profile: ClientProfile, work: EntityId) -> View {
 #[cfg(test)]
 mod tests {
 	use super::{AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, Draft, ScopeChoice};
-
-	#[test]
-	fn permissions_keep_other_saved_defaults() {
-		use super::{DEFAULTS, PermissionMode, defaults, permissions, preference, save_permission};
-		preference(DEFAULTS, Some(r#"{"permissions":"obsolete","model":"current"}"#));
-		assert_eq!(permissions(), PermissionMode::AskForApproval);
-		save_permission(PermissionMode::ReadOnly);
-		assert_eq!(permissions(), PermissionMode::ReadOnly);
-		assert_eq!(defaults()["model"], "current");
-		preference(DEFAULTS, Some("{}"));
-	}
 
 	#[test]
 	fn speed_grant_needs_the_reviewed_target_and_ceiling() {

@@ -23,7 +23,10 @@ fn only_a_new_message_creates_a_conversation_and_steering_keeps_the_exact_turn()
 	let create = Message {
 		project: Some("event".into()),
 		cwd: Some("/private/tmp/venue".into()),
-		permission_mode: Some(PermissionMode::ReadOnly),
+		execution: decodex_protocol::AgentExecutionOverrides {
+			permission_mode: Some(PermissionMode::ReadOnly),
+			..Default::default()
+		},
 		..message()
 	};
 	assert!(matches!(

@@ -760,12 +760,9 @@ impl Client {
 		self.submit(|s| s.execute(action), completion)
 	}
 
-	pub fn send(self, mut message: Message) {
+	pub fn send(self, message: Message) {
 		if self.pending.get_untracked().is_some() {
 			return;
-		}
-		if message.work.is_none() && message.permission_mode.is_none() {
-			message.permission_mode = Some(settings::permissions())
 		}
 		let sent = Completion::Sent(self.location(), message.text.clone());
 		self.submit(|s| s.send(message), sent);

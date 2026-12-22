@@ -16,7 +16,7 @@ use decodex_protocol::{
 	AgentActionDto, AgentAttachmentDto, AgentExecutionOverrides, AgentHistoryResult,
 	AgentLiveMessageDto, AgentRequestResult, AgentSnapshotDto, AgentTaskReferenceDto,
 	AgentTimelineResult, ClientProfile, ConversationWorkingDirectory, EntityId, HistoryText,
-	IdempotencyKey, PermissionMode, WireText,
+	IdempotencyKey, WireText,
 };
 use tokio::sync::{Notify, mpsc as async_mpsc};
 
@@ -67,7 +67,6 @@ pub struct Message {
 	pub text: String,
 	pub steer_turn: Option<String>,
 	pub execution: AgentExecutionOverrides,
-	pub permission_mode: Option<PermissionMode>,
 	pub attachments: Vec<AgentAttachmentDto>,
 	pub task_references: Vec<AgentTaskReferenceDto>,
 }
@@ -228,7 +227,7 @@ impl Service {
 }
 
 impl Message {
-	fn into_action(mut self) -> Result<AgentActionDto, String> {
+	fn into_action(self) -> Result<AgentActionDto, String> {
 		if self.text.trim().is_empty()
 			&& self.attachments.is_empty()
 			&& self.task_references.is_empty()
@@ -249,23 +248,18 @@ impl Message {
 					.map_err(|_| "Choose a valid working folder.")?,
 				work_id: entity_id(&format!("conversation-{}", request_id()))?,
 				text,
-				permission_mode: self.permission_mode.or(self.execution.permission_mode),
+				permission_mode: self.execution.permission_mode,
 				execution: self.execution,
 				attachments,
 				task_references,
 			}),
-			(Some(work), None) => {
-				if let Some(mode) = self.permission_mode {
-					self.execution.permission_mode = Some(mode);
-				}
-				Ok(AgentActionDto::SendConfigured {
-					root_id: entity_id(&work)?,
-					text,
-					execution: self.execution,
-					attachments,
-					task_references,
-				})
-			},
+			(Some(work), None) => Ok(AgentActionDto::SendConfigured {
+				root_id: entity_id(&work)?,
+				text,
+				execution: self.execution,
+				attachments,
+				task_references,
+			}),
 			(Some(work), Some(turn)) => Ok(AgentActionDto::Steer {
 				work_id: entity_id(&work)?,
 				turn_id: turn_id(&turn)?,

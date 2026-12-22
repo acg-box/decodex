@@ -473,6 +473,9 @@ pub(super) fn remember(client: Client) {
 
 pub(super) fn execution(client: Client) -> AgentExecutionOverrides {
 	let mut choice = client.composer.execution.get();
+	if choice.permission_mode.is_none() && uses_creation_defaults(client) {
+		choice.permission_mode = Some(creation_defaults::permissions());
+	}
 	if let Some(model) = selected_model(client) {
 		let requested = speed(client).0;
 		let effective = model.effective_service_tier(&requested);
@@ -698,10 +701,23 @@ fn permission_matches(review: &AgentPermissionState, work: &EntityId, thread: &s
 	!matches!(review, AgentPermissionState::Available { work_id, thread_id, .. } if work_id != work || thread_id.as_str() != thread)
 }
 
+// An idle personal Assistant already has a local identity before its first native
+// conversation. Existing threads and delegated Agents own their own permission choices.
+fn uses_creation_defaults(client: Client) -> bool {
+	let Some(id) = client.selected.get() else { return true };
+	client.snapshot.with(|snapshot| {
+		snapshot.as_ref().is_some_and(|snapshot| {
+			!snapshot.connection_initializing
+				&& snapshot.assistant.agent_id.as_ref() == Some(&id)
+				&& super::welcome::idle_unbound(snapshot, &id)
+		})
+	})
+}
+
 fn current_permission(client: Client) -> Option<PermissionMode> {
 	client.composer.execution.get().permission_mode.or_else(|| {
-		if client.selected.get().is_none() {
-			Some(crate::settings::permissions())
+		if uses_creation_defaults(client) {
+			Some(creation_defaults::permissions())
 		} else if let Some(AgentPermissionState::Available { mode, .. }) =
 			client.composer.options.permissions.get().as_deref()
 		{
@@ -748,7 +764,7 @@ fn allowed(review: Option<&AgentPermissionState>, profile: &str) -> bool {
 fn choose_permission(client: Client, profile: &str, mode: Option<PermissionMode>) {
 	let state = client.composer;
 	let review = state.options.permissions.get();
-	if client.selected.get().is_none()
+	if uses_creation_defaults(client)
 		|| matches!(review.as_deref(), Some(AgentPermissionState::NotConnected))
 	{
 		state.execution.update(|choice| choice.permission_mode = mode);
@@ -776,7 +792,7 @@ fn choose_permission(client: Client, profile: &str, mode: Option<PermissionMode>
 
 pub(super) fn permissions(client: Client) -> impl IntoElement {
 	let review = client.composer.options.permissions.get();
-	let creating = client.selected.get().is_none();
+	let creating = uses_creation_defaults(client);
 	let deferred = matches!(review.as_deref(), Some(AgentPermissionState::NotConnected));
 	let current = current_permission(client);
 	let mut menu = view().gap(px(2.));
@@ -951,6 +967,55 @@ mod tests {
 				option.service_tier = Some(ServiceTier::new("ultrafast").unwrap())
 			});
 			assert_eq!(preview(), Some(ServiceTier::standard()));
+		});
+	}
+
+	#[test]
+	fn creation_permissions_follow_the_new_chat_or_unbound_assistant_only() {
+		use crate::{
+			client::tests::{run, snapshot},
+			settings::preference,
+		};
+		use decodex_protocol::{AgentDispatchStateDto, PermissionMode};
+
+		run(|client| {
+			let key = "DecodexSessionDefaults";
+			let previous = preference(key, None).unwrap_or_else(|| "{}".into());
+			preference(key, Some(r#"{"permissions":"read_only"}"#));
+			let check = |mode| {
+				assert_eq!(super::current_permission(client), mode);
+				assert_eq!(super::execution(client).permission_mode, mode);
+			};
+			let mut state = snapshot(&["personal", "assigned"]);
+			state.assistant.agent_id = Some("personal".into());
+			state.work_items[0].codex_thread_id = None;
+			state.work_items[1].codex_thread_id = None;
+			client.snapshot.set(Some(state.clone().into()));
+			check(Some(PermissionMode::ReadOnly));
+			client.selected.set(Some("personal".into()));
+			check(Some(PermissionMode::ReadOnly));
+			let custom = PermissionMode::AskForApproval;
+			super::choose_permission(client, custom.profile(), Some(custom));
+			check(Some(custom));
+			super::creation_defaults::save_permission(PermissionMode::ApproveForMe);
+			check(Some(custom));
+			client.composer.execution.set(Default::default());
+			check(Some(PermissionMode::ApproveForMe));
+			client.selected.set(Some("assigned".into()));
+			check(None);
+			client.selected.set(Some("personal".into()));
+			state.connection_initializing = true;
+			client.snapshot.set(Some(state.clone().into()));
+			check(None);
+			state.connection_initializing = false;
+			state.work_items[0].dispatch_state = AgentDispatchStateDto::Dispatching;
+			client.snapshot.set(Some(state.clone().into()));
+			check(None);
+			state.work_items[0].dispatch_state = AgentDispatchStateDto::Idle;
+			state.work_items[0].codex_thread_id = Some("current".into());
+			client.snapshot.set(Some(state.into()));
+			check(None);
+			preference(key, Some(&previous));
 		});
 	}
 

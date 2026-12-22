@@ -27,7 +27,6 @@ pub(crate) use shortcuts::{account_step, shortcut, shortcut_label};
 use std::future::Future;
 
 use crate::motion::scroll;
-use decodex_protocol::PermissionMode;
 use nsh_base::{ButtonElement, button};
 use nsh_core::{
 	Checked,
@@ -237,13 +236,6 @@ pub(crate) fn preference(key: &str, value: Option<&str>) -> Option<String> {
 		unsafe { store.setObject_forKey(Some(&NSString::from_str(value)), &key) };
 	}
 	store.stringForKey(&key).map(|s| s.to_string())
-}
-
-pub(crate) fn permissions() -> PermissionMode {
-	agents::defaults()
-		.get("permissions")
-		.and_then(|p| serde_json::from_value(p.clone()).ok())
-		.unwrap_or_default()
 }
 
 pub(crate) fn panel(client: Client) -> impl IntoElement {

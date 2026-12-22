@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use decodex_protocol::{
 	AgentModelDto, DesktopCreationIntent, InitialExecutionDefaults, InitialModelDefaults,
-	ServiceTier,
+	PermissionMode, ServiceTier,
 };
 
 const KEY: &str = "DecodexSessionDefaults";
@@ -13,6 +13,26 @@ fn document() -> serde_json::Value {
 		.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
 		.filter(serde_json::Value::is_object)
 		.unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[derive(Clone, Copy)]
+struct DefaultPermissions(PermissionMode);
+
+impl Default for DefaultPermissions {
+	fn default() -> Self {
+		Self(serde_json::from_value(document()["permissions"].clone()).unwrap_or_default())
+	}
+}
+
+pub(crate) fn permissions() -> PermissionMode {
+	nsh_core::prelude::global::<DefaultPermissions>().get().0
+}
+
+pub(crate) fn save_permission(value: PermissionMode) {
+	let mut saved = document();
+	saved["permissions"] = serde_json::json!(value);
+	crate::settings::preference(KEY, Some(&saved.to_string()));
+	nsh_core::prelude::global::<DefaultPermissions>().set(DefaultPermissions(value));
 }
 
 pub(super) fn recent() -> InitialExecutionDefaults {
@@ -130,6 +150,26 @@ pub(super) mod tests {
 	};
 	use decodex_protocol::ConversationModel;
 	#[cfg(test)] use decodex_protocol::{ConversationReasoningEffort, ServiceTier};
+
+	#[test]
+	fn permissions_keep_other_saved_defaults() {
+		use super::{KEY, PermissionMode, document, permissions, save_permission};
+		use crate::settings::preference;
+		preference(KEY, Some(r#"{"permissions":"obsolete","model":"current"}"#));
+		let runtime = nsh_core::element::Runtime::default();
+		let _entered = runtime.enter();
+		let (owner, ()) = nsh_core::element::create_root(|| {
+			let shown = nsh_core::prelude::computed(permissions);
+			assert_eq!(shown.get(), PermissionMode::AskForApproval);
+			save_permission(PermissionMode::ReadOnly);
+			assert_eq!(shown.get(), PermissionMode::ReadOnly);
+			save_permission(PermissionMode::AskForApproval);
+			assert_eq!(shown.get(), PermissionMode::AskForApproval);
+		});
+		owner.dispose();
+		assert_eq!(document()["model"], "current");
+		preference(KEY, Some("{}"));
+	}
 
 	#[test]
 	fn remembering_the_model_preserves_the_permission_setting() {

@@ -1,6 +1,6 @@
 //! The conversation input. Native text editing stays mounted across toolbar and history updates.
 mod attachments;
-mod creation_defaults;
+pub(crate) mod creation_defaults;
 mod details;
 mod options;
 pub(crate) mod suggestions;
@@ -584,7 +584,6 @@ fn submit(client: Client, text: &str) {
 		cwd: current.cwd,
 		text: text.to_owned(),
 		steer_turn,
-		permission_mode: current.execution.permission_mode,
 		execution: execution(client),
 		attachments: current.attachments,
 		task_references: current.references,
