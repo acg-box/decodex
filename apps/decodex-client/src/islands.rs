@@ -6,13 +6,11 @@ mod progress;
 pub(crate) mod status;
 mod work;
 
-use std::time::Duration;
-
 use nsh_core::prelude::{
 	AccessibilityRole, AccessibilityState, Accessible, Bounds, FontWeight, Interactive,
 	IntoElement, IntoReactive, Memo, MouseEvent, ParentElement, Points, SharedString, Signal,
 	Styled, Text, View, cleanup, computed, dynamic, effect, global, provide_context, px, rgb, rgba,
-	scroll, signal, spawn, text, timer, view, when,
+	scroll, set_timeout, signal, text, view, when,
 };
 
 use self::geometry::{Frame, HEIGHT, Layout};
@@ -191,8 +189,7 @@ fn pill(
 	// The pending state owns its timer. An exit, click or Escape cancels it.
 	effect(move || {
 		if pending.get() {
-			spawn(async move {
-				timer(Duration::from_millis(80)).await;
+			set_timeout(crate::motion::HOVER_DELAY, move || {
 				if pending.get_untracked() {
 					state.set(Expansion::Preview(kind));
 				}

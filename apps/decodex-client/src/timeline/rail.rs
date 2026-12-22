@@ -12,10 +12,7 @@ use nsh_core::prelude::{
 	Styled, View, computed, dynamic, element_ref, next_frame, overlay, px, rgb, rgba, signal,
 	spawn, text, view, when,
 };
-use std::{
-	rc::Rc,
-	time::{Duration, Instant},
-};
+use std::{rc::Rc, time::Instant};
 
 type Range = Option<(usize, usize)>;
 
@@ -220,7 +217,7 @@ pub(super) fn navigation(
 					.placement(Placement::Left)
 					.margin(px(8.))
 					.offset(px(6.))
-					.hint(Duration::from_millis(80))
+					.hint(crate::motion::HOVER_DELAY)
 					.pointer_events(PointerEvents::None)
 					.on_hint_show(move |_: &HintReason| showing.set(true))
 					.on_hint_hide(move |_: &HintReason| showing.set(false))

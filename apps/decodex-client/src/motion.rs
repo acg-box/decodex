@@ -8,6 +8,9 @@ use nsh_core::{
 	},
 };
 
+/// Hover previews wait for intent. Explicit clicks and departures take effect immediately.
+pub(crate) const HOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(80);
+
 /// NSH interpolates physical mouse wheel steps. Trackpad deltas keep native momentum.
 pub(crate) fn scroll() -> Scroll {
 	nsh_core::prelude::scroll().smooth_wheel(crate::settings::smooth_wheel)

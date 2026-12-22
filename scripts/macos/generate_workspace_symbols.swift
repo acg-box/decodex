@@ -126,7 +126,7 @@ for (name, symbolName) in symbols {
         symbol.draw(in: NSRect(x: (16-size.width)/2, y: (16-size.height)/2, width: size.width, height: size.height),
             from: .zero, operation: .sourceOver, fraction: 1)
     }
-    // Keep status tints equal to ui_theme::{ERROR, AMBER, BLUE}.
+    // Keep the light and dark status tints for the bundled macOS symbols.
     let lightColor: NSColor = name == "send"
         ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
         : name == "account-warning" || name == "bell-error"

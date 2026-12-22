@@ -1,7 +1,6 @@
 //! The workspace is one retained NSH window. Geometry changes clip the existing sidebar.
 mod panes;
 use panes::{Pane, Panels, divider, extent};
-use std::time::Duration;
 
 use nsh_core::{
 	GlassEffect,
@@ -290,7 +289,7 @@ fn bind_preview(
 	});
 	effect(move || {
 		if hovering.get() && !docked.get() {
-			set_timeout(Duration::from_millis(80), move || {
+			set_timeout(crate::motion::HOVER_DELAY, move || {
 				if hovering.get_untracked() && !docked.get_untracked() {
 					preview.set(true)
 				}

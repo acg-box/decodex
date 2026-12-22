@@ -61,10 +61,8 @@ at the requested revision. If Decodex reports active work, let it finish before 
   Update, Reinstall, Uninstall.
 - Follow [Interface geometry and motion](openwiki/architecture/design-language.md)
   for desktop layout, spacing, type, color, and motion.
-- Group related icon buttons with `ui_theme::inline_action_group` and size ordinary
-  targets with `inline_action_slot` or `inline_icon_button`. Targets are 20 points
-  wide and 24 points high with no gap between them. Separate different tasks with
-  the 6-point `ACTION_GROUP_GAP` or `spaced_actions()`. Standalone copy actions
+- Group related icon buttons in one NSH row. Use 20 by 24 point targets
+  with no gap between them. Separate different tasks by 6 points. Standalone copy actions
   use 24-point square targets. Size each title-bar group to its contents.
   Title-bar buttons use 24-point square targets. Place Back and Forward edge
   to edge, 6 points from the sidebar toggle. The trailing controls use a
@@ -80,9 +78,9 @@ at the requested revision. If Decodex reports active work, let it finish before 
 - Change the shared contract and its focused checks when a new requirement
   needs another variant. Do not add a feature-specific island animation or size
   system.
-- Use `ui_motion::HoverIntent` and its shared entry delay for hover-triggered
-  expansion. Keep pointer dwell, immediate departure, cancellation and explicit
-  click behavior in this shared contract; do not add feature-specific timers.
+- Use `motion::HOVER_DELAY` for hover previews. Use an NSH hint or an
+  effect-owned timeout. Leaving the target cancels a pending preview.
+  An explicit click takes effect immediately.
 
 <!-- OPENWIKI:START -->
 

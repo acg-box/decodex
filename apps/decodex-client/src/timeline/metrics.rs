@@ -1,7 +1,5 @@
 //! Display the same completed turn on the footer, hover surface and keyboard preview.
 
-use std::time::Duration;
-
 use decodex_protocol::{AgentSpendDto, AgentTurnTimingDto, AgentTurnUsageDto};
 use nsh_core::{
 	canvas::{LineCap, LineJoin},
@@ -223,7 +221,7 @@ fn record(
 					let data = metrics.clone();
 					let spend = spend.clone();
 					popup
-						.hint(Duration::from_millis(80))
+						.hint(crate::motion::HOVER_DELAY)
 						.pointer_events(PointerEvents::None)
 						.on_hint_show(move |_: &HintReason| visible.set(true))
 						.on_hint_hide(move |_: &HintReason| visible.set(false))
