@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:227f9623e6095fdbbfe62f191f4b4eb4cdad1ea0cdf5000ac2171527707cab06",
+  "pageVersion": "sha256:a4d7efcafffeb0839230e5fb36c3461b794941d089eaed132cb43110ca25210e",
   "claims": [
     {
       "id": "claim_b85c050c5b1848fd900af50d5dca4b26",
@@ -107,8 +107,8 @@
       "statement": "The macOS decodex-client starts a Rust NSH root with the NSH macOS backend.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/Cargo.toml#L17-L29",
-          "version": "repo-lines-v1:sha256:90a60f2cddb22691a3485e564c9b54b74c278e4c0c5edb22c44c441bf6fbe7bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyMThlMDJmNzE1M2MwMGVmMzMzYjhiYTY4OWI5OGVhNmE0ODU5YTRkM2Q5OWM1ODZkNDg4NzI0ZTk0NDQ4MTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyZjcwMmQwNWIyZGM2NzM3ZDI4YzliZDI5M2Y5Nzc3MDRlNjM0MTNjYTM2YTZkYTdjMDQ5Mjk0NmVhYzIxY2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ZDMwN2E3ODkxZjFiNGQ2NGUwNTU1MzI0YThjYjVlYjViYzJiZTgwNzJkY2ZkYjEyYmRiYTZmZDg0YjI2MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2NzNlZmI1YzIzZjQ5NGE5NmRhZDAyNjQ3NzZjMTUzMGM5MTI1N2M0OTUwY2Q0Yzc5YWQ4Y2RhMTQwYTkzMDEifQ"
+          "resource": "repo://apps/decodex-client/Cargo.toml#L17-L28",
+          "version": "repo-lines-v1:sha256:75d646715634796b60bc1ceda5d7c69861fb4f749d0960de0eabde190bdd8a16:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyMThlMDJmNzE1M2MwMGVmMzMzYjhiYTY4OWI5OGVhNmE0ODU5YTRkM2Q5OWM1ODZkNDg4NzI0ZTk0NDQ4MTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmOTIwMjZiMTVmZmYzZjAzNzU2ZjI3YWI0ZDcxMTU2YmU2YmJlY2UwNDZkNzc2YWVjYWFlY2EwZmFiMzhjN2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ZDMwN2E3ODkxZjFiNGQ2NGUwNTU1MzI0YThjYjVlYjViYzJiZTgwNzJkY2ZkYjEyYmRiYTZmZDg0YjI2MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2NzNlZmI1YzIzZjQ5NGE5NmRhZDAyNjQ3NzZjMTUzMGM5MTI1N2M0OTUwY2Q0Yzc5YWQ4Y2RhMTQwYTkzMDEifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/main.rs#L102-L116",
@@ -217,6 +217,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-22T09:51:36.151Z"
+    "at": "2026-12-22T10:10:52.073Z"
   }
 }
