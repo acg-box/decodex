@@ -104,6 +104,10 @@ fn main() -> ExitCode {
 			app_id: "box.acg.decodex".into(),
 			title: "Decodex".into(),
 			keep_alive_on_close: true,
+			// NativeShell can composite the real test window below the desktop without
+			// taking focus. Release builds always launch normally.
+			#[cfg(debug_assertions)]
+			headless: std::env::args_os().any(|arg| arg == "--headless"),
 			..Default::default()
 		},
 	)

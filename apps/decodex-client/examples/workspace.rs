@@ -9,6 +9,8 @@
 //! Add --scheduled for a linked run. Omit --catalog to exercise an unavailable run.
 //! Add --reviews for a two-page saved decision that cannot execute anything.
 //! Add --recovery for a paused turn, failed send, pending retry and unconfirmed inputs.
+//! With a debug build, pass --headless to the client for isolated UI tests without
+//! activating the app. This mode uses the normal NSH window below the desktop.
 //! Add --refuse-once to refuse the first text message.
 //! Add --late-receipt to drop the first reply and confirm it only on a later receipt read.
 //! Add --question for an asynchronous tide question. Add --expire-question to end
