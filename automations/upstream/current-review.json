@@ -490,7 +490,7 @@
       "validation_limits": [
         "Configuration reads do not establish the behavior of an opt-in start. No trust policy change."
       ],
-      "decision": "Defer a new default until a structured native trust refusal and recovery path are available. User decision pending.",
+      "decision": "Resolved. See retained-contracts.json#optional_decisions for explicit-project-trust-on-start. Keep the app-server default.",
       "selected_runtime_source": "223c75678f8ea16b2d6ddb52bdfb7aa19f4f8e1d",
       "selected_source_contains_commit": true
     },

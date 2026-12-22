@@ -4,10 +4,7 @@
   "optional_decisions": [
     {
       "id": "native-local-mcp-connection-sharing",
-      "upstream_commits": [
-        "0bc73bbeb18ddadf69c2e4c0da4322949de73dc6",
-        "5e3496e0ad6a85d7f57cbe3b6d576db3b317766c"
-      ],
+      "upstream_commits": ["0bc73bbeb18ddadf69c2e4c0da4322949de73dc6", "5e3496e0ad6a85d7f57cbe3b6d576db3b317766c"],
       "status": "approved_blocked_by_retained_legacy_regression",
       "value": "Share compatible local stdio MCP connections among chats in one native process; sharing across independent processes is not established.",
       "maintenance_cost": "Native sharing is low-cost only if discovery and retained legacy fallback qualify; cross-process ownership and isolation need separate research.",
@@ -22,11 +19,7 @@
     },
     {
       "id": "native-critical-path-timing",
-      "upstream_commits": [
-        "f371f9701fb0937d790db2c930ef5f7268498a0d",
-        "7c997fe2de60e6e4ac95cfc19edf6a5d430f09d6",
-        "33b16a9306dbf8c99fc44addd3ed9ce8883a7590"
-      ],
+      "upstream_commits": ["f371f9701fb0937d790db2c930ef5f7268498a0d", "7c997fe2de60e6e4ac95cfc19edf6a5d430f09d6", "33b16a9306dbf8c99fc44addd3ed9ce8883a7590"],
       "status": "approved_observed_timing_with_native_path_research",
       "value": "Show locally observable activity durations and retain unknowns. Full native critical-path capture remains a separate research item.",
       "maintenance_cost": "The observed view uses existing transport and turn receipts. A supported native critical-path exporter and its ownership and qualification remain unresolved.",
@@ -35,6 +28,13 @@
       "decision_status": "User approved observed metrics and asked to continue research on complete critical path.",
       "delivery_reference": "https://github.com/acg-box/decodex/pull/2518",
       "research_issue": "https://github.com/acg-box/decodex/issues/2525"
+    },
+    {
+      "id": "explicit-project-trust-on-start",
+      "upstream_commits": ["aa70f0b65f2cffbd9cce9196f133bfcc6055eccd"],
+      "status": "excluded_by_user",
+      "implementation_enabled": false,
+      "decision_status": "Follow the Codex app-server default for project trust on thread/start. Omit disableImplicitProjectTrust. The user declined a separate Decodex prompt and does not want this choice raised again."
     },
     {
       "id": "managed-human-command-approval-compatibility",
