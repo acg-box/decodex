@@ -359,16 +359,18 @@ fn merge(pages: &mut Vec<Page>, cursor: Option<&str>, page: Page, native: bool) 
 	true
 }
 
+/// A page can include a parent fork or an older Assistant context reusing a turn ID.
+pub(crate) fn turn_ended(page: &Page, turn: &str) -> bool {
+	(page.terminal_turns.contains_key(turn) && page.turn_source(turn) == Some(&page.thread_id))
+		|| page.entries.iter().rev().any(|entry| {
+			matches!(&entry.content, Content::TurnBoundary { turn_id, completed: true, .. }
+				if turn_id == turn && page.source_threads.get(&entry.position)
+					.is_none_or(|source| *source == page.thread_id))
+		})
+}
+
 fn retire(live: &mut Vec<AgentLiveMessageDto>, page: &Page) {
-	live.retain(|message| {
-		!(page.terminal_turns.contains_key(&message.turn_id)
-			&& page.turn_source(&message.turn_id) == Some(&page.thread_id))
-			&& !page.entries.iter().any(|entry| {
-				matches!(&entry.content, Content::TurnBoundary { turn_id, completed: true, .. }
-					if *turn_id == message.turn_id && page.source_threads.get(&entry.position)
-						.is_none_or(|source| *source == page.thread_id))
-			})
-	});
+	live.retain(|message| !turn_ended(page, &message.turn_id));
 }
 
 pub(crate) fn receive(

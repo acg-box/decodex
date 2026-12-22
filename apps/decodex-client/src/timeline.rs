@@ -15,7 +15,9 @@ mod pages;
 mod process;
 mod rail;
 mod reveal;
-pub(crate) use pages::{Mode, completed_answer, latest_discussion, latest_input, receive, renew};
+pub(crate) use pages::{
+	Mode, completed_answer, latest_discussion, latest_input, receive, renew, turn_ended,
+};
 mod batches;
 mod rich_text;
 mod step_labels;

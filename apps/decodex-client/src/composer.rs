@@ -16,7 +16,7 @@ use std::{
 
 use decodex_protocol::{
 	AgentAttachmentDto, AgentDispatchStateDto, AgentExecutionOverrides, AgentTaskReferenceDto,
-	AgentTimelineContent, AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
+	AgentVoiceDraft, ConversationWorkingDirectory, EntityId,
 };
 use nsh_base::{OpenChangeReason, PopoverEvent, popover};
 use nsh_core::{
@@ -543,13 +543,7 @@ fn running_turn(client: Client) -> Option<String> {
 	let completed = client.timeline.with(|pages| {
 		pages.iter().rev().any(|page| {
 			Some(&page.thread_id) == work.codex_thread_id.as_ref()
-				&& page.entries.iter().rev().any(|entry| {
-					matches!(
-						&entry.content, AgentTimelineContent::TurnBoundary {
-							turn_id, completed: true, ..
-						} if turn_id == turn
-					)
-				})
+				&& crate::timeline::turn_ended(page, turn)
 		})
 	});
 	(!completed).then(|| turn.clone())
@@ -1067,6 +1061,32 @@ mod tests {
 	};
 	use decodex_protocol::{PermissionMode, WireText};
 	use nsh_core::element::{Runtime, create_root};
+
+	#[test]
+	fn steering_ignores_inherited_boundaries_with_the_same_turn_id() {
+		use crate::client::tests::{run, snapshot};
+		use decodex_protocol::{AgentDispatchStateDto, AgentTimelinePage};
+
+		run(|client| {
+			let mut state = snapshot(&["personal"]);
+			state.work_items[0].dispatch_state = AgentDispatchStateDto::Running;
+			state.work_items[0].active_turn_id = Some("turn".into());
+			client.snapshot.set(Some(state.into()));
+			client.selected.set(Some("personal".into()));
+			let mut page: AgentTimelinePage = serde_json::from_value(serde_json::json!({
+				"thread_id":"thread-personal", "weather":{}, "entries":[{"position":5,"content":{
+					"type":"turn_boundary","turn_id":"turn","completed":true,"status":"completed"
+				}}]
+			}))
+			.unwrap();
+			page.source_threads.insert(5, "past".into());
+			client.timeline.set(std::rc::Rc::new(vec![page.clone()]));
+			assert_eq!(super::running_turn(client).as_deref(), Some("turn"));
+			page.source_threads.clear();
+			client.timeline.set(std::rc::Rc::new(vec![page]));
+			assert!(super::running_turn(client).is_none());
+		});
+	}
 
 	#[test]
 	fn toolbar_keeps_the_primary_action_visible_as_the_column_narrows() {
