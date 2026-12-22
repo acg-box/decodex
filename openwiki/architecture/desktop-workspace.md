@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T18:00:52.355Z
+    at: 2026-12-22T18:06:00.684Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -111,7 +111,7 @@ sources:
     resource: repo://database/src/agent_process.rs
   - id: openwiki-source-59d8302bab88a9f804d7d4ce
     resource: repo://database/src/agent_process/tests/restoration.rs
-generated: { by: "codex", at: "2026-12-22T18:00:52.355Z" }
+generated: { by: "codex", at: "2026-12-22T18:06:00.684Z" }
 ---
 
 # Desktop workspace and native glass
@@ -128,7 +128,7 @@ Select a dependency to see which task must finish first. The connection runs fro
 
 Use **Frame agents** to fit the graph. Use **Reset zoom to 100%** to read an agent card. In a narrow Dock, open **Graph options** for layout choices. The legend has its own space below the graph. Zoom in or expand the Dock to read names in a dense graph.
 
-Command-J reopens the split Dock. The window keeps your zoom and manual placements. The **Work in progress** panel returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition.
+Command-J reopens the split Dock. The window keeps your zoom and manual placements. The **Work in progress** panel returns to its previous state when the Dock closes. Its height changes with the Dock so the conversation can keep its position during the transition. When the expanded Dock covers the conversation, assistive technologies skip the hidden conversation controls.
 
 ## Material and focus ownership
 

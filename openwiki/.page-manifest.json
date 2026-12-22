@@ -9,11 +9,11 @@
       "completedRunId": "e38e38a3-b7a4-441e-b31e-bf9ddb469ea2"
     },
     "/openwiki/architecture/conversation-presentation.md": {
-      "pageVersion": "sha256:77b2d2a74675e8cf54296f22f971577fbbe4e7a35144bd2dc3f0793bc8fc833b",
+      "pageVersion": "sha256:98611655a61c970ec2ce41cd7763c87fd0942a87ec574e9a4965ab6ca914139b",
       "completedBy": "codex",
-      "completedRunId": "ec888a0d-9b02-4d5b-b6e0-c71adb337b7a",
-      "gitHead": "d5bd8e9ccf122d3c1a2ff167624925728313a7c8",
-      "sourceFingerprint": "sha256:cd28b6556c709b0e979aa810aaf8f069e5d7605dec9bb675ec74dea1b354e913"
+      "completedRunId": "0a6ae4fb-2644-40b2-8787-da85394e1994",
+      "gitHead": "0429e577c061475a660860cf5467fd5a8b7c6767",
+      "sourceFingerprint": "sha256:be375049679ea81b0176faded311765cf40ec5109fe276eadb0a9d3a0ce75eb4"
     },
     "/openwiki/architecture/design-language.md": {
       "gitHead": "6625e35a3f9ac11ebb3dc8b0129c0d0b8a429911",
@@ -23,11 +23,11 @@
       "completedRunId": "e38e38a3-b7a4-441e-b31e-bf9ddb469ea2"
     },
     "/openwiki/architecture/desktop-workspace.md": {
-      "pageVersion": "sha256:054ed46e684d70173cf720b2f2a0d293621e90b250e2745aeb37ef97759b15aa",
+      "pageVersion": "sha256:8a817b6cd37b60f88d9aa6ea9349c5b8c5bf8bc57bbb5632725aac4ee5fd8ade",
       "completedBy": "codex",
-      "completedRunId": "ec888a0d-9b02-4d5b-b6e0-c71adb337b7a",
-      "gitHead": "d5bd8e9ccf122d3c1a2ff167624925728313a7c8",
-      "sourceFingerprint": "sha256:cd28b6556c709b0e979aa810aaf8f069e5d7605dec9bb675ec74dea1b354e913"
+      "completedRunId": "0a6ae4fb-2644-40b2-8787-da85394e1994",
+      "gitHead": "0429e577c061475a660860cf5467fd5a8b7c6767",
+      "sourceFingerprint": "sha256:be375049679ea81b0176faded311765cf40ec5109fe276eadb0a9d3a0ce75eb4"
     },
     "/openwiki/architecture/runtime-architecture.md": {
       "gitHead": "82873db461289c5023ac31847154ca495f43c33e",
@@ -86,11 +86,11 @@
       "completedRunId": "bfe889d8-c8f0-4d7f-b1e3-7df417b76ace"
     },
     "/openwiki/integrations/elephant-goldfish.md": {
+      "gitHead": "d5bd8e9ccf122d3c1a2ff167624925728313a7c8",
+      "sourceFingerprint": "sha256:cd28b6556c709b0e979aa810aaf8f069e5d7605dec9bb675ec74dea1b354e913",
       "pageVersion": "sha256:6e5bd167f1c7edf92689d5458f5af58fc7170532df1364a8c7d8f0cb971bfa19",
       "completedBy": "codex",
-      "completedRunId": "ec888a0d-9b02-4d5b-b6e0-c71adb337b7a",
-      "gitHead": "d5bd8e9ccf122d3c1a2ff167624925728313a7c8",
-      "sourceFingerprint": "sha256:cd28b6556c709b0e979aa810aaf8f069e5d7605dec9bb675ec74dea1b354e913"
+      "completedRunId": "ec888a0d-9b02-4d5b-b6e0-c71adb337b7a"
     },
     "/openwiki/integrations/plugins-automations-and-auxiliary-tools.md": {
       "gitHead": "82873db461289c5023ac31847154ca495f43c33e",
