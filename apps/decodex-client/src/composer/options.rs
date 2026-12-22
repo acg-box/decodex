@@ -737,13 +737,18 @@ fn shield(mode: PermissionMode) -> &'static str {
 	}
 }
 
+fn permission_label(client: Client) -> String {
+	if let Some(mode) = client.composer.execution.get().permission_mode {
+		return format!("Draft permissions: {}", mode.label());
+	}
+	current_permission(client).map_or_else(
+		|| "Permissions for this Agent".into(),
+		|mode| format!("Permissions: {}", mode.label()),
+	)
+}
+
 pub(super) fn permission_button(client: Client) -> impl IntoElement {
-	let label = move || {
-		current_permission(client).map_or_else(
-			|| "Permissions for this Agent".into(),
-			|mode| format!("Permissions: {}", mode.label()),
-		)
-	};
+	let label = move || permission_label(client);
 	let trigger = button("Permissions")
 		.test_id("composer-permissions")
 		.size(px(24.))
@@ -999,8 +1004,10 @@ mod tests {
 			check(Some(custom));
 			super::creation_defaults::save_permission(PermissionMode::ApproveForMe);
 			check(Some(custom));
+			assert_eq!(super::permission_label(client), "Draft permissions: Ask for approval");
 			client.composer.execution.set(Default::default());
 			check(Some(PermissionMode::ApproveForMe));
+			assert_eq!(super::permission_label(client), "Permissions: Approve for me");
 			client.selected.set(Some("assigned".into()));
 			check(None);
 			client.selected.set(Some("personal".into()));
