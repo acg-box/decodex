@@ -44,14 +44,10 @@ sources:
     resource: repo://apps/decodex-gpui/src/settings_components.rs
   - id: openwiki-source-7dcbb082d2502f1ec4386c39
     resource: repo://automations/upstream/prompts/maintainer.md
-  - id: openwiki-source-f580b10e16f1d25ebfea3bf8
-    resource: repo://automations/upstream/qualification.json
   - id: openwiki-source-8b67a68a7ef89772aa8180d1
     resource: repo://automations/upstream/README.md
   - id: openwiki-source-3127fd4c7b2aefcc9cea7961
     resource: repo://automations/upstream/retained-contracts.json
-  - id: openwiki-source-7eedab1ccdf82ac9ccd3ab32
-    resource: repo://automations/upstream/retained-evidence.json
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
   - id: openwiki-source-091210eb4586f0ba4c9d751d
@@ -114,6 +110,8 @@ sources:
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_goal_tests.rs
   - id: openwiki-source-429e17e9729dc548af51595e
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_guardian_evidence_tests.rs
+  - id: openwiki-source-a5696d4c5befb0f9a4405b33
+    resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs
   - id: openwiki-source-053611cb863c8c6865cef2ca
     resource: repo://crates/decodex-runtime/src/account_launch/agent_process_native_hook_settings_tests.rs
   - id: openwiki-source-8d32d49a0bc31600300d9335
@@ -304,10 +302,10 @@ sources:
     resource: repo://scripts/macos/version_codex_source.py
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-21T05:39:46.595Z" }
+generated: { by: "codex", at: "2026-12-22T20:35:27.931Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-22T06:52:11.872Z
+    at: 2026-12-22T20:35:27.931Z
 ---
 
 # Upstream integration acceptance boundaries
@@ -354,6 +352,8 @@ The [model catalog test](../../crates/decodex-runtime/src/account_launch/agent_p
 The Agent integrations view requests full MCP status for the loaded thread. It follows each page cursor and identifies each server by its name and environment. A connector filter would hide tools from this inventory. [MCP status reader](../../crates/decodex-codex/src/app_server_client/integrations.rs)
 
 The retained MCP fixture reads same-name registrations from two environments through the signed CLI and executor. The voice start fixture checks that V3 calls defer voice selection to the backend and honor managed policy. The cold history fixture reads native turn boundaries and retained tool context before continuing the conversation. The [current qualification](../../automations/upstream/qualification.json) identifies the executions for the selected artifact.
+
+The [fork history fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_history_recovery_tests.rs) keeps an intact archive copy of the parent record and shortens the active copy. After restart, an ordinary fork must show the same inherited turns. An attached branch must keep its empty visible history. Neither read can start inference. Only an explicit continuation sends the recovered parent context to the model. This fixture does not damage the SQLite index or test its reconstruction.
 
 The Summary reader requests paginated display content for the selected conversation. The Decodex timeline shows the saved user and assistant messages from those pages. Exact history reads supply execution receipts. The signed Summary fixture checks that the same saved messages are available after a cold restart and that reading creates no inference request. [Summary reader](../../crates/decodex-codex/src/app_server_client/history_summary.rs), [timeline projection](../../crates/decodex-runtime/src/agent/timeline/summary.rs) and [native fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_summary_tests.rs).
 
@@ -655,7 +655,7 @@ The background compaction fixture also checks the order of an automated Work wak
 
 ### Steering receipts
 
-An Agent can send a follow-up to its current native turn. The steering fixture sends the same text as the initial prompt with a distinct client message ID. It checks that a live notification or a cold history read resolves the saved attempt exactly once, with no second turn or replay. The compaction fixture separately checks checkpoint recovery and token usage. For the exact executions and the upstream case that combines steering and compaction, see the [current qualification](../../automations/upstream/qualification.json) and [source review](../../automations/upstream/current-review.json). [Steering fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs).
+An Agent can send a follow-up to its current native turn. The steering fixture sends the same text as the initial prompt with a distinct client message ID. It checks that a live notification or a cold history read resolves the saved attempt exactly once, with no second turn or replay. The compaction fixture separately checks checkpoint recovery and token usage. Use the [component qualification](../../automations/upstream/qualification.json) to identify the fixtures that ran on the selected CLI. The [source review](../../automations/upstream/current-review.json) lists upstream tests read separately from executed checks. [Steering fixture](../../crates/decodex-runtime/src/account_launch/agent_process_native_steer_tests.rs).
 
 ### Pending native completion messages
 
